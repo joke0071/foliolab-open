@@ -21,7 +21,10 @@ const read=page=>page.evaluate(async()=>{
  try{return await readPortfolioRecord(db);}finally{db.close();}
 });
 const ready=page=>page.waitForFunction(()=>document.getElementById('appStartup')?.hidden);
-const nav=(page,key)=>page.locator('#mobileNav [data-page='+key+']').click();
+const nav=async(page,key)=>{
+ await page.locator('#mobileNav [data-page='+key+']').click();
+ if(key==='bookings')await page.locator('#summaryMonth').selectOption('');
+};
 const closed=page=>page.locator('#editDialog').waitFor({state:'hidden'});
 const tool=(page,key)=>page.locator('[data-booking-manage='+key+']');
 const amounts=(model,id)=>{

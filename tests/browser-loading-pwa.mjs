@@ -21,14 +21,13 @@ for(const engine of engines){
   await p.route('**/src/app.js',async route=>{started();await hold;await route.continue();});
   await p.clock.install();await p.goto(base,{waitUntil:'commit'});await waiting;await waitForStartupRevealWindow(p);
   assert.ok(await p.locator('#appStartup').isVisible());assert.ok(await p.locator('.layout').evaluate(e=>e.inert));
-  assert.equal(await p.locator('#appStartup .portfolio-loader-orbit circle').count(),3);
-  const gradients=await p.locator('#appStartup .portfolio-loader-orbit circle').evaluateAll(nodes=>nodes.map(node=>{
-   const id=node.getAttribute('stroke').match(/^url\(#([^)]+)\)/)?.[1];
-   return Boolean(id&&getComputedStyle(node).stroke.includes('#'+id)&&document.getElementById(id)?.querySelectorAll('stop').length>=2);
-  }));
-  assert.deepEqual(gradients,[true,true,true],'every segment uses a local gradient');
+  const orbit=p.locator('#appStartup .portfolio-loader-orbit');
+  assert.match(await orbit.evaluate(e=>getComputedStyle(e).backgroundImage),/conic-gradient/);
+  // A background task can reject while the entry module is still pending.
+  await p.evaluate(()=>{ Promise.reject(new Error('Synthetic background task')); });
+  assert.equal(await orbit.evaluate(e=>getComputedStyle(e).animationIterationCount),'infinite');
   const frames=[];for(let i=0;i<3;i++){frames.push(await p.locator('.portfolio-loader-orbit').evaluate(e=>getComputedStyle(e).transform));await p.waitForTimeout(160);}
-  assert.equal(new Set(frames).size,3,'portfolio segments visibly rotate across separate frames');
+  assert.equal(new Set(frames).size,3,'gradient ring visibly rotates across separate frames');
   for(const width of [320,360,390,430,768,1024,1440]){await p.setViewportSize({width,height:900});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-donut-${width}.png`});}
   await p.setViewportSize({width:320,height:740});await p.locator('html').evaluate(e=>e.style.fontSize='200%');assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-donut-200pct.png`});await p.locator('html').evaluate(e=>e.style.fontSize='');
   assert.deepEqual(await p.evaluate(async()=>(await axe.run('#appStartup',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations),[]);
@@ -41,11 +40,11 @@ for(const engine of engines){
   await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-delayed-320.png`});
   const install=p.locator('#installButtonMobile');
   assert.equal(await p.evaluate(()=>!window.dispatchEvent(new Event('beforeinstallprompt',{cancelable:true}))),true);
-  release();await interactive(p);
+  release();await interactive(p);await p.locator('#mobileNav [data-page=more]').click();
   assert.equal(await install.isVisible(),true,'browser offer survives slow startup');
   const before=await record(p);await p.reload();await interactive(p);assert.deepEqual(await record(p),before);
   assert.equal(await p.title(),'FolioLab');
-  assert.ok(await p.evaluate(async()=>{const {setLoading}=await import('./src/loading-ui.js');const a=document.createElement('p'),b=document.createElement('p');a.textContent='Kurse werden aktualisiert …';b.textContent='Wallet wird geprüft …';document.body.append(a,b);setLoading(a,true);setLoading(a,true);setLoading(b,true);const valid=a.querySelectorAll('svg').length===1&&a.getAttribute('role')==='status'&&a.querySelector('svg').outerHTML===b.querySelector('svg').outerHTML&&a.querySelector('svg').outerHTML===document.querySelector('#appStartup svg').outerHTML&&a.querySelectorAll('[id]').length===0;setLoading(a,false);const ended=!a.querySelector('svg')&&a.textContent==='Kurse werden aktualisiert …';a.remove();b.remove();return valid&&ended;}));
+  assert.ok(await p.evaluate(async()=>{const {setLoading}=await import('./src/loading-ui.js');const a=document.createElement('p'),b=document.createElement('p');a.textContent='Kurse werden aktualisiert …';b.textContent='Wallet wird geprüft …';document.body.append(a,b);setLoading(a,true);setLoading(a,true);setLoading(b,true);const valid=a.querySelectorAll('.portfolio-loader').length===1&&a.getAttribute('role')==='status'&&a.querySelector('.portfolio-loader').outerHTML===b.querySelector('.portfolio-loader').outerHTML&&a.querySelector('.portfolio-loader').outerHTML===document.querySelector('#appStartup .portfolio-loader').outerHTML&&a.querySelectorAll('[id]').length===0;setLoading(a,false);const ended=!a.querySelector('.portfolio-loader')&&a.textContent==='Kurse werden aktualisiert …';a.remove();b.remove();return valid&&ended;}));
   await p.locator('#mobileNav [data-page="more"]').click();
   assert.ok(await install.isVisible(),'mobile icon remains available without a browser offer');
   await install.click();await p.getByRole('dialog',{name:'FolioLab installieren'}).waitFor();
@@ -53,8 +52,8 @@ for(const engine of engines){
   assert.ok(await p.evaluate(()=>{window.__prompts=0;const e=new Event('beforeinstallprompt',{cancelable:true});e.prompt=async()=>{window.__prompts++;};e.userChoice=Promise.resolve({outcome:'dismissed'});window.dispatchEvent(e);return e.defaultPrevented;}));
   assert.equal(await p.evaluate(()=>window.__prompts),0,'prompt must wait for a user tap');
   assert.ok(await install.evaluate(e=>{
-   const box=e.getBoundingClientRect(),brand=e.previousElementSibling.getBoundingClientRect();
-   return e.previousElementSibling.matches('a.logo')&&box.width>=44&&box.height>=44&&box.left>=brand.right&&box.left-brand.right<=4;
+   const box=e.getBoundingClientRect();
+   return e.closest('.mobile-status-actions')!==null&&box.width>=44&&box.height>=44;
   }));assert.equal(await install.getAttribute('aria-label'),'FolioLab als App installieren');
   await install.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-320.png`});
   await p.setViewportSize({width:1440,height:900});const desktopInstall=p.locator('#installButton');assert.ok(await desktopInstall.isVisible());await p.locator('#sidebarInstallHint').waitFor({state:'visible'});assert.equal(await p.locator('[data-install-action]:visible').count(),2,'Brand icon and conditional desktop hint share the existing prompt');assert.ok(await desktopInstall.evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}));await desktopInstall.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-1440.png`});await p.setViewportSize({width:320,height:740});
@@ -78,6 +77,7 @@ for(const engine of engines){
    }});
   });
   await mobile.goto(base);await interactive(mobile);
+  await mobile.locator('#mobileNav [data-page=more]').click();
   const mobileIcon=mobile.locator('#installButtonMobile'),help=mobile.locator('#installHelpDialog');
   await mobileIcon.click();assert.ok(await help.isVisible());
   await help.getByRole('button',{name:'Installationshilfe schließen'}).click();
@@ -97,7 +97,7 @@ for(const engine of engines){
   const watchdog=await fresh();await watchdog.route('**/src/startup.js',r=>r.abort());await watchdog.goto(base);await interactive(watchdog);assert.ok(await watchdog.locator('#mobileNav [data-page=positions]').isEnabled());
   // Module download failure gives actionable feedback without unlocking controls.
   const failed=await fresh();await failed.route('**/src/app.js',r=>r.abort());await failed.goto(base);await failed.locator('#appStartupHelp').waitFor();assert.match(await failed.locator('#appStartupText').innerText(),/nicht vollständig/);assert.ok(await failed.locator('.layout').evaluate(e=>e.inert));assert.equal(await failed.locator('.portfolio-loader-orbit').first().evaluate(e=>getComputedStyle(e).animationName),'none','actual error stops motion');
-  const reduced=await fresh({reducedMotion:'reduce'});await reduced.route('**/src/app.js',r=>r.abort());await reduced.goto(base);assert.equal(await reduced.locator('.portfolio-loader-orbit').first().evaluate(e=>getComputedStyle(e).animationName),'none');
+  const reduced=await fresh({reducedMotion:'reduce'});await reduced.route('**/src/app.js',r=>r.fulfill({contentType:'text/javascript',body:'await new Promise(()=>{});'}));await reduced.goto(base,{waitUntil:'commit'});await reduced.locator('#appStartup').waitFor();assert.equal(await reduced.locator('.portfolio-loader-orbit').first().evaluate(e=>getComputedStyle(e).animationName),'none');
   // Delay inside actual initialization, after all app modules loaded.
   const dbSlow=await fresh();await dbSlow.route('**/src/browser-portfolio-storage.js',async r=>{const response=await r.fetch();const body=(await response.text()).replace('async initialize(){','async initialize(){await new Promise(resolve=>setTimeout(resolve,1200));');await r.fulfill({response,body});});
   await dbSlow.goto(base,{waitUntil:'commit'});await dbSlow.waitForFunction(()=>document.getElementById('appStartupText').textContent.includes('Lokale Daten'));assert.ok(await dbSlow.locator('.layout').evaluate(e=>e.inert));await dbSlow.waitForTimeout(350);assert.ok(await dbSlow.locator('#appStartup').isVisible());await interactive(dbSlow);
@@ -105,7 +105,7 @@ for(const engine of engines){
   const storage=await fresh();await storage.addInitScript(()=>{localStorage.setItem('foliolab-open-storage-mode','idb-v1');});await storage.goto(base);await interactive(storage);assert.match(await storage.locator('#notice').innerText(),/nicht lesbar/);assert.ok(await storage.locator('#addWizard').isDisabled());
   const timed=await fresh();await timed.goto(base);await interactive(timed);const coldMs=await timed.evaluate(()=>performance.getEntriesByName('foliolab-interactive')[0].startTime);await timed.reload();await interactive(timed);const warmMs=await timed.evaluate(()=>performance.getEntriesByName('foliolab-interactive')[0].startTime);await timed.evaluate(()=>{setTimeout(()=>{const d=document.createElement('details');d.id='loadingLateDisclosure';const s=document.createElement('summary');s.textContent='Synthetic late action';const b=document.createElement('button');b.dataset.loadingLate='true';b.textContent='Synthetic action';b.onclick=()=>b.dataset.clicked='true';d.append(s,b);document.getElementById('onboarding').append(d);},100);});await clickDisclosed(timed.locator('[data-loading-late]'));assert.equal(await timed.locator('[data-loading-late]').getAttribute('data-clicked'),'true');await timed.locator('#loadingLateDisclosure').evaluate(e=>e.remove());
   const startupTiming=await verifyStartupTiming(browser,base);
-  writeFileSync(`artifacts/gates/loading-pwa/${engine}.json`,JSON.stringify({engine,result:'PASS',coldMs,warmMs,startupTiming,checks:['watchdog download failure','refresh persistence failure/exact record','delayed IndexedDB initialization','inline loader deduplication','slow module graph','300ms visibility','timeout keeps three animation frames then late completion; actual error stops','read-only module error','storage failure recovery','reduced motion','320px/axe','record-preserving reload','manifest identity/PNG dimensions','shared More installation entry and conditional dismissible desktop hint','three distinct animation frames','320–1440px and 200% text','identical ID-free startup and inline SVG'],androidHardware:false}));
+  writeFileSync(`artifacts/gates/loading-pwa/${engine}.json`,JSON.stringify({engine,result:'PASS',coldMs,warmMs,startupTiming,checks:['watchdog download failure','refresh persistence failure/exact record','delayed IndexedDB initialization','inline loader deduplication','slow module graph','300ms visibility','timeout keeps three animation frames then late completion; actual error stops','read-only module error','storage failure recovery','reduced motion','320px/axe','record-preserving reload','manifest identity/PNG dimensions','shared More installation entry and conditional dismissible desktop hint','three distinct animation frames','320–1440px and 200% text','identical ID-free startup and inline ring'],androidHardware:false}));
   console.log(engine+' loading/PWA PASS');
  }finally{await Promise.all(contexts.map(c=>c.close()));await browser.close();}
 }

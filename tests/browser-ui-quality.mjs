@@ -62,7 +62,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js'),{executeTransaction}=await import('/src/transactions.js'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'provider',name:'Synthetic UI provider'}));m.accounts.push(createAccount({id:'a',name:'Synthetic account',providerId:'provider',type:'securities',cashTerms:{version:1,status:'free',fixedTerm:false,outcome:'unconfirmed'}},m));
    m.positions.push(createPosition({id:'cash',providerId:'provider',accountId:'a',name:'Synthetic cash',kind:'cash',quantity:1000,price:1},m));m.positions.push(createPosition({id:'etf',providerId:'provider',accountId:'a',name:'Synthetic ETF with a long readable title',kind:'etf',quantity:0,price:100},m));m.positions.push(createPosition({id:'crypto',providerId:'provider',accountId:'a',name:'Synthetic crypto',kind:'crypto',quantity:1,price:10},m));executeTransaction(m,{positionId:'etf',cashPositionId:'cash',date:'2023-01-02',type:'buy',quantity:2.123456789,unitPrice:100,feeEUR:0,taxEUR:0});m.openingPositions.find(o=>o.positionId==='cash').asOf='2023-01-01';m.priceHistories.etf={currency:'EUR',source:'CSV (selbst geprüft)',points:[{date:'2023-01-02',total:100},{date:'2023-01-03',total:105},{date:'2023-01-04',total:110}]};const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();
   });await p.reload();await ready();const before=await record(),scans=[];
-  try{assert.equal(await p.getByRole('link',{name:'FolioLab – Zur Übersicht',includeHidden:true}).count(),2);
+  try{assert.equal(await p.getByRole('link',{name:'FolioLab – Zur Übersicht',includeHidden:true}).count(),1);
    assert.equal(await p.locator('.logo-beta').count(),0);}
   catch(error){
    writeFileSync(`artifacts/gates/ui-quality-${engine}-startup-failure.json`,JSON.stringify({engine,errors,state:await p.evaluate(()=>({url:location.href,timeOrigin:performance.timeOrigin,readyState:document.readyState,controller:navigator.serviceWorker.controller?.scriptURL??null,controllerState:navigator.serviceWorker.controller?.state??null,storage:document.getElementById('portfolioStorageState')?.textContent??null,logos:[...document.querySelectorAll('.logo')].map(e=>e.outerHTML)}))},null,2));
@@ -71,11 +71,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.ok(await p.locator('#cashTermsOverview').evaluate(e=>e.parentElement.previousElementSibling?.id==='providerOverview'),'liquidity follows the accounts inside their panel');
   assert.ok(await p.locator('.dashboard-providers').evaluate(panel=>parseFloat(getComputedStyle(panel).borderLeftWidth)>0&&['h2','#providerOverview','#cashTermsOverview'].every(selector=>panel.querySelector(selector).closest('.panel')===panel)),'one outline around the heading, providers and liquidity');assert.equal(await p.locator('#cashTermsOverview').getAttribute('open'),null);
   for(const width of [320,390,430,768,1440]){
-   await p.setViewportSize({width,height:560});assert.equal(await p.locator('a.logo:visible').count(),1);if(width<=720)assert.equal(await p.locator('.mobile-header').evaluate(e=>{const a=e.querySelector('.logo').getBoundingClientRect(),b=e.querySelector('.header-status-actions').getBoundingClientRect();return a.right<=b.left;}),true,'Home link does not overlap storage status');
+   await p.setViewportSize({width,height:560});assert.equal(await p.locator(width<=720?'#mobileNav .nav-flask:visible':'a.logo:visible').count(),1);
    await nav('bookings');
-   const brand=p.getByRole('link',{name:'FolioLab – Zur Übersicht'});
+   const brand=width<=720?p.locator('#mobileNav [data-page=dashboard]'):p.getByRole('link',{name:'FolioLab – Zur Übersicht'});
    await brand.focus();await p.keyboard.press('Enter');
-   assert.equal(await p.evaluate(()=>document.activeElement?.id),'pageTitle','Home link focuses the overview heading');
+   assert.equal(await p.evaluate(()=>document.activeElement?.dataset.page||document.activeElement?.id),width<=720?'dashboard':'pageTitle','Home link focuses the overview heading');
    assert.equal(await p.locator('#dashboardPage').isVisible(),true);
    // Read after the browser has applied keyboard-focus scrolling and painted the new page.
    await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));

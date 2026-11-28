@@ -95,39 +95,11 @@ try{
  await page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const before=await record();
  assert.ok(before?.raw&&Number.isInteger(before.revision),'the fixture must have an actual canonical IndexedDB record');
- const mini=page.locator('#miniChartPeriods');
- assert.deepEqual(await mini.locator('button').allTextContents(),labels);
- assert.equal(await mini.locator('[aria-pressed="true"]').count(),1);
- assert.ok(await mini.locator('[data-mini-range="week"]').isDisabled(),'one recent observation cannot fabricate a weekly curve');
- await mini.locator('[data-mini-range="month"]').click();
- assert.equal(await mini.locator('[data-mini-range="month"]').getAttribute('aria-pressed'),'true');
- const monthPoints=await page.locator('#miniChart [data-chart-points]').getAttribute('data-chart-points');
- assert.equal(JSON.parse(monthPoints).length,2);
+ assert.equal(await page.locator('[data-mini-range]').count(),0);
+ assert.equal(JSON.parse(await page.locator('#miniChart [data-chart-points]').getAttribute('data-chart-points')).length,5);
  for(const width of [320,360,375,390,430,767,768,1024,1440]){
   await page.setViewportSize({width,height:850});
   await page.locator('#mobileNav [data-page="dashboard"]:visible, #sidebarNav [data-page="dashboard"]:visible').click();
-  await verifyTargets(mini,width);
-  await mini.screenshot({path:'artifacts/gates/ui-visual01/'+engine+'-wealth-dashboard-'+width+'.png'});
-  if(width===390){
-   const more=mini.locator('.period-more > summary');
-   await more.focus();await page.keyboard.press('Enter');
-   assert.equal(await mini.locator('.period-more').evaluate(el=>el.open),true);
-   await page.keyboard.press('Tab');
-   assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('data-mini-range')),'threeYears');
-   await page.keyboard.press('Escape');
-   assert.equal(await mini.locator('.period-more').evaluate(el=>el.open),false,'Escape closes the expanded period list');
-   assert.equal(await more.evaluate(el=>document.activeElement===el),true,'Escape restores focus to the disclosure');
-   await page.keyboard.press('Enter');await page.keyboard.press('Tab');
-   assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('data-mini-range')),'threeYears');
-   await page.keyboard.press('Shift+Tab');
-   assert.equal(await more.evaluate(el=>el.matches(':focus-visible')),true);
-   await page.keyboard.press('Tab');
-   await page.keyboard.press('Enter');
-   assert.equal(await more.innerText(),'3 J');
-   assert.match(await more.getAttribute('aria-label'),/3 J ausgewählt/);
-   assert.equal(await mini.locator('[data-mini-range="threeYears"]').getAttribute('aria-pressed'),'true');
-   assert.equal(JSON.parse(await page.locator('#miniChart [data-chart-points]').getAttribute('data-chart-points')).length,3);
-  }
   await page.locator('#mobileNav [data-page="history"]:visible, #sidebarNav [data-page="history"]:visible').click();
   const history=page.locator('#chartPeriods');
   assert.deepEqual(await history.locator('button').allTextContents(),width<=720?

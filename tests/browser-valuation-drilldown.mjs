@@ -29,7 +29,8 @@ try{
  await page.locator('#mobileNav [data-page="dashboard"]').click();
  for(const width of [320,360,390,412,430,1440]){
   await page.setViewportSize({width,height:900});
-  const toggle=page.locator('#dashboardReview');
+  const toggle=page.locator(width<=720?'#mobilePortfolioHead #dashboardReview':'#dashboardPage #dashboardReview');
+  await toggle.waitFor({state:'visible'});
   assert.equal(await toggle.getAttribute('aria-expanded'),null);await toggle.focus();await page.keyboard.press('Enter');
   assert.ok(page.url().includes('page=positions'));
   assert.equal(await page.locator('#qualityReviewHeading').evaluate(el=>document.activeElement===el),true);

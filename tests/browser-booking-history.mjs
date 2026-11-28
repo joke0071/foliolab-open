@@ -22,6 +22,7 @@ for(const engine of (process.env.FLH_ENGINES||'chromium').split(',')){
    await page.setViewportSize({width,height:900});
    const nav=width<768?'#mobileNav':'#sidebarNav';
    await page.locator(nav+' [data-page="bookings"]').click();
+   if(width<=720)await page.locator('#summaryMonth').selectOption('');
    await page.locator('#bookingFilterType').selectOption('correction');
    assert.equal(await page.locator('#bookingList .history-row').count(),4);
    assert.match(await page.locator('#bookingList').innerText(),/\+2/);

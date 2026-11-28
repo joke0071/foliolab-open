@@ -16,11 +16,19 @@ test('delayed start exposes recovery while retaining animation and the single ev
  s.emit('foliolab:ready');const text=s.elements.appStartupText.textContent;s.emit('unhandledrejection');assert.equal(s.elements.appStartupText.textContent,text);assert.ok(!s.classes.has('startup-failed'));
 });
 test('actual module error remains the failure reason after the watchdog deadline',()=>{
- const s=startup();s.emit('error',{target:{tagName:'SCRIPT'}});const text=s.elements.appStartupText.textContent;assert.match(text,/nicht vollständig/);assert.ok(s.classes.has('startup-failed'));s.timeout();assert.equal(s.elements.appStartupText.textContent,text);
+ const s=startup();s.emit('error',{target:{id:'appEntry'}});const text=s.elements.appStartupText.textContent;assert.match(text,/nicht vollständig/);assert.ok(s.classes.has('startup-failed'));s.timeout();assert.equal(s.elements.appStartupText.textContent,text);
 });
 test('an actual runtime failure after a delay stops the loader and retains recovery access',()=>{
- const s=startup();s.timeout();s.emit('error',new s.ErrorEvent());assert.ok(s.classes.has('startup-failed'));assert.equal(s.elements.appStartupHelp.hidden,false);assert.match(s.elements.appStartupText.textContent,/nicht vollständig/);
+ const s=startup();s.timeout();s.emit('foliolab:startup-error');assert.ok(s.classes.has('startup-failed'));assert.equal(s.elements.appStartupHelp.hidden,false);assert.match(s.elements.appStartupText.textContent,/nicht vollständig/);
 });
-test('unhandled rejection is terminal for the visual watchdog; unrelated resource errors are not',()=>{
- const s=startup();s.emit('error',{target:{tagName:'IMG'}});assert.ok(!s.classes.has('startup-failed'));s.emit('unhandledrejection');assert.ok(s.classes.has('startup-failed'));
+test('unrelated resource errors, runtime errors and promise rejections allow startup to finish',()=>{
+ const s=startup();
+ s.emit('error',{target:{tagName:'SCRIPT'}});
+ s.emit('error',new s.ErrorEvent());
+ s.emit('unhandledrejection');
+ assert.ok(!s.classes.has('startup-failed'));
+ assert.equal(s.elements.appStartupHelp.hidden,true);
+ s.emit('foliolab:ready');
+ s.timeout();
+ assert.equal(s.elements.appStartupHelp.hidden,true);
 });

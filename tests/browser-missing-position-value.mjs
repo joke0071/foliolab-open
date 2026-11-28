@@ -39,7 +39,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    // The provider disclosure above scrolls the page. Exercise the period control's
    // real keyboard focus before scanning it, so its target is in the viewport
    // rather than incidentally cut by the sticky header at this scroll offset.
-   const period=p.locator('#miniChartPeriods [data-mini-range="all"]');await period.focus();
+   const period=p.locator('.dashboard-history [data-go=history]');await period.focus();
    await p.keyboard.press('Shift+Tab');await p.keyboard.press('Tab');
    assert.equal(await period.evaluate(e=>e===document.activeElement),true,JSON.stringify({engine,width,focus:await p.evaluate(()=>({active:document.activeElement?.outerHTML,scrollY}))}));
    const periodVisible=await period.evaluate(e=>{const r=e.getBoundingClientRect(),h=document.querySelector('#sectionNav'),n=document.querySelector('#mobileNav'),top=Math.max(0,h.getBoundingClientRect().bottom,n.getBoundingClientRect().bottom),bottom=innerHeight;return r.top>=top&&r.bottom<=bottom&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));});
@@ -49,7 +49,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    }
    assert.equal(periodVisible,true,'keyboard-focused period is fully visible and hit-testable between sticky bars');
    assert.deepEqual(await p.evaluate(async()=>(await axe.run('#dashboardPage',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))}))),[]);assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-   await p.locator('#allocationLegend [data-allocation-key="cash"]').click();await resetAllocation(width);assert.equal(await p.locator('#donutShare').innerText(),'Teilsumme');
+   if(width<=720){await p.locator('[data-allocation-unit=eur]').click();assert.match(await p.locator('#allocationHead').innerText(),/€/);}else{await p.locator('#allocationLegend [data-allocation-key="cash"]').click();await resetAllocation(width);}assert.equal(await p.locator('#donutShare').innerText(),'Teilsumme');
    await p.evaluate(()=>{document.activeElement?.blur();scrollTo(0,0);});await p.screenshot({path:`${out}/${engine}-${width}-dashboard.png`,fullPage:true});await p.locator('[data-provider-id="p"]>summary').click();
   }
   assert.deepEqual(await state(),before,'presentation and navigation preserve the exact IndexedDB record/revision');const missingOnly=structuredClone(m);missingOnly.positions=missingOnly.positions.filter(p=>p.id.startsWith('missing-'));
@@ -71,7 +71,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const multiple=structuredClone(m);multiple.positions.push(createPosition({id:'known-etf',providerId:'p',accountId:'a',name:'SYNTHETIC known ETF',kind:'etf',quantity:1,price:5,quoteSource:'SYNTHETIC'},multiple));
   await p.evaluate(async fixture=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(fixture);s.close();},multiple);await p.reload();await ready();const unchangedMultiple=await state();
   for(const width of [320,390,1440]){
-   await p.setViewportSize({width,height:900});await p.locator('#allocationLegend [data-allocation-key="cash"]').click();
+   await p.setViewportSize({width,height:900});if(width<=720){await p.locator('[data-allocation-unit=percent]').click();assert.match(await p.locator('#allocationHead').innerText(),/Anteile der bekannten Werte/);continue;}await p.locator('#allocationLegend [data-allocation-key="cash"]').click();
    await p.locator('#allocationLegend [data-allocation-key="etf"]').hover();assert.equal(await p.locator('#donutLabel').innerText(),'ETF');
    await resetAllocation(width);assert.equal(await p.locator('#donutLabel').innerText(),'Portfolio');assert.equal(await p.locator('#donutShare').innerText(),'Teilsumme');
   }
