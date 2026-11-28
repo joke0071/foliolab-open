@@ -1,0 +1,142 @@
+{
+  "reference": "2e08814d186b7839423ee051e04c6b6c78f04053 executionDelta.cloudflare20261128",
+  "counts": {
+    "before": 18,
+    "after": 18,
+    "total": 29
+  },
+  "rows": [
+    {
+      "package": "298",
+      "missingCriterion": "Authentifizierte ausgelieferte App, historischer Updateübergang und vollständig beobachteter nativer Safari-Zeitfall.",
+      "existingEvidence": "SW366 Paket/CSP/Offline lokal und CI; Access-302; kein historischer Nutzerclient.",
+      "hypothesis": "Erhaltene Sitzung oder vorhandenes Safari-Profil könnte Live/Zeitfall ermöglichen.",
+      "smallestDecisiveExperiment": "Inventar, normaler Produktionsaufruf, projektbezogene Runtime-Variablennamen.",
+      "expectedResult": "Autorisierte App oder eindeutig fehlender Zugang; vorhandenes Profil vor Release erhalten.",
+      "actualResult": "Chrome ohne erhaltene Tabs; Produktion zeigt Email-PIN-Login. Kein passender Token/Client oder natives Safari-Profil nachgewiesen. ITP nicht eingerichtet.",
+      "abortCondition": "Kein vorhandener Identitäts-/Profilzugang; keine Access-Regeländerung und kein Produktionsrollback.",
+      "resumeTrigger": "Bereits autorisierte angemeldete Sitzung bzw. dauerhaftes natives Safari-Profil. Historischen SW365→366-Beleg nur bei erhaltenem Originalzustand aufnehmen.",
+      "decision": "OPEN; no complete package acceptance"
+    },
+    {
+      "package": "177/256",
+      "missingCriterion": "30 physische PWA-Starts mit Prozess-/Netzzustand, identischer 10.000er-Fixture und Bestandsabgleich.",
+      "existingEvidence": "AVD-Vorprüfung und Vergleichsprotokoll vorhanden.",
+      "hypothesis": "Kostenloses vorhandenes Projektkontingent könnte Gerät A tragen.",
+      "smallestDecisiveExperiment": "Lokales Gerät/ADB/USB und verfügbare Kontositzung; fünf aktuelle Primärquellen für Gerätewege.",
+      "expectedResult": "Gerät plus Restquota und Offline-Steuerweg belegbar oder Kandidat stoppen.",
+      "actualResult": "Kein physischer Endpunkt/Restkontingent belegt. ADS Spark öffentlich 30min/Monat, DDP-Migration verlangt Billing; kein Kandidat eingerichtet.",
+      "abortCondition": "Ohne nachgewiesene kostenlose Quota oder bei fehlendem Offline-Steuer-/Recoveryweg stoppen.",
+      "resumeTrigger": "Autorisierter kostenloser Geräteplatz mit ausreichender Dauer und bestandenem Fähigkeitstest.",
+      "decision": "OPEN; no complete package acceptance"
+    },
+    {
+      "package": "44/254",
+      "missingCriterion": "Physischer verschlüsselter Transfer A→B plus separates reales OS-Bereinigungsereignis.",
+      "existingEvidence": "Zwei-AVD-Transfer/Restore als Vorprüfung vorhanden.",
+      "hypothesis": "A aus Performance und getrenntes B ermöglichen normalen Restore.",
+      "smallestDecisiveExperiment": "Gemeinsamer Gerätefähigkeitstest; nichtdestruktiven Transfer vor Eviction planen.",
+      "expectedResult": "Zwei reale Geräte und getrennt belegbares OS-Ereignis.",
+      "actualResult": "Keine A/B-Geräte, keine reale OS-Eviction. Weder manueller Datenbanklöschtest noch Laborreset umgedeutet.",
+      "abortCondition": "Keine Bereinigung ohne gesichertes verschlüsseltes Backup; ungeeignetes Labor verwerfen.",
+      "resumeTrigger": "Zwei physische Geräte; für Eviction geeigneter realer OS-Fall.",
+      "decision": "OPEN; no complete package acceptance"
+    },
+    {
+      "package": "160/427",
+      "missingCriterion": "Externe fachlich geeignete unabhängige Krypto-/Sicherheitsfreigabe, aktueller Autoritäts- und Keyslot/CAS-Vertrag, danach native A/B-OAuth-Abnahme.",
+      "existingEvidence": "PR427 Head84ef0b37 Draft, 18 Modelltests und 78 gezielte Tests.",
+      "hypothesis": "Unbeteiligtes Hilfsreview kann präzise interne Entwurfslücken identifizieren und Reviewpaket verbessern.",
+      "smallestDecisiveExperiment": "Unabhängiges Agentenreview plus separat bekannter Geschwisterfork und verzögertes Promise.",
+      "expectedResult": "Vollständige Abdeckung oder nachstellbare Grenze des Modells.",
+      "actualResult": "R1 separater Geschwisterkontext ignoriert, verified-chain-only. R2 Async-Verifier verworfen; vorhandener Abbruchtest belegt nur synchrone Reentranz. Reviewpaket mit Bedrohungsmodell/Invarianten/Gegenproben gesichert. Keine externe Freigabe.",
+      "abortCondition": "Kein Kryptocode, Enrollment oder Remote-Write vor tatsächlichen Freigaben. Gleichen Reviewstatus ohne neuen Eingang nicht wiederholen.",
+      "resumeTrigger": "Benannter geeigneter externer Fachbefund; konkreter Autoritäts-/Keyslot-Lifecycleentwurf. Danach exakter neuer Head erneut prüfen.",
+      "decision": "OPEN; no complete package acceptance"
+    },
+    {
+      "package": "174",
+      "missingCriterion": "Mindestens zwei native Fills gleicher FX-Order samt vollständiger Gebühren-/Cashzuordnung und Import/Undo/Restore.",
+      "existingEvidence": "Kraken USD→EUR drei Ledgerbeine einschließlich FEE und Salden abgeglichen.",
+      "hypothesis": "Neuer nativer Tradeexport könnte die vorhandene Ledgergruppe mit ordertxid/Fills verbinden.",
+      "smallestDecisiveExperiment": "Nur neue passende Drive/Library-/Mail-Eingänge seit Referenz prüfen.",
+      "expectedResult": "Native passende Datei oder neue Autorisierung, sonst Suchlauf schließen.",
+      "actualResult": "Kein neu zugeordneter Trades-Export/API-Archiv. Private Kontinuitätsdatei weiterhin Version155 vom13.11.; kein unveränderter Archiv-Rescan. Drei Ledgerbeine bleiben keine Fillanzahl.",
+      "abortCondition": "Keine neue einschlägige Datei/Leseberechtigung; öffentliche ausgezählte Fixtures nicht wiederholen.",
+      "resumeTrigger": "Passende native Trade-/Order-/Cashkennungen oder vorhandener autorisierter TradesHistory-Zugang.",
+      "decision": "OPEN; no complete package acceptance"
+    },
+    {
+      "package": "159",
+      "missingCriterion": "Fachlicher Ablesezeit-/Slotanker, eindeutiger Stake-Umfang und unabhängige Zustandsgrößen desselben Zeitpunkts.",
+      "existingEvidence": "Historische Delegation/Reward, begrenzte Tagesfenster und Portfolio-Snapshotzeit qualifiziert.",
+      "hypothesis": "Neuer Herkunftsbeleg könnte Ablesung zeitlich eindeutig verorten.",
+      "smallestDecisiveExperiment": "Eingangsdelta statt weiterer Archiv-/RPC-Replays ohne Startzustand.",
+      "expectedResult": "Zeitanker oder eindeutige weiterhin offene Herkunftslücke.",
+      "actualResult": "Kein neuer zugeordneter Zeit-/Slotbeleg. Snapshot-createdAt und Dateidatum nicht zu Ablesezeit erklärt.",
+      "abortCondition": "Ohne Zeitanker/Abdeckung keine großen Archivdownloads; minContextSlot kein historischer Selektor.",
+      "resumeTrigger": "Original mit Zeitpunkt/Slot und Umfang, oder belegter Ausgangszustand plus lückenlose Änderungshistorie.",
+      "decision": "OPEN; no complete package acceptance"
+    },
+    {
+      "package": "148",
+      "missingCriterion": "Natives TR-AT-CSV zur Abrechnung#6103 und unabhängiger Bitpanda-Cash-/BCI25-Bestand desselben Stichtags.",
+      "existingEvidence": "AT-Ereignis/PDF-Bezug und erfolglose Zuordnung vorhandener CSVs belegt.",
+      "hypothesis": "Nur ein neuer passender nativer Export/Stichtagsbeleg kann Fallgleichheit schließen.",
+      "smallestDecisiveExperiment": "Eingangsdelta nach Referenz; keine PDF→CSV-Ersatzdatei.",
+      "expectedResult": "Zusammengehöriges Originalpaar bzw vollständige unabhängige Bestandswerte.",
+      "actualResult": "Keine neue passende native Datei identifiziert. CSV-Fallgleichheit und Bitpanda-Stichtagswerte weiterhin offen.",
+      "abortCondition": "Unveränderte PDF-Fixtures/Indexgewichtungen liefern keinen neuen Nachweis.",
+      "resumeTrigger": "Passendes TR-Originalpaar und unabhängige Bitpanda-Stichtagswerte.",
+      "decision": "OPEN; no complete package acceptance"
+    },
+    {
+      "package": "129",
+      "missingCriterion": "Geschlossener Jahresreport-/Detailbelegverbund desselben Depots/Jahrs plus unabhängiger fallbezogener Fachbefund zur Kostenbasis.",
+      "existingEvidence": "Dokumenttypen und bestehende Reportquellen zugeordnet; kein geschlossener Fall.",
+      "hypothesis": "Neuer zugeordneter Detailbestand könnte Kostenbasisüberleitung ermöglichen.",
+      "smallestDecisiveExperiment": "Eingangsdelta und ausdrückliche Beibehaltung des Fachgates.",
+      "expectedResult": "Konkreter vollständiger Fall oder exakt benannter fehlender Eingang.",
+      "actualResult": "Keine neue passende Jahres-/Detailbelegpaarung oder Fallfreigabe identifiziert. Allgemeine Steuertexte und Modellrechnung ersetzen den Fachbefund nicht.",
+      "abortCondition": "Keine Weiterrechnung mit unzugeordneten Depots/Jahren; keine unaufgeforderte Kontaktaufnahme.",
+      "resumeTrigger": "Zugeordnete Originale und tatsächlich erforderlicher unabhängiger Fallbefund.",
+      "decision": "OPEN; no complete package acceptance"
+    },
+    {
+      "package": "268",
+      "missingCriterion": "Ursprünglicher erster Body, Originalcursor, unveränderte historische Folgeantwort mit Provenienz/Hashes/Parametertypen.",
+      "existingEvidence": "Öffentlicher Seitenwechsel abgenommen; privates historisches Antwortpaar fehlt.",
+      "hypothesis": "Neue Sitzungssicherung könnte dieselbe Originalkette enthalten.",
+      "smallestDecisiveExperiment": "Neue geeignete HAR-/Rohantwort-/Sitzungseingänge prüfen.",
+      "expectedResult": "Historisches Paar gefunden oder Suche geschlossen.",
+      "actualResult": "Kein neu zugeordnetes Rohantwortpaar. Kein heutiger Abruf mit altem Cursor und keine öffentlichen Beispiele als Ersatz.",
+      "abortCondition": "Ohne neue Originalaufzeichnung keine erneute identische Suche.",
+      "resumeTrigger": "Neu zugängliche unveränderte Originalaufzeichnung derselben Sitzung.",
+      "decision": "OPEN; no complete package acceptance"
+    },
+    {
+      "package": "405",
+      "missingCriterion": "CMC und CNN jeweils Zugang, konkrete Nutzungsrechte und Produktionsverhalten.",
+      "existingEvidence": "Basic-Kontohinweis; frühere technische Probe, CNN ohne Feedfreigabe.",
+      "hypothesis": "Neuer dokumentierter Keyless-Weg kann begrenzte technische Evidenz liefern; isolierter Adapter lässt sich ohne Aktivierung vorbereiten.",
+      "smallestDecisiveExperiment": "Eine Keyless-Anfrage; fünf Primärseitenbudget; deaktivierten Adapter mit injiziertem Transport/Cache/Clock und sinnvollen Negativfällen implementieren.",
+      "expectedResult": "Originalwert oder konkreter Fehler, keine Abrufschleife; fail-closed Vorbereitung.",
+      "actualResult": "HTTP500 INTERNAL_SERVER_ERROR, ein Abruf, Hash gesichert. 15/15 synthetische Adaptertests PASS. Kein Produktionsanschluss; aktuelle Basic-Preisseite und Cachemuster qualifiziert, vollständiger konkreter Vertrags-/Attributionsstand und Projektzugang offen. CNN kein freigegebener Feed.",
+      "abortCondition": "Nach500 keine unveränderte Wiederholung; keine Aktivierung ohne Recht/Zugang; kein CNN-Wrapper/Scraping.",
+      "resumeTrigger": "Autorisierter Basic-Projektzugang + konkret anwendbare Bedingungen/Attribution + erfolgreicher Originalabruf; separat offizielle CNN-Freigabe.",
+      "decision": "OPEN; no complete package acceptance"
+    },
+    {
+      "package": "124",
+      "missingCriterion": "IE00BK5BQT80 VWCE Xetra EUR ab25.07.2019 mit Anpassungen und Anzeige-/Speicherrecht.",
+      "existingEvidence": "Historischer Bucket403 und Delayed-Abdeckungsgrenze bereits qualifiziert.",
+      "hypothesis": "Neuer Website-Historienweg könnte Daten liefern, muss zuerst rechtlich passen.",
+      "smallestDecisiveExperiment": "Aktuelle DBAG-Website-Downloadbedingungen vor Historienabruf prüfen.",
+      "expectedResult": "Kostenloser zulässiger Weg oder Kandidat vor Download verwerfen.",
+      "actualResult": "Website-Downloadweg für öffentliche Produktanzeige ohne gesondertes Recht verworfen: Mehrwertdienst an Dritte in DBAG-Bedingungen als gebührenpflichtig gefasst. Keine Aussage zu vollständiger Datenabdeckung. Bucket403 nicht wiederholt.",
+      "abortCondition": "Fehlt eines der beiden harten Kriterien Rechte/Abdeckung, keine Integration.",
+      "resumeTrigger": "Neuer frei zugänglicher, konkret lizenzierter vollständiger Zielreihenkandidat.",
+      "decision": "OPEN; no complete package acceptance"
+    }
+  ]
+}

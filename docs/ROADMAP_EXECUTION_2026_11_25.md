@@ -48,6 +48,16 @@
 2. Die Ansichten nebeneinander mit den Referenzbildern vergleichen. Für denselben Vorgang müssen Symbol, Hintergrund, Beschriftung und Bedienung übereinstimmen. Bereichswechsel, Klassenfarben und Wertänderungen müssen sich auf Anhieb unterscheiden lassen. Beim Anteilsbalken müssen Klassenname, Eurobetrag und Prozentwert auch auf dem kleinsten Bildschirm vollständig lesbar sein.
 3. Die Kernwege per Touch und Tastatur bedienen und bei 200 % Zoom wiederholen. Abweichungen an der gemeinsam verwendeten Komponente korrigieren und alle betroffenen Ansichten erneut prüfen. Die visuelle Abnahme erfolgt am umgesetzten Stand.
 
+## Technische Fortsetzung ab SW366 · 28.11.2026
+
+**6/6 Kernbereiche,18/29 →18/29 Folgepakete.** [Neues Ergebnis, Reviewpakete und Blockerregister](release-evidence/sw368-leadership-2026-11-28/README.md); strukturierter Abschnitt `executionDelta.leadership20261128` im [Evidenz-JSON](release-evidence/sw348-followup-execution-2026-11-27.json).
+
+PR #462 ist seit Referenz als SW368 auf Main `19f80544` integriert und auf Cloudflare veröffentlicht. Finale PR-Pflichtprüfungen bestanden; Main-Integration/Browserqualität/Access und Chromium-Paket bestanden, abschließende Firefox/WebKit-Paketfolge in diesem Checkpoint laufend. Authentifizierte Produktion weiterhin nicht beobachtet.
+
+Der bereits bestehende PR #464 wurde übernommen und nach konkreten unabhängigen Befunden zu **SW370**, Head `d39a547a`, erweitert: mobile Gewinnwahl EUR/% auf unveränderter Modified-Dietz-Basis, sichere Unbekannt-Anzeige, umbrechender Verlaufskopf bei200%-Schrift und neue Regression aller fünf mobilen Köpfe. Der enthaltene SW369-Teil behebt CSP-Balken und deren Reihenfolge.1.549 Node-Tests, unabhängige Finanzfälle und Chromium/Firefox-Textregression bestanden; die neue Pflicht-CI ist tatsächlich gestartet. Noch kein SW370-Merge/Produktionsdeployment; tatsächlicher200%-Browserzoom und authentifizierte Livebeobachtung separat unbewiesen.
+
+Weitere Ausführung: Drive-Hilfsreview mit96 bestandenen Modell-/Grenztests und zwei reproduzierbaren Abdeckungslücken gesichert;15/15 Tests des isolierten, deaktivierten CMC-Adapters bestanden; genau eine neue CMC-Probe liefertHTTP500. Kein Sicherheits-, Original-, Nutzungsrechts- oder Gerätegate durch Ersatzbehauptung aufgehoben. Alle elf Blocker haben Versuch/Entscheidung/Stop/Trigger. Keine native Mess-/ITP-Reihe gestartet und keine Drittnachricht.
+
 ## Delta ab `fb034d07` · 28.11.2026
 
 **6/6 Kernbereiche und 18/29 Folgepakete.** Cloudflare Pages liefert vom Produktionszweig `main` nach `https://foliolab.pages.dev/`. [Strukturierter Prüfbeleg](release-evidence/sw348-followup-execution-2026-11-27.json)

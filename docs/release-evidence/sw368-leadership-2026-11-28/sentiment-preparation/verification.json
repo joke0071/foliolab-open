@@ -1,0 +1,28 @@
+{
+  "atUTC": "2026-11-28T22:34:48.896598+00:00",
+  "scope": "isolated-offline-server-adapter-preparation",
+  "productionConnected": false,
+  "actualProviderRequests": 0,
+  "syntheticTests": 15,
+  "passed": 15,
+  "failed": 0,
+  "node": "v24.22.3",
+  "files": {
+    "cmc-sentiment.mjs": {
+      "bytes": 8481,
+      "sha256": "70476e1d43d350ee4444e17c8af4274abe563c32ebdc2ecd1bb6bf6ca11335c0"
+    },
+    "cmc-sentiment.test.mjs": {
+      "bytes": 10798,
+      "sha256": "bb43d0804df8a7d9ca0f013567ecd5f36340f8e4b6206e897bd9cd6e2f497b5b"
+    },
+    "README.md": {
+      "bytes": 7623,
+      "sha256": "4f9ed82df2db4322c79cdf8ca10d5a74207242fbff51dc0ae8b694420e7d6c63"
+    },
+    "test-results.log": {
+      "bytes": 1465,
+      "sha256": "88bf990e45ccab9ff3c2fa112073d4f248dbd58db11adeb2d7f9524559a585c2"
+    }
+  }
+}

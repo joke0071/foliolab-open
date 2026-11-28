@@ -1,0 +1,16 @@
+firefox: computed 200% text: lists at 320/768 and all five mobile headers at 320/390 PASS
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+browserType.launch: 
+╔══════════════════════════════════════════════════════╗
+║ Host system is missing dependencies to run browsers. ║
+║ Missing libraries:                                   ║
+║     libGLESv2.so.2                                   ║
+╚══════════════════════════════════════════════════════╝
+    at /workspace/scratch/f759aa35bc02/sw369-candidate/tests/browser-ui-textscale.mjs:11:57 {
+  name: 'Error'
+}
+
+Node.js v24.22.3

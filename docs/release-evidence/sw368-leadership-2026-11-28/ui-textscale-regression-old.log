@@ -1,0 +1,25 @@
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: chromium 320 history enlarged mobile header and navigation
++ actual - expected
+
+  {
+    count: 5,
+    labelsFit: true,
++   overflow: true,
+-   overflow: false,
+    statusFits: true
+  }
+
+    at file:///workspace/scratch/f759aa35bc02/sw369-candidate/tests/browser-ui-textscale.mjs:69:12 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: { count: 5, labelsFit: true, statusFits: true, overflow: true },
+  expected: { count: 5, labelsFit: true, statusFits: true, overflow: false },
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.22.3

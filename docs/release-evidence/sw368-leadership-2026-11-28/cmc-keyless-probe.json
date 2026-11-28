@@ -1,0 +1,22 @@
+{
+  "atUTC": "2026-11-28T22:30:00.887167+00:00",
+  "url": "https://pro-api.coinmarketcap.com/public-api/v3/fear-and-greed/latest",
+  "attempts": 1,
+  "auth": "none",
+  "httpStatus": 500,
+  "bodySHA256": "6059f26a5dc0b9edfd3ee5905cbb915ea5765da735fa5e0556afce5818fd7267",
+  "bodyBytes": 141,
+  "headers": {
+    "content-type": "application/json",
+    "date": "Sat, 28 Nov 2026 22:30:05 GMT"
+  },
+  "body": {
+    "status": {
+      "timestamp": "2026-11-28T22:30:05.662Z",
+      "error_code": "500",
+      "error_message": "INTERNAL_SERVER_ERROR",
+      "elapsed": "0",
+      "credit_count": 0
+    }
+  }
+}

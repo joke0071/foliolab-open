@@ -2484,6 +2484,112 @@
       "productionWorker": 366,
       "productionDeployment": "https://e8783bb8.foliolab.pages.dev/",
       "releaseVerificationUTC": "2026-11-28T17:07:42+00:00"
+    },
+    "leadership20261128": {
+      "referenceCommit": "2e08814d186b7839423ee051e04c6b6c78f04053",
+      "observedAtUTC": "2026-11-28T22:41:00Z",
+      "timezone": "Europe/Vienna",
+      "packageCounts": {
+        "coreAccepted": 6,
+        "coreTotal": 6,
+        "followupBefore": 18,
+        "followupAfter": 18,
+        "followupTotal": 29
+      },
+      "evidenceDirectory": "docs/release-evidence/sw368-leadership-2026-11-28",
+      "blockerRegister": "docs/release-evidence/sw368-leadership-2026-11-28/blocker-register.json",
+      "main": {
+        "commit": "19f805443dfdaa96276be9bf8a28d8f3c3c89997",
+        "worker": 368,
+        "pr": 462,
+        "finalPRHead": "18c00bdd6102013d4038dfba942c024b827e5798",
+        "prRequired": 46192673655,
+        "prWallet": 46192673669,
+        "deployment": "https://66176b76.foliolab.pages.dev/",
+        "deploymentStatus": "success",
+        "mainRun": 46193948597,
+        "mainRunStatus": "in_progress",
+        "packageScope": "Runner release package; authenticated production app unobserved"
+      },
+      "candidate": {
+        "pr": 464,
+        "baseHead": "37f5821977c0f8a9a6b592c32d01f865fc4ace0f",
+        "head": "d39a547acfce267db00c5afb8fd5b969c0023422",
+        "tree": "d8b32039c6a66e34153f6c1279064aa359080c1b",
+        "worker": 370,
+        "requiredRun": 46197840662,
+        "walletRun": 46197840666,
+        "merged": false,
+        "deployedToProduction": false,
+        "localNode": 1549,
+        "syntax": "PASS",
+        "financeIndependentBrowserCases": 8,
+        "widths": [
+          320,
+          390,
+          768,
+          1440
+        ],
+        "allFiveHeadersComputed200Text": "Chromium and Firefox PASS, previous candidate RED; local WebKit missing libGLESv2.so.2",
+        "actualBrowser200Zoom": "UNPROVEN; headless shortcut did not change metrics; native browser could not reach loopback server",
+        "canonicalRecordAndRevision": "unchanged"
+      },
+      "live": {
+        "origin": "https://foliolab.pages.dev/",
+        "normalBrowser": "Cloudflare Access Email/Send login code",
+        "authenticatedAppObserved": false,
+        "historicalSW365to366": "UNPROVEN; no preserved authorized source client",
+        "safariTimerStarted": false,
+        "physicalDeviceMeasurementStarted": false
+      },
+      "drive": {
+        "head": "84ef0b3746d48f24a7b130ecce80c6409f579463",
+        "helperReview": "independent agent, not external crypto approval",
+        "modelTests": 18,
+        "targetedTests": 78,
+        "counterexamples": [
+          "Separate observed sibling is not modeled",
+          "Async verifier rejected; synchronous reentrancy is not async cancellation evidence"
+        ],
+        "enrollmentEnabled": false,
+        "remoteWriteEnabled": false
+      },
+      "sentiment": {
+        "cmcKeylessAttempts": 1,
+        "httpStatus": 500,
+        "responseSHA256": "6059f26a5dc0b9edfd3ee5905cbb915ea5765da735fa5e0556afce5818fd7267",
+        "adapter": "isolated, not production-connected",
+        "syntheticTests": 15,
+        "actualRequestsInAdapterTests": 0,
+        "activationRightsEstablished": false,
+        "cnnGrantEstablished": false
+      },
+      "privateInputDelta": {
+        "sinceUTC": "2026-11-28T21:05:00Z",
+        "driveModifiedFiles": 0,
+        "relevantMail": "GitHub build messages only",
+        "library": "No newly matched native export/raw response/tax pair; design-image metadata not treated as original-finance proof",
+        "continuationArchiveVersion": 155,
+        "continuationArchiveModifiedAt": "2026-11-13T00:32:54.700122Z"
+      },
+      "priorities": [
+        "Finish single current release and PR464 corrections",
+        "Qualified independent Drive review package, no security-gate substitution",
+        "Bounded CMC experiment and isolated adapter preparation"
+      ],
+      "nextInputByPackage": {
+        "298": "Bereits autorisierte angemeldete Sitzung bzw. dauerhaftes natives Safari-Profil. Historischen SW365→366-Beleg nur bei erhaltenem Originalzustand aufnehmen.",
+        "177/256": "Autorisierter kostenloser Geräteplatz mit ausreichender Dauer und bestandenem Fähigkeitstest.",
+        "44/254": "Zwei physische Geräte; für Eviction geeigneter realer OS-Fall.",
+        "160/427": "Benannter geeigneter externer Fachbefund; konkreter Autoritäts-/Keyslot-Lifecycleentwurf. Danach exakter neuer Head erneut prüfen.",
+        "174": "Passende native Trade-/Order-/Cashkennungen oder vorhandener autorisierter TradesHistory-Zugang.",
+        "159": "Original mit Zeitpunkt/Slot und Umfang, oder belegter Ausgangszustand plus lückenlose Änderungshistorie.",
+        "148": "Passendes TR-Originalpaar und unabhängige Bitpanda-Stichtagswerte.",
+        "129": "Zugeordnete Originale und tatsächlich erforderlicher unabhängiger Fallbefund.",
+        "268": "Neu zugängliche unveränderte Originalaufzeichnung derselben Sitzung.",
+        "405": "Autorisierter Basic-Projektzugang + konkret anwendbare Bedingungen/Attribution + erfolgreicher Originalabruf; separat offizielle CNN-Freigabe.",
+        "124": "Neuer frei zugänglicher, konkret lizenzierter vollständiger Zielreihenkandidat."
+      }
     }
   }
 }

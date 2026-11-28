@@ -1,0 +1,268 @@
+{
+  "commit": "37f5821977c0f8a9a6b592c32d01f865fc4ace0f",
+  "scope": "Synthetic local Chromium targeted responsive acceptance",
+  "rows": [
+    {
+      "width": 320,
+      "scrollWidth": 320,
+      "headerHeight": 145.671875,
+      "headerText": "Lokal gespeichert\nGesamtvermögen\n€ 9.884.599,13\n%\n€\nGuthaben\n100 %",
+      "navVisible": true,
+      "navPosition": "sticky",
+      "heading": "Übersicht",
+      "allocation": {
+        "metricsBeforeAllocation": true,
+        "bars": [
+          {
+            "width": 288,
+            "color": "rgb(0, 134, 83)"
+          }
+        ],
+        "dots": [
+          "rgb(0, 134, 83)"
+        ]
+      },
+      "tab": "dashboard",
+      "pass": true
+    },
+    {
+      "width": 320,
+      "scrollWidth": 320,
+      "headerHeight": 186.84375,
+      "headerText": "Lokal gespeichert\nGesamtvermögen\n€ 9.884.599,13\nGewinn seit 01.01.2024\n–\nVermögensspanne\nTief\n€ 8.028,00\nHoch\n€ 9.884.599,13\nLetzter Wert € 9.884.599,13\n€\n%\nFür den Gewinn sind vollständig bewertete Stichtage nötig.",
+      "navVisible": true,
+      "navPosition": "sticky",
+      "heading": "Vermögensverlauf",
+      "tab": "history",
+      "pass": true
+    },
+    {
+      "width": 320,
+      "scrollWidth": 320,
+      "headerHeight": 106,
+      "headerText": "Lokal gespeichert\n8 Positionen\n1 Anbieter\n8 Guthaben",
+      "navVisible": true,
+      "navPosition": "sticky",
+      "heading": "Positionen",
+      "tab": "positions",
+      "pass": true
+    },
+    {
+      "width": 320,
+      "scrollWidth": 320,
+      "headerHeight": 173,
+      "headerText": "Lokal gespeichert\nLetzte Buchung · 08.01.2025\nEinzahlung · Synthetic cash 1\n€ 1.234.574,89\n8 Buchungen\nJänner 2025\nNettoeinzahlungen +€ 9.876.571,13\nEinzahlungen € 9.876.571,13\nAuszahlungen € 0,00",
+      "navVisible": true,
+      "navPosition": "sticky",
+      "heading": "Buchungen",
+      "tab": "bookings",
+      "pass": true
+    },
+    {
+      "width": 320,
+      "scrollWidth": 320,
+      "headerHeight": 110,
+      "headerText": "Lokal gespeichert\n1 Anbieter\nSpeicher\nDrive\nInstallieren\nQuellen 1/4\nWorker 0/2",
+      "navVisible": true,
+      "navPosition": "sticky",
+      "heading": "Anbieter und Konten",
+      "tab": "more",
+      "pass": true
+    },
+    {
+      "width": 390,
+      "scrollWidth": 390,
+      "headerHeight": 148.5625,
+      "headerText": "Lokal gespeichert\nGesamtvermögen\n€ 9.884.599,13\n%\n€\nGuthaben\n100 %",
+      "navVisible": true,
+      "navPosition": "sticky",
+      "heading": "Übersicht",
+      "allocation": {
+        "metricsBeforeAllocation": true,
+        "bars": [
+          {
+            "width": 358,
+            "color": "rgb(0, 134, 83)"
+          }
+        ],
+        "dots": [
+          "rgb(0, 134, 83)"
+        ]
+      },
+      "tab": "dashboard",
+      "pass": true
+    },
+    {
+      "width": 390,
+      "scrollWidth": 390,
+      "headerHeight": 142.421875,
+      "headerText": "Lokal gespeichert\nGesamtvermögen\n€ 9.884.599,13\nGewinn seit 01.01.2024\n–\nVermögensspanne\nTief\n€ 8.028,00\nHoch\n€ 9.884.599,13\nLetzter Wert € 9.884.599,13\n€\n%\nFür den Gewinn sind vollständig bewertete Stichtage nötig.",
+      "navVisible": true,
+      "navPosition": "sticky",
+      "heading": "Vermögensverlauf",
+      "tab": "history",
+      "pass": true
+    },
+    {
+      "width": 390,
+      "scrollWidth": 390,
+      "headerHeight": 106,
+      "headerText": "Lokal gespeichert\n8 Positionen\n1 Anbieter\n8 Guthaben",
+      "navVisible": true,
+      "navPosition": "sticky",
+      "heading": "Positionen",
+      "tab": "positions",
+      "pass": true
+    },
+    {
+      "width": 390,
+      "scrollWidth": 390,
+      "headerHeight": 173,
+      "headerText": "Lokal gespeichert\nLetzte Buchung · 08.01.2025\nEinzahlung · Synthetic cash 1\n€ 1.234.574,89\n8 Buchungen\nGesamter Zeitraum\nNettoeinzahlungen +€ 9.876.571,13\nEinzahlungen € 9.876.571,13\nAuszahlungen € 0,00",
+      "navVisible": true,
+      "navPosition": "sticky",
+      "heading": "Buchungen",
+      "tab": "bookings",
+      "pass": true
+    },
+    {
+      "width": 390,
+      "scrollWidth": 390,
+      "headerHeight": 110,
+      "headerText": "Lokal gespeichert\n1 Anbieter\nSpeicher\nDrive\nInstallieren\nQuellen 1/4\nWorker 0/2",
+      "navVisible": true,
+      "navPosition": "sticky",
+      "heading": "Anbieter und Konten",
+      "tab": "more",
+      "pass": true
+    },
+    {
+      "width": 768,
+      "scrollWidth": 768,
+      "headerHeight": 0,
+      "headerText": "Lokal gespeichert1 AnbieterSpeicherGespeichert✓DriveEinrichtenInstallieren✓ InstalliertQuellen 1/4Worker 0/2\nKurse und Wallet-Bestände werden geladen …Letzte Buchung · 08.01.2025Einzahlung · Synthetic cash 1€ 1.234.574,898 BuchungenGesamter ZeitraumNettoeinzahlungen +€ 9.876.571,13Einzahlungen € 9.876.571,13Auszahlungen € 0,00%€Guthaben100 %",
+      "navVisible": false,
+      "navPosition": "static",
+      "heading": "Übersicht",
+      "tab": "dashboard",
+      "pass": true
+    },
+    {
+      "width": 768,
+      "scrollWidth": 768,
+      "headerHeight": 0,
+      "headerText": "Lokal gespeichert1 AnbieterSpeicherGespeichert✓DriveEinrichtenInstallieren✓ InstalliertQuellen 1/4Worker 0/2\nKurse und Wallet-Bestände werden geladen …Letzte Buchung · 08.01.2025Einzahlung · Synthetic cash 1€ 1.234.574,898 BuchungenGesamter ZeitraumNettoeinzahlungen +€ 9.876.571,13Einzahlungen € 9.876.571,13Auszahlungen € 0,00%€Guthaben100 %",
+      "navVisible": false,
+      "navPosition": "static",
+      "heading": "Vermögensverlauf",
+      "tab": "history",
+      "pass": true
+    },
+    {
+      "width": 768,
+      "scrollWidth": 768,
+      "headerHeight": 0,
+      "headerText": "Lokal gespeichert1 AnbieterSpeicherGespeichert✓DriveEinrichtenInstallieren✓ InstalliertQuellen 1/4Worker 0/2\nKurse und Wallet-Bestände werden geladen …%€Guthaben100 %",
+      "navVisible": false,
+      "navPosition": "static",
+      "heading": "Positionen",
+      "tab": "positions",
+      "pass": true
+    },
+    {
+      "width": 768,
+      "scrollWidth": 768,
+      "headerHeight": 0,
+      "headerText": "Lokal gespeichert1 AnbieterSpeicherGespeichert✓DriveEinrichtenInstallieren✓ InstalliertQuellen 1/4Worker 0/2\nKurse und Wallet-Bestände werden geladen …%€Guthaben100 %",
+      "navVisible": false,
+      "navPosition": "static",
+      "heading": "Buchungen",
+      "tab": "bookings",
+      "pass": true
+    },
+    {
+      "width": 768,
+      "scrollWidth": 768,
+      "headerHeight": 0,
+      "headerText": "Lokal gespeichert1 AnbieterSpeicherGespeichert✓DriveEinrichtenInstallieren✓ InstalliertQuellen 1/4Worker 0/2\nKurse und Wallet-Bestände werden geladen …Letzte Buchung · 08.01.2025Einzahlung · Synthetic cash 1€ 1.234.574,898 BuchungenGesamter ZeitraumNettoeinzahlungen +€ 9.876.571,13Einzahlungen € 9.876.571,13Auszahlungen € 0,00%€Guthaben100 %",
+      "navVisible": false,
+      "navPosition": "static",
+      "heading": "Anbieter und Konten",
+      "tab": "more",
+      "pass": true
+    },
+    {
+      "width": 1440,
+      "scrollWidth": 1440,
+      "headerHeight": 0,
+      "headerText": "Lokal gespeichert1 AnbieterSpeicherGespeichert✓DriveEinrichtenInstallieren✓ InstalliertQuellen 1/4Worker 0/2\nKurse und Wallet-Bestände werden geladen …Letzte Buchung · 08.01.2025Einzahlung · Synthetic cash 1€ 1.234.574,898 BuchungenGesamter ZeitraumNettoeinzahlungen +€ 9.876.571,13Einzahlungen € 9.876.571,13Auszahlungen € 0,00%€Guthaben100 %",
+      "navVisible": false,
+      "navPosition": "static",
+      "heading": "Übersicht",
+      "tab": "dashboard",
+      "pass": true
+    },
+    {
+      "width": 1440,
+      "scrollWidth": 1440,
+      "headerHeight": 0,
+      "headerText": "Lokal gespeichert1 AnbieterSpeicherGespeichert✓DriveEinrichtenInstallieren✓ InstalliertQuellen 1/4Worker 0/2\nKurse und Wallet-Bestände werden geladen …Letzte Buchung · 08.01.2025Einzahlung · Synthetic cash 1€ 1.234.574,898 BuchungenGesamter ZeitraumNettoeinzahlungen +€ 9.876.571,13Einzahlungen € 9.876.571,13Auszahlungen € 0,00%€Guthaben100 %",
+      "navVisible": false,
+      "navPosition": "static",
+      "heading": "Vermögensverlauf",
+      "tab": "history",
+      "pass": true
+    },
+    {
+      "width": 1440,
+      "scrollWidth": 1440,
+      "headerHeight": 0,
+      "headerText": "Lokal gespeichert1 AnbieterSpeicherGespeichert✓DriveEinrichtenInstallieren✓ InstalliertQuellen 1/4Worker 0/2\nKurse und Wallet-Bestände werden geladen …%€Guthaben100 %",
+      "navVisible": false,
+      "navPosition": "static",
+      "heading": "Positionen",
+      "tab": "positions",
+      "pass": true
+    },
+    {
+      "width": 1440,
+      "scrollWidth": 1440,
+      "headerHeight": 0,
+      "headerText": "Lokal gespeichert1 AnbieterSpeicherGespeichert✓DriveEinrichtenInstallieren✓ InstalliertQuellen 1/4Worker 0/2\nKurse und Wallet-Bestände werden geladen …%€Guthaben100 %",
+      "navVisible": false,
+      "navPosition": "static",
+      "heading": "Buchungen",
+      "tab": "bookings",
+      "pass": true
+    },
+    {
+      "width": 1440,
+      "scrollWidth": 1440,
+      "headerHeight": 0,
+      "headerText": "Lokal gespeichert1 AnbieterSpeicherGespeichert✓DriveEinrichtenInstallieren✓ InstalliertQuellen 1/4Worker 0/2\nKurse und Wallet-Bestände werden geladen …Letzte Buchung · 08.01.2025Einzahlung · Synthetic cash 1€ 1.234.574,898 BuchungenGesamter ZeitraumNettoeinzahlungen +€ 9.876.571,13Einzahlungen € 9.876.571,13Auszahlungen € 0,00%€Guthaben100 %",
+      "navVisible": false,
+      "navPosition": "static",
+      "heading": "Anbieter und Konten",
+      "tab": "more",
+      "pass": true
+    }
+  ],
+  "errors": [],
+  "keyboardZoomProbe": {
+    "pre": {
+      "innerWidth": 1440,
+      "outerWidth": 1440,
+      "devicePixelRatio": 1,
+      "visualScale": 1
+    },
+    "post": {
+      "innerWidth": 1440,
+      "outerWidth": 1440,
+      "devicePixelRatio": 1,
+      "visualScale": 1
+    },
+    "actualZoomVerified": false
+  },
+  "canonicalRecordUnchanged": true,
+  "passed": true
+}
