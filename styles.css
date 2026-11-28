@@ -2829,7 +2829,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobileHeader[data-section=more] .mobile-status-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0}
  #mobileHeader[data-section=more] .mobile-status-actions>:is(button,span):not([hidden]){position:relative;display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;width:100%;min-height:44px;height:auto;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-family:inherit;font-size:.79rem;font-weight:600;line-height:1.15}
  #mobileHeader .mobile-status-actions svg{width:16px;height:16px}
- #mobileHeader[data-section=more] .status-caption strong,#mobileHeader[data-section=more] #mobileBackupTime{display:none}
+ #mobileHeader[data-section=more] .status-caption strong,#mobileHeader[data-section=more] #mobileBackupTime:not([hidden]){display:none}
  #mobileHeader[data-section=more] .header-status-button::after,#mobileHeader [data-lamps]::after{content:'○';font-size:10px;position:absolute;bottom:2px;color:var(--muted)}
  #mobileHeader[data-section=more] :is([data-state=saved],[data-state=connected],[data-state=due])::after{content:'●';color:var(--success,#15704d)}
  #mobileHeader[data-section=more] :is([data-state=error],[data-state=conflict],[data-state=warning])::after{content:'!';color:var(--danger)}

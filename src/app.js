@@ -204,7 +204,7 @@ $('mobileHeader').addEventListener('click',event=>{
  const button=event.target.closest('button');if(!button)return;
  const {allocationUnit:unit,kind,flow,summaryRoute}=button.dataset;
  if(summaryRoute){go('more',{section:'#'+summaryRoute});$('pageTitle').focus({preventScroll:true});return;}
- if(unit){allocationUnit=unit;renderDashboard();}
+ if(unit){allocationUnit=unit;renderAllocationHead(allocationBreakdown(model,valueEUR,TYPES),aggregateValuePresentation(model.positions,totalEUR(model),money));}
  else if(kind){positionKind=positionKind===kind?'':kind;qualityReviewOpen=false;positionLimit=100;renderPositions();}
  else if(flow){externalType=externalType===flow?'':flow;$('bookingFilterType').value='';bookingLimit=100;go('bookings',{section:'#bookingPanel'});}
  else return;
@@ -667,7 +667,7 @@ function renderHistory(){
  const reference=!modelHistorySelected&&wealth.basis==='observed'?capitalReferenceSeries(model,data):null,comparisonToggle=$('compareCapital');
  comparisonToggle.disabled=!reference||relative;
  if(!reference&&!modelHistorySelected)comparisonToggle.checked=false;
- $('capitalCompareHelp').textContent=reference?'Optionaler Vergleich zum ersten verifizierten Stichtag im gewählten Zeitraum.':'Für diesen Zeitraum fehlen ein bestätigter Startwert oder lückenlos erfasste externe Geldbewegungen.';
+ $('capitalCompareHelp').textContent=relative?'Der Kapitalvergleich ist in der Euro-Ansicht verfügbar.':reference?'Optionaler Vergleich zum ersten verifizierten Stichtag im gewählten Zeitraum.':'Für diesen Zeitraum fehlen ein bestätigter Startwert oder lückenlos erfasste externe Geldbewegungen.';
  $('historyChart').innerHTML=emptyHistory?'<div class="empty"><p>'+
   (model.positions.length?'Historische Werte fehlen. '+esc(wealth.reason)+' Bestandsnachweise, Tageskurse und EUR-Wechselkurse der Positionen prüfen.':'Noch keine Positionen erfasst. Lege zuerst eine Anlage an; vorhandene Buchungen und Kursdaten kannst du danach importieren.')+
   '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':relative?(gain.points.length>=2?drawInteractiveChart(gain.points,{money:pctText,esc,dateLabel,axisFormat:pctText,display:historyChartStyle,disjoint:gain.points.some(p=>p.breakBefore)}):empty(gain.reason||'Zwei belegte Renditewerte erforderlich.')):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates);attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
