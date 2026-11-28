@@ -1,3 +1,4 @@
+import {periodGain,externalBookingTotals} from './tab-summaries.js';
 import {createSectionViews} from './section-views.js';
 import {units,exact as exactDecimal,div,SCALE} from './decimal.js';
 import {createInstallHintPreference} from './install-hint-preference.js';
@@ -60,7 +61,7 @@ import {fetchSecurityQuote,marketSourceOptions} from './security-sources.js';
 import {discoverSecurityListings,rankListings,listingCompatibility} from './security-discovery.js';
 import {scanBitcoinAccount} from './bitcoin-hd.js';
 import {oldProviderQuote,valuationWarnings,valuationHeadline,valuationIssues} from './valuation-status.js';
-import {allocationBreakdown,renderAllocationDonut,attachAllocationInteractions} from './allocation-ui.js';
+import {formatAllocationShare,allocationBreakdown,renderAllocationDonut,attachAllocationInteractions} from './allocation-ui.js';
 import {searchAndSortPositions,positionListScope,positionValueThreshold,filterSmallPositionValues} from './position-search.js';
 import {createAssetWizard} from './asset-wizard.js';
 import {queryPublicInstruments,validatedPublicEndpoint} from './public-instruments-client.js';
@@ -118,7 +119,7 @@ let referenceSelecting=false,selectedReferenceIds=[],referenceVisibleIds=[],refe
 let bookingSelecting=false,selectedBookingIds=[],bookingMatchingIds=[],bookingChangeReceipt=null;
 let positionSelecting=false,selectedPositionIds=[],positionMatchingIds=[],positionArchiveView='active';
 let positionValueFilterRaw='',positionValueFilterExact='0',positionValueFilterError='';
-let legacyAuditPerformed=false;let page='dashboard',filter='all',range='all',miniRange='all',catalog=POPULAR_COINS.slice(),fullCatalog=false,editor=null,toastTimer=null,installPrompt=null,busy=false,positionLimit=100,bookingLimit=100,listingReviewOpen=false,listingReviewLimit=50;
+let legacyAuditPerformed=false;let page='dashboard',filter='all',range='all',catalog=POPULAR_COINS.slice(),fullCatalog=false,editor=null,toastTimer=null,installPrompt=null,busy=false,positionLimit=100,bookingLimit=100,listingReviewOpen=false,listingReviewLimit=50;
 const $=id=>document.getElementById(id), esc=escapeHTML;
 const refreshPortfolioProjection=bindPortfolioProjection($('portfolioProjection'),()=>model);
 const transferMatchingUI=createTransferMatchingUI({restoreFocus:restoreBookingTransferFocus,getModel:()=>model,assertCurrent:async()=>{assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();},commit:async draft=>{assertBookingWritable();model=draft;await save();},onCreate:kind=>$(kind==='cash'?'addWizard':'addBooking').click(),canCreate:kind=>!$(kind==='cash'?'addWizard':'addBooking').disabled});
@@ -177,14 +178,14 @@ function sectionHash(destination){
 const phoneLayout=matchMedia('(max-width:720px)');
 const metrics=document.querySelector('.dashboard-metrics');
 const desktopMetricsParent=metrics.parentElement;
-const periodChange=metrics.querySelector('.dashboard-change');
+const historyMetric=$('historyValueMetric');
 function placePortfolioMetrics(){
  if(phoneLayout.matches){
   $('mobilePortfolioHead').append(metrics);
-  $('dashboardReview').before(periodChange);
+  $('mobilePortfolioHead').append(historyMetric);
  }else{
-  metrics.append(periodChange);
-  desktopMetricsParent.insertBefore(metrics,$('miniChartPeriods'));
+  desktopMetricsParent.insertBefore(metrics,$('miniChart'));
+  $('historyOverview').prepend(historyMetric);
  }
 }
 function mobileMenuPinned(){
@@ -194,16 +195,35 @@ function scrollToPageStart(compact){
  const top=compact?Math.max(0,$('mobileHeader').getBoundingClientRect().bottom+scrollY):0;
  window.scrollTo({top,behavior:'instant'});
 }
+historyMetric.addEventListener('click',event=>{
+ const button=event.target.closest('[data-history-unit]');
+ if(button){historyUnit=button.dataset.historyUnit;renderHistory();}
+});
+$('mobileHeader').querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
+$('mobileHeader').addEventListener('click',event=>{
+ const button=event.target.closest('button');if(!button)return;
+ const {allocationUnit:unit,kind,flow,summaryRoute}=button.dataset;
+ if(summaryRoute){go('more',{section:'#'+summaryRoute});$('pageTitle').focus({preventScroll:true});return;}
+ if(unit){allocationUnit=unit;renderDashboard();}
+ else if(kind){positionKind=positionKind===kind?'':kind;qualityReviewOpen=false;positionLimit=100;renderPositions();}
+ else if(flow){externalType=externalType===flow?'':flow;$('bookingFilterType').value='';bookingLimit=100;go('bookings',{section:'#bookingPanel'});}
+ else return;
+ const attr=unit?'allocation-unit':kind?'kind':'flow';
+ $('mobileHeader').querySelector('[data-'+attr+'="'+(unit||kind||flow)+'"]')?.focus({preventScroll:true});
+});
+$('mobileHeader').addEventListener('change',event=>{
+ if(event.target.id==='summaryMonth'){bookingMonth=event.target.value;bookingLimit=100;go('bookings',{section:'#bookingPanel'});$('summaryMonth').focus({preventScroll:true});}
+});
 placePortfolioMetrics();
 phoneLayout.addEventListener('change',()=>{
- const focused=metrics.contains(document.activeElement)?document.activeElement:null;
+ const focused=metrics.contains(document.activeElement)||historyMetric.contains(document.activeElement)?document.activeElement:null;
  placePortfolioMetrics();
  focused?.focus({preventScroll:true});
+ if(['bookings','positions','history'].includes(page))render();
 });
 function showRoute({focus=false}={}){
  const compact=mobileMenuPinned();
  $('mobileHeader').dataset.section=page;
- $('mobileHeaderTitle').textContent={dashboard:'Portfolio',history:'Verlauf',positions:'Bestand',bookings:'Journal',more:'Einstellungen'}[page];
  const id=sectionHash(page).slice(1);
  sectionViews.show(page,id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'');
  if(id==='historyCoverage'){
@@ -280,7 +300,7 @@ function go(next,{review=false,section='',restore=false,focusTitle=false}={}){
   });
  }else scrollToPageStart(compact);
 }
-function initNav(){const build=(mobile=false)=>PAGES.map(([key,label,ico])=>`<button type="button" data-page="${key}" aria-label="${label}">${svg(ico)} <span>${label}</span></button>`).join('');$('sidebarNav').innerHTML=build();$('mobileNav').innerHTML=build(true);document.querySelectorAll('[data-history-icon]').forEach(el=>{el.innerHTML=svg(el.dataset.historyIcon,17);});$('refreshIcon').innerHTML=svg('refresh',17);$('folderIcon').innerHTML=svg('folder',26);$('settingsGear').innerHTML=svg('gear',19);$('accountsIcon').innerHTML=svg('bank',19);$('securityIcon').innerHTML=svg('shield',19);document.querySelectorAll('[data-page]').forEach(btn=>btn.addEventListener('click',()=>go(btn.dataset.page)));document.querySelectorAll('[data-go]').forEach(control=>control.addEventListener('click',event=>{
+function initNav(){const build=(mobile=false)=>PAGES.map(([key,label,ico])=>`<button type="button" data-page="${key}" aria-label="${label}">${mobile&&key==='dashboard'?'<img class="nav-flask" src="./icons/flask.svg" alt="">':svg(ico)} <span>${label}</span></button>`).join('');$('sidebarNav').innerHTML=build();$('mobileNav').innerHTML=build(true);document.querySelectorAll('[data-history-icon]').forEach(el=>{el.innerHTML=svg(el.dataset.historyIcon,17);});$('refreshIcon').innerHTML=svg('refresh',17);$('folderIcon').innerHTML=svg('folder',26);$('settingsGear').innerHTML=svg('gear',19);$('accountsIcon').innerHTML=svg('bank',19);$('securityIcon').innerHTML=svg('shield',19);document.querySelectorAll('[data-page]').forEach(btn=>btn.addEventListener('click',()=>go(btn.dataset.page)));document.querySelectorAll('[data-go]').forEach(control=>control.addEventListener('click',event=>{
  if(control.matches('a[href]')){
   if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button!==0)return;
   event.preventDefault();
@@ -366,11 +386,44 @@ function renderQualityReview(review,items){
  }).join(''):empty(review.groups.length?'Keine Positionen für diese Prüffilter.':'Aktuell keine Prüfhinweise.');
  $('qualityReviewMore').innerHTML=ordered.length>qualityReviewLimit?'<button type="button" class="btn outline" data-action="more-quality-review">Weitere '+Math.min(50,ordered.length-qualityReviewLimit)+' Positionen anzeigen</button>':'';
 }
-function showMobileContext(section,summary,detail){
- if(page!==section)return;
- const context=$('mobileContext');
- context.firstElementChild.textContent=summary;
- context.lastElementChild.textContent=detail;
+let allocationUnit='percent',historyUnit='eur',positionKind='',bookingMonth=null,externalType='';
+const share=value=>new Intl.NumberFormat('de-AT',{maximumFractionDigits:2}).format(value)+' %';
+function summaryButton(attribute,value,label,active){
+ return '<button type="button" '+attribute+'="'+esc(value)+'" aria-pressed="'+active+'">'+label+'</button>';
+}
+function renderAllocationHead(alloc,aggregate){
+ const slices=alloc.slices;
+ $('allocationHead').innerHTML='<div class="allocation-units summary-units" role="group" aria-label="Einheit der Anlageklassen">'+
+  summaryButton('data-allocation-unit','percent','%',allocationUnit==='percent')+summaryButton('data-allocation-unit','eur','€',allocationUnit==='eur')+'</div>'+
+  '<div class="summary-bar" aria-hidden="true">'+slices.map(s=>'<i style="background:'+colors[s.key]+';flex:'+s.percent+'"></i>').join('')+'</div>'+
+  '<div class="summary-classes">'+slices.map(s=>'<span><small><i style="background:'+colors[s.key]+'"></i>'+esc(s.name)+'</small><b>'+esc(allocationUnit==='eur'?money(s.value):formatAllocationShare(s.percent))+'</b></span>').join('')+'</div>'+
+  (aggregate.missing&&slices.length?'<small>Anteile der bekannten Werte.</small>':'')+
+  (alloc.liabilities?'<small>Verbindlichkeiten: '+esc(money(alloc.liabilities))+'</small>':'');
+}
+function renderPositionHead(scope,review){
+ const counts=new Map();
+ for(const p of scope)counts.set(p.kind,(counts.get(p.kind)||0)+1);
+ $('mobileContext').innerHTML='<div class="summary-line"><strong>'+countLabel(scope.length,'Position','Positionen')+'</strong><small>'+model.providers.length+' Anbieter</small>'+
+  (review.length?'<button type="button" class="summary-review" data-action="open-quality-review">⚠ '+review.length+' prüfen</button>':'')+'</div>'+
+  '<div class="summary-chips" role="group" aria-label="Anlageklasse filtern">'+Object.entries(TYPES).filter(([key])=>counts.has(key)).map(([key,label])=>summaryButton('data-kind',key,'<i style="background:'+colors[key]+'"></i>'+counts.get(key)+' '+esc(label),positionKind===key)).join('')+'</div>';
+}
+function renderBookingHead(months,rows){
+ const sums=externalBookingTotals(rows,model.externalCashFlows);
+ $('mobileContext').innerHTML='<div class="summary-line"><select id="summaryMonth" aria-label="Buchungsmonat">'+options([['','Alle Monate'],...months.map(m=>[m,bookingMonthLabel({date:m+'-01'})])],bookingMonth)+'</select><small>'+countLabel(rows.length,'Buchung','Buchungen')+'</small></div>'+
+  '<div class="summary-chips flow-chips" role="group" aria-label="Externe Geldflüsse">'+[['deposit','Einzahlungen'],['withdraw','Auszahlungen']].map(([key,label])=>summaryButton('data-flow',key,esc(label)+' <b>'+esc(sums[key]===null?'–':money(sums[key]))+'</b>',externalType===key)).join('')+'</div>';
+}
+function updateConnectionTiles(){
+ $('headProviderCount').textContent=model.providers.length+' Anbieter';
+ const s=model.settings;
+ const worker=[['EODHD',Boolean(s.eodhdWorkerEndpoint&&s.eodhdWorkerAccessToken)],['Wertpapiersuche',Boolean(s.publicInstrumentEndpoint)]];
+ const sources=[['CoinGecko (ohne Schlüssel verfügbar)',true],['Alpha Vantage',Boolean(s.alphaVantageKey)],['Marketstack',Boolean(s.marketstackKey)],['EODHD',worker[0][1]]];
+ for(const [id,name,items] of [['headSources','Quellen',sources],['headWorkers','Worker',worker]]){
+  const label=$(id),button=label.parentElement;
+  label.textContent=name+' '+items.filter(([,on])=>on).length+'/'+items.length;
+  button.dataset.lamps=items.map(([,on])=>on?'●':'○').join('');
+  button.title=items.map(([key,on])=>key+': '+(on?'eingerichtet':'aus')).join(' · ');
+  button.setAttribute('aria-label',label.textContent+' · '+button.title);
+ }
 }
 function countLabel(count,singular,plural){
  return count+' '+(count===1?singular:plural);
@@ -389,6 +442,7 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   const onboarding=$('onboarding');onboarding.classList.toggle('hidden',!!model.providers.length);if(!model.providers.length)onboarding.innerHTML='<strong>Willkommen bei FolioLab</strong><p>Starte mit einem Anbieter und Konto, einer öffentlichen Wallet oder einem vorhandenen Backup.</p><div class="toolbar-buttons"><button class="btn primary" data-action="start-wizard">Anlage hinzufügen</button><button class="btn outline" data-action="start-provider">Anbieter verwalten</button><button class="btn outline" data-action="start-wallet">Wallet verbinden</button><button class="btn outline" data-action="start-import">Backup importieren</button></div>';
    const wealth=wealthView();
   const alloc=allocationBreakdown(model,valueEUR,TYPES);
+  renderAllocationHead(alloc,aggregate);
   const previousKey=$('allocationLegend').querySelector('[data-allocation-key][aria-pressed="true"]')?.dataset.allocationKey||null;
   const pie=renderAllocationDonut(alloc,{money,esc,colors,netTotal:aggregate.knownTotalEUR??total,selectedKey:previousKey,valuation:aggregate});
   $('donut').innerHTML=pie.donut;
@@ -401,14 +455,11 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   $('providerOverview').innerHTML=renderProviderAccounts(model,money,valueEUR,esc,expanded,expandedPositions);
   $('liquidityOverview').innerHTML=renderCashTermsOverview(model,esc,{open:cashOverviewOpen});
   for(const id of expandedPositions)showPositionDetail(id);
-  const shots=wealth.samples;
-  $('miniHistoryStatus').textContent=wealth.basis==='observed'?'Datenbasis: Stichtage':wealth.label;
-  const visible=filterChartPeriod(shots,'wealth',miniRange);
-  renderPeriodChange(wealth,visible);
-  $('miniChart').innerHTML=drawChart(visible);
+  const overviewWealth=wealthBasis==='auto'?wealth:historicalWealthView(model,'auto');
+  renderPeriodChange(overviewWealth,overviewWealth.samples);
+  $('miniChart').setAttribute('aria-label',overviewWealth.label);
+  $('miniChart').innerHTML=drawChart(overviewWealth.samples);
   attachChartInteractions($('miniChart'));
-  syncChartPeriodButtons($('miniChartPeriods'),'data-mini-range',miniRange,
-   period=>period==='all'||filterChartPeriod(shots,'wealth',period).length>=2);
 }
 function renderReferences(){
  const rows=referenceRows(model,$('referenceArchiveFilter').value),visible=rows.slice(0,referenceLimit),archived=new Set(model.bookingPresentation?.referenceArchivedIds||[]);
@@ -593,32 +644,33 @@ function renderHistory(){
  }else if(range!=='calendar'){
   data=filterChartPeriod(data,'wealth',range);
  }
- const latest=data.at(-1),metric=$('historyValueMetric');
- const periodDates=range==='calendar'&&calendarSelection.length===2?calendarSelection:[data[0]?.date,latest?.date];
- const periodLabel=[...new Set(periodDates.filter(Boolean))].map(dateLabel).join(' – ');
- showMobileContext('history',modelHistorySelected?countLabel(data.length,'Modellwert','Modellwerte'):countLabel(data.length,'Stichtag','Stichtage'),periodLabel);
- metric.hidden=!latest;
- if(latest){
-  $('historyValueLabel').textContent=modelHistorySelected?'Modellwert':wealth.basis==='partial'||latest.valuationStatus==='partial'?'Bekannte Teilsumme':'Gesamtvermögen';
-  $('historyValueAmount').textContent=money(Number(latest.totalEURExact??latest.total));
-  const change=wealthChangePresentation(wealth,data,money,dateLabel,{period:true});
-  $('historyValueChange').textContent=!modelHistorySelected&&change.delta!==null?change.value+' im Zeitraum':'';
- }
+ const aggregate=aggregateValuePresentation(model.positions,totalEUR(model),money);
+ const gain=periodGain(model,data,modelHistorySelected?'model':wealth.basis);
+ const relative=historyUnit==='percent';
+ const pctText=value=>share(value);
+ const figure=relative?gain.rate===null?null:gain.rate*100:gain.gain;
+ $('historyValueLabel').textContent=aggregate.missing?'Gesamtvermögen · unvollständig':'Gesamtvermögen';
+ $('historyValueAmount').textContent=aggregate.value;
+ $('historyGainLabel').textContent=data.length?'Gewinn seit '+calendarDateLabel(data[0].date):'Gewinn';
+ $('historyValueChange').textContent=figure===null?'–':(figure>0?'+':'')+(relative?pctText(figure):money(figure));
+ $('historyValueChange').dataset.direction=figure===null?'unknown':figure>0?'up':figure<0?'down':'flat';
+ $('historyGainNote').textContent=gain.reason||(relative?'Rendite nach Modified Dietz':'');
+ for(const button of historyMetric.querySelectorAll('[data-history-unit]'))button.setAttribute('aria-pressed',String(button.dataset.historyUnit===historyUnit));
  const estimateOption=$('historyEstimates'),eligibleForEstimates=!modelHistorySelected&&wealthBasis==='auto';
  if(eligibleForEstimates&&historyEstimateKey!==wealthKey){historyEstimateCache=historyDisplayEstimates(wealth,model);historyEstimateKey=wealthKey;}
  estimateOption.closest('label').hidden=!eligibleForEstimates||!historyEstimateCache.length;
  const displayedDates=eligibleForEstimates&&estimateOption.checked?new Set(data.map(point=>point.date)):null;
  const estimates=displayedDates?historyEstimateCache.filter(item=>displayedDates.has(item.before)&&displayedDates.has(item.after)):[];
  const estimateNote=$('historyEstimateNote');
- estimateNote.hidden=!estimates.length;
+ estimateNote.hidden=!estimates.length||relative;
  estimateNote.textContent=estimates.length?(historyChartStyle==='points'?'Hohle Punkte':'Gestrichelte Abschnitte')+' zeigen grafische Schätzwerte zwischen zwei belegten Tagen.':'';
  const reference=!modelHistorySelected&&wealth.basis==='observed'?capitalReferenceSeries(model,data):null,comparisonToggle=$('compareCapital');
- comparisonToggle.disabled=!reference;
+ comparisonToggle.disabled=!reference||relative;
  if(!reference&&!modelHistorySelected)comparisonToggle.checked=false;
  $('capitalCompareHelp').textContent=reference?'Optionaler Vergleich zum ersten verifizierten Stichtag im gewählten Zeitraum.':'Für diesen Zeitraum fehlen ein bestätigter Startwert oder lückenlos erfasste externe Geldbewegungen.';
  $('historyChart').innerHTML=emptyHistory?'<div class="empty"><p>'+
   (model.positions.length?'Historische Werte fehlen. '+esc(wealth.reason)+' Bestandsnachweise, Tageskurse und EUR-Wechselkurse der Positionen prüfen.':'Noch keine Positionen erfasst. Lege zuerst eine Anlage an; vorhandene Buchungen und Kursdaten kannst du danach importieren.')+
-  '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates);attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
+  '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':relative?(gain.points.length>=2?drawInteractiveChart(gain.points,{money:pctText,esc,dateLabel,axisFormat:pctText,display:historyChartStyle,disjoint:gain.points.some(p=>p.breakBefore)}):empty(gain.reason||'Zwei belegte Renditewerte erforderlich.')):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates);attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
 function renderPositions(){
  renderMarketSupply();
  $('positionArchiveFilter').value=positionArchiveView;
@@ -668,11 +720,12 @@ function renderPositions(){
  const providers=model.providers.map(p=>[p.id,p.name]);const accountFilter=filter.startsWith('account:')?model.accounts.find(a=>a.id===filter.slice(8)):null;
  $('positionFilters').innerHTML=[['all','Alle'],['__review','Prüfbereich'+(allReview.length?' ('+allReview.length+')':'')],...(accountFilter?[[filter,'Konto: '+accountFilter.name]]:[]),...providers]
   .map(([id,label])=>'<button class="filter '+(filter===id?'active':'')+'" data-filter="'+esc(id)+'" aria-pressed="'+(filter===id)+'">'+esc(label)+'</button>').join('');
- const filtered=positionListScope(model.positions,{view:positionArchiveView}).filter(p=>filter==='all'||(accountFilter?p.accountId===accountFilter.id:p.providerId===filter));
+ const scoped=positionListScope(model.positions,{view:positionArchiveView}).filter(p=>filter==='all'||(accountFilter?p.accountId===accountFilter.id:p.providerId===filter));
+ if(positionKind&&!scoped.some(p=>p.kind===positionKind))positionKind='';
+ const filtered=phoneLayout.matches&&positionKind?scoped.filter(p=>p.kind===positionKind):scoped;
  const matching=searchAndSortPositions(filtered,model,$('positionSearch').value,$('positionSort').value,valueEUR);
  const visible=filterSmallPositionValues(matching,positionValueFilterExact);
- const scopeCount=qualityReviewOpen?reviewItems.length:visible.length;
- showMobileContext('positions',countLabel(scopeCount,'Position','Positionen'),qualityReviewOpen?'im Prüfbereich':allReview.length?allReview.length+' mit Prüfhinweis im Portfolio':'');
+ if(page==='positions')renderPositionHead(scoped,allReview);
  $('positionValueFilter').value=positionValueFilterRaw;
  $('positionValueFilter').setAttribute('aria-invalid',String(Boolean(positionValueFilterError)));
  $('positionValueFilterHint').textContent=(positionValueFilterError?positionValueFilterError+' ':'')+(matching.length-visible.length)+' von '+matching.length+' Treffern ausgeblendet. Nur Anzeige; Summen unverändert. Nicht bewertete Positionen und Verbindlichkeiten bleiben sichtbar.';
@@ -853,10 +906,14 @@ function renderBookings(){
  $('bookingIncome').innerHTML=annualOverviewMarkup(model,{year:incomeYear,accountId:incomeAccount},incomeLimit);
  const query=$('bookingSearch').value.trim().toLocaleLowerCase('de'),type=$('bookingFilterType').value;
  const historyRows=bookingHistoryRows(model),archived=new Set(model.bookingPresentation?.archivedIds||[]),archiveFilter=$('bookingArchiveFilter').value;
- const list=historyRows.filter(b=>(archiveFilter==='all'||archived.has(b.id)===(archiveFilter==='archived'))).filter(b=>(!type||b.type===type||(type==='transfer'&&b.transferMatch))&&(!query||
+ const scoped=historyRows.filter(b=>(archiveFilter==='all'||archived.has(b.id)===(archiveFilter==='archived')));
+ const months=[...new Set(scoped.map(b=>b.date.slice(0,7)).filter(m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))].sort().reverse();
+ if(bookingMonth===null||bookingMonth&&!months.includes(bookingMonth))bookingMonth=months[0]||'';
+ const monthRows=phoneLayout.matches&&bookingMonth?scoped.filter(b=>b.date.startsWith(bookingMonth+'-')):scoped;
+ if(page==='bookings')renderBookingHead(months,monthRows);
+ const list=monthRows.filter(b=>!phoneLayout.matches||!externalType||b.type===externalType&&!b.transferMatch).filter(b=>(!type||b.type===type||(type==='transfer'&&b.transferMatch))&&(!query||
   [b.positionName,model.positions.find(p=>p.id===b.positionId)?.name,b.notes,b.type,TX_TYPES[b.type],b.date,calendarDateLabel(b.date),b.transferMatch?'Interner Transfer '+b.transferMatch.reference:'']
    .some(x=>String(x||'').toLocaleLowerCase('de').includes(query))));
- showMobileContext('bookings',countLabel(list.length,'Buchung','Buchungen'),list[0]?.date?'Zuletzt am '+dateLabel(list[0].date):'');
  const visible=list.slice(0,bookingLimit),rowReasons=bookingRowsActionReasons(model,visible.map(b=>b.id));
  const lookups={rowReasons,bookings:new Map(model.bookings.map(b=>[b.id,b])),positions:new Map(model.positions.map(p=>[p.id,p])),accounts:new Map(model.accounts.map(a=>[a.id,a]))};
  bookingMatchingIds=list.map(b=>b.id);renderBookingManagement(historyRows);
@@ -965,6 +1022,7 @@ function renderAccountEvidence(row,account,expanded){
  return '<section class="account-evidence-body"><h3>Datenstand</h3><ul>'+facts.map(text=>'<li>'+esc(text)+'</li>').join('')+'</ul><p class="small-help">Kein vollständiger Bank- oder Walletabgleich bestätigt. Eröffnungsdatum, historische Kurse, Wechselkurse und Anschaffungswerte müssen für den jeweiligen Zeitraum belegt sein. Importherkunft allein belegt keine vollständige Historie. Nicht zugeordnete Ein-/Auszahlungen können externe Geldflüsse sein.</p><div class="settings-actions"><button type="button" class="btn outline" data-action="view-account" data-id="'+esc(account.id)+'">Positionen prüfen</button>'+(row.unmatchedCashMovements?'<button type="button" class="btn outline" data-action="account-transfer-review">Transferzuordnung prüfen</button>':'')+'</div></section>';
 }
 function renderSettings(){
+ updateConnectionTiles();
  renderHistoricalPriceCSVTools();
  renderMarketSupply();
  if(legacyAuditPerformed)renderLegacyQuoteAudit();
@@ -2733,7 +2791,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
    feedback.scrollIntoView({block:'nearest'});
   }
   finally{editorSubmitting=false;button.disabled=Boolean(loadFailure||editor?.submitBlocked);}
- });document.addEventListener('click',e=>{void handleActions(e).catch(err=>notify(String(err.message||err),true));});$('positionFilters').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(b){if(b.dataset.filter==='__review'){openQualityReview();return;}filter=b.dataset.filter;reviewKind='all';reviewAccount='';positionLimit=100;renderPositions();}});$('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;qualityReviewLimit=50;renderPositions();});$('qualityReviewAccount').addEventListener('change',e=>{reviewAccount=e.target.value;qualityReviewLimit=50;renderPositions();$('qualityReviewAccount').focus({preventScroll:true});});$('positionSearch').addEventListener('input',()=>{positionLimit=100;renderPositions();});$('positionValueFilter').addEventListener('input',e=>{positionValueFilterRaw=e.target.value;try{positionValueFilterExact=positionValueThreshold(positionValueFilterRaw);positionValueFilterError='';}catch(error){positionValueFilterError=error.message+' Die bisherige Anzeigegrenze bleibt aktiv.';}positionLimit=100;renderPositions();});$('positionSort').addEventListener('change',()=>{positionLimit=100;renderPositions();});$('positionArchiveFilter').addEventListener('change',e=>{positionArchiveView=e.target.value;positionLimit=100;renderPositions();});$('bookingIncome').addEventListener('change',e=>{const id=e.target.id;if(id==='incomeYear'||id==='incomeAccount'){if(id==='incomeYear')incomeYear=e.target.value;else incomeAccount=e.target.value;incomeLimit=100;renderBookings();$(id).focus({preventScroll:true});}});$('bookingSearch').addEventListener('input',()=>{bookingLimit=100;renderBookings();});$('bookingFilterType').addEventListener('change',()=>{bookingLimit=100;renderBookings();});$('miniChartPeriods').addEventListener('click',e=>{const btn=e.target.closest('[data-mini-range]');if(btn&&!btn.disabled){miniRange=btn.dataset.miniRange;renderDashboard();}});$('chartPeriods').addEventListener('click',e=>{
+ });document.addEventListener('click',e=>{void handleActions(e).catch(err=>notify(String(err.message||err),true));});$('positionFilters').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(b){if(b.dataset.filter==='__review'){openQualityReview();return;}filter=b.dataset.filter;reviewKind='all';reviewAccount='';positionLimit=100;renderPositions();}});$('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;qualityReviewLimit=50;renderPositions();});$('qualityReviewAccount').addEventListener('change',e=>{reviewAccount=e.target.value;qualityReviewLimit=50;renderPositions();$('qualityReviewAccount').focus({preventScroll:true});});$('positionSearch').addEventListener('input',()=>{positionLimit=100;renderPositions();});$('positionValueFilter').addEventListener('input',e=>{positionValueFilterRaw=e.target.value;try{positionValueFilterExact=positionValueThreshold(positionValueFilterRaw);positionValueFilterError='';}catch(error){positionValueFilterError=error.message+' Die bisherige Anzeigegrenze bleibt aktiv.';}positionLimit=100;renderPositions();});$('positionSort').addEventListener('change',()=>{positionLimit=100;renderPositions();});$('positionArchiveFilter').addEventListener('change',e=>{positionArchiveView=e.target.value;positionLimit=100;renderPositions();});$('bookingIncome').addEventListener('change',e=>{const id=e.target.id;if(id==='incomeYear'||id==='incomeAccount'){if(id==='incomeYear')incomeYear=e.target.value;else incomeAccount=e.target.value;incomeLimit=100;renderBookings();$(id).focus({preventScroll:true});}});$('bookingSearch').addEventListener('input',()=>{bookingLimit=100;renderBookings();});$('bookingFilterType').addEventListener('change',()=>{externalType='';bookingLimit=100;renderBookings();});$('chartPeriods').addEventListener('click',e=>{
   const calendar=e.target.closest('[data-open-history-calendar]');
   if(calendar){
    const popup=$('historyCalendarDisclosure');popup.open=!popup.open;
@@ -3120,7 +3178,7 @@ $('apiSettings').addEventListener('submit',async e=>{
   // Native focus scrolling does not consistently account for the mobile sticky bars.
   const revealMobileControlFocus=()=>{
    const target=document.activeElement;
-   if((!$('miniChartPeriods').contains(target)&&target!==$('positionValueFilter'))||!target?.getClientRects().length)return;
+   if((target!==$('positionValueFilter'))||!target?.getClientRects().length)return;
    if(!phoneLayout.matches)return;
    const top=Math.max(0,$('mobileNav').getBoundingClientRect().bottom,$('sectionNav').getBoundingClientRect().bottom)+6;
    const bottom=innerHeight-6;
@@ -3136,7 +3194,6 @@ $('apiSettings').addEventListener('submit',async e=>{
   });
   mobileBarObserver.observe($('mobileNav'));
   mobileBarObserver.observe($('sectionNav'));
-  $('miniChartPeriods').addEventListener('focusin',revealMobileControlFocus);
   $('positionValueFilter').addEventListener('focusin',revealMobileControlFocus);
   window.addEventListener('resize',revealMobileControlFocus);
   // Font enlargement can resize an already focused field without another focus event.
@@ -3158,7 +3215,6 @@ const assetWizard=createAssetWizard($('wizardDialog'),{
  lookupListings:async(term)=>(await discoverSecurityListings(term,model.settings)).results
 });
 {const origin=$('driveOriginExample');if(origin&&/^https?:/.test(location.origin))origin.textContent=location.origin;}
-$('miniChartPeriods').innerHTML=groupExtraWealthPeriods(renderChartPeriodButtons('wealth','data-mini-range',miniRange));
 $('chartPeriods').innerHTML=groupExtraWealthPeriods(renderChartPeriodButtons('wealth','data-range',range));
 {
  const options=$('chartPeriods').querySelector('.period-more');
@@ -3332,6 +3388,7 @@ function updateInstallControls(){
   const name='FolioLab als App installieren';
   button.setAttribute('aria-label',name);button.title=name;
  });
+ $('mobileInstalled').hidden=!installed;
  if(installed&&$('installHelpDialog').open)$('installHelpDialog').close();
  hint.hidden=installed||!direct||installPromptBusy||!installDesktopMedia.matches||installHintPreference.dismissed;
  if((hint.hidden&&hint.contains(active))||(active?.matches('[data-install-action][hidden]')))restoreInstallFocus(null);

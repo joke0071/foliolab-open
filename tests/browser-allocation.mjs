@@ -2,7 +2,7 @@ import {legacyContext} from './legacy-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
-const context=await legacyContext(browser,{viewport:{width:390,height:850}});
+const context=await legacyContext(browser,{viewport:{width:1024,height:850}});
 const page=await context.newPage();
 try{
  await page.goto('http://127.0.0.1:4173/');
@@ -40,22 +40,23 @@ try{
  assert.equal(await page.locator('#donutLabel').innerText(),'Portfolio');
  const widths=await page.locator('#donut rect[data-allocation-key]').evaluateAll(parts=>parts.map(p=>Number(p.getAttribute('width'))));
  assert.ok(Math.abs(widths.reduce((a,b)=>a+b,0)-100)<1e-8);
+ await page.setViewportSize({width:390,height:850});
  assert.ok(await page.locator('#mobilePortfolioHead #totalValue').isVisible());
  for(const width of [320,360,390,430,720]){
   await page.setViewportSize({width,height:850});
   const bounds=el=>{const rect=el.getBoundingClientRect(),style=getComputedStyle(el);return [rect.left,rect.right,style.borderInlineStartWidth,style.borderRadius];};
-  const card=await page.locator('.dashboard-allocation').evaluate(bounds);
+  const card=await page.locator('.dashboard-providers').evaluate(bounds);
   assert.deepEqual(await page.locator('.dashboard-history').evaluate(bounds),card,'overview chart frame at '+width);
-  assert.ok(await page.locator('#mobileHeader #dashboardChange').evaluate(el=>el.getBoundingClientRect().top>=document.getElementById('totalValue').getBoundingClientRect().bottom));
-  for(const [route,label] of [['history',/Stichtag/],['positions',/4 Positionen/],['bookings',/0 Buchungen/]]){
+  assert.ok(await page.locator('#allocationHead .summary-bar').isVisible());
+  for(const [route,label] of [['history',/Gesamtvermögen/],['positions',/4 Positionen/],['bookings',/0 Buchungen/]]){
    await page.locator('#mobileNav [data-page='+route+']').click();
-   assert.match(await page.locator('#mobileContext').innerText(),label);
+   assert.match(await page.locator(route==='history'?'#historyValueMetric':'#mobileContext').innerText(),label);
    assert.equal(await page.locator('#totalValue').isVisible(),false);
    if(route==='history')assert.deepEqual(await page.locator('#historyOverview').evaluate(bounds),card,'history chart frame at '+width);
   }
   await page.locator('#mobileNav [data-page=more]').click();
-  assert.match(await page.locator('.mobile-status-actions').innerText(),/Lokaler Speicher/);
-  assert.match(await page.locator('.mobile-status-actions').innerText(),/Google Drive/);
+  assert.match(await page.locator('.mobile-status-actions').innerText(),/Speicher/);
+  assert.match(await page.locator('.mobile-status-actions').innerText(),/Drive/);
   await page.locator('#mobileNav [data-page=dashboard]').click();
  }
  await page.setViewportSize({width:390,height:850});
@@ -68,9 +69,9 @@ try{
  for(const width of [320,360,390,430,768,1024,1440]){
   await page.setViewportSize({width,height:850});
   const rect=await page.evaluate(()=>{
-   const pie=document.querySelector('#donut svg').getBoundingClientRect();
-   const legend=document.querySelector('#allocationLegend').getBoundingClientRect();
-   const panel=document.querySelector('#donut').closest('.panel').getBoundingClientRect();
+   const mobile=innerWidth<=720;const pie=document.querySelector(mobile?'.summary-bar':'#donut svg').getBoundingClientRect();
+   const legend=document.querySelector(mobile?'.summary-classes':'#allocationLegend').getBoundingClientRect();
+   const panel=(mobile?document.querySelector('#mobileHeader'):document.querySelector('#donut').closest('.panel')).getBoundingClientRect();
    const outer=document.documentElement.scrollWidth;
    return {barBottom:pie.bottom,barHeight:pie.height,barWidth:pie.width,legendTop:legend.top,pieLeft:pie.left,pieRight:pie.right,legendLeft:legend.left,legendRight:legend.right,panelLeft:panel.left,panelRight:panel.right,scrollWidth:outer};
   });
@@ -84,10 +85,10 @@ try{
  try{
   const touch=await mobile.newPage();await touch.goto('http://127.0.0.1:4173/');
   await touch.evaluate(value=>localStorage.setItem('foliolab-open-v1',value),saved);await touch.reload();
-  await touch.locator('#allocationLegend [data-allocation-key="crypto"]').tap();
-  assert.equal(await touch.locator('#donutLabel').innerText(),'Krypto');
-  await touch.locator('#donut .allocation-center').tap();
-  assert.equal(await touch.locator('#donutLabel').innerText(),'Portfolio');
+  await touch.locator('[data-allocation-unit=eur]').tap();
+  assert.match(await touch.locator('.summary-classes').innerText(),/€/);
+  await touch.locator('[data-allocation-unit=percent]').tap();
+  assert.match(await touch.locator('.summary-classes').innerText(),/%/);
  }finally{await mobile.close();}
  console.log('INTERACTIVE ALLOCATION: euro + share, liability handling, touch, keyboard, seven widths PASS');
 }finally{await context.close();await browser.close();}

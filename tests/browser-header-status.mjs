@@ -28,20 +28,20 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  try{
   await p.goto(base);await ready();await waitForAsyncReadiness(p,async()=>{const r=await navigator.serviceWorker.getRegistration();return r?.active?.state==='activated'&&navigator.serviceWorker.controller===r.active;});
   await p.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{blankModel,createProvider}=await import('/src/model.js');const s=new PortfolioStorage();await s.initialize();const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'synthetic-header',name:'SYNTHETIC header provider'}));await s.save(m);s.close();});
-  await p.reload();await ready();assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'');let before=await record();
+  await p.reload();await ready();assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'');let before=await record();await p.locator('[data-page=more]:visible').click();
   for(const [width,height] of [[320,560],[360,560],[390,560],[412,560],[430,560],[768,560],[1440,900],[740,360]]){
    await p.setViewportSize({width,height});
    const g=await p.locator('[data-header-status]:visible').evaluateAll(bs=>bs.map(b=>{const r=b.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height,label:b.getAttribute('aria-label')};}));
    assert.equal(g.length,2);assert.ok(g.every(r=>r.width>=44&&r.height>=44&&r.left>=0&&r.right<=width&&r.top>=0&&r.bottom<=height&&r.label));assert.ok(g[0].right<=g[1].left);
-   if(width<=720){assert.ok(await p.locator('.mobile-header').evaluate(e=>e.querySelector('.logo').getBoundingClientRect().right<=e.querySelector('.header-status-actions').getBoundingClientRect().left));assert.equal(await p.locator('#mobilePortfolioStatus').evaluate(e=>e.getBoundingClientRect().height),1,'no persistent mobile text line');}
+   if(width<=720){assert.equal(await p.locator('#mobileHeader .logo').count(),0);assert.equal(await p.locator('#mobilePortfolioStatus').evaluate(e=>e.getBoundingClientRect().height),1,'no persistent mobile text line');}
    await openStorage();assert.match(await p.locator('#headerStatusBody').innerText(),/IndexedDB gespeichert/);assert.ok(await p.locator('#headerStatusClose').evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}),'status close is also a44px touch target');await scan();if(width===390)await p.screenshot({path:out+'/'+engine+'-390-storage-dialog.png'});await closeStatus();assert.equal(await button('storage').evaluate(e=>e===document.activeElement),true,'Escape restores the invoking status button');
    await p.screenshot({path:out+'/'+engine+'-'+width+'.png'});
    assert.deepEqual(await record(),before,'status reads never write the portfolio');
   }
   await p.setViewportSize({width:320,height:560});
-  await p.evaluate(()=>{for(const e of document.querySelectorAll('.mobile-header .logo *')){const s=getComputedStyle(e);e.style.fontSize=(parseFloat(s.fontSize)*1.25)+'px';}});
-  assert.ok(await p.locator('.mobile-header').evaluate(e=>e.querySelector('.logo').getBoundingClientRect().right<=e.querySelector('.header-status-actions').getBoundingClientRect().left),'125% logo text remains separate from both touch targets');
-  await p.evaluate(()=>document.querySelectorAll('.mobile-header .logo *').forEach(e=>e.style.removeProperty('font-size')));
+  await p.evaluate(()=>{for(const e of document.querySelectorAll('.mobile-status-actions small')){const s=getComputedStyle(e);e.style.fontSize=(parseFloat(s.fontSize)*1.25)+'px';}});
+  assert.ok(await p.locator('.mobile-header').evaluate(e=>e.scrollWidth<=innerWidth),'125% status labels fit the header');
+  await p.evaluate(()=>document.querySelectorAll('.mobile-status-actions small').forEach(e=>e.style.removeProperty('font-size')));
   await button('drive').click();assert.equal(await p.locator('#googleDriveBackupSetup').evaluate(e=>e.open),true);assert.equal(await p.locator('#pageTitle').evaluate(e=>e===document.activeElement&&e.textContent==='Google Drive Backup'),true);
   assert.deepEqual(await record(),before,'opening Drive settings does not change financial data');
   // Real local encryption and real application backend; only Google transport is stubbed.
@@ -75,9 +75,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.reload();await ready();await readyDriveAuth();before=await record();assert.deepEqual(before,concurrentRecord);
   await button('drive').click();await p.waitForFunction(()=>{const s=window.FolioDriveBackup.getStatus();return !s.connecting&&Boolean(s.lastBackupAt||s.error);});const connectedState=await p.evaluate(()=>window.FolioDriveBackup.getStatus());assert.equal(connectedState.error,false,JSON.stringify(connectedState));assert.ok(connectedState.lastBackupAt,'upload is explicitly confirmed');
   await p.locator('#headerStatusDialog[open]').waitFor();assert.match(await p.locator('#headerStatusBody').innerText(),/Letzte erfolgreiche Sicherung/);assert.equal(await p.evaluate(()=>window.__syntheticOAuthRequests),1,'one explicit successful request in the refreshed document');await closeStatus();assert.equal(await uploads(),1);const postBody=await p.evaluate(()=>window.__syntheticDrive.postBody);assert.match(postBody,/foliolab-open-encrypted-v2/);assert.ok(!postBody.includes('SYNTHETIC header provider')&&!postBody.includes('SYNTHETIC concurrent revision'),'Drive receives encrypted data');
-  assert.match(await button('drive').locator('.status-caption').innerText(),/Verbunden/);
-  assert.ok(await p.locator('#mobileBackupTime').isVisible());
-  assert.match(await p.locator('#mobileBackupTime').innerText(),/Letzte Drive-Sicherung am/);
+  assert.match(await button('drive').getAttribute('aria-label'),/verbunden/i);
+  assert.ok(await p.locator('#mobileBackupTime').isHidden());
+  assert.match(await p.locator('#mobileBackupTime').textContent(),/Letzte Drive-Sicherung am/);
   assert.deepEqual(await record(),before,'backup cannot mutate portfolio records or revision');
   await p.evaluate(()=>window.scrollTo({top:700,behavior:'instant'}));assert.ok(await p.evaluate(()=>scrollY>100),'start with the portfolio header collapsed');
   await button('drive').scrollIntoViewIfNeeded();

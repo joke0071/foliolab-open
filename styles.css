@@ -2782,3 +2782,57 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
   max-width:none;flex-basis:calc(100% + 2 * var(--module-inset))
  }
 }
+
+/* Tab summaries share the mobile page gutter and the existing navigation. */
+.nav-flask{width:23px;height:23px;box-sizing:content-box;padding:3px 13px;border-radius:24px;filter:grayscale(1)}
+.active>.nav-flask{filter:none;background:var(--tonal)}
+.summary-line,.summary-units,.summary-chips,.summary-classes{display:flex;align-items:center;gap:8px;min-width:0}
+.summary-line{justify-content:space-between}
+.summary-line small,#historyGainNote,.summary-label,.summary-classes small{color:var(--muted);font-size:.8125rem}
+.summary-units{display:inline-flex;gap:0;padding:2px;border-radius:12px;background:var(--surface)}
+.summary-units button,.summary-chips button,.summary-review{border:0;background:transparent;color:var(--ink);font:inherit;min-height:44px;min-width:44px;padding:4px 8px;border-radius:10px}
+.summary-units button[aria-pressed=true],.summary-chips button[aria-pressed=true]{color:var(--on-tonal);background:var(--tonal);font-weight:700}
+#historyValueMetric:not([hidden]){display:block}
+.history-summary-values{display:grid;grid-template-columns:1.1fr 1fr;gap:10px;margin-top:4px}
+.history-summary-values>div+div{border-inline-start:1px solid var(--line);padding-inline-start:10px}
+.history-summary-values span{color:var(--muted);font-size:.8125rem}
+.history-summary-values strong{display:block;font-size:clamp(1.12rem,4.8vw,1.8rem);line-height:1.25;letter-spacing:-.03em;overflow-wrap:anywhere}
+#historyValueChange{font-size:clamp(1.12rem,4.8vw,1.8rem);color:var(--ink)}
+#historyValueChange[data-direction=up]{color:var(--success,#15704d)}
+#historyValueChange[data-direction=down]{color:var(--danger)}
+#historyGainNote:not(:empty){display:block;margin-top:4px}
+#dashboardPage #miniChart{height:clamp(110px,16vw,160px);min-height:0}
+@media(max-width:720px){
+ #mobileHeader{padding-block:calc(8px + env(safe-area-inset-top)) 10px}
+ #mobileHeader #mobilePortfolioHead{padding:0}
+ #mobileHeader:not([data-section=more]) .mobile-status-actions,#mobileHeader:not([data-section=history]) #historyValueMetric,#mobileHeader:not([data-section=dashboard]) #allocationHead{display:none}
+ #mobileHeader #mobileContext{display:block}
+ #mobileHeader:is([data-section=dashboard],[data-section=history]) #mobileContext{display:none}
+ #mobileHeader[data-section=dashboard] #mobilePortfolioHead{position:relative}
+ #mobileHeader[data-section=dashboard] .dashboard-current{padding-inline-end:98px}
+ #mobileHeader .dashboard-change,#dashboardPage .dashboard-allocation{display:none}
+ #mobileHeader #historyValueMetric{margin:0}
+ #allocationHead .summary-units{position:absolute;inset:0 0 auto auto}
+ .summary-bar{display:flex;gap:1px;height:8px;overflow:hidden;border-radius:8px;margin-block:10px 7px}
+ .summary-classes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(83px,100%),1fr));align-items:start}
+ .summary-classes small,.summary-classes b{display:block}
+ .summary-classes i,.summary-chips i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:4px}
+ .summary-classes b{font-size:.88rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+ #mainContent:has(#dashboardPage.active)>.heading-row{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #mobileContext .summary-line{min-height:44px}
+ .summary-line select{width:auto;max-width:65%;min-height:44px;font-family:inherit;font-size:1rem;font-weight:600;color:var(--ink);background:var(--surface);border:0}
+ .summary-chips{overflow-x:auto;gap:5px}
+ .summary-chips button{background:var(--surface);font-size:.8125rem;font-weight:560;flex:1 0 auto}
+ .flow-chips button{flex:1 1 50%;min-width:0}
+ .flow-chips b{white-space:nowrap}
+ .summary-review{font-size:.8125rem;color:var(--on-tonal)}
+ #mobileHeader[data-section=more] .mobile-status-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0}
+ #mobileHeader[data-section=more] .mobile-status-actions>:is(button,span):not([hidden]){position:relative;display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;width:100%;min-height:44px;height:auto;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-family:inherit;font-size:.79rem;font-weight:600;line-height:1.15}
+ #mobileHeader .mobile-status-actions svg{width:16px;height:16px}
+ #mobileHeader[data-section=more] .status-caption strong,#mobileHeader[data-section=more] #mobileBackupTime{display:none}
+ #mobileHeader[data-section=more] .header-status-button::after,#mobileHeader [data-lamps]::after{content:'○';font-size:10px;position:absolute;bottom:2px;color:var(--muted)}
+ #mobileHeader[data-section=more] :is([data-state=saved],[data-state=connected],[data-state=due])::after{content:'●';color:var(--success,#15704d)}
+ #mobileHeader[data-section=more] :is([data-state=error],[data-state=conflict],[data-state=warning])::after{content:'!';color:var(--danger)}
+ #mobileHeader [data-lamps]::after{content:attr(data-lamps);color:var(--primary)}
+ #mobileHeader[data-section=more] #mobileRefreshStatus.lab-loading{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}

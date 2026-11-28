@@ -14,11 +14,8 @@ try{
  await page.reload();
  const all=await page.locator('#miniChart [data-chart-points]').count();
  assert.equal(all,1);
- await page.locator('[data-mini-range="month"]').click();
- assert.ok(await page.locator('#miniChart [data-chart-points]').count()===1);
- assert.equal(await page.locator('[data-mini-range="month"]').evaluate(el=>el.classList.contains('selected')),true);
- await page.locator('[data-mini-range="all"]').click();
- assert.equal(await page.locator('[data-mini-range="all"]').evaluate(el=>el.classList.contains('selected')),true);
+ assert.equal(await page.locator('[data-mini-range]').count(),0);
+ assert.equal(await page.locator('#miniChart [data-chart-points]').evaluate(el=>JSON.parse(el.dataset.chartPoints).length),3);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).snapshots.length),3);
  await page.locator('#mobileNav [data-page="history"]').click();
  const returns=page.getByRole('link',{name:'Rendite & Geldflüsse'});

@@ -41,7 +41,7 @@ for(const engine of engines){
   await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-delayed-320.png`});
   const install=p.locator('#installButtonMobile');
   assert.equal(await p.evaluate(()=>!window.dispatchEvent(new Event('beforeinstallprompt',{cancelable:true}))),true);
-  release();await interactive(p);
+  release();await interactive(p);await p.locator('#mobileNav [data-page=more]').click();
   assert.equal(await install.isVisible(),true,'browser offer survives slow startup');
   const before=await record(p);await p.reload();await interactive(p);assert.deepEqual(await record(p),before);
   assert.equal(await p.title(),'FolioLab');
@@ -53,8 +53,8 @@ for(const engine of engines){
   assert.ok(await p.evaluate(()=>{window.__prompts=0;const e=new Event('beforeinstallprompt',{cancelable:true});e.prompt=async()=>{window.__prompts++;};e.userChoice=Promise.resolve({outcome:'dismissed'});window.dispatchEvent(e);return e.defaultPrevented;}));
   assert.equal(await p.evaluate(()=>window.__prompts),0,'prompt must wait for a user tap');
   assert.ok(await install.evaluate(e=>{
-   const box=e.getBoundingClientRect(),brand=e.previousElementSibling.getBoundingClientRect();
-   return e.previousElementSibling.matches('a.logo')&&box.width>=44&&box.height>=44&&box.left>=brand.right&&box.left-brand.right<=4;
+   const box=e.getBoundingClientRect();
+   return e.closest('.mobile-status-actions')!==null&&box.width>=44&&box.height>=44;
   }));assert.equal(await install.getAttribute('aria-label'),'FolioLab als App installieren');
   await install.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-320.png`});
   await p.setViewportSize({width:1440,height:900});const desktopInstall=p.locator('#installButton');assert.ok(await desktopInstall.isVisible());await p.locator('#sidebarInstallHint').waitFor({state:'visible'});assert.equal(await p.locator('[data-install-action]:visible').count(),2,'Brand icon and conditional desktop hint share the existing prompt');assert.ok(await desktopInstall.evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}));await desktopInstall.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-1440.png`});await p.setViewportSize({width:320,height:740});
@@ -78,6 +78,7 @@ for(const engine of engines){
    }});
   });
   await mobile.goto(base);await interactive(mobile);
+  await mobile.locator('#mobileNav [data-page=more]').click();
   const mobileIcon=mobile.locator('#installButtonMobile'),help=mobile.locator('#installHelpDialog');
   await mobileIcon.click();assert.ok(await help.isVisible());
   await help.getByRole('button',{name:'Installationshilfe schließen'}).click();

@@ -71,11 +71,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.ok(await p.locator('#cashTermsOverview').evaluate(e=>e.parentElement.previousElementSibling?.id==='providerOverview'),'liquidity follows the accounts inside their panel');
   assert.ok(await p.locator('.dashboard-providers').evaluate(panel=>parseFloat(getComputedStyle(panel).borderLeftWidth)>0&&['h2','#providerOverview','#cashTermsOverview'].every(selector=>panel.querySelector(selector).closest('.panel')===panel)),'one outline around the heading, providers and liquidity');assert.equal(await p.locator('#cashTermsOverview').getAttribute('open'),null);
   for(const width of [320,390,430,768,1440]){
-   await p.setViewportSize({width,height:560});assert.equal(await p.locator('a.logo:visible').count(),1);if(width<=720)assert.equal(await p.locator('.mobile-header').evaluate(e=>{const a=e.querySelector('.logo').getBoundingClientRect(),b=e.querySelector('.header-status-actions').getBoundingClientRect();return a.right<=b.left;}),true,'Home link does not overlap storage status');
+   await p.setViewportSize({width,height:560});assert.equal(await p.locator(width<=720?'#mobileNav .nav-flask:visible':'a.logo:visible').count(),1);
    await nav('bookings');
-   const brand=p.getByRole('link',{name:'FolioLab – Zur Übersicht'});
+   const brand=width<=720?p.locator('#mobileNav [data-page=dashboard]'):p.getByRole('link',{name:'FolioLab – Zur Übersicht'});
    await brand.focus();await p.keyboard.press('Enter');
-   assert.equal(await p.evaluate(()=>document.activeElement?.id),'pageTitle','Home link focuses the overview heading');
+   assert.equal(await p.evaluate(()=>document.activeElement?.dataset.page||document.activeElement?.id),width<=720?'dashboard':'pageTitle','Home link focuses the overview heading');
    assert.equal(await p.locator('#dashboardPage').isVisible(),true);
    // Read after the browser has applied keyboard-focus scrolling and painted the new page.
    await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));

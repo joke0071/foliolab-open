@@ -36,7 +36,7 @@ export async function wealthModelHistoryBrowserContract({browser,base,axe}){
   await seedWealthModelHistory(page);
   await page.reload();await ready();
   const before=await record();
-  const dashboardStatus=await page.locator('#miniHistoryStatus').innerText();
+  const dashboardStatus=await page.locator('#miniChart').getAttribute('aria-label');
   const buttons=key=>page.locator(`#mobileNav [data-page="${key}"]:visible,#sidebarNav [data-page="${key}"]:visible`);
   await buttons('history').tap();
   const source=page.locator('#historySourceStatus'),plot=page.locator('#historyChart .chart-plot');
@@ -79,7 +79,7 @@ export async function wealthModelHistoryBrowserContract({browser,base,axe}){
    await page.keyboard.press('Escape');
   }
   await buttons('dashboard').tap();
-  assert.equal(await page.locator('#miniHistoryStatus').innerText(),dashboardStatus);
+  assert.equal(await page.locator('#miniChart').getAttribute('aria-label'),dashboardStatus);
   await buttons('history').tap();
   await context.setOffline(true);await page.reload();await ready();
   assert.equal(await page.evaluate(()=>navigator.onLine),false);
