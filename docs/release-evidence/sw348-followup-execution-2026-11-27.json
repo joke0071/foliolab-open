@@ -2150,12 +2150,12 @@
           "prRequiredRun": 46161848907,
           "walletRun": 46161848896,
           "mainRun": 46163674051,
-          "mainConclusion": "in_progress",
+          "mainConclusion": "success",
           "packageScope": "Release package on runner; deployed authenticated page not observed",
-          "mainAccessURL": "https://github.com/joke0071/foliolab-open/actions/runs/46163674051/job/141040732942",
-          "mainPackageURL": "https://github.com/joke0071/foliolab-open/actions/runs/46163674051/job/141040773608",
           "mainAccessJob": 141040732942,
+          "mainAccessURL": "https://github.com/joke0071/foliolab-open/actions/runs/46163674051/job/141040732942",
           "mainPackageJob": 141040773608,
+          "mainPackageURL": "https://github.com/joke0071/foliolab-open/actions/runs/46163674051/job/141040773608",
           "mergeTreeMatchesPR": true
         }
       },
@@ -2329,7 +2329,7 @@
           },
           "pinnedFullReleasePackage": {
             "sha": "06bbabaddda7d225924ab503de32d324850f3e9e",
-            "runMethod": "All 18 unchanged cross-engine commands from the repository release-package workflow, on a dedicated checkout per engine and the built site served over loopback.",
+            "runMethod": "All 19 Chromium commands and all 18 cross-engine commands in Firefox and WebKit from the release workflow. Dedicated checkouts with the exact SW366 tree and separate loopback servers.",
             "passed": {
               "firefox": [
                 "browser-unified-bitcoin.mjs",
@@ -2370,10 +2370,35 @@
                 "browser-recovery-backup-limits.mjs",
                 "browser-fin-e2e.mjs",
                 "browser-transfer-states.mjs"
+              ],
+              "chromium": [
+                "browser-live-acceptance.mjs",
+                "browser-loading-pwa.mjs",
+                "browser-dialog-native-navigation.mjs",
+                "browser-restore-deposits.mjs",
+                "browser-ui-alltag10.mjs",
+                "browser-ui-textscale.mjs",
+                "browser-price-csv-tools.mjs",
+                "browser-cash-account-ux.mjs",
+                "browser-etf-source-recovery.mjs",
+                "browser-recovery-backup-limits.mjs",
+                "browser-fin-e2e.mjs",
+                "browser-unified-bitcoin.mjs",
+                "browser-kraken-import.mjs",
+                "browser-bitpanda-import.mjs",
+                "browser-flatex-net-settlement.mjs",
+                "browser-pchain-evidence.mjs",
+                "browser-sonic-staking-evidence.mjs",
+                "browser-ui-quality.mjs",
+                "browser-transfer-states.mjs"
               ]
             },
             "githubChromiumPackageStep": "success",
-            "githubMainRun": 46163674051
+            "githubMainRun": 46163674051,
+            "chromiumLocalRetries": [
+              "Browser crashed in the Bitpanda import module. That module passed on rerun.",
+              "UI-quality timed out in one run. The full unchanged UI-quality and transfer modules passed on a fresh run."
+            ]
           }
         }
       },
@@ -2458,7 +2483,7 @@
       "productionCommit": "06bbabaddda7d225924ab503de32d324850f3e9e",
       "productionWorker": 366,
       "productionDeployment": "https://e8783bb8.foliolab.pages.dev/",
-      "releaseVerificationUTC": "2026-11-28T16:38:13+00:00"
+      "releaseVerificationUTC": "2026-11-28T17:07:42+00:00"
     }
   }
 }
