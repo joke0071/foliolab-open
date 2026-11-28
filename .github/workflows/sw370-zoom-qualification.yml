@@ -1,4 +1,4 @@
-name: SW370 isolated actual browser zoom qualification
+name: SW371 isolated actual browser zoom and empty booking qualification
 on:
   push:
     branches: [ci/sw370-browser-zoom]
@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
-      EXPECTED_APPLICATION_COMMIT: d39a547acfce267db00c5afb8fd5b969c0023422
+      EXPECTED_APPLICATION_COMMIT: ae8b7517f71c51ae71687fb802832e587012fec0
       UI_BASE: http://127.0.0.1:4175/
     steps:
       - uses: actions/checkout@v4
@@ -58,6 +58,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sw370-actual-zoom-${{ github.sha }}
+          name: sw371-actual-zoom-${{ github.sha }}
           path: artifacts/gates/actual-zoom/
           if-no-files-found: error
