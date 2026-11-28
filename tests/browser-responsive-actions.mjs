@@ -5,18 +5,10 @@ import {chromium} from 'playwright';
 
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const page=await legacyPage(browser,{viewport:{width:390,height:850}});
-try{
- await page.goto('http://127.0.0.1:4173/');
- for(const width of [320,360,390,430,767,768,900,1024,1280,1440]){
-  await page.setViewportSize({width,height:850});
-  const mobile=width<=767;
-  const nav=await page.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav';
-  for(const [name,tab,buttons] of [
-   ['positions','positions',['addWizard','refreshAll','addWallet']],
-   ['bookings','bookings',['openCSVImport','addBooking']]
-  ]){
-   await page.locator(nav+' [data-page="'+tab+'"]').click();
-   const group=page.locator('#'+name+'Page .action-group');
+const widths=[320,360,390,430,767,768,900,1024,1280,1440];
+const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
+ const mobile=width<=767;
+ const group=target.locator('#'+name+'Page .action-group');
    const measured=await group.evaluate(el=>{
     const buttons=[...el.querySelectorAll('.responsive-action')];
     const rects=buttons.map(x=>x.getBoundingClientRect());
@@ -24,6 +16,7 @@ try{
     const labelVisible=buttons.map(x=>getComputedStyle(x.querySelector('.action-label')).display!=='none');
     return {
      labels:labelVisible,rects:rects.map(r=>({x:r.left,y:r.top,w:r.width,h:r.height})),
+     labelsWithin:buttons.map((button,i)=>{const r=rects[i],label=button.querySelector('.action-label').getBoundingClientRect();return label.left>=r.left&&label.right<=r.right&&label.top>=r.top&&label.bottom<=r.bottom;}),
      within:rects.every(r=>r.left>=parent.left-1&&r.right<=parent.right+1),
      scroll:document.documentElement.scrollWidth,
      viewport:innerWidth,
@@ -36,16 +29,18 @@ try{
    assert.ok(measured.within,name+' buttons exceed card at '+width+': '+JSON.stringify(measured));
    assert.ok(measured.scroll<=measured.viewport+1,name+' horizontal overflow at '+width+': '+JSON.stringify(measured));
    assert.ok(measured.rects.every(x=>Math.abs(x.y-measured.rects[0].y)<=1),name+' buttons wrapped at '+width);
-   assert.ok(measured.labels.every(x=>x!==mobile),name+' labels do not match breakpoint at '+width);
+   const labelsVisible=!mobile||(name==='bookings'&&emptyBookings&&width<=720);
+   assert.ok(measured.labels.every(x=>x===labelsVisible),name+' labels do not match populated/empty breakpoint at '+width);
+   if(labelsVisible)assert.ok(measured.labelsWithin.every(Boolean),name+' visible labels exceed their buttons at '+width+': '+JSON.stringify(measured));
    assert.equal(measured.nowrap,true,name+' action group wraps at '+width);
    const expectedLabels=name==='positions'
     ?['Anlage','Aktualisieren','Wallet']
     :['CSV-Import','Buchung'];
    assert.deepEqual(await group.locator('.action-label').allTextContents(),expectedLabels,name+' action labels');
-   const description=await page.locator('#pageDescription').textContent();
+   const description=await target.locator('#pageDescription').textContent();
    assert.ok(description?.length>35,name+' missing explanatory subtitle');
    for(const id of buttons){
-    const button=page.locator('#'+id);
+    const button=target.locator('#'+id);
     assert.ok((await button.getAttribute('aria-label'))?.length>0,id+' lacks accessible label');
     assert.ok((await button.getAttribute('title'))?.length>0,id+' lacks title');
     assert.equal(await button.locator('.action-icon svg').count(),1,id+' lacks a real SVG icon');
@@ -55,8 +50,20 @@ try{
    // UI-A02 explicitly replaces the former38–41px visual contract with real
    //44px targets. Keep the compact square, wrapping and card-boundary gates.
    assert.ok(measured.rects.every(x=>x.w>=44&&x.h>=44),name+' below44px at '+width);
-   if(mobile)assert.ok(measured.rects.every(x=>x.w===44&&x.h===44),name+' not44px compact squares at '+width);
-   else assert.ok(measured.rects.every(x=>x.w>65),name+' desktop labels have no space at '+width);
+   if(mobile&&!labelsVisible)assert.ok(measured.rects.every(x=>x.w===44&&x.h===44),name+' not44px compact squares at '+width);
+   else assert.ok(measured.rects.every(x=>x.w>65),name+' visible labels have no space at '+width);
+};
+try{
+ await page.goto('http://127.0.0.1:4173/');
+ for(const width of widths){
+  await page.setViewportSize({width,height:850});
+  const nav=await page.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav';
+  for(const [name,tab,buttons] of [
+   ['positions','positions',['addWizard','refreshAll','addWallet']],
+   ['bookings','bookings',['openCSVImport','addBooking']]
+  ]){
+   await page.locator(nav+' [data-page="'+tab+'"]').click();
+   await assertActions(page,name,buttons,width,name==='bookings');
   }
   await page.locator(nav+' [data-page="positions"]').click();
   assert.equal(await page.locator('#positionsPage .action-group #resolveListings').count(),0,'Review action must not crowd the three primary actions');
@@ -109,7 +116,52 @@ try{
  await page.locator('#mobileNav [data-page="bookings"]').click();
  await page.locator('#openCSVImport').click();
  assert.equal(await page.locator('#editDialog').isVisible(),true,'CSV import must retain its form');
- console.log('RESPONSIVE ACTIONS: icon-only mobile, one row desktop, icon accessibility, unchanged actions, 320–1440px PASS');
+ const filledContext=await browser.newContext({viewport:{width:390,height:850}}),filled=await filledContext.newPage();
+ try{
+  await filled.goto('http://127.0.0.1:4173/');
+  const ready=()=>filled.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  await ready();
+  const record=()=>filled.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js'),db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
+  const emptyBefore=await record();
+  await filled.locator('#mobileNav [data-page="bookings"]').click();
+  // Synthetic label typography stress; this is not a browser-zoom measurement.
+  await filled.locator('#bookingsPage .action-group .action-label').evaluateAll(labels=>{for(const label of labels)label.style.fontSize=parseFloat(getComputedStyle(label).fontSize)*2+'px';});
+  for(const width of [320,390]){
+   await filled.setViewportSize({width,height:850});
+   const measured=await filled.locator('#bookingsPage .action-group').evaluate(group=>{
+    const box=group.getBoundingClientRect();
+    return {viewport:innerWidth,scroll:document.documentElement.scrollWidth,groupWithin:box.left>=0&&box.right<=innerWidth+1,buttons:[...group.querySelectorAll('.responsive-action')].map(button=>{
+     const r=button.getBoundingClientRect(),label=button.querySelector('.action-label'),l=label.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(label);
+     return {width:r.width,height:r.height,labelWithin:l.left>=r.left-1&&l.right<=r.right+1&&l.top>=r.top-1&&l.bottom<=r.bottom+1,textWithin:[...range.getClientRects()].every(t=>t.left>=r.left-1&&t.right<=r.right+1&&t.top>=r.top-1&&t.bottom<=r.bottom+1),withinGroup:r.left>=box.left-1&&r.right<=box.right+1};
+    })};
+   });
+   assert.ok(measured.scroll<=width+1&&measured.groupWithin,'2x empty-booking label font must not overflow at '+width+': '+JSON.stringify(measured));
+   assert.ok(measured.buttons.every(button=>button.width>=44&&button.height>=44&&button.labelWithin&&button.textWithin&&button.withinGroup),'2x empty-booking labels and targets remain contained at '+width+': '+JSON.stringify(measured));
+   assert.deepEqual(await record(),emptyBefore,'synthetic typography changes preserve the canonical empty record at '+width);
+  }
+  await filled.evaluate(async()=>{
+   const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js'),{executeTransaction}=await import('/src/transactions.js'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const model=blankModel();model.settings.autoRefresh=false;
+   const provider=createProvider({id:'synthetic-provider',name:'SYNTHETIC responsive provider'});model.providers.push(provider);
+   const account=createAccount({id:'synthetic-account',providerId:provider.id,name:'SYNTHETIC cash account',type:'checking'},model);model.accounts.push(account);
+   const position=createPosition({id:'synthetic-cash',providerId:provider.id,accountId:account.id,name:'SYNTHETIC EUR cash',kind:'cash',quantity:100,price:1},model);model.positions.push(position);
+   executeTransaction(model,{id:'synthetic-deposit',positionId:position.id,date:'2026-10-20',type:'deposit',quantity:25,unitPrice:1,notes:'SYNTHETIC responsive booking'});
+   const storage=new PortfolioStorage();await storage.initialize();await storage.save(model);storage.close();
+  });
+  await filled.reload();await ready();
+  const before=await record();assert.ok(before?.raw&&before?.revision,'filled fixture uses a canonical revisioned record');
+  for(const width of widths){
+   await filled.setViewportSize({width,height:850});
+   const nav=await filled.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav';
+   await filled.locator(nav+' [data-page="positions"]').click();
+   await filled.locator(nav+' [data-page="bookings"]').click();
+   assert.equal(await filled.locator('#bookingPanel').evaluate(el=>el.classList.contains('empty-ledger')),false,'populated booking ledger retains compact actions');
+   assert.equal(await filled.locator('#bookingList [data-booking-id]').count(),1,'filled fixture displays its booking');
+   await assertActions(filled,'bookings',['openCSVImport','addBooking'],width);
+   assert.deepEqual(await record(),before,'filled navigation and breakpoint changes preserve exact canonical record/settings/revision at '+width);
+  }
+ }finally{await filledContext.close();}
+ console.log('RESPONSIVE ACTIONS: empty booking labels, populated mobile squares, one row desktop, icon accessibility, unchanged actions and canonical record, 320–1440px PASS');
 }finally{
  await browser.close();
 }

@@ -2896,7 +2896,9 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 @media(max-width:720px){
  #bookingPanel.empty-ledger .booking-filter-tools{display:none}
  #bookingPanel.empty-ledger .action-label{display:inline}
- #bookingPanel.empty-ledger .responsive-action{width:auto;max-width:100%;padding-inline:12px;gap:6px}
+ #bookingsPage #bookingPanel.empty-ledger .panel-head-actions .panel-actions.action-group .responsive-action{display:inline-flex;align-items:center;justify-content:center;flex:0 1 auto;width:auto;max-width:100%;height:auto;padding:4px 12px;gap:6px;white-space:normal}
+ #bookingsPage #bookingPanel.empty-ledger .panel-head-actions .panel-actions.action-group{max-width:100%;min-width:0;flex-shrink:1}
+ #bookingPanel.empty-ledger .action-label{min-width:0;overflow-wrap:anywhere;white-space:normal;line-height:1.3}
 }
 
 .activity-types{display:flex;flex-wrap:wrap;gap:4px 12px}
