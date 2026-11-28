@@ -15,7 +15,9 @@ export async function localeDisplayBrowserContract({p,nav,record,scan,engine,sca
  assert.equal(JSON.parse(before.raw).positions.find(x=>x.id==='locale-tiny').quantityExact,'0.000000000000000001');
  mkdirSync('artifacts/gates/locale-display',{recursive:true});
  for(const width of [320,360,390,412,430,1440]){
-  await p.setViewportSize({width,height:900});await nav('bookings');await p.locator('#bookingSearch').fill('');
+  await p.setViewportSize({width,height:900});await nav('bookings');
+  if(width<=720)await p.locator('#summaryMonth').selectOption('');
+  await p.locator('#bookingSearch').fill('');
   const buy=p.locator('[data-booking-id="locale-buy"]'),fraction=p.locator('[data-booking-id="locale-fraction"]');
   assert.equal(await buy.locator('time').getAttribute('datetime'),'2024-02-29');assert.equal(await buy.locator('time').innerText(),'29.02.2024');assert.equal(await buy.locator('.quantity-display').innerText(),'+1E-18');
   assert.equal(await fraction.locator('time').innerText(),'29.03.2026');assert.equal(await fraction.locator('.quantity-display').innerText(),'-0,123456789012345678');
