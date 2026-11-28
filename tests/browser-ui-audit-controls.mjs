@@ -47,11 +47,17 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
         'start-wizard,start-provider,start-wallet,start-import','Unchanged onboarding action contract');
       }else{
        assert.equal(await p.locator('#onboarding').isVisible(),false,'Onboarding must disappear once a provider exists');
+       if(width<=720){
+        const unit=p.locator('[data-allocation-unit=eur]');await unit.click();
+        assert.match(await p.locator('.summary-classes').innerText(),/1[.\s]010,00/);
+        await p.keyboard.press('Tab');await unit.focus();assert.ok(await unit.evaluate(el=>el.matches(':focus-visible')));
+       }else{
        const segment=p.locator('.allocation-segment[data-allocation-key=cash]');await p.keyboard.press('Tab');await segment.focus();
        assert.equal(await p.locator('#donutTotal').innerText(),'€ 1,01 Tsd.');
        assert.match(await p.locator('.allocation-center').getAttribute('aria-label'),/1\.010,00/);
        assert.equal(await segment.evaluate(e=>getComputedStyle(e).outlineStyle),'solid');
        assert.ok(await segment.evaluate(e=>parseFloat(getComputedStyle(e).outlineWidth)>=3));
+       }
        await p.screenshot({path:out+'/'+engine+'-focus-'+width+'.png'});
       }
      }

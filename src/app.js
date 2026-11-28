@@ -219,7 +219,13 @@ phoneLayout.addEventListener('change',()=>{
  const focused=metrics.contains(document.activeElement)||historyMetric.contains(document.activeElement)?document.activeElement:null;
  placePortfolioMetrics();
  focused?.focus({preventScroll:true});
- if(['bookings','positions','history'].includes(page))render();
+ const updateScope=()=>{
+  if(page==='positions'&&positionKind)renderPositions();
+  if(page==='bookings'&&(bookingMonth||externalType))renderBookings();
+ };
+ const dialog=document.querySelector('dialog[open]');
+ if(dialog)dialog.addEventListener('close',updateScope,{once:true});
+ else updateScope();
 });
 function showRoute({focus=false}={}){
  const compact=mobileMenuPinned();
