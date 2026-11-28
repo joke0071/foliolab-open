@@ -19,6 +19,11 @@ const expectMatchingLists=async(filled=false)=>{
  assert.equal(await page.locator('#sectionNav [aria-current]').innerText(),'Buchungen');
  assert.equal(await page.locator('#bookingListHead h2').isVisible(),false);
  assert.equal((await listFrame('#bookingPanel'))[0],'0px','booking controls are unframed');
+ if(filled){
+  assert.equal(await page.locator('#summaryMonth').inputValue(),'2026-10');
+  assert.equal(await page.locator('#bookingList .list-frame').count(),1);
+  await page.locator('#summaryMonth').selectOption('');
+ }
  assert.equal(await page.locator('#bookingList .list-frame').count(),filled?2:0);
  if(filled){
   assert.deepEqual(await page.locator('#bookingList .list-section>h3').allTextContents(),['Oktober 2026','September 2026']);
