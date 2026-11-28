@@ -181,7 +181,7 @@ const desktopMetricsParent=metrics.parentElement;
 const historyMetric=$('historyValueMetric');
 function placePortfolioMetrics(){
  if(phoneLayout.matches){
-  $('mobilePortfolioHead').append(metrics);
+  $('allocationHead').before(metrics);
   $('mobilePortfolioHead').append(historyMetric);
  }else{
   desktopMetricsParent.insertBefore(metrics,$('miniChart'));
@@ -220,8 +220,10 @@ document.addEventListener('click',event=>{
  const attr=unit?'allocation-unit':kind?'kind':'flow';
  document.querySelector('[data-'+attr+'="'+(unit||kind||flow)+'"]')?.focus({preventScroll:true});
 });
-$('mobileContext').addEventListener('change',event=>{
- if(event.target.id==='summaryMonth'){bookingMonth=event.target.value;bookingLimit=100;go('bookings',{section:'#bookingPanel'});$('summaryMonth').focus({preventScroll:true});}
+$('summaryMonth').addEventListener('change',event=>{
+ bookingMonth=event.target.value;
+ bookingLimit=100;
+ renderBookings();
 });
 placePortfolioMetrics();
 phoneLayout.addEventListener('change',()=>{
@@ -405,22 +407,85 @@ function renderAllocationHead(alloc,aggregate){
  const slices=alloc.slices;
  $('allocationHead').innerHTML='<div class="allocation-units summary-units" role="group" aria-label="Einheit der Anlageklassen">'+
   summaryButton('data-allocation-unit','percent','%',allocationUnit==='percent')+summaryButton('data-allocation-unit','eur','€',allocationUnit==='eur')+'</div>'+
-  '<div class="summary-bar" aria-hidden="true">'+slices.map(s=>'<i style="background:'+colors[s.key]+';flex:'+s.percent+'"></i>').join('')+'</div>'+
-  '<div class="summary-classes">'+slices.map(s=>'<span><small><i style="background:'+colors[s.key]+'"></i>'+esc(s.name)+'</small><b>'+esc(allocationUnit==='eur'?money(s.value):formatAllocationShare(s.percent))+'</b></span>').join('')+'</div>'+
+  '<div class="summary-bar" aria-hidden="true">'+slices.map(()=>'<i></i>').join('')+'</div>'+
+  '<div class="summary-classes">'+slices.map(s=>'<span><small><i></i>'+esc(s.name)+'</small><b>'+esc(allocationUnit==='eur'?money(s.value):formatAllocationShare(s.percent))+'</b></span>').join('')+'</div>'+
   (aggregate.missing&&slices.length?'<small>Anteile der bekannten Werte.</small>':'')+
   (alloc.liabilities?'<small>Verbindlichkeiten: '+esc(money(alloc.liabilities))+'</small>':'');
+ const bars=$('allocationHead').querySelectorAll('.summary-bar i');
+ const dots=$('allocationHead').querySelectorAll('.summary-classes i');
+ slices.forEach((slice,index)=>{
+  bars[index].style.flex=String(slice.percent);
+  bars[index].style.backgroundColor=dots[index].style.backgroundColor=colors[slice.key];
+ });
 }
 function renderPositionHead(scope,review){
  const counts=new Map();
  for(const p of scope)counts.set(p.kind,(counts.get(p.kind)||0)+1);
  $('mobileContext').innerHTML='<div class="summary-line"><strong>'+countLabel(scope.length,'Position','Positionen')+'</strong><small>'+model.providers.length+' Anbieter</small>'+
   (review.length?'<button type="button" class="summary-review" data-action="open-quality-review">⚠ '+review.length+' prüfen</button>':'')+'</div>'+
-  '<div class="summary-chips" role="group" aria-label="Anlageklasse filtern">'+Object.entries(TYPES).filter(([key])=>counts.has(key)).map(([key,label])=>summaryButton('data-kind',key,'<i style="background:'+colors[key]+'"></i>'+counts.get(key)+' '+esc(label),positionKind===key)).join('')+'</div>';
+  '<div class="summary-chips" role="group" aria-label="Anlageklasse filtern">'+Object.entries(TYPES).filter(([key])=>counts.has(key)).map(([key,label])=>summaryButton('data-kind',key,'<i></i>'+counts.get(key)+' '+esc(label),positionKind===key)).join('')+'</div>';
+ for(const button of $('mobileContext').querySelectorAll('[data-kind]'))button.querySelector('i').style.backgroundColor=colors[button.dataset.kind];
 }
-function renderBookingHead(months,rows){
+function renderBookingHead(rows){
+ const scope=bookingMonth?bookingMonthLabel({date:bookingMonth+'-01'}):'Gesamter Zeitraum';
+ const count=countLabel(rows.length,'Buchung','Buchungen');
+ const context=$('mobileContext');
+ if(!rows.length){
+  context.innerHTML='<div class="summary-line"><strong>'+count+'</strong></div>';
+  return;
+ }
+ const latest=rows[0];
+ const latestType=latest.transferMatch?'Interner Transfer':TX_TYPES[latest.type]||latest.type;
+ const asset=latest.positionName||model.positions.find(p=>p.id===latest.positionId)?.name;
+ let latestAmount=latest.tradeExactEUR;
+ if(!latest.transferMatch&&['deposit','withdraw'].includes(latest.type)){
+  const flow=model.externalCashFlows.find(item=>item.id===latest.id||item.id===latest.journalEntryId);
+  latestAmount=flow?.amountExactEUR??flow?.amountEUR;
+ }
+ const amountText=latestAmount!=null&&latestAmount!==''&&Number.isFinite(Number(latestAmount))?money(Number(latestAmount)):'';
+ const recent='<div class="booking-headline"><div class="latest-booking"><small>Letzte Buchung · '+esc(calendarDateLabel(latest.date))+'</small><strong>'+[latestType,asset].filter(Boolean).map(esc).join(' · ')+'</strong></div>'+
+  '<div>'+(amountText?'<strong>'+esc(amountText)+'</strong>':'')+'<small>'+count+'</small><small>'+esc(scope)+'</small></div></div>';
+ const hasFlows=rows.some(row=>!row.transferMatch&&['deposit','withdraw'].includes(row.type));
+ if(!hasFlows){
+  const byType=new Map();
+  for(const row of rows){
+   const type=row.transferMatch?'Interner Transfer':TX_TYPES[row.type]||row.type;
+   byType.set(type,(byType.get(type)||0)+1);
+  }
+  const kinds=[...byType].sort((a,b)=>b[1]-a[1]).slice(0,3);
+  context.innerHTML=recent+'<div class="activity-types">'+kinds.map(([label,n])=>'<span>'+esc(label)+' <b>× '+n+'</b></span>').join('')+'</div>';
+  return;
+ }
  const sums=externalBookingTotals(rows,model.externalCashFlows);
- $('mobileContext').innerHTML='<div class="summary-line"><select id="summaryMonth" aria-label="Buchungsmonat">'+options([['','Alle Monate'],...months.map(m=>[m,bookingMonthLabel({date:m+'-01'})])],bookingMonth)+'</select><small>'+countLabel(rows.length,'Buchung','Buchungen')+'</small></div>'+
-  '<div class="summary-chips flow-chips" role="group" aria-label="Externe Geldflüsse">'+[['deposit','Einzahlungen'],['withdraw','Auszahlungen']].map(([key,label])=>summaryButton('data-flow',key,esc(label)+' <b>'+esc(sums[key]===null?'–':money(sums[key]))+'</b>',externalType===key)).join('')+'</div>';
+ const known=sums.deposit!==null&&sums.withdraw!==null;
+ const net=known?sums.deposit-sums.withdraw:null;
+ const netText=known?(net>0?'+':'')+money(net):'–';
+ const volume=known?sums.deposit+sums.withdraw:0;
+ const bar=volume>0?'<div class="flow-bar" aria-hidden="true"><i></i></div>':'';
+ context.innerHTML=recent+'<div class="flow-net">Nettoeinzahlungen <b>'+esc(netText)+'</b></div>'+
+  bar+'<div class="summary-chips flow-chips" role="group" aria-label="Externe Geldflüsse">'+
+  [['deposit','Einzahlungen'],['withdraw','Auszahlungen']].map(([key,label])=>summaryButton('data-flow',key,esc(label)+' <b>'+esc(sums[key]===null?'–':money(sums[key]))+'</b>',externalType===key)).join('')+'</div>';
+ if(volume>0)context.querySelector('.flow-bar i').style.width=(100*sums.deposit/volume)+'%';
+}
+function renderHistoryRange(samples,basis){
+ const target=$('historyRange');
+ target.hidden=samples.length<2;
+ if(target.hidden)return;
+ let low=Infinity,high=-Infinity,last;
+ for(const sample of samples){
+  const raw=sample.totalEURExact??sample.total;
+  last=Number(raw);
+  if(raw==null||raw===''||!Number.isFinite(last)){target.hidden=true;return;}
+  low=Math.min(low,last);
+  high=Math.max(high,last);
+ }
+ const label=basis==='model'?'Modellspanne':basis==='partial'?'Spanne des Teilportfolios':'Vermögensspanne';
+ const position=high===low?50:100*(last-low)/(high-low);
+ target.innerHTML='<small>'+label+'</small><div class="range-track" aria-hidden="true"><i></i></div>'+
+  '<div class="range-limits"><span><span class="visually-hidden">Tief </span>'+esc(money(low))+'</span><span><span class="visually-hidden">Hoch </span>'+esc(money(high))+'</span></div>'+
+  '<span class="visually-hidden">Letzter Wert '+esc(money(last))+'</span>';
+ target.querySelector('.range-track i').style.left=position+'%';
+ target.title='Letzter Wert im Zeitraum: '+money(last);
 }
 function updateConnectionTiles(){
  $('headProviderCount').textContent=model.providers.length+' Anbieter';
@@ -655,6 +720,7 @@ function renderHistory(){
   data=filterChartPeriod(data,'wealth',range);
  }
  const aggregate=aggregateValuePresentation(model.positions,totalEUR(model),money);
+ renderHistoryRange(data,modelHistorySelected?'model':wealth.basis);
  const gain=periodGain(model,data,modelHistorySelected?'model':wealth.basis);
  const relative=historyUnit==='percent';
  const pctText=value=>share(value);
@@ -920,7 +986,11 @@ function renderBookings(){
  const months=[...new Set(scoped.map(b=>b.date.slice(0,7)).filter(m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))].sort().reverse();
  if(bookingMonth===null||bookingMonth&&!months.includes(bookingMonth))bookingMonth=phoneLayout.matches?(months[0]||''):'';
  const monthRows=bookingMonth?scoped.filter(b=>b.date.startsWith(bookingMonth+'-')):scoped;
- if(page==='bookings')renderBookingHead(months,monthRows);
+ $('summaryMonth').innerHTML=options([['','Alle Monate'],...months.map(m=>[m,bookingMonthLabel({date:m+'-01'})])],bookingMonth);
+ $('summaryMonth').closest('label').hidden=!months.length;
+ $('bookingPanel').classList.toggle('empty-ledger',!historyRows.length);
+ if(externalType&&!monthRows.some(row=>!row.transferMatch&&['deposit','withdraw'].includes(row.type)))externalType='';
+ if(page==='bookings')renderBookingHead(monthRows);
  const list=monthRows.filter(b=>!externalType||b.type===externalType&&!b.transferMatch).filter(b=>(!type||b.type===type||(type==='transfer'&&b.transferMatch))&&(!query||
   [b.positionName,model.positions.find(p=>p.id===b.positionId)?.name,b.notes,b.type,TX_TYPES[b.type],b.date,calendarDateLabel(b.date),b.transferMatch?'Interner Transfer '+b.transferMatch.reference:'']
    .some(x=>String(x||'').toLocaleLowerCase('de').includes(query))));
