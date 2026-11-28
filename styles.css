@@ -2800,7 +2800,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .summary-units button,.summary-chips button,.summary-review{border:0;background:transparent;color:var(--ink);font:inherit;min-height:44px;min-width:44px;padding:4px 8px;border-radius:10px}
 .summary-units button[aria-pressed=true],.summary-chips button[aria-pressed=true]{color:var(--on-tonal);background:var(--tonal);font-weight:700}
 #historyValueMetric:not([hidden]){display:block}
-.history-summary-values{display:grid;grid-template-columns:1.1fr 1fr;gap:10px;margin-top:4px}
+.history-summary-values{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:10px;margin-top:4px}
 .history-summary-values>div+div{border-inline-start:1px solid var(--line);padding-inline-start:10px}
 .history-summary-values span{color:var(--muted);font-size:.8125rem}
 .history-summary-values strong{display:block;font-size:clamp(1.12rem,4.8vw,1.8rem);line-height:1.25;letter-spacing:-.03em;overflow-wrap:anywhere}
@@ -2914,3 +2914,19 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  .range-track,.flow-bar{outline:1px solid CanvasText}
  .range-track i,.flow-bar i{background:Highlight;forced-color-adjust:none}
 }
+
+/* The overview gain uses the same observed cash-flow basis as history. */
+#dashboardGainMetric{display:none}
+@media(max-width:720px){
+ #mobileHeader[data-section=dashboard] #dashboardGainMetric{display:block;margin-top:6px;min-width:0}
+ #dashboardGainMetric .summary-line{flex-wrap:wrap;gap:2px 8px}
+ #dashboardGainMetric .summary-units{margin-inline-start:auto}
+ #dashboardGainMetric .dashboard-metric-label{min-width:0;overflow-wrap:anywhere}
+ #dashboardGainValue{font-size:1rem;overflow-wrap:anywhere}
+ #dashboardGainValue[data-direction=up]{color:var(--success,#15704d)}
+ #dashboardGainValue[data-direction=down]{color:var(--danger)}
+ #dashboardGainNote{margin:2px 0 0;font-size:.75rem;overflow-wrap:anywhere}
+}
+
+.history-summary-values>div{min-width:0}
+.history-summary-values span{overflow-wrap:anywhere}

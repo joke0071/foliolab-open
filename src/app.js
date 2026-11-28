@@ -203,6 +203,10 @@ function scrollToPageStart(compact){
  const top=compact?Math.max(0,$('mobileHeader').getBoundingClientRect().bottom+scrollY):0;
  window.scrollTo({top,behavior:'instant'});
 }
+$('dashboardGainMetric').addEventListener('click',event=>{
+ const button=event.target.closest('[data-dashboard-gain-unit]');
+ if(button&&!loadFailure){dashboardGainUnit=button.dataset.dashboardGainUnit;renderDashboard();}
+});
 historyMetric.addEventListener('click',event=>{
  const button=event.target.closest('[data-history-unit]');
  if(button){historyUnit=button.dataset.historyUnit;renderHistory();}
@@ -334,7 +338,7 @@ function syncPortfolioState(){
  headerStatus?.refresh();
  $('portfolioStorageState').textContent=readbackFailed?restoreReadbackHint:unavailable?'Speicher nicht verfügbar. Keine Änderungen gespeichert.':conflict?'Datenstand veraltet. Bitte neu laden.':portfolioStore.isIndexedDB?'Transaktionale IndexedDB aktiv':'Bisheriger Browser-Speicher aktiv';
  if(unavailable){
-  $('totalValue').textContent='–';$('totalHint').textContent='Portfolio derzeit nicht lesbar.';$('dashboardChange').textContent='–';$('dashboardChangeHint').textContent='Portfolio derzeit nicht lesbar.';$('dashboardReview').hidden=true;
+  $('totalValue').textContent='–';$('totalHint').textContent='Portfolio derzeit nicht lesbar.';$('dashboardChange').textContent='–';$('dashboardChangeHint').textContent='Portfolio derzeit nicht lesbar.';$('dashboardReview').hidden=true;$('dashboardGainValue').textContent='–';$('dashboardGainNote').textContent='Portfolio derzeit nicht lesbar.';
   $('onboarding').classList.add('hidden');$('onboarding').replaceChildren();
   $('providerSettings').textContent='Anbieter und Konten derzeit nicht verfügbar.';
   for(const id of ['dashboardPage','historyPage','positionsPage','bookingsPage']){
@@ -398,7 +402,7 @@ function renderQualityReview(review,items){
  }).join(''):empty(review.groups.length?'Keine Positionen für diese Prüffilter.':'Aktuell keine Prüfhinweise.');
  $('qualityReviewMore').innerHTML=ordered.length>qualityReviewLimit?'<button type="button" class="btn outline" data-action="more-quality-review">Weitere '+Math.min(50,ordered.length-qualityReviewLimit)+' Positionen anzeigen</button>':'';
 }
-let allocationUnit='percent',historyUnit='eur',positionKind='',bookingMonth=null,externalType='';
+let allocationUnit='percent',dashboardGainUnit='eur',historyUnit='eur',positionKind='',bookingMonth=null,externalType='';
 const share=value=>new Intl.NumberFormat('de-AT',{maximumFractionDigits:2}).format(value)+' %';
 function summaryButton(attribute,value,label,active){
  return '<button type="button" '+attribute+'="'+esc(value)+'" aria-pressed="'+active+'">'+label+'</button>';
@@ -508,6 +512,16 @@ function renderPeriodChange(wealth,visible){
   $('dashboardChange').dataset.direction=change.delta===null?'unknown':change.delta.startsWith('-')?'down':change.delta==='0'?'flat':'up';
   $('dashboardChange').textContent=change.value;$('dashboardChangeHint').textContent=change.note;
 }
+function renderDashboardGain(wealth){
+ const gain=periodGain(model,wealth.samples,wealth.basis);
+ const relative=dashboardGainUnit==='percent';
+ const figure=relative?gain.rate===null?null:gain.rate*100:gain.gain;
+ $('dashboardGainLabel').textContent=wealth.samples.length?'Gewinn seit '+calendarDateLabel(wealth.samples[0].date):'Gewinn';
+ $('dashboardGainValue').textContent=figure===null?'–':(figure>0?'+':'')+(relative?share(figure):money(figure));
+ $('dashboardGainValue').dataset.direction=figure===null?'unknown':figure>0?'up':figure<0?'down':'flat';
+ $('dashboardGainNote').textContent=gain.reason||(relative?'Rendite nach Modified Dietz':'Nach belegten externen Geldflüssen');
+ for(const button of $('dashboardGainMetric').querySelectorAll('[data-dashboard-gain-unit]'))button.setAttribute('aria-pressed',String(button.dataset.dashboardGainUnit===dashboardGainUnit));
+}
 function renderDashboard(){const total=totalEUR(model);const aggregate=aggregateValuePresentation(model.positions,total,money);$('totalValue').textContent=aggregate.value;
   $('totalHint').textContent=aggregate.note||'';
   const review=structuredQualityReview(model),chip=$('dashboardReview');
@@ -532,6 +546,7 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   for(const id of expandedPositions)showPositionDetail(id);
   const overviewWealth=wealthBasis==='auto'?wealth:historicalWealthView(model,'auto');
   renderPeriodChange(overviewWealth,overviewWealth.samples);
+  renderDashboardGain(overviewWealth);
   $('miniChart').setAttribute('aria-label',overviewWealth.label);
   $('miniChart').innerHTML=drawChart(overviewWealth.samples);
   attachChartInteractions($('miniChart'));
