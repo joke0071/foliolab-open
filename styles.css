@@ -1885,15 +1885,23 @@
 .simple-cash-account .simple-cash-label span{white-space:normal;overflow-wrap:anywhere}
 
 /* The branded progress ring shares its artwork across startup and inline operations. */
-.portfolio-loader{width:32px;height:32px;flex:none;vertical-align:middle}
-.portfolio-loader-orbit{transform-box:view-box;transform-origin:32px 32px;animation:portfolio-loader-turn 2.4s linear infinite}
-@keyframes portfolio-loader-turn{from{transform:rotate(-90deg)}to{transform:rotate(270deg)}}
+.portfolio-loader{position:relative;display:inline-grid;place-items:center;width:32px;height:32px;flex:none;vertical-align:middle}
+.portfolio-loader-orbit{
+ position:absolute;inset:6%;border-radius:50%;
+ background:conic-gradient(#4285f4 0deg,#686de8 48deg,#ea4335 100deg,#fbbc04 165deg,#34a853 234deg,#24b6bc 290deg,#4285f4 360deg);
+ -webkit-mask:radial-gradient(closest-side,transparent 79%,#000 81%);
+ mask:radial-gradient(closest-side,transparent 79%,#000 81%);
+ animation:portfolio-loader-turn 1.8s linear infinite;
+}
+.startup-card .portfolio-loader-orbit{will-change:transform}
+.portfolio-loader .loader-brand{width:44%;height:44%}
+@keyframes portfolio-loader-turn{from{transform:rotate(0turn)}to{transform:rotate(1turn)}}
 .lab-loading>.portfolio-loader{margin-right:8px}
 .app-startup{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:radial-gradient(ellipse 17rem 12rem at 50% 47%,#edf4ff 0%,#f7fbfc 55%,#fff 100%);color:var(--ink);overflow:auto;padding:24px;visibility:hidden;animation:startup-show 0s .3s forwards}
 .app-startup[hidden]{display:none}.startup-card{max-width:420px;text-align:center}.startup-card>.portfolio-loader{width:96px;height:96px}.startup-card p{line-height:1.6}.startup-card a{min-height:44px}
 @keyframes startup-show{to{visibility:visible}}
-.startup-failed .portfolio-loader-orbit{animation:none;transform:rotate(-90deg)}
-@media(prefers-reduced-motion:reduce){.portfolio-loader-orbit{animation:none;transform:rotate(-90deg)}}
+.startup-failed .portfolio-loader-orbit{animation:none;will-change:auto}
+@media(prefers-reduced-motion:reduce){.portfolio-loader-orbit{animation:none;will-change:auto}}
 
 /* Native Bitpanda import disclosures retain comfortable pointer/keyboard targets. */
 #csvBitpandaEconomic summary{min-height:45px;padding:12px 0;cursor:pointer;overflow-wrap:anywhere}
@@ -2325,8 +2333,7 @@ dialog::backdrop{background:rgb(21 29 49 / .36)}
 #appStartupHelp{margin-top:20px;color:var(--muted)}
 @media(forced-colors:active){
  .app-startup{background:Canvas}
- .portfolio-loader .loader-track{stroke:GrayText}
- .portfolio-loader-orbit circle{stroke:Highlight}
+ .portfolio-loader-orbit{background:none;-webkit-mask:none;mask:none;border:3px solid GrayText;border-top-color:Highlight;border-right-color:transparent}
 }
 
 #morePage h2[tabindex]{scroll-margin-block-start:calc(var(--mobile-header-height,0px) + 16px)}
