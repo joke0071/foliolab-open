@@ -41,7 +41,7 @@ try{
  const widths=await page.locator('#donut rect[data-allocation-key]').evaluateAll(parts=>parts.map(p=>Number(p.getAttribute('width'))));
  assert.ok(Math.abs(widths.reduce((a,b)=>a+b,0)-100)<1e-8);
  await page.setViewportSize({width:390,height:850});
- assert.ok(await page.locator('#mobilePortfolioHead #totalValue').isVisible());
+ await page.locator('#mobilePortfolioHead #totalValue').waitFor({state:'visible'});
  for(const width of [320,360,390,430,720]){
   await page.setViewportSize({width,height:850});
   const bounds=el=>{const rect=el.getBoundingClientRect(),style=getComputedStyle(el);return [rect.left,rect.right,style.borderInlineStartWidth,style.borderRadius];};
