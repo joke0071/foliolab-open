@@ -1,0 +1,63 @@
+name: SW370 isolated actual browser zoom qualification
+on:
+  push:
+    branches: [ci/sw370-browser-zoom]
+permissions:
+  contents: read
+jobs:
+  actual-browser-zoom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      EXPECTED_APPLICATION_COMMIT: d39a547acfce267db00c5afb8fd5b969c0023422
+      UI_BASE: http://127.0.0.1:4175/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require an isolated harness and archive the exact application
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/gates/actual-zoom
+          git rev-parse HEAD > artifacts/gates/actual-zoom/harness-sha.txt
+          git cat-file -e "$EXPECTED_APPLICATION_COMMIT^{commit}"
+          git merge-base --is-ancestor "$EXPECTED_APPLICATION_COMMIT" HEAD
+          python3 - <<'PY'
+          import os, subprocess
+          expected = {'tests/browser-actual-zoom.mjs', '.github/workflows/sw370-zoom-qualification.yml'}
+          actual = set(subprocess.check_output(['git', 'diff', '--name-only', os.environ['EXPECTED_APPLICATION_COMMIT'], 'HEAD'], text=True).splitlines())
+          assert actual == expected, f'Unexpected harness delta: {sorted(actual)}'
+          PY
+          git diff --name-status "$EXPECTED_APPLICATION_COMMIT" HEAD > artifacts/gates/actual-zoom/harness-delta.txt
+          printf '%s\n' "$EXPECTED_APPLICATION_COMMIT" > artifacts/gates/actual-zoom/application-sha.txt
+          mkdir application
+          git archive "$EXPECTED_APPLICATION_COMMIT" | tar -x -C application
+          cmp docs/ui-copilot-2026-11-03/capture.mjs application/docs/ui-copilot-2026-11-03/capture.mjs
+          sha256sum application/index.html application/styles.css application/src/app.js application/sw.js > artifacts/gates/actual-zoom/application-assets.sha256
+      - name: Install pinned official browser tooling
+        run: |
+          set -euo pipefail
+          npm install --no-save playwright@1.56.1
+          npx playwright install --with-deps chromium --no-shell
+      - name: Qualify actual tab zoom and synthetic portfolio preservation
+        run: |
+          set -euo pipefail
+          python3 -m http.server 4175 --bind 127.0.0.1 --directory application > artifacts/gates/actual-zoom/loopback-server.log 2>&1 &
+          app_server_pid=$!
+          trap 'kill "$app_server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4175/ > /dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:4175/ > /dev/null
+          node tests/browser-actual-zoom.mjs 2>&1 | tee artifacts/gates/actual-zoom/qualification.log
+      - name: Preserve only isolated synthetic zoom evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sw370-actual-zoom-${{ github.sha }}
+          path: artifacts/gates/actual-zoom/
+          if-no-files-found: error
