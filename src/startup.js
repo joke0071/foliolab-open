@@ -18,10 +18,12 @@
   text.textContent=message;help.hidden=false;
  };
  const timeout=setTimeout(()=>fail('Der Start dauert ungewöhnlich lange. Der lokale Speicher ist noch nicht bereit.'),12000);
+ const failStartup=()=>fail('FolioLab konnte nicht vollständig gestartet werden.',{failed:true});
+ // Only a failed entry download or rejected app initialization is terminal.
  window.addEventListener('error',event=>{
-  if(event.target?.tagName==='SCRIPT'||event instanceof ErrorEvent)fail('FolioLab konnte nicht vollständig gestartet werden.',{failed:true});
+  if(event.target?.id==='appEntry')failStartup();
  },true);
- window.addEventListener('unhandledrejection',()=>fail('FolioLab konnte nicht vollständig gestartet werden.',{failed:true}));
+ window.addEventListener('foliolab:startup-error',failStartup,{once:true});
  window.addEventListener('foliolab:ready',()=>{
   ready=true;clearTimeout(timeout);
  },{once:true});
