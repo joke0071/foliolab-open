@@ -188,6 +188,14 @@ function placePortfolioMetrics(){
   $('historyOverview').prepend(historyMetric);
  }
 }
+function placeListSummary(){
+ const context=$('mobileContext'),list=!phoneLayout.matches&&['positions','bookings'].includes(page);
+ const parent=list?$('mainContent'):$('mobilePortfolioHead');
+ if(context.parentElement!==parent){
+  if(list)parent.insertBefore(context,$('dashboardPage'));
+  else parent.prepend(context);
+ }
+}
 function mobileMenuPinned(){
  return phoneLayout.matches&&scrollY>0&&$('mobileNav').getBoundingClientRect().top<=1;
 }
@@ -200,7 +208,8 @@ historyMetric.addEventListener('click',event=>{
  if(button){historyUnit=button.dataset.historyUnit;renderHistory();}
 });
 $('mobileHeader').querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
-$('mobileHeader').addEventListener('click',event=>{
+document.addEventListener('click',event=>{
+ if(!event.target.closest('#mobileHeader,#mobileContext'))return;
  const button=event.target.closest('button');if(!button)return;
  const {allocationUnit:unit,kind,flow,summaryRoute}=button.dataset;
  if(summaryRoute){go('more',{section:'#'+summaryRoute});$('pageTitle').focus({preventScroll:true});return;}
@@ -209,9 +218,9 @@ $('mobileHeader').addEventListener('click',event=>{
  else if(flow){externalType=externalType===flow?'':flow;$('bookingFilterType').value='';bookingLimit=100;go('bookings',{section:'#bookingPanel'});}
  else return;
  const attr=unit?'allocation-unit':kind?'kind':'flow';
- $('mobileHeader').querySelector('[data-'+attr+'="'+(unit||kind||flow)+'"]')?.focus({preventScroll:true});
+ document.querySelector('[data-'+attr+'="'+(unit||kind||flow)+'"]')?.focus({preventScroll:true});
 });
-$('mobileHeader').addEventListener('change',event=>{
+$('mobileContext').addEventListener('change',event=>{
  if(event.target.id==='summaryMonth'){bookingMonth=event.target.value;bookingLimit=100;go('bookings',{section:'#bookingPanel'});$('summaryMonth').focus({preventScroll:true});}
 });
 placePortfolioMetrics();
@@ -219,16 +228,11 @@ phoneLayout.addEventListener('change',()=>{
  const focused=metrics.contains(document.activeElement)||historyMetric.contains(document.activeElement)?document.activeElement:null;
  placePortfolioMetrics();
  focused?.focus({preventScroll:true});
- const updateScope=()=>{
-  if(page==='positions'&&positionKind)renderPositions();
-  if(page==='bookings'&&(bookingMonth||externalType))renderBookings();
- };
- const dialog=document.querySelector('dialog[open]');
- if(dialog)dialog.addEventListener('close',updateScope,{once:true});
- else updateScope();
+ placeListSummary();
 });
 function showRoute({focus=false}={}){
  const compact=mobileMenuPinned();
+ placeListSummary();
  $('mobileHeader').dataset.section=page;
  const id=sectionHash(page).slice(1);
  sectionViews.show(page,id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'');
@@ -728,7 +732,7 @@ function renderPositions(){
   .map(([id,label])=>'<button class="filter '+(filter===id?'active':'')+'" data-filter="'+esc(id)+'" aria-pressed="'+(filter===id)+'">'+esc(label)+'</button>').join('');
  const scoped=positionListScope(model.positions,{view:positionArchiveView}).filter(p=>filter==='all'||(accountFilter?p.accountId===accountFilter.id:p.providerId===filter));
  if(positionKind&&!scoped.some(p=>p.kind===positionKind))positionKind='';
- const filtered=phoneLayout.matches&&positionKind?scoped.filter(p=>p.kind===positionKind):scoped;
+ const filtered=positionKind?scoped.filter(p=>p.kind===positionKind):scoped;
  const matching=searchAndSortPositions(filtered,model,$('positionSearch').value,$('positionSort').value,valueEUR);
  const visible=filterSmallPositionValues(matching,positionValueFilterExact);
  if(page==='positions')renderPositionHead(scoped,allReview);
@@ -914,10 +918,10 @@ function renderBookings(){
  const historyRows=bookingHistoryRows(model),archived=new Set(model.bookingPresentation?.archivedIds||[]),archiveFilter=$('bookingArchiveFilter').value;
  const scoped=historyRows.filter(b=>(archiveFilter==='all'||archived.has(b.id)===(archiveFilter==='archived')));
  const months=[...new Set(scoped.map(b=>b.date.slice(0,7)).filter(m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))].sort().reverse();
- if(bookingMonth===null||bookingMonth&&!months.includes(bookingMonth))bookingMonth=months[0]||'';
- const monthRows=phoneLayout.matches&&bookingMonth?scoped.filter(b=>b.date.startsWith(bookingMonth+'-')):scoped;
+ if(bookingMonth===null||bookingMonth&&!months.includes(bookingMonth))bookingMonth=phoneLayout.matches?(months[0]||''):'';
+ const monthRows=bookingMonth?scoped.filter(b=>b.date.startsWith(bookingMonth+'-')):scoped;
  if(page==='bookings')renderBookingHead(months,monthRows);
- const list=monthRows.filter(b=>!phoneLayout.matches||!externalType||b.type===externalType&&!b.transferMatch).filter(b=>(!type||b.type===type||(type==='transfer'&&b.transferMatch))&&(!query||
+ const list=monthRows.filter(b=>!externalType||b.type===externalType&&!b.transferMatch).filter(b=>(!type||b.type===type||(type==='transfer'&&b.transferMatch))&&(!query||
   [b.positionName,model.positions.find(p=>p.id===b.positionId)?.name,b.notes,b.type,TX_TYPES[b.type],b.date,calendarDateLabel(b.date),b.transferMatch?'Interner Transfer '+b.transferMatch.reference:'']
    .some(x=>String(x||'').toLocaleLowerCase('de').includes(query))));
  const visible=list.slice(0,bookingLimit),rowReasons=bookingRowsActionReasons(model,visible.map(b=>b.id));

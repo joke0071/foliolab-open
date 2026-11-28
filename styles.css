@@ -2836,3 +2836,12 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobileHeader [data-lamps]::after{content:attr(data-lamps);color:var(--primary)}
  #mobileHeader[data-section=more] #mobileRefreshStatus.lab-loading{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
+
+@media(min-width:721px){
+ #mainContent>#mobileContext{display:grid;gap:6px;max-width:42rem;margin:0 0 16px}
+ #mainContent>#mobileContext .summary-line{justify-content:flex-start}
+ #mainContent>#mobileContext .summary-chips{flex-wrap:wrap}
+ #mainContent>#mobileContext .summary-chips button{border:1px solid var(--line)}
+ #mainContent>#mobileContext .summary-chips i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:5px}
+}
+.portfolio-unavailable #mainContent>#mobileContext{display:none}
