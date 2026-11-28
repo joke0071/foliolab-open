@@ -1,0 +1,32 @@
+{
+  "recordedAtUTC": "2026-11-28T23:23:27.856152+00:00",
+  "main": "bfcf45b738debffb78be35e23e11c8359b134bca",
+  "worker": 371,
+  "deployment": "https://8ad63737.foliolab.pages.dev/",
+  "cloudflareDeploymentCheck": 141152689357,
+  "cloudflareDeploymentConclusion": "success",
+  "normalProductionBrowserAfterDeployment": {
+    "title": "Sign in ・ Cloudflare Access",
+    "heading": "Log in to foliolab - Cloudflare Pages",
+    "controls": [
+      "Email",
+      "Send login code"
+    ]
+  },
+  "authenticatedProductionAppObserved": false,
+  "appBuildIdentityFramingUpdateOfflineOrStoredDataObserved": false,
+  "localHTTPProbe": {
+    "observedAtUTC": "2026-11-28T23:21:57.836886+00:00",
+    "url": "https://foliolab.pages.dev/",
+    "authenticatedAppObserved": false,
+    "priorAttempt": "Four-path local HTTP probe ended at an assertion before its rows were saved; cannot treat it as a passed access check.",
+    "status": 403,
+    "redirectHost": "",
+    "redirectPath": "",
+    "contentType": "text/plain; charset=UTF-8",
+    "bodySHA256": "2938e9f1284180959e33ab1718d0793a72ff6e4cdb8108c34dcd14e69446de5c",
+    "bodyBytes": 17,
+    "accessLoginTextObserved": false
+  },
+  "scope": "Provider deployment result and actual normal browser access boundary; not an authenticated application acceptance. Main runner access/package checks remain separately pending."
+}

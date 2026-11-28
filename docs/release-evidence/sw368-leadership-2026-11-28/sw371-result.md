@@ -1,6 +1,10 @@
 # Finaler Korrekturkandidat SW371 · 29.11.2026
 
-PR #464, Head `ae8b7517f71c51ae71687fb802832e587012fec0`, Tree `072f3452275b4fe88ccbe6c890fd84d65bd604ad`. Produktkandidat bleibt derselbe PR. Main ist weiterhin SW368 `19f805443dfdaa96276be9bf8a28d8f3c3c89997`; dessen [gesamter Mainlauf](https://github.com/joke0071/foliolab-open/actions/runs/46193948597) ist inzwischen **SUCCESS**, einschließlich Release-Paketfolge in allen drei Engines. Authentifizierte Produktion wurde weiterhin nicht beobachtet.
+**SW371 ist integriert und veröffentlicht.** Main `bfcf45b738debffb78be35e23e11c8359b134bca`, Tree `072f3452275b4fe88ccbe6c890fd84d65bd604ad`, über [PR #464](https://github.com/joke0071/foliolab-open/pull/464) am29.11.2026 um00:17:50 Europe/Vienna gesquasht. Vor Merge wurden der unveränderte Head `ae8b7517f71c51ae71687fb802832e587012fec0`, die Mainbasis `19f80544`, sämtliche erfolgreichen Pflicht-/Walletprüfungen und der exakte gemeinsame Merge-Tree erneut geprüft. Der veröffentlichte Main-Tree ist identisch. Der zuvor laufende vollständige SW368-Mainrelease war bereitsSUCCESS; er wurde nicht durch den neuen Merge abgebrochen.
+
+Cloudflare bestätigt Check141152689357SUCCESS für exakt `bfcf45b7` und Deployment `https://8ad63737.foliolab.pages.dev/`. Der normale Produktionsbrowser zeigt nach dieser Veröffentlichung weiterhin die Access-E-Mail-PIN-Anmeldung. Die authentifizierte App ist nicht beobachtet. [Getrennter Veröffentlichungs-/Livegrenzenbeleg](sw371-postdeploy-boundary.json). Der zusätzliche lokale HTTP-Versuch lieferte403 und ist kein bestandener302- oder Appbeleg; die erste unzureichend protokollierte Assertion und die anschließende begrenzte Diagnose bleiben explizit benannt.
+
+[Mainlauf46200903445](https://github.com/joke0071/foliolab-open/actions/runs/46200903445) führt jetzt die vollständige Integration, den Runner-Accessbeleg und die Release-Paketfolge aus. Bis zu dessen Ende erfolgt kein weiterer Produktmerge. Deployment und Main-Paketabnahme werden nicht gleichgesetzt.
 
 ## Gefundener echter Fehler und gezielte Korrektur
 
@@ -24,6 +28,11 @@ Der Original-ZIP wurde heruntergeladen, gegen den GitHub-Artefakt-SHA256 `257672
 
 ## Noch laufendes Releasegate
 
-[Pflicht-CI46199347515](https://github.com/joke0071/foliolab-open/actions/runs/46199347515) auf dem finalen PR-Head läuft in diesem Checkpoint. [Wallet46199347503](https://github.com/joke0071/foliolab-open/actions/runs/46199347503) ist erfolgreich. Erst nach vollständigem Grün und unverändertem Head folgen einmaliger Merge, Cloudflare-Deployment und die komplette Release-Paketfolge. Keine Gates oder Abläufe auf den historischen Dokumentationszweig übertragen.
+[Pflicht-CI46199347515](https://github.com/joke0071/foliolab-open/actions/runs/46199347515) auf dem finalen PR-Head ist vollständigSUCCESS. [Wallet46199347503](https://github.com/joke0071/foliolab-open/actions/runs/46199347503) ebenfallsSUCCESS. Der genaue Testjob141147872451 bestätigt1.549/1.549 Node-Tests auf Node22.23.5, keine Fehler/Skips, und die vollständige scharfe Responsive-Regression. Alle fünf Integrations-/Qualitäts-/Cross-Engine-Pflichtgruppen bestanden. Access- und Paketjobs waren im PR erwartungsgemäßSKIPPED; dafür wurde keine Main-/Deploymentabnahme beansprucht. Nach nachgeprüftem identischem Head/Tree folgten einmaliger Merge und erfolgreiches Cloudflare-Deployment. Aktuell ausstehend bleibt ausschließlich die volle Main-Paketfolge im neuen Run46200903445. Keine Gates oder Abläufe werden auf den historischen Dokumentationszweig übertragen.
 
 Paketstand weiterhin **18/29→18/29**, Kernbereiche6/6. Die Zoom-/UI-Kriterien sind konkrete neue Belege, schließen aber keines der elf offenen Original-/Rechte-/Fach-/Gerätepakete vollständig. Authentifizierter Livezugang, historischer SW365→366-Client, natives Safari und physischeA/B sind weiterhin nicht vorhanden bzw nicht belegt. Kein Zeitversuch wurde gestartet.
+
+
+## Weiterer erreichbarer Umsetzungsschritt während der Pflichtprüfung
+
+Ein [unabhängiger CMC-Hilfsreview](cmc-adapter-independent-review.md) hat einen echten Ablaufgrenzenfehler im unverbundenen Vorbereitungscode per Deferred-Promise und injizierter Uhr reproduziert. Er wurde ausschließlich dort korrigiert: aktuelle Zeit nach asynchronen Prüf-/Cacheoperationen, erneute Berechtigungs-/Daten-/Freshnessprüfung vor Wertausgabe.15 bisherige plus2 neue Regressionstests bestehen (17/17), nach dem Kopieren vom Integrator nochmals ausgeführt; [Ausgabe](cmc-adapter-post-review.log), [aktualisierte Hashbelege](sentiment-preparation/verification.json). Keine Änderung an SW371 oder laufender Produkt-CI, keine Providerrequests oder Aktivierung. Eine Ausgabesperre beweist keine physische Cachelöschung; zulässige atomare TTL-/Löschregeln bleiben ein konkretes Cachehost-Integrationsgate. #405 bleibt zusätzlich wegen fehlender Zugangs-/Rechte-/CNN-Belege offen.

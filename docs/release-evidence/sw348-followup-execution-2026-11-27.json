@@ -2487,7 +2487,7 @@
     },
     "leadership20261128": {
       "referenceCommit": "2e08814d186b7839423ee051e04c6b6c78f04053",
-      "observedAtUTC": "2026-11-28T23:05:00.072898+00:00",
+      "observedAtUTC": "2026-11-28T23:23:27.856152+00:00",
       "timezone": "Europe/Vienna",
       "packageCounts": {
         "coreAccepted": 6,
@@ -2499,18 +2499,28 @@
       "evidenceDirectory": "docs/release-evidence/sw368-leadership-2026-11-28",
       "blockerRegister": "docs/release-evidence/sw368-leadership-2026-11-28/blocker-register.json",
       "main": {
-        "commit": "19f805443dfdaa96276be9bf8a28d8f3c3c89997",
-        "worker": 368,
-        "pr": 462,
-        "finalPRHead": "18c00bdd6102013d4038dfba942c024b827e5798",
-        "prRequired": 46192673655,
-        "prWallet": 46192673669,
-        "deployment": "https://66176b76.foliolab.pages.dev/",
+        "commit": "bfcf45b738debffb78be35e23e11c8359b134bca",
+        "tree": "072f3452275b4fe88ccbe6c890fd84d65bd604ad",
+        "worker": 371,
+        "pr": 464,
+        "prHead": "ae8b7517f71c51ae71687fb802832e587012fec0",
+        "mergedAtUTC": "2026-11-28T23:17:50Z",
+        "prRequired": 46199347515,
+        "prRequiredConclusion": "success",
+        "prWallet": 46199347503,
+        "prWalletConclusion": "success",
+        "prNodePassed": 1549,
+        "prNodeFailed": 0,
+        "prNodeSkipped": 0,
+        "prNodeVersion": "22.23.5",
+        "prTestJob": 141147872451,
+        "deployment": "https://8ad63737.foliolab.pages.dev/",
         "deploymentStatus": "success",
-        "mainRun": 46193948597,
-        "mainRunStatus": "completed",
-        "packageScope": "Runner release package; authenticated production app unobserved",
-        "mainRunConclusion": "success"
+        "deploymentCheckRun": 141152689357,
+        "mainRun": 46200903445,
+        "mainRunStatus": "in_progress",
+        "mergeTreeMatchesTestedPR": true,
+        "packageScope": "Runner release package; authenticated production app unobserved"
       },
       "candidate": {
         "pr": 464,
@@ -2518,11 +2528,11 @@
         "tree": "072f3452275b4fe88ccbe6c890fd84d65bd604ad",
         "worker": 371,
         "requiredRun": 46199347515,
-        "requiredRunStatus": "in_progress",
+        "requiredRunStatus": "completed",
         "walletRun": 46199347503,
         "walletConclusion": "success",
-        "merged": false,
-        "deployedToProduction": false,
+        "merged": true,
+        "deployedToProduction": true,
         "localResponsiveRegression": "PASS empty/filled ten widths, true text bounds, doubled-label stress320/390, exact canonical records",
         "financialJSAndHTML": "byte-identical to independently reviewed SW370",
         "actualBrowser200Zoom": {
@@ -2560,7 +2570,12 @@
           "finalRevision": 2,
           "scope": "Full headless Chromium141.0.7390.37 on standard ubuntu24.04 GitHub runner; exact git-archived app on HTTP loopback. No physical Android, native Safari, authenticated production or historical SW365→366 claim."
         },
-        "resultDocument": "docs/release-evidence/sw368-leadership-2026-11-28/sw371-result.md"
+        "resultDocument": "docs/release-evidence/sw368-leadership-2026-11-28/sw371-result.md",
+        "mergedMain": "bfcf45b738debffb78be35e23e11c8359b134bca",
+        "mergedAtUTC": "2026-11-28T23:17:50Z",
+        "requiredRunConclusion": "success",
+        "prNodePassed": 1549,
+        "prTestJob": 141147872451
       },
       "live": {
         "origin": "https://foliolab.pages.dev/",
@@ -2568,7 +2583,11 @@
         "authenticatedAppObserved": false,
         "historicalSW365to366": "UNPROVEN; no preserved authorized source client",
         "safariTimerStarted": false,
-        "physicalDeviceMeasurementStarted": false
+        "physicalDeviceMeasurementStarted": false,
+        "postDeploymentBoundaryEvidence": "docs/release-evidence/sw368-leadership-2026-11-28/sw371-postdeploy-boundary.json",
+        "postDeploymentNormalBrowser": "Cloudflare Access email PIN",
+        "localHTTPStatus": 403,
+        "localHTTPNotAcceptedAsApplicationEvidence": true
       },
       "drive": {
         "head": "84ef0b3746d48f24a7b130ecce80c6409f579463",
@@ -2587,16 +2606,17 @@
         "httpStatus": 500,
         "responseSHA256": "6059f26a5dc0b9edfd3ee5905cbb915ea5765da735fa5e0556afce5818fd7267",
         "adapter": "isolated, not production-connected",
-        "syntheticTests": 15,
+        "syntheticTests": 17,
         "actualRequestsInAdapterTests": 0,
         "activationRightsEstablished": false,
-        "cnnGrantEstablished": false
+        "cnnGrantEstablished": false,
+        "independentCodeFinding": "Expired authorization after asynchronous verification could serve a fresh cache value; isolated preparation corrected and tested, no product connection; host atomic TTL/erasure still unproven."
       },
       "privateInputDelta": {
         "sinceUTC": "2026-11-28T21:05:00Z",
         "driveModifiedFiles": 0,
         "relevantMail": "GitHub build messages only",
-        "library": "No newly matched native export/raw response/tax pair; design-image metadata not treated as original-finance proof",
+        "library": "Four new FolioLab view captures read and classified as app UI, not independent native provider exports or historical raw responses; unrelated image hits excluded. No private screenshot, holding, wallet mapping or account amount copied into public evidence.",
         "continuationArchiveVersion": 155,
         "continuationArchiveModifiedAt": "2026-11-13T00:32:54.700122Z"
       },
@@ -2656,6 +2676,22 @@
           "requiredRunConclusion": "failure",
           "failureJob": 141143154897,
           "failureReason": "Visible empty-booking labels overflow old44px/grid buttons; corrected in SW371, not dismissed as old test assumption."
+        }
+      ],
+      "mainHistory": [
+        {
+          "commit": "19f805443dfdaa96276be9bf8a28d8f3c3c89997",
+          "worker": 368,
+          "pr": 462,
+          "finalPRHead": "18c00bdd6102013d4038dfba942c024b827e5798",
+          "prRequired": 46192673655,
+          "prWallet": 46192673669,
+          "deployment": "https://66176b76.foliolab.pages.dev/",
+          "deploymentStatus": "success",
+          "mainRun": 46193948597,
+          "mainRunStatus": "completed",
+          "packageScope": "Runner release package; authenticated production app unobserved",
+          "mainRunConclusion": "success"
         }
       ]
     }

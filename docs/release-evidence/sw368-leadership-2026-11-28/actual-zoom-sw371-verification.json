@@ -31,5 +31,7 @@
   "canonicalPopulatedRecordUnchanged": true,
   "initialRevision": 2,
   "finalRevision": 2,
-  "scope": "Full headless Chromium141.0.7390.37 on standard ubuntu24.04 GitHub runner; exact git-archived app on HTTP loopback. No physical Android, native Safari, authenticated production or historical SW365→366 claim."
+  "scope": "Full headless Chromium141.0.7390.37 on standard ubuntu24.04 GitHub runner; exact git-archived app on HTTP loopback. No physical Android, native Safari, authenticated production or historical SW365→366 claim.",
+  "equivalentMergedMain": "bfcf45b738debffb78be35e23e11c8359b134bca",
+  "mergedTreeEqualsTestedPRTree": "072f3452275b4fe88ccbe6c890fd84d65bd604ad"
 }

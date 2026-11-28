@@ -121,7 +121,7 @@
       "hypothesis": "Neuer dokumentierter Keyless-Weg kann begrenzte technische Evidenz liefern; isolierter Adapter lässt sich ohne Aktivierung vorbereiten.",
       "smallestDecisiveExperiment": "Eine Keyless-Anfrage; fünf Primärseitenbudget; deaktivierten Adapter mit injiziertem Transport/Cache/Clock und sinnvollen Negativfällen implementieren.",
       "expectedResult": "Originalwert oder konkreter Fehler, keine Abrufschleife; fail-closed Vorbereitung.",
-      "actualResult": "HTTP500 INTERNAL_SERVER_ERROR, ein Abruf, Hash gesichert. 15/15 synthetische Adaptertests PASS. Kein Produktionsanschluss; aktuelle Basic-Preisseite und Cachemuster qualifiziert, vollständiger konkreter Vertrags-/Attributionsstand und Projektzugang offen. CNN kein freigegebener Feed.",
+      "actualResult": "HTTP500 INTERNAL_SERVER_ERROR, ein Abruf, Hash gesichert. 15/15 synthetische Adaptertests PASS. Kein Produktionsanschluss; aktuelle Basic-Preisseite und Cachemuster qualifiziert, vollständiger konkreter Vertrags-/Attributionsstand und Projektzugang offen. CNN kein freigegebener Feed. Later independent code review reproduced an expired authorization after asynchronous verification in the isolated adapter. Corrected outside the product;17/17 tests pass, including expiry/revocation boundaries. Physical cache erasure/atomic host TTL remains unproven; activation still blocked.",
       "abortCondition": "Nach500 keine unveränderte Wiederholung; keine Aktivierung ohne Recht/Zugang; kein CNN-Wrapper/Scraping.",
       "resumeTrigger": "Autorisierter Basic-Projektzugang + konkret anwendbare Bedingungen/Attribution + erfolgreicher Originalabruf; separat offizielle CNN-Freigabe.",
       "decision": "OPEN; no complete package acceptance"

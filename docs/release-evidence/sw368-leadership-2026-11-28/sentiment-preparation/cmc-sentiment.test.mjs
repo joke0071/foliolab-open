@@ -198,3 +198,64 @@ test('verifier outage or revocation during refresh cannot disclose a cached valu
     assert.equal(result.state, 'disabled'); assert.equal('value' in result, false);
   }
 });
+
+test('authorization expiry during deferred verifier, cache read/write or final verification hides the value', async () => {
+  for (const phase of ['verifier', 'cache-get', 'cache-set', 'final-verifier']) {
+    let now = START, release, entered;
+    const deferred = new Promise(resolve => { release = resolve; });
+    const waiting = new Promise(resolve => { entered = resolve; });
+    const g = grant(); g.validUntil = iso(START + 10);
+    const memory = createMemoryCache();
+    await memory.set({ schema: 1, endpoint: CMC_ENDPOINT, index: SCOPE.index,
+      value: 42, dataTime: iso(START), fetchedAt: iso(START) });
+    let verifies = 0, calls = 0;
+    const adapter = createCmcSentimentAdapter({ clock: () => now, readServerKey: async () => secret,
+      verifyAuthorization: async () => {
+        verifies++;
+        if ((phase === 'verifier' && verifies === 1) || (phase === 'final-verifier' && verifies === 2)) {
+          entered(); await deferred;
+        }
+        return g;
+      },
+      freshForMs: phase === 'cache-set' ? 0 : 900_000,
+      cache: {
+        async get() {
+          if (phase === 'cache-get') { entered(); await deferred; }
+          return phase === 'cache-set' ? null : memory.get();
+        },
+        async set(record) {
+          if (phase === 'cache-set') { entered(); await deferred; }
+          await memory.set(record);
+        }
+      },
+      fetch: async () => { calls++; return response(); }
+    });
+    const pending = adapter.get(); await waiting;
+    now = START + 11; release();
+    const result = await pending;
+    assert.equal(result.state, 'disabled', phase);
+    assert.equal('value' in result, false, phase);
+    assert.equal(JSON.stringify(result).includes(secret), false);
+    assert.equal(calls, phase === 'cache-set' ? 1 : 0, phase);
+  }
+});
+
+test('revocation during cache read and freshness expiry during output verification fail closed', async () => {
+  for (const phase of ['revoke', 'freshness']) {
+    let now = START, revoked = false, checks = 0;
+    const record = { schema: 1, endpoint: CMC_ENDPOINT, index: SCOPE.index,
+      value: 42, dataTime: iso(START), fetchedAt: iso(START) };
+    const adapter = createCmcSentimentAdapter({ clock: () => now, freshForMs: 10,
+      verifyAuthorization: async () => {
+        checks++;
+        if (phase === 'freshness' && checks === 2) now = START + 11;
+        return revoked ? { decision: 'deny' } : grant();
+      },
+      cache: { async get() { if (phase === 'revoke') revoked = true; return record; } },
+      fetch: async () => { assert.fail('no request expected'); }
+    });
+    const result = await adapter.get();
+    assert.equal(result.state, phase === 'revoke' ? 'disabled' : 'unavailable');
+    assert.equal('value' in result, false);
+  }
+});

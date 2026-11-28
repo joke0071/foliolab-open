@@ -1,23 +1,25 @@
-✔ default and boolean-only access/rights fail closed before fetching, key or cache (3.036377ms)
-✔ bound scope, evidence, valid contract period and access are mandatory (3.091009ms)
-✔ success fixes origin/path, refuses redirects, separates timestamps and hides key (1.547651ms)
-✔ one slot, concurrent coalescing and cloned results prevent repeated work or mutation (1.052777ms)
-✔ successful boundary values 0 and 100 are preserved (2.586807ms)
-✔ bad values, timestamps, error envelopes and JSON fail without data (4.462949ms)
-✔ HTTP 429/500 each make one attempt, preserve stale data within permitted age (2.972443ms)
-✔ license cache limit beats adapter cache limit (2.607344ms)
-✔ regressing time rejected; previous value retained, including aged persistent cache (1.702461ms)
-✔ authorization checked for cached values and again before storing fetched data (1.131059ms)
-✔ timeout bounds fetch and body reads; ignores late result without cache write or retry (33.093468ms)
-✔ secrets from fetch/key/cache failures never surface; absent key never fetches (0.936796ms)
-✔ expired grant cannot serve stale result after a long request (0.276153ms)
-✔ cache identity prevents reuse of another index or an unversioned record (0.422923ms)
-✔ verifier outage or revocation during refresh cannot disclose a cached value (0.650647ms)
-ℹ tests 15
+✔ default and boolean-only access/rights fail closed before fetching, key or cache (3.336344ms)
+✔ bound scope, evidence, valid contract period and access are mandatory (4.395427ms)
+✔ success fixes origin/path, refuses redirects, separates timestamps and hides key (2.421941ms)
+✔ one slot, concurrent coalescing and cloned results prevent repeated work or mutation (3.640484ms)
+✔ successful boundary values 0 and 100 are preserved (2.052082ms)
+✔ bad values, timestamps, error envelopes and JSON fail without data (7.956428ms)
+✔ HTTP 429/500 each make one attempt, preserve stale data within permitted age (5.443949ms)
+✔ license cache limit beats adapter cache limit (1.343606ms)
+✔ regressing time rejected; previous value retained, including aged persistent cache (4.384305ms)
+✔ authorization checked for cached values and again before storing fetched data (1.64905ms)
+✔ timeout bounds fetch and body reads; ignores late result without cache write or retry (34.274159ms)
+✔ secrets from fetch/key/cache failures never surface; absent key never fetches (1.647381ms)
+✔ expired grant cannot serve stale result after a long request (0.442749ms)
+✔ cache identity prevents reuse of another index or an unversioned record (0.672834ms)
+✔ verifier outage or revocation during refresh cannot disclose a cached value (1.857028ms)
+✔ authorization expiry during deferred verifier, cache read/write or final verification hides the value (1.532819ms)
+✔ revocation during cache read and freshness expiry during output verification fail closed (0.756441ms)
+ℹ tests 17
 ℹ suites 0
-ℹ pass 15
+ℹ pass 17
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 312.389927
+ℹ duration_ms 332.345242

@@ -68,15 +68,30 @@ export function createCmcSentimentAdapter({
       attribution: { text: grant.rights.attributionText, url: grant.rights.attributionURL },
       ...(reason ? { reason } : {}) };
   }
+  async function authorizedOutput(state, record, reason) {
+    let grant, at;
+    try {
+      grant = await verifyAuthorization(SCOPE);
+      at = nowValue();
+    } catch { return { state: 'disabled', reason: 'authorization-unavailable', source: SCOPE.provider }; }
+    if (!validGrant(grant, at)) return { state: 'disabled', reason: 'authorization-expired-or-revoked', source: SCOPE.provider };
+    if (!validRecord(record, at, grant)) return unavailable('delivery-expired');
+    // Do not label a value fresh after asynchronous infrastructure consumed its
+    // freshness window. The next call can refresh; this call performs no retry.
+    if (state === 'fresh' && at - isoMs(record.fetchedAt) > freshForMs) return unavailable('delivery-expired');
+    return output(state, record, grant, reason);
+  }
   async function read() {
     let now, grant;
     try {
-      now = nowValue();
       grant = await verifyAuthorization(SCOPE);
+      now = nowValue();
       if (!validGrant(grant, now)) return { state: 'disabled', reason: 'authorization-not-established', source: SCOPE.provider };
     } catch { return { state: 'disabled', reason: 'authorization-unavailable', source: SCOPE.provider }; }
     let cached;
     try { cached = await cache.get(); } catch { return unavailable('cache-unavailable'); }
+    try { now = nowValue(); } catch { return unavailable('invalid-clock'); }
+    if (!validGrant(grant, now)) return { state: 'disabled', reason: 'authorization-expired-or-revoked', source: SCOPE.provider };
     // Preserve the known time floor even when the previous value aged out. This
     // rejects a regressing provider after a server restart with persisted cache.
     if (recordIdentity(cached) && finite(cached?.value) && cached.value >= 0 && cached.value <= 100 &&
@@ -87,7 +102,7 @@ export function createCmcSentimentAdapter({
     if (!validRecord(cached, now, grant)) cached = null;
     if (cached) {
       highestDataTime = Math.max(highestDataTime, isoMs(cached.dataTime));
-      if (now - isoMs(cached.fetchedAt) <= freshForMs) return output('fresh', cached, grant);
+      if (now - isoMs(cached.fetchedAt) <= freshForMs) return authorizedOutput('fresh', cached);
     }
     const controller = new AbortController();
     let timer;
@@ -95,6 +110,7 @@ export function createCmcSentimentAdapter({
       const task = (async () => {
         const key = await readServerKey();
         if (typeof key !== 'string' || !key.trim()) throw new Error('missing-key');
+        if (!validGrant(grant, nowValue())) throw new Error('expired-authorization');
         const response = await fetchImpl(CMC_ENDPOINT, {
           method: 'GET', redirect: 'error', signal: controller.signal,
           headers: { Accept: 'application/json', 'X-CMC_PRO_API_KEY': key }, cache: 'no-store'
@@ -120,17 +136,18 @@ export function createCmcSentimentAdapter({
       catch { return { state: 'disabled', reason: 'authorization-unavailable', source: SCOPE.provider }; }
       if (!validGrant(currentGrant, nowValue())) return { state: 'disabled', reason: 'authorization-revoked', source: SCOPE.provider };
       grant = currentGrant;
+      if (!validRecord(record, nowValue(), grant)) return unavailable('delivery-expired');
       await cache.set(record);
       highestDataTime = Math.max(highestDataTime, isoMs(record.dataTime));
-      return output('fresh', record, grant);
+      return authorizedOutput('fresh', record);
     } catch {
       try {
-        const at = nowValue();
         // Provider failure cannot bypass a permission change during the request.
         try { grant = await verifyAuthorization(SCOPE); }
         catch { return { state: 'disabled', reason: 'authorization-unavailable', source: SCOPE.provider }; }
+        const at = nowValue();
         if (!validGrant(grant, at)) return { state: 'disabled', reason: 'authorization-expired-or-revoked', source: SCOPE.provider };
-        return cached && validRecord(cached, at, grant) ? output('stale', cached, grant, 'refresh-failed') : unavailable('refresh-failed');
+        return cached && validRecord(cached, at, grant) ? authorizedOutput('stale', cached, 'refresh-failed') : unavailable('refresh-failed');
       } catch { return unavailable('refresh-failed'); }
     } finally { clearTimeout(timer); }
   }
