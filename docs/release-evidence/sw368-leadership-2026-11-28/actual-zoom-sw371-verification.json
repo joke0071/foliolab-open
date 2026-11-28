@@ -1,0 +1,35 @@
+{
+  "verifiedAtUTC": "2026-11-28T23:05:00.072898+00:00",
+  "verifiedAtVienna": "2026-11-29T00:05:00.072898+01:00",
+  "applicationCommit": "ae8b7517f71c51ae71687fb802832e587012fec0",
+  "qaCommit": "6cf3327d8f4bca3a7b74f4b71e9999334a655ea2",
+  "run": 46199388646,
+  "job": 141147953986,
+  "runConclusion": "success",
+  "artifact": 15285201172,
+  "artifactBytes": 4555135,
+  "artifactSHA256": "257672eaa9a1a4fe309758fc4fa3a365b6508d688047047e4575af82ed9ba4e0",
+  "zipCRC": "PASS",
+  "zipEntries": 32,
+  "exactApplicationAssetsCompared": [
+    "index.html",
+    "styles.css",
+    "src/app.js",
+    "sw.js"
+  ],
+  "emptyCases": 4,
+  "filledCases": 20,
+  "actualZoomReadback": 2,
+  "cssWidths": [
+    320,
+    390,
+    768,
+    1440
+  ],
+  "unmodifiedDesktopWindowReflow": "1440x900@100% ->720x450 CSS@200%; history view",
+  "canonicalEmptyRecordUnchanged": true,
+  "canonicalPopulatedRecordUnchanged": true,
+  "initialRevision": 2,
+  "finalRevision": 2,
+  "scope": "Full headless Chromium141.0.7390.37 on standard ubuntu24.04 GitHub runner; exact git-archived app on HTTP loopback. No physical Android, native Safari, authenticated production or historical SW365→366 claim."
+}

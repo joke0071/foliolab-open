@@ -1,0 +1,16 @@
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: bookings desktop labels have no space at 320
+    at assertActions (file:///workspace/scratch/f759aa35bc02/sw369-candidate/tests/browser-responsive-actions.mjs:52:16)
+    at async file:///workspace/scratch/f759aa35bc02/sw369-candidate/tests/browser-responsive-actions.mjs:64:4 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v24.22.3

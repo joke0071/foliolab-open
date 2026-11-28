@@ -1,8 +1,10 @@
-# Technische Fortsetzung ab SW366 · 28.11.2026
+# Technische Fortsetzung ab SW366 · Nacht28./29.11.2026
+
+**Neuester Stand: [SW371, Fehlerkorrektur und echter200%-Zoomnachweis](sw371-result.md).** Frühere Abschnitte unten bleiben als zeitlich zugeordnete Checkpoints erhalten.
 
 Paketstand **18/29 → 18/29**, Kernbereiche 6/6. Kein offenes Folgepaket wurde durch Teiltests umgezählt. Bezug: Dokumentationscheckpoint `2e08814d186b7839423ee051e04c6b6c78f04053`, neuester Abschnitt `executionDelta.cloudflare20261128`. Dieser Dokumentationszweig enthält historische Produktstände und wird nicht pauschal nach Main gemergt.
 
-## Konkretes neues Ergebnis
+## Früherer Zwischenstand · 28.11.2026,23:41 Europe/Vienna
 
 PR #462 wurde seit dem Referenzstand durch weitere Arbeiten als **SW368**, Main `19f805443dfdaa96276be9bf8a28d8f3c3c89997`, integriert. Finaler PR-Head `18c00bdd6102013d4038dfba942c024b827e5798`: [Pflichtlauf](https://github.com/joke0071/foliolab-open/actions/runs/46192673655) und [Wallet](https://github.com/joke0071/foliolab-open/actions/runs/46192673669) erfolgreich. Cloudflare hat den Main-Commit unter `https://66176b76.foliolab.pages.dev/` erfolgreich veröffentlicht. [Main-Releaseprüfung](https://github.com/joke0071/foliolab-open/actions/runs/46193948597) ist in diesem Checkpoint noch nicht vollständig abgeschlossen; Integration/Browserqualität/Cloudflare-Access bestanden, Chromium-Paketprüfung bestanden, Firefox/WebKit-Paketfolge noch laufend. Dies ist keine authentifizierte Liveabnahme.
 
@@ -32,3 +34,12 @@ Nächste Ausführung: finalen PR464-Head und Pflicht-CI prüfen; nach vollständ
 ## Reproduktion der unabhängigen Finanzgegenprobe
 
 Ein isolierter Checkout des genannten SW368-/SW370-Commits wird auf einem Loopback-Server bedient. `finance-oracle.mjs` benötigt `REVIEW_ROOT` auf diesen Checkout. Der Browserprüfweg für SW370 ist `finance-browser-sw369.mjs` (historischer Versuchsname); für SW368 `finance-browser-sw368.mjs`. Setze `REVIEW_ROOT`, `UI_BASE` auf den entbehrlichen lokalen Server, gegebenenfalls `PLAYWRIGHT_MODULE` auf ein vorhandenes Playwright-Modul und `BROWSER_EXECUTABLE` auf den installierten Chromium-Pfad. Die Skripte verweigern externe Origins und erstellen neue Browserkontexte mit synthetischen Daten. `REPORT_PATH` ist optional. Bestehende Nutzerprofile werden nicht verwendet.
+
+
+## Nachtrag: konkrete Zoomvoraussetzung und unveränderte Produktbasis
+
+Der zusätzliche volle Chromium-Fähigkeitstest wurde am28.11.2026 um23:45:27 Europe/Vienna tatsächlich ausgeführt. Er scheiterte vor Appstart an verweigerter ProcessSingleton-Unix-Socket-Erstellung. [Lokaler Versuch](actual-zoom-local.md), [maschineller Befund](actual-zoom-local.json):0 Appassertions, kein tatsächlicherZoombeleg. Als nächster unterschiedlicher Umgebungsweg wird eine isolierte Prüfung auf dem bereits autorisierten GitHubActionsRunner vorbereitet. Der Produkthead bleibt `d39a547a`; kein laufender Produktcheck wird dafür geändert.
+
+Die portabel gesicherte unabhängige Finanzprüfung wurde nach dem Kopieren aus einem gemeinsam gestarteten lokalen Server-/Testprozess nochmals ausgeführt:8/8 Fälle, gleiche geprüfte Produktdateihashes und kanonische Recordgleichheit. [Reproduktionsvalidierung](portable-finance-verification.json). Ein erster separater Serverstart war bereits beendet (ERR_CONNECTION_REFUSED), bevor die App erreicht wurde; dieser Umgebungsfehler begründet den gemeinsamen Prozess-Lebenszyklus.
+
+[Management-Parität lokal](management-parity-local.json): Chromium und Firefox je12 Fixtures/42 responsive-Axe-Prüfungen bestanden, exakte Records erhalten. Lokaler WebKit-Start weiterhin vor Appassertions an fehlender Systembibliothek begrenzt. Die vollständige WebKit- und Releaseabnahme bleibt dem exakten CI-Stand zugeordnet.

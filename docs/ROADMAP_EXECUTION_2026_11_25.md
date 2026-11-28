@@ -1,4 +1,4 @@
-# FolioLab Open · Checkpoint vom 27.11.2026
+# FolioLab Open · Checkpoint vom29.11.2026
 
 ## Verbindliche Designregeln für FolioLab
 
@@ -47,6 +47,12 @@
 1. Alle fünf Hauptbereiche nacheinander bei 320, 390, 768 und 1440 CSS-Pixeln durchgehen. Übersicht und Verlauf mit befülltem Portfolio prüfen, anschließend Position öffnen, Buchung bearbeiten und Einstellungen aufrufen. Dabei auch Unterreiter, Zeitraumwähler, Dialoge und leere Listen ansehen.
 2. Die Ansichten nebeneinander mit den Referenzbildern vergleichen. Für denselben Vorgang müssen Symbol, Hintergrund, Beschriftung und Bedienung übereinstimmen. Bereichswechsel, Klassenfarben und Wertänderungen müssen sich auf Anhieb unterscheiden lassen. Beim Anteilsbalken müssen Klassenname, Eurobetrag und Prozentwert auch auf dem kleinsten Bildschirm vollständig lesbar sein.
 3. Die Kernwege per Touch und Tastatur bedienen und bei 200 % Zoom wiederholen. Abweichungen an der gemeinsam verwendeten Komponente korrigieren und alle betroffenen Ansichten erneut prüfen. Die visuelle Abnahme erfolgt am umgesetzten Stand.
+
+## Finaler Korrekturkandidat SW371 · 29.11.2026
+
+**6/6 Kernbereiche,18/29→18/29 Folgepakete.** [Neuester Ergebnisbericht mit Originalen und Restgates](release-evidence/sw368-leadership-2026-11-28/sw371-result.md). SW368-Mainrelease vollständigSUCCESS. PR #464 enthält nun SW371 `ae8b7517`, weiter derselbe Produktkandidat. Ein echter CSS-Fehler mit sichtbaren Textlabels in alten44px-Gridbuttons wurde im leeren Buchungszustand behoben, einschließlich vergrößerter Schrift. Die scharfe lokale Regression prüft leere/befüllte Listen über zehn Breiten, wirkliche Textgrenzen und unveränderte kanonische Records.
+
+Der isolierte [Runnerlauf46199388646](https://github.com/joke0071/foliolab-open/actions/runs/46199388646) archiviert exaktSW371 und besteht **vier leere +20 befüllte Ansichten im echten200%-Chromium-Tabzoom**, CSS320/390/768/1440, plus1440→720-Reflow im Verlauf. Original-ZIP-SHA/CRC und vier Appdateihashes gegengeprüft; Revisionen/Hashes unverändert. Dies ist kein physischerAndroid-, Safari- oder authentifizierter Livebeleg. Pflicht-CI am finalenHead läuft noch; Walletgrün. Danach erst Merge, Cloudflare und vollständige Releasefolge. Alle elf externen Restkriterien bleiben offen; keine Zählererhöhung durch diese UI-Teilbelege.
 
 ## Technische Fortsetzung ab SW366 · 28.11.2026
 

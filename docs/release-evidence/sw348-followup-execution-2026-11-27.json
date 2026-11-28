@@ -2487,7 +2487,7 @@
     },
     "leadership20261128": {
       "referenceCommit": "2e08814d186b7839423ee051e04c6b6c78f04053",
-      "observedAtUTC": "2026-11-28T22:41:00Z",
+      "observedAtUTC": "2026-11-28T23:05:00.072898+00:00",
       "timezone": "Europe/Vienna",
       "packageCounts": {
         "coreAccepted": 6,
@@ -2508,31 +2508,59 @@
         "deployment": "https://66176b76.foliolab.pages.dev/",
         "deploymentStatus": "success",
         "mainRun": 46193948597,
-        "mainRunStatus": "in_progress",
-        "packageScope": "Runner release package; authenticated production app unobserved"
+        "mainRunStatus": "completed",
+        "packageScope": "Runner release package; authenticated production app unobserved",
+        "mainRunConclusion": "success"
       },
       "candidate": {
         "pr": 464,
-        "baseHead": "37f5821977c0f8a9a6b592c32d01f865fc4ace0f",
-        "head": "d39a547acfce267db00c5afb8fd5b969c0023422",
-        "tree": "d8b32039c6a66e34153f6c1279064aa359080c1b",
-        "worker": 370,
-        "requiredRun": 46197840662,
-        "walletRun": 46197840666,
+        "head": "ae8b7517f71c51ae71687fb802832e587012fec0",
+        "tree": "072f3452275b4fe88ccbe6c890fd84d65bd604ad",
+        "worker": 371,
+        "requiredRun": 46199347515,
+        "requiredRunStatus": "in_progress",
+        "walletRun": 46199347503,
+        "walletConclusion": "success",
         "merged": false,
         "deployedToProduction": false,
-        "localNode": 1549,
-        "syntax": "PASS",
-        "financeIndependentBrowserCases": 8,
-        "widths": [
-          320,
-          390,
-          768,
-          1440
-        ],
-        "allFiveHeadersComputed200Text": "Chromium and Firefox PASS, previous candidate RED; local WebKit missing libGLESv2.so.2",
-        "actualBrowser200Zoom": "UNPROVEN; headless shortcut did not change metrics; native browser could not reach loopback server",
-        "canonicalRecordAndRevision": "unchanged"
+        "localResponsiveRegression": "PASS empty/filled ten widths, true text bounds, doubled-label stress320/390, exact canonical records",
+        "financialJSAndHTML": "byte-identical to independently reviewed SW370",
+        "actualBrowser200Zoom": {
+          "verifiedAtUTC": "2026-11-28T23:05:00.072898+00:00",
+          "verifiedAtVienna": "2026-11-29T00:05:00.072898+01:00",
+          "applicationCommit": "ae8b7517f71c51ae71687fb802832e587012fec0",
+          "qaCommit": "6cf3327d8f4bca3a7b74f4b71e9999334a655ea2",
+          "run": 46199388646,
+          "job": 141147953986,
+          "runConclusion": "success",
+          "artifact": 15285201172,
+          "artifactBytes": 4555135,
+          "artifactSHA256": "257672eaa9a1a4fe309758fc4fa3a365b6508d688047047e4575af82ed9ba4e0",
+          "zipCRC": "PASS",
+          "zipEntries": 32,
+          "exactApplicationAssetsCompared": [
+            "index.html",
+            "styles.css",
+            "src/app.js",
+            "sw.js"
+          ],
+          "emptyCases": 4,
+          "filledCases": 20,
+          "actualZoomReadback": 2,
+          "cssWidths": [
+            320,
+            390,
+            768,
+            1440
+          ],
+          "unmodifiedDesktopWindowReflow": "1440x900@100% ->720x450 CSS@200%; history view",
+          "canonicalEmptyRecordUnchanged": true,
+          "canonicalPopulatedRecordUnchanged": true,
+          "initialRevision": 2,
+          "finalRevision": 2,
+          "scope": "Full headless Chromium141.0.7390.37 on standard ubuntu24.04 GitHub runner; exact git-archived app on HTTP loopback. No physical Android, native Safari, authenticated production or historical SW365→366 claim."
+        },
+        "resultDocument": "docs/release-evidence/sw368-leadership-2026-11-28/sw371-result.md"
       },
       "live": {
         "origin": "https://foliolab.pages.dev/",
@@ -2589,7 +2617,47 @@
         "268": "Neu zugängliche unveränderte Originalaufzeichnung derselben Sitzung.",
         "405": "Autorisierter Basic-Projektzugang + konkret anwendbare Bedingungen/Attribution + erfolgreicher Originalabruf; separat offizielle CNN-Freigabe.",
         "124": "Neuer frei zugänglicher, konkret lizenzierter vollständiger Zielreihenkandidat."
-      }
+      },
+      "candidateHistory": [
+        {
+          "pr": 464,
+          "baseHead": "37f5821977c0f8a9a6b592c32d01f865fc4ace0f",
+          "head": "d39a547acfce267db00c5afb8fd5b969c0023422",
+          "tree": "d8b32039c6a66e34153f6c1279064aa359080c1b",
+          "worker": 370,
+          "requiredRun": 46197840662,
+          "walletRun": 46197840666,
+          "merged": false,
+          "deployedToProduction": false,
+          "localNode": 1549,
+          "syntax": "PASS",
+          "financeIndependentBrowserCases": 8,
+          "widths": [
+            320,
+            390,
+            768,
+            1440
+          ],
+          "allFiveHeadersComputed200Text": "Chromium and Firefox PASS, previous candidate RED; local WebKit missing libGLESv2.so.2",
+          "actualBrowser200Zoom": {
+            "applicationCommit": "d39a547acfce267db00c5afb8fd5b969c0023422",
+            "qaCommit": "8b6850a809e99321364a938ad995b4ddb79dd3db",
+            "run": 46198669868,
+            "conclusion": "success",
+            "scope": "20 filled views and history1440→720 reflow; no empty-booking label-bound check in that first harness"
+          },
+          "canonicalRecordAndRevision": "unchanged",
+          "walletConclusion": "success",
+          "localManagementParity": {
+            "chromium": "PASS",
+            "firefox": "PASS",
+            "webkit": "host missing libGLESv2.so.2; no app assertion"
+          },
+          "requiredRunConclusion": "failure",
+          "failureJob": 141143154897,
+          "failureReason": "Visible empty-booking labels overflow old44px/grid buttons; corrected in SW371, not dismissed as old test assumption."
+        }
+      ]
     }
   }
 }

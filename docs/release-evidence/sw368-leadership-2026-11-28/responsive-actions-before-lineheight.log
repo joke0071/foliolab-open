@@ -1,0 +1,15 @@
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: 2x empty-booking labels and targets remain contained at 320: {"viewport":320,"scroll":320,"groupWithin":true,"buttons":[{"width":153.828125,"height":58,"labelWithin":true,"textWithin":false,"withinGroup":true},{"width":129.171875,"height":58,"labelWithin":true,"textWithin":false,"withinGroup":true}]}
+    at file:///workspace/scratch/f759aa35bc02/sw369-candidate/tests/browser-responsive-actions.mjs:139:11 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v24.22.3

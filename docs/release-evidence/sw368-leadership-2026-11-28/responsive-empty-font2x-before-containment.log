@@ -1,0 +1,16 @@
+{"width":320,"scrollWidth":383,"group":{"left":15,"right":383,"width":368},"buttons":[{"id":"openCSVImport","width":197,"height":44,"fontSize":"28px","labelWithin":true,"textWithin":true,"withinGroup":true},{"id":"addBooking","width":164,"height":44,"fontSize":"28px","labelWithin":true,"textWithin":true,"withinGroup":true}]}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: 2x label font has no viewport overflow
+    at file:///workspace/scratch/f759aa35bc02/sw369-candidate/[eval1]:20:9 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v24.22.3
