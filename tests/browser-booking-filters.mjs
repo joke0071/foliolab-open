@@ -20,12 +20,16 @@ const expectMatchingLists=async(filled=false)=>{
  assert.equal(await page.locator('#bookingListHead h2').isVisible(),false);
  assert.equal((await listFrame('#bookingPanel'))[0],'0px','booking controls are unframed');
  if(filled){
-  assert.equal(await page.locator('#summaryMonth').inputValue(),'2026-10');
+  assert.equal(await page.locator('#bookingPanel #summaryMonth').inputValue(),'2026-10');
+  assert.equal(await page.locator('#mobileHeader select').count(),0);
+  assert.match(await page.locator('.activity-types').innerText(),/Kauf\s*× 1/);
   assert.equal(await page.locator('#bookingList .list-frame').count(),1);
   await page.locator('#summaryMonth').selectOption('');
  }
  assert.equal(await page.locator('#bookingList .list-frame').count(),filled?2:0);
  if(filled){
+  assert.match(await page.locator('.activity-types').innerText(),/Verkauf\s*× 1/);
+  assert.match(await page.locator('.latest-booking').innerText(),/Kauf.*Synthetic Equity/);
   assert.deepEqual(await page.locator('#bookingList .list-section>h3').allTextContents(),['Oktober 2026','September 2026']);
   assert.deepEqual(await listFrame('#bookingList .list-frame'),frame,'groups share outline, radius, padding and width');
  }

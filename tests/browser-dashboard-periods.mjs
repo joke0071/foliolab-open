@@ -18,6 +18,9 @@ try{
  assert.equal(await page.locator('#miniChart [data-chart-points]').evaluate(el=>JSON.parse(el.dataset.chartPoints).length),3);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).snapshots.length),3);
  await page.locator('#mobileNav [data-page="history"]').click();
+ await page.locator('[data-range="all"]').click();
+ assert.match(await page.locator('#historyRange').innerText(),/Vermögensspanne/);
+ assert.equal(await page.locator('#historyRange .range-track i').evaluate(el=>el.style.left),'100%');
  const returns=page.getByRole('link',{name:'Rendite & Geldflüsse'});
  for(const width of [320,390,430,768,1440]){
   await page.setViewportSize({width,height:850});

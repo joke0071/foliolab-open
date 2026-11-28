@@ -29,6 +29,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    },{name:category.name,count});await page.reload();await ready();await page.locator('#mobileNav [data-page="'+category.page+'"]:visible,#sidebarNav [data-page="'+category.page+'"]:visible').click();if(category.name==='references')await page.locator('[data-section="snapshotManager"]').click();});
    if(category.name==='bookings'&&await page.locator('#summaryMonth').isVisible())await page.locator('#summaryMonth').selectOption('');
    const before=await record(),list=page.locator(category.list);
+   if(category.name==='bookings'&&count===0){
+    for(const selector of ['#bookingSearch','#summaryMonth','#bookingFilterType',category.view])assert.equal(await page.locator(selector).isVisible(),false,'empty ledger hides unused booking filters');
+    assert.equal(await list.locator(category.row).count(),0,'empty ledger has no booking rows');
+    assert.equal(await list.locator(category.edit).count(),0,'empty ledger has no edit actions');
+    assert.deepEqual(await record(),before,'empty ledger presentation preserves exact record/settings/revision');
+    continue;
+   }
    for(const view of ['active','archived','all']){
     await page.locator(category.view).selectOption(view);const expected=view==='all'?count:view==='active'?Math.ceil(count/2):Math.floor(count/2);
     assert.equal(await list.locator(category.row).count(),Math.min(100,expected),category.name+' '+count+' '+view);assert.equal(await list.locator(category.edit).count(),0,'normal edit hidden');
@@ -48,7 +55,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   for(const [phase,durations] of Object.entries(timings)){
    timing.phases[phase]={samples:durations.length,totalMs:Math.round(durations.reduce((sum,ms)=>sum+ms,0))};
   }
-  report.engines.push({engine,result:'PASS',counts:[0,1,100,101],views:['active','archived','all'],
+  report.engines.push({engine,result:'PASS',counts:[0,1,100,101],views:['active','archived','all'],emptyBookingLedger:'hidden filters, zero rows, exact record preserved; populated ledgers retain all three interactive views',
    widths:[320,360,390,412,430,768,1440],timing});
   console.log(engine+': P1A three lists/0-1-100-101/three views/two modes/stable page+filter selection/7 widths/Axe/exact records PASS');
   console.log('P1A timing '+JSON.stringify({engine,...timing}));

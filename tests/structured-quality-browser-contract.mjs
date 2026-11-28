@@ -29,7 +29,7 @@ export async function structuredQualityBrowserContract({p,nav,record,scan,engine
     // Firefox can lose precision when Playwright subtracts viewport coordinates.
     const target=await entry.evaluate(el=>{const {width,height}=el.getBoundingClientRect();return {width,height};});
     assert.ok(target.height>=44&&target.width>=44,'whole row has a sufficient touch target');
-    assert.ok(await entry.evaluate(el=>{const b=el.getBoundingClientRect(),v=document.getElementById('totalValue').getBoundingClientRect(),card=el.closest('.dashboard-metrics').getBoundingClientRect();return b.top>=v.bottom&&b.left>=card.left&&b.right<=card.right;}),'entry follows the amount and stays within the portfolio summary');
+    assert.ok(await entry.evaluate(el=>{const b=el.getBoundingClientRect(),v=document.getElementById('totalValue').getBoundingClientRect(),card=el.closest('.dashboard-metrics').getBoundingClientRect();const aligned=innerWidth<=720?b.left>=v.right-1&&b.top<v.bottom:b.top>=v.bottom;return aligned&&b.left>=card.left-1&&b.right<=card.right+1;}),'review sits beside the amount on mobile and below it on desktop');
     await p.keyboard.press('Tab');await entry.focus();assert.ok(await entry.evaluate(el=>el.matches(':focus-visible')&&getComputedStyle(el).outlineStyle!=='none'),'visible keyboard focus');
     await p.keyboard.press(width===390?'Space':'Enter');assert.equal(await p.locator('.quality-review-card').count(),count);assert.equal(await p.locator('#qualityReviewKind').inputValue(),'all');assert.equal(await p.locator('#qualityReviewAccount').inputValue(),'');
     assert.ok(await p.locator('#qualityReviewHeading').evaluate(el=>el===document.activeElement));
