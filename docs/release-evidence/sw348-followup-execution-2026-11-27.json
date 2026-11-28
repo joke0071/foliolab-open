@@ -2101,12 +2101,61 @@
           "prRequiredRun": 46156618093,
           "walletRun": 46156618320,
           "mainRun": 46157935924,
+          "mainConclusion": "cancelled",
+          "packageScope": "Release package on runner; deployed authenticated page not observed",
+          "failedJobURL": "https://github.com/joke0071/foliolab-open/actions/runs/46157935924/job/141022922938",
+          "mainAccessJob": 141022883588,
+          "mainAccessURL": "https://github.com/joke0071/foliolab-open/actions/runs/46157935924/job/141022883588",
+          "packageChromiumStep": "success",
+          "reason": "Concurrent main merge #461 superseded SW365 during the Firefox/WebKit package step.",
+          "supersededBy": 461,
+          "mergeTreeMatchesPR": true
+        },
+        "461": {
+          "main": "06bbabaddda7d225924ab503de32d324850f3e9e",
+          "checkRunId": 141036448641,
+          "checkURL": "https://github.com/joke0071/foliolab-open/runs/141036448641",
+          "buildDetails": "https://dash.cloudflare.com/?to=/ef58d4cc7260c10bb149888155c47c3b/pages/view/foliolab/e8783bb8-658a-4784-a7c6-99d95fc6d601",
+          "deployment": "https://e8783bb8.foliolab.pages.dev/",
+          "loginChecks": [
+            {
+              "host": "foliolab.pages.dev",
+              "path": "/",
+              "status": 302,
+              "login": "foliolab.cloudflareaccess.com/cdn-cgi/access/login/foliolab.pages.dev"
+            },
+            {
+              "host": "foliolab.pages.dev",
+              "path": "/sw.js",
+              "status": 302,
+              "login": "foliolab.cloudflareaccess.com/cdn-cgi/access/login/foliolab.pages.dev"
+            },
+            {
+              "host": "e8783bb8.foliolab.pages.dev",
+              "path": "/",
+              "status": 302,
+              "login": "foliolab.cloudflareaccess.com/cdn-cgi/access/login/e8783bb8.foliolab.pages.dev"
+            },
+            {
+              "host": "e8783bb8.foliolab.pages.dev",
+              "path": "/sw.js",
+              "status": 302,
+              "login": "foliolab.cloudflareaccess.com/cdn-cgi/access/login/e8783bb8.foliolab.pages.dev"
+            }
+          ],
+          "authenticatedProductionApp": "UNOBSERVED: current project browser displayed Cloudflare Access email PIN sign-in",
+          "pr": 461,
+          "prHead": "8455e54aefac8e6330f465de965d8b207e7a3091",
+          "worker": 366,
+          "prRequiredRun": 46161848907,
+          "walletRun": 46161848896,
+          "mainRun": 46163674051,
           "mainConclusion": "in_progress",
           "packageScope": "Release package on runner; deployed authenticated page not observed",
-          "mainAccessURL": "https://github.com/joke0071/foliolab-open/actions/runs/46157935924/job/141022883588",
-          "mainPackageURL": "https://github.com/joke0071/foliolab-open/actions/runs/46157935924/job/141022922938",
-          "mainAccessJob": 141022883588,
-          "mainPackageJob": 141022922938,
+          "mainAccessURL": "https://github.com/joke0071/foliolab-open/actions/runs/46163674051/job/141040732942",
+          "mainPackageURL": "https://github.com/joke0071/foliolab-open/actions/runs/46163674051/job/141040773608",
+          "mainAccessJob": 141040732942,
+          "mainPackageJob": 141040773608,
           "mergeTreeMatchesPR": true
         }
       },
@@ -2252,6 +2301,80 @@
             "Firefox",
             "Linux WebKit"
           ]
+        },
+        "successor366": {
+          "main": "06bbabaddda7d225924ab503de32d324850f3e9e",
+          "engines": [
+            "Chromium",
+            "Firefox",
+            "Linux WebKit"
+          ],
+          "origins": [
+            "http://127.0.0.1:4595/",
+            "http://127.0.0.1:4695/",
+            "http://127.0.0.1:4795/"
+          ],
+          "scope": "Exact SW365 and SW366 build output, including new HTML and JS. App opens directly, foreign embedding blocked on fresh visit and after update, previous cache retired, both headers on offline app shell.",
+          "chromiumRetry": "Initial test browser target crashed. Closing the completed fresh test context before checking the original context yielded a full pass.",
+          "realPackageOnLocalPages": {
+            "origin": "http://127.0.0.1:4895/",
+            "worker": 366,
+            "testedCommit": "06bbabaddda7d225924ab503de32d324850f3e9e",
+            "sha256Matches": 165,
+            "acceptanceGroups": 11,
+            "axeScans": 22,
+            "financeSteps": 16,
+            "encryptedRestore": "pass",
+            "rerun": "One earlier Chromium page closed during axe evaluation and a separate finance launch crashed. The complete clean rerun of both gates passed on the same release."
+          },
+          "pinnedFullReleasePackage": {
+            "sha": "06bbabaddda7d225924ab503de32d324850f3e9e",
+            "runMethod": "All 18 unchanged cross-engine commands from the repository release-package workflow, on a dedicated checkout per engine and the built site served over loopback.",
+            "passed": {
+              "firefox": [
+                "browser-unified-bitcoin.mjs",
+                "browser-kraken-import.mjs",
+                "browser-bitpanda-import.mjs",
+                "browser-flatex-net-settlement.mjs",
+                "browser-loading-pwa.mjs",
+                "browser-dialog-native-navigation.mjs",
+                "browser-restore-deposits.mjs",
+                "browser-ui-alltag10.mjs",
+                "browser-ui-textscale.mjs",
+                "browser-price-csv-tools.mjs",
+                "browser-pchain-evidence.mjs",
+                "browser-sonic-staking-evidence.mjs",
+                "browser-cash-account-ux.mjs",
+                "browser-etf-source-recovery.mjs",
+                "browser-ui-quality.mjs",
+                "browser-recovery-backup-limits.mjs",
+                "browser-fin-e2e.mjs",
+                "browser-transfer-states.mjs"
+              ],
+              "webkit": [
+                "browser-unified-bitcoin.mjs",
+                "browser-kraken-import.mjs",
+                "browser-bitpanda-import.mjs",
+                "browser-flatex-net-settlement.mjs",
+                "browser-loading-pwa.mjs",
+                "browser-dialog-native-navigation.mjs",
+                "browser-restore-deposits.mjs",
+                "browser-ui-alltag10.mjs",
+                "browser-ui-textscale.mjs",
+                "browser-price-csv-tools.mjs",
+                "browser-pchain-evidence.mjs",
+                "browser-sonic-staking-evidence.mjs",
+                "browser-cash-account-ux.mjs",
+                "browser-etf-source-recovery.mjs",
+                "browser-ui-quality.mjs",
+                "browser-recovery-backup-limits.mjs",
+                "browser-fin-e2e.mjs",
+                "browser-transfer-states.mjs"
+              ]
+            },
+            "githubChromiumPackageStep": "success",
+            "githubMainRun": 46163674051
+          }
         }
       },
       "inputs": {
@@ -2306,7 +2429,12 @@
           "separatePR": 460,
           "headWhenObserved": "f380cbc250cb698ea0802bfcd5798ba2ff8a8de4",
           "finalHead": "c8541af95eda7a98797201cf8f619299376bac4f",
-          "mergedMain": "950f8512accc1978e290d1f70cd259e5ba22d095"
+          "mergedMain": "950f8512accc1978e290d1f70cd259e5ba22d095",
+          "laterRelease": {
+            "pr": 461,
+            "main": "06bbabaddda7d225924ab503de32d324850f3e9e",
+            "effect": "Further mobile header and diagram layout refinements. Preserves #458 header file and direct portfolio opening."
+          }
         },
         "successor365PublicEntry": {
           "origin": "https://foliolab.pages.dev/",
@@ -2327,10 +2455,10 @@
         "268": "Neu eingehender erster unveränderter Privat-Rohbody mit Originalcursor und unveränderte Folgeantwort.",
         "160/427": "Unabhängiger Reviewbefund zu 84ef0b3746d48f24a7b130ecce80c6409f579463. Nach Freigabe autorisierte OAuth-Origin und zwei Geräte für Schreiben, Readback, Konflikt und Widerruf."
       },
-      "productionCommit": "950f8512accc1978e290d1f70cd259e5ba22d095",
-      "productionWorker": 365,
-      "productionDeployment": "https://ba934d04.foliolab.pages.dev/",
-      "releaseVerificationUTC": "2026-11-28T15:21:56+00:00"
+      "productionCommit": "06bbabaddda7d225924ab503de32d324850f3e9e",
+      "productionWorker": 366,
+      "productionDeployment": "https://e8783bb8.foliolab.pages.dev/",
+      "releaseVerificationUTC": "2026-11-28T16:38:13+00:00"
     }
   }
 }
