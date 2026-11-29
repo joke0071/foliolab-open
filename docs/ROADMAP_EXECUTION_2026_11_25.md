@@ -2,7 +2,7 @@
 
 ## Nächste Produktpriorität · Buchungen importieren und korrigieren
 
-**Auftrag vom 29.11.2026 · offen.** Die Arbeit erweitert die bestehenden Import- und Rücknahmewege. Der dokumentierte Abnahmestand bleibt bei 6/6 Kernbereichen und 18/29 Folgepaketen. Die Kriterien der offenen Pakete gelten weiter.
+**Auftrag vom 29.11.2026 · in SW382 veröffentlicht, Umfang und Grenzen unten belegt.** Die Arbeit erweitert die bestehenden Import- und Rücknahmewege. Der dokumentierte Abnahmestand bleibt bei 6/6 Kernbereichen und 18/29 Folgepaketen. Die Kriterien der offenen Pakete gelten weiter.
 
 | Aufgabe ab sichtbarer Buchungsliste | Abnahmekriterium |
 | --- | --- |
@@ -38,7 +38,7 @@ Mobiler Chromium-Einstieg mit Touch bei 320 und 390 CSS-Pixeln. Firefox 142.0.1 
 
 Der Schnellweg für native Flatex-Formate ist auf belegte 1:1-EUR-Folgepaare mit bestehender eindeutiger Quellenbindung begrenzt. Im nativen Erstimport wurden Depot und Verrechnungskonto in zwei weiteren Tipps im Dialog angelegt. Beide Dateien blieben ausgewählt, die Konten wurden den eindeutigen Quellbereichen zugeordnet. Fehlende Anfangsbelege, Sonderfälle und abhängige Altbestände führen zur vorhandenen Prüfung. Der direkte Betrag-Editor gilt für qualifizierte manuelle Geldbuchungen. Der Rücknahmebeleg qualifizierter importierter Einzelbuchungen erhält die Originalquelle.
 
-**Release.** [Pflicht-CI für #468](https://github.com/joke0071/foliolab-open/actions/runs/46246195090) und [Wallet-CI](https://github.com/joke0071/foliolab-open/actions/runs/46246195115) waren grün. GitHub meldet für `a6f68b3a` einen erfolgreichen Cloudflare-Pages-Check. Der [Main-Lauf mit Access- und Releasepaketprüfung](https://github.com/joke0071/foliolab-open/actions/runs/46247540417) läuft. 6/6 Kernbereiche und 18/29 Folgepakete.
+**Release.** [Pflicht-CI für #468](https://github.com/joke0071/foliolab-open/actions/runs/46246195090) und [Wallet-CI](https://github.com/joke0071/foliolab-open/actions/runs/46246195115) bestanden. Auf SW382 liefen 1.553 Node-Tests und der fokussierte mobile Test erneut erfolgreich. Der [SW382-Main-Lauf](https://github.com/joke0071/foliolab-open/actions/runs/46247540417) belegte Cloudflare-Veröffentlichung, Access und die vollständige Chromium-Paketprüfung. Der Folgepush SW383 beendete den laufenden Firefox-/WebKit-Paketabschnitt durch die Workflow-Konfiguration für `main`. [SW383 auf Main `93558d2c`](https://github.com/joke0071/foliolab-open/commit/93558d2c3f007fcf1bbdcf6fb679b9316e86f622) ist ebenfalls von Cloudflare veröffentlicht. Schnellimport, Rücknahme, Korrektur, Offline-Wiederimport sowie echter 200-%-Firefox-Tabzoom bei 320 und 390 CSS-Pixeln wurden auf diesem Stand erneut bestätigt. Der [SW383-Main-Lauf](https://github.com/joke0071/foliolab-open/actions/runs/46250394362) führt die aktuelle Paketabnahme. 6/6 Kernbereiche und 18/29 Folgepakete.
 
 ## Verbindliche Designregeln für FolioLab
 
