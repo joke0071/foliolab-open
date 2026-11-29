@@ -209,7 +209,7 @@ historyMetric.addEventListener('click',event=>{
 });
 document.querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
 document.addEventListener('click',event=>{
- if(!event.target.closest('#mobileHeader,#mobileContext,#overviewModes,.mobile-status-actions,.dashboard-metrics'))return;
+ if(!event.target.closest('#mobileHeader'))return;
  const button=event.target.closest('button,a[data-summary-route]');if(!button)return;
  const {allocationUnit:unit,kind,flow,summaryRoute}=button.dataset;
  if(summaryRoute){

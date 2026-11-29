@@ -25,9 +25,9 @@ export async function positionValueFilterBrowserContract({p,nav,record,scan,engi
   // A preceding suite can leave ?page=more/positions in the URL. Render the
   // same real dashboard before BOTH snapshots, never compare its placeholder.
   await p.locator('#mobileNav [data-page=dashboard]:visible,#sidebarNav [data-page=dashboard]:visible').click();
-  assert.equal(await p.locator('#donut .allocation-svg').count(),1,'rendered synthetic allocation baseline');
+  assert.equal(await p.locator('#allocationHead .summary-bar i').count(),1,'rendered synthetic allocation baseline');
   stage('rendered-baseline');
-  const dashboard=()=>p.evaluate(()=>({total:document.getElementById('totalValue').textContent,donut:document.getElementById('donut').innerHTML,legend:document.getElementById('allocationLegend').innerHTML}));
+  const dashboard=()=>p.evaluate(()=>({total:document.getElementById('totalValue').textContent,bar:document.querySelector('#allocationHead .summary-bar').innerHTML,legend:document.querySelector('#allocationHead .summary-classes').innerHTML}));
   const dashboardBefore=await dashboard();
   await p.locator('#mobileNav [data-page=positions]:visible,#sidebarNav [data-page=positions]:visible').click();
   await openPositionFilters(p);await p.locator('#positionSort').selectOption('name');assert.equal(await p.locator('#positionValueFilter').inputValue(),'');assert.equal(await p.locator('.position-entry').count(),100);
