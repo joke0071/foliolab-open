@@ -5,7 +5,7 @@ import {portableSettings} from './complete-backup.js';
  * Encrypted complete backups may optionally include user-approved credentials.
  */
 import {blankModel,defaultSettings,load,persist,backup,safeImport,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
-import {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials} from './atomic-storage.js';
+import {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,stageCSVImport} from './atomic-storage.js';
 export const MODE_KEY='foliolab-open-storage-mode';
 export const MODE_VALUE='idb-v1';
 export const REVERT_INTENT_KEY='foliolab-open-idb-revert-intent';
@@ -29,7 +29,7 @@ function restored(record){
 }
 export class PortfolioStorage {
  constructor(storage=globalThis.localStorage){
-  this.storage=storage;this.mode='local';this.db=null;this.revision=null;
+  this.storage=storage;this.mode='local';this.db=null;this.revision=null;this.csvImport=null;
   // Capture the source bytes without re-importing legacy v1/v2 portfolios.
   // v1 normalization can create fresh internal account IDs on each parse.
   try{this.legacyRaw=storage.getItem(STORE_KEY);}catch{this.legacyRaw=undefined;}
@@ -68,7 +68,7 @@ export class PortfolioStorage {
    }
   }
   const clean=await retirePortfolioCredentials(this.db,record.revision);
-  this.revision=clean.revision;return restored(clean);
+  this.revision=clean.revision;this.csvImport=clean.csvImport??null;return restored(clean);
  }
  /** New installations never write a portfolio to localStorage. The marker is
   * last; an interrupted identical blank commit can be resumed, not overwritten. */
@@ -117,7 +117,7 @@ export class PortfolioStorage {
   if(!this.isIndexedDB)return this.withLocalLock(()=>{retireLegacyProviderCredentials(this.storage);const m=load(this.storage);this.legacyRaw=this.storage.getItem(STORE_KEY);return m;});
   const current=await readPortfolioRecord(this.db);
   if(!current)throw Error('Der aktive IndexedDB-Datensatz fehlt.');
-  const clean=await retirePortfolioCredentials(this.db,current.revision);this.revision=clean.revision;
+  const clean=await retirePortfolioCredentials(this.db,current.revision);this.revision=clean.revision;this.csvImport=clean.csvImport??null;
   return restored(clean);
  }
  /** Read-only freshness check; never adopts a newer revision for stale writes. */
@@ -131,7 +131,13 @@ export class PortfolioStorage {
    throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
   }
  }
- async save(model){
+ async stageCSVImport(attempt){
+  if(!this.isIndexedDB||this.storage.getItem(MODE_KEY)!==MODE_VALUE||!this.db)
+   throw Error('Schnellimport benötigt den aktiven IndexedDB-Speicher.');
+  await stageCSVImport(this.db,this.revision,attempt);
+  this.csvImport={...attempt,state:'pending'};
+ }
+ async save(model,{csvImport}={}){
   if(!this.isIndexedDB){
    const draft=clone(model);
    return this.withLocalLock(()=>{
@@ -147,9 +153,9 @@ export class PortfolioStorage {
   const draft=clone(model);
   const current=await commitPortfolioRecord(this.db,{
    expectedRevision:this.revision,raw:backup(draft,{includeHistory:true}),settings:draft.settings,
-   confirmedActive:true
+   confirmedActive:true,csvImport
   });
-  this.revision=current.revision; // only after tx.oncomplete
+  this.revision=current.revision;this.csvImport=current.csvImport??null; // only after tx.oncomplete
  }
  async withLocalLock(action){
   if(typeof window!=='undefined'&&globalThis.navigator?.locks)return navigator.locks.request('foliolab-portfolio-write',action);
@@ -218,7 +224,7 @@ export class PortfolioStorage {
      throw Error('Speichermodus wurde geändert. Bitte neu laden.');
     this.storage.setItem(MODE_KEY,MODE_VALUE);
    }
-   this.revision=recovered.revision;
+   this.revision=recovered.revision;this.csvImport=null;
    return recovered;
   });
  }
@@ -232,7 +238,7 @@ export class PortfolioStorage {
    if(this.storage.getItem(REVERT_INTENT_KEY)!==null)
     throw Error('Alter Rückwechsel-Marker konnte nicht entfernt werden. Löschung abgebrochen.');
    const record=await commitPortfolioRecord(this.db,{expectedRevision:this.revision,raw:null,settings:null});
-   this.revision=record.revision;
+   this.revision=record.revision;this.csvImport=null;
   }else{
    if(this.storage.getItem(MODE_KEY)===MODE_VALUE||this.storage.getItem(STORE_KEY)!==this.legacyRaw)
     throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte neu laden.');

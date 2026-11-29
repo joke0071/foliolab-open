@@ -66,3 +66,5 @@ for(const engine of (process.env.FLH03_ENGINES||'chromium').split(',')){
   assert.deepEqual(errors,[]);console.log(engine+': FLH03 batch preview/6 widths/a11y/atomic commit/cancel/undo/reload/replay/CAS PASS'+(live?' (actual Pages; TLS inspection exception enabled)':''));
  }finally{await ctx.close();await browser.close();}
 }
+
+if(!live&&(process.env.FLH03_ENGINES||'chromium').split(',').includes('chromium'))await import('./browser-booking-quick-import.mjs');

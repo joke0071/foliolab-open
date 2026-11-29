@@ -30,12 +30,12 @@ const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
    assert.ok(measured.scroll<=measured.viewport+1,name+' horizontal overflow at '+width+': '+JSON.stringify(measured));
    assert.ok(measured.rects.every(x=>Math.abs(x.y-measured.rects[0].y)<=1),name+' buttons wrapped at '+width);
    const labelsVisible=!mobile||(name==='bookings'&&emptyBookings&&width<=720);
-   assert.ok(measured.labels.every(x=>x===labelsVisible),name+' labels do not match populated/empty breakpoint at '+width);
-   if(labelsVisible)assert.ok(measured.labelsWithin.every(Boolean),name+' visible labels exceed their buttons at '+width+': '+JSON.stringify(measured));
+   assert.ok(measured.labels.every((x,i)=>x===(labelsVisible||(name==='bookings'&&i===0))),name+' labels do not match populated/empty breakpoint at '+width);
+   assert.ok(measured.labelsWithin.every((within,i)=>!measured.labels[i]||within),name+' visible labels exceed their buttons at '+width+': '+JSON.stringify(measured));
    assert.equal(measured.nowrap,true,name+' action group wraps at '+width);
    const expectedLabels=name==='positions'
     ?['Anlage','Aktualisieren','Wallet']
-    :['CSV-Import','Buchung'];
+    :['CSV importieren','Buchung'];
    assert.deepEqual(await group.locator('.action-label').allTextContents(),expectedLabels,name+' action labels');
    const description=await target.locator('#pageDescription').textContent();
    assert.ok(description?.length>35,name+' missing explanatory subtitle');
@@ -50,8 +50,7 @@ const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
    // UI-A02 explicitly replaces the former38–41px visual contract with real
    //44px targets. Keep the compact square, wrapping and card-boundary gates.
    assert.ok(measured.rects.every(x=>x.w>=44&&x.h>=44),name+' below44px at '+width);
-   if(mobile&&!labelsVisible)assert.ok(measured.rects.every(x=>x.w===44&&x.h===44),name+' not44px compact squares at '+width);
-   else assert.ok(measured.rects.every(x=>x.w>65),name+' visible labels have no space at '+width);
+   assert.ok(measured.rects.every((x,i)=>measured.labels[i]?x.w>65:x.w===44&&x.h===44),name+' action size at '+width+': '+JSON.stringify(measured));
 };
 try{
  await page.goto('http://127.0.0.1:4173/');

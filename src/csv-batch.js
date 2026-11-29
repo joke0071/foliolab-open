@@ -63,3 +63,27 @@ export function undoCSV(model,receipt){
  Object.assign(model,previous);
 }
 
+
+/** A compact review is possible when every row names the same EUR cash position.
+ * The regular importer still validates amounts, source IDs and journal effects. */
+export function cashCSVTarget(model,parsed,mapping){
+ if(!parsed.rows.length||!['date','type','position','quantity','externalId'].every(key=>mapping[key]))return null;
+ const cashTypes=/^(deposit|einzahlung|withdraw|auszahlung|interest|zinsen|dividend|dividende|fee|gebühr|gebuehr|tax|steuer)$/i;
+ const rows=parsed.rows,unit=/^1(?:[.,]0+)?$/;
+ const value=(row,key)=>String(row[mapping[key]]??'').trim();
+ const name=String(rows[0][mapping.position]??'').trim();
+ const key=name.toLowerCase();
+ if(!name||name.length>32||rows.some(row=>String(row[mapping.position]??'').trim().toLowerCase()!==key||
+  !cashTypes.test(String(row[mapping.type]??'').trim())||!String(row[mapping.externalId]??'').trim()||
+  value(row,'cashPosition')||['unitPrice','fxRate'].some(field=>value(row,field)&&!unit.test(value(row,field)))))return null;
+ const matches=model.positions.filter(p=>[p.id,p.name,p.isin,p.symbol].some(v=>v?.toLowerCase()===key));
+ const eligible=matches.filter(p=>p.kind==='cash'&&p.currency==='EUR'&&!p.wallet?.enabled&&
+  !p.wallet?.address&&!p.wallet?.xpub&&!p.representedByPositionId&&(p.economicRole??'standard')==='standard'&&(p.valuationMode??'included')==='included'&&units(p.priceExact??p.price)===units(1));
+ if(matches.length!==eligible.length)return null;
+ const accountIds=[...new Set(eligible.map(p=>p.accountId))].filter(id=>id&&eligible.filter(p=>p.accountId===id).length===1&&model.accounts.some(a=>a.id===id&&a.currency==='EUR'));
+ if(eligible.length&&!accountIds.length)return null;
+ // Currency and unit price of a missing position must be explicit. Blank
+ // rates or a security named like an account must never create EUR cash.
+ const canCreate=!matches.length&&rows.every(row=>unit.test(value(row,'unitPrice'))&&unit.test(value(row,'fxRate')));
+ return {name,accountIds,canCreate};
+}
