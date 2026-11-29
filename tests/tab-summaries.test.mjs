@@ -1,7 +1,7 @@
 import {units} from "../src/decimal.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {historyPeriodSummary,historyCardSamples,bookingTradeSummary,bookingActivity,externalBookingTotals,periodGain} from '../src/tab-summaries.js';
+import {overviewChartView,historyPeriodSummary,historyCardSamples,bookingTradeSummary,bookingActivity,externalBookingTotals,periodGain} from '../src/tab-summaries.js';
 
 test('gain excludes deposits and uses their timing for the percentage series',()=>{
  const snapshots=[{date:'2026-01-01',total:100,valuationStatus:'manual'},{date:'2026-01-11',total:170,valuationStatus:'manual'}];
@@ -75,4 +75,15 @@ test('a delivery needs a dated external EUR valuation to enter the net flow',()=
  assert.equal(periodGain(model,shots,'observed').gain,null);
  model.externalCashFlows=[{id:'d',date:shots[1].date,amountEUR:100}];
  assert.equal(periodGain(model,shots,'observed').gain,0);
+});
+
+test('overview starts at the first saved valuation in a single evidence series',()=>{
+ const day=(date,total)=>({date:'2026-11-'+date,total});
+ const samples=[day('01',60),day('07',70),day('27',80)];
+ const view={basis:'reconstructed',samples,projection:{observations:[day('07',72),day('27',82)]}};
+ assert.deepEqual(overviewChartView(view).samples,samples.slice(1));
+ const later={...view,projection:{observations:[day('09',74),day('29',84)]}};
+ assert.deepEqual(overviewChartView(later).samples.map(row=>[row.date,row.total]),[['2026-11-09',74],['2026-11-29',84]]);
+ assert.equal(overviewChartView(later).basis,'observed');
+ assert.deepEqual(overviewChartView({...view,projection:{observations:[]}}).samples,samples);
 });
