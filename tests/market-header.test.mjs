@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {marketResponse,observation} from '../functions/api/market.js';
+import {displayValue,validObservation} from '../src/market-indicators.js';
+
+import {usEquitySentiment,sentimentLabel} from '../worker/src/us-equity-sentiment.js';
+
+function tradingRows(count){
+ const rows=[];
+ for(let time=Date.UTC(2024,0,1);rows.length<count;time+=86400000){
+  const date=new Date(time),weekday=date.getUTCDay();
+  if(weekday!==0&&weekday!==6)rows.push({date:date.toISOString().slice(0,10),value:100});
+ }
+ return rows;
+}
+
+const now=Date.UTC(2026,10,29,14),day=86400000;
+function feed(url){
+ if(url.includes('fredgraph')){
+  const id=new URL(url).searchParams.get('id');
+  if(id==='SP500')return new Response('observation_date,SP500\n'+tradingRows(650).map(row=>row.date+','+row.value).join('\n'));
+  return new Response('observation_date,'+id+'\n2016-11-28,0\n2026-11-26,.\n2026-11-28,4.2');
+ }
+ if(url.includes('sp500-pe-ratio'))return new Response('date,pe_ratio\n2016-10-01,20\n2026-10-01,22.5\n2026-11-01,0');
+ if(url.includes('gold-prices'))return new Response('Date,Price\n2016-10,1200\n2026-10,4123.5');
+ if(url.includes('coingecko'))return Response.json({prices:[[Date.UTC(2025,10,29),500000],[Date.UTC(2025,11,1),100000],[Date.UTC(2026,10,29),104300],[now,100500]]});
+ if(url.includes('alternative.me'))return Response.json({data:[{value:'0',value_classification:'Extreme Fear',timestamp:Math.floor((now-100000)/1000),time_until_update:'3600'}]});
+ throw Error('Unexpected upstream');
+}
+test('market observations preserve source dates, sentiment zero, trailing P/E and daily BTC samples',async()=>{
+ const get=id=>observation(id,{},feed,now);
+ assert.equal((await get('pe')).value,22.5);assert.equal((await get('pe')).observed,'2026-10-01');
+ assert.equal((await get('gold')).value,4123.5);assert.equal((await get('usd')).range.low,0);
+ assert.equal((await get('btc')).range.high,104300);assert.equal(displayValue((await get('btc')).value,'btc',true),'104,3k');
+ const mood=await get('fng');assert.equal(mood.value,0);assert.equal(mood.classification,'Extreme Angst');assert.equal(mood.expires,now+3600000);
+ assert.ok(validObservation(mood));
+});
+test('edge cache isolates upstream failures and caches calculated sentiment',async()=>{
+ const cacheData=new Map(),cache={match:async k=>cacheData.get(k)?.clone(),put:async(k,r)=>cacheData.set(k,r)};
+ const ctx={request:new Request('https://foliolab.pages.dev/api/market',{headers:{'Cf-Access-Jwt-Assertion':'synthetic'}}),env:{},waitUntil:p=>p};
+ let requests=[];
+ async function load(time,broken=false){
+  return (await marketResponse(ctx,cache,async url=>{
+   requests.push(url);if(broken&&url.includes('alternative.me'))throw Error('timeout');return feed(url);
+  },time)).json();
+ }
+ const first=await load(now);assert.equal(requests.length,7);assert.equal(first.rows[0].value,50);assert.equal(first.rows[0].classification,'Neutral');
+ assert.ok(first.rows.every(validObservation));
+ requests=[];await load(now+60);assert.deepEqual(requests,[]);
+ const stale=await load(now+86400001,true);const row=stale.rows.find(r=>r.id==='fng');
+ assert.equal(row.state,'cached');assert.equal(row.value,0);assert.equal(row.fetched,first.rows.at(-1).fetched);
+ assert.ok(stale.rows.find(r=>r.id==='fed').value>0);
+ assert.ok(requests.every(url=>!url.includes('VIX')));
+});
+test('US sentiment uses 504 comparable observations including today and average ranks for ties',()=>{
+ const rows=tradingRows(628);
+ assert.throws(()=>usEquitySentiment(rows.slice(1)),/Insufficient/);
+ const flat=usEquitySentiment(rows);
+ assert.equal(flat.value,50);assert.equal(flat.volatility,0);assert.equal(flat.momentum,0);
+ rows.at(-1).value=80;
+ const shock=usEquitySentiment(rows),sma=(124*100+80)/125;
+ assert.equal(shock.value,0);assert.equal(shock.classification,'Angst');
+ assert.ok(Math.abs(shock.momentum-(80-sma)/sma)<1e-12);
+ assert.ok(Math.abs(shock.volatility-Math.abs(Math.log(.8))*Math.sqrt(252/30))<1e-12);
+ // Independent reference (sample stdev): momentum rank 271, volatility rank 38 of 0–503.
+ const varied=tradingRows(650).map((row,i)=>({...row,value:100+i/20+3*Math.sin(i/17)+Math.cos(i/3)}));
+ const measured=usEquitySentiment(varied);
+ assert.equal(measured.value,73);
+ assert.ok(Math.abs(measured.momentum-.027487187019358927)<1e-12);
+ assert.ok(Math.abs(measured.volatility-.02881740747831997)<1e-12);
+ assert.deepEqual([0,24,25,44,45,55,56,74,75,100].map(sentimentLabel),
+ ['Angst','Angst','Vorsichtig','Vorsichtig','Neutral','Neutral','Optimistisch','Optimistisch','Euphorie','Euphorie']);
+});
+test('US sentiment rejects insufficient, conflicting and interrupted data without replacing a good score',async()=>{
+ const rows=tradingRows(650),lines=rows.map(r=>r.date+','+r.value);
+ const read=lines=>observation('usMood',{},async()=>new Response('observation_date,SP500\n'+lines.join('\n')),now);
+ const baseline=await read(lines);
+ const noisy=await read([...[...lines].reverse(),lines[500],'2026-11-26,.','2099-10-05,8']);
+ assert.deepEqual(noisy,baseline);
+ await assert.rejects(read([...lines,rows[500].date+',5']),/Invalid closing price/);
+ await assert.rejects(read([...lines.slice(0,400),...lines.slice(410)]),/Gap/);
+ await assert.rejects(read(lines.slice(-627)),/Insufficient/);
+});
+
+test('private US sentiment skips both cache and source on public origins or anonymous Pages requests',async()=>{
+ for(const [host,headers] of [['example.test',{'Cf-Access-Jwt-Assertion':'synthetic'}],['foliolab.pages.dev',{}]]){
+  const keys=[],urls=[];
+  const cache={match:async k=>{keys.push(k);},put:async()=>{}};
+  const ctx={request:new Request('https://'+host+'/api/market',{headers}),waitUntil:p=>p};
+  const data=await (await marketResponse(ctx,cache,async url=>{urls.push(url);return feed(url);},now)).json();
+  assert.deepEqual(data.rows.find(row=>row.id==='usMood'),{id:'usMood',state:'unavailable'});
+  assert.ok(keys.every(k=>!k.includes('usMood')));
+  assert.ok(urls.every(url=>!url.includes('id=SP500')));
+  assert.equal(urls.length,6);
+ }
+});

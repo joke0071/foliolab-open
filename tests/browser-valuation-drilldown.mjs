@@ -1,3 +1,4 @@
+import {openPositionFilters} from './browser-disclosures.mjs';
 import {legacyPage} from './legacy-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
@@ -25,7 +26,7 @@ try{
  assert.equal(await page.locator('#dashboardReview').isVisible(),false);
  await page.locator('#mobileNav [data-page="positions"]').click();
  assert.equal(await page.locator('#positionQuoteDetails').isVisible(),false,'global technical quote panel removed from overview');
- await page.locator('#positionSearch').fill('keine solche Position');await page.locator('#positionSort').selectOption('name');await page.locator('#positionArchiveFilter').selectOption('archived');
+ await openPositionFilters(page);await page.locator('#positionSearch').fill('keine solche Position');await page.locator('#positionSort').selectOption('name');await page.locator('#positionArchiveFilter').selectOption('archived');
  await page.locator('#mobileNav [data-page="dashboard"]').click();
  for(const width of [320,360,390,412,430,1440]){
   await page.setViewportSize({width,height:900});

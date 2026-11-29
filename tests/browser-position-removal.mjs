@@ -1,3 +1,4 @@
+import {openPositionFilters} from './browser-disclosures.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
@@ -63,7 +64,7 @@ for(const engine of (process.env.FLH03_08_ENGINES||'chromium').split(',')){
   }
   await manageList(page,'positions');const singleEdit=page.locator('.position-entry').first().locator('.detail-edit');await singleEdit.click();await page.locator('[name=name]').fill('SYNTHETIC unsaved position');page.once('dialog',d=>d.dismiss());await page.locator('#deletePosition').click();assert.equal(await page.locator('[name=name]').inputValue(),'SYNTHETIC unsaved position');page.once('dialog',d=>d.accept());await page.locator('#deletePosition').click();assert.equal(await page.locator('#positionRemovalItems').count(),1);assert.deepEqual(await record(),before,'single-position delete preview preserves canonical record');await page.keyboard.press('Escape');await page.locator('#editDialog').waitFor({state:'hidden'});assert.ok(await singleEdit.evaluate(e=>e===document.activeElement));
   assert.deepEqual(await record(),before,'header/keyboard selection cycles are transient');await page.setViewportSize({width:1440,height:850});
-  await manageList(page,'positions');await page.locator('#positionSearch').fill('Wanted');
+  await manageList(page,'positions');await openPositionFilters(page);await page.locator('#positionSearch').fill('Wanted');
   assert.equal(await page.locator('[data-position-select]').count(),100);
   await cycle();assert.match(await page.locator('#positionSelectionStatus').innerText(),/100 ausgewählt/);
   await page.locator('[data-position-select="p-0"]').uncheck();assert.equal(await page.locator('#positionSelectFiltered').evaluate(e=>e.indeterminate),true);
@@ -124,7 +125,7 @@ for(const engine of (process.env.FLH03_08_ENGINES||'chromium').split(',')){
   await page.locator('#sidebarNav [data-page=dashboard]').click();assert.match(await page.locator('#totalValue').innerText(),/4.000/);await context.setOffline(false);
   // Exact preimage + CAS refuse a preview after a genuine competing writer.
   await page.locator('#sidebarNav [data-page=positions]').click();await button('select-positions').click();
-  await page.locator('#positionSearch').fill('Other 3');await page.locator('[data-position-select="p-3"]').check();
+  await openPositionFilters(page);await page.locator('#positionSearch').fill('Other 3');await page.locator('[data-position-select="p-3"]').check();
   await button('preview-removal').click();await page.locator('[name=confirmRemoval]').check();
   const second=await context.newPage();await second.goto(base);await second.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
   await second.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();const m=await s.initialize();m.positions.find(p=>p.id==='p-4').notes='competing tab';await s.save(m);s.close();});

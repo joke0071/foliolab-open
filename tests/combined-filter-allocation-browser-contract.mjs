@@ -1,3 +1,4 @@
+import {openPositionFilters} from './browser-disclosures.mjs';
 import assert from 'node:assert/strict';
 import {writeFileSync,mkdirSync} from 'node:fs';
 /** The existing 1000 EUR integration oracle, now executed at the final PR/Main/live head. */
@@ -18,7 +19,7 @@ export async function combinedFilterAllocationBrowserContract({p,record,engine})
  await p.locator('#providerOverview .provider-accordion>summary').click();
  const read=()=>p.evaluate(()=>({total:document.getElementById('totalValue').textContent,main:document.getElementById('donut').innerHTML,legend:document.getElementById('allocationLegend').innerHTML,rings:[...document.querySelectorAll('#providerOverview .account-allocation')].map(e=>e.outerHTML)}));
  const before=await read();assert.match(before.total,/1[.\s\u00a0]?000,00/,'total remains exactly 1000 EUR');assert.deepEqual(await p.locator('.account-allocation>span').allTextContents(),['40 %','30 %','29,9 %','0,1 %']);
- await nav('positions');await p.locator('#positionListHead button').click();await p.locator('[data-position-select=small]').check();await p.locator('#positionValueFilter').fill('2');
+ await nav('positions');await p.locator('#positionListHead button').click();await p.locator('[data-position-select=small]').check();await openPositionFilters(p);await p.locator('#positionValueFilter').fill('2');
  assert.equal(await p.locator('#positionList [data-position-id=small]').count(),0);assert.match(await p.locator('#positionSelectionStatus').innerText(),/1 ausgeblendet/);
  await nav('dashboard');assert.deepEqual(await read(),before,'hidden small cash leaves all account shares, main allocation and sum unchanged');assert.deepEqual(await record(),rawBefore,'real nonempty journal/bookings/quantities/revision unchanged');
  await p.screenshot({path:dir+'/'+engine+'-390.png'});

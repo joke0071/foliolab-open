@@ -56,6 +56,6 @@ test('Actual shared desktop and mobile status keep the saved boundary visible af
  vm.runInContext(app.slice(app.indexOf('const restoreReadbackHint='),app.indexOf('let headerStatus=')),ctx);
  vm.runInContext(src+'\nsyncPortfolioState()',ctx);
  for(const id of ['localPortfolioStatus','mobilePortfolioStatus']){assert.equal($(id).textContent,'Daten gespeichert · Anzeige prüfen');assert.doesNotMatch($(id).textContent,/nicht gespeichert/);}
- assert.equal($('sidebarPortfolioStatus').hidden,false);assert.equal($('totalValue').textContent.replace(/\s/g,''),'€123,45');assert.equal(refreshes,1);
+ assert.equal($('sidebarPortfolioStatus').hidden,false);assert.equal($('totalValue').textContent.replace(/\s/g,''),'123,45€');assert.equal(refreshes,1);
  ctx.lastStorageError='Quota';vm.runInContext('syncPortfolioState()',ctx);assert.match($('localPortfolioStatus').textContent,/nicht gespeichert/);
 });

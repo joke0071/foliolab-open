@@ -45,5 +45,6 @@ originals/
 /artifacts/
 /_site/*
 !/_site/_headers
+!/_site/_routes.json
 /test-results/
 /playwright-report/

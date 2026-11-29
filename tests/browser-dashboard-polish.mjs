@@ -22,12 +22,12 @@ try {
    await page.setViewportSize({width,height:850});
    const nav=await page.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav';
    for(const [tab,selector] of [
-    ['bookings','#bookingsPage .panel-head-actions'],
+    ['bookings','#mobileContext .booking-start'],
     ['more','#morePage .panel-head-actions']
    ]){
      await page.locator(nav+' [data-page="'+tab+'"]').click();
      const result=await page.locator(selector).evaluate(el=>{
-       const title=el.querySelector('.panel-title').getBoundingClientRect();
+       const title=el.querySelector('.panel-title, :scope.booking-start > div:first-child').getBoundingClientRect();
        const actions=el.querySelector('.panel-actions').getBoundingClientRect();
        const parent=el.parentElement.getBoundingClientRect();
        const buttons=[...el.querySelectorAll('.btn')].map(x=>x.getBoundingClientRect());
@@ -66,7 +66,7 @@ try {
    assert.match(await page.locator('#dashboardChange').innerText(),/-.*150,00/);
    assert.ok(await page.locator('#miniChart .chart-y-labels').isVisible());
    const axis=await page.locator('#miniChart .chart-y-labels span').allTextContents();
-   assert.deepEqual(axis,['930 €','818 €','705 €'],'readable EUR labels retain the fixture bounds and rounded middle tick');
+   assert.deepEqual(axis.map(value=>value.replace(/\s/g,' ')),['930,00 €','817,50 €','705,00 €'],'EUR axis labels retain both cents and the currency suffix');
  }
  await page.setViewportSize({width:390,height:850});
  await page.locator('#mobileNav [data-page="history"]').click();

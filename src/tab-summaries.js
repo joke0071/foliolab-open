@@ -1,33 +1,71 @@
-import {capitalReferenceSeries} from './capital-flows.js';
-import {performanceIssues,modifiedDietz} from './performance.js';
+import {units,exact} from './decimal.js';
+import {performanceIssues} from './performance.js';
 
-// Use the observed capital ledger for both figures. Each percentage is the
-// Modified Dietz return from the same opening day to that particular point.
+export function historyCardSamples(samples,basis){
+ const verified=samples.filter(s=>{
+  const raw=s.totalEURExact??s.total;
+  return raw!=null&&String(raw).trim()!==''&&Number.isFinite(Number(raw))&&
+   (basis!=='observed'||['observed','manual'].includes(s.valuationStatus));
+ });
+ return verified.sort((a,b)=>a.date.localeCompare(b.date));
+}
+
+// The starting valuation already includes that day's flows. Link adjacent returns
+// for drawdown so an external withdrawal alone cannot create a new loss.
 export function periodGain(model,samples,basis){
- const unavailable=reason=>({points:[],gain:null,rate:null,reason});
- if(basis!=='observed')return unavailable('Für den Gewinn sind vollständig bewertete Stichtage nötig.');
- if(samples.length<2)return unavailable('Für den Gewinn fehlen zwei vergleichbare Stichtage.');
+ const unavailable=reason=>({points:[],gain:null,net:null,rate:null,drawdown:null,reason});
+ if(!['observed','reconstructed'].includes(basis))return unavailable('Für die persönliche Rendite werden bestätigte Vermögensstände benötigt.');
+ if(samples.length<2)return unavailable('Für den Vergleich fehlt ein zweiter bestätigter Stichtag.');
  const first=samples[0],last=samples.at(-1);
- const issue=performanceIssues(model,first.date,last.date)[0];
+ const issue=performanceIssues(model,first.date,last.date,samples)[0];
  if(issue)return unavailable(issue+'.');
- const reference=capitalReferenceSeries(model,samples);
- if(!reference)return unavailable('Startwert oder Nachweis externer Geldflüsse fehlt.');
- const start=Number(first.totalEURExact??first.total),openingDay=Date.parse(first.date);
+ if(!model.performanceFlowTrackingSince||model.performanceFlowTrackingSince>first.date)
+  return unavailable('Die externen Geldflüsse sind ab dem Startwert nicht vollständig belegt.');
+ if(samples.some((s,i)=>i&&s.date<=samples[i-1].date))return unavailable('Die Reihenfolge der Bewertungen ist nicht eindeutig.');
  const flows=model.externalCashFlows.filter(f=>f.date>first.date&&f.date<=last.date).sort((a,b)=>a.date.localeCompare(b.date));
- let cursor=0,weightedTime=0,rate=null,gain=0;
+ const amount=s=>units(s.totalEURExact??s.total);
+ const asNumber=v=>Number(exact(v));
+ const initial=amount(first);
+ let cursor=0,net=0n,index=1,peak=1,rate=null,gain=0,startDate=null,broken=false,estimated=false;
  const points=[];
- for(const [i,sample] of samples.entries()){
-  const end=Number(sample.totalEURExact??sample.total),duration=Date.parse(sample.date)-openingDay;
+ for(let i=0;i<samples.length;i++){
+  const sample=samples[i],end=amount(sample);
+  let interval=0n,weighted=0;
+  const prev=samples[i-1];
   while(cursor<flows.length&&flows[cursor].date<=sample.date){
-   const flow=flows[cursor++];
-   weightedTime+=Number(flow.amountExactEUR??flow.amountEUR)*(Date.parse(flow.date)-openingDay);
+   const flow=flows[cursor++],v=units(flow.amountExactEUR??flow.amountEUR);
+   interval+=v;
+   if(v!==0n){
+    weighted+=asNumber(v)*(Date.parse(sample.date)-Date.parse(flow.date))/(Date.parse(sample.date)-Date.parse(prev.date));
+    if(startDate)estimated=true;
+   }
   }
-  const net=reference[i].netExternalFlow;
-  gain=end-reference[i].total;
-  rate=i===0?(start>0?0:null):modifiedDietz({start,end,netFlowEUR:net,weightedFlowEUR:net-weightedTime/duration});
-  if(rate!==null)points.push({date:sample.date,total:100*rate,breakBefore:sample.breakBefore||points.length!==i});
+  net+=interval;
+  gain=asNumber(end-initial-net);
+  if(!startDate){
+   if(end<=0n)continue;
+   startDate=sample.date;rate=0;
+  }else{
+   const opening=amount(prev);
+   const capital=asNumber(opening)+weighted;
+   if(capital<=0||end<0n){broken=true;break;}
+   const change=asNumber(end-opening-interval)/capital;
+   const factor=1+change;
+   if(factor<0||!Number.isFinite(index*factor)){broken=true;break;}
+   rate+=index*change;
+   index*=factor;
+   peak=Math.max(peak,index);
+  }
+  points.push({date:sample.date,total:100*rate,breakBefore:sample.breakBefore});
  }
- return {gain,rate,points,reason:rate===null?'Keine positive Kapitalbasis für die Prozentangabe.':''};
+ // A nonpositive percentage denominator must never suppress a provable EUR gain.
+ if(broken){
+  for(;cursor<flows.length;cursor++)net+=units(flows[cursor].amountExactEUR??flows[cursor].amountEUR);
+  gain=asNumber(amount(last)-initial-net);
+ }
+ const comparable=!broken&&points.length>=2;
+ return {points:comparable?points:[],gain,net:asNumber(net),startDate,estimated,rate:comparable?rate:null,
+  drawdown:comparable?index/peak-1:null,reason:comparable?'':'Für die Rendite fehlen zwei vergleichbare Werte ab positiver Kapitalbasis.'};
 }
 
 export function externalBookingTotals(rows,flows){
@@ -66,4 +104,26 @@ export function bookingActivity(rows,today){
   return {label:daily?weekday:shortDate,date,count};
  });
  return {daily,bins,total:bins.reduce((sum,bin)=>sum+bin.count,0)};
+}
+
+// Input is the full filtered history projection, before list pagination.
+export function bookingTradeSummary(rows){
+ const months=new Map(),totals={buy:0n,sell:0n},unknown={buy:0,sell:0};
+ let count=0;
+ for(const row of rows){
+  if(row.removed||row.transferMatch||!Object.hasOwn(totals,row.type))continue;
+  count++;
+  const key=row.date.slice(0,7);
+  const month=months.get(key)||{net:0n,unknown:0};
+  if(row.tradeExactEUR==null){
+   unknown[row.type]++;
+   month.unknown++;
+  }else{
+   const amount=units(row.tradeExactEUR);
+   totals[row.type]+=amount;
+   month.net+=row.type==='buy'?amount:-amount;
+  }
+  months.set(key,month);
+ }
+ return {count,totals,unknown,months};
 }

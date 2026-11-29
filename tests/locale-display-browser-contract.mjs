@@ -1,3 +1,4 @@
+import {openPositionFilters} from './browser-disclosures.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync} from 'node:fs';
@@ -29,7 +30,7 @@ export async function localeDisplayBrowserContract({p,nav,record,scan,engine,sca
   for(const term of ['29.02.2024','2024-02-29']){await p.locator('#bookingSearch').fill(term);assert.equal(await p.locator('.booking-management-row').count(),1,'localized and original ISO dates remain searchable');}
   await p.locator('#bookingSearch').fill('');await fraction.locator('.booking-meta>summary').click();await fraction.locator('[data-action=booking-transfer]').click();
   const dialog=p.locator('#transferMatchingDialog');assert.match(await dialog.locator('[data-transfer=out] option:checked').innerText(),/29\.03\.2026.*0,123456789012345678/);await scan('localized transfer '+width);await p.keyboard.press('Escape');
-  await nav('positions');await p.locator('#positionSearch').fill('SYNTHETIC winziger Bestand');
+  await nav('positions');await openPositionFilters(p);await p.locator('#positionSearch').fill('SYNTHETIC winziger Bestand');
   await manageList(p,'positions');const detail=p.locator('.position-entry .holding-expand');await detail.locator('summary').click();
   const fact=detail.locator('.holding-facts>div').filter({has:p.locator('dt', {hasText:/^Bestand$/})});assert.equal(await fact.locator('dd').innerText(),'1E-18');await scan('localized tiny position '+width);await detail.scrollIntoViewIfNeeded();await p.screenshot({path:'artifacts/gates/locale-display/'+engine+'-positions-'+width+'.png'});
   await detail.locator('summary').click();await p.locator('#positionSearch').fill('');

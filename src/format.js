@@ -1,11 +1,13 @@
 import {POSITION_ICON_PATHS} from './position-icons.js';
+// German currency notation keeps grouping dots and a trailing euro sign in every runtime.
+export const euroFormatter=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',useGrouping:true});
 /** Display only: retain meaningful compact digits; missing amounts stay unknown. */
 export function compactMoney(value, maximumFractionDigits=3){
  if(value==null||value===''||typeof value==='boolean')return '–';
  const n=Number(value);if(!Number.isFinite(n))return '–';
  const abs=Math.abs(n),unit=abs>=1000000?1000000:abs>=1000?1000:1;
- const number=new Intl.NumberFormat('de-AT',{maximumFractionDigits:unit===1?Math.max(2,maximumFractionDigits):maximumFractionDigits}).format(n/unit);
- return '€ '+number+(unit===1000000?' Mio.':unit===1000?' Tsd.':'');
+ const number=new Intl.NumberFormat('de-DE',{useGrouping:true,maximumFractionDigits:unit===1?Math.max(2,maximumFractionDigits):maximumFractionDigits}).format(n/unit);
+ return number+(unit===1000000?' Mio.':unit===1000?' Tsd.':'')+' €';
 }
 /** Calendar display only: never reinterpret or normalize an invalid stored day. */
 export function calendarDateLabel(value){

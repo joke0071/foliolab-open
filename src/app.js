@@ -1,4 +1,5 @@
-import {periodGain,externalBookingTotals,bookingActivity} from './tab-summaries.js';
+import {createMarketHeader} from './market-header.js';
+import {historyCardSamples,periodGain,externalBookingTotals,bookingActivity,bookingTradeSummary} from './tab-summaries.js';
 import {createSectionViews} from './section-views.js';
 import {units,exact as exactDecimal,div,SCALE} from './decimal.js';
 import {createInstallHintPreference} from './install-hint-preference.js';
@@ -45,7 +46,7 @@ import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTer
 import {createWalletHistoryUI} from './wallet-history-ui.js';
 import {blankModel,load,persist,createProvider,createPosition,totalEUR,valueEUR,snapshot,addBooking,gainSummary,backup,safeImport,defaultSettings,purgeLocalAppData,purgeLegacySnapshots,createAccount,suggestedAccountType,money,quant,escapeHTML,TYPES,uid,safeNumber} from './model.js';
 import {POPULAR_COINS,coinCatalog,searchCatalog,cryptoPrices,exchangeRateQuote,historicalExchangeRate,walletBalance,discoverWallet,PUBLIC_EVM_NETWORKS,evmContractPrices,walletBalanceExact,coinQuoteFreshness} from './market.js';
-import {svg,calendarDateLabel,exactQuantityLabel} from './format.js';
+import {euroFormatter,svg,calendarDateLabel,exactQuantityLabel} from './format.js';
 import {positionIconName} from './position-icons.js';
 import {installCredentialVisibility} from './credential-visibility.js';
 import {createDialogDiscardGuard} from './dialog-discard.js';
@@ -101,7 +102,7 @@ const installHintPreference=createInstallHintPreference();
 let installPromptBusy=false,relatedInstallState='unknown',installCheckSequence=0;
 const positionDetailRanges=new Map();
 const portfolioStore=new PortfolioStorage();
-document.getElementById('appStartupText').textContent='Lokale Daten werden vorbereitet …';
+
 let model,loadFailure=null;try{model=await portfolioStore.initialize();}catch(e){loadFailure=e;model=blankModel();}
 const restoreReadbackHint='Import gespeichert. Um den aktuellen Stand zu prüfen, diesen Tab neu laden.';
 class RestoreReadbackError extends Error{
@@ -179,16 +180,26 @@ const phoneLayout=matchMedia('(max-width:720px)');
 const metrics=document.querySelector('.dashboard-metrics');
 const desktopMetricsParent=metrics.parentElement;
 const historyMetric=$('historyValueMetric');
+const marketHeader=createMarketHeader();
 function placePortfolioMetrics(){
  if(phoneLayout.matches){
-  $('allocationHead').before(metrics);
+  $('mobilePortfolioHead').append($('overviewModes'),metrics,$('allocationHead'));
   $('mobilePortfolioHead').append(historyMetric);
  }else{
-  desktopMetricsParent.insertBefore(metrics,$('miniChart'));
+  $('miniChart').before($('overviewModes'),metrics,$('allocationHead'));
   $('historyOverview').prepend(historyMetric);
  }
 }
+const bookingActions=$('openCSVImport').parentElement;
+const bookingActionsHome=bookingActions.parentElement;
+function syncSectionFade(){
+ const nav=$('sectionNav');
+ nav.toggleAttribute('data-more-right',['history','more'].includes(page)&&nav.scrollWidth-nav.clientWidth-nav.scrollLeft>1);
+}
+$('sectionNav').addEventListener('scroll',syncSectionFade,{passive:true});
+document.fonts.ready.then(syncSectionFade);
 function placeListSummary(){
+ if(page!=='bookings'&&bookingActions.parentElement!==bookingActionsHome)bookingActionsHome.append(bookingActions);
  const context=$('mobileContext'),list=!phoneLayout.matches&&['positions','bookings'].includes(page);
  const parent=list?$('mainContent'):$('mobilePortfolioHead');
  if(context.parentElement!==parent){
@@ -209,7 +220,7 @@ historyMetric.addEventListener('click',event=>{
 });
 $('mobileHeader').querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
 document.addEventListener('click',event=>{
- if(!event.target.closest('#mobileHeader,#mobileContext'))return;
+ if(!event.target.closest('#mobileHeader,#mobileContext,.dashboard-metrics'))return;
  const button=event.target.closest('button');if(!button)return;
  const {allocationUnit:unit,kind,flow,summaryRoute}=button.dataset;
  if(summaryRoute){go('more',{section:'#'+summaryRoute});$('pageTitle').focus({preventScroll:true});return;}
@@ -234,10 +245,12 @@ phoneLayout.addEventListener('change',()=>{
 });
 function showRoute({focus=false}={}){
  const compact=mobileMenuPinned();
+ if(page!=='dashboard')marketHeader.leave();
  placeListSummary();
  $('mobileHeader').dataset.section=page;
  const id=sectionHash(page).slice(1);
  sectionViews.show(page,id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'');
+ syncSectionFade();
  if(id==='historyCoverage'){
   const summary=$('historyCoverage').querySelector('summary');
   summary.scrollIntoView({block:'start'});
@@ -439,10 +452,73 @@ function bookingActivityMarkup(rows){
  return '<div class="booking-activity"><div><small>'+period+'</small><b>'+countLabel(total,'Buchung','Buchungen')+'</b></div>'+
   '<div class="booking-bins" role="img" aria-label="'+esc(details)+'">'+bars+'</div></div>';
 }
-function renderBookingHead(rows,activityRows){
+const euroUnits=value=>euroFormatter.format(exactDecimal(value));
+const monthNames=['Jän','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+
+function monthlyNetChart(months,lastMonth,singleYear){
+ const [year,month]=lastMonth.split('-').map(Number);
+ const end=year*12+(singleYear?11:month-1);
+ const bins=Array.from({length:12},(_,index)=>{
+  const serial=end-11+index;
+  const year=Math.floor(serial/12),month=serial%12;
+  const key=year+'-'+String(month+1).padStart(2,'0');
+  const value=months.get(key)||{net:0n,unknown:0};
+  return {...value,key,label:monthNames[month]+' '+year};
+ });
+ const magnitude=value=>value<0n?-value:value;
+ const max=bins.reduce((m,b)=>b.unknown?m:(magnitude(b.net)>m?magnitude(b.net):m),0n);
+ const mixed=bins.some(b=>!b.unknown&&b.net<0n),zero=mixed?16:31;
+ const today=localToday().slice(0,7);
+ const bars=bins.map((bin,i)=>{
+  const x=i*9+1;
+  if(bin.key>today&&!months.has(bin.key))return '';
+  if(bin.unknown)return '<text x="'+(x+3)+'" y="'+(zero-2)+'" text-anchor="middle">?</text>';
+  if(!bin.net)return '<circle cx="'+(x+3)+'" cy="'+zero+'" r="1"/>';
+  const height=Math.max(1,Number(magnitude(bin.net)*BigInt(mixed?14:29)/max));
+  return '<rect x="'+x+'" y="'+(bin.net>0n?zero-height:zero)+'" width="6" height="'+height+'" rx="1.5"/>';
+ }).join('');
+ const description=bins.filter(b=>b.key<=today||months.has(b.key)).map(b=>b.label+' '+(b.unknown?'Betrag offen':euroUnits(b.net))).join(', ');
+ const range=singleYear?'Jän–Dez':[bins[0],bins[11]].map(bin=>bin.key.slice(5)+'/'+bin.key.slice(2,4)).join('–');
+ return '<div class="monthly-net"><small>Netto je Monat · '+esc(range)+'</small><svg role="img" aria-label="'+esc(description)+'" viewBox="0 0 108 34"><path d="M0 '+zero+'h108"/>'+bars+'</svg></div>';
+}
+function renderTradeHead(summary,rows,type){
+ const {totals,unknown,months}=summary;
+ const single=type==='buy'||type==='sell';
+ const first=rows.at(-1).date.slice(0,7),last=rows[0].date.slice(0,7);
+ const singleYear=first.slice(0,4)===last.slice(0,4);
+ const period=bookingMonth?bookingMonthLabel(rows[0]):singleYear?last.slice(0,4):'Alle Monate';
+ const label=single?(type==='buy'?'Kaufvolumen':'Verkaufserlös'):'Netto investiert';
+ const value=single?totals[type]:totals.buy-totals.sell;
+ const missing=unknown.buy+unknown.sell;
+ const display=missing===summary.count?'–':(!single&&value>0n?'+':'')+euroUnits(value);
+ const note=missing?'<small class="trade-note">'+(missing<summary.count?'Teilsumme · ':'')+countLabel(missing,'Betrag offen','Beträge offen')+'</small>':'';
+ const chart=!bookingMonth?monthlyNetChart(months,last,singleYear):'';
+ const sum=totals.buy+totals.sell;
+ const bar=!missing&&sum>0n?'<div class="trade-comparison" aria-hidden="true"><svg viewBox="0 0 100 4" preserveAspectRatio="none"><rect width="'+Number(totals.buy*10000n/sum)/100+'" height="4"/></svg></div>':'';
+ const legend=['buy','sell'].map(key=>'<span class="trade-'+key+'">'+(key==='buy'?'Käufe':'Verkäufe')+' <b>'+esc(unknown[key]?'–':euroUnits(totals[key]))+'</b></span>').join('');
+ return '<div class="trade-summary"><div class="trade-title"><small>'+label+' · '+esc(period)+'</small><strong>'+esc(display)+'</strong>'+note+'</div>'+chart+
+  (!single?'<div class="trade-split">'+bar+'<div class="trade-legend">'+legend+'</div></div>':'')+'</div>';
+}
+function renderBookingHead(rows,emptyJournal,monthRows,type,removedOnly){
  const context=$('mobileContext');
+ if(emptyJournal){
+  if(bookingActions.parentElement.closest('.booking-book'))return;
+  context.replaceChildren($('bookingStartTemplate').content.cloneNode(true));
+  context.querySelector('.booking-book').append(bookingActions);
+  return;
+ }
+ if(bookingActions.parentElement!==bookingActionsHome)bookingActionsHome.append(bookingActions);
+ if(removedOnly){
+  context.innerHTML='<div class="summary-line"><strong>Buchung entfernt</strong></div>';
+  return;
+ }
  if(!rows.length){
-  context.replaceChildren();
+  context.innerHTML='<div class="summary-line"><strong>Keine Treffer</strong><button class="btn outline" type="button" data-action="reset-booking-filters">Filter zurücksetzen</button></div>';
+  return;
+ }
+ const trades=bookingTradeSummary(rows);
+ if(trades.count){
+  context.innerHTML=renderTradeHead(trades,rows,type);
   return;
  }
  const latest=rows[0];
@@ -458,13 +534,13 @@ function renderBookingHead(rows,activityRows){
  const amountText=latestAmount!=null&&latestAmount!==''&&Number.isFinite(Number(latestAmount))?money(Number(latestAmount)):'';
  const recent='<div class="booking-headline"><div class="latest-booking"><small>Letzte Buchung · '+esc(calendarDateLabel(latest.date))+'</small><strong>'+[latestType,asset].filter(Boolean).map(esc).join(' · ')+'</strong>'+
   (provider?'<small>'+esc(provider)+'</small>':'')+'</div>'+(amountText?'<div><strong>'+esc(amountText)+'</strong></div>':'')+'</div>';
- const summary=recent+bookingActivityMarkup(activityRows);
+ const summary=recent+bookingActivityMarkup(rows);
  const hasFlows=rows.some(row=>!row.transferMatch&&['deposit','withdraw'].includes(row.type));
  if(!hasFlows){
   context.innerHTML=summary;
   return;
  }
- const sums=externalBookingTotals(rows,model.externalCashFlows);
+ const sums=externalBookingTotals(externalType?monthRows:rows,model.externalCashFlows);
  const known=sums.deposit!==null&&sums.withdraw!==null;
  const net=known?sums.deposit-sums.withdraw:null;
  const netText=known?(net>0?'+':'')+money(net):'–';
@@ -488,9 +564,14 @@ function renderHistoryRange(samples,basis){
   high=Math.max(high,last);
  }
  const label=basis==='model'?'Modellspanne':basis==='partial'?'Spanne des Teilportfolios':'Vermögensspanne';
- const position=high===low?50:100*(last-low)/(high-low);
+ if(high===low){
+  target.textContent='Tief = Hoch · '+money(low);
+  target.removeAttribute('title');
+  return;
+ }
+ const position=100*(last-low)/(high-low);
  target.innerHTML='<small>'+label+'</small><div class="range-track" aria-hidden="true"><i></i></div>'+
-  '<div class="range-limits"><span><span class="visually-hidden">Tief </span>'+esc(money(low))+'</span><span><span class="visually-hidden">Hoch </span>'+esc(money(high))+'</span></div>'+
+  '<div class="range-limits"><span>Tief '+esc(money(low))+'</span><span>Hoch '+esc(money(high))+'</span></div>'+
   '<span class="visually-hidden">Letzter Wert '+esc(money(last))+'</span>';
  target.querySelector('.range-track i').style.left=position+'%';
  target.title='Letzter Wert im Zeitraum: '+money(last);
@@ -675,6 +756,80 @@ function shiftSnapshotCalendar(months){
  calendarMonth=calendarDayKey(d.getFullYear(),d.getMonth(),1).slice(0,7);
  renderSnapshotCalendar();
 }
+function renderHistoryCard(model,samples,data,basis){
+ const relative=historyUnit==='percent';
+ const usable=historyCardSamples(data,basis);
+ const tracked=usable.filter(s=>!model.performanceFlowTrackingSince||s.date>=model.performanceFlowTrackingSince);
+ const gain=periodGain(model,tracked,basis);
+ const last=usable.at(-1),first=tracked[0];
+ const hasPeriod=usable.length>=2;
+ const signed=(value,format)=>value==null?'Offen':(value>0?'+':'')+format(value);
+ const percent=value=>share(value*100);
+ const rateText=result=>(result.estimated&&result.rate!==null?'≈ ':'')+signed(result.rate,percent);
+ const notes=[];
+ let leftLabel='',left='',rightLabel='',right='',net='',rangeNote='';
+ if(!last){
+  leftLabel=data.length?'Bewertung offen':'Kein Stichtag im Zeitraum';
+  if(data.length)notes.push('Für die vorhandenen Stichtage fehlt eine bestätigte Gesamtbewertung.');
+ }else if(relative){
+  leftLabel=hasPeriod?'Periodenrendite':'Stichtag';
+  left=hasPeriod?rateText(gain):calendarDateLabel(last.date);
+  if(hasPeriod&&range!=='all'){
+   const history=historyCardSamples(samples,basis).filter(s=>s.date<=last.date&&(!model.performanceFlowTrackingSince||s.date>=model.performanceFlowTrackingSince));
+   if(history.length>=2){
+    const total=periodGain(model,history,basis);
+    rightLabel='Seit '+calendarDateLabel(total.startDate||history[0].date);
+    right=rateText(total);
+    if(total.rate===null)notes.push('Seit Erfassungsbeginn: '+total.reason);
+    else if(total.estimated)notes.push('Seit Erfassungsbeginn: zeitlich gewichtete Geldflüsse nach Modified Dietz, je Teilperiode verkettet.');
+   }
+  }
+  if(gain.drawdown!==null){
+   const distance=-gain.drawdown;
+   rangeNote=distance<1e-12?'Am Periodenhoch':(distance<0.00005?'< 0,01 %':percent(distance))+' unter Periodenhoch';
+  }
+  if(gain.rate!==null){
+   notes.push('Zeitraum: '+calendarDateLabel(gain.startDate)+' bis '+calendarDateLabel(last.date)+'. '+
+    (gain.estimated?'Näherung nach Modified Dietz, je Teilperiode verkettet.':'Zeitgewichtete Rendite ohne externe Bewegungen zwischen den Bewertungen.')+
+    ' Das Hoch bezieht sich auf die erfassten, um Geldflüsse bereinigten Werte.');
+  }
+ }else{
+  const kind={partial:'Teilvermögen',model:'Modellwert'};
+  leftLabel=(kind[basis]||'Gesamtvermögen')+' am '+calendarDateLabel(last.date);
+  left=money(Number(last.totalEURExact??last.total));
+  if(hasPeriod){
+   rightLabel=first?'Gewinn seit '+calendarDateLabel(first.date):'Periodengewinn';
+   right=signed(gain.gain,money);
+   if(gain.net!==null){
+    const amount=money(Math.abs(gain.net));
+    net=(gain.net>0?'+':'')+amount+' '+(gain.net<0?'Nettoabfluss':'Nettozufluss');
+   }
+  }
+ }
+ if(hasPeriod&&(relative?gain.rate:gain.gain)===null)notes.unshift(gain.reason);
+ const sameScope=basis!=='partial'||new Set(usable.map(sample=>(sample.components||[]).map(c=>c.positionId).sort().join('|'))).size<=1;
+ if(!sameScope)notes.push('Die bewerteten Positionen wechseln im Zeitraum. Eine gemeinsame Vermögensspanne ist nicht vergleichbar.');
+ if(usable.length&&usable.length!==data.length)notes.push('Nur bestätigte Stichtage fließen in die Zusammenfassung ein.');
+ const info=$('historyCardInfo');
+ if(info.matches(':popover-open'))info.hidePopover();
+ info.textContent=notes.filter(Boolean).join(' ');
+ $('historyInfoToggle').hidden=!info.textContent;
+ $('historyExpandPeriod').hidden=Boolean(last)||range==='all'||!samples.length;
+ $('historyValueLabel').textContent=leftLabel;
+ $('historyValueAmount').textContent=left;
+ $('historySecondary').hidden=!rightLabel;
+ $('historyGainLabel').textContent=rightLabel;
+ $('historyValueChange').textContent=right;
+ $('historyValueChange').dataset.direction=!relative&&gain.gain>0?'up':!relative&&gain.gain<0?'down':'flat';
+ $('historyNetFlow').textContent=net;
+ if(relative){
+  $('historyRange').hidden=!rangeNote;
+  $('historyRange').textContent=rangeNote;
+  $('historyRange').removeAttribute('title');
+ }else renderHistoryRange(sameScope?usable:[],basis);
+ for(const button of historyMetric.querySelectorAll('[data-history-unit]'))button.setAttribute('aria-pressed',String(button.dataset.historyUnit===historyUnit));
+ return gain;
+}
 function renderHistory(){
  refreshPortfolioProjection();
  const wealth=wealthView();
@@ -682,7 +837,6 @@ function renderHistory(){
  const modelAvailable=modelHistoryCached.samples.length>0;
  if(modelHistorySelected&&!modelAvailable)modelHistorySelected=false;
  const samples=modelHistorySelected?modelHistoryCached.samples:wealth.samples;
- if(modelHistorySelected&&range!=='calendar'&&filterChartPeriod(samples,'wealth',range).length<2)range='all';
  const disclosure=$('historyCalendarDisclosure');disclosure.hidden=!model.snapshots.length&&!samples.length;if(disclosure.hidden)disclosure.open=false;
 
  const info=$('performanceInfo'),summary=$('performanceSummary'),start=model.performanceFlowTrackingSince,end=model.snapshots.at(-1)?.date;
@@ -727,19 +881,9 @@ function renderHistory(){
  }else if(range!=='calendar'){
   data=filterChartPeriod(data,'wealth',range);
  }
- const aggregate=aggregateValuePresentation(model.positions,totalEUR(model),money);
- renderHistoryRange(data,modelHistorySelected?'model':wealth.basis);
- const gain=periodGain(model,data,modelHistorySelected?'model':wealth.basis);
+ const gain=renderHistoryCard(model,samples,data,modelHistorySelected?'model':wealth.basis);
  const relative=historyUnit==='percent';
  const pctText=value=>share(value);
- const figure=relative?gain.rate===null?null:gain.rate*100:gain.gain;
- $('historyValueLabel').textContent=aggregate.missing?'Gesamtvermögen · unvollständig':'Gesamtvermögen';
- $('historyValueAmount').textContent=aggregate.value;
- $('historyGainLabel').textContent=data.length?'Gewinn seit '+calendarDateLabel(data[0].date):'Gewinn';
- $('historyValueChange').textContent=figure===null?'–':(figure>0?'+':'')+(relative?pctText(figure):money(figure));
- $('historyValueChange').dataset.direction=figure===null?'unknown':figure>0?'up':figure<0?'down':'flat';
- $('historyGainNote').textContent=gain.reason||(relative?'Rendite nach Modified Dietz':'');
- for(const button of historyMetric.querySelectorAll('[data-history-unit]'))button.setAttribute('aria-pressed',String(button.dataset.historyUnit===historyUnit));
  const estimateOption=$('historyEstimates'),eligibleForEstimates=!modelHistorySelected&&wealthBasis==='auto';
  if(eligibleForEstimates&&historyEstimateKey!==wealthKey){historyEstimateCache=historyDisplayEstimates(wealth,model);historyEstimateKey=wealthKey;}
  estimateOption.closest('label').hidden=!eligibleForEstimates||!historyEstimateCache.length;
@@ -810,6 +954,8 @@ function renderPositions(){
  const matching=searchAndSortPositions(filtered,model,$('positionSearch').value,$('positionSort').value,valueEUR);
  const visible=filterSmallPositionValues(matching,positionValueFilterExact);
  if(page==='positions')renderPositionHead(scoped,allReview);
+ const activeFilters=[$('positionSearch').value.trim(),$('positionSort').value!=='kind',positionArchiveView!=='active',positionValueFilterRaw].filter(Boolean).length;
+ $('positionFilterCount').textContent=activeFilters?' · '+activeFilters:'';
  $('positionValueFilter').value=positionValueFilterRaw;
  $('positionValueFilter').setAttribute('aria-invalid',String(Boolean(positionValueFilterError)));
  $('positionValueFilterHint').textContent=(positionValueFilterError?positionValueFilterError+' ':'')+(matching.length-visible.length)+' von '+matching.length+' Treffern ausgeblendet. Nur Anzeige; Summen unverändert. Nicht bewertete Positionen und Verbindlichkeiten bleiben sichtbar.';
@@ -1003,17 +1149,20 @@ function renderBookings(){
  const archived=new Set(model.bookingPresentation?.archivedIds||[]),archiveFilter=$('bookingArchiveFilter').value;
  const scoped=historyRows.filter(b=>(archiveFilter==='all'||(b.removed?activeUndo.archived:archived.has(b.id))===(archiveFilter==='archived')));
  const months=[...new Set(scoped.map(b=>b.date.slice(0,7)).filter(m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))].sort().reverse();
- if(bookingMonth===null||bookingMonth&&!months.includes(bookingMonth))bookingMonth=phoneLayout.matches?(months[0]||''):'';
+ if(bookingMonth===null||bookingMonth&&!months.includes(bookingMonth))bookingMonth='';
  const monthRows=bookingMonth?scoped.filter(b=>b.date.startsWith(bookingMonth+'-')):scoped;
  $('summaryMonth').innerHTML=options([['','Alle Monate'],...months.map(m=>[m,bookingMonthLabel({date:m+'-01'})])],bookingMonth);
  $('summaryMonth').closest('label').hidden=!months.length;
  $('bookingPanel').classList.toggle('empty-ledger',!historyRows.length);
  const financialRows=activeUndo?monthRows.filter(row=>!row.removed):monthRows;
  if(externalType&&!financialRows.some(row=>!row.transferMatch&&['deposit','withdraw'].includes(row.type)))externalType='';
- if(page==='bookings')renderBookingHead(financialRows,activeUndo?scoped.filter(row=>!row.removed):scoped);
  const list=monthRows.filter(b=>!externalType||b.type===externalType&&!b.transferMatch).filter(b=>(!type||b.type===type||(type==='transfer'&&b.transferMatch))&&(!query||
   [b.positionName,model.positions.find(p=>p.id===b.positionId)?.name,b.notes,b.type,TX_TYPES[b.type],b.date,calendarDateLabel(b.date),b.transferMatch?'Interner Transfer '+b.transferMatch.reference:'']
    .some(x=>String(x||'').toLocaleLowerCase('de').includes(query))));
+ if(page==='bookings'){
+  const matches=activeUndo?list.filter(row=>!row.removed):list;
+  renderBookingHead(matches,!historyRows.length,financialRows,type,list.length>0&&!matches.length);
+ }
  const visible=list.slice(0,bookingLimit),rowReasons=bookingRowsActionReasons(model,visible.map(b=>b.id),{direct:!bookingSelecting});
  const sales=new Map(),sequences=new Map(model.journalEntries.map(entry=>[entry.id,entry.sequence]));
  for(const booking of model.bookings){
@@ -1027,7 +1176,7 @@ function renderBookings(){
   list.length?groupedList(visible,bookingMonthLabel,b=>bookingManagementRow(b,archived.has(b.id),lookups))+
    (list.length>bookingLimit?'<div class="empty"><button type="button" class="btn outline" data-action="more-bookings">Weitere '+Math.min(100,list.length-bookingLimit)+' Vorgänge anzeigen</button></div>':''):
    empty('Keine Buchungen zu diesem Filter gefunden.')):
-  '<div class="empty booking-onboarding"><strong>Noch keine Buchungen erfasst</strong><p>Neue Buchungen und CSV-Importe erscheinen hier.</p></div>';
+  '';
 }
 function bookingWritable(){return !busy&&!saving&&!loadFailure&&!otherTabChangedPortfolio;}
 function assertBookingWritable(){if(!bookingWritable())throw Error('Datenstand nicht schreibbar. Abruf abwarten oder neu laden.');}
@@ -2577,7 +2726,7 @@ function openCSVImport({openPicker=false}={}){
 }
 function openBooking(){
  const list=model.positions.filter(p=>!p.wallet?.enabled);
- if(!list.length)return notify('Lege zuerst eine manuell verwaltete Position oder ein Guthaben an.',true);
+ if(!list.length)return assetWizard.open();
  const today=new Date().toISOString().slice(0,10);
  // Only an explicit previous choice or a single available position can be preselected.
  const preferred=list.find(p=>p.id===model.settings?.lastPositionId)||(list.length===1?list[0]:null);
@@ -3043,7 +3192,7 @@ function openHistoricalPriceCSV(positionId){
  },{once:true});
  input.click();
 }
-async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){case 'archive-position':openPositionArchive(id);break;case 'select-positions':positionSelecting=true;renderPositions();focusPositionSelection();break;case 'archive-selected':openSelectedPositionArchive();break;case 'clear-position-selection':selectedPositionIds=[];renderPositions();focusPositionSelection();break;case 'cancel-selection':selectedPositionIds=[];positionSelecting=false;renderPositions();focusPositionSelection();break;case 'preview-removal':openPositionRemoval();break;case 'refresh-quality-sources':{const pending=refreshAll();renderPositions();await pending;if(page==='positions'&&qualityReviewOpen){renderPositions();$('qualityReviewSourceActions').querySelector('button')?.focus({preventScroll:true});}break;}case 'open-quality-review':openQualityReview();break;case 'close-quality-review':closeQualityReview();break;case 'more-quality-review':{const previous=qualityReviewLimit;qualityReviewLimit+=50;renderPositions();const next=$('qualityReviewList').children[previous];(next?.querySelector('button')||$('qualityReviewHeading')).focus({preventScroll:true});next?.scrollIntoView({block:'nearest'});break;}case 'review-legacy-quote':if(!qualityReviewOpen)openQualityReview();$('legacyQuoteAudit').open=true;legacyAuditPerformed=true;renderLegacyQuoteAudit();$('runLegacyQuoteAudit').focus();break;case 'reset-quality-review':reviewKind='all';reviewAccount='';qualityReviewLimit=50;renderPositions();$('qualityReviewKind').focus();break;case 'reset-income-filters':incomeYear='';incomeAccount='';incomeLimit=100;renderBookings();$('incomeYear').focus();break;case 'more-income-lines':incomeLimit+=100;renderBookings();$('incomeRecords').open=true;break;case 'booking-transfer':transferMatchingUI.open(button,{bookingId:id});break;case 'account-transfer-review':case 'transfer-matching':transferMatchingUI.open(button);break;case 'check-cash-balance':openCashBalanceCheck(id);break;case 'booking-history':bookingHistoryUI.open(id,button);break;case 'wallet-history':walletHistoryUI.open(id,button);break;case 'retry-price-chart':showPositionDetail(id);break;case 'import-price-history':openHistoricalPriceCSV(id);break;case 'remove-price-history':{if(!model.priceHistories?.[id])break;if(confirm('Nur die für diese Position importierten CSV-Kurse entfernen? Bestand und Stichtage bleiben unverändert.')){const previous=model.priceHistories[id];delete model.priceHistories[id];try{await save();}catch(err){model.priceHistories[id]=previous;notify(err.message,true);break;}notify('Importierten Kursverlauf entfernt.');}break;}case 'more-listing-review':listingReviewLimit+=50;renderPositions();break;case 'more-positions':positionLimit+=100;renderPositions();break;case 'more-bookings':bookingLimit+=100;renderBookings();break;case 'start-booking':openBooking();break;case 'start-csv':openCSVImport({openPicker:true});break;case 'view-account':filter='account:'+id;go('positions');break;case 'history-positions':go('positions');break;case 'start-wizard':assetWizard.open();break;case 'start-provider':go('more');openProvider();break;case 'start-wallet':openWalletImport();break;case 'start-import':$('backupFile').click();break;case 'edit-position':openPosition(model.positions.find(x=>x.id===id));break;case 'delete-position':confirmDeletePosition(id);break;case 'edit-snapshot':{const shot=model.snapshots.find(x=>x.id===id);if(shot)openSnapshot(shot);break;}case 'edit-provider':openProvider(model.providers.find(x=>x.id===id));break;case 'edit-account':openAccount(model.accounts.find(x=>x.id===id));break;case 'delete-account':{if(model.positions.some(p=>p.accountId===id))return notify('Konto enthält Positionen – zuerst umziehen oder löschen.',true);if(confirm('Konto wirklich löschen?')){model.accounts=model.accounts.filter(a=>a.id!==id);await save();}break;}case 'delete-provider':{if(model.positions.some(p=>p.providerId===id)||model.accounts.some(a=>a.providerId===id))return notify('Dieser Anbieter besitzt noch Konten oder Positionen.',true);if(confirm('Anbieter wirklich löschen?')){model.providers=model.providers.filter(x=>x.id!==id);if(filter===id)filter='all';await save();}break;}case 'delete-snapshot':{try{openReferenceRemoval([id]);}catch(error){notify(error.message,true);}break;
+async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){case 'archive-position':openPositionArchive(id);break;case 'select-positions':positionSelecting=true;renderPositions();focusPositionSelection();break;case 'archive-selected':openSelectedPositionArchive();break;case 'clear-position-selection':selectedPositionIds=[];renderPositions();focusPositionSelection();break;case 'cancel-selection':selectedPositionIds=[];positionSelecting=false;renderPositions();focusPositionSelection();break;case 'preview-removal':openPositionRemoval();break;case 'refresh-quality-sources':{const pending=refreshAll();renderPositions();await pending;if(page==='positions'&&qualityReviewOpen){renderPositions();$('qualityReviewSourceActions').querySelector('button')?.focus({preventScroll:true});}break;}case 'open-quality-review':openQualityReview();break;case 'close-quality-review':closeQualityReview();break;case 'more-quality-review':{const previous=qualityReviewLimit;qualityReviewLimit+=50;renderPositions();const next=$('qualityReviewList').children[previous];(next?.querySelector('button')||$('qualityReviewHeading')).focus({preventScroll:true});next?.scrollIntoView({block:'nearest'});break;}case 'review-legacy-quote':if(!qualityReviewOpen)openQualityReview();$('legacyQuoteAudit').open=true;legacyAuditPerformed=true;renderLegacyQuoteAudit();$('runLegacyQuoteAudit').focus();break;case 'reset-quality-review':reviewKind='all';reviewAccount='';qualityReviewLimit=50;renderPositions();$('qualityReviewKind').focus();break;case 'reset-booking-filters':bookingMonth='';externalType='';$('bookingSearch').value='';$('bookingFilterType').value='';$('bookingArchiveFilter').value='all';bookingLimit=100;renderBookings();$('bookingSearch').focus();break;case 'reset-income-filters':incomeYear='';incomeAccount='';incomeLimit=100;renderBookings();$('incomeYear').focus();break;case 'more-income-lines':incomeLimit+=100;renderBookings();$('incomeRecords').open=true;break;case 'booking-transfer':transferMatchingUI.open(button,{bookingId:id});break;case 'account-transfer-review':case 'transfer-matching':transferMatchingUI.open(button);break;case 'check-cash-balance':openCashBalanceCheck(id);break;case 'booking-history':bookingHistoryUI.open(id,button);break;case 'wallet-history':walletHistoryUI.open(id,button);break;case 'retry-price-chart':showPositionDetail(id);break;case 'import-price-history':openHistoricalPriceCSV(id);break;case 'remove-price-history':{if(!model.priceHistories?.[id])break;if(confirm('Nur die für diese Position importierten CSV-Kurse entfernen? Bestand und Stichtage bleiben unverändert.')){const previous=model.priceHistories[id];delete model.priceHistories[id];try{await save();}catch(err){model.priceHistories[id]=previous;notify(err.message,true);break;}notify('Importierten Kursverlauf entfernt.');}break;}case 'more-listing-review':listingReviewLimit+=50;renderPositions();break;case 'more-positions':positionLimit+=100;renderPositions();break;case 'more-bookings':bookingLimit+=100;renderBookings();break;case 'start-booking':openBooking();break;case 'start-csv':openCSVImport({openPicker:true});break;case 'view-account':filter='account:'+id;go('positions');break;case 'history-positions':go('positions');break;case 'start-wizard':assetWizard.open();break;case 'start-provider':go('more');openProvider();break;case 'start-wallet':openWalletImport();break;case 'start-import':$('backupFile').click();break;case 'edit-position':openPosition(model.positions.find(x=>x.id===id));break;case 'delete-position':confirmDeletePosition(id);break;case 'edit-snapshot':{const shot=model.snapshots.find(x=>x.id===id);if(shot)openSnapshot(shot);break;}case 'edit-provider':openProvider(model.providers.find(x=>x.id===id));break;case 'edit-account':openAccount(model.accounts.find(x=>x.id===id));break;case 'delete-account':{if(model.positions.some(p=>p.accountId===id))return notify('Konto enthält Positionen – zuerst umziehen oder löschen.',true);if(confirm('Konto wirklich löschen?')){model.accounts=model.accounts.filter(a=>a.id!==id);await save();}break;}case 'delete-provider':{if(model.positions.some(p=>p.providerId===id)||model.accounts.some(a=>a.providerId===id))return notify('Dieser Anbieter besitzt noch Konten oder Positionen.',true);if(confirm('Anbieter wirklich löschen?')){model.providers=model.providers.filter(x=>x.id!==id);if(filter===id)filter='all';await save();}break;}case 'delete-snapshot':{try{openReferenceRemoval([id]);}catch(error){notify(error.message,true);}break;
 }}}
 // Only explicit successful model replacements discard API drafts. Ordinary
 // render/save paths must keep the user's unfinished form values.
@@ -3161,6 +3310,10 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
  });
  $('historyCalendarPrev').addEventListener('click',()=>shiftSnapshotCalendar(-1));
  $('historyCalendarNext').addEventListener('click',()=>shiftSnapshotCalendar(1));
+ $('historyExpandPeriod').addEventListener('click',()=>{
+ range='all';calendarSelection=[];renderHistory();
+ $('chartPeriods').querySelector('[data-range="all"]').focus({preventScroll:true});
+});
  $('historyCalendarReset').addEventListener('click',()=>{calendarSelection=[];range='all';$('historyCalendarDisclosure').open=false;renderHistory();});
  $('historyBasis').addEventListener('change',e=>selectHistoryBasis(e.target.value));
  $('historyChartStyle').addEventListener('change',e=>{historyChartStyle=e.target.value;renderHistory();});
@@ -3544,6 +3697,7 @@ $('apiSettings').addEventListener('submit',async e=>{
     document.documentElement.style.setProperty(property,target.getBoundingClientRect().height+'px');
    }
   });
+  new ResizeObserver(syncSectionFade).observe($('sectionNav'));
   mobileBarObserver.observe($('mobileNav'));
   mobileBarObserver.observe($('sectionNav'));
   $('positionValueFilter').addEventListener('focusin',revealMobileControlFocus);
@@ -3750,7 +3904,14 @@ window.addEventListener('pageshow',checkMobileInstallation);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void checkMobileInstallation();});
 updateInstallControls();standaloneMedia.addEventListener('change',updateInstallControls);installDesktopMedia.addEventListener('change',updateInstallControls);
 // The completed app owns unlocking; a missing watchdog asset must not trap it.
-$('appStartup').hidden=true;document.querySelector('.layout').inert=false;
+const startupOverlay=$('appStartup');
+if(getComputedStyle(startupOverlay).visibility==='visible'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+ startupOverlay.inert=true;
+ startupOverlay.style.pointerEvents='none';
+ const hide=()=>{startupOverlay.hidden=true;};
+ startupOverlay.animate([{opacity:1},{opacity:0}],{duration:180,easing:'ease-out',fill:'forwards'}).finished.then(hide,hide);
+}else startupOverlay.hidden=true;
+document.querySelector('.layout').inert=false;
 showRoute({focus:Boolean(sectionHash(page))});
 performance.mark('foliolab-interactive');
 window.dispatchEvent(new Event('foliolab:ready'));

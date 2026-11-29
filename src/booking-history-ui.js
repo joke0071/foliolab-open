@@ -15,7 +15,7 @@ export const historicalNumber=value=>new Intl.NumberFormat('de-AT',{maximumSigni
 // Axis labels describe the selected metric; quantities never inherit a currency.
 export function historicalAxisLabel(value,currency=null){
  const n=Number(value);if(!Number.isFinite(n))return '–';
- return new Intl.NumberFormat('de-AT',{maximumSignificantDigits:3,notation:n!==0&&Math.abs(n)<0.000001?'scientific':'compact',...(currency?{style:'currency',currency,currencyDisplay:'narrowSymbol'}:{})}).format(n);
+ return new Intl.NumberFormat(currency==='EUR'?'de-DE':'de-AT',{maximumSignificantDigits:3,notation:n!==0&&Math.abs(n)<0.000001?'scientific':'compact',...(currency?{style:'currency',currency,currencyDisplay:'narrowSymbol'}:{})}).format(n);
 }
 const historicalCell=(label,value,fallback)=>'<td data-label="'+esc(label)+'"'+(value==null?'':' tabindex="0" title="Exakter Wert: '+esc(value)+'" aria-label="'+esc(label+': '+historicalNumber(value)+'. Exakter Wert: '+value)+'"')+'>'+esc(value==null?fallback:historicalNumber(value))+'</td>';
 const historicalDate=calendarDateLabel;

@@ -1,3 +1,4 @@
+import {openPositionFilters} from './browser-disclosures.mjs';
 import {legacyContext} from './legacy-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -40,7 +41,7 @@ try{
  assert.match(await page.locator('#totalValue').innerText(),/2.400/);
  await page.locator('#mobileNav [data-page="positions"]').click();
  assert.match(await page.locator('#quoteQualitySummary').innerText(),/Kurse:/);
- await page.locator('#positionSearch').fill('Synthetic mobile ETF 125');
+ await openPositionFilters(page);await page.locator('#positionSearch').fill('Synthetic mobile ETF 125');
  assert.match(await page.locator('#positionList').innerText(),/Synthetic mobile ETF 125/);
  for(const width of [320,360,390,430]){
   await page.setViewportSize({width,height:780});
