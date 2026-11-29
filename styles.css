@@ -3357,7 +3357,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobileHeader #mobilePortfolioHead{display:block;min-width:0}
  #mobileHeader[data-section=dashboard] #mobilePortfolioHead{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 16px}
  #mobilePortfolioHead .dashboard-metrics{grid-area:1/1;display:block;min-width:0;margin:0}
- #mobilePortfolioHead #totalValue{display:block;font-size:clamp(1.75rem,3.2vw,2.65rem);font-weight:700;line-height:1.15;letter-spacing:-.035em;overflow-wrap:anywhere}
+ #mobilePortfolioHead #totalValue{display:block;font-size:clamp(1rem,min(3.2vw,155cqi / var(--amount-length,12)),2.65rem);font-weight:700;line-height:1.35;letter-spacing:-.035em;overflow-wrap:anywhere}
  #mobilePortfolioHead .dashboard-metric-label{display:block;color:var(--muted);font-size:.875rem}
  #mobilePortfolioHead #totalHint{margin:4px 0 0}
  #mobilePortfolioHead #totalHint:empty,#mobileHeader .dashboard-change,#mobileHeader .overview-wordmark{display:none}
