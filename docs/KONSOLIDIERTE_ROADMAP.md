@@ -1,6 +1,14 @@
 # FolioLab Open · Konsolidierter Arbeitsplan
 
-Stand 29. November 2026 · **Nächster ausführbarer Schritt: AP01 – CSV-Trennzeichen im logischen Kopfdatensatz erkennen.** Produktentwicklung beginnt auf dem aktuellen `main`. Dieser Plan ist der Einstieg auf dem Planungszweig `feature/flh05-import-foundation`.
+Stand 29. November 2026 · **Nächster ausführbarer Schritt ist die Kontofarbe auf Positionskarten in der Übersicht.** Produktentwicklung beginnt auf dem aktuellen `main`. Dieser Plan ist der Einstieg auf dem Planungszweig `feature/flh05-import-foundation`.
+
+## Als Nächstes · Kontofarben für Positionskarten in der Übersicht
+
+In **Übersicht → Meine Konten und Depots** erhält jede Positionskarte den vorhandenen Farbton ihres Kontos oder Anbieters als dezenten Hintergrund über die ganze Karte. Die Tönung richtet sich nach der Farbe, die im jeweiligen Kontokopf und im Anteilsring verwendet wird. Flatex-Positionen sind damit hellblau getönt, Ledger-Positionen hellgold. Die Änderung gilt ausschließlich für die Positionskarten in diesem Bereich der Übersicht.
+
+**Abnahme.** Flatex und Ledger mit je mehreren synthetischen Positionen gleichzeitig aufklappen. Jede Karte übernimmt erkennbar den Farbton ihrer Gruppe. Namen, Beträge, Prozentangaben und Fokusmarkierung bleiben gut lesbar. Karten im Normalzustand und aufgeklappt auf Mobil und Desktop prüfen.
+
+Danach folgt **AP01 – CSV-Trennzeichen im logischen Kopfdatensatz erkennen**.
 
 ## Aktueller Einstieg
 
@@ -162,4 +170,4 @@ Diese Tabelle erhält die Abnahmekriterien des [Blockerregisters](https://github
 - Pro AP einen kleinen Gegenfall vorab reproduzieren, die fachlichen Sollwerte festlegen und den tatsächlichen Einstieg nach der Änderung prüfen. `npm run check` und `npm test` auf dem Produktcheckout ausführen. Dauerhafte Regressionen in den zugehörigen Testschnitten am selben Integrationsstand prüfen.
 - Bei Finanz-/Persistenzänderungen zusätzlich Journal, Bestände, Flows, Kostenbasis, Backup/Restore, Offline, Doppeltipp und Mehrtab-CAS prüfen. Fehler vor und nach dem Commit sowie reine Reimporte einbeziehen. Bei jeder UI-Änderung gilt die 50-Ansichten-Matrix je Engine.
 - PR- und Wallet-Prüfungen auf dem gemeinsamen Code-Stand verfolgen. Code auf main, Paketprüfung, Cloudflare-Deployment und authentifizierte Liveprüfung mit ihren tatsächlichen Ergebnissen ausweisen. Die historische [Planfassung mit allen Einzelverweisen](https://github.com/joke0071/foliolab-open/blob/94ec689a5dad9262f876565cc6ef1e664145ce05/docs/KONSOLIDIERTE_ROADMAP.md) bleibt über ihren Commit erreichbar.
-- Für den nächsten Durchlauf reichen Basis-Commit, AP-ID, betroffene Dateien, Soll/Ist und Rest. Historische Langprotokolle und unveränderte externe Blocker müssen nicht erneut gelesen werden. [Eigenständiger Fortsetzungsprompt](FORTSETZUNGSPROMPT.md)
+- Für den nächsten Durchlauf reichen Basis-Commit, AP-ID, betroffene Dateien, Soll/Ist und Rest. Historische Langprotokolle und unveränderte externe Blocker müssen nicht erneut gelesen werden. [Eigenständiger Fortsetzungsprompt für das anschließende AP01](FORTSETZUNGSPROMPT.md)
