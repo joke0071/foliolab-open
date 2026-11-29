@@ -1,5 +1,21 @@
 # FolioLab Open · Checkpoint vom29.11.2026
 
+## Nächste Produktpriorität · Buchungen importieren und korrigieren
+
+**Auftrag vom 29.11.2026 · offen.** Die Arbeit erweitert die bestehenden Import- und Rücknahmewege. Der dokumentierte Abnahmestand bleibt bei 6/6 Kernbereichen und 18/29 Folgepaketen. Die Kriterien der offenen Pakete gelten weiter.
+
+| Aufgabe ab sichtbarer Buchungsliste | Abnahmekriterium |
+| --- | --- |
+| Erster Auszug | „CSV importieren“ öffnet die System-Dateiauswahl. Bei fehlendem Konto ist die Anlage im selben Ablauf möglich. Bei eindeutiger Zuordnung erscheinen Ergebnis und Übernahmeaktion direkt. |
+| Bekannter Folgeexport | Zwei App-Tipps insgesamt, Dateiauswahl separat gezählt. Quellen und überlappende Historie lokal prüfen. Bereits vorhandene Einträge bewirken keine neue Revision. Nur eine tatsächlich fehlende Entscheidung abfragen. |
+| Falsche Buchung oder falscher Stapel | Sichere Einzelrücknahme direkt an der Zeile mit einem Tipp, Wiederherstellen mit einem weiteren. Einen kompletten Fehlimport als Gruppe zurücknehmen können. Zusammengehörige Kauf-, Cash- und Gebührenbuchungen gemeinsam behandeln. Bei Abhängigkeiten zum konkreten Vorgang führen. |
+| Unterbrechung beim Speichern | Nach einem Neustart lässt sich feststellen, ob der Stapel vollständig übernommen wurde. Bei erneutem Einlesen desselben Exports entstehen keine Doppelbuchungen. Bestehende Quellen- und Journalbelege nutzen, ohne Rohdateien für diese Funktion aufzubewahren. |
+| Tippfehler in einer Buchung | Bei fachlich korrigierbaren manuellen Buchungen „Bearbeiten“ direkt anbieten. Nur das betroffene Feld ändern und einmal speichern. Bei Importen bleiben Originalbeleg, Korrektur und Bezug erhalten. Der Wiederimport darf eine Korrektur nicht überschreiben. |
+
+**Erste Lieferung.** Einen belegten überlappenden Folgeexport sowie die Entfernung und Korrektur einer manuellen EUR-Einzahlung vom normalen Einstieg bis zur Speicherung prüfen. Anschließend eine eigenständig rücknehmbare importierte Buchung aus einem sonst richtigen Stapel und den zusammengehörigen Abrechnungsfall qualifizieren. Eindeutige lokale Fälle sollen offline ohne API-Schlüssel funktionieren. Eine freiwillige Schemahilfe kommt erst bei konkret belegter lokaler Erkennungslücke infrage.
+
+**Abnahme.** Tatsächliche App-Tipps, Ergebnis und Ausnahmen je Fall ausweisen. Bei 320/390 CSS-Pixeln, Tastaturbedienung und 200 % Zoom prüfen. Doppeltipp, geänderte Quellen, konkurrierenden Tab, Speicherfehler, Prozessabbruch vor und nach dem Commit sowie verschlüsselten Restore mit Wiederimport abdecken. Journal, Cash, Stückzahl, Kostenbasis und Referenzwerte gegen unabhängige Erwartungen prüfen. Bestehende Sicherungs- und Freigabeverträge gelten. UI-Erfolg, Paketabnahme und Veröffentlichung getrennt belegen.
+
 ## Verbindliche Designregeln für FolioLab
 
 **Gestaltungsziel vom 27.11.2026.** Übersicht, Verlauf, Positionen, Buchungen und Mehr sollen sich in Optik und Bedienung möglichst eng an aktuellen Google-Apps orientieren. Der Google-Gradient-Stil prägt die FolioLab-Marke und die Bereichsakzente. Für Navigation, Listen, Formulare und Dialoge gilt Material 3 Expressive. Die Regeln gelten auch für neue und überarbeitete Ansichten. [Gestaltungskandidat SW350](https://github.com/joke0071/foliolab-open/pull/445)
