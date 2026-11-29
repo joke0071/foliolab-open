@@ -161,7 +161,31 @@ export function importedFundSaleSettlement(booking,journal){
  }catch{return null;}
 }
 
-export const provenBookingRemovalImport=(booking,journal)=>provenCashImport(booking,journal)||Boolean(importedFundSaleSettlement(booking,journal));
+/** Exact purchase, linked EUR cash debit and separately posted fee. */
+export function recordedEURPurchaseWithFee(b,j){
+ try{
+  if(b.type!=='buy'||!b.cashPositionId||b.cashPositionId===b.positionId||
+   b.costsVerified===false||b.external!==false||b.targetPositionId||b.transferMatch||b.netSettlement||
+   j.type!=='buy'||j.id!==b.journalEntryId||j.date!==b.date||j.cashPositionId!==b.cashPositionId||j.status!=='recorded'||
+   ![b.unitPrice,b.feeEUR,b.taxEUR,b.fxRate,b.amountEUR].every(Number.isFinite)||b.fxRate!==1)return null;
+  const q=units(b.quantityExact),gross=mul(q,units(b.unitPrice)),fee=units(b.feeEUR),tax=units(b.taxEUR),debit=gross+fee+tax;
+  if(q<=0n||gross<=0n||fee<=0n||tax<0n||units(b.quantity)!==q||units(b.amountExactEUR)!==gross||units(b.amountEUR)!==gross)return null;
+  if(j.source==='csv'){
+   const r=genericImportRow(b,j);
+   if(!r||r.cashPositionId!==b.cashPositionId||units(r.quantity)!==q||units(r.unitPrice)!==units(b.unitPrice)||
+    units(r.feeEUR)!==fee||units(r.taxEUR)!==tax||units(r.fxRate)!==units(1))return null;
+  }else if(j.source!=='manual'||b.importSource||b.importFingerprint)return null;
+  const [asset,cash,feePosting,taxPosting]=j.postings;
+  const matches=(p,role,id,accountId,delta,value)=>p?.role===role&&p.positionId===id&&p.accountId===accountId&&
+   (delta===null?p.quantityDeltaExact===null:p.quantityDeltaExact!=null&&units(p.quantityDeltaExact)===delta)&&units(p.amountBookEURExact)===value;
+  if(j.postings.length!==(tax>0n?4:3)||!cash?.accountId||!matches(asset,'asset',b.positionId,b.accountId,q,gross)||
+   !matches(cash,'cash',b.cashPositionId,cash.accountId,-debit,-debit)||!matches(feePosting,'fee',null,null,null,fee)||
+   (tax>0n&&!matches(taxPosting,'tax',null,null,null,tax)))return null;
+  return {quantity:q,debit,cashAccountId:cash.accountId};
+ }catch{return null;}
+}
+
+export const provenBookingRemovalImport=(booking,journal)=>provenCashImport(booking,journal)||Boolean(importedFundSaleSettlement(booking,journal))||Boolean(booking.importSource&&recordedEURPurchaseWithFee(booking,journal));
 /** Retained removal evidence prevents a later CSV from silently resurrecting it. */
 export function removedImportSources(model){
  return (model.journalEntries||[]).filter(j=>j.type==='booking-management-audit'&&j.managementAudit?.version===2&&j.managementAudit.action==='remove')

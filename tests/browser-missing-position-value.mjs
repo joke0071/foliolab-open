@@ -35,7 +35,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.match(await p.locator('#totalHint').innerText(),/Bekannte Teilsumme · 2 Positionen ohne Kurs/);if(width<=720)await nav('positions');await p.locator(width<=720?'[data-filter=__review]':'#dashboardReview').click();assert.ok(await p.locator('#qualityReviewPanel').isVisible());await p.locator('[data-action=close-quality-review]').click();await nav('dashboard');
    await p.locator('[data-provider-id="p"]>summary').click();
    for(const id of ['missing-etf','missing-crypto','zero-holding','sourced-zero','positive'])assert.equal(await p.locator('[data-position-id="'+id+'"] .provider-holding-right strong').innerText(),id.startsWith('missing-')?'Nicht bewertet':money(id==='positive'?3:0));
-   assert.match(await p.locator('.aggregate-provider-note').innerText(),/Bekannte Teilsumme · 2 Positionen ohne Kurs/);assert.match(await p.locator('.aggregate-account-note').innerText(),/2 Positionen ohne Kurs/);
+   assert.match(await p.locator('.aggregate-provider-note').innerText(),/Bekannte Teilsumme · 2 Positionen ohne Kurs/);
+   assert.match(await p.locator('.account-allocation-note').innerText(),/Gewichtung unvollständig/);
+   assert.equal(await p.locator('.aggregate-account-note').count(),0,'the provider summary already shows the valuation warning for the only depot');
    // The provider disclosure above scrolls the page. Exercise the period control's
    // real keyboard focus before scanning it, so its target is in the viewport
    // rather than incidentally cut by the sticky header at this scroll offset.
@@ -62,7 +64,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(await p.locator('#donutTotal').getAttribute('title'),sourced?money(0):'Nicht bewertet');
    assert.equal(await p.locator('#donutShare').innerText(),sourced?'Gesamtwert':'Nicht bewertet');
    assert.equal(await p.locator('.provider-total').innerText(),sourced?money(0):'Nicht bewertet');
-   await p.locator('[data-provider-id="p"]>summary').click();assert.match(await p.locator('.aggregate-account-value').innerText(),sourced?/0,00/:/Nicht bewertet/);
+   await p.locator('[data-provider-id="p"]>summary').click();
+   assert.equal(await p.locator('.aggregate-account-value').count(),0,'the provider summary already shows the value for the only depot');
+   assert.equal(await p.locator('.aggregate-provider-note').count(),sourced?0:1);
    assert.deepEqual(await state(),unchanged,'unknown vs sourced zero display leaves record and revision exact');
    await p.setViewportSize({width:320,height:900});await p.evaluate(()=>{document.activeElement?.blur();scrollTo(0,0);});await p.screenshot({path:`${out}/${engine}-320-${sourced?'sourced-zero':'all-unknown'}.png`,fullPage:true});
   }
