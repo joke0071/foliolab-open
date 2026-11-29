@@ -1,0 +1,923 @@
+{
+  "source": "https://api.github.com/repos/joke0071/foliolab-open/actions/runs/46200903445/jobs?per_page=100",
+  "projection": "Selected public job/step provenance; runner and actor profiles omitted.",
+  "jobs": [
+    {
+      "id": 141152640292,
+      "run_id": 46200903445,
+      "head_sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+      "run_attempt": 1,
+      "html_url": "https://github.com/joke0071/foliolab-open/actions/runs/46200903445/job/141152640292",
+      "name": "Determine FAST / INTEGRATION / RELEASE",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-28T23:17:53Z",
+      "started_at": "2026-11-28T23:17:55Z",
+      "completed_at": "2026-11-28T23:18:08Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-28T23:17:55Z",
+          "completed_at": "2026-11-28T23:17:57Z"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-28T23:17:57Z",
+          "completed_at": "2026-11-28T23:18:02Z"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-28T23:18:02Z",
+          "completed_at": "2026-11-28T23:18:04Z"
+        },
+        {
+          "name": "Classify exact base/head changes conservatively",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-28T23:18:05Z",
+          "completed_at": "2026-11-28T23:18:05Z"
+        },
+        {
+          "name": "Preserve explicit stage and impact receipt",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-28T23:18:05Z",
+          "completed_at": "2026-11-28T23:18:06Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-28T23:18:06Z",
+          "completed_at": "2026-11-28T23:18:06Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-28T23:18:06Z",
+          "completed_at": "2026-11-28T23:18:06Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-11-28T23:18:06Z",
+          "completed_at": "2026-11-28T23:18:06Z"
+        }
+      ]
+    },
+    {
+      "id": 141152704814,
+      "run_id": 46200903445,
+      "head_sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+      "run_attempt": 1,
+      "html_url": "https://github.com/joke0071/foliolab-open/actions/runs/46200903445/job/141152704814",
+      "name": "quality-cross",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-28T23:18:08Z",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:29:51Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-28T23:18:10Z",
+          "completed_at": "2026-11-28T23:18:11Z"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-28T23:18:11Z",
+          "completed_at": "2026-11-28T23:18:13Z"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-28T23:18:13Z",
+          "completed_at": "2026-11-28T23:18:13Z"
+        },
+        {
+          "name": "Restore pinned Firefox/WebKit cache (integration)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-28T23:18:13Z",
+          "completed_at": "2026-11-28T23:18:16Z"
+        },
+        {
+          "name": "Install Firefox and WebKit for cross-engine regression",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-28T23:18:16Z",
+          "completed_at": "2026-11-28T23:19:25Z"
+        },
+        {
+          "name": "Run the full local UI quality suite",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-28T23:19:25Z",
+          "completed_at": "2026-11-28T23:29:46Z"
+        },
+        {
+          "name": "Preserve UI quality evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-28T23:29:46Z",
+          "completed_at": "2026-11-28T23:29:49Z"
+        },
+        {
+          "name": "Post Restore pinned Firefox/WebKit cache (integration)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-28T23:29:49Z",
+          "completed_at": "2026-11-28T23:29:49Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-28T23:29:49Z",
+          "completed_at": "2026-11-28T23:29:49Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-28T23:29:49Z",
+          "completed_at": "2026-11-28T23:29:49Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-28T23:29:49Z",
+          "completed_at": "2026-11-28T23:29:49Z"
+        }
+      ]
+    },
+    {
+      "id": 141152704815,
+      "run_id": 46200903445,
+      "head_sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+      "run_attempt": 1,
+      "html_url": "https://github.com/joke0071/foliolab-open/actions/runs/46200903445/job/141152704815",
+      "name": "quality-chromium",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-28T23:18:08Z",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:22:53Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-28T23:18:11Z",
+          "completed_at": "2026-11-28T23:18:13Z"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-28T23:18:13Z",
+          "completed_at": "2026-11-28T23:18:17Z"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-28T23:18:17Z",
+          "completed_at": "2026-11-28T23:18:21Z"
+        },
+        {
+          "name": "Restore pinned Chromium shell cache (integration)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-28T23:18:21Z",
+          "completed_at": "2026-11-28T23:18:24Z"
+        },
+        {
+          "name": "Install browser test tools",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-28T23:18:24Z",
+          "completed_at": "2026-11-28T23:18:29Z"
+        },
+        {
+          "name": "Run the full local UI quality suite",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-28T23:18:29Z",
+          "completed_at": "2026-11-28T23:22:45Z"
+        },
+        {
+          "name": "Expose bounded synthetic C5 PR review",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-28T23:22:45Z",
+          "completed_at": "2026-11-28T23:22:46Z"
+        },
+        {
+          "name": "Preserve UI quality evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-28T23:22:46Z",
+          "completed_at": "2026-11-28T23:22:49Z"
+        },
+        {
+          "name": "Post Restore pinned Chromium shell cache (integration)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-28T23:22:49Z",
+          "completed_at": "2026-11-28T23:22:49Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-28T23:22:49Z",
+          "completed_at": "2026-11-28T23:22:49Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-11-28T23:22:49Z",
+          "completed_at": "2026-11-28T23:22:49Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-11-28T23:22:49Z",
+          "completed_at": "2026-11-28T23:22:49Z"
+        }
+      ]
+    },
+    {
+      "id": 141152704826,
+      "run_id": 46200903445,
+      "head_sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+      "run_attempt": 1,
+      "html_url": "https://github.com/joke0071/foliolab-open/actions/runs/46200903445/job/141152704826",
+      "name": "test",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-28T23:18:08Z",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:32:48Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-28T23:18:10Z",
+          "completed_at": "2026-11-28T23:18:13Z"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-28T23:18:13Z",
+          "completed_at": "2026-11-28T23:18:18Z"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-28T23:18:18Z",
+          "completed_at": "2026-11-28T23:18:22Z"
+        },
+        {
+          "name": "Require a service-worker cache revision for shipped asset changes",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-28T23:18:22Z",
+          "completed_at": "2026-11-28T23:18:23Z"
+        },
+        {
+          "name": "Verify standalone application",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-28T23:18:23Z",
+          "completed_at": "2026-11-28T23:18:53Z"
+        },
+        {
+          "name": "Restore pinned Chromium shell cache (integration)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-28T23:18:53Z",
+          "completed_at": "2026-11-28T23:18:54Z"
+        },
+        {
+          "name": "Install browser test tools",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-28T23:18:54Z",
+          "completed_at": "2026-11-28T23:18:58Z"
+        },
+        {
+          "name": "Browser smoke tests (320\u20131440 px)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-28T23:18:58Z",
+          "completed_at": "2026-11-28T23:32:44Z"
+        },
+        {
+          "name": "Preserve test evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-28T23:32:44Z",
+          "completed_at": "2026-11-28T23:32:46Z"
+        },
+        {
+          "name": "Preserve representative dialog screenshots",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-28T23:32:46Z",
+          "completed_at": "2026-11-28T23:32:46Z"
+        },
+        {
+          "name": "Post Restore pinned Chromium shell cache (integration)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 18,
+          "started_at": "2026-11-28T23:32:46Z",
+          "completed_at": "2026-11-28T23:32:46Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-11-28T23:32:46Z",
+          "completed_at": "2026-11-28T23:32:47Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 20,
+          "started_at": "2026-11-28T23:32:47Z",
+          "completed_at": "2026-11-28T23:32:47Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 21,
+          "started_at": "2026-11-28T23:32:47Z",
+          "completed_at": "2026-11-28T23:32:47Z"
+        }
+      ]
+    },
+    {
+      "id": 141152704827,
+      "run_id": 46200903445,
+      "head_sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+      "run_attempt": 1,
+      "html_url": "https://github.com/joke0071/foliolab-open/actions/runs/46200903445/job/141152704827",
+      "name": "cross-engine (3)",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-28T23:18:08Z",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:31:44Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-28T23:18:10Z",
+          "completed_at": "2026-11-28T23:18:13Z"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-28T23:18:13Z",
+          "completed_at": "2026-11-28T23:18:17Z"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-28T23:18:17Z",
+          "completed_at": "2026-11-28T23:18:21Z"
+        },
+        {
+          "name": "Restore pinned Firefox/WebKit cache (integration)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-28T23:18:21Z",
+          "completed_at": "2026-11-28T23:18:23Z"
+        },
+        {
+          "name": "Install Firefox and WebKit for cross-engine regression",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-28T23:18:23Z",
+          "completed_at": "2026-11-28T23:19:36Z"
+        },
+        {
+          "name": "Test portfolio workflows on Firefox and WebKit",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-28T23:19:36Z",
+          "completed_at": "2026-11-28T23:31:41Z"
+        },
+        {
+          "name": "Preserve cross-engine evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-28T23:31:41Z",
+          "completed_at": "2026-11-28T23:31:42Z"
+        },
+        {
+          "name": "Post Restore pinned Firefox/WebKit cache (integration)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-28T23:31:42Z",
+          "completed_at": "2026-11-28T23:31:42Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-28T23:31:42Z",
+          "completed_at": "2026-11-28T23:31:42Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-28T23:31:42Z",
+          "completed_at": "2026-11-28T23:31:42Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-28T23:31:42Z",
+          "completed_at": "2026-11-28T23:31:43Z"
+        }
+      ]
+    },
+    {
+      "id": 141152704875,
+      "run_id": 46200903445,
+      "head_sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+      "run_attempt": 1,
+      "html_url": "https://github.com/joke0071/foliolab-open/actions/runs/46200903445/job/141152704875",
+      "name": "cross-engine (1)",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-28T23:18:08Z",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:28:53Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-28T23:18:11Z",
+          "completed_at": "2026-11-28T23:18:14Z"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-28T23:18:14Z",
+          "completed_at": "2026-11-28T23:18:18Z"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-28T23:18:18Z",
+          "completed_at": "2026-11-28T23:18:22Z"
+        },
+        {
+          "name": "Restore pinned Firefox/WebKit cache (integration)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-28T23:18:22Z",
+          "completed_at": "2026-11-28T23:18:28Z"
+        },
+        {
+          "name": "Install Firefox and WebKit for cross-engine regression",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-28T23:18:28Z",
+          "completed_at": "2026-11-28T23:19:29Z"
+        },
+        {
+          "name": "Test portfolio workflows on Firefox and WebKit",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-28T23:19:29Z",
+          "completed_at": "2026-11-28T23:28:45Z"
+        },
+        {
+          "name": "Preserve cross-engine evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-28T23:28:45Z",
+          "completed_at": "2026-11-28T23:28:49Z"
+        },
+        {
+          "name": "Post Restore pinned Firefox/WebKit cache (integration)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-28T23:28:49Z",
+          "completed_at": "2026-11-28T23:28:49Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-28T23:28:49Z",
+          "completed_at": "2026-11-28T23:28:49Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-28T23:28:49Z",
+          "completed_at": "2026-11-28T23:28:49Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-28T23:28:49Z",
+          "completed_at": "2026-11-28T23:28:49Z"
+        }
+      ]
+    },
+    {
+      "id": 141152704877,
+      "run_id": 46200903445,
+      "head_sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+      "run_attempt": 1,
+      "html_url": "https://github.com/joke0071/foliolab-open/actions/runs/46200903445/job/141152704877",
+      "name": "cross-engine (2)",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-28T23:18:08Z",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:31:22Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-28T23:18:11Z",
+          "completed_at": "2026-11-28T23:18:12Z"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-28T23:18:12Z",
+          "completed_at": "2026-11-28T23:18:13Z"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-28T23:18:13Z",
+          "completed_at": "2026-11-28T23:18:14Z"
+        },
+        {
+          "name": "Restore pinned Firefox/WebKit cache (integration)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-28T23:18:14Z",
+          "completed_at": "2026-11-28T23:18:17Z"
+        },
+        {
+          "name": "Install Firefox and WebKit for cross-engine regression",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-28T23:18:17Z",
+          "completed_at": "2026-11-28T23:19:22Z"
+        },
+        {
+          "name": "Test portfolio workflows on Firefox and WebKit",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-28T23:19:22Z",
+          "completed_at": "2026-11-28T23:31:17Z"
+        },
+        {
+          "name": "Preserve cross-engine evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-28T23:31:17Z",
+          "completed_at": "2026-11-28T23:31:19Z"
+        },
+        {
+          "name": "Post Restore pinned Firefox/WebKit cache (integration)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-11-28T23:31:19Z",
+          "completed_at": "2026-11-28T23:31:19Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-11-28T23:31:19Z",
+          "completed_at": "2026-11-28T23:31:19Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-11-28T23:31:19Z",
+          "completed_at": "2026-11-28T23:31:20Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-11-28T23:31:20Z",
+          "completed_at": "2026-11-28T23:31:20Z"
+        }
+      ]
+    },
+    {
+      "id": 141152706468,
+      "run_id": 46200903445,
+      "head_sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+      "run_attempt": 1,
+      "html_url": "https://github.com/joke0071/foliolab-open/actions/runs/46200903445/job/141152706468",
+      "name": "FAST only / UI contract canary \u2014 no integration approval",
+      "status": "completed",
+      "conclusion": "skipped",
+      "created_at": "2026-11-28T23:18:08Z",
+      "started_at": "2026-11-28T23:18:08Z",
+      "completed_at": "2026-11-28T23:18:08Z",
+      "steps": []
+    },
+    {
+      "id": 141156460437,
+      "run_id": 46200903445,
+      "head_sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+      "run_attempt": 1,
+      "html_url": "https://github.com/joke0071/foliolab-open/actions/runs/46200903445/job/141156460437",
+      "name": "cloudflare-access",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-28T23:32:48Z",
+      "started_at": "2026-11-28T23:32:51Z",
+      "completed_at": "2026-11-28T23:32:58Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-28T23:32:52Z",
+          "completed_at": "2026-11-28T23:32:52Z"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-28T23:32:52Z",
+          "completed_at": "2026-11-28T23:32:55Z"
+        },
+        {
+          "name": "Verify Cloudflare deployment and anonymous access for this commit",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-28T23:32:55Z",
+          "completed_at": "2026-11-28T23:32:56Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-28T23:32:56Z",
+          "completed_at": "2026-11-28T23:32:56Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-28T23:32:56Z",
+          "completed_at": "2026-11-28T23:32:56Z"
+        }
+      ]
+    },
+    {
+      "id": 141156501619,
+      "run_id": 46200903445,
+      "head_sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+      "run_attempt": 1,
+      "html_url": "https://github.com/joke0071/foliolab-open/actions/runs/46200903445/job/141156501619",
+      "name": "Release package browser acceptance",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-28T23:32:58Z",
+      "started_at": "2026-11-28T23:33:00Z",
+      "completed_at": "2026-11-29T00:13:12Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-28T23:33:01Z",
+          "completed_at": "2026-11-28T23:33:01Z"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-28T23:33:01Z",
+          "completed_at": "2026-11-28T23:33:03Z"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-28T23:33:03Z",
+          "completed_at": "2026-11-28T23:33:04Z"
+        },
+        {
+          "name": "Serve the release package in the runner",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-28T23:33:04Z",
+          "completed_at": "2026-11-28T23:33:05Z"
+        },
+        {
+          "name": "Install existing Chromium acceptance tools",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-28T23:33:05Z",
+          "completed_at": "2026-11-28T23:33:11Z"
+        },
+        {
+          "name": "Verify release package bytes, core flows and targeted UI in Chromium",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-28T23:33:11Z",
+          "completed_at": "2026-11-28T23:44:19Z"
+        },
+        {
+          "name": "Install Firefox and WebKit for cross-engine regression",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-28T23:44:19Z",
+          "completed_at": "2026-11-28T23:45:05Z"
+        },
+        {
+          "name": "Verify release package UI in Firefox and WebKit",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-28T23:45:05Z",
+          "completed_at": "2026-11-29T00:13:03Z"
+        },
+        {
+          "name": "Expose bounded synthetic screenshots for visual review",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T00:13:03Z",
+          "completed_at": "2026-11-29T00:13:03Z"
+        },
+        {
+          "name": "Preserve release package acceptance evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T00:13:03Z",
+          "completed_at": "2026-11-29T00:13:10Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-11-29T00:13:10Z",
+          "completed_at": "2026-11-29T00:13:10Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 20,
+          "started_at": "2026-11-29T00:13:10Z",
+          "completed_at": "2026-11-29T00:13:10Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 21,
+          "started_at": "2026-11-29T00:13:10Z",
+          "completed_at": "2026-11-29T00:13:10Z"
+        }
+      ]
+    }
+  ]
+}

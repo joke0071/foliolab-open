@@ -1,0 +1,8 @@
+firefox: provider native reload reject/accept, unchanged IDB, local Escape reject/accept/focus, six-width full Axe PASS
+firefox: wizard native reload reject/accept, unchanged IDB, local Escape reject/accept/focus, six-width full Axe PASS
+firefox: CSV preview native reload reject/accept, unchanged IDB, local Escape reject/accept/focus, six-width full Axe PASS
+firefox: bounded D/P2 PASS; no cross-origin warning guarantee asserted
+webkit: provider native reload reject/accept, unchanged IDB, local Escape reject/accept/focus, six-width full Axe PASS
+webkit: wizard native reload reject/accept, unchanged IDB, local Escape reject/accept/focus, six-width full Axe PASS
+webkit: CSV preview native reload reject/accept, unchanged IDB, local Escape reject/accept/focus, six-width full Axe PASS
+webkit: bounded D/P2 PASS; no cross-origin warning guarantee asserted

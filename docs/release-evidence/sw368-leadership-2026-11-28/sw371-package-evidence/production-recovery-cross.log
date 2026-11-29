@@ -1,0 +1,4 @@
+firefox: RECOVERY backup size/plaintext+envelope Unicode preflight, v1+v2 exact, real encrypted download, oversized restore, unchanged IDB/revision, reload, 7 widths/Axe PASS
+webkit: RECOVERY backup size/plaintext+envelope Unicode preflight, v1+v2 exact, real encrypted download, oversized restore, unchanged IDB/revision, reload, 7 widths/Axe PASS
+firefox: PLAIN BACKUP accepted old input/whitespace-only portable export/fresh UI restore/UTF8 rejection/no false success/exact IDB PASS
+webkit: PLAIN BACKUP accepted old input/whitespace-only portable export/fresh UI restore/UTF8 rejection/no false success/exact IDB PASS

@@ -1,0 +1,744 @@
+{
+  "scope": "Runner release package on loopback; NOT authenticated production app",
+  "commit": "bfcf45b738debffb78be35e23e11c8359b134bca",
+  "artifactSHA256": "3aa6f4f16239a14434eb56b448a01ea505e4764361c095366610cf4510a1fa12",
+  "zipCRC": "PASS",
+  "expectedLogicalScriptEngineUnits": 55,
+  "expectedLogFiles": 37,
+  "terminalJobSuccessIndependentlyAttested": true,
+  "witnessPassed": 55,
+  "rows": [
+    {
+      "script": "tests/browser-live-acceptance.mjs",
+      "engine": "chromium",
+      "log": "production-core.log",
+      "witnesses": [
+        "complete core marker",
+        "core SHA",
+        "loopback origin",
+        "core terminal PASS/no errors",
+        "cache identity",
+        "unique nonempty assets",
+        "each reported served asset matches exact Git object",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-loading-pwa.mjs",
+      "engine": "chromium",
+      "log": "production-loading-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-dialog-native-navigation.mjs",
+      "engine": "chromium",
+      "log": "production-dialog-native-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-restore-deposits.mjs",
+      "engine": "chromium",
+      "log": "production-restore-deposits-chromium.log",
+      "witnesses": [
+        "FLH04ConcurrentImport",
+        "FLH04ReturnToOriginal",
+        "postcommit complete",
+        "postcommit vault-read-abort",
+        "postcommit portfolio-read-abort",
+        "postcommit kill",
+        "SIGKILL before-save",
+        "SIGKILL save-complete",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-ui-alltag10.mjs",
+      "engine": "chromium",
+      "log": "production-ui-alltag10-chromium.log",
+      "witnesses": [
+        "long-press lists + Chromium touch",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-ui-textscale.mjs",
+      "engine": "chromium",
+      "log": "production-ui-textscale-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-price-csv-tools.mjs",
+      "engine": "chromium",
+      "log": "production-price-csv-tools-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-cash-account-ux.mjs",
+      "engine": "chromium",
+      "log": "production-cash-ux-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-etf-source-recovery.mjs",
+      "engine": "chromium",
+      "log": "production-etf-source-chromium.log",
+      "witnesses": [
+        "{e}: retired provider physical .* PASS",
+        "{e}: ALPHA-266 .* PASS",
+        "{e}: MARKETSTACK \\+ SECRET INPUTS: .* PASS",
+        "K2 {e} assertions PASS",
+        "FX age {e}: \\d+ native refresh/reopen cases PASS",
+        "{e}: booking FX .* PASS",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-recovery-backup-limits.mjs",
+      "engine": "chromium",
+      "log": "production-recovery-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-fin-e2e.mjs",
+      "engine": "chromium",
+      "log": "production-fin-e2e-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-unified-bitcoin.mjs",
+      "engine": "chromium",
+      "log": "production-uh02-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-kraken-import.mjs",
+      "engine": "chromium",
+      "log": "production-uh03-kraken-chromium.log",
+      "witnesses": [
+        "Kraken link-bridge",
+        "Kraken solana-bridge",
+        "Kraken ethereum-bridge",
+        "Kraken bitcoin-bridge",
+        "Kraken distinct-fee",
+        "Kraken cross-reference",
+        "Kraken same-asset-fee",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-bitpanda-import.mjs",
+      "engine": "chromium",
+      "log": "production-uh03-bitpanda-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-flatex-net-settlement.mjs",
+      "engine": "chromium",
+      "log": "production-flatex-net-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-pchain-evidence.mjs",
+      "engine": "chromium",
+      "log": "production-pchain-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-sonic-staking-evidence.mjs",
+      "engine": "chromium",
+      "log": "production-sonic-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-ui-quality.mjs",
+      "engine": "chromium",
+      "log": "production-ui-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "complete import ./browser-navigation-installation.mjs",
+        "complete import ./browser-header-status.mjs",
+        "complete import ./browser-missing-position-value.mjs",
+        "complete import ./browser-chart-tooltip.mjs",
+        "complete import ./browser-blocked-reasons.mjs",
+        "complete import ./browser-ui-small-rests.mjs",
+        "complete import ./browser-ui-audit-controls.mjs",
+        "complete import ./browser-history-followup.mjs",
+        "complete import ./browser-reference-management.mjs",
+        "complete import ./browser-kraken-ledger.mjs",
+        "complete import ./browser-bitpanda-evidence.mjs",
+        "complete import ./browser-bitpanda-preview.mjs",
+        "complete import ./browser-flatex-native.mjs",
+        "complete import ./browser-flatex-native-ui.mjs",
+        "complete import ./browser-flatex-order-links.mjs",
+        "complete import ./browser-flatex-native-identity.mjs",
+        "complete import ./browser-flatex-native-binding.mjs",
+        "complete import ./browser-flatex-native-amounts.mjs",
+        "complete import ./browser-flatex-native-projection.mjs",
+        "complete import ./browser-flatex-native-simulation-ui.mjs",
+        "complete import ./browser-flatex-native-commit.mjs",
+        "complete import ./browser-cosmos-reward.mjs",
+        "complete import ./browser-fractional-settlement.mjs",
+        "complete import ./browser-near-native-precision.mjs",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-transfer-states.mjs",
+      "engine": "chromium",
+      "log": "production-transfers-chromium.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-unified-bitcoin.mjs",
+      "engine": "firefox",
+      "log": "production-uh02-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-unified-bitcoin.mjs",
+      "engine": "webkit",
+      "log": "production-uh02-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-kraken-import.mjs",
+      "engine": "firefox",
+      "log": "production-uh03-kraken-cross.log",
+      "witnesses": [
+        "Kraken link-bridge",
+        "Kraken solana-bridge",
+        "Kraken ethereum-bridge",
+        "Kraken bitcoin-bridge",
+        "Kraken distinct-fee",
+        "Kraken cross-reference",
+        "Kraken same-asset-fee",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-kraken-import.mjs",
+      "engine": "webkit",
+      "log": "production-uh03-kraken-cross.log",
+      "witnesses": [
+        "Kraken link-bridge",
+        "Kraken solana-bridge",
+        "Kraken ethereum-bridge",
+        "Kraken bitcoin-bridge",
+        "Kraken distinct-fee",
+        "Kraken cross-reference",
+        "Kraken same-asset-fee",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-bitpanda-import.mjs",
+      "engine": "firefox",
+      "log": "production-uh03-bitpanda-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-bitpanda-import.mjs",
+      "engine": "webkit",
+      "log": "production-uh03-bitpanda-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-flatex-net-settlement.mjs",
+      "engine": "firefox",
+      "log": "production-flatex-net-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-flatex-net-settlement.mjs",
+      "engine": "webkit",
+      "log": "production-flatex-net-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-loading-pwa.mjs",
+      "engine": "firefox",
+      "log": "production-loading-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-loading-pwa.mjs",
+      "engine": "webkit",
+      "log": "production-loading-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-dialog-native-navigation.mjs",
+      "engine": "firefox",
+      "log": "production-dialog-native-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-dialog-native-navigation.mjs",
+      "engine": "webkit",
+      "log": "production-dialog-native-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-restore-deposits.mjs",
+      "engine": "firefox",
+      "log": "production-restore-deposits-cross.log",
+      "witnesses": [
+        "FLH04ConcurrentImport",
+        "FLH04ReturnToOriginal",
+        "postcommit complete",
+        "postcommit vault-read-abort",
+        "postcommit portfolio-read-abort",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-restore-deposits.mjs",
+      "engine": "webkit",
+      "log": "production-restore-deposits-cross.log",
+      "witnesses": [
+        "FLH04ConcurrentImport",
+        "FLH04ReturnToOriginal",
+        "postcommit complete",
+        "postcommit vault-read-abort",
+        "postcommit portfolio-read-abort",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-ui-alltag10.mjs",
+      "engine": "firefox",
+      "log": "production-ui-alltag10-cross.log",
+      "witnesses": [
+        "long-press lists + Chromium touch",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-ui-alltag10.mjs",
+      "engine": "webkit",
+      "log": "production-ui-alltag10-cross.log",
+      "witnesses": [
+        "long-press lists + Chromium touch",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-ui-textscale.mjs",
+      "engine": "firefox",
+      "log": "production-ui-textscale-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-ui-textscale.mjs",
+      "engine": "webkit",
+      "log": "production-ui-textscale-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-price-csv-tools.mjs",
+      "engine": "firefox",
+      "log": "production-price-csv-tools-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-price-csv-tools.mjs",
+      "engine": "webkit",
+      "log": "production-price-csv-tools-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-pchain-evidence.mjs",
+      "engine": "firefox",
+      "log": "production-pchain-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-pchain-evidence.mjs",
+      "engine": "webkit",
+      "log": "production-pchain-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-sonic-staking-evidence.mjs",
+      "engine": "firefox",
+      "log": "production-sonic-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-sonic-staking-evidence.mjs",
+      "engine": "webkit",
+      "log": "production-sonic-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-cash-account-ux.mjs",
+      "engine": "firefox",
+      "log": "production-cash-ux-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-cash-account-ux.mjs",
+      "engine": "webkit",
+      "log": "production-cash-ux-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-etf-source-recovery.mjs",
+      "engine": "firefox",
+      "log": "production-etf-source-cross.log",
+      "witnesses": [
+        "{e}: retired provider physical .* PASS",
+        "{e}: ALPHA-266 .* PASS",
+        "{e}: MARKETSTACK \\+ SECRET INPUTS: .* PASS",
+        "K2 {e} assertions PASS",
+        "FX age {e}: \\d+ native refresh/reopen cases PASS",
+        "{e}: booking FX .* PASS",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-etf-source-recovery.mjs",
+      "engine": "webkit",
+      "log": "production-etf-source-cross.log",
+      "witnesses": [
+        "{e}: retired provider physical .* PASS",
+        "{e}: ALPHA-266 .* PASS",
+        "{e}: MARKETSTACK \\+ SECRET INPUTS: .* PASS",
+        "K2 {e} assertions PASS",
+        "FX age {e}: \\d+ native refresh/reopen cases PASS",
+        "{e}: booking FX .* PASS",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-ui-quality.mjs",
+      "engine": "firefox",
+      "log": "production-ui-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "complete import ./browser-navigation-installation.mjs",
+        "complete import ./browser-header-status.mjs",
+        "complete import ./browser-missing-position-value.mjs",
+        "complete import ./browser-chart-tooltip.mjs",
+        "complete import ./browser-blocked-reasons.mjs",
+        "complete import ./browser-ui-small-rests.mjs",
+        "complete import ./browser-ui-audit-controls.mjs",
+        "complete import ./browser-history-followup.mjs",
+        "complete import ./browser-reference-management.mjs",
+        "complete import ./browser-kraken-ledger.mjs",
+        "complete import ./browser-bitpanda-evidence.mjs",
+        "complete import ./browser-bitpanda-preview.mjs",
+        "complete import ./browser-flatex-native.mjs",
+        "complete import ./browser-flatex-native-ui.mjs",
+        "complete import ./browser-flatex-order-links.mjs",
+        "complete import ./browser-flatex-native-identity.mjs",
+        "complete import ./browser-flatex-native-binding.mjs",
+        "complete import ./browser-flatex-native-amounts.mjs",
+        "complete import ./browser-flatex-native-projection.mjs",
+        "complete import ./browser-flatex-native-simulation-ui.mjs",
+        "complete import ./browser-flatex-native-commit.mjs",
+        "complete import ./browser-cosmos-reward.mjs",
+        "complete import ./browser-fractional-settlement.mjs",
+        "complete import ./browser-near-native-precision.mjs",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-ui-quality.mjs",
+      "engine": "webkit",
+      "log": "production-ui-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "complete import ./browser-navigation-installation.mjs",
+        "complete import ./browser-header-status.mjs",
+        "complete import ./browser-missing-position-value.mjs",
+        "complete import ./browser-chart-tooltip.mjs",
+        "complete import ./browser-blocked-reasons.mjs",
+        "complete import ./browser-ui-small-rests.mjs",
+        "complete import ./browser-ui-audit-controls.mjs",
+        "complete import ./browser-history-followup.mjs",
+        "complete import ./browser-reference-management.mjs",
+        "complete import ./browser-kraken-ledger.mjs",
+        "complete import ./browser-bitpanda-evidence.mjs",
+        "complete import ./browser-bitpanda-preview.mjs",
+        "complete import ./browser-flatex-native.mjs",
+        "complete import ./browser-flatex-native-ui.mjs",
+        "complete import ./browser-flatex-order-links.mjs",
+        "complete import ./browser-flatex-native-identity.mjs",
+        "complete import ./browser-flatex-native-binding.mjs",
+        "complete import ./browser-flatex-native-amounts.mjs",
+        "complete import ./browser-flatex-native-projection.mjs",
+        "complete import ./browser-flatex-native-simulation-ui.mjs",
+        "complete import ./browser-flatex-native-commit.mjs",
+        "complete import ./browser-cosmos-reward.mjs",
+        "complete import ./browser-fractional-settlement.mjs",
+        "complete import ./browser-near-native-precision.mjs",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-recovery-backup-limits.mjs",
+      "engine": "firefox",
+      "log": "production-recovery-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-recovery-backup-limits.mjs",
+      "engine": "webkit",
+      "log": "production-recovery-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-fin-e2e.mjs",
+      "engine": "firefox",
+      "log": "production-fin-e2e-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-fin-e2e.mjs",
+      "engine": "webkit",
+      "log": "production-fin-e2e-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-transfer-states.mjs",
+      "engine": "firefox",
+      "log": "production-transfers-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    },
+    {
+      "script": "tests/browser-transfer-states.mjs",
+      "engine": "webkit",
+      "log": "production-transfers-cross.log",
+      "witnesses": [
+        "script terminal marker",
+        "no uncaught terminal error"
+      ],
+      "missing": [],
+      "passed": true
+    }
+  ],
+  "packageEvidenceComplete": true
+}

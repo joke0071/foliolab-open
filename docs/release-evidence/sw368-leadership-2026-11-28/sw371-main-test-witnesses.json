@@ -1,0 +1,14 @@
+{
+  "commit": "bfcf45b738debffb78be35e23e11c8359b134bca",
+  "run": 46200903445,
+  "job": 141152704826,
+  "conclusion": "success",
+  "witnesses": [
+    "2026-11-28T23:18:50.1983973Z # tests 1549",
+    "2026-11-28T23:18:50.1984104Z # pass 1549",
+    "2026-11-28T23:18:50.1984162Z # fail 0",
+    "2026-11-28T23:18:50.1984303Z # skipped 0",
+    "2026-11-28T23:29:05.7623703Z RESPONSIVE ACTIONS: empty booking labels, populated mobile squares, one row desktop, icon accessibility, unchanged actions and canonical record, 320\u20131440px PASS"
+  ],
+  "scope": "Selected original job-log witnesses, synthetic runner integration only."
+}

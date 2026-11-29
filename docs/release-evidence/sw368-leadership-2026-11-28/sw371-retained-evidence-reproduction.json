@@ -1,0 +1,8 @@
+{
+  "scope": "Pure artifact re-evaluation, no product/browser tests repeated. Reconstructed ZIP is NOT original provider ZIP.",
+  "originalZIP": "3aa6f4f16239a14434eb56b448a01ea505e4764361c095366610cf4510a1fa12",
+  "reconstructedZIP": "e45737337763de08197ee42f356e9e8b71b4284990571c49cced07e41a43d5b8",
+  "rowsIdenticalToOriginal55SuiteVerification": true,
+  "witnessPassed": 55,
+  "rawNetworkResponsesRetained": false
+}

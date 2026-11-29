@@ -2518,9 +2518,23 @@
         "deploymentStatus": "success",
         "deploymentCheckRun": 141152689357,
         "mainRun": 46200903445,
-        "mainRunStatus": "in_progress",
+        "mainRunStatus": "completed",
         "mergeTreeMatchesTestedPR": true,
-        "packageScope": "Runner release package; authenticated production app unobserved"
+        "packageScope": "Runner release package; authenticated production app unobserved",
+        "mainRunConclusion": "success",
+        "releasePackageJob": 141156501619,
+        "releasePackageConclusion": "success",
+        "releasePackageArtifact": 15287033717,
+        "releasePackageSHA256": "3aa6f4f16239a14434eb56b448a01ea505e4764361c095366610cf4510a1fa12",
+        "releasePackageLogicalSuites": 55,
+        "releasePackageEngines": [
+          "chromium",
+          "firefox",
+          "webkit"
+        ],
+        "releasePackagePersistentEvidence": "docs/release-evidence/sw368-leadership-2026-11-28/sw371-package-evidence/manifest.json",
+        "independentOriginalLogReview": "docs/release-evidence/sw368-leadership-2026-11-28/sw371-main-original-log-review.json",
+        "publicCoreProjection": "Complete assetResponses field removed; remaining JSON exactly identical,55 original suite witnesses reproduced."
       },
       "candidate": {
         "pr": 464,
@@ -2587,7 +2601,9 @@
         "postDeploymentBoundaryEvidence": "docs/release-evidence/sw368-leadership-2026-11-28/sw371-postdeploy-boundary.json",
         "postDeploymentNormalBrowser": "Cloudflare Access email PIN",
         "localHTTPStatus": 403,
-        "localHTTPNotAcceptedAsApplicationEvidence": true
+        "localHTTPNotAcceptedAsApplicationEvidence": true,
+        "regularLoginCapabilityEvidence": "docs/release-evidence/sw368-leadership-2026-11-28/sw371-regular-login-capability.json",
+        "regularLoginDecision": "Existing mailbox identity available; no matching prior Access login found. Supported secure PIN method needs interactive user input, so stopped under no-interaction constraint without requesting or handling credentials."
       },
       "drive": {
         "head": "84ef0b3746d48f24a7b130ecce80c6409f579463",
@@ -2693,7 +2709,8 @@
           "packageScope": "Runner release package; authenticated production app unobserved",
           "mainRunConclusion": "success"
         }
-      ]
+      ],
+      "finalReleaseVerificationAtVienna": "2026-11-29T01:14:32.171170+01:00"
     }
   }
 }

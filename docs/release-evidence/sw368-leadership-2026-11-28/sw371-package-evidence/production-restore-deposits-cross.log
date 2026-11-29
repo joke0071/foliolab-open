@@ -1,0 +1,10 @@
+{"kind":"FLH04ConcurrentImport","status":"PASS","engine":"firefox","revision":3,"balance":"17.25","rejectedRestore":true,"targetExportVerified":true}
+{"kind":"FLH04PostCommitDeposit","status":"PASS","engine":"firefox","end":"complete","cRevision":5,"amount":"6.35","balance":"16.35","bookedRevision":6,"reopenedRevision":6,"returnedBRevision":7,"journalEntries":1,"confirmedSessions":1}
+{"kind":"FLH04PostCommitDeposit","status":"PASS","engine":"firefox","end":"vault-read-abort","cRevision":8,"amount":"3.45","balance":"13.45","bookedRevision":9,"reopenedRevision":9,"returnedBRevision":10,"journalEntries":1,"confirmedSessions":1}
+{"kind":"FLH04PostCommitDeposit","status":"PASS","engine":"firefox","end":"portfolio-read-abort","cRevision":11,"amount":"5.85","balance":"15.85","bookedRevision":12,"reopenedRevision":12,"returnedBRevision":13,"journalEntries":1,"confirmedSessions":1}
+{"kind":"FLH04ReturnToOriginal","status":"PASS","engine":"firefox","restoredRevision":13,"bookedRevision":14,"balance":"14.75","journalEntries":1,"confirmedSessions":1}
+{"kind":"FLH04ConcurrentImport","status":"PASS","engine":"webkit","revision":3,"balance":"17.25","rejectedRestore":true,"targetExportVerified":true}
+{"kind":"FLH04PostCommitDeposit","status":"PASS","engine":"webkit","end":"complete","cRevision":5,"amount":"6.35","balance":"16.35","bookedRevision":6,"reopenedRevision":6,"returnedBRevision":7,"journalEntries":1,"confirmedSessions":1}
+{"kind":"FLH04PostCommitDeposit","status":"PASS","engine":"webkit","end":"vault-read-abort","cRevision":8,"amount":"3.45","balance":"13.45","bookedRevision":9,"reopenedRevision":9,"returnedBRevision":10,"journalEntries":1,"confirmedSessions":1}
+{"kind":"FLH04PostCommitDeposit","status":"PASS","engine":"webkit","end":"portfolio-read-abort","cRevision":11,"amount":"5.85","balance":"15.85","bookedRevision":12,"reopenedRevision":12,"returnedBRevision":13,"journalEntries":1,"confirmedSessions":1}
+{"kind":"FLH04ReturnToOriginal","status":"PASS","engine":"webkit","restoredRevision":13,"bookedRevision":14,"balance":"14.75","journalEntries":1,"confirmedSessions":1}

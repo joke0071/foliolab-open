@@ -1,0 +1,15 @@
+{
+  "observedAtVienna": "2026-11-29T01:06:13.119216+01:00",
+  "method": "Existing connected mailbox identity and bounded project-Access search plus actual browser authentication capability.",
+  "connectedMailboxIdentityAvailable": true,
+  "projectSpecificSearches": 2,
+  "deploymentNoticesFound": 2,
+  "matchingAccessLoginRecordFound": false,
+  "existingBrowserTabRetained": false,
+  "newBrowserPage": "Cloudflare Access email-PIN form",
+  "authenticatedAppObserved": false,
+  "secureAuthenticationBoundary": "Available supported sign-in requires interactive secure user credential entry; user requested execution without credentials or interaction. No credential request, OTP retrieval, credential entry or Access policy change performed.",
+  "privateDataPublished": false,
+  "decision": "Stop this regular-login candidate; not an authenticated production acceptance.",
+  "resumeTrigger": "Existing authorized signed-in browser context or a supported noninteractive authorized sign-in path."
+}

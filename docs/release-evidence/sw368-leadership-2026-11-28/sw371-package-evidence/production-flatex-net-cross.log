@@ -1,0 +1,152 @@
+BROWSER_GATE_START flatex-net-settlement
+firefox: NATIVE FLATEX NET ECONOMICS PASS
+webkit: NATIVE FLATEX NET ECONOMICS PASS
+BROWSER_GATE_START flatex-funding
+firefox: initial navigation
+firefox: app ready
+firefox: SW ready
+firefox: opening shared UI
+firefox: shared simulation ready
+firefox: initial navigation
+firefox: app ready
+firefox: SW ready
+firefox: opening shared UI
+firefox: shared simulation ready
+firefox: initial navigation
+firefox: app ready
+firefox: SW ready
+firefox: opening shared UI
+firefox: shared simulation ready
+webkit: initial navigation
+webkit: app ready
+webkit: SW ready
+webkit: opening shared UI
+webkit: shared simulation ready
+webkit: initial navigation
+webkit: app ready
+webkit: SW ready
+webkit: opening shared UI
+webkit: shared simulation ready
+webkit: initial navigation
+webkit: app ready
+webkit: SW ready
+webkit: opening shared UI
+webkit: shared simulation ready
+BROWSER_GATE_START two-fill
+firefox: initial navigation
+firefox: app ready
+firefox: SW ready
+firefox: opening shared UI
+firefox: shared simulation ready
+webkit: initial navigation
+webkit: app ready
+webkit: SW ready
+webkit: opening shared UI
+webkit: shared simulation ready
+BROWSER_GATE_START three-fill
+firefox: initial navigation
+firefox: app ready
+firefox: SW ready
+firefox: checking ten Decimal cases against actual IDB
+firefox: opening shared UI
+firefox: shared simulation ready
+firefox: initial navigation
+firefox: app ready
+firefox: SW ready
+firefox: checking ten Decimal cases against actual IDB
+firefox: opening shared UI
+firefox: shared simulation ready
+webkit: initial navigation
+webkit: app ready
+webkit: SW ready
+webkit: checking ten Decimal cases against actual IDB
+webkit: opening shared UI
+webkit: shared simulation ready
+webkit: initial navigation
+webkit: app ready
+webkit: SW ready
+webkit: checking ten Decimal cases against actual IDB
+webkit: opening shared UI
+webkit: shared simulation ready
+BROWSER_GATE_START flatex-net-augmentation
+firefox single: NATIVE FLATEX CASH AUGMENTATION PASS
+firefox batch: NATIVE FLATEX CASH AUGMENTATION PASS
+webkit single: NATIVE FLATEX CASH AUGMENTATION PASS
+webkit batch: NATIVE FLATEX CASH AUGMENTATION PASS
+BROWSER_GATE_START flatex-context
+firefox: NATIVE FLATEX NET ECONOMICS PASS
+webkit: NATIVE FLATEX NET ECONOMICS PASS
+BROWSER_GATE_START flatex-net-backfill
+firefox: NET BACKFILL SOURCE ORDER UI PASS
+webkit: NET BACKFILL SOURCE ORDER UI PASS
+BROWSER_GATE_START flatex-net-selection
+firefox: LARGE NET SELECTION PASS
+webkit: LARGE NET SELECTION PASS
+BROWSER_GATE_START shared-import
+firefox: initial navigation
+firefox: app ready
+firefox: SW ready
+firefox: opening shared UI
+firefox: shared simulation ready
+webkit: initial navigation
+webkit: app ready
+webkit: SW ready
+webkit: opening shared UI
+webkit: shared simulation ready
+BROWSER_GATE_START kraken-allocation
+firefox: initial navigation
+firefox: app ready
+firefox: SW ready
+firefox: opening shared UI
+firefox: shared simulation ready
+webkit: initial navigation
+webkit: app ready
+webkit: SW ready
+webkit: opening shared UI
+webkit: shared simulation ready
+BROWSER_GATE_START kraken-fiat-binding
+KRAKEN_FIAT_BINDING_PASS firefox
+KRAKEN_FIAT_BINDING_PASS webkit
+BROWSER_GATE_START unknown-fx
+FX_STAGE firefox initial
+FX_STAGE firefox reload
+FX_STAGE firefox unknown-reference
+FX_STAGE firefox rollback
+FX_STAGE firefox quota
+FX_STAGE firefox post-put
+FX_STAGE firefox cas
+FX_STAGE firefox offline
+FX_STAGE firefox axe
+FX_STAGE firefox encrypt
+FX_STAGE firefox fresh-restore
+UNKNOWN_FX_PASS firefox
+FX_STAGE webkit initial
+FX_STAGE webkit reload
+FX_STAGE webkit unknown-reference
+FX_STAGE webkit rollback
+FX_STAGE webkit quota
+FX_STAGE webkit post-put
+FX_STAGE webkit cas
+FX_STAGE webkit offline
+FX_STAGE webkit axe
+FX_STAGE webkit encrypt
+FX_STAGE webkit fresh-restore
+UNKNOWN_FX_PASS webkit
+BROWSER_GATE_START kraken-usd-principal
+USD_STAGE firefox initial
+USD_STAGE firefox rollback
+USD_STAGE firefox offline-replay
+USD_STAGE firefox encrypted-restore
+USD_STAGE firefox real-second-tab-CAS
+USD_STAGE firefox documentary-withdrawal
+KRAKEN_USD_PRINCIPAL_PASS firefox
+USD_STAGE webkit initial
+USD_STAGE webkit rollback
+USD_STAGE webkit offline-replay
+USD_STAGE webkit encrypted-restore
+USD_STAGE webkit real-second-tab-CAS
+USD_STAGE webkit documentary-withdrawal
+KRAKEN_USD_PRINCIPAL_PASS webkit
+BROWSER_GATE_START flatex-reconciliation
+firefox: dated reconciliation full UI PASS
+webkit: dated reconciliation full UI PASS

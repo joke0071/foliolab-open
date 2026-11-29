@@ -1,0 +1,4 @@
+chromium: provider native reload reject/accept, unchanged IDB, local Escape reject/accept/focus, six-width full Axe PASS
+chromium: wizard native reload reject/accept, unchanged IDB, local Escape reject/accept/focus, six-width full Axe PASS
+chromium: CSV preview native reload reject/accept, unchanged IDB, local Escape reject/accept/focus, six-width full Axe PASS
+chromium: bounded D/P2 PASS; no cross-origin warning guarantee asserted

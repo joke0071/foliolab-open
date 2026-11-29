@@ -1,0 +1,938 @@
+{
+  "sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+  "cache": "foliolab-open-v371",
+  "base": "http://127.0.0.1:4173/",
+  "startedAt": "2026-11-28T23:33:11.823Z",
+  "proxyCertificateException": false,
+  "assetHashes": [
+    {
+      "path": "./src/section-views.js",
+      "sha256": "e97d83f96db15d78677f6b5b9ca08fd8ae8fe0903e8b11f2bcb4be704de23230"
+    },
+    {
+      "path": "./src/portfolio-projection.js",
+      "sha256": "ae6c33098b8ff51a6ff2bb0a991d4c8c84a0bd1473331abec57aa76d6167d20e"
+    },
+    {
+      "path": "./src/tab-summaries.js",
+      "sha256": "0c2ee44ed55d5f5cc41905392b572323c596cd7ed0b1538f6975a5191fe58deb"
+    },
+    {
+      "path": "./src/fonts/roboto-latin-variable.woff2",
+      "sha256": "20b535fa80c8189e3b87d1803038389960203a886d502bc2ef1857affc2f38d2"
+    },
+    {
+      "path": "./src/fonts/OFL-Roboto.txt",
+      "sha256": "84044c09058803d87a241bd28abb4ce30a433d7db9c27a04da3efad6a0ca539c"
+    },
+    {
+      "path": "./src/portfolio-projection-ui.js",
+      "sha256": "c45a9e063e91e0c7e1783c0cd2452ff50e4843ea60ed989cb6f5cd51de6b8083"
+    },
+    {
+      "path": "./src/wallet-identity.js",
+      "sha256": "12f327f8ca13240aa8b58dcf08603eec549f2895a4f3293daf4679f2ce5a5982"
+    },
+    {
+      "path": "./src/install-hint-preference.js",
+      "sha256": "9bc1a810c7e5d6679af302f7a9c73f32ea5322438c380b36db57fe6f41cf7b86"
+    },
+    {
+      "path": "./src/flatex-net-reconciliation.js",
+      "sha256": "1fbc1203716c4498122ebbd0c917b434faa469083eee58576f804d425fe28c32"
+    },
+    {
+      "path": "./src/shared-import.js",
+      "sha256": "8c632c85c70d547f5c4a67f708d38e49dcf1c1723e8678e1383af38c821fd1a8"
+    },
+    {
+      "path": "./src/kraken-link-bridge.js",
+      "sha256": "6e15a9f665549cc3f7516a9041036fc16cee7be36cd9b1fddff35b57e73bd649"
+    },
+    {
+      "path": "./src/shared-flatex-reconciliation-ui.js",
+      "sha256": "93dfd7d6e91ea018eafe737a3148048c3a0a3bfcce8e4fd6609d8bca06711a28"
+    },
+    {
+      "path": "./src/shared-import-ui.js",
+      "sha256": "a61c4b1700750bf3d38b8df7b7580b072c749409dcaa012b1397ab1b63e13d67"
+    },
+    {
+      "path": "./src/shared-flatex-ui.js",
+      "sha256": "6483aa9d6c795a32ee9a65a62841f188d3409fd2f37806c1a6b6b846be9de3ed"
+    },
+    {
+      "path": "./src/link-explorer-evidence.js",
+      "sha256": "4e85163574dc115233eb6ff346ab29c548a0bd7e2c9688170fb0e03071dabe84"
+    },
+    {
+      "path": "./",
+      "sha256": "b0e9af12093aeb602450b06ecdd52378d451f216d99e78bfd5753584f07f7292"
+    },
+    {
+      "path": "./src/app-entry.js",
+      "sha256": "cc0f90b929589fed65a881956fbcd3c51154168f59f85d936e17b830e5377664"
+    },
+    {
+      "path": "./src/flatex-net-settlement.js",
+      "sha256": "034bc1303000ee21c3563cb1c3eaac0f99459a521972d517744c32f30445bcf8"
+    },
+    {
+      "path": "./src/startup.js",
+      "sha256": "f2172461f73ddc1bf8f4011d5f6ad7f7413c56dcc42afb23fd3a04fa70490f2c"
+    },
+    {
+      "path": "./icons/flask-192.png",
+      "sha256": "8f2b20bec065831ad287d2f9e916bfc1a17bfabc8f9ae319f2cd90c709456c0d"
+    },
+    {
+      "path": "./icons/flask-512.png",
+      "sha256": "40016797a8bd96bab3117f8b3c1c812f5d6e52b80a7dca947d6fc3f17121ba8e"
+    },
+    {
+      "path": "./src/loading-ui.js",
+      "sha256": "125a67bcb0c5179cae3695c7fd2c86e2ebaf50af29984d84315c53e56a9d385e"
+    },
+    {
+      "path": "./icons/flask-maskable-512.png",
+      "sha256": "260546db720247e3943fda46de92f920a111ea9fd91593d361e34d75bf70fa08"
+    },
+    {
+      "path": "./src/unified-bitcoin.js",
+      "sha256": "5dacc73b199453fd0e15b9d2e3e73e67b1cbbcb4738ce26acc68721b8da18603"
+    },
+    {
+      "path": "./src/alpha-vantage.js",
+      "sha256": "8b626ae881195ee03d640bdd97212c56dcab369576fa2507a55b6db806c1a861"
+    },
+    {
+      "path": "./src/marketstack.js",
+      "sha256": "5e9250783561856f98bd915ac08f3961fabd7e968249b1cc14340caba3ef3456"
+    },
+    {
+      "path": "./src/retired-providers.js",
+      "sha256": "ddbd829cfc634ff52cf07716df3418c69db74e774fe9c62268bbd1188cb09279"
+    },
+    {
+      "path": "./src/header-status.js",
+      "sha256": "88a1c3dd4b36f384fb8af68ed142e04519101ebcd0dd906568a341e70425d14f"
+    },
+    {
+      "path": "./src/unified-bitcoin-ui.js",
+      "sha256": "8c27cfb3b723e1b1cb3f54c4cee62288adc91b64f536770a11823d2813251146"
+    },
+    {
+      "path": "./src/backup-limits.js",
+      "sha256": "75540390cc0478de26bf07a1763df3e8ec6629f91dc12af6e8fbe7a168b4dc3f"
+    },
+    {
+      "path": "./src/blocked-reasons-ui.js",
+      "sha256": "468c8bcc96a858ea73e751738a7b50770d1997b7f5d146e98d5b37c1ca5ede98"
+    },
+    {
+      "path": "./src/flatex-native-ui.js",
+      "sha256": "46f7470f9095c1d47c2d59bfeb9a172a2c5fff87e9ffca5ead0ca09005dc9c50"
+    },
+    {
+      "path": "./src/flatex-native.js",
+      "sha256": "3dbd088ea3c536c24e3970cf41168334e26e101b38a24ac83a54d21b35b75e4e"
+    },
+    {
+      "path": "./src/csv-records.js",
+      "sha256": "b1e734573e83462808feeca127abfd3f1f0301e3808783716eb37355a1a85921"
+    },
+    {
+      "path": "./src/bitpanda-preview.js",
+      "sha256": "be6dc214ff9213c95d8d968052f9c866a00dfc6263ce6f0b2323448f4c6c59d7"
+    },
+    {
+      "path": "./src/bitpanda-preview-ui.js",
+      "sha256": "e20610e90d38b47e647857bfb811efe01e8247be3819e99d7929a02ff2023b2d"
+    },
+    {
+      "path": "./src/bitpanda-import.js",
+      "sha256": "e1c75d4c65f1811270918709e1afd4f24518b61571ed95c2ad66114fd6ee6ad6"
+    },
+    {
+      "path": "./src/bitpanda-withdrawal-evidence.js",
+      "sha256": "e5e2feaf705ef42d3f61d4d6387deacaea1659a07f481b3b5427f4170f6da586"
+    },
+    {
+      "path": "./src/kraken-ledger.js",
+      "sha256": "a8136f8341a5d567d0ca94ac7df1a99504e0d7b8119a82b0c928d403e7413eb6"
+    },
+    {
+      "path": "./src/bitpanda-import-ui.js",
+      "sha256": "ea6d1af3a3449bf5fd1f2b79e21ba01f9ce436c19292ebf96df956d1d165a14d"
+    },
+    {
+      "path": "./src/kraken-ledger-ui.js",
+      "sha256": "8c9ab9f5b61aa5b321c1f6db0919cc0d3cf48a714e3b5c403aea2116cbbe370b"
+    },
+    {
+      "path": "./src/kraken-source-plan.js",
+      "sha256": "e9d037db1aebe992611d20762712b2f8ed7a5d0d0ab80b0e74e82a8e5f76c406"
+    },
+    {
+      "path": "./src/kraken-bitcoin-bridge.js",
+      "sha256": "79b6111ebd5811cc710e0126d98aec0466fc9dd2f9476bab5e81c33452299639"
+    },
+    {
+      "path": "./src/kraken-solana-bridge.js",
+      "sha256": "9f9fad97a41db69fbbc83dd9fe8e54d06b0fd326911ba766acd3c3eb9d45a45e"
+    },
+    {
+      "path": "./src/kraken-import.js",
+      "sha256": "6e3affc6bd841cfffe64090ab0272532ca3ae445e0575c839f055e55724d6f38"
+    },
+    {
+      "path": "./src/kraken-withdrawal-evidence.js",
+      "sha256": "30e123182d739039f38958537a534dd7d403c2f5acaf0c498c8be56ffd141be2"
+    },
+    {
+      "path": "./src/kraken-ethereum-bridge.js",
+      "sha256": "d5328824d40dc05e744a6c8c4879e6a9bed2d5834d8a765796d46e021006a3b1"
+    },
+    {
+      "path": "./src/kraken-import-ui.js",
+      "sha256": "53588cb1b35410f052b85189b0beec25bf09519a2eeb7a15eeacf39c959e4ea1"
+    },
+    {
+      "path": "./src/ledger-live.js",
+      "sha256": "043200cea18aff6eb4495dd88eaa0cd85e59b46ca5386cd862ca04abca28f2cc"
+    },
+    {
+      "path": "./src/pchain-identity.js",
+      "sha256": "f89b3a254e80303b9f4511f15ec2947dbfc260daef5dbdc344aa7469450ae460"
+    },
+    {
+      "path": "./src/reference-management.js",
+      "sha256": "53ef207b7549cf955e5aa6f012082f739260c76b5c8448b14157e0a3e8c5e8d1"
+    },
+    {
+      "path": "./src/ledger-live-ui.js",
+      "sha256": "5ac7f770006c2b1f92de4a5864a2bc32e407750754cca404914b410c0753426a"
+    },
+    {
+      "path": "./src/sonic-staking-evidence.js",
+      "sha256": "8e8dfe853287343a697a4e0112a997802df0b6c4ba1981950584fe31d986f91f"
+    },
+    {
+      "path": "./src/booking-management.js",
+      "sha256": "2430c847a181846925822426708bd9b077247d963c1024873c110732d53d7772"
+    },
+    {
+      "path": "./src/pchain-evidence.js",
+      "sha256": "383b9033dabc1a5380487042340d4f84b4bb5e57e6247c71c6db4361bd47c7f8"
+    },
+    {
+      "path": "./src/account-evidence.js",
+      "sha256": "6e528ccff93326fc268589789ee064916f8e3dd867c08edfba22ac66db4192b1"
+    },
+    {
+      "path": "./src/csv-batch.js",
+      "sha256": "deb17dd33931c138ffd12813929ff347458988204ca7de169caa5e182a5e40b9"
+    },
+    {
+      "path": "./src/history-evidence-cache.js",
+      "sha256": "5a2e4d3d2bc0c08947b3e726a4babfffba8a4e1cb4a4b9d666f62eb60708e64c"
+    },
+    {
+      "path": "./src/wealth-model-history.js",
+      "sha256": "d8b82a4644dc99d62395f165beafde75b3d00c7d6fac5b553b4b92ba6f57721c"
+    },
+    {
+      "path": "./src/history-display-estimates.js",
+      "sha256": "d83a9392a10b46af003b878dfa81e1e58f027edc5b4963cfc85be29e45cf8b04"
+    },
+    {
+      "path": "./src/historical-portfolio-value.js",
+      "sha256": "7cac4a2abb03ad911909220070900ef7143dcbebef3e65002602f338d26999ea"
+    },
+    {
+      "path": "./src/purchase-evidence-ui.js",
+      "sha256": "d167f4b7f06ebe22ff5763ef920244eacdff193b10c07bc4ebb63a96fb702eb0"
+    },
+    {
+      "path": "./src/historical-position-value.js",
+      "sha256": "605ed6ddea0d13c0f7bcaa221004e40f36fe90e62a63f1087d2013c84a53fd06"
+    },
+    {
+      "path": "./src/purchase-evidence.js",
+      "sha256": "8b02569d0df5561f01964fa014bd8ec7d6d01b863ca3281a52c6e52a4f7cdc43"
+    },
+    {
+      "path": "./src/interest-ui.js",
+      "sha256": "c2c985418c7beed158e2b198717cd50b064d87e0df3920106908eb125293bda7"
+    },
+    {
+      "path": "./src/interest-scenario.js",
+      "sha256": "9d0c6f9f852af7fa3b35324667db6f8cdac98f97e2710e9c2ca2c5fc426dca89"
+    },
+    {
+      "path": "./src/interest-account.js",
+      "sha256": "8718d1ab3befcb583ed83b8df579de3b3f7a52ecc0d8e0cc536197096bd4c66a"
+    },
+    {
+      "path": "./src/cash-reconciliation.js",
+      "sha256": "4a44ad4730dbb4e2d624b95675915111eb0535f28aa7ef73162c62ba162b45c4"
+    },
+    {
+      "path": "./src/cash-terms.js",
+      "sha256": "856f30d2460787e049abed7b61da28fec826ff22bd80a7d537d7fc6e3c2251b0"
+    },
+    {
+      "path": "./src/wallet-history-calculation.js",
+      "sha256": "81283566517daac6011ca4744f689c292ee017c7d2f1eff1c94832962f20d50b"
+    },
+    {
+      "path": "./src/cash-terms-ui.js",
+      "sha256": "d60565ac037fa2e8499f9095ec382ebaa85ee0de95b1887ab213eff7d416e22e"
+    },
+    {
+      "path": "./src/wallet-history-days-worker.js",
+      "sha256": "126784f8937c9891df3c424b9e136c8095231dd081e8ac388e4b981957969c93"
+    },
+    {
+      "path": "./src/wallet-history-valuation.js",
+      "sha256": "1a57f6f24e891ee92ca0f251b5768d249ff9475ce46fbe3c655e6a4bf55e8f9a"
+    },
+    {
+      "path": "./src/wallet-history-days.js",
+      "sha256": "1e3d375be1a23569becc91d9ceca26efd1130b92baf9fa0323d2bac76e1d36a3"
+    },
+    {
+      "path": "./src/solana-history.js",
+      "sha256": "ab57d5f731e05403256a559f7d8eb06e4912df793cfa8b69eeb369bc41b2b070"
+    },
+    {
+      "path": "./src/wallet-history-state.js",
+      "sha256": "b2174903c3e444fc47d58ce9d08ee5d2b57ff8088f9e6d4aea54756dba10daa7"
+    },
+    {
+      "path": "./src/wallet-history-ui.js",
+      "sha256": "7a1898471afee50d07aa39af7dc468fb5e9344bfa6d48d5702cc806fe9e23b98"
+    },
+    {
+      "path": "./src/bitcoin-history.js",
+      "sha256": "39a91ec27baf8fb830317252d243292a5d5cff2719aaf2a16678d06d52b601a8"
+    },
+    {
+      "path": "./src/cosmos-reward-evidence.js",
+      "sha256": "03c8328308a052761566908866de1f29b67dda5f3bd2fe133f2776d0abe66ae7"
+    },
+    {
+      "path": "./src/ethereum-history.js",
+      "sha256": "3754596aa799cdba4ec298489b325440d36ec8724fc22c83360034436d736ed4"
+    },
+    {
+      "path": "./src/wallet-history-core.js",
+      "sha256": "d77ec1a31087bf2f86e16d248288291fdfb0f06b0aeaa11b4ba5845a3bc09090"
+    },
+    {
+      "path": "./src/import-identity.js",
+      "sha256": "0962283cafb567d3cfd074987e8d3c7f43b50f62b831a29dbe7fd50f4596718a"
+    },
+    {
+      "path": "./index.html",
+      "sha256": "b0e9af12093aeb602450b06ecdd52378d451f216d99e78bfd5753584f07f7292"
+    },
+    {
+      "path": "./src/credential-visibility.js",
+      "sha256": "4a683444a5d98637ad4f2f6a6f42c585b6ce37b2a811577bacbaf0e2b5bc7f9e"
+    },
+    {
+      "path": "./src/economic-form-ui.js",
+      "sha256": "ed650c2994b8cbc059fe1fbda65db14970de426fc39f82d4444033f94e2ba200"
+    },
+    {
+      "path": "./styles.css",
+      "sha256": "135fb0f59200cb14cb433343a4c4d0b6ec6709562eb7ef11607fb72eb89f41ac"
+    },
+    {
+      "path": "./src/dialog-discard.js",
+      "sha256": "93b27c27d969644485f2e17883af127a6dcab44d016b02104565ae5b5296da0e"
+    },
+    {
+      "path": "./src/drive-backup.js",
+      "sha256": "4a0a11f9aff6ac79e9760c32e1e0a2d28d471bdf56c44dd3f53a1187c47bdb96"
+    },
+    {
+      "path": "./src/app.js",
+      "sha256": "4047f0b922e80ba3fb21ef59504d1c30c3f6603308e8802404d48ee1e40e03ba"
+    },
+    {
+      "path": "./src/backup-vault.js",
+      "sha256": "a8dd6fbd3e93762d9cf55e27c25706723ebec683cd7a482358d531f4b304c6f4"
+    },
+    {
+      "path": "./src/complete-backup.js",
+      "sha256": "fbb7ed6910a0d4ad5a737bd4a64a77df69098cadebb3b088beb79101b02e19d5"
+    },
+    {
+      "path": "./src/portfolio-edit-actions.js",
+      "sha256": "8984fa71d3925b0ddcb21ce98de49d57dafb0df4421ae2209ade5360e8995b04"
+    },
+    {
+      "path": "./src/account-opening.js",
+      "sha256": "9afba4457eeca96c1d3502828668308e2da9a76528e5e1a3da53352ea738f62b"
+    },
+    {
+      "path": "./src/coin-identity.js",
+      "sha256": "ad6428598a8f6ff54ac52abfa2e8f5646f01df93972c8c92478b48dcdf8d2f26"
+    },
+    {
+      "path": "./src/position-selection.js",
+      "sha256": "66dc6b4570a938ab783f2270a4f171a18849dcbf4228240d6a831f655fadb38d"
+    },
+    {
+      "path": "./src/position-search.js",
+      "sha256": "d305e4524c41f9f836fcf478c4fd7717c80d0cb395ee81f19a690eb5794f8a98"
+    },
+    {
+      "path": "./src/asset-wizard-core.js",
+      "sha256": "bf1d294050ce1916149d729f5b8fd5736fde27a1eeeb1e202b2389fdf36d5c2c"
+    },
+    {
+      "path": "./src/asset-wizard.js",
+      "sha256": "cbdb523589b67a1e70fc2d2c481b5d17df78f404635ed65f2c3e799b0e1f16b6"
+    },
+    {
+      "path": "./src/public-instruments-client.js",
+      "sha256": "1a25848c84e111718163a07bba454d6cc95379af49473b051819d1c58d473589"
+    },
+    {
+      "path": "./src/refresh-ui.js",
+      "sha256": "3d643bc12585d2e362b6f59161313fe884c3aaadbba12af66a25addcbdeacb0a"
+    },
+    {
+      "path": "./src/market-diagnostics.js",
+      "sha256": "162ac28ed7cee831a263efc6aceb53de5bc372e532b917e0fd86f2ad2c23dff7"
+    },
+    {
+      "path": "./src/refresh-frequency.js",
+      "sha256": "aed7f2d99842a1f6b90d5924745dc8931b8db3b73b6031a1d7d9dc496898ef29"
+    },
+    {
+      "path": "./src/quote-quality.js",
+      "sha256": "c6858e5ccdd9d5af43708c543c3dc3cbb2f96bcd8ea9ad55ad4bf37ea6144afb"
+    },
+    {
+      "path": "./src/eodhd-transport.js",
+      "sha256": "430dbc5205519879ab2bd45132e219e34667bd6f1eefd1a839866d0374573b82"
+    },
+    {
+      "path": "./src/position-history.js",
+      "sha256": "255f24920f6a36f93cabf40846806c4a24f201b9b1cc00ff4c22058390240562"
+    },
+    {
+      "path": "./src/dashboard-ui.js",
+      "sha256": "c506aaa7fe273ee1947dfcec6066b5af1b22dd7e0d30cf63c1907e814b94add3"
+    },
+    {
+      "path": "./src/chart-periods.js",
+      "sha256": "b6fe856fd1abf423c01bb506b25bcb9593d9b5b87f923066392b64ceef41a6ab"
+    },
+    {
+      "path": "./src/security-sources.js",
+      "sha256": "72461a9e49ce4273fc72c3d4edac942c8120c2bfc912950d8ba436fd8a0c4b9e"
+    },
+    {
+      "path": "./src/security-discovery.js",
+      "sha256": "507d8da0447ec8d9209db63d450da0faf10c81d5bece7cbfdaa755a07010220c"
+    },
+    {
+      "path": "./src/eodhd-worker-client.js",
+      "sha256": "08d300cb9d0af196abe5f2527eeb99c5e2c0bc48bc1bdac280d3b9e64d49d31f"
+    },
+    {
+      "path": "./src/onboarding-suggestions.js",
+      "sha256": "7f3c98b3ca390bdbe2ddbb272deaf37e867eec8f3c7e16148373c9267920b626"
+    },
+    {
+      "path": "./src/security-catalog.js",
+      "sha256": "c648dfdff25e94d3ded67b465a0fdb7bba44fe88efd13d8123849bd3ee2d6ad9"
+    },
+    {
+      "path": "./src/instrument-catalog.js",
+      "sha256": "26ea8c201180ffaed5f7caba7820c48086d36beb1d6c2df37546726c2e2e3ed7"
+    },
+    {
+      "path": "./src/reference-listings.js",
+      "sha256": "58c3b03b72432553f616c59a51f66ba5e0f97792075f6d6a85fb9d65228c15b0"
+    },
+    {
+      "path": "./src/crypto-fallbacks.js",
+      "sha256": "839c963bc80f5d2e8a04842ffbae408e55b8981b86c2d4d3e6f5edc51dcb8e3b"
+    },
+    {
+      "path": "./src/historical-csv.js",
+      "sha256": "51c9b185dcd6554682b27e1b8c4882c28adf2fa8f148eed4d6e94ea3c8d07f4b"
+    },
+    {
+      "path": "./src/position-bookings.js",
+      "sha256": "3d563399b4b4733348ffb214803c98ce081ef07921a33ee39cefb155ce2046be"
+    },
+    {
+      "path": "./src/position-detail-ui.js",
+      "sha256": "51b7c0974823c48acb14e6f4e5541742aeab135b430da79591df61b52217f169"
+    },
+    {
+      "path": "./src/flatex-review-export.js",
+      "sha256": "00ff867780af267736b523f0bf8e803c820ce28ed9f62c0c1cbe0cf5b33503ec"
+    },
+    {
+      "path": "./src/allocation-ui.js",
+      "sha256": "c9084c7c8cb6ddff52816d7070f0677959199557f2702469370a998f9ef6a94a"
+    },
+    {
+      "path": "./src/position-quality-review.js",
+      "sha256": "519cab81a4e4231a22c9e843fb12e3eb8baac9cab2e22c0d0446412d71968532"
+    },
+    {
+      "path": "./src/valuation-status.js",
+      "sha256": "f4af30091ea7d5c6cc05de4db1bedaf0dbfed13cae5c808ac566cb719df8582a"
+    },
+    {
+      "path": "./src/legacy-quote-audit.js",
+      "sha256": "d7b7881a05562db14866de68c4ccb678307f0d9d2010e3e106d0797ab799efa3"
+    },
+    {
+      "path": "./src/fx-state.js",
+      "sha256": "37b41997af791f6b6126980b8ac17405e00d953203125793b629e0e3909a7c87"
+    },
+    {
+      "path": "./src/browser-portfolio-storage.js",
+      "sha256": "80cd53679140c775946fe1899b15484f977f8ace40663d4f27f84a33f555bb80"
+    },
+    {
+      "path": "./src/model.js",
+      "sha256": "fe34398ec191c805903db9c44da9a3561db9add16b94e1e34efca6ed8003cdcc"
+    },
+    {
+      "path": "./src/atomic-storage.js",
+      "sha256": "763f9b6204501a516e0c7d397814dd769306962558836328e40c81855a4cecf7"
+    },
+    {
+      "path": "./src/assets.js",
+      "sha256": "d08a1792af9ec0a43742bd2adea90b04253e7e7076df559270ab72d9cf62d5d0"
+    },
+    {
+      "path": "./src/decimal.js",
+      "sha256": "9783cbdd16d808421ba9b1cef72a7a77a47444334d8eedcde6c0711d2d82f085"
+    },
+    {
+      "path": "./src/transfer-matching-ui.js",
+      "sha256": "fa7de61c73e25c7a094604c18359c131b98d5bf7efc845ace0a697a18200ff8d"
+    },
+    {
+      "path": "./src/transactions.js",
+      "sha256": "f56c51d4e475a1383672af664b052846520e1152f416a36a1609fd70b8267d25"
+    },
+    {
+      "path": "./src/staking-discovery.js",
+      "sha256": "c297432acddc3251e78cfa05d42bdc6b21fbc6aeb1cee2c3289d30fa14753a2e"
+    },
+    {
+      "path": "./src/market.js",
+      "sha256": "7f67c6118cd9819508647abb4cf37f92701fd3d7cd3ccc12e1e607b7cd44fad3"
+    },
+    {
+      "path": "./src/performance.js",
+      "sha256": "5d594a45db88f18d0e272a3b71c6339b7809984c747dd0fc6c3e86dd3e90ca20"
+    },
+    {
+      "path": "./src/blockchain-adapters.js",
+      "sha256": "9c17c7af67ae40eb2e51587cd99f3ce19f83743b06863d04c27262fc8c2b70b8"
+    },
+    {
+      "path": "./src/solana-rpc.js",
+      "sha256": "5dc794185834b683bb4021d58cf2ecabc80828b15742b07cc5ea65ab95fc547b"
+    },
+    {
+      "path": "./src/wallet-scan-update.js",
+      "sha256": "92c5baaef463b4e83dc30bd5265cd25ed00b9b1ba1631364a40303a0d06b9967"
+    },
+    {
+      "path": "./src/bnb-token-scanner.js",
+      "sha256": "7f3ec79ebfdb7d7f33ff76fb4c7ab7792a31a5b3e9b9e5cb79f4cb51ffd72b7c"
+    },
+    {
+      "path": "./src/ethereum-fallback.js",
+      "sha256": "cdb30f7c0f73ec9027ed3860f7b3688258aae6b5ba2b0d4b47e358a05a28518e"
+    },
+    {
+      "path": "./src/native-staking-networks.js",
+      "sha256": "07f9343d402111d08586e7424f5f35d1a3e812118f65dbe4bf5b35b0a7f38e55"
+    },
+    {
+      "path": "./src/staking-catalog.js",
+      "sha256": "365c7771ad172fe8485bd945cc6b2d98d3f840d84085f063c1a73cb565ade025"
+    },
+    {
+      "path": "./src/csv-import.js",
+      "sha256": "5c600b07ff0bd8feb14aa38903ff382a8d854a0a2d7a8c8ec4b6731bed1e4e52"
+    },
+    {
+      "path": "./src/wallet-visibility.js",
+      "sha256": "719160ec839e82932c639ea522c82873ec508b34cc009194afb4bcc206f4a01d"
+    },
+    {
+      "path": "./src/flatex-reconciliation.js",
+      "sha256": "2683c3cd8862f9bd3052f0fd2e802a24f6936ec18d6da0bc027d68595a1398d6"
+    },
+    {
+      "path": "./src/request-cache.js",
+      "sha256": "ce2f94a5b3d8308075aa0c971aaac42e19bc3f6c992647b03434f4f5528bff0f"
+    },
+    {
+      "path": "./src/flatex-import.js",
+      "sha256": "c5c641ded63cc7ddafae0cb2e2facf2a3590117c70760b3d8efa1302bc52010c"
+    },
+    {
+      "path": "./src/flatex-backfill.js",
+      "sha256": "25dd504913a39a2b6af461d60a2fd849f15c6ad3c0aa66621d2417e1870e07e9"
+    },
+    {
+      "path": "./src/flatex-cost-basis.js",
+      "sha256": "34ecc6e725572adac66351edd055aa1e6bf1b4444b3108026da74d87797504e9"
+    },
+    {
+      "path": "./src/flatex-settlements.js",
+      "sha256": "b1edf7b5ff2bd898cda2d5d5a22a658fa676749731ad150b8e594935984adc89"
+    },
+    {
+      "path": "./src/flatex-settlement-audit.js",
+      "sha256": "2567bcaa65e3a735f0bf13ccae2c2302291d1d2ae7a5ec0d134e022e4c7aa261"
+    },
+    {
+      "path": "./src/flatex-cash-audit.js",
+      "sha256": "b15b96546af824f979856af0b6679485a0dd3ec9a0b8f7573cd8c0909a685e2b"
+    },
+    {
+      "path": "./src/booking-history.js",
+      "sha256": "022740dde0aae7bd979bff1b0c48df52c9f1810d3ce98dfcdf9abc468ad808db"
+    },
+    {
+      "path": "./src/booking-insights.js",
+      "sha256": "49367512dc664f7d17514f4ca4651d78898b240e82684fa8b79073effc02b01c"
+    },
+    {
+      "path": "./src/booking-insights-ui.js",
+      "sha256": "3dd86bfc2f6cd85f474388a799ed433e94b7ca2be0892c5816995d928730ecd3"
+    },
+    {
+      "path": "./src/booking-history-ui.js",
+      "sha256": "4029dc357f16f44d158856abf3e86df5b8fa3982bffbe59a4f2fd42e70e343f4"
+    },
+    {
+      "path": "./src/xrpl-assets.js",
+      "sha256": "11d0cd30573a42ced4fcb7b0383920935a434ea7ae39aafc40ba2a4113ac14c1"
+    },
+    {
+      "path": "./src/capital-flows.js",
+      "sha256": "3f7fe4c710fdf1abbb0dc9f995e6129a9ae46388fad7900e1665110dc8992704"
+    },
+    {
+      "path": "./src/defi.js",
+      "sha256": "76919ea0050f8620d9adf8131586e91f9a704e908d9df7514c89a67aab5a8fdd"
+    },
+    {
+      "path": "./src/bitcoin-hd.js",
+      "sha256": "d273902a6b6151db6030b6eaa8bce7e5281d5c8f24cbb6bac014f43e53f8f7f6"
+    },
+    {
+      "path": "./src/position-icons.js",
+      "sha256": "c9da521a995c7421996c318fbe73cef9fc079d6498c1f12f94ab2ebe3b7b195c"
+    },
+    {
+      "path": "./src/format.js",
+      "sha256": "3d1a430644833e976a90cb935e094548fa3639d137183be7b33a3b3ca56a713d"
+    },
+    {
+      "path": "./src/crypto-backup.js",
+      "sha256": "1a1d3f730d20d7f4c6dd044b7654c76aeba3363ae10a64bb63a134212f82addc"
+    },
+    {
+      "path": "./icons/flask.svg",
+      "sha256": "01a4c2de734581a8948fa9482fa73a2c5db3b78dc2e42fe4e5fb50850f2fbed2"
+    },
+    {
+      "path": "./icons/LICENSE-Lucide.txt",
+      "sha256": "1e7290b35280a048667bbf0ebabac1c7fd52a75300e8b2946ac165715997f2bc"
+    },
+    {
+      "path": "./manifest.webmanifest",
+      "sha256": "efd0574c56616928ac8f716b14abdc99d7285b72af999552639522211e7592a4"
+    },
+    {
+      "path": "./LICENSE",
+      "sha256": "1876bab16148708a12229ec65c5a019bbb4c7a846b8d0622118008daa40232b0"
+    },
+    {
+      "path": "./sw.js",
+      "sha256": "a425a71199b8b0cab071789e803a7e8e67b05f4534c51696e2a4abd103e0e112"
+    }
+  ],
+  "loadedAssets": [
+    "./",
+    "./styles.css",
+    "./icons/flask.svg",
+    "./src/startup.js",
+    "./src/drive-backup.js",
+    "./src/fonts/roboto-latin-variable.woff2",
+    "./src/app-entry.js",
+    "./src/app.js",
+    "./src/shared-import-ui.js",
+    "./src/decimal.js",
+    "./src/tab-summaries.js",
+    "./src/section-views.js",
+    "./src/install-hint-preference.js",
+    "./src/flatex-native-ui.js",
+    "./src/flatex-native.js",
+    "./src/loading-ui.js",
+    "./src/header-status.js",
+    "./src/alpha-vantage.js",
+    "./src/blocked-reasons-ui.js",
+    "./src/backup-limits.js",
+    "./src/flatex-net-settlement.js",
+    "./src/csv-records.js",
+    "./src/import-identity.js",
+    "./src/flatex-settlements.js",
+    "./src/bitpanda-preview.js",
+    "./src/bitpanda-preview-ui.js",
+    "./src/bitpanda-import-ui.js",
+    "./src/bitpanda-import.js",
+    "./src/reference-management.js",
+    "./src/ledger-live-ui.js",
+    "./src/kraken-ledger.js",
+    "./src/kraken-ledger-ui.js",
+    "./src/kraken-import.js",
+    "./src/account-evidence.js",
+    "./src/kraken-import-ui.js",
+    "./src/ledger-live.js",
+    "./src/booking-management.js",
+    "./src/historical-portfolio-value.js",
+    "./src/wealth-model-history.js",
+    "./src/position-selection.js",
+    "./src/history-display-estimates.js",
+    "./src/position-quality-review.js",
+    "./src/transfer-matching-ui.js",
+    "./src/interest-account.js",
+    "./src/booking-history.js",
+    "./src/interest-ui.js",
+    "./src/booking-history-ui.js",
+    "./src/cash-reconciliation.js",
+    "./src/cash-terms.js",
+    "./src/market.js",
+    "./src/wallet-history-ui.js",
+    "./src/model.js",
+    "./src/cash-terms-ui.js",
+    "./src/format.js",
+    "./src/position-icons.js",
+    "./src/credential-visibility.js",
+    "./src/economic-form-ui.js",
+    "./src/dialog-discard.js",
+    "./src/dashboard-ui.js",
+    "./src/chart-periods.js",
+    "./src/position-history.js",
+    "./src/position-detail-ui.js",
+    "./src/onboarding-suggestions.js",
+    "./src/crypto-fallbacks.js",
+    "./src/security-sources.js",
+    "./src/historical-csv.js",
+    "./src/valuation-status.js",
+    "./src/security-discovery.js",
+    "./src/bitcoin-hd.js",
+    "./src/allocation-ui.js",
+    "./src/position-search.js",
+    "./src/public-instruments-client.js",
+    "./src/asset-wizard.js",
+    "./src/refresh-ui.js",
+    "./src/refresh-frequency.js",
+    "./src/market-diagnostics.js",
+    "./src/booking-insights-ui.js",
+    "./src/transactions.js",
+    "./src/quote-quality.js",
+    "./src/browser-portfolio-storage.js",
+    "./src/performance.js",
+    "./src/capital-flows.js",
+    "./src/portfolio-projection-ui.js",
+    "./src/blockchain-adapters.js",
+    "./src/solana-rpc.js",
+    "./src/wallet-scan-update.js",
+    "./src/wallet-identity.js",
+    "./src/staking-catalog.js",
+    "./src/legacy-quote-audit.js",
+    "./src/wallet-visibility.js",
+    "./src/csv-import.js",
+    "./src/flatex-cash-audit.js",
+    "./src/flatex-settlement-audit.js",
+    "./src/flatex-review-export.js",
+    "./src/flatex-reconciliation.js",
+    "./src/flatex-import.js",
+    "./src/csv-batch.js",
+    "./src/defi.js",
+    "./src/flatex-backfill.js",
+    "./src/account-opening.js",
+    "./src/flatex-cost-basis.js",
+    "./src/backup-vault.js",
+    "./src/complete-backup.js",
+    "./src/portfolio-edit-actions.js",
+    "./src/shared-import.js",
+    "./src/shared-flatex-ui.js",
+    "./src/request-cache.js",
+    "./src/reference-listings.js",
+    "./src/flatex-net-reconciliation.js",
+    "./src/bitpanda-withdrawal-evidence.js",
+    "./src/kraken-withdrawal-evidence.js",
+    "./src/kraken-source-plan.js",
+    "./src/kraken-bitcoin-bridge.js",
+    "./src/kraken-solana-bridge.js",
+    "./src/kraken-ethereum-bridge.js",
+    "./src/fx-state.js",
+    "./src/purchase-evidence.js",
+    "./src/assets.js",
+    "./src/historical-position-value.js",
+    "./src/kraken-link-bridge.js",
+    "./src/xrpl-assets.js",
+    "./src/link-explorer-evidence.js",
+    "./src/interest-scenario.js",
+    "./src/history-evidence-cache.js",
+    "./src/cosmos-reward-evidence.js",
+    "./src/native-staking-networks.js",
+    "./src/ethereum-fallback.js",
+    "./src/wallet-history-state.js",
+    "./src/unified-bitcoin-ui.js",
+    "./src/staking-discovery.js",
+    "./src/bnb-token-scanner.js",
+    "./src/solana-history.js",
+    "./src/wallet-history-valuation.js",
+    "./src/purchase-evidence-ui.js",
+    "./src/bitcoin-history.js",
+    "./src/ethereum-history.js",
+    "./src/wallet-history-calculation.js",
+    "./src/wallet-history-days.js",
+    "./src/wallet-history-core.js",
+    "./src/retired-providers.js",
+    "./src/unified-bitcoin.js",
+    "./src/coin-identity.js",
+    "./src/position-bookings.js",
+    "./src/eodhd-worker-client.js",
+    "./src/marketstack.js",
+    "./src/asset-wizard-core.js",
+    "./src/instrument-catalog.js",
+    "./src/security-catalog.js",
+    "./src/booking-insights.js",
+    "./src/atomic-storage.js",
+    "./src/shared-flatex-reconciliation-ui.js",
+    "./src/portfolio-projection.js",
+    "./icons/flask.svg"
+  ],
+  "checks": [
+    "all published precache files + service worker and actual loaded application bytes match checkout",
+    "real UI provider/account/position creation, edit, IndexedDB commit and reload",
+    "five tabs at 320/390/1440, ETF and saved crypto histories, bookings, annual filters, quality actions, transfer preview and dialog focus",
+    "plain actual UI download -> fresh profile UI restore -> reload, exact bookings",
+    "encrypted actual UI download -> fresh profile UI restore -> reload, exact bookings",
+    "actual service-worker control/cache update, offline reload/navigation and IndexedDB save/reload",
+    "actual controlled offline projection changes no portfolio data",
+    "actual controlled offline history disclosures preserve portfolio and projection input",
+    "controlled offline position chart shows only evidenced periods and accessible read-only CSV menu",
+    "controlled offline model history is opt-in, honors gaps and preserves the exact portfolio record",
+    "controlled offline opt-in estimate is graphically distinct and never persists values"
+  ],
+  "scans": [
+    {
+      "label": "320 dashboard",
+      "violations": 0
+    },
+    {
+      "label": "320 history",
+      "violations": 0
+    },
+    {
+      "label": "320 positions",
+      "violations": 0
+    },
+    {
+      "label": "320 bookings",
+      "violations": 0
+    },
+    {
+      "label": "320 more",
+      "violations": 0
+    },
+    {
+      "label": "390 dashboard",
+      "violations": 0
+    },
+    {
+      "label": "390 history",
+      "violations": 0
+    },
+    {
+      "label": "390 positions",
+      "violations": 0
+    },
+    {
+      "label": "390 bookings",
+      "violations": 0
+    },
+    {
+      "label": "390 more",
+      "violations": 0
+    },
+    {
+      "label": "1440 dashboard",
+      "violations": 0
+    },
+    {
+      "label": "1440 history",
+      "violations": 0
+    },
+    {
+      "label": "1440 positions",
+      "violations": 0
+    },
+    {
+      "label": "1440 bookings",
+      "violations": 0
+    },
+    {
+      "label": "1440 more",
+      "violations": 0
+    },
+    {
+      "label": "ETF history",
+      "violations": 0
+    },
+    {
+      "label": "saved synthetic crypto history",
+      "violations": 0
+    },
+    {
+      "label": "split transfer preview",
+      "violations": 0
+    },
+    {
+      "label": "controlled offline projection",
+      "violations": 0
+    },
+    {
+      "label": "controlled offline position periods and CSV menu",
+      "violations": 0
+    },
+    {
+      "label": "controlled offline model history controls",
+      "violations": 0
+    },
+    {
+      "label": "controlled offline estimated chart overlay",
+      "violations": 0
+    }
+  ],
+  "finishedAt": "2026-11-28T23:33:24.572Z",
+  "result": "PASS",
+  "errors": []
+}

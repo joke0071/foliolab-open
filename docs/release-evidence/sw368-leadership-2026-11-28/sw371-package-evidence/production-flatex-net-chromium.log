@@ -1,0 +1,83 @@
+BROWSER_GATE_START flatex-net-settlement
+chromium: NATIVE FLATEX NET ECONOMICS PASS
+BROWSER_GATE_START flatex-funding
+chromium: initial navigation
+chromium: app ready
+chromium: SW ready
+chromium: opening shared UI
+chromium: shared simulation ready
+chromium: initial navigation
+chromium: app ready
+chromium: SW ready
+chromium: opening shared UI
+chromium: shared simulation ready
+chromium: initial navigation
+chromium: app ready
+chromium: SW ready
+chromium: opening shared UI
+chromium: shared simulation ready
+BROWSER_GATE_START two-fill
+chromium: initial navigation
+chromium: app ready
+chromium: SW ready
+chromium: opening shared UI
+chromium: shared simulation ready
+BROWSER_GATE_START three-fill
+chromium: initial navigation
+chromium: app ready
+chromium: SW ready
+chromium: checking ten Decimal cases against actual IDB
+chromium: opening shared UI
+chromium: shared simulation ready
+chromium: initial navigation
+chromium: app ready
+chromium: SW ready
+chromium: checking ten Decimal cases against actual IDB
+chromium: opening shared UI
+chromium: shared simulation ready
+BROWSER_GATE_START flatex-net-augmentation
+chromium single: NATIVE FLATEX CASH AUGMENTATION PASS
+chromium batch: NATIVE FLATEX CASH AUGMENTATION PASS
+BROWSER_GATE_START flatex-context
+chromium: NATIVE FLATEX NET ECONOMICS PASS
+BROWSER_GATE_START flatex-net-backfill
+chromium: NET BACKFILL SOURCE ORDER UI PASS
+BROWSER_GATE_START flatex-net-selection
+chromium: LARGE NET SELECTION PASS
+BROWSER_GATE_START shared-import
+chromium: initial navigation
+chromium: app ready
+chromium: SW ready
+chromium: opening shared UI
+chromium: shared simulation ready
+BROWSER_GATE_START kraken-allocation
+chromium: initial navigation
+chromium: app ready
+chromium: SW ready
+chromium: opening shared UI
+chromium: shared simulation ready
+BROWSER_GATE_START kraken-fiat-binding
+KRAKEN_FIAT_BINDING_PASS chromium
+BROWSER_GATE_START unknown-fx
+FX_STAGE chromium initial
+FX_STAGE chromium reload
+FX_STAGE chromium unknown-reference
+FX_STAGE chromium rollback
+FX_STAGE chromium quota
+FX_STAGE chromium post-put
+FX_STAGE chromium cas
+FX_STAGE chromium offline
+FX_STAGE chromium axe
+FX_STAGE chromium encrypt
+FX_STAGE chromium fresh-restore
+UNKNOWN_FX_PASS chromium
+BROWSER_GATE_START kraken-usd-principal
+USD_STAGE chromium initial
+USD_STAGE chromium rollback
+USD_STAGE chromium offline-replay
+USD_STAGE chromium encrypted-restore
+USD_STAGE chromium real-second-tab-CAS
+USD_STAGE chromium documentary-withdrawal
+KRAKEN_USD_PRINCIPAL_PASS chromium
+BROWSER_GATE_START flatex-reconciliation
+chromium: dated reconciliation full UI PASS

@@ -1,0 +1,723 @@
+{
+  "reviewAtUTC": "2026-11-29T00:14:44.543Z",
+  "scope": "Independent original job-log and GitHub status metadata review; no artifact download; no authenticated production observation",
+  "run": {
+    "id": 46200903445,
+    "sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+    "status": "completed",
+    "conclusion": "success",
+    "started_at": "2026-11-28T23:17:52Z",
+    "completed_at": "2026-11-29T00:13:13Z"
+  },
+  "jobs": [
+    {
+      "id": 141152640292,
+      "name": "Determine FAST / INTEGRATION / RELEASE",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:17:55Z",
+      "completed_at": "2026-11-28T23:18:08Z"
+    },
+    {
+      "id": 141152704814,
+      "name": "quality-cross",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:29:51Z"
+    },
+    {
+      "id": 141152704815,
+      "name": "quality-chromium",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:22:53Z"
+    },
+    {
+      "id": 141152704826,
+      "name": "test",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:32:48Z"
+    },
+    {
+      "id": 141152704827,
+      "name": "cross-engine (3)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:31:44Z"
+    },
+    {
+      "id": 141152704875,
+      "name": "cross-engine (1)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:28:53Z"
+    },
+    {
+      "id": 141152704877,
+      "name": "cross-engine (2)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:31:22Z"
+    },
+    {
+      "id": 141152706468,
+      "name": "FAST only / UI contract canary — no integration approval",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-11-28T23:18:08Z",
+      "completed_at": "2026-11-28T23:18:08Z"
+    },
+    {
+      "id": 141156460437,
+      "name": "cloudflare-access",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:32:51Z",
+      "completed_at": "2026-11-28T23:32:58Z"
+    },
+    {
+      "id": 141156501619,
+      "name": "Release package browser acceptance",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:33:00Z",
+      "completed_at": "2026-11-29T00:13:12Z",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-11-28T23:33:01Z",
+          "completed_at": "2026-11-28T23:33:01Z"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-11-28T23:33:01Z",
+          "completed_at": "2026-11-28T23:33:03Z"
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-11-28T23:33:03Z",
+          "completed_at": "2026-11-28T23:33:04Z"
+        },
+        {
+          "name": "Serve the release package in the runner",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-11-28T23:33:04Z",
+          "completed_at": "2026-11-28T23:33:05Z"
+        },
+        {
+          "name": "Install existing Chromium acceptance tools",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-11-28T23:33:05Z",
+          "completed_at": "2026-11-28T23:33:11Z"
+        },
+        {
+          "name": "Verify release package bytes, core flows and targeted UI in Chromium",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-11-28T23:33:11Z",
+          "completed_at": "2026-11-28T23:44:19Z"
+        },
+        {
+          "name": "Install Firefox and WebKit for cross-engine regression",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-11-28T23:44:19Z",
+          "completed_at": "2026-11-28T23:45:05Z"
+        },
+        {
+          "name": "Verify release package UI in Firefox and WebKit",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-11-28T23:45:05Z",
+          "completed_at": "2026-11-29T00:13:03Z"
+        },
+        {
+          "name": "Expose bounded synthetic screenshots for visual review",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-11-29T00:13:03Z",
+          "completed_at": "2026-11-29T00:13:03Z"
+        },
+        {
+          "name": "Preserve release package acceptance evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-11-29T00:13:03Z",
+          "completed_at": "2026-11-29T00:13:10Z"
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-11-29T00:13:10Z",
+          "completed_at": "2026-11-29T00:13:10Z"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 20,
+          "started_at": "2026-11-29T00:13:10Z",
+          "completed_at": "2026-11-29T00:13:10Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 21,
+          "started_at": "2026-11-29T00:13:10Z",
+          "completed_at": "2026-11-29T00:13:10Z"
+        }
+      ]
+    }
+  ],
+  "artifact": {
+    "id": 15287033717,
+    "name": "release-package-acceptance-bfcf45b738debffb78be35e23e11c8359b134bca",
+    "size_in_bytes": 145742062,
+    "digest": "sha256:3aa6f4f16239a14434eb56b448a01ea505e4764361c095366610cf4510a1fa12",
+    "created_at": "2026-11-29T00:13:10Z",
+    "url": "https://github.com/joke0071/foliolab-open/actions/runs/46200903445/artifacts/15287033717"
+  },
+  "commandCount": 37,
+  "expandedEngineChecks": 55,
+  "engineCounts": {
+    "chromium": 19,
+    "firefox": 18,
+    "webkit": 18
+  },
+  "originalMarkerChecks": 52,
+  "silentScriptChecks": 3,
+  "missing": [],
+  "byteCheck": "2026-11-28T23:33:12.9241880Z LIVE published bytes: 167 exact SHA-256 matches, foliolab-open-v371",
+  "entries": [
+    {
+      "script": "browser-live-acceptance.mjs",
+      "output": "artifacts/gates/production-core.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-core.log",
+      "marker": "2026-11-28T23:33:24.5728739Z LIVE acceptance PASS: 11 groups, 22 Axe scans, 167 asset matches",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-loading-pwa.mjs",
+      "output": "artifacts/gates/production-loading-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-loading-chromium.log",
+      "marker": "2026-11-28T23:33:35.5823552Z chromium loading/PWA PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-dialog-native-navigation.mjs",
+      "output": "artifacts/gates/production-dialog-native-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-dialog-native-chromium.log",
+      "marker": "2026-11-28T23:33:53.2223473Z chromium: bounded D/P2 PASS; no cross-origin warning guarantee asserted",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-restore-deposits.mjs",
+      "output": "artifacts/gates/production-restore-deposits-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-restore-deposits-chromium.log",
+      "marker": null,
+      "proof": "silent-script: successful exact command in successful set-euo-pipefail step; per-engine original report/ZIP qualification belongs to root"
+    },
+    {
+      "script": "browser-ui-alltag10.mjs",
+      "output": "artifacts/gates/production-ui-alltag10-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-ui-alltag10-chromium.log",
+      "marker": "2026-11-28T23:34:40.2602430Z chromium {\"positions\":\"PASS\",\"bookings\":\"PASS\",\"references\":\"PASS\",\"realTouch\":\"PASS\"}",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-ui-textscale.mjs",
+      "output": "artifacts/gates/production-ui-textscale-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-ui-textscale-chromium.log",
+      "marker": "2026-11-28T23:34:44.6792058Z chromium: computed 200% text: lists at 320/768 and all five mobile headers at 320/390 PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-price-csv-tools.mjs",
+      "output": "artifacts/gates/production-price-csv-tools-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-price-csv-tools-chromium.log",
+      "marker": "2026-11-28T23:34:46.3669263Z chromium: Mehr price CSV explicit position/source/import-cancel/replace/remove-cancel/three widths/Axe/unchanged finances PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-cash-account-ux.mjs",
+      "output": "artifacts/gates/production-cash-ux-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-cash-ux-chromium.log",
+      "marker": "2026-11-28T23:34:53.3514242Z chromium: CASH-UX267/ACCOUNT264 single name/currency, independent balances/contracts, one dashboard card, nested account evidence, 0/1/2 accounts, focus/7 widths/Axe/exact IDB/UI restore PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-etf-source-recovery.mjs",
+      "output": "artifacts/gates/production-etf-source-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-etf-source-chromium.log",
+      "marker": "2026-11-28T23:35:45.6138669Z chromium: booking FX 1999-01-04 original / 1999-01-01 gap, required rate, delayed response, manual draft and exact IndexedDB reopen PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-recovery-backup-limits.mjs",
+      "output": "artifacts/gates/production-recovery-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-recovery-chromium.log",
+      "marker": "2026-11-28T23:36:00.6108935Z chromium: PLAIN BACKUP accepted old input/whitespace-only portable export/fresh UI restore/UTF8 rejection/no false success/exact IDB PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-fin-e2e.mjs",
+      "output": "artifacts/gates/production-fin-e2e-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-fin-e2e-chromium.log",
+      "marker": "2026-11-28T23:36:06.8885264Z FIN-E2E01 chromium: exact cash/flows/basis/PnL/fees/taxes, source identity, 16 steps including USD partial fills/historical FX, CAS/quota/abort/offline, UI encrypted fresh restore PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-unified-bitcoin.mjs",
+      "output": "artifacts/gates/production-uh02-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-uh02-chromium.log",
+      "marker": "2026-11-28T23:36:10.1757046Z UH02 chromium: actual shared CSV entry, single CAS commit, no quantity double effect, reload/reimport, source proof, seven widths/axe, offline, encrypted restore, undo/tombstone, quota rollback, stale CAS and actual offline PWA reload of protected v5 data PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-kraken-import.mjs",
+      "output": "artifacts/gates/production-uh03-kraken-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-uh03-kraken-chromium.log",
+      "marker": "2026-11-28T23:36:50.8851409Z UH03 Kraken chromium same-asset-fee: actual shared CSV dialog, exact trade/fee/cash, pure preview, explicit bindings/opening, one CAS revision, protected v5, reload/reimport, seven widths/Axe, exact undo, persistent complete-group withdrawal/reimport tombstone, encrypted restore, withdrawal quota/stale CAS and actual offline PWA reload PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-bitpanda-import.mjs",
+      "output": "artifacts/gates/production-uh03-bitpanda-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-uh03-bitpanda-chromium.log",
+      "marker": "2026-11-28T23:37:00.4900874Z UH03 Bitpanda chromium: actual shared CSV dialog, exact trade/fee/cash, pure preview, explicit bindings/opening, one CAS revision, protected v5, reload/reimport, seven widths/Axe, exact undo, encrypted restore, quota/stale CAS and actual offline PWA reload PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-flatex-net-settlement.mjs",
+      "output": "artifacts/gates/production-flatex-net-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-flatex-net-chromium.log",
+      "marker": "2026-11-28T23:39:44.3380036Z chromium: dated reconciliation full UI PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-pchain-evidence.mjs",
+      "output": "artifacts/gates/production-pchain-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-pchain-chromium.log",
+      "marker": "2026-11-28T23:39:44.9946778Z chromium: P-Chain synthetic checked UTXO/exact uint64/owner coverage/locks/address and context identity/negative evidence/zero writes PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-sonic-staking-evidence.mjs",
+      "output": "artifacts/gates/production-sonic-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-sonic-chromium.log",
+      "marker": "2026-11-28T23:39:45.6399444Z chromium: Sonic synthetic uint256/dual waiting periods/deactivation/empty-not-paid/mixed-pin rejection/zero writes PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-ui-quality.mjs",
+      "output": "artifacts/gates/production-ui-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-ui-chromium.log",
+      "marker": "2026-11-28T23:44:04.3772828Z chromium: UI presentation,5pages/5widths/Axe,actions/spacing,history responsive/exact focus,150% text stress,zero IDB writes PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-transfer-states.mjs",
+      "output": "artifacts/gates/production-transfers-chromium.log",
+      "step": 6,
+      "engine": "chromium",
+      "expectedLogArtifactPath": "artifacts/gates/production-transfers-chromium.log",
+      "marker": "2026-11-28T23:44:18.9796087Z chromium: transfer empty/choose/missing/confirmed/split states,5widths/short/Axe/focus,existing actions,Recovery and zero writes PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-unified-bitcoin.mjs",
+      "output": "artifacts/gates/production-uh02-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-uh02-cross.log",
+      "marker": "2026-11-28T23:45:10.8586471Z UH02 firefox: actual shared CSV entry, single CAS commit, no quantity double effect, reload/reimport, source proof, seven widths/axe, offline, encrypted restore, undo/tombstone, quota rollback, stale CAS and actual offline PWA reload of protected v5 data PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-unified-bitcoin.mjs",
+      "output": "artifacts/gates/production-uh02-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-uh02-cross.log",
+      "marker": "2026-11-28T23:45:21.1903638Z UH02 webkit: actual shared CSV entry, single CAS commit, no quantity double effect, reload/reimport, source proof, seven widths/axe, offline, encrypted restore, undo/tombstone, quota rollback, stale CAS and actual offline PWA reload of protected v5 data PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-kraken-import.mjs",
+      "output": "artifacts/gates/production-uh03-kraken-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-uh03-kraken-cross.log",
+      "marker": "2026-11-28T23:47:04.8324359Z UH03 Kraken firefox same-asset-fee: actual shared CSV dialog, exact trade/fee/cash, pure preview, explicit bindings/opening, one CAS revision, protected v5, reload/reimport, seven widths/Axe, exact undo, persistent complete-group withdrawal/reimport tombstone, encrypted restore, withdrawal quota/stale CAS and actual offline PWA reload PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-kraken-import.mjs",
+      "output": "artifacts/gates/production-uh03-kraken-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-uh03-kraken-cross.log",
+      "marker": "2026-11-28T23:47:10.7838802Z UH03 Kraken webkit same-asset-fee: actual shared CSV dialog, exact trade/fee/cash, pure preview, explicit bindings/opening, one CAS revision, protected v5, reload/reimport, seven widths/Axe, exact undo, persistent complete-group withdrawal/reimport tombstone, encrypted restore, withdrawal quota/stale CAS and actual offline PWA reload PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-bitpanda-import.mjs",
+      "output": "artifacts/gates/production-uh03-bitpanda-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-uh03-bitpanda-cross.log",
+      "marker": "2026-11-28T23:47:25.6759287Z UH03 Bitpanda firefox: actual shared CSV dialog, exact trade/fee/cash, pure preview, explicit bindings/opening, one CAS revision, protected v5, reload/reimport, seven widths/Axe, exact undo, encrypted restore, quota/stale CAS and actual offline PWA reload PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-bitpanda-import.mjs",
+      "output": "artifacts/gates/production-uh03-bitpanda-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-uh03-bitpanda-cross.log",
+      "marker": "2026-11-28T23:47:35.7967159Z UH03 Bitpanda webkit: actual shared CSV dialog, exact trade/fee/cash, pure preview, explicit bindings/opening, one CAS revision, protected v5, reload/reimport, seven widths/Axe, exact undo, encrypted restore, quota/stale CAS and actual offline PWA reload PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-flatex-net-settlement.mjs",
+      "output": "artifacts/gates/production-flatex-net-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-flatex-net-cross.log",
+      "marker": "2026-11-28T23:54:49.6825198Z firefox: dated reconciliation full UI PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-flatex-net-settlement.mjs",
+      "output": "artifacts/gates/production-flatex-net-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-flatex-net-cross.log",
+      "marker": "2026-11-28T23:55:04.0755974Z webkit: dated reconciliation full UI PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-loading-pwa.mjs",
+      "output": "artifacts/gates/production-loading-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-loading-cross.log",
+      "marker": "2026-11-28T23:55:20.3247276Z firefox loading/PWA PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-loading-pwa.mjs",
+      "output": "artifacts/gates/production-loading-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-loading-cross.log",
+      "marker": "2026-11-28T23:55:34.5537054Z webkit loading/PWA PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-dialog-native-navigation.mjs",
+      "output": "artifacts/gates/production-dialog-native-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-dialog-native-cross.log",
+      "marker": "2026-11-28T23:55:57.3254818Z firefox: bounded D/P2 PASS; no cross-origin warning guarantee asserted",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-dialog-native-navigation.mjs",
+      "output": "artifacts/gates/production-dialog-native-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-dialog-native-cross.log",
+      "marker": "2026-11-28T23:56:04.3557203Z webkit: bounded D/P2 PASS; no cross-origin warning guarantee asserted",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-restore-deposits.mjs",
+      "output": "artifacts/gates/production-restore-deposits-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-restore-deposits-cross.log",
+      "marker": null,
+      "proof": "silent-script: successful exact command in successful set-euo-pipefail step; per-engine original report/ZIP qualification belongs to root"
+    },
+    {
+      "script": "browser-restore-deposits.mjs",
+      "output": "artifacts/gates/production-restore-deposits-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-restore-deposits-cross.log",
+      "marker": null,
+      "proof": "silent-script: successful exact command in successful set-euo-pipefail step; per-engine original report/ZIP qualification belongs to root"
+    },
+    {
+      "script": "browser-ui-alltag10.mjs",
+      "output": "artifacts/gates/production-ui-alltag10-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-ui-alltag10-cross.log",
+      "marker": "2026-11-28T23:57:29.7533114Z firefox {\"positions\":\"PASS\",\"bookings\":\"PASS\",\"references\":\"PASS\"}",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-ui-alltag10.mjs",
+      "output": "artifacts/gates/production-ui-alltag10-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-ui-alltag10-cross.log",
+      "marker": "2026-11-28T23:57:54.8852712Z webkit {\"positions\":\"PASS\",\"bookings\":\"PASS\",\"references\":\"PASS\"}",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-ui-textscale.mjs",
+      "output": "artifacts/gates/production-ui-textscale-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-ui-textscale-cross.log",
+      "marker": "2026-11-28T23:58:00.4931886Z firefox: computed 200% text: lists at 320/768 and all five mobile headers at 320/390 PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-ui-textscale.mjs",
+      "output": "artifacts/gates/production-ui-textscale-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-ui-textscale-cross.log",
+      "marker": "2026-11-28T23:58:05.0042224Z webkit: computed 200% text: lists at 320/768 and all five mobile headers at 320/390 PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-price-csv-tools.mjs",
+      "output": "artifacts/gates/production-price-csv-tools-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-price-csv-tools-cross.log",
+      "marker": "2026-11-28T23:58:08.7154634Z firefox: Mehr price CSV explicit position/source/import-cancel/replace/remove-cancel/three widths/Axe/unchanged finances PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-price-csv-tools.mjs",
+      "output": "artifacts/gates/production-price-csv-tools-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-price-csv-tools-cross.log",
+      "marker": "2026-11-28T23:58:10.6930646Z webkit: Mehr price CSV explicit position/source/import-cancel/replace/remove-cancel/three widths/Axe/unchanged finances PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-pchain-evidence.mjs",
+      "output": "artifacts/gates/production-pchain-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-pchain-cross.log",
+      "marker": "2026-11-28T23:58:12.4903962Z firefox: P-Chain synthetic checked UTXO/exact uint64/owner coverage/locks/address and context identity/negative evidence/zero writes PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-pchain-evidence.mjs",
+      "output": "artifacts/gates/production-pchain-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-pchain-cross.log",
+      "marker": "2026-11-28T23:58:13.3919992Z webkit: P-Chain synthetic checked UTXO/exact uint64/owner coverage/locks/address and context identity/negative evidence/zero writes PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-sonic-staking-evidence.mjs",
+      "output": "artifacts/gates/production-sonic-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-sonic-cross.log",
+      "marker": "2026-11-28T23:58:15.0910898Z firefox: Sonic synthetic uint256/dual waiting periods/deactivation/empty-not-paid/mixed-pin rejection/zero writes PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-sonic-staking-evidence.mjs",
+      "output": "artifacts/gates/production-sonic-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-sonic-cross.log",
+      "marker": "2026-11-28T23:58:16.0077563Z webkit: Sonic synthetic uint256/dual waiting periods/deactivation/empty-not-paid/mixed-pin rejection/zero writes PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-cash-account-ux.mjs",
+      "output": "artifacts/gates/production-cash-ux-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-cash-ux-cross.log",
+      "marker": "2026-11-28T23:58:25.9458009Z firefox: CASH-UX267/ACCOUNT264 single name/currency, independent balances/contracts, one dashboard card, nested account evidence, 0/1/2 accounts, focus/7 widths/Axe/exact IDB/UI restore PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-cash-account-ux.mjs",
+      "output": "artifacts/gates/production-cash-ux-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-cash-ux-cross.log",
+      "marker": "2026-11-28T23:58:33.1236516Z webkit: CASH-UX267/ACCOUNT264 single name/currency, independent balances/contracts, one dashboard card, nested account evidence, 0/1/2 accounts, focus/7 widths/Axe/exact IDB/UI restore PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-etf-source-recovery.mjs",
+      "output": "artifacts/gates/production-etf-source-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-etf-source-cross.log",
+      "marker": "2026-11-29T00:00:38.3140625Z firefox: booking FX 1999-01-04 original / 1999-01-01 gap, required rate, delayed response, manual draft and exact IndexedDB reopen PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-etf-source-recovery.mjs",
+      "output": "artifacts/gates/production-etf-source-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-etf-source-cross.log",
+      "marker": "2026-11-29T00:00:40.6663266Z webkit: booking FX 1999-01-04 original / 1999-01-01 gap, required rate, delayed response, manual draft and exact IndexedDB reopen PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-ui-quality.mjs",
+      "output": "artifacts/gates/production-ui-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-ui-cross.log",
+      "marker": "2026-11-29T00:10:20.5983714Z firefox: UI presentation,5pages/5widths/Axe,actions/spacing,history responsive/exact focus,150% text stress,zero IDB writes PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-ui-quality.mjs",
+      "output": "artifacts/gates/production-ui-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-ui-cross.log",
+      "marker": "2026-11-29T00:11:36.7550025Z webkit: UI presentation,5pages/5widths/Axe,actions/spacing,history responsive/exact focus,150% text stress,zero IDB writes PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-recovery-backup-limits.mjs",
+      "output": "artifacts/gates/production-recovery-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-recovery-cross.log",
+      "marker": "2026-11-29T00:11:56.1923571Z firefox: PLAIN BACKUP accepted old input/whitespace-only portable export/fresh UI restore/UTF8 rejection/no false success/exact IDB PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-recovery-backup-limits.mjs",
+      "output": "artifacts/gates/production-recovery-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-recovery-cross.log",
+      "marker": "2026-11-29T00:12:03.3607926Z webkit: PLAIN BACKUP accepted old input/whitespace-only portable export/fresh UI restore/UTF8 rejection/no false success/exact IDB PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-fin-e2e.mjs",
+      "output": "artifacts/gates/production-fin-e2e-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-fin-e2e-cross.log",
+      "marker": "2026-11-29T00:12:14.1067732Z FIN-E2E01 firefox: exact cash/flows/basis/PnL/fees/taxes, source identity, 16 steps including USD partial fills/historical FX, CAS/quota/abort/offline, UI encrypted fresh restore PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-fin-e2e.mjs",
+      "output": "artifacts/gates/production-fin-e2e-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-fin-e2e-cross.log",
+      "marker": "2026-11-29T00:12:21.1059311Z FIN-E2E01 webkit: exact cash/flows/basis/PnL/fees/taxes, source identity, 16 steps including USD partial fills/historical FX, CAS/quota/abort/offline, UI encrypted fresh restore PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-transfer-states.mjs",
+      "output": "artifacts/gates/production-transfers-cross.log",
+      "step": 8,
+      "engine": "firefox",
+      "expectedLogArtifactPath": "artifacts/gates/production-transfers-cross.log",
+      "marker": "2026-11-29T00:12:45.9147413Z firefox: transfer empty/choose/missing/confirmed/split states,5widths/short/Axe/focus,existing actions,Recovery and zero writes PASS",
+      "proof": "original per-engine success marker plus successful step"
+    },
+    {
+      "script": "browser-transfer-states.mjs",
+      "output": "artifacts/gates/production-transfers-cross.log",
+      "step": 8,
+      "engine": "webkit",
+      "expectedLogArtifactPath": "artifacts/gates/production-transfers-cross.log",
+      "marker": "2026-11-29T00:13:03.4710537Z webkit: transfer empty/choose/missing/confirmed/split states,5widths/short/Axe/focus,existing actions,Recovery and zero writes PASS",
+      "proof": "original per-engine success marker plus successful step"
+    }
+  ],
+  "limitations": [
+    "Package was served on runner loopback, not authenticated Cloudflare app",
+    "Linux WebKit is not native Safari; no Android physical trial",
+    "ZIP bytes/CRC/original report and per-file hashes separately verified by root",
+    "Original job log contains 3 silent restore process checks with successful enclosing pipefail steps rather than per-engine console PASS lines; do not invent their markers",
+    "No retry or mutation performed"
+  ]
+}

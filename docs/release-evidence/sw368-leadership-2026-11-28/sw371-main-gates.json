@@ -1,0 +1,102 @@
+{
+  "commit": "bfcf45b738debffb78be35e23e11c8359b134bca",
+  "run": 46200903445,
+  "accessJob": 141156460437,
+  "accessConclusion": "success",
+  "accessWitnesses": [
+    "2026-11-28T23:32:56.1284800Z Access login verified for https://foliolab.pages.dev/",
+    "2026-11-28T23:32:56.2174850Z Access login verified for https://foliolab.pages.dev/sw.js",
+    "2026-11-28T23:32:56.3188481Z Access login verified for https://8ad63737.foliolab.pages.dev/",
+    "2026-11-28T23:32:56.4066279Z Access login verified for https://8ad63737.foliolab.pages.dev/sw.js"
+  ],
+  "scope": "Anonymous Cloudflare Access redirects only; no authenticated application observation.",
+  "jobsAsObserved": [
+    {
+      "id": 141152640292,
+      "name": "Determine FAST / INTEGRATION / RELEASE",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:17:55Z",
+      "completed_at": "2026-11-28T23:18:08Z"
+    },
+    {
+      "id": 141152704814,
+      "name": "quality-cross",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:29:51Z"
+    },
+    {
+      "id": 141152704815,
+      "name": "quality-chromium",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:22:53Z"
+    },
+    {
+      "id": 141152704826,
+      "name": "test",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:32:48Z"
+    },
+    {
+      "id": 141152704827,
+      "name": "cross-engine (3)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:31:44Z"
+    },
+    {
+      "id": 141152704875,
+      "name": "cross-engine (1)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:28:53Z"
+    },
+    {
+      "id": 141152704877,
+      "name": "cross-engine (2)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:18:10Z",
+      "completed_at": "2026-11-28T23:31:22Z"
+    },
+    {
+      "id": 141152706468,
+      "name": "FAST only / UI contract canary \u2014 no integration approval",
+      "status": "completed",
+      "conclusion": "skipped",
+      "started_at": "2026-11-28T23:18:08Z",
+      "completed_at": "2026-11-28T23:18:08Z"
+    },
+    {
+      "id": 141156460437,
+      "name": "cloudflare-access",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:32:51Z",
+      "completed_at": "2026-11-28T23:32:58Z"
+    },
+    {
+      "id": 141156501619,
+      "name": "Release package browser acceptance",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-28T23:33:00Z",
+      "completed_at": "2026-11-29T00:13:12Z"
+    }
+  ],
+  "releasePackageJob": 141156501619,
+  "releasePackageConclusion": "success",
+  "recordedAtVienna": "2026-11-29T01:14:32.171170+01:00",
+  "mainConclusion": "success",
+  "artifactID": 15287033717,
+  "artifactSHA256": "3aa6f4f16239a14434eb56b448a01ea505e4764361c095366610cf4510a1fa12",
+  "logicalScriptEngineUnits": 55
+}

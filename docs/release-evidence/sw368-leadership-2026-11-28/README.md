@@ -1,6 +1,6 @@
 # Technische Fortsetzung ab SW366 · Nacht28./29.11.2026
 
-**Neuester Stand: [SW371, Fehlerkorrektur und echter200%-Zoomnachweis](sw371-result.md).** Frühere Abschnitte unten bleiben als zeitlich zugeordnete Checkpoints erhalten.
+**Neuester Stand: [SW371 integriert, veröffentlicht und vollständige Main-Paketprüfung55/55 bestanden](sw371-result.md).** Frühere Abschnitte unten bleiben als zeitlich zugeordnete Checkpoints erhalten.
 
 Paketstand **18/29 → 18/29**, Kernbereiche 6/6. Kein offenes Folgepaket wurde durch Teiltests umgezählt. Bezug: Dokumentationscheckpoint `2e08814d186b7839423ee051e04c6b6c78f04053`, neuester Abschnitt `executionDelta.cloudflare20261128`. Dieser Dokumentationszweig enthält historische Produktstände und wird nicht pauschal nach Main gemergt.
 

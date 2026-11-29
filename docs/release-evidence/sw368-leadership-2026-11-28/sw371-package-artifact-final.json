@@ -1,0 +1,20 @@
+{
+  "id": 15287033717,
+  "node_id": "MDg6QXJ0aWZhY3QxNTI4NzAzMzcxNw==",
+  "name": "release-package-acceptance-bfcf45b738debffb78be35e23e11c8359b134bca",
+  "size_in_bytes": 145742062,
+  "url": "https://api.github.com/repos/joke0071/foliolab-open/actions/artifacts/15287033717",
+  "archive_download_url": "https://api.github.com/repos/joke0071/foliolab-open/actions/artifacts/15287033717/zip",
+  "expired": false,
+  "digest": "sha256:3aa6f4f16239a14434eb56b448a01ea505e4764361c095366610cf4510a1fa12",
+  "created_at": "2026-11-29T00:13:10Z",
+  "updated_at": "2026-11-29T00:13:10Z",
+  "expires_at": "2026-12-06T00:13:04Z",
+  "workflow_run": {
+    "id": 46200903445,
+    "repository_id": 1428407144,
+    "head_repository_id": 1428407144,
+    "head_branch": "main",
+    "head_sha": "bfcf45b738debffb78be35e23e11c8359b134bca"
+  }
+}

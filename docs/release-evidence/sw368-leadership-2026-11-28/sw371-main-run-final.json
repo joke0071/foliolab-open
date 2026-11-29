@@ -1,0 +1,17 @@
+{
+  "source": "https://api.github.com/repos/joke0071/foliolab-open/actions/runs/46200903445",
+  "projection": "Selected public provenance fields; actor/contact/repository-profile details omitted.",
+  "id": 46200903445,
+  "html_url": "https://github.com/joke0071/foliolab-open/actions/runs/46200903445",
+  "head_branch": "main",
+  "head_sha": "bfcf45b738debffb78be35e23e11c8359b134bca",
+  "path": ".github/workflows/import.yml",
+  "run_number": 1535,
+  "event": "push",
+  "status": "completed",
+  "conclusion": "success",
+  "created_at": "2026-11-28T23:17:52Z",
+  "updated_at": "2026-11-29T00:13:13Z",
+  "run_started_at": "2026-11-28T23:17:52Z",
+  "run_attempt": 1
+}

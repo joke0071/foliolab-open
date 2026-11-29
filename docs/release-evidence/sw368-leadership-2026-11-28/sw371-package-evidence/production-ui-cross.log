@@ -1,0 +1,180 @@
+BROWSER_GATE_START ui-quality import ./browser-navigation-installation.mjs
+BROWSER_GATE_PASS ./browser-navigation-installation.mjs
+BROWSER_GATE_START ui-quality import ./browser-header-status.mjs
+BROWSER_GATE_PASS ./browser-header-status.mjs
+BROWSER_GATE_START ui-quality import ./browser-missing-position-value.mjs
+BROWSER_GATE_PASS ./browser-missing-position-value.mjs
+BROWSER_GATE_START ui-quality import ./browser-chart-tooltip.mjs
+STORAGE FIXTURE firefox PASS [{"stage":"initial-ready","state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910490049,"documentState":"complete","controller":null,"active":null,"installing":null,"waiting":{"script":"http://127.0.0.1:4173/sw.js","state":"installed"},"controlled":false,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv"}},{"stage":"before-reload","waitResult":true,"state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910490049,"documentState":"complete","controller":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"active":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"installing":null,"waiting":null,"controlled":true,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv","fixture":{"ready":true,"error":null}}},{"stage":"after-reload","waitResult":true,"state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910491024,"documentState":"complete","controller":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"active":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"installing":null,"waiting":null,"controlled":true,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv","fixture":{"ready":true,"error":null}}},{"stage":"assertions","state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910491024,"documentState":"complete","controller":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"active":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"installing":null,"waiting":null,"controlled":true,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv","fixture":{"ready":true,"error":null}},"verified":{"controller":"http://127.0.0.1:4173/sw.js","active":"activated","controlled":true}}]
+firefox: CHART TOOLTIP actual time spacing/nearest real observation/readable axes/bounds/exact values/full details/7widths/Axe/zero writes PASS
+STORAGE FIXTURE webkit PASS [{"stage":"initial-ready","state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910497047,"documentState":"complete","controller":null,"active":null,"installing":{"script":"http://127.0.0.1:4173/sw.js","state":"installing"},"waiting":null,"controlled":false,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv"}},{"stage":"before-reload","waitResult":true,"state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910497047,"documentState":"complete","controller":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"active":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"installing":null,"waiting":null,"controlled":true,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv","fixture":{"ready":true,"error":null}}},{"stage":"after-reload","waitResult":true,"state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910497569,"documentState":"complete","controller":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"active":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"installing":null,"waiting":null,"controlled":true,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv","fixture":{"ready":true,"error":null}}},{"stage":"assertions","state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910497569,"documentState":"complete","controller":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"active":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"installing":null,"waiting":null,"controlled":true,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv","fixture":{"ready":true,"error":null}},"verified":{"controller":"http://127.0.0.1:4173/sw.js","active":"activated","controlled":true}}]
+webkit: CHART TOOLTIP actual time spacing/nearest real observation/readable axes/bounds/exact values/full details/7widths/Axe/zero writes PASS
+BROWSER_GATE_PASS ./browser-chart-tooltip.mjs
+BROWSER_GATE_START ui-quality import ./browser-blocked-reasons.mjs
+STORAGE FIXTURE firefox PASS [{"stage":"initial-ready","state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910502328,"documentState":"complete","controller":null,"active":null,"installing":{"script":"http://127.0.0.1:4173/sw.js","state":"installing"},"waiting":null,"controlled":false,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv"}},{"stage":"before-reload","waitResult":true,"state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910502328,"documentState":"complete","controller":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"active":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"installing":null,"waiting":null,"controlled":true,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv","fixture":{"ready":true,"error":null}}},{"stage":"after-reload","waitResult":true,"state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910503278,"documentState":"complete","controller":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"active":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"installing":null,"waiting":null,"controlled":true,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv","fixture":{"ready":true,"error":null}}},{"stage":"assertions","state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910503278,"documentState":"complete","controller":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"active":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"installing":null,"waiting":null,"controlled":true,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv","fixture":{"ready":true,"error":null}},"verified":{"controller":"http://127.0.0.1:4173/sw.js","active":"activated","controlled":true}}]
+firefox: BLOCKED REASONS actual controlled worker before fixture {"controller":"http://127.0.0.1:4173/sw.js","active":"activated","controlled":true}
+firefox: BLOCKED REASONS counted categories/8legacy/100bookings/205cap/closed details/5widths/Axe/zero writes PASS
+STORAGE FIXTURE webkit PASS [{"stage":"initial-ready","state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910514891,"documentState":"complete","controller":null,"active":null,"installing":{"script":"http://127.0.0.1:4173/sw.js","state":"installing"},"waiting":null,"controlled":false,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv"}},{"stage":"before-reload","waitResult":true,"state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910514891,"documentState":"complete","controller":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"active":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"installing":null,"waiting":null,"controlled":true,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv","fixture":{"ready":true,"error":null}}},{"stage":"after-reload","waitResult":true,"state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910515346,"documentState":"complete","controller":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"active":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"installing":null,"waiting":null,"controlled":true,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv","fixture":{"ready":true,"error":null}}},{"stage":"assertions","state":{"url":"http://127.0.0.1:4173/","timeOrigin":1795910515346,"documentState":"complete","controller":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"active":{"script":"http://127.0.0.1:4173/sw.js","state":"activated"},"installing":null,"waiting":null,"controlled":true,"caches":["foliolab-open-v371"],"storage":"Transaktionale IndexedDB aktiv","fixture":{"ready":true,"error":null}},"verified":{"controller":"http://127.0.0.1:4173/sw.js","active":"activated","controlled":true}}]
+webkit: BLOCKED REASONS actual controlled worker before fixture {"controller":"http://127.0.0.1:4173/sw.js","active":"activated","controlled":true}
+webkit: BLOCKED REASONS counted categories/8legacy/100bookings/205cap/closed details/5widths/Axe/zero writes PASS
+BROWSER_GATE_PASS ./browser-blocked-reasons.mjs
+BROWSER_GATE_START ui-quality import ./browser-ui-small-rests.mjs
+firefox: UI small rests provider/account success/cancel/discard/quota/focus,5 widths/Axe,7-day independent boundaries/shared views/partial/empty/zero writes PASS
+webkit: UI small rests provider/account success/cancel/discard/quota/focus,5 widths/Axe,7-day independent boundaries/shared views/partial/empty/zero writes PASS
+BROWSER_GATE_PASS ./browser-ui-small-rests.mjs
+BROWSER_GATE_START ui-quality import ./browser-ui-audit-controls.mjs
+firefox: UI audit precision/44px/calendar/periods/contrast/focus/50views/Axe/zero writes PASS
+webkit: UI audit precision/44px/calendar/periods/contrast/focus/50views/Axe/zero writes PASS
+BROWSER_GATE_PASS ./browser-ui-audit-controls.mjs
+BROWSER_GATE_START ui-quality import ./browser-history-followup.mjs
+firefox: history follow-up 5 widths, keyboard/axe/icons/basis/provenance/provider separators/liquidity/empty/zero writes PASS
+webkit: history follow-up 5 widths, keyboard/axe/icons/basis/provenance/provider separators/liquidity/empty/zero writes PASS
+BROWSER_GATE_PASS ./browser-history-followup.mjs
+BROWSER_GATE_START ui-quality import ./browser-reference-management.mjs
+firefox: REFERENCE MANAGEMENT normal/selection/provenance/edit/add/archive/restore/CAS/quota/abort/offline/fresh plain+V2 restore/5widths/Axe PASS
+webkit: REFERENCE MANAGEMENT normal/selection/provenance/edit/add/archive/restore/CAS/quota/abort/offline/fresh plain+V2 restore/5widths/Axe PASS
+firefox: REFERENCE REMOVAL backup/consent/metrics/quota/abort/offline/undo/restore/CAS/editor7-preview5widths/Axe PASS
+webkit: REFERENCE REMOVAL backup/consent/metrics/quota/abort/offline/undo/restore/CAS/editor7-preview5widths/Axe PASS
+firefox: P1A three lists/0-1-100-101/three views/two modes/stable page+filter selection/7 widths/Axe/exact records PASS
+P1A timing {"engine":"firefox","totalMs":59926,"phases":{"seedAndOpen":{"samples":12,"totalMs":6196},"responsiveChecks":{"samples":42,"totalMs":39172},"screenshots":{"samples":42,"totalMs":4002}}}
+webkit: P1A three lists/0-1-100-101/three views/two modes/stable page+filter selection/7 widths/Axe/exact records PASS
+P1A timing {"engine":"webkit","totalMs":54348,"phases":{"seedAndOpen":{"samples":12,"totalMs":3353},"responsiveChecks":{"samples":42,"totalMs":38435},"screenshots":{"samples":42,"totalMs":4471}}}
+BROWSER_GATE_PASS ./browser-reference-management.mjs
+BROWSER_GATE_START ui-quality import ./browser-kraken-ledger.mjs
+firefox: KRAKEN LEDGER native preview/declared fees/guards/5widths/Axe/focus/offline/exact zero writes PASS
+webkit: KRAKEN LEDGER native preview/declared fees/guards/5widths/Axe/focus/offline/exact zero writes PASS
+BROWSER_GATE_PASS ./browser-kraken-ledger.mjs
+BROWSER_GATE_START ui-quality import ./browser-bitpanda-evidence.mjs
+firefox: BITPANDA pure native parser/preamble/18-17/exact decimals/unknown tax/guards/offline/exact zero writes PASS
+webkit: BITPANDA pure native parser/preamble/18-17/exact decimals/unknown tax/guards/offline/exact zero writes PASS
+BROWSER_GATE_PASS ./browser-bitpanda-evidence.mjs
+BROWSER_GATE_START ui-quality import ./browser-bitpanda-preview.mjs
+firefox: BITPANDA native preview/declared fees/guards/5widths/Axe/focus/offline/exact zero writes PASS
+webkit: BITPANDA native preview/declared fees/guards/5widths/Axe/focus/offline/exact zero writes PASS
+BROWSER_GATE_PASS ./browser-bitpanda-preview.mjs
+BROWSER_GATE_START ui-quality import ./browser-flatex-native.mjs
+firefox: FLATEX NATIVE pure 12/10/CP1252/exact decimals/references/guards/offline/exact zero writes PASS
+webkit: FLATEX NATIVE pure 12/10/CP1252/exact decimals/references/guards/offline/exact zero writes PASS
+BROWSER_GATE_PASS ./browser-flatex-native.mjs
+BROWSER_GATE_START ui-quality import ./browser-flatex-native-ui.mjs
+firefox: native preview controlled baseline {"controller":"http://127.0.0.1:4173/sw.js","active":"activated","caches":["foliolab-open-v371"]}
+firefox: FLATEX NATIVE UI native preview/declared fees/guards/5widths/Axe/focus/offline/exact zero writes PASS
+webkit: native preview controlled baseline {"controller":"http://127.0.0.1:4173/sw.js","active":"activated","caches":["foliolab-open-v371"]}
+webkit: FLATEX NATIVE UI native preview/declared fees/guards/5widths/Axe/focus/offline/exact zero writes PASS
+BROWSER_GATE_PASS ./browser-flatex-native-ui.mjs
+BROWSER_GATE_START ui-quality import ./browser-flatex-order-links.mjs
+firefox: FLATEX ORDER LINKS pure references/multiple legs/conflicts/storno/bounds/offline/exact zero writes PASS
+webkit: FLATEX ORDER LINKS pure references/multiple legs/conflicts/storno/bounds/offline/exact zero writes PASS
+BROWSER_GATE_PASS ./browser-flatex-order-links.mjs
+BROWSER_GATE_START ui-quality import ./browser-flatex-native-identity.mjs
+firefox: FLATEX NATIVE IDENTITY source evidence/replay/manual/legacy/bounds/offline/exact zero writes PASS
+webkit: FLATEX NATIVE IDENTITY source evidence/replay/manual/legacy/bounds/offline/exact zero writes PASS
+BROWSER_GATE_PASS ./browser-flatex-native-identity.mjs
+BROWSER_GATE_START ui-quality import ./browser-flatex-native-binding.mjs
+firefox: FLATEX NATIVE BINDING explicit scope/account/source/manual/reset/paging/5widths/Axe/CAS/offline/exact zero writes PASS
+firefox: FLATEX AMOUNT UI both confirmations/exact evidence/manual/withdrawal/async/stale/5widths PASS
+webkit: FLATEX NATIVE BINDING explicit scope/account/source/manual/reset/paging/5widths/Axe/CAS/offline/exact zero writes PASS
+webkit: FLATEX AMOUNT UI both confirmations/exact evidence/manual/withdrawal/async/stale/5widths PASS
+BROWSER_GATE_START v289-review-integrity
+REVIEW_INTEGRITY_PASS firefox
+REVIEW_INTEGRITY_PASS webkit
+BROWSER_GATE_PASS ./browser-flatex-native-binding.mjs
+BROWSER_GATE_START ui-quality import ./browser-flatex-native-amounts.mjs
+firefox: FLATEX NATIVE AMOUNTS exact documentary comparison/precision/review/offline/exact zero writes PASS
+webkit: FLATEX NATIVE AMOUNTS exact documentary comparison/precision/review/offline/exact zero writes PASS
+BROWSER_GATE_PASS ./browser-flatex-native-amounts.mjs
+BROWSER_GATE_START ui-quality import ./browser-flatex-native-projection.mjs
+firefox: FLATEX NATIVE PROJECTION shared preview/backfill/replay/manual/undo/offline/primary zero writes/separate synthetic CAS PASS
+webkit: FLATEX NATIVE PROJECTION shared preview/backfill/replay/manual/undo/offline/primary zero writes/separate synthetic CAS PASS
+BROWSER_GATE_PASS ./browser-flatex-native-projection.mjs
+BROWSER_GATE_START ui-quality import ./browser-flatex-native-simulation-ui.mjs
+firefox: NATIVE FLATEX SIMULATION UI modes/bindings/generation/batch/stale/offline/5widths/Axe/zero-writes PASS
+webkit: NATIVE FLATEX SIMULATION UI modes/bindings/generation/batch/stale/offline/5widths/Axe/zero-writes PASS
+BROWSER_GATE_PASS ./browser-flatex-native-simulation-ui.mjs
+BROWSER_GATE_START ui-quality import ./browser-flatex-native-commit.mjs
+firefox: NATIVE FLATEX COMMIT append backup/confirmation/quantity/unknown-costs/quota/abort/CAS/replay/undo/restore/offline PASS
+firefox: NATIVE FLATEX COMMIT backfill backup/confirmation/quantity/unknown-costs/quota/abort/CAS/replay/undo/restore/offline PASS
+webkit: NATIVE FLATEX COMMIT append backup/confirmation/quantity/unknown-costs/quota/abort/CAS/replay/undo/restore/offline PASS
+webkit: NATIVE FLATEX COMMIT backfill backup/confirmation/quantity/unknown-costs/quota/abort/CAS/replay/undo/restore/offline PASS
+BROWSER_GATE_PASS ./browser-flatex-native-commit.mjs
+BROWSER_GATE_START ui-quality import ./browser-cosmos-reward.mjs
+COSMOS_REWARD_PASS firefox 34044337 0.811172 ATOM, one reward, idempotent import, rescan, CSV rejection, reopen, encrypted fresh restore
+COSMOS_REWARD_PASS webkit 34044337 0.811172 ATOM, one reward, idempotent import, rescan, CSV rejection, reopen, encrypted fresh restore
+BROWSER_GATE_PASS ./browser-cosmos-reward.mjs
+BROWSER_GATE_START ui-quality import ./browser-fractional-settlement.mjs
+FRACTIONAL_SETTLEMENT_PASS firefox 0.609 shares, 9.46 gross, 0.51 tax, 8.95 net, 1.34 realized, fresh restore
+USD_FRACTIONAL_SETTLEMENT_PASS firefox 0.0648 shares, 1.36 USD, 1.089718 USD per EUR, 1.25 EUR net, -0.13 realized, fresh restore
+FRACTIONAL_SETTLEMENT_PASS webkit 0.609 shares, 9.46 gross, 0.51 tax, 8.95 net, 1.34 realized, fresh restore
+USD_FRACTIONAL_SETTLEMENT_PASS webkit 0.0648 shares, 1.36 USD, 1.089718 USD per EUR, 1.25 EUR net, -0.13 realized, fresh restore
+BROWSER_GATE_PASS ./browser-fractional-settlement.mjs
+BROWSER_GATE_START ui-quality import ./browser-near-native-precision.mjs
+NEAR_PRECISION_PASS firefox 145768498431409676817125837316 yoctoNEAR, rescan, reopen and fresh encrypted restore
+NEAR_PRECISION_PASS webkit 145768498431409676817125837316 yoctoNEAR, rescan, reopen and fresh encrypted restore
+BROWSER_GATE_PASS ./browser-near-native-precision.mjs
+BROWSER_GATE_START ui-quality primary suite
+firefox: history evidence partial, concrete cause/single notice/segments/dates/zero writes PASS
+firefox: history evidence gap, concrete cause/single notice/segments/dates/zero writes PASS
+firefox: history evidence missing, concrete cause/single notice/segments/dates/zero writes PASS
+firefox: metric-specific quantity continuity, EUR gap, no synthetic price and zero writes PASS
+firefox: quantity/actual USD price axis units, tiny nonzero prices, five widths/Axe and zero writes PASS
+firefox: actual delivered quality review,7 widths/Axe/archived/source scopes/focus/offline/no writes; explicit editor correction/progress/one revision PASS
+firefox: de-AT dates/exact decimal quantities/tiny nonzero holdings,6 widths/Axe/transfer/ISO search/unchanged canonical record PASS
+POSITION_VALUE_FILTER_STAGE firefox BEGIN
+POSITION_VALUE_FILTER_STAGE firefox rendered-baseline
+POSITION_VALUE_FILTER_STAGE firefox width-320
+POSITION_VALUE_FILTER_STAGE firefox width-390
+POSITION_VALUE_FILTER_STAGE firefox width-430
+POSITION_VALUE_FILTER_STAGE firefox width-768
+POSITION_VALUE_FILTER_STAGE firefox width-1440
+POSITION_VALUE_FILTER_STAGE firefox short-text
+POSITION_VALUE_FILTER_STAGE firefox offline
+POSITION_VALUE_FILTER_STAGE firefox RESULT_PASS
+ACCOUNT_ALLOCATION_STAGE firefox BEGIN
+ACCOUNT_ALLOCATION_STAGE firefox fixture-known
+ACCOUNT_ALLOCATION_STAGE firefox width-320
+ACCOUNT_ALLOCATION_STAGE firefox width-360
+ACCOUNT_ALLOCATION_STAGE firefox width-390
+ACCOUNT_ALLOCATION_STAGE firefox width-412
+ACCOUNT_ALLOCATION_STAGE firefox width-430
+ACCOUNT_ALLOCATION_STAGE firefox width-768
+ACCOUNT_ALLOCATION_STAGE firefox width-1440
+ACCOUNT_ALLOCATION_STAGE firefox keyboard-touch-text
+ACCOUNT_ALLOCATION_STAGE firefox fixture-unknown
+ACCOUNT_ALLOCATION_STAGE firefox fixture-separate
+ACCOUNT_ALLOCATION_STAGE firefox fixture-empty
+ACCOUNT_ALLOCATION_STAGE firefox RESULT_PASS
+COMBINED_FILTER_ALLOCATION_PASS firefox
+firefox: UI presentation,5pages/5widths/Axe,actions/spacing,history responsive/exact focus,150% text stress,zero IDB writes PASS
+webkit: history evidence partial, concrete cause/single notice/segments/dates/zero writes PASS
+webkit: history evidence gap, concrete cause/single notice/segments/dates/zero writes PASS
+webkit: history evidence missing, concrete cause/single notice/segments/dates/zero writes PASS
+webkit: metric-specific quantity continuity, EUR gap, no synthetic price and zero writes PASS
+webkit: quantity/actual USD price axis units, tiny nonzero prices, five widths/Axe and zero writes PASS
+webkit: actual delivered quality review,7 widths/Axe/archived/source scopes/focus/offline/no writes; explicit editor correction/progress/one revision PASS
+webkit: de-AT dates/exact decimal quantities/tiny nonzero holdings,6 widths/Axe/transfer/ISO search/unchanged canonical record PASS
+POSITION_VALUE_FILTER_STAGE webkit BEGIN
+POSITION_VALUE_FILTER_STAGE webkit rendered-baseline
+POSITION_VALUE_FILTER_STAGE webkit width-320
+POSITION_VALUE_FILTER_STAGE webkit width-390
+POSITION_VALUE_FILTER_STAGE webkit width-430
+POSITION_VALUE_FILTER_STAGE webkit width-768
+POSITION_VALUE_FILTER_STAGE webkit width-1440
+POSITION_VALUE_FILTER_STAGE webkit short-text
+POSITION_VALUE_FILTER_STAGE webkit offline
+POSITION_VALUE_FILTER_STAGE webkit RESULT_PASS
+ACCOUNT_ALLOCATION_STAGE webkit BEGIN
+ACCOUNT_ALLOCATION_STAGE webkit fixture-known
+ACCOUNT_ALLOCATION_STAGE webkit width-320
+ACCOUNT_ALLOCATION_STAGE webkit width-360
+ACCOUNT_ALLOCATION_STAGE webkit width-390
+ACCOUNT_ALLOCATION_STAGE webkit width-412
+ACCOUNT_ALLOCATION_STAGE webkit width-430
+ACCOUNT_ALLOCATION_STAGE webkit width-768
+ACCOUNT_ALLOCATION_STAGE webkit width-1440
+ACCOUNT_ALLOCATION_STAGE webkit keyboard-touch-text
+ACCOUNT_ALLOCATION_STAGE webkit fixture-unknown
+ACCOUNT_ALLOCATION_STAGE webkit fixture-separate
+ACCOUNT_ALLOCATION_STAGE webkit fixture-empty
+ACCOUNT_ALLOCATION_STAGE webkit RESULT_PASS
+COMBINED_FILTER_ALLOCATION_PASS webkit
+webkit: UI presentation,5pages/5widths/Axe,actions/spacing,history responsive/exact focus,150% text stress,zero IDB writes PASS

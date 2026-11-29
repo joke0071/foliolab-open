@@ -13,7 +13,7 @@
       "hypothesis": "Erhaltene Sitzung oder vorhandenes Safari-Profil könnte Live/Zeitfall ermöglichen.",
       "smallestDecisiveExperiment": "Inventar, normaler Produktionsaufruf, projektbezogene Runtime-Variablennamen.",
       "expectedResult": "Autorisierte App oder eindeutig fehlender Zugang; vorhandenes Profil vor Release erhalten.",
-      "actualResult": "Chrome ohne erhaltene Tabs; Produktion zeigt Email-PIN-Login. Kein passender Token/Client oder natives Safari-Profil nachgewiesen. ITP nicht eingerichtet.",
+      "actualResult": "Chrome ohne erhaltene Tabs; Produktion zeigt Email-PIN-Login. Kein passender Token/Client oder natives Safari-Profil nachgewiesen. ITP nicht eingerichtet. Regulärer Zusatzweg: verbundene Postfachidentität verfügbar, gezielte Suche liefert nur Deploymentmeldungen und keinen Access-Anmeldenachweis. Unterstützter sicherer PIN-Login verlangt interaktive Eingabe; kein OTP gelesen und keine Eingabe angefordert. Neuer Browser weiter auf Accessseite.",
       "abortCondition": "Kein vorhandener Identitäts-/Profilzugang; keine Access-Regeländerung und kein Produktionsrollback.",
       "resumeTrigger": "Bereits autorisierte angemeldete Sitzung bzw. dauerhaftes natives Safari-Profil. Historischen SW365→366-Beleg nur bei erhaltenem Originalzustand aufnehmen.",
       "decision": "OPEN; no complete package acceptance"

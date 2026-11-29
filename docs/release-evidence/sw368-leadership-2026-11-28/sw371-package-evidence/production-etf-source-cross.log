@@ -1,0 +1,19 @@
+firefox: retirement seed/abort check
+firefox: retirement physical cleanup
+firefox: retirement encrypted restore/reexport
+firefox: retired provider physical IDB/CAS/quota/legacy v2 UI restore+reexport/offline/7 widths/Axe PASS
+webkit: retirement seed/abort check
+webkit: retirement physical cleanup
+webkit: retirement encrypted restore/reexport
+webkit: retired provider physical IDB/CAS/quota/legacy v2 UI restore+reexport/offline/7 widths/Axe PASS
+firefox: ALPHA-266 four ETF raw EOD/actual IDB/daily cache/shared history/2.5s serial/25-day budget/retention/retired provider exclusion/7 widths/Axe PASS
+webkit: ALPHA-266 four ETF raw EOD/actual IDB/daily cache/shared history/2.5s serial/25-day budget/retention/retired provider exclusion/7 widths/Axe PASS
+firefox: MARKETSTACK + SECRET INPUTS: four raw EOD quotes despite historical zero/null gaps/strict history rejection/IDB/shared history/reload/month budget; all secret fields value+FormData+event+record preservation/keyboard/7 widths/44px/Axe PASS
+webkit: MARKETSTACK + SECRET INPUTS: four raw EOD quotes despite historical zero/null gaps/strict history rejection/IDB/shared history/reload/month budget; all secret fields value+FormData+event+record preservation/keyboard/7 widths/44px/Axe PASS
+K2 firefox assertions PASS
+K2 webkit assertions PASS
+K2 refresh-frequency: firefox PASS, webkit PASS
+FX age firefox: 8 native refresh/reopen cases PASS
+FX age webkit: 8 native refresh/reopen cases PASS
+firefox: booking FX 1999-01-04 original / 1999-01-01 gap, required rate, delayed response, manual draft and exact IndexedDB reopen PASS
+webkit: booking FX 1999-01-04 original / 1999-01-01 gap, required rate, delayed response, manual draft and exact IndexedDB reopen PASS

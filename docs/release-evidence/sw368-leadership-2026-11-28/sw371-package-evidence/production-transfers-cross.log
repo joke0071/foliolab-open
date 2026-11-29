@@ -1,0 +1,6 @@
+firefox: synthetic refresh guard revisions 15 -> 15, flows 3
+firefox: integrated booking transfers http://127.0.0.1:4173/,6 widths/Axe/row contexts/read-only previews/reference+consent/one CAS commit/counterparts/filter/search/Undo cancellation+exact restore/focus/stale CAS PASS
+firefox: transfer empty/choose/missing/confirmed/split states,5widths/short/Axe/focus,existing actions,Recovery and zero writes PASS
+webkit: synthetic refresh guard revisions 15 -> 15, flows 3
+webkit: integrated booking transfers http://127.0.0.1:4173/,6 widths/Axe/row contexts/read-only previews/reference+consent/one CAS commit/counterparts/filter/search/Undo cancellation+exact restore/focus/stale CAS PASS
+webkit: transfer empty/choose/missing/confirmed/split states,5widths/short/Axe/focus,existing actions,Recovery and zero writes PASS

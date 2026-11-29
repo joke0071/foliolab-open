@@ -1,0 +1,238 @@
+{
+  "reviewAtUTC": "2026-11-29T00:15:50.795354+00:00",
+  "scope": "Exactly 37 production*.log and live/report.json from original release ZIP15287033717",
+  "files": [
+    {
+      "path": "live/report.json",
+      "bytes": 113036,
+      "sha256": "6ee0751c6ad04ed1a5bcf941373de8c9fbb2bebdf7e9bd1402c2523fcca69ede"
+    },
+    {
+      "path": "production-cash-ux-chromium.log",
+      "bytes": 192,
+      "sha256": "e506a075ebba02e9175bf69c49441aa87988a4d7a8030b45c02a74b860753955"
+    },
+    {
+      "path": "production-cash-ux-cross.log",
+      "bytes": 381,
+      "sha256": "2e73d5d8397a4515013c859b3dc9f6031a06957a94a063821f39a56a80890937"
+    },
+    {
+      "path": "production-core.log",
+      "bytes": 316,
+      "sha256": "6a73cb2416ce7ac42e918c142e1480de60b2b650a8d9a2a695ac2bae104dc636"
+    },
+    {
+      "path": "production-dialog-native-chromium.log",
+      "bytes": 436,
+      "sha256": "9ede280156af9f4295b2ec3ae645960e8f54151b7559d3b357908cf39ac2012e"
+    },
+    {
+      "path": "production-dialog-native-cross.log",
+      "bytes": 860,
+      "sha256": "c2223426249f95a9938aa59f29ac4cc82433242600f745369ca78820d956b0e6"
+    },
+    {
+      "path": "production-etf-source-chromium.log",
+      "bytes": 888,
+      "sha256": "cebdb9477eee0bca8b11c9315369b0fd178d0f6e74bddb16891c5e6d9fdc93b1"
+    },
+    {
+      "path": "production-etf-source-cross.log",
+      "bytes": 1725,
+      "sha256": "9d3f6cf5a8b4e4b00ccba074793ae55e32fce0f024d44db4f4c8483d4f296c1a"
+    },
+    {
+      "path": "production-fin-e2e-chromium.log",
+      "bytes": 185,
+      "sha256": "fe9ef3b71303078a5a6ba0c57230e38c7fb2bc4056048447c138ebfe81a112f3"
+    },
+    {
+      "path": "production-fin-e2e-cross.log",
+      "bytes": 367,
+      "sha256": "b03508f17fff9c7633f0cd109527f211cdb9b359cc69ae3b1a8629a0e02f39a1"
+    },
+    {
+      "path": "production-flatex-net-chromium.log",
+      "bytes": 2571,
+      "sha256": "98aa6a9f41d708536e6071ea9fe780f9a286b227ecb4ffab0e70cc295961c3b7"
+    },
+    {
+      "path": "production-flatex-net-cross.log",
+      "bytes": 4426,
+      "sha256": "98010a7ad94f93da182cc373d6a8f1606946633220a06f12a113e20c82e52b25"
+    },
+    {
+      "path": "production-loading-chromium.log",
+      "bytes": 26,
+      "sha256": "5049ab01114582f83617e9c052537026c3356ad75b7561f026e795c0425515a9"
+    },
+    {
+      "path": "production-loading-cross.log",
+      "bytes": 49,
+      "sha256": "40715d42c693ac1cdcc54af7c48a6ffa43bbd3f657fd67a570953fd8f466d956"
+    },
+    {
+      "path": "production-pchain-chromium.log",
+      "bytes": 139,
+      "sha256": "a0338bca72d8930b8ff31cf0c544b2d83d2d722ab850753ca09533ad068b2b8c"
+    },
+    {
+      "path": "production-pchain-cross.log",
+      "bytes": 275,
+      "sha256": "d1034b916e2e4f2307016acc63a908798e47a6e2c228cef30ea208575da027f8"
+    },
+    {
+      "path": "production-price-csv-tools-chromium.log",
+      "bytes": 127,
+      "sha256": "859aed5ba1f4b9f492f0d4ee88a101d0fffe83e133754c5b06d1dd2ed9ddcbbd"
+    },
+    {
+      "path": "production-price-csv-tools-cross.log",
+      "bytes": 251,
+      "sha256": "5551af355ad42c42b5effbaee75e6e16f7c1e31ffc5bdce0c360ed806bc9b58b"
+    },
+    {
+      "path": "production-recovery-chromium.log",
+      "bytes": 314,
+      "sha256": "3951d8a204d3749ff27e2e8dda7a7fc09656ad5823f75c7ef1d75153b7abd8b2"
+    },
+    {
+      "path": "production-recovery-cross.log",
+      "bytes": 622,
+      "sha256": "ccaa6a47faea6310a469424792974a6e48de435e0f4f0f1b4d4d27e8ce32b09d"
+    },
+    {
+      "path": "production-restore-deposits-chromium.log",
+      "bytes": 1777,
+      "sha256": "1d203cf45affa9f1339d11ecee24e90d19841fc1a1e0f77f3a1c3394c593f848"
+    },
+    {
+      "path": "production-restore-deposits-cross.log",
+      "bytes": 2105,
+      "sha256": "266bd2ec33d0ed99356d282afeda35286820a87181373f5ebf8dd0516e55d6bd"
+    },
+    {
+      "path": "production-sonic-chromium.log",
+      "bytes": 120,
+      "sha256": "571403c144f594408030155abfea15c819d99c00a6b039761cd62d9526c39b25"
+    },
+    {
+      "path": "production-sonic-cross.log",
+      "bytes": 237,
+      "sha256": "ef901360ec8ca45a92ca5d321e28ed0dd824aa8bcb991e66adfd9e57035fc8ba"
+    },
+    {
+      "path": "production-transfers-chromium.log",
+      "bytes": 416,
+      "sha256": "61a1c37c5e4d48e763aeb1bb9f83aef197ac1c5542e975c1e83fdc03d003e61b"
+    },
+    {
+      "path": "production-transfers-cross.log",
+      "bytes": 823,
+      "sha256": "d297aff87052f0a1c2cfaa887bf9fd2654c00f22399699ec337986351123aeb4"
+    },
+    {
+      "path": "production-uh02-chromium.log",
+      "bytes": 261,
+      "sha256": "d0713c6f4a745f6b7645ed1110d2c263c4e1f21e4cc9b1c8b4d01c37f015b552"
+    },
+    {
+      "path": "production-uh02-cross.log",
+      "bytes": 519,
+      "sha256": "c3cf1332567c3c8ef37e30d0ce26ffb0c18886058ca570fd446d21b400c2c83e"
+    },
+    {
+      "path": "production-uh03-bitpanda-chromium.log",
+      "bytes": 4204,
+      "sha256": "a93af6e66569a0e4f8a9d1d3d5bff1f19a2b7378222602757d7b35c33bfad83f"
+    },
+    {
+      "path": "production-uh03-bitpanda-cross.log",
+      "bytes": 8352,
+      "sha256": "18815b2717c63d3528dedf9f09cfa123ae8a82c4994ba6bb3b521a5b63f22dc8"
+    },
+    {
+      "path": "production-uh03-kraken-chromium.log",
+      "bytes": 15318,
+      "sha256": "b019b254b325583869dc01774519fb7e5ee4e1a3547003bf9b6b1eac39a89147"
+    },
+    {
+      "path": "production-uh03-kraken-cross.log",
+      "bytes": 30458,
+      "sha256": "3e0c5e72f727261673960b250e82622888b8e3eadeb966dbeaf08a2c2149b21f"
+    },
+    {
+      "path": "production-ui-alltag10-chromium.log",
+      "bytes": 87,
+      "sha256": "c489f819a9680e920673bd2d0251901b1d64528bc7e3c0e71b9c22f20dbc7f97"
+    },
+    {
+      "path": "production-ui-alltag10-cross.log",
+      "bytes": 133,
+      "sha256": "726f7efd2a97fa10baafe9416935642763228c4960747ca1f820eac28b812830"
+    },
+    {
+      "path": "production-ui-chromium.log",
+      "bytes": 13102,
+      "sha256": "88ab11799b523acc017a1da7e769f91acda2ee867609893212d6ac10bb6f5104"
+    },
+    {
+      "path": "production-ui-cross.log",
+      "bytes": 21425,
+      "sha256": "ed95dacb6e81736c26d07100f6032cfc57d62a923c6c20d430681dde2e5224f7"
+    },
+    {
+      "path": "production-ui-textscale-chromium.log",
+      "bytes": 91,
+      "sha256": "5bb41f68a5831441a774121fc197f30a47f23f98828ad7c2353cf23f473ee3d0"
+    },
+    {
+      "path": "production-ui-textscale-cross.log",
+      "bytes": 179,
+      "sha256": "47fe84b74e0a6b667f4509a0cb760ce1c23be68fc082983f0799859922c7a68c"
+    }
+  ],
+  "fileCount": 38,
+  "totalBytes": 226793,
+  "automatedCategoryCounts": {
+    "base58Candidate": 168
+  },
+  "categoryHits": [
+    {
+      "path": "live/report.json",
+      "categoryCounts": {
+        "base58Candidate": 168
+      }
+    }
+  ],
+  "rawProtocolFinding": {
+    "path": "live/report.json",
+    "field": "assetResponses[*].headers",
+    "records": 167,
+    "sensitiveHeaderNamesFound": [],
+    "originScope": "loopback127.0.0.1:4173",
+    "publicRecommendation": "Omit headers in a derived sanitized report; record exact original report hash and transformation. Do not represent projection as byte-identical original."
+  },
+  "conclusion": "Selected38files contain no identified actual secrets, private original account/wallet attribution or email. All168base58-shape hits resolve to verified Maincommit. Public evidence is suitable after root removes entire assetResponses from core report and verifies exact transformation/hashes;37productionlogs can remain byte-identical. This review does not assert the planned transformation already occurred.",
+  "falsePositiveResolution": {
+    "category": "base58Candidate",
+    "count": 168,
+    "allEqualVerifiedMainCommit": true,
+    "explanation": "One sha field and 167 release-check parameters contain the exact 40-character commit identifier; no wallet address inferred."
+  },
+  "plannedPublicTransformation": {
+    "sourcePath": "live/report.json",
+    "removeEntireField": "assetResponses",
+    "removedRecords": 167,
+    "preserve": "assetHashes, checks, scans, result and other non-protocol evidence",
+    "manifestRequirements": [
+      "source original SHA-256 and bytes",
+      "retained projection SHA-256 and bytes",
+      "explicit transformation statement"
+    ],
+    "productionLogs": "37 files unchanged",
+    "executionStatus": "planned by root; actual transformed bytes/diff/hashes independently checked by root before upload",
+    "rawOriginalDisposition": "temporary local ZIP plus original CI artifact; not committed to public Git"
+  }
+}
