@@ -5,10 +5,15 @@ const base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/';
 for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const browser=await ({chromium,firefox,webkit})[engine].launch();
  try{
-  const p=await browser.newPage({viewport:{width:390,height:850}});
+  const context=await browser.newContext({viewport:{width:390,height:850}});
+  let p=await context.newPage();
   const ready=()=>p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
   const navigate=tab=>p.locator('#mobileNav [data-page="'+tab+'"]').click();
-  const section=id=>p.locator('#sectionNav [data-section="'+id+'"]').click();
+  const section=async id=>{
+   const tab=p.locator('#sectionNav [data-section="'+id+'"]');
+   await tab.focus();await tab.press('Enter');
+   await p.waitForURL(url=>url.hash==='#'+id);
+  };
   const tabs=()=>p.locator('#sectionNav a').allTextContents();
   const fits=async(label)=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),label+' overflows');
   const record=()=>p.evaluate(async()=>{
@@ -74,7 +79,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    }
   }
   for(const width of [320,390,430]){
-   await p.setViewportSize({width,height:850});
+   // Each viewport has its own navigation history and the same real IndexedDB.
+   await p.close();p=await context.newPage();await p.setViewportSize({width,height:850});
+   await p.goto(base);await ready();
    await navigate('dashboard');
    const card=p.locator('[data-provider-id="synthetic"]');
    const cardSummary=card.locator(':scope > summary');

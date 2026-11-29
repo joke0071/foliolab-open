@@ -20,7 +20,7 @@ export async function structuredQualityBrowserContract({p,nav,record,scan,engine
    await p.setViewportSize({width,height:900});await nav('dashboard');
    assert.equal(await p.locator('.dashboard-review-entry').count(),0,'no freestanding container, even when hidden');
    assert.equal(await p.locator('[data-mini-range]').count(),0);
-   assert.equal(await p.locator('.dashboard-current>#dashboardReview').count(),1,'review belongs directly to current wealth');
+   assert.equal(await p.locator('.dashboard-providers>#dashboardReview').count(),1,'review is available beside accounts and depots');
    const box=await entry.boundingBox();
    if(width<=720){
     assert.equal(box,null,'mobile overview gives this space to the allocation switch');
@@ -36,7 +36,7 @@ export async function structuredQualityBrowserContract({p,nav,record,scan,engine
     // Firefox can lose precision when Playwright subtracts viewport coordinates.
     const target=await entry.evaluate(el=>{const {width,height}=el.getBoundingClientRect();return {width,height};});
     assert.ok(target.height>=44&&target.width>=44,'whole row has a sufficient touch target');
-    assert.ok(await entry.evaluate(el=>{const b=el.getBoundingClientRect(),v=document.getElementById('totalValue').getBoundingClientRect(),card=el.closest('.dashboard-metrics').getBoundingClientRect();return b.top>=v.bottom&&b.left>=card.left-1&&b.right<=card.right+1;}),'desktop review sits below the amount');
+    assert.ok(await entry.evaluate(el=>{const b=el.getBoundingClientRect(),v=document.getElementById('totalValue').getBoundingClientRect(),card=el.closest('.dashboard-providers').getBoundingClientRect();return b.top>=v.bottom&&b.left>=card.left-1&&b.right<=card.right+1;}),'desktop review sits below the amount');
     await p.keyboard.press('Tab');await entry.focus();assert.ok(await entry.evaluate(el=>el.matches(':focus-visible')&&getComputedStyle(el).outlineStyle!=='none'),'visible keyboard focus');
     await p.keyboard.press(width===390?'Space':'Enter');assert.equal(await p.locator('.quality-review-card').count(),count);assert.equal(await p.locator('#qualityReviewKind').inputValue(),'all');assert.equal(await p.locator('#qualityReviewAccount').inputValue(),'');
     assert.ok(await p.locator('#qualityReviewHeading').evaluate(el=>el===document.activeElement));
