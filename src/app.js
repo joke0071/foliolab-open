@@ -1993,7 +1993,10 @@ function openCSVImport({openPicker=false}={}){
  const importEditor=editor;
  $('saveDialog').disabled=true;$('saveDialog').textContent='Buchungen importieren';
  const fastFields=hidden=>{
-  for(const id of ['csvFormatControls','csvGeneralFiles','csvMapping','csvBrokerStatus'])$(id).classList.toggle('hidden',hidden);
+  for(const id of ['csvFormatControls','csvMapping','csvBrokerStatus'])$(id).classList.toggle('hidden',hidden);
+  const native=$('csvSource').value==='flatex-native';
+  $('csvGeneralFiles').classList.toggle('hidden',hidden||native);
+  $('csvFlatexNativeFiles').classList.toggle('hidden',!native);
  };
  const renderFast=()=>{
   fast=null;
@@ -2491,7 +2494,7 @@ function openCSVImport({openPicker=false}={}){
   if($('csvSource').value==='shared'){openSharedCSVImport();return;}
   const native=$('csvSource').value==='flatex-native';
   if(native!==nativeFileMode){$('csvFile').value='';$('csvFlatexDepot').value='';$('csvFlatexAccount').value='';nativeFileMode=native;}
-  $('csvGeneralFiles').classList.toggle('hidden',native);$('csvFlatexNativeFiles').classList.toggle('hidden',!native);chooseCSV();
+  chooseCSV();
  });
  $('csvDownloadAudit').addEventListener('click',()=>{
   if(!brokerImport)return;

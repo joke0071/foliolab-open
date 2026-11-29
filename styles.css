@@ -2937,20 +2937,26 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .history-summary-values>div{min-width:0}
 .history-summary-values span{overflow-wrap:anywhere}
 
-#bookingPanel>.panel-head-actions .panel-actions.action-group {align-items:flex-start}
+#bookingPanel>.panel-head-actions .panel-actions.action-group {align-items:flex-start;max-width:100%}
 
 /* Booking actions remain text-labelled on narrow screens and at browser zoom. */
 #bookingsPage #bookingPanel #openCSVImport {
+  display:inline-flex;
+  flex:0 1 auto;
   width:auto;
   height:auto;
+  min-width:44px;
   min-height:44px;
   max-width:100%;
   padding:4px 10px;
   gap:6px;
   white-space:normal;
+  line-height:1.3;
 }
 #bookingsPage #openCSVImport .action-label {
   display:inline;
+  min-width:0;
+  white-space:normal;
   overflow-wrap:anywhere;
 }
 .booking-direct-actions,.booking-row-removed,.csv-targets {
