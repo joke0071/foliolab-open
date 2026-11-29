@@ -55,14 +55,17 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
     const accounts=model.accounts.filter(a=>a.providerId===provider.id).map(account=>({account,positions:positionsByAccount.get(account.id)||[]}));
     const populated=accounts.filter(row=>row.positions.length);
     const empty=accounts.filter(row=>!row.positions.length);
-    const onlyAccount=populated.length===1?populated[0].account:null;
-    const singleDepot=onlyAccount?.type==='securities'&&!onlyAccount.cashTerms?onlyAccount:null;
+    const onlyAccount=populated.length===1?populated[0]:null;
+    const summaryAccount=onlyAccount&&!onlyAccount.account.cashTerms&&(
+      ['securities','wallet','exchange'].includes(onlyAccount.account.type)||
+      onlyAccount.positions.every(position=>position.kind==='crypto')
+    )?onlyAccount.account:null;
     const items=populated.flatMap(row=>row.positions);
     const providerTotal=items.reduce((sum,p)=>sum+valueEUR(p),0);
     const providerView=aggregateValuePresentation(items,providerTotal,money);
     const positionCount=count=>count+(count===1?' Position':' Positionen');
     let providerNote=accounts.length+(accounts.length===1?' Konto':' Konten');
-    if(singleDepot)providerNote=singleDepot.name+' · '+positionCount(items.length);
+    if(summaryAccount)providerNote=summaryAccount.name+' · '+positionCount(items.length);
     else if(items.length&&!accounts.every(({account,positions})=>simpleCashHolding(account,positions)))providerNote+=' · '+positionCount(items.length);
     const rows=populated.map(({account,positions})=>{
       const cash=simpleCashHolding(account,positions);
@@ -87,13 +90,14 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
           '<div class="provider-position-detail" data-position-detail="'+id+'"></div></details>';
       }).join('');
       let head='';
-      if(account!==singleDepot){
+      if(account!==summaryAccount){
         const accountView=aggregateValuePresentation(positions,positions.reduce((n,p)=>n+valueEUR(p),0),money);
         head='<div class="provider-account-head"><div><strong>'+esc(account.name)+'</strong><small>'+positionCount(positions.length)+'</small>'+cashTermsAccountHint(account,esc)+'</div>'+
           '<span class="aggregate-account-value"><strong>'+esc(accountView.value)+'</strong></span><button class="link-button" type="button" data-action="view-account" data-id="'+esc(account.id)+'" aria-label="Positionen von '+esc(account.name)+' anzeigen">Positionen →</button></div>'+
           (accountView.note?'<p class="aggregate-account-note">'+esc(accountView.note)+'</p>':'');
       }
-      return '<div class="provider-account">'+head+'<p class="account-allocation-note">'+esc(allocation.note)+'</p><div class="provider-holdings">'+holdings+'</div></div>';
+      const allocationNote=allocation.note?'<p class="account-allocation-note">'+esc(allocation.note)+'</p>':'';
+      return '<div class="provider-account">'+head+allocationNote+'<div class="provider-holdings">'+holdings+'</div></div>';
     }).join('');
     const emptyRows=empty.map(({account})=>'<div class="provider-empty-account"><div><strong>'+esc(account.name)+'</strong>'+cashTermsAccountHint(account,esc)+'</div><small>Kein Bestand erfasst</small></div>').join('');
     const open=expanded.has(provider.id)?' open':'';
