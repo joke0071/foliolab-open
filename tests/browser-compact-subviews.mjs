@@ -33,6 +33,35 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();
   });
   await p.reload();await ready();const before=await record();
+  for(const width of [320,390,430,1024,1440]){
+   await p.setViewportSize({width,height:900});
+   const go=tab=>p.locator('[data-page="'+tab+'"]:visible').click();
+   await go('dashboard');
+   const axis=id=>p.locator('#'+id+' .chart-y-labels span').allTextContents();
+   await p.locator('[data-allocation-unit=percent]').click();
+   const overviewPercent=await axis('miniChart');
+   assert.ok(overviewPercent.length&&overviewPercent.every(label=>label.endsWith('%')));
+   await go('history');await p.locator('[data-history-unit=percent]').click();
+   assert.deepEqual(await axis('historyChart'),overviewPercent,'both charts use the same percent series');
+   await p.locator('[data-history-unit=eur]').click();await go('dashboard');
+   await p.locator('[data-allocation-unit=eur]').click();
+   assert.ok((await axis('miniChart')).every(label=>label.endsWith('€')));
+   if(width<=720)continue;
+   for(const tab of ['dashboard','history','positions','bookings','more']){
+    await go(tab);await fits(tab+' at '+width);
+    assert.ok(await p.locator('#mainContent>#mobileHeader').isVisible());
+    assert.equal(await p.locator('.sidebar-footer [data-header-status]:visible').count(),2);
+    const header=await p.locator('#mobileHeader').boundingBox(),nav=await p.locator('#sectionNav').boundingBox();
+    if(nav){
+     const first=await p.locator('#sectionNav a').first().boundingBox(),last=await p.locator('#sectionNav a').last().boundingBox();
+     assert.ok(nav.y>=header.y+header.height-1&&Math.abs(first.x-header.x)<2&&last.x+last.width<nav.x+nav.width-20);
+    }
+    if(tab==='positions'){
+     const items=await Promise.all(['#positionFilterPanel>summary','#positionListHead button','#addWizard','#refreshAll','#addWallet'].map(selector=>p.locator(selector).boundingBox()));
+     assert.ok(items.every((item,index)=>item&&Math.abs(item.y-items[0].y)<5&&(!index||item.x>=items[index-1].x+items[index-1].width)));
+    }
+   }
+  }
   for(const width of [320,390,430]){
    await p.setViewportSize({width,height:850});
    await navigate('dashboard');

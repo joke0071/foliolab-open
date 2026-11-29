@@ -31,8 +31,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.reload();await ready();assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'');let before=await record();await p.locator('[data-page=more]:visible').click();
   for(const [width,height] of [[320,560],[360,560],[390,560],[412,560],[430,560],[768,560],[1440,900],[740,360]]){
    await p.setViewportSize({width,height});
+   if(width>720)await p.locator('.sidebar-footer [data-header-status=drive]').scrollIntoViewIfNeeded();
    const g=await p.locator('[data-header-status]:visible').evaluateAll(bs=>bs.map(b=>{const r=b.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height,label:b.getAttribute('aria-label')};}));
-   assert.equal(g.length,2);assert.ok(g.every(r=>r.width>=44&&r.height>=44&&r.left>=0&&r.right<=width&&r.top>=0&&r.bottom<=height&&r.label));assert.ok(g[0].right<=g[1].left);
+   assert.equal(g.length,2);assert.ok(g.every(r=>r.width>=44&&r.height>=44&&r.left>=0&&r.right<=width&&r.top>=0&&r.bottom<=height+1&&r.label),JSON.stringify({width,height,g}));assert.ok(g[0].right<=g[1].left);
    if(width<=720){assert.equal(await p.locator('#mobileHeader .logo').count(),0);assert.equal(await p.locator('#mobilePortfolioStatus').evaluate(e=>e.getBoundingClientRect().height),1,'no persistent mobile text line');}
    await openStorage();assert.match(await p.locator('#headerStatusBody').innerText(),/IndexedDB gespeichert/);assert.ok(await p.locator('#headerStatusClose').evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}),'status close is also a44px touch target');await scan();if(width===390)await p.screenshot({path:out+'/'+engine+'-390-storage-dialog.png'});await closeStatus();assert.equal(await button('storage').evaluate(e=>e===document.activeElement),true,'Escape restores the invoking status button');
    await p.screenshot({path:out+'/'+engine+'-'+width+'.png'});

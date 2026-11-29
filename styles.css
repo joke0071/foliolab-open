@@ -3346,9 +3346,51 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #historyPage #coverageHintCount{font-weight:500}
 #positionOverview #positionFilterPanel>summary{padding-inline:2px}
 #positionOverview #positionListHead .btn{padding-inline:5px}
+
+/* Sidebar and phone navigation use the same summary and the same controls. */
 @media(min-width:721px){
- #positionOverview>.toolbar{display:flex;flex-direction:row;flex-wrap:wrap;align-items:flex-start}
- #positionOverview>.toolbar>#positionFilters{flex-basis:100%}
- #positionOverview>.toolbar>.action-group{margin-inline-start:auto}
- #positionOverview>.toolbar>#positionFilterPanel[open]{flex-basis:100%}
+ #mainContent>#mobileHeader{
+  display:block;position:static;width:100%;min-width:0;margin:0 0 12px;
+  padding:16px 20px;border:1px solid color-mix(in srgb,var(--primary) 12%,var(--canvas));
+  border-radius:16px;background:linear-gradient(112deg,color-mix(in srgb,var(--tonal) 68%,var(--canvas)),color-mix(in srgb,var(--tonal) 20%,var(--canvas)) 76%,var(--canvas))
+ }
+ #mobileHeader #mobilePortfolioHead{display:block;min-width:0}
+ #mobileHeader[data-section=dashboard] #mobilePortfolioHead{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 16px}
+ #mobilePortfolioHead .dashboard-metrics{grid-area:1/1;display:block;min-width:0;margin:0}
+ #mobilePortfolioHead #totalValue{display:block;font-size:clamp(1.75rem,3.2vw,2.65rem);font-weight:700;line-height:1.15;letter-spacing:-.035em;overflow-wrap:anywhere}
+ #mobilePortfolioHead .dashboard-metric-label{display:block;color:var(--muted);font-size:.875rem}
+ #mobilePortfolioHead #totalHint{margin:4px 0 0}
+ #mobilePortfolioHead #totalHint:empty,#mobileHeader .dashboard-change,#mobileHeader .overview-wordmark{display:none}
+ #mobileHeader #overviewModes{grid-column:2;grid-row:1;padding:0;background:none}
+ .overview-market #mobileHeader #overviewModes{grid-column:1/-1}
+ #mobileHeader #allocationHead{grid-column:1/-1}
+ #allocationHead .summary-bar{display:flex;gap:1px;height:8px;overflow:hidden;border-radius:8px;margin-block:4px 6px}
+ #allocationHead .summary-bar:empty{display:none}
+ #allocationHead .summary-classes{display:flex;flex-wrap:wrap;gap:8px 24px}
+ #allocationHead .summary-classes>span{flex:1 1 100px}
+ #allocationHead .summary-classes b,#allocationHead .summary-classes small{display:block;font-variant-numeric:tabular-nums}
+ #allocationHead .summary-classes i,#mobileContext .summary-chips i{display:inline-block;width:8px;height:8px;margin-inline-end:5px;border-radius:50%}
+ #mobileHeader:not([data-section=dashboard]) :is(#overviewModes,.dashboard-metrics,#allocationHead),
+ #mobileHeader:not([data-section=history]) #historyValueMetric,
+ #mobileHeader:not(:is([data-section=positions],[data-section=bookings])) #mobileContext,
+ #mobileHeader[data-section=more] #mobilePortfolioHead,.overview-market #mobilePortfolioHead .dashboard-metrics,
+ .portfolio-unavailable #mainContent>#mobileHeader:not([data-section=more]){display:none}
+ #mobileHeader #historyValueMetric,#mobileHeader #moreHeaderSummary{margin:0;padding:0}
+ #mobileHeader #mobileContext{min-width:0}
+ #mobileContext .summary-chips{flex-wrap:wrap}
+ #mobileContext .summary-chips button{flex:1;background:linear-gradient(115deg,var(--tonal),var(--canvas))}
+ #mobileContext .summary-chips button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--primary)}
+ #sectionNav{justify-content:flex-start;gap:4px;margin-block:0 12px}
+ #sectionNav a{flex:0 0 auto;padding-inline:14px}
+ #mainContent>.heading-row:has(#sectionParent[hidden]){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #dashboardPage .dashboard-overview{grid-template-columns:minmax(0,1fr)}
+ #dashboardPage #onboarding.hidden+.dashboard-overview{margin-top:0}
+ #dashboardPage #dashboardReview:not([hidden]){display:inline-flex;min-height:44px;width:auto;margin:0 0 4px;padding:4px 0;gap:6px;background:none;border:0;color:var(--on-tonal);font:inherit}
+ .sidebar-footer .desktop-status-actions{justify-content:flex-start;margin:0;gap:4px}
+ #positionOverview>.toolbar{grid-template-columns:max-content minmax(0,1fr) auto;align-items:start}
+ #positionOverview>.toolbar:has(#positionFilterPanel[open]){grid-template-columns:7em minmax(0,1fr) auto}
+ #positionOverview>.toolbar>.action-group{display:flex;flex-wrap:wrap}
+ #positionOverview>.toolbar>.action-group .responsive-action{display:inline-flex;align-items:center;gap:6px;width:auto;height:auto;min-height:44px;padding:6px 12px}
+ #positionOverview>.toolbar>.action-group .action-label{display:inline}
 }
+@media(max-width:720px){#dashboardPage #dashboardReview{display:none}}
