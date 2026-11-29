@@ -1,7 +1,7 @@
 import {units} from "../src/decimal.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {historyCardSamples,bookingTradeSummary,bookingActivity,externalBookingTotals,periodGain} from '../src/tab-summaries.js';
+import {historyPeriodSummary,historyCardSamples,bookingTradeSummary,bookingActivity,externalBookingTotals,periodGain} from '../src/tab-summaries.js';
 
 test('gain excludes deposits and uses their timing for the percentage series',()=>{
  const snapshots=[{date:'2026-01-01',total:100,valuationStatus:'manual'},{date:'2026-01-11',total:170,valuationStatus:'manual'}];
@@ -49,7 +49,11 @@ test('history card uses confirmed dates and separates a withdrawal from drawdown
  const dates=['2026-01-01','2026-01-03','2026-01-04','2026-01-06','2026-01-08'];
  const shots=dates.map((date,i)=>({date,total:[500,100,120,60,800][i],valuationStatus:[0,4].includes(i)?'partial':'manual'}));
  const model={snapshots:shots,performanceFlowTrackingSince:dates[0],bookings:[],externalCashFlows:[{id:'out',date:dates[3],amountEUR:-60}]};
- const trusted=historyCardSamples(shots,'observed');
+ const all=historyCardSamples(shots);
+ assert.equal(all.length,5);
+ const raw=historyPeriodSummary(model,all,'observed');
+ assert.equal(raw.change,300);assert.equal(raw.rate,0.6);assert.equal(raw.net,null);
+ const trusted=all.filter(s=>s.valuationStatus==='manual');
  assert.deepEqual(trusted.map(s=>s.date),dates.slice(1,4));
  const result=periodGain(model,trusted,'observed');
  assert.equal(result.gain,20);assert.equal(result.net,-60);assert.equal(result.drawdown,0);

@@ -77,9 +77,9 @@ test('US sentiment rejects insufficient, conflicting and interrupted data withou
  const baseline=await read(lines);
  const noisy=await read([...[...lines].reverse(),lines[500],'2026-11-26,.','2099-10-05,8']);
  assert.deepEqual(noisy,baseline);
- await assert.rejects(read([...lines,rows[500].date+',5']),/Invalid closing price/);
- await assert.rejects(read([...lines.slice(0,400),...lines.slice(410)]),/Gap/);
- await assert.rejects(read(lines.slice(-627)),/Insufficient/);
+ await assert.rejects(read([...lines,rows[500].date+',5']),/Widersprüchlicher Schlusskurs/);
+ await assert.rejects(read([...lines.slice(0,400),...lines.slice(410)]),/Lücke/);
+ await assert.rejects(read(lines.slice(-627)),/Zu wenige/);
 });
 
 test('private US sentiment skips both cache and source on public origins or anonymous Pages requests',async()=>{
@@ -88,9 +88,22 @@ test('private US sentiment skips both cache and source on public origins or anon
   const cache={match:async k=>{keys.push(k);},put:async()=>{}};
   const ctx={request:new Request('https://'+host+'/api/market',{headers}),waitUntil:p=>p};
   const data=await (await marketResponse(ctx,cache,async url=>{urls.push(url);return feed(url);},now)).json();
-  assert.deepEqual(data.rows.find(row=>row.id==='usMood'),{id:'usMood',state:'unavailable'});
+  assert.match(data.rows.find(row=>row.id==='usMood').upstreamNote,/Access/);
+  assert.equal(data.rows.find(row=>row.id==='usMood').state,'unavailable');
   assert.ok(keys.every(k=>!k.includes('usMood')));
   assert.ok(urls.every(url=>!url.includes('id=SP500')));
   assert.equal(urls.length,6);
  }
+});
+test('rate-limited BTC switches to completed Kraken USD candles and keeps CoinGecko credentials private',async()=>{
+ const close=Date.UTC(2026,10,29)/1000;
+ const candles=Array.from({length:365},(_,i)=>[close-(364-i)*86400,0,0,0,String(i===364?999999:i+100)]);
+ const row=await observation('btc',{COINGECKO_DEMO_KEY:'synthetic'},async(url,opts)=>{
+  assert.match(opts.headers['User-Agent'],/FolioLab/);
+  if(url.includes('coingecko'))return new Response(null,{status:429});
+  assert.equal(new URL(url).hostname,'api.kraken.com');assert.equal(opts.headers['x-cg-demo-api-key'],undefined);
+  return Response.json({error:[],result:{XXBTZUSD:candles,last:close}});
+ },now);
+ assert.equal(row.provider,'kraken');assert.match(row.upstreamNote,/CoinGecko · HTTP 429/);
+ assert.equal(row.observed,'2026-11-28');assert.equal(row.value,463);assert.equal(row.range.low,100);assert.equal(row.range.short,false);
 });

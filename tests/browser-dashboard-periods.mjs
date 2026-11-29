@@ -38,7 +38,7 @@ try{
   const {blankModel,persist}=await import('/src/model.js');
   const m=blankModel();
   m.settings.autoRefresh=false;
-  m.performanceFlowTrackingSince='2026-10-01';
+  m.performanceFlowTrackingSince='2026-11-24';
   m.snapshots=[
    ['2026-10-01',123456700,'manual'],['2026-11-23',75,'partial'],
    ['2026-11-24',123456800,'manual'],['2026-11-26',123457900,'manual'],
@@ -54,14 +54,16 @@ try{
  for(const width of [320,390,430]){
   await page.setViewportSize({width,height:850});
   await page.locator('[data-history-unit=eur]').click();
-  assert.equal(await page.locator('#historyValueLabel').innerText(),'Gesamtvermögen am 28.11.2026');
-  assert.equal(await page.locator('#historyGainLabel').innerText(),'Gewinn seit 24.11.2026');
+  assert.equal(await page.locator('#historyValueLabel').innerText(),'Gesamtvermögen am 29.11.2026');
+  assert.equal(await page.locator('#historyGainLabel').innerText(),'Seit 23.11.2026');
   const link=page.locator('#historyChart .series-observation-link');
+  assert.equal(await link.getAttribute('stroke-dasharray'),'4 4');
+  assert.equal((await link.getAttribute('d')).split('M').length-1,4);
   assert.ok(await link.evaluate(el=>getComputedStyle(el).strokeDasharray!=='none'),'dashed observations at '+width);
   const ticks=await page.locator('#historyChart .chart-y-labels span').allTextContents();
   assert.ok(ticks.length>0&&ticks.every(label=>label.endsWith('€')),'currency suffix on chart at '+width);
-  assert.match(await page.locator('#historyValueChange').innerText(),/70,00/);
-  assert.match(await page.locator('#historyNetFlow').innerText(),/^\+1[.\s]?000,00\s€ Nettozufluss$/);
+  assert.match(await page.locator('#historyValueChange').innerText(),/25,00/);
+  assert.match(await page.locator('#historyNetFlow').innerText(),/Wertänderung \(Geldflüsse offen\)/);
   assert.match(await page.locator('#historyRange').innerText(),/Tief.*Hoch/s);
   for(const unit of ['eur','percent']){
    await page.locator('[data-history-unit='+unit+']').tap();
@@ -77,7 +79,9 @@ try{
   }
   assert.equal(await page.locator('#historyGainLabel').innerText(),'Seit 01.10.2026');
   assert.match(await page.locator('#historyRange').innerText(),/unter Periodenhoch/);
-  assert.match(await page.locator('#historyValueAmount').innerText(),/^≈ /);
+  assert.match(await page.locator('#historyValueAmount').innerText(),/33,33/);
+  assert.equal(await page.locator('#historyChart .chart-plot').count(),1);
+  assert.equal(await page.locator('#compareCapital').isVisible(),false);
   const trigger=page.locator('#historyInfoToggle'),popover=page.locator('#historyCardInfo');
   const hit=await trigger.boundingBox();assert.ok(hit.width>=44&&hit.height>=44);
   await trigger.tap();assert.ok(await popover.isVisible());

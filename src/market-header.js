@@ -23,7 +23,7 @@ async function readRows(){
 }
 function mergeRow(old,row){
  if(!validObservation(old))return row;
- if(!validObservation(row))return {...old,state:'cached',retryAfter:row.retryAfter};
+ if(!validObservation(row))return {...old,state:'cached',upstreamNote:row.upstreamNote,retryAfter:row.retryAfter};
  if(row.observed<old.observed||(row.observed===old.observed&&row.fetched<old.fetched))return old;
  return row;
 }
@@ -60,7 +60,7 @@ export function createMarketHeader(){
  function updateFade(){grid.toggleAttribute('data-more-right',grid.scrollWidth-grid.clientWidth-grid.scrollLeft>1);}
  grid.addEventListener('scroll',updateFade,{passive:true});
  new ResizeObserver(updateFade).observe(grid);
- let selected=false,detail=null,activeRequest=null,read=null,nextAttempt=0,requestFailed=false;
+ let selected=false,detail=null,activeRequest=null,read=null,nextAttempt=0,requestFailure='';
  function drawSheet(id){
   const spec=indicators.find(s=>s.id===id),row=data.get(id),valid=validObservation(row);
   const title=node('h2',spec.name);title.id='marketSheetTitle';
@@ -85,7 +85,10 @@ export function createMarketHeader(){
    }else content.push(node('p',spec.period));
   }else if(valid)content.push(node('p','Für die Spanne fehlen Vergleichswerte.'));
   if(isOld(row,spec))content.push(node('p','Letzter verfügbarer Datenstand.'));
-  content.push(sourceLink(spec,spec.source+' ↗'));
+  if(row?.upstreamNote)content.push(node('p',row.upstreamNote));
+  const source=row?.provider==='kraken'?{source:'Kraken · UTC-Tagesschluss',url:'https://www.kraken.com/prices/bitcoin'}:
+   row?.provider==='nyfed'?{source:'Federal Reserve Bank of New York',url:'https://www.newyorkfed.org/markets/reference-rates/effr'}:spec;
+  content.push(sourceLink(source,source.source+' ↗'));
   byId('marketSheetContent').replaceChildren(...content);
  }
  for(const spec of indicators){
@@ -135,9 +138,12 @@ export function createMarketHeader(){
   const dated=indicators.filter(spec=>isOld(data.get(spec.id),spec)).map(spec=>spec.label.join(' '));
   if(!navigator.onLine)status.textContent=data.size?'Offline · gespeicherter Stand':'Offline · keine gespeicherten Werte';
   else if(activeRequest&&missing)status.textContent='Marktdaten werden geladen …';
-  else if(requestFailed)status.textContent='Marktdienst nicht erreichbar';
+  else if(requestFailure)status.textContent=requestFailure;
   else if(dated.length)status.textContent='Älterer Stand · '+dated.join(', ');
-  else status.textContent=missing?'Einzelne Werte ausstehend':'';
+  else status.textContent=missing?'Einzelne Werte ausstehend.':'Alle sieben Marktwerte sind verfügbar.';
+  const messages=indicators.filter(spec=>data.get(spec.id)?.upstreamNote)
+   .map(spec=>node('div',spec.label.join(' ')+' · '+data.get(spec.id).upstreamNote));
+  byId('marketFailures').replaceChildren(...messages);
   if(detail&&sheet.matches(':popover-open'))drawSheet(detail);
  }
  function accept(stored){
@@ -150,7 +156,7 @@ export function createMarketHeader(){
  }
  async function load(){
   if(!selected||activeRequest)return;
-  const controller=new AbortController();activeRequest=controller;
+  const controller=new AbortController();activeRequest=controller;requestFailure='';
   try{
    read??=readRows().then(accept).catch(()=>{});
    await read;if(controller.signal.aborted)return;
@@ -159,10 +165,11 @@ export function createMarketHeader(){
    if(!navigator.onLine||now<nextAttempt||indicators.every(({id})=>{
     const row=data.get(id);return row&&(row.retryAfter>now||row.expires>now);
    }))return;
-   const timer=setTimeout(()=>controller.abort(),9500);
+   const timer=setTimeout(()=>controller.abort(),27000);
    try{
     const response=await fetch('/api/market',{credentials:'same-origin',referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal});
-    if(!response.ok)throw Error('Market response');
+    if(!response.ok){requestFailure='/api/market · HTTP '+response.status;throw Error('Market response');}
+    if(!response.headers.get('content-type')?.includes('application/json')){requestFailure='/api/market · JSON-Antwort fehlt. Anmeldung prüfen.';throw Error('Market format');}
     const report=await response.json();if(report.version!==1||!Array.isArray(report.rows))throw Error('Market format');
     if(controller.signal.aborted)return;
     const rows=indicators.map(({id})=>{
@@ -170,10 +177,10 @@ export function createMarketHeader(){
      if(validObservation(row)||row?.state==='unavailable')return row;
      return {id,state:'unavailable',retryAfter:Date.now()+120000};
     });
-    requestFailed=false;accept(rows);await saveRows(rows).catch(()=>{});
+    requestFailure='';accept(rows);await saveRows(rows).catch(()=>{});
    }finally{clearTimeout(timer);}
   }catch{
-   if(selected&&activeRequest===controller){requestFailed=true;nextAttempt=Date.now()+60000;for(const row of data.values())if(validObservation(row)&&row.expires<=Date.now())row.state='cached';}
+   if(selected&&activeRequest===controller){requestFailure||=controller.signal.aborted?'/api/market · Zeitüberschreitung':'/api/market · Antwort nicht verfügbar';nextAttempt=Date.now()+60000;for(const row of data.values())if(validObservation(row)&&row.expires<=Date.now())row.state='cached';}
   }finally{
    if(activeRequest===controller){activeRequest=null;if(selected)paint();}
   }
@@ -182,10 +189,10 @@ export function createMarketHeader(){
   selected=market;panel.hidden=!market;
   document.documentElement.classList.toggle('overview-market',market);
   byId('marketHeading').hidden=!market;
+  byId('marketInfoToggle').hidden=!market;
+  if(!market&&byId('marketInfo').matches(':popover-open'))byId('marketInfo').hidePopover();
   for(const button of mode.querySelectorAll('button'))button.setAttribute('aria-pressed',String((button.dataset.overviewMode==='market')===market));
   if(market){
-   const attribution=byId('marketAttribution');
-   if(!attribution.querySelector('a'))attribution.append(sourceLink(indicators.at(-1),'Alternative.me'));
    updateFade();paint();void load();
   }
   else{

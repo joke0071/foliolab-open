@@ -1,5 +1,5 @@
 import {createMarketHeader} from './market-header.js';
-import {historyCardSamples,periodGain,externalBookingTotals,bookingActivity,bookingTradeSummary} from './tab-summaries.js';
+import {historyCardSamples,historyPeriodSummary,externalBookingTotals,bookingActivity,bookingTradeSummary} from './tab-summaries.js';
 import {createSectionViews} from './section-views.js';
 import {units,exact as exactDecimal,div,SCALE} from './decimal.js';
 import {createInstallHintPreference} from './install-hint-preference.js';
@@ -214,7 +214,7 @@ historyMetric.addEventListener('click',event=>{
 });
 $('mobileHeader').querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
 document.addEventListener('click',event=>{
- if(!event.target.closest('#mobileHeader,#mobileContext,.dashboard-metrics'))return;
+ if(!event.target.closest('#mobileHeader,#mobileContext,#overviewModes,.dashboard-metrics'))return;
  const button=event.target.closest('button');if(!button)return;
  const {allocationUnit:unit,kind,flow,summaryRoute}=button.dataset;
  if(summaryRoute){go('more',{section:'#'+summaryRoute});$('pageTitle').focus({preventScroll:true});return;}
@@ -276,6 +276,7 @@ function followSectionLink(event){
 }
 $('sectionNav').addEventListener('click',followSectionLink);
 $('sectionParent').addEventListener('click',followSectionLink);
+$('morePrivacyFooter').addEventListener('click',followSectionLink);
 $('performanceCashflows').addEventListener('click',event=>{
  if(event.ctrlKey||event.shiftKey||event.metaKey||event.altKey||event.button!==0)return;
  event.preventDefault();go('bookings');enterSection($('bookingPanel'));
@@ -384,7 +385,7 @@ function openQualityReview(){
 }
 function closeQualityReview(){
  const origin=qualityReviewOrigin==='dashboard'?'dashboard':'positions';go(origin);
- const target=origin==='dashboard'?(!$('dashboardReview').hidden?$('dashboardReview'):null):$('positionFilters').querySelector('[data-filter="__review"]');
+ const target=origin==='dashboard'?(!$('dashboardReview').hidden?$('dashboardReview'):null):$('mobileContext').querySelector('[data-filter="__review"]');
  if(target)target.focus({preventScroll:true});else{$('pageTitle').tabIndex=-1;$('pageTitle').focus({preventScroll:true});}
 }
 const reviewLabels={missing:'Fehlende Kurse',outdated:'Veraltete Kursdaten',derived:'Abgeleitete Bewertungen',review:'Unklare Kursstände'};
@@ -424,7 +425,7 @@ function summaryButton(attribute,value,label,active){
 }
 function renderAllocationHead(alloc,aggregate){
  const slices=alloc.slices;
- for(const button of metrics.querySelectorAll('[data-allocation-unit]'))button.setAttribute('aria-pressed',String(button.dataset.allocationUnit===allocationUnit));
+ for(const button of $('overviewModes').querySelectorAll('[data-allocation-unit]'))button.setAttribute('aria-pressed',String(button.dataset.allocationUnit===allocationUnit));
  $('allocationHead').innerHTML='<div class="summary-bar" aria-hidden="true">'+slices.map(()=>'<i></i>').join('')+'</div>'+
   '<div class="summary-classes">'+slices.map(s=>'<span><small><i></i>'+esc(s.name)+'</small><b>'+esc(allocationUnit==='eur'?money(s.value):formatAllocationShare(s.percent))+'</b></span>').join('')+'</div>'+
   (aggregate.missing&&slices.length?'<small>Anteile der bekannten Werte.</small>':'')+
@@ -440,7 +441,7 @@ function renderPositionHead(scope,review){
  const counts=new Map();
  for(const p of scope)counts.set(p.kind,(counts.get(p.kind)||0)+1);
  $('mobileContext').innerHTML='<div class="summary-line"><strong>'+countLabel(scope.length,'Position','Positionen')+'</strong><small>'+model.providers.length+' Anbieter</small>'+
-  (review.length?'<button type="button" class="summary-review" data-action="open-quality-review">⚠ '+review.length+' prüfen</button>':'')+'</div>'+
+  '<button type="button" class="summary-review" data-filter="__review" data-action="toggle-quality-review" aria-controls="qualityReviewPanel" aria-pressed="'+qualityReviewOpen+'">'+(review.length?'⚠ '+review.length+' prüfen':'Prüfbereich')+'</button>'+'</div>'+
   '<div class="summary-chips" role="group" aria-label="Anlageklasse filtern">'+Object.entries(TYPES).filter(([key])=>counts.has(key)).map(([key,label])=>summaryButton('data-kind',key,'<i></i>'+counts.get(key)+' '+esc(label),positionKind===key)).join('')+'</div>';
  for(const button of $('mobileContext').querySelectorAll('[data-kind]'))button.querySelector('i').style.backgroundColor=colors[button.dataset.kind];
 }
@@ -585,15 +586,12 @@ function renderHistoryRange(samples,basis){
 function updateConnectionTiles(){
  $('headProviderCount').textContent=model.providers.length+' Anbieter';
  const s=model.settings;
- const worker=[['EODHD',Boolean(s.eodhdWorkerEndpoint&&s.eodhdWorkerAccessToken)],['Wertpapiersuche',Boolean(s.publicInstrumentEndpoint)]];
- const sources=[['CoinGecko (ohne Schlüssel verfügbar)',true],['Alpha Vantage',Boolean(s.alphaVantageKey)],['Marketstack',Boolean(s.marketstackKey)],['EODHD',worker[0][1]]];
- for(const [id,name,items] of [['headSources','Quellen',sources],['headWorkers','Worker',worker]]){
-  const label=$(id),button=label.parentElement;
-  label.textContent=name+' '+items.filter(([,on])=>on).length+'/'+items.length;
-  button.dataset.lamps=items.map(([,on])=>on?'●':'○').join('');
-  button.title=items.map(([key,on])=>key+': '+(on?'eingerichtet':'aus')).join(' · ');
-  button.setAttribute('aria-label',label.textContent+' · '+button.title);
- }
+ const sources=[['CoinGecko (ohne Schlüssel verfügbar)',true],['Alpha Vantage',Boolean(s.alphaVantageKey)],['Marketstack',Boolean(s.marketstackKey)],['EODHD',Boolean(s.eodhdWorkerEndpoint&&s.eodhdWorkerAccessToken)]];
+ const label=$('headSources'),button=label.parentElement;
+ label.textContent='Quellen '+sources.filter(([,on])=>on).length+'/'+sources.length;
+ button.dataset.lamps=sources.map(([,on])=>on?'●':'○').join('');
+ button.title=sources.map(([key,on])=>key+': '+(on?'eingerichtet':'aus')).join(' · ');
+ button.setAttribute('aria-label',label.textContent+' · '+button.title);
 }
 function countLabel(count,singular,plural){
  return count+' '+(count===1?singular:plural);
@@ -628,7 +626,7 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   const overviewWealth=wealthBasis==='auto'?wealth:historicalWealthView(model,'auto');
   renderPeriodChange(overviewWealth,overviewWealth.samples);
   $('miniChart').setAttribute('aria-label',overviewWealth.label);
-  $('miniChart').innerHTML=drawChart(overviewWealth.samples);
+  $('miniChart').innerHTML=drawChart(overviewWealth.samples,null,'auto',[],overviewWealth.basis==='observed');
   attachChartInteractions($('miniChart'));
 }
 function renderReferences(){
@@ -770,28 +768,32 @@ function shiftSnapshotCalendar(months){
 }
 function renderHistoryCard(model,samples,data,basis){
  const relative=historyUnit==='percent';
- const usable=historyCardSamples(data,basis);
- const tracked=usable.filter(s=>!model.performanceFlowTrackingSince||s.date>=model.performanceFlowTrackingSince);
- const gain=periodGain(model,tracked,basis);
- const last=usable.at(-1),first=tracked[0];
+ const usable=historyCardSamples(data);
+ const gain=historyPeriodSummary(model,usable,basis);
+ const last=usable.at(-1),first=usable[0];
  const hasPeriod=usable.length>=2;
- const signed=(value,format)=>value==null?'Offen':(value>0?'+':'')+format(value);
+ const signed=(value,format)=>value==null?'–':(value>0?'+':'')+format(value);
  const percent=value=>share(value*100);
  const rateText=result=>(result.estimated&&result.rate!==null?'≈ ':'')+signed(result.rate,percent);
  const notes=[];
+ const changeLabel=gain.flowsOpen?'Wertänderung (Geldflüsse offen)':'Wertänderung';
+ if(basis==='observed'&&usable.some(s=>!['manual','observed'].includes(s.valuationStatus)))notes.push('Der Zeitraum enthält ungeprüfte oder unvollständige Stichtage.');
+ if(gain.raw)notes.push('Differenz der gespeicherten Vermögensstände. Ein- und Auszahlungen können darin enthalten sein.');
  let leftLabel='',left='',rightLabel='',right='',net='',rangeNote='';
  if(!last){
   leftLabel=data.length?'Bewertung offen':'Kein Stichtag im Zeitraum';
   if(data.length)notes.push('Für die vorhandenen Stichtage fehlt eine bestätigte Gesamtbewertung.');
  }else if(relative){
-  leftLabel=hasPeriod?'Periodenrendite':'Stichtag';
+  leftLabel=hasPeriod?(gain.raw?changeLabel:'Periodenrendite'):'Stichtag';
   left=hasPeriod?rateText(gain):calendarDateLabel(last.date);
   if(hasPeriod&&range!=='all'){
-   const history=historyCardSamples(samples,basis).filter(s=>s.date<=last.date&&(!model.performanceFlowTrackingSince||s.date>=model.performanceFlowTrackingSince));
+   const history=historyCardSamples(samples).filter(s=>s.date<=last.date);
    if(history.length>=2){
-    const total=periodGain(model,history,basis);
-    rightLabel='Seit '+calendarDateLabel(total.startDate||history[0].date);
-    right=rateText(total);
+    const total=historyPeriodSummary(model,history,basis);
+    if(total.rate!==null&&Boolean(total.raw)===Boolean(gain.raw)&&history[0].date<first.date){
+     rightLabel='Seit '+calendarDateLabel(total.startDate||history[0].date);
+     right=rateText(total);
+    }
     if(total.rate===null)notes.push('Seit Erfassungsbeginn: '+total.reason);
     else if(total.estimated)notes.push('Seit Erfassungsbeginn: zeitlich gewichtete Geldflüsse nach Modified Dietz, je Teilperiode verkettet.');
    }
@@ -800,7 +802,7 @@ function renderHistoryCard(model,samples,data,basis){
    const distance=-gain.drawdown;
    rangeNote=distance<1e-12?'Am Periodenhoch':(distance<0.00005?'< 0,01 %':percent(distance))+' unter Periodenhoch';
   }
-  if(gain.rate!==null){
+  if(!gain.raw&&gain.rate!==null){
    notes.push('Zeitraum: '+calendarDateLabel(gain.startDate)+' bis '+calendarDateLabel(last.date)+'. '+
     (gain.estimated?'Näherung nach Modified Dietz, je Teilperiode verkettet.':'Zeitgewichtete Rendite ohne externe Bewegungen zwischen den Bewertungen.')+
     ' Das Hoch bezieht sich auf die erfassten, um Geldflüsse bereinigten Werte.');
@@ -810,18 +812,20 @@ function renderHistoryCard(model,samples,data,basis){
   leftLabel=(kind[basis]||'Gesamtvermögen')+' am '+calendarDateLabel(last.date);
   left=money(Number(last.totalEURExact??last.total));
   if(hasPeriod){
-   rightLabel=first?'Gewinn seit '+calendarDateLabel(first.date):'Periodengewinn';
-   right=signed(gain.gain,money);
+   rightLabel=(gain.raw?'Seit ':'Gewinn seit ')+calendarDateLabel(first.date);
+   right=signed(gain.raw?gain.change:gain.gain,money);
+   if(gain.raw)net=changeLabel;
    if(gain.net!==null){
     const amount=money(Math.abs(gain.net));
     net=(gain.net>0?'+':'')+amount+' '+(gain.net<0?'Nettoabfluss':'Nettozufluss');
    }
   }
  }
- if(hasPeriod&&(relative?gain.rate:gain.gain)===null)notes.unshift(gain.reason);
+ if(hasPeriod&&!gain.raw&&(relative?gain.rate:gain.gain)===null)notes.unshift(gain.reason);
+ if(gain.raw&&gain.rate===null)notes.push('Eine prozentuale Wertänderung benötigt einen positiven Startwert.');
  const sameScope=basis!=='partial'||new Set(usable.map(sample=>(sample.components||[]).map(c=>c.positionId).sort().join('|'))).size<=1;
  if(!sameScope)notes.push('Die bewerteten Positionen wechseln im Zeitraum. Eine gemeinsame Vermögensspanne ist nicht vergleichbar.');
- if(usable.length&&usable.length!==data.length)notes.push('Nur bestätigte Stichtage fließen in die Zusammenfassung ein.');
+ if(usable.length&&usable.length!==data.length)notes.push('Stichtage ohne Zahlenwert sind ausgeklammert.');
  const info=$('historyCardInfo');
  if(info.matches(':popover-open'))info.hidePopover();
  info.textContent=notes.filter(Boolean).join(' ');
@@ -832,7 +836,7 @@ function renderHistoryCard(model,samples,data,basis){
  $('historySecondary').hidden=!rightLabel;
  $('historyGainLabel').textContent=rightLabel;
  $('historyValueChange').textContent=right;
- $('historyValueChange').dataset.direction=!relative&&gain.gain>0?'up':!relative&&gain.gain<0?'down':'flat';
+ $('historyValueChange').dataset.direction=!relative&&(gain.change??gain.gain)>0?'up':!relative&&(gain.change??gain.gain)<0?'down':'flat';
  $('historyNetFlow').textContent=net;
  if(relative){
   $('historyRange').hidden=!rangeNote;
@@ -842,12 +846,27 @@ function renderHistoryCard(model,samples,data,basis){
  for(const button of historyMetric.querySelectorAll('[data-history-unit]'))button.setAttribute('aria-pressed',String(button.dataset.historyUnit===historyUnit));
  return gain;
 }
+function selectedHistoryPeriod(samples){
+ if(range!=='calendar')return filterChartPeriod(samples,'wealth',range);
+ if(calendarSelection.length!==2)return samples;
+ const [from,to]=calendarSelection;
+ return samples.filter(s=>s.date>=from&&s.date<=to);
+}
 function renderHistory(){
  refreshPortfolioProjection();
- const wealth=wealthView();
+ let wealth=wealthView();
  if(modelHistoryKey!==wealthKey){modelHistoryCached=modeledWealthSeries(model);modelHistoryKey=wealthKey;}
  const modelAvailable=modelHistoryCached.samples.length>0;
  if(modelHistorySelected&&!modelAvailable)modelHistorySelected=false;
+ // A newer saved valuation takes precedence over a stale reconstruction in Auto.
+ // Use one consistent series for the whole chart, including its reference date.
+ if(!modelHistorySelected&&wealthBasis==='auto'&&wealth.basis!=='observed'){
+  const observed=historyCardSamples(wealth.projection.observations);
+  const latest=selectedHistoryPeriod(observed).at(-1)?.date;
+  if(latest&&latest>(selectedHistoryPeriod(wealth.samples).at(-1)?.date||'')){
+   wealth={...wealth,basis:'observed',label:'Erfasste Stichtage',samples:observed.map(s=>({...s,breakBefore:true}))};
+  }
+ }
  const samples=modelHistorySelected?modelHistoryCached.samples:wealth.samples;
  const disclosure=$('historyCalendarDisclosure');disclosure.hidden=!model.snapshots.length&&!samples.length;if(disclosure.hidden)disclosure.open=false;
 
@@ -862,7 +881,7 @@ function renderHistory(){
   (rate==null||twr==null?'<p>'+(start?'Für die Rendite fehlen vollständige Stichtage oder Geldflüsse.':'Lege einen Startwert für die Rendite fest.')+'</p>':'');
  $('startPerformance').classList.toggle('hidden',Boolean(start));
  $('performanceCashflows').hidden=!start;
- let data=samples;
+ const data=selectedHistoryPeriod(samples);
  $('historySourceStatus').textContent=modelHistorySelected?'Modellverlauf · heutige Stückzahlen angenommen · keine persönliche Rendite':wealthBasis==='observed'&&wealth.basis==='observed'?'Quelle: gespeicherte Referenzwerte':wealth.label;
  const modelNote=$('historyModelNote');
  modelNote.hidden=!modelHistorySelected;
@@ -893,12 +912,6 @@ function renderHistory(){
    differences.slice(-30).map(row=>'<p>'+esc(calendarDateLabel(row.date))+' · Gespeichert '+money(Number(row.observedEURExact))+' · Berechnet '+money(Number(row.reconstructedEURExact))+'</p>').join('')+
    '<a class="btn outline" href="?page=history#snapshotManager" data-history-references>Stichtage prüfen</a></details>':'')+
   (samples.length&&wealth.basis==='reconstructed'&&!missing.length&&!differences.length?'<p>Die angezeigten Werte sind durch Bestände und Kurse belegt.</p>':'');
- if(range==='calendar'&&calendarSelection.length===2){
-  const [from,to]=calendarSelection;
-  data=data.filter(x=>x.date>=from&&x.date<=to);
- }else if(range!=='calendar'){
-  data=filterChartPeriod(data,'wealth',range);
- }
  const gain=renderHistoryCard(model,samples,data,modelHistorySelected?'model':wealth.basis);
  const relative=historyUnit==='percent';
  const pctText=value=>share(value);
@@ -912,12 +925,13 @@ function renderHistory(){
  estimateNote.textContent=estimates.length?(historyChartStyle==='points'?'Hohle Punkte':'Gestrichelte Abschnitte')+' zeigen grafische Schätzwerte zwischen zwei belegten Tagen.':'';
  const reference=!modelHistorySelected&&wealth.basis==='observed'?capitalReferenceSeries(model,data):null,comparisonToggle=$('compareCapital');
  comparisonToggle.disabled=!reference||relative;
- comparisonToggle.closest('.history-capital-comparison').hidden=emptyHistory;
  if(!reference&&!modelHistorySelected)comparisonToggle.checked=false;
  $('capitalCompareHelp').textContent=relative?'Der Kapitalvergleich ist in der Euro-Ansicht verfügbar.':reference?'':'Startwert oder Geldflüsse fehlen für diesen Zeitraum.';
  $('historyChart').innerHTML=emptyHistory?'<div class="empty"><p>'+
   (model.positions.length?'Für den Verlauf fehlen historische Kurse oder Bestände.':'Lege zuerst eine Anlage an.')+
-  '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':relative?(gain.points.length>=2?drawInteractiveChart(gain.points,{money:pctText,esc,dateLabel,axisFormat:pctText,display:historyChartStyle,disjoint:gain.points.some(p=>p.breakBefore)}):empty(gain.reason||'Zwei belegte Renditewerte erforderlich.')):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected);attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
+  '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':relative?(gain.points.length>=2?drawInteractiveChart(gain.points,{money:pctText,esc,dateLabel,axisFormat:pctText,display:historyChartStyle,connectObservations:wealth.basis==='observed'&&!modelHistorySelected,disjoint:gain.points.some(p=>p.breakBefore)}):empty(gain.raw?'Für die prozentuale Wertänderung fehlt ein positiver Startwert.':gain.reason||'Zwei belegte Renditewerte erforderlich.')):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected);
+ comparisonToggle.closest('.history-capital-comparison').hidden=relative||!$('historyChart').querySelector('.chart-plot');
+ attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
 function renderPositions(){
  renderMarketSupply();
  $('positionArchiveFilter').value=positionArchiveView;
@@ -965,7 +979,7 @@ function renderPositions(){
     Math.min(50,ordered.length-listingReviewLimit)+' Positionen anzeigen</button>':'');
  }else reviewPanel.replaceChildren();
  const providers=model.providers.map(p=>[p.id,p.name]);const accountFilter=filter.startsWith('account:')?model.accounts.find(a=>a.id===filter.slice(8)):null;
- $('positionFilters').innerHTML=[['all','Alle'],['__review','Prüfbereich'+(allReview.length?' ('+allReview.length+')':'')],...(accountFilter?[[filter,'Konto: '+accountFilter.name]]:[]),...providers]
+ $('positionFilters').innerHTML=[['all','Alle'],...(accountFilter?[[filter,'Konto: '+accountFilter.name]]:[]),...providers]
   .map(([id,label])=>'<button class="filter '+(filter===id?'active':'')+'" data-filter="'+esc(id)+'" aria-pressed="'+(filter===id)+'">'+esc(label)+'</button>').join('');
  const scoped=positionListScope(model.positions,{view:positionArchiveView}).filter(p=>filter==='all'||(accountFilter?p.accountId===accountFilter.id:p.providerId===filter));
  if(positionKind&&!scoped.some(p=>p.kind===positionKind))positionKind='';
@@ -1037,8 +1051,8 @@ function selectionMaster(id,coverage,disabled){
 }
 function renderPositionSelection(){
  const tools=$('positionSelectionTools'),status=$('positionSelectionStatus'),head=$('positionListHead');
- if(!model.positions.length){positionSelecting=false;selectedPositionIds=[];head.innerHTML='<h3>Positionen</h3>';tools.innerHTML='';status.textContent='';return;}
- head.innerHTML='<h3>Positionen</h3><button type="button" class="btn light" data-action="'+(positionSelecting?'cancel-selection':'select-positions')+'" aria-controls="positionSelectionTools positionList" aria-pressed="'+positionSelecting+'">'+(positionSelecting?'Fertig':'Verwalten')+'</button>';
+ if(!model.positions.length){positionSelecting=false;selectedPositionIds=[];head.replaceChildren();tools.innerHTML='';status.textContent='';return;}
+ head.innerHTML='<button type="button" class="btn light" data-action="'+(positionSelecting?'cancel-selection':'select-positions')+'" aria-controls="positionSelectionTools positionList" aria-pressed="'+positionSelecting+'">'+(positionSelecting?'Fertig':'Verwalten')+'</button>';
  if(!positionSelecting){tools.innerHTML='';status.textContent='';return;}
  const summary=positionSelectionSummary(model,selectedPositionIds,positionMatchingIds),scope=positionSelectionScope();
  const coverage=selectionCoverage(selectedPositionIds,positionMatchingIds.slice(0,positionLimit),scope);
@@ -1195,7 +1209,13 @@ function renderBookings(){
   list.length?groupedList(visible,bookingMonthLabel,b=>bookingManagementRow(b,archived.has(b.id),lookups))+
    (list.length>bookingLimit?'<div class="empty"><button type="button" class="btn outline" data-action="more-bookings">Weitere '+Math.min(100,list.length-bookingLimit)+' Vorgänge anzeigen</button></div>':''):
    empty('Keine Buchungen zu diesem Filter gefunden.')):
-  '';
+  '<article class="booking-start-card" aria-labelledby="bookingStartTitle"><h2 id="bookingStartTitle">Mit Buchungen starten</h2>'+
+  '<p>Deine Positionen und Depotwerte funktionieren auch ohne vollständige Historie. Du kannst ab jedem Stichtag beginnen, etwa mit deinem nächsten Sparplan oder der nächsten Ausschüttung.</p>'+
+  '<h3>Das schaltet Buchungen frei</h3><ul>'+
+  '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Netto-Cashflow</strong><span>Im Buchungsheader siehst du, wie viel du je Monat netto investierst. Ein- und Auszahlungen zeigen deine Geldflüsse.</span></div></li>'+
+  '<li>'+svg('bookings',18)+'<div><strong>Erträge &amp; Abzüge</strong><span>Unter „Erträge“ findest du Dividenden, Zinsen, Gebühren und Steuern getrennt.</span></div></li>'+
+  '<li>'+svg('history',18)+'<div><strong>Bereinigte Rendite</strong><span>Mit belegten Geldflüssen und Stichtagen zeigt „Verlauf“ deine Rendite als IZF und TTWROR.</span></div></li>'+
+  '</ul><p class="booking-csv-note">Der CSV-Import erkennt je nach Auszug Datum, Buchungstyp, ISIN oder Name, Betrag sowie optionale Gebühren und Steuern.</p></article>';
 }
 function bookingWritable(){return !busy&&!saving&&!loadFailure&&!otherTabChangedPortfolio;}
 function assertBookingWritable(){if(!bookingWritable())throw Error('Datenstand nicht schreibbar. Abruf abwarten oder neu laden.');}
@@ -1360,6 +1380,7 @@ function renderAccountEvidence(row,account,expanded){
  return '<section class="account-evidence-body"><h3>Datenstand</h3><ul>'+facts.map(text=>'<li>'+esc(text)+'</li>').join('')+'</ul><p class="small-help">Kein vollständiger Bank- oder Walletabgleich bestätigt. Eröffnungsdatum, historische Kurse, Wechselkurse und Anschaffungswerte müssen für den jeweiligen Zeitraum belegt sein. Importherkunft allein belegt keine vollständige Historie. Nicht zugeordnete Ein-/Auszahlungen können externe Geldflüsse sein.</p><div class="settings-actions"><button type="button" class="btn outline" data-action="view-account" data-id="'+esc(account.id)+'">Positionen prüfen</button>'+(row.unmatchedCashMovements?'<button type="button" class="btn outline" data-action="account-transfer-review">Transferzuordnung prüfen</button>':'')+'</div></section>';
 }
 function renderSettings(){
+ $('accountSetupIntro').hidden=model.providers.length>0;
  updateConnectionTiles();
  renderHistoricalPriceCSVTools();
  renderMarketSupply();
@@ -1454,6 +1475,8 @@ function renderBackupStatus(){
  let value='';
  try{value=localStorage.getItem('foliolab-open-last-backup-at')||'';}catch{}
  const date=new Date(value);
+ $('headBackup').textContent=Number.isFinite(date.getTime())?'Backup '+date.toLocaleDateString('de-AT',{day:'2-digit',month:'2-digit'}):'Backup fehlt';
+ $('headBackup').title=Number.isFinite(date.getTime())?'Letztes Backup am '+date.toLocaleDateString('de-AT'):'Noch kein Backup erstellt';
  element.textContent=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
   :'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.';
@@ -3212,7 +3235,7 @@ function openHistoricalPriceCSV(positionId){
  },{once:true});
  input.click();
 }
-async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){case 'archive-position':openPositionArchive(id);break;case 'select-positions':positionSelecting=true;renderPositions();focusPositionSelection();break;case 'archive-selected':openSelectedPositionArchive();break;case 'clear-position-selection':selectedPositionIds=[];renderPositions();focusPositionSelection();break;case 'cancel-selection':selectedPositionIds=[];positionSelecting=false;renderPositions();focusPositionSelection();break;case 'preview-removal':openPositionRemoval();break;case 'refresh-quality-sources':{const pending=refreshAll();renderPositions();await pending;if(page==='positions'&&qualityReviewOpen){renderPositions();$('qualityReviewSourceActions').querySelector('button')?.focus({preventScroll:true});}break;}case 'open-quality-review':openQualityReview();break;case 'close-quality-review':closeQualityReview();break;case 'more-quality-review':{const previous=qualityReviewLimit;qualityReviewLimit+=50;renderPositions();const next=$('qualityReviewList').children[previous];(next?.querySelector('button')||$('qualityReviewHeading')).focus({preventScroll:true});next?.scrollIntoView({block:'nearest'});break;}case 'review-legacy-quote':if(!qualityReviewOpen)openQualityReview();$('legacyQuoteAudit').open=true;legacyAuditPerformed=true;renderLegacyQuoteAudit();$('runLegacyQuoteAudit').focus();break;case 'reset-quality-review':reviewKind='all';reviewAccount='';qualityReviewLimit=50;renderPositions();$('qualityReviewKind').focus();break;case 'reset-booking-filters':bookingMonth='';externalType='';$('bookingSearch').value='';$('bookingFilterType').value='';$('bookingArchiveFilter').value='all';bookingLimit=100;renderBookings();$('bookingSearch').focus();break;case 'reset-income-filters':incomeYear='';incomeAccount='';incomeLimit=100;renderBookings();$('incomeYear').focus();break;case 'more-income-lines':incomeLimit+=100;renderBookings();$('incomeRecords').open=true;break;case 'booking-transfer':transferMatchingUI.open(button,{bookingId:id});break;case 'account-transfer-review':case 'transfer-matching':transferMatchingUI.open(button);break;case 'check-cash-balance':openCashBalanceCheck(id);break;case 'booking-history':bookingHistoryUI.open(id,button);break;case 'wallet-history':walletHistoryUI.open(id,button);break;case 'retry-price-chart':showPositionDetail(id);break;case 'import-price-history':openHistoricalPriceCSV(id);break;case 'remove-price-history':{if(!model.priceHistories?.[id])break;if(confirm('Nur die für diese Position importierten CSV-Kurse entfernen? Bestand und Stichtage bleiben unverändert.')){const previous=model.priceHistories[id];delete model.priceHistories[id];try{await save();}catch(err){model.priceHistories[id]=previous;notify(err.message,true);break;}notify('Importierten Kursverlauf entfernt.');}break;}case 'more-listing-review':listingReviewLimit+=50;renderPositions();break;case 'more-positions':positionLimit+=100;renderPositions();break;case 'more-bookings':bookingLimit+=100;renderBookings();break;case 'start-booking':openBooking();break;case 'start-csv':openCSVImport({openPicker:true});break;case 'view-account':filter='account:'+id;go('positions');break;case 'history-positions':go('positions');break;case 'start-wizard':assetWizard.open();break;case 'start-provider':go('more');openProvider();break;case 'start-wallet':openWalletImport();break;case 'start-import':$('backupFile').click();break;case 'edit-position':openPosition(model.positions.find(x=>x.id===id));break;case 'delete-position':confirmDeletePosition(id);break;case 'edit-snapshot':{const shot=model.snapshots.find(x=>x.id===id);if(shot)openSnapshot(shot);break;}case 'edit-provider':openProvider(model.providers.find(x=>x.id===id));break;case 'edit-account':openAccount(model.accounts.find(x=>x.id===id));break;case 'delete-account':{if(model.positions.some(p=>p.accountId===id))return notify('Konto enthält Positionen – zuerst umziehen oder löschen.',true);if(confirm('Konto wirklich löschen?')){model.accounts=model.accounts.filter(a=>a.id!==id);await save();}break;}case 'delete-provider':{if(model.positions.some(p=>p.providerId===id)||model.accounts.some(a=>a.providerId===id))return notify('Dieser Anbieter besitzt noch Konten oder Positionen.',true);if(confirm('Anbieter wirklich löschen?')){model.providers=model.providers.filter(x=>x.id!==id);if(filter===id)filter='all';await save();}break;}case 'delete-snapshot':{try{openReferenceRemoval([id]);}catch(error){notify(error.message,true);}break;
+async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){case 'archive-position':openPositionArchive(id);break;case 'select-positions':positionSelecting=true;renderPositions();focusPositionSelection();break;case 'archive-selected':openSelectedPositionArchive();break;case 'clear-position-selection':selectedPositionIds=[];renderPositions();focusPositionSelection();break;case 'cancel-selection':selectedPositionIds=[];positionSelecting=false;renderPositions();focusPositionSelection();break;case 'preview-removal':openPositionRemoval();break;case 'refresh-quality-sources':{const pending=refreshAll();renderPositions();await pending;if(page==='positions'&&qualityReviewOpen){renderPositions();$('qualityReviewSourceActions').querySelector('button')?.focus({preventScroll:true});}break;}case 'toggle-quality-review':if(qualityReviewOpen)closeQualityReview();else openQualityReview();break;case 'open-quality-review':openQualityReview();break;case 'close-quality-review':closeQualityReview();break;case 'more-quality-review':{const previous=qualityReviewLimit;qualityReviewLimit+=50;renderPositions();const next=$('qualityReviewList').children[previous];(next?.querySelector('button')||$('qualityReviewHeading')).focus({preventScroll:true});next?.scrollIntoView({block:'nearest'});break;}case 'review-legacy-quote':if(!qualityReviewOpen)openQualityReview();$('legacyQuoteAudit').open=true;legacyAuditPerformed=true;renderLegacyQuoteAudit();$('runLegacyQuoteAudit').focus();break;case 'reset-quality-review':reviewKind='all';reviewAccount='';qualityReviewLimit=50;renderPositions();$('qualityReviewKind').focus();break;case 'reset-booking-filters':bookingMonth='';externalType='';$('bookingSearch').value='';$('bookingFilterType').value='';$('bookingArchiveFilter').value='all';bookingLimit=100;renderBookings();$('bookingSearch').focus();break;case 'reset-income-filters':incomeYear='';incomeAccount='';incomeLimit=100;renderBookings();$('incomeYear').focus();break;case 'more-income-lines':incomeLimit+=100;renderBookings();$('incomeRecords').open=true;break;case 'booking-transfer':transferMatchingUI.open(button,{bookingId:id});break;case 'account-transfer-review':case 'transfer-matching':transferMatchingUI.open(button);break;case 'check-cash-balance':openCashBalanceCheck(id);break;case 'booking-history':bookingHistoryUI.open(id,button);break;case 'wallet-history':walletHistoryUI.open(id,button);break;case 'retry-price-chart':showPositionDetail(id);break;case 'import-price-history':openHistoricalPriceCSV(id);break;case 'remove-price-history':{if(!model.priceHistories?.[id])break;if(confirm('Nur die für diese Position importierten CSV-Kurse entfernen? Bestand und Stichtage bleiben unverändert.')){const previous=model.priceHistories[id];delete model.priceHistories[id];try{await save();}catch(err){model.priceHistories[id]=previous;notify(err.message,true);break;}notify('Importierten Kursverlauf entfernt.');}break;}case 'more-listing-review':listingReviewLimit+=50;renderPositions();break;case 'more-positions':positionLimit+=100;renderPositions();break;case 'more-bookings':bookingLimit+=100;renderBookings();break;case 'start-booking':openBooking();break;case 'start-csv':openCSVImport({openPicker:true});break;case 'view-account':filter='account:'+id;go('positions');break;case 'history-positions':go('positions');break;case 'start-wizard':assetWizard.open();break;case 'start-provider':go('more');openProvider();break;case 'start-wallet':openWalletImport();break;case 'start-import':$('backupFile').click();break;case 'edit-position':openPosition(model.positions.find(x=>x.id===id));break;case 'delete-position':confirmDeletePosition(id);break;case 'edit-snapshot':{const shot=model.snapshots.find(x=>x.id===id);if(shot)openSnapshot(shot);break;}case 'edit-provider':openProvider(model.providers.find(x=>x.id===id));break;case 'edit-account':openAccount(model.accounts.find(x=>x.id===id));break;case 'delete-account':{if(model.positions.some(p=>p.accountId===id))return notify('Konto enthält Positionen – zuerst umziehen oder löschen.',true);if(confirm('Konto wirklich löschen?')){model.accounts=model.accounts.filter(a=>a.id!==id);await save();}break;}case 'delete-provider':{if(model.positions.some(p=>p.providerId===id)||model.accounts.some(a=>a.providerId===id))return notify('Dieser Anbieter besitzt noch Konten oder Positionen.',true);if(confirm('Anbieter wirklich löschen?')){model.providers=model.providers.filter(x=>x.id!==id);if(filter===id)filter='all';await save();}break;}case 'delete-snapshot':{try{openReferenceRemoval([id]);}catch(error){notify(error.message,true);}break;
 }}}
 // Only explicit successful model replacements discard API drafts. Ordinary
 // render/save paths must keep the user's unfinished form values.
@@ -3312,7 +3335,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
    feedback.scrollIntoView({block:'nearest'});
   }
   finally{editorSubmitting=false;button.disabled=Boolean(loadFailure||editor?.submitBlocked);}
- });document.addEventListener('click',e=>{void handleActions(e).catch(err=>notify(String(err.message||err),true));});$('positionFilters').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(b){if(b.dataset.filter==='__review'){openQualityReview();return;}filter=b.dataset.filter;reviewKind='all';reviewAccount='';positionLimit=100;renderPositions();}});$('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;qualityReviewLimit=50;renderPositions();});$('qualityReviewAccount').addEventListener('change',e=>{reviewAccount=e.target.value;qualityReviewLimit=50;renderPositions();$('qualityReviewAccount').focus({preventScroll:true});});$('positionSearch').addEventListener('input',()=>{positionLimit=100;renderPositions();});$('positionValueFilter').addEventListener('input',e=>{positionValueFilterRaw=e.target.value;try{positionValueFilterExact=positionValueThreshold(positionValueFilterRaw);positionValueFilterError='';}catch(error){positionValueFilterError=error.message+' Die bisherige Anzeigegrenze bleibt aktiv.';}positionLimit=100;renderPositions();});$('positionSort').addEventListener('change',()=>{positionLimit=100;renderPositions();});$('positionArchiveFilter').addEventListener('change',e=>{positionArchiveView=e.target.value;positionLimit=100;renderPositions();});$('bookingIncome').addEventListener('change',e=>{const id=e.target.id;if(id==='incomeYear'||id==='incomeAccount'){if(id==='incomeYear')incomeYear=e.target.value;else incomeAccount=e.target.value;incomeLimit=100;renderBookings();$(id).focus({preventScroll:true});}});$('bookingSearch').addEventListener('input',()=>{bookingLimit=100;renderBookings();});$('bookingFilterType').addEventListener('change',()=>{externalType='';bookingLimit=100;renderBookings();});$('chartPeriods').addEventListener('click',e=>{
+ });document.addEventListener('click',e=>{void handleActions(e).catch(err=>notify(String(err.message||err),true));});$('positionFilters').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;reviewKind='all';reviewAccount='';positionLimit=100;renderPositions();}});$('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;qualityReviewLimit=50;renderPositions();});$('qualityReviewAccount').addEventListener('change',e=>{reviewAccount=e.target.value;qualityReviewLimit=50;renderPositions();$('qualityReviewAccount').focus({preventScroll:true});});$('positionSearch').addEventListener('input',()=>{positionLimit=100;renderPositions();});$('positionValueFilter').addEventListener('input',e=>{positionValueFilterRaw=e.target.value;try{positionValueFilterExact=positionValueThreshold(positionValueFilterRaw);positionValueFilterError='';}catch(error){positionValueFilterError=error.message+' Die bisherige Anzeigegrenze bleibt aktiv.';}positionLimit=100;renderPositions();});$('positionSort').addEventListener('change',()=>{positionLimit=100;renderPositions();});$('positionArchiveFilter').addEventListener('change',e=>{positionArchiveView=e.target.value;positionLimit=100;renderPositions();});$('bookingIncome').addEventListener('change',e=>{const id=e.target.id;if(id==='incomeYear'||id==='incomeAccount'){if(id==='incomeYear')incomeYear=e.target.value;else incomeAccount=e.target.value;incomeLimit=100;renderBookings();$(id).focus({preventScroll:true});}});$('bookingSearch').addEventListener('input',()=>{bookingLimit=100;renderBookings();});$('bookingFilterType').addEventListener('change',()=>{externalType='';bookingLimit=100;renderBookings();});$('chartPeriods').addEventListener('click',e=>{
   const calendar=e.target.closest('[data-open-history-calendar]');
   if(calendar){
    const popup=$('historyCalendarDisclosure');popup.open=!popup.open;
