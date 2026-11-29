@@ -29,6 +29,11 @@ export function exactQuantityLabel(value){
  return sign+whole.replace(/\B(?=(\d{3})+(?!\d))/g,quantityGroup)+(fraction?quantityDecimal+fraction:'');
 }
 export const icons={
+ "lock": '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/>',
+ "cloud": '<path d="M7 19a6 6 0 1 1 .8-11.95A7 7 0 0 1 21 10a4.5 4.5 0 0 1-1.5 9Z"/>',
+ "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9h.01"/>',
+ "network": '<rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4H5v4m7-4h7v4"/>',
+ "search": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
  "dashboard": '<rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" />',
  "history": '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" />',
  "positions": '<path d="M3 12h.01" /><path d="M3 18h.01" /><path d="M3 6h.01" /><path d="M8 12h13" /><path d="M8 18h13" /><path d="M8 6h13" />',

@@ -219,7 +219,11 @@ document.addEventListener('click',event=>{
  if(!event.target.closest('#mobileHeader,#mobileContext,#overviewModes,.mobile-status-actions,.dashboard-metrics'))return;
  const button=event.target.closest('button');if(!button)return;
  const {allocationUnit:unit,kind,flow,summaryRoute}=button.dataset;
- if(summaryRoute){go('more',{section:'#'+summaryRoute});$('pageTitle').focus({preventScroll:true});return;}
+ if(summaryRoute){
+  go('more',{section:'#'+summaryRoute});
+  const destination=$('sectionNav').querySelector('[aria-current="page"]')||$('pageTitle');
+  destination.focus({preventScroll:true});return;
+ }
  if(unit){allocationUnit=unit;renderAllocationHead(allocationBreakdown(model,valueEUR,TYPES),aggregateValuePresentation(model.positions,totalEUR(model),money));}
  else if(kind){positionKind=positionKind===kind?'':kind;qualityReviewOpen=false;positionLimit=100;renderPositions();}
  else if(flow){externalType=externalType===flow?'':flow;$('bookingFilterType').value='';bookingLimit=100;go('bookings',{section:'#bookingPanel'});}
@@ -274,7 +278,13 @@ $('sectionNav').addEventListener('keydown',event=>{
 function followSectionLink(event){
  const link=event.target.closest('a[href]');
  if(!link||event.ctrlKey||event.shiftKey||event.metaKey||event.altKey||event.button!==0)return;
- event.preventDefault();enterSection($(link.hash.slice(1)));
+ event.preventDefault();
+ const returnId=page==='more'&&link===$('sectionParent')?location.hash.slice(1):'';
+ enterSection($(link.hash.slice(1)));
+ if(returnId){
+  const entry=returnId==='dataPrivacyNotes'?$('morePrivacyFooter').querySelector('a'):$(returnId)?.querySelector(':scope > summary');
+  entry?.focus();
+ }
 }
 $('sectionNav').addEventListener('click',followSectionLink);
 $('sectionParent').addEventListener('click',followSectionLink);
@@ -1379,12 +1389,12 @@ function renderSettings(){
  const expanded=new Set([...settings.querySelectorAll('details[open][data-provider-settings]')].map(x=>x.dataset.providerSettings));
  settings.innerHTML=model.providers.length?model.providers.map(p=>{
   const accounts=model.accounts.filter(a=>a.providerId===p.id);
-  const children=accounts.map(a=>'<details class="account-entry account-evidence advanced-apis" data-account-evidence="'+esc(a.id)+'"'+(expandedAccounts.has(a.id)?' open':'')+'><summary><span><strong>'+esc(a.name)+'</strong> <small>· '+esc(accountTypes[a.type]||accountTypes.other)+'</small>'+cashTermsAccountHint(a,esc)+'</span></summary>'+
+  const children=accounts.map(a=>'<details class="account-entry account-evidence advanced-apis" data-account-evidence="'+esc(a.id)+'"'+(expandedAccounts.has(a.id)?' open':'')+'><summary><span class="settings-glyph" aria-hidden="true">'+svg(a.type==='wallet'?'wallet':a.type==='securities'?'asset-etf':'bank',17)+'</span><span><strong>'+esc(a.name)+'</strong> <small>· '+esc(accountTypes[a.type]||accountTypes.other)+'</small>'+cashTermsAccountHint(a,esc)+'</span></summary>'+
    '<div class="settings-actions account-own-actions"><button type="button" class="row-btn" data-action="edit-account" data-id="'+esc(a.id)+'" aria-label="Konto bearbeiten">'+svg('pencil',15)+'</button>'+
    '<button type="button" class="row-btn" data-action="delete-account" data-id="'+esc(a.id)+'" aria-label="Konto löschen">'+svg('trash',15)+'</button></div>'+renderAccountEvidence(evidence.get(a.id),a,true)+'</details>').join('');
   return '<div class="setting-provider provider-settings-row">'+
    '<details class="provider-settings-group" data-provider-settings="'+esc(p.id)+'"'+(expanded.has(p.id)?' open':'')+'>'+
-   '<summary><strong>'+esc(p.name)+'</strong><small>'+esc(types[p.type]||types.other)+' · '+accounts.length+(accounts.length===1?' Konto':' Konten')+'</small></summary>'+
+   '<summary><span class="settings-glyph" aria-hidden="true">'+svg(p.type==='wallet'?'wallet':p.type==='broker'?'asset-etf':'bank',17)+'</span><strong>'+esc(p.name)+'</strong><small>'+esc(types[p.type]||types.other)+' · '+accounts.length+(accounts.length===1?' Konto':' Konten')+'</small></summary>'+
    '<div class="provider-settings-accounts">'+(children||'<p class="small-help">Noch keine Konten.</p>')+'</div>'+
    '<button type="button" class="btn outline selection-danger provider-delete-action" data-action="delete-provider" data-id="'+esc(p.id)+'">Anbieter löschen</button></details>'+
    '<div class="settings-provider-actions"><button class="row-btn" data-action="edit-provider" data-id="'+esc(p.id)+'" title="Anbieter bearbeiten" aria-label="Anbieter bearbeiten">'+svg('pencil',15)+'</button></div></div>';

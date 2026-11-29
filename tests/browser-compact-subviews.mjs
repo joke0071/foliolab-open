@@ -106,6 +106,18 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await fits('Erträge');
    await navigate('more');await section('moreAccounts');
    assert.deepEqual(await tabs(),['Konten','Daten','Quellen']);
+   assert.equal(await p.locator('#sectionNav a > svg[aria-hidden=true]').count(),3);
+   assert.ok(await p.locator('#morePage details > summary').evaluateAll(rows=>rows.every(row=>row.querySelector(':scope > .settings-glyph svg[aria-hidden=true]'))),'each menu row has a decorative icon');
+   await p.locator('#mobileHeader [data-summary-route=moreSources]').click();
+   assert.equal(new URL(p.url()).hash,'#moreSources');
+   await section('moreData');
+   for(const id of ['googleDriveBackupSetup','localDataSafetyHelp']){
+    const row=p.locator('#'+id+' > summary');await row.focus();await p.keyboard.press('Enter');
+    assert.equal(new URL(p.url()).hash,'#'+id);
+    await p.locator('#sectionParent').click();assert.equal(new URL(p.url()).hash,'#moreData');
+    assert.ok(await row.evaluate(el=>el===document.activeElement));
+   }
+   await section('moreAccounts');
    assert.ok(await p.locator('#accountSetupIntro').isHidden());assert.match(await p.locator('#headBackup').innerText(),/Backup/);
    await p.locator('#morePrivacyFooter a').click();assert.ok(await p.getByRole('heading',{name:'Lokale Daten'}).isVisible());
    await section('moreAccounts');

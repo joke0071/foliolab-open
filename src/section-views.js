@@ -1,3 +1,7 @@
+import {svg} from './format.js';
+
+const moreTabIcons={moreAccounts:'bank',moreData:'folder',moreSources:'network'};
+
 // Fragments identify both the primary subpage and optional settings within it.
 const tabs={
  history:[['historyDiagram','Verlauf'],['performanceDetails','Rendite'],['snapshotManager','Stichtage'],['portfolioProjection','Simulation']],
@@ -55,6 +59,7 @@ export function createSectionViews({nav,title,description}){
    nav.replaceChildren(...(items||[]).map(([key,text])=>{
     const link=document.createElement('a');
     link.href='?page='+page+'#'+key;link.dataset.section=key;link.textContent=text;
+    if(page==='more')link.insertAdjacentHTML('afterbegin',svg(moreTabIcons[key],17));
     return link;
    }));
   }
