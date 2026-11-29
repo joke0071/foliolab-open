@@ -19,11 +19,11 @@
 
 ### SW377 · Produktkandidat im regulären Release
 
-[PR #467](https://github.com/joke0071/foliolab-open/pull/467) · Head `90b4b802` · Tree `e9b593a8` · Basis `73dc174e` mit Buchungsheader aus #465. Vor Beginn wurden `main` auf SW371 und die sieben offenen PRs geprüft. #465 ging während der Umsetzung auf `main` und ist im gemeinsamen Kandidaten enthalten.
+[PR #467](https://github.com/joke0071/foliolab-open/pull/467) · Head `6b6d4c39` · Tree `e99a91a9` · Basis `73dc174e` mit Buchungsheader aus #465. Vor Beginn wurden `main` auf SW371 und die sieben offenen PRs geprüft. #465 ging während der Umsetzung auf `main` und ist im gemeinsamen Kandidaten enthalten.
 
 | Mobiler Prüffall mit synthetischen Daten | App-Tipps ab der Buchungsliste | Belegtes Ergebnis |
 | --- | --- | --- |
-| Bekannter Flatex-Depot12-/Konto10-Folgeexport | 2 plus System-Dateiauswahl | 1 neues von 13 Paaren, Backup als Teil des Bestätigungstipps. 26 Anteile und 717,25 € Cash, Kostenbasis unbekannt, kein externer Kapitalfluss. |
+| Bekannter Flatex-Depot12-/Konto10-Folgeexport | 2 plus System-Dateiauswahl | 1 neues von 13 Paaren, Offline. Lokales Backup mit Historie als Teil des Bestätigungstipps. 26 Anteile und 717,25 € Cash, Kostenbasis unbekannt, kein externer Kapitalfluss. |
 | Normalisierte EUR-CSV mit stabiler Buchungs-ID | 2 plus System-Dateiauswahl | 1 neu, 12 vorhanden. 16 Buchungen und 265 € Cash im Offline-Fixture. |
 | Vollständiger Wiederimport | 1 plus System-Dateiauswahl | Die App schließt den Dialog und zeigt das Ergebnis. Kanonischer Datenstand und Revision unverändert. Geänderter Flatex-Quellbetrag blieb zur Prüfung offen. |
 | Erstes EUR-Konto oder Auswahl zwischen zwei Konten | 3 plus System-Dateiauswahl und ggf. Texteingaben | Kontoanlage im selben Ablauf. Entwurf vor Bestätigung ohne Schreibvorgang. Nur das gewählte Konto erhielt die Buchung. |
@@ -38,7 +38,7 @@ Mobiler Chromium-Einstieg mit Touch bei 320 und 390 CSS-Pixeln. Firefox 142.0.1 
 
 Der Schnellweg für native Flatex-Formate ist auf belegte 1:1-EUR-Folgepaare mit bestehender eindeutiger Quellenbindung begrenzt. Im nativen Erstimport wurden Depot und Verrechnungskonto in zwei weiteren Tipps im Dialog angelegt. Beide Dateien blieben ausgewählt, die Konten wurden den eindeutigen Quellbereichen zugeordnet. Fehlende Anfangsbelege, Sonderfälle und abhängige Altbestände führen zur vorhandenen Prüfung. Der direkte Betrag-Editor gilt für qualifizierte manuelle Geldbuchungen. Der Rücknahmebeleg qualifizierter importierter Einzelbuchungen erhält die Originalquelle.
 
-**Release.** Lokale Abnahme des beschriebenen Umfangs mit 1.551 grünen Node-Tests. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46244664392) und [Wallet-CI](https://github.com/joke0071/foliolab-open/actions/runs/46244664411) auf dem gemeinsamen Stand gestartet. Main-Merge und Produktivabnahme sind offen. 6/6 Kernbereiche und 18/29 Folgepakete.
+**Release.** Lokale Abnahme des beschriebenen Umfangs mit 1.551 grünen Node-Tests. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46244957424) und [Wallet-CI](https://github.com/joke0071/foliolab-open/actions/runs/46244957452) auf dem gemeinsamen Stand gestartet. Main-Merge und Produktivabnahme sind offen. 6/6 Kernbereiche und 18/29 Folgepakete.
 
 ## Verbindliche Designregeln für FolioLab
 
