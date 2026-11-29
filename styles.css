@@ -3403,19 +3403,19 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
   linear-gradient(110deg,#deebff,#eee9fa 58%,var(--canvas))
 }
 #systemHeader{width:100%;min-width:0;color:var(--ink)}
-.system-heading{justify-content:flex-start;gap:0 6px;min-height:40px;flex-wrap:wrap}
+.system-heading{justify-content:flex-start;gap:0 6px;min-height:44px;flex-wrap:wrap}
 .system-heading h2{margin:0;font:inherit;font-weight:700;white-space:nowrap}
 .system-heading a{white-space:nowrap;text-decoration:none}
 .system-account-link{color:var(--muted);font-size:.8125rem}
 #systemHeader :is(#installButtonMobile,.system-backup-link):not([hidden]){
  display:inline-flex;align-items:center;gap:4px;flex:none;width:auto;height:auto;
- min-height:40px;margin:0 0 0 auto;padding:0;border:0;background:transparent;
+ min-height:44px;min-width:44px;margin:0 0 0 auto;padding:0;border:0;background:transparent;
  color:var(--on-tonal);font-size:.8125rem;white-space:nowrap
 }
 #systemHeader #installButtonMobile svg{width:14px;height:14px;flex:none}
 #systemHeader[data-backup=saved] .system-backup-link{color:var(--success,#15704d)}
 .system-backup-strip{
- display:flex;align-items:center;gap:clamp(4px,2vw,9px);min-height:30px;padding-inline:9px;
+ display:flex;align-items:center;flex-wrap:wrap;gap:0 clamp(4px,2vw,9px);min-height:30px;padding-inline:9px;
  border-radius:10px;background:linear-gradient(120deg,#e2edfc,#f8ecd8);
  color:var(--ink);font-size:.78125rem
 }
@@ -3431,9 +3431,9 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .system-backup-strip [data-state=ok] i{background:#168064}
 .system-backup-strip [data-state=open] i{background:#a87517}
 .system-storage-connector{flex:1;height:1px;background:rgb(80 101 126 / 25%)}
-.system-source-status{min-height:30px;gap:0 4px}
+.system-source-status{min-height:26px;gap:0 4px}
 .system-source-status a{
- min-height:30px;min-width:44px;white-space:nowrap;text-decoration:none
+ min-height:26px;min-width:44px;white-space:nowrap;text-decoration:none
 }
 .system-source-status i{background:var(--muted)}
 .system-source-status [data-state=partial] i{background:#a87517}
