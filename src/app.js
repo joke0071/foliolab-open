@@ -194,7 +194,10 @@ function placePortfolioMetrics(){
 }
 const bookingActions=$('openCSVImport').parentElement;
 const bookingActionsHome=bookingActions.parentElement;
+const positionActions=$('addWizard').parentElement;
+const positionActionsHome=positionActions.parentElement;
 function placeListSummary(){
+ if(page!=='positions'&&positionActions.parentElement!==positionActionsHome)positionActionsHome.append(positionActions);
  if(page!=='bookings'&&bookingActions.parentElement!==bookingActionsHome)bookingActionsHome.append(bookingActions);
  const context=$('mobileContext'),list=!phoneLayout.matches&&['positions','bookings'].includes(page);
  const parent=list?$('mainContent'):$('mobilePortfolioHead');
@@ -250,7 +253,7 @@ function showRoute({focus=false}={}){
  $('mobileHeader').dataset.section=page;
  const id=sectionHash(page).slice(1);
  sectionViews.show(page,id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'');
- if(id==='historyCoverage'){
+ if(id==='historyCoverage'&&model.positions.length){
   const summary=$('historyCoverage').querySelector('summary');
   summary.scrollIntoView({block:'start'});
   if(focus)summary.focus({preventScroll:true});
@@ -437,6 +440,7 @@ function summaryButton(attribute,value,label,active){
 }
 function renderAllocationHead(alloc,aggregate){
  const slices=alloc.slices;
+ $('overviewModes').querySelector('.allocation-units').hidden=!slices.length||aggregate.value===money(0)||aggregate.value===money(-0);
  for(const button of $('overviewModes').querySelectorAll('[data-allocation-unit]'))button.setAttribute('aria-pressed',String(button.dataset.allocationUnit===allocationUnit));
  $('allocationHead').innerHTML='<div class="summary-bar" aria-hidden="true">'+slices.map(()=>'<i></i>').join('')+'</div>'+
   '<div class="summary-classes">'+slices.map(s=>'<span><small><i></i>'+esc(s.name)+'</small><b>'+esc(allocationUnit==='eur'?money(s.value):formatAllocationShare(s.percent))+'</b></span>').join('')+'</div>'+
@@ -450,10 +454,17 @@ function renderAllocationHead(alloc,aggregate){
  });
 }
 function renderPositionHead(scope,review){
+ const context=$('mobileContext');
+ if(!model.positions.length){
+  if(positionActions.parentElement.closest('.position-start-pill'))return;
+  context.innerHTML='<div class="booking-start position-start"><div><small>Positionen</small><strong>Erste Anlage hinzufügen</strong></div><div class="position-start-pill"></div></div>';
+  context.querySelector('.position-start-pill').append(positionActions);
+  return;
+ }
+ if(positionActions.parentElement!==positionActionsHome)positionActionsHome.append(positionActions);
  const counts=new Map();
  for(const p of scope)counts.set(p.kind,(counts.get(p.kind)||0)+1);
  const classes=Object.entries(TYPES).filter(([kind])=>counts.has(kind));
- const context=$('mobileContext');
  const bar=classes.length?'<div class="position-count-bar" aria-hidden="true">'+classes.map(()=>'<i></i>').join('')+'</div>':'';
  context.innerHTML='<div class="summary-line"><strong>'+countLabel(scope.length,'Position','Positionen')+'</strong><small>'+model.providers.length+' Anbieter</small>'+
   '<button type="button" class="summary-review" data-filter="__review" data-action="toggle-quality-review" aria-controls="qualityReviewPanel" aria-pressed="'+qualityReviewOpen+'">'+(review.length?'⚠ '+review.length+' prüfen':'Prüfbereich')+'</button></div>'+bar+
@@ -648,7 +659,7 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   const overviewWealth=wealthBasis==='auto'?wealth:historicalWealthView(model,'auto');
   renderPeriodChange(overviewWealth,overviewWealth.samples);
   $('miniChart').setAttribute('aria-label',overviewWealth.label);
-  $('miniChart').innerHTML=drawChart(overviewWealth.samples,null,'auto',[],overviewWealth.basis==='observed');
+  $('miniChart').innerHTML=!model.positions.length&&!overviewWealth.samples.length?empty('Sobald deine erste Anlage erfasst ist, entsteht hier automatisch dein Vermögensverlauf.'):drawChart(overviewWealth.samples,null,'auto',[],overviewWealth.basis==='observed');
   attachChartInteractions($('miniChart'));
 }
 function renderReferences(){
@@ -794,6 +805,7 @@ function renderHistoryCard(model,samples,data,basis){
  const gain=historyPeriodSummary(model,usable,basis);
  const last=usable.at(-1),first=usable[0];
  const hasPeriod=usable.length>=2;
+ historyMetric.querySelector('.summary-units').hidden=!last;
  const signed=(value,format)=>value==null?'–':(value>0?'+':'')+format(value);
  const percent=value=>share(value*100);
  const rateText=result=>(result.estimated&&result.rate!==null?'≈ ':'')+signed(result.rate,percent);
@@ -886,6 +898,7 @@ function renderHistory(){
  modelNote.textContent=modelHistorySelected?['Heutige Guthaben zum Nominalbetrag ohne Zinsentwicklung.',modelHistoryCached.reason].filter(Boolean).join(' '):'';
  if(page==='history')$('pageDescription').textContent=PAGE_DESCRIPTIONS.history;
  const emptyHistory=!samples.length;
+ $('historyCoverage').hidden=!model.positions.length;
  $('historySourceStatus').hidden=emptyHistory;
  $('chartPeriods').classList.toggle('hidden',emptyHistory&&!modelAvailable);
  $('historyChart').classList.toggle('is-empty',emptyHistory);
@@ -903,7 +916,6 @@ function renderHistory(){
  const differences=wealth.projection.reconciliation.filter(row=>row.status==='review');
  $('historyCoverageBody').innerHTML=
   (wealth.basis==='observed'&&!modelHistorySelected?(historyChartStyle==='points'||samples.length<2?'<p>Das Diagramm zeigt gespeicherte Stichtage.</p>':'<p>Die gestrichelte Linie verbindet gespeicherte Stichtage. Dazwischen fehlen belegte Werte.</p>'):'')+
-  (!model.positions.length?'<p>Lege eine Anlage an, um den Verlauf zu ergänzen.</p><button type="button" class="btn outline" data-action="start-wizard">Anlage hinzufügen</button>':'')+
   (model.positions.length&&(missingCourses||!samples.length)?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="btn outline" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen</a>':'')+
   (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><button type="button" class="btn outline" data-action="history-positions">Bestände prüfen</button>':'')+
   (differences.length?'<details class="advanced-apis"><summary>'+differences.length+' abweichende Stichtage</summary>'+
@@ -931,6 +943,7 @@ function renderHistory(){
  comparisonToggle.closest('.history-capital-comparison').hidden=relative||!$('historyChart').querySelector('.chart-plot');
  attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
 function renderPositions(){
+ positionActionsHome.hidden=!model.positions.length;
  renderMarketSupply();
  $('positionArchiveFilter').value=positionArchiveView;
  $('positionArchiveHint').textContent=model.positions.some(p=>p.archived)?'Archivierte Positionen behalten weiterhin ihre bisherigen Bewertungsregeln in Vermögen, Konten und Verlauf.':'';
@@ -1032,9 +1045,18 @@ function renderPositions(){
  });
  const grouped=$('positionSort').value==='kind';
  const positionRows=grouped?groupedList(visible.slice(0,positionLimit),p=>TYPES[p.kind]||'Sonstiges',(_,i)=>list[i]):'<div class="list-frame">'+list.join('')+'</div>';
+ if(!model.positions.length){
+  $('positionList').innerHTML='<article class="portfolio-start-card" aria-labelledby="positionStartTitle"><h2 id="positionStartTitle">Mit Positionen starten</h2>'+
+   '<p>Erfasse deine erste Anlage, um dein Vermögen im Überblick zu sehen.</p><ul>'+
+   '<li>'+svg('asset-etf',18)+'<div><strong>ETFs und Aktien</strong><span>Trage deine Wertpapiere mit Stückzahl und Kurs ein.</span></div></li>'+
+   '<li>'+svg('wallet',18)+'<div><strong>Krypto-Wallets</strong><span>Verbinde eine unterstützte Wallet über ihre öffentliche Adresse.</span></div></li>'+
+   '<li>'+svg('bank',18)+'<div><strong>Guthaben</strong><span>Erfasse den Kontostand deines Giro-, Tagesgeld- oder Festgeldkontos.</span></div></li></ul>'+
+   '<p class="booking-csv-note">Du hast bereits ein FolioLab-Backup? <button type="button" class="link-button" data-action="start-import">Backup importieren</button></p></article>';
+  return;
+ }
  $('positionList').innerHTML=visible.length?positionRows+
   (visible.length>positionLimit?'<div class="empty"><button type="button" class="btn outline" data-action="more-positions">Weitere '+Math.min(100,visible.length-positionLimit)+' Positionen anzeigen</button></div>':''):
-  empty(matching.length?'Keine Positionen ab dieser Anzeigegrenze. Leere die Grenze, um alle Treffer zu sehen.':filter==='all'?(model.positions.length?(positionArchiveView==='archived'?'Keine archivierten Treffer.':positionArchiveView==='all'?'Keine Treffer in dieser Ansicht.':'Keine aktiven Treffer. Bei Bedarf unter „Ansicht“ archivierte Positionen anzeigen.'):'Noch keine Positionen. Füge eine Anlage hinzu oder importiere vorhandene Daten.'):
+  empty(matching.length?'Keine Positionen ab dieser Anzeigegrenze. Leere die Grenze, um alle Treffer zu sehen.':filter==='all'?(positionArchiveView==='archived'?'Keine archivierten Treffer.':positionArchiveView==='all'?'Keine Treffer in dieser Ansicht.':'Keine aktiven Treffer. Bei Bedarf unter „Ansicht“ archivierte Positionen anzeigen.'):
    'Keine Positionen bei diesem Anbieter.');
 }
 function selectionCoverage(selected,pageIds,scopeIds){
@@ -1207,7 +1229,7 @@ function renderBookings(){
   list.length?groupedList(visible,bookingMonthLabel,b=>bookingManagementRow(b,archived.has(b.id),lookups))+
    (list.length>bookingLimit?'<div class="empty"><button type="button" class="btn outline" data-action="more-bookings">Weitere '+Math.min(100,list.length-bookingLimit)+' Vorgänge anzeigen</button></div>':''):
    empty('Keine Buchungen zu diesem Filter gefunden.')):
-  '<article class="booking-start-card" aria-labelledby="bookingStartTitle"><h2 id="bookingStartTitle">Mit Buchungen starten</h2>'+
+  '<article class="booking-start-card portfolio-start-card" aria-labelledby="bookingStartTitle"><h2 id="bookingStartTitle">Mit Buchungen starten</h2>'+
   '<p>Deine Positionen und Depotwerte funktionieren auch ohne vollständige Historie. Du kannst ab jedem Stichtag beginnen, etwa mit deinem nächsten Sparplan oder der nächsten Ausschüttung.</p>'+
   '<h3>Das schaltet Buchungen frei</h3><ul>'+
   '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Netto-Cashflow</strong><span>Im Buchungsheader siehst du, wie viel du je Monat netto investierst. Ein- und Auszahlungen zeigen deine Geldflüsse.</span></div></li>'+

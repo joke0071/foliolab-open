@@ -27,7 +27,15 @@ await page.route('**/api/market',route=>{
 try{
  await page.goto(base);await depot.waitFor();assert.equal(requests,0);
  assert.ok(!(await page.evaluate(()=>indexedDB.databases())).some(db=>db.name==='foliolab-market'));
- await page.locator('[data-allocation-unit=percent]').tap();assert.equal(requests,0);
+ assert.equal(await page.locator('.allocation-units').isVisible(),false);
+ await page.evaluate(async()=>{
+  const {blankModel,createProvider,createAccount,createPosition,persist}=await import('/src/model.js');
+  const m=blankModel(),provider=createProvider({name:'Testanbieter'});m.providers.push(provider);
+  const account=createAccount({providerId:provider.id,name:'Testkonto'},m);m.accounts.push(account);
+  m.positions.push(createPosition({providerId:provider.id,accountId:account.id,name:'Testguthaben',kind:'cash',quantity:5,price:1},m));
+  persist(m);
+ });
+ await page.reload();await page.locator('[data-allocation-unit=percent]').tap();assert.equal(requests,0);
  for(const width of [320,390,430]){
   await page.setViewportSize({width,height:820});
   const modes=await page.locator('#overviewMode').boundingBox(),units=await page.locator('.allocation-units').boundingBox();

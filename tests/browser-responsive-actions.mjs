@@ -68,12 +68,27 @@ try{
    ['bookings','bookings',['openCSVImport','addBooking']]
   ]){
    await page.locator(nav+' [data-page="'+tab+'"]').click();
-   await assertActions(page,name,buttons,width,name==='bookings');
+   if(name==='positions'){
+    const pill=page.locator('.position-start-pill');
+    assert.deepEqual(await pill.locator('button:visible .action-label').allTextContents(),['Anlage','Wallet']);
+    for(const button of await pill.locator('button:visible').all()){
+     const box=await button.boundingBox();assert.ok(box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=width+1);
+    }
+    for(const selector of ['#positionFilters','#positionFilterPanel','#refreshAll'])assert.equal(await page.locator(selector).isVisible(),false);
+    assert.ok(await page.locator('#positionStartTitle').isVisible());
+   }else await assertActions(page,name,buttons,width,true);
   }
+  await page.locator(nav+' [data-page="dashboard"]').click();
+  assert.ok(await page.locator('#overviewMode').isVisible());
+  assert.equal(await page.locator('.allocation-units').isVisible(),false);
+  assert.match(await page.locator('#miniChart').innerText(),/erste Anlage/);
   await page.locator(nav+' [data-page="positions"]').click();
   assert.equal(await page.locator('#positionsPage .action-group #resolveListings').count(),0,'Review action must not crowd the three primary actions');
   assert.equal(await page.locator('#positionsPage .position-review-action #resolveListings').count(),1);
   await page.locator(nav+' [data-page="history"]').click();
+  assert.equal(await page.locator('#historyCoverage').isVisible(),false);
+  assert.equal(await page.locator('[data-history-unit=eur]').isVisible(),false);
+  assert.equal(await page.locator('#historyPage button[data-action="start-wizard"]:visible').count(),1);
   assert.equal(await page.locator('#historyPage #addWallet').count(),0,'History must not have a wallet action');
   assert.equal((await page.locator('#historyCalendarDisclosure > summary').textContent()).trim(),'','Calendar trigger must stay icon-only');
   assert.ok((await page.locator('#pageDescription').textContent())?.length>15,'History needs a descriptive subtitle');
