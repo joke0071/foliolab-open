@@ -17,15 +17,15 @@
 **Abnahme.** Tatsächliche App-Tipps, Ergebnis und Ausnahmen je Fall ausweisen. Bei 320/390 CSS-Pixeln, Tastaturbedienung und 200 % Zoom prüfen. Doppeltipp, geänderte Quellen, konkurrierenden Tab, Speicherfehler, Prozessabbruch vor und nach dem Commit sowie verschlüsselten Restore mit Wiederimport abdecken. Journal, Cash, Stückzahl, Kostenbasis und Referenzwerte gegen unabhängige Erwartungen prüfen. Bestehende Sicherungs- und Freigabeverträge gelten. UI-Erfolg, Paketabnahme und Veröffentlichung getrennt belegen.
 
 
-### SW379 · Produktkandidat im regulären Release
+### SW380 · Produktkandidat im regulären Release
 
-[PR #467](https://github.com/joke0071/foliolab-open/pull/467) · Head `5eef03ba` · Tree `e1204854` · Basis `73dc174e` mit Buchungsheader aus #465. Vor Beginn wurden `main` auf SW371 und die sieben offenen PRs geprüft. #465 ging während der Umsetzung auf `main` und ist im gemeinsamen Kandidaten enthalten.
+[PR #467](https://github.com/joke0071/foliolab-open/pull/467) · Head `71074b00` · Tree `d72835bd` · Basis `73dc174e` mit Buchungsheader aus #465. Vor Beginn wurden `main` auf SW371 und die sieben offenen PRs geprüft. #465 ging während der Umsetzung auf `main` und ist im gemeinsamen Kandidaten enthalten.
 
 | Mobiler Prüffall mit synthetischen Daten | App-Tipps ab der Buchungsliste | Belegtes Ergebnis |
 | --- | --- | --- |
 | Bekannter Flatex-Depot12-/Konto10-Folgeexport | 2 plus System-Dateiauswahl | 1 neues von 13 Paaren, Offline. Lokales Backup mit Historie als Teil des Bestätigungstipps. 26 Anteile und 717,25 € Cash, Kostenbasis unbekannt, kein externer Kapitalfluss. |
 | Normalisierte EUR-CSV mit stabiler Buchungs-ID | 2 plus System-Dateiauswahl | 1 neu, 12 vorhanden. 16 Buchungen und 265 € Cash im Offline-Fixture. |
-| Vollständiger Wiederimport | 1 plus System-Dateiauswahl | Die App schließt den Dialog und zeigt das Ergebnis. Kanonischer Datenstand und Revision unverändert. Geänderter Flatex-Quellbetrag blieb zur Prüfung offen. |
+| Vollständiger Wiederimport | 1 plus System-Dateiauswahl | Die App schließt den Dialog und zeigt das Ergebnis ohne Rücknahmeaktion für den vorherigen Import. Kanonischer Datenstand und Revision unverändert. Geänderter Flatex-Quellbetrag blieb zur Prüfung offen. |
 | Erstes EUR-Konto oder Auswahl zwischen zwei Konten | 3 plus System-Dateiauswahl und ggf. Texteingaben | Kontoanlage im selben Ablauf. Entwurf vor Bestätigung ohne Schreibvorgang. Nur das gewählte Konto erhielt die Buchung. |
 | Doppelte manuelle Einzahlung entfernen und wiederherstellen | Je 1 | 265 → 255 → 265 € Cash. Die Rücknahme steht direkt an der Zeile. Der Buchungskopf zeigt dabei sofort 255 € und nach Rückgängig wieder 265 €. |
 | Einzelne importierte Einzahlung entfernen | 1 | Nur der ausgewählte Vorgang entfiel. 175 → 165 € Cash. Original und Rücknahme sind im Journal verbunden. Wiederimport bleibt auch nach verschlüsseltem Restore gesperrt. |
@@ -38,7 +38,7 @@ Mobiler Chromium-Einstieg mit Touch bei 320 und 390 CSS-Pixeln. Firefox 142.0.1 
 
 Der Schnellweg für native Flatex-Formate ist auf belegte 1:1-EUR-Folgepaare mit bestehender eindeutiger Quellenbindung begrenzt. Im nativen Erstimport wurden Depot und Verrechnungskonto in zwei weiteren Tipps im Dialog angelegt. Beide Dateien blieben ausgewählt, die Konten wurden den eindeutigen Quellbereichen zugeordnet. Fehlende Anfangsbelege, Sonderfälle und abhängige Altbestände führen zur vorhandenen Prüfung. Der direkte Betrag-Editor gilt für qualifizierte manuelle Geldbuchungen. Der Rücknahmebeleg qualifizierter importierter Einzelbuchungen erhält die Originalquelle.
 
-**Release.** Der Chromium-Lauf auf SW378 fand eine fälschlich sichtbare allgemeine Dateiauswahl beim Umschalten auf das native Flatex-Format. Die Korrektur in SW379 bestand die bestehenden Chromium-Prüfungen des nativen Vorschau- und Übernahmewegs. Lokale Abnahme des beschriebenen Umfangs mit 1.551 grünen Node-Tests. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46245539860) und [Wallet-CI](https://github.com/joke0071/foliolab-open/actions/runs/46245539798) auf dem gemeinsamen Stand gestartet. Main-Merge und Produktivabnahme sind offen. 6/6 Kernbereiche und 18/29 Folgepakete.
+**Release.** Der Chromium-Lauf auf SW378 fand eine fälschlich sichtbare allgemeine Dateiauswahl beim Umschalten auf das native Flatex-Format. Die Korrektur in SW379 bestand die bestehenden Chromium-Prüfungen des nativen Vorschau- und Übernahmewegs. Lokale Abnahme des beschriebenen Umfangs mit 1.551 grünen Node-Tests. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46245822065) und [Wallet-CI](https://github.com/joke0071/foliolab-open/actions/runs/46245822050) auf dem gemeinsamen Stand gestartet. Main-Merge und Produktivabnahme sind offen. 6/6 Kernbereiche und 18/29 Folgepakete.
 
 ## Verbindliche Designregeln für FolioLab
 
