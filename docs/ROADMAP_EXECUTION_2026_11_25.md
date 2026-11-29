@@ -1,5 +1,7 @@
 # FolioLab Open · Checkpoint vom29.11.2026
 
+**Aktueller Arbeitsplan:** [Prioritäten, Paketfolge und Abnahmekriterien](KONSOLIDIERTE_ROADMAP.md) · [Fortsetzungsprompt für AP01](FORTSETZUNGSPROMPT.md). Die folgenden Abschnitte dokumentieren den jeweiligen historischen Stand.
+
 ## Nächste Produktpriorität · Buchungen importieren und korrigieren
 
 **Auftrag vom 29.11.2026 · in SW382 veröffentlicht, Umfang und Grenzen unten belegt.** Die Arbeit erweitert die bestehenden Import- und Rücknahmewege. Der dokumentierte Abnahmestand bleibt bei 6/6 Kernbereichen und 18/29 Folgepaketen. Die Kriterien der offenen Pakete gelten weiter.
