@@ -54,14 +54,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await go('more');
    assert.equal(await p.locator('#systemTitle').innerText(),'System & Daten');
    assert.match(await p.locator('#systemHeader').innerText(),/1 Anbieter · 2 Konten/);
-   const legend=p.locator('.system-legend a');
-   assert.deepEqual(await legend.allTextContents(),['1 Anbieter · 2 Konten','Kurse 1/4','Lokal']);
-   const targets=await legend.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
-   assert.ok(targets.every((r,i)=>r.height>=38&&r.width>=44&&Math.abs(r.top-targets[0].top)<1&&r.right<=width&&(!i||r.left>=targets[i-1].right)));
-   for(const [i,sectionId] of ['moreAccounts','moreSources','morePrivacy'].entries()){
-    await legend.nth(i).click();assert.equal(new URL(p.url()).hash,'#'+sectionId);
+   assert.equal(await p.locator('#headLocalStorage').getAttribute('data-state'),'ok');
+   assert.equal(await p.locator('#headLocalBackup').getAttribute('data-state'),'open');
+   for(const [selector,sectionId] of [['#headLocalBackup','moreData'],['#systemAccountCount','moreAccounts']]){
+    await p.locator(selector).click();assert.equal(new URL(p.url()).hash,'#'+sectionId);
    }
-   await p.locator('.system-backup-banner').click();assert.equal(new URL(p.url()).hash,'#moreData');
+   await p.locator('#headSources').click();assert.equal(new URL(p.url()).hash,'#marketSettings');
    assert.equal(await p.locator('#morePage [data-header-status]').count(),0);
    await fits('System & Daten '+width);
    if(width<=720)continue;
@@ -172,8 +170,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(await tabs(),['Konten','Daten','Quellen','Datenschutz']);
    assert.equal(await p.locator('#sectionNav a > svg[aria-hidden=true]').count(),4);
    assert.ok(await p.locator('#morePage details > summary').evaluateAll(rows=>rows.every(row=>row.querySelector(':scope > .settings-glyph svg[aria-hidden=true]'))),'each menu row has a decorative icon');
-   await p.locator('#mobileHeader [data-summary-route=moreSources]').click();
-   assert.equal(new URL(p.url()).hash,'#moreSources');
+   await p.locator('#headSources').click();
+   assert.equal(new URL(p.url()).hash,'#marketSettings');
    await section('moreData');
    for(const id of ['googleDriveBackupSetup','backupPasswordSetup']){
     const row=p.locator('#'+id+' > summary');await row.focus();await p.keyboard.press('Enter');
@@ -182,7 +180,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     assert.ok(await row.evaluate(el=>el===document.activeElement));
    }
    await section('moreAccounts');
-   assert.ok(await p.locator('#accountSetupIntro').isHidden());assert.match(await p.locator('#headBackup').innerText(),/Backup/);
+   assert.ok(await p.locator('#accountSetupIntro').isHidden());assert.match(await p.locator('#headLocalBackup').getAttribute('aria-label'),/Backup/);
    await section('morePrivacy');assert.ok(await p.getByRole('heading',{name:'Lokale Daten und Backups'}).isVisible());
    await fits('Datenschutz');
    await section('moreSources');

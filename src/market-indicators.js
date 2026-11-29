@@ -28,13 +28,13 @@ export function displayValue(value,id,compact=false){
  return decimal.format(value);
 }
 
-const climateNames={red:'Extremphase',orange:'Angespannt',green:'Abgekühlt',yellow:'Ausgewogen',gray:'Teilweise'};
+const climateNames={red:'Extremphase',orange:'Angespannt',blue:'Abgekühlt',mint:'Ausgewogen',gray:'Teilweise'};
 
 function climateLevel(sentiment,valuation,macro){
  if((sentiment>80&&valuation>80)||(sentiment<15&&macro>80))return 'red';
  if(sentiment>65||(valuation>70&&macro>65))return 'orange';
- if(sentiment<30&&valuation<50)return 'green';
- return 'yellow';
+ if(sentiment<30&&valuation<50)return 'blue';
+ return 'mint';
 }
 
 function tenYearPercent(row){
@@ -65,8 +65,8 @@ export function marketClimate(rows){
  const reason={
   red:sentiment>80?'Sehr hohe Stimmung trifft auf ein US-KGV im oberen Fünftel seiner Zehnjahresspanne.':'Sehr niedrige Stimmung trifft auf hohen Makro-Druck durch US-Zins und Dollar.',
   orange:sentiment>65?'Die gemeinsame Stimmung am US-Aktien- und Kryptomarkt liegt über 65 Punkten.':'Das US-KGV liegt hoch in seiner Zehnjahresspanne. Auch der Makro-Druck ist erhöht.',
-  green:'Die gemeinsame Marktstimmung liegt unter 30 Punkten. Das US-KGV liegt in der unteren Hälfte seiner Zehnjahresspanne.',
-  yellow:sentiment<30?'Die Stimmung liegt unter 30 Punkten. Das US-KGV liegt in der oberen Hälfte seiner Spanne.':'Die Stimmung liegt zwischen 30 und 65 Punkten. Bewertung und Makro-Druck überschreiten ihre oberen Schwellen nicht gemeinsam.',
+  blue:'Die gemeinsame Marktstimmung liegt unter 30 Punkten. Das US-KGV liegt in der unteren Hälfte seiner Zehnjahresspanne.',
+  mint:sentiment<30?'Die Stimmung liegt unter 30 Punkten. Das US-KGV liegt in der oberen Hälfte seiner Spanne.':'Die Stimmung liegt zwischen 30 und 65 Punkten. Bewertung und Makro-Druck überschreiten ihre oberen Schwellen nicht gemeinsam.',
   gray:valid.size<4?'Für eine Einordnung werden mindestens vier der sieben Marktwerte benötigt.':'Für eine eindeutige Einordnung fehlen Stimmungswerte oder vollständige Vergleichsspannen.'
  }[level];
  return {level,label:climateNames[level],reason,sentiment,valuationPct,macroPct};

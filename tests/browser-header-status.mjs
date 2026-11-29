@@ -28,15 +28,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  try{
   await p.goto(base);await ready();await waitForAsyncReadiness(p,async()=>{const r=await navigator.serviceWorker.getRegistration();return r?.active?.state==='activated'&&navigator.serviceWorker.controller===r.active;});
   await p.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{blankModel,createProvider}=await import('/src/model.js');const s=new PortfolioStorage();await s.initialize();const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'synthetic-header',name:'SYNTHETIC header provider'}));await s.save(m);s.close();});
-  await p.reload();await ready();assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'');let before=await record();await p.locator('[data-page=more]:visible').click();await p.locator('[data-summary-route=moreData]').click();
+  await p.reload();await ready();assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'');let before=await record();await p.locator('[data-page=more]:visible').click();await p.locator('#headLocalBackup').click();
   for(const [width,height] of [[320,560],[360,560],[390,560],[412,560],[430,560],[768,560],[1440,900],[740,360]]){
    await p.setViewportSize({width,height});
    if(width<=720){
     assert.equal(await p.locator('#mobileHeader .logo').count(),0);assert.equal(await p.locator('#mobilePortfolioStatus').evaluate(e=>e.getBoundingClientRect().height),1,'no persistent mobile text line');
     assert.equal(await p.locator('#morePage [data-header-status]').count(),0);
-    await p.locator('.system-backup-banner').click();
+    await p.locator('#systemHeader #headLocalBackup').click();
     assert.equal(new URL(p.url()).hash,'#moreData');
-    await p.locator('[data-summary-route=morePrivacy]').click();
+    await p.locator('#headLocalStorage').click();
     assert.equal(new URL(p.url()).hash,'#morePrivacy');
     await scan();assert.deepEqual(await record(),before);continue;
    }
@@ -48,9 +48,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(await record(),before,'status reads never write the portfolio');
   }
   await p.setViewportSize({width:320,height:560});
-  await p.evaluate(()=>{for(const e of document.querySelectorAll('.system-backup-banner span')){const s=getComputedStyle(e);e.style.fontSize=(parseFloat(s.fontSize)*1.25)+'px';}});
+  await p.evaluate(()=>{for(const e of document.querySelectorAll('#systemHeader a')){const s=getComputedStyle(e);e.style.fontSize=(parseFloat(s.fontSize)*1.25)+'px';}});
   assert.ok(await p.locator('.mobile-header').evaluate(e=>e.scrollWidth<=innerWidth),'125% status labels fit the header');
-  await p.evaluate(()=>document.querySelectorAll('.system-backup-banner span').forEach(e=>e.style.removeProperty('font-size')));
+  await p.evaluate(()=>document.querySelectorAll('#systemHeader a').forEach(e=>e.style.removeProperty('font-size')));
   await p.setViewportSize({width:1024,height:700});
   await button('drive').click();assert.equal(await p.locator('#googleDriveBackupSetup').evaluate(e=>e.open),true);assert.equal(await p.locator('#pageTitle').evaluate(e=>e===document.activeElement&&e.textContent==='Google Drive Backup'),true);
   assert.deepEqual(await record(),before,'opening Drive settings does not change financial data');
@@ -75,7 +75,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
    };
   });
-  await p.reload();await ready();await readyDriveAuth();await p.locator('[data-summary-route=moreData]').click();assert.equal(await button('drive').getAttribute('data-state'),'auth');
+  await p.reload();await ready();await readyDriveAuth();await p.locator('#headLocalBackup').click();assert.equal(await button('drive').getAttribute('data-state'),'auth');
   await p.evaluate(()=>{window.__syntheticOAuthResult='cancel';});await button('drive').click();await p.locator('#headerStatusDialog[open]').waitFor();assert.match(await p.locator('#headerStatusBody').innerText(),/Anmeldefenster geschlossen/);assert.equal(await uploads(),0);assert.equal(await p.evaluate(()=>window.FolioDriveBackup.getStatus().lastBackupAt),'');await scan();await p.screenshot({path:out+'/'+engine+'-1024-oauth-cancel.png'});await closeStatus();
   // A real competing canonical revision without any visibility/storage event.
   // The backup itself must check freshness; a status click is not a prerequisite.
@@ -86,6 +86,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await button('drive').click();await p.waitForFunction(()=>{const s=window.FolioDriveBackup.getStatus();return !s.connecting&&Boolean(s.lastBackupAt||s.error);});const connectedState=await p.evaluate(()=>window.FolioDriveBackup.getStatus());assert.equal(connectedState.error,false,JSON.stringify(connectedState));assert.ok(connectedState.lastBackupAt,'upload is explicitly confirmed');
   await p.locator('#headerStatusDialog[open]').waitFor();assert.match(await p.locator('#headerStatusBody').innerText(),/Letzte erfolgreiche Sicherung/);assert.equal(await p.evaluate(()=>window.__syntheticOAuthRequests),1,'one explicit successful request in the refreshed document');await closeStatus();assert.equal(await uploads(),1);const postBody=await p.evaluate(()=>window.__syntheticDrive.postBody);assert.match(postBody,/foliolab-open-encrypted-v2/);assert.ok(!postBody.includes('SYNTHETIC header provider')&&!postBody.includes('SYNTHETIC concurrent revision'),'Drive receives encrypted data');
   assert.match(await button('drive').getAttribute('aria-label'),/verbunden/i);
+  assert.equal(await p.locator('#headLocalBackup').getAttribute('data-state'),'open','Drive upload leaves the local backup indicator open');
+  assert.equal(await p.evaluate(()=>localStorage.getItem('foliolab-open-last-backup-at')),null);
   assert.ok(await p.locator('#mobileBackupTime').isHidden());
   assert.match(await p.locator('#mobileBackupTime').textContent(),/Letzte Drive-Sicherung am/);
   assert.deepEqual(await record(),before,'backup cannot mutate portfolio records or revision');

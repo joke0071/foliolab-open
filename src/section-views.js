@@ -10,7 +10,7 @@ const tabs={
 };
 const byId=id=>document.getElementById(id);
 export function createSectionViews({nav,title,description}){
- const entries=[...document.querySelectorAll('details[data-view-title]')];
+ const entries=[...document.querySelectorAll('[data-view-title]')];
  const roots=new Map();
  for(const [page,items] of Object.entries(tabs)){
   for(const [id] of items)roots.set(id,page==='more'?byId(id).closest('.panel'):id==='historyDiagram'?byId('historyOverview'):byId(id));
@@ -71,7 +71,8 @@ export function createSectionViews({nav,title,description}){
   }
   updateScrollFade();
   if(!current)return;
-  if(current instanceof HTMLDetailsElement){current.open=true;current.classList.add('section-current');}
+  if(current instanceof HTMLDetailsElement)current.open=true;
+  if(detail||current instanceof HTMLDetailsElement)current.classList.add('section-current');
   for(let child=current;!child.classList.contains('page');child=child.parentElement){
    const parent=child.parentElement;
    for(const sibling of parent.children){

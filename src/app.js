@@ -202,6 +202,8 @@ historyMetric.addEventListener('click',event=>{
  if(button){historyUnit=button.dataset.historyUnit;renderHistory();}
 });
 document.querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
+// Firefox can dispatch link activation by Enter with a nonzero click count.
+const isNonPointerActivation=event=>event.pointerType===''||event.detail===0;
 document.addEventListener('click',event=>{
  if(!event.target.closest('#mobileHeader'))return;
  const button=event.target.closest('button,a[data-summary-route]');if(!button)return;
@@ -210,8 +212,12 @@ document.addEventListener('click',event=>{
   if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
   event.preventDefault();
   go('more',{section:'#'+summaryRoute});
-  const destination=$('sectionNav').querySelector('[aria-current="page"]')||$('pageTitle');
-  destination.focus({preventScroll:true});return;
+  if(isNonPointerActivation(event)){
+   const destination=$('sectionNav').querySelector('[aria-current="page"]')||$('pageTitle');
+   destination.tabIndex=destination.tagName==='A'?0:-1;
+   destination.focus({preventScroll:true});
+  }
+  return;
  }
  if(unit){allocationUnit=unit;renderAllocationHead(allocationBreakdown(model,valueEUR,TYPES),aggregateValuePresentation(model.positions,totalEUR(model),money));renderOverviewChart();}
  else if(kind){positionKind=positionKind===kind?'':kind;qualityReviewOpen=false;positionLimit=100;renderPositions();}
@@ -231,6 +237,10 @@ function showRoute({focus=false}={}){
  $('mobileHeader').dataset.section=page;
  const id=sectionHash(page).slice(1);
  sectionViews.show(page,id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'');
+ for(const badge of document.querySelectorAll('#systemHeader [data-summary-route]')){
+  if(page==='more'&&badge.dataset.summaryRoute===id)badge.setAttribute('aria-current','location');
+  else badge.removeAttribute('aria-current');
+ }
  if(id==='historyCoverage'&&model.positions.length){
   const summary=$('historyCoverage').querySelector('summary');
   summary.scrollIntoView({block:'start'});
@@ -241,10 +251,12 @@ function showRoute({focus=false}={}){
   target.tabIndex=target.tagName==='A'?0:-1;target.focus({preventScroll:true});
  }
 }
-function enterSection(section){
+function enterSection(section,{focus=true}={}){
  const url=location.pathname+location.search+'#'+section.id;
  if(url!==location.pathname+location.search+location.hash)history.pushState(null,'',url);
- showRoute({focus:true});
+ const compact=!focus&&mobileMenuPinned();
+ showRoute({focus});
+ if(!focus)scrollToPageStart(compact);
 }
 document.querySelector('.skip-to-content').addEventListener('click',event=>{
  if(sectionHash(page)){event.preventDefault();$('mainContent').focus();}
@@ -261,7 +273,8 @@ function followSectionLink(event){
  if(!link||event.ctrlKey||event.shiftKey||event.metaKey||event.altKey||event.button!==0)return;
  event.preventDefault();
  const returnId=page==='more'&&link===$('sectionParent')?location.hash.slice(1):'';
- enterSection($(link.hash.slice(1)));
+ const focus=page!=='more'||link===$('sectionParent')||isNonPointerActivation(event);
+ enterSection($(link.hash.slice(1)),{focus});
  if(returnId){
   const entry=$(returnId)?.querySelector(':scope > summary');
   entry?.focus();
@@ -371,7 +384,7 @@ function syncPortfolioState(){
  }
 }
 function render(){syncPortfolioState();if(loadFailure)return;
- if($('optionalConnectionStatus')){const n=[model.settings.publicInstrumentEndpoint,model.settings.eodhdWorkerEndpoint].filter(Boolean).length;$('optionalConnectionStatus').textContent=n?n+' eingerichtet':'Nicht eingerichtet';}switch(page){case 'dashboard':renderDashboard();break;case 'history':renderHistory();break;case 'positions':renderPositions();break;case 'bookings':renderBookings();break;case 'more':renderSettings();break;}syncPortfolioState();}
+ switch(page){case 'dashboard':renderDashboard();break;case 'history':renderHistory();break;case 'positions':renderPositions();break;case 'bookings':renderBookings();break;case 'more':renderSettings();break;}syncPortfolioState();}
 function openQualityReview(){
  if(!qualityReviewOpen){qualityReviewOrigin=page;qualityReviewInitialIds=new Set(valuationIssues(model).map(i=>i.id));reviewKind='all';reviewAccount='';qualityReviewLimit=50;}
  go('positions',{review:true});
@@ -506,17 +519,31 @@ function renderHistoryRange(samples,basis){
  target.title='Letzter Wert im Zeitraum: '+money(last);
 }
 function updateConnectionTiles(){
- const system=$('systemHeader');
- system.dataset.accounts=model.accounts.length?'active':'empty';
  $('systemAccountCount').textContent=model.providers.length+' Anbieter · '+countLabel(model.accounts.length,'Konto','Konten');
  const s=model.settings;
  const sources=[['CoinGecko (ohne Schlüssel verfügbar)',true],['Alpha Vantage',Boolean(s.alphaVantageKey)],['Marketstack',Boolean(s.marketstackKey)],['EODHD',Boolean(s.eodhdWorkerEndpoint&&s.eodhdWorkerAccessToken)]];
  const label=$('headSources'),button=label.parentElement;
  const active=sources.filter(([,on])=>on).length;
- system.dataset.sources=active===sources.length?'complete':'partial';
+ button.dataset.state=active===sources.length?'configured':'partial';
  label.textContent='Kurse '+active+'/'+sources.length;
  button.title=sources.map(([key,on])=>key+': '+(on?'eingerichtet':'aus')).join(' · ');
  button.setAttribute('aria-label',label.textContent+' · '+button.title);
+
+ const workers=[s.publicInstrumentEndpoint,s.eodhdWorkerEndpoint&&s.eodhdWorkerAccessToken];
+ const workerCount=workers.filter(Boolean).length;
+ $('optionalConnectionStatus').textContent=workerCount?workerCount+' eingerichtet':'Nicht eingerichtet';
+ const ownSolanaRpc=s.solanaRpc&&s.solanaRpc.replace(/\/$/,'')!==defaultSettings().solanaRpc;
+ const chains=[s.etherscanKey,s.binplorerKey,ownSolanaRpc];
+ const chainCount=chains.filter(Boolean).length;
+ const workerBadge=$('headWorkers'),chainBadge=$('headChains');
+ workerBadge.textContent=`Worker ${workerCount}/${workers.length}`;
+ workerBadge.parentElement.dataset.state=workerCount?'configured':'default';
+ workerBadge.parentElement.title='Eingerichtete Such- und Kurs-Worker';
+ workerBadge.parentElement.setAttribute('aria-label',workerBadge.textContent+' · Such- und Kurs-Worker');
+ chainBadge.textContent=`Chains ${chainCount}/${chains.length}`;
+ chainBadge.parentElement.dataset.state=chainCount?'configured':'default';
+ chainBadge.parentElement.title='Eigene Blockchain-Zugänge · öffentliche Dienste sind verfügbar';
+ chainBadge.parentElement.setAttribute('aria-label',chainBadge.textContent+' · Eigene Blockchain-Zugänge');
 }
 function countLabel(count,singular,plural){
  return count+' '+(count===1?singular:plural);
@@ -1397,21 +1424,41 @@ async function confirmLegacyQuoteRepair(positionId,field,button){
  }catch(error){notify('Kursprüfung: '+String(error.message||error).slice(0,180),true);}
  finally{button.disabled=false;}
 }
-window.addEventListener('foliolab-drive-status',renderBackupStatus);
-function renderBackupStatus(){
+function renderBackupStatus(storageState=$('systemHeader').dataset.storage){
  const element=$('backupStatus');
  if(!element)return;
  let value='';
  try{value=localStorage.getItem('foliolab-open-last-backup-at')||'';}catch{}
  const date=new Date(value);
  const remote=window.FolioDriveBackup?.getStatus?.()||{};
- const latest=Math.max(Date.parse(remote.lastBackupAt)||0,date.getTime()||0);
- const backupDate=latest?new Date(latest).toLocaleDateString('de-AT'):'';
+ const driveBackupAt=Date.parse(remote.lastBackupAt)||0;
+ const localBackupAt=date.getTime()||0;
+ const latest=Math.max(driveBackupAt,localBackupAt);
  const changes=backupCounter();
- const secured=Boolean(remote.connected||latest);
- $('systemHeader').dataset.backup=secured?'saved':'open';
- $('headBackup').textContent=secured?'Datensicherung aktiv':'Sicherung offen · Backup einrichten';
- $('headBackup').parentElement.title=[remote.connected?'Google Drive verbunden':'',backupDate?'Letzte Sicherung am '+backupDate:'Noch keine Sicherung erstellt',backupDate&&changes?'Änderungen seit der Sicherung':''].filter(Boolean).join(' · ');
+ const state=latest?(changes?'due':'saved'):'open';
+ const system=$('systemHeader');
+ system.dataset.storage=storageState;
+ system.dataset.backup=state;
+ const hasLocalData=Boolean(model.providers.length||model.accounts.length||model.positions.length||model.bookings.length||model.snapshots.length);
+ const storageLabel={saved:hasLocalData?'Lokale Daten aktiv':'Noch keine lokalen Portfoliodaten',saving:'Speichert lokal',warning:'Speicher prüfen',error:'Speicherfehler',conflict:'Speicherkonflikt'}[storageState]||'Speicher wird geprüft';
+ const storageTone=storageState==='saved'&&hasLocalData?'ok':['error','warning','conflict'].includes(storageState)?'open':'idle';
+ const localBackupLabel=localBackupAt?'Lokales Backup erstellt am '+date.toLocaleDateString('de-AT'):'Noch kein lokales Backup erstellt';
+ const connected=remote.connected&&remote.vaultConfigured&&!remote.error&&!remote.offline;
+ const driveSaved=connected&&driveBackupAt>0&&driveBackupAt===latest&&!remote.due&&state==='saved';
+ const driveLabel=driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):remote.error?'Drive-Status prüfen':remote.offline?'Offline':'Nicht verbunden';
+ const stations=[
+  ['headLocalStorage','Lokal',storageLabel,storageTone],
+  ['headLocalBackup','Backup',localBackupLabel,localBackupAt?'ok':'open'],
+  ['headDriveStorage','Drive',driveLabel,connected?'ok':'idle']
+ ];
+ for(const [id,label,description,tone] of stations){
+  const station=$(id);
+  station.dataset.state=tone;
+  station.title=description;
+  station.setAttribute('aria-label',label+' · '+description);
+ }
+ $('headBackup').textContent=state==='saved'?'✓ Gesichert':'⚠ Backup offen';
+ $('systemBackupStrip').dataset.tone=storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
  element.textContent=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
   :'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.';
@@ -2924,8 +2971,14 @@ async function startPerformanceTracking(){
  model.performanceFlowTrackingSince=date;model.externalCashFlows=[];snapshot(model,date,'Beginn der Renditeerfassung');await save();notify('Startwert für künftige XIRR-Ermittlung gespeichert.');
 }
 function renderRefreshFrequency(){
- $('autoRefresh').value=refreshFrequency(model.settings.autoRefresh);
- $('autoRefreshQuota').classList.toggle('hidden',!['6h','30m'].includes($('autoRefresh').value));
+ const frequency=refreshFrequency(model.settings.autoRefresh);
+ $('autoRefresh').value=frequency;
+ $('autoRefreshQuota').classList.toggle('hidden',!['6h','30m'].includes(frequency));
+ const badge=$('headRefreshInterval');
+ badge.textContent={off:'Manuell',daily:'Täglich','6h':'6 Std.','30m':'30 Min.'}[frequency];
+ badge.parentElement.dataset.state=frequency==='off'?'manual':'automatic';
+ badge.parentElement.title='Aktualisierungsintervall';
+ badge.parentElement.setAttribute('aria-label',badge.textContent+' · Aktualisierungsintervall');
 }
 async function refreshAll({automatic=false}={}){
  if(busy||saving||editorSubmitting||loadFailure||otherTabChangedPortfolio)return;
@@ -3186,8 +3239,6 @@ function syncApiSettingsForm(){
  }
  const rpc=$('solanaRpc');
  if(rpc?.type==='text')rpc.closest('.credential-control')?.querySelector('.credential-toggle')?.click();
- const configured=[model.settings.publicInstrumentEndpoint,model.settings.eodhdWorkerEndpoint].filter(Boolean).length;
- $('optionalConnectionStatus').textContent=configured?configured+' eingerichtet':'Nicht eingerichtet';
 }
 function initEvents(){
  // Long press = existing Verwalten mode plus the pressed row only; short tap keeps its normal action.
@@ -3517,7 +3568,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
           throw error;
         }
       },
-      onBackedUp(){backupDone();}
+      onBackedUp(){backupDone({created:false});}
     };
     void window.FolioDriveBackup.init(driveBackend).catch(error=>notify('Google-Drive-Modul: '+String(error?.message||error),true));
   }
@@ -3744,6 +3795,7 @@ installDashboardAmountSizing();
 initNav();initEvents();installCredentialVisibility();
 headerStatus=installHeaderStatus({
  checkStorageCurrent:async()=>{if(loadFailure||saving)return;try{await portfolioStore.assertCurrent();}catch(error){if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;else lastStorageError=String(error?.message||error);syncPortfolioState();}},
+ onStorageStatus:state=>renderBackupStatus(state),
  readStorage:()=>({saving,conflict:otherTabChangedPortfolio,error:loadFailure instanceof RestoreReadbackError?restoreReadbackHint:loadFailure?'Gespeicherter Datenstand nicht lesbar. Originaldaten zuerst sichern.':lastStorageError,displayError:lastDisplayError,indexedDB:portfolioStore.isIndexedDB}),
  onStorageHelp:()=>{if(!loadFailure){go('more',{section:'#moreData'});$('exportBackup').focus();return;}const target=$('notice');target.tabIndex=-1;target.scrollIntoView({block:'center'});target.focus();},
  onDriveSettings:()=>{go('more',{section:'#googleDriveBackupSetup'});$('pageTitle').tabIndex=-1;$('pageTitle').focus({preventScroll:true});}
@@ -3878,6 +3930,7 @@ async function checkMobileInstallation(){
 }
 function updateInstallControls(){
  const installed=standaloneMedia.matches||navigator.standalone===true||document.documentElement.dataset.appInstalled==='1'||relatedInstallState==='installed',direct=Boolean(installPrompt);
+ $('headBackup').hidden=!installed;
  const hint=$('sidebarInstallHint'),active=document.activeElement;
  document.querySelectorAll('[data-install-action]').forEach(button=>{
   const manual=button.id==='installButtonMobile'&&!direct;

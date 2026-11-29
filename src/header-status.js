@@ -24,7 +24,7 @@ const statusCaptions={
  drive:{setup:'Einrichten',busy:'Vorgang läuft',connecting:'Verbindet …',error:'Fehler',offline:'Offline',auth:'Verbinden',due:'Verbunden · Sicherung fällig',connected:'Verbunden'}
 };
 
-export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{},onStorageHelp,onDriveSettings}){
+export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{},onStorageHelp,onDriveSettings,onStorageStatus}){
  const dialog=document.getElementById('headerStatusDialog'),title=document.getElementById('headerStatusTitle'),body=document.getElementById('headerStatusBody'),actions=document.getElementById('headerStatusActions'),feedback=document.getElementById('headerStatusFeedback');
  let opened='',opener=null,returnFocus=true,openingStorage=false;
  const drive=()=>window.FolioDriveBackup?.getStatus?.()||{};
@@ -58,9 +58,7 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
    if(caption)caption.textContent=statusCaptions[kind][p.state];
    b.querySelector('.header-status-mark').textContent=p.mark;
   }
-  document.getElementById('systemHeader').dataset.storage=storage.state;
-  document.getElementById('moreStorageStatus').parentElement.title=storage.label;
-  document.getElementById('moreStorageStatus').textContent=storage.state==='saved'?'Lokal':statusCaptions.storage[storage.state];
+  onStorageStatus(storage.state);
   const last=document.getElementById('mobileBackupTime');
   last.hidden=!remote.lastBackupAt;
   last.textContent=remote.lastBackupAt?'Letzte Drive-Sicherung am '+new Date(remote.lastBackupAt).toLocaleString('de-AT',{dateStyle:'short',timeStyle:'short'}):'';

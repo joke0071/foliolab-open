@@ -29,6 +29,7 @@ export function exactQuantityLabel(value){
  return sign+whole.replace(/\B(?=(\d{3})+(?!\d))/g,quantityGroup)+(fraction?quantityDecimal+fraction:'');
 }
 export const icons={
+ "database": '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
  "lock": '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v3"/>',
  "cloud": '<path d="M7 19a6 6 0 1 1 .8-11.95A7 7 0 0 1 21 10a4.5 4.5 0 0 1-1.5 9Z"/>',
  "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9h.01"/>',

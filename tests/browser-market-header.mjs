@@ -52,7 +52,8 @@ try{
   const filter=legend.filter({hasText:'11 Krypto'});
   await filter.tap();
   assert.equal(await filter.getAttribute('aria-pressed'),'true');
-  assert.equal(await filter.evaluate(b=>getComputedStyle(b).textDecorationLine),'underline');
+  assert.equal(await filter.evaluate(b=>getComputedStyle(b).textDecorationLine),'none');
+  assert.equal(await filter.evaluate(b=>getComputedStyle(b).fontWeight),'700');
   assert.equal(await page.locator('#positionList .position-entry').count(),11);
   await filter.tap();assert.equal(await page.locator('#positionList .position-entry').count(),18);
   await go('dashboard');
@@ -92,6 +93,10 @@ try{
   const popupBox=await popup.boundingBox();assert.ok(popupBox.x>=0&&popupBox.x+popupBox.width<=width+1);
   assert.equal(await page.locator('#climateSentiment').innerText(),'48,5');
   assert.equal(await page.locator('#climateMacro').innerText(),'–');
+  const colors=await popup.locator('.climate-legend li').evaluateAll(items=>items.map(item=>getComputedStyle(item,'::before').backgroundColor));
+  assert.deepEqual(colors,['rgb(84, 124, 165)','rgb(82, 132, 116)','rgb(213, 121, 24)','rgb(198, 56, 53)']);
+  assert.equal(await signal.locator('.climate-dot').evaluate(el=>getComputedStyle(el).backgroundColor),colors[1]);
+  assert.equal(await popup.locator('.climate-dot').evaluate(el=>getComputedStyle(el).backgroundColor),colors[1]);
   const tops=await popup.locator('.climate-legend li').evaluateAll(items=>items.map(i=>i.getBoundingClientRect().top));
   assert.ok(tops.every(y=>Math.abs(y-tops[0])<1),'legend fits one line at '+width);
   assert.match(await popup.innerText(),/Reine Daten-Einordnung, keine Anlageberatung/);
