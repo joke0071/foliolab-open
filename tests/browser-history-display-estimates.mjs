@@ -20,6 +20,7 @@ export function seedHistoryEstimate(page){
 }
 
 export async function verifyHistoryEstimate(page,{scan=async()=>{}}={}){
+ if(!await page.locator('#historyCoverage').evaluate(el=>el.open))await page.locator('#historyCoverage>summary').click();
  const chart=page.locator('#historyChart .chart-plot'),menu=page.locator('#chartPeriods .history-period-options>summary');
  const checkbox=page.locator('#historyEstimates'),estimate=chart.locator('path[stroke="#637089"]');
  const values=()=>chart.evaluate(el=>JSON.parse(el.dataset.chartPoints).map(p=>p.value));

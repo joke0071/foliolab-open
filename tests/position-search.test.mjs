@@ -40,6 +40,6 @@ test('UI-R4 selection sees only filtered list; archive scope and paging inputs s
  assert.equal(JSON.stringify(m),before);
 });
 test('class groups use the overall known EUR value before pagination',()=>{
- const positions=[{id:'a',name:'A',kind:'cash',amount:90},{id:'b',name:'B',kind:'etf',amount:60},{id:'c',name:'C',kind:'etf',amount:50},{id:'d',name:'D',kind:'stock',amount:null}];
+ const positions=[{id:'a',name:'A',kind:'cash',amount:90},{id:'b',name:'Z',kind:'etf',amount:60},{id:'c',name:'C',kind:'etf',amount:50},{id:'d',name:'D',kind:'stock',amount:null}];
  assert.deepEqual(searchAndSortPositions(positions,{},'','kind',p=>p.amount).map(p=>p.id),['b','c','a','d']);
 });

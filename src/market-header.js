@@ -1,4 +1,4 @@
-import {indicators,displayValue,validObservation} from './market-indicators.js';
+import {indicators,displayValue,validObservation,marketClimate} from './market-indicators.js';
 
 const cacheName='foliolab-market',storeName='indicators';
 function openCache(){
@@ -122,7 +122,19 @@ export function createMarketHeader(){
  sheet.addEventListener('toggle',()=>{
   if(!sheet.matches(':popover-open')&&detail){buttons.get(detail).b.setAttribute('aria-expanded','false');detail=null;}
  });
+ const climateNumber=new Intl.NumberFormat('de-AT',{maximumFractionDigits:1});
+ function paintClimate(){
+  const climate=marketClimate(data),trigger=byId('marketInfoToggle');
+  trigger.dataset.climate=byId('marketInfo').dataset.climate=climate.level;
+  trigger.setAttribute('aria-label','Marktklima: '+climate.label);
+  byId('marketClimateLabel').textContent=climate.label;
+  byId('marketClimateReason').textContent=climate.reason;
+  for(const [id,value,unit] of [['climateSentiment',climate.sentiment,''],['climateValuation',climate.valuationPct,' %'],['climateMacro',climate.macroPct,' %']]){
+   byId(id).textContent=value==null?'–':climateNumber.format(value)+unit;
+  }
+ }
  function paint(){
+  paintClimate();
   let missing=0;
   for(const spec of indicators){
    const row=data.get(spec.id),valid=validObservation(row),range=valid?row.range:null;

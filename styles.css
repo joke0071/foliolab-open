@@ -3180,6 +3180,30 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 @supports(position-area:bottom){
  #marketInfo{position-anchor:--market-info;position-area:bottom;position-try-fallbacks:flip-block;inset:auto;margin:4px 0}
 }
+[data-climate=gray]{--climate-color:#64748b}
+[data-climate=red]{--climate-color:#c63835}
+[data-climate=orange]{--climate-color:#d57918}
+[data-climate=yellow]{--climate-color:#c39b11}
+[data-climate=green]{--climate-color:#248355}
+.climate-dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--climate-color);box-shadow:0 0 0 3px color-mix(in srgb,var(--climate-color) 19%,transparent)}
+#marketInfoToggle{padding:0;flex-shrink:0;border-radius:50%;-webkit-tap-highlight-color:transparent}
+#marketInfo{width:min(25rem,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+#marketClimateTitle .climate-dot{margin:0 5px 1px 3px}
+.climate-values{display:flex;justify-content:space-between;gap:6px;margin:.65rem 0;font-variant-numeric:tabular-nums}
+.climate-values dt,.climate-note{color:var(--muted);font-size:.8rem}
+.climate-values dd{margin:0;font-weight:650}
+.climate-legend{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;margin:0;padding:0;list-style:none;font-size:.68rem}
+.climate-legend li{display:inline-flex;align-items:center;gap:3px}
+.climate-legend li::before{content:"";width:.5rem;height:.5rem;border-radius:50%;background:var(--climate-color)}
+.climate-help{display:block;border-top:1px solid var(--line);padding-top:.65rem;margin-top:.65rem}
+@media(max-width:359px){
+ #marketInfo{width:calc(100vw - 12px);max-width:calc(100vw - 12px);padding-inline:8px}
+ .climate-legend{gap:2px}
+}
+@supports(position-area:bottom span-all){
+ @media(max-width:720px){#marketInfo{position-area:bottom span-all;justify-self:center}}
+}
+@media(forced-colors:active){.climate-dot,.climate-legend li::before{border:2px solid ButtonText}}
 #marketInfo p{margin:.4em 0 0;line-height:1.45}
 #marketStatus:not(:empty){display:block;margin:4px 3px 0;font-size:.75rem;color:var(--muted)}
 .overview-mode-row{justify-content:flex-start}
@@ -3201,15 +3225,25 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  min-height:48px;height:max(48px,2.4em);padding:0 4px;border:0;line-height:1.2;
  background-color:transparent;position:relative;isolation:isolate;box-shadow:none
 }
+#historyPage #chartPeriods.history-chart-period>button[aria-pressed=true],
+#historyPage #chartPeriods.history-chart-period>.period-more:is(.has-active,[open])>summary{background:transparent;box-shadow:none}
 #historyPage #chartPeriods.history-chart-period>button[aria-pressed=true]::before,
 #historyPage #chartPeriods.history-chart-period>.period-more:is(.has-active,[open])>summary::before{
  content:"";position:absolute;inset:8px 1px;background:var(--tonal);border-radius:999px;z-index:-1
 }
-#positionOverview>.toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:4px 8px}
+#positionOverview>.toolbar{display:grid;grid-template-columns:max-content minmax(0,1fr) auto;align-items:start;gap:4px}
 #positionOverview>.toolbar>#positionFilters{grid-column:1/-1;display:flex;flex-wrap:nowrap;overflow-x:auto;min-width:0}
 #positionFilters>.filter{flex:none;white-space:nowrap}
-#positionOverview>.toolbar>#positionFilterPanel{grid-column:1/-1;grid-row:2;min-width:0}
-#positionOverview>.toolbar>.action-group{grid-column:2;grid-row:2;align-self:start;width:auto;justify-self:end}
+#positionOverview>.toolbar>#positionFilterPanel{grid-column:1;grid-row:2;min-width:0}
+#positionOverview>.toolbar>#positionFilterPanel[open]{grid-column:1/-1}
+#positionOverview>.toolbar:has(#positionFilterPanel[open]){grid-template-columns:max(64px,4.6em) minmax(0,1fr) auto}
+#positionOverview>.toolbar>#positionListHead{grid-column:2;grid-row:2;z-index:1;justify-self:start;margin:0}
+#positionListHead .btn{min-height:44px;padding:4px 7px;font-size:.8rem}
+#positionList .holding-note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#positionList .holding-info{min-width:0}
+@media(max-width:374px){#positionOverview>.toolbar>.action-group{gap:2px}}
+
+#positionOverview>.toolbar>.action-group{grid-column:3;grid-row:2;align-self:start;width:auto;justify-self:end}
 #positionFilterPanel>summary{max-width:100%}
 #positionListHead{justify-content:flex-end}
 #positionListHead:empty{display:none}
@@ -3306,3 +3340,15 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #mainContent>#mobileContext:has(.position-start){padding:10px 16px;border-radius:12px;background:linear-gradient(110deg,#f1e6fb,#fbf5ff 60%,var(--canvas))}
 #positionList>.portfolio-start-card ul{margin-top:14px}
 #positionList .portfolio-start-card .link-button{min-height:44px;padding:4px;color:var(--on-tonal);text-decoration:underline}
+
+#historyPage .history-action-link{display:inline-flex;align-items:center;min-height:44px;color:var(--on-tonal);font-weight:600;text-underline-offset:3px}
+#historyPage .history-capital-comparison [hidden]{display:none}
+#historyPage #coverageHintCount{font-weight:500}
+#positionOverview #positionFilterPanel>summary{padding-inline:2px}
+#positionOverview #positionListHead .btn{padding-inline:5px}
+@media(min-width:721px){
+ #positionOverview>.toolbar{display:flex;flex-direction:row;flex-wrap:wrap;align-items:flex-start}
+ #positionOverview>.toolbar>#positionFilters{flex-basis:100%}
+ #positionOverview>.toolbar>.action-group{margin-inline-start:auto}
+ #positionOverview>.toolbar>#positionFilterPanel[open]{flex-basis:100%}
+}

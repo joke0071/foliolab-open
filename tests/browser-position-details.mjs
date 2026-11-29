@@ -22,7 +22,7 @@ try{
  await page.reload();await page.locator('#mobileNav [data-page="positions"]').click();
  const entry=page.locator('.position-entry').first();
  const summary=await entry.locator('.holding-note').innerText();
- assert.match(summary,/EODHD/);assert.match(summary,/21/);
+ assert.match(summary,/Sample Broker · Sample Depot · 21\.10\.2026/);assert.doesNotMatch(summary,/EODHD/);
  assert.doesNotMatch(summary,/15\.10/,'Do not print edit date as another quote date');
  assert.equal(await entry.locator('.holding-facts').isVisible(),false);
  await manageList(page,'positions');
@@ -31,7 +31,7 @@ try{
  const details=await entry.locator('.holding-facts').innerText();
  assert.match(details,/0,123456789/);
  assert.match(details,/IE0000000001/);
- assert.match(details,/Position zuletzt geändert/);
+ assert.match(details,/Position zuletzt geändert/);assert.match(details,/EODHD/);
  for(const width of [320,390,430,768,1024,1280,1440]){
   await page.setViewportSize({width,height:850});
   const nav=await page.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav';

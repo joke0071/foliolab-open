@@ -292,6 +292,7 @@ function followSectionLink(event){
 }
 $('sectionNav').addEventListener('click',followSectionLink);
 $('sectionParent').addEventListener('click',followSectionLink);
+$('capitalCompareHelp').addEventListener('click',followSectionLink);
 $('performanceCashflows').addEventListener('click',event=>{
  if(event.ctrlKey||event.shiftKey||event.metaKey||event.altKey||event.button!==0)return;
  event.preventDefault();go('bookings');enterSection($('bookingPanel'));
@@ -300,6 +301,7 @@ $('historyCoverageBody').addEventListener('click',event=>{
  const link=event.target.closest('a');
  if(!link||event.ctrlKey||event.shiftKey||event.metaKey||event.altKey||event.button!==0)return;
  event.preventDefault();
+ if(link.hasAttribute('data-history-holdings')){go('positions',{focusTitle:true});return;}
  if(link.hasAttribute('data-history-references')){enterSection($('snapshotManager'));return;}
  go('more');enterSection($('marketSettings'));
  const prices=$('historicalPriceTools');prices.open=true;
@@ -769,7 +771,7 @@ function selectHistoryBasis(value){
  if(!modelHistorySelected)renderDashboard();
  renderHistory();
 }
-function drawChart(samples,comparison=null,display='auto',estimates=[],connectObservations=false){return samples.length?drawInteractiveChart(samples,{money,esc,dateLabel,comparison,display,estimates,connectObservations,disjoint:samples.some(s=>s.breakBefore)}):'<p class="chart-zero">Historische Kurse oder Bestandsnachweise fehlen. Historie einer Position öffnen; manuelle Kontrollpunkte bleiben optional.</p>';}
+function drawChart(samples,comparison=null,display='auto',estimates=[],connectObservations=false,edgeDates=false){return samples.length?drawInteractiveChart(samples,{money,esc,dateLabel,axisDateLabel:edgeDates?calendarDateLabel:dateLabel,edgeDates,comparison,display,estimates,connectObservations,disjoint:samples.some(s=>s.breakBefore)}):'<p class="chart-zero">Historische Kurse oder Bestandsnachweise fehlen. Historie einer Position öffnen; manuelle Kontrollpunkte bleiben optional.</p>';}
 
 
 let calendarMonth=null,calendarSelection=[];
@@ -891,8 +893,9 @@ function renderHistory(){
   (rate==null||twr==null?'<p>'+(start?'Für die Rendite fehlen vollständige Stichtage oder Geldflüsse.':'Lege einen Startwert für die Rendite fest.')+'</p>':'');
  $('startPerformance').classList.toggle('hidden',Boolean(start));
  $('performanceCashflows').hidden=!start;
- const data=selectedHistoryPeriod(samples);
- $('historySourceStatus').textContent=modelHistorySelected?'Modellverlauf · heutige Stückzahlen angenommen · keine persönliche Rendite':wealthBasis==='observed'&&wealth.basis==='observed'?'Quelle: gespeicherte Referenzwerte':wealth.label;
+ const data=historyCardSamples(selectedHistoryPeriod(samples));
+ const observedCount=data.filter(sample=>sample.evidenceKind==='observed').length;
+ $('historySourceStatus').textContent=modelHistorySelected?'Modellverlauf · heutige Stückzahlen angenommen · keine persönliche Rendite':wealth.basis==='observed'?countLabel(observedCount,'erfasster Stichtag','erfasste Stichtage'):wealth.label;
  const modelNote=$('historyModelNote');
  modelNote.hidden=!modelHistorySelected;
  modelNote.textContent=modelHistorySelected?['Heutige Guthaben zum Nominalbetrag ohne Zinsentwicklung.',modelHistoryCached.reason].filter(Boolean).join(' '):'';
@@ -914,10 +917,12 @@ function renderHistory(){
  const missingCourses=missing.some(item=>/kurs|wechselkurs|bewertung fehlt/i.test(item.reason));
  const missingHoldings=missing.some(item=>!/kurs|wechselkurs|bewertung fehlt/i.test(item.reason));
  const differences=wealth.projection.reconciliation.filter(row=>row.status==='review');
+ const priceHint=model.positions.length>0&&(missingCourses||!samples.length);
+ const hintCount=Number(priceHint)+Number(missingHoldings)+differences.length;
+ $('coverageHintCount').textContent=' · '+countLabel(hintCount,'Hinweis','Hinweise');
  $('historyCoverageBody').innerHTML=
-  (wealth.basis==='observed'&&!modelHistorySelected?(historyChartStyle==='points'||samples.length<2?'<p>Das Diagramm zeigt gespeicherte Stichtage.</p>':'<p>Die gestrichelte Linie verbindet gespeicherte Stichtage. Dazwischen fehlen belegte Werte.</p>'):'')+
-  (model.positions.length&&(missingCourses||!samples.length)?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="btn outline" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen</a>':'')+
-  (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><button type="button" class="btn outline" data-action="history-positions">Bestände prüfen</button>':'')+
+  (priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':'')+
+  (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><a class="history-action-link" href="?page=positions" data-history-holdings>Bestände prüfen →</a>':'')+
   (differences.length?'<details class="advanced-apis"><summary>'+differences.length+' abweichende Stichtage</summary>'+
    differences.slice(-30).map(row=>'<p>'+esc(calendarDateLabel(row.date))+' · Gespeichert '+money(Number(row.observedEURExact))+' · Berechnet '+money(Number(row.reconstructedEURExact))+'</p>').join('')+
    '<a class="btn outline" href="?page=history#snapshotManager" data-history-references>Stichtage prüfen</a></details>':'')+
@@ -936,11 +941,12 @@ function renderHistory(){
  const reference=!modelHistorySelected&&wealth.basis==='observed'?capitalReferenceSeries(model,data):null,comparisonToggle=$('compareCapital');
  comparisonToggle.disabled=!reference||relative;
  if(!reference&&!modelHistorySelected)comparisonToggle.checked=false;
- $('capitalCompareHelp').textContent=relative?'Der Kapitalvergleich ist in der Euro-Ansicht verfügbar.':reference?'':'Startwert oder Geldflüsse fehlen für diesen Zeitraum.';
+ comparisonToggle.closest('label').hidden=!reference||relative;
+ $('capitalCompareHelp').hidden=Boolean(reference)||modelHistorySelected;
  $('historyChart').innerHTML=emptyHistory?'<div class="empty"><p>'+
   (model.positions.length?'Für den Verlauf fehlen historische Kurse oder Bestände.':'Lege zuerst eine Anlage an.')+
-  '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':relative?(gain.points.length>=2?drawInteractiveChart(gain.points,{money:pctText,esc,dateLabel,axisFormat:pctText,display:historyChartStyle,connectObservations:wealth.basis==='observed'&&!modelHistorySelected,disjoint:gain.points.some(p=>p.breakBefore)}):empty(gain.raw?'Für die prozentuale Wertänderung fehlt ein positiver Startwert.':gain.reason||'Zwei belegte Renditewerte erforderlich.')):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected);
- comparisonToggle.closest('.history-capital-comparison').hidden=relative||!$('historyChart').querySelector('.chart-plot');
+  '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':relative?(gain.points.length>=2?drawInteractiveChart(gain.points,{money:pctText,esc,dateLabel,axisDateLabel:calendarDateLabel,edgeDates:true,axisFormat:pctText,display:historyChartStyle,connectObservations:wealth.basis==='observed'&&!modelHistorySelected,disjoint:gain.points.some(p=>p.breakBefore)}):empty(gain.raw?'Für die prozentuale Wertänderung fehlt ein positiver Startwert.':gain.reason||'Zwei belegte Renditewerte erforderlich.')):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
+ comparisonToggle.closest('.history-capital-comparison').hidden=!$('historyChart').querySelector('.chart-plot')||(relative||!reference)&&$('capitalCompareHelp').hidden;
  attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
 function renderPositions(){
  positionActionsHome.hidden=!model.positions.length;
@@ -1006,15 +1012,17 @@ function renderPositions(){
  positionMatchingIds=visible.map(p=>p.id);renderPositionSelection();
  const list=visible.slice(0,positionLimit).map(p=>{
   const provider=model.providers.find(x=>x.id===p.providerId),account=model.accounts.find(a=>a.id===p.accountId),stale=oldProviderQuote(p),quality=priceQuality(p);
-  const quoteDate=p.quoteAsOf?dateLabel(p.quoteAsOf.slice(0,10)):null;
+  const quoteDate=p.quoteAsOf?calendarDateLabel(p.quoteAsOf.slice(0,10)):null;
   const source=p.quoteSource||((p.priceStatus&&/stichtag|abgeleit/i.test(p.priceStatus))?'Zuletzt gespeicherter Wert':'');
   // Quote date takes precedence: do not print an unrelated position-edit timestamp beside it.
-  const caption=[provider?.name||'Unbekannt',account?.name||'',source,quoteDate].filter(Boolean).map(esc).join(' · ');
+  const accountType={securities:'Depot',wallet:'Wallet',exchange:'Kryptobörse',savings:account?.cashTerms?.fixedTerm?'Festgeld':'Sparkonto',checking:'Girokonto'}[account?.type]||account?.name;
+  const regularClose=quality.state==='confirmed'&&['etf','stock','fund'].includes(p.kind)&&/\bEOD(?:HD)?\b|Schlusskurs/i.test(source);
+  const caption=[provider?.name||'Unbekannt',accountType,quoteDate].filter(Boolean).map(esc).join(' · ');
   const tags=(p.archived?'<span class="tag neutral">Archiviert · Bewertung unverändert</span>':'')+'<span class="tag asset-kind">'+esc(p.kind==='cash'&&account?.cashTerms?.fixedTerm===true?'Festgeld':TYPES[p.kind])+'</span>'+
    (p.symbol?'<span class="tag neutral">'+esc(p.symbol)+'</span>':'')+
    (p.valuationMode==='excluded'?'<span class="tag warn">Nicht doppelt summiert</span>':p.valuationMode==='liability'?'<span class="tag warn">Verbindlichkeit</span>':'')+
    (p.wallet?.enabled?'<span class="tag">Wallet verbunden</span>':p.managementSource==='transactions'?'<span class="tag neutral">Transaktionsbasiert</span>':'')+
-   (quality.state==='ignored'?'':'<span class="tag '+(quality.state==='confirmed'?'neutral':'warn')+'">'+esc(quality.label)+'</span>');
+   (quality.state==='ignored'||regularClose?'':'<span class="tag '+(quality.state==='confirmed'?'neutral':'warn')+'">'+esc(quality.label)+'</span>');
   const facts=[
    ['Bestand',exactQuantityLabel(p.quantityExact??p.quantity)],
    ['Kurs je Einheit',displayQuotePrice(p)===null?'Nicht verfügbar':exactQuantityLabel(p.priceExact??p.price)+' '+p.currency],

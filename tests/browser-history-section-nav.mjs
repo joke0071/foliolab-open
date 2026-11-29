@@ -47,8 +47,8 @@ for(const engine of (process.env.UI_ENGINES||'chromium').split(',')){
   await controlledStorageFixture(page,ready,read);
   const empty=await read();
   assert.equal(await page.locator('#sectionNav a').count(),4);
-  assert.equal(await page.locator('#historyCoverage').evaluate(node=>node.open),true);
-  await summary('historyCoverage').tap();
+  assert.equal(await page.locator('#historyCoverage').isVisible(),false);
+  assert.equal(await page.locator('#historyCoverage').evaluate(node=>node.open),false);
   assert.deepEqual(await read(),empty,'Empty portfolio record must stay untouched');
 
   await page.evaluate(async()=>{

@@ -53,6 +53,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await review.click();assert.ok(await p.locator('#qualityReviewHeading').isVisible());await review.click();
    const filter=await p.locator('#positionFilterPanel>summary').boundingBox(),actions=await p.locator('#addWizard').boundingBox();
    assert.ok(filter.x+filter.width<=actions.x&&Math.abs(filter.y-actions.y)<5,'shared toolbar at '+width);
+   const manage=await p.locator('#positionListHead button').boundingBox();
+   assert.ok(manage.x>=filter.x+filter.width-1&&manage.x+manage.width<=actions.x+1&&Math.abs(manage.y-filter.y)<5,'manage shares toolbar at '+width+' '+JSON.stringify({manage,filter,actions}));
    assert.equal(await p.locator('#positionListHead h3').count(),0);
    await fits('Positionen');
    await navigate('history');await section('historyDiagram');
@@ -62,6 +64,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(await p.locator('#performanceDetails #compareCapital').count(),0);
    const heights=await p.locator('#chartPeriods > button:visible,#chartPeriods > .period-more > summary:visible').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
    assert.ok(heights.length>=6&&heights.every(h=>Math.abs(h-heights[0])<1&&h>=48),JSON.stringify({width,heights}));
+   const firstPoint=await p.locator('#historyChart .chart-plot').evaluate(el=>JSON.parse(el.dataset.chartPoints)[0]);
+   assert.equal(firstPoint.x,0);
+   assert.match(await p.locator('#historyChart .chart-x-labels span').first().innerText(),/01\.01\.2025/);
+   assert.equal(await p.locator('#historyCoverage').evaluate(el=>el.open),false);
+   const max=await p.locator('#chartPeriods button[data-range=all]').evaluate(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el,'::before').top]);
+   assert.deepEqual(max,['rgba(0, 0, 0, 0)','8px']);
+   const setup=p.locator('#capitalCompareHelp');
+   assert.ok(await setup.isVisible());await setup.click();assert.equal(new URL(p.url()).hash,'#performanceDetails');
+   await section('historyDiagram');
    await fits('Verlauf');
    await section('performanceDetails');
    assert.match(await p.locator('#performanceInfo').innerText(),/IZF[\s\S]*TTWROR/);
