@@ -1,13 +1,13 @@
 # FolioLab Open · Konsolidierter Arbeitsplan
 
-Stand 29. November 2026 · **Nächster Schritt ist die Integration von #480, #481 und #482 in dieser Reihenfolge.** Produktentwicklung beginnt auf dem aktuellen `main`. Dieser Plan liegt auf `feature/flh05-import-foundation`.
+Stand 29. November 2026 · **#480 ist in `main`. Als Nächstes folgen die Abnahme von SW412, #481 und #482.** Produktentwicklung beginnt auf dem aktuellen `main`. Dieser Plan liegt auf `feature/flh05-import-foundation`.
 
 ## Laufende Integration · Kontofarben und AP01
 
 | PR | Änderung und Stand |
 | --- | --- |
-| [#480 / SW412](https://github.com/joke0071/foliolab-open/pull/480) | Speicherleiste in „Mehr“ und Marktklimafarben. Auf `62491ab3` läuft die [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46316771089). |
-| [#481 / SW420](https://github.com/joke0071/foliolab-open/pull/481) | Ausschließlich unter **Übersicht → Meine Konten und Depots** übernehmen die Positionskarten die Farbe ihres Kontokopfs und Anteilsrings. Flatex ist hellblau, Ledger hellgold. Auf `cbbfbcda` bestanden lokal 1.567 Tests und 150 Browseransichten einschließlich geöffneter Karten, Touch, Tastatur und Kontrast. Draft auf #480. |
+| [#480 / SW412](https://github.com/joke0071/foliolab-open/pull/480) | Speicherleiste in „Mehr“ und Marktklimafarben. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46316771089) grün. In `main` als `56e217b5`. Die [Release-Abnahme](https://github.com/joke0071/foliolab-open/actions/runs/46318566142) läuft. |
+| [#481 / SW420](https://github.com/joke0071/foliolab-open/pull/481) | Ausschließlich unter **Übersicht → Meine Konten und Depots** übernehmen die Positionskarten die Farbe ihres Kontokopfs und Anteilsrings. Flatex ist hellblau, Ledger hellgold. Auf `cbbfbcda` bestanden lokal 1.567 Tests und 150 Browseransichten einschließlich geöffneter Karten, Touch, Tastatur und Kontrast. Auf `main` umgestellt. Die [Integrations-CI](https://github.com/joke0071/foliolab-open/actions/runs/46318601133) läuft. |
 | [#482 / SW421](https://github.com/joke0071/foliolab-open/pull/482) | AP01 einschließlich AP02 ist auf `ace12895` lokal geprüft. 1.570 Node-Tests bestanden und die gemeldete CSV ließ sich auch nach Offline-Neustart zuordnen. Draft auf #481. |
 
 Nach der Live-Abnahme von AP01 folgt **AP03** zur Erkennung der CSV-Textkodierung. Der [Fortsetzungsprompt](FORTSETZUNGSPROMPT.md) enthält die Integrationsreihenfolge und die Abnahme.
