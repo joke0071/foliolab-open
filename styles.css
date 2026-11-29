@@ -3049,15 +3049,24 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 /* The empty journal reuses the list's CSV and manual actions. */
 .booking-short-label{display:none}
 .booking-start,.trade-summary{color:var(--ink);line-height:1.25}
-.booking-start{display:flex;align-items:center;flex-wrap:wrap;gap:clamp(4px,1vw,12px)}
-.booking-start-copy{flex:1 1 96px;min-width:0}
-.booking-receipts{display:block;width:clamp(36px,calc(32vw - 65px),104px);height:auto;pointer-events:none}
-.booking-start-actions{margin-inline-start:auto}
-@media(max-width:390px){.booking-receipts{opacity:.65}}
+#mobileHeader[data-section=bookings]:has(.booking-start){padding-block:22px}
+.booking-start{
+ display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+ column-gap:16px;row-gap:16px
+}
+.booking-start-copy{min-width:0}
+.booking-receipts{display:block;width:86px;height:64px;pointer-events:none}
+.booking-start-actions{grid-column:1/-1;justify-self:start;max-width:100%}
 .booking-start strong,.trade-title strong{display:block;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.booking-start strong{max-width:18ch;font-size:1.22rem;line-height:1.16}
-@media(max-width:359px){.booking-start strong{font-size:1rem}}
-.booking-start small,.trade-summary small{display:block;color:var(--muted);font-size:.78rem}
+.booking-start strong{font-size:1.22rem;line-height:1.2}
+.trade-summary small{display:block;color:var(--muted);font-size:.78rem}
+@media(max-width:720px){
+ #mobileHeader[data-section=bookings]:has(.booking-start){padding-block-start:calc(22px + env(safe-area-inset-top))}
+}
+@media(min-width:768px){
+ .booking-start{grid-template-columns:minmax(0,1fr) auto auto;column-gap:clamp(24px,3vw,48px)}
+ .booking-start-actions{grid-column:auto;justify-self:end}
+}
 #mobileContext .booking-start-actions .action-group{
  display:inline-flex;align-items:center;flex-wrap:nowrap;gap:2px;width:auto;
  margin:0;padding:3px;border-radius:999px;background:rgb(138 81 35 / 9%)

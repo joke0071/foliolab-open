@@ -33,8 +33,15 @@ const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
    if(book){
     const heading=await target.locator('.booking-start strong').boundingBox(),pill=await group.boundingBox();
     const cards=await target.locator('.booking-receipts').boundingBox();
-    assert.ok(heading.x+heading.width<=cards.x && cards.x+cards.width<=pill.x,'space for both receipts at '+width);
-    assert.ok(pill.y+pill.height>=heading.y && pill.y<=heading.y+heading.height,'header title and actions at '+width);
+    assert.ok(heading.x+heading.width+15<=cards.x && cards.width===86 && cards.height===64,'receipt space at '+width);
+    const header=await target.locator('#mobileHeader').boundingBox();
+    assert.ok(cards.y-header.y>=20 && header.y+header.height-Math.max(cards.y+cards.height,pill.y+pill.height)>=20,'vertical header padding at '+width);
+    if(mobile){
+     const gap=pill.y-Math.max(heading.y+heading.height,cards.y+cards.height);
+     assert.ok(gap>=14 && gap<=17 && Math.abs(pill.x-heading.x)<=1,'mobile action row at '+width);
+    }else{
+     assert.ok(cards.x+cards.width+23<=pill.x && pill.y<=heading.y+heading.height && pill.y+pill.height>=heading.y,'desktop action row at '+width);
+    }
     assert.equal(await group.locator('#openCSVImport svg').evaluate(svg=>getComputedStyle(svg).strokeWidth),'1.5px');
     assert.equal(await group.locator('#addBooking .booking-short-label').evaluate(label=>getComputedStyle(label).color),'rgb(255, 255, 255)');
     assert.match(await group.locator('#addBooking').evaluate(b=>getComputedStyle(b).backgroundImage),/linear-gradient/);
