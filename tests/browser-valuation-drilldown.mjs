@@ -22,14 +22,15 @@ try{
  await page.reload();
  const state=()=>page.evaluate(()=>({portfolio:localStorage.getItem('foliolab-open-v1'),settings:localStorage.getItem('foliolab-open-settings-v1')}));
  const before=await state();
- assert.equal((await page.locator('#dashboardReview').innerText()).trim(),'3 Positionen prüfen');
+ assert.equal(await page.locator('#dashboardReview').isVisible(),false);
  await page.locator('#mobileNav [data-page="positions"]').click();
  assert.equal(await page.locator('#positionQuoteDetails').isVisible(),false,'global technical quote panel removed from overview');
  await page.locator('#positionSearch').fill('keine solche Position');await page.locator('#positionSort').selectOption('name');await page.locator('#positionArchiveFilter').selectOption('archived');
  await page.locator('#mobileNav [data-page="dashboard"]').click();
  for(const width of [320,360,390,412,430,1440]){
   await page.setViewportSize({width,height:900});
-  const toggle=page.locator(width<=720?'#mobilePortfolioHead #dashboardReview':'#dashboardPage #dashboardReview');
+  await page.locator((width<=720?'#mobileNav [data-page=positions]':'#sidebarNav [data-page=dashboard]')).click();
+  const toggle=page.locator(width<=720?'[data-filter=__review]':'#dashboardReview');
   await toggle.waitFor({state:'visible'});
   assert.equal(await toggle.getAttribute('aria-expanded'),null);await toggle.focus();await page.keyboard.press('Enter');
   assert.ok(page.url().includes('page=positions'));

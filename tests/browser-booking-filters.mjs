@@ -22,19 +22,22 @@ const expectMatchingLists=async(filled=false)=>{
  if(filled){
   assert.equal(await page.locator('#bookingPanel #summaryMonth').inputValue(),'2026-10');
   assert.equal(await page.locator('#mobileHeader select').count(),0);
-  assert.match(await page.locator('.activity-types').innerText(),/Kauf\s*× 1/);
+  assert.match(await page.locator('.booking-activity').innerText(),/Diese Woche\s+1 Buchung/);
+  assert.equal(await page.locator('.booking-bin').count(),7);
+  assert.match(await page.locator('.booking-bins').getAttribute('aria-label'),/Di 20.10.2026: 1 Buchung/);
   assert.equal(await page.locator('#bookingList .list-frame').count(),1);
   await page.locator('#summaryMonth').selectOption('');
  }
  assert.equal(await page.locator('#bookingList .list-frame').count(),filled?2:0);
  if(filled){
-  assert.match(await page.locator('.activity-types').innerText(),/Verkauf\s*× 1/);
+  assert.match(await page.locator('.latest-booking').innerText(),/Synthetic Bank/);
   assert.match(await page.locator('.latest-booking').innerText(),/Kauf.*Synthetic Equity/);
   assert.deepEqual(await page.locator('#bookingList .list-section>h3').allTextContents(),['Oktober 2026','September 2026']);
   assert.deepEqual(await listFrame('#bookingList .list-frame'),frame,'groups share outline, radius, padding and width');
  }
 };
 try{
+ await page.clock.setFixedTime(new Date('2026-10-21T12:00:00Z'));
  await page.goto('http://127.0.0.1:4173/');
  await expectMatchingLists();
  assert.equal(await page.locator('#bookingsPage #addBooking').count(),1);
@@ -42,6 +45,10 @@ try{
  assert.equal(await page.locator('#bookingsPage .booking-onboarding button').count(),0);
  assert.equal(await page.locator('#bookingPanel .body-copy').count(),0);
  assert.match(await page.locator('#bookingList').innerText(),/Noch keine Buchungen erfasst/);
+ assert.equal(await page.locator('#mobileHeader').isVisible(),false);
+ const empty=await page.locator('.booking-onboarding').boundingBox();
+ const action=await page.locator('#openCSVImport').boundingBox();
+ assert.ok(empty.y+empty.height<=action.y+1);
  await page.evaluate(async()=>{
   const {blankModel,createProvider,createAccount,createPosition,persist}=await import('/src/model.js');
   const m=blankModel(),p=createProvider({name:'Synthetic Bank'});m.providers.push(p);
@@ -54,6 +61,18 @@ try{
   persist(m);
  });
  await page.reload();await expectMatchingLists(true);
+ for(const width of [320,390,720,1024]){
+  await page.setViewportSize({width,height:850});
+  await page.locator('.booking-bins').waitFor({state:'visible'});
+  assert.ok(await page.locator('.booking-activity').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ }
+ await page.setViewportSize({width:390,height:850});
+ await page.clock.setFixedTime(new Date('2026-11-01T12:00:00Z'));
+ await page.reload();
+ await page.locator('#mobileNav [data-page="bookings"]').click();
+ await page.locator('#summaryMonth').selectOption('');
+ assert.match(await page.locator('.booking-activity').innerText(),/Letzte 4 Wochen\s+1 Buchung/);
+ assert.equal(await page.locator('.booking-bin').count(),4);
  assert.equal(await page.locator('#bookingList .history-row').count(),2);
  await page.locator('#bookingFilterType').selectOption('buy');
  assert.equal(await page.locator('#bookingList .history-row').count(),1);

@@ -32,7 +32,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.match(await p.locator('#dashboardValueLabel').innerText(),/Bekannte Teilsumme/);assert.equal(await p.locator('#totalValue').innerText(),money(3));
    assert.match(await p.locator('#totalHint').innerText(),/Bekannte Teilsumme · 2 Positionen ohne Kurs/);assert.equal(await p.locator('#donutShare').innerText(),'Teilsumme');
    assert.match(await p.locator('#allocationLegend').innerText(),/2 Positionen ohne Kurs/);
-   assert.match(await p.locator('#totalHint').innerText(),/Bekannte Teilsumme · 2 Positionen ohne Kurs/);await p.locator('#dashboardReview').click();assert.ok(await p.locator('#qualityReviewPanel').isVisible());await p.locator('[data-action=close-quality-review]').click();
+   assert.match(await p.locator('#totalHint').innerText(),/Bekannte Teilsumme · 2 Positionen ohne Kurs/);if(width<=720)await nav('positions');await p.locator(width<=720?'[data-filter=__review]':'#dashboardReview').click();assert.ok(await p.locator('#qualityReviewPanel').isVisible());await p.locator('[data-action=close-quality-review]').click();await nav('dashboard');
    await p.locator('[data-provider-id="p"]>summary').click();
    for(const id of ['missing-etf','missing-crypto','zero-holding','sourced-zero','positive'])assert.equal(await p.locator('[data-position-id="'+id+'"] .provider-holding-right strong').innerText(),id.startsWith('missing-')?'Nicht bewertet':money(id==='positive'?3:0));
    assert.match(await p.locator('.aggregate-provider-note').innerText(),/Bekannte Teilsumme · 2 Positionen ohne Kurs/);assert.match(await p.locator('.aggregate-account-note').innerText(),/2 Positionen ohne Kurs/);
