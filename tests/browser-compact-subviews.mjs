@@ -95,6 +95,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await fits('Leere Buchungen');
    await section('internalTransfers');assert.ok(await p.locator('#bookingTransferAction').isDisabled());await fits('Transfers');
    await section('bookingIncomeDetails');
+   assert.equal(await p.locator('#bookingIncomeDetails').evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
+   assert.equal(await p.locator('#bookingIncome').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
    assert.ok(await startCard.isHidden());
    assert.equal(await p.locator('[data-action="reset-income-filters"]').count(),0);
    const filters=await p.locator('.income-filters select').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));
@@ -105,13 +107,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.match(await p.locator('.income-totals').innerText(),/0,00\s+€/);
    await fits('Erträge');
    await navigate('more');await section('moreAccounts');
-   assert.deepEqual(await tabs(),['Konten','Daten','Quellen']);
-   assert.equal(await p.locator('#sectionNav a > svg[aria-hidden=true]').count(),3);
+   assert.deepEqual(await tabs(),['Konten','Daten','Quellen','Datenschutz']);
+   assert.equal(await p.locator('#sectionNav a > svg[aria-hidden=true]').count(),4);
    assert.ok(await p.locator('#morePage details > summary').evaluateAll(rows=>rows.every(row=>row.querySelector(':scope > .settings-glyph svg[aria-hidden=true]'))),'each menu row has a decorative icon');
    await p.locator('#mobileHeader [data-summary-route=moreSources]').click();
    assert.equal(new URL(p.url()).hash,'#moreSources');
    await section('moreData');
-   for(const id of ['googleDriveBackupSetup','localDataSafetyHelp']){
+   for(const id of ['googleDriveBackupSetup','backupPasswordSetup']){
     const row=p.locator('#'+id+' > summary');await row.focus();await p.keyboard.press('Enter');
     assert.equal(new URL(p.url()).hash,'#'+id);
     await p.locator('#sectionParent').click();assert.equal(new URL(p.url()).hash,'#moreData');
@@ -119,7 +121,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    }
    await section('moreAccounts');
    assert.ok(await p.locator('#accountSetupIntro').isHidden());assert.match(await p.locator('#headBackup').innerText(),/Backup/);
-   await p.locator('#morePrivacyFooter a').click();assert.ok(await p.getByRole('heading',{name:'Lokale Daten'}).isVisible());
+   await section('morePrivacy');assert.ok(await p.getByRole('heading',{name:'Lokale Daten und Backups'}).isVisible());
+   await fits('Datenschutz');
+   await section('moreSources');
+   assert.equal(await p.locator('#marketSettings').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+   assert.equal(await p.locator('#dataSourcesPanel').evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
+   const hintGap=await p.locator('#autoRefreshHelp').evaluate(el=>el.getBoundingClientRect().top-document.getElementById('autoRefresh').getBoundingClientRect().bottom);
+   assert.ok(hintGap>=0&&hintGap<=8,'interval explanation gap '+hintGap);
    await section('moreAccounts');
    if(width<=720){
     const actions=p.locator('#mobileHeader .mobile-status-actions');

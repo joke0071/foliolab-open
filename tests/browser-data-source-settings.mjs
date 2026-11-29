@@ -8,21 +8,26 @@ page.on('dialog',dialog=>dialog.accept());
 try{
  await page.goto('http://127.0.0.1:4173/');
  await page.locator('#mobileNav [data-page="more"]').click();await page.locator('[data-section="moreSources"]').click();
- for(const id of ['marketSettings','publicSearchSetup','blockchainSettings','dataPrivacyNotes']){
+ for(const id of ['marketSettings','publicSearchSetup','blockchainSettings']){
   assert.equal(await page.locator('#'+id).evaluate(el=>el.open),id==='publicSearchSetup',id+' default visibility');
  }
  assert.equal(await page.locator('#autoRefresh').isVisible(),true);
  assert.equal(await page.getByText('Powered by Binplorer').count(),0);
  const ownership=await page.locator('[name="binplorerKey"]').evaluate(el=>el.form?.id);
  assert.equal(ownership,'apiSettings','External BNB key must belong to the shared settings form');
- assert.equal(await page.getByText('Datenschutz & Hinweise',{exact:true}).filter({visible:true}).count(),1);
- await page.locator('#morePrivacyFooter a').click();
- assert.ok(await page.getByRole('heading',{name:'Lokale Daten'}).isVisible());
- assert.equal(await page.locator('#dataPrivacyNotes .more-privacy-notes section').count(),3,'Privacy guidance uses three short, readable sections');
- assert.equal(await page.locator('#legacyQuoteAudit').isVisible(),false,'No everyday precision card without concrete discrepancies');
- assert.ok((await page.locator('#dataPrivacyNotes').innerText()).includes('verschlüsselte Vollbackups'));
- assert.doesNotMatch(await page.locator('#dataPrivacyNotes').innerText(),/Backups enthalten keine API-Schlüssel/);
- await page.locator('#sectionParent').click();
+ const privacy=page.locator('[data-section=morePrivacy]');
+ await privacy.click();
+ assert.ok(await page.getByRole('heading',{name:'Lokale Daten und Backups'}).isVisible());
+ const notes=page.locator('.more-privacy-notes');
+ assert.equal(await notes.locator('section').count(),3);
+ assert.match(await notes.innerText(),/verschlüsseltes Vollbackup/);
+ assert.match(await notes.innerText(),/Safari/);
+ assert.equal(await page.locator('#legacyQuoteAudit').isVisible(),false);
+ for(const legacy of ['localDataSafetyHelp','dataPrivacyNotes']){
+  await page.goto('http://127.0.0.1:4173/?page=more#'+legacy);
+  await notes.waitFor();assert.equal(await privacy.getAttribute('aria-current'),'page');
+ }
+ await page.locator('[data-section="moreSources"]').click();
  for(const id of ['marketSettings','publicSearchSetup','blockchainSettings']){
   await page.locator('#'+id).evaluate(el=>{for(let p=el;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;});
  }
