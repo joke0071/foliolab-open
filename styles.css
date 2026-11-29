@@ -2985,7 +2985,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 
 #historyPage #chartPeriods.history-chart-period>button,
 #historyPage #chartPeriods.history-chart-period>.period-more>summary{
- box-sizing:border-box;min-height:44px;height:max(44px,2.4em);padding-block:0;align-content:center;line-height:1.2
+ box-sizing:border-box;min-height:48px;height:max(48px,2.4em);padding-block:0;align-content:center;line-height:1.2
 }
 .history-capital-comparison{margin-block:8px 12px}
 .history-capital-comparison label{min-height:44px;align-items:center}

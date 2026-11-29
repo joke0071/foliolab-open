@@ -40,7 +40,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(await p.locator('#historyChart + .history-capital-comparison input').count(),1);
    assert.equal(await p.locator('#performanceDetails #compareCapital').count(),0);
    const heights=await p.locator('#chartPeriods > button:visible,#chartPeriods > .period-more > summary:visible').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
-   assert.ok(heights.length>=6&&heights.every(h=>Math.abs(h-heights[0])<1&&h>=44),JSON.stringify({width,heights}));
+   assert.ok(heights.length>=6&&heights.every(h=>Math.abs(h-heights[0])<1&&h>=48),JSON.stringify({width,heights}));
    await fits('Verlauf');
    await section('performanceDetails');
    assert.match(await p.locator('#performanceInfo').innerText(),/IZF[\s\S]*TTWROR/);
