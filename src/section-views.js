@@ -45,7 +45,7 @@ export function createSectionViews({nav,title,description}){
    back.href='?page='+page+'#'+parentId;
    back.textContent='‹ '+(parent?.dataset.viewTitle||label);
   }
-  title.textContent=detail?target.dataset.viewTitle:label||parentTitle;
+  title.textContent=detail?target.dataset.viewTitle:selected==='historyDiagram'?parentTitle:label||parentTitle;
   title.classList.toggle('visually-hidden',Boolean(items&&!detail));
   description.textContent=parentDescription;
   description.hidden=Boolean(items);

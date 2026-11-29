@@ -60,7 +60,7 @@ export async function ui300BrowserContract({p,nav,record,scan,engine,scans}){
   const sources=p.locator('[data-section="moreSources"]');
   await sources.click();
   assert.equal(await sources.getAttribute('aria-current'),'page');
-  assert.equal(await sources.innerText(),'Datenquellen und Aktualisierungen');
+  assert.equal(await sources.innerText(),'Quellen');
   assert.equal(await p.locator('#dataSourcesPanel>.compact-panel-head').isVisible(),false);
   await scan('UI300 compact settings '+width);await p.screenshot({path:`${out}/${engine}-settings-${width}.png`,fullPage:true});await nav('dashboard');
   await scan('UI300 compact dashboard/navigation '+width);scans.push({page:'UI300',width,height:800});

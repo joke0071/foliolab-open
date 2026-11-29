@@ -1,4 +1,3 @@
-import {money} from './model.js';
 import {cosmosRewardProof,cosmosRewardPreview,cosmosRewardWallet} from './cosmos-reward-evidence.js';
 import {parseLinkEvidence,partialLinkHistory,linkWallet} from './link-explorer-evidence.js';
 import {setLoading} from './loading-ui.js';
@@ -16,7 +15,7 @@ import {acceptHistory,checkpointHistory,clearHistoryCheckpoint,historyPreview,in
 import {historyDays,rawQuantity} from './wallet-history-days.js';
 import {replayWalletHistory} from './wallet-history-core.js';
 import {CHART_PERIODS,chartPeriodDays} from './chart-periods.js';
-import {escapeHTML as esc} from './model.js';
+import {escapeHTML as esc,money} from './model.js';
 const cache=new Map(); // raw provider pages only; not portfolio state or backups
 const supported=p=>cosmosRewardWallet(p)||p.wallet?.enabled&&(['btc','btc-hd','sol','spl'].includes(p.wallet.chain)||['evm','erc20'].includes(p.wallet.chain)&&Number(p.wallet.chainId||1)===1);
 const link=(chain,id)=>chain==='btc'?'https://blockstream.info/tx/'+encodeURIComponent(id):chain==='eth'?'https://etherscan.io/tx/'+encodeURIComponent(id):'https://solscan.io/tx/'+encodeURIComponent(id);
