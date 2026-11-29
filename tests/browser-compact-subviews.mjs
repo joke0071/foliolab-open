@@ -106,13 +106,28 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await fits('Erträge');
    await navigate('more');await section('moreAccounts');
    assert.deepEqual(await tabs(),['Konten','Daten','Quellen']);
+   assert.equal(await p.locator('#sectionNav a > svg[aria-hidden=true]').count(),3);
+   assert.ok(await p.locator('#morePage details > summary').evaluateAll(rows=>rows.every(row=>row.querySelector(':scope > .settings-glyph svg[aria-hidden=true]'))),'each menu row has a decorative icon');
+   await p.locator('#mobileHeader [data-summary-route=moreSources]').click();
+   assert.equal(new URL(p.url()).hash,'#moreSources');
+   await section('moreData');
+   for(const id of ['googleDriveBackupSetup','localDataSafetyHelp']){
+    const row=p.locator('#'+id+' > summary');await row.focus();await p.keyboard.press('Enter');
+    assert.equal(new URL(p.url()).hash,'#'+id);
+    await p.locator('#sectionParent').click();assert.equal(new URL(p.url()).hash,'#moreData');
+    assert.ok(await row.evaluate(el=>el===document.activeElement));
+   }
+   await section('moreAccounts');
    assert.ok(await p.locator('#accountSetupIntro').isHidden());assert.match(await p.locator('#headBackup').innerText(),/Backup/);
    await p.locator('#morePrivacyFooter a').click();assert.ok(await p.getByRole('heading',{name:'Lokale Daten'}).isVisible());
    await section('moreAccounts');
-   const header=p.locator('#moreHeaderSummary');
-   assert.match(await header.innerText(),/1 Anbieter · Lokal gespeichert · 1\/4 Quellen/);
-   const singleLine=await header.locator('span').evaluateAll(ns=>ns.every(n=>n.getBoundingClientRect().top===ns[0].getBoundingClientRect().top));
-   assert.ok(singleLine,'one status line at '+width);
+   if(width<=720){
+    const actions=p.locator('#mobileHeader .mobile-status-actions');
+    assert.match(await actions.innerText(),/1 Anbieter/);assert.match(await actions.innerText(),/Gespeichert/);
+    assert.match(await actions.innerText(),/Quellen 1\/4/);
+    const box=await actions.boundingBox(),nav=await p.locator('#mobileNav').boundingBox();
+    assert.ok(box.y+box.height<=nav.y+1,'status actions above navigation');
+   }else assert.match(await p.locator('#moreHeaderSummary').innerText(),/1 Anbieter · Lokal gespeichert · 1\/4 Quellen/);
    const provider=p.locator('[data-provider-settings="synthetic"]');
    const arrowRight=await provider.locator(':scope > summary').evaluate(el=>{
     const bounds=el.getBoundingClientRect(),arrow=getComputedStyle(el,'::after');
@@ -138,7 +153,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await fits('Backup-Passwort');
    await section('moreSources');
    await p.waitForFunction(()=>document.querySelector('#backupPassword')===null);
-   assert.equal(await p.locator('#marketQuoteEvidence').evaluate(el=>el.open),false);
+   assert.equal(await p.locator('#dataSourcesPanel > .body-copy').count(),0);
+   const quotes=p.locator('#marketQuoteEvidence');
+   assert.equal(await quotes.evaluate(el=>el.open),false);
+   assert.deepEqual(await quotes.evaluate(el=>[getComputedStyle(el).borderTopWidth,getComputedStyle(el).borderBottomWidth]),['1px','0px']);
+   assert.equal(await p.locator('#dataSourcesPanel').evaluate(el=>getComputedStyle(el).borderBottomWidth),'1px');
    await p.locator('#marketQuoteEvidence > summary').click();
    assert.match(await p.locator('#marketQuoteEvidence').innerText(),/27\.11\.2026/);
    await p.locator('#marketQuoteEvidence > summary').click();

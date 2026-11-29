@@ -27,12 +27,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     if(name==='positions')for(let i=0;i<count;i++){const p=position('p'+i);if(i%2)p.archived=true;m.positions.push(p);}
     else{m.positions.push(position('cash'));for(let i=0;i<count;i++){const date=new Date(Date.UTC(2020,0,i+1)).toISOString().slice(0,10);if(name==='bookings')executeTransaction(m,{id:'b'+i,positionId:'cash',date,type:'deposit',quantity:1,unitPrice:1,notes:'SYNTHETIC parity '+i});else{snapshot(m,date,'SYNTHETIC parity '+i,{manualTotalEUR:String(100+i)});m.snapshots.find(s=>s.date===date).id='r'+i;}}const ids=(name==='bookings'?m.bookings:m.snapshots).filter((_,i)=>i%2).map(x=>x.id);if(ids.length)m=name==='bookings'?prepareBookingArchive(m,{ids,archived:true},{expectedModel:JSON.stringify(m),confirmed:true}).candidate:prepareReferenceArchive(m,{ids,archived:true},{expectedModel:JSON.stringify(m),confirmed:true});}
     const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();
-   },{name:category.name,count});await page.reload();await ready();await page.locator('#mobileNav [data-page="'+category.page+'"]:visible,#sidebarNav [data-page="'+category.page+'"]:visible').click();if(category.name==='positions')await openPositionFilters(page);if(category.name==='references')await page.locator('[data-section="snapshotManager"]').click();});
+   },{name:category.name,count});await page.reload();await ready();await page.locator('#mobileNav [data-page="'+category.page+'"]:visible,#sidebarNav [data-page="'+category.page+'"]:visible').click();if(category.name==='positions'&&count>0)await openPositionFilters(page);if(category.name==='references')await page.locator('[data-section="snapshotManager"]').click();});
    if(category.name==='bookings'&&await page.locator('#summaryMonth').isVisible())await page.locator('#summaryMonth').selectOption('');
    const before=await record(),list=page.locator(category.list);
-   if(category.name==='bookings'&&count===0){
-    for(const selector of ['#bookingSearch','#summaryMonth','#bookingFilterType',category.view])assert.equal(await page.locator(selector).isVisible(),false,'empty ledger hides unused booking filters');
-    assert.equal(await list.locator(category.row).count(),0,'empty ledger has no booking rows');
+   if(count===0&&category.name!=='references'){
+    const filters=category.name==='positions'?['#positionFilters','#positionFilterPanel','#refreshAll']:['#bookingSearch','#summaryMonth','#bookingFilterType'];
+    for(const selector of [...filters,category.view])assert.equal(await page.locator(selector).isVisible(),false,'empty list hides unused controls');
+    assert.equal(await list.locator(category.row).count(),0,'empty list has no rows');
     assert.equal(await list.locator(category.edit).count(),0,'empty ledger has no edit actions');
     assert.deepEqual(await record(),before,'empty ledger presentation preserves exact record/settings/revision');
     continue;

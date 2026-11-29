@@ -8,6 +8,7 @@ const context=await legacyContext(browser,{viewport:{width:390,height:820},hasTo
 const page=await context.newPage();let requests=0;
 const base=process.env.UI_BASE||'http://127.0.0.1:4173';
 const market=page.locator('[data-overview-mode=market]'),depot=page.locator('[data-overview-mode=depot]');
+const wordmark=page.locator('.overview-wordmark');
 const cells=page.locator('.market-cell'),sheet=page.locator('#marketSheet');
 const now=Date.now(),at=new Date(now).toISOString();
 let failBtc=false;
@@ -26,12 +27,22 @@ await page.route('**/api/market',route=>{
 try{
  await page.goto(base);await depot.waitFor();assert.equal(requests,0);
  assert.ok(!(await page.evaluate(()=>indexedDB.databases())).some(db=>db.name==='foliolab-market'));
- await page.locator('[data-allocation-unit=percent]').tap();assert.equal(requests,0);
+ assert.equal(await page.locator('.allocation-units').isVisible(),false);
+ await page.evaluate(async()=>{
+  const {blankModel,createProvider,createAccount,createPosition,persist}=await import('/src/model.js');
+  const m=blankModel(),provider=createProvider({name:'Testanbieter'});m.providers.push(provider);
+  const account=createAccount({providerId:provider.id,name:'Testkonto'},m);m.accounts.push(account);
+  m.positions.push(createPosition({providerId:provider.id,accountId:account.id,name:'Testguthaben',kind:'cash',quantity:5,price:1},m));
+  persist(m);
+ });
+ await page.reload();await page.locator('[data-allocation-unit=percent]').tap();assert.equal(requests,0);
  for(const width of [320,390,430]){
   await page.setViewportSize({width,height:820});
   const modes=await page.locator('#overviewMode').boundingBox(),units=await page.locator('.allocation-units').boundingBox();
   assert.ok(Math.abs(modes.x-units.x)<1&&units.y>=modes.y+modes.height&&units.y-modes.y-modes.height<=4);
-  await market.tap();await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
+  const logo=await wordmark.boundingBox();
+  assert.ok(logo && logo.x+logo.width<=modes.x && logo.y<=modes.y+modes.height);
+  await market.tap();assert.ok(await page.locator('#marketTitle .overview-wordmark').isVisible());await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
   assert.equal(await cells.count(),7);assert.equal(await page.locator('.allocation-units').isVisible(),false);
   const dimensions=await cells.evaluateAll(nodes=>nodes.map(el=>{
    const r=el.getBoundingClientRect(),n=el.querySelector('b');
@@ -42,11 +53,11 @@ try{
   const rails=await cells.locator('.market-rail').evaluateAll(ns=>ns.map(n=>n.getBoundingClientRect().top));
   assert.ok(rails.every(y=>Math.abs(y-rails[0])<1),'aligned even without bounds');
   assert.equal(await page.locator('#marketGrid').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
-  assert.equal(await page.locator('#marketAttribution').innerText(),'Quelle: Alternative.me');
-  assert.equal(await page.locator('#marketAttribution a').count(),0);
-  assert.equal(await page.locator('#marketInfo').isVisible(),false);
-  await page.locator('#marketInfoToggle').tap();assert.ok(await page.locator('#marketInfo').isVisible());assert.match(await page.locator('#marketFailures').innerText(),/FRED DFF · HTTP 503/);
+  assert.equal(await page.locator('#marketPanel').getByText('Alternative.me',{exact:false}).count(),0);
+  await page.locator('#marketInfoToggle').tap();assert.match(await page.locator('#marketInfo').innerText(),/Punkt.*Tief und Hoch/);
   await page.locator('#marketInfoToggle').tap();assert.equal(await page.locator('#marketInfo').isVisible(),false);
+  await cells.nth(2).tap();assert.match(await sheet.innerText(),/FRED DFF · HTTP 503/);
+  await cells.nth(2).tap();
   await cells.last().tap();assert.ok(await sheet.getByRole('link',{name:/Alternative.me/}).isVisible());
   await cells.last().tap();
   await cells.first().tap();
@@ -80,7 +91,11 @@ try{
  await market.tap();await page.waitForFunction(()=>document.getElementById('marketStatus').textContent.includes('BTC'));
  assert.equal(await cells.nth(5).locator('b').textContent(),'104,3k');assert.equal(requests,2);
  await context.setOffline(true);await depot.tap();await market.tap();
- assert.equal(await cells.nth(5).locator('b').textContent(),'104,3k');await page.locator('#marketInfoToggle').tap();assert.match(await page.locator('#marketStatus').innerText(),/Offline/);assert.equal(requests,2);
- await page.locator('#mobileNav [data-page=history]').tap();assert.equal(await market.isVisible(),false);
+ assert.equal(await cells.nth(5).locator('b').textContent(),'104,3k');assert.match(await page.locator('#marketStatus').innerText(),/Offline/);assert.equal(requests,2);
+ for(const tab of ['history','positions','bookings','more']){
+  await page.locator('#mobileNav [data-page='+tab+']').tap();
+  assert.equal(await market.isVisible(),false);assert.equal(await wordmark.isVisible(),false);
+ }
+ await page.locator('#mobileNav [data-page=dashboard]').tap();assert.ok(await wordmark.isVisible());
  console.log('Market header 320/390/430 · seven targets, no clipping, units, detail touch, no cold requests, IndexedDB and partial/offline fallback PASS');
 }finally{await browser.close();}

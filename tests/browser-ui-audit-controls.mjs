@@ -62,11 +62,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       }
      }
      if(page==='positions'){
-      await geometry('#positionsPage .action-group .responsive-action,#positionsPage .filter-list .filter');
+      await geometry(filled?'#positionsPage .action-group .responsive-action,#positionsPage .filter-list .filter':'.position-start-pill button:visible');
       if(!filled){
-       const blank=p.locator('#positionList>.empty');
+       const blank=p.locator('#positionList>.portfolio-start-card');
        assert.equal(await blank.count(),1,'Empty positions remain a single informational state');
-       assert.ok(await blank.evaluate(el=>parseFloat(getComputedStyle(el).paddingTop)<=20),'Scoped empty positions must not waste vertical space');
+       assert.ok(await blank.getByRole('button',{name:'Backup importieren'}).isVisible());
       }
      }
      if(page==='bookings'){

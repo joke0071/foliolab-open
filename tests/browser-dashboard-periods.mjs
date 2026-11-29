@@ -65,6 +65,8 @@ try{
   assert.match(await page.locator('#historyValueChange').innerText(),/25,00/);
   assert.match(await page.locator('#historyNetFlow').innerText(),/Wertänderung \(Geldflüsse offen\)/);
   assert.match(await page.locator('#historyRange').innerText(),/Tief.*Hoch/s);
+  const stable=await page.locator('#historyValueLabel,#historyValueAmount,#historyGainLabel,#historyNetFlow,#historyRange').allTextContents();
+  const navTop=(await page.locator('#mobileNav').boundingBox()).y;
   for(const unit of ['eur','percent']){
    await page.locator('[data-history-unit='+unit+']').tap();
    assert.ok(await page.locator('#historyValueMetric').evaluate(card=>{
@@ -77,9 +79,9 @@ try{
     const r=document.createRange();r.selectNodeContents(el);return new Set([...r.getClientRects()].map(box=>Math.round(box.y))).size===1;
    }),'main value fits on one line at '+width+' '+unit);
   }
-  assert.equal(await page.locator('#historyGainLabel').innerText(),'Seit 01.10.2026');
-  assert.match(await page.locator('#historyRange').innerText(),/unter Periodenhoch/);
-  assert.match(await page.locator('#historyValueAmount').innerText(),/33,33/);
+  assert.deepEqual(await page.locator('#historyValueLabel,#historyValueAmount,#historyGainLabel,#historyNetFlow,#historyRange').allTextContents(),stable);
+  assert.ok(Math.abs((await page.locator('#mobileNav').boundingBox()).y-navTop)<=1);
+  assert.match(await page.locator('#historyValueChange').innerText(),/-33,33\s*%/);
   assert.equal(await page.locator('#historyChart .chart-plot').count(),1);
   assert.equal(await page.locator('#compareCapital').isVisible(),false);
   const trigger=page.locator('#historyInfoToggle'),popover=page.locator('#historyCardInfo');
@@ -89,7 +91,7 @@ try{
   await trigger.tap();assert.equal(await popover.isVisible(),false);
   await trigger.tap();await page.locator('#historyValueAmount').tap();assert.equal(await popover.isVisible(),false);
   await page.locator('[data-range=all]').click();
-  assert.equal(await page.locator('#historySecondary').isVisible(),false);
+  assert.ok(await page.locator('#historySecondary').isVisible());
   await page.locator('[data-range=week]').click();
  }
  console.log('Returns navigation across 320–1440px PASS');

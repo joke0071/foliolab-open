@@ -194,7 +194,10 @@ function placePortfolioMetrics(){
 }
 const bookingActions=$('openCSVImport').parentElement;
 const bookingActionsHome=bookingActions.parentElement;
+const positionActions=$('addWizard').parentElement;
+const positionActionsHome=positionActions.parentElement;
 function placeListSummary(){
+ if(page!=='positions'&&positionActions.parentElement!==positionActionsHome)positionActionsHome.append(positionActions);
  if(page!=='bookings'&&bookingActions.parentElement!==bookingActionsHome)bookingActionsHome.append(bookingActions);
  const context=$('mobileContext'),list=!phoneLayout.matches&&['positions','bookings'].includes(page);
  const parent=list?$('mainContent'):$('mobilePortfolioHead');
@@ -219,7 +222,11 @@ document.addEventListener('click',event=>{
  if(!event.target.closest('#mobileHeader,#mobileContext,#overviewModes,.mobile-status-actions,.dashboard-metrics'))return;
  const button=event.target.closest('button');if(!button)return;
  const {allocationUnit:unit,kind,flow,summaryRoute}=button.dataset;
- if(summaryRoute){go('more',{section:'#'+summaryRoute});$('pageTitle').focus({preventScroll:true});return;}
+ if(summaryRoute){
+  go('more',{section:'#'+summaryRoute});
+  const destination=$('sectionNav').querySelector('[aria-current="page"]')||$('pageTitle');
+  destination.focus({preventScroll:true});return;
+ }
  if(unit){allocationUnit=unit;renderAllocationHead(allocationBreakdown(model,valueEUR,TYPES),aggregateValuePresentation(model.positions,totalEUR(model),money));}
  else if(kind){positionKind=positionKind===kind?'':kind;qualityReviewOpen=false;positionLimit=100;renderPositions();}
  else if(flow){externalType=externalType===flow?'':flow;$('bookingFilterType').value='';bookingLimit=100;go('bookings',{section:'#bookingPanel'});}
@@ -246,7 +253,7 @@ function showRoute({focus=false}={}){
  $('mobileHeader').dataset.section=page;
  const id=sectionHash(page).slice(1);
  sectionViews.show(page,id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'');
- if(id==='historyCoverage'){
+ if(id==='historyCoverage'&&model.positions.length){
   const summary=$('historyCoverage').querySelector('summary');
   summary.scrollIntoView({block:'start'});
   if(focus)summary.focus({preventScroll:true});
@@ -274,7 +281,13 @@ $('sectionNav').addEventListener('keydown',event=>{
 function followSectionLink(event){
  const link=event.target.closest('a[href]');
  if(!link||event.ctrlKey||event.shiftKey||event.metaKey||event.altKey||event.button!==0)return;
- event.preventDefault();enterSection($(link.hash.slice(1)));
+ event.preventDefault();
+ const returnId=page==='more'&&link===$('sectionParent')?location.hash.slice(1):'';
+ enterSection($(link.hash.slice(1)));
+ if(returnId){
+  const entry=returnId==='dataPrivacyNotes'?$('morePrivacyFooter').querySelector('a'):$(returnId)?.querySelector(':scope > summary');
+  entry?.focus();
+ }
 }
 $('sectionNav').addEventListener('click',followSectionLink);
 $('sectionParent').addEventListener('click',followSectionLink);
@@ -427,6 +440,7 @@ function summaryButton(attribute,value,label,active){
 }
 function renderAllocationHead(alloc,aggregate){
  const slices=alloc.slices;
+ $('overviewModes').querySelector('.allocation-units').hidden=!slices.length||aggregate.value===money(0)||aggregate.value===money(-0);
  for(const button of $('overviewModes').querySelectorAll('[data-allocation-unit]'))button.setAttribute('aria-pressed',String(button.dataset.allocationUnit===allocationUnit));
  $('allocationHead').innerHTML='<div class="summary-bar" aria-hidden="true">'+slices.map(()=>'<i></i>').join('')+'</div>'+
   '<div class="summary-classes">'+slices.map(s=>'<span><small><i></i>'+esc(s.name)+'</small><b>'+esc(allocationUnit==='eur'?money(s.value):formatAllocationShare(s.percent))+'</b></span>').join('')+'</div>'+
@@ -440,12 +454,27 @@ function renderAllocationHead(alloc,aggregate){
  });
 }
 function renderPositionHead(scope,review){
+ const context=$('mobileContext');
+ if(!model.positions.length){
+  if(positionActions.parentElement.closest('.position-start-pill'))return;
+  context.innerHTML='<div class="booking-start position-start"><div><small>Positionen</small><strong>Erste Anlage hinzufügen</strong></div><div class="position-start-pill"></div></div>';
+  context.querySelector('.position-start-pill').append(positionActions);
+  return;
+ }
+ if(positionActions.parentElement!==positionActionsHome)positionActionsHome.append(positionActions);
  const counts=new Map();
  for(const p of scope)counts.set(p.kind,(counts.get(p.kind)||0)+1);
- $('mobileContext').innerHTML='<div class="summary-line"><strong>'+countLabel(scope.length,'Position','Positionen')+'</strong><small>'+model.providers.length+' Anbieter</small>'+
-  '<button type="button" class="summary-review" data-filter="__review" data-action="toggle-quality-review" aria-controls="qualityReviewPanel" aria-pressed="'+qualityReviewOpen+'">'+(review.length?'⚠ '+review.length+' prüfen':'Prüfbereich')+'</button>'+'</div>'+
-  '<div class="summary-chips" role="group" aria-label="Anlageklasse filtern">'+Object.entries(TYPES).filter(([key])=>counts.has(key)).map(([key,label])=>summaryButton('data-kind',key,'<i></i>'+counts.get(key)+' '+esc(label),positionKind===key)).join('')+'</div>';
- for(const button of $('mobileContext').querySelectorAll('[data-kind]'))button.querySelector('i').style.backgroundColor=colors[button.dataset.kind];
+ const classes=Object.entries(TYPES).filter(([kind])=>counts.has(kind));
+ const bar=classes.length?'<div class="position-count-bar" aria-hidden="true">'+classes.map(()=>'<i></i>').join('')+'</div>':'';
+ context.innerHTML='<div class="summary-line"><strong>'+countLabel(scope.length,'Position','Positionen')+'</strong><small>'+model.providers.length+' Anbieter</small>'+
+  '<button type="button" class="summary-review" data-filter="__review" data-action="toggle-quality-review" aria-controls="qualityReviewPanel" aria-pressed="'+qualityReviewOpen+'">'+(review.length?'⚠ '+review.length+' prüfen':'Prüfbereich')+'</button></div>'+bar+
+  '<div class="summary-chips" role="group" aria-label="Anzahl nach Anlageklasse · Klasse filtern">'+classes.map(([kind,label])=>summaryButton('data-kind',kind,'<i></i>'+counts.get(kind)+' '+esc(label),positionKind===kind)).join('')+'</div>';
+ const segments=context.querySelectorAll('.position-count-bar i');
+ for(const [index,button] of context.querySelectorAll('[data-kind]').entries()){
+  const kind=button.dataset.kind;
+  segments[index].style.flexGrow=String(counts.get(kind));
+  segments[index].style.backgroundColor=button.querySelector('i').style.backgroundColor=colors[kind];
+ }
 }
 function bookingActivityMarkup(rows){
  const {daily,bins,total}=bookingActivity(rows,localToday());
@@ -630,7 +659,7 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   const overviewWealth=wealthBasis==='auto'?wealth:historicalWealthView(model,'auto');
   renderPeriodChange(overviewWealth,overviewWealth.samples);
   $('miniChart').setAttribute('aria-label',overviewWealth.label);
-  $('miniChart').innerHTML=drawChart(overviewWealth.samples,null,'auto',[],overviewWealth.basis==='observed');
+  $('miniChart').innerHTML=!model.positions.length&&!overviewWealth.samples.length?empty('Sobald deine erste Anlage erfasst ist, entsteht hier automatisch dein Vermögensverlauf.'):drawChart(overviewWealth.samples,null,'auto',[],overviewWealth.basis==='observed');
   attachChartInteractions($('miniChart'));
 }
 function renderReferences(){
@@ -776,6 +805,7 @@ function renderHistoryCard(model,samples,data,basis){
  const gain=historyPeriodSummary(model,usable,basis);
  const last=usable.at(-1),first=usable[0];
  const hasPeriod=usable.length>=2;
+ historyMetric.querySelector('.summary-units').hidden=!last;
  const signed=(value,format)=>value==null?'–':(value>0?'+':'')+format(value);
  const percent=value=>share(value*100);
  const rateText=result=>(result.estimated&&result.rate!==null?'≈ ':'')+signed(result.rate,percent);
@@ -783,45 +813,24 @@ function renderHistoryCard(model,samples,data,basis){
  const changeLabel=gain.flowsOpen?'Wertänderung (Geldflüsse offen)':'Wertänderung';
  if(basis==='observed'&&usable.some(s=>!['manual','observed'].includes(s.valuationStatus)))notes.push('Der Zeitraum enthält ungeprüfte oder unvollständige Stichtage.');
  if(gain.raw)notes.push('Differenz der gespeicherten Vermögensstände. Ein- und Auszahlungen können darin enthalten sein.');
- let leftLabel='',left='',rightLabel='',right='',net='',rangeNote='';
+ let leftLabel='',left='',rightLabel='',right='',net='';
  if(!last){
   leftLabel=data.length?'Bewertung offen':'Kein Stichtag im Zeitraum';
   if(data.length)notes.push('Für die vorhandenen Stichtage fehlt eine bestätigte Gesamtbewertung.');
- }else if(relative){
-  leftLabel=hasPeriod?(gain.raw?changeLabel:'Periodenrendite'):'Stichtag';
-  left=hasPeriod?rateText(gain):calendarDateLabel(last.date);
-  if(hasPeriod&&range!=='all'){
-   const history=historyCardSamples(samples).filter(s=>s.date<=last.date);
-   if(history.length>=2){
-    const total=historyPeriodSummary(model,history,basis);
-    if(total.rate!==null&&Boolean(total.raw)===Boolean(gain.raw)&&history[0].date<first.date){
-     rightLabel='Seit '+calendarDateLabel(total.startDate||history[0].date);
-     right=rateText(total);
-    }
-    if(total.rate===null)notes.push('Seit Erfassungsbeginn: '+total.reason);
-    else if(total.estimated)notes.push('Seit Erfassungsbeginn: zeitlich gewichtete Geldflüsse nach Modified Dietz, je Teilperiode verkettet.');
-   }
-  }
-  if(gain.drawdown!==null){
-   const distance=-gain.drawdown;
-   rangeNote=distance<1e-12?'Am Periodenhoch':(distance<0.00005?'< 0,01 %':percent(distance))+' unter Periodenhoch';
-  }
-  if(!gain.raw&&gain.rate!==null){
-   notes.push('Zeitraum: '+calendarDateLabel(gain.startDate)+' bis '+calendarDateLabel(last.date)+'. '+
-    (gain.estimated?'Näherung nach Modified Dietz, je Teilperiode verkettet.':'Zeitgewichtete Rendite ohne externe Bewegungen zwischen den Bewertungen.')+
-    ' Das Hoch bezieht sich auf die erfassten, um Geldflüsse bereinigten Werte.');
-  }
  }else{
   const kind={partial:'Teilvermögen',model:'Modellwert'};
   leftLabel=(kind[basis]||'Gesamtvermögen')+' am '+calendarDateLabel(last.date);
   left=money(Number(last.totalEURExact??last.total));
   if(hasPeriod){
-   rightLabel=(gain.raw?'Seit ':'Gewinn seit ')+calendarDateLabel(first.date);
-   right=signed(gain.raw?gain.change:gain.gain,money);
+   rightLabel='Seit '+calendarDateLabel(first.date);
+   right=relative?rateText(gain):signed(gain.raw?gain.change:gain.gain,money);
+   if(relative&&!gain.raw&&gain.rate!==null&&gain.startDate!==first.date)notes.push('Renditeberechnung ab '+calendarDateLabel(gain.startDate)+'.');
+   if(relative&&!gain.raw&&gain.rate!==null)notes.push(gain.estimated?'Näherung nach Modified Dietz, je Teilperiode verkettet.':'Zeitgewichtete Rendite für den Zeitraum.');
+   if(!gain.raw)net='Nach Geldflüssen';
    if(gain.raw)net=changeLabel;
    if(gain.net!==null){
     const amount=money(Math.abs(gain.net));
-    net=(gain.net>0?'+':'')+amount+' '+(gain.net<0?'Nettoabfluss':'Nettozufluss');
+    net=(gain.net>0?'+':gain.net<0?'−':'')+amount+' '+(gain.net<0?'Nettoabfluss':'Nettozufluss');
    }
   }
  }
@@ -840,13 +849,10 @@ function renderHistoryCard(model,samples,data,basis){
  $('historySecondary').hidden=!rightLabel;
  $('historyGainLabel').textContent=rightLabel;
  $('historyValueChange').textContent=right;
- $('historyValueChange').dataset.direction=!relative&&(gain.change??gain.gain)>0?'up':!relative&&(gain.change??gain.gain)<0?'down':'flat';
+ const change=relative?gain.rate:(gain.change??gain.gain);
+ $('historyValueChange').dataset.direction=change>0?'up':change<0?'down':'flat';
  $('historyNetFlow').textContent=net;
- if(relative){
-  $('historyRange').hidden=!rangeNote;
-  $('historyRange').textContent=rangeNote;
-  $('historyRange').removeAttribute('title');
- }else renderHistoryRange(sameScope?usable:[],basis);
+ renderHistoryRange(sameScope?usable:[],basis);
  for(const button of historyMetric.querySelectorAll('[data-history-unit]'))button.setAttribute('aria-pressed',String(button.dataset.historyUnit===historyUnit));
  return gain;
 }
@@ -892,6 +898,7 @@ function renderHistory(){
  modelNote.textContent=modelHistorySelected?['Heutige Guthaben zum Nominalbetrag ohne Zinsentwicklung.',modelHistoryCached.reason].filter(Boolean).join(' '):'';
  if(page==='history')$('pageDescription').textContent=PAGE_DESCRIPTIONS.history;
  const emptyHistory=!samples.length;
+ $('historyCoverage').hidden=!model.positions.length;
  $('historySourceStatus').hidden=emptyHistory;
  $('chartPeriods').classList.toggle('hidden',emptyHistory&&!modelAvailable);
  $('historyChart').classList.toggle('is-empty',emptyHistory);
@@ -909,7 +916,6 @@ function renderHistory(){
  const differences=wealth.projection.reconciliation.filter(row=>row.status==='review');
  $('historyCoverageBody').innerHTML=
   (wealth.basis==='observed'&&!modelHistorySelected?(historyChartStyle==='points'||samples.length<2?'<p>Das Diagramm zeigt gespeicherte Stichtage.</p>':'<p>Die gestrichelte Linie verbindet gespeicherte Stichtage. Dazwischen fehlen belegte Werte.</p>'):'')+
-  (!model.positions.length?'<p>Lege eine Anlage an, um den Verlauf zu ergänzen.</p><button type="button" class="btn outline" data-action="start-wizard">Anlage hinzufügen</button>':'')+
   (model.positions.length&&(missingCourses||!samples.length)?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="btn outline" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen</a>':'')+
   (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><button type="button" class="btn outline" data-action="history-positions">Bestände prüfen</button>':'')+
   (differences.length?'<details class="advanced-apis"><summary>'+differences.length+' abweichende Stichtage</summary>'+
@@ -937,6 +943,7 @@ function renderHistory(){
  comparisonToggle.closest('.history-capital-comparison').hidden=relative||!$('historyChart').querySelector('.chart-plot');
  attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
 function renderPositions(){
+ positionActionsHome.hidden=!model.positions.length;
  renderMarketSupply();
  $('positionArchiveFilter').value=positionArchiveView;
  $('positionArchiveHint').textContent=model.positions.some(p=>p.archived)?'Archivierte Positionen behalten weiterhin ihre bisherigen Bewertungsregeln in Vermögen, Konten und Verlauf.':'';
@@ -1038,9 +1045,18 @@ function renderPositions(){
  });
  const grouped=$('positionSort').value==='kind';
  const positionRows=grouped?groupedList(visible.slice(0,positionLimit),p=>TYPES[p.kind]||'Sonstiges',(_,i)=>list[i]):'<div class="list-frame">'+list.join('')+'</div>';
+ if(!model.positions.length){
+  $('positionList').innerHTML='<article class="portfolio-start-card" aria-labelledby="positionStartTitle"><h2 id="positionStartTitle">Mit Positionen starten</h2>'+
+   '<p>Erfasse deine erste Anlage, um dein Vermögen im Überblick zu sehen.</p><ul>'+
+   '<li>'+svg('asset-etf',18)+'<div><strong>ETFs und Aktien</strong><span>Trage deine Wertpapiere mit Stückzahl und Kurs ein.</span></div></li>'+
+   '<li>'+svg('wallet',18)+'<div><strong>Krypto-Wallets</strong><span>Verbinde eine unterstützte Wallet über ihre öffentliche Adresse.</span></div></li>'+
+   '<li>'+svg('bank',18)+'<div><strong>Guthaben</strong><span>Erfasse den Kontostand deines Giro-, Tagesgeld- oder Festgeldkontos.</span></div></li></ul>'+
+   '<p class="booking-csv-note">Du hast bereits ein FolioLab-Backup? <button type="button" class="link-button" data-action="start-import">Backup importieren</button></p></article>';
+  return;
+ }
  $('positionList').innerHTML=visible.length?positionRows+
   (visible.length>positionLimit?'<div class="empty"><button type="button" class="btn outline" data-action="more-positions">Weitere '+Math.min(100,visible.length-positionLimit)+' Positionen anzeigen</button></div>':''):
-  empty(matching.length?'Keine Positionen ab dieser Anzeigegrenze. Leere die Grenze, um alle Treffer zu sehen.':filter==='all'?(model.positions.length?(positionArchiveView==='archived'?'Keine archivierten Treffer.':positionArchiveView==='all'?'Keine Treffer in dieser Ansicht.':'Keine aktiven Treffer. Bei Bedarf unter „Ansicht“ archivierte Positionen anzeigen.'):'Noch keine Positionen. Füge eine Anlage hinzu oder importiere vorhandene Daten.'):
+  empty(matching.length?'Keine Positionen ab dieser Anzeigegrenze. Leere die Grenze, um alle Treffer zu sehen.':filter==='all'?(positionArchiveView==='archived'?'Keine archivierten Treffer.':positionArchiveView==='all'?'Keine Treffer in dieser Ansicht.':'Keine aktiven Treffer. Bei Bedarf unter „Ansicht“ archivierte Positionen anzeigen.'):
    'Keine Positionen bei diesem Anbieter.');
 }
 function selectionCoverage(selected,pageIds,scopeIds){
@@ -1213,7 +1229,7 @@ function renderBookings(){
   list.length?groupedList(visible,bookingMonthLabel,b=>bookingManagementRow(b,archived.has(b.id),lookups))+
    (list.length>bookingLimit?'<div class="empty"><button type="button" class="btn outline" data-action="more-bookings">Weitere '+Math.min(100,list.length-bookingLimit)+' Vorgänge anzeigen</button></div>':''):
    empty('Keine Buchungen zu diesem Filter gefunden.')):
-  '<article class="booking-start-card" aria-labelledby="bookingStartTitle"><h2 id="bookingStartTitle">Mit Buchungen starten</h2>'+
+  '<article class="booking-start-card portfolio-start-card" aria-labelledby="bookingStartTitle"><h2 id="bookingStartTitle">Mit Buchungen starten</h2>'+
   '<p>Deine Positionen und Depotwerte funktionieren auch ohne vollständige Historie. Du kannst ab jedem Stichtag beginnen, etwa mit deinem nächsten Sparplan oder der nächsten Ausschüttung.</p>'+
   '<h3>Das schaltet Buchungen frei</h3><ul>'+
   '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Netto-Cashflow</strong><span>Im Buchungsheader siehst du, wie viel du je Monat netto investierst. Ein- und Auszahlungen zeigen deine Geldflüsse.</span></div></li>'+
@@ -1395,12 +1411,12 @@ function renderSettings(){
  const expanded=new Set([...settings.querySelectorAll('details[open][data-provider-settings]')].map(x=>x.dataset.providerSettings));
  settings.innerHTML=model.providers.length?model.providers.map(p=>{
   const accounts=model.accounts.filter(a=>a.providerId===p.id);
-  const children=accounts.map(a=>'<details class="account-entry account-evidence advanced-apis" data-account-evidence="'+esc(a.id)+'"'+(expandedAccounts.has(a.id)?' open':'')+'><summary><span><strong>'+esc(a.name)+'</strong> <small>· '+esc(accountTypes[a.type]||accountTypes.other)+'</small>'+cashTermsAccountHint(a,esc)+'</span></summary>'+
+  const children=accounts.map(a=>'<details class="account-entry account-evidence advanced-apis" data-account-evidence="'+esc(a.id)+'"'+(expandedAccounts.has(a.id)?' open':'')+'><summary><span class="settings-glyph" aria-hidden="true">'+svg(a.type==='wallet'?'wallet':a.type==='securities'?'asset-etf':'bank',17)+'</span><span><strong>'+esc(a.name)+'</strong> <small>· '+esc(accountTypes[a.type]||accountTypes.other)+'</small>'+cashTermsAccountHint(a,esc)+'</span></summary>'+
    '<div class="settings-actions account-own-actions"><button type="button" class="row-btn" data-action="edit-account" data-id="'+esc(a.id)+'" aria-label="Konto bearbeiten">'+svg('pencil',15)+'</button>'+
    '<button type="button" class="row-btn" data-action="delete-account" data-id="'+esc(a.id)+'" aria-label="Konto löschen">'+svg('trash',15)+'</button></div>'+renderAccountEvidence(evidence.get(a.id),a,true)+'</details>').join('');
   return '<div class="setting-provider provider-settings-row">'+
    '<details class="provider-settings-group" data-provider-settings="'+esc(p.id)+'"'+(expanded.has(p.id)?' open':'')+'>'+
-   '<summary><strong>'+esc(p.name)+'</strong><small>'+esc(types[p.type]||types.other)+' · '+accounts.length+(accounts.length===1?' Konto':' Konten')+'</small></summary>'+
+   '<summary><span class="settings-glyph" aria-hidden="true">'+svg(p.type==='wallet'?'wallet':p.type==='broker'?'asset-etf':'bank',17)+'</span><strong>'+esc(p.name)+'</strong><small>'+esc(types[p.type]||types.other)+' · '+accounts.length+(accounts.length===1?' Konto':' Konten')+'</small></summary>'+
    '<div class="provider-settings-accounts">'+(children||'<p class="small-help">Noch keine Konten.</p>')+'</div>'+
    '<button type="button" class="btn outline selection-danger provider-delete-action" data-action="delete-provider" data-id="'+esc(p.id)+'">Anbieter löschen</button></details>'+
    '<div class="settings-provider-actions"><button class="row-btn" data-action="edit-provider" data-id="'+esc(p.id)+'" title="Anbieter bearbeiten" aria-label="Anbieter bearbeiten">'+svg('pencil',15)+'</button></div></div>';

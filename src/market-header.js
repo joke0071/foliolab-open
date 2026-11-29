@@ -56,6 +56,7 @@ function isOld(row,spec){
 
 export function createMarketHeader(){
  const mode=byId('overviewMode'),panel=byId('marketPanel'),grid=byId('marketGrid'),sheet=byId('marketSheet'),status=byId('marketStatus');
+ const wordmark=document.querySelector('.overview-wordmark'),depotTitle=wordmark.parentElement,marketTitle=byId('marketTitle');
  const data=new Map(),buttons=new Map();
  function updateFade(){grid.toggleAttribute('data-more-right',grid.scrollWidth-grid.clientWidth-grid.scrollLeft>1);}
  grid.addEventListener('scroll',updateFade,{passive:true});
@@ -85,7 +86,7 @@ export function createMarketHeader(){
    }else content.push(node('p',spec.period));
   }else if(valid)content.push(node('p','Für die Spanne fehlen Vergleichswerte.'));
   if(isOld(row,spec))content.push(node('p','Letzter verfügbarer Datenstand.'));
-  if(row?.upstreamNote)content.push(node('p',row.upstreamNote));
+  if(row?.upstreamNote||requestFailure)content.push(node('p',row?.upstreamNote||requestFailure));
   const source=row?.provider==='kraken'?{source:'Kraken · UTC-Tagesschluss',url:'https://www.kraken.com/prices/bitcoin'}:
    row?.provider==='nyfed'?{source:'Federal Reserve Bank of New York',url:'https://www.newyorkfed.org/markets/reference-rates/effr'}:spec;
   content.push(sourceLink(source,source.source+' ↗'));
@@ -136,14 +137,11 @@ export function createMarketHeader(){
    if(!valid)missing++;
   }
   const dated=indicators.filter(spec=>isOld(data.get(spec.id),spec)).map(spec=>spec.label.join(' '));
-  if(!navigator.onLine)status.textContent=data.size?'Offline · gespeicherter Stand':'Offline · keine gespeicherten Werte';
+  const unavailable=indicators.filter(spec=>!validObservation(data.get(spec.id))).map(spec=>spec.label.join(' '));
+  if(!navigator.onLine)status.textContent=missing===indicators.length?'Offline · keine gespeicherten Werte':'Offline · gespeicherte Werte';
   else if(activeRequest&&missing)status.textContent='Marktdaten werden geladen …';
-  else if(requestFailure)status.textContent=requestFailure;
-  else if(dated.length)status.textContent='Älterer Stand · '+dated.join(', ');
-  else status.textContent=missing?'Einzelne Werte ausstehend.':'Alle sieben Marktwerte sind verfügbar.';
-  const messages=indicators.filter(spec=>data.get(spec.id)?.upstreamNote)
-   .map(spec=>node('div',spec.label.join(' ')+' · '+data.get(spec.id).upstreamNote));
-  byId('marketFailures').replaceChildren(...messages);
+  else if(requestFailure)status.textContent=missing===indicators.length?'Marktdaten derzeit nicht verfügbar.':'Aktualisierung ausstehend · gespeicherte Werte';
+  else status.textContent=[unavailable.length?'Wert fehlt: '+unavailable.join(', '):'',dated.length?'Älterer Stand: '+dated.join(', '):''].filter(Boolean).join(' · ');
   if(detail&&sheet.matches(':popover-open'))drawSheet(detail);
  }
  function accept(stored){
@@ -188,7 +186,8 @@ export function createMarketHeader(){
  function select(market){
   selected=market;panel.hidden=!market;
   document.documentElement.classList.toggle('overview-market',market);
-  byId('marketHeading').hidden=!market;
+  marketTitle.hidden=!market;
+  (market?marketTitle:depotTitle).prepend(wordmark);
   byId('marketInfoToggle').hidden=!market;
   if(!market&&byId('marketInfo').matches(':popover-open'))byId('marketInfo').hidePopover();
   for(const button of mode.querySelectorAll('button'))button.setAttribute('aria-pressed',String((button.dataset.overviewMode==='market')===market));

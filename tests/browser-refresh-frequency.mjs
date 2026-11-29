@@ -82,7 +82,7 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   assert.deepEqual(await record(page),beforeQuota,'Quota preserves exact record and restores visible preference');
   for(const width of [320,360,390,412,430,768,1440]){
    await page.setViewportSize({width,height:900});
-   const bounds=await page.locator('#autoRefresh').boundingBox();assert.ok(bounds.height>=44);assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width+1);
+   const bounds=await page.locator('#autoRefresh').boundingBox();assert.ok(bounds.height>=44,engine+' '+width+'px: Aktualisierungsintervall '+bounds.height+'px hoch');assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width+1);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
    const a11y=await page.evaluate(()=>axe.run('#dataSourcesPanel',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}}));assert.deepEqual(a11y.violations.map(x=>x.id),[]);
   }
