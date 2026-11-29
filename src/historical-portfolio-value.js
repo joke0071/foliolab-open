@@ -54,7 +54,7 @@ export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCu
 
 /** Never alternate observations and reconstructions in one line. No writes or requests. */
 export function historicalWealthView(model,basis='auto'){
- let projection;try{projection=projectHistoricalPortfolio(model);}catch(error){return {samples:model.snapshots.map(s=>({...s,breakBefore:true})),label:'Erfasste Stichtage',basis:'observed',projection:{days:[],observations:[],reconciliation:[]},reason:error.message};}
+ let projection;try{projection=projectHistoricalPortfolio(model);}catch(error){return {samples:model.snapshots.map(s=>({...s,evidenceKind:'observed',breakBefore:true})),label:'Erfasste Stichtage',basis:'observed',projection:{days:[],observations:[],reconciliation:[]},reason:error.message};}
  const complete=projection.days.filter(d=>d.totalEURExact!==null),partial=projection.days.filter(d=>d.partialEURExact!==null),observed=projection.observations;
  const selected=basis==='observed'&&observed.length?'observed':basis==='partial'&&partial.length?'partial':complete.length>=2?'reconstructed':observed.length?'observed':partial.length?'partial':'unavailable';
  let rows=selected==='reconstructed'?complete:selected==='partial'?partial:observed;

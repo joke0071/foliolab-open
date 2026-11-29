@@ -44,7 +44,7 @@ test('calendar marks snapshot dates and highlights selected two-day interval',()
 });
 
 test('range selection uses inclusive boundaries and resets the calendar',()=>{
- assert.match(app,/data=data.filter\(x=>x.date>=from&&x.date<=to\)/);
+ assert.match(app,/return samples.filter\(s=>s.date>=from&&s.date<=to\)/);
  assert.match(app,/calendarSelection=\[\];range='all'/);
  assert.match(app,/if\(calendarSelection.length!==1\)calendarSelection=\[day\]/);
  assert.match(app,/calendarSelection=\[calendarSelection\[0\],day\]\.sort\(\)/);

@@ -1,13 +1,12 @@
 import {units,exact} from './decimal.js';
 import {performanceIssues} from './performance.js';
 
-export function historyCardSamples(samples,basis){
- const verified=samples.filter(s=>{
+export function historyCardSamples(samples){
+ const dated=samples.filter(s=>{
   const raw=s.totalEURExact??s.total;
-  return raw!=null&&String(raw).trim()!==''&&Number.isFinite(Number(raw))&&
-   (basis!=='observed'||['observed','manual'].includes(s.valuationStatus));
+  return raw!=null&&String(raw).trim()!==''&&Number.isFinite(Number(raw));
  });
- return verified.sort((a,b)=>a.date.localeCompare(b.date));
+ return dated.sort((a,b)=>a.date.localeCompare(b.date));
 }
 
 // The starting valuation already includes that day's flows. Link adjacent returns
@@ -56,7 +55,7 @@ export function periodGain(model,samples,basis){
    index*=factor;
    peak=Math.max(peak,index);
   }
-  points.push({date:sample.date,total:100*rate,breakBefore:sample.breakBefore});
+  points.push({date:sample.date,total:100*rate,breakBefore:sample.breakBefore,evidenceKind:sample.evidenceKind});
  }
  // A nonpositive percentage denominator must never suppress a provable EUR gain.
  if(broken){
@@ -66,6 +65,24 @@ export function periodGain(model,samples,basis){
  const comparable=!broken&&points.length>=2;
  return {points:comparable?points:[],gain,net:asNumber(net),startDate,estimated,rate:comparable?rate:null,
   drawdown:comparable?index/peak-1:null,reason:comparable?'':'Für die Rendite fehlen zwei vergleichbare Werte ab positiver Kapitalbasis.'};
+}
+
+// Keep the measured change distinct from investment performance and its cash flows.
+export function historyPeriodSummary(model,samples,basis){
+ const result=periodGain(model,samples,basis);
+ if(result.gain!==null||samples.length<2||!['observed','reconstructed'].includes(basis))return result;
+ const first=samples[0],last=samples.at(-1);
+ if(first.date===last.date)return result;
+ const value=s=>units(s.totalEURExact??s.total);
+ const opening=value(first),end=value(last),difference=n=>Number(exact(n-opening));
+ const ratio=n=>difference(n)/Number(exact(opening));
+ const points=opening>0n?samples.map(s=>({date:s.date,total:100*ratio(value(s)),breakBefore:s.breakBefore,evidenceKind:s.evidenceKind})):[];
+ const peak=samples.reduce((high,s)=>{const n=value(s);return n>high?n:high;},opening);
+ const issues=performanceIssues(model,first.date,last.date,samples);
+ const flowsOpen=!model.performanceFlowTrackingSince||model.performanceFlowTrackingSince>first.date||
+  issues.some(reason=>reason!=='Ungeprüfte oder unvollständige Stichtage');
+ return {...result,raw:true,flowsOpen,change:difference(end),rate:points.length?ratio(end):null,points,
+  drawdown:peak>0n?Number(exact(end-peak))/Number(exact(peak)):null,startDate:first.date};
 }
 
 export function externalBookingTotals(rows,flows){

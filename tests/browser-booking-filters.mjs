@@ -10,7 +10,7 @@ const listFrame=async selector=>page.locator(selector).first().evaluate(el=>{
 });
 const expectMatchingLists=async(filled=false)=>{
  await page.locator('#mobileNav [data-page="positions"]').click();
- assert.equal(await page.locator('#positionListHead h3').innerText(),'Positionen');
+ assert.equal(await page.locator('#positionListHead h3').count(),0);
  assert.equal((await listFrame('#positionPanel'))[0],'0px','position controls are unframed');
  assert.equal(await page.locator('#positionList .list-frame').count(),filled?1:0);
  const frame=filled?await listFrame('#positionList .list-frame'):null;

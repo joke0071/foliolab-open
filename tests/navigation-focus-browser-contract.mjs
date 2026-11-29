@@ -31,8 +31,14 @@ export async function navigationFocusBrowserContract({p,nav,record,engine}){
    await p.keyboard.press('Shift+Tab');
    assert.equal(await more.evaluate(e=>e===document.activeElement),true,'Shift+Tab from the first control returns to Mehr');
    await p.locator('#sectionNav a').last().focus();
+   const actions=p.locator('#morePage .mobile-status-actions button:visible:enabled');
+   assert.ok(await actions.count()>0,'Mehr exposes its status actions on mobile');
+   for(const action of await actions.all()){
+    await p.keyboard.press('Tab');
+    assert.equal(await action.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab follows the visible order of the status actions');
+   }
    await p.keyboard.press('Tab');
-   assert.equal(await p.locator('#addAccount').evaluate(e=>e===document.activeElement),true,'Tab from the last settings tab enters the account controls');
+   assert.equal(await p.locator('#addAccount').evaluate(e=>e===document.activeElement),true,'Tab continues from the status actions into the account controls');
   }
   assert.deepEqual(await record(),before,'navigation does not change canonical data or revision');
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');
