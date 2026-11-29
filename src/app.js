@@ -1996,7 +1996,8 @@ function openCSVImport({openPicker=false}={}){
  const importEditor=editor;
  $('saveDialog').disabled=true;$('saveDialog').textContent='Buchungen importieren';
  const fastFields=hidden=>{
-  for(const id of ['csvFormatControls','csvGeneralFiles','csvMapping','csvBrokerStatus'])$(id).classList.toggle('hidden',hidden);
+  for(const id of ['csvFormatControls','csvMapping','csvBrokerStatus'])$(id).classList.toggle('hidden',hidden);
+  $('csvGeneralFiles').classList.toggle('hidden',hidden||$('csvSource').value==='flatex-native');
  };
  const accountLabel=(base,id)=>{
   const account=base.accounts.find(a=>a.id===id),provider=base.providers.find(p=>p.id===account?.providerId);
