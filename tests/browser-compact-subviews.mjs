@@ -141,7 +141,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await fits('Backup-Passwort');
    await section('moreSources');
    await p.waitForFunction(()=>document.querySelector('#backupPassword')===null);
-   assert.equal(await p.locator('#marketQuoteEvidence').evaluate(el=>el.open),false);
+   assert.equal(await p.locator('#dataSourcesPanel > .body-copy').count(),0);
+   const quotes=p.locator('#marketQuoteEvidence');
+   assert.equal(await quotes.evaluate(el=>el.open),false);
+   assert.equal(await quotes.evaluate(el=>getComputedStyle(el).borderBottomWidth),'0px');
+   assert.equal(await p.locator('#dataSourcesPanel').evaluate(el=>getComputedStyle(el).borderBottomWidth),'1px');
    await p.locator('#marketQuoteEvidence > summary').click();
    assert.match(await p.locator('#marketQuoteEvidence').innerText(),/27\.11\.2026/);
    await p.locator('#marketQuoteEvidence > summary').click();

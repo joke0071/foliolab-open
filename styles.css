@@ -2526,7 +2526,7 @@ dialog .icon-close {
 .page .holding-money,.page .provider-total,.page .stat-value,.page .allocation-center,.page .chart-tooltip {
  font-variant-numeric:tabular-nums
 }
-#morePage .market-quote-evidence {margin:0 0 12px;border-bottom:1px solid var(--line)}
+#morePage .market-quote-evidence {margin:0;border:0}
 #morePage .market-quote-evidence summary {align-content:center;min-height:44px;font-size:var(--type-label);font-weight:550}
 #morePage .market-quote-evidence ul {padding:0;margin:0;list-style:none}
 #morePage .market-quote-evidence li {padding-block:6px;border-top:1px solid var(--line);font-size:var(--type-meta)}
