@@ -17,9 +17,9 @@
 **Abnahme.** Tatsächliche App-Tipps, Ergebnis und Ausnahmen je Fall ausweisen. Bei 320/390 CSS-Pixeln, Tastaturbedienung und 200 % Zoom prüfen. Doppeltipp, geänderte Quellen, konkurrierenden Tab, Speicherfehler, Prozessabbruch vor und nach dem Commit sowie verschlüsselten Restore mit Wiederimport abdecken. Journal, Cash, Stückzahl, Kostenbasis und Referenzwerte gegen unabhängige Erwartungen prüfen. Bestehende Sicherungs- und Freigabeverträge gelten. UI-Erfolg, Paketabnahme und Veröffentlichung getrennt belegen.
 
 
-### SW376 · Produktkandidat im regulären Release
+### SW377 · Produktkandidat im regulären Release
 
-[PR #467](https://github.com/joke0071/foliolab-open/pull/467) · Head `ebd154df` · Tree `0a43985d` · Basis `73dc174e` mit Buchungsheader aus #465. Vor Beginn wurden `main` auf SW371 und die sieben offenen PRs geprüft. #465 ging während der Umsetzung auf `main` und ist im gemeinsamen Kandidaten enthalten.
+[PR #467](https://github.com/joke0071/foliolab-open/pull/467) · Head `90b4b802` · Tree `e9b593a8` · Basis `73dc174e` mit Buchungsheader aus #465. Vor Beginn wurden `main` auf SW371 und die sieben offenen PRs geprüft. #465 ging während der Umsetzung auf `main` und ist im gemeinsamen Kandidaten enthalten.
 
 | Mobiler Prüffall mit synthetischen Daten | App-Tipps ab der Buchungsliste | Belegtes Ergebnis |
 | --- | --- | --- |
@@ -36,9 +36,9 @@
 
 Mobiler Chromium-Einstieg mit Touch bei 320 und 390 CSS-Pixeln. Firefox 142.0.1 bestätigte bei echtem Tabzoom 200 % an beiden CSS-Breiten die Beschriftungen, die Tastaturbedienung und die wieder fokussierte Buchungszeile. Der gesamte Browserprozess wurde vor und nach dem atomaren Commit mit demselben Testprofil neu gestartet. Der vor dem Commit unterbrochene Stapel hatte 0 Buchungen und 0 € Cash, der nach dem Commit unterbrochene Stapel genau 2 Buchungen und 35 € Cash. Wiederimport, Doppeltipp und Zweittab erzeugten keine Doppelbuchungen. Beim simulierten IndexedDB-Speicherfehler blieb der Finanzstand identisch. Im frischen verschlüsselten Restore stimmten 200 € und 19 Buchungen, einschließlich Wiederimportsperre für die vorher entfernte importierte Zeile.
 
-Der Schnellweg für native Flatex-Formate ist auf belegte 1:1-EUR-Folgepaare mit bestehender eindeutiger Quellenbindung begrenzt. Erstbindung nativer Flatex-Konten, Sonderfälle und abhängige Altbestände folgen dem vorhandenen Prüfablauf. Der direkte Betrag-Editor gilt für qualifizierte manuelle Geldbuchungen. Der Rücknahmebeleg qualifizierter importierter Einzelbuchungen erhält die Originalquelle.
+Der Schnellweg für native Flatex-Formate ist auf belegte 1:1-EUR-Folgepaare mit bestehender eindeutiger Quellenbindung begrenzt. Im nativen Erstimport wurden Depot und Verrechnungskonto in zwei weiteren Tipps im Dialog angelegt. Beide Dateien blieben ausgewählt, die Konten wurden den eindeutigen Quellbereichen zugeordnet. Fehlende Anfangsbelege, Sonderfälle und abhängige Altbestände führen zur vorhandenen Prüfung. Der direkte Betrag-Editor gilt für qualifizierte manuelle Geldbuchungen. Der Rücknahmebeleg qualifizierter importierter Einzelbuchungen erhält die Originalquelle.
 
-**Release.** Lokale Abnahme des beschriebenen Umfangs. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46244367441) und [Wallet-CI](https://github.com/joke0071/foliolab-open/actions/runs/46244367442) auf dem gemeinsamen Stand gestartet. Main-Merge und Produktivabnahme sind offen. 6/6 Kernbereiche und 18/29 Folgepakete.
+**Release.** Lokale Abnahme des beschriebenen Umfangs mit 1.551 grünen Node-Tests. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46244664392) und [Wallet-CI](https://github.com/joke0071/foliolab-open/actions/runs/46244664411) auf dem gemeinsamen Stand gestartet. Main-Merge und Produktivabnahme sind offen. 6/6 Kernbereiche und 18/29 Folgepakete.
 
 ## Verbindliche Designregeln für FolioLab
 
