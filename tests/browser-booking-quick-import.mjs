@@ -339,5 +339,21 @@ try{
   assert.equal(await p.locator('#saveDialog').isDisabled(),true);
   assert.deepEqual(await read(p),outcome);
   console.log('Flatex Depot12/Konto10: 2 App-Tipps für 1 neues von 13 Paaren, Backup ausgelöst, 26 Stück und 717,25 EUR. Wiederimport und geänderte Quelle ohne Schreibvorgang.');
+  const emptyNative=await browser.newContext(mobile);
+  try{
+   const first=await emptyNative.newPage();await start(first);await nav(first);
+   await picker(first,files());
+   await first.getByRole('button',{name:'Flatex-Depot anlegen'}).tap();
+   await first.locator('#flatexBindingConfirm-0:checked').waitFor();
+   await first.getByRole('button',{name:'Flatex-Verrechnungskonto anlegen'}).tap();
+   await first.locator('#flatexBindingConfirm-1:checked').waitFor();
+   assert.equal(await first.locator('#csvFile').evaluate(input=>input.files.length),2);
+   const setup=await read(first);
+   assert.deepEqual(setup.m.providers.map(provider=>provider.name),['Flatex']);
+   assert.deepEqual(setup.m.accounts.map(account=>account.type),['securities','checking']);
+   assert.equal(setup.m.bookings.length,0);
+   console.log('Flatex-Erstimport: Depot und Verrechnungskonto im selben Ablauf angelegt, beide Dateien erhalten, keine Buchung ohne Anfangsbeleg.');
+  }finally{await emptyNative.close();}
+
  }finally{await nativeContext.close();}
 }finally{await context.close();await browser.close();}

@@ -1864,7 +1864,7 @@ function openSharedCSVImport(){
    // Dated reconciliation preserves every existing independent reference.
    if(!draft.bookings.some(b=>b.netReconciliation&&!model.bookings.some(old=>old.id===b.id)))snapshot(draft);
    $('dialogFields').inert=true;
-   try{model=draft;await save();}catch(error){if(model===draft)model=previous;throw error;}finally{$('dialogFields').inert=false;}
+   try{model=draft;await save(undefined,{csvImport:null});}catch(error){if(model===draft)model=previous;throw error;}finally{$('dialogFields').inert=false;}
    csvReceipt=csvUndoReceipt(before,model);renderBookings();notify('Gemeinsamen Import einmal atomar gespeichert. Offene Bereiche bleiben ungeklärt.');
   }catch(error){controller.invalidate();throw error;}
  });
@@ -1922,7 +1922,7 @@ function openCSVImport({openPicker=false}={}){
    if(fast){
     const approved=fast;
     if(fastBaseline!==JSON.stringify(model))throw Error('Datenstand geändert. Bitte die CSV erneut prüfen.');
-    if(approved.backup)downloadBackup();
+    if(approved.backup)downloadBackup({includeHistory:true});
     await portfolioStore.assertCurrent();
     assertBookingWritable();
     if(fast!==approved||fastBaseline!==JSON.stringify(model))throw Error('Datenstand geändert. Bitte die CSV erneut prüfen.');
@@ -1988,7 +1988,7 @@ function openCSVImport({openPicker=false}={}){
    const result=finalPreview();
    if(result.issues.length)throw Error('Bitte die '+result.issues.length+' noch ungeklärten Buchungen prüfen oder ausdrücklich überspringen.');
    if(!result.ready)throw Error('Keine neuen Buchungen zum Import vorhanden.');
-   const imported=importCSV(model,result);snapshot(model);await save();
+   const imported=importCSV(model,result);snapshot(model);await save(undefined,{csvImport:null});
    csvReceipt=csvUndoReceipt(result.baseline,model);renderBookings();
    notify(imported.imported+' Buchungen importiert · '+imported.duplicates+' Dubletten übersprungen'+(result.skipped?' · '+result.skipped+' bewusst ausgelassen':'')+'.');
   });
@@ -2219,6 +2219,50 @@ function openCSVImport({openPicker=false}={}){
   $('csvBrokerStatus').textContent='Flatex-Originalformat erkannt. Stückhistorie vor jeder Übernahme vollständig prüfen.';
   $('csvMapping').innerHTML='';$('csvReview').innerHTML=flatexNativeMarkup(flatexNativeDocuments,{limit:flatexNativeLimit,orderLinks:flatexNativeLinks,orderLimit:flatexOrderLimit,legLimits:flatexLegLimits,staging,bindingLimit:flatexBindingLimit,amountAudit:flatexNativeAmounts});
   $('flatexNativeBindings').insertAdjacentHTML('beforebegin',flatexNativeSourceContextMarkup(flatexNativeDocuments,{disabled:staging.stale}));
+  if(!staging.stale){
+   const noAccount=context=>!context.options.some(option=>context.sourceType==='depot'||
+    model.accounts.some(account=>account.id===option.id&&account.type!=='securities')||
+    model.positions.some(position=>position.accountId===option.id&&position.kind==='cash'));
+   const missing=new Map(staging.contexts.filter(context=>context.sourceId&&noAccount(context)).map(context=>[context.sourceType,context]));
+   if(missing.size){
+    const providers=model.providers.filter(p=>/flatex/i.test(p.name)),generation=selectionGeneration;
+    $('flatexNativeBindings').insertAdjacentHTML('beforebegin','<div class="csv-targets">'+[...missing.keys()].map(type=>{
+     const title=type==='depot'?'Flatex-Depot':'Flatex-Verrechnungskonto';
+     return '<div class="dialog-group" data-csv-new-account="'+type+'">'+
+      (providers.length>1?'<label class="field"><span>Anbieter</span><select>'+options([['','Anbieter wählen'],...providers.map(p=>[p.id,p.name])],'')+'</select></label>':'')+
+      field('Name für das '+(type==='depot'?'Depot':'Verrechnungskonto'),'new-flatex-'+type,type==='depot'?'Depot':'Verrechnungskonto','text','maxlength="100"')+
+      '<button type="button" class="btn outline" data-csv-create-flatex="'+type+'">'+title+' anlegen</button></div>';
+    }).join('')+'</div>');
+    $('csvReview').querySelectorAll('[data-csv-create-flatex]').forEach(button=>button.onclick=async()=>{
+     const type=button.dataset.csvCreateFlatex,form=button.closest('[data-csv-new-account]');
+     button.disabled=true;
+     try{
+      assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();
+      if(!button.isConnected||generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
+      const draft=structuredClone(model),providerId=form.querySelector('select')?.value||providers[0]?.id;
+      if(providers.length>1&&!form.querySelector('select').value)throw Error('Bitte den zugehörigen Flatex-Anbieter auswählen.');
+      const provider=draft.providers.find(p=>p.id===providerId)||createProvider({name:'Flatex',type:'broker'});
+      if(!providerId)draft.providers.push(provider);
+      const account=createAccount({providerId:provider.id,name:form.querySelector('input').value,type:type==='depot'?'securities':'checking',currency:'EUR'},draft);
+      draft.accounts.push(account);
+      await save(draft,{resetFilter:false});
+      if(generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
+      flatexBindingAction++;flatexSimulation=null;clearNativeApproval();
+      const sameType=staging.contexts.filter(context=>context.sourceType===type);
+      if(sameType.length===1){
+       const [{sourceId}]=sameType,bindings={...flatexBindings,[sourceId]:{accountId:account.id}};
+       const saved=reviewNativeFlatexBindings(model,flatexSourceIdentities,bindings).contexts.find(context=>context.sourceId===sourceId);
+       if(saved?.accountSnapshot)flatexBindings={...bindings,[sourceId]:{accountId:account.id,confirmed:true,accountSnapshot:saved.accountSnapshot}};
+      }
+      renderFlatexNative();$('flatexNativeBindings').open=true;
+      ($('flatexBindingAccount-'+missing.get(type).index)||$('flatexNativeBindings').querySelector('summary'))?.focus({preventScroll:true});
+     }catch(error){
+      $('dialogError').textContent=error.message;$('dialogError').classList.remove('hidden');
+      $('dialogError').tabIndex=-1;$('dialogError').focus({preventScroll:true});
+     }finally{button.disabled=false;}
+    });
+   }
+  }
   $('csvReview').querySelectorAll('[data-flatex-scope]').forEach(button=>button.addEventListener('click',()=>{
    const i=Number(button.dataset.flatexScope);
    try{
@@ -2893,7 +2937,7 @@ function applyImportedDriveConfiguration(configuration){
  }));
  window.FolioDriveBackup?.reloadRestoredConfiguration?.();
 }
-function downloadBackup(){const file=localJSONBackupFile(backup(model));const a=document.createElement('a');const url=URL.createObjectURL(file);a.href=url;a.download=`foliolab-backup-${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);backupDone();notify('Backup ohne API-Schlüssel erstellt.');}
+function downloadBackup({includeHistory=false}={}){const file=localJSONBackupFile(backup(model,{includeHistory}));const a=document.createElement('a');const url=URL.createObjectURL(file);a.href=url;a.download=`foliolab-backup-${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);backupDone();notify('Backup ohne API-Schlüssel erstellt.');}
 async function exportEncryptedFile(){
  const json=await encryptWithBackupPassword(JSON.stringify(fullBackupPayload()));
  const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
