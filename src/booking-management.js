@@ -48,7 +48,7 @@ export function reviewBookingSelection(model,selectedIds,matchingIds){
 import {executeTransaction,validateJournalEntry,nextJournalSequence} from './transactions.js';
 import {units,exact} from './decimal.js';
 import {safeImport,totalExactEUR} from './model.js';
-import {sourceDigest,provenCashImport,importSourceKey,importedFundSaleSettlement} from './import-identity.js';
+import {sourceDigest,provenCashImport,importSourceKey,importedFundSaleSettlement,recordedEURPurchaseWithFee} from './import-identity.js';
 const cashTypes=new Set(['deposit','withdraw','dividend','interest','fee','tax']);
 const clone=x=>structuredClone(x);
 const raw=x=>JSON.stringify(x);
@@ -125,13 +125,36 @@ function fundSaleReversal(model,b,e,fund,settlement){
  return {opening,cashId:cash.id,cashAfter:units(cash.quantityExact)-settlement.net};
 }
 
+function purchaseReversal(model,b,e,asset,proof){
+ if(!proof)throw Error('Kauf, Kontobelastung und Gebühr sind nicht vollständig belegt.');
+ const cash=model.positions.find(p=>p.id===b.cashPositionId),open=model.openingPositions.find(p=>p.positionId===asset.id);
+ if(!['etf','stock','fund'].includes(asset.kind)||asset.currency!=='EUR'||asset.accountId!==b.accountId||
+  !cash||cash.kind!=='cash'||cash.currency!=='EUR'||cash.accountId!==proof.cashAccountId||cash.providerId!==asset.providerId||
+  !model.accounts.some(a=>a.id===cash.accountId&&a.currency==='EUR')||!model.accounts.some(a=>a.id===asset.accountId&&a.currency==='EUR')||
+  [cash,asset].some(p=>p.wallet?.enabled||p.wallet?.address||p.wallet?.xpub||p.representedByPositionId||
+   (p.economicRole??'standard')!=='standard'||(p.valuationMode??'included')!=='included')||
+  model.positions.some(p=>[asset.id,cash.id].includes(p.representedByPositionId))||
+  [cash.costBasisExact,cash.costBasisEUR,cash.realizedPnLExact,cash.realizedPnLEUR].some(x=>x!=null)||
+  costUnits(cash.priceExact??cash.price)!==units(1))throw Error('Eigenes EUR-Verrechnungskonto des Kaufs zuerst prüfen.');
+ const touches=(entry,id)=>entry.postings.some(p=>p.positionId===id);
+ if(model.journalEntries.some(j=>j.id!==e.id&&(touches(j,asset.id)||
+  (touches(j,cash.id)&&(j.date>e.date||(j.date===e.date&&j.sequence>=e.sequence)))))||
+  model.bookings.some(x=>x.id!==b.id&&[x.positionId,x.cashPositionId,x.targetPositionId].includes(asset.id))||
+  model.externalCashFlows.some(f=>f.id===b.id))throw Error('Abhängige Buchung zuerst prüfen.');
+ if(!open||costUnits(open.quantityExact)!==0n||open.costBasisExact!=null||open.realizedPnLExact!=null||
+  units(asset.quantityExact)!==proof.quantity||costUnits(asset.costBasisExact)!==proof.debit||costUnits(asset.costBasisEUR)!==proof.debit||
+  asset.realizedPnLExact!=null||asset.realizedPnLEUR!=null)throw Error('Der Kauf muss den gesamten belegten Bestand und Einstand erklären.');
+ return {opening:open,cashId:cash.id,cashAfter:units(cash.quantityExact)+proof.debit};
+}
+
 function eligibility(model,b,action,{checkReferences=true,index=null}={}){
  const e=index?index.journals.get(b?.journalEntryId):model.journalEntries.find(e=>e.id===b?.journalEntryId),p=index?index.positions.get(b?.positionId):model.positions.find(p=>p.id===b?.positionId),reasons=[];
  if(!b||!e||!p)return ['Buchung, Journal oder Position fehlen.'];
  const imported=e.source!=='manual'||b.importSource||b.importFingerprint;
  const fundSale=action==='remove'&&p.kind==='fund'&&b.type==='sell';
+ const purchase=action==='remove'&&b.type==='buy'&&recordedEURPurchaseWithFee(b,e);
  const settlement=fundSale?importedFundSaleSettlement(b,e):null;
- const proven=action==='remove'&&(fundSale?settlement:provenCashImport(b,e))&&(index?index.importKeys.get(importSourceKey(b.importSource)):model.bookings.filter(x=>importSourceKey(x.importSource)===importSourceKey(b.importSource)).length)===1&&(index?index.importFiles.get(importFileKey(b)):model.bookings.filter(x=>importFileKey(x)===importFileKey(b)).length)===1;
+ const proven=action==='remove'&&(fundSale?settlement:purchase||provenCashImport(b,e))&&(index?index.importKeys.get(importSourceKey(b.importSource)):model.bookings.filter(x=>importSourceKey(x.importSource)===importSourceKey(b.importSource)).length)===1&&(!fundSale||(index?index.importFiles.get(importFileKey(b)):model.bookings.filter(x=>importFileKey(x)===importFileKey(b)).length)===1);
  if(imported&&!proven)reasons.push('Importierte oder unbekannte Herkunft: den beleggebundenen Import-/Undo-Weg verwenden.');
  if(b.transferMatch||b.targetPositionId||e.status==='matched-internal-transfer'||['transfer','swap','merger'].includes(b.type))reasons.push('Verknüpfter Vorgang: Gegenbuchungen müssen gemeinsam fachlich geprüft werden.');
  if(p.wallet?.enabled||p.wallet?.address||p.wallet?.xpub)reasons.push('Wallet-/Blockchain-Ereignisse sind hier gesperrt.');
@@ -141,6 +164,10 @@ function eligibility(model,b,action,{checkReferences=true,index=null}={}){
  else if(Object.keys(b).some(k=>!bookingKeys.has(k))||Object.keys(e).some(k=>!journalKeys.has(k))||e.postings.some(p=>Object.keys(p).some(k=>!postingKeys.has(k))))reasons.push('Unbekannte Buchungs- oder Journalfelder: Referenzkette zuerst klären.');
  if(action==='notes')return [...new Set(reasons)];
  if(model.snapshots.some(s=>s.date>=b.date))reasons.push('Spätere Kontrollpunkte könnten widersprechen; zuerst beleggebunden abgleichen.');
+ if(purchase){
+  try{purchaseReversal(model,b,e,p,purchase);}catch(error){reasons.push(error.message);}
+  return [...new Set(reasons)];
+ }
  if(fundSale){
   try{fundSaleReversal(model,b,e,p,settlement);}catch(error){reasons.push(error.message);}
   return [...new Set(reasons)];
@@ -176,9 +203,12 @@ export function previewBookingChange(model,request){
  const reason=String(request.reason||'').trim();if(!reason||reason.length>180)throw Error('Bitte eine Belegreferenz oder Begründung mit höchstens 180 Zeichen angeben.');
  const selected=ids.map(id=>{const b=model.bookings.find(x=>x.id===id);if(!b)throw Error('Buchung nicht vorhanden oder technisch; Auswahl neu prüfen.');return b;});
  const blocks=selected.flatMap(b=>eligibility(model,b,action).map(reason=>({id:b.id,reason})));
- if(action==='remove'&&ids.length!==1&&selected.some(b=>b.type==='sell'))blocks.push({id:ids[0],reason:'Fondsverkauf zur Einzelrücknahme separat auswählen.'});
+ if(action==='remove'&&ids.length!==1&&selected.some(b=>['buy','sell'].includes(b.type)))blocks.push({id:ids[0],reason:'Kauf oder Fondsverkauf zur Rücknahme separat auswählen.'});
  const result={action,ids:[...ids],blocks,ready:false,effects:[],beforeTotalEURExact:totalExactEUR(model),afterTotalEURExact:null,candidate:null};
  if(action==='edit'&&request.changes?.date&&model.snapshots.some(s=>s.date>=request.changes.date))blocks.push({id:ids[0],reason:'Das neue Datum berührt gespeicherte Kontrollpunkte.'});
+ if(action==='edit'&&model.journalEntries.some(entry=>entry.sequence>model.journalEntries.find(e=>e.id===selected[0].journalEntryId)?.sequence&&
+  entry.type==='correction'&&entry.postings.some(posting=>posting.positionId===selected[0].positionId)))
+  blocks.push({id:ids[0],reason:'Späteren Bestandsabgleich der Position zuerst prüfen.'});
  if(blocks.length)return result;
  if(action!=='remove'){
   const b=selected[0],changes=request.changes||{},sameNote=String(changes.notes??b.notes??'').trim()===String(b.notes||'');
@@ -190,30 +220,53 @@ export function previewBookingChange(model,request){
   const note=String(request.changes?.notes??'').trim();if(note.length>180)throw Error('Notiz ist zu lang.');
   candidate.bookings.find(b=>b.id===ids[0]).notes=note;
  }else{
-  for(const b of selected){
-   const e=model.journalEntries.find(e=>e.id===b.journalEntryId),posting=e.postings.find(p=>p.positionId===b.positionId),p=candidate.positions.find(p=>p.id===b.positionId);
-   if(b.type==='sell'){
-    const {opening,cashId,cashAfter}=fundSaleReversal(model,b,e,p,importedFundSaleSettlement(b,e));
-    const cash=candidate.positions.find(p=>p.id===cashId);
-    p.quantityExact=opening.quantityExact;p.quantity=Number(p.quantityExact);
-    p.costBasisExact=opening.costBasisExact;p.costBasisEUR=Number(p.costBasisExact);
-    p.realizedPnLExact=opening.realizedPnLExact??null;p.realizedPnLEUR=p.realizedPnLExact===null?null:Number(p.realizedPnLExact);
-    cash.quantityExact=exact(cashAfter);cash.quantity=Number(cash.quantityExact);
-    effectsPositions.add(cashId);
-    continue;
-   }
-   const next=units(p.quantityExact)-units(posting.quantityDeltaExact);if(next<0n)throw Error('Rücknahme führt zu negativem Geldbestand.');
-   p.quantityExact=exact(next);p.quantity=Number(p.quantityExact);
-  }
-  candidate.bookings=candidate.bookings.filter(b=>!ids.includes(b.id));
-  const journals=selected.map(b=>b.journalEntryId);candidate.journalEntries=candidate.journalEntries.filter(e=>!journals.includes(e.id));
-  candidate.externalCashFlows=candidate.externalCashFlows.filter(f=>!ids.includes(f.id));
-  if(action==='remove'&&candidate.bookingPresentation)setArchivePresentation(candidate,{bookingIds:candidate.bookingPresentation.archivedIds.filter(id=>!ids.includes(id))});
-  if(!ledgerQuantityAudit(candidate).ok)throw Error('Verbleibender chronologischer Verlauf ist nicht sicher.');
-  if(action==='edit'){
-   const b=selected[0],changes=request.changes||{};
+  const correctedInPlace=action==='edit'&&(request.changes?.date??selected[0].date)===selected[0].date;
+  if(correctedInPlace){
+   // Replace the two already-proven EUR postings at the original calendar
+   // position. All other bookings retain their amounts, IDs and sequence.
+   const b=candidate.bookings.find(b=>b.id===ids[0]),changes=request.changes||{};
    if(Object.keys(changes).some(k=>!['quantity','date','notes'].includes(k)))throw Error('Nur Betrag, Datum und Notiz sind hier änderbar.');
-   executeTransaction(candidate,{...b,id:b.id,quantity:changes.quantity??b.quantityExact,date:changes.date??b.date,notes:changes.notes??b.notes,unitPrice:1,fxRate:1});
+   const e=candidate.journalEntries.find(e=>e.id===b.journalEntryId),p=candidate.positions.find(p=>p.id===b.positionId),q=units(changes.quantity??b.quantityExact);
+   if(q<=0n)throw Error('Betrag muss positiv sein.');
+   const own=e.postings.find(posting=>posting.positionId===p.id),other=e.postings.find(posting=>posting!==own),old=units(own.quantityDeltaExact);
+   const delta=old<0n?-q:q,next=units(p.quantityExact)+delta-old;
+   if(next<0n)throw Error('Änderung führt zu negativem Geldbestand.');
+   p.quantityExact=exact(next);p.quantity=Number(p.quantityExact);
+   own.quantityDeltaExact=own.amountBookEURExact=exact(delta);other.amountBookEURExact=exact(-delta);
+   b.quantityExact=b.amountExactEUR=exact(q);b.quantity=b.amountEUR=Number(b.quantityExact);
+   b.notes=String(changes.notes??b.notes??'').trim();
+   if(b.notes.length>180)throw Error('Notiz ist zu lang.');
+   const flow=candidate.externalCashFlows.find(f=>f.id===b.id);
+   if(flow){flow.amountExactEUR=exact(delta);flow.amountEUR=Number(flow.amountExactEUR);}
+   validateJournalEntry(e);
+   if(!ledgerQuantityAudit(candidate).ok)throw Error('Korrigierter chronologischer Verlauf ist nicht sicher.');
+  }else{
+   for(const b of selected){
+    const e=model.journalEntries.find(e=>e.id===b.journalEntryId),posting=e.postings.find(p=>p.positionId===b.positionId),p=candidate.positions.find(p=>p.id===b.positionId);
+    if(['buy','sell'].includes(b.type)){
+     const {opening,cashId,cashAfter}=b.type==='buy'?purchaseReversal(model,b,e,p,recordedEURPurchaseWithFee(b,e)):
+      fundSaleReversal(model,b,e,p,importedFundSaleSettlement(b,e));
+     const cash=candidate.positions.find(p=>p.id===cashId);
+     p.quantityExact=opening.quantityExact;p.quantity=Number(p.quantityExact);
+     p.costBasisExact=opening.costBasisExact??null;p.costBasisEUR=p.costBasisExact===null?null:Number(p.costBasisExact);
+     p.realizedPnLExact=opening.realizedPnLExact??null;p.realizedPnLEUR=p.realizedPnLExact===null?null:Number(p.realizedPnLExact);
+     cash.quantityExact=exact(cashAfter);cash.quantity=Number(cash.quantityExact);
+     effectsPositions.add(cashId);
+     continue;
+    }
+    const next=units(p.quantityExact)-units(posting.quantityDeltaExact);if(next<0n)throw Error('Rücknahme führt zu negativem Geldbestand.');
+    p.quantityExact=exact(next);p.quantity=Number(p.quantityExact);
+   }
+   candidate.bookings=candidate.bookings.filter(b=>!ids.includes(b.id));
+   const journals=selected.map(b=>b.journalEntryId);candidate.journalEntries=candidate.journalEntries.filter(e=>!journals.includes(e.id));
+   candidate.externalCashFlows=candidate.externalCashFlows.filter(f=>!ids.includes(f.id));
+   if(action==='remove'&&candidate.bookingPresentation)setArchivePresentation(candidate,{bookingIds:candidate.bookingPresentation.archivedIds.filter(id=>!ids.includes(id))});
+   if(!ledgerQuantityAudit(candidate).ok)throw Error('Verbleibender chronologischer Verlauf ist nicht sicher.');
+   if(action==='edit'){
+    const b=selected[0],changes=request.changes||{};
+    if(Object.keys(changes).some(k=>!['quantity','date','notes'].includes(k)))throw Error('Nur Betrag, Datum und Notiz sind hier änderbar.');
+    executeTransaction(candidate,{...b,id:b.id,quantity:changes.quantity??b.quantityExact,date:changes.date??b.date,notes:changes.notes??b.notes,unitPrice:1,fxRate:1});
+   }
   }
  }
  const afterBookings=ids.map(id=>clone(candidate.bookings.find(b=>b.id===id)||null));
@@ -284,7 +337,7 @@ export function bookingRowActionReasons(model,id){
 
 /** One synchronous read-only row review. Indices never escape this call or grant
  * economic permissions; all action previews retain their fresh full checks. */
-export function bookingRowsActionReasons(model,ids){
+export function bookingRowsActionReasons(model,ids,{direct=false}={}){
  if(!ids.length)return new Map();
  const first=(items,key)=>{const map=new Map();for(const item of items)if(!map.has(item[key]))map.set(item[key],item);return map;};
  const bookings=first(model.bookings,'id'),index={journals:first(model.journalEntries,'id'),positions:first(model.positions,'id'),journalCounts:new Map(),flows:new Map(),importKeys:new Map(),importFiles:new Map()};
@@ -293,5 +346,5 @@ export function bookingRowsActionReasons(model,ids){
   if(b.importSource){const key=importSourceKey(b.importSource),file=importFileKey(b);index.importKeys.set(key,(index.importKeys.get(key)||0)+1);index.importFiles.set(file,(index.importFiles.get(file)||0)+1);}
  }
  for(const flow of model.externalCashFlows){if(!index.flows.has(flow.id))index.flows.set(flow.id,[]);index.flows.get(flow.id).push(flow);}
- return new Map(ids.map(id=>{const b=bookings.get(id);return [id,{notes:eligibility(model,b,'notes',{checkReferences:false,index}),remove:eligibility(model,b,'remove',{checkReferences:false,index})}];}));
+ return new Map(ids.map(id=>{const b=bookings.get(id);return [id,{notes:eligibility(model,b,'notes',{checkReferences:false,index}),remove:eligibility(model,b,'remove',{checkReferences:false,index}),...(direct&&b?{edit:eligibility(model,b,'edit',{checkReferences:false,index})}:{})}];}));
 }

@@ -41,6 +41,30 @@ test('Other accounts/providers cannot dilute a depot; mixed cash is included, si
  assert.equal((html.match(/class="account-allocation"/g)||[]).length,3);
  assert.match(html,/simple-cash-account/);
 });
+test('The only populated depot shares its provider summary and empty accounts show a compact status',()=>{
+ const {m,provider,add}=fixture();
+ m.accounts.unshift(createAccount({name:'Verrechnungskonto',type:'checking',providerId:provider.id},m));
+ add('ETF A',60);add('ETF B',40);
+ const before=frozenCopy(m),html=renderProviderAccounts(m,money,valueEUR,escapeHTML);
+ assert.match(html,/provider-note">Depot · 2 Positionen/);
+ assert.equal(html.split(money(100)).length-1,1);
+ assert.doesNotMatch(html,/provider-account-head|data-action="view-account"|0 Positionen/);
+ assert.ok(!html.includes(money(0)));
+ assert.match(html,/provider-empty-account"><div><strong>Verrechnungskonto<\/strong><\/div><small>Kein Bestand erfasst/);
+ assert.ok(html.indexOf('ETF B')<html.indexOf('Verrechnungskonto'));
+ assert.equal(frozenCopy(m),before);
+});
+test('A second populated account keeps its own balance and position navigation',()=>{
+ const {m,provider,add}=fixture();add('ETF',100);
+ const cash=createAccount({name:'Verrechnungskonto',type:'checking',providerId:provider.id},m);m.accounts.push(cash);
+ add('Guthaben',0,{accountId:cash.id,kind:'cash',quantity:0,price:1});
+ const html=renderProviderAccounts(m,money,valueEUR,escapeHTML);
+ assert.match(html,/2 Konten · 2 Positionen/);
+ assert.equal((html.match(/data-action="view-account"/g)||[]).length,2);
+ assert.match(html,/Verrechnungskonto<\/strong><small>1 Position<\/small>/);
+ assert.ok(html.includes('aggregate-account-value"><strong>'+money(0)+'</strong>'));
+ assert.doesNotMatch(html,/Kein Bestand erfasst/);
+});
 test('Excluded duplicates, liabilities and negative values do not produce negative or oversized rings',()=>{
  const {m,add}=fixture();const asset=add('Anlage',100),excluded=add('Duplikat',900,{valuationMode:'excluded'});
  const debt=add('Schuld',70,{valuationMode:'liability',economicRole:'borrowed'}),negative=add('Negativer Beitrag',20);

@@ -85,13 +85,32 @@ export function readPortfolioRecord(db) {
   });
 }
 
+// Store only the pending action ID and counts. Selection files never enter storage.
+export function stageCSVImport(db,expectedRevision,attempt){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),read=store.get(KEY);
+  let failure;
+  read.onsuccess=()=>{
+   try{
+    const current=read.result;
+    assertRecord(current);
+    if(!current||current.deleted||current.revision!==expectedRevision)
+     throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
+    store.put({...current,csvImport:{...attempt,state:'pending'}},KEY);
+   }catch(error){failure=error;tx.abort();}
+  };
+  tx.oncomplete=()=>resolve();
+  tx.onabort=()=>reject(failure||tx.error||Error('Import konnte nicht vorgemerkt werden.'));
+ });
+}
+
 /**
  * Compare-and-swap within ONE IndexedDB readwrite transaction.
  * expectedRevision=null means the store must be empty. A deletion writes a
  * tombstone, preserving the revision and preventing a stale tab from reviving it.
  * raw=null removes the portfolio without resetting the conflict history.
  */
-export function commitPortfolioRecord(db, {expectedRevision, raw,settings, confirmedActive = false}) {
+export function commitPortfolioRecord(db, {expectedRevision, raw,settings, confirmedActive = false,csvImport}) {
   if (expectedRevision !== null &&
       (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
     return Promise.reject(new TypeError('Ungültige erwartete Speicherrevision.'));
@@ -116,8 +135,16 @@ export function commitPortfolioRecord(db, {expectedRevision, raw,settings, confi
         if (revision === Number.MAX_SAFE_INTEGER) {
           throw new Error('Speicherrevision kann nicht weiter erhöht werden.');
         }
+        let result=csvImport===null?null:current?.csvImport;
+        if(csvImport){
+          const expected=csvImport.state==='committed'?'pending':'committed';
+          if(result?.id!==csvImport.id||result.state!==expected)
+            throw Error('Importstatus in einem anderen Tab geändert. Bitte neu laden.');
+          result={...result,state:csvImport.state};
+        }
         nextRecord = {
           schemaVersion: 1,
+          ...(portable!==null&&result?{csvImport:result}:{}),
           revision: (revision ?? 0) + 1,
           raw: portable,
           ...(confirmedActive && portable !== null ? {confirmedActive: true} : {}),

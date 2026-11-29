@@ -22,12 +22,11 @@ export function accountAllocation(positions,valueEUR,{depot=false,now=Date.now()
  const missing=rows.some(r=>r.missing),gross=rows.reduce((sum,r)=>sum+(r.value??0),0);
  const usable=!missing&&Number.isFinite(gross)&&gross>0;
  const separate=rows.some(r=>r.reason&&!r.missing),review=rows.some(r=>r.review);
- const note=(depot?'Gewichtung im Depot':'Gewichtung im Konto')+' · positive Anlagen inkl. Guthaben'+
-  (missing?' · Gewichtung unvollständig: EUR-Bewertung fehlt.':
-   !usable?' · Kein bewertbarer positiver Gesamtwert.':
-   review?' · Nach gespeicherten Bewertungen; Kurs-/FX-Qualität prüfen.':'.')+
-  (separate?' Ausgeschlossene und negative Beiträge sowie Verbindlichkeiten ohne Anteil.':'');
- return {basis,note,shares:new Map(rows.map(row=>{
+ const note=missing?'Gewichtung unvollständig: EUR-Bewertung fehlt.':
+  !usable?'Kein bewertbarer positiver Gesamtwert.':
+  basis+' · positive Anlagen inkl. Guthaben.'+(review?' Nach gespeicherten Bewertungen.':'');
+ const exclusions=separate?' Ausgeschlossene und negative Beiträge sowie Verbindlichkeiten ohne Anteil.':'';
+ return {basis,note:note+exclusions,shares:new Map(rows.map(row=>{
   const percent=usable&&row.value!==null?100*(row.value/gross):null;
   const label=percent===null?'–':formatAllocationShare(percent);
   const reason=row.reason||(missing?'Gewichtung unvollständig':!usable?'Kein positiver Gesamtwert':'');
