@@ -46,6 +46,17 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await p.locator('[data-history-unit=eur]').click();await go('dashboard');
    await p.locator('[data-allocation-unit=eur]').click();
    assert.ok((await axis('miniChart')).every(label=>label.endsWith('€')));
+   await go('more');
+   assert.equal(await p.locator('#systemTitle').innerText(),'System & Daten');
+   assert.match(await p.locator('#systemHeader').innerText(),/Lokal aktiv · 2 Konten/);
+   const legend=p.locator('.system-legend a');
+   assert.deepEqual(await legend.allTextContents(),['1 Anbieter','Quellen 1/4','Backup offen']);
+   const targets=await legend.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+   assert.ok(targets.every((r,i)=>r.height>=44&&r.width>=44&&Math.abs(r.top-targets[0].top)<1&&r.right<=width&&(!i||r.left>=targets[i-1].right)));
+   for(const [i,sectionId] of ['moreAccounts','moreSources','moreData'].entries()){
+    await legend.nth(i).click();assert.equal(new URL(p.url()).hash,'#'+sectionId);
+   }
+   await fits('System & Daten '+width);
    if(width<=720)continue;
    for(const tab of ['dashboard','history','positions','bookings','more']){
     await go(tab);await fits(tab+' at '+width);
@@ -169,19 +180,14 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const hintGap=await p.locator('#autoRefreshHelp').evaluate(el=>el.getBoundingClientRect().top-document.getElementById('autoRefresh').getBoundingClientRect().bottom);
    assert.ok(hintGap>=0&&hintGap<=8,'interval explanation gap '+hintGap);
    await section('moreAccounts');
-   if(width<=720){
-    const actions=p.locator('#mobileHeader .mobile-status-actions');
-    assert.match(await actions.innerText(),/1 Anbieter/);assert.match(await actions.innerText(),/Gespeichert/);
-    assert.match(await actions.innerText(),/Quellen 1\/4/);
-    const box=await actions.boundingBox(),nav=await p.locator('#mobileNav').boundingBox();
-    assert.ok(box.y+box.height<=nav.y+1,'status actions above navigation');
-   }else assert.match(await p.locator('#moreHeaderSummary').innerText(),/1 Anbieter · Lokal gespeichert · 1\/4 Quellen/);
    const provider=p.locator('[data-provider-settings="synthetic"]');
    const arrowRight=await provider.locator(':scope > summary').evaluate(el=>{
     const bounds=el.getBoundingClientRect(),arrow=getComputedStyle(el,'::after');
     return bounds.right-parseFloat(arrow.right)-parseFloat(arrow.width);
    });
-   const edit=await p.locator('.settings-provider-actions [data-action=edit-provider]').first().boundingBox();
+   const editButton=p.locator('.settings-provider-actions [data-action=edit-provider]').first();
+   await editButton.waitFor({state:'visible'});
+   const edit=await editButton.boundingBox();
    assert.ok(arrowRight>=edit.x+edit.width,'arrow follows provider edit action');
    const remove=provider.locator('[data-action="delete-provider"]');
    if(await provider.getAttribute('open')!==null)await provider.locator('summary').first().click();

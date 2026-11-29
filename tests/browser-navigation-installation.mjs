@@ -82,16 +82,16 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.locator('#dismissInstallHint').click();assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false);assert.equal(await p.evaluate(()=>document.activeElement.dataset.page),'more','dismissal leaves a visible keyboard target');
   for(const page of ['dashboard','positions','more'])await nav(p,page);
   assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false);await p.reload();await ready(p);await prompt(p);assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false,'persistent dismissal survives reload');
-  await nav(p,'more');await p.locator('#installButton').click();assert.equal(await p.evaluate(()=>window.__installCalls),1,'dismissal of hint leaves the More action available');
+  await nav(p,'more');await p.locator('#installButtonMobile').click();assert.equal(await p.evaluate(()=>window.__installCalls),1,'dismissal of hint leaves the More action available');
   for(const outcome of ['accepted','error','pending']){
-   await prompt(p,outcome);await p.locator('#installButton').click();
+   await prompt(p,outcome);await p.locator('#installButtonMobile').click();
    if(outcome==='pending'){
-    assert.equal(await p.locator('#installButton').isDisabled(),true);await p.locator('#installButton').evaluate(e=>e.click());assert.equal(await p.evaluate(()=>window.__installCalls),1,'pending prompt cannot be consumed twice');await p.evaluate(()=>window.__installResolve({outcome:'dismissed'}));
+    assert.equal(await p.locator('#installButtonMobile').isDisabled(),true);await p.locator('#installButtonMobile').evaluate(e=>e.click());assert.equal(await p.evaluate(()=>window.__installCalls),1,'pending prompt cannot be consumed twice');await p.evaluate(()=>window.__installResolve({outcome:'dismissed'}));
    }
-   await p.waitForFunction(()=>!document.getElementById('installButton').disabled);
-   assert.equal(await p.evaluate(()=>window.__installCalls),1);assert.equal(await p.locator('#installButton').isVisible(),false,'consumed prompt disappears until the browser offers another');
+   await p.waitForFunction(()=>!document.getElementById('installButtonMobile').disabled);
+   assert.equal(await p.evaluate(()=>window.__installCalls),1);assert.equal(await p.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog','manual installation help becomes available after the browser prompt is consumed');
   }
-  await prompt(p);await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));assert.equal(await p.locator('#installButton').isVisible(),false);assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false);assert.deepEqual(await record(p),before);
+  await prompt(p);await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));assert.equal(await p.locator('#installButtonMobile').isVisible(),false);assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false);assert.deepEqual(await record(p),before);
   checks.push('late prompt; dismissal/navigation/reload; accepted/dismissed/error/pending; single consumption; delivered appinstalled handler with synthetic event; exact IDB record unchanged');
   for(const blocked of ['local','both']){
    const q=await fresh(blocked),stored=await record(q);await prompt(q);await q.locator('#dismissInstallHint').click();await nav(q,'more');await prompt(q);assert.equal(await q.locator('#sidebarInstallHint').isVisible(),false,'blocked preference writes retain memory');
@@ -99,8 +99,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(await record(q),stored);
   }
   checks.push('local preference storage failure/session fallback and both stores failing/memory; portfolio bytes unchanged');
-  const standalone=await fresh('none',true),standaloneBefore=await record(standalone);await nav(standalone,'more');await prompt(standalone);assert.equal(await standalone.locator('#installButton').isVisible(),false);assert.equal(await standalone.locator('#sidebarInstallHint').isVisible(),false);
-  await standalone.evaluate(()=>window.__setSyntheticStandalone(false));await standalone.locator('#sidebarInstallHint').waitFor({state:'visible'});await standalone.locator('#installButton').focus();await standalone.evaluate(()=>window.__setSyntheticStandalone(true));assert.equal(await standalone.locator('#installButton').isVisible(),false);assert.equal(await standalone.evaluate(()=>document.activeElement.dataset.page),'more','hiding an installation control retains visible navigation focus');
+  const standalone=await fresh('none',true),standaloneBefore=await record(standalone);await nav(standalone,'more');await prompt(standalone);assert.equal(await standalone.locator('#installButtonMobile').isVisible(),false);assert.equal(await standalone.locator('#sidebarInstallHint').isVisible(),false);
+  await standalone.evaluate(()=>window.__setSyntheticStandalone(false));await standalone.locator('#sidebarInstallHint').waitFor({state:'visible'});await standalone.locator('#installButtonMobile').focus();await standalone.evaluate(()=>window.__setSyntheticStandalone(true));assert.equal(await standalone.locator('#installButtonMobile').isVisible(),false);assert.equal(await standalone.evaluate(()=>document.activeElement.dataset.page),'more','hiding an installation control retains visible navigation focus');
   assert.deepEqual(await record(standalone),standaloneBefore);checks.push('synthetic initial standalone and media change hide all offers and restore visible focus; exact IDB record unchanged; no hardware claim');
   const layout=await fresh();
   for(const width of [320,390,430,768,1440]){await layout.setViewportSize({width,height:900});await nav(layout,'dashboard');await scan(layout);assert.equal(await layout.locator('.summary-classes>b,.summary-classes>span').count(),0);}

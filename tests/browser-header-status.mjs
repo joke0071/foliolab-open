@@ -28,10 +28,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  try{
   await p.goto(base);await ready();await waitForAsyncReadiness(p,async()=>{const r=await navigator.serviceWorker.getRegistration();return r?.active?.state==='activated'&&navigator.serviceWorker.controller===r.active;});
   await p.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{blankModel,createProvider}=await import('/src/model.js');const s=new PortfolioStorage();await s.initialize();const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'synthetic-header',name:'SYNTHETIC header provider'}));await s.save(m);s.close();});
-  await p.reload();await ready();assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'');let before=await record();await p.locator('[data-page=more]:visible').click();
+  await p.reload();await ready();assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'');let before=await record();await p.locator('[data-page=more]:visible').click();await p.locator('[data-summary-route=moreData]').click();
   for(const [width,height] of [[320,560],[360,560],[390,560],[412,560],[430,560],[768,560],[1440,900],[740,360]]){
    await p.setViewportSize({width,height});
-   if(width>720)await p.locator('.sidebar-footer [data-header-status=drive]').scrollIntoViewIfNeeded();
+   await button('drive').scrollIntoViewIfNeeded();
    const g=await p.locator('[data-header-status]:visible').evaluateAll(bs=>bs.map(b=>{const r=b.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height,label:b.getAttribute('aria-label')};}));
    assert.equal(g.length,2);assert.ok(g.every(r=>r.width>=44&&r.height>=44&&r.left>=0&&r.right<=width&&r.top>=0&&r.bottom<=height+1&&r.label),JSON.stringify({width,height,g}));assert.ok(g[0].right<=g[1].left);
    if(width<=720){assert.equal(await p.locator('#mobileHeader .logo').count(),0);assert.equal(await p.locator('#mobilePortfolioStatus').evaluate(e=>e.getBoundingClientRect().height),1,'no persistent mobile text line');}
@@ -40,9 +40,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(await record(),before,'status reads never write the portfolio');
   }
   await p.setViewportSize({width:320,height:560});
-  await p.evaluate(()=>{for(const e of document.querySelectorAll('.mobile-status-actions small')){const s=getComputedStyle(e);e.style.fontSize=(parseFloat(s.fontSize)*1.25)+'px';}});
+  await p.evaluate(()=>{for(const e of document.querySelectorAll('.data-status-actions small')){const s=getComputedStyle(e);e.style.fontSize=(parseFloat(s.fontSize)*1.25)+'px';}});
   assert.ok(await p.locator('.mobile-header').evaluate(e=>e.scrollWidth<=innerWidth),'125% status labels fit the header');
-  await p.evaluate(()=>document.querySelectorAll('.mobile-status-actions small').forEach(e=>e.style.removeProperty('font-size')));
+  await p.evaluate(()=>document.querySelectorAll('.data-status-actions small').forEach(e=>e.style.removeProperty('font-size')));
   await button('drive').click();assert.equal(await p.locator('#googleDriveBackupSetup').evaluate(e=>e.open),true);assert.equal(await p.locator('#pageTitle').evaluate(e=>e===document.activeElement&&e.textContent==='Google Drive Backup'),true);
   assert.deepEqual(await record(),before,'opening Drive settings does not change financial data');
   // Real local encryption and real application backend; only Google transport is stubbed.
@@ -66,7 +66,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
    };
   });
-  await p.reload();await ready();await readyDriveAuth();assert.equal(await button('drive').getAttribute('data-state'),'auth');
+  await p.reload();await ready();await readyDriveAuth();await p.locator('[data-summary-route=moreData]').click();assert.equal(await button('drive').getAttribute('data-state'),'auth');
   await p.evaluate(()=>{window.__syntheticOAuthResult='cancel';});await button('drive').click();await p.locator('#headerStatusDialog[open]').waitFor();assert.match(await p.locator('#headerStatusBody').innerText(),/Anmeldefenster geschlossen/);assert.equal(await uploads(),0);assert.equal(await p.evaluate(()=>window.FolioDriveBackup.getStatus().lastBackupAt),'');await scan();await p.screenshot({path:out+'/'+engine+'-320-oauth-cancel.png'});await closeStatus();
   // A real competing canonical revision without any visibility/storage event.
   // The backup itself must check freshness; a status click is not a prerequisite.

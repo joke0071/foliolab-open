@@ -210,9 +210,11 @@ historyMetric.addEventListener('click',event=>{
 document.querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
 document.addEventListener('click',event=>{
  if(!event.target.closest('#mobileHeader,#mobileContext,#overviewModes,.mobile-status-actions,.dashboard-metrics'))return;
- const button=event.target.closest('button');if(!button)return;
+ const button=event.target.closest('button,a[data-summary-route]');if(!button)return;
  const {allocationUnit:unit,kind,flow,summaryRoute}=button.dataset;
  if(summaryRoute){
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+  event.preventDefault();
   go('more',{section:'#'+summaryRoute});
   const destination=$('sectionNav').querySelector('[aria-current="page"]')||$('pageTitle');
   destination.focus({preventScroll:true});return;
@@ -427,6 +429,7 @@ function summaryButton(attribute,value,label,active){
 function renderAllocationHead(alloc,aggregate){
  const slices=alloc.slices;
  $('overviewModes').querySelector('.allocation-units').hidden=!slices.length||aggregate.value===money(0)||aggregate.value===money(-0);
+ if($('overviewModes').querySelector('.allocation-units').hidden)allocationUnit='eur';
  for(const button of $('overviewModes').querySelectorAll('[data-allocation-unit]'))button.setAttribute('aria-pressed',String(button.dataset.allocationUnit===allocationUnit));
  $('allocationHead').innerHTML='<div class="summary-bar" aria-hidden="true">'+slices.map(()=>'<i></i>').join('')+'</div>'+
   '<div class="summary-classes">'+slices.map(s=>'<span><small><i></i>'+esc(s.name)+'</small><b>'+esc(allocationUnit==='eur'?money(s.value):formatAllocationShare(s.percent))+'</b></span>').join('')+'</div>'+
@@ -601,14 +604,14 @@ function renderHistoryRange(samples,basis){
  target.title='Letzter Wert im Zeitraum: '+money(last);
 }
 function updateConnectionTiles(){
- $('headProviderCount').textContent=$('moreProviderStatus').textContent=model.providers.length+' Anbieter';
+ $('headProviderCount').textContent=model.providers.length+' Anbieter';
+ $('systemAccountCount').textContent=countLabel(model.accounts.length,'Konto','Konten');
  const s=model.settings;
  const sources=[['CoinGecko (ohne Schlüssel verfügbar)',true],['Alpha Vantage',Boolean(s.alphaVantageKey)],['Marketstack',Boolean(s.marketstackKey)],['EODHD',Boolean(s.eodhdWorkerEndpoint&&s.eodhdWorkerAccessToken)]];
  const label=$('headSources'),button=label.parentElement;
  const count=sources.filter(([,on])=>on).length+'/'+sources.length;
  label.textContent='Quellen '+count;
- $('moreSourceStatus').textContent=count+' Quellen';
- button.dataset.lamps=sources.map(([,on])=>on?'●':'○').join('');
+
  button.title=sources.map(([key,on])=>key+': '+(on?'eingerichtet':'aus')).join(' · ');
  button.setAttribute('aria-label',label.textContent+' · '+button.title);
 }
@@ -1489,14 +1492,20 @@ async function confirmLegacyQuoteRepair(positionId,field,button){
  }catch(error){notify('Kursprüfung: '+String(error.message||error).slice(0,180),true);}
  finally{button.disabled=false;}
 }
+window.addEventListener('foliolab-drive-status',renderBackupStatus);
 function renderBackupStatus(){
  const element=$('backupStatus');
  if(!element)return;
  let value='';
  try{value=localStorage.getItem('foliolab-open-last-backup-at')||'';}catch{}
  const date=new Date(value);
- $('headBackup').textContent=Number.isFinite(date.getTime())?'Backup '+date.toLocaleDateString('de-AT',{day:'2-digit',month:'2-digit'}):'Backup fehlt';
- $('headBackup').title=Number.isFinite(date.getTime())?'Letztes Backup am '+date.toLocaleDateString('de-AT'):'Noch kein Backup erstellt';
+ const remote=window.FolioDriveBackup?.getStatus?.().lastBackupAt;
+ const latest=Math.max(Date.parse(remote)||0,date.getTime()||0);
+ const secured=latest>0&&backupCounter()===0;
+ $('systemHeader').dataset.backup=secured?'saved':'open';
+ $('headBackup').textContent=secured?'Gesichert':'Backup offen';
+ const backupDate=latest?new Date(latest).toLocaleDateString('de-AT'):'';
+ $('headBackup').parentElement.title=backupDate?'Letzte Sicherung am '+backupDate+(secured?'':' · Änderungen seit der Sicherung'):'Noch keine Sicherung erstellt';
  element.textContent=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
   :'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.';
@@ -3971,7 +3980,7 @@ function updateInstallControls(){
   const name='FolioLab als App installieren';
   button.setAttribute('aria-label',name);button.title=name;
  });
- $('mobileInstalled').hidden=!installed;
+
  if(installed&&$('installHelpDialog').open)$('installHelpDialog').close();
  hint.hidden=installed||!direct||installPromptBusy||!installDesktopMedia.matches||installHintPreference.dismissed;
  if((hint.hidden&&hint.contains(active))||(active?.matches('[data-install-action][hidden]')))restoreInstallFocus(null);

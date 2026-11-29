@@ -3394,3 +3394,43 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #positionOverview>.toolbar>.action-group .action-label{display:inline}
 }
 @media(max-width:720px){#dashboardPage #dashboardReview{display:none}}
+
+#mobileHeader:not([data-section=more]) #systemHeader{display:none}
+#systemHeader{
+ --system-blue:#396da3;--system-green:#188361;--system-neutral:#85909b;
+ --system-local:var(--system-neutral);--system-backup:#bb7c14;
+ width:100%;min-width:0;color:var(--ink)
+}
+#systemHeader[data-storage=saved]{--system-local:var(--system-green)}
+#systemHeader:is([data-storage=error],[data-storage=conflict]){--system-local:var(--danger)}
+#systemHeader[data-backup=saved]{--system-backup:var(--system-green)}
+.system-heading,.system-legend{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.system-heading h2{font-size:1.125rem;line-height:1.25;margin:0}
+.system-heading p{margin:2px 0 0;color:var(--muted);font-size:.8125rem}
+#systemHeader #installButtonMobile:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:none;width:auto;height:auto;min-height:44px;margin:0;padding:0 10px;border:0;border-radius:999px;background:transparent;color:var(--on-tonal);font:inherit;font-size:.8125rem;font-weight:600}
+#systemHeader #installButtonMobile svg{width:17px;height:17px}
+.system-bar{display:flex;gap:2px;height:7px;overflow:hidden;border-radius:8px;margin:8px 0 0}
+.system-bar i{flex:1;background:var(--system-blue)}
+.system-bar i:nth-child(2){background:var(--system-local)}
+.system-bar i:last-child,.system-legend a:last-child i{background:var(--system-backup)}
+.system-legend{flex-wrap:wrap;gap:0 6px}
+.system-legend a{display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;min-height:44px;min-width:44px;color:var(--ink);text-decoration:none;font-size:.8125rem;font-weight:550}
+.system-legend a:hover{text-decoration:underline}
+.system-legend a i{width:8px;height:8px;flex:none;border-radius:50%;background:var(--system-blue)}
+.system-legend a:nth-child(2) i{background:var(--system-green)}
+@media(min-width:721px){
+ .data-status-actions{display:none}
+ .system-legend a{flex:1}
+ .system-heading h2{font-size:1.25rem}
+ .layout:has(#morePage.active) #installButton{display:none}
+ #bookingPanel.empty-ledger .booking-filter-tools{display:none}
+}
+@media(max-width:720px){
+ #mobileHeader[data-section=more]{padding-block:calc(8px + env(safe-area-inset-top)) 0}
+ .data-status-actions{display:flex;align-items:center;gap:8px;margin:8px 0}
+ .data-status-actions .header-status-button{display:inline-flex;gap:6px;align-items:center;width:auto;padding:4px 8px}
+ .data-status-actions .status-caption{display:grid;text-align:start}
+ .data-status-actions .status-caption strong{font-size:.75rem}
+ #positionOverview #positionFilterPanel>summary{font-size:.8125rem;gap:2px}
+}
+@media(forced-colors:active){.system-bar i,.system-legend i{border:1px solid CanvasText}}
