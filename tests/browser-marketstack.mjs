@@ -35,6 +35,9 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   // Every real secret field, including opt-in backup passwords and worker/RPC
   // inputs, receives the same local-only button. No value/event/storage effects.
   const beforeEyes=await record();
+  assert.equal(await page.locator('#backupPassword').count(),0);
+  await page.locator('#backupPasswordSetup').evaluate(panel=>panel.open=true);
+  await page.locator('.credential-control #backupPassword').waitFor({state:'attached'});
   const secretCount=await page.locator('.credential-control input').count();assert.ok(secretCount>=11);
   for(let i=0;i<secretCount;i++){
    const input=page.locator('.credential-control input').nth(i);

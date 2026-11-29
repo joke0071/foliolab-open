@@ -90,6 +90,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await p.locator('#backupPasswordSetup > summary').click();
    await p.locator('#backupPassword').waitFor();
    assert.equal(await p.locator('#backupPassword').getAttribute('autocomplete'),'new-password');
+   const showPassword=p.locator('.credential-toggle[aria-controls="backupPassword"]');
+   await showPassword.click();
+   assert.equal(await p.locator('#backupPassword').getAttribute('type'),'text');
+   await showPassword.click();
+   assert.equal(await p.locator('#backupPassword').getAttribute('type'),'password');
    await fits('Backup-Passwort');
    await section('moreSources');
    await p.waitForFunction(()=>document.querySelector('#backupPassword')===null);

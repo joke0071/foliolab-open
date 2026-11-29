@@ -3207,7 +3207,10 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
   const passwordPanel=$('backupPasswordSetup'),passwordMount=$('backupPasswordMount');
   const updatePasswordPanel=()=>{
     if(passwordPanel.open){
-      if(!passwordMount.firstChild)passwordMount.append($('backupPasswordFields').content.cloneNode(true));
+      if(!passwordMount.firstChild){
+        passwordMount.append($('backupPasswordFields').content.cloneNode(true));
+        installCredentialVisibility(passwordMount);
+      }
     }else{
       backupPasswordEditing=false;
       passwordMount.replaceChildren();
