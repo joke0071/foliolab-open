@@ -42,7 +42,7 @@ try{
    if(route==='history')assert.deepEqual(await page.locator('#historyOverview').evaluate(bounds),card,'history chart frame at '+width);
   }
   await page.locator('#mobileNav [data-page=bookings]').click();
-  assert.ok(await page.locator('#mobileHeader .booking-book').isVisible());
+  assert.ok(await page.locator('#mobileHeader .booking-start-actions').isVisible());
   assert.match(await page.locator('#mobileContext').innerText(),/Erste Buchung hinzufügen/);
   await page.locator('#mobileNav [data-page=more]').click();
   assert.match(await page.locator('#systemHeader').innerText(),/Lokal aktiv/);

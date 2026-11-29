@@ -520,9 +520,9 @@ function renderTradeHead(summary,rows,type){
 function renderBookingHead(rows,emptyJournal,monthRows,type,removedOnly){
  const context=$('mobileContext');
  if(emptyJournal){
-  if(bookingActions.parentElement.closest('.booking-book'))return;
+  if(bookingActions.parentElement.closest('.booking-start-actions'))return;
   context.replaceChildren($('bookingStartTemplate').content.cloneNode(true));
-  context.querySelector('.booking-book').append(bookingActions);
+  context.querySelector('.booking-start-actions').append(bookingActions);
   return;
  }
  if(bookingActions.parentElement!==bookingActionsHome)bookingActionsHome.append(bookingActions);

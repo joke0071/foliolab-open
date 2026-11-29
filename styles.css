@@ -3046,22 +3046,32 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .reference-note[open]{display:block;flex:1 1 100%;min-width:0}
 .reference-note p{margin:0 0 4px;overflow-wrap:anywhere}
 
-/* Both pages of the open book are the journal's original entry points. */
-.book-caption{display:none}
+/* The empty journal reuses the list's CSV and manual actions. */
+.booking-short-label{display:none}
 .booking-start,.trade-summary{color:var(--ink);line-height:1.25}
 .booking-start{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}
 .booking-start strong,.trade-title strong{display:block;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .booking-start strong{max-width:18ch;font-size:1.22rem;line-height:1.16}
 .booking-start small,.trade-summary small{display:block;color:var(--muted);font-size:.78rem}
-.booking-book{position:relative;isolation:isolate;min-width:125px;padding:10px 7px 13px;color:#693600}
-.book-art{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
-#mobileContext .booking-book .action-group{display:flex;align-items:stretch;justify-content:center;flex-wrap:nowrap;gap:0;margin:0}
-#mobileContext .booking-book button.btn{display:flex;flex:1 0 auto;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:46px;min-height:48px;width:auto;height:auto;margin:0;padding:2px 3px;background:transparent;border:0;box-shadow:none;color:#643813}
-#mobileContext .booking-book .action-icon{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;background:#fff9;border:1px solid #bd854966}
-#mobileContext .booking-book .action-svg{width:16px;height:16px;stroke-width:2.2}
-#mobileContext .booking-book .action-label{display:none}
-#mobileContext .booking-book .book-caption{display:block;font-size:.735rem;line-height:1.25;font-weight:650}
-.booking-book button:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+#mobileContext .booking-start-actions .action-group{
+ display:inline-flex;align-items:center;flex-wrap:nowrap;gap:2px;width:auto;
+ margin:0;padding:3px;border-radius:999px;background:rgb(138 81 35 / 9%)
+}
+#mobileContext .booking-start-actions .btn{
+ display:inline-flex;align-items:center;justify-content:center;gap:4px;
+ flex:none;width:auto;height:auto;min-height:44px;min-width:44px;margin:0;
+ padding:4px clamp(6px,1.5vw,12px);border:0;border-radius:999px;box-shadow:none;
+ color:#68401e;background:transparent;font-size:.8125rem;line-height:1.15
+}
+#mobileContext .booking-start-actions .primary{
+ color:#fff;background:linear-gradient(108deg,#935b1b,#a14c38)
+}
+#mobileContext .booking-start-actions .action-icon{color:inherit;display:inline-flex;width:16px;height:16px;flex:none}
+#mobileContext .booking-start-actions .action-svg{width:100%;height:100%;stroke-width:1.5}
+#mobileContext .booking-start-actions .action-svg path{vector-effect:non-scaling-stroke}
+#mobileContext .booking-start-actions .action-label{display:none}
+#mobileContext .booking-start-actions .booking-short-label{color:inherit;display:inline;font-size:inherit;white-space:nowrap;font-weight:600}
+#mobileContext .booking-start-actions button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 .trade-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 14px}
 .trade-title strong{font-size:clamp(1.3rem,5.5vw,1.8rem);letter-spacing:-.035em}
 .trade-title:only-child,.trade-title:not(:has(+.monthly-net)){grid-column:1/-1}
@@ -3079,7 +3089,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .trade-legend .trade-sell::before{background:#f3bf81}
 #mainContent>#mobileContext:has(.booking-start,.trade-summary){padding:10px 16px;border-radius:12px;background:linear-gradient(110deg,#ffecd5,#fff9f1 60%,var(--canvas))}
 @media(forced-colors:active){
- .trade-comparison,.booking-book button.btn{outline:1px solid ButtonText}
+ .trade-comparison,.booking-start-actions button.btn{outline:1px solid ButtonText}
  .trade-comparison rect,.monthly-net rect{fill:CanvasText}
 }
 

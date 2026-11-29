@@ -146,7 +146,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await navigate('bookings');await section('bookingPanel');
    assert.deepEqual(await tabs(),['Buchungen','Erträge','Transfers']);
    assert.equal(await p.locator('#mobileContext .trade-summary,#mobileContext .booking-headline,#mobileContext .booking-activity').count(),0);
-   assert.ok(await p.locator('.booking-book #openCSVImport').isVisible());
+   assert.ok(await p.locator('.booking-start-actions #openCSVImport').isVisible());
    const startCard=p.locator('#bookingList>.booking-start-card');
    assert.ok(await startCard.isVisible());assert.equal(await startCard.locator('li').count(),3);
    assert.equal(await startCard.locator('button,a').count(),0);assert.match(await startCard.innerText(),/optionale Gebühren und Steuern/);
