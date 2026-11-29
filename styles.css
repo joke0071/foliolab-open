@@ -3046,22 +3046,46 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .reference-note[open]{display:block;flex:1 1 100%;min-width:0}
 .reference-note p{margin:0 0 4px;overflow-wrap:anywhere}
 
-/* Both pages of the open book are the journal's original entry points. */
-.book-caption{display:none}
+/* The empty journal reuses the list's CSV and manual actions. */
+.booking-short-label{display:none}
 .booking-start,.trade-summary{color:var(--ink);line-height:1.25}
-.booking-start{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}
+#mobileHeader[data-section=bookings]:has(.booking-start){padding-block:22px}
+.booking-start{
+ display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+ column-gap:16px;row-gap:16px
+}
+.booking-start-copy{min-width:0}
+.booking-receipts{display:block;width:86px;height:64px;pointer-events:none}
+.booking-start-actions{grid-column:1/-1;justify-self:start;max-width:100%}
 .booking-start strong,.trade-title strong{display:block;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.booking-start strong{max-width:18ch;font-size:1.22rem;line-height:1.16}
-.booking-start small,.trade-summary small{display:block;color:var(--muted);font-size:.78rem}
-.booking-book{position:relative;isolation:isolate;min-width:125px;padding:10px 7px 13px;color:#693600}
-.book-art{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
-#mobileContext .booking-book .action-group{display:flex;align-items:stretch;justify-content:center;flex-wrap:nowrap;gap:0;margin:0}
-#mobileContext .booking-book button.btn{display:flex;flex:1 0 auto;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:46px;min-height:48px;width:auto;height:auto;margin:0;padding:2px 3px;background:transparent;border:0;box-shadow:none;color:#643813}
-#mobileContext .booking-book .action-icon{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;background:#fff9;border:1px solid #bd854966}
-#mobileContext .booking-book .action-svg{width:16px;height:16px;stroke-width:2.2}
-#mobileContext .booking-book .action-label{display:none}
-#mobileContext .booking-book .book-caption{display:block;font-size:.735rem;line-height:1.25;font-weight:650}
-.booking-book button:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+.booking-start strong{font-size:1.22rem;line-height:1.2}
+.trade-summary small{display:block;color:var(--muted);font-size:.78rem}
+@media(max-width:720px){
+ #mobileHeader[data-section=bookings]:has(.booking-start){padding-block-start:calc(22px + env(safe-area-inset-top))}
+}
+@media(min-width:768px){
+ .booking-start{grid-template-columns:minmax(0,1fr) auto auto;column-gap:clamp(24px,3vw,48px)}
+ .booking-start-actions{grid-column:auto;justify-self:end}
+}
+#mobileContext .booking-start-actions .action-group{
+ display:inline-flex;align-items:center;flex-wrap:nowrap;gap:2px;width:auto;
+ margin:0;padding:3px;border-radius:999px;background:rgb(138 81 35 / 9%)
+}
+#mobileContext .booking-start-actions .btn{
+ display:inline-flex;align-items:center;justify-content:center;gap:4px;
+ flex:none;width:auto;height:auto;min-height:44px;min-width:44px;margin:0;
+ padding:4px clamp(6px,1.5vw,12px);border:0;border-radius:999px;box-shadow:none;
+ color:#68401e;background:transparent;font-size:.8125rem;line-height:1.15
+}
+#mobileContext .booking-start-actions .primary{
+ color:#fff;background:linear-gradient(108deg,#935b1b,#a14c38)
+}
+#mobileContext .booking-start-actions .action-icon{color:inherit;display:inline-flex;width:16px;height:16px;flex:none}
+#mobileContext .booking-start-actions .action-svg{width:100%;height:100%;stroke-width:1.5}
+#mobileContext .booking-start-actions .action-svg path{vector-effect:non-scaling-stroke}
+#mobileContext .booking-start-actions .action-label{display:none}
+#mobileContext .booking-start-actions .booking-short-label{color:inherit;display:inline;font-size:inherit;white-space:nowrap;font-weight:600}
+#mobileContext .booking-start-actions button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 .trade-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 14px}
 .trade-title strong{font-size:clamp(1.3rem,5.5vw,1.8rem);letter-spacing:-.035em}
 .trade-title:only-child,.trade-title:not(:has(+.monthly-net)){grid-column:1/-1}
@@ -3079,7 +3103,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .trade-legend .trade-sell::before{background:#f3bf81}
 #mainContent>#mobileContext:has(.booking-start,.trade-summary){padding:10px 16px;border-radius:12px;background:linear-gradient(110deg,#ffecd5,#fff9f1 60%,var(--canvas))}
 @media(forced-colors:active){
- .trade-comparison,.booking-book button.btn{outline:1px solid ButtonText}
+ .trade-comparison,.booking-start-actions button.btn{outline:1px solid ButtonText}
  .trade-comparison rect,.monthly-net rect{fill:CanvasText}
 }
 
@@ -3133,7 +3157,8 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 #marketTitle{min-width:0}
 #marketTitle .overview-wordmark{display:block;width:fit-content;font-size:.875rem}
-#marketTitle strong{overflow-wrap:anywhere}
+.market-heading-line{display:flex;align-items:center;min-width:0}
+#marketHeading{min-width:0;overflow-wrap:anywhere}
 #overviewMode{margin-inline-start:auto}
 #overviewMode button{font-size:.8125rem}
 #marketHeading{font-size:1rem}
@@ -3186,6 +3211,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 [data-climate=yellow]{--climate-color:#c39b11}
 [data-climate=green]{--climate-color:#248355}
 .climate-dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--climate-color);box-shadow:0 0 0 3px color-mix(in srgb,var(--climate-color) 19%,transparent)}
+#marketInfoToggle:not([hidden]){display:grid;place-items:center}
 #marketInfoToggle{padding:0;flex-shrink:0;border-radius:50%;-webkit-tap-highlight-color:transparent}
 #marketInfo{width:min(25rem,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
 #marketClimateTitle .climate-dot{margin:0 5px 1px 3px}
@@ -3195,7 +3221,8 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .climate-legend{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;margin:0;padding:0;list-style:none;font-size:.68rem}
 .climate-legend li{display:inline-flex;align-items:center;gap:3px}
 .climate-legend li::before{content:"";width:.5rem;height:.5rem;border-radius:50%;background:var(--climate-color)}
-.climate-help{display:block;border-top:1px solid var(--line);padding-top:.65rem;margin-top:.65rem}
+#marketInfo .climate-divider{height:0;border:0;border-top:1px solid #c8ced8;margin:.65rem 0}
+.climate-help{display:block}
 @media(max-width:359px){
  #marketInfo{width:calc(100vw - 12px);max-width:calc(100vw - 12px);padding-inline:8px}
  .climate-legend{gap:2px}
@@ -3288,8 +3315,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobileHeader[data-section=more] .mobile-status-actions .status-caption small{font-weight:600}
  #mobileHeader[data-section=more] .mobile-status-actions .status-caption strong{font-weight:450;font-size:.72rem}
  #mobileHeader[data-section=more] .mobile-status-actions button::after{content:none}
- #mobileHeader[data-section=positions] .summary-chips button{background:linear-gradient(115deg,var(--tonal),var(--canvas));color:var(--on-tonal)}
- #mobileHeader[data-section=positions] .summary-chips button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--primary)}
  #mobileHeader[data-section=bookings] .monthly-net rect,#mobileHeader[data-section=bookings] .booking-bin rect{fill:url(#accent-bookings)}
  #mobileHeader[data-section=dashboard] .overview-wordmark{align-self:start;margin-bottom:3px}
 
@@ -3297,6 +3322,18 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 
 #providerOverview .provider-mark::before{content:attr(data-letter)}
 
+.position-legend{display:flex;flex-wrap:wrap;gap:0 8px}
+.position-legend button{
+ display:flex;flex:1 0 auto;align-items:center;gap:4px;min-width:44px;min-height:44px;
+ padding:0;border:0;background:transparent;color:var(--ink);font:inherit;font-size:.8125rem;
+ text-align:start;cursor:pointer
+}
+.position-legend i{width:8px;height:8px;flex:none;border-radius:50%}
+.position-legend button[aria-pressed=true]{
+ font-weight:700;text-decoration:underline;text-decoration-color:var(--primary);
+ text-decoration-thickness:2px;text-underline-offset:4px
+}
+.position-legend button:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
 .position-count-bar{display:flex;gap:2px;height:6px;overflow:hidden;border-radius:6px;margin:2px 0 6px}
 .position-count-bar i{flex-basis:0;background-image:linear-gradient(105deg,transparent,#ffffff36)}
 .dashboard-current .overview-wordmark{display:block;width:fit-content}

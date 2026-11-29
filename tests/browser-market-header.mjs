@@ -29,20 +29,42 @@ try{
  assert.ok(!(await page.evaluate(()=>indexedDB.databases())).some(db=>db.name==='foliolab-market'));
  assert.equal(await page.locator('.allocation-units').isVisible(),false);
  await page.evaluate(async()=>{
-  const {blankModel,createProvider,createAccount,createPosition,persist}=await import('/src/model.js');
+  const {blankModel,createProvider,createAccount,createPosition,snapshot,persist}=await import('/src/model.js');
   const m=blankModel(),provider=createProvider({name:'Testanbieter'});m.providers.push(provider);
   const account=createAccount({providerId:provider.id,name:'Testkonto'},m);m.accounts.push(account);
-  m.positions.push(createPosition({providerId:provider.id,accountId:account.id,name:'Testguthaben',kind:'cash',quantity:5,price:1},m));
+  for(const [kind,count] of [['etf',4],['crypto',11],['cash',3]]){
+   for(let i=0;i<count;i++)m.positions.push(createPosition({providerId:provider.id,accountId:account.id,name:kind+' '+i,kind,quantity:5,price:1},m));
+  }
+  snapshot(m,'2026-11-07','Erster Stichtag',{manualTotalEUR:'90'});
+  snapshot(m,'2026-11-29','Letzter Stichtag',{manualTotalEUR:'95'});
   persist(m);
  });
  await page.reload();await page.locator('[data-allocation-unit=percent]').tap();assert.equal(requests,0);
- for(const width of [320,390,430]){
+ for(const width of [320,390,430,1024,1440]){
   await page.setViewportSize({width,height:820});
+  const go=tab=>page.locator('[data-page="'+tab+'"]:visible').tap();
+  await go('positions');
+  const legend=page.locator('.position-legend button');
+  assert.deepEqual(await legend.allTextContents(),['4 ETF','11 Krypto','3 Guthaben']);
+  const boxes=await legend.evaluateAll(buttons=>buttons.map(b=>({y:b.offsetTop,height:b.offsetHeight,background:getComputedStyle(b).backgroundColor})));
+  assert.ok(boxes.every(box=>box.y===boxes[0].y&&box.height>=44&&box.background==='rgba(0, 0, 0, 0)'));
+  const filter=legend.filter({hasText:'11 Krypto'});
+  await filter.tap();
+  assert.equal(await filter.getAttribute('aria-pressed'),'true');
+  assert.equal(await filter.evaluate(b=>getComputedStyle(b).textDecorationLine),'underline');
+  assert.equal(await page.locator('#positionList .position-entry').count(),11);
+  await filter.tap();assert.equal(await page.locator('#positionList .position-entry').count(),18);
+  await go('dashboard');
+  const firstDate=page.locator('#miniChart .chart-x-labels span').first();
+  for(const unit of ['eur','percent']){
+   await page.locator('[data-allocation-unit='+unit+']').tap();
+   assert.equal(await firstDate.textContent(),'07.11.2026');
+  }
   const modes=await page.locator('#overviewMode').boundingBox(),units=await page.locator('.allocation-units').boundingBox();
   assert.ok(Math.abs(modes.x-units.x)<1&&units.y>=modes.y+modes.height&&units.y-modes.y-modes.height<=4);
   const logo=await wordmark.boundingBox();
-  assert.ok(logo && logo.x+logo.width<=modes.x && logo.y<=modes.y+modes.height);
-  await market.tap();assert.ok(await page.locator('#marketTitle .overview-wordmark').isVisible());await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
+  if(width<=720)assert.ok(logo && logo.x+logo.width<=modes.x && logo.y<=modes.y+modes.height);
+  await market.tap();assert.equal(await page.locator('#marketTitle .overview-wordmark').isVisible(),width<=720);await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
   assert.equal(await cells.count(),7);assert.equal(await page.locator('.allocation-units').isVisible(),false);
   const dimensions=await cells.evaluateAll(nodes=>nodes.map(el=>{
    const r=el.getBoundingClientRect(),n=el.querySelector('b');
@@ -58,7 +80,13 @@ try{
   assert.equal(await signal.getAttribute('aria-label'),'Marktklima: Ausgewogen');
   const hit=await signal.boundingBox(),dot=await signal.locator('.climate-dot').boundingBox();
   assert.ok(hit.width>=36&&hit.height>=36&&dot.width>=10&&dot.width<=12);
-  await signal.tap();assert.match(await popup.innerText(),/Punkt.*Tief und Hoch/);
+  const heading=await page.locator('#marketHeading').boundingBox();
+  assert.ok(Math.abs(heading.y+heading.height/2-dot.y-dot.height/2)<=1,'dot centred on heading at '+width);
+  await signal.tap();
+  const divider=popup.locator('hr');
+  assert.equal(await divider.evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
+  assert.ok(await divider.evaluate(el=>el.previousElementSibling.matches('.climate-legend')&&el.nextElementSibling.matches('.climate-help')));
+  assert.match(await popup.innerText(),/Punkt.*Tief und Hoch/);
   const popupBox=await popup.boundingBox();assert.ok(popupBox.x>=0&&popupBox.x+popupBox.width<=width+1);
   assert.equal(await page.locator('#climateSentiment').innerText(),'48,5');
   assert.equal(await page.locator('#climateMacro').innerText(),'–');
@@ -98,7 +126,8 @@ try{
   await new Promise(resolve=>{const tx=db.transaction('indicators','readwrite'),store=tx.objectStore('indicators'),r=store.get('btc');r.onsuccess=()=>store.put({...r.result,expires:0});tx.oncomplete=resolve;});db.close();
  });
  failBtc=true;await page.reload();await depot.waitFor();assert.equal(requests,1);
- await market.tap();await page.waitForFunction(()=>document.getElementById('marketStatus').textContent.includes('BTC'));
+ await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/market')),market.tap()]);
+ await page.waitForFunction(()=>document.getElementById('marketStatus').textContent.includes('BTC')&&document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
  assert.equal(await cells.nth(5).locator('b').textContent(),'104,3k');assert.equal(requests,2);
  await context.setOffline(true);await depot.tap();await market.tap();
  assert.equal(await cells.nth(5).locator('b').textContent(),'104,3k');assert.match(await page.locator('#marketStatus').innerText(),/Offline/);assert.equal(requests,2);
@@ -107,5 +136,5 @@ try{
   assert.equal(await market.isVisible(),false);assert.equal(await wordmark.isVisible(),false);
  }
  await page.locator('#mobileNav [data-page=dashboard]').tap();assert.ok(await wordmark.isVisible());
- console.log('Market header 320/390/430 · seven targets, no clipping, units, detail touch, no cold requests, IndexedDB and partial/offline fallback PASS');
+ console.log('Position legend and market header 320/390/430/1024/1440 · seven targets, no clipping, units, detail touch, no cold requests, IndexedDB and partial/offline fallback PASS');
 }finally{await browser.close();}

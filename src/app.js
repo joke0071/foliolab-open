@@ -1,5 +1,5 @@
 import {createMarketHeader} from './market-header.js';
-import {historyCardSamples,historyPeriodSummary,externalBookingTotals,bookingActivity,bookingTradeSummary} from './tab-summaries.js';
+import {overviewChartView,historyCardSamples,historyPeriodSummary,externalBookingTotals,bookingActivity,bookingTradeSummary} from './tab-summaries.js';
 import {createSectionViews} from './section-views.js';
 import {units,exact as exactDecimal,div,SCALE} from './decimal.js';
 import {createInstallHintPreference} from './install-hint-preference.js';
@@ -448,7 +448,7 @@ function renderPositionHead(scope,review){
  const bar=classes.length?'<div class="position-count-bar" aria-hidden="true">'+classes.map(()=>'<i></i>').join('')+'</div>':'';
  context.innerHTML='<div class="summary-line"><strong>'+countLabel(scope.length,'Position','Positionen')+'</strong><small>'+model.providers.length+' Anbieter</small>'+
   '<button type="button" class="summary-review" data-filter="__review" data-action="toggle-quality-review" aria-controls="qualityReviewPanel" aria-pressed="'+qualityReviewOpen+'">'+(review.length?'⚠ '+review.length+' prüfen':'Prüfbereich')+'</button></div>'+bar+
-  '<div class="summary-chips" role="group" aria-label="Anzahl nach Anlageklasse · Klasse filtern">'+classes.map(([kind,label])=>summaryButton('data-kind',kind,'<i></i>'+counts.get(kind)+' '+esc(label),positionKind===kind)).join('')+'</div>';
+  '<div class="position-legend" role="group" aria-label="Anzahl nach Anlageklasse · Klasse filtern">'+classes.map(([kind,label])=>summaryButton('data-kind',kind,'<i></i>'+counts.get(kind)+' '+esc(label),positionKind===kind)).join('')+'</div>';
  const segments=context.querySelectorAll('.position-count-bar i');
  for(const [index,button] of context.querySelectorAll('[data-kind]').entries()){
   const kind=button.dataset.kind;
@@ -520,9 +520,9 @@ function renderTradeHead(summary,rows,type){
 function renderBookingHead(rows,emptyJournal,monthRows,type,removedOnly){
  const context=$('mobileContext');
  if(emptyJournal){
-  if(bookingActions.parentElement.closest('.booking-book'))return;
+  if(bookingActions.parentElement.closest('.booking-start-actions'))return;
   context.replaceChildren($('bookingStartTemplate').content.cloneNode(true));
-  context.querySelector('.booking-book').append(bookingActions);
+  context.querySelector('.booking-start-actions').append(bookingActions);
   return;
  }
  if(bookingActions.parentElement!==bookingActionsHome)bookingActionsHome.append(bookingActions);
@@ -633,7 +633,8 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   renderOverviewChart(wealth);
 }
 function renderOverviewChart(wealth=wealthView()){
- const view=wealthBasis==='auto'?wealth:historicalWealthView(model,'auto');
+ const auto=wealthBasis==='auto'?wealth:historicalWealthView(model,'auto');
+ const view=overviewChartView(auto);
  const data=historyCardSamples(view.samples);
  const observed=view.basis==='observed',chart=$('miniChart');
  renderPeriodChange(view,view.samples);

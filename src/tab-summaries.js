@@ -9,6 +9,20 @@ export function historyCardSamples(samples){
  return dated.sort((a,b)=>a.date.localeCompare(b.date));
 }
 
+// Use the first saved valuation as the overview's left edge. Keep one
+// evidence series throughout, including the observations under the tooltips.
+export function overviewChartView(view){
+ if(view.basis==='observed')return view;
+ const observations=historyCardSamples(view.projection.observations);
+ if(!observations.length)return view;
+ const first=observations[0].date;
+ const samples=view.samples.filter(sample=>sample.date>=first);
+ if(samples[0]?.date===first&&samples.at(-1).date>=observations.at(-1).date){
+  return {...view,samples};
+ }
+ return {...view,basis:'observed',label:'Erfasste Stichtage',samples:observations.map(sample=>({...sample,breakBefore:true}))};
+}
+
 // The starting valuation already includes that day's flows. Link adjacent returns
 // for drawdown so an external withdrawal alone cannot create a new loss.
 export function periodGain(model,samples,basis){

@@ -40,8 +40,8 @@ try{
  await page.clock.setFixedTime(new Date('2026-10-21T12:00:00Z'));
  await page.goto('http://127.0.0.1:4173/');
  await expectMatchingLists();
- assert.equal(await page.locator('.booking-book #addBooking').count(),1);
- assert.equal(await page.locator('.booking-book #openCSVImport').count(),1);
+ assert.equal(await page.locator('.booking-start-actions #addBooking').count(),1);
+ assert.equal(await page.locator('.booking-start-actions #openCSVImport').count(),1);
  assert.equal(await page.locator('#bookingsPage #openCSVImport').count(),0);
  assert.equal(await page.locator('#mobileHeader').isVisible(),true);
  await page.evaluate(async()=>{
