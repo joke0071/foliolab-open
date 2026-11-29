@@ -1,43 +1,18 @@
 # Fortsetzungsprompt · FolioLab Open
 
-Arbeite im Repository https://github.com/joke0071/foliolab-open. Setze in diesem Durchlauf **die Kontofarben auf Positionskarten in der Übersicht** um und belege die ausgeführten Prüfungen. Danach folgt AP01 als eigener Durchlauf. Die Reihenfolge steht im [konsolidierten Arbeitsplan](KONSOLIDIERTE_ROADMAP.md).
+Arbeite in https://github.com/joke0071/foliolab-open. Schließe zuerst die laufende Integrationskette **#480 → #481 → #482** ab. Danach bearbeite **AP03**. Baue auf dem jeweils aktuellen `main` und den bestehenden PRs auf. Der [Arbeitsplan](KONSOLIDIERTE_ROADMAP.md) liegt auf `feature/flh05-import-foundation`.
 
-**Einstieg.** Hole den aktuellen `main`, prüfe offene PRs und die Cacheversion in `sw.js`. Entwickle vom aktuellen Produktstand. `feature/flh05-import-foundation` dient als Quelle für den Arbeitsplan.
+## GitHub-Checkpoint vom 29.11.2026
 
-## Nächster Schritt · Kontofarben auf Positionskarten in der Übersicht
+- **#480 / SW412**, Head `62491ab3`. Speicherleiste in „Mehr“ und Marktklimafarben. Offen, [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46316771089) lief beim Checkpoint.
+- **#481 / SW420**, Head `cbbfbcda`. Draft auf #480. Nur unter „Übersicht → Meine Konten und Depots“ werden Positionskarten in der vorhandenen Kontofarbe getönt. Lokal 1.567 Tests und 150 Ansichten in Chromium, Firefox und WebKit geprüft. Nativer Firefox-Zoom bei 200 % bestanden.
+- **#482 / SW421**, Head `ace12895`. Draft auf #481. AP01 einschließlich AP02 ist implementiert. Die CSV-Erkennung zählt Semikolon, Komma und Tab im ersten nichtleeren logischen Kopfdatensatz außerhalb zitierter Felder. Lokal 1.570 Tests bestanden, davon 48 gezielte Importtests. Die gemeldete CSV ließ sich über die Dateiauswahl auch nach einem Offline-Neustart einlesen.
+- `main` stand beim Checkpoint auf SW405 (`d0e10c99`). Die beiden lokalen Abnahmen der Entwürfe liegen vor. Ihre Pflicht-CI und Live-Abnahme stehen aus.
 
-Unter **Übersicht → Meine Konten und Depots** erhält jede Positionskarte über ihre ganze Fläche eine dezente Tönung in der vorhandenen Farbe ihres Kontos oder Anbieters. Nutze dieselbe Farbzuordnung wie im jeweiligen Kontokopf und Anteilsring. Flatex ist damit hellblau getönt, Ledger hellgold. Die Änderung gilt ausschließlich für die Positionskarten in diesem Bereich der Übersicht.
+## Integration und Freigabe
 
-**Abnahme.** Verwende synthetische Beispieldaten mit mehreren Positionen je Flatex- und Ledger-Konto. Klappe beide Kontogruppen gleichzeitig auf und prüfe die Karten im Normalzustand und in der aufgeklappten Detailansicht auf Mobil und Desktop. Die Zugehörigkeit muss an der Tönung erkennbar sein. Namen, Beträge, Prozentangaben und Fokusmarkierung bleiben gut lesbar. Führe die Browser-Matrix aus den Designregeln unten sowie `npm run check` und `npm test` aus. Bestimme die Cacheversion für `sw.js` am aktuellen Integrationsstand.
+1. Prüfe beim Start den aktuellen `main`, die Cacheversion in `sw.js`, Status, Basis und Head der drei PRs sowie die zugehörigen CI-Läufe. Verwende bereits laufende Prüfungen des aktuellen Stands. Falls #480 inzwischen abgeschlossen ist, setze beim ersten offenen PR fort. Falls #480 einen neuen Commit bekommen hat, prüfe dessen Änderungen und übernimm sie in der bestehenden Reihenfolge.
+2. Führe #481 erst nach #480 und #482 erst nach #481 nach `main`. Stelle den jeweiligen Draft auf den dann aktuellen `main`, prüfe nach einem Squash den effektiven Diff und verwende die vorhandenen Feature-Commits. Halte Cacheversionen eindeutig. Auf dem tatsächlich zu mergenden Stand müssen Syntax, Tests und Pflicht-CI grün sein. Prüfe danach die ausgelieferte Version im bestehenden Live-Abnahmeweg. Bei #481 prüfe die Flatex- und Ledger-Karten in der Übersicht, bei #482 die CSV-Vorschau und den Offline-Neustart. Nutze für die Details die PR-Beschreibungen und den Arbeitsplan.
+3. Sobald AP01 live abgenommen ist, setze **AP03** als eigenen Schnitt um. Baue in `src/csv-records.js` einen bytebasierten Leser mit strikter UTF-8-Erkennung einschließlich BOM, ISO-8859-1-Fallback und klarer Behandlung von C1-/CP1252-Bytes, UTF-16 und Binärdaten. Prüfe „Gebühr“, „Stück“ und „Müller“ mit Byte-Fixtures. Der native flatex-Decoder erhält weiterhin die Originalbytes. Die Anbindung an die Einstiegspfade folgt in AP04a und AP04b. Führe `npm run check` und `npm test` aus.
 
-## Anschließender Durchlauf · AP01 – automatische CSV-Trennzeichenerkennung für zitierte Kopfzeilen
-
-Prüfe `src/csv-records.js` auf dem dann aktuellen `main`. Der historische Vergleichsstand vom 29.11.2026 war `6b59477014c0ebea21b0e49d79ee5fcbcc0554b0` (SW399, 1.568 bestandene Node-Tests). Bei Veröffentlichung des Plans war #478 mit den flachen Belegkarten als SW400 auf `main` (`7302a8eb`) integriert.
-
-**Produktkontext.** FolioLab ist eine lokale Vanilla-JS-PWA mit fünf Tabs, IndexedDB, Revisionsvergleich gegen konkurrierende Schreibvorgänge, einem Buchungsjournal und optionalen Datenquellen. 6/6 Kernbereiche und 18/29 historische Folgepakete sind im definierten Umfang abgenommen. Die neue Priorität ist ein App-Tipp auf CSV-Import, System-Dateiwahl, danach automatische Verarbeitung mit Batch-Undo und Ledger Replay. Darauf folgen direktes Bearbeiten und Löschen mit einem 6–8 Sekunden sichtbaren Rückgängig-Toast. Bekannte EUR-Cash- und begrenzte flatex-Folgefälle haben bereits einen Schnellweg. Ungeklärte Quellgruppen bleiben erkennbar und erzeugen keine zweifelhaften Finanzbuchungen.
-
-**AP01 im Code.** Lies `src/csv-records.js` und den Aufrufer `parseCSV` in `src/csv-import.js`. `readCSVRecords` zählt auf SW399 Trennzeichen auch innerhalb von Anführungszeichen in der ersten physischen Zeile. Der eigentliche Lexer unterstützt bereits quoted Felder. Reproduziere zuerst diesen Fall mit Node im Repo-Root:
-
-```js
-import assert from 'node:assert/strict';
-import { parseCSV } from './src/csv-import.js';
-
-const input = 'Datum;"Notiz, Text, Quelle, Intern";Betrag\r\n2026-11-01;"a,b";12,50';
-const parsed = parseCSV(input);
-assert.equal(parsed.delimiter, ';');
-assert.deepEqual(parsed.headers, ['Datum', 'Notiz, Text, Quelle, Intern', 'Betrag']);
-assert.equal(parsed.rows[0]['Notiz, Text, Quelle, Intern'], 'a,b');
-assert.equal(parsed.rows[0].Betrag, '12,50');
-```
-
-Führe die Probe als ES-Modul aus, z. B. mit `node --input-type=module` und Eingabe über stdin. Auf dem geprüften SW399 bricht sie mit „CSV enthält ein ungültiges Anführungszeichen.“ ab. Falls ein neuerer main den Fall bereits korrekt löst, prüfe die unten genannten Gegenfälle, dokumentiere den belegten Umfang und ergänze ausschließlich eine fehlende dauerhafte Regression, bevorzugt in `tests/csv-batch.test.mjs`. Sind Verhalten und Tests vollständig vorhanden, belege den Abschluss am exakten Stand.
-
-**Umsetzung und Abnahme.** Erkenne `;`, `,` und Tab anhand des ersten nichtleeren, vollständigen logischen Kopfdatensatzes. Zähle Kandidaten nur außerhalb zitierter Felder, auch bei einem längeren zulässigen Kopf. Berücksichtige BOM, führende Leerzeilen, LF und CRLF, maskierte doppelte Anführungszeichen sowie Zeilenumbrüche und Trennzeichen in zitierten Feldern. Erhalte explizite Delimitervorgaben, Zeilenpositionen, Obergrenzen und das Fehlerverhalten bei kaputten Daten. Achte auf bestehende mehrzeilige Anbieter-Präambeln und erhalte die bisherigen Auswahlregeln bei Gleichstand und Einspaltigkeit. Nutze den vorhandenen Parser. Die Korrektur gehört nach `src/csv-records.js`. Für ausgelieferte Assets verlangt der Workflow eine frische Cacheversion in `sw.js`. Bestimme sie erst am aktuellen Integrationsstand. Für AP01 höchstens drei Dateien: Parser, eine passende bestehende CSV-Testdatei und die vom Workflow verlangte Cache-Revision. Bei einer reinen Teständerung greift die Cachepflicht für ausgelieferte Assets nicht. UI und Journal liegen außerhalb dieses Schnitts.
-
-Prüfe die obige Eingabe, je eine echte Komma- und Tab-Datei, einen mehrzeiligen zitierten Header, eine einspaltige Datei, einen explizit gesetzten Trenner und ein nicht geschlossenes Zitat. Prüfe Feldinhalte, Zeilenposition und das dokumentierte Verhalten bei Grenzen. Prüfe einfache Altformate, BOM und die numerischen Kontrollwerte `1.234,56` und `1,234.56`. Führe `node --test tests/csv-batch.test.mjs tests/phase3-csv-wallet-defi.test.mjs tests/flatex-native.test.mjs tests/shared-import.test.mjs`, `npm run check` und `npm test` aus. Verwende synthetische Testdaten. Bestehende Browser-, Wallet-, Offline- und Release-Gates gelten am gemeinsamen Integrationsstand. Für diesen reinen Parser-Schnitt genügt lokal die Node-Prüfung. Mit der dauerhaften Regression in AP01 ist der frühere AP02 abgedeckt. Der nächste fachliche Schnitt ist AP03 zur Byte-Erkennung von UTF-8/ISO-8859-1 unter Erhalt des nativen flatex-Decoders.
-
-## Designregeln für die Fortsetzung
-
-Material Design 3 für Übersicht, Verlauf, Positionen, Buchungen und Mehr. Einheitliche getönte Header-Karten, linksbündige Unterreiter auf Mobile/Desktop, Speicher und Drive in der kompakten Statusleiste „System & Daten“ unter Mehr. Marktklima mit vier Stufen und Popover, „Teilweise“ bei unzureichenden Daten. Einheitliche Leerzustände, in Buchungen flache Gradient-Belege mit CSV/Manuell. Nach **jeder UI-Änderung** alle fünf Tabs leer und befüllt auf **320, 390, 430, 1024 und 1440 CSS-px** in Chromium, Firefox und WebKit selbst ansehen. Fokus, Touch, Tastatur, echten 200-%-Zoom, Überlauf, Statusansage und Rückkehr prüfen. Bei Änderungen am Buchungs-Breakpoint zusätzlich 767/768 px.
-
-Berichte am Ende des jeweiligen Durchlaufs Produktbasis, geänderte Dateien, Ergebnisse der Abnahme, Testzahlen und den nächsten Schritt. Dokumentiere bei AP01 auch die Vorher-/Nachher-Probe. Weise lokale Verifikation, CI, Merge und Live-Abnahme jeweils nur dann aus, wenn sie tatsächlich stattgefunden haben.
+Bei einem reproduzierbaren Fehler grenze ein, ob er am neuen Commit, am Integrationsstand oder am Runner liegt. Korrigiere einen klaren Fehler im bestehenden Schnitt und wiederhole nur die betroffenen Prüfungen plus Pflicht-CI vor dem Merge. Bei anhaltender Instabilität hinterlasse einen GitHub-Checkpoint mit letztem geprüften Commit, PR, konkretem Fehler, Prüflink und dem kleinsten nächsten Schritt. Berichte am Ende getrennt über lokale Tests, CI, Merge und Live-Stand und aktualisiere die betroffenen Statuszeilen im Arbeitsplan.
