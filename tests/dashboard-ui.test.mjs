@@ -51,8 +51,7 @@ test('EUR axes use readable rounded euro labels while compact totals and exact p
  assert.match(html,/chart-y-labels/);
  const axis=html.match(/class="chart-y-labels"[^>]*>(.*?)<\/div>/)[1];
  assert.doesNotMatch(axis,/Tsd\./);
- assert.match(axis,/[\d.]+ €/);
- for(const [,label]of axis.matchAll(/<span>([\d.]+) €<\/span>/g))assert.equal(Number(label.replaceAll('.',''))%1000,0,'readable rounded thousands as full euro labels');
+ assert.match(axis,/\d{1,3}\.\d{3},\d{2}\s€/);
  assert.match(html,/188\.922,79/);
  assert.match(html,/data-chart-points/);
  assert.match(html,/Pfeiltasten/);
@@ -66,7 +65,7 @@ test('EUR axis formatting changes no point coordinates, values or comparison geo
  const geometry=html=>[...html.matchAll(/<path d="([^"]+)"/g)].map(m=>m[1]);
  assert.deepEqual(geometry(current),geometry(previous),'line, fill and reference geometry unchanged');
  const axis=current.match(/class="chart-y-labels"[^>]*>(.*?)<\/div>/)[1];
- assert.doesNotMatch(axis,/Tsd\.|,\d/,'normal wealth axes need no fractional thousands');
+ assert.match(axis,/\d{1,3}\.\d{3},\d{2}\s€/);
 });
 test('Dashboard stats show comparable money values and explicitly distinguish wealth change',()=>{
  const m=blankModel();const p=createProvider({name:'Broker'});m.providers.push(p);
@@ -102,4 +101,14 @@ test('disjoint historical segments do not bridge missing intervals',()=>{
  const html=drawInteractiveChart([{date:'2023-01-02',total:100},{date:'2023-01-03',total:110},{date:'2023-02-01',total:120,breakBefore:true},{date:'2023-02-02',total:130}],{money,esc:escapeHTML,dateLabel:labels,disjoint:true});
  const path=html.match(/<path d="([^"]+)" fill="none" stroke="#3b8659"/)[1];
  assert.equal((path.match(/M/g)||[]).length,2);assert.equal((path.match(/L/g)||[]).length,2);assert.ok(!html.includes('fill="#e8f2ea"'));
+});
+
+test('sparse confirmed observations connect visually without creating daily data or crossing unknown points',()=>{
+ const rows=Array.from({length:4},(_,i)=>({date:'2026-01-0'+(i+1),total:100+i,evidenceKind:'observed',valuationStatus:i===2?'partial':'manual',breakBefore:true}));
+ const draw=display=>drawInteractiveChart(rows,{money,esc:escapeHTML,dateLabel:labels,disjoint:true,display});
+ const html=draw('auto');
+ assert.equal(html.match(/class="series-observation-link" d="([^"]+)"/)[1].split('M').length-1,1);
+ assert.equal(chartPoints(html).length,4);
+ assert.doesNotMatch(draw('points'),/series-observation-link/);
+ assert.equal(money(185827.6).replace(/\s/g,' '),'185.827,60 €');
 });

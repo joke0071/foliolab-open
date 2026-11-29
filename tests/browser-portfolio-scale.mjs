@@ -1,3 +1,4 @@
+import {openPositionFilters} from './browser-disclosures.mjs';
 import {legacyPage} from './legacy-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -40,7 +41,7 @@ try{
  assert.match(await page.locator('#positionList').innerText(),/Synthetic ETF/);
  const positionsMs=Date.now()-startPositions;
  const startFilter=Date.now();
- await page.locator('#positionSearch').fill('Synthetic ETF 0421');
+ await openPositionFilters(page);await page.locator('#positionSearch').fill('Synthetic ETF 0421');
  assert.match(await page.locator('#positionList').innerText(),/Synthetic ETF 0421/);
  const filterMs=Date.now()-startFilter;
  const startHistory=Date.now();

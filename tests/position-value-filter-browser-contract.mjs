@@ -1,3 +1,4 @@
+import {openPositionFilters} from './browser-disclosures.mjs';
 import {scanPageAccessibility} from './browser-page-accessibility.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -29,7 +30,7 @@ export async function positionValueFilterBrowserContract({p,nav,record,scan,engi
   const dashboard=()=>p.evaluate(()=>({total:document.getElementById('totalValue').textContent,donut:document.getElementById('donut').innerHTML,legend:document.getElementById('allocationLegend').innerHTML}));
   const dashboardBefore=await dashboard();
   await p.locator('#mobileNav [data-page=positions]:visible,#sidebarNav [data-page=positions]:visible').click();
-  await p.locator('#positionSort').selectOption('name');assert.equal(await p.locator('#positionValueFilter').inputValue(),'');assert.equal(await p.locator('.position-entry').count(),100);
+  await openPositionFilters(p);await p.locator('#positionSort').selectOption('name');assert.equal(await p.locator('#positionValueFilter').inputValue(),'');assert.equal(await p.locator('.position-entry').count(),100);
   await p.locator('#positionListHead button').click();await p.locator('[data-position-select="r4-small"]').check();await p.locator('[data-position-select="r4-unknown"]').check();
   await p.locator('#positionValueFilter').fill('1');assert.equal(await p.locator('#positionList [data-position-id="r4-small"]').count(),0);assert.equal(await p.locator('#positionList [data-position-id="r4-zero"]').count(),0);
   for(const id of ['r4-equal','r4-above','r4-unknown','r4-missing'])assert.equal(await p.locator('#positionList [data-position-id="'+id+'"]').count(),1);

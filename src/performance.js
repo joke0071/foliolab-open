@@ -70,17 +70,27 @@ export function modifiedDietz({start,end,netFlowEUR,weightedFlowEUR}){
 }
 
 /** Common proof requirements before attributing changes to investment performance. */
-export function performanceIssues(model,startDate,endDate){
+export function performanceIssues(model,startDate,endDate,summarySamples=null){
  const problems=[];
  const knownAmount=x=>['number','string'].includes(typeof x)&&String(x).trim()!==''&&Number.isFinite(Number(x));
  if(!Array.isArray(model.externalCashFlows)||(model.externalCashFlows||[]).some(f=>f.date>startDate&&f.date<=endDate&&!knownAmount(f.amountEUR)))problems.push('Externe Cashflow-Beträge fehlen');
- const shots=(model.snapshots||[]).filter(s=>s.date>=startDate&&s.date<=endDate).sort((a,b)=>a.date.localeCompare(b.date));
+ const shots=summarySamples??(model.snapshots||[]).filter(s=>s.date>=startDate&&s.date<=endDate).sort((a,b)=>a.date.localeCompare(b.date));
  const transferIssue=transferValuationIssue(model,shots);if(transferIssue)problems.push(transferIssue);
  if(shots.length<2||shots[0].date!==startDate||shots.at(-1).date!==endDate)problems.push('Start- oder Endbewertung fehlt');
- if(shots.some(s=>!knownAmount(s.total)))problems.push('Bewertungsbetrag fehlt');
- if(shots.some(s=>!['observed','manual'].includes(s.valuationStatus)))problems.push('Ungeprüfte oder unvollständige Stichtage');
+ if(shots.some(s=>!knownAmount(summarySamples?(s.totalEURExact??s.total):s.total)))problems.push('Bewertungsbetrag fehlt');
+ if(shots.some(s=>!['observed','manual'].includes(s.valuationStatus)&&!(summarySamples&&s.coverage==='reconstructed')))problems.push('Ungeprüfte oder unvollständige Stichtage');
  if((model.journalEntries||[]).some(e=>e.date>startDate&&e.date<=endDate&&['unresolved-clearing','unresolved-net-settlement'].includes(e.status)))problems.push('Kauf oder Verkauf mit ungeklärter Verrechnung oder unbekannter Kostenaufteilung');
- if((model.bookings||[]).some(b=>b.date>startDate&&b.date<=endDate&&(['deliver_in','deliver_out','adjust','correction'].includes(b.type)||(['buy','sell'].includes(b.type)&&!b.journalEntryId))))problems.push('Unbewertete Einlieferung, Korrektur oder historische Buchung');
+ const external=summarySamples?new Map((model.externalCashFlows||[]).map(flow=>[flow.id,flow])):null;
+ const unresolved=(model.bookings||[]).find(b=>{
+  if(b.date<=startDate||b.date>endDate)return false;
+  if(['deliver_in','deliver_out'].includes(b.type)){
+   const flow=external?.get(b.id)||external?.get(b.journalEntryId);
+   const value=flow?.amountExactEUR??flow?.amountEUR;
+   return !flow||flow.date!==b.date||!knownAmount(value)||Math.sign(Number(value))!==(b.type==='deliver_in'?1:-1);
+  }
+  return ['adjust','correction'].includes(b.type)||(['buy','sell'].includes(b.type)&&!b.journalEntryId);
+ });
+ if(unresolved)problems.push(summarySamples?'Die Bewertung oder Verrechnung der Buchung vom '+unresolved.date.split('-').reverse().join('.')+' ist offen':'Unbewertete Einlieferung, Korrektur oder historische Buchung');
  if((model.bookings||[]).some(b=>b.date>startDate&&b.date<=endDate&&['deposit','withdraw'].includes(b.type)&&!b.transferMatch&&!(model.externalCashFlows||[]).some(f=>f.id===b.id)))problems.push('Externe Cashflows unvollständig');
  return [...new Set(problems)];
 }

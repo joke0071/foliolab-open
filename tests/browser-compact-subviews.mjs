@@ -36,7 +36,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await p.setViewportSize({width,height:850});
    await navigate('history');await section('historyDiagram');
    assert.deepEqual(await tabs(),['Verlauf','Rendite','Stichtage','Simulation']);
-   assert.equal(await p.locator('#historyChart .series-observation-guide').count(),1);
+   assert.equal(await p.locator('#historyChart .series-observation-link').count(),1);
    assert.equal(await p.locator('#historyChart + .history-capital-comparison input').count(),1);
    assert.equal(await p.locator('#performanceDetails #compareCapital').count(),0);
    const heights=await p.locator('#chartPeriods > button:visible,#chartPeriods > .period-more > summary:visible').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
@@ -66,7 +66,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await fits('Simulation');
    await navigate('bookings');await section('bookingPanel');
    assert.deepEqual(await tabs(),['Buchungen','Erträge','Transfers']);
-   assert.equal(await p.locator('#mobileContext').innerText(),'');
+   assert.equal(await p.locator('#mobileContext .trade-summary,#mobileContext .booking-headline,#mobileContext .booking-activity').count(),0);
+   assert.ok(await p.locator('.booking-book #openCSVImport').isVisible());
    await section('internalTransfers');assert.ok(await p.locator('#bookingTransferAction').isDisabled());await fits('Transfers');
    await section('bookingIncomeDetails');
    assert.equal(await p.locator('[data-action="reset-income-filters"]').count(),0);

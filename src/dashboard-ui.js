@@ -2,7 +2,7 @@ import {positionValueLabel,aggregateValuePresentation} from './quote-quality.js'
 import {cashTermsAccountHint,isCashAccount,simpleCashHolding} from './cash-terms-ui.js';
 import {historicalWealthView} from './historical-portfolio-value.js';
 import {units,exact} from './decimal.js';
-import {compactMoney as compactAmount} from './format.js';
+import {compactMoney as compactAmount,euroFormatter} from './format.js';
 import {accountAllocation,renderAccountAllocation} from './allocation-ui.js';
 /** Presentation-only dashboard helpers. Never imply performance when only wealth history exists. */
 export {compactAmount};
@@ -121,12 +121,16 @@ function eurAxisLabels(values){
  const unit=divisor===1e9?' Mrd. €':divisor===1e6?' Mio. €':' €';
  const notation=magnitude>0&&magnitude<.01?'scientific':'standard';
  const distinct=new Set(values).size;
+ if(divisor===1&&notation==='standard'){
+  const labels=values.map(value=>euroFormatter.format(value));
+  if(new Set(labels).size===distinct)return labels;
+ }
  for(let digits=3;digits<=15;digits++){
-  const formatter=new Intl.NumberFormat('de-AT',{notation,maximumSignificantDigits:digits});
+  const formatter=new Intl.NumberFormat('de-DE',{notation,maximumSignificantDigits:digits});
   const labels=values.map(value=>formatter.format(value/divisor)+unit);
   if(new Set(labels).size===distinct)return labels;
  }
- const formatter=new Intl.NumberFormat('de-AT',{notation,maximumSignificantDigits:17});
+ const formatter=new Intl.NumberFormat('de-DE',{notation,maximumSignificantDigits:17});
  return values.map(value=>formatter.format(value/divisor)+unit);
 }
 
@@ -154,7 +158,14 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
    value:money(values[i]),date:dateLabel(s.date),...(s.detail?{detail:String(s.detail)}:{})
  }));
  const path=points.map((p,i)=>(i&&!(disjoint&&sampled[i].breakBefore)?'L':'M')+p.x.toFixed(2)+' '+p.y.toFixed(2)).join(' ');
- const observationPath=connectObservations&&display!=='points'?points.map((point,index)=>(index?'L':'M')+point.x.toFixed(2)+' '+point.y.toFixed(2)).join(' '):'';
+ const links=[];
+ if(display!=='points'&&(connectObservations||sampled.length<=8)){
+  for(let i=1;i<sampled.length;i++){
+   const pair=[sampled[i-1],sampled[i]];
+   if(pair[0].date===pair[1].date||!pair.every(s=>s.evidenceKind==='observed'&&['observed','manual'].includes(s.valuationStatus)))continue;
+   links.push('M'+points[i-1].x+' '+points[i-1].y+' L'+points[i].x+' '+points[i].y);
+  }
+ }
  const comparePath=second?points.map((p,i)=>(i?'L':'M')+p.x.toFixed(2)+' '+(pad+(yMax-second[i])/range*(height-pad*2)).toFixed(2)).join(' '):'';
  if(second)points.forEach((p,i)=>{p.compareValue='Kapitalreferenz: '+money(second[i]);});
  const fill=path+' L'+points.at(-1).x.toFixed(2)+' '+height+' L'+points[0].x.toFixed(2)+' '+height+' Z';
@@ -177,7 +188,7 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  '<svg viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none" aria-hidden="true" focusable="false">'+
  [5,90,175].map(y=>'<line x1="0" x2="'+width+'" y1="'+y+'" y2="'+y+'" stroke="#e5eee6" class="series-grid" stroke-dasharray="4 6"/>').join('')+
  (disjoint||display!=='auto'?'':'<path d="'+fill+'" fill="#e8f2ea" class="series-area"/>')+(display==='points'?'':'<path d="'+path+'" fill="none" stroke="#3b8659" class="series-line" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>')+
- (observationPath?'<path class="series-observation-guide" d="'+observationPath+'" fill="none" stroke="#637089" stroke-width="1.25" stroke-dasharray="3 5" vector-effect="non-scaling-stroke"/>':'')+
+ (links.length?'<path class="series-observation-link" d="'+links.join(' ')+'" vector-effect="non-scaling-stroke"/>':'')+
  (disjoint||display==='points'?points.map(p=>'<path d="M'+p.x+' '+p.y+'h0" class="series-dot series-observation" stroke-linecap="round" stroke-width="6" vector-effect="non-scaling-stroke"/>').join(''):'')+
  estimatedPoints.map(({point,path})=>(display==='points'?'':'<path d="'+path+'" fill="none" stroke="#637089" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>')+'<circle cx="'+point.x+'" cy="'+point.y+'" r="3" fill="white" stroke="#637089" stroke-width="2" vector-effect="non-scaling-stroke"/>').join('')+
  (comparePath?'<path d="'+comparePath+'" fill="none" stroke="#708c9a" stroke-dasharray="7 5" stroke-width="2.5" vector-effect="non-scaling-stroke"/>':'')+

@@ -1,4 +1,4 @@
-"""Check the Cloudflare build for this commit and both anonymous entry points."""
+"""Check the Cloudflare build for this commit and anonymous access to the shell and market endpoint."""
 import json
 import os
 import re
@@ -53,5 +53,5 @@ def check_login(host, path):
 
 if __name__ == "__main__":
     for hostname in ("foliolab.pages.dev", deployment_host()):
-        for path in ("/", "/sw.js"):
+        for path in ("/", "/sw.js", "/api/market"):
             check_login(hostname, path)

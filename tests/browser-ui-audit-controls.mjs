@@ -70,12 +70,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       }
      }
      if(page==='bookings'){
-      await geometry('#bookingsPage .panel-actions .responsive-action');
-      if(!filled){
-       const blank=p.locator('#bookingList>.booking-onboarding');
-       assert.equal(await blank.count(),1,'Empty bookings preserve their single existing message');
-       assert.equal(await blank.locator('button').count(),0,'No duplicate booking action added to the empty card');
-       assert.ok(await blank.evaluate(el=>parseFloat(getComputedStyle(el).paddingTop)<=20),'Compact booking card stays scoped');
+      const book=await p.locator('.booking-book').isVisible();
+      await geometry(book?'.booking-book .responsive-action':'#bookingsPage .panel-actions .responsive-action');
+      if(book){
+       assert.ok(await p.locator('.booking-start').isVisible());
+       assert.equal(await p.locator('#openCSVImport').count(),1);
       }
      }
      if(page==='history'&&filled){

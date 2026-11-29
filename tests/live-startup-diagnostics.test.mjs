@@ -110,8 +110,10 @@ function assertHistoricalLiveContract(source){
  for(const [current,previous] of assetDiagnosticDeltas){assert.equal(source.split(current).length,2,'Exact asset diagnostic delta required once');source=source.replace(current,previous);}
  const additions=["import {observeLiveStartup} from './live-startup-diagnostics.mjs';\n",'let diagnoseStartup=null;\n',' diagnoseStartup=await observeLiveStartup(p,base);\n','if(diagnoseStartup)report.startupDiagnostics=await diagnoseStartup();'];
  for(const line of additions){assert.equal(source.split(line).length,2);source=source.replace(line,'');}
- // The checkbox became one canonical frequency select. Require these exact
- // replacements, then retain the original hash for every unrelated gate byte.
+ // Normalize the visible navigation locator and frequency controls before checking the historic hash.
+ const visibleNav="const nav=(p,tab)=>p.locator(':is(#mobileNav,#sidebarNav) [data-page=\"'+tab+'\"]:visible').click();";
+ assert.equal(source.split(visibleNav).length,2);
+ source=source.replace(visibleNav,"const nav=async(p,tab)=>p.locator((await p.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav')+' [data-page=\"'+tab+'\"]').click();");
  const frequencyDeltas=[
   ["await p.locator('#autoRefresh').selectOption('off');await p.waitForFunction(()=>document.getElementById('autoRefresh').value==='off');","await p.locator('#autoRefresh').uncheck();await p.waitForFunction(()=>!document.getElementById('autoRefresh').checked);"],
   ["assert.equal(restored.settings.autoRefresh,'off');","assert.equal(restored.settings.autoRefresh,false);"]
