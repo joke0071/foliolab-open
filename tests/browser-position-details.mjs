@@ -64,7 +64,10 @@ try{
  assert.equal(await page.locator('#dialogTitle').innerText(),'Referenzwert bearbeiten');
  await page.locator('#editorForm [name="note"]').fill('Korrigierte Notiz');
  await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});
- assert.match(await list.last().innerText(),/Korrigierte Notiz/);
+ const note=list.last().locator('.reference-note');
+ assert.equal(await note.locator('p').isVisible(),false);
+ await note.locator('summary').click();
+ assert.match(await note.locator('p').innerText(),/Korrigierte Notiz/);
  const afterNote=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).snapshots);
  assert.deepEqual(afterNote.at(-1),original.at(-1),'protected observed per-position original unchanged');
  assert.equal(afterNote[0].source,'manual');assert.equal(afterNote[0].totalEURExact,'100.5');
