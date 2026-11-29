@@ -370,6 +370,7 @@
 .data-source-panel{overflow-wrap:anywhere}
 .data-source-panel .data-auto{align-items:flex-start;line-height:1.5;margin:5px 0 20px}
 .data-source-panel .data-auto input{flex-shrink:0;margin-top:1px}
+.data-source-panel .data-auto select{min-height:46px}
 .data-source-groups{display:grid;gap:10px}
 .data-source-groups>.advanced-apis{margin:0;padding:0;border-radius:12px}
 .source-detail>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:15px 16px;min-width:0;color:#355a43}
