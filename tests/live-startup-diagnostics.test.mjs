@@ -37,6 +37,10 @@ function assertHistoricalLiveContract(source){
  // Normalize only the new navigation gestures before applying the original release fingerprints.
  const tabChanges=[
   [
+    "await p.locator('#historyCoverage>summary').click();\n const historySource=p.locator('#historySourceStatus');\n assert.equal(await historySource.innerText(),'2 erfasste Stichtage');",
+    "const historySource=p.locator('#historySourceStatus');\n assert.match(await historySource.innerText(),/Erfasste Stichtage/);"
+  ],
+  [
     "await nav(p,'more');await p.locator('[data-section=\"moreSources\"]').click();assert.match(await p.locator('#portfolioStorageState')",
     "await nav(p,'more');assert.match(await p.locator('#portfolioStorageState')"
   ],
