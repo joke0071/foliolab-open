@@ -223,6 +223,7 @@ try{
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
    const s=new PortfolioStorage();try{return (await s.initialize()).bookings.length===expected;}finally{s.close();}
   },retried.m.bookings.length);
+  await restored.locator('#restoreProgress').waitFor({state:'hidden'});
   await nav(restored);
   const restoredPrior=await read(restored);
   expectCash(restoredPrior,200,19);
