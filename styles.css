@@ -370,7 +370,6 @@
 .data-source-panel{overflow-wrap:anywhere}
 .data-source-panel .data-auto{align-items:flex-start;line-height:1.5;margin:5px 0 20px}
 .data-source-panel .data-auto input{flex-shrink:0;margin-top:1px}
-.data-source-panel .data-auto select{min-height:46px}
 .data-source-groups{display:grid;gap:10px}
 .data-source-groups>.advanced-apis{margin:0;padding:0;border-radius:12px}
 .source-detail>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:15px 16px;min-width:0;color:#355a43}
@@ -1434,6 +1433,7 @@
 #morePage .danger-zone .btn{margin:2px 0 14px}
 #morePage .drive-action-status,#morePage .market-diagnostic{border-radius:8px}
 #morePage .field input,#morePage .field select{min-height:44px;max-width:100%}
+#morePage #autoRefresh{min-height:46px}
 #morePage .field{font-weight:600}
 #morePage .provider-settings-group>summary{font-weight:700}
 #morePage .provider-settings-group>summary strong{font-size:13px}
