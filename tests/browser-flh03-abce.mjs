@@ -112,6 +112,7 @@ for(const engine of (process.env.FLH03_ABCE_ENGINES||'chromium').split(',')){
   p.once('dialog',d=>d.dismiss());await p.keyboard.press('Escape');assert.equal(await p.locator('#wizardName').inputValue(),'ABCE asset draft');
   p.once('dialog',d=>d.accept());await p.keyboard.press('Escape');
   await nav('bookings');await p.locator('#openCSVImport').click();
+  await p.locator('#csvSource').selectOption('generic');
   await p.locator('#csvFile').setInputFiles({name:'draft.csv',mimeType:'text/csv',buffer:Buffer.from('date;type;position;quantity;price;id\n2023-01-04;deposit;A;1;1;draft')});
   await p.waitForFunction(()=>document.getElementById('csvReviewStatus').textContent.includes('1 bereit'));
   p.once('dialog',d=>d.dismiss());await p.locator('#cancelDialog').click();assert.ok(await p.locator('#editDialog').isVisible());

@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {fixture} from './flatex-net-fixture.mjs';
+import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
+import {parseFlatexNativeCSV} from '../src/flatex-native.js';
+import {inspectFlatexNetPairs,prepareFlatexNetPreview} from '../src/flatex-net-settlement.js';
+import {reviewNativeFlatexBindings} from '../src/flatex-native-ui.js';
+import {importCSV} from '../src/csv-import.js';
 
 const origin=process.env.BOOKING_QUICK_ORIGIN||'http://127.0.0.1:4173';
 const history=Array.from({length:12},(_,i)=>'2025-01-'+String(i+2).padStart(2,'0')+';deposit;EUR;10;1;1;old-'+i);
@@ -112,11 +118,13 @@ try{
  await rowAction(page,'manual-duplicate','undo-direct').waitFor();
  const removed=await read(page);
  expectCash(removed,255,15);
+ assert.match(await page.locator('#mobileContext [data-flow=deposit]').innerText(),/255,00/);
  assert.equal(removed.revision,committed.revision+1);
  await rowAction(page,'manual-duplicate','undo-direct').focus();
  await page.keyboard.press('Enter');
  await rowAction(page,'manual-duplicate','remove-direct').waitFor();
  expectCash(await read(page),265,16);
+ assert.match(await page.locator('#mobileContext [data-flow=deposit]').innerText(),/265,00/);
  const edit=rowAction(page,'manual-typo','edit-direct');
  await edit.tap();
  assert.equal(await page.locator('[name=quantity]').inputValue(),'100');
@@ -168,7 +176,7 @@ try{
  await Promise.all([picker(page,concurrent),picker(other,concurrent)]);
  await Promise.all([ready(page,'1 Buchung importieren'),ready(other,'1 Buchung importieren')]);
  await Promise.all([save(page),save(other)]);
- await page.waitForTimeout(250);
+ await Promise.race([closed(page),closed(other)]);
  const raced=await read(page);
  expectCash(raced,195,18);
  assert.equal(raced.revision,recovered.revision+1);
@@ -219,10 +227,7 @@ try{
   const restored=await restoredContext.newPage();await start(restored);
   restored.on('dialog',d=>d.type()==='prompt'?d.accept('Synthetic booking quick restore password'):d.accept());
   await restored.locator('#backupFile').setInputFiles({name:'Backup.json',mimeType:'application/json',buffer:Buffer.from(sealed)});
-  await restored.waitForFunction(async expected=>{
-   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
-   const s=new PortfolioStorage();try{return (await s.initialize()).bookings.length===expected;}finally{s.close();}
-  },retried.m.bookings.length);
+  await restored.locator('#toast').filter({hasText:'Backup wiederhergestellt'}).waitFor();
   await restored.locator('#restoreProgress').waitFor({state:'hidden'});
   await nav(restored);
   const restoredPrior=await read(restored);
@@ -288,4 +293,72 @@ try{
   assert.equal(assigned.m.positions.find(x=>x.id===purchaseIds.cash).quantityExact,'48');
   console.log('Erstimport und zwei Konten: je 3 App-Tipps plus Dateiauswahl und ggf. Texteingaben. Nur das gewählte Konto wurde gebucht.');
  }finally{await extra.close();}
+
+ const nativeContext=await browser.newContext(mobile);
+ try{
+  const p=await nativeContext.newPage();await start(p);
+  const {model,assignments}=fixture();
+  model.settings.autoRefresh=false;model.accounts[0].name='Depot A';
+  const cash=model.positions.find(position=>position.id==='cash');
+  cash.quantity=1000;cash.quantityExact='1000';
+  const archive=(count,changed=false)=>{
+   const depot=[],cash=[];
+   for(let i=1;i<=count;i++){
+    const date=String(i).padStart(2,'0')+'.04.2025',details='ORDER Kauf IE00SYNTH001 '+(100+i);
+    depot.push({1:date,2:date,5:'2',7:details,8:'SYN-DEPOT-'+i,9:'10'});
+    cash.push({0:date,1:date,4:details,5:'SYN-CASH-'+i,6:changed&&i===1?'-22,75':'-21,75'});
+   }
+   return [nativeFlatexCSV('depot',depot),nativeFlatexCSV('account',cash)];
+  };
+  const initial=archive(12).map(parseFlatexNativeCSV),inspection=inspectFlatexNetPairs(initial);
+  for(const binding of reviewNativeFlatexBindings(model,inspection.identities,assignments).contexts)
+   Object.assign(assignments[binding.sourceId],{confirmed:true,accountSnapshot:binding.accountSnapshot});
+  const baseline=prepareFlatexNetPreview(model,initial,assignments,{selectedIds:inspection.pairs.map(pair=>pair.id),
+   openingDate:'2025-03-31',openingConfirmed:true});
+  assert.equal(baseline.eligible,true,baseline.reason);importCSV(model,baseline.preview);
+  const files=(changed=false)=>archive(13,changed).map((text,index)=>({name:'Flatex-'+index+'.csv',mimeType:'text/csv',buffer:Buffer.from(text)}));
+  await p.evaluate(async model=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const s=new PortfolioStorage();try{await s.initialize();await s.save(model);}finally{s.close();}
+  },model);
+  await p.reload();await nav(p);
+  await p.evaluate(()=>navigator.serviceWorker.ready);
+  await p.reload();await nav(p);
+  await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await nativeContext.setOffline(true);
+  await p.reload();await nav(p);
+  const before=await read(p);
+  await picker(p,files());await ready(p,'1 Buchung importieren');
+  assert.equal(await p.locator('#csvReviewHeading').innerText(),'Flatex Synthetic · Depot A');
+  assert.match(await p.locator('#csvReview').innerText(),/1 neue Buchung · 12 schon vorhanden/);
+  assert.deepEqual(await read(p),before);
+  const download=p.waitForEvent('download');await save(p);await download;await closed(p);
+  const outcome=await read(p);
+  assert.equal(outcome.m.positions.find(x=>x.id==='etf').quantityExact,'26');
+  assert.equal(outcome.m.positions.find(x=>x.id==='cash').quantityExact,'717.25');
+  assert.equal(outcome.m.positions.find(x=>x.id==='etf').costBasisExact,null);
+  assert.deepEqual(outcome.m.externalCashFlows,[]);assert.equal(outcome.m.bookings.length,13);
+  assert.equal(outcome.revision,before.revision+1);
+  await picker(p,files());await closed(p);assert.deepEqual(await read(p),outcome);
+  await picker(p,files(true));await p.locator('#flatexNativeBindings').waitFor();
+  assert.equal(await p.locator('#saveDialog').isDisabled(),true);
+  assert.deepEqual(await read(p),outcome);
+  console.log('Flatex Depot12/Konto10: 2 App-Tipps für 1 neues von 13 Paaren, Backup ausgelöst, 26 Stück und 717,25 EUR. Wiederimport und geänderte Quelle ohne Schreibvorgang.');
+  const emptyNative=await browser.newContext(mobile);
+  try{
+   const first=await emptyNative.newPage();await start(first);await nav(first);
+   await picker(first,files());
+   await first.getByRole('button',{name:'Flatex-Depot anlegen'}).tap();
+   await first.locator('#flatexBindingConfirm-0:checked').waitFor();
+   await first.getByRole('button',{name:'Flatex-Verrechnungskonto anlegen'}).tap();
+   await first.locator('#flatexBindingConfirm-1:checked').waitFor();
+   assert.equal(await first.locator('#csvFile').evaluate(input=>input.files.length),2);
+   const setup=await read(first);
+   assert.deepEqual(setup.m.providers.map(provider=>provider.name),['Flatex']);
+   assert.deepEqual(setup.m.accounts.map(account=>account.type),['securities','checking']);
+   assert.equal(setup.m.bookings.length,0);
+   console.log('Flatex-Erstimport: Depot und Verrechnungskonto im selben Ablauf angelegt, beide Dateien erhalten, keine Buchung ohne Anfangsbeleg.');
+  }finally{await emptyNative.close();}
+
+ }finally{await nativeContext.close();}
 }finally{await context.close();await browser.close();}

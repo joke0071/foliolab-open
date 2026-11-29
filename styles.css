@@ -2942,6 +2942,8 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 /* Booking actions remain text-labelled on narrow screens and at browser zoom. */
 #bookingsPage #bookingPanel #openCSVImport {
   display:inline-flex;
+  align-items:center;
+  justify-content:center;
   flex:0 1 auto;
   width:auto;
   height:auto;

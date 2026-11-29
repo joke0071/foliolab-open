@@ -1,10 +1,11 @@
-import {prepareFlatexFundingPreview,prepareFlatexNetPreview,prepareFlatexNetWithdrawalPreview,prepareFlatexNetAugmentationPreview,prepareFlatexNetBackfillPreview} from './flatex-net-settlement.js';
+import {inspectFlatexNetPairs,prepareFlatexFundingPreview,prepareFlatexNetPreview,prepareFlatexNetWithdrawalPreview,prepareFlatexNetAugmentationPreview,prepareFlatexNetBackfillPreview} from './flatex-net-settlement.js';
 import {units,exact} from './decimal.js';
 import {previewCSV} from './csv-import.js';
 import {ledgerQuantityAudit} from './transactions.js';
 import {reconcileFlatexPositions,flatexCustodyAccounts} from './flatex-reconciliation.js';
 import {prepareNativeFlatexImport} from './flatex-import.js';
 import {reviewNativeFlatexBindings} from './flatex-native-ui.js';
+import {sourceUnmodified} from './import-identity.js';
 import {prepareFlatexNetReconciliationPreview} from './flatex-net-reconciliation.js';
 
 /** Strict native simulation over the existing CSV/backfill engines. No write API. */
@@ -51,6 +52,34 @@ export function prepareNativeFlatexPreview(model,documents,assignments,options={
  if(preview.issues.length||preview.skipped||preview.ready+preview.duplicates!==prepared.parsed.rows.length||!ledgerQuantityAudit(preview.simulated).ok)return blocked('Kein vollständiger atomarer Simulationsnachweis.');
  return {kind:'flatex-native-trade-preview',eligible:true,ready:false,writeEnabled:false,reason:'',prepared,preview,
   note:'Gemeinsame Simulation ohne UI- oder Übernahmefreigabe. Nebenkosten und vollständige historische Abdeckung bleiben ungeprüft.'};
+}
+
+/** Qualify a complete follow-up against already journaled 1:1 source pairs. */
+export function knownFlatexFollowup(model,documents){
+ try{
+  const {identities,pairs,reviewCount}=inspectFlatexNetPairs(documents);
+  if(reviewCount||!pairs.length||pairs.some(pair=>pair.version!==1)||
+   identities.rows.some(row=>!row.sourceId||!row.externalId||!pairs.some(pair=>[pair.depot,pair.account].some(source=>
+    source.sourceId===row.sourceId&&source.externalId===row.externalId&&source.payloadDigest===row.payloadDigest))))return null;
+  const prior=model.bookings.filter(b=>b.netSettlement?.version===1&&!b.netFunding&&sourceUnmodified(model,b));
+  if(!pairs.some(pair=>prior.some(b=>b.netSettlement.id===pair.id)))return null;
+  const depotSource=pairs[0].depot.sourceId,cashSource=pairs[0].account.sourceId;
+  if(pairs.some(pair=>pair.depot.sourceId!==depotSource||pair.account.sourceId!==cashSource))return null;
+  const positionAccounts=new Map(model.positions.map(p=>[p.id,p.accountId]));
+  const depotIds=new Set(prior.filter(b=>b.netSettlement.depot.sourceId===depotSource).map(b=>b.accountId));
+  const cashIds=new Set(prior.filter(b=>b.netSettlement.account.sourceId===cashSource).map(b=>positionAccounts.get(b.cashPositionId)));
+  if(depotIds.size!==1||cashIds.size!==1)return null;
+  const [depotId]=depotIds,[cashId]=cashIds;
+  if(!depotId||!cashId||depotId===cashId)return null;
+  const bindings={[depotSource]:{accountId:depotId},[cashSource]:{accountId:cashId}};
+  for(const context of reviewNativeFlatexBindings(model,identities,bindings).contexts){
+   if(!context.accountSnapshot)return null;
+   Object.assign(bindings[context.sourceId],{confirmed:true,accountSnapshot:context.accountSnapshot});
+  }
+  const result=prepareNativeFlatexPreview(model,documents,bindings,{mode:'net',selectedIds:pairs.map(pair=>pair.id)});
+  if(!result.eligible||result.preview.ready+result.preview.duplicates!==pairs.length||!result.preview.duplicates)return null;
+  return {accountId:depotId,preview:result.preview};
+ }catch{return null;}
 }
 
 /**
