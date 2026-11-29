@@ -21,7 +21,12 @@ export async function structuredQualityBrowserContract({p,nav,record,scan,engine
    assert.equal(await p.locator('[data-mini-range]').count(),0);
    assert.equal(await p.locator('.dashboard-current>#dashboardReview').count(),1,'review belongs directly to current wealth');
    const box=await entry.boundingBox();
-   if(!count){assert.equal(box,null,'zero warnings occupy no layout space');assert.ok(await entry.evaluate(el=>el.hidden));}
+   if(width<=720){
+    assert.equal(box,null,'mobile overview gives this space to the allocation switch');
+    const buttons=p.locator('#mobilePortfolioHead .summary-units:visible button');
+    assert.deepEqual(await buttons.allTextContents(),['€','%']);
+    assert.equal(await p.locator('#mobileHeader').getByText(/^Gewinn/).filter({visible:true}).count(),0);
+   }else if(!count){assert.equal(box,null,'zero warnings occupy no layout space');assert.ok(await entry.evaluate(el=>el.hidden));}
    else{
     assert.equal((await entry.innerText()).trim(),count+' Position'+(count===1?'':'en')+' prüfen');
     assert.equal(await entry.getAttribute('aria-label'),count+' Position'+(count===1?'':'en')+' prüfen · Prüfbereich öffnen');
@@ -29,7 +34,7 @@ export async function structuredQualityBrowserContract({p,nav,record,scan,engine
     // Firefox can lose precision when Playwright subtracts viewport coordinates.
     const target=await entry.evaluate(el=>{const {width,height}=el.getBoundingClientRect();return {width,height};});
     assert.ok(target.height>=44&&target.width>=44,'whole row has a sufficient touch target');
-    assert.ok(await entry.evaluate(el=>{const b=el.getBoundingClientRect(),v=document.getElementById('totalValue').getBoundingClientRect(),card=el.closest('.dashboard-metrics').getBoundingClientRect();const aligned=innerWidth<=720?b.left>=v.right-1&&b.top<v.bottom:b.top>=v.bottom;return aligned&&b.left>=card.left-1&&b.right<=card.right+1;}),'review sits beside the amount on mobile and below it on desktop');
+    assert.ok(await entry.evaluate(el=>{const b=el.getBoundingClientRect(),v=document.getElementById('totalValue').getBoundingClientRect(),card=el.closest('.dashboard-metrics').getBoundingClientRect();return b.top>=v.bottom&&b.left>=card.left-1&&b.right<=card.right+1;}),'desktop review sits below the amount');
     await p.keyboard.press('Tab');await entry.focus();assert.ok(await entry.evaluate(el=>el.matches(':focus-visible')&&getComputedStyle(el).outlineStyle!=='none'),'visible keyboard focus');
     await p.keyboard.press(width===390?'Space':'Enter');assert.equal(await p.locator('.quality-review-card').count(),count);assert.equal(await p.locator('#qualityReviewKind').inputValue(),'all');assert.equal(await p.locator('#qualityReviewAccount').inputValue(),'');
     assert.ok(await p.locator('#qualityReviewHeading').evaluate(el=>el===document.activeElement));
@@ -42,8 +47,7 @@ export async function structuredQualityBrowserContract({p,nav,record,scan,engine
   await p.setViewportSize({width:320,height:800});
   await p.evaluate(()=>{const nodes=[...document.querySelectorAll('#dashboardPage, #dashboardPage *, #mobilePortfolioHead, #mobilePortfolioHead *')],sizes=nodes.map(el=>parseFloat(getComputedStyle(el).fontSize));nodes.forEach((el,i)=>el.style.fontSize=sizes[i]*2+'px');});
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'200% computed text reflows without horizontal overflow');
-  if(count)assert.ok(await entry.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'200% review text remains fully visible');
-  assert.ok(await p.locator('#allocationHead .summary-units').evaluate(el=>[...el.querySelectorAll('button,summary')].filter(n=>n.getBoundingClientRect().width&&n.getBoundingClientRect().height).every(n=>{const b=n.getBoundingClientRect(),r=document.createRange();r.selectNodeContents(n);return [...r.getClientRects()].every(t=>t.width===0||t.left>=b.left-1&&t.right<=b.right+1);})), '200% period labels stay inside their own targets');
+  assert.ok(await p.locator('#mobilePortfolioHead .allocation-units').evaluate(el=>[...el.querySelectorAll('button,summary')].filter(n=>n.getBoundingClientRect().width&&n.getBoundingClientRect().height).every(n=>{const b=n.getBoundingClientRect(),r=document.createRange();r.selectNodeContents(n);return [...r.getClientRects()].every(t=>t.width===0||t.left>=b.left-1&&t.right<=b.right+1);})), '200% period labels stay inside their own targets');
   await scan('UI-R3 200% review '+count);await p.screenshot({path:`${out}/${engine}-r3-${count}-200pct.png`,fullPage:true});
   assert.deepEqual(await record(),untouched,'review navigation and visual stress preserve exact portfolio bytes/revision');
  }
@@ -65,7 +69,7 @@ export async function structuredQualityBrowserContract({p,nav,record,scan,engine
  const before=await record();
  for(const width of [320,360,390,412,430,768,1440]){
   await p.setViewportSize({width,height:900});await nav('dashboard');
-  const toggle=p.locator('#dashboardReview');assert.match(await toggle.innerText(),/4 Positionen prüfen/);assert.equal(await toggle.getAttribute('aria-expanded'),null);
+  const toggle=p.locator(width<=720?'[data-filter=__review]':'#dashboardReview');
   const amountFits=await p.locator('#totalValue').evaluate(el=>{
    const range=document.createRange();
    range.selectNodeContents(el);
@@ -73,6 +77,7 @@ export async function structuredQualityBrowserContract({p,nav,record,scan,engine
    return lines.length===1&&lines[0].left>=box.left-1&&lines[0].right<=box.right+1;
   });
   assert.ok(amountFits,'full portfolio amount stays on one line at '+width);
+  if(width<=720)await nav('positions');
   await toggle.focus();await p.keyboard.press('Enter');assert.ok(await p.locator('#qualityReviewPanel').isVisible());assert.equal(await p.locator('#qualityReviewHeading').evaluate(el=>el===document.activeElement),true);
   assert.equal(await p.locator('.quality-review-card').count(),4,'three valuation issues and one additional provenance issue');assert.ok(await p.locator('[data-review-position=quality-missing]').isVisible(),'archived warning is included independently of normal view');
   assert.match(await p.locator('#qualityReviewSummary').innerText(),/Aktuelle Bewertung: 3 Positionen/);assert.equal(await p.locator('#positionSearch').inputValue(),'SYNTHETIC unmatched search');assert.equal(await p.locator('#positionSort').inputValue(),'name');assert.equal(await p.locator('#positionArchiveFilter').inputValue(),'active');

@@ -87,8 +87,8 @@ export async function ui300BrowserContract({p,nav,record,scan,engine,scans}){
  });await p.reload();await ready();await nav('dashboard');const partialBefore=await record();
  assert.equal(JSON.parse(partialBefore.raw).snapshots.at(-1).valuationStatus,'partial');
  assert.equal(await p.locator('#dashboardChange').innerText(),'–');assert.match(await p.locator('#dashboardChangeHint').innerText(),/unvollständig bewerteten Stichtag/);
- await p.locator('#dashboardReview').click();assert.ok(await p.locator('#qualityReviewPanel').isVisible());await p.locator('[data-action=close-quality-review]').click();assert.deepEqual(await record(),partialBefore,'partial snapshot remains byte exact and review does not write');
- await scan('UI300 partial automatic snapshot');await p.screenshot({path:`${out}/${engine}-partial-observation.png`,fullPage:true});
+ await nav('positions');await p.locator('[data-filter=__review]').click();assert.ok(await p.locator('#qualityReviewPanel').isVisible());await p.locator('[data-action=close-quality-review]').click();assert.deepEqual(await record(),partialBefore,'partial snapshot remains byte exact and review does not write');
+ await nav('dashboard');await scan('UI300 partial automatic snapshot');await p.screenshot({path:`${out}/${engine}-partial-observation.png`,fullPage:true});
  await writeFile(`${out}/report-${engine}.json`,JSON.stringify({engine,result:'PASS',base:p.url().split('?')[0],checks:['7 widths/44px/Axe; four targeted compact headings, 200% text and no clipping','healthy and offline sidebar success fully hidden; meaningful status paths retained','no hero or tiles; brand and five semantic destinations retained','zero group chip hidden','exact selected-period endpoints; explicit cashflow scope','200% text stress/short viewport (not physical zoom or hardware)','offline actual reload; exact canonical bytes/revision','partial automatic snapshot remains unavailable without writes']},null,2));
 }
 
