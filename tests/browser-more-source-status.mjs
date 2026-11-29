@@ -234,6 +234,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(await page.locator('#headBackup').innerText(),'✓ Gesichert');
   const configured=['Kurse 4/4','Worker 2/2','Chains 2/3','30 Min.'];
   await checkWidths(configured,'lokal',['ok','ok','idle'],'attention');
+  // Each scenario gets a new document so rapid synthetic navigation stays
+  // within WebKit's pushState limit while using the actual persisted backup.
+  await page.reload();await ready();
+  await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
   const lastBackupAt=new Date().toISOString();
   await showDrive({lastBackupAt,due:true});
   assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'attention');
