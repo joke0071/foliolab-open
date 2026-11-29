@@ -1893,15 +1893,27 @@
  mask:radial-gradient(closest-side,transparent 90%,#000 92%);
  animation:portfolio-loader-turn 1.8s linear infinite;
 }
-.startup-card .portfolio-loader-orbit{will-change:transform}
+/* Separate gaps make both directions visible around the stationary flask. */
+:where(.startup-card) .portfolio-loader-orbit,
+.startup-card .portfolio-loader::before{
+ position:absolute;inset:0;border-radius:50%;
+ background:conic-gradient(from 15deg,transparent 0deg 48deg,#77bafa 75deg,#326ce5 170deg,#7141d4 287deg,transparent 360deg);
+ -webkit-mask:radial-gradient(closest-side,transparent calc(100% - 6px),#000 calc(100% - 5px));
+ mask:radial-gradient(closest-side,transparent calc(100% - 6px),#000 calc(100% - 5px));
+}
+.startup-card .portfolio-loader::before{
+ content:"";inset:12%;
+ background:conic-gradient(from 200deg,transparent 0deg 55deg,#77d8ca 90deg,#008d79 185deg,#00739d 285deg,transparent 360deg);
+ animation:portfolio-loader-turn 2.4s linear infinite reverse;
+}
 .portfolio-loader .loader-brand{width:44%;height:44%}
 @keyframes portfolio-loader-turn{from{transform:rotate(0turn)}to{transform:rotate(1turn)}}
 .lab-loading>.portfolio-loader{margin-right:8px}
 .app-startup{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:radial-gradient(ellipse at 48% 40%,#fafbfd,#f5f7fa 68%,#f1f5f8);color:var(--ink);overflow:auto;padding:24px;visibility:hidden;animation:startup-show 0s .15s forwards}
 .app-startup[hidden]{display:none}.startup-card{max-width:420px;text-align:center}.startup-card>.portfolio-loader{width:96px;height:96px}.startup-card p{line-height:1.6}.startup-card a{min-height:44px}
 @keyframes startup-show{to{visibility:visible}}
-.startup-failed .portfolio-loader-orbit{animation:none;will-change:auto}
-@media(prefers-reduced-motion:reduce){.portfolio-loader-orbit{animation:none;will-change:auto}}
+.startup-failed .portfolio-loader-orbit,.startup-failed .portfolio-loader::before{animation:none;will-change:auto}
+@media(prefers-reduced-motion:reduce){.portfolio-loader-orbit,.startup-card .portfolio-loader::before{animation:none;will-change:auto}}
 
 /* Native Bitpanda import disclosures retain comfortable pointer/keyboard targets. */
 #csvBitpandaEconomic summary{min-height:45px;padding:12px 0;cursor:pointer;overflow-wrap:anywhere}
@@ -2339,7 +2351,7 @@ dialog::backdrop{background:rgb(21 29 49 / .36)}
 #appStartupHelp{margin-top:20px;color:var(--muted)}
 @media(forced-colors:active){
  .app-startup{background:Canvas}
- .portfolio-loader-orbit{background:none;-webkit-mask:none;mask:none;border:3px solid GrayText;border-top-color:Highlight;border-right-color:transparent}
+ .portfolio-loader-orbit,.startup-card .portfolio-loader::before{background:none;-webkit-mask:none;mask:none;border:3px solid GrayText;border-top-color:Highlight;border-right-color:transparent}
 }
 
 #morePage h2[tabindex]{scroll-margin-block-start:calc(var(--mobile-header-height,0px) + 16px)}
