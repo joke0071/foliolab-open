@@ -24,7 +24,7 @@ test('Account 40/30/20/10 oracle and rendering preserve the whole input model',(
  const html=renderProviderAccounts(m,money,valueEUR,escapeHTML);
  for(const expected of [40,30,20,10])assert.ok(html.includes('Anteil am Depot: '+expected+' %'));
  assert.equal((html.match(/class="account-allocation"/g)||[]).length,4);
- assert.match(html,/positive Anlagen inkl\. Guthaben/);
+ assert.doesNotMatch(html,/account-allocation-note|positive Anlagen inkl\. Guthaben/);
  assert.equal(frozenCopy(m),before);
 });
 test('Other accounts/providers cannot dilute a depot; mixed cash is included, simple cash is unchanged',()=>{
@@ -65,6 +65,19 @@ test('A second populated account keeps its own balance and position navigation',
  assert.ok(html.includes('aggregate-account-value"><strong>'+money(0)+'</strong>'));
  assert.doesNotMatch(html,/Kein Bestand erfasst/);
 });
+test('One populated wallet, exchange or legacy crypto account shares its provider summary',()=>{
+ for(const type of ['wallet','exchange','other']){
+  const {m,provider,account,add}=fixture();
+  Object.assign(account,{name:'Kryptowallet',type});
+  add('Bitcoin',60,{kind:'crypto'});add('Ether',40,{kind:'crypto'});
+  const before=frozenCopy(m),html=renderProviderAccounts(m,money,valueEUR,escapeHTML,new Set([provider.id]));
+  assert.match(html,/provider-note">Kryptowallet · 2 Positionen/);
+  assert.equal(html.split(money(100)).length-1,1);
+  assert.doesNotMatch(html,/provider-account-head|data-action="view-account"|account-allocation-note/);
+  assert.match(html,/Anteil am Konto: 60 %/);
+  assert.equal(frozenCopy(m),before);
+ }
+});
 test('Excluded duplicates, liabilities and negative values do not produce negative or oversized rings',()=>{
  const {m,add}=fixture();const asset=add('Anlage',100),excluded=add('Duplikat',900,{valuationMode:'excluded'});
  const debt=add('Schuld',70,{valuationMode:'liability',economicRole:'borrowed'}),negative=add('Negativer Beitrag',20);
@@ -73,7 +86,7 @@ test('Excluded duplicates, liabilities and negative values do not produce negati
  for(const p of [excluded,debt,negative])assert.equal(a.shares.get(p).percent,null);
  assert.match(a.shares.get(excluded).name,/Nicht doppelt summiert/);
  assert.match(a.shares.get(debt).name,/Verbindlichkeit/);
- assert.match(a.note,/Verbindlichkeiten ohne Anteil/);
+ assert.equal(a.note,'');
 });
 test('Missing price/UNKNOWN FX/nonfinite callback suppress the whole account share rather than imply 100%',()=>{
  for(const extra of [{price:0,quoteSource:''},{currency:'USD',fxRate:null,fxRateExact:'UNKNOWN'}]){
@@ -94,7 +107,7 @@ test('Empty/all-zero/all-negative accounts have no denominator; real zero differ
   const {m,add}=fixture();amounts.forEach((v,i)=>add('Anlage '+i,1,{quantity:Math.abs(v)}));
   const a=accountAllocation(m.positions,p=>amounts[m.positions.indexOf(p)],{depot:true,now});
   assert.ok([...a.shares.values()].every(s=>s.percent===null));
-  assert.match(a.note,/Kein bewertbarer positiver Gesamtwert/);
+  assert.equal(a.note,'');
  }
  const {m,add}=fixture();const zero=add('Nullbestand',0,{quantity:0});add('Anlage',100);
  assert.equal(weights(m.positions).shares.get(zero).percent,0);
@@ -105,7 +118,7 @@ test('Archive preserves economic weight and saved/stale/derived/undated valuatio
  for(const extra of [{quoteAsOf:'2026-01-01'},{priceStatus:'Aus Stichtag abgeleitet'},{quoteAsOf:''}]){
   const a=weights([p,{...other,...extra}]);
   assert.deepEqual([...a.shares.values()].map(s=>s.percent),[40,60]);
-  assert.match(a.note,/Nach gespeicherten Bewertungen/);
+  assert.equal(a.note,'');
   assert.match(a.shares.get(p).name,/nach gespeicherten Bewertungen/);
  }
 });

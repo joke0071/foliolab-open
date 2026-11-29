@@ -13,10 +13,12 @@ export async function accountAllocationBrowserContract({p,record,engine,touch=fa
    const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js');
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
    const m=blankModel();m.settings.autoRefresh=false;
-   m.providers.push(createProvider({id:'alloc-provider',name:'Synthetische Testbank'}));
-   for(const [id,name,type]of [['alloc-depot','Depot','securities'],['alloc-cash','Tagesgeld','savings'],['alloc-empty','Leeres Depot','securities']])m.accounts.push(createAccount({id,name,type,providerId:'alloc-provider'},m));
-   for(const [i,amount]of [400,300,200,100].entries())m.positions.push(createPosition({id:'alloc-'+i,name:i===0?'Synthetischer ETF mit sehr langem Namen und eindeutigem Depotbezug':'ETF '+i,kind:i===3?'cash':'etf',quantity:1,price:amount,providerId:'alloc-provider',accountId:'alloc-depot'},m));
-   m.positions.push(createPosition({id:'alloc-savings',name:'Separates Guthaben',kind:'cash',quantity:5000,price:1,providerId:'alloc-provider',accountId:'alloc-cash'},m));
+   const wallet=variant==='wallet';
+   m.providers.push(createProvider({id:'alloc-provider',name:wallet?'Ledger':'Synthetische Testbank'}));
+   const accounts=wallet?[['alloc-depot','Kryptowallet','wallet']]:[['alloc-depot','Depot','securities'],['alloc-cash','Tagesgeld','savings'],['alloc-empty','Leeres Depot','securities']];
+   for(const [id,name,type]of accounts)m.accounts.push(createAccount({id,name,type,providerId:'alloc-provider'},m));
+   for(const [i,amount]of [400,300,200,100].entries())m.positions.push(createPosition({id:'alloc-'+i,name:wallet?'Coin '+i:i===0?'Synthetischer ETF mit sehr langem Namen und eindeutigem Depotbezug':'ETF '+i,kind:wallet?'crypto':i===3?'cash':'etf',quantity:1,price:amount,providerId:'alloc-provider',accountId:'alloc-depot'},m));
+   if(!wallet)m.positions.push(createPosition({id:'alloc-savings',name:'Separates Guthaben',kind:'cash',quantity:5000,price:1,providerId:'alloc-provider',accountId:'alloc-cash'},m));
    if(variant==='unknown')Object.assign(m.positions[0],{currency:'USD',fxRate:null,fxRateExact:'UNKNOWN'});
    if(variant==='separate'){
     m.positions.push(createPosition({id:'alloc-excluded',name:'Ausgeschlossen',kind:'etf',quantity:1,price:900,valuationMode:'excluded',representedByPositionId:'alloc-0',providerId:'alloc-provider',accountId:'alloc-depot'},m));
@@ -40,6 +42,7 @@ export async function accountAllocationBrowserContract({p,record,engine,touch=fa
  })), 'provider, account, holding and liquidity rows are separated by spacing');
  assert.deepEqual(await rows.locator('.account-allocation>span').allTextContents(),['40 %','30 %','20 %','10 %']);
  assert.equal(await p.locator('#providerOverview .simple-cash-account').count(),1);
+ assert.equal(await p.locator('#providerOverview .account-allocation-note').count(),0);
  assert.match(await p.locator('#providerOverview').innerText(),/Leeres Depot/);
  const scans=[];
  for(const width of [320,360,390,412,430,768,1440]){
@@ -68,8 +71,14 @@ export async function accountAllocationBrowserContract({p,record,engine,touch=fa
  await p.screenshot({path:dir+'/'+engine+'-unknown.png'});assert.deepEqual(await record(),unknownBefore);
  await setup('separate');const separateBefore=await record();
  assert.deepEqual(await rows.locator('.account-allocation>span').allTextContents(),['40 %','30 %','20 %','10 %','–','–']);
- assert.match(await p.locator('.account-allocation-note').innerText(),/Verbindlichkeiten ohne Anteil/);
+ assert.equal(await p.locator('#providerOverview .account-allocation-note').count(),0);
+ assert.match(await rows.last().getAttribute('aria-label'),/Verbindlichkeit/);
  assert.deepEqual(await record(),separateBefore);
+ await setup('wallet');const walletBefore=await record();
+ assert.equal(await p.locator('#providerOverview .provider-note').innerText(),'Kryptowallet · 4 Positionen');
+ assert.equal(await p.locator('#providerOverview :is(.provider-account-head,.account-allocation-note)').count(),0);
+ assert.deepEqual(await rows.locator('.account-allocation>span').allTextContents(),['40 %','30 %','20 %','10 %']);
+ await p.screenshot({path:dir+'/'+engine+'-wallet.png'});assert.deepEqual(await record(),walletBefore);
  await setup('empty');const emptyBefore=await record();assert.equal(await rows.count(),0);
  assert.doesNotMatch(await p.locator('#providerOverview').innerText(),/NaN|Infinity/);assert.deepEqual(await record(),emptyBefore);
  Object.assign(report,{result:'PASS',scans,checks:['40/30/20/10 including depot cash; separate savings excluded from denominator','UNKNOWN suppresses every share in its account','excluded/liability no share; no denominator dilution','empty account no fabricated shares','keyboard/click/detail retained; no new focus stops','exact complete IDB invariance; enlarged text'],nativeDevice:false});stage('RESULT_PASS');
