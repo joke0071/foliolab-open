@@ -368,7 +368,7 @@
 /* Settings: one mobile-friendly data-sources panel with four accordions. */
 .settings-grid>.data-source-panel{grid-column:1/-1}
 .data-source-panel{overflow-wrap:anywhere}
-.data-source-panel .data-auto{align-items:flex-start;line-height:1.5;margin:5px 0 20px}
+.data-source-panel .data-auto{align-items:flex-start;line-height:1.5;margin:5px 0 0}
 .data-source-panel .data-auto input{flex-shrink:0;margin-top:1px}
 .data-source-groups{display:grid;gap:10px}
 .data-source-groups>.advanced-apis{margin:0;padding:0;border-radius:12px}
@@ -952,14 +952,9 @@
 .data-source-panel .more-subdetail > p,.data-source-panel .more-subdetail > .field,.data-source-panel .more-subdetail > .button-row{margin-left:12px;margin-right:12px}
 .data-source-panel .more-subdetail > .more-panel-help{margin-left:12px;margin-right:12px}
 .data-source-panel .more-panel-status{margin:5px 16px 8px;line-height:1.5}
-.data-source-panel .more-privacy-notes{padding:10px 16px 15px;display:grid;gap:10px}
-.data-source-panel .more-privacy-notes section{min-width:0}
-.data-source-panel .more-privacy-notes h3{margin:5px 0 2px;font-size:12px;color:#355f47;font-weight:750;line-height:1.4}
-.data-source-panel .more-privacy-notes .small-help{margin:0;line-height:1.65;overflow-wrap:anywhere}
 @media(max-width:420px){
  .data-source-panel .more-panel-help{margin-left:12px;margin-right:12px}
  .data-source-panel .more-subdetail > p,.data-source-panel .more-subdetail > .field,.data-source-panel .more-subdetail > .button-row{margin-left:10px;margin-right:10px}
- .data-source-panel .more-privacy-notes{padding-left:12px;padding-right:12px}
 }
 
 .wallet-history-dialog{width:min(900px,calc(100vw - 24px));max-height:90dvh;overflow:auto}.wallet-history-body{padding:0 24px 24px;min-width:0}.wallet-history-controls{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}.wallet-history-controls .field{flex:1 1 160px;min-width:0}.wallet-history-dialog [data-history=status]{overflow-wrap:anywhere;min-height:2em}.wallet-history-table{overflow:auto;max-width:100%}.wallet-history-table table{width:100%;font-size:.85rem}.wallet-history-table td,.wallet-history-table th{padding:8px;vertical-align:top;overflow-wrap:anywhere;max-width:220px}.wallet-history-events{padding-left:20px}.wallet-history-events li{padding:8px 0;overflow-wrap:anywhere}.wallet-history-events span,.wallet-history-events small{display:block}.wallet-history-dialog .dialog-footer{position:sticky;bottom:0;background:var(--paper,#fff)}@media(max-width:430px){.wallet-history-body{padding:0 12px 16px}.wallet-history-controls .btn{flex:1 1 140px}.wallet-history-dialog .dialog-footer{flex-wrap:wrap}.wallet-history-dialog .dialog-footer button{flex:1 1 140px}}
@@ -2655,7 +2650,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  display:grid;gap:8px;padding-block:8px 16px;border-bottom:1px solid var(--line)
 }
 #bookingsPage #bookingIncomeDetails>summary{display:grid;padding-inline:0 4px}
-#bookingIncomeDetails>.performance-details-body{padding-inline:0}
+#bookingIncomeDetails>.performance-details-body{padding-inline:0;border-block-start:0}
 #bookingTransferAction{justify-self:start}
 #bookingListHead{margin:0}
 #bookingsPage .booking-filter-tools{gap:12px;margin-block:0 18px}
@@ -2740,6 +2735,15 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .list-frame{padding-block:0}
 .list-frame>:last-child{border-bottom:0}
 #morePage .settings-grid>.panel:not(.section-container) .advanced-apis{box-shadow:none;border:0;border-block-start:var(--module-line);border-radius:0}
+#morePage #dataSourcesPanel:not(.section-container) #marketSettings:first-child{border-block-start:0}
+#morePage .refresh-preference .small-help{margin:6px 0 0}
+#morePage .more-privacy-notes h2{margin:0;font-size:1.125rem}
+#morePage .more-privacy-notes h3{margin:1.25rem 0 .35rem;font-size:1rem}
+#morePage .more-privacy-notes p{margin:.45rem 0;color:var(--muted);font-size:.9rem;line-height:1.55}
+@media(max-width:430px){
+ #sectionNav:has([data-section=morePrivacy]) a{flex-direction:column;justify-content:center;gap:2px;padding:6px 4px;font-size:.82rem}
+}
+
 #dashboardPage .dashboard-allocation .allocation-layout{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:4px}
 #dashboardPage .dashboard-allocation #donut{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;height:auto;aspect-ratio:auto;border-radius:0}
 #donut .allocation-svg{position:static;width:100%;height:14px;overflow:hidden;border-radius:7px}
@@ -3208,9 +3212,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #positionOverview>.toolbar>.action-group{grid-column:2;grid-row:2;align-self:start;width:auto;justify-self:end}
 #positionFilterPanel>summary{max-width:100%}
 #positionListHead{justify-content:flex-end}
-#positionListHead:empty,#morePrivacyFooter,#dataPrivacyNotes:not(.section-current){display:none}
-#mainContent:has(#morePage.active):not(:has(#dataPrivacyNotes.section-current))>#morePrivacyFooter{display:block;text-align:center;margin-block:12px}
-#morePrivacyFooter a{display:inline-flex;align-items:center;min-height:44px;color:var(--muted);font-size:.8125rem}
+#positionListHead:empty{display:none}
 
 #providerOverview .provider-accordion,#providerOverview .provider-accordion>.provider-row{background:#fff}
 #providerOverview .provider-account strong>.provider-mark,#providerOverview .provider-empty-account .provider-mark{
@@ -3272,11 +3274,11 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 
 /* Settings rows share the More palette. The trailing chevron distinguishes
    navigation from an inline disclosure independently of the leading icon. */
-#morePage .settings-glyph,#morePrivacyFooter .settings-glyph{
+#morePage .settings-glyph{
  display:inline-grid;place-items:center;flex:0 0 auto;width:28px;height:28px;
  border-radius:9px;background:linear-gradient(125deg,#e5eaf9,#e0f1f1);color:#375675
 }
-#morePage .settings-glyph svg,#morePrivacyFooter .settings-glyph svg{
+#morePage .settings-glyph svg{
  width:17px;height:17px;padding:0;background:transparent;stroke:url(#accent-more)
 }
 #morePage .panel details>summary{column-gap:9px}
@@ -3287,13 +3289,11 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #morePage .panel .provider-settings-group>summary{grid-template-columns:28px minmax(0,1fr);align-content:center}
 #morePage .provider-settings-group>summary>.settings-glyph{grid-row:1/3}
 #morePage .provider-settings-group>summary>:is(strong,small){grid-column:2;min-width:0}
-#morePrivacyFooter a{gap:6px}
-#morePrivacyFooter .settings-glyph{width:22px;height:22px}
 #sectionNav a[data-section^=more]{display:inline-flex;align-items:center;gap:5px}
 #sectionNav a[data-section^=more] svg{stroke:currentColor}
 #sectionNav a[data-section^=more][aria-current] svg{stroke:url(#accent-more)}
 @media(forced-colors:active){
- #morePage .settings-glyph svg,#morePrivacyFooter .settings-glyph svg,#sectionNav a[data-section^=more][aria-current] svg{stroke:currentColor}
+ #morePage .settings-glyph svg,#sectionNav a[data-section^=more][aria-current] svg{stroke:currentColor}
 }
 
 #positionOverview>.toolbar[hidden],#overviewModes .allocation-units[hidden],#historyValueMetric .summary-units[hidden],#historyCoverage[hidden]{display:none}

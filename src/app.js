@@ -174,6 +174,7 @@ function options(values,selected){return values.map(([id,label])=>`<option value
 function field(label,name,val='',type='text',attributes=''){return `<label class="field"><span>${label}</span><input name="${name}" type="${type}" value="${esc(val)}" ${attributes}></label>`;}
 const sectionViews=createSectionViews({nav:$('sectionNav'),title:$('pageTitle'),description:$('pageDescription')});
 function sectionHash(destination){
+ if(destination==='more'&&['#localDataSafetyHelp','#dataPrivacyNotes'].includes(location.hash))return '#morePrivacy';
  return sectionViews.resolve(destination,location.hash.slice(1))?location.hash:'';
 }
 const phoneLayout=matchMedia('(max-width:720px)');
@@ -285,13 +286,12 @@ function followSectionLink(event){
  const returnId=page==='more'&&link===$('sectionParent')?location.hash.slice(1):'';
  enterSection($(link.hash.slice(1)));
  if(returnId){
-  const entry=returnId==='dataPrivacyNotes'?$('morePrivacyFooter').querySelector('a'):$(returnId)?.querySelector(':scope > summary');
+  const entry=$(returnId)?.querySelector(':scope > summary');
   entry?.focus();
  }
 }
 $('sectionNav').addEventListener('click',followSectionLink);
 $('sectionParent').addEventListener('click',followSectionLink);
-$('morePrivacyFooter').addEventListener('click',followSectionLink);
 $('performanceCashflows').addEventListener('click',event=>{
  if(event.ctrlKey||event.shiftKey||event.metaKey||event.altKey||event.button!==0)return;
  event.preventDefault();go('bookings');enterSection($('bookingPanel'));

@@ -1,12 +1,12 @@
 import {svg} from './format.js';
 
-const moreTabIcons={moreAccounts:'bank',moreData:'folder',moreSources:'network'};
+const moreTabIcons={moreAccounts:'bank',moreData:'folder',moreSources:'network',morePrivacy:'shield'};
 
 // Fragments identify both the primary subpage and optional settings within it.
 const tabs={
  history:[['historyDiagram','Verlauf'],['performanceDetails','Rendite'],['snapshotManager','Stichtage'],['portfolioProjection','Simulation']],
  bookings:[['bookingPanel','Buchungen'],['bookingIncomeDetails','Erträge'],['internalTransfers','Transfers']],
- more:[['moreAccounts','Konten'],['moreData','Daten'],['moreSources','Quellen']]
+ more:[['moreAccounts','Konten'],['moreData','Daten'],['moreSources','Quellen'],['morePrivacy','Datenschutz']]
 };
 const byId=id=>document.getElementById(id);
 export function createSectionViews({nav,title,description}){
