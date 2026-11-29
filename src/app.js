@@ -457,18 +457,20 @@ function renderPositionHead(scope,review){
  }
 }
 function bookingActivityMarkup(rows){
- const {daily,bins,total}=bookingActivity(rows,localToday());
- const period=daily?'Diese Woche':'Letzte 4 Wochen';
+ const {bins,total}=bookingActivity(rows,bookingMonth);
+ const period=bookingMonth?bookingMonthLabel({date:bookingMonth+'-01'}):'Alle Buchungen';
+ const hits=bookingMonth?countLabel(total,'Buchung','Buchungen'):countLabel(total,'Eintrag','Einträge');
  const max=Math.max(1,...bins.map(bin=>bin.count));
- const details=bins.map(bin=>(daily?bin.label:'Woche ab')+' '+calendarDateLabel(bin.date)+': '+countLabel(bin.count,'Buchung','Buchungen')).join(', ');
- const bars=bins.map(bin=>{
-  const height=bin.count?Math.max(4,Math.round(24*bin.count/max)):0;
-  return '<span class="booking-bin"><svg aria-hidden="true" width="14" height="26" viewBox="0 0 14 26">'+
-   (height?'<rect x="2" y="'+(25-height)+'" width="10" height="'+height+'" rx="3"/>':'<circle cx="7" cy="23" r="2"/>')+
-   '</svg><small>'+bin.label+'</small></span>';
+ const labels=bins.map(bin=>(bin.start?calendarDateLabel(bin.start)+'–'+calendarDateLabel(bin.end):'Ohne Datum')+' · '+countLabel(bin.count,'Buchung','Buchungen'));
+ const bars=bins.map((bin,i)=>{
+  const height=bin.count?Math.max(3,Math.round(24*bin.count/max)):0;
+  return '<span class="booking-bin" title="'+esc(labels[i])+'"><svg aria-hidden="true" width="14" height="26" viewBox="0 0 14 26">'+
+   (height?'<rect x="2" y="'+(25-height)+'" width="10" height="'+height+'" rx="3"/>':'<circle cx="7" cy="23" r="2"/>')+'</svg></span>';
  }).join('');
- return '<div class="booking-activity"><div><small>'+period+'</small><b>'+countLabel(total,'Buchung','Buchungen')+'</b></div>'+
-  '<div class="booking-bins" role="img" aria-label="'+esc(details)+'">'+bars+'</div></div>';
+ const axis=total&&bins[0]?.start?'<div class="booking-axis" aria-hidden="true"><span>'+esc(calendarDateLabel(bins[0].start))+'</span><span>'+esc(bins.at(-1).end?calendarDateLabel(bins.at(-1).end):'Ohne Datum')+'</span></div>':'';
+ return '<div class="booking-activity"><div class="booking-scope">'+esc(period)+' · <b>'+esc(hits)+'</b></div>'+
+  '<div class="booking-distribution" role="img" aria-label="'+esc(total?'Buchungen je Zeitraum: '+labels.join(', '):'Keine Buchungen im Filter')+'">'+
+  '<div class="booking-bins">'+bars+'</div>'+axis+'</div></div>';
 }
 const euroUnits=value=>euroFormatter.format(exactDecimal(value));
 const monthNames=['Jän','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
@@ -517,29 +519,7 @@ function renderTradeHead(summary,rows,type){
  return '<div class="trade-summary"><div class="trade-title"><small>'+label+' · '+esc(period)+'</small><strong>'+esc(display)+'</strong>'+note+'</div>'+chart+
   (!single?'<div class="trade-split">'+bar+'<div class="trade-legend">'+legend+'</div></div>':'')+'</div>';
 }
-function renderBookingHead(rows,emptyJournal,monthRows,type,removedOnly){
- const context=$('mobileContext');
- if(emptyJournal){
-  if(bookingActions.parentElement.closest('.booking-start-actions'))return;
-  context.replaceChildren($('bookingStartTemplate').content.cloneNode(true));
-  context.querySelector('.booking-start-actions').append(bookingActions);
-  return;
- }
- if(bookingActions.parentElement!==bookingActionsHome)bookingActionsHome.append(bookingActions);
- if(removedOnly){
-  context.innerHTML='<div class="summary-line"><strong>Buchung entfernt</strong></div>';
-  return;
- }
- if(!rows.length){
-  context.innerHTML='<div class="summary-line"><strong>Keine Treffer</strong><button class="btn outline" type="button" data-action="reset-booking-filters">Filter zurücksetzen</button></div>';
-  return;
- }
- const trades=bookingTradeSummary(rows);
- if(trades.count){
-  context.innerHTML=renderTradeHead(trades,rows,type);
-  return;
- }
- const latest=rows[0];
+function latestBookingMarkup(latest){
  const latestType=latest.transferMatch?'Interner Transfer':TX_TYPES[latest.type]||latest.type;
  const position=model.positions.find(p=>p.id===latest.positionId);
  const asset=latest.positionName||position?.name;
@@ -550,15 +530,35 @@ function renderBookingHead(rows,emptyJournal,monthRows,type,removedOnly){
   latestAmount=flow?.amountExactEUR??flow?.amountEUR;
  }
  const amountText=latestAmount!=null&&latestAmount!==''&&Number.isFinite(Number(latestAmount))?money(Number(latestAmount)):'';
- const recent='<div class="booking-headline"><div class="latest-booking"><small>Letzte Buchung · '+esc(calendarDateLabel(latest.date))+'</small><strong>'+[latestType,asset].filter(Boolean).map(esc).join(' · ')+'</strong>'+
+ return '<div class="booking-headline"><div class="latest-booking"><small>Letzte Buchung · '+esc(calendarDateLabel(latest.date))+'</small><strong>'+[latestType,asset].filter(Boolean).map(esc).join(' · ')+'</strong>'+
   (provider?'<small>'+esc(provider)+'</small>':'')+'</div>'+(amountText?'<div><strong>'+esc(amountText)+'</strong></div>':'')+'</div>';
- const summary=recent+bookingActivityMarkup(rows);
+}
+function renderBookingHead(rows,emptyJournal,type,removedOnly){
+ const context=$('mobileContext');
+ if(emptyJournal){
+  if(bookingActions.parentElement.closest('.booking-start-actions'))return;
+  context.replaceChildren($('bookingStartTemplate').content.cloneNode(true));
+  context.querySelector('.booking-start-actions').append(bookingActions);
+  return;
+ }
+ if(bookingActions.parentElement!==bookingActionsHome)bookingActionsHome.append(bookingActions);
+ const activity=bookingActivityMarkup(rows);
+ if(removedOnly){
+  context.innerHTML=activity+'<div class="summary-line"><strong>Buchung entfernt</strong></div>';
+  return;
+ }
+ if(!rows.length){
+  context.innerHTML=activity+'<div class="summary-line"><button class="btn outline" type="button" data-action="reset-booking-filters">Filter zurücksetzen</button></div>';
+  return;
+ }
+ const trades=bookingTradeSummary(rows);
+ const summary=(trades.count?renderTradeHead(trades,rows,type):latestBookingMarkup(rows[0]))+activity;
  const hasFlows=rows.some(row=>!row.transferMatch&&['deposit','withdraw'].includes(row.type));
  if(!hasFlows){
   context.innerHTML=summary;
   return;
  }
- const sums=externalBookingTotals(externalType?monthRows:rows,model.externalCashFlows);
+ const sums=externalBookingTotals(rows,model.externalCashFlows);
  const known=sums.deposit!==null&&sums.withdraw!==null;
  const net=known?sums.deposit-sums.withdraw:null;
  const netText=known?(net>0?'+':'')+money(net):'–';
@@ -1209,7 +1209,7 @@ function renderBookings(){
    .some(x=>String(x||'').toLocaleLowerCase('de').includes(query))));
  if(page==='bookings'){
   const matches=activeUndo?list.filter(row=>!row.removed):list;
-  renderBookingHead(matches,!historyRows.length,financialRows,type,list.length>0&&!matches.length);
+  renderBookingHead(matches,!historyRows.length,type,list.length>0&&!matches.length);
  }
  const visible=list.slice(0,bookingLimit),rowReasons=bookingRowsActionReasons(model,visible.map(b=>b.id),{direct:!bookingSelecting});
  const sales=new Map(),sequences=new Map(model.journalEntries.map(entry=>[entry.id,entry.sequence]));

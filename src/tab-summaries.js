@@ -1,5 +1,6 @@
 import {units,exact} from './decimal.js';
 import {performanceIssues} from './performance.js';
+import {validCalendarDate} from './transactions.js';
 
 export function historyCardSamples(samples){
  const dated=samples.filter(s=>{
@@ -112,29 +113,39 @@ export function externalBookingTotals(rows,flows){
  return sums;
 }
 
-// Calendar arithmetic uses ISO days so daylight-saving changes never shift a bar.
-export function bookingActivity(rows,today){
- const day=86400000;
- const end=Date.parse(today);
- const monday=end-((new Date(end).getUTCDay()+6)%7)*day;
- const start=monday-21*day;
- const counts=Array(28).fill(0);
- const first=new Date(start).toISOString().slice(0,10);
+// The caller supplies exactly the visible filter's matches, before pagination.
+export function bookingActivity(rows,selectedMonth=''){
+ const counts=new Map();
+ let undated=0;
  for(const row of rows){
-  if(row.date<first||row.date>today)continue;
-  const index=(Date.parse(row.date)-start)/day;
-  if(Number.isInteger(index)&&index>=0&&index<counts.length)counts[index]++;
+  if(!validCalendarDate(row.date)){undated++;continue;}
+  counts.set(row.date,(counts.get(row.date)||0)+1);
  }
- const weekdays=['Mo','Di','Mi','Do','Fr','Sa','So'];
- const daily=counts.slice(21).some(Boolean);
- const bins=(daily?weekdays:Array(4).fill('')).map((weekday,i)=>{
-  const offset=daily?21+i:7*i;
-  const date=new Date(start+offset*day).toISOString().slice(0,10);
-  const shortDate=date.slice(8)+'.'+date.slice(5,7)+'.';
-  const count=daily?counts[offset]:counts.slice(offset,offset+7).reduce((a,b)=>a+b,0);
-  return {label:daily?weekday:shortDate,date,count};
- });
- return {daily,bins,total:bins.reduce((sum,bin)=>sum+bin.count,0)};
+ const dates=[...counts.keys()].sort();
+ const first=selectedMonth||dates[0]?.slice(0,7),last=selectedMonth||dates.at(-1)?.slice(0,7);
+ const bins=[];
+ if(first && first===last){
+  const [year,month]=first.split('-').map(Number);
+  const days=new Date(Date.UTC(year,month,0)).getUTCDate();
+  const iso=day=>first+'-'+String(day).padStart(2,'0');
+  for(let start=1;start<=days;start+=7){
+   const end=Math.min(days,start+6);
+   let count=0;
+   for(let day=start;day<=end;day++)count+=counts.get(iso(day))||0;
+   bins.push({start:iso(start),end:iso(end),count});
+  }
+ }else if(first){
+  const serial=month=>Number(month.slice(0,4))*12+Number(month.slice(5,7))-1;
+  const from=serial(first),to=serial(last),step=Math.ceil((to-from+1)/6);
+  for(let start=from;start<=to;start+=step){
+   const end=Math.min(to,start+step-1);
+   const iso=(month,day)=>new Date(Date.UTC(Math.floor(month/12),month%12,day)).toISOString().slice(0,10);
+   bins.push({start:iso(start,1),end:iso(end+1,0),count:0});
+  }
+  for(const [date,count] of counts)bins[Math.floor((serial(date)-from)/step)].count+=count;
+ }
+ if(undated)bins.push({start:null,end:null,count:undated});
+ return {bins,total:rows.length};
 }
 
 // Input is the full filtered history projection, before list pagination.

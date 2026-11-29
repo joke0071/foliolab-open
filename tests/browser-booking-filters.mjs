@@ -22,11 +22,14 @@ const expectMatchingLists=async(filled=false)=>{
  if(filled){
   assert.equal(await page.locator('#summaryMonth').inputValue(),'');
   assert.equal(await page.locator('#mobileHeader select').count(),0);
+  assert.equal(await page.locator('.booking-scope').innerText(),'Alle Buchungen · 2 Einträge');
   assert.match(await page.locator('.trade-title').innerText(),/Netto investiert.*2026/);
   assert.match(await page.locator('.trade-title strong').innerText(),/6,00/);
   assert.match(await page.locator('.monthly-net svg').getAttribute('aria-label'),/Sep 2026 .*4,00/);
   await page.locator('#summaryMonth').selectOption('2026-10');
   assert.equal(await page.locator('.monthly-net').count(),0);
+  assert.equal(await page.locator('.booking-scope').innerText(),'Oktober 2026 · 1 Buchung');
+  assert.match(await page.locator('.booking-distribution').getAttribute('aria-label'),/15.10.2026–21.10.2026 · 1 Buchung/);
   assert.match(await page.locator('.trade-title strong').innerText(),/10,00/);
   await page.locator('#summaryMonth').selectOption('');
  }
@@ -75,6 +78,8 @@ try{
  assert.match(await page.locator('#bookingList').innerText(),/Brokerausführung/);
  await page.locator('#bookingSearch').fill('nomatch');
  assert.match(await page.locator('#bookingList').innerText(),/Keine Buchungen/);
+ assert.equal(await page.locator('.booking-scope').innerText(),'Alle Buchungen · 0 Einträge');
+ assert.equal(await page.locator('.booking-bins rect').count(),0);
  await page.locator('#bookingFilterType').selectOption('');
  await page.locator('#bookingSearch').fill('');
  assert.equal(await page.locator('#bookingList .history-row').count(),2);

@@ -2921,12 +2921,14 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #bookingPanel.empty-ledger .action-label{min-width:0;overflow-wrap:anywhere;white-space:normal;line-height:1.3}
 }
 
-.booking-activity{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;border-top:1px solid var(--line);padding-top:5px}
-.booking-activity>div:first-child{display:grid;line-height:1.25}
-.booking-activity small{color:var(--muted);font-size:.78rem}
-.booking-bins{display:flex;align-items:end;gap:clamp(3px,1vw,8px)}
-.booking-bin{display:grid;min-width:1.15em;justify-items:center}
-.booking-bin small{font-size:.7rem;font-variant-numeric:tabular-nums}
+.booking-activity{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;border-top:1px solid var(--line);padding-top:6px}
+.booking-scope{font-size:.85rem;line-height:1.35;color:var(--ink)}
+.booking-scope b,.booking-axis{font-variant-numeric:tabular-nums}
+.booking-distribution{width:10rem;max-width:100%}
+.booking-bins{display:flex;align-items:end;justify-content:space-around;border-bottom:1px solid var(--line);min-height:4px}
+.booking-bin{display:flex;justify-content:center;flex:1}
+.booking-axis{display:flex;justify-content:space-between;gap:8px;margin-top:2px;color:var(--muted)}
+#mobileContext .booking-axis span{font-size:.68rem}
 .booking-bin rect{fill:#aa5900}
 .booking-bin circle{fill:var(--muted)}
 #mainContent>#mobileContext:empty{display:none}

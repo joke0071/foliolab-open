@@ -18,20 +18,23 @@ test('booking totals exclude matched transfers and preserve unknown external amo
  assert.deepEqual(externalBookingTotals(rows,[{id:'d',amountEUR:0}]),{deposit:0,withdraw:null});
 });
 
-test('booking activity counts days across months, excluding future entries',()=>{
- const rows=['2027-01-03','2026-12-28','2026-12-28','2026-12-27','2027-01-02'].map(date=>({date}));
- const activity=bookingActivity(rows,'2027-01-02');
- assert.equal(activity.daily,true);
- assert.deepEqual(activity.bins.map(bin=>bin.count),[2,0,0,0,0,1,0]);
+test('selected month includes all matches, empty weeks and leap day',()=>{
+ const rows=['2024-02-01','2024-02-01','2024-02-29'].map(date=>({date}));
+ const activity=bookingActivity(rows,'2024-02');
+ assert.deepEqual(activity.bins.map(bin=>bin.count),[2,0,0,0,1]);
+ assert.equal(activity.bins.at(-1).end,'2024-02-29');
  assert.equal(activity.total,3);
+ assert.deepEqual(bookingActivity([],'2026-02').bins.map(b=>b.count),[0,0,0,0]);
+ assert.deepEqual(bookingActivity([]),{bins:[],total:0});
 });
-test('quiet weeks show four Monday-based buckets across the DST change',()=>{
- const rows=['2026-10-04','2026-10-05','2026-10-25'].map(date=>({date}));
- const activity=bookingActivity(rows,'2026-11-01');
- assert.equal(activity.daily,false);
- assert.deepEqual(activity.bins.map(bin=>bin.label),['05.10.','12.10.','19.10.','26.10.']);
- assert.deepEqual(activity.bins.map(bin=>bin.count),[1,0,1,0]);
- assert.equal(bookingActivity(rows,'2026-12-01').total,0);
+test('all dates span month and year boundaries without discarding older matches',()=>{
+ const activity=bookingActivity(['2027-01-01','2015-12-31','2027-01-01'].map(date=>({date})));
+ assert.ok(activity.bins.length<=6);
+ assert.equal(activity.bins[0].start,'2015-12-01');
+ assert.equal(activity.bins.at(-1).end,'2027-01-31');
+ assert.equal(activity.bins[0].count,1);
+ assert.equal(activity.bins.at(-1).count,2);
+ assert.equal(activity.bins.reduce((n,b)=>n+b.count,0),activity.total);
 });
 
 test('filtered monthly net uses exact signed trades and distinguishes unknown from zero',()=>{
