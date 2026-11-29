@@ -1,8 +1,8 @@
 import {bookedAnnualOverview} from './booking-insights.js';
 import {escapeHTML as esc,money} from './model.js';
 const labels={dividend:'Dividende',interest:'Zinsen',fee:'Gebühr / Handelskosten',tax:'Erfasste Steuer'};
-export function annualOverviewMarkup(model,filters={},limit=100){
- const report=bookedAnnualOverview(model,filters),year=String(filters.year||''),account=filters.accountId||'';
+export function annualOverviewMarkup(model,filters={},limit=100,report=bookedAnnualOverview(model,filters)){
+ const year=String(filters.year||''),account=filters.accountId||'';
  const select=(id,title,items,value)=>'<label class="field"><span>'+title+'</span><select id="'+id+'">'+items.map(([id,name])=>'<option value="'+esc(id)+'"'+(id===value?' selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>';
  const filtersHTML='<div class="income-filters">'+select('incomeYear','Jahr',[['','Alle Jahre'],...report.years.map(y=>[y,y])],year)+select('incomeAccount','Konto',[['','Alle Konten'],...model.accounts.map(a=>[a.id,a.name+' · '+(model.providers.find(p=>p.id===a.providerId)?.name||'Anbieter unbekannt')]),['__unknown','Konto nicht zugeordnet']],account)+'</div>'+((year||account)?'<button type="button" class="btn light" data-action="reset-income-filters">Filter zurücksetzen</button>':'');
  const metrics=[['Dividenden',report.totals.dividend],['Zinsen',report.totals.interest],['Gebühren inkl. Handelskosten',report.totals.fee],['Erfasste Steuern',report.totals.tax],['Saldo erfasster Erträge und Abzüge'+(report.unavailable?' (unvollständig)':''),report.netExactEUR]];

@@ -40,11 +40,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       if(!filled){
        assert.equal(await p.locator('#onboarding').isVisible(),true,'First-run card is present only for empty provider list');
        const welcomeActions=await geometry('#onboarding .btn');
-       assert.equal(welcomeActions.length,4,'All four existing first-run actions must remain available');
-       const grid=await p.locator('#onboarding>.toolbar-buttons').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length);
-       assert.equal(grid,width>=1250?4:2,'Compact welcome buttons form a responsive grid');
-       assert.equal(await p.locator('#onboarding [data-action]').evaluateAll(xs=>xs.map(x=>x.dataset.action).join(',')),
-        'start-wizard,start-provider,start-wallet,start-import','Unchanged onboarding action contract');
+       assert.equal(welcomeActions.length,2);
+       assert.deepEqual(await p.locator('#onboarding [data-action]').evaluateAll(xs=>xs.map(x=>x.dataset.action)),['start-wizard','start-import']);
       }else{
        assert.equal(await p.locator('#onboarding').isVisible(),false,'Onboarding must disappear once a provider exists');
         const unit=p.locator('[data-allocation-unit=eur]');await unit.click();
@@ -62,10 +59,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       }
      }
      if(page==='bookings'){
-      const book=await p.locator('.booking-start-actions').isVisible();
-      await geometry(book?'.booking-start-actions .responsive-action':'#bookingsPage .panel-actions .responsive-action');
+      const book=await p.locator('.booking-header-actions').isVisible();
+      await geometry(book?'.booking-header-actions .responsive-action':'#bookingsPage .panel-actions .responsive-action');
       if(book){
-       assert.ok(await p.locator('.booking-start').isVisible());
+       assert.ok(await p.locator('.booking-summary').isVisible());
        assert.equal(await p.locator('#openCSVImport').count(),1);
       }
      }

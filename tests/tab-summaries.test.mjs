@@ -1,7 +1,7 @@
 import {units} from "../src/decimal.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overviewChartView,historyPeriodSummary,historyCardSamples,bookingTradeSummary,bookingActivity,externalBookingTotals,periodGain} from '../src/tab-summaries.js';
+import {overviewChartView,historyPeriodSummary,historyCardSamples,filteredBookingNet,periodGain} from '../src/tab-summaries.js';
 
 test('gain excludes deposits and uses their timing for the percentage series',()=>{
  const snapshots=[{date:'2026-01-01',total:100,valuationStatus:'manual'},{date:'2026-01-11',total:170,valuationStatus:'manual'}];
@@ -12,39 +12,13 @@ test('gain excludes deposits and uses their timing for the percentage series',()
  assert.equal(periodGain({...model,performanceFlowTrackingSince:null},snapshots,'observed').gain,null);
  assert.equal(periodGain(model,[snapshots[0]],'observed').gain,null);
 });
-test('booking totals exclude matched transfers and preserve unknown external amounts',()=>{
- const rows=[{id:'d',type:'deposit'},{id:'t',type:'withdraw',transferMatch:{}},{id:'w',type:'withdraw'}];
- assert.deepEqual(externalBookingTotals(rows,[{id:'d',amountEUR:50},{id:'w',amountEUR:-10}]),{deposit:50,withdraw:10});
- assert.deepEqual(externalBookingTotals(rows,[{id:'d',amountEUR:0}]),{deposit:0,withdraw:null});
+test('filtered cash metrics use exact trade amounts and count each matching income record once',()=>{
+ const rows=[{id:'a',journalEntryId:'j',type:'buy',tradeExactEUR:'40.25'},{id:'b',journalEntryId:'j',type:'sell',tradeExactEUR:'50'},{id:'c',type:'deposit'}];
+ const records=[{bookingIds:['a','b'],kind:'fee',amountExactEUR:'1.25'},{bookingIds:['c'],kind:'interest',amountExactEUR:'5.45'},{bookingIds:['other'],kind:'tax',amountExactEUR:null}];
+ assert.deepEqual(filteredBookingNet(rows,records),{invested:units('-9.75'),income:units('4.2')});
+ assert.deepEqual(filteredBookingNet([],records),{invested:0n,income:0n});
+ assert.deepEqual(filteredBookingNet([{id:'other',type:'buy',tradeExactEUR:null}],records),{invested:null,income:null});
 });
-
-test('booking activity counts days across months, excluding future entries',()=>{
- const rows=['2027-01-03','2026-12-28','2026-12-28','2026-12-27','2027-01-02'].map(date=>({date}));
- const activity=bookingActivity(rows,'2027-01-02');
- assert.equal(activity.daily,true);
- assert.deepEqual(activity.bins.map(bin=>bin.count),[2,0,0,0,0,1,0]);
- assert.equal(activity.total,3);
-});
-test('quiet weeks show four Monday-based buckets across the DST change',()=>{
- const rows=['2026-10-04','2026-10-05','2026-10-25'].map(date=>({date}));
- const activity=bookingActivity(rows,'2026-11-01');
- assert.equal(activity.daily,false);
- assert.deepEqual(activity.bins.map(bin=>bin.label),['05.10.','12.10.','19.10.','26.10.']);
- assert.deepEqual(activity.bins.map(bin=>bin.count),[1,0,1,0]);
- assert.equal(bookingActivity(rows,'2026-12-01').total,0);
-});
-
-test('filtered monthly net uses exact signed trades and distinguishes unknown from zero',()=>{
- const rows=[['buy','0.3','01'],['sell','0.2','01'],['sell','2','02'],['sell',null,'03'],['deposit','100','02']].map(([type,tradeExactEUR,month])=>({type,tradeExactEUR,date:'2026-'+month+'-12'}));
- const result=bookingTradeSummary([...rows,{...rows[0],removed:true},{...rows[1],transferMatch:{}}]);
- assert.equal(result.count,4);
- assert.equal(result.totals.buy-result.totals.sell,units('-1.9'));
- assert.equal(result.months.get('2026-01').net,units('0.1'));
- assert.equal(result.months.get('2026-02').net,units('-2'));
- assert.equal(result.months.get('2026-03').unknown,1);
- assert.equal(result.unknown.sell,1);
-});
-
 test('history card uses confirmed dates and separates a withdrawal from drawdown',()=>{
  const dates=['2026-01-01','2026-01-03','2026-01-04','2026-01-06','2026-01-08'];
  const shots=dates.map((date,i)=>({date,total:[500,100,120,60,800][i],valuationStatus:[0,4].includes(i)?'partial':'manual'}));

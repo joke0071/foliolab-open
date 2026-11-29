@@ -23,7 +23,7 @@ function setup({existing=false,previous=null,fail=false}={}){
  return {ctx,storage,label,system,legend,messages,restore,saves:()=>saves,offers:()=>offers,revision:()=>revision,stored:()=>stored};
 }
 test('Fresh Drive restore does not manufacture a local backup creation timestamp',async()=>{
- const h=setup();await h.restore(data());assert.equal(h.storage.get(marker),undefined);assert.match(h.label.textContent,/Noch kein Backup erstellt/);assert.equal(h.legend.textContent,'Backup offen');assert.equal(h.storage.get(counter),'0');assert.equal(h.offers(),0);assert.equal(h.saves(),1);assert.equal(h.revision(),3);assert.equal(JSON.parse(h.stored()).positions[0].quantityExact,'123.45');assert.equal(h.messages.at(-1).text,'Portfoliodaten aus Google Drive übernommen.');
+ const h=setup();await h.restore(data());assert.equal(h.storage.get(marker),undefined);assert.match(h.label.textContent,/Noch kein Backup erstellt/);assert.equal(h.legend.textContent,'Sicherung offen · Backup einrichten');assert.equal(h.storage.get(counter),'0');assert.equal(h.offers(),0);assert.equal(h.saves(),1);assert.equal(h.revision(),3);assert.equal(JSON.parse(h.stored()).positions[0].quantityExact,'123.45');assert.equal(h.messages.at(-1).text,'Portfoliodaten aus Google Drive übernommen.');
 });
 test('Restore preserves an existing real backup timestamp instead of refreshing it',async()=>{
  const h=setup({previous:old});await h.restore(data());assert.equal(h.storage.get(marker),old);assert.equal(h.offers(),0);assert.equal(h.storage.get(counter),'0');assert.equal(h.revision(),3);
@@ -35,7 +35,7 @@ test('A rejected restore does not mark an uncreated backup or reset unsaved chan
  const h=setup({previous:old,fail:true}),before=h.stored();await assert.rejects(()=>h.restore(data()),/SYNTHETIC_PRECOMMIT_FAILURE/);assert.equal(h.storage.get(marker),old);assert.equal(h.storage.get(counter),'7');assert.equal(h.stored(),before);assert.equal(h.revision(),2);assert.equal(h.saves(),0);
 });
 test('Actual backup creation keeps the existing timestamp and counter behavior',()=>{
- const h=setup({previous:old});vm.runInContext('backupDone()',h.ctx);assert.equal(h.storage.get(marker),now);assert.equal(h.storage.get(counter),'0');assert.equal(h.legend.textContent,'Gesichert');assert.match(h.label.textContent,/Zuletzt für einen Download erstellt/);
+ const h=setup({previous:old});vm.runInContext('backupDone()',h.ctx);assert.equal(h.storage.get(marker),now);assert.equal(h.storage.get(counter),'0');assert.equal(h.legend.textContent,'Datensicherung aktiv');assert.match(h.label.textContent,/Zuletzt für einen Download erstellt/);
 });
 test('Drive restore help scopes the rollback offer to existing local data',async()=>{
  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');assert.match(html,/Wenn auf diesem Gerät bereits Daten vorhanden sind, wird vor der Wiederherstellung eine lokale Rückfallsicherung angeboten\./);assert.doesNotMatch(html,/>Vor dem Wiederherstellen wird eine lokale Rückfallsicherung angeboten\.</);

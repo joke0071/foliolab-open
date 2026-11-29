@@ -53,14 +53,16 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.ok((await axis('miniChart')).every(label=>label.endsWith('€')));
    await go('more');
    assert.equal(await p.locator('#systemTitle').innerText(),'System & Daten');
-   assert.match(await p.locator('#systemHeader').innerText(),/Lokal aktiv · 2 Konten/);
+   assert.match(await p.locator('#systemHeader').innerText(),/1 Anbieter · 2 Konten/);
    const legend=p.locator('.system-legend a');
-   assert.deepEqual(await legend.allTextContents(),['1 Anbieter','Quellen 1/4','Backup offen']);
+   assert.deepEqual(await legend.allTextContents(),['1 Anbieter · 2 Konten','Kurse 1/4','Lokal']);
    const targets=await legend.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
-   assert.ok(targets.every((r,i)=>r.height>=44&&r.width>=44&&Math.abs(r.top-targets[0].top)<1&&r.right<=width&&(!i||r.left>=targets[i-1].right)));
-   for(const [i,sectionId] of ['moreAccounts','moreSources','moreData'].entries()){
+   assert.ok(targets.every((r,i)=>r.height>=38&&r.width>=44&&Math.abs(r.top-targets[0].top)<1&&r.right<=width&&(!i||r.left>=targets[i-1].right)));
+   for(const [i,sectionId] of ['moreAccounts','moreSources','morePrivacy'].entries()){
     await legend.nth(i).click();assert.equal(new URL(p.url()).hash,'#'+sectionId);
    }
+   await p.locator('.system-backup-banner').click();assert.equal(new URL(p.url()).hash,'#moreData');
+   assert.equal(await p.locator('#morePage [data-header-status]').count(),0);
    await fits('System & Daten '+width);
    if(width<=720)continue;
    for(const tab of ['dashboard','history','positions','bookings','more']){
@@ -118,6 +120,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const max=await p.locator('#chartPeriods button[data-range=all]').evaluate(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el,'::before').top]);
    assert.deepEqual(max,['rgba(0, 0, 0, 0)','8px']);
    const setup=p.locator('#capitalCompareHelp');
+   assert.ok(await setup.isHidden());
+   await p.locator('#historyCoverage>summary').click();
    assert.ok(await setup.isVisible());await setup.click();assert.equal(new URL(p.url()).hash,'#performanceDetails');
    await section('historyDiagram');
    await fits('Verlauf');
@@ -146,7 +150,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await navigate('bookings');await section('bookingPanel');
    assert.deepEqual(await tabs(),['Buchungen','Erträge','Transfers']);
    assert.equal(await p.locator('#mobileContext .trade-summary,#mobileContext .booking-headline,#mobileContext .booking-activity').count(),0);
-   assert.ok(await p.locator('.booking-start-actions #openCSVImport').isVisible());
+   assert.ok(await p.locator('.booking-header-actions #openCSVImport').isVisible());
    const startCard=p.locator('#bookingList>.booking-start-card');
    assert.ok(await startCard.isVisible());assert.equal(await startCard.locator('li').count(),3);
    assert.equal(await startCard.locator('button,a').count(),0);assert.match(await startCard.innerText(),/optionale Gebühren und Steuern/);

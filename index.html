@@ -18,12 +18,15 @@
 <div class="layout" inert>
 <aside class="sidebar"><div class="brand-actions"><a class="logo" href="./" data-go="dashboard" aria-label="FolioLab – Zur Übersicht"><img class="brand-flask" src="./icons/flask.svg" alt="" width="32" height="32"><span>FolioLab<span class="logo-dot">.</span></span></a><button type="button" class="brand-install" id="installButton" data-install-action data-install-location="header" aria-label="App installieren" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3M17 2v10m-4-4 4 4 4-4M9 17h4"/></svg></button></div><nav class="nav" id="sidebarNav" aria-label="Hauptmenü"></nav><div class="sidebar-footer"><div class="sidebar-install-hint" id="sidebarInstallHint" hidden><button type="button" class="sidebar-install-action" data-install-action data-install-location="sidebar"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M3 15h6" /><path d="M6 12v6" /></svg><span>FolioLab als App nutzen</span></button><button type="button" class="install-hint-dismiss" id="dismissInstallHint" aria-label="Installationshinweis schließen"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button></div><div class="header-status-actions desktop-status-actions" role="group" aria-label="Speicher und Drive"><button type="button" class="header-status-button" data-header-status="storage" aria-label="Lokaler Speicher wird geprüft" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5V19A9 3 0 0 0 21 19V5" /><path d="M3 12A9 3 0 0 0 21 12" /></svg><span class="header-status-mark" aria-hidden="true"></span></button><button type="button" class="header-status-button" data-header-status="drive" aria-label="Google-Drive-Status wird geprüft" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></svg><span class="header-status-mark" aria-hidden="true"></span></button></div><div class="sidebar-bottom" id="sidebarPortfolioStatus" hidden><div class="local-status" role="status" aria-live="polite" aria-atomic="true"><span id="localPortfolioStatus">Speicher wird geprüft</span></div></div></div></aside>
 <div class="workspace"><header class="mobile-header" id="mobileHeader"><span id="mobilePortfolioStatus" class="visually-hidden" role="status">Speicher wird geprüft</span><section id="systemHeader" aria-labelledby="systemTitle" data-storage="checking" data-backup="open">
- <div class="system-heading"><div><h2 id="systemTitle">System &amp; Daten</h2><p><span id="moreStorageStatus">Speicher wird geprüft</span> · <span id="systemAccountCount">0 Konten</span></p></div><button type="button" class="brand-install" id="installButtonMobile" data-install-action data-install-location="header" aria-label="App installieren" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3M17 2v10m-4-4 4 4 4-4M9 17h4"/></svg><span>Installieren</span></button></div>
- <div class="system-bar" aria-hidden="true"><i title="Konten und Kursquellen"></i><i title="Lokaler Browser-Speicher"></i><i title="Sicherung"></i></div>
+ <div class="system-heading"><h2 id="systemTitle">System &amp; Daten</h2><button type="button" class="brand-install" id="installButtonMobile" data-install-action data-install-location="header" aria-label="App installieren" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3M17 2v10m-4-4 4 4 4-4M9 17h4"/></svg><span>Installieren</span></button></div>
+ <a class="system-backup-banner" href="?page=more#moreData" data-summary-route="moreData">
+  <span class="backup-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.3 3.4 7.8 7.5 9.5 4.1-1.7 7.5-5.2 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg></span>
+  <span id="headBackup">Sicherung offen · Backup einrichten</span><svg class="backup-arrow" aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h13m-5-5 5 5-5 5"/></svg>
+ </a>
  <nav class="system-legend" aria-label="Systembereiche">
-  <a href="?page=more#moreAccounts" data-summary-route="moreAccounts"><i aria-hidden="true"></i><span id="headProviderCount">0 Anbieter</span></a>
-  <a href="?page=more#moreSources" data-summary-route="moreSources"><i aria-hidden="true"></i><span id="headSources">Quellen</span></a>
-  <a href="?page=more#moreData" data-summary-route="moreData"><i aria-hidden="true"></i><span id="headBackup">Backup offen</span></a>
+  <a href="?page=more#moreAccounts" data-summary-route="moreAccounts"><i aria-hidden="true"></i><span id="systemAccountCount">0 Anbieter · 0 Konten</span></a>
+  <a href="?page=more#moreSources" data-summary-route="moreSources"><i aria-hidden="true"></i><span id="headSources">Kurse</span></a>
+  <a href="?page=more#morePrivacy" data-summary-route="morePrivacy"><i aria-hidden="true"></i><span id="moreStorageStatus">Prüfung läuft</span></a>
  </nav>
 </section>
 <p id="mobileRefreshStatus">Kurse und Wallet-Bestände werden geladen …</p><p id="mobileBackupTime" hidden></p><div id="mobilePortfolioHead"><div id="mobileContext"></div><section id="overviewModes" aria-label="Übersichtsheader">
@@ -33,6 +36,7 @@
 <ul class="climate-legend" aria-label="Marktklima-Stufen"><li data-climate="green">Abgekühlt</li><li data-climate="yellow">Ausgewogen</li><li data-climate="orange">Angespannt</li><li data-climate="red">Extremphase</li></ul>
 <hr class="climate-divider"><strong class="climate-help">So liest du die Skalen</strong><p>Der Punkt zeigt den letzten Wert zwischen Tief und Hoch. Bei den beiden Stimmungsindizes reicht die Skala von 0 (Angst) bis 100 (Gier).</p><p>Tippe auf einen Indikator für Zeitraum, Datenstand und Quelle.</p><p class="climate-note">Reine Daten-Einordnung, keine Anlageberatung.</p></div><span id="marketStatus" role="status"></span></div>
 </section><div class="dashboard-metrics" aria-label="Vermögen und Veränderung"><div class="dashboard-current"><span class="overview-wordmark">FolioLab</span><span class="dashboard-metric-label" id="dashboardValueLabel">Gesamtvermögen</span><strong id="totalValue" tabindex="0" aria-labelledby="dashboardValueLabel totalValue">–</strong><p class="small-help" id="totalHint"></p></div><div class="dashboard-change"><span class="dashboard-metric-label">Veränderung · gewählter Zeitraum</span><strong id="dashboardChange">–</strong><p class="small-help" id="dashboardChangeHint"></p></div></div><div id="allocationHead"></div><section id="historyValueMetric" aria-label="Zusammenfassung des Zeitraums">
+  <div id="historyEntry" class="entry-header" hidden><div><strong class="entry-title">0 Stichtage</strong><small class="entry-prompt">Startet automatisch mit erster Anlage oder Buchung</small></div><button id="headerAddSnapshot" type="button" class="btn">+ Stichtag</button></div>
   <div class="history-summary-values">
    <div><span id="historyValueLabel"></span><strong id="historyValueAmount"></strong></div>
    <div id="historySecondary"><span id="historyGainLabel"></span><strong id="historyValueChange"></strong><small id="historyNetFlow"></small></div>
@@ -48,32 +52,17 @@
   <div id="historyCardInfo" popover="auto" role="note" aria-label="Angaben zum Zeitraum"></div>
  </section></div></header>
 <section id="marketSheet" popover="manual" role="dialog" aria-labelledby="marketSheetTitle"><button type="button" id="marketSheetClose" aria-label="Details schließen">×</button><div id="marketSheetContent"></div></section>
-<template id="bookingStartTemplate">
-<div class="booking-start">
-  <div class="booking-start-copy">
-    <strong>Erste Buchung hinzufügen</strong>
+<template id="bookingHeaderTemplate">
+<div class="booking-summary">
+  <div class="booking-summary-copy">
+    <strong class="booking-scope"></strong>
+    <small class="booking-prompt">Bereit für CSV-Import oder Eintrag</small>
   </div>
-  <svg class="booking-receipts" viewBox="0 0 86 64" width="86" height="64" aria-hidden="true" focusable="false">
-    <defs>
-      <linearGradient id="receipt-amber" x2="100%" y2="100%">
-        <stop stop-color="#fff1d9" stop-opacity=".9"/>
-        <stop offset="1" stop-color="#ecc48c" stop-opacity=".75"/>
-      </linearGradient>
-      <linearGradient id="receipt-cream" x2="100%" y2="100%">
-        <stop stop-color="#fffdf9" stop-opacity=".85"/>
-        <stop offset="1" stop-color="#fff0d8" stop-opacity=".98"/>
-      </linearGradient>
-    </defs>
-    <g stroke="#b47332" stroke-opacity=".22" stroke-width="1">
-      <rect x="1" y="1" width="72" height="52" rx="12" fill="url(#receipt-amber)"/>
-      <rect x="13" y="11" width="72" height="52" rx="12" fill="url(#receipt-cream)"/>
-    </g>
-    <circle cx="24" cy="30" r="2.8" fill="#5a876c"/>
-    <circle cx="24" cy="46" r="2.8" fill="#c28932"/>
-    <path d="M33 30h17m-17 16h26" fill="none" stroke="#a27b50" stroke-width="2.5" stroke-linecap="round"/>
-    <text x="59" y="33" fill="#805a33" font-size="10" font-weight="600">+ €</text>
-  </svg>
-  <div class="booking-start-actions"></div>
+  <div class="booking-header-actions"></div>
+  <dl class="booking-metrics" hidden>
+    <div><dt>Netto-Investiert</dt><dd data-booking-net="invested"></dd></div>
+    <div><dt>Netto-Erträge</dt><dd data-booking-net="income"></dd></div>
+  </dl>
 </div>
 </template>
 <nav class="mobile-nav" id="mobileNav" aria-label="Mobiles Menü"></nav>
@@ -106,10 +95,14 @@
  <div id="historyChart" class="chart-area large"></div>
   <div class="history-capital-comparison">
    <label class="csv-skip" for="compareCapital"><input id="compareCapital" type="checkbox"> Startvermögen &amp; Einzahlungen im Diagramm anzeigen</label>
-   <a class="history-action-link" id="capitalCompareHelp" href="?page=history#performanceDetails" hidden>Startwert &amp; Geldflüsse hinterlegen →</a>
   </div>
 
- <details id="historyCoverage" class="performance-details"><summary><span class="history-disclosure-title"><span class="history-disclosure-icon" data-history-icon="shield" aria-hidden="true"></span>Datenabdeckung<span id="coverageHintCount"></span></span></summary><p class="small-help" id="historySourceStatus"></p><p class="small-help" id="historyModelNote" hidden></p><p class="small-help" id="historyEstimateNote" hidden></p><div id="historyCoverageBody" class="small-help performance-details-body"></div></details>
+ <details id="historyCoverage" class="performance-details"><summary><span class="history-disclosure-title"><span class="history-disclosure-icon" data-history-icon="shield" aria-hidden="true"></span>Datenabdeckung<span id="coverageHintCount"></span></span></summary><p class="small-help" id="historySourceStatus"></p><p class="small-help" id="historyModelNote" hidden></p><p class="small-help" id="historyEstimateNote" hidden></p><div id="historyCoverageBody" class="small-help performance-details-body">
+  <div id="coverageEvidence"></div>
+  <div id="coverageCapital" hidden><p id="coverageCapitalNote">Unter Rendite kannst du deinen Startwert und externe Ein- und Auszahlungen erfassen.</p>
+   <a class="history-action-link" id="capitalCompareHelp" href="?page=history#performanceDetails">Startwert &amp; Geldflüsse hinterlegen →</a>
+  </div>
+ </div></details>
  </div><div class="panel history-insights">
  <details class="performance-details" id="performanceDetails" data-view-title="Rendite"><summary><span class="history-disclosure-title"><span class="history-disclosure-icon" data-history-icon="chart-no-axes-combined" aria-hidden="true"></span>Rendite</span><small id="performanceSummary">Noch nicht verfügbar</small></summary>
  <div class="performance-details-body">
@@ -168,7 +161,7 @@
 <div id="bookingManagementTools"></div>
 <div id="bookingList"></div>
 </div></section>
-<section class="page" id="morePage"><div class="settings-grid"><div class="panel"><div class="panel-head panel-head-actions"><div class="panel-title panel-title-icon"><div><h2 id="moreAccounts" tabindex="-1">Konten</h2></div><span id="accountsIcon" aria-hidden="true"></span></div><div class="panel-actions"><button class="btn outline" id="addAccount">+ Konto</button><button class="btn outline" id="addProvider">+ Anbieter</button></div></div><p class="body-copy" id="accountSetupIntro">Erstelle einen Anbieter und darunter mehrere Depots, Konten oder Wallets. Frei wählbar und ohne Anmeldung.</p><div id="providerSettings"></div></div><div class="panel"><div class="panel-head"><div><h2 id="moreData" tabindex="-1">Daten</h2></div><span id="securityIcon" aria-hidden="true"></span></div><div class="data-status-actions" role="group" aria-label="Speicher und Drive"><button type="button" class="header-status-button" data-header-status="storage" aria-label="Lokaler Speicher wird geprüft" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5V19A9 3 0 0 0 21 19V5" /><path d="M3 12A9 3 0 0 0 21 12" /></svg><span class="status-caption" aria-hidden="true"><small>Speicher</small><strong>Wird geprüft</strong></span><span class="header-status-mark" aria-hidden="true"></span></button><button type="button" class="header-status-button" data-header-status="drive" aria-label="Google-Drive-Status wird geprüft" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></svg><span class="status-caption" aria-hidden="true"><small>Drive</small><strong>Wird geprüft</strong></span><span class="header-status-mark" aria-hidden="true"></span></button></div><div class="setting-illustration"><span id="folderIcon"></span><div><strong>Lokales Portfolio</strong><span>Dein Portfolio bleibt lokal. Kurs- und Wallet-Abfragen senden nur die nötigen Kennungen an den jeweiligen Dienst.</span></div></div><div class="settings-actions"><button class="btn outline" id="exportBackup">Portfolio als JSON exportieren</button><button class="btn light" id="importBackup">Backup wiederherstellen</button><input type="file" id="backupFile" accept="application/json,.json" class="hidden"></div><p class="small-help" id="plainBackupHint">Der unverschlüsselte JSON-Export enthält Portfolio, Buchungen und Stichtage. Wallet-Historien und Einstellungen lassen sich verschlüsselt sichern, und eine Wiederherstellung ersetzt die lokalen Daten.</p><p class="small-help" id="backupStatus" role="status">Noch kein Backup erstellt.</p><details class="advanced-apis backup-password-panel" id="backupPasswordSetup" data-view-title="Backup-Passwort">
+<section class="page" id="morePage"><div class="settings-grid"><div class="panel"><div class="panel-head panel-head-actions"><div class="panel-title panel-title-icon"><div><h2 id="moreAccounts" tabindex="-1">Konten</h2></div><span id="accountsIcon" aria-hidden="true"></span></div><div class="panel-actions"><button class="btn outline" id="addAccount">+ Konto</button><button class="btn outline" id="addProvider">+ Anbieter</button></div></div><div id="providerSettings"></div></div><div class="panel"><div class="panel-head"><div><h2 id="moreData" tabindex="-1">Daten</h2></div><span id="securityIcon" aria-hidden="true"></span></div><div class="setting-illustration"><span id="folderIcon"></span><div><strong>Lokales Portfolio</strong><span>Dein Portfolio bleibt lokal. Kurs- und Wallet-Abfragen senden nur die nötigen Kennungen an den jeweiligen Dienst.</span></div></div><div class="settings-actions"><button class="btn outline" id="exportBackup">Portfolio als JSON exportieren</button><button class="btn light" id="importBackup">Backup wiederherstellen</button><input type="file" id="backupFile" accept="application/json,.json" class="hidden"></div><p class="small-help" id="plainBackupHint">Der unverschlüsselte JSON-Export enthält Portfolio, Buchungen und Stichtage. Wallet-Historien und Einstellungen lassen sich verschlüsselt sichern, und eine Wiederherstellung ersetzt die lokalen Daten.</p><p class="small-help" id="backupStatus" role="status">Noch kein Backup erstellt.</p><details class="advanced-apis backup-password-panel" id="backupPasswordSetup" data-view-title="Backup-Passwort">
 <summary><span class="settings-glyph" data-summary-icon="lock" aria-hidden="true"></span><span>Backup-Passwort</span></summary>
 <p class="small-help backup-password-intro">Dein Passwort schützt verschlüsselte Backups auf deinem Gerät und in Google Drive. Zur Wiederherstellung benötigst du das Backup und dieses Passwort.</p>
 <p class="backup-password-state" id="backupPasswordStatus" role="status" aria-live="polite">Noch kein Backup-Passwort eingerichtet.</p>

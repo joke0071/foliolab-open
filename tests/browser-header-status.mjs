@@ -31,18 +31,27 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.reload();await ready();assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'');let before=await record();await p.locator('[data-page=more]:visible').click();await p.locator('[data-summary-route=moreData]').click();
   for(const [width,height] of [[320,560],[360,560],[390,560],[412,560],[430,560],[768,560],[1440,900],[740,360]]){
    await p.setViewportSize({width,height});
+   if(width<=720){
+    assert.equal(await p.locator('#mobileHeader .logo').count(),0);assert.equal(await p.locator('#mobilePortfolioStatus').evaluate(e=>e.getBoundingClientRect().height),1,'no persistent mobile text line');
+    assert.equal(await p.locator('#morePage [data-header-status]').count(),0);
+    await p.locator('.system-backup-banner').click();
+    assert.equal(new URL(p.url()).hash,'#moreData');
+    await p.locator('[data-summary-route=morePrivacy]').click();
+    assert.equal(new URL(p.url()).hash,'#morePrivacy');
+    await scan();assert.deepEqual(await record(),before);continue;
+   }
    await button('drive').scrollIntoViewIfNeeded();
    const g=await p.locator('[data-header-status]:visible').evaluateAll(bs=>bs.map(b=>{const r=b.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height,label:b.getAttribute('aria-label')};}));
    assert.equal(g.length,2);assert.ok(g.every(r=>r.width>=44&&r.height>=44&&r.left>=0&&r.right<=width&&r.top>=0&&r.bottom<=height+1&&r.label),JSON.stringify({width,height,g}));assert.ok(g[0].right<=g[1].left);
-   if(width<=720){assert.equal(await p.locator('#mobileHeader .logo').count(),0);assert.equal(await p.locator('#mobilePortfolioStatus').evaluate(e=>e.getBoundingClientRect().height),1,'no persistent mobile text line');}
-   await openStorage();assert.match(await p.locator('#headerStatusBody').innerText(),/IndexedDB gespeichert/);assert.ok(await p.locator('#headerStatusClose').evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}),'status close is also a44px touch target');await scan();if(width===390)await p.screenshot({path:out+'/'+engine+'-390-storage-dialog.png'});await closeStatus();assert.equal(await button('storage').evaluate(e=>e===document.activeElement),true,'Escape restores the invoking status button');
+   await openStorage();assert.match(await p.locator('#headerStatusBody').innerText(),/IndexedDB gespeichert/);assert.ok(await p.locator('#headerStatusClose').evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}),'status close is also a44px touch target');await scan();if(width===768)await p.screenshot({path:out+'/'+engine+'-768-storage-dialog.png'});await closeStatus();assert.equal(await button('storage').evaluate(e=>e===document.activeElement),true,'Escape restores the invoking status button');
    await p.screenshot({path:out+'/'+engine+'-'+width+'.png'});
    assert.deepEqual(await record(),before,'status reads never write the portfolio');
   }
   await p.setViewportSize({width:320,height:560});
-  await p.evaluate(()=>{for(const e of document.querySelectorAll('.data-status-actions small')){const s=getComputedStyle(e);e.style.fontSize=(parseFloat(s.fontSize)*1.25)+'px';}});
+  await p.evaluate(()=>{for(const e of document.querySelectorAll('.system-backup-banner span')){const s=getComputedStyle(e);e.style.fontSize=(parseFloat(s.fontSize)*1.25)+'px';}});
   assert.ok(await p.locator('.mobile-header').evaluate(e=>e.scrollWidth<=innerWidth),'125% status labels fit the header');
-  await p.evaluate(()=>document.querySelectorAll('.data-status-actions small').forEach(e=>e.style.removeProperty('font-size')));
+  await p.evaluate(()=>document.querySelectorAll('.system-backup-banner span').forEach(e=>e.style.removeProperty('font-size')));
+  await p.setViewportSize({width:1024,height:700});
   await button('drive').click();assert.equal(await p.locator('#googleDriveBackupSetup').evaluate(e=>e.open),true);assert.equal(await p.locator('#pageTitle').evaluate(e=>e===document.activeElement&&e.textContent==='Google Drive Backup'),true);
   assert.deepEqual(await record(),before,'opening Drive settings does not change financial data');
   // Real local encryption and real application backend; only Google transport is stubbed.
@@ -67,7 +76,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    };
   });
   await p.reload();await ready();await readyDriveAuth();await p.locator('[data-summary-route=moreData]').click();assert.equal(await button('drive').getAttribute('data-state'),'auth');
-  await p.evaluate(()=>{window.__syntheticOAuthResult='cancel';});await button('drive').click();await p.locator('#headerStatusDialog[open]').waitFor();assert.match(await p.locator('#headerStatusBody').innerText(),/Anmeldefenster geschlossen/);assert.equal(await uploads(),0);assert.equal(await p.evaluate(()=>window.FolioDriveBackup.getStatus().lastBackupAt),'');await scan();await p.screenshot({path:out+'/'+engine+'-320-oauth-cancel.png'});await closeStatus();
+  await p.evaluate(()=>{window.__syntheticOAuthResult='cancel';});await button('drive').click();await p.locator('#headerStatusDialog[open]').waitFor();assert.match(await p.locator('#headerStatusBody').innerText(),/Anmeldefenster geschlossen/);assert.equal(await uploads(),0);assert.equal(await p.evaluate(()=>window.FolioDriveBackup.getStatus().lastBackupAt),'');await scan();await p.screenshot({path:out+'/'+engine+'-1024-oauth-cancel.png'});await closeStatus();
   // A real competing canonical revision without any visibility/storage event.
   // The backup itself must check freshness; a status click is not a prerequisite.
   await p.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage(),m=await s.initialize();m.providers[0].name='SYNTHETIC concurrent revision';await s.save(m);s.close();});
@@ -80,14 +89,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.ok(await p.locator('#mobileBackupTime').isHidden());
   assert.match(await p.locator('#mobileBackupTime').textContent(),/Letzte Drive-Sicherung am/);
   assert.deepEqual(await record(),before,'backup cannot mutate portfolio records or revision');
+  await p.setViewportSize({width:1024,height:560});
   await p.evaluate(()=>window.scrollTo({top:700,behavior:'instant'}));assert.ok(await p.evaluate(()=>scrollY>100),'start with the portfolio header collapsed');
   await button('drive').scrollIntoViewIfNeeded();
   const beforeStatusScroll=await p.evaluate(()=>scrollY);
-  await button('drive').click();assert.match(await p.locator('#headerStatusBody').innerText(),/Letzte erfolgreiche Sicherung/);await scan();await p.locator('#headerStatusFeedback>summary').focus();await p.keyboard.press('Enter');assert.equal(await p.locator('#headerStatusFeedback').evaluate(e=>e.open),true);await scan();await p.keyboard.press('Enter');assert.equal(await p.locator('#headerStatusFeedback').evaluate(e=>e.open),false);await p.screenshot({path:out+'/'+engine+'-320-drive-dialog.png'});assert.equal(await uploads(),1,'status click is not an upload');
+  await button('drive').click();assert.match(await p.locator('#headerStatusBody').innerText(),/Letzte erfolgreiche Sicherung/);await scan();await p.locator('#headerStatusFeedback>summary').focus();await p.keyboard.press('Enter');assert.equal(await p.locator('#headerStatusFeedback').evaluate(e=>e.open),true);await scan();await p.keyboard.press('Enter');assert.equal(await p.locator('#headerStatusFeedback').evaluate(e=>e.open),false);await p.screenshot({path:out+'/'+engine+'-1024-drive-dialog.png'});assert.equal(await uploads(),1,'status click is not an upload');
   await closeStatus();assert.ok(Math.abs(await p.evaluate(()=>scrollY)-beforeStatusScroll)<=1,'ordinary status dialog close preserves scroll position');
   await button('drive').click();await p.locator('#headerStatusDialog[open]').waitFor();
   await p.setViewportSize({width:740,height:360});await scan();assert.ok(await p.locator('#headerStatusDialog').evaluate(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth;}),'Drive status remains within a short landscape viewport');await p.screenshot({path:out+'/'+engine+'-740-drive-dialog.png'});assert.ok(await p.locator('#headerStatusDialog button').evaluateAll(bs=>bs.every(b=>{const r=b.getBoundingClientRect();return r.width>=44&&r.height>=44;})));
-  await closeStatus();assert.equal(await button('drive').evaluate(e=>e===document.activeElement),true,'rotation restores focus to the currently visible equivalent header action');assert.ok(await button('drive').evaluate(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===e;}),'restored focus is truly visible and clickable after rotation');await p.setViewportSize({width:320,height:560});
+  await closeStatus();assert.equal(await button('drive').evaluate(e=>e===document.activeElement),true,'rotation restores focus to the currently visible equivalent header action');assert.ok(await button('drive').evaluate(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===e;}),'restored focus is truly visible and clickable after rotation');await p.setViewportSize({width:1024,height:560});
   assert.equal(await p.evaluate(()=>document.documentElement.outerHTML.includes('SYNTHETIC-EPHEMERAL-HEADER-TOKEN')),false);assert.equal(await p.evaluate(()=>JSON.stringify({...localStorage}).includes('SYNTHETIC-EPHEMERAL-HEADER-TOKEN')),false);
   await ctx.setOffline(true);await p.waitForFunction(()=>document.querySelector('[data-header-status=drive]')?.dataset.state==='offline');assert.equal(await button('drive').getAttribute('data-state'),'offline');await openStorage();assert.match(await p.locator('#headerStatusBody').innerText(),/IndexedDB gespeichert/);await closeStatus();await ctx.setOffline(false);
   assert.equal(await uploads(),1,'foreground/online does not repeat completed start backup');

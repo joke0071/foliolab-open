@@ -22,12 +22,12 @@ try {
    await page.setViewportSize({width,height:850});
    const nav=await page.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav';
    for(const [tab,selector] of [
-    ['bookings','#mobileContext .booking-start'],
+    ['bookings','#mobileContext .booking-summary'],
     ['more','#morePage .panel-head-actions']
    ]){
      await page.locator(nav+' [data-page="'+tab+'"]').click();
      const result=await page.locator(selector).evaluate(el=>{
-       const title=el.querySelector('.panel-title, :scope.booking-start > div:first-child').getBoundingClientRect();
+       const title=el.querySelector('.panel-title, :scope.booking-summary > div:first-child').getBoundingClientRect();
        const actions=el.querySelector('.panel-actions').getBoundingClientRect();
        const parent=el.parentElement.getBoundingClientRect();
        const buttons=[...el.querySelectorAll('.btn')].map(x=>x.getBoundingClientRect());

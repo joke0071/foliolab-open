@@ -99,62 +99,24 @@ export function historyPeriodSummary(model,samples,basis){
   drawdown:peak>0n?Number(exact(end-peak))/Number(exact(peak)):null,startDate:first.date};
 }
 
-export function externalBookingTotals(rows,flows){
- const ledger=new Map((flows||[]).map(f=>[f.id,f]));
- const sums={deposit:0,withdraw:0};
+// Income evidence is shared with the income tab. Each posting counts once,
+// even when several filtered bookings reference the same journal entry.
+export function filteredBookingNet(rows,incomeRecords){
+ const ids=new Set(rows.map(row=>row.id));
+ const journals=new Set(rows.map(row=>row.journalEntryId||row.id));
+ let invested=0n,income=0n;
  for(const row of rows){
-  if(!Object.hasOwn(sums,row.type)||row.transferMatch)continue;
-  const flow=ledger.get(row.id)||ledger.get(row.journalEntryId);
-  const raw=flow?.amountExactEUR??flow?.amountEUR;
-  if(raw==null||raw===''||!Number.isFinite(Number(raw)))sums[row.type]=null;
-  else if(sums[row.type]!==null)sums[row.type]+=Math.abs(Number(raw));
+  if(row.type!=='buy'&&row.type!=='sell')continue;
+  if(row.tradeExactEUR==null){invested=null;break;}
+  const gross=units(row.tradeExactEUR);
+  invested+=row.type==='buy'?gross:-gross;
  }
- return sums;
-}
-
-// Calendar arithmetic uses ISO days so daylight-saving changes never shift a bar.
-export function bookingActivity(rows,today){
- const day=86400000;
- const end=Date.parse(today);
- const monday=end-((new Date(end).getUTCDay()+6)%7)*day;
- const start=monday-21*day;
- const counts=Array(28).fill(0);
- const first=new Date(start).toISOString().slice(0,10);
- for(const row of rows){
-  if(row.date<first||row.date>today)continue;
-  const index=(Date.parse(row.date)-start)/day;
-  if(Number.isInteger(index)&&index>=0&&index<counts.length)counts[index]++;
+ for(const record of incomeRecords){
+  const included=record.bookingIds.length?record.bookingIds.some(id=>ids.has(id)):journals.has(record.journalId);
+  if(!included)continue;
+  if(record.amountExactEUR==null){income=null;break;}
+  const amount=units(record.amountExactEUR);
+  income+=record.kind==='fee'||record.kind==='tax'?-amount:amount;
  }
- const weekdays=['Mo','Di','Mi','Do','Fr','Sa','So'];
- const daily=counts.slice(21).some(Boolean);
- const bins=(daily?weekdays:Array(4).fill('')).map((weekday,i)=>{
-  const offset=daily?21+i:7*i;
-  const date=new Date(start+offset*day).toISOString().slice(0,10);
-  const shortDate=date.slice(8)+'.'+date.slice(5,7)+'.';
-  const count=daily?counts[offset]:counts.slice(offset,offset+7).reduce((a,b)=>a+b,0);
-  return {label:daily?weekday:shortDate,date,count};
- });
- return {daily,bins,total:bins.reduce((sum,bin)=>sum+bin.count,0)};
-}
-
-// Input is the full filtered history projection, before list pagination.
-export function bookingTradeSummary(rows){
- const months=new Map(),totals={buy:0n,sell:0n},unknown={buy:0,sell:0};
- let count=0;
- for(const row of rows){
-  if(row.removed||row.transferMatch||!Object.hasOwn(totals,row.type))continue;
-  count++;
-  const key=row.date.slice(0,7);
-  const month=months.get(key)||{net:0n,unknown:0};
-  if(row.tradeExactEUR==null){
-   unknown[row.type]++;
-   month.unknown++;
-  }else{
-   const amount=units(row.tradeExactEUR);
-   totals[row.type]+=amount;
-   month.net+=row.type==='buy'?amount:-amount;
-  }
-  months.set(key,month);
- }
- return {count,totals,unknown,months};
+ return {invested,income};
 }
