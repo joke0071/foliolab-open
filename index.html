@@ -94,10 +94,14 @@
  <div id="historyChart" class="chart-area large"></div>
   <div class="history-capital-comparison">
    <label class="csv-skip" for="compareCapital"><input id="compareCapital" type="checkbox"> Startvermögen &amp; Einzahlungen im Diagramm anzeigen</label>
-   <a class="history-action-link" id="capitalCompareHelp" href="?page=history#performanceDetails" hidden>Startwert &amp; Geldflüsse hinterlegen →</a>
   </div>
 
- <details id="historyCoverage" class="performance-details"><summary><span class="history-disclosure-title"><span class="history-disclosure-icon" data-history-icon="shield" aria-hidden="true"></span>Datenabdeckung<span id="coverageHintCount"></span></span></summary><p class="small-help" id="historySourceStatus"></p><p class="small-help" id="historyModelNote" hidden></p><p class="small-help" id="historyEstimateNote" hidden></p><div id="historyCoverageBody" class="small-help performance-details-body"></div></details>
+ <details id="historyCoverage" class="performance-details"><summary><span class="history-disclosure-title"><span class="history-disclosure-icon" data-history-icon="shield" aria-hidden="true"></span>Datenabdeckung<span id="coverageHintCount"></span></span></summary><p class="small-help" id="historySourceStatus"></p><p class="small-help" id="historyModelNote" hidden></p><p class="small-help" id="historyEstimateNote" hidden></p><div id="historyCoverageBody" class="small-help performance-details-body">
+  <div id="coverageEvidence"></div>
+  <div id="coverageCapital" hidden><p id="coverageCapitalNote">Unter Rendite kannst du deinen Startwert und externe Ein- und Auszahlungen erfassen.</p>
+   <a class="history-action-link" id="capitalCompareHelp" href="?page=history#performanceDetails">Startwert &amp; Geldflüsse hinterlegen →</a>
+  </div>
+ </div></details>
  </div><div class="panel history-insights">
  <details class="performance-details" id="performanceDetails" data-view-title="Rendite"><summary><span class="history-disclosure-title"><span class="history-disclosure-icon" data-history-icon="chart-no-axes-combined" aria-hidden="true"></span>Rendite</span><small id="performanceSummary">Noch nicht verfügbar</small></summary>
  <div class="performance-details-body">

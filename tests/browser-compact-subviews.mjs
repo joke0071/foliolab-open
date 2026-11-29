@@ -120,6 +120,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const max=await p.locator('#chartPeriods button[data-range=all]').evaluate(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el,'::before').top]);
    assert.deepEqual(max,['rgba(0, 0, 0, 0)','8px']);
    const setup=p.locator('#capitalCompareHelp');
+   assert.ok(await setup.isHidden());
+   await p.locator('#historyCoverage>summary').click();
    assert.ok(await setup.isVisible());await setup.click();assert.equal(new URL(p.url()).hash,'#performanceDetails');
    await section('historyDiagram');
    await fits('Verlauf');

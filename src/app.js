@@ -269,7 +269,6 @@ function followSectionLink(event){
 }
 $('sectionNav').addEventListener('click',followSectionLink);
 $('sectionParent').addEventListener('click',followSectionLink);
-$('capitalCompareHelp').addEventListener('click',followSectionLink);
 $('performanceCashflows').addEventListener('click',event=>{
  if(event.ctrlKey||event.shiftKey||event.metaKey||event.altKey||event.button!==0)return;
  event.preventDefault();go('bookings');enterSection($('bookingPanel'));
@@ -278,6 +277,7 @@ $('historyCoverageBody').addEventListener('click',event=>{
  const link=event.target.closest('a');
  if(!link||event.ctrlKey||event.shiftKey||event.metaKey||event.altKey||event.button!==0)return;
  event.preventDefault();
+ if(link.id==='capitalCompareHelp'){enterSection($('performanceDetails'));return;}
  if(link.hasAttribute('data-history-holdings')){go('positions',{focusTitle:true});return;}
  if(link.hasAttribute('data-history-references')){enterSection($('snapshotManager'));return;}
  go('more');enterSection($('marketSettings'));
@@ -819,12 +819,12 @@ function renderHistory(){
  const priceHint=model.positions.length>0&&(missingCourses||!samples.length);
  const hintCount=Number(priceHint)+Number(missingHoldings)+differences.length;
  $('coverageHintCount').textContent=' · '+countLabel(hintCount,'Hinweis','Hinweise');
- $('historyCoverageBody').innerHTML=
+ $('coverageEvidence').innerHTML=
   (priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':'')+
   (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><a class="history-action-link" href="?page=positions" data-history-holdings>Bestände prüfen →</a>':'')+
   (differences.length?'<details class="advanced-apis"><summary>'+differences.length+' abweichende Stichtage</summary>'+
    differences.slice(-30).map(row=>'<p>'+esc(calendarDateLabel(row.date))+' · Gespeichert '+money(Number(row.observedEURExact))+' · Berechnet '+money(Number(row.reconstructedEURExact))+'</p>').join('')+
-   '<a class="btn outline" href="?page=history#snapshotManager" data-history-references>Stichtage prüfen</a></details>':'')+
+   '<a class="history-action-link" href="?page=history#snapshotManager" data-history-references>Stichtage prüfen →</a></details>':'')+
   (samples.length&&wealth.basis==='reconstructed'&&!missing.length&&!differences.length?'<p>Die angezeigten Werte sind durch Bestände und Kurse belegt.</p>':'');
  const gain=renderHistoryCard(model,samples,data,modelHistorySelected?'model':wealth.basis);
  const relative=historyUnit==='percent';
@@ -840,11 +840,12 @@ function renderHistory(){
  comparisonToggle.disabled=!reference||relative;
  if(!reference&&!modelHistorySelected)comparisonToggle.checked=false;
  comparisonToggle.closest('label').hidden=!reference||relative;
- $('capitalCompareHelp').hidden=Boolean(reference)||modelHistorySelected;
+ $('coverageCapital').hidden=Boolean(reference)||modelHistorySelected;
+ $('coverageCapitalNote').hidden=Boolean(model.externalCashFlows?.length);
  $('historyChart').innerHTML=emptyHistory?'<div class="empty"><p>'+
   (model.positions.length?'Für den Verlauf fehlen historische Kurse oder Bestände.':'Lege zuerst eine Anlage an.')+
   '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':relative?drawRelativeHistory(gain,historyChartStyle,wealth.basis==='observed'&&!modelHistorySelected):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
- comparisonToggle.closest('.history-capital-comparison').hidden=!$('historyChart').querySelector('.chart-plot')||(relative||!reference)&&$('capitalCompareHelp').hidden;
+ comparisonToggle.closest('.history-capital-comparison').hidden=!$('historyChart').querySelector('.chart-plot')||relative||!reference;
  attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
 function renderPositions(){
  positionActionsHome.hidden=!model.positions.length;

@@ -2981,8 +2981,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 .history-capital-comparison{margin-block:8px 12px}
 .history-capital-comparison label{min-height:44px;align-items:center}
-#capitalCompareHelp:empty{display:none}
-#historyPage #historyCoverage{margin-block-start:12px}
+#historyPage #historyCoverage{margin-block-start:12px;border-top:1px solid var(--line)}
 .performance-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
 .performance-metrics>div{border-radius:10px;background:var(--surface);padding:8px 10px}
 .performance-metrics dt{font-weight:650}
@@ -3331,7 +3330,12 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #positionList>.portfolio-start-card ul{margin-top:14px}
 #positionList .portfolio-start-card .link-button{min-height:44px;padding:4px;color:var(--on-tonal);text-decoration:underline}
 
-#historyPage .history-action-link{display:inline-flex;align-items:center;min-height:44px;color:var(--on-tonal);font-weight:600;text-underline-offset:3px}
+#historyCoverage .history-action-link{
+ display:inline-flex;align-items:center;min-height:44px;max-width:100%;color:var(--primary);
+ font-size:.875rem;font-weight:500;line-height:1.4;text-decoration:none;text-underline-offset:3px
+}
+#historyCoverage .history-action-link:is(:hover,:focus-visible){text-decoration:underline}
+#historyCoverage #coverageCapitalNote{margin-bottom:0}
 #historyPage .history-capital-comparison [hidden]{display:none}
 #historyPage #coverageHintCount{font-weight:500}
 #positionOverview #positionFilterPanel>summary{padding-inline:2px}
@@ -3411,7 +3415,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #systemHeader[data-sources=active]{--system-sources:var(--system-green)}
 #systemHeader[data-backup=saved]{--banner-end:rgba(16,185,129,.13)}
 .system-heading,.system-legend{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.system-heading{min-height:44px}
+.system-heading{min-height:44px;flex-wrap:wrap}
 .system-heading h2{font-size:1.15rem;line-height:1.2;margin:0}
 #systemHeader #installButtonMobile:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:none;width:auto;height:auto;min-height:44px;margin:0;padding:0 10px;border:0;border-radius:999px;background:transparent;color:var(--on-tonal);font:inherit;font-size:.8125rem;font-weight:600}
 #systemHeader #installButtonMobile svg{width:17px;height:17px}
@@ -3420,6 +3424,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  border-radius:12px;background:linear-gradient(115deg,rgba(66,133,244,.12),var(--banner-end));
  color:var(--on-tonal);font-size:.8125rem;line-height:1.2;font-weight:550;text-decoration:none
 }
+.system-backup-banner #headBackup{min-width:0;overflow-wrap:anywhere}
 .system-backup-banner>svg,.system-backup-banner>span:last-child{flex:none}
 .system-backup-banner>span:last-child{margin-inline-start:auto}
 .system-backup-banner:hover #headBackup{text-decoration:underline}
