@@ -1,6 +1,7 @@
 import {positionValueLabel,aggregateValuePresentation} from './quote-quality.js';
 import {cashTermsAccountHint,isCashAccount,simpleCashHolding} from './cash-terms-ui.js';
 import {historicalWealthView} from './historical-portfolio-value.js';
+import {signedPositionValueExact} from './fx-state.js';
 import {units,exact} from './decimal.js';
 import {compactMoney as compactAmount,euroFormatter} from './format.js';
 import {accountAllocation,renderAccountAllocation} from './allocation-ui.js';
@@ -44,6 +45,27 @@ export function renderSummaryTiles(model, money, valueEUR, esc, dateLabel, wealt
   ).join('');
 }
 
+function accountMark(name,positions,esc){
+ const totals=new Map();
+ let net=0n;
+ for(const p of positions){
+  const raw=signedPositionValueExact(p);
+  if(raw===null)continue;
+  const value=units(raw);
+  totals.set(p.kind,(totals.get(p.kind)??0n)+value);
+  net+=value;
+ }
+ let leader='other',highest=0n;
+ if(net>0n){
+  for(const kind of ['etf','stock','fund','crypto','cash','other']){
+   const value=totals.get(kind)??0n;
+   if(value>highest){highest=value;leader=kind;}
+  }
+ }
+ const palette=['stock','fund'].includes(leader)?'etf':leader;
+ return '<span class="provider-mark" data-asset-kind="'+palette+'" aria-hidden="true" data-letter="'+esc(Array.from(name.trim())[0]?.toLocaleUpperCase('de')||'')+'"></span>';
+}
+
 export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new Set(),expandedPositions=new Set()) {
   if(!model.providers.length) return '<div class="empty">Lege unter „Mehr“ deinen ersten Anbieter an.</div>';
   const positionsByAccount=new Map();
@@ -72,7 +94,7 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
       if(cash){
         const id=esc(cash.id),opened=expandedPositions.has(cash.id),balance=money(Number(cash.quantityExact??cash.quantity),cash.currency);
         return '<details class="provider-account provider-position-accordion simple-cash-account" data-asset-kind="cash" data-position-id="'+id+'"'+(opened?' open':'')+'>'+
-          '<summary class="provider-holding" aria-label="'+esc(account.name)+': Kontodetails '+(opened?'einklappen':'aufklappen')+'"><span class="simple-cash-label"><strong>'+esc(account.name)+'</strong>'+
+          '<summary class="provider-holding" aria-label="'+esc(account.name)+': Kontodetails '+(opened?'einklappen':'aufklappen')+'"><span class="simple-cash-label"><strong>'+accountMark(account.name,positions,esc)+esc(account.name)+'</strong>'+
           '<small>'+esc(cash.currency)+(cash.archived?' · Archiviert':'')+'</small>'+(cashTermsAccountHint(account,esc)||'<span class="liquidity-status liquidity-unknown">Verfügbarkeit nicht hinterlegt</span>')+'</span>'+
           '<span class="provider-holding-right"><strong>'+esc(balance)+'</strong><span class="provider-position-chevron" aria-hidden="true"></span></span></summary>'+
           (cash.currency!=='EUR'?'<p class="small-help">Bewertung: '+esc(aggregateValuePresentation(positions,valueEUR(cash),money).value)+'</p>':'')+
@@ -92,7 +114,7 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
       let head='';
       if(account!==summaryAccount){
         const accountView=aggregateValuePresentation(positions,positions.reduce((n,p)=>n+valueEUR(p),0),money);
-        head='<div class="provider-account-head"><div><strong>'+esc(account.name)+'</strong><small>'+positionCount(positions.length)+'</small>'+cashTermsAccountHint(account,esc)+'</div>'+
+        head='<div class="provider-account-head"><div><strong>'+accountMark(account.name,positions,esc)+esc(account.name)+'</strong><small>'+positionCount(positions.length)+'</small>'+cashTermsAccountHint(account,esc)+'</div>'+
           '<span class="aggregate-account-value"><strong>'+esc(accountView.value)+'</strong></span><button class="link-button" type="button" data-action="view-account" data-id="'+esc(account.id)+'" aria-label="Positionen von '+esc(account.name)+' anzeigen">Positionen →</button></div>'+
           (accountView.note?'<p class="aggregate-account-note">'+esc(accountView.note)+'</p>':'');
       }
@@ -100,7 +122,7 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
       return '<div class="provider-account">'+head+allocationNote+'<div class="provider-holdings">'+holdings+'</div></div>';
     }).join('');
     const emptyRows=empty.map(({account})=>{
-      const name='<strong>'+esc(account.name)+'</strong>',terms=cashTermsAccountHint(account,esc);
+      const name='<strong>'+accountMark(account.name,[],esc)+esc(account.name)+'</strong>',terms=cashTermsAccountHint(account,esc);
       if(isCashAccount(account))return '<div class="provider-account"><div class="provider-holding provider-empty-cash-card">'+
         '<span class="simple-cash-label">'+name+'<small>'+esc(account.currency)+'</small>'+terms+'</span>'+
         '<small class="provider-empty-cash-status">Kein Bestand erfasst</small></div></div>';
@@ -108,7 +130,7 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
     }).join('');
     const open=expanded.has(provider.id)?' open':'';
     return '<details class="provider-accordion" data-provider-id="'+esc(provider.id)+'"'+open+'>'+
-      '<summary class="provider-row"><div class="provider-l"><span class="provider-mark">'+esc(provider.name.slice(0,1).toUpperCase())+'</span>'+
+      '<summary class="provider-row"><div class="provider-l">'+accountMark(provider.name,items,esc)+''+
       '<div><div class="provider-name">'+esc(provider.name)+'</div><div class="provider-note">'+esc(providerNote)+'</div></div></div>'+
       '<span class="provider-total">'+esc(providerView.value)+'</span><span class="provider-chevron" aria-hidden="true"></span>'+(providerView.note?'<span class="aggregate-provider-note">'+esc(providerView.note)+'</span>':'')+'</summary>'+
       '<div class="provider-detail">'+((rows+emptyRows)||'<p class="small-help">Noch keine Konten angelegt.</p>')+'</div></details>';
@@ -162,7 +184,7 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  if(display!=='points'&&(connectObservations||sampled.length<=8)){
   for(let i=1;i<sampled.length;i++){
    const pair=[sampled[i-1],sampled[i]];
-   if(pair[0].date===pair[1].date||!pair.every(s=>s.evidenceKind==='observed'&&['observed','manual'].includes(s.valuationStatus)))continue;
+   if(pair[0].date===pair[1].date||!pair.every(s=>s.evidenceKind==='observed'&&(connectObservations||['observed','manual'].includes(s.valuationStatus))))continue;
    links.push('M'+points[i-1].x+' '+points[i-1].y+' L'+points[i].x+' '+points[i].y);
   }
  }
@@ -188,7 +210,7 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  '<svg viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none" aria-hidden="true" focusable="false">'+
  [5,90,175].map(y=>'<line x1="0" x2="'+width+'" y1="'+y+'" y2="'+y+'" stroke="#e5eee6" class="series-grid" stroke-dasharray="4 6"/>').join('')+
  (disjoint||display!=='auto'?'':'<path d="'+fill+'" fill="#e8f2ea" class="series-area"/>')+(display==='points'?'':'<path d="'+path+'" fill="none" stroke="#3b8659" class="series-line" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>')+
- (links.length?'<path class="series-observation-link" d="'+links.join(' ')+'" vector-effect="non-scaling-stroke"/>':'')+
+ (links.length?'<path class="series-observation-link" d="'+links.join(' ')+'" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>':'')+
  (disjoint||display==='points'?points.map(p=>'<path d="M'+p.x+' '+p.y+'h0" class="series-dot series-observation" stroke-linecap="round" stroke-width="6" vector-effect="non-scaling-stroke"/>').join(''):'')+
  estimatedPoints.map(({point,path})=>(display==='points'?'':'<path d="'+path+'" fill="none" stroke="#637089" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>')+'<circle cx="'+point.x+'" cy="'+point.y+'" r="3" fill="white" stroke="#637089" stroke-width="2" vector-effect="non-scaling-stroke"/>').join('')+
  (comparePath?'<path d="'+comparePath+'" fill="none" stroke="#708c9a" stroke-dasharray="7 5" stroke-width="2.5" vector-effect="non-scaling-stroke"/>':'')+

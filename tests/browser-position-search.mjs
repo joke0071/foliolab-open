@@ -21,6 +21,8 @@ try{
   await page.setViewportSize({width,height:800});
   assert.equal(await page.locator('#positionSearch').isVisible(),false);
   assert.ok((await page.locator('#positionList .holding-row').first().boundingBox()).y<800);
+  const widths=await page.locator('.position-count-bar i').evaluateAll(segments=>segments.map(el=>el.getBoundingClientRect().width));
+  assert.equal(widths.length,2);assert.ok(Math.abs(widths[0]-2*widths[1])<1,'two ETFs and one cash position');
   const cash=page.locator('#mobileContext [data-kind=cash]');
   await cash.click();assert.equal(await cash.getAttribute('aria-pressed'),'true');
   assert.equal(await page.locator('#positionList .holding-row').count(),1);

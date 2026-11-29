@@ -3,7 +3,8 @@ import {indicators} from '../../src/market-indicators.js';
 import {usEquitySentiment} from '../../worker/src/us-equity-sentiment.js';
 
 const day=86400000;
-const csvURL=(series,from)=>'https://fred.stlouisfed.org/graph/fredgraph.csv?id='+series+'&cosd='+from;
+const csvURL=id=>'https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id;
+const userAgent='FolioLab/1.0 (+https://foliolab.pages.dev)';
 const series={fed:'DFF',usd:'DTWEXBGS',usMood:'SP500'};
 const files={
  pe:'https://eco3min.fr/dataset/sp500-pe-ratio.csv',
@@ -65,40 +66,82 @@ function expiresAt(id,now,seconds){
  while(date.getUTCDay()===0||date.getUTCDay()===6)date.setUTCDate(date.getUTCDate()+1);
  return +date;
 }
+class MarketSourceError extends Error {}
+async function requestBody(fetcher,url,source,format,headers={}){
+ try{
+  const response=await fetcher(url,{signal:AbortSignal.timeout(12000),headers:{'User-Agent':userAgent,Accept:format==='text'?'text/csv':'application/json',...headers}});
+  if(!response.ok)throw new MarketSourceError(source+' · HTTP '+response.status);
+  return await response[format]();
+ }catch(error){
+  if(error instanceof MarketSourceError)throw error;
+  const status=['TimeoutError','AbortError'].includes(error.name)?'Zeitüberschreitung':error instanceof SyntaxError?'Ungültiges Datenformat':'Verbindung fehlgeschlagen';
+  throw new MarketSourceError(source+' · '+status);
+ }
+}
+async function backup(primary,secondary){
+ try{return await primary();}catch(first){
+  try{return {...await secondary(),upstreamNote:first.message};}
+  catch(second){throw new MarketSourceError(first.message+'; '+(second instanceof MarketSourceError?second.message:'Ersatzquelle · Ungültige Zeitreihe'));}
+ }
+}
+async function krakenDaily(fetcher,now){
+ const body=await requestBody(fetcher,'https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1440','Kraken','json');
+ const candles=body?.result?.XXBTZUSD;
+ if(!Array.isArray(candles)||body.error?.length)throw new MarketSourceError('Kraken · Tageskerzen fehlen');
+ const rows=candles.slice(0,-1).filter(c=>Number.isSafeInteger(c[0])&&c[0]>0&&c[0]%86400===0&&c[0]*1000+day<=now&&measure(c[4])>0)
+  .map(c=>({date:dateKey(c[0]*1000),value:measure(c[4])}));
+ const data=rangeRow('btc',rows,now);
+ return {...data,provider:'kraken',observedAt:new Date(Date.parse(data.observed)+day-1).toISOString()};
+}
+async function fedFunds(fetcher,now){
+ const url='https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?startDate='+tenYearsBefore(dateKey(now-14*day))+'&endDate='+dateKey(now);
+ const data=await requestBody(fetcher,url,'New York Fed','json');
+ const rows=(data.refRates||[]).filter(r=>r.type==='EFFR').map(r=>({date:r.effectiveDate,value:measure(r.percentRate)}));
+ return {...rangeRow('fed',rows,now),provider:'nyfed'};
+}
 export async function observation(id,env,fetcher,now){
- const options={signal:AbortSignal.timeout(6000),headers:{Accept:'*/*'}};
+ const headers={};
  let url=files[id],seconds,data;
- if(series[id])url=csvURL(series[id],id==='usMood'?dateKey(now-1000*day):tenYearsBefore(dateKey(now-14*day)));
+ if(series[id])url=csvURL(series[id]);
  if(id==='btc'){
   const base=env.COINGECKO_PRO_KEY?'https://pro-api.coingecko.com':'https://api.coingecko.com';
   url=base+'/api/v3/coins/bitcoin/market_chart?vs_currency=usd&days=365';
-  if(env.COINGECKO_PRO_KEY)options.headers['x-cg-pro-api-key']=env.COINGECKO_PRO_KEY;
-  else if(env.COINGECKO_DEMO_KEY)options.headers['x-cg-demo-api-key']=env.COINGECKO_DEMO_KEY;
+  if(env.COINGECKO_PRO_KEY)headers['x-cg-pro-api-key']=env.COINGECKO_PRO_KEY;
+  else if(env.COINGECKO_DEMO_KEY)headers['x-cg-demo-api-key']=env.COINGECKO_DEMO_KEY;
  }
  if(id==='fng')url='https://api.alternative.me/fng/?limit=1';
- const response=await fetcher(url,options);
- if(!response.ok)throw Error('Source unavailable');
- if(id==='fng'){
-  const entry=(await response.json()).data?.[0],value=measure(entry?.value),time=measure(entry?.timestamp)*1000;
-  if(!Number.isInteger(value)||value<0||value>100||!(time>0&&time<=now))throw Error('Invalid sentiment');
-  seconds=measure(entry.time_until_update);
-  data={value,observed:dateKey(time),observedAt:new Date(time).toISOString(),classification:moods[entry.value_classification]||'',range:{low:0,high:100}};
- }else if(id==='btc'){
-  const prices=(await response.json()).prices;
-  // CoinGecko appends an intraday quote to its midnight UTC history.
-  data=rangeRow(id,prices.filter(([time,price])=>Number.isSafeInteger(time)&&time>0&&time<=now&&time%day===0&&Number.isFinite(price)&&price>0).map(([time,value])=>({date:dateKey(time),value})),now);
-  data.observedAt=data.observed+'T00:00:00.000Z';
- }else if(id==='usMood'){
-  const prices=new Map();
-  const today=dateKey(now);
-  for(const {date,value} of csvHistory(id,await response.text())){
-   if(!cleanDate(date)||date>today||!Number.isFinite(value))continue;
-   if(value<=0||(prices.has(date)&&prices.get(date)!==value))throw Error('Invalid closing price');
-   prices.set(date,value);
+ const source=series[id]?'FRED '+series[id]:{btc:'CoinGecko',pe:'Eco3min',gold:'DataHub',fng:'Alternative.me'}[id];
+ const primary=async()=>{
+  const body=await requestBody(fetcher,url,source,id==='btc'||id==='fng'?'json':'text',headers);
+  try{
+  if(id==='fng'){
+   const entry=body.data?.[0],value=measure(entry?.value),time=measure(entry?.timestamp)*1000;
+   if(!Number.isInteger(value)||value<0||value>100||!(time>0&&time<=now))throw Error('Invalid sentiment');
+   seconds=measure(entry.time_until_update);
+   data={value,observed:dateKey(time),observedAt:new Date(time).toISOString(),classification:moods[entry.value_classification]||'',range:{low:0,high:100}};
+  }else if(id==='btc'){
+   const prices=body.prices;
+   // CoinGecko appends an intraday quote to its midnight UTC history.
+   data=rangeRow(id,prices.filter(([time,price])=>Number.isSafeInteger(time)&&time>0&&time<=now&&time%day===0&&Number.isFinite(price)&&price>0).map(([time,value])=>({date:dateKey(time),value})),now);
+   data.observedAt=data.observed+'T00:00:00.000Z';
+  }else if(id==='usMood'){
+   const prices=new Map();
+   const today=dateKey(now);
+   for(const {date,value} of csvHistory(id,body)){
+    if(!cleanDate(date)||date>today||!Number.isFinite(value))continue;
+    if(value<=0||(prices.has(date)&&prices.get(date)!==value))throw Error('Invalid closing price');
+    prices.set(date,value);
+   }
+   const history=Array.from(prices,([date,value])=>({date,value})).sort((a,b)=>a.date.localeCompare(b.date));
+   data=usEquitySentiment(history);
+  }else data=rangeRow(id,csvHistory(id,body),now);
+  return data;
+  }catch(error){
+   const reasons={'Invalid closing price':'Widersprüchlicher Schlusskurs','Insufficient closing history':'Zu wenige Schlusskurse','Gap in closing history':'Lücke in der Kurshistorie','Invalid source columns':'Unerwartete CSV-Spalten','Missing observations':'Keine Beobachtungen'};
+   throw new MarketSourceError(source+' · '+(reasons[error.message]||'Ungültige Zeitreihe'));
   }
-  const history=Array.from(prices,([date,value])=>({date,value})).sort((a,b)=>a.date.localeCompare(b.date));
-  data=usEquitySentiment(history);
- }else data=rangeRow(id,csvHistory(id,await response.text()),now);
+ };
+ data=id==='btc'?await backup(primary,()=>krakenDaily(fetcher,now)):id==='fed'?await backup(primary,()=>fedFunds(fetcher,now)):await primary();
  return {id,...data,fetched:new Date(now).toISOString(),expires:expiresAt(id,now,seconds)};
 }
 const json=(value,cacheControl)=>Response.json(value,{headers:{'Cache-Control':cacheControl,'X-Content-Type-Options':'nosniff'}});
@@ -110,7 +153,7 @@ export async function marketResponse(context,cache,fetcher=fetch,now=Date.now())
  const privatePagesRequest=/^(?:[a-z0-9-]+\.)?foliolab\.pages\.dev$/.test(hostname)
   && Boolean(request.headers.get('Cf-Access-Jwt-Assertion'));
  async function one({id}){
-  if(id==='usMood'&&!privatePagesRequest)return {id,state:'unavailable'};
+  if(id==='usMood'&&!privatePagesRequest)return {id,state:'unavailable',upstreamNote:'Cloudflare Access · Anmeldung erforderlich'};
   const key=origin+'/api/market?cacheVersion=1&series='+id;
   const previous=await cache.match(key).then(r=>r?.json()).catch(()=>null);
   if(previous?.retryAfter>now||previous?.expires>now)return previous;
@@ -119,7 +162,7 @@ export async function marketResponse(context,cache,fetcher=fetch,now=Date.now())
    row=await observation(id,env,fetcher,now);
    if(previous?.observed>row.observed)throw Error('Older source release');
   }
-  catch{row={...previous,id,state:previous?.observed?'cached':'unavailable',retryAfter:now+120000};}
+  catch(error){row={...previous,id,upstreamNote:error instanceof MarketSourceError?error.message:'Kein neuer gültiger Datenstand',state:previous?.observed?'cached':'unavailable',retryAfter:now+120000};}
   context.waitUntil(cache.put(key,json(row,'public, max-age='+(row.observed?45*86400:120))).catch(()=>{}));
   return row;
  }

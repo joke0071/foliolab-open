@@ -9,12 +9,20 @@ try{
  await page.goto('http://127.0.0.1:4173/');
  await page.locator('#mobileNav [data-page="more"]').click();await page.locator('[data-section="moreSources"]').click();
  for(const id of ['marketSettings','publicSearchSetup','blockchainSettings','dataPrivacyNotes']){
-  assert.equal(await page.locator('#'+id).evaluate(el=>el.open),['publicSearchSetup','dataPrivacyNotes'].includes(id),id+' default visibility');
+  assert.equal(await page.locator('#'+id).evaluate(el=>el.open),id==='publicSearchSetup',id+' default visibility');
  }
  assert.equal(await page.locator('#autoRefresh').isVisible(),true);
  assert.equal(await page.getByText('Powered by Binplorer').count(),0);
  const ownership=await page.locator('[name="binplorerKey"]').evaluate(el=>el.form?.id);
  assert.equal(ownership,'apiSettings','External BNB key must belong to the shared settings form');
+ assert.equal(await page.getByText('Datenschutz & Hinweise',{exact:true}).filter({visible:true}).count(),1);
+ await page.locator('#morePrivacyFooter a').click();
+ assert.ok(await page.getByRole('heading',{name:'Lokale Daten'}).isVisible());
+ assert.equal(await page.locator('#dataPrivacyNotes .more-privacy-notes section').count(),3,'Privacy guidance uses three short, readable sections');
+ assert.equal(await page.locator('#legacyQuoteAudit').isVisible(),false,'No everyday precision card without concrete discrepancies');
+ assert.ok((await page.locator('#dataPrivacyNotes').innerText()).includes('verschlüsselte Vollbackups'));
+ assert.doesNotMatch(await page.locator('#dataPrivacyNotes').innerText(),/Backups enthalten keine API-Schlüssel/);
+ await page.locator('#sectionParent').click();
  for(const id of ['marketSettings','publicSearchSetup','blockchainSettings']){
   await page.locator('#'+id).evaluate(el=>{for(let p=el;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;});
  }
@@ -25,11 +33,6 @@ try{
   assert.ok(await tips.count()>0,id+' must keep optional technical help');
   for(let i=0;i<await tips.count();i++)assert.equal(await tips.nth(i).evaluate(el=>el.open),false,'Help initially collapsed in '+id);
  }
- await page.locator('#dataPrivacyNotes').evaluate(el=>el.open=true);
- assert.equal(await page.locator('#dataPrivacyNotes .more-privacy-notes section').count(),3,'Privacy guidance uses three short, readable sections');
- assert.equal(await page.locator('#legacyQuoteAudit').isVisible(),false,'No everyday precision card without concrete discrepancies');
- assert.ok((await page.locator('#dataPrivacyNotes').innerText()).includes('verschlüsselte Vollbackups'));
- assert.doesNotMatch(await page.locator('#dataPrivacyNotes').innerText(),/Backups enthalten keine API-Schlüssel/);
  await page.locator('[name="marketstackKey"]').fill('TEST_MARKET_KEY');
  await page.locator('[name="publicInstrumentEndpoint"]').fill('https://test-worker.workers.dev');
  await page.locator('[name="binplorerKey"]').fill('TEST_BSC_KEY');
@@ -60,7 +63,6 @@ try{
   await page.locator('#'+id).evaluate(el=>{for(let p=el;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;});
   await page.locator('#'+id+' .more-panel-help').first().evaluate(el=>el.open=true);
  }
- await page.locator('#dataPrivacyNotes').evaluate(el=>el.open=true);
  await page.locator('#solanaRpcSetup').evaluate(el=>el.open=true);
  for(const width of [320,390,430,768,1024,1440]){
   await page.setViewportSize({width,height:800});

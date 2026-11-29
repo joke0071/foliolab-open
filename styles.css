@@ -2343,7 +2343,7 @@ dialog::backdrop{background:rgb(21 29 49 / .36)}
 .dashboard-providers .provider-account+.provider-account{margin-top:8px}
 #dashboardPage .dashboard-providers .provider-row{padding-inline:10px;border-radius:12px;background:transparent}
 #dashboardPage .dashboard-providers .provider-accordion[open]>.provider-row,
-#dashboardPage .dashboard-providers .provider-row:hover{background:#e7ebf3}
+#dashboardPage .dashboard-providers .provider-row:hover{background:#fff}
 .dashboard-providers :is(.provider-total,.provider-name){color:var(--ink)}
 .lab-loading .loader-brand{display:none}
 .startup-title{display:block;margin:12px 0 2px;font-size:1.1rem;font-weight:580;color:#35465c}
@@ -2405,7 +2405,7 @@ dialog::backdrop{background:rgb(21 29 49 / .36)}
 #mobileHeader[data-section=bookings],#bookingsPage,:root:has(#bookingsPage.active) :is(dialog,.heading-row,#sectionNav),[data-page="bookings"] {
  --primary:#8c4900; --on-tonal:#693600; --tonal:#ffdfb8;
 }
-#morePage,:root:has(#morePage.active) :is(dialog,.heading-row,#sectionNav),[data-page="more"] {
+#mobileHeader[data-section=more],#morePage,:root:has(#morePage.active) :is(dialog,.heading-row,#sectionNav),[data-page="more"] {
  --primary:#405b80; --on-tonal:#223e62; --tonal:var(--area-slate);
 }
 [data-page="dashboard"] {--on-tonal:#123879;--tonal:var(--area-blue)}
@@ -2477,7 +2477,7 @@ dialog .icon-close {
  --asset-tint:color-mix(in srgb,var(--asset,var(--asset-other)) 13%,white);
  --asset-ink:color-mix(in srgb,var(--asset,var(--asset-other)) 65%,#11151c)
 }
-#positionList .holding-mark,#positionList .tag.asset-kind,
+#providerOverview .provider-mark[data-asset-kind],#positionList .holding-mark,#positionList .tag.asset-kind,
 #positionList .selection-mark>input:not(:checked)+.selection-glyph {
  color:var(--asset-ink);background:var(--asset-tint);border-color:transparent
 }
@@ -2764,7 +2764,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobilePortfolioHead .dashboard-metrics{display:block;margin:0}
  #mobilePortfolioHead .dashboard-metric-label,#mobilePortfolioHead .small-help,#mobileContext span{color:var(--muted)}
  #mobilePortfolioHead #totalValue{
-  font-size:clamp(1.3rem,calc(155cqi / var(--amount-length,12)),2.15rem);line-height:1.15;
+  font-size:clamp(1.3rem,calc(155cqi / var(--amount-length,12)),2.15rem);line-height:1.35;
   letter-spacing:-.035em;margin:3px 0 0;color:var(--ink)
  }
  #mobilePortfolioHead .dashboard-change{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin-top:10px}
@@ -2777,12 +2777,11 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobileHeader[data-section=dashboard] #mobileContext,#mobileHeader:not([data-section=dashboard]) .dashboard-metrics,
  #mobileHeader[data-section=more] #mobilePortfolioHead,.portfolio-unavailable #mobilePortfolioHead{display:none}
  #mobileHeader[data-section=more] .mobile-status-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:0 0 100%;margin-top:8px}
- #mobileHeader[data-section=more] .header-status-button{width:100%;height:auto;min-height:48px;gap:8px;padding:8px 10px;justify-content:flex-start;text-align:left;background:var(--surface);border-radius:12px}
- #mobileHeader[data-section=more] .header-status-button svg{flex-shrink:0}
- #mobileHeader[data-section=more] .status-caption{display:block;font-size:.8125rem;line-height:1.35;overflow-wrap:anywhere}
- #mobileHeader[data-section=more] .status-caption :is(small,strong){display:block}
- #mobileHeader[data-section=more] .status-caption small{font-size:.75rem;font-weight:450;color:var(--muted)}
- #mobileHeader[data-section=more] .status-caption strong{color:var(--ink)}
+ #mobileHeader[data-section=more] .mobile-status-actions .header-status-button svg{flex-shrink:0}
+ #mobileHeader[data-section=more] .mobile-status-actions .status-caption{display:block;font-size:.8125rem;line-height:1.35;overflow-wrap:anywhere}
+ #mobileHeader[data-section=more] .mobile-status-actions .status-caption :is(small,strong){display:block}
+ #mobileHeader[data-section=more] .mobile-status-actions .status-caption small{font-size:.75rem;font-weight:450;color:var(--muted)}
+ #mobileHeader[data-section=more] .mobile-status-actions .status-caption strong{color:var(--ink)}
  #mobileHeader[data-section=more] [data-state=saved] svg,#mobileHeader[data-section=more] [data-state=connected] svg{color:#00705c}
  #mobileHeader[data-section=more] :is([data-state=busy],[data-state=connecting],[data-state=saving]) svg{color:var(--primary)}
  #mobileHeader[data-section=more] .header-status-mark{display:none}
@@ -2867,9 +2866,9 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  .summary-review{font-size:.8125rem;color:var(--on-tonal)}
  #mobileHeader[data-section=more] .mobile-status-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0}
  #mobileHeader[data-section=more] .mobile-status-actions>:is(button,span):not([hidden]){position:relative;display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;width:100%;min-height:44px;height:auto;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-family:inherit;font-size:.79rem;font-weight:600;line-height:1.15}
- #mobileHeader .mobile-status-actions svg{width:16px;height:16px}
- #mobileHeader[data-section=more] .status-caption strong,#mobileHeader[data-section=more] #mobileBackupTime:not([hidden]){display:none}
- #mobileHeader[data-section=more] .header-status-button::after,#mobileHeader [data-lamps]::after{content:'○';font-size:10px;position:absolute;bottom:2px;color:var(--muted)}
+ #mobileHeader[data-section=more] .mobile-status-actions svg{width:16px;height:16px}
+ #mobileHeader[data-section=more] .mobile-status-actions .status-caption strong,#mobileHeader[data-section=more] #mobileBackupTime:not([hidden]){display:none}
+ #mobileHeader[data-section=more] .mobile-status-actions .header-status-button::after,#mobileHeader [data-lamps]::after{content:'○';font-size:10px;position:absolute;bottom:2px;color:var(--muted)}
  #mobileHeader[data-section=more] :is([data-state=saved],[data-state=connected],[data-state=due])::after{content:'●';color:var(--success,#15704d)}
  #mobileHeader[data-section=more] :is([data-state=error],[data-state=conflict],[data-state=warning])::after{content:'!';color:var(--danger)}
  #mobileHeader [data-lamps]::after{content:attr(data-lamps);color:var(--primary)}
@@ -3105,7 +3104,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #positionFilterPanel[open]>summary::after{transform:translateY(2px) rotate(225deg)}
 #positionFilterPanel>summary::-webkit-details-marker{display:none}
 #positionFilterPanel[open] .position-search-tools{margin-top:4px}
-.series-observation-link{stroke:var(--chart-series,var(--primary));fill:none;stroke-width:1.25;stroke-dasharray:3 4;opacity:.8}
+.series-observation-link{stroke:var(--chart-series,var(--primary));fill:none;stroke-width:1.25;stroke-dasharray:4 4;opacity:.8}
 #appStartup:not([hidden])+.layout[inert]{visibility:hidden}
 
 /* The width budget at 320px is seven 44px touch targets plus two 6px margins. */
@@ -3127,23 +3126,24 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
   }
  }
 }
-.overview-market .overview-wordmark{display:none}
+#marketTitle{min-width:0}
+#marketTitle .overview-wordmark{display:block;width:fit-content;font-size:.875rem}
+#marketTitle strong{overflow-wrap:anywhere}
 #overviewMode{margin-inline-start:auto}
 #overviewMode button{font-size:.8125rem}
 #marketHeading{font-size:1rem}
 #marketGrid{display:grid;grid-template-columns:repeat(7,minmax(max(44px,2.75rem),1fr));overflow-x:auto;scroll-snap-type:x proximity;overscroll-behavior-x:contain}
 #marketGrid[data-more-right]{mask-image:linear-gradient(90deg,#000 calc(100% - 14px),transparent)}
-.market-cell{scroll-snap-align:start;display:grid;grid-template-rows:auto auto auto 48px auto;justify-items:center;align-content:start;align-items:center;gap:2px;background:transparent;color:inherit;padding:3px 0;border:none;border-radius:8px;font:inherit;min-width:0;min-height:44px;font-variant-numeric:tabular-nums}
+.market-cell{scroll-snap-align:start;display:grid;grid-template-rows:1.75rem auto minmax(.75rem,max-content) 48px minmax(.75rem,max-content);justify-items:center;align-content:start;align-items:center;gap:2px;background:transparent;color:inherit;padding:3px 0;border:none;border-radius:8px;font:inherit;min-width:0;min-height:44px;font-variant-numeric:tabular-nums}
 .market-label{display:grid;text-align:center;font-size:.6875rem;font-weight:550;line-height:1.2}
 .market-label span,.market-cell b,.market-cell small{white-space:nowrap}
 .market-cell b{font-size:.8125rem;line-height:1.35}
-.market-cell small{min-height:1em;font-size:.625rem;color:var(--muted);line-height:1}
+.market-cell small{min-height:.75rem;font-size:.625rem;color:var(--muted);line-height:1}
 .market-cell.market-old b{text-decoration:underline dotted;text-underline-offset:3px}
 .market-rail{display:block;width:12px;height:48px;border:1px solid #91b0d1;border-radius:12px;background:linear-gradient(#e8f1fc,#f6f9fd);position:relative}
 .market-rail i{position:absolute;inset-inline-start:50%;transform:translate(-50%,50%);width:8px;height:8px;border-radius:50%;background:var(--market-blue)}
 .market-footer{align-items:baseline;font-size:.6875rem;color:var(--muted);padding-top:3px;flex-wrap:wrap}
-#marketAttribution{font:inherit;margin-inline-start:auto}
-#marketAttribution a,#marketSheet a{color:#275a90}
+#marketSheet a{color:#275a90}
 #marketSheet{box-sizing:border-box;inset:auto 0 max(8px,env(safe-area-inset-bottom));margin:0 auto;width:min(95vw,420px);max-height:78dvh;overflow:auto;padding:16px 18px 18px;color:var(--ink);background:var(--surface,#fff);border:1px solid var(--line);border-radius:18px;box-shadow:0 8px 44px #24395540}
 #marketSheet::backdrop{background:transparent;pointer-events:none}
 #marketSheetClose{float:right;min-width:44px;min-height:44px;border:0;border-radius:50%;background:var(--canvas);color:inherit;font:1.4rem/1 system-ui}
@@ -3163,4 +3163,108 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  .dashboard-history .dashboard-current .allocation-units{display:inline-flex;float:right}
  .dashboard-history>#allocationHead .summary-classes{flex-wrap:wrap}
  #marketSheet{inset:20% 0 auto}
+}
+
+/* The switches share one trailing column beside the portfolio amount. */
+.overview-switches{display:grid;gap:2px;margin-inline-start:auto}
+.overview-switches .summary-units{display:grid;grid-template-columns:repeat(2,minmax(44px,1fr));width:100%;margin:0}
+.overview-switches button{padding-inline:6px}
+.overview-market #overviewModes .allocation-units{display:none}
+#marketInfoToggle{anchor-name:--market-info;border:0;color:var(--muted);background:transparent;min-width:44px;min-height:44px;font:inherit}
+#marketInfo{max-width:min(25rem,calc(100vw - 24px));padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--canvas);color:var(--ink);font-size:.875rem;box-shadow:0 3px 14px #0002}
+@supports(position-area:bottom){
+ #marketInfo{position-anchor:--market-info;position-area:bottom;position-try-fallbacks:flip-block;inset:auto;margin:4px 0}
+}
+#marketInfo p{margin:.4em 0 0;line-height:1.45}
+#marketStatus:not(:empty){display:block;margin:4px 3px 0;font-size:.75rem;color:var(--muted)}
+.overview-mode-row{justify-content:flex-start}
+@media(max-width:720px){
+ #mobileHeader[data-section=dashboard] #mobilePortfolioHead{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px}
+ #mobileHeader[data-section=dashboard] .dashboard-metrics{order:0;flex:1 1 max-content;max-width:100%}
+ #mobileHeader[data-section=dashboard] #overviewModes{order:1;margin-inline-start:auto}
+ #mobileHeader[data-section=dashboard] #allocationHead{order:2;flex-basis:100%}
+ .overview-market #mobileHeader[data-section=dashboard] #overviewModes{flex:1 1 100%}
+ #mobilePortfolioHead #overviewModes .overview-mode-row{padding-inline:0}
+}
+@media(min-width:721px){
+ .dashboard-history:has(#overviewModes) #overviewModes:not(:has(#marketPanel:not([hidden]))){float:right;background:transparent;padding:0 0 0 6px}
+ .dashboard-history:has(#overviewModes) #allocationHead{clear:both}
+}
+/* Keep the hit area and draw the compact selection inside it. */
+#historyPage #chartPeriods.history-chart-period>button,
+#historyPage #chartPeriods.history-chart-period>.period-more>summary{
+ min-height:48px;height:max(48px,2.4em);padding:0 4px;border:0;line-height:1.2;
+ background-color:transparent;position:relative;isolation:isolate;box-shadow:none
+}
+#historyPage #chartPeriods.history-chart-period>button[aria-pressed=true]::before,
+#historyPage #chartPeriods.history-chart-period>.period-more:is(.has-active,[open])>summary::before{
+ content:"";position:absolute;inset:8px 1px;background:var(--tonal);border-radius:999px;z-index:-1
+}
+#positionOverview>.toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:4px 8px}
+#positionOverview>.toolbar>#positionFilters{grid-column:1/-1;display:flex;flex-wrap:nowrap;overflow-x:auto;min-width:0}
+#positionFilters>.filter{flex:none;white-space:nowrap}
+#positionOverview>.toolbar>#positionFilterPanel{grid-column:1/-1;grid-row:2;min-width:0}
+#positionOverview>.toolbar>.action-group{grid-column:2;grid-row:2;align-self:start;width:auto;justify-self:end}
+#positionFilterPanel>summary{max-width:100%}
+#positionListHead{justify-content:flex-end}
+#positionListHead:empty,#morePrivacyFooter,#dataPrivacyNotes:not(.section-current){display:none}
+#mainContent:has(#morePage.active):not(:has(#dataPrivacyNotes.section-current))>#morePrivacyFooter{display:block;text-align:center;margin-block:12px}
+#morePrivacyFooter a{display:inline-flex;align-items:center;min-height:44px;color:var(--muted);font-size:.8125rem}
+
+#providerOverview .provider-accordion,#providerOverview .provider-accordion>.provider-row{background:#fff}
+#providerOverview .provider-account strong>.provider-mark,#providerOverview .provider-empty-account .provider-mark{
+ display:inline-grid;place-items:center;vertical-align:middle;width:1.55rem;height:1.55rem;
+ margin-inline-end:5px;border-radius:6px;font-size:.75rem
+}
+#mobileContext:has(.summary-review)>.summary-line{flex-wrap:wrap}
+
+#bookingList>.booking-start-card{margin:8px 0 0;padding:clamp(14px,4vw,22px);border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--ink);text-align:start}
+.booking-start-card h2{margin:0;font-size:1.05rem}
+.booking-start-card p,.booking-start-card li span{font-size:.875rem;line-height:1.45;color:var(--muted)}
+.booking-start-card p{margin:6px 0 0}
+.booking-start-card h3{margin:16px 0 8px;font-size:.875rem}
+.booking-start-card ul{display:grid;gap:10px;padding:0;margin:0;list-style:none}
+.booking-start-card li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:9px;align-items:start}
+.booking-start-card li>svg{margin-top:2px;color:var(--on-tonal)}
+.booking-start-card li strong,.booking-start-card li span{display:block}
+.booking-start-card li strong{font-size:.875rem}
+.booking-start-card .booking-csv-note{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;font-size:.78rem}
+
+#moreHeaderSummary{margin:0;padding:12px 0;color:#28496f;font-size:.875rem;font-weight:570;line-height:1.35;text-align:start}
+#mobileHeader:not([data-section=more])>#moreHeaderSummary{display:none}
+#morePage>#moreHeaderSummary{padding-inline:12px;border-radius:12px;background:linear-gradient(110deg,#e8f0ff,#f7faff)}
+#morePage .provider-settings-row>.settings-provider-actions{inset-inline-end:36px}
+#morePage .panel .provider-settings-group>summary{padding-inline-end:96px}
+#morePage .panel .provider-settings-group>summary::after{right:12px}
+@media(max-width:720px){
+ #mobileHeader[data-section=more]{background:linear-gradient(110deg,#e6efff,#f7faff)}
+ #mobileHeader[data-section=more]>#moreHeaderSummary{display:none}
+ #mobileHeader[data-section=more] .mobile-status-actions{gap:5px;margin:0;width:100%}
+ #mobileHeader[data-section=more] .mobile-status-actions>:is(button,span):not([hidden]){
+  flex-wrap:wrap;align-content:center;column-gap:4px;padding:5px 3px;
+  border-color:color-mix(in srgb,var(--primary) 16%,transparent);
+  background:linear-gradient(120deg,color-mix(in srgb,var(--tonal) 50%,white),var(--canvas));
+  color:var(--on-tonal);overflow-wrap:anywhere
+ }
+ #mobileHeader[data-section=more] .mobile-status-actions svg{stroke:url(#accent-more)}
+ #mobileHeader[data-section=more] .mobile-status-actions .status-caption :is(small,strong){display:block;color:inherit}
+ #mobileHeader[data-section=more] .mobile-status-actions .status-caption small{font-weight:600}
+ #mobileHeader[data-section=more] .mobile-status-actions .status-caption strong{font-weight:450;font-size:.72rem}
+ #mobileHeader[data-section=more] .mobile-status-actions button::after{content:none}
+ #mobileHeader[data-section=positions] .summary-chips button{background:linear-gradient(115deg,var(--tonal),var(--canvas));color:var(--on-tonal)}
+ #mobileHeader[data-section=positions] .summary-chips button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--primary)}
+ #mobileHeader[data-section=bookings] .monthly-net rect,#mobileHeader[data-section=bookings] .booking-bin rect{fill:url(#accent-bookings)}
+ #mobileHeader[data-section=dashboard] .overview-wordmark{align-self:start;margin-bottom:3px}
+
+}
+
+#providerOverview .provider-mark::before{content:attr(data-letter)}
+
+.position-count-bar{display:flex;gap:2px;height:6px;overflow:hidden;border-radius:6px;margin:2px 0 6px}
+.position-count-bar i{flex-basis:0;background-image:linear-gradient(105deg,transparent,#ffffff36)}
+.dashboard-current .overview-wordmark{display:block;width:fit-content}
+@media(forced-colors:active){
+ .position-count-bar i{border:1px solid CanvasText}
+ #mobileHeader[data-section=more] .mobile-status-actions svg{stroke:ButtonText}
+ #mobileHeader[data-section=bookings] :is(.monthly-net,.booking-bin) rect{fill:CanvasText}
 }

@@ -1,3 +1,4 @@
+import {scanPageAccessibility} from './browser-page-accessibility.mjs';
 import {runValuationReview} from './browser-valuation-drilldown.mjs';
 import {clickDisclosed,revealAction} from './browser-disclosures.mjs';
 import assert from 'node:assert/strict';import {chromium,firefox,webkit} from 'playwright';import {readFile,mkdir} from 'node:fs/promises';import {createRequire} from 'node:module';
@@ -17,7 +18,7 @@ for(const engine of (process.env.QUALITY_ENGINES||'chromium').split(',')){
   await page.goto(base);await page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));const state=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}}),before=await state();
   for(const width of [320,360,390,412,430,768,1440]){
    await page.setViewportSize({width,height:900});await page.locator((width<720?'#mobileNav':'#sidebarNav')+' [data-page="positions"]').click();await page.locator('[data-filter="__review"]').click();
-   assert.match(await page.locator('[data-filter="__review"]').innerText(),/\(3\)/);assert.equal(await page.locator('#qualityReviewList .quality-review-card').count(),3);
+   assert.match(await page.locator('[data-filter="__review"]').innerText(),/3 prüfen/);assert.equal(await page.locator('#qualityReviewList .quality-review-card').count(),3);
    const typeStyle=el=>{const s=getComputedStyle(el);return [s.fontFamily,s.fontSize,s.fontWeight,s.lineHeight];};
    assert.deepEqual(await page.locator('.quality-review-card h3').first().evaluate(typeStyle),await page.locator('#positionList .holding-name').first().evaluate(typeStyle),'review titles use position name typography');
    assert.deepEqual(await page.locator('.quality-review-card li span').first().evaluate(typeStyle),await page.locator('.quality-review-card .small-help').first().evaluate(typeStyle),'review sources use the metadata scale');
@@ -41,7 +42,7 @@ for(const engine of (process.env.QUALITY_ENGINES||'chromium').split(',')){
    assert.match(await details.innerText(),/Positionen: 1/);assert.match(await details.innerText(),/Positionen mit Kursprüfbedarf: 1/);assert.match(await details.innerText(),/Positionen mit gemeldetem Historienprüfbedarf: 1/);assert.match(await details.innerText(),/Kein vollständiger Bank- oder Walletabgleich bestätigt/);
    for(const target of [details.locator(':scope > summary'),details.locator('[data-action="view-account"]')]){const box=await target.boundingBox();assert.ok(box.width>=44&&box.height>=44,'account evidence targets >=44px: '+JSON.stringify({engine,width,box,tag:await target.evaluate(el=>el.outerHTML.slice(0,150)),css:await target.evaluate(el=>({minWidth:getComputedStyle(el).minWidth,minHeight:getComputedStyle(el).minHeight}))}));}
    await page.screenshot({path:'artifacts/gates/quality/'+engine+'-account-open-'+width+'.png'});
-   assert.deepEqual(await page.evaluate(async()=> (await axe.run('#providerSettings',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>v.id)),[]);
+   assert.deepEqual((await page.evaluate(scanPageAccessibility,'#providerSettings')).map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)})),[]);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:'artifacts/gates/quality/'+engine+'-account-'+width+'.png'});
    const action=details.locator('[data-action="view-account"]');await action.click();assert.equal(await page.locator('#positionList .position-entry').count(),1);assert.match(await page.locator('#positionList').innerText(),/Synthetic ETH/);
    await page.locator((width<720?'#mobileNav':'#sidebarNav')+' [data-page="more"]').click();assert.equal(await details.evaluate(el=>el.open),true,'evidence disclosure survives navigation');

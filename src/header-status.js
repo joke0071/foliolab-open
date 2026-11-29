@@ -58,6 +58,7 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
    if(caption)caption.textContent=statusCaptions[kind][p.state];
    b.querySelector('.header-status-mark').textContent=p.mark;
   }
+  document.getElementById('moreStorageStatus').textContent=storage.state==='saved'?'Lokal gespeichert':statusCaptions.storage[storage.state];
   const last=document.getElementById('mobileBackupTime');
   last.hidden=!remote.lastBackupAt;
   last.textContent=remote.lastBackupAt?'Letzte Drive-Sicherung am '+new Date(remote.lastBackupAt).toLocaleString('de-AT',{dateStyle:'short',timeStyle:'short'}):'';

@@ -30,9 +30,16 @@ export async function navigationFocusBrowserContract({p,nav,record,engine}){
    assert.equal(await firstControl.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab from the final mobile navigation button reaches a visible keyboard focus in Mehr');
    await p.keyboard.press('Shift+Tab');
    assert.equal(await more.evaluate(e=>e===document.activeElement),true,'Shift+Tab from the first control returns to Mehr');
-   await p.locator('#sectionNav a').last().focus();
-   await p.keyboard.press('Tab');
-   assert.equal(await p.locator('#addAccount').evaluate(e=>e===document.activeElement),true,'Tab from the last settings tab enters the account controls');
+   await p.locator('#mobileHeader .mobile-status-actions button:visible:enabled').first().focus();
+   const actions=p.locator('#mobileHeader .mobile-status-actions button:visible:enabled');
+   assert.ok(await actions.count()>0,'Mehr exposes its status actions on mobile');
+   for(const action of await actions.all()){
+    assert.equal(await action.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab follows the visible order of the status actions');
+    await p.keyboard.press('Tab');
+   }
+   assert.equal(await menu.locator('[data-page=dashboard]').evaluate(e=>e===document.activeElement),true,'Status actions precede the primary navigation');
+   await p.locator('#sectionNav a').last().focus();await p.keyboard.press('Tab');
+   assert.equal(await p.locator('#addAccount').evaluate(e=>e===document.activeElement),true,'Tab continues from the status actions into the account controls');
   }
   assert.deepEqual(await record(),before,'navigation does not change canonical data or revision');
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');

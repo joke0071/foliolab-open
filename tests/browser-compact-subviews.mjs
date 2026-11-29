@@ -16,6 +16,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}
   });
   await p.goto(base);await ready();
+  await navigate('more');assert.ok(await p.locator('#accountSetupIntro').isVisible());
   await p.evaluate(async()=>{
    const {blankModel,createProvider,createAccount,createPosition,snapshot}=await import('/src/model.js');
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
@@ -34,6 +35,26 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.reload();await ready();const before=await record();
   for(const width of [320,390,430]){
    await p.setViewportSize({width,height:850});
+   await navigate('dashboard');
+   const card=p.locator('[data-provider-id="synthetic"]');
+   const cardSummary=card.locator(':scope > summary');
+   const palette=el=>[getComputedStyle(el).color,getComputedStyle(el).backgroundColor];
+   const badge=cardSummary.locator('.provider-mark');
+   assert.equal(await badge.getAttribute('data-asset-kind'),'cash');
+   const cashPalette=await badge.evaluate(palette);
+   if(!(await card.evaluate(el=>el.open)))await cardSummary.click();
+   assert.equal(await cardSummary.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+   const equityPalette=await card.locator('.provider-account-head .provider-mark[data-asset-kind=etf]').evaluate(palette);
+   await navigate('positions');
+   assert.deepEqual(await p.locator('#positionList [data-asset-kind=cash] .holding-mark').first().evaluate(palette),cashPalette);
+   assert.deepEqual(await p.locator('#positionList [data-asset-kind=etf] .holding-mark').first().evaluate(palette),equityPalette);
+   const review=p.locator('#mobileContext [data-filter=__review]');
+   assert.ok(await review.isVisible());assert.equal(await p.locator('#positionFilters [data-filter=__review]').count(),0);
+   await review.click();assert.ok(await p.locator('#qualityReviewHeading').isVisible());await review.click();
+   const filter=await p.locator('#positionFilterPanel>summary').boundingBox(),actions=await p.locator('#addWizard').boundingBox();
+   assert.ok(filter.x+filter.width<=actions.x&&Math.abs(filter.y-actions.y)<5,'shared toolbar at '+width);
+   assert.equal(await p.locator('#positionListHead h3').count(),0);
+   await fits('Positionen');
    await navigate('history');await section('historyDiagram');
    assert.deepEqual(await tabs(),['Verlauf','Rendite','Stichtage','Simulation']);
    assert.equal(await p.locator('#historyChart .series-observation-link').count(),1);
@@ -68,8 +89,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(await tabs(),['Buchungen','Erträge','Transfers']);
    assert.equal(await p.locator('#mobileContext .trade-summary,#mobileContext .booking-headline,#mobileContext .booking-activity').count(),0);
    assert.ok(await p.locator('.booking-book #openCSVImport').isVisible());
+   const startCard=p.locator('#bookingList>.booking-start-card');
+   assert.ok(await startCard.isVisible());assert.equal(await startCard.locator('li').count(),3);
+   assert.equal(await startCard.locator('button,a').count(),0);assert.match(await startCard.innerText(),/optionale Gebühren und Steuern/);
+   await fits('Leere Buchungen');
    await section('internalTransfers');assert.ok(await p.locator('#bookingTransferAction').isDisabled());await fits('Transfers');
    await section('bookingIncomeDetails');
+   assert.ok(await startCard.isHidden());
    assert.equal(await p.locator('[data-action="reset-income-filters"]').count(),0);
    const filters=await p.locator('.income-filters select').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));
    assert.ok(Math.abs(filters[0].top-filters[1].top)<1&&Math.abs(filters[0].width-filters[1].width)<1);
@@ -80,7 +106,23 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await fits('Erträge');
    await navigate('more');await section('moreAccounts');
    assert.deepEqual(await tabs(),['Konten','Daten','Quellen']);
+   assert.ok(await p.locator('#accountSetupIntro').isHidden());assert.match(await p.locator('#headBackup').innerText(),/Backup/);
+   await p.locator('#morePrivacyFooter a').click();assert.ok(await p.getByRole('heading',{name:'Lokale Daten'}).isVisible());
+   await section('moreAccounts');
+   if(width<=720){
+    const actions=p.locator('#mobileHeader .mobile-status-actions');
+    assert.match(await actions.innerText(),/1 Anbieter/);assert.match(await actions.innerText(),/Gespeichert/);
+    assert.match(await actions.innerText(),/Quellen 1\/4/);
+    const box=await actions.boundingBox(),nav=await p.locator('#mobileNav').boundingBox();
+    assert.ok(box.y+box.height<=nav.y+1,'status actions above navigation');
+   }else assert.match(await p.locator('#moreHeaderSummary').innerText(),/1 Anbieter · Lokal gespeichert · 1\/4 Quellen/);
    const provider=p.locator('[data-provider-settings="synthetic"]');
+   const arrowRight=await provider.locator(':scope > summary').evaluate(el=>{
+    const bounds=el.getBoundingClientRect(),arrow=getComputedStyle(el,'::after');
+    return bounds.right-parseFloat(arrow.right)-parseFloat(arrow.width);
+   });
+   const edit=await p.locator('.settings-provider-actions [data-action=edit-provider]').first().boundingBox();
+   assert.ok(arrowRight>=edit.x+edit.width,'arrow follows provider edit action');
    const remove=provider.locator('[data-action="delete-provider"]');
    if(await provider.getAttribute('open')!==null)await provider.locator('summary').first().click();
    assert.ok(await remove.isHidden());
@@ -99,7 +141,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await fits('Backup-Passwort');
    await section('moreSources');
    await p.waitForFunction(()=>document.querySelector('#backupPassword')===null);
+   assert.equal(await p.locator('#marketQuoteEvidence').evaluate(el=>el.open),false);
+   await p.locator('#marketQuoteEvidence > summary').click();
    assert.match(await p.locator('#marketQuoteEvidence').innerText(),/27\.11\.2026/);
+   await p.locator('#marketQuoteEvidence > summary').click();
    await fits('Quellen');
    assert.deepEqual(await record(),before);
    console.log(engine+' '+width+' px: Verlauf, Buchungen und Mehr bestanden');
