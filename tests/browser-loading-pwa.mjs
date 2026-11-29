@@ -23,6 +23,10 @@ for(const engine of engines){
   assert.ok(await p.locator('#appStartup').isVisible());assert.ok(await p.locator('.layout').evaluate(e=>e.inert));
   const orbit=p.locator('#appStartup .portfolio-loader-orbit');
   assert.match(await orbit.evaluate(e=>getComputedStyle(e).backgroundImage),/conic-gradient/);
+  const innerStyle=(page,property)=>page.locator('#appStartup .portfolio-loader').evaluate((loader,key)=>getComputedStyle(loader,'::before')[key],property);
+  assert.match(await innerStyle(p,'backgroundImage'),/conic-gradient/);
+  assert.equal(await innerStyle(p,'animationDirection'),'reverse');
+  assert.equal(await orbit.evaluate(e=>getComputedStyle(e).animationDirection),'normal');
   // A background task can reject while the entry module is still pending.
   await p.evaluate(()=>{ Promise.reject(new Error('Synthetic background task')); });
   assert.equal(await orbit.evaluate(e=>getComputedStyle(e).animationIterationCount),'infinite');
@@ -98,6 +102,7 @@ for(const engine of engines){
   // Module download failure gives actionable feedback without unlocking controls.
   const failed=await fresh();await failed.route('**/src/app.js',r=>r.abort());await failed.goto(base);await failed.locator('#appStartupHelp').waitFor();assert.match(await failed.locator('#appStartupText').innerText(),/nicht vollständig/);assert.ok(await failed.locator('.layout').evaluate(e=>e.inert));assert.equal(await failed.locator('.portfolio-loader-orbit').first().evaluate(e=>getComputedStyle(e).animationName),'none','actual error stops motion');
   const reduced=await fresh({reducedMotion:'reduce'});await reduced.route('**/src/app.js',r=>r.fulfill({contentType:'text/javascript',body:'await new Promise(()=>{});'}));await reduced.goto(base,{waitUntil:'commit'});await reduced.locator('#appStartup').waitFor();assert.equal(await reduced.locator('.portfolio-loader-orbit').first().evaluate(e=>getComputedStyle(e).animationName),'none');
+  for(const stopped of [failed,reduced])assert.equal(await innerStyle(stopped,'animationName'),'none');
   // Delay inside actual initialization, after all app modules loaded.
   const dbSlow=await fresh();await dbSlow.route('**/src/browser-portfolio-storage.js',async r=>{const response=await r.fetch();const body=(await response.text()).replace('async initialize(){','async initialize(){await new Promise(resolve=>setTimeout(resolve,1200));');await r.fulfill({response,body});});
   await dbSlow.goto(base,{waitUntil:'commit'});await dbSlow.waitForFunction(()=>document.getElementById('appStartupText').textContent.includes('Lokale Daten'));assert.ok(await dbSlow.locator('.layout').evaluate(e=>e.inert));await dbSlow.waitForTimeout(350);assert.ok(await dbSlow.locator('#appStartup').isVisible());await interactive(dbSlow);
