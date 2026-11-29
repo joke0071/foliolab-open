@@ -1,14 +1,16 @@
 # FolioLab Open · Konsolidierter Arbeitsplan
 
-Stand 29. November 2026 · **Nächster ausführbarer Schritt ist die Kontofarbe auf Positionskarten in der Übersicht.** Produktentwicklung beginnt auf dem aktuellen `main`. Dieser Plan ist der Einstieg auf dem Planungszweig `feature/flh05-import-foundation`.
+Stand 29. November 2026 · **Nächster Schritt ist die Integration von #480, #481 und #482 in dieser Reihenfolge.** Produktentwicklung beginnt auf dem aktuellen `main`. Dieser Plan liegt auf `feature/flh05-import-foundation`.
 
-## Als Nächstes · Kontofarben für Positionskarten in der Übersicht
+## Laufende Integration · Kontofarben und AP01
 
-In **Übersicht → Meine Konten und Depots** erhält jede Positionskarte den vorhandenen Farbton ihres Kontos oder Anbieters als dezenten Hintergrund über die ganze Karte. Die Tönung richtet sich nach der Farbe, die im jeweiligen Kontokopf und im Anteilsring verwendet wird. Flatex-Positionen sind damit hellblau getönt, Ledger-Positionen hellgold. Die Änderung gilt ausschließlich für die Positionskarten in diesem Bereich der Übersicht.
+| PR | Änderung und Stand |
+| --- | --- |
+| [#480 / SW412](https://github.com/joke0071/foliolab-open/pull/480) | Speicherleiste in „Mehr“ und Marktklimafarben. Auf `62491ab3` läuft die [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46316771089). |
+| [#481 / SW420](https://github.com/joke0071/foliolab-open/pull/481) | Ausschließlich unter **Übersicht → Meine Konten und Depots** übernehmen die Positionskarten die Farbe ihres Kontokopfs und Anteilsrings. Flatex ist hellblau, Ledger hellgold. Auf `cbbfbcda` bestanden lokal 1.567 Tests und 150 Browseransichten einschließlich geöffneter Karten, Touch, Tastatur und Kontrast. Draft auf #480. |
+| [#482 / SW421](https://github.com/joke0071/foliolab-open/pull/482) | AP01 einschließlich AP02 ist auf `ace12895` lokal geprüft. 1.570 Node-Tests bestanden und die gemeldete CSV ließ sich auch nach Offline-Neustart zuordnen. Draft auf #481. |
 
-**Abnahme.** Flatex und Ledger mit je mehreren synthetischen Positionen gleichzeitig aufklappen. Jede Karte übernimmt erkennbar den Farbton ihrer Gruppe. Namen, Beträge, Prozentangaben und Fokusmarkierung bleiben gut lesbar. Karten im Normalzustand und aufgeklappt auf Mobil und Desktop prüfen.
-
-Danach folgt **AP01 – CSV-Trennzeichen im logischen Kopfdatensatz erkennen**.
+Nach der Live-Abnahme von AP01 folgt **AP03** zur Erkennung der CSV-Textkodierung. Der [Fortsetzungsprompt](FORTSETZUNGSPROMPT.md) enthält die Integrationsreihenfolge und die Abnahme.
 
 ## Aktueller Einstieg
 
@@ -170,4 +172,4 @@ Diese Tabelle erhält die Abnahmekriterien des [Blockerregisters](https://github
 - Pro AP einen kleinen Gegenfall vorab reproduzieren, die fachlichen Sollwerte festlegen und den tatsächlichen Einstieg nach der Änderung prüfen. `npm run check` und `npm test` auf dem Produktcheckout ausführen. Dauerhafte Regressionen in den zugehörigen Testschnitten am selben Integrationsstand prüfen.
 - Bei Finanz-/Persistenzänderungen zusätzlich Journal, Bestände, Flows, Kostenbasis, Backup/Restore, Offline, Doppeltipp und Mehrtab-CAS prüfen. Fehler vor und nach dem Commit sowie reine Reimporte einbeziehen. Bei jeder UI-Änderung gilt die 50-Ansichten-Matrix je Engine.
 - PR- und Wallet-Prüfungen auf dem gemeinsamen Code-Stand verfolgen. Code auf main, Paketprüfung, Cloudflare-Deployment und authentifizierte Liveprüfung mit ihren tatsächlichen Ergebnissen ausweisen. Die historische [Planfassung mit allen Einzelverweisen](https://github.com/joke0071/foliolab-open/blob/94ec689a5dad9262f876565cc6ef1e664145ce05/docs/KONSOLIDIERTE_ROADMAP.md) bleibt über ihren Commit erreichbar.
-- Für den nächsten Durchlauf reichen Basis-Commit, AP-ID, betroffene Dateien, Soll/Ist und Rest. Historische Langprotokolle und unveränderte externe Blocker müssen nicht erneut gelesen werden. [Eigenständiger Fortsetzungsprompt für das anschließende AP01](FORTSETZUNGSPROMPT.md)
+- Für den nächsten Durchlauf reichen Basis-Commit, AP-ID, betroffene Dateien, Soll/Ist und Rest. Historische Langprotokolle und unveränderte externe Blocker müssen nicht erneut gelesen werden. [Fortsetzungsprompt für Integration und AP03](FORTSETZUNGSPROMPT.md)
