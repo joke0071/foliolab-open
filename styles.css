@@ -2477,6 +2477,28 @@ dialog .icon-close {
 .dashboard-providers :is(.provider-holding-name,.provider-holding-right strong,.position-detail-grid strong) {color:var(--ink)}
 .dashboard-providers :is(.provider-position-detail,.position-booking-history>summary) {background:var(--canvas)}
 .dashboard-providers .position-detail-grid {background:var(--surface)}
+#providerOverview .provider-holdings {
+ --account-card-color:var(--asset);
+ --account-card-ink:var(--asset-ink);
+}
+#providerOverview .provider-holdings>.provider-position-accordion {
+ margin-inline:-4px;
+ border-radius:8px;
+ background:color-mix(in srgb,var(--account-card-color) 9%,var(--surface));
+}
+#providerOverview .provider-holdings>.provider-position-accordion>summary {
+ margin-inline:0;
+ padding-inline:8px;
+ background:transparent;
+}
+#providerOverview .provider-holdings>.provider-position-accordion>summary:hover {
+ background:color-mix(in srgb,var(--account-card-color) 13%,var(--surface));
+}
+#providerOverview .provider-holdings .provider-position-detail {
+ padding-inline:8px;
+ background:transparent;
+}
+#providerOverview .provider-holdings .account-allocation svg {color:var(--account-card-ink)}
 .page :is(.holding-expand,.position-booking-history)>summary {color:var(--primary)}
 #dashboardPage .dashboard-providers .provider-position-chevron {border-color:var(--muted)}
 #dashboardPage .alloc-legend-row {border-radius:12px}
