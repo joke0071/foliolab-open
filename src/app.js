@@ -183,9 +183,11 @@ const historyMetric=$('historyValueMetric');
 const marketHeader=createMarketHeader();
 function placePortfolioMetrics(){
  if(phoneLayout.matches){
+  $('mobileHeader').prepend($('moreHeaderSummary'));
   $('mobilePortfolioHead').append($('overviewModes'),metrics,$('allocationHead'));
   $('mobilePortfolioHead').append(historyMetric);
  }else{
+  $('morePage').prepend($('moreHeaderSummary'));
   $('miniChart').before($('overviewModes'),metrics,$('allocationHead'));
   $('historyOverview').prepend(historyMetric);
  }
@@ -212,9 +214,9 @@ historyMetric.addEventListener('click',event=>{
  const button=event.target.closest('[data-history-unit]');
  if(button){historyUnit=button.dataset.historyUnit;renderHistory();}
 });
-$('mobileHeader').querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
+document.querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
 document.addEventListener('click',event=>{
- if(!event.target.closest('#mobileHeader,#mobileContext,#overviewModes,.dashboard-metrics'))return;
+ if(!event.target.closest('#mobileHeader,#mobileContext,#overviewModes,.mobile-status-actions,.dashboard-metrics'))return;
  const button=event.target.closest('button');if(!button)return;
  const {allocationUnit:unit,kind,flow,summaryRoute}=button.dataset;
  if(summaryRoute){go('more',{section:'#'+summaryRoute});$('pageTitle').focus({preventScroll:true});return;}
@@ -584,11 +586,13 @@ function renderHistoryRange(samples,basis){
  target.title='Letzter Wert im Zeitraum: '+money(last);
 }
 function updateConnectionTiles(){
- $('headProviderCount').textContent=model.providers.length+' Anbieter';
+ $('headProviderCount').textContent=$('moreProviderStatus').textContent=model.providers.length+' Anbieter';
  const s=model.settings;
  const sources=[['CoinGecko (ohne Schlüssel verfügbar)',true],['Alpha Vantage',Boolean(s.alphaVantageKey)],['Marketstack',Boolean(s.marketstackKey)],['EODHD',Boolean(s.eodhdWorkerEndpoint&&s.eodhdWorkerAccessToken)]];
  const label=$('headSources'),button=label.parentElement;
- label.textContent='Quellen '+sources.filter(([,on])=>on).length+'/'+sources.length;
+ const count=sources.filter(([,on])=>on).length+'/'+sources.length;
+ label.textContent='Quellen '+count;
+ $('moreSourceStatus').textContent=count+' Quellen';
  button.dataset.lamps=sources.map(([,on])=>on?'●':'○').join('');
  button.title=sources.map(([key,on])=>key+': '+(on?'eingerichtet':'aus')).join(' · ');
  button.setAttribute('aria-label',label.textContent+' · '+button.title);

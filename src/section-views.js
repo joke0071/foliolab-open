@@ -70,7 +70,7 @@ export function createSectionViews({nav,title,description}){
   for(let child=current;!child.classList.contains('page');child=child.parentElement){
    const parent=child.parentElement;
    for(const sibling of parent.children){
-    if(sibling===child||sibling.classList.contains('portfolio-unavailable-message'))continue;
+    if(sibling===child||sibling.matches('.portfolio-unavailable-message,.mobile-status-actions,#moreHeaderSummary'))continue;
     sibling.classList.add('section-obscured');obscured.push(sibling);
    }
    if(!parent.classList.contains('page')){parent.classList.add('section-container');containers.push(parent);}

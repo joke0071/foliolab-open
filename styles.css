@@ -2776,13 +2776,13 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobileContext span{font-size:.875rem}
  #mobileHeader[data-section=dashboard] #mobileContext,#mobileHeader:not([data-section=dashboard]) .dashboard-metrics,
  #mobileHeader[data-section=more] #mobilePortfolioHead,.portfolio-unavailable #mobilePortfolioHead{display:none}
- #mobileHeader[data-section=more] .mobile-status-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:0 0 100%;margin-top:8px}
+ #morePage .mobile-status-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:0 0 100%;margin-top:8px}
  #mobileHeader[data-section=more] .header-status-button{width:100%;height:auto;min-height:48px;gap:8px;padding:8px 10px;justify-content:flex-start;text-align:left;background:var(--surface);border-radius:12px}
  #mobileHeader[data-section=more] .header-status-button svg{flex-shrink:0}
  #mobileHeader[data-section=more] .status-caption{display:block;font-size:.8125rem;line-height:1.35;overflow-wrap:anywhere}
  #mobileHeader[data-section=more] .status-caption :is(small,strong){display:block}
  #mobileHeader[data-section=more] .status-caption small{font-size:.75rem;font-weight:450;color:var(--muted)}
- #mobileHeader[data-section=more] .status-caption strong{color:var(--ink)}
+ #morePage .mobile-status-actions .status-caption strong{color:var(--ink)}
  #mobileHeader[data-section=more] [data-state=saved] svg,#mobileHeader[data-section=more] [data-state=connected] svg{color:#00705c}
  #mobileHeader[data-section=more] :is([data-state=busy],[data-state=connecting],[data-state=saving]) svg{color:var(--primary)}
  #mobileHeader[data-section=more] .header-status-mark{display:none}
@@ -2865,10 +2865,10 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  .flow-chips button{flex:1 1 50%;min-width:0}
  .flow-chips b{white-space:nowrap}
  .summary-review{font-size:.8125rem;color:var(--on-tonal)}
- #mobileHeader[data-section=more] .mobile-status-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0}
- #mobileHeader[data-section=more] .mobile-status-actions>:is(button,span):not([hidden]){position:relative;display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;width:100%;min-height:44px;height:auto;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-family:inherit;font-size:.79rem;font-weight:600;line-height:1.15}
- #mobileHeader .mobile-status-actions svg{width:16px;height:16px}
- #mobileHeader[data-section=more] .status-caption strong,#mobileHeader[data-section=more] #mobileBackupTime:not([hidden]){display:none}
+ #morePage .mobile-status-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0}
+ #morePage .mobile-status-actions>:is(button,span):not([hidden]){position:relative;display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;width:100%;min-height:44px;height:auto;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-family:inherit;font-size:.79rem;font-weight:600;line-height:1.15}
+ #morePage .mobile-status-actions svg{width:16px;height:16px}
+ #morePage .mobile-status-actions .status-caption strong,#mobileHeader[data-section=more] #mobileBackupTime:not([hidden]){display:none}
  #mobileHeader[data-section=more] .header-status-button::after,#mobileHeader [data-lamps]::after{content:'○';font-size:10px;position:absolute;bottom:2px;color:var(--muted)}
  #mobileHeader[data-section=more] :is([data-state=saved],[data-state=connected],[data-state=due])::after{content:'●';color:var(--success,#15704d)}
  #mobileHeader[data-section=more] :is([data-state=error],[data-state=conflict],[data-state=warning])::after{content:'!';color:var(--danger)}
@@ -2936,7 +2936,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 .latest-booking,.booking-headline strong{overflow-wrap:anywhere}
 @media(max-width:720px){
- #mobileHeader[data-section=more] .mobile-status-actions>:is(button,span):not([hidden]){background:color-mix(in srgb,var(--canvas) 55%,transparent);border-color:color-mix(in srgb,var(--on-tonal) 15%,transparent)}
+ #morePage .mobile-status-actions>:is(button,span):not([hidden]){background:color-mix(in srgb,var(--canvas) 55%,transparent);border-color:color-mix(in srgb,var(--on-tonal) 15%,transparent)}
  #mobileHeader[data-section]{
   background:linear-gradient(110deg,color-mix(in srgb,var(--tonal) 65%,var(--canvas)),color-mix(in srgb,var(--tonal) 22%,var(--canvas)) 58%,var(--canvas))
  }
@@ -3211,3 +3211,14 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .booking-start-card li strong,.booking-start-card li span{display:block}
 .booking-start-card li strong{font-size:.875rem}
 .booking-start-card .booking-csv-note{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;font-size:.78rem}
+
+#moreHeaderSummary{margin:0;padding:12px 0;color:#28496f;font-size:.875rem;font-weight:570;line-height:1.35;text-align:start}
+#mobileHeader:not([data-section=more])>#moreHeaderSummary{display:none}
+#morePage>#moreHeaderSummary{padding-inline:12px;border-radius:12px;background:linear-gradient(110deg,#e8f0ff,#f7faff)}
+#morePage .provider-settings-row>.settings-provider-actions{inset-inline-end:36px}
+#morePage .panel .provider-settings-group>summary{padding-inline-end:96px}
+#morePage .panel .provider-settings-group>summary::after{right:12px}
+@media(max-width:720px){
+ #mobileHeader[data-section=more]{background:linear-gradient(110deg,#e6efff,#f7faff)}
+ #morePage .mobile-status-actions{margin-block:4px 12px}
+}

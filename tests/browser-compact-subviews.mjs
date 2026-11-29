@@ -109,7 +109,17 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.ok(await p.locator('#accountSetupIntro').isHidden());assert.match(await p.locator('#headBackup').innerText(),/Backup/);
    await p.locator('#morePrivacyFooter a').click();assert.ok(await p.getByRole('heading',{name:'Lokale Daten'}).isVisible());
    await section('moreAccounts');
+   const header=p.locator('#moreHeaderSummary');
+   assert.match(await header.innerText(),/1 Anbieter · Lokal gespeichert · 1\/4 Quellen/);
+   const singleLine=await header.locator('span').evaluateAll(ns=>ns.every(n=>n.getBoundingClientRect().top===ns[0].getBoundingClientRect().top));
+   assert.ok(singleLine,'one status line at '+width);
    const provider=p.locator('[data-provider-settings="synthetic"]');
+   const arrowRight=await provider.locator(':scope > summary').evaluate(el=>{
+    const bounds=el.getBoundingClientRect(),arrow=getComputedStyle(el,'::after');
+    return bounds.right-parseFloat(arrow.right)-parseFloat(arrow.width);
+   });
+   const edit=await p.locator('.settings-provider-actions [data-action=edit-provider]').first().boundingBox();
+   assert.ok(arrowRight>=edit.x+edit.width,'arrow follows provider edit action');
    const remove=provider.locator('[data-action="delete-provider"]');
    if(await provider.getAttribute('open')!==null)await provider.locator('summary').first().click();
    assert.ok(await remove.isHidden());
@@ -128,7 +138,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await fits('Backup-Passwort');
    await section('moreSources');
    await p.waitForFunction(()=>document.querySelector('#backupPassword')===null);
+   assert.equal(await p.locator('#marketQuoteEvidence').evaluate(el=>el.open),false);
+   await p.locator('#marketQuoteEvidence > summary').click();
    assert.match(await p.locator('#marketQuoteEvidence').innerText(),/27\.11\.2026/);
+   await p.locator('#marketQuoteEvidence > summary').click();
    await fits('Quellen');
    assert.deepEqual(await record(),before);
    console.log(engine+' '+width+' px: Verlauf, Buchungen und Mehr bestanden');
