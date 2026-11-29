@@ -5,10 +5,15 @@ const base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/';
 for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const browser=await ({chromium,firefox,webkit})[engine].launch();
  try{
-  const p=await browser.newPage({viewport:{width:390,height:850}});
+  const context=await browser.newContext({viewport:{width:390,height:850}});
+  let p=await context.newPage();
   const ready=()=>p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
   const navigate=tab=>p.locator('#mobileNav [data-page="'+tab+'"]').click();
-  const section=id=>p.locator('#sectionNav [data-section="'+id+'"]').click();
+  const section=async id=>{
+   const tab=p.locator('#sectionNav [data-section="'+id+'"]');
+   await tab.focus();await tab.press('Enter');
+   await p.waitForURL(url=>url.hash==='#'+id);
+  };
   const tabs=()=>p.locator('#sectionNav a').allTextContents();
   const fits=async(label)=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),label+' overflows');
   const record=()=>p.evaluate(async()=>{
@@ -33,8 +38,50 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();
   });
   await p.reload();await ready();const before=await record();
+  for(const width of [320,390,430,1024,1440]){
+   await p.setViewportSize({width,height:900});
+   const go=tab=>p.locator('[data-page="'+tab+'"]:visible').click();
+   await go('dashboard');
+   const axis=id=>p.locator('#'+id+' .chart-y-labels span').allTextContents();
+   await p.locator('[data-allocation-unit=percent]').click();
+   const overviewPercent=await axis('miniChart');
+   assert.ok(overviewPercent.length&&overviewPercent.every(label=>label.endsWith('%')));
+   await go('history');await p.locator('[data-history-unit=percent]').click();
+   assert.deepEqual(await axis('historyChart'),overviewPercent,'both charts use the same percent series');
+   await p.locator('[data-history-unit=eur]').click();await go('dashboard');
+   await p.locator('[data-allocation-unit=eur]').click();
+   assert.ok((await axis('miniChart')).every(label=>label.endsWith('€')));
+   await go('more');
+   assert.equal(await p.locator('#systemTitle').innerText(),'System & Daten');
+   assert.match(await p.locator('#systemHeader').innerText(),/Lokal aktiv · 2 Konten/);
+   const legend=p.locator('.system-legend a');
+   assert.deepEqual(await legend.allTextContents(),['1 Anbieter','Quellen 1/4','Backup offen']);
+   const targets=await legend.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+   assert.ok(targets.every((r,i)=>r.height>=44&&r.width>=44&&Math.abs(r.top-targets[0].top)<1&&r.right<=width&&(!i||r.left>=targets[i-1].right)));
+   for(const [i,sectionId] of ['moreAccounts','moreSources','moreData'].entries()){
+    await legend.nth(i).click();assert.equal(new URL(p.url()).hash,'#'+sectionId);
+   }
+   await fits('System & Daten '+width);
+   if(width<=720)continue;
+   for(const tab of ['dashboard','history','positions','bookings','more']){
+    await go(tab);await fits(tab+' at '+width);
+    assert.ok(await p.locator('.workspace>#mobileHeader').isVisible());
+    assert.equal(await p.locator('.sidebar-footer [data-header-status]:visible').count(),2);
+    const header=await p.locator('#mobileHeader').boundingBox(),nav=await p.locator('#sectionNav').boundingBox();
+    if(nav){
+     const first=await p.locator('#sectionNav a').first().boundingBox(),last=await p.locator('#sectionNav a').last().boundingBox();
+     assert.ok(nav.y>=header.y+header.height-1&&Math.abs(first.x-header.x)<2&&last.x+last.width<nav.x+nav.width-20);
+    }
+    if(tab==='positions'){
+     const items=await Promise.all(['#positionFilterPanel>summary','#positionListHead button','#addWizard','#refreshAll','#addWallet'].map(selector=>p.locator(selector).boundingBox()));
+     assert.ok(items.every((item,index)=>item&&Math.abs(item.y-items[0].y)<5&&(!index||item.x>=items[index-1].x+items[index-1].width)));
+    }
+   }
+  }
   for(const width of [320,390,430]){
-   await p.setViewportSize({width,height:850});
+   // Each viewport has its own navigation history and the same real IndexedDB.
+   await p.close();p=await context.newPage();await p.setViewportSize({width,height:850});
+   await p.goto(base);await ready();
    await navigate('dashboard');
    const card=p.locator('[data-provider-id="synthetic"]');
    const cardSummary=card.locator(':scope > summary');
@@ -53,6 +100,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await review.click();assert.ok(await p.locator('#qualityReviewHeading').isVisible());await review.click();
    const filter=await p.locator('#positionFilterPanel>summary').boundingBox(),actions=await p.locator('#addWizard').boundingBox();
    assert.ok(filter.x+filter.width<=actions.x&&Math.abs(filter.y-actions.y)<5,'shared toolbar at '+width);
+   const manage=await p.locator('#positionListHead button').boundingBox();
+   assert.ok(manage.x>=filter.x+filter.width-1&&manage.x+manage.width<=actions.x+1&&Math.abs(manage.y-filter.y)<5,'manage shares toolbar at '+width+' '+JSON.stringify({manage,filter,actions}));
    assert.equal(await p.locator('#positionListHead h3').count(),0);
    await fits('Positionen');
    await navigate('history');await section('historyDiagram');
@@ -62,6 +111,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(await p.locator('#performanceDetails #compareCapital').count(),0);
    const heights=await p.locator('#chartPeriods > button:visible,#chartPeriods > .period-more > summary:visible').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
    assert.ok(heights.length>=6&&heights.every(h=>Math.abs(h-heights[0])<1&&h>=48),JSON.stringify({width,heights}));
+   const firstPoint=await p.locator('#historyChart .chart-plot').evaluate(el=>JSON.parse(el.dataset.chartPoints)[0]);
+   assert.equal(firstPoint.x,0);
+   assert.match(await p.locator('#historyChart .chart-x-labels span').first().innerText(),/01\.01\.2025/);
+   assert.equal(await p.locator('#historyCoverage').evaluate(el=>el.open),false);
+   const max=await p.locator('#chartPeriods button[data-range=all]').evaluate(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el,'::before').top]);
+   assert.deepEqual(max,['rgba(0, 0, 0, 0)','8px']);
+   const setup=p.locator('#capitalCompareHelp');
+   assert.ok(await setup.isVisible());await setup.click();assert.equal(new URL(p.url()).hash,'#performanceDetails');
+   await section('historyDiagram');
    await fits('Verlauf');
    await section('performanceDetails');
    assert.match(await p.locator('#performanceInfo').innerText(),/IZF[\s\S]*TTWROR/);
@@ -129,19 +187,14 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const hintGap=await p.locator('#autoRefreshHelp').evaluate(el=>el.getBoundingClientRect().top-document.getElementById('autoRefresh').getBoundingClientRect().bottom);
    assert.ok(hintGap>=0&&hintGap<=8,'interval explanation gap '+hintGap);
    await section('moreAccounts');
-   if(width<=720){
-    const actions=p.locator('#mobileHeader .mobile-status-actions');
-    assert.match(await actions.innerText(),/1 Anbieter/);assert.match(await actions.innerText(),/Gespeichert/);
-    assert.match(await actions.innerText(),/Quellen 1\/4/);
-    const box=await actions.boundingBox(),nav=await p.locator('#mobileNav').boundingBox();
-    assert.ok(box.y+box.height<=nav.y+1,'status actions above navigation');
-   }else assert.match(await p.locator('#moreHeaderSummary').innerText(),/1 Anbieter · Lokal gespeichert · 1\/4 Quellen/);
    const provider=p.locator('[data-provider-settings="synthetic"]');
    const arrowRight=await provider.locator(':scope > summary').evaluate(el=>{
     const bounds=el.getBoundingClientRect(),arrow=getComputedStyle(el,'::after');
     return bounds.right-parseFloat(arrow.right)-parseFloat(arrow.width);
    });
-   const edit=await p.locator('.settings-provider-actions [data-action=edit-provider]').first().boundingBox();
+   const editButton=p.locator('.settings-provider-actions [data-action=edit-provider]').first();
+   await editButton.waitFor({state:'visible'});
+   const edit=await editButton.boundingBox();
    assert.ok(arrowRight>=edit.x+edit.width,'arrow follows provider edit action');
    const remove=provider.locator('[data-action="delete-provider"]');
    if(await provider.getAttribute('open')!==null)await provider.locator('summary').first().click();

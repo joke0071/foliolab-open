@@ -46,7 +46,7 @@ try{
  await page.locator('#wizardNext').click();
  await page.locator('#wizardPortfolio').click();
  assert.match(await page.locator('#positionList').innerText(),/ETF-Test/);
- assert.match(await page.locator('#positionList').innerText(),/Testdepot/);
+ assert.match(await page.locator('#positionList .holding-note').innerText(),/Test-Broker · Depot/);
  await page.locator('#addWallet').click();
  await page.locator('#scanAddress').fill('xprvNotAPublicAddress');
  await page.locator('#scanWalletButton').click();

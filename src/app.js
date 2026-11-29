@@ -62,7 +62,7 @@ import {fetchSecurityQuote,marketSourceOptions} from './security-sources.js';
 import {discoverSecurityListings,rankListings,listingCompatibility} from './security-discovery.js';
 import {scanBitcoinAccount} from './bitcoin-hd.js';
 import {oldProviderQuote,valuationWarnings,valuationHeadline,valuationIssues} from './valuation-status.js';
-import {formatAllocationShare,allocationBreakdown,renderAllocationDonut,attachAllocationInteractions} from './allocation-ui.js';
+import {formatAllocationShare,allocationBreakdown} from './allocation-ui.js';
 import {searchAndSortPositions,positionListScope,positionValueThreshold,filterSmallPositionValues} from './position-search.js';
 import {createAssetWizard} from './asset-wizard.js';
 import {queryPublicInstruments,validatedPublicEndpoint} from './public-instruments-client.js';
@@ -178,21 +178,8 @@ function sectionHash(destination){
  return sectionViews.resolve(destination,location.hash.slice(1))?location.hash:'';
 }
 const phoneLayout=matchMedia('(max-width:720px)');
-const metrics=document.querySelector('.dashboard-metrics');
-const desktopMetricsParent=metrics.parentElement;
 const historyMetric=$('historyValueMetric');
 const marketHeader=createMarketHeader();
-function placePortfolioMetrics(){
- if(phoneLayout.matches){
-  $('mobileHeader').prepend($('moreHeaderSummary'));
-  $('mobilePortfolioHead').append($('overviewModes'),metrics,$('allocationHead'));
-  $('mobilePortfolioHead').append(historyMetric);
- }else{
-  $('morePage').prepend($('moreHeaderSummary'));
-  $('miniChart').before($('overviewModes'),metrics,$('allocationHead'));
-  $('historyOverview').prepend(historyMetric);
- }
-}
 const bookingActions=$('openCSVImport').parentElement;
 const bookingActionsHome=bookingActions.parentElement;
 const positionActions=$('addWizard').parentElement;
@@ -200,12 +187,7 @@ const positionActionsHome=positionActions.parentElement;
 function placeListSummary(){
  if(page!=='positions'&&positionActions.parentElement!==positionActionsHome)positionActionsHome.append(positionActions);
  if(page!=='bookings'&&bookingActions.parentElement!==bookingActionsHome)bookingActionsHome.append(bookingActions);
- const context=$('mobileContext'),list=!phoneLayout.matches&&['positions','bookings'].includes(page);
- const parent=list?$('mainContent'):$('mobilePortfolioHead');
- if(context.parentElement!==parent){
-  if(list)parent.insertBefore(context,$('dashboardPage'));
-  else parent.prepend(context);
- }
+
 }
 function mobileMenuPinned(){
  return phoneLayout.matches&&scrollY>0&&$('mobileNav').getBoundingClientRect().top<=1;
@@ -220,15 +202,17 @@ historyMetric.addEventListener('click',event=>{
 });
 document.querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
 document.addEventListener('click',event=>{
- if(!event.target.closest('#mobileHeader,#mobileContext,#overviewModes,.mobile-status-actions,.dashboard-metrics'))return;
- const button=event.target.closest('button');if(!button)return;
+ if(!event.target.closest('#mobileHeader'))return;
+ const button=event.target.closest('button,a[data-summary-route]');if(!button)return;
  const {allocationUnit:unit,kind,flow,summaryRoute}=button.dataset;
  if(summaryRoute){
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+  event.preventDefault();
   go('more',{section:'#'+summaryRoute});
   const destination=$('sectionNav').querySelector('[aria-current="page"]')||$('pageTitle');
   destination.focus({preventScroll:true});return;
  }
- if(unit){allocationUnit=unit;renderAllocationHead(allocationBreakdown(model,valueEUR,TYPES),aggregateValuePresentation(model.positions,totalEUR(model),money));}
+ if(unit){allocationUnit=unit;renderAllocationHead(allocationBreakdown(model,valueEUR,TYPES),aggregateValuePresentation(model.positions,totalEUR(model),money));renderOverviewChart();}
  else if(kind){positionKind=positionKind===kind?'':kind;qualityReviewOpen=false;positionLimit=100;renderPositions();}
  else if(flow){externalType=externalType===flow?'':flow;$('bookingFilterType').value='';bookingLimit=100;go('bookings',{section:'#bookingPanel'});}
  else return;
@@ -239,13 +223,6 @@ $('summaryMonth').addEventListener('change',event=>{
  bookingMonth=event.target.value;
  bookingLimit=100;
  renderBookings();
-});
-placePortfolioMetrics();
-phoneLayout.addEventListener('change',()=>{
- const focused=metrics.contains(document.activeElement)||historyMetric.contains(document.activeElement)?document.activeElement:null;
- placePortfolioMetrics();
- focused?.focus({preventScroll:true});
- placeListSummary();
 });
 function showRoute({focus=false}={}){
  const compact=mobileMenuPinned();
@@ -292,6 +269,7 @@ function followSectionLink(event){
 }
 $('sectionNav').addEventListener('click',followSectionLink);
 $('sectionParent').addEventListener('click',followSectionLink);
+$('capitalCompareHelp').addEventListener('click',followSectionLink);
 $('performanceCashflows').addEventListener('click',event=>{
  if(event.ctrlKey||event.shiftKey||event.metaKey||event.altKey||event.button!==0)return;
  event.preventDefault();go('bookings');enterSection($('bookingPanel'));
@@ -300,6 +278,7 @@ $('historyCoverageBody').addEventListener('click',event=>{
  const link=event.target.closest('a');
  if(!link||event.ctrlKey||event.shiftKey||event.metaKey||event.altKey||event.button!==0)return;
  event.preventDefault();
+ if(link.hasAttribute('data-history-holdings')){go('positions',{focusTitle:true});return;}
  if(link.hasAttribute('data-history-references')){enterSection($('snapshotManager'));return;}
  go('more');enterSection($('marketSettings'));
  const prices=$('historicalPriceTools');prices.open=true;
@@ -441,6 +420,7 @@ function summaryButton(attribute,value,label,active){
 function renderAllocationHead(alloc,aggregate){
  const slices=alloc.slices;
  $('overviewModes').querySelector('.allocation-units').hidden=!slices.length||aggregate.value===money(0)||aggregate.value===money(-0);
+ if($('overviewModes').querySelector('.allocation-units').hidden)allocationUnit='eur';
  for(const button of $('overviewModes').querySelectorAll('[data-allocation-unit]'))button.setAttribute('aria-pressed',String(button.dataset.allocationUnit===allocationUnit));
  $('allocationHead').innerHTML='<div class="summary-bar" aria-hidden="true">'+slices.map(()=>'<i></i>').join('')+'</div>'+
   '<div class="summary-classes">'+slices.map(s=>'<span><small><i></i>'+esc(s.name)+'</small><b>'+esc(allocationUnit==='eur'?money(s.value):formatAllocationShare(s.percent))+'</b></span>').join('')+'</div>'+
@@ -615,14 +595,14 @@ function renderHistoryRange(samples,basis){
  target.title='Letzter Wert im Zeitraum: '+money(last);
 }
 function updateConnectionTiles(){
- $('headProviderCount').textContent=$('moreProviderStatus').textContent=model.providers.length+' Anbieter';
+ $('headProviderCount').textContent=model.providers.length+' Anbieter';
+ $('systemAccountCount').textContent=countLabel(model.accounts.length,'Konto','Konten');
  const s=model.settings;
  const sources=[['CoinGecko (ohne Schlüssel verfügbar)',true],['Alpha Vantage',Boolean(s.alphaVantageKey)],['Marketstack',Boolean(s.marketstackKey)],['EODHD',Boolean(s.eodhdWorkerEndpoint&&s.eodhdWorkerAccessToken)]];
  const label=$('headSources'),button=label.parentElement;
  const count=sources.filter(([,on])=>on).length+'/'+sources.length;
  label.textContent='Quellen '+count;
- $('moreSourceStatus').textContent=count+' Quellen';
- button.dataset.lamps=sources.map(([,on])=>on?'●':'○').join('');
+
  button.title=sources.map(([key,on])=>key+': '+(on?'eingerichtet':'aus')).join(' · ');
  button.setAttribute('aria-label',label.textContent+' · '+button.title);
 }
@@ -644,23 +624,28 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
    const wealth=wealthView();
   const alloc=allocationBreakdown(model,valueEUR,TYPES);
   renderAllocationHead(alloc,aggregate);
-  const previousKey=$('allocationLegend').querySelector('[data-allocation-key][aria-pressed="true"]')?.dataset.allocationKey||null;
-  const pie=renderAllocationDonut(alloc,{money,esc,colors,netTotal:aggregate.knownTotalEUR??total,selectedKey:previousKey,valuation:aggregate});
-  $('donut').innerHTML=pie.donut;
-  $('allocationLegend').innerHTML=pie.legend+(aggregate.missing?'<p class="allocation-note">'+esc(aggregate.note)+'. Anteile beziehen sich auf bekannte bewertete Werte.</p>':'');
-  $('dashboardPage').dataset.hasLiabilities=String(alloc.liabilities>0);
-  attachAllocationInteractions($('dashboardPage'),{slices:alloc.slices,money,netTotal:aggregate.knownTotalEUR??total,initialIndex:pie.activeIndex,valuation:aggregate});
   const expanded=new Set([...$('providerOverview').querySelectorAll('details[open][data-provider-id]')].map(x=>x.dataset.providerId));
   const expandedPositions=new Set([...$('providerOverview').querySelectorAll('details[open][data-position-id]')].map(x=>x.dataset.positionId));
   const cashOverviewOpen=Boolean($('cashTermsOverview')?.open);
   $('providerOverview').innerHTML=renderProviderAccounts(model,money,valueEUR,esc,expanded,expandedPositions);
   $('liquidityOverview').innerHTML=renderCashTermsOverview(model,esc,{open:cashOverviewOpen});
   for(const id of expandedPositions)showPositionDetail(id);
-  const overviewWealth=wealthBasis==='auto'?wealth:historicalWealthView(model,'auto');
-  renderPeriodChange(overviewWealth,overviewWealth.samples);
-  $('miniChart').setAttribute('aria-label',overviewWealth.label);
-  $('miniChart').innerHTML=!model.positions.length&&!overviewWealth.samples.length?empty('Sobald deine erste Anlage erfasst ist, entsteht hier automatisch dein Vermögensverlauf.'):drawChart(overviewWealth.samples,null,'auto',[],overviewWealth.basis==='observed');
-  attachChartInteractions($('miniChart'));
+  renderOverviewChart(wealth);
+}
+function renderOverviewChart(wealth=wealthView()){
+ const view=wealthBasis==='auto'?wealth:historicalWealthView(model,'auto');
+ const data=historyCardSamples(view.samples);
+ const observed=view.basis==='observed',chart=$('miniChart');
+ renderPeriodChange(view,view.samples);
+ chart.setAttribute('aria-label',view.label+(allocationUnit==='percent'?' in Prozent':' in Euro'));
+ if(!model.positions.length&&!data.length){
+  chart.innerHTML=empty('Sobald deine erste Anlage erfasst ist, entsteht hier automatisch dein Vermögensverlauf.');
+ }else if(allocationUnit==='percent'){
+  chart.innerHTML=drawRelativeHistory(historyPeriodSummary(model,data,view.basis),'auto',observed);
+ }else{
+  chart.innerHTML=drawChart(data,null,'auto',[],observed,true);
+ }
+ attachChartInteractions(chart);
 }
 function renderReferences(){
  const rows=referenceRows(model,$('referenceArchiveFilter').value),visible=rows.slice(0,referenceLimit),archived=new Set(model.bookingPresentation?.referenceArchivedIds||[]);
@@ -769,7 +754,11 @@ function selectHistoryBasis(value){
  if(!modelHistorySelected)renderDashboard();
  renderHistory();
 }
-function drawChart(samples,comparison=null,display='auto',estimates=[],connectObservations=false){return samples.length?drawInteractiveChart(samples,{money,esc,dateLabel,comparison,display,estimates,connectObservations,disjoint:samples.some(s=>s.breakBefore)}):'<p class="chart-zero">Historische Kurse oder Bestandsnachweise fehlen. Historie einer Position öffnen; manuelle Kontrollpunkte bleiben optional.</p>';}
+function drawRelativeHistory(gain,display,connectObservations){
+ if(gain.points.length<2)return empty(gain.raw?'Für die prozentuale Wertänderung fehlt ein positiver Startwert.':gain.reason||'Zwei belegte Renditewerte erforderlich.');
+ return drawInteractiveChart(gain.points,{money:share,esc,dateLabel,axisDateLabel:calendarDateLabel,edgeDates:true,axisFormat:share,display,connectObservations,disjoint:gain.points.some(point=>point.breakBefore)});
+}
+function drawChart(samples,comparison=null,display='auto',estimates=[],connectObservations=false,edgeDates=false){return samples.length?drawInteractiveChart(samples,{money,esc,dateLabel,axisDateLabel:edgeDates?calendarDateLabel:dateLabel,edgeDates,comparison,display,estimates,connectObservations,disjoint:samples.some(s=>s.breakBefore)}):'<p class="chart-zero">Historische Kurse oder Bestandsnachweise fehlen. Historie einer Position öffnen; manuelle Kontrollpunkte bleiben optional.</p>';}
 
 
 let calendarMonth=null,calendarSelection=[];
@@ -891,8 +880,9 @@ function renderHistory(){
   (rate==null||twr==null?'<p>'+(start?'Für die Rendite fehlen vollständige Stichtage oder Geldflüsse.':'Lege einen Startwert für die Rendite fest.')+'</p>':'');
  $('startPerformance').classList.toggle('hidden',Boolean(start));
  $('performanceCashflows').hidden=!start;
- const data=selectedHistoryPeriod(samples);
- $('historySourceStatus').textContent=modelHistorySelected?'Modellverlauf · heutige Stückzahlen angenommen · keine persönliche Rendite':wealthBasis==='observed'&&wealth.basis==='observed'?'Quelle: gespeicherte Referenzwerte':wealth.label;
+ const data=historyCardSamples(selectedHistoryPeriod(samples));
+ const observedCount=data.filter(sample=>sample.evidenceKind==='observed').length;
+ $('historySourceStatus').textContent=modelHistorySelected?'Modellverlauf · heutige Stückzahlen angenommen · keine persönliche Rendite':wealth.basis==='observed'?countLabel(observedCount,'erfasster Stichtag','erfasste Stichtage'):wealth.label;
  const modelNote=$('historyModelNote');
  modelNote.hidden=!modelHistorySelected;
  modelNote.textContent=modelHistorySelected?['Heutige Guthaben zum Nominalbetrag ohne Zinsentwicklung.',modelHistoryCached.reason].filter(Boolean).join(' '):'';
@@ -914,17 +904,18 @@ function renderHistory(){
  const missingCourses=missing.some(item=>/kurs|wechselkurs|bewertung fehlt/i.test(item.reason));
  const missingHoldings=missing.some(item=>!/kurs|wechselkurs|bewertung fehlt/i.test(item.reason));
  const differences=wealth.projection.reconciliation.filter(row=>row.status==='review');
+ const priceHint=model.positions.length>0&&(missingCourses||!samples.length);
+ const hintCount=Number(priceHint)+Number(missingHoldings)+differences.length;
+ $('coverageHintCount').textContent=' · '+countLabel(hintCount,'Hinweis','Hinweise');
  $('historyCoverageBody').innerHTML=
-  (wealth.basis==='observed'&&!modelHistorySelected?(historyChartStyle==='points'||samples.length<2?'<p>Das Diagramm zeigt gespeicherte Stichtage.</p>':'<p>Die gestrichelte Linie verbindet gespeicherte Stichtage. Dazwischen fehlen belegte Werte.</p>'):'')+
-  (model.positions.length&&(missingCourses||!samples.length)?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="btn outline" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen</a>':'')+
-  (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><button type="button" class="btn outline" data-action="history-positions">Bestände prüfen</button>':'')+
+  (priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':'')+
+  (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><a class="history-action-link" href="?page=positions" data-history-holdings>Bestände prüfen →</a>':'')+
   (differences.length?'<details class="advanced-apis"><summary>'+differences.length+' abweichende Stichtage</summary>'+
    differences.slice(-30).map(row=>'<p>'+esc(calendarDateLabel(row.date))+' · Gespeichert '+money(Number(row.observedEURExact))+' · Berechnet '+money(Number(row.reconstructedEURExact))+'</p>').join('')+
    '<a class="btn outline" href="?page=history#snapshotManager" data-history-references>Stichtage prüfen</a></details>':'')+
   (samples.length&&wealth.basis==='reconstructed'&&!missing.length&&!differences.length?'<p>Die angezeigten Werte sind durch Bestände und Kurse belegt.</p>':'');
  const gain=renderHistoryCard(model,samples,data,modelHistorySelected?'model':wealth.basis);
  const relative=historyUnit==='percent';
- const pctText=value=>share(value);
  const estimateOption=$('historyEstimates'),eligibleForEstimates=!modelHistorySelected&&wealthBasis==='auto';
  if(eligibleForEstimates&&historyEstimateKey!==wealthKey){historyEstimateCache=historyDisplayEstimates(wealth,model);historyEstimateKey=wealthKey;}
  estimateOption.closest('label').hidden=!eligibleForEstimates||!historyEstimateCache.length;
@@ -936,11 +927,12 @@ function renderHistory(){
  const reference=!modelHistorySelected&&wealth.basis==='observed'?capitalReferenceSeries(model,data):null,comparisonToggle=$('compareCapital');
  comparisonToggle.disabled=!reference||relative;
  if(!reference&&!modelHistorySelected)comparisonToggle.checked=false;
- $('capitalCompareHelp').textContent=relative?'Der Kapitalvergleich ist in der Euro-Ansicht verfügbar.':reference?'':'Startwert oder Geldflüsse fehlen für diesen Zeitraum.';
+ comparisonToggle.closest('label').hidden=!reference||relative;
+ $('capitalCompareHelp').hidden=Boolean(reference)||modelHistorySelected;
  $('historyChart').innerHTML=emptyHistory?'<div class="empty"><p>'+
   (model.positions.length?'Für den Verlauf fehlen historische Kurse oder Bestände.':'Lege zuerst eine Anlage an.')+
-  '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':relative?(gain.points.length>=2?drawInteractiveChart(gain.points,{money:pctText,esc,dateLabel,axisFormat:pctText,display:historyChartStyle,connectObservations:wealth.basis==='observed'&&!modelHistorySelected,disjoint:gain.points.some(p=>p.breakBefore)}):empty(gain.raw?'Für die prozentuale Wertänderung fehlt ein positiver Startwert.':gain.reason||'Zwei belegte Renditewerte erforderlich.')):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected);
- comparisonToggle.closest('.history-capital-comparison').hidden=relative||!$('historyChart').querySelector('.chart-plot');
+  '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':relative?drawRelativeHistory(gain,historyChartStyle,wealth.basis==='observed'&&!modelHistorySelected):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
+ comparisonToggle.closest('.history-capital-comparison').hidden=!$('historyChart').querySelector('.chart-plot')||(relative||!reference)&&$('capitalCompareHelp').hidden;
  attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
 function renderPositions(){
  positionActionsHome.hidden=!model.positions.length;
@@ -1006,15 +998,17 @@ function renderPositions(){
  positionMatchingIds=visible.map(p=>p.id);renderPositionSelection();
  const list=visible.slice(0,positionLimit).map(p=>{
   const provider=model.providers.find(x=>x.id===p.providerId),account=model.accounts.find(a=>a.id===p.accountId),stale=oldProviderQuote(p),quality=priceQuality(p);
-  const quoteDate=p.quoteAsOf?dateLabel(p.quoteAsOf.slice(0,10)):null;
+  const quoteDate=p.quoteAsOf?calendarDateLabel(p.quoteAsOf.slice(0,10)):null;
   const source=p.quoteSource||((p.priceStatus&&/stichtag|abgeleit/i.test(p.priceStatus))?'Zuletzt gespeicherter Wert':'');
   // Quote date takes precedence: do not print an unrelated position-edit timestamp beside it.
-  const caption=[provider?.name||'Unbekannt',account?.name||'',source,quoteDate].filter(Boolean).map(esc).join(' · ');
+  const accountType={securities:'Depot',wallet:'Wallet',exchange:'Kryptobörse',savings:account?.cashTerms?.fixedTerm?'Festgeld':'Sparkonto',checking:'Girokonto'}[account?.type]||account?.name;
+  const regularClose=quality.state==='confirmed'&&['etf','stock','fund'].includes(p.kind)&&/\bEOD(?:HD)?\b|Schlusskurs/i.test(source);
+  const caption=[provider?.name||'Unbekannt',accountType,quoteDate].filter(Boolean).map(esc).join(' · ');
   const tags=(p.archived?'<span class="tag neutral">Archiviert · Bewertung unverändert</span>':'')+'<span class="tag asset-kind">'+esc(p.kind==='cash'&&account?.cashTerms?.fixedTerm===true?'Festgeld':TYPES[p.kind])+'</span>'+
    (p.symbol?'<span class="tag neutral">'+esc(p.symbol)+'</span>':'')+
    (p.valuationMode==='excluded'?'<span class="tag warn">Nicht doppelt summiert</span>':p.valuationMode==='liability'?'<span class="tag warn">Verbindlichkeit</span>':'')+
    (p.wallet?.enabled?'<span class="tag">Wallet verbunden</span>':p.managementSource==='transactions'?'<span class="tag neutral">Transaktionsbasiert</span>':'')+
-   (quality.state==='ignored'?'':'<span class="tag '+(quality.state==='confirmed'?'neutral':'warn')+'">'+esc(quality.label)+'</span>');
+   (quality.state==='ignored'||regularClose?'':'<span class="tag '+(quality.state==='confirmed'?'neutral':'warn')+'">'+esc(quality.label)+'</span>');
   const facts=[
    ['Bestand',exactQuantityLabel(p.quantityExact??p.quantity)],
    ['Kurs je Einheit',displayQuotePrice(p)===null?'Nicht verfügbar':exactQuantityLabel(p.priceExact??p.price)+' '+p.currency],
@@ -1489,14 +1483,20 @@ async function confirmLegacyQuoteRepair(positionId,field,button){
  }catch(error){notify('Kursprüfung: '+String(error.message||error).slice(0,180),true);}
  finally{button.disabled=false;}
 }
+window.addEventListener('foliolab-drive-status',renderBackupStatus);
 function renderBackupStatus(){
  const element=$('backupStatus');
  if(!element)return;
  let value='';
  try{value=localStorage.getItem('foliolab-open-last-backup-at')||'';}catch{}
  const date=new Date(value);
- $('headBackup').textContent=Number.isFinite(date.getTime())?'Backup '+date.toLocaleDateString('de-AT',{day:'2-digit',month:'2-digit'}):'Backup fehlt';
- $('headBackup').title=Number.isFinite(date.getTime())?'Letztes Backup am '+date.toLocaleDateString('de-AT'):'Noch kein Backup erstellt';
+ const remote=window.FolioDriveBackup?.getStatus?.().lastBackupAt;
+ const latest=Math.max(Date.parse(remote)||0,date.getTime()||0);
+ const secured=latest>0&&backupCounter()===0;
+ $('systemHeader').dataset.backup=secured?'saved':'open';
+ $('headBackup').textContent=secured?'Gesichert':'Backup offen';
+ const backupDate=latest?new Date(latest).toLocaleDateString('de-AT'):'';
+ $('headBackup').parentElement.title=backupDate?'Letzte Sicherung am '+backupDate+(secured?'':' · Änderungen seit der Sicherung'):'Noch keine Sicherung erstellt';
  element.textContent=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
   :'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.';
@@ -3971,7 +3971,7 @@ function updateInstallControls(){
   const name='FolioLab als App installieren';
   button.setAttribute('aria-label',name);button.title=name;
  });
- $('mobileInstalled').hidden=!installed;
+
  if(installed&&$('installHelpDialog').open)$('installHelpDialog').close();
  hint.hidden=installed||!direct||installPromptBusy||!installDesktopMedia.matches||installHintPreference.dismissed;
  if((hint.hidden&&hint.contains(active))||(active?.matches('[data-install-action][hidden]')))restoreInstallFocus(null);

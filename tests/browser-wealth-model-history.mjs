@@ -39,9 +39,10 @@ export async function wealthModelHistoryBrowserContract({browser,base,axe}){
   const dashboardStatus=await page.locator('#miniChart').getAttribute('aria-label');
   const buttons=key=>page.locator(`#mobileNav [data-page="${key}"]:visible,#sidebarNav [data-page="${key}"]:visible`);
   await buttons('history').tap();
+  await page.locator('#historyCoverage>summary').click();
   const source=page.locator('#historySourceStatus'),plot=page.locator('#historyChart .chart-plot');
   const points=()=>plot.evaluate(el=>JSON.parse(el.dataset.chartPoints));
-  assert.match(await source.innerText(),/Erfasste Stichtage/);
+  assert.match(await source.innerText(),/\d+ erfasste(?:r Stichtag| Stichtage)/);
   assert.deepEqual((await points()).map(x=>x.value.match(/[\d.]+,\d{2}/)?.[0]),['999,00','1.099,00']);
   const menu=page.locator('#chartPeriods .history-period-options>summary');
   const basis=page.locator('#historyBasis'),style=page.locator('#historyChartStyle');
@@ -84,9 +85,10 @@ export async function wealthModelHistoryBrowserContract({browser,base,axe}){
   await context.setOffline(true);await page.reload();await ready();
   assert.equal(await page.evaluate(()=>navigator.onLine),false);
   assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.state),'activated');
+  await page.locator('#historyCoverage>summary').click();
   assert.match(await source.innerText(),/Modellverlauf/);
   await menu.tap();await basis.selectOption('observed');await page.keyboard.press('Escape');
-  assert.match(await source.innerText(),/gespeicherte Referenzwerte/);
+  assert.match(await source.innerText(),/\d+ erfasste Stichtage/);
   assert.deepEqual(await record(),before);
   assert.deepEqual(errors,[]);
   assert.deepEqual(externalRequests,[]);

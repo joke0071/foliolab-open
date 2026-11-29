@@ -30,8 +30,8 @@ export async function navigationFocusBrowserContract({p,nav,record,engine}){
    assert.equal(await firstControl.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab from the final mobile navigation button reaches a visible keyboard focus in Mehr');
    await p.keyboard.press('Shift+Tab');
    assert.equal(await more.evaluate(e=>e===document.activeElement),true,'Shift+Tab from the first control returns to Mehr');
-   await p.locator('#mobileHeader .mobile-status-actions button:visible:enabled').first().focus();
-   const actions=p.locator('#mobileHeader .mobile-status-actions button:visible:enabled');
+   await p.locator('#systemHeader :is(button:enabled,a):visible').first().focus();
+   const actions=p.locator('#systemHeader :is(button:enabled,a):visible');
    assert.ok(await actions.count()>0,'Mehr exposes its status actions on mobile');
    for(const action of await actions.all()){
     assert.equal(await action.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab follows the visible order of the status actions');

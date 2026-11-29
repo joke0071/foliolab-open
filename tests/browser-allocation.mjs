@@ -19,27 +19,14 @@ try{
   persist(m);
  });
  await page.reload();
- assert.equal(await page.locator('#donut .allocation-segment').count(),3);
- assert.equal(await page.locator('#allocationLegend button[data-allocation-index]').count(),3);
- assert.match(await page.locator('#allocationLegend').innerText(),/Verbindlichkeiten/);
- assert.match(await page.locator('#donutShare').innerText(),/Nettovermögen/);
- const selection=page.locator('#allocationLegend button[data-allocation-key="etf"]');
- await selection.click();
- assert.match(await page.locator('#donutLabel').innerText(),/ETF/);
- assert.match(await page.locator('#donutShare').innerText(),/26,7\s*%/);
- assert.equal(await selection.getAttribute('aria-pressed'),'true');
- await selection.click();
- assert.match(await page.locator('#donutLabel').innerText(),/Portfolio/);
- // Select sector with keyboard and move focus to adjacent sector.
- const sector=page.locator('#donut .allocation-segment[data-allocation-key="etf"]');
- await sector.focus();await page.keyboard.press('Enter');
- assert.equal(await sector.getAttribute('aria-pressed'),'true');
- await page.keyboard.press('ArrowRight');
- assert.equal(await page.locator('#donutLabel').innerText(),'Krypto');
- await page.keyboard.press('Escape');
- assert.equal(await page.locator('#donutLabel').innerText(),'Portfolio');
- const widths=await page.locator('#donut rect[data-allocation-key]').evaluateAll(parts=>parts.map(p=>Number(p.getAttribute('width'))));
- assert.ok(Math.abs(widths.reduce((a,b)=>a+b,0)-100)<1e-8);
+ await page.locator('#allocationHead .summary-classes b').first().waitFor();
+ assert.equal(await page.locator('#allocationHead .summary-bar i').count(),3);
+ assert.match(await page.locator('#allocationHead').innerText(),/Verbindlichkeiten/);
+ const percentage=page.locator('[data-allocation-unit=percent]');
+ await percentage.focus();await page.keyboard.press('Enter');
+ assert.match(await page.locator('.summary-classes').innerText(),/26,7\s*%/);
+ assert.equal(await percentage.getAttribute('aria-pressed'),'true');
+ await page.locator('[data-allocation-unit=eur]').click();
  await page.setViewportSize({width:390,height:850});
  await page.locator('#mobilePortfolioHead #totalValue').waitFor({state:'visible'});
  for(const width of [320,360,390,430,720]){
@@ -58,8 +45,8 @@ try{
   assert.ok(await page.locator('#mobileHeader .booking-book').isVisible());
   assert.match(await page.locator('#mobileContext').innerText(),/Erste Buchung hinzufügen/);
   await page.locator('#mobileNav [data-page=more]').click();
-  assert.match(await page.locator('.mobile-status-actions').innerText(),/Speicher/);
-  assert.match(await page.locator('.mobile-status-actions').innerText(),/Drive/);
+  assert.match(await page.locator('#systemHeader').innerText(),/Lokal aktiv/);
+  assert.match(await page.locator('#systemHeader').innerText(),/Backup offen/);
   await page.locator('#mobileNav [data-page=dashboard]').click();
  }
  await page.setViewportSize({width:390,height:850});
@@ -72,9 +59,9 @@ try{
  for(const width of [320,360,390,430,768,1024,1440]){
   await page.setViewportSize({width,height:850});
   const rect=await page.evaluate(()=>{
-   const mobile=innerWidth<=720;const pie=document.querySelector(mobile?'.summary-bar':'#donut svg').getBoundingClientRect();
-   const legend=document.querySelector(mobile?'.summary-classes':'#allocationLegend').getBoundingClientRect();
-   const panel=(mobile?document.querySelector('#mobileHeader'):document.querySelector('#donut').closest('.panel')).getBoundingClientRect();
+   const pie=document.querySelector('.summary-bar').getBoundingClientRect();
+   const legend=document.querySelector('.summary-classes').getBoundingClientRect();
+   const panel=document.querySelector('#mobileHeader').getBoundingClientRect();
    const outer=document.documentElement.scrollWidth;
    return {barBottom:pie.bottom,barHeight:pie.height,barWidth:pie.width,legendTop:legend.top,pieLeft:pie.left,pieRight:pie.right,legendLeft:legend.left,legendRight:legend.right,panelLeft:panel.left,panelRight:panel.right,scrollWidth:outer};
   });

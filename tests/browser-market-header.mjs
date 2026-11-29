@@ -54,7 +54,17 @@ try{
   assert.ok(rails.every(y=>Math.abs(y-rails[0])<1),'aligned even without bounds');
   assert.equal(await page.locator('#marketGrid').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
   assert.equal(await page.locator('#marketPanel').getByText('Alternative.me',{exact:false}).count(),0);
-  await page.locator('#marketInfoToggle').tap();assert.match(await page.locator('#marketInfo').innerText(),/Punkt.*Tief und Hoch/);
+  const signal=page.locator('#marketInfoToggle'),popup=page.locator('#marketInfo');
+  assert.equal(await signal.getAttribute('aria-label'),'Marktklima: Ausgewogen');
+  const hit=await signal.boundingBox(),dot=await signal.locator('.climate-dot').boundingBox();
+  assert.ok(hit.width>=36&&hit.height>=36&&dot.width>=10&&dot.width<=12);
+  await signal.tap();assert.match(await popup.innerText(),/Punkt.*Tief und Hoch/);
+  const popupBox=await popup.boundingBox();assert.ok(popupBox.x>=0&&popupBox.x+popupBox.width<=width+1);
+  assert.equal(await page.locator('#climateSentiment').innerText(),'48,5');
+  assert.equal(await page.locator('#climateMacro').innerText(),'–');
+  const tops=await popup.locator('.climate-legend li').evaluateAll(items=>items.map(i=>i.getBoundingClientRect().top));
+  assert.ok(tops.every(y=>Math.abs(y-tops[0])<1),'legend fits one line at '+width);
+  assert.match(await popup.innerText(),/Reine Daten-Einordnung, keine Anlageberatung/);
   await page.locator('#marketInfoToggle').tap();assert.equal(await page.locator('#marketInfo').isVisible(),false);
   await cells.nth(2).tap();assert.match(await sheet.innerText(),/FRED DFF · HTTP 503/);
   await cells.nth(2).tap();
@@ -69,7 +79,7 @@ try{
   await target.tap();assert.equal(await sheet.isVisible(),false);
   await target.tap();await page.locator('#marketHeading').tap();assert.equal(await sheet.isVisible(),false);
   await target.tap();await page.keyboard.press('Escape');assert.equal(await sheet.isVisible(),false);
-  await depot.tap();assert.ok(await page.locator('[data-allocation-unit=percent]').isVisible());
+  await depot.tap();assert.equal(await signal.isVisible(),false);assert.ok(await page.locator('[data-allocation-unit=percent]').isVisible());
   assert.equal(await page.locator('[data-allocation-unit=percent]').getAttribute('aria-pressed'),'true');
  }
  assert.equal(requests,1);

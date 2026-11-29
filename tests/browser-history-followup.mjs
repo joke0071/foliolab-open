@@ -25,7 +25,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();
   });await p.reload();await ready();const before=await record();
   const ids=['historyCoverage','performanceDetails','snapshotManager','portfolioProjection'];
-  await nav('history');for(const id of ids)assert.equal(await p.locator('#'+id).evaluate(e=>e.open),id==='historyCoverage','initial visibility '+id);
+  await nav('history');for(const id of ids)assert.equal(await p.locator('#'+id).evaluate(e=>e.open),false,'initial visibility '+id);
   assert.match(await p.locator('#snapshotManager>summary').innerText(),/Stichtage/);
   assert.deepEqual(await p.locator('#historyBasis option').evaluateAll(es=>es.map(e=>[e.value,e.textContent])),[['auto','Automatisch – belegte Quellen'],['observed','Erfasste Stichtage'],['partial','Rekonstruierte Positionen'],['model','Modellverlauf · heutiger Bestand']]);
   assert.equal(await p.locator('#historyBasis').inputValue(),'auto');
@@ -58,6 +58,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     await scan();await returnFromSection(p);assert.equal(await p.locator('#'+id).evaluate(e=>e.open),false);
    }
    await p.evaluate(()=>{document.activeElement?.blur();scrollTo(0,0);});await scan();await p.screenshot({path:'artifacts/gates/history-followup/'+engine+'-history-'+width+'.png',fullPage:true});
+   if(!await p.locator('#historyCoverage').evaluate(el=>el.open))await p.locator('#historyCoverage>summary').click();
    await more.click();
    for(const basis of ['observed','partial','auto']){await p.locator('#historyBasis').selectOption(basis);assert.ok((await p.locator('#historySourceStatus').innerText()).length);assert.deepEqual(await record(),before,'basis only changes view');}
    await nav('dashboard');const cash=p.locator('#cashTermsOverview');assert.ok(await cash.isVisible());assert.equal(await cash.count(),1);assert.equal(await cash.evaluate(e=>e.open),false);await cash.locator('summary').click();assert.equal(await cash.locator('.cash-term-row').count(),2);await scan();

@@ -156,7 +156,7 @@ function eurAxisLabels(values){
  return values.map(value=>formatter.format(value/divisor)+unit);
 }
 
-export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,disjoint=false,display='auto',estimates=[],connectObservations=false}){
+export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,disjoint=false,display='auto',estimates=[],connectObservations=false,edgeDates=false,axisDateLabel=dateLabel}){
  if(!samples||samples.length<2) return '<p class="chart-zero">'+(samples?.length?'Ein weiterer belegter Zeitpunkt für den Verlauf fehlt.':'Noch keine Stichtage. Du kannst einen im Reiter „Verlauf“ speichern.')+'</p>';
  const times=samples.map(s=>Date.parse(s.date));
  if(times.some((t,i)=>!Number.isFinite(t)||i>0&&t<times[i-1]))return '<p class="chart-zero">Datumsangaben für das Diagramm nicht verfügbar.</p>';
@@ -174,8 +174,9 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  const span=Math.max(hi-lo,magnitude*.055,magnitude?Number.MIN_VALUE:1);
  const yMin=lo-span*.30,yMax=hi+span*.20,range=yMax-yMin;
  const width=600,height=180,pad=5;
+ const xPad=edgeDates?0:pad;
  const points=sampled.map((s,i)=>({
-   x:timeSpan?pad+(Date.parse(s.date)-firstTime)/timeSpan*(width-pad*2):width/2,
+   x:timeSpan?xPad+(Date.parse(s.date)-firstTime)/timeSpan*(width-xPad*2):width/2,
    y:pad+(yMax-values[i])/range*(height-pad*2),
    value:money(values[i]),date:dateLabel(s.date),...(s.detail?{detail:String(s.detail)}:{})
  }));
@@ -204,7 +205,7 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  // or unit formatters retain their existing calculations and contracts.
  const tickLabels=axisFormat===compactAmount?eurAxisLabels(ticks):ticks.map(v=>axisFormat(v));
  const labels=tickLabels.map(label=>'<span>'+esc(label)+'</span>').join('');
- const axis='<div class="chart-x-labels"><span>'+esc(dateLabel(sampled[0].date))+'</span><span>'+esc(dateLabel(sampled.at(-1).date))+'</span></div>';
+ const axis='<div class="chart-x-labels"><span>'+esc(axisDateLabel(sampled[0].date))+'</span><span>'+esc(axisDateLabel(sampled.at(-1).date))+'</span></div>';
  return '<div class="chart-interactive"><div class="chart-y-labels" aria-hidden="true">'+labels+'</div>'+
  '<div class="chart-plot" role="group" tabindex="0" aria-label="Interaktiver Vermögensverlauf. Pfeiltasten links und rechts zeigen Stichtage." data-chart-points="'+series+'">'+
  '<svg viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none" aria-hidden="true" focusable="false">'+

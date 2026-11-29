@@ -25,8 +25,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.evaluate(async model=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(model);s.close();},m);
   console.log("FX_STAGE",engine,"reload");
   await page.reload();await ready();const before=await read();assert.equal(JSON.parse(before.raw).positions[0].fxRateExact,'UNKNOWN');
-  assert.match(await page.locator('#totalHint').innerText(),/Teilsumme/);assert.match(await page.locator('#totalValue').innerText(),/7,00/);assert.equal(await page.locator('#donutShare').innerText(),'Teilsumme');
-  assert.ok((await page.locator('#donutTotal').innerText()).includes('7'));
+  assert.match(await page.locator('#totalHint').innerText(),/Teilsumme/);assert.match(await page.locator('#totalValue').innerText(),/7,00/);
+  assert.match(await page.locator('#allocationHead').innerText(),/Anteile der bekannten Werte/);
   const proof=await page.evaluate(async()=>{
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{totalExactEUR,snapshot}=await import('/src/model.js'),{executeTransaction}=await import('/src/transactions.js');
    const s=new PortfolioStorage(),model=await s.initialize();s.close();const raw=JSON.stringify(model);let rejected=false;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {marketResponse,observation} from '../functions/api/market.js';
-import {displayValue,validObservation} from '../src/market-indicators.js';
+import {displayValue,validObservation,marketClimate} from '../src/market-indicators.js';
 
 import {usEquitySentiment,sentimentLabel} from '../worker/src/us-equity-sentiment.js';
 
@@ -106,4 +106,28 @@ test('rate-limited BTC switches to completed Kraken USD candles and keeps CoinGe
  },now);
  assert.equal(row.provider,'kraken');assert.match(row.upstreamNote,/CoinGecko · HTTP 429/);
  assert.equal(row.observed,'2026-11-28');assert.equal(row.value,463);assert.equal(row.range.low,100);assert.equal(row.range.short,false);
+});
+
+test('market climate uses both sentiment scores and both macro percentiles, with strict thresholds',()=>{
+ function rows(sentiment,valuation,macro){
+  const rows=new Map();
+  for(const [id,value] of [['usMood',sentiment],['fng',sentiment],['pe',20+valuation],['fed',10+macro],['usd',100+macro],['btc',70],['gold',80]]){
+   const low={pe:20,fed:10,usd:100}[id]??0;
+   rows.set(id,{id,value,observed:'2026-01-02',fetched:'2026-01-02',expires:0,momentum:0,volatility:0,range:{low,high:low+100}});
+  }
+  return rows;
+ }
+ for(const [s,v,m,level] of [[81,81,0,'red'],[80,81,0,'orange'],[81,80,0,'orange'],[14,99,81,'red'],[15,99,81,'orange'],[14,0,80,'green'],[66,0,0,'orange'],[65,70,66,'yellow'],[40,71,66,'orange'],[40,71,65,'yellow'],[29,49,0,'green'],[30,49,0,'yellow'],[29,50,0,'yellow']]){
+  assert.equal(marketClimate(rows(s,v,m)).level,level,'at '+[s,v,m].join('/'));
+ }
+ const subset=rows(5,32,80);
+ subset.get('fng').value=12;subset.get('usd').value=166;
+ const sample=marketClimate(subset);
+ assert.deepEqual([sample.sentiment,sample.valuationPct,sample.macroPct,sample.level],[8.5,32,73,'green']);
+ subset.delete('pe');assert.equal(marketClimate(subset).level,'gray');
+ const partial=rows(90,90,10);partial.delete('fed');partial.delete('usd');partial.delete('btc');
+ assert.equal(marketClimate(partial).level,'red');partial.delete('gold');assert.equal(marketClimate(partial).level,'gray');
+ const noRange=rows(10,10,90);
+ noRange.get('fed').range.short=true;noRange.get('pe').range={low:30,high:30};
+ const missing=marketClimate(noRange);assert.deepEqual([missing.valuationPct,missing.macroPct,missing.level],[null,null,'gray']);
 });

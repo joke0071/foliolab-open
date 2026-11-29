@@ -17,7 +17,7 @@ export async function combinedFilterAllocationBrowserContract({p,record,engine})
  await nav('dashboard');
  const rawBefore=await record(),model=JSON.parse(rawBefore.raw);assert.equal(model.journalEntries.length,1);assert.equal(model.bookings.length,1);
  await p.locator('#providerOverview .provider-accordion>summary').click();
- const read=()=>p.evaluate(()=>({total:document.getElementById('totalValue').textContent,main:document.getElementById('donut').innerHTML,legend:document.getElementById('allocationLegend').innerHTML,rings:[...document.querySelectorAll('#providerOverview .account-allocation')].map(e=>e.outerHTML)}));
+ const read=()=>p.evaluate(()=>({total:document.getElementById('totalValue').textContent,main:document.querySelector('#allocationHead .summary-bar').innerHTML,legend:document.querySelector('#allocationHead .summary-classes').innerHTML,rings:[...document.querySelectorAll('#providerOverview .account-allocation')].map(e=>e.outerHTML)}));
  const before=await read();assert.match(before.total,/1[.\s\u00a0]?000,00/,'total remains exactly 1000 EUR');assert.deepEqual(await p.locator('.account-allocation>span').allTextContents(),['40 %','30 %','29,9 %','0,1 %']);
  await nav('positions');await p.locator('#positionListHead button').click();await p.locator('[data-position-select=small]').check();await openPositionFilters(p);await p.locator('#positionValueFilter').fill('2');
  assert.equal(await p.locator('#positionList [data-position-id=small]').count(),0);assert.match(await p.locator('#positionSelectionStatus').innerText(),/1 ausgeblendet/);
@@ -26,6 +26,6 @@ export async function combinedFilterAllocationBrowserContract({p,record,engine})
  await nav('positions');await p.locator('#positionValueFilter').fill('');assert.equal(await p.locator('[data-position-select=small]').isChecked(),true);
  await nav('dashboard');assert.deepEqual(await read(),before);assert.deepEqual(await record(),rawBefore);
 
- const report={result:'PASS',engine,oracle:{totalEUR:1000,shares:[40,30,29.9,.1],thresholdEUR:2,journals:1,bookings:1},checks:['selected 1 EUR position hidden at 2 EUR and selected after clearing','all four account ring markups unchanged','main donut/legend/sum unchanged','canonical raw/revision/settings and nonempty journal/bookings/quantities unchanged'],nativeDevice:false};
+ const report={result:'PASS',engine,oracle:{totalEUR:1000,shares:[40,30,29.9,.1],thresholdEUR:2,journals:1,bookings:1},checks:['selected 1 EUR position hidden at 2 EUR and selected after clearing','all four account ring markups unchanged','allocation bar/legend/sum unchanged','canonical raw/revision/settings and nonempty journal/bookings/quantities unchanged'],nativeDevice:false};
  writeFileSync(dir+'/'+engine+'.json',JSON.stringify(report,null,2));console.log('COMBINED_FILTER_ALLOCATION_PASS '+engine);
 }

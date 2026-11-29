@@ -57,10 +57,10 @@ for(const engine of engines){
   assert.equal(await p.evaluate(()=>window.__prompts),0,'prompt must wait for a user tap');
   assert.ok(await install.evaluate(e=>{
    const box=e.getBoundingClientRect();
-   return e.closest('.mobile-status-actions')!==null&&box.width>=44&&box.height>=44;
+   return e.closest('#systemHeader')!==null&&box.width>=44&&box.height>=44;
   }));assert.equal(await install.getAttribute('aria-label'),'FolioLab als App installieren');
   await install.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-320.png`});
-  await p.setViewportSize({width:1440,height:900});const desktopInstall=p.locator('#installButton');assert.ok(await desktopInstall.isVisible());await p.locator('#sidebarInstallHint').waitFor({state:'visible'});assert.equal(await p.locator('[data-install-action]:visible').count(),2,'Brand icon and conditional desktop hint share the existing prompt');assert.ok(await desktopInstall.evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}));await desktopInstall.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-1440.png`});await p.setViewportSize({width:320,height:740});
+  await p.setViewportSize({width:1440,height:900});const desktopInstall=p.locator('#systemHeader #installButtonMobile');await desktopInstall.waitFor({state:'visible'});await p.locator('#sidebarInstallHint').waitFor({state:'visible'});assert.equal(await p.locator('[data-install-action]:visible').count(),2,'Brand icon and conditional desktop hint share the existing prompt');assert.ok(await desktopInstall.evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}));await desktopInstall.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-1440.png`});await p.setViewportSize({width:320,height:740});
   await install.click();assert.equal(await p.evaluate(()=>window.__prompts),1);assert.ok(await install.isVisible(),'mobile help remains available after dismissal');
   await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));assert.equal(await p.locator('[data-install-action]:visible').count(),0,'appinstalled hides installation entry and hint');
   await p.evaluate(()=>{delete document.documentElement.dataset.appInstalled;window.dispatchEvent(new Event('visibilitychange'));});

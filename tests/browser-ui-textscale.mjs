@@ -62,7 +62,7 @@ for(const engine of (process.env.UI_ENGINES||'chromium').split(',')){
        rect.left>=bounds.left-1 && rect.right<=bounds.right+1 && rect.top>=bounds.top-1 && rect.bottom<=bounds.bottom+1);
      });
      const header=document.querySelector('.mobile-header').getBoundingClientRect();
-     const status=document.querySelector('#mobileHeader .mobile-status-actions').getBoundingClientRect();
+     const status=document.querySelector('#systemHeader').getBoundingClientRect();
      return {count:links.length,labelsFit,statusFits:status.right<=header.right+1 && status.bottom<=header.bottom+1,overflow:document.documentElement.scrollWidth>innerWidth+1};
     });
     await p.screenshot({path:'artifacts/gates/ui-textscale/'+engine+'-'+width+'-'+tab+'-mobile-header.png',fullPage:true});

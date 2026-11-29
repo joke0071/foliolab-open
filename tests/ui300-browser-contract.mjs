@@ -22,7 +22,7 @@ export async function ui300BrowserContract({p,nav,record,scan,engine,scans}){
  assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'','healthy sidebar has no permanent success card');
  assert.equal(await p.locator('.sidebar-bottom:visible').count(),0,'no visible success replacement');
  assert.equal(await p.getByText('Unabhängig · Ohne Benutzerkonto',{exact:true}).count(),0,'redundant account subtitle removed');
- const compactTitles=['Vermögensverlauf','Nach Anlageklasse','Meine Konten und Depots'];
+ const compactTitles=['Vermögensverlauf','Meine Konten und Depots'];
  const out='artifacts/gates/ui300';await mkdir(out,{recursive:true});
  for(const width of [320,360,390,412,430,768,1440]){
   await p.setViewportSize({width,height:800});await nav('dashboard');
@@ -51,7 +51,7 @@ export async function ui300BrowserContract({p,nav,record,scan,engine,scans}){
    assert.equal(await menu.locator('.active').evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
    await menu.locator('[data-page=history]').focus();await p.keyboard.press('Enter');assert.ok(await p.locator('#historyPage').isVisible());await nav('dashboard');
   }
-  const headings=p.locator('#dashboardPage .compact-panel-head');assert.equal(await headings.count(),3);
+  const headings=p.locator('#dashboardPage .compact-panel-head');assert.equal(await headings.count(),compactTitles.length);
   assert.equal(await headings.locator('.panel-kicker').count(),0);
   assert.deepEqual(await headings.locator('h2').allTextContents(),compactTitles);
   assert.equal(await headings.locator('h2').evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)),true,'main headings reflow without clipping');

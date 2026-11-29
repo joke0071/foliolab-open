@@ -138,8 +138,9 @@ try{
  const beforeModelHistory=await readRecord();
  await p.reload();
  await nav(p,'history');
+ await p.locator('#historyCoverage>summary').click();
  const historySource=p.locator('#historySourceStatus');
- assert.match(await historySource.innerText(),/Erfasste Stichtage/);
+ assert.equal(await historySource.innerText(),'2 erfasste Stichtage');
  const historyOptions=p.locator('#chartPeriods .history-period-options>summary');
  await historyOptions.press('Enter');
  await p.locator('#historyBasis').selectOption('model');

@@ -9,10 +9,11 @@ export function searchAndSortPositions(positions,model,query='',order='value',va
  const matched=positions.filter(p=>!q||[p.name,p.isin,p.symbol,providers.get(p.providerId),accounts.get(p.accountId)]
   .some(x=>String(x||'').toLocaleLowerCase('de').includes(q)));
  const byName=(a,b)=>String(a.name).localeCompare(String(b.name),'de');
- const totals=new Map();
+ const totals=new Map(),values=new Map();
  if(order==='kind'){
   for(const p of matched){
    const value=valueEUR(p);
+   values.set(p,Number.isFinite(value)&&!hasMissingPositionValue(p)?value:-Infinity);
    if(Number.isFinite(value))totals.set(p.kind,(totals.get(p.kind)??0)+value);
   }
  }
@@ -20,7 +21,7 @@ export function searchAndSortPositions(positions,model,query='',order='value',va
   switch(order){
    case 'name':return byName(a,b);
    case 'provider':return String(providers.get(a.providerId)||'').localeCompare(String(providers.get(b.providerId)||''),'de')||byName(a,b);
-   case 'kind':return (totals.get(b.kind)??-Infinity)-(totals.get(a.kind)??-Infinity)||String(a.kind).localeCompare(String(b.kind),'de')||byName(a,b);
+   case 'kind':return (totals.get(b.kind)??-Infinity)-(totals.get(a.kind)??-Infinity)||String(a.kind).localeCompare(String(b.kind),'de')||values.get(b)-values.get(a)||byName(a,b);
    case 'freshness':return (Date.parse(b.quoteAsOf)||0)-(Date.parse(a.quoteAsOf)||0)||byName(a,b);
    default:return valueEUR(b)-valueEUR(a)||byName(a,b);
   }

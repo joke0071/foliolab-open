@@ -27,3 +27,47 @@ export function displayValue(value,id,compact=false){
  if(compact&&['btc','gold'].includes(id))return Math.round(value).toLocaleString('de-DE');
  return decimal.format(value);
 }
+
+const climateNames={red:'Extremphase',orange:'Angespannt',green:'Abgekühlt',yellow:'Ausgewogen',gray:'Teilweise'};
+
+function climateLevel(sentiment,valuation,macro){
+ if((sentiment>80&&valuation>80)||(sentiment<15&&macro>80))return 'red';
+ if(sentiment>65||(valuation>70&&macro>65))return 'orange';
+ if(sentiment<30&&valuation<50)return 'green';
+ return 'yellow';
+}
+
+function tenYearPercent(row){
+ const range=row?.range;
+ if(!range||range.short||range.high<=range.low)return null;
+ return (row.value-range.low)/(range.high-range.low)*100;
+}
+
+export function marketClimate(rows){
+ const valid=new Map(indicators.map(({id})=>[id,rows.get(id)]).filter(([,row])=>validObservation(row)));
+ const stock=valid.get('usMood')?.value,crypto=valid.get('fng')?.value;
+ const sentiment=stock!=null&&crypto>=0&&crypto<=100?(stock+crypto)/2:null;
+ const valuationPct=tenYearPercent(valid.get('pe'));
+ const fed=tenYearPercent(valid.get('fed')),usd=tenYearPercent(valid.get('usd'));
+ const macroPct=fed!=null&&usd!=null?(fed+usd)/2:null;
+ let level='gray';
+ if(valid.size>=4&&sentiment!=null){
+  // For a missing component, check every threshold band. Only report a colour
+  // if every possible value gives the same result, including higher-priority rules.
+  const levels=new Set();
+  for(const valuation of valuationPct==null?[0,50,70,80,100]:[valuationPct]){
+   for(const macro of macroPct==null?[0,65,80,100]:[macroPct]){
+    levels.add(climateLevel(sentiment,valuation,macro));
+   }
+  }
+  if(levels.size===1)level=[...levels][0];
+ }
+ const reason={
+  red:sentiment>80?'Sehr hohe Stimmung trifft auf ein US-KGV im oberen Fünftel seiner Zehnjahresspanne.':'Sehr niedrige Stimmung trifft auf hohen Makro-Druck durch US-Zins und Dollar.',
+  orange:sentiment>65?'Die gemeinsame Stimmung am US-Aktien- und Kryptomarkt liegt über 65 Punkten.':'Das US-KGV liegt hoch in seiner Zehnjahresspanne. Auch der Makro-Druck ist erhöht.',
+  green:'Die gemeinsame Marktstimmung liegt unter 30 Punkten. Das US-KGV liegt in der unteren Hälfte seiner Zehnjahresspanne.',
+  yellow:sentiment<30?'Die Stimmung liegt unter 30 Punkten. Das US-KGV liegt in der oberen Hälfte seiner Spanne.':'Die Stimmung liegt zwischen 30 und 65 Punkten. Bewertung und Makro-Druck überschreiten ihre oberen Schwellen nicht gemeinsam.',
+  gray:valid.size<4?'Für eine Einordnung werden mindestens vier der sieben Marktwerte benötigt.':'Für eine eindeutige Einordnung fehlen Stimmungswerte oder vollständige Vergleichsspannen.'
+ }[level];
+ return {level,label:climateNames[level],reason,sentiment,valuationPct,macroPct};
+}
