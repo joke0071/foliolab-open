@@ -1424,7 +1424,7 @@ async function confirmLegacyQuoteRepair(positionId,field,button){
  }catch(error){notify('Kursprüfung: '+String(error.message||error).slice(0,180),true);}
  finally{button.disabled=false;}
 }
-function renderBackupStatus(storageState=$('systemHeader').dataset.storage){
+function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summaryOnly=false}={}){
  const element=$('backupStatus');
  if(!element)return;
  let value='';
@@ -1459,6 +1459,7 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage){
  }
  $('headBackup').textContent=state==='saved'?'✓ Gesichert':'⚠ Backup offen';
  $('systemBackupStrip').dataset.tone=storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
+ if(summaryOnly||element.classList.contains('lab-loading'))return;
  element.textContent=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
   :'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.';
@@ -3795,7 +3796,7 @@ installDashboardAmountSizing();
 initNav();initEvents();installCredentialVisibility();
 headerStatus=installHeaderStatus({
  checkStorageCurrent:async()=>{if(loadFailure||saving)return;try{await portfolioStore.assertCurrent();}catch(error){if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;else lastStorageError=String(error?.message||error);syncPortfolioState();}},
- onStorageStatus:state=>renderBackupStatus(state),
+ onStorageStatus:state=>renderBackupStatus(state,{summaryOnly:true}),
  readStorage:()=>({saving,conflict:otherTabChangedPortfolio,error:loadFailure instanceof RestoreReadbackError?restoreReadbackHint:loadFailure?'Gespeicherter Datenstand nicht lesbar. Originaldaten zuerst sichern.':lastStorageError,displayError:lastDisplayError,indexedDB:portfolioStore.isIndexedDB}),
  onStorageHelp:()=>{if(!loadFailure){go('more',{section:'#moreData'});$('exportBackup').focus();return;}const target=$('notice');target.tabIndex=-1;target.scrollIntoView({block:'center'});target.focus();},
  onDriveSettings:()=>{go('more',{section:'#googleDriveBackupSetup'});$('pageTitle').tabIndex=-1;$('pageTitle').focus({preventScroll:true});}

@@ -34,7 +34,7 @@ const amounts=(model,id)=>{
 async function restore(page,buffer){
  await nav(page,'more');
  await page.locator('#backupFile').setInputFiles({name:'bfh-test.json',mimeType:'application/json',buffer});
- await page.waitForFunction(()=>document.getElementById('backupStatus')?.textContent.includes('wiederhergestellt'));
+ await page.getByText(/^Backup wiederhergestellt\./).waitFor({state:'visible'});
 }
 async function selectCSV(page){
  await nav(page,'bookings');
