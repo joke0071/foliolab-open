@@ -25,7 +25,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   });await p.reload();await ready();const before=await record();
   const ids=['historyCoverage','performanceDetails','snapshotManager','portfolioProjection'];
   await nav('history');for(const id of ids)assert.equal(await p.locator('#'+id).evaluate(e=>e.open),id==='historyCoverage','initial visibility '+id);
-  assert.match(await p.locator('#snapshotManager>summary').innerText(),/Historische Referenzwerte/);
+  assert.match(await p.locator('#snapshotManager>summary').innerText(),/Stichtage/);
   assert.deepEqual(await p.locator('#historyBasis option').evaluateAll(es=>es.map(e=>[e.value,e.textContent])),[['auto','Automatisch – belegte Quellen'],['observed','Erfasste Stichtage'],['partial','Rekonstruierte Positionen'],['model','Modellverlauf · heutiger Bestand']]);
   assert.equal(await p.locator('#historyBasis').inputValue(),'auto');
   const historyPeriods=['7 T','1 M','3 M','6 M','1 J','3 J','5 J'];
@@ -35,7 +35,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await p.setViewportSize({width,height:900});await nav('history');
    const detailsGroup=p.locator('#historyPage .history-insights');
    assert.deepEqual(await detailsGroup.locator(':scope > details').evaluateAll(nodes=>nodes.map(node=>node.id)),ids.slice(1));
-   assert.ok(await p.locator('#historyCoverage').evaluate(el=>el.previousElementSibling?.id==='historyChart'&&el.parentElement.nextElementSibling.matches('.history-insights')),'coverage belongs to the chart before the other analyses');
+   assert.ok(await p.locator('#historyCoverage').evaluate(el=>el.previousElementSibling?.classList.contains('history-capital-comparison')&&el.previousElementSibling.previousElementSibling?.id==='historyChart'&&el.parentElement.nextElementSibling.matches('.history-insights')),'coverage belongs to the chart before the other analyses');
    assert.ok(await detailsGroup.evaluate(el=>el.classList.contains('section-obscured')&&!el.contains(document.getElementById('historyChart'))),'outline groups the disclosures below the chart');
    assert.deepEqual(await p.locator('#chartPeriods button').allTextContents(),expectedPeriods(width),'history presets and mobile calendar at '+width);
    const more=p.locator('#chartPeriods .period-more>summary');
@@ -53,7 +53,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    for(const id of ids.slice(1)){
     const link=p.locator('[data-section="'+id+'"]');await link.focus();await p.keyboard.press('Enter');
     assert.equal(await p.locator('#'+id).evaluate(e=>e.open),true);
-    if(id==='snapshotManager')assert.match(await p.locator('#snapshotList').innerText(),/historisch ungeprüft/);
+    if(id==='snapshotManager')assert.match(await p.locator('#snapshotList').innerText(),/Unvollständig/);
     await scan();await returnFromSection(p);assert.equal(await p.locator('#'+id).evaluate(e=>e.open),false);
    }
    await p.evaluate(()=>{document.activeElement?.blur();scrollTo(0,0);});await scan();await p.screenshot({path:'artifacts/gates/history-followup/'+engine+'-history-'+width+'.png',fullPage:true});

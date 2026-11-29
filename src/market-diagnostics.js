@@ -1,3 +1,4 @@
+import {calendarDateLabel} from './format.js';
 /** Read-only, user-initiated EODHD diagnosis. Never change holdings. */
 import {fetchSecurityQuote,marketSourcePlan} from './security-sources.js';
 const active=p=>['etf','stock','fund'].includes(p?.kind)&&p.symbol&&Number(p.quantityExact??p.quantity??0)!==0;
@@ -21,7 +22,7 @@ export function marketSupplyReport(settings={},positions=[]){
  const current=confirmed.filter(p=>{const age=Date.now()-Date.parse(p.quoteAsOf.slice(0,10)+'T12:00:00Z');return age>=-864e5&&age<=8*864e5;});
  const usable=list.filter(p=>{try{return marketSourcePlan(p,settings).some(x=>x.ready);}catch{return false;}});
  const state=current.length===list.length&&usable.length===list.length?'funktioniert (zuletzt bestätigt)':usable.length?'eingeschränkt':'nicht verfügbar';
- const evidence=confirmed.map(p=>p.symbol+' · '+p.quoteSource+' · '+p.quoteAsOf.slice(0,10));
+ const evidence=confirmed.map(p=>p.symbol+' · '+p.quoteSource+' · '+calendarDateLabel(p.quoteAsOf.slice(0,10)));
  const guidance=usable.length?'':' Alpha Vantage, Marketstack oder den EODHD-Worker einrichten.';
  return {status:'Automatische Wertpapierkurse: '+state+'. '+current.length+' von '+list.length+' Notierungen mit aktuellem bestätigtem Kurs.'+guidance,evidence};
 }

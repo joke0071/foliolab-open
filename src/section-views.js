@@ -1,8 +1,8 @@
 // Fragments identify both the primary subpage and optional settings within it.
 const tabs={
- history:[['historyDiagram','Vermögensverlauf'],['performanceDetails','Rendite & Geldflüsse'],['snapshotManager','Historische Referenzwerte'],['portfolioProjection','Zukunft simulieren']],
- bookings:[['bookingPanel','Buchungen'],['bookingIncomeDetails','Erträge und Abzüge'],['internalTransfers','Interne Transfers']],
- more:[['moreAccounts','Anbieter und Konten'],['moreData','Deine Daten'],['moreSources','Datenquellen und Aktualisierungen']]
+ history:[['historyDiagram','Verlauf'],['performanceDetails','Rendite'],['snapshotManager','Stichtage'],['portfolioProjection','Simulation']],
+ bookings:[['bookingPanel','Buchungen'],['bookingIncomeDetails','Erträge'],['internalTransfers','Transfers']],
+ more:[['moreAccounts','Konten'],['moreData','Daten'],['moreSources','Quellen']]
 };
 const byId=id=>document.getElementById(id);
 export function createSectionViews({nav,title,description}){
@@ -13,6 +13,14 @@ export function createSectionViews({nav,title,description}){
  }
  const obscured=[],containers=[];
  let current=null,navPage='';
+ const updateScrollFade=()=>{
+  const right=nav.scrollWidth-nav.clientWidth-nav.scrollLeft;
+  nav.dataset.scrollFade=[nav.scrollLeft>1?'start':'',right>1?'end':''].filter(Boolean).join(' ');
+ };
+ nav.addEventListener('scroll',updateScrollFade,{passive:true});
+ const observer=new ResizeObserver(updateScrollFade);
+ observer.observe(nav);
+ document.fonts?.ready.then(updateScrollFade);
  function resolve(page,id){
   if(!id)return null;
   const target=byId(id);
@@ -37,7 +45,7 @@ export function createSectionViews({nav,title,description}){
    back.href='?page='+page+'#'+parentId;
    back.textContent='‹ '+(parent?.dataset.viewTitle||label);
   }
-  title.textContent=detail?target.dataset.viewTitle:label||parentTitle;
+  title.textContent=detail?target.dataset.viewTitle:selected==='historyDiagram'?'Vermögensverlauf':label||parentTitle;
   title.classList.toggle('visually-hidden',Boolean(items&&!detail));
   description.textContent=parentDescription;
   description.hidden=Boolean(items);
@@ -56,6 +64,7 @@ export function createSectionViews({nav,title,description}){
    const left=link.offsetLeft-nav.scrollLeft;
    if(left<0||left+link.offsetWidth>nav.clientWidth)nav.scrollLeft+=left-(nav.clientWidth-link.offsetWidth)/2;
   }
+  updateScrollFade();
   if(!current)return;
   if(current instanceof HTMLDetailsElement){current.open=true;current.classList.add('section-current');}
   for(let child=current;!child.classList.contains('page');child=child.parentElement){

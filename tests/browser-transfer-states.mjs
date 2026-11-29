@@ -20,12 +20,26 @@ for(const engine of (process.env.TRANSFER_STATE_ENGINES||'chromium').split(','))
  const ready=()=>p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const record=()=>p.evaluate(async()=>{const {openPortfolioDB,readUnverifiedRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readUnverifiedRecord(db);}finally{db.close();}});
  const seed=async m=>{m.settings.autoRefresh=false;await p.evaluate(async m=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();},m);await p.reload();await ready();};
- const open=async()=>{await p.locator((await p.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav')+' [data-page=bookings]').click();await clickDisclosed(p.locator('[data-action=transfer-matching]'));await p.locator('#transferMatchingDialog[open]').waitFor();};
+ const bookings=async()=>p.locator((await p.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav')+' [data-page=bookings]').click();
+ const open=async()=>{await bookings();await clickDisclosed(p.locator('[data-action=transfer-matching]'));await p.locator('#transferMatchingDialog[open]').waitFor();};
  const d=p.locator('#transferMatchingDialog'),el=k=>d.locator('[data-transfer="'+k+'"]');
  const scan=async label=>{await p.evaluate(async()=>{await Promise.all(document.getAnimations().filter(a=>Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a=>a.finished.catch(()=>{})));});assert.deepEqual(await p.evaluate(async()=>(await axe.run(document.getElementById('transferMatchingDialog'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)}))),[],label);assert.equal(await d.evaluate(e=>e.scrollWidth<=e.clientWidth+1),true,label+' dialog overflow');assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));};
  try{
   await p.goto(base);await ready();const scans=[];
-  for(const [label,m]of [['no cash account',blankModel()],['cash without outgoing',cashModel()]]){
+  const blankBefore=await record();
+  for(const width of [320,390,430,768,1440]){
+   await p.setViewportSize({width,height:560});await bookings();await p.locator('[data-section=internalTransfers]').click();
+   assert.ok(await p.locator('#bookingTransferAction').isDisabled());
+   assert.match(await p.locator('#bookingTransferHint').innerText(),/zuerst eine Buchung/);
+   assert.equal(await d.isVisible(),false);
+  }
+  assert.deepEqual(await record(),blankBefore);
+  const securitiesOnly=blankModel();
+  securitiesOnly.providers.push(createProvider({id:'p',name:'Synthetic broker',type:'broker'}));
+  securitiesOnly.accounts.push(createAccount({id:'depot',providerId:'p',name:'Synthetic depot',type:'securities'},securitiesOnly));
+  securitiesOnly.positions.push(createPosition({id:'etf',providerId:'p',accountId:'depot',name:'Synthetic ETF',kind:'etf',quantity:0,price:100},securitiesOnly));
+  executeTransaction(securitiesOnly,{positionId:'etf',type:'deliver_in',date:'2026-01-02',quantity:1});
+  for(const [label,m]of [['no cash account',securitiesOnly],['cash without outgoing',cashModel({incoming:true})]]){
    await seed(m);const before=await record();
    for(const width of [320,390,430,768,1440]){await p.setViewportSize({width,height:560});await open();assert.equal(await el('form').isVisible(),false);assert.equal(await el('approval').isVisible(),false);assert.equal(await el('footer').isVisible(),false);assert.equal(await el('confirmed-section').isVisible(),false);assert.doesNotMatch(await el('empty-message').innerText(),/unten einsehbar/,'never reference a nonexistent confirmed section');assert.equal(await el('create').isVisible(),true);assert.ok(await d.evaluate(e=>e.getBoundingClientRect().height<=380),'compact empty height');await scan(label+width);scans.push({label,width,height:560});if(width===390&&engine==='chromium')await p.screenshot({path:'artifacts/gates/c1-'+label.replaceAll(' ','-')+'.png'});await p.keyboard.press('Escape');assert.equal(await p.locator('[data-action=transfer-matching]').evaluate(e=>e===document.activeElement),true);assert.deepEqual(await record(),before);}
    await p.setViewportSize({width:320,height:360});await open();await el('close').focus();assert.equal(await el('close').evaluate(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;}),true);await scan(label+' short');await p.keyboard.press('Escape');

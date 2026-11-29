@@ -41,6 +41,6 @@ try{
  await row.locator('[data-position-range="7"]').click();
  await row.locator('.chart-y-labels').waitFor();
  assert.match(await row.locator('.chart-y-labels').innerText(),/0,00/);
- assert.doesNotMatch(await row.locator('.chart-y-labels').innerText(),/€ 0\n€ 0\n€ 0/);
+ assert.doesNotMatch(await row.locator('.chart-y-labels').innerText(),/0\s*€\n0\s*€\n0\s*€/);
  console.log('CRYPTO HISTORY: CORS fallback, user navigation, no false chart or changed holdings, tiny-price axis PASS');
 }finally{await browser.close();}

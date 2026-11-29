@@ -29,9 +29,9 @@ try{
    await page.locator('#mobileNav [data-page='+tab+']').click();
    const nav=page.locator('#sectionNav');
    await nav.evaluate(el=>{el.scrollLeft=0});
-   await page.waitForFunction(()=>{const n=document.getElementById('sectionNav');return n.hasAttribute('data-more-right')===(n.scrollWidth-n.clientWidth>1);});
+   await page.waitForFunction(()=>{const n=document.getElementById('sectionNav');return n.dataset.scrollFade?.split(' ').includes('end')===(n.scrollWidth-n.clientWidth>1);});
    await nav.evaluate(el=>{el.scrollLeft=el.scrollWidth});
-   await page.waitForFunction(()=>!document.getElementById('sectionNav').hasAttribute('data-more-right'));
+   await page.waitForFunction(()=>!document.getElementById('sectionNav').dataset.scrollFade?.split(' ').includes('end'));
   }
   await page.locator('#mobileNav [data-page=positions]').click();
  }

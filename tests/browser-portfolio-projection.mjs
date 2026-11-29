@@ -42,7 +42,7 @@ for(const engine of (process.env.PROJECTION_ENGINES||'chromium').split(',')){
   await ready();
   const projection=page.locator('#portfolioProjection');
   await page.locator('[data-section="portfolioProjection"]').click();
-  const copy=projection.getByRole('button',{name:'Belegten Portfoliowert übernehmen'});
+  const copy=projection.getByRole('button',{name:'Aktuellen Stand übernehmen'});
   await copy.click();
   assert.equal(await projection.locator('[name="start"]').inputValue(),'1000,00');
   await projection.locator('[name="monthly"]').fill('25');
@@ -62,6 +62,7 @@ for(const engine of (process.env.PROJECTION_ENGINES||'chromium').split(',')){
   });
   assert.ok(scaled.scroll<=scaled.width+1,'Open projection overflows the page with doubled font sizes');
   assert.deepEqual(await page.evaluate(async()=> (await axe.run('#portfolioProjection')).violations.map(v=>v.id)),[]);
+  await projection.locator('.projection-alternatives > summary').click();
   await projection.locator('[name="low"]').fill('10');
   await projection.getByRole('button',{name:'Szenarien berechnen'}).click();
   assert.match(await projection.locator('[role="alert"]').innerText(),/aufsteigend/);

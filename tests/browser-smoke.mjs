@@ -60,7 +60,8 @@ try{
  assert.equal(exported.version,3);assert.equal(exported.accounts.length,1);
  assert.equal(exported.positions.length,1);assert.ok(exported.positions[0].accountId);
  // Password-protected backups are never plain-text JSON holdings.
- await page.locator('.advanced-apis').filter({has:page.locator('#backupPassword')}).evaluate(el=>el.open=true);
+ assert.equal(await page.locator('#backupPassword').count(),0);
+ await page.locator('#backupPasswordSetup > summary').click();
  await page.locator('#backupPassword').fill('unverwechselbares-testpasswort');
  await page.locator('#backupPasswordConfirm').fill('unverwechselbares-testpasswort');
  await page.locator('#saveBackupPassword').click();

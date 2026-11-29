@@ -42,7 +42,7 @@ try{
  ]);
  assert.equal(await page.evaluate(()=>localStorage.getItem('pwa-version-test')),'preserved');
  await page.waitForFunction(()=>document.getElementById('appStartup').hidden);
- assert.equal(await page.locator('#pageTitle').innerText(),'Historische Referenzwerte');
+ assert.equal(await page.locator('#pageTitle').innerText(),'Stichtage');
  assert.equal(new URL(page.url()).hash,'#snapshotManager');
  assert.equal(await page.locator('#historyPage .history-panel > .panel-head').count(),0,'No redundant title in the chart card');
  assert.ok(await page.locator('#snapshotManager').evaluate(el=>el.open));

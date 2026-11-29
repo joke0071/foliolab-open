@@ -134,7 +134,7 @@ function eurAxisLabels(values){
  return values.map(value=>formatter.format(value/divisor)+unit);
 }
 
-export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,disjoint=false,display='auto',estimates=[]}){
+export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,disjoint=false,display='auto',estimates=[],connectObservations=false}){
  if(!samples||samples.length<2) return '<p class="chart-zero">'+(samples?.length?'Ein weiterer belegter Zeitpunkt für den Verlauf fehlt.':'Noch keine Stichtage. Du kannst einen im Reiter „Verlauf“ speichern.')+'</p>';
  const times=samples.map(s=>Date.parse(s.date));
  if(times.some((t,i)=>!Number.isFinite(t)||i>0&&t<times[i-1]))return '<p class="chart-zero">Datumsangaben für das Diagramm nicht verfügbar.</p>';
@@ -159,7 +159,7 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  }));
  const path=points.map((p,i)=>(i&&!(disjoint&&sampled[i].breakBefore)?'L':'M')+p.x.toFixed(2)+' '+p.y.toFixed(2)).join(' ');
  const links=[];
- if(display!=='points'&&sampled.length<=8){
+ if(display!=='points'&&(connectObservations||sampled.length<=8)){
   for(let i=1;i<sampled.length;i++){
    const pair=[sampled[i-1],sampled[i]];
    if(pair[0].date===pair[1].date||!pair.every(s=>s.evidenceKind==='observed'&&['observed','manual'].includes(s.valuationStatus)))continue;
@@ -194,7 +194,7 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  (comparePath?'<path d="'+comparePath+'" fill="none" stroke="#708c9a" stroke-dasharray="7 5" stroke-width="2.5" vector-effect="non-scaling-stroke"/>':'')+
  '<path d="M'+points.at(-1).x+' '+points.at(-1).y+'h0" class="series-dot" stroke-linecap="round" stroke-width="8" vector-effect="non-scaling-stroke"/></svg>'+
  '<span class="chart-cursor hidden" aria-hidden="true"></span><div class="chart-tooltip hidden" role="status"></div></div>'+axis+
- (comparePath?'<p class="small-help">Gestrichelt: Startvermögen zuzüglich erfasster externer Nettozuflüsse. Keine Rendite und kein vollständiger Einstandswert.</p>':'')+'</div>';
+ (comparePath?'<p class="small-help">Lange Striche zeigen Startvermögen und erfasste Nettoeinzahlungen.</p>':'')+'</div>';
 }
 
 export function attachChartInteractions(container) {

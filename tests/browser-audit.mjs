@@ -30,12 +30,12 @@ try{
    await page.locator(nav+' [data-page="'+section+'"]').click();
    if(section==='history'){
     const comparison=await page.evaluate(()=>{
-     const details=document.getElementById('performanceDetails');
+     const details=document.getElementById('performanceDetails'),overview=document.getElementById('historyOverview');
      const toggle=document.getElementById('compareCapital'),hint=document.getElementById('capitalCompareHelp');
-     return {nested:details.contains(toggle)&&details.contains(hint),title:details.querySelector('summary span')?.textContent,closed:!details.open};
+     return {nested:overview.contains(toggle)&&overview.contains(hint),title:details.querySelector('summary span')?.textContent,closed:!details.open};
     });
-    assert.equal(comparison.nested,true,'Capital comparison must be inside return details');
-    assert.match(comparison.title,/Rendite & Geldflüsse/);
+    assert.equal(comparison.nested,true,'Capital comparison belongs under the wealth chart');
+    assert.match(comparison.title,/Rendite/);
     if(width===320)assert.equal(comparison.closed,true,'Performance section should remain collapsed by default');
     await page.locator('[data-section="performanceDetails"]').click();
    }
