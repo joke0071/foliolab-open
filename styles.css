@@ -3049,9 +3049,14 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 /* The empty journal reuses the list's CSV and manual actions. */
 .booking-short-label{display:none}
 .booking-start,.trade-summary{color:var(--ink);line-height:1.25}
-.booking-start{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}
+.booking-start{display:flex;align-items:center;flex-wrap:wrap;gap:clamp(4px,1vw,12px)}
+.booking-start-copy{flex:1 1 96px;min-width:0}
+.booking-receipts{display:block;width:clamp(36px,calc(32vw - 65px),104px);height:auto;pointer-events:none}
+.booking-start-actions{margin-inline-start:auto}
+@media(max-width:390px){.booking-receipts{opacity:.65}}
 .booking-start strong,.trade-title strong{display:block;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .booking-start strong{max-width:18ch;font-size:1.22rem;line-height:1.16}
+@media(max-width:359px){.booking-start strong{font-size:1rem}}
 .booking-start small,.trade-summary small{display:block;color:var(--muted);font-size:.78rem}
 #mobileContext .booking-start-actions .action-group{
  display:inline-flex;align-items:center;flex-wrap:nowrap;gap:2px;width:auto;

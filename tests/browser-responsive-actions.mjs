@@ -32,7 +32,9 @@ const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
    assert.ok(measured.rects.every(x=>Math.abs(x.y-measured.rects[0].y)<=1),name+' buttons wrapped at '+width);
    if(book){
     const heading=await target.locator('.booking-start strong').boundingBox(),pill=await group.boundingBox();
-    assert.ok(heading.x+heading.width+4<=pill.x && pill.y+pill.height>=heading.y && pill.y<=heading.y+heading.height,'header title and actions at '+width);
+    const cards=await target.locator('.booking-receipts').boundingBox();
+    assert.ok(heading.x+heading.width<=cards.x && cards.x+cards.width<=pill.x,'space for both receipts at '+width);
+    assert.ok(pill.y+pill.height>=heading.y && pill.y<=heading.y+heading.height,'header title and actions at '+width);
     assert.equal(await group.locator('#openCSVImport svg').evaluate(svg=>getComputedStyle(svg).strokeWidth),'1.5px');
     assert.equal(await group.locator('#addBooking .booking-short-label').evaluate(label=>getComputedStyle(label).color),'rgb(255, 255, 255)');
     assert.match(await group.locator('#addBooking').evaluate(b=>getComputedStyle(b).backgroundImage),/linear-gradient/);
@@ -182,9 +184,24 @@ try{
    await filled.locator(nav+' [data-page="bookings"]').click();
    assert.equal(await filled.locator('#bookingPanel').evaluate(el=>el.classList.contains('empty-ledger')),false,'populated booking ledger retains compact actions');
    assert.equal(await filled.locator('#bookingList [data-booking-id]').count(),1,'filled fixture displays its booking');
+   assert.equal(await filled.locator('#mobileContext .booking-start').count(),0);
+   assert.match(await filled.locator('.booking-headline').innerText(),/Einzahlung/);
+   assert.match(await filled.locator('.flow-net b').innerText(),/\+25,00\s*€/);
+   assert.match(await filled.locator('[data-flow="deposit"] b').innerText(),/^25,00\s*€/);
+   assert.match(await filled.locator('[data-flow="withdraw"] b').innerText(),/^0,00\s*€/);
    await assertActions(filled,'bookings',['openCSVImport','addBooking'],width);
    assert.deepEqual(await record(),before,'filled navigation and breakpoint changes preserve exact canonical record/settings/revision at '+width);
   }
+  await filled.evaluate(async()=>{
+   const {blankModel}=await import('/src/model.js'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const storage=new PortfolioStorage();await storage.initialize();await storage.save(blankModel());storage.close();
+  });
+  await filled.reload();await ready();
+  await filled.locator('.booking-start-actions').waitFor();
+  assert.equal(await filled.locator('#bookingList [data-booking-id]').count(),0);
+  assert.equal(await filled.locator('.flow-net').count(),0);
+  assert.ok(await filled.locator('.booking-receipts').isVisible());
+  await assertActions(filled,'bookings',['openCSVImport','addBooking'],widths.at(-1),true);
  }finally{await filledContext.close();}
  console.log('RESPONSIVE ACTIONS: empty booking labels, populated mobile squares, one row desktop, icon accessibility, unchanged actions and canonical record, 320–1440px PASS');
 }finally{

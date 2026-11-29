@@ -50,10 +50,28 @@
 <section id="marketSheet" popover="manual" role="dialog" aria-labelledby="marketSheetTitle"><button type="button" id="marketSheetClose" aria-label="Details schließen">×</button><div id="marketSheetContent"></div></section>
 <template id="bookingStartTemplate">
 <div class="booking-start">
-  <div>
+  <div class="booking-start-copy">
     <small>Buchungen</small>
     <strong>Erste Buchung hinzufügen</strong>
   </div>
+  <svg class="booking-receipts" viewBox="0 0 112 66" width="112" height="66" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="receipt-amber" x2="100%" y2="100%">
+        <stop stop-color="#edbd72" stop-opacity=".68"/>
+        <stop offset="1" stop-color="#ca854c" stop-opacity=".43"/>
+      </linearGradient>
+      <linearGradient id="receipt-cream" x2="100%" y2="100%">
+        <stop stop-color="#fffaf0" stop-opacity=".98"/>
+        <stop offset="1" stop-color="#f9e2bb" stop-opacity=".92"/>
+      </linearGradient>
+    </defs>
+    <rect x="3" y="3" width="87" height="49" rx="12" fill="url(#receipt-amber)"/>
+    <rect x="18" y="13" width="90" height="50" rx="12" fill="url(#receipt-cream)" stroke="#ac7338" stroke-opacity=".34"/>
+    <circle cx="31" cy="30" r="3" fill="#66977a"/>
+    <circle cx="31" cy="46" r="3" fill="#d49b4b"/>
+    <path d="M41 30h30m-30 16h22" fill="none" stroke="#ab804e" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>
+    <text x="80" y="34" fill="#96764c" font-size="10">+ €</text>
+  </svg>
   <div class="booking-start-actions"></div>
 </div>
 </template>
