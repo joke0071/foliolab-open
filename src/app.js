@@ -1,4 +1,4 @@
-import {periodGain,externalBookingTotals} from './tab-summaries.js';
+import {periodGain,externalBookingTotals,bookingActivity} from './tab-summaries.js';
 import {createSectionViews} from './section-views.js';
 import {units,exact as exactDecimal,div,SCALE} from './decimal.js';
 import {createInstallHintPreference} from './install-hint-preference.js';
@@ -430,34 +430,43 @@ function renderPositionHead(scope,review){
   '<div class="summary-chips" role="group" aria-label="Anlageklasse filtern">'+Object.entries(TYPES).filter(([key])=>counts.has(key)).map(([key,label])=>summaryButton('data-kind',key,'<i></i>'+counts.get(key)+' '+esc(label),positionKind===key)).join('')+'</div>';
  for(const button of $('mobileContext').querySelectorAll('[data-kind]'))button.querySelector('i').style.backgroundColor=colors[button.dataset.kind];
 }
-function renderBookingHead(rows){
- const scope=bookingMonth?bookingMonthLabel({date:bookingMonth+'-01'}):'Gesamter Zeitraum';
- const count=countLabel(rows.length,'Buchung','Buchungen');
+function bookingActivityMarkup(rows){
+ const {daily,bins,total}=bookingActivity(rows,localToday());
+ const period=daily?'Diese Woche':'Letzte 4 Wochen';
+ const max=Math.max(1,...bins.map(bin=>bin.count));
+ const details=bins.map(bin=>(daily?bin.label:'Woche ab')+' '+calendarDateLabel(bin.date)+': '+countLabel(bin.count,'Buchung','Buchungen')).join(', ');
+ const bars=bins.map(bin=>{
+  const height=bin.count?Math.max(4,Math.round(24*bin.count/max)):0;
+  return '<span class="booking-bin"><svg aria-hidden="true" width="14" height="26" viewBox="0 0 14 26">'+
+   (height?'<rect x="2" y="'+(25-height)+'" width="10" height="'+height+'" rx="3"/>':'<circle cx="7" cy="23" r="2"/>')+
+   '</svg><small>'+bin.label+'</small></span>';
+ }).join('');
+ return '<div class="booking-activity"><div><small>'+period+'</small><b>'+countLabel(total,'Buchung','Buchungen')+'</b></div>'+
+  '<div class="booking-bins" role="img" aria-label="'+esc(details)+'">'+bars+'</div></div>';
+}
+function renderBookingHead(rows,activityRows){
  const context=$('mobileContext');
  if(!rows.length){
-  context.innerHTML='<div class="summary-line"><strong>'+count+'</strong></div>';
+  context.replaceChildren();
   return;
  }
  const latest=rows[0];
  const latestType=latest.transferMatch?'Interner Transfer':TX_TYPES[latest.type]||latest.type;
- const asset=latest.positionName||model.positions.find(p=>p.id===latest.positionId)?.name;
+ const position=model.positions.find(p=>p.id===latest.positionId);
+ const asset=latest.positionName||position?.name;
+ const provider=model.providers.find(p=>p.id===position?.providerId)?.name;
  let latestAmount=latest.tradeExactEUR;
  if(!latest.transferMatch&&['deposit','withdraw'].includes(latest.type)){
   const flow=model.externalCashFlows.find(item=>item.id===latest.id||item.id===latest.journalEntryId);
   latestAmount=flow?.amountExactEUR??flow?.amountEUR;
  }
  const amountText=latestAmount!=null&&latestAmount!==''&&Number.isFinite(Number(latestAmount))?money(Number(latestAmount)):'';
- const recent='<div class="booking-headline"><div class="latest-booking"><small>Letzte Buchung · '+esc(calendarDateLabel(latest.date))+'</small><strong>'+[latestType,asset].filter(Boolean).map(esc).join(' · ')+'</strong></div>'+
-  '<div>'+(amountText?'<strong>'+esc(amountText)+'</strong>':'')+'<small>'+count+'</small><small>'+esc(scope)+'</small></div></div>';
+ const recent='<div class="booking-headline"><div class="latest-booking"><small>Letzte Buchung · '+esc(calendarDateLabel(latest.date))+'</small><strong>'+[latestType,asset].filter(Boolean).map(esc).join(' · ')+'</strong>'+
+  (provider?'<small>'+esc(provider)+'</small>':'')+'</div>'+(amountText?'<div><strong>'+esc(amountText)+'</strong></div>':'')+'</div>';
+ const summary=recent+bookingActivityMarkup(activityRows);
  const hasFlows=rows.some(row=>!row.transferMatch&&['deposit','withdraw'].includes(row.type));
  if(!hasFlows){
-  const byType=new Map();
-  for(const row of rows){
-   const type=row.transferMatch?'Interner Transfer':TX_TYPES[row.type]||row.type;
-   byType.set(type,(byType.get(type)||0)+1);
-  }
-  const kinds=[...byType].sort((a,b)=>b[1]-a[1]).slice(0,3);
-  context.innerHTML=recent+'<div class="activity-types">'+kinds.map(([label,n])=>'<span>'+esc(label)+' <b>× '+n+'</b></span>').join('')+'</div>';
+  context.innerHTML=summary;
   return;
  }
  const sums=externalBookingTotals(rows,model.externalCashFlows);
@@ -466,7 +475,7 @@ function renderBookingHead(rows){
  const netText=known?(net>0?'+':'')+money(net):'–';
  const volume=known?sums.deposit+sums.withdraw:0;
  const bar=volume>0?'<div class="flow-bar" aria-hidden="true"><i></i></div>':'';
- context.innerHTML=recent+'<div class="flow-net">Nettoeinzahlungen <b>'+esc(netText)+'</b></div>'+
+ context.innerHTML=summary+'<div class="flow-net">Nettoeinzahlungen · '+esc(bookingMonth?bookingMonthLabel({date:bookingMonth+'-01'}):'Gesamter Zeitraum')+' <b>'+esc(netText)+'</b></div>'+
   bar+'<div class="summary-chips flow-chips" role="group" aria-label="Externe Geldflüsse">'+
   [['deposit','Einzahlungen'],['withdraw','Auszahlungen']].map(([key,label])=>summaryButton('data-flow',key,esc(label)+' <b>'+esc(sums[key]===null?'–':money(sums[key]))+'</b>',externalType===key)).join('')+'</div>';
  if(volume>0)context.querySelector('.flow-bar i').style.width=(100*sums.deposit/volume)+'%';
@@ -1005,7 +1014,7 @@ function renderBookings(){
  $('summaryMonth').closest('label').hidden=!months.length;
  $('bookingPanel').classList.toggle('empty-ledger',!historyRows.length);
  if(externalType&&!monthRows.some(row=>!row.transferMatch&&['deposit','withdraw'].includes(row.type)))externalType='';
- if(page==='bookings')renderBookingHead(monthRows);
+ if(page==='bookings')renderBookingHead(monthRows,scoped);
  const list=monthRows.filter(b=>!externalType||b.type===externalType&&!b.transferMatch).filter(b=>(!type||b.type===type||(type==='transfer'&&b.transferMatch))&&(!query||
   [b.positionName,model.positions.find(p=>p.id===b.positionId)?.name,b.notes,b.type,TX_TYPES[b.type],b.date,calendarDateLabel(b.date),b.transferMatch?'Interner Transfer '+b.transferMatch.reference:'']
    .some(x=>String(x||'').toLocaleLowerCase('de').includes(query))));

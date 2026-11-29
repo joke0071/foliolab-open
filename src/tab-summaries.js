@@ -42,3 +42,28 @@ export function externalBookingTotals(rows,flows){
  }
  return sums;
 }
+
+// Calendar arithmetic uses ISO days so daylight-saving changes never shift a bar.
+export function bookingActivity(rows,today){
+ const day=86400000;
+ const end=Date.parse(today);
+ const monday=end-((new Date(end).getUTCDay()+6)%7)*day;
+ const start=monday-21*day;
+ const counts=Array(28).fill(0);
+ const first=new Date(start).toISOString().slice(0,10);
+ for(const row of rows){
+  if(row.date<first||row.date>today)continue;
+  const index=(Date.parse(row.date)-start)/day;
+  if(Number.isInteger(index)&&index>=0&&index<counts.length)counts[index]++;
+ }
+ const weekdays=['Mo','Di','Mi','Do','Fr','Sa','So'];
+ const daily=counts.slice(21).some(Boolean);
+ const bins=(daily?weekdays:Array(4).fill('')).map((weekday,i)=>{
+  const offset=daily?21+i:7*i;
+  const date=new Date(start+offset*day).toISOString().slice(0,10);
+  const shortDate=date.slice(8)+'.'+date.slice(5,7)+'.';
+  const count=daily?counts[offset]:counts.slice(offset,offset+7).reduce((a,b)=>a+b,0);
+  return {label:daily?weekday:shortDate,date,count};
+ });
+ return {daily,bins,total:bins.reduce((sum,bin)=>sum+bin.count,0)};
+}
