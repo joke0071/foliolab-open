@@ -114,6 +114,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await layout.evaluate(async()=>{
    const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
    const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'nav-p',name:'Synthetic provider with a deliberately long readable name'}));m.accounts.push(createAccount({id:'nav-a',providerId:'nav-p',name:'Synthetic long securities account name',type:'securities'},m));m.positions.push(createPosition({id:'nav-etf',providerId:'nav-p',accountId:'nav-a',name:'Synthetic ETF with a long security name',kind:'etf',quantity:'123456789.123456789',price:'100'},m));
+   m.accounts.unshift(createAccount({id:'nav-cash',providerId:'nav-p',name:'Verrechnungskonto',type:'checking'},m));
    m.positions.push(createPosition({id:'nav-unknown',providerId:'nav-p',accountId:'nav-a',name:'Synthetic USD with unknown FX',kind:'stock',currency:'USD',quantity:'2',price:'100'},m));
    if(m.positions.at(-1).fxRateExact!=='UNKNOWN'||m.positions.at(-1).fxRate!==null)throw Error('Fixture must preserve UNKNOWN FX');
    const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();
@@ -155,7 +156,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await sourceMenus.evaluateAll(elements=>elements.forEach(element=>element.open=false));
    if(width<=430){
     assert.ok(await layout.locator('#providerOverview>.provider-accordion').first().evaluate(root=>{const row=root.querySelector(':scope>.provider-row'),name=row.querySelector('.provider-l>div');return name.getBoundingClientRect().width>=row.getBoundingClientRect().width*.55;}),'narrow provider name retains readable width beside the separate value row');
-    assert.ok(await layout.locator('.provider-account-head').first().evaluate(head=>head.querySelector(':scope>div').getBoundingClientRect().width>=head.getBoundingClientRect().width*.8),'narrow account name retains a full row above value and positions action');
+    assert.equal(await layout.locator('.provider-note').innerText(),'Synthetic long securities account name · 2 Positionen');
+    assert.equal(await layout.locator('.provider-account-head').count(),0,'the only populated depot uses the provider summary');
+    const emptyAccount=layout.locator('.provider-detail .provider-empty-account:last-child');
+    assert.equal(await emptyAccount.locator('strong').innerText(),'Verrechnungskonto');
+    assert.equal(await emptyAccount.locator('small').innerText(),'Kein Bestand erfasst');
+    assert.equal(await emptyAccount.locator('button').count(),0);
    }
    await scan(layout);await layout.screenshot({path:`artifacts/gates/navigation-installation/${engine}-${width}.png`});assert.deepEqual(await record(layout),stored,'disclosures/layout preserve exact portfolio record');
   }

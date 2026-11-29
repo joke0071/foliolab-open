@@ -52,14 +52,19 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
     positionsByAccount.get(position.accountId).push(position);
   }
   return model.providers.map(provider=>{
-    const accounts=model.accounts.filter(a=>a.providerId===provider.id);
-    const items=accounts.flatMap(a=>positionsByAccount.get(a.id)||[]);
+    const accounts=model.accounts.filter(a=>a.providerId===provider.id).map(account=>({account,positions:positionsByAccount.get(account.id)||[]}));
+    const populated=accounts.filter(row=>row.positions.length);
+    const empty=accounts.filter(row=>!row.positions.length);
+    const onlyAccount=populated.length===1?populated[0].account:null;
+    const singleDepot=onlyAccount?.type==='securities'&&!onlyAccount.cashTerms?onlyAccount:null;
+    const items=populated.flatMap(row=>row.positions);
     const providerTotal=items.reduce((sum,p)=>sum+valueEUR(p),0);
     const providerView=aggregateValuePresentation(items,providerTotal,money);
-    const rows=accounts.map(account=>{
-      const positions=positionsByAccount.get(account.id)||[];
-      const sum=positions.reduce((n,p)=>n+valueEUR(p),0);
-      const accountView=aggregateValuePresentation(positions,sum,money);
+    const positionCount=count=>count+(count===1?' Position':' Positionen');
+    let providerNote=accounts.length+(accounts.length===1?' Konto':' Konten');
+    if(singleDepot)providerNote=singleDepot.name+' · '+positionCount(items.length);
+    else if(items.length&&!accounts.every(({account,positions})=>simpleCashHolding(account,positions)))providerNote+=' · '+positionCount(items.length);
+    const rows=populated.map(({account,positions})=>{
       const cash=simpleCashHolding(account,positions);
       if(cash){
         const id=esc(cash.id),opened=expandedPositions.has(cash.id),balance=money(Number(cash.quantityExact??cash.quantity),cash.currency);
@@ -67,7 +72,7 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
           '<summary class="provider-holding" aria-label="'+esc(account.name)+': Kontodetails '+(opened?'einklappen':'aufklappen')+'"><span class="simple-cash-label"><strong>'+esc(account.name)+'</strong>'+
           '<small>'+esc(cash.currency)+(cash.archived?' · Archiviert':'')+'</small>'+(cashTermsAccountHint(account,esc)||'<span class="liquidity-status liquidity-unknown">Verfügbarkeit nicht hinterlegt</span>')+'</span>'+
           '<span class="provider-holding-right"><strong>'+esc(balance)+'</strong><span class="provider-position-chevron" aria-hidden="true"></span></span></summary>'+
-          (cash.currency!=='EUR'?'<p class="small-help">Bewertung: '+esc(accountView.value)+'</p>':'')+
+          (cash.currency!=='EUR'?'<p class="small-help">Bewertung: '+esc(aggregateValuePresentation(positions,valueEUR(cash),money).value)+'</p>':'')+
           '<div class="simple-cash-actions settings-actions"><button type="button" class="btn outline" data-action="check-cash-balance" data-id="'+id+'">Kontostand prüfen</button>'+
           '<button type="button" class="btn outline" data-action="edit-account" data-id="'+esc(account.id)+'">Konditionen bearbeiten</button></div>'+
           '<div class="provider-position-detail" data-position-detail="'+id+'"></div></details>';
@@ -81,15 +86,22 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
           '<span class="provider-holding-right"><strong>'+esc(positionValueLabel(p,valueEUR(p),money))+'</strong>'+renderAccountAllocation(share,esc)+'<span class="provider-position-chevron" aria-hidden="true"></span></span></summary>'+
           '<div class="provider-position-detail" data-position-detail="'+id+'"></div></details>';
       }).join('');
-      return '<div class="provider-account"><div class="provider-account-head"><div><strong>'+esc(account.name)+'</strong><small>'+positions.length+' Positionen</small>'+cashTermsAccountHint(account,esc)+'</div><span class="aggregate-account-value"><strong>'+esc(accountView.value)+'</strong></span><button class="link-button" type="button" data-action="view-account" data-id="'+esc(account.id)+'" aria-label="Positionen von '+esc(account.name)+' anzeigen">Positionen →</button></div>'+
-        (accountView.note?'<p class="aggregate-account-note">'+esc(accountView.note)+'</p>':'')+(holdings?'<p class="account-allocation-note">'+esc(allocation.note)+'</p><div class="provider-holdings">'+holdings+'</div>':'')+'</div>';
+      let head='';
+      if(account!==singleDepot){
+        const accountView=aggregateValuePresentation(positions,positions.reduce((n,p)=>n+valueEUR(p),0),money);
+        head='<div class="provider-account-head"><div><strong>'+esc(account.name)+'</strong><small>'+positionCount(positions.length)+'</small>'+cashTermsAccountHint(account,esc)+'</div>'+
+          '<span class="aggregate-account-value"><strong>'+esc(accountView.value)+'</strong></span><button class="link-button" type="button" data-action="view-account" data-id="'+esc(account.id)+'" aria-label="Positionen von '+esc(account.name)+' anzeigen">Positionen →</button></div>'+
+          (accountView.note?'<p class="aggregate-account-note">'+esc(accountView.note)+'</p>':'');
+      }
+      return '<div class="provider-account">'+head+'<p class="account-allocation-note">'+esc(allocation.note)+'</p><div class="provider-holdings">'+holdings+'</div></div>';
     }).join('');
+    const emptyRows=empty.map(({account})=>'<div class="provider-empty-account"><div><strong>'+esc(account.name)+'</strong>'+cashTermsAccountHint(account,esc)+'</div><small>Kein Bestand erfasst</small></div>').join('');
     const open=expanded.has(provider.id)?' open':'';
     return '<details class="provider-accordion" data-provider-id="'+esc(provider.id)+'"'+open+'>'+
       '<summary class="provider-row"><div class="provider-l"><span class="provider-mark">'+esc(provider.name.slice(0,1).toUpperCase())+'</span>'+
-      '<div><div class="provider-name">'+esc(provider.name)+'</div><div class="provider-note">'+accounts.length+(accounts.length===1?' Konto':' Konten')+(accounts.length&&accounts.every(a=>simpleCashHolding(a,positionsByAccount.get(a.id)||[]))?'':' · '+items.length+' Positionen')+'</div></div></div>'+
+      '<div><div class="provider-name">'+esc(provider.name)+'</div><div class="provider-note">'+esc(providerNote)+'</div></div></div>'+
       '<span class="provider-total">'+esc(providerView.value)+'</span><span class="provider-chevron" aria-hidden="true"></span>'+(providerView.note?'<span class="aggregate-provider-note">'+esc(providerView.note)+'</span>':'')+'</summary>'+
-      '<div class="provider-detail">'+(rows||'<p class="small-help">Noch keine Konten angelegt.</p>')+'</div></details>';
+      '<div class="provider-detail">'+((rows+emptyRows)||'<p class="small-help">Noch keine Konten angelegt.</p>')+'</div></details>';
   }).join('');
 }
 
