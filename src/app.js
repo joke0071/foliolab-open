@@ -419,6 +419,7 @@ function summaryButton(attribute,value,label,active){
 }
 function renderAllocationHead(alloc,aggregate){
  const slices=alloc.slices;
+ $('allocationHead').hidden=!slices.length&&!alloc.liabilities;
  $('overviewModes').querySelector('.allocation-units').hidden=!slices.length||aggregate.value===money(0)||aggregate.value===money(-0);
  if($('overviewModes').querySelector('.allocation-units').hidden)allocationUnit='eur';
  for(const button of $('overviewModes').querySelectorAll('[data-allocation-unit]'))button.setAttribute('aria-pressed',String(button.dataset.allocationUnit===allocationUnit));
@@ -437,7 +438,7 @@ function renderPositionHead(scope,review){
  const context=$('mobileContext');
  if(!model.positions.length){
   if(positionActions.parentElement.closest('.position-start-pill'))return;
-  context.innerHTML='<div class="booking-start position-start"><div><small>Positionen</small><strong>Erste Anlage hinzufügen</strong></div><div class="position-start-pill"></div></div>';
+  context.innerHTML='<div class="entry-header position-start"><div><strong class="entry-title">0 Positionen</strong><small class="entry-prompt">Bereit für Anlage, Wallet oder Guthaben</small></div><div class="position-start-pill"></div></div>';
   context.querySelector('.position-start-pill').append(positionActions);
   return;
  }
@@ -512,7 +513,7 @@ function updateConnectionTiles(){
  const sources=[['CoinGecko (ohne Schlüssel verfügbar)',true],['Alpha Vantage',Boolean(s.alphaVantageKey)],['Marketstack',Boolean(s.marketstackKey)],['EODHD',Boolean(s.eodhdWorkerEndpoint&&s.eodhdWorkerAccessToken)]];
  const label=$('headSources'),button=label.parentElement;
  const active=sources.filter(([,on])=>on).length;
- system.dataset.sources=active?'active':'empty';
+ system.dataset.sources=active===sources.length?'complete':'partial';
  label.textContent='Kurse '+active+'/'+sources.length;
  button.title=sources.map(([key,on])=>key+': '+(on?'eingerichtet':'aus')).join(' · ');
  button.setAttribute('aria-label',label.textContent+' · '+button.title);
@@ -531,7 +532,7 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   chip.hidden=!review.groups.length;
   $('dashboardReviewLabel').textContent=review.groups.length+' Position'+(review.groups.length===1?'':'en')+' prüfen';
   chip.setAttribute('aria-label',$('dashboardReviewLabel').textContent+' · Prüfbereich öffnen');
-  const onboarding=$('onboarding');onboarding.classList.toggle('hidden',!!model.providers.length);if(!model.providers.length)onboarding.innerHTML='<strong>Willkommen bei FolioLab</strong><p>Starte mit einem Anbieter und Konto, einer öffentlichen Wallet oder einem vorhandenen Backup.</p><div class="toolbar-buttons"><button class="btn primary" data-action="start-wizard">Anlage hinzufügen</button><button class="btn outline" data-action="start-provider">Anbieter verwalten</button><button class="btn outline" data-action="start-wallet">Wallet verbinden</button><button class="btn outline" data-action="start-import">Backup importieren</button></div>';
+  const onboarding=$('onboarding');onboarding.classList.toggle('hidden',!!model.providers.length);if(!model.providers.length)onboarding.innerHTML='<strong>Willkommen bei FolioLab</strong><p>Erfasse deine erste Anlage oder importiere ein vorhandenes Backup.</p><div class="toolbar-buttons"><button class="btn primary" data-action="start-wizard">+ Erste Anlage</button><button class="btn outline" data-action="start-import">Backup importieren</button></div>';
    const wealth=wealthView();
   const alloc=allocationBreakdown(model,valueEUR,TYPES);
   renderAllocationHead(alloc,aggregate);
@@ -551,7 +552,7 @@ function renderOverviewChart(wealth=wealthView()){
  renderPeriodChange(view,view.samples);
  chart.setAttribute('aria-label',view.label+(allocationUnit==='percent'?' in Prozent':' in Euro'));
  if(!model.positions.length&&!data.length){
-  chart.innerHTML=empty('Sobald deine erste Anlage erfasst ist, entsteht hier automatisch dein Vermögensverlauf.');
+  chart.innerHTML='<p class="empty-note">Sobald deine erste Anlage erfasst ist, entsteht hier automatisch dein Vermögensverlauf.</p>';
  }else if(allocationUnit==='percent'){
   chart.innerHTML=drawRelativeHistory(historyPeriodSummary(model,data,view.basis),'auto',observed);
  }else{
@@ -706,6 +707,8 @@ function renderHistoryCard(model,samples,data,basis){
  const gain=historyPeriodSummary(model,usable,basis);
  const last=usable.at(-1),first=usable[0];
  const hasPeriod=usable.length>=2;
+ const firstRun=!samples.length&&!model.snapshots.length&&!model.positions.length&&!model.bookings.length;
+ $('historyEntry').hidden=!firstRun;
  historyMetric.querySelector('.summary-units').hidden=!last;
  const signed=(value,format)=>value==null?'–':(value>0?'+':'')+format(value);
  const percent=value=>share(value*100);
@@ -842,9 +845,9 @@ function renderHistory(){
  comparisonToggle.closest('label').hidden=!reference||relative;
  $('coverageCapital').hidden=Boolean(reference)||modelHistorySelected;
  $('coverageCapitalNote').hidden=Boolean(model.externalCashFlows?.length);
- $('historyChart').innerHTML=emptyHistory?'<div class="empty"><p>'+
+ $('historyChart').innerHTML=emptyHistory?'<div class="history-empty-content"><p>'+
   (model.positions.length?'Für den Verlauf fehlen historische Kurse oder Bestände.':'Lege zuerst eine Anlage an.')+
-  '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':relative?drawRelativeHistory(gain,historyChartStyle,wealth.basis==='observed'&&!modelHistorySelected):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
+  '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'+ Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':relative?drawRelativeHistory(gain,historyChartStyle,wealth.basis==='observed'&&!modelHistorySelected):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
  comparisonToggle.closest('.history-capital-comparison').hidden=!$('historyChart').querySelector('.chart-plot')||relative||!reference;
  attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
 function renderPositions(){
@@ -1306,7 +1309,6 @@ function renderAccountEvidence(row,account,expanded){
  return '<section class="account-evidence-body"><h3>Datenstand</h3><ul>'+facts.map(text=>'<li>'+esc(text)+'</li>').join('')+'</ul><p class="small-help">Kein vollständiger Bank- oder Walletabgleich bestätigt. Eröffnungsdatum, historische Kurse, Wechselkurse und Anschaffungswerte müssen für den jeweiligen Zeitraum belegt sein. Importherkunft allein belegt keine vollständige Historie. Nicht zugeordnete Ein-/Auszahlungen können externe Geldflüsse sein.</p><div class="settings-actions"><button type="button" class="btn outline" data-action="view-account" data-id="'+esc(account.id)+'">Positionen prüfen</button>'+(row.unmatchedCashMovements?'<button type="button" class="btn outline" data-action="account-transfer-review">Transferzuordnung prüfen</button>':'')+'</div></section>';
 }
 function renderSettings(){
- $('accountSetupIntro').hidden=model.providers.length>0;
  updateConnectionTiles();
  renderHistoricalPriceCSVTools();
  renderMarketSupply();
@@ -1326,7 +1328,7 @@ function renderSettings(){
    '<div class="provider-settings-accounts">'+(children||'<p class="small-help">Noch keine Konten.</p>')+'</div>'+
    '<button type="button" class="btn outline selection-danger provider-delete-action" data-action="delete-provider" data-id="'+esc(p.id)+'">Anbieter löschen</button></details>'+
    '<div class="settings-provider-actions"><button class="row-btn" data-action="edit-provider" data-id="'+esc(p.id)+'" title="Anbieter bearbeiten" aria-label="Anbieter bearbeiten">'+svg('pencil',15)+'</button></div></div>';
- }).join(''):empty('Noch kein Anbieter hinterlegt.');
+ }).join(''):'<p id="accountSetupIntro" class="empty-note">Noch kein Anbieter hinterlegt.</p>';
  renderRefreshFrequency();
  if(document.activeElement!==$('solanaRpc'))$('solanaRpc').value=model.settings.solanaRpc||'';
  const reminder=$('backupReminder');let last=0;
@@ -1406,12 +1408,10 @@ function renderBackupStatus(){
  const latest=Math.max(Date.parse(remote.lastBackupAt)||0,date.getTime()||0);
  const backupDate=latest?new Date(latest).toLocaleDateString('de-AT'):'';
  const changes=backupCounter();
- let label='Sicherung offen · Backup oder Drive einrichten';
- if(remote.connected)label='Datensicherung aktiv · Google Drive verbunden';
- else if(latest)label='Datensicherung aktiv · '+(changes?'Backup vom '+backupDate:'Backup aktuell');
- $('systemHeader').dataset.backup=remote.connected||latest?'saved':'open';
- $('headBackup').textContent=label;
- $('headBackup').parentElement.title=backupDate?'Letzte Sicherung am '+backupDate+(changes?' · Änderungen seit der Sicherung':''):'Noch keine Sicherung erstellt';
+ const secured=Boolean(remote.connected||latest);
+ $('systemHeader').dataset.backup=secured?'saved':'open';
+ $('headBackup').textContent=secured?'Datensicherung aktiv':'Sicherung offen · Backup einrichten';
+ $('headBackup').parentElement.title=[remote.connected?'Google Drive verbunden':'',backupDate?'Letzte Sicherung am '+backupDate:'Noch keine Sicherung erstellt',backupDate&&changes?'Änderungen seit der Sicherung':''].filter(Boolean).join(' · ');
  element.textContent=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
   :'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.';
@@ -3248,7 +3248,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
  };
  if(csvReceipt?.attempt){void undo().then(()=>$('openCSVImport').focus()).catch(error=>notify(error.message,true));return;}
  showDialog('CSV-Import rückgängig machen','BUCHUNGEN','<p class="dialog-intro">Den letzten CSV-Import dieser Sitzung einschließlich seines automatisch erzeugten Stichtags zurücknehmen? Dies ist nur möglich, solange seitdem nichts geändert wurde.</p>',undo);
-});$('addSnapshot').addEventListener('click',()=>openSnapshot());$('startPerformance').addEventListener('click',startPerformanceTracking);$('refreshAll').addEventListener('click',refreshAll);$('closeDialog').addEventListener('click',closeDialog);$('cancelDialog').addEventListener('click',closeDialog);$('editDialog').addEventListener('click',e=>{if(e.target===$('editDialog'))closeDialog();});
+});$('addSnapshot').addEventListener('click',()=>openSnapshot());$('headerAddSnapshot').addEventListener('click',()=>openSnapshot());$('startPerformance').addEventListener('click',startPerformanceTracking);$('refreshAll').addEventListener('click',refreshAll);$('closeDialog').addEventListener('click',closeDialog);$('cancelDialog').addEventListener('click',closeDialog);$('editDialog').addEventListener('click',e=>{if(e.target===$('editDialog'))closeDialog();});
  const markEditorDirty=event=>{
   if(editor&&!editor.readOnly&&!event.target.closest('[data-interest-preview]')&&event.target.matches('input, select, textarea'))editor.dirty=true;
  };
