@@ -86,7 +86,16 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
   contents();dialog.showModal();document.getElementById('headerStatusClose').focus();
  });
  document.getElementById('headerStatusClose').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{const kind=opened;opened='';if(returnFocus){const rect=opener?.getBoundingClientRect(),visible=opener?.isConnected&&opener.checkVisibility()&&rect.top>=0&&rect.bottom<=innerHeight;const target=visible?opener:[...document.querySelectorAll('[data-header-status]')].find(b=>b.dataset.headerStatus===kind&&b.checkVisibility());target?.focus({preventScroll:Boolean(visible)});}});
+ dialog.addEventListener('close',()=>{
+  const kind=opened;opened='';
+  if(!returnFocus)return;
+  const route=kind==='drive'?'moreData':'morePrivacy';
+  const target=[opener,document.querySelector('[data-summary-route="'+route+'"]'),document.querySelector('#mobileNav [data-page=more]')].find(el=>el?.isConnected&&el.checkVisibility());
+  if(!target)return;
+  const rect=target.getBoundingClientRect();
+  if(rect.top<0||rect.bottom>innerHeight)target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  target.focus({preventScroll:true});
+ });
  window.addEventListener('foliolab-drive-status',refresh);
  window.addEventListener('online',refresh);window.addEventListener('offline',refresh);
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void checkStorageCurrent().then(refresh);});
