@@ -63,7 +63,7 @@ function accountMark(name,positions,esc){
   }
  }
  const palette=['stock','fund'].includes(leader)?'etf':leader;
- return '<span class="provider-mark" data-asset-kind="'+palette+'" aria-hidden="true">'+esc(Array.from(name.trim())[0]?.toLocaleUpperCase('de')||'')+'</span>';
+ return '<span class="provider-mark" data-asset-kind="'+palette+'" aria-hidden="true" data-letter="'+esc(Array.from(name.trim())[0]?.toLocaleUpperCase('de')||'')+'"></span>';
 }
 
 export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new Set(),expandedPositions=new Set()) {

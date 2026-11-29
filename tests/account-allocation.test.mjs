@@ -50,7 +50,7 @@ test('The only populated depot shares its provider summary and empty accounts sh
  assert.equal(html.split(money(100)).length-1,1);
  assert.doesNotMatch(html,/provider-account-head|data-action="view-account"|0 Positionen/);
  assert.ok(!html.includes('>'+money(0)+'<'));
- assert.match(html,/provider-empty-cash-card"><span class="simple-cash-label"><strong><span class="provider-mark" data-asset-kind="other" aria-hidden="true">V<\/span>Verrechnungskonto<\/strong><small>EUR<\/small><\/span><small class="provider-empty-cash-status">Kein Bestand erfasst/);
+ assert.match(html,/provider-empty-cash-card"><span class="simple-cash-label"><strong><span class="provider-mark" data-asset-kind="other" aria-hidden="true" data-letter="V"><\/span>Verrechnungskonto<\/strong><small>EUR<\/small><\/span><small class="provider-empty-cash-status">Kein Bestand erfasst/);
  assert.ok(html.indexOf('ETF B')<html.indexOf('Verrechnungskonto'));
  assert.equal(frozenCopy(m),before);
 });
@@ -157,7 +157,7 @@ test('provider monograms follow summed EUR values and subaccounts have their own
  add('Coin',100,{accountId:crypto.id,kind:'crypto'});
  const markup=()=>renderProviderAccounts(m,money,valueEUR,escapeHTML);
  const providerKind=()=>markup().match(/provider-l"><span class="provider-mark" data-asset-kind="([^"]+)"/)[1];
- assert.equal(providerKind(),'etf');assert.match(markup(),/data-asset-kind="crypto" aria-hidden="true">W<\/span>Wallet/);
+ assert.equal(providerKind(),'etf');assert.match(markup(),/data-asset-kind="crypto" aria-hidden="true" data-letter="W"><\/span>Wallet/);
  add('Coin B',40,{accountId:crypto.id,kind:'crypto'});assert.equal(providerKind(),'crypto');
  add('Cash',1,{kind:'cash',quantity:165});assert.equal(providerKind(),'cash');
  m.positions=[];assert.equal(providerKind(),'other');

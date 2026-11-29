@@ -3222,3 +3222,5 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobileHeader[data-section=more]{background:linear-gradient(110deg,#e6efff,#f7faff)}
  #morePage .mobile-status-actions{margin-block:4px 12px}
 }
+
+#providerOverview .provider-mark::before{content:attr(data-letter)}
