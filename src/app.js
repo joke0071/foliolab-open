@@ -180,13 +180,6 @@ function sectionHash(destination){
 const phoneLayout=matchMedia('(max-width:720px)');
 const historyMetric=$('historyValueMetric');
 const marketHeader=createMarketHeader();
-function placeSectionHeader(){
- const header=$('mobileHeader');
- const focus=header.contains(document.activeElement)?document.activeElement:null;
- const next=phoneLayout.matches?$('mobileNav'):$('sectionNav');
- next.before(header);
- focus?.focus({preventScroll:true});
-}
 const bookingActions=$('openCSVImport').parentElement;
 const bookingActionsHome=bookingActions.parentElement;
 const positionActions=$('addWizard').parentElement;
@@ -231,8 +224,6 @@ $('summaryMonth').addEventListener('change',event=>{
  bookingLimit=100;
  renderBookings();
 });
-placeSectionHeader();
-phoneLayout.addEventListener('change',placeSectionHeader);
 function showRoute({focus=false}={}){
  const compact=mobileMenuPinned();
  if(page!=='dashboard')marketHeader.leave();

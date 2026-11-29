@@ -65,7 +65,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    if(width<=720)continue;
    for(const tab of ['dashboard','history','positions','bookings','more']){
     await go(tab);await fits(tab+' at '+width);
-    assert.ok(await p.locator('#mainContent>#mobileHeader').isVisible());
+    assert.ok(await p.locator('.workspace>#mobileHeader').isVisible());
     assert.equal(await p.locator('.sidebar-footer [data-header-status]:visible').count(),2);
     const header=await p.locator('#mobileHeader').boundingBox(),nav=await p.locator('#sectionNav').boundingBox();
     if(nav){

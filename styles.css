@@ -3349,8 +3349,12 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 
 /* Sidebar and phone navigation use the same summary and the same controls. */
 @media(min-width:721px){
- #mainContent>#mobileHeader{
-  display:block;position:static;width:100%;min-width:0;margin:0 0 12px;
+ .workspace{--content-gutter:42px;--content-top:38px;--content-max:1390px}
+ .workspace>.content{padding-block-start:0;padding-inline:var(--content-gutter);max-width:var(--content-max)}
+ .workspace>#mobileHeader{
+  display:block;position:static;min-width:0;
+  width:min(calc(100% - 2 * var(--content-gutter)),calc(var(--content-max) - 2 * var(--content-gutter)));
+  margin:var(--content-top) auto 12px;
   padding:16px 20px;border:1px solid color-mix(in srgb,var(--primary) 12%,var(--canvas));
   border-radius:16px;background:linear-gradient(112deg,color-mix(in srgb,var(--tonal) 68%,var(--canvas)),color-mix(in srgb,var(--tonal) 20%,var(--canvas)) 76%,var(--canvas))
  }
@@ -3374,7 +3378,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobileHeader:not([data-section=history]) #historyValueMetric,
  #mobileHeader:not(:is([data-section=positions],[data-section=bookings])) #mobileContext,
  #mobileHeader[data-section=more] #mobilePortfolioHead,.overview-market #mobilePortfolioHead .dashboard-metrics,
- .portfolio-unavailable #mainContent>#mobileHeader:not([data-section=more]){display:none}
+ .portfolio-unavailable .workspace>#mobileHeader:not([data-section=more]){display:none}
  #mobileHeader #historyValueMetric,#mobileHeader #moreHeaderSummary{margin:0;padding:0}
  #mobileHeader #mobileContext{min-width:0}
  #mobileContext .summary-chips{flex-wrap:wrap}
@@ -3434,3 +3438,5 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #positionOverview #positionFilterPanel>summary{font-size:.8125rem;gap:2px}
 }
 @media(forced-colors:active){.system-bar i,.system-legend i{border:1px solid CanvasText}}
+
+@media(min-width:721px) and (max-width:1140px){.workspace{--content-gutter:26px;--content-top:32px}}
