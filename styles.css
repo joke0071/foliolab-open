@@ -2752,7 +2752,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobilePortfolioHead #dashboardChange{margin:0;font-size:.9375rem}
  #mobilePortfolioHead .dashboard-change .small-help{flex-basis:100%;margin:0}
  #mobilePortfolioHead .small-help:empty{display:none}
- #mobilePortfolioHead #dashboardReview{width:fit-content;max-width:100%;margin-top:10px;border-radius:14px;background:var(--surface);color:var(--on-tonal)}
  #mobileContext{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 12px;margin:0;line-height:1.45}
  #mobileContext strong{font-size:1.15rem}
  #mobileContext span{font-size:.875rem}
@@ -2797,6 +2796,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .summary-line{justify-content:space-between}
 .summary-line small,#historyGainNote,.summary-label,.summary-classes small{color:var(--muted);font-size:.8125rem}
 .summary-units{display:inline-flex;gap:0;padding:2px;border-radius:12px;background:var(--surface)}
+.dashboard-current .allocation-units{display:none}
 .summary-units button,.summary-chips button,.summary-review{border:0;background:transparent;color:var(--ink);font:inherit;min-height:44px;min-width:44px;padding:4px 8px;border-radius:10px}
 .summary-units button[aria-pressed=true],.summary-chips button[aria-pressed=true]{color:var(--on-tonal);background:var(--tonal);font-weight:700}
 #historyValueMetric:not([hidden]){display:block}
@@ -2821,19 +2821,16 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobilePortfolioHead #dashboardValueLabel,#mobilePortfolioHead #totalHint{flex-basis:100%}
  #mobilePortfolioHead #totalHint{order:1}
  #mobilePortfolioHead #totalValue{max-width:100%}
- #mobilePortfolioHead #dashboardReview{
-  max-width:9em;margin:0 0 0 auto;padding:4px;grid-template-columns:14px minmax(0,1fr);
-  gap:4px;font-size:.78rem;line-height:1.2;background:transparent
- }
- #mobilePortfolioHead #dashboardReview svg{width:14px}
- #mobilePortfolioHead #dashboardReview .dashboard-review-arrow{display:none}
+ #mobilePortfolioHead #dashboardReview{display:none}
+ #mobilePortfolioHead .allocation-units{display:inline-flex;margin-inline-start:auto}
+ #mobilePortfolioHead #totalHint:empty{display:none}
  #mobileHeader .dashboard-change,#dashboardPage .dashboard-allocation{display:none}
  #mobileHeader #historyValueMetric{margin:0}
- #mobileHeader[data-section=dashboard] #allocationHead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center}
- #allocationHead .summary-bar{grid-area:1/1/2/-1;margin:8px 0 2px}
- #allocationHead .summary-classes{grid-area:2/1;grid-template-columns:repeat(auto-fit,minmax(min(64px,100%),1fr));gap:4px}
- #allocationHead .summary-units{grid-area:2/2}
- #allocationHead>small{grid-column:1/-1}
+ #mobileHeader[data-section=dashboard] #allocationHead{display:grid;gap:4px}
+ #allocationHead .summary-bar{margin:6px 0 2px}
+ #allocationHead .summary-classes{display:flex;flex-wrap:wrap;align-items:start;gap:4px 10px}
+ #allocationHead .summary-classes>span{flex:1 0 auto;max-width:100%}
+ #allocationHead .summary-classes b{white-space:nowrap;max-width:100%;overflow-x:auto}
  .summary-bar{display:flex;gap:1px;height:8px;overflow:hidden;border-radius:8px;margin-block:10px 7px}
  .summary-classes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(83px,100%),1fr));align-items:start}
  .summary-classes small,.summary-classes b{display:block}
@@ -2879,7 +2876,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .range-limits,.booking-headline{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .range-limits{flex-wrap:wrap;font-variant-numeric:tabular-nums}
 .booking-headline{margin-block-end:5px}
-.booking-headline div:last-child{text-align:end}
+.booking-headline>div+div{text-align:end}
 .booking-headline :is(small,strong,b){display:block}
 .booking-headline small{font-size:.78rem;color:var(--muted)}
 .booking-headline strong{font-size:1.2rem;font-variant-numeric:tabular-nums}
@@ -2888,7 +2885,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .flow-chips button::before{content:'';display:inline-block;width:.5em;height:.5em;margin-inline-end:.3em;border-radius:50%;background:#087969}
 .flow-chips button[data-flow=withdraw]::before{background:#a35912}
 .booking-headline>div{min-width:0}
-.booking-headline>div:last-child{flex-shrink:0;max-width:42%}
+.booking-headline>div+div{flex-shrink:0;max-width:42%}
 .flow-net{margin-block:6px 0;font-size:.8125rem}
 .flow-net b{margin-inline-start:.3em;font-variant-numeric:tabular-nums}
 #historyValueMetric .summary-line{margin-block-start:5px}
@@ -2901,13 +2898,30 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #bookingPanel.empty-ledger .action-label{min-width:0;overflow-wrap:anywhere;white-space:normal;line-height:1.3}
 }
 
-.activity-types{display:flex;flex-wrap:wrap;gap:4px 12px}
-#mobileContext .activity-types span{font-size:.8125rem;color:var(--ink)}
+.booking-activity{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;border-top:1px solid var(--line);padding-top:5px}
+.booking-activity>div:first-child{display:grid;line-height:1.25}
+.booking-activity small{color:var(--muted);font-size:.78rem}
+.booking-bins{display:flex;align-items:end;gap:clamp(3px,1vw,8px)}
+.booking-bin{display:grid;min-width:1.15em;justify-items:center}
+.booking-bin small{font-size:.7rem;font-variant-numeric:tabular-nums}
+.booking-bin rect{fill:#aa5900}
+.booking-bin circle{fill:var(--muted)}
+#mainContent>#mobileContext:empty{display:none}
+@media(max-width:720px){
+ #mobileHeader[data-section=bookings]:has(#mobileContext:empty){display:none}
+ #bookingPanel.empty-ledger{display:flex;flex-direction:column;gap:8px}
+ #bookingPanel.empty-ledger #bookingList{order:-1}
+ #bookingPanel.empty-ledger .booking-onboarding{padding-bottom:0}
+ #bookingPanel.empty-ledger .panel-head-actions{justify-content:center}
+ #bookingPanel.empty-ledger #bookingListHead:has(:only-child:is(h2)){display:none}
+}
 .latest-booking,.booking-headline strong{overflow-wrap:anywhere}
 @media(max-width:720px){
- #mobileHeader:not([data-section=more]){
+ #mobileHeader[data-section=more] .mobile-status-actions>:is(button,span):not([hidden]){background:color-mix(in srgb,var(--canvas) 55%,transparent);border-color:color-mix(in srgb,var(--on-tonal) 15%,transparent)}
+ #mobileHeader[data-section]{
   background:linear-gradient(110deg,color-mix(in srgb,var(--tonal) 65%,var(--canvas)),color-mix(in srgb,var(--tonal) 22%,var(--canvas)) 58%,var(--canvas))
  }
+ #mobileHeader[data-section=more]{background:linear-gradient(110deg,color-mix(in srgb,#83aaf5 34%,var(--canvas)),color-mix(in srgb,#c2b7ea 17%,var(--canvas)) 55%,var(--canvas))}
  .summary-units button[aria-pressed=true],.summary-chips button[aria-pressed=true]{
   background:linear-gradient(110deg,var(--tonal),color-mix(in srgb,var(--tonal) 58%,var(--canvas)))
  }
@@ -2915,19 +2929,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 @media(forced-colors:active){
  .range-track,.flow-bar{outline:1px solid CanvasText}
  .range-track i,.flow-bar i{background:Highlight;forced-color-adjust:none}
-}
-
-/* The overview gain uses the same observed cash-flow basis as history. */
-#dashboardGainMetric{display:none}
-@media(max-width:720px){
- #mobileHeader[data-section=dashboard] #dashboardGainMetric{display:block;margin-top:6px;min-width:0}
- #dashboardGainMetric .summary-line{flex-wrap:wrap;gap:2px 8px}
- #dashboardGainMetric .summary-units{margin-inline-start:auto}
- #dashboardGainMetric .dashboard-metric-label{min-width:0;overflow-wrap:anywhere}
- #dashboardGainValue{font-size:1rem;overflow-wrap:anywhere}
- #dashboardGainValue[data-direction=up]{color:var(--success,#15704d)}
- #dashboardGainValue[data-direction=down]{color:var(--danger)}
- #dashboardGainNote{margin:2px 0 0;font-size:.75rem;overflow-wrap:anywhere}
 }
 
 .history-summary-values>div{min-width:0}
