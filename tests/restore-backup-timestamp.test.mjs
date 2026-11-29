@@ -11,7 +11,7 @@ const begin=app.indexOf('      async restoreData(data,configuration=null){'),end
 function data(){const m=blankModel();m.settings.autoRefresh='off';m.providers.push(createProvider({id:'p',name:'Synthetic'}));m.accounts.push(createAccount({id:'a',providerId:'p',name:'Synthetic cash'},m));m.positions.push(createPosition({id:'cash',providerId:'p',accountId:'a',kind:'cash',name:'Cash',quantity:123.45,price:1},m));return m;}
 function setup({existing=false,previous=null,fail=false}={}){
  const model=existing?data():blankModel(),storage=new Map([[counter,'7']]);if(previous)storage.set(marker,previous);
- const label={textContent:''},system={dataset:{storage:'saved'}},link={dataset:{}},legend={},stations=Object.fromEntries(['headLocalStorage','headLocalBackup','headDriveStorage'].map(id=>[id,{dataset:{},setAttribute(){}}])),messages=[];let saves=0,offers=0,revision=2,stored=backup(model,{includeHistory:true});
+ const label={textContent:'',classList:{contains:()=>false}},system={dataset:{storage:'saved'}},link={dataset:{}},legend={},stations=Object.fromEntries(['headLocalStorage','headLocalBackup','headDriveStorage'].map(id=>[id,{dataset:{},setAttribute(){}}])),messages=[];let saves=0,offers=0,revision=2,stored=backup(model,{includeHistory:true});
  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return Date.parse(now);}}
  const ctx=vm.createContext({window:{},model,saving:false,otherTabChangedPortfolio:false,loadFailure:null,recoveryDownloaded:false,Date:Clock,safeImport,defaultSettings,
   localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))},$:id=>id==='systemHeader'?system:id==='headBackup'?legend:id==='systemBackupStrip'?link:(stations[id]||label),
@@ -36,6 +36,17 @@ test('A rejected restore does not mark an uncreated backup or reset unsaved chan
 });
 test('Actual backup creation keeps the existing timestamp and counter behavior',()=>{
  const h=setup({previous:old});vm.runInContext('backupDone()',h.ctx);assert.equal(h.storage.get(marker),now);assert.equal(h.storage.get(counter),'0');assert.equal(h.legend.textContent,'✓ Gesichert');assert.equal(h.stations.headLocalBackup.dataset.state,'ok');assert.match(h.label.textContent,/Zuletzt für einen Download erstellt/);
+});
+test('Refreshing backup indicators leaves an active restore message in place',()=>{
+ const h=setup();
+ h.label.textContent='Sicherung wird wiederhergestellt …';
+ h.label.classList.contains=name=>name==='lab-loading';
+ vm.runInContext("renderBackupStatus('saved')",h.ctx);
+ assert.equal(h.label.textContent,'Sicherung wird wiederhergestellt …');
+ h.label.classList.contains=()=>false;
+ vm.runInContext("renderBackupStatus('saved',{summaryOnly:true})",h.ctx);
+ assert.equal(h.label.textContent,'Sicherung wird wiederhergestellt …');
+ assert.equal(h.stations.headLocalBackup.dataset.state,'open');
 });
 test('Drive restore help scopes the rollback offer to existing local data',async()=>{
  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');assert.match(html,/Wenn auf diesem Gerät bereits Daten vorhanden sind, wird vor der Wiederherstellung eine lokale Rückfallsicherung angeboten\./);assert.doesNotMatch(html,/>Vor dem Wiederherstellen wird eine lokale Rückfallsicherung angeboten\.</);
