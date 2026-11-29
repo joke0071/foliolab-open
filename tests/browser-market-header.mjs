@@ -8,6 +8,7 @@ const context=await legacyContext(browser,{viewport:{width:390,height:820},hasTo
 const page=await context.newPage();let requests=0;
 const base=process.env.UI_BASE||'http://127.0.0.1:4173';
 const market=page.locator('[data-overview-mode=market]'),depot=page.locator('[data-overview-mode=depot]');
+const wordmark=page.locator('.overview-wordmark');
 const cells=page.locator('.market-cell'),sheet=page.locator('#marketSheet');
 const now=Date.now(),at=new Date(now).toISOString();
 let failBtc=false;
@@ -28,7 +29,10 @@ try{
  await page.locator('[data-allocation-unit=percent]').tap();assert.equal(requests,0);
  for(const width of [320,390,430]){
   await page.setViewportSize({width,height:820});
-  await market.tap();await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
+  assert.ok(await wordmark.isVisible());
+  const logoBox=await wordmark.boundingBox(),switchBox=await depot.boundingBox();
+  assert.ok(logoBox.x+logoBox.width<=switchBox.x && logoBox.y>=switchBox.y && logoBox.y+logoBox.height<=switchBox.y+switchBox.height);
+  await market.tap();assert.equal(await wordmark.isVisible(),false);await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
   assert.equal(await cells.count(),7);assert.equal(await page.locator('.allocation-units').isVisible(),false);
   const dimensions=await cells.evaluateAll(nodes=>nodes.map(el=>{
    const r=el.getBoundingClientRect(),n=el.querySelector('b');
@@ -70,6 +74,12 @@ try{
  assert.equal(await cells.nth(5).locator('b').textContent(),'104,3k');assert.equal(requests,2);
  await context.setOffline(true);await depot.tap();await market.tap();
  assert.equal(await cells.nth(5).locator('b').textContent(),'104,3k');assert.match(await page.locator('#marketStatus').innerText(),/Offline/);assert.equal(requests,2);
- await page.locator('#mobileNav [data-page=history]').tap();assert.equal(await market.isVisible(),false);
+ for(const tab of ['history','positions','bookings','more']){
+  await page.locator('#mobileNav [data-page='+tab+']').tap();
+  assert.equal(await market.isVisible(),false);
+  assert.equal(await wordmark.isVisible(),false);
+ }
+ await page.locator('#mobileNav [data-page=dashboard]').tap();
+ assert.ok(await wordmark.isVisible());
  console.log('Market header 320/390/430 · seven targets, no clipping, units, detail touch, no cold requests, IndexedDB and partial/offline fallback PASS');
 }finally{await browser.close();}

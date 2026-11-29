@@ -3111,6 +3111,23 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 /* The width budget at 320px is seven 44px touch targets plus two 6px margins. */
 #overviewModes{min-width:0;color:var(--ink);--market-blue:#2d5f9c}
 .overview-mode-row,.market-footer{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.overview-wordmark{
+ color:#174782;
+ font-size:1.125rem;
+ font-weight:650;
+ line-height:1.15;
+ letter-spacing:-.035em;
+}
+@supports (background-clip:text){
+ @media (forced-colors:none){
+  .overview-wordmark{
+   background:linear-gradient(100deg,#174782 15%,#126199 55%,#007b90);
+   background-clip:text;
+   color:transparent;
+  }
+ }
+}
+.overview-market .overview-wordmark{display:none}
 #overviewMode{margin-inline-start:auto}
 #overviewMode button{font-size:.8125rem}
 #marketHeading{font-size:1rem}
