@@ -158,10 +158,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     assert.ok(await layout.locator('#providerOverview>.provider-accordion').first().evaluate(root=>{const row=root.querySelector(':scope>.provider-row'),name=row.querySelector('.provider-l>div');return name.getBoundingClientRect().width>=row.getBoundingClientRect().width*.55;}),'narrow provider name retains readable width beside the separate value row');
     assert.equal(await layout.locator('.provider-note').innerText(),'Synthetic long securities account name · 2 Positionen');
     assert.equal(await layout.locator('.provider-account-head').count(),0,'the only populated depot uses the provider summary');
-    const emptyAccount=layout.locator('.provider-detail .provider-empty-account:last-child');
+    const emptyAccount=layout.locator('.provider-detail .provider-empty-cash-card');
     assert.equal(await emptyAccount.locator('strong').innerText(),'Verrechnungskonto');
-    assert.equal(await emptyAccount.locator('small').innerText(),'Kein Bestand erfasst');
-    assert.equal(await emptyAccount.locator('button').count(),0);
+    assert.deepEqual(await emptyAccount.locator('small').allTextContents(),['EUR','Kein Bestand erfasst']);
+    assert.equal(await emptyAccount.locator('button,a,summary').count(),0);
+    assert.ok(await emptyAccount.evaluate(card=>{
+     const style=getComputedStyle(card);
+     const bounds=card.getBoundingClientRect();
+     return style.backgroundColor!=='rgba(0, 0, 0, 0)'&&parseFloat(style.borderRadius)>0&&bounds.height>=44&&bounds.right<=innerWidth;
+    }),'empty settlement account uses a contained card surface');
    }
    await scan(layout);await layout.screenshot({path:`artifacts/gates/navigation-installation/${engine}-${width}.png`});assert.deepEqual(await record(layout),stored,'disclosures/layout preserve exact portfolio record');
   }

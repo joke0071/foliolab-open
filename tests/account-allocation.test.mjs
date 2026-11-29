@@ -50,19 +50,19 @@ test('The only populated depot shares its provider summary and empty accounts sh
  assert.equal(html.split(money(100)).length-1,1);
  assert.doesNotMatch(html,/provider-account-head|data-action="view-account"|0 Positionen/);
  assert.ok(!html.includes(money(0)));
- assert.match(html,/provider-empty-account"><div><strong>Verrechnungskonto<\/strong><\/div><small>Kein Bestand erfasst/);
+ assert.match(html,/provider-empty-cash-card"><span class="simple-cash-label"><strong>Verrechnungskonto<\/strong><small>EUR<\/small><\/span><small class="provider-empty-cash-status">Kein Bestand erfasst/);
  assert.ok(html.indexOf('ETF B')<html.indexOf('Verrechnungskonto'));
  assert.equal(frozenCopy(m),before);
 });
-test('A second populated account keeps its own balance and position navigation',()=>{
+test('A populated settlement account shows its own recorded zero as a cash account card',()=>{
  const {m,provider,add}=fixture();add('ETF',100);
  const cash=createAccount({name:'Verrechnungskonto',type:'checking',providerId:provider.id},m);m.accounts.push(cash);
  add('Guthaben',0,{accountId:cash.id,kind:'cash',quantity:0,price:1});
  const html=renderProviderAccounts(m,money,valueEUR,escapeHTML);
  assert.match(html,/2 Konten · 2 Positionen/);
- assert.equal((html.match(/data-action="view-account"/g)||[]).length,2);
- assert.match(html,/Verrechnungskonto<\/strong><small>1 Position<\/small>/);
- assert.ok(html.includes('aggregate-account-value"><strong>'+money(0)+'</strong>'));
+ assert.equal((html.match(/data-action="view-account"/g)||[]).length,1,'the separate depot remains navigable');
+ assert.match(html,/simple-cash-account[^>]*>[\s\S]*Verrechnungskonto<\/strong><small>EUR<\/small>/);
+ assert.ok(html.includes('provider-holding-right"><strong>'+money(0)+'</strong>'));
  assert.doesNotMatch(html,/Kein Bestand erfasst/);
 });
 test('One populated wallet, exchange or legacy crypto account shares its provider summary',()=>{
