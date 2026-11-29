@@ -27,7 +27,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const badge=id=>page.locator(`.system-source-status a[data-summary-route="${id}"]`);
   const badges=page.locator('.system-source-status a');
   const header=page.locator('#mobileHeader');
-  const go=tab=>page.locator(`[data-page=${tab}]:visible`).tap();
+  const go=async tab=>{
+   await page.locator(`[data-page=${tab}]:visible`).tap();
+   await page.locator(`#mobileHeader[data-section=${tab}]`).waitFor({state:'visible'});
+  };
   const more=()=>go('more');
   const statusLinks=[
    ['#systemAccountCount','moreAccounts','moreAccounts'],
