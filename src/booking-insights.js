@@ -67,5 +67,5 @@ export function bookedAnnualOverview(model,{year='',accountId=''}={}){
  const years=[...new Set(records.map(r=>r.year))].sort().reverse(),filtered=records.filter(r=>(!year||r.year===String(year))&&(!accountId||(accountId==='__unknown'?r.accountId===null:r.accountId===accountId))).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
  const sums={dividend:0n,interest:0n,fee:0n,tax:0n};let unavailable=0;
  for(const r of filtered){if(r.amountExactEUR===null)unavailable++;else sums[r.kind]+=units(r.amountExactEUR);}
- return {years,records:filtered,unavailable,totals:Object.fromEntries(Object.entries(sums).map(([k,n])=>[k,exact(n)])),netExactEUR:exact(sums.dividend+sums.interest-sums.fee-sums.tax)};
+ return {years,allRecords:records,records:filtered,unavailable,totals:Object.fromEntries(Object.entries(sums).map(([k,n])=>[k,exact(n)])),netExactEUR:exact(sums.dividend+sums.interest-sums.fee-sums.tax)};
 }

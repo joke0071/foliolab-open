@@ -62,10 +62,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       }
      }
      if(page==='bookings'){
-      const book=await p.locator('.booking-start-actions').isVisible();
-      await geometry(book?'.booking-start-actions .responsive-action':'#bookingsPage .panel-actions .responsive-action');
+      const book=await p.locator('.booking-header-actions').isVisible();
+      await geometry(book?'.booking-header-actions .responsive-action':'#bookingsPage .panel-actions .responsive-action');
       if(book){
-       assert.ok(await p.locator('.booking-start').isVisible());
+       assert.ok(await p.locator('.booking-summary').isVisible());
        assert.equal(await p.locator('#openCSVImport').count(),1);
       }
      }

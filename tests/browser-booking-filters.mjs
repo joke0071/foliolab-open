@@ -22,15 +22,11 @@ const expectMatchingLists=async(filled=false)=>{
  if(filled){
   assert.equal(await page.locator('#summaryMonth').inputValue(),'');
   assert.equal(await page.locator('#mobileHeader select').count(),0);
-  assert.equal(await page.locator('.booking-scope').innerText(),'Alle Buchungen · 2 Einträge');
-  assert.match(await page.locator('.trade-title').innerText(),/Netto investiert.*2026/);
-  assert.match(await page.locator('.trade-title strong').innerText(),/6,00/);
-  assert.match(await page.locator('.monthly-net svg').getAttribute('aria-label'),/Sep 2026 .*4,00/);
+  assert.equal(await page.locator('.booking-scope').innerText(),'2 Buchungen · Alle');
+  assert.match(await page.locator('[data-booking-net=invested]').innerText(),/6,00/);
   await page.locator('#summaryMonth').selectOption('2026-10');
-  assert.equal(await page.locator('.monthly-net').count(),0);
-  assert.equal(await page.locator('.booking-scope').innerText(),'Oktober 2026 · 1 Buchung');
-  assert.match(await page.locator('.booking-distribution').getAttribute('aria-label'),/15.10.2026–21.10.2026 · 1 Buchung/);
-  assert.match(await page.locator('.trade-title strong').innerText(),/10,00/);
+  assert.equal(await page.locator('.booking-scope').innerText(),'1 Buchung · Okt. 2026');
+  assert.match(await page.locator('[data-booking-net=invested]').innerText(),/10,00/);
   await page.locator('#summaryMonth').selectOption('');
  }
  assert.equal(await page.locator('#bookingList .list-frame').count(),filled?2:0);
@@ -43,8 +39,8 @@ try{
  await page.clock.setFixedTime(new Date('2026-10-21T12:00:00Z'));
  await page.goto('http://127.0.0.1:4173/');
  await expectMatchingLists();
- assert.equal(await page.locator('.booking-start-actions #addBooking').count(),1);
- assert.equal(await page.locator('.booking-start-actions #openCSVImport').count(),1);
+ assert.equal(await page.locator('.booking-header-actions #addBooking').count(),1);
+ assert.equal(await page.locator('.booking-header-actions #openCSVImport').count(),1);
  assert.equal(await page.locator('#bookingsPage #openCSVImport').count(),0);
  assert.equal(await page.locator('#mobileHeader').isVisible(),true);
  await page.evaluate(async()=>{
@@ -61,15 +57,15 @@ try{
  await page.reload();await expectMatchingLists(true);
  for(const width of [320,390,720,1024]){
   await page.setViewportSize({width,height:850});
-  await page.locator('.monthly-net').waitFor({state:'visible'});
-  assert.ok(await page.locator('.trade-summary').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.locator('.booking-metrics').waitFor({state:'visible'});
+  assert.ok(await page.locator('.booking-summary').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
  }
  await page.setViewportSize({width:390,height:850});
  await page.clock.setFixedTime(new Date('2026-11-01T12:00:00Z'));
  await page.reload();
  await page.locator('#mobileNav [data-page="bookings"]').click();
  await page.locator('#summaryMonth').selectOption('');
- assert.match(await page.locator('.trade-summary').innerText(),/Netto je Monat/);
+ assert.match(await page.locator('.booking-metrics').innerText(),/Netto-Erträge/);
  assert.equal(await page.locator('#bookingList .history-row').count(),2);
  await page.locator('#bookingFilterType').selectOption('buy');
  assert.equal(await page.locator('#bookingList .history-row').count(),1);
@@ -78,8 +74,8 @@ try{
  assert.match(await page.locator('#bookingList').innerText(),/Brokerausführung/);
  await page.locator('#bookingSearch').fill('nomatch');
  assert.match(await page.locator('#bookingList').innerText(),/Keine Buchungen/);
- assert.equal(await page.locator('.booking-scope').innerText(),'Alle Buchungen · 0 Einträge');
- assert.equal(await page.locator('.booking-bins rect').count(),0);
+ assert.equal(await page.locator('.booking-scope').innerText(),'0 Buchungen · Alle');
+ assert.deepEqual(await page.locator('.booking-metrics dd').allInnerTexts(),['0,00 €','0,00 €']);
  await page.locator('#bookingFilterType').selectOption('');
  await page.locator('#bookingSearch').fill('');
  assert.equal(await page.locator('#bookingList .history-row').count(),2);

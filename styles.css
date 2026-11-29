@@ -2866,8 +2866,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mainContent:has(#positionsPage.active){padding-block-start:8px}
  .summary-chips{overflow-x:auto;gap:5px}
  .summary-chips button{background:var(--surface);font-size:.8125rem;font-weight:560;flex:1 0 auto}
- .flow-chips button{flex:1 1 50%;min-width:0}
- .flow-chips b{white-space:nowrap}
  .summary-review{font-size:.8125rem;color:var(--on-tonal)}
  #mobileHeader[data-section=more] .mobile-status-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:0}
  #mobileHeader[data-section=more] .mobile-status-actions>:is(button,span):not([hidden]){position:relative;display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;width:100%;min-height:44px;height:auto;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font-family:inherit;font-size:.79rem;font-weight:600;line-height:1.15}
@@ -2896,21 +2894,8 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .range-track,.flow-bar{height:4px;border-radius:4px}
 .range-track{position:relative;margin:5px 4px;background:var(--line)}
 .range-track i{position:absolute;top:50%;height:8px;width:8px;border-radius:50%;background:#006b65;transform:translate(-50%,-50%)}
-.range-limits,.booking-headline{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.range-limits{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .range-limits{flex-wrap:wrap;font-variant-numeric:tabular-nums}
-.booking-headline{margin-block-end:5px}
-.booking-headline>div+div{text-align:end}
-.booking-headline :is(small,strong,b){display:block}
-.booking-headline small{font-size:.78rem;color:var(--muted)}
-.booking-headline strong{font-size:1.2rem;font-variant-numeric:tabular-nums}
-.flow-bar{overflow:hidden;margin:3px 0 6px;background:#a35912}
-.flow-bar i{display:block;height:100%;background:#087969}
-.flow-chips button::before{content:'';display:inline-block;width:.5em;height:.5em;margin-inline-end:.3em;border-radius:50%;background:#087969}
-.flow-chips button[data-flow=withdraw]::before{background:#a35912}
-.booking-headline>div{min-width:0}
-.booking-headline>div+div{flex-shrink:0;max-width:42%}
-.flow-net{margin-block:6px 0;font-size:.8125rem}
-.flow-net b{margin-inline-start:.3em;font-variant-numeric:tabular-nums}
 #historyValueMetric .summary-line{margin-block-start:5px}
 #bookingsPage .field[hidden]{display:none}
 @media(max-width:720px){
@@ -2921,16 +2906,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #bookingPanel.empty-ledger .action-label{min-width:0;overflow-wrap:anywhere;white-space:normal;line-height:1.3}
 }
 
-.booking-activity{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;border-top:1px solid var(--line);padding-top:6px}
-.booking-scope{font-size:.85rem;line-height:1.35;color:var(--ink)}
-.booking-scope b,.booking-axis{font-variant-numeric:tabular-nums}
-.booking-distribution{width:10rem;max-width:100%}
-.booking-bins{display:flex;align-items:end;justify-content:space-around;border-bottom:1px solid var(--line);min-height:4px}
-.booking-bin{display:flex;justify-content:center;flex:1}
-.booking-axis{display:flex;justify-content:space-between;gap:8px;margin-top:2px;color:var(--muted)}
-#mobileContext .booking-axis span{font-size:.68rem}
-.booking-bin rect{fill:#aa5900}
-.booking-bin circle{fill:var(--muted)}
 #mainContent>#mobileContext:empty{display:none}
 @media(max-width:720px){
  #mobileHeader[data-section=bookings]:has(#mobileContext:empty){display:none}
@@ -2940,7 +2915,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #bookingPanel.empty-ledger .panel-head-actions{justify-content:center}
  #bookingPanel.empty-ledger #bookingListHead:has(:only-child:is(h2)){display:none}
 }
-.latest-booking,.booking-headline strong{overflow-wrap:anywhere}
 @media(max-width:720px){
  #mobileHeader[data-section=more] .mobile-status-actions>:is(button,span):not([hidden]){background:color-mix(in srgb,var(--canvas) 55%,transparent);border-color:color-mix(in srgb,var(--on-tonal) 15%,transparent)}
  #mobileHeader[data-section]{
@@ -2952,8 +2926,8 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  }
 }
 @media(forced-colors:active){
- .range-track,.flow-bar{outline:1px solid CanvasText}
- .range-track i,.flow-bar i{background:Highlight;forced-color-adjust:none}
+ .range-track{outline:1px solid CanvasText}
+ .range-track i{background:Highlight;forced-color-adjust:none}
 }
 
 .history-summary-values>div{min-width:0}
@@ -3048,66 +3022,44 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .reference-note[open]{display:block;flex:1 1 100%;min-width:0}
 .reference-note p{margin:0 0 4px;overflow-wrap:anywhere}
 
-/* The empty journal reuses the list's CSV and manual actions. */
+/* Both journal states share one header and the original booking actions. */
 .booking-short-label{display:none}
-.booking-start,.trade-summary{color:var(--ink);line-height:1.25}
-#mobileHeader[data-section=bookings]:has(.booking-start){padding-block:22px}
-.booking-start{
- display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
- column-gap:16px;row-gap:16px
+#mobileHeader[data-section=bookings]:has(.booking-summary){
+ padding-block:13px;min-height:116px;align-content:center;
+ background:radial-gradient(circle 130px at 99% 26%,rgb(224 145 55 / 7%),transparent 98%),
+  radial-gradient(circle 105px at 85% 100%,rgb(217 125 52 / 6%),transparent 98%),
+  linear-gradient(155deg,#fff5e7,#fffaf4 56%,#fff)
 }
-.booking-start-copy{min-width:0}
-.booking-receipts{display:block;width:86px;height:64px;pointer-events:none}
-.booking-start-actions{grid-column:1/-1;justify-self:start;max-width:100%}
-.booking-start strong,.trade-title strong{display:block;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.booking-start strong{font-size:1.22rem;line-height:1.2}
-.trade-summary small{display:block;color:var(--muted);font-size:.78rem}
-@media(max-width:720px){
- #mobileHeader[data-section=bookings]:has(.booking-start){padding-block-start:calc(22px + env(safe-area-inset-top))}
-}
-@media(min-width:768px){
- .booking-start{grid-template-columns:minmax(0,1fr) auto auto;column-gap:clamp(24px,3vw,48px)}
- .booking-start-actions{grid-column:auto;justify-self:end}
-}
-#mobileContext .booking-start-actions .action-group{
+.booking-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 10px;align-items:center;width:100%;color:var(--ink)}
+.booking-summary-copy{min-width:0}
+.booking-scope{display:block;font-size:1.15rem;font-weight:700;line-height:1.2;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.booking-prompt{display:block;color:var(--muted);font-size:.8125rem;line-height:1.35;margin-top:4px}
+.booking-header-actions{justify-self:end}
+.booking-metrics{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0}
+.booking-metrics>div+div{padding-inline-start:12px;border-inline-start:1px solid var(--line)}
+.booking-metrics dt{color:var(--muted);font-size:.78rem}
+.booking-metrics dd{margin:1px 0 0;font-size:clamp(1rem,3vw,1.25rem);font-weight:650;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.booking-summary [hidden]{display:none}
+#mobileContext .booking-header-actions .action-group{
  display:inline-flex;align-items:center;flex-wrap:nowrap;gap:2px;width:auto;
- margin:0;padding:3px;border-radius:999px;background:rgb(138 81 35 / 9%)
+ margin:0;padding:3px;border-radius:999px;background:rgb(201 130 53 / 9%)
 }
-#mobileContext .booking-start-actions .btn{
+#mobileContext .booking-header-actions .btn{
  display:inline-flex;align-items:center;justify-content:center;gap:4px;
  flex:none;width:auto;height:auto;min-height:44px;min-width:44px;margin:0;
  padding:4px clamp(6px,1.5vw,12px);border:0;border-radius:999px;box-shadow:none;
  color:#68401e;background:transparent;font-size:.8125rem;line-height:1.15
 }
-#mobileContext .booking-start-actions .primary{
- color:#fff;background:linear-gradient(108deg,#935b1b,#a14c38)
+#mobileContext .booking-header-actions .primary{
+ color:#fff;background:linear-gradient(108deg,#a65410,#af4e30)
 }
-#mobileContext .booking-start-actions .action-icon{color:inherit;display:inline-flex;width:16px;height:16px;flex:none}
-#mobileContext .booking-start-actions .action-svg{width:100%;height:100%;stroke-width:1.5}
-#mobileContext .booking-start-actions .action-svg path{vector-effect:non-scaling-stroke}
-#mobileContext .booking-start-actions .action-label{display:none}
-#mobileContext .booking-start-actions .booking-short-label{color:inherit;display:inline;font-size:inherit;white-space:nowrap;font-weight:600}
-#mobileContext .booking-start-actions button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
-.trade-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 14px}
-.trade-title strong{font-size:clamp(1.3rem,5.5vw,1.8rem);letter-spacing:-.035em}
-.trade-title:only-child,.trade-title:not(:has(+.monthly-net)){grid-column:1/-1}
-.monthly-net{text-align:end}
-.monthly-net svg{width:100%;max-width:116px;height:32px;display:block;margin-left:auto;fill:var(--primary,#8c4900)}
-.monthly-net path{stroke:var(--muted);stroke-opacity:.55;stroke-width:.8}
-.monthly-net text{font:9px system-ui}
-.trade-summary .monthly-net small{font-size:.67rem;font-weight:450;line-height:1.4;white-space:nowrap}
-.trade-split{grid-column:1/-1}
-.trade-comparison{border-radius:5px;background:#f3bf81;overflow:hidden;margin:2px 0 5px}
-.trade-comparison svg{display:block;width:100%;height:4px;fill:#975013}
-.trade-legend{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 10px;font-size:.78rem}
-.trade-legend span{min-width:0;overflow-wrap:anywhere}
-.trade-legend span::before{content:'';display:inline-block;width:.57em;height:.57em;border-radius:50%;background:#975013;margin-right:4px}
-.trade-legend .trade-sell::before{background:#f3bf81}
-#mainContent>#mobileContext:has(.booking-start,.trade-summary){padding:10px 16px;border-radius:12px;background:linear-gradient(110deg,#ffecd5,#fff9f1 60%,var(--canvas))}
-@media(forced-colors:active){
- .trade-comparison,.booking-start-actions button.btn{outline:1px solid ButtonText}
- .trade-comparison rect,.monthly-net rect{fill:CanvasText}
-}
+#mobileContext .booking-header-actions .action-icon{color:inherit;display:inline-flex;width:16px;height:16px;flex:none}
+#mobileContext .booking-header-actions .action-svg{width:100%;height:100%;stroke-width:1.5}
+#mobileContext .booking-header-actions .action-svg path{vector-effect:non-scaling-stroke}
+#mobileContext .booking-header-actions .action-label{display:none}
+#mobileContext .booking-header-actions .booking-short-label{color:inherit;display:inline;font-size:inherit;white-space:nowrap;font-weight:600}
+#mobileContext .booking-header-actions button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+@media(forced-colors:active){.booking-header-actions button.btn{outline:1px solid ButtonText}}
 
 #historyValueMetric [hidden]{display:none}
 #historyValueMetric .summary-line{flex-wrap:wrap;gap:4px 8px}
@@ -3317,7 +3269,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobileHeader[data-section=more] .mobile-status-actions .status-caption small{font-weight:600}
  #mobileHeader[data-section=more] .mobile-status-actions .status-caption strong{font-weight:450;font-size:.72rem}
  #mobileHeader[data-section=more] .mobile-status-actions button::after{content:none}
- #mobileHeader[data-section=bookings] .monthly-net rect,#mobileHeader[data-section=bookings] .booking-bin rect{fill:url(#accent-bookings)}
  #mobileHeader[data-section=dashboard] .overview-wordmark{align-self:start;margin-bottom:3px}
 
 }
@@ -3342,7 +3293,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 @media(forced-colors:active){
  .position-count-bar i{border:1px solid CanvasText}
  #mobileHeader[data-section=more] .mobile-status-actions svg{stroke:ButtonText}
- #mobileHeader[data-section=bookings] :is(.monthly-net,.booking-bin) rect{fill:CanvasText}
 }
 
 /* Settings rows share the More palette. The trailing chevron distinguishes
@@ -3439,37 +3389,49 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 @media(max-width:720px){#dashboardPage #dashboardReview{display:none}}
 
 #mobileHeader:not([data-section=more]) #systemHeader{display:none}
+#mobileHeader:is([data-section=dashboard],[data-section=positions]){min-height:120px;align-content:center}
+@media(min-width:721px){
+ #mobileHeader[data-section=positions]{padding-block:8px}
+}
+#mobileHeader[data-section=more]{
+ min-height:120px;align-content:center;padding-block:11px;
+ background:linear-gradient(150deg,#ecf2fa,#f6f8fb 65%,var(--canvas))
+}
 #systemHeader{
- --system-blue:#396da3;--system-green:#188361;--system-neutral:#85909b;
- --system-local:var(--system-neutral);--system-backup:#bb7c14;
+ --system-green:#188361;--system-neutral:#a7b1bd;--system-amber:#b77d21;
+ --system-local:var(--system-neutral);--system-accounts:var(--system-neutral);
+ --system-sources:var(--system-amber);--system-backup:var(--system-amber);
  width:100%;min-width:0;color:var(--ink)
 }
 #systemHeader[data-storage=saved]{--system-local:var(--system-green)}
 #systemHeader:is([data-storage=error],[data-storage=conflict]){--system-local:var(--danger)}
+#systemHeader[data-storage=warning]{--system-local:var(--system-amber)}
+#systemHeader[data-accounts=active]{--system-accounts:var(--system-green)}
+#systemHeader[data-sources=active]{--system-sources:var(--system-green)}
 #systemHeader[data-backup=saved]{--system-backup:var(--system-green)}
 .system-heading,.system-legend{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.system-heading h2{font-size:1.125rem;line-height:1.25;margin:0}
-.system-heading p{margin:2px 0 0;color:var(--muted);font-size:.8125rem}
+.system-heading{min-height:44px}
+.system-heading h2{font-size:1.15rem;line-height:1.2;margin:0}
 #systemHeader #installButtonMobile:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:none;width:auto;height:auto;min-height:44px;margin:0;padding:0 10px;border:0;border-radius:999px;background:transparent;color:var(--on-tonal);font:inherit;font-size:.8125rem;font-weight:600}
 #systemHeader #installButtonMobile svg{width:17px;height:17px}
-.system-bar{display:flex;gap:2px;height:7px;overflow:hidden;border-radius:8px;margin:8px 0 0}
-.system-bar i{flex:1;background:var(--system-blue)}
-.system-bar i:nth-child(2){background:var(--system-local)}
-.system-bar i:last-child,.system-legend a:last-child i{background:var(--system-backup)}
+.system-bar{display:flex;gap:4px;height:6px;margin:2px 0 0}
+.system-bar i{flex:1;min-width:0;border-radius:999px}
+#segmentStorage,.system-legend a:first-child i{background:var(--system-local)}
+#segmentAccounts{background:var(--system-accounts)}
+#segmentSources,.system-legend a:nth-child(2) i{background:var(--system-sources)}
+#segmentBackup,.system-legend a:last-child i{background:var(--system-backup)}
 .system-legend{flex-wrap:wrap;gap:0 6px}
-.system-legend a{display:inline-flex;align-items:center;justify-content:flex-start;gap:4px;min-height:44px;min-width:44px;color:var(--ink);text-decoration:none;font-size:.8125rem;font-weight:550}
+.system-legend a{display:inline-flex;align-items:center;gap:4px;min-height:44px;min-width:44px;color:var(--ink);text-decoration:none;font-size:.8125rem;font-weight:550;font-variant-numeric:tabular-nums}
 .system-legend a:hover{text-decoration:underline}
-.system-legend a i{width:8px;height:8px;flex:none;border-radius:50%;background:var(--system-blue)}
-.system-legend a:nth-child(2) i{background:var(--system-green)}
+.system-legend a i{flex:none;width:8px;height:8px;border-radius:50%}
 @media(min-width:721px){
  .data-status-actions{display:none}
  .system-legend a{flex:1}
- .system-heading h2{font-size:1.25rem}
  .layout:has(#morePage.active) #installButton{display:none}
  #bookingPanel.empty-ledger .booking-filter-tools{display:none}
 }
 @media(max-width:720px){
- #mobileHeader[data-section=more]{padding-block:calc(8px + env(safe-area-inset-top)) 0}
+ #mobileHeader[data-section=more]{padding-block:calc(12px + env(safe-area-inset-top)) 12px}
  .data-status-actions{display:flex;align-items:center;gap:8px;margin:8px 0}
  .data-status-actions .header-status-button{display:inline-flex;gap:6px;align-items:center;width:auto;padding:4px 8px}
  .data-status-actions .status-caption{display:grid;text-align:start}

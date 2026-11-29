@@ -18,11 +18,16 @@
 <div class="layout" inert>
 <aside class="sidebar"><div class="brand-actions"><a class="logo" href="./" data-go="dashboard" aria-label="FolioLab – Zur Übersicht"><img class="brand-flask" src="./icons/flask.svg" alt="" width="32" height="32"><span>FolioLab<span class="logo-dot">.</span></span></a><button type="button" class="brand-install" id="installButton" data-install-action data-install-location="header" aria-label="App installieren" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3M17 2v10m-4-4 4 4 4-4M9 17h4"/></svg></button></div><nav class="nav" id="sidebarNav" aria-label="Hauptmenü"></nav><div class="sidebar-footer"><div class="sidebar-install-hint" id="sidebarInstallHint" hidden><button type="button" class="sidebar-install-action" data-install-action data-install-location="sidebar"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M3 15h6" /><path d="M6 12v6" /></svg><span>FolioLab als App nutzen</span></button><button type="button" class="install-hint-dismiss" id="dismissInstallHint" aria-label="Installationshinweis schließen"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button></div><div class="header-status-actions desktop-status-actions" role="group" aria-label="Speicher und Drive"><button type="button" class="header-status-button" data-header-status="storage" aria-label="Lokaler Speicher wird geprüft" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5V19A9 3 0 0 0 21 19V5" /><path d="M3 12A9 3 0 0 0 21 12" /></svg><span class="header-status-mark" aria-hidden="true"></span></button><button type="button" class="header-status-button" data-header-status="drive" aria-label="Google-Drive-Status wird geprüft" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></svg><span class="header-status-mark" aria-hidden="true"></span></button></div><div class="sidebar-bottom" id="sidebarPortfolioStatus" hidden><div class="local-status" role="status" aria-live="polite" aria-atomic="true"><span id="localPortfolioStatus">Speicher wird geprüft</span></div></div></div></aside>
 <div class="workspace"><header class="mobile-header" id="mobileHeader"><span id="mobilePortfolioStatus" class="visually-hidden" role="status">Speicher wird geprüft</span><section id="systemHeader" aria-labelledby="systemTitle" data-storage="checking" data-backup="open">
- <div class="system-heading"><div><h2 id="systemTitle">System &amp; Daten</h2><p><span id="moreStorageStatus">Speicher wird geprüft</span> · <span id="systemAccountCount">0 Konten</span></p></div><button type="button" class="brand-install" id="installButtonMobile" data-install-action data-install-location="header" aria-label="App installieren" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3M17 2v10m-4-4 4 4 4-4M9 17h4"/></svg><span>Installieren</span></button></div>
- <div class="system-bar" aria-hidden="true"><i title="Konten und Kursquellen"></i><i title="Lokaler Browser-Speicher"></i><i title="Sicherung"></i></div>
+ <div class="system-heading"><h2 id="systemTitle">System &amp; Daten</h2><button type="button" class="brand-install" id="installButtonMobile" data-install-action data-install-location="header" aria-label="App installieren" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3M17 2v10m-4-4 4 4 4-4M9 17h4"/></svg><span>Installieren</span></button></div>
+ <div class="system-bar" role="group" aria-label="Systemstatus">
+  <i id="segmentStorage" role="img" aria-label="Lokaler Speicher wird geprüft"></i>
+  <i id="segmentAccounts" role="img" aria-label="Konten werden geprüft"></i>
+  <i id="segmentSources" role="img" aria-label="Kursquellen werden geprüft"></i>
+  <i id="segmentBackup" role="img" aria-label="Datensicherung wird geprüft"></i>
+ </div>
  <nav class="system-legend" aria-label="Systembereiche">
-  <a href="?page=more#moreAccounts" data-summary-route="moreAccounts"><i aria-hidden="true"></i><span id="headProviderCount">0 Anbieter</span></a>
-  <a href="?page=more#moreSources" data-summary-route="moreSources"><i aria-hidden="true"></i><span id="headSources">Quellen</span></a>
+  <a href="?page=more#moreAccounts" data-summary-route="moreAccounts"><i aria-hidden="true"></i><span><span id="moreStorageStatus">Prüfung läuft</span> · <span id="systemAccountCount">0 Konten</span></span></a>
+  <a href="?page=more#moreSources" data-summary-route="moreSources"><i aria-hidden="true"></i><span id="headSources">Kurse</span></a>
   <a href="?page=more#moreData" data-summary-route="moreData"><i aria-hidden="true"></i><span id="headBackup">Backup offen</span></a>
  </nav>
 </section>
@@ -48,32 +53,17 @@
   <div id="historyCardInfo" popover="auto" role="note" aria-label="Angaben zum Zeitraum"></div>
  </section></div></header>
 <section id="marketSheet" popover="manual" role="dialog" aria-labelledby="marketSheetTitle"><button type="button" id="marketSheetClose" aria-label="Details schließen">×</button><div id="marketSheetContent"></div></section>
-<template id="bookingStartTemplate">
-<div class="booking-start">
-  <div class="booking-start-copy">
-    <strong>Erste Buchung hinzufügen</strong>
+<template id="bookingHeaderTemplate">
+<div class="booking-summary">
+  <div class="booking-summary-copy">
+    <strong class="booking-scope"></strong>
+    <small class="booking-prompt">Bereit für CSV-Import oder Eintrag</small>
   </div>
-  <svg class="booking-receipts" viewBox="0 0 86 64" width="86" height="64" aria-hidden="true" focusable="false">
-    <defs>
-      <linearGradient id="receipt-amber" x2="100%" y2="100%">
-        <stop stop-color="#fff1d9" stop-opacity=".9"/>
-        <stop offset="1" stop-color="#ecc48c" stop-opacity=".75"/>
-      </linearGradient>
-      <linearGradient id="receipt-cream" x2="100%" y2="100%">
-        <stop stop-color="#fffdf9" stop-opacity=".85"/>
-        <stop offset="1" stop-color="#fff0d8" stop-opacity=".98"/>
-      </linearGradient>
-    </defs>
-    <g stroke="#b47332" stroke-opacity=".22" stroke-width="1">
-      <rect x="1" y="1" width="72" height="52" rx="12" fill="url(#receipt-amber)"/>
-      <rect x="13" y="11" width="72" height="52" rx="12" fill="url(#receipt-cream)"/>
-    </g>
-    <circle cx="24" cy="30" r="2.8" fill="#5a876c"/>
-    <circle cx="24" cy="46" r="2.8" fill="#c28932"/>
-    <path d="M33 30h17m-17 16h26" fill="none" stroke="#a27b50" stroke-width="2.5" stroke-linecap="round"/>
-    <text x="59" y="33" fill="#805a33" font-size="10" font-weight="600">+ €</text>
-  </svg>
-  <div class="booking-start-actions"></div>
+  <div class="booking-header-actions"></div>
+  <dl class="booking-metrics" hidden>
+    <div><dt>Netto-Investiert</dt><dd data-booking-net="invested"></dd></div>
+    <div><dt>Netto-Erträge</dt><dd data-booking-net="income"></dd></div>
+  </dl>
 </div>
 </template>
 <nav class="mobile-nav" id="mobileNav" aria-label="Mobiles Menü"></nav>

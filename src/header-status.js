@@ -59,7 +59,9 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
    b.querySelector('.header-status-mark').textContent=p.mark;
   }
   document.getElementById('systemHeader').dataset.storage=storage.state;
-  document.getElementById('moreStorageStatus').textContent=storage.state==='saved'?'Lokal aktiv':statusCaptions.storage[storage.state];
+  const segment=document.getElementById('segmentStorage');
+  segment.title=storage.label;segment.setAttribute('aria-label',storage.label);
+  document.getElementById('moreStorageStatus').textContent=storage.state==='saved'?'Lokal':statusCaptions.storage[storage.state];
   const last=document.getElementById('mobileBackupTime');
   last.hidden=!remote.lastBackupAt;
   last.textContent=remote.lastBackupAt?'Letzte Drive-Sicherung am '+new Date(remote.lastBackupAt).toLocaleString('de-AT',{dateStyle:'short',timeStyle:'short'}):'';

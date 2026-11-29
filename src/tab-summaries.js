@@ -1,6 +1,5 @@
 import {units,exact} from './decimal.js';
 import {performanceIssues} from './performance.js';
-import {validCalendarDate} from './transactions.js';
 
 export function historyCardSamples(samples){
  const dated=samples.filter(s=>{
@@ -100,72 +99,24 @@ export function historyPeriodSummary(model,samples,basis){
   drawdown:peak>0n?Number(exact(end-peak))/Number(exact(peak)):null,startDate:first.date};
 }
 
-export function externalBookingTotals(rows,flows){
- const ledger=new Map((flows||[]).map(f=>[f.id,f]));
- const sums={deposit:0,withdraw:0};
+// Income evidence is shared with the income tab. Each posting counts once,
+// even when several filtered bookings reference the same journal entry.
+export function filteredBookingNet(rows,incomeRecords){
+ const ids=new Set(rows.map(row=>row.id));
+ const journals=new Set(rows.map(row=>row.journalEntryId||row.id));
+ let invested=0n,income=0n;
  for(const row of rows){
-  if(!Object.hasOwn(sums,row.type)||row.transferMatch)continue;
-  const flow=ledger.get(row.id)||ledger.get(row.journalEntryId);
-  const raw=flow?.amountExactEUR??flow?.amountEUR;
-  if(raw==null||raw===''||!Number.isFinite(Number(raw)))sums[row.type]=null;
-  else if(sums[row.type]!==null)sums[row.type]+=Math.abs(Number(raw));
+  if(row.type!=='buy'&&row.type!=='sell')continue;
+  if(row.tradeExactEUR==null){invested=null;break;}
+  const gross=units(row.tradeExactEUR);
+  invested+=row.type==='buy'?gross:-gross;
  }
- return sums;
-}
-
-// The caller supplies exactly the visible filter's matches, before pagination.
-export function bookingActivity(rows,selectedMonth=''){
- const counts=new Map();
- let undated=0;
- for(const row of rows){
-  if(!validCalendarDate(row.date)){undated++;continue;}
-  counts.set(row.date,(counts.get(row.date)||0)+1);
+ for(const record of incomeRecords){
+  const included=record.bookingIds.length?record.bookingIds.some(id=>ids.has(id)):journals.has(record.journalId);
+  if(!included)continue;
+  if(record.amountExactEUR==null){income=null;break;}
+  const amount=units(record.amountExactEUR);
+  income+=record.kind==='fee'||record.kind==='tax'?-amount:amount;
  }
- const dates=[...counts.keys()].sort();
- const first=selectedMonth||dates[0]?.slice(0,7),last=selectedMonth||dates.at(-1)?.slice(0,7);
- const bins=[];
- if(first && first===last){
-  const [year,month]=first.split('-').map(Number);
-  const days=new Date(Date.UTC(year,month,0)).getUTCDate();
-  const iso=day=>first+'-'+String(day).padStart(2,'0');
-  for(let start=1;start<=days;start+=7){
-   const end=Math.min(days,start+6);
-   let count=0;
-   for(let day=start;day<=end;day++)count+=counts.get(iso(day))||0;
-   bins.push({start:iso(start),end:iso(end),count});
-  }
- }else if(first){
-  const serial=month=>Number(month.slice(0,4))*12+Number(month.slice(5,7))-1;
-  const from=serial(first),to=serial(last),step=Math.ceil((to-from+1)/6);
-  for(let start=from;start<=to;start+=step){
-   const end=Math.min(to,start+step-1);
-   const iso=(month,day)=>new Date(Date.UTC(Math.floor(month/12),month%12,day)).toISOString().slice(0,10);
-   bins.push({start:iso(start,1),end:iso(end+1,0),count:0});
-  }
-  for(const [date,count] of counts)bins[Math.floor((serial(date)-from)/step)].count+=count;
- }
- if(undated)bins.push({start:null,end:null,count:undated});
- return {bins,total:rows.length};
-}
-
-// Input is the full filtered history projection, before list pagination.
-export function bookingTradeSummary(rows){
- const months=new Map(),totals={buy:0n,sell:0n},unknown={buy:0,sell:0};
- let count=0;
- for(const row of rows){
-  if(row.removed||row.transferMatch||!Object.hasOwn(totals,row.type))continue;
-  count++;
-  const key=row.date.slice(0,7);
-  const month=months.get(key)||{net:0n,unknown:0};
-  if(row.tradeExactEUR==null){
-   unknown[row.type]++;
-   month.unknown++;
-  }else{
-   const amount=units(row.tradeExactEUR);
-   totals[row.type]+=amount;
-   month.net+=row.type==='buy'?amount:-amount;
-  }
-  months.set(key,month);
- }
- return {count,totals,unknown,months};
+ return {invested,income};
 }

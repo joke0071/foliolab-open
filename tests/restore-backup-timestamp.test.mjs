@@ -11,10 +11,10 @@ const begin=app.indexOf('      async restoreData(data,configuration=null){'),end
 function data(){const m=blankModel();m.settings.autoRefresh='off';m.providers.push(createProvider({id:'p',name:'Synthetic'}));m.accounts.push(createAccount({id:'a',providerId:'p',name:'Synthetic cash'},m));m.positions.push(createPosition({id:'cash',providerId:'p',accountId:'a',kind:'cash',name:'Cash',quantity:123.45,price:1},m));return m;}
 function setup({existing=false,previous=null,fail=false}={}){
  const model=existing?data():blankModel(),storage=new Map([[counter,'7']]);if(previous)storage.set(marker,previous);
- const label={textContent:''},system={dataset:{}},legend={parentElement:{}},messages=[];let saves=0,offers=0,revision=2,stored=backup(model,{includeHistory:true});
+ const segment={setAttribute(){}},label={textContent:''},system={dataset:{}},legend={parentElement:{}},messages=[];let saves=0,offers=0,revision=2,stored=backup(model,{includeHistory:true});
  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return Date.parse(now);}}
  const ctx=vm.createContext({window:{},model,saving:false,otherTabChangedPortfolio:false,loadFailure:null,recoveryDownloaded:false,Date:Clock,safeImport,defaultSettings,
-  localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))},$:id=>id==='systemHeader'?system:id==='headBackup'?legend:label,
+  localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))},$:id=>id==='systemHeader'?system:id==='headBackup'?legend:id==='segmentBackup'?segment:label,
   decideImportedConfiguration:()=>null,hasBackupPassword:async()=>false,confirm:()=>true,
   downloadBackup:()=>{offers++;vm.runInContext('backupDone()',ctx);},
   save:async()=>{if(fail)throw Error('SYNTHETIC_PRECOMMIT_FAILURE');saves++;revision++;stored=backup(ctx.model,{includeHistory:true});},notify:(text,error)=>messages.push({text,error})});

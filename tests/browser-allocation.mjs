@@ -42,10 +42,10 @@ try{
    if(route==='history')assert.deepEqual(await page.locator('#historyOverview').evaluate(bounds),card,'history chart frame at '+width);
   }
   await page.locator('#mobileNav [data-page=bookings]').click();
-  assert.ok(await page.locator('#mobileHeader .booking-start-actions').isVisible());
-  assert.match(await page.locator('#mobileContext').innerText(),/Erste Buchung hinzufügen/);
+  assert.ok(await page.locator('#mobileHeader .booking-header-actions').isVisible());
+  assert.match(await page.locator('#mobileContext').innerText(),/0 Buchungen/);
   await page.locator('#mobileNav [data-page=more]').click();
-  assert.match(await page.locator('#systemHeader').innerText(),/Lokal aktiv/);
+  assert.match(await page.locator('#systemHeader').innerText(),/Lokal ·/);
   assert.match(await page.locator('#systemHeader').innerText(),/Backup offen/);
   await page.locator('#mobileNav [data-page=dashboard]').click();
  }
