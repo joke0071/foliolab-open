@@ -2068,6 +2068,7 @@ function openCSVImport({openPicker=false}={}){
   const status=preview.ready+' neue Buchung'+(preview.ready===1?'':'en')+' · '+preview.duplicates+' schon vorhanden';
   if(!preview.ready){
    $('bookingImportResult').textContent='Alle '+preview.duplicates+' Buchungen schon vorhanden.';
+   $('undoCSVImport').classList.add('hidden');
    $('bookingImportResult').hidden=false;$('bookingUndoActions').hidden=false;
    closeDialog({force:true});
    return;

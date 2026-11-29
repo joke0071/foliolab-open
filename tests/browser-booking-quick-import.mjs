@@ -111,6 +111,7 @@ try{
 
  await picker(page,followup,{keyboard:true});await closed(page);
  await page.getByText('Alle 13 Buchungen schon vorhanden.').waitFor();
+ assert.equal(await page.locator('#undoCSVImport').isVisible(),false);
  assert.deepEqual(await read(page),committed);
  console.log('Vollständiger Wiederimport: 1 App-Tipp plus Dateiauswahl, kein Schreibvorgang.');
 
