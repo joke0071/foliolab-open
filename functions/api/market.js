@@ -105,8 +105,12 @@ const json=(value,cacheControl)=>Response.json(value,{headers:{'Cache-Control':c
 export async function marketResponse(context,cache,fetcher=fetch,now=Date.now()){
  const {request,env={}}=context;
  if(request.method!=='GET')return new Response(null,{status:405,headers:{Allow:'GET'}});
- const origin=new URL(request.url).origin;
+ const {origin,hostname}=new URL(request.url);
+ // Only the Access-protected Pages project serves the private derived indicator.
+ const privatePagesRequest=/^(?:[a-z0-9-]+\.)?foliolab\.pages\.dev$/.test(hostname)
+  && Boolean(request.headers.get('Cf-Access-Jwt-Assertion'));
  async function one({id}){
+  if(id==='usMood'&&!privatePagesRequest)return {id,state:'unavailable'};
   const key=origin+'/api/market?cacheVersion=1&series='+id;
   const previous=await cache.match(key).then(r=>r?.json()).catch(()=>null);
   if(previous?.retryAfter>now||previous?.expires>now)return previous;

@@ -24,7 +24,8 @@ export async function structuredQualityBrowserContract({p,nav,record,scan,engine
    const box=await entry.boundingBox();
    if(width<=720){
     assert.equal(box,null,'mobile overview gives this space to the allocation switch');
-    const buttons=p.locator('#mobilePortfolioHead .summary-units:visible button');
+    assert.deepEqual(await p.locator('#mobilePortfolioHead #overviewMode:visible button').allTextContents(),['Depot','Markt']);
+    const buttons=p.locator('#mobilePortfolioHead .allocation-units:visible button');
     assert.deepEqual(await buttons.allTextContents(),['€','%']);
     assert.equal(await p.locator('#mobileHeader').getByText(/^Gewinn/).filter({visible:true}).count(),0);
    }else if(!count){assert.equal(box,null,'zero warnings occupy no layout space');assert.ok(await entry.evaluate(el=>el.hidden));}

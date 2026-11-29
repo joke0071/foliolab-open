@@ -37,7 +37,7 @@ test('market observations preserve source dates, sentiment zero, trailing P/E an
 });
 test('edge cache isolates upstream failures and caches calculated sentiment',async()=>{
  const cacheData=new Map(),cache={match:async k=>cacheData.get(k)?.clone(),put:async(k,r)=>cacheData.set(k,r)};
- const ctx={request:new Request('https://example.test/api/market'),env:{},waitUntil:p=>p};
+ const ctx={request:new Request('https://foliolab.pages.dev/api/market',{headers:{'Cf-Access-Jwt-Assertion':'synthetic'}}),env:{},waitUntil:p=>p};
  let requests=[];
  async function load(time,broken=false){
   return (await marketResponse(ctx,cache,async url=>{
@@ -80,4 +80,17 @@ test('US sentiment rejects insufficient, conflicting and interrupted data withou
  await assert.rejects(read([...lines,rows[500].date+',5']),/Invalid closing price/);
  await assert.rejects(read([...lines.slice(0,400),...lines.slice(410)]),/Gap/);
  await assert.rejects(read(lines.slice(-627)),/Insufficient/);
+});
+
+test('private US sentiment skips both cache and source on public origins or anonymous Pages requests',async()=>{
+ for(const [host,headers] of [['example.test',{'Cf-Access-Jwt-Assertion':'synthetic'}],['foliolab.pages.dev',{}]]){
+  const keys=[],urls=[];
+  const cache={match:async k=>{keys.push(k);},put:async()=>{}};
+  const ctx={request:new Request('https://'+host+'/api/market',{headers}),waitUntil:p=>p};
+  const data=await (await marketResponse(ctx,cache,async url=>{urls.push(url);return feed(url);},now)).json();
+  assert.deepEqual(data.rows.find(row=>row.id==='usMood'),{id:'usMood',state:'unavailable'});
+  assert.ok(keys.every(k=>!k.includes('usMood')));
+  assert.ok(urls.every(url=>!url.includes('id=SP500')));
+  assert.equal(urls.length,6);
+ }
 });
