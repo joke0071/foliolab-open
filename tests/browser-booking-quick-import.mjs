@@ -174,7 +174,7 @@ try{
  await Promise.all([picker(page,concurrent),picker(other,concurrent)]);
  await Promise.all([ready(page,'1 Buchung importieren'),ready(other,'1 Buchung importieren')]);
  await Promise.all([save(page),save(other)]);
- await page.waitForTimeout(250);
+ await Promise.race([closed(page),closed(other)]);
  const raced=await read(page);
  expectCash(raced,195,18);
  assert.equal(raced.revision,recovered.revision+1);
@@ -225,10 +225,7 @@ try{
   const restored=await restoredContext.newPage();await start(restored);
   restored.on('dialog',d=>d.type()==='prompt'?d.accept('Synthetic booking quick restore password'):d.accept());
   await restored.locator('#backupFile').setInputFiles({name:'Backup.json',mimeType:'application/json',buffer:Buffer.from(sealed)});
-  await restored.waitForFunction(async expected=>{
-   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
-   const s=new PortfolioStorage();try{return (await s.initialize()).bookings.length===expected;}finally{s.close();}
-  },retried.m.bookings.length);
+  await restored.locator('#toast').filter({hasText:'Backup wiederhergestellt'}).waitFor();
   await nav(restored);
   const restoredPrior=await read(restored);
   expectCash(restoredPrior,200,19);
@@ -321,6 +318,11 @@ try{
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
    const s=new PortfolioStorage();try{await s.initialize();await s.save(model);}finally{s.close();}
   },model);
+  await p.reload();await nav(p);
+  await p.evaluate(()=>navigator.serviceWorker.ready);
+  await p.reload();await nav(p);
+  await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await nativeContext.setOffline(true);
   await p.reload();await nav(p);
   const before=await read(p);
   await picker(p,files());await ready(p,'1 Buchung importieren');
