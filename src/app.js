@@ -90,7 +90,7 @@ import {pairFlatexSettlements} from './flatex-settlements.js';
 import {auditFlatexSettlementAmounts,auditNativeFlatexSettlementAmounts} from './flatex-settlement-audit.js';
 import {auditFlatexCashStatements,flatexCashAccountChoices} from './flatex-cash-audit.js';
 import {exportFlatexAuditCSV} from './flatex-review-export.js';
-import {prepareFlatexBackfillPreview,prepareNativeFlatexPreview} from './flatex-backfill.js';
+import {prepareFlatexBackfillPreview,prepareNativeFlatexPreview,knownFlatexFollowup} from './flatex-backfill.js';
 import {invalidateUnverifiedFlatexBasis} from './flatex-cost-basis.js';
 import {ECONOMIC_ROLES,VALUATION_MODES,validateEconomicPosition} from './defi.js';
 import {createCompleteBackup,unpackCompleteBackup,portableDrivePreferences,COMPLETE_BACKUP_KIND} from './complete-backup.js';
@@ -1057,7 +1057,7 @@ function bookingManagementRow(row,archived,lookups){
   laterSale?bookingDirectButton(laterSale.id,'show-dependent-sale','Zum späteren Verkauf'):
   !checks.remove.length?bookingDirectButton(row.id,'remove-direct',row.type==='buy'?'Kauf mit Gebühr zurücknehmen':'Entfernen'): ''
  ].join(''):'';
- return '<article class="booking-management-row" data-booking-id="'+esc(row.id)+'">'+controls+bookingRowMarkup(row,model,{archived,managementReason:reason||removeReason,editAction:bookingSelecting?edit:'',transferAction,counterpartLabel,detailsAvailable:bookingSelecting})+(direct?'<div class="booking-direct-actions">'+direct+'</div>':'')+'</article>';
+ return '<article class="booking-management-row" data-booking-id="'+esc(row.id)+'" aria-label="'+esc(label)+'">'+controls+bookingRowMarkup(row,model,{archived,managementReason:reason||removeReason,editAction:bookingSelecting?edit:'',transferAction,counterpartLabel,detailsAvailable:bookingSelecting})+(direct?'<div class="booking-direct-actions">'+direct+'</div>':'')+'</article>';
 }
 function restoreBookingTransferFocus(button){
  if(button?.isConnected){button.focus({preventScroll:true});return;}
@@ -1928,6 +1928,8 @@ function openCSVImport({openPicker=false}={}){
   async ()=>{
    if(fast){
     const approved=fast;
+    if(fastBaseline!==JSON.stringify(model))throw Error('Datenstand geändert. Bitte die CSV erneut prüfen.');
+    if(approved.backup)downloadBackup();
     await portfolioStore.assertCurrent();
     assertBookingWritable();
     if(fast!==approved||fastBaseline!==JSON.stringify(model))throw Error('Datenstand geändert. Bitte die CSV erneut prüfen.');
@@ -2002,6 +2004,10 @@ function openCSVImport({openPicker=false}={}){
  const fastFields=hidden=>{
   for(const id of ['csvFormatControls','csvGeneralFiles','csvMapping','csvBrokerStatus'])$(id).classList.toggle('hidden',hidden);
  };
+ const accountLabel=(base,id)=>{
+  const account=base.accounts.find(a=>a.id===id),provider=base.providers.find(p=>p.id===account?.providerId);
+  return [provider?.name,account?.name].filter(Boolean).join(' · ');
+ };
  const renderFast=()=>{
   fast=null;
   if(!target||!portfolioStore.isIndexedDB)return false;
@@ -2011,10 +2017,6 @@ function openCSVImport({openPicker=false}={}){
    $('csvReview').innerHTML='<div class="csv-import-review"><h3 id="csvReviewHeading" tabindex="-1">'+title+'</h3>'+content+'</div>';
    $('saveDialog').hidden=true;importEditor.submitBlocked=true;
    $('csvReviewHeading').focus({preventScroll:true});
-  };
-  const accountLabel=(base,id)=>{
-   const account=base.accounts.find(a=>a.id===id),provider=base.providers.find(p=>p.id===account?.providerId);
-   return [provider?.name,account?.name].filter(Boolean).join(' · ');
   };
   if(!selected&&target.accountIds.length){
    choose('Welches Konto?','<div class="csv-targets">'+target.accountIds.map(id=>
@@ -2062,21 +2064,25 @@ function openCSVImport({openPicker=false}={}){
    // Return the unresolved rows to the existing explicit review.
    return false;
   }
+  showFastPreview(base,preview,accountLabel(base,accountId));
+  return true;
+ };
+ const showFastPreview=(base,preview,label,backupRequired=false)=>{
   const status=preview.ready+' neue Buchung'+(preview.ready===1?'':'en')+' · '+preview.duplicates+' schon vorhanden';
   if(!preview.ready){
    $('bookingImportResult').textContent='Alle '+preview.duplicates+' Buchungen schon vorhanden.';
    $('bookingImportResult').hidden=false;$('bookingUndoActions').hidden=false;
    closeDialog({force:true});
-   return true;
+   return;
   }
-  fast={base,preview};
-  $('csvReview').innerHTML='<div class="csv-import-review"><h3 id="csvReviewHeading" tabindex="-1">'+esc(accountLabel(base,accountId))+
-   '</h3><p>'+esc(status)+'</p></div>';
+  fastFields(true);fast={base,preview,backup:backupRequired};
+  $('csvReview').innerHTML='<div class="csv-import-review"><h3 id="csvReviewHeading" tabindex="-1">'+esc(label)+
+   '</h3><p>'+esc(status)+'</p>'+(backupRequired?'<p class="small-help">Beim Import wird zuerst ein lokales Backup heruntergeladen. Anschaffungskosten bleiben offen.</p>':'')+'</div>';
   $('csvReviewStatus').textContent=status;
   $('saveDialog').hidden=false;$('saveDialog').disabled=false;
   $('saveDialog').textContent=preview.ready+(preview.ready===1?' Buchung importieren':' Buchungen importieren');
   importEditor.submitBlocked=false;
-  $('csvReviewHeading').focus({preventScroll:true});return true;
+  $('csvReviewHeading').focus({preventScroll:true});
  };
  const review=(returnTo=null)=>{
   if(!parsed)return;
@@ -2358,7 +2364,13 @@ function openCSVImport({openPicker=false}={}){
   for(const control of $('csvReview').querySelectorAll('[data-flatex-binding-confirm]'))control.addEventListener('change',()=>updateBinding(control,true));
  };
  importEditor.invalidateNativeSimulation=()=>{
-  if(!flatexNativeDocuments||editor!==importEditor||!$('editDialog').open)return;
+  if(editor!==importEditor||!$('editDialog').open)return;
+  if(fast){
+   fast=null;importEditor.submitBlocked=true;$('saveDialog').disabled=true;
+   $('csvReviewStatus').textContent='Datenstand in einem anderen Tab geändert. Bitte neu laden.';
+   return;
+  }
+  if(!flatexNativeDocuments)return;
   flatexBindingAction++;flatexSimulation=null;flatexSimulationBusy=false;clearNativeApproval();flatexBindings={};flatexBindingStale=true;renderFlatexNative();
  };
  async function chooseCSV(){
@@ -2399,7 +2411,16 @@ function openCSVImport({openPicker=false}={}){
     const nativeDocuments=documents.map(f=>f.document),links=inspectNativeFlatexOrderLinks(nativeDocuments),identities=inspectNativeFlatexSourceIdentities(nativeDocuments),amounts=auditNativeFlatexSettlementAmounts(nativeDocuments);
     let stale=Boolean(loadFailure)||otherTabChangedPortfolio;try{await portfolioStore.assertCurrent();}catch{stale=true;}
     if(generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
-    flatexNativeLinks=links;flatexNativeAmounts=amounts;flatexSourceIdentities=identities;flatexBindingStale=stale;flatexNativeDocuments=documents;renderFlatexNative();return;
+    flatexNativeLinks=links;flatexNativeAmounts=amounts;flatexSourceIdentities=identities;flatexBindingStale=stale;flatexNativeDocuments=documents;
+    if(openPicker&&source==='auto'&&!stale&&portfolioStore.isIndexedDB){
+     const known=knownFlatexFollowup(model,nativeDocuments);
+     if(known){
+      fastBaseline=JSON.stringify(model);
+      showFastPreview(model,known.preview,accountLabel(model,known.accountId),true);
+      return;
+     }
+    }
+    renderFlatexNative();return;
    }
    // Inspect raw records before strict generic headers/widths or financial mapping.
    const bitpanda=inputs.some(f=>{try{return looksLikeBitpandaCSV(readCSVRecords(f.text,{delimiter:',',maxRecords:5021}));}catch{return false;}});
@@ -2477,7 +2498,9 @@ function openCSVImport({openPicker=false}={}){
     $('csvMapping').querySelectorAll('select').forEach(el=>el.addEventListener('change',review));
     // Use the fast path for a single format/account. Batches with different
     // position names and uncertain mappings keep the full review.
-    if(openPicker&&source==='auto'&&inputs.length===1){
+    if(openPicker&&source==='auto'&&inputs.length===1&&portfolioStore.isIndexedDB){
+     await portfolioStore.assertCurrent();
+     if(generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
      fastBaseline=JSON.stringify(model);
      target=cashCSVTarget(model,parsed,inferred);
      if(renderFast())return;

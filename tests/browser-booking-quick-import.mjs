@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {fixture} from './flatex-net-fixture.mjs';
+import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
+import {parseFlatexNativeCSV} from '../src/flatex-native.js';
+import {inspectFlatexNetPairs,prepareFlatexNetPreview} from '../src/flatex-net-settlement.js';
+import {reviewNativeFlatexBindings} from '../src/flatex-native-ui.js';
+import {importCSV} from '../src/csv-import.js';
 
 const origin=process.env.BOOKING_QUICK_ORIGIN||'http://127.0.0.1:4173';
 const history=Array.from({length:12},(_,i)=>'2025-01-'+String(i+2).padStart(2,'0')+';deposit;EUR;10;1;1;old-'+i);
@@ -287,4 +293,51 @@ try{
   assert.equal(assigned.m.positions.find(x=>x.id===purchaseIds.cash).quantityExact,'48');
   console.log('Erstimport und zwei Konten: je 3 App-Tipps plus Dateiauswahl und ggf. Texteingaben. Nur das gewählte Konto wurde gebucht.');
  }finally{await extra.close();}
+
+ const nativeContext=await browser.newContext(mobile);
+ try{
+  const p=await nativeContext.newPage();await start(p);
+  const {model,assignments}=fixture();
+  model.settings.autoRefresh=false;model.accounts[0].name='Depot A';
+  const cash=model.positions.find(position=>position.id==='cash');
+  cash.quantity=1000;cash.quantityExact='1000';
+  const archive=(count,changed=false)=>{
+   const depot=[],cash=[];
+   for(let i=1;i<=count;i++){
+    const date=String(i).padStart(2,'0')+'.04.2025',details='ORDER Kauf IE00SYNTH001 '+(100+i);
+    depot.push({1:date,2:date,5:'2',7:details,8:'SYN-DEPOT-'+i,9:'10'});
+    cash.push({0:date,1:date,4:details,5:'SYN-CASH-'+i,6:changed&&i===1?'-22,75':'-21,75'});
+   }
+   return [nativeFlatexCSV('depot',depot),nativeFlatexCSV('account',cash)];
+  };
+  const initial=archive(12).map(parseFlatexNativeCSV),inspection=inspectFlatexNetPairs(initial);
+  for(const binding of reviewNativeFlatexBindings(model,inspection.identities,assignments).contexts)
+   Object.assign(assignments[binding.sourceId],{confirmed:true,accountSnapshot:binding.accountSnapshot});
+  const baseline=prepareFlatexNetPreview(model,initial,assignments,{selectedIds:inspection.pairs.map(pair=>pair.id),
+   openingDate:'2025-03-31',openingConfirmed:true});
+  assert.equal(baseline.eligible,true,baseline.reason);importCSV(model,baseline.preview);
+  const files=(changed=false)=>archive(13,changed).map((text,index)=>({name:'Flatex-'+index+'.csv',mimeType:'text/csv',buffer:Buffer.from(text)}));
+  await p.evaluate(async model=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const s=new PortfolioStorage();try{await s.initialize();await s.save(model);}finally{s.close();}
+  },model);
+  await p.reload();await nav(p);
+  const before=await read(p);
+  await picker(p,files());await ready(p,'1 Buchung importieren');
+  assert.equal(await p.locator('#csvReviewHeading').innerText(),'Flatex Synthetic · Depot A');
+  assert.match(await p.locator('#csvReview').innerText(),/1 neue Buchung · 12 schon vorhanden/);
+  assert.deepEqual(await read(p),before);
+  const download=p.waitForEvent('download');await save(p);await download;await closed(p);
+  const outcome=await read(p);
+  assert.equal(outcome.m.positions.find(x=>x.id==='etf').quantityExact,'26');
+  assert.equal(outcome.m.positions.find(x=>x.id==='cash').quantityExact,'717.25');
+  assert.equal(outcome.m.positions.find(x=>x.id==='etf').costBasisExact,null);
+  assert.deepEqual(outcome.m.externalCashFlows,[]);assert.equal(outcome.m.bookings.length,13);
+  assert.equal(outcome.revision,before.revision+1);
+  await picker(p,files());await closed(p);assert.deepEqual(await read(p),outcome);
+  await picker(p,files(true));await p.locator('#flatexNativeBindings').waitFor();
+  assert.equal(await p.locator('#saveDialog').isDisabled(),true);
+  assert.deepEqual(await read(p),outcome);
+  console.log('Flatex Depot12/Konto10: 2 App-Tipps für 1 neues von 13 Paaren, Backup ausgelöst, 26 Stück und 717,25 EUR. Wiederimport und geänderte Quelle ohne Schreibvorgang.');
+ }finally{await nativeContext.close();}
 }finally{await context.close();await browser.close();}
