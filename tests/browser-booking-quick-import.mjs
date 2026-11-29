@@ -118,11 +118,13 @@ try{
  await rowAction(page,'manual-duplicate','undo-direct').waitFor();
  const removed=await read(page);
  expectCash(removed,255,15);
+ assert.match(await page.locator('#mobileContext [data-flow=deposit]').innerText(),/255,00/);
  assert.equal(removed.revision,committed.revision+1);
  await rowAction(page,'manual-duplicate','undo-direct').focus();
  await page.keyboard.press('Enter');
  await rowAction(page,'manual-duplicate','remove-direct').waitFor();
  expectCash(await read(page),265,16);
+ assert.match(await page.locator('#mobileContext [data-flow=deposit]').innerText(),/265,00/);
  const edit=rowAction(page,'manual-typo','edit-direct');
  await edit.tap();
  assert.equal(await page.locator('[name=quantity]').inputValue(),'100');

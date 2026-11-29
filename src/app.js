@@ -1008,8 +1008,9 @@ function renderBookings(){
  $('summaryMonth').innerHTML=options([['','Alle Monate'],...months.map(m=>[m,bookingMonthLabel({date:m+'-01'})])],bookingMonth);
  $('summaryMonth').closest('label').hidden=!months.length;
  $('bookingPanel').classList.toggle('empty-ledger',!historyRows.length);
- if(externalType&&!monthRows.some(row=>!row.transferMatch&&['deposit','withdraw'].includes(row.type)))externalType='';
- if(page==='bookings')renderBookingHead(monthRows,scoped);
+ const financialRows=activeUndo?monthRows.filter(row=>!row.removed):monthRows;
+ if(externalType&&!financialRows.some(row=>!row.transferMatch&&['deposit','withdraw'].includes(row.type)))externalType='';
+ if(page==='bookings')renderBookingHead(financialRows,activeUndo?scoped.filter(row=>!row.removed):scoped);
  const list=monthRows.filter(b=>!externalType||b.type===externalType&&!b.transferMatch).filter(b=>(!type||b.type===type||(type==='transfer'&&b.transferMatch))&&(!query||
   [b.positionName,model.positions.find(p=>p.id===b.positionId)?.name,b.notes,b.type,TX_TYPES[b.type],b.date,calendarDateLabel(b.date),b.transferMatch?'Interner Transfer '+b.transferMatch.reference:'']
    .some(x=>String(x||'').toLocaleLowerCase('de').includes(query))));
