@@ -2,12 +2,11 @@
 
 Arbeite in https://github.com/joke0071/foliolab-open. Schließe zuerst die laufende Integrationskette **#480 → #481 → #482** ab. Danach bearbeite **AP03**. Baue auf dem jeweils aktuellen `main` und den bestehenden PRs auf. Der [Arbeitsplan](KONSOLIDIERTE_ROADMAP.md) liegt auf `feature/flh05-import-foundation`.
 
-## GitHub-Checkpoint vom 29.11.2026
+## GitHub-Checkpoint
 
-- **#480 / SW412**, Head `62491ab3`. Speicherleiste in „Mehr“ und Marktklimafarben. Offen, [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46316771089) lief beim Checkpoint.
-- **#481 / SW420**, Head `cbbfbcda`. Draft auf #480. Nur unter „Übersicht → Meine Konten und Depots“ werden Positionskarten in der vorhandenen Kontofarbe getönt. Lokal 1.567 Tests und 150 Ansichten in Chromium, Firefox und WebKit geprüft. Nativer Firefox-Zoom bei 200 % bestanden.
-- **#482 / SW421**, Head `ace12895`. Draft auf #481. AP01 einschließlich AP02 ist implementiert. Die CSV-Erkennung zählt Semikolon, Komma und Tab im ersten nichtleeren logischen Kopfdatensatz außerhalb zitierter Felder. Lokal 1.570 Tests bestanden, davon 48 gezielte Importtests. Die gemeldete CSV ließ sich über die Dateiauswahl auch nach einem Offline-Neustart einlesen.
-- `main` stand beim Checkpoint auf SW405 (`d0e10c99`). Die beiden lokalen Abnahmen der Entwürfe liegen vor. Ihre Pflicht-CI und Live-Abnahme stehen aus.
+- **#480 / SW412** ist auf `56e217b5` in `main`. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46316771089) grün. Cloudflare-Build und Access sowie der Chromium-Teil der [Release-Abnahme](https://github.com/joke0071/foliolab-open/actions/runs/46318566142) sind bestanden. Beim Checkpoint läuft der Firefox-/WebKit-Teil.
+- **#481 / SW420**, Head `cbbfbcda`, zielt auf `main`. [Integrations-CI](https://github.com/joke0071/foliolab-open/actions/runs/46318601133) grün. Warte vor dem Merge auf die SW412-Release-Abnahme, weil der nächste `main`-Push den noch laufenden Release-Workflow abbricht. Unter „Übersicht → Meine Konten und Depots“ werden die Positionskarten in der Kontofarbe getönt. Lokal 1.567 Tests, 150 Ansichten und nativer Firefox-Zoom bei 200 % bestanden.
+- **#482 / SW421**, Head `ace12895`. Draft auf #481. AP01 einschließlich AP02 ist implementiert. Die CSV-Erkennung zählt Semikolon, Komma und Tab im ersten nichtleeren logischen Kopfdatensatz außerhalb zitierter Felder. Lokal 1.570 Tests bestanden, darunter 48 gezielte Importtests. Die gemeldete CSV ließ sich über die Dateiauswahl auch nach einem Offline-Neustart einlesen.
 
 ## Integration und Freigabe
 
