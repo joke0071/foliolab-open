@@ -19,7 +19,7 @@
 
 ### SW380 · Produktkandidat im regulären Release
 
-[PR #467](https://github.com/joke0071/foliolab-open/pull/467) · Head `71074b00` · Tree `d72835bd` · Basis `73dc174e` mit Buchungsheader aus #465. Vor Beginn wurden `main` auf SW371 und die sieben offenen PRs geprüft. #465 ging während der Umsetzung auf `main` und ist im gemeinsamen Kandidaten enthalten.
+[PR #467](https://github.com/joke0071/foliolab-open/pull/467) · Head `a95de7b7` · Tree `25969f81` · Basis `73dc174e` mit Buchungsheader aus #465. Vor Beginn wurden `main` auf SW371 und die sieben offenen PRs geprüft. #465 ging während der Umsetzung auf `main` und ist im gemeinsamen Kandidaten enthalten.
 
 | Mobiler Prüffall mit synthetischen Daten | App-Tipps ab der Buchungsliste | Belegtes Ergebnis |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Mobiler Chromium-Einstieg mit Touch bei 320 und 390 CSS-Pixeln. Firefox 142.0.1 
 
 Der Schnellweg für native Flatex-Formate ist auf belegte 1:1-EUR-Folgepaare mit bestehender eindeutiger Quellenbindung begrenzt. Im nativen Erstimport wurden Depot und Verrechnungskonto in zwei weiteren Tipps im Dialog angelegt. Beide Dateien blieben ausgewählt, die Konten wurden den eindeutigen Quellbereichen zugeordnet. Fehlende Anfangsbelege, Sonderfälle und abhängige Altbestände führen zur vorhandenen Prüfung. Der direkte Betrag-Editor gilt für qualifizierte manuelle Geldbuchungen. Der Rücknahmebeleg qualifizierter importierter Einzelbuchungen erhält die Originalquelle.
 
-**Release.** Der Chromium-Lauf auf SW378 fand eine fälschlich sichtbare allgemeine Dateiauswahl beim Umschalten auf das native Flatex-Format. Die Korrektur in SW379 bestand die bestehenden Chromium-Prüfungen des nativen Vorschau- und Übernahmewegs. Lokale Abnahme des beschriebenen Umfangs mit 1.551 grünen Node-Tests. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46245822065) und [Wallet-CI](https://github.com/joke0071/foliolab-open/actions/runs/46245822050) auf dem gemeinsamen Stand gestartet. Main-Merge und Produktivabnahme sind offen. 6/6 Kernbereiche und 18/29 Folgepakete.
+**Release.** Der Chromium-Lauf auf SW378 fand eine fälschlich sichtbare allgemeine Dateiauswahl beim Umschalten auf das native Flatex-Format. Die Korrektur in SW379 bestand die bestehenden Chromium-Prüfungen des nativen Vorschau- und Übernahmewegs. Lokale Abnahme des beschriebenen Umfangs mit 1.551 grünen Node-Tests. Die bisherigen Browser-Navigationstests prüfen die neue Vorschau mit „1 neue Buchung“ sowie ihre bestehenden Abbruch-, Fokus- und Speichergarantien. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46246407655) und [Wallet-CI](https://github.com/joke0071/foliolab-open/actions/runs/46246407619) auf dem gemeinsamen Stand gestartet. Main-Merge und Produktivabnahme sind offen. 6/6 Kernbereiche und 18/29 Folgepakete.
 
 ## Verbindliche Designregeln für FolioLab
 
