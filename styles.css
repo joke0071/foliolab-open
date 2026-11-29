@@ -3031,7 +3031,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .history-summary-values>div{flex:1 1 min-content;max-width:100%}
 .history-summary-values strong{overflow-wrap:normal;font-variant-numeric:tabular-nums}
 .history-summary-values span{overflow-wrap:normal}
-#historyValueAmount,#historyValueChange{overflow-wrap:normal}
+#historyValueAmount,#historyValueChange{overflow-wrap:break-word}
 
 #positionFilterPanel{margin-block:0 8px}
 #positionFilterPanel>summary{width:fit-content;min-height:44px;display:flex;align-items:center;gap:6px;padding-inline:6px;color:var(--on-tonal);font-weight:600;cursor:pointer}
