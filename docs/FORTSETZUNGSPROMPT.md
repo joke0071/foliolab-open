@@ -4,9 +4,11 @@ Arbeite in https://github.com/joke0071/foliolab-open. Schließe zuerst die laufe
 
 ## GitHub-Checkpoint
 
-- **#480 / SW412** ist auf `56e217b5` in `main`. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46316771089) grün. Cloudflare-Build und Access sowie der Chromium-Teil der [Release-Abnahme](https://github.com/joke0071/foliolab-open/actions/runs/46318566142) sind bestanden. Beim Checkpoint läuft der Firefox-/WebKit-Teil.
-- **#481 / SW420**, Head `cbbfbcda`, zielt auf `main`. [Integrations-CI](https://github.com/joke0071/foliolab-open/actions/runs/46318601133) grün. Warte vor dem Merge auf die SW412-Release-Abnahme, weil der nächste `main`-Push den noch laufenden Release-Workflow abbricht. Unter „Übersicht → Meine Konten und Depots“ werden die Positionskarten in der Kontofarbe getönt. Lokal 1.567 Tests, 150 Ansichten und nativer Firefox-Zoom bei 200 % bestanden.
-- **#482 / SW421**, Head `ace12895`. Draft auf #481. AP01 einschließlich AP02 ist implementiert. Die CSV-Erkennung zählt Semikolon, Komma und Tab im ersten nichtleeren logischen Kopfdatensatz außerhalb zitierter Felder. Lokal 1.570 Tests bestanden, darunter 48 gezielte Importtests. Die gemeldete CSV ließ sich über die Dateiauswahl auch nach einem Offline-Neustart einlesen.
+- **#480 / SW412** ist auf `56e217b5` in `main`. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46316771089) und [Cloudflare- und Release-Paketabnahme](https://github.com/joke0071/foliolab-open/actions/runs/46318566142) sind grün.
+- **#481 / SW420** ist auf `68a43a60` in `main`. [Integrations-CI](https://github.com/joke0071/foliolab-open/actions/runs/46318601133) grün. Die [Release-Abnahme](https://github.com/joke0071/foliolab-open/actions/runs/46324518044) läuft. Unter „Übersicht → Meine Konten und Depots“ werden die Positionskarten in der Kontofarbe getönt. Lokal 1.567 Tests, 150 Browseransichten und nativer Firefox-Zoom bei 200 % bestanden.
+- **#482 / SW421**, Head `ace12895`, zielt auf `main`. [Integrations-CI](https://github.com/joke0071/foliolab-open/actions/runs/46324546755) läuft. AP01 einschließlich AP02 ist implementiert. Lokal 1.570 Tests bestanden, darunter 48 gezielte Importtests. Die gemeldete CSV ließ sich über die Dateiauswahl auch nach einem Offline-Neustart einlesen.
+
+Warte vor dem Merge von #482 auf dessen grüne Pflicht-CI und die SW420-Release-Abnahme. Ein weiterer `main`-Push bricht den laufenden Release-Workflow auf diesem Branch ab. AP03 beginnt nach der Live-Abnahme von AP01.
 
 ## Integration und Freigabe
 
