@@ -70,9 +70,13 @@ export function bindCashTermsForm(root){
  sync();
 }
 
+export function isCashAccount(account){
+ return account?.type==='checking'||account?.type==='savings';
+}
+
 /** Presentation-only 1:1 cash account. Never merge or rename persisted entities. */
 export function simpleCashHolding(account,positions=[]){
- if(account?.type!=='savings'||positions.length!==1)return null;
+ if(!isCashAccount(account)||positions.length!==1)return null;
  const p=positions[0];
  return p.accountId===account.id&&p.kind==='cash'&&p.currency===account.currency&&String(p.priceExact??p.price)==='1'&&
   (!p.economicRole||p.economicRole==='standard')&&(!p.valuationMode||p.valuationMode==='included')&&

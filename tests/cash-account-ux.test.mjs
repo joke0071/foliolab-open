@@ -31,8 +31,9 @@ test('Simple cash dashboard uses one named card and no position count/link; rend
  assert.match(html,/Kontostand prüfen/);assert.match(html,/Konditionen bearbeiten/);assert.match(html,/Verfügbarkeit nicht hinterlegt/);
  assert.equal(JSON.stringify(m),before);assert.equal(totalExactEUR(m),'1000.000000000000000001');
 });
-test('Only exact 1:1 standard savings cash is simplified; complex/multi-currency/multiple holdings stay explicit',()=>{
+test('Exact 1:1 standard cash in checking and savings accounts uses the cash card',()=>{
  const m=fixture(),a=m.accounts[0],p=m.positions[0];assert.equal(simpleCashHolding(a,[p]),p);
+ assert.equal(simpleCashHolding({...a,type:'checking'},[p]),p);
  assert.equal(simpleCashHolding(a,[]),null);assert.equal(simpleCashHolding(a,[p,{...p,id:'other'}]),null);
  for(const patch of [{kind:'stock'},{currency:'USD'},{priceExact:'2'},{economicRole:'collateral'},{valuationMode:'excluded'},{representedByPositionId:'other'},{wallet:{enabled:true}},{accountId:'other'}])assert.equal(simpleCashHolding(a,[{...p,...patch}]),null);
  assert.equal(simpleCashHolding({...a,type:'securities'},[p]),null);

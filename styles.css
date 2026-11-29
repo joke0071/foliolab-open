@@ -82,7 +82,7 @@
 .provider-accordion>.provider-row{border-bottom:0}
 .provider-accordion summary{list-style:none;cursor:pointer}
 .provider-accordion summary::-webkit-details-marker{display:none}
-.provider-accordion summary:hover,.provider-accordion[open] summary{background:#f8fbf8}
+.provider-accordion summary:hover,.provider-accordion[open] summary,.provider-empty-cash-card{background:#f8fbf8}
 .provider-accordion .provider-row{gap:12px}
 .provider-total{font-size:14px;font-weight:760;font-variant-numeric:tabular-nums;white-space:nowrap;color:#254734;margin-left:auto}
 .provider-chevron{width:10px;height:10px;border-right:2px solid #819b86;border-bottom:2px solid #819b86;transform:rotate(45deg);margin:0 7px 4px 3px;transition:transform .15s ease;flex-shrink:0}
@@ -1876,13 +1876,13 @@
 #providerSettings .account-entry.account-evidence .account-own-actions{padding:0 12px 8px;gap:8px}
 #providerSettings .account-entry.account-evidence .account-evidence-body{padding-top:0}
 .account-evidence-body h3{font-size:13px;margin:4px 0 8px}
-.simple-cash-account>.provider-holding{align-items:flex-start;gap:12px}
+:is(.simple-cash-account>.provider-holding,.provider-empty-cash-card){align-items:flex-start;gap:12px}
 .simple-cash-label{min-width:0;flex:1;overflow-wrap:anywhere}
 .simple-cash-label>strong,.simple-cash-label>small{display:block}
 .simple-cash-label>small{font-size:12px;color:var(--muted);margin-top:4px}
 .simple-cash-actions{display:flex;flex-wrap:wrap;gap:8px;padding:10px 0}
 .simple-cash-actions .btn{min-height:44px;min-width:44px;white-space:normal}
-.simple-cash-account .simple-cash-label span{white-space:normal;overflow-wrap:anywhere}
+:is(.simple-cash-account,.provider-empty-cash-card) .simple-cash-label span{white-space:normal;overflow-wrap:anywhere}
 
 /* The branded progress ring shares its artwork across startup and inline operations. */
 .portfolio-loader{position:relative;display:inline-grid;place-items:center;width:32px;height:32px;flex:none;vertical-align:middle}
@@ -2111,7 +2111,9 @@
 .dashboard-providers .provider-empty-account>div{min-width:0}
 .dashboard-providers .provider-empty-account small{color:var(--muted);font-size:inherit}
 .dashboard-providers .provider-holdings{padding-left:0}
-.dashboard-providers .provider-position-accordion>summary{min-height:44px;padding:8px 4px;margin-inline:-4px}
+.dashboard-providers :is(.provider-position-accordion>summary,.provider-empty-cash-card){min-height:44px;padding:8px 4px;margin-inline:-4px}
+.dashboard-providers .provider-empty-cash-card{border-radius:8px}
+.dashboard-providers .provider-empty-cash-status{min-width:0;max-width:48%;text-align:right;overflow-wrap:anywhere;font-size:inherit}
 .dashboard-providers .provider-position-detail{padding:8px 0 10px}
 .dashboard-providers .position-detail-grid{gap:8px 10px;padding:10px;border-radius:9px;background:#f4f8f3}
 .dashboard-providers .position-share{margin-top:8px}

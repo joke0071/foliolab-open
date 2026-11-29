@@ -1,5 +1,5 @@
 import {positionValueLabel,aggregateValuePresentation} from './quote-quality.js';
-import {cashTermsAccountHint,simpleCashHolding} from './cash-terms-ui.js';
+import {cashTermsAccountHint,isCashAccount,simpleCashHolding} from './cash-terms-ui.js';
 import {historicalWealthView} from './historical-portfolio-value.js';
 import {units,exact} from './decimal.js';
 import {compactMoney as compactAmount} from './format.js';
@@ -99,7 +99,13 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
       const allocationNote=allocation.note?'<p class="account-allocation-note">'+esc(allocation.note)+'</p>':'';
       return '<div class="provider-account">'+head+allocationNote+'<div class="provider-holdings">'+holdings+'</div></div>';
     }).join('');
-    const emptyRows=empty.map(({account})=>'<div class="provider-empty-account"><div><strong>'+esc(account.name)+'</strong>'+cashTermsAccountHint(account,esc)+'</div><small>Kein Bestand erfasst</small></div>').join('');
+    const emptyRows=empty.map(({account})=>{
+      const name='<strong>'+esc(account.name)+'</strong>',terms=cashTermsAccountHint(account,esc);
+      if(isCashAccount(account))return '<div class="provider-account"><div class="provider-holding provider-empty-cash-card">'+
+        '<span class="simple-cash-label">'+name+'<small>'+esc(account.currency)+'</small>'+terms+'</span>'+
+        '<small class="provider-empty-cash-status">Kein Bestand erfasst</small></div></div>';
+      return '<div class="provider-empty-account"><div>'+name+terms+'</div><small>Kein Bestand erfasst</small></div>';
+    }).join('');
     const open=expanded.has(provider.id)?' open':'';
     return '<details class="provider-accordion" data-provider-id="'+esc(provider.id)+'"'+open+'>'+
       '<summary class="provider-row"><div class="provider-l"><span class="provider-mark">'+esc(provider.name.slice(0,1).toUpperCase())+'</span>'+
