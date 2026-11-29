@@ -11,7 +11,7 @@ for(const engine of (process.env.ANNUAL_ENGINES||'chromium').split(',')){
   for(const width of [320,390,430,768,1440]){
    await page.setViewportSize({width,height:900});await page.locator((width<720?'#mobileNav':'#sidebarNav')+' [data-page="bookings"]').click();await page.locator('[data-section="bookingIncomeDetails"]').click();
    await page.locator('#incomeYear').selectOption('2025');await page.locator('#incomeAccount').selectOption(custody.id);
-   assert.match(await page.locator('#bookingIncome').innerText(),/-\s*€\s*7,00/);assert.match(await page.locator('#incomeRecords summary').first().innerText(),/\(2\)/);
+   assert.match(await page.locator('#bookingIncome').innerText(),/-\s*7,00\s*€/);assert.match(await page.locator('#incomeRecords summary').first().innerText(),/\(2\)/);
    await page.locator('#incomeRecords').evaluate(el=>el.open=true);await page.locator('.annual-record summary').first().click();assert.match(await page.locator('#incomeRecords').innerText(),/Kaufbeleg SYN-TRADE/);
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    await mkdir('artifacts/gates/annual',{recursive:true});await page.screenshot({path:'artifacts/gates/annual/'+engine+'-'+width+'-layout.png'});

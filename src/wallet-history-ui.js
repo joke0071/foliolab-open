@@ -1,3 +1,4 @@
+import {money} from './model.js';
 import {cosmosRewardProof,cosmosRewardPreview,cosmosRewardWallet} from './cosmos-reward-evidence.js';
 import {parseLinkEvidence,partialLinkHistory,linkWallet} from './link-explorer-evidence.js';
 import {setLoading} from './loading-ui.js';
@@ -79,7 +80,7 @@ export function createWalletHistoryUI({getModel,commit}){
   const series=values.filter(r=>r.plotted!==null).map((r,i,a)=>({date:r.date,totalEURExact:r.plotted,detail:'UTC-Tagesende · '+r.coverage+' · '+(r.quoteSource||'Kursquelle siehe Nachweise'),breakBefore:i>0&&(Date.parse(r.date)-Date.parse(a[i-1].date)!==864e5||values.indexOf(r)!==values.indexOf(a[i-1])+1)}));
   const quotes=document.createElement('section');quotes.innerHTML='<h4>'+({eur:'Historischer Positionswert (€)',price:'Historischer Kurs (€)',balances:'Historischer Bestand'}[view]||'Historie')+'</h4><p class="small-help">Nur datierte EUR-Kurse und belegte Bestände. Schätzwerte sind keine Rendite, keine Portfolio-Stichtage und kein Steuerergebnis. Fehlende Tage werden nicht verbunden.</p><label class="field"><span><input type="checkbox" data-history="bind-csv"> Vorhandene CSV-Kurse gehören genau zu diesem Asset bzw. dieser Contract-/Mint-Adresse.</span></label><button type="button" class="btn outline" data-history="quotes">EUR-Kurse laden</button><div data-history="eur-chart"></div>';
   el('output').prepend(quotes);quotes.hidden=view==='events';if(view==='events')el('output').querySelector('[data-history="records"]').open=true;
-  if(series.length>=2){quotes.querySelector('[data-history="eur-chart"]').innerHTML=drawInteractiveChart(series,{money:view==='balances'?String:n=>Number(n).toLocaleString('de-AT',{style:'currency',currency:'EUR'}),esc,dateLabel:d=>d,disjoint:true});quotes.querySelector('.chart-plot')?.setAttribute('aria-label','Historischer Wallet-Wert in EUR (Schätzung). Pfeiltasten zeigen Datenpunkte.');attachChartInteractions(quotes);}
+  if(series.length>=2){quotes.querySelector('[data-history="eur-chart"]').innerHTML=drawInteractiveChart(series,{money:view==='balances'?String:money,esc,dateLabel:d=>d,disjoint:true});quotes.querySelector('.chart-plot')?.setAttribute('aria-label','Historischer Wallet-Wert in EUR (Schätzung). Pfeiltasten zeigen Datenpunkte.');attachChartInteractions(quotes);}
   else quotes.querySelector('[data-history="eur-chart"]').textContent='Kein lückenlos belegtes EUR-Diagramm verfügbar. Einzelwerte stehen in der Tabelle.';
   quotes.querySelector('[data-history="quotes"]').onclick=async()=>{
    if(running)return;controller=new AbortController();const binding=quotes.querySelector('[data-history="bind-csv"]').checked;busy(true);setStatus('Datierte EUR-Kurse werden geprüft.');

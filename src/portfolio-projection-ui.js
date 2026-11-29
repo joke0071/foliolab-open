@@ -1,6 +1,6 @@
 import {money} from './model.js';
 import {compactMoney} from './format.js';
-import {projectPortfolio,projectionStart} from './portfolio-projection.js';
+import {projectPortfolio,projectionLimits,projectionStart} from './portfolio-projection.js';
 
 const labels=['Unteres Szenario','Mittleres Szenario','Oberes Szenario'];
 
@@ -19,19 +19,21 @@ export function bindPortfolioProjection(section,getModel){
  const message=section.querySelector('.projection-message'),source=section.querySelector('.projection-source');
  const copy=section.querySelector('.projection-use-current'),start=form.elements.namedItem('start');
  const status=section.querySelector('.projection-announcement');
+ const currentValue=()=>projectionStart(getModel().positions,Date.now(),{allowPartial:true});
  const refresh=()=>{
   if(!section.open)return;
-  const current=projectionStart(getModel().positions);
+  const current=currentValue();
   copy.disabled=current.value===null;
-  source.textContent=current.value===null?current.reason:'Aktueller belegter Portfoliowert: '+money(current.value);
+  source.textContent=current.value===null?current.reason:(current.partial?'Bekannte Teilwerte · ':'Aktueller Stand · ')+money(current.value);
  };
  section.addEventListener('toggle',refresh);
  copy.addEventListener('click',()=>{
-  const {value}=projectionStart(getModel().positions);
+  const {value,partial}=currentValue();
   if(value===null){refresh();return;}
   start.value=value.toFixed(2).replace('.',',');
   output.replaceChildren();
   message.textContent='';
+  status.textContent=partial?'Bekannten Teilwert übernommen.':'Aktuellen Stand übernommen.';
   start.focus();
  });
  form.addEventListener('input',()=>{
@@ -43,8 +45,11 @@ export function bindPortfolioProjection(section,getModel){
   event.preventDefault();
   const data=new FormData(form);
   try{
+   const middle=data.get('middle'),center=Number(middle.replace(',','.'));
+   const low=data.get('low')||Math.max(projectionLimits.lowRate,center-3).toFixed(2);
+   const high=data.get('high')||Math.min(projectionLimits.highRate,center+3).toFixed(2);
    const scenarios=projectPortfolio({start:data.get('start'),monthly:data.get('monthly'),years:data.get('years'),
-    rates:[data.get('low'),data.get('middle'),data.get('high')],inflation:data.get('inflation')});
+    rates:[low,middle,high],inflation:data.get('inflation')});
    const years=scenarios[0].points.at(-1).year;
    const cards=scenarios.map((s,i)=>{
     const end=s.points.at(-1);
@@ -55,8 +60,8 @@ export function bindPortfolioProjection(section,getModel){
    }).join('');
    message.textContent='';
    status.textContent='Drei Szenarien berechnet.';
-   output.innerHTML='<h2>Simulierter Vermögensverlauf</h2><div class="projection-chart">'+projectionChart(scenarios)+'</div>'+
-    '<h2>Endwerte nach '+years+(years===1?' Jahr':' Jahren')+'</h2><div class="projection-results-grid">'+cards+'</div>';
+   output.innerHTML='<h2>Endwerte nach '+years+(years===1?' Jahr':' Jahren')+'</h2><div class="projection-results-grid">'+cards+'</div>'+
+    '<div class="projection-chart" aria-label="Simulierter Vermögensverlauf">'+projectionChart(scenarios)+'</div>';
   }catch(error){
    output.replaceChildren();
    status.textContent='';

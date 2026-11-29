@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import {chromium,firefox,webkit} from 'playwright';
+
+const base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/';
+for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
+ const browser=await ({chromium,firefox,webkit})[engine].launch();
+ try{
+  const p=await browser.newPage({viewport:{width:390,height:850}});
+  const ready=()=>p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  const navigate=tab=>p.locator('#mobileNav [data-page="'+tab+'"]').click();
+  const section=id=>p.locator('#sectionNav [data-section="'+id+'"]').click();
+  const tabs=()=>p.locator('#sectionNav a').allTextContents();
+  const fits=async(label)=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),label+' overflows');
+  const record=()=>p.evaluate(async()=>{
+   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
+   const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}
+  });
+  await p.goto(base);await ready();
+  await p.evaluate(async()=>{
+   const {blankModel,createProvider,createAccount,createPosition,snapshot}=await import('/src/model.js');
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const m=blankModel();m.settings.autoRefresh=false;
+   m.providers.push(createProvider({id:'synthetic',name:'Synthetischer Anbieter',type:'broker'}));
+   for(const [id,name,type] of [['cash','Verrechnungskonto','checking'],['depot','Depot','securities']])
+    m.accounts.push(createAccount({id,name,type,providerId:'synthetic'},m));
+   m.positions.push(createPosition({id:'eur',kind:'cash',name:'Testguthaben',providerId:'synthetic',accountId:'cash',quantity:1000,price:1},m));
+   m.positions.push(createPosition({id:'missing',kind:'etf',name:'Unbewerteter ETF',providerId:'synthetic',accountId:'depot',quantity:1,price:0},m));
+   m.positions.push(createPosition({id:'priced',kind:'etf',symbol:'SYN',name:'ETF mit Kursbeleg',providerId:'synthetic',accountId:'depot',quantity:1,price:42,quoteAsOf:'2026-11-27',quoteQuality:'configured-listing',quoteSource:'Synthetische Quelle'},m));
+   snapshot(m,'2025-01-01','Erster Stichtag',{manualTotalEUR:'900'});
+   snapshot(m,'2025-06-01','',{manualTotalEUR:'970'});
+   snapshot(m,'2025-12-01','',{manualTotalEUR:'1042'});
+   const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();
+  });
+  await p.reload();await ready();const before=await record();
+  for(const width of [320,390,430]){
+   await p.setViewportSize({width,height:850});
+   await navigate('history');await section('historyDiagram');
+   assert.deepEqual(await tabs(),['Verlauf','Rendite','Stichtage','Simulation']);
+   assert.equal(await p.locator('#historyChart .series-observation-guide').count(),1);
+   assert.equal(await p.locator('#historyChart + .history-capital-comparison input').count(),1);
+   assert.equal(await p.locator('#performanceDetails #compareCapital').count(),0);
+   const heights=await p.locator('#chartPeriods > button:visible,#chartPeriods > .period-more > summary:visible').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
+   assert.ok(heights.length>=6&&heights.every(h=>Math.abs(h-heights[0])<1&&h>=44),JSON.stringify({width,heights}));
+   await fits('Verlauf');
+   await section('performanceDetails');
+   assert.match(await p.locator('#performanceInfo').innerText(),/IZF[\s\S]*TTWROR/);
+   assert.ok(await p.locator('#startPerformance').isVisible());
+   await fits('Rendite');
+   await section('snapshotManager');
+   const row=p.locator('#snapshotList .reference-row').first();
+   assert.equal(await row.locator('.reference-value-line > *').count(),2);
+   assert.equal(await row.locator('.reference-status').innerText(),'Beobachtet');
+   assert.doesNotMatch(await p.locator('#snapshotList').innerText(),/Portfolio-Stand|Datum und Betrag geschützt/);
+   await fits('Stichtage');
+   await section('portfolioProjection');
+   await p.waitForFunction(()=>document.querySelector('.projection-source').textContent.includes('Bekannte Teilwerte'));
+   await p.locator('.projection-use-current').click();
+   assert.ok(Number((await p.locator('#portfolioProjection [name=start]').inputValue()).replace(',','.'))>=1000);
+   for(const selector of ['.projection-inputs .projection-amounts input','.projection-rates input']){
+    const tops=await p.locator(selector).evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().top));
+    assert.ok(tops.length>=2&&tops.every(y=>Math.abs(y-tops[0])<1));
+   }
+   await p.locator('.projection-actions button').click();
+   await p.locator('.projection-results-grid').waitFor();
+   assert.ok(await p.locator('.projection-results-grid').evaluate(el=>el.getBoundingClientRect().top<innerHeight));
+   await fits('Simulation');
+   await navigate('bookings');await section('bookingPanel');
+   assert.deepEqual(await tabs(),['Buchungen','Erträge','Transfers']);
+   assert.equal(await p.locator('#mobileContext').innerText(),'');
+   await section('internalTransfers');assert.ok(await p.locator('#bookingTransferAction').isDisabled());await fits('Transfers');
+   await section('bookingIncomeDetails');
+   assert.equal(await p.locator('[data-action="reset-income-filters"]').count(),0);
+   const filters=await p.locator('.income-filters select').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));
+   assert.ok(Math.abs(filters[0].top-filters[1].top)<1&&Math.abs(filters[0].width-filters[1].width)<1);
+   await p.locator('#incomeAccount').selectOption('cash');
+   await p.locator('[data-action="reset-income-filters"]').click();
+   assert.equal(await p.locator('[data-action="reset-income-filters"]').count(),0);
+   assert.match(await p.locator('.income-totals').innerText(),/0,00\s+€/);
+   await fits('Erträge');
+   await navigate('more');await section('moreAccounts');
+   assert.deepEqual(await tabs(),['Konten','Daten','Quellen']);
+   const provider=p.locator('[data-provider-settings="synthetic"]');
+   const remove=provider.locator('[data-action="delete-provider"]');
+   if(await provider.getAttribute('open')!==null)await provider.locator('summary').first().click();
+   assert.ok(await remove.isHidden());
+   await provider.locator('summary').first().click();
+   assert.ok(await remove.isVisible());await fits('Konten');
+   await section('moreData');
+   assert.equal(await p.locator('#backupPassword').count(),0);
+   await p.locator('#backupPasswordSetup > summary').click();
+   await p.locator('#backupPassword').waitFor();
+   assert.equal(await p.locator('#backupPassword').getAttribute('autocomplete'),'new-password');
+   await fits('Backup-Passwort');
+   await section('moreSources');
+   await p.waitForFunction(()=>document.querySelector('#backupPassword')===null);
+   assert.match(await p.locator('#marketQuoteEvidence').innerText(),/27\.11\.2026/);
+   await fits('Quellen');
+   assert.deepEqual(await record(),before);
+   console.log(engine+' '+width+' px: Verlauf, Buchungen und Mehr bestanden');
+  }
+ }finally{await browser.close();}
+}

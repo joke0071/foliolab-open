@@ -17,11 +17,11 @@ test('history has compact periods, popup calendar and closed snapshot manager',(
  assert.match(app,/data-open-history-calendar/);
  assert.match(html,/id="historyCalendarGrid"/);
  assert.match(html,/id="addSnapshot" aria-label="Stichtag hinzufügen"/);
- assert.match(html,/<details class="snapshot-manager" id="snapshotManager" data-view-title="Historische Referenzwerte"><summary><span class="history-disclosure-title">[\s\S]*?Historische Referenzwerte<\/span><\/summary>/);
+ assert.match(html,/<details class="snapshot-manager" id="snapshotManager" data-view-title="Stichtage"><summary><span class="history-disclosure-title">[\s\S]*?Stichtage<\/span><\/summary>/);
  assert.doesNotMatch(html,/<details class="snapshot-manager" id="snapshotManager" open/);
  assert.doesNotMatch(html,/Entwicklung nach Stichtagen/);
  assert.match(html,/class="panel history-panel" role="region" aria-label="Vermögensstände im Zeitverlauf"/);
- assert.match(readFileSync(new URL('../src/section-views.js',import.meta.url),'utf8'),/\['historyDiagram','Vermögensverlauf'\]/);
+ assert.match(readFileSync(new URL('../src/section-views.js',import.meta.url),'utf8'),/\['historyDiagram','Verlauf'\]/);
  assert.match(css,/@media\(max-width:380px\)/);
 });
 

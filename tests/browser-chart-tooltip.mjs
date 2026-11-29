@@ -40,7 +40,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await bounded(plot,'actual '+tab);
    if(tab==='history')await p.screenshot({path:out+'/'+engine+'-history-390.png'});
   }
-  assert.match(await p.locator('#historyCoverageBody').textContent(),/Erfasste Kontrollpunkte sind keine interpolierte Tagesbewertung/,'explanation retained in coverage');
+  assert.match(await p.locator('#historyCoverageBody').textContent(),/Die gestrichelte Linie verbindet gespeicherte Stichtage/,'explanation retained in coverage');
   // Exercise the same renderer in its native main/position/wallet styling
   // contexts. Existing required suites retain full wallet/position flows.
   await p.evaluate(async()=>{

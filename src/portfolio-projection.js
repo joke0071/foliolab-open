@@ -5,15 +5,16 @@ import {duplicateWalletHoldings} from './wallet-identity.js';
 
 export const projectionLimits={start:1e9,monthly:1e7,years:50,lowRate:-90,highRate:50,inflation:30};
 
-export function projectionStart(positions,now=Date.now()){
+export function projectionStart(positions,now=Date.now(),{allowPartial=false}={}){
  const included=positions.filter(p=>p.valuationMode!=='excluded'&&quantityMath(p.wallet).units(p.quantityExact??p.quantity)!==0n);
  if(!included.length)return {value:null,reason:'Kein belegter aktueller Portfoliowert vorhanden.'};
  if(duplicateWalletHoldings({positions}).length)return {value:null,reason:'Mehrfach erfasste Walletbestände verhindern die Übernahme des Portfoliowerts.'};
- const missing=included.filter(p=>hasMissingPositionValue(p)||!automaticValuationConfirmed(p,now)).length;
- if(missing)return {value:null,reason:missing+(missing===1?' Position':' Positionen')+' ohne ausreichend belegte aktuelle Bewertung. Gib bei Bedarf einen eigenen Startwert ein.'};
- const value=Number(positionValuation(included).totalExactEUR);
+ const known=included.filter(p=>!hasMissingPositionValue(p)&&automaticValuationConfirmed(p,now));
+ const missing=included.length-known.length;
+ if(missing&&(!allowPartial||!known.length))return {value:null,reason:'Kein ausreichend belegter Gesamtwert. Startwert eingeben.'};
+ const value=Number(positionValuation(known).totalExactEUR);
  if(!(value>=0&&value<=projectionLimits.start))return {value:null,reason:'Der Portfoliowert liegt außerhalb des Bereichs für einen Szenario-Startwert.'};
- return {value,reason:'Vollständig belegter aktueller Portfoliowert verfügbar.'};
+ return {value,partial:missing>0,reason:missing?'Bekannte Teilwerte verfügbar.':'Vollständig belegter aktueller Portfoliowert verfügbar.'};
 }
 
 function inputNumber(input,min,max,label,integer=false){

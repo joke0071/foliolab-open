@@ -5,7 +5,7 @@ export function compactMoney(value, maximumFractionDigits=3){
  const n=Number(value);if(!Number.isFinite(n))return '–';
  const abs=Math.abs(n),unit=abs>=1000000?1000000:abs>=1000?1000:1;
  const number=new Intl.NumberFormat('de-AT',{maximumFractionDigits:unit===1?Math.max(2,maximumFractionDigits):maximumFractionDigits}).format(n/unit);
- return '€ '+number+(unit===1000000?' Mio.':unit===1000?' Tsd.':'');
+ return number+(unit===1000000?' Mio.':unit===1000?' Tsd.':'')+' €';
 }
 /** Calendar display only: never reinterpret or normalize an invalid stored day. */
 export function calendarDateLabel(value){

@@ -48,11 +48,11 @@ try{
  await page.locator('[data-section="snapshotManager"]').click();
  const list=page.locator('#snapshotList .history-row');
  assert.equal(await list.count(),2);
- assert.equal(await list.locator('[data-action="delete-snapshot"],.row-btn,svg').count(),0,'normal references have no destructive or icon actions');assert.equal(await list.locator('[data-action="edit-snapshot"]').count(),0,'normal mode hides editing');
+ assert.equal(await list.locator('[data-action="delete-snapshot"],.row-btn').count(),0,'normal references have no destructive or icon actions');assert.equal(await list.locator('[data-action="edit-snapshot"]').count(),0,'normal mode hides editing');
  const original=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).snapshots);
  await page.locator('#manageReferences').click();
  assert.equal(await list.first().locator('[data-action="edit-snapshot"]').count(),1,'observed original exposes a note-only editor');
- assert.match(await list.first().innerText(),/Datum und Betrag geschützt/);
+ assert.doesNotMatch(await list.first().innerText(),/Datum und Betrag geschützt/);
  await list.first().locator('[data-action="edit-snapshot"]').click();
  for(const name of ['date','manualTotalEUR'])assert.ok(await page.locator('#editorForm [name='+name+']').evaluate(e=>e.readOnly),'legacy observed original keeps '+name+' protected');
  assert.equal(await page.locator('#editorForm [name=note]').evaluate(e=>e.readOnly),false,'note remains editable without promoting provenance');

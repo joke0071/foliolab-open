@@ -60,7 +60,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await p.evaluate(async fixture=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(fixture);s.close();},fixture);await p.reload();await ready();const unchanged=await state();
    assert.equal(await p.locator('#totalValue').innerText(),sourced?money(0):'Nicht bewertet');
    assert.match(await p.locator('#dashboardValueLabel').innerText(),sourced?/Gesamtvermögen/:/Vermögen nicht bewertet/);
-   assert.equal(await p.locator('#donutTotal').innerText(),sourced?'€ 0':'–');
+   assert.equal(await p.locator('#donutTotal').innerText(),sourced?'0 €':'–');
    assert.equal(await p.locator('#donutTotal').getAttribute('title'),sourced?money(0):'Nicht bewertet');
    assert.equal(await p.locator('#donutShare').innerText(),sourced?'Gesamtwert':'Nicht bewertet');
    assert.equal(await p.locator('.provider-total').innerText(),sourced?money(0):'Nicht bewertet');

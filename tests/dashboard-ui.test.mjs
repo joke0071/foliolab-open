@@ -29,7 +29,7 @@ test('Charts never fall back to invented equally spaced dates for invalid or rev
  }
 });
 test('Compact money distinguishes audit examples and never turns missing values into zero',()=>{
- const cases=[[983.1,'€ 983,1'],[1000,'€ 1 Tsd.'],[1010,'€ 1,01 Tsd.'],[1059,'€ 1,059 Tsd.'],[9999,'€ 9,999 Tsd.'],[1234567,'€ 1,235 Mio.'],[-1010,'€ -1,01 Tsd.']];
+ const cases=[[983.1,'983,1 €'],[1000,'1 Tsd. €'],[1010,'1,01 Tsd. €'],[1059,'1,059 Tsd. €'],[9999,'9,999 Tsd. €'],[1234567,'1,235 Mio. €'],[-1010,'-1,01 Tsd. €']];
  for(const [value,label]of cases)assert.equal(compactAmount(value),label);
  for(const value of [null,undefined,'',NaN,Infinity,true])assert.equal(compactAmount(value),'–');
  assert.equal(new Set(cases.map(([v])=>compactAmount(v))).size,cases.length);

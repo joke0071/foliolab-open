@@ -77,7 +77,7 @@ try{
  assert.equal(await page.locator('#performanceSummary').textContent(),'','Unavailable return is explained only on opening');
  await page.locator('[data-section="performanceDetails"]').click();
  assert.equal(await perf.evaluate(el=>el.open),true);
- assert.match(await page.locator('#performanceInfo').innerText(),/XIRR/);
+ assert.match(await page.locator('#performanceInfo').innerText(),/IZF/);
  assert.equal(await page.locator('#startPerformance').isVisible(),true);
  await page.locator('#mobileNav [data-page="more"]').click();await page.locator('[data-section="moreSources"]').click();
  await page.locator('#blockchainSettings').evaluate(el=>el.open=true);

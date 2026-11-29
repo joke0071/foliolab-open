@@ -21,14 +21,14 @@ try{
  await page.locator('[data-range="all"]').click();
  assert.match(await page.locator('#historyRange').innerText(),/Vermögensspanne/);
  assert.equal(await page.locator('#historyRange .range-track i').evaluate(el=>el.style.left),'100%');
- const returns=page.getByRole('link',{name:'Rendite & Geldflüsse'});
+ const returns=page.getByRole('link',{name:'Rendite'});
  for(const width of [320,390,430,768,1440]){
   await page.setViewportSize({width,height:850});
   await returns.click();
   assert.equal(await returns.getAttribute('aria-current'),'page');
   assert.ok(await page.locator('#performanceDetails').evaluate(el=>el.open));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow at '+width);
-  await page.getByRole('link',{name:'Vermögensverlauf',exact:true}).click();
+  await page.getByRole('link',{name:'Verlauf',exact:true}).click();
   assert.equal(await returns.getAttribute('aria-current'),null);
   assert.equal(await page.locator('#performanceDetails').isVisible(),false);
  }

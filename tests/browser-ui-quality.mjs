@@ -13,6 +13,7 @@ import {browserGateDeadline,waitForAppServiceWorker} from './browser-gate-deadli
 // but finish one module before starting the next against the same live host.
 for(const check of [
  './browser-navigation-installation.mjs',
+ './browser-compact-subviews.mjs',
  './browser-header-status.mjs',
  './browser-missing-position-value.mjs',
  './browser-chart-tooltip.mjs',
@@ -91,7 +92,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     if(page==='bookings'){
      assert.equal(await p.locator('#bookingTransferDetails').count(),0,'separate transfer accordion has been replaced');
      assert.equal(await p.locator('#bookingUndoActions').isVisible(),false,'no empty undo strip without an available receipt');
-     assert.deepEqual(await p.locator('#sectionNav a').allTextContents(),['Buchungen','Erträge und Abzüge','Interne Transfers']);
+     assert.deepEqual(await p.locator('#sectionNav a').allTextContents(),['Buchungen','Erträge','Transfers']);
      assert.equal(await p.locator('#bookingIncomeDetails').isVisible(),false);
      assert.equal(await p.locator('#bookingTransferAction').isVisible(),false);
      const [heading,filters,list]=await Promise.all(['#bookingPanel>.panel-head-actions','.booking-filter-tools','#bookingList'].map(selector=>p.locator(selector).boundingBox()));

@@ -55,7 +55,7 @@ test('Rendered position drills include exact account context and escape injected
  const html=renderProviderAccounts(m,money,valueEUR,escapeHTML,new Set([m.providers[0].id]),new Set([p.id]));
  assert.match(html,/provider-position-accordion/);assert.match(html,/data-position-id=/);
  assert.match(html,/class="account-allocation"/,'The compact allocation ring remains in the summary');
- assert.match(html,/€\s*1\.000,00/,'The current EUR value remains in the summary');
+ assert.match(html,/1\.000,00\s*€/,'The current EUR value remains in the summary');
  assert.match(html,/open/);assert.ok(!html.includes('<img src=x>'));
  const detail=positionDetailMarkup(p,m,{esc:escapeHTML,money,quant:String,valueEUR});
  assert.match(detail,/Kurs je Einheit/);assert.match(detail,/Bestand/);assert.match(detail,/Einstandswert/);

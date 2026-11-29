@@ -49,7 +49,7 @@ test('The only populated depot shares its provider summary and empty accounts sh
  assert.match(html,/provider-note">Depot · 2 Positionen/);
  assert.equal(html.split(money(100)).length-1,1);
  assert.doesNotMatch(html,/provider-account-head|data-action="view-account"|0 Positionen/);
- assert.ok(!html.includes(money(0)));
+ assert.ok(!html.includes('>'+money(0)+'<'));
  assert.match(html,/provider-empty-cash-card"><span class="simple-cash-label"><strong>Verrechnungskonto<\/strong><small>EUR<\/small><\/span><small class="provider-empty-cash-status">Kein Bestand erfasst/);
  assert.ok(html.indexOf('ETF B')<html.indexOf('Verrechnungskonto'));
  assert.equal(frozenCopy(m),before);
