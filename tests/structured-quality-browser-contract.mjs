@@ -1,3 +1,4 @@
+import {openPositionFilters} from './browser-disclosures.mjs';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 /** Runs against the delivered modules in the existing isolated synthetic profile.
@@ -65,7 +66,7 @@ export async function structuredQualityBrowserContract({p,nav,record,scan,engine
   const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();
  });
  await p.reload();await p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
- await nav('positions');await p.locator('#positionSearch').fill('SYNTHETIC unmatched search');await p.locator('#positionSort').selectOption('name');await p.locator('#positionArchiveFilter').selectOption('active');
+ await nav('positions');await openPositionFilters(p);await p.locator('#positionSearch').fill('SYNTHETIC unmatched search');await p.locator('#positionSort').selectOption('name');await p.locator('#positionArchiveFilter').selectOption('active');
  const before=await record();
  for(const width of [320,360,390,412,430,768,1440]){
   await p.setViewportSize({width,height:900});await nav('dashboard');

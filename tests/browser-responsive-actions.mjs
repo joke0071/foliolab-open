@@ -8,11 +8,12 @@ const page=await legacyPage(browser,{viewport:{width:390,height:850}});
 const widths=[320,360,390,430,767,768,900,1024,1280,1440];
 const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
  const mobile=width<=767;
- const group=target.locator('#'+name+'Page .action-group');
+ const book=name==='bookings'&&emptyBookings;
+ const group=target.locator(book?'.booking-book .action-group':'#'+name+'Page .action-group');
    const measured=await group.evaluate(el=>{
     const buttons=[...el.querySelectorAll('.responsive-action')];
     const rects=buttons.map(x=>x.getBoundingClientRect());
-    const parent=el.closest('.toolbar,.panel-head-actions').getBoundingClientRect();
+    const parent=el.closest('.toolbar,.panel-head-actions,.booking-book').getBoundingClientRect();
     const labelVisible=buttons.map(x=>getComputedStyle(x.querySelector('.action-label')).display!=='none');
     return {
      labels:labelVisible,rects:rects.map(r=>({x:r.left,y:r.top,w:r.width,h:r.height})),
@@ -29,6 +30,11 @@ const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
    assert.ok(measured.within,name+' buttons exceed card at '+width+': '+JSON.stringify(measured));
    assert.ok(measured.scroll<=measured.viewport+1,name+' horizontal overflow at '+width+': '+JSON.stringify(measured));
    assert.ok(measured.rects.every(x=>Math.abs(x.y-measured.rects[0].y)<=1),name+' buttons wrapped at '+width);
+   if(book){
+    assert.deepEqual(await group.locator('.book-caption').allTextContents(),['CSV','Manuell']);
+    assert.ok(measured.rects.every(r=>r.w>=44&&r.h>=44));
+    return;
+   }
    const labelsVisible=!mobile||(name==='bookings'&&emptyBookings&&width<=720);
    assert.ok(measured.labels.every((x,i)=>x===(labelsVisible||(name==='bookings'&&i===0))),name+' labels do not match populated/empty breakpoint at '+width);
    assert.ok(measured.labelsWithin.every((within,i)=>!measured.labels[i]||within),name+' visible labels exceed their buttons at '+width+': '+JSON.stringify(measured));
@@ -124,13 +130,13 @@ try{
   const emptyBefore=await record();
   await filled.locator('#mobileNav [data-page="bookings"]').click();
   // Synthetic label typography stress; this is not a browser-zoom measurement.
-  await filled.locator('#bookingsPage .action-group .action-label').evaluateAll(labels=>{for(const label of labels)label.style.fontSize=parseFloat(getComputedStyle(label).fontSize)*2+'px';});
+  await filled.locator('.booking-book .action-group .book-caption').evaluateAll(labels=>{for(const label of labels)label.style.fontSize=parseFloat(getComputedStyle(label).fontSize)*2+'px';});
   for(const width of [320,390]){
    await filled.setViewportSize({width,height:850});
-   const measured=await filled.locator('#bookingsPage .action-group').evaluate(group=>{
+   const measured=await filled.locator('.booking-book .action-group').evaluate(group=>{
     const box=group.getBoundingClientRect();
     return {viewport:innerWidth,scroll:document.documentElement.scrollWidth,groupWithin:box.left>=0&&box.right<=innerWidth+1,buttons:[...group.querySelectorAll('.responsive-action')].map(button=>{
-     const r=button.getBoundingClientRect(),label=button.querySelector('.action-label'),l=label.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(label);
+     const r=button.getBoundingClientRect(),label=button.querySelector('.book-caption'),l=label.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(label);
      return {width:r.width,height:r.height,labelWithin:l.left>=r.left-1&&l.right<=r.right+1&&l.top>=r.top-1&&l.bottom<=r.bottom+1,textWithin:[...range.getClientRects()].every(t=>t.left>=r.left-1&&t.right<=r.right+1&&t.top>=r.top-1&&t.bottom<=r.bottom+1),withinGroup:r.left>=box.left-1&&r.right<=box.right+1};
     })};
    });

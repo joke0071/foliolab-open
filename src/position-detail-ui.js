@@ -27,7 +27,7 @@ function collapsedHistory(message,{esc,id='',retry=false}){
  return '<details class="position-history-compact"><summary>Kursverlauf nicht verfügbar</summary><p class="position-history-unavailable">'+esc(message)+'</p>'+action+'</details>';
 }
 
-const quoteCurrency=(value,currency)=>new Intl.NumberFormat('de-AT',{style:'currency',currency,maximumFractionDigits:currency==='JPY'?0:6}).format(value);
+const quoteCurrency=(value,currency)=>new Intl.NumberFormat(currency==='EUR'?'de-DE':'de-AT',{style:'currency',currency,maximumFractionDigits:currency==='JPY'?0:6}).format(value);
 const securityKind=p=>['etf','stock','fund'].includes(p.kind);
 const positionCharts=new WeakMap();
 function positionChartTools(p,model,esc,sourcesOpen){
@@ -131,7 +131,7 @@ export async function loadPositionDetail(position,model,mount,{days=30,reuse=fal
    if(valued.length>=2&&!projection.partial){points=valued.map(r=>({date:r.date,totalEURExact:r.valueEURExact,detail:'Bestand '+r.quantityExact+' · Kurs '+r.priceExact+' '+position.currency+' · EUR-Faktor '+r.fxExact+' · '+r.source}));kind='historical-value';currency='EUR';}
   }
   const fmt=kind==='market'?x=>quoteCurrency(x,currency):money;
-  const axisFormat=kind==='market'?x=>new Intl.NumberFormat('de-AT',{
+  const axisFormat=kind==='market'?x=>new Intl.NumberFormat(currency==='EUR'?'de-DE':'de-AT',{
    style:'currency',currency,notation:Math.abs(x)>=1000?'compact':'standard',
    maximumFractionDigits:Math.abs(x)<0.0001?8:Math.abs(x)<1?6:1
   }).format(x):undefined;

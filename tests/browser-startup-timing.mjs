@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-// The 300ms CSS delay starts when the animation is ready, not when app.js
+// The 150ms CSS delay starts when the animation is ready, not when app.js
 // is requested. Keep the original 450ms observation window after that anchor.
 export async function waitForStartupRevealWindow(page){
  await page.waitForFunction(()=>getComputedStyle(document.getElementById('appStartup')).animationName==='startup-show');

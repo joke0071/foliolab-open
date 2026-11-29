@@ -33,3 +33,8 @@ export async function revealAction(action){
  throw Error('Action remains inside an unexpectedly deep closed disclosure');
 }
 export async function clickDisclosed(action){await revealAction(action);await action.click();}
+
+export async function openPositionFilters(page){
+ const panel=page.locator('#positionFilterPanel');
+ if(!await panel.evaluate(el=>el.open))await panel.locator(':scope > summary').click();
+}

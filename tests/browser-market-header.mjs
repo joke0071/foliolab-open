@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {legacyContext} from './legacy-browser-fixture.mjs';
+import {indicators} from '../src/market-indicators.js';
+
+const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+const context=await legacyContext(browser,{viewport:{width:390,height:820},hasTouch:true});
+const page=await context.newPage();let requests=0;
+const base=process.env.UI_BASE||'http://127.0.0.1:4173';
+const market=page.locator('[data-overview-mode=market]'),depot=page.locator('[data-overview-mode=depot]');
+const cells=page.locator('.market-cell'),sheet=page.locator('#marketSheet');
+const now=Date.now(),at=new Date(now).toISOString();
+let failBtc=false;
+await page.route('**/api/market',route=>{
+ requests++;
+ const values=[23.45,26.5,3.63,121,4026,104300,31];
+ const rows=indicators.map(({id},i)=>({
+  id,value:values[i],observed:at.slice(0,10),fetched:at,expires:now+3600000,
+  range:{low:0,high:values[i]*2,lowDate:'2025-11-29',highDate:'2026-10-01',from:'2025-11-29'}
+ }));
+ Object.assign(rows[0],{value:66,classification:'Optimistisch',momentum:.042,volatility:.118,range:{low:0,high:100}});
+ if(failBtc)rows[5]={id:'btc',state:'unavailable',retryAfter:Date.now()+120000};
+ return route.fulfill({json:{version:1,rows}});
+});
+try{
+ await page.goto(base);await depot.waitFor();assert.equal(requests,0);
+ assert.ok(!(await page.evaluate(()=>indexedDB.databases())).some(db=>db.name==='foliolab-market'));
+ await page.locator('[data-allocation-unit=percent]').tap();assert.equal(requests,0);
+ for(const width of [320,390,430]){
+  await page.setViewportSize({width,height:820});
+  await market.tap();await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
+  assert.equal(await cells.count(),7);assert.equal(await page.locator('.allocation-units').isVisible(),false);
+  const dimensions=await cells.evaluateAll(nodes=>nodes.map(el=>{
+   const r=el.getBoundingClientRect(),n=el.querySelector('b');
+   return {x:r.left,right:r.right,w:r.width,h:r.height,tab:getComputedStyle(n).fontVariantNumeric,
+    inside:[...el.querySelectorAll('.market-label span,b,small')].every(child=>{const text=document.createRange();text.selectNodeContents(child);const box=text.getBoundingClientRect();return !box.width||(box.left>=r.left-.5&&box.right<=r.right+.5);})};
+  }));
+  assert.ok(dimensions.every(r=>r.x>=0&&r.right<=width+.1&&r.w>=44&&r.h>=44&&r.inside&&r.tab.includes('tabular-nums')),width+' '+JSON.stringify(dimensions));
+  assert.equal(await page.locator('#marketGrid').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+  assert.ok(await page.getByRole('link',{name:'Alternative.me',exact:true}).isVisible());
+  await cells.first().tap();
+  const moodText=await sheet.innerText();
+  for(const expected of [/US-Aktienstimmung/,/Optimistisch/,/\+4,2\s*%/,/11,8\s*%/,/504 Handelstage/,/FRED SP500/])assert.match(moodText,expected);
+  await cells.first().tap();
+  const target=cells.nth(5);await target.tap();assert.ok(await sheet.isVisible());
+  assert.match(await sheet.innerText(),/52 Wochen/);let r=await sheet.boundingBox();assert.ok(r.x>=0&&r.x+r.width<=width+.1);
+  await target.tap();assert.equal(await sheet.isVisible(),false);
+  await target.tap();await page.locator('#marketHeading').tap();assert.equal(await sheet.isVisible(),false);
+  await target.tap();await page.keyboard.press('Escape');assert.equal(await sheet.isVisible(),false);
+  await depot.tap();assert.ok(await page.locator('[data-allocation-unit=percent]').isVisible());
+  assert.equal(await page.locator('[data-allocation-unit=percent]').getAttribute('aria-pressed'),'true');
+ }
+ assert.equal(requests,1);
+ await page.setViewportSize({width:320,height:820});await market.tap();
+ await page.evaluate(()=>document.documentElement.style.fontSize='200%');
+ const grid=page.locator('#marketGrid');
+ await page.waitForFunction(()=>document.getElementById('marketGrid').hasAttribute('data-more-right'));
+ await grid.evaluate(el=>{el.scrollLeft=el.scrollWidth;});
+ await page.waitForFunction(()=>!document.getElementById('marketGrid').hasAttribute('data-more-right'));
+ await cells.last().tap();assert.match(await sheet.innerText(),/Krypto Fear & Greed/);
+ await page.locator('#marketSheetClose').tap();
+ await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
+ await depot.tap();
+ await page.evaluate(async()=>{
+  const db=await new Promise((resolve,reject)=>{const q=indexedDB.open('foliolab-market');q.onsuccess=()=>resolve(q.result);q.onerror=reject;});
+  await new Promise(resolve=>{const tx=db.transaction('indicators','readwrite'),store=tx.objectStore('indicators'),r=store.get('btc');r.onsuccess=()=>store.put({...r.result,expires:0});tx.oncomplete=resolve;});db.close();
+ });
+ failBtc=true;await page.reload();await depot.waitFor();assert.equal(requests,1);
+ await market.tap();await page.waitForFunction(()=>document.getElementById('marketStatus').textContent.includes('BTC'));
+ assert.equal(await cells.nth(5).locator('b').textContent(),'104,3k');assert.equal(requests,2);
+ await context.setOffline(true);await depot.tap();await market.tap();
+ assert.equal(await cells.nth(5).locator('b').textContent(),'104,3k');assert.match(await page.locator('#marketStatus').innerText(),/Offline/);assert.equal(requests,2);
+ await page.locator('#mobileNav [data-page=history]').tap();assert.equal(await market.isVisible(),false);
+ console.log('Market header 320/390/430 · seven targets, no clipping, units, detail touch, no cold requests, IndexedDB and partial/offline fallback PASS');
+}finally{await browser.close();}

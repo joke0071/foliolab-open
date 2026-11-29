@@ -126,6 +126,12 @@ Die bisherige private Foliolab-App wird **nicht** eingebunden und dieses Reposit
 
 Die Projektinstanz läuft unter https://foliolab.pages.dev/ mit Cloudflare Access. Cloudflare Pages veröffentlicht den Branch `main` über seine Git-Integration. Eigene Instanzen lassen sich mit einem statischen HTTPS-Webserver betreiben.
 
+### Marktdaten der Übersicht
+
+Ein Tipp auf „Markt“ lädt die sieben Kapseln über die Pages Function `/api/market`. Sie bündelt die festen Quellen und speichert jede Reihe mit eigener Gültigkeit im Edge-Cache. Der Browser hält den letzten verfügbaren Stand in der separaten IndexedDB `foliolab-market`. Beobachtungsdatum und Abrufzeit bleiben getrennt. Der reine statische Export kann bereits gespeicherte Werte offline anzeigen.
+
+Pages kompiliert `functions/api/market.js` aus dem Projektstamm. Die Ausgabedatei `_routes.json` begrenzt die Route auf `/api/market`. Der CoinGecko-Zugang kann über das serverseitige Secret `COINGECKO_DEMO_KEY` oder `COINGECKO_PRO_KEY` passend zum verwendeten Tarif eingerichtet werden. Die private Instanz berechnet die US-Aktienstimmung aus FRED `SP500`. Der Endpunkt liefert den gerundeten Score, die Einstufung, den Stichtag und die beiden aktuellen Kennzahlen. Die Schlusskursreihe bleibt bei der Berechnung auf dem Server. Für eine öffentliche Weitergabe sind die Bedingungen der Eingangsreihe gesondert zu prüfen.
+
 ### Sicherheitskontrolle vor öffentlicher Freigabe
 
 1. Ein **neues, leeres** Repository verwenden; niemals die Historie des privaten Projekts spiegeln.

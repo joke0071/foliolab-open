@@ -10,7 +10,7 @@ test('historical quantity axis has no monetary unit',()=>{
 test('historical price axes identify actual currency without zeroing tiny values',()=>{
  assert.match(historicalAxisLabel(1e-9,'USD'),/^\$\s*1E-9$/);
  assert.match(historicalAxisLabel(100,'USD'),/^\$\s*100$/);
- assert.match(historicalAxisLabel(100,'EUR'),/^€\s*100$/);
+ assert.match(historicalAxisLabel(100,'EUR'),/^100\s*€$/);
 });
 test('large axis labels remain compact; invalid values stay unavailable',()=>{
  const large=historicalAxisLabel(1e12,'USD');
