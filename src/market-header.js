@@ -56,7 +56,7 @@ function isOld(row,spec){
 
 export function createMarketHeader(){
  const mode=byId('overviewMode'),panel=byId('marketPanel'),grid=byId('marketGrid'),sheet=byId('marketSheet'),status=byId('marketStatus');
- const wordmark=document.querySelector('.overview-wordmark'),depotTitle=wordmark.parentElement,marketTitle=byId('marketTitle');
+ const marketTitle=byId('marketTitle');
  const data=new Map(),buttons=new Map();
  function updateFade(){grid.toggleAttribute('data-more-right',grid.scrollWidth-grid.clientWidth-grid.scrollLeft>1);}
  grid.addEventListener('scroll',updateFade,{passive:true});
@@ -199,7 +199,6 @@ export function createMarketHeader(){
   selected=market;panel.hidden=!market;
   document.documentElement.classList.toggle('overview-market',market);
   marketTitle.hidden=!market;
-  (market?marketTitle:depotTitle).prepend(wordmark);
   byId('marketInfoToggle').hidden=!market;
   if(!market&&byId('marketInfo').matches(':popover-open'))byId('marketInfo').hidePopover();
   for(const button of mode.querySelectorAll('button'))button.setAttribute('aria-pressed',String((button.dataset.overviewMode==='market')===market));

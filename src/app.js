@@ -507,20 +507,13 @@ function renderHistoryRange(samples,basis){
 function updateConnectionTiles(){
  const system=$('systemHeader');
  system.dataset.accounts=model.accounts.length?'active':'empty';
- const accountsLabel=countLabel(model.accounts.length,'Konto','Konten')+' · '+model.providers.length+' Anbieter';
- $('segmentAccounts').setAttribute('aria-label',accountsLabel);
- $('segmentAccounts').title=accountsLabel;
- $('systemAccountCount').textContent=countLabel(model.accounts.length,'Konto','Konten');
+ $('systemAccountCount').textContent=model.providers.length+' Anbieter · '+countLabel(model.accounts.length,'Konto','Konten');
  const s=model.settings;
  const sources=[['CoinGecko (ohne Schlüssel verfügbar)',true],['Alpha Vantage',Boolean(s.alphaVantageKey)],['Marketstack',Boolean(s.marketstackKey)],['EODHD',Boolean(s.eodhdWorkerEndpoint&&s.eodhdWorkerAccessToken)]];
  const label=$('headSources'),button=label.parentElement;
  const active=sources.filter(([,on])=>on).length;
  system.dataset.sources=active?'active':'empty';
  label.textContent='Kurse '+active+'/'+sources.length;
- const sourcesLabel=active+' von '+sources.length+' Kursquellen eingerichtet';
- $('segmentSources').setAttribute('aria-label',sourcesLabel);
- $('segmentSources').title=sourcesLabel;
-
  button.title=sources.map(([key,on])=>key+': '+(on?'eingerichtet':'aus')).join(' · ');
  button.setAttribute('aria-label',label.textContent+' · '+button.title);
 }
@@ -1408,15 +1401,16 @@ function renderBackupStatus(){
  let value='';
  try{value=localStorage.getItem('foliolab-open-last-backup-at')||'';}catch{}
  const date=new Date(value);
- const remote=window.FolioDriveBackup?.getStatus?.().lastBackupAt;
- const latest=Math.max(Date.parse(remote)||0,date.getTime()||0);
- const secured=latest>0;
- $('systemHeader').dataset.backup=secured?'saved':'open';
- $('headBackup').textContent=secured?'Gesichert':'Backup offen';
+ const remote=window.FolioDriveBackup?.getStatus?.()||{};
+ const latest=Math.max(Date.parse(remote.lastBackupAt)||0,date.getTime()||0);
  const backupDate=latest?new Date(latest).toLocaleDateString('de-AT'):'';
- $('headBackup').parentElement.title=backupDate?'Letzte Sicherung am '+backupDate+(backupCounter()?' · Änderungen seit der Sicherung':''):'Noch keine Sicherung erstellt';
- $('segmentBackup').title=$('headBackup').parentElement.title;
- $('segmentBackup').setAttribute('aria-label',$('segmentBackup').title);
+ const changes=backupCounter();
+ let label='Sicherung offen · Backup oder Drive einrichten';
+ if(remote.connected)label='Datensicherung aktiv · Google Drive verbunden';
+ else if(latest)label='Datensicherung aktiv · '+(changes?'Backup vom '+backupDate:'Backup aktuell');
+ $('systemHeader').dataset.backup=remote.connected||latest?'saved':'open';
+ $('headBackup').textContent=label;
+ $('headBackup').parentElement.title=backupDate?'Letzte Sicherung am '+backupDate+(changes?' · Änderungen seit der Sicherung':''):'Noch keine Sicherung erstellt';
  element.textContent=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
   :'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.';

@@ -45,8 +45,8 @@ try{
   assert.ok(await page.locator('#mobileHeader .booking-header-actions').isVisible());
   assert.match(await page.locator('#mobileContext').innerText(),/0 Buchungen/);
   await page.locator('#mobileNav [data-page=more]').click();
-  assert.match(await page.locator('#systemHeader').innerText(),/Lokal ·/);
-  assert.match(await page.locator('#systemHeader').innerText(),/Backup offen/);
+  assert.match(await page.locator('#systemHeader').innerText(),/Lokal/);
+  assert.match(await page.locator('#systemHeader').innerText(),/Sicherung offen/);
   await page.locator('#mobileNav [data-page=dashboard]').click();
  }
  await page.setViewportSize({width:390,height:850});

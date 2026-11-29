@@ -9,6 +9,7 @@ const page=await context.newPage();let requests=0;
 const base=process.env.UI_BASE||'http://127.0.0.1:4173';
 const market=page.locator('[data-overview-mode=market]'),depot=page.locator('[data-overview-mode=depot]');
 const wordmark=page.locator('.overview-wordmark');
+const visibleBrand=page.locator('.overview-wordmark:visible,.sidebar .logo>span:visible');
 const cells=page.locator('.market-cell'),sheet=page.locator('#marketSheet');
 const now=Date.now(),at=new Date(now).toISOString();
 let failBtc=false;
@@ -64,7 +65,8 @@ try{
   assert.ok(Math.abs(modes.x-units.x)<1&&units.y>=modes.y+modes.height&&units.y-modes.y-modes.height<=4);
   const logo=await wordmark.boundingBox();
   if(width<=720)assert.ok(logo && logo.x+logo.width<=modes.x && logo.y<=modes.y+modes.height);
-  await market.tap();assert.equal(await page.locator('#marketTitle .overview-wordmark').isVisible(),width<=720);await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
+  assert.equal(await visibleBrand.count(),1);
+  await market.tap();assert.equal(await visibleBrand.count(),0);await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
   assert.equal(await cells.count(),7);assert.equal(await page.locator('.allocation-units').isVisible(),false);
   const dimensions=await cells.evaluateAll(nodes=>nodes.map(el=>{
    const r=el.getBoundingClientRect(),n=el.querySelector('b');
@@ -107,7 +109,7 @@ try{
   await target.tap();assert.equal(await sheet.isVisible(),false);
   await target.tap();await page.locator('#marketHeading').tap();assert.equal(await sheet.isVisible(),false);
   await target.tap();await page.keyboard.press('Escape');assert.equal(await sheet.isVisible(),false);
-  await depot.tap();assert.equal(await signal.isVisible(),false);assert.ok(await page.locator('[data-allocation-unit=percent]').isVisible());
+  await depot.tap();assert.equal(await visibleBrand.count(),1);assert.equal(await signal.isVisible(),false);assert.ok(await page.locator('[data-allocation-unit=percent]').isVisible());
   assert.equal(await page.locator('[data-allocation-unit=percent]').getAttribute('aria-pressed'),'true');
  }
  assert.equal(requests,1);
