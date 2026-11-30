@@ -1489,10 +1489,8 @@ async function confirmLegacyQuoteRepair(positionId,field,button){
  }catch(error){notify('Kursprüfung: '+String(error.message||error).slice(0,180),true);}
  finally{button.disabled=false;}
 }
-function syncEmptyHeaderStatus(){
- const empty=$('systemHeader').dataset.backup==='empty',installHidden=$('installButtonMobile').hidden;
- $('headBackup').hidden=empty||!installHidden;
- $('systemEmptyLabel').hidden=!empty||!installHidden;
+function syncBackupHeaderAction(){
+ $('headBackup').hidden=$('systemBackupStrip').hidden||!$('installButtonMobile').hidden;
 }
 function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summaryOnly=false}={}){
  const element=$('backupStatus');
@@ -1505,7 +1503,9 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  const localBackupAt=date.getTime()||0;
  const latest=Math.max(driveBackupAt,localBackupAt);
  const changes=backupCounter();
- const hasLocalData=Boolean(model.providers.length||model.accounts.length||model.positions.length||model.bookings.length||model.snapshots.length);
+ const hasPortfolioEntries=Boolean(model.providers.length||model.accounts.length||model.positions.length||
+  model.bookings.length||model.journalEntries.length);
+ const hasLocalData=hasPortfolioEntries||model.snapshots.length>0;
  const state=hasLocalData?(latest?(changes?'due':'saved'):'open'):'empty';
  const system=$('systemHeader');
  system.dataset.storage=storageState;
@@ -1528,8 +1528,10 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
   station.setAttribute('aria-label',label+' · '+description);
  }
  $('headBackup').textContent=state==='saved'?'✓ Gesichert':state==='empty'?'':'⚠ Backup offen';
- $('systemBackupStrip').dataset.tone=!hasLocalData?'neutral':storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
- syncEmptyHeaderStatus();
+ const backupStrip=$('systemBackupStrip');
+ backupStrip.dataset.tone=!hasLocalData?'neutral':storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
+ backupStrip.hidden=$('systemAccountCount').hidden=$('systemSourceStatus').hidden=!hasPortfolioEntries;
+ syncBackupHeaderAction();
  if(summaryOnly||element.classList.contains('lab-loading'))return;
  element.textContent=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
@@ -4101,7 +4103,7 @@ function updateInstallControls(){
   const name='FolioLab als App installieren';
   button.setAttribute('aria-label',name);button.title=name;
  });
- syncEmptyHeaderStatus();
+ syncBackupHeaderAction();
 
  if(installed&&$('installHelpDialog').open)$('installHelpDialog').close();
  hint.hidden=installed||!direct||installPromptBusy||!installDesktopMedia.matches||installHintPreference.dismissed;
@@ -4116,11 +4118,11 @@ const fullscreenButton=$('toggleFullscreen'),fullscreenRoot=document.documentEle
 if(document.fullscreenEnabled&&typeof fullscreenRoot.requestFullscreen==='function'&&typeof document.exitFullscreen==='function'){
  const updateFullscreenButton=()=>{
   fullscreenButton.hidden=launchedFullscreen();
-  fullscreenButton.setAttribute('aria-pressed',String(document.fullscreenElement===fullscreenRoot));
+  fullscreenButton.setAttribute('aria-pressed',String(Boolean(document.fullscreenElement)));
  };
  fullscreenButton.addEventListener('click',async()=>{
   try{
-   if(document.fullscreenElement===fullscreenRoot)await document.exitFullscreen();
+   if(document.fullscreenElement)await document.exitFullscreen();
    else{
     fullscreenFromStandalone=standaloneMedia.matches;
     await fullscreenRoot.requestFullscreen({navigationUI:'hide'});

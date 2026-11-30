@@ -91,13 +91,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.ok(heading.every((r,i)=>r.left>=0&&r.right<=width&&r.bottom<=strip.y+.5&&r.fits&&
     Math.abs(r.top+r.height/2-heading[0].top-heading[0].height/2)<1&&
     (!i||r.height>=44&&r.width>=44&&r.left>=heading[i-1].right-.5)),JSON.stringify({width,heading,strip}));
-   const pill=page.locator('#installButtonMobile:visible');
-   if(await pill.count())assert.deepEqual(await pill.evaluate(el=>[
-    getComputedStyle(el).borderRadius,getComputedStyle(el,'::before').backgroundColor
-   ]),['999px','rgba(255, 255, 255, 0.65)']);
-   assert.deepEqual(await page.locator('#systemBackupStrip').evaluate(el=>[
-    getComputedStyle(el).borderRadius,getComputedStyle(el).backgroundColor,getComputedStyle(el).boxShadow
-   ]),['0px','rgba(0, 0, 0, 0)','none']);
+   assert.ok(await page.locator('#systemBackupStrip').evaluate(el=>{
+    const style=getComputedStyle(el);
+    return style.borderRadius==='9999px'&&style.borderWidth==='1px'&&style.backgroundImage.startsWith('linear-gradient(');
+   }));
    for(const value of ['135deg','rgb(227, 236, 250)','rgb(238, 243, 252)','rgb(248, 250, 253)']){
     assert.ok((await layout()).gradient.includes(value));
    }
@@ -191,8 +188,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     for(const visible of [true,false]){
      await setInstallVisible(visible);
      assert.equal(await page.locator('#installButtonMobile').isVisible(),visible);
-     assert.equal(await page.locator('#headBackup').isVisible(),!visible&&stage!=='leer');
-     assert.equal(await page.locator('#systemEmptyLabel').isVisible(),!visible&&stage==='leer');
+     assert.equal(await page.locator('#headBackup').isVisible(),!visible);
      await assertGeometry(width);
      await checkFocus();
      if(process.env.UI_MORE_SCREENSHOTS&&engine==='chromium')await header.screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${stage}-${width}-${visible?'install':'installed'}.png`});
@@ -225,19 +221,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await go('history');assert.equal(await page.locator('#historyEntry .entry-title').innerText(),'0 Stichtage');
   await go('positions');assert.equal(await page.locator('#mobileContext .entry-title').innerText(),'0 Positionen');
   await go('bookings');assert.equal(await page.locator('.booking-scope').innerText(),'0 Buchungen');
-  await more();assert.equal(await page.locator('#systemAccountCount').innerText(),'0 Anbieter · 0 Konten');
+  await more();
+  for(const selector of ['#systemAccountCount','#systemBackupStrip','#systemSourceStatus']){
+   assert.ok(await page.locator(selector).isHidden());
+  }
   assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'neutral');
   assert.equal(await badge('marketSettings').getAttribute('data-state'),'partial');
   assert.match(await badge('blockchainSettings').getAttribute('aria-label'),/Solana-RPC \(öffentlich\)/);
-  await checkWidths(['Kurse 1/4','Chains 1/3','Worker 0/2','Täglich'],'leer',['idle','idle','idle'],'neutral');
-  await infoToggle.tap();
-  await info.waitFor();
-  await info.getByRole('button',{name:'Quelleninfo schließen'}).tap();
-  await info.waitFor({state:'hidden'});
-  await infoToggle.tap();
-  await info.waitFor();
-  await page.touchscreen.tap(2,2);
-  await info.waitFor({state:'hidden'});
   await page.evaluate(async({alphaKey,marketstackKey})=>{
    const {blankModel,createProvider,createAccount,createPosition,snapshot}=await import('/src/model.js');
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
@@ -288,6 +278,14 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await more();
   assert.deepEqual(await page.locator('#systemTitle').evaluate(typography),positionTitle);
   assert.equal(await page.locator('#systemAccountCount').innerText(),'3 Anbieter · 6 Konten');
+  await infoToggle.tap();
+  await info.waitFor();
+  await info.getByRole('button',{name:'Quelleninfo schließen'}).tap();
+  await info.waitFor({state:'hidden'});
+  await infoToggle.tap();
+  await info.waitFor();
+  await page.touchscreen.tap(2,2);
+  await info.waitFor({state:'hidden'});
   await badge('optionalConnections').focus();await badge('optionalConnections').press('Enter');
   assert.equal(new URL(page.url()).hash,'#optionalConnections');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'pageTitle');

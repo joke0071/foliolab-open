@@ -41,6 +41,75 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(third.y,fourth.y);
    assert.ok(Math.abs(second.x-first.x-first.w-10)<1&&Math.abs(third.y-first.y-first.h-10)<1);
   };
+  const assertMoreHeader=async(width,filled)=>{
+   const header=page.locator('#systemHeader');
+   await visible('#systemTitle');
+   for(const selector of ['#systemAccountCount','#systemBackupStrip','#systemSourceStatus']){
+    assert.equal(await page.locator(selector).isVisible(),filled,selector);
+   }
+   await hidden('#headBackup');
+   const install=header.locator('#installButtonMobile');
+   assert.equal(await install.innerText(),'Installieren');
+   const {width:targetWidth,height:targetHeight}=await install.boundingBox();
+   assert.ok(targetWidth>=44&&targetHeight>=44);
+   assert.deepEqual(await install.evaluate(el=>{
+    const style=getComputedStyle(el);
+    return [style.borderWidth,style.backgroundColor,style.whiteSpace,getComputedStyle(el,'::before').content];
+   }),['0px','rgba(0, 0, 0, 0)','nowrap','none']);
+   const fullscreenSupported=await page.evaluate(()=>document.fullscreenEnabled&&
+    typeof document.documentElement.requestFullscreen==='function'&&typeof document.exitFullscreen==='function');
+   const fullscreen=header.locator('#toggleFullscreen');
+   assert.equal(await fullscreen.isVisible(),fullscreenSupported);
+   if(fullscreenSupported){
+    const size=await fullscreen.boundingBox();
+    assert.ok(size.width>=24&&size.height>=44);
+    assert.equal(await fullscreen.getAttribute('aria-pressed'),'false');
+    assert.equal(await fullscreen.locator('.fullscreen-enter').isVisible(),true);
+    assert.equal(await fullscreen.locator('.fullscreen-exit').isVisible(),false);
+   }
+   const geometry=await header.locator('.system-heading').evaluate(element=>{
+    const line=element.getBoundingClientRect();
+    const boxes=[...element.querySelectorAll('h2, a, button')]
+     .filter(node=>node.getClientRects().length).map(node=>{
+      const range=document.createRange();range.selectNodeContents(node);
+      return {id:node.id,box:node.getBoundingClientRect().toJSON(),content:range.getBoundingClientRect().toJSON()};
+     });
+    return {line:line.toJSON(),boxes};
+   });
+   const {line,boxes}=geometry;
+   assert.ok(boxes.every(({box,content},index)=>box.left>=line.left&&box.right<=line.right+1&&
+     Math.abs((box.top+box.bottom-line.top-line.bottom)/2)<2&&
+     content.left>=box.left-.5&&content.right<=box.right+.5&&
+     (!index||box.left>=boxes[index-1].box.right-.5)),
+    engine+' width '+width+' More header fits one line '+JSON.stringify(geometry));
+   const actions=page.locator("#morePage .panel-head-actions:has(#moreAccounts) .panel-actions > button");
+   assert.deepEqual(await actions.allInnerTexts(),['+ Anbieter','+ Konto']);
+   const provider=page.locator('#addProvider.btn.tonal'),account=page.locator('#addAccount.btn.outline');
+   const [providerBox,accountBox]=await Promise.all([provider.boundingBox(),account.boundingBox()]);
+   assert.ok(providerBox.x+providerBox.width<=accountBox.x&&Math.abs(providerBox.y-accountBox.y)<1);
+   if(filled){
+    assert.equal(await page.locator('#systemAccountCount').innerText(),'1 Anbieter · 1 Konto');
+    const strip=header.locator('#systemBackupStrip');
+    assert.deepEqual(await strip.locator('a').allInnerTexts(),['Lokal','Backup','Drive']);
+    const css=await strip.evaluate(el=>{
+     const style=getComputedStyle(el);
+     return {radius:style.borderRadius,border:style.borderWidth,background:style.backgroundImage,
+      stations:[...el.querySelectorAll('a')].map(link=>{
+       const station=getComputedStyle(link);
+       return [station.borderWidth,station.backgroundColor];
+      })};
+    });
+    assert.equal(css.radius,'9999px');
+    assert.equal(css.border,'1px');
+    assert.match(css.background,/^linear-gradient/);
+    assert.deepEqual(css.stations,Array(3).fill(['0px','rgba(0, 0, 0, 0)']));
+   }else{
+    assert.ok((await header.boundingBox()).height<=46,'empty header contains just the heading');
+   }
+   if(process.env.UI_MORE_SCREENSHOTS){
+    await page.locator('#mobileHeader').screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${engine}-${filled?'filled':'empty'}-${width}.png`});
+   }
+  };
   await page.goto(base);
   await page.waitForFunction(()=>document.querySelector('#appStartup').hidden);
   for(const width of widths){
@@ -91,31 +160,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await visible('#accountSetupTitle');
    assert.equal(await page.locator('#accountSetupTitle').textContent(),'Mit Konten & Anbietern starten');
    assert.deepEqual(await page.locator('#accountSetupIntro li strong').allTextContents(),['Broker & Banken','Krypto-Börsen & Wallets','Getrennte Bestände & Verrechnungskonten']);
-   await visible('#installButtonMobile');
-   await hidden('#systemEmptyLabel');
-   await hidden('#headBackup');
-   assert.equal(await page.locator('#systemAccountCount').innerText(),'0 Anbieter · 0 Konten');
-   assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'neutral');
-   assert.deepEqual(await page.locator('#systemBackupStrip a').evaluateAll(nodes=>nodes.map(node=>node.dataset.state)),['idle','idle','idle']);
-   assert.equal(await page.locator('#systemBackupStrip [data-summary-icon="shield-alert"]').isVisible(),false);
-   assert.ok(await page.locator('#addProvider').evaluate(element=>element.matches('.btn.tonal')));
-   assert.ok(await page.locator('#addAccount').evaluate(element=>element.matches('.btn.outline')));
-   const fullscreenSupported=await page.evaluate(()=>document.fullscreenEnabled&&
-    typeof document.documentElement.requestFullscreen==='function'&&typeof document.exitFullscreen==='function');
-   const button=page.locator('.system-heading #toggleFullscreen');
-   assert.equal(await button.isVisible(),fullscreenSupported);
-   if(fullscreenSupported){
-    const size=await button.boundingBox();
-    assert.deepEqual([size.width,size.height],[28,28]);
-    assert.equal(await button.getAttribute('aria-label'),'Vollbild umschalten');
-    assert.equal((await button.textContent()).trim(),'');
-   }
-   assert.ok(await page.locator('.system-heading').evaluate(element=>{
-    const line=element.getBoundingClientRect();
-    return [...element.querySelectorAll('h2, a, button, #systemEmptyLabel')]
-     .filter(node=>node.getClientRects().length)
-     .every(node=>{const rect=node.getBoundingClientRect();return rect.left>=line.left&&rect.right<=line.right+1&&Math.abs((rect.top+rect.bottom-line.top-line.bottom)/2)<2;});
-   }),engine+' width '+width+' More header fits one line');
+   await assertMoreHeader(width,false);
   }
   for(const [tab,selector] of [['dashboard','#onboarding'],['history','#historyChart']]){
    await go(tab);
@@ -183,6 +228,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await visible('#bookingList [data-booking-id]');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
 
+   await go('more');
+   await assertMoreHeader(width,true);
    await go('dashboard');
    await assertQuickActions('+ Weitere Anlage');
   }
@@ -196,11 +243,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   });
   const installedPage=await installed.newPage();
   await installedPage.goto(new URL('?page=more',base).href);
-  await installedPage.locator('#systemEmptyLabel').waitFor({state:'visible'});
-  assert.equal(await installedPage.locator('#systemEmptyLabel').innerText(),'Keine Daten');
-  assert.ok(await installedPage.locator('#headBackup').isHidden());
-  assert.ok(await installedPage.locator('#installButtonMobile').isHidden());
+  await installedPage.locator('#systemTitle').waitFor({state:'visible'});
+  for(const selector of ['#systemAccountCount','#systemBackupStrip','#systemSourceStatus','#headBackup','#installButtonMobile']){
+   assert.ok(await installedPage.locator(selector).isHidden());
+  }
   await installed.close();
-  console.log(engine+': MD3 empty states · 5 tabs × 5 widths · filtered journal, first asset and booking, Drive route and file pickers PASS');
+  console.log(engine+': MD3 empty states · 5 tabs × 5 widths · More with and without data · filtered journal, first asset and booking, Drive route and file pickers PASS');
  }finally{await browser.close();}
 }
