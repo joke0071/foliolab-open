@@ -3,7 +3,7 @@ import {importSourceKey,nativeBankSourceKey,bookingOwnership,sourceUnmodified,so
 import {units,exact} from './decimal.js';
 import {executeTransaction,ledgerQuantityAudit} from './transactions.js';
 import {safeImport,backup} from './model.js';
-import {readCSVRecords} from './csv-records.js';
+import {csvHeaderKey,readCSVRecords} from './csv-records.js';
 /** Client-only CSV parser; never uploads the original document to a remote service. */
 export function parseCSV(input,{delimiter,sourceName=''}={}){
  const lexed=readCSVRecords(input,{delimiter}),sep=lexed.delimiter,rows=lexed.records.map(r=>r.cells);
@@ -15,7 +15,7 @@ export function parseCSV(input,{delimiter,sourceName=''}={}){
 }
 export const CSV_FIELDS=['date','type','position','quantity','unitPrice','feeEUR','taxEUR','fxRate','cashPosition','notes','externalId'];
 const auto={date:/^(datum|date|trade.?date|buchungsdatum)$/i,type:/^(typ|type|transaktion|vorgang)$/i,position:/^(isin|symbol|ticker|position|wertpapier|asset)$/i,quantity:/^(menge|quantity|stueck|stück|anzahl|shares)$/i,unitPrice:/^(kurs|price|unit.?price|preis)$/i,feeEUR:/^(gebuehr|gebühr|fee|fees)$/i,taxEUR:/^(tax|steuer|steuern)$/i,fxRate:/^(fx|wechselkurs|fxrate)$/i,cashPosition:/^(verrechnungskonto|cashposition|cash.?account)$/i,notes:/^(notiz|notes|comment|beschreibung)$/i,externalId:/^(id|trade.?id|referenz|external.?id)$/i};
-export const inferMapping=headers=>Object.fromEntries(CSV_FIELDS.map(f=>[f,headers.find(h=>auto[f]?.test(h))||'']));
+export const inferMapping=headers=>Object.fromEntries(CSV_FIELDS.map(f=>[f,headers.find(h=>auto[f]?.test(csvHeaderKey(h)))||'']));
 export function normalizeCSVNumber(input,{optional=false}={}){
  let s=String(input??'').trim().replace(/[\u00A0\u202F\s']/g,'');
  if(!s){if(optional)return '0';throw Error('Pflichtbetrag fehlt.');}

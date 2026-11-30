@@ -1,4 +1,5 @@
 /** Native documentary ledger preview only. No model, network, import or persistence API. */
+import {projectCSVHeader} from './csv-records.js';
 import {parseCSV} from './csv-import.js';
 import {units,exact} from './decimal.js';
 export const KRAKEN_LEDGER_HEADERS=Object.freeze(['txid','refid','time','type','subtype','aclass','subclass','asset','wallet','amount','fee','balance','amountusd','feeusd','balanceusd','feecurrency']);
@@ -12,9 +13,9 @@ function sourceTime(v){
  if(!/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(v))return false;
  const iso=v.replace(' ','T')+'Z',n=Date.parse(iso);return Number.isFinite(n)&&new Date(n).toISOString()===iso.replace('Z','.000Z');
 }
-export function parseKrakenLedgerCSV(input){
- if(typeof input!=='string'||new TextEncoder().encode(input).length>2_000_000)throw Error('Kraken: maximal 2 MB Text erlaubt.');
- const parsed=parseCSV(input);
+export function parseKrakenLedgerCSV(input,bound){
+ if(!bound&&(typeof input!=='string'||new TextEncoder().encode(input).length>2_000_000))throw Error('Kraken: maximal 2 MB Text erlaubt.');
+ const parsed=bound?projectCSVHeader(bound,KRAKEN_LEDGER_HEADERS,'Kraken: natives 16-Spalten-Ledgerformat'):parseCSV(input);
  if(parsed.headers.length!==16||KRAKEN_LEDGER_HEADERS.some(h=>!parsed.headers.includes(h)))throw Error('Kraken: das bestätigte native 16-Spalten-Ledgerformat wird benötigt.');
  const rows=parsed.rows.map((values,index)=>{
   const issues=[],numbers={};
@@ -31,7 +32,7 @@ export function parseKrakenLedgerCSV(input){
   if(values.aclass!=='currency')issues.push('Assetklasse ungeklärt.');
   if(numbers.fee!==null&&units(numbers.fee)<0n)issues.push('Negatives Gebührenvorzeichen ungeklärt.');
   if(!values.feecurrency)issues.push('Gebührenwährung nicht ausdrücklich deklariert.');
-  return {line:index+2,values:Object.freeze({...values}),numbers:Object.freeze(numbers),meaning:Object.hasOwn(descriptions,values.type)?descriptions[values.type]:'Wirtschaftliche Bedeutung ungeklärt.',issues};
+  return {line:parsed.lines?.[index]??index+2,values:Object.freeze({...values}),numbers:Object.freeze(numbers),meaning:Object.hasOwn(descriptions,values.type)?descriptions[values.type]:'Wirtschaftliche Bedeutung ungeklärt.',issues};
  });
  const txids=new Map(),groups=new Map();
  for(const row of rows){

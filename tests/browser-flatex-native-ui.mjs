@@ -44,7 +44,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await open();assert.equal(await p.locator('#csvReview .performance-details').count(),0);await p.locator('#csvFile').setInputFiles(file(csv('depot',Array.from({length:75},()=>({})))));await preview();assert.equal(await p.locator('#csvReview .performance-details').count(),50);await p.locator('#flatexNativeShowMore').click();assert.equal(await p.locator('#csvReview .performance-details').count(),75);assert.equal(await p.locator('#flatexNativeShowMore').count(),0);assert.ok(await p.locator('#csvReview .performance-details').nth(50).locator('summary').first().evaluate(e=>e===document.activeElement));
   await p.locator('#csvSource').selectOption('generic');await p.waitForFunction(()=>document.getElementById('csvReview')?.textContent.includes('native Flatex-Vorschau'));assert.ok(await p.locator('#saveDialog').isDisabled());assert.equal(await p.locator('#csvMap-feeEUR').count(),0);
   for(const mode of ['flatex','ledger','kraken','bitpanda']){await p.locator('#csvSource').selectOption(mode);await p.waitForFunction(()=>document.getElementById('csvReview')?.textContent.includes('native Flatex-Vorschau'));assert.ok(await p.locator('#saveDialog').isDisabled());}
-  await p.locator('#csvSource').selectOption('auto');await preview();await p.locator('#csvFile').setInputFiles([file(csv()),file('date;type;quantity\n1999-01-01;buy;1','synthetic-generic.csv')]);await p.waitForFunction(()=>document.getElementById('csvReview')?.textContent.includes('12-/13-Spalten'));assert.ok(await p.locator('#saveDialog').isDisabled());assert.equal(await p.locator('#csvMap-date').count(),0);
+  await p.locator('#csvSource').selectOption('auto');await preview();await p.locator('#csvFile').setInputFiles([file(csv()),file('date;type;quantity\n1999-01-01;buy;1','synthetic-generic.csv')]);
+  await p.locator('#csvAnalysisStatus').filter({hasText:'2 von 2 Dateien erkannt'}).waitFor();
+  for(const kind of ['flatex','generic'])assert.equal(await p.locator('#csvAnalysisResults [data-csv-profile='+kind+'][data-csv-rows="1"]').count(),1);
+  assert.ok(await p.locator('#saveDialog').isDisabled());assert.equal(await p.locator('#csvMap-date').count(),0);
   await p.locator('#csvSource').selectOption('flatex-native');assert.ok(await p.locator('#csvFile').isHidden());assert.equal(await p.locator('#csvFile').evaluate(e=>e.files.length),0);
   await p.locator('#csvFlatexDepot').setInputFiles(file(csv()));await preview();assert.match(await p.locator('#csvReview').innerText(),/1 Depotzeilen · 0 Kontozeilen/);
   await p.locator('#csvFlatexAccount').setInputFiles(file(csv('account')));await preview();await p.waitForFunction(()=>document.getElementById('csvReview')?.textContent.includes('1 Depotzeilen · 1 Kontozeilen'));
@@ -94,12 +97,27 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.locator('#csvFlatexDepot').setInputFiles([]);await preview();assert.match(await p.locator('#csvReview').innerText(),/0 Depotzeilen · 1 Kontozeilen/);
   await p.locator('#flatexNativeOrders > summary').click();assert.match(await p.locator('#flatexNativeOrders').innerText(),/Depotbeleg fehlt/);
   await p.locator('#csvFlatexAccount').setInputFiles(file(csv('depot',[{}],{headers:depotHeaders.map((h,i)=>i===6?'Unit':h)})));await p.waitForFunction(()=>document.getElementById('csvReview')?.textContent.includes('12-/13-Spalten'));
-  await p.locator('#csvFlatexAccount').setInputFiles([]);await p.locator('#csvFlatexDepot').setInputFiles(Array.from({length:21},(_,i)=>file(csv(),'synthetic-limit-'+i+'.csv')));await p.waitForFunction(()=>document.getElementById('csvReview')?.textContent.includes('Maximal 20 Dateien'));assert.ok(await p.locator('#saveDialog').isDisabled());
-  await p.locator('#csvFlatexDepot').setInputFiles(file(csv('depot',Array.from({length:3000},()=>({})))));await preview();await p.locator('#csvFlatexAccount').setInputFiles(file(csv('account',Array.from({length:2001},()=>({})))));await p.waitForFunction(()=>document.getElementById('csvReview')?.textContent.includes('insgesamt maximal 5.000'));assert.ok(await p.locator('#saveDialog').isDisabled());assert.deepEqual(await read(),before);
+  await p.locator('#csvFlatexAccount').setInputFiles([]);await p.locator('#csvFlatexDepot').setInputFiles(Array.from({length:21},(_,i)=>file(csv(),'synthetic-limit-'+i+'.csv')));await p.locator('#csvReview').filter({hasText:'1 bis 20 CSV-Dateien'}).waitFor();assert.ok(await p.locator('#saveDialog').isDisabled());
+  await p.locator('#csvFlatexDepot').setInputFiles(file(csv('depot',Array.from({length:3000},()=>({})))));await preview();await p.locator('#csvFlatexAccount').setInputFiles(file(csv('account',Array.from({length:2001},()=>({})))));
+  await p.locator('#csvAnalysisStatus').filter({hasText:'5001 Quellzeilen'}).waitFor();
+  for(const rows of [3000,2001])assert.equal(await p.locator('#csvAnalysisResults [data-csv-profile=flatex][data-csv-rows="'+rows+'"]').count(),1);
+  assert.ok(await p.locator('#saveDialog').isDisabled());assert.deepEqual(await read(),before);
   await p.locator('#csvSource').selectOption('generic');assert.equal(await p.locator('#csvFlatexAccount').evaluate(e=>e.files.length),0);await p.locator('#csvFile').setInputFiles(file('date;type;position;quantity;unitPrice;notes\n1999-01-01;buy;SYNTHETIC;1;2;"a,b"'));await p.locator('#csvMap-date').waitFor();assert.equal(await p.locator('.flatex-native-preview').count(),0);
-  await p.evaluate(()=>{window.releaseSyntheticReads=[];const original=File.prototype.arrayBuffer;File.prototype.arrayBuffer=function(){if(this.name==='synthetic-slow.csv')return new Promise(resolve=>{window.releaseSyntheticReads.push(()=>original.call(this).then(resolve));});return original.call(this);};});
+  await p.evaluate(()=>{
+   window.releaseSyntheticReads=[];
+   const postMessage=Worker.prototype.postMessage;
+   Worker.prototype.postMessage=function(files,...args){
+    if(Array.isArray(files)&&files.some(entry=>entry.file?.name==='synthetic-slow.csv')){
+     const onmessage=this.onmessage;
+     this.onmessage=event=>window.releaseSyntheticReads.push(()=>onmessage.call(this,event));
+    }
+    return postMessage.call(this,files,...args);
+   };
+   window.restoreSyntheticReads=()=>{Worker.prototype.postMessage=postMessage;};
+  });
   await p.locator('#csvFile').setInputFiles(file(csv(),'synthetic-slow.csv'));await p.waitForFunction(()=>window.releaseSyntheticReads.length>0);assert.ok(await p.locator('#saveDialog').isDisabled());await p.locator('#csvSource').selectOption('auto');await p.locator('#csvFile').setInputFiles(file(csv('depot',[{8:'SYN-FAST'}]),'synthetic-fast.csv'));await preview();
-  await p.evaluate(async()=>{await Promise.all(window.releaseSyntheticReads.map(release=>release()));await new Promise(r=>setTimeout(r,50));});await p.locator('#csvReview .performance-details').first().locator('summary').first().click();assert.match(await p.locator('#csvReview').innerText(),/synthetic-fast.csv/);assert.doesNotMatch(await p.locator('#csvReview').innerText(),/synthetic-slow.csv/);await close();assert.deepEqual(await read(),before);
+  await p.evaluate(()=>{window.restoreSyntheticReads();window.releaseSyntheticReads.forEach(release=>release());});
+  await p.locator('#csvReview .performance-details').first().locator('summary').first().click();assert.match(await p.locator('#csvReview').innerText(),/synthetic-fast.csv/);assert.doesNotMatch(await p.locator('#csvReview').innerText(),/synthetic-slow.csv/);await close();assert.deepEqual(await read(),before);
   const checkDepot13=async offline=>{
    await open();await p.locator('#csvFile').setInputFiles(file(nativeFlatex13CSV([{2:'Öl und € <img src=x>'}]),'synthetic-depot13.csv'));await preview();
    assert.equal(await p.locator('#csvMap-date').count(),0);assert.ok(await p.locator('#saveDialog').isDisabled());

@@ -32,7 +32,7 @@ export function prepareKrakenSourcePlan(inputs){
  if(!Array.isArray(inputs)||!inputs.length||inputs.length>20)throw Error('Kraken: 1 bis 20 Originaldateien erforderlich.');
  const observations=new Map(),conflicts=new Set();let repeated=0,total=0;
  for(const [fileIndex,input] of inputs.entries()){
-  const doc=parseKrakenLedgerCSV(input);total+=doc.rows.length;
+  const doc=typeof input==='string'?parseKrakenLedgerCSV(input):input;total+=doc.rows.length;
   if(total>5000)throw Error('Kraken: insgesamt maximal 5.000 Quellzeilen.');
   for(const row of doc.rows){
    const v=row.values,payloadDigest=digest(KRAKEN_LEDGER_HEADERS.map(h=>[h,v[h]]));

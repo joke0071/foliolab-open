@@ -54,3 +54,11 @@ test('Full encrypted and ordinary backup roundtrip; legacy backups, corrupt iden
  assert.equal(safeImport(blankModel()).purchaseEvidence,undefined);
  const bad=structuredClone(m.purchaseEvidence);bad.receipts[0].fiatEUR='501';assert.throws(()=>validatePurchaseEvidence(bad));
 });
+
+test('AP02 Bittr format errors identify the original line and keep the native profile',async()=>{
+ const {inspectCSVBytes}=await import('../src/csv-intake.js');
+ const source=inspectCSVBytes(new TextEncoder().encode('Preamble\n'+csv([line({currency:'USD'})]).replace('EUR','USD')));
+ assert.equal(source.kind,'bittr');
+ assert.equal(source.findings[0].line,3);
+ assert.match(source.findings[0].message,/Bittr.*Kaufbeleg ungültig.*EUR/);
+});

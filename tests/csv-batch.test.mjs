@@ -157,3 +157,15 @@ test('Two documents settle trades exactly once and feed the existing FLH02 proje
  assert.equal(recovered.configuration.settings.alphaVantageKey,'SYNTHETIC_SECRET_CANARY');assert.deepEqual(restored.bookings,m.bookings);
  assert.equal(batch(restored,files.reverse()).duplicates,2);assert.equal(batch(restored,files).ready,0);
 });
+
+test('AP02 generic mapping accepts a strictly decoded original and uses physical provenance',async()=>{
+ const {inspectCSVBytes}=await import('../src/csv-intake.js');
+ const text='Export\r\nDatum;Typ;Menge;Notiz;\r\n1999-01-01;deposit;01;"Größe\nzweite Zeile";\r\n\r\n1999-01-02;deposit;02;Ende;';
+ const bytes=Uint8Array.from(text,c=>c.charCodeAt(0));
+ const source=inspectCSVBytes(bytes,{name:'synthetic.csv'});
+ assert.equal(source.kind,'generic');
+ assert.deepEqual(source.document.headers,['Datum','Typ','Menge','Notiz']);
+ const batch=prepareCSVBatch([source],{analyzed:true});
+ assert.deepEqual(batch.sourceRows,[{file:'synthetic.csv',line:3},{file:'synthetic.csv',line:6}]);
+ assert.deepEqual(batch.parsed.rows.map(row=>[row.Menge,row.Notiz]),[['01','Größe\nzweite Zeile'],['02','Ende']]);
+});

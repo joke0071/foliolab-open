@@ -143,15 +143,14 @@ const shortIdentity=s=>{
  * Account movements remain inspection-only until an explicit broker cash
  * settlement matcher and account association is validated.
  */
-export function prepareFlatexImport(files){
+export function prepareFlatexImport(files,{analyzed=false}={}){
  if(!Array.isArray(files)||!files.length||files.length>20)throw Error('Bitte 1 bis 20 Flatex-CSV-Dateien auswählen.');
  const reports=[],issues=[],cashItems=[],rows=[],sourceRows=[],sourceTrades=[],keys=new Map(),referenced=new Map(),depotIdentifiers=new Set();
  let duplicates=0,total=0;
  for(const [fileIndex,file] of files.entries()){
   const name=String(file?.name??'').slice(0,140)||'Datei '+(fileIndex+1);
-  if(typeof file?.text!=='string')throw Error(name+': Dateiinhalt fehlt.');
   let parsed;
-  try{parsed=parseCSV(file.text);}catch(e){throw Error(name+': '+e.message);}
+  try{parsed=analyzed?file.document:parseCSV(file.text);}catch(e){throw Error(name+': '+e.message);}
   const detection=detectFlatexCSV(parsed);
   if(!detection)throw Error(name+': kein unterstützter Flatex-Depot- oder Kontoumsatzexport.');
   const {type,heads,variant}=detection;
@@ -159,7 +158,7 @@ export function prepareFlatexImport(files){
   reports.push(report);total+=parsed.rows.length;
   if(total>5000)throw Error('Bitte maximal 5.000 Datenzeilen pro Import auswählen.');
   for(const [rowIndex,row] of parsed.rows.entries()){
-   const line=rowIndex+2,details=value(row,'details',heads),ref=value(row,'reference',heads);
+   const line=parsed.lines?.[rowIndex]??rowIndex+2,details=value(row,'details',heads),ref=value(row,'reference',heads);
    try{
     const date=exactDate(value(row,'date',heads));
     const account=value(row,type==='depot'?'depotNumber':'accountNumber',heads);

@@ -49,3 +49,13 @@ test('existing disclosure markup escapes hostile source strings and bounds visib
  const d=parseKrakenLedgerCSV(krakenCSV(Array.from({length:55},()=>({wallet:'<img src=x onerror=alert(1)>',refid:'<svg onload=alert(2)>'}))));
  const html=krakenLedgerMarkup(d);assert.doesNotMatch(html,/<img|<svg/);assert.match(html,/&lt;img/);assert.equal((html.match(/class="performance-details"/g)||[]).length,50);assert.match(html,/krakenShowMore/);assert.match(html,/USD-Zusatzwerte/);assert.doesNotMatch(krakenLedgerMarkup(d,{limit:100}),/krakenShowMore/);assert.throws(()=>krakenLedgerMarkup(d,{limit:0}));
 });
+
+test('AP02 binds an extra and reordered Kraken header and identifies the exact fee-currency row',async()=>{
+ const {inspectCSVBytes}=await import('../src/csv-intake.js');
+ const csv='Preamble\n'+krakenCSV([{txid:'0007'},{feecurrency:''}],['Extra',...krakenHeaders].reverse()).replace('feecurrency','FeeCurrency');
+ const source=inspectCSVBytes(new TextEncoder().encode(csv));
+ assert.equal(source.kind,'kraken');
+ assert.equal(source.document.rows[0].values.txid,'0007');
+ assert.equal(source.document.rows[1].line,4);
+ assert.ok(source.findings.some(issue=>issue.line===4&&/Betragswährung nicht bestimmbar/.test(issue.message)));
+});

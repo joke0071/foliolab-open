@@ -15,19 +15,25 @@ const fingerprint=e=>digest([e.id,e.blockHash,e.blockHeight,e.timestamp,e.quanti
 const facts=group=>({receipts:group.receipts.map(r=>r.id).sort(),events:group.events.map(e=>({id:e.id,fingerprint:fingerprint(e)})).sort((a,b)=>a.id.localeCompare(b.id))});
 export function readUnifiedBitcoinFiles(inputs){
  if(!Array.isArray(inputs)||!inputs.length||inputs.length>20)throw Error('Bitte 1 bis 20 Bittr-/Ledger-Dateien auswählen.');
- const receipts=new Map(),operations=new Map();let duplicateReceipts=0;
- for(const input of inputs){
+ const documents=inputs.map(input=>{
   if(typeof input!=='string'||new TextEncoder().encode(input).length>2e6)throw Error('Je CSV höchstens 2 MB.');
   const csv=parseCSV(input);
-  if(csv.headers.includes('Bitcoin Transaction ID')){
-   const parsed=parseBittrEvidence(input);duplicateReceipts+=parsed.duplicates;
-   for(const r of parsed.receipts){if(receipts.has(r.id))duplicateReceipts++;receipts.set(r.id,r);}
-  }else if(looksLikeLedgerLiveCSV(csv)){
-   const document=parseLedgerLiveCSV(input);
-   for(const row of document.operations)operations.set(row.observationId,row);
-  }else throw Error('Gemeinsamer Bitcoin-Import: nur erkannte Bittr-/Ledger-Live-Originalformate.');
+  if(csv.headers.includes('Bitcoin Transaction ID'))return parseBittrEvidence(input);
+  if(looksLikeLedgerLiveCSV(csv))return parseLedgerLiveCSV(input);
+  throw Error('Gemeinsamer Bitcoin-Import: nur erkannte Bittr-/Ledger-Live-Originalformate.');
+ });
+ const combined=combineUnifiedBitcoinDocuments(documents);
+ if(combined.receipts.length>1000||combined.operations.length>5000)throw Error('Bitcoin-Import zu groß.');
+ return combined;
+}
+export function combineUnifiedBitcoinDocuments(documents){
+ const receipts=new Map(),operations=new Map();let duplicateReceipts=0;
+ for(const document of documents){
+  if(document.receipts){
+   duplicateReceipts+=document.duplicates;
+   for(const receipt of document.receipts){if(receipts.has(receipt.id))duplicateReceipts++;receipts.set(receipt.id,receipt);}
+  }else for(const row of document.operations)operations.set(row.observationId,row);
  }
- if(receipts.size>1000||operations.size>5000)throw Error('Bitcoin-Import zu groß.');
  return {receipts:[...receipts.values()],operations:[...operations.values()],duplicateReceipts};
 }
 function scope(model,positionId){

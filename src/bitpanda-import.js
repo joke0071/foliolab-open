@@ -13,7 +13,7 @@ const qty=p=>units(p.quantityExact??p.quantity);
 export function prepareBitpandaSourcePlan(inputs){
  if(!Array.isArray(inputs)||!inputs.length||inputs.length>20)fail('Bitpanda: 1 bis 20 Dateien erforderlich.');
  const rows=new Map();let total=0,repeated=0;
- for(const input of inputs)for(const row of parseBitpandaCSV(input).rows){
+ for(const input of inputs)for(const row of (typeof input==='string'?parseBitpandaCSV(input):input).rows){
   if(++total>5000)fail('Bitpanda: insgesamt maximal 5.000 Quellzeilen.');
   const v=row.values,reference=v['Transaction ID'],id=digest(['bitpanda-transaction-v1',reference]),payload=digest(v);
   const prior=rows.get(id);
