@@ -165,8 +165,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     assert.ok(await emptyAccount.evaluate(card=>{
      const style=getComputedStyle(card);
      const bounds=card.getBoundingClientRect();
-     return style.backgroundColor!=='rgba(0, 0, 0, 0)'&&parseFloat(style.borderRadius)>0&&bounds.height>=44&&bounds.right<=innerWidth;
-    }),'empty settlement account uses a contained card surface');
+     return style.backgroundColor==='rgba(0, 0, 0, 0)'&&parseFloat(style.borderRadius)===0&&bounds.height>=44&&bounds.right<=innerWidth;
+    }),'empty settlement account fits the flat account list');
    }
    await scan(layout);await layout.screenshot({path:`artifacts/gates/navigation-installation/${engine}-${width}.png`});assert.deepEqual(await record(layout),stored,'disclosures/layout preserve exact portfolio record');
   }
