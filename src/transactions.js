@@ -191,6 +191,7 @@ function takeFifoLots(state,quantity){
   if(lot.quantity===0n)state.firstLot++;
  }
  if(quantity!==0n)throw Error('FIFO-Lots reichen für den gebuchten Abgang nicht aus.');
+ if(state.firstLot===state.lots.length)state.emptyBasis=consumed.some(lot=>lot.cost===null)?null:0n;
  return consumed;
 }
 
@@ -244,11 +245,10 @@ function fifoProjection(model,ordered){
  const positions=new Map(model.positions.filter(position=>position.kind!=='cash'&&!position.wallet?.enabled).map(position=>[position.id,position]));
  for(const opening of model.openingPositions??[]){
   if(!positions.has(opening.positionId))continue;
-  const quantity=units(opening.quantityExact);
-  const lots=quantity===0n?[]:[{origin:opening.positionId,date:opening.asOf,sequence:0,quantity,
-   cost:opening.costBasisExact==null?null:units(opening.costBasisExact)}];
-  states.set(opening.positionId,{lots,firstLot:0,realized:units(opening.realizedPnLExact??'0'),hadSale:opening.realizedPnLExact!=null,
-   uncertainDays:new Set()});
+  const quantity=units(opening.quantityExact),openingBasis=opening.costBasisExact==null?null:units(opening.costBasisExact);
+  const lots=quantity===0n?[]:[{origin:opening.positionId,date:opening.asOf,sequence:0,quantity,cost:openingBasis}];
+  states.set(opening.positionId,{lots,firstLot:0,emptyBasis:quantity===0n?openingBasis:null,
+   realized:units(opening.realizedPnLExact??'0'),hadSale:opening.realizedPnLExact!=null,uncertainDays:new Set()});
  }
  for(const booking of model.bookings??[]){
   const id=booking.journalEntryId??booking.id;
@@ -305,7 +305,7 @@ function fifoProjection(model,ordered){
    if(entry.type==='correction'){
     const quantity=state.lots.slice(state.firstLot).reduce((sum,lot)=>sum+lot.quantity,delta);
     state.lots=quantity>0n?[{origin:entry.id,date:entry.date,sequence:entry.sequence??0,quantity,cost:null}]:[];
-    state.firstLot=0;
+    state.firstLot=0;state.emptyBasis=null;
     continue;
    }
    const tradeCostKnown=booking&&booking.costsVerified!==false&&booking.feeEUR!==null&&booking.taxEUR!==null&&
@@ -332,7 +332,7 @@ function fifoProjection(model,ordered){
   }
  }
  return new Map([...states].map(([positionId,state])=>{
-  const lots=state.lots.slice(state.firstLot),basis=lotBasis(lots);
+  const lots=state.lots.slice(state.firstLot),basis=lots.length?lotBasis(lots):state.emptyBasis;
   return [positionId,{costBasisExact:basis===null?null:exact(basis),
    realizedPnLExact:!state.hadSale||state.realized===null?null:exact(state.realized),
    lots:lots.map(lot=>({origin:lot.origin,date:lot.date,quantityExact:exact(lot.quantity),costBasisExact:lot.cost===null?null:exact(lot.cost)})),

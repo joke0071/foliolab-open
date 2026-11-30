@@ -153,7 +153,7 @@ test('AP05 moving a manual trade to another depot and date replays both position
   date:'2026-10-22',positionId:target.id,cashPositionId:settlement.id,
  }},{expectedModel:before,confirmed:true});
  const positions=Object.fromEntries(result.candidate.positions.map(p=>[p.id,[p.quantityExact,p.costBasisExact]]));
- assert.deepEqual(positions[source.id],['0','0']);
+ assert.deepEqual(positions[source.id],['0',null]);
  assert.deepEqual(positions[target.id],['1','10']);
  assert.equal(positions[cash.id][0],'2000');
  assert.equal(positions[settlement.id][0],'40');
