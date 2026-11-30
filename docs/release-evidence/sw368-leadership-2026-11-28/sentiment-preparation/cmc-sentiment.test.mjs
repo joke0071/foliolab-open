@@ -62,6 +62,23 @@ test('success fixes origin/path, refuses redirects, separates timestamps and hid
   assert.equal(result.attribution.text, grant().rights.attributionText);
 });
 
+test('documented feed envelope accepts exact numeric or string zero only', async () => {
+  for (const code of [0, '0', null, false, '', '00', '500', 500]) {
+    const h = harness({ fetch: async () => ({
+      ok: true,
+      json: async () => ({ status: { error_code: code }, data: { value: 42, update_time: iso(START) } })
+    }) });
+    const result = await h.adapter.get();
+    if (code === 0 || code === '0') {
+      assert.equal(result.state, 'fresh');
+      assert.equal(result.value, 42);
+    } else {
+      assert.equal(result.state, 'unavailable');
+      assert.equal(await h.cache.get(), null);
+    }
+  }
+});
+
 test('one slot, concurrent coalescing and cloned results prevent repeated work or mutation', async () => {
   const h = harness();
   const [first, second] = await Promise.all([h.adapter.get(), h.adapter.get()]);

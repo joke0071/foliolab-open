@@ -117,7 +117,8 @@ export function createCmcSentimentAdapter({
         });
         if (!response?.ok) throw new Error('provider-unavailable');
         const body = await response.json();
-        if (body?.status?.error_code !== 0) throw new Error('invalid-provider-status');
+        const statusCode = body?.status?.error_code;
+        if (statusCode !== 0 && statusCode !== '0') throw new Error('invalid-provider-status');
         const value = body?.data?.value, dataTime = body?.data?.update_time;
         const at = nowValue();
         if (!finite(value) || value < 0 || value > 100 || !Number.isFinite(isoMs(dataTime)) ||
