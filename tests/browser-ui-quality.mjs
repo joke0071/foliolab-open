@@ -12,6 +12,7 @@ import {browserGateDeadline,waitForAppServiceWorker} from './browser-gate-deadli
 // suite. Static async imports start those browsers together; keep every gate,
 // but finish one module before starting the next against the same live host.
 for(const check of [
+ './browser-md3-empty-states.mjs',
  './browser-navigation-installation.mjs',
  './browser-compact-subviews.mjs',
  './browser-header-status.mjs',
@@ -22,6 +23,8 @@ for(const check of [
  './browser-ui-audit-controls.mjs',
  './browser-history-followup.mjs',
  './browser-reference-management.mjs',
+ './browser-reference-removal.mjs',
+ './browser-management-parity.mjs',
  './browser-kraken-ledger.mjs',
  './browser-bitpanda-evidence.mjs',
  './browser-bitpanda-preview.mjs',

@@ -1642,7 +1642,6 @@
  display:flex;flex-wrap:wrap;justify-content:start;gap:8px
 }
 #dashboardPage #onboarding>.toolbar-buttons>.btn.primary{color:white;background:linear-gradient(110deg,#215677,#236a75)}
-#dashboardPage #onboarding>.toolbar-buttons>.btn.outline{background:#eaf3f5;color:#245262;border-color:transparent}
 #dashboardPage #onboarding>.toolbar-buttons>.btn{
  border-radius:999px; min-width:0;
  min-height:44px;
@@ -1858,7 +1857,6 @@
 #positionList .position-entry .holding-r{justify-content:flex-end;text-align:right}
 
 /* Each account owns its evidence and actions; one separator per account. */
-#toggleFullscreen:not([hidden]){display:block;min-height:44px;margin-inline-start:auto}
 #providerSettings .account-entry.account-evidence{display:block;padding:0;margin:0;border:0;border-bottom:1px solid #e7eee7;border-radius:0;background:transparent}
 #providerSettings .account-entry.account-evidence:last-child{border-bottom:0}
 #providerSettings .account-entry.account-evidence>summary{display:flex;align-items:center;min-height:48px;padding:12px 36px 12px 9px;gap:8px}
@@ -3260,7 +3258,11 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 #mobileContext:has(.summary-review)>.summary-line{flex-wrap:wrap}
 
-:is(#bookingList,#positionList)>.portfolio-start-card{margin:8px 0 0;padding:clamp(14px,4vw,22px);border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--ink);text-align:start}
+:is(#bookingList,#positionList,#historyChart)>.portfolio-start-card{margin:8px 0 0;padding:clamp(14px,4vw,22px);border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--ink);text-align:start}
+.portfolio-start-card .toolbar-buttons{justify-content:flex-start;margin-top:14px}
+.portfolio-start-card .toolbar-buttons .btn{min-height:44px}
+.btn.tonal{min-height:44px;border:0;border-radius:999px;background:var(--tonal);color:var(--on-tonal)}
+.btn.tonal:hover{background:color-mix(in srgb,var(--tonal) 90%,var(--on-tonal))}
 .portfolio-start-card h2{margin:0;font-size:1.05rem}
 .portfolio-start-card p,.portfolio-start-card li span{font-size:.875rem;line-height:1.45;color:var(--muted)}
 .portfolio-start-card p{margin:6px 0 0}
@@ -3356,9 +3358,9 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .entry-header>div:first-child{min-width:0}
 .entry-prompt{overflow-wrap:anywhere}
 #positionList>.portfolio-start-card ul{margin-top:14px}
-#positionList .portfolio-start-card .link-button{min-height:44px;padding:4px;color:var(--primary);font-size:.875rem;font-weight:500;text-decoration:none}
-#positionList .portfolio-start-card .link-button:is(:hover,:focus-visible){text-decoration:underline}
 .empty-note,.history-empty-content{margin:0;padding:16px 0;text-align:center;color:var(--muted);font-size:.875rem;line-height:1.5}
+.provider-empty-note{text-align:start;padding-block:8px 12px}
+#dashboardPage .compact-panel-head .link-button[hidden]{display:none}
 .history-empty-content p{margin:0 0 10px}
 #historyChart .history-empty-content .btn{border-radius:999px;min-height:44px;background:var(--tonal);color:var(--on-tonal);border:0}
 
@@ -3437,13 +3439,22 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
   linear-gradient(110deg,#deebff,#eee9fa 58%,var(--canvas))
 }
 #systemHeader{container-type:inline-size;width:100%;min-width:0;color:var(--ink)}
-.system-heading{justify-content:flex-start;gap:clamp(4px,calc(1.8vw - 2px),8px);min-height:44px;flex-wrap:nowrap;white-space:nowrap}
+.system-heading{justify-content:flex-start;gap:clamp(4px,calc(1.8vw - 2px),8px);min-height:44px;flex-wrap:wrap;white-space:nowrap}
 .system-heading h2{margin:0;font-size:clamp(.75rem,3.8vw,1rem);font-weight:700}
 .system-heading a:not([hidden]){display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
 .system-account-link{color:var(--muted);font-size:clamp(.625rem,3.15vw,.8125rem)}
+.system-heading-actions{display:flex;align-items:center;justify-content:flex-end;gap:clamp(2px,1vw,5px);margin-inline-start:auto;flex:none;min-width:44px;min-height:44px}
+#systemEmptyLabel{color:var(--muted);font-size:clamp(.65625rem,3.15vw,.8125rem)}
+#toggleFullscreen:not([hidden]){
+ display:inline-grid;place-items:center;flex:0 0 28px;width:28px;height:28px;min-width:28px;min-height:28px;
+ padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer
+}
+#toggleFullscreen:hover{background:color-mix(in srgb,var(--on-tonal) 10%,transparent)}
+#toggleFullscreen:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+#toggleFullscreen[aria-pressed=false] .fullscreen-exit,#toggleFullscreen[aria-pressed=true] .fullscreen-enter{display:none}
 #systemHeader :is(#installButtonMobile,.system-backup-link):not([hidden]){
  display:inline-flex;align-items:center;justify-content:center;gap:4px;flex-shrink:0;width:auto;height:auto;
- min-height:44px;min-width:44px;margin:0 0 0 auto;padding:0;border:0;background:transparent;
+ min-height:44px;min-width:44px;margin:0;padding:0;border:0;background:transparent;
  color:var(--on-tonal);font-size:clamp(.65625rem,3.15vw,.8125rem);font-weight:500;white-space:nowrap
 }
 #systemHeader #installButtonMobile svg{width:clamp(12px,3.5vw,15px);height:auto;flex:none}
@@ -3484,7 +3495,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .system-source-status [data-state=default]{color:var(--muted)}
 /* Retain every control when text enlargement exceeds the width of a row. */
 @container (max-width:17em){
- .system-heading,.system-backup-strip{flex-wrap:wrap}
+ .system-backup-strip{flex-wrap:wrap}
  .system-account-link,.system-source-status a{white-space:normal;overflow-wrap:anywhere}
  .system-source-status a{text-align:center}
 }

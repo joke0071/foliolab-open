@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
 import {chromium,firefox,webkit} from 'playwright';
 import {observeBrowserFailures} from './browser-failure-diagnostics.mjs';
 const base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/',proxy=base.startsWith('https:')&&process.env.HTTPS_PROXY;
@@ -99,6 +100,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
 }
 writeFileSync('artifacts/gates/reference-management/report.json',JSON.stringify(report,null,2));
 
-await import("./browser-reference-removal.mjs");
-await import('./browser-management-parity.mjs');
+// Keep the standalone reference suite intact. The quality runner imports these
+// three independent suites in order and gives each its own bounded deadline.
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ await import('./browser-reference-removal.mjs');
+ await import('./browser-management-parity.mjs');
+}
 

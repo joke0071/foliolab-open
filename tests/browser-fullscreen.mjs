@@ -22,7 +22,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(manifest.display,'fullscreen');
   assert.equal(manifest.start_url,'./');
   assert.equal(manifest.scope,'./');
-  assert.equal(await page.locator('#systemHeader #toggleFullscreen').count(),0);
+  assert.equal(await page.locator('#systemHeader .system-heading #toggleFullscreen').count(),1);
+  assert.equal(await page.locator('#moreAccounts #toggleFullscreen').count(),0);
   const record=()=>page.evaluate(async()=>{
    const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
    const db=await openPortfolioDB();
@@ -30,18 +31,19 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   });
   if(await button.isVisible()){
    const before=await record();
-   assert.ok(await button.evaluate(el=>el.getBoundingClientRect().height>=44),'touch target is at least 44 px');
+   assert.deepEqual(await button.evaluate(el=>[el.getBoundingClientRect().width,el.getBoundingClientRect().height]),[28,28]);
+   assert.equal(await button.getAttribute('aria-label'),'Vollbild umschalten');
    await button.tap();
    await page.waitForFunction(()=>document.fullscreenElement===document.documentElement);
-   await page.getByRole('button',{name:'Vollbild beenden',exact:true}).waitFor();
+   await page.locator('#toggleFullscreen[aria-pressed=true]').waitFor();
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    await button.press('Enter');
    await page.waitForFunction(()=>document.fullscreenElement===null);
-   await page.getByRole('button',{name:'Vollbild',exact:true}).waitFor();
+   await page.locator('#toggleFullscreen[aria-pressed=false]').waitFor();
    await button.press('Enter');
    await page.waitForFunction(()=>document.fullscreenElement===document.documentElement);
    await page.evaluate(()=>document.exitFullscreen());
-   await page.getByRole('button',{name:'Vollbild',exact:true}).waitFor();
+   await page.locator('#toggleFullscreen[aria-pressed=false]').waitFor();
    assert.deepEqual(await record(),before);
    console.log(engine+' · echte Fullscreen-API · Tap, Enter, externer Ausstieg · IndexedDB unverändert');
   }else{
@@ -60,7 +62,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   });
   assert.ok(await native.button.isHidden());
   assert.ok(await native.page.locator('#installButtonMobile').isHidden());
-  assert.ok(await native.page.locator('#headBackup').isVisible());
+  assert.ok(await native.page.locator('#headBackup').isHidden());
+  assert.ok(await native.page.locator('#systemEmptyLabel').isVisible());
   assert.equal(await native.page.evaluate(()=>document.fullscreenElement),null,'manifest-driven fullscreen has no fullscreen DOM element');
   await native.context.close();
 

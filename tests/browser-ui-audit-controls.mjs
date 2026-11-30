@@ -36,13 +36,14 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     for(const page of ['dashboard','history','positions','bookings','more']){
      await nav(page);await scan((filled?'filled':'empty')+' '+page+' '+width);
      if(page==='dashboard'){
-      await geometry('#dashboardPage .link-button');
       if(!filled){
        assert.equal(await p.locator('#onboarding').isVisible(),true,'First-run card is present only for empty provider list');
+       assert.equal(await p.locator('#dashboardPage .compact-panel-head .link-button:visible').count(),0,'Empty sections hide jump links');
        const welcomeActions=await geometry('#onboarding .btn');
-       assert.equal(welcomeActions.length,2);
-       assert.deepEqual(await p.locator('#onboarding [data-action]').evaluateAll(xs=>xs.map(x=>x.dataset.action)),['start-wizard','start-import']);
+       assert.equal(welcomeActions.length,3);
+       assert.deepEqual(await p.locator('#onboarding [data-action]').evaluateAll(xs=>xs.map(x=>x.dataset.action)),['start-wizard','start-csv-import','start-import']);
       }else{
+       await geometry('#dashboardPage .link-button');
        assert.equal(await p.locator('#onboarding').isVisible(),false,'Onboarding must disappear once a provider exists');
         const unit=p.locator('[data-allocation-unit=eur]');await unit.click();
         assert.match(await p.locator('.summary-classes').innerText(),/1[.\s]010,00/);
@@ -66,6 +67,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
        assert.equal(await p.locator('#openCSVImport').count(),1);
       }
      }
+     if(page==='history'&&!filled)await geometry('#historyChart .portfolio-start-card .btn');
      if(page==='history'&&filled){
       const periods=await geometry('#chartPeriods button');
       assert.equal(periods.length,width>=721?8:width<=374?5:6,'visible presets; remaining ones sit in "Mehr" on phones');
