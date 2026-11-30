@@ -11,7 +11,7 @@ const base='http://127.0.0.1:4189',deadline=setTimeout(()=>{console.error('Inter
 async function stop(server){if(server&&server.exitCode===null){const done=once(server,'exit');server.kill();await done;}return null;}
 async function start(){
  const server=spawn('python3',['-m','http.server','4189','--bind','127.0.0.1'],{stdio:'ignore'});
- for(let i=0;i<40;i++){try{if((await fetch(base)).ok)return server;}catch{}await new Promise(r=>setTimeout(r,100));}
+ for(let i=0;i<40;i++){try{if((await fetch(base,{method:'HEAD'})).ok)return server;}catch{}await new Promise(r=>setTimeout(r,100));}
  await stop(server);throw Error('Interest test server did not start');
 }
 for(const name of (process.env.INTEREST_ENGINES||'chromium').split(',')){

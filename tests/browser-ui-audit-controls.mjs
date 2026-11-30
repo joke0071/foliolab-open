@@ -36,14 +36,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     for(const page of ['dashboard','history','positions','bookings','more']){
      await nav(page);await scan((filled?'filled':'empty')+' '+page+' '+width);
      if(page==='dashboard'){
-      await geometry('#dashboardPage .link-button');
+      const quickActions=await geometry('#onboarding .btn');
+      assert.equal(quickActions.length,4);
+      assert.deepEqual(await p.locator('#onboarding [data-action]').evaluateAll(xs=>xs.map(x=>x.dataset.action)),['start-wizard','start-csv-import','start-import','start-drive']);
       if(!filled){
-       assert.equal(await p.locator('#onboarding').isVisible(),true,'First-run card is present only for empty provider list');
-       const welcomeActions=await geometry('#onboarding .btn');
-       assert.equal(welcomeActions.length,2);
-       assert.deepEqual(await p.locator('#onboarding [data-action]').evaluateAll(xs=>xs.map(x=>x.dataset.action)),['start-wizard','start-import']);
+       assert.equal(await p.locator('#dashboardActionsTitle').innerText(),'Willkommen bei FolioLab');
+       assert.equal(await p.locator('#dashboardPage .compact-panel-head .link-button:visible').count(),0,'Empty sections hide jump links');
       }else{
-       assert.equal(await p.locator('#onboarding').isVisible(),false,'Onboarding must disappear once a provider exists');
+       await geometry('#dashboardPage .link-button');
+       assert.equal(await p.locator('#dashboardActionsTitle').innerText(),'Schnellaktionen');
         const unit=p.locator('[data-allocation-unit=eur]');await unit.click();
         assert.match(await p.locator('.summary-classes').innerText(),/1[.\s]010,00/);
         await p.keyboard.press('Tab');await unit.focus();assert.ok(await unit.evaluate(el=>el.matches(':focus-visible')));
@@ -66,6 +67,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
        assert.equal(await p.locator('#openCSVImport').count(),1);
       }
      }
+     if(page==='history'&&!filled)await geometry('#historyChart .portfolio-start-card .btn');
      if(page==='history'&&filled){
       const periods=await geometry('#chartPeriods button');
       assert.equal(periods.length,width>=721?8:width<=374?5:6,'visible presets; remaining ones sit in "Mehr" on phones');

@@ -17,7 +17,7 @@ async function stopServer(server){
 async function startServer(){
  const server=spawn('python3',['-m','http.server','4187','--bind','127.0.0.1'],{stdio:'ignore'});
  for(let attempt=0;attempt<40;attempt++){
-  try{const response=await fetch(base);if(response.ok)return server;}catch{}
+  try{const response=await fetch(base,{method:'HEAD'});if(response.ok)return server;}catch{}
   await new Promise(resolve=>setTimeout(resolve,100));
  }
  await stopServer(server);throw Error('Isolated cash comparison HTTP server did not start');
