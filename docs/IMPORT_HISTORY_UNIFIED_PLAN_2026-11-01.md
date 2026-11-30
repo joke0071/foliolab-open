@@ -1,3 +1,7 @@
+# Historischer Ergänzungsplan vom 01.11.2026
+
+Seit 30.11.2026 werden Import, Historie und Buchungspflege ausschließlich über den [konsolidierten Arbeitsplan](KONSOLIDIERTE_ROADMAP.md) gesteuert. Die [aktuelle Architektur](CSV_IMPORT_UND_BUCHUNGEN.md) enthält die geltenden Fachregeln. Der folgende Text dokumentiert den damaligen Stand.
+
 # FolioLab Open – verbindlicher Ergänzungsplan: CSV und Blockchain gemeinsam importieren
 
 Nutzerauftrag vom 01.11.2026. Status: PLAN AKTUALISIERT, Umsetzung und Abnahme offen. Gemeinsamer Fachumfang von #174 (FLH05), #148 (FLH03), #119 (Wallet-Historie), #159 (Ledger Live), #165 (Buchungsverwaltung) und #255 (Finanz-E2E). Keine zweite Finanz-/Journal-/Importengine, kein paralleler Implementierungsstrang.

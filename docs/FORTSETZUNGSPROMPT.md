@@ -1,12 +1,13 @@
-# Fortsetzungsprompt · FolioLab Open
+# Start-Prompt · AP01 nachweisen
 
-Arbeite in https://github.com/joke0071/foliolab-open. Setze mit der Integration von **AP03 / #484** fort. Der [Arbeitsplan](KONSOLIDIERTE_ROADMAP.md) liegt auf `feature/flh05-import-foundation`.
+```text
+Arbeite im Repository https://github.com/joke0071/foliolab-open auf dem aktuellen main. Lies zuerst docs/KONSOLIDIERTE_ROADMAP.md und folge dem Link zum aktiven Arbeitsplan auf feature/flh05-import-foundation. Prüfe main-SHA, offene PRs/Issues und CACHE/ASSETS in sw.js. Der Abgleich vom 30.11.2026 fand SW426, AP01 in #482 und den Byte-Decoder in #484 bereits integriert.
 
-## Aktueller GitHub-Stand
+Bearbeite ausschließlich AP01, das Nachweis-Gate für CSV-Delimiter-Sniffing bei zitierten Kopfzeilen. Öffentlicher Einstieg ist parseCSV → readCSVRecords. Verwende diese synthetische zweizeilige CSV:
+Datum;"Notiz, Text, Quelle, Intern";Betrag
+2025-01-02;"Text, intakt";20
 
-- **SW423 / #482** ist auf `36231116` in `main`. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46328450873), Cloudflare-Build und [Browserabnahme](https://github.com/joke0071/foliolab-open/actions/runs/46334752804) sind grün. Die Konto-Tönung und die Kontrastkorrektur aus #481 und #483 sind enthalten. AP01 einschließlich AP02 ist live abgenommen.
-- **SW424 / #484** ist als Entwurf auf `main` mit Head `1a1a81dd` umgesetzt. Der bytebasierte CSV-Leser erkennt striktes UTF-8 mit oder ohne BOM und akzeptiert im eindeutigen Fallback ISO-8859-1. Mehrdeutige C1-/CP1252-Bytes im Fallback, UTF-16, binäre Steuerzeichen und fehlerhaftes UTF-8 mit BOM erzeugen Fehler. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46341153551) und [Wallet-CI](https://github.com/joke0071/foliolab-open/actions/runs/46341153597) sind grün. `npm run check` und 1.573 Unit-Tests bestanden.
+Erwarte Semikolon, drei exakte Kopf-/Datenfelder einschließlich der Kommas im Notizkopf und im Datenfeld. Prüfe außerdem Komma, Tab, BOM, Leerzeilen, CRLF, "" und eingebetteten Zeilenumbruch, expliziten Trenner, Gleichstand, Quellzeilen und bestehende Fehlergrenzen. Nutze tests/csv-batch.test.mjs, tests/bitpanda-preview.test.mjs, tests/phase3-csv-wallet-defi.test.mjs und tests/flatex-native.test.mjs. Führe npm run check und npm test aus. Prüfe mit Playwright die normale Dateiauswahl im Tab Buchungen online und nach Offline-Neustart: drei Mappingoptionen plus Leeroption, unveränderte Portfolio-Revision. Die anonymen Providerprofile in der Architektur bilden die Regression gegen native Dialekte.
 
-## Fortsetzung
-
-Prüfe aktuellen `main`, PR-Diff, `sw.js` und den grünen CI-Nachweis für denselben Stand. Starte bei einem neuen Stand die Pflichtprüfungen erneut. Integriere #484 nach den üblichen Freigabekriterien. Danach bindet **AP04a** den Leser an den normalen Dateieinstieg. **AP04b** folgt getrennt für die Textadapter in `shared-import.js`. Der native flatex-Pfad erhält in beiden Schritten die unveränderten Originalbytes. Prüfe denselben Latin-1-Auszug in den jeweiligen Einstiegspfaden und die vorhandene native flatex-Bytefixture. Bei anhaltender Instabilität sichere den letzten geprüften GitHub-Stand mit Prüflink und kleinstem nächsten Schritt.
+Wenn alles passt, melde „AP01 bestätigt“, den geprüften SHA und AP02 als ersten offenen Entwicklungsschritt. Erzeuge dafür keinen Produktcommit und keine Cacheversion. Nur bei reproduzierter Regression korrigiere den bestehenden Lexer mit Unit-Regression, prüfe den SW-Gate des Workflows und die Browserstrecke auf dem gemeinsamen Stand. Baue in AP01 weder den Multi-File-Planer noch Kontoanlage, FIFO oder UI.
+```
