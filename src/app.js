@@ -1467,9 +1467,9 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  $('systemBackupStrip').dataset.tone=!hasLocalData?'neutral':storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
  syncEmptyHeaderStatus();
  if(summaryOnly||element.classList.contains('lab-loading'))return;
- element.textContent=!hasLocalData?'Noch keine Portfoliodaten zum Sichern.':value&&Number.isFinite(date.getTime())
+ element.textContent=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
-  :'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.';
+  :hasLocalData?'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.':'Noch kein Backup erstellt.';
 }
 let dialogOpener=null,editorSubmitting=false;
 const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{
