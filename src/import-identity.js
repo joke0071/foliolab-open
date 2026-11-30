@@ -1,6 +1,6 @@
 /** Versioned provenance, not a second journal. Legacy bookings remain untouched. */
 import {units,mul} from './decimal.js';
-import {nativeFlatexColumns,nativeFlatexScope,FLATEX_MISSING_SCOPE} from './flatex-native.js';
+import {FLATEX_NATIVE_COLUMNS,nativeFlatexColumns,nativeFlatexScope,parseFlatexNativeCSV,FLATEX_MISSING_SCOPE} from './flatex-native.js';
 const nativeReference=v=>typeof v==='string'&&v.trim()!==''&&v.trim()!=='-'&&v.length<=200&&!/[\u0000-\u001f\u007f-\u009f]/.test(v);
 /** Reserved optional evidence inside the existing sourcePayload, not a new schema. */
 export function validateNativeSourceEvidence(source){
@@ -8,6 +8,23 @@ export function validateNativeSourceEvidence(source){
  if(!native){if(v!==undefined)throw Error('Native Quellevidenz benötigt ihren eigenen Namespace.');return undefined;}
  if(!/^flatex-native-v1:(depot|account):[a-f0-9]{64}$/.test(source.sourceId)||!nativeReference(source.externalId)||!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).sort().join(',')!=='payloadDigest,version'||v.version!==1||typeof v.payloadDigest!=='string'||!/^[a-f0-9]{64}$/.test(v.payloadDigest))throw Error('Native Quellidentität oder Quellevidenz ungültig.');
  return {version:1,payloadDigest:v.payloadDigest};
+}
+export function readRetainedFlatexDepot(source,payload=JSON.parse(source.sourcePayload)){
+ const fields=payload?.nativeDepotFields;
+ if(fields===undefined)return null;
+ if(!source.sourceId.startsWith('flatex-native-v1:depot:')||!Array.isArray(fields)||
+  fields.length!==FLATEX_NATIVE_COLUMNS.depot.length||fields.some(value=>typeof value!=='string'||value.length>300)){
+  throw Error('Gespeicherter Flatex-Depotbeleg ist ungültig.');
+ }
+ const quote=value=>'"'+value.replaceAll('"','""')+'"';
+ const document=parseFlatexNativeCSV(
+  FLATEX_NATIVE_COLUMNS.depot.map(column=>quote(column.header)).join(';')+'\n'+fields.map(quote).join(';'));
+ const row=inspectNativeFlatexSourceIdentities([document]).rows[0];
+ if(row.status!=='candidate-source'||row.sourceId!==source.sourceId||row.externalId!==source.externalId||
+    row.payloadDigest!==payload.sourceEvidence?.payloadDigest){
+  throw Error('Gespeicherter Flatex-Depotbeleg widerspricht seiner Quellenidentität.');
+ }
+ return document;
 }
 export function importSourceKey(source){
  return source?.externalId?JSON.stringify([source.sourceId,source.accountId,source.externalId]):null;
@@ -23,6 +40,10 @@ export function bookingOwnership(model,booking){
  if(booking.netAugmentation!==undefined)fields.push('netAugmentation');
  if(booking.netMember!==undefined)fields.push('netMember');
  if(booking.netFunding!==undefined)fields.push('netFunding','netFundingMember');
+ if(booking.flatexCancellation!==undefined)fields.push('flatexCancellation');
+ if(booking.flatexIsinChange!==undefined)fields.push('flatexIsinChange');
+ if(booking.type==='split')fields.push('ratioNumerator','ratioDenominator');
+ if(booking.type==='isin_change')fields.push('newIsin');
  const entry=model.journalEntries?.find(e=>e.id===booking.journalEntryId);
  return JSON.stringify([fields.map(k=>booking[k]??null),entry??null]);
 }
@@ -36,8 +57,9 @@ export function validateImportSource(value,accountId){
  }
  if(!value.sourceId||!value.accountId||value.accountId!==accountId||!value.sourcePayload||!value.ownedSnapshot||
     !Number.isSafeInteger(value.occurrence)||value.occurrence<1)throw Error('Importherkunft passt nicht zur Buchung.');
- let sourceEvidence;try{sourceEvidence=JSON.parse(value.sourcePayload)?.sourceEvidence;}catch{}
- validateNativeSourceEvidence({...value,sourceEvidence});
+ let payload;try{payload=JSON.parse(value.sourcePayload);}catch{}
+ validateNativeSourceEvidence({...value,sourceEvidence:payload?.sourceEvidence});
+ if(payload?.nativeDepotFields!==undefined)readRetainedFlatexDepot(value,payload);
  return Object.fromEntries(['version','sourceId','accountId','externalId','sourcePayload','ownedSnapshot','fileId','occurrence','ownership'].map(k=>[k,value[k]]));
 }
 export function sourceUnmodified(model,booking){

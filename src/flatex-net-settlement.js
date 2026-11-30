@@ -1,13 +1,14 @@
 /** Bounded EUR Depot12/Konto10 groups over the existing CSV/journal core. */
-import {parseFlatexNativeCSV,FLATEX_NATIVE_COLUMNS,FLATEX_DEPOT13_COLUMNS,FLATEX_ACCOUNT8_COLUMNS,bindNativeFlatexSourceContext} from './flatex-native.js';
-import {inspectNativeFlatexSourceIdentities,sourceDigest,sourceUnmodified,bookingOwnership,importSourceKey,validateImportSource} from './import-identity.js';
+import {parseFlatexNativeCSV,FLATEX_NATIVE_COLUMNS,FLATEX_DEPOT13_COLUMNS,FLATEX_ACCOUNT8_COLUMNS,bindNativeFlatexSourceContext,nativeFlatexIsinChange} from './flatex-native.js';
+import {inspectNativeFlatexSourceIdentities,sourceDigest,sourceUnmodified,bookingOwnership,importSourceKey,readRetainedFlatexDepot,validateImportSource} from './import-identity.js';
 import {inspectNativeFlatexOrderLinks} from './flatex-settlements.js';
 import {auditNativeFlatexSettlementAmounts} from './flatex-settlement-audit.js';
 import {reviewNativeFlatexBindings} from './flatex-native-ui.js';
 import {units,exact,preciseValue,SCALE} from './decimal.js';
-import {validCalendarDate,ledgerQuantityAudit,validateJournalEntry,executeTransaction} from './transactions.js';
+import {validCalendarDate,ledgerQuantityAudit,validateJournalEntry,executeTransaction,appendFlatexCancellation} from './transactions.js';
 import {previewCSV,CSV_FIELDS} from './csv-import.js';
 import {validateFlatexNetReconciliations} from './flatex-net-reconciliation.js';
+import {assetKey} from './assets.js';
 const fail=()=>{throw Error('Flatex-Nettogruppe oder Quellenbeleg widersprüchlich.');};
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const keys=(o,list)=>{if(!o||Array.isArray(o)||Object.keys(o).sort().join('|')!==list.split(' ').sort().join('|'))fail();};
@@ -97,7 +98,8 @@ function validateOriginalTrade(b,j,s){
  validateImportSource(b.importSource,b.accountId);validateJournalEntry(j);
  if(b.importSource.sourceId!==s.depot.sourceId||b.importSource.externalId!==s.depot.externalId||!sourceUnmodified({journalEntries:[j]},b))fail();
  const row=JSON.parse(b.importSource.sourcePayload);
- keys(row,'type date positionId quantity unitPrice feeEUR taxEUR fxRate cashPositionId notes externalId sourceEvidence');
+ keys(row,'type date positionId quantity unitPrice feeEUR taxEUR fxRate cashPositionId notes externalId sourceEvidence'+
+  (row.nativeDepotFields===undefined?'':' nativeDepotFields'));
  if(row.type!==b.type||row.date!==b.date||row.positionId!==b.positionId||row.cashPositionId||row.notes!==b.notes||row.externalId!==s.depot.externalId||row.feeEUR!==null||row.taxEUR!==null||units(row.quantity)!==units(s.quantityExact)||units(row.unitPrice)!==units(s.unitPriceExact)||units(row.fxRate)!==units('1')||!equal(row.sourceEvidence,{version:1,payloadDigest:s.depot.payloadDigest}))fail();
  if(j.postings.length!==2)fail();
  const [asset,clearing]=j.postings,sign=s.type==='buy'?1n:-1n;
@@ -131,7 +133,8 @@ function validateNetAugmentation(b,j){
  const a=b.netAugmentation;keys(a,'version booking journal');if(a.version!==1)fail();
  const cash=j.postings.find(p=>p.role==='cash');if(!cash?.positionId||!cash.accountId)fail();
  const expected=completeAugmentation(a.booking,a.journal,b.netSettlement,{id:cash.positionId,accountId:cash.accountId});
- if(!equal(expected.booking,b)||!equal(expected.journal,j))fail();
+ const normalized=booking=>({...booking,importSource:validateImportSource(booking.importSource,booking.accountId)});
+ if(!equal(normalized(expected.booking),normalized(b))||!equal(expected.journal,j))fail();
 }
 /** Explicit complete native trade batch: existing share effects and originals
  * are immutable. Only verified net cash and its unresolved counterpart change. */
@@ -179,8 +182,28 @@ function augmentModel(model,proofs,bindings,openingDate){
  for(const [id,balance]of cashBalances){const p=draft.positions.find(p=>p.id===id);p.quantityExact=exact(balance);p.quantity=Number(p.quantityExact);draft.openingPositions.find(o=>o.positionId===id).asOf=openingDate;}
  draft.version=Math.max(draft.version,5);validateFlatexNetSettlements(draft);if(!ledgerQuantityAudit(draft).ok)fail();return draft;
 }
+export function withRetainedFlatexDepot(model,documents){
+ if(!documents.length||documents.some(document=>document.type!=='account')||documents.length>=20)return documents;
+ const orders=new Set(documents.flatMap(document=>document.rows.filter(row=>row.order).map(row=>row.order.reference)));
+ if(!orders.size)return documents;
+ const candidates=[];
+ const journalIndex=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
+ for(const booking of model.bookings){
+  const source=booking.importSource;
+  if(booking.netSettlement||!source?.sourceId.startsWith('flatex-native-v1:depot:'))continue;
+  const payload=JSON.parse(source.sourcePayload);
+  if(payload.nativeDepotFields===undefined)continue;
+  if(!sourceUnmodified({journalEntries:[journalIndex.get(booking.journalEntryId)]},booking))continue;
+  const [row]=readRetainedFlatexDepot(source,payload).rows;
+  if(row.order&&orders.has(row.order.reference))candidates.push(row.fields);
+ }
+ if(!candidates.length||candidates.length+documents.reduce((sum,doc)=>sum+doc.rows.length,0)>5000)return documents;
+ const header=FLATEX_NATIVE_COLUMNS.depot.map(column=>quote(column.header)).join(';');
+ const depot=parseFlatexNativeCSV([header,...candidates.map(fields=>fields.map(quote).join(';'))].join('\n'));
+ return [...documents,depot];
+}
 export function prepareFlatexNetAugmentationPreview(model,documents,assignments,{selectedIds=[],openingDate='',openingConfirmed=false,stale=false}={}){
- const inspection=inspectFlatexNetPairs(documents),prepared={...inspection,issues:[]};
+ const inspection=inspectFlatexNetPairs(withRetainedFlatexDepot(model,documents)),prepared={...inspection,issues:[]};
  const blocked=reason=>({kind:'flatex-native-trade-preview',eligible:false,ready:false,writeEnabled:false,reason,preview:null,prepared});
  try{
   if(stale||!openingConfirmed||!Array.isArray(selectedIds)||!selectedIds.length||selectedIds.length>2500||new Set(selectedIds).size!==selectedIds.length)throw Error('Bestehende native Stückbuchungen vollständig auswählen und den belegten Cashanfang vor dem Stapel bestätigen.');
@@ -206,12 +229,12 @@ export function validateNetAugmentationTransition(model,next,marker){
  const expected=augmentModel(model,bookings.map(b=>b.netSettlement),bookings.map(b=>({groupId:b.netSettlement.id,assetId:b.positionId,cashId:b.cashPositionId})),marker.openingDate);
  if(!equal(expected,next))fail();return ids.length;
 }
-function validateGroup(model,b,j,{removed=false}={}){
+function validateGroup(model,b,j,{removed=false,instrumentChanges=new Map()}={}){
  const s=validateNetSettlement(b.netSettlement);
  validateImportSource(b.importSource,b.accountId);validateJournalEntry(j);
  if(b.type!==s.type||b.date!==s.date||b.external!==false||b.costsVerified!==false||b.feeEUR!==null||b.taxEUR!==null||b.reconciliationStatus!=='unresolved-net-settlement'||b.transferMatch||b.targetPositionId||b.journalEntryId!==j?.id||j.type!==b.type||j.date!==b.date||j.netSettlementId!==s.id||j.status!=='unresolved-net-settlement'||j.source!=='csv'||b.cashPositionId!==j.cashPositionId||!b.cashPositionId)fail();
  const p=model.positions.find(p=>p.id===b.positionId),c=model.positions.find(p=>p.id===b.cashPositionId);
- if(!p||!c||p.currency!=='EUR'||c.currency!=='EUR'||!['etf','stock','fund'].includes(p.kind)||c.kind!=='cash'||p.wallet?.enabled||c.wallet?.enabled||p.isin!==s.isin||b.accountId!==p.accountId||p.id===c.id||p.providerId!==c.providerId||p.accountId===c.accountId)fail();
+ if(!p||!c||p.currency!=='EUR'||c.currency!=='EUR'||!['etf','stock','fund'].includes(p.kind)||c.kind!=='cash'||p.wallet?.enabled||c.wallet?.enabled||isinAtJournal(p,j,instrumentChanges)!==s.isin||b.accountId!==p.accountId||p.id===c.id||p.providerId!==c.providerId||p.accountId===c.accountId)fail();
  if(!removed&&(p.costBasisExact!=null||p.costBasisEUR!=null||p.realizedPnLExact!=null||p.realizedPnLEUR!=null))fail();
  if(units(b.quantityExact)!==units(s.quantityExact)||units(b.amountExactEUR)!==units(s.grossExact)||b.amountEUR!==Number(s.grossExact)||b.unitPrice!==Number(s.unitPriceExact)||b.fxRate!==1)fail();
  if(b.importSource?.sourceId!==s.depot.sourceId||b.importSource?.externalId!==s.depot.externalId||!sourceUnmodified({journalEntries:[j]},b))fail();
@@ -235,20 +258,185 @@ function validateGroup(model,b,j,{removed=false}={}){
  if(a.positionId!==p.id||a.accountId!==p.accountId||units(a.quantityDeltaExact)!==sign*units(s.quantityExact)||units(a.amountBookEURExact)!==sign*units(s.grossExact)||n.positionId!==c.id||n.accountId!==c.accountId||units(n.quantityDeltaExact)!==units(s.cashExact)||units(n.amountBookEURExact)!==units(s.cashExact)||d.positionId!==null||d.accountId!==null||d.quantityDeltaExact!==null||units(d.amountBookEURExact)!==-sign*units(s.grossExact)-units(s.cashExact))fail();
  return s;
 }
+function validateFlatexIsinChanges(model){
+ const changes=new Map(),bookings=(model.bookings??[]).filter(b=>b.flatexIsinChange!==undefined);
+ if(!bookings.length)return changes;
+ const positions=new Map(model.positions.map(p=>[p.id,p])),journals=new Map(model.journalEntries.map(j=>[j.id,j]));
+ for(const booking of bookings){
+  const proof=booking.flatexIsinChange;
+  keys(proof,'version fields'+(proof.dialect===undefined?'':' dialect sourceContext'));
+  const document=documentFor('depot',proof.fields,proof),[row]=document.rows;
+  const instrument=nativeFlatexIsinChange(row),[identity]=inspectNativeFlatexSourceIdentities([document]).rows;
+  const source=validateImportSource(booking.importSource,booking.accountId),position=positions.get(booking.positionId);
+  const journal=journals.get(booking.journalEntryId),post=journal?.postings?.[0];
+  if(proof.version!==1||!instrument||identity.status!=='candidate-source'||identity.sourceId!==source?.sourceId||
+   identity.externalId!==source.externalId||!sourceUnmodified(model,booking)||!position||position.accountId!==booking.accountId||
+   !['stock','etf','fund'].includes(position.kind)||position.currency!=='EUR'||position.wallet?.enabled||
+   booking.type!=='isin_change'||booking.newIsin!==instrument.newIsin||booking.date!==row.dates.bookingDate||
+   booking.external!==false||booking.quantityExact!=='0'||booking.amountExactEUR!=='0'||booking.cashPositionId||
+   !['Stk.','Stück'].includes(row.values.unit)||row.numbers.nominal===null||
+   journal?.type!==booking.type||journal.source!=='csv'||journal.date!==booking.date||!Number.isSafeInteger(journal.sequence)||
+   journal.postings.length!==1||post.role!=='nonmonetary'||post.positionId!==position.id||post.accountId!==position.accountId||
+   post.quantityDeltaExact!=='0'||post.amountBookEURExact!=='0')fail();
+  const payload=JSON.parse(source.sourcePayload);
+  const instrumentAsset=isin=>'asset:'+encodeURIComponent(assetKey({...position,isin}));
+  if(identity.payloadDigest!==payload.sourceEvidence?.payloadDigest||
+   units(payload.openingQuantity)<=0n||payload.openingQuantity!==payload.closingQuantity||
+   payload.terms?.fromAsset!==instrumentAsset(instrument.oldIsin)||payload.terms?.toAsset!==instrumentAsset(instrument.newIsin)||
+   !['0',payload.openingQuantity].includes(row.numbers.nominal)||payload.valueDay!==row.dates.valueDate)fail();
+  const chain=changes.get(position.id)??[];
+  chain.push({...instrument,day:booking.date,sequence:journal.sequence});changes.set(position.id,chain);
+ }
+ for(const [positionId,chain] of changes){
+  chain.sort((a,b)=>a.day.localeCompare(b.day)||a.sequence-b.sequence);
+  if(positions.get(positionId).isin!==chain.at(-1).newIsin||
+   chain.some((change,i)=>i>0&&(chain[i-1].newIsin!==change.oldIsin||chain[i-1].day>=change.day)))fail();
+ }
+ return changes;
+}
+
+function isinAtJournal(position,journal,changes){
+ for(const change of changes.get(position.id)??[]){
+  if(journal.date<change.day||journal.date===change.day&&journal.sequence<change.sequence)return change.oldIsin;
+ }
+ return position.isin;
+}
+
 export function validateFlatexNetSettlements(model){
  const ids=new Set(),sources=new Set(),journalIds=new Set();
+ const instrumentChanges=validateFlatexIsinChanges(model);
  const multiGroups=new Map();for(const b of model.bookings||[])if(isMultiFill(b.netSettlement)){const list=multiGroups.get(b.netSettlement.id)||[];list.push(b);multiGroups.set(b.netSettlement.id,list);}
- for(const members of multiGroups.values()){const proof=validateMultiFillMembers(model,members);ids.add(proof.id);for(const source of [...proof.executions,proof.account]){const k=sourceKey(source);if(sources.has(k))fail();sources.add(k);}for(const b of members)journalIds.add(b.journalEntryId);}
+ for(const members of multiGroups.values()){const proof=validateMultiFillMembers(model,members,instrumentChanges);ids.add(proof.id);for(const source of [...proof.executions,proof.account]){const k=sourceKey(source);if(sources.has(k))fail();sources.add(k);}for(const b of members)journalIds.add(b.journalEntryId);}
  const reserve=s=>{if(ids.has(s.id))fail();ids.add(s.id);for(const source of [s.depot,s.account]){const key=sourceKey(source);if(sources.has(key))fail();sources.add(key);}};
  if((model.bookings||[]).some(b=>(b.netAugmentation!==undefined||b.netMember!==undefined)&&!b.netSettlement||b.netMember!==undefined&&!isMultiFill(b.netSettlement)))fail();
- for(const b of model.bookings||[])if(b.netSettlement!==undefined&&!isMultiFill(b.netSettlement)){const j=model.journalEntries.find(j=>j.id===b.journalEntryId);reserve(validateGroup(model,b,j));journalIds.add(j.id);}
- for(const j of model.journalEntries||[])if((j.netSettlementId!==undefined||j.status==='unresolved-net-settlement'||j.postings.some(p=>p.role==='unresolved-net-amount'))&&!journalIds.has(j.id))fail();
+ for(const b of model.bookings||[])if(b.netSettlement!==undefined&&!isMultiFill(b.netSettlement)){const j=model.journalEntries.find(j=>j.id===b.journalEntryId);reserve(validateGroup(model,b,j,{instrumentChanges}));journalIds.add(j.id);}
+ validateFlatexCancellations(model,sources,journalIds);
+ for(const j of model.journalEntries||[])if((j.type==='flatex_cancellation'||j.netSettlementId!==undefined||j.status==='unresolved-net-settlement'||j.postings.some(p=>p.role==='unresolved-net-amount'))&&!journalIds.has(j.id))fail();
  if(model.flatexNetRemovals!==undefined){
   if(!Array.isArray(model.flatexNetRemovals)||model.flatexNetRemovals.length>2500)fail();
-  for(const r of model.flatexNetRemovals){keys(r,'version booking journal');if(r.version!==1||model.bookings.some(b=>b.id===r.booking?.id)||model.journalEntries.some(j=>j.id===r.journal?.id))fail();reserve(validateGroup(model,r.booking,r.journal,{removed:true}));}
+  for(const r of model.flatexNetRemovals){keys(r,'version booking journal');if(r.version!==1||model.bookings.some(b=>b.id===r.booking?.id)||model.journalEntries.some(j=>j.id===r.journal?.id))fail();reserve(validateGroup(model,r.booking,r.journal,{removed:true,instrumentChanges}));}
  }
  validateFlatexFunding(model);
  return validateFlatexNetReconciliations(model);
+}
+
+function cancellationEvidence(proof,original){
+ keys(proof,'version originalBookingId date valueDate depot account');
+ if(proof.version!==1||!original||proof.originalBookingId!==original.id||original.netSettlement?.version!==1||original.netFunding||
+  !validCalendarDate(proof.date)||!validCalendarDate(proof.valueDate)||proof.date<original.date)fail();
+ const settlement=original.netSettlement,sign=original.type==='buy'?-1n:1n;
+ for(const type of ['depot','account']){
+  const source=proof[type];
+  keys(source,'sourceId externalId payloadDigest fields'+(source.dialect===undefined?'':' dialect sourceContext'));
+  const document=documentFor(type,source.fields,source),[row]=document.rows;
+  const [identity]=inspectNativeFlatexSourceIdentities([document]).rows;
+  if(identity.status!=='candidate-source'||source.sourceId!==identity.sourceId||source.externalId!==identity.externalId||
+   source.payloadDigest!==identity.payloadDigest||source.sourceId!==settlement[type].sourceId||source.externalId===settlement[type].externalId||
+   row.kind!=='cancellation'||!/^Storno(?:\s|$)/i.test(row.values.details)||row.order?.reference!==settlement.orderReference||
+   row.order?.isin!==settlement.isin||row.order?.type!==original.type||
+   row.dates.bookingDate!==proof.date||row.dates.valueDate!==proof.valueDate)fail();
+  if(type==='depot'){
+   if(row.values.isin!==settlement.isin||!['Stk.','Stück'].includes(row.values.unit)||row.values.priceCurrency!=='EUR'||
+    row.numbers.nominal===null||units(row.numbers.nominal)!==sign*units(settlement.quantityExact))fail();
+  }else if(row.values.amountCurrency!=='EUR'||row.numbers.amount===null||units(row.numbers.amount)!==-units(settlement.cashExact))fail();
+ }
+ return proof;
+}
+
+const cancellationIdentity=proof=>JSON.stringify([proof.originalBookingId,proof.date,proof.valueDate,
+ ...[proof.depot,proof.account].map(source=>[source.sourceId,source.externalId,source.payloadDigest])]);
+
+function validateFlatexCancellations(model,sources,journalIds){
+ const bookings=model.bookings??[],cancellations=bookings.filter(b=>b.type==='flatex_cancellation'||b.flatexCancellation!==undefined);
+ if(!cancellations.length)return;
+ const reversed=new Set(),originalById=new Map(bookings.map(b=>[b.id,b]));
+ const journalById=new Map(model.journalEntries.map(j=>[j.id,j])),sourceBookings=new Map();
+ const flows=new Set((model.externalCashFlows??[]).map(flow=>flow.id));
+ for(const booking of bookings){
+  if(!booking.importSource)continue;
+  const key=sourceKey(booking.importSource),ids=sourceBookings.get(key)??[];
+  ids.push(booking.id);sourceBookings.set(key,ids);
+ }
+ for(const booking of cancellations){
+  const original=originalById.get(booking.flatexCancellation?.originalBookingId);
+  const originalJournal=journalById.get(original?.journalEntryId),journal=journalById.get(booking.journalEntryId);
+  validateCancellationBooking(booking,journal,original,originalJournal);
+  if(reversed.has(original.id)||journalIds.has(journal.id)||flows.has(booking.id))fail();
+  reversed.add(original.id);journalIds.add(journal.id);
+  for(const source of [booking.flatexCancellation.depot,booking.flatexCancellation.account]){
+   const key=sourceKey(source);
+   if(sources.has(key)||sourceBookings.get(key)?.some(id=>id!==booking.id))fail();
+   sources.add(key);
+  }
+ }
+}
+
+function validateCancellationBooking(booking,journal,original,originalJournal){
+ const proof=cancellationEvidence(booking.flatexCancellation,original);
+ if(!journal||!originalJournal||booking.type!=='flatex_cancellation'||journal.type!==booking.type||journal.source!=='csv'||
+  journal.status!=='recorded'||journal.netSettlementId!==undefined||journal.date!==proof.date||booking.date!==proof.date||
+  journal.sequence<=originalJournal.sequence||booking.positionId!==original.positionId||booking.accountId!==original.accountId||
+  booking.cashPositionId!==original.cashPositionId||journal.cashPositionId!==booking.cashPositionId||
+  booking.external!==false||booking.costsVerified!==false||booking.feeEUR!==null||booking.taxEUR!==null||
+  booking.amountEUR!==null||booking.amountExactEUR!==null||booking.unitPrice!==0||booking.fxRate!==1||
+  booking.quantityExact!==original.quantityExact||booking.quantity!==original.quantity||booking.targetPositionId!==null||
+  booking.transferMatch||booking.netSettlement||!sourceUnmodified({journalEntries:[journal]},booking))fail();
+ const source=validateImportSource(booking.importSource,booking.accountId);
+ if(source.sourceId!==proof.depot.sourceId||source.externalId!==proof.depot.externalId||
+  !equal(JSON.parse(source.sourcePayload),{sourceEvidence:{version:1,payloadDigest:proof.depot.payloadDigest},originalBookingId:original.id}))fail();
+ validateJournalEntry(journal);
+ if(journal.postings.length!==originalJournal.postings.length)fail();
+ for(const [index,post] of journal.postings.entries()){
+  const previous=originalJournal.postings[index];
+  if(post.role!==previous.role||post.positionId!==previous.positionId||post.accountId!==previous.accountId||
+   post.quantityDeltaExact!==(previous.quantityDeltaExact===null?null:exact(-units(previous.quantityDeltaExact)))||
+   post.amountBookEURExact!==exact(-units(previous.amountBookEURExact)))fail();
+ }
+}
+
+/** Two exact native cancel legs must reference the same already booked 1:1 order. */
+export function prepareFlatexCancellationPreview(model,documents,assignments,{stale=false}={}){
+ const identities=inspectNativeFlatexSourceIdentities(documents),prepared={identities,issues:[],cancellations:[]};
+ const blocked=reason=>({kind:'flatex-native-trade-preview',eligible:false,ready:false,writeEnabled:false,reason,preview:null,prepared});
+ try{
+  if(stale||identities.rows.length!==2||new Set(documents.map(doc=>doc.type)).size!==2)throw Error('Genau einen Depot- und einen EUR-Kontostornobeleg wählen.');
+  const binding=reviewNativeFlatexBindings(model,identities,assignments,{stale});
+  if(binding.contexts.length!==2||binding.contexts.some(context=>!context.confirmed)||
+   binding.rows.some(row=>!['source-only','existing-source'].includes(row.status)))throw Error('Beide eigenen Konten und konfliktfreie Stornobelege bestätigen.');
+  const byType={};
+  for(const identity of identities.rows){
+   const doc=documents[identity.sourceIndex],row=doc.rows.find(candidate=>candidate.line===identity.line);
+   const {sourceId,externalId,payloadDigest}=identity;
+   byType[doc.type]={row,source:{sourceId,externalId,payloadDigest,fields:[...row.fields],
+    ...(doc.dialect?{dialect:doc.dialect,sourceContext:{...doc.sourceContext}}:{})}};
+  }
+  const {depot,account}=byType,proof={version:1,originalBookingId:null,date:depot.row.dates.bookingDate,
+   valueDate:depot.row.dates.valueDate,depot:depot.source,account:account.source};
+  const contexts=new Map(binding.contexts.map(context=>[context.sourceType,context.accountId]));
+  const originals=model.bookings.filter(b=>b.netSettlement?.version===1&&b.accountId===contexts.get('depot')&&
+   b.netSettlement.orderReference===depot.row.order?.reference&&b.netSettlement.depot.sourceId===depot.source.sourceId&&
+   b.netSettlement.account.sourceId===account.source.sourceId&&model.positions.some(p=>p.id===b.cashPositionId&&p.accountId===contexts.get('account')));
+  if(originals.length!==1)throw Error('Die Stornobelege benötigen genau eine bereits gebuchte EUR-Order mit Originalbezug.');
+  const [original]=originals;proof.originalBookingId=original.id;cancellationEvidence(proof,original);
+  validateFlatexNetSettlements(model);
+  const previous=model.bookings.find(b=>b.flatexCancellation?.originalBookingId===original.id);
+  if(previous&&cancellationIdentity(previous.flatexCancellation)!==cancellationIdentity(proof)){
+   throw Error('Die ursprüngliche Order besitzt bereits eine andere Gegenbuchung.');
+  }
+  const simulated=structuredClone(model);
+  const journal=model.journalEntries.find(j=>j.id===original.journalEntryId);
+  const booking=previous??appendFlatexCancellation(simulated,original,journal,proof);
+  if(!previous)booking.importSource={version:1,sourceId:depot.source.sourceId,accountId:booking.accountId,
+   externalId:depot.source.externalId,sourcePayload:JSON.stringify({sourceEvidence:{version:1,payloadDigest:depot.source.payloadDigest},originalBookingId:original.id}),
+   ownedSnapshot:bookingOwnership(simulated,booking),fileId:depot.source.externalId,occurrence:1,ownership:'imported'};
+  validateFlatexNetSettlements(simulated);
+  if(!ledgerQuantityAudit(simulated).ok)fail();
+  prepared.cancellations.push({bookingId:booking.id,settlementId:original.netSettlement.id,valueDay:proof.valueDate});
+  const notes=booking.notes;
+  const preview={baseline:JSON.stringify(model),simulated,rows:[{line:depot.row.line,status:previous?'duplicate':'ready',row:{positionId:booking.positionId,notes}}],
+   ready:previous?0:1,duplicates:previous?1:0,issues:[],skipped:0};
+  return {kind:'flatex-native-trade-preview',eligible:true,ready:false,writeEnabled:false,reason:'',preview,prepared};
+ }catch(error){return blocked(error.message);}
 }
 /** Explicit selected groups only; unrelated unresolved rows remain visible. */
 export function prepareFlatexNetPreview(model,documents,assignments,{selectedIds=[],openingDate='',openingConfirmed=false,stale=false,mode}={}){
@@ -266,11 +454,12 @@ export function prepareFlatexNetPreview(model,documents,assignments,{selectedIds
    validateNetSettlement(proof);
    const dc=binding.contexts.find(c=>c.sourceId===proof.depot.sourceId),cc=binding.contexts.find(c=>c.sourceId===proof.account.sourceId);
    if(!dc?.confirmed||!cc?.confirmed||dc.accountId===cc.accountId)throw Error('Beide eigenen Depot-/Kontozuordnungen aktuell bestätigen.');
-   const assets=draft.positions.filter(p=>p.accountId===dc.accountId&&p.isin===proof.isin),cash=draft.positions.filter(p=>p.accountId===cc.accountId&&p.kind==='cash'&&p.currency==='EUR'&&!p.wallet?.enabled);
+   const prior=draft.bookings.find(b=>b.netSettlement?.id===proof.id);
+   const assets=draft.positions.filter(p=>p.accountId===dc.accountId&&(prior?p.id===prior.positionId:p.isin===proof.isin));
+   const cash=draft.positions.filter(p=>p.accountId===cc.accountId&&p.kind==='cash'&&p.currency==='EUR'&&!p.wallet?.enabled);
    if(assets.length!==1||cash.length!==1)throw Error('Je ISIN und Cashkonto muss genau eine passende bestehende EUR-Position vorliegen.');
    const p=assets[0],c=cash[0];
    if(!['etf','stock','fund'].includes(p.kind)||p.currency!=='EUR'||p.wallet?.enabled||p.providerId!==c.providerId||p.archived||c.archived)throw Error('Nur eigene aktive EUR-Positionen beim selben Anbieter.');
-   const prior=draft.bookings.find(b=>b.netSettlement?.id===proof.id);
    if((draft.flatexNetRemovals||[]).some(r=>[r.booking.netSettlement.depot,r.booking.netSettlement.account].some(s=>[proof.depot,proof.account].some(n=>sourceKey(s)===sourceKey(n)))))throw Error('Zurückgenommene Wirtschaftsgruppe bleibt gegen Wiederimport gesperrt.');
    if(prior){
     if(prior.netFunding)throw Error('Finanzierte Gruppe im ausdrücklich bestätigten Finanzierungsmodus erneut prüfen.');
@@ -291,8 +480,8 @@ export function prepareFlatexNetPreview(model,documents,assignments,{selectedIds
       // quantities/openings are the baseline, never a new inferred opening.
       const opening=model.openingPositions.find(o=>o.positionId===pos.id);
       if(!opening?.asOf||!validCalendarDate(opening.asOf)||opening.asOf>=proof.date||opening.costBasisExact!=null||opening.realizedPnLExact!=null||!ledgerQuantityAudit(model).ok||
-       bookings.some(b=>!b.netSettlement||!sourceUnmodified(model,b)||b.date>=proof.date)||
-       journals.some(j=>j.date>=proof.date||!bookings.some(b=>b.journalEntryId===j.id&&b.netSettlement)))throw Error('Neue EUR-Paare nur nach unveränderten früheren Wirtschaftsgruppen mit belegtem Anfangsbestand. Andere oder gleichdatierte Buchungen benötigen einen gesonderten Abgleich.');
+       bookings.some(b=>!(b.netSettlement||b.flatexIsinChange||b.flatexCancellation)||!sourceUnmodified(model,b)||b.date>=proof.date)||
+       journals.some(j=>j.date>=proof.date||!bookings.some(b=>b.journalEntryId===j.id)))throw Error('Neue EUR-Paare nur nach unveränderten früheren Wirtschaftsgruppen mit belegtem Anfangsbestand. Andere oder gleichdatierte Buchungen benötigen einen gesonderten Abgleich.');
       if((model.snapshots||[]).some(s=>s.byPosition&&Object.hasOwn(s.byPosition,pos.id)&&s.date>=proof.date))throw Error('Vorhandener Referenzstand benötigt gesonderten Endbestandsabgleich.');
      }else touched.add(pos.id);
     }
@@ -469,7 +658,7 @@ function validateMultiFillProof(proof){
  const found=multiFillProof(proof.executions,proof.account,g);
  if(!equal(found,proof))fail();return proof;
 }
-function validateMultiFillMembers(model,members){
+function validateMultiFillMembers(model,members,instrumentChanges=new Map()){
  if(!members.length)fail();const proof=validateMultiFillProof(members[0].netSettlement),count=fillCount(proof),roles=new Set(),journalIds=new Set();if(members.length!==count+1)fail();
  for(const b of members){
   if(!equal(b.netSettlement,proof)||![...proof.executions.map((_,i)=>'fill-'+i),'cash'].includes(b.netMember)||roles.has(b.netMember)||b.netAugmentation!==undefined||b.netReconciliation!==undefined)fail();roles.add(b.netMember);
@@ -483,7 +672,7 @@ function validateMultiFillMembers(model,members){
   const first=j.postings[0],other=j.postings[1];
   if(first.positionId!==p.id||first.accountId!==p.accountId||first.role!==(isCash?'cash':'asset')||units(first.quantityDeltaExact)!==(isCash?units(proof.cashExact):sign*q)||units(first.amountBookEURExact)!==(isCash?units(proof.cashExact):sign*amt)||other.positionId!==null||other.accountId!==null||other.quantityDeltaExact!==null||other.role!=='clearing'||units(other.amountBookEURExact)!==(isCash?sign*units(proof.grossExact):-sign*amt))fail();
   if(isCash){const d=j.postings[2];if(p.kind!=='cash'||j.postings.length!==3||!d||d.role!=='unresolved-net-amount'||d.positionId!==null||d.accountId!==null||d.quantityDeltaExact!==null||units(d.amountBookEURExact)!==-units(proof.cashExact)-sign*units(proof.grossExact))fail();}
-  else if(!['stock','etf','fund'].includes(p.kind)||p.isin!==proof.isin||j.postings.length!==2||[p.costBasisExact,p.costBasisEUR,p.realizedPnLExact,p.realizedPnLEUR].some(v=>v!=null))fail();
+  else if(!['stock','etf','fund'].includes(p.kind)||isinAtJournal(p,j,instrumentChanges)!==proof.isin||j.postings.length!==2||[p.costBasisExact,p.costBasisEUR,p.realizedPnLExact,p.realizedPnLEUR].some(v=>v!=null))fail();
   if(model.externalCashFlows.some(flow=>flow.id===b.id))fail();
  }
  const c=members.find(b=>b.netMember==='cash'),fills=members.filter(b=>b.netMember!=='cash'),cp=model.positions.find(p=>p.id===c.positionId),asset=model.positions.find(p=>p.id===fills[0].positionId);
@@ -502,10 +691,11 @@ function prepareMultiFillPreview(model,documents,assignments,{selectedIds=[],ope
    validateMultiFillProof(proof);
    const dc=bindings.contexts.find(c=>c.sourceId===proof.depot.sourceId),cc=bindings.contexts.find(c=>c.sourceId===proof.account.sourceId);
    if(!dc?.confirmed||!cc?.confirmed||dc.accountId===cc.accountId)throw Error('Beide eigenen Depot-/Kontozuordnungen aktuell bestätigen.');
-   const assets=draft.positions.filter(p=>p.accountId===dc.accountId&&p.isin===proof.isin),cash=draft.positions.filter(p=>p.accountId===cc.accountId&&p.kind==='cash'&&p.currency==='EUR');if(assets.length!==1||cash.length!==1)fail();
+   const previous=draft.bookings.filter(b=>b.netSettlement?.id===proof.id),previousAsset=previous.find(b=>b.netMember!=='cash');
+   const assets=draft.positions.filter(p=>p.accountId===dc.accountId&&(previousAsset?p.id===previousAsset.positionId:p.isin===proof.isin));
+   const cash=draft.positions.filter(p=>p.accountId===cc.accountId&&p.kind==='cash'&&p.currency==='EUR');if(assets.length!==1||cash.length!==1)fail();
    const p=assets[0],c=cash[0];if(p.currency!=='EUR'||!['stock','etf','fund'].includes(p.kind)||p.providerId!==c.providerId||[p,c].some(p=>p.archived||p.wallet?.enabled||p.managementSource==='wallet'||[p.costBasisExact,p.costBasisEUR,p.realizedPnLExact,p.realizedPnLEUR].some(v=>v!=null)))fail();
-   const previous=draft.bookings.filter(b=>b.netSettlement?.id===proof.id);
-   if(previous.length){validateMultiFillMembers(draft,previous);if(previous.some(b=>b.positionId!==(b.netMember==='cash'?c.id:p.id)))fail();
+   if(previous.length){validateMultiFillMembers(draft,previous,validateFlatexIsinChanges(draft));if(previous.some(b=>b.positionId!==(b.netMember==='cash'?c.id:p.id)))fail();
     const merged=structuredClone(previous[0].netSettlement);
     for(const [old,next]of [...merged.executions.map((s,i)=>[s,proof.executions[i]]),[merged.account,proof.account]]){
      if(old.payloadDigest!==next.payloadDigest||sourceKey(old)!==sourceKey(next))fail();

@@ -28,6 +28,7 @@ for(const engine of (process.env.FLH03_ENGINES||'chromium').split(',')){
   const mapping=page.locator('[data-ledger-scope]');await mapping.selectOption('wallet');assert.ok(await mapping.evaluate(el=>el===document.activeElement));
   assert.equal(await page.locator('#csvReview details').count(),3);await page.locator('#csvReview details').first().locator('summary').click();
   assert.match(await page.locator('#csvReview').innerText(),/Vorhandene Kaufbeleggruppe: 2 Belege/);assert.match(await page.locator('#csvReview').innerText(),/1000 EUR laut Kaufbelegen/);
+  assert.match(await page.locator("#csvReview").innerText(),/Belegte Walletwirkung 0.0248 BTC.*eigener Gebührenabzug 0 BTC/);
   assert.match(await page.locator('#csvReview').innerText(),/Kein Kaufpreis, Einstandswert oder Steuerbeleg/);
   for(const width of [320,390,430,768,1440]){
    await page.setViewportSize({width,height:900});

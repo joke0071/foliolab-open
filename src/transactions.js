@@ -28,7 +28,8 @@ export const TX_TYPES={
  dividend:'Dividende',interest:'Zinsen',reward:'Staking-Reward',airdrop:'Airdrop',
  fee:'Gebühr',tax:'Steuer',adjust:'Bestandszugang',correction:'Bestandskorrektur',
  split:'Aktiensplit / Reverse Split',swap:'Token-Swap',merger:'Fusion / Umtausch',
- ticker_change:'Ticker ändern',isin_change:'ISIN ändern',delist:'Delisting markieren'
+ ticker_change:'Ticker ändern',isin_change:'ISIN ändern',delist:'Delisting markieren',
+ flatex_cancellation:'Flatex-Storno'
 };
 const words=(s,len=200)=>String(s??'').trim().slice(0,len);
 const amount=(v,min=0n)=>{const x=units(v);if(x<min||x>10n**45n)throw Error('Ungültige Menge oder Betrag.');return x;};
@@ -247,7 +248,7 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
  * @returns {Transaction}
  */
 export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=false}={}){
- if(!TX_TYPES[input?.type])throw Error('Buchungstyp wird nicht unterstützt.');
+ if(!TX_TYPES[input?.type]||input.type==='flatex_cancellation')throw Error('Buchungstyp wird nicht unterstützt.');
  if(!dateOk(input.date))throw Error('Ungültiges Datum.');
  // A form's FX text is never permission to bypass historical FX/fee evidence.
  // Only the complete native source orchestration may request this bounded mode.
@@ -389,6 +390,35 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  copy.positions=copy.positions.map(p=>{const original=originals.get(p.id);if(!original)return p;Object.assign(original,p);return original;});
  Object.assign(model,copy);
  return entry;
+}
+
+/** Apply a qualified native reversal as the exact inverse of its source journal. */
+export function appendFlatexCancellation(draft,original,entry,proof){
+ const p=pos(draft,original.positionId),cash=pos(draft,original.cashPositionId);
+ const touched=new Set([p.id,cash.id]);
+ if(proof.date<entry.date||draft.journalEntries.some(j=>j.id!==entry.id&&j.date>=entry.date&&
+  (j.date>entry.date||j.sequence>entry.sequence)&&j.postings.some(post=>touched.has(post.positionId)))||
+  draft.snapshots.some(s=>s.date>=proof.date&&s.byPosition&&[...touched].some(id=>Object.hasOwn(s.byPosition,id)))){
+  throw Error('Storno nur nach dem Original ohne spätere Bewegungen oder betroffene Referenzstände übernehmen.');
+ }
+ const postings=entry.postings.map(post=>({...post,id:id(),
+  quantityDeltaExact:post.quantityDeltaExact===null?null:exact(-units(post.quantityDeltaExact)),
+  amountBookEURExact:exact(-units(post.amountBookEURExact))}));
+ const following=postings.filter(post=>post.positionId).map(post=>{
+  const position=pos(draft,post.positionId),next=q(position)+units(post.quantityDeltaExact);
+  if(next<0n)throw Error('Storno führt zu einem negativen Bestand.');
+  return {position,next};
+ });
+ const type='flatex_cancellation',date=proof.date;
+ const journal=validateJournalEntry({id:id(),type,date,recordedAt:new Date().toISOString(),
+  sequence:nextJournalSequence(draft),postings,cashPositionId:cash.id,status:'recorded',source:'csv'});
+ const booking=remember(draft,p,{type,date,unitPrice:0,notes:'Storno zur Flatex-Order '+original.netSettlement.orderReference},
+  units(original.quantityExact),0n,0n,SCALE,null);
+ Object.assign(booking,{feeEUR:null,taxEUR:null,costsVerified:false,journalEntryId:journal.id,cashPositionId:cash.id,
+  flatexCancellation:structuredClone(proof)});
+ for(const {position,next} of following)setQ(position,next);
+ draft.journalEntries.push(journal);
+ return booking;
 }
 
 // Explicit classification of existing cash movements. This never replays a

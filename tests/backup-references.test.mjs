@@ -46,6 +46,29 @@ test('AP03 portable bindings retain legacy IDs, archived positions and explicit 
   assert.throws(()=>safeImport(corrupt(m,mutate)),/CSV-Quellenbindungen/);
 });
 
+test('AP04 booking CSV preserves a local override, declared reimport block and multiline notes',async()=>{
+ const {writeBookingCSV,readBookingCSV}=await import('../src/booking-csv.js');
+ const {inspectCSVBytes}=await import('../src/csv-intake.js');
+ const {m,security}=fixture(),bookingId=m.bookings[0].id;
+ security.isin='IE00SYNTH001';security.archived=true;
+ m.bookings[0].notes='=Lokale Notiz\nZweite "Zeile"';
+ const sources=readSharedImportFiles([{name:'synthetic.csv',
+  text:'Date,Type,ISIN,Quantity,Price,ID,Currency\n2026-10-21,buy,IE00SYNTH001,2.125,100,synthetic-1,EUR'}]).documents;
+ m.csvSourceState=draftSharedImportIdentity(m,sources).sourceState;
+ m.version=6;
+ const link=m.csvSourceState.links[0];
+ const read=text=>readBookingCSV(inspectCSVBytes(new TextEncoder().encode(text)).document);
+ for(const [manual,removed,status] of [[true,false,'manual'],[false,true,'removed']]){
+  Object.assign(link,{bookingId,manual,removed});
+  const text=writeBookingCSV(m),copy=read(text);
+  assert.equal(copy.bookings[0].notes,m.bookings[0].notes);
+  assert.equal(copy.positions.find(position=>position.id===security.id).archived,true);
+  assert.equal(draftSharedImportIdentity(copy,sources).rows[0].status,status);
+  assert.deepEqual(copy.csvSourceState,m.csvSourceState);
+  assert.equal(writeBookingCSV(copy),text);
+ }
+});
+
 test('Audited backup with real purchase, cash movement and fees round-trips intact',()=>{
  const {m,security,cash}=fixture(),reloaded=restored(m);
  assert.equal(ledgerQuantityAudit(reloaded).ok,true);
@@ -118,4 +141,23 @@ test('Independent cash and security reference amounts remain consistent across r
  assert.equal(checked.positions.find(p=>p.id===cash.id).quantityExact,String(expectedCash));
  assert.equal(checked.externalCashFlows.length,0,'Internal trading never invents external deposits');
  assert.equal(checked.journalEntries.length,17);
+});
+
+test('AP04 booking CSV preserves exact split and ISIN-change journal records',async()=>{
+ const {writeBookingCSV,readBookingCSV}=await import('../src/booking-csv.js');
+ const {inspectCSVBytes}=await import('../src/csv-intake.js');
+ const {m,security}=fixture();
+ const initial=m.positions.find(p=>p.id===security.id).costBasisExact;
+ executeTransaction(m,{type:'split',date:'2026-10-22',positionId:security.id,
+  quantity:'2',ratioNumerator:'2',ratioDenominator:'1',notes:'Synthetischer Split'});
+ executeTransaction(m,{type:'isin_change',date:'2026-10-23',positionId:security.id,
+  quantity:'0',newIsin:'IE00SYNTH002',notes:'Synthetischer ISIN-Wechsel'});
+ const text=writeBookingCSV(m),copy=readBookingCSV(inspectCSVBytes(new TextEncoder().encode(text)).document);
+ const position=copy.positions.find(p=>p.id===security.id);
+ assert.equal(position.quantityExact,'4.25');
+ assert.equal(position.costBasisExact,initial);
+ assert.equal(position.isin,'IE00SYNTH002');
+ assert.deepEqual(copy.journalEntries,m.journalEntries);
+ assert.deepEqual(copy.bookings.map(b=>[b.id,b.type]),m.bookings.map(b=>[b.id,b.type]));
+ assert.equal(writeBookingCSV(copy),text);
 });
