@@ -14,7 +14,7 @@ const request=b=>({action:'remove',ids:[b.id],reason:'Synthetic verified receipt
 test('all six exact imported cash events reverse, retain source audit, restore and undo byte-for-byte',()=>{
  for(const type of ['deposit','withdraw','dividend','interest','fee','tax']){
   const {m,b,csv,mapping}=fixture(type),before=JSON.stringify(m),permissions=bookingChangePermissions(m,b.id);
-  assert.equal(permissions.remove.length===0,true,type);assert.equal(permissions.edit.length===0,false);assert.equal(permissions.notes.length===0,false);
+  assert.deepEqual(permissions,{remove:[],edit:[],notes:[]},type);
   const {candidate,receipt}=prepareBookingChange(m,request(b),{expectedModel:before,confirmed:true});
   assert.equal(totalExactEUR(candidate),'100');assert.equal(candidate.positions[0].quantityExact,'100');assert.equal(ledgerQuantityAudit(candidate).ok,true);assert.equal(candidate.bookings.length,0);assert.equal(candidate.externalCashFlows.length,0);
   assert.deepEqual(candidate.openingPositions,m.openingPositions);assert.deepEqual(candidate.positions[0].costBasisExact,m.positions[0].costBasisExact);
@@ -23,6 +23,17 @@ test('all six exact imported cash events reverse, retain source audit, restore a
   const repeat=previewCSV(restored,csv,mapping);assert.equal(repeat.ready,0);assert.equal(repeat.issues[0].code,'source-conflict');assert.match(repeat.issues[0].message,/gelöscht/);assert.throws(()=>importCSV(restored,repeat));
   const undo=prepareBookingUndo(candidate,receipt);assert.equal(JSON.stringify(undo),before);assert.equal(previewCSV(undo,csv,mapping).duplicates,1);assert.equal(JSON.stringify(m),before);
  }
+});
+test('a local correction retains its unmodified original source when restored or reimported',()=>{
+ const {m,b,csv,mapping}=fixture();
+ const {candidate}=prepareBookingChange(m,{action:'edit',ids:[b.id],reason:'Correct cash amount',changes:{quantity:'30'}},{expectedModel:JSON.stringify(m),confirmed:true});
+ const restored=safeImport(JSON.parse(backup(candidate)));
+ assert.equal(restored.positions[0].quantityExact,'130');
+ assert.equal(restored.bookings[0].importSource.ownership,'manual');
+ assert.deepEqual(restored.journalEntries.at(-1).managementAudit.originals[0].booking,b);
+ const repeated=previewCSV(restored,csv,mapping);
+ assert.equal(repeated.ready,0);
+ assert.match(repeated.issues[0].message,/geänderte Buchung bleibt geschützt/);
 });
 test('identity, ownership, original payload and journal changes fail closed without touching model',()=>{
  const mutations=[b=>b.importSource.ownership='manual',b=>b.importSource.externalId='',b=>b.importSource.sourceId='flatex-at',b=>b.importSource.occurrence=2,b=>b.importFingerprint='legacy',b=>b.notes='changed',b=>b.importSource.sourcePayload=b.importSource.sourcePayload.replace('"quantity":"20"','"quantity":"21"'),b=>b.importSource.fileId='',b=>delete b.importSource];

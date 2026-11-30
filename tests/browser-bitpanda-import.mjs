@@ -74,7 +74,7 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   let saved=await read();assert.equal(saved.revision,before.revision+1);assert.equal(saved.model.version,5);assert.equal(saved.model.bookings.length,before.model.bookings.length+2);
   assert.deepEqual(saved.model.positions.filter(p=>p.providerId==='bitpanda').map(p=>p.quantityExact),['3.1','99']);
   assert.deepEqual(saved.model.externalCashFlows,before.model.externalCashFlows);
-  await page.locator('#undoCSVImport').click();await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});await page.locator('#toast').filter({hasText:'CSV-Import rückgängig gemacht.'}).waitFor();
+  await page.locator('#undoBookingAction').click();await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
   const undone=await read();assert.deepEqual(undone.model,before.model);assert.equal(undone.revision,saved.revision+1);
   await open();await clickDisclosed(page.locator('[data-bitpanda="simulate"]'));
   for(const [stream,id] of Object.entries(assignments)){

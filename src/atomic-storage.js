@@ -15,6 +15,7 @@ const BOOKING_OPERATIONS = new Set(['import', 'edit', 'delete']);
 function validBookingOperation(operation) {
   return BOOKING_OPERATIONS.has(operation?.kind) &&
     typeof operation.id === 'string' && /^[a-z0-9-]{1,80}$/i.test(operation.id) &&
+    (operation.count === undefined || Number.isSafeInteger(operation.count) && operation.count >= 0) &&
     (operation.immediate === undefined || typeof operation.immediate === 'boolean') &&
     (operation.bookingId === undefined ||
       (typeof operation.bookingId === 'string' && operation.bookingId.length <= 300));
@@ -40,7 +41,7 @@ function bookingUndoEntries(record) {
 }
 
 function recentBookingEntries(entries, now) {
-  return entries.filter(entry => now - entry.createdAt < BOOKING_UNDO_AGE);
+  return entries.slice(entries.findLastIndex(entry => now - entry.createdAt >= BOOKING_UNDO_AGE) + 1);
 }
 
 export function activeBookingUndo(record, now = Date.now()) {
@@ -168,7 +169,7 @@ export function commitPortfolioRecord(db, {
   return new Promise((resolve, reject) => {
     let failure = null;
     let nextRecord = null;
-    const tx = db.transaction(STORE, 'readwrite');
+    const tx = db.transaction(STORE, 'readwrite', bookingOperation ? {durability:'strict'} : undefined);
     const store = tx.objectStore(STORE);
     const request = store.get(KEY);
     request.onsuccess = () => {
@@ -240,10 +241,10 @@ export function commitPortfolioRecord(db, {
 /** Restore the last available before-image, using the same revisioned record transaction. */
 export function undoPortfolioBooking(db, {expectedRevision, operationId}) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
+    const tx = db.transaction(STORE, 'readwrite', {durability:'strict'});
     const store = tx.objectStore(STORE);
     const request = store.get(KEY);
-    let restored, failure;
+    let restored, failure, unavailable;
     const fail = error => { failure = error; tx.abort(); };
     request.onsuccess = () => {
       try {
@@ -260,7 +261,14 @@ export function undoPortfolioBooking(db, {expectedRevision, operationId}) {
         const available = recentBookingEntries(entries, Date.now());
         const operation = available.at(-1);
         if (!operation || operation.id !== operationId || current.revision === Number.MAX_SAFE_INTEGER) {
-          throw Error('Diese Buchungsaktion kann nicht mehr rückgängig gemacht werden.');
+          if(current.bookingUndo&&(!entries.length||available.length!==entries.length)){
+            const {bookingUndo, ...record}=current;
+            if(!available.length)clearBookingSnapshots(store);
+            else for(const entry of entries.slice(0, entries.length-available.length))store.delete(bookingUndoKey(entry.id));
+            store.put({...record,...(available.length?{bookingUndo:{revision:current.revision,entries:available}}:{})},KEY);
+          }
+          unavailable=Error('Diese Buchungsaktion kann nicht mehr rückgängig gemacht werden.');
+          return;
         }
         const snapshot = store.get(bookingUndoKey(operationId));
         snapshot.onsuccess = () => {
@@ -289,7 +297,7 @@ export function undoPortfolioBooking(db, {expectedRevision, operationId}) {
         };
       } catch (error) { fail(error); }
     };
-    tx.oncomplete = () => resolve(restored);
+    tx.oncomplete = () => unavailable ? reject(unavailable) : resolve(restored);
     tx.onabort = () => reject(failure || tx.error || Error('Rückgängig wurde abgebrochen.'));
     tx.onerror = () => {};
   });

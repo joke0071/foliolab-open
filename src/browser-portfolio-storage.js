@@ -149,6 +149,7 @@ export class PortfolioStorage {
  }
  async save(model,{csvImport,bookingOperation}={}){
   if(!this.isIndexedDB){
+   if(bookingOperation)throw Error('Diese Buchungsaktion benötigt den aktiven IndexedDB-Speicher.');
    const draft=clone(model);
    return this.withLocalLock(()=>{
     if(this.storage.getItem(MODE_KEY)===MODE_VALUE)throw Error('Speichermodus wurde in einem anderen Tab geändert. Bitte neu laden.');
@@ -169,7 +170,7 @@ export class PortfolioStorage {
  }
  async undoBooking(operationId){
   if(!this.isIndexedDB||!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)
-   throw Error('Speichermodus wurde geändert. Bitte neu laden.');
+   throw Error('Buchungsrücknahme benötigt den aktiven IndexedDB-Speicher.');
   const record=await undoPortfolioBooking(this.db,{expectedRevision:this.revision,operationId});
   this.rememberRecord(record);
   return restored(record);

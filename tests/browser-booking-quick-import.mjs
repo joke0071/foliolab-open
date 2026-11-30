@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {fixture} from './flatex-net-fixture.mjs';
 import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
@@ -9,6 +6,7 @@ import {parseFlatexNativeCSV} from '../src/flatex-native.js';
 import {inspectFlatexNetPairs,prepareFlatexNetPreview} from '../src/flatex-net-settlement.js';
 import {reviewNativeFlatexBindings} from '../src/flatex-native-ui.js';
 import {importCSV} from '../src/csv-import.js';
+import {checkDurableBookingUndo,checkUndoAfterPendingRequests} from './browser-booking-durable-undo.mjs';
 
 const origin=process.env.BOOKING_QUICK_ORIGIN||'http://127.0.0.1:4173';
 const history=Array.from({length:12},(_,i)=>'2025-01-'+String(i+2).padStart(2,'0')+';deposit;EUR;10;1;1;old-'+i);
@@ -30,7 +28,7 @@ const read=p=>p.evaluate(async()=>{
  const db=await openPortfolioDB();
  try{
   const {raw,revision,csvImport}=await readPortfolioRecord(db);
-  return {raw,m:JSON.parse(raw),revision,csvImport};
+  return {m:JSON.parse(raw),revision,csvImport};
  }finally{db.close();}
 });
 const expectCash=(state,balance,bookingCount)=>{
@@ -58,7 +56,7 @@ async function armStop(p,when){
   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
   const prior=PortfolioStorage.prototype.save;
   PortfolioStorage.prototype.save=async function(model,options){
-   if(options?.csvImport?.state!=='committed')return prior.call(this,model,options);
+   if(options?.bookingOperation?.kind!=='import')return prior.call(this,model,options);
    if(when==='after')await prior.call(this,model,options);
    window.csvCommitPaused=true;
    await new Promise(()=>{});
@@ -109,22 +107,22 @@ try{
  const committed=await read(page);
  expectCash(committed,265,16);
  assert.equal(committed.revision,prior.revision+1);
- assert.equal(committed.csvImport.state,'committed');
+ await page.locator('#bookingUndo').getByText(/1 Buchung importiert/).waitFor();
  console.log('Folgeexport: 2 App-Tipps plus Dateiauswahl, offline, 1 neu/12 vorhanden, 265 EUR und 16 Buchungen.');
 
  await picker(page,followup,{keyboard:true});await closed(page);
  await page.getByText('Alle 13 Buchungen schon vorhanden.').waitFor();
- assert.equal(await page.locator('#undoCSVImport').isVisible(),false);
+ assert.equal(await page.locator('#undoBookingAction').isVisible(),true);
  assert.deepEqual(await read(page),committed);
  console.log('Vollständiger Wiederimport: 1 App-Tipp plus Dateiauswahl, kein Schreibvorgang.');
 
  await rowAction(page,'manual-duplicate','remove-direct').tap();
- await rowAction(page,'manual-duplicate','undo-direct').waitFor();
+ await page.locator('#bookingUndo').getByText(/Buchung gelöscht/).waitFor();
  const removed=await read(page);
  expectCash(removed,255,15);
  assert.match(await page.locator('.booking-scope').innerText(),/^15 Buchungen/);
  assert.equal(removed.revision,committed.revision+1);
- await rowAction(page,'manual-duplicate','undo-direct').focus();
+ await page.locator('#undoBookingAction').focus();
  await page.keyboard.press('Enter');
  await rowAction(page,'manual-duplicate','remove-direct').waitFor();
  expectCash(await read(page),265,16);
@@ -143,7 +141,7 @@ try{
 
  const imported=corrected.m.bookings.find(b=>b.importSource?.externalId==='old-0');
  await rowAction(page,imported.id,'remove-direct').tap();
- await rowAction(page,imported.id,'undo-direct').waitFor();
+ await page.locator('#bookingUndo').getByText(/Buchung gelöscht/).waitFor();
  const singleRemoved=await read(page);
  expectCash(singleRemoved,165,15);
  assert.deepEqual(singleRemoved.m.bookings.filter(b=>b.id!=='manual-typo'),
@@ -160,15 +158,13 @@ try{
  await armStop(page,'before');
  await save(page);await page.waitForFunction(()=>window.csvCommitPaused);
  await page.reload();await nav(page);
- await page.getByText('Letzter Import noch offen. Wähle die CSV erneut.').waitFor();
  const beforeAttempt=await read(page);
- assert.equal(beforeAttempt.revision,singleRemoved.revision);
- assert.deepEqual(beforeAttempt.m,singleRemoved.m);
+ assert.deepEqual(beforeAttempt,singleRemoved);
 
  await picker(page,delta);await ready(page,'2 Buchungen importieren');
  await armStop(page,'after');await save(page);await page.waitForFunction(()=>window.csvCommitPaused);
  await page.reload();await nav(page);
- await page.locator('#bookingImportResult').getByText('2 Buchungen importiert').waitFor();
+ await page.locator('#bookingUndo').getByText(/2 Buchungen importiert/).waitFor();
  const recovered=await read(page);
  expectCash(recovered,188,17);
  assert.equal(recovered.revision,beforeAttempt.revision+1);
@@ -192,7 +188,7 @@ try{
  await page.evaluate(()=>{
   const put=IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put=function(record,key){
-   if(record?.csvImport?.state==='committed')throw new DOMException('Test-Speichergrenze','QuotaExceededError');
+   if(typeof key==='string'&&key.startsWith('booking-undo/'))throw new DOMException('Test-Speichergrenze','QuotaExceededError');
    return put.call(this,record,key);
   };
  });
@@ -200,7 +196,6 @@ try{
  const failed=await read(page);
  assert.equal(failed.revision,raced.revision);assert.deepEqual(failed.m,raced.m);
  await page.reload();await nav(page);
- await page.getByText('Letzter Import noch offen. Wähle die CSV erneut.').waitFor();
  await picker(page,failing);await ready(page,'1 Buchung importieren');
  await page.locator('#saveDialog').evaluate(button=>{button.click();button.click();});
  await closed(page);
@@ -212,11 +207,11 @@ try{
  const wrong=input(['2025-01-21;deposit;EUR;10;1;1;wrong']);
  await picker(page,wrong);await ready(page,'1 Buchung importieren');await save(page);await closed(page);
  expectCash(await read(page),210,20);
- await page.getByRole('button',{name:'Import rückgängig',exact:true}).tap();
- await page.getByText('Import rückgängig gemacht.',{exact:true}).first().waitFor();
+ await page.locator('#toast').getByRole('button',{name:'Rückgängig'}).tap();
+ await page.getByText('Buchungsänderung rückgängig gemacht.',{exact:true}).first().waitFor();
  const reverted=await read(page);
  assert.deepEqual(reverted.m,retried.m);
- assert.deepEqual(reverted.csvImport,retried.csvImport);
+ assert.equal(reverted.revision,retried.revision+2);
  console.log('Fehlimport: 1 Tipp am Ergebnis, Cash und Buchungen wieder identisch.');
 
  const sealed=await page.evaluate(async model=>{
@@ -276,8 +271,8 @@ try{
    }finally{s.close();}
   });
   await p.reload();await nav(p);
-  await rowAction(p,'buy-a','remove-direct').getByText('Kauf mit Gebühr zurücknehmen').tap();
-  await rowAction(p,'buy-a','undo-direct').waitFor();
+  await rowAction(p,'buy-a','remove-direct').tap();
+  await p.locator('#bookingUndo').getByText(/Buchung gelöscht/).waitFor();
   const group=await read(p),asset=group.m.positions.find(x=>x.id==='asset-a');
   assert.equal(asset.quantityExact,'0');assert.equal(asset.costBasisExact,null);
   assert.equal(group.m.positions.find(x=>x.id===purchaseIds.cash).quantityExact,'48');
@@ -336,7 +331,7 @@ try{
   assert.equal(await p.locator('#csvReviewHeading').innerText(),'Flatex Synthetic · Depot A');
   assert.match(await p.locator('#csvReview').innerText(),/1 neue Buchung · 12 schon vorhanden/);
   assert.deepEqual(await read(p),before);
-  const download=p.waitForEvent('download');await save(p);await download;await closed(p);
+  await save(p);await closed(p);
   const outcome=await read(p);
   assert.equal(outcome.m.positions.find(x=>x.id==='etf').quantityExact,'26');
   assert.equal(outcome.m.positions.find(x=>x.id==='cash').quantityExact,'717.25');
@@ -347,7 +342,7 @@ try{
   await picker(p,files(true));await p.locator('#flatexNativeBindings').waitFor();
   assert.equal(await p.locator('#saveDialog').isDisabled(),true);
   assert.deepEqual(await read(p),outcome);
-  console.log('Flatex Depot12/Konto10: 2 App-Tipps für 1 neues von 13 Paaren, Backup ausgelöst, 26 Stück und 717,25 EUR. Wiederimport und geänderte Quelle ohne Schreibvorgang.');
+  console.log('Flatex Depot12/Konto10: 2 App-Tipps für 1 neues von 13 Paaren, 26 Stück und 717,25 EUR. Wiederimport und geänderte Quelle ohne Schreibvorgang.');
   const emptyNative=await browser.newContext(mobile);
   try{
    const first=await emptyNative.newPage();await start(first);await nav(first);
@@ -366,95 +361,5 @@ try{
 
  }finally{await nativeContext.close();}
 }finally{await context.close();await browser.close();}
-
-const profile=mkdtempSync(join(tmpdir(),'foliolab-booking-undo-'));
-let persistedContext;
-async function reopenPortfolio(offline=false){
- await persistedContext?.close();
- persistedContext=await chromium.launchPersistentContext(profile,{
-  ...mobile,executablePath:process.env.BOOKING_QUICK_CHROMIUM,args:['--no-sandbox'],
- });
- await persistedContext.setOffline(offline);
- const view=persistedContext.pages()[0]??await persistedContext.newPage();
- view.setDefaultTimeout(10000);
- await start(view);
- await view.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
- await nav(view);
- return view;
-}
-try{
- let view=await reopenPortfolio();
- await view.evaluate(async()=>{
-  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
-  const {blankModel,createAccount,createPosition,createProvider}=await import('/src/model.js');
-  const {executeTransaction}=await import('/src/transactions.js');
-  const model=blankModel();
-  model.settings.autoRefresh=false;
-  const provider=createProvider({id:'undo-provider',name:'Synthetischer Broker'});
-  model.providers.push(provider);
-  for(const [id,type] of [['undo-account','checking'],['undo-depot','securities']]){
-   model.accounts.push(createAccount({id,providerId:provider.id,name:id,type},model));
-  }
-  model.positions.push(
-   createPosition({id:'undo-cash',providerId:provider.id,accountId:'undo-account',kind:'cash',name:'EUR',symbol:'EUR',quantity:0,price:1},model),
-   createPosition({id:'undo-etf',providerId:provider.id,accountId:'undo-depot',kind:'etf',name:'Synthetischer ETF',symbol:'UNDO',quantity:0,price:25},model)
-  );
-  executeTransaction(model,{id:'undo-deposit',type:'deposit',positionId:'undo-cash',quantity:100,date:'2025-01-01'});
-  executeTransaction(model,{id:'undo-buy-a',type:'buy',positionId:'undo-etf',cashPositionId:'undo-cash',quantity:1,unitPrice:10,feeEUR:1,date:'2025-01-02'});
-  executeTransaction(model,{id:'undo-buy-b',type:'buy',positionId:'undo-etf',cashPositionId:'undo-cash',quantity:1,unitPrice:30,date:'2025-01-03'});
-  executeTransaction(model,{id:'undo-sell',type:'sell',positionId:'undo-etf',cashPositionId:'undo-cash',quantity:1,unitPrice:25,date:'2025-01-04'});
-  const store=new PortfolioStorage();
-  try{await store.initialize();await store.save(model);}
-  finally{store.close();}
- });
- view=await reopenPortfolio(true);
- const baseline=await read(view);
- const balance=state=>state.m.positions.find(position=>position.id==='undo-cash').quantityExact;
- assert.equal(balance(baseline),'84');
- const assertRestored=async changed=>{
-  const restored=await read(view);
-  assert.equal(restored.revision,changed.revision+1);
-  assert.equal(restored.raw,baseline.raw);
-  assert.deepEqual(restored.csvImport,baseline.csvImport);
- };
- await picker(view,input(['2025-01-05;deposit;EUR;10;1;1;undo-csv']));
- await ready(view,'1 Buchung importieren');await save(view);await closed(view);
- const imported=await read(view);
- assert.equal(balance(imported),'94');
- assert.equal(imported.revision,baseline.revision+1);
- view=await reopenPortfolio(true);
- assert.deepEqual(await read(view),imported);
- await view.locator('#undoCSVImport').focus();
- await view.keyboard.press('Enter');
- await view.locator('#undoCSVImport').waitFor({state:'hidden'});
- await assertRestored(imported);
-
- await rowAction(view,'undo-buy-a','edit-direct').tap();
- await view.locator('[name=feeEUR]').fill('2');
- await save(view);await closed(view);
- const edited=await read(view);
- assert.equal(balance(edited),'83');
- view=await reopenPortfolio(true);
- assert.deepEqual(await read(view),edited);
- async function undoBookingChange(){
-  await view.locator('[data-booking-manage="undo"]').tap();
-  await view.locator('[name=confirmUndo]').check();
-  await save(view);await closed(view);
- }
- await undoBookingChange();
- await assertRestored(edited);
-
- await rowAction(view,'undo-buy-a','remove-direct').tap();
- await rowAction(view,'undo-buy-a','undo-direct').waitFor();
- const removed=await read(view);
- assert.equal(balance(removed),'95');
- assert.equal(removed.m.positions.find(position=>position.id==='undo-etf').realizedPnLExact,'-5');
- view=await reopenPortfolio(true);
- assert.deepEqual(await read(view),removed);
- await undoBookingChange();
- await assertRestored(removed);
- console.log('AP06: echter Browser-Neustart offline nach Import, Bearbeiten und Löschen; Undo stellt die vorherigen Bytes mit je einer neuen Revision wieder her.');
-}finally{
- await persistedContext?.close();
- rmSync(profile,{recursive:true,force:true});
-}
+await checkDurableBookingUndo(origin,process.env.BOOKING_QUICK_CHROMIUM);
+await checkUndoAfterPendingRequests(origin,process.env.BOOKING_QUICK_CHROMIUM);

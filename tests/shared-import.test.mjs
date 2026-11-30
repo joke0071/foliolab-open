@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,economic} from './shared-import-fixture.mjs';
-import {readSharedImportFiles,previewSharedImport,confirmSharedImport,draftSharedImportIdentity} from '../src/shared-import.js';
+import {readSharedImportFiles,previewSharedImport,confirmSharedImport,draftSharedImportIdentity,planBookingFileSelection} from '../src/shared-import.js';
 import {inspectCSVBytes} from "../src/csv-intake.js";
 import {ap02SmallFiles,ap02LargeFiles,ap02Defects} from "./ap02-intake-fixture.mjs";
 import {krakenCSV} from "./kraken-ledger-fixture.mjs";
@@ -12,6 +12,27 @@ import {csvUndoReceipt,undoCSV} from '../src/csv-batch.js';
 import {importCSV} from '../src/csv-import.js';
 const expected={wallet:'0.0248',p0:'100',p1:'3',p2:'0.00000083',bp0:'3.1',bp1:'99',etf:'2',cash:'78.25'};
 const perms=a=>a.length?a.flatMap((v,i)=>perms(a.filter((_,j)=>i!==j)).map(p=>[v,...p])):[[]];
+test('picker plan provisions an exact EUR account and skips unrelated damaged or currency-open files',()=>{
+ const document=(name,text)=>inspectCSVBytes(new TextEncoder().encode(text),{name});
+ const header='date;type;position;quantity;price;fxRate;id;currency\n';
+ const documents=[
+  document('Stückdaten-offen.csv',header+'2025-01-03;deposit;Fremdwährung;11;1;1;open;?'),
+  document('defekt.csv',header+'"nicht-geschlossen'),
+  document('Reserve.csv',header+'2025-01-02;deposit;Reserve;23;1;1;reserve;EUR'),
+ ];
+ const model=blankModel(),before=JSON.stringify(model),plan=planBookingFileSelection(model,documents);
+ assert.equal(JSON.stringify(model),before);
+ assert.equal(plan.count,1);
+ assert.equal(plan.draft.positions[0].quantityExact,'23');
+ assert.equal(plan.draft.accounts[0].name,'Reserve');
+ assert.equal(plan.draft.bookings[0].importSource.accountId,plan.draft.accounts[0].id);
+ assert.equal(plan.reports.filter(report=>report.blocked).length,2);
+ assert.match(plan.reports.find(report=>report.files[0]==='Stückdaten-offen.csv').blocked,/Betragswährung/);
+ const repeated=planBookingFileSelection(plan.draft,[...documents].reverse());
+ assert.equal(repeated.count,0);
+ assert.equal(repeated.draft,plan.draft);
+ assert.equal(repeated.reports.find(report=>!report.blocked).duplicates,1);
+});
 test('five native providers: 120 file orders, one complete draft, overlaps, restore, replay and exact undo',()=>{
  let canonical;
  for(const order of perms(['bittr','ledger','kraken','bitpanda','flatex'])){

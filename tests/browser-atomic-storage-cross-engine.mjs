@@ -62,7 +62,7 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
      IDBObjectStore.prototype.put=function(value,key){
       if(key==='portfolio'&&fault==='quota')throw new DOMException('Synthetic quota','QuotaExceededError');
       const request=originalPut.call(this,value,key);
-      if(key==='portfolio'&&fault==='abort')this.transaction.abort();
+      if(key==='portfolio'&&fault==='abort')request.addEventListener('success',()=>this.transaction.abort(),{once:true});
       return request;
      };
      try{await commitPortfolioRecord(db,change(first,'booking-fault','Uncommitted edit'));}
@@ -82,15 +82,28 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
     catch(error){staleRejected=/anderen Tab/.test(error.message);}
     const afterIndependent=await keys();
     let limited=independent;
+    const saved=[];
     for(let n=1;n<=4;n++){
      limited=await commitPortfolioRecord(db,change(limited,'booking-retained-'+n,'Retained '+n));
+     saved.push(limited);
     }
     const retainedKeys=await keys();
+    let threeUndos=true;
+    for(let n=4;n>=2;n--){
+     const restored=await undoPortfolioBooking(db,{expectedRevision:limited.revision,operationId:'booking-retained-'+n});
+     threeUndos&&=restored.revision===limited.revision+1&&restored.raw===saved[n-2].raw;
+     limited=restored;
+    }
+    threeUndos&&=activeBookingUndo(limited)===null;
+    limited=await commitPortfolioRecord(db,change(limited,'booking-expires','Expires'));
     const originalNow=Date.now;
-    let expired;
+    let expired,expiryRejected=false;
     try{
-     const tomorrow=Date.now()+25*60*60*1000;
-     Date.now=()=>tomorrow;
+     const boundary=limited.bookingUndo.entries[0].createdAt+24*60*60*1000;
+     if(activeBookingUndo(limited,boundary-1)?.id!=='booking-expires')throw Error('Valid undo expired early');
+     Date.now=()=>boundary;
+     try{await undoPortfolioBooking(db,{expectedRevision:limited.revision,operationId:'booking-expires'});}
+     catch(error){expiryRejected=/nicht mehr rückgängig/.test(error.message);}
      expired=await retirePortfolioCredentials(db,limited.revision);
     }finally{Date.now=originalNow;}
     return {
@@ -100,7 +113,7 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
      repeatedUndoSame:repeatedUndo.revision===firstAgain.revision,
      firstRestoresBefore:beforeAgain.raw===before.raw&&beforeAgain.revision===firstAgain.revision+1,
      staleRejected,cleared:activeBookingUndo(independent)===null,keys:afterIndependent,
-     retainedKeys,expired:activeBookingUndo(expired)===null&&expired.raw===limited.raw&&expired.revision===limited.revision,
+     retainedKeys,threeUndos,expiryRejected,expired:activeBookingUndo(expired)===null&&expired.raw===limited.raw&&expired.revision===limited.revision,
      expiredKeys:await keys(),
     };
    }finally{db.close();}
@@ -109,7 +122,7 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
    failAtomic:true,failures:['quota','abort'],retrySame:true,secondRestoresFirst:true,repeatedUndoSame:true,
    firstRestoresBefore:true,staleRejected:true,cleared:true,keys:['portfolio'],
    retainedKeys:['booking-undo/booking-retained-2','booking-undo/booking-retained-3','booking-undo/booking-retained-4','portfolio'],
-   expired:true,expiredKeys:['portfolio'],
+   threeUndos:true,expiryRejected:true,expired:true,expiredKeys:['portfolio'],
   });
   // Direct corruption is treated as corrupt source, never a blank portfolio.
   const altered=await run(third,async()=>{
