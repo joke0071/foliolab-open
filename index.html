@@ -26,22 +26,25 @@
  </div>
  <nav class="system-backup-strip" id="systemBackupStrip" aria-label="Speicherstatus" data-tone="attention">
   <a id="headLocalStorage" href="?page=more#morePrivacy" data-summary-route="morePrivacy" data-state="idle" aria-label="Lokal · Speicher wird geprüft">
-   <span data-summary-icon="database" aria-hidden="true"></span><span>Lokal</span><i aria-hidden="true"></i>
+   <span class="system-storage-icon" aria-hidden="true"><span data-summary-icon="database"></span><span data-summary-icon="check"></span></span><span>Lokal</span>
   </a>
   <span class="system-storage-connector" aria-hidden="true"></span>
   <a id="headLocalBackup" href="?page=more#moreData" data-summary-route="moreData" data-state="open" aria-label="Backup · Noch kein lokales Backup erstellt">
-   <span data-summary-icon="shield" aria-hidden="true"></span><span>Backup</span><i aria-hidden="true"></i>
+   <span class="system-storage-icon" aria-hidden="true"><span data-summary-icon="shield"></span><span data-summary-icon="shield-alert"></span></span><span>Backup</span>
   </a>
   <span class="system-storage-connector" aria-hidden="true"></span>
   <a id="headDriveStorage" href="?page=more#googleDriveBackupSetup" data-summary-route="googleDriveBackupSetup" data-state="idle" aria-label="Drive · Nicht verbunden">
-   <span data-summary-icon="cloud" aria-hidden="true"></span><span>Drive</span><i aria-hidden="true"></i>
+   <span class="system-storage-icon" aria-hidden="true"><span data-summary-icon="cloud"></span><span data-summary-icon="check"></span></span><span>Drive</span>
   </a>
  </nav>
- <nav class="position-legend system-source-status" aria-label="Quellenstatus">
-  <a href="?page=more#marketSettings" data-summary-route="marketSettings" data-state="partial"><i aria-hidden="true"></i><span id="headSources">Kurse 1/4</span></a>
-  <a href="?page=more#optionalConnections" data-summary-route="optionalConnections"><i aria-hidden="true"></i><span id="headWorkers">Worker 0/2</span></a>
-  <a href="?page=more#blockchainSettings" data-summary-route="blockchainSettings"><i aria-hidden="true"></i><span id="headChains">Chains 0/3</span></a>
-  <a href="?page=more#refreshPreference" data-summary-route="refreshPreference"><i aria-hidden="true"></i><span id="headRefreshInterval">Täglich</span></a>
+ <nav class="system-source-status" aria-label="Quellenstatus">
+  <a href="?page=more#marketSettings" data-summary-route="marketSettings" data-state="partial"><span id="headSources">Kurse 1/4</span></a>
+  <span aria-hidden="true">·</span>
+  <a href="?page=more#optionalConnections" data-summary-route="optionalConnections" data-state="default"><span id="headWorkers">Worker 0/2</span></a>
+  <span aria-hidden="true">·</span>
+  <a href="?page=more#blockchainSettings" data-summary-route="blockchainSettings" data-state="default"><span id="headChains">Chains 0/3</span></a>
+  <span aria-hidden="true">·</span>
+  <a href="?page=more#refreshPreference" data-summary-route="refreshPreference"><span id="headRefreshInterval">Täglich</span></a>
  </nav>
 </section>
 <p id="mobileRefreshStatus">Kurse und Wallet-Bestände werden geladen …</p><p id="mobileBackupTime" hidden></p><div id="mobilePortfolioHead"><div id="mobileContext"></div><section id="overviewModes" aria-label="Übersichtsheader">
