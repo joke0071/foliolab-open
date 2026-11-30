@@ -23,6 +23,8 @@ for(const check of [
  './browser-ui-audit-controls.mjs',
  './browser-history-followup.mjs',
  './browser-reference-management.mjs',
+ './browser-reference-removal.mjs',
+ './browser-management-parity.mjs',
  './browser-kraken-ledger.mjs',
  './browser-bitpanda-evidence.mjs',
  './browser-bitpanda-preview.mjs',
