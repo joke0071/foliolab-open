@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import {chromium,firefox,webkit} from 'playwright';
+
+const base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/';
+const url=new URL('?page=more#moreAccounts',base).href;
+const fullscreenQuery='(display-mode: fullscreen)';
+
+for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
+ const browser=await ({chromium,firefox,webkit})[engine].launch();
+ try{
+  const setup=async(fixture,width=390)=>{
+   const context=await browser.newContext({hasTouch:true,viewport:{width,height:850},serviceWorkers:'block',reducedMotion:'reduce'});
+   if(fixture)await context.addInitScript(fixture,fullscreenQuery);
+   const page=await context.newPage();
+   await page.goto(url);
+   await page.waitForFunction(()=>document.getElementById('appStartup').hidden);
+   return {page,context,button:page.locator('#toggleFullscreen')};
+  };
+  const session=await setup(undefined,320);
+  const {page,button}=session;
+  const manifest=await (await page.request.get(new URL('manifest.webmanifest',base).href)).json();
+  assert.equal(manifest.display,'fullscreen');
+  assert.equal(manifest.start_url,'./');
+  assert.equal(manifest.scope,'./');
+  assert.equal(await page.locator('#systemHeader #toggleFullscreen').count(),0);
+  const record=()=>page.evaluate(async()=>{
+   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
+   const db=await openPortfolioDB();
+   try{return await readPortfolioRecord(db);}finally{db.close();}
+  });
+  if(await button.isVisible()){
+   const before=await record();
+   assert.ok(await button.evaluate(el=>el.getBoundingClientRect().height>=44),'touch target is at least 44 px');
+   await button.tap();
+   await page.waitForFunction(()=>document.fullscreenElement===document.documentElement);
+   await page.getByRole('button',{name:'Vollbild beenden',exact:true}).waitFor();
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+   await button.press('Enter');
+   await page.waitForFunction(()=>document.fullscreenElement===null);
+   await page.getByRole('button',{name:'Vollbild',exact:true}).waitFor();
+   await button.press('Enter');
+   await page.waitForFunction(()=>document.fullscreenElement===document.documentElement);
+   await page.evaluate(()=>document.exitFullscreen());
+   await page.getByRole('button',{name:'Vollbild',exact:true}).waitFor();
+   assert.deepEqual(await record(),before);
+   console.log(engine+' · echte Fullscreen-API · Tap, Enter, externer Ausstieg · IndexedDB unverändert');
+  }else{
+   assert.ok(await page.evaluate(()=>!document.fullscreenEnabled||typeof document.documentElement.requestFullscreen!=='function'||typeof document.exitFullscreen!=='function'));
+   console.log(engine+' · Fullscreen-API in dieser Browserumgebung nicht verfügbar');
+  }
+  await session.context.close();
+
+  const native=await setup(query=>{
+   const match=window.matchMedia.bind(window);
+   window.matchMedia=value=>{
+    const media=match(value);
+    if(value===query)Object.defineProperty(media,'matches',{value:true});
+    return media;
+   };
+  });
+  assert.ok(await native.button.isHidden());
+  assert.ok(await native.page.locator('#installButtonMobile').isHidden());
+  assert.ok(await native.page.locator('#headBackup').isVisible());
+  assert.equal(await native.page.evaluate(()=>document.fullscreenElement),null,'manifest-driven fullscreen has no fullscreen DOM element');
+  await native.context.close();
+
+  const unsupported=await setup(()=>Object.defineProperty(document,'fullscreenEnabled',{value:false}));
+  assert.ok(await unsupported.button.isHidden());
+  await unsupported.context.close();
+  console.log(engine+' · installierter Startmodus simuliert · kein Installationsangebot · Browser-Fallback geprüft');
+ }finally{await browser.close();}
+}
