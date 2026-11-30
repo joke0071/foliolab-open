@@ -178,7 +178,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await more();assert.equal(await page.locator('#systemAccountCount').innerText(),'0 Anbieter · 0 Konten');
   assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'attention');
   assert.equal(await badge('marketSettings').getAttribute('data-state'),'partial');
-  await checkWidths(['Kurse 1/4','Worker 0/2','Chains 0/3','Täglich'],'leer',['idle','open','idle'],'attention');
+  assert.match(await badge('blockchainSettings').getAttribute('aria-label'),/Solana-RPC \(öffentlich\)/);
+  await checkWidths(['Kurse 1/4','Worker 0/2','Chains 1/3','Täglich'],'leer',['idle','open','idle'],'attention');
   await page.evaluate(async({alphaKey,marketstackKey})=>{
    const {blankModel,createProvider,createAccount,createPosition,snapshot}=await import('/src/model.js');
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
@@ -245,14 +246,16 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await badge('blockchainSettings').click();
   await page.locator('[name=etherscanKey]').fill(chainKey);
   await page.getByRole('button',{name:'Blockchain-Zugänge speichern',exact:true}).click();
-  await waitForBadge('headChains','Chains 1/3');
+  await waitForBadge('headChains','Chains 2/3');
   await page.locator('#solanaRpcSetup > summary').click();
   await page.locator('#solanaRpc').fill('https://solana-rpc.publicnode.com/');
   await page.locator('#solanaRpc').press('Tab');
   await page.waitForFunction(()=>document.querySelector('#solanaRpcTestStatus').textContent.startsWith('RPC-Adresse gespeichert.'));
-  assert.equal(await page.locator('#headChains').innerText(),'Chains 1/3');
+  assert.equal(await page.locator('#headChains').innerText(),'Chains 2/3');
+  assert.match(await badge('blockchainSettings').getAttribute('aria-label'),/Solana-RPC \(öffentlich\)/);
   await page.locator('#solanaRpc').fill(rpc);
   await page.locator('#solanaRpc').press('Tab');
+  await page.waitForFunction(()=>document.querySelector('[data-summary-route=blockchainSettings]').getAttribute('aria-label').includes('Solana-RPC (eigener Zugang)'));
   await waitForBadge('headChains','Chains 2/3');
   await badge('refreshPreference').click();
   for(const [frequency,label] of [['off','Manuell'],['6h','6 Std.'],['30m','30 Min.']]){
