@@ -1,3 +1,4 @@
+import {previewBookingCSV,writeBookingCSV} from './booking-csv.js';
 import {createMarketHeader} from './market-header.js';
 import {overviewChartView,historyCardSamples,historyPeriodSummary,filteredBookingNet} from './tab-summaries.js';
 import {createSectionViews} from './section-views.js';
@@ -1119,6 +1120,7 @@ function bookingMonthLabel(row){
  return /^\d{4}-(0[1-9]|1[0-2])$/.test(month)?bookingMonthFormat.format(new Date(month+'-01T00:00:00Z')):'Ohne Datum';
 }
 function renderBookings(){
+ $('exportBookingCSV').hidden=!model.bookings.length&&!model.journalEntries.length;
  const result=portfolioStore.csvImport;
  const undoAvailable=canUndoCSV(model,csvReceipt)&&(!csvReceipt.attempt||csvReceipt.attempt===result?.id);
  $('bookingImportResult').textContent=result?.state==='committed'?result.count+(result.count===1?' Buchung importiert':' Buchungen importiert')+
@@ -2077,7 +2079,7 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
  const nativePreviewOptions=mode=>mode==='net-backfill'?{mode,selectedIds:[...flatexNetSelected],openingDate:flatexNetOpeningDate,openingConfirmed:flatexNetOpeningConfirmed,openingQuantities:{...flatexNetOpeningQuantities},expectedClosing:{...flatexNetExpectedClosing},closingConfirmed:flatexNetClosingConfirmed}:['net','net-remove','net-augment'].includes(mode)?{mode,selectedIds:[...flatexNetSelected],openingDate:flatexNetOpeningDate,openingConfirmed:flatexNetOpeningConfirmed}:{mode};
  const clearNativeApproval=()=>{flatexNativeAccepted=false;flatexNativeBackupBaseline=null;$('dialogError').textContent='';$('dialogError').classList.add('hidden');};
  const nativeCommitReady=()=>Boolean(flatexSimulation?.eligible&&(flatexSimulation.preview.ready>0||flatexSimulation.preview.evidenceUpdates>0)&&!flatexSimulationBusy&&!flatexBindingStale&&!loadFailure&&!otherTabChangedPortfolio&&!saving&&!busy&&flatexNativeAccepted&&flatexNativeBackupBaseline===flatexSimulation.preview.baseline&&flatexSimulation.preview.baseline===JSON.stringify(model));
- let fast=null,target=null,fastAccountId='',newCash=null,fastBaseline='';
+ let fast=null,target=null,fastAccountId='',newCash=null,fastBaseline='',bookingCSV=null;
  let batch=null,selectionGeneration=0,parsed=null,positionOverrides={},fxRateOverrides={},skippedLines=[],brokerImport=null,brokerAccepted=false,brokerBackupDownloaded=false,backfillRequested=false,bankEURConfirmed=false;
  const labels={date:'Datum',type:'Buchungsart',position:'Anlage / ISIN / Ticker',quantity:'Menge / Betrag',unitPrice:'Kurs',feeEUR:'Gebühren (EUR)',taxEUR:'Steuern (EUR)',fxRate:'Wechselkurs',cashPosition:'Verrechnungskonto',notes:'Notiz',externalId:'Buchungs-ID'};
  const necessary=['date','type','position','quantity','unitPrice'];
@@ -2106,6 +2108,19 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
    '<button type="button" id="csvDownloadAudit" class="btn outline hidden">Flatex-Prüfbericht als CSV</button>'+
   '<div id="csvMapping"></div><p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite">Nach der Dateiauswahl werden die Buchungen geprüft.</p><div id="csvReview"><p class="small-help">Nach der Dateiauswahl werden die Buchungen geprüft.</p></div>',
   async ()=>{
+   if(bookingCSV){
+    const approved=bookingCSV;
+    await portfolioStore.assertCurrent();
+    assertBookingWritable();
+    if(editor!==importEditor||bookingCSV!==approved||approved.baseline!==JSON.stringify(model)){
+     throw Error('Datenstand oder Dateiauswahl geändert. Bitte die CSV erneut prüfen.');
+    }
+    await save(approved.draft,{resetFilter:false,csvImport:null});
+    csvReceipt=csvUndoReceipt(approved.baseline,model);
+    renderBookings();
+    notify('Buchungen mit Referenzen importiert.');
+    return;
+   }
    if(fast){
     const approved=fast;
     if(fastBaseline!==JSON.stringify(model))throw Error('Datenstand geändert. Bitte die CSV erneut prüfen.');
@@ -2606,7 +2621,7 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
   $('csvAnalysisStatus').textContent='Dateien werden lokal geprüft · '+done+' von '+total;
  });
  function cancelAnalysis(){
-  selectionGeneration++;analysis.cancel();
+  selectionGeneration++;bookingCSV=null;analysis.cancel();
   $('csvCancelAnalysis')?.setAttribute('hidden','');
  }
  importEditor.cancelCSVAnalysis=cancelAnalysis;
@@ -2655,6 +2670,14 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
    if(inputs.some(file=>file.failed)){
     const failed=inputs.find(file=>file.failed);
     throw Error(failed.name+': '+failed.findings[0].message);
+   }
+   if(inputs.length===1&&source==='auto'&&kinds.has('foliolab')){
+    const {draft,bookings}=previewBookingCSV(model,inputs[0].document);
+    importEditor.submitBlocked=!draft;
+    $('csvReview').textContent=draft?bookings+' Buchungen mit Referenzen zur Übernahme bereit.':'Diese Buchungen mit Referenzen sind bereits vorhanden.';
+    $('saveDialog').disabled=!draft;
+    if(draft)bookingCSV={draft,baseline:JSON.stringify(model)};
+    return;
    }
    if(mixed||total>5000||inputs.some(file=>file.kind==='generic'&&file.findings.length)||kinds.has('foliolab')||kinds.has('flatex-report')||
     (inputs.length>1&&['ledger','kraken','bitpanda'].some(kind=>kinds.has(kind))&&!kinds.has('bittr'))){
@@ -3172,6 +3195,17 @@ function applyImportedDriveConfiguration(configuration){
  }));
  window.FolioDriveBackup?.reloadRestoredConfiguration?.();
 }
+function downloadBookingCSV(){
+ try{
+  const file=new Blob([writeBookingCSV(model)],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(file),link=document.createElement('a');
+  link.href=url;link.download='foliolab-buchungen.csv';
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }catch(error){notify(error.message,true);}
+}
+$('exportBookingCSV').addEventListener('click',downloadBookingCSV);
+
 function downloadBackup({includeHistory=false}={}){const file=localJSONBackupFile(backup(model,{includeHistory}));const a=document.createElement('a');const url=URL.createObjectURL(file);a.href=url;a.download=`foliolab-backup-${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);backupDone();notify('Backup ohne API-Schlüssel erstellt.');}
 async function exportEncryptedFile(){
  const json=await encryptWithBackupPassword(JSON.stringify(fullBackupPayload()));

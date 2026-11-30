@@ -16,6 +16,7 @@ import {csvHeaderKey} from './csv-records.js';
 import {normalizeWalletIdentifier} from './wallet-identity.js';
 import {ledgerQuantityAudit} from './transactions.js';
 import {units,exact} from './decimal.js';
+import {assetKey} from './assets.js';
 const digest=v=>sourceDigest(JSON.stringify(v));
 function validateSelection(files,size){
  if(!Array.isArray(files)||!files.length||files.length>CSV_MAX_FILES)throw Error('Bitte 1 bis 20 CSV-Dateien auswählen.');
@@ -377,9 +378,75 @@ export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[
   sourceState:{version:1,bindings:[...persisted.bindings,...newBindings],links:[...persisted.links,...identity.links]}};
 }
 /** Re-run every provider against the preceding draft. Individual reviews never save. */
+// A Flatex settlement is one economic event even when its journal contains
+// several execution records and a separate cash record.
+export function projectFlatexGroupedEvents(model,selectedIds,depotOrders=[]){
+ const selected=new Set(selectedIds),groups=new Map(),events=[];
+ const journals=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
+ const positions=new Map(model.positions.map(position=>[position.id,position]));
+ const evidenceKey=source=>digest([source.sourceId,source.externalId]);
+ const tradeId=keys=>digest(['flatex-trade',1,[...keys].sort()]);
+ const unresolved=new Map(depotOrders.map(order=>[evidenceKey(order.source),order]));
+ const euroFX=(day,source)=>({eurPerUnit:'1',day,source});
+ function legsFor(booking,fx){
+  return journals.get(booking.journalEntryId).postings.filter(posting=>posting.positionId).map(posting=>{
+   const position=positions.get(posting.positionId),isCash=position.kind==='cash';
+   return {
+    role:isCash?'cash':'asset',account:position.accountId,
+    asset:'asset:'+encodeURIComponent(assetKey(position)),
+    deltaUnits:isCash?'0':posting.quantityDeltaExact,
+    amount:isCash?posting.quantityDeltaExact:posting.amountBookEURExact,
+    currency:'EUR',fx,eur:posting.amountBookEURExact,
+   };
+  });
+ }
+ for(const booking of model.bookings){
+  const settlement=booking.netSettlement;
+  if(settlement&&selected.has(settlement.id)){
+   if(!groups.has(settlement.id))groups.set(settlement.id,{settlement,members:[]});
+   groups.get(settlement.id).members.push(booking);
+  }
+  const source=booking.importSource;
+  const evidence=source&&evidenceKey(source),order=unresolved.get(evidence);
+  if(!settlement&&order){
+   const {date,type,amountExactEUR}=booking;
+   const fx=euroFX(date,source.sourceId);
+   events.push({
+    v:1,eventId:tradeId([evidence]),kind:'Trade',subtype:type,scope:source.sourceId,
+    day:date,time:null,valueDay:order.valueDay,base:'EUR',currency:'EUR',fx,
+    legs:legsFor(booking,fx),evidence:[evidence],
+    terms:{unitPrice:order.unitPrice,gross:amountExactEUR,net:null,flow:'unknown',feeMode:'unknown'},
+   });
+  }
+  if(booking.netFundingMember==='funding'&&selected.has(booking.netFunding.settlement.id)){
+   const proof=booking.netFunding,fx=euroFX(proof.date,proof.funding.sourceId);
+   events.push({
+    v:1,eventId:proof.id,kind:'CashTransfer',subtype:'deposit',scope:proof.funding.sourceId,
+    day:proof.date,time:null,valueDay:proof.valueDate,base:'EUR',currency:'EUR',fx,
+    legs:legsFor(booking,fx),evidence:[evidenceKey(proof.funding)],
+    terms:{net:proof.cashExact,flow:'external'},
+   });
+  }
+ }
+ const trades=[...groups.values()].map(({settlement,members})=>{
+  const {type,date,valueDate,unitPriceExact,grossExact,cashExact,account,depot,executions}=settlement;
+  const fx=euroFX(date,account.sourceId);
+  const legs=members.flatMap(booking=>legsFor(booking,fx));
+  legs.sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  const depotKeys=(executions??[depot]).map(evidenceKey);
+  return {
+   v:1,eventId:tradeId(depotKeys),kind:'Trade',subtype:type,scope:depot.sourceId,day:date,time:null,valueDay:valueDate,
+   base:'EUR',currency:'EUR',fx,legs,evidence:[...depotKeys,evidenceKey(account)].sort(),
+   terms:{unitPrice:unitPriceExact??null,gross:grossExact,net:cashExact,flow:'internal',feeMode:'unknown'},
+  };
+ });
+ return [...events,...trades].sort((a,b)=>a.day.localeCompare(b.day)||a.eventId.localeCompare(b.eventId));
+}
+
 export function previewSharedImport(model,sources,choices,{at=new Date().toISOString()}={}){
  if(!canReviewSharedImport(sources.files))throw Error('Diese Auswahl steht zur Formatanalyse bereit. Der bestehende Buchungsabgleich benötigt unterstützte Originalformate innerhalb seines Prüfumfangs.');
  const baseline=JSON.stringify(model),sourceKey=sharedSourceKey(sources),choiceKey=digest(choices),reports=[];
+ let events=[];
  let draft=structuredClone(model);
  const bitcoin=sources.files.some(f=>['bittr','ledger'].includes(f.kind));
  if(bitcoin){
@@ -409,6 +476,18 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
   const p=prepareNativeFlatexPreview(draft,sources.flatex.map(f=>f.document),c.assignments,c.options);
   if(!p.eligible)throw Error('Flatex: '+p.reason);
   if(p.preview.ready||p.preview.evidenceUpdates)importCSV(draft,p.preview);
+  const depotOrders=[];
+  if(p.prepared?.sourceTrades?.length){
+   const locator=(sourceIndex,line)=>JSON.stringify([sourceIndex,line]);
+   const sourcesByRow=new Map(p.prepared.identities.rows.map(row=>[locator(row.sourceIndex,row.line),row]));
+   const datesByRow=new Map(sources.flatex.flatMap(({document},sourceIndex)=>document.rows.map(row=>
+    [locator(sourceIndex,row.line),row.dates.valueDate])));
+   for(const {sourceIndex,line,unitPrice} of p.prepared.sourceTrades){
+    const key=locator(sourceIndex,line);
+    depotOrders.push({source:sourcesByRow.get(key),unitPrice,valueDay:datesByRow.get(key)});
+   }
+  }
+  events=projectFlatexGroupedEvents(draft,c.options.selectedIds??[],depotOrders);
   reports.push({provider:'Flatex AT',ready:p.preview.ready,duplicates:p.preview.duplicates,excluded,details:p.preview.rows.map(r=>({id:String(r.line),status:r.status,text:r.row?.netFunding?(r.row.netFundingMember==='funding'?'Externer Kapitalzufluss +'+r.row.netFunding.cashExact+' EUR · Buchtag '+r.row.netFunding.date+' · Valuta '+r.row.netFunding.valueDate+' · Girokonto außerhalb · kein Gewinn':'Interner Kauf · Brutto '+r.row.netFunding.settlement.grossExact+' EUR · Cashbelastung '+r.row.netFunding.settlement.cashExact+' EUR · Buchtag '+r.row.netFunding.settlement.date+' · Valuta '+r.row.netFunding.settlement.valueDate+' · Differenz '+r.row.netFunding.settlement.differenceExact+' EUR ungeklärt'):[2,3].includes(r.row?.netSettlement?.version)?(r.row.netMember==='cash'?'Gemeinsamer Cashbeleg · '+r.row.netSettlement.cashExact+' EUR · Gruppendifferenz '+r.row.netSettlement.differenceExact+' EUR ungeklärt':r.row.netMember?.startsWith('fill-')?'Ausführung '+(Number(r.row.netMember.slice(-1))+1)+' · '+r.row.quantityExact+' Stück · Kurs '+r.row.unitPriceExact+' EUR · Brutto '+r.row.grossExact+' EUR · kein Einzelcash oder Kostenansatz':'Vollständige '+r.row.netSettlement.version+':1-Gruppe bereits vorhanden'):r.row?.netSettlement?['Order '+r.row.netSettlement.orderReference,'Brutto '+r.row.netSettlement.grossExact+' EUR','Nettocash '+r.row.netSettlement.cashExact+' EUR','ungeklärte Differenz '+r.row.netSettlement.differenceExact+' EUR'].join(' · '):r.row?.notes||r.message||'Geprüfte Quellzeile'})),note:'Nettocash, Brutto und ungeklärte Differenz getrennt. Gebühren, Steuern und Kosten bleiben unbekannt.'});
  }
  if(!reports.length)throw Error('Keine unterstützte Quelle ausgewählt.');
@@ -416,7 +495,7 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
  safeImport(JSON.parse(backup(draft,{includeHistory:true})));
  if(JSON.stringify(model)!==baseline)throw Error('Vorschau hat den Ausgangsstand verändert.');
  const impacts=draft.positions.flatMap(p=>{const old=model.positions.find(o=>o.id===p.id);if(!old)return [];const before=String(old.quantityExact??old.quantity),after=String(p.quantityExact??p.quantity);return before===after?[]:[{id:p.id,name:p.name,symbol:p.symbol||p.currency,before,after,delta:exact(units(after)-units(before))}];});
- return {baseline,sourceKey,choiceKey,at,reports,impacts,simulated:draft,draftKey:digest(draft),changed:JSON.stringify(draft)!==baseline};
+ return {baseline,sourceKey,choiceKey,at,reports,impacts,events,simulated:draft,draftKey:digest(draft),changed:JSON.stringify(draft)!==baseline};
 }
 export function confirmSharedImport(model,sources,choices,plan,{confirmed=false,backupConfirmed=false}={}){
  if(!confirmed||!backupConfirmed||!plan||plan.baseline!==JSON.stringify(model)||plan.sourceKey!==sharedSourceKey(sources)||plan.choiceKey!==digest(choices))throw Error('Gemeinsame Vorschau, Backup und Zustimmung erneut bestätigen.');

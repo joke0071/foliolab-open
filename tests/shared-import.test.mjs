@@ -9,6 +9,7 @@ import {ledgerCSV} from "./ledger-live-fixture.mjs";
 import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import {backup,safeImport,blankModel,createProvider,createAccount,createPosition} from '../src/model.js';
 import {csvUndoReceipt,undoCSV} from '../src/csv-batch.js';
+import {importCSV} from '../src/csv-import.js';
 const expected={wallet:'0.0248',p0:'100',p1:'3',p2:'0.00000083',bp0:'3.1',bp1:'99',etf:'2',cash:'78.25'};
 const perms=a=>a.length?a.flatMap((v,i)=>perms(a.filter((_,j)=>i!==j)).map(p=>[v,...p])):[[]];
 test('five native providers: 120 file orders, one complete draft, overlaps, restore, replay and exact undo',()=>{
@@ -186,4 +187,83 @@ test('AP03 preserves archived positions, asks once for ambiguous accounts and se
  assert.deepEqual(k.rows.map(r=>r.status),['new','duplicate','new','new','new']);
  assert.deepEqual(k.proposed.accounts.map(a=>[a.name,a.currency]),[['Spot','EUR'],['Earn','EUR'],['Fiatkonto EUR','EUR'],['Fiatkonto USD','USD']]);
  assert.equal(k.groups.length,1);assert.equal(k.groups[0].keys.length,4);
+});
+
+test('AP04 native CSV preserves five-provider bookings, source evidence and exact postings',async()=>{
+ const {writeBookingCSV,readBookingCSV,previewBookingCSV}=await import('../src/booking-csv.js');
+ const f=fixture(),sources=readSharedImportFiles(f.files);
+ const plan=previewSharedImport(f.m,sources,f.choices,{at:'2026-11-05T13:00:00Z'});
+ const model=confirmSharedImport(f.m,sources,f.choices,plan,{confirmed:true,backupConfirmed:true});
+ model.settings.eodhdApiKey='SYNTHETIC-SECRET';
+ const text=writeBookingCSV(model);
+ assert.ok(!text.includes('SYNTHETIC-SECRET'));
+ const document=inspectCSVBytes(new TextEncoder().encode(text)).document;
+ const fresh=previewBookingCSV(blankModel(),document).draft;
+ assert.deepEqual(economic(fresh),economic(model));
+ assert.equal(writeBookingCSV(fresh),text);
+ assert.equal(previewBookingCSV(fresh,document).draft,null);
+ assert.equal(previewBookingCSV(model,document).draft,null);
+ assert.equal(previewSharedImport(fresh,sources,f.choices).changed,false);
+ const damaged=structuredClone(document);
+ damaged.rows.pop();
+ assert.throws(()=>readBookingCSV(damaged),/unvollständig/);
+ assert.throws(()=>previewBookingCSV(f.m,document),/leeres FolioLab-Profil/);
+});
+
+test('AP04 Flatex depot-first, paired files and reverse input resolve the same economic event',async()=>{
+ const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
+ const {prepareNativeFlatexPreview}=await import('../src/flatex-backfill.js');
+ const {projectFlatexGroupedEvents}=await import('../src/shared-import.js');
+ let expected;
+ for(const mode of ['depot-first','paired','reverse']){
+  const {documents,assignments,options,model:initial}=flatex();
+  let model=initial;
+  let provisional;
+  if(mode==='depot-first'){
+   const files=[{name:'synthetic-depot.csv',kind:'flatex',rows:1}];
+   const flatex=[{name:files[0].name,document:documents[0]}];
+   const depot=previewSharedImport(model,{files,flatex,kraken:[],bitpanda:[]},
+    {flatex:{confirmed:true,assignments,options:{mode:'append'}}});
+   [provisional]=depot.events;
+   assert.deepEqual(provisional.legs.map(leg=>[leg.role,leg.deltaUnits]),[['asset','2']]);
+   assert.equal(provisional.terms.net,null);
+   model=safeImport(JSON.parse(backup(depot.simulated)));
+   assert.equal(model.positions.find(p=>p.id==='cash').quantityExact,'100');
+  }
+  if(mode==='reverse')documents.reverse();
+  const plan=prepareNativeFlatexPreview(model,documents,assignments,{...options,mode:mode==='depot-first'?'net-augment':'net'});
+  assert.equal(plan.eligible,true,plan.reason);
+  importCSV(model,plan.preview);
+  const events=projectFlatexGroupedEvents(model,options.selectedIds);
+  assert.equal(events.length,1);
+  assert.deepEqual(events[0].legs.map(leg=>[leg.role,leg.deltaUnits,leg.amount]),[['asset','2','20'],['cash','0','-21.75']]);
+  assert.equal(events[0].terms.feeMode,'unknown');
+  assert.equal(events[0].evidence.length,2);
+  if(provisional)assert.equal(events[0].eventId,provisional.eventId);
+  if(expected)assert.deepEqual(events,expected);
+  expected=events;
+ }
+});
+
+test('AP04 Flatex grouped executions apply one cash leg, and savings-plan funding stays external',async()=>{
+ const {twoFixture}=await import('./flatex-two-fill-fixture.mjs');
+ const {threeFixture}=await import('./flatex-three-fill-fixture.mjs');
+ const {fundingFixture}=await import('./flatex-funding-fixture.mjs');
+ const preview=({model,documents,assignments,options},mode)=>{
+  const flatex=documents.map((document,i)=>({name:'synthetic-flatex-'+i,document}));
+  const files=flatex.map((file,i)=>({name:file.name,kind:'flatex',rows:documents[i].rows.length}));
+  return previewSharedImport(model,{files,flatex,kraken:[],bitpanda:[]},
+   {flatex:{confirmed:true,assignments,options:{...options,mode}}});
+ };
+ for(const [create,quantities,cash] of [[twoFixture,['1','2'],'-32'],[threeFixture,['1','2','3'],'-63']]){
+  const [event]=preview(create(),'net').events;
+  assert.deepEqual(event.legs.filter(leg=>leg.role==='asset').map(leg=>leg.deltaUnits),quantities);
+  assert.deepEqual(event.legs.filter(leg=>leg.role==='cash').map(leg=>leg.amount),[cash]);
+  assert.equal(event.evidence.length,quantities.length+1);
+  assert.deepEqual(preview(create({reverse:true}),'net').events,[event]);
+ }
+ const events=preview(fundingFixture(),'net-funding').events;
+ assert.equal(events.length,2);
+ assert.deepEqual(events.flatMap(event=>event.legs.filter(leg=>leg.role==='cash').map(leg=>
+  [event.terms.flow,leg.amount])).sort(),[['external','21.75'],['internal','-21.75']]);
 });

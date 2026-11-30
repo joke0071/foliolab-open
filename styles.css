@@ -3071,6 +3071,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  padding:4px clamp(6px,1.5vw,12px);border:0;border-radius:999px;box-shadow:none;
  color:#68401e;background:transparent;font-size:.8125rem;line-height:1.15
 }
+#exportBookingCSV[hidden], #mobileContext .booking-header-actions #exportBookingCSV[hidden]{display:none}
 #mobileContext .booking-header-actions .primary{
  color:#fff;background:linear-gradient(108deg,#a65410,#af4e30)
 }
