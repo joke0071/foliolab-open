@@ -13,7 +13,7 @@ const utc=value=>{if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value
 /** Recognizable incomplete native files are quarantined too, never routed to generic trade mapping. */
 export function looksLikeLedgerLiveCSV(parsed){return ['Operation Date','Operation Type','Operation Hash','Account xpub','Countervalue at CSV Export'].filter(h=>parsed?.headers?.includes(h)).length>=2;}
 export function parseLedgerLiveCSV(input,bound){
- const parsed=bound?projectCSVHeader(bound,LEDGER_LIVE_HEADERS,'Ledger Live'):parseCSV(input);
+ const parsed=bound?projectCSVHeader(bound,LEDGER_LIVE_HEADERS,'Ledger Live: natives 12-Spalten-Format'):parseCSV(input);
  if(parsed.headers.length!==LEDGER_LIVE_HEADERS.length||LEDGER_LIVE_HEADERS.some(h=>!parsed.headers.includes(h)))throw Error('Ledger Live: das belegte native 12-Spalten-Format wird benötigt. Fehlende oder zusätzliche Spalten zuerst prüfen.');
  const operations=parsed.rows.map((row,index)=>{
   const issues=[];

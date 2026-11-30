@@ -15,7 +15,7 @@ function sourceTime(v){
 }
 export function parseKrakenLedgerCSV(input,bound){
  if(!bound&&(typeof input!=='string'||new TextEncoder().encode(input).length>2_000_000))throw Error('Kraken: maximal 2 MB Text erlaubt.');
- const parsed=bound?projectCSVHeader(bound,KRAKEN_LEDGER_HEADERS,'Kraken'):parseCSV(input);
+ const parsed=bound?projectCSVHeader(bound,KRAKEN_LEDGER_HEADERS,'Kraken: natives 16-Spalten-Ledgerformat'):parseCSV(input);
  if(parsed.headers.length!==16||KRAKEN_LEDGER_HEADERS.some(h=>!parsed.headers.includes(h)))throw Error('Kraken: das bestätigte native 16-Spalten-Ledgerformat wird benötigt.');
  const rows=parsed.rows.map((values,index)=>{
   const issues=[],numbers={};
