@@ -138,7 +138,7 @@ export function validateJournalEntry(entry){
   const a=entry.managementAudit;
   const entryKeys=new Set('id type date recordedAt sequence source postings managementAudit'.split(' ')),auditKeys=new Set('version action reason originals afterBookings'.split(' '));
   if(Object.keys(entry).some(k=>!entryKeys.has(k))||!a||Object.keys(a).some(k=>!auditKeys.has(k))||!Number.isSafeInteger(entry.sequence)||entry.sequence<1||entry.source!=='management-audit'||entry.postings.length!==1||entry.postings[0].role!=='documentation'||entry.postings[0].positionId!=null||entry.postings[0].accountId!=null||entry.postings[0].quantityDeltaExact!=null||units(entry.postings[0].amountBookEURExact)!==zero||
-   !a||![1,2].includes(a.version)||(a.version===2&&(a.action!=='remove'||!a.originals?.some(o=>o?.booking?.importSource)))||!['notes','edit','remove'].includes(a.action)||typeof a.reason!=='string'||!a.reason.trim()||a.reason.length>180||!Array.isArray(a.originals)||a.originals.length<1||a.originals.length>200||!Array.isArray(a.afterBookings)||a.afterBookings.length!==a.originals.length||JSON.stringify(a).length>512000)
+   !a||![1,2].includes(a.version)||(a.version===2&&!a.originals?.some(o=>o?.booking?.importSource))||!['notes','edit','remove'].includes(a.action)||typeof a.reason!=='string'||!a.reason.trim()||a.reason.length>180||!Array.isArray(a.originals)||a.originals.length<1||a.originals.length>200||!Array.isArray(a.afterBookings)||a.afterBookings.length!==a.originals.length||JSON.stringify(a).length>512000)
     throw Error('Ungültiger Buchungsänderungsnachweis.');
   const auditIds=new Set();
   for(let i=0;i<a.originals.length;i++){
@@ -146,6 +146,9 @@ export function validateJournalEntry(entry){
    if(!b?.id||auditIds.has(b.id)||(b.importSource?!(a.version===2&&provenBookingRemovalImport(b,j)):j?.source!=='manual'||!!b.importFingerprint)||j?.type==='booking-management-audit'||b.journalEntryId!==j?.id||b.type!==j.type||b.date!==j.date||!j.postings?.some(p=>p.positionId===b.positionId)||!Array.isArray(o.flows)||o.flows.length>1||o.flows.some(f=>f.id!==b.id)||
     (a.action==='remove'?after!==null:!after||after.id!==b.id))throw Error('Unvollständiger Buchungsänderungsnachweis.');
    if(a.version===2&&b.importSource){
+    if(after&&(after.importSource?.ownership!=='manual'||
+     ['sourceId','accountId','externalId','fileId','sourcePayload','ownedSnapshot'].some(key=>after.importSource[key]!==b.importSource[key])))
+     throw Error('Korrekturquelle stimmt nicht mit dem Originalbeleg überein.');
     const external=['deposit','withdraw'].includes(b.type),signed=units(b.quantityExact)*(b.type==='deposit'?1n:-1n);
     if(external?o.flows.length!==1||o.flows[0].date!==b.date||units(o.flows[0].amountExactEUR)!==signed||units(o.flows[0].amountEUR)!==signed:o.flows.length!==0)throw Error('Ungültiger importierter Kapitalflussnachweis.');
    }

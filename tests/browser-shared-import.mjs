@@ -231,7 +231,7 @@ async function checkBookingCSV(browser,source,base,expected){
   assert.ok(await page.locator('#exportBookingCSV').isHidden());
   const before=await read();
   await pick();
-  await page.locator('#csvReview').filter({hasText:expected.bookings.length+' Buchungen mit Referenzen zur Übernahme bereit'}).waitFor();
+  await page.locator('#csvReview').filter({hasText:expected.bookings.length+' neue Buchungen'}).waitFor();
   assert.deepEqual(await read(),before);
   await page.locator('#saveDialog').click();
   await page.locator('#editDialog').waitFor({state:'hidden'});
@@ -245,7 +245,7 @@ async function checkBookingCSV(browser,source,base,expected){
   }
   assert.deepEqual(await exportFile(page),fixture);
   await pick();
-  await page.locator('#csvReview').filter({hasText:'bereits vorhanden'}).waitFor();
+  await page.getByRole('button',{name:'Alles bereits vorhanden'}).waitFor();
   assert.ok(await page.locator('#saveDialog').isDisabled());
   assert.deepEqual(await read(),saved);
   await page.locator('#cancelDialog').click();
@@ -293,10 +293,8 @@ async function checkFifoBookingCSV(browser,base){
   assert.equal(changed.revision,before.revision+1);
   assert.deepEqual([costs.costBasisExact,costs.realizedPnLExact],['31','15']);
   assert.equal(edited.positions.find(position=>position.id==='fifo-cash').quantityExact,'84');
-  await page.locator('[data-booking-manage="undo"]').click();
-  await page.locator('[name=confirmUndo]').check();
-  await page.locator('#saveDialog').click();
-  await page.locator('#editDialog').waitFor({state:'hidden'});
+  await page.locator('#undoBookingAction').click();
+  await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
   const undone=await read();
   assert.equal(undone.revision,changed.revision+1);
   assert.equal(undone.raw,before.raw);
@@ -430,7 +428,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await page.locator('#saveDialog').click();await page.locator('#dialogError:not(.hidden)').waitFor();assert.deepEqual(await read(),before);await page.evaluate(()=>IDBObjectStore.prototype.put=window.sharedOriginalPut);await simulate();
   }
   await approve();await commit();const saved=await read(),m=JSON.parse(saved.raw);assert.equal(saved.revision,before.revision+1);assert.equal(m.bookings.length,6);assert.deepEqual(Object.fromEntries(m.positions.map(p=>[p.id,p.quantityExact])),{wallet:'0.0248',p0:'100',p1:'3',p2:'0.00000083',bp0:'3.1',bp1:'99',etf:'2',cash:'78.25'});assert.equal(m.externalCashFlows.length,1);assert.equal(m.externalCashFlows[0].amountExactEUR,'1000');assert.equal(m.bookings.find(b=>b.netSettlement).feeEUR,null);assert.equal(m.bookings.find(b=>b.notes.startsWith('Kraken-Gebühr')).quantityExact,'0.00000017');
-  await page.locator('#undoCSVImport').click();await commit();assert.equal((await read()).raw,before.raw);await open(true);await approve();await commit();assert.deepEqual(economic(JSON.parse((await read()).raw)),economic(m));
+  await page.locator('#undoBookingAction').click();await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();assert.equal((await read()).raw,before.raw);await open(true);await approve();await commit();assert.deepEqual(economic(JSON.parse((await read()).raw)),economic(m));
   await checkBookingCSV(browser,page,base,m);
   await checkFifoBookingCSV(browser,base);
   await checkFlatexStatement(browser,base,'cash');

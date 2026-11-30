@@ -16,15 +16,17 @@ function harness(blocked,costs={}){
  const booking=executeTransaction(model,{id:'booking-a',positionId:'cash',type:'deposit',quantity:20,date:'2026-01-02',unitPrice:1,fxRate:1});
  Object.assign(booking,costs);
  if(blocked)model.positions[0].notes='{"reference":"'+String.fromCharCode(92)+'u0062ooking-a"}';
- const nodes=new Map(),dialogs=[],messages=[];let saves=0,currentChecks=0,stored=JSON.stringify(model);
+ const nodes=new Map(),dialogs=[],messages=[];let saves=0,currentChecks=0,stored=JSON.stringify(model),operation;
  const $=id=>{if(!nodes.has(id))nodes.set(id,{hidden:false,textContent:'',events:{},addEventListener(type,fn){this.events[type]=fn;},insertAdjacentHTML(_where,html){this.html=(this.html||'')+html;}});return nodes.get(id);};
  const context=vm.createContext({model,$,document:{activeElement:{}},editor:null,dialogOpener:null,bookingMatchingIds:[booking.id],selectedBookingIds:[],bookingSelecting:true,bookingChangeReceipt:null,TX_TYPES,esc:escapeHTML,dateLabel:x=>x,
   field:(label,name,value,type,attrs)=>'<input name="'+name+'" '+attrs+'>',
   showDialog:(title,kicker,html,onSave,options={})=>dialogs.push({title,kicker,html,onSave,options}),
-  assertBookingWritable(){},portfolioStore:{assertCurrent:async()=>{currentChecks++;}},save:async()=>{saves++;stored=JSON.stringify(context.model);},renderBookings(){},notify:(text,error)=>messages.push({text,error}),
+  assertBookingWritable(){},uid:()=> 'test-booking-operation',portfolioStore:{isIndexedDB:true,assertCurrent:async()=>{currentChecks++;}},
+  save:async(candidate,options)=>{saves++;stored=JSON.stringify(candidate);context.model=candidate;operation=options.bookingOperation;},
+  renderBookings(){},notify:(text,error)=>messages.push({text,error}),
   previewBookingChange,prepareBookingChange,bookingChangePermissions,bookingEditRequest,bookingSelectionSummary,blockedReasonsMarkup});
  vm.runInContext(open+'\n'+rowClick,context);
- return {context,booking,$,dialogs,messages,before:stored,saves:()=>saves,currentChecks:()=>currentChecks,stored:()=>stored};
+ return {context,booking,$,dialogs,messages,before:stored,saves:()=>saves,currentChecks:()=>currentChecks,stored:()=>stored,operation:()=>operation};
 }
 test('Actual booking-row edit listener keeps encoded-reference mutations unavailable',()=>{
  const h=harness(true),button={disabled:false,dataset:{id:h.booking.id,bookingRowAction:'edit'}};
@@ -47,7 +49,8 @@ test('Actual permitted removal preview still commits the independent 120-to-100 
  await h.dialogs[1].onSave({confirmBookingChange:'on'});
  assert.equal(h.currentChecks(),1);assert.equal(h.saves(),1);
  const stored=JSON.parse(h.stored());assert.equal(stored.positions[0].quantityExact,'100');assert.equal(stored.bookings.length,0);assert.equal(stored.externalCashFlows.length,0);
- assert.equal(h.messages.at(-1).text,'Buchungsänderung gespeichert.');
+ assert.equal(h.messages.at(-1).text,'Buchungsänderung gespeichert · Rückgängig');
+ assert.equal(h.operation().kind,'delete');
 });
 test('Actual note-only editor names unknown costs and preserves them after one confirmed save',async()=>{
  const h=harness(false,{feeEUR:null,taxEUR:null});
@@ -59,5 +62,6 @@ test('Actual note-only editor names unknown costs and preserves them after one c
  await h.dialogs[1].onSave({confirmBookingChange:'on'});
  const stored=JSON.parse(h.stored());assert.equal(h.saves(),1);assert.equal(stored.positions[0].quantityExact,'120');
  assert.equal(stored.bookings[0].feeEUR,null);assert.equal(stored.bookings[0].taxEUR,null);assert.equal(stored.bookings[0].notes,'New note');
+ assert.equal(h.operation().kind,'edit');
  assert.deepEqual(stored.positions,JSON.parse(h.before).positions);assert.deepEqual(stored.externalCashFlows,JSON.parse(h.before).externalCashFlows);
 });

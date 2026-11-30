@@ -162,6 +162,23 @@ test('AP05 moving a manual trade to another depot and date replays both position
  assert.equal(JSON.stringify(prepareBookingUndo(result.candidate,result.receipt)),before);
 });
 
+test('AP06 applies an edited trade type and price to the same journal and settlement',async()=>{
+ const {m,source,cash}=fixture({sourceQuantity:'0',sourceBasis:null});
+ tx(m,source,'buy',{quantity:3,unitPrice:10,date:'2026-10-21',cashPositionId:cash.id});
+ const booking=tx(m,source,'buy',{quantity:1,unitPrice:12,date:'2026-10-22',cashPositionId:cash.id});
+ const before=JSON.stringify(m);
+ const {bookingEditRequest,prepareBookingChange}=await import('../src/booking-management.js');
+ const request=bookingEditRequest(booking,{type:'sell',unitPrice:'15.25',reason:'Synthetische Korrektur'});
+ const {candidate}=prepareBookingChange(m,request,{expectedModel:before,confirmed:true});
+ const position=candidate.positions.find(p=>p.id===source.id);
+ const corrected=candidate.bookings.find(b=>b.id===booking.id);
+ assert.deepEqual([position.quantityExact,position.costBasisExact,position.realizedPnLExact],['2','20','5.25']);
+ assert.equal(candidate.positions.find(p=>p.id===cash.id).quantityExact,'1985.25');
+ assert.deepEqual([corrected.type,corrected.unitPrice,corrected.journalEntryId],['sell',15.25,booking.journalEntryId]);
+ assert.equal(ledgerQuantityAudit(candidate).ok,true);
+ assert.equal(JSON.stringify(m),before);
+});
+
 test('Reference cost-basis allocation: transfer 2/3 moves exactly EUR 200 of EUR 300',()=>{
  const {m,source,target}=fixture();
  const start=totalExactEUR(m);

@@ -29,3 +29,11 @@ test('Unknown storage markers fail closed without normalizing or rewriting legac
  await assert.rejects(()=>new PortfolioStorage(storage).initialize(),/Unbekannter Speichermodus/);
  assert.equal(values.get('foliolab-open-v1'),raw);assert.equal(values.get(MODE_KEY),'future-version');
 });
+test('A durable booking action never falls back to localStorage',async()=>{
+ const values=new Map(),storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
+ const controller=new PortfolioStorage(storage);
+ await assert.rejects(()=>controller.save(blankModel(),{bookingOperation:{id:'import',kind:'import',count:1}}),/IndexedDB/);
+ await assert.rejects(()=>controller.undoBooking('import'),/IndexedDB/);
+ assert.equal(controller.bookingUndo,null);
+ assert.equal(values.size,0);
+});

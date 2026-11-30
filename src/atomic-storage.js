@@ -7,6 +7,46 @@ export const PORTFOLIO_DB = 'foliolab-open-portfolio';
 export const PORTFOLIO_DB_VERSION = 1;
 const STORE = 'records';
 const KEY = 'portfolio';
+const BOOKING_UNDO_PREFIX = 'booking-undo/';
+const MAX_BOOKING_UNDOS = 3;
+const BOOKING_UNDO_AGE = 24 * 60 * 60 * 1000;
+const BOOKING_OPERATIONS = new Set(['import', 'edit', 'delete']);
+
+function validBookingOperation(operation) {
+  return BOOKING_OPERATIONS.has(operation?.kind) &&
+    typeof operation.id === 'string' && /^[a-z0-9-]{1,80}$/i.test(operation.id) &&
+    (operation.count === undefined || Number.isSafeInteger(operation.count) && operation.count >= 0) &&
+    (operation.immediate === undefined || typeof operation.immediate === 'boolean') &&
+    (operation.bookingId === undefined ||
+      (typeof operation.bookingId === 'string' && operation.bookingId.length <= 300));
+}
+
+function bookingUndoKey(id) {
+  return BOOKING_UNDO_PREFIX + id;
+}
+
+function clearBookingSnapshots(store) {
+  store.delete(IDBKeyRange.bound(BOOKING_UNDO_PREFIX, BOOKING_UNDO_PREFIX + '\uffff'));
+}
+
+function bookingUndoEntries(record) {
+  const index = record?.bookingUndo;
+  if (!index || index.revision !== record.revision || !Array.isArray(index.entries) ||
+      index.entries.length > MAX_BOOKING_UNDOS ||
+      !index.entries.every(entry => validBookingOperation(entry) && Number.isFinite(entry.createdAt)) ||
+      new Set(index.entries.map(entry => entry.id)).size !== index.entries.length) {
+    return [];
+  }
+  return index.entries;
+}
+
+function recentBookingEntries(entries, now) {
+  return entries.slice(entries.findLastIndex(entry => now - entry.createdAt >= BOOKING_UNDO_AGE) + 1);
+}
+
+export function activeBookingUndo(record, now = Date.now()) {
+  return recentBookingEntries(bookingUndoEntries(record), now).at(-1) ?? null;
+}
 
 export function openPortfolioDB(factory = globalThis.indexedDB) {
   if (!factory) return Promise.reject(new Error('IndexedDB ist in diesem Browser nicht verfügbar.'));
@@ -96,7 +136,10 @@ export function stageCSVImport(db,expectedRevision,attempt){
     assertRecord(current);
     if(!current||current.deleted||current.revision!==expectedRevision)
      throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
-    store.put({...current,csvImport:{...attempt,state:'pending'}},KEY);
+    const priorImport = current.csvImport?.state === 'pending'
+      ? current.priorCSVImport : current.csvImport;
+    store.put({...current, priorCSVImport:priorImport ?? null,
+     csvImport:{...attempt,state:'pending'}},KEY);
    }catch(error){failure=error;tx.abort();}
   };
   tx.oncomplete=()=>resolve();
@@ -110,10 +153,15 @@ export function stageCSVImport(db,expectedRevision,attempt){
  * tombstone, preserving the revision and preventing a stale tab from reviving it.
  * raw=null removes the portfolio without resetting the conflict history.
  */
-export function commitPortfolioRecord(db, {expectedRevision, raw,settings, confirmedActive = false,csvImport}) {
+export function commitPortfolioRecord(db, {
+  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation,
+}) {
   if (expectedRevision !== null &&
       (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
     return Promise.reject(new TypeError('Ungültige erwartete Speicherrevision.'));
+  }
+  if (bookingOperation && !validBookingOperation(bookingOperation)) {
+    return Promise.reject(new TypeError('Ungültige Buchungsaktion.'));
   }
   let portable,portablePrefs;
   try { portable = raw === null ? null : portablePortfolio(raw);portablePrefs=portableSettings(settings); }
@@ -121,7 +169,7 @@ export function commitPortfolioRecord(db, {expectedRevision, raw,settings, confi
   return new Promise((resolve, reject) => {
     let failure = null;
     let nextRecord = null;
-    const tx = db.transaction(STORE, 'readwrite');
+    const tx = db.transaction(STORE, 'readwrite', bookingOperation ? {durability:'strict'} : undefined);
     const store = tx.objectStore(STORE);
     const request = store.get(KEY);
     request.onsuccess = () => {
@@ -129,6 +177,12 @@ export function commitPortfolioRecord(db, {expectedRevision, raw,settings, confi
         const current = request.result ?? null;
         assertRecord(current);
         const revision = current?.revision ?? null;
+        const undoEntries = bookingUndoEntries(current);
+        if (bookingOperation && revision === expectedRevision + 1 &&
+            undoEntries.at(-1)?.id === bookingOperation.id && current.raw === portable) {
+          nextRecord = current;
+          return;
+        }
         if (revision !== expectedRevision) {
           throw new Error('Portfolio wurde in einem anderen Tab geändert. Bitte Daten neu laden.');
         }
@@ -152,6 +206,26 @@ export function commitPortfolioRecord(db, {expectedRevision, raw,settings, confi
           deleted: portable === null,
           updatedAt: new Date().toISOString()
         };
+        if (bookingOperation) {
+          if (!current || current.deleted || portable === null ||
+              undoEntries.some(entry => entry.id === bookingOperation.id)) {
+            throw Error('Buchungsaktion kann nicht gespeichert werden.');
+          }
+          const createdAt = Date.now();
+          const operation = {...bookingOperation, createdAt};
+          const retained = recentBookingEntries(undoEntries, createdAt).slice(-(MAX_BOOKING_UNDOS - 1));
+          const retainIds = new Set(retained.map(entry => entry.id));
+          if (!undoEntries.length) clearBookingSnapshots(store);
+          for (const entry of undoEntries) {
+            if (!retainIds.has(entry.id)) store.delete(bookingUndoKey(entry.id));
+          }
+          const previousImport = current.csvImport?.state === 'pending' && csvImport?.id === current.csvImport.id
+            ? current.priorCSVImport : current.csvImport;
+          store.put({id:operation.id, raw:current.raw, csvImport:previousImport ?? null}, bookingUndoKey(operation.id));
+          nextRecord.bookingUndo = {revision:nextRecord.revision, entries:[...retained, operation]};
+        } else if (current?.bookingUndo) {
+          clearBookingSnapshots(store);
+        }
         store.put(nextRecord, KEY);
       } catch (error) {
         failure = error;
@@ -160,6 +234,71 @@ export function commitPortfolioRecord(db, {expectedRevision, raw,settings, confi
     };
     tx.oncomplete = () => resolve(nextRecord);
     tx.onabort = () => reject(failure || tx.error || new Error('Speichertransaktion abgebrochen.'));
+    tx.onerror = () => {};
+  });
+}
+
+/** Restore the last available before-image, using the same revisioned record transaction. */
+export function undoPortfolioBooking(db, {expectedRevision, operationId}) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite', {durability:'strict'});
+    const store = tx.objectStore(STORE);
+    const request = store.get(KEY);
+    let restored, failure, unavailable;
+    const fail = error => { failure = error; tx.abort(); };
+    request.onsuccess = () => {
+      try {
+        const current = request.result;
+        assertRecord(current);
+        if (current?.revision === expectedRevision + 1 && current.lastBookingUndo?.id === operationId) {
+          restored = current;
+          return;
+        }
+        if (!current || current.deleted || current.revision !== expectedRevision) {
+          throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte Daten neu laden.');
+        }
+        const entries = bookingUndoEntries(current);
+        const available = recentBookingEntries(entries, Date.now());
+        const operation = available.at(-1);
+        if (!operation || operation.id !== operationId || current.revision === Number.MAX_SAFE_INTEGER) {
+          if(current.bookingUndo&&(!entries.length||available.length!==entries.length)){
+            const {bookingUndo, ...record}=current;
+            if(!available.length)clearBookingSnapshots(store);
+            else for(const entry of entries.slice(0, entries.length-available.length))store.delete(bookingUndoKey(entry.id));
+            store.put({...record,...(available.length?{bookingUndo:{revision:current.revision,entries:available}}:{})},KEY);
+          }
+          unavailable=Error('Diese Buchungsaktion kann nicht mehr rückgängig gemacht werden.');
+          return;
+        }
+        const snapshot = store.get(bookingUndoKey(operationId));
+        snapshot.onsuccess = () => {
+          try {
+            const before = snapshot.result;
+            if (before?.id !== operationId || typeof before.raw !== 'string') {
+              throw Error('Der gespeicherte Vorzustand ist unvollständig.');
+            }
+            const revision = current.revision + 1;
+            const remaining = available.slice(0, -1);
+            const {bookingUndo, csvImport, priorCSVImport, ...record} = current;
+            restored = {
+              ...record, revision, raw:before.raw,
+              ...(before.csvImport ? {csvImport:before.csvImport} : {}),
+              ...(remaining.length ? {bookingUndo:{revision, entries:remaining}} : {}),
+              lastBookingUndo:{id:operationId, kind:operation.kind},
+              updatedAt:new Date().toISOString(),
+            };
+            assertRecord(restored);
+            const keepIds = new Set(remaining.map(entry => entry.id));
+            for (const entry of entries) {
+              if (!keepIds.has(entry.id)) store.delete(bookingUndoKey(entry.id));
+            }
+            store.put(restored, KEY);
+          } catch (error) { fail(error); }
+        };
+      } catch (error) { fail(error); }
+    };
+    tx.oncomplete = () => unavailable ? reject(unavailable) : resolve(restored);
+    tx.onabort = () => reject(failure || tx.error || Error('Rückgängig wurde abgebrochen.'));
     tx.onerror = () => {};
   });
 }
@@ -216,6 +355,7 @@ export function restoreDamagedRecord(db,{expected,raw,settings}){
     if(!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)
      throw Error('Beschädigte Versionskennung; automatische Wiederherstellung verweigert.');
     record={schemaVersion:1,revision:revision+1,raw:portable,settings:prefs,deleted:false,updatedAt:new Date().toISOString()};
+    if(current?.bookingUndo)clearBookingSnapshots(storage);
     storage.put(record,KEY);
    }catch(error){failure=error;tx.abort();}
   };
@@ -234,9 +374,24 @@ export function retirePortfolioCredentials(db,expectedRevision){
    if(!current||current.revision!==expectedRevision)throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
    const data=current.raw===null?null:JSON.parse(current.raw);
    const prefsChanged=retiredSettingsPresent(current.settings),rawChanged=retiredSettingsPresent(data?.settings);
-   if(!prefsChanged&&!rawChanged){result=current;return;}
+   if(!prefsChanged&&!rawChanged){
+    result=current;
+    const entries = bookingUndoEntries(current);
+    const remaining = recentBookingEntries(entries, Date.now());
+    if(current.bookingUndo&&(!entries.length||remaining.length!==entries.length)){
+     const {bookingUndo, ...record}=current;
+     const liveIds=new Set(remaining.map(entry=>entry.id));
+     if(!remaining.length)clearBookingSnapshots(store);
+     else for(const entry of entries)if(!liveIds.has(entry.id))store.delete(bookingUndoKey(entry.id));
+     result={...record,...(remaining.length?{bookingUndo:{revision:current.revision,entries:remaining}}:{})};
+     store.put(result,KEY);
+    }
+    return;
+   }
    if(current.revision===Number.MAX_SAFE_INTEGER)throw Error('Speicherrevision kann nicht weiter erhöht werden.');
-   result={...current,revision:current.revision+1,updatedAt:new Date().toISOString(),
+   const {bookingUndo, ...record}=current;
+   if(bookingUndo)clearBookingSnapshots(store);
+   result={...record,revision:current.revision+1,updatedAt:new Date().toISOString(),
     ...(prefsChanged?{settings:withoutRetiredSettings(current.settings)}:{}),
     ...(rawChanged?{raw:JSON.stringify({...data,settings:withoutRetiredSettings(data.settings)})}:{})};
    store.put(result,KEY);

@@ -2966,16 +2966,21 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
   white-space:normal;
   overflow-wrap:anywhere;
 }
-.booking-direct-actions,.booking-row-removed,.csv-targets {
+.booking-direct-actions,.csv-targets {
   display:flex;
   flex-wrap:wrap;
   align-items:center;
   gap:4px 12px;
 }
-.booking-direct-actions,.booking-row-removed {padding:0 12px}
-.booking-direct-actions button,.booking-row-removed button,.csv-targets button {min-height:44px}
-.booking-row-removed p,#bookingImportResult {margin:0;overflow-wrap:anywhere}
-#bookingUndoActions[hidden],#bookingImportResult[hidden] {display:none}
+.booking-direct-actions {padding:0 12px}
+.booking-direct-actions button,.csv-targets button,.booking-undo button,.toast-undo {min-height:44px;min-width:44px}
+#bookingImportResult {margin:0;overflow-wrap:anywhere}
+#bookingUndoActions[hidden],#bookingImportResult[hidden],.booking-undo[hidden] {display:none}
+.toast-undo {border:0;background:transparent;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;pointer-events:auto}
+.toast-undo:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.booking-import-packages {list-style:none;padding:0;margin:0}
+.booking-import-packages>li {display:grid;gap:4px;padding-block:12px;border-block-end:1px solid var(--line,#dce0e8);overflow-wrap:anywhere}
+.booking-import-packages>li>span {font-size:.875rem}
 
 /* Compact subviews retain native horizontal navigation and touch targets. */
 #sectionNav a{white-space:nowrap;flex:1 0 auto;padding-inline:10px}

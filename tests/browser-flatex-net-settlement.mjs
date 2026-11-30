@@ -63,7 +63,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await simulate();await approve();await context.setOffline(true);await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});let changed=await read(),m=JSON.parse(changed.raw);
   assert.equal(changed.revision,before.revision+1);assert.equal(m.bookings.length,1);assert.equal(m.positions.find(p=>p.id==='etf').quantityExact,'2');assert.equal(m.positions.find(p=>p.id==='cash').quantityExact,'78.25');assert.equal(m.externalCashFlows.length,0);assert.equal(m.bookings[0].feeEUR,null);assert.equal(m.bookings[0].taxEUR,null);
   if(scoped){
-   await page.locator('#undoCSVImport').click();await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});
+   await page.locator('#undoBookingAction').click();await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
    const undone=await read();assert.equal(undone.raw,before.raw);assert.equal(undone.revision,changed.revision+1);
    await open();await select();await simulate();await approve();await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});changed=await read();m=JSON.parse(changed.raw);
   }

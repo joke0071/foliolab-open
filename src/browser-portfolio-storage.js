@@ -5,7 +5,7 @@ import {portableSettings} from './complete-backup.js';
  * Encrypted complete backups may optionally include user-approved credentials.
  */
 import {blankModel,defaultSettings,load,persist,backup,safeImport,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
-import {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,stageCSVImport} from './atomic-storage.js';
+import {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,stageCSVImport,activeBookingUndo,undoPortfolioBooking} from './atomic-storage.js';
 export const MODE_KEY='foliolab-open-storage-mode';
 export const MODE_VALUE='idb-v1';
 export const REVERT_INTENT_KEY='foliolab-open-idb-revert-intent';
@@ -30,11 +30,19 @@ function restored(record){
 export class PortfolioStorage {
  constructor(storage=globalThis.localStorage){
   this.storage=storage;this.mode='local';this.db=null;this.revision=null;this.csvImport=null;
+  this.bookingUndoIndex=null;this.lastBookingUndo=null;
   // Capture the source bytes without re-importing legacy v1/v2 portfolios.
   // v1 normalization can create fresh internal account IDs on each parse.
   try{this.legacyRaw=storage.getItem(STORE_KEY);}catch{this.legacyRaw=undefined;}
  }
  get isIndexedDB(){return this.mode==='idb';}
+ get bookingUndo(){return activeBookingUndo({revision:this.revision,bookingUndo:this.bookingUndoIndex});}
+ rememberRecord(record){
+  this.revision=record.revision;
+  this.csvImport=record.csvImport??null;
+  this.bookingUndoIndex=record.bookingUndo??null;
+  this.lastBookingUndo=record.lastBookingUndo??null;
+ }
  async initialize(){
   if(this.storage.getItem(MODE_KEY)!==MODE_VALUE){
    if(this.storage.getItem(MODE_KEY)!==null)throw Error('Unbekannter Speichermodus. Keine Daten automatisch übernommen.');
@@ -68,7 +76,8 @@ export class PortfolioStorage {
    }
   }
   const clean=await retirePortfolioCredentials(this.db,record.revision);
-  this.revision=clean.revision;this.csvImport=clean.csvImport??null;return restored(clean);
+  this.rememberRecord(clean);
+  return restored(clean);
  }
  /** New installations never write a portfolio to localStorage. The marker is
   * last; an interrupted identical blank commit can be resumed, not overwritten. */
@@ -108,7 +117,7 @@ export class PortfolioStorage {
     if(this.storage.getItem(MODE_KEY)!==null||this.storage.getItem(STORE_KEY)!==null)
      throw Error('Speichermodus wurde geändert. Bitte neu laden.');
     this.storage.setItem(MODE_KEY,MODE_VALUE);
-    this.db=db;this.revision=check.revision;
+    this.db=db;this.rememberRecord(check);
     return restored(check);
    }catch(error){db.close();throw error;}
   });
@@ -117,7 +126,8 @@ export class PortfolioStorage {
   if(!this.isIndexedDB)return this.withLocalLock(()=>{retireLegacyProviderCredentials(this.storage);const m=load(this.storage);this.legacyRaw=this.storage.getItem(STORE_KEY);return m;});
   const current=await readPortfolioRecord(this.db);
   if(!current)throw Error('Der aktive IndexedDB-Datensatz fehlt.');
-  const clean=await retirePortfolioCredentials(this.db,current.revision);this.revision=clean.revision;this.csvImport=clean.csvImport??null;
+  const clean=await retirePortfolioCredentials(this.db,current.revision);
+  this.rememberRecord(clean);
   return restored(clean);
  }
  /** Read-only freshness check; never adopts a newer revision for stale writes. */
@@ -137,8 +147,9 @@ export class PortfolioStorage {
   await stageCSVImport(this.db,this.revision,attempt);
   this.csvImport={...attempt,state:'pending'};
  }
- async save(model,{csvImport}={}){
+ async save(model,{csvImport,bookingOperation}={}){
   if(!this.isIndexedDB){
+   if(bookingOperation)throw Error('Diese Buchungsaktion benötigt den aktiven IndexedDB-Speicher.');
    const draft=clone(model);
    return this.withLocalLock(()=>{
     if(this.storage.getItem(MODE_KEY)===MODE_VALUE)throw Error('Speichermodus wurde in einem anderen Tab geändert. Bitte neu laden.');
@@ -153,9 +164,16 @@ export class PortfolioStorage {
   const draft=clone(model);
   const current=await commitPortfolioRecord(this.db,{
    expectedRevision:this.revision,raw:backup(draft,{includeHistory:true}),settings:draft.settings,
-   confirmedActive:true,csvImport
+   confirmedActive:true,csvImport,bookingOperation
   });
-  this.revision=current.revision;this.csvImport=current.csvImport??null; // only after tx.oncomplete
+  this.rememberRecord(current); // only after tx.oncomplete
+ }
+ async undoBooking(operationId){
+  if(!this.isIndexedDB||!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)
+   throw Error('Buchungsrücknahme benötigt den aktiven IndexedDB-Speicher.');
+  const record=await undoPortfolioBooking(this.db,{expectedRevision:this.revision,operationId});
+  this.rememberRecord(record);
+  return restored(record);
  }
  async withLocalLock(action){
   if(typeof window!=='undefined'&&globalThis.navigator?.locks)return navigator.locks.request('foliolab-portfolio-write',action);
@@ -196,7 +214,7 @@ export class PortfolioStorage {
     throw Error('Das lokale Portfolio wurde während der Migration geändert. Wechsel abgebrochen; Originaldaten bleiben erhalten.');
    // Marker is the final cutover. A failed marker write leaves legacy canonical.
    this.storage.setItem(MODE_KEY,MODE_VALUE);
-   this.db=db;this.revision=record.revision;this.mode='idb';
+   this.db=db;this.rememberRecord(record);this.mode='idb';
   }catch(error){db.close();throw error;}
  }
  async unverifiedBackup(){
@@ -224,7 +242,7 @@ export class PortfolioStorage {
      throw Error('Speichermodus wurde geändert. Bitte neu laden.');
     this.storage.setItem(MODE_KEY,MODE_VALUE);
    }
-   this.revision=recovered.revision;this.csvImport=null;
+   this.rememberRecord(recovered);
    return recovered;
   });
  }
@@ -238,7 +256,7 @@ export class PortfolioStorage {
    if(this.storage.getItem(REVERT_INTENT_KEY)!==null)
     throw Error('Alter Rückwechsel-Marker konnte nicht entfernt werden. Löschung abgebrochen.');
    const record=await commitPortfolioRecord(this.db,{expectedRevision:this.revision,raw:null,settings:null});
-   this.revision=record.revision;this.csvImport=null;
+   this.rememberRecord(record);
   }else{
    if(this.storage.getItem(MODE_KEY)===MODE_VALUE||this.storage.getItem(STORE_KEY)!==this.legacyRaw)
     throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte neu laden.');
@@ -260,7 +278,7 @@ export class PortfolioStorage {
     revision:current.revision+1,fingerprint:localFingerprint(raw)
    }));
    const deleted=await commitPortfolioRecord(this.db,{expectedRevision:this.revision,raw:null,settings:null});
-   this.revision=deleted.revision;
+   this.rememberRecord(deleted);
   }catch(error){
    // The IDB transaction did not commit, so keep it as the canonical source.
    try{
