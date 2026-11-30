@@ -85,12 +85,20 @@ export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositi
     sourceRow.netFundingId=f.id;sourceRow.netFundingMember=member;
     row.netFunding=f;row.netFundingMember=member;
    }
+   // Leave room for the later settlement metadata within the provenance bound.
+   const fields=origin?.nativeDepotFields;
+   if(Array.isArray(fields)&&fields.every(value=>typeof value==='string'&&value.length<=300)&&
+      JSON.stringify({...sourceRow,nativeDepotFields:fields}).length<=3600){
+    sourceRow.nativeDepotFields=fields;
+   }
    const source={version:1,sourceId:identity.sourceId,accountId:pos.accountId,
     externalId:identity.externalId,sourcePayload:JSON.stringify(sourceRow),fileId:origin?.fileId||fileDigest+':'+item.index,occurrence:1,ownership:'imported',ownedSnapshot:''};
    // An omitted settlement selection on repeat import cannot erase the
    // previously confirmed link; an explicitly changed selection conflicts.
    const samePayload=prior=>{
     const previous=JSON.parse(prior.sourcePayload),current={...sourceRow};
+    delete previous.nativeDepotFields;
+    delete current.nativeDepotFields;
     if(!current.cashPositionId&&!linked&&!cashPositionId)current.cashPositionId=previous.cashPositionId;
     return JSON.stringify(previous)===JSON.stringify(current);
    };

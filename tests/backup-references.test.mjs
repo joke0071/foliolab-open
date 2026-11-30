@@ -46,6 +46,29 @@ test('AP03 portable bindings retain legacy IDs, archived positions and explicit 
   assert.throws(()=>safeImport(corrupt(m,mutate)),/CSV-Quellenbindungen/);
 });
 
+test('AP04 booking CSV preserves a local override, declared reimport block and multiline notes',async()=>{
+ const {writeBookingCSV,readBookingCSV}=await import('../src/booking-csv.js');
+ const {inspectCSVBytes}=await import('../src/csv-intake.js');
+ const {m,security}=fixture(),bookingId=m.bookings[0].id;
+ security.isin='IE00SYNTH001';security.archived=true;
+ m.bookings[0].notes='=Lokale Notiz\nZweite "Zeile"';
+ const sources=readSharedImportFiles([{name:'synthetic.csv',
+  text:'Date,Type,ISIN,Quantity,Price,ID,Currency\n2026-10-21,buy,IE00SYNTH001,2.125,100,synthetic-1,EUR'}]).documents;
+ m.csvSourceState=draftSharedImportIdentity(m,sources).sourceState;
+ m.version=6;
+ const link=m.csvSourceState.links[0];
+ const read=text=>readBookingCSV(inspectCSVBytes(new TextEncoder().encode(text)).document);
+ for(const [manual,removed,status] of [[true,false,'manual'],[false,true,'removed']]){
+  Object.assign(link,{bookingId,manual,removed});
+  const text=writeBookingCSV(m),copy=read(text);
+  assert.equal(copy.bookings[0].notes,m.bookings[0].notes);
+  assert.equal(copy.positions.find(position=>position.id===security.id).archived,true);
+  assert.equal(draftSharedImportIdentity(copy,sources).rows[0].status,status);
+  assert.deepEqual(copy.csvSourceState,m.csvSourceState);
+  assert.equal(writeBookingCSV(copy),text);
+ }
+});
+
 test('Audited backup with real purchase, cash movement and fees round-trips intact',()=>{
  const {m,security,cash}=fixture(),reloaded=restored(m);
  assert.equal(ledgerQuantityAudit(reloaded).ok,true);

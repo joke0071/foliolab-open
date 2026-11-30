@@ -35,7 +35,7 @@ export function prepareNativeFlatexImport(documents){
   if(price<=0n||(quantity*price)%SCALE!==0n){reject('precision-review','Ausführung muss ohne Rundungsverlust exakt darstellbar sein.');continue;}
   const type=row.order.type,date=row.dates.bookingDate,isin=row.order.isin,index=parsed.rows.length+2;
   parsed.rows.push(record({date,type,position:isin,quantity:exact(quantity),unitPrice:n.rate,notes:v.details,externalId:source.externalId}));
-  parsed.sourceIdentities[index]={...source.identity};sourceRows.push(locator);depotIdentifiers.add(v.depot);
+  parsed.sourceIdentities[index]={...source.identity,nativeDepotFields:row.fields};sourceRows.push(locator);depotIdentifiers.add(v.depot);
   sourceTrades.push({...locator,reference:source.externalId,depot:v.depot,date,isin,type,quantity:exact(quantity),unitPrice:n.rate,externalId:source.externalId});
   const day=JSON.stringify([isin,date]),list=intraday.get(day)||[];list.push({type,locator});intraday.set(day,list);
  }

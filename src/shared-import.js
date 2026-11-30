@@ -3,14 +3,16 @@ import {importCSV,inferMapping,normalizeCSVNumber} from './csv-import.js';
 import {CSV_MAX_BYTES,CSV_MAX_FILES,CSV_MAX_ROWS,inspectCSVBytes} from './csv-intake.js';
 import {combineUnifiedBitcoinDocuments,previewUnifiedBitcoin,confirmUnifiedBitcoin} from './unified-bitcoin.js';
 import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
-import {previewBitpandaImport,confirmBitpandaImport} from './bitpanda-import.js';
-import {inspectFlatexNetPairs,inspectFlatexFundingGroups} from './flatex-net-settlement.js';
+import {BITPANDA_SOURCE,previewBitpandaImport,confirmBitpandaImport} from './bitpanda-import.js';
+import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {prepareNativeFlatexPreview} from './flatex-backfill.js';
 import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,sourceUnmodified} from './import-identity.js';
 import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
 import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
 import {detectFlatexCSV} from './flatex-import.js';
 import {prepareKrakenSourcePlan} from './kraken-source-plan.js';
+import {KRAKEN_SOURCE} from './kraken-withdrawal-evidence.js';
+import {FX_UNKNOWN} from './fx-state.js';
 import {canonicalBitpandaType} from './bitpanda-preview.js';
 import {csvHeaderKey} from './csv-records.js';
 import {normalizeWalletIdentifier} from './wallet-identity.js';
@@ -443,16 +445,112 @@ export function projectFlatexGroupedEvents(model,selectedIds,depotOrders=[]){
  return [...events,...trades].sort((a,b)=>a.day.localeCompare(b.day)||a.eventId.localeCompare(b.eventId));
 }
 
+function projectBitcoinPurchases(model,groups){
+ const bookings=new Map(model.bookings.map(booking=>[booking.id,booking]));
+ const positions=new Map(model.positions.map(position=>[position.id,position]));
+ const events=[];
+ for(const group of groups){
+  const booking=bookings.get(group.id);
+  if(!booking||!['new','existing'].includes(group.status))continue;
+  const position=positions.get(booking.positionId),day=booking.date;
+  const fx={eurPerUnit:'1',day,source:'bittr'};
+  events.push({
+   v:1,eventId:group.id,kind:'Trade',subtype:'buy',scope:position.accountId,day,time:null,valueDay:null,
+   base:'EUR',currency:'EUR',fx,
+   legs:[{role:'asset',account:position.accountId,asset:'asset:'+encodeURIComponent(assetKey(position)),
+    deltaUnits:null,amount:booking.amountExactEUR,currency:'EUR',fx,eur:booking.amountExactEUR}],
+   evidence:[...new Set([...group.facts.receipts,...group.facts.events.map(event=>event.id)])].sort(),
+   // The accepted wallet evidence already contains the delivered quantity.
+   terms:{gross:booking.amountExactEUR,net:exact(-units(group.fiatEUR)),flow:'external'},
+  });
+ }
+ return events;
+}
+
+const eventKinds={
+ buy:'Trade',sell:'Trade',swap:'CryptoSwap',transfer:'InternalTransfer',
+ reward:'Distribution',interest:'Distribution',dividend:'Distribution',
+ deposit:'CashTransfer',withdraw:'CashTransfer',deliver_in:'CashTransfer',deliver_out:'CashTransfer',
+ fee:'FeeTax',tax:'FeeTax',
+};
+
+// Provider planners establish completeness, matching legs and balances. This
+// projection only translates their accepted postings to a common shape.
+function projectProviderEvents(model,source,plan){
+ const positions=new Map(model.positions.map(position=>[position.id,position]));
+ const journals=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
+ const originalGroups=new Map(plan.source.groups.map(group=>[group.id,group]));
+ const bookingsByGroup=new Map();
+ for(const booking of model.bookings){
+  const origin=booking.importSource;
+  if(origin?.sourceId!==source)continue;
+  const members=bookingsByGroup.get(origin.fileId)??[];
+  members.push(booking);
+  bookingsByGroup.set(origin.fileId,members);
+ }
+ const events=[];
+ for(const group of plan.groups){
+  const members=bookingsByGroup.get(group.id);
+  if(!members||!['ready','existing'].includes(group.status))continue;
+  const principal=members.find(booking=>booking.type!=='fee')??members[0];
+  const kind=eventKinds[principal.type];
+  if(!kind)continue;
+  const original=originalGroups.get(group.id);
+  const proof=JSON.parse(principal.importSource.sourcePayload);
+  const day=principal.date,terms={};
+  if(kind==='Trade'){
+   terms.unitPrice=proof.action.unitPrice;
+   terms.gross=proof.action.tradeAmountEURExact;
+   terms.feeMode=proof.feeMode??'additional';
+  }
+  if(['Trade','CryptoSwap','InternalTransfer'].includes(kind))terms.flow='internal';
+  else if(kind==='CashTransfer')terms.flow=proof.external?'external':'unknown';
+  const legs=[];
+  for(const booking of members){
+   const journal=journals.get(booking.journalEntryId);
+   for(const posting of journal.postings){
+    const position=positions.get(posting.positionId);
+    if(!position)continue;
+    const isCash=position.kind==='cash';
+    const role=posting.role==='asset-fee'?'fee':
+     posting.role.startsWith('transfer-')?'transfer':isCash?'cash':'asset';
+    const unpriced=posting.role==='asset-fee'||posting.role.startsWith('nonmonetary')||
+     posting.amountBookEURExact===FX_UNKNOWN||journal.type==='transfer'&&!isCash&&booking.amountExactEUR==null;
+    const eur=unpriced?null:posting.amountBookEURExact;
+    const currency=isCash?position.currency:eur===null?null:'EUR';
+    const fx=currency==='EUR'?{eurPerUnit:'1',day,source}:null;
+    legs.push({
+     role,account:position.accountId,asset:'asset:'+encodeURIComponent(assetKey(position)),
+     deltaUnits:isCash?'0':posting.quantityDeltaExact,
+     amount:isCash?posting.quantityDeltaExact:eur,currency,fx,eur,
+    });
+   }
+  }
+  if(kind==='Trade')terms.net=legs.find(leg=>leg.role==='cash')?.amount??null;
+  const currencies=new Set(legs.map(leg=>leg.currency).filter(Boolean));
+  const currency=currencies.size===1?[...currencies][0]:null;
+  events.push({
+   v:1,eventId:group.id,kind,subtype:principal.type,
+   scope:digest([source,[...new Set(legs.map(leg=>leg.account))].sort()]),
+   day,time:original.values?.Timestamp?timestamp(original.values.Timestamp):null,valueDay:null,
+   base:'EUR',currency,fx:currency==='EUR'?{eurPerUnit:'1',day,source}:null,legs,
+   evidence:original.rows?original.rows.map(row=>row.identity).sort():[group.id],terms,
+  });
+ }
+ return events;
+}
+
 export function previewSharedImport(model,sources,choices,{at=new Date().toISOString()}={}){
  if(!canReviewSharedImport(sources.files))throw Error('Diese Auswahl steht zur Formatanalyse bereit. Der bestehende Buchungsabgleich benötigt unterstützte Originalformate innerhalb seines Prüfumfangs.');
  const baseline=JSON.stringify(model),sourceKey=sharedSourceKey(sources),choiceKey=digest(choices),reports=[];
- let events=[];
+ const events=[];
  let draft=structuredClone(model);
  const bitcoin=sources.files.some(f=>['bittr','ledger'].includes(f.kind));
  if(bitcoin){
   const c=choices.bitcoin;if(!c?.confirmed)throw Error('Bittr / Ledger: Wallet, Finanzierung und offene Bereiche prüfen.');
   const p=previewUnifiedBitcoin(draft,sources.bitcoin,c.positionId);
   draft=confirmUnifiedBitcoin(draft,sources.bitcoin,c.positionId,{...c,baseline:p.baseline,at});
+  events.push(...projectBitcoinPurchases(draft,p.groups));
   reports.push({provider:'Bittr / Ledger Live',ready:p.newCount,duplicates:p.groups.filter(g=>g.status==='existing').length,excluded:p.excluded,details:p.groups.map(g=>({id:g.id,status:g.status,text:g.netBTC+' BTC · '+g.fiatEUR+' EUR · Netzwerkabzug '+g.receipts.map(r=>r.miningFeeBTC).join(' + ')+' BTC bereits enthalten'})),note:p.unknownIncoming+' weitere Eingänge mit unbekannten Kosten. BTC-Bestand unverändert. Fehlende Wallets und Staking bleiben unbekannt.'});
  }
  if(sources.kraken.length){
@@ -460,6 +558,7 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
   const p=previewKrakenImport(draft,sources.kraken,c.assignments,c);
   if(p.issues.length)throw Error('Kraken: '+p.issues.map(i=>i.message).join(' '));
   draft=confirmKrakenImport(draft,sources.kraken,c.assignments,{...c,baseline:p.baseline});
+  events.push(...projectProviderEvents(draft,KRAKEN_SOURCE,p));
   reports.push({provider:'Kraken',ready:p.ready,duplicates:p.duplicates,excluded:p.excluded,details:p.groups.map(g=>({id:g.id,status:g.status,text:g.message||g.actions?.map(a=>a.type+' · '+(a.quantityExact??a.quantity??'')+' · '+(a.notes||'')).join('; ')||'Bereits vorhanden'})),note:'Interne Transfers brauchen passende Gegenbelege. Gebühren und Hauptbetrag bleiben getrennt; keine automatische externe Finanzierung.'});
  }
  if(sources.bitpanda.length){
@@ -467,13 +566,16 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
   const p=previewBitpandaImport(draft,sources.bitpanda,c.assignments,c);
   if(p.issues.length)throw Error('Bitpanda: '+p.issues.map(i=>i.message).join(' '));
   draft=confirmBitpandaImport(draft,sources.bitpanda,c.assignments,{...c,baseline:p.baseline});
+  events.push(...projectProviderEvents(draft,BITPANDA_SOURCE,p));
   reports.push({provider:'Bitpanda',ready:p.ready,duplicates:p.duplicates,excluded:p.excluded,details:p.groups.map(g=>({id:g.id,status:g.status,text:g.message||g.actions?.map(a=>a.type+' · '+(a.quantityExact??a.quantity??'')+' · '+(a.notes||'')).join('; ')||'Bereits vorhanden'})),note:'Endbestände und Gebührenmodus geprüft. Ungeklärte Transfers und Staking bleiben offen.'});
  }
  if(sources.flatex.length){
   const c=choices.flatex;if(!c?.confirmed||!['append','backfill','net','net-backfill','net-augment','net-reconcile','net-funding'].includes(c.options?.mode))throw Error('Flatex: Zuordnung und Importmodus prüfen.');
-  const inspection=(c.options.mode==='net-funding'?inspectFlatexFundingGroups:inspectFlatexNetPairs)(sources.flatex.map(f=>f.document)),funded=c.options.mode==='net-funding'?inspection.fundingGroups.filter(f=>c.options.selectedIds?.includes(f.settlement.id)).length:0,excluded=c.options.mode.startsWith('net')?Math.max(0,inspection.reviewCount-funded)+inspection.pairs.filter(p=>!c.options.selectedIds?.includes(p.id)).length:0;
+  const supplied=sources.flatex.map(f=>f.document);
+  const documents=c.options.mode==='net-augment'?withRetainedFlatexDepot(draft,supplied):supplied;
+  const inspection=(c.options.mode==='net-funding'?inspectFlatexFundingGroups:inspectFlatexNetPairs)(documents),funded=c.options.mode==='net-funding'?inspection.fundingGroups.filter(f=>c.options.selectedIds?.includes(f.settlement.id)).length:0,excluded=c.options.mode.startsWith('net')?Math.max(0,inspection.reviewCount-funded)+inspection.pairs.filter(p=>!c.options.selectedIds?.includes(p.id)).length:0;
   if(excluded&&!c.partialConfirmed)throw Error('Flatex: ungeklärte und nicht ausgewählte Restgruppen ausdrücklich offen lassen.');
-  const p=prepareNativeFlatexPreview(draft,sources.flatex.map(f=>f.document),c.assignments,c.options);
+  const p=prepareNativeFlatexPreview(draft,documents,c.assignments,c.options);
   if(!p.eligible)throw Error('Flatex: '+p.reason);
   if(p.preview.ready||p.preview.evidenceUpdates)importCSV(draft,p.preview);
   const depotOrders=[];
@@ -487,7 +589,7 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
     depotOrders.push({source:sourcesByRow.get(key),unitPrice,valueDay:datesByRow.get(key)});
    }
   }
-  events=projectFlatexGroupedEvents(draft,c.options.selectedIds??[],depotOrders);
+  events.push(...projectFlatexGroupedEvents(draft,c.options.selectedIds??[],depotOrders));
   reports.push({provider:'Flatex AT',ready:p.preview.ready,duplicates:p.preview.duplicates,excluded,details:p.preview.rows.map(r=>({id:String(r.line),status:r.status,text:r.row?.netFunding?(r.row.netFundingMember==='funding'?'Externer Kapitalzufluss +'+r.row.netFunding.cashExact+' EUR · Buchtag '+r.row.netFunding.date+' · Valuta '+r.row.netFunding.valueDate+' · Girokonto außerhalb · kein Gewinn':'Interner Kauf · Brutto '+r.row.netFunding.settlement.grossExact+' EUR · Cashbelastung '+r.row.netFunding.settlement.cashExact+' EUR · Buchtag '+r.row.netFunding.settlement.date+' · Valuta '+r.row.netFunding.settlement.valueDate+' · Differenz '+r.row.netFunding.settlement.differenceExact+' EUR ungeklärt'):[2,3].includes(r.row?.netSettlement?.version)?(r.row.netMember==='cash'?'Gemeinsamer Cashbeleg · '+r.row.netSettlement.cashExact+' EUR · Gruppendifferenz '+r.row.netSettlement.differenceExact+' EUR ungeklärt':r.row.netMember?.startsWith('fill-')?'Ausführung '+(Number(r.row.netMember.slice(-1))+1)+' · '+r.row.quantityExact+' Stück · Kurs '+r.row.unitPriceExact+' EUR · Brutto '+r.row.grossExact+' EUR · kein Einzelcash oder Kostenansatz':'Vollständige '+r.row.netSettlement.version+':1-Gruppe bereits vorhanden'):r.row?.netSettlement?['Order '+r.row.netSettlement.orderReference,'Brutto '+r.row.netSettlement.grossExact+' EUR','Nettocash '+r.row.netSettlement.cashExact+' EUR','ungeklärte Differenz '+r.row.netSettlement.differenceExact+' EUR'].join(' · '):r.row?.notes||r.message||'Geprüfte Quellzeile'})),note:'Nettocash, Brutto und ungeklärte Differenz getrennt. Gebühren, Steuern und Kosten bleiben unbekannt.'});
  }
  if(!reports.length)throw Error('Keine unterstützte Quelle ausgewählt.');
@@ -495,6 +597,7 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
  safeImport(JSON.parse(backup(draft,{includeHistory:true})));
  if(JSON.stringify(model)!==baseline)throw Error('Vorschau hat den Ausgangsstand verändert.');
  const impacts=draft.positions.flatMap(p=>{const old=model.positions.find(o=>o.id===p.id);if(!old)return [];const before=String(old.quantityExact??old.quantity),after=String(p.quantityExact??p.quantity);return before===after?[]:[{id:p.id,name:p.name,symbol:p.symbol||p.currency,before,after,delta:exact(units(after)-units(before))}];});
+ events.sort((a,b)=>a.day.localeCompare(b.day)||a.eventId.localeCompare(b.eventId));
  return {baseline,sourceKey,choiceKey,at,reports,impacts,events,simulated:draft,draftKey:digest(draft),changed:JSON.stringify(draft)!==baseline};
 }
 export function confirmSharedImport(model,sources,choices,plan,{confirmed=false,backupConfirmed=false}={}){

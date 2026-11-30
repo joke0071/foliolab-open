@@ -1,6 +1,6 @@
 /** Bounded EUR Depot12/Konto10 groups over the existing CSV/journal core. */
 import {parseFlatexNativeCSV,FLATEX_NATIVE_COLUMNS,FLATEX_DEPOT13_COLUMNS,FLATEX_ACCOUNT8_COLUMNS,bindNativeFlatexSourceContext} from './flatex-native.js';
-import {inspectNativeFlatexSourceIdentities,sourceDigest,sourceUnmodified,bookingOwnership,importSourceKey,validateImportSource} from './import-identity.js';
+import {inspectNativeFlatexSourceIdentities,sourceDigest,sourceUnmodified,bookingOwnership,importSourceKey,readRetainedFlatexDepot,validateImportSource} from './import-identity.js';
 import {inspectNativeFlatexOrderLinks} from './flatex-settlements.js';
 import {auditNativeFlatexSettlementAmounts} from './flatex-settlement-audit.js';
 import {reviewNativeFlatexBindings} from './flatex-native-ui.js';
@@ -97,7 +97,8 @@ function validateOriginalTrade(b,j,s){
  validateImportSource(b.importSource,b.accountId);validateJournalEntry(j);
  if(b.importSource.sourceId!==s.depot.sourceId||b.importSource.externalId!==s.depot.externalId||!sourceUnmodified({journalEntries:[j]},b))fail();
  const row=JSON.parse(b.importSource.sourcePayload);
- keys(row,'type date positionId quantity unitPrice feeEUR taxEUR fxRate cashPositionId notes externalId sourceEvidence');
+ keys(row,'type date positionId quantity unitPrice feeEUR taxEUR fxRate cashPositionId notes externalId sourceEvidence'+
+  (row.nativeDepotFields===undefined?'':' nativeDepotFields'));
  if(row.type!==b.type||row.date!==b.date||row.positionId!==b.positionId||row.cashPositionId||row.notes!==b.notes||row.externalId!==s.depot.externalId||row.feeEUR!==null||row.taxEUR!==null||units(row.quantity)!==units(s.quantityExact)||units(row.unitPrice)!==units(s.unitPriceExact)||units(row.fxRate)!==units('1')||!equal(row.sourceEvidence,{version:1,payloadDigest:s.depot.payloadDigest}))fail();
  if(j.postings.length!==2)fail();
  const [asset,clearing]=j.postings,sign=s.type==='buy'?1n:-1n;
@@ -131,7 +132,8 @@ function validateNetAugmentation(b,j){
  const a=b.netAugmentation;keys(a,'version booking journal');if(a.version!==1)fail();
  const cash=j.postings.find(p=>p.role==='cash');if(!cash?.positionId||!cash.accountId)fail();
  const expected=completeAugmentation(a.booking,a.journal,b.netSettlement,{id:cash.positionId,accountId:cash.accountId});
- if(!equal(expected.booking,b)||!equal(expected.journal,j))fail();
+ const normalized=booking=>({...booking,importSource:validateImportSource(booking.importSource,booking.accountId)});
+ if(!equal(normalized(expected.booking),normalized(b))||!equal(expected.journal,j))fail();
 }
 /** Explicit complete native trade batch: existing share effects and originals
  * are immutable. Only verified net cash and its unresolved counterpart change. */
@@ -179,8 +181,28 @@ function augmentModel(model,proofs,bindings,openingDate){
  for(const [id,balance]of cashBalances){const p=draft.positions.find(p=>p.id===id);p.quantityExact=exact(balance);p.quantity=Number(p.quantityExact);draft.openingPositions.find(o=>o.positionId===id).asOf=openingDate;}
  draft.version=Math.max(draft.version,5);validateFlatexNetSettlements(draft);if(!ledgerQuantityAudit(draft).ok)fail();return draft;
 }
+export function withRetainedFlatexDepot(model,documents){
+ if(!documents.length||documents.some(document=>document.type!=='account')||documents.length>=20)return documents;
+ const orders=new Set(documents.flatMap(document=>document.rows.filter(row=>row.order).map(row=>row.order.reference)));
+ if(!orders.size)return documents;
+ const candidates=[];
+ const journalIndex=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
+ for(const booking of model.bookings){
+  const source=booking.importSource;
+  if(booking.netSettlement||!source?.sourceId.startsWith('flatex-native-v1:depot:'))continue;
+  const payload=JSON.parse(source.sourcePayload);
+  if(payload.nativeDepotFields===undefined)continue;
+  if(!sourceUnmodified({journalEntries:[journalIndex.get(booking.journalEntryId)]},booking))continue;
+  const [row]=readRetainedFlatexDepot(source,payload).rows;
+  if(row.order&&orders.has(row.order.reference))candidates.push(row.fields);
+ }
+ if(!candidates.length||candidates.length+documents.reduce((sum,doc)=>sum+doc.rows.length,0)>5000)return documents;
+ const header=FLATEX_NATIVE_COLUMNS.depot.map(column=>quote(column.header)).join(';');
+ const depot=parseFlatexNativeCSV([header,...candidates.map(fields=>fields.map(quote).join(';'))].join('\n'));
+ return [...documents,depot];
+}
 export function prepareFlatexNetAugmentationPreview(model,documents,assignments,{selectedIds=[],openingDate='',openingConfirmed=false,stale=false}={}){
- const inspection=inspectFlatexNetPairs(documents),prepared={...inspection,issues:[]};
+ const inspection=inspectFlatexNetPairs(withRetainedFlatexDepot(model,documents)),prepared={...inspection,issues:[]};
  const blocked=reason=>({kind:'flatex-native-trade-preview',eligible:false,ready:false,writeEnabled:false,reason,preview:null,prepared});
  try{
   if(stale||!openingConfirmed||!Array.isArray(selectedIds)||!selectedIds.length||selectedIds.length>2500||new Set(selectedIds).size!==selectedIds.length)throw Error('Bestehende native Stückbuchungen vollständig auswählen und den belegten Cashanfang vor dem Stapel bestätigen.');

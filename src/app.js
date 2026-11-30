@@ -1,3 +1,4 @@
+import {withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {previewBookingCSV,writeBookingCSV} from './booking-csv.js';
 import {createMarketHeader} from './market-header.js';
 import {overviewChartView,historyCardSamples,historyPeriodSummary,filteredBookingNet} from './tab-summaries.js';
@@ -1120,7 +1121,9 @@ function bookingMonthLabel(row){
  return /^\d{4}-(0[1-9]|1[0-2])$/.test(month)?bookingMonthFormat.format(new Date(month+'-01T00:00:00Z')):'Ohne Datum';
 }
 function renderBookings(){
- $('exportBookingCSV').hidden=!model.bookings.length&&!model.journalEntries.length;
+ const hasExportableBookings=model.bookings.length||model.journalEntries.length||
+  model.flatexNetRemovals?.length||model.csvSourceState?.links.length;
+ $('exportBookingCSV').hidden=!hasExportableBookings;
  const result=portfolioStore.csvImport;
  const undoAvailable=canUndoCSV(model,csvReceipt)&&(!csvReceipt.attempt||csvReceipt.attempt===result?.id);
  $('bookingImportResult').textContent=result?.state==='committed'?result.count+(result.count===1?' Buchung importiert':' Buchungen importiert')+
@@ -2699,7 +2702,9 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
      if(category&&document.type!==category)throw Error((category==='depot'?'Depotumsätze':'Kontoumsätze')+': falsche Dateikategorie.');
      return {name,document};
     });
-    const nativeDocuments=documents.map(f=>f.document),links=inspectNativeFlatexOrderLinks(nativeDocuments),identities=inspectNativeFlatexSourceIdentities(nativeDocuments),amounts=auditNativeFlatexSettlementAmounts(nativeDocuments);
+    const nativeDocuments=withRetainedFlatexDepot(model,documents.map(f=>f.document));
+    if(nativeDocuments.length>documents.length)documents.push({name:'Gespeicherte Depotbelege',document:nativeDocuments.at(-1)});
+    const links=inspectNativeFlatexOrderLinks(nativeDocuments),identities=inspectNativeFlatexSourceIdentities(nativeDocuments),amounts=auditNativeFlatexSettlementAmounts(nativeDocuments);
     let stale=Boolean(loadFailure)||otherTabChangedPortfolio;try{await portfolioStore.assertCurrent();}catch{stale=true;}
     if(generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
     flatexNativeLinks=links;flatexNativeAmounts=amounts;flatexSourceIdentities=identities;flatexBindingStale=stale;flatexNativeDocuments=documents;

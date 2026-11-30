@@ -2677,6 +2677,8 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #bookingIncomeDetails>.performance-details-body{padding-inline:0;border-block-start:0}
 #bookingTransferAction{justify-self:start}
 #bookingListHead{margin:0}
+#exportBookingCSV[hidden]{display:none}
+#exportBookingCSV{min-height:44px;margin-block-end:10px}
 #bookingsPage .booking-filter-tools{gap:12px;margin-block:0 18px}
 #bookingsPage .booking-filter-tools .field{gap:4px}
 #bookingsPage .booking-filter-tools .field>span{margin:0}
@@ -3071,7 +3073,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  padding:4px clamp(6px,1.5vw,12px);border:0;border-radius:999px;box-shadow:none;
  color:#68401e;background:transparent;font-size:.8125rem;line-height:1.15
 }
-#exportBookingCSV[hidden], #mobileContext .booking-header-actions #exportBookingCSV[hidden]{display:none}
 #mobileContext .booking-header-actions .primary{
  color:#fff;background:linear-gradient(108deg,#a65410,#af4e30)
 }

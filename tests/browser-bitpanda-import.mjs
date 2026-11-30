@@ -48,7 +48,7 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
    await page.locator('[data-bitpanda-binding="'+stream+'"]').selectOption(id);
    await page.locator('[data-bitpanda-closing="'+stream+'"]').fill(options.expectedClosing[id]);
   }
-  for(const [id,mode]of Object.entries(options.feeModes))await page.locator('[data-bitpanda-fee="'+id+'"]').selectOption(mode);
+  assert.equal(await page.locator('[data-bitpanda-fee]').inputValue(),'');
   await page.locator('[data-bitpanda="net"]').check();
   await page.locator('[data-bitpanda="opening"]').check();await page.locator('[data-bitpanda="simulate"]').click();
   await page.locator('[data-bitpanda="status"]').filter({hasText:'2 neue Vorgänge'}).waitFor();assert.equal(await page.locator('[data-bitpanda="approve"]').isDisabled(),false);

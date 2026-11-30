@@ -203,7 +203,20 @@ test('AP04 native CSV preserves five-provider bookings, source evidence and exac
  assert.equal(writeBookingCSV(fresh),text);
  assert.equal(previewBookingCSV(fresh,document).draft,null);
  assert.equal(previewBookingCSV(model,document).draft,null);
- assert.equal(previewSharedImport(fresh,sources,f.choices).changed,false);
+ const repeated=previewSharedImport(fresh,sources,f.choices);
+ assert.equal(repeated.changed,false);
+ assert.deepEqual(repeated.events,plan.events);
+ const kraken=plan.events.find(event=>event.legs.some(leg=>leg.account==='ap2'));
+ assert.deepEqual(kraken.legs.find(leg=>leg.role==='fee'),{
+  role:'fee',account:'ap2',asset:'asset:crypto%3Acg%3Abitcoin',deltaUnits:'-0.00000017',
+  amount:null,currency:null,fx:null,eur:null,
+ });
+ assert.equal(kraken.terms.net,'-100');
+ const bitpanda=plan.events.find(event=>event.legs.some(leg=>leg.account==='abp1'));
+ assert.equal(bitpanda.terms.net,'-101');
+ const wallet=plan.events.find(event=>event.legs.some(leg=>leg.account==='own'));
+ assert.equal(wallet.legs[0].deltaUnits,null);
+ assert.equal(wallet.terms.net,'-1000');
  const damaged=structuredClone(document);
  damaged.rows.pop();
  assert.throws(()=>readBookingCSV(damaged),/unvollständig/);
@@ -227,11 +240,16 @@ test('AP04 Flatex depot-first, paired files and reverse input resolve the same e
    [provisional]=depot.events;
    assert.deepEqual(provisional.legs.map(leg=>[leg.role,leg.deltaUnits]),[['asset','2']]);
    assert.equal(provisional.terms.net,null);
-   model=safeImport(JSON.parse(backup(depot.simulated)));
+   model=depot.simulated;
    assert.equal(model.positions.find(p=>p.id==='cash').quantityExact,'100');
+   const forged=structuredClone(model),source=forged.bookings[0].importSource,payload=JSON.parse(source.sourcePayload);
+   payload.nativeDepotFields[5]='3';
+   source.sourcePayload=JSON.stringify(payload);
+   assert.throws(()=>safeImport(forged),/Depotbeleg widerspricht/);
   }
   if(mode==='reverse')documents.reverse();
-  const plan=prepareNativeFlatexPreview(model,documents,assignments,{...options,mode:mode==='depot-first'?'net-augment':'net'});
+  const selection=mode==='depot-first'?[documents[1]]:documents;
+  const plan=prepareNativeFlatexPreview(model,selection,assignments,{...options,mode:mode==='depot-first'?'net-augment':'net'});
   assert.equal(plan.eligible,true,plan.reason);
   importCSV(model,plan.preview);
   const events=projectFlatexGroupedEvents(model,options.selectedIds);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {parseCSV} from '../src/csv-import.js';
 import {parseLedgerLiveCSV,looksLikeLedgerLiveCSV,previewLedgerLive,LEDGER_LIVE_HEADERS} from '../src/ledger-live.js';
 import {ledgerLiveMarkup} from '../src/ledger-live-ui.js';
+import {historyEventId} from '../src/wallet-history-core.js';
 import {ledgerCSV,nativeHeader,owner,txid,at,ledgerModel as model,ledgerEvidence as addEvidence} from './ledger-live-fixture.mjs';
 function freeze(v){if(v&&typeof v==='object'){Object.values(v).forEach(freeze);Object.freeze(v);}return v;}
 test('Native twelve-column dialect reuses parser, UTF8 BOM, quoted commas and exact decimals',()=>{const d=parseLedgerLiveCSV('\uFEFF'+ledgerCSV([{'Account Name':'Synthetic, wallet','Operation Amount':'0.000000000000000001','Operation Fees':'0'}]));assert.deepEqual(LEDGER_LIVE_HEADERS,nativeHeader.split(','));assert.equal(looksLikeLedgerLiveCSV(parseCSV(ledgerCSV())),true);assert.equal(d.operations[0].accountName,'Synthetic, wallet');assert.equal(d.operations[0].amountExact,'0.000000000000000001');assert.equal(d.operations[0].feeExact,'0');assert.equal(d.writeEnabled,false);});
@@ -46,4 +47,39 @@ test('AP02 keeps the Ledger Live provenance of a moved header and source amount'
  assert.equal(source.document.operations[0].line,3);
  assert.equal(source.document.operations[0].txid,'00009');
  assert.equal(source.document.operations[0].amountExact,'0.0001');
+});
+
+test('AP04 Ledger Live separates recipient principal, already included fees and sender fees',()=>{
+ const m=addEvidence(model()),history=m.walletHistory.sessions[0];
+ const incoming=history.events[0],inFile=ledgerCSV([{'Operation Fees':'0.0005'}]);
+ const check=text=>{
+  const document=parseLedgerLiveCSV(text);
+  return previewLedgerLive(m,document,{[document.scopes[0].id]:'wallet'}).operations.map(row=>row.movement);
+ };
+ assert.deepEqual(check(inFile),[{walletDelta:'0.0248',principal:'0.0248',ownFee:'0',includedFee:false}]);
+ const event=(changes,kind)=>{
+  const value={...incoming,...changes,locator:{kind,index:'0',subindex:'0'}};
+  delete value.id;
+  return {...value,id:historyEventId(value)};
+ };
+ const tx='c'.repeat(64);
+ const debit=event({txid:tx,type:'internal_transfer',quantityBaseUnits:'-1480000'},'vin');
+ const change=event({txid:tx,type:'internal_transfer',quantityBaseUnits:'470000'},'vout');
+ const fee=event({txid:tx,type:'fee',quantityBaseUnits:'-10000',includedInEventId:debit.id},'fee');
+ history.events.push(debit,change,fee);
+ const csv=(type,amount,fees='')=>({'Operation Type':type,'Operation Amount':amount,'Operation Fees':fees,'Operation Hash':tx});
+ const out=csv('OUT','0.0101','0.0001'),feeRow=csv('FEES','0.0001');
+ const [cash,fees]=check(ledgerCSV([out,feeRow]));
+ assert.deepEqual(cash,{walletDelta:'-0.0101',principal:'0.01',ownFee:'0.0001',includedFee:true});
+ assert.deepEqual(fees,{walletDelta:'0',principal:'0',ownFee:'0',includedFee:true});
+ assert.deepEqual(check(ledgerCSV([feeRow,out])),[fees,cash]);
+ assert.deepEqual(check(ledgerCSV([{...out,Status:'Failed'},feeRow])),[null,null]);
+ assert.deepEqual(check(ledgerCSV([csv('OUT','0.0101','0.011')])),[null]);
+ assert.deepEqual(check(ledgerCSV([csv('OUT','0.0101','0.0002')])),[null]);
+ assert.deepEqual(check(ledgerCSV([csv('OUT','0.010100000000000001','0.0001')])),[null]);
+ assert.deepEqual(check(ledgerCSV([out,{...out,'Operation Date':'2025-01-01T12:00:01.000Z'}])),[null,null]);
+ const separate='d'.repeat(64);
+ history.events.push(event({txid:separate,type:'fee',quantityBaseUnits:'-10000'},'fee'));
+ assert.deepEqual(check(ledgerCSV([{...feeRow,'Operation Hash':separate}])),
+  [{walletDelta:'-0.0001',principal:'0',ownFee:'0.0001',includedFee:false}]);
 });

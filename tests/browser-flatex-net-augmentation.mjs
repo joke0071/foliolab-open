@@ -17,11 +17,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(','))for(
  const read=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
  const disclose=async id=>{if(!await page.locator('#'+id).evaluate(e=>e.open))await page.locator('#'+id+'>summary').click();};
  const sourceTexts=batch?nativeBatchDocuments().map(d=>d.type==='depot'?nativeFlatexCSV('depot',[{5:'2',9:'10'},{1:'03.01.1999',2:'05.01.1999',5:'-1',9:'12',7:'ORDER Verkauf IE00SYNTH001 200',8:'SYN-DEPOT-SELL'}]):nativeFlatexCSV('account',[{6:'-21,75'},{0:'03.01.1999',1:'05.01.1999',6:'11,75',4:'ORDER Verkauf IE00SYNTH001 200',5:'SYN-CASH-SELL'}])):[nativeFlatexCSV('depot',[{5:'2',9:'10'}]),nativeFlatexCSV('account',[{6:'-21,75'}])];
- const open=async()=>{
+ const open=async({accountOnly=false}={})=>{
   await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await page.locator('#csvSource').selectOption('flatex-native');
-  await page.locator('#csvFlatexDepot').setInputFiles({name:'synthetic-depot.csv',mimeType:'text/csv',buffer:Buffer.from(sourceTexts[0])});
+  if(!accountOnly)await page.locator('#csvFlatexDepot').setInputFiles({name:'synthetic-depot.csv',mimeType:'text/csv',buffer:Buffer.from(sourceTexts[0])});
   await page.locator('#csvFlatexAccount').setInputFiles({name:'synthetic-account.csv',mimeType:'text/csv',buffer:Buffer.from(sourceTexts[1])});await page.locator('#flatexNativeBindings').waitFor();await disclose('flatexNativeBindings');
-  for(const [i,account]of [[0,'d'],[1,'c']]){await page.locator('#flatexBindingAccount-'+i).selectOption(account);await page.waitForFunction(i=>!document.getElementById('flatexBindingConfirm-'+i).disabled,i);await page.locator('#flatexBindingConfirm-'+i).check();}
+  for(const [i,account]of (accountOnly?[[0,'c'],[1,'d']]:[[0,'d'],[1,'c']])){await page.locator('#flatexBindingAccount-'+i).selectOption(account);await page.waitForFunction(i=>!document.getElementById('flatexBindingConfirm-'+i).disabled,i);await page.locator('#flatexBindingConfirm-'+i).check();}
   await disclose('flatexNativeSimulation');
  };
  const select=async(mode='net-augment')=>{await page.locator('#flatexSimulationMode').selectOption(mode);for(const checkbox of await page.locator('[data-flatex-net]').all())await checkbox.check();if(mode==='net'||mode==='net-augment'){await page.locator('#flatexNetOpeningDate').fill('1999-01-01');await page.locator('#flatexNetOpeningDate').dispatchEvent('change');await page.locator('#flatexNetOpeningConfirmed').check();}};
@@ -34,7 +34,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(','))for(
   await page.goto(base);await ready();await waitForAppServiceWorker(page);const f=fixture();if(batch)f.documents=nativeBatchDocuments();const native=prepareNativeFlatexPreview(f.model,[f.documents[0]],f.assignments,{mode:'append'});assert.equal(native.eligible,true,native.reason);importCSV(f.model,native.preview);if(batch){f.model.positions.find(p=>p.id==='etf').quantityExact='4';f.model.positions.find(p=>p.id==='etf').quantity=4;const o=f.model.openingPositions.find(o=>o.positionId==='etf');o.quantityExact='3';o.asOf='1999-01-01';}const oldBookings=structuredClone(f.model.bookings),oldJournals=structuredClone(f.model.journalEntries),oldBooking=oldBookings[0],oldJournal=oldJournals[0];
   await page.evaluate(async model=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');model.settings.autoRefresh=false;const s=new PortfolioStorage();await s.initialize();await s.save(model);s.close();},f.model);await page.reload();await ready();const before=await read();
   context.on('request',r=>{if(new URL(r.url()).origin!==new URL(base).origin&&!r.url().startsWith('blob:'))external.push(r.url());});
-  await open();await select();await simulate();
+  await open({accountOnly:true});await select();await simulate();
   await page.locator('#editorForm').evaluate(e=>e.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));await page.locator('#dialogError:not(.hidden)').waitFor();assert.deepEqual(await read(),before);
   await approve();
   for(const width of [320,360,390,412,430,768,1440]){
