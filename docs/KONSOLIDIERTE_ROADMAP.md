@@ -1,6 +1,6 @@
 # FolioLab Open · Konsolidierter Arbeitsplan
 
-**Als Nächstes folgt die Kontrastkorrektur #483. Danach wird AP01 auf dem korrigierten Stand integriert.** Produktentwicklung beginnt auf dem aktuellen `main`. Dieser Plan liegt auf `feature/flh05-import-foundation`.
+**SW422 ist in `main`. Als Nächstes folgen die Release-Abnahme und AP01 als SW423.** Produktentwicklung beginnt auf dem aktuellen `main`. Dieser Plan liegt auf `feature/flh05-import-foundation`.
 
 ## Laufende Integration · Kontofarben und AP01
 
@@ -8,8 +8,8 @@
 | --- | --- |
 | [#480 / SW412](https://github.com/joke0071/foliolab-open/pull/480) | Speicherleiste in „Mehr“ und Marktklimafarben. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46316771089) grün. In `main` als `56e217b5`. [Release-Abnahme](https://github.com/joke0071/foliolab-open/actions/runs/46318566142) einschließlich Cloudflare bestanden. |
 | [#481 / SW420](https://github.com/joke0071/foliolab-open/pull/481) | Ausschließlich unter **Übersicht → Meine Konten und Depots** übernehmen die Positionskarten die Farbe ihres Kontokopfs und Anteilsrings. Flatex ist hellblau, Ledger hellgold. Auf `cbbfbcda` bestanden lokal 1.567 Tests und 150 Browseransichten einschließlich geöffneter Karten, Touch, Tastatur und Kontrast. [Integrations-CI](https://github.com/joke0071/foliolab-open/actions/runs/46318601133) grün. In `main` als `68a43a60`. Die [Release-Abnahme](https://github.com/joke0071/foliolab-open/actions/runs/46324518044/job/141545085798) meldete fehlenden Kontrast der Kursverlaufsbeschriftung im geöffneten Offline-Positionsdetail. |
-| [#482 / SW421](https://github.com/joke0071/foliolab-open/pull/482) | AP01 einschließlich AP02 ist auf `ace12895` lokal geprüft. 1.570 Node-Tests bestanden und die gemeldete CSV ließ sich auch nach Offline-Neustart zuordnen. PR auf `main`. [Integrations-CI](https://github.com/joke0071/foliolab-open/actions/runs/46324546755) grün auf SW420. Nach #483 die Basis und Cacheversion aktualisieren und die Pflicht-CI erneut prüfen. |
-| [#483 / SW422](https://github.com/joke0071/foliolab-open/pull/483) | Kontrastkorrektur nur für die Kursverlaufsbeschriftung auf getönten Positionskarten. Der bisherige Release-Test ist lokal reproduziert und nach der Korrektur mit 22 Axe-Scans grün. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46326370966) läuft auf `4bb8a2db`. |
+| [#482 / SW423](https://github.com/joke0071/foliolab-open/pull/482) | AP01 einschließlich AP02 basiert auf dem korrigierten SW422. Auf dem byteidentischen lokalen Stand bestanden 1.570 Unit-Tests, 22 Axe-Scans und die CSV-Zuordnung nach Offline-Neustart. [Integrations-CI](https://github.com/joke0071/foliolab-open/actions/runs/46328450873) läuft auf `d62b822b`. |
+| [#483 / SW422](https://github.com/joke0071/foliolab-open/pull/483) | Kontrastkorrektur nur für die Kursverlaufsbeschriftung auf getönten Positionskarten. Der bisherige Release-Test ist lokal reproduziert und nach der Korrektur mit 22 Axe-Scans grün. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46326370966) grün. In `main` als `5f707db0`. Die [Release-Abnahme](https://github.com/joke0071/foliolab-open/actions/runs/46328398960) läuft. |
 
 Nach der Live-Abnahme von AP01 folgt **AP03** zur Erkennung der CSV-Textkodierung. Der [Fortsetzungsprompt](FORTSETZUNGSPROMPT.md) enthält die Integrationsreihenfolge und die Abnahme.
 
