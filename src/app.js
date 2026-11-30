@@ -113,6 +113,7 @@ class RestoreReadbackError extends Error{
 }
 let headerStatus=null,lastStorageError='',lastDisplayError='';
 let saving=false,recoveryDownloaded=false,recoveryOriginal=null;
+let legacyBookingUndo=null;
 let incomeYear='',incomeAccount='',incomeLimit=100;
 let reviewKind='all',reviewAccount='',qualityReviewOpen=false,qualityReviewOrigin='positions',qualityReviewLimit=50;
 let qualityReviewInitialIds=new Set();
@@ -127,7 +128,10 @@ const $=id=>document.getElementById(id), esc=escapeHTML;
 const refreshPortfolioProjection=bindPortfolioProjection($('portfolioProjection'),()=>model);
 const transferMatchingUI=createTransferMatchingUI({restoreFocus:restoreBookingTransferFocus,getModel:()=>model,assertCurrent:async()=>{assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();},commit:async draft=>{assertBookingWritable();model=draft;await save();},onCreate:kind=>$(kind==='cash'?'addWizard':'addBooking').click(),canCreate:kind=>!$(kind==='cash'?'addWizard':'addBooking').disabled});
 const bookingHistoryUI=createBookingHistoryUI({getModel:()=>model,getRevision:()=>portfolioStore.revision,commit:draft=>save(draft,{resetFilter:false})});
-const walletHistoryUI=createWalletHistoryUI({getModel:()=>model,commit:draft=>save(draft,{resetFilter:false})});
+const walletHistoryUI=createWalletHistoryUI({getModel:()=>model,commit:draft=>save(draft,{resetFilter:false}),commitBooking:draft=>{
+ const count=draft.bookings.length-model.bookings.length;
+ return saveBookingOperation(draft,count<0?'delete':'import',Math.abs(count));
+}});
 const PAGES=[['dashboard','Übersicht','dashboard'],['history','Verlauf','history'],['positions','Positionen','positions'],['bookings','Buchungen','bookings'],['more','Mehr','more']];
 const PAGE_DESCRIPTIONS={history:'Historische Werte und ihre Datenabdeckung ansehen.',positions:'Anlagen erfassen, Kurse aktualisieren und Wallets ergänzen.',bookings:'Käufe, Verkäufe, Einzahlungen und Rewards erfassen.',more:'Verwalte Konten, Datenquellen und Backups an einem Ort.'};
 const colors=Object.fromEntries(Object.keys(TYPES).map(kind=>[kind,'var(--asset-'+kind+')']));
@@ -181,16 +185,27 @@ function bookingOperationLabel(operation){
  return operation.count?operation.count+(operation.count===1?' Buchung importiert':' Buchungen importiert'):'Importbelege ergänzt';
 }
 function renderBookingUndo(){
- const operation=portfolioStore.bookingUndo;
+ const operation=currentBookingUndo();
  const available=operation&&!loadFailure&&!otherTabChangedPortfolio;
  $('bookingUndo').hidden=!available;
  if(available)$('bookingUndoLabel').textContent=bookingOperationLabel(operation)+' ·';
+}
+function currentBookingUndo(){
+ return portfolioStore.isIndexedDB?portfolioStore.bookingUndo:
+  canUndoCSV(model,legacyBookingUndo?.receipt)?legacyBookingUndo:null;
 }
 async function undoBookingAction(id,event){
  if(saving||directBookingPending||event?.detail&&(event.detail>1||performance.now()<bookingUndoClickAfter))return;
  try{
   assertBookingWritable();
-  const committed=await save(undefined,{resetFilter:false,undoBookingId:id});
+  let committed;
+  if(portfolioStore.isIndexedDB)committed=await save(undefined,{resetFilter:false,undoBookingId:id});
+  else if(currentBookingUndo()?.id===id){
+   const draft=structuredClone(model);
+   undoCSV(draft,legacyBookingUndo.receipt);
+   committed=await save(draft,{resetFilter:false});
+   legacyBookingUndo=null;renderBookingUndo();
+  }
   if(committed)bookingUndoClickAfter=performance.now()+450;
   notify(committed?'Buchungsänderung rückgängig gemacht.':'Diese Rücknahme ist abgelaufen oder bereits verbraucht.',!committed);
   ($('bookingUndo').hidden?$('openCSVImport'):$('undoBookingAction')).focus({preventScroll:true});
@@ -198,7 +213,12 @@ async function undoBookingAction(id,event){
 }
 async function saveBookingOperation(draft,kind,count=1,message,bookingId){
  const operation={id:uid(),kind,count,...(bookingId?{bookingId}:{})};
- await save(draft,{resetFilter:false,bookingOperation:operation,csvImport:null});
+ if(portfolioStore.isIndexedDB)await save(draft,{resetFilter:false,bookingOperation:operation,csvImport:null});
+ else{
+  const before=JSON.stringify(model);
+  await save(draft,{resetFilter:false});
+  legacyBookingUndo={...operation,receipt:csvUndoReceipt(before,model)};
+ }
  bookingChangeReceipt=null;
  renderBookings();
  notify((message||bookingOperationLabel(operation))+' · ');
@@ -2772,7 +2792,8 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
    const mixed=new Set(inputs.map(file=>group(file.kind))).size>1;
    $('csvAnalysisResults').innerHTML=csvIntakeMarkup(inputs);
    showCSVIdentityReview($('csvAnalysisResults'),inputs,()=>model,()=>portfolioStore.revision);
-   const automatic=source==='auto'&&openPicker&&(mixed||inputs.length>1&&inputs.some(file=>file.kind!=='flatex')||
+   const bitcoinPackage=kinds.has('bittr')&&inputs.every(file=>!file.failed&&['bittr','ledger'].includes(file.kind));
+   const automatic=source==='auto'&&openPicker&&!bitcoinPackage&&(mixed||inputs.length>1&&inputs.some(file=>file.kind!=='flatex')||
     kinds.has('foliolab')||inputs.some(file=>file.failed||file.findings?.some(f=>/Betragswährung/.test(f.message))));
    if(automatic){
     const plan=planBookingFileSelection(model,inputs);
@@ -3485,7 +3506,7 @@ function initEvents(){
  }catch(error){notify(error.message,true);}};
  $('bookingManagementTools').addEventListener('click',handleBookingManagement);
  $('bookingListHead').addEventListener('click',handleBookingManagement);
- $('undoBookingAction').addEventListener('click',event=>void undoBookingAction(portfolioStore.bookingUndo?.id,event));
+ $('undoBookingAction').addEventListener('click',event=>void undoBookingAction(currentBookingUndo()?.id,event));
 
  $('positionSelectionTools').addEventListener('change',event=>{
   if(event.target.id!=='positionSelectFiltered'||!positionSelecting)return;

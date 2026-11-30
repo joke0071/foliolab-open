@@ -140,6 +140,20 @@ try{
  console.log('Manuelle Einzahlung: Entfernen und Rückgängig je 1 Tipp. Bearbeiten und Speichern je 1 Tipp, 100 → 10 EUR, Cash/Geldfluss −90 EUR.');
 
  const imported=corrected.m.bookings.find(b=>b.importSource?.externalId==='old-0');
+ await rowAction(page,imported.id,'edit-direct').tap();
+ await page.locator('[name=quantity]').fill('11');
+ await save(page);await closed(page);
+ const importedEdit=await read(page);
+ expectCash(importedEdit,176,16);
+ assert.equal(importedEdit.m.bookings.find(b=>b.id===imported.id).importSource.ownership,'manual');
+ await picker(page,followup);
+ await page.getByText('Manuell geänderte Buchung bleibt geschützt.',{exact:false}).first().waitFor();
+ assert.equal(await page.locator('#saveDialog').isDisabled(),true);
+ assert.deepEqual(await read(page),importedEdit);
+ page.once('dialog',dialog=>dialog.accept());await page.locator('#cancelDialog').click();await closed(page);
+ await page.locator('#undoBookingAction').tap();
+ await page.getByText('Buchungsänderung rückgängig gemacht.',{exact:true}).first().waitFor();
+ assert.deepEqual((await read(page)).m,corrected.m);
  await rowAction(page,imported.id,'remove-direct').tap();
  await page.locator('#bookingUndo').getByText(/Buchung gelöscht/).waitFor();
  const singleRemoved=await read(page);
