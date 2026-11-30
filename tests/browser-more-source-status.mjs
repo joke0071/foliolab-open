@@ -96,8 +96,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     getComputedStyle(el).borderRadius,getComputedStyle(el,'::before').backgroundColor
    ]),['999px','rgba(255, 255, 255, 0.65)']);
    assert.deepEqual(await page.locator('#systemBackupStrip').evaluate(el=>[
-    getComputedStyle(el).borderRadius,getComputedStyle(el).backgroundColor
-   ]),['14px','rgba(255, 255, 255, 0.55)']);
+    getComputedStyle(el).borderRadius,getComputedStyle(el).backgroundColor,getComputedStyle(el).boxShadow
+   ]),['0px','rgba(0, 0, 0, 0)','none']);
    for(const value of ['135deg','rgb(227, 236, 250)','rgb(238, 243, 252)','rgb(248, 250, 253)']){
     assert.ok((await layout()).gradient.includes(value));
    }
@@ -115,21 +115,17 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const states=await stationStates();
    const expected=states.map((state,i)=>{
     const glyphs=i===1?[state==='open'?'shield-alert':'shield']:[i===0?'database':'cloud'];
-    const [background,opacity,weight]={
-     ok:['rgba(16, 185, 129, 0.16)','1','600'],
-     open:['rgba(245, 158, 11, 0.16)','1','600'],
-     idle:['rgba(15, 23, 42, 0.05)','0.6','400']
-    }[state];
-    return {glyphs,background,opacity,weight};
+    return {glyphs,background:'rgba(0, 0, 0, 0)',opacity:state==='idle'?'0.6':'1',weight:state==='idle'?'400':'600'};
    });
    assert.deepEqual(storage.map(({glyphs,background,opacity,weight})=>({glyphs,background,opacity,weight})),expected);
-   assert.deepEqual(storage.map(item=>item.badge),Array(3).fill([26,26,'8px']));
-   const connectors=await page.locator('.system-storage-connector').evaluateAll(nodes=>nodes.map(node=>({
-    width:node.getBoundingClientRect().width,color:getComputedStyle(node).backgroundColor
-   })));
-   assert.ok(connectors.every(connector=>connector.width>0));
-   assert.deepEqual(connectors.map(connector=>connector.color),[0,1].map(i=>
-    states[i]==='ok'&&states[i+1]==='ok'?'rgba(0, 116, 82, 0.45)':'rgba(80, 101, 126, 0.25)'));
+   assert.deepEqual(storage.map(item=>item.badge),Array(3).fill([26,26,'0px']));
+   const connectors=await page.locator('.system-storage-connector').evaluateAll(nodes=>nodes.map(node=>{
+    const {width,height}=node.getBoundingClientRect(),style=getComputedStyle(node);
+    return {width,height,color:style.backgroundColor,line:style.getPropertyValue('--line').trim()};
+   }));
+   assert.equal(connectors.length,2);
+   assert.ok(connectors.every(connector=>connector.width>0&&connector.height===1));
+   assert.deepEqual(connectors.map(connector=>[connector.color,connector.line]),Array(2).fill(['rgb(220, 224, 232)','#dce0e8']));
    assert.ok(await page.locator('#headDriveStorage [data-summary-icon=cloud] svg').evaluate(svg=>{
     const {x,y,width,height}=svg.querySelector('path').getBBox();
     const view=svg.viewBox.baseVal;

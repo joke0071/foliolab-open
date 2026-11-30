@@ -187,7 +187,7 @@ const positionActions=$('addWizard').parentElement;
 const positionActionsHome=positionActions.parentElement;
 function placeListSummary(){
  if(page!=='positions'&&positionActions.parentElement!==positionActionsHome)positionActionsHome.append(positionActions);
- if(page!=='bookings'&&bookingActions.parentElement!==bookingActionsHome)bookingActionsHome.append(bookingActions);
+ if(page!=='bookings'&&bookingActions.parentElement.matches('.booking-header-actions'))bookingActionsHome.append(bookingActions);
 
 }
 function mobileMenuPinned(){
@@ -487,7 +487,8 @@ function renderBookingHead(rows,emptyJournal,incomeRecords){
   summary=context.firstElementChild;
  }
  const actions=summary.querySelector('.booking-header-actions');
- if(bookingActions.parentElement!==actions)actions.append(bookingActions);
+ actions.hidden=emptyJournal;
+ if(!emptyJournal&&bookingActions.parentElement!==actions)actions.append(bookingActions);
  const count=countLabel(rows.length,'Buchung','Buchungen');
  const period=bookingMonth?bookingHeaderMonth.format(new Date(bookingMonth+'-01T12:00:00Z')):'Alle';
  summary.querySelector('.booking-scope').textContent=emptyJournal?count:count+' · '+period;
@@ -896,13 +897,16 @@ function renderHistory(){
   '<li>'+svg('history',18)+'<div><strong>Tagesverlauf &amp; Stichtage</strong><span>Automatische Bewertung aus historischen Kursen, Käufen und Bewertungen.</span></div></li>'+
   '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Rendite (IZF &amp; TTWROR)</strong><span>Geldgewichtete und zeitgewichtete Rendite für den gewählten Zeitraum.</span></div></li>'+
   '<li>'+svg('more',18)+'<div><strong>Simulation</strong><span>Sparplan- und Markt-Szenarien auf Basis deines aktuellen Portfolios.</span></div></li></ul>'+
-  '<div class="toolbar-buttons"><button type="button" class="btn primary" data-action="start-wizard">+ Anlage</button><button type="button" class="btn tonal" data-action="start-csv-import">CSV importieren</button></div></article>';
+  '<div class="toolbar-buttons"><button type="button" class="btn tonal" data-action="start-csv-import">CSV importieren</button></div></article>';
  const historyIncomplete='<div class="history-empty-content"><p>Für den Verlauf fehlen historische Kurse oder Bestände.</p><button type="button" class="btn outline" data-action="history-positions">Positionen und Historie prüfen</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>';
  $('historyChart').innerHTML=emptyHistory?(model.positions.length?historyIncomplete:historyStart):relative?drawRelativeHistory(gain,historyChartStyle,wealth.basis==='observed'&&!modelHistorySelected):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
  comparisonToggle.closest('.history-capital-comparison').hidden=!$('historyChart').querySelector('.chart-plot')||relative||!reference;
  attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
 function renderPositions(){
- positionActionsHome.hidden=!model.positions.length;
+ const emptyPositions=!model.positions.length,addAsset=$('addWizard');
+ positionActionsHome.hidden=emptyPositions;
+ addAsset.classList.toggle('responsive-action',!emptyPositions);
+ if(!emptyPositions&&addAsset.parentElement!==positionActions)positionActions.prepend(addAsset);
  renderMarketSupply();
  $('positionArchiveFilter').value=positionArchiveView;
  $('positionArchiveHint').textContent=model.positions.some(p=>p.archived)?'Archivierte Positionen behalten weiterhin ihre bisherigen Bewertungsregeln in Vermögen, Konten und Verlauf.':'';
@@ -1006,13 +1010,15 @@ function renderPositions(){
  });
  const grouped=$('positionSort').value==='kind';
  const positionRows=grouped?groupedList(visible.slice(0,positionLimit),p=>TYPES[p.kind]||'Sonstiges',(_,i)=>list[i]):'<div class="list-frame">'+list.join('')+'</div>';
- if(!model.positions.length){
+ if(emptyPositions){
+  if($('positionList').contains(addAsset))return;
   $('positionList').innerHTML='<article class="portfolio-start-card" aria-labelledby="positionStartTitle"><h2 id="positionStartTitle">Mit Positionen starten</h2>'+
    '<p>Erfasse deine erste Anlage, um dein Vermögen im Überblick zu sehen.</p><ul>'+
    '<li>'+svg('asset-etf',18)+'<div><strong>ETFs und Aktien</strong><span>Trage deine Wertpapiere mit Stückzahl und Kurs ein.</span></div></li>'+
    '<li>'+svg('wallet',18)+'<div><strong>Krypto-Wallets</strong><span>Verbinde eine unterstützte Wallet über ihre öffentliche Adresse.</span></div></li>'+
    '<li>'+svg('bank',18)+'<div><strong>Guthaben</strong><span>Erfasse den Kontostand deines Giro-, Tagesgeld- oder Festgeldkontos.</span></div></li></ul>'+
-   '<p class="booking-csv-note"><button type="button" class="btn tonal" data-action="start-import">Backup importieren</button></p></article>';
+   '<div class="toolbar-buttons action-group"></div></article>';
+  $('positionList').querySelector('.toolbar-buttons').append(addAsset);
   return;
  }
  $('positionList').innerHTML=visible.length?positionRows+
@@ -1153,7 +1159,7 @@ function renderBookings(){
  $('bookingImportResult').hidden=!result;
  $('undoCSVImport').classList.toggle('hidden',!undoAvailable);
  $('bookingUndoActions').hidden=!undoAvailable&&!result;
- const historyRows=bookingHistoryRows(model);
+ const historyRows=bookingHistoryRows(model),emptyJournal=!historyRows.length;
  const transferChoices=transferDialogChoices(model),hasMatched=model.bookings.some(b=>b.transferMatch);
  $('bookingTransferHint').textContent=loadFailure?'Gespeicherte Daten sind nicht lesbar. Zuerst unter Mehr die Wiederherstellung prüfen.':otherTabChangedPortfolio?'Der Datenstand wurde in einem anderen Tab geändert. Vor dem Abgleich neu laden.':!historyRows.length?'Erfasse oder importiere zuerst eine Buchung.':!transferChoices.hasOwnCash?'Noch keine Guthabenposition auf einem eigenen Geldkonto vorhanden. Wallet- und Wertpapiertransfers werden hier nicht zugeordnet.':!transferChoices.outgoing.length?'Keine offenen Geldkonto-Auszahlungen. '+(hasMatched?'Vorhandene Zuordnungen bleiben in der Prüfung zugänglich.':'Erfasse oder importiere passende Geldbewegungen vor dem Abgleich.'):'Vorhandene Geldkonto-Auszahlungen mit belegten Eingängen abgleichen. Wallet- und Wertpapiertransfers bleiben getrennt.';
  const incomeFilters={year:incomeYear,accountId:incomeAccount},incomeReport=bookedAnnualOverview(model,incomeFilters);
@@ -1166,18 +1172,18 @@ function renderBookings(){
  }
  const archived=new Set(model.bookingPresentation?.archivedIds||[]),archiveFilter=$('bookingArchiveFilter').value;
  const scoped=historyRows.filter(b=>(archiveFilter==='all'||(b.removed?activeUndo.archived:archived.has(b.id))===(archiveFilter==='archived')));
- const months=[...new Set(scoped.map(b=>b.date.slice(0,7)).filter(m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))].sort().reverse();
+ const months=[...new Set(historyRows.map(b=>b.date.slice(0,7)).filter(m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))].sort().reverse();
  if(bookingMonth===null||bookingMonth&&!months.includes(bookingMonth))bookingMonth='';
  const monthRows=bookingMonth?scoped.filter(b=>b.date.startsWith(bookingMonth+'-')):scoped;
  $('summaryMonth').innerHTML=options([['','Alle Monate'],...months.map(m=>[m,bookingMonthLabel({date:m+'-01'})])],bookingMonth);
  $('summaryMonth').closest('label').hidden=!months.length;
- $('bookingPanel').classList.toggle('empty-ledger',!historyRows.length);
+ $('bookingPanel').classList.toggle('empty-ledger',emptyJournal);
  const list=monthRows.filter(b=>(!type||b.type===type||(type==='transfer'&&b.transferMatch))&&(!query||
   [b.positionName,model.positions.find(p=>p.id===b.positionId)?.name,b.notes,b.type,TX_TYPES[b.type],b.date,calendarDateLabel(b.date),b.transferMatch?'Interner Transfer '+b.transferMatch.reference:'']
    .some(x=>String(x||'').toLocaleLowerCase('de').includes(query))));
  if(page==='bookings'){
   const matches=activeUndo?list.filter(row=>!row.removed):list;
-  renderBookingHead(matches,!historyRows.length,incomeReport.allRecords);
+  renderBookingHead(matches,emptyJournal,incomeReport.allRecords);
  }
  const visible=list.slice(0,bookingLimit),rowReasons=bookingRowsActionReasons(model,visible.map(b=>b.id),{direct:!bookingSelecting});
  const sales=new Map(),sequences=new Map(model.journalEntries.map(entry=>[entry.id,entry.sequence]));
@@ -1188,17 +1194,29 @@ function renderBookings(){
  }
  const lookups={rowReasons,sales,sequences,bookings:new Map(model.bookings.map(b=>[b.id,b])),positions:new Map(model.positions.map(p=>[p.id,p])),accounts:new Map(model.accounts.map(a=>[a.id,a]))};
  bookingMatchingIds=list.filter(b=>!b.removed).map(b=>b.id);renderBookingManagement(historyRows.filter(b=>!b.removed));
- $('bookingList').innerHTML=historyRows.length?(
-  list.length?groupedList(visible,bookingMonthLabel,b=>bookingManagementRow(b,archived.has(b.id),lookups))+
-   (list.length>bookingLimit?'<div class="empty"><button type="button" class="btn outline" data-action="more-bookings">Weitere '+Math.min(100,list.length-bookingLimit)+' Vorgänge anzeigen</button></div>':''):
-   empty('Keine Buchungen zu diesem Filter gefunden.')+'<button type="button" class="link-button" data-action="reset-booking-filters">Filter zurücksetzen</button>'):
+ const bookingList=$('bookingList'),csvButton=$('openCSVImport');
+ if(bookingList.contains(bookingActions))bookingActionsHome.append(bookingActions);
+ bookingActions.classList.toggle('toolbar-buttons',emptyJournal);
+ csvButton.classList.toggle('tonal',emptyJournal);
+ csvButton.classList.toggle('outline',!emptyJournal);
+ const firstAction=emptyJournal?$('addBooking'):csvButton;
+ if(bookingActions.firstElementChild!==firstAction)bookingActions.prepend(firstAction);
+ const startCard=emptyJournal?
   '<article class="booking-start-card portfolio-start-card" aria-labelledby="bookingStartTitle"><h2 id="bookingStartTitle">Mit Buchungen starten</h2>'+
   '<p>Deine Positionen und Depotwerte funktionieren auch ohne vollständige Historie. Du kannst ab jedem Stichtag beginnen, etwa mit deinem nächsten Sparplan oder der nächsten Ausschüttung.</p>'+
   '<h3>Das schaltet Buchungen frei</h3><ul>'+
   '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Netto-Cashflow</strong><span>Im Buchungsheader siehst du Käufe abzüglich Verkäufen sowie Erträge nach Gebühren und Steuern für deine Auswahl.</span></div></li>'+
   '<li>'+svg('bookings',18)+'<div><strong>Erträge &amp; Abzüge</strong><span>Unter „Erträge“ findest du Dividenden, Zinsen, Gebühren und Steuern getrennt.</span></div></li>'+
   '<li>'+svg('history',18)+'<div><strong>Bereinigte Rendite</strong><span>Mit belegten Geldflüssen und Stichtagen zeigt „Verlauf“ deine Rendite als IZF und TTWROR.</span></div></li>'+
-  '</ul><p class="booking-csv-note">Der CSV-Import erkennt je nach Auszug Datum, Buchungstyp, ISIN oder Name, Betrag sowie optionale Gebühren und Steuern.</p></article>';
+  '</ul><p class="booking-csv-note">Der CSV-Import erkennt je nach Auszug Datum, Buchungstyp, ISIN oder Name, Betrag sowie optionale Gebühren und Steuern.</p></article>':'';
+ const rowsMarkup=list.length?groupedList(visible,bookingMonthLabel,b=>bookingManagementRow(b,archived.has(b.id),lookups))+
+  (list.length>bookingLimit?'<div class="empty"><button type="button" class="btn outline" data-action="more-bookings">Weitere '+Math.min(100,list.length-bookingLimit)+' Vorgänge anzeigen</button></div>':''):
+  emptyJournal?'':'<div class="empty booking-filter-empty"><p>Keine Buchungen für diese Auswahl</p>'+
+   (bookingMonth&&!query&&!type&&archiveFilter==='active'?
+    '<button type="button" class="btn tonal" data-action="reset-booking-month">Alle Monate anzeigen</button>':
+    '<button type="button" class="btn tonal" data-action="reset-booking-filters">Filter zurücksetzen</button>')+'</div>';
+ bookingList.innerHTML=startCard+rowsMarkup;
+ if(emptyJournal)bookingList.querySelector('.booking-start-card').append(bookingActions);
 }
 function bookingWritable(){return !busy&&!saving&&!loadFailure&&!otherTabChangedPortfolio;}
 function assertBookingWritable(){if(!bookingWritable())throw Error('Datenstand nicht schreibbar. Abruf abwarten oder neu laden.');}
@@ -3339,7 +3357,7 @@ function openHistoricalPriceCSV(positionId){
  },{once:true});
  input.click();
 }
-async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){case 'archive-position':openPositionArchive(id);break;case 'select-positions':positionSelecting=true;renderPositions();focusPositionSelection();break;case 'archive-selected':openSelectedPositionArchive();break;case 'clear-position-selection':selectedPositionIds=[];renderPositions();focusPositionSelection();break;case 'cancel-selection':selectedPositionIds=[];positionSelecting=false;renderPositions();focusPositionSelection();break;case 'preview-removal':openPositionRemoval();break;case 'refresh-quality-sources':{const pending=refreshAll();renderPositions();await pending;if(page==='positions'&&qualityReviewOpen){renderPositions();$('qualityReviewSourceActions').querySelector('button')?.focus({preventScroll:true});}break;}case 'toggle-quality-review':if(qualityReviewOpen)closeQualityReview();else openQualityReview();break;case 'open-quality-review':openQualityReview();break;case 'close-quality-review':closeQualityReview();break;case 'more-quality-review':{const previous=qualityReviewLimit;qualityReviewLimit+=50;renderPositions();const next=$('qualityReviewList').children[previous];(next?.querySelector('button')||$('qualityReviewHeading')).focus({preventScroll:true});next?.scrollIntoView({block:'nearest'});break;}case 'review-legacy-quote':if(!qualityReviewOpen)openQualityReview();$('legacyQuoteAudit').open=true;legacyAuditPerformed=true;renderLegacyQuoteAudit();$('runLegacyQuoteAudit').focus();break;case 'reset-quality-review':reviewKind='all';reviewAccount='';qualityReviewLimit=50;renderPositions();$('qualityReviewKind').focus();break;case 'reset-booking-filters':bookingMonth='';$('bookingSearch').value='';$('bookingFilterType').value='';$('bookingArchiveFilter').value='all';bookingLimit=100;renderBookings();$('bookingSearch').focus();break;case 'reset-income-filters':incomeYear='';incomeAccount='';incomeLimit=100;renderBookings();$('incomeYear').focus();break;case 'more-income-lines':incomeLimit+=100;renderBookings();$('incomeRecords').open=true;break;case 'booking-transfer':transferMatchingUI.open(button,{bookingId:id});break;case 'account-transfer-review':case 'transfer-matching':transferMatchingUI.open(button);break;case 'check-cash-balance':openCashBalanceCheck(id);break;case 'booking-history':bookingHistoryUI.open(id,button);break;case 'wallet-history':walletHistoryUI.open(id,button);break;case 'retry-price-chart':showPositionDetail(id);break;case 'import-price-history':openHistoricalPriceCSV(id);break;case 'remove-price-history':{if(!model.priceHistories?.[id])break;if(confirm('Nur die für diese Position importierten CSV-Kurse entfernen? Bestand und Stichtage bleiben unverändert.')){const previous=model.priceHistories[id];delete model.priceHistories[id];try{await save();}catch(err){model.priceHistories[id]=previous;notify(err.message,true);break;}notify('Importierten Kursverlauf entfernt.');}break;}case 'more-listing-review':listingReviewLimit+=50;renderPositions();break;case 'more-positions':positionLimit+=100;renderPositions();break;case 'more-bookings':bookingLimit+=100;renderBookings();break;case 'start-booking':openBooking();break;case 'start-csv':openCSVImport({openPicker:true});break;case 'view-account':filter='account:'+id;go('positions');break;case 'history-positions':go('positions');break;case 'start-wizard':assetWizard.open();break;case 'start-provider':go('more');openProvider();break;case 'start-wallet':openWalletImport();break;case 'start-csv-import':$('openCSVImport').click();break;case 'start-import':$('backupFile').click();break;case 'start-drive':openDriveSettings();break;case 'edit-position':openPosition(model.positions.find(x=>x.id===id));break;case 'delete-position':confirmDeletePosition(id);break;case 'edit-snapshot':{const shot=model.snapshots.find(x=>x.id===id);if(shot)openSnapshot(shot);break;}case 'edit-provider':openProvider(model.providers.find(x=>x.id===id));break;case 'edit-account':openAccount(model.accounts.find(x=>x.id===id));break;case 'delete-account':{if(model.positions.some(p=>p.accountId===id))return notify('Konto enthält Positionen – zuerst umziehen oder löschen.',true);if(confirm('Konto wirklich löschen?')){model.accounts=model.accounts.filter(a=>a.id!==id);await save();}break;}case 'delete-provider':{if(model.positions.some(p=>p.providerId===id)||model.accounts.some(a=>a.providerId===id))return notify('Dieser Anbieter besitzt noch Konten oder Positionen.',true);if(confirm('Anbieter wirklich löschen?')){model.providers=model.providers.filter(x=>x.id!==id);if(filter===id)filter='all';await save();}break;}case 'delete-snapshot':{try{openReferenceRemoval([id]);}catch(error){notify(error.message,true);}break;
+async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){case 'archive-position':openPositionArchive(id);break;case 'select-positions':positionSelecting=true;renderPositions();focusPositionSelection();break;case 'archive-selected':openSelectedPositionArchive();break;case 'clear-position-selection':selectedPositionIds=[];renderPositions();focusPositionSelection();break;case 'cancel-selection':selectedPositionIds=[];positionSelecting=false;renderPositions();focusPositionSelection();break;case 'preview-removal':openPositionRemoval();break;case 'refresh-quality-sources':{const pending=refreshAll();renderPositions();await pending;if(page==='positions'&&qualityReviewOpen){renderPositions();$('qualityReviewSourceActions').querySelector('button')?.focus({preventScroll:true});}break;}case 'toggle-quality-review':if(qualityReviewOpen)closeQualityReview();else openQualityReview();break;case 'open-quality-review':openQualityReview();break;case 'close-quality-review':closeQualityReview();break;case 'more-quality-review':{const previous=qualityReviewLimit;qualityReviewLimit+=50;renderPositions();const next=$('qualityReviewList').children[previous];(next?.querySelector('button')||$('qualityReviewHeading')).focus({preventScroll:true});next?.scrollIntoView({block:'nearest'});break;}case 'review-legacy-quote':if(!qualityReviewOpen)openQualityReview();$('legacyQuoteAudit').open=true;legacyAuditPerformed=true;renderLegacyQuoteAudit();$('runLegacyQuoteAudit').focus();break;case 'reset-quality-review':reviewKind='all';reviewAccount='';qualityReviewLimit=50;renderPositions();$('qualityReviewKind').focus();break;case 'reset-booking-month':bookingMonth='';bookingLimit=100;renderBookings();$('summaryMonth').focus();break;case 'reset-booking-filters':bookingMonth='';$('bookingSearch').value='';$('bookingFilterType').value='';$('bookingArchiveFilter').value='all';bookingLimit=100;renderBookings();$('bookingSearch').focus();break;case 'reset-income-filters':incomeYear='';incomeAccount='';incomeLimit=100;renderBookings();$('incomeYear').focus();break;case 'more-income-lines':incomeLimit+=100;renderBookings();$('incomeRecords').open=true;break;case 'booking-transfer':transferMatchingUI.open(button,{bookingId:id});break;case 'account-transfer-review':case 'transfer-matching':transferMatchingUI.open(button);break;case 'check-cash-balance':openCashBalanceCheck(id);break;case 'booking-history':bookingHistoryUI.open(id,button);break;case 'wallet-history':walletHistoryUI.open(id,button);break;case 'retry-price-chart':showPositionDetail(id);break;case 'import-price-history':openHistoricalPriceCSV(id);break;case 'remove-price-history':{if(!model.priceHistories?.[id])break;if(confirm('Nur die für diese Position importierten CSV-Kurse entfernen? Bestand und Stichtage bleiben unverändert.')){const previous=model.priceHistories[id];delete model.priceHistories[id];try{await save();}catch(err){model.priceHistories[id]=previous;notify(err.message,true);break;}notify('Importierten Kursverlauf entfernt.');}break;}case 'more-listing-review':listingReviewLimit+=50;renderPositions();break;case 'more-positions':positionLimit+=100;renderPositions();break;case 'more-bookings':bookingLimit+=100;renderBookings();break;case 'start-booking':openBooking();break;case 'start-csv':openCSVImport({openPicker:true});break;case 'view-account':filter='account:'+id;go('positions');break;case 'history-positions':go('positions');break;case 'start-wizard':assetWizard.open();break;case 'start-provider':go('more');openProvider();break;case 'start-wallet':openWalletImport();break;case 'start-csv-import':$('openCSVImport').click();break;case 'start-import':$('backupFile').click();break;case 'start-drive':openDriveSettings();break;case 'edit-position':openPosition(model.positions.find(x=>x.id===id));break;case 'delete-position':confirmDeletePosition(id);break;case 'edit-snapshot':{const shot=model.snapshots.find(x=>x.id===id);if(shot)openSnapshot(shot);break;}case 'edit-provider':openProvider(model.providers.find(x=>x.id===id));break;case 'edit-account':openAccount(model.accounts.find(x=>x.id===id));break;case 'delete-account':{if(model.positions.some(p=>p.accountId===id))return notify('Konto enthält Positionen – zuerst umziehen oder löschen.',true);if(confirm('Konto wirklich löschen?')){model.accounts=model.accounts.filter(a=>a.id!==id);await save();}break;}case 'delete-provider':{if(model.positions.some(p=>p.providerId===id)||model.accounts.some(a=>a.providerId===id))return notify('Dieser Anbieter besitzt noch Konten oder Positionen.',true);if(confirm('Anbieter wirklich löschen?')){model.providers=model.providers.filter(x=>x.id!==id);if(filter===id)filter='all';await save();}break;}case 'delete-snapshot':{try{openReferenceRemoval([id]);}catch(error){notify(error.message,true);}break;
 }}}
 // Only explicit successful model replacements discard API drafts. Ordinary
 // render/save paths must keep the user's unfinished form values.

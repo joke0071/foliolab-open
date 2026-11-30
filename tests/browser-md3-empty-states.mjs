@@ -64,19 +64,28 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(paddings[0],paddings[1]);
 
    await go('history');
-   await visible('#historyChart .portfolio-start-card [data-action=start-wizard]');
-   await visible('#historyChart .portfolio-start-card [data-action=start-csv-import]');
+   const historyActions=page.locator('#historyChart .portfolio-start-card button');
+   assert.deepEqual(await historyActions.allInnerTexts(),['CSV importieren']);
+   await visible('#historyChart .portfolio-start-card .btn.tonal[data-action=start-csv-import]');
+   await visible('#headerAddSnapshot');
    assert.match(await page.locator('#historyChart').innerText(),/Anlagen, Buchungen und importierten CSV-Historien/);
    assert.deepEqual(await page.locator('#historyChart .portfolio-start-card li strong').allTextContents(),['Tagesverlauf & Stichtage','Rendite (IZF & TTWROR)','Simulation']);
    assert.equal(await page.locator('#historyOverview').evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
    assert.equal(await page.locator('#historyChart .portfolio-start-card').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
 
    await go('positions');
-   await visible('#positionList .portfolio-start-card .btn.tonal[data-action=start-import]');
+   await visible('#positionList .portfolio-start-card #addWizard.btn.primary');
+   assert.equal(await page.locator('#positionList .portfolio-start-card button').count(),1);
+   assert.deepEqual(await page.locator('.position-start-pill button:visible').evaluateAll(nodes=>nodes.map(node=>node.id)),['addWallet']);
 
    await go('bookings');
    await visible('#bookingList .portfolio-start-card');
-   await visible('#openCSVImport');
+   await visible('#bookingList .portfolio-start-card #addBooking.btn.primary');
+   await visible('#bookingList .portfolio-start-card #openCSVImport.btn.tonal');
+   await hidden('.booking-header-actions');
+   assert.deepEqual(await page.locator('#bookingList .portfolio-start-card button .action-label').allInnerTexts(),['Buchung','CSV importieren']);
+   assert.deepEqual(await page.locator('#bookingList .portfolio-start-card button,#positionList #addWizard').evaluateAll(nodes=>
+    nodes.map(node=>getComputedStyle(node).borderRadius)),['999px','999px','999px']);
 
    await go('more');
    await visible('#accountSetupTitle');
@@ -114,11 +123,19 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(await input.getAttribute('id'),'csvFile');
    await page.locator('#cancelDialog').click();
   }
-  for(const [tab,selector] of [['dashboard','#onboarding'],['positions','#positionList']]){
-   await go(tab);
-   const input=await chooser(selector+' [data-action=start-import]');
-   assert.equal(await input.getAttribute('id'),'backupFile');
-  }
+  await go('bookings');
+  await page.locator('#bookingList #addBooking').click();
+  await visible('#wizardDialog');
+  await page.keyboard.press('Escape');
+  await hidden('#wizardDialog');
+  assert.equal(await (await chooser('#bookingList #openCSVImport')).getAttribute('id'),'csvFile');
+  await page.locator('#cancelDialog').click();
+  await go('history');
+  await page.locator('#headerAddSnapshot').click();
+  await visible('#editDialog');
+  await page.locator('#cancelDialog').click();
+  await go('dashboard');
+  assert.equal(await (await chooser('#onboarding [data-action=start-import]')).getAttribute('id'),'backupFile');
   await go('dashboard');
   await page.getByRole('button',{name:'Drive verbinden',exact:true}).click();
   assert.equal(new URL(page.url()).hash,'#googleDriveBackupSetup');
@@ -126,8 +143,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.locator('#driveRestoreSection > summary').click();
   await visible('#googleDriveBackupSetup #driveRestore');
 
-  await go('dashboard');
-  await page.getByRole('button',{name:'+ Erste Anlage',exact:true}).click();
+  await go('positions');
+  await page.locator('#positionList #addWizard').click();
   await page.locator('#wizardKind').selectOption('cash');
   await page.locator('#wizardProviderName').fill('Synthetische Bank');
   await page.locator('#wizardAccountName').fill('Synthetisches Tagesgeld');
@@ -135,9 +152,38 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.locator('#wizardNext').click();
   await page.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Konto hinzugefügt');
   await page.locator('#wizardPortfolio').click();
-  await go('dashboard');
+  await go('positions');
+  await visible('#positionOverview>.toolbar #addWizard');
+  await hidden('#positionStartTitle');
+
+  await go('bookings');
+  await page.locator('#bookingList #addBooking').click();
+  assert.ok(await page.locator('#bookingPosition').inputValue(),'the only available cash position is selected');
+  await page.locator('#bookingType').selectOption('deposit');
+  await page.locator('#bookingQuantityWrap [name=quantity]').fill('15');
+  await page.locator('#saveDialog').click();
+  await hidden('#editDialog');
+  await visible('.booking-header-actions #addBooking');
+  await visible('.booking-header-actions #openCSVImport');
+  await hidden('#bookingStartTitle');
+
   for(const width of widths){
    await page.setViewportSize({width,height:900});
+   await go('bookings');
+   const month=page.locator('#summaryMonth');
+   await month.selectOption({index:1});
+   await page.locator('#bookingSearch').fill('Kein passender Beleg');
+   assert.equal(await page.locator('.booking-filter-empty p').innerText(),'Keine Buchungen für diese Auswahl');
+   await visible('.booking-header-actions #addBooking');
+   await visible('.booking-header-actions #openCSVImport');
+   await hidden('#bookingStartTitle');
+   await page.getByRole('button',{name:'Filter zurücksetzen',exact:true}).click();
+   assert.equal(await month.inputValue(),'');
+   assert.equal(await page.locator('#bookingSearch').inputValue(),'');
+   await visible('#bookingList [data-booking-id]');
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+
+   await go('dashboard');
    await assertQuickActions('+ Weitere Anlage');
   }
   await page.getByRole('button',{name:'+ Weitere Anlage',exact:true}).click();
@@ -155,6 +201,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.ok(await installedPage.locator('#headBackup').isHidden());
   assert.ok(await installedPage.locator('#installButtonMobile').isHidden());
   await installed.close();
-  console.log(engine+': MD3 empty states · 5 tabs × 5 widths · four quick actions before and after first asset, Drive route and file pickers PASS');
+  console.log(engine+': MD3 empty states · 5 tabs × 5 widths · filtered journal, first asset and booking, Drive route and file pickers PASS');
  }finally{await browser.close();}
 }

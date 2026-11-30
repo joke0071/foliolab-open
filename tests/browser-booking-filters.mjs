@@ -39,9 +39,9 @@ try{
  await page.clock.setFixedTime(new Date('2026-10-21T12:00:00Z'));
  await page.goto('http://127.0.0.1:4173/');
  await expectMatchingLists();
- assert.equal(await page.locator('.booking-header-actions #addBooking').count(),1);
- assert.equal(await page.locator('.booking-header-actions #openCSVImport').count(),1);
- assert.equal(await page.locator('#bookingsPage #openCSVImport').count(),0);
+ assert.equal(await page.locator('.booking-header-actions button').count(),0);
+ assert.equal(await page.locator('#bookingList .booking-start-card #addBooking').count(),1);
+ assert.equal(await page.locator('#bookingList .booking-start-card #openCSVImport').count(),1);
  assert.equal(await page.locator('#mobileHeader').isVisible(),true);
  await page.evaluate(async()=>{
   const {blankModel,createProvider,createAccount,createPosition,persist}=await import('/src/model.js');
@@ -80,5 +80,19 @@ try{
  await page.locator('#bookingSearch').fill('');
  assert.equal(await page.locator('#bookingList .history-row').count(),2);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).bookings.length),2);
- console.log('BOOKING FILTERS: type and full text with zero portfolio writes PASS');
+ await page.evaluate(async()=>{
+  const {load,persist}=await import('/src/model.js'),model=load();
+  const {prepareBookingArchive}=await import('/src/booking-management.js');
+  const {candidate}=prepareBookingArchive(model,{ids:['two'],archived:true},{expectedModel:JSON.stringify(model),confirmed:true});
+  persist(candidate);
+ });
+ await page.reload();
+ await page.locator('#bookingSearch').waitFor();
+ await page.locator('#summaryMonth').selectOption('2026-09');
+ assert.equal(await page.locator('.booking-filter-empty p').innerText(),'Keine Buchungen für diese Auswahl');
+ await page.getByRole('button',{name:'Alle Monate anzeigen',exact:true}).click();
+ assert.equal(await page.locator('#summaryMonth').inputValue(),'');
+ assert.equal(await page.locator('#bookingArchiveFilter').inputValue(),'active');
+ assert.equal(await page.locator('#bookingList .history-row').count(),1);
+ console.log('BOOKING FILTERS: month, type and full text with zero portfolio writes PASS');
 }finally{await browser.close();}

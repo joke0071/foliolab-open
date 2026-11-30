@@ -42,7 +42,8 @@ try{
    if(route==='history')assert.deepEqual(await page.locator('#historyOverview').evaluate(bounds),card,'history chart frame at '+width);
   }
   await page.locator('#mobileNav [data-page=bookings]').click();
-  assert.ok(await page.locator('#mobileHeader .booking-header-actions').isVisible());
+  assert.equal(await page.locator('#mobileHeader .booking-header-actions').isVisible(),false);
+  assert.ok(await page.locator('#bookingList #openCSVImport').isVisible());
   assert.match(await page.locator('#mobileContext').innerText(),/0 Buchungen/);
   await page.locator('#mobileNav [data-page=more]').click();
   assert.equal(await page.locator('#headLocalStorage').getAttribute('data-state'),'ok');
