@@ -3260,6 +3260,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 
 :is(#bookingList,#positionList,#historyChart)>.portfolio-start-card{margin:8px 0 0;padding:clamp(14px,4vw,22px);border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--ink);text-align:start}
 .portfolio-start-card .toolbar-buttons{justify-content:flex-start;margin-top:14px}
+.portfolio-start-card .toolbar-buttons .btn{min-height:44px}
 .btn.tonal{min-height:44px;border:0;border-radius:999px;background:var(--tonal);color:var(--on-tonal)}
 .btn.tonal:hover{background:color-mix(in srgb,var(--tonal) 90%,var(--on-tonal))}
 .portfolio-start-card h2{margin:0;font-size:1.05rem}
