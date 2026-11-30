@@ -200,6 +200,13 @@ historyMetric.addEventListener('click',event=>{
  if(button){historyUnit=button.dataset.historyUnit;renderHistory();}
 });
 document.querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
+const sourceStatusInfo=$('sourceStatusInfo');
+sourceStatusInfo.addEventListener('beforetoggle',event=>{
+ if(event.newState!=='open')return;
+ for(const label of sourceStatusInfo.querySelectorAll('[data-source-status-label]')){
+  label.textContent=$(label.dataset.sourceStatusLabel).textContent;
+ }
+});
 // Firefox can dispatch link activation by Enter with a nonzero click count.
 const isNonPointerActivation=event=>event.pointerType===''||event.detail===0;
 document.addEventListener('click',event=>{
@@ -231,6 +238,7 @@ $('summaryMonth').addEventListener('change',event=>{
 function showRoute({focus=false}={}){
  const compact=mobileMenuPinned();
  if(page!=='dashboard')marketHeader.leave();
+ if(page!=='more'&&sourceStatusInfo.matches(':popover-open'))sourceStatusInfo.hidePopover();
  placeListSummary();
  $('mobileHeader').dataset.section=page;
  const id=sectionHash(page).slice(1);

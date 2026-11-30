@@ -26,6 +26,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const ready=()=>page.waitForFunction(()=>document.getElementById('portfolioStorageState').textContent.includes('IndexedDB aktiv'));
   const badge=id=>page.locator(`.system-source-status a[data-summary-route="${id}"]`);
   const badges=page.locator('.system-source-status a');
+  const infoToggle=page.getByRole('button',{name:'Quellenstatus erklären'});
+  const info=page.getByRole('dialog',{name:'Quellen & Aktualisierung'});
   const header=page.locator('#mobileHeader');
   const go=async tab=>{
    await page.locator(`[data-page=${tab}]:visible`).tap();
@@ -64,6 +66,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.ok(geometry.every((r,i)=>r.width>=44&&r.height>=24&&r.left>=0&&r.right<=width&&r.fits&&r.plain&&r.weight==='500'&&
     Math.abs(r.top-geometry[0].top)<1&&(!i||r.left>=geometry[i-1].right-.5)),JSON.stringify({width,geometry}));
    assert.ok(geometry.every(r=>Math.abs(r.width-geometry[0].width)<.5),'source targets share the row evenly');
+   const infoTarget=await infoToggle.boundingBox();
+   assert.ok(infoTarget.x>=0&&infoTarget.width>=24&&infoTarget.height>=24&&
+    infoTarget.x+infoTarget.width<=geometry[0].left&&Math.abs(infoTarget.y-geometry[0].top)<1);
    const heading=await page.locator('.system-heading').evaluate(el=>[...el.children].filter(node=>!node.hidden).map(node=>{
     const range=document.createRange();range.selectNodeContents(node);
     const box=node.getBoundingClientRect(),content=range.getBoundingClientRect();
@@ -119,6 +124,18 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     await page.keyboard.press('Tab');
    }
   };
+  const checkSourceInfo=async(expected,width)=>{
+   await infoToggle.focus();
+   await infoToggle.press('Enter');
+   await info.waitFor();
+   assert.deepEqual(await info.locator('dt').allTextContents(),expected);
+   assert.equal(await info.locator('dd').count(),4);
+   const bounds=await info.boundingBox();
+   assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width&&bounds.y>=0&&bounds.y+bounds.height<=850);
+   await page.keyboard.press('Escape');
+   await info.waitFor({state:'hidden'});
+   assert.ok(await infoToggle.evaluate(button=>button===document.activeElement));
+  };
   const checkWidths=async(expected,stage,storage,tone)=>{
    for(const width of widths){
     await page.setViewportSize({width,height:850});
@@ -137,6 +154,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     }
     heights.set(width,system.height);
     assert.deepEqual(await badges.allTextContents(),expected);
+    await checkSourceInfo(expected,width);
     assert.deepEqual(await stationStates(),storage);
     assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),tone);
     for(const visible of [true,false]){
@@ -167,7 +185,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     }
     await page.locator('#sectionNav [data-section=moreData]').tap();
     await noFocusRing();
-    console.log(`${engine} · ${width} px · ${stage} · ${system.height} px · 8 Ziele · 5 Tabs`);
+    console.log(`${engine} · ${width} px · ${stage} · ${system.height} px · 9 Ziele · 5 Tabs`);
    }
   };
   await page.goto(base);await ready();
@@ -179,7 +197,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'attention');
   assert.equal(await badge('marketSettings').getAttribute('data-state'),'partial');
   assert.match(await badge('blockchainSettings').getAttribute('aria-label'),/Solana-RPC \(öffentlich\)/);
-  await checkWidths(['Kurse 1/4','Worker 0/2','Chains 1/3','Täglich'],'leer',['idle','open','idle'],'attention');
+  await checkWidths(['Kurse 1/4','Chains 1/3','Worker 0/2','Täglich'],'leer',['idle','open','idle'],'attention');
+  await infoToggle.tap();
+  await info.waitFor();
+  await page.touchscreen.tap(2,2);
+  await info.waitFor({state:'hidden'});
   await page.evaluate(async({alphaKey,marketstackKey})=>{
    const {blankModel,createProvider,createAccount,createPosition,snapshot}=await import('/src/model.js');
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
@@ -288,7 +310,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await download.delete();
   await showDrive({connected:false});
   assert.equal(await page.locator('#headBackup').innerText(),'✓ Gesichert');
-  const configured=['Kurse 4/4','Worker 2/2','Chains 2/3','30 Min.'];
+  const configured=['Kurse 4/4','Chains 2/3','Worker 2/2','30 Min.'];
   await checkWidths(configured,'lokal',['ok','ok','idle'],'attention');
   // Each scenario gets a new document so rapid synthetic navigation stays
   // within WebKit's pushState limit while using the actual persisted backup.

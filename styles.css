@@ -3179,7 +3179,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .overview-switches button{padding-inline:6px}
 .overview-market #overviewModes .allocation-units{display:none}
 #marketInfoToggle{anchor-name:--market-info;border:0;color:var(--muted);background:transparent;min-width:44px;min-height:44px;font:inherit}
-#marketInfo{max-width:min(25rem,calc(100vw - 24px));padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--canvas);color:var(--ink);font-size:.875rem;box-shadow:0 3px 14px #0002}
+:is(#marketInfo,#sourceStatusInfo){max-width:min(25rem,calc(100vw - 24px));padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--canvas);color:var(--ink);font-size:.875rem;box-shadow:0 3px 14px #0002}
 @supports(position-area:bottom){
  #marketInfo{position-anchor:--market-info;position-area:bottom;position-try-fallbacks:flip-block;inset:auto;margin:4px 0}
 }
@@ -3191,7 +3191,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .climate-dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--climate-color);box-shadow:0 0 0 3px color-mix(in srgb,var(--climate-color) 19%,transparent)}
 #marketInfoToggle:not([hidden]){display:grid;place-items:center}
 #marketInfoToggle{padding:0;flex-shrink:0;border-radius:50%;-webkit-tap-highlight-color:transparent}
-#marketInfo{width:min(25rem,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+:is(#marketInfo,#sourceStatusInfo){width:min(25rem,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
 #marketClimateTitle .climate-dot{margin:0 5px 1px 3px}
 .climate-values{display:flex;justify-content:space-between;gap:6px;margin:.65rem 0;font-variant-numeric:tabular-nums}
 .climate-values dt,.climate-note{color:var(--muted);font-size:.8rem}
@@ -3474,8 +3474,23 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .system-backup-strip [data-state=ok]+.system-storage-connector,
 .system-storage-connector:has(+[data-state=ok]){background:rgb(0 116 82 / 45%)}
 .system-source-status{
- display:grid;align-items:center;grid-template-columns:repeat(3,minmax(44px,1fr) auto) minmax(44px,1fr);
+ anchor-name:--system-source-status;
+ display:grid;align-items:center;grid-template-columns:32px repeat(3,minmax(44px,1fr) auto) minmax(44px,1fr);
  color:var(--muted);font-size:clamp(.6875rem,3.25vw,.8125rem)
+}
+.system-source-info{
+ display:grid;place-items:center;min-height:26px;padding:0;border:0;border-radius:50%;
+ color:var(--muted);background:transparent
+}
+#sourceStatusInfo .dialog-head{align-items:center;margin:0 0 8px}
+#sourceStatusInfo h2{margin:0;font-size:1rem}
+#sourceStatusInfo .icon-close{flex:none;min-width:44px;min-height:44px;border-radius:50%;color:var(--muted)}
+#sourceStatusInfo .icon-close:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+#sourceStatusInfo dl{display:grid;gap:10px;margin:0}
+#sourceStatusInfo dt{font-weight:650}
+#sourceStatusInfo dd{margin:2px 0 0;color:var(--muted);line-height:1.4}
+@supports(position-area:bottom){
+ #sourceStatusInfo{position-anchor:--system-source-status;position-area:bottom;position-try-fallbacks:flip-block;inset:auto;margin:6px auto}
 }
 .system-source-status a{
  display:flex;align-items:center;justify-content:center;min-height:26px;border-radius:5px;
@@ -3489,7 +3504,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  .system-source-status a{text-align:center}
 }
 @media(hover:hover){#systemHeader a:hover{text-decoration:underline;text-underline-offset:3px}}
-#systemHeader a:focus-visible,#sectionNav a:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+#systemHeader :is(a,.system-source-info):focus-visible,#sectionNav a:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
 @media(min-width:721px){
  .layout:has(#morePage.active) #installButton{display:none}
  #bookingPanel.empty-ledger .booking-filter-tools{display:none}
