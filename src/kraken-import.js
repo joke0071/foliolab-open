@@ -235,7 +235,9 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    const candidate=structuredClone(draft);
    for(const [i,action] of actions.entries()){
     const b=executeTransaction(candidate,{...action,id:'uh03:'+group.id+':'+i},{sourceQualifiedUSDPrincipal:action.fxRate===FX_UNKNOWN&&nativeUSDPrincipal(group)});
-    const j=candidate.journalEntries.find(j=>j.id===b.journalEntryId);j.source=sourceId;if(bridge&&i===0)j[sol?'krakenSolanaBridge':eth?'krakenEthereumBridge':'krakenBitcoinBridge']=structuredClone(bridge);
+    const j=candidate.journalEntries.find(j=>j.id===b.journalEntryId);j.source=sourceId;
+    j.sourceTime=new Date(group.rows[0].values.time.replace(' ','T')+'Z').toISOString();
+    if(bridge&&i===0)j[sol?'krakenSolanaBridge':eth?'krakenEthereumBridge':'krakenBitcoinBridge']=structuredClone(bridge);
     // Ledger quantities and cash settlement are facts; historical EUR fee valuation/taxes are not.
     b.costsVerified=false;b.taxEUR=null;
     if(action.type==='fee'&&action.notes.startsWith('Kraken-Gebühr')&&candidate.positions.find(p=>p.id===action.positionId).kind==='crypto'){b.amountEUR=null;b.amountExactEUR=null;b.unitPrice=null;}
@@ -273,7 +275,7 @@ export function previewKrakenWithdrawal(model,inputs,assignments,options={}){
  const id=selectedGroups[0],originals=group.actions.map((_,i)=>{
   const booking=model.bookings.find(b=>b.id==='uh03:'+id+':'+i),journal=model.journalEntries.find(j=>j.id===booking?.journalEntryId);
   if(!booking||!journal||journal.id!==booking.id||journal.source!==KRAKEN_SOURCE||!sourceUnmodified(model,booking)||booking.transferMatch)throw Error('Kraken-Gruppe wurde geändert oder ist verknüpft.');
-  const knownBooking='id type date positionId accountId positionName quantity quantityExact unitPrice feeEUR taxEUR fxRate fxRateDate fxSource amountEUR amountExactEUR targetPositionId external notes journalEntryId cashPositionId reconciliationStatus targetQuantityExact costsVerified importSource'.split(' '),knownJournal='id type date recordedAt sequence postings cashPositionId status source krakenBitcoinBridge krakenEthereumBridge krakenSolanaBridge nativeCurrency'.split(' '),knownPosting='id role positionId accountId quantityDeltaExact amountBookEURExact'.split(' ');
+  const knownBooking='id type date positionId accountId positionName quantity quantityExact unitPrice feeEUR taxEUR fxRate fxRateDate fxSource amountEUR amountExactEUR targetPositionId external notes journalEntryId cashPositionId reconciliationStatus targetQuantityExact costsVerified importSource'.split(' '),knownJournal='id type date recordedAt sequence postings cashPositionId status source sourceTime krakenBitcoinBridge krakenEthereumBridge krakenSolanaBridge nativeCurrency'.split(' '),knownPosting='id role positionId accountId quantityDeltaExact amountBookEURExact'.split(' ');
   if(Object.keys(booking).some(k=>!knownBooking.includes(k))||Object.keys(journal).some(k=>!knownJournal.includes(k))||journal.postings.some(p=>Object.keys(p).some(k=>!knownPosting.includes(k)))||!Number.isSafeInteger(journal.sequence))throw Error('Unbekannte Gruppenfelder oder Journalreihenfolge zuerst abgleichen.');
   return structuredClone({booking,journal,flows:model.externalCashFlows.filter(f=>f.id===booking.id)});
  });

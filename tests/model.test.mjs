@@ -8,5 +8,15 @@ test('Backup verwirft API Keys, Wiederherstellung rein datenbasiert',()=>{const 
 test('Ungültiger Portfolioimport wird abgelehnt',()=>{assert.throws(()=>safeImport({foo:'bar'}));});
 
 test('Einstandswerte bleiben unbekannt statt Verluste oder Gewinne zu erfinden',()=>{const m=sample(),p=m.positions[0];addBooking(m,{positionId:p.id,date:'2026-10-21',type:'sell',quantity:1,unitPrice:120});assert.equal(p.costBasisEUR,null);assert.equal(p.realizedPnLEUR,null);});
-test('Gewichteter EUR-Einstand und Teilverkauf berücksichtigen Gebühren',()=>{const m=sample(),p=m.positions[0];p.costBasisEUR=400;addBooking(m,{positionId:p.id,date:'2026-10-21',type:'buy',quantity:1,unitPrice:110,feeEUR:2});assert.equal(p.costBasisEUR,512);addBooking(m,{positionId:p.id,date:'2026-10-21',type:'sell',quantity:2,unitPrice:150,feeEUR:3,taxEUR:2});assert.equal(p.quantity,3);assert.ok(Math.abs(p.costBasisEUR-307.2)<1e-8);assert.ok(Math.abs(p.realizedPnLEUR-90.2)<1e-8);assert.equal(p.price,100);});
+test('FIFO-Teilverkäufe berücksichtigen Gebühren und Steuern',()=>{
+ const m=sample(),p=m.positions[0];
+ p.costBasisEUR=400;
+ addBooking(m,{positionId:p.id,date:'2026-10-21',type:'buy',quantity:1,unitPrice:110,feeEUR:2});
+ assert.equal(p.costBasisExact,'512');
+ addBooking(m,{positionId:p.id,date:'2026-10-21',type:'sell',quantity:2,unitPrice:150,feeEUR:3,taxEUR:2});
+ assert.equal(p.quantity,3);
+ assert.equal(p.costBasisExact,'312');
+ assert.equal(p.realizedPnLExact,'95');
+ assert.equal(p.price,100);
+});
 test('Historische Fremdwährungsbuchungen benötigen expliziten EUR-FX',()=>{const m=sample(),p=m.positions[0];p.currency='USD';p.fxRate=.91;assert.throws(()=>addBooking(m,{positionId:p.id,date:'2025-04-01',quantity:1,unitPrice:100}),/Zahl/);addBooking(m,{positionId:p.id,date:'2025-04-01',quantity:1,unitPrice:100,fxRate:.87});assert.equal(m.bookings[0].fxRate,.87);});

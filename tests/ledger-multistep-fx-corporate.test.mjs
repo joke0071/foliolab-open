@@ -23,19 +23,19 @@ const trade=(m,p,type,values={})=>executeTransaction(m,{
 });
 const unchanged=(m,fn)=>{const before=JSON.stringify(m);assert.throws(fn,/Geld|Barabfindung|Barausgleich|Split|Umtausch/);assert.equal(JSON.stringify(m),before);};
 
-test('Independent EUR reference: 3 trades produce EUR 389.2 basis, 42.2 realized profit and 3353 cash',()=>{
+test('Independent EUR FIFO reference leaves EUR 373 basis, 26 realized profit and 3353 cash',()=>{
  const {m,stock,cash}=fixture();
  trade(m,stock,'buy',{quantity:3,unitPrice:90,feeEUR:3,cashPositionId:cash.id});
  assert.equal(stock.quantityExact,'10');assert.equal(stock.costBasisExact,'973');assert.equal(cash.quantityExact,'2727');
  trade(m,stock,'sell',{quantity:4,unitPrice:110,feeEUR:2,taxEUR:1,cashPositionId:cash.id});
- assert.equal(stock.quantityExact,'6');assert.equal(stock.costBasisExact,'583.8');
- assert.equal(stock.realizedPnLExact,'47.8');assert.equal(cash.quantityExact,'3164');
+ assert.equal(stock.quantityExact,'6');assert.equal(stock.costBasisExact,'573');
+ assert.equal(stock.realizedPnLExact,'37');assert.equal(cash.quantityExact,'3164');
  trade(m,stock,'sell',{quantity:2,unitPrice:95,feeEUR:1,cashPositionId:cash.id});
- assert.equal(stock.quantityExact,'4');assert.equal(stock.costBasisExact,'389.2');
- assert.equal(stock.realizedPnLExact,'42.2');assert.equal(cash.quantityExact,'3353');
+ assert.equal(stock.quantityExact,'4');assert.equal(stock.costBasisExact,'373');
+ assert.equal(stock.realizedPnLExact,'26');assert.equal(cash.quantityExact,'3353');
  assert.equal(ledgerQuantityAudit(m).ok,true);assert.equal(m.externalCashFlows.length,0);
  const restored=safeImport(JSON.parse(backup(m)));
- assert.equal(restored.positions.find(x=>x.id===stock.id).realizedPnLExact,'42.2');
+ assert.equal(restored.positions.find(x=>x.id===stock.id).realizedPnLExact,'26');
  assert.equal(restored.journalEntries.length,3);
 });
 
@@ -45,12 +45,12 @@ test('Independent USD reference: successive historical 0.8/0.9/0.95 EUR-per-USD 
  assert.equal(stock.costBasisExact,'336.6');assert.equal(cash.quantityExact,'1898');
  assert.deepEqual(m.journalEntries[0].postings.map(x=>x.amountBookEURExact),['80','-81.6','1.6']);
  trade(m,stock,'sell',{quantity:2,unitPrice:110,fxRate:'0.9',feeEUR:'1',taxEUR:'0.8',cashPositionId:cash.id});
- assert.equal(stock.quantityExact,'2');assert.equal(stock.costBasisExact,'168.3');
- assert.equal(stock.realizedPnLExact,'27.9');assert.equal(cash.quantityExact,'2116');
+ assert.equal(stock.quantityExact,'2');assert.equal(stock.costBasisExact,'166.6');
+ assert.equal(stock.realizedPnLExact,'26.2');assert.equal(cash.quantityExact,'2116');
  assert.deepEqual(m.journalEntries[1].postings.map(x=>x.amountBookEURExact),['-198','196.2','1','0.8']);
  trade(m,stock,'sell',{quantity:1,unitPrice:120,fxRate:'0.95',feeEUR:'0.5',cashPositionId:cash.id});
- assert.equal(stock.quantityExact,'1');assert.equal(stock.costBasisExact,'84.15');
- assert.equal(stock.realizedPnLExact,'57.25');
+ assert.equal(stock.quantityExact,'1');assert.equal(stock.costBasisExact,'81.6');
+ assert.equal(stock.realizedPnLExact,'54.7');
  assert.equal(cash.quantityExact,'2235.473684210526315789');
  assert.equal(ledgerQuantityAudit(m).ok,true);
  assert.equal(m.externalCashFlows.length,0);

@@ -183,7 +183,10 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
   }
   const candidate=structuredClone(draft);
   for(const [i,action]of actions.entries()){
-   const b=executeTransaction(candidate,{...action,id:'uh03bp:'+row.id+':'+i});candidate.journalEntries.find(j=>j.id===b.journalEntryId).source=BITPANDA_SOURCE;
+   const b=executeTransaction(candidate,{...action,id:'uh03bp:'+row.id+':'+i});
+   const journal=candidate.journalEntries.find(entry=>entry.id===b.journalEntryId);
+   journal.source=BITPANDA_SOURCE;
+   journal.sourceTime=new Date(row.values.Timestamp).toISOString();
    b.costsVerified=false;b.taxEUR=null;if(row.numbers.Fee===null)b.feeEUR=null;
    if(!['buy','sell'].includes(action.type)&&candidate.positions.find(p=>p.id===action.positionId).kind==='crypto'){b.amountEUR=null;b.amountExactEUR=null;b.unitPrice=null;}
    for(const id of affected){const p=candidate.positions.find(p=>p.id===id);if(p.kind==='crypto'){p.costBasisExact=null;p.costBasisEUR=null;p.realizedPnLExact=null;p.realizedPnLEUR=null;}}
@@ -221,7 +224,7 @@ export function previewBitpandaWithdrawal(model,inputs,assignments,options={}){
  const id=selectedGroups[0],originals=group.actions.map((_,i)=>{
   const booking=model.bookings.find(b=>b.id==='uh03bp:'+id+':'+i),journal=model.journalEntries.find(j=>j.id===booking?.journalEntryId);
   if(!booking||!journal||journal.id!==booking.id||journal.source!==BITPANDA_SOURCE||!sourceUnmodified(model,booking)||booking.transferMatch)fail('Bitpanda-Vorgang wurde geändert oder ist verknüpft.');
-  const knownBooking='id type date positionId accountId positionName quantity quantityExact unitPrice feeEUR taxEUR fxRate fxRateDate fxSource amountEUR amountExactEUR targetPositionId external notes journalEntryId cashPositionId reconciliationStatus targetQuantityExact costsVerified importSource'.split(' '),knownJournal='id type date recordedAt sequence postings cashPositionId status source'.split(' '),knownPosting='id role positionId accountId quantityDeltaExact amountBookEURExact'.split(' ');
+  const knownBooking='id type date positionId accountId positionName quantity quantityExact unitPrice feeEUR taxEUR fxRate fxRateDate fxSource amountEUR amountExactEUR targetPositionId external notes journalEntryId cashPositionId reconciliationStatus targetQuantityExact costsVerified importSource'.split(' '),knownJournal='id type date recordedAt sequence postings cashPositionId status source sourceTime'.split(' '),knownPosting='id role positionId accountId quantityDeltaExact amountBookEURExact'.split(' ');
   if(Object.keys(booking).some(k=>!knownBooking.includes(k))||Object.keys(journal).some(k=>!knownJournal.includes(k))||journal.postings.some(p=>Object.keys(p).some(k=>!knownPosting.includes(k)))||!Number.isSafeInteger(journal.sequence))fail('Unbekannte Vorgangsfelder oder Journalreihenfolge zuerst abgleichen.');
   return structuredClone({booking,journal,flows:model.externalCashFlows.filter(f=>f.id===booking.id)});
  });

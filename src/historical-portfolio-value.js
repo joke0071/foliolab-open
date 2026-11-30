@@ -1,5 +1,5 @@
 /** Pure declared-scope aggregation; snapshots remain independent observations. */
-import {projectHistoricalPosition} from './historical-position-value.js';
+import {historicalJournalReplay,projectHistoricalPosition} from './historical-position-value.js';
 import {units,exact} from './decimal.js';
 import {valueSign} from './defi.js';
 export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCurrency={}}={}){
@@ -23,7 +23,10 @@ export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCu
   return [p,{target,alias,overlap}];
  }));
  const walletDaysCache=new Map();
- const projections=new Map(model.positions.map(p=>[p.id,projectHistoricalPosition(model,p.id,{dates:calendar,marketHistory:histories[p.id]??null,fxPoints:fxByCurrency[p.currency]??null,walletDaysCache}).rows]));
+ const quantityReplay=model.positions.some(p=>!p.wallet?.enabled)?historicalJournalReplay(model):null;
+ const projections=new Map(model.positions.map(p=>[p.id,projectHistoricalPosition(model,p.id,{
+  dates:calendar,marketHistory:histories[p.id]??null,fxPoints:fxByCurrency[p.currency]??null,walletDaysCache,quantityReplay,
+ }).rows]));
  // This index belongs to this pure projection only; dated eligibility and all journal validation remain unchanged.
  const unresolvedClearing=(model.journalEntries||[]).filter(e=>e.status==='unresolved-clearing');
  const days=calendar.map((date,index)=>{

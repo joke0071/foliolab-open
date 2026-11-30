@@ -2,7 +2,7 @@ import {historyDays,rawQuantity} from './wallet-history-days.js';
 import {validateHistorySession} from './wallet-history-state.js';
 /** Read-only EOD projection. Journal dates are trade dates, not settlement or UTC guesses. */
 import {units,exact,preciseValue,quantityMath} from './decimal.js';
-import {ledgerQuantityAudit,validateJournalEntry,validCalendarDate as validDate} from './transactions.js';
+import {replayJournalQuantities,validCalendarDate as validDate} from './transactions.js';
 import {validateImportedPriceHistory} from './historical-csv.js';
 const daysBetween=(a,b)=>(Date.parse(b)-Date.parse(a))/864e5;
 /** Pure capability. Unknown entitlements/CORS are not a positive live capability. */
@@ -19,27 +19,31 @@ export function historicalProviderCapability({provider,currency,listingConfirmed
  }
  return {canFetchSymbol:!reasons.length,canFetchRange:!reasons.length,hasBrowserTransportOrUserWorker:provider==='csv'||browserTransport,currency,coverage:reasons.length?'unconfirmed':'available',licenseState,quotaStatus,reasons};
 }
-export function historicalQuantityRows(model,positionId,dates){
- const p=model.positions.find(p=>p.id===positionId),opening=model.openingPositions?.find(o=>o.positionId===positionId);
+export function historicalJournalReplay(model){
+ try{return replayJournalQuantities(model,{includeTimeline:true});}
+ catch{return null;}
+}
+
+export function historicalQuantityRows(model,positionId,dates,replay=historicalJournalReplay(model)){
+ const p=model.positions.find(p=>p.id===positionId),series=replay?.timeline.get(positionId);
+ const opening=series?.opening,days=series?.days??[];
  let reason='Datierter Anfangsbestand fehlt – Eröffnung oder Transfers prüfen.';
- const journals=(model.journalEntries||[]).filter(e=>e.postings.some(x=>x.positionId===positionId&&x.quantityDeltaExact!=null)).sort((a,b)=>a.date.localeCompare(b.date)||(a.sequence||0)-(b.sequence||0)||a.id.localeCompare(b.id));
- let known=Boolean(p&&opening);try{known&&=ledgerQuantityAudit(model).ok;for(const e of journals)validateJournalEntry(e);}catch{known=false;reason='Journal widersprüchlich – Buchungen prüfen.';}
- if((model.bookings||[]).some(b=>(b.positionId===positionId||b.targetPositionId===positionId)&&!journals.some(e=>e.id===(b.journalEntryId??b.id)))){known=false;reason='Journalhistorie unvollständig – Buchungen prüfen.';}
+ let known=Boolean(p&&opening&&replay?.ok);
+ if(!replay)reason='Journal widersprüchlich – Buchungen prüfen.';
+ if(series?.missingBookingJournal){known=false;reason='Journalhistorie unvollständig – Buchungen prüfen.';}
  // An undated non-zero baseline is never back-extrapolated. A zero baseline
  // starts only at the first evidenced journal movement, never before it.
  const math=quantityMath(p?.wallet);
- const start=opening?.asOf||(opening&&math.units(opening.quantityExact)===0n?journals[0]?.date:null);
+ const start=opening?.asOf||(opening&&math.units(opening.quantityExact)===0n?days[0]?.date:null);
  if(!validDate(start))known=false;
- let q=opening?math.units(opening.quantityExact):0n,index=0;
- if(opening?.asOf&&journals.some(e=>e.date<opening.asOf)){known=false;reason='Eröffnungsdatum und Journal widersprechen sich.';}
+ let quantityExact=opening?math.exact(math.units(opening.quantityExact)):null,index=0;
+ if(opening?.asOf&&days[0]?.date<opening.asOf){known=false;reason='Eröffnungsdatum und Journal widersprechen sich.';}
  const ordered=[...new Set(dates)].sort();
  return ordered.map(date=>{
   if(!validDate(date))throw Error('Ungültiger Bewertungstag.');
-  while(index<journals.length&&journals[index].date<=date){
-   const e=journals[index++];for(const x of e.postings)if(x.positionId===positionId&&x.quantityDeltaExact!=null)q+=math.units(x.quantityDeltaExact);
-  }
-  const valid=known&&date>=start&&q>=0n;
-  return {date,positionId,accountId:p?.accountId??null,quantityExact:valid?math.exact(q):null,coverage:valid?'verified':'unknown',reason:valid?'':reason,quantitySource:'journal-trade-day-EOD'};
+  while(index<days.length&&days[index].date<=date)quantityExact=days[index++].quantityExact;
+  const valid=known&&date>=start&&quantityExact!==null&&!quantityExact.startsWith('-');
+  return {date,positionId,accountId:p?.accountId??null,quantityExact:valid?quantityExact:null,coverage:valid?'verified':'unknown',reason:valid?'':reason,quantitySource:'journal-trade-day-EOD'};
  });
 }
 
@@ -92,11 +96,11 @@ export function historicalEURValue(quantity,price,fx,wallet=null){
  return quantity==='0'?'0':quantity!==null&&price!==null&&fx!==null?preciseValue(quantity,price,fx,wallet):null;
 }
 
-export function projectHistoricalPosition(model,positionId,{marketHistory=null,fxPoints=null,dates=null,walletDaysCache=new Map()}={}){
+export function projectHistoricalPosition(model,positionId,{marketHistory=null,fxPoints=null,dates=null,walletDaysCache=new Map(),quantityReplay}={}){
  const p=model.positions.find(p=>p.id===positionId);if(!p)return {rows:[],segments:[],reason:'Positionsidentität fehlt.'};
  const {history,session,valuationCurrency,quotes,fx,fxDates}=historicalPositionMarket(model,p,{marketHistory,fxPoints});
  const calendar=[...new Set(dates??[...quotes.keys(),...(model.journalEntries||[]).filter(e=>e.postings.some(x=>x.positionId===positionId)).map(e=>e.date),...(session?.events||[]).filter(e=>e.timestamp).map(e=>e.timestamp.slice(0,10))])].sort();
- const quantities=p.wallet?.enabled?walletQuantities(model,p,calendar,walletDaysCache):historicalQuantityRows(model,positionId,calendar);
+ const quantities=p.wallet?.enabled?walletQuantities(model,p,calendar,walletDaysCache):historicalQuantityRows(model,positionId,calendar,quantityReplay);
  const rows=quantities.map(row=>{
   const price=p.kind==='cash'?'1':quotes.get(row.date)??null,fxExact=valuationCurrency==='EUR'?'1':fx.get(row.date)??null;
   let reason=row.reason;if(row.quantityExact!==null&&row.quantityExact!=='0'&&price===null)reason='Historischer Schlusskurs fehlt – Kurs-CSV importieren oder bestätigte API-Quelle laden.';

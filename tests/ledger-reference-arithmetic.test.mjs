@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankModel,createProvider,createAccount,createPosition,backup,safeImport,totalExactEUR} from '../src/model.js';
-import {executeTransaction,ledgerQuantityAudit} from '../src/transactions.js';
+import {executeTransaction,ledgerQuantityAudit,replayJournalQuantities} from '../src/transactions.js';
 
 const date='2026-10-23';
 const tx=(m,p,type,extra={})=>executeTransaction(m,{type,positionId:p.id,date,quantity:0,unitPrice:100,...extra});
@@ -35,6 +35,131 @@ test('Three identical lots: selling two realizes exactly zero profit and leaves 
  assert.equal(m.externalCashFlows.length,0);
  assert.equal(ledgerQuantityAudit(m).ok,true);
  assert.equal(safeImport(JSON.parse(backup(m))).positions[0].costBasisExact,'100');
+});
+
+test('AP05 FIFO sells the EUR 10 lot first and reproduces its disposition from native booking CSV',async()=>{
+ const {writeBookingCSV,readBookingCSV,previewBookingCSV}=await import('../src/booking-csv.js');
+ const {readSharedImportFiles}=await import('../src/shared-import.js');
+ const {m,source,cash}=fixture({sourceQuantity:'0',sourceBasis:null});
+ tx(m,source,'buy',{quantity:1,unitPrice:10,date:'2026-10-21',cashPositionId:cash.id});
+ const second=tx(m,source,'buy',{quantity:1,unitPrice:30,date:'2026-10-22',cashPositionId:cash.id});
+ tx(m,source,'sell',{quantity:1,unitPrice:25,date:'2026-10-23',cashPositionId:cash.id});
+ const verify=model=>replayJournalQuantities(model,{includeTimeline:true,includeCosts:true}).costs.get(source.id);
+ const basis=verify(m);
+ assert.deepEqual(basis,{costBasisExact:'30',realizedPnLExact:'15',
+  lots:[{origin:second.id,date:'2026-10-22',quantityExact:'1',costBasisExact:'30'}]});
+ assert.deepEqual([source.costBasisExact,source.realizedPnLExact],['30','15']);
+ const oldBackup=JSON.parse(backup(m));
+ const oldPosition=oldBackup.positions.find(p=>p.id===source.id);
+ Object.assign(oldPosition,{costBasisExact:'20',costBasisEUR:20,realizedPnLExact:'5',realizedPnLEUR:5});
+ const migrated=safeImport(oldBackup);
+ assert.deepEqual(verify(migrated),basis);
+ assert.deepEqual([migrated.positions.find(p=>p.id===source.id).costBasisExact,
+  migrated.positions.find(p=>p.id===source.id).realizedPnLExact],['30','15']);
+ const text=writeBookingCSV(m);
+ const [file]=readSharedImportFiles([{name:'fifo.csv',text}]).documents;
+ const restored=readBookingCSV(file.document);
+ assert.deepEqual(verify(restored),basis);
+ assert.equal(writeBookingCSV(restored),text);
+ assert.equal(previewBookingCSV(restored,file.document).draft,null);
+});
+
+test('AP05 FIFO preserves lot dates during transfers and basis during a split',()=>{
+ const {m,source,target,cash}=fixture({sourceQuantity:'0',sourceBasis:null});
+ const first=tx(m,source,'buy',{quantity:1,unitPrice:10,date:'2026-10-21',cashPositionId:cash.id});
+ const second=tx(m,source,'buy',{quantity:1,unitPrice:30,date:'2026-10-22',cashPositionId:cash.id});
+ tx(m,source,'split',{quantity:1,ratioNumerator:2,ratioDenominator:1,date:'2026-10-23'});
+ tx(m,source,'transfer',{quantity:3,targetPositionId:target.id,date:'2026-10-24'});
+ const {costs}=replayJournalQuantities(m,{includeCosts:true});
+ assert.deepEqual(costs.get(source.id).lots,[{origin:second.id,date:'2026-10-22',quantityExact:'1',costBasisExact:'15'}]);
+ assert.deepEqual(costs.get(target.id).lots,[
+  {origin:first.id,date:'2026-10-21',quantityExact:'2',costBasisExact:'10'},
+  {origin:second.id,date:'2026-10-22',quantityExact:'1',costBasisExact:'15'},
+ ]);
+ assert.deepEqual([source.costBasisExact,target.costBasisExact],['15','25']);
+});
+
+test('AP05 missing intraday purchase order leaves a partial realization unknown and preserves quantities',()=>{
+ for(const [sold,basis,profit] of [[1,null,null],[2,'0','10']]){
+  const {m,source,cash}=fixture({sourceQuantity:'0',sourceBasis:null});
+  for(const unitPrice of [10,30]){
+   const booking=tx(m,source,'buy',{quantity:1,unitPrice,date:'2026-10-21',cashPositionId:cash.id});
+   m.journalEntries.find(entry=>entry.id===booking.journalEntryId).source='csv';
+  }
+  tx(m,source,'sell',{quantity:sold,unitPrice:25,date:'2026-10-22',cashPositionId:cash.id});
+  assert.equal(source.quantityExact,String(2-sold));
+  assert.equal(source.costBasisExact,basis);
+  assert.equal(source.realizedPnLExact,profit);
+  assert.equal(ledgerQuantityAudit(m).ok,true);
+ }
+});
+
+test('AP05 the CSV batch commits the same FIFO outcome and an exact repeat writes nothing',async()=>{
+ const {parseCSV,inferMapping,previewCSV,importCSV}=await import('../src/csv-import.js');
+ const {m,source,cash}=fixture({sourceQuantity:'0',sourceBasis:null});
+ const header='date,type,position,quantity,unitPrice,fee,tax,cashPosition,id';
+ const rows=[
+  `2026-10-23,sell,${source.id},1,25,0,0,${cash.id},SYN-SELL`,
+  `2026-10-21,buy,${source.id},1,10,0,0,${cash.id},SYN-BUY-1`,
+  `2026-10-22,buy,${source.id},1,30,0,0,${cash.id},SYN-BUY-2`,
+ ];
+ for(const order of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]){
+  const draft=structuredClone(m),data=parseCSV([header,...order.map(i=>rows[i])].join('\n')),mapping=inferMapping(data.headers);
+  const plan=previewCSV(draft,data,mapping);
+  assert.deepEqual(plan.issues,[]);
+  assert.equal(plan.ready,3);
+  assert.deepEqual(importCSV(draft,plan),{imported:3,duplicates:0});
+  const position=draft.positions.find(p=>p.id===source.id);
+  assert.deepEqual([position.quantityExact,position.costBasisExact,position.realizedPnLExact],['1','30','15']);
+  assert.equal(draft.positions.find(p=>p.id===cash.id).quantityExact,'1985');
+  const restored=safeImport(JSON.parse(backup(draft)));
+  const verify=model=>replayJournalQuantities(model,{includeCosts:true}).costs.get(source.id);
+  assert.deepEqual(verify(restored),verify(draft));
+  const before=JSON.stringify(restored),repeated=previewCSV(restored,data,mapping);
+  assert.deepEqual(importCSV(restored,repeated),{imported:0,duplicates:3});
+  assert.equal(JSON.stringify(restored),before);
+ }
+});
+
+test('AP05 edits and removes an earlier trade through the shared journal and can restore the exact prior model',async()=>{
+ const {prepareBookingChange,prepareBookingUndo}=await import('../src/booking-management.js');
+ const {m,source,cash}=fixture({sourceQuantity:'0',sourceBasis:null});
+ const oldest=tx(m,source,'buy',{quantity:1,unitPrice:10,date:'2026-10-21',cashPositionId:cash.id});
+ const newer=tx(m,source,'buy',{quantity:1,unitPrice:30,date:'2026-10-22',cashPositionId:cash.id});
+ tx(m,source,'sell',{quantity:1,unitPrice:25,date:'2026-10-23',cashPositionId:cash.id});
+ const baseline=JSON.stringify(m),options={expectedModel:baseline,confirmed:true};
+ const values=model=>[model.positions.find(p=>p.id===source.id),model.positions.find(p=>p.id===cash.id)]
+  .map(p=>[p.quantityExact,p.costBasisExact,p.realizedPnLExact]);
+ const baseRequest={ids:[oldest.id],reason:'Synthetischer Beleg'};
+ const edit=prepareBookingChange(m,{...baseRequest,action:'edit',changes:{quantity:'2',date:'2026-10-21'}},options);
+ assert.deepEqual(values(edit.candidate),[['2','40','15'],['1975',null,null]]);
+ const removal=prepareBookingChange(m,{...baseRequest,action:'remove'},options);
+ assert.deepEqual(values(removal.candidate),[['0','0','-5'],['1995',null,null]]);
+ assert.equal(JSON.stringify(prepareBookingUndo(removal.candidate,removal.receipt)),baseline);
+ assert.equal(JSON.stringify(m),baseline);
+ assert.throws(()=>prepareBookingChange(removal.candidate,{...baseRequest,ids:[newer.id],action:'remove'},
+  {expectedModel:JSON.stringify(removal.candidate),confirmed:true}),/negativem Bestand/);
+});
+
+test('AP05 moving a manual trade to another depot and date replays both positions and settlement accounts',async()=>{
+ const {m,source,target,cash}=fixture({sourceQuantity:'0',sourceBasis:null});
+ const settlement=createPosition({id:'second-settlement',providerId:cash.providerId,accountId:cash.accountId,
+  name:'Other EUR',kind:'cash',quantity:'50',currency:'EUR',price:1},m);
+ m.positions.push(settlement);
+ const buy=tx(m,source,'buy',{quantity:1,unitPrice:10,date:'2026-10-21',cashPositionId:cash.id});
+ const before=JSON.stringify(m);
+ const {prepareBookingChange,prepareBookingUndo}=await import('../src/booking-management.js');
+ const result=prepareBookingChange(m,{ids:[buy.id],action:'edit',reason:'Corrected settlement proof',changes:{
+  date:'2026-10-22',positionId:target.id,cashPositionId:settlement.id,
+ }},{expectedModel:before,confirmed:true});
+ const positions=Object.fromEntries(result.candidate.positions.map(p=>[p.id,[p.quantityExact,p.costBasisExact]]));
+ assert.deepEqual(positions[source.id],['0',null]);
+ assert.deepEqual(positions[target.id],['1','10']);
+ assert.equal(positions[cash.id][0],'2000');
+ assert.equal(positions[settlement.id][0],'40');
+ assert.equal(result.candidate.bookings.find(b=>b.id===buy.id).accountId,target.accountId);
+ assert.equal(result.candidate.journalEntries.find(e=>e.id===buy.journalEntryId).date,'2026-10-22');
+ assert.equal(JSON.stringify(prepareBookingUndo(result.candidate,result.receipt)),before);
 });
 
 test('Reference cost-basis allocation: transfer 2/3 moves exactly EUR 200 of EUR 300',()=>{

@@ -29,7 +29,7 @@ import {krakenLedgerMarkup} from './kraken-ledger-ui.js';
 import {createKrakenImportUI} from './kraken-import-ui.js';
 import {confirmKrakenImport,confirmKrakenWithdrawal} from './kraken-import.js';
 import {accountEvidenceRows} from './account-evidence.js';
-import {updateBookingSelection,bookingSelectionSummary,previewBookingChange,prepareBookingChange,canUndoBookingChange,prepareBookingUndo,bookingChangePermissions,bookingEditRequest,previewBookingArchive,prepareBookingArchive,bookingRowsActionReasons} from './booking-management.js';
+import {updateBookingSelection,bookingSelectionSummary,previewBookingChange,prepareBookingChange,canUndoBookingChange,prepareBookingUndo,bookingChangePermissions,bookingEditRequest,tradeReplayDestinations,previewBookingArchive,prepareBookingArchive,bookingRowsActionReasons} from './booking-management.js';
 import {updatePositionSelection,positionSelectionSummary,previewPositionRemoval,preparePositionRemoval} from './position-selection.js';
 import {historicalWealthView} from './historical-portfolio-value.js';
 import {modeledWealthSeries} from './wealth-model-history.js';
@@ -125,7 +125,7 @@ let legacyAuditPerformed=false;let page='dashboard',filter='all',range='all',cat
 const $=id=>document.getElementById(id), esc=escapeHTML;
 const refreshPortfolioProjection=bindPortfolioProjection($('portfolioProjection'),()=>model);
 const transferMatchingUI=createTransferMatchingUI({restoreFocus:restoreBookingTransferFocus,getModel:()=>model,assertCurrent:async()=>{assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();},commit:async draft=>{assertBookingWritable();model=draft;await save();},onCreate:kind=>$(kind==='cash'?'addWizard':'addBooking').click(),canCreate:kind=>!$(kind==='cash'?'addWizard':'addBooking').disabled});
-const bookingHistoryUI=createBookingHistoryUI({getModel:()=>model,commit:async draft=>{model=draft;await save();}});
+const bookingHistoryUI=createBookingHistoryUI({getModel:()=>model,getRevision:()=>portfolioStore.revision,commit:draft=>save(draft,{resetFilter:false})});
 const walletHistoryUI=createWalletHistoryUI({getModel:()=>model,commit:draft=>save(draft,{resetFilter:false})});
 const PAGES=[['dashboard','Übersicht','dashboard'],['history','Verlauf','history'],['positions','Positionen','positions'],['bookings','Buchungen','bookings'],['more','Mehr','more']];
 const PAGE_DESCRIPTIONS={history:'Historische Werte und ihre Datenabdeckung ansehen.',positions:'Anlagen erfassen, Kurse aktualisieren und Wallets ergänzen.',bookings:'Käufe, Verkäufe, Einzahlungen und Rewards erfassen.',more:'Verwalte Konten, Datenquellen und Backups an einem Ort.'};
@@ -1280,11 +1280,26 @@ function openDirectBookingEdit(id){
  assertBookingWritable();
  const booking=model.bookings.find(b=>b.id===id),expectedModel=JSON.stringify(model);
  if(bookingChangePermissions(model,id).edit.length)throw Error('Diese Buchung benötigt eine gesonderte Prüfung.');
+ const position=model.positions.find(p=>p.id===booking.positionId);
+ const trade=position?.kind!=='cash'?tradeReplayDestinations(model,booking):null;
+ const optionLabel=p=>[model.providers.find(provider=>provider.id===p.providerId)?.name,
+  model.accounts.find(account=>account.id===p.accountId)?.name,p.name].filter(Boolean).join(' · ');
+ const select=(label,key,values,current)=>'<label class="field"><span>'+label+'</span><select name="'+key+'">'+options(values,current)+'</select></label>';
+ const destinations=trade?(
+  (trade.assets.length>1?select('Depot','positionId',trade.assets.map(p=>[p.id,optionLabel(p)]),position.id):'')+
+  (trade.settlements.length?select('Verrechnungskonto','cashPositionId',[['','Ohne Verrechnungskonto'],
+   ...trade.settlements.map(p=>[p.id,optionLabel(p)])],booking.cashPositionId??''):'')
+ ):'';
  showDialog('Buchung bearbeiten','BUCHUNGEN',
-  field('Betrag in EUR','quantity',booking.quantityExact,'text','required inputmode="decimal"')+
-  field('Buchungsdatum','date',booking.date,'date','required')+field('Notiz','notes',booking.notes||'','text','maxlength="180"'),async values=>{
+  field(position?.kind==='cash'?'Betrag in EUR':'Menge','quantity',booking.quantityExact,'text','required inputmode="decimal"')+
+  field('Buchungsdatum','date',booking.date,'date','required')+destinations+
+  (position?.kind==='cash'?'':field('Gebühr in EUR','feeEUR',booking.feeEUR,'text','required inputmode="decimal"')+
+   field('Steuer in EUR','taxEUR',booking.taxEUR,'text','required inputmode="decimal"'))+
+  field('Notiz','notes',booking.notes||'','text','maxlength="180"'),async values=>{
    assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();
-   const request=bookingEditRequest(booking,{...values,quantity:normalizeCSVNumber(values.quantity),reason:'Buchung bearbeitet'});
+   for(const key of ['quantity','feeEUR','taxEUR'])if(values[key]!==undefined)values[key]=normalizeCSVNumber(values[key]);
+   if(values.cashPositionId==='')values.cashPositionId=null;
+   const request=bookingEditRequest(booking,{...values,reason:'Buchung bearbeitet'});
    const {candidate,receipt}=prepareBookingChange(model,request,{expectedModel,confirmed:true});
    await save(candidate,{resetFilter:false});
    directBookingUndo=null;bookingChangeReceipt=receipt;renderBookings();notify('Buchung gespeichert.');
@@ -1303,7 +1318,7 @@ async function changeBookingDirect(button,event){
    directBookingUndo=null;bookingChangeReceipt=null;
   }else{
    const row=bookingHistoryRows(model).find(b=>b.id===id),archived=(model.bookingPresentation?.archivedIds||[]).includes(id);
-   const request={ids:[id],action:'remove',reason:row.type==='buy'?'Kauf mit Gebühr zurückgenommen':'Buchung entfernt'};
+   const request={ids:[id],action:'remove',reason:'Buchung entfernt'};
    const {candidate,receipt}=prepareBookingChange(model,request,{expectedModel:JSON.stringify(model),confirmed:true});
    await save(candidate,{resetFilter:false});
    bookingChangeReceipt=receipt;
@@ -1342,13 +1357,13 @@ function openBookingChange(action,requestedIds=selectedBookingIds){
  const opener=document.activeElement;
  showDialog(action==='remove'?'Buchungen löschen':'Buchung bearbeiten','BUCHUNGEN',
   '<p>'+ids.length+' ausgewählt. Die Vorschau prüft Herkunft, Referenzen und Auswirkungen vor dem Speichern.</p>'+field('Belegreferenz oder Begründung','reason','','text','required maxlength="180"')+
-  (action==='edit'?'<p class="small-help">'+esc((TX_TYPES[b.type]||b.type)+' · '+(position?.name||b.positionName)+' · '+(provider?.name||'Anbieter unbekannt')+' / '+(account?.name||'Konto unbekannt'))+'</p>'+field(economic?'Betrag in EUR':'Menge / Betrag (Original)','quantity',b.quantityExact,'text',economic?'required inputmode="decimal"':'disabled')+field('Buchungsdatum','date',b.date,'date',economic?'required':'disabled')+(!economic?'<p class="small-help">Betrag und Datum sind geschützt.</p><details class="performance-details"><summary>Grund der Einschränkung</summary><div class="performance-details-body">'+esc(permissions.edit.join(' '))+'</div></details>':'')+'<details class="performance-details"><summary><span>Weitere Felder und fachliche Grenzen</span></summary><div class="performance-details-body"><p>Typ, Anlage, Anbieter/Konto, Preis/Währung, Gebühren/Steuern und Transferzuordnungen sind für bestehende Vorgänge hier nicht änderbar. Diese Felder können für diese Buchung derzeit nicht sicher geändert werden. Verknüpfte Vorgänge und Originalbelege müssen erhalten bleiben. Uhrzeit und Kategorie sind für diesen Vorgang nicht gespeichert. Externe Originalbelege bleiben unverändert.</p></div></details>':'')+
+  (action==='edit'?'<p class="small-help">'+esc((TX_TYPES[b.type]||b.type)+' · '+(position?.name||b.positionName)+' · '+(provider?.name||'Anbieter unbekannt')+' / '+(account?.name||'Konto unbekannt'))+'</p>'+field(economic?(position?.kind==='cash'?'Betrag in EUR':'Menge'):'Menge / Betrag (Original)','quantity',b.quantityExact,'text',economic?'required inputmode="decimal"':'disabled')+field('Buchungsdatum','date',b.date,'date',economic?'required':'disabled')+(!economic?'<p class="small-help">Betrag und Datum sind geschützt.</p><details class="performance-details"><summary>Grund der Einschränkung</summary><div class="performance-details-body">'+esc(permissions.edit.join(' '))+'</div></details>':'')+'<details class="performance-details"><summary><span>Weitere Felder und fachliche Grenzen</span></summary><div class="performance-details-body"><p>Typ, Anlage, Anbieter/Konto, Preis/Währung, Gebühren/Steuern und Transferzuordnungen sind für bestehende Vorgänge hier nicht änderbar. Diese Felder können für diese Buchung derzeit nicht sicher geändert werden. Verknüpfte Vorgänge und Originalbelege müssen erhalten bleiben. Uhrzeit und Kategorie sind für diesen Vorgang nicht gespeichert. Externe Originalbelege bleiben unverändert.</p></div></details>':'')+
   (action!=='remove'?field('Notiz','notes',b.notes||'','text',notesAllowed?'maxlength="180"':'disabled'):'')+(action==='edit'?'<div class="booking-delete-action"><button type="button" class="danger-link" id="deleteBooking" '+(permissions.remove.length?'disabled aria-describedby="bookingDeleteReason"':'')+'>Buchung löschen</button>'+(permissions.remove.length?'<p class="small-help" id="bookingDeleteReason">Löschen ist für diese Buchung nicht sicher möglich.</p><details class="performance-details"><summary>Warum ist Löschen gesperrt?</summary><div class="performance-details-body">'+esc(permissions.remove.join(' '))+'</div></details>':'<p class="small-help">Löschen prüft die wirtschaftliche Rücknahme. Archivieren blendet die Buchung nur aus.</p>')+'</div>':''),async values=>{
    assertBookingWritable();if(expectedModel!==JSON.stringify(model))throw Error('Datenstand geändert. Vorschau neu beginnen.');
    const request=action==='edit'?bookingEditRequest(b,values):{ids,action,reason:values.reason,changes:action==='remove'?undefined:{notes:values.notes}};
    const preview=previewBookingChange(model,request),summary=bookingSelectionSummary(model,ids,bookingMatchingIds);
    const effects=preview.effects.map(x=>{
-    const position=model.positions.find(p=>p.id===x.positionId),unit=position?.kind==='fund'?'Anteile':x.currency;
+    const position=model.positions.find(p=>p.id===x.positionId),unit=position?.kind==='cash'?x.currency:position?.kind==='fund'?'Anteile':'Stück';
     return '<li>'+esc((position?.name||x.positionId)+' · '+(model.accounts.find(a=>a.id===x.accountId)?.name||x.accountId)+' · '+x.beforeQuantityExact+' → '+x.afterQuantityExact+' '+unit)+'<br>'+esc('Änderung: '+x.deltaExact+' · Einstand in EUR: '+(x.beforeCostBasisExact??'unbekannt')+' → '+(x.afterCostBasisExact??'unbekannt'))+'<br>'+esc('Gebühren: '+(x.feeEUR??'unbekannt')+' → '+(x.afterFeeEUR??'unbekannt')+' EUR · Steuern: '+(x.taxEUR??'unbekannt')+' → '+(x.afterTaxEUR??'unbekannt')+' EUR')+'<br>'+esc('Externe Geldflüsse: '+(x.beforeFlows.map(f=>f.amountExactEUR).join(', ')||'keine')+' → '+(x.afterFlows.map(f=>f.amountExactEUR).join(', ')||'keine'))+'<br>'+esc(x.history)+'</li>';
    }).join('');
    const transactions=ids.map(id=>{
