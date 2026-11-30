@@ -31,7 +31,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     await p.evaluate(async()=>{const {blankModel,createProvider,createAccount,createPosition,snapshot}=await import('/src/model.js'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'audit-provider',name:'SYNTHETIC UI audit'}));m.accounts.push(createAccount({id:'audit-account',providerId:'audit-provider',name:'SYNTHETIC account',type:'securities'},m));for(const [id,kind,price]of [['cash','cash',1010],['etf','etf',1059],['crypto','crypto',983.1]])m.positions.push(createPosition({id,providerId:'audit-provider',accountId:'audit-account',name:'SYNTHETIC '+kind,kind,quantity:1,price},m));for(const [date,value]of [['2024-01-01','1000'],['2024-02-01','1010'],['2024-03-01','1059']])snapshot(m,date,'SYNTHETIC',{manualTotalEUR:value});const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();});await p.reload();await ready();
    }
    const before=await record();
-   for(const width of [320,390,430,768,1440]){
+   for(const width of [320,390,430,768,1024,1440]){
     await p.setViewportSize({width,height:900});
     for(const page of ['dashboard','history','positions','bookings','more']){
      await nav(page);await scan((filled?'filled':'empty')+' '+page+' '+width);
@@ -52,16 +52,16 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       }
      }
      if(page==='positions'){
-      await geometry(filled?'#positionsPage .action-group .responsive-action,#positionsPage .filter-list .filter':'.position-start-pill button:visible');
+      await geometry(filled?'#positionsPage .action-group .responsive-action,#positionsPage .filter-list .filter':'.position-start-pill button:visible,#positionList #addWizard');
       if(!filled){
        const blank=p.locator('#positionList>.portfolio-start-card');
        assert.equal(await blank.count(),1,'Empty positions remain a single informational state');
-       assert.ok(await blank.getByRole('button',{name:'Backup importieren'}).isVisible());
+       assert.deepEqual(await blank.getByRole('button').evaluateAll(nodes=>nodes.map(node=>node.id)),['addWizard']);
       }
      }
      if(page==='bookings'){
       const book=await p.locator('.booking-header-actions').isVisible();
-      await geometry(book?'.booking-header-actions .responsive-action':'#bookingsPage .panel-actions .responsive-action');
+      await geometry(book?'.booking-header-actions .responsive-action':'#bookingList .booking-start-card .responsive-action');
       if(book){
        assert.ok(await p.locator('.booking-summary').isVisible());
        assert.equal(await p.locator('#openCSVImport').count(),1);
@@ -106,7 +106,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await scan('320x360 synthetic150percent calendar text');await p.keyboard.press('Escape');
   assert.ok(await shortMore.evaluate(e=>document.activeElement===e),'short enlarged calendar Escape returns to More');assert.deepEqual(errors,[]);
   report.engines.push({engine,result:'PASS',scans,checks:['50empty/filled views','real44px nonoverlapping scoped controls','seven-day320px calendar','balanced4+4 wealth presets','calendar4.5contrast','exact accessible donor amount and visible SVG focus','short height/enlarged text/reset/Escape focus','exact IndexedDB nonmutation']});
-  console.log(engine+': UI audit precision/44px/calendar/periods/contrast/focus/50views/Axe/zero writes PASS');
+  console.log(engine+': UI audit precision/44px/calendar/periods/contrast/focus/60views/Axe/zero writes PASS');
  }finally{await browser.close();}
 }
 writeFileSync(out+'/report.json',JSON.stringify(report,null,2));

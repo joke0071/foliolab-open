@@ -2910,13 +2910,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .range-limits{flex-wrap:wrap;font-variant-numeric:tabular-nums}
 #historyValueMetric .summary-line{margin-block-start:5px}
 #bookingsPage .field[hidden]{display:none}
-@media(max-width:720px){
- #bookingPanel.empty-ledger .booking-filter-tools{display:none}
- #bookingPanel.empty-ledger .action-label{display:inline}
- #bookingsPage #bookingPanel.empty-ledger .panel-head-actions .panel-actions.action-group .responsive-action{display:inline-flex;align-items:center;justify-content:center;flex:0 1 auto;width:auto;max-width:100%;height:auto;padding:4px 12px;gap:6px;white-space:normal}
- #bookingsPage #bookingPanel.empty-ledger .panel-head-actions .panel-actions.action-group{max-width:100%;min-width:0;flex-shrink:1}
- #bookingPanel.empty-ledger .action-label{min-width:0;overflow-wrap:anywhere;white-space:normal;line-height:1.3}
-}
+#bookingPanel.empty-ledger .booking-filter-tools{display:none}
 
 #mainContent>#mobileContext:empty{display:none}
 @media(max-width:720px){
@@ -3254,6 +3248,14 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #providerSettings>.portfolio-start-card{margin-top:14px}
 .portfolio-start-card .toolbar-buttons{justify-content:flex-start;margin-top:14px}
 .portfolio-start-card .toolbar-buttons .btn{min-height:44px}
+.portfolio-start-card .action-group{flex-wrap:wrap}
+.portfolio-start-card .action-group .action-label{display:inline}
+#positionList .portfolio-start-card #addWizard,#bookingList .booking-start-card #addBooking{border-radius:999px}
+#bookingList .booking-start-card #addBooking{padding-inline:10px}
+.booking-start-card .action-group{gap:6px}
+.booking-start-card .action-group .action-icon{width:16px;height:16px;flex-basis:16px}
+.booking-start-card .action-group .action-icon svg{width:16px;height:16px}
+.booking-filter-empty p{margin:0 0 10px}
 .btn.tonal{min-height:44px;border:0;border-radius:999px;background:var(--tonal);color:var(--on-tonal)}
 .btn.tonal:hover{background:color-mix(in srgb,var(--tonal) 90%,var(--on-tonal))}
 .portfolio-start-card h2{margin:0;font-size:1.05rem}
@@ -3340,7 +3342,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #mobileContext .position-start-pill{justify-self:end;padding:3px}
 #mobileContext .position-start-pill .action-group{display:flex;align-items:center;flex-wrap:nowrap;gap:2px;margin:0}
 #mobileContext .position-start-pill .responsive-action{display:inline-flex;align-items:center;justify-content:center;gap:3px;width:auto;height:auto;min-height:44px;min-width:44px;margin:0;padding:4px clamp(5px,1.5vw,12px);border:0;border-radius:999px;background:transparent;box-shadow:none;color:var(--on-tonal)}
-#mobileContext .position-start-pill .primary{color:#fff;background:linear-gradient(110deg,#62419a,#7b4ca1)}
 #mobileContext .position-start-pill .action-label{display:inline;color:inherit;font-size:.8125rem;line-height:1.15;font-weight:600}
 #mobileContext .position-start-pill .action-icon{display:grid;place-items:center;width:16px;height:16px;color:inherit}
 #mobileContext .position-start-pill .action-svg{width:100%;height:100%;stroke:currentColor}
@@ -3460,8 +3461,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 #systemHeader[data-backup=saved] .system-backup-link{color:var(--success,#15704d)}
 .system-backup-strip{
- display:flex;align-items:center;gap:clamp(4px,1.8vw,10px);padding-inline:8px;
- border-radius:14px;background:rgb(255 255 255 / 55%);box-shadow:inset 0 1px 0 rgb(255 255 255 / 80%);
+ display:flex;align-items:center;gap:clamp(4px,1.8vw,10px);
  font-size:clamp(.75rem,3.2vw,.875rem)
 }
 .system-backup-strip a{
@@ -3470,18 +3470,17 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 .system-storage-icon{
  display:inline-flex;align-items:center;justify-content:center;flex:0 0 26px;width:26px;height:26px;
- border-radius:8px;overflow:visible;background:rgb(15 23 42 / 5%)
+ overflow:visible
 }
 .system-storage-icon>span{display:inline-flex}
 .system-storage-icon svg{width:17px;height:17px;overflow:visible}
 .system-backup-strip [data-state=idle] .system-storage-icon svg{opacity:.6}
 .system-backup-strip :is([data-state=ok],[data-state=open]){color:var(--ink);font-weight:600}
-.system-backup-strip [data-state=ok] .system-storage-icon{background:rgba(16,185,129,.16);color:#007452}
-.system-backup-strip [data-state=open] .system-storage-icon{background:rgba(245,158,11,.16);color:#895400}
+.system-backup-strip [data-state=ok] .system-storage-icon{color:#007452}
+.system-backup-strip [data-state=open] .system-storage-icon{color:#895400}
 .system-backup-strip [data-state=open] [data-summary-icon=shield],
 .system-backup-strip a:not([data-state=open]) [data-summary-icon=shield-alert]{display:none}
-.system-storage-connector{flex:1;height:1px;background:rgb(80 101 126 / 25%)}
-.system-backup-strip [data-state=ok]+.system-storage-connector:has(+[data-state=ok]){background:rgb(0 116 82 / 45%)}
+.system-storage-connector{flex:1;height:1px;background:var(--line)}
 .system-source-status{
  anchor-name:--system-source-status;
  display:grid;align-items:center;grid-template-columns:32px repeat(4,minmax(44px,1fr));gap:2px;
@@ -3527,7 +3526,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 @media(hover:hover){#systemHeader a:hover{text-decoration:underline;text-underline-offset:3px}}
 @media(min-width:721px){
  .layout:has(#morePage.active) #installButton{display:none}
- #bookingPanel.empty-ledger .booking-filter-tools{display:none}
 }
 @media(max-width:720px){
  #positionOverview #positionFilterPanel>summary{font-size:.8125rem;gap:2px}

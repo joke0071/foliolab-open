@@ -9,11 +9,11 @@ const widths=[320,360,390,430,767,768,900,1024,1280,1440];
 const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
  const mobile=width<=767;
  const book=name==='bookings';
- const group=target.locator(book?'.booking-header-actions .action-group':'#'+name+'Page .action-group');
+ const group=target.locator(emptyBookings?'#bookingList .booking-start-card .action-group':book?'.booking-header-actions .action-group':'#'+name+'Page .action-group');
    const measured=await group.evaluate(el=>{
     const buttons=[...el.querySelectorAll('.responsive-action')];
     const rects=buttons.map(x=>x.getBoundingClientRect());
-    const parent=el.closest('.toolbar,.panel-head-actions,.booking-header-actions').getBoundingClientRect();
+    const parent=el.closest('.toolbar,.panel-head-actions,.booking-header-actions,.booking-start-card').getBoundingClientRect();
     const labelVisible=buttons.map(x=>getComputedStyle(x.querySelector('.action-label')).display!=='none');
     return {
      labels:labelVisible,rects:rects.map(r=>({x:r.left,y:r.top,w:r.width,h:r.height})),
@@ -30,17 +30,26 @@ const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
    assert.ok(measured.within,name+' buttons exceed card at '+width+': '+JSON.stringify(measured));
    assert.ok(measured.scroll<=measured.viewport+1,name+' horizontal overflow at '+width+': '+JSON.stringify(measured));
    assert.ok(measured.rects.every(x=>Math.abs(x.y-measured.rects[0].y)<=1),name+' buttons wrapped at '+width);
+   if(emptyBookings){
+    assert.equal(await target.locator('.booking-header-actions').isVisible(),false);
+    assert.equal(await target.locator('.booking-prompt').isVisible(),true);
+    assert.equal(await target.locator('.booking-metrics').isVisible(),false);
+    assert.deepEqual(await group.locator('.action-label').allInnerTexts(),['Buchung','CSV importieren']);
+    assert.ok(measured.rects.every(r=>r.w>=44&&r.h>=44));
+    assert.ok(measured.labelsWithin.every(Boolean));
+    return;
+   }
    if(book){
     const heading=await target.locator('.booking-scope').boundingBox(),pill=await group.boundingBox();
     assert.ok(heading.x+heading.width+4<=pill.x && heading.y<pill.y+pill.height && heading.y+heading.height>pill.y,'title and actions at '+width);
     const header=await target.locator('#mobileHeader').boundingBox();
     assert.ok(header.height>=100&&header.height<=145,'compact journal header at '+width);
-    assert.equal(await target.locator('.booking-prompt').isVisible(),emptyBookings);
-    assert.equal(await target.locator('.booking-metrics').isVisible(),!emptyBookings);
+    assert.equal(await target.locator('.booking-prompt').isVisible(),false);
+    assert.equal(await target.locator('.booking-metrics').isVisible(),true);
     assert.equal(await group.locator('#openCSVImport svg').evaluate(svg=>getComputedStyle(svg).strokeWidth),'1.5px');
     assert.equal(await group.locator('#addBooking .booking-short-label').evaluate(label=>getComputedStyle(label).color),'rgb(255, 255, 255)');
     assert.match(await group.locator('#addBooking').evaluate(b=>getComputedStyle(b).backgroundImage),/linear-gradient/);
-    assert.deepEqual(await group.locator('.booking-short-label').allTextContents(),['CSV','Manuell']);
+    assert.deepEqual(await group.locator('.booking-short-label').allTextContents(),['CSV','Buchung']);
     assert.ok(measured.rects.every(r=>r.w>=44&&r.h>=44));
     return;
    }
@@ -79,7 +88,7 @@ try{
    await page.locator(nav+' [data-page="'+tab+'"]').click();
    if(name==='positions'){
     const pill=page.locator('.position-start-pill');
-    assert.deepEqual(await pill.locator('button:visible .action-label').allTextContents(),['Anlage','Wallet']);
+    assert.deepEqual(await pill.locator('button:visible .action-label').allTextContents(),['Wallet']);
     for(const button of await pill.locator('button:visible').all()){
      const box=await button.boundingBox();assert.ok(box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=width+1);
     }
@@ -97,7 +106,7 @@ try{
   await page.locator(nav+' [data-page="history"]').click();
   assert.equal(await page.locator('#historyCoverage').isVisible(),false);
   assert.equal(await page.locator('[data-history-unit=eur]').isVisible(),false);
-  assert.equal(await page.locator('#historyPage button[data-action="start-wizard"]:visible').count(),1);
+  assert.equal(await page.locator('#historyPage button[data-action="start-wizard"]:visible').count(),0);
   assert.equal(await page.locator('#historyPage #addWallet').count(),0,'History must not have a wallet action');
   assert.equal((await page.locator('#historyCalendarDisclosure > summary').textContent()).trim(),'','Calendar trigger must stay icon-only');
   assert.ok((await page.locator('#pageDescription').textContent())?.length>15,'History needs a descriptive subtitle');
@@ -154,13 +163,13 @@ try{
   const emptyBefore=await record();
   await filled.locator('#mobileNav [data-page="bookings"]').click();
   // Synthetic label typography stress; this is not a browser-zoom measurement.
-  await filled.locator('.booking-header-actions .action-group .booking-short-label').evaluateAll(labels=>{for(const label of labels)label.style.fontSize=parseFloat(getComputedStyle(label).fontSize)*2+'px';});
+  await filled.locator('#bookingList .booking-start-card .action-label').evaluateAll(labels=>{for(const label of labels)label.style.fontSize=parseFloat(getComputedStyle(label).fontSize)*2+'px';});
   for(const width of [320,390]){
    await filled.setViewportSize({width,height:850});
-   const measured=await filled.locator('.booking-header-actions .action-group').evaluate(group=>{
+   const measured=await filled.locator('#bookingList .booking-start-card .action-group').evaluate(group=>{
     const box=group.getBoundingClientRect();
     return {viewport:innerWidth,scroll:document.documentElement.scrollWidth,groupWithin:box.left>=0&&box.right<=innerWidth+1,buttons:[...group.querySelectorAll('.responsive-action')].map(button=>{
-     const r=button.getBoundingClientRect(),label=button.querySelector('.booking-short-label'),l=label.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(label);
+     const r=button.getBoundingClientRect(),label=button.querySelector('.action-label'),l=label.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(label);
      return {width:r.width,height:r.height,labelWithin:l.left>=r.left-1&&l.right<=r.right+1&&l.top>=r.top-1&&l.bottom<=r.bottom+1,textWithin:[...range.getClientRects()].every(t=>t.left>=r.left-1&&t.right<=r.right+1&&t.top>=r.top-1&&t.bottom<=r.bottom+1),withinGroup:r.left>=box.left-1&&r.right<=box.right+1};
     })};
    });
@@ -196,7 +205,7 @@ try{
    const storage=new PortfolioStorage();await storage.initialize();await storage.save(blankModel());storage.close();
   });
   await filled.reload();await ready();
-  await filled.locator('.booking-header-actions').waitFor();
+  await filled.locator('#bookingList .booking-start-card').waitFor();
   assert.equal(await filled.locator('#bookingList [data-booking-id]').count(),0);
   assert.equal(await filled.locator('.booking-metrics').isVisible(),false);
   assert.ok(await filled.locator('.booking-prompt').isVisible());
