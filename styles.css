@@ -2498,6 +2498,7 @@ dialog .icon-close {
  padding-inline:8px;
  background:transparent;
 }
+#providerOverview .provider-holdings .position-history-label {color:var(--muted)}
 #providerOverview .provider-holdings .account-allocation svg {color:var(--account-card-ink)}
 .page :is(.holding-expand,.position-booking-history)>summary {color:var(--primary)}
 #dashboardPage .dashboard-providers .provider-position-chevron {border-color:var(--muted)}
