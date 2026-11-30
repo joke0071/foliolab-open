@@ -30,7 +30,7 @@
  </div>
  <nav class="system-backup-strip" id="systemBackupStrip" aria-label="Speicherstatus" data-tone="attention">
   <a id="headLocalStorage" href="?page=more#morePrivacy" data-summary-route="morePrivacy" data-state="idle" aria-label="Lokal · Speicher wird geprüft">
-   <span class="system-storage-icon" aria-hidden="true"><span data-summary-icon="database"></span><span data-summary-icon="check"></span></span><span>Lokal</span>
+   <span class="system-storage-icon" aria-hidden="true"><span data-summary-icon="database"></span></span><span>Lokal</span>
   </a>
   <span class="system-storage-connector" aria-hidden="true"></span>
   <a id="headLocalBackup" href="?page=more#moreData" data-summary-route="moreData" data-state="open" aria-label="Backup · Noch kein lokales Backup erstellt">
@@ -38,18 +38,28 @@
   </a>
   <span class="system-storage-connector" aria-hidden="true"></span>
   <a id="headDriveStorage" href="?page=more#googleDriveBackupSetup" data-summary-route="googleDriveBackupSetup" data-state="idle" aria-label="Drive · Nicht verbunden">
-   <span class="system-storage-icon" aria-hidden="true"><span data-summary-icon="cloud"></span><span data-summary-icon="check"></span></span><span>Drive</span>
+   <span class="system-storage-icon" aria-hidden="true"><span data-summary-icon="cloud"></span></span><span>Drive</span>
   </a>
  </nav>
  <nav class="system-source-status" aria-label="Quellenstatus">
-  <a href="?page=more#marketSettings" data-summary-route="marketSettings" data-state="partial"><span id="headSources">Kurse 1/4</span></a>
-  <span aria-hidden="true">·</span>
-  <a href="?page=more#optionalConnections" data-summary-route="optionalConnections" data-state="default"><span id="headWorkers">Worker 0/2</span></a>
-  <span aria-hidden="true">·</span>
-  <a href="?page=more#blockchainSettings" data-summary-route="blockchainSettings" data-state="default"><span id="headChains">Chains 0/3</span></a>
-  <span aria-hidden="true">·</span>
-  <a href="?page=more#refreshPreference" data-summary-route="refreshPreference"><span id="headRefreshInterval">Täglich</span></a>
+  <button type="button" class="system-source-info" id="sourceStatusInfoToggle" aria-label="Quellenstatus erklären" aria-haspopup="dialog" popovertarget="sourceStatusInfo" data-summary-icon="info"></button>
+  <a href="?page=more#marketSettings" data-summary-route="marketSettings" data-state="partial"><span data-summary-icon="history" aria-hidden="true"></span><span id="headSources">Kurse 1/4</span></a>
+  <a href="?page=more#blockchainSettings" data-summary-route="blockchainSettings" data-state="partial"><span data-summary-icon="network" aria-hidden="true"></span><span id="headChains">Chains 1/3</span></a>
+  <a href="?page=more#optionalConnections" data-summary-route="optionalConnections" data-state="default"><span data-summary-icon="plug" aria-hidden="true"></span><span id="headWorkers">Worker 0/2</span></a>
+  <a href="?page=more#refreshPreference" data-summary-route="refreshPreference"><span data-summary-icon="refresh" aria-hidden="true"></span><span id="headRefreshInterval">Täglich</span></a>
  </nav>
+ <div id="sourceStatusInfo" popover="auto" role="dialog" aria-labelledby="sourceStatusInfoTitle">
+  <div class="dialog-head">
+   <h2 id="sourceStatusInfoTitle">Quellen &amp; Aktualisierung</h2>
+   <button type="button" class="icon-close" popovertarget="sourceStatusInfo" popovertargetaction="hide" aria-label="Quelleninfo schließen" autofocus>×</button>
+  </div>
+  <dl>
+   <div><dt data-source-status-label="headSources"></dt><dd>CoinGecko liefert Kryptokurse ohne Schlüssel. Alpha Vantage, Marketstack und EODHD sind optional.</dd></div>
+   <div><dt data-source-status-label="headChains"></dt><dd>Der öffentliche Solana-RPC ist eingebaut. Ein eigener RPC belegt denselben Platz. Etherscan und Binplorer sind optional.</dd></div>
+   <div><dt data-source-status-label="headWorkers"></dt><dd>Optionale Worker für die Wertpapiersuche und Kursdaten von EODHD.</dd></div>
+   <div><dt data-source-status-label="headRefreshInterval"></dt><dd>Rhythmus für automatische Kursupdates. Bei „Manuell“ startest du den Abruf selbst.</dd></div>
+  </dl>
+ </div>
 </section>
 <p id="mobileRefreshStatus">Kurse und Wallet-Bestände werden geladen …</p><p id="mobileBackupTime" hidden></p><div id="mobilePortfolioHead"><div id="mobileContext"></div><section id="overviewModes" aria-label="Übersichtsheader">
 <div class="overview-mode-row"><div id="marketTitle" hidden><div class="market-heading-line"><strong id="marketHeading">Marktindikatoren</strong><button id="marketInfoToggle" type="button" aria-label="Marktklima: Teilweise" data-climate="gray" popovertarget="marketInfo" hidden><span class="climate-dot" aria-hidden="true"></span></button></div></div><div class="overview-switches"><div id="overviewMode" class="summary-units" role="group" aria-label="Übersichtsansicht"><button type="button" data-overview-mode="depot" aria-pressed="true">Depot</button><button type="button" data-overview-mode="market" aria-pressed="false">Markt</button></div><div class="allocation-units summary-units" role="group" aria-label="Einheit der Anlageklassen"><button type="button" data-allocation-unit="eur" aria-pressed="true">€</button><button type="button" data-allocation-unit="percent" aria-pressed="false">%</button></div></div></div>

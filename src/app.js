@@ -76,7 +76,7 @@ import {portfolioXirr,portfolioTwr,modifiedDietz} from './performance.js';
 import {capitalReferenceSeries} from './capital-flows.js';
 import {bindPortfolioProjection} from './portfolio-projection-ui.js';
 import {NETWORKS,getAdapter} from './blockchain-adapters.js';
-import {solanaRpcRead} from './solana-rpc.js';
+import {DEFAULT_SOL_RPC,SOLANA_PUBLIC_FALLBACK,solanaRpcRead} from './solana-rpc.js';
 import {updateScannedWalletPosition} from './wallet-scan-update.js';
 import {walletHoldingKey} from './wallet-identity.js';
 import {legacyQuoteDiscrepancies,verifiedCurrentQuote,applyVerifiedQuoteRepair} from './legacy-quote-audit.js';
@@ -200,6 +200,13 @@ historyMetric.addEventListener('click',event=>{
  if(button){historyUnit=button.dataset.historyUnit;renderHistory();}
 });
 document.querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
+const sourceStatusInfo=$('sourceStatusInfo');
+sourceStatusInfo.addEventListener('beforetoggle',event=>{
+ if(event.newState!=='open')return;
+ for(const label of sourceStatusInfo.querySelectorAll('[data-source-status-label]')){
+  label.textContent=$(label.dataset.sourceStatusLabel).textContent;
+ }
+});
 // Firefox can dispatch link activation by Enter with a nonzero click count.
 const isNonPointerActivation=event=>event.pointerType===''||event.detail===0;
 document.addEventListener('click',event=>{
@@ -231,6 +238,7 @@ $('summaryMonth').addEventListener('change',event=>{
 function showRoute({focus=false}={}){
  const compact=mobileMenuPinned();
  if(page!=='dashboard')marketHeader.leave();
+ if(page!=='more'&&sourceStatusInfo.matches(':popover-open'))sourceStatusInfo.hidePopover();
  placeListSummary();
  $('mobileHeader').dataset.section=page;
  const id=sectionHash(page).slice(1);
@@ -530,18 +538,23 @@ function updateConnectionTiles(){
  const workers=[s.publicInstrumentEndpoint,s.eodhdWorkerEndpoint&&s.eodhdWorkerAccessToken];
  const workerCount=workers.filter(Boolean).length;
  $('optionalConnectionStatus').textContent=workerCount?workerCount+' eingerichtet':'Nicht eingerichtet';
- const ownSolanaRpc=s.solanaRpc&&s.solanaRpc.replace(/\/$/,'')!==defaultSettings().solanaRpc;
- const chains=[s.etherscanKey,s.binplorerKey,ownSolanaRpc];
- const chainCount=chains.filter(Boolean).length;
+ const solanaRpc=(s.solanaRpc||DEFAULT_SOL_RPC).replace(/\/$/,'');
+ const publicSolanaRpc=solanaRpc===DEFAULT_SOL_RPC||solanaRpc===SOLANA_PUBLIC_FALLBACK;
+ const chains=[
+  [publicSolanaRpc?'Solana-RPC (öffentlich)':'Solana-RPC (eigener Zugang)',true],
+  ['Etherscan',Boolean(s.etherscanKey)],
+  ['Binplorer',Boolean(s.binplorerKey)]
+ ];
+ const chainCount=chains.filter(([,on])=>on).length;
  const workerBadge=$('headWorkers'),chainBadge=$('headChains');
  workerBadge.textContent=`Worker ${workerCount}/${workers.length}`;
  workerBadge.parentElement.dataset.state=workerCount?'configured':'default';
  workerBadge.parentElement.title='Eingerichtete Such- und Kurs-Worker';
  workerBadge.parentElement.setAttribute('aria-label',workerBadge.textContent+' · Such- und Kurs-Worker');
  chainBadge.textContent=`Chains ${chainCount}/${chains.length}`;
- chainBadge.parentElement.dataset.state=chainCount?'configured':'default';
- chainBadge.parentElement.title='Eigene Blockchain-Zugänge · öffentliche Dienste sind verfügbar';
- chainBadge.parentElement.setAttribute('aria-label',chainBadge.textContent+' · Eigene Blockchain-Zugänge');
+ chainBadge.parentElement.dataset.state=chainCount===chains.length?'configured':'partial';
+ chainBadge.parentElement.title=chains.map(([name,on])=>name+': '+(on?'eingerichtet':'aus')).join(' · ');
+ chainBadge.parentElement.setAttribute('aria-label',chainBadge.textContent+' · '+chainBadge.parentElement.title);
 }
 function countLabel(count,singular,plural){
  return count+' '+(count===1?singular:plural);
