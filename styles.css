@@ -3565,12 +3565,14 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  --focus-gap:calc(-1 * var(--focus-width));--focus-fill:inset 0 0 0 4px var(--focus-layer);
  border-color:transparent!important;
 }
-/* Keep native select interaction while letting WebKit paint the focus layer. */
-select:not([multiple],[size]:not([size="1"])){
- appearance:none;padding-inline-end:32px;
- background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
- background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;
- background-size:5px 5px;background-repeat:no-repeat
+/* Let WebKit paint the focus layer while preserving the resting select style. */
+@media(forced-colors:none){
+ :where(html:not([data-focus-pointer])) select:not([multiple],[size]:not([size="1"])):focus-visible{
+  appearance:none;padding-inline-end:32px;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;
+  background-size:5px 5px;background-repeat:no-repeat
+ }
 }
 :where(html:not([data-focus-pointer])) #donut .allocation-segment:focus-visible{
  outline:none;stroke:var(--focus-ring);stroke-width:2px;vector-effect:non-scaling-stroke
@@ -3584,7 +3586,6 @@ select:not([multiple],[size]:not([size="1"])){
  }
 }
 @media(forced-colors:active){
- select:not([multiple],[size]:not([size="1"])){appearance:auto;background-image:none}
  :where(a[href],button,input,select,textarea,summary,[tabindex],[contenteditable=true],.selection-glyph,#mobileNav button>:is(svg,img)){
   --focus-ring:Highlight!important;
   --focus-layer:transparent
