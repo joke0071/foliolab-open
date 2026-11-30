@@ -7,7 +7,7 @@
   "related_applications": [
     {"platform": "webapp", "url": "./manifest.webmanifest"}
   ],
-  "display": "standalone",
+  "display": "fullscreen",
   "background_color": "#f5f7fa",
   "theme_color": "#f5f7fa",
   "icons": [

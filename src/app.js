@@ -3909,7 +3909,10 @@ if('serviceWorker'in navigator&&(location.protocol==='https:'||['localhost','127
  }).catch(()=>{});
 }
 const standaloneMedia=matchMedia('(display-mode: standalone)');
+const fullscreenMedia=matchMedia('(display-mode: fullscreen)');
 const installDesktopMedia=matchMedia('(min-width: 721px)');
+const launchedFullscreen=()=>fullscreenMedia.matches&&!document.fullscreenElement;
+let fullscreenFromStandalone=false;
 function restoreInstallFocus(origin){
  const target=origin?.isConnected&&origin.getClientRects().length?origin:document.querySelector('#sidebarNav [data-page="more"]:not([hidden]),#mobileNav [data-page="more"]:not([hidden])');
  if(target?.getClientRects().length)target.focus({preventScroll:true});
@@ -3930,7 +3933,10 @@ async function checkMobileInstallation(){
  updateInstallControls();
 }
 function updateInstallControls(){
- const installed=standaloneMedia.matches||navigator.standalone===true||document.documentElement.dataset.appInstalled==='1'||relatedInstallState==='installed',direct=Boolean(installPrompt);
+ const installed=standaloneMedia.matches||launchedFullscreen()||
+  (Boolean(document.fullscreenElement)&&fullscreenFromStandalone)||
+  navigator.standalone===true||document.documentElement.dataset.appInstalled==='1'||relatedInstallState==='installed';
+ const direct=Boolean(installPrompt);
  $('headBackup').hidden=!installed;
  const hint=$('sidebarInstallHint'),active=document.activeElement;
  document.querySelectorAll('[data-install-action]').forEach(button=>{
@@ -3949,6 +3955,26 @@ void checkMobileInstallation();
 window.addEventListener('pageshow',checkMobileInstallation);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void checkMobileInstallation();});
 updateInstallControls();standaloneMedia.addEventListener('change',updateInstallControls);installDesktopMedia.addEventListener('change',updateInstallControls);
+fullscreenMedia.addEventListener('change',updateInstallControls);
+const fullscreenButton=$('toggleFullscreen'),fullscreenRoot=document.documentElement;
+if(document.fullscreenEnabled&&typeof fullscreenRoot.requestFullscreen==='function'&&typeof document.exitFullscreen==='function'){
+ const updateFullscreenButton=()=>{
+  fullscreenButton.hidden=launchedFullscreen();
+  fullscreenButton.textContent=document.fullscreenElement===fullscreenRoot?'Vollbild beenden':'Vollbild';
+ };
+ fullscreenButton.addEventListener('click',async()=>{
+  try{
+   if(document.fullscreenElement===fullscreenRoot)await document.exitFullscreen();
+   else{
+    fullscreenFromStandalone=standaloneMedia.matches;
+    await fullscreenRoot.requestFullscreen({navigationUI:'hide'});
+   }
+  }catch{notify('Vollbild ist in diesem Fenster gerade nicht verfügbar.',true);}
+ });
+ document.addEventListener('fullscreenchange',updateFullscreenButton);
+ fullscreenMedia.addEventListener('change',updateFullscreenButton);
+ updateFullscreenButton();
+}
 // The completed app owns unlocking; a missing watchdog asset must not trap it.
 const startupOverlay=$('appStartup');
 if(getComputedStyle(startupOverlay).visibility==='visible'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
