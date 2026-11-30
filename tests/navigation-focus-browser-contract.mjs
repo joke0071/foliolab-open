@@ -38,8 +38,13 @@ export async function navigationFocusBrowserContract({p,nav,record,engine}){
     await p.keyboard.press('Tab');
    }
    assert.equal(await menu.locator('[data-page=dashboard]').evaluate(e=>e===document.activeElement),true,'Status actions precede the primary navigation');
+   const provider=p.locator('#addProvider'),account=p.locator('#addAccount');
    await p.locator('#sectionNav a').last().focus();await p.keyboard.press('Tab');
-   assert.equal(await p.locator('#addAccount').evaluate(e=>e===document.activeElement),true,'Tab continues from the status actions into the account controls');
+   assert.equal(await provider.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab reaches the primary provider action after the sub-navigation');
+   await p.keyboard.press('Tab');
+   assert.equal(await account.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab reaches the account action after the provider action');
+   await p.keyboard.press('Shift+Tab');
+   assert.equal(await provider.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Shift+Tab from the account action returns to the provider action');
   }
   assert.deepEqual(await record(),before,'navigation does not change canonical data or revision');
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');
