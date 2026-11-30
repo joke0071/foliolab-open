@@ -1,5 +1,28 @@
 /** Shared CSV character machine. No header, financial, network or persistence assumptions. */
 const separators=[';',',','\t'];
+const maxCSVLength=2_000_000;
+
+/** Decode generic CSV bytes before parsing. The native flatex decoder remains separate. */
+export function readCSVText(input){
+ const bytes=input instanceof ArrayBuffer?new Uint8Array(input):input;
+ if(!(bytes instanceof Uint8Array))throw TypeError('CSV-Datei als Uint8Array oder ArrayBuffer erwartet.');
+ if(!bytes.length||bytes.length>maxCSVLength)throw Error('CSV leer oder größer als 2 MB.');
+ if((bytes[0]===0xff&&bytes[1]===0xfe)||(bytes[0]===0xfe&&bytes[1]===0xff))
+  throw Error('CSV in UTF-16 wird nicht unterstützt. Bitte als UTF-8 exportieren.');
+ const utf8BOM=bytes[0]===0xef&&bytes[1]===0xbb&&bytes[2]===0xbf;
+ let text;
+ try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+ catch{
+  if(utf8BOM)throw Error('CSV hat eine UTF-8-BOM, enthält aber ungültige UTF-8-Bytes.');
+  if(bytes.some(byte=>byte>=0x80&&byte<=0x9f))
+   throw Error('CSV-Kodierung unklar: C1-Bytes können zu Windows-1252 gehören. Bitte als UTF-8 exportieren.');
+  // TextDecoder maps ISO-8859-1 to Windows-1252. Their text mappings match outside C1.
+  text=new TextDecoder('iso-8859-1').decode(bytes);
+ }
+ if(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/u.test(text))
+  throw Error('CSV enthält Binärdaten oder nicht unterstützte Steuerzeichen.');
+ return text;
+}
 
 function detectDelimiter(raw){
  // Candidate order is also the preference for ties and single-column files.
@@ -30,7 +53,7 @@ function detectDelimiter(raw){
 
 export function readCSVRecords(input,{delimiter,maxRecords=5001}={}){
  const raw=String(input||'').replace(/^\uFEFF/,'');
- if(!raw.trim()||raw.length>2_000_000)throw Error('CSV leer oder größer als 2 MB.');
+ if(!raw.trim()||raw.length>maxCSVLength)throw Error('CSV leer oder größer als 2 MB.');
  if(!Number.isSafeInteger(maxRecords)||maxRecords<1||maxRecords>5021)throw Error('CSV-Zeilengrenze ungültig.');
  const sep=delimiter||detectDelimiter(raw);
  if(!separators.includes(sep))throw Error('CSV-Trennzeichen ungültig.');

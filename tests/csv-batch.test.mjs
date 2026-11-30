@@ -4,9 +4,38 @@ import {readFileSync} from 'node:fs';
 import {fixture,csv,preview} from './p0-import-fixture.mjs';
 import {prepareCSVBatch,csvPreviewSummary,csvUndoReceipt,canUndoCSV,undoCSV} from '../src/csv-batch.js';
 import {parseCSV,normalizeCSVNumber,previewCSV,inferMapping,importCSV} from '../src/csv-import.js';
-import {readCSVRecords} from '../src/csv-records.js';
+import {readCSVRecords,readCSVText} from '../src/csv-records.js';
 import {backup,safeImport,snapshot} from '../src/model.js';
 const file=name=>({name,text:readFileSync(new URL('./fixtures/flh03/'+name,import.meta.url),'utf8')});
+test('CSV byte reader uses strict UTF-8, removes its BOM and falls back to Latin-1',()=>{
+ const text='Gebühr;Stück\r\nMüller;1';
+ const utf8=new TextEncoder().encode(text);
+ const latin1=Uint8Array.from(text,character=>character.charCodeAt(0));
+ const withBOM=Uint8Array.of(0xef,0xbb,0xbf,...utf8);
+ assert.equal(readCSVText(utf8),text);
+ assert.equal(readCSVText(withBOM.buffer),text);
+ assert.equal(readCSVText(latin1),text);
+ assert.deepEqual(parseCSV(readCSVText(latin1)).rows,[{'Gebühr':'Müller','Stück':'1'}]);
+ const ascii='Date;Amount\n2026-11-01;1';
+ assert.equal(readCSVText(new TextEncoder().encode(ascii)),ascii);
+ const euro=text.replace('Müller','Müller €');
+ assert.equal(readCSVText(new TextEncoder().encode(euro)),euro);
+});
+test('CSV byte reader rejects ambiguous fallback bytes and malformed BOM-marked UTF-8',()=>{
+ for(const byte of [0x80,0x85,0x96,0x9f])
+  assert.throws(()=>readCSVText(Uint8Array.of(0x41,byte)),/Kodierung unklar.*Windows-1252/);
+ assert.throws(()=>readCSVText(Uint8Array.of(0xef,0xbb,0xbf,0xc3,0x28)),/ungültige UTF-8-Bytes/);
+});
+test('CSV byte reader rejects UTF-16, binary controls and invalid input sizes',()=>{
+ for(const bytes of [[0xff,0xfe,0x41,0x00],[0xfe,0xff,0x00,0x41]])
+  assert.throws(()=>readCSVText(Uint8Array.from(bytes)),/UTF-16/);
+ for(const bytes of [[0x41,0x00,0x42],[0x41,0x1a],[0x41,0x7f],[0x41,0xc2,0x85]])
+  assert.throws(()=>readCSVText(Uint8Array.from(bytes)),/Binärdaten oder.*Steuerzeichen/);
+ assert.throws(()=>readCSVText('A;B'),TypeError);
+ assert.throws(()=>readCSVText(new Uint8Array()),/leer oder größer als 2 MB/);
+ assert.throws(()=>readCSVText(new Uint8Array(2_000_001)),/leer oder größer als 2 MB/);
+ assert.equal(readCSVText(new Uint8Array(2_000_000).fill(0x41)).length,2_000_000);
+});
 test('CSV delimiter detection counts only separators outside quoted header cells',()=>{
  const parsed=parseCSV('Datum;"Notiz, Text, Quelle, Intern";Betrag\r\n2026-11-01;"a,b";12,50');
  assert.equal(parsed.delimiter,';');
