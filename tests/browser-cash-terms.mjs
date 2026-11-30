@@ -30,7 +30,7 @@ class Handler(SimpleHTTPRequestHandler):
   super().do_GET()
 HTTPServer(('127.0.0.1',4188),Handler).serve_forever()`;
  const server=spawn('python3',['-c',handler],{stdio:'ignore'});
- for(let i=0;i<40;i++){try{if((await fetch(base)).ok)return server;}catch{}await new Promise(r=>setTimeout(r,100));}
+ for(let i=0;i<40;i++){try{if((await fetch(base,{method:'HEAD'})).ok)return server;}catch{}await new Promise(r=>setTimeout(r,100));}
  await stop(server);throw Error('Testserver did not start');
 }
 for(const name of (process.env.TERM_ENGINES||'chromium').split(',')){
@@ -55,7 +55,9 @@ for(const name of (process.env.TERM_ENGINES||'chromium').split(',')){
   if(!live){
    // Upgrade the actual installed worker to the shipped revision, preserving the synthetic portfolio.
    assert.ok((await page.evaluate(()=>caches.keys())).includes('foliolab-open-v149'));
-   await fetch(base+'/__release/update');
+   const update=await fetch(base+'/__release/update');
+   assert.equal(await update.text(),'updated');
+   assert.ok(update.ok);
    const reloaded=page.waitForEvent('load',{timeout:20000});
    await page.evaluate(()=>{setTimeout(()=>{navigator.serviceWorker.ready.then(registration=>registration.update());},0);});
    await reloaded;

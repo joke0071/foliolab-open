@@ -7,8 +7,10 @@ import {transferFixture} from './transfer-matching-fixture.mjs';
 export async function localeDisplayBrowserContract({p,nav,record,scan,engine,scans=[]}){
  await p.evaluate(async m=>{
   const {createPosition}=await import('/src/model.js'),{executeTransaction}=await import('/src/transactions.js'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
-  const cash=m.positions[0];m.positions.push(createPosition({id:'locale-tiny',providerId:cash.providerId,accountId:cash.accountId,name:'SYNTHETIC winziger Bestand',kind:'etf',symbol:'TINY',quantity:0,price:100},m));
-  executeTransaction(m,{id:'locale-buy',type:'buy',date:'2024-02-29',positionId:'locale-tiny',quantity:'0.000000000000000001',unitPrice:100});
+  const cash=m.positions[0];
+  // The USD trade keeps the restrictions disclosure covered after EUR trades became editable.
+  m.positions.push(createPosition({id:'locale-tiny',providerId:cash.providerId,accountId:cash.accountId,name:'SYNTHETIC winziger Bestand',kind:'etf',symbol:'TINY',currency:'USD',quantity:0,price:100},m));
+  executeTransaction(m,{id:'locale-buy',type:'buy',date:'2024-02-29',positionId:'locale-tiny',quantity:'0.000000000000000001',unitPrice:100,fxRate:'0.9'});
   executeTransaction(m,{id:'locale-fraction',type:'withdraw',date:'2026-03-29',positionId:cash.id,quantity:'0.123456789012345678'});
   const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();
  },transferFixture());
