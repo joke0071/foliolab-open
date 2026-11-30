@@ -36,15 +36,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     for(const page of ['dashboard','history','positions','bookings','more']){
      await nav(page);await scan((filled?'filled':'empty')+' '+page+' '+width);
      if(page==='dashboard'){
+      const quickActions=await geometry('#onboarding .btn');
+      assert.equal(quickActions.length,4);
+      assert.deepEqual(await p.locator('#onboarding [data-action]').evaluateAll(xs=>xs.map(x=>x.dataset.action)),['start-wizard','start-csv-import','start-import','start-drive']);
       if(!filled){
-       assert.equal(await p.locator('#onboarding').isVisible(),true,'First-run card is present only for empty provider list');
+       assert.equal(await p.locator('#dashboardActionsTitle').innerText(),'Willkommen bei FolioLab');
        assert.equal(await p.locator('#dashboardPage .compact-panel-head .link-button:visible').count(),0,'Empty sections hide jump links');
-       const welcomeActions=await geometry('#onboarding .btn');
-       assert.equal(welcomeActions.length,3);
-       assert.deepEqual(await p.locator('#onboarding [data-action]').evaluateAll(xs=>xs.map(x=>x.dataset.action)),['start-wizard','start-csv-import','start-import']);
       }else{
        await geometry('#dashboardPage .link-button');
-       assert.equal(await p.locator('#onboarding').isVisible(),false,'Onboarding must disappear once a provider exists');
+       assert.equal(await p.locator('#dashboardActionsTitle').innerText(),'Schnellaktionen');
         const unit=p.locator('[data-allocation-unit=eur]');await unit.click();
         assert.match(await p.locator('.summary-classes').innerText(),/1[.\s]010,00/);
         await p.keyboard.press('Tab');await unit.focus();assert.ok(await unit.evaluate(el=>el.matches(':focus-visible')));
