@@ -61,7 +61,9 @@ try{
  assert.equal(final.unrelated,'untouched','Never clear unrelated origin storage');
  await page.reload();
  await page.locator('#mobileNav [data-page="more"]').click();
- assert.match(await page.locator('#providerSettings').innerText(),/Noch kein Anbieter/);
+ assert.ok(await page.locator('#accountSetupIntro').isVisible());
+ assert.equal(await page.locator('#systemAccountCount').innerText(),'0 Anbieter · 0 Konten');
+ assert.doesNotMatch(await page.locator('#providerSettings').innerText(),/Audit Depot/);
  assert.equal(await page.locator('#totalValue').innerText().then(s=>/0,00/.test(s)),true);
  console.log('LOCAL-KEY-PRIVACY: credential revocation, preserved portfolio, migration purge, all-data deletion PASS');
 }finally{await browser.close();}
