@@ -13,7 +13,7 @@ import {normalizeCashTerms} from './cash-terms.js';
 import {validateCosmosHistoryPositions} from './cosmos-reward-evidence.js';
 import {validateWalletHistory} from './wallet-history-state.js';
 import {validatePurchaseEvidence} from './purchase-evidence.js';
-import {validateImportSource} from './import-identity.js';
+import {validateImportSource,validateCSVSourceState} from './import-identity.js';
 import {rebuildAssets,listingId} from './assets.js';
 import {validateEconomicPosition,valueSign} from './defi.js';
 import {executeTransaction,captureOpenings,validateJournalEntry,ledgerQuantityAudit,validateTransferMatches,validateUnpricedUSDTransfers,validCalendarDate} from './transactions.js';
@@ -189,15 +189,18 @@ const uniqueIds=(array,label)=>{const ids=new Set();for(const x of array){if(!x.
 /** Importiert v1/v2-Backups ohne erfundene Transaktionen als dokumentierte v3-Eröffnungsbestände. */
 /** Opt into a future-rejecting format before introducing economic/source contracts older clients would drop. */
 export function assertDataVersion(model){
+ if(model?.version===6){validateCSVSourceState(model.csvSourceState,model);return;}
+ if(model?.csvSourceState!==undefined)throw Error('CSV-Quellenbindungen benötigen Datenversion 6.');
  if(![3,4,5].includes(model?.version)||(model.version!==5&&(model.version===4)!==(model.bookingPresentation!==undefined))||(hasUnifiedBitcoinState(model)||hasBitpandaWithdrawals(model)||hasKrakenEthereumState(model)||hasKrakenSolanaState(model)||hasFlatexNetState(model))!==(model.version===5))throw Error('Datenversion und geschützte Import-/Archivmetadaten widersprechen sich.');
 }
 export function safeImport(raw){
   // Archive-capable portfolios opt into v4 only on explicit archive commit.
   // v190 and older reject this marker before ignoring unknown display metadata.
-  const unifiedFormat=raw?.version===5,archiveFormat=raw?.version===4;
-  if(unifiedFormat)raw={...raw,version:3};
+  const sourceFormat=raw?.version===6,unifiedFormat=raw?.version===5,archiveFormat=raw?.version===4;
+  if(!sourceFormat&&raw?.csvSourceState!==undefined)throw Error('CSV-Quellenbindungen benötigen Datenversion 6.');
+  if(unifiedFormat||sourceFormat)raw={...raw,version:3};
   if(archiveFormat){if(raw.bookingPresentation===undefined)throw Error('Archivformat benötigt vollständige Archivmetadaten.');raw={...raw,version:3};}
-  else if(!unifiedFormat&&raw?.bookingPresentation!==undefined)throw Error('Buchungsarchiv benötigt die neue Datenversion.');
+  else if(!unifiedFormat&&!sourceFormat&&raw?.bookingPresentation!==undefined)throw Error('Buchungsarchiv benötigt die neue Datenversion.');
   if(!raw||![1,2,3].includes(raw.version)||!Array.isArray(raw.providers)||!Array.isArray(raw.positions)||!Array.isArray(raw.snapshots))throw Error('Datei ist kein unterstütztes FolioLab-Backup.');
   if(raw.version>=2&&!Array.isArray(raw.accounts))throw Error('Die Kontendaten des Backups fehlen.');
   if(raw.providers.length>500||raw.positions.length>5000||raw.snapshots.length>15000||(raw.accounts||[]).length>2000||!Array.isArray(raw.bookings||[])||(raw.bookings||[]).length>25000||(raw.journalEntries||[]).length>25000||(raw.openingPositions||[]).length>5000)throw Error('Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.');
@@ -321,7 +324,9 @@ export function safeImport(raw){
   if(raw.bookingPresentation!==undefined)m.bookingPresentation=validateBookingArchive(raw.bookingPresentation,m);
   if(archiveFormat)m.version=4;
   if(unifiedFormat)m.version=5;
+  if(sourceFormat){m.version=6;m.csvSourceState=raw.csvSourceState;}
   assertDataVersion(m);
+  if(sourceFormat)m.csvSourceState=structuredClone(m.csvSourceState);
   return m;
 }
 export function backup(model,{includeHistory=false}={}){assertDataVersion(model);validateUnpricedUSDTransfers(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings=defaultSettings();return JSON.stringify(copy,null,2);}

@@ -244,7 +244,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    }
    for(const [id,n] of expected)if(qty(candidate.positions.find(p=>p.id===id))!==n)unsupported('Gebuchte Menge und exakter Kraken-Folgesaldo widersprechen sich.');
    if(!ledgerQuantityAudit(candidate).ok)unsupported('Journal stimmt nicht mit den Beständen überein.');
-   if(bridge)candidate.version=5;validateKrakenBitcoinBridges(candidate);validateKrakenEthereumBridges(candidate);validateKrakenSolanaBridges(candidate);
+   if(bridge)candidate.version=Math.max(candidate.version,5);validateKrakenBitcoinBridges(candidate);validateKrakenEthereumBridges(candidate);validateKrakenSolanaBridges(candidate);
    Object.assign(draft,candidate);ready++;groups.push({id:group.id,status:'ready',actions});
   }catch(e){issues.push({id:group.id,message:e.message});groups.push({id:group.id,status:'blocked',message:e.message});}
  }

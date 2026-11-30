@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankModel,createProvider,createAccount,createPosition,backup,safeImport} from '../src/model.js';
 import {executeTransaction,ledgerQuantityAudit} from '../src/transactions.js';
+import {readSharedImportFiles,draftSharedImportIdentity} from '../src/shared-import.js';
 
 function fixture(){
  const m=blankModel(),provider=createProvider({name:'Audit Broker',type:'broker'});
@@ -24,6 +25,26 @@ const corrupt=(m,mutate)=>{
  mutate(raw);
  return raw;
 };
+
+test('AP03 portable bindings retain legacy IDs, archived positions and explicit reimport blocks',()=>{
+ const {m,security}=fixture(),bookingId=m.bookings[0].id;
+ security.isin='IE00SYNTH001';security.archived=true;
+ const source=readSharedImportFiles([{name:'synthetic.csv',text:'Date,Type,ISIN,Quantity,Price,ID,Currency\n2026-10-21,buy,IE00SYNTH001,2.125,100,synthetic-1,EUR'}]).documents;
+ const draft=draftSharedImportIdentity(m,source);
+ assert.equal(draft.proposed.positions.length,0);
+ assert.equal(draft.sourceState.links.length,1);
+ m.version=6;m.csvSourceState=draft.sourceState;
+ Object.assign(m.csvSourceState.links[0],{bookingId,manual:true});
+ const copy=restored(m);
+ assert.equal(copy.bookings[0].id,bookingId);assert.equal(copy.positions.find(p=>p.id===security.id).archived,true);
+ assert.deepEqual(copy.csvSourceState,m.csvSourceState);
+ assert.equal(draftSharedImportIdentity(copy,source).rows[0].status,'manual');
+ Object.assign(m.csvSourceState.links[0],{manual:false,removed:true});
+ assert.equal(draftSharedImportIdentity(restored(m),source).rows[0].status,'removed');
+ for(const mutate of [x=>{x.version=3;},x=>{x.csvSourceState.links[0].bindingId='unknown';},
+  x=>{x.csvSourceState.links[0].payload+=' ';},x=>{x.csvSourceState.bindings[0].accountId='unknown';}])
+  assert.throws(()=>safeImport(corrupt(m,mutate)),/CSV-Quellenbindungen/);
+});
 
 test('Audited backup with real purchase, cash movement and fees round-trips intact',()=>{
  const {m,security,cash}=fixture(),reloaded=restored(m);

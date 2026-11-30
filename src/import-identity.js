@@ -192,3 +192,135 @@ export function removedImportSources(model){
   .flatMap(j=>j.managementAudit.originals.filter(o=>provenBookingRemovalImport(o.booking,o.journal)).map(o=>o.booking.importSource));
 }
 
+export const csvIdentityKey=value=>sourceDigest(JSON.stringify(value));
+const digestPattern=/^[a-f0-9]{64}$/;
+const isinPattern=/^[A-Z]{2}[A-Z0-9]{10}$/;
+const code=value=>String(value??'').trim().normalize('NFC').toUpperCase();
+export const krakenAssetCode=value=>({XBT:'BTC',XXBT:'BTC',ZEUR:'EUR'})[code(value)]??code(value);
+
+export function csvAssetIdentity(asset,catalogs=[]){
+ const {kind}=asset;
+ const symbol=code(asset.symbol),isin=code(asset.isin),wkn=code(asset.wkn),mic=code(asset.mic),currency=code(asset.currency);
+ if(kind==='cash')return /^[A-Z]{3}$/.test(currency)?['fiat',currency]:null;
+ if(kind==='crypto'){
+  if(asset.chain&&asset.contract)return ['token',asset.chain,asset.contract];
+  if(asset.product)return ['product',asset.provider,asset.product];
+  if(asset.market&&symbol)return ['market',asset.provider,asset.market,symbol];
+  if(asset.chain&&asset.native)return ['coin',asset.chain];
+  return null;
+ }
+ if(isin)return isinPattern.test(isin)?['isin',isin]:null;
+ if(wkn){
+  const matches=new Set(catalogs.filter(entry=>code(entry.wkn)===wkn&&isinPattern.test(code(entry.isin))).map(entry=>code(entry.isin)));
+  if(matches.size)return matches.size===1?['isin',...matches]:null;
+ }
+ if(symbol&&/^[A-Z0-9]{4}$/.test(mic)&&/^[A-Z]{3}$/.test(currency))return ['listing',symbol,mic,currency];
+ return null;
+}
+
+const slotKey=(signature,slot)=>csvIdentityKey(['csv-slot',1,signature,slot]);
+const covers=(view,day)=>view?.complete===true&&view.from<=day&&day<=view.to;
+const increment=(map,key,value)=>{
+ const list=map.get(key);
+ if(list)list.push(value);else map.set(key,[value]);
+};
+
+/** This indexes source evidence. Portfolio, booking and revision writes belong to the caller. */
+export function planCSVSourceIdentities(observations,previous=[]){
+ const native=new Map(),idless=new Map(),known=new Map(),bySignature=new Map();
+ const results=[],links=[];
+ for(const link of previous){
+  known.set(link.key,link);
+  if(link.signature)increment(bySignature,link.signature,link);
+ }
+ for(const row of observations){
+  const payload=JSON.stringify(row.payload),payloadDigest=sourceDigest(payload);
+  const signature=row.nativeId?null:csvIdentityKey(['csv-econ',1,row.scope,row.economic]);
+  const key=row.nativeId?csvIdentityKey(['csv-id',1,row.scope,row.namespace,row.nativeId,row.locator??null]):null;
+  increment(key?native:idless,key??signature,{...row,payload,payloadDigest,signature});
+ }
+ const evidence=(row,key,slot=null)=>({key,signature:row.signature,slot,payload:row.payload,payloadDigest:row.payloadDigest,
+  scope:row.scope,view:row.view,day:row.day,complete:covers(row.coverage,row.day),
+  ...(covers(row.coverage,row.day)?{coverage:{from:row.coverage.from,to:row.coverage.to}}:{}),
+  accountId:row.accountId,positionId:row.positionId});
+ const classify=(row,key,prior,status)=>results.push({...row,key,status,bookingId:prior?.bookingId??null});
+ const matched=prior=>prior?.removed?'removed':prior?.manual?'manual':'duplicate';
+ for(const [key,rows] of native){
+  const first=rows[0],prior=known.get(key)??first.legacy;
+  if(rows.some(row=>row.payload!==first.payload)||prior&&(prior.payload!==first.payload||prior.payloadDigest!==first.payloadDigest)){
+   for(const row of rows)classify(row,key,prior,'source-conflict');
+  }else if(prior){
+   for(const row of rows)classify(row,key,prior,matched(prior));
+  }else{
+   classify(first,key,null,'new');links.push(evidence(first,key));
+   for(const row of rows.slice(1))classify(row,key,null,'duplicate');
+  }
+ }
+ for(const [signature,rows] of idless){
+  const views=new Map(),prior=bySignature.get(signature)??[];
+  for(const row of rows)increment(views,JSON.stringify([row.view,row.fileIndex??null]),row);
+  const documentViews=[...views.values()];
+  const viewKeys=new Set(documentViews.map(view=>view[0].view));
+  const firstView=documentViews.sort((a,b)=>b.length-a.length||(a[0].view<b[0].view?-1:a[0].view>b[0].view?1:0))[0];
+  const samePayload=rows.every(row=>row.payload===rows[0].payload)&&prior.every(link=>link.payload===rows[0].payload);
+  const overlapProved=samePayload&&[...views.values()].every(view=>covers(view[0].coverage,view[0].day))&&prior.every(link=>link.complete);
+  const matchingView=prior.length>0&&[...viewKeys].every(view=>prior.some(link=>link.view===view));
+  if(!samePayload||(!overlapProved&&!matchingView&&(viewKeys.size>1||prior.length))){
+   for(const row of rows)classify(row,null,null,'overlap-open');
+   continue;
+  }
+  const count=Math.max(prior.length,firstView.length),priorSlots=new Map(prior.map(link=>[link.slot,link]));
+  for(let slot=1;slot<=count;slot++){
+   const old=priorSlots.get(slot),key=slotKey(signature,slot);
+   if(!old&&firstView[slot-1])links.push(evidence(firstView[slot-1],key,slot));
+   for(const view of views.values()){
+    const row=view[slot-1];
+    if(row)classify(row,key,old,old?matched(old):view===firstView?'new':'duplicate');
+   }
+  }
+ }
+ return {rows:results,links};
+}
+
+/** Validate optional versioned provenance before portable backup or restoration. */
+export function validateCSVSourceState(state,model){
+ const fail=()=>{throw Error('CSV-Quellenbindungen im Backup sind ungültig.');};
+ const hasKeys=(item,keys)=>item&&typeof item==='object'&&!Array.isArray(item)&&Object.keys(item).every(key=>keys.includes(key));
+ if(!hasKeys(state,['version','bindings','links'])||state.version!==1||!Array.isArray(state.bindings)||state.bindings.length>10000||!Array.isArray(state.links)||state.links.length>100000)fail();
+ const accounts=new Map(model.accounts.map(account=>[account.id,account]));
+ const positions=new Map(model.positions.map(position=>[position.id,position]));
+ const bookings=new Set(model.bookings.map(row=>row.id));
+ for(const entry of model.journalEntries??[]){
+  const originals=entry.krakenWithdrawal?.originals??entry.bitpandaWithdrawal?.originals??
+   (entry.managementAudit?.action==='remove'?entry.managementAudit.originals:[]);
+  for(const original of originals)bookings.add(original.booking.id);
+ }
+ const bindings=new Set(),links=new Set();
+ const hash=x=>typeof x==='string'&&digestPattern.test(x);
+ for(const entry of state.bindings){
+  if(!hasKeys(entry,['key','accountId','positionId'])||!hash(entry.key)||bindings.has(entry.key)||!accounts.has(entry.accountId)||
+     entry.positionId!=null&&positions.get(entry.positionId)?.accountId!==entry.accountId)fail();
+  bindings.add(entry.key);
+ }
+ for(const link of state.links){
+  if(!hasKeys(link,['key','signature','slot','payload','payloadDigest','scope','view','day','complete','coverage','accountId','positionId','bookingId','removed','manual'])||
+    !hash(link.key)||links.has(link.key)||!hash(link.scope)||!hash(link.view)||!hash(link.payloadDigest)||
+    typeof link.payload!=='string'||link.payload.length>4000||sourceDigest(link.payload)!==link.payloadDigest||
+    !validSourceDay(link.day)||typeof link.complete!=='boolean'||
+    link.complete!==Boolean(link.coverage)||link.coverage&&(!hasKeys(link.coverage,['from','to'])||!validSourceDay(link.coverage.from)||
+     !validSourceDay(link.coverage.to)||link.coverage.from>link.day||link.coverage.to<link.day)||
+    (link.signature===null?link.slot!==null:!hash(link.signature)||!Number.isSafeInteger(link.slot)||link.slot<1||link.key!==slotKey(link.signature,link.slot))||
+    !accounts.has(link.accountId)||link.positionId!=null&&positions.get(link.positionId)?.accountId!==link.accountId||
+    link.bookingId!=null&&(typeof link.bookingId!=='string'||(!link.removed&&!bookings.has(link.bookingId)))||
+    ['manual','removed'].some(key=>link[key]!==undefined&&typeof link[key]!=='boolean'))fail();
+  try{if(!Array.isArray(JSON.parse(link.payload)))fail();}catch{fail();}
+  links.add(link.key);
+ }
+}
+
+function validSourceDay(value){
+ if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+ const day=new Date(value+'T00:00:00Z');
+ return Number.isFinite(+day)&&day.toISOString().slice(0,10)===value;
+}
+

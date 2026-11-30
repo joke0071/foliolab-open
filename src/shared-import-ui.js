@@ -1,9 +1,10 @@
 import {escapeHTML as esc} from './model.js';
-import {canReviewSharedImport,createCSVAnalysis,sharedImportSources,previewSharedImport,confirmSharedImport} from './shared-import.js';
+import {canReviewSharedImport,createCSVAnalysis,sharedImportSources,previewSharedImport,confirmSharedImport,draftSharedImportIdentity} from './shared-import.js';
 import {createKrakenImportUI} from './kraken-import-ui.js';
 import {createBitpandaImportUI} from './bitpanda-import-ui.js';
 import {createSharedFlatexUI} from './shared-flatex-ui.js';
 import {CSV_PROFILE_NAMES} from './csv-intake.js';
+import {loadSecurityDirectories} from './security-catalog.js';
 
 export function csvIntakeMarkup(documents){
  return '<ul>'+documents.map(f=>{
@@ -21,8 +22,56 @@ export function onCSVFileDrop(target,read){
   event.preventDefault();event.stopPropagation();read(files);
  });
 }
+export function showCSVIdentityReview(host,documents,getModel,getRevision=()=>null){
+ if(!documents.some(file=>!file.failed&&['flatex','flatex-beta','kraken','bitpanda','bittr','ledger','generic'].includes(file.kind)))return;
+ const panel=document.createElement('details');
+ panel.className='csv-identity-review';
+ panel.innerHTML='<summary>Quellen und Konten prüfen</summary><p role="status" data-csv-binding-status></p><div data-csv-binding-open></div><div data-csv-binding-accounts></div><div data-csv-binding-coverage></div>';
+ host.append(panel);
+ const find=key=>panel.querySelector('[data-csv-binding-'+key+']');
+ const accounts=Object.create(null),coverage=Object.create(null);
+ const knownDecisions=new Map();
+ let catalog=null;
+ async function render(){
+  try{
+   catalog??=(await loadSecurityDirectories().catch(()=>[])).flatMap(directory=>directory.entries.filter(entry=>entry.wkn));
+   if(!panel.isConnected||!panel.open)return;
+   const plan=draftSharedImportIdentity(getModel(),documents,{accounts,coverage,catalog,baseRevision:getRevision()});
+   const count=status=>plan.rows.filter(row=>row.status===status).length;
+   const stats={new:count('new'),duplicate:count('duplicate'),protected:count('manual')+count('removed'),
+    open:plan.rows.filter(row=>!['new','duplicate','manual','removed'].includes(row.status)).length+plan.decisions.length};
+   const status=find('status');
+   Object.assign(status.dataset,stats);
+   status.textContent=stats.new+' neue Belege · '+stats.duplicate+' bereits vorhanden · '+stats.protected+' geschützt · '+stats.open+' offen. Noch nichts gespeichert.';
+   const descriptions={'source-conflict':'Quell-ID mit abweichenden Angaben','overlap-open':'Überlappung ohne vollständigen Nachweis',
+    'source-open':'Quellzeile ungeklärt','asset-open':'Asset nicht eindeutig','position-open':'Position nicht eindeutig'};
+   const open=Object.entries(descriptions).filter(([key])=>count(key));
+   find('open').innerHTML=open.length?'<ul>'+open.map(([key,label])=>'<li>'+count(key)+' · '+label+'</li>').join('')+'</ul>':'';
+   for(const decision of plan.decisions)knownDecisions.set(decision.key,decision);
+   const previousAccount=panel.querySelector(':focus')?.dataset.csvAccount;
+   find('accounts').innerHTML=[...knownDecisions.values()].map(decision=>decision.accounts.length?
+    '<label class="field"><span>'+esc(CSV_PROFILE_NAMES[decision.provider]+' · '+({depot:'Depot',fiat:'Fiatkonto',spot:'Spot',earn:'Earn',watch:'Watch-only'})[decision.role]+(decision.currency?' '+decision.currency:''))+
+    '</span><select data-csv-account="'+decision.key+'"><option value="">Konto für das Paket wählen</option>'+decision.accounts.map(a=>
+     '<option value="'+esc(a.id)+'"'+(accounts[decision.key]===a.id?' selected':'')+'>'+esc(a.name)+'</option>').join('')+'</select></label>':
+    '<p class="small-help">'+esc(CSV_PROFILE_NAMES[decision.provider])+ ' · Eigene Kontozuordnung offen.</p>').join('');
+   if(previousAccount)panel.querySelector('[data-csv-account="'+previousAccount+'"]')?.focus();
+   if(!find('coverage').childElementCount&&plan.views.length){
+    find('coverage').innerHTML='<details><summary>Vollständigkeit der Auszüge</summary><p class="small-help">Nur den Zeitraum eintragen, den der Anbieter für dieses Konto vollständig exportiert hat.</p>'+
+     plan.views.map(({key,fileIndex})=>'<fieldset data-csv-coverage="'+key+'"><legend>'+esc(documents[fileIndex].name)+'</legend><div class="field-row"><label class="field"><span>Von</span><input type="date" data-from></label><label class="field"><span>Bis</span><input type="date" data-to></label></div><label class="selection-check"><input type="checkbox" data-complete> Vollständiger Export für diesen Zeitraum</label></fieldset>').join('')+'</details>';
+   }
+  }catch(error){if(panel.isConnected)find('status').textContent='Quellenbindung konnte nicht geprüft werden: '+error.message;}
+ }
+ panel.ontoggle=()=>{if(panel.open)void render();};
+ panel.onchange=event=>{
+  const input=event.target;
+  if(input.dataset.csvAccount)accounts[input.dataset.csvAccount]=input.value;
+  const field=input.closest('[data-csv-coverage]');
+  if(field)coverage[field.dataset.csvCoverage]={from:field.querySelector('[data-from]').value,to:field.querySelector('[data-to]').value,complete:field.querySelector('[data-complete]').checked};
+  void render();
+ };
+}
 /** Entire session is disposable; the caller alone owns the one canonical save. */
-export function createSharedImportUI({host,getModel,assertCurrent,downloadBackup,onReady,isActive=()=>host.isConnected}){
+export function createSharedImportUI({host,getModel,getRevision,assertCurrent,downloadBackup,onReady,isActive=()=>host.isConnected}){
  let sources=null,kraken=null,bitpanda=null,flatex=null,plan=null,backupKey=null,generation=0,checking=false,detailLimit=50;
  host.innerHTML='<p class="dialog-intro">Originalexporte von Flatex AT, Bittr, Bitpanda, Kraken und Ledger Live gemeinsam prüfen. Noch nichts wird gespeichert. Konten, Anfangsbestände und Gegenbelege ausdrücklich zuordnen; danach den gesamten Entwurf einmal übernehmen.</p><label class="field"><span>CSV-Dateien auswählen oder hier ablegen (höchstens 20, je 2 MB)</span><input type="file" multiple accept=".csv,text/csv,text/plain" data-shared="files"></label><p data-shared="files-status" role="status" aria-live="polite"></p><button type="button" class="btn outline" data-shared="cancel-analysis" hidden>Analyse abbrechen</button><div data-shared="sources"></div><section data-shared="bitcoin" hidden></section><section data-shared="kraken" hidden></section><section data-shared="bitpanda" hidden></section><section data-shared="flatex" hidden></section><div data-shared="final" hidden><button type="button" class="btn outline" data-shared="simulate">Gesamten Import prüfen</button><p data-shared="status" role="status" aria-live="polite">Quellen zuordnen und prüfen.</p><div data-shared="preview"></div><button type="button" class="btn outline" data-shared="backup" disabled>Backup vor dem gesamten Import herunterladen</button><label class="selection-check"><input type="checkbox" data-shared="approve" disabled> Backup sicher abgelegt. Den gesamten gezeigten Import einschließlich Mengen, Geldbewegungen, Gebühren und ausdrücklich offener Restbereiche einmal übernehmen.</label></div>';
  const el=k=>host.querySelector('[data-shared="'+k+'"]');
@@ -56,6 +105,7 @@ export function createSharedImportUI({host,getModel,assertCurrent,downloadBackup
    const documents=await analysis.read(files.map(file=>({file})));
    if(!documents||token!==generation||!isActive())return;
    el('sources').innerHTML=csvIntakeMarkup(documents);
+   showCSVIdentityReview(el('sources'),documents,getModel,getRevision);
    const total=documents.reduce((n,file)=>n+(file.rows??0),0),recognized=documents.filter(file=>!file.failed).length;
    el('files-status').textContent=recognized+' von '+documents.length+' Dateien erkannt · '+total+' Quellzeilen. Noch nichts gespeichert.';
    if(!canReviewSharedImport(documents))return;

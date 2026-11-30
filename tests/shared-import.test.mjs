@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,economic} from './shared-import-fixture.mjs';
-import {readSharedImportFiles,previewSharedImport,confirmSharedImport} from '../src/shared-import.js';
+import {readSharedImportFiles,previewSharedImport,confirmSharedImport,draftSharedImportIdentity} from '../src/shared-import.js';
 import {inspectCSVBytes} from "../src/csv-intake.js";
 import {ap02SmallFiles,ap02LargeFiles,ap02Defects} from "./ap02-intake-fixture.mjs";
 import {krakenCSV} from "./kraken-ledger-fixture.mjs";
 import {ledgerCSV} from "./ledger-live-fixture.mjs";
 import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
-import {backup,safeImport} from '../src/model.js';
+import {backup,safeImport,blankModel,createProvider,createAccount,createPosition} from '../src/model.js';
 import {csvUndoReceipt,undoCSV} from '../src/csv-batch.js';
 const expected={wallet:'0.0248',p0:'100',p1:'3',p2:'0.00000083',bp0:'3.1',bp1:'99',etf:'2',cash:'78.25'};
 const perms=a=>a.length?a.flatMap((v,i)=>perms(a.filter((_,j)=>i!==j)).map(p=>[v,...p])):[[]];
@@ -107,4 +107,83 @@ test('Flatex Beta depot and account stay distinct from malformed native exports'
  const malformed=inspect(native.replace('Nominal;;','Nominal;Stück;').replace('Kurs;;','Kurs;Kurswährung;'));
  assert.equal(malformed.kind,'flatex');
  assert.equal(malformed.failed,true);
+});
+
+const ap03Files=(count,name='synthetic-export.csv')=>readSharedImportFiles([{name,text:
+ 'Date,Type,ISIN,Quantity,Unit Price,Currency,Order ID\n'+Array(count).fill('2025-03-20,buy,IE00SYNTH001,2.00,13.50,EUR,SYN-ORDER').join('\n')
+}]).documents;
+const adoptAP03=(model,draft)=>({
+ ...structuredClone(model),version:6,csvSourceState:draft.sourceState,
+ providers:model.providers.concat(draft.proposed.providers),
+ accounts:model.accounts.concat(draft.proposed.accounts),
+ positions:model.positions.concat(draft.proposed.positions)
+});
+
+test('AP03 detached drafts on typed files support rename, complete overlap, extension and portable restore',()=>{
+ const model=blankModel(),before=JSON.stringify(model);
+ const smaller=ap03Files(2),larger=ap03Files(3),renamed=ap03Files(2,'renamed-export.csv');
+ const withCoverage=(m,docs,end)=>{
+  const probe=draftSharedImportIdentity(m,docs);
+  return draftSharedImportIdentity(m,docs,{baseRevision:19,coverage:{[probe.views[0].key]:{from:'2021-01-01',to:end,complete:true}}});
+ };
+ for(const [initial,next,initialEnd,nextEnd] of [[smaller,larger,'2025-12-31','2026-12-31'],[larger,smaller,'2026-12-31','2025-12-31']]){
+  const first=withCoverage(model,initial,initialEnd);
+  assert.equal(first.baseRevision,19);
+  assert.deepEqual(first.sourceState.links.map(link=>link.slot),Array.from({length:initial[0].rows},(_,i)=>i+1));
+  assert.equal(first.groups.length,1);
+  assert.equal(first.proposed.accounts.length,1);
+  const port=adoptAP03(model,first),restored=safeImport(JSON.parse(backup(port)));
+  assert.deepEqual(restored.csvSourceState,port.csvSourceState);
+  assert.deepEqual(restored.positions.map(p=>p.id),port.positions.map(p=>p.id));
+  const prior=JSON.stringify(restored),extended=withCoverage(restored,next,nextEnd);
+  assert.equal(extended.rows.filter(r=>r.status==='new').length,initial===smaller?1:0);
+  assert.deepEqual(extended.proposed,{providers:[],accounts:[],positions:[]});
+  assert.deepEqual(extended.sourceState.links.map(link=>link.slot),[1,2,3]);
+  assert.equal(JSON.stringify(restored),prior);
+ }
+ const initial=draftSharedImportIdentity(model,smaller),established=adoptAP03(model,initial);
+ const repeat=draftSharedImportIdentity(established,renamed);
+ assert.deepEqual(repeat.rows.map(r=>r.status),['duplicate','duplicate']);
+ assert.deepEqual(repeat.sourceState,established.csvSourceState);
+ assert.deepEqual(repeat.proposed,{providers:[],accounts:[],positions:[]});
+ assert.deepEqual(draftSharedImportIdentity(established,larger).rows.map(r=>r.status),Array(3).fill('overlap-open'));
+ assert.equal(JSON.stringify(model),before);
+ const identicalFiles=draftSharedImportIdentity(model,smaller.concat(renamed));
+ assert.equal(identicalFiles.sourceState.links.length,2);
+ assert.equal(identicalFiles.rows.filter(row=>row.status==='duplicate').length,2);
+});
+
+test('AP03 reads retained Bittr, Ledger, Kraken, Bitpanda and Flatex evidence without proposing new records',()=>{
+ const f=fixture(),sources=readSharedImportFiles(f.files),confirmed=confirmSharedImport(f.m,sources,f.choices,
+  previewSharedImport(f.m,sources,f.choices),{confirmed:true,backupConfirmed:true});
+ const restored=safeImport(JSON.parse(backup(confirmed,{includeHistory:true}))),before=JSON.stringify(restored);
+ const draft=draftSharedImportIdentity(restored,sources.documents);
+ assert.deepEqual(draft.decisions,[]);
+ assert.deepEqual(draft.proposed,{providers:[],accounts:[],positions:[]});
+ assert.equal(draft.rows.length,17);
+ assert.ok(draft.rows.every(row=>row.status==='duplicate'),JSON.stringify(draft.rows.map(row=>[sources.files[row.fileIndex].kind,row.status])));
+ assert.equal(draft.sourceState.links.length,0);
+ assert.equal(JSON.stringify(restored),before);
+});
+
+test('AP03 preserves archived positions, asks once for ambiguous accounts and separates Kraken streams',()=>{
+ const m=blankModel(),provider=createProvider({id:'synthetic',name:'Synthetischer Broker'});
+ m.providers.push(provider);
+ for(const id of ['main','second'])m.accounts.push(createAccount({id,providerId:provider.id,type:'securities',name:id},m));
+ m.positions.push(createPosition({id:'existing-archived',providerId:provider.id,accountId:'second',kind:'etf',name:'Test ETF',isin:'IE00SYNTH001',archived:true},m));
+ const docs=ap03Files(2),open=draftSharedImportIdentity(m,docs);
+ assert.equal(open.decisions.length,1);assert.equal(open.proposed.positions.length,0);
+ const selected=draftSharedImportIdentity(m,docs,{accounts:{[open.decisions[0].key]:'second'}});
+ assert.deepEqual(selected.rows.map(row=>row.positionId),['existing-archived','existing-archived']);
+ assert.equal(selected.proposed.positions.length,0);assert.equal(m.positions[0].archived,true);
+
+ const kraken=readSharedImportFiles([{name:'synthetic-kraken.csv',text:krakenCSV([
+  {asset:'XBT',feecurrency:'XBT'}, {txid:'SYNTHETIC-LEDGER-0',asset:'XXBT',feecurrency:'XXBT'},
+  {asset:'BTC',wallet:'earn / liquid'},{asset:'ZEUR',subclass:'fiat',feecurrency:'ZEUR'},
+  {asset:'USD',subclass:'fiat',feecurrency:'USD'}
+ ])}]).documents;
+ const k=draftSharedImportIdentity(blankModel(),kraken);
+ assert.deepEqual(k.rows.map(r=>r.status),['new','duplicate','new','new','new']);
+ assert.deepEqual(k.proposed.accounts.map(a=>[a.name,a.currency]),[['Spot','EUR'],['Earn','EUR'],['Fiatkonto EUR','EUR'],['Fiatkonto USD','USD']]);
+ assert.equal(k.groups.length,1);assert.equal(k.groups[0].keys.length,4);
 });

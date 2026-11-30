@@ -1,13 +1,19 @@
 /** One ephemeral composition of existing provider planners. No storage or network. */
-import {importCSV} from './csv-import.js';
+import {importCSV,inferMapping,normalizeCSVNumber} from './csv-import.js';
 import {CSV_MAX_BYTES,CSV_MAX_FILES,CSV_MAX_ROWS,inspectCSVBytes} from './csv-intake.js';
 import {combineUnifiedBitcoinDocuments,previewUnifiedBitcoin,confirmUnifiedBitcoin} from './unified-bitcoin.js';
 import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
 import {previewBitpandaImport,confirmBitpandaImport} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups} from './flatex-net-settlement.js';
 import {prepareNativeFlatexPreview} from './flatex-backfill.js';
-import {sourceDigest} from './import-identity.js';
-import {backup,safeImport} from './model.js';
+import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,sourceUnmodified} from './import-identity.js';
+import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
+import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
+import {detectFlatexCSV} from './flatex-import.js';
+import {prepareKrakenSourcePlan} from './kraken-source-plan.js';
+import {canonicalBitpandaType} from './bitpanda-preview.js';
+import {csvHeaderKey} from './csv-records.js';
+import {normalizeWalletIdentifier} from './wallet-identity.js';
 import {ledgerQuantityAudit} from './transactions.js';
 import {units,exact} from './decimal.js';
 const digest=v=>sourceDigest(JSON.stringify(v));
@@ -83,6 +89,293 @@ export function createCSVAnalysis(onProgress){
  return {read,cancel};
 }
 export function sharedSourceKey(sources){return digest(sources);}
+
+const accountTypes={depot:['securities'],fiat:['checking','savings'],spot:['exchange'],earn:['exchange'],watch:['wallet']};
+const accountTitles={depot:'Depot',fiat:'Fiatkonto',spot:'Spot',earn:'Earn',watch:'Watch-only'};
+const providers={flatex:'Flatex AT',kraken:'Kraken',bitpanda:'Bitpanda',ledger:'Ledger Live',bittr:'Bittr',generic:'CSV-Import'};
+const nativeCoins={BTC:['bitcoin','btc'],ETH:['ethereum','evm:1'],SOL:['solana','solana']};
+const dayPattern=/^\d{4}-\d\d-\d\d$/;
+const value=v=>String(v??'').trim().normalize('NFC');
+const reference=v=>v&&v!=='-'?value(v):null;
+const upper=v=>value(v).toUpperCase();
+const timestamp=v=>Number.isFinite(Date.parse(v))?new Date(v).toISOString():null;
+const knownDate=day=>dayPattern.test(day)&&timestamp(day)?.slice(0,10)===day;
+const decimalValue=v=>v?normalizeCSVNumber(v):null;
+const genericTypes={kauf:'buy',verkauf:'sell',einzahlung:'deposit',auszahlung:'withdraw',zinsen:'interest',dividende:'dividend',gebühr:'fee',gebuehr:'fee',steuer:'tax'};
+
+function genericSourceRows(document){
+ const m=inferMapping(document.headers);
+ const fields=new Map(document.headers.map(header=>[csvHeaderKey(header),header]));
+ const read=(row,...keys)=>value(row[keys.map(key=>fields.get(key)).find(Boolean)]);
+ return document.rows.map((row,i)=>{
+  const sourceType=value(row[m.type]).toLowerCase(),type=Object.hasOwn(genericTypes,sourceType)?genericTypes[sourceType]:sourceType,day=value(row[m.date]);
+  const symbol=upper(row[m.position]),currency=upper(read(row,'currency','währung','waehrung')),isin=upper(read(row,'isin'));
+  const kind=['deposit','withdraw','interest','einzahlung','auszahlung','zinsen'].includes(type)?'cash':
+   read(row,'asset class','assetclass')==='crypto'?'crypto':['stock','fund','etf'].includes(read(row,'kind'))?read(row,'kind'):'other';
+  const asset={kind,symbol,currency,isin,wkn:read(row,'wkn'),mic:read(row,'mic'),product:read(row,'product id'),market:read(row,'market'),chain:read(row,'chain id','chain'),contract:read(row,'contract','mint')};
+  const group=reference(read(row,'order id','orderid','ordernummer'));
+  let amounts;
+  try{amounts=[m.quantity,m.unitPrice,m.feeEUR,m.taxEUR,m.fxRate].map(field=>decimalValue(row[field]));}catch{amounts=null;}
+  return {line:document.lines[i],role:kind==='cash'?'fiat':kind==='crypto'?'spot':'depot',asset,day,group,
+   nativeId:reference(row[m.externalId]),namespace:'generic',reference:reference(read(row,'source account','account id')),
+   economic:[type,...(amounts??[])],payload:[type,amounts,currency,group],invalid:!type||amounts?.[0]==null};
+ });
+}
+
+function importSourceRows(file){
+ const d=file.document;
+ switch(file.kind){
+ case 'flatex':return d.rows.map(row=>{
+  const v=row.values,n=row.numbers,scope=nativeFlatexScope(d,row),role=d.type==='depot'?'depot':'fiat';
+  const asset=role==='depot'?{kind:'other',symbol:v.isin,isin:v.isin,currency:v.priceCurrency,name:v.description}:{kind:'cash',currency:v.amountCurrency};
+  const group=reference(row.order?.reference),namespace='flatex-'+d.type;
+  const legacyKey=scope&&v.transactionReference?['flatex-native-v1:'+d.type+':'+digest(scope),v.transactionReference]:null;
+  const legacyPayload=digest([...nativeFlatexColumns(d).filter(c=>c.key!=='number').map(c=>[c.key,v[c.key]]),...(d.sourceContext?[['sourceContext',d.sourceContext]]:[])]);
+  return {line:row.line,day:row.dates.bookingDate,role,asset,reference:reference(scope),group,namespace,
+   nativeId:reference(v.transactionReference),legacyKey,legacyPayload,
+   economic:[row.kind,row.dates.valueDate,n.nominal??null,n.rate??null,n.amount??null,v.priceCurrency??null],
+   payload:[row.kind,row.dates.valueDate,v.isin??null,n,v.unit??null,v.priceCurrency??null,v.amountCurrency??null,v.details,group]};
+ });
+ case 'flatex-beta':{
+  const {type,heads}=detectFlatexCSV(d);
+  const role=type==='depot'?'depot':'fiat';
+  const toDay=input=>value(input).replace(/^(\d\d)\.(\d\d)\.(\d{4})$/,'$3-$2-$1');
+  return d.rows.map((row,i)=>{
+   const field=key=>value(row[heads[key]]),day=toDay(field('date'));
+   const id=reference(field('reference')),detail=field('details');
+   const asset=type==='depot'?{kind:'other',name:field('description'),isin:field('isin'),symbol:field('isin')}:
+    {kind:'cash',currency:Object.entries(row).find(([key])=>['currency','währung'].includes(csvHeaderKey(key)))?.[1]};
+   const direction=/\bORDER\s+(Kauf|Verkauf)\b/i.exec(detail)?.[1].toLowerCase();
+   let amounts;
+   try{amounts=[field('units'),field('rate'),field('accountAmount')].map(decimalValue);}catch{amounts=null;}
+   return {line:d.lines[i],day,role,asset,reference:role==='depot'?reference(field('depotNumber')):null,
+    nativeId:id,namespace:'flatex-beta-'+type,legacyKey:['flatex-at',id],economic:[direction??null,...(amounts??[])],
+    payload:[direction??null,toDay(field('valuta')),amounts,detail],invalid:!amounts};
+  });
+ }
+ case 'kraken':return d.rows.map(row=>{
+  const v=row.values,n=row.numbers,assetCode=krakenAssetCode(v.asset),fiat=v.subclass==='fiat',
+   role=fiat?'fiat':/^earn\b/i.test(v.wallet)?'earn':'spot';
+  const asset=fiat?{kind:'cash',currency:assetCode}:{kind:'crypto',symbol:assetCode,market:'kraken',chain:nativeCoins[assetCode]?.[1],native:!!nativeCoins[assetCode]};
+  return {line:row.line,day:v.time.slice(0,10),time:timestamp(v.time.replace(' ','T')+'Z'),role,asset,stream:v.wallet,
+   nativeId:reference(v.txid),namespace:'kraken-ledger',group:reference(v.refid),
+   legacyKey:['kraken-uh03-v1',digest(['kraken-ref-v1',v.refid])],
+   legacyStream:digest(['kraken-stream-v1',JSON.stringify([v.asset,v.wallet,v.subclass])]),
+   economic:[v.type,v.subtype,n.amount,n.fee],
+   payload:[v.refid,v.type,v.subtype,v.wallet,v.aclass,v.subclass,assetCode,n.amount,n.fee,n.balance,krakenAssetCode(v.feecurrency)],
+   invalid:!v.wallet||!v.asset||n.amount===null};
+ });
+ case 'bitpanda':return d.rows.map(row=>{
+  const v=row.values,n=row.numbers,fiat=v['Asset class']==='Fiat',kind=canonicalBitpandaType(v['Transaction Type']),time=timestamp(v.Timestamp);
+  const earn=['reward','transfer (stake)','transfer (unstake)'].includes(kind);
+  const asset=fiat?{kind:'cash',currency:v.Fiat}:{kind:'crypto',symbol:upper(v.Asset),product:reference(v['Product ID'])};
+  const id=reference(v['Transaction ID']);
+  return {line:row.line,day:time?.slice(0,10),time,role:fiat?'fiat':earn?'earn':'spot',asset,
+   nativeId:id,namespace:'bitpanda-transaction',group:id,
+   legacyKey:['bitpanda-uh03-v1',digest(['bitpanda-transaction-v1',id])],legacyPayload:digest(v),
+   economic:[kind,v['In/Out'],n['Amount Fiat'],n['Amount Asset'],v.Fiat],
+   payload:[kind,v['In/Out'],v['Asset class'],v['Product ID'],v.Asset,v.Fiat,n,v['Fee asset'],v['Spread Currency'],v['Asset market price currency']]};
+ });
+ case 'ledger':return d.operations.map((row)=>({
+  line:row.line,day:row.timestamp?.slice(0,10),time:row.timestamp,role:'watch',reference:row.accountRef,walletIdentity:row.accountIdentity,
+  asset:{kind:'crypto',symbol:upper(row.currency),chain:nativeCoins[upper(row.currency)]?.[1],native:!!nativeCoins[upper(row.currency)]},
+  namespace:'ledger-live',nativeId:null,group:reference(row.txid),observationId:row.observationId,
+  economic:[row.type,row.txid,row.amountExact,row.feeExact],payload:[row.type,row.status,row.txid,row.amountExact,row.feeExact],
+  invalid:!row.accountIdentity||!row.txid||row.amountExact===null
+ }));
+ case 'bittr':return d.receipts.map(row=>({
+  line:d.receiptLines?.[d.receipts.indexOf(row)]??null,day:row.timestamp.slice(0,10),time:row.timestamp,
+  role:'fiat',asset:{kind:'cash',currency:row.currency},namespace:'bittr',nativeId:null,group:row.txid,
+  receiptId:row.id,economic:[row.txid,row.fiatEUR,row.grossBTC],payload:[row.txid,row.fiatEUR,row.serviceFeeEUR,row.grossBTC,row.miningFeeBTC,row.netBTC]
+ }));
+ case 'generic':return genericSourceRows(d);
+ default:return [];
+ }
+}
+
+const sourceMatch=(provider,name)=>value(name).toLowerCase().includes(({generic:'csv',ledger:'ledger'})[provider]??provider);
+const positionalAsset=p=>({kind:p.kind,symbol:p.symbol,isin:p.isin,mic:p.mic,currency:p.currency});
+const compatibleAccount=(account,role,currency)=>accountTypes[role].includes(account.type)&&
+ (role!=='fiat'||account.currency===currency);
+function ledgerWallet(row){
+ const address=row.walletIdentity,symbol=row.asset.symbol;
+ if(!address)return null;
+ // An account xpub or Bitcoin address identifies its network. ETH and SOL
+ // addresses alone leave the chain/token scope to an existing owned wallet.
+ if(symbol!=='BTC')return null;
+ try{return validateWallet({enabled:true,chain:/^[xyz]pub/.test(address)?'btc-hd':'btc',address});}catch{return null;}
+}
+const matchesWallet=(position,address)=>position.wallet?.enabled&&normalizeWalletIdentifier(position.wallet.address,position.wallet.chain)===
+ normalizeWalletIdentifier(address,position.wallet.chain);
+function sameGenericEconomics(source,row){
+ return source.date===row.day&&source.type===row.economic[0]&&
+  [source.quantity,source.unitPrice,source.feeEUR,source.taxEUR,source.fxRate].every((number,i)=>
+   String(number??'')===String(row.economic[i+1]??'')||row.economic[i+1]===null&&i>=2&&String(number)===(i===4?'1':'0'));
+}
+
+/** AP03. Detached proposals and provenance derived from typed AP02 documents. */
+export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[],coverage={},baseRevision=null}={}){
+ const persisted=model.csvSourceState??{version:1,bindings:[],links:[]},declared=new Map(persisted.bindings.map(binding=>[binding.key,binding]));
+ const proposed={providers:[],accounts:[],positions:[]},bindings=new Map(),decisions=new Map(),issues=[],grouped=new Map();
+ const draft={providers:[...model.providers],accounts:[...model.accounts],positions:[...model.positions]};
+ const byProvider=new Map(),byAccount=new Map(),byPosition=new Map(),legacy=new Map(),views=new Map(),receipts=new Set(model.purchaseEvidence?.receipts?.map(r=>r.id));
+ const ledgerEvidence=new Map((model.purchaseEvidence?.bitcoinLedger??[]).map(row=>[row.id,row]));
+ const positionIndex=new Map(draft.positions.map(p=>[p.id,p]));
+ const addLegacy=(key,booking,positionId,source,removed)=>{
+  const indexKey=JSON.stringify(key),list=legacy.get(indexKey)??[];
+  list.push({booking,positionId,removed,source});legacy.set(indexKey,list);
+ };
+ const index=(booking,removed=false)=>{
+  const s=booking?.importSource;
+  if(!s)return;
+  const providerGroup=['kraken-uh03-v1','bitpanda-uh03-v1'].includes(s.sourceId);
+  try{addLegacy([s.sourceId,providerGroup?s.fileId:s.externalId||null],booking,booking.positionId,JSON.parse(s.sourcePayload),removed);}catch{}
+  const settlement=booking.netSettlement?.account??booking.netAugmentation?.settlement?.account;
+  if(settlement&&booking.cashPositionId)
+   addLegacy([settlement.sourceId,settlement.externalId],booking,booking.cashPositionId,{sourceEvidence:{payloadDigest:settlement.payloadDigest}},removed);
+ };
+ for(const booking of model.bookings)index(booking);
+ for(const entry of model.journalEntries)for(const evidence of entry.krakenWithdrawal?.originals??entry.bitpandaWithdrawal?.originals??
+   (entry.managementAudit?.action==='remove'?entry.managementAudit.originals:[]))index(evidence.booking,true);
+ const krakenDocuments=documents.filter(file=>!file.failed&&file.kind==='kraken').map(file=>file.document);
+ const krakenGroups=krakenDocuments.length&&krakenDocuments.reduce((n,d)=>n+d.rows.length,0)<=5000?
+  new Map(prepareKrakenSourcePlan(krakenDocuments).groups.map(g=>[g.id,g])):new Map();
+ const observations=[];
+ for(const [fileIndex,file] of documents.entries()){
+  if(file.failed)continue;
+  const providerKey=file.kind==='flatex-beta'?'flatex':file.kind,rows=importSourceRows(file);
+  for(const row of rows)row.asset.provider=providerKey;
+  const view=digest(['csv-view',1,providerKey,rows.map(row=>digest([
+   row.role,row.reference??null,row.namespace,row.day,row.time??null,row.nativeId,row.asset,row.payload
+  ])).sort()]);
+  if(rows.some(row=>!row.nativeId)&&!views.has(view))views.set(view,{key:view,fileIndex});
+  for(const row of rows){
+   const at={fileIndex,line:row.line};
+   if(row.invalid||row.time===null||!knownDate(row.day)){issues.push({...at,status:'source-open'});continue;}
+   const {role,asset}=row,currency=upper(asset.currency);
+   const wallet=role==='watch'?ledgerWallet(row):null;
+   let assetKey=csvAssetIdentity(asset,catalog);
+   if(!assetKey&&asset.kind!=='cash'&&(asset.symbol||asset.wkn)&&!asset.isin&&!asset.mic&&
+      !catalog.some(entry=>asset.wkn&&upper(entry.wkn)===upper(asset.wkn)))
+    assetKey=['provisional',providerKey,row.reference??null,asset.symbol||asset.wkn];
+   if(!assetKey){issues.push({...at,status:'asset-open'});continue;}
+   const findPosition=id=>positionIndex.get(id);
+   const sourceParts=['csv-account',1,providerKey,role,row.reference??null,row.stream??null,role==='fiat'?currency:null];
+   const defaultKey=digest(sourceParts);
+   const oldBindings=legacy.get(JSON.stringify(row.legacyKey??['generic-csv',row.nativeId]))??[];
+   const legacyPositions=[...new Set(oldBindings.map(entry=>entry.source.bindings?.find(pair=>pair[0]===row.legacyStream)?.[1]??
+    (row.legacyStream?null:entry.positionId)).filter(id=>findPosition(id)))];
+   const nativePositionId=row.nativeId&&legacyPositions.length===1?legacyPositions[0]:legacyPositions.find(id=>providerKey==='generic'&&upper(id)===asset.symbol);
+   const legacyAccount=findPosition(nativePositionId)?.accountId;
+   const sourceKey=legacyAccount&&providerKey==='kraken'&&!declared.has(defaultKey)?digest([...sourceParts,legacyAccount]):defaultKey;
+   let account=byAccount.get(sourceKey);
+   if(!account){
+    const bound=declared.get(sourceKey),preferred=bound?.accountId??(accounts[sourceKey]||findPosition(nativePositionId)?.accountId);
+    const matchingProviders=draft.providers.filter(p=>sourceMatch(providerKey,p.name));
+    const walletAccounts=role==='watch'?new Set(draft.positions.filter(p=>matchesWallet(p,row.walletIdentity)).map(p=>p.accountId)):null;
+    const all=draft.accounts.filter(a=>compatibleAccount(a,role,currency)&&(walletAccounts?.has(a.id)||
+     role!=='watch'&&(providerKey==='generic'||matchingProviders.some(p=>p.id===a.providerId))));
+    const candidates=all.filter(a=>!proposed.accounts.includes(a)&&(![...byAccount].some(([key,selected])=>selected.id===a.id&&key!==sourceKey)||a.id===preferred));
+    account=preferred?draft.accounts.find(a=>a.id===preferred&&(bound||all.includes(a)||findPosition(nativePositionId)?.accountId===a.id)):candidates.length===1?candidates[0]:null;
+    if(!account&&(preferred||candidates.length>1||matchingProviders.length>1||role==='watch'&&!wallet)){
+     decisions.set(sourceKey,{key:sourceKey,provider:providerKey,role,currency,accounts:candidates.map(({id,name})=>({id,name}))});
+     continue;
+    }
+    if(!account){
+     let provider=byProvider.get(providerKey)??matchingProviders[0];
+     if(!provider){
+      provider=createProvider({id:'csv-p-'+digest(providerKey),name:providers[providerKey],type:role==='depot'?'broker':role==='watch'?'wallet':'other'});
+      byProvider.set(providerKey,provider);draft.providers.push(provider);proposed.providers.push(provider);
+     }
+     account=createAccount({id:'csv-a-'+sourceKey,providerId:provider.id,type:accountTypes[role][0],name:accountTitles[role]+(currency&&role==='fiat'?' '+currency:''),currency:role==='fiat'?currency:'EUR'},draft);
+     draft.accounts.push(account);proposed.accounts.push(account);
+    }
+    byAccount.set(sourceKey,account);if(!bound)bindings.set(sourceKey,{key:sourceKey,accountId:account.id,positionId:null});
+   }
+   const positionKey=digest(['csv-position',1,sourceKey,account.id,assetKey]);
+   let position=byPosition.get(positionKey);
+   if(!position){
+    const existingBinding=declared.get(positionKey);
+    const candidates=draft.positions.filter(p=>p.accountId===account.id&&
+     (p.id===existingBinding?.positionId||p.id===nativePositionId||
+      digest(csvAssetIdentity(positionalAsset(p),catalog))===digest(assetKey)||
+      row.walletIdentity&&matchesWallet(p,row.walletIdentity)&&p.symbol===asset.symbol||
+      providerKey==='kraken'&&role!=='watch'&&p.kind==='crypto'&&nativeCoins[asset.symbol]?.[0]===p.coinId));
+    if(candidates.length>1){issues.push({...at,status:'position-open'});continue;}
+    position=candidates[0];
+    if(!position){
+     if(role==='watch'&&!wallet){issues.push({...at,status:'position-open'});continue;}
+     const name=asset.product?asset.symbol+' · '+asset.product:asset.name||asset.symbol||asset.isin||asset.wkn||asset.currency;
+     position=createPosition({id:'csv-pos-'+positionKey,providerId:account.providerId,accountId:account.id,name,
+      kind:assetKey[0]==='isin'&&asset.kind==='other'?'stock':asset.kind,isin:assetKey[0]==='isin'?assetKey[1]:undefined,
+      symbol:asset.symbol,mic:asset.mic,currency:asset.currency||'EUR',
+      coinId:providerKey==='kraken'||wallet?nativeCoins[asset.symbol]?.[0]:undefined,wallet,managementSource:'transactions'},draft);
+     draft.positions.push(position);proposed.positions.push(position);positionIndex.set(position.id,position);
+    }
+    byPosition.set(positionKey,position);
+    if(!existingBinding)bindings.set(positionKey,{key:positionKey,accountId:account.id,positionId:position.id});
+   }
+   const scope=digest(['csv-scope',1,providerKey,row.reference??(['kraken','bitpanda'].includes(providerKey)?account.providerId:account.id),
+    ['kraken','bitpanda'].includes(providerKey)?row.namespace:sourceKey]);
+   const payload=[row.day,row.time??null,assetKey,row.payload],payloadText=JSON.stringify(payload);
+   const group=krakenGroups.get(row.legacyKey?.[1]);
+   const tried=oldBindings.find(e=>row.legacyStream?
+    e.source.bindings?.some(pair=>pair[0]===row.legacyStream&&pair[1]===position.id):
+    e.positionId===position.id);
+   let legacyMatch;
+   if(tried&&row.nativeId){
+    const e=tried.source;
+    const priorPayload=providerKey==='flatex'?e.sourceEvidence?.payloadDigest:providerKey==='bitpanda'?e.source:null;
+    let matches=priorPayload?priorPayload===row.legacyPayload:false;
+    if(group&&row.legacyStream){
+     const bindings=new Map(e.bindings??[]),legs=group.rows.map(r=>[r.identity,bindings.get(r.streamId)]).sort((a,b)=>a[0].localeCompare(b[0]));
+     const bridge=e.bitcoinBridge??e.ethereumBridge??e.solanaBridge;
+     matches=[false,true].some(external=>digest([group.payloadDigest,legs,external,...(bridge?[bridge]:[])])===e.payload);
+    }
+    if(providerKey==='generic')matches=sameGenericEconomics(e,row);
+    if(file.kind==='flatex-beta')matches=e.date===row.day&&e.type===row.economic[0]&&e.quantity===row.economic[1]&&e.unitPrice===row.economic[2];
+    legacyMatch={bookingId:tried.booking.id,payload:matches?payloadText:null,payloadDigest:matches?sourceDigest(payloadText):null,
+     removed:tried.removed,manual:!tried.removed&&!sourceUnmodified(model,tried.booking)};
+   }
+   if(row.receiptId&&receipts.has(row.receiptId)||row.observationId&&ledgerEvidence.get(row.observationId)?.ownerDigest===sourceDigest(row.walletIdentity)){
+    issues.push({...at,status:'duplicate'});continue;
+   }
+   if(providerKey==='generic'&&!row.nativeId&&!persisted.links.some(link=>link.positionId===position.id)&&
+    (oldBindings.some(entry=>entry.positionId===position.id&&sameGenericEconomics(entry.source,row))||
+     model.bookings.some(booking=>!booking.importSource&&booking.importFingerprint&&booking.positionId===position.id&&booking.date===row.day))){
+    issues.push({...at,status:'overlap-open'});continue;
+   }
+   const proof=coverage[view];
+   const complete=proof?.complete===true&&knownDate(proof.from)&&knownDate(proof.to)&&proof.from<=proof.to;
+   observations.push({...at,scope,view,coverage:complete?proof:null,namespace:row.namespace,nativeId:row.nativeId,day:row.day,
+    accountId:account.id,positionId:position.id,payload,economic:[row.day,row.time??null,assetKey,row.economic],
+    group:row.group?digest(['csv-group',1,['ledger','bittr'].includes(providerKey)?'btc':providerKey,
+     ['ledger','bittr'].includes(providerKey)?null:account.providerId,row.group]):null,legacy:legacyMatch});
+  }
+ }
+ const bookings=new Map(model.bookings.map(booking=>[booking.id,booking]));
+ const prior=persisted.links.map(link=>{
+  if(!link.bookingId||link.removed||link.manual)return link;
+  const booking=bookings.get(link.bookingId);
+  if(!booking)return {...link,removed:true};
+  return booking.importSource&&!sourceUnmodified(model,booking)?{...link,manual:true}:link;
+ });
+ const identity=planCSVSourceIdentities(observations,prior);
+ const eligiblePositions=new Set(identity.links.map(link=>link.positionId));
+ const eligibleAccounts=new Set(identity.links.map(link=>link.accountId));
+ const eligibleProviders=new Set(draft.accounts.filter(a=>eligibleAccounts.has(a.id)).map(a=>a.providerId));
+ proposed.positions=proposed.positions.filter(p=>eligiblePositions.has(p.id));
+ proposed.accounts=proposed.accounts.filter(a=>eligibleAccounts.has(a.id));
+ proposed.providers=proposed.providers.filter(p=>eligibleProviders.has(p.id));
+ for(const row of identity.rows)if(row.group&&row.key&&['new','duplicate','manual'].includes(row.status)){
+  if(!grouped.has(row.group))grouped.set(row.group,new Set());
+  grouped.get(row.group).add(row.key);
+ }
+ const newBindings=[...bindings.values()].filter(b=>eligibleAccounts.has(b.accountId)&&(!b.positionId||eligiblePositions.has(b.positionId)));
+ return {baseRevision,proposed,rows:[...identity.rows,...issues],decisions:[...decisions.values()],
+  views:[...views.values()],groups:[...grouped].map(([id,keys])=>({id,keys:[...keys].sort()})),
+  sourceState:{version:1,bindings:[...persisted.bindings,...newBindings],links:[...persisted.links,...identity.links]}};
+}
 /** Re-run every provider against the preceding draft. Individual reviews never save. */
 export function previewSharedImport(model,sources,choices,{at=new Date().toISOString()}={}){
  if(!canReviewSharedImport(sources.files))throw Error('Diese Auswahl steht zur Formatanalyse bereit. Der bestehende Buchungsabgleich benötigt unterstützte Originalformate innerhalb seines Prüfumfangs.');
