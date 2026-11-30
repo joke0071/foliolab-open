@@ -42,10 +42,10 @@ export function nativeFlatexColumns(document){
 }
 const matchesHeaders=(columns,headers)=>columns.length===headers.length&&columns.every((c,i)=>c.header===headers[i]);
 const dialects=[
- {type:'depot',columns:FLATEX_NATIVE_COLUMNS.depot,anchors:['Nummer','Depot']},
+ {type:'depot',columns:FLATEX_NATIVE_COLUMNS.depot,anchors:['Nummer']},
  {type:'account',columns:FLATEX_NATIVE_COLUMNS.account,anchors:['BIC / BLZ','Auftraggeberkonto','Konto']},
  {type:'depot',dialect:'depot13',columns:FLATEX_DEPOT13_COLUMNS,anchors:['Betrag','Devisenkurs']},
- {type:'account',dialect:'account8',columns:FLATEX_ACCOUNT8_COLUMNS,anchors:['Empfänger','Zahlungspfl.']}
+ {type:'account',dialect:'account8',columns:FLATEX_ACCOUNT8_COLUMNS,anchors:['Empfänger']}
 ];
 export function flatexCSVHeaders(cells){
  const {indexes,duplicates}=indexCSVHeader(cells),hasBlank=cells.some(cell=>!csvHeaderKey(cell));
@@ -54,7 +54,8 @@ export function flatexCSVHeaders(cells){
   const named=columns.filter(c=>c.header).map(c=>csvHeaderKey(c.header));
   const hits=named.filter(key=>indexes.has(key)).length;
   const hasAnchor=anchors.some(h=>indexes.has(csvHeaderKey(h)));
-  // The smaller named-only beta exports have their own existing reader.
+  // Depot and Zahlungspfl. also occur in named-only Beta exports. Require
+  // a native-only anchor or an unnamed unit column before claiming a match.
   if(hits<4||(!hasBlank&&hits<named.length-1)||(!hasAnchor&&!hasBlank))return [];
   const positions=columns.map((c,i)=>c.header?indexes.get(csvHeaderKey(c.header)):indexes.get(csvHeaderKey(columns[i-1].header))+1);
   const duplicate=named.some(key=>duplicates.has(key));

@@ -6,6 +6,7 @@ import {inspectCSVBytes} from "../src/csv-intake.js";
 import {ap02SmallFiles,ap02LargeFiles,ap02Defects} from "./ap02-intake-fixture.mjs";
 import {krakenCSV} from "./kraken-ledger-fixture.mjs";
 import {ledgerCSV} from "./ledger-live-fixture.mjs";
+import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import {backup,safeImport} from '../src/model.js';
 import {csvUndoReceipt,undoCSV} from '../src/csv-batch.js';
 const expected={wallet:'0.0248',p0:'100',p1:'3',p2:'0.00000083',bp0:'3.1',bp1:'99',etf:'2',cash:'78.25'};
@@ -91,4 +92,19 @@ test('AP02 reports syntax, conflicting required fields, missing currency and amb
  assert.match(inspect(duplicate).findings[0].message,/Bitpanda.*doppelte Pflichtspalte/);
  const bad=inspect(kr[0]+'\n"nicht geschlossen');
  assert.equal(bad.kind,'kraken');assert.equal(bad.findings[0].line,2);assert.match(bad.findings[0].message,/Anführungszeichen/);
+});
+
+test('Flatex Beta depot and account stay distinct from malformed native exports',()=>{
+ const inspect=text=>inspectCSVBytes(Buffer.from(text));
+ const depot=inspect('Buchtag;Valuta;ISIN;Bezeichnung;Nominal;Buchungsinformationen;TA-Nr.;Kurs;Depot\n02.01.1999;04.01.1999;IE00SYNTH001;ETF;2;ORDER Kauf;0003;3,25;SYN-DEPOT');
+ const account=inspect('Buchungstag;Valuta;Zahlungspfl.;Buchungsinformationen;TA.Nr.;Betrag\n02.01.1999;04.01.1999;SYN-PAYER;ORDER Kauf;0003;-6,50');
+ for(const file of [depot,account]){
+  assert.equal(file.kind,'flatex-beta');
+  assert.equal(file.rows,1);
+ }
+ const native=nativeFlatexCSV();
+ assert.equal(inspect(native).kind,'flatex');
+ const malformed=inspect(native.replace('Nominal;;','Nominal;Stück;').replace('Kurs;;','Kurs;Kurswährung;'));
+ assert.equal(malformed.kind,'flatex');
+ assert.equal(malformed.failed,true);
 });

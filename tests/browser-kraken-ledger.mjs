@@ -35,6 +35,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await p.setViewportSize({width,height:900});await p.evaluate(async()=>{await Promise.all(document.getAnimations().filter(a=>Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a=>a.finished.catch(()=>{})));});
    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.ok(await p.locator('#editDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
    for(const id of ['cancelDialog','saveDialog'])assert.ok((await p.locator('#'+id).boundingBox()).height>=44);
+   const target=await p.locator('#csvKrakenEconomic > details > summary').boundingBox();
+   assert.ok(target.width>=44&&target.height>=44,`${engine} at ${width}px: Kraken disclosure ${target.width} × ${target.height}`);
    assert.deepEqual(await p.evaluate(async()=>(await axe.run('#editDialog',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(x=>({id:x.id,targets:x.nodes.map(n=>n.target)}))),[]);
    await p.screenshot({path:'artifacts/gates/kraken-ledger/'+engine+'-'+width+'.png'});
   }

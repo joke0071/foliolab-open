@@ -1903,9 +1903,9 @@
 .startup-failed .portfolio-loader-orbit,.startup-failed .portfolio-loader::before{animation:none;will-change:auto}
 @media(prefers-reduced-motion:reduce){.portfolio-loader-orbit,.startup-card .portfolio-loader::before{animation:none;will-change:auto}}
 
-/* Native Bitpanda import disclosures retain comfortable pointer/keyboard targets. */
-#csvBitpandaEconomic summary{min-height:45px;padding:12px 0;cursor:pointer;overflow-wrap:anywhere}
-#csvBitpandaEconomic summary:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:5px}
+/* Import disclosures need a full pointer target even with one line of text. */
+:is(#csvBitpandaEconomic summary,#csvKrakenEconomic>details>summary){min-height:45px;padding:12px 0;cursor:pointer;overflow-wrap:anywhere}
+:is(#csvBitpandaEconomic summary,#csvKrakenEconomic>details>summary):focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:5px}
 
 /* UI-ALLTAG10 A: the left position symbol is the management selection control. */
 .selection-mark{position:relative;display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-height:44px;margin:0;padding:0;border-radius:12px;cursor:pointer}
