@@ -358,20 +358,24 @@ import {PortfolioStorage,MODE_KEY,MODE_VALUE} from '../src/browser-portfolio-sto
 // A transaction takes a copy and publishes it only on completion. Production
 // storage performs the serialization, CAS, validation and fresh-open readback.
 function simulatedDisk(initial){
- let record={schemaVersion:1,revision:7,raw:backup(initial,{includeHistory:true}),settings:initial.settings,deleted:false,updatedAt:'2026-01-01'};
+ let records=new Map([['portfolio',{schemaVersion:1,revision:7,raw:backup(initial,{includeHistory:true}),settings:initial.settings,deleted:false,updatedAt:'2026-01-01'}]]);
  const db={close(){},objectStoreNames:{contains:()=>true},transaction(){
-  let pending=structuredClone(record),aborted=false;
+  const pending=structuredClone(records);let aborted=false,requests=0;
   const tx={abort(){aborted=true;},objectStore:()=>({
-   get(){const request={result:structuredClone(record)};queueMicrotask(()=>{
-    request.onsuccess();if(aborted){tx.onabort();return;}record=pending;tx.oncomplete();
+   get(key){requests++;const request={result:structuredClone(pending.get(key))};queueMicrotask(()=>{
+    if(aborted)return;
+    request.onsuccess?.();requests--;
+    if(aborted){tx.onabort();return;}
+    if(requests===0){records=pending;tx.oncomplete();}
    });return request;},
-   put(value){pending=structuredClone(value);}
+   put(value,key){pending.set(key,structuredClone(value));},
+   delete(key){pending.delete(key);}
   })};return tx;
  }};
  const factory={open(){const request={result:db};queueMicrotask(()=>request.onsuccess());return request;}};
  const storage={getItem:key=>key===MODE_KEY?MODE_VALUE:null};
  async function open(){const store=new PortfolioStorage(storage);const model=await store.initialize();return {store,model};}
- return {factory,open,read:()=>structuredClone(record)};
+ return {factory,open,read:()=>structuredClone(records.get('portfolio'))};
 }
 // Exercise the registered file listener and the selected Drive button with the
 // same encrypted bytes. Only transport, DOM, vault storage and disk are simulated.

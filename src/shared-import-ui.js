@@ -14,6 +14,18 @@ export function csvIntakeMarkup(documents){
    (findings?'<details '+(f.failed?'open':'')+'><summary>'+f.findings.length+' Formatbefunde</summary><ul>'+findings+'</ul>'+(f.findings.length>8?'<p>Erste 8 Befunde angezeigt.</p>':'')+'</details>':'')+'</li>';
  }).join('')+'</ul>';
 }
+export function bookingFileSelectionMarkup(reports){
+ return '<ul class="booking-import-packages" aria-label="CSV-Dateipakete">'+reports.map(report=>{
+  const title=report.provider+(report.accounts?.length?' · '+report.accounts.join(', '):'');
+  const dates=report.from?(report.to===report.from?report.from:report.from+' bis '+report.to):'Zeitraum offen';
+  const content=report.blocked?'Ausgelassen · '+report.blocked:
+   dates+' · '+report.bookings+' neue Buchung'+(report.bookings===1?'':'en')+' · '+report.positions+' neue Position'+(report.positions===1?'':'en')+
+   ' · '+report.duplicates+' Duplikat'+(report.duplicates===1?'':'e')+
+   (report.evidenceUpdates?' · '+report.evidenceUpdates+' Beleg'+(report.evidenceUpdates===1?'':'e')+' ergänzen':'');
+  return '<li><strong>'+esc(title)+'</strong><span>'+esc(report.files.join(', '))+'</span><span>'+esc(content)+'</span>'+
+   (report.excluded?.length?'<details><summary>'+report.excluded.length+' Gruppen ausgelassen</summary><ul>'+[...new Set(report.excluded)].map(message=>'<li>'+esc(message)+'</li>').join('')+'</ul></details>':'')+'</li>';
+ }).join('')+'</ul>';
+}
 export function onCSVFileDrop(target,read){
  target.addEventListener('dragover',event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect='copy';}});
  target.addEventListener('drop',event=>{

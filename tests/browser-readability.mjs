@@ -20,7 +20,7 @@ for(const engine of (process.env.READABILITY_ENGINES||process.env.BOOKING_MANAGE
  try{
   await page.goto(process.env.READABILITY_BASE||'http://127.0.0.1:4173/');await ready();
   await page.evaluate(async m=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();},m);await page.reload();await ready();
-  for(const [width,height] of [[320,640],[360,740],[390,844],[412,915],[430,932],[768,1024],[1440,900],[740,360]]){
+  for(const [width,height] of [[320,640],[360,740],[390,844],[412,915],[430,932],[768,1024],[1024,900],[1440,900],[740,360]]){
    await page.setViewportSize({width,height});
    for(const tab of ['dashboard','history','positions','bookings','more']){
     await nav(tab);await page.screenshot({path:`${out}/${engine}-${width}-${height}-${tab}.png`,fullPage:tab==='more'});

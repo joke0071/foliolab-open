@@ -35,6 +35,95 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
   });
   assert.equal(record.revision,2,name+' last-tab-close data loss');
   assert.equal(JSON.parse(record.raw).providers[0].name,'Concurrent provider');
+  const undo = await run(third, async () => {
+   const {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord,undoPortfolioBooking,retirePortfolioCredentials,
+    activeBookingUndo}=await import('/src/atomic-storage.js');
+   const {safeImport,backup}=await import('/src/model.js');
+   const db=await openPortfolioDB();
+   const keys=()=>new Promise((resolve,reject)=>{
+    const request=db.transaction('records').objectStore('records').getAllKeys();
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error);
+   });
+   function change(record,id,label){
+    const next=safeImport(JSON.parse(record.raw));
+    next.providers[0].name=label;
+    return {expectedRevision:record.revision,raw:backup(next),bookingOperation:{id,kind:'edit'}};
+   }
+   try{
+    const before=await readPortfolioRecord(db);
+    const action=change(before,'booking-first','First edit');
+    const first=await commitPortfolioRecord(db,action);
+    const retry=await commitPortfolioRecord(db,action);
+    const beforeErrors=await keys();
+    const failures=[];
+    const originalPut=IDBObjectStore.prototype.put;
+    for(const fault of ['quota','abort']){
+     IDBObjectStore.prototype.put=function(value,key){
+      if(key==='portfolio'&&fault==='quota')throw new DOMException('Synthetic quota','QuotaExceededError');
+      const request=originalPut.call(this,value,key);
+      if(key==='portfolio'&&fault==='abort')request.addEventListener('success',()=>this.transaction.abort(),{once:true});
+      return request;
+     };
+     try{await commitPortfolioRecord(db,change(first,'booking-fault','Uncommitted edit'));}
+     catch{failures.push(fault);}
+     finally{IDBObjectStore.prototype.put=originalPut;}
+    }
+    const afterErrors=await readPortfolioRecord(db),afterErrorKeys=await keys();
+    const second=await commitPortfolioRecord(db,change(first,'booking-second','Second edit'));
+    const undoSecond={expectedRevision:second.revision,operationId:'booking-second'};
+    const firstAgain=await undoPortfolioBooking(db,undoSecond);
+    const repeatedUndo=await undoPortfolioBooking(db,undoSecond);
+    const beforeAgain=await undoPortfolioBooking(db,{expectedRevision:firstAgain.revision,operationId:'booking-first'});
+    const later=await commitPortfolioRecord(db,change(beforeAgain,'booking-new','New edit'));
+    const independent=await commitPortfolioRecord(db,{expectedRevision:later.revision,raw:later.raw});
+    let staleRejected=false;
+    try{await undoPortfolioBooking(db,{expectedRevision:later.revision,operationId:'booking-new'});}
+    catch(error){staleRejected=/anderen Tab/.test(error.message);}
+    const afterIndependent=await keys();
+    let limited=independent;
+    const saved=[];
+    for(let n=1;n<=4;n++){
+     limited=await commitPortfolioRecord(db,change(limited,'booking-retained-'+n,'Retained '+n));
+     saved.push(limited);
+    }
+    const retainedKeys=await keys();
+    let threeUndos=true;
+    for(let n=4;n>=2;n--){
+     const restored=await undoPortfolioBooking(db,{expectedRevision:limited.revision,operationId:'booking-retained-'+n});
+     threeUndos&&=restored.revision===limited.revision+1&&restored.raw===saved[n-2].raw;
+     limited=restored;
+    }
+    threeUndos&&=activeBookingUndo(limited)===null;
+    limited=await commitPortfolioRecord(db,change(limited,'booking-expires','Expires'));
+    const originalNow=Date.now;
+    let expired,expiryRejected=false;
+    try{
+     const boundary=limited.bookingUndo.entries[0].createdAt+24*60*60*1000;
+     if(activeBookingUndo(limited,boundary-1)?.id!=='booking-expires')throw Error('Valid undo expired early');
+     Date.now=()=>boundary;
+     try{await undoPortfolioBooking(db,{expectedRevision:limited.revision,operationId:'booking-expires'});}
+     catch(error){expiryRejected=/nicht mehr rückgängig/.test(error.message);}
+     expired=await retirePortfolioCredentials(db,limited.revision);
+    }finally{Date.now=originalNow;}
+    return {
+     failAtomic:JSON.stringify(beforeErrors)===JSON.stringify(afterErrorKeys)&&JSON.stringify(first)===JSON.stringify(afterErrors),
+     failures, retrySame:retry.revision===first.revision,
+     secondRestoresFirst:firstAgain.revision===second.revision+1&&firstAgain.raw===first.raw&&activeBookingUndo(firstAgain)?.id==='booking-first',
+     repeatedUndoSame:repeatedUndo.revision===firstAgain.revision,
+     firstRestoresBefore:beforeAgain.raw===before.raw&&beforeAgain.revision===firstAgain.revision+1,
+     staleRejected,cleared:activeBookingUndo(independent)===null,keys:afterIndependent,
+     retainedKeys,threeUndos,expiryRejected,expired:activeBookingUndo(expired)===null&&expired.raw===limited.raw&&expired.revision===limited.revision,
+     expiredKeys:await keys(),
+    };
+   }finally{db.close();}
+  });
+  assert.deepEqual(undo,{
+   failAtomic:true,failures:['quota','abort'],retrySame:true,secondRestoresFirst:true,repeatedUndoSame:true,
+   firstRestoresBefore:true,staleRejected:true,cleared:true,keys:['portfolio'],
+   retainedKeys:['booking-undo/booking-retained-2','booking-undo/booking-retained-3','booking-undo/booking-retained-4','portfolio'],
+   threeUndos:true,expiryRejected:true,expired:true,expiredKeys:['portfolio'],
+  });
   // Direct corruption is treated as corrupt source, never a blank portfolio.
   const altered=await run(third,async()=>{
    const {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord}=await import('/src/atomic-storage.js');
@@ -53,6 +142,6 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
   });
   assert.deepEqual(altered,{readFailed:true,writeFailed:true});
   await third.close();
-  console.log('ATOMIC STORAGE '+name+': concurrent CAS, restart persistence, corruption read/write guards PASS');
+  console.log('ATOMIC STORAGE '+name+': concurrent CAS, persistent Undo, quota and post-put rollback, corruption guards PASS');
  }finally{await context.close();await browser.close();}
 }

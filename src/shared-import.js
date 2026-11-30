@@ -1,12 +1,14 @@
 /** One ephemeral composition of existing provider planners. No storage or network. */
-import {importCSV,inferMapping,normalizeCSVNumber} from './csv-import.js';
-import {CSV_MAX_BYTES,CSV_MAX_FILES,CSV_MAX_ROWS,inspectCSVBytes} from './csv-intake.js';
+import {importCSV,inferMapping,normalizeCSVNumber,previewCSV} from './csv-import.js';
+import {CSV_MAX_BYTES,CSV_MAX_FILES,CSV_MAX_ROWS,CSV_PROFILE_NAMES,inspectCSVBytes} from './csv-intake.js';
+import {cashCSVTarget,prepareCSVBatch} from './csv-batch.js';
+import {previewBookingCSV} from './booking-csv.js';
 import {combineUnifiedBitcoinDocuments,previewUnifiedBitcoin,confirmUnifiedBitcoin} from './unified-bitcoin.js';
 import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
 import {BITPANDA_SOURCE,previewBitpandaImport,confirmBitpandaImport} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
-import {prepareNativeFlatexPreview} from './flatex-backfill.js';
-import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,sourceUnmodified} from './import-identity.js';
+import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.js';
+import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,sourceUnmodified,inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
 import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
 import {detectFlatexCSV} from './flatex-import.js';
@@ -19,6 +21,7 @@ import {normalizeWalletIdentifier} from './wallet-identity.js';
 import {applyJournalCostReplay,ledgerQuantityAudit} from './transactions.js';
 import {units,exact} from './decimal.js';
 import {assetKey} from './assets.js';
+import {reviewNativeFlatexBindings} from './flatex-native-ui.js';
 const digest=v=>sourceDigest(JSON.stringify(v));
 function validateSelection(files,size){
  if(!Array.isArray(files)||!files.length||files.length>CSV_MAX_FILES)throw Error('Bitte 1 bis 20 CSV-Dateien auswählen.');
@@ -676,4 +679,225 @@ export function confirmSharedImport(model,sources,choices,plan,{confirmed=false,
  safeImport(JSON.parse(backup(draft,{includeHistory:true})));
  if(!ledgerQuantityAudit(draft).ok)throw Error('Gemeinsamer Journalabgleich fehlgeschlagen.');
  return draft;
+}
+
+const genericCurrencyHeader=document=>document.headers.find(header=>
+ ['currency','währung','waehrung','betrag währung','amount currency'].includes(csvHeaderKey(header)));
+
+function automaticGeneric(model, files) {
+ const {parsed}=prepareCSVBatch(files,{analyzed:true}),mapping=inferMapping(parsed.headers);
+ const target=cashCSVTarget(model,parsed,mapping);
+ const currencyHeader=genericCurrencyHeader(parsed);
+ let draft=structuredClone(model);
+ if(target?.accountIds.length>1)throw Error('Das Zielkonto ist mehrdeutig. Bitte den Auszug einem Konto zuordnen.');
+ if(target?.canCreate){
+  if(currencyHeader&&parsed.rows.some(row=>upper(row[currencyHeader])!=='EUR'))
+   throw Error('Die Betragswährung erfordert ein dazu passendes belegtes Konto.');
+  const providerId='csv-p-'+digest('generic'),key=digest(['generic-cash',target.name.toLowerCase()]),accountId='csv-a-'+key;
+  if(!draft.providers.some(p=>p.id===providerId))draft.providers.push(createProvider({id:providerId,name:'CSV-Import',type:'bank'}));
+  const account=createAccount({id:accountId,providerId,name:target.name,type:'checking',currency:'EUR'},draft);
+  draft.accounts.push(account);
+  draft.positions.push(createPosition({id:'csv-pos-'+key,providerId,accountId,name:target.name,symbol:target.name,kind:'cash',currency:'EUR',price:1},draft));
+ }
+ let preview=previewCSV(draft,parsed,mapping,{allowedAccountId:target?.accountIds[0]});
+ if(preview.issues.length&&preview.issues.every(i=>/^Anlage nicht eindeutig erkannt/.test(i.message))&&!target){
+  if(files.some(file=>importSourceRows(file).some(row=>row.asset.kind!=='cash'&&!csvAssetIdentity(row.asset))))
+   throw Error('Eine neue Anlage braucht eine eindeutige ISIN, Börsenidentität oder Produktzuordnung.');
+  const identity=draftSharedImportIdentity(model,files);
+  if(identity.decisions.length)throw Error('Kontozuordnung ist mehrdeutig.');
+  if(!identity.proposed.positions.length)throw Error(preview.issues[0].message);
+  for(const field of ['providers','accounts','positions'])draft[field].push(...identity.proposed[field]);
+  const positionOverrides={};
+  let offset=2;
+  for(const [index,file] of files.entries()){
+   const positions=new Map(identity.rows.filter(row=>row.fileIndex===index&&row.positionId).map(row=>[row.line,row.positionId]));
+   for(const line of file.document.lines){
+    if(positions.has(line))positionOverrides[offset]=positions.get(line);
+    offset++;
+   }
+  }
+  preview=previewCSV(draft,parsed,mapping,{positionOverrides});
+  if(preview.ready&&!preview.issues.length){
+   preview.simulated.version=6;
+   preview.simulated.csvSourceState=identity.sourceState;
+  }
+ }
+ if(preview.issues.length)throw Error([...new Set(preview.issues.map(i=>i.message))].slice(0,4).join(' '));
+ if(currencyHeader&&preview.rows.some(item=>item.row&&
+  preview.simulated.positions.find(p=>p.id===item.row.positionId)?.currency!==upper(parsed.rows[item.line-2][currencyHeader])))
+  throw Error('Betragswährung und Währung der Zielposition stimmen nicht überein.');
+ return {draft:preview.ready?preview.simulated:model,duplicates:preview.duplicates};
+}
+
+function automaticKraken(model,files){
+ const identity=draftSharedImportIdentity(model,files), assignments={};
+ const sourceRows=files.map(file=>new Map(importSourceRows(file).map(row=>[row.line,row])));
+ for(const [index,file] of files.entries()){
+  for(const row of identity.rows.filter(row=>row.fileIndex===index&&row.positionId)){
+   const stream=sourceRows[index].get(row.line)?.legacyStream;
+   if(!stream)continue;
+   if(assignments[stream]&&assignments[stream]!==row.positionId)throw Error('Kraken-Wallet und Asset sind unterschiedlichen Zielpositionen zugeordnet.');
+   assignments[stream]=row.positionId;
+  }
+ }
+ const base=structuredClone(model);
+ for(const field of ['providers','accounts','positions'])base[field].push(...identity.proposed[field]);
+ const inputs=files.map(file=>file.document), plan=previewKrakenImport(base,inputs,assignments);
+ const applied=plan.groups.filter(g=>g.status==='ready');
+ if(!applied.length&&plan.issues.length)throw Error([...new Set(plan.issues.map(i=>i.message))].slice(0,4).join(' '));
+ if(!applied.length)return {draft:model,duplicates:plan.duplicates};
+ const draft=plan.simulated, affected=new Set(applied.flatMap(g=>g.actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId])));
+ const usedAccounts=new Set(draft.positions.filter(p=>affected.has(p.id)).map(p=>p.accountId));
+ const usedProviders=new Set(draft.accounts.filter(a=>usedAccounts.has(a.id)).map(a=>a.providerId));
+ const keep=(field,used)=>{const proposed=new Set(identity.proposed[field].map(x=>x.id));draft[field]=draft[field].filter(x=>!proposed.has(x.id)||used.has(x.id));};
+ keep('positions',affected);keep('accounts',usedAccounts);keep('providers',usedProviders);
+ const persisted=model.csvSourceState??{version:1,bindings:[],links:[]}, stored=new Set(persisted.links.map(link=>link.key));
+ const appliedGroups=new Set(applied.map(g=>g.id)), addedByGroup=new Map();
+ for(const booking of draft.bookings)if(appliedGroups.has(booking.importSource?.fileId)){
+  addedByGroup.set(JSON.stringify([booking.importSource.fileId,booking.positionId]),booking.id);
+ }
+ const linked=new Map();
+ for(const row of identity.rows){
+  if(row.status!=='new')continue;
+  const source=sourceRows[row.fileIndex].get(row.line);
+  const bookingId=addedByGroup.get(JSON.stringify([source?.legacyKey?.[1],row.positionId]));
+  if(bookingId)linked.set(row.key,bookingId);
+ }
+ const positionIds=new Set(draft.positions.map(p=>p.id)),accountIds=new Set(draft.accounts.map(a=>a.id));
+ draft.version=6;
+ draft.csvSourceState={version:1,
+  bindings:identity.sourceState.bindings.filter(b=>accountIds.has(b.accountId)&&(!b.positionId||positionIds.has(b.positionId))),
+  links:identity.sourceState.links.filter(link=>stored.has(link.key)||linked.has(link.key)).map(link=>
+   linked.has(link.key)?{...link,bookingId:linked.get(link.key)}:link)};
+ return {draft,duplicates:plan.duplicates,excluded:plan.issues.map(i=>i.message)};
+}
+
+function automaticFlatex(model,files){
+ const outcome=(preview,excluded=[])=>({
+  draft:preview.ready||preview.evidenceUpdates?preview.simulated:model,
+  duplicates:preview.duplicates,evidenceUpdates:preview.evidenceUpdates??0,excluded,
+ });
+ const documents=withRetainedFlatexDepot(model,files.map(file=>file.document));
+ const known=knownFlatexFollowup(model,documents);
+ if(known)return outcome(known.preview);
+ const identities=inspectNativeFlatexSourceIdentities(documents);
+ if(identities.rows.some(row=>!row.sourceId))throw Error('Bankseitige Depot- oder Kontokennung fehlt.');
+ const identity=draftSharedImportIdentity(model,files),base=structuredClone(model);
+ if(identity.decisions.length)throw Error('Flatex-Depot oder Verrechnungskonto ist mehrdeutig.');
+ for(const field of ['providers','accounts','positions'])base[field].push(...identity.proposed[field]);
+ const byLine=new Map(identity.rows.map(row=>[JSON.stringify([row.fileIndex,row.line]),row]));
+ const chosen=new Map();
+ for(const row of identities.rows){
+  const accountId=byLine.get(JSON.stringify([row.sourceIndex,row.line]))?.accountId;
+  if(!accountId)continue;
+  if(chosen.has(row.sourceId)&&chosen.get(row.sourceId)!==accountId)throw Error('Eine Flatex-Quelle ist mehreren Konten zugeordnet.');
+  chosen.set(row.sourceId,accountId);
+ }
+ const assignments=Object.fromEntries([...chosen].map(([key,accountId])=>[key,{accountId}]));
+ for(const context of reviewNativeFlatexBindings(base,identities,assignments).contexts){
+  if(!context.accountSnapshot)throw Error('Passendes eigenes Flatex-Depot oder Verrechnungskonto ist nicht eindeutig belegt.');
+  Object.assign(assignments[context.sourceId],{confirmed:true,accountSnapshot:context.accountSnapshot});
+ }
+ const custody=documents.every(document=>document.type==='depot');
+ if(custody){
+  const preview=prepareNativeFlatexPreview(base,documents,assignments,{mode:'append'});
+  if(!preview.eligible)throw Error(preview.reason);
+  return outcome(preview.preview);
+ }
+ const {pairs,reviewCount}=inspectFlatexNetPairs(documents);
+ const usedAccounts=new Set(Object.values(assignments).map(a=>a.accountId));
+ const datedOpenings=new Set(model.openingPositions.filter(o=>o.asOf&&usedAccounts.has(model.positions.find(p=>p.id===o.positionId)?.accountId)).map(o=>o.asOf));
+ const openingDate=datedOpenings.size===1?[...datedOpenings][0]:null;
+ const options={openingDate,openingConfirmed:Boolean(openingDate)};
+ if(documents.every(document=>document.type==='account'))options.mode='cash';
+ else{
+  if(!pairs.length)throw Error('Keine vollständige Flatex-Gruppe aus Depot, Ausführung und Settlement vorhanden.');
+  options.mode='net';options.selectedIds=pairs.map(pair=>pair.id);
+ }
+ const preview=prepareNativeFlatexPreview(base,documents,assignments,options);
+ if(!preview.eligible)throw Error(preview.reason);
+ return outcome(preview.preview,reviewCount?['Weitere Flatex-Belege benötigen einen zusammengehörigen Abgleich.']:[]);
+}
+
+function automaticPackage(model,kind,files){
+ if(kind==='generic')return automaticGeneric(model,files);
+ if(kind==='kraken')return automaticKraken(model,files);
+ if(kind==='foliolab'){
+  if(files.length!==1)throw Error('Mehrere vollständige FolioLab-Exporte können sich überschneiden.');
+  const {draft,bookings}=previewBookingCSV(model,files[0].document);
+  return {draft:draft??model,duplicates:draft?0:bookings};
+ }
+ if(kind==='flatex')return automaticFlatex(model,files);
+ if(kind==='bitpanda'){
+  const bindings=new Map();
+  for(const booking of model.bookings){
+   if(booking.importSource?.sourceId!==BITPANDA_SOURCE)continue;
+   const payload=JSON.parse(booking.importSource.sourcePayload);
+   for(const [stream,position] of payload.bindings??[]){
+    if(!bindings.has(stream))bindings.set(stream,new Set());
+    bindings.get(stream).add(position);
+   }
+  }
+  const assignments=Object.fromEntries([...bindings].filter(([,ids])=>ids.size===1).map(([stream,ids])=>[stream,[...ids][0]]));
+  const preview=previewBitpandaImport(model,files.map(file=>file.document),assignments);
+  if(!preview.ready&&!preview.issues.length)return {draft:model,duplicates:preview.duplicates};
+  throw Error([...new Set(preview.issues.map(i=>i.message))].slice(0,4).join(' ')||
+   'Für diese Bitpanda-Vorgänge fehlen unabhängig belegte Endbestände.');
+ }
+ if(kind==='bitcoin'){
+  const wallets=model.positions.filter(p=>p.wallet?.enabled&&['btc','btc-hd'].includes(p.wallet.chain));
+  if(wallets.length!==1)throw Error('Ein eigenes Bitcoin-Wallet muss eindeutig zugeordnet sein.');
+  const input=combineUnifiedBitcoinDocuments(files.map(file=>file.document));
+  const preview=previewUnifiedBitcoin(model,input,wallets[0].id);
+  if(preview.blocked||preview.newCount||preview.excluded||!preview.groups.length)
+   throw Error('Wallet-Gegenbeleg und Finanzierung müssen gemeinsam belegt werden. Bittr-/Ledger-Prüfung öffnen.');
+  return {draft:model,duplicates:preview.groups.filter(group=>group.status==='existing').length};
+ }
+ throw Error('Dieses Dateiformat benötigt eine ausdrückliche Zuordnung.');
+}
+
+/** One dry run per coherent package. A blocked package contributes no state. */
+export function planBookingFileSelection(model, documents){
+ const packages=new Map(),reports=[];
+ for(const file of [...documents].sort((a,b)=>a.name.localeCompare(b.name))){
+  const kind=['bittr','ledger'].includes(file.kind)?'bitcoin':file.kind;
+  const key=kind==='generic'&&!file.failed?JSON.stringify([kind,[...file.document.headers].sort()]):kind;
+  if(!packages.has(key))packages.set(key,{kind,files:[]});
+  packages.get(key).files.push(file);
+ }
+ let draft=model;
+ const ordered=[...packages.values()].sort((a,b)=>Number(b.kind==='foliolab')-Number(a.kind==='foliolab')||a.kind.localeCompare(b.kind));
+ for(const {kind,files} of ordered){
+  const reason=file=>{
+   if(file.failed)return file.findings[0]?.message??'Datei ist beschädigt.';
+   const finding=file.findings?.find(f=>/Betragswährung/.test(f.message));
+   if(finding)return finding.message;
+   const currency=file.kind==='generic'&&genericCurrencyHeader(file.document);
+   if(currency&&file.document.rows.some(row=>!(/^[A-Z]{3}$/.test(upper(row[currency])))))return 'Betragswährung nicht bestimmbar.';
+   return '';
+  };
+  const failures=new Map(files.map(file=>[file,reason(file)]));
+  const valid=files.filter(file=>!failures.get(file));
+  const blocked=files.filter(file=>!valid.includes(file));
+  const report={provider:kind==='bitcoin'?'Bittr / Ledger Live':CSV_PROFILE_NAMES[kind]??'CSV',files:valid.map(file=>file.name)};
+  for(const file of blocked)reports.push({...report,files:[file.name],blocked:failures.get(file)});
+  if(!valid.length)continue;
+  try{
+   if(blocked.length&&kind!=='generic')throw Error('Die zusammengehörige Gruppe enthält einen nicht lesbaren oder nicht eindeutig bewerteten Beleg.');
+   const {draft:next,duplicates,evidenceUpdates=0,excluded}=automaticPackage(draft,kind,valid);
+   const ids=new Set(draft.bookings.map(b=>b.id)),positions=new Set(draft.positions.map(p=>p.id));
+   const added=next.bookings.filter(b=>!ids.has(b.id));
+   const sourceDays=valid.flatMap(file=>importSourceRows(file).map(row=>row.day)).filter(knownDate);
+   const days=[...(sourceDays.length?sourceDays:added.map(b=>b.date))].sort();
+   const accountIds=new Set(added.map(b=>b.accountId));
+   const accounts=next.accounts.filter(a=>accountIds.has(a.id)).map(a=>a.name);
+   if(next!==draft)safeImport(JSON.parse(backup(next,{includeHistory:true})));
+   reports.push({...report,bookings:added.length,positions:next.positions.filter(p=>!positions.has(p.id)).length,
+    duplicates,accounts,from:days[0],to:days.at(-1),excluded,...(evidenceUpdates?{evidenceUpdates}:{})});
+   draft=next;
+  }catch(error){reports.push({...report,blocked:error.message});}
+ }
+ if(!ledgerQuantityAudit(draft).ok)throw Error('Gemeinsamer Journalabgleich fehlgeschlagen.');
+ return {draft,reports,count:reports.reduce((count,r)=>count+(r.bookings??0),0),
+  evidenceUpdates:reports.reduce((count,r)=>count+(r.evidenceUpdates??0),0),baseline:JSON.stringify(model)};
 }

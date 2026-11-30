@@ -6,6 +6,7 @@ import {parseFlatexNativeCSV} from '../src/flatex-native.js';
 import {inspectFlatexNetPairs,prepareFlatexNetPreview} from '../src/flatex-net-settlement.js';
 import {reviewNativeFlatexBindings} from '../src/flatex-native-ui.js';
 import {importCSV} from '../src/csv-import.js';
+import {checkDurableBookingUndo,checkUndoAfterPendingRequests} from './browser-booking-durable-undo.mjs';
 
 const origin=process.env.BOOKING_QUICK_ORIGIN||'http://127.0.0.1:4173';
 const history=Array.from({length:12},(_,i)=>'2025-01-'+String(i+2).padStart(2,'0')+';deposit;EUR;10;1;1;old-'+i);
@@ -55,7 +56,7 @@ async function armStop(p,when){
   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
   const prior=PortfolioStorage.prototype.save;
   PortfolioStorage.prototype.save=async function(model,options){
-   if(options?.csvImport?.state!=='committed')return prior.call(this,model,options);
+   if(options?.bookingOperation?.kind!=='import')return prior.call(this,model,options);
    if(when==='after')await prior.call(this,model,options);
    window.csvCommitPaused=true;
    await new Promise(()=>{});
@@ -106,22 +107,22 @@ try{
  const committed=await read(page);
  expectCash(committed,265,16);
  assert.equal(committed.revision,prior.revision+1);
- assert.equal(committed.csvImport.state,'committed');
+ await page.locator('#bookingUndo').getByText(/1 Buchung importiert/).waitFor();
  console.log('Folgeexport: 2 App-Tipps plus Dateiauswahl, offline, 1 neu/12 vorhanden, 265 EUR und 16 Buchungen.');
 
  await picker(page,followup,{keyboard:true});await closed(page);
  await page.getByText('Alle 13 Buchungen schon vorhanden.').waitFor();
- assert.equal(await page.locator('#undoCSVImport').isVisible(),false);
+ assert.equal(await page.locator('#undoBookingAction').isVisible(),true);
  assert.deepEqual(await read(page),committed);
  console.log('Vollständiger Wiederimport: 1 App-Tipp plus Dateiauswahl, kein Schreibvorgang.');
 
  await rowAction(page,'manual-duplicate','remove-direct').tap();
- await rowAction(page,'manual-duplicate','undo-direct').waitFor();
+ await page.locator('#bookingUndo').getByText(/Buchung gelöscht/).waitFor();
  const removed=await read(page);
  expectCash(removed,255,15);
  assert.match(await page.locator('.booking-scope').innerText(),/^15 Buchungen/);
  assert.equal(removed.revision,committed.revision+1);
- await rowAction(page,'manual-duplicate','undo-direct').focus();
+ await page.locator('#undoBookingAction').focus();
  await page.keyboard.press('Enter');
  await rowAction(page,'manual-duplicate','remove-direct').waitFor();
  expectCash(await read(page),265,16);
@@ -139,8 +140,22 @@ try{
  console.log('Manuelle Einzahlung: Entfernen und Rückgängig je 1 Tipp. Bearbeiten und Speichern je 1 Tipp, 100 → 10 EUR, Cash/Geldfluss −90 EUR.');
 
  const imported=corrected.m.bookings.find(b=>b.importSource?.externalId==='old-0');
+ await rowAction(page,imported.id,'edit-direct').tap();
+ await page.locator('[name=quantity]').fill('11');
+ await save(page);await closed(page);
+ const importedEdit=await read(page);
+ expectCash(importedEdit,176,16);
+ assert.equal(importedEdit.m.bookings.find(b=>b.id===imported.id).importSource.ownership,'manual');
+ await picker(page,followup);
+ await page.getByText('Manuell geänderte Buchung bleibt geschützt.',{exact:false}).first().waitFor();
+ assert.equal(await page.locator('#saveDialog').isDisabled(),true);
+ assert.deepEqual(await read(page),importedEdit);
+ page.once('dialog',dialog=>dialog.accept());await page.locator('#cancelDialog').click();await closed(page);
+ await page.locator('#undoBookingAction').tap();
+ await page.getByText('Buchungsänderung rückgängig gemacht.',{exact:true}).first().waitFor();
+ assert.deepEqual((await read(page)).m,corrected.m);
  await rowAction(page,imported.id,'remove-direct').tap();
- await rowAction(page,imported.id,'undo-direct').waitFor();
+ await page.locator('#bookingUndo').getByText(/Buchung gelöscht/).waitFor();
  const singleRemoved=await read(page);
  expectCash(singleRemoved,165,15);
  assert.deepEqual(singleRemoved.m.bookings.filter(b=>b.id!=='manual-typo'),
@@ -157,15 +172,13 @@ try{
  await armStop(page,'before');
  await save(page);await page.waitForFunction(()=>window.csvCommitPaused);
  await page.reload();await nav(page);
- await page.getByText('Letzter Import noch offen. Wähle die CSV erneut.').waitFor();
  const beforeAttempt=await read(page);
- assert.equal(beforeAttempt.revision,singleRemoved.revision);
- assert.deepEqual(beforeAttempt.m,singleRemoved.m);
+ assert.deepEqual(beforeAttempt,singleRemoved);
 
  await picker(page,delta);await ready(page,'2 Buchungen importieren');
  await armStop(page,'after');await save(page);await page.waitForFunction(()=>window.csvCommitPaused);
  await page.reload();await nav(page);
- await page.locator('#bookingImportResult').getByText('2 Buchungen importiert').waitFor();
+ await page.locator('#bookingUndo').getByText(/2 Buchungen importiert/).waitFor();
  const recovered=await read(page);
  expectCash(recovered,188,17);
  assert.equal(recovered.revision,beforeAttempt.revision+1);
@@ -189,7 +202,7 @@ try{
  await page.evaluate(()=>{
   const put=IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put=function(record,key){
-   if(record?.csvImport?.state==='committed')throw new DOMException('Test-Speichergrenze','QuotaExceededError');
+   if(typeof key==='string'&&key.startsWith('booking-undo/'))throw new DOMException('Test-Speichergrenze','QuotaExceededError');
    return put.call(this,record,key);
   };
  });
@@ -197,7 +210,6 @@ try{
  const failed=await read(page);
  assert.equal(failed.revision,raced.revision);assert.deepEqual(failed.m,raced.m);
  await page.reload();await nav(page);
- await page.getByText('Letzter Import noch offen. Wähle die CSV erneut.').waitFor();
  await picker(page,failing);await ready(page,'1 Buchung importieren');
  await page.locator('#saveDialog').evaluate(button=>{button.click();button.click();});
  await closed(page);
@@ -209,11 +221,11 @@ try{
  const wrong=input(['2025-01-21;deposit;EUR;10;1;1;wrong']);
  await picker(page,wrong);await ready(page,'1 Buchung importieren');await save(page);await closed(page);
  expectCash(await read(page),210,20);
- await page.getByRole('button',{name:'Import rückgängig',exact:true}).tap();
- await page.getByText('Import rückgängig gemacht.',{exact:true}).first().waitFor();
+ await page.locator('#toast').getByRole('button',{name:'Rückgängig'}).tap();
+ await page.getByText('Buchungsänderung rückgängig gemacht.',{exact:true}).first().waitFor();
  const reverted=await read(page);
  assert.deepEqual(reverted.m,retried.m);
- assert.equal(reverted.csvImport.state,'reverted');
+ assert.equal(reverted.revision,retried.revision+2);
  console.log('Fehlimport: 1 Tipp am Ergebnis, Cash und Buchungen wieder identisch.');
 
  const sealed=await page.evaluate(async model=>{
@@ -273,8 +285,8 @@ try{
    }finally{s.close();}
   });
   await p.reload();await nav(p);
-  await rowAction(p,'buy-a','remove-direct').getByText('Kauf mit Gebühr zurücknehmen').tap();
-  await rowAction(p,'buy-a','undo-direct').waitFor();
+  await rowAction(p,'buy-a','remove-direct').tap();
+  await p.locator('#bookingUndo').getByText(/Buchung gelöscht/).waitFor();
   const group=await read(p),asset=group.m.positions.find(x=>x.id==='asset-a');
   assert.equal(asset.quantityExact,'0');assert.equal(asset.costBasisExact,null);
   assert.equal(group.m.positions.find(x=>x.id===purchaseIds.cash).quantityExact,'48');
@@ -333,7 +345,7 @@ try{
   assert.equal(await p.locator('#csvReviewHeading').innerText(),'Flatex Synthetic · Depot A');
   assert.match(await p.locator('#csvReview').innerText(),/1 neue Buchung · 12 schon vorhanden/);
   assert.deepEqual(await read(p),before);
-  const download=p.waitForEvent('download');await save(p);await download;await closed(p);
+  await save(p);await closed(p);
   const outcome=await read(p);
   assert.equal(outcome.m.positions.find(x=>x.id==='etf').quantityExact,'26');
   assert.equal(outcome.m.positions.find(x=>x.id==='cash').quantityExact,'717.25');
@@ -344,7 +356,7 @@ try{
   await picker(p,files(true));await p.locator('#flatexNativeBindings').waitFor();
   assert.equal(await p.locator('#saveDialog').isDisabled(),true);
   assert.deepEqual(await read(p),outcome);
-  console.log('Flatex Depot12/Konto10: 2 App-Tipps für 1 neues von 13 Paaren, Backup ausgelöst, 26 Stück und 717,25 EUR. Wiederimport und geänderte Quelle ohne Schreibvorgang.');
+  console.log('Flatex Depot12/Konto10: 2 App-Tipps für 1 neues von 13 Paaren, 26 Stück und 717,25 EUR. Wiederimport und geänderte Quelle ohne Schreibvorgang.');
   const emptyNative=await browser.newContext(mobile);
   try{
    const first=await emptyNative.newPage();await start(first);await nav(first);
@@ -363,3 +375,5 @@ try{
 
  }finally{await nativeContext.close();}
 }finally{await context.close();await browser.close();}
+await checkDurableBookingUndo(origin,process.env.BOOKING_QUICK_CHROMIUM);
+await checkUndoAfterPendingRequests(origin,process.env.BOOKING_QUICK_CHROMIUM);

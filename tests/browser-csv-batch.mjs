@@ -28,13 +28,11 @@ for(const engine of (process.env.FLH03_ENGINES||'chromium').split(',')){
   const before=await read();
   const nav=()=>p.locator('#mobileNav [data-page="bookings"]').click();await nav();
   const files=['overlap.csv','january.csv'].map(name=>({name,mimeType:'text/csv',buffer:readFileSync(new URL('./fixtures/flh03/'+name,import.meta.url))}));
-  const choose=async()=>{await p.locator('#openCSVImport').click();await p.locator('#csvFile').setInputFiles(files);await p.waitForFunction(()=>document.getElementById('csvReviewStatus').textContent.includes('3 bereit'));};
+  const choose=async()=>{await p.locator('#openCSVImport').click();await p.locator('#csvFile').setInputFiles(files);await p.getByRole('button',{name:'Alle 3 Buchungen importieren',exact:true}).waitFor();};
   await choose();
-  assert.match(await p.locator('#csvReview').innerText(),/3 bereit · 1 bereits vorhanden · 0 zu prüfen/);
+  assert.match(await p.locator('#csvReview').innerText(),/3 neue Buchungen · 0 neue Positionen · 1 Duplikat/);
   assert.deepEqual(await read(),before,'Preview never writes');
-  await p.getByText('Auswirkung und Datenabdeckung prüfen',{exact:true}).click();
-  assert.match(await p.locator('#csvReview').innerText(),/90.123456789012345678/);
-  assert.match(await p.locator('#csvReview').innerText(),/keine lückenlose Historie/);
+  assert.match(await p.locator('#csvReview').innerText(),/Test account/);
   await p.evaluate(readFileSync(new URL('../node_modules/axe-core/axe.min.js',import.meta.url),'utf8')); 
   for(const width of [320,390,430,768,1024,1440]){
    await p.setViewportSize({width,height:900});
@@ -46,12 +44,11 @@ for(const engine of (process.env.FLH03_ENGINES||'chromium').split(',')){
   if(process.env.FLH03_SCREENSHOT)await p.screenshot({path:process.env.FLH03_SCREENSHOT,fullPage:true});
   await p.locator('#saveDialog').click();await p.waitForFunction(()=>!document.getElementById('editDialog').open);
   const committed=await read();assert.equal(committed.revision,before.revision+1);assert.equal(committed.m.bookings.length,3);assert.equal(committed.m.positions[0].quantityExact,'90.123456789012345678');
-  await p.locator('#undoCSVImport').click();await p.locator('#cancelDialog').click();assert.deepEqual(await read(),committed,'Cancel rollback changes nothing');
-  await p.locator('#undoCSVImport').click();await p.locator('#saveDialog').click();await p.waitForFunction(()=>!document.getElementById('editDialog').open);
+  await p.locator('#undoBookingAction').click();await p.locator('#bookingUndo').waitFor({state:'hidden'});
   const undone=await read();assert.deepEqual(undone.m,before.m);assert.equal(undone.revision,committed.revision+1);
   await choose();await p.locator('#saveDialog').click();await p.waitForFunction(()=>!document.getElementById('editDialog').open);
-  await p.reload();await nav();assert.equal(await p.locator('#undoCSVImport').isVisible(),false,'No persistent shadow portfolio or stale receipt');
-  await p.locator('#openCSVImport').click();await p.locator('#csvFile').setInputFiles([...files].reverse());await p.waitForFunction(()=>document.getElementById('csvReviewStatus').textContent.includes('0 bereit, 4 bereits vorhanden'));
+  await p.reload();await nav();assert.equal(await p.locator('#undoBookingAction').isVisible(),true,'Durable rollback survives reload');
+  await p.locator('#openCSVImport').click();await p.locator('#csvFile').setInputFiles([...files].reverse());await p.getByRole('button',{name:'Alles bereits vorhanden'}).waitFor();
   assert.ok(await p.locator('#saveDialog').isDisabled());p.once('dialog',d=>d.accept());await p.locator('#cancelDialog').click();
   // Independent storage-level regression with the actual new preview and old CAS.
   const atomic=await p.evaluate(async()=>{
