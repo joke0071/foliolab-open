@@ -31,15 +31,22 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   });
   if(await button.isVisible()){
    const before=await record();
-   assert.deepEqual(await button.evaluate(el=>[el.getBoundingClientRect().width,el.getBoundingClientRect().height]),[28,28]);
+   assert.deepEqual(await button.evaluate(el=>[el.getBoundingClientRect().width,el.getBoundingClientRect().height]),[32,44]);
    assert.equal(await button.getAttribute('aria-label'),'Vollbild umschalten');
+   const corners=async active=>{
+    assert.equal(await button.locator('.fullscreen-enter').isVisible(),!active);
+    assert.equal(await button.locator('.fullscreen-exit').isVisible(),active);
+   };
+   await corners(false);
    await button.tap();
    await page.waitForFunction(()=>document.fullscreenElement===document.documentElement);
    await page.locator('#toggleFullscreen[aria-pressed=true]').waitFor();
+   await corners(true);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    await button.press('Enter');
    await page.waitForFunction(()=>document.fullscreenElement===null);
    await page.locator('#toggleFullscreen[aria-pressed=false]').waitFor();
+   await corners(false);
    await button.press('Enter');
    await page.waitForFunction(()=>document.fullscreenElement===document.documentElement);
    await page.evaluate(()=>document.exitFullscreen());
@@ -63,7 +70,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.ok(await native.button.isHidden());
   assert.ok(await native.page.locator('#installButtonMobile').isHidden());
   assert.ok(await native.page.locator('#headBackup').isHidden());
-  assert.ok(await native.page.locator('#systemEmptyLabel').isVisible());
+  assert.ok(await native.page.locator('#systemBackupStrip').isHidden());
   assert.equal(await native.page.evaluate(()=>document.fullscreenElement),null,'manifest-driven fullscreen has no fullscreen DOM element');
   await native.context.close();
 

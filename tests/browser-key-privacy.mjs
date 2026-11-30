@@ -62,7 +62,7 @@ try{
  await page.reload();
  await page.locator('#mobileNav [data-page="more"]').click();
  assert.ok(await page.locator('#accountSetupIntro').isVisible());
- assert.equal(await page.locator('#systemAccountCount').innerText(),'0 Anbieter · 0 Konten');
+ assert.equal(await page.locator('#systemAccountCount').isHidden(),true);
  assert.doesNotMatch(await page.locator('#providerSettings').innerText(),/Audit Depot/);
  assert.equal(await page.locator('#totalValue').innerText().then(s=>/0,00/.test(s)),true);
  console.log('LOCAL-KEY-PRIVACY: credential revocation, preserved portfolio, migration purge, all-data deletion PASS');
