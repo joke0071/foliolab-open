@@ -38,7 +38,7 @@ async function stoppableOrigin(base){
  };
  return {url,stop,async setOffline(offline){
   if(offline){await stop();await assert.rejects(fetch(url),/fetch failed/);}
-  else await listen(port);
+  else if(!server.listening)await listen(port);
  }};
 }
 async function drop(target,files){
