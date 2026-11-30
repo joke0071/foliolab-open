@@ -4,7 +4,7 @@ import {blankModel,createProvider,createAccount,createPosition,backup,safeImport
 import {prepareFlatexImport} from '../src/flatex-import.js';
 import {prepareFlatexBackfillPreview} from '../src/flatex-backfill.js';
 import {importCSV,previewCSV} from '../src/csv-import.js';
-import {ledgerQuantityAudit} from '../src/transactions.js';
+import {ledgerQuantityAudit,replayJournalQuantities} from '../src/transactions.js';
 
 const ISIN='IE00BK5BQT80';
 const file=(lines)=>[{name:'Flatex-Depot.csv',text:[
@@ -52,6 +52,13 @@ test('replaces only exact matching observed manual opening with historical journ
  assert.equal(restored.positions.find(x=>x.id===p.id).quantityExact,'7');
  assert.equal(restored.positions.find(x=>x.id===p.id).costBasisExact,null);
  assert.equal(restored.journalEntries.length,2);
+ const fullReplay=replayJournalQuantities(restored,{includeCosts:true,includeTimeline:true});
+ assert.equal(fullReplay.ok,true);
+ assert.deepEqual(fullReplay.timeline.get(p.id).days,[
+  {date:'2026-10-20',quantityExact:'10'},{date:'2026-10-22',quantityExact:'7'},
+ ]);
+ assert.deepEqual(fullReplay.costs.get(p.id).lots.map(lot=>[lot.quantityExact,lot.costBasisExact]),[['7',null]]);
+ assert.equal(fullReplay.costs.get(p.id).realizedPnLExact,null);
 });
 test('same Flatex export cannot be imported twice after historical reconstruction',()=>{
  const {m,a}=portfolio(),prepared=prepareFlatexImport(file([buy,sell]));

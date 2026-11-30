@@ -231,13 +231,18 @@ async function checkBookingCSV(browser,source,base,expected){
   assert.ok(await page.locator('#exportBookingCSV').isHidden());
   const before=await read();
   await pick();
-  await page.locator('#csvReview').filter({hasText:'6 Buchungen mit Referenzen zur Übernahme bereit'}).waitFor();
+  await page.locator('#csvReview').filter({hasText:expected.bookings.length+' Buchungen mit Referenzen zur Übernahme bereit'}).waitFor();
   assert.deepEqual(await read(),before);
   await page.locator('#saveDialog').click();
   await page.locator('#editDialog').waitFor({state:'hidden'});
   const saved=await read();
   assert.equal(saved.revision,before.revision+1);
-  assert.deepEqual(economic(JSON.parse(saved.raw)),economic(expected));
+  const restored=JSON.parse(saved.raw);
+  assert.deepEqual(economic(restored),economic(expected));
+  for(const position of expected.positions){
+   const result=restored.positions.find(p=>p.id===position.id);
+   assert.deepEqual([result.costBasisExact,result.realizedPnLExact],[position.costBasisExact,position.realizedPnLExact]);
+  }
   assert.deepEqual(await exportFile(page),fixture);
   await pick();
   await page.locator('#csvReview').filter({hasText:'bereits vorhanden'}).waitFor();
@@ -245,6 +250,56 @@ async function checkBookingCSV(browser,source,base,expected){
   assert.deepEqual(await read(),saved);
   await page.locator('#cancelDialog').click();
   assert.ok(await page.locator('#mobileContext').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+ }finally{await context.close();}
+}
+
+async function checkFifoBookingCSV(browser,base){
+ const {executeTransaction}=await import('../src/transactions.js');
+ const model=blankModel(),provider=createProvider({id:'fifo-provider',name:'Synthetic FIFO'});
+ model.providers.push(provider);
+ const asset=createPosition({id:'fifo-etf',providerId:provider.id,kind:'etf',name:'Synthetic FIFO ETF',price:25},model);
+ const cash=createPosition({id:'fifo-cash',providerId:provider.id,kind:'cash',name:'Synthetic FIFO Settlement',price:1,quantity:100},model);
+ model.positions.push(asset,cash);
+ for(const [id,type,date,unitPrice] of [
+  ['fifo-buy-a','buy','2026-10-01',10],['fifo-buy-b','buy','2026-10-02',30],['fifo-sell','sell','2026-10-03',25],
+ ]){
+  executeTransaction(model,{id,type,date,positionId:asset.id,cashPositionId:cash.id,quantity:1,unitPrice});
+ }
+ assert.deepEqual([asset.costBasisExact,asset.realizedPnLExact,cash.quantityExact],['30','15','85']);
+ const context=await browser.newContext({viewport:{width:390,height:900}});
+ const page=await context.newPage();
+ try{
+  await page.goto(base);
+  await page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  await page.evaluate(async candidate=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const store=new PortfolioStorage();
+   try{await store.initialize();await store.save(candidate);}finally{store.close();}
+  },model);
+  await page.goto(new URL('?page=bookings',base).href);
+  await page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  await checkBookingCSV(browser,page,base,model);
+  const read=()=>page.evaluate(async()=>{
+   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
+   const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}
+  });
+  const before=await read();
+  await page.locator('[data-booking-row-action="edit-direct"][data-id="fifo-buy-b"]').click();
+  await page.locator('[name=feeEUR]').fill('1');
+  await page.locator('#saveDialog').click();
+  await page.locator('#editDialog').waitFor({state:'hidden'});
+  const changed=await read(),edited=JSON.parse(changed.raw);
+  const costs=edited.positions.find(position=>position.id==='fifo-etf');
+  assert.equal(changed.revision,before.revision+1);
+  assert.deepEqual([costs.costBasisExact,costs.realizedPnLExact],['31','15']);
+  assert.equal(edited.positions.find(position=>position.id==='fifo-cash').quantityExact,'84');
+  await page.locator('[data-booking-manage="undo"]').click();
+  await page.locator('[name=confirmUndo]').check();
+  await page.locator('#saveDialog').click();
+  await page.locator('#editDialog').waitFor({state:'hidden'});
+  const undone=await read();
+  assert.equal(undone.revision,changed.revision+1);
+  assert.equal(undone.raw,before.raw);
  }finally{await context.close();}
 }
 
@@ -377,6 +432,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await approve();await commit();const saved=await read(),m=JSON.parse(saved.raw);assert.equal(saved.revision,before.revision+1);assert.equal(m.bookings.length,6);assert.deepEqual(Object.fromEntries(m.positions.map(p=>[p.id,p.quantityExact])),{wallet:'0.0248',p0:'100',p1:'3',p2:'0.00000083',bp0:'3.1',bp1:'99',etf:'2',cash:'78.25'});assert.equal(m.externalCashFlows.length,1);assert.equal(m.externalCashFlows[0].amountExactEUR,'1000');assert.equal(m.bookings.find(b=>b.netSettlement).feeEUR,null);assert.equal(m.bookings.find(b=>b.notes.startsWith('Kraken-Gebühr')).quantityExact,'0.00000017');
   await page.locator('#undoCSVImport').click();await commit();assert.equal((await read()).raw,before.raw);await open(true);await approve();await commit();assert.deepEqual(economic(JSON.parse((await read()).raw)),economic(m));
   await checkBookingCSV(browser,page,base,m);
+  await checkFifoBookingCSV(browser,base);
   await checkFlatexStatement(browser,base,'cash');
   await checkFlatexStatement(browser,base,'split');
   await checkFlatexStatement(browser,base,'isin-change');

@@ -16,7 +16,7 @@ import {FX_UNKNOWN} from './fx-state.js';
 import {canonicalBitpandaType} from './bitpanda-preview.js';
 import {csvHeaderKey} from './csv-records.js';
 import {normalizeWalletIdentifier} from './wallet-identity.js';
-import {ledgerQuantityAudit} from './transactions.js';
+import {applyJournalCostReplay,ledgerQuantityAudit} from './transactions.js';
 import {units,exact} from './decimal.js';
 import {assetKey} from './assets.js';
 const digest=v=>sourceDigest(JSON.stringify(v));
@@ -649,6 +649,19 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
   reports.push({provider:'Flatex AT',ready:p.preview.ready,duplicates:p.preview.duplicates,excluded,details:p.preview.rows.map(r=>({id:String(r.line),status:r.status,text:r.row?.netFunding?(r.row.netFundingMember==='funding'?'Externer Kapitalzufluss +'+r.row.netFunding.cashExact+' EUR · Buchtag '+r.row.netFunding.date+' · Valuta '+r.row.netFunding.valueDate+' · Girokonto außerhalb · kein Gewinn':'Interner Kauf · Brutto '+r.row.netFunding.settlement.grossExact+' EUR · Cashbelastung '+r.row.netFunding.settlement.cashExact+' EUR · Buchtag '+r.row.netFunding.settlement.date+' · Valuta '+r.row.netFunding.settlement.valueDate+' · Differenz '+r.row.netFunding.settlement.differenceExact+' EUR ungeklärt'):[2,3].includes(r.row?.netSettlement?.version)?(r.row.netMember==='cash'?'Gemeinsamer Cashbeleg · '+r.row.netSettlement.cashExact+' EUR · Gruppendifferenz '+r.row.netSettlement.differenceExact+' EUR ungeklärt':r.row.netMember?.startsWith('fill-')?'Ausführung '+(Number(r.row.netMember.slice(-1))+1)+' · '+r.row.quantityExact+' Stück · Kurs '+r.row.unitPriceExact+' EUR · Brutto '+r.row.grossExact+' EUR · kein Einzelcash oder Kostenansatz':'Vollständige '+r.row.netSettlement.version+':1-Gruppe bereits vorhanden'):r.row?.netSettlement?['Order '+r.row.netSettlement.orderReference,'Brutto '+r.row.netSettlement.grossExact+' EUR','Nettocash '+r.row.netSettlement.cashExact+' EUR','ungeklärte Differenz '+r.row.netSettlement.differenceExact+' EUR'].join(' · '):r.row?.notes||r.message||'Geprüfte Quellzeile'})),note:c.options.mode==='cash'?'Belegte Beträge wirken auf das EUR-Verrechnungskonto. Die Wertpapierstückzahlen bleiben unverändert.':'Nettocash, Brutto und ungeklärte Differenz getrennt. Gebühren, Steuern und Kosten bleiben unbekannt.'});
  }
  if(!reports.length)throw Error('Keine unterstützte Quelle ausgewählt.');
+ const previousJournalIds=new Set(model.journalEntries.map(entry=>entry.id));
+ const protectedAssets=new Set(draft.bookings.filter(booking=>booking.netSettlement||
+  [KRAKEN_SOURCE,BITPANDA_SOURCE].includes(booking.importSource?.sourceId)).flatMap(booking=>[booking.positionId,booking.targetPositionId]));
+ const replayAssets=new Set(draft.positions.filter(position=>position.kind!=='cash'&&!position.wallet?.enabled&&
+  !protectedAssets.has(position.id)).map(position=>position.id));
+ const affected=new Set();
+ for(const entry of draft.journalEntries){
+  if(previousJournalIds.has(entry.id))continue;
+  for(const posting of entry.postings){
+   if(posting.quantityDeltaExact!=null&&replayAssets.has(posting.positionId))affected.add(posting.positionId);
+  }
+ }
+ applyJournalCostReplay(draft,[...affected]);
  if(!ledgerQuantityAudit(draft).ok)throw Error('Gemeinsamer Journalabgleich fehlgeschlagen.');
  safeImport(JSON.parse(backup(draft,{includeHistory:true})));
  if(JSON.stringify(model)!==baseline)throw Error('Vorschau hat den Ausgangsstand verändert.');

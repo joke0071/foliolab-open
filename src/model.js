@@ -16,7 +16,7 @@ import {validatePurchaseEvidence} from './purchase-evidence.js';
 import {validateImportSource,validateCSVSourceState} from './import-identity.js';
 import {rebuildAssets,listingId} from './assets.js';
 import {validateEconomicPosition,valueSign} from './defi.js';
-import {executeTransaction,captureOpenings,validateJournalEntry,ledgerQuantityAudit,validateTransferMatches,validateUnpricedUSDTransfers,validCalendarDate} from './transactions.js';
+import {executeTransaction,captureOpenings,validateJournalEntry,ledgerQuantityAudit,restoreJournalCosts,validateTransferMatches,validateUnpricedUSDTransfers,validCalendarDate} from './transactions.js';
 import {units,exact,preciseValue,quantityMath,SCALE} from './decimal.js';
 import {currentPositionValues} from './position-history.js';
 import {validateImportedPriceHistory} from './historical-csv.js';
@@ -319,6 +319,7 @@ export function safeImport(raw){
   if(raw.version===3&&m.journalEntries.length){
    const audit=ledgerQuantityAudit(m);
    if(!audit.ok)throw Error('Backup: Journal und aktuelle Positionsmengen stimmen nicht überein. Import abgebrochen.');
+   restoreJournalCosts(m);
   }
   validateUnifiedBitcoinEconomics(m);validateKrakenWithdrawals(m);validateBitpandaWithdrawals(m);validateKrakenBitcoinBridges(m);validateKrakenEthereumBridges(m);validateKrakenSolanaBridges(m);
   if(raw.bookingPresentation!==undefined)m.bookingPresentation=validateBookingArchive(raw.bookingPresentation,m);

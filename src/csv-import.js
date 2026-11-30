@@ -1,7 +1,7 @@
 import {validateNetSettlement,validateFlatexFundingProof,validateFlatexNetSettlements,hasFlatexNetState,netEvidenceExtension,validateNetAugmentationTransition} from './flatex-net-settlement.js';
 import {importSourceKey,nativeBankSourceKey,bookingOwnership,sourceUnmodified,sourceDigest,validateNativeSourceEvidence,removedImportSources} from './import-identity.js';
 import {units,exact} from './decimal.js';
-import {executeTransaction,ledgerQuantityAudit} from './transactions.js';
+import {applyJournalCostReplay,executeTransaction,ledgerQuantityAudit} from './transactions.js';
 import {safeImport,backup} from './model.js';
 import {csvHeaderKey,readCSVRecords} from './csv-records.js';
 /** Client-only CSV parser; never uploads the original document to a remote service. */
@@ -162,6 +162,13 @@ export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositi
    source.occurrence=count;source.ownedSnapshot=bookingOwnership(draft,booking);booking.importSource=source;
    list.push({line:item.index,status:'ready',row});
   }catch(e){issues.push({line:item.index,code:e.code||'invalid-row',message:String(e.message).slice(0,200)});list.push({line:item.index,status:'error',message:String(e.message).slice(0,200)});}
+ }
+ if(!issues.length){
+  const protectedPositions=new Set(draft.bookings.filter(booking=>booking.netSettlement).map(booking=>booking.positionId));
+  const costPositions=[...new Set(list.filter(item=>item.status==='ready'&&['buy','sell'].includes(item.row.type)&&
+   item.row.feeEUR!==null&&item.row.taxEUR!==null&&!protectedPositions.has(item.row.positionId)).map(item=>item.row.positionId))];
+  try{applyJournalCostReplay(draft,costPositions);}
+  catch(error){issues.push({line:null,code:'fifo-replay',message:String(error.message).slice(0,200)});}
  }
  return {rows:list,issues,duplicates,skipped:list.filter(r=>r.status==='skipped').length,ready:list.filter(r=>r.status==='ready').length,simulated:draft,baseline};
 }

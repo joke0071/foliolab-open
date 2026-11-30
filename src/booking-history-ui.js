@@ -28,8 +28,8 @@ export function bookingRowMarkup(b,model,{archived=false,managementReason='',edi
  const details=[['Transferbeleg',b.transferMatch?.reference],['Gegenbuchungen',counterpartLabel],['Konto',account?.name],['Notiz',b.notes],['Buchungs-ID',b.id],['Journal-ID',b.journalEntryId],['Quelle',source],['Zielposition',b.targetPositionId?model.positions.find(p=>p.id===b.targetPositionId)?.name||'Historische Position':null]];
  return '<div class="history-row booking-compact"><div class="booking-main"><time datetime="'+esc(b.date)+'">'+esc(calendarDateLabel(b.date))+'</time><strong>'+esc(name)+'</strong><span>'+esc(b.transferMatch?'Interner Transfer · '+(b.type==='withdraw'?'Ausgang':'Eingang'):TX_TYPES[b.type]||b.type)+(b.technical?' · technisch':'')+'</span><span class="quantity-display" title="'+esc(b.deltaExact??'Änderung unbekannt')+'">'+esc(signed(b.deltaExact))+'</span><strong>'+(b.technical?'Kein Handel':b.tradeExactEUR!==null?money(Number(b.tradeExactEUR)):'Kein belegter Handelswert')+'</strong><small class="booking-origin">'+esc(source+(archived?' · archiviert':''))+'</small></div><div class="detail-action-row booking-detail-actions"'+(detailsAvailable?'':' hidden')+'><details class="booking-meta"><summary aria-label="Buchungsdetails für '+esc(name)+' am '+esc(calendarDateLabel(b.date))+'">Buchungsdetails</summary><dl class="holding-facts">'+details.filter(([,v])=>v).map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+(b.type==='correction'?'<div><dt>Bestandsabgleich</dt><dd>Mengenänderung aus dem Journal. Kein Kauf, Ertrag oder externer Geldfluss.</dd></div>':'')+'</dl>'+(managementReason?'<details class="booking-permission-details"><summary>Einschränkungen ansehen</summary><p>'+esc(managementReason)+'</p></details>':'')+transferAction+'</details>'+editAction+'</div></div>';
 }
-export function createBookingHistoryUI({getModel,commit}){
- let dialog,trigger,positionId,limit,lastLoaded;const loaded=new Map();
+export function createBookingHistoryUI({getModel,getRevision=()=>null,commit}){
+ let dialog,trigger,positionId,limit,lastLoaded,loadGeneration=0;const loaded=new Map();
  const el=k=>dialog.querySelector('[data-booking-history="'+k+'"]');
  function render(){
   const model=getModel(),p=model.positions.find(p=>p.id===positionId);if(!p)return;
@@ -64,18 +64,62 @@ export function createBookingHistoryUI({getModel,commit}){
   dialog=document.createElement('dialog');dialog.className='edit-dialog wallet-history-dialog';dialog.id='bookingHistoryDialog';dialog.setAttribute('aria-labelledby','bookingHistoryTitle');
   dialog.innerHTML='<div class="dialog-head"><h2 id="bookingHistoryTitle" tabindex="-1">Historie</h2><button type="button" class="icon-close" data-booking-history="close" aria-label="Historie schließen">×</button></div><div class="wallet-history-body"><div class="wallet-history-controls"><label class="field"><span>Anzeigezeitraum</span><select data-booking-history="period">'+CHART_PERIODS.wealth.map(p=>'<option value="'+p.value+'"'+(p.value==='all'?' selected':'')+'>'+p.label+'</option>').join('')+'</select></label><label class="field"><span>Ansicht</span><select data-booking-history="view"><option value="eur">Wert (€)</option><option value="price">Kurs</option><option value="balances">Bestand</option><option value="events">Transaktionen</option></select></label></div><button type="button" class="btn outline" data-booking-history="load">Historische Kurse laden</button><p role="status" data-booking-history="load-status"></p><details data-booking-history="retain" hidden><summary>Kurse lokal behalten</summary><label><input type="checkbox" data-booking-history="rights"> Ich darf diese Kursdaten lokal speichern.</label><label><input type="checkbox" data-booking-history="replace"> Abweichende lokale Quelle ausdrücklich ersetzen</label><button type="button" class="btn outline" data-booking-history="save-prices">Kurse behalten</button><p class="small-help">Keine Änderung an Buchungen oder Beständen. Gespeicherte Kurse bleiben offline und im Backup erhalten.</p></details><p class="small-help" data-booking-history="quality"></p><section data-booking-history="output" aria-label="Buchungshistorie"></section><button type="button" class="btn outline" data-booking-history="more">Weitere Vorgänge anzeigen</button></div>';
   document.body.append(dialog);
-  const close=()=>{dialog.close();if(trigger?.isConnected)trigger.focus();};
+  const close=()=>{loadGeneration++;dialog.close();if(trigger?.isConnected)trigger.focus();};
   el('close').onclick=close;dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
   for(const k of ['period','view'])el(k).onchange=()=>{limit=100;render();};
   el('load').onclick=async()=>{
-   const m=getModel(),p=m.positions.find(p=>p.id===positionId),key=JSON.stringify([positionId,historyIdentity(p),m.settings,m.priceHistories?.[positionId]]),requestedId=positionId,baseline=JSON.stringify(m);
+   const m=getModel(),p=m.positions.find(position=>position.id===positionId);
+   if(!p)return;
+   if(globalThis.navigator?.onLine===false){el('load-status').textContent='Offline. Gespeicherte Kurse bleiben verfügbar.';return;}
+   const generation=++loadGeneration,requestedId=positionId,revision=getRevision(),baseline=JSON.stringify(m);
+   const key=JSON.stringify([requestedId,historyIdentity(p),m.settings,m.priceHistories?.[requestedId]]);
+   const openRequest=()=>generation===loadGeneration&&dialog.open&&positionId===requestedId;
+   const checkCurrent=()=>{
+    if(!openRequest()||getRevision()!==revision||getModel()!==m||JSON.stringify(m)!==baseline)throw Error('Portfolio geändert. Kurse erneut laden.');
+   };
    el('load').disabled=true;el('load-status').textContent='Historische Kurse werden geladen …';
-   try{const local=localHistoricalPrices(m,p);if(local&&local.currency!=='EUR'&&commit){const fxPoints=await historicalExchangeRates(local.currency,local.points[0].date,local.points.at(-1).date);if(!fxPoints.length)throw Error('Keine historischen EUR-Wechselkurse verfügbar.');if(JSON.stringify(getModel())!==baseline||positionId!==requestedId)throw Error('Portfolio geändert. Wechselkurse erneut laden.');const clean=validateImportedPriceHistory({...local,fxPoints},p);await commit({...m,priceHistories:{...m.priceHistories,[p.id]:clean}});render();el('load-status').textContent='Historische EUR-Wechselkurse lokal gespeichert. Fehlende Tage bleiben offen; Buchungen und Bestände unverändert.';return;}const period=CHART_PERIODS.wealth.find(x=>x.value===el('period').value),days=period?.days&&period.days<=1826?period.days:365;const h=await fetchPositionMarketHistory(p,m.settings,days);if(h.currency!=='EUR'&&h.points.length){try{h.fxPoints=await historicalExchangeRates(h.currency,h.points[0].date,h.points.at(-1).date);}catch{h.fxPoints=[];}}lastLoaded={positionId:requestedId,history:h,baseline};el('retain').hidden=!commit;loaded.set(key,{...h,priceType:p.kind==='crypto'?'crypto-daily':'close'});if(loaded.size>20)loaded.delete(loaded.keys().next().value);if(positionId===requestedId&&getModel()===m){render();el('load-status').textContent='Geladene Quelle: '+h.source+'. Tatsächliche Abdeckung wird angezeigt.';}}catch(error){if(positionId===requestedId)el('load-status').textContent=(commit&&m.priceHistories?.[requestedId]?.currency&&m.priceHistories[requestedId].currency!=='EUR')?'EUR-Wechselkurse nicht übernommen. Verbindung und unverändertes Portfolio prüfen; später erneut laden. Vorhandene Daten bleiben erhalten.':(/429|Limit|quota/i.test(error.message)?'Anbieterlimit erreicht. ':/401|403|Tarif/i.test(error.message)?'Anbieterzugriff verweigert. ':'')+'Kurse nicht verfügbar. API-Schlüssel, Tarif und Börsennotierung prüfen oder lokale Kurs-CSV importieren. Vorhandene Daten bleiben erhalten.';}finally{el('load').disabled=false;}
+   try{
+    const local=localHistoricalPrices(m,p);
+    if(local&&local.currency!=='EUR'&&commit){
+     const known=new Map((local.fxPoints??[]).map(rate=>[rate.date,rate]));
+     const missing=local.points.map(point=>Object.hasOwn(point,'valuationDate')?point.valuationDate:point.date).filter(date=>date&&!known.has(date)).sort();
+     if(!missing.length){el('load-status').textContent='EUR-Wechselkurse für diese Kursdaten sind bereits gespeichert.';return;}
+     const rates=await historicalExchangeRates(local.currency,missing[0],missing.at(-1));
+     checkCurrent();
+     const missingDays=new Set(missing),additions=rates.filter(rate=>missingDays.has(rate.date));
+     if(!additions.length)throw Error('Keine historischen EUR-Wechselkurse verfügbar.');
+     for(const rate of additions)known.set(rate.date,rate);
+     const fxPoints=[...known.values()].sort((a,b)=>a.date.localeCompare(b.date));
+     const clean=validateImportedPriceHistory({...local,fxPoints},p);
+     await commit({...m,priceHistories:{...m.priceHistories,[p.id]:clean}});
+     if(openRequest()){render();el('load-status').textContent='Historische EUR-Wechselkurse lokal gespeichert. Fehlende Tage bleiben offen.';}
+     return;
+    }
+    const period=CHART_PERIODS.wealth.find(item=>item.value===el('period').value),days=period?.days&&period.days<=1826?period.days:365;
+    const history=await fetchPositionMarketHistory(p,m.settings,days);
+    checkCurrent();
+    if(history.currency!=='EUR'&&history.points.length){
+     try{history.fxPoints=await historicalExchangeRates(history.currency,history.points[0].date,history.points.at(-1).date);}
+     catch{history.fxPoints=[];}
+     checkCurrent();
+    }
+    lastLoaded={positionId:requestedId,history,baseline,model:m,revision};
+    el('retain').hidden=!commit;
+    loaded.set(key,{...history,priceType:p.kind==='crypto'?'crypto-daily':'close'});
+    if(loaded.size>20)loaded.delete(loaded.keys().next().value);
+    render();el('load-status').textContent='Geladene Quelle: '+history.source+'. Tatsächliche Abdeckung wird angezeigt.';
+   }catch(error){
+    if(openRequest()){
+     const reason=/429|Limit|quota/i.test(error.message)?'Anbieterlimit erreicht. ':/401|403|Tarif/i.test(error.message)?'Anbieterzugriff verweigert. ':'';
+     el('load-status').textContent=error.message==='Portfolio geändert. Kurse erneut laden.'?error.message:
+      reason+'Kurse nicht verfügbar. Vorhandene Daten bleiben erhalten.';
+    }
+   }finally{if(openRequest())el('load').disabled=false;}
   };
-  el('save-prices').onclick=async()=>{if(!lastLoaded||!commit)return;try{if(JSON.stringify(getModel())!==lastLoaded.baseline||lastLoaded.positionId!==positionId)throw Error('Portfolio geändert. Kurse erneut laden.');const draft=retainedHistoryDraft(getModel(),positionId,lastLoaded.history,{rightsConfirmed:el('rights').checked,replace:el('replace').checked});await commit(draft);lastLoaded=null;el('retain').hidden=true;render();el('load-status').textContent='Kursdaten lokal gespeichert. Buchungen und Bestände unverändert.';}catch(error){el('load-status').textContent='Nicht gespeichert: '+error.message;}};
+  el('save-prices').onclick=async()=>{if(!lastLoaded||!commit)return;try{if(getModel()!==lastLoaded.model||getRevision()!==lastLoaded.revision||JSON.stringify(getModel())!==lastLoaded.baseline||lastLoaded.positionId!==positionId)throw Error('Portfolio geändert. Kurse erneut laden.');const draft=retainedHistoryDraft(getModel(),positionId,lastLoaded.history,{rightsConfirmed:el('rights').checked,replace:el('replace').checked});await commit(draft);lastLoaded=null;el('retain').hidden=true;render();el('load-status').textContent='Kursdaten lokal gespeichert. Buchungen und Bestände unverändert.';}catch(error){el('load-status').textContent='Nicht gespeichert: '+error.message;}};
   el('more').onclick=()=>{limit+=100;render();};
  }
- return {open(id,button){if(!dialog)mount();positionId=id;trigger=button;limit=100;lastLoaded=null;el('retain').hidden=true;el('period').value='all';el('view').value='eur';el('load-status').textContent='';render();dialog.showModal();dialog.querySelector('h2').focus();}};
+ return {open(id,button){if(!dialog)mount();loadGeneration++;positionId=id;trigger=button;limit=100;lastLoaded=null;el('load').disabled=false;el('retain').hidden=true;el('period').value='all';el('view').value='eur';el('load-status').textContent='';render();dialog.showModal();dialog.querySelector('h2').focus();}};
 }
 
 // Touch long-press gesture shared by the position, booking and reference lists (UI-only).
