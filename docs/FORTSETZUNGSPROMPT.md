@@ -1,14 +1,15 @@
 # Fortsetzungsprompt · FolioLab Open
 
-Arbeite in https://github.com/joke0071/foliolab-open. Schließe die laufende Korrektur **#483 → #482** ab. Danach bearbeite **AP03**. Baue auf dem jeweils aktuellen `main` und den bestehenden PRs auf. Der [Arbeitsplan](KONSOLIDIERTE_ROADMAP.md) liegt auf `feature/flh05-import-foundation`.
+Arbeite in https://github.com/joke0071/foliolab-open. Schließe zuerst die Release-Abnahme von **#483** und anschließend die Integration von **#482** ab. Danach bearbeite **AP03**. Baue auf dem jeweils aktuellen `main` und den bestehenden PRs auf. Der [Arbeitsplan](KONSOLIDIERTE_ROADMAP.md) liegt auf `feature/flh05-import-foundation`.
 
 ## GitHub-Checkpoint
 
 - **#480 / SW412** ist auf `56e217b5` in `main`. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46316771089) und [Cloudflare- und Release-Paketabnahme](https://github.com/joke0071/foliolab-open/actions/runs/46318566142) sind grün.
 - **#481 / SW420** ist auf `68a43a60` in `main`. [Integrations-CI](https://github.com/joke0071/foliolab-open/actions/runs/46318601133) grün. Die [Release-Abnahme](https://github.com/joke0071/foliolab-open/actions/runs/46324518044/job/141545085798) meldete einen Kontrastfehler für die Kursverlaufsbeschriftung. Unter „Übersicht → Meine Konten und Depots“ werden die Positionskarten in der Kontofarbe getönt. Lokal 1.567 Tests, 150 Browseransichten und nativer Firefox-Zoom bei 200 % bestanden.
-- **#482 / SW421**, Head `ace12895`, zielt auf `main`. [Integrations-CI](https://github.com/joke0071/foliolab-open/actions/runs/46324546755) grün auf SW420. AP01 einschließlich AP02 ist implementiert. Lokal 1.570 Tests bestanden, darunter 48 gezielte Importtests. Die gemeldete CSV ließ sich über die Dateiauswahl auch nach einem Offline-Neustart einlesen.
+- **#483 / SW422** ist auf `5f707db0` in `main`. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46326370966) grün. Die [Release-Abnahme](https://github.com/joke0071/foliolab-open/actions/runs/46328398960) läuft. Der zuvor gescheiterte Release-Test besteht lokal mit 22 Axe-Scans und 169 übereinstimmenden Dateien.
+- **#482 / SW423**, Head `d62b822b`, basiert auf `main` mit #483. Die [Integrations-CI](https://github.com/joke0071/foliolab-open/actions/runs/46328450873) läuft. Auf dem byteidentischen lokalen Stand bestanden 1.570 Tests, der Release-Test mit 22 Axe-Scans und der CSV-Import nach Offline-Neustart.
 
-**#483 / SW422**, Head `4bb8a2db`, behebt den reproduzierten Fehler. Der unveränderte Release-Test besteht lokal mit 22 Axe-Scans und 169 übereinstimmenden Dateien. [Pflicht-CI](https://github.com/joke0071/foliolab-open/actions/runs/46326370966) läuft. Führe #483 mit grüner Pflicht-CI nach `main` und verifiziere SW422. Bringe danach #482 auf den korrigierten Stand mit eindeutiger Cacheversion und erneuter Pflicht-CI. Ein weiterer `main`-Push bricht den laufenden Release-Workflow auf diesem Branch ab. AP03 beginnt nach der Live-Abnahme von AP01.
+Warte vor dem Merge von #482 auf grüne Pflicht-CI und die SW422-Release-Abnahme. Ein weiterer `main`-Push bricht den laufenden Release-Workflow auf diesem Branch ab. AP03 beginnt nach der Live-Abnahme von AP01.
 
 ## Integration und Freigabe
 
