@@ -92,6 +92,7 @@ function sourceKind(details,type){
  if(/storno/i.test(details))return /fusion/i.test(details)?'fusion-cancellation':'cancellation';
  if(/thesaurier/i.test(details))return 'accumulation';
  if(/lagerstellenwechsel/i.test(details))return 'custody-change';
+ if(/^ISIN-Wechsel(?:\s|$)/i.test(details))return 'isin-change';
  if(/split/i.test(details))return 'split';
  if(/fusion/i.test(details))return 'merger';
  if(type==='account'){

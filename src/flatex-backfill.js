@@ -1,11 +1,12 @@
 import {inspectFlatexNetPairs,prepareFlatexFundingPreview,prepareFlatexNetPreview,prepareFlatexNetWithdrawalPreview,prepareFlatexNetAugmentationPreview,prepareFlatexNetBackfillPreview} from './flatex-net-settlement.js';
 import {units,exact} from './decimal.js';
 import {CSV_FIELDS,previewCSV} from './csv-import.js';
-import {ledgerQuantityAudit,validCalendarDate} from './transactions.js';
+import {executeTransaction,ledgerQuantityAudit,validCalendarDate} from './transactions.js';
 import {reconcileFlatexPositions,flatexCustodyAccounts} from './flatex-reconciliation.js';
 import {FLATEX_MAPPING,prepareNativeFlatexImport} from './flatex-import.js';
 import {reviewNativeFlatexBindings} from './flatex-native-ui.js';
-import {inspectNativeFlatexSourceIdentities,sourceUnmodified} from './import-identity.js';
+import {bookingOwnership,inspectNativeFlatexSourceIdentities,sourceUnmodified} from './import-identity.js';
+import {assetKey} from './assets.js';
 import {prepareFlatexNetReconciliationPreview} from './flatex-net-reconciliation.js';
 
 const cashKind={'cash-tax':'tax','cash-interest':'interest','cash-dividend':'dividend','cash-fee':'fee'};
@@ -54,8 +55,117 @@ function prepareFlatexCashPreview(model,documents,assignments,{openingDate,openi
  return {kind:'flatex-native-trade-preview',eligible:true,ready:false,writeEnabled:false,reason:'',preview,prepared};
 }
 
+function prepareFlatexCorporatePreview(model,documents,assignments,{mode,openingDate,openingConfirmed,expectedClosing,closingConfirmed,stale=false}){
+ const identities=inspectNativeFlatexSourceIdentities(documents),prepared={identities,issues:[],corporateActions:[]};
+ const split=mode==='split';
+ const blocked=reason=>({kind:'flatex-native-trade-preview',eligible:false,ready:false,writeEnabled:false,reason,preview:null,prepared});
+ if(stale||!openingConfirmed||!closingConfirmed||!validCalendarDate(openingDate)||
+  documents.some(document=>document.type!=='depot')){
+  return blocked('Depotbelege und unabhängig geprüfte Anfangs- und Endbestände wählen.');
+ }
+ const staging=reviewNativeFlatexBindings(model,identities,assignments,{stale});
+ const bindings=new Map(staging.contexts.map(context=>[context.sourceId,context]));
+ const positions=new Map();
+ for(const p of model.positions){
+  const key=JSON.stringify([p.accountId,p.isin]);
+  if(!positions.has(key))positions.set(key,[]);
+  positions.get(key).push(p);
+ }
+ const stageByRow=new Map(staging.rows.map(row=>[JSON.stringify([row.sourceIndex,row.line]),row]));
+ const sourceRows=documents.map(document=>new Map(document.rows.map(row=>[row.line,row])));
+ const currentBySource=new Map(model.bookings.filter(booking=>booking.importSource).map(booking=>
+  [JSON.stringify([booking.importSource.sourceId,booking.importSource.externalId]),booking]));
+ const rows=[],draft=structuredClone(model),touched=new Set();
+ let ready=0,duplicates=0;
+ try{
+  for(const source of identities.rows){
+   const {sourceIndex,line,sourceId,externalId}=source;
+   const stage=stageByRow.get(JSON.stringify([sourceIndex,line])),context=bindings.get(sourceId);
+   const row=sourceRows[sourceIndex].get(line),day=row.dates.bookingDate;
+   const ratio=split?/^Split\s+([1-9]\d{0,31})\s*:\s*([1-9]\d{0,31})$/i.exec(row.values.details):null;
+   const isinChange=split?null:/^ISIN-Wechsel\s+(?:von\s+)?([A-Z]{2}[A-Z0-9]{10})\s*(?:->|→|auf|zu)\s*([A-Z]{2}[A-Z0-9]{10})$/i.exec(row.values.details);
+   if(!context?.confirmed||!source.identity||!['source-only','existing-source'].includes(stage?.status)||
+    row.kind!==(split?'split':'isin-change')||!(ratio||isinChange)||!['Stk.','Stück'].includes(row.values.unit)||
+    row.numbers.nominal===null||openingDate>=day){
+    throw Error('Eindeutigen Kapitalmaßnahmenbeleg, depotgebundene Stückangabe und bestätigten Anfangsbestand auswählen.');
+   }
+   const key=JSON.stringify([sourceId,externalId]),original=currentBySource.get(key);
+   const oldIsin=isinChange?.[1].toUpperCase(),newIsin=isinChange?.[2].toUpperCase();
+   if(!split&&(oldIsin===newIsin||row.values.isin!==oldIsin)){
+    throw Error('Alte und neue ISIN müssen im Depotbeleg eindeutig unterschieden sein.');
+   }
+   const matches=original?model.positions.filter(position=>position.id===original.positionId):
+    positions.get(JSON.stringify([context.accountId,row.values.isin]))??[];
+   if(matches.length!==1||matches[0].accountId!==context.accountId||matches[0].wallet?.enabled||
+    matches[0].currency!=='EUR'||!['etf','fund','stock'].includes(matches[0].kind)){
+    throw Error('Eine bestehende EUR-Wertpapierposition für die Kapitalmaßnahme eindeutig zuordnen.');
+   }
+   const [position]=matches,type=split?'split':'isin_change',before=units(position.quantityExact??position.quantity);
+   const reported=units(row.numbers.nominal);
+   if(original){
+    const payload=JSON.parse(original.importSource.sourcePayload);
+    if(original.type!==type||payload.sourceEvidence?.payloadDigest!==source.payloadDigest||
+     !sourceUnmodified(model,original))throw Error('Vorhandener Kapitalmaßnahmenbeleg hat sich geändert.');
+    prepared.corporateActions.push({key,bookingId:original.id,valueDay:payload.valueDay,terms:payload.terms,
+     delta:exact(units(payload.closingQuantity)-units(payload.openingQuantity))});
+    rows.push({line,status:'duplicate',row:{positionId:position.id}});
+    duplicates++;
+    continue;
+   }
+   const existingOpening=model.openingPositions.find(opening=>opening.positionId===position.id);
+   if(touched.has(position.id)||before<=0n||
+    existingOpening?.asOf&&existingOpening.asOf>=day||
+    model.journalEntries.some(entry=>entry.date>=day&&entry.postings.some(post=>post.positionId===position.id))||
+    model.snapshots.some(snapshot=>snapshot.date>=day&&snapshot.byPosition&&Object.hasOwn(snapshot.byPosition,position.id))){
+    throw Error('Eine neue Kapitalmaßnahme benötigt einen zeitlich eindeutigen Bestand und vollständige frühere Bewegungen.');
+   }
+   const closing=units(expectedClosing?.[position.id]??'');
+   let action,terms;
+   if(split){
+    const a=BigInt(ratio[1]),b=BigInt(ratio[2]);
+    const matchesRatio=[[a,b],[b,a]].filter(([numerator,denominator])=>
+     before*numerator===closing*denominator&&closing-before===reported);
+    if(closing<=0n||!reported||matchesRatio.length!==1)throw Error('Split-Verhältnis, Stückdifferenz und belegter Endbestand widersprechen sich.');
+    const [[numerator,denominator]]=matchesRatio;
+    terms=action={ratioNumerator:String(numerator),ratioDenominator:String(denominator)};
+   }else{
+    if(closing!==before||(reported!==0n&&reported!==before)||positions.has(JSON.stringify([context.accountId,newIsin]))){
+     throw Error('ISIN-Wechsel benötigt unveränderten Endbestand und eine freie Ziel-ISIN im selben Depot.');
+    }
+    action={newIsin};
+    terms={fromAsset:'asset:'+encodeURIComponent(assetKey(position)),
+     toAsset:'asset:'+encodeURIComponent(assetKey({...position,isin:newIsin}))};
+   }
+   const booking=executeTransaction(draft,{type,date:day,positionId:position.id,quantity:split?'1':'0',unitPrice:'0',
+    ...action,notes:row.values.details});
+   if(split&&position.updatedAt?.slice(0,10)>=day){
+    const changed=draft.positions.find(entry=>entry.id===position.id);
+    for(const field of ['price','priceExact','priceStatus','updatedAt'])changed[field]=position[field];
+   }
+   if(!existingOpening)draft.openingPositions.find(opening=>opening.positionId===position.id).asOf=openingDate;
+   draft.journalEntries.find(entry=>entry.id===booking.journalEntryId).source='csv';
+   booking.importSource={version:1,sourceId,accountId:position.accountId,externalId,
+    sourcePayload:JSON.stringify({sourceEvidence:source.identity.sourceEvidence,terms,
+     openingQuantity:exact(before),closingQuantity:exact(closing),valueDay:row.dates.valueDate}),
+    ownedSnapshot:bookingOwnership(draft,booking),fileId:externalId,occurrence:1,ownership:'imported'};
+   if(!ledgerQuantityAudit(draft).ok)throw Error('Kapitalmaßnahmenjournal und Endbestand widersprechen sich.');
+   touched.add(position.id);
+   if(!split)positions.set(JSON.stringify([context.accountId,newIsin]),[position]);
+   prepared.corporateActions.push({key,bookingId:booking.id,valueDay:row.dates.valueDate,terms,delta:exact(closing-before)});
+   rows.push({line,status:'ready',row:{positionId:position.id,notes:row.values.details}});
+   ready++;
+  }
+ }catch(error){return blocked(error.message);}
+ const preview={baseline:JSON.stringify(model),simulated:draft,rows,ready,duplicates,issues:[],skipped:0};
+ return {kind:'flatex-native-trade-preview',eligible:true,ready:false,writeEnabled:false,reason:'',preview,prepared};
+}
+
 /** Strict native simulation over the existing CSV/backfill engines. No write API. */
 export function prepareNativeFlatexPreview(model,documents,assignments,options={}){
+ if(['split','isin-change'].includes(options?.mode)){
+  if(Object.keys(options).some(key=>!['mode','openingDate','openingConfirmed','expectedClosing','closingConfirmed','stale'].includes(key)))throw Error('Unzulässige Optionen für Kapitalmaßnahmen.');
+  return prepareFlatexCorporatePreview(model,documents,assignments,options);
+ }
  if(options?.mode==='cash'){
   if(Object.keys(options).some(key=>!['mode','openingDate','openingConfirmed','stale'].includes(key)))throw Error('Unzulässige Optionen für EUR-Kontobewegungen.');
   return prepareFlatexCashPreview(model,documents,assignments,options);

@@ -596,7 +596,7 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
   reports.push({provider:'Bitpanda',ready:p.ready,duplicates:p.duplicates,excluded:p.excluded,details:p.groups.map(g=>({id:g.id,status:g.status,text:g.message||g.actions?.map(a=>a.type+' · '+(a.quantityExact??a.quantity??'')+' · '+(a.notes||'')).join('; ')||'Bereits vorhanden'})),note:'Endbestände und Gebührenmodus geprüft. Ungeklärte Transfers und Staking bleiben offen.'});
  }
  if(sources.flatex.length){
-  const c=choices.flatex;if(!c?.confirmed||!['append','backfill','cash','net','net-backfill','net-augment','net-reconcile','net-funding'].includes(c.options?.mode))throw Error('Flatex: Zuordnung und Importmodus prüfen.');
+  const c=choices.flatex;if(!c?.confirmed||!['append','backfill','cash','split','isin-change','net','net-backfill','net-augment','net-reconcile','net-funding'].includes(c.options?.mode))throw Error('Flatex: Zuordnung und Importmodus prüfen.');
   const supplied=sources.flatex.map(f=>f.document);
   const documents=c.options.mode==='net-augment'?withRetainedFlatexDepot(draft,supplied):supplied;
   const inspection=(c.options.mode==='net-funding'?inspectFlatexFundingGroups:inspectFlatexNetPairs)(documents),funded=c.options.mode==='net-funding'?inspection.fundingGroups.filter(f=>c.options.selectedIds?.includes(f.settlement.id)).length:0,excluded=c.options.mode.startsWith('net')?Math.max(0,inspection.reviewCount-funded)+inspection.pairs.filter(p=>!c.options.selectedIds?.includes(p.id)).length:0;
@@ -615,7 +615,21 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
     depotOrders.push({source:sourcesByRow.get(key),unitPrice,valueDay:datesByRow.get(key)});
    }
   }
-  if(p.prepared?.cashRows)events.push(...projectFlatexCashEvents(draft,p.prepared.cashRows));
+  if(p.prepared?.corporateActions){
+   const positions=new Map(draft.positions.map(position=>[position.id,position]));
+   const bookings=new Map(draft.bookings.map(booking=>[booking.id,booking]));
+   for(const action of p.prepared.corporateActions){
+    const booking=bookings.get(action.bookingId),position=positions.get(booking.positionId);
+    const scope=booking.importSource.sourceId,asset='asset:'+encodeURIComponent(assetKey(position));
+    const eventId=digest(['flatex-corporate-action',1,action.key]);
+    events.push({
+     v:1,eventId,kind:'CorporateAction',subtype:booking.type,scope,day:booking.date,time:null,valueDay:action.valueDay,
+     base:'EUR',currency:null,fx:null,
+     legs:[{role:'asset',account:position.accountId,asset,deltaUnits:action.delta,amount:null,currency:null,fx:null,eur:null}],
+     evidence:[eventId],terms:action.terms,
+    });
+   }
+  }else if(p.prepared?.cashRows)events.push(...projectFlatexCashEvents(draft,p.prepared.cashRows));
   else events.push(...projectFlatexGroupedEvents(draft,c.options.selectedIds??[],depotOrders));
   reports.push({provider:'Flatex AT',ready:p.preview.ready,duplicates:p.preview.duplicates,excluded,details:p.preview.rows.map(r=>({id:String(r.line),status:r.status,text:r.row?.netFunding?(r.row.netFundingMember==='funding'?'Externer Kapitalzufluss +'+r.row.netFunding.cashExact+' EUR · Buchtag '+r.row.netFunding.date+' · Valuta '+r.row.netFunding.valueDate+' · Girokonto außerhalb · kein Gewinn':'Interner Kauf · Brutto '+r.row.netFunding.settlement.grossExact+' EUR · Cashbelastung '+r.row.netFunding.settlement.cashExact+' EUR · Buchtag '+r.row.netFunding.settlement.date+' · Valuta '+r.row.netFunding.settlement.valueDate+' · Differenz '+r.row.netFunding.settlement.differenceExact+' EUR ungeklärt'):[2,3].includes(r.row?.netSettlement?.version)?(r.row.netMember==='cash'?'Gemeinsamer Cashbeleg · '+r.row.netSettlement.cashExact+' EUR · Gruppendifferenz '+r.row.netSettlement.differenceExact+' EUR ungeklärt':r.row.netMember?.startsWith('fill-')?'Ausführung '+(Number(r.row.netMember.slice(-1))+1)+' · '+r.row.quantityExact+' Stück · Kurs '+r.row.unitPriceExact+' EUR · Brutto '+r.row.grossExact+' EUR · kein Einzelcash oder Kostenansatz':'Vollständige '+r.row.netSettlement.version+':1-Gruppe bereits vorhanden'):r.row?.netSettlement?['Order '+r.row.netSettlement.orderReference,'Brutto '+r.row.netSettlement.grossExact+' EUR','Nettocash '+r.row.netSettlement.cashExact+' EUR','ungeklärte Differenz '+r.row.netSettlement.differenceExact+' EUR'].join(' · '):r.row?.notes||r.message||'Geprüfte Quellzeile'})),note:c.options.mode==='cash'?'Belegte Beträge wirken auf das EUR-Verrechnungskonto. Die Wertpapierstückzahlen bleiben unverändert.':'Nettocash, Brutto und ungeklärte Differenz getrennt. Gebühren, Steuern und Kosten bleiben unbekannt.'});
  }

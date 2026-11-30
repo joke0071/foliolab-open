@@ -308,3 +308,54 @@ test('AP04 Flatex statement income and tax change cash without creating shares o
  assert.throws(()=>previewSharedImport(model,readSharedImportFiles([{name:'wrong-sign.csv',text:text.replace('-1,17','1,17')}]),choices),/eindeutig belegte EUR-Erträge/);
  assert.throws(()=>previewSharedImport(model,readSharedImportFiles([{name:'wrong-currency.csv',text:text.replace('EUR','CHF')}]),choices),/eindeutig belegte EUR-Erträge/);
 });
+
+test('AP04 Flatex split requires an exact signed piece change and independently bounded closing quantity',async()=>{
+ const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
+ for(const [nominal,closing,ratio] of [['10','20',['2','1']],['-5','5',['1','2']]]){
+  const {model,assignments}=flatex(),equity=model.positions[0];
+  Object.assign(equity,{quantity:10,quantityExact:'10',costBasisEUR:100,costBasisExact:'100'});
+  const text=nativeFlatexCSV('depot',[{5:nominal,7:'Split 1:2',8:'SYN-SPLIT',9:'0'}]);
+  const sources=readSharedImportFiles([{name:'synthetic-split.csv',text}]);
+  const options={mode:'split',openingDate:'1999-01-01',openingConfirmed:true,closingConfirmed:true,
+   expectedClosing:{[equity.id]:closing}};
+  const choices={flatex:{confirmed:true,assignments,options}};
+  const plan=previewSharedImport(model,sources,choices),[event]=plan.events;
+  assert.equal(plan.simulated.positions[0].quantityExact,closing);
+  assert.equal(plan.simulated.positions[0].costBasisExact,'100');
+  assert.equal(plan.simulated.positions[1].quantityExact,'100');
+  assert.equal(event.kind,'CorporateAction');
+  assert.deepEqual([event.terms.ratioNumerator,event.terms.ratioDenominator],ratio);
+  assert.equal(event.legs[0].deltaUnits,nominal);
+  const saved=confirmSharedImport(model,sources,choices,plan,{confirmed:true,backupConfirmed:true});
+  const restored=safeImport(JSON.parse(backup(saved))),repeat=previewSharedImport(restored,sources,choices);
+  assert.equal(repeat.changed,false);
+  assert.deepEqual(repeat.events,plan.events);
+  const wrong={flatex:{confirmed:true,assignments,options:{...options,expectedClosing:{[equity.id]:'19'}}}};
+  assert.throws(()=>previewSharedImport(model,sources,wrong),/Stückdifferenz/);
+  assert.equal(model.positions[0].quantityExact,'10');
+ }
+});
+
+test('AP04 Flatex explicit ISIN change retains the holding, share count and basis',async()=>{
+ const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
+ const {model,assignments}=flatex(),equity=model.positions[0];
+ Object.assign(equity,{quantity:10,quantityExact:'10',costBasisEUR:100,costBasisExact:'100'});
+ const text=nativeFlatexCSV('depot',[{5:'10',7:'ISIN-Wechsel von IE00SYNTH001 auf IE00SYNTH002',8:'SYN-ISIN',9:'0'}]);
+ const sources=readSharedImportFiles([{name:'synthetic-isin.csv',text}]);
+ const options={mode:'isin-change',openingDate:'1999-01-01',openingConfirmed:true,closingConfirmed:true,
+  expectedClosing:{[equity.id]:'10'}};
+ const choices={flatex:{confirmed:true,assignments,options}};
+ const plan=previewSharedImport(model,sources,choices),[event]=plan.events;
+ const changed=plan.simulated.positions.find(position=>position.id===equity.id);
+ assert.deepEqual([changed.isin,changed.quantityExact,changed.costBasisExact],['IE00SYNTH002','10','100']);
+ assert.deepEqual(event.terms,{fromAsset:'asset:security%3Aisin%3Aie00synth001',toAsset:'asset:security%3Aisin%3Aie00synth002'});
+ assert.equal(event.legs[0].deltaUnits,'0');
+ assert.equal(plan.simulated.positions[1].quantityExact,'100');
+ assert.equal(model.positions[0].isin,'IE00SYNTH001');
+ const saved=confirmSharedImport(model,sources,choices,plan,{confirmed:true,backupConfirmed:true});
+ const copy=safeImport(JSON.parse(backup(saved))),repeat=previewSharedImport(copy,sources,choices);
+ assert.equal(repeat.changed,false);
+ assert.deepEqual(repeat.events,plan.events);
+ const wrong={flatex:{confirmed:true,assignments,options:{...options,expectedClosing:{[equity.id]:'11'}}}};
+ assert.throws(()=>previewSharedImport(model,sources,wrong),/unveränderten Endbestand/);
+});
