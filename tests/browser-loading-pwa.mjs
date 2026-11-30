@@ -69,7 +69,7 @@ for(const engine of engines){
   assert.deepEqual(await record(p),before,'decorative loading and installation states preserve exact portfolio bytes/revision');
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   const manifest=await p.evaluate(async()=>await(await fetch('./manifest.webmanifest')).json());
-  assert.equal(manifest.name,'FolioLab');assert.equal(manifest.short_name,'FolioLab');assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');assert.equal(manifest.display,'standalone');assert.equal(manifest.id,undefined);
+  assert.equal(manifest.name,'FolioLab');assert.equal(manifest.short_name,'FolioLab');assert.equal(manifest.start_url,'./');assert.equal(manifest.scope,'./');assert.equal(manifest.display,'fullscreen');assert.equal(manifest.id,undefined);
   for(const icon of manifest.icons.filter(i=>i.type==='image/png')){const dimensions=await p.evaluate(async src=>{const i=new Image();i.src=src;await i.decode();return [i.naturalWidth,i.naturalHeight];},icon.src);assert.equal(dimensions.join('x'),icon.sizes);}
   assert.deepEqual(manifest.related_applications,[{platform:'webapp',url:'./manifest.webmanifest'}]);
   const mobile=await fresh({userAgent:'Mozilla/5.0 (Linux; Android 16) Chrome/147.0.0.0 Mobile Safari/537.36'});

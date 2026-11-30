@@ -1858,6 +1858,7 @@
 #positionList .position-entry .holding-r{justify-content:flex-end;text-align:right}
 
 /* Each account owns its evidence and actions; one separator per account. */
+#toggleFullscreen:not([hidden]){display:block;min-height:44px;margin-inline-start:auto}
 #providerSettings .account-entry.account-evidence{display:block;padding:0;margin:0;border:0;border-bottom:1px solid #e7eee7;border-radius:0;background:transparent}
 #providerSettings .account-entry.account-evidence:last-child{border-bottom:0}
 #providerSettings .account-entry.account-evidence>summary{display:flex;align-items:center;min-height:48px;padding:12px 36px 12px 9px;gap:8px}
