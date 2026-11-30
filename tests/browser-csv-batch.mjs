@@ -68,3 +68,10 @@ for(const engine of (process.env.FLH03_ENGINES||'chromium').split(',')){
 }
 
 if(!live&&(process.env.FLH03_ENGINES||'chromium').split(',').includes('chromium'))await import('./browser-booking-quick-import.mjs');
+
+if(!live){
+ process.env.AP02_INTAKE_ONLY='1';
+ process.env.UI_QUALITY_BASE=base;
+ process.env.UI_QUALITY_ENGINES=process.env.FLH03_ENGINES||'chromium';
+ await import('./browser-shared-import.mjs');
+}

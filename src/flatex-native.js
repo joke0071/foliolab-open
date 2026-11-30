@@ -1,5 +1,5 @@
 /** Native source evidence only. No portfolio, persistence, network or booking API. */
-import {readCSVRecords} from './csv-records.js';
+import {csvHeaderKey,indexCSVHeader,readCSVRecords} from './csv-records.js';
 import {units,exact} from './decimal.js';
 
 const schema=(headers,keys)=>Object.freeze(headers.map((header,index)=>Object.freeze({header,key:keys[index],index})));
@@ -41,6 +41,28 @@ export function nativeFlatexColumns(document){
  return FLATEX_NATIVE_COLUMNS[document?.type]??null;
 }
 const matchesHeaders=(columns,headers)=>columns.length===headers.length&&columns.every((c,i)=>c.header===headers[i]);
+const dialects=[
+ {type:'depot',columns:FLATEX_NATIVE_COLUMNS.depot,anchors:['Nummer','Depot']},
+ {type:'account',columns:FLATEX_NATIVE_COLUMNS.account,anchors:['BIC / BLZ','Auftraggeberkonto','Konto']},
+ {type:'depot',dialect:'depot13',columns:FLATEX_DEPOT13_COLUMNS,anchors:['Betrag','Devisenkurs']},
+ {type:'account',dialect:'account8',columns:FLATEX_ACCOUNT8_COLUMNS,anchors:['Empfänger','Zahlungspfl.']}
+];
+export function flatexCSVHeaders(cells){
+ const {indexes,duplicates}=indexCSVHeader(cells),hasBlank=cells.some(cell=>!csvHeaderKey(cell));
+ const headers=dialects.flatMap(profile=>{
+  const {columns,anchors}=profile;
+  const named=columns.filter(c=>c.header).map(c=>csvHeaderKey(c.header));
+  const hits=named.filter(key=>indexes.has(key)).length;
+  const hasAnchor=anchors.some(h=>indexes.has(csvHeaderKey(h)));
+  // The smaller named-only beta exports have their own existing reader.
+  if(hits<4||(!hasBlank&&hits<named.length-1)||(!hasAnchor&&!hasBlank))return [];
+  const positions=columns.map((c,i)=>c.header?indexes.get(csvHeaderKey(c.header)):indexes.get(csvHeaderKey(columns[i-1].header))+1);
+  const duplicate=named.some(key=>duplicates.has(key));
+  const valid=!duplicate&&positions.every((index,i)=>index!==undefined&&index<cells.length&&(columns[i].header||!csvHeaderKey(cells[index])));
+  return [{...profile,positions,valid,duplicate,hits,coverage:hits/named.length}];
+ });
+ return headers.sort((a,b)=>Number(b.valid)-Number(a.valid)||b.coverage-a.coverage||b.hits-a.hits);
+}
 const unknown=v=>v==null||v===''||v==='-';
 // https://encoding.spec.whatwg.org/index-windows-1252.txt
 // Explicit C1 mapping avoids observed runtime variation (0x80 -> U+0080).
@@ -75,20 +97,35 @@ function sourceKind(details){
  if(/(?:^|\W)ORDER\s+Verkauf(?:\W|$)/i.test(details))return 'order-sell';
  return 'unclassified';
 }
-function project(input,encoding){
+function project(input,encoding,header){
  if(typeof input!=='string'||input.includes('\u0000')||input.includes('\ufffd'))throw Error('Flatex: verlustfrei decodierten CSV-Text ohne NUL oder Ersatzzeichen verwenden.');
- const {records}=readCSVRecords(input,{delimiter:';'}),headers=records[0].cells.map(v=>v.trim());
- const dialect=matchesHeaders(FLATEX_DEPOT13_COLUMNS,headers)?'depot13':matchesHeaders(FLATEX_ACCOUNT8_COLUMNS,headers)?'account8':undefined;
- const type=dialect?(dialect==='depot13'?'depot':'account'):Object.keys(FLATEX_NATIVE_COLUMNS).find(k=>{
-  const columns=FLATEX_NATIVE_COLUMNS[k];return columns.length===headers.length&&columns.every((c,i)=>c.header===headers[i]);
- });
- if(!type)throw Error('Flatex: bestätigtes 12-/13-Spalten-Depot- oder 8-/10-Spalten-Kontoschema einschließlich Leerüberschriften erforderlich.');
+ const schemaError='Flatex: bestätigtes 12-/13-Spalten-Depot- oder 8-/10-Spalten-Kontoschema einschließlich Leerüberschriften erforderlich.';
+ let records,headers,profile,headerLine=1;
+ if(header){
+  // Decode the untouched bytes before calculating character offsets.
+  const located=readCSVRecords(input,{delimiter:header.delimiter,maxRecords:21,scan:true}).records.find(r=>r.line===header.line);
+  if(!located)throw Error(schemaError);
+  records=readCSVRecords(input,{delimiter:header.delimiter,offset:located.offset,startLine:located.line}).records;
+  headers=records[0].cells;
+  const matches=flatexCSVHeaders(headers);
+  profile=matches[0];
+  if(profile?.duplicate)throw Error('Flatex: doppelte Pflichtspalte.');
+  if(!profile?.valid)throw Error(schemaError);
+  if(matches.filter(candidate=>candidate.valid).length>1)throw Error('Flatex: Depot- und Kontoformat sind mehrdeutig.');
+  headerLine=located.line;
+ }else{
+  ({records}=readCSVRecords(input,{delimiter:';'}));
+  headers=records[0].cells.map(v=>v.trim());
+  profile=dialects.find(p=>matchesHeaders(p.columns,headers));
+  if(!profile)throw Error(schemaError);
+  profile={...profile,positions:profile.columns.map(c=>c.index)};
+ }
  if(records.length<2)throw Error('Flatex: mindestens eine Datenzeile erforderlich.');
- const columns=dialect==='depot13'?FLATEX_DEPOT13_COLUMNS:dialect==='account8'?FLATEX_ACCOUNT8_COLUMNS:FLATEX_NATIVE_COLUMNS[type];
+ const {columns,type,dialect,positions}=profile;
  const rows=records.slice(1).map(record=>{
-  const fields=record.cells.map(v=>v.trim());
-  if(fields.length!==columns.length)throw Error('Flatex: abweichende Spaltenanzahl im Originalformat.');
-  if(columns.every((c,i)=>c.header===fields[i]))throw Error('Flatex: wiederholter Header im Originalformat.');
+  if(record.cells.length!==headers.length)throw Object.assign(Error('Flatex: abweichende Spaltenanzahl im Originalformat.'),{line:record.line});
+  if(headers.every((h,i)=>csvHeaderKey(h)===csvHeaderKey(record.cells[i])))throw Object.assign(Error('Flatex: wiederholter Header im Originalformat.'),{line:record.line});
+  const fields=positions.map(index=>record.cells[index].trim());
   const values=Object.fromEntries(columns.map((c,i)=>[c.key,fields[i]])),numbers={},dates={},issues=[];
   for(const [key,v]of Object.entries(values))if(v.length>300||/[\u0000-\u001f\u007f-\u009f]/.test(v))issues.push(key+': ungewöhnliches oder langes Quellfeld.');
   for(const key of ['bookingDate','valueDate']){
@@ -99,7 +136,10 @@ function project(input,encoding){
    if(unknown(values[key]))issues.push(key+': Quellzahl unbekannt, nicht als 0 ergänzt.');
    else try{numbers[key]=sourceNumber(values[key]);}catch{issues.push(key+': deutsche Quellzahl nicht exakt lesbar.');}
   }
-  for(const key of dialect==='depot13'?['unit','priceCurrency','amountCurrency']:type==='depot'?['unit','priceCurrency']:['amountCurrency'])if(unknown(values[key]))issues.push(key+': Einheit/Währung unbekannt; keine Annahme.');
+  for(const key of dialect==='depot13'?['unit','priceCurrency','amountCurrency']:type==='depot'?['unit','priceCurrency']:['amountCurrency']){
+   if(unknown(values[key]))issues.push(key+': Einheit/Währung unbekannt; keine Annahme.');
+   else if(header&&!(key==='unit'?/^(?:Stk\.?|Stück|%|[A-Z]{3})$/i:/^(?:[A-Z]{3}|%)$/).test(values[key]))issues.push(key+': Einheit/Währung ungeklärt.');
+  }
   if(dialect)issues.push(type==='depot'?FLATEX_MISSING_SCOPE:FLATEX_MISSING_SCOPE.replace('Depotkennung','Kontokennung'));
   const kind=sourceKind(values.details);
   if(kind==='unclassified')issues.push('Quellereignis ungeklärt; keine Buchungsannahme.');
@@ -112,18 +152,18 @@ function project(input,encoding){
  const refs=new Map();
  for(const r of rows)if(!unknown(r.values.transactionReference)){const ref=r.values.transactionReference,list=refs.get(ref)||[];list.push(r);refs.set(ref,list);}
  for(const list of refs.values())if(list.length>1){const same=new Set(list.map(r=>JSON.stringify(r.fields))).size===1;for(const r of list)r.issues.push(same?'Identische Bankreferenz-Zeilen; alle Zeilen bleiben erhalten.':'Widersprüchliche Bankreferenz-Zeilen; keine automatische Auflösung.');}
- return Object.freeze({kind:'flatex-native-document-preview',version:1,type,...(dialect?{dialect}:{}),encoding,columns,rows:Object.freeze(rows.map(r=>Object.freeze({...r,issues:Object.freeze(r.issues)}))),ready:false,writeEnabled:false,
+ return Object.freeze({kind:'flatex-native-document-preview',version:1,type,...(dialect?{dialect}:{}),encoding,columns,...(header?{headerLine,sourceHeaders:headers,sourceRows:records.slice(1)}:{}),rows:Object.freeze(rows.map(r=>Object.freeze({...r,issues:Object.freeze(r.issues)}))),ready:false,writeEnabled:false,
   reason:'Nur lokale Originalformatprüfung. Keine Buchungen, Gegenbeine, Gebühren, Steuern, Bestände oder externen Kapitalflüsse werden daraus erzeugt.'});
 }
 export function parseFlatexNativeCSV(input){
  if(typeof input!=='string'||new TextEncoder().encode(input).length>2_000_000)throw Error('Flatex: maximal 2 MB CSV-Text erlaubt.');
  return project(input,'text');
 }
-export function readFlatexNativeBytes(bytes){
+export function readFlatexNativeBytes(bytes,{header}={}){
  if(!(bytes instanceof Uint8Array)||bytes.length>2_000_000)throw Error('Flatex: maximal 2 MB Originalbytes als Uint8Array erlaubt.');
  if((bytes[0]===255&&bytes[1]===254)||(bytes[0]===254&&bytes[1]===255)||(bytes[0]===0&&bytes[1]===0))throw Error('Flatex: UTF-16/32 ist nicht als bestätigtes Originalencoding freigegeben.');
  let text,encoding='utf-8';
  try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
  catch{text=decodeCP1252(bytes);encoding='windows-1252';}
- return project(text,encoding);
+ return project(text,encoding,header);
 }

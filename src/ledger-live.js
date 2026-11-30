@@ -1,4 +1,5 @@
 /** Ledger native CSV observations only. No booking, balance, history or persistence API. */
+import {projectCSVHeader} from './csv-records.js';
 import {parseCSV} from './csv-import.js';
 import {units,exact} from './decimal.js';
 import {sourceDigest} from './import-identity.js';
@@ -11,8 +12,8 @@ const number=value=>{if(value==='')return null;if(!/^[+-]?\d+(?:\.\d+)?(?:e[+-]?
 const utc=value=>{if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString()!==value.replace(/Z$/,value.includes('.')?'Z':'.000Z'))throw Error('Ungültiger UTC-Zeitpunkt.');return new Date(value).toISOString();};
 /** Recognizable incomplete native files are quarantined too, never routed to generic trade mapping. */
 export function looksLikeLedgerLiveCSV(parsed){return ['Operation Date','Operation Type','Operation Hash','Account xpub','Countervalue at CSV Export'].filter(h=>parsed?.headers?.includes(h)).length>=2;}
-export function parseLedgerLiveCSV(input){
- const parsed=parseCSV(input);
+export function parseLedgerLiveCSV(input,bound){
+ const parsed=bound?projectCSVHeader(bound,LEDGER_LIVE_HEADERS,'Ledger Live'):parseCSV(input);
  if(parsed.headers.length!==LEDGER_LIVE_HEADERS.length||LEDGER_LIVE_HEADERS.some(h=>!parsed.headers.includes(h)))throw Error('Ledger Live: das belegte native 12-Spalten-Format wird benötigt. Fehlende oder zusätzliche Spalten zuerst prüfen.');
  const operations=parsed.rows.map((row,index)=>{
   const issues=[];
@@ -38,7 +39,7 @@ export function parseLedgerLiveCSV(input){
   // A stable documentary observation, NOT an on-chain event ID/locator or import consent.
   // Export-time market observations and mutable account names never define identity.
   const observationId=sourceDigest(JSON.stringify([accountRef,currency,timestamp,status,type,txid,amountExact,feeExact]));
-  return {line:index+2,observationId,scopeId,accountRef,accountIdentity,accountName,currency,timestamp,status,type,txid,amountExact,feeExact,counterCurrency,counterAtOperation,counterAtExport,issues,meaning:Object.hasOwn(types,type)?types[type]:'Wirtschaftliche Bedeutung ungeklärt.'};
+  return {line:parsed.lines?.[index]??index+2,observationId,scopeId,accountRef,accountIdentity,accountName,currency,timestamp,status,type,txid,amountExact,feeExact,counterCurrency,counterAtOperation,counterAtExport,issues,meaning:Object.hasOwn(types,type)?types[type]:'Wirtschaftliche Bedeutung ungeklärt.'};
  });
  const counts=new Map();for(const row of operations)counts.set(row.observationId,(counts.get(row.observationId)||0)+1);
  for(const row of operations)if(counts.get(row.observationId)>1)row.issues.push('Identische Exportzeilen: ohne nativen Ereignis-Locator nicht eindeutig unterscheidbar.');

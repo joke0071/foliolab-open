@@ -69,3 +69,15 @@ test('UH03 observed compact staking dialect preserves raw spelling and absent ta
  for(const type of ['transfer (stake )','transfer( stake)','transfer(STAKE)','transfer(stake)extra','buy'])
   assert.throws(()=>parseBitpandaCSV(bitpandaCSV([{'Transaction Type':type,omitTax:true}])));
 });
+
+test('AP02 binds normalized Bitpanda names and only pads a final Tax Fiat cell',async()=>{
+ const {inspectCSVBytes}=await import('../src/csv-intake.js');
+ const inspect=value=>inspectCSVBytes(new TextEncoder().encode(value));
+ const columns=[...bitpandaHeaders.slice(0,-1).reverse(),bitpandaHeaders.at(-1)];
+ const text=bitpandaCSV([{'Transaction Type':'reward',omitTax:true}],{headers:columns,preamble:['"abweichende Quote','Test','Test','Test','Test']});
+ const result=inspect(text.replace('Fee asset',' FEE\u00a0ASSET '));
+ assert.equal(result.document.preambleRecords,5);
+ assert.equal(result.document.rows[0].values['Tax Fiat'],null);
+ const nonfinal=bitpandaCSV([{'Transaction Type':'reward',omitTax:true}],{headers:[...bitpandaHeaders.slice(0,-2),'Tax Fiat','Spread Currency']});
+ assert.match(inspect(nonfinal).findings[0].message,/17-Feld/);
+});

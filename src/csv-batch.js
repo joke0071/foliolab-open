@@ -5,15 +5,17 @@ import {safeImport} from './model.js';
 
 /** Generic normalized documents only. Provider-specific documents must pass
  * their own format adapter first; identical headers are not provider evidence. */
-export function prepareCSVBatch(files){
+export function prepareCSVBatch(files,{analyzed=false}={}){
  if(!Array.isArray(files)||!files.length||files.length>20)throw Error('Bitte 1 bis 20 CSV-Dateien auswählen.');
  const rows=[],sourceRows=[],sourceIdentities={},reports=[];
  let headers;
  for(const [index,file] of files.entries()){
-  if(typeof file?.text!=='string')throw Error('CSV-Dateiinhalt fehlt.');
-  if(new TextEncoder().encode(file.text).length>2_000_000)throw Error('Je Datei sind höchstens 2 MB erlaubt.');
+  if(!analyzed){
+   if(typeof file?.text!=='string')throw Error('CSV-Dateiinhalt fehlt.');
+   if(new TextEncoder().encode(file.text).length>2_000_000)throw Error('Je Datei sind höchstens 2 MB erlaubt.');
+  }
   const name=String(file.name||'Datei '+(index+1));
-  const parsed=parseCSV(file.text,{sourceName:name});
+  const parsed=analyzed?file.document:parseCSV(file.text,{sourceName:name});
   if(!headers)headers=parsed.headers;
   if(parsed.headers.length!==headers.length||headers.some(h=>!parsed.headers.includes(h)))
    throw Error('Allgemeine CSV-Dateien benötigen dieselben Spalten. Unterschiedliche Formate bitte getrennt importieren.');
@@ -24,7 +26,7 @@ export function prepareCSVBatch(files){
   for(const [i,row] of parsed.rows.entries()){
    const line=rows.length+2;
    sourceIdentities[line]={sourceId:'generic-csv',externalId:undefined,fileId:digest+':'+(i+2)};
-   sourceRows.push({file:name,line:i+2});rows.push(row);
+   sourceRows.push({file:name,line:parsed.lines?.[i]??i+2});rows.push(row);
   }
   reports.push({name,rows:parsed.rows.length});
  }

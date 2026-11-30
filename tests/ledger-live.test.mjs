@@ -37,3 +37,13 @@ test('Imported control characters are blocked, while hostile labels remain inert
  const d=parseLedgerLiveCSV(ledgerCSV([{'Account Name':'=IMPORTXML("https://invalid.test")'}]));
  assert.match(ledgerLiveMarkup(model(),previewLedgerLive(model(),d)).mapping,/=IMPORTXML\(&quot;/);
 });
+
+test('AP02 keeps the Ledger Live provenance of a moved header and source amount',async()=>{
+ const {inspectCSVBytes}=await import('../src/csv-intake.js');
+ const csv='Preamble\n'+ledgerCSV([{'Operation Amount':'0.0001','Operation Hash':'00009'}]);
+ const source=inspectCSVBytes(new TextEncoder().encode(csv));
+ assert.equal(source.kind,'ledger');
+ assert.equal(source.document.operations[0].line,3);
+ assert.equal(source.document.operations[0].txid,'00009');
+ assert.equal(source.document.operations[0].amountExact,'0.0001');
+});

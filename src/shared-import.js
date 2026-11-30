@@ -1,11 +1,7 @@
 /** One ephemeral composition of existing provider planners. No storage or network. */
-import {parseCSV,importCSV} from './csv-import.js';
-import {readCSVRecords} from './csv-records.js';
-import {looksLikeBitpandaCSV,parseBitpandaCSV} from './bitpanda-preview.js';
-import {looksLikeKrakenLedgerCSV,parseKrakenLedgerCSV} from './kraken-ledger.js';
-import {looksLikeLedgerLiveCSV,parseLedgerLiveCSV} from './ledger-live.js';
-import {readFlatexNativeBytes} from './flatex-native.js';
-import {readUnifiedBitcoinFiles,previewUnifiedBitcoin,confirmUnifiedBitcoin} from './unified-bitcoin.js';
+import {importCSV} from './csv-import.js';
+import {CSV_MAX_BYTES,CSV_MAX_FILES,CSV_MAX_ROWS,inspectCSVBytes} from './csv-intake.js';
+import {combineUnifiedBitcoinDocuments,previewUnifiedBitcoin,confirmUnifiedBitcoin} from './unified-bitcoin.js';
 import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
 import {previewBitpandaImport,confirmBitpandaImport} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups} from './flatex-net-settlement.js';
@@ -15,32 +11,81 @@ import {backup,safeImport} from './model.js';
 import {ledgerQuantityAudit} from './transactions.js';
 import {units,exact} from './decimal.js';
 const digest=v=>sourceDigest(JSON.stringify(v));
+function validateSelection(files,size){
+ if(!Array.isArray(files)||!files.length||files.length>CSV_MAX_FILES)throw Error('Bitte 1 bis 20 CSV-Dateien auswählen.');
+ if(files.some(file=>size(file)>CSV_MAX_BYTES))throw Error('Je Datei sind höchstens 2 MB erlaubt.');
+}
 export function readSharedImportFiles(files){
- if(!Array.isArray(files)||!files.length||files.length>20)throw Error('Bitte 1 bis 20 Originaldateien auswählen.');
- const result={bitcoin:{receipts:[],operations:[]},kraken:[],bitpanda:[],flatex:[],files:[]},bitcoin=[];let total=0;
- for(const file of files){
-  const bytes=file.bytes??new TextEncoder().encode(file.text);
-  if(bytes.length>2_000_000)throw Error('Je Datei sind höchstens 2 MB erlaubt.');
-  const text=new TextDecoder().decode(bytes);let kind,rows,document;
-  try{document=readFlatexNativeBytes(bytes);}catch{}
-  if(document){kind='flatex';rows=document.rows.length;result.flatex.push({name:file.name,document});}
-  else if(looksLikeBitpandaCSV(readCSVRecords(text,{delimiter:',',maxRecords:5021}))){kind='bitpanda';rows=parseBitpandaCSV(text).rows.length;result.bitpanda.push(text);}
-  else{
-   const parsed=parseCSV(text);rows=parsed.rows.length;
-   if(looksLikeKrakenLedgerCSV(parsed)){kind='kraken';parseKrakenLedgerCSV(text);result.kraken.push(text);}
-   else if(looksLikeLedgerLiveCSV(parsed)){kind='ledger';parseLedgerLiveCSV(text);bitcoin.push(text);}
-   else if(parsed.headers.includes('Bitcoin Transaction ID')){kind='bittr';bitcoin.push(text);}
-   else throw Error('Nicht unterstützte Originaldatei: '+String(file.name||'CSV')+'. Keine Datei wurde übernommen.');
-  }
-  total+=rows;if(total>5000)throw Error('Maximal 5.000 Quellzeilen im gemeinsamen Import.');
-  result.files.push({name:String(file.name||'CSV'),kind,rows});
+ validateSelection(files,file=>file.bytes?.byteLength??file.text?.length??0);
+ const documents=files.map(file=>inspectCSVBytes(file.bytes??new TextEncoder().encode(file.text),
+  {name:String(file.name||'CSV'),category:file.category}));
+ const rejected=documents.find(file=>file.failed||file.kind==='unknown');
+ if(rejected)throw Error(rejected.name+': '+(rejected.findings[0]?.message??'Nicht unterstütztes CSV-Format.'));
+ return {...sharedImportSources(documents),documents};
+}
+
+/** The existing confirmed writer uses its own limits and supports native providers. */
+export function canReviewSharedImport(documents){
+ return documents.length>0&&documents.every(file=>!file.failed&&['flatex','bitpanda','kraken','bittr','ledger'].includes(file.kind))&&
+  documents.reduce((n,file)=>n+file.rows,0)<=CSV_MAX_ROWS;
+}
+export function sharedImportSources(documents){
+ const byKind=kind=>documents.filter(file=>!file.failed&&file.kind===kind);
+ const bitcoin=byKind('bittr').concat(byKind('ledger'));
+ return {
+  files:documents.map(({name,kind,rows})=>({name,kind,rows})),
+  flatex:byKind('flatex').map(({name,document})=>({name,document})),
+  kraken:byKind('kraken').map(file=>file.document),
+  bitpanda:byKind('bitpanda').map(file=>file.document),
+  bitcoin:canReviewSharedImport(documents)?combineUnifiedBitcoinDocuments(bitcoin.map(file=>file.document)):{receipts:[],operations:[]}
+ };
+}
+
+function freezeDocument(value){
+ if(value&&typeof value==='object'&&!Object.isFrozen(value)){
+  for(const child of Object.values(value))freezeDocument(child);
+  Object.freeze(value);
  }
- if(bitcoin.length)result.bitcoin=readUnifiedBitcoinFiles(bitcoin);
- return result;
+ return value;
+}
+
+/** Both file pickers and drop targets use this disposable, local module worker. */
+export function createCSVAnalysis(onProgress){
+ let active;
+ function cancel(){active?.finish();}
+ function read(files){
+  cancel();
+  validateSelection(files,entry=>entry.file.size);
+  return new Promise((resolve,reject)=>{
+   const worker=new Worker(new URL('./csv-intake-worker.js',import.meta.url),{type:'module'});
+   const documents=[];
+   const finish=(result,error)=>{
+    if(active?.worker!==worker)return;
+    active=null;worker.terminate();
+    if(error)reject(error);else resolve(result);
+   };
+   active={worker,finish};
+   worker.onmessage=({data})=>{
+    if(active?.worker!==worker)return;
+    // The native Flatex evidence validators require their immutable parser result.
+    // Structured clone loses that property.
+    if(data.kind==='flatex'&&data.document)freezeDocument(data.document);
+    documents.push(data);
+    onProgress(documents.length,files.length);
+    if(documents.length===files.length)finish(documents);
+   };
+   worker.onerror=()=>finish(undefined,Error('Lokale CSV-Analyse konnte nicht gestartet oder abgeschlossen werden.'));
+   worker.onmessageerror=()=>finish(undefined,Error('CSV-Analyse konnte das Ergebnis nicht übermitteln.'));
+   onProgress(0,files.length);
+   worker.postMessage(files);
+  });
+ }
+ return {read,cancel};
 }
 export function sharedSourceKey(sources){return digest(sources);}
 /** Re-run every provider against the preceding draft. Individual reviews never save. */
 export function previewSharedImport(model,sources,choices,{at=new Date().toISOString()}={}){
+ if(!canReviewSharedImport(sources.files))throw Error('Diese Auswahl steht zur Formatanalyse bereit. Der bestehende Buchungsabgleich benötigt unterstützte Originalformate innerhalb seines Prüfumfangs.');
  const baseline=JSON.stringify(model),sourceKey=sharedSourceKey(sources),choiceKey=digest(choices),reports=[];
  let draft=structuredClone(model);
  const bitcoin=sources.files.some(f=>['bittr','ledger'].includes(f.kind));

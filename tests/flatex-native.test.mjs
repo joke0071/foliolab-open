@@ -59,3 +59,15 @@ test('bounded rows/size, multiline source provenance, immutable output and hosti
  assert.throws(()=>{d.rows[0].values.nominal='0';},TypeError);
  assert.equal(parseFlatexNativeCSV(csv('account',Array.from({length:5000},(_,i)=>({5:'SYN-'+i})))).rows.length,5000);assert.throws(()=>parseFlatexNativeCSV(csv('account',Array.from({length:5001},()=>({})))));assert.throws(()=>parseFlatexNativeCSV('é'.repeat(1_000_001)));
 });
+
+test('AP02 native byte reader binds only an unnamed unit directly after its own value',()=>{
+ const headers=['Depot','Nummer','Buchtag','Valuta','ISIN','Bezeichnung','Kurs','','Buchungsinformationen','Nominal','','TA-Nr.','Zusatz'];
+ const cells=['000-DEPOT','0008','02.01.1999','03.01.1999','IE00SYNTH001','Synthetisch','2,50','CHF','ORDER Kauf IE00SYNTH001 0002','3','Stk.','0012','unverändert'];
+ const text=['Vorspann',headers.join(';'),cells.join(';')].join('\n');
+ const result=readFlatexNativeBytes(new TextEncoder().encode(text),{header:{line:2,delimiter:';'}});
+ assert.equal(result.rows[0].values.unit,'Stk.');
+ assert.equal(result.rows[0].values.priceCurrency,'CHF');
+ assert.equal(result.rows[0].values.transactionReference,'0012');
+ assert.equal(result.sourceRows[0].cells.at(-1),'unverändert');
+ assert.throws(()=>readFlatexNativeBytes(new TextEncoder().encode(text.replace('Kurs;;','Kurs;Zusatzwährung;')),{header:{line:2,delimiter:';'}}),/Leerüberschriften/);
+});

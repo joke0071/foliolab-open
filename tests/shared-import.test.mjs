@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,economic} from './shared-import-fixture.mjs';
 import {readSharedImportFiles,previewSharedImport,confirmSharedImport} from '../src/shared-import.js';
+import {inspectCSVBytes} from "../src/csv-intake.js";
+import {ap02SmallFiles,ap02LargeFiles,ap02Defects} from "./ap02-intake-fixture.mjs";
+import {krakenCSV} from "./kraken-ledger-fixture.mjs";
+import {ledgerCSV} from "./ledger-live-fixture.mjs";
 import {backup,safeImport} from '../src/model.js';
 import {csvUndoReceipt,undoCSV} from '../src/csv-batch.js';
 const expected={wallet:'0.0248',p0:'100',p1:'3',p2:'0.00000083',bp0:'3.1',bp1:'99',etf:'2',cash:'78.25'};
@@ -34,4 +38,57 @@ test('unsupported, oversized, and mixed malformed files never silently drop a so
  const f=fixture();assert.throws(()=>readSharedImportFiles([...f.files,{name:'unknown.csv',text:'a,b\n1,2'}]),/Nicht unterstützt/);
  assert.throws(()=>readSharedImportFiles(Array(21).fill(f.files[0])),/20/);
  assert.throws(()=>readSharedImportFiles([{name:'large.csv',text:'x'.repeat(2000001)}]),/2 MB/);
+});
+
+test('AP02 reads every original profile as bytes and retains source fields and physical lines',()=>{
+ const files=ap02SmallFiles();
+ const expected=files.map(({name,kind,rows})=>({name,kind,rows}));
+ const forward=readSharedImportFiles(files),reverse=readSharedImportFiles([...files].reverse());
+ assert.deepEqual(forward.files,expected);
+ assert.deepEqual(forward.documents,[...reverse.documents].reverse());
+ const [depot,konto,panda,,,,generic,native,report]=forward.documents;
+ assert.equal(depot.document.encoding,'windows-1252');assert.equal(depot.document.type,'depot');
+ assert.equal(depot.document.rows[0].values.transactionReference,'0003');
+ assert.equal(depot.document.rows[0].values.depot,'000-SYN');
+ assert.equal(depot.document.rows[0].values.description,'Synthetischer Ölpreis €\r\nzweite Zeile');
+ assert.equal(depot.document.rows[0].values.unit,'Stk.');
+ assert.equal(depot.document.rows[0].values.priceCurrency,'');
+ assert.equal(depot.sourceRows[0].cells.at(-1),'Originalwert');
+ assert.equal(konto.document.type,'account');assert.equal(konto.document.rows[0].values.amountCurrency,'');
+ assert.match(konto.findings[0].message,/Währung unbekannt/);
+ assert.equal(panda.document.preambleRecords,5);assert.equal(panda.headerLine,7);
+ assert.deepEqual(panda.document.rows.map(r=>r.line),[8,9,10,11]);
+ assert.equal(panda.document.rows[0].values['Transaction ID'],'00021');
+ assert.deepEqual(panda.document.rows.map(r=>r.numbers['Tax Fiat']),['0',null,null,null]);
+ assert.equal(generic.document.rows[0].Notiz,'Größe, Zeile\n"zwei"');
+ assert.deepEqual(generic.document.lines,[3]);assert.equal(generic.document.rows[0].ID,'0005');
+ assert.equal(native.document.rows[0].id,'0006');assert.equal(report.kind,'flatex-report');
+});
+
+test('AP02 handles 10,000 data rows including 6,000 from one provider and keeps file limits',()=>{
+ const files=ap02LargeFiles(),analysis=readSharedImportFiles(files);
+ assert.deepEqual(analysis.files.map(f=>f.rows),[3000,3000,2500,1500]);
+ assert.equal(analysis.documents[1].sourceRows.at(-1).line,3001);
+ assert.equal(analysis.documents[2].sourceRows.at(-1).line,2506);
+ assert.deepEqual(readSharedImportFiles([...files].reverse()).files.reverse(),analysis.files);
+ const both=readSharedImportFiles(files.slice(0,2));
+ assert.equal(both.kraken.reduce((sum,doc)=>sum+doc.rows.length,0),6000);
+ const text='Date;Type;Quantity\n'+'1999-01-01;buy;01\n'.repeat(5000);
+ assert.equal(inspectCSVBytes(new TextEncoder().encode(text)).rows,5000);
+ assert.match(inspectCSVBytes(new TextEncoder().encode(text+'1999-01-01;buy;02\n')).findings[0].message,/5.000/);
+});
+
+test('AP02 reports syntax, conflicting required fields, missing currency and ambiguous profiles at their source',()=>{
+ const inspect=text=>inspectCSVBytes(new TextEncoder().encode(text));
+ const [kraken,conflict,currency]=ap02Defects().map(f=>inspectCSVBytes(f.bytes));
+ assert.equal(kraken.kind,'kraken');assert.match(kraken.findings[0].message,/Kraken.*Spalten/);
+ assert.equal(conflict.findings[0].line,2);assert.match(conflict.findings[0].message,/Widersprüchliche Pflichtspalten/);
+ assert.deepEqual(currency.findings,[{line:2,message:'Betragswährung nicht bestimmbar.'}]);
+ const kr=krakenCSV().split('\n'),leg=ledgerCSV().split('\n');
+ assert.match(inspect(kr[0]+','+leg[0]+'\n'+kr[1]+','+leg[1]).findings[0].message,/mehrdeutig/);
+ const quoted=ap02SmallFiles()[2];
+ const duplicate=new TextDecoder().decode(quoted.bytes).replace('Extra,','Fee asset,');
+ assert.match(inspect(duplicate).findings[0].message,/Bitpanda.*doppelte Pflichtspalte/);
+ const bad=inspect(kr[0]+'\n"nicht geschlossen');
+ assert.equal(bad.kind,'kraken');assert.equal(bad.findings[0].line,2);assert.match(bad.findings[0].message,/Anführungszeichen/);
 });

@@ -3496,3 +3496,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 
 @media(min-width:721px) and (max-width:1140px){.workspace{--content-gutter:26px;--content-top:32px}}
+
+#csvAnalysisStatus:empty,#csvCancelAnalysis[hidden],[data-shared="cancel-analysis"][hidden]{display:none}
+#csvCancelAnalysis,[data-shared="cancel-analysis"]{min-height:44px}
+#csvAnalysisResults,[data-shared="sources"]{overflow-wrap:anywhere}

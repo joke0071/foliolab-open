@@ -25,6 +25,9 @@ export function createUnifiedBitcoinUI({host,getModel,getContext,commit,isBusy=(
   catch(e){status('Nicht gespeichert: '+e.message);}
   finally{working=false;onBusy(false);for(const e of host.querySelectorAll('button,input'))e.disabled=false;enabled();}
  }
+ function useDocuments(parsed){
+  input=parsed;el('funding').checked=false;el('scope').checked=false;render();status('Dateien erkannt und lokal geprüft. Noch nichts gespeichert. '+parsed.duplicateReceipts+' identische Kaufbelege ausgelassen.');
+ }
  async function load(files){
   const selected=++generation,before=JSON.stringify(getModel());
   status('Importdateien werden lokal geprüft …');setLoading(el('status'),true);
@@ -33,12 +36,12 @@ export function createUnifiedBitcoinUI({host,getModel,getContext,commit,isBusy=(
    const parsed=readUnifiedBitcoinFiles(await Promise.all(files.map(f=>f.text())));
    if(selected!==generation)return;
    if(before!==JSON.stringify(getModel()))throw Error('Datenstand geändert. Dateien erneut auswählen.');
-   input=parsed;el('funding').checked=false;el('scope').checked=false;render();status('Dateien erkannt und lokal geprüft. Noch nichts gespeichert. '+parsed.duplicateReceipts+' identische Kaufbelege ausgelassen.');
+   useDocuments(parsed);
   }catch(e){input={receipts:[],operations:[]};plan=null;el('preview').textContent='';enabled();status('Keine Übernahme: '+e.message);}finally{if(selected===generation)setLoading(el('status'),false);}
  }
  el('files').onchange=async()=>{if(working||isBusy())return;await load([...el('files').files]);el('files').value='';};
  el('funding').onchange=enabled;el('scope').onchange=enabled;
  el('accept').onclick=()=>{const shown=plan;apply(()=>confirmUnifiedBitcoin(getModel(),input,shown.positionId,{baseline:shown.baseline,confirmed:true,externalFunding:el('funding').checked,bitcoinOnly:el('scope').checked}),'Käufe und zusätzliche Belege atomar gespeichert. BTC-Bestand unverändert.');};
  el('discard').onclick=()=>{++generation;input={receipts:[],operations:[]};el('funding').checked=false;el('scope').checked=false;render();status('Vorschau verworfen.');};
- return {syncBusy:enabled,refresh(){++generation;input={receipts:[],operations:[]};el('funding').checked=false;el('scope').checked=false;render();status('');},async loadFiles(files){host.querySelector('details').open=true;await load(files);}};
+ return {syncBusy:enabled,refresh(){++generation;input={receipts:[],operations:[]};el('funding').checked=false;el('scope').checked=false;render();status('');},loadDocuments(documents){++generation;setLoading(el('status'),false);host.querySelector('details').open=true;useDocuments(documents);}};
 }
