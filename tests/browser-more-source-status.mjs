@@ -8,7 +8,7 @@ const destinations=[
  ['blockchainSettings','Blockchain-Verbindungen','[name=etherscanKey]'],
  ['refreshPreference','Aktualisierungsintervall','#autoRefresh']
 ];
-const widths=[320,390,430,1024,1440];
+const widths=[320,360,390,430,1024,1440];
 const searchEndpoint='https://suche.example.invalid';
 const quoteEndpoint='https://kurse.example.invalid';
 const workerToken='FoliolabSyntheticToken_0000';
@@ -20,7 +20,7 @@ const secrets=[searchEndpoint,quoteEndpoint,workerToken,chainKey,rpc,alphaKey,ma
 for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const browser=await ({chromium,firefox,webkit})[engine].launch();
  try{
-  const context=await browser.newContext({reducedMotion:'reduce',serviceWorkers:'block',hasTouch:true});
+  const context=await browser.newContext({viewport:{width:390,height:850},reducedMotion:'reduce',serviceWorkers:'block',hasTouch:true});
   await context.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
   const page=await context.newPage();
   const ready=()=>page.waitForFunction(()=>document.getElementById('portfolioStorageState').textContent.includes('IndexedDB aktiv'));
@@ -55,14 +55,21 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const noFocusRing=async()=>assert.equal(await page.locator('#sectionNav a:focus-visible,#pageTitle:focus-visible').count(),0);
   const assertGeometry=async width=>{
    const geometry=await badges.evaluateAll(links=>links.map(link=>{
-    const box=link.getBoundingClientRect(),label=link.querySelector('span'),css=getComputedStyle(link);
+    const box=link.getBoundingClientRect(),label=link.querySelector('span[id]'),css=getComputedStyle(link);
+    const text=label.getBoundingClientRect(),icon=link.querySelector('svg');
+    const symbol=icon.getBoundingClientRect(),stroke=getComputedStyle(icon);
     return {left:box.left,right:box.right,top:box.top,width:box.width,height:box.height,
-     fits:label.getBoundingClientRect().width<=box.width&&label.getClientRects().length===1,
+     fits:text.left>=box.left-.5&&text.right<=box.right+.5&&label.getClientRects().length===1&&
+      (!symbol.width||(symbol.left>=box.left-.5&&symbol.right<=text.left)),
+     symbol:[symbol.width,symbol.height],icon:icon.parentElement.dataset.summaryIcon,
+     monochrome:stroke.stroke===css.color&&parseFloat(stroke.strokeWidth)===1.6,
      color:css.color,weight:css.fontWeight,state:link.dataset.state,
      plain:css.backgroundImage==='none'&&css.backgroundColor==='rgba(0, 0, 0, 0)'&&css.textDecorationLine==='none'};
    }));
-   assert.ok(geometry.every((r,i)=>r.width>=44&&r.height>=24&&r.left>=0&&r.right<=width&&r.fits&&r.plain&&r.weight==='500'&&
+   assert.ok(geometry.every((r,i)=>r.width>=44&&r.height>=24&&r.left>=0&&r.right<=width+.5&&r.fits&&r.plain&&r.monochrome&&r.weight==='500'&&
     Math.abs(r.top-geometry[0].top)<1&&(!i||r.left>=geometry[i-1].right-.5)),JSON.stringify({width,geometry}));
+   assert.deepEqual(geometry.map(r=>r.icon),['history','plug','network','refresh']);
+   assert.deepEqual(geometry.map(r=>r.symbol),width<=350?[[0,0],[0,0],[0,0],[13,13]]:[[13,13],[13,13],[13,13],[13,13]]);
    assert.ok(geometry.every(r=>Math.abs(r.width-geometry[0].width)<.5),'source targets share the row evenly');
    const heading=await page.locator('.system-heading').evaluate(el=>[...el.children].filter(node=>!node.hidden).map(node=>{
     const range=document.createRange();range.selectNodeContents(node);
@@ -73,32 +80,52 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.ok(heading.every((r,i)=>r.left>=0&&r.right<=width&&r.bottom<=strip.y+.5&&r.fits&&
     Math.abs(r.top+r.height/2-heading[0].top-heading[0].height/2)<1&&
     (!i||r.height>=44&&r.width>=44&&r.left>=heading[i-1].right-.5)),JSON.stringify({width,heading,strip}));
+   const pill=page.locator('#installButtonMobile:visible');
+   if(await pill.count())assert.deepEqual(await pill.evaluate(el=>{
+    const css=getComputedStyle(el),surface=getComputedStyle(el,'::before');
+    return [css.borderRadius,surface.backgroundColor];
+   }),['999px','rgba(255, 255, 255, 0.65)']);
+   assert.deepEqual(await page.locator('#systemBackupStrip').evaluate(el=>{
+    const css=getComputedStyle(el);return [css.borderRadius,css.backgroundColor];
+   }),['14px','rgba(255, 255, 255, 0.55)']);
+   const gradient=(await layout()).gradient;
+   for(const value of ['135deg','rgb(227, 236, 250)','rgb(238, 243, 252)','rgb(248, 250, 253)'])assert.ok(gradient.includes(value));
+   if(width<=720)assert.match(await page.locator('#mobileNav').evaluate(el=>getComputedStyle(el).backgroundImage),/rgb\(248, 250, 253\)/);
    const storage=await stations.evaluateAll(links=>links.map(link=>{
     const box=link.getBoundingClientRect(),badge=link.querySelector('.system-storage-icon'),style=getComputedStyle(badge);
-    const glyphs=[...badge.children].filter(glyph=>glyph.getClientRects().length).map(glyph=>glyph.dataset.summaryIcon);
-    return {...box.toJSON(),glyphs,background:style.backgroundColor,opacity:style.opacity,weight:getComputedStyle(link).fontWeight,
+    const glyphs=[...badge.querySelectorAll('svg')].filter(svg=>svg.getClientRects().length);
+    const {width,height}=badge.getBoundingClientRect();
+    return {...box.toJSON(),glyphs:glyphs.map(svg=>svg.closest('[data-summary-icon]').dataset.summaryIcon),
+     badge:[width,height,style.borderRadius],background:style.backgroundColor,opacity:getComputedStyle(glyphs[0]).opacity,weight:getComputedStyle(link).fontWeight,
      fits:link.scrollWidth<=link.clientWidth+1};
    }));
    assert.ok(storage.every((box,i)=>box.left>=strip.x-.5&&box.right<=strip.x+strip.width+.5&&box.height>=24&&box.width>=44&&box.fits&&
     Math.abs(box.top-storage[0].top)<1&&(!i||box.left>storage[i-1].right)),JSON.stringify({width,storage}));
    const states=await stationStates();
    const expected=states.map((state,i)=>{
-    const glyphs=i===1?[state==='open'?'shield-alert':'shield']:[i===0?'database':'cloud',...(state==='ok'?['check']:[])];
+    const glyphs=i===1?[state==='open'?'shield-alert':'shield']:[i===0?'database':'cloud'];
     const [background,opacity,weight]={
      ok:['rgba(16, 185, 129, 0.16)','1','600'],
      open:['rgba(245, 158, 11, 0.16)','1','600'],
-     idle:['rgba(0, 0, 0, 0)','0.6','400']
+     idle:['rgba(15, 23, 42, 0.05)','0.6','400']
     }[state];
     return {glyphs,background,opacity,weight};
    });
    assert.deepEqual(storage.map(({glyphs,background,opacity,weight})=>({glyphs,background,opacity,weight})),expected);
+   assert.deepEqual(storage.map(item=>item.badge),Array(3).fill([26,26,'8px']));
+   const connectors=await page.locator('.system-storage-connector').evaluateAll(nodes=>nodes.map(node=>({
+    width:node.getBoundingClientRect().width,color:getComputedStyle(node).backgroundColor
+   })));
+   assert.ok(connectors.every(connector=>connector.width>0));
+   assert.deepEqual(connectors.map(connector=>connector.color),[0,1].map(i=>
+    states[i]==='ok'&&states[i+1]==='ok'?'rgba(0, 116, 82, 0.45)':'rgba(80, 101, 126, 0.25)'));
    assert.ok(await page.locator('#headDriveStorage [data-summary-icon=cloud] svg').evaluate(svg=>{
     const {x,y,width,height}=svg.querySelector('path').getBBox();
     const view=svg.viewBox.baseVal;
     return x>view.x+1&&y>view.y+1&&x+width<view.x+view.width-1&&y+height<view.y+view.height-1&&
      getComputedStyle(svg).overflow==='visible'&&getComputedStyle(svg.closest('.system-storage-icon')).overflow==='visible';
    }),'the cloud path and stroke fit inside the SVG');
-   assert.deepEqual(await page.locator('.system-source-status > [aria-hidden=true]').allTextContents(),['·','·','·']);
+   assert.equal(await page.locator('.system-source-status > :not(a)').count(),0);
    assert.equal(await page.locator('.system-source-status i,#systemBackupStrip i').count(),0);
    const [ink,muted]=await page.locator('#systemHeader,#systemAccountCount').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).color));
    assert.ok(geometry.every(item=>item.color===(item.state==='default'?muted:ink)));
