@@ -82,7 +82,7 @@
 .provider-accordion>.provider-row{border-bottom:0}
 .provider-accordion summary{list-style:none;cursor:pointer}
 .provider-accordion summary::-webkit-details-marker{display:none}
-.provider-accordion summary:hover,.provider-accordion[open] summary,.provider-empty-cash-card{background:#f8fbf8}
+.provider-accordion summary:hover,.provider-accordion[open] summary{background:#f8fbf8}
 .provider-accordion .provider-row{gap:12px}
 .provider-total{font-size:14px;font-weight:760;font-variant-numeric:tabular-nums;white-space:nowrap;color:#254734;margin-left:auto}
 .provider-chevron{width:10px;height:10px;border-right:2px solid #819b86;border-bottom:2px solid #819b86;transform:rotate(45deg);margin:0 7px 4px 3px;transition:transform .15s ease;flex-shrink:0}
@@ -2112,10 +2112,12 @@
 .dashboard-providers .provider-empty-account small{color:var(--muted);font-size:inherit}
 .dashboard-providers .provider-holdings{padding-left:0}
 .dashboard-providers :is(.provider-position-accordion>summary,.provider-empty-cash-card){min-height:44px;padding:8px 4px;margin-inline:-4px}
-.dashboard-providers .provider-empty-cash-card{border-radius:8px}
 .dashboard-providers .provider-empty-cash-status{min-width:0;max-width:48%;text-align:right;overflow-wrap:anywhere;font-size:inherit}
 .dashboard-providers .provider-position-detail{padding:8px 0 10px}
-.dashboard-providers .position-detail-grid{gap:8px 10px;padding:10px;border-radius:9px;background:#f4f8f3}
+#providerOverview .position-detail-grid{
+ grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;padding-block-start:10px;
+ background:transparent;border-block-start:1px solid color-mix(in srgb,var(--ink) 12%,transparent)
+}
 .dashboard-providers .position-share{margin-top:8px}
 .dashboard-providers .position-share-track{height:4px}
 .dashboard-providers .position-detail-note,.dashboard-providers .position-detail-source{font-size:11px;line-height:1.45;margin-top:8px}
@@ -2472,34 +2474,40 @@ dialog .icon-close {
 #positionList .selection-mark>input:not(:checked)+.selection-glyph::after {border-color:var(--muted)}
 .dashboard-providers .account-allocation svg {color:var(--asset-ink)}
 .dashboard-providers .account-allocation {color:var(--muted)}
-.dashboard-providers [data-asset-kind] .chart-plot {--chart-series:var(--asset-ink);--chart-area:var(--asset-tint)}
-.dashboard-providers .provider-position-accordion[open]>summary {background:var(--asset-tint)}
+#providerOverview .provider-position-detail .chart-plot {--chart-series:var(--asset-ink);--chart-area:var(--asset)}
+#providerOverview .provider-position-detail .series-area {opacity:.07;mask-image:linear-gradient(#000,transparent)}
 .dashboard-providers :is(.provider-holding-name,.provider-holding-right strong,.position-detail-grid strong) {color:var(--ink)}
-.dashboard-providers :is(.provider-position-detail,.position-booking-history>summary) {background:var(--canvas)}
-.dashboard-providers .position-detail-grid {background:var(--surface)}
-#providerOverview .provider-holdings {
- --account-card-color:var(--asset);
- --account-card-ink:var(--asset-ink);
-}
+#providerOverview .provider-holdings {--account-card-color:var(--asset)}
 #providerOverview .provider-holdings>.provider-position-accordion {
  margin-inline:-4px;
  border-radius:8px;
+}
+#providerOverview .provider-holdings>.provider-position-accordion:not([open]) {
  background:color-mix(in srgb,var(--account-card-color) 9%,var(--surface));
 }
+#providerOverview .provider-position-accordion[open] {
+ background:color-mix(in srgb,var(--asset) 2.5%,var(--canvas));
+}
+#providerOverview .simple-cash-account[open] {border-radius:8px}
 #providerOverview .provider-holdings>.provider-position-accordion>summary {
  margin-inline:0;
  padding-inline:8px;
- background:transparent;
 }
-#providerOverview .provider-holdings>.provider-position-accordion>summary:hover {
+#providerOverview .provider-holdings>.provider-position-accordion:not([open])>summary:hover {
  background:color-mix(in srgb,var(--account-card-color) 13%,var(--surface));
 }
-#providerOverview .provider-holdings .provider-position-detail {
- padding-inline:8px;
+#providerOverview :is(.provider-position-accordion>summary,.provider-position-detail,.position-booking-history>summary) {
  background:transparent;
 }
+#providerOverview .provider-position-detail {padding-inline:8px}
 #providerOverview .provider-holdings .position-history-label {color:var(--muted)}
-#providerOverview .provider-holdings .account-allocation svg {color:var(--account-card-ink)}
+#dashboardPage #providerOverview .position-period {
+ --tonal:color-mix(in srgb,var(--asset) 12%,var(--canvas));--on-tonal:var(--asset-ink);
+ background:transparent;
+}
+#dashboardPage #providerOverview .position-period-more:not(:has(button[aria-pressed=true]))>summary {
+ background:transparent;color:var(--muted)
+}
 .page :is(.holding-expand,.position-booking-history)>summary {color:var(--primary)}
 #dashboardPage .dashboard-providers .provider-position-chevron {border-color:var(--muted)}
 #dashboardPage .alloc-legend-row {border-radius:12px}
