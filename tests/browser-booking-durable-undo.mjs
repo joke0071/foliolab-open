@@ -145,6 +145,11 @@ export async function checkDurableBookingUndo(origin,executablePath){
    assert.deepEqual(restored.settings,before.settings);
    assert.equal(restored.revision,changed.revision+1);
    if(action==='edit')assert.deepEqual(dayValues(JSON.parse(restored.raw)),['100','103','105']);
+   if(action==='import'&&mode==='reload'){
+    await page.locator('#undoBookingAction').evaluate(button=>button.click());
+    await page.locator('#toast').getByText('Diese Rücknahme ist abgelaufen oder bereits verbraucht.').waitFor();
+    assert.deepEqual(await read(page),restored,'An Undo action without an active operation never writes');
+   }
    console.log('BOOKING UNDO '+action+' '+(mode==='reload'?'online reload':'offline via service worker after '+mode)+' PASS');
   }finally{
    await context?.close();

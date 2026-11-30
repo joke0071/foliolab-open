@@ -196,11 +196,16 @@ function currentBookingUndo(){
 }
 async function undoBookingAction(id,event){
  if(saving||directBookingPending||event?.detail&&(event.detail>1||performance.now()<bookingUndoClickAfter))return;
+ if(!id||currentBookingUndo()?.id!==id){
+  renderBookingUndo();
+  notify('Diese Rücknahme ist abgelaufen oder bereits verbraucht.',true);
+  return;
+ }
  try{
   assertBookingWritable();
   let committed;
   if(portfolioStore.isIndexedDB)committed=await save(undefined,{resetFilter:false,undoBookingId:id});
-  else if(currentBookingUndo()?.id===id){
+  else{
    const draft=structuredClone(model);
    undoCSV(draft,legacyBookingUndo.receipt);
    committed=await save(draft,{resetFilter:false});
@@ -2790,20 +2795,25 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
    $('csvAnalysisStatus').textContent=recognized+' von '+inputs.length+' Dateien erkannt · '+total+' Quellzeilen.';
    const group=k=>k==='unknown'?'generic':k==='ledger'&&kinds.has('bittr')?'bittr':k;
    const mixed=new Set(inputs.map(file=>group(file.kind))).size>1;
+   const bitcoinOnly=kinds.has('bittr')&&inputs.every(file=>!file.failed&&['bittr','ledger'].includes(file.kind));
+   const flatexBetaOnly=inputs.every(file=>!file.failed&&file.kind==='flatex-beta');
    $('csvAnalysisResults').innerHTML=csvIntakeMarkup(inputs);
    showCSVIdentityReview($('csvAnalysisResults'),inputs,()=>model,()=>portfolioStore.revision);
-   const bitcoinPackage=kinds.has('bittr')&&inputs.every(file=>!file.failed&&['bittr','ledger'].includes(file.kind));
-   const automatic=source==='auto'&&openPicker&&!bitcoinPackage&&(mixed||inputs.length>1&&inputs.some(file=>file.kind!=='flatex')||
+   const automatic=source==='auto'&&openPicker&&!bitcoinOnly&&!flatexBetaOnly&&(mixed||inputs.length>1&&inputs.some(file=>file.kind!=='flatex')||
     kinds.has('foliolab')||inputs.some(file=>file.failed||file.findings?.some(f=>/Betragswährung/.test(f.message))));
    if(automatic){
     const plan=planBookingFileSelection(model,inputs);
-    bookingCSV=plan.count?plan:null;
+    bookingCSV=plan.count||plan.evidenceUpdates?plan:null;
     importEditor.submitBlocked=!bookingCSV;
     $('csvReview').innerHTML=bookingFileSelectionMarkup(plan.reports);
     $('saveDialog').disabled=!bookingCSV;
     $('saveDialog').textContent=plan.count>1?'Alle '+plan.count+' Buchungen importieren':
-     plan.count===1?'1 Buchung importieren':plan.reports.some(report=>report.blocked)?'Keine Buchung importierbar':'Alles bereits vorhanden';
-    $('csvReviewStatus').textContent=plan.count+' Buchungen zur Übernahme · '+plan.reports.filter(report=>report.blocked).length+' Pakete ausgelassen.';
+     plan.count===1?'1 Buchung importieren':
+     plan.evidenceUpdates?plan.evidenceUpdates+' Beleg'+(plan.evidenceUpdates===1?'':'e')+' ergänzen':
+     plan.reports.some(report=>report.blocked)?'Keine Buchung importierbar':'Alles bereits vorhanden';
+    $('csvReviewStatus').textContent=plan.count+' Buchungen zur Übernahme · '+
+     (plan.evidenceUpdates?plan.evidenceUpdates+' Beleg'+(plan.evidenceUpdates===1?'':'e')+' ergänzen · ':'')+
+     plan.reports.filter(report=>report.blocked).length+' Pakete ausgelassen.';
     return;
    }
    if(inputs.some(file=>file.failed)){

@@ -12,6 +12,31 @@ import {csvUndoReceipt,undoCSV} from '../src/csv-batch.js';
 import {importCSV} from '../src/csv-import.js';
 const expected={wallet:'0.0248',p0:'100',p1:'3',p2:'0.00000083',bp0:'3.1',bp1:'99',etf:'2',cash:'78.25'};
 const perms=a=>a.length?a.flatMap((v,i)=>perms(a.filter((_,j)=>i!==j)).map(p=>[v,...p])):[[]];
+test('picker plan offers a documented Flatex occurrence without another financial event',async()=>{
+ const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
+ const {prepareFlatexNetPreview}=await import('../src/flatex-net-settlement.js');
+ const {bookingFileSelectionMarkup}=await import('../src/shared-import-ui.js');
+ const {model,documents,assignments,options}=flatex();
+ importCSV(model,prepareFlatexNetPreview(model,documents,assignments,options).preview);
+ const before=JSON.stringify(model);
+ const input=(name,text)=>inspectCSVBytes(new TextEncoder().encode(text),{name});
+ const files=[
+  input('Depot-Kopie.csv',nativeFlatexCSV('depot',[{0:'0099',5:'2',9:'10'}])),
+  input('Konto.csv',nativeFlatexCSV('account',[{6:'-21,75'}])),
+ ];
+ const plan=planBookingFileSelection(model,files);
+ assert.equal(plan.count,0);
+ assert.equal(plan.evidenceUpdates,1);
+ assert.match(bookingFileSelectionMarkup(plan.reports),/1 Beleg ergänzen/);
+ assert.equal(JSON.stringify(model),before);
+ assert.equal(plan.draft.bookings.length,1);
+ assert.equal(plan.draft.bookings[0].netSettlement.depot.occurrences.length,2);
+ assert.deepEqual(plan.draft.positions,model.positions);
+ assert.deepEqual(plan.draft.journalEntries,model.journalEntries);
+ const repeat=planBookingFileSelection(plan.draft,files);
+ assert.equal(repeat.evidenceUpdates,0);
+ assert.equal(repeat.draft,plan.draft);
+});
 test('picker plan provisions an exact EUR account and skips unrelated damaged or currency-open files',()=>{
  const document=(name,text)=>inspectCSVBytes(new TextEncoder().encode(text),{name});
  const header='date;type;position;quantity;price;fxRate;id;currency\n';

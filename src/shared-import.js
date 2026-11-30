@@ -773,9 +773,13 @@ function automaticKraken(model,files){
 }
 
 function automaticFlatex(model,files){
+ const outcome=(preview,excluded=[])=>({
+  draft:preview.ready||preview.evidenceUpdates?preview.simulated:model,
+  duplicates:preview.duplicates,evidenceUpdates:preview.evidenceUpdates??0,excluded,
+ });
  const documents=withRetainedFlatexDepot(model,files.map(file=>file.document));
  const known=knownFlatexFollowup(model,documents);
- if(known)return {draft:known.preview.ready?known.preview.simulated:model,duplicates:known.preview.duplicates};
+ if(known)return outcome(known.preview);
  const identities=inspectNativeFlatexSourceIdentities(documents);
  if(identities.rows.some(row=>!row.sourceId))throw Error('Bankseitige Depot- oder Kontokennung fehlt.');
  const identity=draftSharedImportIdentity(model,files),base=structuredClone(model);
@@ -798,7 +802,7 @@ function automaticFlatex(model,files){
  if(custody){
   const preview=prepareNativeFlatexPreview(base,documents,assignments,{mode:'append'});
   if(!preview.eligible)throw Error(preview.reason);
-  return {draft:preview.preview.ready?preview.preview.simulated:model,duplicates:preview.preview.duplicates};
+  return outcome(preview.preview);
  }
  const {pairs,reviewCount}=inspectFlatexNetPairs(documents);
  const usedAccounts=new Set(Object.values(assignments).map(a=>a.accountId));
@@ -812,8 +816,7 @@ function automaticFlatex(model,files){
  }
  const preview=prepareNativeFlatexPreview(base,documents,assignments,options);
  if(!preview.eligible)throw Error(preview.reason);
- return {draft:preview.preview.ready?preview.preview.simulated:model,duplicates:preview.preview.duplicates,
-  excluded:reviewCount?['Weitere Flatex-Belege benötigen einen zusammengehörigen Abgleich.']:[]};
+ return outcome(preview.preview,reviewCount?['Weitere Flatex-Belege benötigen einen zusammengehörigen Abgleich.']:[]);
 }
 
 function automaticPackage(model,kind,files){
@@ -881,7 +884,7 @@ export function planBookingFileSelection(model, documents){
   if(!valid.length)continue;
   try{
    if(blocked.length&&kind!=='generic')throw Error('Die zusammengehörige Gruppe enthält einen nicht lesbaren oder nicht eindeutig bewerteten Beleg.');
-   const {draft:next,duplicates,excluded}=automaticPackage(draft,kind,valid);
+   const {draft:next,duplicates,evidenceUpdates=0,excluded}=automaticPackage(draft,kind,valid);
    const ids=new Set(draft.bookings.map(b=>b.id)),positions=new Set(draft.positions.map(p=>p.id));
    const added=next.bookings.filter(b=>!ids.has(b.id));
    const sourceDays=valid.flatMap(file=>importSourceRows(file).map(row=>row.day)).filter(knownDate);
@@ -890,10 +893,11 @@ export function planBookingFileSelection(model, documents){
    const accounts=next.accounts.filter(a=>accountIds.has(a.id)).map(a=>a.name);
    if(next!==draft)safeImport(JSON.parse(backup(next,{includeHistory:true})));
    reports.push({...report,bookings:added.length,positions:next.positions.filter(p=>!positions.has(p.id)).length,
-    duplicates,accounts,from:days[0],to:days.at(-1),excluded});
+    duplicates,accounts,from:days[0],to:days.at(-1),excluded,...(evidenceUpdates?{evidenceUpdates}:{})});
    draft=next;
   }catch(error){reports.push({...report,blocked:error.message});}
  }
  if(!ledgerQuantityAudit(draft).ok)throw Error('Gemeinsamer Journalabgleich fehlgeschlagen.');
- return {draft, reports, count:reports.reduce((count,r)=>count+(r.bookings??0),0),baseline:JSON.stringify(model)};
+ return {draft,reports,count:reports.reduce((count,r)=>count+(r.bookings??0),0),
+  evidenceUpdates:reports.reduce((count,r)=>count+(r.evidenceUpdates??0),0),baseline:JSON.stringify(model)};
 }

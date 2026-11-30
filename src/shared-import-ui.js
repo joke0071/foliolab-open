@@ -20,7 +20,8 @@ export function bookingFileSelectionMarkup(reports){
   const dates=report.from?(report.to===report.from?report.from:report.from+' bis '+report.to):'Zeitraum offen';
   const content=report.blocked?'Ausgelassen · '+report.blocked:
    dates+' · '+report.bookings+' neue Buchung'+(report.bookings===1?'':'en')+' · '+report.positions+' neue Position'+(report.positions===1?'':'en')+
-   ' · '+report.duplicates+' Duplikat'+(report.duplicates===1?'':'e');
+   ' · '+report.duplicates+' Duplikat'+(report.duplicates===1?'':'e')+
+   (report.evidenceUpdates?' · '+report.evidenceUpdates+' Beleg'+(report.evidenceUpdates===1?'':'e')+' ergänzen':'');
   return '<li><strong>'+esc(title)+'</strong><span>'+esc(report.files.join(', '))+'</span><span>'+esc(content)+'</span>'+
    (report.excluded?.length?'<details><summary>'+report.excluded.length+' Gruppen ausgelassen</summary><ul>'+[...new Set(report.excluded)].map(message=>'<li>'+esc(message)+'</li>').join('')+'</ul></details>':'')+'</li>';
  }).join('')+'</ul>';
