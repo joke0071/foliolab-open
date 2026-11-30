@@ -285,3 +285,26 @@ test('AP04 Flatex grouped executions apply one cash leg, and savings-plan fundin
  assert.deepEqual(events.flatMap(event=>event.legs.filter(leg=>leg.role==='cash').map(leg=>
   [event.terms.flow,leg.amount])).sort(),[['external','21.75'],['internal','-21.75']]);
 });
+
+test('AP04 Flatex statement income and tax change cash without creating shares or external funding',async()=>{
+ const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
+ const {model,assignments}=flatex();
+ const text=nativeFlatexCSV('account',[
+  {4:'Zinsgutschrift',5:'SYN-INT',6:'4,25'},
+  {4:'Kapitalertragsteuer',5:'SYN-TAX',6:'-1,17'},
+ ]);
+ const files=[{name:'synthetic-account.csv',text}],sources=readSharedImportFiles(files);
+ const options={mode:'cash',openingDate:'1999-01-01',openingConfirmed:true};
+ const choices={flatex:{confirmed:true,assignments,options}};
+ const plan=previewSharedImport(model,sources,choices);
+ assert.deepEqual(plan.simulated.positions.map(p=>p.quantityExact),['0','103.08']);
+ assert.deepEqual(plan.events.map(event=>[event.subtype,event.legs[0].amount]).sort(),
+  [['interest','4.25'],['tax','-1.17']]);
+ assert.equal(plan.simulated.externalCashFlows.length,0);
+ assert.equal(model.bookings.length,0);
+ const imported=confirmSharedImport(model,sources,choices,plan,{confirmed:true,backupConfirmed:true});
+ const restored=safeImport(JSON.parse(backup(imported)));
+ assert.equal(previewSharedImport(restored,sources,choices).changed,false);
+ assert.throws(()=>previewSharedImport(model,readSharedImportFiles([{name:'wrong-sign.csv',text:text.replace('-1,17','1,17')}]),choices),/eindeutig belegte EUR-Erträge/);
+ assert.throws(()=>previewSharedImport(model,readSharedImportFiles([{name:'wrong-currency.csv',text:text.replace('EUR','CHF')}]),choices),/eindeutig belegte EUR-Erträge/);
+});

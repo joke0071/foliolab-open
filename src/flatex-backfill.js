@@ -1,15 +1,65 @@
 import {inspectFlatexNetPairs,prepareFlatexFundingPreview,prepareFlatexNetPreview,prepareFlatexNetWithdrawalPreview,prepareFlatexNetAugmentationPreview,prepareFlatexNetBackfillPreview} from './flatex-net-settlement.js';
 import {units,exact} from './decimal.js';
-import {previewCSV} from './csv-import.js';
-import {ledgerQuantityAudit} from './transactions.js';
+import {CSV_FIELDS,previewCSV} from './csv-import.js';
+import {ledgerQuantityAudit,validCalendarDate} from './transactions.js';
 import {reconcileFlatexPositions,flatexCustodyAccounts} from './flatex-reconciliation.js';
-import {prepareNativeFlatexImport} from './flatex-import.js';
+import {FLATEX_MAPPING,prepareNativeFlatexImport} from './flatex-import.js';
 import {reviewNativeFlatexBindings} from './flatex-native-ui.js';
-import {sourceUnmodified} from './import-identity.js';
+import {inspectNativeFlatexSourceIdentities,sourceUnmodified} from './import-identity.js';
 import {prepareFlatexNetReconciliationPreview} from './flatex-net-reconciliation.js';
+
+const cashKind={'cash-tax':'tax','cash-interest':'interest','cash-dividend':'dividend','cash-fee':'fee'};
+
+function prepareFlatexCashPreview(model,documents,assignments,{openingDate,openingConfirmed,stale=false}){
+ const identities=inspectNativeFlatexSourceIdentities(documents);
+ const prepared={identities,issues:[],cashRows:[]};
+ const blocked=reason=>({kind:'flatex-native-trade-preview',eligible:false,ready:false,writeEnabled:false,reason,preview:null,prepared});
+ if(stale||!openingConfirmed||!validCalendarDate(openingDate)||documents.some(document=>document.type!=='account')){
+  return blocked('Ausschließlich EUR-Kontobelege und einen unabhängig belegten Anfangsbestand wählen.');
+ }
+ const binding=reviewNativeFlatexBindings(model,identities,assignments,{stale});
+ const [context]=binding.contexts;
+ if(binding.contexts.length!==1||!context.confirmed||
+  binding.rows.some(row=>!['source-only','existing-source'].includes(row.status))){
+  return blocked('Ein eigenes EUR-Verrechnungskonto ohne Quellenkonflikte bestätigen.');
+ }
+ const candidates=model.positions.filter(p=>p.accountId===context.accountId&&p.kind==='cash'&&p.currency==='EUR'&&!p.wallet?.enabled);
+ if(candidates.length!==1)return blocked('Genau eine manuelle EUR-Guthabenposition im gewählten Konto benötigt.');
+ const position=candidates[0],parsed={headers:CSV_FIELDS,rows:[],sourceIdentities:{}};
+ const locators=new Map(identities.rows.map(row=>[JSON.stringify([row.sourceIndex,row.line]),row]));
+ for(const [index,document] of documents.entries())for(const row of document.rows){
+  const type=cashKind[row.kind],day=row.dates.bookingDate,value=row.numbers.amount===null?null:units(row.numbers.amount);
+  const identity=locators.get(JSON.stringify([index,row.line]))?.identity;
+  if(!type||row.order||!identity||row.values.amountCurrency!=='EUR'||value===null||!value||
+   (['fee','tax'].includes(type)!==(value<0n))||openingDate>=day){
+   return blocked('Nur eigenständige, eindeutig belegte EUR-Erträge, Gebühren oder Steuerabbuchungen nach dem Anfangsbestand zulässig.');
+  }
+  prepared.cashRows.push({sourceId:identity.sourceId,externalId:identity.externalId,valueDay:row.dates.valueDate});
+  parsed.sourceIdentities[parsed.rows.length+2]=identity;
+  parsed.rows.push({date:day,type,position:position.id,quantity:exact(value<0n?-value:value),unitPrice:'1',
+   feeEUR:'0',taxEUR:'0',fxRate:'1',notes:row.values.details,externalId:identity.externalId});
+ }
+ const preview=previewCSV(model,parsed,FLATEX_MAPPING,{allowedAccountId:context.accountId});
+ const previousDays=model.journalEntries.filter(entry=>entry.postings.some(post=>post.positionId===position.id)).map(entry=>entry.date);
+ const lastDay=previousDays.sort().at(-1);
+ const newRows=preview.rows.filter(row=>row.status==='ready');
+ const opening=model.openingPositions.find(item=>item.positionId===position.id);
+ if(preview.issues.length||newRows.some(row=>lastDay&&row.row.date<=lastDay)||
+  newRows.length&&opening?.asOf&&opening.asOf!==openingDate){
+  return blocked('Quellenkonflikt oder historischer Kontobestand. Frühere Kontobewegungen getrennt abgleichen.');
+ }
+ if(newRows.length&&!lastDay){
+  preview.simulated.openingPositions.find(item=>item.positionId===position.id).asOf=openingDate;
+ }
+ return {kind:'flatex-native-trade-preview',eligible:true,ready:false,writeEnabled:false,reason:'',preview,prepared};
+}
 
 /** Strict native simulation over the existing CSV/backfill engines. No write API. */
 export function prepareNativeFlatexPreview(model,documents,assignments,options={}){
+ if(options?.mode==='cash'){
+  if(Object.keys(options).some(key=>!['mode','openingDate','openingConfirmed','stale'].includes(key)))throw Error('Unzulässige Optionen für EUR-Kontobewegungen.');
+  return prepareFlatexCashPreview(model,documents,assignments,options);
+ }
  if(options?.mode==='net-funding'){
   if(Object.keys(options).some(k=>!['mode','stale','selectedIds','fundingRoles','openingDate','openingConfirmed'].includes(k)))throw Error('Unzulässige Optionen im Finanzierungsablauf.');
   return prepareFlatexFundingPreview(model,documents,assignments,options);
