@@ -286,6 +286,51 @@ test('AP04 Flatex grouped executions apply one cash leg, and savings-plan fundin
   [event.terms.flow,leg.amount])).sort(),[['external','21.75'],['internal','-21.75']]);
 });
 
+test('AP04 Flatex cancellation keeps the original and exactly reverses proven share and net cash legs',async()=>{
+ const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
+ const {prepareNativeFlatexPreview}=await import('../src/flatex-backfill.js');
+ const {projectFlatexGroupedEvents}=await import('../src/shared-import.js');
+ const {writeBookingCSV,readBookingCSV}=await import('../src/booking-csv.js');
+ const {model,documents,assignments,options}=flatex();
+ importCSV(model,prepareNativeFlatexPreview(model,documents,assignments,{...options,mode:'net'}).preview);
+ const baseline=JSON.stringify(model),[original]=model.bookings,[journal]=model.journalEntries;
+ const order='Storno ABR ORDER Kauf IE00SYNTH001 0009007199254740993';
+ const files=[
+  {name:'cancel-depot.csv',text:nativeFlatexCSV('depot',[{1:'05.01.1999',2:'07.01.1999',5:'-2',7:order,8:'SYN-STORNO-DEPOT',9:'10'}])},
+  {name:'cancel-cash.csv',text:nativeFlatexCSV('account',[{0:'05.01.1999',1:'07.01.1999',4:order,5:'SYN-STORNO-CASH',6:'21,75'}])},
+ ];
+ const choice={flatex:{confirmed:true,assignments,options:{mode:'cancellation'}}};
+ const sources=readSharedImportFiles(files),plan=previewSharedImport(model,sources,choice);
+ const reversed=previewSharedImport(model,readSharedImportFiles([...files].reverse()),choice);
+ assert.deepEqual(reversed.events,plan.events);
+ assert.equal(JSON.stringify(model),baseline);
+ const result=confirmSharedImport(model,sources,choice,plan,{confirmed:true,backupConfirmed:true});
+ assert.deepEqual(result.positions.map(position=>position.quantityExact),['0','100']);
+ assert.equal(result.externalCashFlows.length,0);
+ assert.deepEqual(result.bookings.find(b=>b.id===original.id),original);
+ assert.deepEqual(result.journalEntries.find(j=>j.id===journal.id),journal);
+ const booking=result.bookings.find(b=>b.type==='flatex_cancellation'),entry=result.journalEntries.find(j=>j.id===booking.journalEntryId);
+ assert.deepEqual(entry.postings.map(p=>[p.role,p.quantityDeltaExact,p.amountBookEURExact]),[
+  ['asset','-2','-20'],['cash','21.75','21.75'],['unresolved-net-amount',null,'-1.75'],
+ ]);
+ assert.equal(booking.flatexCancellation.originalBookingId,original.id);
+ assert.equal(plan.events[0].terms.reverses,projectFlatexGroupedEvents(model,options.selectedIds)[0].eventId);
+ assert.deepEqual([booking.feeEUR,booking.taxEUR,booking.costsVerified],[null,null,false]);
+ const csv=writeBookingCSV(result),restored=readBookingCSV(readSharedImportFiles([{name:'native.csv',text:csv}]).documents[0].document);
+ assert.equal(writeBookingCSV(restored),csv);
+ assert.equal(previewSharedImport(restored,sources,choice).changed,false);
+ const renamedDepot={...files[0],name:'renewed-depot.csv',text:files[0].text.replace('0007;','0099;')};
+ assert.equal(previewSharedImport(restored,readSharedImportFiles([renamedDepot,files[1]]),choice).changed,false);
+ const forged=JSON.parse(backup(result,{includeHistory:true}));
+ forged.bookings.find(b=>b.id===booking.id).flatexCancellation.originalBookingId='missing-order';
+ assert.throws(()=>safeImport(forged),/widersprüchlich/);
+ const differentCash=readSharedImportFiles([files[0],{...files[1],text:files[1].text.replace('21,75','21,76')}]);
+ for(const invalid of [differentCash,readSharedImportFiles([files[0]])]){
+  assert.throws(()=>previewSharedImport(model,invalid,choice),/Flatex/);
+  assert.equal(JSON.stringify(model),baseline);
+ }
+});
+
 test('AP04 Flatex statement income and tax change cash without creating shares or external funding',async()=>{
  const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
  const {model,assignments}=flatex();
@@ -358,4 +403,44 @@ test('AP04 Flatex explicit ISIN change retains the holding, share count and basi
  assert.deepEqual(repeat.events,plan.events);
  const wrong={flatex:{confirmed:true,assignments,options:{...options,expectedClosing:{[equity.id]:'11'}}}};
  assert.throws(()=>previewSharedImport(model,sources,wrong),/unveränderten Endbestand/);
+});
+
+test('AP04 Flatex ISIN change preserves earlier settlements and later trades use the new instrument',async()=>{
+ const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
+ const {prepareNativeFlatexPreview}=await import('../src/flatex-backfill.js');
+ const {projectFlatexGroupedEvents}=await import('../src/shared-import.js');
+ const {inspectFlatexNetPairs}=await import('../src/flatex-net-settlement.js');
+ const {model,documents,assignments,options}=flatex();
+ importCSV(model,prepareNativeFlatexPreview(model,documents,assignments,{...options,mode:'net'}).preview);
+ const origEvent=projectFlatexGroupedEvents(model,options.selectedIds)[0];
+ const original=model.bookings[0],journal=model.journalEntries[0];
+ const source=readSharedImportFiles([{name:'synthetic-isin.csv',text:nativeFlatexCSV('depot',[
+  {1:'05.01.1999',2:'07.01.1999',5:'2',7:'ISIN-Wechsel von IE00SYNTH001 auf IE00SYNTH002',8:'SYN-ISIN',9:'0'},
+ ])}]);
+ const choice={flatex:{confirmed:true,assignments,options:{mode:'isin-change',openingDate:'1999-01-01',
+  openingConfirmed:true,closingConfirmed:true,expectedClosing:{etf:'2'}}}};
+ const plan=previewSharedImport(model,source,choice);
+ const saved=confirmSharedImport(model,source,choice,plan,{confirmed:true,backupConfirmed:true});
+ const restored=safeImport(JSON.parse(backup(saved)));
+ assert.deepEqual(restored.bookings.find(b=>b.id===original.id),original);
+ assert.deepEqual(restored.journalEntries.find(j=>j.id===journal.id),journal);
+ assert.deepEqual(projectFlatexGroupedEvents(restored,options.selectedIds),[origEvent]);
+ const repeat=prepareNativeFlatexPreview(restored,documents,assignments,{...options,mode:'net'});
+ assert.equal(repeat.eligible,true,repeat.reason);
+ assert.equal(repeat.preview.duplicates,1);
+ const order='ORDER Kauf IE00SYNTH002 200';
+ const later=readSharedImportFiles([
+  {name:'later-depot.csv',text:nativeFlatexCSV('depot',[{1:'10.01.1999',2:'12.01.1999',3:'IE00SYNTH002',5:'1',7:order,8:'SYN-NEW-DEPOT',9:'12'}])},
+  {name:'later-cash.csv',text:nativeFlatexCSV('account',[{0:'10.01.1999',1:'12.01.1999',4:order,5:'SYN-NEW-CASH',6:'-12,25'}])},
+ ]).flatex.map(file=>file.document);
+ const selectedIds=inspectFlatexNetPairs(later).pairs.map(pair=>pair.id);
+ const appended=prepareNativeFlatexPreview(restored,later,assignments,{...options,selectedIds,mode:'net'});
+ assert.equal(appended.eligible,true,appended.reason);
+ importCSV(restored,appended.preview);
+ assert.deepEqual(restored.positions.map(p=>[p.isin,p.quantityExact]),[['IE00SYNTH002','3'],['','66']]);
+ const [event]=projectFlatexGroupedEvents(restored,selectedIds);
+ assert.equal(event.legs[0].asset,'asset:security%3Aisin%3Aie00synth002');
+ const forged=JSON.parse(backup(restored));
+ forged.bookings.find(b=>b.flatexIsinChange).flatexIsinChange.fields[7]='ISIN-Wechsel von IE00SYNTH003 auf IE00SYNTH002';
+ assert.throws(()=>safeImport(forged),/widersprüchlich/);
 });

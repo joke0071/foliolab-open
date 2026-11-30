@@ -251,8 +251,13 @@ async function checkBookingCSV(browser,source,base,expected){
 async function checkFlatexStatement(browser,base,mode){
  const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
  const {nativeFlatexCSV}=await import('./flatex-native-fixture.mjs');
- const {model}=flatex(),split=mode==='split',isinChange=mode==='isin-change',corporate=split||isinChange;
+ const {model,documents,assignments,options}=flatex();
+ const split=mode==='split',isinChange=mode==='isin-change',cancellation=mode==='cancellation',corporate=split||isinChange;
  if(corporate)Object.assign(model.positions[0],{quantity:10,quantityExact:'10',costBasisEUR:100,costBasisExact:'100'});
+ if(cancellation){
+  const {prepareNativeFlatexPreview}=await import('../src/flatex-backfill.js');
+  importCSV(model,prepareNativeFlatexPreview(model,documents,assignments,{...options,mode:'net'}).preview);
+ }
  model.settings.autoRefresh=false;
  const context=await browser.newContext({viewport:{width:390,height:900}}),page=await context.newPage();
  try{
@@ -276,13 +281,27 @@ async function checkFlatexStatement(browser,base,mode){
    {4:'Zinsgutschrift',5:'SYN-INT',6:'4,25'},
    {4:'Kapitalertragsteuer',5:'SYN-TAX',6:'-1,17'},
   ]);
-  await page.locator('[data-shared=files]').setInputFiles({name:'synthetic-account.csv',mimeType:'text/csv',buffer:Buffer.from(text)});
-  await page.locator('#flatexBindingAccount-0').selectOption(corporate?'d':'c');
-  await page.locator('#flatexBindingConfirm-0').check();
+  const order='Storno ABR ORDER Kauf IE00SYNTH001 0009007199254740993';
+  const input=cancellation?[
+   {name:'cancel-depot.csv',mimeType:'text/csv',buffer:Buffer.from(nativeFlatexCSV('depot',[
+    {1:'05.01.1999',2:'07.01.1999',5:'-2',7:order,8:'SYN-STORNO-DEPOT',9:'10'},
+   ]))},
+   {name:'cancel-cash.csv',mimeType:'text/csv',buffer:Buffer.from(nativeFlatexCSV('account',[
+    {0:'05.01.1999',1:'07.01.1999',4:order,5:'SYN-STORNO-CASH',6:'21,75'},
+   ]))},
+  ]:{name:'synthetic-account.csv',mimeType:'text/csv',buffer:Buffer.from(text)};
+  await page.locator('[data-shared=files]').setInputFiles(input);
+  const ids=corporate?['d']:cancellation?['d','c']:['c'];
+  for(const [i,id] of ids.entries()){
+   await page.locator('#flatexBindingAccount-'+i).selectOption(id);
+   await page.locator('#flatexBindingConfirm-'+i).check();
+  }
   await page.locator('[data-shared-flatex=mode]').selectOption(mode);
-  await page.locator('[data-shared-flatex=date]').fill('1999-01-01');
-  await page.locator('[data-shared-flatex=date]').dispatchEvent('change');
-  await page.locator('[data-shared-flatex=opening]').check();
+  if(!cancellation){
+   await page.locator('[data-shared-flatex=date]').fill('1999-01-01');
+   await page.locator('[data-shared-flatex=date]').dispatchEvent('change');
+   await page.locator('[data-shared-flatex=opening]').check();
+  }
   if(corporate){
    await page.locator('[data-shared-end=etf]').fill(split?'20':'10');
    await page.locator('[data-shared-flatex=closing]').check();
@@ -298,10 +317,12 @@ async function checkFlatexStatement(browser,base,mode){
   await page.locator('#editDialog').waitFor({state:'hidden'});
   const saved=await read(),record=JSON.parse(saved.raw);
   assert.equal(saved.revision,before.revision+1);
-  assert.deepEqual(record.positions.map(p=>p.quantityExact),split?['20','100']:isinChange?['10','100']:['0','103.08']);
-  assert.deepEqual(record.bookings.map(booking=>booking.type).sort(),split?['split']:isinChange?['isin_change']:['interest','tax']);
+  assert.deepEqual(record.positions.map(p=>p.quantityExact),split?['20','100']:isinChange?['10','100']:cancellation?['0','100']:['0','103.08']);
+  assert.deepEqual(record.bookings.map(booking=>booking.type).sort(),split?['split']:isinChange?['isin_change']:cancellation?['buy','flatex_cancellation']:['interest','tax']);
   if(corporate)assert.equal(record.positions[0].costBasisExact,'100');
   if(isinChange)assert.equal(record.positions[0].isin,'IE00SYNTH002');
+  if(cancellation)assert.equal(record.bookings.find(booking=>booking.flatexCancellation).flatexCancellation.originalBookingId,
+   JSON.parse(before.raw).bookings[0].id);
   assert.equal(record.externalCashFlows.length,0);
  }finally{await context.close();}
 }
@@ -359,13 +380,14 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await checkFlatexStatement(browser,base,'cash');
   await checkFlatexStatement(browser,base,'split');
   await checkFlatexStatement(browser,base,'isin-change');
+  await checkFlatexStatement(browser,base,'cancellation');
   await setOffline(true);assert.equal((await page.reload()).fromServiceWorker(),true);await ready();const stable=await read();await open(true);assert.match(await page.locator('[data-shared=status]').innerText(),/bereits vorhanden/);assert.ok(await page.locator('#saveDialog').isDisabled());assert.deepEqual(await read(),stable);await page.locator('#cancelDialog').click();await setOffline(false);
   const envelope=await page.evaluate(async raw=>{const {configureBackupPassword,encryptWithBackupPassword}=await import('/src/backup-vault.js');await configureBackupPassword('Synthetic shared import 2026!','Synthetic shared import 2026!');return encryptWithBackupPassword(raw);},stable.raw);
   const rc=await browser.newContext(),rp=await rc.newPage();try{rp.on('dialog',d=>d.accept(d.type()==='prompt'?'Synthetic shared import 2026!':undefined));await rp.goto(base);await rp.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));await rp.locator('#backupFile').setInputFiles({name:'synthetic-shared-v5.json',mimeType:'application/json',buffer:Buffer.from(envelope)});await rp.locator('#toast').filter({hasText:'Backup wiederhergestellt'}).waitFor();const restored=await rp.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage(),m=await s.initialize();s.close();return m;});assert.deepEqual(economic(restored),economic(m));}finally{await rc.close();}
   // Pause precisely at the existing CAS boundary, then let a real second tab write.
   await page.evaluate(async m=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();},f.m);await page.reload();await ready();await open();await approve();await page.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),save=PortfolioStorage.prototype.save;PortfolioStorage.prototype.save=function(m){return new Promise((resolve,reject)=>window.releaseShared=()=>save.call(this,m).then(resolve,reject));};});await page.locator('#saveDialog').click();await page.waitForFunction(()=>Boolean(window.releaseShared));
   const other=await context.newPage();await other.goto(base);await other.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));await other.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage(),m=await s.initialize();m.settings.showSmall=!m.settings.showSmall;await s.save(m);s.close();});await other.close();const concurrent=await read();await page.evaluate(()=>window.releaseShared());await page.locator('#dialogError:not(.hidden)').waitFor();assert.deepEqual(await read(),concurrent);
-  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);report.engines.push({engine,version:browser.version(),result:'PASS',intake,identity,checks:['all five native sources, overlapping and duplicate exports, both file orders','one CAS revision, independent quantities/cash/fees, no invented costs','native CSV download, fresh-profile picker, exact repeat and one revision','Flatex statement income and tax, exact cash only and one revision','independently matched Flatex share split and ISIN change','selection revokes all approvals; full zero-write quota/post-put rollback','actual Undo/recommit/reimport/offline reload','encrypted v5 backup and actual restore in fresh profile','real second-tab race at canonical save','five widths/Axe, no external requests']});
+  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);report.engines.push({engine,version:browser.version(),result:'PASS',intake,identity,checks:['all five native sources, overlapping and duplicate exports, both file orders','one CAS revision, independent quantities/cash/fees, no invented costs','native CSV download, fresh-profile picker, exact repeat and one revision','Flatex statement income and tax, exact cash only and one revision','independently matched Flatex share split and ISIN change','paired Flatex cancellation on an existing order with a single revision','selection revokes all approvals; full zero-write quota/post-put rollback','actual Undo/recommit/reimport/offline reload','encrypted v5 backup and actual restore in fresh profile','real second-tab race at canonical save','five widths/Axe, no external requests']});
  }finally{await context.close();await browser.close();await origin?.stop();}
 }
 report.result='PASS';writeFileSync(dir+'/report.json',JSON.stringify(report,null,2));finish();

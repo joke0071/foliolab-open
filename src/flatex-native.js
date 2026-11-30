@@ -105,6 +105,13 @@ function sourceKind(details,type){
  if(/(?:^|\W)ORDER\s+Verkauf(?:\W|$)/i.test(details))return 'order-sell';
  return 'unclassified';
 }
+export function nativeFlatexIsinChange(row){
+ if(row?.kind!=='isin-change')return null;
+ const match=/^ISIN-Wechsel\s+(?:von\s+)?([A-Z]{2}[A-Z0-9]{10})\s*(?:->|→|auf|zu)\s*([A-Z]{2}[A-Z0-9]{10})$/i.exec(row.values.details);
+ if(!match)return null;
+ const oldIsin=match[1].toUpperCase(),newIsin=match[2].toUpperCase();
+ return oldIsin!==newIsin&&row.values.isin===oldIsin?{oldIsin,newIsin}:null;
+}
 function project(input,encoding,header){
  if(typeof input!=='string'||input.includes('\u0000')||input.includes('\ufffd'))throw Error('Flatex: verlustfrei decodierten CSV-Text ohne NUL oder Ersatzzeichen verwenden.');
  const schemaError='Flatex: bestätigtes 12-/13-Spalten-Depot- oder 8-/10-Spalten-Kontoschema einschließlich Leerüberschriften erforderlich.';

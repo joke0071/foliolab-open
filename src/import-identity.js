@@ -40,6 +40,8 @@ export function bookingOwnership(model,booking){
  if(booking.netAugmentation!==undefined)fields.push('netAugmentation');
  if(booking.netMember!==undefined)fields.push('netMember');
  if(booking.netFunding!==undefined)fields.push('netFunding','netFundingMember');
+ if(booking.flatexCancellation!==undefined)fields.push('flatexCancellation');
+ if(booking.flatexIsinChange!==undefined)fields.push('flatexIsinChange');
  if(booking.type==='split')fields.push('ratioNumerator','ratioDenominator');
  if(booking.type==='isin_change')fields.push('newIsin');
  const entry=model.journalEntries?.find(e=>e.id===booking.journalEntryId);

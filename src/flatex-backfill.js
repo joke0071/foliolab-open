@@ -1,4 +1,4 @@
-import {inspectFlatexNetPairs,prepareFlatexFundingPreview,prepareFlatexNetPreview,prepareFlatexNetWithdrawalPreview,prepareFlatexNetAugmentationPreview,prepareFlatexNetBackfillPreview} from './flatex-net-settlement.js';
+import {inspectFlatexNetPairs,prepareFlatexFundingPreview,prepareFlatexNetPreview,prepareFlatexNetWithdrawalPreview,prepareFlatexNetAugmentationPreview,prepareFlatexNetBackfillPreview,prepareFlatexCancellationPreview} from './flatex-net-settlement.js';
 import {units,exact} from './decimal.js';
 import {CSV_FIELDS,previewCSV} from './csv-import.js';
 import {executeTransaction,ledgerQuantityAudit,validCalendarDate} from './transactions.js';
@@ -8,6 +8,7 @@ import {reviewNativeFlatexBindings} from './flatex-native-ui.js';
 import {bookingOwnership,inspectNativeFlatexSourceIdentities,sourceUnmodified} from './import-identity.js';
 import {assetKey} from './assets.js';
 import {prepareFlatexNetReconciliationPreview} from './flatex-net-reconciliation.js';
+import {nativeFlatexIsinChange} from './flatex-native.js';
 
 const cashKind={'cash-tax':'tax','cash-interest':'interest','cash-dividend':'dividend','cash-fee':'fee'};
 
@@ -81,19 +82,16 @@ function prepareFlatexCorporatePreview(model,documents,assignments,{mode,opening
   for(const source of identities.rows){
    const {sourceIndex,line,sourceId,externalId}=source;
    const stage=stageByRow.get(JSON.stringify([sourceIndex,line])),context=bindings.get(sourceId);
-   const row=sourceRows[sourceIndex].get(line),day=row.dates.bookingDate;
+   const document=documents[sourceIndex],row=sourceRows[sourceIndex].get(line),day=row.dates.bookingDate;
    const ratio=split?/^Split\s+([1-9]\d{0,31})\s*:\s*([1-9]\d{0,31})$/i.exec(row.values.details):null;
-   const isinChange=split?null:/^ISIN-Wechsel\s+(?:von\s+)?([A-Z]{2}[A-Z0-9]{10})\s*(?:->|→|auf|zu)\s*([A-Z]{2}[A-Z0-9]{10})$/i.exec(row.values.details);
+   const isinChange=split?null:nativeFlatexIsinChange(row);
    if(!context?.confirmed||!source.identity||!['source-only','existing-source'].includes(stage?.status)||
     row.kind!==(split?'split':'isin-change')||!(ratio||isinChange)||!['Stk.','Stück'].includes(row.values.unit)||
     row.numbers.nominal===null||openingDate>=day){
     throw Error('Eindeutigen Kapitalmaßnahmenbeleg, depotgebundene Stückangabe und bestätigten Anfangsbestand auswählen.');
    }
    const key=JSON.stringify([sourceId,externalId]),original=currentBySource.get(key);
-   const oldIsin=isinChange?.[1].toUpperCase(),newIsin=isinChange?.[2].toUpperCase();
-   if(!split&&(oldIsin===newIsin||row.values.isin!==oldIsin)){
-    throw Error('Alte und neue ISIN müssen im Depotbeleg eindeutig unterschieden sein.');
-   }
+   const newIsin=isinChange?.newIsin;
    const matches=original?model.positions.filter(position=>position.id===original.positionId):
     positions.get(JSON.stringify([context.accountId,row.values.isin]))??[];
    if(matches.length!==1||matches[0].accountId!==context.accountId||matches[0].wallet?.enabled||
@@ -144,6 +142,8 @@ function prepareFlatexCorporatePreview(model,documents,assignments,{mode,opening
    }
    if(!existingOpening)draft.openingPositions.find(opening=>opening.positionId===position.id).asOf=openingDate;
    draft.journalEntries.find(entry=>entry.id===booking.journalEntryId).source='csv';
+   if(isinChange)booking.flatexIsinChange={version:1,fields:[...row.fields],
+    ...(document.dialect?{dialect:document.dialect,sourceContext:{...document.sourceContext}}:{})};
    booking.importSource={version:1,sourceId,accountId:position.accountId,externalId,
     sourcePayload:JSON.stringify({sourceEvidence:source.identity.sourceEvidence,terms,
      openingQuantity:exact(before),closingQuantity:exact(closing),valueDay:row.dates.valueDate}),
@@ -162,6 +162,10 @@ function prepareFlatexCorporatePreview(model,documents,assignments,{mode,opening
 
 /** Strict native simulation over the existing CSV/backfill engines. No write API. */
 export function prepareNativeFlatexPreview(model,documents,assignments,options={}){
+ if(options?.mode==='cancellation'){
+  if(Object.keys(options).some(key=>!['mode','stale'].includes(key)))throw Error('Unzulässige Stornooptionen.');
+  return prepareFlatexCancellationPreview(model,documents,assignments,options);
+ }
  if(['split','isin-change'].includes(options?.mode)){
   if(Object.keys(options).some(key=>!['mode','openingDate','openingConfirmed','expectedClosing','closingConfirmed','stale'].includes(key)))throw Error('Unzulässige Optionen für Kapitalmaßnahmen.');
   return prepareFlatexCorporatePreview(model,documents,assignments,options);
