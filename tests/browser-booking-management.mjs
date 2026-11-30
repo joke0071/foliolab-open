@@ -1,5 +1,5 @@
 import {manageList} from './browser-management-mode.mjs';
-import {waitForAppServiceWorker} from './browser-gate-deadline.mjs';
+import {controlledStorageFixture} from './browser-controlled-storage-fixture.mjs';
 import assert from 'node:assert/strict';
 import './browser-booking-ui.mjs';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
@@ -21,7 +21,7 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
  const awaitBookingFocus=()=>p.waitForFunction(()=>document.querySelector('#bookingListHead [data-booking-manage=select]')===document.activeElement,undefined,{timeout:3000});
  const undo=async()=>{await button('undo').click();await p.locator('[name=confirmUndo]').check();await p.locator('#saveDialog').click();await p.locator('#editDialog').waitFor({state:'hidden'});await awaitBookingFocus();};
  try{
-  await p.goto('http://127.0.0.1:4173/');await ready();
+  await p.goto('http://127.0.0.1:4173/');await controlledStorageFixture(p,ready,record);
   const dates=await p.evaluate(async()=>{
    const {validCalendarDate,validateJournalEntry}=await import('/src/transactions.js');
    const inputs=['2000-02-29','1900-02-29','2024-02-29','2023-02-29','2026-04-31','2026-04-30','2026-00-01','2026-13-01','2026-01-00','2026-01-32','2026-1-01','2026-01-01T00:00:00Z',null,20260101];
@@ -32,7 +32,6 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   });assert.deepEqual(dates,{result:[true,false,true,false,false,true,false,false,false,false,false,false,false,false],unbalancedJournalBlocked:true});
 
   target=await p.evaluate(async()=>{const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js'),{executeTransaction}=await import('/src/transactions.js'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'p',name:'Synthetic'}));for(const id of ['a','b'])m.accounts.push(createAccount({id:'account-'+id,providerId:'p',name:'Account '+id,type:'cash'},m));for(const id of ['a','b'])m.positions.push(createPosition({id,providerId:'p',accountId:'account-'+id,name:'Cash '+id,kind:'cash',quantity:1000,price:1},m));let first;for(let i=0;i<205;i++){const b=executeTransaction(m,{id:'synthetic-booking-'+String(204-i).padStart(3,'0'),positionId:i%2?'b':'a',type:'deposit',date:'2026-01-02',quantity:1,unitPrice:1,notes:(i%2?'Other ':'Wanted ')+i});if(i===0)first=b.id;}const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();return first;});
-  await p.reload();await ready();await waitForAppServiceWorker(p);
   await p.reload();await ready();await p.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');await nav();const before=await record();
   const cycle=()=>p.locator('#bookingSelectFiltered').click();
   await button('select').click();await p.locator('#bookingSearch').fill('Wanted');assert.equal(await p.locator('[data-booking-select]').count(),100);await cycle();assert.match(await p.locator('#bookingSelectionStatus').innerText(),/100 ausgewählt/);
