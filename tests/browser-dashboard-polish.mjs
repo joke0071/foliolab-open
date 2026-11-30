@@ -7,12 +7,17 @@ try {
  await page.goto('http://127.0.0.1:4173/');
  await page.evaluate(async()=>{
    const {blankModel,createProvider,createAccount,createPosition,snapshot,persist}=await import('/src/model.js');
+   const {executeTransaction}=await import('/src/transactions.js');
    const m=blankModel(),provider=createProvider({name:'Broker Audit'});m.providers.push(provider);
    const dep=createAccount({name:'Wertpapierdepot',type:'securities',providerId:provider.id},m);
    const bank=createAccount({name:'Cash Konto',type:'checking',providerId:provider.id},m);m.accounts.push(dep,bank);
    for(const [kind,name,quantity,price,acc] of [
-     ['etf','World ETF',2,100,dep],['cash','Guthaben',1,500,bank],['crypto','Bitcoin',1,50,dep]
+     ['etf','World ETF',1,100,dep],['cash','Guthaben',600,1,bank],['crypto','Bitcoin',1,50,dep]
    ])m.positions.push(createPosition({kind,name,quantity,price,providerId:provider.id,accountId:acc.id},m));
+   const etf=m.positions.find(position=>position.kind==='etf');
+   const cash=m.positions.find(position=>position.kind==='cash');
+   executeTransaction(m,{type:'buy',date:'2026-10-17',positionId:etf.id,cashPositionId:cash.id,
+     quantity:1,unitPrice:100,feeEUR:0,taxEUR:0});
    snapshot(m,'2026-10-18','Alt',{manualTotalEUR:'900'});
    snapshot(m,'2026-10-21','Neu',{manualTotalEUR:'750'});
    persist(m);

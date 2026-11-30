@@ -2675,6 +2675,8 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #bookingIncomeDetails>.performance-details-body{padding-inline:0;border-block-start:0}
 #bookingTransferAction{justify-self:start}
 #bookingListHead{margin:0}
+#exportBookingCSV[hidden]{display:none}
+#exportBookingCSV{min-height:44px;margin-block-end:10px}
 #bookingsPage .booking-filter-tools{gap:12px;margin-block:0 18px}
 #bookingsPage .booking-filter-tools .field{gap:4px}
 #bookingsPage .booking-filter-tools .field>span{margin:0}

@@ -11,7 +11,7 @@ import {BITTR_HEADERS,parseBittrEvidence} from './purchase-evidence.js';
 export const CSV_MAX_BYTES=2_000_000;
 export const CSV_MAX_FILES=20;
 export const CSV_MAX_ROWS=5000;
-const NATIVE_HEADERS=['format','version','recordKind','id','parentId','payloadJSON'];
+export const FOLIOLAB_BOOKING_HEADERS=['format','version','recordKind','id','parentId','payloadJSON'];
 const AUDIT_HEADERS=['Datei','Zeile','Bereich','Datum','Status','Referenz','Konto/Depot','ISIN','Typ','Menge','Kurs','Betrag laut Export','Hinweis'];
 export const CSV_PROFILE_NAMES={flatex:'Flatex AT','flatex-beta':'Flatex Österreich – Beta',bitpanda:'Bitpanda',kraken:'Kraken',ledger:'Ledger Live',bittr:'Bittr',generic:'Allgemeine CSV',foliolab:'FolioLab Buchungs-CSV','flatex-report':'Flatex-Prüfbericht',unknown:'Unbekanntes Format'};
 const definitions=[
@@ -19,7 +19,7 @@ const definitions=[
  {kind:'kraken',fields:KRAKEN_LEDGER_HEADERS,anchors:['txid','refid','aclass','subclass','wallet','feecurrency'],min:3,date:'time',amount:'amount'},
  {kind:'ledger',fields:LEDGER_LIVE_HEADERS,anchors:['Operation Date','Operation Type','Operation Hash','Account xpub','Countervalue at CSV Export'],min:2,date:'Operation Date',amount:'Operation Amount'},
  {kind:'bittr',fields:BITTR_HEADERS,anchors:['Bitcoin Transaction ID','Bitcoin Purchased','Bittr Fee','Mining Fee'],min:2,date:'Timestamp',amount:'Fiat Amount'},
- {kind:'foliolab',fields:NATIVE_HEADERS,anchors:['format','version','recordKind','payloadJSON'],min:3},
+ {kind:'foliolab',fields:FOLIOLAB_BOOKING_HEADERS,anchors:['format','version','recordKind','payloadJSON'],min:3},
  {kind:'flatex-report',fields:AUDIT_HEADERS,anchors:['Bereich','Konto/Depot','Betrag laut Export','Hinweis'],min:3}
 ].map(profile=>({...profile,keys:profile.fields.map(csvHeaderKey),anchorKeys:profile.anchors.map(csvHeaderKey)}));
 const dateLike=value=>/^(?:\d{4}-\d\d?-\d\d?|\d\d?\.\d\d?\.\d{4})/.test(value?.trim());
@@ -154,7 +154,7 @@ export function inspectCSVBytes(input,{name='CSV',category=null}={}){
    case 'ledger':document=parseLedgerLiveCSV(text,bound);break;
    case 'bittr':document=parseBittrEvidence(text,bound);break;
    case 'foliolab':
-    document=projectCSVHeader(bound,NATIVE_HEADERS,'FolioLab CSV');
+    document=projectCSVHeader(bound,FOLIOLAB_BOOKING_HEADERS,'FolioLab CSV');
     for(const [i,row] of document.rows.entries())if(!/^foliolab(?:-bookings)?$/i.test(row.format)||!/^\d+$/.test(row.version))
      throw Object.assign(Error('FolioLab-Formatkennung oder Version ungültig.'),{line:document.lines[i]});
     break;

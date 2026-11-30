@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {backup,safeImport} from '../src/model.js';
+import {backup,safeImport,createAccount,createPosition} from '../src/model.js';
 import {ledgerQuantityAudit,executeTransaction} from '../src/transactions.js';
 import {previewBitpandaImport,confirmBitpandaImport,prepareBitpandaSourcePlan} from '../src/bitpanda-import.js';
 import {source,fixture} from './bitpanda-import-fixture.mjs';
@@ -18,7 +18,7 @@ test('Bitpanda exact settled trade and net reward use journal; source market pri
 });
 test('Bitpanda unknown conventions, end balances, stale model and partial selection block whole batch',()=>{
  const text=source(),{m,assignments,options}=fixture(),before=JSON.stringify(m);
- for(const bad of [{...options,netConfirmed:false},{...options,openingConfirmed:false},{...options,feeModes:{}},{...options,expectedClosing:{}},{...options,expectedClosing:{bp0:'3.2',bp1:'99'}}]){
+ for(const bad of [{...options,netConfirmed:false},{...options,openingConfirmed:false},{...options,expectedClosing:{}},{...options,expectedClosing:{bp0:'3.2',bp1:'99'}}]){
   assert.ok(previewBitpandaImport(m,[text],assignments,bad).issues.length);assert.throws(()=>confirmBitpandaImport(m,[text],assignments,{...bad,confirmed:true,baseline:before}),/Ungeklärte/);
  }
  assert.throws(()=>confirmBitpandaImport(m,[text],assignments,{...options,baseline:'stale',confirmed:true}),/erneut/);
@@ -43,7 +43,7 @@ test('Bitpanda principal transfers stay blocked; foreign bookings and trusted ba
  const text=source(),{m,assignments,options}=fixture();
  const protectedModel=structuredClone(m);protectedModel.positions[0].costBasisExact='1';assert.match(previewBitpandaImport(protectedModel,[text],assignments,options).issues[0].message,/Kostenbasis/);
  const foreign=structuredClone(m);executeTransaction(foreign,{type:'deposit',date:'1999-01-01',positionId:'bp1',quantity:'1'});assert.match(previewBitpandaImport(foreign,[text],assignments,options).issues[0].message,/manuelle/);
- const transfer=bitpandaCSV([{'Transaction Type':'transfer(stake)',omitTax:true,Fee:'-','Fee asset':'-'}]),f=fixture(transfer);assert.match(previewBitpandaImport(f.m,[transfer],f.assignments,f.options).issues[0].message,/Hauptbetrag/);
+ const transfer=bitpandaCSV([{'Transaction Type':'transfer(stake)',omitTax:true,Fee:'-','Fee asset':'-'}]),f=fixture(transfer);assert.match(previewBitpandaImport(f.m,[transfer],f.assignments,f.options).issues[0].message,/Hauptbetrag|Richtung/);
 });
 test('Bitpanda external withdrawal and reward fee never become extra external deposits',()=>{
  for(const mode of ['included','additional']){
@@ -79,4 +79,63 @@ test('Bitpanda closing check rejects one atomic unit and unexplained cash instea
   assert.ok(p.issues.some(i=>i.message.includes('Endbestand')));
   assert.throws(()=>confirmBitpandaImport(m,[text],assignments,{...options,expectedClosing,confirmed:true,baseline:p.baseline}),/Endbestände/);
  }
+});
+
+test('AP04 infers standard Bitpanda EUR fees from a uniquely matching closing balance',()=>{
+ for(const [end,mode,amount] of [['99','included','100'],['98','additional','101']]){
+  const text=source(),{m,assignments,options}=fixture(text),configuration={...options,feeModes:{},expectedClosing:{bp0:'3.1',bp1:end}};
+  const next=confirm(m,text,assignments,configuration);
+  const booking=next.bookings.find(row=>row.type==='buy');
+  assert.equal(next.positions[1].quantityExact,end);
+  assert.equal(booking.amountExactEUR,amount);
+  assert.equal(JSON.parse(booking.importSource.sourcePayload).feeMode,mode);
+  const repeat=previewBitpandaImport(next,[text],assignments,configuration);
+  assert.equal(repeat.duplicates,2);
+  assert.deepEqual(repeat.issues,[]);
+ }
+ const text=source(),{m,assignments,options}=fixture(text);
+ const wrong=previewBitpandaImport(m,[text],assignments,{...options,feeModes:{},expectedClosing:{bp0:'3.1',bp1:'97'}});
+ assert.match(wrong.issues[0].message,/enthalten oder zusätzlich/);
+});
+
+test('AP04 leaves two distinct fee conventions open when they fit the same end balance',()=>{
+ const text=bitpandaCSV([
+  {'Transaction ID':'SYN-BUY','Transaction Type':'buy','In/Out':'outgoing','Amount Asset':'3','Amount Fiat':'101',Asset:'ETH',Fee:'1','Fee asset':'EUR','Product ID':'SYN-ETH'},
+  {'Transaction ID':'SYN-SELL',Timestamp:'1999-01-03T12:00:00+01:00','Transaction Type':'sell','In/Out':'incoming',
+   'Amount Asset':'1','Amount Fiat':'100',Asset:'ETH',Fee:'1','Fee asset':'EUR','Product ID':'SYN-ETH'},
+ ]);
+ const {m,assignments,options}=fixture(text);
+ const result=previewBitpandaImport(m,[text],assignments,{...options,feeModes:{},expectedClosing:{bp0:'2',bp1:'198'}});
+ assert.equal(result.ready,0);
+ assert.equal(result.issues.length,2);
+ assert.ok(result.issues.every(issue=>issue.message.includes('enthalten oder zusätzlich')));
+ assert.equal(m.bookings.length,0);
+});
+
+test('AP04 Bitpanda staking moves principal between own balances and charges only reported fees',()=>{
+ const text=bitpandaCSV([
+  {'Transaction ID':'SYN-STAKE','Transaction Type':'transfer(stake)','In/Out':'outgoing',
+   'Amount Asset':'3',Asset:'ETH',Fee:'0.25','Fee asset':'ETH','Product ID':'SYN-ETH',omitTax:true},
+  {'Transaction ID':'SYN-UNSTAKE',Timestamp:'1999-01-03T12:00:00+01:00','Transaction Type':'transfer(unstake)',
+   'In/Out':'incoming','Amount Asset':'1',Asset:'ETH',Fee:'0.25','Fee asset':'ETH','Product ID':'SYN-ETH',omitTax:true},
+ ]);
+ const {m,assignments,options}=fixture(text),groups=prepareBitpandaSourcePlan([text]).groups;
+ const spot=m.positions[0];
+ spot.quantity=5;
+ spot.quantityExact='5';
+ m.openingPositions[0].quantityExact='5';
+ m.accounts.push(createAccount({id:'earn',providerId:spot.providerId,name:'Synthetic Earn',type:'crypto'},m));
+ m.positions.push(createPosition({id:'earn-eth',accountId:'earn',providerId:spot.providerId,
+  kind:'crypto',symbol:'ETH',coinId:'ethereum',name:'Synthetic ETH earn',price:1},m));
+ assignments[groups[0].earnStreamId]='earn-eth';
+ const config={...options,feeModes:{[groups[0].id]:'included',[groups[1].id]:'additional'},
+  expectedClosing:{[spot.id]:'2.75','earn-eth':'1.75'}};
+ const next=confirm(m,text,assignments,config);
+ assert.deepEqual(next.positions.map(p=>p.quantityExact),['2.75','1.75']);
+ assert.deepEqual(next.bookings.map(b=>[b.type,b.quantityExact]).sort(),[['fee','0.25'],['fee','0.25'],['transfer','1'],['transfer','2.75']]);
+ assert.equal(next.externalCashFlows.length,0);
+ assert.equal(ledgerQuantityAudit(next).ok,true);
+ const restored=safeImport(JSON.parse(backup(next))),again=previewBitpandaImport(restored,[text],assignments,config);
+ assert.equal(again.duplicates,2);
+ assert.deepEqual(again.issues,[]);
 });

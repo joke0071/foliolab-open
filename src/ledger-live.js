@@ -5,6 +5,7 @@ import {units,exact} from './decimal.js';
 import {sourceDigest} from './import-identity.js';
 import {walletStreamMatches,positionWalletSession} from './historical-position-value.js';
 import {previewPurchaseEvidence} from './purchase-evidence.js';
+import {bitcoinHistoryScope} from './wallet-history-state.js';
 export const LEDGER_LIVE_HEADERS=Object.freeze(['Operation Date','Status','Currency Ticker','Operation Type','Operation Amount','Operation Fees','Operation Hash','Account Name','Account xpub','Countervalue Ticker','Countervalue at Operation Date','Countervalue at CSV Export']);
 const types={IN:'Zugang: Herkunft und Gegenkonto prüfen.',OUT:'Abgang: Gegenkonto und Gebührenabgrenzung prüfen.',FEES:'Gebühren: Eigentum und bereits enthaltene Gebühren prüfen.',DELEGATE:'Delegation: kein nachgewiesener externer Abfluss.',UNDELEGATE:'Unbonding: Zustand und Verfügbarkeit prüfen.',WITHDRAW_UNBONDED:'Unbonding-Auszahlung: bereits erfassten Bestand prüfen.'};
 const text=(value,max=300)=>{if(typeof value!=='string'||value.length>max||/[\u0000-\u001f]/.test(value))throw Error('Ungültiger Ledger-Textwert.');return value;};
@@ -47,6 +48,38 @@ export function parseLedgerLiveCSV(input,bound){
  return {kind:'ledger-live-observations',version:1,writeEnabled:false,operations,scopes};
 }
 function transactionKey(txid,chain){return ['btc','btc-hd','evm','erc20'].includes(chain)?txid?.toLowerCase():txid;}
+// Only the accepted own Bitcoin events can distinguish a wallet's net
+// movement from change outputs and a fee already included in a debit.
+function bitcoinMovement(row,events,outgoing){
+ if(!events.length||row.currency!=='BTC'||row.amountExact===null||row.issues.length||row.status!=='Confirmed')return null;
+ const sats=value=>units(value)/10n**10n;
+ const asBTC=value=>exact(value*10n**10n);
+ const amount=sats(row.amountExact),reportedFee=row.feeExact===null?null:sats(row.feeExact);
+ if(asBTC(amount)!==row.amountExact||(reportedFee!==null&&asBTC(reportedFee)!==row.feeExact))return null;
+ const fees=events.filter(event=>event.type==='fee'),walletLegs=events.filter(event=>event.type!=='fee');
+ const referencedFees=fees.filter(fee=>walletLegs.some(leg=>leg.id===fee.includedInEventId));
+ const debits=walletLegs.filter(event=>BigInt(event.quantityBaseUnits)<0n);
+ const net=walletLegs.reduce((sum,event)=>sum+BigInt(event.quantityBaseUnits),0n);
+ if(row.type==='IN'&&!fees.length&&walletLegs.every(event=>event.type==='incoming')&&amount>0n&&net===amount){
+  return {walletDelta:asBTC(net),principal:asBTC(amount),ownFee:'0',includedFee:false};
+ }
+ if(row.type==='OUT'&&amount>0n&&net===-amount&&debits.length&&reportedFee!==null&&reportedFee<=amount){
+  const paid=referencedFees.reduce((sum,fee)=>sum-BigInt(fee.quantityBaseUnits),0n);
+  if(referencedFees.length&&paid===reportedFee&&fees.length===referencedFees.length){
+   return {walletDelta:asBTC(net),principal:asBTC(amount-paid),ownFee:asBTC(paid),includedFee:true};
+  }
+ }
+ if(row.type==='FEES'&&amount>0n){
+  if(outgoing?.includedFee&&outgoing.ownFee===row.amountExact){
+   return {walletDelta:'0',principal:'0',ownFee:'0',includedFee:true};
+  }
+  if(!walletLegs.length&&fees.length===1&&!fees[0].includedInEventId&&BigInt(fees[0].quantityBaseUnits)===-amount){
+   return {walletDelta:asBTC(-amount),principal:'0',ownFee:asBTC(amount),includedFee:false};
+  }
+ }
+ return null;
+}
+
 /** Explicit mapping is local preview state. A same hash is only a reference, never an economic event match. */
 export function previewLedgerLive(model,document,assignments={}){
  if(document?.kind!=='ledger-live-observations'||document.version!==1||document.writeEnabled!==false||!Array.isArray(document.operations)||document.operations.length>5000||!Array.isArray(document.scopes)||document.scopes.length>100)throw Error('Ungültige Ledger-Vorschau.');
@@ -77,16 +110,40 @@ export function previewLedgerLive(model,document,assignments={}){
    else for(const group of previewPurchaseEvidence(model,[],currentSession,position.accountId))proof.set(transactionKey(group.txid,position.wallet.chain),{status:group.status,receiptCount:group.receipts.length,netBTC:group.netBTC,fiatEUR:group.fiatEUR});
   }
   if(referenceEligible&&!referenceCache.has(position.id)){
-   const references=new Map();for(const e of currentSession.events||[])if(walletStreamMatches(e,position)){const key=transactionKey(e.txid,position.wallet.chain);if(!references.has(key))references.set(key,[]);references.get(key).push({id:e.id,type:e.type,status:e.status,quantityBaseUnits:e.quantityBaseUnits});}
+   const references=new Map();
+   for(const event of currentSession.events||[]){
+    if(!walletStreamMatches(event,position))continue;
+    const key=transactionKey(event.txid,position.wallet.chain);
+    if(!references.has(key))references.set(key,[]);
+    references.get(key).push(event);
+   }
    referenceCache.set(position.id,references);
   }
   mapped.set(scope.id,{position,session:currentSession,referenceEligible,issues,proof});
+ }
+ const groups=new Map(),keyOf=row=>JSON.stringify([row.scopeId,row.txid?.toLowerCase()]);
+ for(const row of document.operations){
+  const key=keyOf(row);
+  if(!groups.has(key))groups.set(key,new Map());
+  const kinds=groups.get(key);
+  kinds.set(row.type,kinds.has(row.type)?null:row);
  }
  const operations=document.operations.map(row=>{
   const map=mapped.get(row.scopeId);if(!map)throw Error('Ledger-Kontobezug fehlt.');
   const position=map.position,key=transactionKey(row.txid,position?.wallet.chain);
   const references=map.referenceEligible?referenceCache.get(position.id)?.get(key)||[]:[];
-  return {...row,positionId:position?.id||null,network:position?.wallet.chain||null,chainId:position?.wallet.chainId??null,issues:[...row.issues,...map.issues],walletReferences:references,purchaseEvidence:row.type==='IN'&&row.status==='Confirmed'?map.proof.get(key)||null:null};
+  const kinds=groups.get(keyOf(row));
+  let movement=null;
+  if(map.referenceEligible&&['btc','btc-hd'].includes(position.wallet.chain)&&
+   map.session.walletScopeDigest===bitcoinHistoryScope(position.wallet)&&kinds.get(row.type)===row&&
+   references.every(event=>event.status==='confirmed'&&event.finality==='confirmed'&&event.coverage==='verified'&&event.decimals===8)){
+   const out=kinds.get('OUT');
+   movement=bitcoinMovement(row,references,row.type==='FEES'&&out?bitcoinMovement(out,references):null);
+  }
+  const walletReferences=references.map(({id,type,status,quantityBaseUnits})=>({id,type,status,quantityBaseUnits}));
+  return {...row,positionId:position?.id||null,network:position?.wallet.chain||null,chainId:position?.wallet.chainId??null,
+   issues:[...row.issues,...map.issues],walletReferences,movement,
+   purchaseEvidence:row.type==='IN'&&row.status==='Confirmed'?map.proof.get(key)||null:null};
  });
  return {kind:'ledger-live-preview',writeEnabled:false,ready:false,operations,scopes:document.scopes,assignments:{...assignments},reason:'Nur lokale Vorschau. Keine Buchungen, Bestände, Cashflows, Einstandswerte oder Historien werden übernommen. Gebühren, Gegenbuchungen und native Ereignis-Locators sind zuerst beleggebunden abzugleichen.'};
 }
