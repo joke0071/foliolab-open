@@ -3,9 +3,48 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {fixture,csv,preview} from './p0-import-fixture.mjs';
 import {prepareCSVBatch,csvPreviewSummary,csvUndoReceipt,canUndoCSV,undoCSV} from '../src/csv-batch.js';
-import {previewCSV,inferMapping,importCSV} from '../src/csv-import.js';
+import {parseCSV,normalizeCSVNumber,previewCSV,inferMapping,importCSV} from '../src/csv-import.js';
+import {readCSVRecords} from '../src/csv-records.js';
 import {backup,safeImport,snapshot} from '../src/model.js';
 const file=name=>({name,text:readFileSync(new URL('./fixtures/flh03/'+name,import.meta.url),'utf8')});
+test('CSV delimiter detection counts only separators outside quoted header cells',()=>{
+ const parsed=parseCSV('Datum;"Notiz, Text, Quelle, Intern";Betrag\r\n2026-11-01;"a,b";12,50');
+ assert.equal(parsed.delimiter,';');
+ assert.deepEqual(parsed.headers,['Datum','Notiz, Text, Quelle, Intern','Betrag']);
+ assert.deepEqual(parsed.rows,[{'Datum':'2026-11-01','Notiz, Text, Quelle, Intern':'a,b','Betrag':'12,50'}]);
+ const comma=parseCSV('Datum,"Notiz; Quelle; Intern",Betrag\n2026-11-01,"a;b","1,234.56"');
+ assert.equal(comma.delimiter,',');
+ assert.equal(comma.rows[0]['Notiz; Quelle; Intern'],'a;b');
+ const tab=parseCSV('Datum\t"Notiz, Quelle; Intern"\tBetrag\n2026-11-01\t"a\tb"\t1.234,56');
+ assert.equal(tab.delimiter,'\t');
+ assert.equal(tab.rows[0]['Notiz, Quelle; Intern'],'a\tb');
+ assert.equal(normalizeCSVNumber(comma.rows[0].Betrag),'1234.56');
+ assert.equal(normalizeCSVNumber(tab.rows[0].Betrag),'1234.56');
+});
+test('CSV delimiter detection uses the first nonempty logical record and preserves source lines',()=>{
+ const multiline='\uFEFF\r\n \r\n""\r\n"Notiz, Quelle\r\n ""intern""";Betrag\r\n"a\r\nb";12,50';
+ const header='Notiz, Quelle\r\n "intern"';
+ assert.deepEqual(parseCSV(multiline).headers,[header,'Betrag']);
+ assert.deepEqual(readCSVRecords(multiline),{delimiter:';',records:[
+  {line:4,cells:[header,'Betrag']},{line:6,cells:['a\r\nb','12,50']}
+ ]});
+ const long='A'.repeat(1300);
+ assert.deepEqual(parseCSV(long+',Betrag\rPosition,9.9').headers,[long.slice(0,120),'Betrag']);
+});
+test('CSV delimiter defaults, explicit choices and error contracts stay compatible',()=>{
+ assert.deepEqual(parseCSV('"A;B,C\tD"\nText'),{delimiter:';',sourceName:'',headers:['A;B,C\tD'],rows:[{'A;B,C\tD':'Text'}]});
+ assert.equal(parseCSV('A;B,C\nx;y,z').delimiter,';');
+ assert.equal(parseCSV('A,B\tC\nx,y\tz').delimiter,',');
+ assert.equal(parseCSV('A;B,C\nx;y,z',{delimiter:','}).delimiter,',');
+ assert.throws(()=>readCSVRecords('a;b\nx;y',{delimiter:'|'}),/Trennzeichen ungültig/);
+ assert.throws(()=>parseCSV('Datum;"Notiz, Quelle\n2026-11-01;"x'),/Anführungszeichen/);
+ assert.throws(()=>parseCSV('Datum;"Notiz, Quelle'),/nicht geschlossenes Anführungszeichen/);
+ assert.throws(()=>parseCSV('Datum;Not"iz\nx;y'),/ungültiges Anführungszeichen/);
+ assert.throws(()=>parseCSV('Datum;"Notiz"x\nx;y'),/Zeichen nach einem schließenden Anführungszeichen/);
+ assert.throws(()=>parseCSV('A\n'+'x'.repeat(2_000_000)),/2 MB/);
+ assert.equal(parseCSV('A\n'+'x\n'.repeat(5000)).rows.length,5000);
+ assert.throws(()=>parseCSV('A\n'+'x\n'.repeat(5001)),/maximal 5.000 Datenzeilen/);
+});
 const batch=(m,files,options={})=>{const b=prepareCSVBatch(files);return previewCSV(m,b.parsed,inferMapping(b.parsed.headers),options);};
 const row=(name,id='',qty='100')=>({name,text:`date;type;position;quantity;price;id\n2025-01-01;deposit;A;${qty};1;${id}`});
 test('Multi-file overlap is chronological, exact, side-effect free and replay/restore idempotent',()=>{
