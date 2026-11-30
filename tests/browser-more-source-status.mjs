@@ -142,7 +142,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     for(const visible of [true,false]){
      await setInstallVisible(visible);
      assert.equal(await page.locator('#installButtonMobile').isVisible(),visible);
-     assert.equal(await page.locator('#headBackup').isVisible(),!visible);
+     assert.equal(await page.locator('#headBackup').isVisible(),!visible&&stage!=='leer');
+     assert.equal(await page.locator('#systemEmptyLabel').isVisible(),!visible&&stage==='leer');
      await assertGeometry(width);
      await checkFocus();
      if(process.env.UI_MORE_SCREENSHOTS&&engine==='chromium')await header.screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${stage}-${width}-${visible?'install':'installed'}.png`});
@@ -176,9 +177,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await go('positions');assert.equal(await page.locator('#mobileContext .entry-title').innerText(),'0 Positionen');
   await go('bookings');assert.equal(await page.locator('.booking-scope').innerText(),'0 Buchungen');
   await more();assert.equal(await page.locator('#systemAccountCount').innerText(),'0 Anbieter · 0 Konten');
-  assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'attention');
+  assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'neutral');
   assert.equal(await badge('marketSettings').getAttribute('data-state'),'partial');
-  await checkWidths(['Kurse 1/4','Worker 0/2','Chains 0/3','Täglich'],'leer',['idle','open','idle'],'attention');
+  await checkWidths(['Kurse 1/4','Worker 0/2','Chains 0/3','Täglich'],'leer',['idle','idle','idle'],'neutral');
   await page.evaluate(async({alphaKey,marketstackKey})=>{
    const {blankModel,createProvider,createAccount,createPosition,snapshot}=await import('/src/model.js');
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');

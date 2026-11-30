@@ -557,7 +557,10 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   chip.hidden=!review.groups.length;
   $('dashboardReviewLabel').textContent=review.groups.length+' Position'+(review.groups.length===1?'':'en')+' prüfen';
   chip.setAttribute('aria-label',$('dashboardReviewLabel').textContent+' · Prüfbereich öffnen');
-  const onboarding=$('onboarding');onboarding.classList.toggle('hidden',!!model.providers.length);if(!model.providers.length)onboarding.innerHTML='<strong>Willkommen bei FolioLab</strong><p>Erfasse deine erste Anlage oder importiere ein vorhandenes Backup.</p><div class="toolbar-buttons"><button class="btn primary" data-action="start-wizard">+ Erste Anlage</button><button class="btn outline" data-action="start-import">Backup importieren</button></div>';
+  const onboarding=$('onboarding');onboarding.classList.toggle('hidden',!!model.providers.length);
+  if(!model.providers.length)onboarding.innerHTML='<strong>Willkommen bei FolioLab</strong><p>Erfasse deine erste Anlage oder importiere vorhandene Daten.</p><div class="toolbar-buttons"><button class="btn primary" data-action="start-wizard">+ Erste Anlage</button><button class="btn tonal" data-action="start-csv-import">CSV importieren</button><button class="btn tonal" data-action="start-import">Backup importieren</button></div>';
+  $('dashboardPage').querySelector('.dashboard-history [data-go="history"]').hidden=!model.positions.length&&!model.snapshots.length;
+  $('dashboardPage').querySelector('.dashboard-providers [data-go="positions"]').hidden=!model.positions.length;
    const wealth=wealthView();
   const alloc=allocationBreakdown(model,valueEUR,TYPES);
   renderAllocationHead(alloc,aggregate);
@@ -870,9 +873,9 @@ function renderHistory(){
  comparisonToggle.closest('label').hidden=!reference||relative;
  $('coverageCapital').hidden=Boolean(reference)||modelHistorySelected;
  $('coverageCapitalNote').hidden=Boolean(model.externalCashFlows?.length);
- $('historyChart').innerHTML=emptyHistory?'<div class="history-empty-content"><p>'+
-  (model.positions.length?'Für den Verlauf fehlen historische Kurse oder Bestände.':'Lege zuerst eine Anlage an.')+
-  '</p><button type="button" class="btn outline" data-action="'+(model.positions.length?'history-positions':'start-wizard')+'">'+(model.positions.length?'Positionen und Historie prüfen':'+ Anlage hinzufügen')+'</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>':relative?drawRelativeHistory(gain,historyChartStyle,wealth.basis==='observed'&&!modelHistorySelected):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
+ const historyStart='<article class="portfolio-start-card" aria-labelledby="historyStartTitle"><h2 id="historyStartTitle">Mit dem Verlauf starten</h2><p>Dein Vermögensverlauf entsteht automatisch aus Anlagen, Buchungen und importierten CSV-Historien.</p><div class="toolbar-buttons"><button type="button" class="btn primary" data-action="start-wizard">+ Anlage</button><button type="button" class="btn tonal" data-action="start-csv-import">CSV importieren</button></div></article>';
+ const historyIncomplete='<div class="history-empty-content"><p>Für den Verlauf fehlen historische Kurse oder Bestände.</p><button type="button" class="btn outline" data-action="history-positions">Positionen und Historie prüfen</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>';
+ $('historyChart').innerHTML=emptyHistory?(model.positions.length?historyIncomplete:historyStart):relative?drawRelativeHistory(gain,historyChartStyle,wealth.basis==='observed'&&!modelHistorySelected):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
  comparisonToggle.closest('.history-capital-comparison').hidden=!$('historyChart').querySelector('.chart-plot')||relative||!reference;
  attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderReferences();renderSnapshotCalendar();}
 function renderPositions(){
@@ -986,7 +989,7 @@ function renderPositions(){
    '<li>'+svg('asset-etf',18)+'<div><strong>ETFs und Aktien</strong><span>Trage deine Wertpapiere mit Stückzahl und Kurs ein.</span></div></li>'+
    '<li>'+svg('wallet',18)+'<div><strong>Krypto-Wallets</strong><span>Verbinde eine unterstützte Wallet über ihre öffentliche Adresse.</span></div></li>'+
    '<li>'+svg('bank',18)+'<div><strong>Guthaben</strong><span>Erfasse den Kontostand deines Giro-, Tagesgeld- oder Festgeldkontos.</span></div></li></ul>'+
-   '<p class="booking-csv-note">Du hast bereits ein FolioLab-Backup? <button type="button" class="link-button" data-action="start-import">Backup importieren</button></p></article>';
+   '<p class="booking-csv-note"><button type="button" class="btn tonal" data-action="start-import">Backup importieren</button></p></article>';
   return;
  }
  $('positionList').innerHTML=visible.length?positionRows+
@@ -1422,6 +1425,11 @@ async function confirmLegacyQuoteRepair(positionId,field,button){
  }catch(error){notify('Kursprüfung: '+String(error.message||error).slice(0,180),true);}
  finally{button.disabled=false;}
 }
+function syncEmptyHeaderStatus(){
+ const empty=$('systemHeader').dataset.backup==='empty',installHidden=$('installButtonMobile').hidden;
+ $('headBackup').hidden=empty||!installHidden;
+ $('systemEmptyLabel').hidden=!empty||!installHidden;
+}
 function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summaryOnly=false}={}){
  const element=$('backupStatus');
  if(!element)return;
@@ -1433,14 +1441,14 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  const localBackupAt=date.getTime()||0;
  const latest=Math.max(driveBackupAt,localBackupAt);
  const changes=backupCounter();
- const state=latest?(changes?'due':'saved'):'open';
+ const hasLocalData=Boolean(model.providers.length||model.accounts.length||model.positions.length||model.bookings.length||model.snapshots.length);
+ const state=hasLocalData?(latest?(changes?'due':'saved'):'open'):'empty';
  const system=$('systemHeader');
  system.dataset.storage=storageState;
  system.dataset.backup=state;
- const hasLocalData=Boolean(model.providers.length||model.accounts.length||model.positions.length||model.bookings.length||model.snapshots.length);
  const storageLabel={saved:hasLocalData?'Lokale Daten aktiv':'Noch keine lokalen Portfoliodaten',saving:'Speichert lokal',warning:'Speicher prüfen',error:'Speicherfehler',conflict:'Speicherkonflikt'}[storageState]||'Speicher wird geprüft';
  const storageTone=storageState==='saved'&&hasLocalData?'ok':['error','warning','conflict'].includes(storageState)?'open':'idle';
- const localBackupLabel=localBackupAt?'Lokales Backup erstellt am '+date.toLocaleDateString('de-AT'):'Noch kein lokales Backup erstellt';
+ const localBackupLabel=!hasLocalData?'Keine lokalen Portfoliodaten':localBackupAt?'Lokales Backup erstellt am '+date.toLocaleDateString('de-AT'):'Noch kein lokales Backup erstellt';
  const connected=remote.connected&&remote.vaultConfigured&&!remote.error&&!remote.offline;
  const driveSaved=connected&&driveBackupAt>0&&driveBackupAt===latest&&!remote.due&&state==='saved';
  const driveLabel=driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):remote.error?'Drive-Status prüfen':remote.offline?'Offline':'Nicht verbunden';
@@ -1451,14 +1459,15 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  ];
  for(const [id,label,description,tone] of stations){
   const station=$(id);
-  station.dataset.state=tone;
+  station.dataset.state=hasLocalData?tone:'idle';
   station.title=description;
   station.setAttribute('aria-label',label+' · '+description);
  }
- $('headBackup').textContent=state==='saved'?'✓ Gesichert':'⚠ Backup offen';
- $('systemBackupStrip').dataset.tone=storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
+ $('headBackup').textContent=state==='saved'?'✓ Gesichert':state==='empty'?'':'⚠ Backup offen';
+ $('systemBackupStrip').dataset.tone=!hasLocalData?'neutral':storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
+ syncEmptyHeaderStatus();
  if(summaryOnly||element.classList.contains('lab-loading'))return;
- element.textContent=value&&Number.isFinite(date.getTime())
+ element.textContent=!hasLocalData?'Noch keine Portfoliodaten zum Sichern.':value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
   :'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.';
 }
@@ -3265,7 +3274,7 @@ function openHistoricalPriceCSV(positionId){
  },{once:true});
  input.click();
 }
-async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){case 'archive-position':openPositionArchive(id);break;case 'select-positions':positionSelecting=true;renderPositions();focusPositionSelection();break;case 'archive-selected':openSelectedPositionArchive();break;case 'clear-position-selection':selectedPositionIds=[];renderPositions();focusPositionSelection();break;case 'cancel-selection':selectedPositionIds=[];positionSelecting=false;renderPositions();focusPositionSelection();break;case 'preview-removal':openPositionRemoval();break;case 'refresh-quality-sources':{const pending=refreshAll();renderPositions();await pending;if(page==='positions'&&qualityReviewOpen){renderPositions();$('qualityReviewSourceActions').querySelector('button')?.focus({preventScroll:true});}break;}case 'toggle-quality-review':if(qualityReviewOpen)closeQualityReview();else openQualityReview();break;case 'open-quality-review':openQualityReview();break;case 'close-quality-review':closeQualityReview();break;case 'more-quality-review':{const previous=qualityReviewLimit;qualityReviewLimit+=50;renderPositions();const next=$('qualityReviewList').children[previous];(next?.querySelector('button')||$('qualityReviewHeading')).focus({preventScroll:true});next?.scrollIntoView({block:'nearest'});break;}case 'review-legacy-quote':if(!qualityReviewOpen)openQualityReview();$('legacyQuoteAudit').open=true;legacyAuditPerformed=true;renderLegacyQuoteAudit();$('runLegacyQuoteAudit').focus();break;case 'reset-quality-review':reviewKind='all';reviewAccount='';qualityReviewLimit=50;renderPositions();$('qualityReviewKind').focus();break;case 'reset-booking-filters':bookingMonth='';$('bookingSearch').value='';$('bookingFilterType').value='';$('bookingArchiveFilter').value='all';bookingLimit=100;renderBookings();$('bookingSearch').focus();break;case 'reset-income-filters':incomeYear='';incomeAccount='';incomeLimit=100;renderBookings();$('incomeYear').focus();break;case 'more-income-lines':incomeLimit+=100;renderBookings();$('incomeRecords').open=true;break;case 'booking-transfer':transferMatchingUI.open(button,{bookingId:id});break;case 'account-transfer-review':case 'transfer-matching':transferMatchingUI.open(button);break;case 'check-cash-balance':openCashBalanceCheck(id);break;case 'booking-history':bookingHistoryUI.open(id,button);break;case 'wallet-history':walletHistoryUI.open(id,button);break;case 'retry-price-chart':showPositionDetail(id);break;case 'import-price-history':openHistoricalPriceCSV(id);break;case 'remove-price-history':{if(!model.priceHistories?.[id])break;if(confirm('Nur die für diese Position importierten CSV-Kurse entfernen? Bestand und Stichtage bleiben unverändert.')){const previous=model.priceHistories[id];delete model.priceHistories[id];try{await save();}catch(err){model.priceHistories[id]=previous;notify(err.message,true);break;}notify('Importierten Kursverlauf entfernt.');}break;}case 'more-listing-review':listingReviewLimit+=50;renderPositions();break;case 'more-positions':positionLimit+=100;renderPositions();break;case 'more-bookings':bookingLimit+=100;renderBookings();break;case 'start-booking':openBooking();break;case 'start-csv':openCSVImport({openPicker:true});break;case 'view-account':filter='account:'+id;go('positions');break;case 'history-positions':go('positions');break;case 'start-wizard':assetWizard.open();break;case 'start-provider':go('more');openProvider();break;case 'start-wallet':openWalletImport();break;case 'start-import':$('backupFile').click();break;case 'edit-position':openPosition(model.positions.find(x=>x.id===id));break;case 'delete-position':confirmDeletePosition(id);break;case 'edit-snapshot':{const shot=model.snapshots.find(x=>x.id===id);if(shot)openSnapshot(shot);break;}case 'edit-provider':openProvider(model.providers.find(x=>x.id===id));break;case 'edit-account':openAccount(model.accounts.find(x=>x.id===id));break;case 'delete-account':{if(model.positions.some(p=>p.accountId===id))return notify('Konto enthält Positionen – zuerst umziehen oder löschen.',true);if(confirm('Konto wirklich löschen?')){model.accounts=model.accounts.filter(a=>a.id!==id);await save();}break;}case 'delete-provider':{if(model.positions.some(p=>p.providerId===id)||model.accounts.some(a=>a.providerId===id))return notify('Dieser Anbieter besitzt noch Konten oder Positionen.',true);if(confirm('Anbieter wirklich löschen?')){model.providers=model.providers.filter(x=>x.id!==id);if(filter===id)filter='all';await save();}break;}case 'delete-snapshot':{try{openReferenceRemoval([id]);}catch(error){notify(error.message,true);}break;
+async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){case 'archive-position':openPositionArchive(id);break;case 'select-positions':positionSelecting=true;renderPositions();focusPositionSelection();break;case 'archive-selected':openSelectedPositionArchive();break;case 'clear-position-selection':selectedPositionIds=[];renderPositions();focusPositionSelection();break;case 'cancel-selection':selectedPositionIds=[];positionSelecting=false;renderPositions();focusPositionSelection();break;case 'preview-removal':openPositionRemoval();break;case 'refresh-quality-sources':{const pending=refreshAll();renderPositions();await pending;if(page==='positions'&&qualityReviewOpen){renderPositions();$('qualityReviewSourceActions').querySelector('button')?.focus({preventScroll:true});}break;}case 'toggle-quality-review':if(qualityReviewOpen)closeQualityReview();else openQualityReview();break;case 'open-quality-review':openQualityReview();break;case 'close-quality-review':closeQualityReview();break;case 'more-quality-review':{const previous=qualityReviewLimit;qualityReviewLimit+=50;renderPositions();const next=$('qualityReviewList').children[previous];(next?.querySelector('button')||$('qualityReviewHeading')).focus({preventScroll:true});next?.scrollIntoView({block:'nearest'});break;}case 'review-legacy-quote':if(!qualityReviewOpen)openQualityReview();$('legacyQuoteAudit').open=true;legacyAuditPerformed=true;renderLegacyQuoteAudit();$('runLegacyQuoteAudit').focus();break;case 'reset-quality-review':reviewKind='all';reviewAccount='';qualityReviewLimit=50;renderPositions();$('qualityReviewKind').focus();break;case 'reset-booking-filters':bookingMonth='';$('bookingSearch').value='';$('bookingFilterType').value='';$('bookingArchiveFilter').value='all';bookingLimit=100;renderBookings();$('bookingSearch').focus();break;case 'reset-income-filters':incomeYear='';incomeAccount='';incomeLimit=100;renderBookings();$('incomeYear').focus();break;case 'more-income-lines':incomeLimit+=100;renderBookings();$('incomeRecords').open=true;break;case 'booking-transfer':transferMatchingUI.open(button,{bookingId:id});break;case 'account-transfer-review':case 'transfer-matching':transferMatchingUI.open(button);break;case 'check-cash-balance':openCashBalanceCheck(id);break;case 'booking-history':bookingHistoryUI.open(id,button);break;case 'wallet-history':walletHistoryUI.open(id,button);break;case 'retry-price-chart':showPositionDetail(id);break;case 'import-price-history':openHistoricalPriceCSV(id);break;case 'remove-price-history':{if(!model.priceHistories?.[id])break;if(confirm('Nur die für diese Position importierten CSV-Kurse entfernen? Bestand und Stichtage bleiben unverändert.')){const previous=model.priceHistories[id];delete model.priceHistories[id];try{await save();}catch(err){model.priceHistories[id]=previous;notify(err.message,true);break;}notify('Importierten Kursverlauf entfernt.');}break;}case 'more-listing-review':listingReviewLimit+=50;renderPositions();break;case 'more-positions':positionLimit+=100;renderPositions();break;case 'more-bookings':bookingLimit+=100;renderBookings();break;case 'start-booking':openBooking();break;case 'start-csv':openCSVImport({openPicker:true});break;case 'view-account':filter='account:'+id;go('positions');break;case 'history-positions':go('positions');break;case 'start-wizard':assetWizard.open();break;case 'start-provider':go('more');openProvider();break;case 'start-wallet':openWalletImport();break;case 'start-csv-import':$('openCSVImport').click();break;case 'start-import':$('backupFile').click();break;case 'edit-position':openPosition(model.positions.find(x=>x.id===id));break;case 'delete-position':confirmDeletePosition(id);break;case 'edit-snapshot':{const shot=model.snapshots.find(x=>x.id===id);if(shot)openSnapshot(shot);break;}case 'edit-provider':openProvider(model.providers.find(x=>x.id===id));break;case 'edit-account':openAccount(model.accounts.find(x=>x.id===id));break;case 'delete-account':{if(model.positions.some(p=>p.accountId===id))return notify('Konto enthält Positionen – zuerst umziehen oder löschen.',true);if(confirm('Konto wirklich löschen?')){model.accounts=model.accounts.filter(a=>a.id!==id);await save();}break;}case 'delete-provider':{if(model.positions.some(p=>p.providerId===id)||model.accounts.some(a=>a.providerId===id))return notify('Dieser Anbieter besitzt noch Konten oder Positionen.',true);if(confirm('Anbieter wirklich löschen?')){model.providers=model.providers.filter(x=>x.id!==id);if(filter===id)filter='all';await save();}break;}case 'delete-snapshot':{try{openReferenceRemoval([id]);}catch(error){notify(error.message,true);}break;
 }}}
 // Only explicit successful model replacements discard API drafts. Ordinary
 // render/save paths must keep the user's unfinished form values.
@@ -3981,7 +3990,6 @@ function updateInstallControls(){
   (Boolean(document.fullscreenElement)&&fullscreenFromStandalone)||
   navigator.standalone===true||document.documentElement.dataset.appInstalled==='1'||relatedInstallState==='installed';
  const direct=Boolean(installPrompt);
- $('headBackup').hidden=!installed;
  const hint=$('sidebarInstallHint'),active=document.activeElement;
  document.querySelectorAll('[data-install-action]').forEach(button=>{
   const manual=button.id==='installButtonMobile'&&!direct;
@@ -3990,6 +3998,7 @@ function updateInstallControls(){
   const name='FolioLab als App installieren';
   button.setAttribute('aria-label',name);button.title=name;
  });
+ syncEmptyHeaderStatus();
 
  if(installed&&$('installHelpDialog').open)$('installHelpDialog').close();
  hint.hidden=installed||!direct||installPromptBusy||!installDesktopMedia.matches||installHintPreference.dismissed;
@@ -4004,7 +4013,7 @@ const fullscreenButton=$('toggleFullscreen'),fullscreenRoot=document.documentEle
 if(document.fullscreenEnabled&&typeof fullscreenRoot.requestFullscreen==='function'&&typeof document.exitFullscreen==='function'){
  const updateFullscreenButton=()=>{
   fullscreenButton.hidden=launchedFullscreen();
-  fullscreenButton.textContent=document.fullscreenElement===fullscreenRoot?'Vollbild beenden':'Vollbild';
+  fullscreenButton.setAttribute('aria-pressed',String(document.fullscreenElement===fullscreenRoot));
  };
  fullscreenButton.addEventListener('click',async()=>{
   try{

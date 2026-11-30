@@ -70,7 +70,7 @@ function accountMark(name,palette,esc){
 }
 
 export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new Set(),expandedPositions=new Set()) {
-  if(!model.providers.length) return '<div class="empty">Lege unter „Mehr“ deinen ersten Anbieter an.</div>';
+  if(!model.providers.length) return '<p class="empty-note provider-empty-note">Deine Konten und Depots erscheinen hier, sobald du eine Anlage erfasst oder Daten importierst.</p>';
   const positionsByAccount=new Map();
   for(const position of model.positions){
     if(!positionsByAccount.has(position.accountId))positionsByAccount.set(position.accountId,[]);
