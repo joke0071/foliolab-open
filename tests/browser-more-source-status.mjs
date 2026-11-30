@@ -41,6 +41,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const stations=page.locator('#systemBackupStrip a');
   const stationStates=()=>stations.evaluateAll(links=>links.map(link=>link.dataset.state));
   const heights=new Map();
+  const setInstallVisible=visible=>page.evaluate(visible=>{
+   if(visible){
+    delete document.documentElement.dataset.appInstalled;
+    window.dispatchEvent(new Event('beforeinstallprompt',{cancelable:true}));
+   }else window.dispatchEvent(new Event('appinstalled'));
+  },visible);
   const waitForBadge=(id,expected)=>page.waitForFunction(([id,text])=>document.getElementById(id).textContent===text,[id,expected]);
   const layout=()=>header.evaluate(el=>{
    const css=getComputedStyle(el);
@@ -50,28 +56,68 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const assertGeometry=async width=>{
    const geometry=await badges.evaluateAll(links=>links.map(link=>{
     const box=link.getBoundingClientRect(),label=link.querySelector('span'),css=getComputedStyle(link);
-    return {left:box.left,right:box.right,top:box.top,width:box.width,fits:label.scrollWidth<=label.clientWidth+1,
+    return {left:box.left,right:box.right,top:box.top,width:box.width,height:box.height,
+     fits:label.getBoundingClientRect().width<=box.width&&label.getClientRects().length===1,
+     color:css.color,weight:css.fontWeight,state:link.dataset.state,
      plain:css.backgroundImage==='none'&&css.backgroundColor==='rgba(0, 0, 0, 0)'&&css.textDecorationLine==='none'};
    }));
-   assert.ok(geometry.every((r,i)=>r.width>=44&&r.left>=0&&r.right<=width&&r.fits&&r.plain&&
+   assert.ok(geometry.every((r,i)=>r.width>=44&&r.height>=24&&r.left>=0&&r.right<=width&&r.fits&&r.plain&&r.weight==='500'&&
     Math.abs(r.top-geometry[0].top)<1&&(!i||r.left>=geometry[i-1].right-.5)),JSON.stringify({width,geometry}));
-   const heading=await page.locator('.system-heading').evaluate(el=>[...el.children].filter(node=>!node.hidden).map(node=>node.getBoundingClientRect().toJSON()));
-   const strip=await page.locator('#systemBackupStrip').boundingBox();
-   assert.ok(heading.every((r,i)=>r.left>=0&&r.right<=width&&r.bottom<=strip.y+.5&&(!i||r.left>=heading[i-1].right-.5)),JSON.stringify({width,heading,strip}));
-   assert.equal(strip.height,30);
-   const storage=await stations.evaluateAll(links=>links.map(link=>{
-    const box=link.getBoundingClientRect();
-    return {left:box.left,right:box.right,top:box.top,height:box.height,
-     stroke:getComputedStyle(link.querySelector('svg')).strokeWidth,fits:link.scrollWidth<=link.clientWidth+1};
+   assert.ok(geometry.every(r=>Math.abs(r.width-geometry[0].width)<.5),'source targets share the row evenly');
+   const heading=await page.locator('.system-heading').evaluate(el=>[...el.children].filter(node=>!node.hidden).map(node=>{
+    const range=document.createRange();range.selectNodeContents(node);
+    const box=node.getBoundingClientRect(),content=range.getBoundingClientRect();
+    return {...box.toJSON(),fits:content.left>=box.left-.5&&content.right<=box.right+.5};
    }));
-   assert.ok(storage.every((box,i)=>box.left>=strip.x&&box.right<=strip.x+strip.width&&box.height===30&&box.stroke==='1.5px'&&box.fits&&
+   const strip=await page.locator('#systemBackupStrip').boundingBox();
+   assert.ok(heading.every((r,i)=>r.left>=0&&r.right<=width&&r.bottom<=strip.y+.5&&r.fits&&
+    Math.abs(r.top+r.height/2-heading[0].top-heading[0].height/2)<1&&
+    (!i||r.height>=44&&r.width>=44&&r.left>=heading[i-1].right-.5)),JSON.stringify({width,heading,strip}));
+   const storage=await stations.evaluateAll(links=>links.map(link=>{
+    const box=link.getBoundingClientRect(),badge=link.querySelector('.system-storage-icon'),style=getComputedStyle(badge);
+    const glyphs=[...badge.children].filter(glyph=>glyph.getClientRects().length).map(glyph=>glyph.dataset.summaryIcon);
+    return {...box.toJSON(),glyphs,background:style.backgroundColor,opacity:style.opacity,weight:getComputedStyle(link).fontWeight,
+     fits:link.scrollWidth<=link.clientWidth+1};
+   }));
+   assert.ok(storage.every((box,i)=>box.left>=strip.x-.5&&box.right<=strip.x+strip.width+.5&&box.height>=24&&box.width>=44&&box.fits&&
     Math.abs(box.top-storage[0].top)<1&&(!i||box.left>storage[i-1].right)),JSON.stringify({width,storage}));
+   const states=await stationStates();
+   const expected=states.map((state,i)=>{
+    const glyphs=i===1?[state==='open'?'shield-alert':'shield']:[i===0?'database':'cloud',...(state==='ok'?['check']:[])];
+    const [background,opacity,weight]={
+     ok:['rgba(16, 185, 129, 0.16)','1','600'],
+     open:['rgba(245, 158, 11, 0.16)','1','600'],
+     idle:['rgba(0, 0, 0, 0)','0.6','400']
+    }[state];
+    return {glyphs,background,opacity,weight};
+   });
+   assert.deepEqual(storage.map(({glyphs,background,opacity,weight})=>({glyphs,background,opacity,weight})),expected);
+   assert.ok(await page.locator('#headDriveStorage [data-summary-icon=cloud] svg').evaluate(svg=>{
+    const {x,y,width,height}=svg.querySelector('path').getBBox();
+    const view=svg.viewBox.baseVal;
+    return x>view.x+1&&y>view.y+1&&x+width<view.x+view.width-1&&y+height<view.y+view.height-1&&
+     getComputedStyle(svg).overflow==='visible'&&getComputedStyle(svg.closest('.system-storage-icon')).overflow==='visible';
+   }),'the cloud path and stroke fit inside the SVG');
+   assert.deepEqual(await page.locator('.system-source-status > [aria-hidden=true]').allTextContents(),['·','·','·']);
+   assert.equal(await page.locator('.system-source-status i,#systemBackupStrip i').count(),0);
+   const [ink,muted]=await page.locator('#systemHeader,#systemAccountCount').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).color));
+   assert.ok(geometry.every(item=>item.color===(item.state==='default'?muted:ink)));
    assert.ok(strip.y+strip.height<=geometry[0].top+.5);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    assert.equal(await header.locator('input,select,textarea,form').count(),0);
    const headerHTML=await header.innerHTML();
    for(const value of secrets)assert.ok(!headerHTML.includes(value));
    if(heights.has(width))assert.equal((await layout()).height,heights.get(width));
+  };
+  const checkFocus=async()=>{
+   const actions=await page.locator('#systemHeader :is(button:enabled,a):visible').all();
+   await actions[1].focus();
+   await page.keyboard.press('Shift+Tab');
+   for(const action of actions){
+    assert.ok(await action.evaluate(el=>el===document.activeElement&&el.matches(':focus-visible')&&getComputedStyle(el).outlineStyle!=='none'),
+     'visible focus follows the three rows: '+await action.innerText());
+    await page.keyboard.press('Tab');
+   }
   };
   const checkWidths=async(expected,stage,storage,tone)=>{
    for(const width of widths){
@@ -91,9 +137,17 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     }
     heights.set(width,system.height);
     assert.deepEqual(await badges.allTextContents(),expected);
-    await assertGeometry(width);
     assert.deepEqual(await stationStates(),storage);
     assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),tone);
+    for(const visible of [true,false]){
+     await setInstallVisible(visible);
+     assert.equal(await page.locator('#installButtonMobile').isVisible(),visible);
+     assert.equal(await page.locator('#headBackup').isVisible(),!visible);
+     await assertGeometry(width);
+     await checkFocus();
+     if(process.env.UI_MORE_SCREENSHOTS&&engine==='chromium')await header.screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${stage}-${width}-${visible?'install':'installed'}.png`});
+     console.log(`${engine} · ${width} px · ${stage} · Installieren ${visible?'sichtbar':'ausgeblendet'} · 3 Zeilen`);
+    }
     for(const [selector,id,section] of statusLinks){
      await page.locator(selector).tap();
      assert.equal(new URL(page.url()).hash,'#'+id);
@@ -113,7 +167,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     }
     await page.locator('#sectionNav [data-section=moreData]').tap();
     await noFocusRing();
-    if(process.env.UI_MORE_SCREENSHOTS&&engine==='chromium')await header.screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${stage}-${width}.png`});
     console.log(`${engine} · ${width} px · ${stage} · ${system.height} px · 8 Ziele · 5 Tabs`);
    }
   };
