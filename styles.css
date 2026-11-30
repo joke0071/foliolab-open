@@ -3425,7 +3425,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  background:radial-gradient(ellipse at 0% 0%,rgb(102 157 244 / 12%),transparent 62%),
   linear-gradient(110deg,#deebff,#eee9fa 58%,var(--canvas))
 }
-#systemHeader{width:100%;min-width:0;color:var(--ink)}
+#systemHeader{container-type:inline-size;width:100%;min-width:0;color:var(--ink)}
 .system-heading{justify-content:flex-start;gap:clamp(4px,calc(1.8vw - 2px),8px);min-height:44px;flex-wrap:nowrap;white-space:nowrap}
 .system-heading h2{margin:0;font-size:clamp(.75rem,3.8vw,1rem);font-weight:700}
 .system-heading a:not([hidden]){display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
@@ -3471,6 +3471,12 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  color:var(--ink);font-weight:500;white-space:nowrap;text-decoration:none
 }
 .system-source-status [data-state=default]{color:var(--muted)}
+/* Retain every control when text enlargement exceeds the width of a row. */
+@container (max-width:17em){
+ .system-heading,.system-backup-strip{flex-wrap:wrap}
+ .system-account-link,.system-source-status a{white-space:normal;overflow-wrap:anywhere}
+ .system-source-status a{text-align:center}
+}
 @media(hover:hover){#systemHeader a:hover{text-decoration:underline;text-underline-offset:3px}}
 #systemHeader a:focus-visible,#sectionNav a:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
 @media(min-width:721px){
