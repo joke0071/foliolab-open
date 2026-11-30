@@ -46,7 +46,6 @@ export function reviewBookingSelection(model,selectedIds,matchingIds){
 // Economic edits require a complete, independently balanced EUR journal.
 import {captureOpenings,executeTransaction,validateJournalEntry,nextJournalSequence,rebuildJournalPositions} from './transactions.js';
 import {units,exact,mul} from './decimal.js';
-import {assetKey} from './assets.js';
 import {safeImport,totalExactEUR} from './model.js';
 import {sourceDigest,provenCashImport,importSourceKey,importedFundSaleSettlement,recordedEURPurchaseWithFee} from './import-identity.js';
 const cashTypes=new Set(['deposit','withdraw','dividend','interest','fee','tax']);
@@ -132,11 +131,9 @@ function validTradePosition(position){
   (position.valuationMode??'included')==='included';
 }
 
-export function tradeReplayDestinations(model,booking){
- const current=model.positions.find(position=>position.id===booking.positionId);
- const key=assetKey(current);
+export function tradeReplayDestinations(model){
  return {
-  assets:model.positions.filter(position=>validTradePosition(position)&&position.kind===current.kind&&assetKey(position)===key),
+  assets:model.positions.filter(position=>validTradePosition(position)&&['stock','etf','fund'].includes(position.kind)),
   settlements:model.positions.filter(position=>validTradePosition(position)&&position.kind==='cash'),
  };
 }
@@ -144,11 +141,11 @@ export function tradeReplayDestinations(model,booking){
 function replayTradeChange(candidate,booking,journal,trade,action,changes){
  const date=action==='edit'?(changes.date??booking.date):booking.date;
  const affectedSince=date<booking.date?date:booking.date;
- const destinations=tradeReplayDestinations(candidate,booking);
+ const destinations=tradeReplayDestinations(candidate);
  const nextPosition=destinations.assets.find(position=>position.id===(changes.positionId??booking.positionId));
  const cashId=changes.cashPositionId===undefined?trade.cashId:changes.cashPositionId;
  const cash=destinations.settlements.find(position=>position.id===cashId)??null;
- if(!nextPosition)throw Error('Die Zielposition muss dieselbe Anlage in einem eigenen EUR-Depot abbilden.');
+ if(!nextPosition)throw Error('Die Zielposition muss eine eigene EUR-Wertpapieranlage sein.');
  if(cashId!=null&&!cash)throw Error('Das neue Verrechnungskonto ist keine eigene EUR-Guthabenposition.');
  const assetIds=new Set([booking.positionId,nextPosition.id]);
  const ids=new Set([...assetIds,trade.cashId,cashId].filter(Boolean));
@@ -171,7 +168,7 @@ function replayTradeChange(candidate,booking,journal,trade,action,changes){
   candidate.journalEntries=candidate.journalEntries.filter(entry=>entry.id!==journal.id);
   if(candidate.bookingPresentation)setArchivePresentation(candidate,{bookingIds:candidate.bookingPresentation.archivedIds.filter(id=>id!==booking.id)});
  }else{
-  if(Object.keys(changes).some(key=>!['quantity','date','notes','feeEUR','taxEUR','positionId','cashPositionId'].includes(key))){
+  if(Object.keys(changes).some(key=>!['quantity','date','notes','feeEUR','taxEUR','positionId','cashPositionId','type','unitPrice'].includes(key))){
    throw Error('Nicht unterstütztes Feld für die Handelsänderung.');
   }
   // A previously unused destination needs its observed opening before posting.
@@ -179,18 +176,22 @@ function replayTradeChange(candidate,booking,journal,trade,action,changes){
   const quantity=units(changes.quantity??booking.quantityExact),note=String(changes.notes??booking.notes??'').trim();
   const fee=units(changes.feeEUR??exact(trade.fee)),tax=units(changes.taxEUR??exact(trade.tax));
   if(quantity<=0n||fee<0n||tax<0n||note.length>180)throw Error('Buchungsmenge, Nebenkosten oder Notiz sind ungültig.');
-  const gross=mul(quantity,trade.price),net=-trade.side*gross-fee-tax;
+  const type=changes.type??booking.type;
+  if(!['buy','sell'].includes(type))throw Error('Für diese Anlage sind Kauf und Verkauf zulässig.');
+  const price=units(changes.unitPrice??exact(trade.price)),unitPrice=Number(exact(price));
+  if(price<=0n||!Number.isFinite(unitPrice)||units(unitPrice)!==price)throw Error('Der Kurs muss positiv und exakt speicherbar sein.');
+  const side=type==='buy'?1n:-1n,gross=mul(quantity,price),net=-side*gross-fee-tax;
   const status=cash?'recorded':'unresolved-clearing';
   Object.assign(booking,{quantityExact:exact(quantity),quantity:Number(exact(quantity)),
-   amountExactEUR:exact(gross),amountEUR:Number(exact(gross)),positionId:nextPosition.id,
+   type,unitPrice,amountExactEUR:exact(gross),amountEUR:Number(exact(gross)),positionId:nextPosition.id,
    positionName:nextPosition.name,accountId:nextPosition.accountId,cashPositionId:cashId,
    feeEUR:Number(exact(fee)),taxEUR:Number(exact(tax)),date,notes:note,reconciliationStatus:status});
   nextPosition.managementSource='transactions';
   if(cash)cash.managementSource='transactions';
-  Object.assign(journal,{date,status,cashPositionId:cashId});
+  Object.assign(journal,{type,date,status,cashPositionId:cashId});
   const [asset,counterpart,...charges]=journal.postings;
   Object.assign(asset,{positionId:nextPosition.id,accountId:nextPosition.accountId,
-   quantityDeltaExact:exact(trade.side*quantity),amountBookEURExact:exact(trade.side*gross)});
+   quantityDeltaExact:exact(side*quantity),amountBookEURExact:exact(side*gross)});
   Object.assign(counterpart,{role:cash?'cash':'clearing',positionId:cashId,accountId:cash?.accountId??null,
    quantityDeltaExact:cash?exact(net):null,amountBookEURExact:exact(net)});
   journal.postings=[asset,counterpart];
@@ -442,13 +443,13 @@ export function bookingChangePermissions(model,id){
 function economicBookingChange(booking,values){
  return (values.date??booking.date)!==booking.date||
   units(values.quantity??booking.quantityExact)!==units(booking.quantityExact)||
-  ['positionId','cashPositionId'].some(key=>values[key]!==undefined&&values[key]!==booking[key])||
-  ['feeEUR','taxEUR'].some(key=>values[key]!==undefined&&units(values[key])!==units(booking[key]));
+  ['positionId','cashPositionId','type'].some(key=>values[key]!==undefined&&values[key]!==booking[key])||
+  ['feeEUR','taxEUR','unitPrice'].some(key=>values[key]!==undefined&&units(values[key])!==units(booking[key]));
 }
 export function bookingEditRequest(booking,values){
  const economic=economicBookingChange(booking,values),changes={notes:values.notes};
  if(economic){
-  for(const key of ['quantity','date','feeEUR','taxEUR','positionId','cashPositionId'])if(values[key]!==undefined)changes[key]=values[key];
+  for(const key of ['quantity','date','feeEUR','taxEUR','positionId','cashPositionId','type','unitPrice'])if(values[key]!==undefined)changes[key]=values[key];
  }
  return {ids:[booking.id],action:economic?'edit':'notes',reason:values.reason,changes};
 }
