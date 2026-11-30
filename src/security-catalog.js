@@ -103,6 +103,7 @@ export function parseSecurityDirectory(input,{filename='referenz.csv',source='au
  const nameIdx=pick(columns,['instrument','securityname','name','fullname','fullnm','financialinstrumentname','instrumentname','shortname','fondsbezeichnung','fondsname','fundname','issuername']);
  const symbolIdx=pick(columns,['mnemonic','symbol','actsymbol','nasdaqsymbol','tradingsymbol','tickercode','ticker','tradingshortcode','exchangeinstrumentid']);
  const isinIdx=pick(columns,['isin','isincode','instrumentisin']);
+ const wknIdx=pick(columns,['wkn','wertpapierkennnummer']);
  const ccyIdx=pick(columns,['tradingcurrency','quotecurrency','pricecurrency','currency','currencycode','tradingcurr']);
  const settlementIdx=pick(columns,['settlementcurrency','settlementcurr','settlementccy']);
  const micIdx=pick(columns,['miccode','mic','tradingvenuemiccode','marketidentifiercode','venue','tradingvenue']);
@@ -134,7 +135,9 @@ export function parseSecurityDirectory(input,{filename='referenz.csv',source='au
   const kind=typeFrom(name,value(typeIdx),value(etfIdx),value(cfiIdx));
   const rowSource=sourceFromFile==='xetra'?'Xetra (Datei, lokal)':sourceFromFile==='nasdaq'?'Nasdaq (Datei, lokal)':sourceFromFile==='esma'?'ESMA (Datei, lokal)':'CSV (Datei, lokal)';
   const exchange=codeMIC==='XETR'?'Xetra':codeMIC||sourceExchange;
-  const record={name,kind,symbol:ticker(symbol)?symbol:'',isin:code,currency:cc(currency)?currency:'',settlementCurrency:cc(settlementCurrency)?settlementCurrency:'',mic:codeMIC,exchange,source:rowSource};
+  const wkn=upper(value(wknIdx));
+  const record={name,kind,symbol:ticker(symbol)?symbol:'',isin:code,currency:cc(currency)?currency:'',settlementCurrency:cc(settlementCurrency)?settlementCurrency:'',mic:codeMIC,exchange,source:rowSource,
+   ...(/^[A-Z0-9]{6}$/.test(wkn)&&code?{wkn}:{})};
   const identity=[record.isin||record.symbol,record.symbol,record.currency,record.mic||record.exchange].join('|');
   if(duplicates.has(identity)){skipped++;continue;}
   duplicates.add(identity);out.push(record);

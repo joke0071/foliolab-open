@@ -182,5 +182,5 @@ export function confirmBitpandaWithdrawal(model,inputs,assignments,{baseline,con
  if(plan.excluded&&!partialConfirmed)fail('Nicht ausgewählte Restvorgänge ausdrücklich offen lassen.');
  const draft=plan.simulated,id=bitpandaWithdrawalId(plan.group);
  draft.journalEntries.push(validateJournalEntry({id,type:'bitpanda-undo',date:at.slice(0,10),recordedAt:at,sequence:nextJournalSequence(model),source:BITPANDA_SOURCE,status:'removed',postings:[{id:id+':documentation',role:'documentation',positionId:null,accountId:null,quantityDeltaExact:null,amountBookEURExact:'0'}],bitpandaWithdrawal:{version:1,group:plan.group,originals:plan.originals,checks:plan.changes,digest:bitpandaWithdrawalDigest([plan.originals,plan.changes])}}));
- draft.version=5;validateBitpandaWithdrawals(draft);safeImport(JSON.parse(backup(draft)));return draft;
+ draft.version=Math.max(draft.version,5);validateBitpandaWithdrawals(draft);safeImport(JSON.parse(backup(draft)));return draft;
 }

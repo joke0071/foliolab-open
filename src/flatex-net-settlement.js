@@ -177,7 +177,7 @@ function augmentModel(model,proofs,bindings,openingDate){
   draft.journalEntries[draft.journalEntries.findIndex(e=>e.id===j.id)]=changed.journal;
  }
  for(const [id,balance]of cashBalances){const p=draft.positions.find(p=>p.id===id);p.quantityExact=exact(balance);p.quantity=Number(p.quantityExact);draft.openingPositions.find(o=>o.positionId===id).asOf=openingDate;}
- draft.version=5;validateFlatexNetSettlements(draft);if(!ledgerQuantityAudit(draft).ok)fail();return draft;
+ draft.version=Math.max(draft.version,5);validateFlatexNetSettlements(draft);if(!ledgerQuantityAudit(draft).ok)fail();return draft;
 }
 export function prepareFlatexNetAugmentationPreview(model,documents,assignments,{selectedIds=[],openingDate='',openingConfirmed=false,stale=false}={}){
  const inspection=inspectFlatexNetPairs(documents),prepared={...inspection,issues:[]};
@@ -531,7 +531,7 @@ function prepareMultiFillPreview(model,documents,assignments,{selectedIds=[],ope
     else{const a=draft.positions.find(a=>a.id===p.id);a.costBasisExact=null;a.costBasisEUR=null;a.realizedPnLExact=null;a.realizedPnLEUR=null;}
     b.importSource={version:1,sourceId:s.sourceId,accountId:b.accountId,externalId:s.externalId,sourcePayload:JSON.stringify({version:proof.version,netSettlementId:proof.id,member,sourceEvidence:{version:1,payloadDigest:s.payloadDigest},positionId:b.positionId}),fileId:proof.id+':'+member,occurrence:1,ownership:'imported',ownedSnapshot:''};b.importSource.ownedSnapshot=bookingOwnership(draft,b);rows.push({line:rows.length+2,status:'ready',row:{netSettlement:proof,netMember:member,quantityExact:b.quantityExact,unitPriceExact:isCash?'1':f.unitPriceExact,grossExact:b.amountExactEUR,positionId:b.positionId,notes:b.notes}});
    }
-   draft.version=5;
+   draft.version=Math.max(draft.version,5);
   }
   validateFlatexNetSettlements(draft);if(!ledgerQuantityAudit(draft).ok)fail();
   return {kind:'flatex-native-trade-preview',eligible:true,ready:false,writeEnabled:false,reason:'',prepared,preview:{baseline:JSON.stringify(model),simulated:draft,rows,issues:[],ready:rows.filter(r=>r.status==='ready').length,duplicates,skipped:0,evidenceUpdates}};

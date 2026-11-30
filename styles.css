@@ -1907,6 +1907,8 @@
 /* Import disclosures need a full pointer target even with one line of text. */
 :is(#csvBitpandaEconomic summary,#csvKrakenEconomic>details>summary){min-height:45px;padding:12px 0;cursor:pointer;overflow-wrap:anywhere}
 :is(#csvBitpandaEconomic summary,#csvKrakenEconomic>details>summary):focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:5px}
+.csv-identity-review summary{min-height:44px;padding-block:11px;cursor:pointer;overflow-wrap:anywhere}
+.csv-identity-review fieldset{min-width:0;overflow-wrap:anywhere}
 
 /* UI-ALLTAG10 A: the left position symbol is the management selection control. */
 .selection-mark{position:relative;display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-height:44px;margin:0;padding:0;border-radius:12px;cursor:pointer}

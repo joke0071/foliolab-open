@@ -26,14 +26,14 @@ export function parseBittrEvidence(input,bound){
  if(!bound&&(typeof input!=='string'||new TextEncoder().encode(input).length>2e6))fail();
  const parsed=bound?projectCSVHeader(bound,BITTR_HEADERS,'Bittr-CSV'):parseCSV(input);
  if(BITTR_HEADERS.some(k=>!parsed.headers.includes(k)))throw Error('Bittr-CSV: benötigte Spalten fehlen.');
- const receipts=[],seen=new Set();let duplicates=0;
+ const receipts=[],receiptLines=[],seen=new Set();let duplicates=0;
  for(const [index,row] of parsed.rows.entries()){
   // Bittr exports an explicitly UTC timestamp with a space instead of ISO's T.
   const timestamp=row.Timestamp.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\dZ)$/, '$1T$2');
   let r;try{r=validatePurchaseReceipt({provider:'bittr',currency:row.Currency,timestamp,txid:row['Bitcoin Transaction ID'].toLowerCase(),fiatEUR:row['Fiat Amount'],serviceFeeEUR:row['Bittr Fee'],grossBTC:row['Bitcoin Purchased'],miningFeeBTC:row['Mining Fee'],netBTC:row['Bitcoin Amount']});}catch(error){error.line=parsed.lines?.[index]??index+2;throw error;}
-  if(seen.has(r.id)){duplicates++;continue;}seen.add(r.id);receipts.push(r);
+  if(seen.has(r.id)){duplicates++;continue;}seen.add(r.id);receipts.push(r);receiptLines.push(parsed.lines?.[index]??index+2);
  }
- return {receipts,duplicates};
+ return {receipts,duplicates,...(bound?{receiptLines}:{})};
 }
 export const emptyPurchaseEvidence=()=>({schema:1,receipts:[],decisions:[]});
 export function validatePurchaseEvidence(value){

@@ -3,7 +3,7 @@ import {overviewChartView,historyCardSamples,historyPeriodSummary,filteredBookin
 import {createSectionViews} from './section-views.js';
 import {units,exact as exactDecimal,div,SCALE} from './decimal.js';
 import {createInstallHintPreference} from './install-hint-preference.js';
-import {createSharedImportUI,csvIntakeMarkup,onCSVFileDrop} from './shared-import-ui.js';
+import {createSharedImportUI,csvIntakeMarkup,onCSVFileDrop,showCSVIdentityReview} from './shared-import-ui.js';
 import {bindNativeFlatexSourceContext} from './flatex-native.js';
 import {flatexNativeSourceContextMarkup} from './flatex-native-ui.js';
 import {inspectFlatexNetPairs} from './flatex-net-settlement.js';
@@ -2045,7 +2045,7 @@ function openSharedCSVImport(){
   }catch(error){controller.invalidate();throw error;}
  });
  const sharedEditor=editor;
- controller=createSharedImportUI({host:$('sharedImportHost'),getModel:()=>model,assertCurrent:()=>portfolioStore.assertCurrent(),isActive:()=>editor===sharedEditor&&$('editDialog').open,onReady:ready=>{sharedEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;$('saveDialog').textContent='Gesamten Import übernehmen';},downloadBackup:()=>{
+ controller=createSharedImportUI({host:$('sharedImportHost'),getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),isActive:()=>editor===sharedEditor&&$('editDialog').open,onReady:ready=>{sharedEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;$('saveDialog').textContent='Gesamten Import übernehmen';},downloadBackup:()=>{
   const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true}))),link=document.createElement('a');link.href=href;link.download='foliolab-vor-gemeinsamem-import.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
  }});
  sharedEditor.invalidateNativeSimulation=()=>controller.invalidate();
@@ -2642,6 +2642,7 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
    const group=k=>k==='unknown'?'generic':k==='ledger'&&kinds.has('bittr')?'bittr':k;
    const mixed=new Set(inputs.map(file=>group(file.kind))).size>1;
    $('csvAnalysisResults').innerHTML=csvIntakeMarkup(inputs);
+   showCSVIdentityReview($('csvAnalysisResults'),inputs,()=>model,()=>portfolioStore.revision);
    if(inputs.some(file=>file.failed)){
     const failed=inputs.find(file=>file.failed);
     throw Error(failed.name+': '+failed.findings[0].message);

@@ -7,6 +7,10 @@ import {ap02SmallFiles,ap02LargeFiles,ap02Defects} from './ap02-intake-fixture.m
 import {arch,availableParallelism,cpus,platform,release} from 'node:os';
 import {createServer,request} from 'node:http';
 import {waitForAppServiceWorker,browserGateDeadline} from './browser-gate-deadline.mjs';
+import {blankModel,createProvider,createAccount,createPosition} from '../src/model.js';
+import {readSharedImportFiles,draftSharedImportIdentity} from '../src/shared-import.js';
+import {parseCSV,inferMapping,previewCSV,importCSV} from '../src/csv-import.js';
+import {manageList} from './browser-management-mode.mjs';
 const finish=browserGateDeadline('shared-import'),configuredBase=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/',dir='artifacts/gates/shared-import';mkdirSync(dir,{recursive:true});const report={engines:[]};
 const intakeOnly=process.env.AP02_INTAKE_ONLY==='1';
 report.profile={platform:platform(),release:release(),arch:arch(),cpu:cpus()[0]?.model,parallelism:availableParallelism(),node:process.version,viewport:[390,900],headless:true,heartbeatMs:50};
@@ -34,7 +38,7 @@ async function stoppableOrigin(base){
  };
  return {url,stop,async setOffline(offline){
   if(offline){await stop();await assert.rejects(fetch(url),/fetch failed/);}
-  else await listen(port);
+  else if(!server.listening)await listen(port);
  }};
 }
 async function drop(target,files){
@@ -140,6 +144,69 @@ async function checkIntake(page,setOffline,read){
   beforeRevision:baseline.revision,afterRevision:(await read()).revision,identicalPortfolioRecord:true,offline:true};
 }
 
+async function checkIdentity(browser,base,makeOffline){
+ const context=await browser.newContext({viewport:{width:390,height:900}}),page=await context.newPage();
+ page.setDefaultTimeout(15000);page.on('dialog',d=>d.accept());
+ const ready=()=>page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+ const read=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
+ const seed=m=>page.evaluate(async m=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();},m);
+ const reload=async()=>{const response=await page.reload();await ready();return response;};
+ const close=()=>page.locator('#cancelDialog').click();
+ const nav=()=>page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
+ const bounds=page.locator('.csv-identity-review'),status=bounds.locator('[data-csv-binding-status]');
+ const pick=async (files,explicit=false)=>{
+  await nav();
+  const payload=files.map(({name,text})=>({name,mimeType:'text/csv',buffer:Buffer.from(text)}));
+  const chooser=page.waitForEvent('filechooser');await page.locator('#openCSVImport').click();const picker=await chooser;
+  if(explicit){await page.locator('#csvSource').selectOption('generic');await page.locator('#csvFile').setInputFiles(payload);}
+  else await picker.setFiles(payload);
+  await bounds.locator(':scope > summary').click();
+ };
+ const checked=(newCount,duplicate,open=0,protectedCount=0)=>bounds.locator(
+  '[data-csv-binding-status][data-new="'+newCount+'"][data-duplicate="'+duplicate+'"][data-open="'+open+'"][data-protected="'+protectedCount+'"]'
+ ).waitFor().catch(async error=>{throw Error(error.message+' '+await status.textContent());});
+ const fill='2025-03-20,buy,IE00SYNTH001,2,13.50,EUR,SYN-ORDER';
+ const file=(n,name)=>({name,text:'Date,Type,ISIN,Quantity,Unit Price,Currency,Order ID\n'+Array(n).fill(fill).join('\n')});
+ const two=file(2,'synthetic-2021-25.csv'),three=file(3,'synthetic-2021-26.csv'),renamed={...two,name:'synthetic-renamed.csv'};
+ try{
+  await page.goto(base);await ready();await waitForAppServiceWorker(page);
+  const original=await read();await pick([two]);await checked(2,0);assert.deepEqual(await read(),original);await close();
+  const fresh=blankModel();fresh.settings.autoRefresh=false;
+  const docs=readSharedImportFiles([two]).documents,first=draftSharedImportIdentity(fresh,docs);
+  const proof={from:'2021-01-01',to:'2025-12-31',complete:true};
+  const accepted=draftSharedImportIdentity(fresh,docs,{coverage:{[first.views[0].key]:proof}});
+  await seed({...fresh,...accepted.proposed,version:6,csvSourceState:accepted.sourceState});await reload();
+  const established=await read();
+  await pick([renamed]);await checked(0,2);await close();
+  await pick([three]);await checked(0,0,3);
+  await bounds.locator('details>summary').last().click();
+  await bounds.locator('[data-from]').fill('2021-01-01');await bounds.locator('[data-to]').fill('2026-12-31');
+  await bounds.locator('[data-complete]').check();await checked(1,2);await close();
+  await makeOffline(context,true);assert.ok((await reload()).fromServiceWorker());await pick([renamed]);await checked(0,2);
+  assert.deepEqual(await read(),established);await close();await makeOffline(context,false);
+
+  const m=blankModel();m.settings.autoRefresh=false;
+  m.providers.push(createProvider({id:'legacy-provider',name:'Synthetic Bank'}));
+  m.accounts.push(createAccount({id:'legacy-account',providerId:'legacy-provider',name:'Synthetic EUR',type:'checking'},m));
+  m.positions.push(createPosition({id:'legacy-cash',providerId:'legacy-provider',accountId:'legacy-account',kind:'cash',name:'Synthetic cash',price:1},m));
+  const legacy=(id,date)=>({name:'synthetic-'+id+'.csv',text:'Date,Type,Position,Quantity,Price,ID,Currency\n'+date+',deposit,legacy-cash,5,1,'+id+',EUR'});
+  const edited=legacy('keep-edited','2025-01-12'),removed=legacy('keep-removed','2025-01-13');
+  for(const file of [edited,removed]){const parsed=parseCSV(file.text);importCSV(m,previewCSV(m,parsed,inferMapping(parsed.headers)));}
+  m.bookings.find(booking=>booking.importSource?.externalId==='keep-edited').notes='Synthetische manuelle Korrektur';
+  const target=m.bookings.find(booking=>booking.importSource?.externalId==='keep-removed').id;
+  await seed(m);await reload();
+  const beforeEditCheck=await read();await pick([edited],true);await checked(0,0,0,1);assert.deepEqual(await read(),beforeEditCheck);await close();
+  await nav();await manageList(page,'bookings');
+  await page.locator('[data-booking-row-action="edit"][data-id="'+target+'"]').click();
+  await page.locator('#deleteBooking').click();await page.locator('[name=reason]').fill('Synthetischer Löschtest');
+  await page.locator('#saveDialog').click();await page.locator('[name=confirmBookingChange]').check();await page.locator('#saveDialog').click();
+  await page.locator('#editDialog').waitFor({state:'hidden'});const afterDelete=await read();
+  assert.equal(afterDelete.revision,beforeEditCheck.revision+1);
+  await reload();await pick([removed],true);await checked(0,0,0,1);assert.deepEqual(await read(),afterDelete);
+  return {freshNew:2,renamedNew:0,extendedNew:1,duplicates:2,analysisRevisionDelta:0,deleteRevisionDelta:1,offline:true};
+ }finally{await makeOffline(context,false);await context.close();}
+}
+
 for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const browser=await({chromium,firefox,webkit})[engine].launch({headless:true,...(engine==='chromium'?{args:['--no-sandbox'],...(process.env.SHARED_CHROMIUM_EXECUTABLE?{executablePath:process.env.SHARED_CHROMIUM_EXECUTABLE}:{})}:{})});
  const origin=engine==='webkit'&&configuredBase.startsWith('http:')?await stoppableOrigin(configuredBase):null,base=origin?.url??configuredBase;
@@ -176,7 +243,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const intake=await checkIntake(page,setOffline,read);
   intake.offlineTransport=origin?'HTTP origin stopped':'offline browser context';
   console.log(engine+' AP02 '+JSON.stringify(intake));
-  if(intakeOnly){assert.deepEqual(errors,[]);assert.deepEqual(external,[]);report.engines.push({engine,version:browser.version(),intake,result:'PASS'});continue;}
+  const identity=await checkIdentity(browser,base,(ctx,offline)=>origin?origin.setOffline(offline):ctx.setOffline(offline));
+  console.log(engine+' AP03 '+JSON.stringify(identity));
+  if(intakeOnly){assert.deepEqual(errors,[]);assert.deepEqual(external,[]);report.engines.push({engine,version:browser.version(),intake,identity,result:'PASS'});continue;}
   const before=await read();console.log(engine+": opening shared UI");await open();console.log(engine+": shared simulation ready");assert.deepEqual(await read(),before);
   await approve();await page.locator('[data-shared-btc=partial]').uncheck();assert.ok(await page.locator('#saveDialog').isDisabled());assert.ok(await page.locator('[data-shared=approve]').isDisabled());assert.ok(await page.locator('[data-kraken=approve]').isChecked()===false);await page.locator('[data-shared-btc=partial]').check();await simulate();
   for(const width of [320,360,390,412,430]){await page.setViewportSize({width,height:900});assert.ok(await page.locator('#editDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1));assert.deepEqual(await page.evaluate(async()=>(await axe.run('#editDialog',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>v.id)),[]);}await page.setViewportSize({width:390,height:900});await page.locator('[data-shared=status]').scrollIntoViewIfNeeded();await page.screenshot({path:dir+'/'+engine+'-390.png'});
@@ -193,7 +262,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   // Pause precisely at the existing CAS boundary, then let a real second tab write.
   await page.evaluate(async m=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();},f.m);await page.reload();await ready();await open();await approve();await page.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),save=PortfolioStorage.prototype.save;PortfolioStorage.prototype.save=function(m){return new Promise((resolve,reject)=>window.releaseShared=()=>save.call(this,m).then(resolve,reject));};});await page.locator('#saveDialog').click();await page.waitForFunction(()=>Boolean(window.releaseShared));
   const other=await context.newPage();await other.goto(base);await other.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));await other.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage(),m=await s.initialize();m.settings.showSmall=!m.settings.showSmall;await s.save(m);s.close();});await other.close();const concurrent=await read();await page.evaluate(()=>window.releaseShared());await page.locator('#dialogError:not(.hidden)').waitFor();assert.deepEqual(await read(),concurrent);
-  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);report.engines.push({engine,version:browser.version(),result:'PASS',intake,checks:['all five native sources, overlapping and duplicate exports, both file orders','one CAS revision, independent quantities/cash/fees, no invented costs','selection revokes all approvals; full zero-write quota/post-put rollback','actual Undo/recommit/reimport/offline reload','encrypted v5 backup and actual restore in fresh profile','real second-tab race at canonical save','five widths/Axe, no external requests']});
+  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);report.engines.push({engine,version:browser.version(),result:'PASS',intake,identity,checks:['all five native sources, overlapping and duplicate exports, both file orders','one CAS revision, independent quantities/cash/fees, no invented costs','selection revokes all approvals; full zero-write quota/post-put rollback','actual Undo/recommit/reimport/offline reload','encrypted v5 backup and actual restore in fresh profile','real second-tab race at canonical save','five widths/Axe, no external requests']});
  }finally{await context.close();await browser.close();await origin?.stop();}
 }
 report.result='PASS';writeFileSync(dir+'/report.json',JSON.stringify(report,null,2));finish();

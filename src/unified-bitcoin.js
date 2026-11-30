@@ -120,7 +120,7 @@ export function confirmUnifiedBitcoin(model,input,positionId,{baseline,confirmed
    if(b.importSource.sourcePayload.length>4000)throw Error('Zu viele zusätzliche Ledger-Belege.');
   }
  }
- if(hasUnifiedBitcoinState(draft))draft.version=5;
+ if(hasUnifiedBitcoinState(draft))draft.version=Math.max(draft.version,5);
  if(JSON.stringify(draft)===JSON.stringify(model))return model;
  validateUnifiedBitcoinEconomics(draft);
  if(!ledgerQuantityAudit(draft).ok)throw Error('Bestandsabgleich fehlgeschlagen.');
@@ -137,7 +137,7 @@ export function undoUnifiedBitcoin(model,id,{confirmed=false,baseline,at=new Dat
  const draft=structuredClone(model);draft.bookings=draft.bookings.filter(x=>x.id!==id);draft.externalCashFlows=draft.externalCashFlows.filter(x=>x.id!==id);
  draft.journalEntries=draft.journalEntries.filter(x=>x.id!==id);
  draft.journalEntries.push(validateJournalEntry({id,type:'uh02-undo',date:at.slice(0,10),recordedAt:at,sequence:nextJournalSequence(draft),source:'unified-bitcoin',status:'removed',postings:[{id:id+':undo',role:'documentation',positionId:null,accountId:null,quantityDeltaExact:null,amountBookEURExact:'0'}]}));
- if(draft.bookingPresentation){draft.bookingPresentation.archivedIds=draft.bookingPresentation.archivedIds.filter(x=>x!==id);if(draft.bookingPresentation.version===1&&!draft.bookingPresentation.archivedIds.length){delete draft.bookingPresentation;draft.version=5;}}
+ if(draft.bookingPresentation){draft.bookingPresentation.archivedIds=draft.bookingPresentation.archivedIds.filter(x=>x!==id);if(draft.bookingPresentation.version===1&&!draft.bookingPresentation.archivedIds.length){delete draft.bookingPresentation;draft.version=Math.max(draft.version,5);}}
  return draft;
 }
 /** Validate the economic/source contract on reload/restore, even when optional chain history is omitted. */
