@@ -1,0 +1,59 @@
+{
+  "releaseCommit": "89cac46c3d03f6acfb349178cf0429a8ab9d779c",
+  "releaseRun": "https://github.com/joke0071/foliolab-open/actions/runs/46703197082",
+  "cloudflareAccessJob": "https://github.com/joke0071/foliolab-open/actions/runs/46703197082/job/142854898197",
+  "packageHashes": {
+    "index.html": "55d112581ab56907f8b10f10a849afc13019d9e6daaf5a1c7b51d4e572bb3513",
+    "sw.js": "71f18f1b0539339c42d5397bf04b6e123a062d9919ccfef6992804b11ddadbe4"
+  },
+  "observations": [
+    {
+      "source": "Betreiberbeleg",
+      "receipt": {
+        "origin": "https://foliolab.pages.dev",
+        "time": "2026-12-01T18:00:40.317Z",
+        "responses": [
+          {
+            "path": "/",
+            "status": 200,
+            "sha256": "93f4ca8bd9867399e09ce4bea3fa876405af5b8a16d352bf8cc7513a2b6f36db",
+            "csp": "frame-ancestors 'none'",
+            "xFrameOptions": "DENY"
+          },
+          {
+            "path": "/sw.js",
+            "status": 200,
+            "sha256": "71f18f1b0539339c42d5397bf04b6e123a062d9919ccfef6992804b11ddadbe4",
+            "csp": "frame-ancestors 'none'",
+            "xFrameOptions": "DENY",
+            "cache": "foliolab-open-v448"
+          }
+        ]
+      }
+    },
+    {
+      "source": "Autorisierter Abruf über die geschützte Prüfseite in einer zweiten Browsersitzung",
+      "receipt": {
+        "origin": "https://foliolab.pages.dev",
+        "time": "2026-12-01T18:51:56.067Z",
+        "responses": [
+          {
+            "path": "/",
+            "status": 200,
+            "sha256": "55d112581ab56907f8b10f10a849afc13019d9e6daaf5a1c7b51d4e572bb3513",
+            "csp": "frame-ancestors 'none'",
+            "xFrameOptions": "DENY"
+          },
+          {
+            "path": "/sw.js",
+            "status": 200,
+            "sha256": "71f18f1b0539339c42d5397bf04b6e123a062d9919ccfef6992804b11ddadbe4",
+            "csp": "frame-ancestors 'none'",
+            "xFrameOptions": "DENY",
+            "cache": "foliolab-open-v448"
+          }
+        ]
+      }
+    }
+  ]
+}
