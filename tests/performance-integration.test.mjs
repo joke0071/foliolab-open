@@ -7,13 +7,14 @@ function fixture(){
  const a=createAccount({providerId:provider.id,name:'Giro',type:'checking'},m);m.accounts.push(a);
  const p=createPosition({providerId:provider.id,accountId:a.id,name:'EUR',kind:'cash',quantity:1000,price:1},m);m.positions.push(p);return {m,p};
 }
-test('XIRR requires explicit cashflow completeness marker in caller and two valuations',()=>{
+test('XIRR derives cash endpoints and external flows from the journal',()=>{
  const {m,p}=fixture();m.performanceFlowTrackingSince='2025-01-01';snapshot(m,'2025-01-01','',{manualTotalEUR:'1000'});
  executeTransaction(m,{positionId:p.id,type:'deposit',date:'2025-07-01',quantity:500,unitPrice:1});
  executeTransaction(m,{positionId:p.id,type:'interest',date:'2025-08-01',quantity:150,unitPrice:1});snapshot(m,'2026-01-01','',{manualTotalEUR:'1650'});
- const rate=portfolioXirr(m,'2025-01-01','2026-01-01');
+ m.openingPositions[0].asOf='2025-01-01';
+ const rate=portfolioXirr(m,'2025-01-01','2025-08-01');
  assert.ok(rate!=null&&Number.isFinite(rate));
- assert.equal(portfolioXirr(m,'2025-02-01','2026-01-01'),null);
+ assert.equal(portfolioXirr(m,'2025-02-01','2026-01-01'),null,'no end valuation in the retained period');
  const imported=safeImport(JSON.parse(backup(m)));assert.equal(imported.externalCashFlows.length,1);
 });
 test('Historical transactions do not rewrite previous dated valuations',()=>{

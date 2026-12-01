@@ -7,7 +7,7 @@ const valid=()=>structuredClone(blankModel());
 test('Restoring a backup rejects impossible snapshot calendar dates',()=>{
  const m=valid();
  m.snapshots.push({id:'day-1',date:'2026-02-30',total:120,totalEURExact:'120'});
- assert.throws(()=>safeImport(m),/Stichtag|Datum/);
+ assert.throws(()=>safeImport(m),/Bewertungsdatum|Datum/);
 });
 
 test('Restoring a backup rejects impossible transaction calendar dates',()=>{

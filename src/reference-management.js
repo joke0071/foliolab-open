@@ -10,7 +10,7 @@ const clone=m=>structuredClone(m),raw=m=>JSON.stringify(m);
 export const REFERENCE_DELETE_REASON='Löschen benötigt eine vollständige Abhängigkeitsprüfung, ein aktuelles Backup und eine eigene Bestätigung. Archivieren verändert nur die Sichtbarkeit.';
 function rows(model){
  if(!Array.isArray(model?.snapshots))throw Error('Historische Referenzwerte fehlen.');
- const seen=new Set();for(const s of model.snapshots){if(typeof s?.id!=='string'||!s.id||s.id.length>120||seen.has(s.id))throw Error('Stichtagsidentitäten sind nicht eindeutig.');seen.add(s.id);}
+ const seen=new Set();for(const s of model.snapshots){if(typeof s?.id!=='string'||!s.id||s.id.length>120||seen.has(s.id))throw Error('Bewertungsidentitäten sind nicht eindeutig.');seen.add(s.id);}
  return model.snapshots;
 }
 function selected(model,ids){
@@ -68,27 +68,27 @@ export function prepareReferenceEdit(model,id,values,{expectedModel,confirmed}={
  current(model,expectedModel,confirmed);previewReferenceEdit(model,id,values);const candidate=clone(model);editSnapshot(candidate,id,values,{confirmCorrection:true});safeImport(clone(candidate));return candidate;
 }
 export function prepareReferenceAdd(model,{date,note,manualTotalEUR},{expectedModel,confirmed}={}){
- current(model,expectedModel,confirmed);if(typeof date!=='string'||!date)throw Error('Stichtag ausdrücklich angeben.');if(rows(model).some(s=>s.date===date))throw Error('Für diesen Stichtag existiert bereits ein Originalwert. Bitte in der Verwaltung prüfen; Hinzufügen überschreibt ihn nicht.');
+ current(model,expectedModel,confirmed);if(typeof date!=='string'||!date)throw Error('Bewertungstag ausdrücklich angeben.');if(rows(model).some(s=>s.date===date))throw Error('Für diesen Bewertungstag existiert bereits ein Originalwert. Bitte in der Verwaltung prüfen; Hinzufügen überschreibt ihn nicht.');
  const candidate=clone(model);if(snapshot(candidate,date,note,{manualTotalEUR})===null)throw Error('Gesamtwert in EUR ist unbekannt. Bitte einen unabhängig belegten Gesamtwert eingeben.');safeImport(clone(candidate));return candidate;
 }
 const snapshotKeys=['id','date','total','totalEURExact','recordedAt','byAccount','byPosition','valuationStatus','source','quoteTimes','revisions','note'];
 const revisionKeys=['recordedAt','date','note','totalEURExact','valuationStatus','source'];
 function removalReason(model,s){
- if(model.performanceFlowTrackingSince===s.date)return 'Der Startstichtag der Renditeerfassung bleibt geschützt.';
+ if(model.performanceFlowTrackingSince===s.date)return 'Das Startdatum der Renditeerfassung bleibt geschützt.';
  if(s.source!=='manual'||s.valuationStatus!=='manual'||s.byAccount!=null||s.byPosition!=null||!Array.isArray(s.quoteTimes)||s.quoteTimes.length)
   return 'Verlauf und Abgleich: Originalquelle, Aufschlüsselung oder Wiederimport sind noch nicht sicher rücknehmbar. Archivieren ist möglich.';
- if(s.date===new Date().toISOString().slice(0,10))return 'Der heutige Stichtag kann automatisch neu erfasst werden. Zuerst den Erfassungs- und Wiederanlagevertrag prüfen.';
+ if(s.date===new Date().toISOString().slice(0,10))return 'Der heutige Bewertungstag kann automatisch neu erfasst werden. Zuerst den Erfassungs- und Wiederanlagevertrag prüfen.';
  if(Object.keys(s).some(k=>!snapshotKeys.includes(k))||!Array.isArray(s.revisions)||s.revisions.some(r=>!r||Object.keys(r).some(k=>!revisionKeys.includes(k))||r.source!=='manual'||r.valuationStatus!=='manual'))
   return 'Originalrevision oder zusätzliche Referenzfelder benötigen eine eigene Abhängigkeitsprüfung.';
  // Restrict the textual reference proof to literal, unescaped identities.
- if(!/^[a-zA-Z0-9_-]{1,120}$/.test(s.id))return 'Stichtagsidentität ist für die Abhängigkeitsprüfung nicht eindeutig lesbar.';
+ if(!/^[a-zA-Z0-9_-]{1,120}$/.test(s.id))return 'Bewertungsidentität ist für die Abhängigkeitsprüfung nicht eindeutig lesbar.';
  return '';
 }
 /** Explicit manual-observation inverse, using the existing snapshot removal and
  * archive contracts. No storage writes, cascades, source suppression or revaluation. */
 function removalCandidate(model,ids){
  safeImport(clone(model));const shots=selected(model,ids),targets=new Set(ids);
- if(new Set(model.snapshots.map(s=>s.date)).size!==model.snapshots.length)throw Error('Stichtagsdaten sind nicht eindeutig.');
+ if(new Set(model.snapshots.map(s=>s.date)).size!==model.snapshots.length)throw Error('Bewertungsdaten sind nicht eindeutig.');
  for(const s of shots){const reason=removalReason(model,s);if(reason)throw Error(reason);}
  const candidate=clone(model);
  for(const id of ids)deleteSnapshot(candidate,id);
@@ -113,7 +113,7 @@ function removalCandidate(model,ids){
  safeImport(clone(candidate));return candidate;
 }
 function removalMetrics(model,start,end){
- return {views:['auto','observed','partial'].map(basis=>{const v=historicalWealthView(model,basis);return {basis,selectedBasis:v.basis,dates:v.samples.map(s=>s.date),reconciliation:v.projection.reconciliation.map(s=>({date:s.date,differenceEURExact:s.differenceEURExact})),reason:v.reason};}),
+ return {views:['auto','observed','partial'].map(basis=>{const v=historicalWealthView(model,basis);return {basis,selectedBasis:v.basis,dates:v.samples.map(s=>s.date),reason:v.reason};}),
   start,end,twr:portfolioTwr(model,start,end),xirr:portfolioXirr(model,start,end),issues:performanceIssues(model,start,end),capital:capitalReferenceSeries(model,model.snapshots)};
 }
 export function previewReferenceRemoval(model,ids){

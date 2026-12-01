@@ -57,10 +57,10 @@ test('preserved import identity becomes user-owned; undo restores provenance; la
 });
 test('completed transfers are not missing external flows; unsettled snapshot boundaries block returns',async()=>{
  const {performanceIssues,portfolioTwr,portfolioXirr}=await import('../src/performance.js');const {capitalReferenceSeries}=await import('../src/capital-flows.js');
- const m=transferFixture();accept(m);m.performanceFlowTrackingSince='2025-12-31';m.snapshots=[{date:'2025-12-31',total:1000,valuationStatus:'manual'},{date:'2026-01-04',total:1000,valuationStatus:'manual'}];
- assert.deepEqual(performanceIssues(m,'2025-12-31','2026-01-04'),[]);assert.equal(portfolioTwr(m,'2025-12-31','2026-01-04'),0);assert.ok(Math.abs(portfolioXirr(m,'2025-12-31','2026-01-04'))<1e-5);assert.equal(capitalReferenceSeries(m,m.snapshots).at(-1).total,1000);
- m.snapshots.splice(1,0,{date:'2026-01-02',total:960,valuationStatus:'manual'});
- assert.match(performanceIssues(m,'2025-12-31','2026-01-04').join(' '),/noch nicht abgeschlossen/);assert.equal(portfolioTwr(m,'2025-12-31','2026-01-04'),null);assert.equal(capitalReferenceSeries(m,m.snapshots),null);
+ const m=transferFixture();accept(m);m.performanceFlowTrackingSince='2025-12-31';m.snapshots=[{date:'2025-12-31',total:1000,coverage:'reconstructed'},{date:'2026-01-04',total:1000,coverage:'reconstructed'}];
+ assert.deepEqual(performanceIssues(m,'2025-12-31','2026-01-04',m.snapshots),[]);assert.equal(portfolioTwr(m,'2025-12-31','2026-01-04',m.snapshots),0);assert.ok(Math.abs(portfolioXirr(m,'2025-12-31','2026-01-04',m.snapshots))<1e-5);assert.equal(capitalReferenceSeries(m,m.snapshots).at(-1).total,1000);
+ m.snapshots.splice(1,0,{date:'2026-01-02',total:960,coverage:'reconstructed'});
+ assert.match(performanceIssues(m,'2025-12-31','2026-01-04',m.snapshots).join(' '),/noch nicht abgeschlossen/);assert.equal(portfolioTwr(m,'2025-12-31','2026-01-04',m.snapshots),null);assert.equal(capitalReferenceSeries(m,m.snapshots),null);
 });
 test('18-place nominal splits are compared exactly, never rounded into an accepted mismatch',()=>{
  const m=transferFixture();m.bookings=[];m.journalEntries=[];m.openingPositions=[];m.externalCashFlows=[];m.positions.forEach((p,i)=>{p.quantity=i===0?1000:0;p.quantityExact=String(p.quantity);});

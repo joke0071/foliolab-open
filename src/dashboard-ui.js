@@ -9,16 +9,18 @@ import {accountAllocation,renderAccountAllocation} from './allocation-ui.js';
 export {compactAmount};
 
 // Display the exact wealth difference; this is not a return calculation.
-export function wealthChangePresentation(wealth, samples, money, dateLabel, {period=false}={}) {
+export function wealthChangePresentation(wealth, samples, money, dateLabel, {period=false,coverageDays=[]}={}) {
   let comparable=samples;
   const broken=wealth.basis==='reconstructed'&&samples.some((s,i)=>i>0&&s.breakBefore);
   if(broken&&!period){const boundary=samples.findLastIndex((s,i)=>i>0&&s.breakBefore);comparable=samples.slice(boundary);}
-  const partial=period&&samples.some(s=>s.valuationStatus==='partial');
+  const firstDate=samples[0]?.date;
+  const gapInPeriod=wealth.basis==='reconstructed'&&firstDate&&coverageDays.some(day=>day.date>=firstDate&&day.totalEURExact===null);
+  const partial=period&&(samples.some(s=>s.valuationStatus==='partial')||gapInPeriod);
   const usable=!partial&&['observed','reconstructed'].includes(wealth.basis)&&comparable.length>=2&&!(period&&broken);
   const previous=usable?(period||wealth.basis==='reconstructed'?comparable[0]:comparable.at(-2)):null,latest=usable?comparable.at(-1):null;
   const delta=usable?exact(units(latest.totalEURExact??latest.total)-units(previous.totalEURExact??previous.total)):null;
   const foot=delta!==null?dateLabel(previous.date)+' – '+dateLabel(latest.date)+' · inkl. Geldflüsse · keine Rendite':
-    partial?'Gewählter Zeitraum enthält einen unvollständig bewerteten Stichtag.':
+    partial?'Gewählter Zeitraum enthält einen unvollständig bewerteten Bewertungstag.':
     wealth.basis==='partial'?'Teilportfolio: vollständige Bestands-, Kurs- oder FX-Nachweise fehlen.':
     period&&broken?'Gewählter Zeitraum nicht durchgehend vergleichbar belegt.':
     samples.length?'Ein weiterer vergleichbar belegter Zeitpunkt fehlt.':wealth.reason;
@@ -161,7 +163,7 @@ function eurAxisLabels(values){
 }
 
 export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,disjoint=false,display='auto',estimates=[],connectObservations=false,edgeDates=false,axisDateLabel=dateLabel}){
- if(!samples||samples.length<2) return '<p class="chart-zero">'+(samples?.length?'Ein weiterer belegter Zeitpunkt für den Verlauf fehlt.':'Noch keine Stichtage. Du kannst einen im Reiter „Verlauf“ speichern.')+'</p>';
+ if(!samples||samples.length<2) return '<p class="chart-zero">'+(samples?.length?'Ein weiterer belegter Zeitpunkt für den Verlauf fehlt.':'Für den Verlauf fehlen historische Kurse oder Bestandsnachweise.')+'</p>';
  const times=samples.map(s=>Date.parse(s.date));
  if(times.some((t,i)=>!Number.isFinite(t)||i>0&&t<times[i-1]))return '<p class="chart-zero">Datumsangaben für das Diagramm nicht verfügbar.</p>';
  const firstTime=times[0],timeSpan=times.at(-1)-firstTime;
@@ -211,7 +213,7 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  const labels=tickLabels.map(label=>'<span>'+esc(label)+'</span>').join('');
  const axis='<div class="chart-x-labels"><span>'+esc(axisDateLabel(sampled[0].date))+'</span><span>'+esc(axisDateLabel(sampled.at(-1).date))+'</span></div>';
  return '<div class="chart-interactive"><div class="chart-y-labels" aria-hidden="true">'+labels+'</div>'+
- '<div class="chart-plot" role="group" tabindex="0" aria-label="Interaktiver Vermögensverlauf. Pfeiltasten links und rechts zeigen Stichtage." data-chart-points="'+series+'">'+
+ '<div class="chart-plot" role="group" tabindex="0" aria-label="Interaktiver Vermögensverlauf. Pfeiltasten links und rechts zeigen Bewertungen." data-chart-points="'+series+'">'+
  '<svg viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none" aria-hidden="true" focusable="false">'+
  [5,90,175].map(y=>'<line x1="0" x2="'+width+'" y1="'+y+'" y2="'+y+'" stroke="#e5eee6" class="series-grid" stroke-dasharray="4 6"/>').join('')+
  (disjoint||display!=='auto'?'':'<path d="'+fill+'" fill="#e8f2ea" class="series-area"/>')+(display==='points'?'':'<path d="'+path+'" fill="none" stroke="#3b8659" class="series-line" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>')+

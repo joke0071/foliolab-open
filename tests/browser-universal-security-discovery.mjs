@@ -15,6 +15,8 @@ try{
     providerId:p.id,accountId:a.id},m));
   m.positions.push(createPosition({id:'etf-other',kind:'etf',symbol:'QQQ',name:'Other ETF',
     isin:'US0000000001',quantity:1,price:200,currency:'USD',providerId:p.id,accountId:a.id},m));
+  m.priceHistories['etf-other']={currency:'USD',source:'CSV (selbst geprüft)',
+   points:[{date:'2026-10-19',total:198},{date:'2026-10-20',total:200}]};
   snapshot(m,'2026-10-21','Reference total',{manualTotalEUR:'9999'});
   persist(m);
  });
@@ -53,7 +55,8 @@ try{
  assert.equal(m.positions.find(p=>p.id==='etf-new').isin,'IE00A1234567');
  assert.equal(m.positions.find(p=>p.id==='etf-new').quoteSource,null);
  assert.match(m.positions.find(p=>p.id==='etf-new').priceStatus,/Kurs prüfen/);
- assert.equal(m.snapshots.some(s=>s.date==='2026-10-21'&&s.totalEURExact==='9999'),true);
+ assert.deepEqual(m.snapshots,[],'the obsolete aggregate is removed during migration');
+ assert.deepEqual(m.priceHistories['etf-other'].points,[{date:'2026-10-19',total:198},{date:'2026-10-20',total:200}]);
  assert.match(await page.locator('#listingReviewIntro').innerText(),/1 Wertpapierposition mit fehlenden Angaben/);
  assert.match(await review.innerText(),/Übersicht schließen|Positionen ansehen \(1\)/);
  for(const width of [320,360,390,430,768,1024,1440]){
@@ -61,5 +64,5 @@ try{
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
   assert.ok(overflow<=1,'Horizontal overflow at '+width);
  }
- console.log('UNIVERSAL SECURITY LOOKUP: arbitrary ETF, ISIN + venue selection, currency safety, quote status, snapshots and 7 responsive widths PASS');
+ console.log('UNIVERSAL SECURITY LOOKUP: arbitrary ETF, ISIN + venue selection, currency safety, dated price evidence and 7 responsive widths PASS');
 }finally{await browser.close();}

@@ -80,11 +80,12 @@ test('TWR is exact on verified cashflow-free endpoints and refuses any unvalued 
  const {m}=sample();
  snapshot(m,'2025-01-01','confirmed',{manualTotalEUR:'1000'});
  snapshot(m,'2026-01-01','confirmed',{manualTotalEUR:'1100'});
- assert.ok(Math.abs(portfolioTwr(m,'2025-01-01','2026-01-01')-.10)<1e-9);
- m.externalCashFlows=[{id:'external',date:'2025-07-01',amountEUR:200}];
- assert.equal(portfolioTwr(m,'2025-01-01','2026-01-01'),null);
- assert.notEqual(portfolioXirr(m,'2025-01-01','2026-01-01'),null);
+ const days=[{date:'2025-01-01',totalEURExact:'1000',coverage:'reconstructed'},{date:'2026-01-01',totalEURExact:'1100',coverage:'reconstructed'}];
+ assert.ok(Math.abs(portfolioTwr(m,'2025-01-01','2026-01-01',days)-.10)<1e-9);
+ m.externalCashFlows=[{id:'external',date:'2025-07-01',amountEUR:200}];m.bookings=[{id:'external',type:'deposit',date:'2025-07-01'}];
+ assert.equal(portfolioTwr(m,'2025-01-01','2026-01-01',days),null);
+ assert.notEqual(portfolioXirr(m,'2025-01-01','2026-01-01',days),null);
  m.externalCashFlows=[];m.snapshots[0].valuationStatus='partial';
  assert.equal(portfolioTwr(m,'2025-01-01','2026-01-01'),null);
- assert.ok(performanceIssues(m,'2025-01-01','2026-01-01').some(x=>x.includes('Stichtage')));
+ assert.ok(performanceIssues(m,'2025-01-01','2026-01-01').some(x=>x.includes('bewertung')));
 });

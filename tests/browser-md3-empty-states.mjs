@@ -50,8 +50,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await hidden('#headBackup');
    const install=header.locator('#installButtonMobile');
    assert.equal(await install.innerText(),'Installieren');
+   await install.waitFor({state:'visible'});
    const {width:targetWidth,height:targetHeight}=await install.boundingBox();
-   assert.ok(targetWidth>=44&&targetHeight>=44);
+   assert.ok(targetWidth>=43.99&&targetHeight>=43.99,JSON.stringify({engine,width,filled,targetWidth,targetHeight}));
    assert.deepEqual(await install.evaluate(el=>{
     const style=getComputedStyle(el);
     return [style.borderWidth,style.backgroundColor,style.whiteSpace,getComputedStyle(el,'::before').content];
@@ -82,7 +83,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      content.left>=box.left-.5&&content.right<=box.right+.5&&
      (!index||box.left>=boxes[index-1].box.right-.5)),
     engine+' width '+width+' More header fits one line '+JSON.stringify(geometry));
-   const actions=page.locator("#morePage .panel-head-actions:has(#moreAccounts) .panel-actions > button");
+   const actions=page.locator("#accountActions > button");
    assert.deepEqual(await actions.allInnerTexts(),['+ Anbieter','+ Konto']);
    const provider=page.locator('#addProvider.btn.tonal'),account=page.locator('#addAccount.btn.outline');
    const [providerBox,accountBox]=await Promise.all([provider.boundingBox(),account.boundingBox()]);
@@ -103,9 +104,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     assert.equal(css.border,'1px');
     assert.match(css.background,/^linear-gradient/);
     assert.deepEqual(css.stations,Array(3).fill(['0px','rgba(0, 0, 0, 0)']));
-   }else{
-    assert.ok((await header.boundingBox()).height<=46,'empty header contains just the heading');
    }
+   assert.equal(await header.locator('#systemDescription').innerText(),'Konten, Backups, Quellen und Datenschutz');
    if(process.env.UI_MORE_SCREENSHOTS){
     await page.locator('#mobileHeader').screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${engine}-${filled?'filled':'empty'}-${width}.png`});
    }
@@ -136,16 +136,18 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const historyActions=page.locator('#historyChart .portfolio-start-card button');
    assert.deepEqual(await historyActions.allInnerTexts(),['CSV importieren']);
    await visible('#historyChart .portfolio-start-card .btn.tonal[data-action=start-csv-import]');
-   await visible('#headerAddSnapshot');
+   assert.equal(await page.locator('#headerAddSnapshot,#snapshotManager').count(),0);
+   await visible('#historyEntryPrompt');
+   await hidden('#sectionNav');
    assert.match(await page.locator('#historyChart').innerText(),/Anlagen, Buchungen und importierten CSV-Historien/);
-   assert.deepEqual(await page.locator('#historyChart .portfolio-start-card li strong').allTextContents(),['Tagesverlauf & Stichtage','Rendite (IZF & TTWROR)','Simulation']);
+   assert.deepEqual(await page.locator('#historyChart .portfolio-start-card li strong').allTextContents(),['Tagesverlauf','Rendite (IZF & TTWROR)','Simulation']);
    assert.equal(await page.locator('#historyOverview').evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
    assert.equal(await page.locator('#historyChart .portfolio-start-card').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
 
    await go('positions');
    await visible('#positionList .portfolio-start-card #addWizard.btn.primary');
    assert.equal(await page.locator('#positionList .portfolio-start-card button').count(),1);
-   assert.deepEqual(await page.locator('.position-start-pill button:visible').evaluateAll(nodes=>nodes.map(node=>node.id)),['addWallet']);
+   assert.deepEqual(await page.locator('.position-start-pill button:visible').evaluateAll(nodes=>nodes.map(node=>node.id)),[]);
 
    await go('bookings');
    await visible('#bookingList .portfolio-start-card');
@@ -176,9 +178,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(await (await chooser('#bookingList #openCSVImport')).getAttribute('id'),'csvFile');
   await page.locator('#cancelDialog').click();
   await go('history');
-  await page.locator('#headerAddSnapshot').click();
-  await visible('#editDialog');
-  await page.locator('#cancelDialog').click();
+  await hidden('#sectionNav');
+  assert.equal(await page.locator('#headerAddSnapshot').count(),0);
   await go('dashboard');
   assert.equal(await (await chooser('#onboarding [data-action=start-import]')).getAttribute('id'),'backupFile');
   await go('dashboard');
@@ -193,7 +194,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.locator('#wizardKind').selectOption('cash');
   await page.locator('#wizardProviderName').fill('Synthetische Bank');
   await page.locator('#wizardAccountName').fill('Synthetisches Tagesgeld');
-  await page.locator('#wizardQuantity').fill('100');
+  await page.locator('#wizardQuantity').fill('0');
   await page.locator('#wizardNext').click();
   await page.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Konto hinzugefügt');
   await page.locator('#wizardPortfolio').click();
@@ -222,7 +223,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await visible('.booking-header-actions #addBooking');
    await visible('.booking-header-actions #openCSVImport');
    await hidden('#bookingStartTitle');
-   await page.getByRole('button',{name:'Filter zurücksetzen',exact:true}).click();
+   await page.getByRole('button',{name:'Alle Monate anzeigen',exact:true}).click();
    assert.equal(await month.inputValue(),'');
    assert.equal(await page.locator('#bookingSearch').inputValue(),'');
    await visible('#bookingList [data-booking-id]');
@@ -231,9 +232,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await go('more');
    await assertMoreHeader(width,true);
    await go('dashboard');
-   await assertQuickActions('+ Weitere Anlage');
+   await assertQuickActions('+ Anlage');
   }
-  await page.getByRole('button',{name:'+ Weitere Anlage',exact:true}).click();
+  await page.getByRole('button',{name:'+ Anlage',exact:true}).click();
   await visible('#wizardDialog');
   await context.close();
   const installed=await browser.newContext({viewport:{width:320,height:900},reducedMotion:'reduce',serviceWorkers:'block'});

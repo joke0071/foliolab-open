@@ -28,7 +28,7 @@ test('M3: modern linked journals cannot share a sequence',()=>{
 test('M2: confirmed current price and FX evidence permit automatic valuation; manual totals remain explicit',()=>{
  const m=blankModel();m.providers.push(createProvider({id:'p',name:'Synthetic'}));m.accounts.push(createAccount({id:'a',providerId:'p',name:'a',type:'securities'},m));
  const today=new Date().toISOString().slice(0,10),p=createPosition({id:'x',providerId:'p',accountId:'a',kind:'etf',name:'ETF',quantity:1,price:110,quoteSource:'Synthetic provider',quoteQuality:'provider-timestamp',quoteAsOf:today},m);m.positions.push(p);
- snapshot(m,'1999-01-01','',{manualTotalEUR:'100'});snapshot(m);assert.equal(m.snapshots.at(-1).valuationStatus,'observed');assert.ok(Math.abs(portfolioTwr(m,'1999-01-01',today)-0.1)<1e-12);
+ snapshot(m,'1999-01-01','',{manualTotalEUR:'100'});snapshot(m);assert.equal(m.snapshots.at(-1).valuationStatus,'observed');assert.equal(portfolioTwr(m,'1999-01-01',today),null);
  p.currency='USD';p.fxRate=0.9;p.fxRateExact='0.9';snapshot(m);assert.equal(m.snapshots.at(-1).valuationStatus,'partial');
  p.fxSource='Synthetic dated FX';p.fxRateDate=today;snapshot(m);assert.equal(m.snapshots.at(-1).valuationStatus,'observed');
  p.quoteAsOf=null;snapshot(m,today,'',{manualTotalEUR:'99'});assert.equal(m.snapshots.at(-1).valuationStatus,'manual');assert.equal(m.snapshots.at(-1).totalEURExact,'99');

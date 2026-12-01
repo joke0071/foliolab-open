@@ -5,10 +5,11 @@ import {inspectNativeFlatexOrderLinks} from './flatex-settlements.js';
 import {auditNativeFlatexSettlementAmounts} from './flatex-settlement-audit.js';
 import {reviewNativeFlatexBindings} from './flatex-native-ui.js';
 import {units,exact,preciseValue,SCALE} from './decimal.js';
-import {validCalendarDate,ledgerQuantityAudit,validateJournalEntry,executeTransaction,appendFlatexCancellation} from './transactions.js';
+import {validCalendarDate,ledgerQuantityAudit,validateJournalEntry,executeTransaction,appendFlatexCancellation,openingOverlap,openingOverlapText,journalOpeningIndex} from './transactions.js';
 import {previewCSV,CSV_FIELDS} from './csv-import.js';
 import {validateFlatexNetReconciliations} from './flatex-net-reconciliation.js';
 import {assetKey} from './assets.js';
+import {previewBookingChange} from './booking-management.js';
 const fail=()=>{throw Error('Flatex-Nettogruppe oder Quellenbeleg widersprüchlich.');};
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const keys=(o,list)=>{if(!o||Array.isArray(o)||Object.keys(o).sort().join('|')!==list.split(' ').sort().join('|'))fail();};
@@ -449,7 +450,8 @@ export function prepareFlatexNetPreview(model,documents,assignments,{selectedIds
   const selected=selectedIds.map(id=>inspection.pairs.find(p=>p.id===id));if(selected.some(p=>!p))throw Error('Ausgewählte Gruppe geändert oder nicht eindeutig.');
   const binding=reviewNativeFlatexBindings(model,inspection.identities,assignments,{stale});
   const draft=structuredClone(model),parsed={headers:[...CSV_FIELDS],rows:[],sourceIdentities:{},sourceName:''};
-  const touched=new Set(),augmentedRepeats=[];let evidenceUpdates=0;
+  const openings=journalOpeningIndex(model);
+  const touched=new Set(),augmentedRepeats=[],overlaps=[];let evidenceUpdates=0;
   for(const proof of selected.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id))){
    validateNetSettlement(proof);
    const dc=binding.contexts.find(c=>c.sourceId===proof.depot.sourceId),cc=binding.contexts.find(c=>c.sourceId===proof.account.sourceId);
@@ -471,6 +473,11 @@ export function prepareFlatexNetPreview(model,documents,assignments,{selectedIds
     prior.importSource.ownedSnapshot=bookingOwnership(draft,prior);
    }else{
     if(draft.bookings.some(b=>b.importSource&&[proof.depot,proof.account].some(s=>importSourceKey(b.importSource)===importSourceKey({...s,accountId:b.accountId}))))throw Error('Bereits vorhandenes Stück-/Cashbein benötigt einen gesonderten Ergänzungsvertrag.');
+    const status=openingOverlap(model,proof.date,[p.id,c.id],{openings});
+    if(status!=='new'){
+     overlaps.push({status,message:openingOverlapText[status],row:{date:proof.date,positionId:p.id,cashPositionId:c.id,netSettlement:proof}});
+     continue;
+    }
     for(const pos of [p,c]){
      if(pos.costBasisExact!=null||pos.costBasisEUR!=null||pos.realizedPnLExact!=null||pos.realizedPnLEUR!=null)throw Error('Bestätigte Kosten oder Ergebnisse bleiben geschützt.');
      const bookings=model.bookings.filter(b=>[b.positionId,b.cashPositionId,b.targetPositionId].includes(pos.id));
@@ -479,9 +486,11 @@ export function prepareFlatexNetPreview(model,documents,assignments,{selectedIds
       // Extend only an intact, chronologically earlier net-pair ledger. Existing
       // quantities/openings are the baseline, never a new inferred opening.
       const opening=model.openingPositions.find(o=>o.positionId===pos.id);
-      if(!opening?.asOf||!validCalendarDate(opening.asOf)||opening.asOf>=proof.date||opening.costBasisExact!=null||opening.realizedPnLExact!=null||!ledgerQuantityAudit(model).ok||
-       bookings.some(b=>!(b.netSettlement||b.flatexIsinChange||b.flatexCancellation)||!sourceUnmodified(model,b)||b.date>=proof.date)||
-       journals.some(j=>j.date>=proof.date||!bookings.some(b=>b.journalEntryId===j.id)))throw Error('Neue EUR-Paare nur nach unveränderten früheren Wirtschaftsgruppen mit belegtem Anfangsbestand. Andere oder gleichdatierte Buchungen benötigen einen gesonderten Abgleich.');
+      const currentOpening=openings.get(pos.id);
+      const datedBaseline=currentOpening||opening?.asOf&&validCalendarDate(opening.asOf)&&opening.asOf<proof.date;
+      if(!datedBaseline||opening?.costBasisExact!=null||opening?.realizedPnLExact!=null||!ledgerQuantityAudit(model).ok||
+       bookings.some(b=>b!==currentOpening&&(!(b.netSettlement||b.flatexIsinChange||b.flatexCancellation)||!sourceUnmodified(model,b)||b.date>=proof.date))||
+       journals.some(j=>j.id!==currentOpening?.journalEntryId&&(j.date>=proof.date||!bookings.some(b=>b.journalEntryId===j.id))))throw Error('Neue EUR-Paare nur nach unveränderten früheren Wirtschaftsgruppen mit belegtem Anfangsbestand. Andere oder gleichdatierte Buchungen benötigen einen gesonderten Abgleich.');
       if((model.snapshots||[]).some(s=>s.byPosition&&Object.hasOwn(s.byPosition,pos.id)&&s.date>=proof.date))throw Error('Vorhandener Referenzstand benötigt gesonderten Endbestandsabgleich.');
      }else touched.add(pos.id);
     }
@@ -505,13 +514,14 @@ export function prepareFlatexNetPreview(model,documents,assignments,{selectedIds
   }
   const preview=previewCSV(draft,parsed,Object.fromEntries(CSV_FIELDS.map(k=>[k,k])));
   preview.rows.push(...augmentedRepeats);preview.duplicates+=augmentedRepeats.length;
+  for(const [index,row] of overlaps.entries())preview.rows.push({...row,line:parsed.rows.length+augmentedRepeats.length+index+2});
   if(preview.issues.length)throw Error(preview.issues[0].message);
   preview.baseline=JSON.stringify(model);preview.evidenceUpdates=evidenceUpdates;
   validateFlatexNetSettlements(preview.simulated);
   return {kind:'flatex-native-trade-preview',eligible:true,ready:false,writeEnabled:false,reason:'',prepared,preview};
  }catch(e){return blocked(e.message);}
 }
-/** Reconstruct an unjournaled observed closing balance from separately supplied
+/** Reconstruct an observed closing balance from separately supplied
  * dated openings. The regular pair engine performs every economic posting.
  * Nothing is inferred by subtracting trades from today's holdings.
  * Existing reference values are retained byte for byte, and only observations
@@ -543,17 +553,34 @@ export function prepareFlatexNetBackfillPreview(model,documents,assignments,opti
   if(!openingConfirmed||!closingConfirmed||!validCalendarDate(openingDate)||openingDate>=first)throw Error('Belegte Anfangsmengen vor der Historie und unabhängige Endbestände ausdrücklich bestätigen.');
   if(!openingQuantities||typeof openingQuantities!=='object'||Array.isArray(openingQuantities)||!expectedClosing||typeof expectedClosing!=='object'||Array.isArray(expectedClosing)||[openingQuantities,expectedClosing].some(o=>Object.keys(o).sort().join('|')!==[...ids].sort().join('|')))throw Error('Für jede betroffene Position genau eine belegte Anfangsmenge und einen Endbestand eingeben.');
   if(!ledgerQuantityAudit(model).ok)throw Error('Vorhandenes Journal widerspricht den Beständen.');
+  const closingOpenings=[];
   for(const id of ids){
    const p=model.positions.find(p=>p.id===id),o=model.openingPositions.find(o=>o.positionId===id);
-   if(p.wallet?.enabled||p.managementSource==='wallet'||p.archived||[p.costBasisExact,p.costBasisEUR,p.realizedPnLExact,p.realizedPnLEUR,o?.costBasisExact,o?.realizedPnLExact].some(v=>v!=null)||o&&(o.source!=='observed-opening'||o.asOf!=null||units(o.quantityExact)!==units(p.quantityExact??p.quantity)))throw Error('Datierte Eröffnungen, Wallets und bestätigte Kosten oder Ergebnisse bleiben geschützt.');
-   if(model.bookings.some(b=>[b.positionId,b.cashPositionId,b.targetPositionId].includes(id))||model.journalEntries.some(j=>j.postings.some(p=>p.positionId===id)))throw Error('Vorhandene Buchungen oder Journale im betroffenen Bereich benötigen einen gesonderten Abgleich.');
+   if(p.wallet?.enabled||p.managementSource==='wallet'||p.archived||[p.costBasisExact,p.costBasisEUR,p.realizedPnLExact,p.realizedPnLEUR,o?.costBasisExact,o?.realizedPnLExact].some(v=>v!=null)||o&&(o.source!=='observed-opening'||o.asOf!=null))throw Error('Datierte Referenzen, Wallets und bestätigte Kosten oder Ergebnisse bleiben geschützt.');
+   const bookings=model.bookings.filter(b=>[b.positionId,b.cashPositionId,b.targetPositionId].includes(id));
+   const journals=model.journalEntries.filter(j=>j.postings.some(p=>p.positionId===id));
+   if(bookings.length||journals.length){
+    const [opening]=bookings,[journal]=journals;
+    if(bookings.length!==1||journals.length!==1||opening?.journalEntryId!==journal?.id||
+     opening?.opening?.boundary!=='end'||opening.date<last||opening.importSource||journal.source!=='manual'||
+     o&&units(o.quantityExact)!==0n||units(opening.quantityExact)!==units(p.quantityExact??p.quantity))
+     throw Error('Vorhandene Buchungen oder Journale im betroffenen Bereich benötigen einen gesonderten Abgleich.');
+    closingOpenings.push(opening.id);
+   }else if(o&&units(o.quantityExact)!==units(p.quantityExact??p.quantity))throw Error('Gespeicherte Anfangsmenge und beobachteter Endbestand widersprechen sich.');
    if(typeof openingQuantities[id]!=='string'||!openingQuantities[id].trim()||units(openingQuantities[id])<0n||typeof expectedClosing[id]!=='string'||!expectedClosing[id].trim()||units(expectedClosing[id])!==units(p.quantityExact??p.quantity))throw Error('Unabhängiger Endbestand muss exakt dem beobachteten Bestand entsprechen; Anfangsmenge nicht ableiten.');
   }
   for(const s of model.snapshots||[]){
    if(!s.byPosition)throw Error('Ein Gesamt- oder manueller Referenzstand benötigt einen gesonderten Abgleich.');
    if([...ids].some(id=>Object.hasOwn(s.byPosition,id))&&(s.source!=='current'||s.date<=last))throw Error('Referenzstände innerhalb oder vor der Historie bleiben geschützt.');
   }
-  const draft=structuredClone(model);
+  let draft=structuredClone(model);
+  const removalAudits=[];
+  for(const id of closingOpenings){
+   const removal=previewBookingChange(draft,{action:'remove',ids:[id],reason:'Flatex: unabhängig belegter Anfang und geprüfter Endbestand'});
+   if(!removal.ready)throw Error(removal.blocks.map(block=>block.reason).join(' '));
+   draft=removal.candidate;
+   removalAudits.push(removal.auditId);
+  }
   // Remove references only on the detached simulation; restore their exact bytes
   // below after proving the entire closing quantity is unchanged.
   draft.snapshots=[];
@@ -570,6 +597,7 @@ export function prepareFlatexNetBackfillPreview(model,documents,assignments,opti
   if(!ledgerQuantityAudit(result.preview.simulated).ok)throw Error('Historie und unveränderte Endbestände widersprechen sich.');
   result.preview.baseline=JSON.stringify(model);
   result.preview.netBackfill=true;
+  if(closingOpenings.length)result.preview.netOpeningReplacement={bookingIds:closingOpenings,auditIds:removalAudits};
   return result;
  }catch(e){return blocked(e.message);}
 }
@@ -686,6 +714,7 @@ function prepareMultiFillPreview(model,documents,assignments,{selectedIds=[],ope
   validateFlatexNetSettlements(model);if(stale||mode&&mode!=='net'||!Array.isArray(selectedIds)||!selectedIds.length||selectedIds.length>2500||new Set(selectedIds).size!==selectedIds.length)fail();
   const selected=selectedIds.map(id=>inspection.pairs.find(p=>p.id===id));if(selected.some(p=>!p))fail();
   const bindings=reviewNativeFlatexBindings(model,inspection.identities,assignments,{stale}),draft=structuredClone(model),rows=[];let duplicates=0,evidenceUpdates=0;
+  const openings=journalOpeningIndex(model);
   for(const proof of selected.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id))){
    if(proof.version===1){const p=prepareFlatexNetPreview(draft,documents,assignments,{selectedIds:[proof.id],openingDate,openingConfirmed,stale});if(!p.eligible)throw Error(p.reason);Object.assign(draft,p.preview.simulated);rows.push(...p.preview.rows);duplicates+=p.preview.duplicates;continue;}
    validateMultiFillProof(proof);
@@ -694,7 +723,7 @@ function prepareMultiFillPreview(model,documents,assignments,{selectedIds=[],ope
    const previous=draft.bookings.filter(b=>b.netSettlement?.id===proof.id),previousAsset=previous.find(b=>b.netMember!=='cash');
    const assets=draft.positions.filter(p=>p.accountId===dc.accountId&&(previousAsset?p.id===previousAsset.positionId:p.isin===proof.isin));
    const cash=draft.positions.filter(p=>p.accountId===cc.accountId&&p.kind==='cash'&&p.currency==='EUR');if(assets.length!==1||cash.length!==1)fail();
-   const p=assets[0],c=cash[0];if(p.currency!=='EUR'||!['stock','etf','fund'].includes(p.kind)||p.providerId!==c.providerId||[p,c].some(p=>p.archived||p.wallet?.enabled||p.managementSource==='wallet'||[p.costBasisExact,p.costBasisEUR,p.realizedPnLExact,p.realizedPnLEUR].some(v=>v!=null)))fail();
+   const p=assets[0],c=cash[0];if(p.currency!=='EUR'||!['stock','etf','fund'].includes(p.kind)||p.providerId!==c.providerId||[p,c].some(p=>p.archived||p.wallet?.enabled||p.managementSource==='wallet'))fail();
    if(previous.length){validateMultiFillMembers(draft,previous,validateFlatexIsinChanges(draft));if(previous.some(b=>b.positionId!==(b.netMember==='cash'?c.id:p.id)))fail();
     const merged=structuredClone(previous[0].netSettlement);
     for(const [old,next]of [...merged.executions.map((s,i)=>[s,proof.executions[i]]),[merged.account,proof.account]]){
@@ -706,11 +735,22 @@ function prepareMultiFillPreview(model,documents,assignments,{selectedIds=[],ope
     duplicates+=proof.executions.length+1;rows.push(...previous.map(b=>({line:rows.length+2,status:'duplicate',row:{netSettlement:proof,notes:b.netMember}})));continue;}
    const sources=[...proof.executions,proof.account],sameSource=s=>sources.some(n=>sourceKey(s)===sourceKey(n));
    if(draft.bookings.some(b=>b.importSource&&sameSource(b.importSource)||b.netSettlement&&[b.netSettlement.depot,b.netSettlement.account,...(b.netSettlement.executions||[])].some(sameSource))||(draft.flatexNetRemovals||[]).some(r=>[r.booking.netSettlement.depot,r.booking.netSettlement.account].some(sameSource)))throw Error('Bereits vorhandene Teilmengen oder zurückgenommene Quellen sperren die vollständige Ausführungsgruppe.');
+   const boundary=openingOverlap(model,proof.date,[p.id,c.id],{openings});
+   if(boundary!=='new'){
+    rows.push({line:rows.length+2,status:boundary,message:openingOverlapText[boundary],
+     row:{date:proof.date,positionId:p.id,cashPositionId:c.id,netSettlement:proof}});
+    continue;
+   }
    for(const pos of [p,c]){
     const old=draft.bookings.filter(b=>[b.positionId,b.cashPositionId,b.targetPositionId].includes(pos.id)),journals=draft.journalEntries.filter(j=>j.postings.some(x=>x.positionId===pos.id)),o=draft.openingPositions.find(o=>o.positionId===pos.id);
+    const opening=openings.get(pos.id);
     if((model.snapshots||[]).some(s=>!s.byPosition||Object.hasOwn(s.byPosition,pos.id)))throw Error('Vorhandene Referenzstände benötigen einen gesonderten Mehrfachausführungs-Abgleich.');
-    if(o&&(o.costBasisExact!=null||o.realizedPnLExact!=null))fail();
-    if(old.length||journals.length){if(!o?.asOf||o.asOf>=proof.date||old.some(b=>!b.netSettlement||b.date>=proof.date||!sourceUnmodified(draft,b))||journals.some(j=>j.date>=proof.date||!old.some(b=>b.journalEntryId===j.id)))throw Error('Widersprüchliche oder gleichdatierte Historie bleibt gesperrt.');}
+    if([pos.costBasisExact,pos.costBasisEUR,pos.realizedPnLExact,pos.realizedPnLEUR,o?.costBasisExact,o?.realizedPnLExact].some(v=>v!=null))fail();
+    if(old.length||journals.length){
+     if(!(opening||o?.asOf&&o.asOf<proof.date)||
+      old.some(b=>b.id!==opening?.id&&(!b.netSettlement||b.date>=proof.date||!sourceUnmodified(draft,b)))||
+      journals.some(j=>j.id!==opening?.journalEntryId&&(j.date>=proof.date||!old.some(b=>b.journalEntryId===j.id))))throw Error('Widersprüchliche oder gleichdatierte Historie bleibt gesperrt.');
+    }
     else{if(!openingConfirmed||!validCalendarDate(openingDate)||openingDate>=proof.date)throw Error('Unabhängig belegte Anfangsbestände vor der vollständigen Ausführungsgruppe bestätigen.');if(o&&(o.asOf!==openingDate||units(o.quantityExact)!==units(pos.quantityExact??pos.quantity)||o.costBasisExact!=null||o.realizedPnLExact!=null))fail();if(!o)draft.openingPositions.push({positionId:pos.id,quantityExact:exact(units(pos.quantityExact??pos.quantity)),costBasisExact:null,realizedPnLExact:null,source:'observed-opening',asOf:openingDate});}
    }
    for(let i=0;i<=proof.executions.length;i++){

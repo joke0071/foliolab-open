@@ -60,5 +60,5 @@ test('explicit archival alone opts into reader-gated format4; old readers reject
 test('the existing asset wizard retains archive metadata and finance history in a format4 portfolio',()=>{
  const m=archive(fixture(),['manual-deposit']).candidate;
  const next=buildAssetWizardDraft(m,{kind:'cash',name:'New cash',providerId:'p',accountId:'__new__',accountName:'New account',accountType:'checking',mode:'opening',date:'2025-02-01',quantity:'5',currency:'EUR',currentPrice:'1'}).draft;
- assert.equal(next.version,4);assert.deepEqual(next.bookingPresentation,m.bookingPresentation);assert.deepEqual(next.bookings,m.bookings);assert.deepEqual(next.journalEntries,m.journalEntries);assert.deepEqual(safeImport(next).bookingPresentation,m.bookingPresentation);
+ assert.equal(next.version,4);assert.deepEqual(next.bookingPresentation,m.bookingPresentation);assert.deepEqual(next.bookings.slice(1),m.bookings);assert.deepEqual(next.journalEntries.slice(0,-1),m.journalEntries);assert.equal(next.bookings[0].type,'deposit');assert.deepEqual(safeImport(next).bookingPresentation,m.bookingPresentation);
 });

@@ -1,3 +1,4 @@
+import {openWalletEntry} from './browser-wallet-entry.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -42,7 +43,7 @@ for(const engine of (process.env.HISTORY_ENGINES||process.env.UI_QUALITY_ENGINES
  const nav=(page,id)=>page.locator('#sidebarNav [data-page='+id+']').click();
  async function scan(page){
   await nav(page,'positions');
-  await page.locator('#addWallet').click();
+  await openWalletEntry(page);
   await page.locator('#scanNetwork').selectOption('cosmos');
   await page.locator('#scanAddress').fill(address);
   await page.locator('#scanWalletButton').click();

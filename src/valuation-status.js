@@ -1,3 +1,4 @@
+import {isDerivedQuoteText} from './journal-migration.js';
 import {displayQuotePrice} from './quote-quality.js';
 import {positionFX} from './fx-state.js';
 
@@ -16,7 +17,7 @@ export function valuationIssues(model,now=Date.now()){
   const market=['etf','stock','fund','crypto'].includes(p.kind);
   if(positionFX(p).state!=='known')type=positionFX(p).state==='invalid'?'review':'missing';
   else if(market?displayQuotePrice(p)===null:!(Number(p.priceExact??p.price)>0))type='missing';
-  else if(p.priceStatus)type=/stichtag|abgeleit/i.test(String(p.priceStatus))?'derived':'review';
+  else if(p.priceStatus)type=isDerivedQuoteText(p.priceStatus)?'derived':'review';
   else if(oldProviderQuote(p,now))type='outdated';
   if(type)result.push({id:p.id,type});
  }

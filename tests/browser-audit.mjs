@@ -1,3 +1,4 @@
+import {openWalletEntry} from './browser-wallet-entry.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {legacyPage} from './legacy-browser-fixture.mjs';
 import assert from 'node:assert/strict';
@@ -7,7 +8,7 @@ const page=await legacyPage(browser,{viewport:{width:390,height:850}});
 try{
  await page.goto('http://127.0.0.1:4173/');
  await page.locator('#mobileNav [data-page="positions"]').click();
- await page.locator('#addWallet').click();
+ await openWalletEntry(page);
  await page.locator('#scanNetwork').selectOption('btc-hd');
  assert.equal(await page.locator('#hdPrivacyHint').isVisible(),true);
  assert.match(await page.locator('#hdPrivacyHint').innerText(),/zusammengehörige/);

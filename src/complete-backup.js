@@ -10,6 +10,7 @@ import {portableWalletHistory} from './wallet-history-state.js';
 import {defaultSettings,assertDataVersion} from './model.js';
 import {normalizePositionFX} from './fx-state.js';
 import {validateUnpricedUSDTransfers} from './transactions.js';
+import {JOURNAL_HISTORY_VERSION} from './journal-migration.js';
 export const COMPLETE_BACKUP_KIND='FolioLabCompleteBackup';
 export const COMPLETE_BACKUP_VERSION=1;
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
@@ -46,7 +47,8 @@ export function portableDrivePreferences(input){
  return {clientId:id,mode,retention};
 }
 export function createCompleteBackup(data,configuration=null,history=null){
- if(!plain(data)||!Array.isArray(data.positions)||!Array.isArray(data.snapshots))throw Error('Ungültige Portfoliodaten.');
+ if(!plain(data)||!Array.isArray(data.positions)||(!Array.isArray(data.snapshots)&&
+  (Object.hasOwn(data,'snapshots')||data.journalHistoryVersion!==JOURNAL_HISTORY_VERSION)))throw Error('Ungültige Portfoliodaten.');
  assertDataVersion(data);
  validateUnpricedUSDTransfers(data);
  const copy={kind:COMPLETE_BACKUP_KIND,backupVersion:COMPLETE_BACKUP_VERSION,createdAt:new Date().toISOString(),data:{...data,positions:data.positions.map(p=>({...p,...normalizePositionFX(p,{legacy:true})})),settings:defaultSettings()}};

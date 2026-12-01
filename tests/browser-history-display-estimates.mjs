@@ -25,7 +25,7 @@ export async function verifyHistoryEstimate(page,{scan=async()=>{}}={}){
  const checkbox=page.locator('#historyEstimates'),estimate=chart.locator('path[stroke="#637089"]');
  const values=()=>chart.evaluate(el=>JSON.parse(el.dataset.chartPoints).map(p=>p.value));
  const evidencePath=chart.locator('path[stroke="#3b8659"]');
- assert.match(await page.locator('#historySourceStatus').innerText(),/Rekonstruiert aus belegten/);
+ assert.match(await page.locator('#historySourceStatus').innerText(),/Belegte Bestände und Kurse/);
  assert.equal(await estimate.count(),0);
  const exactValues=await values();
  assert.deepEqual(exactValues.map(value=>value.match(/[\d.]+,\d{2}/)?.[0]),['32,00','44,00']);

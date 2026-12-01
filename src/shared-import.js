@@ -8,6 +8,7 @@ import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
 import {BITPANDA_SOURCE,previewBitpandaImport,confirmBitpandaImport} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.js';
+import {openingOverlap,openingOverlapText,journalOpeningIndex} from './transactions.js';
 import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,sourceUnmodified,inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
 import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
@@ -367,6 +368,27 @@ export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[
   return booking.importSource&&!sourceUnmodified(model,booking)?{...link,manual:true}:link;
  });
  const identity=planCSVSourceIdentities(observations,prior);
+ const manualOpenings=journalOpeningIndex(model);
+ const economicGroups=new Map();
+ if(manualOpenings.size){
+  const observationsByLine=new Map(observations.map(row=>[JSON.stringify([row.fileIndex,row.line]),row]));
+  for(const row of identity.rows){
+   const observation=observationsByLine.get(JSON.stringify([row.fileIndex,row.line]));
+   const key=row.group??JSON.stringify([row.fileIndex,row.line]);
+   if(!economicGroups.has(key))economicGroups.set(key,[]);
+   economicGroups.get(key).push({row,observation});
+  }
+  for(const group of economicGroups.values()){
+   const complete=group.every(({row,observation})=>observation&&row.positionId&&
+    (group.length>1||!['buy','sell'].includes(observation.economic[3]?.[0])));
+   const times=new Set(group.map(({observation})=>observation?.economic?.[1]??null));
+   const status=openingOverlap(model,group[0].observation?.day,group.map(({row})=>row.positionId),
+    {complete,openings:manualOpenings,time:times.size===1?[...times][0]:null});
+   if(status!=='new')for(const {row} of group)if(row.status==='new')row.status=status;
+  }
+  const eligibleKeys=new Set(identity.rows.filter(row=>row.status==='new').map(row=>row.key));
+  identity.links=identity.links.filter(link=>eligibleKeys.has(link.key));
+ }
  const eligiblePositions=new Set(identity.links.map(link=>link.positionId));
  const eligibleAccounts=new Set(identity.links.map(link=>link.accountId));
  const eligibleProviders=new Set(draft.accounts.filter(a=>eligibleAccounts.has(a.id)).map(a=>a.providerId));
@@ -649,7 +671,7 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
   }else if(p.prepared?.cashRows)events.push(...projectFlatexCashEvents(draft,p.prepared.cashRows));
   else if(p.prepared?.cancellations)events.push(...projectFlatexCancellationEvents(draft,p.prepared.cancellations));
   else events.push(...projectFlatexGroupedEvents(draft,c.options.selectedIds??[],depotOrders));
-  reports.push({provider:'Flatex AT',ready:p.preview.ready,duplicates:p.preview.duplicates,excluded,details:p.preview.rows.map(r=>({id:String(r.line),status:r.status,text:r.row?.netFunding?(r.row.netFundingMember==='funding'?'Externer Kapitalzufluss +'+r.row.netFunding.cashExact+' EUR · Buchtag '+r.row.netFunding.date+' · Valuta '+r.row.netFunding.valueDate+' · Girokonto außerhalb · kein Gewinn':'Interner Kauf · Brutto '+r.row.netFunding.settlement.grossExact+' EUR · Cashbelastung '+r.row.netFunding.settlement.cashExact+' EUR · Buchtag '+r.row.netFunding.settlement.date+' · Valuta '+r.row.netFunding.settlement.valueDate+' · Differenz '+r.row.netFunding.settlement.differenceExact+' EUR ungeklärt'):[2,3].includes(r.row?.netSettlement?.version)?(r.row.netMember==='cash'?'Gemeinsamer Cashbeleg · '+r.row.netSettlement.cashExact+' EUR · Gruppendifferenz '+r.row.netSettlement.differenceExact+' EUR ungeklärt':r.row.netMember?.startsWith('fill-')?'Ausführung '+(Number(r.row.netMember.slice(-1))+1)+' · '+r.row.quantityExact+' Stück · Kurs '+r.row.unitPriceExact+' EUR · Brutto '+r.row.grossExact+' EUR · kein Einzelcash oder Kostenansatz':'Vollständige '+r.row.netSettlement.version+':1-Gruppe bereits vorhanden'):r.row?.netSettlement?['Order '+r.row.netSettlement.orderReference,'Brutto '+r.row.netSettlement.grossExact+' EUR','Nettocash '+r.row.netSettlement.cashExact+' EUR','ungeklärte Differenz '+r.row.netSettlement.differenceExact+' EUR'].join(' · '):r.row?.notes||r.message||'Geprüfte Quellzeile'})),note:c.options.mode==='cash'?'Belegte Beträge wirken auf das EUR-Verrechnungskonto. Die Wertpapierstückzahlen bleiben unverändert.':'Nettocash, Brutto und ungeklärte Differenz getrennt. Gebühren, Steuern und Kosten bleiben unbekannt.'});
+  reports.push({provider:'Flatex AT',ready:p.preview.ready,duplicates:p.preview.duplicates,excluded,details:p.preview.rows.map(r=>({id:String(r.line),status:r.status,text:r.message|| (r.row?.netFunding?(r.row.netFundingMember==='funding'?'Externer Kapitalzufluss +'+r.row.netFunding.cashExact+' EUR · Buchtag '+r.row.netFunding.date+' · Valuta '+r.row.netFunding.valueDate+' · Girokonto außerhalb · kein Gewinn':'Interner Kauf · Brutto '+r.row.netFunding.settlement.grossExact+' EUR · Cashbelastung '+r.row.netFunding.settlement.cashExact+' EUR · Buchtag '+r.row.netFunding.settlement.date+' · Valuta '+r.row.netFunding.settlement.valueDate+' · Differenz '+r.row.netFunding.settlement.differenceExact+' EUR ungeklärt'):[2,3].includes(r.row?.netSettlement?.version)?(r.row.netMember==='cash'?'Gemeinsamer Cashbeleg · '+r.row.netSettlement.cashExact+' EUR · Gruppendifferenz '+r.row.netSettlement.differenceExact+' EUR ungeklärt':r.row.netMember?.startsWith('fill-')?'Ausführung '+(Number(r.row.netMember.slice(-1))+1)+' · '+r.row.quantityExact+' Stück · Kurs '+r.row.unitPriceExact+' EUR · Brutto '+r.row.grossExact+' EUR · kein Einzelcash oder Kostenansatz':'Vollständige '+r.row.netSettlement.version+':1-Gruppe bereits vorhanden'):r.row?.netSettlement?['Order '+r.row.netSettlement.orderReference,'Brutto '+r.row.netSettlement.grossExact+' EUR','Nettocash '+r.row.netSettlement.cashExact+' EUR','ungeklärte Differenz '+r.row.netSettlement.differenceExact+' EUR'].join(' · '):r.row?.notes||'Geprüfte Quellzeile')})),note:c.options.mode==='cash'?'Belegte Beträge wirken auf das EUR-Verrechnungskonto. Die Wertpapierstückzahlen bleiben unverändert.':'Nettocash, Brutto und ungeklärte Differenz getrennt. Gebühren, Steuern und Kosten bleiben unbekannt.'});
  }
  if(!reports.length)throw Error('Keine unterstützte Quelle ausgewählt.');
  const previousJournalIds=new Set(model.journalEntries.map(entry=>entry.id));
@@ -726,7 +748,8 @@ function automaticGeneric(model, files) {
  if(currencyHeader&&preview.rows.some(item=>item.row&&
   preview.simulated.positions.find(p=>p.id===item.row.positionId)?.currency!==upper(parsed.rows[item.line-2][currencyHeader])))
   throw Error('Betragswährung und Währung der Zielposition stimmen nicht überein.');
- return {draft:preview.ready?preview.simulated:model,duplicates:preview.duplicates};
+ return {draft:preview.ready?preview.simulated:model,duplicates:preview.duplicates,
+  excluded:preview.rows.map(row=>openingOverlapText[row.status]).filter(Boolean)};
 }
 
 function automaticKraken(model,files){
@@ -745,7 +768,8 @@ function automaticKraken(model,files){
  const inputs=files.map(file=>file.document), plan=previewKrakenImport(base,inputs,assignments);
  const applied=plan.groups.filter(g=>g.status==='ready');
  if(!applied.length&&plan.issues.length)throw Error([...new Set(plan.issues.map(i=>i.message))].slice(0,4).join(' '));
- if(!applied.length)return {draft:model,duplicates:plan.duplicates};
+ const excluded=[...plan.issues.map(i=>i.message),...plan.groups.map(group=>openingOverlapText[group.status]).filter(Boolean)];
+ if(!applied.length)return {draft:model,duplicates:plan.duplicates,excluded};
  const draft=plan.simulated, affected=new Set(applied.flatMap(g=>g.actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId])));
  const usedAccounts=new Set(draft.positions.filter(p=>affected.has(p.id)).map(p=>p.accountId));
  const usedProviders=new Set(draft.accounts.filter(a=>usedAccounts.has(a.id)).map(a=>a.providerId));
@@ -769,13 +793,14 @@ function automaticKraken(model,files){
   bindings:identity.sourceState.bindings.filter(b=>accountIds.has(b.accountId)&&(!b.positionId||positionIds.has(b.positionId))),
   links:identity.sourceState.links.filter(link=>stored.has(link.key)||linked.has(link.key)).map(link=>
    linked.has(link.key)?{...link,bookingId:linked.get(link.key)}:link)};
- return {draft,duplicates:plan.duplicates,excluded:plan.issues.map(i=>i.message)};
+ return {draft,duplicates:plan.duplicates,excluded};
 }
 
 function automaticFlatex(model,files){
  const outcome=(preview,excluded=[])=>({
   draft:preview.ready||preview.evidenceUpdates?preview.simulated:model,
-  duplicates:preview.duplicates,evidenceUpdates:preview.evidenceUpdates??0,excluded,
+  duplicates:preview.duplicates,evidenceUpdates:preview.evidenceUpdates??0,
+  excluded:[...excluded,...preview.rows.map(row=>openingOverlapText[row.status]).filter(Boolean)],
  });
  const documents=withRetainedFlatexDepot(model,files.map(file=>file.document));
  const known=knownFlatexFollowup(model,documents);
@@ -840,7 +865,8 @@ function automaticPackage(model,kind,files){
   }
   const assignments=Object.fromEntries([...bindings].filter(([,ids])=>ids.size===1).map(([stream,ids])=>[stream,[...ids][0]]));
   const preview=previewBitpandaImport(model,files.map(file=>file.document),assignments);
-  if(!preview.ready&&!preview.issues.length)return {draft:model,duplicates:preview.duplicates};
+  if(!preview.ready&&!preview.issues.length)return {draft:model,duplicates:preview.duplicates,
+   excluded:preview.groups.map(group=>openingOverlapText[group.status]).filter(Boolean)};
   throw Error([...new Set(preview.issues.map(i=>i.message))].slice(0,4).join(' ')||
    'Für diese Bitpanda-Vorgänge fehlen unabhängig belegte Endbestände.');
  }

@@ -5,7 +5,7 @@ const reasonLabel={
  'not-started':'Vertragsbeginn liegt noch in der Zukunft',
  'maturity-review':'Fälligkeit erreicht · Auszahlung oder Wiederanlage prüfen',
  'missing-maturity':'Fälligkeitsdatum fehlt',
- 'future-confirmation':'Bestätigung liegt nach dem gewählten Stichtag',
+ 'future-confirmation':'Bestätigung liegt nach dem gewählten Bewertungstag',
  'paid-out':'Auszahlung laut Beleg bestätigt · Kontostand gesondert prüfen',
  'renewed':'Wiederanlage laut Beleg bestätigt',
  'renewed-missing-maturity':'Wiederanlage laut Beleg bestätigt · neue Fälligkeit fehlt',

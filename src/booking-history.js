@@ -16,7 +16,7 @@ export function validateBookingArchive(value,model){
  const refIds=value.referenceArchivedIds,shots=model.snapshots;
  if(!Array.isArray(refIds)||!refIds.length||refIds.length>15000||!Array.isArray(shots))throw Error('Ungültiges Referenzarchiv.');
  const knownRefs=new Set(shots.map(s=>s.id)),seenRefs=new Set();
- if(knownRefs.size!==shots.length)throw Error('Referenzarchiv benötigt eindeutige Stichtage.');
+ if(knownRefs.size!==shots.length)throw Error('Referenzarchiv benötigt eindeutige Bewertungen.');
  for(const id of refIds){if(typeof id!=='string'||!id||id.length>120||seenRefs.has(id)||!knownRefs.has(id))throw Error('Referenzarchiv enthält eine ungültige oder veraltete Identität.');seenRefs.add(id);}
  return {version:2,archivedIds:[...value.archivedIds],referenceArchivedIds:[...refIds]};
 }
@@ -84,7 +84,7 @@ export function positionHistory(model,positionId){
  let coherent=false;try{coherent=ledgerQuantityAudit(model).ok;}catch{}
  const opening=(model.openingPositions||[]).find(p=>p.positionId===positionId);
  let quantity=coherent&&opening?decimal(opening.quantityExact):null;
- const journals=(model.journalEntries||[]).filter(e=>e.postings.some(p=>p.positionId===positionId&&p.quantityDeltaExact!=null)).sort((a,b)=>a.date.localeCompare(b.date)||(a.sequence||0)-(b.sequence||0));
+ const journals=(model.journalEntries||[]).filter(e=>e.postings.some(p=>p.positionId===positionId&&p.quantityDeltaExact!=null)).sort((a,b)=>(a.date??'').localeCompare(b.date??'')||(a.sequence||0)-(b.sequence||0));
  const knownIds=new Set(journals.map(e=>e.id));
  if(events.some(b=>!knownIds.has(b.journalEntryId??b.id)))quantity=null;
  const balances=new Map();

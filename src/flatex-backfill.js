@@ -294,7 +294,7 @@ export function prepareFlatexBackfillPreview(model,prepared,accountId,options={}
  const earliest=prepared.parsed.rows.map(r=>r.date).sort()[0];
  if((model.snapshots||[]).some(shot=>shot.date<earliest&&selected.some(p=>
     shot.byPosition&&Object.hasOwn(shot.byPosition,p.id)&&units(shot.byPosition[p.id])!==0n)))
-  return blocked('Ein älterer Stichtag enthält bereits einen Wert für dieses Wertpapier. Die historische Rekonstruktion muss zuerst mit den Stichtagen abgeglichen werden.');
+  return blocked('Ein älterer Bewertungstag enthält bereits einen Wert für dieses Wertpapier. Die historische Rekonstruktion muss zuerst mit den Bewertungsdaten abgeglichen werden.');
  if((prepared.parsed.rows||[]).some(x=>!['buy','sell'].includes(x.type)||!x.externalId))
   return blocked('Die Exportdaten enthalten Vorgänge ohne eindeutige Importidentität.');
  const original=JSON.stringify(model),draft=structuredClone(model);

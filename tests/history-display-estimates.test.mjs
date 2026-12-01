@@ -22,13 +22,12 @@ test('estimates one isolated missing close with unchanged exact books and indepe
  assert.deepEqual({model,wealth},before);
 });
 
-test('rejects cashflows, capital actions, changed holdings, and days with a recorded observation',()=>{
+test('rejects cashflows, capital actions, changed holdings and external activity',()=>{
  const changes=[
   ({model})=>{model.externalCashFlows.push({date:days[1]});},
   ({model})=>{model.bookings.push({date:days[2],type:'split'});},
   ({model})=>{model.journalEntries.push({date:days[1]});},
   ({wealth})=>{wealth.projection.days.at(-1).components[0].quantityExact='3';},
-  ({wealth})=>{wealth.projection.observations.push({date:days[1]});}
  ];
  for(const change of changes){const draft=setup();change(draft);assert.deepEqual(historyDisplayEstimates(draft.wealth,draft.model),[]);}
 });

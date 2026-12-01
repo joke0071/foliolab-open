@@ -47,7 +47,7 @@ function roundedMoney(numerator,denominator,digits){
 /** Pure constant-principal future scenario. All financial arithmetic stays rational BigInt. */
 export function calculateInterestScenario({principal,currency,asOf,startDate,endDate,terms,allowScenario=false}={}){
  const asOfDay=interestDayNumber(asOf),start=interestDayNumber(startDate),end=interestDayNumber(endDate);
- if(start<asOfDay)throw Error('Der Start darf nicht vor dem Berechnungsstichtag liegen. Kein historischer Tagesbestand bekannt.');
+ if(start<asOfDay)throw Error('Der Start darf nicht vor dem Berechnungstag liegen. Kein historischer Tagesbestand bekannt.');
  if(end<=start||end-start>3660)throw Error('Prognoseende muss nach dem Start liegen; höchstens 3660 Tage.');
  if(typeof allowScenario!=='boolean')throw Error('Szenario benötigt eine ausdrückliche Zustimmung.');
  if(!['string','number'].includes(typeof principal)||String(principal).trim()==='')throw Error('Kapitalbasis ist nicht bekannt.');

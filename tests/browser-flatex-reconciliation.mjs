@@ -3,6 +3,7 @@ import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import {chromium,firefox,webkit} from 'playwright';
 import {reconciliationFixture} from './flatex-net-reconciliation-fixture.mjs';
 import {waitForAppServiceWorker,browserGateDeadline} from './browser-gate-deadline.mjs';
+import {migratePortfolio} from '../src/model.js';
 const finish=browserGateDeadline('flatex-reconciliation'),base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/',dir='artifacts/gates/flatex-reconciliation';mkdirSync(dir,{recursive:true});const report={base,engines:[]};
 const quote=v=>'"'+String(v).replaceAll('"','""')+'"';
 for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
@@ -28,7 +29,14 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  try{
   await page.goto(base);await ready(page);await waitForAppServiceWorker(page);ctx.on('request',r=>{if(!r.url().startsWith('blob:')&&new URL(r.url()).origin!==new URL(base).origin)external.push(r.url());});
   for(const context of [false,true]){
-   const f=reconciliationFixture({context,earlier:context});await seed(f.model);const before=await read();await open(f);assert.deepEqual(await read(),before);
+   const f=reconciliationFixture({context,earlier:context});
+   // Before booking, this old portfolio total is unbound. The dated opening
+   // and closing observations remain the independent evidence for a new import.
+   assert.equal(f.model.snapshots.length,1);
+   f.model=migratePortfolio(f.model).model;
+   f.options.observations=f.options.observations.filter(o=>o.role!=='reference');
+   assert.deepEqual(f.model.snapshots,[]);
+   await seed(f.model);const before=await read();await open(f);assert.deepEqual(await read(),before);
    await approve();const source=page.locator('[data-reconcile-row="0"][data-reconcile-field=sourceReference]');await source.fill('Changed synthetic source');assert.ok(await page.locator('#saveDialog').isDisabled());assert.ok(await page.locator('[data-reconcile-confirm]').isChecked()===false);await source.fill(f.options.observations[0].sourceReference);await page.locator('[data-reconcile-confirm]').check();await simulate();
    for(const width of [320,360,390,412,430]){await page.setViewportSize({width,height:900});assert.ok(await page.locator('#editDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1));assert.deepEqual(await page.evaluate(async()=>(await axe.run('#editDialog',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>v.id)),[]);}await page.setViewportSize({width:390,height:900});await page.locator('[data-shared=status]').scrollIntoViewIfNeeded();await page.screenshot({path:dir+'/'+engine+'-'+(context?'13':'12')+'-390.png'});
    for(const mode of ['quota','post-put']){await approve();await page.evaluate(mode=>{window.reconcilePut??=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args){if(this.name==='records'&&args[1]==='portfolio'){if(mode==='quota')throw new DOMException('Synthetic quota','QuotaExceededError');const r=window.reconcilePut.apply(this,args);r.addEventListener('success',()=>this.transaction.abort(),{once:true});return r;}return window.reconcilePut.apply(this,args);};},mode);await page.locator('#saveDialog').click();await page.locator('#dialogError:not(.hidden)').waitFor();assert.deepEqual(await read(),before);await page.evaluate(()=>IDBObjectStore.prototype.put=window.reconcilePut);await simulate();}

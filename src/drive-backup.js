@@ -334,7 +334,7 @@ async function backup(automatic=false){
  try{
   const verify=await snapshotGuard();
   const data=backend.readData();
-  if(!Array.isArray(data.positions)||!Array.isArray(data.snapshots))throw Error('Lokale Bestände sind nicht lesbar.');
+  if(!data||!Array.isArray(data.positions)||!Array.isArray(data.providers)||!Array.isArray(data.accounts))throw Error('Lokale Bestände sind nicht lesbar.');
   if(data.positions.length===0&&data.providers.length===0&&data.accounts.length===0)throw Error('Portfolio ist leer. Vorhandene Drive-Backups bleiben erhalten.');
   const full=backend.buildCompleteBackup(data,backend.readBackupConfiguration?.()??null);
   const encrypted=await backend.encryptPasswordBackup(JSON.stringify(full));
@@ -395,12 +395,12 @@ async function inspectSelectedDriveBackup(){
  if(password.length<10)throw Error('Bitte dein Backup-Passwort eingeben.');
  const payload=JSON.parse(await backend.decryptPasswordBackup(envelope,password));
  const unpacked=backend.unpackCompleteBackup(payload);
- const data=backend.validateData(unpacked.data,{strict:true});
- return {data,configuration:unpacked.configuration,password,envelope};
+ const report={strict:true};
+ const data=backend.validateData(unpacked.data,report);
+ return {data,message:report.message,configuration:unpacked.configuration,password,envelope};
 }
 function backupDescription(data){
- const dates=data.snapshots.map(s=>s.date).sort();
- return data.positions.length+' Positionen · '+data.snapshots.length+' Stichtage'+(dates.length?' · '+dates[0]+' bis '+dates.at(-1):'');
+ return data.positions.length+' Positionen · '+(data.bookings?.length??0)+' Buchungen';
 }
 async function checkSelectedDriveBackup(){
  if(!hasToken())return updateDueStatus();
@@ -419,14 +419,14 @@ async function restore(){
  busy=true;updateUi();status('Backup wird heruntergeladen und entschlüsselt …');
  let portfolioRestored=false,passwordAdopted=false;
  try{
-  const {data:next,configuration,password,envelope}=await inspectSelectedDriveBackup();
-  if(!confirm('Dieses Backup mit '+next.positions.length+' Positionen und '+next.snapshots.length+' Stichtagen wiederherstellen? Deine aktuellen lokalen Daten werden ersetzt.'))return status('Wiederherstellung abgebrochen.');
+  const {data:next,message,configuration,password,envelope}=await inspectSelectedDriveBackup();
+  if(!confirm('Dieses Backup mit '+next.positions.length+' Positionen und '+(next.bookings?.length??0)+' Buchungen wiederherstellen? Deine aktuellen lokalen Daten werden ersetzt.'))return status('Wiederherstellung abgebrochen.');
   await backend.restoreData(next,configuration);
   portfolioRestored=true;
   await backend.adoptPasswordVault(envelope,password);
   passwordAdopted=true;
   get('restoreBackupDialog')?.close();
-  status('Drive-Backup wiederhergestellt. '+next.positions.length+' Positionen geladen.');
+  status(message||'Drive-Backup wiederhergestellt. '+next.positions.length+' Positionen geladen.');
  }catch(e){
   // A later password/settings/UI error cannot undo a confirmed portfolio commit.
   // Keep that boundary visible rather than inviting a destructive full retry.

@@ -23,9 +23,17 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  };
  try{
   await p.goto(base);await controlledStorageFixture(p,ready,record);await p.evaluate(async()=>{
-   const {blankModel,createProvider,createAccount,createPosition,snapshot}=await import('/src/model.js'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
-   const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'p',name:'SYNTHETIC chart'}));m.accounts.push(createAccount({id:'a',providerId:'p',name:'SYNTHETIC cash',type:'cash'},m));m.positions.push(createPosition({id:'cash',providerId:'p',accountId:'a',name:'SYNTHETIC cash',kind:'cash',quantity:198000,price:1},m));
-   for(const [date,total]of [['2026-10-01','193652.38'],['2026-10-02','196883.12'],['2026-10-28','199059.98']])snapshot(m,date,'SYNTHETIC reference',{manualTotalEUR:total});
+   const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js');
+   const {executeTransaction}=await import('/src/transactions.js');
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const m=blankModel();m.settings.autoRefresh=false;
+   m.providers.push(createProvider({id:'p',name:'SYNTHETIC chart'}));
+   m.accounts.push(createAccount({id:'a',providerId:'p',name:'SYNTHETIC depot',type:'securities'},m));
+   m.positions.push(createPosition({id:'asset',providerId:'p',accountId:'a',name:'SYNTHETIC asset',kind:'etf',quantity:0,price:199059.98},m));
+   executeTransaction(m,{type:'deliver_in',date:'2026-10-01',positionId:'asset',quantity:1,
+    opening:{boundary:'start',marketValueEUR:'193652.38',costBasisEUR:null}});
+   m.priceHistories.asset={source:'CSV (selbst geprüft)',currency:'EUR',
+    points:[['2026-10-01',193652.38],['2026-10-02',196883.12],['2026-10-28',199059.98]].map(([date,total])=>({date,total}))};
    const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();
   });phase='fixture-reload';await p.reload();await ready();const before=await record();phase='chart-interactions';
   for(const tab of ['dashboard','history']){

@@ -63,7 +63,8 @@ for(const engine of engines){
    }
   }
   // Continue this exact portfolio through imported USD partial fills and sale.
-  const historical=JSON.parse((await record(page)).raw).snapshots;
+  const earlierJournal=JSON.parse((await record(page)).raw).journalEntries;
+  const earlierIds=new Set(earlierJournal.map(entry=>entry.id));
   for(const step of fxSteps){
    const before=await record(page);
    if(step==='fx-import'||step==='fx-sell')for(const mode of ['quota','abort']){
@@ -81,7 +82,7 @@ for(const engine of engines){
    },step);
    assert.deepEqual(actual,fxOracle[step],step+' API oracle');
    const after=await record(page);assert.equal(after.revision,before.revision+(step==='fx-reimport'?0:1),step+' CAS revision');
-   assert.deepEqual(JSON.parse(after.raw).snapshots,historical,'FX trades preserve earlier reference evidence');
+   assert.deepEqual(JSON.parse(after.raw).journalEntries.filter(entry=>earlierIds.has(entry.id)),earlierJournal,'FX trades preserve earlier journal evidence');
    assert.deepEqual(await page.evaluate(async()=>{const h=await import('/tests/fin-e2e-scenario.mjs'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();try{return h.financialStateFX(await s.initialize());}finally{s.close();}}),fxOracle[step],step+' persisted oracle');
    if(step==='fx-reimport')assert.deepEqual(after,before,'all three FX receipts deduplicate without any write');
   }

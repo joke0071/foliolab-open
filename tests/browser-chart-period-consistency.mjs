@@ -77,18 +77,20 @@ try{
  await page.goto('http://127.0.0.1:4173/');
  await controlledStorageFixture(page,()=>page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv')),record);
  await page.evaluate(async()=>{
-  const {blankModel}=await import('/src/model.js');
+  const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js');
+  const {executeTransaction}=await import('/src/transactions.js');
   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
   const model=blankModel();
   model.settings.autoRefresh=false;
   const iso=days=>new Date(Date.now()-days*864e5).toISOString().slice(0,10);
-  model.snapshots=[
-   {id:'before',date:iso(2200),total:1000},
-   {id:'long',date:iso(1650),total:1050},
-   {id:'middle',date:iso(120),total:1075},
-   {id:'within',date:iso(8),total:1100},
-   {id:'current',date:iso(1),total:1200}
-  ];
+  model.providers.push(createProvider({id:'synthetic-provider',name:'Synthetic period provider'}));
+  model.accounts.push(createAccount({id:'synthetic-account',providerId:'synthetic-provider',name:'Synthetic depot',type:'securities'},model));
+  const position=createPosition({id:'synthetic-asset',providerId:'synthetic-provider',accountId:'synthetic-account',name:'Synthetic asset',kind:'etf',quantity:0,price:1200},model);
+  model.positions.push(position);
+  executeTransaction(model,{type:'deliver_in',date:iso(2200),positionId:position.id,quantity:1,
+   opening:{boundary:'start',marketValueEUR:'1000',costBasisEUR:'1000'}});
+  model.priceHistories[position.id]={source:'CSV (selbst geprüft)',currency:'EUR',
+   points:[[2200,1000],[1650,1050],[120,1075],[8,1100],[1,1200]].map(([days,total])=>({date:iso(days),total}))};
   const storage=new PortfolioStorage();await storage.initialize();await storage.save(model);storage.close();
  });
  await page.reload();
@@ -132,7 +134,7 @@ try{
  assert.equal(await page.locator('#chartPeriods [data-range="month"]').getAttribute('aria-pressed'),'true');
  assert.equal(JSON.parse(await page.locator('#historyChart [data-chart-points]').getAttribute('data-chart-points')).length,2);
  assert.equal(await page.locator('#historyPage #historyCalendarDisclosure').count(),1);
- assert.equal(await page.locator('#historyPage #addSnapshot').count(),1);
+ assert.equal(await page.locator('#historyPage #addSnapshot').count(),0);
  assert.deepEqual(await page.evaluate(async()=>{
   const {renderChartPeriodButtons}=await import('/src/chart-periods.js');
   const html=renderChartPeriodButtons('market','data-position-range',30);

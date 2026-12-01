@@ -139,3 +139,26 @@ test('AP04 Bitpanda staking moves principal between own balances and charges onl
  assert.equal(again.duplicates,2);
  assert.deepEqual(again.issues,[]);
 });
+
+test('Bitpanda classifies the buy, cash and included fee together at a journal opening',()=>{
+ const text=source(),purchase=prepareBitpandaSourcePlan([text]).groups.find(row=>row.values['Transaction Type']==='buy');
+ for(const boundary of ['start','end','unknown']){
+  const {m,assignments,options}=fixture(text);
+  m.openingPositions=[];
+  for(const p of m.positions){p.quantity=0;p.quantityExact='0';}
+  const quantity=boundary==='end'?['3','99']:['1','200'];
+  for(const [index,p] of m.positions.entries())executeTransaction(m,{
+   type:p.kind==='cash'?'deposit':'deliver_in',positionId:p.id,quantity:quantity[index],
+   date:new Date(purchase.values.Timestamp).toISOString().slice(0,10),opening:{boundary}
+  });
+  const input={...options,openingConfirmed:false,selectedGroups:[purchase.id],partialConfirmed:true,
+   expectedClosing:{bp0:'4',bp1:'99'}},before=JSON.stringify(m);
+  const plan=previewBitpandaImport(m,[text],assignments,input);
+  assert.deepEqual(plan.issues,[]);
+  assert.equal(plan.groups[0].status,{start:'ready',end:'opening-included',unknown:'overlap-open'}[boundary]);
+  assert.equal(JSON.stringify(m),before);
+  const next=confirmBitpandaImport(m,[text],assignments,{...input,baseline:before,confirmed:true});
+  assert.deepEqual(next.positions.map(p=>p.quantityExact),boundary==='start'?['4','99']:quantity);
+  if(boundary!=='start')assert.equal(next,m);
+ }
+});

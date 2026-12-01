@@ -1,4 +1,4 @@
-import {createProvider,createAccount,createPosition,snapshot,safeNumber,safeImport} from './model.js';
+import {createProvider,createAccount,createPosition,safeNumber,safeImport} from './model.js';
 import {executeTransaction} from './transactions.js';
 import {validateEconomicPosition} from './defi.js';
 /**
@@ -14,7 +14,7 @@ export function buildAssetWizardDraft(source,input){
  const kinds=['etf','stock','fund','crypto','cash','other'];
  const kind=String(input?.kind||'');
  if(!kinds.includes(kind))throw Error('Anlageklasse fehlt.');
- const simpleCash=kind==='cash'&&(input.accountId==='__new__'||input.providerId==='__new__')&&input.accountType==='savings';
+ const simpleCash=kind==='cash'&&(input.accountId==='__new__'||input.providerId==='__new__')&&['savings','checking'].includes(input.accountType);
  const name=String((simpleCash?input.accountName:input.name)||'').trim();
  if(!name)throw Error('Bitte eine Anlagenbezeichnung angeben.');
  const mode=input.mode==='buy'?'buy':'opening';
@@ -31,7 +31,7 @@ export function buildAssetWizardDraft(source,input){
  let account=draft.accounts.find(a=>a.id===input.accountId&&a.providerId===provider.id);
  if(!account){
   if(input.accountId!=='__new__'&&input.providerId!=='__new__')throw Error('Bitte ein Konto dieses Anbieters auswählen oder neu erstellen.');
-  account=createAccount({providerId:provider.id,name:input.accountName,type:input.accountType||'other',currency:(simpleCash?input.currency:input.accountCurrency)||'EUR'},draft);
+  account=createAccount({providerId:provider.id,name:input.accountName,type:input.accountType||'other',currency:(simpleCash?input.currency:input.accountCurrency)||'EUR',cashTerms:input.cashTerms},draft);
   if(draft.accounts.some(a=>a.providerId===provider.id&&a.name.toLocaleLowerCase('de')===account.name.toLocaleLowerCase('de')))throw Error('Konto existiert bereits; bitte auswählen.');
   draft.accounts.push(account);
  }
@@ -43,7 +43,7 @@ export function buildAssetWizardDraft(source,input){
  if(mode==='buy'&&quantity<=0)throw Error('Kaufmenge muss größer als null sein.');
  const rawPrice=String(input.currentPrice??'').trim();
  const price=kind==='cash'?1:rawPrice?safeNumber(rawPrice,0):0;
- const rate=currency==='EUR'?1:safeNumber(input.fxRate,0.00000001,1000);
+ const rate=currency==='EUR'?1:String(input.fxRate??'').trim()?safeNumber(input.fxRate,0.00000001,1000):null;
  if(input.walletEnabled&&kind!=='crypto')throw Error('Eine Wallet-Adresse kann nur mit Kryptowährungen verknüpft werden.');
  if(input.walletEnabled&&mode==='buy')throw Error('Wallet-Bestände werden ohne fiktive Kaufbuchung erfasst. Bitte „Aktueller Bestand“ auswählen.');
  const rawBasis=mode==='opening'?String(input.costBasisEUR??'').trim():'';
@@ -69,9 +69,9 @@ export function buildAssetWizardDraft(source,input){
  const position=createPosition({providerId:provider.id,accountId:account.id,kind,name,
   symbol,isin,coinId,exchange:input.exchange||'',mic:input.mic||'',
   eodhdSymbol:input.eodhdSymbol||'',fmpSymbol:input.fmpSymbol||'',
-  currency,fxRate:rate,quantity:mode==='buy'?'0':qty,price,wallet,
+  currency,fxRate:rate,quantity:wallet?.enabled?qty:'0',price,wallet,
   economicRole:role,valuationMode,representedByPositionId:related,
-  costBasisEUR:rawBasis||null,
+  costBasisEUR:wallet?.enabled?rawBasis||null:null,
   notes:String(input.notes||'').trim().slice(0,300)||(mode==='opening'?'Anfangsbestand zum '+date:'Kaufhistorie ab '+date),
   priceStatus:kind==='cash'?null:price>0?'Manuell angegebener Kurs':'Aktueller Kurs fehlt – Bewertung offen',
   },draft);
@@ -82,8 +82,16 @@ export function buildAssetWizardDraft(source,input){
   if(!purchase)throw Error('Für einen Kauf wird der tatsächliche Ausführungskurs benötigt.');
   const unitPrice=safeNumber(purchase,0.000000000000000001);
   const feeEUR=String(input.feeEUR??'').trim()?safeNumber(input.feeEUR,0):0;
-  executeTransaction(draft,{type:'buy',date,positionId:position.id,quantity:qty,unitPrice,fxRate:rate,feeEUR});
+  executeTransaction(draft,{type:'buy',date,positionId:position.id,quantity:qty,unitPrice,fxRate:rate,feeEUR,cashPositionId:input.cashPositionId||null});
+ }else if(!wallet?.enabled&&quantity>0){
+  if(kind==='cash'&&input.sourceCashPositionId){
+   executeTransaction(draft,{type:'transfer',date,positionId:input.sourceCashPositionId,targetPositionId:position.id,quantity:qty,unitPrice:1,fxRate:rate});
+  }else{
+   executeTransaction(draft,{type:kind==='cash'?'deposit':'deliver_in',date,positionId:position.id,quantity:qty,fxRate:rate,
+    opening:{boundary:input.openingBoundary||'start',time:input.openingTime,marketValueEUR:kind==='cash'?null:input.openingMarketValueEUR,costBasisEUR:kind==='cash'?null:rawBasis}});
+  }
+ }else if(!wallet?.enabled){
+  draft.openingPositions.push({positionId:position.id,quantityExact:'0',costBasisExact:null,realizedPnLExact:null,source:'observed-opening',asOf:date});
  }
- snapshot(draft);
  return {draft,positionId:position.id,providerId:provider.id,accountId:account.id,mode};
 }

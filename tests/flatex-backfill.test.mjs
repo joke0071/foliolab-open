@@ -119,5 +119,5 @@ test('an earlier observed positive holding in snapshot prevents inconsistent his
  const prepared=prepareFlatexImport(file([buy,sell]));
  const result=prepareFlatexBackfillPreview(m,prepared,a.id);
  assert.equal(result.eligible,false);
- assert.match(result.reason,/älterer Stichtag/);
+ assert.match(result.reason,/älterer Bewertungstag/);
 });

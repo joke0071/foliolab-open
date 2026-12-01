@@ -15,14 +15,14 @@ try{
  await page.locator('#wizardProvider').selectOption('__new__');
  await page.locator('#wizardProviderName').fill('Example Broker');
  await page.locator('#wizardAccountName').fill('Wertpapierdepot');
- await page.locator('#wizardQuery').fill('VWCE');
+ await page.locator('#wizardQuery').fill('SYNF');
  assert.equal(await page.locator('[data-wizard-pick]').count(),0,'No built-in ETF samples');
- await page.locator('#wizardName').fill('Vanguard FTSE All-World UCITS ETF');
- await page.locator('#wizardSymbol').fill('VWCE');
- await page.locator('#wizardIsin').fill('IE00BK5BQT80');
+ await page.locator('#wizardName').fill('Synthetic Global Equity Fund');
+ await page.locator('#wizardSymbol').fill('SYNF');
+ await page.locator('#wizardIsin').fill('XX0000000001');
  await page.locator('#wizardQuantity').fill('1.2345');
- assert.match(await page.locator('#wizardName').inputValue(),/Vanguard/);
- assert.equal(await page.locator('#wizardIsin').inputValue(),'IE00BK5BQT80');
+ assert.match(await page.locator('#wizardName').inputValue(),/Synthetic/);
+ assert.equal(await page.locator('#wizardIsin').inputValue(),'XX0000000001');
  await page.locator('#wizardNext').click();
  // Success view appears only after the portfolio save has completed.
  await page.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Anlage hinzugefügt');
@@ -31,7 +31,9 @@ try{
  assert.equal(state.positions.length,1);
  assert.equal(state.positions[0].quantityExact,'1.2345');
  assert.equal(state.positions[0].costBasisEUR,null);
- assert.equal(state.bookings.length,0);
+ assert.equal(state.bookings.length,1);
+ assert.equal(state.bookings[0].type,'deliver_in');
+ assert.equal(state.journalEntries[0].postings.length,1);
  await page.locator('#wizardPortfolio').click();
  await page.locator('#addWizard').click();
  await page.locator('#wizardAdvanced > summary').click();
@@ -58,8 +60,9 @@ try{
  // Success view appears only after the portfolio save has completed.
  await page.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Anlage hinzugefügt');
  state=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
- assert.equal(state.bookings.length,1);
- assert.equal(state.journalEntries.length,1);
+ assert.equal(state.bookings.length,2);
+ assert.deepEqual(state.bookings.map(b=>b.type).sort(),['buy','deliver_in']);
+ assert.equal(state.journalEntries.length,2);
  assert.equal(state.positions.length,2);
  assert.equal(state.positions[1].costBasisExact,'205');
  await page.locator('#wizardPortfolio').click();

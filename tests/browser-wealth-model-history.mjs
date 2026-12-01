@@ -4,11 +4,14 @@ import {controlledStorageFixture} from './browser-controlled-storage-fixture.mjs
 export function seedWealthModelHistory(page){
  return page.evaluate(async()=>{
    const {blankModel,createProvider,createPosition,snapshot}=await import('/src/model.js');
+   const {captureOpenings}=await import('/src/transactions.js');
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
    const model=blankModel();model.settings.autoRefresh=false;
    model.providers.push(createProvider({id:'p',name:'Synthetischer Anbieter',type:'broker'}));
    const position=(id,kind,quantity)=>createPosition({id,kind,quantity,price:1,name:id,providerId:'p'},model);
    model.positions.push(position('ETF','etf',2),position('Krypto','crypto',0.5),position('EUR','cash',40));
+   captureOpenings(model);
+   for(const opening of model.openingPositions)opening.asOf='2023-01-02';
    const days=['2023-01-02','2023-01-03','2023-01-04','2023-01-05','2023-01-06'];
    const history=totals=>({source:'CSV (selbst geprüft)',currency:'EUR',points:totals.flatMap((total,i)=>total===null?[]:[{date:days[i],total}])});
    model.priceHistories.ETF=history([10,12,null,14,16]);
@@ -42,8 +45,8 @@ export async function wealthModelHistoryBrowserContract({browser,base,axe}){
   await page.locator('#historyCoverage>summary').click();
   const source=page.locator('#historySourceStatus'),plot=page.locator('#historyChart .chart-plot');
   const points=()=>plot.evaluate(el=>JSON.parse(el.dataset.chartPoints));
-  assert.match(await source.innerText(),/\d+ erfasste(?:r Stichtag| Stichtage)/);
-  assert.deepEqual((await points()).map(x=>x.value.match(/[\d.]+,\d{2}/)?.[0]),['999,00','1.099,00']);
+  assert.match(await source.innerText(),/Belegte Bestände und Kurse/);
+  assert.deepEqual((await points()).map(x=>x.value.match(/[\d.]+,\d{2}/)?.[0]),['70,00','79,00','88,00','97,00']);
   const menu=page.locator('#chartPeriods .history-period-options>summary');
   const basis=page.locator('#historyBasis'),style=page.locator('#historyChartStyle');
   const path=plot.locator('path[stroke="#3b8659"]');
@@ -87,8 +90,8 @@ export async function wealthModelHistoryBrowserContract({browser,base,axe}){
   assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.state),'activated');
   await page.locator('#historyCoverage>summary').click();
   assert.match(await source.innerText(),/Modellverlauf/);
-  await menu.tap();await basis.selectOption('observed');await page.keyboard.press('Escape');
-  assert.match(await source.innerText(),/\d+ erfasste Stichtage/);
+  await menu.tap();await basis.selectOption('auto');await page.keyboard.press('Escape');
+  assert.match(await source.innerText(),/Belegte Bestände und Kurse/);
   assert.deepEqual(await record(),before);
   assert.deepEqual(errors,[]);
   assert.deepEqual(externalRequests,[]);

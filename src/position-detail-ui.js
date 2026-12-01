@@ -140,7 +140,7 @@ export async function loadPositionDetail(position,model,mount,{days=30,reuse=fal
    {...point,breakBefore:true}:point);
   target.innerHTML='<div class="position-history-label">'+esc(kind==='market'?'Marktkurs je Einheit':kind==='historical-value'?'Historischer Positionswert (€)':'Gespeicherter Positionswert')+'</div>'+
    '<div class="position-history-chart chart-area">'+drawInteractiveChart(points,{money:fmt,esc,dateLabel,axisFormat,disjoint:points.some(point=>point.breakBefore)})+'</div>'+
-   '<p class="position-detail-note">'+esc(kind==='market'?(source==='CSV (selbst geprüft)'?'CSV-Daten vom Nutzer übernommen, nicht unabhängig verifiziert. Kein persönlicher Renditeverlauf.':source+' · Marktpreis, nicht deine persönliche Rendite.'):kind==='historical-value'?source+' · damaliger Bestand × damaliger Kurs. Keine Rendite.':'Lokale Stichtagswerte inkl. Bestandsänderungen, keine bereinigte Rendite.')+'</p>'+
+   '<p class="position-detail-note">'+esc(kind==='market'?(source==='CSV (selbst geprüft)'?'CSV-Daten vom Nutzer übernommen, nicht unabhängig verifiziert. Kein persönlicher Renditeverlauf.':source+' · Marktpreis, nicht deine persönliche Rendite.'):kind==='historical-value'?source+' · damaliger Bestand × damaliger Kurs. Keine Rendite.':'Lokale Bewertungstagswerte inkl. Bestandsänderungen, keine bereinigte Rendite.')+'</p>'+
    (shortCoverage||selected>365||selected==='max'?'<p class="position-detail-note">Tatsächlich verfügbare Kurse: '+esc(dateLabel(windowStart))+' bis '+esc(dateLabel(windowEnd))+'. Fehlende Kurse werden nicht ergänzt.</p>':'');
   attachChartInteractions(target);
   if(source.startsWith('CoinPaprika')){

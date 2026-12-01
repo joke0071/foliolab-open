@@ -55,7 +55,7 @@ test('Date changes validate duplicate dates, future dates and calendar validity 
 
 test('Performance start can change note but not date or valuation',()=>{
  const m=fixture({tracking:date});
- assert.throws(()=>snapshotEditChanges(m,'s1',{date,totalEUR:'500',note:'Edit'}),/Startstichtag/);
+ assert.throws(()=>snapshotEditChanges(m,'s1',{date,totalEUR:'500',note:'Edit'}),/Startdatum/);
  editSnapshot(m,'s1',{date,totalEUR:'123.45',note:'Start'}); 
  assert.equal(m.snapshots[0].note,'Start');
  deleteSnapshot(m,'s1');

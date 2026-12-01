@@ -18,7 +18,7 @@ test('uses constant exact holdings and cash, distinct from actual history and wi
  assert.deepEqual(values(modeledWealthSeries(m)),[[days[0],'70',false],[days[1],'79',false],[days[2],'88',false]]);
  assert.deepEqual(m,original);
  assert.deepEqual(historicalWealthView(m),wealthBefore);
- assert.equal(wealthBefore.samples[0].totalEURExact,'999');
+ assert.deepEqual(wealthBefore.samples,[]);
 });
 
 test('requires every dated market and FX value, preserves gaps and signs liabilities',()=>{

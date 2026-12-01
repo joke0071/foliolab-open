@@ -1,3 +1,4 @@
+import {JOURNAL_HISTORY_VERSION,omitLegacyPortfolioTotals,removeLegacyPortfolioTotals,migrateOpeningBalances,skippedTotalMessage,normalizeLegacyQuoteText} from './journal-migration.js';
 import {euroFormatter} from './format.js';
 import {hasFlatexNetState,validateFlatexNetSettlements} from './flatex-net-settlement.js';
 import {validateKrakenSolanaBridges,hasKrakenSolanaState} from './kraken-solana-bridge.js';
@@ -13,7 +14,7 @@ import {normalizeCashTerms} from './cash-terms.js';
 import {validateCosmosHistoryPositions} from './cosmos-reward-evidence.js';
 import {validateWalletHistory} from './wallet-history-state.js';
 import {validatePurchaseEvidence} from './purchase-evidence.js';
-import {validateImportSource,validateCSVSourceState} from './import-identity.js';
+import {sourceDigest,validateImportSource,validateCSVSourceState} from './import-identity.js';
 import {rebuildAssets,listingId} from './assets.js';
 import {validateEconomicPosition,valueSign} from './defi.js';
 import {executeTransaction,captureOpenings,validateJournalEntry,ledgerQuantityAudit,restoreJournalCosts,validateTransferMatches,validateUnpricedUSDTransfers,validCalendarDate} from './transactions.js';
@@ -47,7 +48,7 @@ export function purgeLegacySnapshots(storage=globalThis.localStorage){
 export const TYPES={etf:'ETF',stock:'Aktie',fund:'Fonds',crypto:'Krypto',cash:'Guthaben',other:'Sonstiges'};
 export const KINDS=Object.keys(TYPES);
 export const defaultSettings=()=>({currency:'EUR',alphaVantageKey:'',marketstackKey:'',securitySource:'auto',coinGeckoKey:'',etherscanKey:'',binplorerKey:'',solanaRpc:'https://solana-rpc.publicnode.com',showSmall:true,autoRefresh:'daily',lastAccountId:'',publicInstrumentEndpoint:'',eodhdWorkerEndpoint:'',eodhdWorkerAccessToken:''});
-export const blankModel=()=>({version:3,providers:[],accounts:[],assets:[],positions:[],bookings:[],journalEntries:[],openingPositions:[],externalCashFlows:[],snapshots:[],priceHistories:Object.create(null),performanceFlowTrackingSince:null,settings:defaultSettings()});
+export const blankModel=()=>({version:3,journalHistoryVersion:JOURNAL_HISTORY_VERSION,providers:[],accounts:[],assets:[],positions:[],bookings:[],journalEntries:[],openingPositions:[],externalCashFlows:[],snapshots:[],priceHistories:Object.create(null),performanceFlowTrackingSince:null,settings:defaultSettings()});
 const cleanString=(s,max=120)=>String(s??'').trim().slice(0,max);
 export const uid=()=>globalThis.crypto?.randomUUID?.()??`id-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export function number(v){if(typeof v==='string')v=v.trim().replace(/\s/g,'').replace(',','.');const n=Number(v);return Number.isFinite(n)?n:NaN;}
@@ -67,13 +68,13 @@ export function createAccount(v,model){
   return {id:v.id||uid(),providerId:v.providerId,name,type,currency,...(cashTerms?{cashTerms}:{}),...(interestTerms?{interestTerms}:{})};
 }
 export const suggestedAccountType=kind=>({etf:'securities',stock:'securities',fund:'securities',crypto:'wallet',cash:'savings'})[kind]||'other';
-function defaultAccount(model,providerId){
+function defaultAccount(model,providerId,id){
   const provider=model.providers.find(p=>p.id===providerId);
   if(!provider)throw Error('Unbekannter Anbieter.');
   const existing=model.accounts.find(a=>a.providerId===providerId);
   if(existing)return existing;
   const type={broker:'securities',bank:'savings',wallet:'wallet'}[provider.type]||'other';
-  const account=createAccount({providerId,name:provider.type==='wallet'?'Wallet':provider.type==='bank'?'Guthabenkonto':provider.type==='broker'?'Depot':'Standardkonto',type},model);
+  const account=createAccount({id,providerId,name:provider.type==='wallet'?'Wallet':provider.type==='bank'?'Guthabenkonto':provider.type==='broker'?'Depot':'Standardkonto',type},model);
   model.accounts.push(account);return account;
 }
 export function validateWallet(wallet){if(!wallet?.enabled)return null;const chain=cleanString(wallet.chain,20);const address=cleanString(wallet.address,180);const contract=cleanString(wallet.contract,120);const error='Ungültige öffentliche Wallet-Adresse. Keine privaten Schlüssel eingeben.';
@@ -123,14 +124,14 @@ export function createPosition(v,model,{legacyFX=false}={}){if(v.archived!==unde
   const exactPriceInput=typeof priceInput==='string'&&priceInput.trim()?priceInput.replace(/\s/g,'').replace(',','.').replace(/^([+-]?)\./,(_,sign)=>sign+'0.').replace(/\.(?=e|$)/i,'.0'):price;
   const priceExact=v.priceExact==null?exact(units(exactPriceInput)):exact(units(v.priceExact));
   const identity=normalizeLegacyCoinId({kind,name,symbol:v.symbol,coinId:v.coinId,coinIdMigration:v.coinIdMigration});
-  return {...(typeof v.archived==='boolean'?{archived:v.archived}:{}),id:v.id||uid(),providerId:v.providerId,accountId:account.id,managementSource,costBasisEUR,costBasisExact,realizedPnLEUR,realizedPnLExact,priceExact,priceStatus:cleanString(v.priceStatus,120)||null,fxUpdatedAt:cleanString(v.fxUpdatedAt,40)||null,assetId:cleanString(v.assetId,220)||null,kind,name,mic,listingId:cleanString(v.listingId,400)||null,
+  return {...(typeof v.archived==='boolean'?{archived:v.archived}:{}),id:v.id||uid(),providerId:v.providerId,accountId:account.id,managementSource,costBasisEUR,costBasisExact,realizedPnLEUR,realizedPnLExact,priceExact,priceStatus:cleanString(normalizeLegacyQuoteText(v.priceStatus),120)||null,fxUpdatedAt:cleanString(v.fxUpdatedAt,40)||null,assetId:cleanString(v.assetId,220)||null,kind,name,mic,listingId:cleanString(v.listingId,400)||null,
     economicRole:cleanString(v.economicRole,30)||'standard',valuationMode:cleanString(v.valuationMode,20)||'included',representedByPositionId:cleanString(v.representedByPositionId,120)||null,
     quoteSource:cleanString(v.quoteSource,70)||null,quoteAsOf:cleanString(v.quoteAsOf,45)||null,
     quoteFetchedAt:cleanString(v.quoteFetchedAt,45)||null,quoteQuality:cleanString(v.quoteQuality,45)||null,
     fxSource:cleanString(v.fxSource,70)||null,fxRateDate:cleanString(v.fxRateDate,20)||null,
     fxRateExact:fx.fxRateExact,
     eodhdSymbol:cleanString(v.eodhdSymbol,45).toUpperCase(),fmpSymbol:cleanString(v.fmpSymbol,45).toUpperCase(),tradingViewSymbol:cleanString(v.tradingViewSymbol,48).toUpperCase(),
-    exchange:cleanString(v.exchange,60),symbol:cleanString(v.symbol,32).toUpperCase(),isin:cleanString(v.isin,20).toUpperCase(),coinId:cleanString(identity.id,110),coinIdMigration:identity.migration,quantity,quantityExact,price,currency,fxRate,wallet,updatedAt:cleanString(v.updatedAt,40)||null,notes:cleanString(v.notes,300)};
+    exchange:cleanString(v.exchange,60),symbol:cleanString(v.symbol,32).toUpperCase(),isin:cleanString(v.isin,20).toUpperCase(),coinId:cleanString(identity.id,110),coinIdMigration:identity.migration,quantity,quantityExact,price,currency,fxRate,wallet,updatedAt:cleanString(v.updatedAt,40)||null,...(wallet?.enabled&&typeof v.balanceObservedAt==='string'&&Number.isFinite(Date.parse(v.balanceObservedAt))?{balanceObservedAt:new Date(v.balanceObservedAt).toISOString()}:{}),notes:cleanString(v.notes,300)};
 }
 export function grossValueEUR(p){const v=grossPositionValueExact(p);return v===null?null:Number(v);}
 export function valueEUR(p){const v=signedPositionValueExact(p);return v===null?null:Number(v);}
@@ -145,9 +146,9 @@ export function groupByKind(model){return Object.entries(TYPES).map(([key,name])
 export function snapshot(model,date=new Date().toISOString().slice(0,10),note='',options={}){
  if(!/^\d{4}-\d\d-\d\d$/.test(date)||Number.isNaN(Date.parse(date))||new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date)throw Error('Ungültiges Datum.');
  const today=new Date().toISOString().slice(0,10);
- if(date>today)throw Error('Zukünftige Stichtage sind nicht möglich.');
+ if(date>today)throw Error('Zukünftige Bewertungen sind nicht möglich.');
  const manual=options.manualTotalEUR!=null&&String(options.manualTotalEUR).trim()!=='';
- if(date!==today&&!manual)throw Error('Für historische Stichtage bitte den tatsächlich damals bekannten Portfoliowert eingeben; heutige Kurse sind keine historischen Daten.');
+ if(date!==today&&!manual)throw Error('Für historische Bewertungen bitte den tatsächlich damals bekannten Portfoliowert eingeben; heutige Kurse sind keine historischen Daten.');
  const amountExact=manual?exact(units(options.manualTotalEUR)):totalExactEUR(model);
  // No numeric snapshot can represent an unknown full EUR total. Preserve all
  // existing observations and do not create a fictitious zero/partial endpoint.
@@ -170,7 +171,7 @@ export function snapshot(model,date=new Date().toISOString().slice(0,10),note=''
  return amount;
 }
 /** Transactions modify shares but never overwrite the independent market quote. */
-export function addBooking(model,v){const entry=executeTransaction(model,{...v,type:v.type||'buy'});if(v.date===new Date().toISOString().slice(0,10))snapshot(model,v.date);return model.positions.find(p=>p.id===entry.positionId);}
+export function addBooking(model,v){const entry=executeTransaction(model,{...v,type:v.type||'buy'});return model.positions.find(p=>p.id===entry.positionId);}
 
 // Do not accept normalized dates like 2026-02-30 as valid financial records.
 // Shared pure calendar validation retains exact financial-day semantics.
@@ -193,7 +194,13 @@ export function assertDataVersion(model){
  if(model?.csvSourceState!==undefined)throw Error('CSV-Quellenbindungen benötigen Datenversion 6.');
  if(![3,4,5].includes(model?.version)||(model.version!==5&&(model.version===4)!==(model.bookingPresentation!==undefined))||(hasUnifiedBitcoinState(model)||hasBitpandaWithdrawals(model)||hasKrakenEthereumState(model)||hasKrakenSolanaState(model)||hasFlatexNetState(model))!==(model.version===5))throw Error('Datenversion und geschützte Import-/Archivmetadaten widersprechen sich.');
 }
-export function safeImport(raw){
+export function safeImport(raw,{migrate=false,report=null}={}){
+  if(migrate){
+   const {model,message}=migratePortfolio(raw);
+   if(report)report.message=message;
+   return model;
+  }
+  if(raw?.journalHistoryVersion===JOURNAL_HISTORY_VERSION&&!Object.hasOwn(raw,'snapshots'))raw={...raw,snapshots:[]};
   // Archive-capable portfolios opt into v4 only on explicit archive commit.
   // v190 and older reject this marker before ignoring unknown display metadata.
   const sourceFormat=raw?.version===6,unifiedFormat=raw?.version===5,archiveFormat=raw?.version===4;
@@ -205,13 +212,15 @@ export function safeImport(raw){
   if(raw.version>=2&&!Array.isArray(raw.accounts))throw Error('Die Kontendaten des Backups fehlen.');
   if(raw.providers.length>500||raw.positions.length>5000||raw.snapshots.length>15000||(raw.accounts||[]).length>2000||!Array.isArray(raw.bookings||[])||(raw.bookings||[]).length>25000||(raw.journalEntries||[]).length>25000||(raw.openingPositions||[]).length>5000)throw Error('Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.');
   const m=blankModel();
+  if(raw.journalHistoryVersion===undefined)delete m.journalHistoryVersion;
+  else if(raw.journalHistoryVersion!==JOURNAL_HISTORY_VERSION)throw Error('Unbekannte Version der Verlaufsmigration.');
   if(raw.flatexNetRemovals!==undefined)m.flatexNetRemovals=structuredClone(raw.flatexNetRemovals);
   if(raw.walletHistory!==undefined)m.walletHistory=validateWalletHistory(raw.walletHistory);
   if(raw.purchaseEvidence!==undefined)m.purchaseEvidence=validatePurchaseEvidence(raw.purchaseEvidence);
   m.providers=raw.providers.map(createProvider);uniqueIds(m.providers,'Anbietern');
   if(raw.version>=2){m.accounts=raw.accounts.map(a=>createAccount(a,m));uniqueIds(m.accounts,'Konten');}
   // v1 stored holdings directly under providers; create a default account per provider.
-  if(raw.version===1)for(const p of m.providers)defaultAccount(m,p.id);
+  if(raw.version===1)for(const p of m.providers)defaultAccount(m,p.id,'legacy-account:'+sourceDigest(p.id));
   m.positions=raw.positions.map(p=>createPosition(enhanceKnownReferenceListing(p),m,{legacyFX:true}));uniqueIds(m.positions,'Positionen');
   validateCosmosHistoryPositions(m.walletHistory,m.positions);
   if(raw.priceHistories!=null){
@@ -228,7 +237,12 @@ export function safeImport(raw){
   rebuildAssets(m);
   m.performanceFlowTrackingSince=validCalendarDate(raw.performanceFlowTrackingSince)?raw.performanceFlowTrackingSince:null;
   if(raw.externalCashFlows!=null&&!Array.isArray(raw.externalCashFlows))throw Error('Ungültige Cashflow-Historie.');
-  m.externalCashFlows=(raw.externalCashFlows||[]).map(x=>{if(!x||!x.id||!validCalendarDate(x.date)||!Number.isFinite(Number(x.amountEUR))||!exactMatchesDisplay(x.amountEUR,x.amountExactEUR))throw Error('Cashflow-Historie: Datum oder Betrag widersprüchlich.');return {id:cleanString(x.id,120),date:x.date,amountEUR:Number(x.amountEUR),amountExactEUR:exact(units(x.amountExactEUR??x.amountEUR))};});
+  m.externalCashFlows=(raw.externalCashFlows||[]).map(x=>{
+   if(!x||!x.id||!validCalendarDate(x.date))throw Error('Cashflow-Historie: Datum fehlt.');
+   const unknown=x.amountEUR===null&&x.amountExactEUR===null;
+   if(!unknown&&!exactMatchesDisplay(x.amountEUR,x.amountExactEUR))throw Error('Cashflow-Historie: Betrag widersprüchlich.');
+   return {id:cleanString(x.id,120),date:x.date,amountEUR:unknown?null:Number(x.amountEUR),amountExactEUR:unknown?null:exact(units(x.amountExactEUR??x.amountEUR))};
+  });
   uniqueIds(m.externalCashFlows,'externen Geldflüssen');
   const positionById=new Map(m.positions.map(p=>[p.id,p]));
   m.openingPositions=raw.version===3&&Array.isArray(raw.openingPositions)?raw.openingPositions.map(x=>{
@@ -275,6 +289,24 @@ export function safeImport(raw){
         throw Error('Backup: Buchung und zugeordneter Journal-Eintrag widersprechen sich.');
     }
   }
+  const openingFlows=new Map(m.externalCashFlows.map(flow=>[flow.id,flow]));
+  const openingPositions=new Set(),openingBookings=new Set();
+  for(const booking of m.bookings){
+   const journal=journalById.get(booking.journalEntryId);
+   if(booking.opening===undefined&&journal?.opening===undefined)continue;
+   const o=journal?.opening,posting=journal?.postings[0],position=positionById.get(booking.positionId),flow=openingFlows.get(booking.id);
+   if(!o||!booking.opening||Object.keys(booking.opening).length!==Object.keys(o).length||Object.keys(o).some(key=>o[key]!==booking.opening[key])||
+    !position||position.wallet?.enabled||(booking.type==='deposit')!==(position.kind==='cash')||booking.external!==true||
+    booking.accountId!==position.accountId||posting.positionId!==position.id||posting.accountId!==position.accountId||
+    posting.quantityDeltaExact!==booking.quantityExact||booking.feeEUR!==0||booking.taxEUR!==0||booking.cashPositionId!==null||
+    booking.targetPositionId!==null||booking.transferMatch||!flow||flow.date!==booking.date||flow.amountExactEUR!==o.marketValueEURExact||
+    booking.amountExactEUR!==(booking.type==='deposit'?o.marketValueEURExact:null)||openingPositions.has(position.id))
+    throw Error('Eröffnung, Buchung und Kapitalzufluss widersprechen sich.');
+   openingPositions.add(position.id);openingBookings.add(booking.id);
+  }
+  if(m.journalEntries.filter(journal=>journal.opening).length!==openingBookings.size||
+   m.externalCashFlows.some(flow=>flow.amountEUR===null&&!openingBookings.has(flow.id)))
+   throw Error('Kapitalzufluss ohne eindeutig zugeordnete Eröffnung.');
   const linkedJournals=new Set(m.bookings.map(b=>b.journalEntryId).filter(Boolean)),sequences=new Set();
   for(const entry of m.journalEntries){
     // Unlinked legacy journals without a sequence keep their existing reader path.
@@ -284,7 +316,7 @@ export function safeImport(raw){
   }
   validateTransferMatches(m);validateUnpricedUSDTransfers(m);validateFlatexNetSettlements(m);
   m.snapshots=raw.snapshots.map(x=>{
-    if(!x||!x.id||!validCalendarDate(x.date)||!exactMatchesDisplay(x.total,x.totalEURExact))throw Error('Ungültiger Stichtag oder widersprüchlicher Betrag im Backup.');
+    if(!x||!x.id||!validCalendarDate(x.date)||!exactMatchesDisplay(x.total,x.totalEURExact))throw Error('Ungültiges Bewertungsdatum oder widersprüchlicher Betrag im Backup.');
     return {id:cleanString(x.id,120),date:x.date,total:safeNumber(x.total,-1e18,1e18),
       totalEURExact:exact(units(x.totalEURExact??x.total)),recordedAt:cleanString(x.recordedAt,40)||null,
       byAccount:x.byAccount&&typeof x.byAccount==='object'?structuredClone(x.byAccount):null,
@@ -305,7 +337,7 @@ export function safeImport(raw){
       quoteTimes:Array.isArray(x.quoteTimes)?structuredClone(x.quoteTimes):[],
       revisions:Array.isArray(x.revisions)?structuredClone(x.revisions):[],
       note:cleanString(x.note,180)};
-  }).sort((a,b)=>a.date.localeCompare(b.date));uniqueIds(m.snapshots,'Stichtagen');
+  }).sort((a,b)=>a.date.localeCompare(b.date));uniqueIds(m.snapshots,'Bewertungsdaten');
   // Legacy readers accepted unattached opening observations in portfolios without a journal.
   // A new high-precision opening must agree with its independently stored position.
   if(raw.version===3&&!m.journalEntries.length){
@@ -330,7 +362,13 @@ export function safeImport(raw){
   if(sourceFormat)m.csvSourceState=structuredClone(m.csvSourceState);
   return m;
 }
-export function backup(model,{includeHistory=false}={}){assertDataVersion(model);validateUnpricedUSDTransfers(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings=defaultSettings();return JSON.stringify(copy,null,2);}
+export function migratePortfolio(raw){
+ const {data,skipped}=removeLegacyPortfolioTotals(raw);
+ const candidate=safeImport(data);
+ const model=candidate.journalHistoryVersion===JOURNAL_HISTORY_VERSION?candidate:safeImport(migrateOpeningBalances(candidate));
+ return {model,message:skippedTotalMessage(skipped,{empty:!model.positions.length&&!model.bookings.length})};
+}
+export function backup(model,{includeHistory=false,omitRetiredTotals=false}={}){assertDataVersion(model);validateUnpricedUSDTransfers(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings=defaultSettings();if(omitRetiredTotals)omitLegacyPortfolioTotals(copy);return JSON.stringify(copy,null,2);}
 /** Daten niemals stillschweigend durch ein leeres Portfolio ersetzen, wenn der Speicher fehlerhaft ist. */
 const observedStorage=new WeakMap();
 export function load(storage=globalThis.localStorage){
@@ -339,7 +377,11 @@ export function load(storage=globalThis.localStorage){
   const parsed=JSON.parse(raw);
   // Before a v1 -> v2 migration preserve exactly the original bytes for local recovery.
   if(parsed?.version===1||parsed?.version===2){const key=STORE_KEY+'-premigration-v'+parsed.version;if(!storage.getItem(key))storage.setItem(key,raw);}
-  const result=safeImport(parsed);
+  const result=migratePortfolio(parsed).model;
+  if(parsed.journalHistoryVersion!==JOURNAL_HISTORY_VERSION){
+   const key=STORE_KEY+'-pre-journal-history';
+   if(storage.getItem(key)===null)storage.setItem(key,raw);
+  }
   const input=parsed.settings||{},settings=defaultSettings();
   for(const k of Object.keys(settings))if(Object.hasOwn(input,k))settings[k]=input[k];
   if(settings.solanaRpc==='https://api.mainnet-beta.solana.com')settings.solanaRpc='https://solana-rpc.publicnode.com';

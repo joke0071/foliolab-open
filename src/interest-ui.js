@@ -20,7 +20,7 @@ export function interestFormMarkup(terms,esc,options,{canForecast=false,asOf=loc
   '<p class="small-help">Vergangene und geplante Änderungen getrennt erfassen. Ohne Bekannt-bis-Datum ist eine spätere Fortführung nur eine Annahme. Einträge bestätigen keine zukünftige Bankleistung.</p>'+
   '<p id="interestEditorStatus" class="small-help" role="status"></p>'+
   (canForecast?'<details class="advanced-apis" data-interest-preview><summary>Brutto-Zinsen hochrechnen</summary>'+
-   '<p class="small-help">Berechnungsstichtag: '+dateLabel(asOf)+'. Kapitalbasis ist dein aktuell erfasstes Guthaben dieses Kontos, kein historischer Bankbestand. Bedingungen im Formular werden für die Vorschau verwendet; Speichern erfolgt gesondert.</p>'+
+   '<p class="small-help">Berechnungstag: '+dateLabel(asOf)+'. Kapitalbasis ist dein aktuell erfasstes Guthaben dieses Kontos, kein historischer Bankbestand. Bedingungen im Formular werden für die Vorschau verwendet; Speichern erfolgt gesondert.</p>'+
    '<div class="field-row"><label class="field"><span>Von · einschließlich</span><input type="date" id="interestStart" value="'+asOf+'"></label>'+
    '<label class="field"><span>Bis · ausschließlich</span><input type="date" id="interestEnd" value="'+interestDateAfter(asOf,365)+'"></label></div>'+
    '<label class="csv-skip"><input type="checkbox" id="interestAllowScenario"> Fehlende zukünftige Konditionen mit dem letzten hinterlegten Zinssatz als Szenario fortschreiben</label>'+

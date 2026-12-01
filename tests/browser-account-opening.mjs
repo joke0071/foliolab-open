@@ -27,10 +27,15 @@ try{
  assert.equal(p.quantityExact,'120');
  assert.equal(p.currency,'USD');
  assert.equal(p.fxRate,0.9);
- assert.equal(data.bookings.length,0);
+ assert.equal(data.bookings.length,1);
+ const [deposit]=data.bookings;
+ assert.equal(deposit.type,'deposit');
+ assert.equal(deposit.positionId,p.id);
+ assert.equal(deposit.unitPrice,1);
+ assert.equal(deposit.quantityExact,'120');
  for(const width of [320,390,430,768,1024,1280,1440]){
   await page.setViewportSize({width,height:844});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)<=1,'Overflow at '+width);
  }
- console.log('ACCOUNT OPENING: currency label, USD FX and transaction-free opening PASS');
+ console.log('ACCOUNT OPENING: currency label, USD FX and single USD opening deposit PASS');
 }finally{await browser.close();}

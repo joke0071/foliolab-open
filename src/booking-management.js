@@ -44,7 +44,7 @@ export function reviewBookingSelection(model,selectedIds,matchingIds){
 }
 
 // Economic edits require a complete, independently balanced EUR journal.
-import {captureOpenings,validCalendarDate,validateJournalEntry,nextJournalSequence,rebuildJournalPositions} from './transactions.js';
+import {captureOpenings,validCalendarDate,validateJournalEntry,nextJournalSequence,rebuildJournalPositions,openingTerms} from './transactions.js';
 import {units,exact,mul} from './decimal.js';
 import {safeImport,totalExactEUR} from './model.js';
 import {sourceDigest,provenCashImport,provenGenericTrade,importSourceKey,importedFundSaleSettlement,recordedEURPurchaseWithFee} from './import-identity.js';
@@ -75,8 +75,8 @@ function references(value,ids,guard={nodes:0},depth=0){
  if(typeof value!=='object')return false;
  return Object.entries(value).some(([k,v])=>references(k,ids,guard,depth+1)||references(v,ids,guard,depth+1));
 }
-const bookingKeys=new Set('id type date positionId accountId positionName quantity quantityExact unitPrice feeEUR taxEUR fxRate fxRateDate fxSource amountEUR amountExactEUR targetPositionId external notes journalEntryId cashPositionId reconciliationStatus newSymbol newIsin targetQuantityExact ratioNumerator ratioDenominator importSource importFingerprint transferMatch'.split(' '));
-const journalKeys=new Set('id type date recordedAt sequence postings cashPositionId status source'.split(' '));
+const bookingKeys=new Set('id type date positionId accountId positionName quantity quantityExact unitPrice feeEUR taxEUR fxRate fxRateDate fxSource amountEUR amountExactEUR targetPositionId external notes journalEntryId cashPositionId reconciliationStatus opening newSymbol newIsin targetQuantityExact ratioNumerator ratioDenominator importSource importFingerprint transferMatch'.split(' '));
+const journalKeys=new Set('id type date recordedAt sequence postings cashPositionId status source opening'.split(' '));
 const postingKeys=new Set('id role positionId accountId quantityDeltaExact amountBookEURExact'.split(' '));
 function referenceReasons(model,b,e){
  const reasons=[];
@@ -253,6 +253,46 @@ function replayCashEdit(candidate,booking,journal,changes){
  return affected;
 }
 
+function replayOpeningChange(candidate,booking,journal,action,changes){
+ const ids=new Set([booking.positionId]);
+ const today=new Date().toISOString().slice(0,10);
+ const date=changes.date??booking.date;
+ if(!validCalendarDate(date)||date>today)throw Error('Bitte ein gültiges Eröffnungsdatum bis heute angeben.');
+ const later=candidate.journalEntries.filter(entry=>entry.id!==journal.id).sort((a,b)=>(a.date??'').localeCompare(b.date??'')||a.sequence-b.sequence);
+ for(const entry of later){
+  const out=entry.postings.find(p=>['transfer-out','nonmonetary-out'].includes(p.role));
+  const incoming=entry.postings.find(p=>['transfer-in','nonmonetary-in'].includes(p.role));
+  if(out&&incoming&&ids.has(out.positionId))ids.add(incoming.positionId);
+ }
+ if(action==='remove'){
+  candidate.bookings=candidate.bookings.filter(row=>row.id!==booking.id);
+  candidate.journalEntries=candidate.journalEntries.filter(entry=>entry.id!==journal.id);
+  candidate.externalCashFlows=candidate.externalCashFlows.filter(flow=>flow.id!==booking.id);
+  if(candidate.bookingPresentation)setArchivePresentation(candidate,{bookingIds:candidate.bookingPresentation.archivedIds.filter(id=>id!==booking.id)});
+ }else{
+  if(Object.keys(changes).some(key=>!['quantity','date','notes','boundary','marketValueEUR','costBasisEUR','fxRate','time'].includes(key)))
+   throw Error('Dieses Feld gehört nicht zur Eröffnung.');
+  const quantity=units(changes.quantity??booking.quantityExact),notes=String(changes.notes??booking.notes).trim();
+  if(quantity<=0n||notes.length>180)throw Error('Menge oder Notiz ist ungültig.');
+  const cash=booking.type==='deposit',fx=cash?units(changes.fxRate??booking.fxRate):null;
+  if(cash&&(fx<=0n||fx>units(1000)))throw Error('Bitte einen gültigen EUR-Wechselkurs angeben.');
+  const previous=journal.opening;
+  const opening=openingTerms({boundary:changes.boundary??previous.boundary,time:changes.time??previous.time,
+   marketValueEUR:cash?exact(mul(quantity,fx)):changes.marketValueEUR===undefined?previous.marketValueEURExact:changes.marketValueEUR,
+   costBasisEUR:cash?null:changes.costBasisEUR===undefined?previous.costBasisEURExact:changes.costBasisEUR});
+  const [posting,clearing]=journal.postings;
+  const quantityExact=exact(quantity),value=opening.marketValueEURExact;
+  Object.assign(posting,{quantityDeltaExact:quantityExact,amountBookEURExact:cash?value:'0'});
+  if(cash)clearing.amountBookEURExact=exact(-units(value));
+  Object.assign(journal,{opening,date});
+  Object.assign(booking,{opening:structuredClone(opening),date,notes,quantityExact,quantity:Number(quantityExact),
+   ...(cash?{amountExactEUR:value,amountEUR:Number(value),fxRate:Number(exact(fx))}:{})});
+  Object.assign(candidate.externalCashFlows.find(flow=>flow.id===booking.id),{date,amountExactEUR:value,amountEUR:value===null?null:Number(value)});
+ }
+ rebuildJournalPositions(candidate,[...ids]);
+ return ids;
+}
+
 function fundSaleReversal(model,b,e,fund,settlement){
  const fail=message=>{throw Error(message);};
  if(!settlement)fail('Verkaufsbetrag, Provision, Steuer und Verrechnung müssen durch dieselbe Importzeile und das vollständige Journal belegt sein.');
@@ -264,13 +304,16 @@ function fundSaleReversal(model,b,e,fund,settlement){
   units(cash.priceExact??cash.price)!==units(1)||[cash.costBasisExact,cash.costBasisEUR,cash.realizedPnLExact,cash.realizedPnLEUR].some(x=>x!=null))
   fail('Eigenes EUR-Verrechnungskonto des Fondsverkaufs ist nicht eindeutig belegt.');
  if(model.positions.some(p=>p.representedByPositionId===fund.id||p.representedByPositionId===cash.id))fail('Eine weitere Position ist dem Fonds oder Verrechnungskonto zugeordnet.');
+ const migrated=model.journalEntries.find(entry=>entry.type==='legacy-opening'&&entry.postings[0].positionId===fund.id);
  const touches=(entry,id)=>entry?.postings.some(p=>p.positionId===id),later=entry=>entry.date>e.date||(entry.date===e.date&&(!entry.sequence||entry.sequence>=e.sequence));
- const depends=entry=>entry.id!==e.id&&(touches(entry,fund.id)||(touches(entry,cash.id)&&later(entry)));
+ const depends=entry=>entry.id!==e.id&&entry.id!==migrated?.id&&(touches(entry,fund.id)||(touches(entry,cash.id)&&later(entry)));
  if(model.journalEntries.some(j=>depends(j)||j.managementAudit?.originals.some(o=>depends(o.journal)))||model.bookings.some(x=>x.id!==b.id&&
   ([x.positionId,x.cashPositionId,x.targetPositionId].includes(fund.id)||([x.positionId,x.cashPositionId,x.targetPositionId].includes(cash.id)&&
    !model.journalEntries.some(j=>j.id===x.journalEntryId&&touches(j,cash.id)&&!later(j))))))
   fail('Weitere Fondsbuchungen oder spätere beziehungsweise ungeklärte Verrechnungsvorgänge verhindern die Einzelrücknahme.');
- const opening=model.openingPositions.find(o=>o.positionId===fund.id);
+ const observed=model.openingPositions.find(o=>o.positionId===fund.id);
+ const opening=migrated&&observed?.quantityExact==='0'&&observed.costBasisExact===null&&observed.realizedPnLExact===null?
+  {...observed,...migrated.legacyOpening,asOf:migrated.date,quantityExact:migrated.postings[0].quantityDeltaExact}:observed;
  if(opening?.source!=='observed-opening'||(opening.asOf&&opening.asOf>=b.date)||opening.costBasisExact==null||units(opening.costBasisExact)<0n||
   units(opening.quantityExact)!==settlement.quantity||units(fund.quantityExact)!==0n||costUnits(fund.costBasisExact)!==0n||costUnits(fund.costBasisEUR)!==0n)
   fail('Der vollständige Abgang aus dem belegten Fonds-Eröffnungsbestand ist nicht nachweisbar.');
@@ -322,6 +365,12 @@ function eligibility(model,b,action,{checkReferences=true,index=null}={}){
  if(checkReferences)reasons.push(...referenceReasons(model,b,e));
  else if(Object.keys(b).some(k=>!bookingKeys.has(k))||Object.keys(e).some(k=>!journalKeys.has(k))||e.postings.some(p=>Object.keys(p).some(k=>!postingKeys.has(k))))reasons.push('Unbekannte Buchungs- oder Journalfelder: Referenzkette zuerst klären.');
  if(action==='notes')return [...new Set(reasons)];
+ if(b.opening){
+  if(e.opening===undefined||imported)reasons.push('Eröffnung und Journal sind nicht eindeutig zugeordnet.');
+  if(action==='remove'&&units(p.quantityExact)<units(b.quantityExact))
+   reasons.push('Abhängige Buchung zuerst prüfen. Rücknahme führt zu negativem Bestand.');
+  return [...new Set(reasons)];
+ }
  const replayTrade=manualReplayTrade(model,b,e,p);
  if(replayTrade){
   if(action==='remove'&&replayTrade.side===1n&&units(p.quantityExact??p.quantity)<units(b.quantityExact)){
@@ -373,11 +422,11 @@ export function previewBookingChange(model,request){
  const reason=String(request.reason||'').trim();if(!reason||reason.length>180)throw Error('Bitte eine Belegreferenz oder Begründung mit höchstens 180 Zeichen angeben.');
  const selected=ids.map(id=>{const b=model.bookings.find(x=>x.id===id);if(!b)throw Error('Buchung nicht vorhanden oder technisch; Auswahl neu prüfen.');return b;});
  const blocks=selected.flatMap(b=>eligibility(model,b,action).map(reason=>({id:b.id,reason})));
- if(action==='remove'&&ids.length!==1&&selected.some(b=>['buy','sell'].includes(b.type)))blocks.push({id:ids[0],reason:'Kauf oder Fondsverkauf zur Rücknahme separat auswählen.'});
+ if(action==='remove'&&ids.length!==1&&selected.some(b=>b.opening||['buy','sell'].includes(b.type)))blocks.push({id:ids[0],reason:'Kauf oder Fondsverkauf zur Rücknahme separat auswählen.'});
  const result={action,ids:[...ids],blocks,ready:false,effects:[],beforeTotalEURExact:totalExactEUR(model),afterTotalEURExact:null,candidate:null};
  const selectedTrade=selected.length===1?manualReplayTrade(model,selected[0],model.journalEntries.find(j=>j.id===selected[0].journalEntryId),
   model.positions.find(p=>p.id===selected[0].positionId)):null;
- if(action==='edit'&&!selectedTrade&&request.changes?.date&&model.snapshots.some(s=>s.date>=request.changes.date))blocks.push({id:ids[0],reason:'Das neue Datum berührt gespeicherte Kontrollpunkte.'});
+ if(action==='edit'&&!selectedTrade&&!selected[0].opening&&request.changes?.date&&model.snapshots.some(s=>s.date>=request.changes.date))blocks.push({id:ids[0],reason:'Das neue Datum berührt gespeicherte Kontrollpunkte.'});
  if(action==='edit'&&model.journalEntries.some(entry=>entry.sequence>model.journalEntries.find(e=>e.id===selected[0].journalEntryId)?.sequence&&
   entry.type==='correction'&&entry.postings.some(posting=>posting.positionId===selected[0].positionId)))
   blocks.push({id:ids[0],reason:'Späteren Bestandsabgleich der Position zuerst prüfen.'});
@@ -392,6 +441,14 @@ export function previewBookingChange(model,request){
  if(action==='notes'){
   const note=String(request.changes?.notes??'').trim();if(note.length>180)throw Error('Notiz ist zu lang.');
   candidate.bookings.find(b=>b.id===ids[0]).notes=note;
+ }else if(selected.length===1&&selected[0].opening){
+  const booking=candidate.bookings.find(b=>b.id===ids[0]),journal=candidate.journalEntries.find(e=>e.id===booking.journalEntryId);
+  try{
+   for(const positionId of replayOpeningChange(candidate,booking,journal,action,request.changes??{}))effectsPositions.add(positionId);
+  }catch(error){
+   blocks.push({id:booking.id,reason:error.message});
+   return result;
+  }
  }else if(selectedTrade){
   const booking=candidate.bookings.find(b=>b.id===ids[0]),journal=candidate.journalEntries.find(j=>j.id===booking.journalEntryId);
   try{
@@ -438,7 +495,7 @@ export function previewBookingChange(model,request){
  // An audit-only entry has no financial or quantity postings. Originals remain
  // reviewable after complete business-event removal, including backup/restore.
  const auditId=globalThis.crypto.randomUUID();
- const dates=[...model.journalEntries.map(e=>e.date),...candidate.journalEntries.map(e=>e.date)].sort();
+ const dates=[...model.journalEntries.map(e=>e.date),...candidate.journalEntries.map(e=>e.date)].filter(Boolean).sort();
  candidate.journalEntries.push({id:auditId,type:'booking-management-audit',date:dates.at(-1),recordedAt:new Date().toISOString(),sequence:nextJournalSequence(candidate),source:'management-audit',postings:[{id:globalThis.crypto.randomUUID(),role:'documentation',positionId:null,accountId:null,quantityDeltaExact:null,amountBookEURExact:'0'}],managementAudit:{version:originals.some(o=>o.booking.importSource)?2:1,action,reason,originals,afterBookings}});
  safeImport(clone(candidate));
  result.effects=[...effectsPositions].map(positionId=>{
@@ -479,12 +536,19 @@ function economicBookingChange(booking,values){
   (values.type??booking.type)!==booking.type||
   units(values.quantity??booking.quantityExact)!==units(booking.quantityExact)||
   ['positionId','cashPositionId'].some(key=>values[key]!==undefined&&values[key]!==booking[key])||
+  (booking.opening&&(
+   (values.boundary??booking.opening.boundary)!==booking.opening.boundary||
+   values.time!==undefined&&(values.time||null)!==(booking.opening.time??null)||
+   [['marketValueEUR','marketValueEURExact'],['costBasisEUR','costBasisEURExact']].some(([key,field])=>
+    values[key]!==undefined&&(costUnits(values[key])!==costUnits(booking.opening[field])))||
+   values.fxRate!==undefined&&units(values.fxRate)!==units(booking.fxRate)
+  ))||
   ['unitPrice','feeEUR','taxEUR'].some(key=>values[key]!==undefined&&units(values[key])!==units(booking[key]));
 }
 export function bookingEditRequest(booking,values){
  const economic=economicBookingChange(booking,values),changes={notes:values.notes};
  if(economic){
-  for(const key of ['quantity','date','feeEUR','taxEUR','positionId','cashPositionId','type','unitPrice'])if(values[key]!==undefined)changes[key]=values[key];
+  for(const key of ['quantity','date','feeEUR','taxEUR','positionId','cashPositionId','type','unitPrice','boundary','marketValueEUR','costBasisEUR','fxRate','time'])if(values[key]!==undefined)changes[key]=values[key];
  }
  return {ids:[booking.id],action:economic?'edit':'notes',reason:values.reason,changes};
 }

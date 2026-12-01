@@ -12,7 +12,7 @@ test('New simple savings account needs one name; account/holding remain independ
  assert.equal(draft.accounts[0].name,input.accountName);assert.equal(draft.positions[0].name,input.accountName);
  assert.notEqual(draft.accounts[0].id,draft.positions[0].id);assert.equal(draft.positions[0].accountId,draft.accounts[0].id);
  assert.equal(draft.positions[0].quantityExact,input.quantity);assert.equal(totalExactEUR(draft),input.quantity);
- assert.deepEqual(draft.bookings,[]);assert.deepEqual(draft.journalEntries,[]);assert.deepEqual(draft.externalCashFlows,[]);
+ assert.equal(draft.bookings[0].type,'deposit');assert.equal(draft.journalEntries.length,1);assert.equal(draft.externalCashFlows[0].amountExactEUR,input.quantity);
  assert.equal(JSON.stringify(source),before);const restored=safeImport(JSON.parse(backup(draft)));
  for(const key of ['id','name','accountId','providerId','quantityExact','priceExact','currency'])assert.equal(restored.positions[0][key],draft.positions[0][key]);
  assert.deepEqual(restored.bookings,draft.bookings);assert.deepEqual(restored.journalEntries,draft.journalEntries);assert.equal(totalExactEUR(restored),totalExactEUR(draft));

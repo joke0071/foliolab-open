@@ -29,6 +29,8 @@ try{
     valuationStatus:'manual',source:'manual',byAccount:null,byPosition:null,
     quoteTimes:[],revisions:[],note:''});
   }
+  m.priceHistories['mobile-position-0']={currency:'EUR',source:'CSV (selbst geprüft)',
+   points:m.snapshots.map(({date})=>({date,total:10}))};
   persist(m);
   return {positions:m.positions.length,snapshots:m.snapshots.length};
  });
@@ -59,14 +61,16 @@ try{
  assert.match(await page.locator('#totalValue').innerText(),/2.400/);
  await page.locator('#mobileNav [data-page="history"]').click();
  assert.equal(await page.locator('#historyPage').isVisible(),true);
- const saved=await page.evaluate(()=>{
-  const m=JSON.parse(localStorage.getItem('foliolab-open-v1'));
-  return {positions:m.positions.length,snapshots:m.snapshots.length,quantity:m.positions[0].quantityExact};
+ const saved=await page.evaluate(async()=>{
+  const {load}=await import('/src/model.js'),m=load();
+  return {positions:m.positions.length,snapshots:m.snapshots.length,
+   quoteDates:m.priceHistories['mobile-position-0'].points.length,quantity:m.positions[0].quantityExact,
+   originalTotals:JSON.parse(localStorage.getItem('foliolab-open-v1')).snapshots.length};
  });
- assert.deepEqual(saved,{positions:240,snapshots:730,quantity:'1'});
+ assert.deepEqual(saved,{positions:240,snapshots:0,quoteDates:730,quantity:'1',originalTotals:730});
  await context.setOffline(false);
  await cpu.send('Emulation.setCPUThrottlingRate',{rate:1});
- console.log('OFFLINE MOBILE: 4x CPU throttle, 240 holdings, 730 snapshots, offline reload, data integrity, 320-430px PASS');
+ console.log('OFFLINE MOBILE: 4x CPU throttle, 240 holdings, 730 dated quotes retained, orphaned totals skipped, offline reload, 320-430px PASS');
 }finally{
  await context.setOffline(false).catch(()=>{});
  await context.close();

@@ -1,5 +1,5 @@
 import {units,exact} from './decimal.js';
-import {performanceIssues} from './performance.js';
+import {performanceIssues,portfolioExternalFlows} from './performance.js';
 
 export function historyCardSamples(samples){
  const dated=samples.filter(s=>{
@@ -9,33 +9,19 @@ export function historyCardSamples(samples){
  return dated.sort((a,b)=>a.date.localeCompare(b.date));
 }
 
-// Use the first saved valuation as the overview's left edge. Keep one
-// evidence series throughout, including the observations under the tooltips.
-export function overviewChartView(view){
- if(view.basis==='observed')return view;
- const observations=historyCardSamples(view.projection.observations);
- if(!observations.length)return view;
- const first=observations[0].date;
- const samples=view.samples.filter(sample=>sample.date>=first);
- if(samples[0]?.date===first&&samples.at(-1).date>=observations.at(-1).date){
-  return {...view,samples};
- }
- return {...view,basis:'observed',label:'Erfasste Stichtage',samples:observations.map(sample=>({...sample,breakBefore:true}))};
-}
+export function overviewChartView(view){return view;}
 
 // The starting valuation already includes that day's flows. Link adjacent returns
 // for drawdown so an external withdrawal alone cannot create a new loss.
 export function periodGain(model,samples,basis){
  const unavailable=reason=>({points:[],gain:null,net:null,rate:null,drawdown:null,reason});
- if(!['observed','reconstructed'].includes(basis))return unavailable('Für die persönliche Rendite werden bestätigte Vermögensstände benötigt.');
- if(samples.length<2)return unavailable('Für den Vergleich fehlt ein zweiter bestätigter Stichtag.');
+ if(basis!=='reconstructed')return unavailable('Für die persönliche Rendite werden bestätigte Vermögensstände benötigt.');
+ if(samples.length<2)return unavailable('Für den Vergleich fehlt ein zweiter bestätigter Bewertungstag.');
  const first=samples[0],last=samples.at(-1);
  const issue=performanceIssues(model,first.date,last.date,samples)[0];
  if(issue)return unavailable(issue+'.');
- if(!model.performanceFlowTrackingSince||model.performanceFlowTrackingSince>first.date)
-  return unavailable('Die externen Geldflüsse sind ab dem Startwert nicht vollständig belegt.');
  if(samples.some((s,i)=>i&&s.date<=samples[i-1].date))return unavailable('Die Reihenfolge der Bewertungen ist nicht eindeutig.');
- const flows=model.externalCashFlows.filter(f=>f.date>first.date&&f.date<=last.date).sort((a,b)=>a.date.localeCompare(b.date));
+ const flows=portfolioExternalFlows(model).filter(f=>f.date>first.date&&f.date<=last.date).sort((a,b)=>a.date.localeCompare(b.date));
  const amount=s=>units(s.totalEURExact??s.total);
  const asNumber=v=>Number(exact(v));
  const initial=amount(first);
@@ -84,7 +70,7 @@ export function periodGain(model,samples,basis){
 // Keep the measured change distinct from investment performance and its cash flows.
 export function historyPeriodSummary(model,samples,basis){
  const result=periodGain(model,samples,basis);
- if(result.gain!==null||samples.length<2||!['observed','reconstructed'].includes(basis))return result;
+ if(result.gain!==null||samples.length<2||basis!=='reconstructed')return result;
  const first=samples[0],last=samples.at(-1);
  if(first.date===last.date)return result;
  const value=s=>units(s.totalEURExact??s.total);
@@ -93,8 +79,7 @@ export function historyPeriodSummary(model,samples,basis){
  const points=opening>0n?samples.map(s=>({date:s.date,total:100*ratio(value(s)),breakBefore:s.breakBefore,evidenceKind:s.evidenceKind})):[];
  const peak=samples.reduce((high,s)=>{const n=value(s);return n>high?n:high;},opening);
  const issues=performanceIssues(model,first.date,last.date,samples);
- const flowsOpen=!model.performanceFlowTrackingSince||model.performanceFlowTrackingSince>first.date||
-  issues.some(reason=>reason!=='Ungeprüfte oder unvollständige Stichtage');
+ const flowsOpen=issues.length>0;
  return {...result,raw:true,flowsOpen,change:difference(end),rate:points.length?ratio(end):null,points,
   drawdown:peak>0n?Number(exact(end-peak))/Number(exact(peak)):null,startDate:first.date};
 }

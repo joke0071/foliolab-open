@@ -24,6 +24,8 @@ try{
  }
  await page.locator('#sidebarNav [data-page="dashboard"]').click();
  assert.match(await page.locator('#totalValue').innerText(),/1.500/);
+ const openingFlows=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).externalCashFlows);
+ assert.deepEqual(openingFlows.map(flow=>flow.amountEUR).sort((a,b)=>a-b),[500,1000]);
  await page.locator('#sidebarNav [data-page="bookings"]').click();
  await page.locator('#addBooking').click();
  const options=await page.locator('#bookingPosition option').evaluateAll(xs=>xs.filter(x=>x.value).map(x=>({value:x.value,label:x.textContent})));
@@ -37,7 +39,7 @@ try{
  await page.locator('#editDialog').waitFor({state:'hidden'});
  const afterTransfer=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
  assert.deepEqual(afterTransfer.positions.map(x=>x.quantity).sort((a,b)=>a-b),[650,850]);
- assert.equal(afterTransfer.externalCashFlows.length,0,'internal transfers cannot be external flows');
+ assert.deepEqual(afterTransfer.externalCashFlows,openingFlows,'internal transfers add no external flow');
  await page.locator('#addBooking').click();
  await page.locator('#bookingPosition').selectOption(options[0].value);
  await page.locator('#bookingType').selectOption('deposit');
@@ -45,17 +47,16 @@ try{
  await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('saveDialog').disabled);
  await page.locator('#editDialog').waitFor({state:'hidden'});
  const afterDeposit=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
- assert.equal(afterDeposit.externalCashFlows.length,1);
- assert.equal(afterDeposit.externalCashFlows[0].amountEUR,100);
+ assert.equal(afterDeposit.externalCashFlows.length,3);
+ assert.equal(afterDeposit.externalCashFlows.at(-1).amountEUR,100);
  await page.locator('#sidebarNav [data-page="dashboard"]').click();
  assert.match(await page.locator('#totalValue').innerText(),/1.600/);
  await page.locator('#sidebarNav [data-page="history"]').click();
- page.once('dialog',d=>d.accept());
  await page.locator('[data-section="performanceDetails"]').click();
- await page.locator('#startPerformance').click();
- await page.waitForFunction(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).performanceFlowTrackingSince!==null);
+ assert.match(await page.locator('#performanceInfo').innerText(),/IZF[\s\S]*TTWROR/);
+ assert.equal(await page.locator('#startPerformance').count(),0);
  const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
- assert.equal(state.performanceFlowTrackingSince,new Date().toISOString().slice(0,10));
- assert.equal(state.bookings.length,2);
+ assert.equal(state.bookings.length,4);
+ assert.deepEqual(state,afterDeposit,'viewing performance preserves journal and cash flows');
  console.log('Extended browser: cash-onboarding, XSS, transfers, deposits, 1600 EUR valuation and guarded performance PASS');
 }finally{await browser.close();}

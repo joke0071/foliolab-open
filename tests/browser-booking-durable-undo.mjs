@@ -3,7 +3,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
-import {blankModel,createPosition,createProvider} from '../src/model.js';
+import {blankModel,createAccount,createPosition,createProvider} from '../src/model.js';
 import {executeTransaction} from '../src/transactions.js';
 import {writeBookingCSV} from '../src/booking-csv.js';
 import {A as address} from './bitcoin-history-fixtures.mjs';
@@ -40,18 +40,19 @@ const balances=({positions})=>{
 };
 const dayValues=model=>projectHistoricalPortfolio(model,{dates,histories}).days.map(day=>day.totalEURExact);
 
-export async function checkDurableBookingUndo(origin,executablePath){
- const read=page=>page.evaluate(async()=>{
+const read=page=>page.evaluate(async()=>{
   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
   const db=await openPortfolioDB();
   try{return await readPortfolioRecord(db);}finally{db.close();}
  });
- const load=async page=>{
+const loadBookings=async (page,origin)=>{
   const response=await page.goto(origin+'/?page=bookings');
   await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
   await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
   return response;
- };
+};
+export async function checkDurableBookingUndo(origin,executablePath){
+ const load=page=>loadBookings(page,origin);
  for(const action of ['import','edit','delete'])for(const mode of action==='import'?['reload','restart','crash']:['reload','restart']){
   const profile=await mkdtemp(join(tmpdir(),'foliolab-booking-undo-'));
   const start=()=>chromium.launchPersistentContext(profile,{executablePath,viewport:{width:390,height:900}});
@@ -155,6 +156,74 @@ export async function checkDurableBookingUndo(origin,executablePath){
    await context?.close();
    await rm(profile,{recursive:true,force:true});
   }
+ }
+}
+
+export async function checkDurableOpeningUndo(origin,executablePath){
+ const model=blankModel();model.settings.autoRefresh=false;
+ model.providers.push(createProvider({id:'synth',name:'Synthetic AP07'}));
+ for(const [id,type] of [['custody','securities'],['savings','savings']]){
+  model.accounts.push(createAccount({id,type,providerId:'synth',name:'Synthetic '+id},model));
+ }
+ model.positions.push(
+  createPosition({id:'cash',kind:'cash',providerId:'synth',accountId:'savings',name:'Synthetic cash',price:1,quantity:0},model),
+  createPosition({id:'etf',kind:'etf',providerId:'synth',accountId:'custody',name:'Synthetic ETF',price:12,quantity:0},model));
+ executeTransaction(model,{id:'opening-cash',type:'deposit',positionId:'cash',date:dates[0],quantity:'1000',opening:{boundary:'start'}});
+ executeTransaction(model,{id:'opening-etf',type:'deliver_in',positionId:'etf',date:dates[0],quantity:'10',
+  opening:{boundary:'start',marketValueEUR:'120',costBasisEUR:'100'}});
+ const seed=(page,candidate)=>page.evaluate(async candidate=>{
+  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),store=new PortfolioStorage();
+  try{await store.initialize();await store.save(candidate);}finally{store.close();}
+ },candidate);
+ for(const kind of ['cash','etf']){
+  const profile=await mkdtemp(join(tmpdir(),'foliolab-opening-undo-'));
+  const start=()=>chromium.launchPersistentContext(profile,{executablePath,viewport:{width:390,height:900}});
+  let context;
+  try{
+   context=await start();let page=context.pages()[0];
+   await loadBookings(page,origin);await seed(page,model);await loadBookings(page,origin);
+   const row=()=>page.locator(`[data-booking-id="opening-${kind}"]`);
+   const original=await read(page);
+   assert.equal(await page.locator('[data-action=booking-transfer]').count(),0,'opening deposit is unavailable for transfer matching');
+   for(const action of ['edit','remove']){
+    const before=await read(page);
+    await row().locator(`[data-booking-row-action="${action}-direct"]`).click();
+    if(action==='edit'){
+     await page.locator(kind==='cash'?'[name=quantity]':'[name=costBasisEUR]').fill(kind==='cash'?'800':'90');
+     await page.locator('#saveDialog').click();
+    }
+    await page.locator('#undoBookingAction').waitFor();
+    const changed=await read(page),candidate=JSON.parse(changed.raw),position=candidate.positions.find(p=>p.id===kind);
+    assert.equal(changed.revision,before.revision+1);
+    if(action==='edit'){
+     assert.equal(kind==='cash'?position.quantityExact:position.costBasisExact,kind==='cash'?'800':'90');
+     assert.equal(candidate.externalCashFlows.find(flow=>flow.id==='opening-etf').amountExactEUR,'120');
+    }else{
+     assert.equal(position.quantityExact,'0');
+     assert.equal(candidate.bookings.some(b=>b.id==='opening-'+kind),false);
+    }
+    await context.close();context=await start();await context.setOffline(true);page=context.pages()[0];
+    assert.equal((await loadBookings(page,origin)).fromServiceWorker(),true);
+    await page.locator('#undoBookingAction').press('Enter');
+    await page.locator('#bookingUndo').waitFor({state:'hidden'});
+    const restored=await read(page);
+    assert.equal(restored.raw,original.raw);
+    assert.equal(restored.revision,changed.revision+1);
+   }
+   if(kind==='etf'){
+    const withSale=structuredClone(model);
+    executeTransaction(withSale,{id:'sale',date:dates[1],type:'sell',positionId:'etf',cashPositionId:'cash',quantity:'4',unitPrice:'15'});
+    await seed(page,withSale);await loadBookings(page,origin);
+    const before=await read(page);
+    assert.equal(await row().locator('[data-booking-row-action=remove-direct]').count(),0);
+    await row().locator('[data-booking-row-action=edit-direct]').click();
+    await page.locator('[name=quantity]').fill('2');await page.locator('#saveDialog').click();
+    await page.locator('#dialogError:not(.hidden)').waitFor();
+    assert.match(await page.locator('#dialogError').innerText(),/Bestand/i);
+    assert.deepEqual(await read(page),before);
+   }
+   console.log(kind+' opening direct edit/delete, real offline restarts and exact undo PASS');
+  }finally{await context?.close();await rm(profile,{recursive:true,force:true});}
  }
 }
 

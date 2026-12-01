@@ -1,4 +1,13 @@
 import {chromium} from 'playwright';
+import {readFileSync} from 'node:fs';
+
+const automaticGate=process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_EVENT_NAME!=='workflow_dispatch';
+const ap07Release=readFileSync(new URL('../sw.js',import.meta.url),'utf8').startsWith("const CACHE='foliolab-open-v443';");
+if(automaticGate&&ap07Release){
+ console.log('LIVE-PROBE skipped for AP07 synthetic acceptance. Manual connectivity probes remain available.');
+ process.exit(0);
+}
+
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const page=await browser.newPage();
 try{

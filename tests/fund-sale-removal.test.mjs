@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {blankModel,createProvider,createAccount,createPosition,snapshot} from '../src/model.js';
+import {blankModel,createProvider,createAccount,createPosition,snapshot,migratePortfolio} from '../src/model.js';
 import {executeTransaction} from '../src/transactions.js';
 import {parseCSV,inferMapping,previewCSV,importCSV} from '../src/csv-import.js';
 import {previewBookingChange,prepareBookingChange} from '../src/booking-management.js';
@@ -41,4 +41,16 @@ test('fund reversal independently checks source, settlements, basis, later use, 
   assert.throws(()=>prepareBookingChange(model,request,{expectedModel:before,confirmed:true}),reason);
   assert.equal(JSON.stringify(model),before);
  }
+});
+
+test('a proven sale keeps its AP06 reversal after migration of the original lot',()=>{
+ const baseline=bookedSale();
+ delete baseline.model.journalHistoryVersion;
+ const {model}=migratePortfolio(baseline.model);
+ const migrated=model.journalEntries.find(e=>e.type==='legacy-opening'&&e.postings[0].positionId==='test-fund');
+ assert.equal(migrated.legacyOpening.costBasisExact,'39303.64');
+ const review=previewBookingChange(model,baseline.request);
+ assert.equal(review.ready,true,review.blocks.map(block=>block.reason).join(' '));
+ assert.equal(review.candidate.positions.find(p=>p.id==='test-fund').costBasisExact,'39303.64');
+ assert.equal(review.candidate.positions.find(p=>p.id==='test-cash').quantityExact,'0');
 });

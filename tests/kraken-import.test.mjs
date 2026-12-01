@@ -60,3 +60,23 @@ test('trusted cost basis remains protected and reordered source rows do not chan
  const next=confirm(m,text,assignments),[header,...rows]=text.split('\n'),repeat=previewKrakenImport(next,[[header,...rows.reverse()].join('\n')],assignments);
  assert.deepEqual(repeat.issues,[]);assert.equal(repeat.duplicates,1);
 });
+
+test('Kraken applies an opening cutoff to all legs including a fee in a third asset',()=>{
+ const text=source(),day=prepareKrakenSourcePlan([text]).groups[0].rows[0].values.time.slice(0,10);
+ for(const boundary of ['start','end','unknown']){
+  const {m,assignments}=fixture();
+  const openingQuantities=boundary==='end'?['100','3','0.00000083']:['200','0','0.000001'];
+  m.openingPositions=[];
+  for(const p of m.positions){p.quantity=0;p.quantityExact='0';}
+  for(const [index,p] of m.positions.entries())if(openingQuantities[index]!=='0')executeTransaction(m,{
+   type:p.kind==='cash'?'deposit':'deliver_in',positionId:p.id,quantity:openingQuantities[index],date:day,opening:{boundary}
+  });
+  const before=JSON.stringify(m),p=previewKrakenImport(m,[text],assignments);
+  assert.deepEqual(p.issues,[]);
+  assert.equal(p.groups[0].status,{start:'ready',end:'opening-included',unknown:'overlap-open'}[boundary]);
+  assert.equal(JSON.stringify(m),before);
+  const next=confirmKrakenImport(m,[text],assignments,{confirmed:true,baseline:before});
+  assert.deepEqual(next.positions.map(position=>position.quantityExact),boundary==='start'?['100','3','0.00000083']:openingQuantities);
+  if(boundary!=='start')assert.equal(next,m);
+ }
+});

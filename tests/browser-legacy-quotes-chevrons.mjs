@@ -32,7 +32,9 @@ try{
   };
   add('Bitcoin Altbestand','crypto','EUR','bitcoin').priceExact='95';
   add('Ethereum veralteter Kurs','crypto','EUR','ethereum').priceExact='80';
-  add('USD ETF','etf','USD','').fxRateExact='0.8';
+  const usd=add('USD ETF','etf','USD','');usd.fxRateExact='0.8';
+  m.priceHistories[usd.id]={currency:'USD',source:'CSV (selbst geprüft)',
+   points:[{date:'2026-10-19',total:100},{date:'2026-10-20',total:101}]};
   add('Hohe Preispräzision','crypto','EUR','').priceExact='100.000000000000000001';
   const date=new Date().toISOString().slice(0,10);
   if(snapshot(m,date,'Unbelegter automatischer Wert')!==null)
@@ -45,6 +47,7 @@ try{
  await page.locator('#mobileNav [data-page="more"]').click();
  const provider=page.locator('#providerSettings details').first();
  const market=page.locator('#marketSettings');
+ await provider.locator(':scope > summary').waitFor();
  const chevron=async()=>page.evaluate(()=>{
   const opts=selector=>{
    const pseudo=getComputedStyle(document.querySelector(selector),'::after');
@@ -74,8 +77,10 @@ try{
  await audit.locator(':scope > summary').click();
  assert.equal(await audit.locator('#legacyQuoteAuditResults .legacy-quote-item').count(),0);
  const before=await page.evaluate(()=>localStorage.getItem('foliolab-open-v1'));
- const historicalBefore=JSON.parse(before).snapshots;
- assert.equal(historicalBefore.length,1,'Independent historical observation exists before the audit');
+ const activeBefore=await page.evaluate(async()=>{const {load}=await import('/src/model.js');return load();});
+ const historicalBefore=activeBefore.priceHistories;
+ assert.equal(Object.keys(historicalBefore).length,1,'Independent historical quote exists before the audit');
+ assert.deepEqual(activeBefore.snapshots,[],'orphaned aggregate is skipped when loading');
  const requestsBefore=externalRequests;
  await page.locator('#runLegacyQuoteAudit').click();
  assert.equal(externalRequests,requestsBefore,'Local scan must make no network requests');
@@ -90,7 +95,7 @@ try{
  let state=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
  assert.equal(state.positions.find(x=>x.name==='Bitcoin Altbestand').priceExact,'123.5');
  assert.equal(state.positions.find(x=>x.name==='Bitcoin Altbestand').quoteSource,'CoinGecko');
- assert.deepEqual(state.snapshots,historicalBefore,'Every historical snapshot field must be unchanged');
+ assert.deepEqual(state.priceHistories,historicalBefore,'Every historical quote field must be unchanged');
  const eth=audit.locator('.legacy-quote-item').filter({hasText:'Ethereum veralteter Kurs'});
  await eth.locator('[data-audit-fix="price"]').click();
  await page.waitForFunction(()=>String(document.getElementById('toast')?.textContent||'').startsWith('Kursprüfung:'));
@@ -107,14 +112,14 @@ try{
  assert.equal(state.positions.find(x=>x.name==='USD ETF').fxRateExact,'0.94');
  assert.equal(state.positions.find(x=>x.name==='USD ETF').fxSource,'Frankfurter');
  assert.equal(state.positions.find(x=>x.name==='Ethereum veralteter Kurs').priceExact,'80');
- assert.deepEqual(state.snapshots,historicalBefore,'FX correction cannot rewrite the independent observation');
+ assert.deepEqual(state.priceHistories,historicalBefore,'FX correction cannot rewrite the independent quote');
  await page.reload();await page.locator('#mobileNav [data-page="positions"]').click();await page.locator('[data-filter="__review"]').click();
  await page.locator('#legacyQuoteAudit > summary').click();
  await page.locator('#runLegacyQuoteAudit').click();
  assert.equal(await page.locator('#legacyQuoteAuditResults .legacy-quote-item').count(),1,
   'Audited repairs survive reload, stale quote remains reviewable');
- assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).snapshots),historicalBefore,
-  'Independent observation survives reload byte-for-byte at every field');
+ assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).priceHistories),historicalBefore,
+  'Independent quote survives reload byte-for-byte at every field');
  for(const width of [320,390,430,768,1440]){
   await page.setViewportSize({width,height:850});
   const dims=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,inner:innerWidth}));

@@ -5,7 +5,7 @@ import {ledgerQuantityAudit} from './transactions.js';
 /** Read current recorded cash only. A caller cannot backdate this account balance. */
 export function forecastAccountInterest(model,options={}){
  const {accountId,asOf,startDate,endDate,allowScenario=false}=options;
- if(asOf!==localToday())throw Error('Berechnungsstichtag ist nicht mehr aktuell. Bitte neu öffnen; kein historischer Kontostand bekannt.');
+ if(asOf!==localToday())throw Error('Berechnungstag ist nicht mehr aktuell. Bitte neu öffnen; kein historischer Kontostand bekannt.');
  const account=model.accounts.find(a=>a.id===accountId);
  if(!account||!model.providers.some(p=>p.id===account.providerId))throw Error('Bitte ein vorhandenes Konto auswählen.');
  if(account.cashTerms?.fixedTerm)throw Error('Diese Prognose gilt für Tages-/Kontoguthaben. Festgeld wird hier nicht prognostiziert.');

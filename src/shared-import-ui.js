@@ -55,7 +55,7 @@ export function showCSVIdentityReview(host,documents,getModel,getRevision=()=>nu
    const status=find('status');
    Object.assign(status.dataset,stats);
    status.textContent=stats.new+' neue Belege · '+stats.duplicate+' bereits vorhanden · '+stats.protected+' geschützt · '+stats.open+' offen. Noch nichts gespeichert.';
-   const descriptions={'source-conflict':'Quell-ID mit abweichenden Angaben','overlap-open':'Überlappung ohne vollständigen Nachweis',
+   const descriptions={'source-conflict':'Quell-ID mit abweichenden Angaben','overlap-open':'Überlappung ohne vollständigen Nachweis','opening-included':'Im Eröffnungsbestand enthalten',
     'source-open':'Quellzeile ungeklärt','asset-open':'Asset nicht eindeutig','position-open':'Position nicht eindeutig'};
    const open=Object.entries(descriptions).filter(([key])=>count(key));
    find('open').innerHTML=open.length?'<ul>'+open.map(([key,label])=>'<li>'+count(key)+' · '+label+'</li>').join('')+'</ul>':'';

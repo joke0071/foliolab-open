@@ -1,12 +1,13 @@
 import {refreshSettings} from './refresh-frequency.js';
 import {withoutRetiredSettings,retiredSettingsPresent} from './retired-providers.js';
-import {backup, safeImport, STORE_KEY,defaultSettings} from './model.js';
+import {backup, safeImport, migratePortfolio, STORE_KEY,defaultSettings} from './model.js';
 
 // Transactional canonical portfolio storage; legacy staging remains explicit.
 export const PORTFOLIO_DB = 'foliolab-open-portfolio';
 export const PORTFOLIO_DB_VERSION = 1;
 const STORE = 'records';
 const KEY = 'portfolio';
+const HISTORY_RECOVERY_KEY = 'journal-history-original';
 const BOOKING_UNDO_PREFIX = 'booking-undo/';
 const MAX_BOOKING_UNDOS = 3;
 const BOOKING_UNDO_AGE = 24 * 60 * 60 * 1000;
@@ -106,7 +107,7 @@ function assertRecord(record) {
   // accepted or overwritten. Preserve its original IndexedDB bytes.
   if(record.settings!==undefined&&record.settings!==null)portableSettings(record.settings);
   if(record.raw !== null){
-    try{safeImport(JSON.parse(record.raw));}
+    try{migratePortfolio(JSON.parse(record.raw));}
     catch{throw Error('Gespeicherte Portfolio-Daten sind beschädigt. Keine Änderungen vorgenommen.');}
   }
 }
@@ -206,6 +207,7 @@ export function commitPortfolioRecord(db, {
           deleted: portable === null,
           updatedAt: new Date().toISOString()
         };
+        if(portable===null)store.delete(HISTORY_RECOVERY_KEY);
         if (bookingOperation) {
           if (!current || current.deleted || portable === null ||
               undoEntries.some(entry => entry.id === bookingOperation.id)) {
@@ -322,11 +324,11 @@ export async function stageLegacyPortfolio(db, storage, {expectedRevision = null
 
 /** For explicit disaster recovery downloads only. Bypasses semantic validation;
  * the returned record may contain private API keys under .settings. */
-export function readUnverifiedRecord(db){
+export function readUnverifiedRecord(db,{historyOriginal=false}={}){
  return new Promise((resolve,reject)=>{
   const tx=db.transaction(STORE,'readonly');
   let value=null;
-  const req=tx.objectStore(STORE).get(KEY);
+  const req=tx.objectStore(STORE).get(historyOriginal?HISTORY_RECOVERY_KEY:KEY);
   req.onsuccess=()=>{value=req.result??null;};
   tx.oncomplete=()=>resolve(value);
   tx.onabort=()=>reject(tx.error||Error('Wiederherstellungsdaten konnten nicht gelesen werden.'));
@@ -366,6 +368,49 @@ export function restoreDamagedRecord(db,{expected,raw,settings}){
 
 /** Atomic credential-only retirement. A revision bump invalidates pre-update tabs.
  * Never reserialize valid financial bytes unless their settings contain old keys. */
+/** Preserve the original and rewrite the active revision and every retained
+ * AP06 pre-state in one compare-and-swap transaction. */
+export function upgradePortfolioHistory(db,expectedRevision){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),request=store.get(KEY);
+  let result,failure;
+  const fail=error=>{failure=error;tx.abort();};
+  request.onsuccess=()=>{try{
+   const current=request.result;
+   assertRecord(current);
+   if(!current||current.revision!==expectedRevision)throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
+   result=current;
+   if(current.raw===null)return;
+   const data=JSON.parse(current.raw);
+   if(data.journalHistoryVersion===1)return;
+   if(current.revision===Number.MAX_SAFE_INTEGER)throw Error('Speicherrevision kann nicht weiter erhöht werden.');
+   const {model}=migratePortfolio(data);
+   const revision=current.revision+1;
+   const {bookingUndo,...original}=current;
+   const entries=recentBookingEntries(bookingUndoEntries(current),Date.now());
+   result={...original,raw:backup(model,{includeHistory:true}),revision,updatedAt:new Date().toISOString(),
+    ...(retiredSettingsPresent(current.settings)?{settings:withoutRetiredSettings(current.settings)}:{}),
+    ...(entries.length?{bookingUndo:{revision,entries}}:{})};
+   const recovery=store.get(HISTORY_RECOVERY_KEY);
+   recovery.onsuccess=()=>{if(recovery.result===undefined)store.add({revision:current.revision,raw:current.raw},HISTORY_RECOVERY_KEY);};
+   for(const entry of entries){
+    const key=bookingUndoKey(entry.id),previous=store.get(key);
+    previous.onsuccess=()=>{try{
+     const before=previous.result;
+     if(before?.id!==entry.id||typeof before.raw!=='string')throw Error('Der gespeicherte Vorzustand ist unvollständig.');
+     const {model}=migratePortfolio(JSON.parse(before.raw));
+     store.put({...before,raw:backup(model,{includeHistory:true})},key);
+    }catch(error){fail(error);}};
+   }
+   for(const entry of bookingUndoEntries(current))if(!entries.includes(entry))store.delete(bookingUndoKey(entry.id));
+   store.put(result,KEY);
+  }catch(error){fail(error);}};
+  tx.oncomplete=()=>resolve(result);
+  tx.onabort=()=>reject(failure||tx.error||Error('Verlaufsmigration abgebrochen.'));
+  tx.onerror=()=>{};
+ });
+}
+
 export function retirePortfolioCredentials(db,expectedRevision){
  return new Promise((resolve,reject)=>{
   const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),request=store.get(KEY);let result,failure;

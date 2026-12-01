@@ -34,7 +34,7 @@ export function normalizeCashTerms(raw){
 }
 /** Calendar passage never confirms payment, rollover, cash movement or availability. */
 export function accountLiquidity(account,asOf=localToday()){
- if(!validDate(asOf))throw Error('Ungültiger Stichtag für Liquiditätsanzeige.');
+ if(!validDate(asOf))throw Error('Ungültiger Bewertungstag für Liquiditätsanzeige.');
  const t=normalizeCashTerms(account.cashTerms);
  if(!t)return {status:'unknown',reason:'not-recorded',maturityDate:null};
  if(!t.fixedTerm)return {status:t.status,reason:'user-stated',maturityDate:null};

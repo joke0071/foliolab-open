@@ -10,7 +10,7 @@ export function historyDisplayEstimates(wealth,model){
  const daily=wealth.projection.days;
  const positions=new Map(model.positions.map(p=>[p.id,p]));
  const activity=new Set([...(model.journalEntries??[]),...(model.bookings??[]),...(model.externalCashFlows??[])].map(row=>row.date));
- const observed=new Set(wealth.projection.observations.map(row=>row.date));
+
  const eligible=[...positions.values()].every(p=>p.currency==='EUR'&&!p.wallet?.enabled&&(!p.economicRole||p.economicRole==='standard')&&(!p.valuationMode||p.valuationMode==='included'));
  if(!eligible)return [];
  const estimates=[];
@@ -18,7 +18,7 @@ export function historyDisplayEstimates(wealth,model){
   const before=daily[i-1],missing=daily[i],after=daily[i+1];
   const a=Date.parse(before.date),g=Date.parse(missing.date),b=Date.parse(after.date);
   if(g-a!==utcDay||b-g!==utcDay||before.totalEURExact===null||missing.totalEURExact!==null||after.totalEURExact===null)continue;
-  if(activity.has(missing.date)||activity.has(after.date)||observed.has(missing.date))continue;
+  if(activity.has(missing.date)||activity.has(after.date))continue;
   if(!missing.missing.length||missing.missing.some(item=>!positions.has(item.positionId)||!isMissingClose(item.reason)))continue;
   const ending=new Map(after.components.map(row=>[row.positionId,row]));
   if(before.components.length!==positions.size||ending.size!==positions.size)continue;

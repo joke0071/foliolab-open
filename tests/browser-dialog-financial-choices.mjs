@@ -1,3 +1,4 @@
+import {openWalletEntry} from './browser-wallet-entry.mjs';
 import {legacyPage} from './legacy-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -35,8 +36,7 @@ try{
  const added=model.accounts.find(a=>a.name==='Individuell angelegtes Wallet-Konto');
  assert.ok(added&&added.providerId===ids.p1,'Persisted account name and provider must match the explicit choice');
  await page.locator('#mobileNav [data-page="positions"]').click();
- const walletOpen=page.locator('#addWallet');
- await walletOpen.click();
+ const walletOpen=await openWalletEntry(page);
  assert.equal(await page.locator('#scanProvider').inputValue(),'','Multiple wallet providers require an explicit choice');
  assert.equal(await page.locator('#scanProvider option[value=""]').innerText(),'Wallet-Anbieter auswählen');
  assert.equal(await page.locator('#scanWalletStatus').getAttribute('role'),'status','Only concise scan status is announced');

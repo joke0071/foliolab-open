@@ -6,7 +6,7 @@ const page=await legacyPage(browser,{viewport:{width:390,height:850}});
 try {
  await page.goto('http://127.0.0.1:4173/');
  await page.evaluate(async()=>{
-   const {blankModel,createProvider,createAccount,createPosition,snapshot,persist}=await import('/src/model.js');
+   const {blankModel,createProvider,createAccount,createPosition,persist}=await import('/src/model.js');
    const {executeTransaction}=await import('/src/transactions.js');
    const m=blankModel(),provider=createProvider({name:'Broker Audit'});m.providers.push(provider);
    const dep=createAccount({name:'Wertpapierdepot',type:'securities',providerId:provider.id},m);
@@ -18,8 +18,11 @@ try {
    const cash=m.positions.find(position=>position.kind==='cash');
    executeTransaction(m,{type:'buy',date:'2026-10-17',positionId:etf.id,cashPositionId:cash.id,
      quantity:1,unitPrice:100,feeEUR:0,taxEUR:0});
-   snapshot(m,'2026-10-18','Alt',{manualTotalEUR:'900'});
-   snapshot(m,'2026-10-21','Neu',{manualTotalEUR:'750'});
+   const bitcoin=m.positions.find(position=>position.kind==='crypto');
+   for(const opening of m.openingPositions)opening.asOf='2026-10-17';
+   for(const [position,values] of [[etf,[175,175,175,175,100]],[bitcoin,[50,50,50,50,50]]])
+    m.priceHistories[position.id]={source:'CSV (selbst geprüft)',currency:'EUR',
+     points:values.map((total,i)=>({date:'2026-10-'+(17+i),total}))};
    persist(m);
  });
  await page.reload();
@@ -46,7 +49,7 @@ try {
    await page.locator(nav+' [data-page="history"]').click();
    const compact=await page.locator('#historyPage .history-controls').evaluate(el=>{
      const parent=el.closest('.panel').getBoundingClientRect();
-     const items=[...el.querySelectorAll('#chartPeriods button,#chartPeriods summary,.history-calendar-popover>summary,#addSnapshot')].map(x=>x.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
+     const items=[...el.querySelectorAll('#chartPeriods button,#chartPeriods summary,.history-calendar-popover>summary')].map(x=>x.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
      return {within:items.length>0&&items.every(x=>x.left>=parent.left-1&&x.right<=parent.right+1),scroll:document.documentElement.scrollWidth};
    });
    assert.equal(compact.within,true,'compact history controls escape card at '+width+' px');
@@ -63,7 +66,7 @@ try {
     assert.ok(expanded.scroll<=width+1,'expanded history controls have no page overflow at '+width+' px');
     await more.click();
    }
-   assert.equal(await page.locator('#snapshotManager').getAttribute('open'),null);
+   assert.equal(await page.locator('#snapshotManager').count(),0);
    await page.locator(nav+' [data-page="dashboard"]').click();
    assert.equal(await page.locator('.hero,#summaryStats').count(),0);
    assert.match(await page.locator('#dashboardValueLabel').innerText(),/Gesamtvermögen/);
@@ -75,7 +78,7 @@ try {
  }
  await page.setViewportSize({width:390,height:850});
  await page.locator('#mobileNav [data-page="history"]').click();
- assert.match(await page.locator('#pageTitle').innerText(),/Vermögensverlauf/);
+ assert.match(await page.locator('#pageTitle').innerText(),/Verlauf/);
  await page.locator('#chartPeriods .period-more>summary').click();
  await page.locator('#chartPeriods [data-open-history-calendar]').click();
  assert.ok(await page.locator('#historyCalendarGrid [data-calendar-day="2026-10-18"]').count());
@@ -88,9 +91,8 @@ try {
  assert.equal(await page.locator('#historyCalendarGrid [data-calendar-day="2026-10-20"]').getAttribute('aria-pressed'),'true');
  await page.locator('#historyCalendarReset').click();
  assert.equal(await page.locator('#chartPeriods [data-range="all"]').getAttribute('aria-pressed'),'true');
- assert.equal(await page.locator('#snapshotManager').getAttribute('open'),null);
- await page.locator('[data-section="snapshotManager"]').click();
- assert.ok(await page.locator('#snapshotList .history-row').count()>=2);
+ assert.equal(await page.locator('#snapshotManager').count(),0);
+ assert.equal(await page.locator('#historyChart [data-chart-points]').count(),1);
  await page.locator('#mobileNav [data-page="dashboard"]').click();
  const accordion=page.locator('#providerOverview details').first();
  assert.equal(await accordion.getAttribute('open'),null);

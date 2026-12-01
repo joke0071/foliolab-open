@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {chromium,firefox,webkit} from 'playwright';
 import {blankModel,createProvider,createAccount,createPosition} from '../src/model.js';
+import {captureOpenings} from '../src/transactions.js';
 import {waitForAppServiceWorker,browserGateDeadline} from './browser-gate-deadline.mjs';
 const finish=browserGateDeadline('unknown-fx'),base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/',dir='artifacts/gates/unknown-fx';mkdirSync(dir,{recursive:true});
 const m=blankModel();m.version=5;m.flatexNetRemovals=[];m.settings.autoRefresh=false;
@@ -11,6 +12,8 @@ for(const [id,currency,quantity] of [['usd','USD','17.000000000000000005'],['eur
  m.accounts.push(createAccount({id:'a-'+id,providerId:'fx-bank',name:currency+' Spot',currency,type:'exchange'},m));
  m.positions.push(createPosition({id,providerId:'fx-bank',accountId:'a-'+id,name:'Synthetic '+currency,kind:'cash',currency,quantityExact:quantity,price:1},m));
 }
+captureOpenings(m);
+for(const opening of m.openingPositions)opening.asOf='1999-02-02';
 for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const executablePath=process.env[{chromium:'SHARED_CHROMIUM_EXECUTABLE',firefox:'SHARED_FIREFOX_EXECUTABLE',webkit:'SHARED_WEBKIT_EXECUTABLE'}[engine]];
  const browser=await({chromium,firefox,webkit})[engine].launch({headless:true,...(executablePath?{executablePath}:{}),...(engine==='chromium'?{args:['--no-sandbox']}:{})});
@@ -34,11 +37,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const total=totalExactEUR(model),shot=snapshot(model);return {total,shot,rejected,unchanged:raw===JSON.stringify(model),quantity:model.positions[0].quantityExact,fx:model.positions[0].fxRateExact};
   });
   assert.deepEqual(proof,{total:null,shot:null,rejected:true,unchanged:true,quantity:'17.000000000000000005',fx:'UNKNOWN'});assert.deepEqual(await read(),before);
-  console.log('FX_STAGE',engine,'unknown-reference');
+  console.log('FX_STAGE',engine,'unknown-journal-valuation');
   await page.locator('#mobileNav [data-page=history]:visible,#sidebarNav [data-page=history]:visible').click();
-  if(!await page.locator('#snapshotManager').evaluate(e=>e.open))await page.locator('[data-section="snapshotManager"]').click();
-  await page.locator('#addSnapshot').click();await page.locator('#saveDialog').click();await page.locator('#dialogError:not(.hidden)').waitFor();assert.match(await page.locator('#dialogError').innerText(),/Gesamtwert in EUR ist unbekannt/);assert.deepEqual(await read(),before);
-  await page.locator('#cancelDialog').click();await page.locator('#mobileNav [data-page=dashboard]:visible,#sidebarNav [data-page=dashboard]:visible').click();
+  assert.equal(await page.locator('#snapshotManager,#addSnapshot').count(),0);
+  assert.match(await page.locator('#historySourceStatus').textContent(),/Bekannte Teilsumme.*Bewertungslücken/);
+  await page.locator('[data-section="performanceDetails"]').click();
+  assert.match(await page.locator('#performanceInfo').innerText(),/Start- oder Endbewertung fehlt/);
+  assert.equal(await page.locator('#performanceSummary').textContent(),'');
+  assert.deepEqual(await read(),before);
+  await page.locator('#mobileNav [data-page=dashboard]:visible,#sidebarNav [data-page=dashboard]:visible').click();
   console.log('FX_STAGE',engine,'rollback');
   for(const mode of ['quota','post-put']){
    console.log('FX_STAGE',engine,mode);
@@ -71,7 +78,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.match(await rp.locator('#totalHint').innerText(),/Teilsumme/);
   }finally{await fresh.close();}
   assert.deepEqual(errors,[]);
-  writeFileSync(dir+'/report-'+engine+'.json',JSON.stringify({engine,result:'PASS',base,checks:['exact USD native quantity and UNKNOWN on save/reload','honest UI partial subtotal and no numeric full EUR total/snapshot','explicit UNKNOWN reference submission rejects without canonical bytes/revision change','historical transaction missing FX rejected without canonical write','quota and post-put preserve exact bytes/revision','real second-tab CAS rejects stale writer','offline reload stable','encrypted v5 actual UI restore in fresh browser context','four widths and full Axe tags'],newUSDPrincipalAdmission:false},null,2));
+  writeFileSync(dir+'/report-'+engine+'.json',JSON.stringify({engine,result:'PASS',base,checks:['exact USD native quantity and UNKNOWN on save/reload','honest UI partial subtotal and no numeric full EUR total','missing FX is visible in the journal history and blocks returns without canonical writes','historical transaction missing FX rejected without canonical write','quota and post-put preserve exact bytes/revision','real second-tab CAS rejects stale writer','offline reload stable','encrypted v5 actual UI restore in fresh browser context','four widths and full Axe tags'],newUSDPrincipalAdmission:false},null,2));
   console.log('UNKNOWN_FX_PASS',engine);
  }finally{await context.close();await browser.close();}
 }
