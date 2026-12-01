@@ -5,6 +5,13 @@ const base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/';
 const engines={chromium,firefox,webkit};
 const widths=(process.env.AP07_WIDTHS||'390,1280').split(',').map(Number);
 const tabs=['dashboard','history','positions','bookings','more'];
+const entryCopy={
+ dashboard:['#dashboardValueLabel','#totalValue'],
+ history:['#historyEntry .main-header-title','#historyEntryPrompt'],
+ positions:['.entry-title','.entry-prompt'],
+ bookings:['.booking-scope','.booking-prompt'],
+ more:['#systemTitle','#systemDescription']
+};
 
 for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const browser=await engines[engine].launch({headless:true,
@@ -34,15 +41,29 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     assert.ok(await y(card.locator(heading).first())<text&&text<button,await card.innerText());
    }
    const layout=async filled=>{
-    const heights=[],positions=[];
+    const heights=[],positions=[],copyPositions=[];
     for(const tab of tabs){
      await go(tab);
      await page.evaluate(()=>scrollTo(0,0));
-     heights.push((await page.locator('#mobileHeader').boundingBox()).height);
+     const header=page.locator('#mobileHeader');
+     const box=await header.boundingBox();
+     assert.equal(await header.locator('#systemHeader').isVisible(),tab==='more');
+     heights.push(box.height);
      positions.push(await y(nav));
+     if(!filled){
+      assert.ok(box.height>=110&&box.height<=130,JSON.stringify({engine,width,tab,height:box.height}));
+      const [title,description]=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).boundingBox()));
+      assert.ok(title&&description,JSON.stringify({engine,width,tab}));
+      assert.ok(title.y+title.height<=description.y+1,JSON.stringify({engine,width,tab,title,description}));
+      copyPositions.push([title.x-box.x,title.y-box.y,description.x-box.x,description.y-box.y]);
+     }
     }
     assert.ok(Math.max(...heights)-Math.min(...heights)<=1,JSON.stringify({engine,width,filled,heights}));
     assert.ok(Math.max(...positions)-Math.min(...positions)<=1,JSON.stringify({engine,width,filled,positions}));
+    for(const position of copyPositions){
+     assert.ok(position.every((value,index)=>Math.abs(value-copyPositions[0][index])<=1),
+      JSON.stringify({engine,width,copyPositions}));
+    }
     assert.equal(await page.locator('#systemTitle').innerText(),'System & Daten');
     assert.equal(await page.locator('#systemDescription').innerText(),'Konten, Backups, Quellen und Datenschutz');
     const actions=page.locator('.system-heading-actions');
@@ -59,6 +80,21 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     window.dispatchEvent(event);
    });
    await layout(false);
+   if(width===390){
+    await page.setViewportSize({width:320,height:900});
+    await page.evaluate(()=>document.documentElement.style.fontSize='200%');
+    for(const tab of tabs){
+     await go(tab);
+     const header=page.locator('#mobileHeader');
+     const box=await header.boundingBox();
+     const [title,description]=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).boundingBox()));
+     assert.ok(title&&description&&title.y+title.height<=description.y+1&&description.y+description.height<=box.y+box.height,
+      JSON.stringify({engine,tab,box,title,description}));
+     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),engine+' '+tab+' at 200% text size');
+    }
+    await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
+    await page.setViewportSize({width,height:900});
+   }
    await shown('#installButtonMobile');
    await ordered(page.locator('#accountSetupIntro'),'h2','ul li:last-child','#accountActions button');
    const accountButtons=page.locator('#accountActions button');

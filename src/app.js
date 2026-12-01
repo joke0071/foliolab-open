@@ -645,6 +645,7 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   $('dashboardReviewLabel').textContent=review.groups.length+' Position'+(review.groups.length===1?'':'en')+' prüfen';
   chip.setAttribute('aria-label',$('dashboardReviewLabel').textContent+' · Prüfbereich öffnen');
   const hasPositions=model.positions.length>0||model.bookings.length>0;
+  $('dashboardValueLabel').toggleAttribute('data-empty',!hasPositions);
   $('onboarding').classList.remove('hidden');
   $('dashboardActionsTitle').textContent=hasPositions?'Schnellaktionen':'Willkommen bei FolioLab';
   $('dashboardActionsIntro').hidden=hasPositions;
