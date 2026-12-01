@@ -28,9 +28,10 @@ for(const engine of (process.env.TRANSFER_STATE_ENGINES||'chromium').split(','))
   await p.goto(base);await ready();const scans=[];
   const blankBefore=await record();
   for(const width of [320,390,430,768,1440]){
-   await p.setViewportSize({width,height:560});await bookings();await p.locator('[data-section=internalTransfers]').click();
-   assert.ok(await p.locator('#bookingTransferAction').isDisabled());
-   assert.match(await p.locator('#bookingTransferHint').innerText(),/zuerst eine Buchung/);
+   await p.setViewportSize({width,height:560});await bookings();
+   assert.equal(await p.locator('#sectionNav').isVisible(),false,'no booking subtabs before the first entry');
+   assert.equal(await p.locator('#bookingTransferAction').isVisible(),false);
+   assert.ok(await p.locator('#bookingList #addBooking').isVisible());
    assert.equal(await d.isVisible(),false);
   }
   assert.deepEqual(await record(),blankBefore);

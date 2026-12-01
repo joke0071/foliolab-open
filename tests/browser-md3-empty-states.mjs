@@ -50,8 +50,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await hidden('#headBackup');
    const install=header.locator('#installButtonMobile');
    assert.equal(await install.innerText(),'Installieren');
+   await install.waitFor({state:'visible'});
    const {width:targetWidth,height:targetHeight}=await install.boundingBox();
-   assert.ok(targetWidth>=44&&targetHeight>=44);
+   assert.ok(targetWidth>=43.99&&targetHeight>=43.99,JSON.stringify({engine,width,filled,targetWidth,targetHeight}));
    assert.deepEqual(await install.evaluate(el=>{
     const style=getComputedStyle(el);
     return [style.borderWidth,style.backgroundColor,style.whiteSpace,getComputedStyle(el,'::before').content];

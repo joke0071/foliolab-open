@@ -82,13 +82,15 @@ try{
    await page.goto(base,{waitUntil:'networkidle'});await ready();
    await wait('previous-controller',async old=>Boolean(navigator.serviceWorker.controller)&&(await caches.keys()).includes(old),oldCache);
    await page.evaluate(async()=>{
-    const {blankModel,createProvider,createAccount,createPosition,snapshot}=await import('/src/model.js');
+    const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js');
+    const {executeTransaction}=await import('/src/transactions.js');
     const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
     const m=blankModel();m.settings.autoRefresh=false;
     m.providers.push(createProvider({id:'p',name:'SYNTHETIC worker update'}));
     m.accounts.push(createAccount({id:'a',providerId:'p',name:'SYNTHETIC account',type:'cash'},m));
-    m.positions.push(createPosition({id:'cash',providerId:'p',accountId:'a',name:'SYNTHETIC cash',kind:'cash',quantity:1234,price:1},m));
-    snapshot(m,'2026-10-28','SYNTHETIC reference',{manualTotalEUR:'1234'});
+    m.positions.push(createPosition({id:'cash',providerId:'p',accountId:'a',name:'SYNTHETIC cash',kind:'cash',quantity:0,price:1},m));
+    executeTransaction(m,{id:'synthetic-opening',type:'deposit',date:'2026-10-28',positionId:'cash',quantity:'1234',
+     opening:{boundary:'start',marketValueEURExact:null,costBasisEURExact:null}});
     const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();
    });
    await page.reload({waitUntil:'networkidle'});await ready();const before=await record();
@@ -162,9 +164,11 @@ try{
    await context.setOffline(true);await page.reload({waitUntil:'networkidle'});await ready();
    assert.match(await page.locator('#totalValue').innerText(),/1\.234/);
    await page.locator('#mobileNav [data-page=history]').click();
-   assert.match(await page.locator('#snapshotList').textContent(),/1\.234/);
+   await page.locator('#historyChart .chart-plot').waitFor();
+   assert.match(await page.locator('#historyChart .chart-plot').getAttribute('data-chart-points'),/1234/);
+   assert.equal(await page.locator('#snapshotManager').count(),0);
    assert.deepEqual(await record(),before,'offline reload/navigation preserves exact record');
-   assert.deepEqual(errors,[]);result.checks.push('updated offline reload and historical reference remain accessible; exact record preserved; no page errors');
+   assert.deepEqual(errors,[]);result.checks.push('updated offline reload and journal-based history remain accessible; exact record preserved; no page errors');
    result.draftUpdate=await pwaUpdateDraftNativeContract({browser,base,setGeneration:value=>{generation=value;},cache});
    result.assetHashes=hashes;result.result='PASS';console.log(engine+': PWA UPDATE warm HTTP cache/current asset hashes/old cache removal/exact IDB/offline/draft protection PASS');
   }catch(error){

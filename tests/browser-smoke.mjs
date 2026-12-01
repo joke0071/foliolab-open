@@ -39,8 +39,8 @@ try{
  await page.locator('#wizardAdvanced > summary').click();
  assert.equal(await page.locator('#wizardAdvanced').getAttribute('open'),'','Advanced fields open inline');
  await page.locator('#wizardName').fill('ETF-Test');
- await page.locator('#wizardSymbol').fill('VWCE');
- await page.locator('#wizardIsin').fill('IE00BK5BQT80');
+ await page.locator('#wizardSymbol').fill('SYNF');
+ await page.locator('#wizardIsin').fill('XX0000000001');
  await page.locator('#wizardQuantity').fill('2.5');
  await page.locator('#wizardCurrentPrice').fill('100');
  await page.locator('#wizardNext').click();
@@ -101,10 +101,12 @@ try{
  await context.setOffline(false);
 
  // Reload a real legacy data shape and assert one default account is created without modifying original bytes.
- const legacy={...exported,version:1,accounts:undefined,positions:exported.positions.map(({accountId,...p})=>p)};
+ const legacy={...exported,version:1,journalHistoryVersion:undefined,accounts:undefined,
+  positions:exported.positions.map(({accountId,...p})=>p),bookings:[],journalEntries:[],openingPositions:[],externalCashFlows:[]};
  const original=JSON.stringify(legacy);
  await page.evaluate(raw=>localStorage.setItem('foliolab-open-v1',raw),original);
  await page.reload();
+ await page.locator('#providerOverview').getByText('Test-Broker',{exact:true}).waitFor();
  const migrated=await page.evaluate(()=>({backup:localStorage.getItem('foliolab-open-v1-premigration-v1'),names:document.getElementById('providerOverview').innerText}));
  assert.equal(migrated.backup,original);
  assert.match(migrated.names,/Test-Broker/);

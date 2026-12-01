@@ -224,9 +224,36 @@ export function importCSV(model,preview){
   if(!ledgerQuantityAudit(next).ok)throw Error('Ergänzungsjournal und Bestände widersprechen sich.');
   Object.assign(model,next);return {imported:0,augmented,duplicates:0};
  }
- if(next.bookings.length!==(model.bookings||[]).length+preview.ready||(next.version!==model.version&&!(next.version===5&&[3,4].includes(model.version)&&hasFlatexNetState(next)))||
-    model.bookings.some(b=>!next.bookings.some(n=>n.id===b.id&&(JSON.stringify(n)===JSON.stringify(b)||(preview.evidenceUpdates&&netEvidenceExtension(b,n)))))||
-    model.journalEntries.some(e=>!next.journalEntries.some(n=>n.id===e.id&&JSON.stringify(n)===JSON.stringify(e))))throw Error('CSV-Vorschau stimmt nicht zum Datenmodell.');
+ const replacement=preview.netOpeningReplacement;
+ const removedBooks=new Set(),removedJournals=new Set();
+ if(replacement!==undefined){
+  const invalid=()=>{throw Error('Historischer Import ersetzt keinen eindeutig bestätigten Endbestand.');};
+  const {bookingIds,auditIds}=replacement,equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  if(!preview.netBackfill||!Array.isArray(bookingIds)||!Array.isArray(auditIds)||
+   !bookingIds.length||bookingIds.length!==auditIds.length||new Set(bookingIds).size!==bookingIds.length||
+   new Set(auditIds).size!==auditIds.length||!equal(model.positions,next.positions))invalid();
+  const priorIds=new Set(model.bookings.map(b=>b.id));
+  const added=next.bookings.filter(b=>!priorIds.has(b.id));
+  if(added.length!==preview.ready||added.some(b=>!b.netSettlement||b.netSettlement.version!==1))invalid();
+  for(const [index,id] of bookingIds.entries()){
+   const booking=model.bookings.find(b=>b.id===id);
+   const journal=model.journalEntries.find(e=>e.id===booking?.journalEntryId);
+   const audit=next.journalEntries.find(e=>e.id===auditIds[index]);
+   const flows=model.externalCashFlows.filter(flow=>flow.id===id);
+   const trading=added.filter(b=>[b.positionId,b.cashPositionId].includes(booking?.positionId));
+   const position=model.positions.find(p=>p.id===booking?.positionId);
+   if(booking?.opening?.boundary!=='end'||booking.importSource||journal?.source!=='manual'||
+    !trading.length||trading.some(b=>b.date>booking.date)||!position||units(position.quantityExact)!==units(booking.quantityExact)||
+    next.bookings.some(b=>b.id===id)||next.journalEntries.some(e=>e.id===journal.id)||model.journalEntries.some(e=>e.id===audit?.id)||
+    audit?.type!=='booking-management-audit'||audit.managementAudit?.action!=='remove'||
+    !equal(audit.managementAudit?.originals,[{booking,journal,flows}])||!equal(audit.managementAudit?.afterBookings,[null]))invalid();
+   removedBooks.add(id);removedJournals.add(journal.id);
+  }
+  if(!equal(next.externalCashFlows,model.externalCashFlows.filter(flow=>!removedBooks.has(flow.id))))invalid();
+ }
+ if(next.bookings.length!==(model.bookings||[]).length+preview.ready-removedBooks.size||(next.version!==model.version&&!(next.version===5&&[3,4].includes(model.version)&&hasFlatexNetState(next)))||
+    model.bookings.some(b=>!removedBooks.has(b.id)&&!next.bookings.some(n=>n.id===b.id&&(JSON.stringify(n)===JSON.stringify(b)||(preview.evidenceUpdates&&netEvidenceExtension(b,n)))))||
+    model.journalEntries.some(e=>!removedJournals.has(e.id)&&!next.journalEntries.some(n=>n.id===e.id&&JSON.stringify(n)===JSON.stringify(e))))throw Error('CSV-Vorschau stimmt nicht zum Datenmodell.');
  validateFlatexNetSettlements(next);safeImport(JSON.parse(backup(next)));
  if(!ledgerQuantityAudit(next).ok)throw Error('CSV-Journal und Bestände widersprechen sich. Nichts übernommen.');
  Object.assign(model,next);return {imported:preview.ready,duplicates:preview.duplicates};

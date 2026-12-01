@@ -43,7 +43,8 @@ const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
     const heading=await target.locator('.booking-scope').boundingBox(),pill=await group.boundingBox();
     assert.ok(heading.x+heading.width+4<=pill.x && heading.y<pill.y+pill.height && heading.y+heading.height>pill.y,'title and actions at '+width);
     const header=await target.locator('#mobileHeader').boundingBox();
-    assert.ok(header.height>=100&&header.height<=145,'compact journal header at '+width);
+    const minimum=await target.locator('#mobileHeader').evaluate(el=>parseFloat(getComputedStyle(el).minHeight));
+    assert.ok(Math.abs(header.height-minimum)<=1,'shared journal header at '+width);
     assert.equal(await target.locator('.booking-prompt').isVisible(),false);
     assert.equal(await target.locator('.booking-metrics').isVisible(),true);
     assert.equal(await group.locator('#openCSVImport svg').evaluate(svg=>getComputedStyle(svg).strokeWidth),'1.5px');
@@ -92,7 +93,7 @@ try{
     for(const button of await pill.locator('button:visible').all()){
      const box=await button.boundingBox();assert.ok(box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=width+1);
     }
-    for(const selector of ['#positionFilters','#positionFilterPanel','#refreshAll'])assert.equal(await page.locator(selector).isVisible(),false);
+    for(const selector of ['#positionFilters','#positionFilterPanel','#refreshAll','#addWallet'])assert.equal(await page.locator(selector).isVisible(),false);
     assert.ok(await page.locator('#positionStartTitle').isVisible());
    }else await assertActions(page,name,buttons,width,true);
   }

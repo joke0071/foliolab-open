@@ -442,9 +442,8 @@
 
 
 /* Local edit/delete affordances for every snapshot and portfolio position. */
-.snapshot-row-actions,.position-row-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
-.snapshot-row-actions .row-btn,.position-row-actions .row-btn{width:34px;height:34px;padding:7px;flex:0 0 34px}
-.snapshot-row-actions .row-btn[data-action="delete-snapshot"],
+.position-row-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.position-row-actions .row-btn{width:34px;height:34px;padding:7px;flex:0 0 34px}
 .position-row-actions .row-btn[data-action="delete-position"]{color:#8e635c}
 .history-row>div:first-child{min-width:0}
 .history-row .history-sub{overflow-wrap:anywhere}
@@ -502,7 +501,7 @@
 
 
 
-#historyPage :is(#historyDiagram,#historyCoverage>summary,#performanceDetails>summary,#snapshotManager>summary,#portfolioProjection>summary){scroll-margin-top:max(calc(82px + env(safe-area-inset-top)),calc(var(--mobile-header-height,0px) + 6px))}
+#historyPage :is(#historyDiagram,#historyCoverage>summary,#performanceDetails>summary,#portfolioProjection>summary){scroll-margin-top:max(calc(82px + env(safe-area-inset-top)),calc(var(--mobile-header-height,0px) + 6px))}
 #historyPage .history-panel{min-width:0}
 #historyPage .history-controls{position:relative;display:flex;align-items:center;gap:7px;flex-wrap:nowrap;min-width:0;margin:0 0 14px}
 #historyPage .history-chart-period{display:flex;align-items:center;flex-wrap:nowrap;min-width:0;margin:0;padding:3px;border:1px solid #e1eae2;border-radius:12px;background:#f2f7f2;gap:1px}
@@ -530,13 +529,6 @@
 #historyPage .history-calendar-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;font-size:10px;line-height:1.4;color:#708775}
 #historyPage .history-calendar-foot>span{flex:1;min-width:0}
 #historyPage .history-calendar-foot button{border:0;background:none;color:#2b7348;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
-#historyPage .history-insights .snapshot-manager{margin:0;border-top:1px solid #e4ece5}
-#historyPage .history-insights .snapshot-manager>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;list-style:none;min-height:50px;padding:14px 2px;color:#315e43;font-size:12px;font-weight:750;cursor:pointer}
-#historyPage .history-insights .snapshot-manager>summary::-webkit-details-marker{display:none}
-#historyPage .history-insights .snapshot-manager>summary::after{content:'';display:block;width:9px;height:9px;border-right:1.8px solid #6b8c73;border-bottom:1.8px solid #6b8c73;transform:rotate(45deg);transition:transform .15s ease;margin-right:5px;margin-top:-4px}
-#historyPage .history-insights .snapshot-manager[open]>summary::after{transform:rotate(225deg)}
-#historyPage .history-insights .snapshot-manager>summary{border-radius:7px}
-#historyPage .history-insights .snapshot-manager-body{margin:0;padding:0 2px 14px}
 @media(max-width:720px){
  #historyPage .history-controls{gap:5px}
  #historyPage .history-chart-period{padding:3px;flex:0 1 auto}
@@ -548,7 +540,6 @@
  #historyPage .history-chart-period button{min-height:30px;padding:7px 6px;font-size:10px}
  #historyPage .history-calendar-popover>summary,#historyPage .history-add-button{flex-basis:33px;width:33px;min-width:33px;height:33px;min-height:33px}
 }
-@media(prefers-reduced-motion:reduce){#historyPage .history-insights .snapshot-manager>summary::after{transition:none}}
 
 /* PWA update available while a form or background save is active. Never erase browser data. */
 .pwa-update-notice{position:fixed;z-index:10020;bottom:calc(86px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:space-between;gap:13px;max-width:min(540px,calc(100vw - 28px));width:max-content;min-width:min(340px,calc(100vw - 28px));padding:11px 13px;border:1px solid #bdd5c3;border-radius:12px;background:#f6faf7;color:#264f38;box-shadow:0 12px 28px #122e201c;font-size:12px;font-weight:650;line-height:1.4}
@@ -1032,7 +1023,7 @@
 .optional-connections>summary small{color:var(--muted,#647267);font-weight:400}
 .optional-connection{padding:.5rem 0;min-width:0}.optional-connection>summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 .optional-connections input{max-width:100%;min-width:0}#historyCoverage{margin:1rem 0}#historyCoverage>summary{min-height:44px;cursor:pointer}
-#historyBasis{max-width:100%}#snapshotManager #addSnapshot{margin:.8rem 0}#storageMigrationSetup{margin:1rem;padding:1rem}
+#historyBasis{max-width:100%}#storageMigrationSetup{margin:1rem;padding:1rem}
 .optional-connections>summary,.optional-connection>summary,#historyCoverage>summary{list-style:none;gap:10px}
 .optional-connections>summary::-webkit-details-marker,.optional-connection>summary::-webkit-details-marker,#historyCoverage>summary::-webkit-details-marker{display:none}
 .optional-connections>summary::after,.optional-connection>summary::after,#historyCoverage>summary::after{content:'';display:block;flex:0 0 8px;width:8px;height:8px;border-right:1.8px solid #6b8c73;border-bottom:1.8px solid #6b8c73;transform:rotate(45deg);margin-left:auto;margin-right:5px;transition:transform .15s ease}
@@ -1132,7 +1123,7 @@
 .position-card-tools>.selection-check{padding:0;gap:6px;font-size:12px}
 .position-card-tools>.position-row-actions{margin-left:auto;gap:4px}
 .position-card-tools+.holding-row{padding-top:4px}
-.position-row-actions>.link-button,.snapshot-row-actions>.link-button{min-width:44px;min-height:44px;padding:8px 0;line-height:1.3}
+.position-row-actions>.link-button{min-width:44px;min-height:44px;padding:8px 0;line-height:1.3}
 .booking-row-tools>.position-row-actions{min-width:0;max-width:100%;flex-shrink:1}
 .booking-row-tools .reference-protection{min-width:0;overflow-wrap:anywhere}
 
@@ -1210,11 +1201,6 @@
 }
 
 /* Reference management reuses the existing list selection and dialog components. */
-.reference-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.reference-toolbar .reference-filter{flex:0 1 260px;margin:8px 0;min-width:0;max-width:100%}
-.reference-filter select{min-height:44px}
-.reference-management-head{justify-content:flex-end;flex-wrap:wrap;margin:8px 0 8px auto}
-.reference-management-head .btn{padding:8px}
 
 /* Verified Sonnet follow-up: scoped targets and balanced wealth presets. */
 #dashboardPage .link-button,#dashboardPage #onboarding .btn,#positionsPage .filter-list .filter,
@@ -1253,18 +1239,6 @@
 @media(max-width:360px){
  #historyPage .history-calendar-weekdays,#historyPage .history-calendar-grid{gap:0}
 }
-#referenceSelectionTools:empty,#referenceSelectionStatus:empty{display:none}
-#referenceSelectionTools>.settings-actions{gap:9px;margin:12px 0}
-#referenceSelectionTools .btn{min-width:44px;min-height:44px;white-space:normal}
-.reference-row .reference-copy{flex:1;min-width:0;overflow-wrap:anywhere}
-.reference-row>.selection-check{padding:0;gap:6px;min-width:44px;justify-content:center}
-.reference-row .snapshot-row-actions .row-btn{min-width:44px;min-height:44px}
-.history-row.reference-row{flex-wrap:nowrap}
-.history-row.reference-row>.reference-copy{flex:1 1 0;min-width:0}
-.history-row.reference-row>.holding-r{flex:0 0 auto;width:auto;justify-content:flex-end;flex-direction:column;align-items:flex-end;gap:6px}
-.reference-row .history-sub{overflow-wrap:anywhere}
-.reference-row .reference-protection{display:block;font-size:11px;color:#526c59;margin-top:4px;line-height:1.5}
-@media(max-width:700px){#referenceSelectionTools>.settings-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.reference-management-head{margin-left:auto}}
 /* Reference rollback preview: fit narrow dialogs and retain actual touch sizes. */
 #referenceRemovalBackup{min-height:45px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #referenceRemovalPreview{min-width:0;overflow-wrap:anywhere}
@@ -1572,12 +1546,12 @@
 #historyPage .history-panel>#historyCoverage>summary{padding-inline:0;color:var(--muted)}
 #historyPage .history-panel>#historyCoverage .history-disclosure-title{font-size:var(--type-meta)}
 #historyPage .history-insights>details+details{border-top:1px solid var(--line)}
-#historyPage #historyCoverage>summary,#historyPage #performanceDetails>summary,#historyPage #snapshotManager>summary,#historyPage #portfolioProjection>summary{min-height:48px;padding:6px 2px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;row-gap:2px;cursor:pointer}
+#historyPage #historyCoverage>summary,#historyPage #performanceDetails>summary,#historyPage #portfolioProjection>summary{min-height:48px;padding:6px 2px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;row-gap:2px;cursor:pointer}
 #historyPage #historyCoverage>summary{display:grid}
 #historyPage #performanceDetails>summary>small{grid-column:1;grid-row:2;padding-left:25px;font-size:11px;line-height:1.45;color:#4e6955;overflow-wrap:anywhere}
-#historyPage #historyCoverage>summary::after,#historyPage #performanceDetails>summary::after,#historyPage #snapshotManager>summary::after{grid-column:2;grid-row:1 / span 2;align-self:center;justify-self:center;margin:0 4px 3px}
-#historyPage #historyCoverage[open]>summary::after,#historyPage #performanceDetails[open]>summary::after,#historyPage #snapshotManager[open]>summary::after{margin:3px 4px 0}
-#historyPage #historyCoverage>summary,#historyPage #performanceDetails>summary,#historyPage #snapshotManager>summary{border-radius:10px}
+#historyPage #historyCoverage>summary::after,#historyPage #performanceDetails>summary::after{grid-column:2;grid-row:1 / span 2;align-self:center;justify-self:center;margin:0 4px 3px}
+#historyPage #historyCoverage[open]>summary::after,#historyPage #performanceDetails[open]>summary::after{margin:3px 4px 0}
+#historyPage #historyCoverage>summary,#historyPage #performanceDetails>summary{border-radius:10px}
 #historyPage .history-disclosure-title,#historyPage .projection-method>summary{margin:0;letter-spacing:normal;font-size:var(--type-label);font-weight:600;line-height:1.35;overflow-wrap:anywhere}
 #historyPage #historyCoverageBody,#historyPage #performanceDetails>.performance-details-body{padding:2px 2px 14px 27px;border-top:0;min-width:0;overflow-wrap:anywhere}
 #historyPage #historyCoverageBody p,#historyPage #performanceInfo p{margin:0 0 8px;line-height:1.6;max-width:72ch}
@@ -1591,25 +1565,9 @@
 #historyPage .history-capital-comparison .small-help{padding-left:30px}
 #historyPage #performanceInfo{margin:0 0 10px}
 #historyPage #startPerformance{min-height:44px;max-width:100%;white-space:normal;text-align:center}
-#historyPage #snapshotManager .reference-toolbar{display:flex;align-items:flex-end;justify-content:space-between;gap:10px 12px;flex-wrap:wrap;padding:4px 2px 0 27px}
-#historyPage #snapshotManager .reference-toolbar .reference-filter{flex:0 1 260px;margin:0;min-width:0}
-#historyPage #snapshotManager .reference-filter select{width:100%;min-height:44px}
-#historyPage #snapshotManager .reference-management-head{display:flex;gap:8px;margin:0 0 0 auto;flex-wrap:wrap;justify-content:flex-end}
-#historyPage #snapshotManager .reference-management-head .btn{min-height:44px;min-width:44px;padding:8px 14px;white-space:normal}
-#historyPage #referenceSelectionTools,#historyPage #referenceSelectionStatus,#historyPage #snapshotList{padding-left:27px;padding-right:2px;min-width:0}
 #historyPage #referenceSelectionStatus{margin:6px 0 4px}
-#historyPage #referenceSelectionTools>.settings-actions{margin:10px 0 4px}
-#historyPage #snapshotList .reference-row{gap:10px;padding:12px 0;align-items:center}
-#historyPage #snapshotList .reference-row .history-title{font-weight:750;line-height:1.35}
-#historyPage #snapshotList .reference-row .history-sub,#historyPage #snapshotList .reference-row .reference-protection{overflow-wrap:anywhere;line-height:1.5}
-#historyPage #snapshotList .reference-row .history-amount{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
-#historyPage #snapshotList .reference-row>.selection-check{flex:0 0 44px;min-height:44px;margin:0}
-#historyPage #snapshotList .reference-row>.selection-check input{width:22px;height:22px;accent-color:var(--selection)}
 @media(max-width:700px){
- #historyPage #snapshotManager .reference-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
- #historyPage #snapshotManager .reference-toolbar .reference-filter{flex:none;width:100%}
- #historyPage #snapshotManager .reference-management-head{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;width:100%}
- #historyPage #historyCoverageBody,#historyPage #performanceDetails>.performance-details-body,#historyPage #snapshotManager .reference-toolbar,#historyPage #referenceSelectionTools,#historyPage #referenceSelectionStatus,#historyPage #snapshotList{padding-left:4px}
+ #historyPage #historyCoverageBody,#historyPage #performanceDetails>.performance-details-body{padding-left:4px}
  #historyPage .history-capital-comparison .small-help{padding-left:30px}
  #historyPage #performanceDetails>summary>small{padding-left:25px}
 }
@@ -1930,7 +1888,7 @@
 }
 #positionList .position-entry:has(.selection-mark)>.holding-row{grid-row:1}
 #positionList .position-entry .holding-l>.selection-mark{width:44px;height:44px}
-#positionList,#bookingList,#snapshotList{-webkit-touch-callout:none}
+#positionList,#bookingList{-webkit-touch-callout:none}
 #bookingList .booking-row-tools>.selection-check{padding:0;min-width:44px;justify-content:center}
 #bookingList .selection-check input{appearance:none;display:grid;place-content:center;width:44px;height:44px;margin:0;border:0;border-radius:8px;background:transparent;cursor:pointer}
 #bookingList .selection-check input::before{content:"";box-sizing:border-box;width:20px;height:20px;border:2px solid var(--muted);border-radius:4px}
@@ -1947,7 +1905,7 @@
 /* UI-ALLTAG10 D: tighter, consistent mobile list headers; labels, 44px targets and #257 view labels stay intact. */
 @media(max-width:767px){
  #positionsPage .position-search-tools,#bookingsPage .booking-filter-tools{gap:6px;margin-bottom:10px}
- #positionsPage .position-search-tools .field>span,#bookingsPage .booking-filter-tools .field>span,#historyPage .reference-filter>span{display:block;margin-bottom:3px;font-size:12px;line-height:1.3}
+ #positionsPage .position-search-tools .field>span,#bookingsPage .booking-filter-tools .field>span{display:block;margin-bottom:3px;font-size:12px;line-height:1.3}
  #positionListHead,#bookingListHead{gap:8px;flex-wrap:wrap}
  #positionListHead>h3,#bookingListHead>h2{flex:1 1 auto;min-width:0;margin:0;overflow-wrap:anywhere}
  #positionListHead .btn,#bookingListHead .btn{min-height:44px}
@@ -1986,7 +1944,6 @@
 .detail-action-row[hidden]{display:none}
 /* Long status words and management labels must also fit with enlarged text. */
 #positionList .tag{max-width:100%;white-space:normal;overflow-wrap:anywhere}
-#positionSelectionTools .btn,#bookingManagementTools .btn,#referenceSelectionTools .btn{overflow-wrap:anywhere}
 #historyPage .history-calendar-popover:not([open]) .history-calendar-panel{display:none}
 @media(max-width:720px){
  #historyPage .chart-period.history-chart-period:has(.period-more){flex-wrap:wrap}
@@ -2285,7 +2242,7 @@ dialog::backdrop{background:rgb(21 29 49 / .36)}
 #chartPeriods .history-period-options:is([open],.has-active)>summary{background:var(--tonal);color:var(--on-tonal)}
 #morePage .settings-icon,#settingsGear,#accountsIcon,#securityIcon{background:var(--tonal);color:var(--primary)}
 #morePage details>summary,.page .performance-details>summary,
-.page .snapshot-manager>summary,dialog summary{color:var(--ink)}
+dialog summary{color:var(--ink)}
 #morePage details>summary:hover,.page .provider-accordion>summary:hover{background:var(--surface)}
 #morePage .advanced-apis,#morePage .more-subdetail{border-color:var(--line)}
 #morePage details[open]>summary,#morePage .more-subheading{color:var(--on-tonal)}
@@ -2352,7 +2309,7 @@ dialog::backdrop{background:rgb(21 29 49 / .36)}
 /* Common interactive colours on the compact and full-size controls. */
 .page .field>span,dialog .field>span,.page .chart-zero,.page .body-copy,
 #morePage .provider-settings-group summary small,#morePage .advanced-apis>summary small{color:var(--muted)}
-#morePage .provider-settings-group summary strong,#historyPage .history-insights .snapshot-manager>summary{color:var(--ink)}
+#morePage .provider-settings-group summary strong{color:var(--ink)}
 #morePage .icon-btn,.page .position-row-actions button,.page .header-status-button{color:var(--on-tonal)}
 #positionsPage .action-group .responsive-action,
 #bookingsPage .panel-head-actions .panel-actions.action-group .responsive-action,
@@ -2413,7 +2370,7 @@ dialog::backdrop{background:rgb(21 29 49 / .36)}
 #morePage .settings-summary strong,#morePage .more-subheading {color:var(--ink)}
 #morePage .settings-summary small {color:var(--muted)}
 #morePage .settings-provider-actions .row-btn,#morePage .account-own-actions .row-btn,
-.page .position-row-actions .row-btn,.page .snapshot-row-actions .row-btn,
+.page .position-row-actions .row-btn,
 dialog .icon-close {
  border:0;border-radius:50%;background:transparent;color:var(--muted);box-shadow:none
 }
@@ -2429,7 +2386,7 @@ dialog .icon-close {
 
 @media(max-width:720px) {
  :is(#historyPage,#morePage) :is(button,summary,input,select,textarea,h2[tabindex],#historyDiagram),
- #historyPage :is(#historyCoverage,#performanceDetails,#snapshotManager,#portfolioProjection)>summary {
+ #historyPage :is(#historyCoverage,#performanceDetails,#portfolioProjection)>summary {
   scroll-margin-top:calc(var(--mobile-header-height,56px) + 12px)
  }
 }
@@ -2616,8 +2573,8 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 #positionList .selection-glyph::after {border-radius:50%}
 #positionList .selection-glyph svg {stroke:currentColor}
-:is(#positionsPage,#snapshotManager) .selection-master {border-color:var(--line);border-radius:24px;color:var(--on-tonal)}
-:is(#positionsPage,#snapshotManager) .selection-master:has(input:checked,input:indeterminate) {background:var(--tonal);border-color:transparent}
+#positionsPage .selection-master {border-color:var(--line);border-radius:24px;color:var(--on-tonal)}
+#positionsPage .selection-master:has(input:checked,input:indeterminate) {background:var(--tonal);border-color:transparent}
 #positionsPage .selection-danger {color:var(--danger)}
 
 /* Wealth charts share the page gutter with the figures and range controls. */
@@ -2684,10 +2641,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #bookingsPage .booking-filter-tools .field>span{margin:0}
 #bookingList>.booking-onboarding{background:transparent}
 
-#snapshotManager #addSnapshot{background:var(--primary);color:white;border-color:transparent}
-#snapshotManager #manageReferences[aria-pressed="true"]{background:var(--primary);color:white}
-#snapshotManager .btn.outline:not(:disabled,.selection-danger,#addSnapshot){border-color:var(--primary)}
-#snapshotManager .btn.selection-danger:not(:disabled){color:var(--danger);border-color:var(--danger)}
 
 #pageTitle{width:fit-content;max-width:100%;border-radius:4px}
 
@@ -2738,7 +2691,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 :root{--module-line:1px solid var(--line);--module-radius:16px;--module-inset:clamp(10px,2vw,18px)}
 #dashboardPage :is(.dashboard-history,.dashboard-allocation,.dashboard-providers),
 #historyOverview,.list-frame,#morePage .settings-grid>.panel:not(.section-container),#morePage [data-view-title].section-current,
-#historyPage :is(#snapshotManager,#performanceDetails,#portfolioProjection).section-current,
+#historyPage :is(#performanceDetails,#portfolioProjection).section-current,
 #bookingsPage :is(#bookingIncomeDetails.section-current,#internalTransfers){
  border:var(--module-line);border-radius:var(--module-radius);padding:var(--module-inset);
  background:var(--canvas);box-shadow:none;min-width:0
@@ -3000,14 +2953,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .performance-metrics dt{font-weight:650}
 .performance-metrics dd{margin:2px 0 0;color:var(--ink);font-weight:650;overflow-wrap:anywhere}
 #performanceCashflows{min-height:44px;align-items:center;justify-content:center;text-decoration:none}
-.reference-value-line,.reference-meta-line{display:flex;align-items:center;justify-content:space-between;gap:4px 10px}
-.reference-value-line>*{min-width:0;overflow-wrap:anywhere}
-#historyPage #snapshotList .reference-row .history-amount{white-space:normal}
-.reference-meta-line{justify-content:flex-start;flex-wrap:wrap;margin-block-start:3px}
-.reference-status{border-radius:999px;padding:2px 8px;background:var(--surface);font-size:.75rem;color:var(--muted)}
-.reference-note{display:inline-flex;color:var(--muted)}
-.reference-meta-line .snapshot-row-actions{margin-inline-start:auto}
-.reference-meta-line .link-button{min-height:44px;padding-inline:4px}
 
 .projection-inputs{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .projection-amounts,.projection-rates{display:grid;gap:6px 8px}
@@ -3029,10 +2974,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .income-filters{display:grid;gap:8px}
 .income-filters .field,.income-filters select{width:100%;min-width:0}
 .provider-delete-action{min-height:44px;margin:4px 0 8px}
-.reference-note>summary{list-style:none;display:grid;place-items:center;min-width:44px;min-height:44px;cursor:pointer}
-.reference-note>summary::-webkit-details-marker{display:none}
-.reference-note[open]{display:block;flex:1 1 100%;min-width:0}
-.reference-note p{margin:0 0 4px;overflow-wrap:anywhere}
 
 /* Both journal states share one header and the original booking actions. */
 .booking-short-label{display:none}
@@ -3355,7 +3296,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #mobileContext .position-start-pill .action-icon{display:grid;place-items:center;width:16px;height:16px;color:inherit}
 #mobileContext .position-start-pill .action-svg{width:100%;height:100%;stroke:currentColor}
 #mobileContext .position-start-pill #refreshAll{display:none}
-#headerAddSnapshot{justify-self:end;min-height:44px;border:0;border-radius:999px;padding:4px 12px;background:var(--tonal);color:var(--on-tonal);font-size:.8125rem}
 .entry-header>div:first-child{min-width:0}
 .entry-prompt{overflow-wrap:anywhere}
 :is(#positionList,#historyChart,#providerSettings)>.portfolio-start-card ul{margin-top:14px}
@@ -3454,8 +3394,8 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 #systemHeader{container-type:inline-size;width:100%;min-width:0;color:var(--ink);display:grid;grid-template-rows:minmax(var(--header-title-row),auto) minmax(var(--header-subtitle-row),auto) minmax(var(--header-status-row),auto)}
 .system-heading{justify-content:space-between;gap:clamp(4px,calc(1.8vw - 2px),8px);flex-wrap:nowrap;white-space:nowrap}
-.system-description{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
-.system-account-link:not([hidden]){display:inline-flex;align-items:center;min-height:22px;text-decoration:none}
+.system-description{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px}
+.system-account-link:not([hidden]){display:inline-flex;align-items:center;min-height:44px;min-width:44px;text-decoration:none}
 .system-status-row{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
 .system-status-row>nav{flex:1 1 270px}
 .system-account-link{color:var(--muted);font-size:clamp(.625rem,3.15vw,.8125rem)}
@@ -3471,7 +3411,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  color:var(--on-tonal);font-size:clamp(.65625rem,3.15vw,.8125rem);font-weight:500;white-space:nowrap
 }
 #systemHeader #installButtonMobile svg{width:clamp(12px,3.5vw,15px);height:auto;flex:none}
-#systemHeader #installButtonMobile:not([hidden]){padding-inline:6px;border-radius:8px}
+#systemHeader #installButtonMobile:not([hidden]){appearance:none;box-sizing:border-box;height:44px;padding-inline:6px;border-radius:8px}
 @media(hover:hover){
  #systemHeader :is(#installButtonMobile,#toggleFullscreen):hover{
   background:color-mix(in srgb,var(--on-tonal) 7%,transparent)
