@@ -3669,3 +3669,10 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
   .booking-metrics{grid-template-columns:minmax(0,1fr)}
  }
 }
+
+#annualAttribution{overflow-wrap:anywhere}
+#annualAttribution section{margin-block:14px}
+#annualAttribution h4{margin:0;font-size:var(--text-sm,14px)}
+#annualAttribution .holding-facts dt{color:var(--muted);font-size:12px}
+#annualAttribution .holding-facts dd{color:var(--ink);font-weight:600}
+#annualAttribution details>summary{cursor:pointer;min-height:44px;padding-block:10px}

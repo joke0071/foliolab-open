@@ -16,6 +16,10 @@ const hashes = {
   'live-acceptance-cross': 'f4466f8bf21a16ccf26b57e4168a9f25befccd89d677b5ec551caab86e65dd7f',
 };
 const releaseJobs = ['live-acceptance-chromium', 'live-acceptance-cross'];
+const annualReleaseGates = {
+  'live-acceptance-chromium': '          ANNUAL_BASE="$ACCEPTANCE_BASE" node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-chromium.log\n',
+  'live-acceptance-cross': '          ANNUAL_BASE="$ACCEPTANCE_BASE" ANNUAL_ENGINES=firefox,webkit node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-cross.log\n',
+};
 
 function jobBody(workflow, name) {
   const block = workflow.match(new RegExp('^  ' + name + ':\\n[\\s\\S]*?(?=^  [a-z][a-z-]+:\\n|(?![\\s\\S]))', 'm'));
@@ -124,6 +128,7 @@ function originalContractWithOnlyPinnedCaches(source) {
   '            FIN_E2E_ENGINES=firefox,webkit node tests/browser-fin-e2e.mjs\n',
   '          FIN_E2E_BASE="$ACCEPTANCE_BASE" node tests/browser-fin-e2e.mjs 2>&1 | tee artifacts/gates/production-fin-e2e-chromium.log\n',
   '          FIN_E2E_BASE="$ACCEPTANCE_BASE" FIN_E2E_ENGINES=firefox,webkit node tests/browser-fin-e2e.mjs 2>&1 | tee artifacts/gates/production-fin-e2e-cross.log\n',
+  ...Object.values(annualReleaseGates),
   '          node tests/browser-recovery-backup-limits.mjs\n',
   '            RECOVERY_ENGINES=firefox,webkit node tests/browser-recovery-backup-limits.mjs\n',
   '          RECOVERY_BASE="$ACCEPTANCE_BASE" node tests/browser-recovery-backup-limits.mjs 2>&1 | tee artifacts/gates/production-recovery-chromium.log\n',
@@ -138,6 +143,8 @@ function originalContractWithOnlyPinnedCaches(source) {
  return reduced;
 }
 function validate(s) {
+  for(const [job,line] of Object.entries(annualReleaseGates))
+    assert.ok(jobBody(s,job).includes(line),'The annual portfolio gate is required in '+job);
   const sealed=originalContractWithOnlyPinnedCaches(historicalCrossEngineLayout(s));
   assert.match(s, /types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft\]/);
   for (const name of ['test', 'cross-engine']) assert.ok(s.includes('  '+name+':\n    needs: [plan]\n    if: needs.plan.outputs.full == '+"'true'"+'\n'));

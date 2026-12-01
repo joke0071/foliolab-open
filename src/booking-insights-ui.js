@@ -1,3 +1,5 @@
+import {annualAttribution} from './annual-attribution.js';
+import {bookingTypeLabel} from './transactions.js';
 import {bookedAnnualOverview,incomePeriods} from './booking-insights.js';
 import {escapeHTML as esc,money} from './model.js';
 const labels={dividend:'Dividende',interest:'Zinsen',reward:'Staking-Ertrag',fee:'Gebühr / Handelskosten',tax:'Erfasste Steuer'};
@@ -13,10 +15,70 @@ function incomeTrend(records,monthly){
   return '<li><span>'+esc(label)+'</span><strong>'+esc(amount)+'</strong>'+bar+'</li>';
  }).join('')+'</ul></details>';
 }
+const displayAmount=value=>value===null?'Offen':money(Number(value));
+const displayMetric=metric=>metric.total===null&&metric.known!=='0'
+ ?'Offen · '+displayAmount(metric.known)+' belegt':displayAmount(metric.total);
+function attributionMarkup(model,filters,report,limit){
+ const result=annualAttribution(model,filters,report.allRecords);
+ if(!result)return '<p class="small-help">Für die Portfolioauswertung ein Kalenderjahr und ein Depot auswählen.</p>';
+ const groups=[
+  ['FIFO-Kostenbasis',[
+   ['Anfangskostenbasis',displayMetric(result.opening)],['Zugänge',displayMetric(result.accessions)],
+   ['Verbrauchte FIFO-Basis aus Verkäufen',displayMetric(result.sales)],['Andere Abgänge',displayMetric(result.exits)],
+   ['Restkostenbasis',displayMetric(result.closing)],['Differenz der Kostenbasis',displayAmount(result.basisResidual)],
+  ]],
+  ['Ergebniszuordnung',[
+   ['Realisiertes FIFO-Ergebnis nach Handelskosten',displayMetric(result.realized)],
+   ['Unrealisiert zu Jahresbeginn',displayAmount(result.unrealizedStart)],['Unrealisiert zu Jahresende',displayAmount(result.unrealizedEnd)],
+   ['Veränderung unrealisiert',displayAmount(result.unrealizedChange)],
+   ['Unrealisierter Jahresbeitrag nach Überträgen',displayAmount(result.unrealizedContribution)],
+   ['Gebuchte laufende Erträge',displayMetric(result.income)],['Separat gebuchte Gebühren und Steuern',displayMetric(result.charges)],
+   ['Zugeordnetes Jahresergebnis',displayAmount(result.attributed)],
+  ]],
+  ['Ergebnisüberleitung',[
+   ['Vermögen zu Jahresbeginn',displayMetric(result.openingValue)],['Kapitalflüsse über die Depotgrenze',displayMetric(result.flows)],
+   ['Vermögen zu Jahresende',displayMetric(result.closingValue)],['Jahresergebnis aus Vermögen und Flüssen',displayAmount(result.bridgeResult)],
+   ['Ungeklärte Ergebnisdifferenz',displayAmount(result.residual)],
+  ]],
+ ];
+ const facts=rows=>'<dl class="holding-facts">'+rows.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>';
+ const positions=new Map(model.positions.map(p=>[p.id,p]));
+ const postings=[...result.events,...result.incomeEvidence].sort((a,b)=>a.date.localeCompare(b.date));
+ const bookingsByJournal=new Map();
+ for(const b of model.bookings){
+  const id=b.journalEntryId??b.id,list=bookingsByJournal.get(id)??[];
+  list.push(b.id);bookingsByJournal.set(id,list);
+ }
+ const evidence=postings.slice(0,limit).map(e=>{
+  const label=e.type?bookingTypeLabel({type:e.type}):labels[e.kind];
+  const name=positions.get(e.positionId)?.name??e.positionId;
+  const fields=[['Journal-ID',e.journalId],['Posting-ID',e.postingId],
+   ['Buchungs-ID',(bookingsByJournal.get(e.journalId)??e.bookingIds??[]).join(', ')]];
+  if(e.type&&e.kind!=='revision')fields.push(['FIFO-Basis',displayAmount(e.basis)]);
+  if(e.kind==='sell')fields.push(['Nettoerlös',displayAmount(e.proceeds)]);
+  if(Object.hasOwn(e,'flowEUR'))fields.push(['Kapitalfluss über die Depotgrenze',displayAmount(e.flowEUR)]);
+  if(Object.hasOwn(e,'evidencedEUR'))fields.push(['Gebuchter EUR-Betrag',displayAmount(e.evidencedEUR)]);
+  return '<details class="annual-record"><summary>'+esc([e.date,label,name].filter(Boolean).join(' · '))+'</summary>'+facts(fields.filter(([,v])=>v))+'</details>';
+ }).join('');
+ const scope=(result.settlementNames.length?' · Verrechnung: '+result.settlementNames.join(', '):'')+
+  (result.sharedCash?' · Gemeinschaftlich genutztes Verrechnungsguthaben liegt außerhalb der Depotgrenze.':'');
+ const issues=result.issues.length?'<details><summary>Offene Belege und Differenzen ('+result.issues.length+')</summary><ul>'+result.issues.map(issue=>'<li>'+esc(issue)+'</li>').join('')+'</ul></details>':'';
+ return '<details class="analysis-disclosure" id="annualAttribution"><summary>Portfolioauswertung '+esc(filters.year)+'</summary>'+
+  '<p class="small-help">'+esc(result.start+' bis '+result.end+scope)+'</p>'+
+  groups.map(([title,rows])=>'<section><h4>'+title+'</h4>'+facts(rows)+'</section>').join('')+issues+
+  (evidence?'<details id="annualFifoRecords"><summary>Einzelbelege zur Portfolioauswertung ('+postings.length+')</summary>'+evidence+
+   (postings.length>limit?'<button type="button" class="btn outline" data-action="more-fifo-lines">Weitere Belege anzeigen</button>':'')+'</details>':'')+'</details>';
+}
+
 export function annualOverviewMarkup(model,filters={},limit=100,report=bookedAnnualOverview(model,filters)){
  const year=String(filters.year||''),account=filters.accountId||'';
+ const evidenceYears=[...report.years,...model.journalEntries.map(e=>e.date?.slice(0,4)),
+  ...(model.openingPositions??[]).map(o=>o.asOf?.slice(0,4)),...model.bookings.map(b=>b.date?.slice(0,4))]
+  .filter(y=>/^\d{4}$/.test(y)).sort();
+ const years=new Set(evidenceYears),firstYear=Number(evidenceYears[0]),thisYear=new Date().getFullYear();
+ for(let y=Math.max(firstYear,thisYear-100);y<=thisYear;y++)years.add(String(y));
  const select=(id,title,items,value)=>'<label class="field"><span>'+title+'</span><select id="'+id+'">'+items.map(([id,name])=>'<option value="'+esc(id)+'"'+(id===value?' selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>';
- const filtersHTML='<div class="income-filters">'+select('incomeYear','Jahr',[['','Alle Jahre'],...report.years.map(y=>[y,y])],year)+select('incomeAccount','Konto',[['','Alle Konten'],...model.accounts.map(a=>[a.id,a.name+' · '+(model.providers.find(p=>p.id===a.providerId)?.name||'Anbieter unbekannt')]),['__unknown','Konto nicht zugeordnet']],account)+'</div>'+((year||account)?'<button type="button" class="btn light" data-action="reset-income-filters">Filter zurücksetzen</button>':'');
+ const filtersHTML='<div class="income-filters">'+select('incomeYear','Jahr',[['','Alle Jahre'],...[...years].sort().reverse().map(y=>[y,y])],year)+select('incomeAccount','Konto',[['','Alle Konten'],...model.accounts.map(a=>[a.id,a.name+' · '+(model.providers.find(p=>p.id===a.providerId)?.name||'Anbieter unbekannt')]),['__unknown','Konto nicht zugeordnet']],account)+'</div>'+((year||account)?'<button type="button" class="btn light" data-action="reset-income-filters">Filter zurücksetzen</button>':'');
  const metrics=[['Dividenden',report.totals.dividend],['Zinsen',report.totals.interest],['Gebühren inkl. Handelskosten',report.totals.fee],['Erfasste Steuern',report.totals.tax],['Saldo erfasster Erträge und Abzüge'+(report.unavailable?' (unvollständig)':''),report.netExactEUR]];
  const missingKinds=new Set(report.records.filter(r=>r.amountExactEUR===null).map(r=>r.kind));
  for(const [index,kind] of ['dividend','interest','fee','tax'].entries())metrics[index].push(missingKinds.has(kind));
@@ -26,5 +88,5 @@ export function annualOverviewMarkup(model,filters={},limit=100,report=bookedAnn
   const a=model.accounts.find(a=>a.id===r.accountId),provider=model.providers.find(p=>p.id===a?.providerId),fields=[['Konto',a?a.name+' · '+(provider?.name||'Anbieter unbekannt'):'Konto nicht zugeordnet'],['Gespeicherter EUR-Betrag',r.amountExactEUR??'Unbekannt'],['Herkunft',r.source==='journal'?'Journalposten':r.source==='journal-gap'?'Fehlender Kosten-/Ertragsbeleg':'Buchung ohne Journal'],['Buchungs-ID',r.bookingIds.join(', ')],['Journal-ID',r.journalId],['Posting-ID',r.postingId],['Notiz / Referenz',r.note]];
   return '<details class="annual-record"><summary>'+esc(r.date)+' · '+esc(labels[r.kind])+' · <strong>'+(r.amountExactEUR===null?'Betrag unbekannt':money(Number(r.amountExactEUR)))+'</strong></summary><dl class="holding-facts">'+fields.filter(([,v])=>v).map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl></details>';
  }).join('');
- return filtersHTML+totals+incomeTrend(report.records,Boolean(year))+'<p class="small-help">Die Übersicht ersetzt keine Steuerbescheinigung.</p><details class="advanced-apis" id="incomeRecords"><summary>Einzelposten ('+report.records.length+')</summary>'+(rows||'<p class="small-help">Keine Einzelposten für diese Auswahl.</p>')+(report.records.length>limit?'<button type="button" class="btn outline" data-action="more-income-lines">Weitere Einzelposten anzeigen</button>':'')+'</details>';
+ return filtersHTML+totals+incomeTrend(report.records,Boolean(year))+attributionMarkup(model,{year,accountId:account},report,limit)+'<p class="small-help">Die Übersicht ersetzt keine Steuerbescheinigung.</p><details class="advanced-apis" id="incomeRecords"><summary>Einzelposten ('+report.records.length+')</summary>'+(rows||'<p class="small-help">Keine Einzelposten für diese Auswahl.</p>')+(report.records.length>limit?'<button type="button" class="btn outline" data-action="more-income-lines">Weitere Einzelposten anzeigen</button>':'')+'</details>';
 }

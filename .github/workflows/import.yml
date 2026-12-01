@@ -510,6 +510,7 @@ jobs:
           set -euo pipefail
           echo "LIVE_QA_SHA $RELEASE_SHA"
           node tests/browser-live-acceptance.mjs 2>&1 | tee artifacts/gates/production-core.log
+          ANNUAL_BASE="$ACCEPTANCE_BASE" node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-chromium.log
           LOADING_BASE="$ACCEPTANCE_BASE" node tests/browser-loading-pwa.mjs 2>&1 | tee artifacts/gates/production-loading-chromium.log
           DIALOG_NATIVE_BASE="$ACCEPTANCE_BASE" node tests/browser-dialog-native-navigation.mjs 2>&1 | tee artifacts/gates/production-dialog-native-chromium.log
           RESTORE_TEST_ORIGIN="$ACCEPTANCE_BASE" node tests/browser-restore-deposits.mjs 2>&1 | tee artifacts/gates/production-restore-deposits-chromium.log
@@ -598,6 +599,7 @@ jobs:
           TRANSFER_STATE_ENGINES: firefox,webkit
         run: |
           set -euo pipefail
+          ANNUAL_BASE="$ACCEPTANCE_BASE" ANNUAL_ENGINES=firefox,webkit node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-cross.log
           UH02_BASE="$ACCEPTANCE_BASE" HISTORY_ENGINES=firefox,webkit node tests/browser-unified-bitcoin.mjs 2>&1 | tee artifacts/gates/production-uh02-cross.log
           UH03_BASE="$ACCEPTANCE_BASE" HISTORY_ENGINES=firefox,webkit node tests/browser-kraken-import.mjs 2>&1 | tee artifacts/gates/production-uh03-kraken-cross.log
           UH03_BASE="$ACCEPTANCE_BASE" HISTORY_ENGINES=firefox,webkit node tests/browser-bitpanda-import.mjs 2>&1 | tee artifacts/gates/production-uh03-bitpanda-cross.log
