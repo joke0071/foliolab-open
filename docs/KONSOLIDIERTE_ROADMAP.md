@@ -124,7 +124,7 @@ Die Abnahmekriterien aus [#487](https://github.com/joke0071/foliolab-open/pull/4
 
 ### AP07.1 · Eröffnungen und Kontobewegungen
 
-- [ ] AP07.1 fachlich und technisch abgenommen.
+- [x] AP07.1 fachlich und technisch abgenommen.
 
 **Verifizierte Einstiege auf Main.**
 
@@ -160,7 +160,7 @@ Die Abnahmekriterien aus [#487](https://github.com/joke0071/foliolab-open/pull/4
 
 ### AP07.2 · Teilhistorie, CSV-Überlappung und Quellenabgleich
 
-- [ ] AP07.2 fachlich und technisch abgenommen.
+- [x] AP07.2 fachlich und technisch abgenommen.
 
 **Verifizierte Einstiege auf Main.**
 
@@ -192,7 +192,7 @@ Ein bereits gebuchter identischer Quellenbeleg bleibt ein Duplikat. Ein im Start
 
 ### AP07.3 · Tageswerte, Kapitalvergleich und Rendite
 
-- [ ] AP07.3 fachlich und technisch abgenommen.
+- [x] AP07.3 fachlich und technisch abgenommen.
 
 **Verifizierte Einstiege auf Main.**
 
@@ -221,7 +221,7 @@ Solange nur eine Bewertung vorliegt, ist noch keine Periodenrendite messbar. Die
 
 ### AP07.4 · Altbestände, Backups und dauerhaftes Undo
 
-- [ ] AP07.4 fachlich und technisch abgenommen.
+- [x] AP07.4 fachlich und technisch abgenommen.
 
 **Verifizierte Einstiege auf Main.**
 
@@ -254,7 +254,7 @@ Dieselbe gültige Datei ohne Altlisten / mit drei Einträgen / mit denselben dre
 
 ### AP07.5 · Navigation und alle Stichtags-Einstiege ablösen
 
-- [ ] AP07.5 fachlich und technisch abgenommen.
+- [x] AP07.5 fachlich und technisch abgenommen.
 
 **Verifizierte Einstiege auf Main.**
 
@@ -304,7 +304,7 @@ Maßgeblich ist `model.positions.length` vor allen Filtern. Bei 0 den Header-But
 
 ### AP07.6 · Fachliche und technische Endabnahme
 
-- [ ] AP07.6 fachlich und technisch abgenommen.
+- [x] AP07.6 fachlich und technisch abgenommen.
 
 **Verifizierte Einstiege auf Main.**
 
@@ -336,6 +336,8 @@ Maßgeblich ist `model.positions.length` vor allen Filtern. Bei 0 den Header-But
 **Prüfstand des Audits.** Auf SW440 bestanden die 48 bestehenden Tests für Wizard, Kontoeröffnung, Ledger-Arithmetik, Portfolioprojektion, Rendite, Kapitalvergleich, flatex-Abgleich und Vollbackup. Sie beschreiben den Ausgangszustand. Die obigen Sollfälle sind bei der Umsetzung abzunehmen.
 
 **Freigabe.** Alle sechs Karten zusammen auf dem integrierten Stand prüfen. Gate G umfasst die bestehende Node- und Browserstrecke, die MD3-Matrix, Mehrtab-CAS, Quota, Prozessabbruch und Offline-PWA-Upgrade einschließlich Cache-/Modulliste. Produktstatus und Freigabe erst nach diesen Nachweisen fortschreiben.
+
+**Gemeinsame AP07-Abnahme auf SW443.** Der [Produktstand `d53f6a99`](https://github.com/joke0071/foliolab-open/commit/d53f6a9920eab2155d6d195340e6db9e93575595) und der [Integrationscommit `04c6513b`](https://github.com/joke0071/foliolab-open/commit/04c6513b374462f5c751746c7e8efa6c03f2c194) auf der Basis `0c786061e920f6aff6b37971aa178b978732e228` haben denselben Dateibaum `209023a4ad56fa416769a02dbbf5b169b24c3a6f`. Der [Pflichtlauf](https://github.com/joke0071/foliolab-open/actions/runs/46609938103) bestätigt 1.631 Node-Tests, Chromium, Firefox und WebKit einschließlich Tastatur, Axe, 200 % Zoom, Mehrtab-CAS, Quota, Prozessabbruch und Offline-Update. Die [Wallet-Checks](https://github.com/joke0071/foliolab-open/actions/runs/46609938107) sind grün. Das lokale Release-Paket bestätigt 173 SHA-256-Übereinstimmungen. Vor Freigabe stand `main` auf SW442 und der einzige fremde offene PR #427 auf SW311. Die fachlichen Soll/Ist-Ergebnisse stehen in [PR #500](https://github.com/joke0071/foliolab-open/pull/500). Dort werden Merge und Produktionsabnahme getrennt ausgewiesen.
 
 #### Entscheidung nötig
 
