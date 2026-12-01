@@ -4,17 +4,17 @@ import {blankModel,createProvider,createAccount,createPosition,backup,safeImport
 import {buildAssetWizardDraft} from '../src/asset-wizard-core.js';
 const init=()=>({...blankModel()});
 const base={kind:'etf',name:'Synthetic ETF',symbol:'SYN',isin:'IE0000000001',currency:'EUR',quantity:'1.25',date:'2026-10-21',mode:'opening',currentPrice:'0'};
-test('Opening creates account and holdings without any fictitious transaction or basis',()=>{
+test('Opening creates one in-kind journal event with unknown basis and market value',()=>{
  const initial=init();
  const result=buildAssetWizardDraft(initial,{...base,providerId:'__new__',providerName:'Example Broker',providerType:'broker',accountId:'__new__',accountName:'Depot',accountType:'securities'});
  assert.equal(initial.providers.length,0);
  assert.equal(result.draft.positions[0].quantityExact,'1.25');
  assert.equal(result.draft.positions[0].priceExact,'0');
  assert.equal(result.draft.positions[0].costBasisEUR,null);
- assert.equal(result.draft.bookings.length,0);
- assert.equal(result.draft.journalEntries.length,0);
- assert.equal(result.draft.externalCashFlows.length,0);
- assert.equal(result.draft.snapshots.length,1);
+ assert.equal(result.draft.bookings[0].type,'deliver_in');
+ assert.equal(result.draft.journalEntries.length,1);
+ assert.equal(result.draft.externalCashFlows[0].amountEUR,null);
+ assert.equal(result.draft.snapshots.length,0);
  const restored=safeImport(JSON.parse(backup(result.draft)));
  assert.equal(restored.positions[0].quantityExact,'1.25');
 });
@@ -38,7 +38,9 @@ test('Duplicate account position rejected without modifying source',()=>{
 });
 test('Foreign currency requires explicit rate and no automatic 1:1 assumption',()=>{
  const input={...base,currency:'USD',providerId:'__new__',providerName:'Broker',accountId:'__new__',accountName:'Depot'};
- assert.throws(()=>buildAssetWizardDraft(init(),input),/Zahl/);
+ const unvalued=buildAssetWizardDraft(init(),input);
+ assert.equal(unvalued.draft.positions[0].fxRate,null);
+ assert.equal(unvalued.draft.externalCashFlows[0].amountEUR,null);
  const good=buildAssetWizardDraft(init(),{...input,fxRate:'0.9'});
  assert.equal(good.draft.positions[0].fxRate,0.9);
 });

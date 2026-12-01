@@ -1,7 +1,7 @@
 import {validateNetSettlement,validateFlatexFundingProof,validateFlatexNetSettlements,hasFlatexNetState,netEvidenceExtension,validateNetAugmentationTransition} from './flatex-net-settlement.js';
 import {importSourceKey,nativeBankSourceKey,bookingOwnership,sourceUnmodified,sourceDigest,validateNativeSourceEvidence,removedImportSources} from './import-identity.js';
 import {units,exact} from './decimal.js';
-import {applyJournalCostReplay,executeTransaction,ledgerQuantityAudit} from './transactions.js';
+import {applyJournalCostReplay,executeTransaction,ledgerQuantityAudit,openingOverlap,openingOverlapText} from './transactions.js';
 import {safeImport,backup} from './model.js';
 import {csvHeaderKey,readCSVRecords} from './csv-records.js';
 /** Client-only CSV parser; never uploads the original document to a remote service. */
@@ -44,6 +44,37 @@ export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositi
  const removed=removedImportSources(model);
  const list=[],issues=[],occurrences=new Map(),ignored=new Set(skippedLines.map(Number));let duplicates=0;
  const mapped=parsed.rows.map((data,index)=>({data,index:index+2,date:String(data[mapping.date]||'').trim()})).sort((a,b)=>a.date.localeCompare(b.date)||a.index-b.index);
+ const disputed=new Map();
+ const openings=new Map(model.bookings.filter(booking=>booking.opening).map(booking=>[booking.positionId,booking]));
+ if(openings.size){
+  const groups=new Map();
+  const orderHeader=parsed.headers.find(header=>/^(order ?id|ordernummer)$/i.test(header.trim()));
+  for(const item of mapped){
+   const order=String(item.data[orderHeader]??'').trim();
+   const key=order?JSON.stringify([item.date,order]):item.index;
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(item);
+  }
+  for(const group of groups.values()){
+   const positions=[];
+   let complete=true;
+   for(const {data,index} of group){
+    try{
+     const position=resolvePosition(draft,positionOverrides[index]||data[mapping.position],defaultPositionId,allowedAccountId);
+     positions.push(position.id);
+     const type=typeOf(data[mapping.type]),cashName=String(data[mapping.cashPosition]??'').trim();
+     const cashId=cashName?resolvePosition(draft,cashName,'').id:cashPositionId;
+     if(['buy','sell'].includes(type)){
+      if(cashId)positions.push(cashId);
+      else complete=false;
+     }
+     if(ignored.has(index))complete=false;
+    }catch{complete=false;}
+   }
+   const status=openingOverlap(model,group[0].date,positions,{complete,openings});
+   if(status!=='new')for(const item of group)disputed.set(item.index,status);
+  }
+ }
  for(const item of mapped){
   if(ignored.has(item.index)){list.push({line:item.index,status:'skipped'});continue;}
   try{
@@ -145,6 +176,11 @@ export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositi
     try{return economic(JSON.parse(b.importSource.sourcePayload))===economic(row);}catch{return false;}
    });
    if(legacy||candidate)throw sourceConflict('Mögliche bereits vorhandene Buchung aus einer anderen oder älteren Datei. Bitte ausdrücklich prüfen; keine automatische Übernahme.');
+   const overlap=disputed.get(item.index);
+   if(overlap){
+    list.push({line:item.index,status:overlap,row,message:openingOverlapText[overlap]});
+    continue;
+   }
    if(!costsKnown){
     if(c&&!row.netSettlement)throw Error('Gebühren oder Steuern fehlen. Für eine Geldbuchung bitte belegte Werte (auch 0) in der CSV angeben; sonst ohne Verrechnungskonto nur Stückzahlen übernehmen.');
     if(pos.costBasisExact!=null||pos.costBasisEUR!=null||pos.realizedPnLExact!=null||pos.realizedPnLEUR!=null)

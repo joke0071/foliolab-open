@@ -3,6 +3,7 @@ import {marketSourceOptions,fetchSecurityHistory} from './security-sources.js';
 import {coinPaprikaHistoricalQuote,coinPaprikaMapping} from './crypto-fallbacks.js';
 import {units,exact,preciseValue} from './decimal.js';
 import {valueSign} from './defi.js';
+import {projectHistoricalPosition} from './historical-position-value.js';
 import {signedPositionValueExact} from './fx-state.js';
 
 export const POSITION_PERIODS=Object.freeze([[7,'7 T'],[30,'1 M'],[90,'3 M'],[180,'6 M'],[365,'1 J']]);
@@ -106,9 +107,8 @@ export function currentPositionValues(model){
 export function recordedPositionHistory(model,positionId,days=30,now=Date.now()){
  if(!allowed.has(days))throw Error('Ungültiger Zeitraum.');
  const from=days==='max'?'0000-01-01':isoFromMs(now-(days-1)*864e5);
- return model.snapshots.filter(s=>s.date>=from&&s.date<=isoFromMs(now)&&s.source==='current'&&s.byPosition&&Object.hasOwn(s.byPosition,positionId))
-   .map(s=>({date:s.date,total:Number(s.byPosition[positionId])}))
-   .filter(p=>Number.isFinite(p.total)).sort((a,b)=>a.date.localeCompare(b.date));
+ return projectHistoricalPosition(model,positionId).rows.filter(row=>row.date>=from&&row.date<=isoFromMs(now)&&row.valueEURExact!==null)
+   .map(row=>({date:row.date,total:Number(row.valueEURExact)}));
 }
 export function marketHistoryCapability(p,settings={}){
  if(p.kind==='crypto'){

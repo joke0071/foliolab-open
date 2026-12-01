@@ -8,6 +8,7 @@ import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
 import {BITPANDA_SOURCE,previewBitpandaImport,confirmBitpandaImport} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.js';
+import {openingOverlap,openingOverlapText} from './transactions.js';
 import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,sourceUnmodified,inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
 import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
@@ -367,6 +368,25 @@ export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[
   return booking.importSource&&!sourceUnmodified(model,booking)?{...link,manual:true}:link;
  });
  const identity=planCSVSourceIdentities(observations,prior);
+ const manualOpenings=new Map(model.bookings.filter(booking=>booking.opening).map(booking=>[booking.positionId,booking]));
+ const economicGroups=new Map();
+ if(manualOpenings.size){
+  const observationsByLine=new Map(observations.map(row=>[JSON.stringify([row.fileIndex,row.line]),row]));
+  for(const row of identity.rows){
+   const observation=observationsByLine.get(JSON.stringify([row.fileIndex,row.line]));
+   const key=row.group??JSON.stringify([row.fileIndex,row.line]);
+   if(!economicGroups.has(key))economicGroups.set(key,[]);
+   economicGroups.get(key).push({row,observation});
+  }
+  for(const group of economicGroups.values()){
+   const complete=group.every(({row,observation})=>observation&&row.positionId&&
+    (group.length>1||!['buy','sell'].includes(observation.economic[3]?.[0])));
+   const status=openingOverlap(model,group[0].observation?.day,group.map(({row})=>row.positionId),{complete,openings:manualOpenings});
+   if(status!=='new')for(const {row} of group)if(row.status==='new')row.status=status;
+  }
+  const eligibleKeys=new Set(identity.rows.filter(row=>row.status==='new').map(row=>row.key));
+  identity.links=identity.links.filter(link=>eligibleKeys.has(link.key));
+ }
  const eligiblePositions=new Set(identity.links.map(link=>link.positionId));
  const eligibleAccounts=new Set(identity.links.map(link=>link.accountId));
  const eligibleProviders=new Set(draft.accounts.filter(a=>eligibleAccounts.has(a.id)).map(a=>a.providerId));
@@ -726,7 +746,8 @@ function automaticGeneric(model, files) {
  if(currencyHeader&&preview.rows.some(item=>item.row&&
   preview.simulated.positions.find(p=>p.id===item.row.positionId)?.currency!==upper(parsed.rows[item.line-2][currencyHeader])))
   throw Error('Betragswährung und Währung der Zielposition stimmen nicht überein.');
- return {draft:preview.ready?preview.simulated:model,duplicates:preview.duplicates};
+ return {draft:preview.ready?preview.simulated:model,duplicates:preview.duplicates,
+  excluded:preview.rows.map(row=>openingOverlapText[row.status]).filter(Boolean)};
 }
 
 function automaticKraken(model,files){

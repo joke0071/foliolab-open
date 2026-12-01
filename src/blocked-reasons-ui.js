@@ -1,12 +1,12 @@
 /** Presentation only. Never use these groups to decide whether an action is safe. */
 const categories=[
- [/Startstichtag|Renditeerfassung/,'geschützte Startstichtage'],
+ [/Startdatum|Renditeerfassung/,'geschützte Startdatume'],
  [/Originalquelle|Aufschlüsselung|Wiederimport sind/,'geschützte Originalwerte'],
  [/Importierte oder unbekannte Herkunft|Herkunft geschützt/,'Einträge mit Herkunftsschutz'],
  [/Wallet|Blockchain/,'Einträge mit Walletbezug'],
  [/Verknüpfter Vorgang|Gegenbuchung|Transfer|DeFi|Wirtschaftlich.*Position/,'verknüpfte Einträge'],
  [/Journal|Referenz|Revision|Identität|Nachweis|Zuordnung/,'Einträge mit Abhängigkeiten'],
- [/Kontrollpunkt|Stichtag/,'Einträge mit Stichtagsbezug'],
+ [/Kontrollpunkt|Bewertungstag/,'Einträge mit Bezug zur Bewertung'],
  [/Gebühren|Steuer|Gegenkonto/,'Einträge mit Kostenverknüpfung'],
  [/Mengen|EUR-Beträge|Geldbestand/,'Einträge mit Bestandsfragen'],
  [/Status|Kapitalfluss/,'Einträge mit Geldflussfragen'],

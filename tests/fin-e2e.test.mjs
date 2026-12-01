@@ -36,7 +36,7 @@ test('FIN-E2E01 oracle v1: import/correction/transfer/delete/undo/reimport/archi
  assert.equal(previewBookingChange(m,{ids:['buy'],action:'remove',reason:'Protected coupled trade'}).ready,false);
  assert.throws(()=>prepareBookingUndo(m,receipt),'later history blocks stale undo');
  assert.equal(JSON.stringify(m),before);
- assert.deepEqual(performanceIssues(m,'2025-12-31','2026-01-07'),[]);
+ assert.match(performanceIssues(m,'2025-12-31','2026-01-07').join(' '),/Bewertung offen.*noch nicht abgeschlossen/);
  const plain=JSON.stringify(createCompleteBackup(JSON.parse(backup(m))));
  const encoded=await encryptBackup(plain,password);
  await assert.rejects(()=>decryptBackup(JSON.parse(encoded),'Wrong synthetic password'));

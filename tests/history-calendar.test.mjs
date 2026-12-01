@@ -8,7 +8,7 @@ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const app=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
 const css=readFileSync(new URL('../styles.css',import.meta.url),'utf8');
 
-test('history has compact periods, popup calendar and closed snapshot manager',()=>{
+test('history has compact periods, popup calendar and no aggregate snapshot controls',()=>{
  assert.match(html,/id="chartPeriods"/);
  const generated=renderChartPeriodButtons('wealth','data-range','all');
  for(const range of ['month','quarter','year','all']) assert.match(generated,new RegExp('data-range="'+range+'"'));
@@ -16,8 +16,7 @@ test('history has compact periods, popup calendar and closed snapshot manager',(
  assert.match(html,/id="historyCalendarDisclosure"/);
  assert.match(app,/data-open-history-calendar/);
  assert.match(html,/id="historyCalendarGrid"/);
- assert.match(html,/id="addSnapshot" aria-label="Stichtag hinzufügen"/);
- assert.match(html,/<details class="snapshot-manager" id="snapshotManager" data-view-title="Stichtage"><summary><span class="history-disclosure-title">[\s\S]*?Stichtage<\/span><\/summary>/);
+ assert.doesNotMatch(html,/id="(?:addSnapshot|headerAddSnapshot|snapshotManager)"/);
  assert.doesNotMatch(html,/<details class="snapshot-manager" id="snapshotManager" open/);
  assert.doesNotMatch(html,/Entwicklung nach Stichtagen/);
  assert.match(html,/class="panel history-panel" role="region" aria-label="Vermögensstände im Zeitverlauf"/);
@@ -25,20 +24,20 @@ test('history has compact periods, popup calendar and closed snapshot manager',(
  assert.match(css,/@media\(max-width:380px\)/);
 });
 
-test('calendar marks snapshot dates and highlights selected two-day interval',()=>{
+test('calendar marks fully valued dates and highlights selected two-day interval',()=>{
  const a=app.indexOf('let calendarMonth=null,calendarSelection=[];');
  const b=app.indexOf('function renderHistory(){',a);
  assert.ok(a>=0&&b>a,'calendar helper block present');
  const nodes=Object.fromEntries(['historyCalendarGrid','historyCalendarMonth','historyCalendarHint'].map(k=>[k,{textContent:'',innerHTML:''}]));
  const sandbox={
   $:id=>nodes[id],
-  model:{snapshots:[{date:'2026-10-18'},{date:'2026-10-23'}]},
+  wealthView:()=>({projection:{days:[{date:'2026-10-18',totalEURExact:'120'},{date:'2026-10-22',totalEURExact:null},{date:'2026-10-23',totalEURExact:'130'}]}}),
   Date
  };
- runInNewContext(app.slice(a,b)+'\ncalendarMonth="2026-10";calendarSelection=["2026-10-18","2026-10-23"];renderSnapshotCalendar();',sandbox);
- assert.match(nodes.historyCalendarGrid.innerHTML,/data-calendar-day="2026-10-18" class="history-calendar-day has-snapshot selected"/);
+ runInNewContext(app.slice(a,b)+'\ncalendarMonth="2026-10";calendarSelection=["2026-10-18","2026-10-23"];renderHistoryCalendar();',sandbox);
+ assert.match(nodes.historyCalendarGrid.innerHTML,/data-calendar-day="2026-10-18" class="history-calendar-day has-valuation selected"/);
  assert.match(nodes.historyCalendarGrid.innerHTML,/data-calendar-day="2026-10-22" class="history-calendar-day selected"/);
- assert.match(nodes.historyCalendarGrid.innerHTML,/data-calendar-day="2026-10-23" class="history-calendar-day has-snapshot selected"/);
+ assert.match(nodes.historyCalendarGrid.innerHTML,/data-calendar-day="2026-10-23" class="history-calendar-day has-valuation selected"/);
  assert.match(nodes.historyCalendarMonth.textContent,/Oktober 2026/i);
  assert.match(nodes.historyCalendarHint.textContent,/2026-10-18 – 2026-10-23/);
 });

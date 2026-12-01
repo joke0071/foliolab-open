@@ -8,7 +8,6 @@ const destinations=[
  ['Diagramm','historyDiagram',''],
  ['Datenabdeckung','historyCoverage',' > summary'],
  ['Rendite','performanceDetails',' > summary'],
- ['Stichtage','snapshotManager',' > summary'],
  ['Szenarien','portfolioProjection',' > summary'],
 ];
 
@@ -46,7 +45,7 @@ for(const engine of (process.env.UI_ENGINES||'chromium').split(',')){
   await ready();
   await controlledStorageFixture(page,ready,read);
   const empty=await read();
-  assert.equal(await page.locator('#sectionNav a').count(),4);
+  assert.equal(await page.locator('#sectionNav a').count(),0);
   assert.equal(await page.locator('#historyCoverage').isVisible(),false);
   assert.equal(await page.locator('#historyCoverage').evaluate(node=>node.open),false);
   assert.deepEqual(await read(),empty,'Empty portfolio record must stay untouched');
@@ -73,7 +72,7 @@ for(const engine of (process.env.UI_ENGINES||'chromium').split(',')){
   await page.goto(new URL('?page=history#portfolioProjection',base).href);
   await page.reload();
   await ready();
-  await reached(destinations[4]);
+  await reached(destinations.at(-1));
   await page.locator('#portfolioProjection [name=start]').fill('1234');
   await page.locator('.skip-to-content').focus();
   await page.keyboard.press('Enter');
@@ -94,16 +93,16 @@ for(const engine of (process.env.UI_ENGINES||'chromium').split(',')){
   await page.locator('#mobileNav [data-page=positions]').click();
   assert.equal(await page.locator('#positionsPage').isVisible(),true);
   await page.goBack();
-  await reached(destinations[4]);
+  await reached(destinations.at(-1));
   await page.goBack();
   await projectionSummary.waitFor({state:'visible'});
   await page.goForward();
-  await reached(destinations[4]);
+  await reached(destinations.at(-1));
   await page.goForward();
   await page.waitForFunction(()=>document.getElementById('positionsPage').classList.contains('active'));
   assert.deepEqual(await read(),populated,'Navigation must not persist portfolio changes');
   await page.locator('#mobileNav [data-page=more]').click();
-  assert.equal(await page.locator('#sectionNav a').count(),3);
+  assert.equal(await page.locator('#sectionNav a').count(),4);
   await page.evaluate(()=>{location.hash='moreSources';});
   await page.waitForFunction(()=>document.activeElement?.dataset.section==='moreSources');
   await page.locator('#marketSettings > summary').click();

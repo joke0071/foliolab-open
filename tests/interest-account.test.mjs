@@ -35,7 +35,7 @@ test('metadata editing preserves AT02-A, holdings, journal, cashflows, returns i
  assert.equal(forecast(m).grossExact,'175.00');
 });
 test('no backdated current balance, invalid basis, mismatched currency or fixed-deposit forecast',()=>{
- const m=fixture();assert.throws(()=>forecast(m,'one',{asOf:'2020-01-01'}),/Berechnungsstichtag/);
+ const m=fixture();assert.throws(()=>forecast(m,'one',{asOf:'2020-01-01'}),/Berechnungstag/);
  assert.throws(()=>forecast(m,'one',{startDate:interestDateAfter(today,-1)}),/Start/);
  m.accounts[0].cashTerms={fixedTerm:true};assert.throws(()=>forecast(m),/Festgeld/);delete m.accounts[0].cashTerms;
  m.positions[0].currency='USD';assert.throws(()=>forecast(m),/Kapitalbasis/);m.positions[0].currency='EUR';

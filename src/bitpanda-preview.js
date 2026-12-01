@@ -55,5 +55,5 @@ export function parseBitpandaCSV(input,bound){
  for(const list of ids.values())if(list.length>1){const same=new Set(list.map(r=>JSON.stringify(r.values))).size===1;for(const row of list)row.issues.push(same?'Identische ID-Wiederholung; alle Zeilen bleiben erhalten.':'Widersprüchliche ID-Zeilen; keine automatische Auflösung.');}
  return Object.freeze({kind:'bitpanda-document-preview',version:1,dialect:'bitpanda-18-v2',writeEnabled:false,ready:false,preambleRecords:header,
   rows:Object.freeze(rows.map(r=>Object.freeze({...r,issues:Object.freeze(r.issues)}))),
-  reason:'Nur lokale Formatprüfung. Keine Buchungen, Bestände, Cashflows, Einstandswerte oder Steuerwerte werden übernommen. Unabhängige Stichtage und vollständige Historie bleiben gesondert zu belegen.'});
+  reason:'Nur lokale Formatprüfung. Keine Buchungen, Bestände, Cashflows, Einstandswerte oder Steuerwerte werden übernommen. Unabhängige Bewertungen und vollständige Historie bleiben gesondert zu belegen.'});
 }

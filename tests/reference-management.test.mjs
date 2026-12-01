@@ -16,8 +16,8 @@ function fixture(){
  const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'p',name:'Synthetic references'}));m.accounts.push(createAccount({id:'a',providerId:'p',name:'Synthetic cash account',type:'checking'},m));m.positions.push(createPosition({id:'cash',providerId:'p',accountId:'a',name:'Synthetic cash',kind:'cash',quantity:100,price:1},m));captureOpenings(m);m.openingPositions[0].asOf='2023-01-01';snapshot(m,'2023-01-01','Synthetic start',{manualTotalEUR:'100'});snapshot(m,'2024-01-01','Synthetic end',{manualTotalEUR:'110'});m.performanceFlowTrackingSince='2023-01-01';return safeImport(m);
 }
 const financial=m=>JSON.parse(raw({positions:m.positions,bookings:m.bookings,journal:m.journalEntries,openings:m.openingPositions,flows:m.externalCashFlows,shots:m.snapshots,tracking:m.performanceFlowTrackingSince,prices:m.priceHistories,views:['auto','observed','partial'].map(basis=>historicalWealthView(m,{basis})),twr:portfolioTwr(m,'2023-01-01','2024-01-01'),xirr:portfolioXirr(m,'2023-01-01','2024-01-01'),issues:performanceIssues(m,'2023-01-01','2024-01-01'),capital:capitalReferenceSeries(m,m.snapshots)}));
-test('reference archive is visibility only, including actual non-null TWR/XIRR and every original byte',()=>{
- const m=fixture(),before=raw(m),metrics=financial(m);assert.equal(metrics.twr,0.10000000000000009);assert.ok(Math.abs(metrics.xirr-0.1)<0.001);const id=m.snapshots[0].id;
+test('reference archive is visibility only, including every original byte and the unvalued history',()=>{
+ const m=fixture(),before=raw(m),metrics=financial(m);assert.equal(metrics.twr,null);assert.equal(metrics.xirr,null);const id=m.snapshots[0].id;
  const a=prepareReferenceArchive(m,{ids:[id],archived:true},consent(m));assert.equal(raw(m),before);assert.equal(a.version,4);assert.deepEqual(a.bookingPresentation,{version:2,archivedIds:[],referenceArchivedIds:[id]});assert.deepEqual(financial(a),metrics);assert.equal(referenceRows(a).length,1);assert.equal(referenceRows(a,'archived')[0].id,id);assert.equal(referenceRows(a,'all').length,2);
  const restored=prepareReferenceArchive(a,{ids:[id],archived:false},consent(a));assert.equal(restored.version,3);assert.equal(restored.bookingPresentation,undefined);assert.deepEqual(financial(restored),metrics);assert.equal(raw(restored),before);
 });
@@ -79,26 +79,26 @@ test('automatic, legacy, unknown and contradictory manual sources block correcti
  for(const kind of ['current','legacy','unknown','contradictory']){const m=fixture(),s=m.snapshots[1];if(kind==='contradictory')s.byAccount={a:110};else{s.source=kind;s.valuationStatus=kind==='legacy'?'legacy-unverified':'observed';}const before=raw(m);assert.ok(referencePermissions(m,s.id).editReason);assert.throws(()=>prepareReferenceEdit(m,s.id,{totalEUR:'111',note:'Changed'},consent(m)),/Herkunft/);assert.equal(raw(m),before);}
 });
 test('performance start and duplicate dates stay guarded; note edits retain all financial values',()=>{
- const m=fixture(),id=m.snapshots[0].id;assert.equal(referencePermissions(m,id).startProtected,true);assert.throws(()=>prepareReferenceEdit(m,id,{totalEUR:'99'},consent(m)),/Startstichtag/);assert.throws(()=>prepareReferenceEdit(m,m.snapshots[1].id,{date:m.snapshots[0].date},consent(m)),/existiert/);
+ const m=fixture(),id=m.snapshots[0].id;assert.equal(referencePermissions(m,id).startProtected,true);assert.throws(()=>prepareReferenceEdit(m,id,{totalEUR:'99'},consent(m)),/Startdatum/);assert.throws(()=>prepareReferenceEdit(m,m.snapshots[1].id,{date:m.snapshots[0].date},consent(m)),/existiert/);
  const edited=prepareReferenceEdit(m,id,{note:'Synthetic start annotation'},consent(m));assert.equal(edited.performanceFlowTrackingSince,m.performanceFlowTrackingSince);assert.equal(edited.snapshots[0].totalEURExact,'100');assert.deepEqual(edited.snapshots[0].revisions[0],{recordedAt:m.snapshots[0].recordedAt,date:'2023-01-01',note:m.snapshots[0].note,totalEURExact:'100',valuationStatus:'manual',source:'manual'});
 });
 test('adding never overwrites an existing or archived original and never resets performance tracking',()=>{
- const m=fixture(),s=m.snapshots[0],a=prepareReferenceArchive(m,{ids:[s.id],archived:true},consent(m));assert.throws(()=>prepareReferenceAdd(a,{date:s.date,manualTotalEUR:'1'},consent(a)),/Originalwert/);assert.throws(()=>prepareReferenceAdd(a,{manualTotalEUR:'1'},consent(a)),/ausdrücklich/);assert.throws(()=>prepareReferenceAdd(a,{date:'2023-06-01'},consent(a)),/historische Stichtage/);
+ const m=fixture(),s=m.snapshots[0],a=prepareReferenceArchive(m,{ids:[s.id],archived:true},consent(m));assert.throws(()=>prepareReferenceAdd(a,{date:s.date,manualTotalEUR:'1'},consent(a)),/Originalwert/);assert.throws(()=>prepareReferenceAdd(a,{manualTotalEUR:'1'},consent(a)),/ausdrücklich/);assert.throws(()=>prepareReferenceAdd(a,{date:'2023-06-01'},consent(a)),/historische Bewertungen/);
  const added=prepareReferenceAdd(a,{date:'2023-06-01',manualTotalEUR:'104',note:'Synthetic additional observation'},consent(a));assert.equal(added.snapshots.length,3);assert.deepEqual(added.snapshots.find(x=>x.id===s.id),s);assert.deepEqual(added.bookingPresentation,a.bookingPresentation);assert.equal(added.performanceFlowTrackingSince,a.performanceFlowTrackingSince);
 });
 test('manual endpoint removal preserves finance and start but reports lost boundary returns as unknown',()=>{
  const m=fixture(),id=m.snapshots[1].id,before=raw(m),preview=previewReferenceRemoval(m,[id]);
- assert.equal(referencePermissions(m,id).deleteReason,'');assert.equal(preview.before.twr,0.10000000000000009);assert.equal(preview.after.twr,null);assert.equal(preview.after.xirr,null);assert.ok(preview.after.issues.includes('Start- oder Endbewertung fehlt'));
+ assert.equal(referencePermissions(m,id).deleteReason,'');assert.equal(preview.before.twr,null);assert.equal(preview.after.twr,null);assert.equal(preview.after.xirr,null);assert.ok(preview.after.issues.includes('Start- oder Endbewertung fehlt'));
  const after=prepareReferenceRemoval(m,[id],consent(m));assert.equal(raw(m),before);assert.equal(after.snapshots.length,1);assert.deepEqual(after.snapshots,[m.snapshots[0]]);
  const omit=x=>{const v=clone(x);delete v.snapshots;return v;};assert.deepEqual(omit(after),omit(m));assert.equal(after.performanceFlowTrackingSince,m.performanceFlowTrackingSince);
 });
 test('manual intermediate removal uses existing projections without inventing a replacement observation',()=>{
  const m=fixture();snapshot(m,'2023-06-01','Synthetic independent control',{manualTotalEUR:'104'});const s=m.snapshots[1],before=raw(m),p=previewReferenceRemoval(m,[s.id]),after=prepareReferenceRemoval(m,[s.id],consent(m));
- assert.equal(p.before.views.find(v=>v.basis==='observed').dates.length,3);assert.deepEqual(p.after.views.find(v=>v.basis==='observed').dates,['2023-01-01','2024-01-01']);assert.ok(Math.abs(p.after.twr-0.1)<1e-12);assert.ok(Math.abs(p.after.xirr-0.1)<0.001);assert.equal(raw(m),before);assert.deepEqual(after.snapshots,[m.snapshots[0],m.snapshots[2]]);
+ assert.deepEqual(p.before.views,p.after.views);assert.equal(p.after.twr,null);assert.equal(p.after.xirr,null);assert.equal(raw(m),before);assert.deepEqual(after.snapshots,[m.snapshots[0],m.snapshots[2]]);
 });
 test('removal blocks start, original-source dependencies and unknown fields, never partially deletes',()=>{
  const m=fixture(),start=m.snapshots[0].id,id=m.snapshots[1].id;
- assert.ok(referencePermissions(m,start).deleteReason);assert.throws(()=>previewReferenceRemoval(m,[start,id]),/Startstichtag/);
+ assert.ok(referencePermissions(m,start).deleteReason);assert.throws(()=>previewReferenceRemoval(m,[start,id]),/Startdatum/);
  for(const mutate of [s=>s.source='current',s=>s.source='legacy',s=>s.byAccount={a:110},s=>s.quoteTimes=[{source:'synthetic'}],s=>s.extra='unknown',s=>s.revisions=[{source:'current',valuationStatus:'observed'}],s=>s.revisions=[{source:'manual',valuationStatus:'manual',extra:'unknown'}]]){
   const bad=clone(m);mutate(bad.snapshots[1]);const before=raw(bad);assert.throws(()=>previewReferenceRemoval(bad,[id]));assert.throws(()=>prepareReferenceRemoval(bad,[id],consent(bad)));assert.equal(raw(bad),before);
  }

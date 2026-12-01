@@ -1,3 +1,4 @@
+import {isDerivedQuoteText} from './journal-migration.js';
 /** Actual quote provenance must not be confused with a successful refresh attempt. */
 import {positionFX,positionValuation} from './fx-state.js';
 const proven=new Set(['configured-listing','verified-listing','provider-timestamp']);
@@ -15,7 +16,7 @@ export function priceQuality(p,now=Date.now()){
  if(!['etf','stock','fund','crypto'].includes(p?.kind)||p.valuationMode==='excluded'||
     Number(p.quantityExact??p.quantity??0)===0)return {state:'ignored',label:'Nicht relevant'};
  if(displayQuotePrice(p)===null)return {state:'missing',label:'Kein Kurs'};
- if(/stichtag|abgeleit/i.test(String(p.priceStatus||'')))return {state:'derived',label:'Aus Stichtag abgeleitet'};
+ if(isDerivedQuoteText(p.priceStatus))return {state:'derived',label:'Aus Bewertungstag abgeleitet'};
  if(p.priceStatus)return {state:'review',label:'Kurs prüfen'};
  const day=String(p.quoteAsOf||'').slice(0,10);
  const timestamp=/^\d{4}-\d{2}-\d{2}$/.test(day)?Date.parse(day+'T12:00:00Z'):NaN;
@@ -45,7 +46,7 @@ export function quoteQualitySummary(positions,now=Date.now()){
  const total=Object.values(counts).reduce((a,b)=>a+b,0);
  return {counts,total,label:total===0?'Kursqualität: Noch keine bewerteten Wertpapier- oder Kryptopositionen':
   'Kursqualität: '+counts.confirmed+' datiert und bestätigt · '+(total-counts.confirmed)+' nicht verlässlich aktuell'+
-  (counts.stale?' · '+counts.stale+' veraltet':'')+(counts.derived?' · '+counts.derived+' aus Stichtag':'')+
+  (counts.stale?' · '+counts.stale+' veraltet':'')+(counts.derived?' · '+counts.derived+' aus Bewertungstag':'')+
   (counts.missing?' · '+counts.missing+' ohne Kurs':'')};
 }
 

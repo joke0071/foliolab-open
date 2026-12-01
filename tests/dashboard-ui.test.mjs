@@ -75,7 +75,7 @@ test('Dashboard stats show comparable money values and explicitly distinguish we
  m.snapshots.push({date:'2026-10-18',total:280},{date:'2026-10-22',total:300});
  const html=renderSummaryTiles(m,money,valueEUR,escapeHTML,labels);
  for(const heading of ['Wertpapiere','Guthaben','Kryptowährungen','Veränderung'])assert.ok(html.includes(heading));
- assert.match(html,/inkl\. Geldflüsse/);
+ assert.doesNotMatch(html,/inkl\. Geldflüsse/);
  assert.match(html,/Coin-Positionen/);
  assert.equal((html.match(/class="stat"/g)||[]).length,4);
 });

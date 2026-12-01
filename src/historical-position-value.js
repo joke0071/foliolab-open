@@ -30,6 +30,7 @@ export function historicalQuantityRows(model,positionId,dates,replay=historicalJ
  let reason='Datierter Anfangsbestand fehlt – Eröffnung oder Transfers prüfen.';
  let known=Boolean(p&&opening&&replay?.ok);
  if(!replay)reason='Journal widersprüchlich – Buchungen prüfen.';
+ if(series?.undatedOpening){known=false;reason='Datum offen – Eröffnung datieren, um historische Werte zu berechnen.';}
  if(series?.missingBookingJournal){known=false;reason='Journalhistorie unvollständig – Buchungen prüfen.';}
  // An undated non-zero baseline is never back-extrapolated. A zero baseline
  // starts only at the first evidenced journal movement, never before it.
@@ -37,7 +38,7 @@ export function historicalQuantityRows(model,positionId,dates,replay=historicalJ
  const start=opening?.asOf||(opening&&math.units(opening.quantityExact)===0n?days[0]?.date:null);
  if(!validDate(start))known=false;
  let quantityExact=opening?math.exact(math.units(opening.quantityExact)):null,index=0;
- if(opening?.asOf&&days[0]?.date<opening.asOf){known=false;reason='Eröffnungsdatum und Journal widersprechen sich.';}
+ if(opening?.asOf&&days[0]?.date&&days[0].date<opening.asOf){known=false;reason='Eröffnungsdatum und Journal widersprechen sich.';}
  const ordered=[...new Set(dates)].sort();
  return ordered.map(date=>{
   if(!validDate(date))throw Error('Ungültiger Bewertungstag.');
@@ -99,7 +100,7 @@ export function historicalEURValue(quantity,price,fx,wallet=null){
 export function projectHistoricalPosition(model,positionId,{marketHistory=null,fxPoints=null,dates=null,walletDaysCache=new Map(),quantityReplay}={}){
  const p=model.positions.find(p=>p.id===positionId);if(!p)return {rows:[],segments:[],reason:'Positionsidentität fehlt.'};
  const {history,session,valuationCurrency,quotes,fx,fxDates}=historicalPositionMarket(model,p,{marketHistory,fxPoints});
- const calendar=[...new Set(dates??[...quotes.keys(),...(model.journalEntries||[]).filter(e=>e.postings.some(x=>x.positionId===positionId)).map(e=>e.date),...(session?.events||[]).filter(e=>e.timestamp).map(e=>e.timestamp.slice(0,10))])].sort();
+ const calendar=[...new Set(dates??[...quotes.keys(),...(model.journalEntries||[]).filter(e=>e.postings.some(x=>x.positionId===positionId)).map(e=>e.date),...(session?.events||[]).filter(e=>e.timestamp).map(e=>e.timestamp.slice(0,10))].filter(Boolean))].sort();
  const quantities=p.wallet?.enabled?walletQuantities(model,p,calendar,walletDaysCache):historicalQuantityRows(model,positionId,calendar,quantityReplay);
  const rows=quantities.map(row=>{
   const price=p.kind==='cash'?'1':quotes.get(row.date)??null,fxExact=valuationCurrency==='EUR'?'1':fx.get(row.date)??null;

@@ -21,6 +21,7 @@ export function updateScannedWalletPosition(existing,asset,{updatedAt=new Date()
  existing.quantityExact=quantityExact;
  existing.quantity=Number(quantityExact);
  existing.updatedAt=updatedAt;
+ existing.balanceObservedAt=updatedAt;
  if(asset.chain==='btc-hd'&&asset.addressType)existing.wallet.addressType=asset.addressType;
  if(hasFreshPrice){
   existing.price=Number(priceExact);

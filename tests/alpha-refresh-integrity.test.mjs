@@ -55,7 +55,7 @@ test('Actual refresh handler retains model and stored price when Alpha returns n
  }
 });
 test('Actual refresh handler still adopts a valid raw close once',async()=>{
- const r=await refresh('123.45');assert.equal(r.requests,1);assert.equal(r.saves,1);assert.equal(r.snapshots,1);
+ const r=await refresh('123.45');assert.equal(r.requests,1);assert.equal(r.saves,1);assert.equal(r.snapshots,0);
  assert.equal(r.model.positions[0].priceExact,'123.45');assert.equal(r.model.positions[0].quantityExact,'2');
  assert.equal(r.model.positions[0].quoteAsOf,'2026-11-13');assert.equal(r.messages.at(-1).error,undefined);
 });

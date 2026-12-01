@@ -10,23 +10,23 @@ const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value
 
 export function snapshotEditChanges(model,id,{date,totalEUR,note}){
  const current=model.snapshots.find(x=>x.id===id);
- if(!current)throw Error('Stichtag nicht mehr vorhanden.');
+ if(!current)throw Error('Bewertungstag nicht mehr vorhanden.');
  const nextDate=String(date??current.date).trim();
- if(!validDate(nextDate))throw Error('Bitte einen gültigen Stichtag bis heute eingeben.');
- if(model.snapshots.some(x=>x.id!==id&&x.date===nextDate))throw Error('Für dieses Datum existiert bereits ein Stichtag.');
+ if(!validDate(nextDate))throw Error('Bitte einen gültigen Bewertungstag bis heute eingeben.');
+ if(model.snapshots.some(x=>x.id!==id&&x.date===nextDate))throw Error('Für dieses Datum existiert bereits ein Bewertungstag.');
  const totalExact=exact(units(totalEUR==null||String(totalEUR).trim()===''?(current.totalEURExact??current.total):totalEUR));
  const total=Number(totalExact);
  if(!Number.isFinite(total)||Math.abs(total)>1e18)throw Error('Ungültiger historischer Gesamtwert.');
  const newNote=String(note??current.note??'').trim();
- if(newNote.length>180)throw Error('Die Stichtagsnotiz darf maximal 180 Zeichen enthalten.');
+ if(newNote.length>180)throw Error('Die Bewertungsnotiz darf maximal 180 Zeichen enthalten.');
  const correction=nextDate!==current.date||totalExact!==(current.totalEURExact??String(current.total));
  if(correction&&model.performanceFlowTrackingSince===current.date)
-  throw Error('Der Startstichtag der Renditeerfassung darf nur in der Notiz geändert werden. Andernfalls zuerst die Renditeerfassung neu beginnen.');
+  throw Error('Das Startdatum der Renditeerfassung darf nur in der Notiz geändert werden. Andernfalls zuerst die Renditeerfassung neu beginnen.');
  return {current,date:nextDate,total,totalExact,note:newNote,correction};
 }
 export function editSnapshot(model,id,values,{confirmCorrection=false}={}){
  const change=snapshotEditChanges(model,id,values);
- if(change.correction&&!confirmCorrection)throw Error('Änderung von Datum oder Betrag erfordert eine ausdrückliche Bestätigung als manuell korrigierter Stichtag.');
+ if(change.correction&&!confirmCorrection)throw Error('Änderung von Datum oder Betrag erfordert eine ausdrückliche Bestätigung als manuell korrigierter Bewertungstag.');
  const item=change.current;
  const previous={recordedAt:item.recordedAt||null,date:item.date,
   note:item.note||'',totalEURExact:item.totalEURExact??String(item.total),
@@ -49,7 +49,7 @@ export function editSnapshot(model,id,values,{confirmCorrection=false}={}){
 }
 export function deleteSnapshot(model,id){
  const index=model.snapshots.findIndex(x=>x.id===id);
- if(index<0)throw Error('Stichtag nicht mehr vorhanden.');
+ if(index<0)throw Error('Bewertungstag nicht mehr vorhanden.');
  const item=model.snapshots[index];
  model.snapshots.splice(index,1);
  if(model.performanceFlowTrackingSince===item.date)model.performanceFlowTrackingSince=null;

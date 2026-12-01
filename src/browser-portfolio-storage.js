@@ -4,8 +4,8 @@ import {portableSettings} from './complete-backup.js';
  * No background legacy migration. Storage switching retains local credentials.
  * Encrypted complete backups may optionally include user-approved credentials.
  */
-import {blankModel,defaultSettings,load,persist,backup,safeImport,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
-import {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,stageCSVImport,activeBookingUndo,undoPortfolioBooking} from './atomic-storage.js';
+import {blankModel,defaultSettings,load,persist,backup,safeImport,migratePortfolio,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
+import {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,activeBookingUndo,undoPortfolioBooking} from './atomic-storage.js';
 export const MODE_KEY='foliolab-open-storage-mode';
 export const MODE_VALUE='idb-v1';
 export const REVERT_INTENT_KEY='foliolab-open-idb-revert-intent';
@@ -21,7 +21,7 @@ function restored(record){
  if(record.raw===null)return blankModel(); // revisioned deletion tombstone
  if(!record.settings||typeof record.settings!=='object'||Array.isArray(record.settings))
   throw Error('Die gespeicherten IndexedDB-Einstellungen sind unvollständig. Nichts wird überschrieben.');
- const m=safeImport(JSON.parse(record.raw));
+ const m=migratePortfolio(JSON.parse(record.raw)).model;
  const allowed=defaultSettings();
  for(const key of Object.keys(allowed))if(Object.hasOwn(record.settings,key))allowed[key]=record.settings[key];
  m.settings=portableSettings(allowed);
@@ -75,7 +75,8 @@ export class PortfolioStorage {
     }
    }
   }
-  const clean=await retirePortfolioCredentials(this.db,record.revision);
+  const upgraded=await upgradePortfolioHistory(this.db,record.revision);
+  const clean=await retirePortfolioCredentials(this.db,upgraded.revision);
   this.rememberRecord(clean);
   return restored(clean);
  }
@@ -126,7 +127,8 @@ export class PortfolioStorage {
   if(!this.isIndexedDB)return this.withLocalLock(()=>{retireLegacyProviderCredentials(this.storage);const m=load(this.storage);this.legacyRaw=this.storage.getItem(STORE_KEY);return m;});
   const current=await readPortfolioRecord(this.db);
   if(!current)throw Error('Der aktive IndexedDB-Datensatz fehlt.');
-  const clean=await retirePortfolioCredentials(this.db,current.revision);
+  const upgraded=await upgradePortfolioHistory(this.db,current.revision);
+  const clean=await retirePortfolioCredentials(this.db,upgraded.revision);
   this.rememberRecord(clean);
   return restored(clean);
  }
@@ -216,6 +218,11 @@ export class PortfolioStorage {
    this.storage.setItem(MODE_KEY,MODE_VALUE);
    this.db=db;this.rememberRecord(record);this.mode='idb';
   }catch(error){db.close();throw error;}
+ }
+ async historyOriginal(){
+  if(!this.isIndexedDB)return this.storage.getItem(STORE_KEY+'-pre-journal-history');
+  if(!this.db)return null;
+  return (await readUnverifiedRecord(this.db,{historyOriginal:true}))?.raw??null;
  }
  async unverifiedBackup(){
   if(!this.isIndexedDB)throw Error('IndexedDB ist nicht geöffnet.');

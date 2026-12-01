@@ -1,5 +1,7 @@
 import {transferValuationIssue} from './transactions.js';
-import {units,exact,mul,div} from './decimal.js';
+import {units,exact} from './decimal.js';
+import {historicalEURValue,historicalPositionMarket} from './historical-position-value.js';
+import {projectHistoricalPortfolio} from './historical-portfolio-value.js';
 /** Investor cashflow sign convention: deposits are negative, withdrawals positive. */
 export function xirr(flows){
  if(!Array.isArray(flows)||flows.length<2)return null;
@@ -20,6 +22,7 @@ export function xirr(flows){
  let signChanges=0;
  for(let i=1;i<ordered.length;i++)if(Math.sign(ordered[i].amount)!==Math.sign(ordered[i-1].amount))signChanges++;
  if(signChanges!==1)return null;
+ try{if(flows.reduce((sum,flow)=>sum+units(flow.amount),0n)===0n)return 0;}catch{/* Continue with the numeric solver. */}
  const t0=Date.parse(ordered[0].date+'T00:00:00Z');
  const terms=ordered.map(x=>({value:x.amount,years:(Date.parse(x.date+'T00:00:00Z')-t0)/86400000/365.25}));
  const npv=r=>terms.reduce((s,x)=>s+x.value/Math.pow(1+r,x.years),0);
@@ -30,25 +33,48 @@ export function xirr(flows){
  for(let i=0;i<180;i++){const mid=(lo+hi)/2,m=npv(mid);if(!Number.isFinite(m))return null;if(Math.abs(m)<1e-8||hi-lo<1e-10)return mid;if(m*left>0){lo=mid;left=m;}else hi=mid;}
  return (lo+hi)/2;
 }
-/** XIRR requires a verified starting valuation and complete external flow ledger. */
-export function portfolioXirr(model,startDate,endDate){
- if(performanceIssues(model,startDate,endDate).length)return null;
- const snapshots=model.snapshots.filter(x=>x.date>=startDate&&x.date<=endDate).sort((a,b)=>a.date.localeCompare(b.date));
- if(snapshots.length<2||snapshots[0].date!==startDate||snapshots.at(-1).date!==endDate)return null;
- // Never use older, unverifiable or backdated-from-current snapshots for returns.
- if(!['observed','manual'].includes(snapshots[0].valuationStatus)||!['observed','manual'].includes(snapshots.at(-1).valuationStatus))return null;
- if(!Array.isArray(model.externalCashFlows))return null;
- // No performance report when acquisitions have no identified source of funds,
- // or when legacy in-kind deliveries/corrections lack a verified external valuation.
- if((model.journalEntries||[]).some(e=>e.date>startDate&&e.date<=endDate&&['unresolved-clearing','unresolved-net-settlement'].includes(e.status)))return null;
- if((model.bookings||[]).some(b=>b.date>startDate&&b.date<=endDate&&(
-   ['deliver_in','deliver_out','adjust','correction'].includes(b.type)||
-   (['buy','sell'].includes(b.type)&&!b.journalEntryId)
-  )))return null;
- if(model.bookings.some(x=>x.date>startDate&&x.date<=endDate&&['deposit','withdraw'].includes(x.type)&&!x.transferMatch&&!model.externalCashFlows.some(f=>f.id===x.id)))return null;
- const first=snapshots[0],last=snapshots.at(-1);
- const flows=[{date:first.date,amount:-first.total},...model.externalCashFlows.filter(x=>x.date>first.date&&x.date<=last.date).map(x=>({date:x.date,amount:-x.amountEUR})),{date:last.date,amount:last.total}];
- return xirr(flows);
+const valueOf=sample=>sample.totalEURExact??sample.total;
+function periodSamples(model,start,end,samples){
+ if(samples)return samples;
+ try{return projectHistoricalPortfolio(model).days.filter(day=>day.date>=start&&day.date<=end);}
+ catch{return [];}
+}
+export function portfolioExternalFlows(model){
+ const journals=new Map((model.journalEntries??[]).map(entry=>[entry.id,entry]));
+ const prior=new Map((model.externalCashFlows??[]).map(flow=>[flow.id,flow]));
+ const positions=new Map((model.positions??[]).map(position=>[position.id,position]));
+ const result=[];
+ for(const booking of model.bookings??[]){
+  if(booking.transferMatch)continue;
+  const entry=journals.get(booking.journalEntryId);
+  if(entry?.opening){
+   let amount=entry.opening.marketValueEURExact;
+   const position=positions.get(booking.positionId);
+   if(amount===null&&position&&entry.opening.boundary==='end'){
+    try{
+     const market=historicalPositionMarket(model,position);
+     amount=historicalEURValue(entry.postings[0].quantityDeltaExact,market.quotes.get(entry.date)??null,
+      market.valuationCurrency==='EUR'?'1':market.fx.get(entry.date)??null);
+    }catch{/* An invalid or conflicting price leaves the opening unvalued. */}
+   }
+   result.push({id:booking.id,date:entry.date,amountExactEUR:amount});
+  }else if(['deposit','withdraw'].includes(booking.type)||['deliver_in','deliver_out'].includes(booking.type)){
+   const original=prior.get(booking.id),posting=entry?.postings.find(post=>post.role==='external-clearing');
+   const amount=posting&&posting.quantityDeltaExact===null?exact(-units(posting.amountBookEURExact)):
+    original?.amountExactEUR??original?.amountEUR??null;
+   result.push({id:booking.id,date:booking.date,amountExactEUR:amount});
+  }
+ }
+ return result;
+}
+export function portfolioXirr(model,startDate,endDate,samples=null){
+ const shots=periodSamples(model,startDate,endDate,samples);
+ if(performanceIssues(model,startDate,endDate,shots).length)return null;
+ const first=shots[0],last=shots.at(-1);
+ const flows=portfolioExternalFlows(model).filter(x=>x.date>startDate&&x.date<=endDate);
+ return xirr([{date:first.date,amount:exact(-units(valueOf(first)))},
+  ...flows.map(flow=>({date:flow.date,amount:exact(-units(flow.amountExactEUR))})),
+  {date:last.date,amount:valueOf(last)}]);
 }
 /** Exact TWR only when each external cashflow has a pre-/post-flow valuation. */
 export function twr(periods){
@@ -69,41 +95,45 @@ export function modifiedDietz({start,end,netFlowEUR,weightedFlowEUR}){
  return Number.isFinite(result)?result:null;
 }
 
-/** Common proof requirements before attributing changes to investment performance. */
-export function performanceIssues(model,startDate,endDate,summarySamples=null){
+/** Common valuation and cash-flow requirements for personal returns. */
+export function performanceIssues(model,startDate,endDate,samples=null){
  const problems=[];
- const knownAmount=x=>['number','string'].includes(typeof x)&&String(x).trim()!==''&&Number.isFinite(Number(x));
- if(!Array.isArray(model.externalCashFlows)||(model.externalCashFlows||[]).some(f=>f.date>startDate&&f.date<=endDate&&!knownAmount(f.amountEUR)))problems.push('Externe Cashflow-Beträge fehlen');
- const shots=summarySamples??(model.snapshots||[]).filter(s=>s.date>=startDate&&s.date<=endDate).sort((a,b)=>a.date.localeCompare(b.date));
- const transferIssue=transferValuationIssue(model,shots);if(transferIssue)problems.push(transferIssue);
+ const shots=periodSamples(model,startDate,endDate,samples);
+ const known=value=>value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value));
  if(shots.length<2||shots[0].date!==startDate||shots.at(-1).date!==endDate)problems.push('Start- oder Endbewertung fehlt');
- if(shots.some(s=>!knownAmount(summarySamples?(s.totalEURExact??s.total):s.total)))problems.push('Bewertungsbetrag fehlt');
- if(shots.some(s=>!['observed','manual'].includes(s.valuationStatus)&&!(summarySamples&&s.coverage==='reconstructed')))problems.push('Ungeprüfte oder unvollständige Stichtage');
- if((model.journalEntries||[]).some(e=>e.date>startDate&&e.date<=endDate&&['unresolved-clearing','unresolved-net-settlement'].includes(e.status)))problems.push('Kauf oder Verkauf mit ungeklärter Verrechnung oder unbekannter Kostenaufteilung');
- const external=summarySamples?new Map((model.externalCashFlows||[]).map(flow=>[flow.id,flow])):null;
- const unresolved=(model.bookings||[]).find(b=>{
-  if(b.date<=startDate||b.date>endDate)return false;
-  if(['deliver_in','deliver_out'].includes(b.type)){
-   const flow=external?.get(b.id)||external?.get(b.journalEntryId);
-   const value=flow?.amountExactEUR??flow?.amountEUR;
-   return !flow||flow.date!==b.date||!knownAmount(value)||Math.sign(Number(value))!==(b.type==='deliver_in'?1:-1);
-  }
-  return ['adjust','correction'].includes(b.type)||(['buy','sell'].includes(b.type)&&!b.journalEntryId);
- });
- if(unresolved)problems.push(summarySamples?'Die Bewertung oder Verrechnung der Buchung vom '+unresolved.date.split('-').reverse().join('.')+' ist offen':'Unbewertete Einlieferung, Korrektur oder historische Buchung');
- if((model.bookings||[]).some(b=>b.date>startDate&&b.date<=endDate&&['deposit','withdraw'].includes(b.type)&&!b.transferMatch&&!(model.externalCashFlows||[]).some(f=>f.id===b.id)))problems.push('Externe Cashflows unvollständig');
+ if(shots.some(day=>day.coverage!=='reconstructed'||!known(valueOf(day))))problems.push('Bewertung offen: '+(shots.flatMap(day=>day.missing??[])[0]?.reason??'Vollständiger Vermögenswert fehlt.'));
+ const transferIssue=transferValuationIssue(model,shots);if(transferIssue)problems.push(transferIssue);
+ if(portfolioExternalFlows(model).some(flow=>flow.date>=startDate&&flow.date<=endDate&&!known(flow.amountExactEUR)))
+  problems.push('Bewertung eines externen Kapitalflusses fehlt');
+ if((model.journalEntries??[]).some(e=>e.date>=startDate&&e.date<=endDate&&['unresolved-clearing','unresolved-net-settlement'].includes(e.status)))
+  problems.push('Kauf oder Verkauf mit ungeklärter Verrechnung oder unbekannter Kostenaufteilung');
+ if((model.bookings??[]).some(b=>b.date>=startDate&&b.date<=endDate&&(['adjust','correction'].includes(b.type)||
+  ['buy','sell'].includes(b.type)&&!b.journalEntryId)))problems.push('Bestandsabgleich oder historische Buchung ohne vollständigen Beleg');
  return [...new Set(problems)];
 }
-/**
- * Exact no-flow TWR: a chain of verified boundary valuations.
- * Cashflows within the period require pre/post-flow valuations not currently
- * represented in the snapshot model; NEVER interpolate or mislabel as TWR.
- */
-export function portfolioTwr(model,startDate,endDate){
- if(performanceIssues(model,startDate,endDate).length)return null;
- if((model.externalCashFlows||[]).some(f=>f.date>startDate&&f.date<=endDate&&Number(f.amountEUR)!==0))return null;
- const shots=model.snapshots.filter(s=>s.date>=startDate&&s.date<=endDate).sort((a,b)=>a.date.localeCompare(b.date));
+
+/** Time weighting needs a verified valuation at each side of an intervening flow. */
+export function portfolioTwr(model,startDate,endDate,samples=null){
+ const shots=periodSamples(model,startDate,endDate,samples);
+ if(performanceIssues(model,startDate,endDate,shots).length)return null;
+ const flows=portfolioExternalFlows(model).filter(flow=>flow.date>startDate&&flow.date<=endDate&&units(flow.amountExactEUR)!==0n);
+ const days=new Map(shots.map(day=>[day.date,day]));
+ const bookings=new Map((model.bookings??[]).map(booking=>[booking.id,booking]));
+ const counts=new Map();
+ for(const flow of flows)counts.set(flow.date,(counts.get(flow.date)??0)+1);
+ let start=Number(valueOf(shots[0]));
  const periods=[];
- for(let i=1;i<shots.length;i++)periods.push({start:Number(shots[i-1].totalEURExact??shots[i-1].total),end:Number(shots[i].totalEURExact??shots[i].total)});
+ for(const flow of flows.sort((a,b)=>a.date.localeCompare(b.date))){
+  const booking=bookings.get(flow.id),day=days.get(flow.date);
+  // A verified closing opening is the last event for its position.
+  // Its closing component proves the new asset's immediate post-flow value.
+  const component=day?.components?.find(component=>component.positionId===booking?.positionId);
+  if(counts.get(flow.date)!==1||booking?.opening?.boundary!=='end'||component?.valueEURExact!==flow.amountExactEUR||
+   component.quantityExact!==booking.quantityExact)return null;
+  const before=exact(units(valueOf(day))-units(flow.amountExactEUR));
+  periods.push({start,end:Number(before)});
+  start=Number(valueOf(day));
+ }
+ periods.push({start,end:Number(valueOf(shots.at(-1)))});
  return twr(periods);
 }

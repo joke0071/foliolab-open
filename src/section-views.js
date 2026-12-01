@@ -4,7 +4,7 @@ const moreTabIcons={moreAccounts:'bank',moreData:'folder',moreSources:'network',
 
 // Fragments identify both the primary subpage and optional settings within it.
 const tabs={
- history:[['historyDiagram','Verlauf'],['performanceDetails','Rendite'],['snapshotManager','Stichtage'],['portfolioProjection','Simulation']],
+ history:[['historyDiagram','Verlauf'],['performanceDetails','Rendite'],['portfolioProjection','Simulation']],
  bookings:[['bookingPanel','Buchungen'],['bookingIncomeDetails','Erträge'],['internalTransfers','Transfers']],
  more:[['moreAccounts','Konten'],['moreData','Daten'],['moreSources','Quellen'],['morePrivacy','Datenschutz']]
 };
@@ -31,7 +31,7 @@ export function createSectionViews({nav,title,description}){
   if(target?.closest('.page')!==byId(page+'Page'))return null;
   return roots.has(id)||entries.includes(target)||id==='historyCoverage'?target:null;
  }
- function show(page,id,parentTitle,parentDescription){
+ function show(page,id,parentTitle,parentDescription,{empty=false}={}){
   const items=tabs[page],target=resolve(page,id);
   if(current&&current!==target&&current instanceof HTMLDetailsElement)current.open=false;
   current?.classList.remove('section-current');
@@ -49,14 +49,15 @@ export function createSectionViews({nav,title,description}){
    back.href='?page='+page+'#'+parentId;
    back.textContent='‹ '+(parent?.dataset.viewTitle||label);
   }
-  title.textContent=detail?target.dataset.viewTitle:selected==='historyDiagram'?'Vermögensverlauf':label||parentTitle;
+  title.textContent=detail?target.dataset.viewTitle:page==='history'?'Verlauf':label||parentTitle;
   title.classList.toggle('visually-hidden',Boolean(items&&!detail));
   description.textContent=parentDescription;
   description.hidden=Boolean(items);
-  nav.hidden=!items;
-  if(navPage!==page){
-   navPage=page;
-   nav.replaceChildren(...(items||[]).map(([key,text])=>{
+  nav.hidden=!items||empty;
+  const navKey=empty?'':page;
+  if(navPage!==navKey){
+   navPage=navKey;
+   nav.replaceChildren(...(empty?[]:items||[]).map(([key,text])=>{
     const link=document.createElement('a');
     link.href='?page='+page+'#'+key;link.dataset.section=key;link.textContent=text;
     if(page==='more')link.insertAdjacentHTML('afterbegin',svg(moreTabIcons[key],17));

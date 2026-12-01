@@ -48,5 +48,5 @@ export function parseKrakenLedgerCSV(input,bound){
  const groupList=[...groups.values()].map(g=>Object.freeze({refid:g.refid,lines:Object.freeze(g.lines)}));
  return Object.freeze({kind:'kraken-ledger-preview',version:1,writeEnabled:false,ready:false,
   rows:Object.freeze(rows.map(row=>Object.freeze({...row,issues:Object.freeze(row.issues)}))),groups:Object.freeze(groupList),
-  reason:'Nur lokale Prüfvorschau. Keine Buchungen, Bestände, Cashflows, Einstandswerte oder Steuerwerte werden übernommen. Trades, vollständige Historie und unabhängige Stichtagsbestände bleiben gesondert zu belegen.'});
+  reason:'Nur lokale Prüfvorschau. Keine Buchungen, Bestände, Cashflows, Einstandswerte oder Steuerwerte werden übernommen. Trades, vollständige Historie und unabhängige belegte Tagesbestände bleiben gesondert zu belegen.'});
 }

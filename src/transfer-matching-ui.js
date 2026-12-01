@@ -5,7 +5,7 @@ import {escapeHTML as esc} from './model.js';
 export function transferDialogChoices(model,outgoingId='',incomingId=''){
  const positions=new Map(model.positions.map(p=>[p.id,p])),accounts=new Map(model.accounts.map(a=>[a.id,a]));
  const ownCash=b=>{const p=positions.get(b.positionId),a=p&&accounts.get(p.accountId);return p?.kind==='cash'&&!p.wallet?.enabled&&Boolean(a&&a.providerId===p.providerId);};
- const eligiblePair=(out,b)=>{const p=positions.get(out.positionId),q=positions.get(b.positionId);return b.type==='deposit'&&!b.transferMatch&&ownCash(b)&&q.accountId!==p.accountId&&q.currency===p.currency&&Math.abs(Date.parse(b.date)-Date.parse(out.date))<=7*864e5;};
+ const eligiblePair=(out,b)=>{const p=positions.get(out.positionId),q=positions.get(b.positionId);return b.type==='deposit'&&!b.opening&&!b.transferMatch&&ownCash(b)&&q.accountId!==p.accountId&&q.currency===p.currency&&Math.abs(Date.parse(b.date)-Date.parse(out.date))<=7*864e5;};
  const anchor=incomingId?model.bookings.find(b=>b.id===incomingId):null;
  const outgoing=model.bookings.filter(b=>b.type==='withdraw'&&!b.transferMatch&&ownCash(b)&&(!incomingId||(anchor&&eligiblePair(b,anchor))));
  const out=outgoing.find(b=>b.id===outgoingId)||null;
@@ -19,7 +19,7 @@ export function createTransferMatchingUI({getModel,assertCurrent,commit,onCreate
  function selected(){return [...dialog.querySelectorAll('[data-transfer-in]:checked')].map(x=>x.value);}
  function updatePreview(){
   preview=previewTransferMatch(getModel(),el('out').value,selected());
-  el('preview').textContent=preview.ready?'Mengen stimmen überein: '+preview.quantityExact+' '+preview.currency+'. Nach Bestätigung werden diese vorhandenen Bewegungen als intern zugeordnet und aus den externen Geldflüssen entfernt. Erfasste Bestände und Stichtage bleiben unverändert.':preview.reasons.join(' ');
+  el('preview').textContent=preview.ready?'Mengen stimmen überein: '+preview.quantityExact+' '+preview.currency+'. Nach Bestätigung werden diese vorhandenen Bewegungen als intern zugeordnet und aus den externen Geldflüssen entfernt. Erfasste Bestände und Bewertungen bleiben unverändert.':preview.reasons.join(' ');
   el('accept').disabled=running||!preview.ready||!el('reference').value.trim()||!el('consent').checked;
  }
  function showIncoming(reset=true){

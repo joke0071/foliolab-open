@@ -2,6 +2,7 @@ import {escapeHTML} from './model.js';
 import {cryptoChoices,loadTopCrypto,loadAllCrypto,loadFundCatalog,loadFundCatalogPersistent,searchFundCatalog} from './instrument-catalog.js';
 import {DIRECTORY_PAGE_LINKS,MAX_DIRECTORY_BYTES,parseSecurityDirectory,saveSecurityDirectory,loadSecurityDirectories,searchSecurityDirectories,directoryAge} from './security-catalog.js';
 import {buildAssetWizardDraft} from './asset-wizard-core.js';
+import {OPENING_BOUNDARIES} from './transactions.js';
 import {createDialogDiscardGuard} from './dialog-discard.js';
 import {economicFormGuidance} from './economic-form-ui.js';
 const e=escapeHTML;
@@ -19,7 +20,7 @@ const defaultAcc=kind=>kind==='crypto'?['Kryptowallet','wallet']:kind==='cash'?[
 const defaultProviderType=kind=>kind==='crypto'?'wallet':kind==='cash'?'bank':'broker';
 const fresh=()=>({step:1,kind:'etf',query:'',name:'',symbol:'',isin:'',coinId:'',currency:'EUR',exchange:'',mic:'',eodhdSymbol:'',fmpSymbol:'',
  providerId:'',accountId:'',providerName:'',providerType:'broker',accountName:'Wertpapierdepot',accountType:'securities',accountCurrency:'EUR',
- mode:'opening',quantity:'',date:today(),currentPrice:'',unitPrice:'',feeEUR:'',fxRate:'',advancedOpen:false,economicOpen:false,walletOpen:false,notes:'',costBasisEUR:'',economicRole:'standard',valuationMode:'included',representedByPositionId:'',walletEnabled:false,walletChain:'btc',walletAddress:'',walletContract:'',walletDecimals:'18',walletChainId:'1',walletHdType:'auto',results:[],status:'',busy:false,saved:false});
+ mode:'opening',quantity:'',date:today(),openingBoundary:'start',openingMarketValueEUR:'',cashPositionId:'',sourceCashPositionId:'',currentPrice:'',unitPrice:'',feeEUR:'',fxRate:'',advancedOpen:false,economicOpen:false,walletOpen:false,notes:'',costBasisEUR:'',economicRole:'standard',valuationMode:'included',representedByPositionId:'',walletEnabled:false,walletChain:'btc',walletAddress:'',walletContract:'',walletDecimals:'18',walletChainId:'1',walletHdType:'auto',results:[],status:'',busy:false,saved:false});
 /**
  * Native modal wizard. Provider/account drafts remain transient until final,
  * atomic model validation and one onCommit call.
@@ -105,7 +106,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
    });
   }
  };
- const simpleCashSetup=()=>state.kind==='cash'&&state.accountId==='__new__'&&state.accountType==='savings';
+ const simpleCashSetup=()=>state.kind==='cash'&&state.accountId==='__new__'&&['savings','checking'].includes(state.accountType);
  const renderOne=()=>{
   const cash=state.kind==='cash',singleName=simpleCashSetup();
   const kindChoices=opts(kinds,state.kind,'Anlageklasse wählen').replace('<option value="">Anlageklasse wählen</option>','');
@@ -129,6 +130,9 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
     (!singleName?'<label class="field"><span>Kontowährung</span><select id="wizardAccountCurrency">'+opts(currencies.map(x=>[x,x]),state.accountCurrency)+'</select></label>':'')+'</div>';
   storage+='</section>';
   const buy=state.mode==='buy';
+  const cashChoices=m.positions.filter(p=>p.kind==='cash'&&[state.currency,'EUR'].includes(p.currency))
+   .map(p=>[p.id,[m.accounts.find(a=>a.id===p.accountId)?.name,p.name,p.currency].filter(Boolean).join(' · ')]);
+  const fundingChoices=cashChoices.filter(([id])=>m.positions.find(p=>p.id===id).currency===state.currency);
   const holdings='<section class="wizard-group"><h3>Bestand erfassen</h3>'+
     '<fieldset class="wizard-mode"><legend>Art der Erfassung</legend>'+
     '<label><input type="radio" name="wizardMode" value="opening"'+(!buy?' checked':'')+'> Aktueller Bestand</label>'+
@@ -137,15 +141,19 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
     input('wizardDate',buy?'Kaufdatum':'Datum',state.date,'type="date" required max="'+today()+'"')+'</div>'+
     (buy?'<div class="field-row">'+input('wizardUnitPrice','Kaufpreis je Stück',state.unitPrice,'inputmode="decimal" required')+
       input('wizardFee','Gebühren in EUR (optional)',state.feeEUR,'inputmode="decimal"')+'</div>':'')+
+    (!buy?'<label class="field"><span>Eröffnungsgrenze</span><select id="wizardOpeningBoundary">'+opts(OPENING_BOUNDARIES,state.openingBoundary).replace('<option value="">Bitte wählen</option>','')+'</select></label>':'')+
+    (!buy&&!cash?input('wizardOpeningMarket','Belegter Marktwert bei Eröffnung (EUR, optional)',state.openingMarketValueEUR,'inputmode="decimal"'):'')+
+    (buy&&cashChoices.length?'<label class="field"><span>Verrechnungskonto</span><select id="wizardPurchaseCash">'+opts(cashChoices,state.cashPositionId,'Verrechnung offen')+'</select></label>':'')+
+    (cash&&fundingChoices.length?'<label class="field"><span>Startguthaben stammt aus</span><select id="wizardSourceCash">'+opts(fundingChoices,state.sourceCashPositionId,'Externe Einzahlung')+'</select></label>':'')+
     (!cash?input('wizardCurrentPrice','Aktueller Kurs (optional)',state.currentPrice,'inputmode="decimal"'):'')+
-    (state.currency!=='EUR'?input('wizardFX','EUR je Einheit '+state.currency,state.fxRate,'inputmode="decimal" required'):'')+
+    (state.currency!=='EUR'?input('wizardFX','EUR je Einheit '+state.currency,state.fxRate,'inputmode="decimal"'+(buy||cash?' required':'')):'')+
     '<p class="small-help">'+(buy?'Kaufpreis und aktueller Marktpreis werden getrennt erfasst.':'Der Anfangsbestand ist keine historische Kaufbuchung. Unbekannte Kaufpreise bleiben unbekannt.')+'</p></section>';
   const linkedPositions=m.positions.map(p=>[p.id,p.name+(p.symbol?' · '+p.symbol:'')]);
   const crypto=state.kind==='crypto';
   const advanced='<section class="wizard-group wizard-extra-group"><details class="advanced-apis wizard-extra" id="wizardAdvanced"'+(state.advancedOpen?' open':'')+'>'+
    '<summary>Weitere Angaben (optional)</summary>'+
    '<p class="small-help">Nur bei Bedarf ausfüllen. Diese Angaben können später bearbeitet werden.</p>'+
-   (state.mode==='opening'&&!cash?input('wizardCostBasis','Bekannter Einstandswert gesamt (EUR)',state.costBasisEUR,'inputmode="decimal" placeholder="Unbekannt – leer lassen"'):'')+
+   (state.mode==='opening'&&!cash?input('wizardCostBasis','Einstandswert einer belegten Anschaffungstranche (EUR)',state.costBasisEUR,'inputmode="decimal" placeholder="Unbekannt – leer lassen"'):'')+
    input('wizardNotes','Notiz',state.notes,'maxlength="300" placeholder="Optional"')+
    '<details class="advanced-apis wizard-extra-nested" id="wizardEconomic"'+(state.economicOpen?' open':'')+'>'+
     '<summary>Wirtschaftliche Zuordnung / DeFi</summary>'+
@@ -259,7 +267,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   }
   $('wizardAccountType')?.addEventListener('change',()=>render());
   dialog.querySelectorAll('[name=wizardMode]').forEach(el=>el.addEventListener('change',()=>{state.mode=el.value;render();}));
-  for(const [id,key] of Object.entries({wizardQuantity:'quantity',wizardDate:'date',wizardUnitPrice:'unitPrice',wizardFee:'feeEUR',wizardCurrentPrice:'currentPrice',wizardFX:'fxRate'})){
+  for(const [id,key] of Object.entries({wizardQuantity:'quantity',wizardDate:'date',wizardUnitPrice:'unitPrice',wizardFee:'feeEUR',wizardCurrentPrice:'currentPrice',wizardFX:'fxRate',wizardOpeningBoundary:'openingBoundary',wizardOpeningMarket:'openingMarketValueEUR',wizardPurchaseCash:'cashPositionId',wizardSourceCash:'sourceCashPositionId'})){
    $(id)?.addEventListener('input',event=>state[key]=event.target.value);
   }
 
@@ -348,7 +356,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   if(state.accountId==='__new__'&&!state.accountName.trim())return error('Bitte das Konto benennen.','wizardAccountName');
   if(!String(state.quantity).trim())return error('Bitte eine Stückzahl oder einen Betrag eingeben.','wizardQuantity');
   if(state.mode==='buy'&&!String(state.unitPrice).trim())return error('Bitte den Kaufpreis je Stück eingeben.','wizardUnitPrice');
-  if(state.kind!=='crypto'&&state.currency!=='EUR'&&!String(state.fxRate).trim())return error('Bitte den Wechselkurs in EUR eingeben.','wizardFX');
+  if(state.currency!=='EUR'&&(state.mode==='buy'||state.kind==='cash'&&Number(state.quantity.replace(',','.'))>0)&&!String(state.fxRate).trim())return error('Bitte den Wechselkurs in EUR eingeben.','wizardFX');
   if(state.valuationMode==='excluded'&&!state.representedByPositionId)return error('Bitte die bereits angerechnete Position auswählen.','wizardRepresented');
   if(state.valuationMode==='liability'&&state.economicRole!=='borrowed')return error('Für Verbindlichkeiten bitte die wirtschaftliche Funktion „Geliehene Assets / Verbindlichkeit“ auswählen.','wizardEconomicRole');
   clearError();

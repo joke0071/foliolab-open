@@ -1,6 +1,6 @@
 import {CSV_MAX_BYTES,CSV_MAX_ROWS,FOLIOLAB_BOOKING_HEADERS} from './csv-intake.js';
 import {sourceDigest} from './import-identity.js';
-import {backup,safeImport} from './model.js';
+import {backup,migratePortfolio} from './model.js';
 
 const format='foliolab-bookings';
 const version='1';
@@ -38,6 +38,7 @@ function payloadFor(model){
  return {
   dataVersion:model.version,
   flowTrackingSince:model.performanceFlowTrackingSince,
+  journalHistoryVersion:model.journalHistoryVersion,
  };
 }
 
@@ -50,7 +51,7 @@ function quote(value){
 }
 
 export function writeBookingCSV(model){
- const normalized=safeImport(JSON.parse(backup(model,{includeHistory:true})));
+ const normalized=migratePortfolio(JSON.parse(backup(model,{includeHistory:true}))).model;
  const records=recordsFor(normalized);
  const payload=payloadFor(normalized);
  const manifest=['manifest',recordDigest(payload,records),'',payload];
@@ -76,10 +77,10 @@ export function readBookingCSV(document){
  const [manifest,...entries]=rows;
  const metadata=parsePayload(manifest);
  if(manifest.recordKind!=='manifest'||manifest.parentId!==''||!metadata||
-  ![3,4,5,6].includes(metadata.dataVersion)||Object.keys(metadata).sort().join(',')!=='dataVersion,flowTrackingSince'){
+  ![3,4,5,6].includes(metadata.dataVersion)||!['dataVersion,flowTrackingSince','dataVersion,flowTrackingSince,journalHistoryVersion'].includes(Object.keys(metadata).sort().join(','))){
   throw Error('Buchungs-CSV enthält einen ungültigen Kopfdatensatz.');
  }
- const model={version:metadata.dataVersion,performanceFlowTrackingSince:metadata.flowTrackingSince,snapshots:[]};
+ const model={version:metadata.dataVersion,journalHistoryVersion:metadata.journalHistoryVersion,performanceFlowTrackingSince:metadata.flowTrackingSince,snapshots:[]};
  for(const [field] of Object.values(collections))model[field]=[];
  const seen=new Set();
  const records=entries.map(row=>{
@@ -106,12 +107,12 @@ export function readBookingCSV(document){
   return [kind,id,parentId,payload];
  });
  if(manifest.id!==recordDigest(metadata,records))throw Error('Buchungs-CSV ist unvollständig oder wurde verändert.');
- return safeImport(model);
+ return migratePortfolio(model).model;
 }
 
 export function previewBookingCSV(model,document){
  const draft=readBookingCSV(document);
- const normalized=safeImport(JSON.parse(backup(model,{includeHistory:true})));
+ const normalized=migratePortfolio(JSON.parse(backup(model,{includeHistory:true}))).model;
  if(recordDigest(payloadFor(normalized),recordsFor(normalized))===recordDigest(payloadFor(draft),recordsFor(draft))){
   return {draft:null,bookings:draft.bookings.length};
  }

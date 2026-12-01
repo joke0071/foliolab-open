@@ -88,10 +88,10 @@ try{
  assert.deepEqual(await state(p),beforeProjection,'projection must not change portfolio or history');
  report.checks.push('actual controlled offline projection changes no portfolio data');
  await returnFromSection(p);
- const historicalReference=p.locator('[data-section="snapshotManager"]');
+ const historicalReference=p.locator('[data-section="performanceDetails"]');
  await historicalReference.focus();
  await p.keyboard.press('Enter');
- assert.ok(await historicalReference.evaluate(node=>document.getElementById('snapshotManager').open&&document.activeElement===node));
+ assert.ok(await historicalReference.evaluate(node=>document.getElementById('performanceDetails').open&&document.activeElement===node));
  await returnFromSection(p);
  assert.ok(await p.locator('[data-section="historyDiagram"]').evaluate(node=>document.activeElement===node));
  await p.locator('[data-section="portfolioProjection"]').press('Enter');
@@ -140,7 +140,7 @@ try{
  await nav(p,'history');
  await p.locator('#historyCoverage>summary').click();
  const historySource=p.locator('#historySourceStatus');
- assert.equal(await historySource.innerText(),'2 erfasste Stichtage');
+ assert.doesNotMatch(await historySource.innerText(),/erfasste Stichtage/);
  const historyOptions=p.locator('#chartPeriods .history-period-options>summary');
  await historyOptions.press('Enter');
  await p.locator('#historyBasis').selectOption('model');

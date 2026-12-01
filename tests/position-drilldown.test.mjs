@@ -31,7 +31,7 @@ test('Backdated manual snapshot cannot invent position history; old backups migr
  snapshot(m,yesterday,'Older total',{manualTotalEUR:'500'});
  assert.equal(m.snapshots.at(-1).byPosition,null);
  snapshot(m,today);
- assert.equal(recordedPositionHistory(m,p.id,30).length,1);
+ assert.equal(recordedPositionHistory(m,p.id,30).length,0);
  const old=JSON.parse(backup(m));for(const item of old.snapshots)delete item.byPosition;
  assert.equal(safeImport(old).snapshots.every(x=>x.byPosition==null),true);
 });
