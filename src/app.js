@@ -63,7 +63,7 @@ import {fetchSecurityQuote,marketSourceOptions} from './security-sources.js';
 import {discoverSecurityListings,rankListings,listingCompatibility} from './security-discovery.js';
 import {scanBitcoinAccount} from './bitcoin-hd.js';
 import {oldProviderQuote,valuationWarnings,valuationHeadline,valuationIssues} from './valuation-status.js';
-import {formatAllocationShare,allocationBreakdown,instrumentAllocation,instrumentAllocationMarkup} from './allocation-ui.js';
+import {formatAllocationShare,allocationBreakdown,instrumentAllocation,instrumentAllocationMarkup,instrumentValueLabel} from './allocation-ui.js';
 import {searchAndSortPositions,positionListScope,positionValueThreshold,filterSmallPositionValues} from './position-search.js';
 import {createAssetWizard} from './asset-wizard.js';
 import {queryPublicInstruments,validatedPublicEndpoint} from './public-instruments-client.js';
@@ -3562,7 +3562,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
   const row=concentration?.rows[Number(details.dataset.instrumentIndex)];
   if(!row)return;
   const accounts=new Map(model.accounts.map(a=>[a.id,a.name])),providers=new Map(model.providers.map(p=>[p.id,p.name]));
-  details.querySelector('ul').innerHTML=row.members.map(({position:p,value})=>'<li>'+esc([p.name,providers.get(p.providerId),accounts.get(p.accountId),p.archived?'archiviert':''].filter(Boolean).join(' · '))+' · '+esc(value===null?'Wert offen':money(Number(value)))+'</li>').join('');
+  details.querySelector('ul').innerHTML=row.members.map(({position:p,value})=>'<li>'+esc([p.name,providers.get(p.providerId),accounts.get(p.accountId),p.archived?'archiviert':''].filter(Boolean).join(' · '))+' · '+esc(instrumentValueLabel(value,money))+'</li>').join('');
  },true);
  $('instrumentAllocationBody').addEventListener('click',event=>{
   if(!event.target.closest('[data-more-instruments]'))return;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {instrumentAllocation,formatAllocationShare} from '../src/allocation-ui.js';
+import {instrumentAllocation,instrumentValueLabel,formatAllocationShare} from '../src/allocation-ui.js';
 import {periodGain,historyPeriodSummary,drawdownHistory,filteredBookingNet} from '../src/tab-summaries.js';
 import {bookedAnnualOverview,incomePeriods} from '../src/booking-insights.js';
 import {annualFixture} from './annual-overview-fixture.mjs';
@@ -30,6 +30,7 @@ test('UNKNOWN, sehr kleine Anlagen, Schulden und doppelt abgebildete Werte',()=>
  const debts=position('debt',50,{valuationMode:'liability'});
  const excluded=position('dup',500,{valuationMode:'excluded'});
  const actual=instrumentAllocation([big,tiny,debts,excluded]);
+ assert.equal(instrumentValueLabel(actual.rows[1].value,String),'< 0,01 €');
  assert.equal(actual.liabilities,'-50');assert.equal(actual.rows.length,2);
  assert.equal(formatAllocationShare(actual.rows[1].percent),'< 0,1 %');
  for(const missing of [position('fx',10,{currency:'USD',fxRateExact:'UNKNOWN',fxRate:null}),position('price',0)]){

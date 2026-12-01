@@ -45,7 +45,7 @@ function concentrationKey(position){
   },0)%10===0)return key;
  }
  if(key.startsWith('fiat:'))return key;
- if(position.kind==='crypto'&&(position.wallet?.enabled||position.coinId)){
+ if(position.kind==='crypto'&&(position.wallet?.enabled||String(position.coinId??'').trim())){
   if(key==='crypto:btc-hd:native')return 'crypto:btc:native';
   return key;
  }
@@ -80,12 +80,18 @@ export function instrumentAllocation(positions){
  }))};
 }
 
+export function instrumentValueLabel(value,money){
+ if(value===null)return 'Wert offen';
+ const n=Number(value);
+ return n>0&&n<0.005?'< 0,01 €':money(n);
+}
+
 export function instrumentAllocationMarkup(report,{esc,money,limit}){
  const note=report.missing?'Gewichte offen · '+report.missing+' Position(en) ohne vollständige EUR-Bewertung.':'Anteil an allen positiven Anlagen einschließlich Guthaben, nach gespeicherten EUR-Bewertungen.';
  const debt=report.unknownLiabilities?' Verbindlichkeiten teilweise unbewertet.':report.liabilities!=='0'?' Verbindlichkeiten separat: '+money(Number(report.liabilities))+'.':'';
  const rows=report.rows.slice(0,limit).map((r,i)=>{
   const weight=r.percent===null?'Gewicht offen':formatAllocationShare(r.percent);
-  return '<details class="analysis-instrument" data-instrument-index="'+i+'"><summary><span>'+esc(r.name)+(r.identity?' <small>'+esc(r.identity)+'</small>':'')+'</span><strong>'+esc(r.value===null?'Wert offen':money(Number(r.value)))+'</strong><small>'+esc(weight)+' · '+r.members.length+' '+(r.members.length===1?'Position':'Positionen')+'</small>'+
+  return '<details class="analysis-instrument" data-instrument-index="'+i+'"><summary><span>'+esc(r.name)+(r.identity?' <small>'+esc(r.identity)+'</small>':'')+'</span><strong>'+esc(instrumentValueLabel(r.value,money))+'</strong><small>'+esc(weight)+' · '+r.members.length+' '+(r.members.length===1?'Position':'Positionen')+'</small>'+
    (r.percent===null?'':'<meter min="0" max="100" value="'+r.percent+'" aria-hidden="true"></meter>')+'</summary><ul></ul></details>';
  }).join('');
  return '<p class="small-help">'+esc(note+debt)+'</p>'+(rows||'<p class="small-help">Keine positiven oder unbewerteten Anlagen vorhanden.</p>')+
