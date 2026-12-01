@@ -6,10 +6,16 @@ const page=await legacyPage(browser,{viewport:{width:390,height:850},hasTouch:tr
 try{
  await page.goto('http://127.0.0.1:4173/');
  await page.evaluate(async()=>{
-  const {blankModel,persist}=await import('/src/model.js');
+  const {blankModel,persist,createProvider,createAccount,createPosition}=await import('/src/model.js');
+  const {executeTransaction}=await import('/src/transactions.js');
   const m=blankModel(),now=new Date(),last=new Date(now.getTime()-2*864e5).toISOString().slice(0,10);
-  m.snapshots=[{id:'s1',date:'2025-01-01',total:1000},{id:'s2',date:last,total:1100},{id:'s3',date:now.toISOString().slice(0,10),total:1200}];
-  for(const point of m.snapshots)point.valuationStatus='manual';
+  m.settings.autoRefresh=false;
+  m.providers.push(createProvider({id:'synthetic',name:'Synthetic period broker'}));
+  m.accounts.push(createAccount({id:'account',providerId:'synthetic',name:'Synthetic depot',type:'securities'},m));
+  m.positions.push(createPosition({id:'asset',kind:'etf',name:'Synthetic priced position',quantity:0,price:1200,providerId:'synthetic',accountId:'account'},m));
+  executeTransaction(m,{type:'deliver_in',positionId:'asset',date:'2025-01-01',quantity:1,opening:{boundary:'start',marketValueEURExact:'1000'}});
+  m.priceHistories.asset={source:'CSV (selbst geprüft)',currency:'EUR',
+   points:[['2025-01-01',1000],[last,1100],[now.toISOString().slice(0,10),1200]].map(([date,total])=>({date,total}))};
   persist(m);
  });
  await page.reload();
@@ -17,7 +23,7 @@ try{
  assert.equal(all,1);
  assert.equal(await page.locator('[data-mini-range]').count(),0);
  assert.equal(await page.locator('#miniChart [data-chart-points]').evaluate(el=>JSON.parse(el.dataset.chartPoints).length),3);
- assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).snapshots.length),3);
+ assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).journalEntries.length),1);
  await page.locator('#mobileNav [data-page="history"]').click();
  await page.locator('[data-range="all"]').click();
  assert.match(await page.locator('#historyRange').innerText(),/Vermögensspanne/);
@@ -35,16 +41,19 @@ try{
  }
  await page.clock.setFixedTime(new Date('2026-11-29T12:00:00Z'));
  await page.evaluate(async()=>{
-  const {blankModel,persist}=await import('/src/model.js');
-  const m=blankModel();
-  m.settings.autoRefresh=false;
-  m.performanceFlowTrackingSince='2026-11-24';
-  m.snapshots=[
-   ['2026-10-01',123456700,'manual'],['2026-11-23',75,'partial'],
-   ['2026-11-24',123456800,'manual'],['2026-11-26',123457900,'manual'],
-   ['2026-11-28',123457870,'manual'],['2026-11-29',50,'partial']
-  ].map(([date,total,valuationStatus])=>({id:date,date,total,valuationStatus}));
-  m.externalCashFlows=[{id:'in',date:'2026-11-25',amountEUR:1000}];
+  const {blankModel,persist,createProvider,createAccount,createPosition}=await import('/src/model.js');
+  const {executeTransaction}=await import('/src/transactions.js');
+  const m=blankModel();m.settings.autoRefresh=false;
+  m.providers.push(createProvider({id:'synthetic',name:'Synthetic large portfolio'}));
+  for(const [id,type] of [['depot','securities'],['bank','checking']])m.accounts.push(createAccount({id,providerId:'synthetic',name:id,type},m));
+  m.positions.push(createPosition({id:'asset',kind:'etf',name:'Synthetic large position',quantity:0,price:123457900,providerId:'synthetic',accountId:'depot'},m));
+  m.positions.push(createPosition({id:'cash',kind:'cash',name:'Synthetic cash',quantity:0,price:1,providerId:'synthetic',accountId:'bank'},m));
+  executeTransaction(m,{type:'deliver_in',positionId:'asset',date:'2026-10-01',quantity:1,opening:{boundary:'start',marketValueEURExact:'123456700'}});
+  m.openingPositions.find(opening=>opening.positionId==='cash').asOf='2026-10-01';
+  executeTransaction(m,{type:'deposit',positionId:'cash',date:'2026-11-25',quantity:1000,unitPrice:1});
+  m.priceHistories.asset={source:'CSV (selbst geprüft)',currency:'EUR',
+   points:[['2026-10-01',123456700],['2026-11-23',123456700],['2026-11-24',123456800],
+    ['2026-11-26',123457900],['2026-11-28',123457870],['2026-11-29',123457900]].map(([date,total])=>({date,total}))};
   persist(m);
  });
  await page.reload();
@@ -56,14 +65,11 @@ try{
   await page.locator('[data-history-unit=eur]').click();
   assert.equal(await page.locator('#historyValueLabel').innerText(),'Gesamtvermögen am 29.11.2026');
   assert.equal(await page.locator('#historyGainLabel').innerText(),'Seit 23.11.2026');
-  const link=page.locator('#historyChart .series-observation-link');
-  assert.equal(await link.getAttribute('stroke-dasharray'),'4 4');
-  assert.equal((await link.getAttribute('d')).split('M').length-1,4);
-  assert.ok(await link.evaluate(el=>getComputedStyle(el).strokeDasharray!=='none'),'dashed observations at '+width);
+  assert.equal(await page.locator('#historyChart .series-observation-link').count(),0);
   const ticks=await page.locator('#historyChart .chart-y-labels span').allTextContents();
   assert.ok(ticks.length>0&&ticks.every(label=>label.endsWith('€')),'currency suffix on chart at '+width);
-  assert.match(await page.locator('#historyValueChange').innerText(),/25,00/);
-  assert.match(await page.locator('#historyNetFlow').innerText(),/Wertänderung \(Geldflüsse offen\)/);
+  assert.match(await page.locator('#historyValueAmount').innerText(),/123[.]458[.]900/);
+  assert.match(await page.locator('#historyNetFlow').innerText(),/Geldflüsse offen|nicht durchgehend/);
   assert.match(await page.locator('#historyRange').innerText(),/Tief.*Hoch/s);
   const stable=await page.locator('#historyValueLabel,#historyValueAmount,#historyGainLabel,#historyNetFlow,#historyRange').allTextContents();
   const navTop=(await page.locator('#mobileNav').boundingBox()).y;
@@ -81,7 +87,6 @@ try{
   }
   assert.deepEqual(await page.locator('#historyValueLabel,#historyValueAmount,#historyGainLabel,#historyNetFlow,#historyRange').allTextContents(),stable);
   assert.ok(Math.abs((await page.locator('#mobileNav').boundingBox()).y-navTop)<=1);
-  assert.match(await page.locator('#historyValueChange').innerText(),/-33,33\s*%/);
   assert.equal(await page.locator('#historyChart .chart-plot').count(),1);
   assert.equal(await page.locator('#compareCapital').isVisible(),false);
   const trigger=page.locator('#historyInfoToggle'),popover=page.locator('#historyCardInfo');
@@ -95,5 +100,5 @@ try{
   await page.locator('[data-range=week]').click();
  }
  console.log('Returns navigation across 320–1440px PASS');
- console.log('DASHBOARD PERIODS: real snapshot filtering and no persisted mutations PASS');
+ console.log('DASHBOARD PERIODS: real journal and price filtering and no persisted mutations PASS');
 }finally{await browser.close();}

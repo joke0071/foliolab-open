@@ -16,7 +16,8 @@ const expectMatchingLists=async(filled=false)=>{
  const frame=filled?await listFrame('#positionList .list-frame'):null;
  if(filled)assert.ok(parseFloat(frame[0])>0&&frame[1]==='solid','the asset class has one outline');
  await page.locator('#mobileNav [data-page="bookings"]').click();
- assert.equal(await page.locator('#sectionNav [aria-current]').innerText(),'Buchungen');
+ if(filled)assert.equal(await page.locator('#sectionNav [aria-current]').innerText(),'Buchungen');
+ else assert.equal(await page.locator('#sectionNav').isVisible(),false);
  assert.equal(await page.locator('#bookingListHead h2').isVisible(),false);
  assert.equal((await listFrame('#bookingPanel'))[0],'0px','booking controls are unframed');
  if(filled){

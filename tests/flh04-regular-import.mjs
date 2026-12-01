@@ -33,6 +33,7 @@ async function exportReadback(page,file,password,expected){
   const {decryptPasswordBackup}=await import('/src/backup-vault.js');
   const {unpackCompleteBackup}=await import('/src/complete-backup.js');
   const {data}=unpackCompleteBackup(JSON.parse(await decryptPasswordBackup(JSON.parse(text),password)));
+  if(data.journalHistoryVersion===1&&data.snapshots===undefined)data.snapshots=[];
   delete data.settings;
   return data;
  },{text:await readFile(file,'utf8'),password});
@@ -96,6 +97,7 @@ async function checkTargetExports(page,directory,label,password,expected){
  const plainFile=join(directory,label+'-plain.json');
  await download.saveAs(plainFile);
  const plain=JSON.parse(await readFile(plainFile,'utf8'));
+ if(plain.journalHistoryVersion===1&&plain.snapshots===undefined)plain.snapshots=[];
  delete plain.settings;
  const {walletHistory,...withoutHistory}=expected;
  assert.ok(walletHistory.sessions.length);

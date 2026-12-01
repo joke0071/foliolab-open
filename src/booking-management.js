@@ -304,13 +304,16 @@ function fundSaleReversal(model,b,e,fund,settlement){
   units(cash.priceExact??cash.price)!==units(1)||[cash.costBasisExact,cash.costBasisEUR,cash.realizedPnLExact,cash.realizedPnLEUR].some(x=>x!=null))
   fail('Eigenes EUR-Verrechnungskonto des Fondsverkaufs ist nicht eindeutig belegt.');
  if(model.positions.some(p=>p.representedByPositionId===fund.id||p.representedByPositionId===cash.id))fail('Eine weitere Position ist dem Fonds oder Verrechnungskonto zugeordnet.');
+ const migrated=model.journalEntries.find(entry=>entry.type==='legacy-opening'&&entry.postings[0].positionId===fund.id);
  const touches=(entry,id)=>entry?.postings.some(p=>p.positionId===id),later=entry=>entry.date>e.date||(entry.date===e.date&&(!entry.sequence||entry.sequence>=e.sequence));
- const depends=entry=>entry.id!==e.id&&(touches(entry,fund.id)||(touches(entry,cash.id)&&later(entry)));
+ const depends=entry=>entry.id!==e.id&&entry.id!==migrated?.id&&(touches(entry,fund.id)||(touches(entry,cash.id)&&later(entry)));
  if(model.journalEntries.some(j=>depends(j)||j.managementAudit?.originals.some(o=>depends(o.journal)))||model.bookings.some(x=>x.id!==b.id&&
   ([x.positionId,x.cashPositionId,x.targetPositionId].includes(fund.id)||([x.positionId,x.cashPositionId,x.targetPositionId].includes(cash.id)&&
    !model.journalEntries.some(j=>j.id===x.journalEntryId&&touches(j,cash.id)&&!later(j))))))
   fail('Weitere Fondsbuchungen oder spätere beziehungsweise ungeklärte Verrechnungsvorgänge verhindern die Einzelrücknahme.');
- const opening=model.openingPositions.find(o=>o.positionId===fund.id);
+ const observed=model.openingPositions.find(o=>o.positionId===fund.id);
+ const opening=migrated&&observed?.quantityExact==='0'&&observed.costBasisExact===null&&observed.realizedPnLExact===null?
+  {...observed,...migrated.legacyOpening,asOf:migrated.date,quantityExact:migrated.postings[0].quantityDeltaExact}:observed;
  if(opening?.source!=='observed-opening'||(opening.asOf&&opening.asOf>=b.date)||opening.costBasisExact==null||units(opening.costBasisExact)<0n||
   units(opening.quantityExact)!==settlement.quantity||units(fund.quantityExact)!==0n||costUnits(fund.costBasisExact)!==0n||costUnits(fund.costBasisEUR)!==0n)
   fail('Der vollständige Abgang aus dem belegten Fonds-Eröffnungsbestand ist nicht nachweisbar.');

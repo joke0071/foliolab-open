@@ -28,7 +28,22 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.goto(base);await ready();
   for(const filled of [false,true]){
    if(filled){
-    await p.evaluate(async()=>{const {blankModel,createProvider,createAccount,createPosition,snapshot}=await import('/src/model.js'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'audit-provider',name:'SYNTHETIC UI audit'}));m.accounts.push(createAccount({id:'audit-account',providerId:'audit-provider',name:'SYNTHETIC account',type:'securities'},m));for(const [id,kind,price]of [['cash','cash',1010],['etf','etf',1059],['crypto','crypto',983.1]])m.positions.push(createPosition({id,providerId:'audit-provider',accountId:'audit-account',name:'SYNTHETIC '+kind,kind,quantity:1,price},m));for(const [date,value]of [['2024-01-01','1000'],['2024-02-01','1010'],['2024-03-01','1059']])snapshot(m,date,'SYNTHETIC',{manualTotalEUR:value});const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();});await p.reload();await ready();
+    await p.evaluate(async()=>{
+     const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js');
+     const {captureOpenings}=await import('/src/transactions.js');
+     const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+     const m=blankModel();m.settings.autoRefresh=false;
+     m.providers.push(createProvider({id:'audit-provider',name:'SYNTHETIC UI audit'}));
+     m.accounts.push(createAccount({id:'audit-account',providerId:'audit-provider',name:'SYNTHETIC account',type:'securities'},m));
+     for(const [id,kind,price] of [['cash','cash',1010],['etf','etf',1059],['crypto','crypto',983.1]])
+      m.positions.push(createPosition({id,providerId:'audit-provider',accountId:'audit-account',name:'SYNTHETIC '+kind,kind,quantity:1,price},m));
+     captureOpenings(m);
+     for(const opening of m.openingPositions)opening.asOf='2024-01-01';
+     for(const [id,totals] of [['etf',[900,910,959]],['crypto',[99,99,99]]])
+      m.priceHistories[id]={source:'CSV (selbst geprüft)',currency:'EUR',
+       points:['2024-01-01','2024-02-01','2024-03-01'].map((date,index)=>({date,total:totals[index]}))};
+     const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();
+    });await p.reload();await ready();
    }
    const before=await record();
    for(const width of [320,390,430,768,1024,1440]){

@@ -1,7 +1,7 @@
 import {validateNetSettlement,validateFlatexFundingProof,validateFlatexNetSettlements,hasFlatexNetState,netEvidenceExtension,validateNetAugmentationTransition} from './flatex-net-settlement.js';
 import {importSourceKey,nativeBankSourceKey,bookingOwnership,sourceUnmodified,sourceDigest,validateNativeSourceEvidence,removedImportSources} from './import-identity.js';
 import {units,exact} from './decimal.js';
-import {applyJournalCostReplay,executeTransaction,ledgerQuantityAudit,openingOverlap,openingOverlapText,evidenceTimestamp} from './transactions.js';
+import {applyJournalCostReplay,executeTransaction,ledgerQuantityAudit,openingOverlap,openingOverlapText,journalOpeningIndex,evidenceTimestamp} from './transactions.js';
 import {safeImport,backup} from './model.js';
 import {csvHeaderKey,readCSVRecords} from './csv-records.js';
 /** Client-only CSV parser; never uploads the original document to a remote service. */
@@ -45,7 +45,7 @@ export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositi
  const list=[],issues=[],occurrences=new Map(),ignored=new Set(skippedLines.map(Number));let duplicates=0;
  const mapped=parsed.rows.map((data,index)=>({data,index:index+2,date:String(data[mapping.date]||'').trim()})).sort((a,b)=>a.date.localeCompare(b.date)||a.index-b.index);
  const disputed=new Map();
- const openings=new Map(model.bookings.filter(booking=>booking.opening).map(booking=>[booking.positionId,booking]));
+ const openings=journalOpeningIndex(model);
  if(openings.size){
   const groups=new Map();
   const timeHeader=parsed.headers.find(header=>/^(zeitstempel|ausführungszeit|timestamp|trade ?time)$/i.test(csvHeaderKey(header)));

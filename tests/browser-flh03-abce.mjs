@@ -75,7 +75,9 @@ for(const engine of (process.env.FLH03_ABCE_ENGINES||'chromium').split(',')){
   await nav('positions');assert.equal(await p.locator('[data-action=select-positions]').count(),0,'empty portfolio has no selection action');
   for(const width of [320,390,430,768,1440]){await p.setViewportSize({width,height:850});await nav('dashboard');assert.ok(await p.locator('#onboarding').evaluate(e=>e.getBoundingClientRect().top-Math.max(document.getElementById('mobileHeader').getBoundingClientRect().bottom,document.getElementById('mobileNav').getBoundingClientRect().bottom)>=7),'welcome card clears the shared header and navigation');await nav('history');assert.equal(await p.locator('.history-insights').evaluate(e=>getComputedStyle(e).borderTopWidth),'1px');await scan('C6 empty UI '+width);}
   assert.ok(await p.locator('#historyChart [data-action="start-csv-import"]').isVisible());
-  await p.locator('#headerAddSnapshot').click();assert.ok(await p.locator('#editDialog').isVisible());await p.keyboard.press('Escape');
+  assert.equal(await p.locator('#headerAddSnapshot').count(),0);
+  await p.locator('#historyChart [data-action="start-csv-import"]').click();
+  assert.ok(await p.locator('#editDialog').isVisible());await p.keyboard.press('Escape');
   await p.evaluate(async base=>{const {PortfolioStorage}=await import(new URL('src/browser-portfolio-storage.js',base)),{blankModel,createProvider,createPosition}=await import(new URL('src/model.js',base));const s=new PortfolioStorage();await s.initialize();const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'p',name:'Synthetic'}));m.positions.push(createPosition({providerId:'p',name:'Unproven ETF',symbol:'UNK',kind:'etf',quantity:2,price:100},m));await s.save(m);s.close();},base);
   await p.reload();await nav('history');assert.match(await p.locator('#historyChart').innerText(),/fehlen historische Kurse oder Bestände/);
   for(const [width,height] of [[320,360],[390,844],[768,500],[1440,900]]){await p.setViewportSize({width,height});await scan('empty history '+width);}

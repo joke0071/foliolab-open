@@ -1107,7 +1107,7 @@ function openPositionRemoval(requestedIds=selectedPositionIds){
  $('removalBackup').addEventListener('click',()=>{
   try{
   if(JSON.stringify(model)!==expectedModel)return notify('Vorschau veraltet. Bitte erneut öffnen.',true);
-  const file=localJSONBackupFile(backup(model,{includeHistory:true})),href=URL.createObjectURL(file),link=document.createElement('a');
+  const file=localJSONBackupFile(backup(model,{includeHistory:true,omitRetiredTotals:true})),href=URL.createObjectURL(file),link=document.createElement('a');
   link.href=href;link.download='foliolab-vor-positionsloeschung.json';link.click();setTimeout(()=>URL.revokeObjectURL(href),1000);
   }catch(error){notify(String(error.message||error),true);}
  });
@@ -2155,7 +2155,7 @@ function openSharedCSVImport(){
  });
  const sharedEditor=editor;
  controller=createSharedImportUI({host:$('sharedImportHost'),getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),isActive:()=>editor===sharedEditor&&$('editDialog').open,onReady:ready=>{sharedEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;$('saveDialog').textContent='Gesamten Import übernehmen';},downloadBackup:()=>{
-  const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true}))),link=document.createElement('a');link.href=href;link.download='foliolab-vor-gemeinsamem-import.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
+  const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true,omitRetiredTotals:true}))),link=document.createElement('a');link.href=href;link.download='foliolab-vor-gemeinsamem-import.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
  }});
  sharedEditor.invalidateNativeSimulation=()=>controller.invalidate();
  sharedEditor.cancelCSVAnalysis=controller.cancel;
@@ -2627,7 +2627,7 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
      if(saving||busy||loadFailure||otherTabChangedPortfolio||flatexBindingStale)throw Error('Datenstand nicht aktuell.');
      await portfolioStore.assertCurrent();if(!current())return;
      if(saving||busy||loadFailure||otherTabChangedPortfolio||result.preview.baseline!==JSON.stringify(model))throw Error('Datenstand geändert.');
-     const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true}))),link=document.createElement('a');
+     const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true,omitRetiredTotals:true}))),link=document.createElement('a');
      link.href=href;link.download='FolioLab-Backup-vor-Flatex-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),500);
      flatexNativeBackupBaseline=result.preview.baseline;
     }catch(error){
@@ -2872,7 +2872,7 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
     $('csvBackupNow').addEventListener('click',()=>{
      brokerBackupDownloaded=false;
      try{
-     const blob=localJSONBackupFile(backup(model));
+     const blob=localJSONBackupFile(backup(model,{omitRetiredTotals:true}));
      const href=URL.createObjectURL(blob),a=document.createElement('a');
      a.href=href;a.download='FolioLab-Backup-vor-Flatex-'+new Date().toISOString().slice(0,10)+'.json';
      document.body.append(a);a.click();a.remove();
@@ -3257,7 +3257,7 @@ function readDriveConfig(){
  let prefs={};try{prefs=JSON.parse(localStorage.getItem('foliolab-open-drive-backup-settings-v1')||'{}')}catch{}
  return portableDrivePreferences({clientId:prefs.clientId??'',mode:prefs.mode??'off',retention:prefs.retention??3});
 }
-function fullBackupPayload(data=JSON.parse(backup(model))){
+function fullBackupPayload(data=JSON.parse(backup(model,{omitRetiredTotals:true}))){
  const included=includeBackupConfiguration();
  return createCompleteBackup(data,included?{settings:model.settings,drive:readDriveConfig()}:null,$('fullBackupIncludeHistory')?.checked?model.walletHistory??null:null);
 }
@@ -3288,7 +3288,7 @@ function downloadBookingCSV(){
 }
 $('exportBookingCSV').addEventListener('click',downloadBookingCSV);
 
-function downloadBackup({includeHistory=false}={}){const file=localJSONBackupFile(backup(model,{includeHistory}));const a=document.createElement('a');const url=URL.createObjectURL(file);a.href=url;a.download=`foliolab-backup-${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);backupDone();notify('Backup ohne API-Schlüssel erstellt.');}
+function downloadBackup({includeHistory=false}={}){const file=localJSONBackupFile(backup(model,{includeHistory,omitRetiredTotals:true}));const a=document.createElement('a');const url=URL.createObjectURL(file);a.href=url;a.download=`foliolab-backup-${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);backupDone();notify('Backup ohne API-Schlüssel erstellt.');}
 async function exportEncryptedFile(){
  const json=await encryptWithBackupPassword(JSON.stringify(fullBackupPayload()));
  const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
@@ -3663,7 +3663,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
       readData(){
         if(loadFailure)throw Error('Lokaler Speicher beschädigt. Zuerst die Originaldaten sichern.');
         if(saving||otherTabChangedPortfolio)throw Error('Änderungen in einem anderen Tab oder laufende Speicherung: bitte neu laden beziehungsweise Vorgang abschließen.');
-        return JSON.parse(backup(model));
+        return JSON.parse(backup(model,{omitRetiredTotals:true}));
       },
       readBackupConfiguration(){
         return includeBackupConfiguration()?{settings:model.settings,drive:readDriveConfig()}:null;
@@ -3779,7 +3779,7 @@ $('checkMarketSources').addEventListener('click',async()=>{
 // Migration always includes wallet history. Credentials follow the existing,
 // explicit encrypted-full-backup opt-in; never put them in a plain export.
 async function downloadMigrationBackup(draft){
- const data=JSON.parse(backup(draft,{includeHistory:true}));
+ const data=JSON.parse(backup(draft,{includeHistory:true,omitRetiredTotals:true}));
  const withConfiguration=includeBackupConfiguration();
  const payload=withConfiguration
   ?await encryptWithBackupPassword(JSON.stringify(createCompleteBackup(data,{settings:draft.settings,drive:readDriveConfig()})))

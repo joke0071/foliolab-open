@@ -1,7 +1,7 @@
 /** UH03: native source observations orchestrate the existing journal only. */
 import {parseBitpandaCSV,canonicalBitpandaType} from './bitpanda-preview.js';
 import {sourceDigest,importSourceKey,sourceUnmodified,bookingOwnership,validateImportSource} from './import-identity.js';
-import {executeTransaction,ledgerQuantityAudit,validateJournalEntry,nextJournalSequence} from './transactions.js';
+import {executeTransaction,ledgerQuantityAudit,validateJournalEntry,nextJournalSequence,openingOverlap,openingOverlapText,journalOpeningIndex} from './transactions.js';
 import {BITPANDA_SOURCE,bitpandaWithdrawalId,bitpandaWithdrawalDigest,validateBitpandaWithdrawals} from './bitpanda-withdrawal-evidence.js';
 import {setArchivePresentation} from './booking-history.js';
 import {units,exact,div} from './decimal.js';
@@ -163,6 +163,7 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
  if(providers.size>1)fail('Bitpanda-Quellprodukte müssen zum selben Anbieter gehören.');
  const resolvedOptions={...options,feeModes:resolveTradeFeeModes(model,selected,assignments,options)};
  const draft=structuredClone(model),groups=[],issues=[],touched=new Set();let ready=0,duplicates=0;
+ const openings=journalOpeningIndex(model);
  for(const row of selected){try{
   if(draft.journalEntries.some(j=>j.id===bitpandaWithdrawalId(row.id)))fail('Dieser Bitpanda-Vorgang wurde dauerhaft zurückgenommen. Kein automatischer Wiederimport.');
   const actions=actionsFor(draft,row,assignments,resolvedOptions),bindings=[...new Set(streamIds(row))].map(k=>[k,assignments[k]]).sort((a,b)=>a[0].localeCompare(b[0]));
@@ -174,12 +175,14 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
   }
   if(draft.journalEntries.some(j=>j.source===BITPANDA_SOURCE&&j.id.startsWith('uh03bp:'+row.id+':')))fail('Quellbuchung fehlt zum vorhandenen Journal; keine Wiederbelebung.');
   const affected=new Set(actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId].filter(Boolean)));
+  const status=openingOverlap(model,actions[0].date,affected,{openings,time:new Date(row.values.Timestamp).toISOString()});
+  if(status!=='new'){groups.push({id:row.id,status,actions,message:openingOverlapText[status]});continue;}
   for(const id of affected){
    const p=draft.positions.find(p=>p.id===id),opening=draft.openingPositions.find(o=>o.positionId===id);
-   if(!openingConfirmed)fail('Geprüfte Anfangsbestände vor den neuen Vorgängen ausdrücklich bestätigen.');
+   if(!openingConfirmed&&!openings.has(id))fail('Geprüfte Anfangsbestände vor den neuen Vorgängen ausdrücklich bestätigen.');
    if(opening?.asOf&&opening.asOf>actions[0].date)fail('Datierter Anfangsbestand liegt nach dem Quellenereignis.');
    if(p.kind==='crypto'&&[p.costBasisExact,p.costBasisEUR,p.realizedPnLExact,p.realizedPnLEUR,opening?.costBasisExact,opening?.realizedPnLExact].some(v=>v!=null))fail('Vorhandene bestätigte Kostenbasis bleibt geschützt.');
-   if(draft.bookings.some(b=>b.importSource?.sourceId!==BITPANDA_SOURCE&&[b.positionId,b.cashPositionId,b.targetPositionId].includes(id)))fail('Andere oder manuelle Buchungen benötigen zuerst einen ausdrücklichen Quellenabgleich.');
+   if(draft.bookings.some(b=>b.id!==openings.get(id)?.id&&b.importSource?.sourceId!==BITPANDA_SOURCE&&[b.positionId,b.cashPositionId,b.targetPositionId].includes(id)))fail('Andere oder manuelle Buchungen benötigen zuerst einen ausdrücklichen Quellenabgleich.');
   }
   const candidate=structuredClone(draft);
   for(const [i,action]of actions.entries()){

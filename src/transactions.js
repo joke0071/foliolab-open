@@ -41,15 +41,25 @@ export function openingTerms({boundary='start',marketValueEUR=null,costBasisEUR=
  return {boundary,marketValueEURExact:numeric(marketValueEUR),costBasisEURExact:numeric(costBasisEUR),
   ...(boundary==='instant'?{time:timestamp}:{})};
 }
+export function journalOpeningIndex(model){
+ const result=new Map(model.bookings.filter(booking=>booking.opening).map(booking=>[booking.positionId,booking]));
+ for(const entry of model.journalEntries){
+  if(entry.type!=='legacy-opening')continue;
+  const positionId=entry.postings[0].positionId;
+  if(!result.has(positionId))result.set(positionId,{date:entry.date,journalEntryId:entry.id,opening:{boundary:'unknown'}});
+ }
+ return result;
+}
 /**
  * Determine whether a complete source movement is covered by the evidenced
  * opening. A known closing balance must cover every affected position.
  */
 export function openingOverlap(model,date,positionIds,{complete=true,openings=null,time=null}={}){
- const byPosition=openings??new Map(model.bookings.filter(booking=>booking.opening).map(booking=>[booking.positionId,booking]));
+ const byPosition=openings??journalOpeningIndex(model);
  const positions=[...new Set(positionIds)];
  const states=positions.map(id=>{
   const opening=byPosition.get(id);
+  if(opening?.date===null)return 'open';
   if(!opening||date>opening.date)return 'new';
   if(date<opening.date)return 'open';
   const terms=opening.opening;

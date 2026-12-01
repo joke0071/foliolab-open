@@ -3,7 +3,7 @@ import {validateEthereumBridgeProof,validateKrakenEthereumBridges,krakenEthereum
 import {validateBitcoinBridgeProof,validateKrakenBitcoinBridges,krakenBridgeFor,bitcoinBridgeDigest} from './kraken-bitcoin-bridge.js';
 /** UH03: orchestration over the existing transaction journal, never a second financial engine. */
 import {prepareKrakenSourcePlan,krakenAutoallocationPairs} from './kraken-source-plan.js';
-import {executeTransaction,ledgerQuantityAudit,validateJournalEntry,nextJournalSequence} from './transactions.js';
+import {executeTransaction,ledgerQuantityAudit,validateJournalEntry,nextJournalSequence,openingOverlap,openingOverlapText,journalOpeningIndex} from './transactions.js';
 import {KRAKEN_SOURCE,krakenWithdrawalId,withdrawalDigest,validateKrakenWithdrawals} from './kraken-withdrawal-evidence.js';
 import {sourceDigest,sourceUnmodified,bookingOwnership,importSourceKey,validateImportSource} from './import-identity.js';
 import {units,exact,div} from './decimal.js';
@@ -180,6 +180,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
  if(!Array.isArray(externalReferences)||externalReferences.some(id=>!known.has(id)))throw Error('Bestätigung externer Gegenbereiche ist veraltet.');
  const selected=source.groups.filter(g=>selectedGroups===null||selectedGroups.includes(g.id));
  const draft=structuredClone(model),groups=[],issues=[];let ready=0,duplicates=0;
+ const openings=journalOpeningIndex(model);
  const assignedStreams=new Map(),providers=new Set();
  for(const row of source.observations){
   if(!assignments[row.streamId])continue;
@@ -214,6 +215,9 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    }
    // Exact source balances guard gaps, ordering and replay over already observed holdings.
    if(draft.journalEntries.some(j=>j.source===sourceId&&j.id.startsWith('uh03:'+group.id+':')))unsupported('Kraken-Journal ohne vollständige Quellbuchungen; keine Wiederbelebung.');
+   const touched=new Set(actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId].filter(Boolean)));
+   const status=openingOverlap(model,actions[0].date,touched,{openings,time:group.rows[0].values.time.replace(' ','T')+'Z'});
+   if(status!=='new'){groups.push({id:group.id,status,actions,message:openingOverlapText[status]});continue;}
    const expected=new Map(),streams=new Map();
    for(const row of group.rows){
     const p=position(draft,row,assignments);
@@ -221,7 +225,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
     if(opening?.asOf&&opening.asOf>row.values.time.slice(0,10))unsupported('Datierter Anfangsbestand liegt nach diesem Quellenereignis. Kein historisches Aufaddieren.');
     if(opening?.costBasisExact!=null||opening?.realizedPnLExact!=null)unsupported('Bestätigte Kostenbasis im Anfangsbestand bleibt geschützt.');
     const before=qty(p);
-    if(!openingConfirmed&&before!==0n&&!draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&b.positionId===p.id))unsupported('Bestehenden Anfangsbestand und seinen zeitlichen Bezug ausdrücklich bestätigen.');
+    if(!openingConfirmed&&before!==0n&&!openings.has(p.id)&&!draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&b.positionId===p.id))unsupported('Bestehenden Anfangsbestand und seinen zeitlichen Bezug ausdrücklich bestätigen.');
     if(!streams.has(p.id))streams.set(p.id,[]);
     streams.get(p.id).push(row);
    }
@@ -229,8 +233,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
     const trail=krakenBalanceTrail(rows,qty(draft.positions.find(p=>p.id===id)));
     expected.set(id,units(trail.at(-1).balanceExact));
    }
-   const touched=new Set(actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId].filter(Boolean)));
-   if(draft.bookings.some(b=>b.importSource?.sourceId!==sourceId&&[b.positionId,b.targetPositionId,b.cashPositionId].some(id=>touched.has(id))))unsupported('Andere oder manuelle Buchungen benötigen einen ausdrücklichen Quellenabgleich.');
+   if(draft.bookings.some(b=>b.id!==openings.get(b.positionId)?.id&&b.importSource?.sourceId!==sourceId&&[b.positionId,b.targetPositionId,b.cashPositionId].some(id=>touched.has(id))))unsupported('Andere oder manuelle Buchungen benötigen einen ausdrücklichen Quellenabgleich.');
    for(const id of touched){const p=draft.positions.find(p=>p.id===id);if(p.kind==='crypto'&&(p.costBasisExact!=null||p.costBasisEUR!=null||p.realizedPnLExact!=null||p.realizedPnLEUR!=null))unsupported('Vorhandene bestätigte Kostenbasis oder realisierte Ergebnisse zuerst fachlich abgleichen.');}
    const candidate=structuredClone(draft);
    for(const [i,action] of actions.entries()){

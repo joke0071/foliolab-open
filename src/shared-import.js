@@ -8,7 +8,7 @@ import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
 import {BITPANDA_SOURCE,previewBitpandaImport,confirmBitpandaImport} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.js';
-import {openingOverlap,openingOverlapText} from './transactions.js';
+import {openingOverlap,openingOverlapText,journalOpeningIndex} from './transactions.js';
 import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,sourceUnmodified,inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
 import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
@@ -368,7 +368,7 @@ export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[
   return booking.importSource&&!sourceUnmodified(model,booking)?{...link,manual:true}:link;
  });
  const identity=planCSVSourceIdentities(observations,prior);
- const manualOpenings=new Map(model.bookings.filter(booking=>booking.opening).map(booking=>[booking.positionId,booking]));
+ const manualOpenings=journalOpeningIndex(model);
  const economicGroups=new Map();
  if(manualOpenings.size){
   const observationsByLine=new Map(observations.map(row=>[JSON.stringify([row.fileIndex,row.line]),row]));
@@ -768,7 +768,8 @@ function automaticKraken(model,files){
  const inputs=files.map(file=>file.document), plan=previewKrakenImport(base,inputs,assignments);
  const applied=plan.groups.filter(g=>g.status==='ready');
  if(!applied.length&&plan.issues.length)throw Error([...new Set(plan.issues.map(i=>i.message))].slice(0,4).join(' '));
- if(!applied.length)return {draft:model,duplicates:plan.duplicates};
+ const excluded=[...plan.issues.map(i=>i.message),...plan.groups.map(group=>openingOverlapText[group.status]).filter(Boolean)];
+ if(!applied.length)return {draft:model,duplicates:plan.duplicates,excluded};
  const draft=plan.simulated, affected=new Set(applied.flatMap(g=>g.actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId])));
  const usedAccounts=new Set(draft.positions.filter(p=>affected.has(p.id)).map(p=>p.accountId));
  const usedProviders=new Set(draft.accounts.filter(a=>usedAccounts.has(a.id)).map(a=>a.providerId));
@@ -792,13 +793,14 @@ function automaticKraken(model,files){
   bindings:identity.sourceState.bindings.filter(b=>accountIds.has(b.accountId)&&(!b.positionId||positionIds.has(b.positionId))),
   links:identity.sourceState.links.filter(link=>stored.has(link.key)||linked.has(link.key)).map(link=>
    linked.has(link.key)?{...link,bookingId:linked.get(link.key)}:link)};
- return {draft,duplicates:plan.duplicates,excluded:plan.issues.map(i=>i.message)};
+ return {draft,duplicates:plan.duplicates,excluded};
 }
 
 function automaticFlatex(model,files){
  const outcome=(preview,excluded=[])=>({
   draft:preview.ready||preview.evidenceUpdates?preview.simulated:model,
-  duplicates:preview.duplicates,evidenceUpdates:preview.evidenceUpdates??0,excluded,
+  duplicates:preview.duplicates,evidenceUpdates:preview.evidenceUpdates??0,
+  excluded:[...excluded,...preview.rows.map(row=>openingOverlapText[row.status]).filter(Boolean)],
  });
  const documents=withRetainedFlatexDepot(model,files.map(file=>file.document));
  const known=knownFlatexFollowup(model,documents);
@@ -863,7 +865,8 @@ function automaticPackage(model,kind,files){
   }
   const assignments=Object.fromEntries([...bindings].filter(([,ids])=>ids.size===1).map(([stream,ids])=>[stream,[...ids][0]]));
   const preview=previewBitpandaImport(model,files.map(file=>file.document),assignments);
-  if(!preview.ready&&!preview.issues.length)return {draft:model,duplicates:preview.duplicates};
+  if(!preview.ready&&!preview.issues.length)return {draft:model,duplicates:preview.duplicates,
+   excluded:preview.groups.map(group=>openingOverlapText[group.status]).filter(Boolean)};
   throw Error([...new Set(preview.issues.map(i=>i.message))].slice(0,4).join(' ')||
    'Für diese Bitpanda-Vorgänge fehlen unabhängig belegte Endbestände.');
  }

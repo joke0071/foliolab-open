@@ -1,4 +1,4 @@
-import {JOURNAL_HISTORY_VERSION,removeLegacyPortfolioTotals,migrateOpeningBalances,skippedTotalMessage,normalizeLegacyQuoteText} from './journal-migration.js';
+import {JOURNAL_HISTORY_VERSION,omitLegacyPortfolioTotals,removeLegacyPortfolioTotals,migrateOpeningBalances,skippedTotalMessage,normalizeLegacyQuoteText} from './journal-migration.js';
 import {euroFormatter} from './format.js';
 import {hasFlatexNetState,validateFlatexNetSettlements} from './flatex-net-settlement.js';
 import {validateKrakenSolanaBridges,hasKrakenSolanaState} from './kraken-solana-bridge.js';
@@ -200,6 +200,7 @@ export function safeImport(raw,{migrate=false,report=null}={}){
    if(report)report.message=message;
    return model;
   }
+  if(raw?.journalHistoryVersion===JOURNAL_HISTORY_VERSION&&!Object.hasOwn(raw,'snapshots'))raw={...raw,snapshots:[]};
   // Archive-capable portfolios opt into v4 only on explicit archive commit.
   // v190 and older reject this marker before ignoring unknown display metadata.
   const sourceFormat=raw?.version===6,unifiedFormat=raw?.version===5,archiveFormat=raw?.version===4;
@@ -367,7 +368,7 @@ export function migratePortfolio(raw){
  const model=candidate.journalHistoryVersion===JOURNAL_HISTORY_VERSION?candidate:safeImport(migrateOpeningBalances(candidate));
  return {model,message:skippedTotalMessage(skipped,{empty:!model.positions.length&&!model.bookings.length})};
 }
-export function backup(model,{includeHistory=false}={}){assertDataVersion(model);validateUnpricedUSDTransfers(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings=defaultSettings();return JSON.stringify(copy,null,2);}
+export function backup(model,{includeHistory=false,omitRetiredTotals=false}={}){assertDataVersion(model);validateUnpricedUSDTransfers(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings=defaultSettings();if(omitRetiredTotals)omitLegacyPortfolioTotals(copy);return JSON.stringify(copy,null,2);}
 /** Daten niemals stillschweigend durch ein leeres Portfolio ersetzen, wenn der Speicher fehlerhaft ist. */
 const observedStorage=new WeakMap();
 export function load(storage=globalThis.localStorage){

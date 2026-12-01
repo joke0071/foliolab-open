@@ -5,6 +5,11 @@ import {captureOpenings,nextJournalSequence,validCalendarDate} from './transacti
 export const JOURNAL_HISTORY_VERSION=1;
 const totalLists=['snapshots','checkpoints','stichtage'];
 
+export function omitLegacyPortfolioTotals(data){
+ for(const field of totalLists)delete data[field];
+ return data;
+}
+
 export const isDerivedQuoteText=value=>/stichtag|abgeleit/i.test(String(value??''));
 export const normalizeLegacyQuoteText=value=>typeof value==='string'?value.replace(/stichtag/gi,'Bewertungstag'):value;
 

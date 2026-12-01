@@ -133,6 +133,7 @@ test('Altportfolio and native CSV migrate deterministically, retaining an undate
  assert.equal(ledgerQuantityAudit(first.model).ok,true);
  assert.equal(first.model.positions.find(p=>p.id===positionId).quantityExact,'10');
  assert.equal(projectHistoricalPortfolio(first.model,{dates:[start]}).days[0].totalEURExact,null);
+ assert.equal(openingOverlap(first.model,next,[positionId]),'overlap-open');
  const csv=inspectCSVBytes(new TextEncoder().encode(writeBookingCSV(first.model)),{name:'synthetic.csv'});
  assert.equal(csv.kind,'foliolab');
  const restored=readBookingCSV(csv.document);

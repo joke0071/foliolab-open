@@ -5,7 +5,7 @@ import {inspectNativeFlatexOrderLinks} from './flatex-settlements.js';
 import {auditNativeFlatexSettlementAmounts} from './flatex-settlement-audit.js';
 import {reviewNativeFlatexBindings} from './flatex-native-ui.js';
 import {units,exact,preciseValue,SCALE} from './decimal.js';
-import {validCalendarDate,ledgerQuantityAudit,validateJournalEntry,executeTransaction,appendFlatexCancellation,openingOverlap,openingOverlapText} from './transactions.js';
+import {validCalendarDate,ledgerQuantityAudit,validateJournalEntry,executeTransaction,appendFlatexCancellation,openingOverlap,openingOverlapText,journalOpeningIndex} from './transactions.js';
 import {previewCSV,CSV_FIELDS} from './csv-import.js';
 import {validateFlatexNetReconciliations} from './flatex-net-reconciliation.js';
 import {assetKey} from './assets.js';
@@ -450,7 +450,7 @@ export function prepareFlatexNetPreview(model,documents,assignments,{selectedIds
   const selected=selectedIds.map(id=>inspection.pairs.find(p=>p.id===id));if(selected.some(p=>!p))throw Error('Ausgewählte Gruppe geändert oder nicht eindeutig.');
   const binding=reviewNativeFlatexBindings(model,inspection.identities,assignments,{stale});
   const draft=structuredClone(model),parsed={headers:[...CSV_FIELDS],rows:[],sourceIdentities:{},sourceName:''};
-  const openings=new Map(model.bookings.filter(b=>b.opening).map(b=>[b.positionId,b]));
+  const openings=journalOpeningIndex(model);
   const touched=new Set(),augmentedRepeats=[],overlaps=[];let evidenceUpdates=0;
   for(const proof of selected.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id))){
    validateNetSettlement(proof);

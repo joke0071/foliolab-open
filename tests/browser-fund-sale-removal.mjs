@@ -76,9 +76,9 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   await ready(page);
   return page;
  }
- async function book(ctx,withCheckpoint){
+ async function book(ctx,withLaterUse){
   const page=await open(ctx);
-  const buffer=await page.evaluate(async({oracle,withCheckpoint})=>{
+  const buffer=await page.evaluate(async({oracle,withLaterUse})=>{
    const {blankModel,createProvider,createAccount,createPosition,backup}=await import('/src/model.js');
    const {executeTransaction}=await import('/src/transactions.js');
    const model=blankModel();
@@ -93,11 +93,11 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
     ['fund','Fondsanteile','depot','fund',oracle.quantity,'103.16',oracle.basis,'EUR'],
     ['cash','Verrechnung EUR','settlement','cash',oracle.fixture.openingCash,'1',null,'EUR'],
     ['other-cash','Unabhängiges Guthaben','separate','cash','100','1',null,'EUR'],
-    ...(!withCheckpoint?[['unknown-fx','USD ohne EUR-Kurs','usd','cash','1','1',null,'USD']]:[])
+    ...(!withLaterUse?[['unknown-fx','USD ohne EUR-Kurs','usd','cash','1','1',null,'USD']]:[])
    ])model.positions.push(createPosition({id,name,accountId,kind,quantity,price,costBasisExact,currency,providerId:provider.id},model));
    executeTransaction(model,{id:'independent-deposit',positionId:'other-cash',type:'deposit',quantity:oracle.fixture.independentDeposit,date:'2019-01-02',unitPrice:'1'});
    return backup(model);
-  },{oracle,withCheckpoint});
+  },{oracle,withLaterUse});
   await restore(page,Buffer.from(buffer));
   const before=await read(page);
   await selectCSV(page);
@@ -112,7 +112,7 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   assert.deepEqual(amounts(model,'fund'),['0','0',oracle.result]);
   assert.deepEqual(amounts(model,'cash'),[oracle.cash,null,null]);
   assert.deepEqual(journal.postings.map(p=>[p.role,p.quantityDeltaExact,p.amountBookEURExact]),oracle.postings);
-  assert.equal(model.snapshots.length,withCheckpoint?1:0);
+  assert.equal(model.snapshots.length,0);
   assert.deepEqual(model.externalCashFlows,JSON.parse(before.raw).externalCashFlows);
   return {page,before,booked,model,sale,journal};
  }
@@ -120,15 +120,25 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   const protectedContext=await context();
   const protectedCase=await book(protectedContext,true);
   const protectedPage=protectedCase.page;
+  await protectedPage.evaluate(async()=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const {executeTransaction}=await import('/src/transactions.js');
+   const storage=new PortfolioStorage(),model=await storage.initialize();
+   executeTransaction(model,{id:'synthetic-dependent-withdrawal',type:'withdraw',date:'2019-01-03',
+    positionId:'cash',quantity:'500',unitPrice:1});
+   await storage.save(model);storage.close();
+  });
+  await protectedPage.reload();await ready(protectedPage);await nav(protectedPage,'bookings');
+  const laterUse=await read(protectedPage);
   await manageList(protectedPage,'bookings');
   await protectedPage.locator('[data-booking-row-action=edit][data-id="'+protectedCase.sale.id+'"]').click();
   assert.equal(await protectedPage.locator('#deleteBooking').isDisabled(),true);
-  assert.match(await protectedPage.locator('#dialogFields').textContent(),/Spätere Kontrollpunkte/);
+  assert.match(await protectedPage.locator('#dialogFields').textContent(),/spätere beziehungsweise ungeklärte Verrechnungsvorgänge/);
   await protectedPage.locator('#cancelDialog').click();
   await closed(protectedPage);
   await protectedPage.locator('[data-booking-select="'+protectedCase.sale.id+'"]').check();
   assert.equal(await tool(protectedPage,'remove').isDisabled(),true);
-  // The write entry point also rechecks the original checkpoint.
+  // The write entry point also rechecks the dependent clearing-account withdrawal.
   await tool(protectedPage,'remove').dispatchEvent('click');
   await protectedPage.locator('[name=reason]').fill('BFH Gegenprobe');
   await protectedPage.locator('#saveDialog').click();
@@ -136,7 +146,7 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   assert.equal(await protectedPage.locator('#saveDialog').isVisible(),false);
   await protectedPage.locator('#editorForm').evaluate(e=>e.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
   await protectedPage.locator('#dialogError:not(.hidden)').waitFor();
-  assert.deepEqual(await read(protectedPage),protectedCase.booked);
+  assert.deepEqual(await read(protectedPage),laterUse);
   await protectedContext.close();
 
   const ctx=await context(),{page,before,booked,model,sale,journal}=await book(ctx,false);
@@ -202,14 +212,14 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   results.push({
    engine,browser:browser.version(),status:'PASS',fund:amounts(after,'fund'),settlement:amounts(after,'cash'),
    removedPostings:oracle.postings,remainingExternalFlows:after.externalCashFlows,
-   checkpointProtected:true,abortedUnchanged:true,staleUnchanged:true,requestedSaleOnly:true,
+   dependentClearingProtected:true,abortedUnchanged:true,staleUnchanged:true,requestedSaleOnly:true,
    removedRevision:committed.revision,previousRevision:winner.revision,reimportBlocked:true,
    restoreExact:true,reopenExact:true,reimportBlockedAfterRestore:true,
    backupSha256:createHash('sha256').update(bytes).digest('hex')
   });
   await freshContext.close();
   await ctx.close();
-  console.log(engine+': fund-sale management, independent cash flow, checkpoint, cancel, stale CAS, reimport and restore PASS');
+  console.log(engine+': fund-sale management, independent cash flow, dependent clearing, cancel, stale CAS, reimport and restore PASS');
  }finally{await browser.close();}
 }
 await mkdir('artifacts/gates',{recursive:true});
