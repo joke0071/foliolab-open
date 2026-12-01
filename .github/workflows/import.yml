@@ -458,32 +458,41 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/check-cloudflare-access.py
 
-  live-acceptance:
-    name: Release package browser acceptance
+  live-acceptance-chromium:
+    name: Release package browser acceptance (Chromium)
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [cloudflare-access]
     permissions:
       contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 55
-    env:
+    env: &release-browser-env
       ACCEPTANCE_BASE: http://127.0.0.1:4173/
       UI_QUALITY_BASE: http://127.0.0.1:4173/
       TRANSFER_STATE_BASE: http://127.0.0.1:4173/
       RELEASE_SHA: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - &release-browser-checkout
+        uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - &release-browser-node
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Serve the release package in the runner
+      - &release-browser-package
+        name: Serve the release package in the runner
         run: |
           set -euo pipefail
-          mkdir -p _site
+          mkdir -p artifacts/gates _site
+          checkout_sha="$(git rev-parse HEAD)"
+          printf 'release=%s\ncheckout=%s\nrun=%s\nattempt=%s\njob=%s\n' \
+            "$RELEASE_SHA" "$checkout_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" \
+            | tee artifacts/gates/release-checkout.txt
+          test "$checkout_sha" = "$RELEASE_SHA"
           cp -R index.html styles.css manifest.webmanifest sw.js LICENSE src icons _site/
-          python3 -m http.server 4173 --bind 127.0.0.1 --directory _site > "$RUNNER_TEMP/foliolab-http.log" 2>&1 &
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory _site > artifacts/gates/release-http.log 2>&1 &
           curl --retry 10 --retry-connrefused --retry-delay 1 --fail --silent http://127.0.0.1:4173/sw.js | cmp sw.js -
       - name: Install existing Chromium acceptance tools
         run: |
@@ -498,7 +507,6 @@ jobs:
           UI_QUALITY_SCREENSHOTS: '1'
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
           echo "LIVE_QA_SHA $RELEASE_SHA"
           node tests/browser-live-acceptance.mjs 2>&1 | tee artifacts/gates/production-core.log
           LOADING_BASE="$ACCEPTANCE_BASE" node tests/browser-loading-pwa.mjs 2>&1 | tee artifacts/gates/production-loading-chromium.log
@@ -521,6 +529,44 @@ jobs:
           cp artifacts/gates/ui-quality.json artifacts/gates/production-ui-chromium.json
           node tests/browser-transfer-states.mjs 2>&1 | tee artifacts/gates/production-transfers-chromium.log
           cp artifacts/gates/transfer-states.json artifacts/gates/production-transfers-chromium.json
+      - name: Expose bounded synthetic screenshots for visual review
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          const files=[['c5-positions','artifacts/gates/ui-positions-390.png'],['c5-bookings','artifacts/gates/c5-bookings-390.png'],['c5-connections','artifacts/gates/c5-connections-390.png'],['c5-connections-viewport','artifacts/gates/c5-connections-viewport-390.png']];
+          for(const [id,path]of files){
+            const bytes=readFileSync(path);
+            if(bytes.length>256000)throw Error('Synthetic screenshot exceeds bounded review payload');
+            const data=bytes.toString('base64');
+            console.log('LIVE_IMAGE_BEGIN '+JSON.stringify({id,path,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),release:process.env.RELEASE_SHA}));
+            for(let offset=0;offset<data.length;offset+=4000)console.log('LIVE_IMAGE_CHUNK '+id+' '+offset/4000+' '+data.slice(offset,offset+4000));
+            console.log('LIVE_IMAGE_END '+id);
+          }
+          JS
+      - name: Preserve release package acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-package-acceptance-chromium-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/gates/
+          if-no-files-found: error
+          retention-days: 7
+
+  live-acceptance-cross:
+    name: Release package browser acceptance (Firefox/WebKit)
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [cloudflare-access]
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env: *release-browser-env
+    steps:
+      - *release-browser-checkout
+      - *release-browser-node
+      - *release-browser-package
       - name: Install Firefox and WebKit for cross-engine regression
         timeout-minutes: 8
         run: |
@@ -571,27 +617,29 @@ jobs:
           cp artifacts/gates/ui-quality.json artifacts/gates/production-ui-cross.json
           node tests/browser-transfer-states.mjs 2>&1 | tee artifacts/gates/production-transfers-cross.log
           cp artifacts/gates/transfer-states.json artifacts/gates/production-transfers-cross.json
-      - name: Expose bounded synthetic screenshots for visual review
-        run: |
-          set -euo pipefail
-          node --input-type=module <<'JS'
-          import {readFileSync} from 'node:fs';
-          import {createHash} from 'node:crypto';
-          const files=[['c5-positions','artifacts/gates/ui-positions-390.png'],['c5-bookings','artifacts/gates/c5-bookings-390.png'],['c5-connections','artifacts/gates/c5-connections-390.png'],['c5-connections-viewport','artifacts/gates/c5-connections-viewport-390.png']];
-          for(const [id,path]of files){
-            const bytes=readFileSync(path);
-            if(bytes.length>256000)throw Error('Synthetic screenshot exceeds bounded review payload');
-            const data=bytes.toString('base64');
-            console.log('LIVE_IMAGE_BEGIN '+JSON.stringify({id,path,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),release:process.env.RELEASE_SHA}));
-            for(let offset=0;offset<data.length;offset+=4000)console.log('LIVE_IMAGE_CHUNK '+id+' '+offset/4000+' '+data.slice(offset,offset+4000));
-            console.log('LIVE_IMAGE_END '+id);
-          }
-          JS
       - name: Preserve release package acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: release-package-acceptance-${{ github.sha }}
+          name: release-package-acceptance-cross-${{ github.sha }}-${{ github.run_attempt }}
           path: artifacts/gates/
           if-no-files-found: error
           retention-days: 7
+
+  live-acceptance:
+    name: Release package browser acceptance
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [live-acceptance-chromium, live-acceptance-cross]
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require both release browser jobs to succeed
+        env:
+          CHROMIUM_RESULT: ${{ needs.live-acceptance-chromium.result }}
+          CROSS_RESULT: ${{ needs.live-acceptance-cross.result }}
+        run: |
+          set -euo pipefail
+          printf 'Chromium: %s\nFirefox/WebKit: %s\n' "$CHROMIUM_RESULT" "$CROSS_RESULT"
+          test "$CHROMIUM_RESULT" = success
+          test "$CROSS_RESULT" = success
