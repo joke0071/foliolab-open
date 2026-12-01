@@ -324,7 +324,21 @@ const lotBasis=lots=>lots.some(lot=>lot.cost===null)?null:lots.reduce((sum,lot)=
 const compareLots=(a,b)=>(a.date??'').localeCompare(b.date??'')||(a.sourceTime??'').localeCompare(b.sourceTime??'')||
  a.sequence-b.sequence||a.origin.localeCompare(b.origin);
 
-function fifoProjection(model,ordered){
+function fifoProjection(model,ordered,period){
+ const cutoffs=period?[...new Set(period.dates)].sort():[];
+ const included=id=>period.positionIds.has(id);
+ const record=(entry,post,fields)=>{
+  if(period&&entry.date>period.start&&entry.date<=period.end&&post&&included(post.positionId))
+   period.record(entry,post,fields);
+ };
+ const snapshot=date=>{
+  const basis=new Map();
+  for(const [id,state] of states){
+   if(included(id))basis.set(id,lotBasis(state.lots.slice(state.firstLot)));
+  }
+  period.snapshot(date,basis);
+ };
+ let cutoff=0;
  const states=new Map(),byJournal=new Map(),reverseTargets=new Set(),beforeTrade=new Map();
  const positions=new Map(model.positions.filter(position=>position.kind!=='cash'&&!position.wallet?.enabled).map(position=>[position.id,position]));
  for(const opening of model.openingPositions??[]){
@@ -356,6 +370,7 @@ function fifoProjection(model,ordered){
   tradeDays.set(key,day);
  }
  for(const entry of ordered){
+  while(cutoff<cutoffs.length&&cutoffs[cutoff]<entry.date)snapshot(cutoffs[cutoff++]);
   const booking=byJournal.get(entry.id),movements=entry.postings.filter(post=>states.has(post.positionId)&&
    post.quantityDeltaExact!=null&&(['correction','legacy-opening'].includes(entry.type)||units(post.quantityDeltaExact)!==0n));
   if(!movements.length)continue;
@@ -366,13 +381,19 @@ function fifoProjection(model,ordered){
   if(entry.type==='flatex_cancellation'&&booking?.flatexCancellation){
    const restored=beforeTrade.get(booking.flatexCancellation.originalBookingId);
    if(!restored)throw Error('FIFO-Lots des stornierten Originals fehlen.');
+   record(entry,movements.find(post=>post.positionId===booking.positionId),{kind:'revision'});
    states.set(booking.positionId,restored);
    continue;
   }
   const out=movements.find(post=>post.role==='transfer-out'||post.role==='nonmonetary-out');
   const incoming=movements.find(post=>post.role==='transfer-in'||post.role==='nonmonetary-in');
   if(out&&incoming&&movements.length===2){
-   const received=resizeLots(takeFifoLots(states.get(out.positionId),-units(out.quantityDeltaExact)),units(incoming.quantityDeltaExact));
+   const taken=takeFifoLots(states.get(out.positionId),-units(out.quantityDeltaExact));
+   const received=resizeLots(taken,units(incoming.quantityDeltaExact));
+   if(period){
+    record(entry,out,{kind:'out',basis:lotBasis(taken)});
+    record(entry,incoming,{kind:'in',basis:lotBasis(received)});
+   }
    const target=states.get(incoming.positionId);
    target.lots=[...target.lots.slice(target.firstLot),...received].sort(compareLots);
    target.firstLot=0;
@@ -385,6 +406,7 @@ function fifoProjection(model,ordered){
     const opening=entry.legacyOpening,cost=opening.costBasisExact===null?null:units(opening.costBasisExact);
     if(delta>0n)state.lots.push({origin:entry.id,date:entry.date,sequence:0,quantity:delta,cost});
     else state.emptyBasis=cost;
+    if(delta>0n)record(entry,post,{kind:'in',basis:cost});
     if(opening.realizedPnLExact!==null){state.realized=units(opening.realizedPnLExact);state.hadSale=true;}
     continue;
    }
@@ -394,6 +416,7 @@ function fifoProjection(model,ordered){
     continue;
    }
    if(entry.type==='correction'){
+    record(entry,post,{kind:'revision'});
     const quantity=state.lots.slice(state.firstLot).reduce((sum,lot)=>sum+lot.quantity,delta);
     state.lots=quantity>0n?[{origin:entry.id,date:entry.date,sequence:entry.sequence??0,quantity,cost:null}]:[];
     state.firstLot=0;state.emptyBasis=null;
@@ -402,10 +425,11 @@ function fifoProjection(model,ordered){
    const tradeCostKnown=booking&&booking.costsVerified!==false&&booking.feeEUR!==null&&booking.taxEUR!==null&&
     post.role==='asset'&&post.amountBookEURExact!==FX_UNKNOWN;
    if(delta>0n){
+    const cost=entry.opening?.costBasisEURExact!=null?units(entry.opening.costBasisEURExact):
+     entry.type==='buy'&&tradeCostKnown&&!state.uncertainDays.has(entry.date)?units(post.amountBookEURExact)+charges:null;
     state.lots.push({origin:booking?.id??entry.id,date:entry.date,sequence:entry.sequence??0,quantity:delta,
-     sourceTime:entry.sourceTime,unsequenced:entry.source!=='manual'&&!entry.sourceTime,
-     cost:entry.opening?.costBasisEURExact!=null?units(entry.opening.costBasisEURExact):
-      entry.type==='buy'&&tradeCostKnown&&!state.uncertainDays.has(entry.date)?units(post.amountBookEURExact)+charges:null});
+     sourceTime:entry.sourceTime,unsequenced:entry.source!=='manual'&&!entry.sourceTime,cost});
+    record(entry,post,{kind:'in',basis:cost});
    }else{
     const tradeDay=tradeDays.get(JSON.stringify([post.positionId,entry.date]));
     if(entry.type==='sell'&&tradeDay?.buy&&tradeDay.unsequenced){
@@ -418,11 +442,14 @@ function fifoProjection(model,ordered){
     const used=lotBasis(takeFifoLots(state,-delta));
     if(entry.type==='sell'){
      state.hadSale=true;
-     state.realized=state.realized===null||used===null||!tradeCostKnown?null:state.realized-units(post.amountBookEURExact)-charges-used;
-    }
+     const proceeds=tradeCostKnown?-units(post.amountBookEURExact)-charges:null;
+     state.realized=state.realized===null||used===null||proceeds===null?null:state.realized+proceeds-used;
+     record(entry,post,{kind:'sell',basis:used,proceeds});
+    }else record(entry,post,{kind:'out',basis:used});
    }
   }
  }
+ while(cutoff<cutoffs.length)snapshot(cutoffs[cutoff++]);
  return new Map([...states].map(([positionId,state])=>{
   const lots=state.lots.slice(state.firstLot),basis=lots.length?lotBasis(lots):state.emptyBasis;
   return [positionId,{costBasisExact:basis===null?null:exact(basis),
@@ -433,7 +460,7 @@ function fifoProjection(model,ordered){
 }
 
 /** Replay exact journal quantities once. Optional views share the same validation and ordering. */
-export function replayJournalQuantities(model,{pendingUSDJournalId=null,includeTimeline=false,includeCosts=false}={}){
+export function replayJournalQuantities(model,{pendingUSDJournalId=null,includeTimeline=false,includeCosts=false,costPeriod=null}={}){
  validateUnpricedUSDTransfers(model,{pendingJournalId:pendingUSDJournalId});
  const precisionByPosition=new Map(model.positions.map(p=>[p.id,quantityMath(p.wallet)]));
  const mathFor=id=>precisionByPosition.get(id)??quantityMath(null);
@@ -478,7 +505,7 @@ export function replayJournalQuantities(model,{pendingUSDJournalId=null,includeT
   const math=mathFor(p.id);
   if(expected!==math.units(p.quantityExact??p.quantity))mismatches.push({positionId:p.id,expected:math.exact(expected),actual:String(p.quantityExact??p.quantity)});
  }
- return {ok:mismatches.length===0,mismatches,timeline,costs:includeCosts&&mismatches.length===0?fifoProjection(model,ordered):null};
+ return {ok:mismatches.length===0,mismatches,timeline,costs:(includeCosts||costPeriod)&&mismatches.length===0?fifoProjection(model,ordered,costPeriod):null};
 }
 
 export function ledgerQuantityAudit(model,options){
