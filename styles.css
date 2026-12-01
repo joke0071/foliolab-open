@@ -3380,6 +3380,60 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  align-content:center;
  padding-block:calc(8px + env(safe-area-inset-top)) 10px
 }
+/* Reuse each tab's empty-state signal so filters and populated headers keep their layout. */
+body:not(.portfolio-unavailable) #mobileHeader:is(
+ [data-section=dashboard]:has(#dashboardValueLabel[data-empty]):not(:has(#marketPanel:not([hidden]))),
+ [data-section=history]:has(#historyEntryPrompt:not([hidden])),
+ [data-section=positions]:has(#mobileContext .position-start),
+ [data-section=bookings]:has(#mobileContext .booking-prompt:not([hidden])),
+ [data-section=more]:has(#systemHeader[data-backup=empty])
+){
+ min-height:calc(120px + env(safe-area-inset-top));
+ align-content:start;
+ padding-block:calc(12px + env(safe-area-inset-top)) 12px;
+ @media(max-width:720px){
+  padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right));
+ }
+ & :is(.dashboard-current,#historyEntry,.position-start>div:first-child,.booking-summary-copy){
+  display:grid;
+  grid-template-rows:minmax(var(--header-title-row),auto) auto;
+  gap:4px;
+  padding:0;
+ }
+ & :is(#dashboardValueLabel,.main-header-title,.entry-title,.booking-scope){
+  align-self:center;
+  margin:0;
+  color:var(--ink);
+  font-size:var(--header-title-size);
+  font-weight:700;
+  line-height:1.25;
+  letter-spacing:-.03em;
+  overflow-wrap:anywhere;
+ }
+ & :is(#totalValue,.main-header-subtitle,.entry-prompt,.booking-prompt){
+  margin:0;
+  color:var(--muted);
+  font-size:.875rem;
+  font-weight:400;
+  line-height:1.35;
+  letter-spacing:normal;
+  overflow-wrap:anywhere;
+ }
+ &[data-section=more] #systemHeader{grid-template-rows:minmax(var(--header-title-row),auto) auto;gap:4px}
+ &[data-section=more] .system-heading{flex-wrap:wrap;white-space:normal}
+ &[data-section=more] .system-status-row:not(:has(>nav:not([hidden]))){display:none}
+ &[data-section=dashboard] #mobilePortfolioHead{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:start;
+  gap:4px 12px;
+ }
+ &[data-section=dashboard] .dashboard-metrics{order:0;flex:1 1 10em;min-width:0}
+ &[data-section=dashboard] .overview-wordmark{display:none}
+ &[data-section=dashboard] #overviewModes{
+  order:1;display:grid;align-content:center;min-height:var(--header-title-row);margin-inline-start:auto
+ }
+}
 .main-header-title,#mobileContext .entry-title,#mobileContext .booking-scope{
  margin:0;font-size:var(--header-title-size);font-weight:700;line-height:1.25;letter-spacing:-.03em
 }
