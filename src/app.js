@@ -3,7 +3,7 @@ import {withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {previewBookingCSV,writeBookingCSV} from './booking-csv.js';
 import {createMarketHeader} from './market-header.js';
 import {overviewChartView,historyCardSamples,historyPeriodSummary,filteredBookingNet} from './tab-summaries.js';
-import {createSectionViews} from './section-views.js';
+import {bindDialogDisclosure,bindInfoDialog,createSectionViews} from './section-views.js';
 import {units,exact as exactDecimal,div,SCALE} from './decimal.js';
 import {createInstallHintPreference} from './install-hint-preference.js';
 import {bookingFileSelectionMarkup,createSharedImportUI,csvIntakeMarkup,onCSVFileDrop,showCSVIdentityReview} from './shared-import-ui.js';
@@ -50,6 +50,7 @@ import {euroFormatter,svg,calendarDateLabel,exactQuantityLabel} from './format.j
 import {positionIconName} from './position-icons.js';
 import {installCredentialVisibility} from './credential-visibility.js';
 import {createDialogDiscardGuard} from './dialog-discard.js';
+import {canOpenModal,closeModal,configureModal,modalOpener,openModal,trackModalOpeners} from './modal.js';
 import {economicFormGuidance} from './economic-form-ui.js';
 import {hasOverviewPortfolioData,wealthChangePresentation,renderProviderAccounts,drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
 import {groupExtraWealthPeriods,layoutPeriodMore,bindPeriodMore,renderChartPeriodButtons,filterChartPeriod,syncChartPeriodButtons} from './chart-periods.js';
@@ -265,10 +266,11 @@ historyMetric.addEventListener('click',event=>{
  const button=event.target.closest('[data-history-unit]');
  if(button){historyUnit=button.dataset.historyUnit;renderHistory();}
 });
+trackModalOpeners();
 document.querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
+bindInfoDialog($('historyInfoToggle'),$('historyCardInfo'));
 const sourceStatusInfo=$('sourceStatusInfo');
-sourceStatusInfo.addEventListener('beforetoggle',event=>{
- if(event.newState!=='open')return;
+bindInfoDialog($('sourceStatusInfoToggle'),sourceStatusInfo,()=>{
  for(const label of sourceStatusInfo.querySelectorAll('[data-source-status-label]')){
   label.textContent=$(label.dataset.sourceStatusLabel).textContent;
  }
@@ -310,7 +312,12 @@ function syncSectionViews(id=sectionHash(page).slice(1)){
 function showRoute({focus=false}={}){
  const compact=mobileMenuPinned();
  if(page!=='dashboard')marketHeader.leave();
- if(page!=='more'&&sourceStatusInfo.matches(':popover-open'))sourceStatusInfo.hidePopover();
+ if(page!=='more')closeModal(sourceStatusInfo,{restoreFocus:false});
+ if(page!=='history'){
+  closeModal($('historyCardInfo'),{restoreFocus:false});
+  historyOptionsDialog.close({restoreFocus:false});
+  historyCalendarDialog.close({restoreFocus:false});
+ }
  placeListSummary();
  $('mobileHeader').dataset.section=page;
  const id=sectionHash(page).slice(1);
@@ -690,8 +697,14 @@ function showPositionDetail(id){
   const mount=[...$('providerOverview').querySelectorAll('[data-position-detail]')].find(el=>el.dataset.positionDetail===id);
   if(!p||!mount||!mount.closest('details[data-position-id]')?.open)return;
   const days=positionDetailRanges.get(id)||30;
-  const sourcesOpen=mount.querySelector('.position-period-more')?.open===true;
-  mount.innerHTML=positionDetailMarkup(p,model,{esc,money,quant,sourcesOpen});
+  const previous=mount.querySelector('.position-period-popover[open]');
+  if(previous)closeModal(previous,{restoreFocus:false});
+  mount.innerHTML=positionDetailMarkup(p,model,{esc,money,quant});
+  const tools=mount.querySelector('.position-period-more');
+  if(tools){
+   const controller=bindDialogDisclosure(tools,tools.querySelector('dialog'));
+   if(previous)controller.show();
+  }
   void loadPositionDetail(p,model,mount,{days,esc,money,dateLabel});
 }
 // Calendar dates keep their day even if the device time zone changes while the app stays open.
@@ -791,10 +804,10 @@ function renderHistoryCard(model,samples,data,basis){
  const sameScope=basis!=='partial'||new Set(usable.map(sample=>(sample.components||[]).map(c=>c.positionId).sort().join('|'))).size<=1;
  if(!sameScope)notes.push('Die bewerteten Positionen wechseln im Zeitraum. Eine gemeinsame Vermögensspanne ist nicht vergleichbar.');
  if(usable.length&&usable.length!==data.length)notes.push('Tage ohne vollständige Bewertung bleiben offen.');
- const info=$('historyCardInfo');
- if(info.matches(':popover-open'))info.hidePopover();
+ const info=$('historyCardInfoBody');
  info.textContent=notes.filter(Boolean).join(' ');
  $('historyInfoToggle').hidden=!info.textContent;
+ if(!info.textContent)closeModal($('historyCardInfo'));
  $('historyExpandPeriod').hidden=Boolean(last)||range==='all'||!samples.length;
  $('historyValueLabel').textContent=leftLabel;
  $('historyValueAmount').textContent=left;
@@ -821,7 +834,7 @@ function renderHistory(){
  const modelAvailable=modelHistoryCached.samples.length>0;
  if(modelHistorySelected&&!modelAvailable)modelHistorySelected=false;
  const samples=modelHistorySelected?modelHistoryCached.samples:wealth.samples;
- const disclosure=$('historyCalendarDisclosure');disclosure.hidden=!samples.length;if(disclosure.hidden)disclosure.open=false;
+ const disclosure=$('historyCalendarDisclosure');disclosure.hidden=!samples.length;if(disclosure.hidden)historyCalendarDialog.close({restoreFocus:false});
 
  const data=historyCardSamples(selectedHistoryPeriod(samples));
  const days=selectedHistoryPeriod(wealth.projection.days);
@@ -1569,8 +1582,12 @@ const dialogSaveLabel=title=>title.startsWith('Anbieter')?'Anbieter speichern'
  :title.startsWith('CSV')?'Buchungen importieren':'Speichern';
 function showDialog(title,kicker,html,onSave,{readOnly=false}={}){
  if(loadFailure&&!readOnly){notify('Portfolio nicht lesbar. Bitte zuerst Originaldaten sichern und wiederherstellen.',true);return;}
+ if(!canOpenModal($('editDialog')))return;
  editor?.cancelCSVAnalysis?.();
- dialogOpener=document.activeElement;
+ if(!$('editDialog').open){
+  const opener=modalOpener();
+  dialogOpener=opener?.closest('dialog')?document.activeElement:opener;
+ }
  editor={onSave,dirty:false,readOnly};
  $('dialogTitle').textContent=title;
  $('dialogFields').innerHTML=html;
@@ -1581,8 +1598,7 @@ function showDialog(title,kicker,html,onSave,{readOnly=false}={}){
  $('cancelDialog').textContent=readOnly?'Schließen':'Abbrechen';
  $('editDialog').classList.remove('position-removal-dialog');
  $('saveDialog').disabled=false;$('saveDialog').classList.remove('outline','selection-danger');$('saveDialog').classList.add('primary');
- $('editDialog').showModal();
- $('dialogTitle').focus({preventScroll:true});
+ openModal($('editDialog'),dialogOpener);
 }
 function closeDialog({force=false}={}){return editorDiscardGuard.requestClose({force});}
 function providerMatchMarkup(query){
@@ -2813,7 +2829,7 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
     if(model.positions.filter(p=>p.wallet?.enabled&&p.wallet.chain.startsWith('btc')).length!==1)throw Error('Genau eine Bitcoin-Wallet erforderlich. Wallet-Zuordnung zuerst klären.');
     const bitcoin=combineUnifiedBitcoinDocuments(inputs.map(file=>file.document));
     if(bitcoin.receipts.length>1000){$('csvReview').textContent='Formatanalyse abgeschlossen. Noch nichts gespeichert.';return;}
-    $('editDialog').close();walletHistoryUI.openBitcoinDocuments(bitcoin,$('addBooking'));return;
+    closeModal($('editDialog'),{force:true});walletHistoryUI.openBitcoinDocuments(bitcoin,$('addBooking'));return;
    }
    if(source==='flatex-native'||kinds.has('flatex')){
     flatexNativeMode=true;importEditor.submitBlocked=true;
@@ -3348,17 +3364,9 @@ $('providerOverview').addEventListener('click',event=>{
  const position=model.positions.find(x=>x.id===id);
  if(!position||!availablePositionPeriods(position,model).includes(days))return;
  positionDetailRanges.set(id,days);
- const popup=rangeButton.closest('.position-period-more');
- if(popup){popup.open=false;popup.querySelector('summary').focus();}
+ const popup=rangeButton.closest('.position-period-popover');
+ if(popup)closeModal(popup);
  void loadPositionDetail(position,model,mount,{days,reuse:true,esc,money,dateLabel});
-});
-$('providerOverview').addEventListener('keydown',event=>{
- const popup=event.target.closest('.position-period-more[open]');
- if(event.key==='Escape'&&popup){
-  event.preventDefault();
-  popup.open=false;
-  popup.querySelector('summary').focus();
- }
 });
 function renderHistoricalPriceCSVTools(){
  const root=$('historicalPriceCSVTools');if(!root)return;
@@ -3466,7 +3474,7 @@ function initEvents(){
 $('resolveListings').addEventListener('click',openListingReview);$('addProvider').addEventListener('click',()=>openProvider());$('addAccount').addEventListener('click',()=>openAccount());$('addWizard').addEventListener('click',()=>assetWizard.open());$('addWallet').addEventListener('click',openWalletImport);$('addBooking').addEventListener('click',openBooking);onCSVFileDrop($('bookingsPage'),files=>{
  if($('editDialog').open)return;
  try{openCSVImport({files,openPicker:true});}catch(error){notify(error.message,true);}
-});$('openCSVImport').addEventListener('click',()=>{try{openCSVImport({openPicker:true});}catch(error){notify(error.message,true);}});$('refreshAll').addEventListener('click',refreshAll);$('closeDialog').addEventListener('click',closeDialog);$('cancelDialog').addEventListener('click',closeDialog);$('editDialog').addEventListener('click',e=>{if(e.target===$('editDialog'))closeDialog();});
+});$('openCSVImport').addEventListener('click',()=>{try{openCSVImport({openPicker:true});}catch(error){notify(error.message,true);}});$('refreshAll').addEventListener('click',refreshAll);
  const markEditorDirty=event=>{
   if(editor&&!editor.readOnly&&!event.target.closest('[data-interest-preview]')&&event.target.matches('input, select, textarea'))editor.dirty=true;
  };
@@ -3491,18 +3499,12 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
  });document.addEventListener('click',e=>{void handleActions(e).catch(err=>notify(String(err.message||err),true));});$('positionFilters').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;reviewKind='all';reviewAccount='';positionLimit=100;renderPositions();}});$('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;qualityReviewLimit=50;renderPositions();});$('qualityReviewAccount').addEventListener('change',e=>{reviewAccount=e.target.value;qualityReviewLimit=50;renderPositions();$('qualityReviewAccount').focus({preventScroll:true});});$('positionSearch').addEventListener('input',()=>{positionLimit=100;renderPositions();});$('positionValueFilter').addEventListener('input',e=>{positionValueFilterRaw=e.target.value;try{positionValueFilterExact=positionValueThreshold(positionValueFilterRaw);positionValueFilterError='';}catch(error){positionValueFilterError=error.message+' Die bisherige Anzeigegrenze bleibt aktiv.';}positionLimit=100;renderPositions();});$('positionSort').addEventListener('change',()=>{positionLimit=100;renderPositions();});$('positionArchiveFilter').addEventListener('change',e=>{positionArchiveView=e.target.value;positionLimit=100;renderPositions();});$('bookingIncome').addEventListener('change',e=>{const id=e.target.id;if(id==='incomeYear'||id==='incomeAccount'){if(id==='incomeYear')incomeYear=e.target.value;else incomeAccount=e.target.value;incomeLimit=100;renderBookings();$(id).focus({preventScroll:true});}});$('bookingSearch').addEventListener('input',()=>{bookingLimit=100;renderBookings();});$('bookingFilterType').addEventListener('change',()=>{bookingLimit=100;renderBookings();});$('chartPeriods').addEventListener('click',e=>{
   const calendar=e.target.closest('[data-open-history-calendar]');
   if(calendar){
-   const popup=$('historyCalendarDisclosure');popup.open=!popup.open;
-   if(popup.open){renderHistoryCalendar();$('historyCalendarPrev').focus({preventScroll:true});}
+   historyOptionsDialog.close({restoreFocus:false});
+   historyCalendarDialog.show(historyOptionsDialog.trigger);
    return;
   }
   const b=e.target.closest('[data-range]');
-  if(b){range=b.dataset.range;calendarSelection=[];$('historyCalendarDisclosure').open=false;renderHistory();}
- });
- $('historyCalendarDisclosure').addEventListener('toggle',()=>{
-  const opened=$('historyCalendarDisclosure').open;
-  const trigger=$('chartPeriods').querySelector('[data-open-history-calendar]');
-  if(trigger)trigger.setAttribute('aria-expanded',String(opened));
-  if(opened)renderHistoryCalendar();
+  if(b){range=b.dataset.range;calendarSelection=[];historyOptionsDialog.close();renderHistory();}
  });
  $('historyCalendarPrev').addEventListener('click',()=>shiftHistoryCalendar(-1));
  $('historyCalendarNext').addEventListener('click',()=>shiftHistoryCalendar(1));
@@ -3510,7 +3512,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
  range='all';calendarSelection=[];renderHistory();
  $('chartPeriods').querySelector('[data-range="all"]').focus({preventScroll:true});
 });
- $('historyCalendarReset').addEventListener('click',()=>{calendarSelection=[];range='all';$('historyCalendarDisclosure').open=false;renderHistory();});
+ $('historyCalendarReset').addEventListener('click',()=>{calendarSelection=[];range='all';historyCalendarDialog.close();renderHistory();});
  $('historyBasis').addEventListener('change',e=>selectHistoryBasis(e.target.value));
  $('historyChartStyle').addEventListener('change',e=>{historyChartStyle=e.target.value;renderHistory();});
  $('historyEstimates').addEventListener('change',renderHistory);
@@ -3519,12 +3521,10 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
  $('historyCalendarGrid').addEventListener('click',e=>{
   const day=e.target.closest('[data-calendar-day]')?.dataset.calendarDay;if(!day)return;
   if(calendarSelection.length!==1)calendarSelection=[day];
-  else{calendarSelection=[calendarSelection[0],day].sort();range='calendar';$('historyCalendarDisclosure').open=false;}
+  else{calendarSelection=[calendarSelection[0],day].sort();range='calendar';historyCalendarDialog.close();}
   renderHistory();
+  if($('historyCalendarPanel').open)$('historyCalendarGrid').querySelector('[data-calendar-day="'+day+'"]')?.focus({preventScroll:true});
  });
- document.addEventListener('click',e=>{const popup=$('historyCalendarDisclosure');if(popup.open&&!e.composedPath().includes(popup)&&!e.target.closest('[data-open-history-calendar]'))popup.open=false;});
- document.addEventListener('keydown',e=>{const popup=$('historyCalendarDisclosure');if(e.key==='Escape'&&popup.open){popup.open=false;const desktop=popup.querySelector('summary');const mobile=$('chartPeriods').querySelector('.period-more>summary');(desktop?.getClientRects().length?desktop:mobile)?.focus();}});
-
   $('exportBackup').addEventListener('click',()=>{try{downloadBackup();}catch(error){notify(String(error.message||error),true);}});$('exportEncryptedBackup').addEventListener('click',downloadEncryptedBackup);
   const passwordPanel=$('backupPasswordSetup'),passwordMount=$('backupPasswordMount');
   const updatePasswordPanel=()=>{
@@ -3576,7 +3576,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
     localStorage.setItem(FULL_BACKUP_OPTION,fullOption.checked?'true':'false');
     notify(fullOption.checked?'Vollständige verschlüsselte Backups enthalten künftig auch Einstellungen und Zugangsschlüssel.':'Einstellungen und API-Schlüssel werden wieder aus neuen Backups ausgeschlossen.');
   });
-  $('restoreProgress').addEventListener('cancel',event=>event.preventDefault());
+  configureModal($('restoreProgress'),{beforeClose:()=>false});
   updatePasswordPanel();$('importBackup').addEventListener('click',()=>$('backupFile').click());$('backupFile').addEventListener('change',async e=>{
  const file=e.target.files?.[0];e.target.value='';
  const restoreStatus=$('backupStatus');
@@ -3601,7 +3601,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
   const imported=safeImport(unpacked.data,{migrate:true,report:importReport});
   if(!confirm('Backup mit '+imported.positions.length+' Positionen und '+imported.providers.length+' Anbietern wiederherstellen? Der aktuelle Datenbestand wird ersetzt.'))return;
   const configuration=decideImportedConfiguration(unpacked.configuration);
-  $('restoreProgress').showModal();
+  openModal($('restoreProgress'));
   if(loadFailure&&portfolioStore.isIndexedDB){
     if(!recoveryDownloaded)throw Error('Zuerst die beschädigte IndexedDB-Originaldatei herunterladen.');
     imported.settings=configuration?configuration.settings:defaultSettings();
@@ -3646,7 +3646,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
  }catch(err){
   notify(restoreCommitted&&!(err instanceof RestoreReadbackError)?'Portfolio wiederhergestellt. '+followUp+' prüfen: '+err.message+'. Portfolio nicht erneut importieren.':err.message,true);
  }finally{
-  $('restoreProgress').close();setLoading(restoreStatus,false);renderBackupStatus();
+  closeModal($('restoreProgress'),{force:true});setLoading(restoreStatus,false);renderBackupStatus();
   if(restoreCommitted&&!loadFailure)$('importBackup')?.focus?.({preventScroll:true});
  }
 });
@@ -3869,11 +3869,16 @@ $('apiSettings').addEventListener('submit',async e=>{
   window.addEventListener('appinstalled',()=>{installPrompt=null;document.documentElement.dataset.appInstalled='1';updateInstallControls();notify('FolioLab wurde als App installiert.');});
   document.querySelectorAll('[data-install-action]').forEach(button=>button.addEventListener('click',async()=>{
    if(installPromptBusy)return;
-   const prompt=installPrompt;
+   const prompt=isAppInstalled()?null:installPrompt;
    if(!prompt){
     if(button.id==='installButtonMobile'&&!button.hidden){
-     button.focus({preventScroll:true});
-     $('installHelpDialog').showModal();
+     const platforms=$('installHelpPlatforms');
+     const ua=navigator.userAgent;
+     const platform=/Android/i.test(ua)?'android':/iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'ios':'desktop';
+     for(const name of [platform,...['android','ios','desktop'].filter(name=>name!==platform)]){
+      platforms.append(platforms.querySelector('[data-install-platform='+name+']'));
+     }
+     openModal($('installHelpDialog'),button);
     }
     return;
    }
@@ -3934,16 +3939,28 @@ const assetWizard=createAssetWizard($('wizardDialog'),{
 });
 {const origin=$('driveOriginExample');if(origin&&/^https?:/.test(location.origin))origin.textContent=location.origin;}
 $('chartPeriods').innerHTML=groupExtraWealthPeriods(renderChartPeriodButtons('wealth','data-range',range));
-{
+const historyOptionsDialog=(()=>{
  const options=$('chartPeriods').querySelector('.period-more');
  options.classList.add('history-period-options');
- const panel=document.createElement('div');
- panel.className='history-options-popover';
+ const panel=document.createElement('dialog');
+ panel.className='app-dialog dialog-compact history-options-popover';
  panel.id='historyOptionsPanel';
- options.querySelector('summary').setAttribute('aria-controls',panel.id);
- panel.append(options.querySelector('.period-more-list'),$('historyOptions').content.cloneNode(true));
+ panel.setAttribute('role','dialog');
+ panel.setAttribute('aria-modal','true');
+ panel.setAttribute('aria-labelledby','historyOptionsTitle');
+ panel.innerHTML='<div class="dialog-head"><h2 id="historyOptionsTitle" tabindex="-1">Verlauf einstellen</h2><button type="button" class="icon-close" data-dialog-close aria-label="Schließen">×</button></div>'+
+  '<div class="dialog-body"></div><div class="dialog-footer"><button type="button" class="btn light" data-dialog-close>Schließen</button></div>';
+ panel.querySelector('.dialog-body').append(options.querySelector('.period-more-list'),$('historyOptions').content.cloneNode(true));
  options.after(panel);
-}
+ return bindDialogDisclosure(options,panel);
+})();
+const historyCalendarDialog=bindDialogDisclosure($('historyCalendarDisclosure'),$('historyCalendarPanel'),{
+ prepare:()=>{
+  $('chartPeriods').querySelector('[data-open-history-calendar]')?.setAttribute('aria-expanded','true');
+  renderHistoryCalendar();
+ },
+ onClose:()=>$('chartPeriods').querySelector('[data-open-history-calendar]')?.setAttribute('aria-expanded','false')
+});
 layoutPeriodMore();bindPeriodMore();
 for(const type of ['click','input','change','submit'])document.addEventListener(type,event=>{
  if(!loadFailure)return;
@@ -4105,22 +4122,23 @@ async function checkMobileInstallation(){
  }
  updateInstallControls();
 }
-function updateInstallControls(){
- const installed=standaloneMedia.matches||launchedFullscreen()||
+function isAppInstalled(){
+ return standaloneMedia.matches||launchedFullscreen()||
   (Boolean(document.fullscreenElement)&&fullscreenFromStandalone)||
   navigator.standalone===true||document.documentElement.dataset.appInstalled==='1'||relatedInstallState==='installed';
- const direct=Boolean(installPrompt);
+}
+function updateInstallControls(){
+ const installed=isAppInstalled(),direct=Boolean(installPrompt)&&!installed;
  const hint=$('sidebarInstallHint'),active=document.activeElement;
  document.querySelectorAll('[data-install-action]').forEach(button=>{
   const manual=button.id==='installButtonMobile'&&!direct;
-  button.hidden=installed||(!direct&&!manual);button.disabled=installPromptBusy;
+  button.hidden=!direct&&!manual;button.disabled=installPromptBusy;
   if(manual)button.setAttribute('aria-haspopup','dialog');else button.removeAttribute('aria-haspopup');
   const name='FolioLab als App installieren';
   button.setAttribute('aria-label',name);button.title=name;
  });
  syncBackupHeaderAction();
 
- if(installed&&$('installHelpDialog').open)$('installHelpDialog').close();
  hint.hidden=installed||!direct||installPromptBusy||!installDesktopMedia.matches||installHintPreference.dismissed;
  if((hint.hidden&&hint.contains(active))||(active?.matches('[data-install-action][hidden]')))restoreInstallFocus(null);
 }

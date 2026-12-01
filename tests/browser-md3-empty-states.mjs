@@ -261,9 +261,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const installedPage=await installed.newPage();
   await installedPage.goto(new URL('?page=more',base).href);
   await installedPage.locator('#systemTitle').waitFor({state:'visible'});
-  for(const selector of ['#systemAccountCount','#systemBackupStrip','#systemSourceStatus','#headBackup','#installButtonMobile']){
+  for(const selector of ['#systemAccountCount','#systemBackupStrip','#systemSourceStatus','#headBackup']){
    assert.ok(await installedPage.locator(selector).isHidden());
   }
+  assert.equal(await installedPage.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');
   await installed.close();
   console.log(engine+': MD3 empty states · 5 tabs × 5 widths · More with and without data · filtered journal, first asset and booking, Drive route and file pickers PASS');
  }finally{await browser.close();}

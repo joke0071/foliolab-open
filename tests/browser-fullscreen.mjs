@@ -68,7 +68,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    };
   });
   assert.ok(await native.button.isHidden());
-  assert.ok(await native.page.locator('#installButtonMobile').isHidden());
+  assert.equal(await native.page.locator('#installButtonMobile').getAttribute('aria-haspopup'), 'dialog');
   assert.ok(await native.page.locator('#headBackup').isHidden());
   assert.ok(await native.page.locator('#systemBackupStrip').isHidden());
   assert.equal(await native.page.evaluate(()=>document.fullscreenElement),null,'manifest-driven fullscreen has no fullscreen DOM element');

@@ -52,7 +52,7 @@ for(const engine of engines){
   await p.locator('#mobileNav [data-page="more"]').click();
   assert.ok(await install.isVisible(),'mobile icon remains available without a browser offer');
   await install.click();await p.getByRole('dialog',{name:'FolioLab installieren'}).waitFor();
-  await p.getByRole('button',{name:'Installationshilfe schließen'}).click();
+  await p.locator('#installHelpDialog').getByRole('button',{name:'Schließen',exact:true}).click();
   assert.ok(await p.evaluate(()=>{window.__prompts=0;const e=new Event('beforeinstallprompt',{cancelable:true});e.prompt=async()=>{window.__prompts++;};e.userChoice=Promise.resolve({outcome:'dismissed'});window.dispatchEvent(e);return e.defaultPrevented;}));
   assert.equal(await p.evaluate(()=>window.__prompts),0,'prompt must wait for a user tap');
   assert.ok(await install.evaluate(e=>{
@@ -62,9 +62,9 @@ for(const engine of engines){
   await install.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-320.png`});
   await p.setViewportSize({width:1440,height:900});const desktopInstall=p.locator('#systemHeader #installButtonMobile');await desktopInstall.waitFor({state:'visible'});await p.locator('#sidebarInstallHint').waitFor({state:'visible'});assert.equal(await p.locator('[data-install-action]:visible').count(),2,'Brand icon and conditional desktop hint share the existing prompt');assert.ok(await desktopInstall.evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}));await desktopInstall.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-1440.png`});await p.setViewportSize({width:320,height:740});
   await install.click();assert.equal(await p.evaluate(()=>window.__prompts),1);assert.ok(await install.isVisible(),'mobile help remains available after dismissal');
-  await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));assert.equal(await p.locator('[data-install-action]:visible').count(),0,'appinstalled hides installation entry and hint');
+  await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));assert.equal(await p.locator('[data-install-action]:visible').count(),1,'appinstalled leaves only the manual help entry');
   await p.evaluate(()=>{delete document.documentElement.dataset.appInstalled;window.dispatchEvent(new Event('visibilitychange'));});
-  await p.evaluate(()=>{Object.defineProperty(navigator,'standalone',{value:true,configurable:true});const e=new Event('beforeinstallprompt',{cancelable:true});e.prompt=async()=>{};e.userChoice=new Promise(()=>{});window.dispatchEvent(e);});assert.equal(await p.locator('[data-install-action]:visible').count(),0,'standalone hides installation entry and hint');
+  await p.evaluate(()=>{Object.defineProperty(navigator,'standalone',{value:true,configurable:true});const e=new Event('beforeinstallprompt',{cancelable:true});e.prompt=async()=>{};e.userChoice=new Promise(()=>{});window.dispatchEvent(e);});assert.equal(await p.locator('[data-install-action]:visible').count(),1,'standalone leaves only the manual help entry');
   await p.evaluate(()=>{delete navigator.standalone;});
   assert.deepEqual(await record(p),before,'decorative loading and installation states preserve exact portfolio bytes/revision');
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -84,14 +84,14 @@ for(const engine of engines){
   await mobile.locator('#mobileNav [data-page=more]').click();
   const mobileIcon=mobile.locator('#installButtonMobile'),help=mobile.locator('#installHelpDialog');
   await mobileIcon.click();assert.ok(await help.isVisible());
-  await help.getByRole('button',{name:'Installationshilfe schließen'}).click();
+  await help.getByRole('button',{name:'Schließen',exact:true}).click();
   assert.ok(await mobileIcon.evaluate(el=>el===document.activeElement));
   const reportState=async state=>mobile.evaluate(state=>{window.__related=state;document.dispatchEvent(new Event('visibilitychange'));},state);
   for(const state of ['installed','absent','unknown','absent']){
-   await reportState(state);await mobileIcon.waitFor({state:state==='installed'?'hidden':'visible'});
+   await reportState(state);await mobileIcon.waitFor({state:'visible'});
   }
   await mobileIcon.click();await mobile.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
-  await help.waitFor({state:'hidden'});assert.equal(await mobileIcon.isVisible(),false);
+  await help.waitFor({state:'visible'});await help.getByRole('button',{name:'Verstanden'}).click();assert.equal(await mobileIcon.isVisible(),true);
   // A real refresh followed by failed persistence ends visibly; exact stored data survives.
   const quota=await fresh();await quota.route('https://api.coingecko.com/**',r=>r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({bitcoin:{eur:123,last_updated_at:Math.floor(Date.now()/1000)}})}));await quota.goto(base);await interactive(quota);
   await quota.evaluate(async()=>{const {blankModel,createProvider,createAccount,createPosition}=await import('./src/model.js'),{PortfolioStorage}=await import('./src/browser-portfolio-storage.js');const m=blankModel();m.providers.push(createProvider({id:'loading-p',name:'Synthetic loading provider'}));m.accounts.push(createAccount({id:'loading-a',providerId:'loading-p',name:'Synthetic loading account',type:'exchange'},m));m.positions.push(createPosition({id:'loading-btc',providerId:'loading-p',accountId:'loading-a',kind:'crypto',coinId:'bitcoin',symbol:'BTC',name:'Synthetic Bitcoin',currency:'EUR',quantity:'1',price:'100'},m));m.settings.autoRefresh=false;const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();});

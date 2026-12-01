@@ -1,3 +1,4 @@
+import {canOpenModal,modalOpener,openModal} from './modal.js';
 import {escapeHTML} from './model.js';
 import {cryptoChoices,loadTopCrypto,loadAllCrypto,loadFundCatalog,loadFundCatalogPersistent,searchFundCatalog} from './instrument-catalog.js';
 import {DIRECTORY_PAGE_LINKS,MAX_DIRECTORY_BYTES,parseSecurityDirectory,saveSecurityDirectory,loadSecurityDirectories,searchSecurityDirectories,directoryAge} from './security-catalog.js';
@@ -26,11 +27,11 @@ const fresh=()=>({step:1,kind:'etf',query:'',name:'',symbol:'',isin:'',coinId:''
  * atomic model validation and one onCommit call.
  */
 export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,lookupPublic,notify,onWalletImport}){
- let state=fresh(),sequence=0,opener=null,leaders=[],allCoins=[],funds=loadFundCatalog(),directories=[],cryptoLoading=false,coinFullLoading=false,dirty=false;
+ let state=fresh(),sequence=0,leaders=[],allCoins=[],funds=loadFundCatalog(),directories=[],cryptoLoading=false,coinFullLoading=false,dirty=false;
  const guard=createDialogDiscardGuard(dialog,{
   isDirty:()=>dirty&&!state.saved,
   isBusy:()=>state.busy&&!state.saved,
-  onClose:()=>{opener?.focus?.({preventScroll:true});opener=null;}
+  onClose:()=>{sequence++;}
  });
  const markDirty=event=>{if(event.target.matches('input, select, textarea'))dirty=true;};
  dialog.addEventListener('input',markDirty);
@@ -45,12 +46,10 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
 
  const updateValue=(key,val)=>{state[key]=val;};
  const shell=(fields,title)=>{
-  dialog.innerHTML='<div class="wizard-shell"><div class="dialog-head"><div><h2 id="wizardTitle" tabindex="-1">'+e(title)+'</h2></div><button type="button" id="wizardClose" class="icon-close" aria-label="Abbrechen oder schließen">×</button></div>'+
+  dialog.innerHTML='<div class="wizard-shell dialog-shell"><div class="dialog-head"><div><h2 id="wizardTitle" tabindex="-1">'+e(title)+'</h2></div><button type="button" id="wizardClose" class="icon-close" data-dialog-close aria-label="Schließen">×</button></div>'+
   
-  '<div id="wizardFields">'+fields+'</div><div class="wizard-feedback" id="wizardError" role="alert" aria-live="polite"></div>'+
-   '<div class="dialog-footer"><button class="btn light" type="button" id="wizardPrev">Abbrechen</button><button class="btn primary" type="button" id="wizardNext"'+(state.saved?' hidden':'')+'>Position speichern</button></div></div>';
-  $('wizardClose').addEventListener('click',close);
-  $('wizardPrev').addEventListener('click',close);
+  '<div id="wizardFields" class="dialog-body">'+fields+'</div><div class="wizard-feedback" id="wizardError" role="alert" aria-live="polite"></div>'+
+   '<div class="dialog-footer"><button class="btn light" type="button" id="wizardPrev" data-dialog-close>Abbrechen</button><button class="btn primary" type="button" id="wizardNext"'+(state.saved?' hidden':'')+'>Position speichern</button></div></div>';
   $('wizardNext')?.addEventListener('click',advance);
    
  };
@@ -199,8 +198,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   $('wizardScanWallet')?.addEventListener('click',()=>{
    const openScanner=()=>onWalletImport();
    dialog.addEventListener('close',openScanner,{once:true});
-   if(guard.requestClose())sequence++;
-   else dialog.removeEventListener('close',openScanner);
+   if(!guard.requestClose())dialog.removeEventListener('close',openScanner);
   });
   const bind={wizardName:'name',wizardSymbol:'symbol',wizardIsin:'isin',wizardCoinId:'coinId',wizardExchange:'exchange',wizardMic:'mic',wizardEodhd:'eodhdSymbol'};
   Object.entries(bind).forEach(([id,key])=>$(id)?.addEventListener('input',x=>updateValue(key,x.target.value)));
@@ -395,14 +393,14 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   const matching=focusedMode?dialog.querySelector('[name="wizardMode"][value="'+focusedMode+'"]'):null;
   (matching||(focusedId?$(focusedId):null)||$('wizardTitle'))?.focus({preventScroll:true});
  };
- const close=()=>{if(guard.requestClose())sequence++;};
- return {open(){opener=document.activeElement;state=fresh();dirty=false;dialog.replaceChildren();funds=loadFundCatalog();sequence++;
+ const close=()=>guard.requestClose();
+ return {open(){if(!canOpenModal(dialog)||dialog.open)return;const opener=modalOpener();state=fresh();dirty=false;dialog.replaceChildren();funds=loadFundCatalog();sequence++;
    const m=getModel(),preferred=m.accounts.find(a=>a.id===m.settings?.lastAccountId);
    const provider=m.providers.find(x=>x.id===preferred?.providerId);
    // Only an explicitly remembered account may preselect an existing provider.
    state.providerId=provider?.id||(m.providers.length?'':'__new__');
    state.accountId=state.providerId==='__new__'?'__new__':provider?preferred.id:'';
-   dialog.showModal();render();$('wizardTitle').focus({preventScroll:true});
+   renderOne();openModal(dialog,opener);
    void loadSecurityDirectories().then(list=>{
     if(!dialog.open)return;
     directories=list;

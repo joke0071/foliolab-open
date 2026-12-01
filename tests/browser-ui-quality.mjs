@@ -14,6 +14,7 @@ import {browserGateDeadline,waitForAppServiceWorker} from './browser-gate-deadli
 for(const check of [
  './browser-md3-empty-states.mjs',
  './browser-navigation-installation.mjs',
+ './browser-modal-lifecycle.mjs',
  './browser-compact-subviews.mjs',
  './browser-header-status.mjs',
  './browser-missing-position-value.mjs',

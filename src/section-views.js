@@ -1,4 +1,35 @@
 import {svg} from './format.js';
+import {canOpenModal,closeModal,configureModal,openModal} from './modal.js';
+
+export function bindInfoDialog(trigger, dialog, prepare = () => {}) {
+ trigger.addEventListener('click', () => {
+  prepare();
+  openModal(dialog, trigger);
+ });
+}
+
+export function bindDialogDisclosure(disclosure, dialog, {prepare, onClose} = {}) {
+ const trigger = disclosure.querySelector(':scope > summary');
+ trigger.setAttribute('aria-haspopup','dialog');
+ if(dialog.id) trigger.setAttribute('aria-controls',dialog.id);
+ const show = (opener = trigger) => {
+  if(!canOpenModal(dialog)) return false;
+  disclosure.open = true;
+  prepare?.();
+  return openModal(dialog,opener);
+ };
+ const close = options => {
+  if(!closeModal(dialog,options)) return false;
+  disclosure.open = false;
+  return true;
+ };
+ configureModal(dialog,{onClose:()=>{
+  disclosure.open = false;
+  onClose?.();
+ }});
+ trigger.addEventListener('click',event=>{event.preventDefault();show();});
+ return {show,close,trigger};
+}
 
 const moreTabIcons={moreAccounts:'bank',moreData:'folder',moreSources:'network',morePrivacy:'shield'};
 

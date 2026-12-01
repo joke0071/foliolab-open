@@ -267,7 +267,6 @@ async function createFolderFromInput(){
   await refreshFolders();
   await refreshList();
   status('Backup-Ordner „'+created.name+'“ erstellt und ausgewählt.');
-  get('driveFolderDialog')?.close();
  }catch(e){status('Ordner konnte nicht erstellt werden: '+e.message,true)}
  finally{busy=false;updateUi()}
 }
@@ -500,14 +499,6 @@ async function init(app){
  get('driveConnect').onclick=connect;
  get('driveSaveNow').onclick=()=>backup(false);
  get('driveRefreshList').onclick=refreshList;
- const confirmFolder=get('confirmDriveFolder');
- if(confirmFolder)confirmFolder.onclick=async()=>{await onFolderChanged();get('driveFolderDialog')?.close();};
- const openFolderDialog=get('openDriveFolderDialog');
- if(openFolderDialog)openFolderDialog.onclick=async()=>{
-  if(!hasToken()||busy)return;
-  get('driveFolderDialog')?.showModal();
-  await reloadFolders();
- };
  get('driveFolderRefresh').onclick=reloadFolders;
  get('driveFolderCreate').onclick=createFolderFromInput;
  get('driveRestore').onclick=restore;

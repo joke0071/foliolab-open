@@ -75,7 +75,7 @@ try{
  assert.equal(await etf.locator('[data-action="load-tradingview"]').count(),0,'No external TradingView control');
  await etf.locator('.position-period-more > summary').click();
  assert.equal(await etf.locator('[data-action="import-price-history"]').isVisible(),true,'Local CSV action remains reachable in the chart tools');
- await etf.locator('.position-period-more > summary').click();
+ await page.keyboard.press('Escape');
  assert.equal(await etf.locator('.position-chart-options').count(),0,'Single CSV action no longer needs nested disclosure');
  const cash=page.locator('#providerOverview [data-position-id="cash-test"]');
  await cash.locator('summary.provider-holding').click();

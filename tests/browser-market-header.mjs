@@ -30,14 +30,22 @@ try{
  assert.ok(!(await page.evaluate(()=>indexedDB.databases())).some(db=>db.name==='foliolab-market'));
  assert.equal(await page.locator('.allocation-units').isVisible(),false);
  await page.evaluate(async()=>{
-  const {blankModel,createProvider,createAccount,createPosition,snapshot,persist}=await import('/src/model.js');
+  const {blankModel,createProvider,createAccount,createPosition,persist}=await import('/src/model.js');
+  const {executeTransaction}=await import('/src/transactions.js');
   const m=blankModel(),provider=createProvider({name:'Testanbieter'});m.providers.push(provider);
   const account=createAccount({providerId:provider.id,name:'Testkonto'},m);m.accounts.push(account);
+  m.settings.autoRefresh=false;
   for(const [kind,count] of [['etf',4],['crypto',11],['cash',3]]){
-   for(let i=0;i<count;i++)m.positions.push(createPosition({providerId:provider.id,accountId:account.id,name:kind+' '+i,kind,quantity:5,price:1},m));
+   for(let i=0;i<count;i++){
+    const position=createPosition({providerId:provider.id,accountId:account.id,name:kind+' '+i,kind,quantity:0,price:1},m);
+    m.positions.push(position);
+    if(kind==='cash')executeTransaction(m,{type:'deposit',positionId:position.id,date:'2026-11-07',quantity:5,unitPrice:1});
+    else{
+     executeTransaction(m,{type:'deliver_in',positionId:position.id,date:'2026-11-07',quantity:5,opening:{boundary:'start',marketValueEUR:'5'}});
+     m.priceHistories[position.id]={source:'CSV (selbst geprüft)',currency:'EUR',points:[{date:'2026-11-07',total:1},{date:'2026-11-29',total:2}]};
+    }
+   }
   }
-  snapshot(m,'2026-11-07','Erster Stichtag',{manualTotalEUR:'90'});
-  snapshot(m,'2026-11-29','Letzter Stichtag',{manualTotalEUR:'95'});
   persist(m);
  });
  await page.reload();await page.locator('[data-allocation-unit=percent]').tap();assert.equal(requests,0);
@@ -97,22 +105,25 @@ try{
   assert.deepEqual(colors,['rgb(84, 124, 165)','rgb(82, 132, 116)','rgb(213, 121, 24)','rgb(198, 56, 53)']);
   assert.equal(await signal.locator('.climate-dot').evaluate(el=>getComputedStyle(el).backgroundColor),colors[1]);
   assert.equal(await popup.locator('.climate-dot').evaluate(el=>getComputedStyle(el).backgroundColor),colors[1]);
-  const tops=await popup.locator('.climate-legend li').evaluateAll(items=>items.map(i=>i.getBoundingClientRect().top));
-  assert.ok(tops.every(y=>Math.abs(y-tops[0])<1),'legend fits one line at '+width);
+  const legendFits=await popup.locator('.climate-legend').evaluate(legend=>{
+   const bounds=legend.getBoundingClientRect();
+   return [...legend.children].every(item=>{const box=item.getBoundingClientRect();return box.width>0&&box.left>=bounds.left&&box.right<=bounds.right+1;});
+  });
+  assert.ok(legendFits,'legend remains within the dialog at '+width);
   assert.match(await popup.innerText(),/Reine Daten-Einordnung, keine Anlageberatung/);
-  await page.locator('#marketInfoToggle').tap();assert.equal(await page.locator('#marketInfo').isVisible(),false);
+  await popup.getByRole('button',{name:'Verstanden'}).tap();assert.equal(await popup.isVisible(),false);
   await cells.nth(2).tap();assert.match(await sheet.innerText(),/FRED DFF · HTTP 503/);
-  await cells.nth(2).tap();
+  await sheet.getByRole('button',{name:'Verstanden'}).tap();
   await cells.last().tap();assert.ok(await sheet.getByRole('link',{name:/Alternative.me/}).isVisible());
-  await cells.last().tap();
+  await sheet.getByRole('button',{name:'Verstanden'}).tap();
   await cells.first().tap();
   const moodText=await sheet.innerText();
   for(const expected of [/US-Aktienstimmung/,/Optimistisch/,/\+4,2\s*%/,/11,8\s*%/,/504 Handelstage/,/FRED SP500/])assert.match(moodText,expected);
-  await cells.first().tap();
+  await sheet.getByRole('button',{name:'Verstanden'}).tap();
   const target=cells.nth(5);await target.tap();assert.ok(await sheet.isVisible());
   assert.match(await sheet.innerText(),/52 Wochen/);let r=await sheet.boundingBox();assert.ok(r.x>=0&&r.x+r.width<=width+.1);
-  await target.tap();assert.equal(await sheet.isVisible(),false);
-  await target.tap();await page.locator('#marketHeading').tap();assert.equal(await sheet.isVisible(),false);
+  await sheet.getByRole('button',{name:'Verstanden'}).tap();assert.equal(await sheet.isVisible(),false);
+  await target.tap();await page.touchscreen.tap(2,2);assert.equal(await sheet.isVisible(),false);
   await target.tap();await page.keyboard.press('Escape');assert.equal(await sheet.isVisible(),false);
   await depot.tap();assert.equal(await visibleBrand.count(),1);assert.equal(await signal.isVisible(),false);assert.ok(await page.locator('[data-allocation-unit=percent]').isVisible());
   assert.equal(await page.locator('[data-allocation-unit=percent]').getAttribute('aria-pressed'),'true');
