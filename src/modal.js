@@ -12,7 +12,7 @@ function finish(session) {
  active = null;
  document.documentElement.classList.remove('dialog-open');
  if(!session.restoreFocus) return;
- const target = visible(session.opener) ? session.opener : options.get(session.dialog).focusFallback?.();
+ const target = visible(session.opener) ? session.opener : options.get(session.dialog).focusFallback?.(session.opener);
  if(!visible(target)) return;
  const {top,bottom}=target.getBoundingClientRect();
  if(top<0||bottom>innerHeight)target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});

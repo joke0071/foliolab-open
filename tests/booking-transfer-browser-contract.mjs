@@ -22,7 +22,11 @@ export async function bookingTransferBrowserContract({p,engine,record,scan,base}
  }
  await openRow('out');await choose();await el('accept').click();await p.waitForFunction(()=>document.querySelector('[data-transfer=status]').textContent.startsWith('Zuordnung gespeichert'));
  const matched=await record(),m=JSON.parse(matched.raw),original=JSON.parse(before.raw);assert.equal(matched.revision,before.revision+1);assert.equal(m.externalCashFlows.length,0);assert.deepEqual(m.positions,original.positions);assert.deepEqual(m.snapshots,original.snapshots);assert.ok(m.bookings.every(b=>b.transferMatch));
- await p.keyboard.press('Escape');assert.ok(await row('out').locator('.booking-meta>summary').evaluate(e=>e===document.activeElement),'save returns to a replacement row summary');
+ const restoredAfterSave=await d.evaluate(dialog=>{
+  dialog.dispatchEvent(new Event('cancel',{cancelable:true}));
+  return document.activeElement===document.querySelector('[data-booking-id="out"] .booking-meta > summary');
+ });
+ assert.ok(restoredAfterSave,'save returns focus to the replacement row before the cancel handler completes');
  await p.locator('#bookingFilterType').selectOption('transfer');assert.equal(await p.locator('.booking-management-row').count(),3);await p.locator('#bookingSearch').fill('intern');assert.equal(await p.locator('.booking-management-row').count(),3);await p.locator('#bookingSearch').fill('SYNTHETIC direct booking proof');assert.equal(await p.locator('.booking-management-row').count(),3,'confirmed reference is searchable');
  await openRow('in');assert.equal(await el('form').isVisible(),false);assert.equal(await el('confirmed-section').evaluate(e=>e.open),true);assert.equal(await d.locator('[data-transfer-undo]').count(),1);assert.match(await el('confirmed').innerText(),/SYNTHETIC direct booking proof/);assert.match(await el('confirmed').innerText(),/ursprünglichen externen/);await scan('booking direct confirmed group');
  assert.deepEqual(await record(),matched,'opening confirmed details is read-only');p.once('dialog',x=>x.dismiss());await d.locator('[data-transfer-undo]').click();assert.deepEqual(await record(),matched,'cancel Undo leaves exact record');
