@@ -11,7 +11,7 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
  page.on('pageerror',e=>errors.push(String(e.message||e)));
  try{
   await page.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded'});
-  await page.locator('#totalValue').waitFor();
+  await page.locator('#dashboardEntry h2').waitFor();
   const nav='#mobileNav';
   assert.ok(await page.locator(nav).isVisible(),name+' mobile navigation hidden');
   for(const section of ['positions','history','more','dashboard']){

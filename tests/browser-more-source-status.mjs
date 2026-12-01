@@ -217,10 +217,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    }
   };
   await page.goto(base);await ready();
-  assert.match(await page.locator('#totalValue').textContent(),/0,00/);
-  await go('history');assert.equal(await page.locator('#historyEntry .entry-title').innerText(),'Verlauf');
-  await go('positions');assert.equal(await page.locator('#mobileContext .entry-title').innerText(),'Positionen');
-  await go('bookings');assert.equal(await page.locator('.booking-scope').innerText(),'Buchungen');
+  assert.equal(await page.locator('#totalValue').isVisible(),false);
+  await go('history');assert.equal(await page.locator('#historyEntry .main-header-title').innerText(),'Verlauf');
+  await go('positions');assert.equal(await page.locator('#mobileContext .entry-title').innerText(),'0 Positionen');
+  await go('bookings');assert.equal(await page.locator('.booking-scope').innerText(),'0 Buchungen');
   await more();
   for(const selector of ['#systemAccountCount','#systemBackupStrip','#systemSourceStatus']){
    assert.ok(await page.locator(selector).isHidden());

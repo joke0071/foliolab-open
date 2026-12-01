@@ -51,7 +51,7 @@ import {positionIconName} from './position-icons.js';
 import {installCredentialVisibility} from './credential-visibility.js';
 import {createDialogDiscardGuard} from './dialog-discard.js';
 import {economicFormGuidance} from './economic-form-ui.js';
-import {wealthChangePresentation,renderProviderAccounts,drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
+import {hasOverviewPortfolioData,wealthChangePresentation,renderProviderAccounts,drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
 import {groupExtraWealthPeriods,layoutPeriodMore,bindPeriodMore,renderChartPeriodButtons,filterChartPeriod,syncChartPeriodButtons} from './chart-periods.js';
 import {positionDetailMarkup,loadPositionDetail} from './position-detail-ui.js';
 import {availablePositionPeriods} from './position-history.js';
@@ -530,7 +530,7 @@ function renderPositionHead(scope,review){
  const context=$('mobileContext');
  if(!model.positions.length){
   if(positionActions.parentElement.closest('.position-start-pill'))return;
-  context.innerHTML='<div class="entry-header position-start"><div><strong class="entry-title">Positionen</strong><small class="entry-prompt">Erfasse deine erste Anlage oder dein Guthaben</small></div><div class="position-start-pill"></div></div>';
+  context.innerHTML='<div class="entry-header position-start"><div><strong class="entry-title">0 Positionen</strong><small class="entry-prompt">Bereit für Anlage, Wallet oder Guthaben</small></div><div class="position-start-pill"></div></div>';
   context.querySelector('.position-start-pill').append(positionActions);
   return;
  }
@@ -562,7 +562,7 @@ function renderBookingHead(rows,emptyJournal,incomeRecords){
  if(!emptyJournal&&bookingActions.parentElement!==actions)actions.append(bookingActions);
  const count=countLabel(rows.length,'Buchung','Buchungen');
  const period=bookingMonth?bookingHeaderMonth.format(new Date(bookingMonth+'-01T12:00:00Z')):'Alle';
- summary.querySelector('.booking-scope').textContent=emptyJournal?'Buchungen':count+' · '+period;
+ summary.querySelector('.booking-scope').textContent=emptyJournal?'0 Buchungen':count+' · '+period;
  summary.querySelector('.booking-prompt').hidden=!emptyJournal;
  summary.querySelector('.booking-metrics').hidden=emptyJournal;
  if(emptyJournal)return;
@@ -644,13 +644,13 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   chip.hidden=!review.groups.length;
   $('dashboardReviewLabel').textContent=review.groups.length+' Position'+(review.groups.length===1?'':'en')+' prüfen';
   chip.setAttribute('aria-label',$('dashboardReviewLabel').textContent+' · Prüfbereich öffnen');
-  const hasPositions=model.positions.length>0||model.bookings.length>0;
-  $('dashboardValueLabel').toggleAttribute('data-empty',!hasPositions);
+  const hasPortfolioData=hasOverviewPortfolioData(model);
+  $('dashboardEntry').hidden=hasPortfolioData;
   $('onboarding').classList.remove('hidden');
-  $('dashboardActionsTitle').textContent=hasPositions?'Schnellaktionen':'Willkommen bei FolioLab';
-  $('dashboardActionsIntro').hidden=hasPositions;
-  $('dashboardAddAsset').textContent=hasPositions?'+ Anlage':'+ Erste Anlage';
-  $('dashboardPage').querySelector('.dashboard-history [data-go="history"]').hidden=!hasPositions;
+  $('dashboardActionsTitle').textContent=hasPortfolioData?'Schnellaktionen':'Willkommen bei FolioLab';
+  $('dashboardActionsIntro').hidden=hasPortfolioData;
+  $('dashboardAddAsset').textContent=hasPortfolioData?'+ Anlage':'+ Erste Anlage';
+  $('dashboardPage').querySelector('.dashboard-history [data-go="history"]').hidden=!hasPortfolioData;
   $('dashboardPage').querySelector('.dashboard-providers [data-go="positions"]').hidden=!model.positions.length;
    const wealth=wealthView();
   const alloc=allocationBreakdown(model,valueEUR,TYPES);
@@ -671,7 +671,13 @@ function renderOverviewChart(wealth=wealthView()){
  renderPeriodChange(view,view.samples);
  chart.setAttribute('aria-label',view.label+(allocationUnit==='percent'?' in Prozent':' in Euro'));
  if(!model.positions.length&&!data.length){
-  chart.innerHTML='<p class="empty-note">Sobald deine erste Anlage erfasst ist oder Daten importiert sind, entsteht hier automatisch dein Vermögensverlauf.</p>';
+  const intro='Sobald deine erste Anlage erfasst ist oder Daten importiert sind, entsteht hier automatisch dein Vermögensverlauf.';
+  chart.innerHTML=hasOverviewPortfolioData(model)?'<p class="empty-note">'+intro+'</p>':
+   '<div class="portfolio-start-card"><p>'+intro+'</p><ul>'+
+   '<li>'+svg('history',18)+'<div><strong>Vermögensentwicklung</strong><span>Verfolge die Entwicklung deines Gesamtvermögens.</span></div></li>'+
+   '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Wertveränderung</strong><span>Erkenne Anstiege und Rückgänge auf einen Blick.</span></div></li>'+
+   '<li>'+svg('asset-fund',18)+'<div><strong>Vermögensaufteilung</strong><span>Die Zusammensetzung deines Portfolios steht im Übersichtsheader.</span></div></li>'+
+   '</ul></div>';
  }else if(allocationUnit==='percent'){
   chart.innerHTML=drawRelativeHistory(historyPeriodSummary(model,data,view.basis),'auto',false);
  }else{

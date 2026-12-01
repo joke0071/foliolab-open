@@ -18,7 +18,7 @@ for(const engine of (process.env.FLH03_ABCE_ENGINES||'chromium').split(',')){
  const read=()=>p.evaluate(async base=>{const {openPortfolioDB,readUnverifiedRecord}=await import(new URL('src/atomic-storage.js',base));const db=await openPortfolioDB();try{return await readUnverifiedRecord(db);}finally{db.close();}},base);
  try{
   await p.goto(base);await p.waitForFunction(()=>document.getElementById('portfolioStorageState').textContent.includes('IndexedDB aktiv'));
-  assert.equal(await p.locator('#onboarding').isVisible(),true);assert.match(await p.locator('#totalValue').innerText(),/0,00/);
+  assert.equal(await p.locator('#onboarding').isVisible(),true);assert.equal(await p.locator('#dashboardEntry h2').isVisible(),true);assert.equal(await p.locator('#totalValue').isVisible(),false);
   const recovery=await p.evaluate(async base=>{
    const {openPortfolioDB}=await import(new URL('src/atomic-storage.js',base)),{blankModel,createProvider,backup}=await import(new URL('src/model.js',base));
    const m=blankModel();m.providers.push(createProvider({name:'Synthetic recovered'}));m.settings.autoRefresh=false;

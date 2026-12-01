@@ -69,7 +69,9 @@
 <p id="marketClimateReason"></p><dl class="climate-values"><div><dt>Stimmung</dt><dd id="climateSentiment">–</dd></div><div><dt>Bewertung</dt><dd id="climateValuation">–</dd></div><div><dt>Makro-Druck</dt><dd id="climateMacro">–</dd></div></dl>
 <ul class="climate-legend" aria-label="Marktklima-Stufen"><li data-climate="blue">Abgekühlt</li><li data-climate="mint">Ausgewogen</li><li data-climate="orange">Angespannt</li><li data-climate="red">Extremphase</li></ul>
 <hr class="climate-divider"><strong class="climate-help">So liest du die Skalen</strong><p>Der Punkt zeigt den letzten Wert zwischen Tief und Hoch. Bei den beiden Stimmungsindizes reicht die Skala von 0 (Angst) bis 100 (Gier).</p><p>Tippe auf einen Indikator für Zeitraum, Datenstand und Quelle.</p><p class="climate-note">Reine Daten-Einordnung, keine Anlageberatung.</p></div><span id="marketStatus" role="status"></span></div>
-</section><div class="dashboard-metrics" aria-label="Vermögen und Veränderung"><div class="dashboard-current"><span class="overview-wordmark">FolioLab</span><span class="dashboard-metric-label" id="dashboardValueLabel">Gesamtvermögen</span><strong id="totalValue" tabindex="0" aria-labelledby="dashboardValueLabel totalValue">–</strong><p class="small-help" id="totalHint"></p></div><div class="dashboard-change"><span class="dashboard-metric-label">Veränderung · gewählter Zeitraum</span><strong id="dashboardChange">–</strong><p class="small-help" id="dashboardChangeHint"></p></div></div><div id="allocationHead"></div><section id="historyValueMetric" aria-label="Zusammenfassung des Zeitraums">
+</section>
+<div id="dashboardEntry" hidden><h2 class="main-header-title">Übersicht</h2><p class="main-header-subtitle">Dein Vermögen, deine Konten und Depots auf einen Blick.</p></div>
+<div class="dashboard-metrics" aria-label="Vermögen und Veränderung"><div class="dashboard-current"><span class="overview-wordmark">FolioLab</span><span class="dashboard-metric-label" id="dashboardValueLabel">Gesamtvermögen</span><strong id="totalValue" tabindex="0" aria-labelledby="dashboardValueLabel totalValue">–</strong><p class="small-help" id="totalHint"></p></div><div class="dashboard-change"><span class="dashboard-metric-label">Veränderung · gewählter Zeitraum</span><strong id="dashboardChange">–</strong><p class="small-help" id="dashboardChangeHint"></p></div></div><div id="allocationHead"></div><section id="historyValueMetric" aria-label="Zusammenfassung des Zeitraums">
   <div id="historyEntry"><h2 class="main-header-title">Verlauf</h2><p class="main-header-subtitle" id="historyEntryPrompt" hidden>Entsteht automatisch aus deinen Anlagen und Buchungen</p></div>
   <div class="history-summary-values">
    <div><span id="historyValueLabel"></span><strong id="historyValueAmount"></strong></div>
@@ -90,7 +92,7 @@
 <div class="booking-summary">
   <div class="booking-summary-copy">
     <strong class="booking-scope"></strong>
-    <small class="booking-prompt">Importiere eine CSV-Datei oder erfasse deine erste Buchung</small>
+    <small class="booking-prompt">Bereit für CSV-Import oder Eintrag</small>
   </div>
   <div class="booking-header-actions"></div>
   <dl class="booking-metrics" hidden>

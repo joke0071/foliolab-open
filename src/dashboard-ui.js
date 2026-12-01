@@ -3,10 +3,11 @@ import {cashTermsAccountHint,isCashAccount,simpleCashHolding} from './cash-terms
 import {historicalWealthView} from './historical-portfolio-value.js';
 import {signedPositionValueExact} from './fx-state.js';
 import {units,exact} from './decimal.js';
-import {compactMoney as compactAmount,euroFormatter} from './format.js';
+import {compactMoney as compactAmount,euroFormatter,svg} from './format.js';
 import {accountAllocation,renderAccountAllocation} from './allocation-ui.js';
 /** Presentation-only dashboard helpers. Never imply performance when only wealth history exists. */
 export {compactAmount};
+export const hasOverviewPortfolioData=model=>model.positions.length>0||model.bookings.length>0;
 
 // Display the exact wealth difference; this is not a return calculation.
 export function wealthChangePresentation(wealth, samples, money, dateLabel, {period=false,coverageDays=[]}={}) {
@@ -72,7 +73,15 @@ function accountMark(name,palette,esc){
 }
 
 export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new Set(),expandedPositions=new Set()) {
-  if(!model.providers.length) return '<p class="empty-note provider-empty-note">Deine Konten und Depots erscheinen hier, sobald du eine Anlage erfasst oder Daten importierst.</p>';
+  if(!model.providers.length){
+    const intro='Deine Konten und Depots erscheinen hier, sobald du eine Anlage erfasst oder Daten importierst.';
+    return hasOverviewPortfolioData(model)?'<p class="empty-note provider-empty-note">'+intro+'</p>':
+      '<div class="portfolio-start-card"><p>'+intro+'</p><ul>'+
+      '<li>'+svg('bank',18)+'<div><strong>Anbieter &amp; Konten</strong><span>Alle deine Banken, Broker und Wallets zentral gebündelt.</span></div></li>'+
+      '<li>'+svg('positions',18)+'<div><strong>Anlagen und Bestände</strong><span>Deine Positionen nach Konten und Depots gegliedert.</span></div></li>'+
+      '<li>'+svg('asset-stock',18)+'<div><strong>Aktuelle Bewertung</strong><span>Werte und Entwicklung deiner Anlagen im Überblick.</span></div></li>'+
+      '</ul></div>';
+  }
   const positionsByAccount=new Map();
   for(const position of model.positions){
     if(!positionsByAccount.has(position.accountId))positionsByAccount.set(position.accountId,[]);
