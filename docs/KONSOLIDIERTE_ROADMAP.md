@@ -104,6 +104,49 @@ Die folgende Zuordnung ersetzt die frühere Reihenfolge AP42–AP48. Sie enthäl
 
 Q05 ist ausschließlich dem Aussagenabgleich in Abschnitt 3 zugeordnet. Eine allgemeine rechtliche Namensfreigabe bzw. Bewerbung bleibt eine gesonderte Betreiberentscheidung unter X17. Q06 ist mit AP49 abgenommen.
 
+### AP48 · Einheitliche Leerzustände und Aktionsgewichtung
+
+**Planergänzung vom 1. Dezember 2026 · offen, noch nicht umgesetzt.** Die folgenden Änderungen sind als begrenzte UI-Pflege eingeplant. Dieser Eintrag beauftragt noch keine Änderung am Anwendungscode und verändert keine bestehende Produktabnahme.
+
+**Umfang.** Nur die unten genannten Leerzustände und ihre zugehörigen Buttons überarbeiten. In diesen Texten durchgängig „Position(en)“ verwenden. Keine globale Ersetzung von „Anlage“ in Anwendung, Dokumentation oder historischen Nachweisen. Die Ansichten mit vorhandenen Daten sowie die Bedingungen für die Anzeige der Leerzustände bleiben unverändert.
+
+| Ansicht / Element | Bisher | Geplanter Wortlaut oder Aktion |
+|---|---|---|
+| Übersicht · Button | + Erste Anlage | + Erste Position |
+| Übersicht · Willkommen bei FolioLab | Erfasse deine erste Anlage oder importiere vorhandene Daten. | Erfasse deine erste Position oder importiere vorhandene Daten. |
+| Übersicht · Vermögensverlauf | Sobald deine erste Anlage erfasst ist oder Daten importiert sind, entsteht hier automatisch dein Vermögensverlauf. | Sobald deine erste Position erfasst ist oder Daten importiert sind, entsteht hier automatisch dein Vermögensverlauf. |
+| Übersicht · Meine Konten und Depots | Deine Konten und Depots erscheinen hier, sobald du eine Anlage erfasst oder Daten importierst. | Deine Konten und Depots erscheinen hier, sobald du eine Position erfasst oder Daten importierst. |
+| Übersicht · Meine Konten und Depots · Punkt 2 Titel | Anlagen und Bestände | Positionen und Bestände |
+| Übersicht · Meine Konten und Depots · Punkt 3 Text | Werte und Entwicklung deiner Anlagen im Überblick. | Werte und Entwicklung deiner Positionen im Überblick. |
+| Verlauf · Leerzustand-Button | CSV importieren | Entfernen; im Leerzustand der Auswertungsansicht keinen eigenen CTA als Ersatz ergänzen. |
+| Verlauf · Subheader | Entsteht automatisch aus deinen Anlagen und Buchungen | Entsteht automatisch aus deinen Positionen und Buchungen |
+| Verlauf · Mit dem Verlauf starten | Dein Vermögensverlauf entsteht automatisch aus Anlagen, Buchungen und importierten CSV-Historien. | Dein Vermögensverlauf entsteht automatisch aus deinen Positionen und Buchungen. |
+| Positionen · Button | + Anlage | + Position |
+| Positionen · Subheader | Bereit für Anlage, Wallet oder Guthaben | Bereit für deine ersten Positionen |
+| Positionen · Mit Positionen starten | Erfasse deine erste Anlage, um dein Vermögen im Überblick zu sehen. | Erfasse deine erste Position, um dein Vermögen im Überblick zu sehen. |
+| Buchungen · CSV importieren | Bisherige sekundäre Gewichtung | Text und Aktion erhalten; vorhandene Primär-Button-Variante verwenden. |
+| Buchungen · + Buchung | Bisherige primäre Gewichtung | Text und Aktion erhalten; vorhandene Sekundär-Button-Variante verwenden. |
+| Mehr → Konten · Mit Konten & Anbietern starten | Beim Erfassen einer Anlage oder beim Import erkannter CSV-Dateien kann FolioLab die passenden Anbieter und Konten automatisch anlegen. | Beim Erfassen einer Position oder beim Import erkannter CSV-Dateien kann FolioLab die passenden Anbieter und Konten automatisch anlegen. |
+| Mehr → Konten · Buttons | + Anbieter und + Konto | Texte, Gestaltung und Aktionen unverändert lassen. |
+
+Der Subheader „Bereit für deine ersten Positionen“ vermeidet die Vermischung von Vermögensarten und Aufbewahrungsform. „Positionen und Bestände“ bleibt zunächst der festgelegte Titel; nur wenn die Bestandsprüfung keinen zusätzlichen Bedeutungsgehalt von „Bestände“ zeigt, darf er auf „Positionen“ gekürzt werden.
+
+**Umsetzungsvorgaben für die spätere Implementierung.**
+
+- Bestehende Aktionen, Routen, IDs und Event-Anbindungen erhalten. Ausschließlich wegen des entfernten Verlauf-Buttons notwendige Anpassungen seiner Event-Anbindung sind zulässig; keine Registrierung auf einem fehlenden Element und keine Änderungen an gemeinsam genutzten Importaktionen.
+- Bestehende CSS-Klassendefinitionen beibehalten. Für die beiden Buchungsbuttons ist ausschließlich die Zuordnung vorhandener Primär-/Sekundärklassen zur gewünschten Gewichtung zulässig. Keine fest codierten dunklen/hellen Farben; vorhandene Theme-, Fokus- und Kontrastregeln verwenden.
+- Einen ausschließlich für den entfernten Verlauf-Button vorgesehenen leeren Container ebenfalls entfernen, ohne gemeinsam genutzte Layoutbereiche zu verändern.
+- Zugehörige zugängliche Beschriftungen und Tooltips gegebenenfalls an die sichtbaren Texte angleichen. Keine Änderung an Datenmodell, Import, Journal, FIFO, Bewertung oder Leerzustandslogik.
+- Vor der Implementierung die genannten Fundstellen auf aktuellem Main prüfen. Bereits gelieferte Änderungen übernehmen; Abweichungen vom hier aufgeführten bisherigen Wortlaut nicht durch pauschales Suchen/Ersetzen behandeln.
+
+**Abnahme bei Umsetzung.**
+
+- [ ] Alle festgelegten Texte und Button-Varianten in den fünf betroffenen Bereichen entsprechen der Tabelle; dort verbleibt keine überholte „Anlage(n)“-Beschriftung.
+- [ ] Verlauf hat im Leerzustand keinen eigenen Import-Button, keinen Ersatz-CTA und keinen dadurch leeren Aktionscontainer. Der Einstieg erzeugt keinen Fehler durch ein fehlendes Element.
+- [ ] Die verbleibenden Buttons öffnen dieselben bestehenden Aktionen wie zuvor; CSV-Import ist unter Buchungen weiterhin erreichbar.
+- [ ] Leeres Portfolio und gefülltes Portfolio vergleichen: Die Änderungen greifen ausschließlich im festgelegten Leerzustandsumfang, ohne geänderte Daten oder Anzeigevoraussetzungen.
+- [ ] Darstellung bei 320 CSS-px und Desktop sowie bei 200 % Zoom prüfen; Tastaturfokus, zugängliche Namen und vorhandene Theme-Kontraste bleiben erkennbar. Vorhandene einschlägige UI-/Regressionstests gezielt verwenden und nur erforderliche Erwartungen anpassen.
+
 ### Erweiterungsphase · Portfolioanalyse und Visualisierung
 
 **Bestandsaudit vom 1. Dezember 2026.** Ausgangspunkt ist [main `6236bd55`, SW445](https://github.com/joke0071/foliolab-open/tree/6236bd556a1c9e47972300d63105fc9e1a22781c). Beide Referenzbilder und die SW445-Auswertung wurden mit Quellcode, tatsächlich verdrahteten Ansichten und Tests abgeglichen. Der Referenztracker zeigt eine gewichtssortierte Instrumentliste und eine zweiteilige Verlaufs-/Vergleichsansicht. Seine Berechnungsmethode ist aus den Bildern nicht ableitbar.
@@ -146,6 +189,7 @@ Alle Zeilen gehören zur Erweiterungsphase. Die vier Kriterien aus Abschnitt 3 w
 | 2 · AP48 / PA02 und PA04 | „Wann lag mein Portfolio wie weit unter seinem Hoch, und wie erklärt sich die Wertänderung?“ Gemeinsame Zeitraumwahl, Datums-/Prozentformat und bestehende Cashflow-/Renditelogik nutzen. | Bei 100 → 120 → 90 → 120: Maximum −25 %, anschließend erholt. Ohne Erholung Dauer bis letzten Bewertungstag. Reine Ein-/Auszahlung erzeugt 0 % Rückgang. Modified Dietz bei approximierten Flussgrenzen ausweisen. Bei Lücken keine durchgehende Dauer; kein Renditedrawdown auf Roh-, Modell- oder Teilvermögen. Start 100 + Außenflüsse 50 + Ergebnis 20 = Ende 170. Reinvestition und Transfer verändern Außenflüsse nicht. | In SW448 umgesetzt · [PR #505](https://github.com/joke0071/foliolab-open/pull/505) |
 | 3 · AP43 / PA03 | „In welchen Monaten/Jahren fielen laufende Erträge an?“ Bestehenden Jahresreport und Filter um eine kompakte Periodenansicht erweitern. | Dividende 10 + Zins 2 ergibt 12 an belegten Erträgen. Kauf, Verkauf, Transfer, Einzahlung, Gebühren und Steuern erhöhen diesen Betrag nicht. Mehrfach referenziertes Posting einmal zählen. In-kind-Reward und Fremdwährungsbetrag ohne datierten EUR-Beleg bleiben offen. Filter, Jahreswechsel und leere Auswahl prüfen. | In SW448 umgesetzt · [PR #505](https://github.com/joke0071/foliolab-open/pull/505) |
 | 4 · AP43 / E04.T / PA04 | „Wie erklären FIFO, Kursveränderung, Erträge und Abzüge das Jahresergebnis meines Depots?“ | 100 € Anfangsbasis + 140 € Zugang − 100 € FIFO-Verbrauch = 140 € Restbasis. 150 € Verkaufserlös ergeben 50 € realisiert. Unrealisierte 20 € an beiden Stichtagen ergeben 0 € Jahresbeitrag. Wert- und Geldflussrechnung ergibt 50 € und 0 € Differenz. | Technische Portfolioauswertung in SW449 · [Fachtests](../tests/annual-attribution.test.mjs) · [Browserprüfung](../tests/browser-annual-overview.mjs) · X04 offen |
+| Geplant · AP48 / Leerzustände | Einheitliche Begriffe „Position(en)“, bereinigter Verlauf-Leerzustand und CSV als primäre Buchungsaktion; genaue Texte und Grenzen in der Paketkarte „Einheitliche Leerzustände und Aktionsgewichtung“ oben. | Wortlaute, vorhandene Aktionen, 320 px/Desktop, Tastatur, Zoom und unveränderte gefüllte Ansichten prüfen. | Offen · nur Planung, noch keine Implementierung |
 | Später · AP46/E09.T/X12 | Lokaler Benchmark mit definierter Renditebasis. | Price/Total Return und IZF/TWR unterscheiden. Rechte, Feiertage und gemeinsames Beobachtungsfenster qualifizieren. | Bedingt, eigener Nachweis |
 
 **Prüfstrecke.** Am Auditstand 84/84 gezielte Node-Tests aus 13 bestehenden Dateien bestanden. Das ist die Bestandsprüfung. Für die spätere Produktabnahme kommen pro neuer Ableitung Gegenbeispiele und ein Vergleich der bisherigen Kennzahlen am selben Fixture hinzu. Zusätzlich den normalen Einstieg mit leerem Portfolio, reinem Guthaben, gemischten ETF-/Aktien-/Kryptobeständen, fehlender Buchungshistorie, vielen Positionen/Buchungen, Wiederherstellung und Offline-Neustart durchspielen. 320 px und Desktop, Tastatur, 200 % Zoom und zugängliche Werttexte am gemeinsamen Stand abnehmen. Danach Pflicht-CI, SW-/Paketkonsistenz, Pages-Deployment und Reichweite des autorisierten Live-Nachweises gesondert ausweisen.
