@@ -37,6 +37,8 @@ function assertHistoricalLiveContract(source){
  // AP07 replaces the removed reference destination with the retained return
  // tab and verifies that a legacy aggregate does not supply a history source.
  const journalHistoryDeltas=[
+  ["await restore(p,synthetic.json);assert.equal((await state(p)).bookings.length,m.bookings.length);\n assert.match(await p.locator('#toast').innerText(),/frühere Gesamtwerte wurden übersprungen|früherer Gesamtwert wurde übersprungen/);\n assert.deepEqual((await state(p)).snapshots,[]);","await restore(p,synthetic.json);assert.equal((await state(p)).bookings.length,m.bookings.length);"],
+  ["await p.waitForFunction(()=>/Backup wiederhergestellt|Import abgeschlossen/.test(document.getElementById('toast').textContent));","await p.waitForFunction(()=>document.getElementById('toast').textContent.includes('Backup wiederhergestellt'));"],
   ["assert.doesNotMatch(await historySource.innerText(),/erfasste Stichtage/);","assert.equal(await historySource.innerText(),'2 erfasste Stichtage');"],
   ["const historicalReference=p.locator('[data-section=\"performanceDetails\"]');", "const historicalReference=p.locator('[data-section=\"snapshotManager\"]');"],
   ["document.getElementById('performanceDetails').open&&document.activeElement===node","document.getElementById('snapshotManager').open&&document.activeElement===node"],

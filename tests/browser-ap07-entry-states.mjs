@@ -68,8 +68,17 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    assert.equal(await page.evaluate(()=>document.activeElement.id),'addAccount');
    await page.locator('#sectionNav [data-section=moreData]').click();
    await ordered(page.locator('.panel:has(#moreData)'),'#localPortfolioTitle','#plainBackupHint','#exportBackup');
+   const drive=page.locator('#googleDriveBackupSetup');
+   await drive.locator(':scope > summary').click();
+   assert.equal(await page.locator('#pageTitle').textContent(),'Google Drive Backup');
+   assert.ok(await y(drive.locator('.drive-backup-actions p'))<await y(drive.locator('#driveSaveNow')));
+   await page.locator('#sectionParent').click();
    await page.locator('#sectionNav [data-section=moreSources]').click();
    assert.equal(new URL(page.url()).hash,'#moreSources');
+   const markets=page.locator('#marketSettings');
+   await markets.locator(':scope > summary').click();
+   assert.equal(await page.locator('#pageTitle').textContent(),'Automatische Kurse');
+   assert.ok(await y(markets.locator('#marketDiagnosticStatus'))<await y(markets.locator('#checkMarketSources')));
    await go('dashboard');
    await ordered(page.locator('#onboarding'),'h2','p','#dashboardAddAsset');
    assert.deepEqual(await page.locator('#onboarding .toolbar-buttons button').allInnerTexts(),

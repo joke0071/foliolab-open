@@ -877,7 +877,7 @@
 #googleDriveBackupSetup .drive-action-status.backup-error{background:#fff3ef;color:#8e422f}
 #googleDriveBackupSetup .drive-backup-actions{border-top:1px solid #e6eee7;margin-top:9px;padding-top:14px}
 #googleDriveBackupSetup .drive-backup-actions .btn{max-width:100%;white-space:normal}
-#googleDriveBackupSetup .drive-backup-actions p{margin:7px 0 0}
+#googleDriveBackupSetup .drive-backup-actions p{margin:0 0 7px}
 #googleDriveBackupSetup .drive-options{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(100px,.65fr);gap:12px;margin-top:12px;min-width:0}
 #googleDriveBackupSetup .drive-options .field{margin:0;min-width:0}
 #googleDriveBackupSetup .drive-options :is(select,input){min-width:0;max-width:100%}

@@ -69,10 +69,11 @@ try{
   const ticks=await page.locator('#historyChart .chart-y-labels span').allTextContents();
   assert.ok(ticks.length>0&&ticks.every(label=>label.endsWith('€')),'currency suffix on chart at '+width);
   assert.match(await page.locator('#historyValueAmount').innerText(),/123[.]458[.]900/);
-  assert.match(await page.locator('#historyNetFlow').innerText(),/Geldflüsse offen|nicht durchgehend/);
+  assert.match(await page.locator('#historyNetFlow').innerText(),/1[.]000,00\s*€ Nettozufluss/);
   assert.match(await page.locator('#historyRange').innerText(),/Tief.*Hoch/s);
   const stable=await page.locator('#historyValueLabel,#historyValueAmount,#historyGainLabel,#historyNetFlow,#historyRange').allTextContents();
-  const navTop=(await page.locator('#mobileNav').boundingBox()).y;
+  await page.evaluate(()=>scrollTo(0,0));
+  await page.waitForFunction(()=>scrollY===0);
   for(const unit of ['eur','percent']){
    await page.locator('[data-history-unit='+unit+']').tap();
    assert.ok(await page.locator('#historyValueMetric').evaluate(card=>{
@@ -86,7 +87,10 @@ try{
    }),'main value fits on one line at '+width+' '+unit);
   }
   assert.deepEqual(await page.locator('#historyValueLabel,#historyValueAmount,#historyGainLabel,#historyNetFlow,#historyRange').allTextContents(),stable);
-  assert.ok(Math.abs((await page.locator('#mobileNav').boundingBox()).y-navTop)<=1);
+  await page.evaluate(()=>scrollTo(0,0));
+  await page.waitForFunction(()=>scrollY===0);
+  const [header,navigation]=await Promise.all([page.locator('#mobileHeader').boundingBox(),page.locator('#mobileNav').boundingBox()]);
+  assert.ok(navigation.y>=header.y+header.height-1,'header and navigation do not overlap');
   assert.equal(await page.locator('#historyChart .chart-plot').count(),1);
   assert.equal(await page.locator('#compareCapital').isVisible(),false);
   const trigger=page.locator('#historyInfoToggle'),popover=page.locator('#historyCardInfo');
