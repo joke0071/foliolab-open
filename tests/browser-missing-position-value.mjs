@@ -51,6 +51,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   for(const sourced of [false,true]){
    const fixture=structuredClone(missingOnly);if(sourced)for(const position of fixture.positions)position.quoteSource='SYNTHETIC proven zero';
    await p.evaluate(async fixture=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(fixture);s.close();},fixture);await p.reload();await ready();const unchanged=await state();
+   assert.equal(await p.locator('#dashboardEntry h2').isVisible(),false);
+   assert.equal(await p.locator('#totalValue').isVisible(),true);
    assert.equal(await p.locator('#totalValue').innerText(),sourced?money(0):'Nicht bewertet');
    assert.match(await p.locator('#dashboardValueLabel').innerText(),sourced?/Gesamtvermögen/:/Vermögen nicht bewertet/);
    assert.equal(await p.locator('.provider-total').innerText(),sourced?money(0):'Nicht bewertet');

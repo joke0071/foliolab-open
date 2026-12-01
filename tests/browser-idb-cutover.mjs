@@ -123,8 +123,9 @@ try{
  assert.equal(deleted.settings,null);
  await page.reload();
  await page.locator('#mobileNav [data-page="dashboard"]').click();
- await page.locator('#totalValue').waitFor();
- assert.match(await page.locator('#totalValue').innerText(),/0,00/);
+ await page.locator('#dashboardEntry h2').waitFor();
+ assert.equal(await page.locator('#totalValue').isVisible(),false);
+ assert.equal(await page.locator('#dashboardPage .portfolio-start-card li > svg').count(),6);
  assert.equal(dialogLabels.length,5);
  console.log('IDB-CUTOVER: opt-in, predownload, IDB-only writes, stale CAS rejection, rollback, re-migration, durable delete PASS');
 }finally{await context.close();await browser.close();}

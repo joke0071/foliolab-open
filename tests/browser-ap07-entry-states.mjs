@@ -6,11 +6,18 @@ const engines={chromium,firefox,webkit};
 const widths=(process.env.AP07_WIDTHS||'390,1280').split(',').map(Number);
 const tabs=['dashboard','history','positions','bookings','more'];
 const entryCopy={
- dashboard:['#dashboardValueLabel','#totalValue'],
+ dashboard:['#dashboardEntry .main-header-title','#dashboardEntry .main-header-subtitle'],
  history:['#historyEntry .main-header-title','#historyEntryPrompt'],
  positions:['.entry-title','.entry-prompt'],
  bookings:['.booking-scope','.booking-prompt'],
  more:['#systemTitle','#systemDescription']
+};
+const expectedCopy={
+ dashboard:['Übersicht','Dein Vermögen, deine Konten und Depots auf einen Blick.'],
+ history:['Verlauf','Entsteht automatisch aus deinen Anlagen und Buchungen'],
+ positions:['0 Positionen','Bereit für Anlage, Wallet oder Guthaben'],
+ bookings:['0 Buchungen','Bereit für CSV-Import oder Eintrag'],
+ more:['System & Daten','Konten, Backups, Quellen und Datenschutz']
 };
 
 for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
@@ -41,7 +48,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     assert.ok(await y(card.locator(heading).first())<text&&text<button,await card.innerText());
    }
    const layout=async filled=>{
-    const heights=[],positions=[],copyPositions=[];
+    const heights=[],positions=[],copyPositions=[],copyStyles=[],measurements=[];
     for(const tab of tabs){
      await go(tab);
      await page.evaluate(()=>scrollTo(0,0));
@@ -51,12 +58,20 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
      heights.push(box.height);
      positions.push(await y(nav));
      if(!filled){
-      assert.ok(box.height>=110&&box.height<=130,JSON.stringify({engine,width,tab,height:box.height}));
+      assert.ok(Math.abs(box.height-120)<=1,JSON.stringify({engine,width,tab,height:box.height}));
       const [title,description]=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).boundingBox()));
       assert.ok(title&&description,JSON.stringify({engine,width,tab}));
       assert.ok(title.y+title.height<=description.y+1,JSON.stringify({engine,width,tab,title,description}));
+      const copy=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).innerText()));
+      assert.deepEqual(copy,expectedCopy[tab]);
+      copyStyles.push(await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).evaluate(node=>{
+       const css=getComputedStyle(node);
+       return [css.fontSize,css.fontWeight,css.lineHeight,css.color];
+      }))));
       copyPositions.push([title.x-box.x,title.y-box.y,description.x-box.x,description.y-box.y]);
+      measurements.push({tab,copy,height:box.height,navY:positions.at(-1)});
      }
+     assert.equal(await header.locator(entryCopy.dashboard[0]).isVisible(),tab==='dashboard'&&!filled);
     }
     assert.ok(Math.max(...heights)-Math.min(...heights)<=1,JSON.stringify({engine,width,filled,heights}));
     assert.ok(Math.max(...positions)-Math.min(...positions)<=1,JSON.stringify({engine,width,filled,positions}));
@@ -64,6 +79,8 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
      assert.ok(position.every((value,index)=>Math.abs(value-copyPositions[0][index])<=1),
       JSON.stringify({engine,width,copyPositions}));
     }
+    for(const style of copyStyles)assert.deepEqual(style,copyStyles[0]);
+    if(!filled)console.log('AP07_EMPTY_HEADER '+JSON.stringify({engine,width,measurements,copyPositions}));
     assert.equal(await page.locator('#systemTitle').innerText(),'System & Daten');
     assert.equal(await page.locator('#systemDescription').innerText(),'Konten, Backups, Quellen und Datenschutz');
     const actions=page.locator('.system-heading-actions');
@@ -71,7 +88,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     assert.ok(box.x>=title.x+title.width-1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    };
-   await page.goto(base);
+   await page.goto(width===390?new URL('?page=dashboard',base).href:base);
    await page.waitForFunction(()=>!document.querySelector('.layout').inert);
    await page.evaluate(()=>{
     const event=new Event('beforeinstallprompt',{cancelable:true});
@@ -80,20 +97,49 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     window.dispatchEvent(event);
    });
    await layout(false);
-   if(width===390){
-    await page.setViewportSize({width:320,height:900});
+   await go('dashboard');
+   await hidden('#totalValue');
+   assert.doesNotMatch(await page.locator('#mobileHeader').innerText(),/0,00/);
+   const depotMode=page.locator('#overviewMode [data-overview-mode=depot]');
+   const marketMode=page.locator('#overviewMode [data-overview-mode=market]');
+   assert.equal(await depotMode.getAttribute('aria-pressed'),'true');
+   await marketMode.click();
+   assert.equal(await marketMode.getAttribute('aria-pressed'),'true');
+   await shown('#marketHeading');
+   await hidden(entryCopy.dashboard[0]);
+   await hidden('#totalValue');
+   await hidden('#miniChart .portfolio-start-card ul');
+   await hidden('#providerOverview .portfolio-start-card ul');
+   await depotMode.click();
+   assert.equal(await depotMode.getAttribute('aria-pressed'),'true');
+   await shown(entryCopy.dashboard[0]);
+   await hidden('#marketHeading');
+   await shown('#miniChart .portfolio-start-card ul');
+   await shown('#providerOverview .portfolio-start-card ul');
+   await go('more');
+   if([320,390,1280].includes(width)){
     await page.evaluate(()=>document.documentElement.style.fontSize='200%');
+    const expandedHeights=[],expandedNav=[];
     for(const tab of tabs){
      await go(tab);
+     await page.evaluate(()=>scrollTo(0,0));
      const header=page.locator('#mobileHeader');
      const box=await header.boundingBox();
      const [title,description]=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).boundingBox()));
      assert.ok(title&&description&&title.y+title.height<=description.y+1&&description.y+description.height<=box.y+box.height,
       JSON.stringify({engine,tab,box,title,description}));
+     if(tab==='dashboard'){
+      const switches=await page.locator('#overviewMode').boundingBox();
+      assert.ok(switches&&title.x+title.width<=switches.x&&switches.y+switches.height<=description.y+1);
+      if(width===320)assert.ok(box.height>120);
+     }
+     expandedHeights.push(box.height);
+     expandedNav.push(await y(nav));
      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),engine+' '+tab+' at 200% text size');
     }
+    assert.ok(Math.max(...expandedHeights)-Math.min(...expandedHeights)<=1,JSON.stringify({engine,width,expandedHeights}));
+    assert.ok(Math.max(...expandedNav)-Math.min(...expandedNav)<=1,JSON.stringify({engine,width,expandedNav}));
     await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
-    await page.setViewportSize({width,height:900});
    }
    await shown('#installButtonMobile');
    await ordered(page.locator('#accountSetupIntro'),'h2','ul li:last-child','#accountActions button');
@@ -128,11 +174,11 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await ordered(page.locator('#historyChart .portfolio-start-card'),'h2','ul li:last-child','button');
    await go('bookings');
    await hidden('#sectionNav');
-   assert.equal(await page.locator('.booking-scope').innerText(),'Buchungen');
+   assert.equal(await page.locator('.booking-scope').innerText(),'0 Buchungen');
    await ordered(page.locator('#bookingList .portfolio-start-card'),'h2','.booking-csv-note','button');
    await go('positions');
    await hidden('#addWallet');
-   assert.equal(await page.locator('#mobileContext .entry-title').innerText(),'Positionen');
+   assert.equal(await page.locator('#mobileContext .entry-title').innerText(),'0 Positionen');
    assert.equal(await page.getByRole('button',{name:'Wallet hinzufügen',exact:true}).count(),0);
    assert.equal(await page.locator('#addWallet').evaluate(el=>{el.focus();return document.activeElement===el;}),false);
    await ordered(page.locator('#positionList .portfolio-start-card'),'h2','ul li:last-child','#addWizard');
@@ -238,6 +284,8 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await page.locator('#undoBookingAction').click();
    await hidden('#undoBookingAction');
    await go('dashboard');
+   await shown('#totalValue');
+   assert.equal(await page.locator('#dashboardValueLabel').innerText(),'Gesamtvermögen');
    assert.match(await page.locator('#totalValue').innerText(),/1[.\s]000/);
    assert.deepEqual(errors,[]);
    console.log(engine+' '+width+'px AP07 Header, Leerkarten, Wallet, Filter und Altlink PASS');

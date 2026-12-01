@@ -44,7 +44,7 @@ try{
   await page.locator('#mobileNav [data-page=bookings]').click();
   assert.equal(await page.locator('#mobileHeader .booking-header-actions').isVisible(),false);
   assert.ok(await page.locator('#bookingList #openCSVImport').isVisible());
-  assert.equal(await page.locator('.booking-scope').innerText(),'Buchungen');
+  assert.equal(await page.locator('.booking-scope').innerText(),'0 Buchungen');
   await page.locator('#mobileNav [data-page=more]').click();
   assert.equal(await page.locator('#headLocalStorage').getAttribute('data-state'),'ok');
   assert.equal(await page.locator('#headLocalBackup').getAttribute('data-state'),'open');

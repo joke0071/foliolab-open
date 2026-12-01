@@ -8,7 +8,7 @@ const page=await context.newPage();
 const url='http://127.0.0.1:4173/';
 try{
  await page.goto(url);
- await page.locator('#totalValue').waitFor();
+ await page.locator('#dashboardEntry h2').waitFor();
  for(const width of [320,390,430,768,1024,1440]){
    await page.setViewportSize({width,height:850});
    await page.waitForTimeout(100);

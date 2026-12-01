@@ -115,17 +115,33 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   for(const width of widths){
    await page.setViewportSize({width,height:900});
    await go('dashboard');
-   assert.match(await page.locator('#totalValue').textContent(),/0,00\s*€|€\s*0,00/);
+   await visible('#dashboardEntry h2');
+   await hidden('#totalValue');
    await assertQuickActions('+ Erste Anlage');
    await hidden('.dashboard-history [data-go="history"]');
    await hidden('.dashboard-providers [data-go="positions"]');
-   const note=page.locator('#providerOverview > .provider-empty-note');
+   const note=page.locator('#providerOverview > .portfolio-start-card > p');
    assert.match(await note.textContent(),/sobald du eine Anlage erfasst oder Daten importierst/);
    assert.equal(await note.evaluate(element=>getComputedStyle(element).borderTopWidth),'0px');
    assert.equal(await page.locator('#providerOverview > .empty').count(),0);
-   const chartNote=page.locator('#miniChart > .empty-note');
+   const chartNote=page.locator('#miniChart > .portfolio-start-card > p');
    assert.equal(await chartNote.textContent(),'Sobald deine erste Anlage erfasst ist oder Daten importiert sind, entsteht hier automatisch dein Vermögensverlauf.');
-   assert.equal(await chartNote.evaluate(el=>getComputedStyle(el).textAlign),'left');
+   for(const [selector,titles] of [
+    ['#miniChart',['Vermögensentwicklung','Wertveränderung','Vermögensaufteilung']],
+    ['#providerOverview',['Anbieter & Konten','Anlagen und Bestände','Aktuelle Bewertung']]
+   ]){
+    const card=page.locator(selector+' > .portfolio-start-card');
+    assert.deepEqual(await card.locator('ul > li > div > strong').allInnerTexts(),titles);
+    assert.doesNotMatch(await card.innerText(),/stichtag/i);
+    assert.equal(await card.getByRole('button').count(),0);
+    const icons=card.locator('ul > li > svg[aria-hidden=true]');
+    assert.equal(await icons.count(),3);
+    for(const icon of await icons.all()){
+     const box=await icon.boundingBox();
+     assert.ok(box&&Math.abs(box.width-18)<.1&&Math.abs(box.height-18)<.1&&box.x>=0&&box.x+box.width<=width,
+      JSON.stringify({engine,width,selector,box}));
+    }
+   }
    const paddings=await page.locator('.dashboard-history,.dashboard-providers').evaluateAll(nodes=>nodes.map(node=>{
     const css=getComputedStyle(node);
     return [css.paddingTop,css.paddingBottom];
