@@ -154,7 +154,12 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await page.locator('#wizardQuantity').fill('1000');
    await page.locator('#wizardNext').click();
    await shown('.wizard-success');
+   await page.locator('#wizardDialog').evaluate(dialog=>{
+    dialog.addEventListener('close',()=>{window.__ap07WizardCloseFocus=document.activeElement?.id??'';},{once:true});
+   });
    await page.locator('#wizardClose').click();
+   await page.waitForFunction(()=>window.__ap07WizardCloseFocus!==undefined);
+   assert.equal(await page.evaluate(()=>window.__ap07WizardCloseFocus),'addWizard');
    await shown('#addWallet');
    await page.locator('#addWallet').focus();
    await page.keyboard.press('Enter');
