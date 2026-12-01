@@ -3397,7 +3397,12 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
  align-content:start;
  padding-block:calc(12px + env(safe-area-inset-top)) 12px;
  @media(max-width:720px){
+  /* Keep the navigation row stable when enlarged text wraps differently by tab. */
+  min-height:calc(max(120px, 5.5rem + 32px) + env(safe-area-inset-top));
   padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right));
+ }
+ @media(max-width:374px){
+  min-height:calc(max(120px, 8.5rem - 16px) + env(safe-area-inset-top));
  }
  & :is(#historyEntry,.position-start>div:first-child,.booking-summary-copy){
   display:grid;

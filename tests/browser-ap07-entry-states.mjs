@@ -119,8 +119,10 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await go('more');
    if([320,390,1280].includes(width)){
     await page.evaluate(()=>document.documentElement.style.fontSize='200%');
+    const expandedHeights=[],expandedNav=[];
     for(const tab of tabs){
      await go(tab);
+     await page.evaluate(()=>scrollTo(0,0));
      const header=page.locator('#mobileHeader');
      const box=await header.boundingBox();
      const [title,description]=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).boundingBox()));
@@ -131,8 +133,12 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
       assert.ok(switches&&title.x+title.width<=switches.x&&switches.y+switches.height<=description.y+1);
       if(width===320)assert.ok(box.height>120);
      }
+     expandedHeights.push(box.height);
+     expandedNav.push(await y(nav));
      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),engine+' '+tab+' at 200% text size');
     }
+    assert.ok(Math.max(...expandedHeights)-Math.min(...expandedHeights)<=1,JSON.stringify({engine,width,expandedHeights}));
+    assert.ok(Math.max(...expandedNav)-Math.min(...expandedNav)<=1,JSON.stringify({engine,width,expandedNav}));
     await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
    }
    await shown('#installButtonMobile');
