@@ -30,6 +30,13 @@ const hash=b=>createHash('sha256').update(b).digest('hex');
 const local=async path=>readFile(path==='./'?'index.html':path.replace(/^\.\//,''));
 const context=async()=>{const c=await browser.newContext(options);contexts.push(c);await c.route('**/*',r=>new URL(r.request().url()).origin===new URL(base).origin?r.continue():r.abort());return c;};
 const nav=(p,tab)=>p.locator(':is(#mobileNav,#sidebarNav) [data-page="'+tab+'"]:visible').click();
+const verifyBackupHelp=async p=>{
+ await p.locator('#backupPasswordSetup > summary').click();
+ await p.getByText('Was wird gesichert?',{exact:true}).click();
+ const copy=p.locator('.backup-password-help p').first();
+ assert.ok(await copy.isVisible());
+ assert.match(await copy.innerText(),/Das Backup enthält weder Google-Zugriffstokens noch private Geräteschlüssel\. Bei verbundenem Drive verwendet FolioLab den kurzlebigen Zugriffstoken für Anfragen an Google\./);
+};
 const state=async p=>p.evaluate(async()=>{const {PortfolioStorage}=await import('./src/browser-portfolio-storage.js');const s=new PortfolioStorage();try{return await s.initialize();}finally{s.close();}});
 const scan=async(p,scope,label)=>{const v=await p.evaluate(async scope=>(await axe.run(scope,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})),scope);assert.deepEqual(v,[],label);assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),label+' overflow');report.scans.push({label,violations:0});};
 const restore=async(p,bytes,password=null)=>{await nav(p,'more');const dialogs=[];const handle=async d=>{dialogs.push(d.type());await d.accept(d.type()==='prompt'?password:undefined);};p.on('dialog',handle);try{await p.locator('#backupFile').setInputFiles({name:'synthetic-release.json',mimeType:'application/json',buffer:Buffer.from(bytes)});await p.waitForFunction(()=>/Backup wiederhergestellt|Import abgeschlossen/.test(document.getElementById('toast').textContent));}finally{p.off('dialog',handle);}assert.ok(dialogs.includes('confirm'));if(password)assert.ok(dialogs.includes('prompt'));};
@@ -77,6 +84,10 @@ try{
  for(const [label,bytes,pwd] of [['plain',plain,null],['encrypted',encrypted,password]]){const rc=await context(),rp=await rc.newPage();rp.on('pageerror',e=>errors.push(e.message));await rp.goto(base);await restore(rp,bytes,pwd);await rp.reload();const restored=await state(rp);assert.equal(restored.positions.length,m.positions.length+1);assert.deepEqual(restored.bookings,(await state(p)).bookings);if(pwd){assert.equal(restored.walletHistory.sessions.length,1);assert.equal(restored.settings.autoRefresh,'off');}else assert.equal(restored.walletHistory,undefined);report.checks.push(label+' actual UI download -> fresh profile UI restore -> reload, exact bookings');}
  await p.waitForFunction(async()=>{const r=await navigator.serviceWorker.getRegistration();return r?.active?.state==='activated';},null,{timeout:60000});await p.reload();await p.waitForFunction(()=>!!navigator.serviceWorker.controller);const reg=await p.evaluate(async()=>{const r=await navigator.serviceWorker.ready;await r.update();return {url:r.active.scriptURL,caches:await caches.keys()};});assert.ok(reg.caches.includes(cache));assert.equal(reg.caches.filter(k=>k.startsWith('foliolab-open-')).length,1);
  await c.setOffline(true);await p.reload();await nav(p,'positions');assert.ok(await p.locator('#positionList').innerText().then(t=>t.includes('SYNTHETIC Live ETH')));await nav(p,'bookings');assert.ok(await p.locator('#bookingList .history-row').count()>0);await nav(p,'more');await p.locator('#addProvider').click();await p.locator('#providerName').fill('SYNTHETIC offline saved');await p.locator('#saveDialog').click();await p.locator('#editDialog').waitFor({state:'hidden'});await p.reload();assert.ok((await state(p)).providers.some(x=>x.name==='SYNTHETIC offline saved'));report.checks.push('actual service-worker control/cache update, offline reload/navigation and IndexedDB save/reload');
+ await nav(p,'more');
+ await p.locator('[data-section="moreData"]').click();
+ await verifyBackupHelp(p);
+ report.checks.push('Q05 backup help visible after offline restart with the release service worker');
  const beforeProjection=await state(p);
  await nav(p,'history');
  const projection=p.locator('#portfolioProjection');

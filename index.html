@@ -227,7 +227,7 @@
 <label class="full-backup-option"><input type="checkbox" id="fullBackupIncludeSettings" /><span>Einstellungen und API-Zugangsdaten einschließen</span></label>
 <p class="small-help backup-full-hint">Diese Auswahl gilt für zukünftige verschlüsselte Backups auf deinem Gerät und in Google Drive.</p>
 <details class="backup-password-help"><summary><span class="settings-glyph" data-summary-icon="info" aria-hidden="true"></span><span>Was wird gesichert?</span></summary>
- <p class="small-help">Alle Anlage-, Buchungs- und Kursdaten werden gesichert. Mit der Zusatzoption auch deine Einstellungen, API-/RPC-Schlüssel und OAuth-Client-ID. Google-Zugriffstokens und Geräteschlüssel werden nie übertragen. Ein JSON-Export ohne Verschlüsselung bleibt ohne API-Schlüssel.</p>
+ <p class="small-help">Alle Anlage-, Buchungs- und Kursdaten werden gesichert. Mit der Zusatzoption auch deine Einstellungen, API-/RPC-Schlüssel und OAuth-Client-ID. Das Backup enthält weder Google-Zugriffstokens noch private Geräteschlüssel. Bei verbundenem Drive verwendet FolioLab den kurzlebigen Zugriffstoken für Anfragen an Google. Ein JSON-Export ohne Verschlüsselung bleibt ohne API-Schlüssel.</p>
  <p class="small-help">Ohne dein Passwort kannst du eine verschlüsselte Sicherung nicht wiederherstellen. Nach einer Passwortänderung benötigen frühere Sicherungen weiterhin das alte Passwort.</p>
 </details>
 </details><details class="advanced-apis drive-backup-panel" id="googleDriveBackupSetup" data-view-title="Google Drive Backup">
