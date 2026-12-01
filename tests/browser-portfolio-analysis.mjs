@@ -55,12 +55,17 @@ try{
   await allocation.locator(':scope > summary').press('Enter');
   const holding=allocation.locator('.analysis-instrument>summary').first();
   await holding.waitFor();assert.match(await holding.innerText(),/100\s*%/);
+  assert.equal(await holding.locator('.instrument-summary').evaluate(el=>getComputedStyle(el).display),'grid');
   await holding.press('Enter');await allocation.getByText(/Beispielbank · Tagesgeld/).waitFor();
   await fits('#instrumentAllocation');
   await visit('/?page=history#performanceDetails');
   assert.match(await page.locator('#performanceBridge').innerText(),/Anfangsvermögen.+Netto-Außenflüsse.+Ergebnis.+Endvermögen/);
   await page.locator('#riskDisclosure>summary').press('Enter');
   const plot=page.locator('#riskAnalysis .chart-plot');await plot.waitFor();await plot.press('ArrowLeft');
+  assert.ok(await plot.evaluate(el=>{
+   const area=el.getBoundingClientRect(),svg=el.querySelector('svg').getBoundingClientRect();
+   return Math.abs(area.height-svg.height)<=1&&Math.abs(area.width-svg.width)<=1;
+  }),'Diagrammkurve und Tastaturmarker verwenden dieselbe Zeichenfläche');
   assert.match(await page.locator('#riskAnalysis').innerText(),/−?[-]?25\s*%/);
   assert.match(await page.locator('#riskAnalysis').innerText(),/2 Tage seit dem Hoch/);
   await fits('#performanceDetails');

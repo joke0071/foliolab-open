@@ -3633,9 +3633,11 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 .analysis-disclosure>summary{font-weight:650}
 .analysis-disclosure[hidden]{display:none}
 .analysis-instrument{border-block-end:var(--module-line)}
-.analysis-instrument>summary,.income-periods>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px}
-.analysis-instrument>summary>span::before{content:'▸ ';color:var(--muted)}
-.analysis-instrument[open]>summary>span::before{content:'▾ '}
+#positionsPage .analysis-instrument>summary{display:block;list-style:none}
+.analysis-instrument>summary::-webkit-details-marker{display:none}
+.instrument-summary,.income-periods>li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px}
+.instrument-summary>span::before{content:'▸ ';color:var(--muted)}
+.analysis-instrument[open] .instrument-summary>span::before{content:'▾ '}
 .analysis-instrument small{color:var(--muted)}
 .analysis-instrument ul,.income-periods{margin:0;padding:0;list-style:none}
 .analysis-instrument li,.income-periods>li{padding:8px 4px;overflow-wrap:anywhere}
@@ -3643,7 +3645,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 .income-periods meter{grid-column:1/-1;max-width:none}
 #performanceBridge{margin-block:8px;font-variant-numeric:tabular-nums}
 #riskAnalysis{min-width:0}
-@media(max-width:420px){.analysis-instrument>summary,.income-periods>li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.analysis-instrument strong,.income-periods strong{text-align:end}}
+@media(max-width:420px){.instrument-summary,.income-periods>li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.analysis-instrument strong,.income-periods strong{text-align:end}}
 @media(min-width:721px){
  #positionOverview{container-type:inline-size}
  @container (max-width:25rem){
@@ -3652,6 +3654,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 }
 #riskAnalysis{container-type:inline-size}
 #riskAnalysis .chart-interactive{height:13rem}
+#riskAnalysis .chart-plot svg{display:block;width:100%;height:100%}
 @container (max-width:16rem){
  #riskAnalysis .chart-interactive{grid-template-columns:minmax(0,1fr)}
  #riskAnalysis .chart-y-labels{display:none}

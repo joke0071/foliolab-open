@@ -91,8 +91,8 @@ export function instrumentAllocationMarkup(report,{esc,money,limit}){
  const debt=report.unknownLiabilities?' Verbindlichkeiten teilweise unbewertet.':report.liabilities!=='0'?' Verbindlichkeiten separat: '+money(Number(report.liabilities))+'.':'';
  const rows=report.rows.slice(0,limit).map((r,i)=>{
   const weight=r.percent===null?'Gewicht offen':formatAllocationShare(r.percent);
-  return '<details class="analysis-instrument" data-instrument-index="'+i+'"><summary><span>'+esc(r.name)+(r.identity?' <small>'+esc(r.identity)+'</small>':'')+'</span><strong>'+esc(instrumentValueLabel(r.value,money))+'</strong><small>'+esc(weight)+' · '+r.members.length+' '+(r.members.length===1?'Position':'Positionen')+'</small>'+
-   (r.percent===null?'':'<meter min="0" max="100" value="'+r.percent+'" aria-hidden="true"></meter>')+'</summary><ul></ul></details>';
+  return '<details class="analysis-instrument" data-instrument-index="'+i+'"><summary><span class="instrument-summary"><span>'+esc(r.name)+(r.identity?' <small>'+esc(r.identity)+'</small>':'')+'</span><strong>'+esc(instrumentValueLabel(r.value,money))+'</strong><small>'+esc(weight)+' · '+r.members.length+' '+(r.members.length===1?'Position':'Positionen')+'</small>'+
+   (r.percent===null?'':'<meter min="0" max="100" value="'+r.percent+'" aria-hidden="true"></meter>')+'</span></summary><ul></ul></details>';
  }).join('');
  return '<p class="small-help">'+esc(note+debt)+'</p>'+(rows||'<p class="small-help">Keine positiven oder unbewerteten Anlagen vorhanden.</p>')+
   (report.rows.length>limit?'<button class="btn outline" type="button" data-more-instruments>Weitere Anlagen anzeigen</button>':'');
