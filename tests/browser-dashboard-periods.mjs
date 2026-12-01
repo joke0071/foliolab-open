@@ -13,7 +13,7 @@ try{
   m.providers.push(createProvider({id:'synthetic',name:'Synthetic period broker'}));
   m.accounts.push(createAccount({id:'account',providerId:'synthetic',name:'Synthetic depot',type:'securities'},m));
   m.positions.push(createPosition({id:'asset',kind:'etf',name:'Synthetic priced position',quantity:0,price:1200,providerId:'synthetic',accountId:'account'},m));
-  executeTransaction(m,{type:'deliver_in',positionId:'asset',date:'2025-01-01',quantity:1,opening:{boundary:'start',marketValueEURExact:'1000'}});
+  executeTransaction(m,{type:'deliver_in',positionId:'asset',date:'2025-01-01',quantity:1,opening:{boundary:'start',marketValueEUR:'1000'}});
   m.priceHistories.asset={source:'CSV (selbst geprüft)',currency:'EUR',
    points:[['2025-01-01',1000],[last,1100],[now.toISOString().slice(0,10),1200]].map(([date,total])=>({date,total}))};
   persist(m);
@@ -48,7 +48,7 @@ try{
   for(const [id,type] of [['depot','securities'],['bank','checking']])m.accounts.push(createAccount({id,providerId:'synthetic',name:id,type},m));
   m.positions.push(createPosition({id:'asset',kind:'etf',name:'Synthetic large position',quantity:0,price:123457900,providerId:'synthetic',accountId:'depot'},m));
   m.positions.push(createPosition({id:'cash',kind:'cash',name:'Synthetic cash',quantity:0,price:1,providerId:'synthetic',accountId:'bank'},m));
-  executeTransaction(m,{type:'deliver_in',positionId:'asset',date:'2026-10-01',quantity:1,opening:{boundary:'start',marketValueEURExact:'123456700'}});
+  executeTransaction(m,{type:'deliver_in',positionId:'asset',date:'2026-10-01',quantity:1,opening:{boundary:'start',marketValueEUR:'123456700'}});
   m.openingPositions.find(opening=>opening.positionId==='cash').asOf='2026-10-01';
   executeTransaction(m,{type:'deposit',positionId:'cash',date:'2026-11-25',quantity:1000,unitPrice:1});
   m.priceHistories.asset={source:'CSV (selbst geprüft)',currency:'EUR',

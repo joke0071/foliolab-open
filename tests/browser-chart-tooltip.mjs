@@ -31,7 +31,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    m.accounts.push(createAccount({id:'a',providerId:'p',name:'SYNTHETIC depot',type:'securities'},m));
    m.positions.push(createPosition({id:'asset',providerId:'p',accountId:'a',name:'SYNTHETIC asset',kind:'etf',quantity:0,price:199059.98},m));
    executeTransaction(m,{type:'deliver_in',date:'2026-10-01',positionId:'asset',quantity:1,
-    opening:{boundary:'start',marketValueEURExact:'193652.38',costBasisEURExact:null}});
+    opening:{boundary:'start',marketValueEUR:'193652.38',costBasisEUR:null}});
    m.priceHistories.asset={source:'CSV (selbst geprüft)',currency:'EUR',
     points:[['2026-10-01',193652.38],['2026-10-02',196883.12],['2026-10-28',199059.98]].map(([date,total])=>({date,total}))};
    const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();

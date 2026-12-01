@@ -132,6 +132,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await shown('#addWallet');
    await go('bookings');
    assert.deepEqual(await page.locator('#sectionNav a').allTextContents(),['Buchungen','Erträge','Transfers']);
+   assert.equal(await page.locator('[data-action=booking-transfer]').count(),0,'cash opening is unavailable for transfer matching');
    await page.locator('#bookingSearch').fill('synthetic no match');
    await shown('text=Keine Buchungen für diese Auswahl');
    await page.getByRole('button',{name:'Alle Monate anzeigen'}).click();

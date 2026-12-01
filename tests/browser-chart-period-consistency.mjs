@@ -88,7 +88,7 @@ try{
   const position=createPosition({id:'synthetic-asset',providerId:'synthetic-provider',accountId:'synthetic-account',name:'Synthetic asset',kind:'etf',quantity:0,price:1200},model);
   model.positions.push(position);
   executeTransaction(model,{type:'deliver_in',date:iso(2200),positionId:position.id,quantity:1,
-   opening:{boundary:'start',marketValueEURExact:'1000',costBasisEURExact:'1000'}});
+   opening:{boundary:'start',marketValueEUR:'1000',costBasisEUR:'1000'}});
   model.priceHistories[position.id]={source:'CSV (selbst geprüft)',currency:'EUR',
    points:[[2200,1000],[1650,1050],[120,1075],[8,1100],[1,1200]].map(([days,total])=>({date:iso(days),total}))};
   const storage=new PortfolioStorage();await storage.initialize();await storage.save(model);storage.close();

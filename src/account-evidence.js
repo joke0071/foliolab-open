@@ -21,6 +21,6 @@ export function accountEvidenceRows(model,now=Date.now()){
    openingAbsent:owned.filter(p=>!openings.has(p.id)).length,
    tradeCostsUnknown:entries.filter(b=>['buy','sell'].includes(b.type)&&(b.costsVerified===false||b.feeEUR==null||b.taxEUR==null)).length,
    imported:entries.filter(b=>b.importSource?.version===1&&b.importSource.accountId===account.id).length,
-   unmatchedCashMovements:entries.filter(b=>['deposit','withdraw'].includes(b.type)&&!b.transferMatch).length};
+   unmatchedCashMovements:entries.filter(b=>['deposit','withdraw'].includes(b.type)&&!b.opening&&!b.transferMatch).length};
  });
 }

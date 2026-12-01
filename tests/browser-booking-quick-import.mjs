@@ -6,7 +6,7 @@ import {parseFlatexNativeCSV} from '../src/flatex-native.js';
 import {inspectFlatexNetPairs,prepareFlatexNetPreview} from '../src/flatex-net-settlement.js';
 import {reviewNativeFlatexBindings} from '../src/flatex-native-ui.js';
 import {importCSV} from '../src/csv-import.js';
-import {checkDurableBookingUndo,checkUndoAfterPendingRequests} from './browser-booking-durable-undo.mjs';
+import {checkDurableBookingUndo,checkDurableOpeningUndo,checkUndoAfterPendingRequests} from './browser-booking-durable-undo.mjs';
 
 const origin=process.env.BOOKING_QUICK_ORIGIN||'http://127.0.0.1:4173';
 const history=Array.from({length:12},(_,i)=>'2025-01-'+String(i+2).padStart(2,'0')+';deposit;EUR;10;1;1;old-'+i);
@@ -376,4 +376,5 @@ try{
  }finally{await nativeContext.close();}
 }finally{await context.close();await browser.close();}
 await checkDurableBookingUndo(origin,process.env.BOOKING_QUICK_CHROMIUM);
+await checkDurableOpeningUndo(origin,process.env.BOOKING_QUICK_CHROMIUM);
 await checkUndoAfterPendingRequests(origin,process.env.BOOKING_QUICK_CHROMIUM);
