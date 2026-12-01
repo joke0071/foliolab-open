@@ -8,7 +8,20 @@ import {createHash} from 'node:crypto';
 const source = combinedQualityWorkflow(readFileSync(new URL('../.github/workflows/import.yml', import.meta.url), 'utf8'));
 const uiSuite = readFileSync(new URL('./browser-ui-quality.mjs', import.meta.url), 'utf8');
 const liveUiFlatexModules = ['./browser-flatex-native-ui.mjs', './browser-flatex-native-commit.mjs'];
-const hashes = {"test": "ff07928ba1afb9b46963a14c07070f667bf11656e3b5d015791371c6c660329c", "cross-engine": "968e44c353136e18f3e108d30ab40a00b54acc4a58ef4e3758704160e44070d9", "cloudflare-access": "b89452badaf997b9e4d67fe00aee51840442c4a294bafd8cc6f4719c1f1c6ce4", "live-acceptance": "a0c6c07f7d7de08167f0cc02153e883ac108fb63a175ece857bb4bec5dbc8df8"};
+const hashes = {
+  test: 'ff07928ba1afb9b46963a14c07070f667bf11656e3b5d015791371c6c660329c',
+  'cross-engine': '968e44c353136e18f3e108d30ab40a00b54acc4a58ef4e3758704160e44070d9',
+  'cloudflare-access': 'b89452badaf997b9e4d67fe00aee51840442c4a294bafd8cc6f4719c1f1c6ce4',
+  'live-acceptance-chromium': '0724935fa1ed5da1f2ff3a88eedcc5a3197a654a40b0350167285b7629517ce4',
+  'live-acceptance-cross': 'f4466f8bf21a16ccf26b57e4168a9f25befccd89d677b5ec551caab86e65dd7f',
+};
+const releaseJobs = ['live-acceptance-chromium', 'live-acceptance-cross'];
+
+function jobBody(workflow, name) {
+  const block = workflow.match(new RegExp('^  ' + name + ':\\n[\\s\\S]*?(?=^  [a-z][a-z-]+:\\n|(?![\\s\\S]))', 'm'));
+  assert.ok(block, 'Missing required job ' + name);
+  return block[0];
+}
 const originalUbuntuMirrorSetup = "          # Keep Ubuntu signatures/TLS verification; avoid the observed stalling Azure mirror.\n          if [[ -f /etc/apt/apt-mirrors.txt ]]; then\n            printf '%s\\n' 'https://archive.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null\n          fi\n          if [[ -f /etc/apt/apt-mirrors-security.txt ]]; then\n            printf '%s\\n' 'https://security.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null\n          fi\n";
 const boundedUbuntuMirrorSetup = "          # Probe bounded HTTPS Ubuntu alternatives before changing either mirror list.\n          archive_mirror=''\n          security_mirror=''\n          if [[ -f /etc/apt/apt-mirrors.txt ]]; then\n            archive_mirror=\"$(bash tools/select-ubuntu-mirror.sh archive noble)\"\n          fi\n          if [[ -f /etc/apt/apt-mirrors-security.txt ]]; then\n            security_mirror=\"$(bash tools/select-ubuntu-mirror.sh security noble)\"\n          fi\n          if [[ -f /etc/apt/apt-mirrors.txt ]]; then\n            printf '%s\\n' \"$archive_mirror\" | sudo tee /etc/apt/apt-mirrors.txt >/dev/null\n          fi\n          if [[ -f /etc/apt/apt-mirrors-security.txt ]]; then\n            printf '%s\\n' \"$security_mirror\" | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null\n          fi\n";
 function normalizeUbuntuMirrorSetup(source) {
@@ -42,8 +55,8 @@ const pinnedCacheSteps = [
 ].map(lines=>lines.join('\n')+'\n');
 
 /** Preserve every sealed historical command; strip only the three pinned cache
- * stanzas, mandatory additional recovery/finance/ETF suites and the increased live timeout.
- * The unchanged baseline hashes still protect all original workflow bodies. */
+ * stanzas and mandatory additional recovery/finance/ETF suites.
+ * The integration and Cloudflare baseline hashes stay unchanged. */
 function originalContractWithOnlyPinnedCaches(source) {
  const diagnostics="          LIVE_WORKER_DIAGNOSTICS: '1'\n          NODE_OPTIONS: '--import ./tests/live-worker-diagnostics.mjs'\n";
  for(const name of ['Verify release package bytes, core flows and targeted UI in Chromium','Verify release package UI in Firefox and WebKit']){
@@ -116,8 +129,6 @@ function originalContractWithOnlyPinnedCaches(source) {
   '          RECOVERY_BASE="$ACCEPTANCE_BASE" RECOVERY_ENGINES=firefox,webkit node tests/browser-recovery-backup-limits.mjs 2>&1 | tee artifacts/gates/production-recovery-cross.log\n'
  ];
  for(const line of additions){assert.equal(reduced.split(line).length,2,'Each additional gate is mandatory exactly once');reduced=reduced.replace(line,'');}
- assert.equal(reduced.split('    timeout-minutes: 55\n').length,2);
- reduced=reduced.replace('    timeout-minutes: 55\n','    timeout-minutes: 20\n');
  for(const block of pinnedCacheSteps){
   assert.equal(reduced.split(block).length,2,'Every exact cache stanza must appear once');
   reduced=reduced.replace(block,'');
@@ -133,15 +144,27 @@ function validate(s) {
   assert.match(s, /run: node tests\/ci-stage-plan.mjs/);
   assert.match(s, /fetch-depth: 0/);
   assert.match(s, /needs: \[test, cross-engine\]/);
-  for (const [name, next] of [['test','cross-engine'], ['cross-engine','cloudflare-access'], ['cloudflare-access','live-acceptance'], ['live-acceptance', null]]) {
-    let part = sealed.slice(sealed.indexOf('  '+name+':\n'), next ? sealed.indexOf('  '+next+':\n') : undefined);
+  for (const [name, digest] of Object.entries(hashes)) {
+    let part = jobBody(sealed, name);
     if (['test','cross-engine'].includes(name)) part = part.slice(part.indexOf(name === 'test' ? '    runs-on:' : '    strategy:'));
-    assert.equal(createHash('sha256').update(part).digest('hex'), hashes[name], name+' full regression/deployment body must remain byte-identical');
+    assert.equal(createHash('sha256').update(part).digest('hex'), digest, name+' full regression/deployment body must remain byte-identical');
   }
   for (const name of ['browser-ui07-audit','browser-responsive-actions','browser-dialog-a11y-mobile']) assert.ok(s.includes('node tests/'+name+'.mjs 2>&1 | tee artifacts/fast/'));
   assert.match(s, /name: fast-only-not-integration-/);
 }
-test('stage workflow preserves every full regression, deployment and live body byte-for-byte', () => validate(source));
+function validateReleaseGate(workflow) {
+  const gate = jobBody(workflow, 'live-acceptance');
+  assert.match(gate, /^    name: Release package browser acceptance$/m);
+  assert.match(gate, /^    if: always\(\) && github\.event_name != 'pull_request' && github\.ref == 'refs\/heads\/main'$/m);
+  assert.ok(gate.includes('    needs: [' + releaseJobs.join(', ') + ']\n'));
+  assert.ok(gate.includes('          CHROMIUM_RESULT: ${{ needs.live-acceptance-chromium.result }}\n'));
+  assert.ok(gate.includes('          CROSS_RESULT: ${{ needs.live-acceptance-cross.result }}\n'));
+  const commands = gate.split('        run: |\n')[1];
+  assert.ok(commands, 'Release gate must execute a result check');
+  return commands.replace(/^ {10}/gm, '');
+}
+
+test('stage workflow preserves the full regression, Cloudflare and release browser bodies', () => validate(source));
 function validateLiveFlatexImports(suite) {
  const orderedImports = suite.match(/for\(const check of \[([\s\S]*?)\]\)\{[^\n]*await import\(check\)[^\n]*BROWSER_GATE_PASS/);
  assert.ok(orderedImports, 'Live UI suite must await and log its ordered browser modules');
@@ -161,11 +184,47 @@ test('worker observation is mandatory only in the two live steps and cannot chan
  const block="          LIVE_WORKER_DIAGNOSTICS: '1'\n          NODE_OPTIONS: '--import ./tests/live-worker-diagnostics.mjs'\n";
  for(const changed of [source.replace(block,''),source.replace(block,block+block),source.replace("LIVE_WORKER_DIAGNOSTICS: '1'","LIVE_WORKER_DIAGNOSTICS: '0'"),source.replace('--import ./tests/live-worker-diagnostics.mjs','--import ./tests/other.mjs'),source.replace('node tests/browser-kraken-import.mjs 2>&1','echo skipped tests/browser-kraken-import.mjs 2>&1')])assert.throws(()=>validate(changed));
 });
-test('live orchestration has one bounded 55-minute budget while all sealed test commands stay unchanged',()=>{
- const live=source.slice(source.indexOf('  live-acceptance:\n'));
- assert.match(live,/^    timeout-minutes: 55$/m);
- for(const changed of [source.replace('    timeout-minutes: 55\n',''),source.replace('    timeout-minutes: 55\n','    timeout-minutes: 25\n'),source.replace('    timeout-minutes: 55\n','    timeout-minutes: 35\n'),source.replace('    timeout-minutes: 55\n','    timeout-minutes: 60\n'),source.replace('    timeout-minutes: 55\n','    timeout-minutes: 55\n    timeout-minutes: 55\n'),source.replace('node tests/browser-live-acceptance.mjs 2>&1','timeout 60 node tests/browser-live-acceptance.mjs 2>&1')])assert.throws(()=>validate(changed));
+test('release browser jobs depend independently on Cloudflare and always publish distinct commit evidence', () => {
+  for (const job of releaseJobs) {
+    const body = jobBody(source, job);
+    const engine = job.slice('live-acceptance-'.length);
+    assert.match(body, /^    needs: \[cloudflare-access\]$/m);
+    assert.match(body, /^    timeout-minutes: 55$/m);
+    assert.doesNotMatch(body, /continue-on-error/);
+    const upload = body.slice(body.indexOf('      - name: Preserve release package acceptance evidence'));
+    assert.match(upload, /^        if: always\(\)$/m);
+    assert.match(upload, /^        uses: actions\/upload-artifact@v4$/m);
+    assert.ok(upload.includes('          name: release-package-acceptance-' + engine + '-${{ github.sha }}-${{ github.run_attempt }}\n'));
+    assert.match(upload, /^          path: artifacts\/gates\/$/m);
+    for (const changed of [
+      body.replace('    needs: [cloudflare-access]', '    needs: [cloudflare-access, live-acceptance-chromium]'),
+      body.replace('        if: always()', '        if: success()'),
+      body.replace('-${{ github.sha }}-${{ github.run_attempt }}', ''),
+      body.replace('    timeout-minutes: 55', '    timeout-minutes: 25')
+    ]) assert.throws(() => validate(source.replace(body, changed)));
+  }
+  assert.throws(() => validate(source.replace('node tests/browser-live-acceptance.mjs 2>&1', 'timeout 60 node tests/browser-live-acceptance.mjs 2>&1')));
 });
+
+test('release gate rejects failed, skipped or cancelled jobs even when the other engine group succeeds', () => {
+  const commands = validateReleaseGate(source);
+  const outcomes = ['success', 'failure', 'skipped', 'cancelled', ''];
+  for (const chromium of outcomes) {
+    for (const cross of outcomes) {
+      const result = spawnSync('bash', ['-c', commands], {
+        env: {...process.env, CHROMIUM_RESULT: chromium, CROSS_RESULT: cross},
+        encoding: 'utf8'
+      });
+      assert.ifError(result.error);
+      assert.equal(result.stdout, 'Chromium: ' + chromium + '\nFirefox/WebKit: ' + cross + '\n');
+      assert.equal(result.status, chromium === 'success' && cross === 'success' ? 0 : 1);
+    }
+  }
+  const gate = jobBody(source, 'live-acceptance');
+  assert.throws(() => validateReleaseGate(source.replace(gate, gate.replace('always()', 'success()'))));
+  assert.throws(() => validateReleaseGate(source.replace(gate, gate.replace(releaseJobs.join(', '), releaseJobs[0]))));
+});
+
 test('stage policy rejects missing review event, unsafe gate, reduced deploy dependency or dropped FAST audit', () => {
   for (const broken of [source.replace('ready_for_review, ', ''), source.replace("if: needs.plan.outputs.full == 'true'", "if: always()"), source.replace('needs: [test, cross-engine]', 'needs: [test]'), source.replace('node tests/browser-ui07-audit.mjs 2>&1 | tee artifacts/fast/', 'echo removed '), source.replace('foliolab-pw1.64.1-firefox-webkit-v1-', 'unversioned-unsafe-'), source.replace('DEBUG=pw:install npx playwright install --with-deps firefox webkit', 'echo skipped-browser-install')]) {
     assert.notEqual(broken, source); assert.throws(() => validate(broken));
