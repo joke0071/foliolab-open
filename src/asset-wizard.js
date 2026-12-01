@@ -25,7 +25,7 @@ const fresh=()=>({step:1,kind:'etf',query:'',name:'',symbol:'',isin:'',coinId:''
  * Native modal wizard. Provider/account drafts remain transient until final,
  * atomic model validation and one onCommit call.
  */
-export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,lookupPublic,notify}){
+export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,lookupPublic,notify,onWalletImport}){
  let state=fresh(),sequence=0,opener=null,leaders=[],allCoins=[],funds=loadFundCatalog(),directories=[],cryptoLoading=false,coinFullLoading=false,dirty=false;
  const guard=createDialogDiscardGuard(dialog,{
   isDirty:()=>dirty&&!state.saved,
@@ -165,7 +165,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
     '<p id="wizardEconomicGuidance" class="economic-guidance" role="status" aria-live="polite"></p></details>'+
    (crypto?'<details class="advanced-apis wizard-extra-nested" id="wizardWalletAdvanced"'+(state.walletOpen?' open':'')+'>'+
     '<summary>Öffentliche Wallet verknüpfen</summary>'+
-    '<p class="small-help">Für die automatische Wallet-Suche nutze den separaten Button „Wallet hinzufügen“ unter Positionen. Hier kannst du einzelne Positionen manuell einer öffentlichen Adresse zuordnen. Keine privaten Schlüssel eingeben.</p>'+
+    '<p class="small-help">Hier kannst du eine Position manuell einer öffentlichen Adresse zuordnen. Keine privaten Schlüssel eingeben.</p>'+
     '<label class="checkbox-line"><input type="checkbox" id="wizardWalletEnabled"'+(state.walletEnabled?' checked':'')+'> Öffentliche Wallet für diese Position hinterlegen</label>'+
     '<div id="wizardWalletFields"'+(state.walletEnabled?'':' class="hidden"')+'>'+
      '<label class="field"><span>Netzwerk</span><select id="wizardWalletChain">'+opts(walletChains,state.walletChain).replace('<option value="">Bitte wählen</option>','')+'</select></label>'+
@@ -190,8 +190,17 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
       input('wizardExchange','Handelsplatz',state.exchange,'maxlength="60"')+input('wizardMic','Börsen-MIC',state.mic,'maxlength="8"')+
       input('wizardEodhd','EODHD-Börsenkürzel',state.eodhdSymbol,'maxlength="45"')+'</details>':'')+
     (singleName?'<p class="small-help">Der Kontoname bezeichnet auch dein Guthaben. Zinsen, Verfügbarkeit und Fälligkeit kannst du anschließend am Konto ergänzen.</p>':'')+
-    '</div>'+catalogTools+'</section>'+holdings+advanced;
+    '</div>'+catalogTools+'</section>'+holdings+advanced+
+    (!getModel().positions.length&&onWalletImport?'<section class="wizard-group"><h3>Wallet-Bestände importieren</h3>'+
+     '<p class="small-help">Eine öffentliche Wallet-Adresse scannen und die gefundenen Bestände auswählen.</p>'+
+     '<button type="button" class="btn outline" id="wizardScanWallet">Wallet scannen</button></section>':'');
   shell(fields,'Position hinzufügen');
+  $('wizardScanWallet')?.addEventListener('click',()=>{
+   const openScanner=()=>onWalletImport();
+   dialog.addEventListener('close',openScanner,{once:true});
+   if(guard.requestClose())sequence++;
+   else dialog.removeEventListener('close',openScanner);
+  });
   const bind={wizardName:'name',wizardSymbol:'symbol',wizardIsin:'isin',wizardCoinId:'coinId',wizardExchange:'exchange',wizardMic:'mic',wizardEodhd:'eodhdSymbol'};
   Object.entries(bind).forEach(([id,key])=>$(id)?.addEventListener('input',x=>updateValue(key,x.target.value)));
   $('wizardKind').addEventListener('change',x=>{const accountName=state.accountName,oldDefault=defaultAcc(state.kind)[0];state.kind=x.target.value;state.currency='EUR';state.walletEnabled=false;state.walletOpen=false;state.query='';state.results=[];state.name='';state.isin='';state.coinId='';state.symbol='';state.providerType=defaultProviderType(state.kind);[state.accountName,state.accountType]=defaultAcc(state.kind);if(accountName&&accountName!==oldDefault)state.accountName=accountName;render({resetWalletDisclosure:true});if(state.kind==='crypto')loadCoins();});

@@ -1,3 +1,4 @@
+import {openWalletEntry} from './browser-wallet-entry.mjs';
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 import {openApp,reloadApp,readAppState,importPasswordFile} from './flh04-backup-app.mjs';
@@ -33,7 +34,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   page.on('pageerror',error=>errors.push(error.message));
   async function scan(){
    await page.locator('#sidebarNav [data-page=positions]').click();
-   await page.locator('#addWallet').click();
+   await openWalletEntry(page);
    await page.locator('#scanNetwork').selectOption('near');
    await page.locator('#scanAddress').fill('aurora');
    await page.locator('#scanWalletButton').click();

@@ -98,6 +98,15 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    assert.equal(await page.locator('#addWallet').evaluate(el=>{el.focus();return document.activeElement===el;}),false);
    await ordered(page.locator('#positionList .portfolio-start-card'),'h2','ul li:last-child','#addWizard');
 
+   await page.locator('#addWizard').click();
+   await ordered(page.locator('#wizardDialog .wizard-group:has(#wizardScanWallet)'),'h3','p','#wizardScanWallet');
+   await page.locator('#wizardScanWallet').press('Enter');
+   await hidden('#wizardDialog');
+   await shown('#editDialog');
+   await page.locator('#closeDialog').click();
+   await hidden('#addWallet');
+   assert.equal(await page.locator('#addWizard').evaluate(el=>document.activeElement===el),true);
+
    // Exercise the real wizard, then check the original Wallet node's action.
    await page.locator('#addWizard').click();
    await page.locator('#wizardKind').selectOption('cash');
