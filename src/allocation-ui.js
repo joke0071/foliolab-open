@@ -1,4 +1,7 @@
 /** Interaktives, rein lokales Allokationsdiagramm ohne Chart-Bibliothek. */
+import {assetKey} from './assets.js';
+import {signedPositionValueExact} from './fx-state.js';
+import {units,exact} from './decimal.js';
 import {compactMoney} from './format.js';
 import {hasMissingPositionValue,automaticValuationConfirmed} from './quote-quality.js';
 const shareFormat=new Intl.NumberFormat('de-AT',{maximumFractionDigits:1});
@@ -30,6 +33,65 @@ export function accountAllocation(positions,valueEUR,{depot=false,now=Date.now()
   return [row.position,{percent,label,name:basis+': '+(percent===null?'nicht verfügbar · '+reason:label)+(percent!==null&&review?' · nach gespeicherten Bewertungen':'')}];
  }))};
 }
+/** Same economic asset across accounts. Name-based register keys are local to a position. */
+function concentrationKey(position){
+ const key=assetKey(position);
+ if(key.startsWith('security:isin:')){
+  // The asset register also accepts legacy format-only identifiers.
+  const isin=position.isin.trim().toUpperCase();
+  const digits=/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(isin)?isin.replace(/[A-Z]/g,c=>String(c.charCodeAt(0)-55)):null;
+  if(digits&&[...digits].reverse().reduce((sum,d,i)=>{
+   const n=Number(d)*(i%2?2:1);return sum+(n>9?n-9:n);
+  },0)%10===0)return key;
+ }
+ if(key.startsWith('fiat:'))return key;
+ if(position.kind==='crypto'&&(position.wallet?.enabled||position.coinId)){
+  if(key==='crypto:btc-hd:native')return 'crypto:btc:native';
+  return key;
+ }
+ return 'position:'+position.id;
+}
+
+export function instrumentAllocation(positions){
+ const groups=new Map();
+ let gross=0n,liabilities=0n,unknownLiabilities=0,missing=0;
+ for(const p of positions){
+  if(p.valuationMode==='excluded')continue;
+  const raw=hasMissingPositionValue(p)?null:signedPositionValueExact(p);
+  const value=raw===null?null:units(raw);
+  if(p.valuationMode==='liability'||(value!==null&&value<0n)){
+   if(value===null)unknownLiabilities++;
+   else liabilities+=value;
+   continue;
+  }
+  if(value===0n)continue;
+  const key=concentrationKey(p);
+  const group=groups.get(key)??{key,name:p.kind==='cash'?p.currency+'-Guthaben':p.name,known:0n,missing:0,members:[]};
+  group.members.push({position:p,value:raw});
+  if(value===null){group.missing++;missing++;}
+  else{group.known+=value;gross+=value;}
+  groups.set(key,group);
+ }
+ const rows=[...groups.values()].sort((a,b)=>Number(Boolean(a.missing))-Number(Boolean(b.missing))
+  ||(a.known>b.known?-1:a.known<b.known?1:a.key.localeCompare(b.key)));
+ return {missing,liabilities:exact(liabilities),unknownLiabilities,rows:rows.map(g=>({
+  key:g.key,name:g.name,identity:g.key.startsWith('security:isin:')?g.key.slice('security:isin:'.length).toUpperCase():'',members:g.members,value:g.missing?null:exact(g.known),
+  percent:missing||!gross?null:100*(Number(g.known)/Number(gross))
+ }))};
+}
+
+export function instrumentAllocationMarkup(report,{esc,money,limit}){
+ const note=report.missing?'Gewichte offen · '+report.missing+' Position(en) ohne vollständige EUR-Bewertung.':'Anteil an allen positiven Anlagen einschließlich Guthaben, nach gespeicherten EUR-Bewertungen.';
+ const debt=report.unknownLiabilities?' Verbindlichkeiten teilweise unbewertet.':report.liabilities!=='0'?' Verbindlichkeiten separat: '+money(Number(report.liabilities))+'.':'';
+ const rows=report.rows.slice(0,limit).map((r,i)=>{
+  const weight=r.percent===null?'Gewicht offen':formatAllocationShare(r.percent);
+  return '<details class="analysis-instrument" data-instrument-index="'+i+'"><summary><span>'+esc(r.name)+(r.identity?' <small>'+esc(r.identity)+'</small>':'')+'</span><strong>'+esc(r.value===null?'Wert offen':money(Number(r.value)))+'</strong><small>'+esc(weight)+' · '+r.members.length+' '+(r.members.length===1?'Position':'Positionen')+'</small>'+
+   (r.percent===null?'':'<meter min="0" max="100" value="'+r.percent+'" aria-hidden="true"></meter>')+'</summary><ul></ul></details>';
+ }).join('');
+ return '<p class="small-help">'+esc(note+debt)+'</p>'+(rows||'<p class="small-help">Keine positiven oder unbewerteten Anlagen vorhanden.</p>')+
+  (report.rows.length>limit?'<button class="btn outline" type="button" data-more-instruments>Weitere Anlagen anzeigen</button>':'');
+}
+
 /** Static graphic and readable text; the enclosing summary remains the only control. */
 export function renderAccountAllocation(share,esc){
  const arc=share.percent===null?'':'<circle cx="20" cy="20" r="16" pathLength="100" fill="none" stroke="currentColor" stroke-width="4" transform="rotate(-90 20 20)" stroke-dasharray="'+share.percent.toFixed(8)+' '+(100-share.percent).toFixed(8)+'"/>';

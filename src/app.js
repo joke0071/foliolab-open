@@ -2,7 +2,7 @@ import {isDerivedQuoteText} from './journal-migration.js';
 import {withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {previewBookingCSV,writeBookingCSV} from './booking-csv.js';
 import {createMarketHeader} from './market-header.js';
-import {overviewChartView,historyCardSamples,historyPeriodSummary,filteredBookingNet} from './tab-summaries.js';
+import {overviewChartView,historyCardSamples,historyPeriodSummary,drawdownHistory,filteredBookingNet} from './tab-summaries.js';
 import {bindDialogDisclosure,bindInfoDialog,createSectionViews} from './section-views.js';
 import {units,exact as exactDecimal,div,SCALE} from './decimal.js';
 import {createInstallHintPreference} from './install-hint-preference.js';
@@ -63,7 +63,7 @@ import {fetchSecurityQuote,marketSourceOptions} from './security-sources.js';
 import {discoverSecurityListings,rankListings,listingCompatibility} from './security-discovery.js';
 import {scanBitcoinAccount} from './bitcoin-hd.js';
 import {oldProviderQuote,valuationWarnings,valuationHeadline,valuationIssues} from './valuation-status.js';
-import {formatAllocationShare,allocationBreakdown} from './allocation-ui.js';
+import {formatAllocationShare,allocationBreakdown,instrumentAllocation,instrumentAllocationMarkup} from './allocation-ui.js';
 import {searchAndSortPositions,positionListScope,positionValueThreshold,filterSmallPositionValues} from './position-search.js';
 import {createAssetWizard} from './asset-wizard.js';
 import {queryPublicInstruments,validatedPublicEndpoint} from './public-instruments-client.js';
@@ -821,6 +821,32 @@ function renderHistoryCard(model,samples,data,basis){
  for(const button of historyMetric.querySelectorAll('[data-history-unit]'))button.setAttribute('aria-pressed',String(button.dataset.historyUnit===historyUnit));
  return gain;
 }
+function renderRiskAndBridge(gain,hasData,incomplete){
+ const bridge=gain.bridge;
+ $('performanceBridge').textContent=bridge?'Vom '+calendarDateLabel(bridge.start)+' bis '+calendarDateLabel(bridge.end)+
+  ': Anfangsvermögen '+money(Number(bridge.opening))+' + Netto-Außenflüsse ('+money(Number(bridge.net))+
+  ') + Ergebnis ('+money(Number(bridge.result))+') = Endvermögen '+money(Number(bridge.closing))+'.':'';
+ const disclosure=$('riskDisclosure'),body=$('riskAnalysis');
+ disclosure.hidden=!hasData;
+ if(disclosure.hidden||!disclosure.open){body.replaceChildren();return;}
+ const risk=drawdownHistory(gain);
+ if(!risk){
+  body.textContent='Kein Renditedrawdown verfügbar. '+(gain.reason||'Es fehlen vergleichbare, geldflussbereinigte Bewertungen.');
+  return;
+ }
+ const current='Am '+calendarDateLabel(risk.lastDate)+': '+share(risk.current*100);
+ const summary=risk.worst?'Größter beobachteter Rückgang: '+share(100*risk.worst.drop)+' vom Hoch am '+calendarDateLabel(risk.worst.peak)+' bis zum Tief am '+calendarDateLabel(risk.worst.trough)+'.':'Kein Rückgang an den belegten Tagen.';
+ const duration=[];
+ if(risk.worst)duration.push(risk.recovered?'Hoch wieder erreicht am '+calendarDateLabel(risk.recovered)+(risk.recoveryDays!==null?' ('+risk.recoveryDays+' Tage seit dem Hoch)':'')+'.':'Bis zum letzten belegten Tag ohne beobachtete Erholung.');
+ if(risk.current<0&&risk.underwaterDays!==null)duration.push('Am letzten Stichtag seit '+risk.underwaterDays+' Tagen unter dem Hoch.');
+ const chart=drawInteractiveChart(risk.points,{money:share,esc,dateLabel,axisDateLabel:calendarDateLabel,axisFormat:share,
+  disjoint:risk.gaps,edgeDates:true,preserveDates:new Set([risk.worst?.peak,risk.worst?.trough,risk.recovered]),
+  chartLabel:'Renditerückgang vom bisherigen Höchststand. Pfeiltasten zeigen datierte Prozentwerte.'});
+ body.innerHTML='<p><strong>'+esc(current)+'</strong></p><p>'+esc([summary,...duration].join(' '))+'</p>'+chart+
+  '<p class="small-help">'+(gain.estimated?'Geldflussbereinigte Näherung nach Modified Dietz, je Teilperiode verkettet.':'Zeitgewichteter Verlauf ohne Außenfluss zwischen den verglichenen Bewertungen.')+
+  (risk.gaps||incomplete?' Bewertungslücken: Rückgänge und Erholungen zwischen belegten Tagen sind unbekannt.':'')+'</p>';
+ attachChartInteractions(body);
+}
 function selectedHistoryPeriod(samples){
  if(range!=='calendar')return filterChartPeriod(samples,'wealth',range);
  if(calendarSelection.length!==2)return samples;
@@ -880,6 +906,7 @@ function renderHistory(){
   (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><a class="history-action-link" href="?page=positions" data-history-holdings>Bestände prüfen →</a>':'')+
   (samples.length&&wealth.basis==='reconstructed'&&!missing.length?'<p>Die angezeigten Werte sind durch Bestände und Kurse belegt.</p>':'');
  const gain=renderHistoryCard(model,samples,data,modelHistorySelected?'model':wealth.basis);
+ renderRiskAndBridge(gain,Boolean(model.positions.length),days.some(d=>d.totalEURExact===null));
  const relative=historyUnit==='percent';
  const estimateOption=$('historyEstimates'),eligibleForEstimates=!modelHistorySelected&&wealthBasis==='auto';
  if(eligibleForEstimates&&historyEstimateKey!==wealthKey){historyEstimateCache=historyDisplayEstimates(wealth,model);historyEstimateKey=wealthKey;}
@@ -905,8 +932,17 @@ function renderHistory(){
  $('historyChart').innerHTML=emptyHistory?(model.positions.length?historyIncomplete:historyStart):relative?drawRelativeHistory(gain,historyChartStyle,wealth.basis==='observed'&&!modelHistorySelected):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
  comparisonToggle.closest('.history-capital-comparison').hidden=!$('historyChart').querySelector('.chart-plot')||relative||!reference;
  attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderHistoryCalendar();}
+let concentration=null,instrumentLimit=50;
+function renderConcentration(){
+ const target=$('instrumentAllocationBody');
+ if(!$('instrumentAllocation').open){target.replaceChildren();concentration=null;return;}
+ concentration=instrumentAllocation(model.positions);
+ target.innerHTML=instrumentAllocationMarkup(concentration,{esc,money,limit:instrumentLimit});
+}
 function renderPositions(){
  const emptyPositions=!model.positions.length,addAsset=$('addWizard');
+ $('instrumentAllocation').hidden=emptyPositions||qualityReviewOpen;
+ if($('instrumentAllocation').open)renderConcentration();
  positionActionsHome.hidden=emptyPositions;
  addAsset.classList.toggle('responsive-action',!emptyPositions);
  if(!emptyPositions&&addAsset.parentElement!==positionActions)positionActions.prepend(addAsset);
@@ -3516,6 +3552,24 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
  $('historyChartStyle').addEventListener('change',e=>{historyChartStyle=e.target.value;renderHistory();});
  $('historyEstimates').addEventListener('change',renderHistory);
  $('historyChart').addEventListener('click',e=>{if(e.target.closest('[data-history-show-model]')){selectHistoryBasis('model');$('historyChart').querySelector('.chart-plot')?.focus();}});
+ $('instrumentAllocation').addEventListener('toggle',event=>{
+  if(event.target!==$('instrumentAllocation'))return;
+  instrumentLimit=50;renderConcentration();
+ });
+ $('instrumentAllocationBody').addEventListener('toggle',event=>{
+  const details=event.target;
+  if(!details.open||!details.hasAttribute('data-instrument-index'))return;
+  const row=concentration?.rows[Number(details.dataset.instrumentIndex)];
+  if(!row)return;
+  const accounts=new Map(model.accounts.map(a=>[a.id,a.name])),providers=new Map(model.providers.map(p=>[p.id,p.name]));
+  details.querySelector('ul').innerHTML=row.members.map(({position:p,value})=>'<li>'+esc([p.name,providers.get(p.providerId),accounts.get(p.accountId),p.archived?'archiviert':''].filter(Boolean).join(' · '))+' · '+esc(value===null?'Wert offen':money(Number(value)))+'</li>').join('');
+ },true);
+ $('instrumentAllocationBody').addEventListener('click',event=>{
+  if(!event.target.closest('[data-more-instruments]'))return;
+  const previous=instrumentLimit;instrumentLimit+=50;renderConcentration();
+  $('instrumentAllocationBody').querySelector('[data-instrument-index="'+previous+'"] summary')?.focus();
+ });
+ $('riskDisclosure').addEventListener('toggle',renderHistory);
  $('compareCapital').addEventListener('change',renderHistory);
  $('historyCalendarGrid').addEventListener('click',e=>{
   const day=e.target.closest('[data-calendar-day]')?.dataset.calendarDay;if(!day)return;

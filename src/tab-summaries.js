@@ -55,7 +55,7 @@ export function periodGain(model,samples,basis){
    index*=factor;
    peak=Math.max(peak,index);
   }
-  points.push({date:sample.date,total:100*rate,breakBefore:sample.breakBefore,evidenceKind:sample.evidenceKind});
+  points.push({date:sample.date,total:100*rate,drawdown:index/peak-1,breakBefore:sample.breakBefore,evidenceKind:sample.evidenceKind});
  }
  // A nonpositive percentage denominator must never suppress a provable EUR gain.
  if(broken){
@@ -63,8 +63,31 @@ export function periodGain(model,samples,basis){
   gain=asNumber(amount(last)-initial-net);
  }
  const comparable=!broken&&points.length>=2;
- return {points:comparable?points:[],gain,net:asNumber(net),startDate,estimated,rate:comparable?rate:null,
+ const bridge={start:first.date,end:last.date,opening:exact(initial),net:exact(net),result:exact(amount(last)-initial-net),closing:exact(amount(last))};
+ return {points:comparable?points:[],bridge,gain,net:asNumber(net),startDate,estimated,rate:comparable?rate:null,
   drawdown:comparable?index/peak-1:null,reason:comparable?'':'Für die Rendite fehlen zwei vergleichbare Werte ab positiver Kapitalbasis.'};
+}
+
+/** Summarize observed peaks on the existing linked return index. Raw wealth has no index. */
+export function drawdownHistory(gain){
+ if(gain.raw||gain.rate==null||gain.points.length<2)return null;
+ let peak=gain.points[0].date,worst=null,recovered=null,gaps=false;
+ const points=gain.points.map((point,i)=>{
+  // Round-off from linking identical endpoint values must not prolong an episode.
+  const drop=Math.abs(point.drawdown)<=4*Number.EPSILON?0:point.drawdown;
+  if(i&&point.breakBefore)gaps=true;
+  if(drop===0){
+   if(worst&&!recovered)recovered=point.date;
+   peak=point.date;
+  }else if(!worst||drop<worst.drop){
+   worst={peak,trough:point.date,drop};recovered=null;
+  }
+  return {date:point.date,total:100*drop,breakBefore:point.breakBefore};
+ });
+ const last=points.at(-1),days=(from,to)=>(Date.parse(to)-Date.parse(from))/86400000;
+ return {points,worst,recovered,gaps,current:last.total/100,lastDate:last.date,
+  underwaterDays:gaps?null:days(peak,last.date),
+  recoveryDays:!gaps&&recovered?days(worst.peak,recovered):null};
 }
 
 // Keep the measured change distinct from investment performance and its cash flows.

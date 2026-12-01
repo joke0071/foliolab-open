@@ -22,6 +22,7 @@ export function bookedIncomeSummary(bookings){
  };
 }
 
+const incomeKinds=new Set(['dividend','interest','reward']);
 const readAmount=v=>{try{if(v==null||!['number','string'].includes(typeof v)||String(v).trim()==='')return null;const n=units(v);return n<0n?null:n;}catch{return null;}};
 /** Read-only evidence projection. One journal posting is one record, not an
  * additional copy of the corresponding booking's fee/tax field. */
@@ -45,13 +46,13 @@ export function bookedAnnualOverview(model,{year='',accountId=''}={}){
  }
  for(const e of model.journalEntries||[]){
   const bookings=byJournal.get(e.id)||[],accountId=accountFor(e,bookings),note=bookings.map(b=>b.notes).filter(Boolean).join(' · ');
-  for(const kind of ['fee','tax',...(['dividend','interest'].includes(e.type)?[e.type]:[])]){
+  for(const kind of ['fee','tax',...(incomeKinds.has(e.type)?[e.type]:[])]){
    const role=['fee','tax'].includes(kind)?kind:'income',posts=e.postings.filter(p=>p.role===role);
    for(const p of posts){let value=null;try{value=units(p.amountBookEURExact)*(role==='income'?-1n:1n);if(value<0n)value=null;}catch{}
     add({id:'journal:'+p.id,date:e.date,kind,value,accountId,source:'journal',journalId:e.id,postingId:p.id,bookings,note:note+(bookings.some(b=>b.date!==e.date)?' · Buchungsdatum weicht vom Journal ab':'')});
    }
    if(posts.length)continue;
-   const trade=['buy','sell'].includes(e.type),own=['dividend','interest','fee','tax'].includes(e.type)&&kind===e.type;
+   const trade=['buy','sell'].includes(e.type),own=kind===e.type;
    if(own||trade&&['fee','tax'].includes(kind)&&(!bookings.length||bookings.some(b=>readAmount(b[kind+'EUR'])!==0n)))
     add({id:'unknown:'+e.id+':'+kind,date:e.date,kind,value:null,accountId,source:'journal-gap',journalId:e.id,bookings,note:'Kein eindeutiger EUR-Posten für diesen erfassten Vorgang. '+note});
   }
@@ -59,13 +60,29 @@ export function bookedAnnualOverview(model,{year='',accountId=''}={}){
  for(const b of model.bookings||[]){
   if(journalIds.has(b.journalEntryId||b.id))continue;
   const p=model.positions.find(p=>p.id===b.positionId),accountId=p&&(b.accountId==null||b.accountId===p.accountId)?p.accountId:null;
-  const kinds=['dividend','interest','fee','tax'].includes(b.type)?[b.type]:['buy','sell'].includes(b.type)?['fee','tax']:[];
-  for(const kind of kinds){const own=b.type===kind,value=readAmount(own?b.amountExactEUR??b.amountEUR:b[kind+'EUR']);if(value===0n&&!own)continue;
+  const kinds=['dividend','interest','reward','fee','tax'].includes(b.type)?[b.type]:['buy','sell'].includes(b.type)?['fee','tax']:[];
+  for(const kind of kinds){const own=b.type===kind,value=kind==='reward'?null:readAmount(own?b.amountExactEUR??b.amountEUR:b[kind+'EUR']);if(value===0n&&!own)continue;
    add({id:'booking:'+b.id+':'+kind,date:b.date,kind,value,accountId,source:'booking',bookings:[b],note:b.notes});
   }
  }
  const years=[...new Set(records.map(r=>r.year))].sort().reverse(),filtered=records.filter(r=>(!year||r.year===String(year))&&(!accountId||(accountId==='__unknown'?r.accountId===null:r.accountId===accountId))).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
  const sums={dividend:0n,interest:0n,fee:0n,tax:0n};let unavailable=0;
- for(const r of filtered){if(r.amountExactEUR===null)unavailable++;else sums[r.kind]+=units(r.amountExactEUR);}
- return {years,allRecords:records,records:filtered,unavailable,totals:Object.fromEntries(Object.entries(sums).map(([k,n])=>[k,exact(n)])),netExactEUR:exact(sums.dividend+sums.interest-sums.fee-sums.tax)};
+ for(const r of filtered){if(r.kind==='reward')sums.reward??=0n;if(r.amountExactEUR===null)unavailable++;else sums[r.kind]+=units(r.amountExactEUR);}
+ return {years,allRecords:records,records:filtered,unavailable,totals:Object.fromEntries(Object.entries(sums).map(([k,n])=>[k,exact(n)])),netExactEUR:exact(sums.dividend+sums.interest+(sums.reward??0n)-sums.fee-sums.tax)};
+}
+
+/** Bucket the filtered evidence itself, before UI pagination. An incomplete period has no total. */
+export function incomePeriods(records,monthly){
+ const buckets=new Map();
+ for(const r of records){
+  if(!incomeKinds.has(r.kind))continue;
+  const period=r.date.slice(0,monthly?7:4);
+  const bucket=buckets.get(period)??{period,known:0n,missing:0};
+  if(r.amountExactEUR===null)bucket.missing++;
+  else bucket.known+=units(r.amountExactEUR);
+  buckets.set(period,bucket);
+ }
+ return [...buckets.values()].sort((a,b)=>a.period.localeCompare(b.period)).map(b=>({
+  period:b.period,known:exact(b.known),total:b.missing?null:exact(b.known),missing:b.missing
+ }));
 }

@@ -53,5 +53,5 @@ def check_login(host, path):
 
 if __name__ == "__main__":
     for hostname in ("foliolab.pages.dev", deployment_host()):
-        for path in ("/", "/sw.js", "/api/market"):
+        for path in ("/", "/sw.js", "/api/market", "/x10"):
             check_login(hostname, path)

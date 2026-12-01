@@ -171,13 +171,13 @@ function eurAxisLabels(values){
  return values.map(value=>formatter.format(value/divisor)+unit);
 }
 
-export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,disjoint=false,display='auto',estimates=[],connectObservations=false,edgeDates=false,axisDateLabel=dateLabel}){
+export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,disjoint=false,display='auto',estimates=[],connectObservations=false,edgeDates=false,axisDateLabel=dateLabel,chartLabel="Interaktiver Vermögensverlauf. Pfeiltasten links und rechts zeigen Bewertungen.",preserveDates=null}){
  if(!samples||samples.length<2) return '<p class="chart-zero">'+(samples?.length?'Ein weiterer belegter Zeitpunkt für den Verlauf fehlt.':'Für den Verlauf fehlen historische Kurse oder Bestandsnachweise.')+'</p>';
  const times=samples.map(s=>Date.parse(s.date));
  if(times.some((t,i)=>!Number.isFinite(t)||i>0&&t<times[i-1]))return '<p class="chart-zero">Datumsangaben für das Diagramm nicht verfügbar.</p>';
  const firstTime=times[0],timeSpan=times.at(-1)-firstTime;
  const step=Math.max(1,Math.ceil(samples.length/140));
- const sampled=samples.filter((s,i)=>i===0||i===samples.length-1||i%step===0||disjoint&&(s.breakBefore||samples[i+1]?.breakBefore));
+ const sampled=samples.filter((s,i)=>i===0||i===samples.length-1||i%step===0||preserveDates?.has(s.date)||disjoint&&(s.breakBefore||samples[i+1]?.breakBefore));
  const values=sampled.map(s=>Number(s.totalEURExact??s.total));
  if(values.some(x=>!Number.isFinite(x)))return '<p class="chart-zero">Diagrammwerte nicht verfügbar.</p>';
  const compared=comparison?new Map(comparison.map(x=>[x.date,Number(x.total)])):null;
@@ -222,7 +222,7 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  const labels=tickLabels.map(label=>'<span>'+esc(label)+'</span>').join('');
  const axis='<div class="chart-x-labels"><span>'+esc(axisDateLabel(sampled[0].date))+'</span><span>'+esc(axisDateLabel(sampled.at(-1).date))+'</span></div>';
  return '<div class="chart-interactive"><div class="chart-y-labels" aria-hidden="true">'+labels+'</div>'+
- '<div class="chart-plot" role="group" tabindex="0" aria-label="Interaktiver Vermögensverlauf. Pfeiltasten links und rechts zeigen Bewertungen." data-chart-points="'+series+'">'+
+ '<div class="chart-plot" role="group" tabindex="0" aria-label="'+esc(chartLabel)+'" data-chart-points="'+series+'">'+
  '<svg viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none" aria-hidden="true" focusable="false">'+
  [5,90,175].map(y=>'<line x1="0" x2="'+width+'" y1="'+y+'" y2="'+y+'" stroke="#e5eee6" class="series-grid" stroke-dasharray="4 6"/>').join('')+
  (disjoint||display!=='auto'?'':'<path d="'+fill+'" fill="#e8f2ea" class="series-area"/>')+(display==='points'?'':'<path d="'+path+'" fill="none" stroke="#3b8659" class="series-line" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>')+

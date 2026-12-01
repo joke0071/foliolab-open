@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>FolioLab · Produktionsnachweis</title>
+<style>
+:root{font:100%/1.5 system-ui,sans-serif;color:#20372a;background:#f7f9f6}
+main{max-width:48rem;margin:2rem auto;padding:0 1rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.875rem}
+button{font:inherit;padding:.6rem 1rem}
+</style>
+<main>
+<h1>Produktionsnachweis</h1>
+<p id="status" role="status">Die App und ihr Service Worker werden direkt vom Server gelesen.</p>
+<pre id="receipt"></pre>
+<button id="copy" type="button" hidden>Nachweis kopieren</button>
+</main>
+<script type="module">
+const status=document.getElementById('status'),receipt=document.getElementById('receipt'),button=document.getElementById('copy');
+async function inspect(path){
+ const response=await fetch(path,{credentials:'same-origin',cache:'no-store',redirect:'error'});
+ if(!response.ok||response.status!==200||response.url!==location.origin+path)throw Error('Abruf fehlgeschlagen: '+path);
+ const bytes=await response.arrayBuffer(),body=new TextDecoder().decode(bytes);
+ const cache=path==='/sw.js'?body.match(/const CACHE='(foliolab-open-v\d+)'/)?.[1]:null;
+ if(path==='/'?!body.includes('id="mainContent"'):!cache)throw Error('Unerwarteter Inhalt: '+path);
+ const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+ return {path,status:response.status,sha256:Array.from(hash,b=>b.toString(16).padStart(2,'0')).join(''),
+  csp:response.headers.get('Content-Security-Policy'),xFrameOptions:response.headers.get('X-Frame-Options'),...(cache?{cache}:{})};
+}
+try{
+ if(!('serviceWorker' in navigator)||navigator.serviceWorker.controller)throw Error('Bitte diesen Link als erste Seite in einem neuen privaten Fenster öffnen.');
+ const responses=await Promise.all(['/', '/sw.js'].map(inspect));
+ if(navigator.serviceWorker.controller)throw Error('Während des Abrufs wurde ein Service Worker aktiv. Bitte ein neues privates Fenster verwenden.');
+ receipt.textContent=JSON.stringify({origin:location.origin,time:new Date().toISOString(),responses},null,2);
+ status.textContent='Der Nachweis enthält Zeitpunkt, Antwortheader und Prüfsummen für den Abgleich mit dem Release.';
+ button.hidden=false;
+ button.addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText(receipt.textContent);status.textContent='Nachweis kopiert.';}
+  catch{status.textContent='Bitte den Nachweis oben markieren und kopieren.';}
+ });
+}catch(error){status.textContent='Kein Produktionsnachweis. '+error.message;}
+</script>
+</html>
