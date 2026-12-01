@@ -63,6 +63,9 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await ordered(page.locator('#accountSetupIntro'),'h2','ul li:last-child','#accountActions button');
    const accountButtons=page.locator('#accountActions button');
    assert.deepEqual(await accountButtons.allInnerTexts(),['+ Anbieter','+ Konto']);
+   const [providerBox,accountBox]=await Promise.all([accountButtons.first().boundingBox(),accountButtons.last().boundingBox()]);
+   assert.ok(providerBox&&accountBox&&Math.abs(accountBox.y-providerBox.y)<=1);
+   assert.ok(providerBox.x+providerBox.width<=accountBox.x);
    await accountButtons.first().focus();
    await page.keyboard.press('Tab');
    assert.equal(await page.evaluate(()=>document.activeElement.id),'addAccount');

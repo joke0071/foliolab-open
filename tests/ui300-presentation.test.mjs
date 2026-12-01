@@ -26,3 +26,11 @@ test('UI300 partial automatic observations never become comparable period endpoi
  assert.equal(wealthChangePresentation({basis:'observed'},[rows[0],rows[2]],money,dates,{period:true}).delta,'20');
  assert.equal(wealthChangePresentation({basis:'observed'},rows,money,dates).delta,'100','legacy last-two presentation scope remains unchanged');assert.deepEqual(rows,before);
 });
+
+test('Overview leaves the change open when the last journal day has no complete valuation',()=>{
+ const samples=[{date:'2026-01-01',totalEURExact:'120'},{date:'2026-01-02',totalEURExact:'120'}];
+ const coverageDays=[...samples,{date:'2026-01-03',totalEURExact:null}];
+ const view=wealthChangePresentation({basis:'reconstructed'},samples,money,dates,{period:true,coverageDays});
+ assert.equal(view.value,'–');
+ assert.match(view.note,/unvollständig bewerteten Bewertungstag/);
+});

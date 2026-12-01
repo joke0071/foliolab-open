@@ -9,12 +9,13 @@ export async function ui300BrowserContract({p,nav,record,scan,engine,scans}){
  await settingsReplacementBrowserContract({p,engine});
  const ready=()=>p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const dates=await p.evaluate(async()=>{
-  const {blankModel,createProvider,createAccount,createPosition,snapshot}=await import('/src/model.js');
+  const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js');
+  const {executeTransaction}=await import('/src/transactions.js');
   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
   const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'ui300-p',name:'SYNTHETIC UI300'}));m.accounts.push(createAccount({id:'ui300-a',providerId:'ui300-p',name:'SYNTHETIC Account',type:'checking'},m));
-  m.positions.push(createPosition({id:'ui300-cash',providerId:'ui300-p',accountId:'ui300-a',kind:'cash',name:'SYNTHETIC Cash',quantity:130,price:1},m));
+  m.positions.push(createPosition({id:'ui300-cash',providerId:'ui300-p',accountId:'ui300-a',kind:'cash',name:'SYNTHETIC Cash',quantity:0,price:1},m));
   const dates=[40,3,0].map(offset=>new Date(Date.now()-offset*864e5).toISOString().slice(0,10));
-  for(const [i,total] of ['100','120','130'].entries())snapshot(m,dates[i],'SYNTHETIC manual reference',{manualTotalEUR:total});
+  for(const [i,quantity] of ['100','20','10'].entries())executeTransaction(m,{type:'deposit',positionId:'ui300-cash',date:dates[i],quantity});
   const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();return dates;
  });
  await p.reload();await ready();await nav('dashboard');const before=await record();
@@ -79,16 +80,21 @@ export async function ui300BrowserContract({p,nav,record,scan,engine,scans}){
  await nav('dashboard');await p.context().setOffline(true);await p.reload();await ready();assert.match(await p.locator('#totalValue').innerText(),/130,00/);await p.context().setOffline(false);assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'','offline reload retains local success without a sidebar card');
  assert.deepEqual(await record(),before,'period, navigation, reflow, keyboard and offline reload preserve exact canonical bytes and revision');
  await p.setViewportSize({width:390,height:900});
- // A real automatic snapshot from an undated quote is already partial. The
- // new compact difference must retain that uncertainty, never turn it into loss.
+ // A recorded position with an undated quote leaves the journal valuation open.
  await p.evaluate(async()=>{
-  const {createPosition,snapshot}=await import('/src/model.js'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage(),m=await s.initialize();
-  m.positions.push(createPosition({id:'ui300-undated',providerId:'ui300-p',accountId:'ui300-a',kind:'etf',name:'SYNTHETIC undated',quantity:1,price:20},m));snapshot(m);await s.save(m);s.close();
+  const {createPosition}=await import('/src/model.js'),{executeTransaction}=await import('/src/transactions.js');
+  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage(),m=await s.initialize();
+  m.positions.push(createPosition({id:'ui300-undated',providerId:'ui300-p',accountId:'ui300-a',kind:'etf',name:'SYNTHETIC undated',quantity:0,price:20},m));
+  executeTransaction(m,{type:'deliver_in',positionId:'ui300-undated',date:new Date().toISOString().slice(0,10),quantity:'1',opening:{boundary:'start'}});
+  await s.save(m);s.close();
  });await p.reload();await ready();await nav('dashboard');const partialBefore=await record();
- assert.equal(JSON.parse(partialBefore.raw).snapshots.at(-1).valuationStatus,'partial');
- assert.equal(await p.locator('#dashboardChange').innerText(),'–');assert.match(await p.locator('#dashboardChangeHint').innerText(),/unvollständig bewerteten Stichtag/);
- await nav('positions');await p.locator('[data-filter=__review]').click();assert.ok(await p.locator('#qualityReviewPanel').isVisible());await p.locator('[data-action=close-quality-review]').click();assert.deepEqual(await record(),partialBefore,'partial snapshot remains byte exact and review does not write');
- await nav('dashboard');await scan('UI300 partial automatic snapshot');await p.screenshot({path:`${out}/${engine}-partial-observation.png`,fullPage:true});
- await writeFile(`${out}/report-${engine}.json`,JSON.stringify({engine,result:'PASS',base:p.url().split('?')[0],checks:['7 widths/44px/Axe; four targeted compact headings, 200% text and no clipping','healthy and offline sidebar success fully hidden; meaningful status paths retained','no hero or tiles; brand and five semantic destinations retained','zero group chip hidden','exact selected-period endpoints; explicit cashflow scope','200% text stress/short viewport (not physical zoom or hardware)','offline actual reload; exact canonical bytes/revision','partial automatic snapshot remains unavailable without writes']},null,2));
+ assert.equal(JSON.parse(partialBefore.raw).snapshots.length,0);
+ assert.equal(await p.locator('#dashboardChange').innerText(),'–');assert.match(await p.locator('#dashboardChangeHint').innerText(),/unvollständig bewerteten Bewertungstag/);
+ await nav('history');await p.locator('#historyCoverage>summary').click();
+ assert.match(await p.locator('#historySourceStatus').innerText(),/Bewertungslücken/);
+ await p.locator('#historyCoverage>summary').click();
+ await nav('positions');await p.locator('[data-filter=__review]').click();assert.ok(await p.locator('#qualityReviewPanel').isVisible());await p.locator('[data-action=close-quality-review]').click();assert.deepEqual(await record(),partialBefore,'review leaves the journal with incomplete valuation byte exact');
+ await nav('dashboard');await scan('UI300 journal valuation gap');await p.screenshot({path:`${out}/${engine}-partial-observation.png`,fullPage:true});
+ await writeFile(`${out}/report-${engine}.json`,JSON.stringify({engine,result:'PASS',base:p.url().split('?')[0],checks:['7 widths/44px/Axe; four targeted compact headings, 200% text and no clipping','healthy and offline sidebar success fully hidden; meaningful status paths retained','no hero or tiles; brand and five semantic destinations retained','zero group chip hidden','exact selected-period endpoints; explicit cashflow scope','200% text stress/short viewport (not physical zoom or hardware)','offline actual reload; exact canonical bytes/revision','historical valuation remains unavailable without a dated quote or extra writes']},null,2));
 }
 

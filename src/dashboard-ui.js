@@ -9,11 +9,11 @@ import {accountAllocation,renderAccountAllocation} from './allocation-ui.js';
 export {compactAmount};
 
 // Display the exact wealth difference; this is not a return calculation.
-export function wealthChangePresentation(wealth, samples, money, dateLabel, {period=false}={}) {
+export function wealthChangePresentation(wealth, samples, money, dateLabel, {period=false,coverageDays=[]}={}) {
   let comparable=samples;
   const broken=wealth.basis==='reconstructed'&&samples.some((s,i)=>i>0&&s.breakBefore);
   if(broken&&!period){const boundary=samples.findLastIndex((s,i)=>i>0&&s.breakBefore);comparable=samples.slice(boundary);}
-  const partial=period&&samples.some(s=>s.valuationStatus==='partial');
+  const partial=period&&(samples.some(s=>s.valuationStatus==='partial')||coverageDays.some(day=>day.totalEURExact===null));
   const usable=!partial&&['observed','reconstructed'].includes(wealth.basis)&&comparable.length>=2&&!(period&&broken);
   const previous=usable?(period||wealth.basis==='reconstructed'?comparable[0]:comparable.at(-2)):null,latest=usable?comparable.at(-1):null;
   const delta=usable?exact(units(latest.totalEURExact??latest.total)-units(previous.totalEURExact??previous.total)):null;

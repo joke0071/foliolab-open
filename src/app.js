@@ -634,7 +634,7 @@ function countLabel(count,singular,plural){
  return count+' '+(count===1?singular:plural);
 }
 function renderPeriodChange(wealth,visible){
-  const change=wealthChangePresentation(wealth,visible,money,dateLabel,{period:true});
+  const change=wealthChangePresentation(wealth,visible,money,dateLabel,{period:true,coverageDays:wealth.projection.days});
   $('dashboardChange').dataset.direction=change.delta===null?'unknown':change.delta.startsWith('-')?'down':change.delta==='0'?'flat':'up';
   $('dashboardChange').textContent=change.value;$('dashboardChangeHint').textContent=change.note;
 }
@@ -831,7 +831,8 @@ function renderHistory(){
   (twr==null?'–':esc(percent(twr)))+'</dd></div></dl>'+
   (rate==null||twr==null?'<p>'+esc(issues[0]??(twr==null?'Für die zeitgewichtete Rendite fehlt eine Bewertung an einer Geldflussgrenze.':'Für den Zeitraum ist kein eindeutiger IZF berechenbar.'))+'</p>':'');
  $('performanceCashflows').hidden=!model.bookings.length;
- $('historySourceStatus').textContent=modelHistorySelected?'Modellverlauf · heutige Stückzahlen angenommen · keine persönliche Rendite':wealth.label;
+ $('historySourceStatus').textContent=modelHistorySelected?'Modellverlauf · heutige Stückzahlen angenommen · keine persönliche Rendite':
+  wealth.label+(days.some(day=>day.totalEURExact===null)?' · Bewertungslücken':'');
  const modelNote=$('historyModelNote');
  modelNote.hidden=!modelHistorySelected;
  modelNote.textContent=modelHistorySelected?['Heutige Guthaben zum Nominalbetrag ohne Zinsentwicklung.',modelHistoryCached.reason].filter(Boolean).join(' '):'';
