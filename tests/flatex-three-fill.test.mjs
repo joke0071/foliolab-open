@@ -6,7 +6,7 @@ import {threeFixture} from './flatex-three-fill-fixture.mjs';
 import {inspectFlatexNetPairs,prepareFlatexNetPreview,validateNetSettlement,withdrawFlatexNetGroups} from '../src/flatex-net-settlement.js';
 import {importCSV} from '../src/csv-import.js';
 import {backup,safeImport,createAccount,createPosition} from '../src/model.js';
-import {ledgerQuantityAudit} from '../src/transactions.js';
+import {executeTransaction,ledgerQuantityAudit} from '../src/transactions.js';
 import {csvUndoReceipt,undoCSV} from '../src/csv-batch.js';
 import {previewSharedImport,confirmSharedImport} from '../src/shared-import.js';
 import {parseFlatexNativeCSV} from '../src/flatex-native.js';
@@ -49,4 +49,27 @@ test('documentary overlaps extend every member only; remapping a bank source can
  const p=preview(f);assert.equal(p.eligible,true,p.reason);assert.equal(p.preview.evidenceUpdates,1);importCSV(f.model,p.preview);assert.deepEqual(f.model.positions,before.positions);assert.deepEqual(f.model.journalEntries,before.journalEntries);safeImport(JSON.parse(backup(f.model)));
  f.model.accounts.push(createAccount({id:'other',providerId:'p',name:'Other',type:'securities',currency:'EUR'},f.model));f.model.positions.push(createPosition({id:'other-etf',providerId:'p',accountId:'other',name:'ETF',kind:'etf',isin:'IE00SYNTH001',quantity:20,price:10,costBasisEUR:null},f.model));
  for(const ctx of Object.values(f.assignments))if(ctx.accountId==='d')ctx.accountId='other';for(const c of reviewNativeFlatexBindings(f.model,inspectFlatexNetPairs(f.documents).identities,f.assignments).contexts)Object.assign(f.assignments[c.sourceId],{confirmed:true,accountSnapshot:c.accountSnapshot});const beforeRemap=JSON.stringify(f.model);assert.equal(preview(f).eligible,false);assert.equal(JSON.stringify(f.model),beforeRemap);
+});
+
+test('three executions and their shared settlement follow one evidenced cutoff',()=>{
+ for(const boundary of ['start','end','unknown']){
+  for(const reverse of [false,true]){
+   const f=threeFixture({reverse}),day=f.inspection.pairs[0].date;
+   const quantities=boundary==='end'?['26','937']:['20','1000'];
+   for(const p of f.model.positions){p.quantity=0;p.quantityExact='0';}
+   for(const [index,p] of f.model.positions.entries())executeTransaction(f.model,{
+    type:p.kind==='cash'?'deposit':'deliver_in',positionId:p.id,quantity:quantities[index],date:day,opening:{boundary}
+   });
+   const baseline=JSON.stringify(f.model),decision=preview(f);
+   assert.equal(decision.eligible,true,decision.reason);
+   assert.equal(JSON.stringify(f.model),baseline);
+   assert.equal(decision.preview.ready,boundary==='start'?4:0);
+   assert.deepEqual([...new Set(decision.preview.rows.map(row=>row.status))],
+    [{start:'ready',end:'opening-included',unknown:'overlap-open'}[boundary]]);
+   importCSV(f.model,decision.preview);
+   assert.deepEqual(f.model.positions.map(p=>p.quantityExact),boundary==='unknown'?quantities:['26','937']);
+   if(boundary!=='start')assert.equal(JSON.stringify(f.model),baseline);
+   else assert.equal(preview({...f,documents:[...f.documents].reverse()}).preview.duplicates,4);
+  }
+ }
 });

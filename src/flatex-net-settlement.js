@@ -714,6 +714,7 @@ function prepareMultiFillPreview(model,documents,assignments,{selectedIds=[],ope
   validateFlatexNetSettlements(model);if(stale||mode&&mode!=='net'||!Array.isArray(selectedIds)||!selectedIds.length||selectedIds.length>2500||new Set(selectedIds).size!==selectedIds.length)fail();
   const selected=selectedIds.map(id=>inspection.pairs.find(p=>p.id===id));if(selected.some(p=>!p))fail();
   const bindings=reviewNativeFlatexBindings(model,inspection.identities,assignments,{stale}),draft=structuredClone(model),rows=[];let duplicates=0,evidenceUpdates=0;
+  const openings=journalOpeningIndex(model);
   for(const proof of selected.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id))){
    if(proof.version===1){const p=prepareFlatexNetPreview(draft,documents,assignments,{selectedIds:[proof.id],openingDate,openingConfirmed,stale});if(!p.eligible)throw Error(p.reason);Object.assign(draft,p.preview.simulated);rows.push(...p.preview.rows);duplicates+=p.preview.duplicates;continue;}
    validateMultiFillProof(proof);
@@ -722,7 +723,7 @@ function prepareMultiFillPreview(model,documents,assignments,{selectedIds=[],ope
    const previous=draft.bookings.filter(b=>b.netSettlement?.id===proof.id),previousAsset=previous.find(b=>b.netMember!=='cash');
    const assets=draft.positions.filter(p=>p.accountId===dc.accountId&&(previousAsset?p.id===previousAsset.positionId:p.isin===proof.isin));
    const cash=draft.positions.filter(p=>p.accountId===cc.accountId&&p.kind==='cash'&&p.currency==='EUR');if(assets.length!==1||cash.length!==1)fail();
-   const p=assets[0],c=cash[0];if(p.currency!=='EUR'||!['stock','etf','fund'].includes(p.kind)||p.providerId!==c.providerId||[p,c].some(p=>p.archived||p.wallet?.enabled||p.managementSource==='wallet'||[p.costBasisExact,p.costBasisEUR,p.realizedPnLExact,p.realizedPnLEUR].some(v=>v!=null)))fail();
+   const p=assets[0],c=cash[0];if(p.currency!=='EUR'||!['stock','etf','fund'].includes(p.kind)||p.providerId!==c.providerId||[p,c].some(p=>p.archived||p.wallet?.enabled||p.managementSource==='wallet'))fail();
    if(previous.length){validateMultiFillMembers(draft,previous,validateFlatexIsinChanges(draft));if(previous.some(b=>b.positionId!==(b.netMember==='cash'?c.id:p.id)))fail();
     const merged=structuredClone(previous[0].netSettlement);
     for(const [old,next]of [...merged.executions.map((s,i)=>[s,proof.executions[i]]),[merged.account,proof.account]]){
@@ -734,11 +735,22 @@ function prepareMultiFillPreview(model,documents,assignments,{selectedIds=[],ope
     duplicates+=proof.executions.length+1;rows.push(...previous.map(b=>({line:rows.length+2,status:'duplicate',row:{netSettlement:proof,notes:b.netMember}})));continue;}
    const sources=[...proof.executions,proof.account],sameSource=s=>sources.some(n=>sourceKey(s)===sourceKey(n));
    if(draft.bookings.some(b=>b.importSource&&sameSource(b.importSource)||b.netSettlement&&[b.netSettlement.depot,b.netSettlement.account,...(b.netSettlement.executions||[])].some(sameSource))||(draft.flatexNetRemovals||[]).some(r=>[r.booking.netSettlement.depot,r.booking.netSettlement.account].some(sameSource)))throw Error('Bereits vorhandene Teilmengen oder zurückgenommene Quellen sperren die vollständige Ausführungsgruppe.');
+   const boundary=openingOverlap(model,proof.date,[p.id,c.id],{openings});
+   if(boundary!=='new'){
+    rows.push({line:rows.length+2,status:boundary,message:openingOverlapText[boundary],
+     row:{date:proof.date,positionId:p.id,cashPositionId:c.id,netSettlement:proof}});
+    continue;
+   }
    for(const pos of [p,c]){
     const old=draft.bookings.filter(b=>[b.positionId,b.cashPositionId,b.targetPositionId].includes(pos.id)),journals=draft.journalEntries.filter(j=>j.postings.some(x=>x.positionId===pos.id)),o=draft.openingPositions.find(o=>o.positionId===pos.id);
+    const opening=openings.get(pos.id);
     if((model.snapshots||[]).some(s=>!s.byPosition||Object.hasOwn(s.byPosition,pos.id)))throw Error('Vorhandene Referenzstände benötigen einen gesonderten Mehrfachausführungs-Abgleich.');
-    if(o&&(o.costBasisExact!=null||o.realizedPnLExact!=null))fail();
-    if(old.length||journals.length){if(!o?.asOf||o.asOf>=proof.date||old.some(b=>!b.netSettlement||b.date>=proof.date||!sourceUnmodified(draft,b))||journals.some(j=>j.date>=proof.date||!old.some(b=>b.journalEntryId===j.id)))throw Error('Widersprüchliche oder gleichdatierte Historie bleibt gesperrt.');}
+    if([pos.costBasisExact,pos.costBasisEUR,pos.realizedPnLExact,pos.realizedPnLEUR,o?.costBasisExact,o?.realizedPnLExact].some(v=>v!=null))fail();
+    if(old.length||journals.length){
+     if(!(opening||o?.asOf&&o.asOf<proof.date)||
+      old.some(b=>b.id!==opening?.id&&(!b.netSettlement||b.date>=proof.date||!sourceUnmodified(draft,b)))||
+      journals.some(j=>j.id!==opening?.journalEntryId&&(j.date>=proof.date||!old.some(b=>b.journalEntryId===j.id))))throw Error('Widersprüchliche oder gleichdatierte Historie bleibt gesperrt.');
+    }
     else{if(!openingConfirmed||!validCalendarDate(openingDate)||openingDate>=proof.date)throw Error('Unabhängig belegte Anfangsbestände vor der vollständigen Ausführungsgruppe bestätigen.');if(o&&(o.asOf!==openingDate||units(o.quantityExact)!==units(pos.quantityExact??pos.quantity)||o.costBasisExact!=null||o.realizedPnLExact!=null))fail();if(!o)draft.openingPositions.push({positionId:pos.id,quantityExact:exact(units(pos.quantityExact??pos.quantity)),costBasisExact:null,realizedPnLExact:null,source:'observed-opening',asOf:openingDate});}
    }
    for(let i=0;i<=proof.executions.length;i++){

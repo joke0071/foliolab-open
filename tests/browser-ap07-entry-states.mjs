@@ -131,7 +131,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await page.waitForFunction(()=>location.hash==='');
    await layout(true);
    await go('bookings');
-   await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
+   await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
    await page.locator('[data-booking-row-action=edit-direct]').click();
    await page.locator('#editorForm [name=quantity]').fill('900');
    await page.locator('#saveDialog').click();
@@ -159,6 +159,9 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
      return {revision:active.revision,id:undo.id};
     }finally{db.close();}
    });
+   // Firefox network interception can precede the installed worker on an
+   // offline reload. Observe the actual worker response without routing.
+   await page.unrouteAll({behavior:'wait'});
    await context.setOffline(true);
    await page.reload({waitUntil:'domcontentloaded'});
    await shown('#undoBookingAction');

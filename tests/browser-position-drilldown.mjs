@@ -80,9 +80,12 @@ try{
  const cash=page.locator('#providerOverview [data-position-id="cash-test"]');
  await cash.locator('summary.provider-holding').click();
  assert.equal(await cash.locator('.position-history-plot').count(),0,'Cash has no meaningless market-price chart');
- const snap=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
- assert.equal(snap.snapshots.at(-1).byPosition['btc-test'],'35000');
- assert.equal(snap.snapshots.at(-1).byPosition['cash-test'],'500');
+ const values=await page.evaluate(async()=>{
+  const {grossPositionValueExact}=await import('/src/fx-state.js');
+  const model=JSON.parse(localStorage.getItem('foliolab-open-v1'));
+  return ['btc-test','cash-test'].map(id=>grossPositionValueExact(model.positions.find(p=>p.id===id)));
+ });
+ assert.deepEqual(values,['35000','500']);
  assert.ok(calls>0);
  for(const width of [320,360,390,430,768,1024,1440]){
    await page.setViewportSize({width,height:850});
