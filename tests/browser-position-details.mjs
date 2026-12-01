@@ -8,11 +8,13 @@ try{
  await page.goto('http://127.0.0.1:4173/');
  await page.evaluate(async()=>{
   const {blankModel,createProvider,createAccount,createPosition,snapshot,persist}=await import('/src/model.js');
+  const {executeTransaction}=await import('/src/transactions.js');
   const m=blankModel(),pr=createProvider({name:'Sample Broker'});m.providers.push(pr);
   const a=createAccount({name:'Sample Depot',providerId:pr.id},m);m.accounts.push(a);
-  const p=createPosition({name:'Synthetic ETF',kind:'etf',symbol:'SYN',isin:'IE0000000001',quantityExact:'0.123456789',price:22,accountId:a.id,providerId:pr.id},m);
+  const p=createPosition({name:'Synthetic ETF',kind:'etf',symbol:'SYN',isin:'IE0000000001',quantityExact:'0',price:22,accountId:a.id,providerId:pr.id},m);
   p.quoteSource='EODHD';p.quoteAsOf='2026-10-21';p.updatedAt='2026-10-15T10:00:00Z';
   m.positions.push(p);
+  executeTransaction(m,{type:'deliver_in',positionId:p.id,date:'2026-10-15',quantity:'0.123456789',unitPrice:22});
   const today=new Date().toISOString().slice(0,10);
   const previous=new Date(Date.now()-864e5).toISOString().slice(0,10);
   snapshot(m,previous,'Alter Portfolio-Wert',{manualTotalEUR:'100.50'});
@@ -44,55 +46,20 @@ try{
  }
  await page.setViewportSize({width:390,height:850});
  await page.locator('#mobileNav [data-page="history"]').click();
- assert.equal(await page.locator('#snapshotManager').getAttribute('open'),null);
- await page.locator('[data-section="snapshotManager"]').click();
- const list=page.locator('#snapshotList .history-row');
- assert.equal(await list.count(),2);
- assert.equal(await list.locator('[data-action="delete-snapshot"],.row-btn').count(),0,'normal references have no destructive or icon actions');assert.equal(await list.locator('[data-action="edit-snapshot"]').count(),0,'normal mode hides editing');
- const original=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).snapshots);
- await page.locator('#manageReferences').click();
- assert.equal(await list.first().locator('[data-action="edit-snapshot"]').count(),1,'observed original exposes a note-only editor');
- assert.doesNotMatch(await list.first().innerText(),/Datum und Betrag geschützt/);
- await list.first().locator('[data-action="edit-snapshot"]').click();
- for(const name of ['date','manualTotalEUR'])assert.ok(await page.locator('#editorForm [name='+name+']').evaluate(e=>e.readOnly),'legacy observed original keeps '+name+' protected');
- assert.equal(await page.locator('#editorForm [name=note]').evaluate(e=>e.readOnly),false,'note remains editable without promoting provenance');
- await page.locator('#cancelDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});
- assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).snapshots),original,'inspecting protected fields changes no legacy original');
- assert.equal(await page.locator('[data-reference-manage=remove]').isDisabled(),true,'dependent references cannot be deleted');
- assert.equal(await list.locator('[data-action="edit-snapshot"]').count(),2,'both manual and note-only originals show edit and checkbox together');
- await list.last().locator('[data-action="edit-snapshot"]').click();
- assert.equal(await page.locator('#dialogTitle').innerText(),'Referenzwert bearbeiten');
- await page.locator('#editorForm [name="note"]').fill('Korrigierte Notiz');
- await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});
- const note=list.last().locator('.reference-note');
- assert.equal(await note.locator('p').isVisible(),false);
- await note.locator('summary').click();
- assert.match(await note.locator('p').innerText(),/Korrigierte Notiz/);
- const afterNote=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).snapshots);
- assert.deepEqual(afterNote.at(-1),original.at(-1),'protected observed per-position original unchanged');
- assert.equal(afterNote[0].source,'manual');assert.equal(afterNote[0].totalEURExact,'100.5');
- await list.last().locator('[data-action="edit-snapshot"]').click();
- await page.locator('#editorForm [name="manualTotalEUR"]').fill('142,75');
- page.once('dialog',dialog=>dialog.accept());
- await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});
- const corrected=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).snapshots[0]);
- assert.equal(corrected.totalEURExact,'142.75');assert.equal(corrected.valuationStatus,'manual');assert.equal(corrected.byPosition,null);assert.ok(corrected.revisions.length>=2);
- // New archive replaces the superseded direct dependent-snapshot deletion expectation.
- await manageList(page,'references');assert.equal(await page.locator('#manageReferences').innerText(),'Fertig');
- await list.last().locator('[data-reference-select]').check();await page.locator('[data-reference-manage=archive]').click();await page.locator('[name=confirmReferenceArchive]').check();await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});
- assert.equal(await list.count(),1);await page.locator('#referenceArchiveFilter').selectOption('archived');assert.equal(await list.count(),1);assert.match(await list.innerText(),/142,75/);
- await page.locator('#manageReferences').click();await list.locator('[data-reference-select]').check();await page.locator('[data-reference-manage=archive]').click();await page.locator('[name=confirmReferenceArchive]').check();await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});await page.locator('#referenceArchiveFilter').selectOption('active');assert.equal(await list.count(),2);
+ const journalBefore=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).journalEntries);
+ assert.equal(await page.locator('#snapshotManager,#snapshotList').count(),0);
+ assert.equal(await page.locator('#historyChart [data-chart-points]').count(),0,'old totals are not price evidence');
  await page.locator('#mobileNav [data-page="positions"]').click();
  await manageList(page,'positions');const remaining=page.locator('.position-entry').first();
  assert.equal(await remaining.locator('[data-action="edit-position"]').count(),1);
  assert.equal(await remaining.locator('[data-action="delete-position"]').count(),0,'no permanent destructive row icon');
  await remaining.locator('[data-action="edit-position"]').click();assert.ok(await page.locator('#deletePosition').isVisible(),'the existing permitted individual delete remains reachable through its editor');
  const protectedBefore=await page.evaluate(()=>localStorage.getItem('foliolab-open-v1'));
- await page.locator('#deletePosition').click();assert.ok(await page.locator('#saveDialog').isDisabled(),'referenced position uses shared conservative removal guard');await page.locator('#positionPreviewBlocked>details>summary').click();assert.match(await page.locator('#positionPreviewBlocked').innerText(),/Historische Stichtage/);await page.keyboard.press('Escape');await page.locator('#editDialog').waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>localStorage.getItem('foliolab-open-v1')),protectedBefore,'blocked individual preview preserves exact model');
+ await page.locator('#deletePosition').click();assert.ok(await page.locator('#saveDialog').isDisabled(),'referenced position uses shared conservative removal guard');await page.locator('#positionPreviewBlocked>details>summary').click();assert.match(await page.locator('#positionPreviewBlocked').innerText(),/Journalbuchungen/);await page.keyboard.press('Escape');await page.locator('#editDialog').waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>localStorage.getItem('foliolab-open-v1')),protectedBefore,'blocked individual preview preserves exact model');
  await page.evaluate(async()=>{const {load,persist,createPosition}=await import('/src/model.js');const m=load(),p=m.positions[0];m.positions.push(createPosition({id:'unreferenced-delete',name:'Synthetic unreferenced',kind:'etf',quantity:1,price:10,accountId:p.accountId,providerId:p.providerId},m));persist(m);});await page.reload();await page.locator('#mobileNav [data-page="positions"]').click();await manageList(page,'positions');await page.locator('[data-action="edit-position"][data-id="unreferenced-delete"]').click();await page.locator('#deletePosition').click();await page.locator('[name=confirmRemoval]').check();await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});
  const finalModel=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
  assert.equal(finalModel.positions.length,1);assert.equal(finalModel.positions.some(p=>p.id==='unreferenced-delete'),false);
- assert.equal(finalModel.snapshots.length,2,'Deleting a position does not erase historical dates');
+ assert.deepEqual(finalModel.journalEntries,journalBefore,'Deleting an unrelated position preserves the journal');
  // The position-list facts are a separate renderer from provider details.
  // Exercise the real canonical missing-price default in this view as well.
  await page.evaluate(async()=>{

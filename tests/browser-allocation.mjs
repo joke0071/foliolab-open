@@ -35,7 +35,7 @@ try{
   const card=await page.locator('.dashboard-providers').evaluate(bounds);
   assert.deepEqual(await page.locator('.dashboard-history').evaluate(bounds),card,'overview chart frame at '+width);
   assert.ok(await page.locator('#allocationHead .summary-bar').isVisible());
-  for(const [route,label] of [['history',/Kein Stichtag im Zeitraum/],['positions',/4 Positionen/]]){
+  for(const [route,label] of [['history',/Bewertung.*offen|keine Bewertung|Keine Bewertung/],['positions',/4 Positionen/]]){
    await page.locator('#mobileNav [data-page='+route+']').click();
    assert.match(await page.locator(route==='history'?'#historyValueMetric':'#mobileContext').innerText(),label);
    assert.equal(await page.locator('#totalValue').isVisible(),false);
@@ -44,7 +44,7 @@ try{
   await page.locator('#mobileNav [data-page=bookings]').click();
   assert.equal(await page.locator('#mobileHeader .booking-header-actions').isVisible(),false);
   assert.ok(await page.locator('#bookingList #openCSVImport').isVisible());
-  assert.match(await page.locator('#mobileContext').innerText(),/0 Buchungen/);
+  assert.equal(await page.locator('.booking-scope').innerText(),'Buchungen');
   await page.locator('#mobileNav [data-page=more]').click();
   assert.equal(await page.locator('#headLocalStorage').getAttribute('data-state'),'ok');
   assert.equal(await page.locator('#headLocalBackup').getAttribute('data-state'),'open');

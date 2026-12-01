@@ -80,9 +80,11 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await ordered(page.locator('#historyChart .portfolio-start-card'),'h2','ul li:last-child','button');
    await go('bookings');
    await hidden('#sectionNav');
+   assert.equal(await page.locator('.booking-scope').innerText(),'Buchungen');
    await ordered(page.locator('#bookingList .portfolio-start-card'),'h2','.booking-csv-note','button');
    await go('positions');
    await hidden('#addWallet');
+   assert.equal(await page.locator('#mobileContext .entry-title').innerText(),'Positionen');
    assert.equal(await page.getByRole('button',{name:'Wallet hinzufügen',exact:true}).count(),0);
    assert.equal(await page.locator('#addWallet').evaluate(el=>{el.focus();return document.activeElement===el;}),false);
    await ordered(page.locator('#positionList .portfolio-start-card'),'h2','ul li:last-child','#addWizard');

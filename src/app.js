@@ -530,7 +530,7 @@ function renderPositionHead(scope,review){
  const context=$('mobileContext');
  if(!model.positions.length){
   if(positionActions.parentElement.closest('.position-start-pill'))return;
-  context.innerHTML='<div class="entry-header position-start"><div><strong class="entry-title">0 Positionen</strong><small class="entry-prompt">Bereit für Anlage, Wallet oder Guthaben</small></div><div class="position-start-pill"></div></div>';
+  context.innerHTML='<div class="entry-header position-start"><div><strong class="entry-title">Positionen</strong><small class="entry-prompt">Erfasse deine erste Anlage oder dein Guthaben</small></div><div class="position-start-pill"></div></div>';
   context.querySelector('.position-start-pill').append(positionActions);
   return;
  }
@@ -562,7 +562,7 @@ function renderBookingHead(rows,emptyJournal,incomeRecords){
  if(!emptyJournal&&bookingActions.parentElement!==actions)actions.append(bookingActions);
  const count=countLabel(rows.length,'Buchung','Buchungen');
  const period=bookingMonth?bookingHeaderMonth.format(new Date(bookingMonth+'-01T12:00:00Z')):'Alle';
- summary.querySelector('.booking-scope').textContent=emptyJournal?count:count+' · '+period;
+ summary.querySelector('.booking-scope').textContent=emptyJournal?'Buchungen':count+' · '+period;
  summary.querySelector('.booking-prompt').hidden=!emptyJournal;
  summary.querySelector('.booking-metrics').hidden=emptyJournal;
  if(emptyJournal)return;

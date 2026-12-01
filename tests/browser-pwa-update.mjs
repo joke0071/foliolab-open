@@ -89,8 +89,9 @@ try{
     m.providers.push(createProvider({id:'p',name:'SYNTHETIC worker update'}));
     m.accounts.push(createAccount({id:'a',providerId:'p',name:'SYNTHETIC account',type:'cash'},m));
     m.positions.push(createPosition({id:'cash',providerId:'p',accountId:'a',name:'SYNTHETIC cash',kind:'cash',quantity:0,price:1},m));
-    executeTransaction(m,{id:'synthetic-opening',type:'deposit',date:'2026-10-28',positionId:'cash',quantity:'1234',
+    executeTransaction(m,{id:'synthetic-opening',type:'deposit',date:'2026-10-28',positionId:'cash',quantity:'1200',
      opening:{boundary:'start',marketValueEURExact:null,costBasisEURExact:null}});
+    executeTransaction(m,{id:'synthetic-interest',type:'interest',date:'2026-10-29',positionId:'cash',quantity:'34',unitPrice:1});
     const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();
    });
    await page.reload({waitUntil:'networkidle'});await ready();const before=await record();
@@ -164,8 +165,9 @@ try{
    await context.setOffline(true);await page.reload({waitUntil:'networkidle'});await ready();
    assert.match(await page.locator('#totalValue').innerText(),/1\.234/);
    await page.locator('#mobileNav [data-page=history]').click();
+   await page.locator('#chartPeriods [data-range=all]').click();
    await page.locator('#historyChart .chart-plot').waitFor();
-   assert.match(await page.locator('#historyChart .chart-plot').getAttribute('data-chart-points'),/1234/);
+   assert.match(await page.locator('#historyChart .chart-plot').getAttribute('data-chart-points'),/1[.]234|1234/);
    assert.equal(await page.locator('#snapshotManager').count(),0);
    assert.deepEqual(await record(),before,'offline reload/navigation preserves exact record');
    assert.deepEqual(errors,[]);result.checks.push('updated offline reload and journal-based history remain accessible; exact record preserved; no page errors');

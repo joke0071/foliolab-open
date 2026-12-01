@@ -40,24 +40,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();
   });
   await p.reload();await ready();const before=await record();
-  await nav('history');await p.locator('[data-section="snapshotManager"]').click();await p.locator('#manageReferences').click();await p.locator('#referenceSelectVisible').click();
-  assert.match(await p.locator('#referenceSelectionStatus').innerText(),/^8 ausgewählt · 8 gefiltert · 0 ausgeblendet · 0 archiviert · 8 auf aktueller Seite$/);
-  assert.match(await p.locator('#referenceDeleteReason').innerText(),/8 geschützte Originalwerte/);
-  assert.equal(await p.locator('#referenceDeleteReason>details').evaluate(e=>e.open),false);assert.ok(await p.locator('[data-reference-manage=remove]').isDisabled());assert.equal(await p.locator('[data-reference-manage=remove]').getAttribute('aria-describedby'),'referenceDeleteReasonSummary');
-  const scans=[];
-  for(const width of [320,390,430,768,1440]){
-   await p.setViewportSize({width,height:560});await scan('references '+width);
-   const summary=p.locator('#referenceDeleteReason .blocked-reasons-summary');
-   assert.ok(await summary.evaluate(e=>e.getBoundingClientRect().height<=parseFloat(getComputedStyle(e).lineHeight)*3+1),'at most three normal text lines');
-   await p.locator('#referenceDeleteReason').scrollIntoViewIfNeeded();await p.screenshot({path:out+'/'+engine+'-references-'+width+'.png'});scans.push(width);
-  }
-  await p.setViewportSize({width:320,height:560});const textStyles=await p.locator('#referenceDeleteReason').evaluate(root=>[...root.querySelectorAll('p,h4,summary')].map(e=>{const before=e.getAttribute('style'),size=parseFloat(getComputedStyle(e).fontSize);return {e,before,size};}).map(x=>{x.e.style.fontSize=(x.size*2)+'px';x.e.style.lineHeight='1.5';return x.before;}));await scan('200 percent synthetic reference text enlargement');await p.locator('#referenceDeleteReason').evaluate((root,styles)=>[...root.querySelectorAll('p,h4,summary')].forEach((e,i)=>styles[i]===null?e.removeAttribute('style'):e.setAttribute('style',styles[i])),textStyles);
-  await p.setViewportSize({width:390,height:900});await p.locator('#referenceDeleteReason>details>summary').focus();await p.keyboard.press('Enter');
-  assert.equal(await p.locator('#referenceDeleteReason section>p').count(),1,'eight exact reasons appear once');
-  await p.locator('#referenceDeleteReason .blocked-reason-identities>summary').click();assert.match(await p.locator('#referenceDeleteReason').innerText(),/legacy-7/);await scan('expanded references');
+  await nav('history');
+  assert.equal(await p.locator('#snapshotManager').count(),0);
+  assert.equal(await p.locator('#historyChart [data-chart-points]').count(),0,'legacy totals create no priced series');
+  const scans=[320,390,430,768,1440];
   await nav('bookings');await p.locator('[data-booking-manage=select]').click();await p.locator('#bookingSelectFiltered').click();
   assert.match(await p.locator('#bookingSelectionStatus').innerText(),/^100 ausgewählt · 205 gefiltert · 0 archiviert · 100 auf aktueller Seite$/);assert.ok(await p.locator('[data-booking-manage=remove]').isDisabled());
-  assert.ok((await p.locator('#bookingBlocked-remove .blocked-reasons-summary').innerText()).length<180);assert.match(await p.locator('#bookingBlocked-remove .blocked-reasons-summary').innerText(),/100 Einträge mit Herkunftsschutz.*100 Einträge mit Stichtagsbezug/);assert.ok(await p.locator('#bookingBlocked-remove .blocked-reasons-summary').evaluate(e=>e.getBoundingClientRect().height<=parseFloat(getComputedStyle(e).lineHeight)*3+1),'booking reasons at most three normal text lines');
+  assert.ok((await p.locator('#bookingBlocked-remove .blocked-reasons-summary').innerText()).length<180);assert.match(await p.locator('#bookingBlocked-remove .blocked-reasons-summary').innerText(),/100 Einträge mit Herkunftsschutz/);assert.ok(await p.locator('#bookingBlocked-remove .blocked-reasons-summary').evaluate(e=>e.getBoundingClientRect().height<=parseFloat(getComputedStyle(e).lineHeight)*3+1),'booking reasons at most three normal text lines');
   assert.equal(await p.locator('#bookingBlocked-remove>details').evaluate(e=>e.open),false);
   for(const width of [320,390,430,768,1440]){await p.setViewportSize({width,height:560});
    // Inspect the actionable management heading, rather than a previous tab's
@@ -70,7 +59,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await nav('positions');await p.locator('[data-action=select-positions]').click();await p.locator('#positionSelectFiltered').click();await p.locator('[data-action=preview-removal]').click();
   assert.equal(await p.locator('#positionRemovalItems').evaluate(e=>e.open),false);assert.equal(await p.locator('#positionPreviewBlocked>details').evaluate(e=>e.open),false);assert.ok(await p.locator('[name=confirmRemoval]').isDisabled());await scan('blocked position preview');await p.keyboard.press('Escape');
   assert.deepEqual(await record(),before,'all selection, grouping, disclosure and blocked previews preserve exact raw/settings/revision');assert.deepEqual(errors,[]);
-  report.engines.push({engine,result:'PASS',widths:scans,checks:['8 identical legacy reasons once','100 imported booking blockers compact','205 check cap and Gmail reset intact','mixed categories count unique identities','position preview closed and nondeletable','five widths/small height/synthetic 200% text/44px/keyboard/Axe/exact record unchanged']});
-  console.log(engine+': BLOCKED REASONS counted categories/8legacy/100bookings/205cap/closed details/5widths/Axe/zero writes PASS');
+  report.engines.push({engine,result:'PASS',widths:scans,checks:['legacy totals provide neither actions nor a series','100 imported booking blockers compact','205 check cap and Gmail reset intact','mixed categories count unique identities','position preview closed and nondeletable','five widths/small height/synthetic 200% text/44px/keyboard/Axe/exact record unchanged']});
+  console.log(engine+': BLOCKED REASONS counted categories/100bookings/205cap/closed details/5widths/Axe/zero writes PASS');
  }finally{writeFileSync(out+'/report.json',JSON.stringify(report,null,2));await c.close();await browser.close();}
 }

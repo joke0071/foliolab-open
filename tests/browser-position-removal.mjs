@@ -33,10 +33,11 @@ for(const engine of (process.env.FLH03_08_ENGINES||'chromium').split(',')){
   }finally{baseline.final=await swState().catch(e=>({error:String(e)}));writeFileSync('artifacts/gates/'+engine+'-position-removal-sw-baseline.json',JSON.stringify(baseline,null,2));}
   await page.evaluate(async()=>{
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js');
+   const {executeTransaction}=await import('/src/transactions.js');
    const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'broker',name:'Synthetic broker'}));
    for(const id of ['a','b'])m.accounts.push(createAccount({id,providerId:'broker',name:'Depot '+id,type:'securities'},m));
-   for(let i=0;i<401;i++)m.positions.push(createPosition({id:'p-'+i,providerId:'broker',accountId:i%2?'b':'a',name:(i%2?'Other ':'Wanted ')+i,isin:'IE00B4L5Y983',symbol:'SAME',kind:'etf',quantity:1,price:10},m));
-   m.snapshots.push({id:'retained',date:'2023-01-01',source:'current',total:10,totalEURExact:'10',byPosition:{'p-0':'10'}});
+   for(let i=0;i<401;i++)m.positions.push(createPosition({id:'p-'+i,providerId:'broker',accountId:i%2?'b':'a',name:(i%2?'Other ':'Wanted ')+i,isin:'IE00B4L5Y983',symbol:'SAME',kind:'etf',quantity:i===0?0:1,price:10},m));
+   executeTransaction(m,{id:'retained-opening',type:'deliver_in',positionId:'p-0',date:'2023-01-01',quantity:'1',unitPrice:10});
    const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();
   });
   await page.reload();await ready();
@@ -93,7 +94,7 @@ for(const engine of (process.env.FLH03_08_ENGINES||'chromium').split(',')){
    assert.equal(await page.locator('#saveDialog').evaluate(e=>e.classList.contains('primary')),false,'Destructive consent must never retain primary green styling');
    assert.equal(await page.locator('#saveDialog').evaluate(e=>getComputedStyle(e).transitionDuration),'0s','Destructive styling must be immediate, without a low-contrast color crossfade');
    const geometry=await page.locator('#editDialog').evaluate(d=>{const r=d.getBoundingClientRect();return [...d.querySelectorAll('.dialog-footer button')].map(b=>{const q=b.getBoundingClientRect();return {id:b.id,inside:q.left>=r.left&&q.right<=r.right&&q.top>=r.top&&q.bottom<=r.bottom};});});assert.ok(geometry.every(b=>b.inside),'Every cancel/confirm target must fit the actual dialog at '+width+': '+JSON.stringify(geometry));
-   assert.equal(await page.locator('#positionPreviewBlocked>details').evaluate(e=>e.open),false);await page.locator('#positionPreviewBlocked>details>summary').click();assert.match(await page.locator('#dialogFields').innerText(),/Historische Stichtage/);await page.locator('#cancelDialog').click();
+   assert.equal(await page.locator('#positionPreviewBlocked>details').evaluate(e=>e.open),false);await page.locator('#positionPreviewBlocked>details>summary').click();assert.match(await page.locator('#dialogFields').innerText(),/Journalbuchungen/);await page.locator('#cancelDialog').click();
   }
   await button('preview-removal').click();
   const downloadPromise=page.waitForEvent('download');await page.locator('#removalBackup').click();const dl=await downloadPromise;
@@ -119,7 +120,7 @@ for(const engine of (process.env.FLH03_08_ENGINES||'chromium').split(',')){
   await page.evaluate(()=>{IDBObjectStore.prototype.put=window.finalRemovalPut;});assert.equal(await page.locator('#priceInfo').evaluate(e=>e.classList.contains('hidden')),true,'Refresh cannot start inside destructive commit');
   const after=await record(),m=JSON.parse(after.raw);assert.equal(after.revision,before.revision+1);
   assert.equal(m.positions.length,400);assert.ok(m.positions.some(p=>p.id==='p-0'));assert.ok(!m.positions.some(p=>p.id==='p-1'));
-  assert.deepEqual(m.snapshots,JSON.parse(before.raw).snapshots);assert.deepEqual(m.bookings,JSON.parse(before.raw).bookings);assert.deepEqual(m.accounts,JSON.parse(before.raw).accounts);
+  assert.deepEqual(m.journalEntries,JSON.parse(before.raw).journalEntries);assert.deepEqual(m.bookings,JSON.parse(before.raw).bookings);assert.deepEqual(m.accounts,JSON.parse(before.raw).accounts);
   assert.equal(await page.locator('[data-position-select]').count(),0);assert.equal(await button('select-positions').evaluate(e=>e===document.activeElement),true);
   await page.reload();await ready();assert.deepEqual(await record(),after,'Confirmed delete survives reload');
   await page.locator('#sidebarNav [data-page=dashboard]').click();assert.match(await page.locator('#totalValue').innerText(),/4.000/);await context.setOffline(false);
@@ -143,7 +144,7 @@ for(const engine of (process.env.FLH03_08_ENGINES||'chromium').split(',')){
     try{await rp.waitForFunction(()=>document.getElementById('toast').textContent.includes('Backup wiederhergestellt'));}catch(error){console.error(engine+': restore '+(deleted?'encrypted-post':'plain-pre')+' '+await rp.locator('#toast').innerText());throw error;}
     await rp.reload();await rp.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
     const restored=await rp.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();try{return await s.initialize();}finally{s.close();}});
-    assert.equal(restored.positions.length,count);assert.equal(restored.positions.some(p=>p.id==='p-1'),!deleted);assert.deepEqual(restored.snapshots,m.snapshots);assert.deepEqual(restored.bookings,m.bookings);
+    assert.equal(restored.positions.length,count);assert.equal(restored.positions.some(p=>p.id==='p-1'),!deleted);assert.deepEqual(restored.journalEntries,m.journalEntries);assert.deepEqual(restored.bookings,m.bookings);
    }finally{await rc.close();}
   }
   assert.deepEqual(errors,[]);console.log(engine+': FLH03-08 UI 201/401 full-filter/hidden/all/cancel/focus, 12 full axe scans at six widths/small heights, quota/actual transaction abort rollback, competing-tab CAS, plain pre-delete/encrypted post-delete UI restore and one revision OFFLINE delete/reload PASS');
