@@ -25,6 +25,8 @@ try{
     valuationStatus:'manual',source:'manual',byAccount:null,byPosition:null,
     quoteTimes:[],revisions:[],note:''});
   }
+  m.priceHistories['scale-0']={currency:'EUR',source:'CSV (selbst geprüft)',
+   points:m.snapshots.slice(-30).map(({date})=>({date,total:10}))};
   const started=performance.now();
   persist(m);
   return {positions:m.positions.length,snapshots:m.snapshots.length,
@@ -52,9 +54,12 @@ try{
  await page.locator('#mobileNav [data-page="positions"]').click();
  const overflow=await page.evaluate(()=>({content:document.documentElement.scrollWidth,viewport:innerWidth}));
  assert.ok(overflow.content<=overflow.viewport+1,'Large portfolio causes mobile horizontal overflow');
- const remaining=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
+ const remaining=await page.evaluate(async()=>{
+  const {load}=await import('/src/model.js');return load();
+ });
  assert.equal(remaining.positions.length,1000);
- assert.equal(remaining.snapshots.length,1825);
+ assert.deepEqual(remaining.snapshots,[],'1825 orphaned legacy totals are skipped');
+ assert.equal(remaining.priceHistories['scale-0'].points.length,30,'published dated price evidence survives migration');
  const quota=await page.evaluate(()=>{
   const key='foliolab-open-v1',before=localStorage.getItem(key);
   const temporary=[],chunk='Q'.repeat(1024*1024);

@@ -86,6 +86,7 @@ export async function ui300BrowserContract({p,nav,record,scan,engine,scans}){
   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage(),m=await s.initialize();
   m.positions.push(createPosition({id:'ui300-undated',providerId:'ui300-p',accountId:'ui300-a',kind:'etf',name:'SYNTHETIC undated',quantity:0,price:20},m));
   executeTransaction(m,{type:'deliver_in',positionId:'ui300-undated',date:new Date().toISOString().slice(0,10),quantity:'1',opening:{boundary:'start'}});
+  m.openingPositions.find(row=>row.positionId==='ui300-undated').asOf=m.bookings.map(b=>b.date).sort()[0];
   await s.save(m);s.close();
  });await p.reload();await ready();await nav('dashboard');const partialBefore=await record();
  assert.equal(JSON.parse(partialBefore.raw).snapshots.length,0);

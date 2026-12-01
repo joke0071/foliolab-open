@@ -141,20 +141,21 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
     input('wizardDate',buy?'Kaufdatum':'Datum',state.date,'type="date" required max="'+today()+'"')+'</div>'+
     (buy?'<div class="field-row">'+input('wizardUnitPrice','Kaufpreis je Stück',state.unitPrice,'inputmode="decimal" required')+
       input('wizardFee','Gebühren in EUR (optional)',state.feeEUR,'inputmode="decimal"')+'</div>':'')+
-    (!buy?'<label class="field"><span>Eröffnungsgrenze</span><select id="wizardOpeningBoundary">'+opts(OPENING_BOUNDARIES,state.openingBoundary).replace('<option value="">Bitte wählen</option>','')+'</select></label>':'')+
-    (!buy&&state.openingBoundary==='instant'?input('wizardOpeningTime','Belegter Zeitpunkt mit Zeitzone',state.openingTime,'required placeholder="2026-01-05T13:00+01:00"'):'')+
-    (!buy&&!cash?input('wizardOpeningMarket','Belegter Marktwert bei Eröffnung (EUR, optional)',state.openingMarketValueEUR,'inputmode="decimal"'):'')+
     (buy&&cashChoices.length?'<label class="field"><span>Verrechnungskonto</span><select id="wizardPurchaseCash">'+opts(cashChoices,state.cashPositionId,'Verrechnung offen')+'</select></label>':'')+
     (cash&&fundingChoices.length?'<label class="field"><span>Startguthaben stammt aus</span><select id="wizardSourceCash">'+opts(fundingChoices,state.sourceCashPositionId,'Externe Einzahlung')+'</select></label>':'')+
     (!cash?input('wizardCurrentPrice','Aktueller Kurs (optional)',state.currentPrice,'inputmode="decimal"'):'')+
     (state.currency!=='EUR'?input('wizardFX','EUR je Einheit '+state.currency,state.fxRate,'inputmode="decimal"'+(buy||cash?' required':'')):'')+
     '<p class="small-help">'+(buy?'Kaufpreis und aktueller Marktpreis werden getrennt erfasst.':'Der Anfangsbestand ist keine historische Kaufbuchung. Unbekannte Kaufpreise bleiben unbekannt.')+'</p></section>';
+  const openingEvidence=buy?'':'<section class="wizard-group"><h3>Eröffnungsnachweise</h3>'+
+   '<label class="field"><span>Eröffnungsgrenze</span><select id="wizardOpeningBoundary">'+opts(OPENING_BOUNDARIES,state.openingBoundary).replace('<option value="">Bitte wählen</option>','')+'</select></label>'+
+   (state.openingBoundary==='instant'?input('wizardOpeningTime','Belegter Zeitpunkt mit Zeitzone',state.openingTime,'required placeholder="2026-01-05T13:00+01:00"'):'')+
+   (!cash?input('wizardOpeningMarket','Belegter Marktwert bei Eröffnung (EUR, optional)',state.openingMarketValueEUR,'inputmode="decimal"'):'')+'</section>';
   const linkedPositions=m.positions.map(p=>[p.id,p.name+(p.symbol?' · '+p.symbol:'')]);
   const crypto=state.kind==='crypto';
   const advanced='<section class="wizard-group wizard-extra-group"><details class="advanced-apis wizard-extra" id="wizardAdvanced"'+(state.advancedOpen?' open':'')+'>'+
    '<summary>Weitere Angaben (optional)</summary>'+
    '<p class="small-help">Nur bei Bedarf ausfüllen. Diese Angaben können später bearbeitet werden.</p>'+
-   (state.mode==='opening'&&!cash?input('wizardCostBasis','Einstandswert einer belegten Anschaffungstranche (EUR)',state.costBasisEUR,'inputmode="decimal" placeholder="Unbekannt – leer lassen"'):'')+
+   (state.mode==='opening'&&!cash?input('wizardCostBasis','Bekannter Einstandswert gesamt (EUR)',state.costBasisEUR,'inputmode="decimal" placeholder="Unbekannt – leer lassen"'):'')+
    input('wizardNotes','Notiz',state.notes,'maxlength="300" placeholder="Optional"')+
    '<details class="advanced-apis wizard-extra-nested" id="wizardEconomic"'+(state.economicOpen?' open':'')+'>'+
     '<summary>Wirtschaftliche Zuordnung / DeFi</summary>'+
@@ -174,7 +175,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
      '<div id="wizardWalletDecimalsWrap">'+input('wizardWalletDecimals','Token-Dezimalstellen',state.walletDecimals,'type="number" min="0" max="30" step="1"')+'</div>'+
      '<div id="wizardWalletChainIdWrap">'+input('wizardWalletChainId','EVM Chain-ID',state.walletChainId,'type="number" min="1" step="1"')+'</div>'+
      '<div id="wizardWalletHdWrap"><label class="field"><span>Bitcoin-HD-Adresstyp</span><select id="wizardWalletHdType">'+opts([['auto','Automatisch erkennen'],['p2wpkh','Native SegWit (bc1q)'],['p2sh-p2wpkh','Nested SegWit (3)'],['p2pkh','Legacy (1)']],state.walletHdType).replace('<option value="">Bitte wählen</option>','')+'</select></label></div>'+
-    '</div></details>':'')+'</details></section>';
+    '</div></details>':'')+openingEvidence+'</details></section>';
   const search=!cash?'<label class="field"><span>Anlage suchen (optional)</span><input type="search" id="wizardQuery" value="'+e(state.query)+'" autocomplete="off" placeholder="Name, ISIN oder Ticker"></label>'+
     '<div id="wizardMatches" role="region" aria-label="Suchergebnisse">'+resultsMarkup()+'</div>':'';
   const fields=storage+'<section class="wizard-group"><h3>'+(cash?'Guthaben':'Anlage auswählen')+'</h3>'+

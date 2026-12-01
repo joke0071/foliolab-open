@@ -78,7 +78,8 @@ try{
  await page.locator('[data-section="performanceDetails"]').click();
  assert.equal(await perf.evaluate(el=>el.open),true);
  assert.match(await page.locator('#performanceInfo').innerText(),/IZF/);
- assert.equal(await page.locator('#startPerformance').isVisible(),true);
+ assert.equal(await page.locator('#startPerformance').count(),0,'returns never offer a manual portfolio total');
+ assert.match(await page.locator('#performanceInfo').innerText(),/Start- oder Endbewertung fehlt/);
  await page.locator('#mobileNav [data-page="more"]').click();await page.locator('[data-section="moreSources"]').click();
  await page.locator('#blockchainSettings').evaluate(el=>el.open=true);
  assert.doesNotMatch(await page.locator('#blockchainSettings').innerText(),/Entwicklungszugang gelten enge Limits\. Binplorer/);
