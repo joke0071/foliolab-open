@@ -229,6 +229,7 @@ jobs:
           node tests/browser-asset-wizard.mjs
           node tests/browser-ui07-audit.mjs
           node tests/browser-quality-review.mjs
+          node tests/browser-portfolio-analysis.mjs
           node tests/browser-annual-overview.mjs
           node tests/browser-transfer-matching.mjs
           node tests/browser-transfer-states.mjs

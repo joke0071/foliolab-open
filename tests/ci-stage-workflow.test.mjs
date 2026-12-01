@@ -67,6 +67,7 @@ function originalContractWithOnlyPinnedCaches(source) {
  }
  let reduced=normalizeUbuntuMirrorSetup(source);
  const additions=[
+  '          node tests/browser-portfolio-analysis.mjs\n',
   '          node tests/browser-restore-deposits.mjs\n',
   '            RESTORE_ENGINES=firefox,webkit node tests/browser-restore-deposits.mjs\n',
   '          RESTORE_TEST_ORIGIN="$ACCEPTANCE_BASE" node tests/browser-restore-deposits.mjs 2>&1 | tee artifacts/gates/production-restore-deposits-chromium.log\n',
@@ -165,6 +166,11 @@ function validateReleaseGate(workflow) {
 }
 
 test('stage workflow preserves the full regression, Cloudflare and release browser bodies', () => validate(source));
+test('Portfolioanalyse läuft im regulären Browser-Gate zusätzlich zu den versiegelten Prüfungen',()=>{
+ const command='          node tests/browser-portfolio-analysis.mjs\n';
+ assert.ok(jobBody(source,'test').includes(command));
+ assert.throws(()=>validate(source.replace(command,'')),/mandatory exactly once/);
+});
 function validateLiveFlatexImports(suite) {
  const orderedImports = suite.match(/for\(const check of \[([\s\S]*?)\]\)\{[^\n]*await import\(check\)[^\n]*BROWSER_GATE_PASS/);
  assert.ok(orderedImports, 'Live UI suite must await and log its ordered browser modules');
