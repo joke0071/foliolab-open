@@ -33,4 +33,6 @@ test('Overview leaves the change open when the last journal day has no complete 
  const view=wealthChangePresentation({basis:'reconstructed'},samples,money,dates,{period:true,coverageDays});
  assert.equal(view.value,'–');
  assert.match(view.note,/unvollständig bewerteten Bewertungstag/);
+ const beforeStart=[{date:'2025-12-31',totalEURExact:null},...samples];
+ assert.equal(wealthChangePresentation({basis:'reconstructed'},samples,money,dates,{period:true,coverageDays:beforeStart}).delta,'0');
 });
