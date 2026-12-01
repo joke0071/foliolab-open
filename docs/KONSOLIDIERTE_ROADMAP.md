@@ -6,6 +6,23 @@
 
 [Technischer Zielvertrag für CSV-Import und Buchungsverwaltung](https://github.com/joke0071/foliolab-open/blob/feature/flh05-import-foundation/docs/CSV_IMPORT_UND_BUCHUNGEN.md) · [AP01-Startprompt](https://github.com/joke0071/foliolab-open/blob/feature/flh05-import-foundation/docs/FORTSETZUNGSPROMPT.md) · [Historische v179/v180-Roadmap](https://github.com/joke0071/foliolab-open/blob/cd3151ed33acf12e393ab395c0d049cec8daf3d1/docs/KONSOLIDIERTE_ROADMAP.md) · [Planungszweig](https://github.com/joke0071/foliolab-open/blob/feature/flh05-import-foundation/docs/KONSOLIDIERTE_ROADMAP.md)
 
+## Entwicklungseffizienz
+
+### Ab sofort · Zusammengehörige Änderungen gebündelt prüfen
+
+Bei AP07 liefen für [PR #500](https://github.com/joke0071/foliolab-open/actions/workflows/import.yml?query=branch%3Afeature%2Fap07-journal-history) 17 Hauptworkflows. Davon wurden 12 abgebrochen, drei schlugen fehl und zwei waren erfolgreich. Die abgebrochenen Läufe summierten sich auf 110 Minuten zwischen Start und Ende. Der [Pflichtlauf für den Header-Nachtrag #501](https://github.com/joke0071/foliolab-open/actions/runs/46620844477) war nach 19 Minuten grün.
+
+1. Zusammengehörige UI-Änderungen in einem Branch und PR bearbeiten. [PR #502](https://github.com/joke0071/foliolab-open/pull/502) bündelt bereits den Übersichtsheader mit den beiden Leerkarten. Für vergleichbare Änderungen vor dem Push die betroffenen Ansichten lokal prüfen, insbesondere bei 320 CSS-px, mit großer Schrift sowie mit leerem und befülltem Depot. Bei der Übersicht auch einen belegten Bestand mit Wert 0,00 € prüfen.
+2. Den lokal geprüften Stand gesammelt pushen und den Pflichtlauf auf diesem Stand abschließen lassen. Bei einem Fehler den betroffenen Test gezielt nachstellen, die Korrektur lokal prüfen und zusammen pushen. Für den Merge zählt der grüne Pflichtlauf auf dem finalen Integrationsstand.
+
+### Offen · Browserprüfungen der Release-Abnahme parallel ausführen
+
+Die Main-Läufe für [SW443](https://github.com/joke0071/foliolab-open/actions/runs/46613661218) und [SW444](https://github.com/joke0071/foliolab-open/actions/runs/46628157270) dauerten jeweils rund 62 Minuten. In der Paketabnahme folgten auf 12–13 Minuten Chromium rund 30 Minuten Firefox/WebKit. Daraus ergibt sich ein geschätztes Potenzial von rund 12 Minuten pro Release.
+
+- **Umsetzung.** Nach dem bestehenden Cloudflare-Check zwei unabhängige Jobs auf demselben Release-Commit starten. Ein Job führt die Chromium-Prüfungen aus, der andere die Firefox- und WebKit-Prüfungen. Beide verwenden das vorhandene Paketverfahren, die bisherigen Browserversionen und sämtliche zugehörigen Prüffälle.
+- **Abnahme.** Die gemeinsame Release-Freigabe setzt den Erfolg beider Jobs voraus. Bei Fehlern bleiben die Protokolle beider Jobs verfügbar. Paketnachweise und Screenshots lassen sich weiterhin dem geprüften Commit zuordnen. Die vorhandenen Workflow-Vertragstests an die Aufteilung anpassen.
+- **Wirkung messen.** Beim nächsten regulären Release nach der Umsetzung die tatsächliche Gesamtlaufzeit und die Dauer der Paketabnahme mit SW443/SW444 vergleichen. Die gemessene Zeitdifferenz beim Release-Nachweis festhalten.
+
 ## Ausgangsbasis und Reihenfolge
 
 Abgleich am 30.11.2026 gegen [den vorgegebenen Planstand](https://github.com/joke0071/foliolab-open/blob/f2be30f05377044129dc2a75169d4f96b919fd5a/docs/KONSOLIDIERTE_ROADMAP.md), die anschließenden [Planfortschreibungen](https://github.com/joke0071/foliolab-open/commit/31a72f60e22b063ef1f57e7745197a8d0480bac7) und den ausgecheckten [Produktbaum](https://github.com/joke0071/foliolab-open/tree/1c65016584e82892b383353158c4701fc8d1c268). AP01–AP06 sind integriert. Der [AP05-Main-Release](https://github.com/joke0071/foliolab-open/actions/runs/46504689001) belegt SW440. Auf diesem Main-Stand enthält die Roadmap einen Verweis auf den Planungszweig. Die Auditwerte in dieser Tabelle sind eine datierte Bestandsaufnahme.
