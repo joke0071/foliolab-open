@@ -88,7 +88,7 @@ export function buildAssetWizardDraft(source,input){
    executeTransaction(draft,{type:'transfer',date,positionId:input.sourceCashPositionId,targetPositionId:position.id,quantity:qty,unitPrice:1,fxRate:rate});
   }else{
    executeTransaction(draft,{type:kind==='cash'?'deposit':'deliver_in',date,positionId:position.id,quantity:qty,fxRate:rate,
-    opening:{boundary:input.openingBoundary||'start',marketValueEUR:kind==='cash'?null:input.openingMarketValueEUR,costBasisEUR:kind==='cash'?null:rawBasis}});
+    opening:{boundary:input.openingBoundary||'start',time:input.openingTime,marketValueEUR:kind==='cash'?null:input.openingMarketValueEUR,costBasisEUR:kind==='cash'?null:rawBasis}});
   }
  }else if(!wallet?.enabled){
   draft.openingPositions.push({positionId:position.id,quantityExact:'0',costBasisExact:null,realizedPnLExact:null,source:'observed-opening',asOf:date});

@@ -103,9 +103,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     assert.equal(css.border,'1px');
     assert.match(css.background,/^linear-gradient/);
     assert.deepEqual(css.stations,Array(3).fill(['0px','rgba(0, 0, 0, 0)']));
-   }else{
-    assert.ok((await header.boundingBox()).height<=46,'empty header contains just the heading');
    }
+   assert.equal(await header.locator('#systemDescription').innerText(),'Konten, Backups, Quellen und Datenschutz');
    if(process.env.UI_MORE_SCREENSHOTS){
     await page.locator('#mobileHeader').screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${engine}-${filled?'filled':'empty'}-${width}.png`});
    }
@@ -194,7 +193,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.locator('#wizardKind').selectOption('cash');
   await page.locator('#wizardProviderName').fill('Synthetische Bank');
   await page.locator('#wizardAccountName').fill('Synthetisches Tagesgeld');
-  await page.locator('#wizardQuantity').fill('100');
+  await page.locator('#wizardQuantity').fill('0');
   await page.locator('#wizardNext').click();
   await page.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Konto hinzugefügt');
   await page.locator('#wizardPortfolio').click();

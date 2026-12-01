@@ -92,6 +92,29 @@ test('Opening cutoff covers the full CSV purchase, including cash and fees',()=>
  }
 });
 
+test('A dated intraday opening admits only sources with a comparable timestamp',()=>{
+ const first=opening(blankModel(),{openingBoundary:'instant',openingTime:'2026-01-05T13:00+01:00'});
+ const {draft,positionId}=cash(first.draft,first.providerId,{openingBoundary:'instant',openingTime:'2026-01-05T12:00Z',quantity:'100'});
+ const positions=[first.positionId,positionId];
+ assert.equal(openingOverlap(draft,start,positions,{time:'2026-01-05T12:01Z'}),'new');
+ assert.equal(openingOverlap(draft,start,positions,{time:'2026-01-05T11:59Z'}),'opening-included');
+ assert.equal(openingOverlap(draft,start,positions,{time:'2026-01-05T12:00Z'}),'overlap-open');
+ assert.equal(openingOverlap(draft,start,positions,{time:'2026-01-05T12:01'}),'overlap-open');
+});
+
+test('A verified closing opening adds capital to a running portfolio with unchanged return',()=>{
+ const first=cash(blankModel(),'__new__',{quantity:'80'});
+ const {draft,positionId}=opening(first.draft,{providerId:first.providerId,quantity:'0'});
+ executeTransaction(draft,{type:'deliver_in',positionId,date:next,quantity:'10',
+  opening:{boundary:'end',marketValueEUR:'120',costBasisEUR:'100'}});
+ draft.priceHistories[positionId]={currency:'EUR',source:'CSV (selbst geprüft)',points:[{date:start,total:12},{date:next,total:12}]};
+ const {days}=projectHistoricalPortfolio(draft);
+ assert.deepEqual(days.map(day=>day.totalEURExact),['80','200']);
+ assert.deepEqual(capitalReferenceSeries(draft,days).map(day=>day.total),[80,200]);
+ assert.equal(portfolioXirr(draft,start,next),0);
+ assert.equal(portfolioTwr(draft,start,next),0);
+});
+
 test('Altportfolio and native CSV migrate deterministically, retaining an undated opening and rejecting corrupt postings',()=>{
  const {draft,positionId}=opening();
  const raw=JSON.parse(backup(draft));

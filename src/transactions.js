@@ -25,25 +25,39 @@ export function validCalendarDate(value){
 export const OPENING_BOUNDARIES=[
  ['start','Tagesanfang vor allen Buchungen'],
  ['end','Belegter Schlussbestand'],
+ ['instant','Belegter Zeitpunkt'],
  ['unknown','Reihenfolge am selben Tag offen']
 ];
-export function openingTerms({boundary='start',marketValueEUR=null,costBasisEUR=null}={}){
+export function evidenceTimestamp(value){
+ if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(value)||
+  !validCalendarDate(value.slice(0,10))||!Number.isFinite(Date.parse(value)))return null;
+ return new Date(value).toISOString();
+}
+export function openingTerms({boundary='start',marketValueEUR=null,costBasisEUR=null,time=null}={}){
  const numeric=value=>value==null||String(value).trim()===''?null:exact(amount(value));
  if(!OPENING_BOUNDARIES.some(([key])=>key===boundary))throw Error('Eröffnungsgrenze ist ungültig.');
- return {boundary,marketValueEURExact:numeric(marketValueEUR),costBasisEURExact:numeric(costBasisEUR)};
+ const timestamp=evidenceTimestamp(time);
+ if(boundary==='instant'&&!timestamp)throw Error('Bitte einen belegten Zeitpunkt mit Zeitzone eingeben.');
+ return {boundary,marketValueEURExact:numeric(marketValueEUR),costBasisEURExact:numeric(costBasisEUR),
+  ...(boundary==='instant'?{time:timestamp}:{})};
 }
 /**
  * Determine whether a complete source movement is covered by the evidenced
  * opening. A known closing balance must cover every affected position.
  */
-export function openingOverlap(model,date,positionIds,{complete=true,openings=null}={}){
+export function openingOverlap(model,date,positionIds,{complete=true,openings=null,time=null}={}){
  const byPosition=openings??new Map(model.bookings.filter(booking=>booking.opening).map(booking=>[booking.positionId,booking]));
  const positions=[...new Set(positionIds)];
  const states=positions.map(id=>{
   const opening=byPosition.get(id);
   if(!opening||date>opening.date)return 'new';
   if(date<opening.date)return 'open';
-  return opening.opening.boundary==='start'?'new':opening.opening.boundary==='end'?'included':'open';
+  const terms=opening.opening;
+  if(terms.boundary==='start')return 'new';
+  if(terms.boundary==='end')return 'included';
+  const instant=evidenceTimestamp(time);
+  if(terms.boundary!=='instant'||!instant||instant===terms.time)return 'open';
+  return instant<terms.time?'included':'new';
  });
  if(states.every(state=>state==='new'))return 'new';
  if(complete&&states.every(state=>state==='included'))return 'opening-included';
@@ -180,7 +194,8 @@ export function validateJournalEntry(entry){
  if(sum!==zero)throw Error('Buchungssätze sind nicht ausgeglichen.');
  if(entry.opening!==undefined){
   const o=entry.opening,first=entry.postings[0],cash=entry.type==='deposit';
-  if(!o||Object.keys(o).length!==3||!OPENING_BOUNDARIES.some(([key])=>key===o.boundary)||
+  if(!o||Object.keys(o).length!==(o.boundary==='instant'?4:3)||!OPENING_BOUNDARIES.some(([key])=>key===o.boundary)||
+   (o.boundary==='instant'&&(evidenceTimestamp(o.time)!==o.time||!o.time||Math.abs(Date.parse(o.time)-Date.parse(entry.date))>2*86400000))||
    !['deposit','deliver_in'].includes(entry.type)||entry.cashPositionId!==null||entry.source!=='manual'||
    ![o.marketValueEURExact,o.costBasisEURExact].every(value=>value===null||typeof value==='string'&&value===exact(amount(value)))||
    !first.positionId||!first.accountId||first.quantityDeltaExact==null||units(first.quantityDeltaExact)<=0n||

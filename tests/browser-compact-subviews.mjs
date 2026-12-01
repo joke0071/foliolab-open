@@ -23,7 +23,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.goto(base);await ready();
   await navigate('more');assert.ok(await p.locator('#accountSetupIntro').isVisible());
   await p.evaluate(async()=>{
-   const {blankModel,createProvider,createAccount,createPosition,snapshot}=await import('/src/model.js');
+   const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js');
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
    const m=blankModel();m.settings.autoRefresh=false;
    m.providers.push(createProvider({id:'synthetic',name:'Synthetischer Anbieter',type:'broker'}));
@@ -32,9 +32,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    m.positions.push(createPosition({id:'eur',kind:'cash',name:'Testguthaben',providerId:'synthetic',accountId:'cash',quantity:1000,price:1},m));
    m.positions.push(createPosition({id:'missing',kind:'etf',name:'Unbewerteter ETF',providerId:'synthetic',accountId:'depot',quantity:1,price:0},m));
    m.positions.push(createPosition({id:'priced',kind:'etf',symbol:'SYN',name:'ETF mit Kursbeleg',providerId:'synthetic',accountId:'depot',quantity:1,price:42,quoteAsOf:'2026-11-27',quoteQuality:'configured-listing',quoteSource:'Synthetische Quelle'},m));
-   snapshot(m,'2025-01-01','Erster Stichtag',{manualTotalEUR:'900'});
-   snapshot(m,'2025-06-01','',{manualTotalEUR:'970'});
-   snapshot(m,'2025-12-01','',{manualTotalEUR:'1042'});
+   const {captureOpenings}=await import('/src/transactions.js');
+   captureOpenings(m);
+   for(const opening of m.openingPositions)opening.asOf='2025-01-01';
+   for(const [id,prices] of [['missing',[10,10,10]],['priced',[40,41,42]]]){
+    m.priceHistories[id]={currency:'EUR',source:'CSV (selbst geprüft)',
+     points:prices.map((total,index)=>({date:'2025-01-0'+(index+1),total}))};
+   }
    const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();
   });
   await p.reload();await ready();const before=await record();
@@ -105,8 +109,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(await p.locator('#positionListHead h3').count(),0);
    await fits('Positionen');
    await navigate('history');await section('historyDiagram');
-   assert.deepEqual(await tabs(),['Verlauf','Rendite','Stichtage','Simulation']);
-   assert.equal(await p.locator('#historyChart .series-observation-link').count(),1);
+   assert.deepEqual(await tabs(),['Verlauf','Rendite','Simulation']);
+   assert.equal(await p.locator('#historyChart .series-observation-link').count(),0);
    assert.equal(await p.locator('#historyChart + .history-capital-comparison input').count(),1);
    assert.equal(await p.locator('#performanceDetails #compareCapital').count(),0);
    const heights=await p.locator('#chartPeriods > button:visible,#chartPeriods > .period-more > summary:visible').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().height));
@@ -117,22 +121,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(await p.locator('#historyCoverage').evaluate(el=>el.open),false);
    const max=await p.locator('#chartPeriods button[data-range=all]').evaluate(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el,'::before').top]);
    assert.deepEqual(max,['rgba(0, 0, 0, 0)','8px']);
-   const setup=p.locator('#capitalCompareHelp');
-   assert.ok(await setup.isHidden());
-   await p.locator('#historyCoverage>summary').click();
-   assert.ok(await setup.isVisible());await setup.click();assert.equal(new URL(p.url()).hash,'#performanceDetails');
    await section('historyDiagram');
    await fits('Verlauf');
    await section('performanceDetails');
    assert.match(await p.locator('#performanceInfo').innerText(),/IZF[\s\S]*TTWROR/);
-   assert.ok(await p.locator('#startPerformance').isVisible());
+   assert.equal(await p.locator('#startPerformance,#snapshotManager').count(),0);
    await fits('Rendite');
-   await section('snapshotManager');
-   const row=p.locator('#snapshotList .reference-row').first();
-   assert.equal(await row.locator('.reference-value-line > *').count(),2);
-   assert.equal(await row.locator('.reference-status').innerText(),'Beobachtet');
-   assert.doesNotMatch(await p.locator('#snapshotList').innerText(),/Portfolio-Stand|Datum und Betrag geschützt/);
-   await fits('Stichtage');
    await section('portfolioProjection');
    await p.waitForFunction(()=>document.querySelector('.projection-source').textContent.includes('Bekannte Teilwerte'));
    await p.locator('.projection-use-current').click();
@@ -145,8 +139,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await p.locator('.projection-results-grid').waitFor();
    assert.ok(await p.locator('.projection-results-grid').evaluate(el=>el.getBoundingClientRect().top<innerHeight));
    await fits('Simulation');
-   await navigate('bookings');await section('bookingPanel');
-   assert.deepEqual(await tabs(),['Buchungen','Erträge','Transfers']);
+   await navigate('bookings');
+   assert.deepEqual(await tabs(),[]);
    assert.equal(await p.locator('#mobileContext .trade-summary,#mobileContext .booking-headline,#mobileContext .booking-activity').count(),0);
    assert.ok(await p.locator('.booking-header-actions').isHidden());
    const startCard=p.locator('#bookingList>.booking-start-card');
@@ -154,19 +148,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(await startCard.locator('button:visible').evaluateAll(buttons=>buttons.map(button=>button.id)),['addBooking','openCSVImport']);
    assert.equal(await startCard.locator('a').count(),0);assert.match(await startCard.innerText(),/optionale Gebühren und Steuern/);
    await fits('Leere Buchungen');
-   await section('internalTransfers');assert.ok(await p.locator('#bookingTransferAction').isDisabled());await fits('Transfers');
-   await section('bookingIncomeDetails');
-   assert.equal(await p.locator('#bookingIncomeDetails').evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
-   assert.equal(await p.locator('#bookingIncome').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
-   assert.ok(await startCard.isHidden());
-   assert.equal(await p.locator('[data-action="reset-income-filters"]').count(),0);
-   const filters=await p.locator('.income-filters select').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));
-   assert.ok(Math.abs(filters[0].top-filters[1].top)<1&&Math.abs(filters[0].width-filters[1].width)<1);
-   await p.locator('#incomeAccount').selectOption('cash');
-   await p.locator('[data-action="reset-income-filters"]').click();
-   assert.equal(await p.locator('[data-action="reset-income-filters"]').count(),0);
-   assert.match(await p.locator('.income-totals').innerText(),/0,00\s+€/);
-   await fits('Erträge');
    await navigate('more');await section('moreAccounts');
    assert.deepEqual(await tabs(),['Konten','Daten','Quellen','Datenschutz']);
    assert.equal(await p.locator('#sectionNav a > svg[aria-hidden=true]').count(),4);

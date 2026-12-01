@@ -1267,6 +1267,7 @@ function openDirectBookingEdit(id){
   !p.representedByPositionId&&(!booking.importSource||p.accountId===booking.accountId));
  const openingFields=booking.opening?
   select('Eröffnungsgrenze','boundary',OPENING_BOUNDARIES,booking.opening.boundary)+
+  field('Belegter Zeitpunkt mit Zeitzone','time',booking.opening.time??'','text','placeholder="2026-01-05T13:00+01:00"')+
   (booking.type==='deliver_in'?
    field('Belegter Marktwert bei Eröffnung (EUR)','marketValueEUR',booking.opening.marketValueEURExact??'','text','inputmode="decimal"')+
    field('Bekannter Einstandswert (EUR)','costBasisEUR',booking.opening.costBasisEURExact??'','text','inputmode="decimal"'):

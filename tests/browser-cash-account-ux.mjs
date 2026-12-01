@@ -30,7 +30,9 @@ for(const engine of (process.env.CASH_UX_ENGINES||'chromium').split(',')){
   let model=await state(),account=model.accounts[0],holding=model.positions[0];
   assert.equal(account.name,'SYNTHETIC Tagesgeld');assert.equal(holding.name,account.name);assert.notEqual(account.id,holding.id);
   assert.equal(holding.quantityExact,'1234.000000000000000001');assert.equal(holding.currency,'EUR');assert.equal(holding.priceExact,'1');
-  assert.deepEqual(model.bookings,[]);assert.deepEqual(model.journalEntries,[]);assert.deepEqual(model.externalCashFlows,[]);
+  assert.equal(model.bookings.length,1);assert.equal(model.bookings[0].type,'deposit');
+  assert.equal(model.bookings[0].unitPrice,1);assert.equal(model.bookings[0].positionId,holding.id);
+  assert.equal(model.journalEntries.length,1);assert.equal(model.externalCashFlows[0].amountExactEUR,holding.quantityExact);
   await p.locator('#wizardPortfolio').click();await nav('dashboard');
   const provider=()=>p.locator('[data-provider-id="'+account.providerId+'"]');await provider().locator(':scope > summary').click();
   const card=()=>p.locator('.simple-cash-account[data-position-id="'+holding.id+'"]');

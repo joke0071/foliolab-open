@@ -34,6 +34,18 @@ test('closed or unresponsive page cannot replace the original gate result with a
 });
 const liveSource=readFileSync(new URL('./browser-live-acceptance.mjs',import.meta.url),'utf8');
 function assertHistoricalLiveContract(source){
+ // AP07 replaces the removed reference destination with the retained return
+ // tab and verifies that a legacy aggregate does not supply a history source.
+ const journalHistoryDeltas=[
+  ["assert.doesNotMatch(await historySource.innerText(),/erfasste Stichtage/);","assert.equal(await historySource.innerText(),'2 erfasste Stichtage');"],
+  ["const historicalReference=p.locator('[data-section=\"performanceDetails\"]');", "const historicalReference=p.locator('[data-section=\"snapshotManager\"]');"],
+  ["document.getElementById('performanceDetails').open&&document.activeElement===node","document.getElementById('snapshotManager').open&&document.activeElement===node"],
+ ];
+ for(const [current,previous] of journalHistoryDeltas){
+  assert.equal(source.split(current).length,2,'Exact AP07 history assertion required once');
+  source=source.replace(current,previous);
+ }
+
  // Normalize only the new navigation gestures before applying the original release fingerprints.
  const tabChanges=[
   [
@@ -129,9 +141,10 @@ test('pre-existing live assertions and deadlines remain byte-identical after sea
 test('asset observation contract rejects missing or duplicated diagnostics and unrelated assertion changes',()=>{
  for(const changed of [
   liveSource.replace("await projection.locator('[name=\"start\"]').fill('1000');","await projection.locator('[name=\"start\"]').fill('0');"),
-  liveSource.replace("document.getElementById('snapshotManager').open&&document.activeElement===node","document.activeElement===node"),
+  liveSource.replace("document.getElementById('performanceDetails').open&&document.activeElement===node","document.activeElement===node"),
   liveSource.replace(" await returnFromSection(p);",""),
-  liveSource.replace('[data-section="snapshotManager"]','[data-section="performanceDetails"]'),
+  liveSource.replace('[data-section="performanceDetails"]','[data-section="snapshotManager"]'),
+  liveSource.replace("assert.doesNotMatch(await historySource.innerText(),/erfasste Stichtage/);",''),
   liveSource.replace('data-position-range="365"','data-position-range="30"'),
   liveSource.replace("'70,00','79,00','88,00','97,00'","'70,00','79,00','90,00','97,00'"),
   liveSource.replace("await verifyHistoryEstimate(p,{scan:()=>scan(p,'#chartPeriods','controlled offline estimated chart overlay')});",''),

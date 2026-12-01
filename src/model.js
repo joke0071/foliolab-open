@@ -294,7 +294,7 @@ export function safeImport(raw,{migrate=false,report=null}={}){
    const journal=journalById.get(booking.journalEntryId);
    if(booking.opening===undefined&&journal?.opening===undefined)continue;
    const o=journal?.opening,posting=journal?.postings[0],position=positionById.get(booking.positionId),flow=openingFlows.get(booking.id);
-   if(!o||!booking.opening||Object.keys(booking.opening).length!==3||Object.keys(o).some(key=>o[key]!==booking.opening[key])||
+   if(!o||!booking.opening||Object.keys(booking.opening).length!==Object.keys(o).length||Object.keys(o).some(key=>o[key]!==booking.opening[key])||
     !position||position.wallet?.enabled||(booking.type==='deposit')!==(position.kind==='cash')||booking.external!==true||
     booking.accountId!==position.accountId||posting.positionId!==position.id||posting.accountId!==position.accountId||
     posting.quantityDeltaExact!==booking.quantityExact||booking.feeEUR!==0||booking.taxEUR!==0||booking.cashPositionId!==null||

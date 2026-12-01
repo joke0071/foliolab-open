@@ -270,14 +270,14 @@ function replayOpeningChange(candidate,booking,journal,action,changes){
   candidate.externalCashFlows=candidate.externalCashFlows.filter(flow=>flow.id!==booking.id);
   if(candidate.bookingPresentation)setArchivePresentation(candidate,{bookingIds:candidate.bookingPresentation.archivedIds.filter(id=>id!==booking.id)});
  }else{
-  if(Object.keys(changes).some(key=>!['quantity','date','notes','boundary','marketValueEUR','costBasisEUR','fxRate'].includes(key)))
+  if(Object.keys(changes).some(key=>!['quantity','date','notes','boundary','marketValueEUR','costBasisEUR','fxRate','time'].includes(key)))
    throw Error('Dieses Feld gehört nicht zur Eröffnung.');
   const quantity=units(changes.quantity??booking.quantityExact),notes=String(changes.notes??booking.notes).trim();
   if(quantity<=0n||notes.length>180)throw Error('Menge oder Notiz ist ungültig.');
   const cash=booking.type==='deposit',fx=cash?units(changes.fxRate??booking.fxRate):null;
   if(cash&&(fx<=0n||fx>units(1000)))throw Error('Bitte einen gültigen EUR-Wechselkurs angeben.');
   const previous=journal.opening;
-  const opening=openingTerms({boundary:changes.boundary??previous.boundary,
+  const opening=openingTerms({boundary:changes.boundary??previous.boundary,time:changes.time??previous.time,
    marketValueEUR:cash?exact(mul(quantity,fx)):changes.marketValueEUR===undefined?previous.marketValueEURExact:changes.marketValueEUR,
    costBasisEUR:cash?null:changes.costBasisEUR===undefined?previous.costBasisEURExact:changes.costBasisEUR});
   const [posting,clearing]=journal.postings;
@@ -535,6 +535,7 @@ function economicBookingChange(booking,values){
   ['positionId','cashPositionId'].some(key=>values[key]!==undefined&&values[key]!==booking[key])||
   (booking.opening&&(
    (values.boundary??booking.opening.boundary)!==booking.opening.boundary||
+   values.time!==undefined&&(values.time||null)!==(booking.opening.time??null)||
    [['marketValueEUR','marketValueEURExact'],['costBasisEUR','costBasisEURExact']].some(([key,field])=>
     values[key]!==undefined&&(costUnits(values[key])!==costUnits(booking.opening[field])))||
    values.fxRate!==undefined&&units(values.fxRate)!==units(booking.fxRate)
@@ -544,7 +545,7 @@ function economicBookingChange(booking,values){
 export function bookingEditRequest(booking,values){
  const economic=economicBookingChange(booking,values),changes={notes:values.notes};
  if(economic){
-  for(const key of ['quantity','date','feeEUR','taxEUR','positionId','cashPositionId','type','unitPrice','boundary','marketValueEUR','costBasisEUR','fxRate'])if(values[key]!==undefined)changes[key]=values[key];
+  for(const key of ['quantity','date','feeEUR','taxEUR','positionId','cashPositionId','type','unitPrice','boundary','marketValueEUR','costBasisEUR','fxRate','time'])if(values[key]!==undefined)changes[key]=values[key];
  }
  return {ids:[booking.id],action:economic?'edit':'notes',reason:values.reason,changes};
 }

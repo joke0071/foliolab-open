@@ -20,7 +20,7 @@ const defaultAcc=kind=>kind==='crypto'?['Kryptowallet','wallet']:kind==='cash'?[
 const defaultProviderType=kind=>kind==='crypto'?'wallet':kind==='cash'?'bank':'broker';
 const fresh=()=>({step:1,kind:'etf',query:'',name:'',symbol:'',isin:'',coinId:'',currency:'EUR',exchange:'',mic:'',eodhdSymbol:'',fmpSymbol:'',
  providerId:'',accountId:'',providerName:'',providerType:'broker',accountName:'Wertpapierdepot',accountType:'securities',accountCurrency:'EUR',
- mode:'opening',quantity:'',date:today(),openingBoundary:'start',openingMarketValueEUR:'',cashPositionId:'',sourceCashPositionId:'',currentPrice:'',unitPrice:'',feeEUR:'',fxRate:'',advancedOpen:false,economicOpen:false,walletOpen:false,notes:'',costBasisEUR:'',economicRole:'standard',valuationMode:'included',representedByPositionId:'',walletEnabled:false,walletChain:'btc',walletAddress:'',walletContract:'',walletDecimals:'18',walletChainId:'1',walletHdType:'auto',results:[],status:'',busy:false,saved:false});
+ mode:'opening',quantity:'',date:today(),openingBoundary:'start',openingTime:'',openingMarketValueEUR:'',cashPositionId:'',sourceCashPositionId:'',currentPrice:'',unitPrice:'',feeEUR:'',fxRate:'',advancedOpen:false,economicOpen:false,walletOpen:false,notes:'',costBasisEUR:'',economicRole:'standard',valuationMode:'included',representedByPositionId:'',walletEnabled:false,walletChain:'btc',walletAddress:'',walletContract:'',walletDecimals:'18',walletChainId:'1',walletHdType:'auto',results:[],status:'',busy:false,saved:false});
 /**
  * Native modal wizard. Provider/account drafts remain transient until final,
  * atomic model validation and one onCommit call.
@@ -142,6 +142,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
     (buy?'<div class="field-row">'+input('wizardUnitPrice','Kaufpreis je Stück',state.unitPrice,'inputmode="decimal" required')+
       input('wizardFee','Gebühren in EUR (optional)',state.feeEUR,'inputmode="decimal"')+'</div>':'')+
     (!buy?'<label class="field"><span>Eröffnungsgrenze</span><select id="wizardOpeningBoundary">'+opts(OPENING_BOUNDARIES,state.openingBoundary).replace('<option value="">Bitte wählen</option>','')+'</select></label>':'')+
+    (!buy&&state.openingBoundary==='instant'?input('wizardOpeningTime','Belegter Zeitpunkt mit Zeitzone',state.openingTime,'required placeholder="2026-01-05T13:00+01:00"'):'')+
     (!buy&&!cash?input('wizardOpeningMarket','Belegter Marktwert bei Eröffnung (EUR, optional)',state.openingMarketValueEUR,'inputmode="decimal"'):'')+
     (buy&&cashChoices.length?'<label class="field"><span>Verrechnungskonto</span><select id="wizardPurchaseCash">'+opts(cashChoices,state.cashPositionId,'Verrechnung offen')+'</select></label>':'')+
     (cash&&fundingChoices.length?'<label class="field"><span>Startguthaben stammt aus</span><select id="wizardSourceCash">'+opts(fundingChoices,state.sourceCashPositionId,'Externe Einzahlung')+'</select></label>':'')+
@@ -267,10 +268,11 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   }
   $('wizardAccountType')?.addEventListener('change',()=>render());
   dialog.querySelectorAll('[name=wizardMode]').forEach(el=>el.addEventListener('change',()=>{state.mode=el.value;render();}));
-  for(const [id,key] of Object.entries({wizardQuantity:'quantity',wizardDate:'date',wizardUnitPrice:'unitPrice',wizardFee:'feeEUR',wizardCurrentPrice:'currentPrice',wizardFX:'fxRate',wizardOpeningBoundary:'openingBoundary',wizardOpeningMarket:'openingMarketValueEUR',wizardPurchaseCash:'cashPositionId',wizardSourceCash:'sourceCashPositionId'})){
+  for(const [id,key] of Object.entries({wizardQuantity:'quantity',wizardDate:'date',wizardUnitPrice:'unitPrice',wizardFee:'feeEUR',wizardCurrentPrice:'currentPrice',wizardFX:'fxRate',wizardOpeningBoundary:'openingBoundary',wizardOpeningTime:'openingTime',wizardOpeningMarket:'openingMarketValueEUR',wizardPurchaseCash:'cashPositionId',wizardSourceCash:'sourceCashPositionId'})){
    $(id)?.addEventListener('input',event=>state[key]=event.target.value);
   }
 
+  $('wizardOpeningBoundary')?.addEventListener('change',()=>render());
   if(state.kind==='crypto'){updateResults();loadCoins();}
   // Re-renders preserve control focus in render(); do not focus an unrelated select.
  };

@@ -381,7 +381,9 @@ export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[
   for(const group of economicGroups.values()){
    const complete=group.every(({row,observation})=>observation&&row.positionId&&
     (group.length>1||!['buy','sell'].includes(observation.economic[3]?.[0])));
-   const status=openingOverlap(model,group[0].observation?.day,group.map(({row})=>row.positionId),{complete,openings:manualOpenings});
+   const times=new Set(group.map(({observation})=>observation?.economic?.[1]??null));
+   const status=openingOverlap(model,group[0].observation?.day,group.map(({row})=>row.positionId),
+    {complete,openings:manualOpenings,time:times.size===1?[...times][0]:null});
    if(status!=='new')for(const {row} of group)if(row.status==='new')row.status=status;
   }
   const eligibleKeys=new Set(identity.rows.filter(row=>row.status==='new').map(row=>row.key));

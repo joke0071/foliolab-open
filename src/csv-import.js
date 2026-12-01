@@ -1,7 +1,7 @@
 import {validateNetSettlement,validateFlatexFundingProof,validateFlatexNetSettlements,hasFlatexNetState,netEvidenceExtension,validateNetAugmentationTransition} from './flatex-net-settlement.js';
 import {importSourceKey,nativeBankSourceKey,bookingOwnership,sourceUnmodified,sourceDigest,validateNativeSourceEvidence,removedImportSources} from './import-identity.js';
 import {units,exact} from './decimal.js';
-import {applyJournalCostReplay,executeTransaction,ledgerQuantityAudit,openingOverlap,openingOverlapText} from './transactions.js';
+import {applyJournalCostReplay,executeTransaction,ledgerQuantityAudit,openingOverlap,openingOverlapText,evidenceTimestamp} from './transactions.js';
 import {safeImport,backup} from './model.js';
 import {csvHeaderKey,readCSVRecords} from './csv-records.js';
 /** Client-only CSV parser; never uploads the original document to a remote service. */
@@ -48,6 +48,7 @@ export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositi
  const openings=new Map(model.bookings.filter(booking=>booking.opening).map(booking=>[booking.positionId,booking]));
  if(openings.size){
   const groups=new Map();
+  const timeHeader=parsed.headers.find(header=>/^(zeitstempel|ausführungszeit|timestamp|trade ?time)$/i.test(csvHeaderKey(header)));
   const orderHeader=parsed.headers.find(header=>/^(order ?id|ordernummer)$/i.test(header.trim()));
   for(const item of mapped){
    const order=String(item.data[orderHeader]??'').trim();
@@ -71,7 +72,9 @@ export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositi
      if(ignored.has(index))complete=false;
     }catch{complete=false;}
    }
-   const status=openingOverlap(model,group[0].date,positions,{complete,openings});
+   const times=new Set(group.map(item=>evidenceTimestamp(item.data[timeHeader])));
+   const time=times.size===1?[...times][0]:null;
+   const status=openingOverlap(model,group[0].date,positions,{complete,openings,time});
    if(status!=='new')for(const item of group)disputed.set(item.index,status);
   }
  }

@@ -8,7 +8,7 @@ for(const engine of (process.env.IDB_ENGINES||'chromium').split(',')){
   try{
    await page.goto('http://127.0.0.1:4173/tests/storage-origin.html');
    const expected=await page.evaluate(async()=>{
-    const {blankModel,createProvider,createAccount,createPosition,addBooking,snapshot,persist,backup,STORE_KEY}=await import('/src/model.js');
+    const {blankModel,createProvider,createAccount,createPosition,addBooking,snapshot,persist,backup,migratePortfolio,STORE_KEY}=await import('/src/model.js');
     const {acceptHistory,historyPreview,checkpointHistory}=await import('/src/wallet-history-state.js');
     const {replayWalletHistory}=await import('/src/wallet-history-core.js');
     const {event,stream,NOW}=await import('/tests/wallet-history-fixtures.mjs');
@@ -20,8 +20,13 @@ for(const engine of (process.env.IDB_ENGINES||'chromium').split(',')){
     addBooking(m,{positionId:p.id,date:'2026-10-20',type:'buy',quantity:2,unitPrice:110,feeEUR:2});snapshot(m,'2026-10-20','Confirmed',{manualTotalEUR:'612.34'});
     m=acceptHistory(m,historyPreview({replay:replayWalletHistory({events:[event()],streams:[stream()]}),issues:[]},{id:'migration-history',chain:'eth',walletKey:'public-wallet',acceptedAt:NOW}));
     m=checkpointHistory(m,{id:'migration-pending',chain:'eth',walletKey:'public-wallet',provider:'rpc.test',filter:'all',tip:'10',updatedAt:NOW});
+    delete m.journalHistoryVersion;
     persist(m);
-    return {raw:localStorage.getItem(STORE_KEY),portable:JSON.parse(backup(m,{includeHistory:true})),settings:JSON.parse(localStorage.getItem(STORE_KEY)).settings};
+    const migrated=migratePortfolio(JSON.parse(backup(m,{includeHistory:true})));
+    if(migrated.model.snapshots.length||!migrated.message.includes('1 früherer Gesamtwert')||
+     migrated.model.journalEntries.filter(entry=>entry.type==='legacy-opening').length!==1)
+     throw Error('Legacy opening or retired aggregate was not normalized');
+    return {raw:localStorage.getItem(STORE_KEY),portable:JSON.parse(backup(migrated.model,{includeHistory:true})),settings:JSON.parse(localStorage.getItem(STORE_KEY)).settings};
    });
    await page.goto('http://127.0.0.1:4173/');
    await page.locator('#mobileNav [data-page="more"]').click();
