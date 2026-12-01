@@ -30,14 +30,14 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(await p.locator('#historyBasis').inputValue(),'auto');
   const historyPeriods=['7 T','1 M','3 M','6 M','1 J','3 J','5 J'];
   const expectedPeriods=width=>[...historyPeriods,...(width<=720?['Kalender']:[]),'Max'];
-  assert.deepEqual(await p.locator('#chartPeriods button').allTextContents(),expectedPeriods(390));
+  assert.deepEqual(await p.locator('#chartPeriods :is([data-range],[data-open-history-calendar])').allTextContents(),expectedPeriods(390));
   for(const width of [320,390,768,1024,1440]){
    await p.setViewportSize({width,height:900});await nav('history');
    const detailsGroup=p.locator('#historyPage .history-insights');
    assert.deepEqual(await detailsGroup.locator(':scope > details').evaluateAll(nodes=>nodes.map(node=>node.id)),ids.slice(1));
    assert.ok(await p.locator('#historyCoverage').evaluate(el=>el.previousElementSibling?.classList.contains('history-capital-comparison')&&el.previousElementSibling.previousElementSibling?.id==='historyChart'&&el.parentElement.nextElementSibling.matches('.history-insights')),'coverage belongs to the chart before the other analyses');
    assert.ok(await detailsGroup.evaluate(el=>el.classList.contains('section-obscured')&&!el.contains(document.getElementById('historyChart'))),'outline groups the disclosures below the chart');
-   assert.deepEqual(await p.locator('#chartPeriods button').allTextContents(),expectedPeriods(width),'history presets and mobile calendar at '+width);
+   assert.deepEqual(await p.locator('#chartPeriods :is([data-range],[data-open-history-calendar])').allTextContents(),expectedPeriods(width),'history presets and mobile calendar at '+width);
    const more=p.locator('#chartPeriods .period-more>summary');
    assert.equal(await p.locator('#historyBasis').isVisible(),false);
    await more.click();
@@ -59,6 +59,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    if(!await p.locator('#historyCoverage').evaluate(el=>el.open))await p.locator('#historyCoverage>summary').click();
    await more.click();
    for(const basis of ['partial','auto']){await p.locator('#historyBasis').selectOption(basis);assert.ok((await p.locator('#historySourceStatus').innerText()).length);assert.deepEqual(await record(),before,'basis only changes view');}
+   await p.keyboard.press('Escape');
    await nav('dashboard');const cash=p.locator('#cashTermsOverview');assert.ok(await cash.isVisible());assert.equal(await cash.count(),1);assert.equal(await cash.evaluate(e=>e.open),false);await cash.locator('summary').click();assert.equal(await cash.locator('.cash-term-row').count(),2);await scan();
    for(const open of [false,true]){
     for(const summary of await p.locator('.provider-accordion>summary').all()){

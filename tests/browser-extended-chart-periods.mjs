@@ -55,7 +55,7 @@ try{
   assert.ok(menu.every(r=>r.width>=44&&r.height>=44&&r.left>=0&&r.right<=width+1),'menu targets fit and reach 44px at '+width);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'page width at '+width);
   await page.screenshot({path:'artifacts/gates/ui-visual01/'+engine+'-emulated-'+width+'.png'});
-  await more.click();
+  await page.keyboard.press('Escape');
  }
  await page.setViewportSize({width:390,height:850});
  await short.last().focus();
@@ -63,9 +63,9 @@ try{
  assert.equal(await more.evaluate(el=>el===document.activeElement),true,'Tab reaches the additional range control');
  await page.keyboard.press('Enter');
  assert.equal(await holding.locator('.position-period-more').getAttribute('open'),'');
- const summaryFocus=await more.evaluate(el=>({visible:el.matches(':focus-visible'),width:getComputedStyle(el).outlineWidth}));
- assert.ok(summaryFocus.visible&&summaryFocus.width==='2px');
+ assert.ok(await holding.locator('.position-period-popover h2').evaluate(el=>el===document.activeElement));
  const threeYear=additional.locator('[data-position-range="1096"]');
+ await page.keyboard.press('Tab');
  await page.keyboard.press('Tab');
  const optionFocus=await threeYear.evaluate(el=>({focused:el===document.activeElement,visible:el.matches(':focus-visible'),width:getComputedStyle(el).outlineWidth}));
  assert.ok(optionFocus.focused&&optionFocus.visible&&optionFocus.width==='2px');

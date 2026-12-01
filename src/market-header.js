@@ -1,3 +1,5 @@
+import {closeModal,configureModal,openModal} from './modal.js';
+import {bindInfoDialog} from './section-views.js';
 import {indicators,displayValue,validObservation,marketClimate} from './market-indicators.js';
 
 const cacheName='foliolab-market',storeName='indicators';
@@ -64,9 +66,9 @@ export function createMarketHeader(){
  let selected=false,detail=null,activeRequest=null,read=null,nextAttempt=0,requestFailure='';
  function drawSheet(id){
   const spec=indicators.find(s=>s.id===id),row=data.get(id),valid=validObservation(row);
-  const title=node('h2',spec.name);title.id='marketSheetTitle';
+  byId('marketSheetTitle').textContent=spec.name;
   const value=valid?displayValue(row.value,id)+(spec.unit?' '+spec.unit:''):'Kein gespeicherter Wert';
-  const content=[title,node('strong',value,'market-detail-value')];
+  const content=[node('strong',value,'market-detail-value')];
   if(valid){
    content.push(node('p','Stand '+dateLabel(row.observed,spec.monthly)+(row.classification?' · '+row.classification:'')));
   }
@@ -102,26 +104,15 @@ export function createMarketHeader(){
   b.append(label,value,top,rail,base);grid.append(b);
   buttons.set(spec.id,{b,value,top,base,dot});
   b.addEventListener('click',()=>{
-   if(sheet.matches(':popover-open')&&detail===spec.id){sheet.hidePopover();return;}
-   if(detail)buttons.get(detail).b.setAttribute('aria-expanded','false');
-   detail=spec.id;drawSheet(detail);b.setAttribute('aria-expanded','true');
-   if(!sheet.matches(':popover-open'))sheet.showPopover({source:b});
-   byId('marketSheetClose').focus({preventScroll:true});
+   detail=spec.id;drawSheet(detail);
+   if(openModal(sheet,b))b.setAttribute('aria-expanded','true');
   });
  }
-
- byId('marketSheetClose').addEventListener('click',()=>{const trigger=buttons.get(detail)?.b;sheet.hidePopover();trigger?.focus({preventScroll:true});});
- document.addEventListener('pointerdown',event=>{
-  if(sheet.matches(':popover-open')&&!sheet.contains(event.target)&&!event.target.closest('.market-cell'))sheet.hidePopover();
- });
- document.addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&sheet.matches(':popover-open')){
-   const trigger=buttons.get(detail)?.b;sheet.hidePopover();trigger?.focus({preventScroll:true});
-  }
- });
- sheet.addEventListener('toggle',()=>{
-  if(!sheet.matches(':popover-open')&&detail){buttons.get(detail).b.setAttribute('aria-expanded','false');detail=null;}
- });
+ configureModal(sheet,{onClose:()=>{
+  if(detail)buttons.get(detail).b.setAttribute('aria-expanded','false');
+  detail=null;
+ }});
+ bindInfoDialog(byId('marketInfoToggle'),byId('marketInfo'));
  const climateNumber=new Intl.NumberFormat('de-AT',{maximumFractionDigits:1});
  function paintClimate(){
   const climate=marketClimate(data),trigger=byId('marketInfoToggle');
@@ -154,7 +145,7 @@ export function createMarketHeader(){
   else if(activeRequest&&missing)status.textContent='Marktdaten werden geladen …';
   else if(requestFailure)status.textContent=missing===indicators.length?'Marktdaten derzeit nicht verfügbar.':'Aktualisierung ausstehend · gespeicherte Werte';
   else status.textContent=[unavailable.length?'Wert fehlt: '+unavailable.join(', '):'',dated.length?'Älterer Stand: '+dated.join(', '):''].filter(Boolean).join(' · ');
-  if(detail&&sheet.matches(':popover-open'))drawSheet(detail);
+  if(detail&&sheet.open)drawSheet(detail);
  }
  function accept(stored){
   for(const row of stored){
@@ -200,14 +191,14 @@ export function createMarketHeader(){
   document.documentElement.classList.toggle('overview-market',market);
   marketTitle.hidden=!market;
   byId('marketInfoToggle').hidden=!market;
-  if(!market&&byId('marketInfo').matches(':popover-open'))byId('marketInfo').hidePopover();
+  if(!market)closeModal(byId('marketInfo'),{restoreFocus:false});
   for(const button of mode.querySelectorAll('button'))button.setAttribute('aria-pressed',String((button.dataset.overviewMode==='market')===market));
   if(market){
    updateFade();paint();void load();
   }
   else{
    activeRequest?.abort();activeRequest=null;
-   if(sheet.matches(':popover-open'))sheet.hidePopover();
+   closeModal(sheet,{restoreFocus:false});
   }
  }
  mode.addEventListener('click',event=>{

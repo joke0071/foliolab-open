@@ -24,7 +24,7 @@ try{
  assert.equal(await detail.locator('iframe[src*="tradingview"]').count(),0,'No vendor iframe');
  assert.equal(await detail.locator('[data-action="import-price-history"]').count(),1,'Local CSV course import stays accessible');
  assert.equal(await detail.locator('.position-chart-options').count(),0,'Unnecessary nested disclosure removed');
- await detail.locator('.position-period-more > summary').click();
+ await page.keyboard.press('Escape');
  assert.equal(await detail.locator('.position-history-compact').getAttribute('open'),null);
  await detail.locator('.position-history-compact>summary').click();
  assert.match(await detail.locator('.position-history-unavailable').innerText(),/Kein nativer Kursverlauf/);

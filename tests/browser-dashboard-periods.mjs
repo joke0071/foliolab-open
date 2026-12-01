@@ -97,8 +97,8 @@ try{
   const hit=await trigger.boundingBox();assert.ok(hit.width>=44&&hit.height>=44);
   await trigger.tap();assert.ok(await popover.isVisible());
   const box=await popover.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1);
-  await trigger.tap();assert.equal(await popover.isVisible(),false);
-  await trigger.tap();await page.locator('#historyValueAmount').tap();assert.equal(await popover.isVisible(),false);
+  await popover.getByRole('button',{name:'Verstanden'}).tap();assert.equal(await popover.isVisible(),false);
+  await trigger.tap();await page.touchscreen.tap(2,2);assert.equal(await popover.isVisible(),false);
   await page.locator('[data-range=all]').click();
   assert.ok(await page.locator('#historySecondary').isVisible());
   await page.locator('[data-range=week]').click();

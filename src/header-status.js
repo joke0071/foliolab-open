@@ -1,3 +1,5 @@
+import {canOpenModal,closeModal,configureModal,openModal} from './modal.js';
+
 /** UI only. Auth, encryption, storage and writes remain in their existing owners. */
 export function storagePresentation({checking=false,saving=false,conflict=false,error='',displayError='',indexedDB=true}={}){
  if(checking)return {state:'checking',label:'Lokaler Speicher wird geprüft',mark:'…'};
@@ -26,7 +28,7 @@ const statusCaptions={
 
 export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{},onStorageHelp,onDriveSettings,onStorageStatus}){
  const dialog=document.getElementById('headerStatusDialog'),title=document.getElementById('headerStatusTitle'),body=document.getElementById('headerStatusBody'),actions=document.getElementById('headerStatusActions'),feedback=document.getElementById('headerStatusFeedback');
- let opened='',opener=null,returnFocus=true,openingStorage=false;
+ let opened='',openingStorage=false;
  const drive=()=>window.FolioDriveBackup?.getStatus?.()||{};
  function action(label,fn,disabled=false){const b=document.createElement('button');b.type='button';b.className='btn outline';b.textContent=label;b.disabled=disabled;b.onclick=fn;actions.append(b);}
  function contents(){
@@ -36,7 +38,7 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
   if(opened==='storage'){
    const s=readStorage();title.textContent='Lokaler Speicher';body.textContent=storagePresentation(s).label;
    if(s.conflict)action('Neu laden',()=>location.reload());
-   else if(s.error)action('Speicherhilfe öffnen',()=>{returnFocus=false;dialog.close();onStorageHelp();});
+   else if(s.error)action('Speicherhilfe öffnen',()=>{closeModal(dialog,{restoreFocus:false});onStorageHelp();});
   }else{
    const s=drive(),presentation=drivePresentation(s);title.textContent='Google Drive';
    body.textContent=presentation.label+(presentation.state==='connected'?'':'\n'+(s.lastBackupAt?'Letzte erfolgreiche Sicherung: '+new Date(s.lastBackupAt).toLocaleString('de-AT'):'Noch keine erfolgreiche Sicherung.'))+'\nDrive-Backup · keine Gerätesynchronisierung.';
@@ -45,7 +47,7 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
    const local=readStorage(),blocked=Boolean(local.error||local.conflict||local.saving||local.checking);
    if(blocked)body.textContent+='\nZuerst den lokalen Speicherstatus prüfen. Aktuell ist keine neue Sicherung freigegeben.';
    action('Jetzt sichern',()=>void window.FolioDriveBackup?.saveNow?.(),blocked||!s.connected||!s.vaultConfigured||s.busy||s.connecting||s.offline);
-   action('Drive-Einstellungen',()=>{returnFocus=false;dialog.close();onDriveSettings();});
+   action('Drive-Einstellungen',()=>{closeModal(dialog,{restoreFocus:false});onDriveSettings();});
   }
   if(focused){const next=[...actions.children].find(b=>b.textContent===focused&&!b.disabled);(next||document.getElementById('headerStatusClose')).focus({preventScroll:true});}
  }
@@ -65,14 +67,14 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
   if(dialog.open)contents();
  }
  function connectionResult(button,error=null){
-  if([...document.querySelectorAll('dialog[open]')].some(d=>d!==dialog)||(dialog.open&&opened!=='drive'))return;
-  opener=button;opened='drive';returnFocus=true;contents();
+  if(!canOpenModal(dialog)||(dialog.open&&opened!=='drive'))return;
+  opened='drive';contents();
   if(error)body.textContent='Google-Drive-Verbindung fehlgeschlagen. '+String(error?.message||error);
-  if(!dialog.open){dialog.showModal();document.getElementById('headerStatusClose').focus();}
+  if(!dialog.open)openModal(dialog,button);
  }
  for(const b of document.querySelectorAll('[data-header-status]'))b.addEventListener('click',async()=>{
-  if(openingStorage)return;
-  opener=b;opened=b.dataset.headerStatus;returnFocus=true;
+  if(openingStorage||!canOpenModal(dialog))return;
+  opened=b.dataset.headerStatus;
   if(opened==='drive'){
    const s=drive();
    if(!s.configured||!s.vaultConfigured){onDriveSettings();return;}
@@ -81,18 +83,16 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
    if(!s.connected&&!s.busy&&!s.connecting&&!s.offline&&!local.error&&!local.conflict&&!local.saving&&!local.checking){void window.FolioDriveBackup.connect().then(()=>connectionResult(b),error=>connectionResult(b,error));return;}
   }
   if(opened==='storage'){openingStorage=true;try{await checkStorageCurrent();}finally{openingStorage=false;}}
-  contents();dialog.showModal();document.getElementById('headerStatusClose').focus();
+  if(!canOpenModal(dialog))return;
+  contents();openModal(dialog,b);
  });
- document.getElementById('headerStatusClose').onclick=()=>dialog.close();
- dialog.addEventListener('close',()=>{
-  const kind=opened;opened='';
-  if(!returnFocus)return;
-  const route=kind==='drive'?'moreData':'morePrivacy';
-  const target=[opener,document.querySelector('[data-summary-route="'+route+'"]'),document.querySelector('#mobileNav [data-page=more]')].find(el=>el?.isConnected&&el.checkVisibility());
-  if(!target)return;
-  const rect=target.getBoundingClientRect();
-  if(rect.top<0||rect.bottom>innerHeight)target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
-  target.focus({preventScroll:true});
+ configureModal(dialog,{
+  focusFallback:()=>{
+   const route=opened==='drive'?'moreData':'morePrivacy';
+   return [document.querySelector('[data-summary-route="'+route+'"]'),document.querySelector('#mobileNav [data-page=more]')]
+    .find(element=>element?.getClientRects().length);
+  },
+  onClose:()=>{opened='';}
  });
  window.addEventListener('foliolab-drive-status',refresh);
  window.addEventListener('online',refresh);window.addEventListener('offline',refresh);

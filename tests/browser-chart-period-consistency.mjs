@@ -58,7 +58,7 @@ const verifyTargets=async(root,width)=>{
  }
  const extraRects=await extra.evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return [r.width,r.height];}));
  assert.ok(extraRects.every(([w,h])=>w>=44&&h>=44),'Disclosure targets below 44px at '+width+': '+JSON.stringify(extraRects));
- await summary.click();
+ if(history)await page.keyboard.press('Escape');else await summary.click();
  if(narrow){
   const transition=await root.evaluate(async root=>{
    const more=root.querySelector('.period-more'),list=root.querySelector('.period-more-list'),year=list.querySelector('button[data-range="year"],button[data-mini-range="year"]');
@@ -104,7 +104,7 @@ try{
   await page.locator('#mobileNav [data-page="dashboard"]:visible, #sidebarNav [data-page="dashboard"]:visible').click();
   await page.locator('#mobileNav [data-page="history"]:visible, #sidebarNav [data-page="history"]:visible').click();
   const history=page.locator('#chartPeriods');
-  assert.deepEqual(await history.locator('button').allTextContents(),width<=720?
+  assert.deepEqual(await history.locator(':is([data-range],[data-open-history-calendar])').allTextContents(),width<=720?
    ['7 T','1 M','3 M','6 M','1 J','3 J','5 J','Kalender','Max']:
    ['7 T','1 M','3 M','6 M','1 J','3 J','5 J','Max']);
   assert.equal(await history.locator('[aria-pressed="true"]').count(),1);

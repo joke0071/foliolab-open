@@ -57,14 +57,18 @@ try {
    const more=page.locator('#chartPeriods .period-more>summary');
    if(await more.isVisible()){
     await more.click();
-    const expanded=await page.locator('#chartPeriods .history-options-popover').evaluate((el,wide)=>{
-     const parent=el.closest('.panel').getBoundingClientRect();
-     const targets=[...el.querySelectorAll(wide?'select':'.period-more-list button')].map(b=>b.getBoundingClientRect());
-     return {within:targets.length>0&&targets.every(b=>b.width>=44&&b.height>=44&&b.left>=parent.left-1&&b.right<=parent.right+1),scroll:document.documentElement.scrollWidth};
+    const expanded=await page.locator('#historyOptionsPanel[open]').evaluate((el,wide)=>{
+     const bounds=el.getBoundingClientRect();
+     const targets=[...el.querySelectorAll(wide?'select':'.period-more-list button')].map(button=>button.getBoundingClientRect());
+     return {
+      within:bounds.left>=0&&bounds.right<=innerWidth&&targets.length>0&&targets.every(rect=>rect.width>=44&&rect.height>=44&&rect.left>=bounds.left&&rect.right<=bounds.right),
+      scroll:document.documentElement.scrollWidth
+     };
     },width>=721);
-    assert.equal(expanded.within,true,'expanded history controls stay inside card at '+width+' px');
+    assert.equal(expanded.within,true,'expanded history controls stay inside the dialog at '+width+' px');
     assert.ok(expanded.scroll<=width+1,'expanded history controls have no page overflow at '+width+' px');
-    await more.click();
+    await page.keyboard.press('Escape');
+    assert.ok(await more.evaluate(el=>el===document.activeElement));
    }
    assert.equal(await page.locator('#snapshotManager').count(),0);
    await page.locator(nav+' [data-page="dashboard"]').click();

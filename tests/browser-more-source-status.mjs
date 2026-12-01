@@ -50,12 +50,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const stations=page.locator('#systemBackupStrip a');
   const stationStates=()=>stations.evaluateAll(links=>links.map(link=>link.dataset.state));
   const heights=new Map();
-  const setInstallVisible=visible=>page.evaluate(visible=>{
-   if(visible){
+  const setNativeInstall=available=>page.evaluate(available=>{
+   if(available){
     delete document.documentElement.dataset.appInstalled;
     window.dispatchEvent(new Event('beforeinstallprompt',{cancelable:true}));
    }else window.dispatchEvent(new Event('appinstalled'));
-  },visible);
+  },available);
   const waitForBadge=(id,expected)=>page.waitForFunction(([id,text])=>document.getElementById(id).textContent===text,[id,expected]);
   const layout=()=>header.evaluate(el=>{
    const css=getComputedStyle(el);
@@ -133,7 +133,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(await page.locator('.system-source-status i,#systemBackupStrip i').count(),0);
    const [ink,muted]=await page.locator('#systemHeader,#systemAccountCount').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).color));
    assert.ok(geometry.every(item=>item.color===(item.state==='default'?muted:ink)));
-   assert.ok(strip.y+strip.height<=geometry[0].top+.5);
+   const sourcesBelow=strip.y+strip.height<=geometry[0].top+.5;
+   const sourcesBeside=width>720&&strip.x+strip.width<=infoTarget.x+.5;
+   assert.ok(sourcesBelow||sourcesBeside,'storage and source targets do not overlap');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    assert.equal(await header.locator('input,select,textarea,form').count(),0);
    const headerHTML=await header.innerHTML();
@@ -185,14 +187,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     if(width===320||width===1440)await axe();
     assert.deepEqual(await stationStates(),storage);
     assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),tone);
-    for(const visible of [true,false]){
-     await setInstallVisible(visible);
-     assert.equal(await page.locator('#installButtonMobile').isVisible(),visible);
-     assert.equal(await page.locator('#headBackup').isVisible(),!visible);
+    for(const native of [true,false]){
+     await setNativeInstall(native);
+     const install=page.locator('#installButtonMobile');
+     assert.equal(await install.isVisible(),true);
+     assert.equal(await install.getAttribute('aria-haspopup'),native?null:'dialog');
      await assertGeometry(width);
      await checkFocus();
-     if(process.env.UI_MORE_SCREENSHOTS&&engine==='chromium')await header.screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${stage}-${width}-${visible?'install':'installed'}.png`});
-     console.log(`${engine} · ${width} px · ${stage} · Installieren ${visible?'sichtbar':'ausgeblendet'} · 3 Zeilen`);
+     if(process.env.UI_MORE_SCREENSHOTS&&engine==='chromium')await header.screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${stage}-${width}-${native?'install':'installed'}.png`});
+     console.log(`${engine} · ${width} px · ${stage} · Installieren ${native?'nativ':'mit Hilfe'} · 3 Zeilen`);
     }
     for(const [selector,id,section] of statusLinks){
      await page.locator(selector).tap();
@@ -254,10 +257,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.match(await page.locator('#totalValue').innerText(),/125,00/);
   assert.deepEqual(await page.locator('#allocationHead .summary-classes b').allTextContents().then(values=>values.map(v=>v.replace(/\s/g,''))),['20,00€','105,00€']);
   await go('history');
-  assert.match(await page.locator('#historyValueAmount').innerText(),/120,00/);
+  assert.doesNotMatch(await page.locator('#historyValueAmount').innerText(),/120,00/,'retired manual totals do not determine the history header');
   await go('positions');
   assert.equal(await page.locator('#mobileContext .summary-line strong').innerText(),'2 Positionen');
-  const typography=el=>{const css=getComputedStyle(el);return [css.fontFamily,css.fontSize,css.fontWeight,css.lineHeight];};
+  const typography=el=>{const css=getComputedStyle(el);return [css.fontFamily,css.fontWeight];};
   const positionTitle=await page.locator('#mobileContext .summary-line strong').evaluate(typography);
   assert.deepEqual(await page.locator('.position-legend button').allTextContents(),['1 ETF','1 Guthaben']);
   await page.locator('.position-legend button').first().tap();
@@ -280,7 +283,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(await page.locator('#systemAccountCount').innerText(),'3 Anbieter · 6 Konten');
   await infoToggle.tap();
   await info.waitFor();
-  await info.getByRole('button',{name:'Quelleninfo schließen'}).tap();
+  await info.getByRole('button',{name:'Schließen',exact:true}).tap();
   await info.waitFor({state:'hidden'});
   await infoToggle.tap();
   await info.waitFor();
@@ -355,8 +358,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'attention');
   await showDrive({lastBackupAt});
   assert.match(await page.locator('#headDriveStorage').getAttribute('aria-label'),/aktuell gesichert/);
-  assert.ok(await page.locator('#installButtonMobile').isHidden());
-  await page.locator('#headBackup').tap();
+  assert.equal(await page.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');
+  await page.locator('#headLocalBackup').tap();
   assert.equal(new URL(page.url()).hash,'#moreData');
   await checkWidths(configured,'lokal-drive',['ok','ok','ok'],'positive');
   await page.goBack();

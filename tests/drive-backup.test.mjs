@@ -390,6 +390,7 @@ async function restoreSetup(bytes,route,fault){
  const ctx=createContext({model:initial,loadFailure:null,saving:false,otherTabChangedPortfolio:false,
   isPasswordBackup,decryptPasswordBackup,assertLocalBackupFileSize,COMPLETE_BACKUP_KIND,
   unpackCompleteBackup,safeImport,defaultSettings,prompt:()=>'SYNTHETIC_PASSWORD',confirm:()=>true,
+  openModal:dialog=>dialog.showModal(),closeModal:dialog=>dialog.close(),
   $:id=>id==='backupFile'?{addEventListener(type,fn){fileHandler=fn;}}:{classList:{contains:()=>false},showModal(){},close(){}},
   decideImportedConfiguration:()=>null,notify:msg=>notices.push(msg),setLoading(){},renderBackupStatus(){},
   hasBackupPassword:async()=>false,downloadBackup(){},backupDone(){},unresolvedListings:()=>[],

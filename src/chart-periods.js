@@ -59,7 +59,7 @@ export function groupExtraWealthPeriods(html){
 }
 const WIDE='(min-width:721px)',NARROW='(max-width:374px)';
 const rangeOf=el=>el.getAttribute('data-range')||el.getAttribute('data-mini-range');
-const panelOwner=target=>target.closest?.('.period-more')??target.closest?.('.history-options-popover')?.previousElementSibling;
+const panelOwner=target=>target.closest?.('.period-more:not(.history-period-options)');
 /* Places the buttons for the current width without re-rendering, so selected and disabled states survive:
    wide = all inline, medium = 3 J/5 J in "Mehr", narrow = 1 J moves into "Mehr" as well. */
 export function layoutPeriodMore(doc=document,match=q=>matchMedia(q).matches){
@@ -75,7 +75,8 @@ export function layoutPeriodMore(doc=document,match=q=>matchMedia(q).matches){
    if(!calendar){
     const button=doc.createElement('button');
     button.type='button';button.dataset.openHistoryCalendar='';
-    button.setAttribute('aria-controls','historyCalendarDisclosure');
+    button.setAttribute('aria-controls','historyCalendarPanel');
+    button.setAttribute('aria-haspopup','dialog');
     button.setAttribute('aria-expanded',String(Boolean(doc.getElementById('historyCalendarDisclosure')?.open)));
     button.setAttribute('aria-label','Kalender zur Zeitraumwahl öffnen');
     button.textContent='Kalender';list.append(button);
@@ -120,7 +121,7 @@ export function bindPeriodMore(doc=document){
  const close=(more,focus)=>{if(more.open&&(!matchMedia(WIDE).matches||more.classList.contains('history-period-options'))){more.open=false;if(focus)more.querySelector('summary').focus();}};
  doc.addEventListener('click',e=>{
   const inside=panelOwner(e.target);
-  doc.querySelectorAll('.period-more[open]').forEach(m=>{if(m!==inside||e.target.closest('.period-more-list button'))close(m,false);});
+  doc.querySelectorAll('.period-more[open]:not(.history-period-options)').forEach(m=>{if(m!==inside||e.target.closest('.period-more-list button'))close(m,false);});
  });
  doc.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;

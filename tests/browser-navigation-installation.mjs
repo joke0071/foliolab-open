@@ -10,8 +10,8 @@ const key='foliolab-open-install-hint-dismissed-v1';
 mkdirSync('artifacts/gates/navigation-installation',{recursive:true});
 // A queued details toggle can replace a resolved Playwright element before its
 // evaluation. Query and measure the current target in the same browser task.
-function measureCsvImportTarget(){
- const e=document.querySelector('.position-csv-import');
+function measureCsvImportTarget(positionId){
+ const e=document.querySelector(positionId?'.position-csv-import[data-id='+CSS.escape(positionId)+']':'.position-csv-import');
  if(!e){window.__folioNavCsvHeightFailure={viewport:{width:innerWidth,height:innerHeight,scrollY},target:null,ancestors:[],matches:[],capturedAt:performance.now()};return false;}
  const rect=e.getBoundingClientRect();
  const measured={viewport:{width:innerWidth,height:innerHeight,scrollY},target:{html:e.outerHTML,connected:e.isConnected,rect:rect.toJSON()},ancestors:[],capturedAt:performance.now()};
@@ -91,7 +91,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await p.waitForFunction(()=>!document.getElementById('installButtonMobile').disabled);
    assert.equal(await p.evaluate(()=>window.__installCalls),1);assert.equal(await p.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog','manual installation help becomes available after the browser prompt is consumed');
   }
-  await prompt(p);await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));assert.equal(await p.locator('#installButtonMobile').isVisible(),false);assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false);assert.deepEqual(await record(p),before);
+  await prompt(p);await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));assert.equal(await p.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false);assert.deepEqual(await record(p),before);
   checks.push('late prompt; dismissal/navigation/reload; accepted/dismissed/error/pending; single consumption; delivered appinstalled handler with synthetic event; exact IDB record unchanged');
   for(const blocked of ['local','both']){
    const q=await fresh(blocked),stored=await record(q);await prompt(q);await q.locator('#dismissInstallHint').click();await nav(q,'more');await prompt(q);assert.equal(await q.locator('#sidebarInstallHint').isVisible(),false,'blocked preference writes retain memory');
@@ -99,9 +99,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(await record(q),stored);
   }
   checks.push('local preference storage failure/session fallback and both stores failing/memory; portfolio bytes unchanged');
-  const standalone=await fresh('none',true),standaloneBefore=await record(standalone);await nav(standalone,'more');await prompt(standalone);assert.equal(await standalone.locator('#installButtonMobile').isVisible(),false);assert.equal(await standalone.locator('#sidebarInstallHint').isVisible(),false);
-  await standalone.evaluate(()=>window.__setSyntheticStandalone(false));await standalone.locator('#sidebarInstallHint').waitFor({state:'visible'});await standalone.locator('#installButtonMobile').focus();await standalone.evaluate(()=>window.__setSyntheticStandalone(true));assert.equal(await standalone.locator('#installButtonMobile').isVisible(),false);assert.equal(await standalone.evaluate(()=>document.activeElement.dataset.page),'more','hiding an installation control retains visible navigation focus');
-  assert.deepEqual(await record(standalone),standaloneBefore);checks.push('synthetic initial standalone and media change hide all offers and restore visible focus; exact IDB record unchanged; no hardware claim');
+  const standalone=await fresh('none',true),standaloneBefore=await record(standalone);await nav(standalone,'more');await prompt(standalone);assert.equal(await standalone.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');assert.equal(await standalone.locator('#sidebarInstallHint').isVisible(),false);
+  await standalone.evaluate(()=>window.__setSyntheticStandalone(false));await standalone.locator('#sidebarInstallHint').waitFor({state:'visible'});await standalone.locator('#installButtonMobile').focus();await standalone.evaluate(()=>window.__setSyntheticStandalone(true));assert.equal(await standalone.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');assert.equal(await standalone.evaluate(()=>document.activeElement.id),'installButtonMobile','manual help keeps the installation control available');
+  assert.deepEqual(await record(standalone),standaloneBefore);checks.push('synthetic initial standalone and media change retain manual help without a native offer; exact IDB record unchanged; no hardware claim');
   const layout=await fresh();
   for(const width of [320,390,430,768,1440]){await layout.setViewportSize({width,height:900});await nav(layout,'dashboard');await scan(layout);assert.equal(await layout.locator('.summary-classes>b,.summary-classes>span').count(),0);}
   await layout.setViewportSize({width:390,height:850});
@@ -126,34 +126,33 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    if(width===1440){assert.ok(await layout.locator('.dashboard-overview').evaluate(e=>{const history=e.querySelector('.dashboard-history').getBoundingClientRect(),side=e.querySelector('.dashboard-side').getBoundingClientRect();return history.bottom<=side.top&&Math.abs(history.left-side.left)<2;}));assert.equal(await layout.locator('#sidebarNav button.active').evaluate(e=>getComputedStyle(e).boxShadow),'none');assert.equal(await layout.locator('#sidebarNav button.active span').evaluate(e=>getComputedStyle(e).textDecorationLine),'underline');}
    await layout.locator('#providerOverview details').evaluateAll(es=>es.forEach(e=>e.open=true));
    assert.deepEqual((await layout.locator('[data-position-id=nav-unknown]>summary').innerText()).split(/\n+/).map(line=>line.trim()).filter(Boolean),['Synthetic USD with unknown FX','Nicht bewertet','–'],'compact summary retains unknown valuation and explicitly unavailable allocation');
-   const sourceMenus=layout.locator('[data-position-id] .position-period-more');
-   await layout.locator('[data-position-id=nav-etf] .position-period-more').waitFor({state:'attached'});
-   await layout.locator('[data-position-id=nav-unknown] .position-period-more').waitFor({state:'attached'});
-   await sourceMenus.evaluateAll(elements=>elements.forEach(element=>element.open=true));
-   await Promise.all(['nav-etf','nav-unknown'].map(id=>layout.locator('[data-action=import-price-history][data-id='+id+']').waitFor({state:'visible',timeout:5000})));
-   assert.ok(await layout.locator('[data-action=import-price-history][data-id=nav-etf]').isVisible());
-   if(width===430){
-    // Use the real app listener to reproduce the old retained-node failure.
-    csvMeasurementLifecycle=await layout.evaluate(()=>{
-     const retained=document.querySelector('.position-csv-import');
-     const before={connected:retained.isConnected,height:retained.getBoundingClientRect().height};
-     document.querySelector('details[data-position-id="nav-etf"]').dispatchEvent(new Event('toggle'));
-     const current=document.querySelector('.position-csv-import');
-     return {before,retainedAfterRender:{connected:retained.isConnected,height:retained.getBoundingClientRect().height},currentAfterRender:{connected:current.isConnected,open:current.closest('details').open,height:current.getBoundingClientRect().height}};
-    });
-    assert.deepEqual(csvMeasurementLifecycle,{before:{connected:true,height:44},retainedAfterRender:{connected:false,height:0},currentAfterRender:{connected:true,open:true,height:44}});
+   const measured={};
+   for(const id of ['nav-etf','nav-unknown']){
+    await layout.locator('#providerOverview [data-position-id='+id+'] .position-period-more > summary').click();
+    await layout.locator('[data-action=import-price-history][data-id='+id+']').waitFor({state:'visible',timeout:5000});
+    assert.equal(await layout.locator('dialog[open]').count(),1);
+    if(width===430&&id==='nav-etf'){
+     // Use the real app listener to reproduce the old retained-node failure.
+     csvMeasurementLifecycle=await layout.evaluate(()=>{
+      const retained=document.querySelector('.position-csv-import[data-id=nav-etf]');
+      const before={connected:retained.isConnected,height:retained.getBoundingClientRect().height};
+      document.querySelector('details[data-position-id="nav-etf"]').dispatchEvent(new Event('toggle'));
+      const current=document.querySelector('.position-csv-import[data-id=nav-etf]');
+      return {before,retainedAfterRender:{connected:retained.isConnected,height:retained.getBoundingClientRect().height},currentAfterRender:{connected:current.isConnected,open:current.closest('dialog').open,height:current.getBoundingClientRect().height}};
+     });
+     assert.deepEqual(csvMeasurementLifecycle,{before:{connected:true,height:44},retainedAfterRender:{connected:false,height:0},currentAfterRender:{connected:true,open:true,height:44}});
+    }
+    try{
+     assert.ok(await layout.evaluate(measureCsvImportTarget,id));
+     measured[id]=await layout.evaluate(()=>window.__folioNavCsvHeightFailure??null);
+    }catch(error){
+     const observation=await layout.evaluate(()=>window.__folioNavCsvHeightFailure??null);
+     writeFileSync(`artifacts/gates/navigation-installation/${engine}-csv-height-failure.json`,JSON.stringify({engine,width,id,result:'FAIL',error:String(error),measured:observation},null,2));
+     await layout.screenshot({path:`artifacts/gates/navigation-installation/${engine}-csv-height-failure.png`,fullPage:true});throw error;
+    }
+    await layout.keyboard.press('Escape');
    }
-   // Keep the >=44 threshold and full diagnostics, without polling or retries.
-   try{
-    assert.ok(await layout.evaluate(measureCsvImportTarget));
-    const measured=await layout.evaluate(()=>window.__folioNavCsvHeightFailure??null);
-    writeFileSync(`artifacts/gates/navigation-installation/${engine}-csv-height-${iteration}-${width}.json`,JSON.stringify({engine,iteration,width,result:'PASS',measured},null,2));
-   }catch(error){
-    const measured=await layout.evaluate(()=>window.__folioNavCsvHeightFailure??null);
-    writeFileSync(`artifacts/gates/navigation-installation/${engine}-csv-height-failure.json`,JSON.stringify({engine,width,result:'FAIL',error:String(error),measured},null,2));
-    await layout.screenshot({path:`artifacts/gates/navigation-installation/${engine}-csv-height-failure.png`,fullPage:true});throw error;
-   }
-   await sourceMenus.evaluateAll(elements=>elements.forEach(element=>element.open=false));
+   writeFileSync(`artifacts/gates/navigation-installation/${engine}-csv-height-${iteration}-${width}.json`,JSON.stringify({engine,iteration,width,result:'PASS',measured},null,2));
    if(width<=430){
     assert.ok(await layout.locator('#providerOverview>.provider-accordion').first().evaluate(root=>{const row=root.querySelector(':scope>.provider-row'),name=row.querySelector('.provider-l>div');return name.getBoundingClientRect().width>=row.getBoundingClientRect().width*.55;}),'narrow provider name retains readable width beside the separate value row');
     assert.equal(await layout.locator('.provider-note').innerText(),'Synthetic long securities account name · 2 Positionen');

@@ -48,6 +48,8 @@ try{
  // Cancel replacement: current chart and saved prices stay unchanged.
  await chooseCSV('Date,Close\n'+day(4)+',100\n'+day(1)+',101',false);
  assert.equal((await getModel()).priceHistories['etf-csv'].points.at(-1).total,86.2);
+ await page.keyboard.press('Escape');
+ await page.locator('#positionTools-etf-csv').waitFor({state:'hidden'});
  await page.locator('#mobileNav [data-page="history"]').click();
  await page.locator('#mobileNav [data-page="dashboard"]').click();
  const row=page.locator('[data-position-id="etf-csv"]');

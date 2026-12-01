@@ -101,7 +101,25 @@ for(const engine of (process.env.ARCHIVE_ENGINES||'chromium').split(',')){
   assert.ok(await p.locator('[data-action=archive-selected]').isDisabled(),'mixed active/archive selection cannot trigger a partial archive');
   await p.locator('[data-action=clear-position-selection]').click();await cycle();await cycle();assert.match(await p.locator('#positionSelectionStatus').innerText(),/201 ausgewählt/);
   await p.locator('[data-action=archive-selected]').click();assert.match(await p.locator('#dialogFields').innerText(),/201 ausgewählt/);await close();assert.deepEqual(await record(),selectionBefore);
-  for(const width of [320,390,430,1440]){await p.setViewportSize({width,height:560});await p.locator('[data-action=archive-selected]').click();await p.evaluate(async()=>{await Promise.all(document.getAnimations().filter(a=>Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a=>a.finished.catch(()=>{})));});const violations=await p.evaluate(async()=> (await axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>v.id));assert.deepEqual(violations,[]);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.ok(await p.locator('.dialog-footer button').evaluateAll(bs=>bs.every(b=>{const r=b.getBoundingClientRect();return r.width>=44&&r.height>=44&&r.left>=0&&r.right<=innerWidth;})));if(engine==='chromium')await p.screenshot({path:'artifacts/gates/bulk-archive-'+width+'.png'});await close();assert.deepEqual(await record(),selectionBefore);}
+  for(const width of [320,390,430,1440]){
+   await p.setViewportSize({width,height:560});
+   await p.locator('[data-action=archive-selected]').click();
+   await p.evaluate(async()=>{
+    await Promise.all(document.getAnimations().filter(a=>Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a=>a.finished.catch(()=>{})));
+   });
+   const violations=await p.evaluate(async()=> (await axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>v.id));
+   assert.deepEqual(violations,[]);
+   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+   const actions=p.locator('#editDialog[open] .dialog-footer button');
+   assert.equal(await actions.count(),2);
+   assert.ok(await actions.evaluateAll(buttons=>buttons.every(button=>{
+    const rect=button.getBoundingClientRect();
+    return rect.width>=44&&rect.height>=44&&rect.left>=0&&rect.right<=innerWidth;
+   })));
+   if(engine==='chromium')await p.screenshot({path:'artifacts/gates/bulk-archive-'+width+'.png'});
+   await close();
+   assert.deepEqual(await record(),selectionBefore);
+  }
   await p.locator('[data-action=archive-selected]').click();await p.locator('[name=confirmArchive]').check();
   await p.evaluate(()=>{window.bulkArchivePut=IDBObjectStore.prototype.put;});
   for(const mode of ['quota','abort']){

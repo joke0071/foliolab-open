@@ -15,7 +15,7 @@ function harness({accept=true,fail=false,cacheFail=false,configuration=true,vaul
  let committed={...blankModel(),settings},removed=false;
  const imported=blankModel();imported.settings={...defaultSettings(),coinGeckoKey:'SYNTHETIC_NEW'};
  const config=configuration?{settings:imported.settings,drive:{}}:null;
- const context=vm.createContext({model:structuredClone(committed),$:id=>nodes[id],blankModel,defaultSettings,safeImport,validatedPublicEndpoint,
+ const context=vm.createContext({openModal:dialog=>dialog.showModal(),closeModal:dialog=>dialog.close(),model:structuredClone(committed),$:id=>nodes[id],blankModel,defaultSettings,safeImport,validatedPublicEndpoint,
   confirm:()=>accept,prompt:()=>'SYNTHETIC_PASSWORD',notify(message,error){context.notice={message,error};},setLoading(){},renderBackupStatus(){},render(){},syncPortfolioState(){},
   saving:false,busy:false,otherTabChangedPortfolio:false,loadFailure:null,filter:'all',lastStorageError:'',page:'more',
   backupCounter:()=>0,localStorage:{setItem(){}},
