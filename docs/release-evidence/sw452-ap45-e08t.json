@@ -148,7 +148,25 @@
           "navigationError": "net::ERR_CERT_AUTHORITY_INVALID"
         }
       },
-      "blocker": "Keine verfügbare autorisierte Cloudflare-Access-Sitzung in einem frischen, vom FolioLab-Service-Worker unkontrollierten Kontext."
+      "blocker": "Keine verfügbare autorisierte Cloudflare-Access-Sitzung in einem frischen, vom FolioLab-Service-Worker unkontrollierten Kontext.",
+      "freshFirefox": {
+        "startedAtUtc": "2026-12-02T17:10:23.693Z",
+        "context": "Frisches, temporäres Firefox-Profil ohne vorhandene Cookies",
+        "transport": "Konfigurierter HTTPS-Proxy mit dessen bereitgestellter CA im temporären Profil und aktiver TLS-Zertifikatsprüfung",
+        "firstNavigation": [
+          {
+            "origin": "https://foliolab.pages.dev",
+            "path": "/x10",
+            "status": 302
+          },
+          {
+            "origin": "https://foliolab.cloudflareaccess.com",
+            "path": "/cdn-cgi/access/login/foliolab.pages.dev",
+            "status": 200
+          }
+        ],
+        "result": "Cloudflare-Access-Anmeldeseite erreicht. Autorisierte Anmeldung und X10-Messung stehen aus."
+      }
     },
     "anonymousProbe": {
       "origin": "https://foliolab.pages.dev",
