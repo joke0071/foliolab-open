@@ -163,7 +163,7 @@ export function searchSecurityDirectories(query,kind,catalogs=[],limit=100){
   return score(b)-score(a)||a.name.localeCompare(b.name);
  });
  const deduped=[],seen=new Set();
- for(const row of raw){const key=[row.kind,row.isin||row.symbol,row.symbol,row.mic,row.currency].join('|');if(seen.has(key))continue;seen.add(key);deduped.push(row);}
+ for(const row of raw){const key=[row.kind,row.isin||row.symbol,row.symbol,row.mic||row.exchange,row.currency].join('|');if(seen.has(key))continue;seen.add(key);deduped.push(row);}
  return {total:deduped.length,results:deduped.slice(0,Math.min(Math.max(1,limit),100))};
 }
 export function directoryAge(catalog,now=Date.now()){
