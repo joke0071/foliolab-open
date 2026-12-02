@@ -8,6 +8,7 @@ export async function openWalletEntry(page){
  await page.locator('#positionStartTitle').waitFor();
  const opener=page.locator('#addWizard');
  await opener.click();
+ await page.locator('#wizardCategory').selectOption('crypto');
  await page.locator('#wizardScanWallet').click();
  await page.locator('#wizardDialog').waitFor({state:'hidden'});
  await page.locator('#editDialog').waitFor();

@@ -8,7 +8,11 @@ try{
  await page.goto('http://127.0.0.1:4173/');
  await page.locator('#mobileNav [data-page="more"]').click();
  const addProvider=page.locator('#addProvider'),addAccount=page.locator('#addAccount');
- for(const name of ['Depot Alpha','Bank Beta']){
+ await addAccount.click();
+ assert.equal(await page.locator('#saveDialog').innerText(),'Konto speichern');
+ await page.locator('#providerName').fill('Depot Alpha');
+ await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});
+ for(const name of ['Bank Beta']){
   await addProvider.click();
   assert.equal(await page.locator('#saveDialog').innerText(),'Anbieter speichern');
   await page.locator('#providerName').fill(name);
@@ -29,7 +33,7 @@ try{
  assert.equal(await page.locator('#editDialog').isVisible(),false);
  assert.equal(await addAccount.evaluate(el=>document.activeElement===el),true,'Focus restored after cancel');
  let m=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
- assert.equal(m.accounts.length,0,'Cancel cannot create account');
+ assert.equal(m.accounts.length,1,'Cancel cannot create account');
  await addAccount.click();
  await page.locator('#accountName').fill('Tastaturentwurf');
  page.once('dialog',d=>d.dismiss());
@@ -42,8 +46,8 @@ try{
  await page.locator('#mobileNav [data-page="positions"]').click();
  const addWizard=page.locator('#addWizard');
  await addWizard.click();
- assert.equal(await page.locator('#wizardProvider').inputValue(),'','No invented wizard provider');
- assert.equal(await page.locator('#wizardAccount').count(),0,'Account stays hidden until provider is chosen');
+ await page.locator('#wizardStorageEdit').click();
+ assert.equal(await page.locator('#wizardAccount option').count(),2,'One existing account and an explicit choice');
  await page.locator('#wizardProvider').selectOption('__new__');
  await page.locator('#wizardProviderName').fill('Temporärer Anbieter');
  page.once('dialog',d=>d.dismiss());

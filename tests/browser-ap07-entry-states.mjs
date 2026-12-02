@@ -14,8 +14,8 @@ const entryCopy={
 };
 const expectedCopy={
  dashboard:['Übersicht','Dein Vermögen, deine Konten und Depots auf einen Blick.'],
- history:['Verlauf','Entsteht automatisch aus deinen Anlagen und Buchungen'],
- positions:['0 Positionen','Bereit für Anlage, Wallet oder Guthaben'],
+ history:['Verlauf','Entsteht automatisch aus deinen Positionen und Buchungen'],
+ positions:['0 Positionen','Bereit für deine ersten Positionen'],
  bookings:['0 Buchungen','Bereit für CSV-Import oder Eintrag'],
  more:['System & Daten','Konten, Backups, Quellen und Datenschutz']
 };
@@ -44,7 +44,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     return box.y;
    };
    async function ordered(card,heading,description,action){
-    const text=await y(card.locator(description).last()),button=await y(card.locator(action).first());
+    const text=await y(card.locator(description).last()),button=action?await y(card.locator(action).first()):Infinity;
     assert.ok(await y(card.locator(heading).first())<text&&text<button,await card.innerText());
    }
    const layout=async filled=>{
@@ -143,14 +143,12 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    }
    await shown('#installButtonMobile');
    await ordered(page.locator('#accountSetupIntro'),'h2','ul li:last-child','#accountActions button');
-   const accountButtons=page.locator('#accountActions button');
-   assert.deepEqual(await accountButtons.allInnerTexts(),['+ Anbieter','+ Konto']);
-   const [providerBox,accountBox]=await Promise.all([accountButtons.first().boundingBox(),accountButtons.last().boundingBox()]);
-   assert.ok(providerBox&&accountBox&&Math.abs(accountBox.y-providerBox.y)<=1);
-   assert.ok(providerBox.x+providerBox.width<=accountBox.x);
+   const accountButtons=page.locator('#accountActions button:visible');
+   assert.deepEqual(await accountButtons.allInnerTexts(),['+ Konto oder Depot einrichten']);
+   assert.ok(await accountButtons.first().boundingBox());
    await accountButtons.first().focus();
    await page.keyboard.press('Tab');
-   assert.equal(await page.evaluate(()=>document.activeElement.id),'addAccount');
+   assert.notEqual(await page.evaluate(()=>document.activeElement.id),'addProvider');
    await page.locator('#sectionNav [data-section=moreData]').click();
    await ordered(page.locator('.panel:has(#moreData)'),'#localPortfolioTitle','#plainBackupHint','#exportBackup');
    const drive=page.locator('#googleDriveBackupSetup');
@@ -167,11 +165,12 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await go('dashboard');
    await ordered(page.locator('#onboarding'),'h2','p','#dashboardAddAsset');
    assert.deepEqual(await page.locator('#onboarding .toolbar-buttons button').allInnerTexts(),
-    ['+ Erste Anlage','CSV importieren','Backup importieren','Drive verbinden']);
+    ['+ Erste Position','CSV importieren','Backup importieren','Drive verbinden']);
    await go('history');
    await hidden('#sectionNav');
    await shown('#historyEntryPrompt');
-   await ordered(page.locator('#historyChart .portfolio-start-card'),'h2','ul li:last-child','button');
+   await ordered(page.locator('#historyChart .portfolio-start-card'),'h2','ul li:last-child');
+   assert.equal(await page.locator('#historyChart .portfolio-start-card button').count(),0);
    await go('bookings');
    await hidden('#sectionNav');
    assert.equal(await page.locator('.booking-scope').innerText(),'0 Buchungen');
@@ -179,12 +178,13 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await go('positions');
    await hidden('#addWallet');
    assert.equal(await page.locator('#mobileContext .entry-title').innerText(),'0 Positionen');
-   assert.equal(await page.getByRole('button',{name:'Wallet hinzufügen',exact:true}).count(),0);
+   assert.equal(await page.getByRole('button',{name:'Wallet scannen',exact:true}).count(),0);
    assert.equal(await page.locator('#addWallet').evaluate(el=>{el.focus();return document.activeElement===el;}),false);
    await ordered(page.locator('#positionList .portfolio-start-card'),'h2','ul li:last-child','#addWizard');
 
    await page.locator('#addWizard').click();
-   await ordered(page.locator('#wizardDialog .wizard-group:has(#wizardScanWallet)'),'h3','p','#wizardScanWallet');
+   await page.locator('#wizardCategory').selectOption('crypto');
+   await ordered(page.locator('#wizardDialog .wizard-group:has(#wizardScanWallet)'),'h3','#wizardQuery','#wizardScanWallet');
    await page.locator('#wizardScanWallet').press('Enter');
    await hidden('#wizardDialog');
    await shown('#editDialog');
@@ -194,7 +194,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
 
    // Exercise the real wizard, then check the original Wallet node's action.
    await page.locator('#addWizard').click();
-   await page.locator('#wizardKind').selectOption('cash');
+   await page.locator('#wizardCategory').selectOption('cash');
    await page.locator('#wizardProviderName').fill('Synthetic AP07 bank');
    await page.locator('#wizardAccountName').fill('Synthetic AP07 savings');
    await page.locator('#wizardQuantity').fill('1000');

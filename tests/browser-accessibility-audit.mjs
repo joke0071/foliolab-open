@@ -32,7 +32,7 @@ try{
   }
  }
  await page.locator('#sidebarNav [data-page="more"]').click();
- await page.locator('#addProvider').click();
+ await page.locator('#addAccount').click();
  const dialog=await page.evaluate(async()=>await window.axe.run(document.getElementById('editDialog'),{
   runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}
  }));

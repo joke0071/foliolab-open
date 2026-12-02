@@ -43,12 +43,15 @@ test('Other accounts/providers cannot dilute a depot; mixed cash is included, si
 });
 test('The only populated depot shares its provider summary and empty accounts show a compact status',()=>{
  const {m,provider,add}=fixture();
- m.accounts.unshift(createAccount({name:'Verrechnungskonto',type:'checking',providerId:provider.id},m));
+ const emptyAccount=createAccount({name:'Verrechnungskonto',type:'checking',providerId:provider.id},m);
+ m.accounts.unshift(emptyAccount);
  add('ETF A',60);add('ETF B',40);
  const before=frozenCopy(m),html=renderProviderAccounts(m,money,valueEUR,escapeHTML);
  assert.match(html,/provider-note">Depot · 2 Positionen/);
  assert.equal(html.split(money(100)).length-1,1);
- assert.doesNotMatch(html,/provider-account-head|data-action="view-account"|0 Positionen/);
+ assert.doesNotMatch(html,/provider-account-head|0 Positionen/);
+ assert.equal((html.match(/data-action="view-account"/g)||[]).length,1,'Only the empty account has the dedicated positions link');
+ assert.ok(html.includes('data-action="view-account" data-id="'+emptyAccount.id+'" aria-label="Positionen von Verrechnungskonto anzeigen"'));
  assert.ok(!html.includes('>'+money(0)+'<'));
  assert.match(html,/provider-empty-cash-card"><span class="simple-cash-label"><strong><span class="provider-mark" data-asset-kind="other" aria-hidden="true" data-letter="V"><\/span>Verrechnungskonto<\/strong><small>EUR<\/small><\/span><small class="provider-empty-cash-status">Kein Bestand erfasst/);
  assert.ok(html.indexOf('ETF B')<html.indexOf('Verrechnungskonto'));

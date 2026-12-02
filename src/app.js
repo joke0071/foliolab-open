@@ -1,9 +1,10 @@
+import {appendOnboardingAccount} from './asset-wizard-core.js';
 import {isDerivedQuoteText} from './journal-migration.js';
 import {withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {previewBookingCSV,writeBookingCSV} from './booking-csv.js';
 import {createMarketHeader} from './market-header.js';
 import {overviewChartView,historyCardSamples,historyPeriodSummary,drawdownHistory,filteredBookingNet} from './tab-summaries.js';
-import {bindDialogDisclosure,bindInfoDialog,createSectionViews} from './section-views.js';
+import {bindDialogDisclosure,bindInfoDialog,bindSecurityCatalog,createSectionViews} from './section-views.js';
 import {units,exact as exactDecimal,div,SCALE} from './decimal.js';
 import {createInstallHintPreference} from './install-hint-preference.js';
 import {bookingFileSelectionMarkup,createSharedImportUI,csvIntakeMarkup,onCSVFileDrop,showCSVIdentityReview} from './shared-import-ui.js';
@@ -126,7 +127,7 @@ let positionValueFilterRaw='',positionValueFilterExact='0',positionValueFilterEr
 let legacyAuditPerformed=false;let page='dashboard',filter='all',range='all',catalog=POPULAR_COINS.slice(),fullCatalog=false,editor=null,toastTimer=null,installPrompt=null,busy=false,positionLimit=100,bookingLimit=100,listingReviewOpen=false,listingReviewLimit=50;
 const $=id=>document.getElementById(id), esc=escapeHTML;
 const refreshPortfolioProjection=bindPortfolioProjection($('portfolioProjection'),()=>model);
-const transferMatchingUI=createTransferMatchingUI({focusFallback:bookingTransferFocusFallback,getModel:()=>model,assertCurrent:async()=>{assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();},commit:async draft=>{assertBookingWritable();model=draft;await save();},onCreate:kind=>$(kind==='cash'?'addWizard':'addBooking').click(),canCreate:kind=>!$(kind==='cash'?'addWizard':'addBooking').disabled});
+const transferMatchingUI=createTransferMatchingUI({focusFallback:bookingTransferFocusFallback,getModel:()=>model,assertCurrent:async()=>{assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();},commit:async draft=>{assertBookingWritable();model=draft;await save();},onCreate:kind=>kind==='cash'?assetWizard.open({kind:'cash'}):openBooking(),canCreate:kind=>!$(kind==='cash'?'addWizard':'addBooking').disabled});
 const bookingHistoryUI=createBookingHistoryUI({getModel:()=>model,getRevision:()=>portfolioStore.revision,commit:draft=>save(draft,{resetFilter:false})});
 const walletHistoryUI=createWalletHistoryUI({getModel:()=>model,commit:draft=>save(draft,{resetFilter:false}),commitBooking:draft=>{
  const count=draft.bookings.length-model.bookings.length;
@@ -537,7 +538,7 @@ function renderPositionHead(scope,review){
  const context=$('mobileContext');
  if(!model.positions.length){
   if(positionActions.parentElement.closest('.position-start-pill'))return;
-  context.innerHTML='<div class="entry-header position-start"><div><strong class="entry-title">0 Positionen</strong><small class="entry-prompt">Bereit für Anlage, Wallet oder Guthaben</small></div><div class="position-start-pill"></div></div>';
+  context.innerHTML='<div class="entry-header position-start"><div><strong class="entry-title">0 Positionen</strong><small class="entry-prompt">Bereit für deine ersten Positionen</small></div><div class="position-start-pill"></div></div>';
   context.querySelector('.position-start-pill').append(positionActions);
   return;
  }
@@ -656,7 +657,9 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   $('onboarding').classList.remove('hidden');
   $('dashboardActionsTitle').textContent=hasPortfolioData?'Schnellaktionen':'Willkommen bei FolioLab';
   $('dashboardActionsIntro').hidden=hasPortfolioData;
-  $('dashboardAddAsset').textContent=hasPortfolioData?'+ Anlage':'+ Erste Anlage';
+  const addPosition=$('dashboardAddAsset');
+  addPosition.textContent=hasPortfolioData?'+ Position':'+ Erste Position';
+  addPosition.title=hasPortfolioData?'Position hinzufügen':'Erste Position hinzufügen';
   $('dashboardPage').querySelector('.dashboard-history [data-go="history"]').hidden=!hasPortfolioData;
   $('dashboardPage').querySelector('.dashboard-providers [data-go="positions"]').hidden=!model.positions.length;
    const wealth=wealthView();
@@ -678,7 +681,7 @@ function renderOverviewChart(wealth=wealthView()){
  renderPeriodChange(view,view.samples);
  chart.setAttribute('aria-label',view.label+(allocationUnit==='percent'?' in Prozent':' in Euro'));
  if(!model.positions.length&&!data.length){
-  const intro='Sobald deine erste Anlage erfasst ist oder Daten importiert sind, entsteht hier automatisch dein Vermögensverlauf.';
+  const intro='Sobald deine erste Position erfasst ist oder Daten importiert sind, entsteht hier automatisch dein Vermögensverlauf.';
   chart.innerHTML=hasOverviewPortfolioData(model)?'<p class="empty-note">'+intro+'</p>':
    '<div class="portfolio-start-card"><p>'+intro+'</p><ul>'+
    '<li>'+svg('history',18)+'<div><strong>Vermögensentwicklung</strong><span>Verfolge die Entwicklung deines Gesamtvermögens.</span></div></li>'+
@@ -923,11 +926,10 @@ function renderHistory(){
  $('coverageCapital').hidden=Boolean(reference)||modelHistorySelected;
  $('coverageCapitalNote').hidden=Boolean(model.externalCashFlows?.length);
  const historyStart='<article class="portfolio-start-card" aria-labelledby="historyStartTitle"><h2 id="historyStartTitle">Mit dem Verlauf starten</h2>'+
-  '<p>Dein Vermögensverlauf entsteht automatisch aus Anlagen, Buchungen und importierten CSV-Historien.</p><ul>'+
+  '<p>Dein Vermögensverlauf entsteht automatisch aus deinen Positionen und Buchungen.</p><ul>'+
   '<li>'+svg('history',18)+'<div><strong>Tagesverlauf</strong><span>Automatische Bewertung aus historischen Kursen und Buchungen.</span></div></li>'+
   '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Rendite (IZF &amp; TTWROR)</strong><span>Geldgewichtete und zeitgewichtete Rendite für den gewählten Zeitraum.</span></div></li>'+
-  '<li>'+svg('more',18)+'<div><strong>Simulation</strong><span>Sparplan- und Markt-Szenarien auf Basis deines aktuellen Portfolios.</span></div></li></ul>'+
-  '<div class="toolbar-buttons"><button type="button" class="btn tonal" data-action="start-csv-import">CSV importieren</button></div></article>';
+  '<li>'+svg('more',18)+'<div><strong>Simulation</strong><span>Sparplan- und Markt-Szenarien auf Basis deines aktuellen Portfolios.</span></div></li></ul></article>';
  const historyIncomplete='<div class="history-empty-content"><p>Für den Verlauf fehlen historische Kurse oder Bestände.</p><button type="button" class="btn outline" data-action="history-positions">Positionen und Historie prüfen</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>';
  $('historyChart').innerHTML=emptyHistory?(model.positions.length?historyIncomplete:historyStart):relative?drawRelativeHistory(gain,historyChartStyle,wealth.basis==='observed'&&!modelHistorySelected):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
  comparisonToggle.closest('.history-capital-comparison').hidden=!$('historyChart').querySelector('.chart-plot')||relative||!reference;
@@ -1056,7 +1058,7 @@ function renderPositions(){
  if(emptyPositions){
   if($('positionList').contains(addAsset))return;
   $('positionList').innerHTML='<article class="portfolio-start-card" aria-labelledby="positionStartTitle"><h2 id="positionStartTitle">Mit Positionen starten</h2>'+
-   '<p>Erfasse deine erste Anlage, um dein Vermögen im Überblick zu sehen.</p><ul>'+
+   '<p>Erfasse deine erste Position, um dein Vermögen im Überblick zu sehen.</p><ul>'+
    '<li>'+svg('asset-etf',18)+'<div><strong>ETFs und Aktien</strong><span>Trage deine Wertpapiere mit Stückzahl und Kurs ein.</span></div></li>'+
    '<li>'+svg('wallet',18)+'<div><strong>Krypto-Wallets</strong><span>Verbinde eine unterstützte Wallet über ihre öffentliche Adresse.</span></div></li>'+
    '<li>'+svg('bank',18)+'<div><strong>Guthaben</strong><span>Erfasse den Kontostand deines Giro-, Tagesgeld- oder Festgeldkontos.</span></div></li></ul>'+
@@ -1231,10 +1233,7 @@ function renderBookings(){
  const bookingList=$('bookingList'),csvButton=$('openCSVImport');
  if(bookingList.contains(bookingActions))bookingActionsHome.append(bookingActions);
  bookingActions.classList.toggle('toolbar-buttons',emptyJournal);
- csvButton.classList.toggle('tonal',emptyJournal);
- csvButton.classList.toggle('outline',!emptyJournal);
- const firstAction=emptyJournal?$('addBooking'):csvButton;
- if(bookingActions.firstElementChild!==firstAction)bookingActions.prepend(firstAction);
+ if(bookingActions.firstElementChild!==csvButton)bookingActions.prepend(csvButton);
  const startCard=emptyJournal?
   '<article class="booking-start-card portfolio-start-card" aria-labelledby="bookingStartTitle"><h2 id="bookingStartTitle">Mit Buchungen starten</h2>'+
   '<p>Deine Positionen und Depotwerte funktionieren auch ohne vollständige Historie. Du kannst ab jedem Bewertungstag beginnen, etwa mit deinem nächsten Sparplan oder der nächsten Ausschüttung.</p>'+
@@ -1452,6 +1451,7 @@ function renderAccountEvidence(row,account,expanded){
  return '<section class="account-evidence-body"><h3>Datenstand</h3><ul>'+facts.map(text=>'<li>'+esc(text)+'</li>').join('')+'</ul><p class="small-help">Kein vollständiger Bank- oder Walletabgleich bestätigt. Eröffnungsdatum, historische Kurse, Wechselkurse und Anschaffungswerte müssen für den jeweiligen Zeitraum belegt sein. Importherkunft allein belegt keine vollständige Historie. Nicht zugeordnete Ein-/Auszahlungen können externe Geldflüsse sein.</p><div class="settings-actions"><button type="button" class="btn outline" data-action="view-account" data-id="'+esc(account.id)+'">Positionen prüfen</button>'+(row.unmatchedCashMovements?'<button type="button" class="btn outline" data-action="account-transfer-review">Transferzuordnung prüfen</button>':'')+'</div></section>';
 }
 function renderSettings(){
+ if(sectionHash('more')==='#moreSources')securityCatalog.refresh();
  updateConnectionTiles();
  renderHistoricalPriceCSVTools();
  renderMarketSupply();
@@ -1473,12 +1473,14 @@ function renderSettings(){
    '<div class="settings-provider-actions"><button class="row-btn" data-action="edit-provider" data-id="'+esc(p.id)+'" title="Anbieter bearbeiten" aria-label="Anbieter bearbeiten">'+svg('pencil',15)+'</button></div></div>';
  }).join(''):'<article id="accountSetupIntro" class="portfolio-start-card" aria-labelledby="accountSetupTitle">'+
   '<h2 id="accountSetupTitle">Mit Konten &amp; Anbietern starten</h2>'+
-  '<p>Beim Erfassen einer Anlage oder beim Import erkannter CSV-Dateien kann FolioLab die passenden Anbieter und Konten automatisch anlegen.</p><ul>'+
+  '<p>Beim Erfassen einer Position oder beim Import erkannter CSV-Dateien kann FolioLab die passenden Anbieter und Konten automatisch anlegen.</p><ul>'+
   '<li>'+svg('bank',18)+'<div><strong>Broker &amp; Banken</strong><span>Ordne Depots, Giro- und Sparkonten deinem Anbieter zu.</span></div></li>'+
   '<li>'+svg('wallet',18)+'<div><strong>Krypto-Börsen &amp; Wallets</strong><span>Erfasse Bestände nach Börse oder Wallet getrennt.</span></div></li>'+
   '<li>'+svg('network',18)+'<div><strong>Getrennte Bestände &amp; Verrechnungskonten</strong><span>Führe Wertpapiere und verfügbares Guthaben auf eigenen Konten.</span></div></li></ul></article>';
  const accountStart=$('accountSetupIntro');
  (accountStart??accountActionsHome).append(accountActions);
+ $('addProvider').hidden=Boolean(accountStart);
+ $('addAccount').textContent=accountStart?'+ Konto oder Depot einrichten':'+ Konto';
  accountActions.classList.toggle('toolbar-buttons',Boolean(accountStart));
  renderRefreshFrequency();
  if(document.activeElement!==$('solanaRpc'))$('solanaRpc').value=model.settings.solanaRpc||'';
@@ -1675,7 +1677,7 @@ function openCashBalanceCheck(positionId){
  $('cashReference').addEventListener('input',clear);
  $('cashReferenceCurrent').addEventListener('change',clear);
 }
-function openProvider(p,onSaved){
+function openProvider(p){
  showDialog(p?'Anbieter bearbeiten':'Anbieter hinzufügen','FREIE ANBIETERWAHL',
  '<p class="dialog-intro">Name eingeben, z. B. „f“, und einen passenden Anbieter aus den Vorschlägen wählen. Der Typ wird vorgeschlagen, kann aber geändert werden. Die Liste funktioniert offline; es findet keine Internetsuche statt.</p>'+
  '<label class="field"><span>Anbietername</span><input name="name" id="providerName" required maxlength="80" autocomplete="off" value="'+esc(p?.name||'')+'" placeholder="z. B. Flatex, Trade Republic …"></label>'+
@@ -1689,8 +1691,6 @@ function openProvider(p,onSaved){
   const x=createProvider({...v,name,id:p?.id});
   if(p)model.providers=model.providers.map(a=>a.id===p.id?x:a);else model.providers.push(x);
   await save();notify('Anbieter gespeichert.');
-  // Continue only after a successful save and the existing close/focus cleanup.
-  if(typeof onSaved==='function')$('editDialog').addEventListener('close',()=>onSaved(x),{once:true});
  });
  const name=$('providerName'),matches=$('providerMatches'),type=$('providerType');
  const show=()=>{matches.innerHTML=providerMatchMarkup(name.value);matches.classList.toggle('hidden',!name.value.trim());};
@@ -1732,12 +1732,16 @@ function openLegacyOpeningDate(positionId){
 }
 function openAccount(a,defaultProviderId){
  const interestAsOf=localToday();
- if(!model.providers.length){openProvider(null,provider=>openAccount(a,provider.id));notify('Zuerst einen Anbieter anlegen. Danach öffnet sich die Kontoanlage.');return;}
- const providerId=a?.providerId||defaultProviderId||model.accounts.find(x=>x.id===model.settings?.lastAccountId)?.providerId||(model.providers.length===1?model.providers[0].id:'');
- const provider=model.providers.find(p=>p.id===providerId),suggestion=suggestedAccountForProvider(provider?.type||'other');
- showDialog(a?'Konto bearbeiten':'Konto hinzufügen','KONTEN UND DEPOTS',
- '<p class="dialog-intro">Anbieter auswählen und einen Kontonamen eintippen. Passende Kontotypen werden vorgeschlagen; Name und Typ bleiben frei bearbeitbar.</p>'+
- '<label class="field"><span>Anbieter</span><select id="accountProvider" name="providerId" required><option value="">Anbieter auswählen</option>'+options(model.providers.map(p=>[p.id,p.name]),providerId)+'</select></label>'+
+ const first=!a&&!model.providers.length;
+ const providerId=a?.providerId||defaultProviderId||(first?'__new__':model.providers.length===1?model.providers[0].id:'');
+ const provider=model.providers.find(p=>p.id===providerId),suggestion=suggestedAccountForProvider(provider?.type||(first?'broker':'other'));
+ showDialog(a?'Konto bearbeiten':first?'Konto oder Depot einrichten':'Konto hinzufügen','KONTEN UND DEPOTS',
+ '<p class="dialog-intro">'+(first?'Anbieter und Konto werden gemeinsam gespeichert. Name, Kontotyp und Währung kannst du anpassen.':'Anbieter auswählen und einen Kontonamen eintippen. Passende Kontotypen werden vorgeschlagen; Name und Typ bleiben frei bearbeitbar.')+'</p>'+
+ '<label class="field"'+(first?' hidden':'')+'><span>Anbieter</span><select id="accountProvider" name="providerId" required><option value="">Anbieter auswählen</option>'+
+ options([...model.providers.map(p=>[p.id,p.name]),...(!a?[['__new__','+ Neuen Anbieter anlegen']]:[])],providerId)+'</select></label>'+
+ (!a?'<div id="accountNewProvider"'+(first?'':' hidden')+'><label class="field"><span>Anbietername</span><input name="providerName" id="providerName" maxlength="80" autocomplete="off"></label>'+
+ '<div id="providerMatches" class="onboarding-suggestions" role="region" aria-label="Anbietervorschläge" hidden></div>'+
+ '<label class="field"><span>Anbietertyp</span><select name="providerType" id="providerType">'+options(Object.entries(types),'broker')+'</select></label></div>':'')+
  '<label class="field"><span>Kontoname</span><input name="name" id="accountName" type="text" required maxlength="100" autocomplete="off" value="'+esc(a?.name||suggestion[0])+'" placeholder="Girokonto, Wertpapierdepot …"></label>'+
  '<div class="onboarding-suggestions" id="accountMatches" role="region" aria-label="Kontovorschläge"></div>'+
  '<div class="field-row"><label class="field"><span>Kontotyp</span><select name="type" id="accountType">'+options(Object.entries(accountTypes),a?.type||suggestion[1])+'</select></label>'+
@@ -1748,12 +1752,16 @@ function openAccount(a,defaultProviderId){
  async v=>{
   if(a&&a.providerId!==v.providerId&&model.positions.some(p=>p.accountId===a.id))throw Error('Konto mit Positionen kann nicht zu einem anderen Anbieter verschoben werden.');
   // Validate account and opening valuation before mutating either collection.
-  const next=createAccount({...v,id:a?.id,cashTerms:cashTermsFromForm(v,a?.cashTerms),interestTerms:interestTermsFromForm($('editorForm'))},model);
+  const draft=structuredClone(model);
+  const cashTerms=cashTermsFromForm(v,a?.cashTerms),interestTerms=interestTermsFromForm($('editorForm'));
+  const next=a?createAccount({...v,id:a.id,cashTerms,interestTerms},draft):appendOnboardingAccount(draft,{
+   providerId:v.providerId,providerName:v.providerName,providerType:v.providerType,accountId:'__new__',
+   accountName:v.name,accountType:v.type,accountCurrency:v.currency,cashTerms,interestTerms
+  }).account;
   const opening=a?null:openingCashInput({amount:v.initialBalance,currency:next.currency,fxRate:v.openingFxRate});
   const openingDate=String(v.initialBalanceDate||'').trim();
   if(opening&&(!/^\d{4}-\d{2}-\d{2}$/.test(openingDate)||Number.isNaN(Date.parse(openingDate))||new Date(openingDate+'T12:00:00Z').toISOString().slice(0,10)!==openingDate||openingDate>new Date().toISOString().slice(0,10)))throw Error('Bitte ein gültiges Anfangsbestandsdatum bis heute angeben.');
-  const draft=structuredClone(model);
-  if(a)draft.accounts=draft.accounts.map(x=>x.id===a.id?next:x);else draft.accounts.push(next);
+  if(a)draft.accounts=draft.accounts.map(x=>x.id===a.id?next:x);
   if(!a&&!opening&&String(v.initialBalance??'').trim()&&['checking','savings'].includes(next.type)){
    const position=createPosition({kind:'cash',name:next.currency+' Guthaben',symbol:next.currency,quantity:'0',price:1,
     currency:next.currency,providerId:next.providerId,accountId:next.id},draft);
@@ -1764,7 +1772,8 @@ function openAccount(a,defaultProviderId){
    draft.positions.push(position);
    executeTransaction(draft,{type:'deposit',date:openingDate,positionId:position.id,quantity:opening.quantity,fxRate:opening.fxRate,opening:{boundary:'start'}});
   }
-  draft.settings.lastAccountId=next.id;model=draft;await save();notify('Konto gespeichert.');
+  if(busy)throw Error('Kurs- oder Wallet-Abruf läuft. Bitte nach dem Abschluss erneut speichern.');
+  draft.settings.lastAccountId=next.id;await save(draft);notify(v.providerId==='__new__'?'Anbieter und Konto gespeichert.':'Konto gespeichert.');
  });
  bindCashTermsForm($('editorForm'));
  bindInterestForm($('editorForm'),{onEdit:()=>{if(editor)editor.dirty=true;},calculate:async parameters=>{
@@ -1777,6 +1786,34 @@ function openAccount(a,defaultProviderId){
  const providerSelect=$('accountProvider'),name=$('accountName'),type=$('accountType'),area=$('accountMatches');
  if(!a){
   const currency=$('accountCurrency'),amount=$('accountOpeningAmount'),wrap=$('accountOpeningFxWrap'),fx=$('accountOpeningFx');
+  const providerName=$('providerName'),providerType=$('providerType'),matches=$('providerMatches');
+  const updateSuggestion=typeId=>{
+   if(name.dataset.userEdited)return;
+   const [label,accountType]=suggestedAccountForProvider(typeId);
+   name.value=label;type.value=accountType;
+  };
+  const setProviderType=typeId=>{providerType.value=typeId;updateSuggestion(typeId);};
+  providerName.addEventListener('input',()=>{
+   const exact=providerExact(providerName.value);
+   if(exact)setProviderType(exact.type);
+   matches.innerHTML=providerMatchMarkup(providerName.value);
+   matches.hidden=!providerName.value.trim();
+  });
+  matches.addEventListener('click',event=>{
+   const preset=event.target.closest('[data-provider-preset]');if(!preset)return;
+   const exact=providerExact(preset.dataset.providerPreset);if(!exact)return;
+   providerName.value=exact.name;setProviderType(exact.type);matches.hidden=true;
+   if(editor)editor.dirty=true;
+   providerName.focus();
+  });
+  providerType.addEventListener('change',()=>updateSuggestion(providerType.value));
+  providerSelect.addEventListener('change',()=>{
+   const add=providerSelect.value==='__new__';
+   $('accountNewProvider').hidden=!add;providerName.required=add;
+   if(add){updateSuggestion(providerType.value);providerName.focus();}
+  });
+  providerName.required=first;
+  type.addEventListener('change',()=>{name.dataset.userEdited='true';});
   let previousCurrency=currency.value;
   const sync=()=>{
    $('accountOpeningLabel').textContent='Startguthaben ('+currency.value+') · optional';
@@ -1795,7 +1832,7 @@ function openAccount(a,defaultProviderId){
  const align=()=>{const p=model.providers.find(x=>x.id===providerSelect.value),exact=accountExact(name.value,p?.type||'other');if(exact)type.value=exact[1];};
  providerSelect.addEventListener('change',()=>{
   const p=model.providers.find(x=>x.id===providerSelect.value),next=suggestedAccountForProvider(p?.type||'other');
-  if(!a&&!name.dataset.userEdited){name.value=next[0];type.value=next[1];}
+  if(!a&&p&&!name.dataset.userEdited){name.value=next[0];type.value=next[1];}
   show();
  });
  name.addEventListener('input',()=>{name.dataset.userEdited='true';align();show();});
@@ -1898,7 +1935,7 @@ function polishPositionEditorLayout(position){
  if(position?.wallet?.enabled)walletMore.open=true;
 }
 function refreshPosForm(){const kind=$('positionKind').value,crypto=kind==='crypto';$('coinGroup').classList.toggle('hidden',!crypto);$('walletGroup').classList.toggle('hidden',!crypto);$('securityGroup').classList.toggle('hidden',!['etf','stock','fund'].includes(kind));$('exchangeField').classList.toggle('hidden',!['etf','stock','fund'].includes(kind));$('marketIdentifiers').classList.toggle('hidden',!['etf','stock','fund'].includes(kind));$('positionMarketMore').classList.toggle('hidden',!['etf','stock','fund'].includes(kind));$('positionWalletMore').classList.toggle('hidden',!crypto);const coinCurrency=$('positionCurrency');if(crypto&&coinCurrency.value!=='EUR'){coinCurrency.value='EUR';} if(crypto){const currPos=$('fxWrap').querySelector('input');currPos.value=1;}$('fxWrap').classList.toggle('hidden',coinCurrency.value==='EUR'||crypto);$('walletDetails').classList.toggle('hidden',!$('walletEnabled').checked);const chain=$('walletChain').value;$('tokenFields').classList.toggle('hidden',!['erc20','spl'].includes(chain));$('chainIdField').classList.toggle('hidden',!['evm','erc20'].includes(chain));$('walletHdField').classList.toggle('hidden',chain!=='btc-hd');}
-function openPosition(p){++lookupSequence;securityCache.clear();if(!model.providers.length){go('more');openProvider();notify('Lege zuerst einen Anbieter an.');return;}const target=p?.providerId||model.providers[0].id;if(!model.accounts.some(a=>a.providerId===target)){openAccount(null,target);notify('Lege zuerst ein Konto oder Depot an.');return;}showDialog(p?'Position bearbeiten':'Position hinzufügen','DEIN PORTFOLIO',posForm(p),async (v)=>{const wallet=v.walletEnabled?{enabled:true,chain:v.walletChain,address:v.walletAddress,contract:v.walletContract,decimals:v.walletDecimals,chainId:v.walletChainId,addressType:v.walletHdType}:null;if(p?.managementSource==='transactions'){v.quantity=p.quantityExact??p.quantity;v.costBasisEUR=p.costBasisEUR;}const listingChanged=Boolean(p&&['symbol','currency','exchange','mic','isin'].some(k=>String(p[k]||'').toUpperCase()!==String(v[k]||'').toUpperCase()));const pos=createPosition({...v,archived:p?.archived,id:p?.id,wallet,managementSource:p?.managementSource,updatedAt:p?.updatedAt,realizedPnLEUR:p?.realizedPnLEUR,
+function openPosition(p){if(!p){notify('Diese Position ist nicht mehr verfügbar.',true);return;}++lookupSequence;securityCache.clear();showDialog('Position bearbeiten','DEIN PORTFOLIO',posForm(p),async (v)=>{const wallet=v.walletEnabled?{enabled:true,chain:v.walletChain,address:v.walletAddress,contract:v.walletContract,decimals:v.walletDecimals,chainId:v.walletChainId,addressType:v.walletHdType}:null;if(p?.managementSource==='transactions'){v.quantity=p.quantityExact??p.quantity;v.costBasisEUR=p.costBasisEUR;}const listingChanged=Boolean(p&&['symbol','currency','exchange','mic','isin'].some(k=>String(p[k]||'').toUpperCase()!==String(v[k]||'').toUpperCase()));const pos=createPosition({...v,archived:p?.archived,id:p?.id,wallet,managementSource:p?.managementSource,updatedAt:p?.updatedAt,realizedPnLEUR:p?.realizedPnLEUR,
    // Hidden legacy field must survive a normal edit even though TradingView is no longer offered.
    tradingViewSymbol:p?.tradingViewSymbol||'',
    costBasisExact:p&&String(v.costBasisEUR)===String(p.costBasisEUR)?p.costBasisExact:undefined,
@@ -2009,18 +2046,23 @@ function openListingReview(){
 // reviews all discovered assets before anything is persisted.
 let scannedWalletAssets=[];let scannedWalletKey='',walletScanGeneration=0;
 const walletScanIdentity=(network,address,addressType='auto')=>network+'|'+address+'|'+(network==='btc-hd'?addressType:'');
-function openWalletImport(){
+function positionAccountContext(){
+ return page==='positions'&&filter.startsWith('account:')?filter.slice('account:'.length):undefined;
+}
+function openWalletImport({accountId}={}){
+ const explicit=model.accounts.find(account=>account.id===accountId&&account.type==='wallet');
+ let preferredWallet=explicit?.id;
  scannedWalletAssets=[];scannedWalletKey='';walletScanGeneration++;
  const networks=NETWORKS.filter(n=>n.mode!=='manual').map(n=>[n.id,n.name+' · '+n.note]);
  const walletProviders=model.providers.filter(p=>p.type==='wallet');
  const otherProviders=model.providers.filter(p=>p.type!=='wallet');
  // Never attach a scan to the first of several existing wallet providers.
- const selectedProvider=walletProviders.length===1?walletProviders[0].id:walletProviders.length?'':'__new__';
- const providers=(walletProviders.length>1?'<option value="">Wallet-Anbieter auswählen</option>':'')+
+ const selectedProvider=explicit?.providerId||(accountId!==undefined?'':walletProviders.length===1?walletProviders[0].id:walletProviders.length?'':'__new__');
+ const providers=(!selectedProvider?'<option value="">Wallet-Anbieter auswählen</option>':'')+
   '<option value="__new__"'+(selectedProvider==='__new__'?' selected':'')+'>+ Neue Wallet anlegen</option>'+
   (walletProviders.length?'<optgroup label="Wallet-Anbieter">'+options(walletProviders.map(p=>[p.id,p.name]),selectedProvider)+'</optgroup>':'')+
   (otherProviders.length?'<optgroup label="Andere Anbieter">'+options(otherProviders.map(p=>[p.id,p.name]),selectedProvider)+'</optgroup>':'');
- showDialog('Wallet hinzufügen','NUR ÖFFENTLICHE DATEN',
+ showDialog('Wallet scannen','NUR ÖFFENTLICHE DATEN',
   '<p class="dialog-intro">Lass FolioLab deine Coins anhand einer öffentlichen Adresse erkennen. Du verbindest kein Konto und gibst keine Zugriffsrechte frei.</p>'+
   '<label class="field"><span>Blockchain</span><select id="scanNetwork" name="network">'+options(networks,'1')+'</select></label>'+
   '<label class="field"><span>Öffentliche Wallet-Adresse</span><input name="address" id="scanAddress" required autocomplete="off" spellcheck="false" placeholder="0x…" aria-describedby="scanAddressHint"></label>'+
@@ -2092,12 +2134,12 @@ function openWalletImport(){
  const toggleNew=()=>{
   $('scanProviderName').parentElement.classList.toggle('hidden',$('scanProvider').value!=='__new__');
   const wallets=model.accounts.filter(a=>a.providerId===$('scanProvider').value&&a.type==='wallet');
-  const selectedAccount=wallets.length===1?wallets[0].id:wallets.length?'':'__new__';
-  $('scanAccount').innerHTML=(wallets.length>1?'<option value="">Wallet-Konto auswählen</option>':'')+
+  const selectedAccount=wallets.some(a=>a.id===preferredWallet)?preferredWallet:wallets.length===1?wallets[0].id:wallets.length||!$('scanProvider').value?'':'__new__';
+  $('scanAccount').innerHTML=(!selectedAccount?'<option value="">Wallet-Konto auswählen</option>':'')+
    options([...wallets.map(a=>[a.id,a.name]),['__new__','+ Neues Wallet-Konto']],selectedAccount);
   updateSave();
  };
- $('scanProvider').addEventListener('change',toggleNew);$('scanAccount').addEventListener('change',updateSave);toggleNew();
+ $('scanProvider').addEventListener('change',()=>{preferredWallet=undefined;toggleNew();});$('scanAccount').addEventListener('change',updateSave);toggleNew();
  const updateHdHint=()=>{
   const network=$('scanNetwork').value,hd=network==='btc-hd';
   $('hdPrivacyHint').classList.toggle('hidden',!hd);
@@ -2998,19 +3040,19 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
  if(initialFiles)void chooseCSV(initialFiles);
  else if(openPicker)$('csvFile').click();
 }
-function openBooking(){
+function openBooking({type,positionId}={}){
  const list=model.positions.filter(p=>!p.wallet?.enabled);
- if(!list.length)return assetWizard.open();
+ if(!list.length)return assetWizard.open({booking:true,type,kind:type==='deposit'?'cash':undefined});
  const today=new Date().toISOString().slice(0,10);
  // Only an explicit previous choice or a single available position can be preselected.
- const preferred=list.find(p=>p.id===model.settings?.lastPositionId)||(list.length===1?list[0]:null);
+ const preferred=list.find(p=>p.id===(positionId??model.settings?.lastPositionId))||(list.length===1?list[0]:null);
  let referenceRequest=null, appliedReference=null;
  const commonTypes=['buy','sell','deposit','withdraw','dividend','interest','reward','fee','tax','transfer'];
- const typeOptions='<optgroup label="Häufige Buchungen">'+options(commonTypes.map(k=>[k,TX_TYPES[k]]),preferred?.kind==='cash'?'deposit':'buy')+'</optgroup>'+
+ const typeOptions='<optgroup label="Häufige Buchungen">'+options(commonTypes.map(k=>[k,TX_TYPES[k]]),type||(preferred?.kind==='cash'?'deposit':'buy'))+'</optgroup>'+
    '<optgroup label="Weitere Vorgänge & Kapitalmaßnahmen">'+options(Object.entries(TX_TYPES).filter(([k])=>k!=='flatex_cancellation'&&!commonTypes.includes(k)),null)+'</optgroup>';
  showDialog('Buchung hinzufügen','BUCHUNGEN',
-  '<p class="dialog-intro">Wähle die Anlage und den Vorgang. FolioLab zeigt nur die dafür benötigten Angaben.</p>'+
-  '<label class="field"><span>Anlage oder Konto</span><select name="positionId" id="bookingPosition" required>'+(preferred?'':'<option value="">Anlage oder Konto auswählen</option>')+options(list.map(p=>[p.id,p.name]),preferred?.id)+'</select></label>'+
+  '<p class="dialog-intro">Wähle die Position und den Vorgang. FolioLab zeigt nur die dafür benötigten Angaben.</p>'+
+  '<label class="field"><span>Position oder Konto</span><select name="positionId" id="bookingPosition" required>'+(preferred?'':'<option value="">Position oder Konto auswählen</option>')+options(list.map(p=>[p.id,p.name]),preferred?.id)+'</select></label>'+
   '<div class="field-row"><label class="field"><span>Was ist passiert?</span><select name="type" id="bookingType">'+typeOptions+'</select></label>'+
     field('Datum','date',today,'date','required max="'+today+'"')+'</div>'+
   '<div id="bookingQuantityWrap" class="field-row">'+
@@ -3441,7 +3483,7 @@ function openHistoricalPriceCSV(positionId){
  },{once:true});
  input.click();
 }
-async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){case 'archive-position':openPositionArchive(id);break;case 'select-positions':positionSelecting=true;renderPositions();focusPositionSelection();break;case 'archive-selected':openSelectedPositionArchive();break;case 'clear-position-selection':selectedPositionIds=[];renderPositions();focusPositionSelection();break;case 'cancel-selection':selectedPositionIds=[];positionSelecting=false;renderPositions();focusPositionSelection();break;case 'preview-removal':openPositionRemoval();break;case 'refresh-quality-sources':{const pending=refreshAll();renderPositions();await pending;if(page==='positions'&&qualityReviewOpen){renderPositions();$('qualityReviewSourceActions').querySelector('button')?.focus({preventScroll:true});}break;}case 'toggle-quality-review':if(qualityReviewOpen)closeQualityReview();else openQualityReview();break;case 'open-quality-review':openQualityReview();break;case 'close-quality-review':closeQualityReview();break;case 'more-quality-review':{const previous=qualityReviewLimit;qualityReviewLimit+=50;renderPositions();const next=$('qualityReviewList').children[previous];(next?.querySelector('button')||$('qualityReviewHeading')).focus({preventScroll:true});next?.scrollIntoView({block:'nearest'});break;}case 'review-legacy-quote':if(!qualityReviewOpen)openQualityReview();$('legacyQuoteAudit').open=true;legacyAuditPerformed=true;renderLegacyQuoteAudit();$('runLegacyQuoteAudit').focus();break;case 'reset-quality-review':reviewKind='all';reviewAccount='';qualityReviewLimit=50;renderPositions();$('qualityReviewKind').focus();break;case 'reset-booking-month':bookingMonth='';$('bookingSearch').value='';bookingLimit=100;renderBookings();$('summaryMonth').focus();break;case 'reset-booking-filters':bookingMonth='';$('bookingSearch').value='';$('bookingFilterType').value='';$('bookingArchiveFilter').value='all';bookingLimit=100;renderBookings();$('bookingSearch').focus();break;case 'reset-income-filters':incomeYear='';incomeAccount='';incomeLimit=100;renderBookings();$('incomeYear').focus();break;case 'more-income-lines':incomeLimit+=100;renderBookings();$('incomeRecords').open=true;break;case 'more-fifo-lines':{const previous=incomeLimit;incomeLimit+=100;renderBookings();$('annualAttribution').open=true;const details=$('annualFifoRecords');details.open=true;details.querySelectorAll('.annual-record summary')[previous]?.focus();break;}case 'booking-transfer':transferMatchingUI.open(button,{bookingId:id});break;case 'account-transfer-review':case 'transfer-matching':transferMatchingUI.open(button);break;case 'check-cash-balance':openCashBalanceCheck(id);break;case 'booking-history':bookingHistoryUI.open(id,button);break;case 'wallet-history':walletHistoryUI.open(id,button);break;case 'retry-price-chart':showPositionDetail(id);break;case 'import-price-history':openHistoricalPriceCSV(id);break;case 'remove-price-history':{if(!model.priceHistories?.[id])break;if(confirm('Nur die für diese Position importierten CSV-Kurse entfernen? Bestand und Buchungen bleiben unverändert.')){const previous=model.priceHistories[id];delete model.priceHistories[id];try{await save();}catch(err){model.priceHistories[id]=previous;notify(err.message,true);break;}notify('Importierten Kursverlauf entfernt.');}break;}case 'more-listing-review':listingReviewLimit+=50;renderPositions();break;case 'more-positions':positionLimit+=100;renderPositions();break;case 'more-bookings':bookingLimit+=100;renderBookings();break;case 'start-booking':openBooking();break;case 'start-csv':openCSVImport({openPicker:true});break;case 'view-account':filter='account:'+id;go('positions');break;case 'history-positions':go('positions');break;case 'start-wizard':assetWizard.open();break;case 'start-provider':go('more');openProvider();break;case 'start-wallet':openWalletImport();break;case 'start-csv-import':$('openCSVImport').click();break;case 'start-import':$('backupFile').click();break;case 'start-drive':openDriveSettings();break;case 'date-legacy-opening':openLegacyOpeningDate(id);break;case 'edit-position':openPosition(model.positions.find(x=>x.id===id));break;case 'delete-position':confirmDeletePosition(id);break;case 'edit-provider':openProvider(model.providers.find(x=>x.id===id));break;case 'edit-account':openAccount(model.accounts.find(x=>x.id===id));break;case 'delete-account':{if(model.positions.some(p=>p.accountId===id))return notify('Konto enthält Positionen – zuerst umziehen oder löschen.',true);if(confirm('Konto wirklich löschen?')){model.accounts=model.accounts.filter(a=>a.id!==id);await save();}break;}case 'delete-provider':{if(model.positions.some(p=>p.providerId===id)||model.accounts.some(a=>a.providerId===id))return notify('Dieser Anbieter besitzt noch Konten oder Positionen.',true);if(confirm('Anbieter wirklich löschen?')){model.providers=model.providers.filter(x=>x.id!==id);if(filter===id)filter='all';await save();}break;}
+async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){case 'archive-position':openPositionArchive(id);break;case 'select-positions':positionSelecting=true;renderPositions();focusPositionSelection();break;case 'archive-selected':openSelectedPositionArchive();break;case 'clear-position-selection':selectedPositionIds=[];renderPositions();focusPositionSelection();break;case 'cancel-selection':selectedPositionIds=[];positionSelecting=false;renderPositions();focusPositionSelection();break;case 'preview-removal':openPositionRemoval();break;case 'refresh-quality-sources':{const pending=refreshAll();renderPositions();await pending;if(page==='positions'&&qualityReviewOpen){renderPositions();$('qualityReviewSourceActions').querySelector('button')?.focus({preventScroll:true});}break;}case 'toggle-quality-review':if(qualityReviewOpen)closeQualityReview();else openQualityReview();break;case 'open-quality-review':openQualityReview();break;case 'close-quality-review':closeQualityReview();break;case 'more-quality-review':{const previous=qualityReviewLimit;qualityReviewLimit+=50;renderPositions();const next=$('qualityReviewList').children[previous];(next?.querySelector('button')||$('qualityReviewHeading')).focus({preventScroll:true});next?.scrollIntoView({block:'nearest'});break;}case 'review-legacy-quote':if(!qualityReviewOpen)openQualityReview();$('legacyQuoteAudit').open=true;legacyAuditPerformed=true;renderLegacyQuoteAudit();$('runLegacyQuoteAudit').focus();break;case 'reset-quality-review':reviewKind='all';reviewAccount='';qualityReviewLimit=50;renderPositions();$('qualityReviewKind').focus();break;case 'reset-booking-month':bookingMonth='';$('bookingSearch').value='';bookingLimit=100;renderBookings();$('summaryMonth').focus();break;case 'reset-booking-filters':bookingMonth='';$('bookingSearch').value='';$('bookingFilterType').value='';$('bookingArchiveFilter').value='all';bookingLimit=100;renderBookings();$('bookingSearch').focus();break;case 'reset-income-filters':incomeYear='';incomeAccount='';incomeLimit=100;renderBookings();$('incomeYear').focus();break;case 'more-income-lines':incomeLimit+=100;renderBookings();$('incomeRecords').open=true;break;case 'more-fifo-lines':{const previous=incomeLimit;incomeLimit+=100;renderBookings();$('annualAttribution').open=true;const details=$('annualFifoRecords');details.open=true;details.querySelectorAll('.annual-record summary')[previous]?.focus();break;}case 'booking-transfer':transferMatchingUI.open(button,{bookingId:id});break;case 'account-transfer-review':case 'transfer-matching':transferMatchingUI.open(button);break;case 'check-cash-balance':openCashBalanceCheck(id);break;case 'booking-history':bookingHistoryUI.open(id,button);break;case 'wallet-history':walletHistoryUI.open(id,button);break;case 'retry-price-chart':showPositionDetail(id);break;case 'import-price-history':openHistoricalPriceCSV(id);break;case 'remove-price-history':{if(!model.priceHistories?.[id])break;if(confirm('Nur die für diese Position importierten CSV-Kurse entfernen? Bestand und Buchungen bleiben unverändert.')){const previous=model.priceHistories[id];delete model.priceHistories[id];try{await save();}catch(err){model.priceHistories[id]=previous;notify(err.message,true);break;}notify('Importierten Kursverlauf entfernt.');}break;}case 'more-listing-review':listingReviewLimit+=50;renderPositions();break;case 'more-positions':positionLimit+=100;renderPositions();break;case 'more-bookings':bookingLimit+=100;renderBookings();break;case 'start-booking':openBooking();break;case 'start-csv':openCSVImport({openPicker:true});break;case 'view-account':filter='account:'+id;go('positions');break;case 'history-positions':go('positions');break;case 'start-wizard':assetWizard.open({accountId:positionAccountContext()});break;case 'start-provider':go('more');openAccount();break;case 'start-wallet':openWalletImport();break;case 'start-csv-import':$('openCSVImport').click();break;case 'start-import':$('backupFile').click();break;case 'start-drive':openDriveSettings();break;case 'date-legacy-opening':openLegacyOpeningDate(id);break;case 'edit-position':openPosition(model.positions.find(x=>x.id===id));break;case 'delete-position':confirmDeletePosition(id);break;case 'edit-provider':openProvider(model.providers.find(x=>x.id===id));break;case 'edit-account':openAccount(model.accounts.find(x=>x.id===id));break;case 'delete-account':{if(model.positions.some(p=>p.accountId===id))return notify('Konto enthält Positionen – zuerst umziehen oder löschen.',true);if(confirm('Konto wirklich löschen?')){model.accounts=model.accounts.filter(a=>a.id!==id);await save();}break;}case 'delete-provider':{if(model.positions.some(p=>p.providerId===id)||model.accounts.some(a=>a.providerId===id))return notify('Dieser Anbieter besitzt noch Konten oder Positionen.',true);if(confirm('Anbieter wirklich löschen?')){model.providers=model.providers.filter(x=>x.id!==id);if(filter===id)filter='all';await save();}break;}
 }}
 // Only explicit successful model replacements discard API drafts. Ordinary
 // render/save paths must keep the user's unfinished form values.
@@ -3506,7 +3548,7 @@ function initEvents(){
   const input=event.target.closest('[data-position-select]');if(!input||!positionSelecting)return;
   try{selectedPositionIds=updatePositionSelection(model,selectedPositionIds,{type:'toggle',id:input.dataset.positionSelect});renderPositionSelection();}catch(error){input.checked=false;notify(error.message,true);}
  });
-$('resolveListings').addEventListener('click',openListingReview);$('addProvider').addEventListener('click',()=>openProvider());$('addAccount').addEventListener('click',()=>openAccount());$('addWizard').addEventListener('click',()=>assetWizard.open());$('addWallet').addEventListener('click',openWalletImport);$('addBooking').addEventListener('click',openBooking);onCSVFileDrop($('bookingsPage'),files=>{
+$('resolveListings').addEventListener('click',openListingReview);$('addProvider').addEventListener('click',()=>{if(model.providers.length)openProvider();});$('addAccount').addEventListener('click',()=>openAccount());$('addWizard').addEventListener('click',()=>assetWizard.open({accountId:positionAccountContext()}));$('addWallet').addEventListener('click',()=>openWalletImport({accountId:positionAccountContext()}));$('addBooking').addEventListener('click',()=>openBooking());onCSVFileDrop($('bookingsPage'),files=>{
  if($('editDialog').open)return;
  try{openCSVImport({files,openPicker:true});}catch(error){notify(error.message,true);}
 });$('openCSVImport').addEventListener('click',()=>{try{openCSVImport({openPicker:true});}catch(error){notify(error.message,true);}});$('refreshAll').addEventListener('click',refreshAll);
@@ -3979,13 +4021,15 @@ $('apiSettings').addEventListener('submit',async e=>{
    installHintPreference.dismiss();updateInstallControls();restoreInstallFocus(null);
   });
 }
+const securityCatalog=bindSecurityCatalog($('securityCatalog'),{notify});
 const assetWizard=createAssetWizard($('wizardDialog'),{
  getModel:()=>model,
  onWalletImport:openWalletImport,
+ onExistingPosition:positionId=>openBooking({positionId}),
+ onCatalog:()=>{go('more',{section:'#moreSources'});$('securityCatalogHeading').focus();},
  onCommit:async ({draft})=>{
-  model=draft;
-  await save();
-  notify('Position gespeichert.');
+  if(busy)throw Error('Kurs- oder Wallet-Abruf läuft. Bitte nach dem Abschluss erneut speichern.');
+  await save(draft,{resetFilter:false});
  },
  lookupPublic:async(term)=>queryPublicInstruments(model.settings.publicInstrumentEndpoint,term),
  lookupListings:async(term)=>(await discoverSecurityListings(term,model.settings)).results

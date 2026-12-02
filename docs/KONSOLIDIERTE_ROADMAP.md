@@ -108,7 +108,7 @@ Der Cloudflare-Check meldet für `89cac46c` das Deployment `35e307e0` um 18:26:5
 
 | Nr. | Paket und Liefergegenstand | Alt → neu | Einzelwerte | Score | Aufwand | Abhängigkeit | Status | Beleggrenze / noch erforderlich |
 |---:|---|---|---|---:|---|---|---|---|
-| 1 | **#507 / AP48.ON.8** · Onboarding abschließen | N → P0 | 5/4/4/4/4/4 | 4,30 | M | AP05–07, Dialog #504 | Etappe 1 · PR-CI grün | Aktueller Integrationsbaum, Main-Release und SW451-Produktabnahme |
+| 1 | **#507 / AP48.ON.8** · Onboarding abschließen | N → P0 | 5/4/4/4/4/4 | 4,30 | M | AP05–07, Dialog #504 | Etappe 1 · SW451 auf Main-Basis `99d58a7` rebasiert | [Implementierungsnachweise](AP48_ONBOARDING.md#9-implementierung-und-nachweise) · aktueller PR-Gate, Main-Release, X10 und fachliche Produktivprobe |
 | 2 | **#508 / AP45/E08.T** · WebAPK auf Android abnehmen | – → P0 | 5/5/4/2/2/4 | 4,05 | S | #507 auf Main | Etappe 1 · PR-CI grün | SW452, frisches X10 und physischer X08-Launcherbeleg |
 | 3 | **AP46/V01** · Listing und Bewertungsbeleg | O → P1 | 5/5/5/4/3/4 | 4,60 | M | Lokaler Katalog, AP05/AP07 | Etappe 1 · offen | Identität, datierter FX, Herkunft und FX-Konflikttest |
 | 4 | **AP46/V02** · Fehlende Intervalle nachladen | O → P1 | 5/5/5/2/4/5 | 4,45 | M–L | V01 samt grünem FX-Schutztest | Etappe 1 · offen | Nur Fehlintervalle, sichere Wiederaufnahme ohne Überschreiben |
@@ -167,7 +167,7 @@ Die Nummern verweisen auf die Gesamttabelle. U bezeichnet Unit-/Domänentests, I
 <details>
 <summary>1 · #507 / AP48.ON.8 · Onboarding abschließen</summary>
 
-ON.1–.7 und zugeordnete Leerzustände liegen in #507. Rest ist ON.8 mit Freigabe am finalen Baum. Katalog, Konto, Position und genau die gewählte Buchung bleiben über die normalen Einstiege erreichbar.
+ON.1–ON.7 und die zugeordneten Leerzustände sind in SW451 implementiert. Die erste Einrichtung speichert Anbieter und Konto atomar. Bei „+ Buchung“ sind Kauf, Einlieferung und Einzahlung eigenständige Vorgänge. Der lokale Wertpapierkatalog liegt unter Mehr → Quellen. Der Verlauf hat keinen Erfassungs-CTA. Details und historische Prüfläufe stehen in der [Paketkarte](AP48_ONBOARDING.md#9-implementierung-und-nachweise). Der frühere Integrationsbeleg `b005edfb` gehört zur Basis `b17801bb`. Die neue Basis `99d58a7` enthält die freigegebene Roadmap.
 
 AP05/06/07, Dialog #504 und #507. asset-wizard, app, section-views, atomic-storage, index.html. Kein neuer Scanner, Suchanbieter oder Undo.
 

@@ -20,16 +20,16 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
    assert.ok(width.document<=width.screen+1,name+' '+section+' horizontal overflow: '+JSON.stringify(width));
   }
   await page.locator(nav+' [data-page="more"]').click();
-  await page.locator('#addProvider').click();
-  assert.equal(await page.locator('#editDialog').evaluate(el=>el.open),true,name+' dialog failed to open');
-  await page.locator('#editorForm [name="name"]').fill('Audit '+name);
-  await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('saveDialog').disabled);
   await page.locator('#addAccount').click();
-  await page.locator('#editorForm [name="name"]').fill('Testdepot');
-  await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('saveDialog').disabled);
+  assert.equal(await page.locator('#editDialog').evaluate(el=>el.open),true,name+' dialog failed to open');
+  await page.locator('#providerName').fill('Audit '+name);
+  await page.locator('#accountName').fill('Testdepot');
+  await page.locator('#saveDialog').click();
+  await page.locator('#editDialog').waitFor({state:'hidden'});
   await page.locator(nav+' [data-page="positions"]').click();
   await page.locator('#addWizard').click();
- await page.locator('#wizardName').fill('Audit ETF');
+  await page.locator('#wizardManual').click();
+  await page.locator('#wizardName').fill('Audit ETF');
    await page.locator('#wizardSymbol').fill('VWCE');
    await page.locator('#wizardIsin').fill('IE00BK5BQT80');
    await page.locator('#wizardQuantity').fill('2');

@@ -145,7 +145,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.ok(await p.locator('.booking-header-actions').isHidden());
    const startCard=p.locator('#bookingList>.booking-start-card');
    assert.ok(await startCard.isVisible());assert.equal(await startCard.locator('li').count(),3);
-   assert.deepEqual(await startCard.locator('button:visible').evaluateAll(buttons=>buttons.map(button=>button.id)),['addBooking','openCSVImport']);
+   assert.deepEqual(await startCard.locator('button:visible').evaluateAll(buttons=>buttons.map(button=>button.id)),['openCSVImport','addBooking']);
    assert.equal(await startCard.locator('a').count(),0);assert.match(await startCard.innerText(),/optionale Gebühren und Steuern/);
    await fits('Leere Buchungen');
    await navigate('more');await section('moreAccounts');

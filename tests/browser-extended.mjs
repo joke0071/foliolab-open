@@ -8,8 +8,9 @@ const providerName='Bank <img src=x onerror=window.__xss=1>';
 try{
  await page.goto('http://127.0.0.1:4173/');
  await page.locator('#sidebarNav [data-page="more"]').click();
- await page.locator('#addProvider').click();
- await page.locator('#editorForm [name="name"]').fill(providerName);
+ await page.locator('#addAccount').click();
+ await page.locator('#providerName').fill(providerName);
+ await page.locator('#accountName').fill('Startkonto');
  await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('saveDialog').disabled);
  await page.locator('#editDialog').waitFor({state:'hidden'});
  assert.equal(await page.evaluate(()=>window.__xss),undefined,'XSS in provider name');

@@ -7,8 +7,8 @@ page.on('dialog',dialog=>dialog.accept());
 try{
  await page.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded'});
  await page.locator('#mobileNav [data-page="more"]').click();
- await page.locator('#addProvider').click();
- await page.locator('#editorForm [name="name"]').fill('Audit Depot');
+ await page.locator('#addAccount').click();
+ await page.locator('#providerName').fill('Audit Depot');
  await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('saveDialog').disabled);
  await page.locator('[data-section="moreSources"]').click();await page.locator('#apiSettings').evaluate(el=>el.closest('details').open=true);
  await page.locator('[name="marketstackKey"]').fill('SYNTHETIC_SECRET_FOR_TEST');

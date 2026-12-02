@@ -6,11 +6,9 @@ const page=await legacyPage(browser,{viewport:{width:390,height:844}});
 try{
  await page.goto('http://127.0.0.1:4173/');
  await page.locator('#mobileNav [data-page="more"]').click();
- await page.locator('#addProvider').click();
+ await page.locator('#addAccount').click();
  await page.locator('#providerName').fill('Example Bank');
  await page.locator('#providerType').selectOption('bank');
- await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('saveDialog').disabled);
- await page.locator('#addAccount').click();
  await page.locator('#accountOpeningAmount').fill('120');
  assert.match(await page.locator('#accountOpeningLabel').innerText(),/EUR/);
  // Explicitly acknowledge changing the unit of a previously entered amount.

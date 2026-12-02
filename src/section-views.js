@@ -1,3 +1,4 @@
+import {DIRECTORY_PAGE_LINKS,MAX_DIRECTORY_BYTES,parseSecurityDirectory,saveSecurityDirectory,loadSecurityDirectories,directoryAge} from './security-catalog.js';
 import {svg} from './format.js';
 import {canOpenModal,closeModal,configureModal,openModal} from './modal.js';
 
@@ -116,4 +117,35 @@ export function createSectionViews({nav,title,description}){
   if(target?.id==='historyCoverage')target.open=true;
  }
  return {resolve,show};
+}
+
+export function bindSecurityCatalog(section,{notify}){
+ const button=section.querySelector('button'),input=section.querySelector('input'),status=section.querySelector('[role=status]');
+ section.querySelector('[data-catalog-xetra]').href=DIRECTORY_PAGE_LINKS.xetra;
+ const refresh=async()=>{
+  try{
+   const lists=await loadSecurityDirectories();
+   const count=lists.reduce((sum,catalog)=>sum+catalog.entries.length,0);
+   status.textContent=count?count.toLocaleString('de-AT')+' Wertpapiernotierungen · '+lists.map(catalog=>
+    [catalog.source,(catalog.sourceAsOf||catalog.importedAt||'').slice(0,10),directoryAge(catalog).stale?'Aktualisierung empfohlen':''].filter(Boolean).join(' ')).join(' · ')
+    :'Noch kein Wertpapierkatalog importiert.';
+  }catch{status.textContent='Lokale Wertpapierlisten konnten nicht gelesen werden.';}
+ };
+ button.addEventListener('click',()=>input.click());
+ input.addEventListener('change',async()=>{
+  const file=input.files?.[0];input.value='';
+  if(!file||button.disabled)return;
+  button.disabled=true;
+  try{
+   if(file.size>MAX_DIRECTORY_BYTES)throw Error('Verzeichnis überschreitet 24 MB. Bitte kleinere CSV/TXT-Datei wählen.');
+   let raw=await file.text();
+   if(raw.includes('\uFFFD'))raw=new TextDecoder('windows-1252').decode(await file.arrayBuffer());
+   const catalog=parseSecurityDirectory(raw,{filename:file.name});
+   await saveSecurityDirectory(catalog);
+   await refresh();
+   notify(catalog.entries.length+' Instrumente lokal übernommen ('+catalog.source+'). '+catalog.skipped+' ungültige/inaktive Einträge übersprungen.');
+  }catch(error){status.textContent='Katalogimport: '+String(error.message||error).slice(0,220);}
+  finally{button.disabled=false;}
+ });
+ return {refresh};
 }

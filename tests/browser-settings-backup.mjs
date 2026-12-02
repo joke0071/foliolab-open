@@ -48,7 +48,7 @@ try{
  await page.locator('#solanaRpc').evaluate(el=>el.closest('details').querySelector('summary').click());
  assert.equal(await page.locator('#solanaRpc').isVisible(),true);
  await page.locator('[data-section="moreAccounts"]').click();
- await page.locator('#addProvider').click();
+ await page.locator('#addAccount').click();
  const result=await page.locator('#editDialog').evaluate(el=>{
   const rect=el.getBoundingClientRect(),fields=el.querySelector('#dialogFields').getBoundingClientRect();
   const foot=el.querySelector('.dialog-footer').getBoundingClientRect();

@@ -83,11 +83,14 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      content.left>=box.left-.5&&content.right<=box.right+.5&&
      (!index||box.left>=boxes[index-1].box.right-.5)),
     engine+' width '+width+' More header fits one line '+JSON.stringify(geometry));
-   const actions=page.locator("#accountActions > button");
-   assert.deepEqual(await actions.allInnerTexts(),['+ Anbieter','+ Konto']);
-   const provider=page.locator('#addProvider.btn.tonal'),account=page.locator('#addAccount.btn.outline');
-   const [providerBox,accountBox]=await Promise.all([provider.boundingBox(),account.boundingBox()]);
-   assert.ok(providerBox.x+providerBox.width<=accountBox.x&&Math.abs(providerBox.y-accountBox.y)<1);
+   const actions=page.locator("#accountActions > button:visible");
+   assert.deepEqual(await actions.allInnerTexts(),filled?['+ Konto','+ Anbieter']:['+ Konto oder Depot einrichten']);
+   assert.equal(await page.locator('#addAccount.btn.primary').isVisible(),true);
+   if(filled){
+    const providerBox=await page.locator('#addProvider.btn.outline').boundingBox();
+    const accountBox=await page.locator('#addAccount').boundingBox();
+    assert.ok(accountBox.x+accountBox.width<=providerBox.x&&Math.abs(providerBox.y-accountBox.y)<1);
+   }
    if(filled){
     assert.equal(await page.locator('#systemAccountCount').innerText(),'1 Anbieter · 1 Konto');
     const strip=header.locator('#systemBackupStrip');
@@ -117,18 +120,18 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await go('dashboard');
    await visible('#dashboardEntry h2');
    await hidden('#totalValue');
-   await assertQuickActions('+ Erste Anlage');
+   await assertQuickActions('+ Erste Position');
    await hidden('.dashboard-history [data-go="history"]');
    await hidden('.dashboard-providers [data-go="positions"]');
    const note=page.locator('#providerOverview > .portfolio-start-card > p');
-   assert.match(await note.textContent(),/sobald du eine Anlage erfasst oder Daten importierst/);
+   assert.match(await note.textContent(),/sobald du eine Position erfasst oder Daten importierst/);
    assert.equal(await note.evaluate(element=>getComputedStyle(element).borderTopWidth),'0px');
    assert.equal(await page.locator('#providerOverview > .empty').count(),0);
    const chartNote=page.locator('#miniChart > .portfolio-start-card > p');
-   assert.equal(await chartNote.textContent(),'Sobald deine erste Anlage erfasst ist oder Daten importiert sind, entsteht hier automatisch dein Vermögensverlauf.');
+   assert.equal(await chartNote.textContent(),'Sobald deine erste Position erfasst ist oder Daten importiert sind, entsteht hier automatisch dein Vermögensverlauf.');
    for(const [selector,titles] of [
     ['#miniChart',['Vermögensentwicklung','Wertveränderung','Vermögensaufteilung']],
-    ['#providerOverview',['Anbieter & Konten','Anlagen und Bestände','Aktuelle Bewertung']]
+    ['#providerOverview',['Anbieter & Konten','Positionen und Bestände','Aktuelle Bewertung']]
    ]){
     const card=page.locator(selector+' > .portfolio-start-card');
     assert.deepEqual(await card.locator('ul > li > div > strong').allInnerTexts(),titles);
@@ -150,12 +153,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
 
    await go('history');
    const historyActions=page.locator('#historyChart .portfolio-start-card button');
-   assert.deepEqual(await historyActions.allInnerTexts(),['CSV importieren']);
-   await visible('#historyChart .portfolio-start-card .btn.tonal[data-action=start-csv-import]');
+   assert.equal(await historyActions.count(),0);
    assert.equal(await page.locator('#headerAddSnapshot,#snapshotManager').count(),0);
    await visible('#historyEntryPrompt');
    await hidden('#sectionNav');
-   assert.match(await page.locator('#historyChart').innerText(),/Anlagen, Buchungen und importierten CSV-Historien/);
+   assert.match(await page.locator('#historyChart').innerText(),/deinen Positionen und Buchungen/);
    assert.deepEqual(await page.locator('#historyChart .portfolio-start-card li strong').allTextContents(),['Tagesverlauf','Rendite (IZF & TTWROR)','Simulation']);
    assert.equal(await page.locator('#historyOverview').evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
    assert.equal(await page.locator('#historyChart .portfolio-start-card').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
@@ -167,10 +169,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
 
    await go('bookings');
    await visible('#bookingList .portfolio-start-card');
-   await visible('#bookingList .portfolio-start-card #addBooking.btn.primary');
-   await visible('#bookingList .portfolio-start-card #openCSVImport.btn.tonal');
+   await visible('#bookingList .portfolio-start-card #addBooking.btn.outline');
+   await visible('#bookingList .portfolio-start-card #openCSVImport.btn.primary');
    await hidden('.booking-header-actions');
-   assert.deepEqual(await page.locator('#bookingList .portfolio-start-card button .action-label').allInnerTexts(),['Buchung','CSV importieren']);
+   assert.deepEqual(await page.locator('#bookingList .portfolio-start-card button .action-label').allInnerTexts(),['CSV importieren','Buchung']);
    assert.deepEqual(await page.locator('#bookingList .portfolio-start-card button,#positionList #addWizard').evaluateAll(nodes=>
     nodes.map(node=>getComputedStyle(node).borderRadius)),['999px','999px','999px']);
 
@@ -180,7 +182,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(await page.locator('#accountSetupIntro li strong').allTextContents(),['Broker & Banken','Krypto-Börsen & Wallets','Getrennte Bestände & Verrechnungskonten']);
    await assertMoreHeader(width,false);
   }
-  for(const [tab,selector] of [['dashboard','#onboarding'],['history','#historyChart']]){
+  for(const [tab,selector] of [['dashboard','#onboarding']]){
    await go(tab);
    const input=await chooser(selector+' [data-action=start-csv-import]');
    assert.equal(await input.getAttribute('id'),'csvFile');
@@ -207,12 +209,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
 
   await go('positions');
   await page.locator('#positionList #addWizard').click();
-  await page.locator('#wizardKind').selectOption('cash');
+  await page.locator('#wizardCategory').selectOption('cash');
   await page.locator('#wizardProviderName').fill('Synthetische Bank');
   await page.locator('#wizardAccountName').fill('Synthetisches Tagesgeld');
   await page.locator('#wizardQuantity').fill('0');
   await page.locator('#wizardNext').click();
-  await page.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Konto hinzugefügt');
+  await page.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Konto und Guthabenposition gespeichert');
   await page.locator('#wizardPortfolio').click();
   await go('positions');
   await visible('#positionOverview>.toolbar #addWizard');
@@ -248,9 +250,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await go('more');
    await assertMoreHeader(width,true);
    await go('dashboard');
-   await assertQuickActions('+ Anlage');
+   await assertQuickActions('+ Position');
   }
-  await page.getByRole('button',{name:'+ Anlage',exact:true}).click();
+  await page.getByRole('button',{name:'+ Position',exact:true}).click();
   await visible('#wizardDialog');
   await context.close();
   const installed=await browser.newContext({viewport:{width:320,height:900},reducedMotion:'reduce',serviceWorkers:'block'});

@@ -52,7 +52,7 @@ for(const engine of (process.env.DIALOG_NATIVE_ENGINES||'chromium').split(',')){
   },base);await cleanReload();const original=await record();
   const cases=[
    {name:'provider',tab:'more',opener:'#addProvider',dialog:'#editDialog',field:'#providerName',open:async()=>{await p.locator('#addProvider').click();await p.locator('#providerName').fill('Synthetic unsaved provider');}},
-   {name:'wizard',tab:'positions',opener:'#addWizard',dialog:'#wizardDialog',field:'#wizardName',open:async()=>{await p.locator('#addWizard').click();await p.locator('#wizardName').fill('Synthetic unsaved asset');}},
+   {name:'wizard',tab:'positions',opener:'#addWizard',dialog:'#wizardDialog',field:'#wizardName',open:async()=>{await p.locator('#addWizard').click();await p.locator('#wizardManual').click();await p.locator('#wizardName').fill('Synthetic unsaved asset');}},
    {name:'CSV preview',tab:'bookings',opener:'#openCSVImport',dialog:'#editDialog',field:'#csvReviewStatus',open:async()=>{await p.locator('#openCSVImport').click();await p.locator('#csvSource').selectOption('generic');await p.locator('#csvFile').setInputFiles({name:'synthetic-draft.csv',mimeType:'text/csv',buffer:Buffer.from('date;type;position;quantity;price;id\n2023-01-04;deposit;D;1;1;native-draft')});await p.waitForFunction(()=>document.getElementById('csvReviewStatus').textContent.includes('1 bereit'));}}
   ];
   const scans=[];

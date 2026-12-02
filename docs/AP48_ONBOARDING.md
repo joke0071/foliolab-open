@@ -1,6 +1,6 @@
 # AP48.ON · Positions- und Konto-Onboarding
 
-**Status: Geplant – Implementierung ausstehend.** Planungsfreigabe vom 1. Dezember 2026. Die freigegebene Konsolidierung vom 1. Dezember 2026 präzisiert Buchungsmodus, Kategorie-Wechsel, Inline-Kontoanlage, sofort sichtbare Zusatzfelder und Konto-Vorbelegung. Diese Änderung veröffentlicht ausschließlich den Arbeitsauftrag und die Bestandsprüfung. Produktcode, Cacheversion und bestehende Release-Abnahmen werden nicht geändert.
+**Status: SW451 im Entwicklungszweig.** AP48.ON.1–ON.7 sind umgesetzt. Der gemeinsame Abnahmestand für AP48.ON.8 steht in [PR #507](https://github.com/joke0071/foliolab-open/pull/507). Die Implementierung begann auf Main `b17801bbf9ba6b4fd55f2c73864bac0cf6bcb071` mit SW449. Der SW451-Zweig wurde auf die freigegebene Roadmap in Main `99d58a71151c8e956395876386ed9b15d70a4340` rebasiert. Die Planungs- und Bestandsnachweise auf `40eb88f0` stehen in den Abschnitten 1, 2 und 7.
 
 ## 1. Einordnung und geprüfter Stand
 
@@ -102,7 +102,7 @@ Die Startkarten von Übersicht, Positionen und Konten haben unterschiedliche Vor
 
 ## 5. Teilaufgaben und Reihenfolge
 
-Alle folgenden Aufgaben sind **offen**. Die Analyse dieser Datei ist keine Implementierungsabnahme.
+ON.1–ON.7 sind im Entwicklungszweig implementiert. Die Prüfergebnisse stehen in Abschnitt 9.
 
 | ID | Aufgabe | Ergebnis / Abnahmekriterium |
 |---|---|---|
@@ -117,23 +117,23 @@ Alle folgenden Aufgaben sind **offen**. Die Analyse dieser Datei ist keine Imple
 
 Reihenfolge: ON.1 → ON.2/ON.3 → ON.4/ON.5/ON.6 → ON.7 → ON.8. Die vorhandene Leerzustands-Textpflege kann vorgezogen werden, sofern sie keine von ON.1/ON.2 abhängige Kontoaktion vorwegnimmt. Zusätzliche Wizard-Seiten sind kein eigener Liefergegenstand; zuerst mit einem kompakten Formular arbeiten und nur bei nachgewiesenem Bedarf aufteilen.
 
-## 6. Geplante Akzeptanzfälle
+## 6. Akzeptanzfälle
 
-- [ ] Leeres Portfolio, Anbieter ohne Konto, Konto ohne Positionen, mehrere Konten, reine Guthaben, nur verknüpfte Wallets und gefilterte leere Ansicht öffnen jeweils den richtigen Einstieg. Generische Aufrufe wählen nicht den ersten beliebigen Anbieter. Expliziter Depotkontext bleibt erhalten.
-- [ ] Vorbelegung: expliziter Kontext hat Vorrang vor gespeicherter Auswahl; ein ungültiger expliziter Kontext bleibt sichtbar ungeklärt. Geeignete letzte Auswahl verwenden. Ohne diese bei genau einem insgesamt vorhandenen geeigneten Konto sichtbar vorbelegen; bei keinem geeigneten oder mehreren Konten nicht raten. Reguläre Kontoanlage unter Mehr setzt bereits `lastAccountId`; Altbestand/Import ohne diese Einstellung ist ein eigener Fallback-Fall.
-- [ ] Kategorie-Wechsel: zulässiges Guthaben im Depot erhält seine Konto-ID. Echte Konflikte werden sichtbar, passendes Konto desselben Anbieters nur vorgeschlagen und erst nach Auswahl zugeordnet. Rückwechsel erhält Entwurfsdaten; vorhandene Anbieter-/Kontotypen bleiben unverändert.
-- [ ] Bei vorhandenem Anbieter über „+ Neues Konto bei [Anbieter]“ ein zweites Konto anlegen: identische Anbieter-ID, Anbieterzahl unverändert, neues Konto erst nach erfolgreichem Commit. Abbruch und Fehler lassen weder Konto noch Anbieterduplikat zurück.
-- [ ] Unvollständigen Suchtreffer auswählen: erforderliche Kurswährung/Anlageklasse sofort sichtbar, Fokus bleibt am bedienten Element. Festgeld-Auswahl zeigt Laufzeit/Fälligkeit sofort; unbekannte Fälligkeit bleibt speicherbar, optionale Angaben werden nicht zu Pflichtfeldern. Spätere Speichervalidierung öffnet/fokussiert weiterhin das erste tatsächlich ungültige Feld.
-- [ ] „+ Buchung“ ohne buchbare Position: Kauf verlangt Kaufpreis, ein anderer unterstützter gewählter Vorgang wird nicht in Kauf umgewandelt. Neue Position samt Buchung wird genau einmal unter „Position & Buchung speichern“ gespeichert; bei vorhandener Position nur „Buchung speichern“. Keine zusätzliche Eröffnung; Abbruch speichert keine Entwurfsobjekte.
-- [ ] Anfangsbestand mit unbekannter Basis bleibt UNKNOWN. Kauf erzeugt den vorhandenen korrekten Journal-/FIFO-Effekt einschließlich Gebühren; ein Suchtreffer ersetzt keinen Kaufpreis. AP07-Eröffnungsgrenze und die SW449-Jahresüberleitung liefern am gleichen Fixture unveränderte Ergebnisse.
-- [ ] Guthaben: EUR, Fremdwährung mit/ohne belegtes FX, Nullbestand, vorhandenes Guthaben und interner Transfer. Ein EUR-Transfer von 25 aus vorhandenem Guthaben 100 ergibt 75 + 25 und keinen zusätzlichen Außenfluss. Konditionen verändern keine Finanzdaten.
-- [ ] Gleiche Position im gleichen Konto wird nicht doppelt angelegt. Gleiches Instrument in zwei Depots bleibt möglich. Ähnliche Anbieter-/Kontonamen und gleiche Coin-Symbole führen nicht zu stiller Zusammenführung.
-- [ ] Suche: vollständiger Treffer, fehlende Währung/ISIN/Art, widersprüchliche Notierung, manuelle Eingabe, Offline, Suchausfall und verspätete Antwort. Nur belegte Daten übernehmen; vorhandene Eingaben nicht unbemerkt verwerfen.
-- [ ] Scanner und manuelle Kryptoanlage bleiben getrennt; Netzwerk/Adresse/Ziel prüfen. Keine unterstellten Anschaffungen. Bestehende Wallet-Dubletten-/Token-/DeFi-Prüfungen weiter wirksam.
-- [ ] Katalogimport in Quellen überlebt Reload und steht in der Positionssuche bereit. Portfolio-Revision, Positionen und Journal bleiben unverändert. Wechsel aus einem begonnenen Entwurf verliert keine Eingaben ohne Verwerfentscheidung.
-- [ ] Abbruch vor Speicherung, Validierungsfehler, Quota-Fehler, Tabkonflikt, Doppelklick und Wiederholung nach gespeichertem Stand: keine unbeabsichtigten Anbieter/Konten, keine Doppelbuchung. Nach fehlgeschlagener Persistenz stimmt sichtbares Modell mit dauerhaftem Stand überein.
-- [ ] 320 px und Desktop, 200 % Zoom, Tastatur, sichtbarer Fokus, zugängliche Namen und Fehlermeldungen; relevante ausgeklappte Pflichtfelder erreichbar. Nach Modalwechsel/Schließen Fokus sinnvoll zurück. Bestehende Headergeometrie und gefüllte Ansichten außerhalb des expliziten Onboarding-Umfangs unverändert.
-- [ ] Normaler Offline-Neustart und Backup/Restore des erzeugten Portfolios erhalten IDs, exakte Mengen, Buchungen und offene Werte. Bestehende Pflicht-CI am gemeinsamen Implementierungsstand; kein Live-/Gerätenachweis aus lokalen synthetischen Tests ableiten.
+- [x] Leeres Portfolio, Anbieter ohne Konto, Konto ohne Positionen, mehrere Konten, reine Guthaben, nur verknüpfte Wallets und gefilterte leere Ansicht öffnen jeweils den richtigen Einstieg. Generische Aufrufe wählen nicht den ersten beliebigen Anbieter. Expliziter Depotkontext bleibt erhalten.
+- [x] Vorbelegung: expliziter Kontext hat Vorrang vor gespeicherter Auswahl; ein ungültiger expliziter Kontext bleibt sichtbar ungeklärt. Geeignete letzte Auswahl verwenden. Ohne diese bei genau einem insgesamt vorhandenen geeigneten Konto sichtbar vorbelegen; bei keinem geeigneten oder mehreren Konten nicht raten. Reguläre Kontoanlage unter Mehr setzt bereits `lastAccountId`; Altbestand/Import ohne diese Einstellung ist ein eigener Fallback-Fall.
+- [x] Kategorie-Wechsel: zulässiges Guthaben im Depot erhält seine Konto-ID. Echte Konflikte werden sichtbar, passendes Konto desselben Anbieters nur vorgeschlagen und erst nach Auswahl zugeordnet. Rückwechsel erhält Entwurfsdaten; vorhandene Anbieter-/Kontotypen bleiben unverändert.
+- [x] Bei vorhandenem Anbieter über „+ Neues Konto bei [Anbieter]“ ein zweites Konto anlegen: identische Anbieter-ID, Anbieterzahl unverändert, neues Konto erst nach erfolgreichem Commit. Abbruch und Fehler lassen weder Konto noch Anbieterduplikat zurück.
+- [x] Unvollständigen Suchtreffer auswählen: erforderliche Kurswährung/Anlageklasse sofort sichtbar, Fokus bleibt am bedienten Element. Festgeld-Auswahl zeigt Laufzeit/Fälligkeit sofort; unbekannte Fälligkeit bleibt speicherbar, optionale Angaben werden nicht zu Pflichtfeldern. Spätere Speichervalidierung öffnet/fokussiert weiterhin das erste tatsächlich ungültige Feld.
+- [x] „+ Buchung“ ohne buchbare Position: Kauf verlangt Kaufpreis, ein anderer unterstützter gewählter Vorgang wird nicht in Kauf umgewandelt. Neue Position samt Buchung wird genau einmal unter „Position & Buchung speichern“ gespeichert; bei vorhandener Position nur „Buchung speichern“. Keine zusätzliche Eröffnung; Abbruch speichert keine Entwurfsobjekte.
+- [x] Anfangsbestand mit unbekannter Basis bleibt UNKNOWN. Kauf erzeugt den vorhandenen korrekten Journal-/FIFO-Effekt einschließlich Gebühren; ein Suchtreffer ersetzt keinen Kaufpreis. AP07-Eröffnungsgrenze und die SW449-Jahresüberleitung liefern am gleichen Fixture unveränderte Ergebnisse.
+- [x] Guthaben: EUR, Fremdwährung mit/ohne belegtes FX, Nullbestand, vorhandenes Guthaben und interner Transfer. Ein EUR-Transfer von 25 aus vorhandenem Guthaben 100 ergibt 75 + 25 und keinen zusätzlichen Außenfluss. Konditionen verändern keine Finanzdaten.
+- [x] Gleiche Position im gleichen Konto wird nicht doppelt angelegt. Gleiches Instrument in zwei Depots bleibt möglich. Ähnliche Anbieter-/Kontonamen und gleiche Coin-Symbole führen nicht zu stiller Zusammenführung.
+- [x] Suche: vollständiger Treffer, fehlende Währung/ISIN/Art, widersprüchliche Notierung, manuelle Eingabe, Offline, Suchausfall und verspätete Antwort. Nur belegte Daten übernehmen; vorhandene Eingaben nicht unbemerkt verwerfen.
+- [x] Scanner und manuelle Kryptoanlage bleiben getrennt; Netzwerk/Adresse/Ziel prüfen. Keine unterstellten Anschaffungen. Bestehende Wallet-Dubletten-/Token-/DeFi-Prüfungen weiter wirksam.
+- [x] Katalogimport in Quellen überlebt Reload und steht in der Positionssuche bereit. Portfolio-Revision, Positionen und Journal bleiben unverändert. Wechsel aus einem begonnenen Entwurf verliert keine Eingaben ohne Verwerfentscheidung.
+- [x] Abbruch vor Speicherung, Validierungsfehler, Quota-Fehler, Tabkonflikt, Doppelklick und Wiederholung nach gespeichertem Stand: keine unbeabsichtigten Anbieter/Konten, keine Doppelbuchung. Nach fehlgeschlagener Persistenz stimmt sichtbares Modell mit dauerhaftem Stand überein.
+- [x] 320 px und Desktop, 200 % Zoom, Tastatur, sichtbarer Fokus, zugängliche Namen und Fehlermeldungen; relevante ausgeklappte Pflichtfelder erreichbar. Nach Modalwechsel/Schließen Fokus sinnvoll zurück. Bestehende Headergeometrie und gefüllte Ansichten außerhalb des expliziten Onboarding-Umfangs unverändert.
+- [x] Normaler Offline-Neustart und Backup/Restore des erzeugten Portfolios erhalten IDs, exakte Mengen, Buchungen und offene Werte. Der Stand der Pflicht-CI für den gemeinsamen Integrationscommit steht in PR #507. Die Browserfälle verwenden synthetische Daten.
 
 ## 7. Tatsächlich ausgeführte Bestandsprüfung
 
@@ -170,3 +170,17 @@ Die Läufe nutzten synthetische Daten und isolierte Browserkontexte, keine pers�
 5. Den konsolidierten Arbeitsplan um genau eine Zeile AP48.ON ergänzen und die Leerzustandszeile auf verbleibende Texte begrenzen. Historische Abnahmen und Zähler nicht erhöhen.
 
 **Offene Punkte:** Ob eine zusätzliche Formularseite tatsächlich nötig ist, bleibt eine anhand der kompakten Umsetzung zu begründende Layoutentscheidung. Die genannten Finanz-/Speicher-/Identitätsgrenzen sind dagegen verbindlich und keine optionalen Produktentscheidungen. Neue Suchanbieter, Börsen-APIs, Importformate, Chains, ein universelles Undo und Änderungen an Eröffnungs-/Renditemethoden sind außerhalb dieses Pakets.
+
+## 9. Implementierung und Nachweise
+
+- ON.1–ON.3 verwenden den vorhandenen Positionsdialog und den atomaren Kontoentwurf. Die Vorbelegung unterscheidet einen ausdrücklichen Kontokontext, die letzte geeignete Auswahl und ein einziges geeignetes Konto im gesamten Portfolio. Eingaben bleiben beim Kategorie-Rückwechsel erhalten. Die erste Einrichtung speichert Anbieter und Konto in einem Schritt.
+- ON.4–ON.6 trennen Katalog, Online-Metadaten und manuelle Eingabe. Fehlende Kurswährung und Anlageklasse werden nach der Auswahl sichtbar. Über „Wertpapierkatalog verwalten“ kann man nach Bestätigung des Verwerfens zu Quellen wechseln. Der Buchungseinstieg bietet bei der Positionsneuanlage Kauf, Einlieferung/Eröffnung oder Einzahlung je nach Kategorie. Er verwendet den vorhandenen Journalabschluss.
+- ON.7 setzt die zugeordneten Startkartentexte und Erfassungseinstiege um. „Verlauf“ hat keinen CSV-CTA mehr. Unter „Buchungen“ steht CSV-Import an erster Stelle. Der Scanner ist aus Krypto und bei gefüllten Positionen über die bestehende Aktionsleiste erreichbar.
+
+**SW450.** Auf PR-Head `cb5aabacc2ab957747111f213d8ff89bef28b842` bestanden lokal 1.648 Node-Tests unter Node 22.23.5 und die Syntaxprüfung. Auf dem gemeinsamen Integrationscommit `3aa9b087035d0e59ce54ec7e74fa22eb6c3afab6` bestanden der [Wallet-Workflow](https://github.com/joke0071/foliolab-open/actions/runs/46831325097) sowie die [Fach- und Browser-CI](https://github.com/joke0071/foliolab-open/actions/runs/46831325063) mit Chromium, Firefox, WebKit und 20 visuellen Dialogreferenzen.
+
+**SW451.** Bei einer nicht unterstützten Kurswährung lässt der Wizard die Währung offen, benennt die abweichende Währung und übernimmt die unpassenden Notierungskennungen nicht in den Entwurf. Die Entwurfsvalidierung weist nicht unterstützte Positionswährungen zurück. `browser-public-instruments.mjs` prüft vollständige und unvollständige Treffer, verspätete Antworten, Suchausfall und den Wechsel zwischen widersprüchlichen Notierungen. `browser-ap48-onboarding.mjs` prüft die Buchungs- und Zweitkontoanlage mit echtem IndexedDB-Speicherpfad, Quota-Fehler, Wiederholung, veraltetem Zweittab und Fokus-Rückgabe. Derselbe Lauf prüft lokale Katalogsuche nach dem Offline-Neustart sowie den Restore mit unveränderten IDs, Journalbuchungen, exakten Mengen und unbekanntem Einstand. Die lokalen Browserläufe für AP48 bestanden in Chromium und Firefox, die Online-Suche und Wallet-Zielauswahl zusätzlich in Chromium. Die AP48-Bilder liegen im CI-Artefakt unter `gates/ap48-onboarding`. Der abschließende Browsernachweis einschließlich WebKit ist Teil der Pflicht-CI.
+
+**Historischer SW451-Integrationsbeleg.** PR-Kopf `2c3ad900169f819b52ba7d13e3751b18983aff8b`, Main `b17801bbf9ba6b4fd55f2c73864bac0cf6bcb071`, gemeinsamer Testmerge `b005edfbcde36d1fee3b21a21db8854c44d50f14`. [Fach- und Browser-CI](https://github.com/joke0071/foliolab-open/actions/runs/46844776865) und [Wallet-Workflow](https://github.com/joke0071/foliolab-open/actions/runs/46844776902) bestanden mit 1.649 Node-Tests, Syntaxprüfung, Chromium einschließlich visueller Dialogregression, beiden UI-Qualitätsläufen und allen drei Firefox-/WebKit-Teilstrecken.
+
+Prüfstatus, Commit und Lauf-Links für den aktuellen Stand stehen in [PR #507](https://github.com/joke0071/foliolab-open/pull/507). Eine Freigabe auf Main und ein Produktivnachweis sind eigene Schritte.

@@ -137,6 +137,11 @@ function assertHistoricalLiveContract(source){
   ["assert.equal(restored.settings.autoRefresh,'off');","assert.equal(restored.settings.autoRefresh,false);"]
  ];
  for(const [current,previous] of frequencyDeltas){assert.equal(source.split(current).length,2);source=source.replace(current,previous);}
+ const onboardingPaths=[
+  ["await p.locator('#wizardManual').click();await p.locator('#wizardName').fill('SYNTHETIC Live ETF');","await p.locator('#wizardName').fill('SYNTHETIC Live ETF');"],
+  ["document.getElementById('wizardTitle')?.textContent==='Position gespeichert'","document.getElementById('wizardTitle')?.textContent==='Anlage hinzugefügt'"]
+ ];
+ for(const [current,previous] of onboardingPaths){assert.equal(source.split(current).length,2);source=source.replace(current,previous);}
  assert.equal(createHash('sha256').update(source).digest('hex'),'a0f229ad43dc69c7c5a4b052306ba9c7fae976be58c9991aa9b0cbbaf7072613');
 }
 test('pre-existing live assertions and deadlines remain byte-identical after sealed additive deltas',()=>assertHistoricalLiveContract(liveSource));
