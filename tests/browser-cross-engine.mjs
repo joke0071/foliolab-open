@@ -20,7 +20,7 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
    assert.ok(width.document<=width.screen+1,name+' '+section+' horizontal overflow: '+JSON.stringify(width));
   }
   await page.locator(nav+' [data-page="more"]').click();
-  await page.locator('#addProvider').click();
+  await page.locator('#addAccount').click();
   assert.equal(await page.locator('#editDialog').evaluate(el=>el.open),true,name+' dialog failed to open');
   await page.locator('#editorForm [name="name"]').fill('Audit '+name);
   await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('saveDialog').disabled);

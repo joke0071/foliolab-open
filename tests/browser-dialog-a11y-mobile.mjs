@@ -16,10 +16,10 @@ try{
  await openWizard.click();
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'wizardTitle','Wizard must open at dialog heading, not keyboard');
  await page.locator('#wizardNext').click();
- assert.match(await page.locator('#wizardError').innerText(),/Anlage auswählen/);
+ assert.match(await page.locator('#wizardError').innerText(),/Position auswählen/);
  assert.equal(await page.locator('#wizardName').getAttribute('aria-invalid'),'true');
  assert.equal(await page.locator('#wizardName').getAttribute('aria-describedby'),'wizardName-feedback');
- assert.match(await page.locator('#wizardName-feedback').innerText(),/Anlage auswählen/);
+ assert.match(await page.locator('#wizardName-feedback').innerText(),/Position auswählen/);
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'wizardName');
  await page.locator('#wizardName').fill('Testanlage');
  assert.equal(await page.locator('#wizardName').getAttribute('aria-invalid'),null,'Correction clears inline error');
@@ -35,7 +35,7 @@ try{
  await page.locator('#wizardKind').focus(); // Simulate real keyboard/user focus before selection.
  await page.locator('#wizardKind').selectOption('stock');
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'wizardKind','Changing kind retains keyboard focus');
- assert.equal(await page.locator('#wizardName').inputValue(),'','Identity resets intentionally with a changed asset class');
+ assert.equal(await page.locator('#wizardName').inputValue(),'Testanlage','Identity is retained when the security class changes');
  for(const [width,height] of [[320,360],[360,420],[390,480],[430,620],[768,600],[1440,800]]){
   await page.setViewportSize({width,height});
   const box=await page.locator('#wizardDialog').evaluate(el=>{
@@ -47,6 +47,7 @@ try{
  }
  // axe runs against open native dialog and expanded content, including semantic error state.
  await page.setViewportSize({width:390,height:680});
+ await page.locator('#wizardQuantity').fill('');
  await page.locator('#wizardNext').click();
  await page.route('**/__dialog_axe.js',route=>route.fulfill({status:200,contentType:'application/javascript',body:axeSource}));
  await page.addScriptTag({url:'http://127.0.0.1:4173/__dialog_axe.js'});
@@ -59,7 +60,7 @@ try{
  await page.locator('#wizardPrev').click();
  assert.equal(await openWizard.evaluate(el=>document.activeElement===el),true,'Wizard restores focus');
  await page.locator('#mobileNav [data-page="more"]').click();
- const opener=page.locator('#addProvider');
+ const opener=page.locator('#addAccount');
  await opener.click();
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'dialogTitle','Editor opens at heading without opening keyboard');
  await page.locator('#providerName').fill('Testunternehmen');

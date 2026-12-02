@@ -44,7 +44,7 @@ try{
  await page.locator('#cancelDialog').click();
  await page.locator('#mobileNav [data-page="positions"]').click();
  await page.locator('#addWallet').click();
- assert.match(await page.locator('#dialogTitle').innerText(),/Wallet hinzufügen/);
+ assert.match(await page.locator('#dialogTitle').innerText(),/Wallet scannen/);
  assert.equal(await page.locator('#scanProvider').inputValue(),'__new__','Broker must not be mistaken for a wallet');
  assert.equal(await page.locator('#saveDialog').isDisabled(),true,'No import without scan');
  assert.equal(await page.locator('#scanSaveSettings').isVisible(),false,'Storage fields shown only after scan');

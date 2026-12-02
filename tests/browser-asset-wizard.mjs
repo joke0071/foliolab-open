@@ -17,6 +17,7 @@ try{
  await page.locator('#wizardAccountName').fill('Wertpapierdepot');
  await page.locator('#wizardQuery').fill('SYNF');
  assert.equal(await page.locator('[data-wizard-pick]').count(),0,'No built-in ETF samples');
+ await page.locator('#wizardManual').click();
  await page.locator('#wizardName').fill('Synthetic Global Equity Fund');
  await page.locator('#wizardSymbol').fill('SYNF');
  await page.locator('#wizardIsin').fill('XX0000000001');
@@ -25,8 +26,8 @@ try{
  assert.equal(await page.locator('#wizardIsin').inputValue(),'XX0000000001');
  await page.locator('#wizardNext').click();
  // Success view appears only after the portfolio save has completed.
- await page.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Anlage hinzugefügt');
- assert.match(await page.locator('#wizardTitle').innerText(),/Anlage hinzugefügt/);
+ await page.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Position gespeichert');
+ assert.match(await page.locator('#wizardTitle').innerText(),/Position gespeichert/);
  let state=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
  assert.equal(state.positions.length,1);
  assert.equal(state.positions[0].quantityExact,'1.2345');
@@ -41,12 +42,15 @@ try{
  assert.equal(await page.locator('#editDialog').isVisible(),false,'No second editor opens');
  await page.locator('#wizardCostBasis').fill('250');
  await page.locator('#wizardNotes').fill('Notiz bleibt beim Anlegen');
+ await page.locator('#wizardManual').click();
  await page.locator('#wizardKind').selectOption('stock');
  assert.equal(await page.locator('#wizardAdvanced').getAttribute('open'),'');
  assert.equal(await page.locator('#wizardNotes').inputValue(),'Notiz bleibt beim Anlegen');
+ await page.locator('#wizardManual').click();
  await page.locator('#wizardKind').selectOption('stock');
  await page.locator('#wizardName').fill('Synthetic Equity');
  await page.locator('#wizardSymbol').fill('SYN');
+ await page.locator('#wizardStorageEdit').click();
  const prov=await page.locator('#wizardProvider option').allTextContents();
  assert.ok(prov.some(s=>s.includes('Example Broker')));
  const providerId=state.providers[0].id,accountId=state.accounts[0].id;
@@ -58,7 +62,7 @@ try{
  await page.locator('#wizardFee').fill('5');
  await page.locator('#wizardNext').click();
  // Success view appears only after the portfolio save has completed.
- await page.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Anlage hinzugefügt');
+ await page.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Position gespeichert');
  state=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
  assert.equal(state.bookings.length,2);
  assert.deepEqual(state.bookings.map(b=>b.type).sort(),['buy','deliver_in']);

@@ -21,12 +21,12 @@ for(const engine of (process.env.CASH_UX_ENGINES||'chromium').split(',')){
  };
  try{
   await p.goto(base);await p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
-  await nav('positions');await p.locator('#addWizard').click();await p.locator('#wizardKind').selectOption('cash');
+  await nav('positions');await p.locator('#addWizard').click();await p.locator('#wizardCategory').selectOption('cash');
   await p.locator('#wizardProviderName').fill('SYNTHETIC Cash Bank');await p.locator('#wizardAccountName').fill('SYNTHETIC Tagesgeld');
   assert.equal(await p.locator('#wizardName').count(),0,'one product name');assert.equal(await p.locator('#wizardAccountCurrency').count(),0,'one currency');
   for(const id of ['wizardQuery','wizardMatches','wizardSymbol','wizardIsin','wizardExchange','wizardMic','wizardFmp','wizardEodhd'])assert.equal(await p.locator('#'+id).count(),0,id+' is irrelevant for cash');
   await p.locator('#wizardQuantity').fill('1234.000000000000000001');await scan('#wizardDialog');await p.locator('#wizardNext').click();
-  await p.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Konto hinzugefügt');
+  await p.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Konto und Guthabenposition gespeichert');
   let model=await state(),account=model.accounts[0],holding=model.positions[0];
   assert.equal(account.name,'SYNTHETIC Tagesgeld');assert.equal(holding.name,account.name);assert.notEqual(account.id,holding.id);
   assert.equal(holding.quantityExact,'1234.000000000000000001');assert.equal(holding.currency,'EUR');assert.equal(holding.priceExact,'1');
@@ -51,10 +51,10 @@ for(const engine of (process.env.CASH_UX_ENGINES||'chromium').split(',')){
   assert.equal(model.accounts[0].cashTerms.maturityDate,'2028-01-01');assert.equal(model.accounts[0].interestTerms.rates[0].annualRateExact,'2.5');
   assert.match(await card().locator(':scope > summary').innerText(),/2028|01\.01/);
   // A second contract gets its own account and balance, via the same one-name flow.
-  await p.setViewportSize({width:390,height:844});await nav('positions');await p.locator('#addWizard').click();await p.locator('#wizardKind').selectOption('cash');
-  await p.locator('#wizardProvider').selectOption(account.providerId);await p.locator('#wizardAccount').selectOption('__new__');
+  await p.setViewportSize({width:390,height:844});await nav('positions');await p.locator('#addWizard').click();await p.locator('#wizardCategory').selectOption('cash');
+  await p.locator('#wizardStorageEdit').click();await p.locator('#wizardNewAccount').click();
   await p.locator('#wizardAccountName').fill('SYNTHETIC Deposit two');await p.locator('#wizardQuantity').fill('50');await p.locator('#wizardNext').click();
-  await p.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Konto hinzugefügt');await p.locator('#wizardPortfolio').click();
+  await p.waitForFunction(()=>document.getElementById('wizardTitle')?.textContent==='Konto und Guthabenposition gespeichert');await p.locator('#wizardPortfolio').click();
   model=await state();assert.equal(model.accounts.length,2);assert.equal(model.positions.length,2);assert.equal(model.positions[0].quantityExact,holding.quantityExact);
   // Provider cases: zero accounts, one mixed account, and two independent deposits.
   await p.evaluate(async()=>{

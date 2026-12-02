@@ -1,6 +1,6 @@
 # AP48.ON · Positions- und Konto-Onboarding
 
-**Status: Geplant – Implementierung ausstehend.** Planungsfreigabe vom 1. Dezember 2026. Die freigegebene Konsolidierung vom 1. Dezember 2026 präzisiert Buchungsmodus, Kategorie-Wechsel, Inline-Kontoanlage, sofort sichtbare Zusatzfelder und Konto-Vorbelegung. Diese Änderung veröffentlicht ausschließlich den Arbeitsauftrag und die Bestandsprüfung. Produktcode, Cacheversion und bestehende Release-Abnahmen werden nicht geändert.
+**Status: SW450 im Entwicklungszweig.** AP48.ON.1–ON.7 werden mit diesem Vorschlag umgesetzt. AP48.ON.8 bleibt bis zur gemeinsamen PR-Abnahme offen. Arbeitsbasis ist Main `b17801bbf9ba6b4fd55f2c73864bac0cf6bcb071` mit SW449. Die Planungs- und Bestandsnachweise auf `40eb88f0` bleiben in den Abschnitten 1, 2 und 7 erhalten.
 
 ## 1. Einordnung und geprüfter Stand
 
@@ -102,7 +102,7 @@ Die Startkarten von Übersicht, Positionen und Konten haben unterschiedliche Vor
 
 ## 5. Teilaufgaben und Reihenfolge
 
-Alle folgenden Aufgaben sind **offen**. Die Analyse dieser Datei ist keine Implementierungsabnahme.
+ON.1–ON.7 sind im Entwicklungszweig implementiert. Die Prüfergebnisse stehen in Abschnitt 9.
 
 | ID | Aufgabe | Ergebnis / Abnahmekriterium |
 |---|---|---|
@@ -117,7 +117,7 @@ Alle folgenden Aufgaben sind **offen**. Die Analyse dieser Datei ist keine Imple
 
 Reihenfolge: ON.1 → ON.2/ON.3 → ON.4/ON.5/ON.6 → ON.7 → ON.8. Die vorhandene Leerzustands-Textpflege kann vorgezogen werden, sofern sie keine von ON.1/ON.2 abhängige Kontoaktion vorwegnimmt. Zusätzliche Wizard-Seiten sind kein eigener Liefergegenstand; zuerst mit einem kompakten Formular arbeiten und nur bei nachgewiesenem Bedarf aufteilen.
 
-## 6. Geplante Akzeptanzfälle
+## 6. Akzeptanzfälle
 
 - [ ] Leeres Portfolio, Anbieter ohne Konto, Konto ohne Positionen, mehrere Konten, reine Guthaben, nur verknüpfte Wallets und gefilterte leere Ansicht öffnen jeweils den richtigen Einstieg. Generische Aufrufe wählen nicht den ersten beliebigen Anbieter. Expliziter Depotkontext bleibt erhalten.
 - [ ] Vorbelegung: expliziter Kontext hat Vorrang vor gespeicherter Auswahl; ein ungültiger expliziter Kontext bleibt sichtbar ungeklärt. Geeignete letzte Auswahl verwenden. Ohne diese bei genau einem insgesamt vorhandenen geeigneten Konto sichtbar vorbelegen; bei keinem geeigneten oder mehreren Konten nicht raten. Reguläre Kontoanlage unter Mehr setzt bereits `lastAccountId`; Altbestand/Import ohne diese Einstellung ist ein eigener Fallback-Fall.
@@ -170,3 +170,13 @@ Die Läufe nutzten synthetische Daten und isolierte Browserkontexte, keine pers�
 5. Den konsolidierten Arbeitsplan um genau eine Zeile AP48.ON ergänzen und die Leerzustandszeile auf verbleibende Texte begrenzen. Historische Abnahmen und Zähler nicht erhöhen.
 
 **Offene Punkte:** Ob eine zusätzliche Formularseite tatsächlich nötig ist, bleibt eine anhand der kompakten Umsetzung zu begründende Layoutentscheidung. Die genannten Finanz-/Speicher-/Identitätsgrenzen sind dagegen verbindlich und keine optionalen Produktentscheidungen. Neue Suchanbieter, Börsen-APIs, Importformate, Chains, ein universelles Undo und Änderungen an Eröffnungs-/Renditemethoden sind außerhalb dieses Pakets.
+
+## 9. Implementierung und Nachweise · SW450
+
+- ON.1–ON.3 verwenden den vorhandenen Positionsdialog und den atomaren Kontoentwurf. Die Vorbelegung unterscheidet einen ausdrücklichen Kontokontext, die letzte geeignete Auswahl und ein einziges geeignetes Konto im gesamten Portfolio. Eingaben bleiben beim Kategorie-Rückwechsel erhalten. Die erste Einrichtung commitet Anbieter und Konto in einem Schritt.
+- ON.4–ON.6 trennen Katalog, Online-Metadaten und manuelle Eingabe. Fehlende Kurswährung und Anlageklasse werden nach der Auswahl sichtbar. Über „Wertpapierkatalog verwalten“ kann man nach Bestätigung des Verwerfens zu Quellen wechseln. Der Buchungseinstieg bietet bei der Positionsneuanlage Kauf, Einlieferung/Eröffnung oder Einzahlung je nach Kategorie. Er verwendet den vorhandenen Journalabschluss.
+- ON.7 setzt die zugeordneten Startkartentexte und Erfassungseinstiege um. „Verlauf“ hat keinen CSV-CTA mehr. Unter „Buchungen“ steht CSV-Import an erster Stelle. Der Scanner ist aus Krypto und bei gefüllten Positionen über die bestehende Aktionsleiste erreichbar.
+
+Der neue Browserlauf prüft synthetische IndexedDB-Installationen mit Abbruch, fehlendem Kaufpreis, simuliertem Quota-Fehler, erneutem Speichern, mehrfacher Aktivierung und veraltetem Zweittab. Er prüft außerdem die Rückkehr zur vorherigen Kategorie, den geschützten Katalogwechsel und dessen rein lesende Wirkung auf das Portfolio, Festgeld ohne Fälligkeit, 320 CSS-px, Desktop, 200 % CSS-Zoom, Axe und Offline-Neustart mit Backup/Restore. Die zugehörigen Bilddateien liegen im CI-Artefakt unter `gates/ap48-onboarding`. Der bestehende Fach- und Browserumfang bleibt Teil der gemeinsamen Pflichtprüfung.
+
+Prüfstatus, Commit und Lauf-Links werden in der PR ausgewiesen. Eine Freigabe auf Main und ein Produktivnachweis sind eigene Schritte.

@@ -11,13 +11,9 @@ try{
  await page.locator('#wizardQuery').fill('Wor');
  assert.equal(await page.locator('#wizardMatches [data-wizard-pick]').count(),0);
  assert.match(await page.locator('#wizardMatches').innerText(),/Kein lokaler Katalog vorhanden/);
- assert.match(await page.locator('#wizardCatalogTools summary').innerText(),/CSV\/TXT/);
- await page.locator('#wizardQuery').fill('');
- assert.equal(await page.locator('#wizardCatalogTools').getAttribute('open'),null);
- assert.equal(await page.locator('#wizardDirectoryImport').isVisible(),false);
- await page.locator('#wizardCatalogTools summary').click();
+ await page.locator('#wizardCatalogManage').click();
+ await page.locator('#securityCatalogHeading').waitFor();
  assert.equal(await page.locator('#wizardDirectoryImport').isVisible(),true);
- await page.locator('#wizardCatalogTools summary').click();
 
  // Mirror the actual T7 CSV layout (two-field metadata rows and 153 columns)
  // without committing an exchange-licensed production download to GitHub.
@@ -34,15 +30,18 @@ try{
  for(let i=0;i<6000;i++)rows.push(record('Example European Stock '+String(i).padStart(5,'0'),'DE'+String(1000000000+i),'ST'+i,'CS'));
  await page.locator('#wizardDirectoryFile').setInputFiles({name:'t7-xetr-allTradableInstruments.csv',mimeType:'text/csv',buffer:Buffer.from(rows.join('\n'))});
  await page.waitForFunction(()=>document.querySelector('#wizardDirectoryStatus')?.textContent.includes('6'));
+ await page.locator('#mobileNav [data-page="positions"]').click();
+ await page.locator('#addWizard').click();
  await page.locator('#wizardQuery').fill('Wor');
+ await page.locator('#wizardMatches [data-wizard-pick]').first().waitFor();
  assert.equal(await page.locator('#wizardMatches [data-wizard-pick]').count(),1);
  assert.match(await page.locator('#wizardMatches').innerText(),/Vanguard FTSE All-World/);
  await page.locator('#wizardQuery').fill('Example European Stock 01234');
- await page.locator('#wizardKind').selectOption('stock');
  await page.locator('#wizardQuery').fill('Example European Stock 01234');
  await page.locator('#wizardMatches [data-wizard-pick="0"]').waitFor();
  assert.match(await page.locator('#wizardMatches').innerText(),/Example European Stock 01234/);
  await page.locator('#wizardMatches [data-wizard-pick="0"]').click();
+ await page.locator('#wizardManual').click();
  assert.equal(await page.locator('#wizardCurrency').inputValue(),'EUR');
  assert.equal(await page.locator('#wizardSymbol').inputValue(),'ST1234');
  page.once('dialog',d=>d.accept()); // Discard unsaved selected listing.
@@ -50,14 +49,19 @@ try{
  await page.reload();
  await page.locator('#mobileNav [data-page="positions"]').click();
  await page.locator('#addWizard').click();
- await page.locator('#wizardKind').selectOption('stock');
  await page.locator('#wizardQuery').fill('ST5678');
  await page.locator('#wizardMatches [data-wizard-pick="0"]').waitFor();
  assert.match(await page.locator('#wizardMatches').innerText(),/Example European Stock 05678/);
- // Verify another provider can be added without silently removing the Xetra catalogue.
+ // Verify another source can be added without silently removing the Xetra catalogue.
+ await page.locator('#wizardClose').click();
+ await page.locator('#mobileNav [data-page="more"]').click();
+ await page.locator('[data-section="moreSources"]').click();
  await page.locator('#wizardDirectoryFile').setInputFiles({name:'nasdaqlisted.txt',mimeType:'text/plain',
  buffer:Buffer.from('Symbol|Security Name|Market Category|Test Issue|Financial Status|Round Lot Size|ETF|NextShares\n'+
   'AAPL|Apple Inc. Common Stock|Q|N|N|100|N|N\nQQQM|Invesco Nasdaq 100 ETF|Q|N|N|100|Y|N\n')});
+ await page.locator('#wizardDirectoryStatus').getByText(/nasdaq/i).waitFor();
+ await page.locator('#mobileNav [data-page="positions"]').click();
+ await page.locator('#addWizard').click();
  await page.locator('#wizardQuery').fill('AAPL');
  await page.locator('#wizardMatches [data-wizard-pick="0"]').waitFor();
  assert.match(await page.locator('#wizardMatches').innerText(),/Apple Inc/);
@@ -68,7 +72,6 @@ try{
  await page.reload();
  await page.locator('#mobileNav [data-page="positions"]').click();
  await page.locator('#addWizard').click();
- await page.locator('#wizardKind').selectOption('stock');
  await page.locator('#wizardQuery').fill('ST5678');
  await page.locator('#wizardMatches [data-wizard-pick="0"]').waitFor();
  assert.match(await page.locator('#wizardMatches').innerText(),/Stock 05678/);

@@ -9,14 +9,12 @@ try{
  await page.locator('#mobileNav [data-page="more"]').click();
  const noApiCalls=[];
  page.on('request',req=>{if(/^https?:\/\/(api\.|eodhd\.com|financialmodelingprep)/.test(req.url()))noApiCalls.push(req.url());});
- await page.locator('#addProvider').click();
+ await page.locator('#addAccount').click();
  await page.locator('#providerName').fill('f');
  await page.locator('#providerMatches [data-provider-preset="Flatex"]').waitFor();
  await page.locator('#providerMatches [data-provider-preset="Flatex"]').click();
  assert.equal(await page.locator('#providerName').inputValue(),'Flatex');
  assert.equal(await page.locator('#providerType').inputValue(),'broker');
- await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('saveDialog').disabled);
- await page.locator('#addAccount').click();
  assert.equal(await page.locator('#accountName').inputValue(),'Wertpapierdepot');
  assert.equal(await page.locator('#accountType').inputValue(),'securities');
  await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('saveDialog').disabled);
@@ -49,10 +47,11 @@ try{
  await page.locator('#addWizard').click();
  const providerId=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).providers.find(p=>p.name==='Flatex').id);
  const accountId=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).accounts.find(a=>a.name==='Wertpapierdepot').id);
- await page.locator('#wizardProvider').selectOption(providerId);
+ await page.locator('#wizardStorageEdit').click();
  await page.locator('#wizardAccount').selectOption(accountId);
  assert.equal(await page.locator('#wizardProvider option').filter({hasText:'Flatex'}).count(),1);
  assert.equal(await page.locator('#wizardAccount option').filter({hasText:'Wertpapierdepot'}).count(),1);
+ await page.locator('#wizardManual').click();
  await page.locator('#wizardName').fill('Generic Global ETF');
  await page.locator('#wizardSymbol').fill('GLBL');
  await page.locator('#wizardIsin').fill('IE00A1234567');

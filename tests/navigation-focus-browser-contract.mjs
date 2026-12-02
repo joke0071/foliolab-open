@@ -38,13 +38,12 @@ export async function navigationFocusBrowserContract({p,nav,record,engine}){
     await p.keyboard.press('Tab');
    }
    assert.equal(await menu.locator('[data-page=dashboard]').evaluate(e=>e===document.activeElement),true,'Status actions precede the primary navigation');
-   const provider=p.locator('#addProvider'),account=p.locator('#addAccount');
+   const account=p.locator('#addAccount');
    await p.locator('#sectionNav a').last().focus();await p.keyboard.press('Tab');
-   assert.equal(await provider.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab reaches the primary provider action after the sub-navigation');
-   await p.keyboard.press('Tab');
-   assert.equal(await account.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab reaches the account action after the provider action');
+   assert.equal(await account.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab reaches the first-account action after sub-navigation');
+   assert.equal(await p.locator('#addProvider').isVisible(),false,'A new portfolio has one account setup action');
    await p.keyboard.press('Shift+Tab');
-   assert.equal(await provider.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Shift+Tab from the account action returns to the provider action');
+   assert.equal(await p.locator('#sectionNav a').last().evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Shift+Tab returns to the last sub-navigation control');
   }
   assert.deepEqual(await record(),before,'navigation does not change canonical data or revision');
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');

@@ -74,12 +74,12 @@ function accountMark(name,palette,esc){
 
 export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new Set(),expandedPositions=new Set()) {
   if(!model.providers.length){
-    const intro='Deine Konten und Depots erscheinen hier, sobald du eine Anlage erfasst oder Daten importierst.';
+    const intro='Deine Konten und Depots erscheinen hier, sobald du eine Position erfasst oder Daten importierst.';
     return hasOverviewPortfolioData(model)?'<p class="empty-note provider-empty-note">'+intro+'</p>':
       '<div class="portfolio-start-card"><p>'+intro+'</p><ul>'+
       '<li>'+svg('bank',18)+'<div><strong>Anbieter &amp; Konten</strong><span>Alle deine Banken, Broker und Wallets zentral gebündelt.</span></div></li>'+
-      '<li>'+svg('positions',18)+'<div><strong>Anlagen und Bestände</strong><span>Deine Positionen nach Konten und Depots gegliedert.</span></div></li>'+
-      '<li>'+svg('asset-stock',18)+'<div><strong>Aktuelle Bewertung</strong><span>Werte und Entwicklung deiner Anlagen im Überblick.</span></div></li>'+
+      '<li>'+svg('positions',18)+'<div><strong>Positionen und Bestände</strong><span>Deine Positionen nach Konten und Depots gegliedert.</span></div></li>'+
+      '<li>'+svg('asset-stock',18)+'<div><strong>Aktuelle Bewertung</strong><span>Werte und Entwicklung deiner Positionen im Überblick.</span></div></li>'+
       '</ul></div>';
   }
   const positionsByAccount=new Map();

@@ -34,7 +34,7 @@ const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
     assert.equal(await target.locator('.booking-header-actions').isVisible(),false);
     assert.equal(await target.locator('.booking-prompt').isVisible(),true);
     assert.equal(await target.locator('.booking-metrics').isVisible(),false);
-    assert.deepEqual(await group.locator('.action-label').allInnerTexts(),['Buchung','CSV importieren']);
+    assert.deepEqual(await group.locator('.action-label').allInnerTexts(),['CSV importieren','Buchung']);
     assert.ok(measured.rects.every(r=>r.w>=44&&r.h>=44));
     assert.ok(measured.labelsWithin.every(Boolean));
     return;
@@ -48,8 +48,8 @@ const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
     assert.equal(await target.locator('.booking-prompt').isVisible(),false);
     assert.equal(await target.locator('.booking-metrics').isVisible(),true);
     assert.equal(await group.locator('#openCSVImport svg').evaluate(svg=>getComputedStyle(svg).strokeWidth),'1.5px');
-    assert.equal(await group.locator('#addBooking .booking-short-label').evaluate(label=>getComputedStyle(label).color),'rgb(255, 255, 255)');
-    assert.match(await group.locator('#addBooking').evaluate(b=>getComputedStyle(b).backgroundImage),/linear-gradient/);
+    assert.equal(await group.locator('#openCSVImport .booking-short-label').evaluate(label=>getComputedStyle(label).color),'rgb(255, 255, 255)');
+    assert.match(await group.locator('#openCSVImport').evaluate(b=>getComputedStyle(b).backgroundImage),/linear-gradient/);
     assert.deepEqual(await group.locator('.booking-short-label').allTextContents(),['CSV','Buchung']);
     assert.ok(measured.rects.every(r=>r.w>=44&&r.h>=44));
     return;
@@ -100,7 +100,7 @@ try{
   await page.locator(nav+' [data-page="dashboard"]').click();
   assert.ok(await page.locator('#overviewMode').isVisible());
   assert.equal(await page.locator('.allocation-units').isVisible(),false);
-  assert.match(await page.locator('#miniChart').innerText(),/erste Anlage/);
+  assert.match(await page.locator('#miniChart').innerText(),/erste Position/);
   await page.locator(nav+' [data-page="positions"]').click();
   assert.equal(await page.locator('#positionsPage .action-group #resolveListings').count(),0,'Review action must not crowd the three primary actions');
   assert.equal(await page.locator('#positionsPage .position-review-action #resolveListings').count(),1);
@@ -121,7 +121,7 @@ try{
  await page.locator('#mobileNav [data-page="dashboard"]').click();
  assert.equal((await page.locator('#pageDescription').textContent()).trim(),'','Dashboard does not need an action subtitle');
  await page.locator('#mobileNav [data-page="history"]').click();
- assert.equal(await page.locator('#historyEntryPrompt').innerText(),'Entsteht automatisch aus deinen Anlagen und Buchungen');
+ assert.equal(await page.locator('#historyEntryPrompt').innerText(),'Entsteht automatisch aus deinen Positionen und Buchungen');
  await page.locator('#mobileNav [data-page="positions"]').click();
  await page.locator('#addWizard').click();
  assert.equal(await page.locator('#wizardDialog').isVisible(),true,'Plus action must retain wizard');

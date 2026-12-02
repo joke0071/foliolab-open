@@ -3148,7 +3148,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .portfolio-start-card .toolbar-buttons .btn{min-height:44px}
 .portfolio-start-card .action-group{flex-wrap:wrap}
 .portfolio-start-card .action-group .action-label{display:inline}
-#positionList .portfolio-start-card #addWizard,#bookingList .booking-start-card #addBooking{border-radius:999px}
+#positionList .portfolio-start-card #addWizard,#bookingList .booking-start-card :is(#addBooking,#openCSVImport){border-radius:999px}
 #bookingList .booking-start-card #addBooking{padding-inline:10px}
 .booking-start-card .action-group{gap:6px}
 .booking-start-card .action-group .action-icon{width:16px;height:16px;flex-basis:16px}
@@ -3676,3 +3676,17 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 #annualAttribution .holding-facts dt{color:var(--muted);font-size:12px}
 #annualAttribution .holding-facts dd{color:var(--ink);font-weight:600}
 #annualAttribution details>summary{cursor:pointer;min-height:44px;padding-block:10px}
+
+#accountActions #addProvider[hidden],
+#editorForm .field[hidden],
+#wizardCatalogLink[hidden]{display:none}
+#securityCatalog{margin-block:0 12px}
+#securityCatalog .wizard-source-inline{margin-block:8px;flex-wrap:wrap}
+#wizardDialog .wizard-group .btn{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#wizardDialog .wizard-group .toolbar-buttons>span{min-width:0;overflow-wrap:anywhere}
+#wizardDialog .wizard-success p{color:var(--ink)}
+#wizardDialog,#editDialog:has(#accountProvider){max-height:min(calc(100dvh - 32px),calc(100% - 32px))}
+#wizardDialog .wizard-search-actions{justify-content:flex-start}
+#wizardDialog .wizard-search-actions .btn{margin:0;padding-inline:10px}
+#wizardCatalogManage{min-height:44px;text-decoration:underline;text-underline-offset:.2em;color:var(--on-tonal);white-space:normal}
+#securityCatalog .wizard-source-inline a{color:var(--on-tonal)}

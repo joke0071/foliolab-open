@@ -14,8 +14,8 @@ try{
  await page.evaluate(()=>localStorage.setItem('pwa-version-test','preserved'));
 
  // Do not reload while a modal editor contains unsaved input.
- await page.locator('#mobileNav [data-page=more]').click();await page.locator('#addProvider').click();
- await page.locator('#editorForm [name="name"]').fill('Nicht gespeichert');
+ await page.locator('#mobileNav [data-page=more]').click();await page.locator('#addAccount').click();
+ await page.locator('#providerName').fill('Nicht gespeichert');
  await page.evaluate(()=>navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
  await page.locator('#pwaUpdateNotice').waitFor();
  assert.equal(await page.locator('#editDialog').isVisible(),true);

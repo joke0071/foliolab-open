@@ -18,7 +18,7 @@ try{
   const st=make('de-steth','stETH','STETH');
   const other=make('de-wrapped','Wrapped backing','WRAP',{economicRole:'wrapped',valuationMode:'excluded',representedByPositionId:eth.id});
   m.positions.push(eth,st,other);persist(m);
-  return {eth:eth.id,st:st.id,other:other.id};
+  return {eth:eth.id,st:st.id,other:other.id,account:account.id};
  });
  await page.reload();
  await page.locator('#mobileNav [data-page="positions"]').click();
@@ -63,13 +63,15 @@ try{
  assert.equal(m.positions.find(p=>p.id===ids.st).economicRole,'borrowed');
 
  await page.locator('#addWizard').click();
+ await page.locator('#wizardCategory').selectOption('crypto');
+ await page.locator('#wizardAccount').selectOption(ids.account);
  await page.locator('#wizardAdvanced > summary').click();
  await page.locator('#wizardEconomic > summary').click();
  await page.locator('#wizardEconomicRole').selectOption('wrapped');
  await page.locator('#wizardValuationMode').selectOption('excluded');
  assert.equal(await page.locator('#wizardRepresented').getAttribute('required'),'');
  assert.match(await page.locator('#wizardEconomicGuidance').innerText(),/bereits angerechnete Position/);
- await page.locator('#wizardName').fill('Ungezählte DeFi-Einheit');
+ await page.locator('#wizardManual').click();await page.locator('#wizardName').fill('Ungezählte DeFi-Einheit');
  await page.locator('#wizardSymbol').fill('DEFI_TEST');
  await page.locator('#wizardQuantity').fill('1');
  await page.locator('#wizardNext').click();

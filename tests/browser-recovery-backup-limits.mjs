@@ -14,7 +14,7 @@ for(const name of (process.env.RECOVERY_ENGINES||'chromium').split(',')){
  try{
   await page.goto(base);
   await page.locator('#mobileNav [data-page="more"]').click();
-  await page.locator('#addProvider').click();await page.locator('#providerName').fill('SYNTHETIC Recovery ä 😀 漢字');
+  await page.locator('#addAccount').click();await page.locator('#providerName').fill('SYNTHETIC Recovery ä 😀 漢字');
   await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});
   const read=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('./src/atomic-storage.js');const db=await openPortfolioDB();try{return JSON.stringify(await readPortfolioRecord(db));}finally{db.close();}});
   const original=await read();

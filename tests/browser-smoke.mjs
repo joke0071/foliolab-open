@@ -24,11 +24,9 @@ try{
  await page.setViewportSize({width:1440,height:900});
  await page.locator('#sidebarNav [data-page="more"]').click();
  assert.match(await page.locator('#pageDescription').textContent(),/Konten, Datenquellen und Backups/,'More page needs a concise explanation');
- await page.locator('#addProvider').click();
- await page.locator('#editorForm [name="name"]').fill('Test-Broker');
- await page.locator('#editorForm [name="type"]').selectOption('broker');
- await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('saveDialog').disabled);
  await page.locator('#addAccount').click();
+ await page.locator('#providerName').fill('Test-Broker');
+ await page.locator('#providerType').selectOption('broker');
  await page.locator('#editorForm [name="name"]').fill('Testdepot');
  await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('saveDialog').disabled);
  assert.match(await page.locator('#providerSettings').innerText(),/Test-Broker/);
@@ -38,6 +36,7 @@ try{
  await page.locator('#addWizard').click();
  await page.locator('#wizardAdvanced > summary').click();
  assert.equal(await page.locator('#wizardAdvanced').getAttribute('open'),'','Advanced fields open inline');
+ await page.locator('#wizardManual').click();
  await page.locator('#wizardName').fill('ETF-Test');
  await page.locator('#wizardSymbol').fill('SYNF');
  await page.locator('#wizardIsin').fill('XX0000000001');

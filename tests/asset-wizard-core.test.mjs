@@ -87,3 +87,40 @@ test('Optional watch-only wallet is validated and not silently converted to a pu
  assert.throws(()=>buildAssetWizardDraft(init(),{...baseWallet,mode:'buy',unitPrice:'100'}),/Wallet-Bestände/);
  assert.throws(()=>buildAssetWizardDraft(init(),{...baseWallet,walletAddress:'xprv-secret'}),/Wallet-Adresse|privaten/);
 });
+
+test('AP48 prefers an explicit account and never falls through an invalid context',async()=>{
+ const {resolveOnboardingAccount,onboardingAccountFits}=await import('../src/asset-wizard-core.js');
+ const model={providers:[{id:'p'}],accounts:[
+  {id:'depot',providerId:'p',type:'securities',currency:'EUR'},
+  {id:'wallet',providerId:'p',type:'wallet',currency:'EUR'}
+ ],settings:{lastAccountId:'wallet'}};
+ assert.equal(resolveOnboardingAccount(model,{kind:'crypto',accountId:'depot'}).id,'depot');
+ assert.equal(resolveOnboardingAccount(model,{kind:'crypto',accountId:'missing'}),null);
+ assert.equal(resolveOnboardingAccount(model,{kind:'crypto'}).id,'wallet');
+ assert.equal(resolveOnboardingAccount(model,{kind:'cash'}),null,'One eligible account among multiple is not a default');
+ assert.equal(onboardingAccountFits(model.accounts[0],'cash',false,'EUR'),true);
+ assert.equal(onboardingAccountFits(model.accounts[0],'cash',false,'USD'),false);
+ model.accounts.pop();
+ assert.equal(resolveOnboardingAccount(model,{kind:'cash'}).id,'depot');
+});
+
+test('AP48 creates the explicitly requested cash booking without an opening or provider duplicate',()=>{
+ const first=buildAssetWizardDraft(init(),{...base,kind:'cash',name:'Startkonto',providerId:'__new__',
+  providerName:'Flatex',providerType:'broker',accountId:'__new__',accountName:'Startkonto',
+  accountType:'checking',quantity:'100'}).draft;
+ const providerId=first.providers[0].id;
+ const next={...base,kind:'cash',name:'Reserve',providerId,accountId:'__new__',accountName:'Reserve',accountType:'savings',quantity:'25'};
+ const result=buildAssetWizardDraft(first,{...next,mode:'deposit',booking:true}).draft;
+ assert.equal(result.providers.length,1);
+ assert.equal(result.accounts[1].providerId,providerId);
+ assert.equal(result.bookings.length,2);
+ assert.equal(result.bookings[1].type,'deposit');
+ assert.ok(!result.journalEntries[1].opening);
+ assert.equal(result.positions[1].costBasisEUR,null);
+ assert.throws(()=>buildAssetWizardDraft(first,{...next,providerId:'__new__',providerName:'flatex.at'}),/Anbieter existiert bereits/);
+ const moved=buildAssetWizardDraft(first,{...next,sourceCashPositionId:first.positions[0].id}).draft;
+ assert.deepEqual(moved.positions.map(x=>x.quantityExact),['75','25']);
+ assert.deepEqual(moved.externalCashFlows,first.externalCashFlows);
+ assert.equal(moved.bookings.filter(booking=>booking.type==='transfer').length,1);
+ assert.throws(()=>buildAssetWizardDraft(first,{...next,currency:'USD',fxRate:'0.92',sourceCashPositionId:first.positions[0].id}),/Währung/);
+});
