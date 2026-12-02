@@ -18,8 +18,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   };
   const session=await setup(undefined,320);
   const {page,button}=session;
-  const manifest=await (await page.request.get(new URL('manifest.webmanifest',base).href)).json();
+  const link=page.locator('head link[rel=manifest]');
+  assert.equal(await link.getAttribute('crossorigin'),'use-credentials');
+  const manifest=await (await page.request.get(await link.evaluate(el=>el.href))).json();
   assert.equal(manifest.display,'fullscreen');
+  assert.deepEqual(manifest.display_override,['fullscreen','standalone']);
   assert.equal(manifest.start_url,'./');
   assert.equal(manifest.scope,'./');
   assert.equal(await page.locator('#systemHeader .system-heading #toggleFullscreen').count(),1);
