@@ -1,0 +1,181 @@
+{
+  "package": "AP46/V01 · Listing und Bewertungsbeleg",
+  "serviceWorker": "foliolab-open-v453",
+  "integration": {
+    "pr": "https://github.com/joke0071/foliolab-open/pull/509",
+    "prHead": "b1f62778063c9631d68f274f6c67c33506e6b823",
+    "integrationRun": "https://github.com/joke0071/foliolab-open/actions/runs/46938356766",
+    "walletRun": "https://github.com/joke0071/foliolab-open/actions/runs/46938356651",
+    "conclusion": "success",
+    "walletConclusion": "success"
+  },
+  "release": {
+    "commit": "d8ebf665ee8eff702a58f39a098fb92d4d6791cd",
+    "tree": "c1b29374d1534c8d3ea17d623435b6b7b556ded8",
+    "run": 46943434873,
+    "runAttempt": 2,
+    "url": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/attempts/2",
+    "conclusion": "success",
+    "firstAttempt": {
+      "url": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/attempts/1",
+      "failedJob": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/job/143684595897",
+      "reason": "cross-engine (2): npm-Download EIDLETIMEOUT",
+      "recovery": {
+        "id": 143770107941,
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/job/143770107941",
+        "conclusion": "success"
+      }
+    },
+    "jobs": {
+      "cloudflareAccess": {
+        "id": 143778920104,
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/job/143778920104",
+        "conclusion": "success"
+      },
+      "chromium": {
+        "id": 143779068935,
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/job/143779068935",
+        "conclusion": "success"
+      },
+      "firefoxWebkit": {
+        "id": 143779068972,
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/job/143779068972",
+        "conclusion": "success"
+      },
+      "combined": {
+        "id": 143804284451,
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/job/143804284451",
+        "conclusion": "success"
+      },
+      "test": {
+        "id": 143770110187,
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/job/143770110187",
+        "conclusion": "success",
+        "executedInAttempt": 1,
+        "nodeTestsPassed": 1653
+      }
+    },
+    "artifacts": {
+      "chromium": {
+        "id": 15655547020,
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/artifacts/15655547020",
+        "name": "release-package-acceptance-chromium-d8ebf665ee8eff702a58f39a098fb92d4d6791cd-2",
+        "digest": "sha256:6a35825ef9eb1d06ddbd2567223ce86324a59deb6734e9abb65362ad94077c89"
+      },
+      "firefoxWebkit": {
+        "id": 15657342860,
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/artifacts/15657342860",
+        "name": "release-package-acceptance-cross-d8ebf665ee8eff702a58f39a098fb92d4d6791cd-2",
+        "digest": "sha256:2bd7106bbf71bbea843bde5ef11e9e1a9b4f154bccdf799faa346d1875df1990"
+      },
+      "mainTest": {
+        "id": 15641861675,
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/artifacts/15641861675",
+        "name": "release-gates-d8ebf665ee8eff702a58f39a098fb92d4d6791cd",
+        "digest": "sha256:c9f42ce254f25ac3062c97b1092e4f2c9401a99a1ab29eda61bf80e2d11e75b5"
+      }
+    }
+  },
+  "verificationScope": {
+    "releasePackage": {
+      "origin": "http://127.0.0.1:4173/",
+      "engines": [
+        "Chromium",
+        "Firefox",
+        "WebKit"
+      ],
+      "chromiumAssetSha256Matches": 175,
+      "chromiumGroupsPassed": 11,
+      "chromiumAxeScans": 22
+    },
+    "protectedProductionOrigin": {
+      "origin": "https://foliolab.pages.dev",
+      "deploymentOrigin": "https://7117b11e.foliolab.pages.dev",
+      "job": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/job/143778920104",
+      "anonymousAccessLoginVerifiedOnBothOrigins": [
+        "/",
+        "/sw.js",
+        "/api/market",
+        "/x10"
+      ],
+      "authenticatedX10Measured": false,
+      "authenticatedValuationFlowMeasured": false,
+      "scope": "Der Access-Job prüft die Login-Weiterleitung. Die fachliche Abnahme stützt sich auf die Browser- und Speicherprüfungen im Runner."
+    }
+  },
+  "functionalAcceptance": {
+    "listingAndMobileOffline": {
+      "result": "PASS",
+      "engine": "Chromium",
+      "viewportCssPixels": [
+        390,
+        850
+      ],
+      "job": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/job/143770110187",
+      "test": "https://github.com/joke0071/foliolab-open/blob/d8ebf665ee8eff702a58f39a098fb92d4d6791cd/tests/browser-ap46-v01.mjs#L25",
+      "observations": [
+        "Dieselbe ISIN liefert XNYS und XETR. Die App verlangt eine ausdrückliche Auswahl und sperrt XETR mit widersprechender Kurswährung.",
+        "Das gewählte XNYS-Listing trägt die Herkunft aus dem lokalen Katalog.",
+        "Der Positionswert beträgt 18 EUR für 2 Stück zu je 10 USD mit 0,90 EUR je USD. Frankfurter und der 30. November 2026 sind am FX-Beleg sichtbar.",
+        "Ohne FX-Beleg erscheint „Nicht bewertet“. Der Prüfbereich meldet den fehlenden EUR-Wechselkurs."
+      ]
+    },
+    "quoteProvenance": {
+      "sources": [
+        "https://github.com/joke0071/foliolab-open/blob/d8ebf665ee8eff702a58f39a098fb92d4d6791cd/src/app.js#L507",
+        "https://github.com/joke0071/foliolab-open/blob/d8ebf665ee8eff702a58f39a098fb92d4d6791cd/src/quote-quality.js#L44"
+      ],
+      "additionalReadOnlyCheck": "Am Produktcommit geprüft: datierter Anbieterkurs, manueller Kurs ohne Kursdatum, veralteter Schlusskurs und datierter Bewertungs-FX mit Aktualitätshinweis."
+    },
+    "regressions": {
+      "job": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/job/143770110187",
+      "ap48OnboardingPr507": "https://github.com/joke0071/foliolab-open/blob/d8ebf665ee8eff702a58f39a098fb92d4d6791cd/tests/browser-ap48-onboarding.mjs#L138",
+      "manualPrice": "https://github.com/joke0071/foliolab-open/blob/d8ebf665ee8eff702a58f39a098fb92d4d6791cd/tests/restore-price-types.test.mjs#L13",
+      "historicalEUR": [
+        "https://github.com/joke0071/foliolab-open/blob/d8ebf665ee8eff702a58f39a098fb92d4d6791cd/tests/annual-overview.test.mjs#L10",
+        "https://github.com/joke0071/foliolab-open/blob/d8ebf665ee8eff702a58f39a098fb92d4d6791cd/tests/flh02-integration.test.mjs#L16"
+      ],
+      "executionFXUnchanged": "Ergänzende lokale Prüfung am Produktcommit: Der Speicherpfad übernimmt 0,90 als historischen Bewertungs-FX und reicht die Buchung mit 0,87 Ausführungs-FX, Referenzdatum und 17,40 EUR bytegleich an den Speicher-Callback weiter. Die historischen EUR-Buchungsbeträge sind zusätzlich durch den Main-Test abgedeckt.",
+      "localFocusedTestsPassed": 44
+    },
+    "fxConflict": {
+      "result": "PASS",
+      "replace": false,
+      "sameProviderPositionAndValuationDate": true,
+      "valuationDate": "2026-12-01",
+      "storedRateEURPerUSD": "0.90",
+      "storedReferenceDate": "2026-11-30",
+      "cases": [
+        {
+          "incomingRate": "0.80",
+          "referenceDate": "2026-11-30",
+          "outcome": "rejected",
+          "writes": 0
+        },
+        {
+          "incomingRate": "0.90",
+          "referenceDate": "2026-12-01",
+          "outcome": "rejected",
+          "writes": 0
+        },
+        {
+          "incomingRate": "0.90",
+          "referenceDate": "2026-11-30",
+          "outcome": "identical_noop",
+          "writes": 0
+        }
+      ],
+      "indexedDBRecordBytesUnchanged": true,
+      "indexedDBRevisionUnchanged": true,
+      "nodeTest": "https://github.com/joke0071/foliolab-open/blob/d8ebf665ee8eff702a58f39a098fb92d4d6791cd/tests/ap46-v01.test.mjs#L9",
+      "indexedDBTest": "https://github.com/joke0071/foliolab-open/blob/d8ebf665ee8eff702a58f39a098fb92d4d6791cd/tests/browser-atomic-storage.mjs#L158",
+      "job": "https://github.com/joke0071/foliolab-open/actions/runs/46943434873/job/143770110187"
+    }
+  },
+  "cardAcceptance": {
+    "card": 3,
+    "status": "COMPLETED",
+    "date": "2026-12-02",
+    "stage1Accepted": "3/7"
+  }
+}
