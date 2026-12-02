@@ -105,7 +105,7 @@
       "tradeValueVerified": false
     },
     "offlineReopen": {
-      "status": "pending",
+      "status": "accepted_with_environment_limitation",
       "localReleasePackage": "passed",
       "localPackageReplay": {
         "time": "2026-12-02T12:37:24.884Z",
@@ -118,11 +118,25 @@
         "cache": "foliolab-open-v451",
         "quantityExact": "2.5",
         "bookings": 1
-      }
+      },
+      "productionNetworkDisconnected": false
+    },
+    "productionReopen": {
+      "position": "SYNTHETISCH SW451 ETF",
+      "booking": "Eröffnungsbestand",
+      "quantityExact": "2.5",
+      "bookings": 1
     }
   },
   "phase1": {
-    "accepted": 0,
+    "accepted": 1,
     "total": 7
+  },
+  "acceptance": {
+    "status": "accepted",
+    "date": "2026-12-02",
+    "scope": "AP48.ON.8 / SW451",
+    "decision": "Der Betreiber akzeptiert die Buchungspersistenz auf der Produktiv-Origin und die Offline-Wiederöffnung am bytegleichen Releasepaket bei abgeschaltetem Server.",
+    "acceptedLimitation": "In der Cloud-Sandbox war für die Produktiv-Origin keine Netztrennung möglich."
   }
 }
