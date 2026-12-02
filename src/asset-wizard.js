@@ -1,5 +1,5 @@
 import {canOpenModal,modalOpener,openModal} from './modal.js';
-import {escapeHTML} from './model.js';
+import {escapeHTML,safeNumber} from './model.js';
 import {cryptoChoices,loadTopCrypto,loadAllCrypto,loadFundCatalog,loadFundCatalogPersistent,searchFundCatalog} from './instrument-catalog.js';
 import {loadSecurityDirectories,searchSecurityDirectories} from './security-catalog.js';
 import {buildAssetWizardDraft,onboardingAccountFits,resolveOnboardingAccount} from './asset-wizard-core.js';
@@ -150,7 +150,8 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
     '<label class="field"><span>Kontotyp</span><select id="wizardAccountType">'+opts(accountKinds,state.accountType)+'</select></label>'+
     (!singleName?'<label class="field"><span>Kontowährung</span><select id="wizardAccountCurrency">'+opts(currencies.map(x=>[x,x]),state.accountCurrency)+'</select></label>':'')+
     (state.accountType==='savings'?'<label class="checkbox-line"><input id="wizardFixedTerm" type="checkbox"'+(state.fixedTerm?' checked':'')+'> Festgeld</label>'+
-     (state.fixedTerm?input('wizardMaturityDate','Fälligkeit (optional, leer = unbekannt)',state.maturityDate,'type="date"'):''):'')+'</div>'+
+     (state.fixedTerm?'<div class="field-row">'+input('wizardTermStart','Laufzeitbeginn (optional)',state.termStart,'type="date"')+
+      input('wizardMaturityDate','Fälligkeit (optional, leer = unbekannt)',state.maturityDate,'type="date"')+'</div>':''):'')+'</div>'+
     '<p class="small-help">Beim Speichern entstehen '+(newProvider?'der Anbieter, das Konto':'das Konto')+' und die Position'+(state.booking?' mit Buchung':'')+'.</p>';
   }
   if(existingCash&&onExistingPosition)storage+='<p class="small-help">Für dieses Konto gibt es bereits ein Guthaben in '+e(state.currency)+'.</p>'+
@@ -160,6 +161,8 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   const cashChoices=m.positions.filter(p=>p.kind==='cash'&&[state.currency,'EUR'].includes(p.currency))
    .map(p=>[p.id,[m.accounts.find(a=>a.id===p.accountId)?.name,p.name,p.currency].filter(Boolean).join(' · ')]);
   const fundingChoices=cashChoices.filter(([id])=>m.positions.find(p=>p.id===id).currency===state.currency);
+  const invalidCashSource=state.sourceCashPositionId&&!fundingChoices.some(([id])=>id===state.sourceCashPositionId);
+  if(invalidCashSource)fundingChoices.unshift([state.sourceCashPositionId,'Bisherige Quelle passt nicht zur Währung']);
   const modes=state.booking?(cash?[['deposit','Einzahlung']]:[['buy','Kauf'],['deliver_in','Einlieferung / Eröffnung']]):
    (cash?[['opening','Anfangsbestand erfassen']]:[['opening','Anfangsbestand erfassen'],['buy','Kauf erfassen']]);
   const holdings='<section class="wizard-group"><h3>Bestand erfassen</h3>'+
@@ -242,7 +245,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
    const category=event.target.value,previous=state;
    categoryDrafts.set(state.category,{...state});
    state={...fresh(),kind:category==='securities'?'etf':category,mode:previous.booking?'':'opening',...categoryDrafts.get(category),category};
-   for(const key of ['providerId','accountId','providerName','providerType','accountName','accountType','accountCurrency','accountEdited','fixedTerm','maturityDate','accountOpen','contextInvalid','booking'])state[key]=previous[key];
+   for(const key of ['providerId','accountId','providerName','providerType','accountName','accountType','accountCurrency','accountEdited','fixedTerm','termStart','maturityDate','accountOpen','contextInvalid','booking'])state[key]=previous[key];
    if(state.accountId==='__new__'&&!state.accountEdited){
     [state.accountName,state.accountType]=defaultAcc(state.kind);
     if(state.providerId==='__new__')state.providerType=defaultProviderType(state.kind);
@@ -329,7 +332,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
    if(cash&&selected&&!state.cashCurrencyEdited)state.currency=selected.currency;
    render();
   });
-  for(const [id,key] of Object.entries({wizardProviderName:'providerName',wizardProviderType:'providerType',wizardAccountName:'accountName',wizardAccountType:'accountType',wizardAccountCurrency:'accountCurrency',wizardMaturityDate:'maturityDate'})){
+  for(const [id,key] of Object.entries({wizardProviderName:'providerName',wizardProviderType:'providerType',wizardAccountName:'accountName',wizardAccountType:'accountType',wizardAccountCurrency:'accountCurrency',wizardTermStart:'termStart',wizardMaturityDate:'maturityDate'})){
    $(id)?.addEventListener('input',event=>{state[key]=event.target.value;if(id.startsWith('wizardAccount'))state.accountEdited=true;});
    $(id)?.addEventListener('change',event=>{state[key]=event.target.value;});
   }
@@ -442,20 +445,35 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   if(state.kind==='crypto'&&!state.symbol&&!state.coinId)return error('Bitte Symbol oder CoinGecko-ID angeben.','wizardSymbol');
   if(!state.providerId)return error('Bitte einen Anbieter oder ein vorhandenes Konto auswählen.','wizardAccount');
   if(state.providerId==='__new__'&&!state.providerName.trim())return error('Bitte den Anbieter benennen.','wizardProviderName');
+  if(state.providerId==='__new__'&&!state.providerType)return error('Bitte den Anbietertyp auswählen.','wizardProviderType');
   if(!state.accountId||state.contextInvalid||state.accountId!=='__new__'&&!fits(chosenAccount()))return error('Bitte ein geeignetes Konto oder Depot auswählen.','wizardAccount');
   if(state.accountId==='__new__'&&!state.accountCurrency&&!simpleCashSetup())return error('Bitte die Kontowährung auswählen.','wizardAccountCurrency');
   if(state.accountId==='__new__'&&!state.accountName.trim())return error('Bitte das Konto benennen.','wizardAccountName');
+  if(state.accountId==='__new__'&&!state.accountType)return error('Bitte den Kontotyp auswählen.','wizardAccountType');
   if(!$('wizardDate').checkValidity())return error('Bitte ein gültiges Datum bis heute auswählen.','wizardDate');
   if(!String(state.quantity).trim())return error('Bitte eine Stückzahl oder einen Betrag eingeben.','wizardQuantity');
   if(state.mode==='buy'&&!String(state.unitPrice).trim())return error('Bitte den Kaufpreis je Stück eingeben.','wizardUnitPrice');
+  try{safeNumber(state.quantity,state.booking||state.mode==='buy'?0.000000000000000001:0);}
+  catch{return error('Bitte eine gültige Menge oder einen gültigen Betrag eingeben.','wizardQuantity');}
+  if(state.mode==='buy'){
+   try{safeNumber(state.unitPrice,0.000000000000000001);}
+   catch{return error('Der Kaufpreis je Stück muss größer als null sein.','wizardUnitPrice');}
+  }
+  if(state.kind==='cash'&&state.mode!=='deposit'&&state.sourceCashPositionId&&
+   !getModel().positions.some(p=>p.id===state.sourceCashPositionId&&p.kind==='cash'&&p.currency===state.currency))
+   return error('Die Guthabenquelle passt nicht zur gewählten Währung. Bitte die Herkunft bewusst auswählen.','wizardSourceCash');
   if(state.kind!=='crypto'&&state.currency!=='EUR'&&(state.mode==='buy'||state.kind==='cash'&&Number(state.quantity.replace(',','.'))>0)&&!String(state.fxRate).trim())return error('Bitte den Wechselkurs in EUR eingeben.','wizardFX');
+  if(state.fxRate&&$('wizardFX')){
+   try{safeNumber(state.fxRate,0.00000001,1000);}
+   catch{return error('Bitte einen gültigen EUR-Wechselkurs eingeben.','wizardFX');}
+  }
   if(state.openingBoundary==='instant'&&state.mode!=='buy'&&state.mode!=='deposit'&&!state.openingTime)return error('Bitte einen belegten Zeitpunkt mit Zeitzone eingeben.','wizardOpeningTime');
   if(state.valuationMode==='excluded'&&!state.representedByPositionId)return error('Bitte die bereits angerechnete Position auswählen.','wizardRepresented');
   if(state.valuationMode==='liability'&&state.economicRole!=='borrowed')return error('Für Verbindlichkeiten bitte die wirtschaftliche Funktion „Geliehene Assets / Verbindlichkeit“ auswählen.','wizardEconomicRole');
   clearError();
   state.busy=true;$('wizardFields').inert=true;$('wizardNext').disabled=true;$('wizardNext').textContent='Speichere …';
   try{
-   const cashTerms=state.fixedTerm&&state.accountType==='savings'?{version:1,fixedTerm:true,status:'unknown',maturityDate:state.maturityDate||null,outcome:'unconfirmed'}:undefined;
+   const cashTerms=state.fixedTerm&&state.accountType==='savings'?{version:1,fixedTerm:true,status:'unknown',startDate:state.termStart||null,maturityDate:state.maturityDate||null,outcome:'unconfirmed'}:undefined;
    const output=buildAssetWizardDraft(getModel(),{...state,cashTerms,walletEnabled:state.kind==='crypto'&&state.walletEnabled});
    await onCommit(output);
    state.saved=true;state.busy=false;dirty=false;

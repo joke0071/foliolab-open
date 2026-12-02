@@ -177,7 +177,50 @@ for(const engine of (process.env.AP48_ENGINES||'chromium').split(',')){
   assert.deepEqual(withDeposit.bookings,saved.bookings);
   assert.deepEqual(withDeposit.journalEntries,saved.journalEntries);
   await ui('wizardPortfolio').click();
+  // Linked wallets can be scanned and valued, and are excluded from manual booking targets.
+  await page.evaluate(async()=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js');
+   const model=blankModel(),provider=createProvider({id:'layer',name:'SYNTHETIC AP48 Wallet',type:'wallet'});
+   model.settings.autoRefresh=false;
+   model.providers.push(provider);
+   const wallet=createAccount({id:'wallet',providerId:provider.id,name:'Wallet',type:'wallet'},model);
+   const bank=createAccount({id:'reserve',providerId:provider.id,name:'Reserve',type:'checking'},model);
+   model.accounts.push(wallet,bank);
+   model.settings.lastAccountId=wallet.id;
+   model.positions.push(createPosition({id:'watched',kind:'crypto',name:'Watched ETH',symbol:'ETH',coinId:'ethereum',
+    providerId:provider.id,accountId:wallet.id,quantity:'1',currency:'EUR',
+    wallet:{enabled:true,chain:'evm',chainId:1,address:'0x1111111111111111111111111111111111111111'}},model));
+   const storage=new PortfolioStorage();
+   try{await storage.initialize();await storage.save(model);}finally{storage.close();}
+  });
+  await page.reload();await ready(page);await nav('bookings');
+  const walletBaseline=JSON.parse((await read(page)).raw);
+  await ui('addBooking').click();
+  assert.equal(await ui('wizardTitle').textContent(),'Position für Buchung hinzufügen');
+  assert.equal(await ui('wizardAccount').inputValue(),'','Last wallet is unsuitable for a security');
+  await ui('wizardCategory').selectOption('crypto');
+  await ui('wizardAccount').selectOption('wallet');
+  await ui('wizardCategory').selectOption('cash');
+  assert.match(await ui('wizardFields').textContent(),/Verwahrort ist ungeklärt/);
+  assert.equal(await ui('wizardAccount').inputValue(),'wallet','Conflict never selects a suggested account');
+  await ui('wizardAccount').selectOption('reserve');
+  await ui('wizardBookingType').selectOption('deposit');
+  await ui('wizardQuantity').fill('25');
+  await ui('wizardNext').click();await ui('wizardPortfolio').waitFor();
+  const walletAfter=JSON.parse((await read(page)).raw);
+  assert.deepEqual(walletAfter.providers,walletBaseline.providers);
+  assert.deepEqual(walletAfter.accounts,walletBaseline.accounts);
+  assert.deepEqual(walletAfter.positions.find(p=>p.id==='watched'),walletBaseline.positions[0]);
+  assert.equal(walletAfter.bookings.length,1);
+  assert.equal(walletAfter.bookings[0].type,'deposit');
+  assert.ok(!walletAfter.journalEntries[0].opening);
+  await ui('wizardPortfolio').click();
+  await ui('addBooking').click();
+  assert.equal(await ui('saveDialog').textContent(),'Buchung speichern');
+  assert.equal(await ui('bookingPosition').locator('option[value="watched"]').count(),0);
+  await page.keyboard.press('Escape');
   assert.deepEqual(errors,[]);
-  console.log(engine+': AP48 fresh IndexedDB, quota/retry, duplicate activation, stale tab, catalog, category, axe and offline PASS');
+  console.log(engine+': AP48 fresh IndexedDB, quota/retry, duplicate activation, stale tab, catalog, category, wallet-only entry, axe, backup and offline PASS');
  }finally{await browser.close();}
 }

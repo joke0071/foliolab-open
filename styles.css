@@ -3679,6 +3679,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 
 #accountActions #addProvider[hidden],
 #editorForm .field[hidden],
+#accountNewProvider .onboarding-suggestions[hidden],
 #wizardCatalogLink[hidden]{display:none}
 #securityCatalog{margin-block:0 12px}
 #securityCatalog .wizard-source-inline{margin-block:8px;flex-wrap:wrap}

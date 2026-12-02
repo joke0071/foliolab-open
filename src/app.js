@@ -3566,7 +3566,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
   try{const result=await editor.onSave(v);if(result!==false)closeDialog({force:true});}
   catch(err){
    const feedback=$('dialogError');
-   feedback.textContent=(editor?.readOnly?'Prüfung nicht möglich: ':'Änderung nicht gespeichert: ')+String(err.name==='QuotaExceededError'?'Browserspeicher voll. Letzte Änderung nicht gespeichert.':err.message||err);
+   feedback.textContent=(editor?.readOnly?'Prüfung nicht möglich: ':'Änderung nicht gespeichert: ')+String(err.message||err);
    feedback.classList.remove('hidden');
    feedback.tabIndex=-1;
    feedback.focus({preventScroll:true});

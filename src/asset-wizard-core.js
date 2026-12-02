@@ -26,7 +26,8 @@ export function appendOnboardingAccount(draft,input){
 export function onboardingAccountFits(account,kind,linkedWallet=false,cashCurrency=''){
  if(!account)return false;
  if(linkedWallet)return kind==='crypto'&&account.type==='wallet';
- if(account.type==='wallet'||account.type==='exchange')return kind==='crypto';
+ if(account.type==='wallet')return kind==='crypto';
+ if(account.type==='exchange'&&kind!=='crypto'&&kind!=='cash')return false;
  return kind!=='cash'||!cashCurrency||cashCurrency===account.currency;
 }
 
@@ -88,11 +89,14 @@ export function buildAssetWizardDraft(source,input){
  if(['etf','stock','fund'].includes(kind)&&!isin&&!symbol)throw Error('Bitte ISIN oder Ticker angeben, damit die Anlage später zugeordnet werden kann.');
  if(kind==='crypto'&&!coinId&&!symbol)throw Error('Kryptowährung bitte mit Symbol oder bestätigter CoinGecko-ID erfassen.');
  const walletKey=walletHoldingKey(wallet);
- const same=(p)=>p.accountId===account.id&&p.kind===kind&&(
+ const same=(p)=>p.accountId===account.id&&(
+  ['etf','stock','fund'].includes(kind)&&['etf','stock','fund'].includes(p.kind)&&isin&&p.isin===isin||
+  p.kind===kind&&(
   isin&&p.isin===isin||
   kind==='crypto'&&coinId&&p.coinId===coinId||
   !isin&&!coinId&&!walletKey&&symbol&&p.symbol===symbol&&(kind!=='crypto'||!p.coinId&&!p.wallet?.enabled)||
   kind==='cash'&&p.currency===currency
+  )
  );
  if(draft.positions.some(same))throw Error('Diese Anlage ist in diesem Konto bereits vorhanden. Bitte den bestehenden Bestand bearbeiten oder eine Buchung erfassen.');
  const position=createPosition({providerId:provider.id,accountId:account.id,kind,name,
