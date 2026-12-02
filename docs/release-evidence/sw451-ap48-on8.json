@@ -106,7 +106,19 @@
     },
     "offlineReopen": {
       "status": "pending",
-      "localReleasePackage": "passed"
+      "localReleasePackage": "passed",
+      "localPackageReplay": {
+        "time": "2026-12-02T12:37:24.884Z",
+        "origin": "http://127.0.0.1:4673",
+        "release": "1050090c94d48d63dff4fd702ceca4f96cac1139",
+        "hashesMatchX10": true,
+        "serverStopped": true,
+        "online": false,
+        "navigationFromServiceWorker": true,
+        "cache": "foliolab-open-v451",
+        "quantityExact": "2.5",
+        "bookings": 1
+      }
     }
   },
   "phase1": {
