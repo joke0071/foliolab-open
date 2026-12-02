@@ -123,7 +123,7 @@
   },
   "authenticatedX10": {
     "url": "https://foliolab.pages.dev/x10",
-    "status": "OPEN",
+    "status": "OPEN_ACCEPTED_SANDBOX_LIMITATION",
     "browserObservation": "Der vorhandene Cloud-Chrome-Service-Worker liefert unter /x10 die App-Oberfläche. Ein eigener Tab teilt dieselbe Registrierung.",
     "missing": "Autorisierter HTTP-200-Serverabruf von / und /sw.js im vom Worker unkontrollierten Kontext, mit Paket-Hashvergleich und Schutzheadern",
     "followUp": {
@@ -175,11 +175,35 @@
       "status": 302,
       "redirectHostname": "foliolab.cloudflareaccess.com",
       "redirectPath": "/cdn-cgi/access/login/foliolab.pages.dev"
+    },
+    "staticVerification": {
+      "commit": "e8e5314bb62aa2d65a19e82f505759206e9a1b5e",
+      "releaseCommit": "68827b0d499b540ff2e9d48233bcd6bd11188ef1",
+      "assets": [
+        {
+          "route": "/",
+          "path": "index.html",
+          "sha256": "86b78a0f28f18f8c7dcb69f159b7c7adc89ff027452123621ac50508433f4880"
+        },
+        {
+          "route": "/sw.js",
+          "path": "sw.js",
+          "sha256": "2e6011ee8d053bec1aca91ed20db376d86b74f1d30a2e3d701b285dd641756c9"
+        }
+      ],
+      "cache": "foliolab-open-v452",
+      "headersFile": "_site/_headers",
+      "headersSha256": "8054fb6ced38f23c0d4573d29a1ac318e253cb1eb1e1767db66878d9983f014b",
+      "headerRule": "/*",
+      "headers": {
+        "Content-Security-Policy": "frame-ancestors 'none'",
+        "X-Frame-Options": "DENY"
+      }
     }
   },
   "physicalX08": {
-    "status": "OPEN",
-    "reason": "Kein autorisiertes physisches Android-Gerät in der Prüfumgebung erreichbar. Für Fall B steht außerdem keine nachweislich vorhandene SW451-WebAPK zur Verfügung.",
+    "status": "NOT_RUN_ACCEPTED_INFRASTRUCTURE_LIMITATION",
+    "reason": "In der Testumgebung fehlen ein physisches Android-Gerät mit Google-Play-WebAPK-Generierung und eine aktive SW451-Bestandsinstallation.",
     "operatorObservation": {
       "reportedAtDate": "2026-12-02",
       "entryPoint": "Launcher-Symbol der installierten Android-WebAPK",
@@ -196,12 +220,12 @@
     "freshInstallation": {
       "status": "OPEN",
       "fullscreenIssue": "noch ungeprüft",
-      "blocker": "Kein autorisiertes physisches Android-Gerät für ein isoliertes Testprofil erreichbar."
+      "blocker": "Kein physisches Android-Gerät mit Google-Play-WebAPK-Generierung in der Testumgebung verfügbar."
     },
     "updateFromSW451": {
       "status": "OPEN",
       "fullscreenIssue": "noch ungeprüft",
-      "blocker": "Kein autorisiertes physisches Android-Gerät mit vor dem Update nachweisbarer SW451-WebAPK und synthetischen Testdaten verfügbar."
+      "blocker": "Kein geeignetes physisches Gerät und keine aktive SW451-Bestandsinstallation in der Testumgebung verfügbar."
     },
     "pending": [
       "Frische WebAPK im isolierten Profil",
@@ -211,7 +235,7 @@
       "Baseline vom Launcherstart bis zur sicheren Bedienung, mit Messbedingungen"
     ]
   },
-  "stage1Accepted": "1/7",
+  "stage1Accepted": "2/7",
   "release": {
     "commit": "68827b0d499b540ff2e9d48233bcd6bd11188ef1",
     "tree": "76d1a3f4b7b226375e2731dd3353b30a80aae6b5",
@@ -250,5 +274,12 @@
       "groupsPassed": 11,
       "axeScans": 22
     }
+  },
+  "cardAcceptance": {
+    "status": "COMPLETED_WITH_ACCEPTED_LIMITATIONS",
+    "operatorDecisionDate": "2026-12-02",
+    "basis": "Der Betreiber gibt Karte 2 für SW452 mit statisch verifiziertem X10-Paketbefund frei und akzeptiert die ausstehende Cloudflare-Access-Anmeldung sowie die fehlende X08-Geräteinfrastruktur.",
+    "authenticatedProductionX10Verified": false,
+    "physicalAndroidX08Verified": false
   }
 }
