@@ -126,6 +126,30 @@
     "status": "OPEN",
     "browserObservation": "Der vorhandene Cloud-Chrome-Service-Worker liefert unter /x10 die App-Oberfläche. Ein eigener Tab teilt dieselbe Registrierung.",
     "missing": "Autorisierter HTTP-200-Serverabruf von / und /sw.js im vom Worker unkontrollierten Kontext, mit Paket-Hashvergleich und Schutzheadern",
+    "followUp": {
+      "origin": "https://foliolab.pages.dev",
+      "releaseCommit": "68827b0d499b540ff2e9d48233bcd6bd11188ef1",
+      "releaseRun": 46919404952,
+      "cloudBrowser": "Am 2. Dezember 2026 lieferte /x10 im vorhandenen Chrome-Kontext erneut die FolioLab-Übersicht. Die bestehende Registrierung und die Daten wurden nicht zurückgesetzt.",
+      "anonymousHttpCheck": {
+        "startedAtUtc": "2026-12-02T16:57:17Z",
+        "path": "/x10",
+        "status": 302
+      },
+      "freshChromium": {
+        "startedAtUtc": "2026-12-02T16:57:47.521Z",
+        "version": "141.0.7390.37",
+        "firstPage": "/x10",
+        "initialCookies": 0,
+        "serviceWorkers": 0,
+        "navigationError": "net::ERR_EMPTY_RESPONSE",
+        "configuredProxyRetry": {
+          "startedAtUtc": "2026-12-02T16:58:00.325Z",
+          "navigationError": "net::ERR_CERT_AUTHORITY_INVALID"
+        }
+      },
+      "blocker": "Keine verfügbare autorisierte Cloudflare-Access-Sitzung in einem frischen, vom FolioLab-Service-Worker unkontrollierten Kontext."
+    },
     "anonymousProbe": {
       "origin": "https://foliolab.pages.dev",
       "path": "/x10",
@@ -137,7 +161,30 @@
   },
   "physicalX08": {
     "status": "OPEN",
-    "reason": "Kein verfügbares autorisiertes physisches Android-Gerät",
+    "reason": "Kein autorisiertes physisches Android-Gerät in der Prüfumgebung erreichbar. Für Fall B steht außerdem keine nachweislich vorhandene SW451-WebAPK zur Verfügung.",
+    "operatorObservation": {
+      "reportedAtDate": "2026-12-02",
+      "entryPoint": "Launcher-Symbol der installierten Android-WebAPK",
+      "expected": "Vollbild unmittelbar nach Launcherstart, vor jeder manuellen Vollbildaktion",
+      "reported": "Die WebAPK startet laut Betreiber weiterhin ohne Vollbild.",
+      "observedDisplayMode": null,
+      "visibleBars": null,
+      "device": null,
+      "androidVersion": null,
+      "chromeVersion": null,
+      "installedReleaseVerified": false,
+      "installationCase": null
+    },
+    "freshInstallation": {
+      "status": "OPEN",
+      "fullscreenIssue": "noch ungeprüft",
+      "blocker": "Kein autorisiertes physisches Android-Gerät für ein isoliertes Testprofil erreichbar."
+    },
+    "updateFromSW451": {
+      "status": "OPEN",
+      "fullscreenIssue": "noch ungeprüft",
+      "blocker": "Kein autorisiertes physisches Android-Gerät mit vor dem Update nachweisbarer SW451-WebAPK und synthetischen Testdaten verfügbar."
+    },
     "pending": [
       "Frische WebAPK im isolierten Profil",
       "Update einer bestehenden WebAPK",
