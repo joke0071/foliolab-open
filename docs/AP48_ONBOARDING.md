@@ -1,6 +1,6 @@
 # AP48.ON · Positions- und Konto-Onboarding
 
-**Status: SW451 im Entwicklungszweig.** AP48.ON.1–ON.7 sind umgesetzt. Der gemeinsame Abnahmestand für AP48.ON.8 steht in [PR #507](https://github.com/joke0071/foliolab-open/pull/507). Arbeitsbasis ist Main `b17801bbf9ba6b4fd55f2c73864bac0cf6bcb071` mit SW449. Die Planungs- und Bestandsnachweise auf `40eb88f0` stehen in den Abschnitten 1, 2 und 7.
+**Status: SW451 im Entwicklungszweig.** AP48.ON.1–ON.7 sind umgesetzt. Der gemeinsame Abnahmestand für AP48.ON.8 steht in [PR #507](https://github.com/joke0071/foliolab-open/pull/507). Die Implementierung begann auf Main `b17801bbf9ba6b4fd55f2c73864bac0cf6bcb071` mit SW449. Der SW451-Zweig wurde auf die freigegebene Roadmap in Main `99d58a71151c8e956395876386ed9b15d70a4340` rebasiert. Die Planungs- und Bestandsnachweise auf `40eb88f0` stehen in den Abschnitten 1, 2 und 7.
 
 ## 1. Einordnung und geprüfter Stand
 
@@ -181,4 +181,6 @@ Die Läufe nutzten synthetische Daten und isolierte Browserkontexte, keine pers�
 
 **SW451.** Bei einer nicht unterstützten Kurswährung lässt der Wizard die Währung offen, benennt die abweichende Währung und übernimmt die unpassenden Notierungskennungen nicht in den Entwurf. Die Entwurfsvalidierung weist nicht unterstützte Positionswährungen zurück. `browser-public-instruments.mjs` prüft vollständige und unvollständige Treffer, verspätete Antworten, Suchausfall und den Wechsel zwischen widersprüchlichen Notierungen. `browser-ap48-onboarding.mjs` prüft die Buchungs- und Zweitkontoanlage mit echtem IndexedDB-Speicherpfad, Quota-Fehler, Wiederholung, veraltetem Zweittab und Fokus-Rückgabe. Derselbe Lauf prüft lokale Katalogsuche nach dem Offline-Neustart sowie den Restore mit unveränderten IDs, Journalbuchungen, exakten Mengen und unbekanntem Einstand. Die lokalen Browserläufe für AP48 bestanden in Chromium und Firefox, die Online-Suche und Wallet-Zielauswahl zusätzlich in Chromium. Die AP48-Bilder liegen im CI-Artefakt unter `gates/ap48-onboarding`. Der abschließende Browsernachweis einschließlich WebKit ist Teil der Pflicht-CI.
 
-Prüfstatus, Commit und Lauf-Links stehen in [PR #507](https://github.com/joke0071/foliolab-open/pull/507). Eine Freigabe auf Main und ein Produktivnachweis sind eigene Schritte.
+**Historischer SW451-Integrationsbeleg.** PR-Kopf `2c3ad900169f819b52ba7d13e3751b18983aff8b`, Main `b17801bbf9ba6b4fd55f2c73864bac0cf6bcb071`, gemeinsamer Testmerge `b005edfbcde36d1fee3b21a21db8854c44d50f14`. [Fach- und Browser-CI](https://github.com/joke0071/foliolab-open/actions/runs/46844776865) und [Wallet-Workflow](https://github.com/joke0071/foliolab-open/actions/runs/46844776902) bestanden mit 1.649 Node-Tests, Syntaxprüfung, Chromium einschließlich visueller Dialogregression, beiden UI-Qualitätsläufen und allen drei Firefox-/WebKit-Teilstrecken.
+
+Prüfstatus, Commit und Lauf-Links für den aktuellen Stand stehen in [PR #507](https://github.com/joke0071/foliolab-open/pull/507). Eine Freigabe auf Main und ein Produktivnachweis sind eigene Schritte.
