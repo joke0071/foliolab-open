@@ -1,5 +1,5 @@
 import {canOpenModal,modalOpener,openModal} from './modal.js';
-import {escapeHTML,safeNumber} from './model.js';
+import {escapeHTML,safeNumber,POSITION_CURRENCIES as currencies} from './model.js';
 import {cryptoChoices,loadTopCrypto,loadAllCrypto,loadFundCatalog,loadFundCatalogPersistent,searchFundCatalog} from './instrument-catalog.js';
 import {loadSecurityDirectories,searchSecurityDirectories} from './security-catalog.js';
 import {buildAssetWizardDraft,onboardingAccountFits,resolveOnboardingAccount} from './asset-wizard-core.js';
@@ -22,7 +22,6 @@ export function securityHitKind(hit){
 const kinds=[['etf','ETF'],['stock','Aktie'],['fund','Fonds'],['crypto','Kryptowährung'],['cash','Guthaben'],['other','Sonstiges']];
 const providerKinds=[['broker','Broker'],['bank','Bank'],['wallet','Wallet-Anbieter'],['other','Sonstiges']];
 const accountKinds=[['securities','Wertpapierdepot'],['checking','Giro- oder Verrechnungskonto'],['savings','Tagesgeld oder Festgeld'],['exchange','Kryptobörsenkonto'],['wallet','Kryptowallet'],['other','Sonstiges']];
-const currencies=['EUR','USD','CHF','GBP','CAD','AUD','JPY','SEK','NOK','DKK','PLN','CZK','HUF','NZD','SGD'];
 const walletChains=[['btc','Bitcoin'],['btc-hd','Bitcoin HD (xpub / ypub / zpub)'],['xrp','XRP Ledger'],['xrp-token','XRP Token'],['evm','EVM Coin'],['erc20','ERC-20 Token'],['sol','Solana'],['spl','SPL Token'],['sol-stake','Solana Staking'],['sonic-stake','Sonic Staking'],['cosmos','Cosmos'],['cosmos-stake','Cosmos Staking'],['cosmos-unbonding','Cosmos Unbonding'],['hedera','Hedera'],['near','NEAR'],['near-locked','NEAR Locked']];
 const roleChoices=[['standard','Normal'],['collateral','Sicherheit / Collateral'],['liquid-staking','Liquid Staking'],['vault','Vault'],['liquidity-pool','Liquidity Pool'],['lending','Lending'],['borrowed','Geliehene Assets / Verbindlichkeit'],['wrapped','Wrapped Token']];
 const valuationChoices=[['included','Im Vermögen anrechnen'],['excluded','Nicht anrechnen (bereits anders erfasst)'],['liability','Als Verbindlichkeit abziehen']];
@@ -227,7 +226,8 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
     input('wizardExchange','Handelsplatz',state.exchange,'maxlength="60"')+input('wizardMic','Börsen-MIC',state.mic,'maxlength="8"')+
     input('wizardEodhd','EODHD-Börsenkürzel',state.eodhdSymbol,'maxlength="45"')+'</details>':'')+'</div>':'')+
    (state.picked&&security?'<p class="small-help">'+(state.isin?'ISIN '+e(state.isin)+'. ':'Keine ISIN im Treffer. Identität vor dem Speichern anhand der Unterlagen prüfen. ')+
-    (state.mic&&state.currency?'Handelsplatz '+e(state.mic)+'.':'Kursversorgung und Notierung bitte prüfen.')+'</p>':'')+
+    (state.unsupportedListingCurrency?'Die Kurswährung '+e(state.unsupportedListingCurrency)+' wird nicht unterstützt. Bitte eine andere Notierung prüfen. ':
+     state.mic&&state.currency?'Handelsplatz '+e(state.mic)+'.':'Kursversorgung und Notierung bitte prüfen.')+'</p>':'')+
    '</section>'+storage+holdings+advanced;
   shell(fields,state.booking?'Position für Buchung hinzufügen':'Position hinzufügen');
   $('wizardScanWallet')?.addEventListener('click',()=>{
@@ -255,18 +255,19 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
    render({resetWalletDisclosure:true});
    updateResults();
   });
-  $('wizardKind')?.addEventListener('change',event=>{state.kind=event.target.value;});
+  $('wizardKind')?.addEventListener('change',event=>{state.kind=event.target.value;state.instrumentEdited=true;});
   $('wizardCurrency')?.addEventListener('change',event=>{
    state.currency=event.target.value;
    if(cash){state.cashCurrencyEdited=true;if(state.accountId==='__new__')state.accountCurrency=state.currency;}
+   if(security)state.instrumentEdited=true;
    render();
   });
   $('wizardQuery')?.addEventListener('input',event=>{sequence++;state.searchMode='local';state.query=event.target.value;updateResults();if(crypto&&state.query.trim().length>=2)loadCoins({all:true});});
   $('wizardMatches')?.addEventListener('click',event=>{
    const button=event.target.closest('[data-wizard-pick]');if(!button)return;
    const item=state.results[Number(button.dataset.wizardPick)];if(!item)return;
-   if(state.manual&&[state.name,state.symbol,state.isin,state.coinId,state.exchange,state.mic,state.eodhdSymbol].some(Boolean)&&!confirm('Eingegebene Stammdaten durch diesen Treffer ersetzen?'))return;
-   const currency=crypto?'EUR':/^[A-Z]{3}$/.test(item.currency||'')?item.currency:'';
+   if(state.manual&&(state.instrumentEdited||[state.name,state.symbol,state.isin,state.coinId,state.exchange,state.mic,state.eodhdSymbol].some(Boolean))&&!confirm('Eingegebene Stammdaten durch diesen Treffer ersetzen?'))return;
+   const currency=crypto?'EUR':currencies.includes(item.currency)?item.currency:'';
    if((state.currentPrice||state.unitPrice||state.fxRate)&&state.currency!==currency){
     error('Kurswährung weicht ab. Bitte vorhandene Preis- und Wechselkursangaben vor der Trefferübernahme prüfen.');
     return;
@@ -274,6 +275,11 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
    state.name=item.name;state.symbol=item.symbol||'';state.isin=item.isin||'';state.coinId=item.coinId||'';
    state.exchange=item.exchange||'';state.mic=item.mic||'';
    state.eodhdSymbol=item.eodhdSymbol||'';state.fmpSymbol=item.fmpSymbol||'';
+   state.unsupportedListingCurrency=security&&!currency&&/^[A-Z]{3}$/.test(item.currency||'')?item.currency:'';
+   if(state.unsupportedListingCurrency){
+    for(const key of ['exchange','mic','eodhdSymbol','fmpSymbol'])state[key]='';
+   }
+   state.instrumentEdited=false;
    state.currency=currency;
    if(security)state.kind=securityHitKind(item);
    state.query='';state.results=[];state.status='';state.picked=true;state.manual=!state.kind||!currency||security&&!state.isin;
@@ -440,7 +446,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   if(chosenAccount()&&state.kind==='cash'&&getModel().positions.some(p=>p.kind==='cash'&&p.accountId===state.accountId&&p.currency===state.currency))
    return error('Für dieses Konto gibt es bereits ein Guthaben. Bitte die vorhandene Position verwenden.','wizardExistingCash');
   if(!state.kind)return error('Bitte die Anlageklasse auswählen.','wizardKind');
-  if(state.kind!=='crypto'&&!state.currency)return error('Bitte die Währung auswählen.','wizardCurrency');
+  if(state.kind!=='crypto'&&!currencies.includes(state.currency))return error('Bitte eine unterstützte Währung auswählen.','wizardCurrency');
   if(securities.includes(state.kind)&&!state.isin&&!state.symbol)return error('Bitte ISIN oder Ticker angeben.','wizardSymbol');
   if(state.kind==='crypto'&&!state.symbol&&!state.coinId)return error('Bitte Symbol oder CoinGecko-ID angeben.','wizardSymbol');
   if(!state.providerId)return error('Bitte einen Anbieter oder ein vorhandenes Konto auswählen.','wizardAccount');

@@ -75,20 +75,24 @@ for(const engine of (process.env.AP48_ENGINES||'chromium').split(',')){
   await other.locator('#wizardBookingType').selectOption('deposit');
   await other.locator('#wizardProviderName').fill('SYNTHETIC losing candidate');
   await other.locator('#wizardQuantity').fill('25');
-  await page.evaluate(()=>{
+  const failNextSave=()=>page.evaluate(()=>{
    window.restorePut=IDBObjectStore.prototype.put;
    IDBObjectStore.prototype.put=function(){throw new DOMException('Synthetic quota failure','QuotaExceededError');};
   });
+  const enableSave=()=>page.evaluate(()=>{IDBObjectStore.prototype.put=window.restorePut;delete window.restorePut;});
+  await failNextSave();
   await ui('wizardNext').click();
   await ui('wizardError').getByText(/Browserspeicher voll/).waitFor();
   assert.deepEqual(await read(page),initial,'Form quota error leaves both metadata and ledger untouched');
-  await page.evaluate(()=>{IDBObjectStore.prototype.put=window.restorePut;delete window.restorePut;});
+  assert.equal(await ui('wizardProviderName').inputValue(),'SYNTHETIC AP48 Broker');
+  await enableSave();
   await ui('wizardNext').evaluate(button=>{button.click();button.click();});
   await ui('wizardPortfolio').waitFor();
   const committed=await read(page),saved=JSON.parse(committed.raw);
   assert.equal(committed.revision,initial.revision+1);
   assert.deepEqual([saved.providers.length,saved.accounts.length,saved.positions.length,saved.bookings.length,saved.journalEntries.length],[1,1,1,1,1]);
   assert.equal(saved.bookings[0].type,'buy');
+  assert.ok(!saved.journalEntries[0].opening);
   assert.equal(saved.positions[0].costBasisExact,'205');
   await other.locator('#wizardNext').click();
   await other.locator('#wizardError').getByText(/anderen Tab/).waitFor();
@@ -138,12 +142,30 @@ for(const engine of (process.env.AP48_ENGINES||'chromium').split(',')){
   page.once('dialog',dialog=>dialog.accept());await page.keyboard.press('Escape');
   await ui('wizardDialog').waitFor({state:'hidden'});
 
+  await ui('addWizard').click();
+  await ui('wizardManual').click();
+  await ui('wizardName').fill('SYNTHETIC AP48 unknown basis');
+  await ui('wizardSymbol').fill('APO');
+  await ui('wizardQuantity').fill('1.234567890123456789');
+  await ui('wizardNext').click();
+  await ui('wizardPortfolio').click();
+  const recoveryRecord=await read(page),recoveryModel=JSON.parse(recoveryRecord.raw);
+  const unknown=recoveryModel.positions.find(p=>p.symbol==='APO');
+  assert.equal(unknown.quantityExact,'1.234567890123456789');
+  assert.equal(unknown.costBasisExact,null);
+
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await context.setOffline(true);
   await page.reload();await ready(page);
   await nav('positions');
   assert.match(await ui('positionList').textContent(),/SYNTHETIC AP48 equity/);
-  assert.deepEqual(await read(page),committed);
+  assert.deepEqual(await read(page),recoveryRecord);
+  await ui('addWizard').click();
+  await ui('wizardQuery').fill('APC');
+  await ui('wizardMatches').getByRole('button',{name:/Synthetic AP48 Catalog/}).waitFor();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Escape');
+  await ui('wizardDialog').waitFor({state:'hidden'});
   await context.setOffline(false);
   await nav('more');await page.locator('[data-section="moreData"]').click();
   const download=page.waitForEvent('download');await ui('exportBackup').click();
@@ -155,27 +177,42 @@ for(const engine of (process.env.AP48_ENGINES||'chromium').split(',')){
    await restoredPage.locator('#backupFile').setInputFiles({name:'ap48-backup.json',mimeType:'application/json',buffer:backup});
    await restoredPage.waitForFunction(()=>document.querySelector('#toast')?.textContent.includes('wiederhergestellt'));
    const record=JSON.parse((await read(restoredPage)).raw);
-   for(const key of ['providers','accounts','positions','bookings','journalEntries'])assert.deepEqual(record[key],saved[key],key+' restored');
+   for(const key of ['providers','accounts','positions','bookings','journalEntries'])assert.deepEqual(record[key],recoveryModel[key],key+' restored');
   }finally{await restored.close();}
 
-  await nav('positions');await ui('addWizard').click();
-  await ui('wizardCategory').selectOption('cash');
-  await ui('wizardStorageEdit').click();
-  await ui('wizardNewAccount').click();
-  assert.match(await ui('wizardNewAccount').textContent(),/SYNTHETIC AP48 Broker/);
-  await ui('wizardAccountName').fill('SYNTHETIC AP48 Festgeld');
+  await nav('positions');
+  const secondAccount=async()=>{
+   await ui('addWizard').click();
+   await ui('wizardCategory').selectOption('cash');
+   await ui('wizardStorageEdit').click();
+   assert.match(await ui('wizardNewAccount').textContent(),/SYNTHETIC AP48 Broker/);
+   await ui('wizardNewAccount').click();
+   await ui('wizardAccountName').fill('SYNTHETIC AP48 Festgeld');
+  };
+  await secondAccount();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.keyboard.press('Escape');
+  await ui('wizardDialog').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>document.activeElement?.id==='addWizard');
+  assert.deepEqual(await read(page),recoveryRecord,'Discarding the inline second account writes nothing');
+  await secondAccount();
   await ui('wizardFixedTerm').focus();await page.keyboard.press('Space');
   assert.equal(await ui('wizardMaturityDate').isVisible(),true);
   assert.equal(await page.evaluate(()=>document.activeElement.id),'wizardFixedTerm');
   await ui('wizardQuantity').fill('0');
+  await failNextSave();
+  await ui('wizardNext').click();
+  await ui('wizardError').getByText(/Browserspeicher voll/).waitFor();
+  assert.deepEqual(await read(page),recoveryRecord,'Failed second account writes neither account nor provider');
+  await enableSave();
   await ui('wizardNext').click();await ui('wizardPortfolio').waitFor();
   const withDeposit=JSON.parse((await read(page)).raw);
   assert.equal(withDeposit.providers.length,1);
   assert.equal(withDeposit.accounts[1].providerId,saved.providers[0].id);
   assert.equal(withDeposit.accounts[1].cashTerms.fixedTerm,true);
   assert.equal(withDeposit.accounts[1].cashTerms.maturityDate,null);
-  assert.deepEqual(withDeposit.bookings,saved.bookings);
-  assert.deepEqual(withDeposit.journalEntries,saved.journalEntries);
+  assert.deepEqual(withDeposit.bookings,recoveryModel.bookings);
+  assert.deepEqual(withDeposit.journalEntries,recoveryModel.journalEntries);
   await ui('wizardPortfolio').click();
   // Linked wallets can be scanned and valued, and are excluded from manual booking targets.
   await page.evaluate(async()=>{

@@ -47,6 +47,7 @@ export function purgeLegacySnapshots(storage=globalThis.localStorage){
 
 export const TYPES={etf:'ETF',stock:'Aktie',fund:'Fonds',crypto:'Krypto',cash:'Guthaben',other:'Sonstiges'};
 export const KINDS=Object.keys(TYPES);
+export const POSITION_CURRENCIES=Object.freeze(['EUR','USD','CHF','GBP','CAD','AUD','JPY','SEK','NOK','DKK','PLN','CZK','HUF','NZD','SGD']);
 export const defaultSettings=()=>({currency:'EUR',alphaVantageKey:'',marketstackKey:'',securitySource:'auto',coinGeckoKey:'',etherscanKey:'',binplorerKey:'',solanaRpc:'https://solana-rpc.publicnode.com',showSmall:true,autoRefresh:'daily',lastAccountId:'',publicInstrumentEndpoint:'',eodhdWorkerEndpoint:'',eodhdWorkerAccessToken:''});
 export const blankModel=()=>({version:3,journalHistoryVersion:JOURNAL_HISTORY_VERSION,providers:[],accounts:[],assets:[],positions:[],bookings:[],journalEntries:[],openingPositions:[],externalCashFlows:[],snapshots:[],priceHistories:Object.create(null),performanceFlowTrackingSince:null,settings:defaultSettings()});
 const cleanString=(s,max=120)=>String(s??'').trim().slice(0,max);
@@ -112,7 +113,7 @@ export function createPosition(v,model,{legacyFX=false}={}){if(v.archived!==unde
   const priceInput=v.price??0;
   if(!['string','number'].includes(typeof priceInput))throw Error('Der Kurs muss eine Zahl sein; boolesche oder strukturierte Werte sind ungültig.');
   if(v.priceExact!=null&&!['string','number'].includes(typeof v.priceExact))throw Error('Der exakte Kurs muss eine Zahl sein; boolesche oder strukturierte Werte sind ungültig.');
-  const price=safeNumber(priceInput);const currency=['EUR','USD','CHF','GBP','CAD','AUD','JPY','NOK','SEK','DKK','PLN','CZK','HUF','NZD','SGD'].includes(v.currency)?v.currency:'EUR';const fx=normalizePositionFX({...v,currency},{legacy:legacyFX}),fxRate=fx.fxRate;
+  const price=safeNumber(priceInput);const currency=POSITION_CURRENCIES.includes(v.currency)?v.currency:'EUR';const fx=normalizePositionFX({...v,currency},{legacy:legacyFX}),fxRate=fx.fxRate;
   const managementSource=wallet?.enabled?'wallet':v.managementSource==='transactions'?'transactions':'manual';
   assertWalletHoldingAvailable(model,{id:v.id,wallet,valuationMode:v.valuationMode,representedByPositionId:v.representedByPositionId});
   const costBasisExact=v.costBasisExact==null?(v.costBasisEUR==null||v.costBasisEUR===''?null:exact(units(v.costBasisEUR))):exact(units(v.costBasisExact));

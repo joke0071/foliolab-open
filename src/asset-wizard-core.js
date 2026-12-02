@@ -1,4 +1,4 @@
-import {createProvider,createAccount,createPosition,safeNumber,safeImport} from './model.js';
+import {createProvider,createAccount,createPosition,safeNumber,safeImport,POSITION_CURRENCIES} from './model.js';
 import {executeTransaction} from './transactions.js';
 import {validateEconomicPosition} from './defi.js';
 import {providerExact} from './onboarding-suggestions.js';
@@ -64,7 +64,7 @@ export function buildAssetWizardDraft(source,input){
  const {provider,account}=appendOnboardingAccount(draft,{...input,accountCurrency:simpleCash?input.currency:input.accountCurrency});
  if(!onboardingAccountFits(account,kind,Boolean(input.walletEnabled),input.currency))throw Error('Dieser Verwahrort passt nicht zur Position. Bitte Konto bewusst auswählen.');
  const currency=kind==='crypto'?'EUR':String(input.currency||'').toUpperCase();
- if(kind!=='crypto'&&!currency)throw Error('Bitte die Handels- oder Kontowährung ausdrücklich wählen.');
+ if(!POSITION_CURRENCIES.includes(currency))throw Error('Bitte eine unterstützte Handels- oder Kontowährung wählen.');
  const qty=String(input.quantity??'').trim();
  if(!qty)throw Error('Bitte einen Bestand oder eine Stückzahl angeben.');
  const quantity=safeNumber(qty,mode==='buy'?0.000000000000000001:0);
