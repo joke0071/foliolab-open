@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdirSync,readFileSync} from 'node:fs';
 import {chromium,firefox,webkit} from 'playwright';
+import {waitForAppServiceWorker} from './browser-gate-deadline.mjs';
 
 const base=process.env.AP48_BASE||'http://127.0.0.1:4173/';
 const artifacts='artifacts/gates/ap48-onboarding';
@@ -154,7 +155,8 @@ for(const engine of (process.env.AP48_ENGINES||'chromium').split(',')){
   assert.equal(unknown.quantityExact,'1.234567890123456789');
   assert.equal(unknown.costBasisExact,null);
 
-  await page.evaluate(()=>navigator.serviceWorker.ready);
+  await waitForAppServiceWorker(page);
+  await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
   await context.setOffline(true);
   await page.reload();await ready(page);
   await nav('positions');
