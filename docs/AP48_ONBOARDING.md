@@ -1,6 +1,6 @@
 # AP48.ON · Positions- und Konto-Onboarding
 
-**Status: SW450 im Entwicklungszweig.** AP48.ON.1–ON.7 werden mit diesem Vorschlag umgesetzt. AP48.ON.8 bleibt bis zur gemeinsamen PR-Abnahme offen. Arbeitsbasis ist Main `b17801bbf9ba6b4fd55f2c73864bac0cf6bcb071` mit SW449. Die Planungs- und Bestandsnachweise auf `40eb88f0` bleiben in den Abschnitten 1, 2 und 7 erhalten.
+**Status: SW450 im Entwicklungszweig.** AP48.ON.1–ON.7 werden mit diesem Vorschlag umgesetzt. Der gemeinsame Abnahmestand für AP48.ON.8 steht in [PR #507](https://github.com/joke0071/foliolab-open/pull/507). Arbeitsbasis ist Main `b17801bbf9ba6b4fd55f2c73864bac0cf6bcb071` mit SW449. Die Planungs- und Bestandsnachweise auf `40eb88f0` bleiben in den Abschnitten 1, 2 und 7 erhalten.
 
 ## 1. Einordnung und geprüfter Stand
 
@@ -119,7 +119,7 @@ Reihenfolge: ON.1 → ON.2/ON.3 → ON.4/ON.5/ON.6 → ON.7 → ON.8. Die vorhan
 
 ## 6. Akzeptanzfälle
 
-- [ ] Leeres Portfolio, Anbieter ohne Konto, Konto ohne Positionen, mehrere Konten, reine Guthaben, nur verknüpfte Wallets und gefilterte leere Ansicht öffnen jeweils den richtigen Einstieg. Generische Aufrufe wählen nicht den ersten beliebigen Anbieter. Expliziter Depotkontext bleibt erhalten.
+- [x] Leeres Portfolio, Anbieter ohne Konto, Konto ohne Positionen, mehrere Konten, reine Guthaben, nur verknüpfte Wallets und gefilterte leere Ansicht öffnen jeweils den richtigen Einstieg. Generische Aufrufe wählen nicht den ersten beliebigen Anbieter. Expliziter Depotkontext bleibt erhalten.
 - [x] Vorbelegung: expliziter Kontext hat Vorrang vor gespeicherter Auswahl; ein ungültiger expliziter Kontext bleibt sichtbar ungeklärt. Geeignete letzte Auswahl verwenden. Ohne diese bei genau einem insgesamt vorhandenen geeigneten Konto sichtbar vorbelegen; bei keinem geeigneten oder mehreren Konten nicht raten. Reguläre Kontoanlage unter Mehr setzt bereits `lastAccountId`; Altbestand/Import ohne diese Einstellung ist ein eigener Fallback-Fall.
 - [x] Kategorie-Wechsel: zulässiges Guthaben im Depot erhält seine Konto-ID. Echte Konflikte werden sichtbar, passendes Konto desselben Anbieters nur vorgeschlagen und erst nach Auswahl zugeordnet. Rückwechsel erhält Entwurfsdaten; vorhandene Anbieter-/Kontotypen bleiben unverändert.
 - [ ] Bei vorhandenem Anbieter über „+ Neues Konto bei [Anbieter]“ ein zweites Konto anlegen: identische Anbieter-ID, Anbieterzahl unverändert, neues Konto erst nach erfolgreichem Commit. Abbruch und Fehler lassen weder Konto noch Anbieterduplikat zurück.
@@ -179,4 +179,4 @@ Die Läufe nutzten synthetische Daten und isolierte Browserkontexte, keine pers�
 
 Lokal bestanden die vollständigen 1.648 Node-Tests unter Node 22.23.5 und die Syntaxprüfung. Der neue Browserlauf prüft synthetische IndexedDB-Installationen mit Abbruch, fehlendem Kaufpreis, simuliertem Quota-Fehler, erneutem Speichern, mehrfacher Aktivierung und veraltetem Zweittab. Er prüft außerdem die Rückkehr zur vorherigen Kategorie, den geschützten Katalogwechsel und dessen rein lesende Wirkung auf das Portfolio, Festgeld ohne Fälligkeit, Kontokonflikte mit ausschließlich verknüpften Wallet-Beständen, genau eine Einzahlung im Buchungseinstieg, 320 CSS-px, Desktop, 200 % CSS-Zoom, Axe und Offline-Neustart mit Backup/Restore. Die zugehörigen Bilddateien liegen im CI-Artefakt unter `gates/ap48-onboarding`. Der bestehende Fach- und Browserumfang bleibt Teil der gemeinsamen Pflichtprüfung. Die Häkchen in Abschnitt 6 dokumentieren lokal belegte Fälle.
 
-Prüfstatus, Commit und Lauf-Links werden in der PR ausgewiesen. Eine Freigabe auf Main und ein Produktivnachweis sind eigene Schritte.
+Prüfstatus, Commit und Lauf-Links stehen in [PR #507](https://github.com/joke0071/foliolab-open/pull/507). Eine Freigabe auf Main und ein Produktivnachweis sind eigene Schritte.

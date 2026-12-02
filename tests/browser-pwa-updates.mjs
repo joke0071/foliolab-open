@@ -19,12 +19,12 @@ try{
  await page.evaluate(()=>navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
  await page.locator('#pwaUpdateNotice').waitFor();
  assert.equal(await page.locator('#editDialog').isVisible(),true);
- assert.equal(await page.locator('#editorForm [name="name"]').inputValue(),'Nicht gespeichert');
+ assert.equal(await page.locator('#providerName').inputValue(),'Nicht gespeichert');
 
  // The modal remains in front of the update notice: no update action
  // can interrupt an unsaved entry. After closing it, the user may reload.
  assert.equal(await page.locator('#pwaUpdateNotice').count(),1);
- assert.equal(await page.locator('#editorForm [name="name"]').inputValue(),'Nicht gespeichert');
+ assert.equal(await page.locator('#providerName').inputValue(),'Nicht gespeichert');
  page.once('dialog',d=>d.accept()); // Explicitly discard the unsaved provider before PWA update.
  await page.locator('#cancelDialog').click();
  await Promise.all([

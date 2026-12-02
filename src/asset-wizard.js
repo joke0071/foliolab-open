@@ -29,8 +29,8 @@ const valuationChoices=[['included','Im Vermögen anrechnen'],['excluded','Nicht
 const today=()=>new Date().toISOString().slice(0,10);
 const opts=(items,selected,placeholder='Bitte wählen')=>'<option value="">'+e(placeholder)+'</option>'+items.map(([id,label])=>'<option value="'+e(id)+'"'+(selected===id?' selected':'')+'>'+e(label)+'</option>').join('');
 const input=(id,label,value='',attrs='')=>'<label class="field"><span>'+e(label)+'</span><input id="'+id+'" value="'+e(value)+'" '+attrs+'></label>';
-const defaultAcc=kind=>kind==='crypto'?['Kryptowallet','wallet']:kind==='cash'?['Guthabenkonto','savings']:['Wertpapierdepot','securities'];
-const defaultProviderType=kind=>kind==='crypto'?'wallet':kind==='cash'?'bank':'broker';
+const defaultAcc=kind=>kind==='crypto'?['Kryptowallet','wallet']:kind==='cash'?['Guthabenkonto','savings']:kind==='other'?['Konto','other']:['Wertpapierdepot','securities'];
+const defaultProviderType=kind=>kind==='crypto'?'wallet':kind==='cash'?'bank':kind==='other'?'other':'broker';
 const fresh=()=>({searchMode:'local',category:'securities',kind:'etf',manual:false,accountOpen:false,booking:false,query:'',name:'',symbol:'',isin:'',coinId:'',currency:'EUR',exchange:'',mic:'',eodhdSymbol:'',fmpSymbol:'',
  providerId:'',accountId:'',providerName:'',providerType:'broker',accountName:'Wertpapierdepot',accountType:'securities',accountCurrency:'EUR',
  mode:'opening',quantity:'',date:today(),openingBoundary:'start',openingTime:'',openingMarketValueEUR:'',cashPositionId:'',sourceCashPositionId:'',currentPrice:'',unitPrice:'',feeEUR:'',fxRate:'',advancedOpen:false,economicOpen:false,walletOpen:false,notes:'',costBasisEUR:'',economicRole:'standard',valuationMode:'included',representedByPositionId:'',walletEnabled:false,walletChain:'btc',walletAddress:'',walletContract:'',walletDecimals:'18',walletChainId:'1',walletHdType:'auto',results:[],status:'',busy:false,saved:false});
@@ -163,7 +163,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   const fundingChoices=cashChoices.filter(([id])=>m.positions.find(p=>p.id===id).currency===state.currency);
   const invalidCashSource=state.sourceCashPositionId&&!fundingChoices.some(([id])=>id===state.sourceCashPositionId);
   if(invalidCashSource)fundingChoices.unshift([state.sourceCashPositionId,'Bisherige Quelle passt nicht zur Währung']);
-  const modes=state.booking?(cash?[['deposit','Einzahlung']]:[['buy','Kauf'],['deliver_in','Einlieferung / Eröffnung']]):
+  const modes=state.booking?(cash?[['deposit','Einzahlung']]:[['buy','Kauf'],['deliver_in','Eröffnungsbestand (Einlieferung)']]):
    (cash?[['opening','Anfangsbestand erfassen']]:[['opening','Anfangsbestand erfassen'],['buy','Kauf erfassen']]);
   const holdings='<section class="wizard-group"><h3>Bestand erfassen</h3>'+
     (!state.booking&&!cash?'<fieldset class="wizard-mode"><legend>Art der Erfassung</legend>'+

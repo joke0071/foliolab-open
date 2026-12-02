@@ -82,7 +82,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
        assert.equal(await p.locator('#openCSVImport').count(),1);
       }
      }
-     if(page==='history'&&!filled)await geometry('#historyChart .portfolio-start-card .btn');
+     if(page==='history'&&!filled)assert.equal(await p.locator('#historyChart .portfolio-start-card button').count(),0);
      if(page==='history'&&filled){
       const periods=await geometry('#chartPeriods button');
       assert.equal(periods.length,width>=721?8:width<=374?5:6,'visible presets; remaining ones sit in "Mehr" on phones');

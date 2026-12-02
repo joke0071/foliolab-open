@@ -100,6 +100,7 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
     const providerTotal=items.reduce((sum,p)=>sum+valueEUR(p),0);
     const providerView=aggregateValuePresentation(items,providerTotal,money);
     const positionCount=count=>count+(count===1?' Position':' Positionen');
+    const accountPositionsAction=account=>'<button class="link-button" type="button" data-action="view-account" data-id="'+esc(account.id)+'" aria-label="Positionen von '+esc(account.name)+' anzeigen">Positionen →</button>';
     let providerNote=accounts.length+(accounts.length===1?' Konto':' Konten');
     if(summaryAccount)providerNote=summaryAccount.name+' · '+positionCount(items.length);
     else if(items.length&&!accounts.every(({account,positions})=>simpleCashHolding(account,positions)))providerNote+=' · '+positionCount(items.length);
@@ -130,7 +131,7 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
       if(account!==summaryAccount){
         const accountView=aggregateValuePresentation(positions,positions.reduce((n,p)=>n+valueEUR(p),0),money);
         head='<div class="provider-account-head"><div><strong>'+accountMark(account.name,palette,esc)+esc(account.name)+'</strong><small>'+positionCount(positions.length)+'</small>'+cashTermsAccountHint(account,esc)+'</div>'+
-          '<span class="aggregate-account-value"><strong>'+esc(accountView.value)+'</strong></span><button class="link-button" type="button" data-action="view-account" data-id="'+esc(account.id)+'" aria-label="Positionen von '+esc(account.name)+' anzeigen">Positionen →</button></div>'+
+          '<span class="aggregate-account-value"><strong>'+esc(accountView.value)+'</strong></span>'+accountPositionsAction(account)+'</div>'+
           (accountView.note?'<p class="aggregate-account-note">'+esc(accountView.note)+'</p>':'');
       }
       const allocationNote=allocation.note?'<p class="account-allocation-note">'+esc(allocation.note)+'</p>':'';
@@ -140,8 +141,8 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
       const name='<strong>'+accountMark(account.name,'other',esc)+esc(account.name)+'</strong>',terms=cashTermsAccountHint(account,esc);
       if(isCashAccount(account))return '<div class="provider-account"><div class="provider-holding provider-empty-cash-card">'+
         '<span class="simple-cash-label">'+name+'<small>'+esc(account.currency)+'</small>'+terms+'</span>'+
-        '<small class="provider-empty-cash-status">Kein Bestand erfasst</small></div></div>';
-      return '<div class="provider-empty-account"><div>'+name+terms+'</div><small>Kein Bestand erfasst</small></div>';
+        '<small class="provider-empty-cash-status">Kein Bestand erfasst</small></div>'+accountPositionsAction(account)+'</div>';
+      return '<div class="provider-empty-account"><div>'+name+terms+'</div><small>Kein Bestand erfasst</small>'+accountPositionsAction(account)+'</div>';
     }).join('');
     const open=expanded.has(provider.id)?' open':'';
     return '<details class="provider-accordion" data-provider-id="'+esc(provider.id)+'"'+open+'>'+

@@ -3648,7 +3648,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 @media(max-width:420px){.instrument-summary,.income-periods>li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.analysis-instrument strong,.income-periods strong{text-align:end}}
 @media(min-width:721px){
  #positionOverview{container-type:inline-size}
- @container (max-width:25rem){
+ @container (max-width:31rem){
   #positionOverview>.toolbar>.action-group{grid-column:1/-1;grid-row:3;max-width:100%;justify-self:start}
  }
 }
@@ -3691,3 +3691,8 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 #wizardDialog .wizard-search-actions .btn{margin:0;padding-inline:10px}
 #wizardCatalogManage{min-height:44px;text-decoration:underline;text-underline-offset:.2em;color:var(--on-tonal);white-space:normal}
 #securityCatalog .wizard-source-inline a{color:var(--on-tonal)}
+@media(min-width:721px) and (max-width:880px){
+ #positionOverview>.toolbar>.action-group .responsive-action{flex:0 0 auto;min-width:44px;max-width:none}
+ #positionOverview>.toolbar>.action-group #addWallet{max-width:105px}
+ #positionOverview #addWallet .action-label{white-space:normal}
+}
