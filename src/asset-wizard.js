@@ -56,7 +56,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   dialog.addEventListener('close',action,{once:true});
   if(!guard.requestClose())dialog.removeEventListener('close',action);
  };
- const updateValue=(key,val)=>{state[key]=val;};
+ const updateValue=(key,val)=>{state[key]=val;if(key!=='name')state.instrumentEdited=true;};
  const shell=(fields,title)=>{
   dialog.innerHTML='<div class="wizard-shell dialog-shell"><div class="dialog-head"><div><h2 id="wizardTitle" tabindex="-1">'+e(title)+'</h2></div><button type="button" id="wizardClose" class="icon-close" data-dialog-close aria-label="Schließen">×</button></div>'+
   
@@ -91,7 +91,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
    const matching=combine(kindFunds),catalogMatches=combine(kindFiles);
    const identified=new Set(),unique=[];
    for(const item of [...catalogMatches.results,...matching.results]){
-    const key=[item.kind,item.isin||item.symbol,item.symbol,item.mic,item.currency].join('|');
+    const key=[item.kind,item.isin||item.symbol,item.symbol,item.mic||item.exchange,item.currency].join('|');
     if(identified.has(key))continue;
     identified.add(key);unique.push(item);
    }
@@ -99,6 +99,8 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
    const sources=[];
    if(directories.length)sources.push('Wertpapier-CSV/TXT: '+catalogMatches.total+' Treffer');
    if(funds)sources.push('Fonds-CSV: '+matching.total+' Treffer');
+   const venues=new Set(unique.filter(item=>item.isin===q.toUpperCase()&&item.currency&&(item.mic||item.exchange)).map(item=>[item.mic||item.exchange,item.currency].join('|')));
+   if(venues.size>1)sources.push('Mehrere Notierungen zur ISIN. Handelsplatz und Kurswährung auswählen.');
    state.status=(sources.length?sources.join(' · '):'')+
     (catalogMatches.total+matching.total>100?' · erste 100 Treffer – Suche präzisieren':'');
   }else{state.results=[];state.status='';}
@@ -279,6 +281,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
    if(state.unsupportedListingCurrency){
     for(const key of ['exchange','mic','eodhdSymbol','fmpSymbol'])state[key]='';
    }
+   state.listingSource=security&&currency&&item.symbol&&(item.mic||item.exchange)?item.source:'';
    state.instrumentEdited=false;
    state.currency=currency;
    if(security)state.kind=securityHitKind(item);

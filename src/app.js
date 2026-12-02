@@ -71,7 +71,7 @@ import {queryPublicInstruments,validatedPublicEndpoint} from './public-instrumen
 import {refreshFrequency,refreshSettings,beginAutoRefresh,refreshScope,REFRESH_LOCK} from './refresh-frequency.js';
 import {refreshFailures,refreshHeadline} from './refresh-ui.js';
 import {diagnoseMarketSources,marketSupplyReport} from './market-diagnostics.js';
-import {displayQuotePrice,priceQuality,positionValueLabel,aggregateValuePresentation} from './quote-quality.js';
+import {displayQuotePrice,priceQuality,positionValueLabel,aggregateValuePresentation,valuationEvidenceLabels} from './quote-quality.js';
 import {PortfolioStorage,MODE_KEY,MODE_VALUE} from './browser-portfolio-storage.js';
 import {executeTransaction,TX_TYPES,OPENING_BOUNDARIES,bookingTypeLabel,validCalendarDate} from './transactions.js';
 import {bookedAnnualOverview} from './booking-insights.js';
@@ -507,7 +507,9 @@ function renderQualityReview(review,items){
   const issues=group.issues.filter(i=>reviewKind==='all'||i.category===reviewKind);
   const actions=[...new Map(issues.map(i=>[i.action,i])).values()];
   return '<article class="quality-review-card" data-review-position="'+esc(p.id)+'"><h3>'+esc(p.name)+'</h3><p class="small-help">'+esc([provider?.name,account?.name,p.archived?'Archiviert':null].filter(Boolean).join(' · '))+'</p><ul>'+issues.map(i=>'<li><strong>'+esc(i.label)+'</strong><span>'+esc(i.source)+(i.asOf?' · '+esc(dateLabel(i.asOf.slice(0,10))):' · Kein belegter Zeitpunkt')+'</span></li>').join('')+'</ul>'+
-   '<p class="small-help">Kursquelle: '+esc(p.quoteSource||'Nicht angegeben')+' · Kursstand: '+esc(p.quoteAsOf?dateLabel(p.quoteAsOf.slice(0,10)):'Nicht angegeben')+'</p><div class="quality-review-actions">'+actions.map(i=>'<button type="button" class="btn outline" data-action="'+esc(i.action)+'" data-id="'+esc(p.id)+'" aria-label="'+esc(i.actionLabel+' für '+p.name)+'">'+esc(i.actionLabel)+'</button>').join('')+'</div></article>';
+   '<p class="small-help">Kursquelle: '+esc(p.quoteSource||'Nicht angegeben')+' · Kursstand: '+esc(p.quoteAsOf?dateLabel(p.quoteAsOf.slice(0,10)):'Nicht angegeben')+'</p>'+
+   valuationEvidenceLabels(p).map(label=>'<p class="small-help">'+esc(label)+'</p>').join('')+
+   '<div class="quality-review-actions">'+actions.map(i=>'<button type="button" class="btn outline" data-action="'+esc(i.action)+'" data-id="'+esc(p.id)+'" aria-label="'+esc(i.actionLabel+' für '+p.name)+'">'+esc(i.actionLabel)+'</button>').join('')+'</div></article>';
  }).join(''):empty(review.groups.length?'Keine Positionen für diese Prüffilter.':'Aktuell keine Prüfhinweise.');
  $('qualityReviewMore').innerHTML=ordered.length>qualityReviewLimit?'<button type="button" class="btn outline" data-action="more-quality-review">Weitere '+Math.min(50,ordered.length-qualityReviewLimit)+' Positionen anzeigen</button>':'';
 }
@@ -1032,6 +1034,7 @@ function renderPositions(){
    ['Kursquelle',p.quoteSource||((p.priceStatus&&isDerivedQuoteText(p.priceStatus))?'Gespeicherter Bewertungstag':'Unbekannt')],
    ['Kursstand',quoteDate||'Nicht angegeben'],
    ['Kursqualität',quality.label],
+   ...valuationEvidenceLabels(p).map(label=>{const [key,...value]=label.split(': ');return value.length?[key,value.join(': ')]:['Bewertungs-FX',label];}),
    ...(reviewById.get(p.id)?.issues.some(i=>i.category==='quote')?[['Bewertungshinweis',reviewById.get(p.id).issues.filter(i=>i.category==='quote').map(i=>i.label).join(' · ')]]:[]),
    ...(reviewById.get(p.id)?.issues.some(i=>i.category==='history')?[['Historienhinweis',reviewById.get(p.id).issues.filter(i=>i.category==='history').map(i=>i.label).join(' · ')],['Historien-Datenstand',reviewById.get(p.id).issues.filter(i=>i.category==='history'&&i.asOf).map(i=>dateLabel(i.asOf.slice(0,10))).join(' · ')||'Nicht angegeben']]:[]),
    ...(p.updatedAt?[['Position zuletzt geändert',dateLabel(p.updatedAt.slice(0,10))]]:[]),
@@ -1848,7 +1851,7 @@ function posForm(p){const providerOptions=model.providers.map(x=>[x.id,x.name]);
  if(w?.chain&&!walletNetworks.some(([id])=>id===w.chain))walletNetworks.push([w.chain,({'sol-stake':'Solana Stake-Account','sonic-stake':'Sonic Staking','cosmos':'Cosmos Hub','cosmos-stake':'Cosmos Delegation','cosmos-unbonding':'Cosmos Unbonding','hedera':'Hedera','near':'NEAR','near-locked':'NEAR gesperrter Bestand'}[w.chain]||w.chain)+' · bestehende Verknüpfung']);
  return `<p class="dialog-intro">Prüfe die wichtigsten Positionsdaten. Weitere Zuordnungen und technische Angaben findest du in den aufklappbaren Bereichen.</p>
 <div class="field-row"><label class="field"><span>Anbieter</span><input type="search" id="positionProviderSearch" class="picker-search" autocomplete="off" placeholder="Suchen, z. B. f → Flatex" aria-label="Anbieter filtern"><select name="providerId" id="positionProvider" required>${options(providerOptions,p?.providerId||model.providers[0]?.id)}</select></label><label class="field"><span>Konto / Depot</span><input type="search" id="positionAccountSearch" class="picker-search" autocomplete="off" placeholder="Konto suchen" aria-label="Konten filtern"><select name="accountId" id="positionAccount" required>${options(model.accounts.filter(a=>a.providerId===(p?.providerId||model.providers[0]?.id)).map(a=>[a.id,a.name]),currentAccount)}</select></label></div>
-<details class="advanced-apis position-editor-optional" id="securityGroup"><summary>Wertpapier suchen und zuordnen</summary><p class="small-help">Optional: Zuerst lokale Referenzliste, danach Xetra-Suche mit eigenem Alpha-Vantage-Schlüssel (unter „Mehr“) nach ISIN, Ticker oder Name. Übernommene Stammdaten bitte prüfen. Stückzahl und Kurs werden nicht überschrieben.</p><div class="inline-actions"><label class="field"><span>Suche</span><input id="securityQuery" placeholder="ISIN, Ticker oder Fondsname"></label><button type="button" class="btn outline" id="securitySearch">Suchen</button></div><div class="security-results hidden" id="securityResults"></div></details>
+<details class="advanced-apis position-editor-optional" id="securityGroup"><summary>Wertpapier suchen und zuordnen</summary><p class="small-help">Optional: Zuerst lokaler Katalog und Referenzliste, danach Xetra-Suche mit eigenem Alpha-Vantage-Schlüssel (unter „Mehr“) nach ISIN, Ticker oder Name. Übernommene Stammdaten bitte prüfen. Stückzahl und Kurs werden nicht überschrieben.</p><div class="inline-actions"><label class="field"><span>Suche</span><input id="securityQuery" placeholder="ISIN, Ticker oder Fondsname"></label><button type="button" class="btn outline" id="securitySearch">Suchen</button></div><div class="security-results hidden" id="securityResults"></div></details>
 <div class="field-row"><label class="field"><span>Anlageklasse</span><select name="kind" id="positionKind">${options(Object.entries(TYPES),kind)}</select></label>${field('Name / Bezeichnung','name',p?.name||'','text','required maxlength="110" placeholder="Oder selbst eintippen"')}</div>
 <div class="field-row">${field('Ticker / Symbol','symbol',p?.symbol||'','text','maxlength="32"')}${field('ISIN (optional)','isin',p?.isin||'','text','maxlength="20"')}</div><div id="exchangeField"><div class="field-row">${field('Handelsplatz (z. B. Xetra)','exchange',p?.exchange||'','text','maxlength="60"')}${field('Börsen-MIC (optional, z. B. XETR)','mic',p?.mic||'','text','maxlength="8"')}</div></div>
 <div id="marketIdentifiers"><details class="advanced-apis"><summary>Externe Börsenkürzel (optional)</summary><p class="small-help">Nur den Ticker derselben ISIN, Handelswährung und Börsennotierung verwenden. Ein falsches Kürzel kann falsche Kurse liefern.</p><div class="field-row">${field('EODHD (z. B. VWCE.XETRA)','eodhdSymbol',p?.eodhdSymbol||'','text','maxlength="45"')}</div></details></div>
@@ -1935,9 +1938,10 @@ function polishPositionEditorLayout(position){
  if(position?.wallet?.enabled)walletMore.open=true;
 }
 function refreshPosForm(){const kind=$('positionKind').value,crypto=kind==='crypto';$('coinGroup').classList.toggle('hidden',!crypto);$('walletGroup').classList.toggle('hidden',!crypto);$('securityGroup').classList.toggle('hidden',!['etf','stock','fund'].includes(kind));$('exchangeField').classList.toggle('hidden',!['etf','stock','fund'].includes(kind));$('marketIdentifiers').classList.toggle('hidden',!['etf','stock','fund'].includes(kind));$('positionMarketMore').classList.toggle('hidden',!['etf','stock','fund'].includes(kind));$('positionWalletMore').classList.toggle('hidden',!crypto);const coinCurrency=$('positionCurrency');if(crypto&&coinCurrency.value!=='EUR'){coinCurrency.value='EUR';} if(crypto){const currPos=$('fxWrap').querySelector('input');currPos.value=1;}$('fxWrap').classList.toggle('hidden',coinCurrency.value==='EUR'||crypto);$('walletDetails').classList.toggle('hidden',!$('walletEnabled').checked);const chain=$('walletChain').value;$('tokenFields').classList.toggle('hidden',!['erc20','spl'].includes(chain));$('chainIdField').classList.toggle('hidden',!['evm','erc20'].includes(chain));$('walletHdField').classList.toggle('hidden',chain!=='btc-hd');}
-function openPosition(p){if(!p){notify('Diese Position ist nicht mehr verfügbar.',true);return;}++lookupSequence;securityCache.clear();showDialog('Position bearbeiten','DEIN PORTFOLIO',posForm(p),async (v)=>{const wallet=v.walletEnabled?{enabled:true,chain:v.walletChain,address:v.walletAddress,contract:v.walletContract,decimals:v.walletDecimals,chainId:v.walletChainId,addressType:v.walletHdType}:null;if(p?.managementSource==='transactions'){v.quantity=p.quantityExact??p.quantity;v.costBasisEUR=p.costBasisEUR;}const listingChanged=Boolean(p&&['symbol','currency','exchange','mic','isin'].some(k=>String(p[k]||'').toUpperCase()!==String(v[k]||'').toUpperCase()));const pos=createPosition({...v,archived:p?.archived,id:p?.id,wallet,managementSource:p?.managementSource,updatedAt:p?.updatedAt,realizedPnLEUR:p?.realizedPnLEUR,
+function openPosition(p){if(!p){notify('Diese Position ist nicht mehr verfügbar.',true);return;}++lookupSequence;securityCache.clear();selectedEditorListing=null;showDialog('Position bearbeiten','DEIN PORTFOLIO',posForm(p),async (v)=>{const wallet=v.walletEnabled?{enabled:true,chain:v.walletChain,address:v.walletAddress,contract:v.walletContract,decimals:v.walletDecimals,chainId:v.walletChainId,addressType:v.walletHdType}:null;if(p?.managementSource==='transactions'){v.quantity=p.quantityExact??p.quantity;v.costBasisEUR=p.costBasisEUR;}const listingChanged=Boolean(p&&['kind','symbol','currency','exchange','mic','isin'].some(k=>String(p[k]||'').toUpperCase()!==String(v[k]||'').toUpperCase()));const pos=createPosition({...v,archived:p?.archived,id:p?.id,wallet,managementSource:p?.managementSource,updatedAt:p?.updatedAt,realizedPnLEUR:p?.realizedPnLEUR,
    // Hidden legacy field must survive a normal edit even though TradingView is no longer offered.
    tradingViewSymbol:p?.tradingViewSymbol||'',
+   listingSource:selectedEditorListing&&['symbol','currency','exchange','mic','isin'].every(key=>String(v[key]||'').trim().toUpperCase()===selectedEditorListing[key])?selectedEditorListing.source:listingChanged?null:p?.listingSource,
    costBasisExact:p&&String(v.costBasisEUR)===String(p.costBasisEUR)?p.costBasisExact:undefined,
    realizedPnLExact:p?.realizedPnLExact,
    priceExact:p&&String(v.price)===String(p.price)?p.priceExact:undefined,
@@ -1946,10 +1950,10 @@ function openPosition(p){if(!p){notify('Diese Position ist nicht mehr verfügbar
    quoteAsOf:!listingChanged&&p&&String(v.price)===String(p.price)?p.quoteAsOf:null,
    quoteFetchedAt:!listingChanged&&p&&String(v.price)===String(p.price)?p.quoteFetchedAt:null,
    quoteQuality:!listingChanged&&p&&String(v.price)===String(p.price)?p.quoteQuality:null,
-   fmpSymbol:p?.fmpSymbol||'',fxRateExact:p&&String(v.fxRate)===String(p.fxRate)?p.fxRateExact:undefined,
-   fxSource:p&&String(v.fxRate)===String(p.fxRate)?p.fxSource:null,
-   fxRateDate:p&&String(v.fxRate)===String(p.fxRate)?p.fxRateDate:null,
-   fxUpdatedAt:p&&String(v.fxRate)===String(p.fxRate)?p.fxUpdatedAt:null},model);if(p&&model.priceHistories?.[p.id]&&(pos.symbol!==p.symbol||pos.isin!==p.isin||pos.currency!==p.currency||pos.kind!==p.kind||pos.exchange!==p.exchange||pos.mic!==p.mic))throw Error('Für diese Position ist ein CSV-Kursverlauf gespeichert. Bitte den Kursverlauf vor Änderung von Symbol, ISIN, Börse oder Währung entfernen.');validateEconomicPosition(pos,{positions:p?model.positions.map(a=>a.id===p.id?pos:a):[...model.positions,pos]});if(p)model.positions=model.positions.map(a=>a.id===p.id?pos:a);else model.positions.push(pos);model.settings.lastAccountId=pos.accountId;await save();notify('Position gespeichert.');});polishPositionEditorLayout(p);['positionKind','positionCurrency','walletEnabled','walletChain'].forEach(id=>$(id).addEventListener('change',()=>{if(id==='positionKind')refreshPositionAccounts();refreshPosForm();}));$('positionProvider').dataset.selectedProviderId=$('positionProvider').value;
+   fmpSymbol:p?.fmpSymbol||'',fxRateExact:p&&v.currency===p.currency&&String(v.fxRate)===String(p.fxRate)?p.fxRateExact:undefined,
+   fxSource:p&&v.currency===p.currency&&String(v.fxRate)===String(p.fxRate)?p.fxSource:null,
+   fxRateDate:p&&v.currency===p.currency&&String(v.fxRate)===String(p.fxRate)?p.fxRateDate:null,
+   fxUpdatedAt:p&&v.currency===p.currency&&String(v.fxRate)===String(p.fxRate)?p.fxUpdatedAt:null},model);if(p&&model.priceHistories?.[p.id]&&(pos.symbol!==p.symbol||pos.isin!==p.isin||pos.currency!==p.currency||pos.kind!==p.kind||pos.exchange!==p.exchange||pos.mic!==p.mic))throw Error('Für diese Position ist ein CSV-Kursverlauf gespeichert. Bitte den Kursverlauf vor Änderung von Symbol, ISIN, Börse oder Währung entfernen.');validateEconomicPosition(pos,{positions:p?model.positions.map(a=>a.id===p.id?pos:a):[...model.positions,pos]});if(p)model.positions=model.positions.map(a=>a.id===p.id?pos:a);else model.positions.push(pos);model.settings.lastAccountId=pos.accountId;await save();notify('Position gespeichert.');});polishPositionEditorLayout(p);['positionKind','positionCurrency','walletEnabled','walletChain'].forEach(id=>$(id).addEventListener('change',()=>{if(id==='positionKind')refreshPositionAccounts();refreshPosForm();}));$('positionProvider').dataset.selectedProviderId=$('positionProvider').value;
  $('positionAccount').dataset.selectedAccountId=$('positionAccount').value;
  $('positionAccount').addEventListener('change',e=>{e.target.dataset.selectedAccountId=e.target.value;});
  $('positionProvider').addEventListener('change',e=>{
@@ -1966,7 +1970,7 @@ function openPosition(p){if(!p){notify('Diese Position ist nicht mehr verfügbar
  $('coinQuery').addEventListener('input',showCoinResults);$('coinCatalogLoad').addEventListener('click',loadCoins);$('securitySearch').addEventListener('click',lookupSecurity);$('securityQuery').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();lookupSecurity();}});if(p)$('deletePosition').addEventListener('click',()=>confirmDeletePosition(p.id,{fromDialog:true}));}
 function showCoinResults(){const area=$('coinResults');const term=$('coinQuery').value;const results=searchCatalog(catalog,term);area.classList.remove('hidden');area.innerHTML=results.length?results.map(c=>`<button class="result-item" data-coin="${esc(c.id)}" data-symbol="${esc(c.symbol)}" data-name="${esc(c.name)}" type="button"><span><strong>${esc(c.symbol)}</strong> · ${esc(c.name)}</span><small>${esc(c.id)}</small></button>`).join(''):empty('Kein Treffer. CoinGecko-ID kann auch manuell eingetragen werden.');area.querySelectorAll('[data-coin]').forEach(b=>b.addEventListener('click',()=>{const form=$('editorForm');form.elements.coinId.value=b.dataset.coin;if(!form.elements.name.value)form.elements.name.value=b.dataset.name;form.elements.symbol.value=b.dataset.symbol;form.elements.currency.value='EUR';if(editor)editor.dirty=true;refreshPosForm();area.classList.add('hidden');}));}
 async function loadCoins(){const button=$('coinCatalogLoad');button.disabled=true;button.textContent='Lade Katalog …';try{catalog=await coinCatalog(model.settings.coinGeckoKey);fullCatalog=true;notify(`${catalog.length} Kryptowährungen verfügbar.`);showCoinResults();}catch(e){notify(`Katalog nicht erreichbar: ${e.message}`,true);}finally{button.disabled=false;button.textContent=fullCatalog?'Katalog aktualisieren':'Alle Coins laden';}}
-const securityCache=new Map();let lookupSequence=0,securityDebounce=null;
+const securityCache=new Map();let lookupSequence=0,securityDebounce=null,selectedEditorListing=null;
 async function lookupSecurity(){
  const sequence=++lookupSequence,area=$('securityResults'),term=$('securityQuery')?.value.trim();
  if(!term)return notify('Bitte ISIN, Ticker oder Fondsname eingeben.',true);
@@ -1984,7 +1988,8 @@ async function lookupSecurity(){
   const fields=$('editorForm').elements;
   const existing={isin:fields.isin.value,currency:fields.currency.value,price:fields.price.value};
   const results=rankListings(lookup.results,term,existing);
-  const note='<p class="small-help">Quelle: '+esc(lookup.provider.toUpperCase())+' · '+results.length+' Börsennotierungen. Treffer ohne ISIN benötigen zusätzliche Prüfung. Bei anderen Währungen keine automatische Übernahme bestehender Kurse.</p>';
+  const ambiguous=new Set(results.filter(x=>existing.isin&&x.isin===existing.isin).map(x=>[x.mic||x.exchange,x.currency].join('|'))).size>1;
+  const note=(ambiguous?'<p role="status">Mehrere Notierungen zur ISIN. Handelsplatz und Kurswährung auswählen.</p>':'')+'<p class="small-help">Quelle: '+esc(lookup.provider.toUpperCase())+' · '+results.length+' Börsennotierungen. Treffer ohne ISIN benötigen zusätzliche Prüfung. Bei anderen Währungen keine automatische Übernahme bestehender Kurse.</p>';
   area.innerHTML=note+(results.length?results.map((a,i)=>{
    const status=listingCompatibility(a,existing);
    const identity=a.isin?' · '+a.isin:' · ISIN nicht bestätigt';
@@ -2006,13 +2011,15 @@ async function lookupSecurity(){
    // Populate listing identifiers only. Never import prices from a search result.
    f.symbol.value=entry.symbol;f.name.value=entry.name;
    if(entry.isin)f.isin.value=entry.isin;
-   f.exchange.value=entry.exchange;f.mic.value=entry.mic;
-   f.eodhdSymbol.value=entry.eodhdSymbol;
+   f.exchange.value=entry.exchange||'';f.mic.value=entry.mic||'';
+   f.eodhdSymbol.value=entry.eodhdSymbol||'';
    if(entry.currency!==f.currency.value){
     if(Number(f.price.value)>0)return notify('Bitte Kurswährung und aktuellen Kurs zuerst manuell abstimmen.',true);
     f.currency.value=entry.currency;
     if(entry.currency!=='EUR'){f.fxRate.value='';notify('Kurswährung prüfen und EUR-Wechselkurs eingeben.',true);}
    }
+   selectedEditorListing=Object.fromEntries(['symbol','currency','exchange','mic','isin'].map(key=>[key,f[key].value.trim().toUpperCase()]));
+   selectedEditorListing.source=entry.isin?entry.source||lookup.provider:null;
    if(editor)editor.dirty=true;
    refreshPosForm();area.classList.add('hidden');
   }));

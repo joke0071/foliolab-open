@@ -1,5 +1,6 @@
 /** Explicit listing suggestions; never prices, automatic ISIN binding or holdings. */
 import {referenceSearch} from './reference-listings.js';
+import {loadSecurityDirectories,searchSecurityDirectories} from './security-catalog.js';
 import {alphaVantageSearch} from './alpha-vantage.js';
 const trim=(s,max=120)=>String(s??'').trim().slice(0,max),upper=s=>trim(s).toUpperCase();
 const tickerPattern=/^[A-Z0-9^._/-]{1,40}$/,currencyPattern=/^[A-Z]{3}$/;
@@ -28,8 +29,12 @@ export function rankListings(results,term,existing={}){
  });
 }
 export async function discoverSecurityListings(term,settings={},fetcher=globalThis.fetch){
- const t=cleanTerm(term),local=referenceSearch(t);
- if(local.length)return {results:local,provider:'Lokale Referenzliste',failures:[]};
+ const t=cleanTerm(term);
+ const directories=await loadSecurityDirectories();
+ const local=['etf','stock','fund'].flatMap(kind=>searchSecurityDirectories(t,kind,directories).results);
+ if(local.length)return {results:local,provider:'Lokaler Wertpapierkatalog',failures:[]};
+ const references=referenceSearch(t);
+ if(references.length)return {results:references,provider:'Lokale Referenzliste',failures:[]};
  if(!settings.alphaVantageKey)throw Error('Kein lokaler Referenztreffer. Für die Xetra-Suche einen eigenen Alpha-Vantage-API-Schlüssel eintragen oder Notierung manuell erfassen.');
  const results=await queryProviderListings('alpha',t,settings,fetcher);
  return {results,provider:'Alpha Vantage',failures:[],warning:'Nur ausdrücklich bestätigte Xetra-Treffer. Alpha Vantage liefert keine ISIN; Identität selbst prüfen. Andere Börsen können manuell erfasst werden.'};

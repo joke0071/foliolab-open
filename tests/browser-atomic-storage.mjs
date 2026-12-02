@@ -155,8 +155,50 @@ try {
   assert.deepEqual(await read(a), beforeBadMigration);
   // An explicit stale revision during a competing import is rejected.
   await assert.rejects(() => write(a, 3, 'Old import'), /anderen Tab geändert/);
+  const outcomes = await a.evaluate(async modulePath => {
+    const {openPortfolioDB, readPortfolioRecord, commitPortfolioRecord} = await import(modulePath);
+    const {backup, safeImport} = await import('/src/model.js');
+    const {retainedHistoryDraft, saveRetainedHistory} = await import('/src/history-evidence-cache.js');
+    const {v01Cases, v01History, v01Model} = await import('/tests/ap46-v01-fixture.mjs');
+    const options = {rightsConfirmed: true, replace: false};
+    const db = await openPortfolioDB();
+    try {
+      const current = await readPortfolioRecord(db);
+      const baseline = retainedHistoryDraft(v01Model(), 'usd', v01History(), options);
+      const stored = await commitPortfolioRecord(db, {expectedRevision: current.revision, raw: backup(baseline)});
+      const results = [];
+      for (const {name, overrides, conflict} of v01Cases) {
+        const model = safeImport(JSON.parse(stored.raw));
+        let result, error, writes = 0;
+        try {
+          result = await saveRetainedHistory(model, 'usd', v01History(overrides), options, draft => {
+            writes++;
+            return commitPortfolioRecord(db, {expectedRevision: stored.revision, raw: backup(draft)});
+          });
+        } catch (failure) { error = failure.message; }
+        const readback = await readPortfolioRecord(db);
+        results.push({name, conflict, result, error, writes,
+          sameRevision: readback.revision === stored.revision, sameBytes: readback.raw === stored.raw,
+          fxPoint: JSON.parse(readback.raw).priceHistories.usd.fxPoints[0]});
+      }
+      return results;
+    } finally { db.close(); }
+  }, modulePath);
+  assert.equal(outcomes.length, 3);
+  for (const outcome of outcomes) {
+    if (outcome.conflict) assert.match(outcome.error, /Abweichender EUR-Wechselkursbeleg/, outcome.name);
+    else assert.equal(outcome.result, false, outcome.name);
+    assert.equal(outcome.writes, 0, outcome.name);
+    assert.equal(outcome.sameRevision, true, outcome.name);
+    assert.equal(outcome.sameBytes, true, outcome.name);
+    assert.equal(outcome.fxPoint.rate, '0.90', outcome.name);
+    assert.equal(outcome.fxPoint.referenceDate, '2026-11-30', outcome.name);
+  }
+  console.log('AP46/V01: foreign-exchange conflicts and duplicate preserve IndexedDB bytes and revision');
   console.log('ATOMIC-STORAGE: competing writes, conflicts, quota rollback, tombstone, key-free v1 migration PASS');
 } finally {
   await context.close();
   await browser.close();
 }
+
+await import("./browser-ap46-v01.mjs");

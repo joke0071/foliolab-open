@@ -5,7 +5,7 @@ import {renderChartPeriodButtons,syncChartPeriodButtons} from './chart-periods.j
 import {drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
 import {importedHistoryForPeriod} from './historical-csv.js';
 import {positionBookingTimeline} from './position-bookings.js';
-import {displayQuotePrice} from './quote-quality.js';
+import {displayQuotePrice,valuationEvidenceLabels} from './quote-quality.js';
 
 /** Browser exceptions cannot distinguish a CORS rejection from a network blocker.
  * Always display a complete, credential-safe explanation rather than a raw
@@ -89,6 +89,7 @@ export function positionDetailMarkup(p,model,{esc,money,quant}){
   '<p class="position-detail-note">Nur dieser Position zugeordnete Buchungen. Ausführungskurse sind kein belegter Nettogewinn. Cash-Dividenden ohne eindeutige Anlagenzuordnung werden nicht hinzugefügt.</p>'+
   '</div></details>';
  return meta+economic+'<p class="position-detail-source">Kursquelle: '+quote+date+'</p>'+
+   valuationEvidenceLabels(p).map(label=>'<p class="position-detail-note">'+esc(label)+'</p>').join('')+
    quoteCredit+positionChartTools(p,model,esc)+(needsOwnChart?'<div class="position-history-plot" role="status">Historische Daten werden geprüft …</div>':noMarketChart)+bookingHistory;
 }
 export async function loadPositionDetail(position,model,mount,{days=30,reuse=false,fetcher=globalThis.fetch,esc,money,dateLabel}){

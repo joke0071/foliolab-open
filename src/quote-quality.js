@@ -40,6 +40,30 @@ export function automaticValuationConfirmed(p,now=Date.now()){
  }
  return true;
 }
+/** Facts available locally for the position detail and the existing review. */
+export function valuationEvidenceLabels(p,now=Date.now()){
+ const labels=[];
+ if(['stock','etf','fund'].includes(p.kind)){
+  const identity=[p.isin,p.symbol,p.mic||p.exchange,p.currency].filter(Boolean).join(' · ');
+  labels.push('Listing: '+[identity,p.listingSource||'Herkunft nicht belegt'].filter(Boolean).join(' · '));
+ }
+ if(['stock','etf','fund','crypto'].includes(p.kind)){
+  const quality=priceQuality(p,now);
+  const manual=/manuell/i.test([p.priceStatus,p.quoteSource].join(' '));
+  const kind=manual?'Manueller Kurs':/\bEOD(?:HD)?\b|Schlusskurs/i.test(p.quoteSource||'')?'Schlusskurs':proven.has(p.quoteQuality)?'Anbieterkurs':'Nicht belegt';
+  labels.push('Kursart: '+kind+' · '+quality.label);
+ }
+ if(p.currency&&p.currency!=='EUR'){
+  const fx=positionFX(p);
+  const day=String(p.fxRateDate||'');
+  const rateTime=/^\d{4}-\d{2}-\d{2}$/.test(day)?Date.parse(day+'T12:00:00Z'):NaN;
+  const dated=Number.isFinite(rateTime)&&new Date(rateTime).toISOString().slice(0,10)===day;
+  const fxAge=!dated?'':' · '+(rateTime>now+864e5?'Datum prüfen':now-rateTime>7*864e5?'Älter als 7 Tage':'Höchstens 7 Tage alt');
+  labels.push(fx.state!=='known'?'EUR-Wechselkurs '+(fx.state==='unknown'?'fehlt':'widersprüchlich'):
+   'Bewertungs-FX: '+fx.rateExact+' EUR je '+p.currency+' · '+(p.fxSource||'Quelle offen')+' · '+(dated?day:'Referenzdatum offen')+fxAge);
+ }
+ return labels;
+}
 export function quoteQualitySummary(positions,now=Date.now()){
  const counts={confirmed:0,stale:0,derived:0,missing:0,review:0,undated:0,unverified:0};
  for(const p of positions||[]){const s=priceQuality(p,now).state;if(Object.hasOwn(counts,s))counts[s]++;}

@@ -1,6 +1,6 @@
 import {canOpenModal,configureModal,openModal} from './modal.js';
 import {calendarDateLabel,exactQuantityLabel} from './format.js';
-import {retainedHistoryDraft,historyIdentity} from './history-evidence-cache.js';
+import {saveRetainedHistory,historyIdentity} from './history-evidence-cache.js';
 import {historicalExchangeRates} from './market.js';
 import {projectHistoricalPosition,localHistoricalPrices} from './historical-position-value.js';
 import {drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
@@ -119,7 +119,7 @@ export function createBookingHistoryUI({getModel,getRevision=()=>null,commit}){
     }
    }finally{if(openRequest())el('load').disabled=false;}
   };
-  el('save-prices').onclick=async()=>{if(!lastLoaded||!commit)return;try{if(getModel()!==lastLoaded.model||getRevision()!==lastLoaded.revision||JSON.stringify(getModel())!==lastLoaded.baseline||lastLoaded.positionId!==positionId)throw Error('Portfolio geändert. Kurse erneut laden.');const draft=retainedHistoryDraft(getModel(),positionId,lastLoaded.history,{rightsConfirmed:el('rights').checked,replace:el('replace').checked});await commit(draft);lastLoaded=null;el('retain').hidden=true;render();el('load-status').textContent='Kursdaten lokal gespeichert. Buchungen und Bestände unverändert.';}catch(error){el('load-status').textContent='Nicht gespeichert: '+error.message;}};
+  el('save-prices').onclick=async()=>{if(!lastLoaded||!commit)return;try{if(getModel()!==lastLoaded.model||getRevision()!==lastLoaded.revision||JSON.stringify(getModel())!==lastLoaded.baseline||lastLoaded.positionId!==positionId)throw Error('Portfolio geändert. Kurse erneut laden.');const saved=await saveRetainedHistory(getModel(),positionId,lastLoaded.history,{rightsConfirmed:el('rights').checked,replace:el('replace').checked},commit);lastLoaded=null;el('retain').hidden=true;render();el('load-status').textContent=saved?'Kursdaten lokal gespeichert. Buchungen und Bestände unverändert.':'Diese Kursdaten sind bereits lokal gespeichert.';}catch(error){el('load-status').textContent='Nicht gespeichert: '+error.message;}};
   el('more').onclick=()=>{limit+=100;render();};
  }
  return {open(id,button){if(!dialog)mount();if(!canOpenModal(dialog))return;loadGeneration++;positionId=id;limit=100;lastLoaded=null;el('load').disabled=false;el('retain').hidden=true;el('period').value='all';el('view').value='eur';el('load-status').textContent='';render();openModal(dialog,button);}};
