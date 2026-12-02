@@ -1,0 +1,116 @@
+{
+  "package": "AP48.ON.8",
+  "serviceWorker": "foliolab-open-v451",
+  "integration": {
+    "pr": 507,
+    "base": "99d58a71151c8e956395876386ed9b15d70a4340",
+    "prHead": "43760c78255184c4fbb7bf20dfcc468d323fea0f",
+    "testMerge": "a394d1bc4bb60b9c3bb3769de87765d7b582b4c4",
+    "testTree": "b5b12fa08c0030894a16e054514cdb87ad96a87c",
+    "integrationRun": 46864311245,
+    "walletRun": 46864311235,
+    "dialogArtifact": 15596721329
+  },
+  "release": {
+    "commit": "1050090c94d48d63dff4fd702ceca4f96cac1139",
+    "tree": "b5b12fa08c0030894a16e054514cdb87ad96a87c",
+    "run": 46868054634,
+    "runAttempt": 2,
+    "conclusion": "success",
+    "previousAttempts": [
+      {
+        "attempt": 1,
+        "firefoxWebkitJob": 143426141915,
+        "combinedJob": 143439521173,
+        "conclusion": "failure",
+        "test": "browser-ap07-entry-states.mjs",
+        "finding": "WebKit reported a CoinGecko access-control error at 1280 CSS px.",
+        "localReproduction": "Full package suite and three focused repeats passed."
+      }
+    ],
+    "jobs": {
+      "cloudflareAccess": 143426025651,
+      "chromium": 143426142314,
+      "firefoxWebkit": 143440218568,
+      "combined": 143458780412
+    },
+    "artifacts": {
+      "chromium": 15599752865,
+      "firefoxWebkit": 15601893882
+    },
+    "bytes": {
+      "index.html": "071122efa34740a7b5f2f68702087875c8ab3cad95e314570d7b26131d4fec20",
+      "sw.js": "377e5d6bfb65a49f2cd897e21284b5f5dfddf230255baadcbffa3ca2830126fd"
+    },
+    "generatedPackageSource": "Runner HTTP server serving _site from the exact Main merge checkout",
+    "referenceFiles": [
+      "release-checkout.txt",
+      "live/report.json"
+    ],
+    "chromiumPackageChecks": {
+      "sha256Matches": 175,
+      "groupsPassed": 11,
+      "axeScans": 22
+    }
+  },
+  "deployment": {
+    "provider": "Cloudflare Pages",
+    "id": "c7192b31-9764-4f36-9390-a2756ce8cd98",
+    "hostname": "c7192b31.foliolab.pages.dev",
+    "commit": "1050090c94d48d63dff4fd702ceca4f96cac1139",
+    "checkRun": 143414705875,
+    "completedAt": "2026-12-02T11:07:43Z",
+    "conclusion": "success"
+  },
+  "authenticatedX10": {
+    "url": "https://foliolab.pages.dev/x10",
+    "matchesRelease": true,
+    "receipt": {
+      "origin": "https://foliolab.pages.dev",
+      "time": "2026-12-02T11:07:51.939Z",
+      "responses": [
+        {
+          "path": "/",
+          "status": 200,
+          "sha256": "071122efa34740a7b5f2f68702087875c8ab3cad95e314570d7b26131d4fec20",
+          "csp": "frame-ancestors 'none'",
+          "xFrameOptions": "DENY"
+        },
+        {
+          "path": "/sw.js",
+          "status": 200,
+          "sha256": "377e5d6bfb65a49f2cd897e21284b5f5dfddf230255baadcbffa3ca2830126fd",
+          "csp": "frame-ancestors 'none'",
+          "xFrameOptions": "DENY",
+          "cache": "foliolab-open-v451"
+        }
+      ]
+    }
+  },
+  "productSmoke": {
+    "origin": "https://foliolab.pages.dev",
+    "release": "1050090c94d48d63dff4fd702ceca4f96cac1139",
+    "synthetic": true,
+    "entry": "Übersicht → + Erste Position → Manuell erfassen",
+    "commitConfirmation": "Gespeichert: Anbieter · Konto · Position · Buchung.",
+    "portfolio": {
+      "providers": 1,
+      "accounts": 1,
+      "positions": 1,
+      "bookings": 1,
+      "quantityExact": "2.5"
+    },
+    "booking": {
+      "label": "Eröffnungsbestand",
+      "tradeValueVerified": false
+    },
+    "offlineReopen": {
+      "status": "pending",
+      "localReleasePackage": "passed"
+    }
+  },
+  "phase1": {
+    "accepted": 0,
+    "total": 7
+  }
+}
