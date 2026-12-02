@@ -1,15 +1,19 @@
 # FolioLab Open · Verbindliche Entwicklungsroadmap
 
-## 1. Produktstand und Fortschritt · 1. Dezember 2026
+## 1. Produktstand und Fortschritt · 2. Dezember 2026
 
-**Projektabschluss bedeutet die Freigabe des alltagstauglichen Einzelplatz-Kerns.** Der Kern umfasst das lokale Portfolio, die unterstützten Importe, das führende Buchungsjournal mit FIFO und Kapitalflüssen, die vorhandenen Direktaktionen und jüngsten Rücknahmen, nachvollziehbare Bewertungslücken, Offline-Nutzung und sichere Wiederherstellung. Die Priorisierung vom 1. Dezember verschiebt Erweiterungen in den optionalen Backlog. Ihre vorhandenen Teilabnahmen und offenen Kriterien bleiben nachvollziehbar.
+**Projektabschluss bedeutet die Freigabe des alltagstauglichen Einzelplatz-Kerns.** Der Kern umfasst das lokale Portfolio, die unterstützten Importe, das führende Buchungsjournal mit FIFO und Kapitalflüssen, die vorhandenen Direktaktionen und jüngsten Rücknahmen, nachvollziehbare Bewertungslücken, Offline-Nutzung und sichere Wiederherstellung. Für die Erweiterungsphase gilt seit 2. Dezember die freigegebene Etappe in Abschnitt 4.
 
-**4 von 4 Abschlusskriterien erfüllt.** Technische Liefergegenstände **2/2**, öffentliche Aussagen **1/1**, Auslieferungsnachweis X10 **1/1**. Der Einzelplatz-Kern ist für SW448 freigegeben. Die optionalen Folgepakete behalten ihre eigenen Abnahmekriterien.
+**4 von 4 Abschlusskriterien erfüllt.** Technische Liefergegenstände **2/2**, öffentliche Aussagen **1/1**, Auslieferungsnachweis X10 **1/1**. Der Einzelplatz-Kern ist für SW448 freigegeben. Die historischen Kennzahlen bleiben **6/6 Kernbereiche, 18/29 Folgepakete und 7/7 AP-Verträge**. Die erste Ausbauetappe wird getrennt gezählt.
+
+**Statusabgleich am 2. Dezember 2026 vor diesem Dokumentationscommit.** Main [`b17801bb`](https://github.com/joke0071/foliolab-open/commit/b17801bbf9ba6b4fd55f2c73864bac0cf6bcb071) enthält SW449 und die in [#506](https://github.com/joke0071/foliolab-open/pull/506) integrierte technische FIFO-Jahresrechnung. [Main-Lauf 46747058311](https://github.com/joke0071/foliolab-open/actions/runs/46747058311) bestand einschließlich Access-Prüfung, Paketabnahme in drei Browsern und gemeinsamem Freigabejob. Der jüngste belegte authentifizierte Abruf mit passenden HTML- und Worker-Bytes gehört zu **SW448**, 1. Dezember, 19:51:56 MEZ. Abschnitt 3 enthält beide Messungen. Für SW449 belegt der [Access-Job](https://github.com/joke0071/foliolab-open/actions/runs/46747058311/job/143014118420) den erwarteten Login-Redirect.
+
+Offen sind [#507](https://github.com/joke0071/foliolab-open/pull/507) (AP48.ON, SW451, Kopf `2c3ad900`, Testmerge mit dem damaligen Main `b005edfb`, [Fach-/Browserlauf](https://github.com/joke0071/foliolab-open/actions/runs/46844776865) und [Wallet-Lauf](https://github.com/joke0071/foliolab-open/actions/runs/46844776902) grün) und [#508](https://github.com/joke0071/foliolab-open/pull/508) (WebAPK, im geprüften Zweig ebenfalls SW451, Kopf `234ed6bc`, Testmerge `e3f74ccd`, [Fach-/Browserlauf](https://github.com/joke0071/foliolab-open/actions/runs/46842005206) und [Wallet-Lauf](https://github.com/joke0071/foliolab-open/actions/runs/46842005300) grün). Die Testmerges prüfen jeweils einen PR gegen Main. [#427](https://github.com/joke0071/foliolab-open/pull/427) bleibt ein isolierter FLH04-Draft auf einem Featurezweig. Release und Produktabnahme für #507 und #508 stehen aus.
 
 | Gegenstand | Geprüfter Stand |
 |---|---|
 | Produkt und Main | Kernabnahme SW447 aus dem [Main-Merge `240d12ca`](https://github.com/joke0071/foliolab-open/commit/240d12ca0d003d3e381e2bb0adf9bfa6cdb290e4) von [#504](https://github.com/joke0071/foliolab-open/pull/504). Dialoge, Installationshilfe und Q05 sind im selben Produktstand integriert. Das Cloudflare-Pages-Deployment auf [foliolab.pages.dev](https://foliolab.pages.dev/) und der erwartete anonyme Access-Redirect sind für diesen Commit bestätigt. [Cloudflare-Prüfung](https://github.com/joke0071/foliolab-open/actions/runs/46687793995/job/142801610301) |
-| Portfolioanalyse | Erweiterungsstand SW448 mit [Audit, Integration und aktuellem Releasebeleg in #505](https://github.com/joke0071/foliolab-open/pull/505). Maßnahmen und Abnahmekriterien in Abschnitt 4. |
+| Portfolioanalyse | Erweiterungsstand SW448 mit [Audit, Integration und aktuellem Releasebeleg in #505](https://github.com/joke0071/foliolab-open/pull/505). Gelieferte Analysen und Grenzen sind unten dokumentiert. |
 | Abnahmereichweite | SW447 mit grünen Main-Pflichtjobs und grüner Paketabnahme in Chromium, Firefox und WebKit. Chromium protokolliert 174 SHA-256-Übereinstimmungen mit dem ausgecheckten Release, 11 Prüfgruppen und 22 Axe-Scans. Die Q05-Backup-Hilfe war im Paket auch nach Offline-Neustart sichtbar. [Main-Release](https://github.com/joke0071/foliolab-open/actions/runs/46687793995) · [Chromium-Paketbeleg](https://github.com/joke0071/foliolab-open/actions/runs/46687793995/artifacts/15512529381) · [Firefox/WebKit-Paketbeleg](https://github.com/joke0071/foliolab-open/actions/runs/46687793995/artifacts/15514249824) |
 | SW445-Produktionsabnahme | SW445 ist seit 1. Dezember 2026, 14:42 MEZ, auf Cloudflare Pages als `LIVE_ACCEPTED` dokumentiert. Die Freigabe gehört zum [Merge `7ed19af4`](https://github.com/joke0071/foliolab-open/commit/7ed19af496bccde55dd07eb2b9284a7bb2d6306d) und seinem [Main-Release](https://github.com/joke0071/foliolab-open/actions/runs/46647563744) mit erfolgreichem Cloudflare-Check und Paketabnahme in allen drei Browsern. |
 | Schutz des Kerns | IndexedDB, atomare Speicheroperationen, Revisionsschutz, gemeinsame Import-/Replay-/Projektionspfade, nachvollziehbare Herkunft und sichere Altbestandsmigration bleiben verbindlich. Ein reproduzierter Datenverlust, eine Fehlbuchung/-bewertung oder eine irreführende Datenschutzaussage im unterstützten Kern wird mit Fundstelle und Auswirkungen separat ausgewiesen. Der Textbefund unten ist Q05 zugeordnet. |
@@ -57,6 +61,15 @@ Die Paketdauer misst vom ersten Browserjobstart bis zum letzten Browserjobende. 
 
 Queue ab Erstellung des Laufs bis Start des Planjobs: SW443 4 s, SW444 2 s, #503 4 s. Beide Artefakte des ersten parallelen Laufs tragen die vollständige Merge-SHA und Versuch 1.
 
+### Gelieferte Portfolioanalyse und Jahresrechnung
+
+**Umsetzung SW448.** Ein aufklappbarer Bereich in Positionen zeigt Gewichte am positiven Gesamtbestand, auch für archivierte Anlagen. ISIN mit gültiger Prüfziffer, eindeutige Kryptoidentität und Fiatwährung sind gruppierbar. Fehlende EUR-Bewertungen lassen das betroffene Instrument und die Prozentwerte offen. Die Detailzeilen nennen Anbieter, Konto und Position. In Verlauf → Rendite ergänzen die belegte Periodenüberleitung und ein aufklappbarer Risikoverlauf die bestehenden Kennzahlen. Gipfel, Tal und erste beobachtete Erholung beziehen sich auf die gewählten Bewertungstage. Bei unterbrochener Reihe entfällt die Dauer. Buchungen → Erträge zeigt Jahreswerte, bei gewähltem Jahr Monatswerte. Der ausdrücklich typisierte Staking-Reward ohne EUR-Ertragsbeleg erscheint als offene Einzelposition. Dadurch wird auch der gefilterte Netto-Ertrag bei betroffenen Buchungen als offen ausgewiesen. Diese fachliche Korrektur ist im [Regressionstest](../tests/portfolio-analysis.test.mjs) belegt. Der bekannte Saldo bleibt als unvollständig gekennzeichnet.
+
+**AP43/E04.T · Technischer Umfang SW449.** Die Buchungsansicht zeigt die Periodenrechnung lesend aus demselben Journal und derselben FIFO-Projektion. Der Depotumfang enthält eigene Positionen und ausschließlich diesem Depot über Handelsbuchungen zugeordnetes Verrechnungsguthaben desselben Anbieters. Gemeinsam verwendetes Guthaben bleibt außerhalb. Depotübergreifende Wertpapiertransfers brauchen einen datierten EUR-Marktwert. Die Auswertung weist übertragene unrealisierte Gewinne und Verluste dem jeweiligen Besitzzeitraum zu. Kaufgebühren und beim Verkauf einbehaltene Abzüge gehen einmal ein. Separate Steuerbuchungen und Dividenden bleiben als Einzelbelege lesbar. Fehlende Stichtagskurse, historischer EUR-FX, nicht belegte Anschaffungen und ungeklärte Buchungen halten die betroffenen Beträge offen. X04 und Aussagen zur österreichischen Steuerbasis benötigen den unabhängigen Nachweis.
+
+
+**Lokale Abnahme.** 1.640 Node-Tests am Erweiterungsstand, einschließlich sieben neuer Regressionsfälle. Der [Browsertest](../tests/browser-portfolio-analysis.mjs) verwendet ein aus einem Backup wiederhergestelltes Portfolio, prüft die regulären Einstiege, Tastatur, 320 und 1440 CSS-Pixel sowie Offline-Neustart mit 200 % CSS-Zoom. Die Sichtprüfung zeigte zwei Darstellungsfehler. Die Instrumentzeilen verwenden jetzt auch im Positionentab das zweispaltige Raster. Im Drawdown-Diagramm verwenden Kurve und Tastaturmarker auf Mobilgeräten und Desktop dieselbe Zeichenfläche. Beide Geometriebedingungen sind im Browsertest abgesichert. Die schmale Aktionsleiste und die Achsenaufteilung bei Vergrößerung wurden ebenfalls geprüft. Die neuen Ansichten wurden lokal in Chromium, Firefox und WebKit geprüft. Beim zusätzlichen WebKit-Lauf blieb der emulierte Offline-Aufruf hängen. Nach tatsächlichem Stoppen des lokalen Webservers wurden alle drei Ansichten aus dem Cache erneut geöffnet und bedient. Der Chromium-Pflichtfall und die bestehenden Paketprüfungen bleiben erhalten. PR- und Main-Releasebelege stehen bei [#505](https://github.com/joke0071/foliolab-open/pull/505).
+
 ## 3. Vier Kriterien für den Projektabschluss
 
 | Kriterium | Status | Was den Haken auslöst |
@@ -83,140 +96,434 @@ Am **1. Dezember 2026 um 19:51:56,067 MEZ** (`2026-12-01T18:51:56.067Z`) las die
 
 Der Cloudflare-Check meldet für `89cac46c` das Deployment `35e307e0` um 18:26:56 MEZ. Um 18:45 MEZ prüfte `cloudflare-access` den erwarteten Login-Redirect auf der Produktionsdomain und der SHA-gebundenen Deployment-Domain. Das Chromium-Artefakt enthält `release-checkout.txt` und `live/report.json` mit Commit, Paket-Prüfsummen und dem lokalen Runner-Server als Quelle. Der nachfolgende Commit `9a8bac46` dokumentiert den Betreiberabruf. Er enthält ausschließlich Roadmap-Änderungen und weist keinen Cloudflare-Check auf. [Cloudflare-Deployment](https://github.com/joke0071/foliolab-open/runs/142842264774) · [Access-Job](https://github.com/joke0071/foliolab-open/actions/runs/46703197082/job/142854898197) · [Chromium-Paketbeleg](https://github.com/joke0071/foliolab-open/actions/runs/46703197082/artifacts/15521385522)
 
-## 4. Optional / kein Release-Blocker (Backlog)
-
-Die folgende Zuordnung ersetzt die frühere Reihenfolge AP42–AP48. Sie enthält nur den verbleibenden Umfang. Die Kernfunktionen in Abschnitt 2 bleiben abgenommen. Zu jeder ID bleiben ursprüngliche Schritte, Teilnachweise und Abnahmekriterien in den [eingefrorenen Paketkarten](https://github.com/joke0071/foliolab-open/blob/0c9e6a5727c00159f30689eec21006f709460456/docs/KONSOLIDIERTE_ROADMAP.md#L32) erhalten.
-
-| Paket / Rest-IDs | Optionaler Umfang |
-|---|---|
-| AP42 · U01, U02 | Allgemeines selektives Undo des früheren Stapels A nach unabhängiger Buchung B. Referenzfall 87 → 7 → 87 EUR mit identischem B. Portabler Finanz-/Herkunftsbeleg und lokales Undo haben verschiedene Lebenszyklen; ein Restore eines anderen Portfolios entwertet lokale Undo-Berechtigungen. |
-| AP42 · U03, U04, U05 | Sichere Direktaktionen für verknüpfte Positionen und Konten, einschließlich Gegenpostings und objektübergreifendem Undo. Zusätzliche Toast-/Hoveranforderungen verbleiben im Backlog. |
-| AP43 · E01.T, E02.TR, E02.BP, I01, I02 | Zusätzliche Kraken-Order-/FX-Teilfüllungen, native TR-AT-Abrechnung, Bitpanda-BCI25 und Stichtagssalden, ING/Scalable/DKB sowie weitere qualifizierbare B-Dialekte. Unterstützte Kraken-, Bitpanda-, flatex-, Bittr- und Ledger-Live-Fälle bleiben Kernbestand; der generische TR-Fall ist vom nativen AT-Profil unterscheidbar. |
-| AP43 · I03, I04, I05, I07 | Community-JSON und dauerhafte Mappingvorlagen, zusätzliche generische Zuordnungen, flatex-Varianten und weitere Ereignisklassen. |
-| AP43 · E04.T, I06 | Technische FIFO-Periodenrechnung für ein Depot und Kalenderjahr unter Buchungen → Erträge. X04 bleibt offen: AT-Jahresreport, passende Einzelereignisse und unabhängige Bestätigung der Kostenbasisüberleitung. Gemischte Kapitalmaßnahmen über den belegten Stückrest hinaus bleiben separat offen. |
-| AP43 · I08, I09 | Optionale lesende Börsen-APIs und begrenzte PDF-Machbarkeitsprüfung. |
-| AP44 · E03.T, E05.T, W01, W02 | Slotgleicher Stake-Gesamtbestand, P-Chain/Sonic-Auszahlung, zusätzliche Mehrkettenfälle und ggf. zusätzliche Fortsetzung über den Walletdialog. Vorhandene Rewards/Scanner behalten ihre ausgewiesene Abdeckung. |
-| AP45 · E06.T, E07.T, E08.T, I10, Q01 | Zusätzliche Geräte- und Langzeit-/Recoveryqualifikation, 50k/100k-Stresstests und ergänzende Datenschutz-/Plattformnachweise. Das normale CAS-, Recovery-, Sicherheits- und Offline-Gate bleibt in der Produktpflege bestehen. Die Domainprüfung ist ausschließlich X10 zugeordnet. |
-| AP46 · V01, V02, E09.T | Weitere automatische Listing-/Quellenauswahl, historische Kurs-/FX-Lücken gezielt nachladen und nach Offline/429 wiederaufnehmen, vollständiger VWCE-/TWR-Vergleich. Beleglücken bleiben im Kern sichtbar. |
-| AP46 · E10.C, E10.S | Produktive CMC- und CNN-Originalindizes, jeweils mit eigenem Datenweg, Zeitstempel und Berechtigung. |
-| AP47 · Q02, E11.T | Zusätzliche reale Backup-Lebenszyklusprüfung und echter verschlüsselter Multi-Device-Sync mit Konflikten, Widerruf, unabhängiger Prüfung und A/B-Readback. [Isolierter Review #427](https://github.com/joke0071/foliolab-open/pull/427) |
-| AP48 · Q03, Q04 | Als nächstes geplantes UI-Unterpaket [AP48.ON · Positions- und Konto-Onboarding](AP48_ONBOARDING.md): kompakte typspezifische Erfassung, gemeinsame Kontoanlage, eindeutige Einstiege und Katalog unter Quellen. Geplant, nicht implementiert. Den historischen 6×1-Wunsch erst bei geklärtem Kontext aufgreifen. Presets, Diagnoseexport, Zielgewichte/Sparplanplanung und Score bleiben bedingte Produktideen. Der pauschale UI-Gesamtaudit entfällt als Arbeitsauftrag. |
-
-Q05 ist ausschließlich dem Aussagenabgleich in Abschnitt 3 zugeordnet. Eine allgemeine rechtliche Namensfreigabe bzw. Bewerbung bleibt eine gesonderte Betreiberentscheidung unter X17. Q06 ist mit AP49 abgenommen.
-
-### AP48.ON · Positions- und Konto-Onboarding
-
-**Geplant – Implementierung ausstehend.** [Vollständiges Arbeitspaket mit acht Teilaufgaben, Einstiegsmatrix, Fundstellen und Akzeptanzfällen](AP48_ONBOARDING.md). Planungsfreigabe vom 1. Dezember 2026; geprüft auf Main `40eb88f0`, SW449. Die Erweiterung gehört zu AP48/Q03 und folgt auf die bereits integrierten Analysen. AP05/AP07, vorhandene Speicher-/Journalpfade und die Dialogarbeit aus #504 sind Vorleistungen. Die übrigen AP42–AP49-Pakete behalten ihre Grenzen; die Zuordnung ist in der Paketkarte aufgeschlüsselt.
-
-**Bestandsprüfung:** 52/52 gezielte Node-Tests und 5/5 Chromium-Prüfskripte bestanden: atomarer Speicher/CAS/Quota-Rollback, bestehende Positionsanlage, Katalogpersistenz, AP07-Einstiege bei 320/390/1280 px sowie Guthabenkonten einschließlich Axe und Restore. Das belegt den unveränderten Bestand, nicht die neue Oberfläche. Reproduktion, lokale Laufumgebung und Nachweisgrenzen stehen in [Abschnitt 7 der Paketkarte](AP48_ONBOARDING.md#7-tatsächlich-ausgeführte-bestandsprüfung).
-
-**Freigegebene Detailkonsolidierung:** Die [Paketkarte AP48.ON](AP48_ONBOARDING.md) präzisiert die Buchungstypwahl ohne Kaufzwang und den Submit „Position & Buchung speichern“, Konto-Kompatibilität beim Kategorie-Wechsel ohne starre Typzuordnung, „+ Neues Konto bei [Anbieter]“, sofort sichtbare erforderliche Such-/Festgeldangaben ohne neue Pflichtdaten sowie die Vorbelegung Kontext → geeignete letzte Auswahl → einziges insgesamt vorhandenes geeignetes Konto. Ein echter Konflikt wird sichtbar geklärt, nicht durch stillen Kontowechsel gelöst. Matrix, Teilaufgaben und offene Akzeptanzfälle sind entsprechend konsolidiert. Die bisherigen 52 Node-Tests und fünf Chromium-Skripte bleiben historische Bestandsnachweise; diese reine Dokumentationsänderung führt keine neue Produktprüfung oder Implementierungsabnahme ein.
-
-**Abgrenzung zur folgenden Textpflege:** AP48.ON ersetzt ausschließlich die bisherige Regel für die beiden Konten-Buttons und erweitert die Erfassungseinstiege gemäß seiner Matrix ausdrücklich auch im gefüllten Zustand. Überlappende Button-Labels/-titel und Ziele werden einmal unter AP48.ON geführt. Übrige Leerzustandstexte, der entfallende Verlauf-CTA und die CSV-Gewichtung bleiben erhalten. Notwendige Kontextübergaben und Event-/Markup-Anpassungen sind für AP48.ON zulässig; die engeren Vorgaben für die reine Textpflege bleiben dort gültig. Kein Produktcode und keine bestehende Release-Abnahme werden mit dieser Planergänzung geändert.
-
-### AP48 · Einheitliche Leerzustände und Aktionsgewichtung
-
-**Planergänzung vom 1. Dezember 2026 · offen, noch nicht umgesetzt.** Die folgenden Änderungen sind als begrenzte UI-Pflege eingeplant. Dieser Eintrag beauftragt noch keine Änderung am Anwendungscode und verändert keine bestehende Produktabnahme.
-
-**Umfang.** Nur die unten genannten Leerzustände und ihre zugehörigen Buttons überarbeiten. In diesen Texten durchgängig „Position(en)“ verwenden. Keine globale Ersetzung von „Anlage“ in Anwendung, Dokumentation oder historischen Nachweisen. Die Ansichten mit vorhandenen Daten sowie die Bedingungen für die Anzeige der Leerzustände bleiben für diese reine Textpflege unverändert. Die gesondert geplante Erweiterung der Erfassungseinstiege und die ersetzte Konten-Button-Regel sind ausschließlich [AP48.ON](AP48_ONBOARDING.md) zugeordnet.
-
-| Ansicht / Element | Bisher | Geplanter Wortlaut oder Aktion |
-|---|---|---|
-| Übersicht · Button | + Erste Anlage | + Erste Position |
-| Übersicht · Willkommen bei FolioLab | Erfasse deine erste Anlage oder importiere vorhandene Daten. | Erfasse deine erste Position oder importiere vorhandene Daten. |
-| Übersicht · Vermögensverlauf | Sobald deine erste Anlage erfasst ist oder Daten importiert sind, entsteht hier automatisch dein Vermögensverlauf. | Sobald deine erste Position erfasst ist oder Daten importiert sind, entsteht hier automatisch dein Vermögensverlauf. |
-| Übersicht · Meine Konten und Depots | Deine Konten und Depots erscheinen hier, sobald du eine Anlage erfasst oder Daten importierst. | Deine Konten und Depots erscheinen hier, sobald du eine Position erfasst oder Daten importierst. |
-| Übersicht · Meine Konten und Depots · Punkt 2 Titel | Anlagen und Bestände | Positionen und Bestände |
-| Übersicht · Meine Konten und Depots · Punkt 3 Text | Werte und Entwicklung deiner Anlagen im Überblick. | Werte und Entwicklung deiner Positionen im Überblick. |
-| Verlauf · Leerzustand-Button | CSV importieren | Entfernen; im Leerzustand der Auswertungsansicht keinen eigenen CTA als Ersatz ergänzen. |
-| Verlauf · Subheader | Entsteht automatisch aus deinen Anlagen und Buchungen | Entsteht automatisch aus deinen Positionen und Buchungen |
-| Verlauf · Mit dem Verlauf starten | Dein Vermögensverlauf entsteht automatisch aus Anlagen, Buchungen und importierten CSV-Historien. | Dein Vermögensverlauf entsteht automatisch aus deinen Positionen und Buchungen. |
-| Positionen · Button | + Anlage | + Position |
-| Positionen · Subheader | Bereit für Anlage, Wallet oder Guthaben | Bereit für deine ersten Positionen |
-| Positionen · Mit Positionen starten | Erfasse deine erste Anlage, um dein Vermögen im Überblick zu sehen. | Erfasse deine erste Position, um dein Vermögen im Überblick zu sehen. |
-| Buchungen · CSV importieren | Bisherige sekundäre Gewichtung | Text und Aktion erhalten; vorhandene Primär-Button-Variante verwenden. |
-| Buchungen · + Buchung | Bisherige primäre Gewichtung | Text und Aktion erhalten; vorhandene Sekundär-Button-Variante verwenden. |
-| Mehr → Konten · Mit Konten & Anbietern starten | Beim Erfassen einer Anlage oder beim Import erkannter CSV-Dateien kann FolioLab die passenden Anbieter und Konten automatisch anlegen. | Beim Erfassen einer Position oder beim Import erkannter CSV-Dateien kann FolioLab die passenden Anbieter und Konten automatisch anlegen. |
-| Mehr → Konten · Buttons | + Anbieter und + Konto | Ersetzt durch AP48.ON: Bei 0 Anbietern nur „+ Konto oder Depot einrichten“ mit gemeinsamem Dialog. Bei ≥1 Anbieter „+ Konto“ primär, „+ Anbieter“ sekundär. Umsetzung und Abnahme ausschließlich in AP48.ON. |
-
-Der Subheader „Bereit für deine ersten Positionen“ vermeidet die Vermischung von Vermögensarten und Aufbewahrungsform. „Positionen und Bestände“ bleibt zunächst der festgelegte Titel; nur wenn die Bestandsprüfung keinen zusätzlichen Bedeutungsgehalt von „Bestände“ zeigt, darf er auf „Positionen“ gekürzt werden.
-
-**Umsetzungsvorgaben für die spätere Implementierung.**
-
-- Bestehende Aktionen, Routen, IDs und Event-Anbindungen erhalten. Ausschließlich wegen des entfernten Verlauf-Buttons notwendige Anpassungen seiner Event-Anbindung sind zulässig; keine Registrierung auf einem fehlenden Element und keine Änderungen an gemeinsam genutzten Importaktionen.
-- Bestehende CSS-Klassendefinitionen beibehalten. Für die beiden Buchungsbuttons ist ausschließlich die Zuordnung vorhandener Primär-/Sekundärklassen zur gewünschten Gewichtung zulässig. Keine fest codierten dunklen/hellen Farben; vorhandene Theme-, Fokus- und Kontrastregeln verwenden.
-- Einen ausschließlich für den entfernten Verlauf-Button vorgesehenen leeren Container ebenfalls entfernen, ohne gemeinsam genutzte Layoutbereiche zu verändern.
-- Zugehörige zugängliche Beschriftungen und Tooltips gegebenenfalls an die sichtbaren Texte angleichen. Keine Änderung an Datenmodell, Import, Journal, FIFO, Bewertung oder Leerzustandslogik.
-- Vor der Implementierung die genannten Fundstellen auf aktuellem Main prüfen. Bereits gelieferte Änderungen übernehmen; Abweichungen vom hier aufgeführten bisherigen Wortlaut nicht durch pauschales Suchen/Ersetzen behandeln.
-
-**Abnahme bei Umsetzung.**
-
-- [ ] Alle festgelegten Texte und Button-Varianten in den fünf betroffenen Bereichen entsprechen der Tabelle; dort verbleibt keine überholte „Anlage(n)“-Beschriftung.
-- [ ] Verlauf hat im Leerzustand keinen eigenen Import-Button, keinen Ersatz-CTA und keinen dadurch leeren Aktionscontainer. Der Einstieg erzeugt keinen Fehler durch ein fehlendes Element.
-- [ ] Die verbleibenden Buttons öffnen dieselben bestehenden Aktionen wie zuvor; CSV-Import ist unter Buchungen weiterhin erreichbar. Ausgenommen sind die ausdrücklich AP48.ON zugeordneten Konto-/Erfassungsübergänge; für diese gilt dessen Einstiegsmatrix.
-- [ ] Leeres Portfolio und gefülltes Portfolio vergleichen: Die Änderungen greifen ausschließlich im festgelegten Leerzustandsumfang, ohne geänderte Daten oder Anzeigevoraussetzungen.
-- [ ] Darstellung bei 320 CSS-px und Desktop sowie bei 200 % Zoom prüfen; Tastaturfokus, zugängliche Namen und vorhandene Theme-Kontraste bleiben erkennbar. Vorhandene einschlägige UI-/Regressionstests gezielt verwenden und nur erforderliche Erwartungen anpassen.
-
-### Erweiterungsphase · Portfolioanalyse und Visualisierung
-
-**Bestandsaudit vom 1. Dezember 2026.** Ausgangspunkt ist [main `6236bd55`, SW445](https://github.com/joke0071/foliolab-open/tree/6236bd556a1c9e47972300d63105fc9e1a22781c). Beide Referenzbilder und die SW445-Auswertung wurden mit Quellcode, tatsächlich verdrahteten Ansichten und Tests abgeglichen. Der Referenztracker zeigt eine gewichtssortierte Instrumentliste und eine zweiteilige Verlaufs-/Vergleichsansicht. Seine Berechnungsmethode ist aus den Bildern nicht ableitbar.
-
-[AP05/#497](https://github.com/joke0071/foliolab-open/pull/497) liefert FIFO und Replay, [AP06/#498](https://github.com/joke0071/foliolab-open/pull/498) Buchungsaktionen, [AP07/#500](https://github.com/joke0071/foliolab-open/pull/500) die journalbasierte Historie. #499 sowie #501–502 betreffen die Oberfläche, #503 die Paketabnahme. Beim Audit waren #504 (Dialoge, Q05 und korrekte X10-Origin) und #427 (isolierter Sync-Review) offen. Keiner liefert die unten ausgewählten Analysen. Historische Vorläufer sind der [Allokationsrenderer](https://github.com/joke0071/foliolab-open/tree/e47eada1) und die [belegbezogene Jahresansicht](https://github.com/joke0071/foliolab-open/tree/fca5cb49). Für die Nutzeroberfläche zählen die heutigen Aufrufe in `app.js`, die sichtbaren Bereiche in `index.html`, `section-views.js` und die responsiven Regeln in `styles.css`.
-
-#### Auditmatrix
-
-A = ausreichend, B = bedienbar mit Darstellungslücke, C = teilweise implementiert, D = eigenständige Lücke, E = verworfen, F = Datengrundlage reicht derzeit nicht. Aufwand und Nutzen sind relativ zum bestehenden Produkt. Dateinamen beziehen sich auf [src](../src) und [tests](../tests).
-
-| Funktion | Code und bestehende Tests | Aktuelle UI und Reife | Redundanzrisiko | Lücke und Maßnahme | Abhängigkeit | Aufwand / Nutzen |
-|---|---|---|---|---|---|---|
-| PA01 · Klassen, Konto- und Depotgewicht | `allocationBreakdown`, `accountAllocation`, `renderProviderAccounts`; allocation-ui, account-allocation und browser-account-allocation | Übersicht mit kompaktem Klassenbalken und Kontodetails, A | hoch | Vorhandene Gewichtung und Qualitätskennzeichen weiterverwenden. | Wert, Bewertungsmodus, Bezugsgröße | entfällt / gedeckt |
-| PA01 · Konzentration pro Instrument | `assets.js:assetKey`, `csvAssetIdentity`, `valueEUR`, `hasMissingPositionValue`, `renderPositionHead`; assets, shared-import, account-allocation | Positionen zählt Klassen und listet Einzelbestände; identisches Instrument in zwei Depots bleibt auf zwei Zeilen, D | gering | Sortierte gemeinsame Instrumentgewichte mit aufklappbarer Herkunft unter Positionen. | Belegte Identität und positiver Bruttowert inkl. Guthaben | mittel / hoch |
-| PA01 · weiterer Donut, Anbieterumschaltung, Sonstige | `renderAllocationDonut` liefert heute Balken/Legende; allocation-ui, browser-allocation | Klassen und Anbieter sind über die Übersicht erreichbar, E | hoch | Kleine Positionen lesbar lassen. Ein weiterer Chart belegt Platz für dieselbe Rangfolge. | Gleiche Werte wie Rangliste | mittel / gering |
-| PA02 · Risikoverlauf und Maximum | `periodGain` verkettet Teilperioden und ermittelt den aktuellen Rückgang. `historyPeriodSummary` hat zusätzlich einen Rohwertpfad; tab-summaries, historical-portfolio-value, performance-integration | Verlauf zeigt Wertspanne und Rendite. Eine datierte Peak-/Talsohle ist nicht ablesbar, C | gering | Bestehenden Index für Rückgang an belegten Tagen auswerten. Tiefpunkt, Erholung und offene Dauer an der bestehenden Zeitraumwahl. | Vollständige Projektion, positive Startbasis, geprüfte Außenflüsse | klein–mittel / hoch |
-| PA03 · laufende Erträge, Abzüge und Belege | `bookedAnnualOverview`, `annualOverviewMarkup`, `filteredBookingNet`; annual-overview, booking-insights, browser-annual-overview | Buchungen → Erträge mit Jahres-/Kontofilter, Summen, Herkunft und Einzelposten, A | hoch | Filter und Belege beibehalten. Die Zuordnung zum historischen Konto folgt dem Posting. | Führendes Journal, gekennzeichnete Altbuchungen | entfällt / gedeckt |
-| PA03 · Entwicklung der belegten Erträge | Derselbe Report liefert datierte, deduplizierte Records; annual-overview | Einzelbeträge müssen heute manuell nach Monat gruppiert werden, B | gering | Dieselben gefilterten Records nach Jahr bzw. im gewählten Jahr nach Monat anzeigen. Gebühren und Steuern bleiben separat. | Datum, Typ, eindeutiger EUR-Betrag | klein / hoch |
-| PA03 · Staking, Brutto/Netto, Vorjahreskurven | `transactions.js:postingsFor`, Wallet-Ereignisse, bookedAnnualOverview; transactions, annual-overview | Reward ist ein eigener Typ, sein nichtmonetärer Buchwert kann null Euro lauten, F für allgemeinen EUR-Ertrag; zusätzliche Kurven E | hoch | Reward-Menge ist kein EUR-Zufluss. Fehlende Ereignisbewertung kennzeichnen. Keine Bruttobeträge aus unabhängigen Steuer-/Gebührenbuchungen rekonstruieren. Doppelte Jahresauswahl entfällt. | Datierter Marktwert/FX und Zuordnung der Abzüge | mittel / bedingt |
-| PA04 · Anfang, Außenflüsse, Ergebnis, Ende | `capitalReferenceSeries`, `periodGain`, `portfolioExternalFlows`; capital-flows, tab-summaries, ap07-journal-history | Verlauf kann Startvermögen plus Außenflüsse überlagern. Im Header stehen Endwert, Fluss und Periodenergebnis. Der Rechenweg über alle vier Größen ist nicht zusammenhängend lesbar, B | hoch bei weiterer Karte | Eine Rechenzeile im vorhandenen Renditedetail vervollständigt den Bezug zum Zeitraum. | Betragsgenaue vollständige Randwerte, belegte Geldflüsse | klein / mittel |
-| PA04 · IZF, TTWROR | `portfolioXirr`, `portfolioTwr`, `performanceIssues`; performance-integration, p0-performance-boundaries | Verlauf → Rendite mit Berechenbarkeitsgründen, A | hoch | Bestehenden Methodenausweis verwenden. Nettokäufe in Buchungen sind eine andere Größe. | Beidseitige Flussbewertung für exakte TTWROR | entfällt / gedeckt |
-| PA04 · Attribution realisiert/unrealisiert | `transactions.js:fifoProjection`, `annual-attribution.js`, historische Schlusskurse und datierter EUR-FX | Depot und Kalenderjahr mit zweiter, wert-/flussbasierter Rechnung | hoch | Getrennte Stichtagswerte, Veränderung unrealisiert, übertragene stille Reserven, separate Kosten und bezifferbare Abweichungen. | Fehlende Anschaffungs-, Preis-, FX- und Ertragsbelege begrenzen die jeweiligen Beträge. | AP43/E04.T |
-| PA05 · Benchmark automatisch oder lokale CSV | `historicalProviderCapability`, `retainedHistoryDraft`, `parseHistoricalPriceCSV`, `historicalPositionMarket`; historical-csv, historical-position-value, phase2-market-performance | Kurs-CSV unter der Position. Kein methodisch belegtes Referenz-Overlay, F für Standardabruf, C für lokale Datenstrecke | hoch mit AP46/E09.T/X12 | Bestehendes AP46 fortführen. Positions-CSV verlangt rohe Schlusskurse und lehnt reine Adjusted-Close-Reihen ab. Ein Vergleichsimport braucht getrennte Zweck-/Renditekennzeichnung. | Identität, Rechte, Kursart, Ausschüttung, EUR-FX, gemeinsame Handelstage | mittel–hoch / bedingt |
-
-**Daten- und UI-Vertrag.** Buchungen, FIFO und die datierten Komponenten des Replay bleiben führend. Die Analysen verwenden lesende Ableitungen im Arbeitsspeicher. Unterschiedliche Nenner sind sichtbar: positive Anlagen, Nettovermögen nach Schulden, Nettokaufvolumen und Netto-Außenflüsse. Teilvermögen und Modellreihen bleiben als solche erkennbar. Die fünf Haupttabs und ihre Header behalten ihre Aufgaben. Native Details mit ausgeschriebenen Beträgen ermöglichen Tastatur-, Touch- und Screenreader-Bedienung auch bei schmaler Anzeige. Ertragsentwicklung und Ergebnisüberleitung brauchen keine zusätzliche Navigation.
-
-**Gegenproben am integrierten SW447-Kern (`240d12ca`).** Das gemeinsame Assetregister kann eine ISIN unabhängig von Handelswährung und Ticker identifizieren. Der Ersatzschlüssel `security:unverified` ist bei zwei gleichnamigen Positionen mit gleichem Ticker und gleicher Währung identisch. Für die Konzentration dürfen solche Ersatzschlüssel sowie `crypto:manual` und namensbasierte sonstige Assets keine Zusammenfassung auslösen. `gainSummary` ist in `app.js` importiert, summiert aber die bekannten aktuellen Positionsbeträge mit Abdeckungszählern. Damit fehlt die periodenbezogene Überleitung. Der Jahresreport und diese Bestandssummen waren im Kauf-/Teilverkaufsfixture nach Backup/Restore identisch. Ein typisierter Reward mit Menge 1 und eingegebenem Stückpreis 25 erzeugte ein nichtmonetäres Posting mit Buchwert 0. Die Ertragssummen blieben unverändert. 10.000 verschiedene Zinsbelege zu je 10 EUR ergaben 100.000 EUR.
-
-Der vorhandene Index liefert bei 100 → 120 → 90 korrekt −25 %. Nach dem Wiederanstieg auf 120 bleibt im binären Gleitkomma ein Rest von −2,22·10⁻¹⁶. Ein exakter Vergleich mit null würde die Erholung übersehen. Der Regressionstest für die neue Episodenanzeige muss dieses Rundungsartefakt tolerieren und einen echten kleinen Verlust weiterhin erkennen.
-
-**Benchmarkentscheidung.** Für MSCI ACWI/World, FTSE All-World, S&P 500 und STOXX Europe 600 ist im geprüften Produkt kein freigegebener schlüsselloser Total-Return-Vertrag hinterlegt. Ein ETF ist ein bestimmtes Produkt mit Kosten und Ausschüttungspolitik, kein identischer Index. Bitcoin hat einen anderen Handelskalender. Die Providerprüfung verlangt bestätigtes Listing, Währung, verfügbare Historie, Transport, Berechtigung und Quote. Individuelle Tarife/API-Kosten sind nicht verifiziert. Es gibt keine belastbare Zusage eines kostenfreien Standardabrufs. Für einen mitgebrachten Benchmark wären Start 100 am ersten gemeinsamen belegten Tag, gleiche EUR-/Ertragsbasis, datiertes FX und ausgewiesene Lücken abzunehmen. Ein lokaler Kursimport ist grundsätzlich möglich, seine vorhandene Depotwert-Semantik muss erhalten bleiben.
-
-#### Konsolidierter Arbeitsplan
-
-Alle Zeilen gehören zur Erweiterungsphase. Die vier Kriterien aus Abschnitt 3 werden zuerst bearbeitet und separat gezählt. AP05 und AP07 sind Vorleistungen. Die bestehenden Pakete AP43, AP46 und AP48 bleiben die zuständigen Backlogeinträge.
-
-| Priorität / Zuordnung | Ziel, Wiederverwendung und Änderung | Abnahme und gezielte Gegenproben | Status |
-|---|---|---|---|
-| 1 · AP48 / PA01 | „Welche Anlage dominiert über alle Konten?“ Positive Werte nach nachgewiesener Identität zusammenfassen. Einzelposten ohne sicheren Schlüssel behalten ihre Herkunft. Beträge und sortierte Indikatoren im Positionskontext. | 30 + 20 derselben bestätigten Anlage und 50 Guthaben ergeben 50 %. Gleiche Namen/Ticker allein ergeben getrennte Zeilen. Unbewertete Anlage unterdrückt unvollständige Gewichte. Schulden, Archiv, Kleinstwert und ausgeschlossene Doppelabbildung separat prüfen. | In SW448 umgesetzt · [PR #505](https://github.com/joke0071/foliolab-open/pull/505) |
-| 2 · AP48 / PA02 und PA04 | „Wann lag mein Portfolio wie weit unter seinem Hoch, und wie erklärt sich die Wertänderung?“ Gemeinsame Zeitraumwahl, Datums-/Prozentformat und bestehende Cashflow-/Renditelogik nutzen. | Bei 100 → 120 → 90 → 120: Maximum −25 %, anschließend erholt. Ohne Erholung Dauer bis letzten Bewertungstag. Reine Ein-/Auszahlung erzeugt 0 % Rückgang. Modified Dietz bei approximierten Flussgrenzen ausweisen. Bei Lücken keine durchgehende Dauer; kein Renditedrawdown auf Roh-, Modell- oder Teilvermögen. Start 100 + Außenflüsse 50 + Ergebnis 20 = Ende 170. Reinvestition und Transfer verändern Außenflüsse nicht. | In SW448 umgesetzt · [PR #505](https://github.com/joke0071/foliolab-open/pull/505) |
-| 3 · AP43 / PA03 | „In welchen Monaten/Jahren fielen laufende Erträge an?“ Bestehenden Jahresreport und Filter um eine kompakte Periodenansicht erweitern. | Dividende 10 + Zins 2 ergibt 12 an belegten Erträgen. Kauf, Verkauf, Transfer, Einzahlung, Gebühren und Steuern erhöhen diesen Betrag nicht. Mehrfach referenziertes Posting einmal zählen. In-kind-Reward und Fremdwährungsbetrag ohne datierten EUR-Beleg bleiben offen. Filter, Jahreswechsel und leere Auswahl prüfen. | In SW448 umgesetzt · [PR #505](https://github.com/joke0071/foliolab-open/pull/505) |
-| 4 · AP43 / E04.T / PA04 | „Wie erklären FIFO, Kursveränderung, Erträge und Abzüge das Jahresergebnis meines Depots?“ | 100 € Anfangsbasis + 140 € Zugang − 100 € FIFO-Verbrauch = 140 € Restbasis. 150 € Verkaufserlös ergeben 50 € realisiert. Unrealisierte 20 € an beiden Stichtagen ergeben 0 € Jahresbeitrag. Wert- und Geldflussrechnung ergibt 50 € und 0 € Differenz. | Technische Portfolioauswertung in SW449 · [Fachtests](../tests/annual-attribution.test.mjs) · [Browserprüfung](../tests/browser-annual-overview.mjs) · X04 offen |
-| Nächstes UI-Paket · AP48.ON | Positions- und Konto-Onboarding: typspezifisches Formular, kompakte Verwahrortauswahl, gemeinsame Kontoanlage, Katalog unter Quellen und konsistente Einstiege. [Acht Teilaufgaben und vollständige Matrix](AP48_ONBOARDING.md). | Bestehende Journal-/FIFO-/UNKNOWN-Verträge, atomarer Abschluss und Kontext erhalten; neue UI-/Fehler-/Offlinefälle nach Paketkarte. Bestandsprüfung 52 Node-Tests und fünf Chromium-Skripte grün, keine Implementierungsabnahme. | Geplant – Implementierung ausstehend |
-| Vorziehbare Textpflege · AP48 / Leerzustände | Verbleibende Texte mit „Position(en)“, bereinigter Verlauf-Leerzustand und CSV als primäre Buchungsaktion; genaue Texte oben. Überlappende Einstiegstitel/-labels und die neue Konten-Button-Regel einmalig unter AP48.ON führen. | Wortlaute, vorhandene Aktionen, 320 px/Desktop, Tastatur, Zoom prüfen. Gefüllte Ansichten außerhalb der ausdrücklich geplanten AP48.ON-Einstiege unverändert. | Offen · nur Planung, noch keine Implementierung |
-| Später · AP46/E09.T/X12 | Lokaler Benchmark mit definierter Renditebasis. | Price/Total Return und IZF/TWR unterscheiden. Rechte, Feiertage und gemeinsames Beobachtungsfenster qualifizieren. | Bedingt, eigener Nachweis |
-
-**Prüfstrecke.** Am Auditstand 84/84 gezielte Node-Tests aus 13 bestehenden Dateien bestanden. Das ist die Bestandsprüfung. Für die spätere Produktabnahme kommen pro neuer Ableitung Gegenbeispiele und ein Vergleich der bisherigen Kennzahlen am selben Fixture hinzu. Zusätzlich den normalen Einstieg mit leerem Portfolio, reinem Guthaben, gemischten ETF-/Aktien-/Kryptobeständen, fehlender Buchungshistorie, vielen Positionen/Buchungen, Wiederherstellung und Offline-Neustart durchspielen. 320 px und Desktop, Tastatur, 200 % Zoom und zugängliche Werttexte am gemeinsamen Stand abnehmen. Danach Pflicht-CI, SW-/Paketkonsistenz, Pages-Deployment und Reichweite des autorisierten Live-Nachweises gesondert ausweisen.
-
-**Umsetzung SW448.** Ein aufklappbarer Bereich in Positionen zeigt Gewichte am positiven Gesamtbestand, auch für archivierte Anlagen. ISIN mit gültiger Prüfziffer, eindeutige Kryptoidentität und Fiatwährung sind gruppierbar. Fehlende EUR-Bewertungen lassen das betroffene Instrument und die Prozentwerte offen. Die Detailzeilen nennen Anbieter, Konto und Position. In Verlauf → Rendite ergänzen die belegte Periodenüberleitung und ein aufklappbarer Risikoverlauf die bestehenden Kennzahlen. Gipfel, Tal und erste beobachtete Erholung beziehen sich auf die gewählten Bewertungstage. Bei unterbrochener Reihe entfällt die Dauer. Buchungen → Erträge zeigt Jahreswerte, bei gewähltem Jahr Monatswerte. Der ausdrücklich typisierte Staking-Reward ohne EUR-Ertragsbeleg erscheint als offene Einzelposition. Dadurch wird auch der gefilterte Netto-Ertrag bei betroffenen Buchungen als offen ausgewiesen. Diese fachliche Korrektur ist im [Regressionstest](../tests/portfolio-analysis.test.mjs) belegt. Der bekannte Saldo bleibt als unvollständig gekennzeichnet.
-
-**AP43/E04.T · Technischer Umfang SW449.** Die Buchungsansicht zeigt die Periodenrechnung lesend aus demselben Journal und derselben FIFO-Projektion. Der Depotumfang enthält eigene Positionen und ausschließlich diesem Depot über Handelsbuchungen zugeordnetes Verrechnungsguthaben desselben Anbieters. Gemeinsam verwendetes Guthaben bleibt außerhalb. Depotübergreifende Wertpapiertransfers brauchen einen datierten EUR-Marktwert. Die Auswertung weist übertragene unrealisierte Gewinne und Verluste dem jeweiligen Besitzzeitraum zu. Kaufgebühren und beim Verkauf einbehaltene Abzüge gehen einmal ein. Separate Steuerbuchungen und Dividenden bleiben als Einzelbelege lesbar. Fehlende Stichtagskurse, historischer EUR-FX, nicht belegte Anschaffungen und ungeklärte Buchungen halten die betroffenen Beträge offen. X04 und Aussagen zur österreichischen Steuerbasis benötigen den unabhängigen Nachweis.
-
-
-**Lokale Abnahme.** 1.640 Node-Tests am Erweiterungsstand, einschließlich sieben neuer Regressionsfälle. Der [Browsertest](../tests/browser-portfolio-analysis.mjs) verwendet ein aus einem Backup wiederhergestelltes Portfolio, prüft die regulären Einstiege, Tastatur, 320 und 1440 CSS-Pixel sowie Offline-Neustart mit 200 % CSS-Zoom. Die Sichtprüfung zeigte zwei Darstellungsfehler. Die Instrumentzeilen verwenden jetzt auch im Positionentab das zweispaltige Raster. Im Drawdown-Diagramm verwenden Kurve und Tastaturmarker auf Mobilgeräten und Desktop dieselbe Zeichenfläche. Beide Geometriebedingungen sind im Browsertest abgesichert. Die schmale Aktionsleiste und die Achsenaufteilung bei Vergrößerung wurden ebenfalls geprüft. Die neuen Ansichten wurden lokal in Chromium, Firefox und WebKit geprüft. Beim zusätzlichen WebKit-Lauf blieb der emulierte Offline-Aufruf hängen. Nach tatsächlichem Stoppen des lokalen Webservers wurden alle drei Ansichten aus dem Cache erneut geöffnet und bedient. Der Chromium-Pflichtfall und die bestehenden Paketprüfungen bleiben erhalten. PR- und Main-Releasebelege stehen bei [#505](https://github.com/joke0071/foliolab-open/pull/505).
-
 **X10 für die geschützte Instanz.** Der vorhandene Main-Job prüft zusätzlich die Access-Anmeldung am Pfad `/x10`. Für den authentifizierten Teil die [Prüfseite](https://foliolab.pages.dev/x10) als erste Seite in einem frischen privaten Fenster öffnen und normal anmelden. Die Seite registriert keinen Service Worker. Nur bei unkontrolliertem Fenster liest sie die beiden festen Pfade `/` und `/sw.js` direkt mit deaktiviertem HTTP-Cache. „Nachweis kopieren“ liefert die beiden HTTP-Status, SHA-256, CSP, X-Frame-Options, Cacheversion, Origin und UTC-Zeit. Den kopierten Beleg mit den Bytes von `index.html` und `sw.js` im selben grünen Main-Release vergleichen. Die Prüfseite liest weder Geräteportfolio noch Cookies aus und sendet den Beleg an keinen Dienst. Eine erfolgreiche Paketprüfung, die anonyme Anmeldung oder ein Beleg eines anderen Stands reichen jeweils nur für ihren eigenen Prüfumfang.
+
+## 4. Priorisierte Erweiterungen und erste Ausbauetappe
+
+**Etappe 1 · 0/7 produktiv abgenommen.** Freigegeben sind genau die Karten **1, 2, 3, 4, 5, 7 und 8**. #507 und #508 sind jeweils im PR implementiert und technisch geprüft. Für die weiteren fünf Liefergegenstände bestehen Vorleistungen. Die übrigen **24 Karten** bilden den bewerteten Folgeumfang. Der Zähler steigt je Liefergegenstand einmal nach technischer Prüfung, Main-Integration, zugeordnetem Release und fachlicher Produktabnahme. SHA, SW, Prüfläufe, Beleg und Reichweite werden in der betreffenden Tabellenzeile nachgetragen.
+
+**Bewertung.** Die sechs Einzelwerte stehen in der Reihenfolge Alltag (30 %), Korrektheit/Datenqualität (25 %), Nutzen für Folgepakete (15 %), Zuverlässigkeit/Datensicherheit (15 %), Aufwandsgunst (10 %) und Bedienung (5 %). Skala 0–5, Gesamtscore als gewichtete Summe. Hohe Aufwandsgunst steht für geringen Aufwand oder ein günstiges Aufwand-Nutzen-Verhältnis. S, M, L und XL bezeichnen den relativen Restaufwand. Die Priorität berücksichtigt außerdem Releasefolge, fachliche Voraussetzungen und externe Nachweise. Ein bestätigter kritischer Fehler im unterstützten Ablauf erhält P0 mit Soll/Ist, Fundstelle und Auswirkung.
+
+**Leseschlüssel.** „Alt“ bezeichnet den Main-Plan vom 1. Dezember: N = nächstes UI-Paket, O = optional, B = bedingt/später, I = bedingte Produktidee, – = neue konkrete Releaseaufgabe. Nr. 1–31 sind die Kartennummern aus der Freigabe. Gemeinsame AP- oder X-IDs verweisen auf denselben Vertrag. Die einzelnen Liefergegenstände unterscheiden sich durch ihren ausgewiesenen Umfang.
+
+| Nr. | Paket und Liefergegenstand | Alt → neu | Einzelwerte | Score | Aufwand | Abhängigkeit | Status | Beleggrenze / noch erforderlich |
+|---:|---|---|---|---:|---|---|---|---|
+| 1 | **#507 / AP48.ON.8** · Onboarding abschließen | N → P0 | 5/4/4/4/4/4 | 4,30 | M | AP05–07, Dialog #504 | Etappe 1 · PR-CI grün | Aktueller Integrationsbaum, Main-Release und SW451-Produktabnahme |
+| 2 | **#508 / AP45/E08.T** · WebAPK auf Android abnehmen | – → P0 | 5/5/4/2/2/4 | 4,05 | S | #507 auf Main | Etappe 1 · PR-CI grün | SW452, frisches X10 und physischer X08-Launcherbeleg |
+| 3 | **AP46/V01** · Listing und Bewertungsbeleg | O → P1 | 5/5/5/4/3/4 | 4,60 | M | Lokaler Katalog, AP05/AP07 | Etappe 1 · offen | Identität, datierter FX, Herkunft und FX-Konflikttest |
+| 4 | **AP46/V02** · Fehlende Intervalle nachladen | O → P1 | 5/5/5/2/4/5 | 4,45 | M–L | V01 samt grünem FX-Schutztest | Etappe 1 · offen | Nur Fehlintervalle, sichere Wiederaufnahme ohne Überschreiben |
+| 5 | **AP46/E09.T / PA05 lokal** · Lokaler Benchmark im Verlauf | B → P2 | 4/5/4/3/3/4 | 4,00 | M | V01-Regeln, AP05/AP07 | Etappe 1 · offen | Vergleichbarer lokaler Ausschnitt mit unabhängiger TWR-Probe |
+| 6 | **AP46/E09.T · X12** · Automatische VWCE-Referenz | B → P2 | 3/4/2/2/1/4 | 2,80 | M | Lokaler Vergleich, V01/V02 | Folge · extern bedingt | X12 für lizenzierte adjustierte Vollserie ab Ersthandel |
+| 7 | **AP48/Q04.Z** · Zielgewichte und Abweichung | I → P3 | 5/4/4/3/3/4 | 4,05 | M | PA01, bestehende EUR-Bewertung | Etappe 1 · offen | Stabile Ziele, richtiger Nenner, ungeklärte Werte sichtbar |
+| 8 | **AP48/Q04.S** · Monatsbetrag verteilen | I → P3 | 5/4/3/3/3/4 | 3,90 | M | Q04.Z, Dezimalarithmetik | Etappe 1 · offen | Einzahlungsbudget, Cent-Rundung, unverändertes Journal |
+| 9 | **AP43/E02.TR** · Trade Republic Österreich | O → P4 | 4/5/4/3/2/4 | 3,90 | M | AP02–05, gemeinsamer Import | Folge · generisch vorhanden | X02 für regionales Originalpaar und tatsächliches Settlement |
+| 10 | **AP43/I05** · flatex-AT-Varianten | O → P4 | 4/5/4/4/2/4 | 4,05 | M | Vorhandener flatex-Pfad | Folge · Teilfälle abgenommen | X05 nur für zusätzliche Version bzw. Rolle |
+| 11 | **AP43/I03 · I04** · Dauerhafte CSV-Zuordnung | O → P4 | 4/4/4/3/3/4 | 3,75 | M | Generischer Mapper, AP02/03 | Folge · Mappingkern vorhanden | Persistente Vorlage und deklaratives Schema im regulären Import |
+| 12 | **AP43/E01.T** · Kraken-Order und FX | O → P4 | 3/5/4/3/2/3 | 3,55 | M | Kraken-Ledger und gemeinsamer Import | Folge · teilweise umgesetzt | X01 für zusammengehörige Fills, Ledger und Gebühren |
+| 13 | **AP43/E02.BP** · Bitpanda-Stichtag und BCI25 | O → P4 | 3/5/3/3/2/3 | 3,40 | M | Bitpanda-Import und Kontobeleg | Folge · teilweise umgesetzt | X03 für Cash und Indexkomponenten desselben Stichtags |
+| 14 | **AP43/E04.T · X04** · AT-Jahresreport qualifizieren | O → P4 | 4/5/4/4/1/3 | 3,90 | M | SW449, AP05, AT05 | Folge · technisch integriert | X04 für Jahresreport, Einzelereignisse und unabhängige Bestätigung |
+| 15 | **AP43/I06** · Gemischte Kapitalmaßnahmen | O → P4 | 3/5/4/4/1/3 | 3,60 | L | AP04/05, SW346 | Folge · Stückrest abgenommen | Mischfall mit unabhängiger Mengen-/Cash-/FIFO-Probe |
+| 16 | **AP43/I07** · Weitere Ereignisklassen | O → P4 | 2/5/3/3/1/3 | 3,00 | M je Klasse | AP04/05 und Quelladapter | Folge · einzelne Rollen belegt | Genau ein neuer Ereignistyp je qualifiziertem Fall |
+| 17 | **AP43/I01 · I02** · Weitere Broker und Dialekte | O → P4 | 3/5/3/2/2/3 | 3,25 | M je Dialekt | AP02–05, Profilkatalog | Folge · dialektabhängig | X05 je Anbieter, Version, Rolle und Endsaldo |
+| 18 | **AP42/U01 · U02** · Älteren Import selektiv zurücknehmen | O → P5 | 4/5/4/4/1/2 | 3,85 | L | AP03–07, lokale Undo-Berechtigung | Folge · jüngstes Undo abgenommen | A nach unabhängigem B und Sperre bei Abhängigkeit |
+| 19 | **AP42/U03 · U04 · U05** · Verknüpfte Objekte verwalten | O → P5 | 3/4/4/4/1/3 | 3,35 | L | U01/U02, Gegenpostings und Replay | Folge · begrenzte Direktaktionen vorhanden | Umkehrbarer und gesperrter Verbund je Objekttyp |
+| 20 | **AP45/I10 · E06.T** · 50.000 und 100.000 Buchungen | O → P5 | 3/4/4/4/3/3 | 3,55 | M | 10k-Referenz, Speicher-/Importlimits | Folge · Lastmessung offen | 50k/100k Journal und Dateizeilen getrennt messen |
+| 21 | **AP45/E07.T · Q01 / AP47/Q02** · Recovery und reales Backup | O → P5 | 4/5/4/5/1/3 | 4,05 | M–L | CAS, PWA-Update, Vault und Drive-Backup | Folge · Kern-Recovery abgenommen | Realer Restore, Eviction und Drive-Lebenszyklus getrennt |
+| 22 | **AP45/E08.T · E06.T** · Native Plattform- und Datenschutzprüfung | O → P5 | 3/4/3/4/2/4 | 3,35 | M | X08/X09-Teilmessungen, TRUST01 | Folge · native Restfälle offen | Geräte-/OS-/Zeitbeleg; #508-Messung nur einmal verwenden |
+| 23 | **AP48/Q04.F** · Gespeicherte Filter | I → P5 | 3/2/2/3/4/5 | 2,80 | S | Bestehende Positions-/Buchungsfilter | Folge · bedingt | Konkreter wiederkehrender Filter, Persistenz und Restore |
+| 24 | **AP48/Q04.D** · Datensparsamer Diagnoseexport | I → P5 | 2/2/3/4/2/4 | 2,55 | S–M | Bestehende Diagnose und Datenschutzverträge | Folge · bedingt | Supportfall, Positivliste und rein lokaler Export |
+| 25 | **AP44/E03.T · W01** · Staking und Auszahlung | O → P6 | 2/5/3/3/1/2 | 2,95 | L | Wallet-Historie, P-Chain/Sonic-Belege | Folge · Teilrollen belegt | X06 bzw. lückenloser Vorwärtslauf bis zum Slot |
+| 26 | **AP44/E05.T · W02** · Wallet-Fortsetzung und Überschneidung | O → P6 | 2/5/3/3/2/3 | 3,10 | M | ETH-Cursor und vorhandene Bridges | Folge · allgemeiner Cursor belegt | Zusätzlichen kombinierten Einstieg gegen Vollabruf prüfen |
+| 27 | **AP43/I08** · Lesende Börsen-API | O → P6 | 2/3/3/2/1/2 | 2,30 | L je Quelle | Adapter und Importvorschau | Folge · bedingt | X05 für autorisierten Lesezugang und reale Abdeckung |
+| 28 | **AP43/I09 · FLH06** · PDF-Belege auf Machbarkeit prüfen | O → P6 | 2/3/2/2/2/3 | 2,30 | S–M Studie | Lokale Belegvorschau und CSV-Abgleich | Folge · Machbarkeitsprüfung | Mehrseitiges Muster, Grenzen und CSV-Dublette |
+| 29 | **AP46/E10.C** · Originalindex CoinMarketCap | O → P6 | 1/2/1/2/2/3 | 1,60 | M | Marktindikatoren und CMC-Fixture | Folge · Adapter isoliert | X13 für autorisierte Anzeige und Cache |
+| 30 | **AP46/E10.S** · Originalindex CNN | O → P6 | 1/2/1/2/1/3 | 1,50 | M | Marktindikatoren und Quellen-Fixture | Folge · Originalfeed offen | X14 für offiziellen Datenweg und Nutzungsrechte |
+| 31 | **AP47/E11.T · FLH04** · Verschlüsselter Mehrgeräte-Sync | O → P6 | 2/4/3/5/1/2 | 3,00 | XL | Drive-Backup, Vault, CAS und #427 | Folge · isoliertes Modell | X15 Kryptoreview, X16 OAuth, Geräte und unabhängiger Readback |
+
+### Entwicklungsfolge und verbindliche Abnahmegrenzen
+
+1. **Zwei getrennte Auslieferungen in der Reihenfolge #507 → #508.** Zuerst #507 auf den dann aktuellen Main rebasen, integrieren und AP48.ON.8 mit SW451 produktiv abnehmen. Danach #508 von seinem geprüften Ausgangskopf `234ed6bc` auf Main **einschließlich #507** rebasen. Beide PRs ändern `index.html` und haben am geprüften Ausgangsstand byteidentische `sw.js`. Beim zweiten Release die Manifest-Anbindung mit der integrierten Oberfläche zusammenführen und die Worker-Revision zwingend von **SW451 auf SW452** erhöhen. Update einer bestehenden Installation und frische WebAPK-Installation getrennt prüfen.
+2. **X10 und X08.** Jedem Produktstand seinen eigenen Beleg zuordnen. Nach #508 für SW452 den frischen authentifizierten X10-Abruf gemäß Abschnitt 3 protokollieren. Er wird nach erfolgreichem Byte- und Headervergleich der aktuelle Auslieferungsbeleg. Beide SW448-Messungen und der Beleg zu #507 bleiben erhalten. Auf realem Android Betriebssystem, Chrome-Version, Gerät, Datum, Start vom Launcher und tatsächlichen Anzeigemodus dokumentieren. Bei derselben Sitzung Offline-Wiederkehr und Basislatenz bis zur sicheren Bedienung samt Messbedingungen für E06.T/E08.T miterfassen. Die Basisbeobachtung qualifiziert nur diesen Gerätepfad. Karte 20 enthält die Lastmessung, Karte 22 die übrigen nativen Fälle.
+3. **V01 → V02.** V01 verwendet strikt den lokalen Katalog und vorhandene Bewertungs-/FX-Belege. Neue Kursprovider und verpflichtende API-Schlüssel liegen außerhalb des Pakets. Bei Mehrdeutigkeit bleibt die Auswahl offen. Vor V02 ist folgender Regressionstest verbindlich: gleicher Provider, gleiche Position und gleicher Bewertungstag, gespeicherter FX 0,90, eingehender FX 0,80, `replace=false`. Auf `b17801bb` akzeptierte [retainedHistoryDraft](../src/history-evidence-cache.js) den geänderten Wert. Der vorhandene [Dialog](../src/booking-history-ui.js) überspringt bereits belegte FX-Tage. Ein weiterer Test hält die Rate konstant und ändert nur das Referenzdatum. In beiden Konfliktfällen muss der Speicherpfad den Konflikt melden, den ursprünglichen FX-Beleg einschließlich Referenzdatum erhalten und die persistente Revision unverändert lassen. Eine identische Wiederholung bleibt ohne Write. Diese Fälle als Unit- und IDB-Integrationsprüfung in V01 abnehmen und bei V02 über Wiederaufnahme/Reload wiederholen. **Erst nach grünem Nachweis darf die V02-Automatisierung beginnen.**
+4. **Lokaler Vergleich und Allokation.** E09.T/PA05 lokal kann mit den Identitäts-/FX-Regeln aus V01 und einem belegten gemeinsamen Zeitfenster starten. Das vollständige Archiv X12 und ein fertiggestelltes V02 sind dafür entbehrlich. PA01 liefert die Ist-Gewichte für Q04.Z → Q04.S. Eine fehlende Benchmarklizenz sperrt die Sparplanverteilung nicht.
+5. **Folgeumfang.** Bei den Importen zuerst TR AT mit X02 oder eine nachweisbare flatex-Lücke. Liegt kein passendes Original vor, sind die generischen Vorlagen unabhängig umsetzbar. Gemeinsame Import-/Replay-Komponenten pro Fall bündeln. U01/U02 gehen den objektübergreifenden Direktaktionen voraus. Geräte- und Reportbelege können parallel eintreffen. Der isolierte Sync folgt erst bei tatsächlichem Bedarf und den Nachweisen X15/X16.
+
+### Schritt 1 · #507 auf Main integrieren und AP48.ON.8 abnehmen
+
+**Auftrag und Ergebnis.** Führe die bestehende [PR #507](https://github.com/joke0071/foliolab-open/pull/507) vom ersten noch offenen Nachweis bis zum integrierten und produktiv abgenommenen Onboarding in SW451. Maßgeblich sind [AP48.ON](AP48_ONBOARDING.md), die dortige Einstiegsmatrix und der [Implementierungsnachweis am geprüften PR-Kopf](https://github.com/joke0071/foliolab-open/blob/2c3ad900169f819b52ba7d13e3751b18983aff8b/docs/AP48_ONBOARDING.md). Der Auftrag umfasst ON.8 und unmittelbar nötige Korrekturen an diesem Liefergegenstand. #508, SW452, die native WebAPK-Abnahme und V01 gehören zu ihren eigenen Karten.
+
+1. **Stand abgleichen und rebasen.** Remote-Main, PR-Kopf, Zielbranch und offene Prüfungen lesen. Ausgangspunkte sind Main `b17801bb` und #507 `2c3ad900`. Der Roadmap-Commit liegt bei Ausführung bereits auf Main. Den bestehenden PR-Zweig auf dessen aktuellen Kopf rebasen. Die Roadmap-Änderungen in #507 betreffen den früheren Abschnitt 4: Bei Konflikten die freigegebene 31er-Tabelle, den Etappenzähler und das Belegregister bewahren und belegte Onboarding-Ergebnisse in Karte 1 übernehmen. Aktualisierten Kopf, Basis und Integrationsbaum ausweisen. Bei einem bereits fortgeschrittenen PR am ersten offenen Kriterium ansetzen.
+2. **ON.8 am gemeinsamen Prüfstand abnehmen.** SW451 und vollständige Paketassets prüfen. Den bestehenden Syntax-/Node-, Fach-, Wallet- und Browserumfang einschließlich Chromium, Firefox, WebKit und Dialogregression ausführen bzw. die erfolgreichen Pflichtläufe genau dieses Stands zuordnen. Das ältere grüne Testmerge `b005edfb` bleibt ein Vorbeleg. Kritische Befunde im Umfang von #507 beheben und betroffene Prüfungen am finalen Baum wiederholen.
+3. **Fachliche Gegenproben.** Über reguläre Einstiege bei leerem, befülltem und gefiltertem Bestand prüfen: Erstkonto atomar anlegen, zweites Konto unter derselben Anbieter-ID, expliziten Kontokontext und Kategorie-Wechsel erhalten. „+ Buchung“ mit Kauf, Einlieferung oder Einzahlung erzeugt genau den gewählten Vorgang. Unbekannter Einstand bleibt UNKNOWN, unvereinbare Trefferwährung bleibt offen. Quota, veralteter Tab, Doppeltipp und Wiederholung erzeugen keine Teilobjekte oder Doppelbuchung. Katalog, Wallet-Ziel, Fokus, 320 px/200 % Zoom, Offline-Neustart und Backup/Restore einschließlich IDs, Mengen, Journal und FIFO nach der Paketkarte belegen.
+4. **Integrieren und ausliefern.** Nach erfolgreichem finalem PR-Gate ausschließlich #507 in Main integrieren. Tatsächliche Merge-SHA, Main-Lauf, gemeinsames Paketfreigabeergebnis beider Browsergruppen und Cloudflare-Deployment für SW451 dokumentieren. Belege der vorigen Revisionen behalten ihre ursprüngliche Zuordnung.
+5. **Produktivabschluss.** Auf der geschützten Origin den authentifizierten X10-Abruf gemäß Abschnitt 3 dem ausgelieferten SW451 zuordnen. HTML-/Worker-Bytes, Cache und Schutzheader prüfen. In einer isolierten Testsitzung am selben Release einen normalen Onboardingablauf mit synthetischem Bestand und anschließender Offline-Wiederöffnung belegen. Ergebnis in Karte 1 und bei X10 mit SHA, SW, Lauf, Zeit und Belegpfad vermerken. Fehlt autorisierter Zugang, die nachgewiesenen Stufen und den genauen offenen Betreiberbeleg ausweisen.
+
+**Fertigmeldung.** AP48.ON.8 ist abgeschlossen, wenn finaler PR-Nachweis, Main-Integration, grüner Release, authentifizierter Auslieferungsbeleg und fachliche Produktivprobe SW451 zugeordnet sind. Dann ausschließlich Karte 1 auf produktiv abgenommen und den Etappenzähler von **0/7 auf 1/7** setzen. Bis dahin den erreichten Zwischenstatus nennen. Der Abschlussbericht zu Schritt 1 endet mit dem nachgewiesenen Stand von #507.
+
+### Lieferumfang, Komponenten und Prüfungen je Karte
+
+Die Nummern verweisen auf die Gesamttabelle. U bezeichnet Unit-/Domänentests, I Integration, B Browserprüfung und R Regression. Bei Produktänderungen gelten die bestehenden Release-Gates. IndexedDB, führendes Journal, CAS, FIFO, gemeinsame Import-/Bewertungslogik, Offline-Nutzung und Recovery bleiben maßgeblich. Bedienelemente verwenden die vorhandenen Material-3-Komponenten. Für Anzeigen mit Finanzbezug bleiben unbekannte Werte und der Geltungsbereich sichtbar.
+
+<details>
+<summary>1 · #507 / AP48.ON.8 · Onboarding abschließen</summary>
+
+ON.1–.7 und zugeordnete Leerzustände liegen in #507. Rest ist ON.8 mit Freigabe am finalen Baum. Katalog, Konto, Position und genau die gewählte Buchung bleiben über die normalen Einstiege erreichbar.
+
+AP05/06/07, Dialog #504 und #507. asset-wizard, app, section-views, atomic-storage, index.html. Kein neuer Scanner, Suchanbieter oder Undo.
+
+Einlieferung mit unbekanntem Einstand behält UNKNOWN. Kauf erzeugt genau eine Buchung. Zweites Konto behält die Anbieter-ID. Quota, veralteter Tab oder Abbruch hinterlassen keine Teilobjekte. Abweichende Trefferwährung bleibt klärbar.
+
+U Entwurf/Typ und FX. I CAS, Restore, Offline-Katalog. B browser-ap48-onboarding, public-instruments, Wallet-Ziel und Leerzustände mit Fokus. R AP07, SW449-Jahresrechnung und Dialogbilder. Abschließen mit Main- und Produktbeleg. Gemeinsame Cacheprüfung mit #508 nur einmal.
+
+</details>
+
+<details>
+<summary>2 · #508 / AP45/E08.T · WebAPK auf Android abnehmen</summary>
+
+Bei gültiger Cloudflare-Sitzung installiert Chrome die App mit lesbarem Manifest und startet sie vom Launcher im beobachteten Anzeigemodus. Ein Gerätebeleg entscheidet über die Vollbildaussage.
+
+#508 und tatsächlicher Integrationsstand nach #507. index.html, manifest.webmanifest, sw.js, browser-fullscreen. Keine Änderung von Origin oder App-Identität, keine Datenlöschung als Testvorbedingung. Nach der Auslieferung von #507 auf den neuen Main rebasen. Die auszuliefernde Service-Worker-Revision ist zwingend SW452.
+
+Credential-Link, Start-URL, Scope, Icons und Anzeigepriorität aus dem Paket. Auf echtem Android frisches Testprofil und bestehende Installation getrennt prüfen. Online-/Offline-Start, Darstellung, Cachewechsel, vorhandener Bestand und Entwurf nachvollziehbar.
+
+U Manifest-/Assetvertrag. I geschützter Manifestabruf mit/ohne Sitzung. B Chromium/Firefox plus PWA-Update. R alter Tab und #507-Einstieg. X08 Gerät und autorisierter Zugang fehlen für die Endaussage. Paketbeleg separat nutzbar. Standalone-Fallback getrennt protokollieren.
+
+</details>
+
+<details>
+<summary>3 · AP46/V01 · Listing und Bewertungsbeleg</summary>
+
+Nutzer sehen im bestehenden Prüfbereich, ob ein belegtes Listing und datierte EUR-Bewertung vorliegen. Eindeutige kompatible Treffer vorschlagen bzw. übernehmen, Konflikte sichtbar machen. Quelle, Datum, Kursart und Aktualität am Wert anzeigen.
+
+AP05/AP07, Bezug zur Trefferprüfung aus #507. security-discovery, reference-listings, position-history, fx-state, quote-quality, position-quality-review. Keine Pflichtschlüssel und kein neuer Qualitätsbildschirm.
+
+Gleiche ISIN an zwei Plätzen oder widersprechende Währung erzwingt Auswahl. Zwei Stück zu 10 USD mit 0,90 EUR/USD ergeben 18 EUR. Fehlt der FX-Beleg, bleibt der Wert offen. Bewertungs-FX verändert keinen Ausführungskurs.
+
+U Listingkonflikt, Währung, Richtung/Datum des FX. I vom Suchtreffer über Bewertung bis Herkunft. B Prüfen und Position mobil/offline. R AP48-Treffer, manueller Kurs und historischer EUR-Betrag. Nur lokaler Katalog und vorhandene belegte Bewertungsdaten. Der unten festgelegte FX-Konflikttest gehört zur Abnahme von V01.
+
+</details>
+
+<details>
+<summary>4 · AP46/V02 · Fehlende Intervalle nachladen</summary>
+
+Nur fehlende Kurs- und FX-Beobachtungen eines bestätigten Listings laden. Abruf nach 429, Offline, Reload oder Abbruch begrenzt fortsetzen. Fortschritt und verbleibende Lücken am bestehenden Verlauf zeigen.
+
+V01 liefert Identität und Qualitätsregeln. position-history, history-evidence-cache, historische Bewertung, booking-history-ui, bestehende IDB-/CAS-Fassade. Keine Hintergrundpflicht, Interpolation oder automatische Überschreibung manuell bestätigter Belege. V02-Automatisierung erst nach bestandenem FX-Konflikttest aus V01.
+
+Bei drei erwarteten Handelstagen mit belegtem ersten und dritten Tag nur die mittlere Lücke anfordern, soweit der Anbieter Intervalle erlaubt. Zweiter Lauf schreibt nichts. Bei Seiten-/Fenster-API belegte Punkte deduplizieren. Anbieterwechsel oder veraltete Revision verwirft den unpassenden Schreibversuch.
+
+U Kalender, Rechte, Intervall und Rücksetzpunkt. I 429/Retry-After, Abbruch, Tabwechsel, Restart und Quota. B browser-etf-source-recovery und historischer Positionswert. R Alt-CSV, FIFO, Wallet-Jobs. Lokal mit begrenztem Adapter testbar, Rechte-/Quotenlücke bleibt je Provider sichtbar.
+
+</details>
+
+<details>
+<summary>5 · AP46/E09.T / PA05 lokal · Lokaler Benchmark im Verlauf</summary>
+
+Belegte Portfoliorendite und ausgewählte Referenz auf derselben EUR- und Ertragsbasis im Verlauf vergleichen. Eine geeignete lokale Serie genügt. VWCE als Vorauswahl bei passendem Listing. Alternative qualifizierte Reihe mit Name, Identität und Kursart wählbar.
+
+AP05/AP07, portfolioTwr, performanceIssues, tab-summaries, historical-csv und vorhandene Verlaufskomponenten. V01-Regeln für Identität/FX. V02 und Vollhistorie sind keine Startvoraussetzung. Benchmarkdaten von rohen Positionsschlusskursen trennen.
+
+Beide Reihen am ersten gemeinsamen belegten Tag auf 100 setzen. 100 → 110, Einzahlung 100 zum belegten Grenzwert, 210 → 231 ergibt +21 % TTWROR. Eine Referenz 100 → 121 ergibt 0 Prozentpunkte Abstand. Split und reinvestierte Ausschüttung genau einmal. Fehlende Tages-/Flussgrenze unterbricht oder verkürzt den Vergleich mit Erklärung.
+
+U unabhängiges TWR-Orakel, Kalender, FX, Ausschüttung, Split. I lokale CSV bis gemeinsamer Index, Datenlücke, Rohkursimport unverändert. B Zeitraum, Referenzwechsel, Tastatur/Offline. R IZF, Dietz, Drawdown, PA04. Kein Vergleichsspread bei bloßer Dietz-Näherung oder unpassender Price-Return-Reihe.
+
+</details>
+
+<details>
+<summary>6 · AP46/E09.T · X12 · Automatische VWCE-Referenz</summary>
+
+Zugelassene VWCE-Zeitreihe auswählen, aktualisieren und ihre tatsächliche Abdeckung nennen. Weitere Indizes/ETFs nur bei eigenem qualifiziertem Vertrag. VWCE ist ein thesaurierender ETF auf den FTSE All-World mit eigener Kosten- und Renditehistorie.
+
+Lokaler Vergleich und V01/V02. Adapter, historischer Cache, Verlaufsansicht. Xetra/EUR, ISIN IE00BK5BQT80. Fondsbasiswährung und Handelswährung getrennt halten. Kein implizites Recht aus einem Factsheet oder aus einem API-Key.
+
+Für den Vollumfang Serie ab belegtem Ersthandel samt Handelskalender, Adjustierung, Stichprobe gegen unabhängige Referenz sowie Anzeige-/Speicherrecht dokumentieren. Teildaten geben nur ihre konkreten Daten und Lücken frei.
+
+U Identität/Kursart/Zeitzone. I erlaubter Abruf, Speicherung, 429 und Rechteentzug. B Standardauswahl und Offline-/Fehlerzustand. R lokaler Vergleich und Positions-CSV. X12 blockiert ausschließlich den entsprechenden automatischen bzw. vollständigen Datenumfang. Lokale Teilserie verfügbar lassen.
+
+</details>
+
+<details>
+<summary>7 · AP48/Q04.Z · Zielgewichte und Abweichung</summary>
+
+Ziele lokal für Klassen oder bestätigte Instrumente speichern. Bestehende positive Allokationsbasis und instrumentAllocation verwenden. Abweichung als Ist minus Soll in Prozentpunkten und EUR pro gewähltem Geltungsbereich.
+
+PA01 auf Main und bestehende Bewertungsqualität. allocation-ui, assets, model/settings, complete-backup und Positionen. Nur Zielvorgaben sind neu. Keine zweite Positionsliste oder Renditeprognose. Klassen- und Instrumentplan getrennt wählen.
+
+Ist 600/400 EUR, Ziel 50/50 ergibt +10/−10 Prozentpunkte und +100/−100 EUR. Zielsumme 100 %, keine negativen Gewichte. Fehlender Wert im gewählten Umfang sperrt die Gesamtquoten. Ausgeschlossene Doppelabbildung und Schulden getrennt, archivierte echte Bestände nach bestehender Semantik.
+
+U Nenner, Null-, Alt- und unbekannte Werte, zweites Depot. I stabile IDs, Restore und CAS von Einstellungen. B Ziel pflegen, Fehler und Tastatur/Zoom. R angezeigte Ist-Gewichte und Journal unverändert. Kein externer Blocker. Bewusste Teilmenge mit eigenem Nenner beschriften.
+
+</details>
+
+<details>
+<summary>8 · AP48/Q04.S · Monatsbetrag verteilen</summary>
+
+Monatlichen Betrag auf untergewichtete Ziele verteilen und Vorher/Nachher einmalig simulieren. Einzahlungen und Daueraufträge legt der Nutzer selbst an. Bei Klassenplan nur bis zur Klasse rechnen, bei Instrumentplan bis zum Instrument.
+
+Q04.Z und dieselbe Allokationsberechnung. allocation-ui, Dezimalarithmetik, vorhandene Positionsansicht. Keine Handelsaufträge, automatischen Verkäufe, Renditeannahmen oder Schreibvorgänge im Journal.
+
+Beispiel 600/400 bei Ziel 50/50 und 200 EUR Einzahlung ergibt 0/200 und danach 600/600. Vorschlag: positive Fehlbeträge zum Zielwert nach Einzahlung proportional bedienen. Summe gleich Budget, Beträge ≥0, Centrest nach größtem Rest und stabiler ID. Uninvestierbarer Anteil ausdrücklich als Rest.
+
+U Gleichstand, Cent, Nullbudget, leerer Bestand, Übergewicht, fehlende Bewertung. I dieselben Ziele und EUR-Werte vor/nach Restore. B Betrag ändern und abbrechen, Verteilung ansagen. R Bestand, Revision beim Simulieren und FIFO identisch. Mehrperiodige Simulation separat erst bei konkretem Bedarf.
+
+</details>
+
+<details>
+<summary>9 · AP43/E02.TR · Trade Republic Österreich</summary>
+
+Regionalen Export und Abrechnung desselben Geschäfts im Dateidialog zuordnen. Trade und Cash-Settlement bilden gemeinsam eine Wirkung. Generische TR-Eingänge weiterhin explizit als generisch führen.
+
+AP02–05, csv-intake, import-identity, shared-import und Vorschau. Kein Zugang zum Brokerkonto. Ohne qualifizierte Signatur keine automatische native Erkennung.
+
+U regionale Signatur, Betrag, Gebühren und Valuta. I Kauf plus Settlement in beiden Reihenfolgen, Endbestand/Quelle identisch, Reimport ohne Write. B Picker, Drop, Konflikt und Restore. R generischer TR-Fall. X02 Originalpaar oder öffentlich belegbarer gleichwertiger Fall. Synthetik qualifiziert die Verarbeitung.
+
+</details>
+
+<details>
+<summary>10 · AP43/I05 · flatex-AT-Varianten</summary>
+
+Classic-/Next-Depot- und Kontobelege fallweise gegen das vorhandene Profil prüfen. Nur die erste tatsächlich fehlende Signatur oder Buchungsrolle ergänzen und je Variante freigeben.
+
+Vorhandene flatex-native-, Settlement-, Gebühren- und FIFO-Pfade. Teilfüllungen, Sparplan-Fremdfinanzierung, Storno, Split und ISIN-Wechsel sind im belegten Umfang bereits geliefert.
+
+U Signatur, Valuta, Gebühren/Steuer und Paarung. I Einzelereignisse bis Cash-/Stückendsaldo, Storno, Replay, identische Lots. B Vorschau und Bestätigung. R vorhandene Teilfüllungen und fünf Quellen. X05 nur für neue Originalaussage. Bei einem vorhandenen passenden Original darf I05 vor TR rücken.
+
+</details>
+
+<details>
+<summary>11 · AP43/I03 · I04 · Dauerhafte CSV-Zuordnung</summary>
+
+Bestätigte Spalten-/Kontenrollen lokal als versionierte Vorlage speichern. Wiederverwenden mit Vergleichsvorschau, manuellem Fallback bei Formatwechsel und deklarativem Community-JSON ohne ausführbare Regeln.
+
+Generischer Mapper, csv-intake, import-identity, shared-import, IDB/Backup. Keine Anbieterfreigabe durch Headerähnlichkeit. Schema- und Kontobindung bei Restore neu prüfen.
+
+U inkompatible Version, Zahlengruppen, übergroße Felder, Formeltext und mehrdeutige Aliasse. I zwei Dateien und umbenanntes Konto, Vorschau/Endsaldo identisch, falsche Bindung blockiert. B Vorlage bestätigen, exportieren, wiederladen und verwerfen. R 120 Importreihenfolgen. Ohne Originaldatei mit synthetischem Schema lieferbar.
+
+</details>
+
+<details>
+<summary>12 · AP43/E01.T · Kraken-Order und FX</summary>
+
+Trades-Fills, Ledger und Gebührenrollen einer Order gemeinsam zuordnen. Separate Fills und tatsächlich belastete Währungen nachvollziehbar darstellen.
+
+Kraken-Ledger, Quellenplan und shared-import. Kein Ausbau allgemeiner Exchange-APIs. Bestehende geprüfte Kraken-Reconciliation weiterführen.
+
+U Gebühren in dritter Währung und zwei echte gleichartige Fills. I zwei Ausführungen, eine Cashwirkung je wirksamem Beleg, drei Salden gegen unabhängige Sollwerte. B Dateidialog, Unklarheit/Restore. R bestehende Ledgerimporte. X01 passende Originale für Anbieteraussage, synthetische FX-/Reihenfolgefälle sofort möglich.
+
+</details>
+
+<details>
+<summary>13 · AP43/E02.BP · Bitpanda-Stichtag und BCI25</summary>
+
+Fiat-Endsaldo und einzeln belegte Indexkomponenten desselben Stichtags zusammenführen. Lücken je Komponente anzeigen. Bestehende Ein- und Auszahlungsimporte beibehalten.
+
+Bitpanda-Import/Vorschau, account-evidence und shared-import. Keine rekonstruierte Indexzusammensetzung aus Marktpreisen.
+
+U Menge, Zeitgrenze, fehlende Komponente. I Cash 70 und Komponentenwerte 10/20 am selben Zeitpunkt getrennt und ohne Doppelzählung, fremder Stichtag abgelehnt. B Vorschau, Konflikt/Restore. R bisherige Bitpanda-Fälle. X03 unabhängiger Cashsaldo und Komponentenliste. Fixture qualifiziert nur die Rechnung.
+
+</details>
+
+<details>
+<summary>14 · AP43/E04.T · X04 · AT-Jahresreport qualifizieren</summary>
+
+SW449 gegen genau ein Depot/Jahr abgleichen. Je Wert Anfangsbasis, Einzelereignisse, Korrekturen und Endbasis überleiten. Abweichungen betrags- und belegbezogen erklären.
+
+annual-attribution, annual-overview, FIFO und AT05. Reiner Nachweis bei Übereinstimmung. Keine pauschale österreichische Steuerfreigabe. Bestätigter Rechenfehler im unterstützten Bereich wird P0.
+
+U bestehendes Orakel 100 + 140 − 100 = 140 und realisiert 50. I Report plus zugehörige Ereignisse inkl. FX/Gebühren/Steuer. B vorhandene Jahresansicht und Zeilenbelege. R Portabilität und UNKNOWN. X04 benötigt zusammengehörige Belege und unabhängige fachliche Bestätigung. Fehlen sie, bleibt das technische SW449-Ergebnis gültig.
+
+</details>
+
+<details>
+<summary>15 · AP43/I06 · Gemischte Kapitalmaßnahmen</summary>
+
+Nur zusätzliche nachweisbare Kombination aus Split, Swap bzw. Merger und positivem Barausgleich zulassen. Separat gebuchter Stückrest bleibt bestehender Referenzfall.
+
+transactions, FIFO und Ledger-/Importprüfungen, #52. Keine pauschale Zulassung unklarer Mischfälle. Pro Ereignistyp eigenes Belegbeispiel am selben Pfad.
+
+U Reverse Split 1:3 mit Bruchstück, FX, Gebühren und Valuta. I exakte Mengen, Clearing und FIFO nach Replay/Restore alter Formate. B Vorschau, Ablehnung ohne Teilwirkung. R SW346-Stückrest. Ohne Beleg/Rechenvertrag bleibt der Fall gesperrt. Fehlberechnung eines zugelassenen Falls hat Vorrang.
+
+</details>
+
+<details>
+<summary>16 · AP43/I07 · Weitere Ereignisklassen</summary>
+
+Belegbaren nächsten Fall aus Gas, Dust, Airdrop, Mining, LP oder Swap im bestehenden Rollenmodell ergänzen. Unauflösbare Ereignisse mit Ursache im Prüfbereich belassen.
+
+AP04/05, Transaktionen und Anbieteradapter. Bei Überschneidung mit I06 oder W02 einen Eigentümer pro Ereignis festlegen. Keine generelle Kostenbasis aus Zuflussmenge.
+
+U Herkunft, Präzision und Gebührenrolle. I Aktiv-/Cash-/Gebührenseiten gegen unabhängigen Saldo, Wiederimport und Undo. B Vorschau mit offener Zuordnung. R bestehende Ereignistypen. Originale je Anbieter unter X05, synthetische Gegenfälle jetzt möglich. Je Abschluss nur die qualifizierte Klasse ausweisen.
+
+</details>
+
+<details>
+<summary>17 · AP43/I01 · I02 · Weitere Broker und Dialekte</summary>
+
+Scalable (Stück/Nettocash), ING (Kauf/Cash), DKB (Giro/Sparplan) nach erreichbarem Original und tatsächlicher Nutzung qualifizieren. B-Katalog einzeln führen: DADAT, DEGIRO, Revolut, Binance, Coinbase, Bitstamp, Crypto.com.
+
+AP02–05, Profilkatalog, csv-intake und shared-import. DKB als externe Geldquelle allein qualifiziert kein natives DKB-Profil. Vorlagen ermöglichen generische Vorschau. Kein Sammelrelease aller Anbieter.
+
+U Positiv-/Negativsignatur je Version. I Geschäft bis unabhängiger Stück- und Cashsaldo, Reimport ohne Write, Korrektur/Restore. B normale Datei/Drop-Einstiege und Konflikt. R vorhandene Anbieterprofile. X05 je Dialekt. Ohne nachgewiesenen Nutzungsvorteil und Material im Katalog belassen.
+
+</details>
+
+<details>
+<summary>18 · AP42/U01 · U02 · Älteren Import selektiv zurücknehmen</summary>
+
+Fehlerhaften früheren Stapel A auch nach unabhängigem B gezielt umkehren. Abhängige Verkäufe und widersprüchliche Eigentumszuordnung vor jedem Write sperren.
+
+AP03–07, booking-management, csv-batch, atomic-storage, Replay. Portabler Finanzbeleg getrennt von lokaler Undo-Berechtigung. Keine pauschale Snapshot-Rücksetzung.
+
+U A +100/−20, B +7 ergibt 87 → 7 → nach Reimport 87 EUR. I B mit identischer ID/Quelle/Postings, abhängiger Verkauf ohne Revisionswechsel, Altbackup ohne Batch-ID. B Undo, Zweittab, Doppeltipp, Offline. R jüngste drei Aktionen/24 h, FIFO, Crash/Restore. Kein externer Blocker.
+
+</details>
+
+<details>
+<summary>19 · AP42/U03 · U04 · U05 · Verknüpfte Objekte verwalten</summary>
+
+Eröffnung, Gegenpostings und Zugehörigkeit bei direkter Positions-/Kontoaktion gemeinsam behandeln. Konflikt benennen und verlinken. Schnellaktion, Tastatur und zugängliche Rücknahme im vorhandenen Dialog.
+
+Selektive Umkehr U01/U02. portfolio-edit-actions, booking-management, app und Journalspeicher. Keine freie Löschung geteilter DeFi-/Kontoreferenzen.
+
+U je ein leeres, umkehrbares und gesperrtes Objekt. I Gegenkonto und FIFO nach Undo identisch, Konflikt ohne Write. B Liste/Detail, 7-s-Meldung mit Fokus/Hover plus dauerhafter Zugang. R Altbestände, jüngstes Undo, Quota/CAS und Wiederimport. Kein externer Blocker.
+
+</details>
+
+<details>
+<summary>20 · AP45/I10 · E06.T · 50.000 und 100.000 Buchungen</summary>
+
+Große vorhandene Portfolios und große Eingabedateien getrennt messen. Importlimits, Abbruch, Speicherverbrauch, Zeit bis sichere Interaktion und Kalt-/Warm-/Offline-Start belegen.
+
+10.000er-Referenz und bestehende Schutzlimits. csv-intake/Worker, portfolio-scale, IDB, app. Keine Zusage, dass jeder 100.000-Zeilen-Stapel in einem Import zulässig ist.
+
+U Grenzwerte und Abbruch. I 10k/50k/100k Journalereignisse, Stück-/Cash-/Quellensummen nach Restore identisch; Dateizeilen separat. B fünf vergleichbare Messläufe je Modus mit Median/Streuung, RAM/Long Tasks soweit messbar. R kein partieller Write, aktive Oberfläche. X08 nur für physische Leistungsangaben. Erst am gemessenen Engpass optimieren.
+
+</details>
+
+<details>
+<summary>21 · AP45/E07.T · Q01 / AP47/Q02 · Recovery und reales Backup</summary>
+
+Alt-Tab, Update, Prozessabbruch, knapper Speicher und Langzeit-/Gerätewechsel prüfen. Bestehendes verschlüsseltes Backup einschließlich optionalem Drive-Lebenszyklus mittels unabhängiger Wiederherstellung verifizieren.
+
+atomic-storage, sw, backup-vault, complete-backup und drive-backup. Keine Änderung des Syncprotokolls. Systembereinigung, Simulation, lokale Datei und reales Drive separat ausweisen.
+
+U alte Formate, Integrität, Ablauf und Revocation von Zugang. I Crash vor/nach Commit, Quota, Restore auf frischem Ziel, Sollbestand samt IDs/UNKNOWN. B alter/neuer Tab, Consent, Tokenablauf, Reconnect, offline. R kein falsches leeres Portfolio; Snapshot-Berechtigungen an Installation gebunden. X08 echtes Ziel/Eviction, Q02 autorisierte Drive-Sitzung. Profile/Dateirestore unabhängig testen.
+
+</details>
+
+<details>
+<summary>22 · AP45/E08.T · E06.T · Native Plattform- und Datenschutzprüfung</summary>
+
+Offene reale Android-Latenz-, TalkBack-/IME-/Zoom- und Safari-ITP-Langzeitfälle sowie konkrete Datenfluss-/Attributionsreste je Plattform nachweisen.
+
+Bestehende X08/X09-Teilmessungen, Prüfpfade der PWA und TRUST01. Ein #508-Launcherbeleg zählt einmal. Domainschutz ausschließlich als X10. Kein erneuter allgemeiner UI-Audit.
+
+U bestehende Privacy-/Attributionsverträge. I Offline-Wiederkehr mit demselben Bestand. B Drei-Engine-/Axe-Gegenprobe, zusätzlich reale Gerätesitzung mit Datum, OS, Browser und jeweiligem Pfad. R belegte Safari-/VoiceOver- und Windows-Fälle. Für ITP echte Beobachtungsdauer angeben. Ohne Gerät nur Emulation und klar begrenzte Aussage.
+
+</details>
+
+<details>
+<summary>23 · AP48/Q04.F · Gespeicherte Filter</summary>
+
+Häufig verwendete Filterkombinationen in Buchungen oder Positionen lokal sichern, anwenden und zurücksetzen. Nur Filterkriterien speichern.
+
+Bestehende Suche/Filter, position-search, section-views und Einstellungen. Keine zusätzliche Navigation, keine gespeicherten Ergebnislisten. Voraussetzung ist ein benannter wiederkehrender Filterfall.
+
+U normalisierte Filter und entfernte IDs. I Speichern/Reload/Restore, verschwundenes Konto sichtbar behandeln. B Filter anwenden, null Treffer und zurücksetzen per Tastatur. R Gesamtsummen und Archivfilter. Alternative bleibt die vorhandene Filterwahl.
+
+</details>
+
+<details>
+<summary>24 · AP48/Q04.D · Datensparsamer Diagnoseexport</summary>
+
+Für einen konkreten Supportfall lokal einen vorab sichtbaren Bericht erzeugen. Positivliste aus App-Version, groben Fehlerklassen und technischen Statusfeldern verwenden.
+
+market-diagnostics, bestehende Datenschutz-/Exportgrenzen. Kein Upload, keine Rohbelege, Freitexte, Adressen, Konten, URLs mit Parametern, Schlüssel oder Portfoliozahlen.
+
+U exaktes Ausgabeschema, Testwerte für sensible Felder und Fehlermeldungen bleiben ausgeschlossen. I fehlerhafter Provider und Offline-Zustand erzeugen lesbaren Bericht. B Vorschau, Abbruch, expliziter Download. R keine Netzanforderung, Journal unverändert. Ohne wiederkehrenden Supportfall genügen vorhandene lokale Meldungen.
+
+</details>
+
+<details>
+<summary>25 · AP44/E03.T · W01 · Staking und Auszahlung</summary>
+
+Freie und delegierte Menge am selben Slot belegen. Für P-Chain C↔P und Eigentum, für Sonic tatsächliche Auszahlung zusätzlich zu Antrag/Fälligkeit getrennt nachweisen.
+
+wallet-history-state/-days, pchain-evidence und sonic-staking-evidence. Bestehende Rewards und P-Chain-UTXO gelten weiter. Ein reifer Antrag ist kein Zahlungseingang.
+
+U skalierte Ganzzahlen, Slot, Gebühr und Eigentum. I Archivantwort oder lückenloser Vorwärtslauf mit unabhängigen Endsalden, keine interne Doppelwirkung. B Scanner/Detail und Offline-Restore. R BTC/ETH/SOL, Cosmos und NEAR. X06 historischer Anker, sonst Teilabdeckung mit Grund.
+
+</details>
+
+<details>
+<summary>26 · AP44/E05.T · W02 · Wallet-Fortsetzung und Überschneidung</summary>
+
+Nur den zusätzlich belegbaren Rest am kombinierten Wallet-Einstieg abnehmen. Token-, interne oder Mehrketten-Streams nach Seitenlimit fortsetzen und Überlappungen mit Ledger-Live/Börsen erkennen.
+
+ethereum-history, wallet-history-ui und bestehende Bridges. Typisierte ETH-Cursor und öffentlicher Blockscout-Fall sind bereits geprüft. X07 betrifft ausschließlich die damalige private Sitzung.
+
+U geänderter Scope, Reorg, Schleife. I Ein-Seiten-Budget bis zum Vollabruf, gleiche Ereignismenge/Gebühren, echte Quellenüberschneidung getrennt. B Unterbrechung/Fortsetzung am Scanner und Restore. R UTC-Tagesgrenze, Tokenpräzision. Zusätzliche Kette nur mit passender Evidenz. Aktueller reproduzierter falscher Saldo wird P0.
+
+</details>
+
+<details>
+<summary>27 · AP43/I08 · Lesende Börsen-API</summary>
+
+Einen tatsächlich genutzten Read-only-Zugang je Quelle auf Revisionsbindung, Historientiefe und eindeutige Überschneidung mit CSV prüfen. Zugang freiwillig.
+
+Bestehende Adapter und Importvorschau. X05 Scope, CORS/Origin, Konto und Quoten. Kein Order-/Auszahlungsrecht und kein verpflichtender Proxy. Bei fehlender Browserfähigkeit CSV beibehalten.
+
+U Leserechte, Nonce-/Rate-Limit und Lücken. I Mehrtab, abgelaufener Zugang, Replay mit CSV ohne Doppelbuchung. B Vorschau, Widerruf, Offline. R keine Secrets in Diagnose, öffentlichen Dateien oder Browserpaket. Reale Quelle nur mit autorisiertem Lesetest als unterstützt ausweisen.
+
+</details>
+
+<details>
+<summary>28 · AP43/I09 · FLH06 · PDF-Belege auf Machbarkeit prüfen</summary>
+
+Lokale Extraktion für ausgewählte Muster aus TR, Scalable, Baader, comdirect, flatex oder DADAT bewerten. Ergebnis ist eine begründete Formatentscheidung mit Grenzen je Beleg.
+
+Gemeinsame CSV-/Belegvorschau. Redigierte Originale und belastbare Feldzuordnung. Kein allgemeiner Parserauftrag, keine Cloud-OCR. PDF-Produktimport benötigt später eine eigene Entscheidung.
+
+U Sollfelder und unsichere Lesung. I mehrseitiger Beleg versus CSV desselben Geschäfts, Null-Doppelwirkung. B lokale Auswahl/Abbruch bei einem Versuchsmuster, ansonsten dokumentierter Bedienentwurf. R bestehender CSV-Import. Fehlende Originale begrenzen die Aussage auf das untersuchte Format.
+
+</details>
+
+<details>
+<summary>29 · AP46/E10.C · Originalindex CoinMarketCap</summary>
+
+Originalindex mit Datum, Quelle und Ausfallzustand im vorhandenen kompakten Bereich anzeigen, sofern ein erlaubter Lieferweg besteht.
+
+market-indicators, archivierter CMC-Adapter mit 18 Tests. X13 autorisierter Zugang und Anzeige-/Cacherecht, gegebenenfalls bereits vorgesehener Pages-Build. Alternative.me bleibt korrekt benannt.
+
+U 0/100, stale, fehlerhaft, 429. I erlaubter Feed/Cache samt Zeit und Attribution. B 320 px/Offline und Screenreader. R kein neutraler Fehlerersatz, keine Portfoliomutation, kein Secret im Bundle. Ohne Rechte nur Fixture und bestehende Quelle.
+
+</details>
+
+<details>
+<summary>30 · AP46/E10.S · Originalindex CNN</summary>
+
+Den originalen Aktienindex unabhängig von CMC anschließen, wenn zulässiger Datenweg, Zeitstempel und Bedingungen geklärt sind.
+
+market-indicators und bestehende Stimmungszeilen. X14 offizielle Quelle und erlaubte Speicherung/Anzeige. Eigener US-Indikator bleibt unter seinem Namen. Kein unqualifizierter Ersatzabruf.
+
+U Grenze, fehlende/alte Daten. I positive und fehlerhafte Quellantwort bis Anzeige. B mobile Zahl, Beschriftung, Offline. R getrennte Quellen und unveränderte Allokation. Ohne Freigabe ausschließlich Fixture und vorhandener Indikator.
+
+</details>
+
+<details>
+<summary>31 · AP47/E11.T · FLH04 · Verschlüsselter Mehrgeräte-Sync</summary>
+
+Zwei berechtigte Geräte sollen eigenständig lesen, Konflikte erkennen und widerrufene Geräte ausschließen. #427 liefert ein isoliertes Modell der Autoritätsprüfung. Ein Produktrelease braucht eine begründete Anforderung.
+
+Drive-Backup, Vault, CAS, isolierter Zweig. X15 unabhängiges Review des konkreten Protokolls/Heads, X16 OAuth-Origin/Scope, autorisiertes Konto und getrennte Geräte. Lokales Backup bleibt verfügbar.
+
+U Modell-, Wire-, Konflikt- und Widerrufsfälle. I A schreibt, B liest unabhängig, verspätete Antwort, Rotation, Offline-Replay. B Fresh-Readback und Restore auf zwei Geräten mit gleichen Sollbytes. R lokale Recovery bei Transportausfall. Modell-CI qualifiziert nur den Modellstand. Bis zur Freigabe kein produktives Enrollment oder Remote-Write.
+
+</details>
 
 ## 5. Externe Nachweise · X01–X17
 
-Diese IDs präzisieren, welche Aussage ein Original, Zugang oder Gerät belegen könnte. **Nur X10 gehört zum Kernabschluss.** X07 und X11 sind historische Einzelfalldiagnosen. X17 bezeichnet eine Betreiberentscheidung. Alle übrigen X-Zeilen gehören ausschließlich zur optionalen Erweiterung. Synthetische Fixtures belegen Verarbeitung, unabhängige Rechenorakel die angegebenen Sollwerte und echte Originale das jeweilige Ereignis.
+Diese IDs präzisieren, welche Aussage ein Original, Zugang oder Gerät belegen könnte. **Nur X10 gehört zum Kernabschluss.** X07 und X11 sind historische Einzelfalldiagnosen. X17 bezeichnet eine Betreiberentscheidung. X01–X06, X08–X09 und X12–X16 qualifizieren jeweils den genannten Produktumfang. X08 ist für den Geräteabschluss von #508 erforderlich. Das produktbezogene X10 wird je ausgelieferter Revision fortgeschrieben. Synthetische Fixtures belegen Verarbeitung, unabhängige Rechenorakel die angegebenen Sollwerte und echte Originale das jeweilige Ereignis.
 
 | ID | Herkunft | Für die Originalaussage erforderlich | Eigenständig verfügbarer Nachweis | Zuordnung |
 |---|---|---|---|---|
@@ -227,9 +534,9 @@ Diese IDs präzisieren, welche Aussage ein Original, Zugang oder Gerät belegen 
 | X05 | FLH03/05 · weitere Anbieter | Nur für tatsächlich unbelegte Dialekte: unabhängige Original-/Endsalden oder echte API-Berechtigung für den konkreten Zugang. | Öffentliche Version, reproduzierbare Fixture und lokaler Capability-Test; Unterstützungsstufe je Profil. | Optional · AP43 |
 | X06 | E03 · Staking | Unabhängiger historischer Portfolio-Anker für freie und delegierte Menge am selben Slot. | Öffentliches Archiv oder lückenloser Vorwärtslauf ab belegtem Anfang kann gleichwertig sein; Fixture belegt nur die Verarbeitung. | Optional · AP44 |
 | X07 | E05 · ETH-Incident | Unveränderte erste und folgende Antwort der damaligen privaten Sitzung für eine Aussage über deren Ursache. | Öffentliches Originalpaar und typisierte Gegenfälle qualifizieren die allgemeine Fortsetzung. | Historische Diagnose |
-| X08 | E06/E07 · physische Geräte | Messzugriff auf reales Android, separates physisches Restoreziel und beobachtetes OS-Bereinigungsereignis, jeweils einzeln nachtragen. | Fünfermessungen auf AVD, getrennte Profile/Hosts, simulierte Eviction und kanonischer Restorevergleich. | Optional · AP45 |
+| X08 | E06/E07 · physische Geräte | Messzugriff auf reales Android, separates physisches Restoreziel und beobachtetes OS-Bereinigungsereignis, jeweils einzeln nachtragen. | Fünfermessungen auf AVD, getrennte Profile/Hosts, simulierte Eviction und kanonischer Restorevergleich. | Etappe 1 · #508 und native Folgeprüfungen in AP45 |
 | X09 | E08 · natives Verhalten | Persistenter nativer Safari-ITP-Langzeitfall, ausstehende native TalkBack-/IME-/Zoomfälle je Betriebssystem. | Vorhandene Safari-/VoiceOver-Belege und Drei-Engine-/Axe-Prüfung decken konkrete Bedienpfade ab. | Optional · AP45 |
-| X10 | E08 · Cloudflare Pages | HTML und Worker auf der geschützten Produktivinstanz dem finalen Release zuordnen und Antwortheader prüfen. | **✓ Erfüllt für SW448.** [Deployment und PIN-Schutz](https://github.com/joke0071/foliolab-open/actions/runs/46703197082/job/142854898197) sowie [autorisierte HTTP-200-Antworten](release-evidence/sw448-x10.json) mit übereinstimmenden Paketbytes, Cache und beiden Schutzheadern sind belegt. | Kernabschluss · Auslieferung |
+| X10 | E08 · Cloudflare Pages | HTML und Worker auf der geschützten Produktivinstanz dem finalen Release zuordnen und Antwortheader prüfen. | **✓ Erfüllt für SW448.** [Deployment und PIN-Schutz](https://github.com/joke0071/foliolab-open/actions/runs/46703197082/job/142854898197) sowie [autorisierte HTTP-200-Antworten](release-evidence/sw448-x10.json) mit übereinstimmenden Paketbytes, Cache und beiden Schutzheadern sind belegt. | Kernabschluss SW448 · je neuem Release eigener Abruf |
 | X11 | E08 · Altprofil | Ursprüngliches, erhaltenes Profil für die Aussage über genau den historischen Updateübergang. | Reproduzierbare alte Releasebäume/Fixtures und aktueller Übergang qualifizieren die Migrationslogik. | Historische Diagnose |
 | X12 | E09 · VWCE | Vollständige adjustierte Xetra-EUR-Reihe ab Ersthandel mit für Anzeige und Speicherung geeigneten Rechten. | Zulässige Teilserie/mitgebrachte lokale CSV sowie getrenntes synthetisches TWR-Orakel. | Optional · AP46 |
 | X13 | E10 · CMC | Betriebsfähiger autorisierter Originalzugang und erlaubte Auslieferung/Cache für genau diese App, direkt oder beim Pages-Build. | Isolierter Adapter, archivierte Erfolgs-/Fehlerantwort, Ersatzquellen nur unter eigenem Namen. | Optional · AP46 |
@@ -249,12 +556,13 @@ Die abgeschlossenen **6/6 Kernbereiche, 18/29 historischen Folgepakete und 7/7 A
 | FLH, UH, WH, AT, BENCH, R/WP/PLUS, TRUST, UI und Effizienz | [Weitere historische Bezeichnungen und Herkunft](https://github.com/joke0071/foliolab-open/blob/0c9e6a5727c00159f30689eec21006f709460456/docs/KONSOLIDIERTE_ROADMAP.md#L332) |
 | Offene Issues zum Auditzeitpunkt | [Zuordnung der 23 Issues](https://github.com/joke0071/foliolab-open/blob/0c9e6a5727c00159f30689eec21006f709460456/docs/KONSOLIDIERTE_ROADMAP.md#L380) |
 
-Der alte Stichtagseditor, frühere Pflichtanbieter und die universelle Verlassenswarnung bleiben historisch abgelöst (U06, V04, Q07). Veraltete Release-/Branch-Anweisungen (Q08) und der alte AP42-Startauftrag bleiben im Archiv.
+Der alte Stichtagseditor, frühere Pflichtanbieter und die universelle Verlassenswarnung bleiben historisch abgelöst (U06, V04, Q07). Veraltete Release-/Branch-Anweisungen (Q08) und der alte AP42-Startauftrag bleiben im Archiv. Als separate Vorhaben entfallen der zweite Allokationsring, ein zweiter Renditerechner, der pauschale M3-Gesamtaudit, erneute AP48-Textpflege und erneute Kernzertifizierung. Die 6×1-Ansicht und ein unkalibrierter Portfolio-Score bleiben ohne Entwicklungsslot.
 
 ## 7. Technische Nachweise und Referenzen
 
 | Quelle | Inhalt und Reichweite |
 |---|---|
+| [Planungsstand vor der Freigabe am 2. Dezember](https://github.com/joke0071/foliolab-open/blob/b17801bbf9ba6b4fd55f2c73864bac0cf6bcb071/docs/KONSOLIDIERTE_ROADMAP.md) | Historische Auditmatrix, Wortlautvergleich der Leerzustände sowie fachliche Sollwerte und Testbelege der Portfolioanalyse. |
 | [Ungekürzter Vorgänger auf Main](https://github.com/joke0071/foliolab-open/blob/3d1f09ef19db93c577b6689437da9cbf238817e4/docs/KONSOLIDIERTE_ROADMAP.md) | Enthält die eingefrorenen AP-Prüfberichte, Abweichungen, vollständigen Zahlenorakel, Gate G, Zwischenfehler, Nachweislinks und die frühere Einschränkung des Abschlussumfangs. Historisches Archiv. |
 | [Restarbeiten-Audit v179](https://github.com/joke0071/foliolab-open/blob/3d1f09ef19db93c577b6689437da9cbf238817e4/docs/KONSOLIDIERTER_RESTARBEITEN_AUDIT.md) und [Roadmap v179/v180](https://github.com/joke0071/foliolab-open/blob/cd3151ed33acf12e393ab395c0d049cec8daf3d1/docs/KONSOLIDIERTE_ROADMAP.md) | Originalmatrix FLH03, AT, BENCH, R/WP/PLUS, UI17/AUD, technische Randbedingungen und damalige Entscheidungen. |
 | [Historische Vollständigkeitsprüfung](https://github.com/joke0071/foliolab-open/blob/94ec689a5dad9262f876565cc6ef1e664145ce05/docs/ROADMAP_VOLLSTAENDIGKEIT_2026-11-02.md) und [Scope-/31-Issue-Matrix](https://github.com/joke0071/foliolab-open/blob/94ec689a5dad9262f876565cc6ef1e664145ce05/docs/KONSOLIDIERTE_ROADMAP.md) | L01–L12, 1.0-Scope, A01–A10, Altentscheidungen sowie Links zu Vorgängerplänen und Belegen. |
@@ -265,4 +573,4 @@ Der alte Stichtagseditor, frühere Pflichtanbieter und die universelle Verlassen
 
 ### Fortsetzung nach Freigabe des Einzelplatz-Kerns
 
-> Der Einzelplatz-Kern ist mit SW448 und allen vier Kriterien aus Abschnitt 3 abgenommen. Für eine spätere Erweiterung den aktuellen Main-Stand und die optionalen Maßnahmen aus Abschnitt 4 prüfen. Bei einem neuen Produktrelease den Auslieferungsnachweis dem jeweils geprüften Produktcommit zuordnen. Die beiden SW448-Messungen bleiben unter ihrem ursprünglichen Produktstand erhalten.
+> Der Einzelplatz-Kern ist mit SW448 und allen vier Kriterien aus Abschnitt 3 abgenommen. Für die freigegebene erste Ausbauetappe gelten die sieben Liefergegenstände und die Releasefolge aus Abschnitt 4. Bei einem neuen Produktrelease den Auslieferungsnachweis dem jeweils geprüften Produktcommit zuordnen. Die beiden SW448-Messungen bleiben unter ihrem ursprünglichen Produktstand erhalten.
