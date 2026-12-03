@@ -13,8 +13,11 @@ async function chooseCSV(csv,accept=true){
  const chooser=page.waitForEvent('filechooser');
  await button.click();
  const picker=await chooser;
- page.once('dialog',dialog=>accept?dialog.accept():dialog.dismiss());
- await picker.setFiles({name:'prices.csv',mimeType:'text/csv',buffer:Buffer.from(csv,'utf8')});
+ const confirmation=page.waitForEvent('dialog').then(dialog=>accept?dialog.accept():dialog.dismiss());
+ await Promise.all([
+  picker.setFiles({name:'prices.csv',mimeType:'text/csv',buffer:Buffer.from(csv,'utf8')}),
+  confirmation
+ ]);
 }
 try{
  await page.goto('http://127.0.0.1:4173/');
