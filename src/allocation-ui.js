@@ -52,7 +52,7 @@ function concentrationKey(position){
  return 'position:'+position.id;
 }
 
-export function instrumentAllocation(positions){
+export function instrumentAllocation(positions,{includeZero=false}={}){
  const groups=new Map();
  let gross=0n,liabilities=0n,unknownLiabilities=0,missing=0;
  for(const p of positions){
@@ -64,7 +64,7 @@ export function instrumentAllocation(positions){
    else liabilities+=value;
    continue;
   }
-  if(value===0n)continue;
+  if(value===0n&&!includeZero)continue;
   const key=concentrationKey(p);
   const group=groups.get(key)??{key,name:p.kind==='cash'?p.currency+'-Guthaben':p.name,known:0n,missing:0,members:[]};
   group.members.push({position:p,value:raw});
