@@ -576,7 +576,7 @@ U Modell-, Wire-, Konflikt- und Widerrufsfälle. I A schreibt, B liest unabhäng
 
 ### Verlauf vereinheitlichen und Benchmark als eigene Unterseite führen
 
-**Status:** Umsetzungsreif dokumentiert. Die Produktumsetzung erfordert eine gesonderte Freigabe. Eigenständiges UI-Folgepaket zu Karte 5 außerhalb der 31 bewerteten Karten und der abgeschlossenen Etappe 1 (7/7). Fachliche Grundlage ist der [SW455-Abnahmebeleg für Karte 5](release-evidence/sw455-ap46-local-benchmark.json). Karte 6 (X12), automatische Referenzfeeds, Änderungen an der Vergleichsrechnung oder am Speicherformat und neue Erfassungswege liegen außerhalb des Pakets.
+**Status:** Am 3. Dezember 2026 mit SW457 abgenommen. Eigenständiges UI-Folgepaket zu Karte 5 außerhalb der 31 bewerteten Karten und der abgeschlossenen Etappe 1 (7/7). Fachliche Grundlage ist der [SW455-Abnahmebeleg für Karte 5](release-evidence/sw455-ap46-local-benchmark.json). Karte 6 (X12), automatische Referenzfeeds, Änderungen an der Vergleichsrechnung oder am Speicherformat und neue Erfassungswege liegen außerhalb des Pakets.
 
 #### Ist-Stand auf SW456
 
@@ -628,7 +628,7 @@ Karte 5 bleibt fachlich maßgeblich. Eine eindeutige, ertragsgeeignete VWCE-Reih
 - [`src/app.js`](../src/app.js#L775) enthält `renderHistoryCard`, `selectedHistoryPeriod`, `renderLocalBenchmark` und `renderHistory`. Zeitauswahl und Kalender aus [`src/chart-periods.js`](../src/chart-periods.js) und der bestehenden Dialogbindung wiederverwenden. Bedienelemente eindeutig beschriften und DOM-IDs nur einmal vergeben. Nach Schließen des Kalenders Fokus zum Auslöser zurückführen. Die Benchmark-Datei-, Auswahl- und Entfernen-Handler in [`src/app.js`](../src/app.js#L3662), [`src/historical-csv.js`](../src/historical-csv.js#L125) und [`src/tab-summaries.js`](../src/tab-summaries.js#L133) weiterverwenden.
 - [`styles.css`](../styles.css#L3140) enthält Startkarten-, Header- und Unterseitenlayout. Ausgeblendete Panels und leere Diagrammflächen dürfen weder Höhe belegen noch fokussierbare Elemente enthalten. Die bestehende horizontal scrollbare Untermenüleiste auf schmalen Geräten und den sichtbaren Fokus beibehalten.
 
-#### Abnahme nach gesonderter Umsetzungsfreigabe
+#### Abnahmematrix
 
 | Prüffall | Erwartung |
 |---|---|
@@ -639,6 +639,12 @@ Karte 5 bleibt fachlich maßgeblich. Eine eindeutige, ertragsgeeignete VWCE-Reih
 | Wechsel und Browsernavigation | Alle vier Unterseiten per Menü und Fragment erreichbar. Nur die aktive Inhaltsfläche ist sichtbar und fokussierbar. Von Tagesverlauf über Benchmark zu Rendite und Simulation wechseln. Zurück und Vorwärts stellen Unterseite, aktiven Link und Fokus wieder her. Zeitraum und Referenz bleiben während des Wechsels erhalten. |
 | Tastatur und schmale Breite | Mit Tab, Pfeiltasten, Pos1/Ende, Enter und Escape Untermenü, Zeitraumwahl, Kalender, Referenzauswahl, Dateipicker und Chart bedienen. Statusmeldungen sind zugänglich. Bei 320 und 390 CSS-Pixeln bleiben Benchmark-Tab und Aktionen erreichbar, ohne horizontalen Seitenüberlauf oder abgeschnittene Felder. |
 | Regression Karte 5 | [Fachtest](../tests/ap46-benchmark.test.mjs) und [Browsertest](../tests/browser-ap46-benchmark.mjs) am neuen Einstieg ausführen. Selektoren an Unterseite und Zeitraumsteuerung anpassen. Rechenproben, datierte Referenzlücke, Tastaturwerte, Offline-Neustart und unveränderte Positionsschlusskurse weiterhin in den bestehenden Release-Prüfpfaden belegen. |
+
+**Abnahme SW457.** Der [Produktcommit `7a848aff`](https://github.com/joke0071/foliolab-open/commit/7a848aff05cc1128c3f7b61c932d1904f86c43d8) ist baumgleich mit dem geprüften Testmerge aus [PR #514](https://github.com/joke0071/foliolab-open/pull/514). Der [Integrationslauf](https://github.com/joke0071/foliolab-open/actions/runs/47145610734) und der [Wallet-Prüflauf](https://github.com/joke0071/foliolab-open/actions/runs/47145610754) waren grün. Der [Main-Release 47149921387, Versuch 1](https://github.com/joke0071/foliolab-open/actions/runs/47149921387/attempts/1) bestand die Paketprüfung in [Chromium](https://github.com/joke0071/foliolab-open/actions/runs/47149921387/job/144421373332) und [Firefox/WebKit](https://github.com/joke0071/foliolab-open/actions/runs/47149921387/job/144421373032) mit [gemeinsamer Paketfreigabe](https://github.com/joke0071/foliolab-open/actions/runs/47149921387/job/144445609495).
+
+Die drei Browser bestätigten die Startkarte, Referenzauswahl und lokalen Import, die Indizes 100/110/121 und die Abstände 0/+1 Prozentpunkt, die Neubasierung und den freien Kalenderzeitraum sowie datierte Lücken. Direkteinstieg, Browser-Zurück und -Vorwärts, Tastaturfokus, das Diagramm bei 320 und 390 CSS-Pixeln und die Offline-Wiederöffnung wurden am Releasepaket geprüft. Die Positionsschlusskurse blieben beim Referenzimport unverändert. Lokal bestanden zusätzlich 1.672 Node-Tests.
+
+Der [Cloudflare-Prüfjob](https://github.com/joke0071/foliolab-open/actions/runs/47149921387/job/144421125982) bestätigte den anonymen Access-Login auf `foliolab.pages.dev` und `08d67942.foliolab.pages.dev`. Der funktionale Browsernachweis stammt aus dem Releasepaket auf `http://127.0.0.1:4173/`. [SW457-Beleg](release-evidence/sw457-history-benchmark-subpage.json)
 
 ## 5. Externe Nachweise · X01–X17
 

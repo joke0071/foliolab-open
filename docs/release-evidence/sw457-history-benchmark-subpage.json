@@ -1,0 +1,81 @@
+{
+  "package": "Verlauf vereinheitlichen und Benchmark als eigene Unterseite führen",
+  "serviceWorker": "foliolab-open-v457",
+  "acceptedDate": "2026-12-03",
+  "integration": {
+    "pullRequest": "https://github.com/joke0071/foliolab-open/pull/514",
+    "head": "e3bde5861dd2011799af1241429cc7cf830b33a7",
+    "testedMerge": "1ccdbf8112dea120639cbd4613df09b2901498d8",
+    "tree": "35893dec5b6d1a5b45a22900f2a8dcf4034470d8",
+    "run": "https://github.com/joke0071/foliolab-open/actions/runs/47145610734",
+    "walletRun": "https://github.com/joke0071/foliolab-open/actions/runs/47145610754",
+    "conclusion": "success"
+  },
+  "release": {
+    "commit": "7a848aff05cc1128c3f7b61c932d1904f86c43d8",
+    "tree": "35893dec5b6d1a5b45a22900f2a8dcf4034470d8",
+    "run": "https://github.com/joke0071/foliolab-open/actions/runs/47149921387/attempts/1",
+    "conclusion": "success",
+    "combinedBrowserJob": "https://github.com/joke0071/foliolab-open/actions/runs/47149921387/job/144445609495",
+    "verificationOrigin": "http://127.0.0.1:4173/",
+    "browserChecks": [
+      {
+        "engines": [
+          "Chromium"
+        ],
+        "job": "https://github.com/joke0071/foliolab-open/actions/runs/47149921387/job/144421373332",
+        "artifact": "https://github.com/joke0071/foliolab-open/actions/runs/47149921387/artifacts/15751043075",
+        "artifactDigest": "sha256:5a31757c5db0a412a689e0dbf75217497d9d362021401726f05ce8105428935e"
+      },
+      {
+        "engines": [
+          "Firefox",
+          "WebKit"
+        ],
+        "job": "https://github.com/joke0071/foliolab-open/actions/runs/47149921387/job/144421373032",
+        "artifact": "https://github.com/joke0071/foliolab-open/actions/runs/47149921387/artifacts/15752262966",
+        "artifactDigest": "sha256:04747a9f22d09ac091f27e5f03737ba9fb7b149fa15aa52d29b8c015dca9d32d"
+      }
+    ],
+    "cloudflare": {
+      "job": "https://github.com/joke0071/foliolab-open/actions/runs/47149921387/job/144421125982",
+      "productionOrigin": "https://foliolab.pages.dev/",
+      "deploymentOrigin": "https://08d67942.foliolab.pages.dev/",
+      "anonymousAccessLoginVerified": [
+        "/",
+        "/sw.js",
+        "/api/market",
+        "/x10"
+      ],
+      "authenticatedBrowserFlowVerified": false
+    }
+  },
+  "acceptance": {
+    "nodeTestsPassedLocally": 1672,
+    "benchmarkUnitTests": "tests/ap46-benchmark.test.mjs",
+    "benchmarkBrowserTests": "tests/browser-ap46-benchmark.mjs",
+    "initialIndices": [
+      100,
+      110,
+      121
+    ],
+    "spreadPercentagePoints": [
+      0,
+      1
+    ],
+    "mobileViewportWidthsCssPx": [
+      320,
+      390
+    ],
+    "checks": [
+      "Leeres Portfolio mit vier Vorschauzeilen, fokussierbarer Startkarte und ausgeblendeten Kalender- und Benchmark-Flächen.",
+      "Referenzimport, Auswahl, Entfernen, Price Return und ungültige CSV.",
+      "Kurzzeitraum, Max und freier Kalenderzeitraum mit gemeinsamer Basis.",
+      "Datierte Lücken im Portfolio und in der Referenz, ohne Abstand bei unzureichender Basis.",
+      "Direktlink, Unterseitenwechsel, Browser-Zurück und -Vorwärts, Tastaturfokus und Kalender-Escape.",
+      "Vergleichswerte per Tastatur, Offline-Wiederöffnung und unveränderte Positionsschlusskurse in IndexedDB.",
+      "Zusätzliche lokale Chromium-Axe-Prüfung bei 320 und 390 CSS-Pixeln für den Leerzustand, die Benchmark-Seite ohne Referenz und das gefüllte Diagramm."
+    ],
+    "stage1": "7/7"
+  }
+}
