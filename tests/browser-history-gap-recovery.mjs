@@ -14,9 +14,14 @@ const gate=()=>{let open;const wait=new Promise(resolve=>{open=resolve;});return
 for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
  const browser=await ({chromium,firefox,webkit}[engine]).launch({headless:true});
  const context=await browser.newContext({viewport:{width:390,height:850},serviceWorkers:'block'});
- const page=await context.newPage(),calls=[];
- page.setDefaultTimeout(20000);
- await page.clock.setFixedTime(fixed);
+ const calls=[];
+ const makeTab=async()=>{
+  const tab=await context.newPage();
+  tab.setDefaultTimeout(20000);
+  await tab.clock.setFixedTime(fixed);
+  return tab;
+ };
+ let page=await makeTab();
  let fxLimited=true,priceWait=null;
  await context.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url());
@@ -55,6 +60,12 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   return name=>dialog.locator('[data-booking-history="'+name+'"]');
  };
  const reload=async()=>{await page.reload();await ready(page);};
+ const restart=async()=>{
+  await page.close();
+  page=await makeTab();
+  await page.goto(base);
+  await ready(page);
+ };
  const seed=async(windowMode=false)=>page.evaluate(async({days,worker,authorization,windowMode})=>{
   const {blankModel,createProvider,createPosition}=await import('/src/model.js');
   const {captureOpenings}=await import('/src/transactions.js');
@@ -106,6 +117,7 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   assert.match(await ui('output').locator('tr').filter({has:page.locator('time[datetime="'+days[1]+'"]')}).innerText(),/21,60/);
   await ui('gaps-load').click();await status(ui,'Alle erwarteten');assert.deepEqual(await read(),complete);assert.equal(calls.length,3);
 
+  await restart();
   // Try the V01 conflict cases through the V02 writer, from a newly read CAS record after each reload.
   for(const sample of v01Cases){
    await reload();
@@ -141,6 +153,7 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   assert.deepEqual(calls.at(-1),['alpha','VWCE.DEX','compact']);
   assert.deepEqual(overlap.points.map(point=>point.total),[10,80,14]);
 
+  await restart();
   for(const interruption of ['abort','second-tab','quota']){
    await seed();await reload();ui=await open();
    const original=await read();
@@ -170,6 +183,7 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
     assert.equal(after.revision,original.revision+1);
     assert.deepEqual(JSON.parse(after.raw).priceHistories,JSON.parse(original.raw).priceHistories);
    }else assert.deepEqual(after,original);
+   await restart();
   }
   console.log(engine+': V02 compact-window overlap, abort, competing tab and real IndexedDB quota rollback PASS');
  }finally{await browser.close();}
