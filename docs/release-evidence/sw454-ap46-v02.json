@@ -1,0 +1,326 @@
+{
+  "package": "AP46/V02 · Fehlende Intervalle nachladen",
+  "serviceWorker": "foliolab-open-v454",
+  "integration": {
+    "pr": "https://github.com/joke0071/foliolab-open/pull/510",
+    "prHead": "c695471b6c59bca20138c6c94317913b2174ee53",
+    "testedMergeRef": "3b63c2818e165a4ba49f5360dca24c2b45b75217",
+    "integrationRun": "https://github.com/joke0071/foliolab-open/actions/runs/47054341793",
+    "conclusion": "success",
+    "jobs": {
+      "chromiumAndNode": {
+        "id": 144074158282,
+        "name": "test",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47054341793/job/144074158282",
+        "conclusion": "success"
+      },
+      "crossEngineETF": {
+        "id": 144074158346,
+        "name": "cross-engine (2)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47054341793/job/144074158346",
+        "conclusion": "success"
+      },
+      "walletScan": {
+        "id": 144073879444,
+        "name": "tests",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47054341735/job/144073879444",
+        "conclusion": "success"
+      },
+      "walletLiveAudit": {
+        "id": 144073880195,
+        "name": "real-browser-connectivity",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47054341971/job/144073880195",
+        "conclusion": "success"
+      }
+    },
+    "artifacts": {
+      "test": {
+        "id": 15694508983,
+        "name": "release-gates-3b63c2818e165a4ba49f5360dca24c2b45b75217",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47054341793/artifacts/15694508983",
+        "digest": "sha256:e29b6de18ebc36596ccaae06ec4f6c5ce0280cf38b1aeff7c5415f167f9ed62e"
+      },
+      "crossEngineETF": {
+        "id": 15694327732,
+        "name": "cross-engine-gates-3b63c2818e165a4ba49f5360dca24c2b45b75217-2",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47054341793/artifacts/15694327732",
+        "digest": "sha256:c4dc3192579b0f4c06e0bca4b88914c9567b49502e5acafc0ea38255ae0d95b7"
+      }
+    }
+  },
+  "release": {
+    "commit": "1e97e4abfb25ab48d5496aa3025d261c9f43c92d",
+    "tree": "bf6b682b8a2c149ffde1f633a7f8fc58e55179df",
+    "run": 47056886958,
+    "runAttempt": 1,
+    "url": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/attempts/1",
+    "conclusion": "success",
+    "jobs": {
+      "test": {
+        "id": 144082528238,
+        "name": "test",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/job/144082528238",
+        "conclusion": "success"
+      },
+      "crossEngineETF": {
+        "id": 144082528178,
+        "name": "cross-engine (2)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/job/144082528178",
+        "conclusion": "success"
+      },
+      "cloudflareAccess": {
+        "id": 144092001908,
+        "name": "cloudflare-access",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/job/144092001908",
+        "conclusion": "success"
+      },
+      "chromium": {
+        "id": 144092099445,
+        "name": "Release package browser acceptance (Chromium)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/job/144092099445",
+        "conclusion": "success"
+      },
+      "firefoxWebkit": {
+        "id": 144092099532,
+        "name": "Release package browser acceptance (Firefox/WebKit)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/job/144092099532",
+        "conclusion": "success"
+      },
+      "combined": {
+        "id": 144110273141,
+        "name": "Release package browser acceptance",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/job/144110273141",
+        "conclusion": "success"
+      }
+    },
+    "artifacts": {
+      "chromium": {
+        "id": 15695714781,
+        "name": "release-package-acceptance-chromium-1e97e4abfb25ab48d5496aa3025d261c9f43c92d-1",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/artifacts/15695714781",
+        "digest": "sha256:5b1a4cf722a2c7068091d3229837910d4c665c56d55e41311aa1e7acdbb5982e"
+      },
+      "firefoxWebkit": {
+        "id": 15698487979,
+        "name": "release-package-acceptance-cross-1e97e4abfb25ab48d5496aa3025d261c9f43c92d-1",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/artifacts/15698487979",
+        "digest": "sha256:3ac87e917fc9dd5b9091516f1eb42e9ec083167f16071326b3f0446b50f9cbe8"
+      },
+      "mainTest": {
+        "id": 15695807602,
+        "name": "release-gates-1e97e4abfb25ab48d5496aa3025d261c9f43c92d",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/artifacts/15695807602",
+        "digest": "sha256:1b509ec26de9a4c7261d8c9ed511eebbf50159e9b9e875587e19d77ed18b957e"
+      }
+    }
+  },
+  "verificationScope": {
+    "boundedAdapter": {
+      "unitTest": "https://github.com/joke0071/foliolab-open/blob/1e97e4abfb25ab48d5496aa3025d261c9f43c92d/tests/ap46-v02.test.mjs",
+      "browserGate": "https://github.com/joke0071/foliolab-open/blob/1e97e4abfb25ab48d5496aa3025d261c9f43c92d/tests/browser-etf-source-recovery.mjs",
+      "syntheticProviderResponses": true,
+      "liveProviderLicenseOrQuotaVerified": false
+    },
+    "releasePackage": {
+      "origin": "http://127.0.0.1:4173/",
+      "commitVerifiedInBothPackageJobs": "1e97e4abfb25ab48d5496aa3025d261c9f43c92d",
+      "engines": [
+        "Chromium",
+        "Firefox",
+        "WebKit"
+      ],
+      "chromiumAssetSha256Matches": 177,
+      "chromiumGroupsPassed": 11,
+      "chromiumAxeScans": 22,
+      "v02Result": "PASS",
+      "v02Logs": {
+        "chromium": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/job/144092099445",
+        "firefoxAndWebKit": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/job/144092099532"
+      }
+    },
+    "protectedProductionOrigin": {
+      "origin": "https://foliolab.pages.dev",
+      "deploymentOrigin": "https://a9cda9c4.foliolab.pages.dev",
+      "job": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/job/144092001908",
+      "anonymousAccessLoginVerifiedOnBothOrigins": [
+        "/",
+        "/sw.js",
+        "/api/market",
+        "/x10"
+      ],
+      "authenticatedV02FlowMeasured": false,
+      "scope": "Produktiv gemessen wurde die anonyme Anmeldeweiterleitung für das zugeordnete Cloudflare-Deployment. Die fachliche Prüfung lief am Releasepaket im GitHub-Runner."
+    }
+  },
+  "functionalAcceptance": {
+    "threeTradingDays": {
+      "result": "PASS",
+      "listing": "SYN / XNYS / USD (synthetische Notierung)",
+      "days": [
+        "2026-11-30",
+        "2026-12-01",
+        "2026-12-02"
+      ],
+      "initialCloseUSD": [
+        10,
+        null,
+        14
+      ],
+      "eodhdCalls": [
+        {
+          "symbol": "SYN.US",
+          "from": "2026-12-01",
+          "to": "2026-12-01"
+        }
+      ],
+      "finalCloseUSD": [
+        10,
+        12,
+        14
+      ],
+      "fxInitiallyMissingWithExistingClose": "2026-12-02",
+      "fxCalls": [
+        {
+          "endpointPath": "/v1/2026-11-24..2026-12-02",
+          "status": 429,
+          "retryAfterSeconds": 120
+        },
+        {
+          "endpointPath": "/v1/2026-11-24..2026-12-02",
+          "status": 200
+        }
+      ],
+      "fxEURPerUSD": [
+        "0.95",
+        "0.9",
+        "0.92"
+      ],
+      "fxReferenceDates": [
+        "2026-11-30",
+        "2026-11-30",
+        "2026-12-02"
+      ],
+      "priceWrites": 1,
+      "fxWrites": 1,
+      "completedRepeat": {
+        "requestCount": 0,
+        "writeCount": 0,
+        "rawBytesUnchanged": true,
+        "revisionUnchanged": true
+      },
+      "historicalPositionValue": {
+        "date": "2026-12-01",
+        "quantity": 2,
+        "closeUSD": 12,
+        "fxEURPerUSD": "0.90",
+        "valueEUR": "21.60"
+      },
+      "test": "https://github.com/joke0071/foliolab-open/blob/1e97e4abfb25ab48d5496aa3025d261c9f43c92d/tests/browser-history-gap-recovery.mjs#L91"
+    },
+    "windowOverlap": {
+      "result": "PASS",
+      "adapter": "Alpha Vantage",
+      "actualRequest": {
+        "symbol": "VWCE.DEX",
+        "outputsize": "compact"
+      },
+      "initialCloseEUR": [
+        10,
+        null,
+        14
+      ],
+      "incomingCloseEUR": [
+        80,
+        80,
+        80
+      ],
+      "storedCloseEUR": [
+        10,
+        80,
+        14
+      ],
+      "test": "https://github.com/joke0071/foliolab-open/blob/1e97e4abfb25ab48d5496aa3025d261c9f43c92d/tests/browser-history-gap-recovery.mjs#L150"
+    },
+    "restartAndConcurrency": {
+      "result": "PASS",
+      "observations": [
+        "Der gespeicherte Schlusskurs bleibt nach HTTP 429 erhalten. Reload respektiert 120 Sekunden Retry-After. Nach Ablauf wird ausschließlich FX erneut angefragt.",
+        "Offline und fehlende Rechte verursachen keinen Anfrage- oder Schreibvorgang. Ein Neustart öffnet denselben belegten Stand in einem frischen Tab.",
+        "Abbruch verwirft die verspätete Antwort. Der zweite Tab erhöht die Revision durch seine eigene Änderung genau einmal. Die verspätete Antwort im ersten Tab speichert keine Kursdaten.",
+        "Ein simulierter QuotaExceededError im realen IndexedDB-Write lässt den vorherigen Datensatz byte- und revisionsgleich.",
+        "Der begrenzte Adapter weist verspätete Antworten nach Listingwechsel, Anbieterwechsel oder geänderter Revision zurück. Kurze Retry-After-Zeiten erlauben höchstens eine automatische Wiederholung je Anfrage."
+      ],
+      "unitTest": "https://github.com/joke0071/foliolab-open/blob/1e97e4abfb25ab48d5496aa3025d261c9f43c92d/tests/ap46-v02.test.mjs#L88",
+      "indexedDBTest": "https://github.com/joke0071/foliolab-open/blob/1e97e4abfb25ab48d5496aa3025d261c9f43c92d/tests/browser-history-gap-recovery.mjs#L157"
+    },
+    "fxConflict": {
+      "result": "PASS",
+      "replace": false,
+      "valuationDate": "2026-12-01",
+      "storedRateEURPerUSD": "0.9",
+      "storedReferenceDate": "2026-11-30",
+      "afterActualRecoveryAndReload": true,
+      "cases": [
+        {
+          "incomingRate": "0.80",
+          "referenceDate": "2026-11-30",
+          "outcome": "rejected",
+          "writes": 0
+        },
+        {
+          "incomingRate": "0.90",
+          "referenceDate": "2026-12-01",
+          "outcome": "rejected",
+          "writes": 0
+        },
+        {
+          "incomingRate": "0.90",
+          "referenceDate": "2026-11-30",
+          "outcome": "identical_noop",
+          "writes": 0
+        }
+      ],
+      "indexedDBRecordRereadAfterEachCase": true,
+      "indexedDBRecordBytesUnchanged": true,
+      "indexedDBRevisionUnchanged": true,
+      "storedFxAndReferenceDateUnchanged": true,
+      "test": "https://github.com/joke0071/foliolab-open/blob/1e97e4abfb25ab48d5496aa3025d261c9f43c92d/tests/browser-history-gap-recovery.mjs#L121"
+    },
+    "regressions": {
+      "nodeTestsPassed": 1659,
+      "areas": [
+        "Alt-CSV und historische CSV-FX",
+        "FIFO",
+        "Wallet-Adapter und Wallet-Scan",
+        "AP46/V01"
+      ],
+      "mainJob": "https://github.com/joke0071/foliolab-open/actions/runs/47056886958/job/144082528238",
+      "walletScanJob": "https://github.com/joke0071/foliolab-open/actions/runs/47054341735/job/144073879444",
+      "walletLiveAuditJob": "https://github.com/joke0071/foliolab-open/actions/runs/47054341971/job/144073880195"
+    },
+    "coveragePolicy": {
+      "tradingVenues": [
+        "XETR",
+        "XFRA",
+        "XNYS",
+        "XNAS"
+      ],
+      "calendarYears": [
+        2021,
+        2028
+      ],
+      "maxCalendarDays": 1826,
+      "maxRequestsPerUserRun": 12,
+      "noAutomaticBackgroundFetch": true,
+      "noInterpolation": true,
+      "sourceScope": "Gespeicherte Quellen bleiben gebunden. CSV-Kurse und ältere FX-Belege ohne Referenzdatum bleiben geschützt. Offene Kurslücken in einer CSV-Serie werden in der CSV ergänzt."
+    }
+  },
+  "cardAcceptance": {
+    "card": 4,
+    "status": "COMPLETED",
+    "date": "2026-12-03",
+    "stage1Before": "3/7",
+    "stage1Accepted": "4/7"
+  }
+}
