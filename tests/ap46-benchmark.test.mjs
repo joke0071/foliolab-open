@@ -103,3 +103,26 @@ test('a late missing trading day shortens the jointly proved window without brid
  assert.match(shortened.reason,/2026-12-01.*Schlusswert/);
  assert.equal(shortened.spread,0);
 });
+
+test('skip a known foreign-market holiday while the benchmark exchange is open',()=>{
+ const model=benchmarkPortfolio(),date='2026-11-26';
+ // Thanksgiving is closed on XNYS and open on XETR. Source identity remains distinct.
+ model.positions[0].mic='XNYS';
+ model.positions[0].exchange='New York';
+ const opening=model.journalEntries.find(row=>row.opening&&row.date===benchmarkDates[0]);
+ opening.date='2026-11-25';
+ model.bookings.find(row=>row.journalEntryId===opening.id).date=opening.date;
+ for(const baseline of model.openingPositions)baseline.asOf=opening.date;
+ model.priceHistories.existing.points.unshift({date:opening.date,total:100});
+ const [head,first,...tail]=benchmarkCsv().split('\n');
+ const series=parseLocalBenchmarkCSV([head,first.replace(benchmarkDates[0],opening.date),first.replace(benchmarkDates[0],date),first,...tail].join('\n'));
+ const result=compare(model,series);
+ assert.deepEqual(result.portfolio.map(p=>p.date),[opening.date,...benchmarkDates]);
+ assert.equal(result.spread,0);
+});
+
+test('reject benchmark values below usable numeric precision instead of displaying a non-finite index',()=>{
+ const tiny='0.'+'0'.repeat(399)+'1';
+ assert.throws(()=>parseLocalBenchmarkCSV(benchmarkCsv({end:tiny})),/Kurs muss/);
+ assert.throws(()=>parseLocalBenchmarkCSV(benchmarkCsv({end:'0.00000000000000001'})),/Referenzkurs ungültig/);
+});

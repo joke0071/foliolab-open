@@ -2,6 +2,7 @@ import {expectedSecurityTradingDays} from './security-trading-calendar.js';
 import {historyIdentity} from './history-evidence-cache.js';
 /** Strict, offline historical closing-price CSV import; never reads or changes holdings. */
 const MAX_BYTES=1500000,MAX_POINTS=6500;
+const benchmarkValue=value=>typeof value==='number'&&value>=1e-12&&value<=1e9;
 const ISO=/^\d{4}-\d{2}-\d{2}$/;
 const dateOK=d=>ISO.test(d)&&!Number.isNaN(Date.parse(d))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d&&d<=new Date().toISOString().slice(0,10);
 const header=x=>String(x??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -138,13 +139,13 @@ export function validateLocalBenchmark(series){
  let last='';
  const checked=points.map(point=>{
   const {date,total,rate,referenceDate}=point??{};
-  if(!dateOK(date)||!calendar.has(date)||date<=last||typeof total!=='number'||!(total>0&&total<=1e9))
+  if(!dateOK(date)||!calendar.has(date)||date<=last||!benchmarkValue(total))
    throw Error('Referenzkurs ungültig, doppelt, unsortiert oder außerhalb der Handelszeiten: '+date+'.');
   last=date;
   if(currency==='EUR'&&(rate!=null||referenceDate!=null))
    throw Error('EUR-Referenz benötigt keinen Wechselkurs.');
   if(rate==null&&referenceDate==null)return {date,total};
-  if(typeof rate!=='number'||!(rate>0&&rate<=1e9)||typeof referenceDate!=='string'||
+  if(!benchmarkValue(rate)||typeof referenceDate!=='string'||
      !dateOK(referenceDate)||referenceDate>date||Date.parse(date)-Date.parse(referenceDate)>7*864e5)
    throw Error('Datierter EUR-Wechselkursbeleg der Referenz ungültig: '+date+'.');
   return {date,total,rate,referenceDate};

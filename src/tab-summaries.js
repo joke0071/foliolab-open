@@ -151,15 +151,19 @@ export function localBenchmarkComparison(model,days,series){
  const referenceByDate=new Map(series.points.map(point=>[point.date,point]));
  const positions=new Map(model.positions.map(position=>[position.id,position]));
  const portfolioCalendars=new Map();
- const pricedOn=(position,date)=>{
-  if(position?.kind==='crypto'||!position)return true;
+ const calendarFor=position=>{
+  if(!position||position.kind==='crypto'||position.kind==='cash')return null;
   const venue=securityTradingVenue(position);
   if(!portfolioCalendars.has(venue)){
    let calendar=null;
    try{calendar=new Set(expectedSecurityTradingDays(position,from,to));}catch{/* Unknown venue: keep weekday gaps open. */}
    portfolioCalendars.set(venue,calendar);
   }
-  return portfolioCalendars.get(venue)?.has(date)??![0,6].includes(new Date(date).getUTCDay());
+  return portfolioCalendars.get(venue);
+ };
+ const pricedOn=(position,date)=>{
+  if(position?.kind==='crypto'||!position)return true;
+  return calendarFor(position)?.has(date)??![0,6].includes(new Date(date).getUTCDay());
  };
  const journalDates=new Set((model.journalEntries??[]).filter(entry=>entry.type!=='booking-management-audit').map(entry=>entry.date));
  const flowDates=new Set(portfolioExternalFlows(model).map(flow=>flow.date));
@@ -181,7 +185,12 @@ export function localBenchmarkComparison(model,days,series){
   const {date}=day;
   if(date<from||date>to)continue;
   const tradeDay=sessions.has(date),point=referenceByDate.get(date),flow=flowDates.has(date);
-  const required=tradeDay||flow||journalDates.has(date)||day.missing?.some(item=>pricedOn(positions.get(item.positionId),date));
+  const journalDay=flow||journalDates.has(date);
+  // A known market closure supplies no portfolio close for this comparison.
+  const closed=day.missing?.length&&day.missing.every(item=>
+   item.reason?.startsWith('Historischer Schlusskurs fehlt')&&calendarFor(positions.get(item.positionId))?.has(date)===false);
+  if(closed&&!journalDay)continue;
+  const required=tradeDay||journalDay||day.missing?.some(item=>pricedOn(positions.get(item.positionId),date));
   if(!required||(!candidates.length&&!tradeDay))continue;
   const valuationIssue=portfolioIssue(day);
   const issue=valuationIssue||
