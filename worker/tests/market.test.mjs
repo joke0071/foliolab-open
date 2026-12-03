@@ -85,3 +85,10 @@ test('A valid five-year read is allowed but excessive history is still rejected'
  assert.equal((await r.json()).points.length,2);
  assert.equal((await handleMarketRequest(make({...fields,from:'2019-01-01'}),env,async()=>reply([]))).status,400);
 });
+
+test('EODHD market 429 preserves Retry-After for the calling browser',async()=>{
+ const response=await handleInstrumentRequest(make(),env,{},async()=>new Response('{}',{status:429,headers:{'retry-after':'120'}}));
+ assert.equal(response.status,429);
+ assert.equal(response.headers.get('retry-after'),'120');
+ assert.equal(response.headers.get('access-control-expose-headers'),'Retry-After');
+});

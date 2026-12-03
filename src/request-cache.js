@@ -81,6 +81,8 @@ export function createRequestCache({maxEntries=300,maxConcurrent=4,clock=()=>Dat
            try{const denied=await response.json();plan=Number(denied?.code)===404&&/available starting with.*(?:Grow|Venture).*plan/i.test(String(denied?.message||''));}catch{}
           }
           const error=Error(plan?`Anbietertarif deckt diese Abfrage nicht ab (HTTP ${status}).`:status===429?'Ratenlimit erreicht – später erneut versuchen.':`Abruf fehlgeschlagen (HTTP ${status||'unbekannt'})`);
+          error.status=status;
+          if(status===429)error.retryAfterMs=parseRetryAfter(response?.headers?.get?.('Retry-After'),clock());
           if(plan)error.code='provider-plan';
           throw error;
          }
