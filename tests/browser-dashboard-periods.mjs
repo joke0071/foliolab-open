@@ -35,7 +35,7 @@ try{
   assert.equal(await returns.getAttribute('aria-current'),'page');
   assert.ok(await page.locator('#performanceDetails').evaluate(el=>el.open));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Overflow at '+width);
-  await page.getByRole('link',{name:'Verlauf',exact:true}).click();
+  await page.getByRole('link',{name:'Tagesverlauf',exact:true}).click();
   assert.equal(await returns.getAttribute('aria-current'),null);
   assert.equal(await page.locator('#performanceDetails').isVisible(),false);
  }

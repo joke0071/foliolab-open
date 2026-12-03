@@ -157,8 +157,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(await page.locator('#headerAddSnapshot,#snapshotManager').count(),0);
    await visible('#historyEntryPrompt');
    await hidden('#sectionNav');
-   assert.match(await page.locator('#historyChart').innerText(),/deinen Positionen und Buchungen/);
-   assert.deepEqual(await page.locator('#historyChart .portfolio-start-card li strong').allTextContents(),['Tagesverlauf','Rendite (IZF & TTWROR)','Simulation']);
+   assert.match(await page.locator('#historyEntryPrompt').innerText(),/deinen Positionen und Buchungen/);
+   assert.doesNotMatch(await page.locator('#historyChart').innerText(),/entsteht automatisch/);
+   assert.deepEqual(await page.locator('#historyChart .portfolio-start-card li strong').allTextContents(),['Tagesverlauf','Rendite','Simulation','Benchmark']);
    assert.equal(await page.locator('#historyOverview').evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
    assert.equal(await page.locator('#historyChart .portfolio-start-card').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
 

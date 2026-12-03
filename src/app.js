@@ -55,7 +55,7 @@ import {createDialogDiscardGuard} from './dialog-discard.js';
 import {canOpenModal,closeModal,configureModal,modalOpener,openModal,trackModalOpeners} from './modal.js';
 import {economicFormGuidance} from './economic-form-ui.js';
 import {hasOverviewPortfolioData,wealthChangePresentation,renderProviderAccounts,drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
-import {groupExtraWealthPeriods,layoutPeriodMore,bindPeriodMore,renderChartPeriodButtons,filterChartPeriod,syncChartPeriodButtons} from './chart-periods.js';
+import {CHART_PERIODS,groupExtraWealthPeriods,layoutPeriodMore,bindPeriodMore,renderChartPeriodButtons,filterChartPeriod,syncChartPeriodButtons} from './chart-periods.js';
 import {positionDetailMarkup,loadPositionDetail} from './position-detail-ui.js';
 import {availablePositionPeriods} from './position-history.js';
 import {cryptoFallbackQuote,defiLlamaContractKey} from './crypto-fallbacks.js';
@@ -318,16 +318,19 @@ function showRoute({focus=false}={}){
  const compact=mobileMenuPinned();
  if(page!=='dashboard')marketHeader.leave();
  if(page!=='more')closeModal(sourceStatusInfo,{restoreFocus:false});
- if(page!=='history'){
+ if(page!=='history'||sectionHash(page)==='#localBenchmark'){
   closeModal($('historyCardInfo'),{restoreFocus:false});
   historyOptionsDialog.close({restoreFocus:false});
-  historyCalendarDialog.close({restoreFocus:false});
  }
+ historyCalendarDialog.close({restoreFocus:false});
  placeListSummary();
  $('mobileHeader').dataset.section=page;
  const id=sectionHash(page).slice(1);
  if(page==='history'&&location.hash==='#snapshotManager')history.replaceState(null,'',location.pathname+location.search);
  syncSectionViews(id);
+ if(page==='history'&&id==='localBenchmark'&&!loadFailure){
+  renderLocalBenchmark(selectedHistoryPeriod(wealthView().projection.days));
+ }
  for(const badge of document.querySelectorAll('#systemHeader [data-summary-route]')){
   if(page==='more'&&badge.dataset.summaryRoute===id)badge.setAttribute('aria-current','location');
   else badge.removeAttribute('aria-current');
@@ -338,7 +341,7 @@ function showRoute({focus=false}={}){
   if(focus)summary.focus({preventScroll:true});
  }else if(focus){
   scrollToPageStart(compact);
-  const target=$('sectionNav').querySelector('[aria-current="page"]')||$('pageTitle');
+  const target=$('sectionNav').querySelector('[aria-current="page"]')||(page==='history'&&$('historyStartTitle'))||$('pageTitle');
   target.tabIndex=target.tagName==='A'?0:-1;target.focus({preventScroll:true});
  }
 }
@@ -865,8 +868,14 @@ function selectedHistoryPeriod(samples){
 let benchmarkSelection=null,benchmarkWriting=false;
 const benchmarkNumber=new Intl.NumberFormat('de-AT',{maximumFractionDigits:2});
 const signedBenchmarkNumber=new Intl.NumberFormat('de-AT',{maximumFractionDigits:2,signDisplay:'exceptZero'});
+function historyPeriodLabel(){
+ if(range==='calendar')return calendarSelection.map(calendarDateLabel).join(' – ');
+ return CHART_PERIODS.wealth.find(period=>period.value===range).label;
+}
 function renderLocalBenchmark(days){
- if(!$('localBenchmark').open)return;
+ if(page!=='history'||$('localBenchmark').classList.contains('section-obscured'))return;
+ syncChartPeriodButtons($('benchmarkPeriods'),'data-range',range);
+ $('benchmarkPeriodLabel').textContent='Gewählt: '+historyPeriodLabel();
  const series=model.localBenchmarks??[], select=$('localBenchmarkSelect');
  const entries=series.map(reference=>[localBenchmarkId(reference),reference.name+' · '+reference.symbol+' / '+reference.mic+' / '+reference.currency+' · '+benchmarkPriceTypes[reference.priceType]]);
  const options=[['','Referenz auswählen'],...entries];
@@ -886,13 +895,20 @@ function renderLocalBenchmark(days){
   comparisonNote:'Durchgezogen: Portfolio. Gestrichelt: '+selected.name+'.',
   chartLabel:'Renditevergleich in EUR. Pfeiltasten zeigen datierte Indexwerte für Portfolio und Referenz.',edgeDates:true
  });
+ const coverageLinks=$('benchmarkCoverageLinks');
+ const gap=compared?.reason||'';
+ const portfolioGap=/Portfoliobewertung|Portfoliowert|Schlusskurs|Bestand|Geldflussgrenz|Kapitalbasis|Wechselkursbeleg für/i.test(gap);
+ const flowGap=/Geldflussgrenz/i.test(gap);
+ coverageLinks.hidden=!portfolioGap&&!flowGap;
+ coverageLinks.children[0].hidden=!portfolioGap;
+ coverageLinks.children[1].hidden=!flowGap;
  if(!compared){result.textContent=series.length?'Wähle eine lokale Referenz.':'Importiere eine lokale Referenz-CSV.';return;}
  const end=compared.portfolio.at(-1),referenceEnd=compared.reference.at(-1);
  result.textContent=[
   end?'EUR-Index ab '+calendarDateLabel(compared.portfolio[0].date)+' (Basis 100) bis '+calendarDateLabel(end.date)+
    ' · Portfolio '+benchmarkNumber.format(end.total)+' · Referenz '+benchmarkNumber.format(referenceEnd.total)+'.':'',
   compared.spread===null?'':'Portfolio minus Referenz '+signedBenchmarkNumber.format(compared.spread)+' Prozentpunkte.',
-  compared.reason
+  compared.reason?'Für den gewählten Zeitraum fehlt eine vollständige Vergleichsbasis. '+compared.reason:''
  ].filter(Boolean).join(' ');
  if(end)attachChartInteractions(chart);
 }
@@ -916,6 +932,7 @@ function renderHistory(){
  const rate=start&&end?portfolioXirr(model,start,end,period):null;
  const twr=start&&end?portfolioTwr(model,start,end,period):null;
  const percent=v=>new Intl.NumberFormat('de-AT',{style:'percent',maximumFractionDigits:2}).format(v);
+ $('performancePeriod').textContent='Gewählter Zeitraum: '+historyPeriodLabel();
  $('performanceSummary').textContent=[rate==null?null:'IZF '+percent(rate),twr==null?null:'TTWROR '+percent(twr)].filter(Boolean).join(' · ');
  $('performanceInfo').innerHTML='<dl class="performance-metrics"><div><dt title="Interner Zinsfuß">IZF</dt><dd>'+
   (rate==null?'–':esc(percent(rate)+' pro Jahr'))+'</dd></div><div><dt title="Zeitgewichtete Rendite">TTWROR</dt><dd>'+
@@ -967,14 +984,18 @@ function renderHistory(){
  comparisonToggle.closest('label').hidden=!reference||relative;
  $('coverageCapital').hidden=Boolean(reference)||modelHistorySelected;
  $('coverageCapitalNote').hidden=Boolean(model.externalCashFlows?.length);
- const historyStart='<article class="portfolio-start-card" aria-labelledby="historyStartTitle"><h2 id="historyStartTitle">Mit dem Verlauf starten</h2>'+
-  '<p>Dein Vermögensverlauf entsteht automatisch aus deinen Positionen und Buchungen.</p><ul>'+
-  '<li>'+svg('history',18)+'<div><strong>Tagesverlauf</strong><span>Automatische Bewertung aus historischen Kursen und Buchungen.</span></div></li>'+
-  '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Rendite (IZF &amp; TTWROR)</strong><span>Geldgewichtete und zeitgewichtete Rendite für den gewählten Zeitraum.</span></div></li>'+
-  '<li>'+svg('more',18)+'<div><strong>Simulation</strong><span>Sparplan- und Markt-Szenarien auf Basis deines aktuellen Portfolios.</span></div></li></ul></article>';
+ const firstRun=!model.positions.length&&!hasJournalBookings();
+ const historyStart='<article class="portfolio-start-card" aria-labelledby="historyStartTitle"><h2 id="historyStartTitle" tabindex="-1">Mit dem Verlauf starten</h2><ul>'+
+  '<li>'+svg('history',18)+'<div><strong>Tagesverlauf</strong><span>Sieh, wie sich dein Vermögen anhand historischer Kurse und Buchungen entwickelt hat.</span></div></li>'+
+  '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Rendite</strong><span>Sieh die geldgewichtete und die zeitgewichtete Rendite für den gewählten Zeitraum.</span></div></li>'+
+  '<li>'+svg('more',18)+'<div><strong>Simulation</strong><span>Spiele durch, wie sich Sparraten, Entnahmen und Renditeannahmen auf dein Vermögen auswirken könnten.</span></div></li>'+
+  '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Benchmark</strong><span>Vergleiche deine zeitgewichtete Portfoliorendite mit einer lokal importierten Referenz.</span></div></li></ul></article>';
  const historyIncomplete='<div class="history-empty-content"><p>Für den Verlauf fehlen historische Kurse oder Bestände.</p><button type="button" class="btn outline" data-action="history-positions">Positionen und Historie prüfen</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>';
- $('historyChart').innerHTML=emptyHistory?(model.positions.length?historyIncomplete:historyStart):relative?drawRelativeHistory(gain,historyChartStyle,wealth.basis==='observed'&&!modelHistorySelected):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
+ const focusStart=firstRun&&location.hash==='#localBenchmark'&&
+  (document.activeElement===document.body||document.activeElement===$('historyStartTitle'));
+ $('historyChart').innerHTML=firstRun?historyStart:emptyHistory?historyIncomplete:relative?drawRelativeHistory(gain,historyChartStyle,wealth.basis==='observed'&&!modelHistorySelected):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
  comparisonToggle.closest('.history-capital-comparison').hidden=!$('historyChart').querySelector('.chart-plot')||relative||!reference;
+ if(focusStart)$('historyStartTitle').focus({preventScroll:true});
  attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderHistoryCalendar();}
 let concentration=null,instrumentLimit=50;
 function renderConcentration(){
@@ -3659,7 +3680,18 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
   const previous=instrumentLimit;instrumentLimit+=50;renderConcentration();
   $('instrumentAllocationBody').querySelector('[data-instrument-index="'+previous+'"] summary')?.focus();
  });
- $('localBenchmark').addEventListener('toggle',()=>{if($('localBenchmark').open)renderLocalBenchmark(selectedHistoryPeriod(wealthView().projection.days));});
+ $('benchmarkPeriods').addEventListener('click',event=>{
+  const button=event.target.closest('button[data-range]');
+  if(!button)return;
+  range=button.dataset.range;
+  calendarSelection=[];
+  renderHistory();
+ });
+ $('benchmarkCalendar').addEventListener('click',event=>historyCalendarDialog.show(event.currentTarget));
+ $('benchmarkCoverageLinks').addEventListener('click',event=>{
+  const link=event.target.closest('[data-benchmark-section]');
+  if(link)followSectionLink(event);
+ });
  $('localBenchmarkSelect').addEventListener('change',event=>{
   benchmarkSelection=event.target.value;
   renderLocalBenchmark(selectedHistoryPeriod(wealthView().projection.days));
@@ -4129,6 +4161,7 @@ const assetWizard=createAssetWizard($('wizardDialog'),{
  lookupListings:async(term)=>(await discoverSecurityListings(term,model.settings)).results
 });
 {const origin=$('driveOriginExample');if(origin&&/^https?:/.test(location.origin))origin.textContent=location.origin;}
+$('benchmarkPeriods').innerHTML=renderChartPeriodButtons('wealth','data-range',range);
 $('chartPeriods').innerHTML=groupExtraWealthPeriods(renderChartPeriodButtons('wealth','data-range',range));
 const historyOptionsDialog=(()=>{
  const options=$('chartPeriods').querySelector('.period-more');
@@ -4145,6 +4178,7 @@ const historyOptionsDialog=(()=>{
  options.after(panel);
  return bindDialogDisclosure(options,panel);
 })();
+document.body.append($('historyCalendarPanel'));
 const historyCalendarDialog=bindDialogDisclosure($('historyCalendarDisclosure'),$('historyCalendarPanel'),{
  prepare:()=>{
   $('chartPeriods').querySelector('[data-open-history-calendar]')?.setAttribute('aria-expanded','true');

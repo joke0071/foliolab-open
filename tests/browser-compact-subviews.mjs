@@ -109,7 +109,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(await p.locator('#positionListHead h3').count(),0);
    await fits('Positionen');
    await navigate('history');await section('historyDiagram');
-   assert.deepEqual(await tabs(),['Verlauf','Rendite','Simulation']);
+   assert.deepEqual(await tabs(),['Tagesverlauf','Rendite','Simulation','Benchmark']);
    assert.equal(await p.locator('#historyChart .series-observation-link').count(),0);
    assert.equal(await p.locator('#historyChart + .history-capital-comparison input').count(),1);
    assert.equal(await p.locator('#performanceDetails #compareCapital').count(),0);

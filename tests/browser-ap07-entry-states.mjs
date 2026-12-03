@@ -225,7 +225,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await page.getByRole('button',{name:'Alle Monate anzeigen'}).click();
    assert.equal(await page.locator('#bookingSearch').inputValue(),'');
    await go('history');
-   assert.deepEqual(await page.locator('#sectionNav a').allTextContents(),['Verlauf','Rendite','Simulation']);
+   assert.deepEqual(await page.locator('#sectionNav a').allTextContents(),['Tagesverlauf','Rendite','Simulation','Benchmark']);
    await page.goto(new URL('?page=history#snapshotManager',base).href);
    await shown('#historyPage');
    await page.waitForFunction(()=>location.hash==='');

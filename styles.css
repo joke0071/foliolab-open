@@ -3707,3 +3707,15 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 .allocation-plan-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .35rem .75rem; margin: .3rem 0 0; }
 .allocation-plan-metrics dt { font-size: .85em; }
 .allocation-plan-metrics dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+#historyValueMetric.history-subview > :is(.summary-line,.history-summary-values),
+#historyOverview.history-overview-empty > .history-controls,
+#localBenchmarkChart[hidden],
+#benchmarkCoverageLinks[hidden]{display:none}
+#localBenchmark h3{font-size:var(--type-body);margin:14px 0 8px}
+#benchmarkPeriods{flex-wrap:wrap;margin-bottom:8px}
+#benchmarkPeriods button,#benchmarkCalendar{min-height:44px}
+#localBenchmarkIdentity,#localBenchmarkImportStatus{overflow-wrap:anywhere}
+#localBenchmarkFile{max-width:100%}
+#benchmarkCoverageLinks a{display:block;width:fit-content;max-width:100%;white-space:normal}
+#benchmarkCoverageLinks a[hidden]{display:none}
