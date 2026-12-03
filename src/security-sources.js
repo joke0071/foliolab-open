@@ -4,8 +4,8 @@
  * EODHD: confirmed SYMBOL.EXCHANGE, EOD close; FMP: explicit feed symbol and
  * matching exchange; Twelve Data: existing strict listing verification.
  */
-import {marketstackBars,marketstackQuoteBars,marketstackListing} from './marketstack.js';
-import {enhanceKnownReferenceListing,referenceSearch} from './reference-listings.js';
+import {marketstackBars,marketstackQuoteBars,marketstackListing,marketstackInterval} from './marketstack.js';
+import {enhanceKnownReferenceListing,knownReferenceListing,referenceSearch} from './reference-listings.js';
 import {configuredMarketWorker,fetchWorkerEodhdBars} from './eodhd-worker-client.js';
 import {alphaVantageBars,alphaListing} from './alpha-vantage.js';
 import {units} from './decimal.js';
@@ -110,6 +110,29 @@ function parseBars(input,currency,expectedSymbol=null){
  const points=[...dates].sort(([a],[b])=>a.localeCompare(b)).map(([date,total])=>({date,total}));
  if(!points.length)throw Error('Keine gültigen Schlusskurse der konfigurierten Notierung.');
  return points;
+}
+export function securityHistoryGapSources(position,settings={}){
+ if(!['etf','stock','fund'].includes(position.kind)||!(position.listingSource||knownReferenceListing(position)))
+  throw Error('Börsennotierung für das Nachladen bestätigen.');
+ const p=enhanceKnownReferenceListing(position),listing=listingInfo(p);
+ return marketSourcePlan(p,settings).map(plan=>{
+  const mode=plan.source==='alpha'?'window':'interval';
+  if(plan.source==='eodhd'&&plan.ready){
+   const suffix=micForExchange[listing.mic||listing.exchange];
+   if(!suffix||configuredEodhd(p)!==listing.symbol+'.'+suffix)
+    return {...plan,mode,ready:false,reason:'EODHD-Symbol stimmt nicht mit dem bestätigten Handelsplatz überein.'};
+  }
+  return {...plan,mode};
+ });
+}
+export async function fetchSecurityHistoryGap(position,settings,provider,range,fetcher=globalThis.fetch){
+ const plan=securityHistoryGapSources(position,settings).find(item=>item.source===provider);
+ if(!plan?.ready)throw Error(plan?.reason||'Kursanbieter für diese Notierung nicht verfügbar.');
+ const p=enhanceKnownReferenceListing(position);
+ if(provider==='alpha')return alphaVantageBars(p,settings.alphaVantageKey,fetcher,{gaps:true});
+ if(provider==='marketstack')return marketstackInterval(p,settings.marketstackKey,range,fetcher);
+ const rows=await fetchWorkerEodhdBars(configuredEodhd(p),range.from,range.to,settings,fetcher);
+ return {points:rows.length?parseBars(rows,p.currency):[],source:'EODHD · eigener Worker'};
 }
 export async function fetchSecurityHistory(p,settings={},days=30,fetcher=globalThis.fetch){
  if(![7,30,90,180,365,1096,1826].includes(days))throw Error('Ungültiger Börsenkurszeitraum.');

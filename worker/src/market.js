@@ -4,8 +4,8 @@
  */
 const SYMBOL=/^[A-Z0-9^_-]{1,32}\.[A-Z0-9]{1,10}$/;
 const DAY=/^\d{4}-\d{2}-\d{2}$/;
-const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{
- 'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'
+const json=(data,status=200,extra={})=>new Response(JSON.stringify(data),{status,headers:{
+ 'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff',...extra
 }});
 const constantTimeEquals=(a,b)=>{
  const x=new TextEncoder().encode(a),y=new TextEncoder().encode(b);
@@ -44,7 +44,10 @@ export async function handleMarketRequest(request,env={},fetcher=globalThis.fetc
   const response=await fetcher(upstream.toString(),{headers:{accept:'application/json'},signal:abort.signal,
    redirect:'error',cache:'no-store'});
   if(response.status===401||response.status===403)return json({schemaVersion:1,status:'provider_denied'},403);
-  if(response.status===429||response.status===402)return json({schemaVersion:1,status:'rate_limited'},429);
+  if(response.status===429||response.status===402){
+   const retryAfter=response.headers.get('retry-after');
+   return json({schemaVersion:1,status:'rate_limited'},429,retryAfter?{'retry-after':retryAfter,'access-control-expose-headers':'Retry-After'}:{});
+  }
   if(!response.ok)return json({schemaVersion:1,status:'temporarily_unavailable'},502);
   const raw=await response.json();
   if(!Array.isArray(raw))return json({schemaVersion:1,status:'invalid_upstream'},502);

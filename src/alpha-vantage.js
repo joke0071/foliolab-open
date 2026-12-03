@@ -12,7 +12,6 @@ export function alphaListing(position){
 }
 const DB='foliolab-open-market-cache',STORE='cache';
 const day=now=>new Date(now).toISOString().slice(0,10);
-const dayEnd=now=>Date.parse(day(now)+'T00:00:00Z')+86400000;
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const failure=()=>Error('Lokaler Kurscache nicht verfügbar. Alpha-Vantage-Abfragen wurden zum Schutz des Tageslimits nicht gestartet.');
 
@@ -55,7 +54,7 @@ export async function alphaKeyId(key){
  return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
 }
 export function reserveAlphaBudget(old,now){
- const current=old?.day===day(now)?old:{day:day(now),used:0,nextAt:0,blockedUntil:0};
+ const current=old?.day===day(now)?old:{day:day(now),used:0,nextAt:0,blockedUntil:old?.blockedUntil??0};
  if(!Number.isInteger(current.used)||current.used<0||current.used>25||!Number.isFinite(current.nextAt)||!Number.isFinite(current.blockedUntil))throw failure();
  if(current.used>=25||current.blockedUntil>now)throw Error('Alpha Vantage: Anfragelimit erreicht. Gespeicherte Kurse bleiben erhalten; später erneut versuchen.');
  const scheduledAt=Math.max(now,current.nextAt);
@@ -87,18 +86,18 @@ export function parseAlphaDaily(data,symbol){
 }
 export function createAlphaClient({store=alphaCache(),clock=()=>Date.now(),pause=wait,fetcher=globalThis.fetch}={}){
  const pending=new Map();let tail=Promise.resolve();
- async function load(position,key,search=false){
+ async function load(position,key,search=false,gaps=false){
   const symbol=search?String(position).trim():alphaListing(position);
   if(search&&(symbol.length<2||symbol.length>120||/[<>\\\u0000-\u001f]/.test(symbol)))throw Error('Ungültige Wertpapiersuche.');
   const parse=search?parseAlphaSearch:parseAlphaDaily;
   if(typeof key!=='string'||!key.trim())throw Error('Eigener Alpha-Vantage-Schlüssel fehlt.');
   const id=await alphaKeyId(key),cacheKey=(search?'search:':'daily:')+symbol,budgetKey='budget:'+id;
-  const existing=await store.read(cacheKey);
+  const existing=gaps?null:await store.read(cacheKey);
   if(existing?.day===day(clock()))return {...parse(existing.data,symbol),cached:true};
-  const activeKey=id+':'+cacheKey;
+  const activeKey=id+':'+cacheKey+(gaps?':gaps':'');
   if(pending.has(activeKey))return structuredClone(await pending.get(activeKey));
   const job=tail.catch(()=>{}).then(async()=>{
-   const saved=await store.read(cacheKey);
+   const saved=gaps?null:await store.read(cacheKey);
    if(saved?.day===day(clock()))return {...parse(saved.data,symbol),cached:true};
    const reservation=await store.update(budgetKey,old=>reserveAlphaBudget(old,clock()));
    const delay=reservation.scheduledAt-clock();if(delay>0)await pause(delay);
@@ -107,6 +106,7 @@ export function createAlphaClient({store=alphaCache(),clock=()=>Date.now(),pause
    try{
     const data=await requestJSON(url.toString(),{fetcher,ttlMs:0,attempts:1});
     const result=parse(data,symbol);
+    if(gaps)return result;
     // Never persist arbitrary provider fields (an upstream payload could echo a
     // credential). Retain only validated public symbol/date/raw-close values.
     const cachedData=search?{bestMatches:result.results.map(p=>({'1. symbol':p.symbol+'.DEX','2. name':p.name,'3. type':p.type,'4. region':'XETRA','8. currency':p.currency}))}:{'Meta Data':{'2. Symbol':symbol,'3. Last Refreshed':result.points.at(-1).date},
@@ -115,7 +115,8 @@ export function createAlphaClient({store=alphaCache(),clock=()=>Date.now(),pause
     await store.update(cacheKey,()=>({day:day(clock()),data:cachedData}));
     return {...result,cached:false};
    }catch(error){
-    if(error.cooldown)await store.update(budgetKey,old=>({...old,blockedUntil:Math.min(dayEnd(clock()),clock()+error.cooldown)}));
+    const cooldown=error.status===429?Math.max(error.retryAfterMs||0,60000):error.cooldown;
+    if(cooldown)await store.update(budgetKey,old=>({...old,blockedUntil:Math.max(old.blockedUntil,clock()+cooldown)}));
     throw error;
    }finally{
     // A slow response must not consume the inter-request gap. The next queued
@@ -130,12 +131,12 @@ export function createAlphaClient({store=alphaCache(),clock=()=>Date.now(),pause
   tail=job;pending.set(activeKey,job);
   try{return structuredClone(await job);}finally{pending.delete(activeKey);}
  }
- return {load:(position,key)=>load(position,key),search:(term,key)=>load(term,key,true)};
+ return {load:(position,key,gaps)=>load(position,key,false,gaps),search:(term,key)=>load(term,key,true)};
 }
 const clients=new WeakMap();
-export async function alphaVantageBars(position,key,fetcher=globalThis.fetch){
+export async function alphaVantageBars(position,key,fetcher=globalThis.fetch,{gaps=false}={}){
  if(!clients.has(fetcher))clients.set(fetcher,createAlphaClient({fetcher}));
- return clients.get(fetcher).load(position,key);
+ return clients.get(fetcher).load(position,key,gaps);
 }
 
 

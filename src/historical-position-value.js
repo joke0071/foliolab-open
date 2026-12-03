@@ -97,10 +97,10 @@ export function historicalEURValue(quantity,price,fx,wallet=null){
  return quantity==='0'?'0':quantity!==null&&price!==null&&fx!==null?preciseValue(quantity,price,fx,wallet):null;
 }
 
-export function projectHistoricalPosition(model,positionId,{marketHistory=null,fxPoints=null,dates=null,walletDaysCache=new Map(),quantityReplay}={}){
+export function projectHistoricalPosition(model,positionId,{marketHistory=null,fxPoints=null,dates=null,expectedDates=[],walletDaysCache=new Map(),quantityReplay}={}){
  const p=model.positions.find(p=>p.id===positionId);if(!p)return {rows:[],segments:[],reason:'Positionsidentität fehlt.'};
  const {history,session,valuationCurrency,quotes,fx,fxDates}=historicalPositionMarket(model,p,{marketHistory,fxPoints});
- const calendar=[...new Set(dates??[...quotes.keys(),...(model.journalEntries||[]).filter(e=>e.postings.some(x=>x.positionId===positionId)).map(e=>e.date),...(session?.events||[]).filter(e=>e.timestamp).map(e=>e.timestamp.slice(0,10))].filter(Boolean))].sort();
+ const calendar=[...new Set(dates??[...expectedDates,...quotes.keys(),...(model.journalEntries||[]).filter(e=>e.postings.some(x=>x.positionId===positionId)).map(e=>e.date),...(session?.events||[]).filter(e=>e.timestamp).map(e=>e.timestamp.slice(0,10))].filter(Boolean))].sort();
  const quantities=p.wallet?.enabled?walletQuantities(model,p,calendar,walletDaysCache):historicalQuantityRows(model,positionId,calendar,quantityReplay);
  const rows=quantities.map(row=>{
   const price=p.kind==='cash'?'1':quotes.get(row.date)??null,fxExact=valuationCurrency==='EUR'?'1':fx.get(row.date)??null;
