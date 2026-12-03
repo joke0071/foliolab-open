@@ -1,0 +1,144 @@
+{
+  "serviceWorker": "foliolab-open-v460",
+  "product": {
+    "commit": "6e3b4765c48e1a9d354903c92c5090bbe031a668",
+    "tree": "417488583b2b7258d76d3b8acc01d1e1418a90b5"
+  },
+  "integration": {
+    "pullRequest": "https://github.com/joke0071/foliolab-open/pull/517",
+    "head": "56ff3c643a78c588f77237afaba3a39b58d509a7",
+    "testedMerge": "a415bdd91a7063aade999888b572e334fe643d53",
+    "tree": "417488583b2b7258d76d3b8acc01d1e1418a90b5",
+    "run": "https://github.com/joke0071/foliolab-open/actions/runs/47208362526",
+    "walletRun": "https://github.com/joke0071/foliolab-open/actions/runs/47208362506",
+    "conclusion": "success"
+  },
+  "release": {
+    "run": "https://github.com/joke0071/foliolab-open/actions/runs/47211698929/attempts/1",
+    "conclusion": "success",
+    "completedAt": "2026-12-03T22:56:39Z",
+    "combinedBrowserJob": "https://github.com/joke0071/foliolab-open/actions/runs/47211698929/job/144668303472",
+    "verificationOrigin": "http://127.0.0.1:4173/",
+    "browserChecks": [
+      {
+        "engines": [
+          "Chromium"
+        ],
+        "job": "https://github.com/joke0071/foliolab-open/actions/runs/47211698929/job/144641929902",
+        "artifact": "https://github.com/joke0071/foliolab-open/actions/runs/47211698929/artifacts/15780043283",
+        "artifactDigest": "sha256:c6aca81ac1d0d0878afaf26a98e04b6cdc52f6ced0ed27ef5af2a7da6e05d2a7",
+        "result": "PASS"
+      },
+      {
+        "engines": [
+          "Firefox",
+          "WebKit"
+        ],
+        "job": "https://github.com/joke0071/foliolab-open/actions/runs/47211698929/job/144641929852",
+        "artifact": "https://github.com/joke0071/foliolab-open/actions/runs/47211698929/artifacts/15781313875",
+        "artifactDigest": "sha256:504fec676ecaad1a86c0afce42536de2b4441035ade348b77f623da74405a572",
+        "result": "PASS"
+      }
+    ],
+    "cloudflare": {
+      "job": "https://github.com/joke0071/foliolab-open/actions/runs/47211698929/job/144641851751",
+      "productionOrigin": "https://foliolab.pages.dev/",
+      "deploymentOrigin": "https://9121f6cb.foliolab.pages.dev/",
+      "anonymousAccessLoginVerified": [
+        "/",
+        "/sw.js",
+        "/api/market",
+        "/x10"
+      ],
+      "authenticatedBrowserFlowVerified": false
+    }
+  },
+  "card": 11,
+  "package": "AP43/I03 · I04 · Dauerhafte CSV-Zuordnung",
+  "acceptedDate": "2026-12-03",
+  "selection": {
+    "X02": "Offen. Erforderlich ist ein nativer österreichischer Export und die zuordenbare Abrechnung desselben Geschäfts oder ein öffentlich gleichwertiges Paar mit prüfbarer Valuta, Cash- und Stückwirkung.",
+    "sources": [
+      {
+        "url": "https://support.traderepublic.com/de-at/845",
+        "finding": "Österreichische Anleitung zum Download von Abrechnungen, ohne Attributwerte eines konkreten Geschäfts."
+      },
+      {
+        "url": "https://forum.portfolio-performance.info/t/import-trade-republic-csv-transaktionsexport/39126",
+        "finding": "Generischer Transaktionsexport mit Depot- und Cash-Daten beschrieben, ohne zugehörigen österreichischen Originalbeleg für dieselbe Transaktion."
+      }
+    ]
+  },
+  "acceptance": {
+    "expected": {
+      "openingCashEUR": "100.00",
+      "file1ChangesEUR": [
+        "25.50",
+        "-10.25"
+      ],
+      "afterFile1CashEUR": "115.25",
+      "file2ChangesEUR": [
+        "8.75",
+        "-4.00"
+      ],
+      "closingCashEUR": "120.00",
+      "otherAccountCashEUR": "0.00",
+      "newBookings": 4,
+      "newJournalEntries": 4,
+      "wrongBindingBookings": 0,
+      "wrongBindingJournalWrites": 0,
+      "wrongBindingPortfolioCommits": 0,
+      "reimportPortfolioCommits": 0
+    },
+    "observedByEngine": [
+      {
+        "engine": "firefox",
+        "product": "6e3b4765c48e1a9d354903c92c5090bbe031a668",
+        "opening": "100",
+        "afterFirst": "115.25",
+        "closing": "120",
+        "importBookings": 4,
+        "importJournalEntries": 4,
+        "wrongBindingBookings": 0,
+        "wrongBindingJournalWrites": 0,
+        "wrongBindingIDBCommits": 0,
+        "reimportWrites": 0
+      },
+      {
+        "engine": "webkit",
+        "product": "6e3b4765c48e1a9d354903c92c5090bbe031a668",
+        "opening": "100",
+        "afterFirst": "115.25",
+        "closing": "120",
+        "importBookings": 4,
+        "importJournalEntries": 4,
+        "wrongBindingBookings": 0,
+        "wrongBindingJournalWrites": 0,
+        "wrongBindingIDBCommits": 0,
+        "reimportWrites": 0
+      },
+      {
+        "engine": "chromium",
+        "product": "6e3b4765c48e1a9d354903c92c5090bbe031a668",
+        "opening": "100",
+        "afterFirst": "115.25",
+        "closing": "120",
+        "importBookings": 4,
+        "importJournalEntries": 4,
+        "wrongBindingBookings": 0,
+        "wrongBindingJournalWrites": 0,
+        "wrongBindingIDBCommits": 0,
+        "reimportWrites": 0
+      }
+    ],
+    "nodeTestsPassed": 1677,
+    "providerFileOrders": 120,
+    "stage1": "7/7",
+    "tests": [
+      "tests/csv-template.test.mjs",
+      "tests/browser-csv-template.mjs",
+      "tests/shared-import.test.mjs"
+    ],
+    "fixture": "tests/csv-template-fixture.mjs"
+  }
+}
