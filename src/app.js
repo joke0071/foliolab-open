@@ -4178,7 +4178,6 @@ const historyOptionsDialog=(()=>{
  options.after(panel);
  return bindDialogDisclosure(options,panel);
 })();
-document.body.append($('historyCalendarPanel'));
 const historyCalendarDialog=bindDialogDisclosure($('historyCalendarDisclosure'),$('historyCalendarPanel'),{
  prepare:()=>{
   $('chartPeriods').querySelector('[data-open-history-calendar]')?.setAttribute('aria-expanded','true');

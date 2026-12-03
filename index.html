@@ -121,16 +121,6 @@
     <summary aria-label="Kalender zur Zeitraumwahl öffnen" title="Kalender zur Zeitraumwahl öffnen">
      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" /><path d="M8 14h.01" /><path d="M12 14h.01" /><path d="M16 14h.01" /><path d="M8 18h.01" /><path d="M12 18h.01" /><path d="M16 18h.01" /></svg>
     </summary>
-    <dialog class="app-dialog dialog-compact history-calendar-panel" id="historyCalendarPanel" role="dialog" aria-modal="true" aria-labelledby="historyCalendarTitle">
-     <div class="dialog-head"><h2 id="historyCalendarTitle" tabindex="-1">Zeitraum wählen</h2><button class="icon-close" type="button" aria-label="Schließen" data-dialog-close>×</button></div>
-     <div class="dialog-body">
-     <div class="history-calendar-header"><button type="button" id="historyCalendarPrev" aria-label="Vorheriger Monat">‹</button><strong id="historyCalendarMonth"></strong><button type="button" id="historyCalendarNext" aria-label="Nächster Monat">›</button></div>
-     <div class="history-calendar-weekdays" aria-hidden="true"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div>
-     <div id="historyCalendarGrid" class="history-calendar-grid" role="group" aria-label="Bewertungstage und Zeitraum"></div>
-     <div class="history-calendar-foot"><span id="historyCalendarHint">Starttag und Endtag wählen · Punkte markieren bewertete Tage.</span><button id="historyCalendarReset" type="button">Alle anzeigen</button></div>
-     </div>
-     <div class="dialog-footer"><button type="button" class="btn light" data-dialog-close>Schließen</button></div>
-    </dialog>
    </details>
 
    </div>
@@ -214,6 +204,16 @@
    </details>
   </div>
  </section>
+ <dialog class="app-dialog dialog-compact history-calendar-panel" id="historyCalendarPanel" role="dialog" aria-modal="true" aria-labelledby="historyCalendarTitle">
+  <div class="dialog-head"><h2 id="historyCalendarTitle" tabindex="-1">Zeitraum wählen</h2><button class="icon-close" type="button" aria-label="Schließen" data-dialog-close>×</button></div>
+  <div class="dialog-body">
+  <div class="history-calendar-header"><button type="button" id="historyCalendarPrev" aria-label="Vorheriger Monat">‹</button><strong id="historyCalendarMonth"></strong><button type="button" id="historyCalendarNext" aria-label="Nächster Monat">›</button></div>
+  <div class="history-calendar-weekdays" aria-hidden="true"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div>
+  <div id="historyCalendarGrid" class="history-calendar-grid" role="group" aria-label="Bewertungstage und Zeitraum"></div>
+  <div class="history-calendar-foot"><span id="historyCalendarHint">Starttag und Endtag wählen · Punkte markieren bewertete Tage.</span><button id="historyCalendarReset" type="button">Alle anzeigen</button></div>
+  </div>
+  <div class="dialog-footer"><button type="button" class="btn light" data-dialog-close>Schließen</button></div>
+ </dialog>
  </section>
  <section class="page" id="positionsPage"><section id="qualityReviewPanel" class="panel quality-review-panel" hidden aria-labelledby="qualityReviewHeading"><div class="quality-review-head"><div><h2 id="qualityReviewHeading" tabindex="-1">Prüfbereich</h2></div><button type="button" class="btn outline" data-action="close-quality-review">Zurück</button></div><p id="qualityReviewIntro"></p><div id="qualityReviewSummary" class="quality-review-summary"></div><div id="qualityReviewSourceActions" class="quality-review-source-actions"></div><p id="qualityReviewRefreshStatus" class="small-help" role="status" aria-live="polite"></p><details id="qualityReviewRefreshErrors" hidden><summary>Details zur letzten Aktualisierung</summary><p id="qualityReviewRefreshErrorText" class="small-help"></p></details><p id="qualityReviewProgress" class="small-help" role="status" aria-live="polite"></p><div class="position-search-tools hidden" id="qualityReviewTools"><label class="field"><span>Prüfhinweise</span><select id="qualityReviewKind"><option value="all">Alle Hinweise</option><option value="quote">Kurse</option><option value="history">Historie</option></select></label><label class="field"><span>Konto</span><select id="qualityReviewAccount"><option value="">Alle Konten</option></select></label><details class="advanced-apis" hidden id="legacyQuoteAudit"><summary>Anzeige- und Exaktkurse abgleichen</summary>
  <p class="small-help more-panel-intro">Prüft gespeicherte Anzeige- und Exaktkurse lokal, ohne Daten zu übertragen oder zu verändern.</p>
