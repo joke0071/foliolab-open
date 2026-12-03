@@ -88,7 +88,7 @@ function sourceNumber(s){
  if(s.length>100||!/^[-+]?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?$/.test(s))throw Error();
  return exact(units(s.replaceAll('.','').replace(',','.')));
 }
-function sourceKind(details,type){
+function sourceKind({details,amountCurrency},type,dialect,amount){
  if(/storno/i.test(details))return /fusion/i.test(details)?'fusion-cancellation':'cancellation';
  if(/thesaurier/i.test(details))return 'accumulation';
  if(/lagerstellenwechsel/i.test(details))return 'custody-change';
@@ -99,6 +99,8 @@ function sourceKind(details,type){
   if(/^(?:Kapitalertragsteuer|KESt)(?:\s|$)/i.test(details))return 'cash-tax';
   if(/^(?:Habenzinsen|Zinsgutschrift|Zinsabschluss|Zinsen)(?:\s|$)/i.test(details))return 'cash-interest';
   if(/^(?:Dividendengutschrift|Dividende|Ausschüttung)(?:\s|$)/i.test(details))return 'cash-dividend';
+  if(!dialect&&amountCurrency==='EUR'&&amount&&amount!=='0'&&!amount.startsWith('-')&&
+   /^Erträgnisausschüttung\s+\S/i.test(details))return 'cash-dividend';
   if(/^(?:Depotgebühr|Kontoführungsgebühr)(?:\s|$)/i.test(details))return 'cash-fee';
  }
  if(/(?:^|\W)ORDER\s+Kauf(?:\W|$)/i.test(details))return 'order-buy';
@@ -156,7 +158,7 @@ function project(input,encoding,header){
    else if(header&&!(key==='unit'?/^(?:Stk\.?|Stück|%|[A-Z]{3})$/i:/^(?:[A-Z]{3}|%)$/).test(values[key]))issues.push(key+': Einheit/Währung ungeklärt.');
   }
   if(dialect)issues.push(type==='depot'?FLATEX_MISSING_SCOPE:FLATEX_MISSING_SCOPE.replace('Depotkennung','Kontokennung'));
-  const kind=sourceKind(values.details,type);
+  const kind=sourceKind(values,type,dialect,numbers.amount);
   if(kind==='unclassified')issues.push('Quellereignis ungeklärt; keine Buchungsannahme.');
   const m=/(?:^|\s)ORDER\s+(Kauf|Verkauf)\s+([A-Z]{2}[A-Z0-9]{10})\s+(\d+)\s*$/i.exec(values.details);
   const order=m?Object.freeze({type:m[1].toLowerCase()==='kauf'?'buy':'sell',isin:m[2].toUpperCase(),reference:m[3]}):null;

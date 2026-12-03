@@ -341,6 +341,10 @@ Vorhandene flatex-native-, Settlement-, Gebühren- und FIFO-Pfade. Teilfüllunge
 
 U Signatur, Valuta, Gebühren/Steuer und Paarung. I Einzelereignisse bis Cash-/Stückendsaldo, Storno, Replay, identische Lots. B Vorschau und Bestätigung. R vorhandene Teilfüllungen und fünf Quellen. X05 nur für neue Originalaussage. Bei einem vorhandenen passenden Original darf I05 vor TR rücken.
 
+**Auswahl und Umfang · 3. Dezember 2026.** Ein privater Classic-Kontoumsatzexport reproduzierte auf SW457 die fehlende Buchungsrolle für ein positives EUR-Cash-Ereignis mit dem Präfix `Erträgnisausschüttung`. Im Original stehen Buchungstag, Valuta, EUR-Betrag, Konto- und Bankreferenz. Die Sollwirkung ist genau eine Ausschüttung in Höhe des gebuchten Nettobetrags. Die Depotmenge und bestehenden FIFO-Lots bleiben betrags- und mengengleich. Der Depotexport dient zum Abgleich, ob bereits ein Gegenbeleg mit derselben Referenz vorliegt. Für Karte 9 fehlt das X02-Belegpaar. Karte 10 wird gemäß Lieferreihenfolge vorgezogen. [Formatmatrix](FLH03_PROVIDER_MATRIX.md)
+
+Der bestehende Modus „EUR-Erträge, Gebühren und Steuern“ prüft den Vorgang nach bestätigter Kontobindung und belegtem Anfangsstichtag. Freigegeben wird ausschließlich die positive Classic-EUR-Variante als Cash-Ausschüttung. Abweichende Währungen, nicht positive Beträge, Stornos und Depotvorgänge erhalten daraus keine neue Buchungsfreigabe. Die synthetische Abnahme erwartet aus 100,00 EUR Anfangssaldo und 7,45 EUR Ausschüttung einen Endsaldo von 107,45 EUR, dazu unverändert 2 Stück mit einem offenen FIFO-Lot über 24,00 EUR sowie 12,00 EUR realisiertem Ergebnis aus den vorherigen Trades. Preview und Wiederimport dürfen keine Speicherrevision erzeugen. [Fachtest](../tests/flatex-distribution.test.mjs) · [Browsertest](../tests/browser-flatex-distribution.mjs)
+
 </details>
 
 <details>
