@@ -8,3 +8,5 @@ await import('./browser-booking-reference-fx.mjs');
 await import('./browser-history-gap-recovery.mjs');
 
 await import('./browser-ap46-benchmark.mjs');
+
+await import('./browser-allocation-plan.mjs');

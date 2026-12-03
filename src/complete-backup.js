@@ -1,3 +1,4 @@
+import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
 import {withoutRetiredSettings} from './retired-providers.js';
 import {portableWalletHistory} from './wallet-history-state.js';
@@ -26,6 +27,10 @@ export function portableSettings(input){
  for(const [key,value] of Object.entries(defaults)){
   if(!own(input,key))continue;
   const candidate=input[key];
+  if(key==='allocationPlan'){
+   result[key]=validateAllocationPlan(candidate);
+   continue;
+  }
   if(typeof value==='boolean'){
    if(typeof candidate!=='boolean')throw Error('Einstellung '+key+' muss ein Wahrheitswert sein.');
   }else if(typeof value==='string')checkedString(candidate,'Einstellung '+key);
@@ -51,7 +56,7 @@ export function createCompleteBackup(data,configuration=null,history=null){
   (Object.hasOwn(data,'snapshots')||data.journalHistoryVersion!==JOURNAL_HISTORY_VERSION)))throw Error('Ungültige Portfoliodaten.');
  assertDataVersion(data);
  validateUnpricedUSDTransfers(data);
- const copy={kind:COMPLETE_BACKUP_KIND,backupVersion:COMPLETE_BACKUP_VERSION,createdAt:new Date().toISOString(),data:{...data,positions:data.positions.map(p=>({...p,...normalizePositionFX(p,{legacy:true})})),settings:defaultSettings()}};
+ const copy={kind:COMPLETE_BACKUP_KIND,backupVersion:COMPLETE_BACKUP_VERSION,createdAt:new Date().toISOString(),data:{...data,positions:data.positions.map(p=>({...p,...normalizePositionFX(p,{legacy:true})})),settings:{...defaultSettings(),allocationPlan:validateAllocationPlan(data.settings?.allocationPlan)}}};
  if(configuration!==null){
   if(!plain(configuration))throw Error('Backup-Konfiguration ungültig.');
   copy.configuration={

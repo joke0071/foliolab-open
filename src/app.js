@@ -1,3 +1,4 @@
+import {bindAllocationPlan} from './allocation-plan-ui.js';
 import {appendOnboardingAccount} from './asset-wizard-core.js';
 import {isDerivedQuoteText} from './journal-migration.js';
 import {withRetainedFlatexDepot} from './flatex-net-settlement.js';
@@ -127,6 +128,9 @@ let positionValueFilterRaw='',positionValueFilterExact='0',positionValueFilterEr
 let legacyAuditPerformed=false;let page='dashboard',filter='all',range='all',catalog=POPULAR_COINS.slice(),fullCatalog=false,editor=null,toastTimer=null,installPrompt=null,busy=false,positionLimit=100,bookingLimit=100,listingReviewOpen=false,listingReviewLimit=50;
 const $=id=>document.getElementById(id), esc=escapeHTML;
 const refreshPortfolioProjection=bindPortfolioProjection($('portfolioProjection'),()=>model);
+const allocationPlanUI=bindAllocationPlan($('allocationPlan'),{getModel:()=>model,types:TYPES,
+ canSave:()=>!saving&&!loadFailure&&!otherTabChangedPortfolio,
+ commit:plan=>save({...model,settings:{...model.settings,allocationPlan:plan}},{resetFilter:false})});
 const transferMatchingUI=createTransferMatchingUI({focusFallback:bookingTransferFocusFallback,getModel:()=>model,assertCurrent:async()=>{assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();},commit:async draft=>{assertBookingWritable();model=draft;await save();},onCreate:kind=>kind==='cash'?assetWizard.open({kind:'cash'}):openBooking(),canCreate:kind=>!$(kind==='cash'?'addWizard':'addBooking').disabled});
 const bookingHistoryUI=createBookingHistoryUI({getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),commit:draft=>save(draft,{resetFilter:false})});
 const walletHistoryUI=createWalletHistoryUI({getModel:()=>model,commit:draft=>save(draft,{resetFilter:false}),commitBooking:draft=>{
@@ -982,6 +986,7 @@ function renderConcentration(){
 function renderPositions(){
  const emptyPositions=!model.positions.length,addAsset=$('addWizard');
  $('instrumentAllocation').hidden=emptyPositions||qualityReviewOpen;
+ allocationPlanUI.render();
  if($('instrumentAllocation').open)renderConcentration();
  positionActionsHome.hidden=emptyPositions;
  addAsset.classList.toggle('responsive-action',!emptyPositions);
@@ -3788,7 +3793,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
   openModal($('restoreProgress'));
   if(loadFailure&&portfolioStore.isIndexedDB){
     if(!recoveryDownloaded)throw Error('Zuerst die beschädigte IndexedDB-Originaldatei herunterladen.');
-    imported.settings=configuration?configuration.settings:defaultSettings();
+    imported.settings={...(configuration?.settings??defaultSettings()),allocationPlan:imported.settings.allocationPlan};
     await portfolioStore.recoverFromBackup(imported,recoveryOriginal);
     restoreCommitted=true;
     if(v2Envelope){followUp='Backup-Passwort';await adoptBackupPassword(v2Envelope,password);}
@@ -3796,7 +3801,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
     if(configuration)applyImportedDriveConfiguration(configuration);
     location.reload();return;
   }
-  imported.settings=configuration?configuration.settings:{...defaultSettings(),...model.settings};
+  imported.settings={...(configuration?.settings??model.settings),allocationPlan:imported.settings.allocationPlan};
   await save(imported,{csvImport:null});
   restoreCommitted=true;loadFailure=null;
   const revision=portfolioStore.revision,legacyRaw=portfolioStore.legacyRaw;
@@ -3880,7 +3885,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
         if(loadFailure){
           if(!portfolioStore.isIndexedDB||!recoveryDownloaded)throw Error('Beschädigte Originaldaten zuerst unter „Daten retten“ exportieren, danach Wiederherstellung erneut starten.');
           const accepted=decideImportedConfiguration(configuration);
-          imported.settings=accepted?accepted.settings:defaultSettings();
+          imported.settings={...(accepted?.settings??defaultSettings()),allocationPlan:imported.settings.allocationPlan};
           await portfolioStore.recoverFromBackup(imported,recoveryOriginal);
           restoreCommitted=true;
           if(accepted)applyImportedDriveConfiguration(accepted);
@@ -3897,7 +3902,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
           }
         }
         const accepted=decideImportedConfiguration(configuration);
-        imported.settings=accepted?accepted.settings:{...defaultSettings(),...model.settings};
+        imported.settings={...(accepted?.settings??model.settings),allocationPlan:imported.settings.allocationPlan};
         const previous=model;
         model=imported;filter='all';
         try{await save(undefined,{csvImport:null})}catch(error){
@@ -4242,7 +4247,8 @@ function apiSettingsHasDraft(){
 function pwaUpdateShouldDefer(){
  const active=document.activeElement;
  return saving||busy||Boolean(editor)||Boolean(document.querySelector('dialog[open]'))||
-  Boolean(active&&active.matches('input, textarea, select, [contenteditable="true"]'))||apiSettingsHasDraft();
+  Boolean(active&&active.matches('input, textarea, select, [contenteditable="true"]'))||
+  Boolean(document.querySelector('#allocationPlanEditor:not([hidden]), #allocationSimulation:not([hidden])'))||apiSettingsHasDraft();
 }
 function showPwaUpdateNotice(){
  let banner=$('pwaUpdateNotice');

@@ -1,3 +1,4 @@
+import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
 import {withoutRetiredSettings,retiredSettingsPresent} from './retired-providers.js';
 import {backup, safeImport, migratePortfolio, STORE_KEY,defaultSettings} from './model.js';
@@ -81,6 +82,10 @@ function portableSettings(settings) {
  const values={};
  for(const [key,reference] of Object.entries(defaults)){
   const value=Object.hasOwn(settings,key)?settings[key]:reference;
+  if(key==='allocationPlan'){
+   values[key]=validateAllocationPlan(value);
+   continue;
+  }
   if(typeof value!==typeof reference|| (typeof value==='string'&&value.length>4096))
    throw Error('Ungültige Einstellung: '+key);
   values[key]=value;
