@@ -1,0 +1,298 @@
+{
+  "package": "AP46/E09.T / PA05 lokal · Lokaler Benchmark im Verlauf",
+  "serviceWorker": "foliolab-open-v455",
+  "integration": {
+    "pr": "https://github.com/joke0071/foliolab-open/pull/511",
+    "prHead": "cc85d2ff248544069298ddc1fd0fe2b83a9d4aeb",
+    "testedMergeRef": "dba284a9340a2ee7f31dc9f338c967c5cc2f8b72",
+    "testedTree": "b2703173ebb858061d1cea4474b32fe165dd14b0",
+    "mainBase": "27156ae549d2507843a3aa77b9afc59b3d2bc406",
+    "integrationRun": "https://github.com/joke0071/foliolab-open/actions/runs/47082466038",
+    "runAttempt": 1,
+    "conclusion": "success",
+    "jobs": {
+      "plan": {
+        "id": 144169893311,
+        "name": "Determine FAST / INTEGRATION / RELEASE",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47082466038/job/144169893311",
+        "conclusion": "success"
+      },
+      "chromiumAndNode": {
+        "id": 144170071016,
+        "name": "test",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47082466038/job/144170071016",
+        "conclusion": "success"
+      },
+      "crossEngine1": {
+        "id": 144170071127,
+        "name": "cross-engine (1)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47082466038/job/144170071127",
+        "conclusion": "success"
+      },
+      "crossEngineETF": {
+        "id": 144170071260,
+        "name": "cross-engine (2)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47082466038/job/144170071260",
+        "conclusion": "success"
+      },
+      "crossEngine3": {
+        "id": 144170071101,
+        "name": "cross-engine (3)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47082466038/job/144170071101",
+        "conclusion": "success"
+      },
+      "qualityChromium": {
+        "id": 144170071216,
+        "name": "quality-chromium",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47082466038/job/144170071216",
+        "conclusion": "success"
+      },
+      "qualityCross": {
+        "id": 144170070953,
+        "name": "quality-cross",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47082466038/job/144170070953",
+        "conclusion": "success"
+      },
+      "walletScan": {
+        "id": 144169697758,
+        "name": "tests",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47082466030/job/144169697758",
+        "conclusion": "success"
+      }
+    },
+    "artifacts": {
+      "stage": {
+        "id": 15708050463,
+        "name": "ci-stage-dba284a9340a2ee7f31dc9f338c967c5cc2f8b72",
+        "digest": "sha256:7e0123f4ab85605b1088d7922315eb3e73f83649702710d309657f056495f226",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47082466038/artifacts/15708050463"
+      },
+      "test": {
+        "id": 15708751598,
+        "name": "release-gates-dba284a9340a2ee7f31dc9f338c967c5cc2f8b72",
+        "digest": "sha256:238afd4243acee185df8735d4fa732579d188d8b8a6beff93cbad3305ed05de5",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47082466038/artifacts/15708751598"
+      },
+      "crossEngineETF": {
+        "id": 15707698098,
+        "name": "cross-engine-gates-dba284a9340a2ee7f31dc9f338c967c5cc2f8b72-2",
+        "digest": "sha256:6897b59c631484805c15aa0cb02f9b4534461b35cc53ae94d209ae3978962b82",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47082466038/artifacts/15707698098"
+      }
+    }
+  },
+  "release": {
+    "commit": "e6afa51b32bc74a4d12d6108e3322b7cf6b68669",
+    "tree": "b2703173ebb858061d1cea4474b32fe165dd14b0",
+    "run": 47085679009,
+    "runAttempt": 1,
+    "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/attempts/1",
+    "conclusion": "success",
+    "jobs": {
+      "plan": {
+        "id": 144180953729,
+        "name": "Determine FAST / INTEGRATION / RELEASE",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144180953729",
+        "conclusion": "success"
+      },
+      "chromiumAndNode": {
+        "id": 144181142243,
+        "name": "test",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144181142243",
+        "conclusion": "success"
+      },
+      "crossEngine1": {
+        "id": 144181142403,
+        "name": "cross-engine (1)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144181142403",
+        "conclusion": "success"
+      },
+      "crossEngineETF": {
+        "id": 144181142232,
+        "name": "cross-engine (2)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144181142232",
+        "conclusion": "success"
+      },
+      "crossEngine3": {
+        "id": 144181142299,
+        "name": "cross-engine (3)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144181142299",
+        "conclusion": "success"
+      },
+      "qualityChromium": {
+        "id": 144181142420,
+        "name": "quality-chromium",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144181142420",
+        "conclusion": "success"
+      },
+      "qualityCross": {
+        "id": 144181142179,
+        "name": "quality-cross",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144181142179",
+        "conclusion": "success"
+      },
+      "cloudflareAccess": {
+        "id": 144194492480,
+        "name": "cloudflare-access",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144194492480",
+        "conclusion": "success"
+      },
+      "chromium": {
+        "id": 144194592426,
+        "name": "Release package browser acceptance (Chromium)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144194592426",
+        "conclusion": "success"
+      },
+      "firefoxWebkit": {
+        "id": 144194592738,
+        "name": "Release package browser acceptance (Firefox/WebKit)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144194592738",
+        "conclusion": "success"
+      },
+      "combined": {
+        "id": 144219560836,
+        "name": "Release package browser acceptance",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144219560836",
+        "conclusion": "success"
+      }
+    },
+    "artifacts": {
+      "chromium": {
+        "id": 15710923678,
+        "name": "release-package-acceptance-chromium-e6afa51b32bc74a4d12d6108e3322b7cf6b68669-1",
+        "digest": "sha256:b1013d615d983ca60d2f8931b978e492b4076144c8e94068b4132a7f419ff9ea",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/artifacts/15710923678"
+      },
+      "firefoxWebkit": {
+        "id": 15711944225,
+        "name": "release-package-acceptance-cross-e6afa51b32bc74a4d12d6108e3322b7cf6b68669-1",
+        "digest": "sha256:25e7045f04ced090a1c440279c4c62670a293e86fccf44967013a4296d00804c",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/artifacts/15711944225"
+      },
+      "mainTest": {
+        "id": 15708199654,
+        "name": "release-gates-e6afa51b32bc74a4d12d6108e3322b7cf6b68669",
+        "digest": "sha256:237a3fadc01f14ec706c859f2a4ba2e0c87e2668fcbab18a35b280d5bfb9865f",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/artifacts/15708199654"
+      }
+    }
+  },
+  "verificationScope": {
+    "local": {
+      "nodeTestsPassed": 1667,
+      "nodeFailures": 0,
+      "chromiumBenchmark": "PASS",
+      "firefoxBenchmark": "PASS",
+      "webkitBenchmark": "PASS"
+    },
+    "releasePackage": {
+      "origin": "http://127.0.0.1:4173/",
+      "commitVerifiedInBothPackageJobs": "e6afa51b32bc74a4d12d6108e3322b7cf6b68669",
+      "engines": [
+        "Chromium",
+        "Firefox",
+        "WebKit"
+      ],
+      "chromiumAssetSha256Matches": 177,
+      "chromiumGroupsPassed": 11,
+      "chromiumAxeScans": 22,
+      "benchmarkResult": "PASS",
+      "benchmarkLogs": {
+        "chromium": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144194592426",
+        "firefoxAndWebKit": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144194592738"
+      }
+    },
+    "protectedProductionOrigin": {
+      "origin": "https://foliolab.pages.dev",
+      "deploymentOrigin": "https://1f98314a.foliolab.pages.dev",
+      "job": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144194492480",
+      "anonymousAccessLoginVerifiedOnBothOrigins": [
+        "/",
+        "/sw.js",
+        "/api/market",
+        "/x10"
+      ],
+      "authenticatedBenchmarkFlowMeasured": false,
+      "scope": "Login-Weiterleitung des Cloudflare-Deployments. Der fachliche Benchmarktest lief im Releasepaket."
+    }
+  },
+  "functionalAcceptance": {
+    "independentOracle": {
+      "result": "PASS",
+      "dates": [
+        "2026-11-27",
+        "2026-11-30",
+        "2026-12-01"
+      ],
+      "startEUR": 100,
+      "beforeExternalFlowEUR": 110,
+      "externalFlowEUR": 100,
+      "afterExternalFlowEUR": 210,
+      "endEUR": 231,
+      "portfolioTtwrorPercent": 21,
+      "portfolioEndIndex": 121,
+      "referenceCases": [
+        {
+          "referenceEndIndex": 121,
+          "portfolioMinusReferencePercentagePoints": 0
+        },
+        {
+          "referenceEndIndex": 120,
+          "portfolioMinusReferencePercentagePoints": 1
+        }
+      ],
+      "test": "https://github.com/joke0071/foliolab-open/blob/e6afa51b32bc74a4d12d6108e3322b7cf6b68669/tests/ap46-benchmark.test.mjs"
+    },
+    "coverage": {
+      "result": "PASS",
+      "observations": [
+        "Handelskalender überspringt Wochenenden und belegte Schließtage. Der Test umfasst Thanksgiving auf XNYS bei offenem XETR.",
+        "Der EUR-Vergleich verwendet datierte FX-Belege. Fehlende Tageskurse und FX-Belege begrenzen den Verlauf auf das belegte gemeinsame Fenster.",
+        "Die Browser-Reihe mit fehlendem Referenzkurs meldet 2026-11-30. Bei nur einem gemeinsamen Tag wird kein Spread gezeigt.",
+        "Unbelegte Flussgrenzen und reine Price-Return-Reihen zeigen keinen Spread. Keine Interpolation oder Dietz-Ersatzrendite.",
+        "Split und reinvestierte Ausschüttung fließen je einmal über Rohkurse und Buchungsjournal ein."
+      ]
+    },
+    "browser": {
+      "result": "PASS",
+      "checks": [
+        "Lokaler CSV-Dateipicker bis Indexwerte 100, 110, 121",
+        "Referenzwechsel und Zeitraumwechsel setzen eine neue gemeinsame Basis",
+        "Tastatur zeigt beide Werte am selben Tag",
+        "Neustart ohne Netzwerk zeigt die gespeicherte VWCE-Referenz",
+        "Rohkursbestände in IndexedDB bleiben gleich"
+      ],
+      "test": "https://github.com/joke0071/foliolab-open/blob/e6afa51b32bc74a4d12d6108e3322b7cf6b68669/tests/browser-ap46-benchmark.mjs"
+    },
+    "regressions": {
+      "result": "PASS",
+      "areas": [
+        "IZF",
+        "Modified Dietz",
+        "Drawdown",
+        "PA04 Erträge",
+        "AP46/V01",
+        "AP46/V02",
+        "rohe Schlusskurse"
+      ],
+      "portfolioAnalysisTest": "https://github.com/joke0071/foliolab-open/blob/e6afa51b32bc74a4d12d6108e3322b7cf6b68669/tests/portfolio-analysis.test.mjs",
+      "mainJob": "https://github.com/joke0071/foliolab-open/actions/runs/47085679009/job/144181142243"
+    }
+  },
+  "preexistingPullRequests": [
+    {
+      "pr": "https://github.com/joke0071/foliolab-open/pull/427",
+      "target": "feature/flh04-revisions-20261113-b5ddfe1c",
+      "mergeCommit": "03156f1d2fa38d5ede095b269757741be60b93b8",
+      "checks": "https://github.com/joke0071/foliolab-open/actions/runs/45559424391",
+      "scope": "Isoliertes Ablaufmodell, Modelltests und Reviewentwurf."
+    }
+  ],
+  "cardAcceptance": {
+    "card": 5,
+    "status": "COMPLETED",
+    "date": "2026-12-03",
+    "stage1Before": "4/7",
+    "stage1Accepted": "5/7"
+  }
+}
