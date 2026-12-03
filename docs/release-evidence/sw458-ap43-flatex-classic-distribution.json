@@ -1,0 +1,105 @@
+{
+  "card": 10,
+  "package": "AP43/I05 · flatex AT Classic – positive EUR-Erträgnisausschüttungen",
+  "serviceWorker": "foliolab-open-v458",
+  "acceptedDate": "2026-12-03",
+  "integration": {
+    "pullRequest": "https://github.com/joke0071/foliolab-open/pull/515",
+    "head": "825c260991263578ff8203e989445766dae6e19c",
+    "testedMerge": "174623fe6394baaafa81aad82345b1932b5c70cc",
+    "tree": "2c4a6bbbce3526b5ce1238d269fbceda988a66b5",
+    "run": "https://github.com/joke0071/foliolab-open/actions/runs/47183486576",
+    "walletRun": "https://github.com/joke0071/foliolab-open/actions/runs/47183487174",
+    "conclusion": "success"
+  },
+  "release": {
+    "commit": "0d8c15ab87cab34337634493325a3eb0acb3e84b",
+    "tree": "2c4a6bbbce3526b5ce1238d269fbceda988a66b5",
+    "run": "https://github.com/joke0071/foliolab-open/actions/runs/47186851260/attempts/1",
+    "conclusion": "success",
+    "combinedBrowserJob": "https://github.com/joke0071/foliolab-open/actions/runs/47186851260/job/144575745993",
+    "verificationOrigin": "http://127.0.0.1:4173/",
+    "browserChecks": [
+      {
+        "engines": [
+          "Chromium"
+        ],
+        "job": "https://github.com/joke0071/foliolab-open/actions/runs/47186851260/job/144553187834",
+        "artifact": "https://github.com/joke0071/foliolab-open/actions/runs/47186851260/artifacts/15768538599",
+        "artifactDigest": "sha256:c52a3126d9ff7934fd4ceb2a72e45195ee731dfa4822fca15ac95d4b1da27f01",
+        "result": "PASS"
+      },
+      {
+        "engines": [
+          "Firefox",
+          "WebKit"
+        ],
+        "job": "https://github.com/joke0071/foliolab-open/actions/runs/47186851260/job/144553187798",
+        "artifact": "https://github.com/joke0071/foliolab-open/actions/runs/47186851260/artifacts/15770017396",
+        "artifactDigest": "sha256:1d17a43d6080918bb2e22d9d0c9aa79f0ed8c1114a81686a1d85cf82e9a67651",
+        "result": "PASS"
+      }
+    ],
+    "cloudflare": {
+      "job": "https://github.com/joke0071/foliolab-open/actions/runs/47186851260/job/144553090918",
+      "productionOrigin": "https://foliolab.pages.dev/",
+      "deploymentOrigin": "https://f028dc9e.foliolab.pages.dev/",
+      "anonymousAccessLoginVerified": [
+        "/",
+        "/sw.js",
+        "/api/market",
+        "/x10"
+      ],
+      "authenticatedBrowserFlowVerified": false
+    }
+  },
+  "acceptance": {
+    "nodeTestsPassedLocally": 1674,
+    "providerFileOrders": 120,
+    "unitAndIntegrationTest": "tests/flatex-distribution.test.mjs",
+    "releaseBrowserTest": "tests/browser-flatex-distribution.mjs",
+    "expected": {
+      "openingCashEUR": "100.00",
+      "distributionEUR": "7.45",
+      "closingCashEUR": "107.45",
+      "closingShares": "2",
+      "remainingFifoLots": [
+        {
+          "shares": "2",
+          "basisEUR": "24.00"
+        }
+      ],
+      "realizedEUR": "12.00",
+      "importWriteRevisions": 1,
+      "previewWriteRevisions": 0,
+      "negativeVariantWriteRevisions": 0,
+      "repeatWriteRevisions": 0
+    },
+    "observed": {
+      "openingCashEUR": "100.00",
+      "distributionEUR": "7.45",
+      "closingCashEUR": "107.45",
+      "closingShares": "2",
+      "remainingFifoLots": [
+        {
+          "shares": "2",
+          "basisEUR": "24.00"
+        }
+      ],
+      "realizedEUR": "12.00",
+      "importWriteRevisions": 1,
+      "previewWriteRevisions": 0,
+      "negativeVariantWriteRevisions": 0,
+      "repeatWriteRevisions": 0
+    },
+    "bookingDay": "1999-01-02",
+    "valueDay": "1999-01-04",
+    "originalEvidence": {
+      "format": "Classic-Kontoumsatzexport, 10 Spalten",
+      "gapOnSW457": "Eigenständige positive EUR-Erträgnisausschüttung blieb ungeklärt.",
+      "comparison": "Separater CSV-/Decimal-Abgleich von Netto, Buchungstag, Valuta und Bankreferenz. Stücksaldo, FIFO und Ausgangs-Cash im isolierten Prüfkonto sind synthetisch.",
+      "externalEvidenceStillNeeded": "Unabhängige historische Anfangs- und Endsalden für eine Gesamthistorienabnahme. X02-Belegpaar für TR AT."
+    },
+    "stage1": "7/7"
+  }
+}
