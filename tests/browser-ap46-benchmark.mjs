@@ -84,6 +84,7 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   for(const width of [320,390]){
    await page.setViewportSize({width,height:850});
    await assertFits();
+   assert.ok(await plot.evaluate(el=>el.getBoundingClientRect().width>100),'Readable plot at '+width+'px');
    assert.equal(await page.locator('#historyOverview').evaluate(el=>el.offsetHeight),0);
    assert.equal(await page.locator('#historyValueAmount').isVisible(),false);
   }

@@ -3719,3 +3719,12 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 #localBenchmarkFile{max-width:100%}
 #benchmarkCoverageLinks a{display:block;width:fit-content;max-width:100%;white-space:normal}
 #benchmarkCoverageLinks a[hidden]{display:none}
+#localBenchmarkChart .chart-interactive{
+ grid-template-columns:fit-content(28%) minmax(0,1fr);
+ grid-template-rows:minmax(0,1fr) auto auto;
+}
+#localBenchmarkChart .chart-interactive>.small-help{
+ grid-column:1 / -1;
+ margin:0;
+ overflow-wrap:anywhere;
+}
