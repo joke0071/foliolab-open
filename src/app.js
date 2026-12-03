@@ -874,7 +874,7 @@ function historyPeriodLabel(){
 }
 function renderLocalBenchmark(days){
  if(page!=='history'||$('localBenchmark').classList.contains('section-obscured'))return;
- syncChartPeriodButtons($('benchmarkPeriods'),'data-range',range);
+ syncChartPeriodButtons($('benchmarkPeriods'),'data-benchmark-range',range);
  $('benchmarkPeriodLabel').textContent='Gewählt: '+historyPeriodLabel();
  const series=model.localBenchmarks??[], select=$('localBenchmarkSelect');
  const entries=series.map(reference=>[localBenchmarkId(reference),reference.name+' · '+reference.symbol+' / '+reference.mic+' / '+reference.currency+' · '+benchmarkPriceTypes[reference.priceType]]);
@@ -3681,9 +3681,9 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
   $('instrumentAllocationBody').querySelector('[data-instrument-index="'+previous+'"] summary')?.focus();
  });
  $('benchmarkPeriods').addEventListener('click',event=>{
-  const button=event.target.closest('button[data-range]');
+  const button=event.target.closest('button[data-benchmark-range]');
   if(!button)return;
-  range=button.dataset.range;
+  range=button.dataset.benchmarkRange;
   calendarSelection=[];
   renderHistory();
  });
@@ -4161,7 +4161,7 @@ const assetWizard=createAssetWizard($('wizardDialog'),{
  lookupListings:async(term)=>(await discoverSecurityListings(term,model.settings)).results
 });
 {const origin=$('driveOriginExample');if(origin&&/^https?:/.test(location.origin))origin.textContent=location.origin;}
-$('benchmarkPeriods').innerHTML=renderChartPeriodButtons('wealth','data-range',range);
+$('benchmarkPeriods').innerHTML=renderChartPeriodButtons('wealth','data-benchmark-range',range);
 $('chartPeriods').innerHTML=groupExtraWealthPeriods(renderChartPeriodButtons('wealth','data-range',range));
 const historyOptionsDialog=(()=>{
  const options=$('chartPeriods').querySelector('.period-more');

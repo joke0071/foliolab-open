@@ -38,6 +38,8 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
  const seeded=benchmarkPortfolio();
  try{
   await page.clock.setFixedTime(new Date('2026-12-05T12:00:00Z'));
+  await page.goto(base);
+  await page.waitForFunction(()=>navigator.serviceWorker.controller);
   await page.goto(history);
   await page.locator('#historyStartTitle').waitFor();
   await assertFocus('historyStartTitle');
@@ -69,11 +71,13 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await plot.focus();
   await page.keyboard.press('Home');
   await compareValue.filter({hasText:'Alternative: 100'}).waitFor();
-  assert.equal(await tooltip.locator('strong').innerText(),'100');
+  await tooltip.locator('strong').waitFor();
+  assert.equal(await tooltip.locator('strong').textContent(),'100');
   await page.keyboard.press('End');
   await compareValue.filter({hasText:'Alternative: 120'}).waitFor();
-  assert.equal(await tooltip.locator('strong').innerText(),'121');
-  await page.locator('#benchmarkPeriods button[data-range="week"]').press('Enter');
+  await tooltip.locator('strong').waitFor();
+  assert.equal(await tooltip.locator('strong').textContent(),'121');
+  await page.locator('#benchmarkPeriods button[data-benchmark-range="week"]').press('Enter');
   const rebased=await indexPoints();
   assert.deepEqual(rebased.map(point=>point.value),['100','110']);
   assert.match(rebased.at(-1).compareValue,/109,09/);
@@ -113,7 +117,7 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await activeSection('localBenchmark');
   assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/Alternative/);
   assert.match(await result.innerText(),/109,09/);
-  await page.locator('#benchmarkPeriods button[data-range="all"]').press('Enter');
+  await page.locator('#benchmarkPeriods button[data-benchmark-range="all"]').press('Enter');
   const select=page.locator('#localBenchmarkSelect');
   await select.selectOption({label:(await select.locator('option').allTextContents())[1]});
   await result.filter({hasText:'Portfolio minus Referenz 0 Prozentpunkte'}).waitFor();
@@ -130,8 +134,12 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await page.locator('#localBenchmarkImportStatus').filter({hasText:'Referenz entfernt.'}).waitFor();
   await assertFocus('localBenchmarkSelect');
 
+  // Reload the app shell at its regular history entry, then select Benchmark offline.
+  await page.goto(new URL('?page=history',base).href);
+  await page.waitForFunction(()=>navigator.serviceWorker.controller);
   await context.setOffline(true);
   await page.reload();
+  await page.locator('#sectionNav [data-section="localBenchmark"]').click();
   await open();
   await result.filter({hasText:'Portfolio minus Referenz 0 Prozentpunkte'}).waitFor();
   assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/VWCE/);

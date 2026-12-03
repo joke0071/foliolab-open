@@ -21,7 +21,7 @@ export const CHART_PERIODS = Object.freeze({
   Object.freeze({value:'max',label:'Max',days:null})
  ])
 });
-const ATTRIBUTES=new Set(['data-mini-range','data-range','data-position-range']);
+const ATTRIBUTES=new Set(['data-mini-range','data-range','data-position-range','data-benchmark-range']);
 function periods(kind){
  const choices=CHART_PERIODS[kind];
  if(!choices)throw Error('Unbekannter Diagrammtyp.');
