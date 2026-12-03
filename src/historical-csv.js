@@ -1,6 +1,8 @@
+import {expectedSecurityTradingDays} from './security-trading-calendar.js';
 import {historyIdentity} from './history-evidence-cache.js';
 /** Strict, offline historical closing-price CSV import; never reads or changes holdings. */
 const MAX_BYTES=1500000,MAX_POINTS=6500;
+const benchmarkValue=value=>typeof value==='number'&&value>=1e-12&&value<=1e9;
 const ISO=/^\d{4}-\d{2}-\d{2}$/;
 const dateOK=d=>ISO.test(d)&&!Number.isNaN(Date.parse(d))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d&&d<=new Date().toISOString().slice(0,10);
 const header=x=>String(x??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -49,14 +51,17 @@ function matchColumn(cols,exact,partial=[]){
  for(const word of partial){const idx=cols.findIndex(x=>x.startsWith(word));if(idx>=0)return idx;}
  return -1;
 }
-export function parseHistoricalPriceCSV(text,position){
+function historyCSVRows(text){
  if(typeof text!=='string'||text.length>MAX_BYTES||text.length<12)throw Error('CSV fehlt oder ist zu groß (max. 1,5 MB).');
  const input=text.replace(/^\uFEFF/,'');
  const first=input.split(/\r?\n/,1)[0];
  const candidate=[',',';','\t'].map(d=>[d,rowsCSV(first,d)[0]?.length||0]).sort((a,b)=>b[1]-a[1])[0];
  const delimiter=candidate?.[1]>=2?candidate[0]:null;
  if(!delimiter)throw Error('CSV benötigt getrennte Spalten (Komma, Semikolon oder Tab).');
- const rows=rowsCSV(input,delimiter);
+ return rowsCSV(input,delimiter);
+}
+export function parseHistoricalPriceCSV(text,position){
+ const rows=historyCSVRows(text);
  if(rows.length<3)throw Error('Mindestens zwei Kursdaten und eine Kopfzeile erforderlich.');
  const h=rows[0].map(header);
  const date=matchColumn(h,['datum','date','datetime','tradingdate','handelsdatum','zeitstempel','timestamp']);
@@ -110,4 +115,71 @@ export function importedHistoryForPeriod(model,position,days=30,now=Date.now()){
  const start=days==='max'?'0000-01-01':new Date(now-(days-1)*86400000).toISOString().slice(0,10),end=new Date(now).toISOString().slice(0,10);
  return {kind:'market',source:valid.source,currency:valid.currency,...(valid.fxPoints?{fxPoints:valid.fxPoints}:{}),
   points:valid.points.filter(p=>p.date>=start&&p.date<=end)};
+}
+
+export const benchmarkPriceTypes={
+ totalReturn:'Total Return (reinvestierte Erträge)',
+ adjustedTotalReturn:'Adjustierter Schlusskurs (reinvestierte Erträge)',
+ priceReturn:'Price Return (ohne reinvestierte Erträge)'
+};
+export function localBenchmarkId({name,symbol,mic,isin,currency,priceType}){
+ return JSON.stringify([symbol,mic,isin,currency,priceType,name]);
+}
+export function validateLocalBenchmark(series){
+ const {name,symbol,mic,isin,currency,priceType,points}=series??{};
+ if(typeof name!=='string'||!name.trim()||name.length>120||/[\u0000-\u001f]/.test(name)||
+    typeof symbol!=='string'||!/^[A-Z0-9._-]{1,32}$/.test(symbol)||
+    typeof isin!=='string'||isin!==''&&!/^[A-Z]{2}[A-Z0-9]{10}$/.test(isin)||
+    typeof currency!=='string'||!/^[A-Z]{3}$/.test(currency)||!Object.hasOwn(benchmarkPriceTypes,priceType))
+  throw Error('Name, Ticker, Handelsplatz, Währung oder Kursart der Referenz sind ungültig.');
+ if(!Array.isArray(points)||points.length<2||points.length>MAX_POINTS)
+  throw Error('Die Referenz braucht mindestens zwei unterschiedliche Kurstage.');
+ const start=points[0]?.date,end=points.at(-1)?.date;
+ const calendar=new Set(expectedSecurityTradingDays({mic},start,end));
+ let last='';
+ const checked=points.map(point=>{
+  const {date,total,rate,referenceDate}=point??{};
+  if(!dateOK(date)||!calendar.has(date)||date<=last||!benchmarkValue(total))
+   throw Error('Referenzkurs ungültig, doppelt, unsortiert oder außerhalb der Handelszeiten: '+date+'.');
+  last=date;
+  if(currency==='EUR'&&(rate!=null||referenceDate!=null))
+   throw Error('EUR-Referenz benötigt keinen Wechselkurs.');
+  if(rate==null&&referenceDate==null)return {date,total};
+  if(!benchmarkValue(rate)||typeof referenceDate!=='string'||
+     !dateOK(referenceDate)||referenceDate>date||Date.parse(date)-Date.parse(referenceDate)>7*864e5)
+   throw Error('Datierter EUR-Wechselkursbeleg der Referenz ungültig: '+date+'.');
+  return {date,total,rate,referenceDate};
+ });
+ return {name,symbol,mic,isin,currency,priceType,points:checked};
+}
+export function parseLocalBenchmarkCSV(text){
+ const [first,...rows]=historyCSVRows(text);
+ if(!first||rows.length<2)throw Error('Referenz-CSV benötigt eine Kopfzeile und mindestens zwei Kurstage.');
+ const columns=first.map(header);
+ const column=key=>columns.indexOf(key);
+ const priceTypes=Object.keys(benchmarkPriceTypes).filter(key=>column(key.toLowerCase())>=0);
+ if(priceTypes.length!==1||new Set(columns).size!==columns.length||
+    ['date','name','ticker','mic','currency'].some(key=>column(key)<0))
+  throw Error('Referenz-CSV benötigt Date, Name, Ticker, MIC, Currency und genau eine Kursart: TotalReturn, AdjustedTotalReturn oder PriceReturn.');
+ const [priceType]=priceTypes;
+ let listing;
+ const points=rows.map((row,i)=>{
+  if(row.length!==columns.length)throw Error('Abweichende Spaltenzahl in Zeile '+(i+2)+'.');
+  const get=key=>row[column(key)]??'';
+  const identity={name:get('name'),symbol:get('ticker').toUpperCase(),mic:get('mic').toUpperCase(),
+   isin:get('isin').toUpperCase(),currency:get('currency').toUpperCase(),priceType};
+  listing??=identity;
+  if(localBenchmarkId(listing)!==localBenchmarkId(identity))throw Error('Listing oder Name wechseln in Zeile '+(i+2)+'.');
+  const date=parseDate(get('date'));
+  const total=parseNumber(get(priceType.toLowerCase()));
+  const rate=get('eurperunit'),referenceDate=get('fxdate');
+  return {date,total,...(rate||referenceDate?{rate:parseNumber(rate),referenceDate:parseDate(referenceDate)}:{})};
+ });
+ return validateLocalBenchmark({...listing,points:points.sort((a,b)=>a.date.localeCompare(b.date))});
+}
+export function validateLocalBenchmarks(series){
+ if(!Array.isArray(series)||series.length>10)throw Error('Bis zu zehn lokale Referenzen sind möglich.');
+ const checked=series.map(validateLocalBenchmark);
+ if(new Set(checked.map(localBenchmarkId)).size!==checked.length)throw Error('Doppelte lokale Referenz im Datenstand.');
+ return checked;
 }

@@ -147,6 +147,25 @@
    <a class="history-action-link" id="capitalCompareHelp" href="?page=history#performanceDetails">Rendite und Geldflüsse prüfen →</a>
   </div>
  </div></details>
+ <details class="performance-details" id="localBenchmark">
+  <summary><span class="history-disclosure-title">Benchmark</span></summary>
+  <div class="performance-details-body">
+   <label class="field"><span>Lokale Referenz</span><select id="localBenchmarkSelect"></select></label>
+   <p class="small-help" id="localBenchmarkIdentity" hidden></p>
+   <p class="small-help" id="localBenchmarkResult" role="status"></p>
+   <div id="localBenchmarkChart" class="chart-area" hidden></div>
+   <details class="analysis-disclosure">
+    <summary>Referenzen verwalten</summary>
+    <form id="localBenchmarkImport">
+     <p class="small-help" id="localBenchmarkCsvHelp">CSV-Spalten: Date, TotalReturn, Name, Ticker, MIC, ISIN, Currency. Für belegte, ertragsbereinigte Schlusskurse verwende AdjustedTotalReturn. Für reine Kursreihen verwende PriceReturn. Fremdwährungen benötigen EURPerUnit und FXDate. Unterstützte Handelsplätze: XETR, XFRA, XNYS, XNAS (2021–2028).</p>
+     <label class="field"><span>Referenz-CSV</span><input id="localBenchmarkFile" type="file" accept=".csv,text/csv" required aria-describedby="localBenchmarkCsvHelp"></label>
+     <button type="submit" class="btn outline">Referenz importieren</button>
+     <button type="button" class="btn outline" id="localBenchmarkRemove" hidden>Gewählte Referenz entfernen</button>
+     <p class="small-help" id="localBenchmarkImportStatus" role="status"></p>
+    </form>
+   </details>
+  </div>
+ </details>
  </div><div class="panel history-insights">
  <details class="performance-details" id="performanceDetails" data-view-title="Rendite"><summary><span class="history-disclosure-title"><span class="history-disclosure-icon" data-history-icon="chart-no-axes-combined" aria-hidden="true"></span>Rendite</span><small id="performanceSummary">Noch nicht verfügbar</small></summary>
  <div class="performance-details-body">
