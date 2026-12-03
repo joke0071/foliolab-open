@@ -257,11 +257,15 @@ export function attachChartInteractions(container) {
    const date=document.createElement('span'),value=document.createElement('strong');
    date.textContent=point.date;value.textContent=point.value;
    tip.append(date,value);
+   if(point.compareValue){
+    const comparison=document.createElement('span');
+    comparison.dataset.chartComparisonValue='';
+    comparison.textContent=point.compareValue;tip.append(comparison);
+   }
    const details=document.createElement('div');details.className='chart-tooltip-detail';
    if(point.detail&&point.detail!=='Erfasster Kontrollpunkt, keine interpolierte Tagesbewertung'){
     const extra=document.createElement('span');extra.textContent=point.detail;details.append(extra);
    }
-   if(point.compareValue){const extra=document.createElement('span');extra.textContent=point.compareValue;details.append(extra);}
    if(details.children.length){details.tabIndex=0;details.setAttribute('aria-label','Details zum Diagrammpunkt');tip.append(details);}
    cursor.classList.remove('hidden');tip.classList.remove('hidden');
  }

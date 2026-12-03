@@ -48,10 +48,15 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
 
   await upload(benchmarkCsv({end:120,name:'Alternative',symbol:'ALT',isin:'IE0000000001'}));
   await result.filter({hasText:'Portfolio minus Referenz +'+benchmarkOracle.spread+' Prozentpunkte'}).waitFor();
-  await plot.press('Home');
-  assert.match(await plot.locator('.chart-tooltip').innerText(),/100[\s\S]*Alternative: 100/);
-  await plot.press('End');
-  assert.match(await plot.locator('.chart-tooltip').innerText(),/121[\s\S]*Alternative: 120/);
+  const tooltip=plot.locator('.chart-tooltip');
+  const compareValue=tooltip.locator('[data-chart-comparison-value]');
+  await plot.focus();
+  await page.keyboard.press('Home');
+  await compareValue.filter({hasText:'Alternative: 100'}).waitFor();
+  assert.equal(await tooltip.locator('strong').innerText(),'100');
+  await page.keyboard.press('End');
+  await compareValue.filter({hasText:'Alternative: 120'}).waitFor();
+  assert.equal(await tooltip.locator('strong').innerText(),'121');
   await page.locator('#chartPeriods button[data-range="week"]').press('Enter');
   const rebased=await indexPoints();
   assert.deepEqual(rebased.map(point=>point.value),['100','110']);
