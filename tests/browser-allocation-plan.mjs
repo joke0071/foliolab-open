@@ -11,9 +11,15 @@ for (const engine of (process.env.ETF_SOURCE_ENGINES || 'chromium').split(',')) 
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.accept());
-  const go = query => page.goto(new URL(query, base).href);
+  const go = async query => {
+    await page.goto(new URL(query, base).href);
+    // The load event can precede the app's asynchronous IndexedDB bootstrap.
+    await page.locator('#appStartup[hidden]').waitFor({state: 'attached'});
+  };
   const open = async () => {
-    await page.locator('#allocationPlan > summary').press('Enter');
+    const summary = page.locator('#allocationPlan > summary');
+    await summary.waitFor({state: 'visible'});
+    await summary.press('Enter');
     await page.locator('#editAllocationPlan').waitFor();
   };
   const button = name => page.getByRole('button', {name, exact: true});
