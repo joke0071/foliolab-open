@@ -1,3 +1,4 @@
+import {validateCSVTemplates} from './csv-template.js';
 import {validateAllocationPlan} from './allocation-plan.js';
 import {JOURNAL_HISTORY_VERSION,omitLegacyPortfolioTotals,removeLegacyPortfolioTotals,migrateOpeningBalances,skippedTotalMessage,normalizeLegacyQuoteText} from './journal-migration.js';
 import {euroFormatter} from './format.js';
@@ -364,6 +365,7 @@ export function safeImport(raw,{migrate=false,report=null}={}){
   if(unifiedFormat)m.version=5;
   if(sourceFormat){m.version=6;m.csvSourceState=raw.csvSourceState;}
   assertDataVersion(m);
+  if(raw.csvTemplates!==undefined)m.csvTemplates=validateCSVTemplates(raw.csvTemplates,m);
   if(sourceFormat)m.csvSourceState=structuredClone(m.csvSourceState);
   return m;
 }
@@ -373,7 +375,7 @@ export function migratePortfolio(raw){
  const model=candidate.journalHistoryVersion===JOURNAL_HISTORY_VERSION?candidate:safeImport(migrateOpeningBalances(candidate));
  return {model,message:skippedTotalMessage(skipped,{empty:!model.positions.length&&!model.bookings.length})};
 }
-export function backup(model,{includeHistory=false,omitRetiredTotals=false}={}){assertDataVersion(model);validateUnpricedUSDTransfers(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings={...defaultSettings(),allocationPlan:validateAllocationPlan(model.settings?.allocationPlan)};if(omitRetiredTotals)omitLegacyPortfolioTotals(copy);return JSON.stringify(copy,null,2);}
+export function backup(model,{includeHistory=false,omitRetiredTotals=false}={}){assertDataVersion(model);if(model.csvTemplates!==undefined)validateCSVTemplates(model.csvTemplates,model);validateUnpricedUSDTransfers(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings={...defaultSettings(),allocationPlan:validateAllocationPlan(model.settings?.allocationPlan)};if(omitRetiredTotals)omitLegacyPortfolioTotals(copy);return JSON.stringify(copy,null,2);}
 /** Daten niemals stillschweigend durch ein leeres Portfolio ersetzen, wenn der Speicher fehlerhaft ist. */
 const observedStorage=new WeakMap();
 export function load(storage=globalThis.localStorage){

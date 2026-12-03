@@ -36,7 +36,7 @@ function resolvePosition(model,key,defaultId,allowedAccountId=''){
  return hits[0];
 }
 /** Preview never changes original portfolio; transaction engine validates clone only. */
-export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositionId='',positionOverrides={},skippedLines=[],allowedAccountId='',fxRateOverrides={},sourceId='generic-csv',sourceIdentities={}}={}){
+export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositionId='',positionOverrides={},skippedLines=[],allowedAccountId='',allowedCashAccountId,fxRateOverrides={},sourceId='generic-csv',sourceIdentities={}}={}){
  const baseline=JSON.stringify(model);
  const draft=structuredClone(model),claimedIds=new Set();
  let nativeSeen=model.bookings.some(b=>b.importSource?.sourceId?.startsWith('flatex-native-'));
@@ -64,7 +64,7 @@ export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositi
      const position=resolvePosition(draft,positionOverrides[index]||data[mapping.position],defaultPositionId,allowedAccountId);
      positions.push(position.id);
      const type=typeOf(data[mapping.type]),cashName=String(data[mapping.cashPosition]??'').trim();
-     const cashId=cashName?resolvePosition(draft,cashName,'').id:cashPositionId;
+     const cashId=cashName?resolvePosition(draft,cashName,'',allowedCashAccountId).id:cashPositionId;
      if(['buy','sell'].includes(type)){
       if(cashId)positions.push(cashId);
       else complete=false;
@@ -83,7 +83,7 @@ export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositi
   try{
    const d=item.data,type=typeOf(d[mapping.type]);if(!type)throw Error('Buchungstyp unbekannt.');
    const pos=resolvePosition(draft,positionOverrides[item.index]||d[mapping.position],defaultPositionId,allowedAccountId);
-   if(allowedAccountId&&pos.accountId!==allowedAccountId)throw Error('Anlage gehört nicht zum gewählten Depot. Bitte Flatex-Depot und ISIN prüfen.');
+   if(allowedAccountId&&pos.accountId!==allowedAccountId)throw Error('Anlage gehört nicht zum gewählten Konto. Bitte Kontozuordnung prüfen.');
    const qty=normalizeCSVNumber(d[mapping.quantity]);
    if(['buy','sell'].includes(type)&&!String(d[mapping.unitPrice]??'').trim())throw Error('Historischer Ausführungskurs fehlt. Aktueller Kurs wird nicht eingesetzt.');
    const price=normalizeCSVNumber(d[mapping.unitPrice]||pos.price,{optional:true});
@@ -95,7 +95,9 @@ export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositi
    const ref=String(d[mapping.externalId]||'').trim();
    if(ref.length>200)throw Error('Buchungs-ID ist zu lang.');
    const linked=String(d[mapping.cashPosition]||'').trim();
-   const c=linked?resolvePosition(draft,linked,'').id:(['buy','sell'].includes(type)?cashPositionId||'':'');
+   const c=linked?resolvePosition(draft,linked,'',allowedCashAccountId).id:(['buy','sell'].includes(type)?cashPositionId||'':'');
+   if(c&&allowedCashAccountId!==undefined&&!draft.positions.some(p=>p.id===c&&p.kind==='cash'&&p.accountId===allowedCashAccountId))
+    throw Error('Verrechnungskonto weicht von der bestätigten Kontobindung ab.');
    const row={type,date:item.date,positionId:pos.id,quantity:qty,unitPrice:price,feeEUR:fee,taxEUR:tax,fxRate:fx,cashPositionId:c,notes:String(d[mapping.notes]||'').slice(0,180),externalId:ref};
    const origin=sourceIdentities[item.index]||parsed.sourceIdentities?.[item.index];
    const trade=['buy','sell'].includes(type);
