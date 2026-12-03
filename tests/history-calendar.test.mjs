@@ -20,7 +20,7 @@ test('history has compact periods, popup calendar and no aggregate snapshot cont
  assert.doesNotMatch(html,/<details class="snapshot-manager" id="snapshotManager" open/);
  assert.doesNotMatch(html,/Entwicklung nach Stichtagen/);
  assert.match(html,/class="panel history-panel" role="region" aria-label="Vermögensstände im Zeitverlauf"/);
- assert.match(readFileSync(new URL('../src/section-views.js',import.meta.url),'utf8'),/\['historyDiagram','Verlauf'\]/);
+ assert.match(readFileSync(new URL('../src/section-views.js',import.meta.url),'utf8'),/\['historyDiagram','Tagesverlauf'\]/);
  assert.match(css,/@media\(max-width:380px\)/);
 });
 

@@ -14,9 +14,17 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   const db=await openPortfolioDB();
   try{return JSON.parse((await readPortfolioRecord(db)).raw);}finally{db.close();}
  });
+ const history=new URL('?page=history#localBenchmark',base).href;
+ const assertFocus=id=>page.waitForFunction(value=>document.activeElement?.id===value,id,{timeout:6000});
+ const activeSection=id=>page.waitForFunction(value=>{
+  const active=document.querySelector('#sectionNav [aria-current="page"]');
+  return active?.dataset.section===value&&active===document.activeElement;
+ },id,{timeout:6000});
+ const assertFits=()=>page.evaluate(()=>{
+  if(document.documentElement.scrollWidth>innerWidth)throw Error('Horizontal page overflow');
+ });
  const open=async()=>{
-  await page.locator('#historyChart').waitFor();
-  await page.locator('#localBenchmark > summary').press('Enter');
+  await page.locator('#localBenchmark').waitFor();
   await page.locator('#localBenchmarkSelect').waitFor();
  };
  const upload=async csv=>{
@@ -32,13 +40,23 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await page.clock.setFixedTime(new Date('2026-12-05T12:00:00Z'));
   await page.goto(base);
   await page.waitForFunction(()=>navigator.serviceWorker.controller);
+  await page.goto(history);
+  await page.locator('#historyStartTitle').waitFor();
+  await assertFocus('historyStartTitle');
+  assert.deepEqual(await page.locator('#historyChart li strong').allTextContents(),['Tagesverlauf','Rendite','Simulation','Benchmark']);
+  for(const id of ['localBenchmark','historyDiagram','sectionNav']){
+   assert.equal(await page.locator('#'+id).evaluate(el=>el.offsetHeight),0,id);
+  }
+  await assertFits();
+  await page.waitForFunction(()=>navigator.serviceWorker.controller);
   await page.evaluate(async model=>{
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
    const store=new PortfolioStorage();await store.initialize();await store.save(model);store.close();
   },seeded);
-  await page.goto(new URL('?page=history',base).href);
+  await page.reload();
   await open();
-  await page.locator('#localBenchmark .analysis-disclosure > summary').press('Enter');
+  await result.filter({hasText:'Importiere eine lokale Referenz-CSV.'}).waitFor();
+  assert.equal(await page.locator('#localBenchmarkChart').evaluate(el=>el.offsetHeight),0);
   await upload(benchmarkCsv());
   await result.filter({hasText:'Portfolio '+Math.round(benchmarkOracle.portfolio)+' · Referenz '+benchmarkOracle.reference}).waitFor();
   assert.match(await result.innerText(),/Portfolio minus Referenz 0 Prozentpunkte/);
@@ -53,15 +71,54 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await plot.focus();
   await page.keyboard.press('Home');
   await compareValue.filter({hasText:'Alternative: 100'}).waitFor();
-  assert.equal(await tooltip.locator('strong').innerText(),'100');
+  await tooltip.locator('strong').waitFor();
+  assert.equal(await tooltip.locator('strong').textContent(),'100');
   await page.keyboard.press('End');
   await compareValue.filter({hasText:'Alternative: 120'}).waitFor();
-  assert.equal(await tooltip.locator('strong').innerText(),'121');
-  await page.locator('#chartPeriods button[data-range="week"]').press('Enter');
+  await tooltip.locator('strong').waitFor();
+  assert.equal(await tooltip.locator('strong').textContent(),'121');
+  await page.locator('#benchmarkPeriods button[data-benchmark-range="week"]').press('Enter');
   const rebased=await indexPoints();
   assert.deepEqual(rebased.map(point=>point.value),['100','110']);
   assert.match(rebased.at(-1).compareValue,/109,09/);
-  await page.locator('#chartPeriods button[data-range="all"]').press('Enter');
+  for(const width of [320,390]){
+   await page.setViewportSize({width,height:850});
+   await assertFits();
+   assert.ok(await plot.evaluate(el=>el.getBoundingClientRect().width>100),'Readable plot at '+width+'px');
+   assert.equal(await page.locator('#historyOverview').evaluate(el=>el.offsetHeight),0);
+   assert.equal(await page.locator('#historyValueAmount').isVisible(),false);
+  }
+  const calendar=page.locator('#benchmarkCalendar');
+  await calendar.press('Enter');
+  await page.locator('#historyCalendarPanel').waitFor();
+  await page.keyboard.press('Escape');
+  await assertFocus('benchmarkCalendar');
+  await calendar.press('Enter');
+  if(!await page.locator('[data-calendar-day="2026-11-30"]').count())await page.locator('#historyCalendarPrev').click();
+  await page.locator('[data-calendar-day="2026-11-30"]').click();
+  await page.locator('#historyCalendarNext').click();
+  await page.locator('[data-calendar-day="2026-12-01"]').click();
+  await assertFocus('benchmarkCalendar');
+  assert.match(await page.locator('#benchmarkPeriodLabel').innerText(),/30\.11\.2026.*01\.12\.2026/);
+  const tab=id=>page.locator('#sectionNav [data-section="'+id+'"]');
+  await tab('localBenchmark').press('Home');
+  await tab('historyDiagram').press('Enter');
+  await activeSection('historyDiagram');
+  await tab('historyDiagram').press('ArrowRight');
+  await tab('performanceDetails').press('Enter');
+  await activeSection('performanceDetails');
+  assert.match(await page.locator('#performancePeriod').innerText(),/30\.11\.2026/);
+  await tab('portfolioProjection').click();
+  await activeSection('portfolioProjection');
+  await page.goBack();
+  await activeSection('performanceDetails');
+  await page.goForward();
+  await activeSection('portfolioProjection');
+  await tab('localBenchmark').click();
+  await activeSection('localBenchmark');
+  assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/Alternative/);
+  assert.match(await result.innerText(),/109,09/);
+  await page.locator('#benchmarkPeriods button[data-benchmark-range="all"]').press('Enter');
   const select=page.locator('#localBenchmarkSelect');
   await select.selectOption({label:(await select.locator('option').allTextContents())[1]});
   await result.filter({hasText:'Portfolio minus Referenz 0 Prozentpunkte'}).waitFor();
@@ -71,13 +128,42 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   assert.equal(await plot.count(),0);
   assert.deepEqual((await read()).priceHistories,seeded.priceHistories);
 
+  await upload(benchmarkCsv({type:'PriceReturn',name:'Kursreihe',symbol:'PRC',isin:'IE0000000003'}));
+  await result.filter({hasText:'Price-Return-Reihe'}).waitFor();
+  assert.equal(await plot.count(),0);
+  await page.locator('#localBenchmarkRemove').press('Enter');
+  await page.locator('#localBenchmarkImportStatus').filter({hasText:'Referenz entfernt.'}).waitFor();
+  await assertFocus('localBenchmarkSelect');
+
+  // Reload the app shell at its regular history entry, then select Benchmark offline.
+  await page.goto(new URL('?page=history',base).href);
+  await page.waitForFunction(()=>navigator.serviceWorker.controller);
   await context.setOffline(true);
   await page.reload();
+  await page.locator('#sectionNav [data-section="localBenchmark"]').click();
   await open();
   await result.filter({hasText:'Portfolio minus Referenz 0 Prozentpunkte'}).waitFor();
   assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/VWCE/);
   assert.deepEqual((await indexPoints()).map(point=>point.value),['100','110','121']);
   assert.deepEqual((await read()).priceHistories,seeded.priceHistories);
+  await context.setOffline(false);
+  const withPortfolioGap=await read();
+  const prices=withPortfolioGap.priceHistories.existing;
+  prices.points=prices.points.filter(point=>point.date!=='2026-11-30');
+  await page.evaluate(async model=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const store=new PortfolioStorage();
+   await store.initialize();
+   await store.save(model);
+   store.close();
+  },withPortfolioGap);
+  await page.reload();
+  await open();
+  await result.filter({hasText:/2026-11-30.*Geldflussgrenze.*Historischer Schlusskurs fehlt/}).waitFor();
+  assert.doesNotMatch(await result.innerText(),/Prozentpunkte/);
+  assert.equal(await page.locator('#localBenchmarkChart').evaluate(el=>el.offsetHeight),0);
+  await page.getByRole('link',{name:'Datenabdeckung im Tagesverlauf prüfen →'}).click();
+  await page.locator('#historyCoverage[open]').waitFor();
   assert.deepEqual(errors,[]);
   console.log('AP46_LOCAL_BENCHMARK_PASS '+engine+' · indices 100/110/121 · spreads 0/+1 pp · dated gap · keyboard · offline');
  }finally{

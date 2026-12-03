@@ -121,7 +121,7 @@ try{
  await page.locator('#mobileNav [data-page="dashboard"]').click();
  assert.equal((await page.locator('#pageDescription').textContent()).trim(),'','Dashboard does not need an action subtitle');
  await page.locator('#mobileNav [data-page="history"]').click();
- assert.equal(await page.locator('#historyEntryPrompt').innerText(),'Entsteht automatisch aus deinen Positionen und Buchungen');
+ assert.equal(await page.locator('#historyEntryPrompt').innerText(),'Dein Vermögensverlauf entsteht automatisch aus deinen Positionen und Buchungen.');
  await page.locator('#mobileNav [data-page="positions"]').click();
  await page.locator('#addWizard').click();
  assert.equal(await page.locator('#wizardDialog').isVisible(),true,'Plus action must retain wizard');

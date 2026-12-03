@@ -66,7 +66,7 @@
 </section>
 <div id="dashboardEntry" hidden><h2 class="main-header-title">Übersicht</h2><p class="main-header-subtitle">Dein Vermögen, deine Konten und Depots auf einen Blick.</p></div>
 <div class="dashboard-metrics" aria-label="Vermögen und Veränderung"><div class="dashboard-current"><span class="overview-wordmark">FolioLab</span><span class="dashboard-metric-label" id="dashboardValueLabel">Gesamtvermögen</span><strong id="totalValue" tabindex="0" aria-labelledby="dashboardValueLabel totalValue">–</strong><p class="small-help" id="totalHint"></p></div><div class="dashboard-change"><span class="dashboard-metric-label">Veränderung · gewählter Zeitraum</span><strong id="dashboardChange">–</strong><p class="small-help" id="dashboardChangeHint"></p></div></div><div id="allocationHead"></div><section id="historyValueMetric" aria-label="Zusammenfassung des Zeitraums">
-  <div id="historyEntry"><h2 class="main-header-title">Verlauf</h2><p class="main-header-subtitle" id="historyEntryPrompt" hidden>Entsteht automatisch aus deinen Positionen und Buchungen</p></div>
+  <div id="historyEntry"><h2 class="main-header-title">Verlauf</h2><p class="main-header-subtitle" id="historyEntryPrompt" hidden>Dein Vermögensverlauf entsteht automatisch aus deinen Positionen und Buchungen.</p></div>
   <div class="history-summary-values">
    <div><span id="historyValueLabel"></span><strong id="historyValueAmount"></strong></div>
    <div id="historySecondary"><span id="historyGainLabel"></span><strong id="historyValueChange"></strong><small id="historyNetFlow"></small></div>
@@ -121,16 +121,6 @@
     <summary aria-label="Kalender zur Zeitraumwahl öffnen" title="Kalender zur Zeitraumwahl öffnen">
      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" /><path d="M8 14h.01" /><path d="M12 14h.01" /><path d="M16 14h.01" /><path d="M8 18h.01" /><path d="M12 18h.01" /><path d="M16 18h.01" /></svg>
     </summary>
-    <dialog class="app-dialog dialog-compact history-calendar-panel" id="historyCalendarPanel" role="dialog" aria-modal="true" aria-labelledby="historyCalendarTitle">
-     <div class="dialog-head"><h2 id="historyCalendarTitle" tabindex="-1">Zeitraum wählen</h2><button class="icon-close" type="button" aria-label="Schließen" data-dialog-close>×</button></div>
-     <div class="dialog-body">
-     <div class="history-calendar-header"><button type="button" id="historyCalendarPrev" aria-label="Vorheriger Monat">‹</button><strong id="historyCalendarMonth"></strong><button type="button" id="historyCalendarNext" aria-label="Nächster Monat">›</button></div>
-     <div class="history-calendar-weekdays" aria-hidden="true"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div>
-     <div id="historyCalendarGrid" class="history-calendar-grid" role="group" aria-label="Bewertungstage und Zeitraum"></div>
-     <div class="history-calendar-foot"><span id="historyCalendarHint">Starttag und Endtag wählen · Punkte markieren bewertete Tage.</span><button id="historyCalendarReset" type="button">Alle anzeigen</button></div>
-     </div>
-     <div class="dialog-footer"><button type="button" class="btn light" data-dialog-close>Schließen</button></div>
-    </dialog>
    </details>
 
    </div>
@@ -147,29 +137,10 @@
    <a class="history-action-link" id="capitalCompareHelp" href="?page=history#performanceDetails">Rendite und Geldflüsse prüfen →</a>
   </div>
  </div></details>
- <details class="performance-details" id="localBenchmark">
-  <summary><span class="history-disclosure-title">Benchmark</span></summary>
-  <div class="performance-details-body">
-   <label class="field"><span>Lokale Referenz</span><select id="localBenchmarkSelect"></select></label>
-   <p class="small-help" id="localBenchmarkIdentity" hidden></p>
-   <p class="small-help" id="localBenchmarkResult" role="status"></p>
-   <div id="localBenchmarkChart" class="chart-area" hidden></div>
-   <details class="analysis-disclosure">
-    <summary>Referenzen verwalten</summary>
-    <form id="localBenchmarkImport">
-     <p class="small-help" id="localBenchmarkCsvHelp">CSV-Spalten: Date, TotalReturn, Name, Ticker, MIC, ISIN, Currency. Für belegte, ertragsbereinigte Schlusskurse verwende AdjustedTotalReturn. Für reine Kursreihen verwende PriceReturn. Fremdwährungen benötigen EURPerUnit und FXDate. Unterstützte Handelsplätze: XETR, XFRA, XNYS, XNAS (2021–2028).</p>
-     <label class="field"><span>Referenz-CSV</span><input id="localBenchmarkFile" type="file" accept=".csv,text/csv" required aria-describedby="localBenchmarkCsvHelp"></label>
-     <button type="submit" class="btn outline">Referenz importieren</button>
-     <button type="button" class="btn outline" id="localBenchmarkRemove" hidden>Gewählte Referenz entfernen</button>
-     <p class="small-help" id="localBenchmarkImportStatus" role="status"></p>
-    </form>
-   </details>
-  </div>
- </details>
  </div><div class="panel history-insights">
  <details class="performance-details" id="performanceDetails" data-view-title="Rendite"><summary><span class="history-disclosure-title"><span class="history-disclosure-icon" data-history-icon="chart-no-axes-combined" aria-hidden="true"></span>Rendite</span><small id="performanceSummary">Noch nicht verfügbar</small></summary>
  <div class="performance-details-body">
-  <div class="small-help" id="performanceInfo" role="status"></div><div id="performanceBridge"></div><details id="riskDisclosure" class="analysis-disclosure" hidden><summary>Rückgang vom Höchststand</summary><div id="riskAnalysis"></div></details><a class="btn outline" id="performanceCashflows" href="?page=bookings#bookingPanel" hidden>Geldflüsse prüfen</a>
+  <p class="small-help" id="performancePeriod"></p><div class="small-help" id="performanceInfo" role="status"></div><div id="performanceBridge"></div><details id="riskDisclosure" class="analysis-disclosure" hidden><summary>Rückgang vom Höchststand</summary><div id="riskAnalysis"></div></details><a class="btn outline" id="performanceCashflows" href="?page=bookings#bookingPanel" hidden>Geldflüsse prüfen</a>
  </div></details>
  <details class="performance-details" id="portfolioProjection" data-view-title="Simulation">
   <summary><h2 class="history-disclosure-title"><span class="history-disclosure-icon" data-history-icon="history" aria-hidden="true"></span>Simulation</h2></summary>
@@ -206,6 +177,43 @@
  </details>
  </div>
  </div>
+ <section class="panel" id="localBenchmark" aria-labelledby="localBenchmarkTitle">
+  <h2 id="localBenchmarkTitle">Benchmark</h2>
+  <div class="performance-details-body">
+   <label class="field"><span>Lokale Referenz</span><select id="localBenchmarkSelect"></select></label>
+   <p class="small-help" id="localBenchmarkIdentity" hidden></p>
+   <h3 id="benchmarkPeriodTitle">Vergleichszeitraum</h3>
+   <div id="benchmarkPeriods" class="chart-period" role="group" aria-labelledby="benchmarkPeriodTitle"></div>
+   <button type="button" class="btn outline" id="benchmarkCalendar" aria-haspopup="dialog" aria-controls="historyCalendarPanel">Kalender zur Zeitraumwahl öffnen</button>
+   <p class="small-help" id="benchmarkPeriodLabel"></p>
+   <p class="small-help" id="localBenchmarkResult" role="status"></p>
+   <div id="localBenchmarkChart" class="chart-area" hidden></div>
+   <div id="benchmarkCoverageLinks" hidden>
+    <a class="history-action-link" href="?page=history#historyCoverage" data-benchmark-section>Datenabdeckung im Tagesverlauf prüfen →</a>
+    <a class="history-action-link" href="?page=history#performanceDetails" data-benchmark-section>Rendite und Geldflüsse prüfen →</a>
+   </div>
+   <details class="analysis-disclosure" open>
+    <summary>Referenzen verwalten</summary>
+    <form id="localBenchmarkImport">
+     <p class="small-help" id="localBenchmarkCsvHelp">CSV-Spalten: Date, TotalReturn, Name, Ticker, MIC, ISIN, Currency. Für belegte, ertragsbereinigte Schlusskurse verwende AdjustedTotalReturn. Für reine Kursreihen verwende PriceReturn. Fremdwährungen benötigen EURPerUnit und FXDate. Unterstützte Handelsplätze: XETR, XFRA, XNYS, XNAS (2021–2028).</p>
+     <label class="field"><span>Referenz-CSV</span><input id="localBenchmarkFile" type="file" accept=".csv,text/csv" required aria-describedby="localBenchmarkCsvHelp"></label>
+     <button type="submit" class="btn outline">Referenz importieren</button>
+     <button type="button" class="btn outline" id="localBenchmarkRemove" hidden>Gewählte Referenz entfernen</button>
+     <p class="small-help" id="localBenchmarkImportStatus" role="status"></p>
+    </form>
+   </details>
+  </div>
+ </section>
+ <dialog class="app-dialog dialog-compact history-calendar-panel" id="historyCalendarPanel" role="dialog" aria-modal="true" aria-labelledby="historyCalendarTitle">
+  <div class="dialog-head"><h2 id="historyCalendarTitle" tabindex="-1">Zeitraum wählen</h2><button class="icon-close" type="button" aria-label="Schließen" data-dialog-close>×</button></div>
+  <div class="dialog-body">
+  <div class="history-calendar-header"><button type="button" id="historyCalendarPrev" aria-label="Vorheriger Monat">‹</button><strong id="historyCalendarMonth"></strong><button type="button" id="historyCalendarNext" aria-label="Nächster Monat">›</button></div>
+  <div class="history-calendar-weekdays" aria-hidden="true"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span></div>
+  <div id="historyCalendarGrid" class="history-calendar-grid" role="group" aria-label="Bewertungstage und Zeitraum"></div>
+  <div class="history-calendar-foot"><span id="historyCalendarHint">Starttag und Endtag wählen · Punkte markieren bewertete Tage.</span><button id="historyCalendarReset" type="button">Alle anzeigen</button></div>
+  </div>
+  <div class="dialog-footer"><button type="button" class="btn light" data-dialog-close>Schließen</button></div>
+ </dialog>
  </section>
  <section class="page" id="positionsPage"><section id="qualityReviewPanel" class="panel quality-review-panel" hidden aria-labelledby="qualityReviewHeading"><div class="quality-review-head"><div><h2 id="qualityReviewHeading" tabindex="-1">Prüfbereich</h2></div><button type="button" class="btn outline" data-action="close-quality-review">Zurück</button></div><p id="qualityReviewIntro"></p><div id="qualityReviewSummary" class="quality-review-summary"></div><div id="qualityReviewSourceActions" class="quality-review-source-actions"></div><p id="qualityReviewRefreshStatus" class="small-help" role="status" aria-live="polite"></p><details id="qualityReviewRefreshErrors" hidden><summary>Details zur letzten Aktualisierung</summary><p id="qualityReviewRefreshErrorText" class="small-help"></p></details><p id="qualityReviewProgress" class="small-help" role="status" aria-live="polite"></p><div class="position-search-tools hidden" id="qualityReviewTools"><label class="field"><span>Prüfhinweise</span><select id="qualityReviewKind"><option value="all">Alle Hinweise</option><option value="quote">Kurse</option><option value="history">Historie</option></select></label><label class="field"><span>Konto</span><select id="qualityReviewAccount"><option value="">Alle Konten</option></select></label><details class="advanced-apis" hidden id="legacyQuoteAudit"><summary>Anzeige- und Exaktkurse abgleichen</summary>
  <p class="small-help more-panel-intro">Prüft gespeicherte Anzeige- und Exaktkurse lokal, ohne Daten zu übertragen oder zu verändern.</p>

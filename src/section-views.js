@@ -36,7 +36,7 @@ const moreTabIcons={moreAccounts:'bank',moreData:'folder',moreSources:'network',
 
 // Fragments identify both the primary subpage and optional settings within it.
 const tabs={
- history:[['historyDiagram','Verlauf'],['performanceDetails','Rendite'],['portfolioProjection','Simulation']],
+ history:[['historyDiagram','Tagesverlauf'],['performanceDetails','Rendite'],['portfolioProjection','Simulation'],['localBenchmark','Benchmark']],
  bookings:[['bookingPanel','Buchungen'],['bookingIncomeDetails','Erträge'],['internalTransfers','Transfers']],
  more:[['moreAccounts','Konten'],['moreData','Daten'],['moreSources','Quellen'],['morePrivacy','Datenschutz']]
 };
@@ -109,10 +109,14 @@ export function createSectionViews({nav,title,description}){
   for(let child=current;!child.classList.contains('page');child=child.parentElement){
    const parent=child.parentElement;
    for(const sibling of parent.children){
-    if(sibling===child||sibling.matches('.portfolio-unavailable-message'))continue;
+    if(sibling===child||sibling.matches('.portfolio-unavailable-message,#historyCalendarPanel'))continue;
     sibling.classList.add('section-obscured');obscured.push(sibling);
    }
    if(!parent.classList.contains('page')){parent.classList.add('section-container');containers.push(parent);}
+  }
+  if(page==='history'){
+   byId('historyValueMetric').classList.toggle('history-subview',selected!=='historyDiagram');
+   byId('historyOverview').classList.toggle('history-overview-empty',empty);
   }
   if(target?.id==='historyCoverage')target.open=true;
  }
