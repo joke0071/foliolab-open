@@ -17,6 +17,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await visible('#'+tab+'Page');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),tab+' overflows');
   };
+  const assertMobileEntryCard=async selector=>{
+   if(!await page.locator('#mobileNav').isVisible())return;
+   const box=await page.locator(selector).boundingBox();
+   const menu=await page.locator('#mobileNav').boundingBox();
+   assert.ok(Math.abs(box.y-menu.y-menu.height-16)<1,selector+' gap below menu');
+   return [box.x,box.width];
+  };
   const chooser=async selector=>{
    const event=page.waitForEvent('filechooser');
    await page.locator(selector).click();
@@ -121,6 +128,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await visible('#dashboardEntry h2');
    await hidden('#totalValue');
    await assertQuickActions('+ Erste Position');
+   const entryBounds=await assertMobileEntryCard('#onboarding');
    await hidden('.dashboard-history [data-go="history"]');
    await hidden('.dashboard-providers [data-go="positions"]');
    const note=page.locator('#providerOverview > .portfolio-start-card > p');
@@ -152,6 +160,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(paddings[0],paddings[1]);
 
    await go('history');
+   assert.deepEqual(await assertMobileEntryCard('#historyOverview'),entryBounds);
    const historyActions=page.locator('#historyChart .portfolio-start-card button');
    assert.equal(await historyActions.count(),0);
    assert.equal(await page.locator('#headerAddSnapshot,#snapshotManager').count(),0);
@@ -165,11 +174,14 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
 
    await go('positions');
    await visible('#positionList .portfolio-start-card #addWizard.btn.primary');
+   await hidden('#allocationPlan');
+   assert.deepEqual(await assertMobileEntryCard('#positionList .portfolio-start-card'),entryBounds);
    assert.equal(await page.locator('#positionList .portfolio-start-card button').count(),1);
    assert.deepEqual(await page.locator('.position-start-pill button:visible').evaluateAll(nodes=>nodes.map(node=>node.id)),[]);
 
    await go('bookings');
    await visible('#bookingList .portfolio-start-card');
+   assert.deepEqual(await assertMobileEntryCard('#bookingList .portfolio-start-card'),entryBounds);
    await visible('#bookingList .portfolio-start-card #addBooking.btn.outline');
    await visible('#bookingList .portfolio-start-card #openCSVImport.btn.primary');
    await hidden('.booking-header-actions');
@@ -220,6 +232,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await go('positions');
   await visible('#positionOverview>.toolbar #addWizard');
   await hidden('#positionStartTitle');
+  await visible('#allocationPlan > summary');
 
   await go('bookings');
   await page.locator('#bookingList #addBooking').click();

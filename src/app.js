@@ -1007,6 +1007,7 @@ function renderConcentration(){
 function renderPositions(){
  const emptyPositions=!model.positions.length,addAsset=$('addWizard');
  $('instrumentAllocation').hidden=emptyPositions||qualityReviewOpen;
+ $('allocationPlan').hidden=emptyPositions;
  allocationPlanUI.render();
  if($('instrumentAllocation').open)renderConcentration();
  positionActionsHome.hidden=emptyPositions;
