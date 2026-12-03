@@ -1,5 +1,7 @@
 import {units,exact} from './decimal.js';
-import {performanceIssues,portfolioExternalFlows} from './performance.js';
+import {performanceIssues,portfolioExternalFlows,portfolioTwrIndex} from './performance.js';
+import {expectedSecurityTradingDays,securityTradingVenue} from './security-trading-calendar.js';
+import {localBenchmarkId} from './historical-csv.js';
 
 export function historyCardSamples(samples){
  const dated=samples.filter(s=>{
@@ -127,4 +129,82 @@ export function filteredBookingNet(rows,incomeRecords){
   income+=record.kind==='fee'||record.kind==='tax'?-amount:amount;
  }
  return {invested,income};
+}
+
+export function selectedLocalBenchmark(series,selection){
+ if(selection!==null)return series.find(row=>localBenchmarkId(row)===selection)??null;
+ const matches=series.filter(row=>row.symbol==='VWCE'&&row.mic==='XETR'&&row.isin==='IE00BK5BQT80'&&
+  row.currency==='EUR'&&row.priceType!=='priceReturn');
+ return matches.length===1?matches[0]:null;
+}
+
+/** Compare one continuous, jointly evidenced interval in EUR. */
+export function localBenchmarkComparison(model,days,series){
+ const empty=reason=>({portfolio:[],reference:[],spread:null,reason});
+ if(series.priceType==='priceReturn')return empty('Diese Price-Return-Reihe enthält keine reinvestierten Erträge. Ein Renditeabstand ist dafür nicht verfügbar.');
+ if(!days.length)return empty('Im Zeitraum fehlen belegte Portfoliobewertungen.');
+ const first=days[0].date,last=days.at(-1).date;
+ const from=first>series.points[0].date?first:series.points[0].date;
+ const to=last<series.points.at(-1).date?last:series.points.at(-1).date;
+ if(from>to)return empty('Portfolio und Referenz haben im Zeitraum keine gemeinsamen Kurstage.');
+ const sessions=new Set(expectedSecurityTradingDays(series,from,to));
+ const referenceByDate=new Map(series.points.map(point=>[point.date,point]));
+ const positions=new Map(model.positions.map(position=>[position.id,position]));
+ const portfolioCalendars=new Map();
+ const pricedOn=(position,date)=>{
+  if(position?.kind==='crypto'||!position)return true;
+  const venue=securityTradingVenue(position);
+  if(!portfolioCalendars.has(venue)){
+   let calendar=null;
+   try{calendar=new Set(expectedSecurityTradingDays(position,from,to));}catch{/* Unknown venue: keep weekday gaps open. */}
+   portfolioCalendars.set(venue,calendar);
+  }
+  return portfolioCalendars.get(venue)?.has(date)??![0,6].includes(new Date(date).getUTCDay());
+ };
+ const journalDates=new Set((model.journalEntries??[]).filter(entry=>entry.type!=='booking-management-audit').map(entry=>entry.date));
+ const flowDates=new Set(portfolioExternalFlows(model).map(flow=>flow.date));
+ const fxDates=new Map(Object.entries(model.priceHistories??{}).map(([id,history])=>[id,new Set(
+  (history.fxPoints??[]).filter(point=>point.referenceDate).map(point=>point.date))]));
+ const portfolioIssue=day=>{
+  if(day.coverage!=='reconstructed'||day.totalEURExact==null)return day.missing?.[0]?.reason??'Vollständiger Portfoliowert fehlt.';
+  for(const component of day.components){
+   const id=component.positionId,position=positions.get(id);
+   const currency=model.priceHistories?.[id]?.currency??(component.priceType==='crypto-daily'?'EUR':position?.currency);
+   if(component.quantityExact!=='0'&&currency!=='EUR'&&!fxDates.get(id)?.has(day.date))
+    return 'Datierter EUR-Wechselkursbeleg für '+(position?.name??id)+' fehlt.';
+  }
+  return '';
+ };
+ const candidates=[],referenceValues=new Map();
+ let beforeStart=from>first?'Die lokale Referenzreihe beginnt am '+from+'.':'',gap='',flowGap=false;
+ for(const day of days){
+  const {date}=day;
+  if(date<from||date>to)continue;
+  const tradeDay=sessions.has(date),point=referenceByDate.get(date),flow=flowDates.has(date);
+  const required=tradeDay||flow||journalDates.has(date)||day.missing?.some(item=>pricedOn(positions.get(item.positionId),date));
+  if(!required||(!candidates.length&&!tradeDay))continue;
+  const valuationIssue=portfolioIssue(day);
+  const issue=valuationIssue||
+   (tradeDay&&!point?'Schlusswert der Referenz fehlt.':'')||
+   (tradeDay&&series.currency!=='EUR'&&!point?.rate?'Datierter EUR-Wechselkursbeleg der Referenz fehlt.':'')||
+   (!candidates.length&&Number(day.totalEURExact)<=0?'Positive Kapitalbasis fehlt.':'');
+  if(issue){
+   const missingBoundary=flow&&Boolean(valuationIssue);
+   const reason=date+': '+(missingBoundary?'Bewertung an einer Geldflussgrenze unvollständig. ':'')+issue;
+   if(candidates.length){gap=reason;flowGap=missingBoundary;break;}
+   beforeStart ||= reason;
+   continue;
+  }
+  candidates.push(day);
+  if(tradeDay)referenceValues.set(date,point.total*(point.rate??1));
+ }
+ if(!candidates.length)return empty(beforeStart||'Im Zeitraum fehlt ein gemeinsamer belegter Starttag.');
+ const index=portfolioTwrIndex(model,candidates);
+ const portfolio=index.points.filter(point=>referenceValues.has(point.date));
+ if(portfolio.length<2)return empty(gap||index.reason||beforeStart||'Im Zeitraum fehlt ein zweiter gemeinsamer belegter Tag.');
+ const base=referenceValues.get(portfolio[0].date);
+ const reference=portfolio.map(({date})=>({date,total:referenceValues.get(date)/base*100}));
+ const difference=portfolio.at(-1).total-reference.at(-1).total;
+ return {portfolio,reference,spread:index.flowGap||flowGap?null:Math.abs(difference)<1e-10?0:difference,
+  reason:[beforeStart,index.reason||gap|| (to<last?'Nach '+to+' endet die lokale Referenzreihe.':'')].filter(Boolean).join(' ')};
 }

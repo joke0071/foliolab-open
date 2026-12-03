@@ -112,6 +112,46 @@ export function performanceIssues(model,startDate,endDate,samples=null){
  return [...new Set(problems)];
 }
 
+// A verified closing opening is the last event for its position.
+ // Its closing component proves the new asset's immediate post-flow value.
+function closingFlowValue(day,flow,booking){
+ const component=day?.components?.find(component=>component.positionId===booking?.positionId);
+ if(booking?.opening?.boundary!=='end'||component?.valueEURExact!==flow.amountExactEUR||
+    component.quantityExact!==booking.quantityExact)return null;
+ return Number(exact(units(valueOf(day))-units(flow.amountExactEUR)));
+}
+
+/** Link verified daily returns, stopping at an unproved cash-flow boundary. */
+export function portfolioTwrIndex(model,samples){
+ if(samples.length<2)return {points:[],reason:'Ein zweiter gemeinsamer Bewertungstag fehlt.'};
+ const byDate=new Map(),bookings=new Map((model.bookings??[]).map(booking=>[booking.id,booking]));
+ for(const flow of portfolioExternalFlows(model)){
+  if(flow.date<=samples[0].date||flow.date>samples.at(-1).date)continue;
+  if(flow.amountExactEUR==null)return {points:[],reason:flow.date+': EUR-Bewertung des externen Geldflusses fehlt.',flowGap:true};
+  if(units(flow.amountExactEUR)===0n)continue;
+  const sameDay=byDate.get(flow.date)??[];
+  sameDay.push(flow);byDate.set(flow.date,sameDay);
+ }
+ const dates=new Set(samples.map(sample=>sample.date));
+ for(const date of byDate.keys())if(!dates.has(date))return {points:[],reason:date+': Bewertung an einer Geldflussgrenze fehlt.',flowGap:true};
+ const issue=performanceIssues(model,samples[0].date,samples.at(-1).date,samples)[0];
+ if(issue)return {points:[],reason:issue+'.'};
+ let value=100,previous=Number(valueOf(samples[0]));
+ const points=[{date:samples[0].date,total:value}];
+ for(const day of samples.slice(1)){
+  const flows=byDate.get(day.date)??[];
+  const end=Number(valueOf(day));
+  const before=flows.length===0?end:flows.length===1?closingFlowValue(day,flows[0],bookings.get(flows[0].id)):null;
+  if(before===null)return {points,reason:day.date+': Bewertung an einer Geldflussgrenze fehlt.',flowGap:true};
+  if(previous<=0||before<0||end<0||!Number.isFinite(value*(before/previous)))
+   return {points,reason:day.date+': Keine vergleichbare Kapitalbasis.'};
+  value*=before/previous;
+  points.push({date:day.date,total:value});
+  previous=end;
+ }
+ return {points,reason:''};
+}
+
 /** Time weighting needs a verified valuation at each side of an intervening flow. */
 export function portfolioTwr(model,startDate,endDate,samples=null){
  const shots=periodSamples(model,startDate,endDate,samples);
@@ -125,13 +165,9 @@ export function portfolioTwr(model,startDate,endDate,samples=null){
  const periods=[];
  for(const flow of flows.sort((a,b)=>a.date.localeCompare(b.date))){
   const booking=bookings.get(flow.id),day=days.get(flow.date);
-  // A verified closing opening is the last event for its position.
-  // Its closing component proves the new asset's immediate post-flow value.
-  const component=day?.components?.find(component=>component.positionId===booking?.positionId);
-  if(counts.get(flow.date)!==1||booking?.opening?.boundary!=='end'||component?.valueEURExact!==flow.amountExactEUR||
-   component.quantityExact!==booking.quantityExact)return null;
-  const before=exact(units(valueOf(day))-units(flow.amountExactEUR));
-  periods.push({start,end:Number(before)});
+  const before=counts.get(flow.date)===1?closingFlowValue(day,flow,booking):null;
+  if(before===null)return null;
+  periods.push({start,end:before});
   start=Number(valueOf(day));
  }
  periods.push({start,end:Number(valueOf(shots.at(-1)))});

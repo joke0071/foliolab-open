@@ -3,7 +3,7 @@ import {isDerivedQuoteText} from './journal-migration.js';
 import {withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {previewBookingCSV,writeBookingCSV} from './booking-csv.js';
 import {createMarketHeader} from './market-header.js';
-import {overviewChartView,historyCardSamples,historyPeriodSummary,drawdownHistory,filteredBookingNet} from './tab-summaries.js';
+import {overviewChartView,historyCardSamples,historyPeriodSummary,drawdownHistory,filteredBookingNet,localBenchmarkComparison,selectedLocalBenchmark} from './tab-summaries.js';
 import {bindDialogDisclosure,bindInfoDialog,bindSecurityCatalog,createSectionViews} from './section-views.js';
 import {units,exact as exactDecimal,div,SCALE} from './decimal.js';
 import {createInstallHintPreference} from './install-hint-preference.js';
@@ -58,7 +58,7 @@ import {groupExtraWealthPeriods,layoutPeriodMore,bindPeriodMore,renderChartPerio
 import {positionDetailMarkup,loadPositionDetail} from './position-detail-ui.js';
 import {availablePositionPeriods} from './position-history.js';
 import {cryptoFallbackQuote,defiLlamaContractKey} from './crypto-fallbacks.js';
-import {parseHistoricalPriceCSV} from './historical-csv.js';
+import {parseHistoricalPriceCSV,parseLocalBenchmarkCSV,localBenchmarkId,validateLocalBenchmarks,benchmarkPriceTypes} from './historical-csv.js';
 import {providerDirectory,providerSuggestions,providerExact,accountSuggestions,accountExact,suggestedAccountForProvider} from './onboarding-suggestions.js';
 import {fetchSecurityQuote,marketSourceOptions} from './security-sources.js';
 import {discoverSecurityListings,rankListings,listingCompatibility} from './security-discovery.js';
@@ -858,6 +858,41 @@ function selectedHistoryPeriod(samples){
  const [from,to]=calendarSelection;
  return samples.filter(s=>s.date>=from&&s.date<=to);
 }
+let benchmarkSelection=null,benchmarkWriting=false;
+const benchmarkNumber=new Intl.NumberFormat('de-AT',{maximumFractionDigits:2});
+const signedBenchmarkNumber=new Intl.NumberFormat('de-AT',{maximumFractionDigits:2,signDisplay:'exceptZero'});
+function renderLocalBenchmark(days){
+ if(!$('localBenchmark').open)return;
+ const series=model.localBenchmarks??[], select=$('localBenchmarkSelect');
+ const entries=series.map(reference=>[localBenchmarkId(reference),reference.name+' · '+reference.symbol+' / '+reference.mic+' / '+reference.currency+' · '+benchmarkPriceTypes[reference.priceType]]);
+ const options=[['','Referenz auswählen'],...entries];
+ if(options.length!==select.options.length||options.some(([value,label],i)=>select.options[i].value!==value||select.options[i].text!==label))
+  select.replaceChildren(...options.map(([value,label])=>new Option(label,value)));
+ const selected=selectedLocalBenchmark(series,benchmarkSelection);
+ select.value=selected?localBenchmarkId(selected):'';
+ $('localBenchmarkRemove').hidden=!selected;
+ const title=$('localBenchmarkIdentity'),result=$('localBenchmarkResult'),chart=$('localBenchmarkChart');
+ title.hidden=!selected;
+ title.textContent=selected?[selected.name,selected.symbol,selected.isin,selected.mic,selected.currency,benchmarkPriceTypes[selected.priceType]].filter(Boolean).join(' · '):'';
+ const compared=selected?localBenchmarkComparison(model,days,selected):null;
+ chart.hidden=!compared?.portfolio.length;
+ chart.innerHTML=chart.hidden?'':drawInteractiveChart(compared.portfolio,{
+  money:value=>benchmarkNumber.format(value),esc,dateLabel,axisDateLabel:calendarDateLabel,
+  axisFormat:value=>benchmarkNumber.format(value),comparison:compared.reference,comparisonLabel:selected.name,
+  comparisonNote:'Durchgezogen: Portfolio. Gestrichelt: '+selected.name+'.',
+  chartLabel:'Renditevergleich in EUR. Pfeiltasten zeigen datierte Indexwerte für Portfolio und Referenz.',edgeDates:true
+ });
+ if(!compared){result.textContent=series.length?'Wähle eine lokale Referenz.':'Importiere eine lokale Referenz-CSV.';return;}
+ const end=compared.portfolio.at(-1),referenceEnd=compared.reference.at(-1);
+ result.textContent=[
+  end?'EUR-Index ab '+calendarDateLabel(compared.portfolio[0].date)+' (Basis 100) bis '+calendarDateLabel(end.date)+
+   ' · Portfolio '+benchmarkNumber.format(end.total)+' · Referenz '+benchmarkNumber.format(referenceEnd.total)+'.':'',
+  compared.spread===null?'':'Portfolio minus Referenz '+signedBenchmarkNumber.format(compared.spread)+' Prozentpunkte.',
+  compared.reason
+ ].filter(Boolean).join(' ');
+ if(end)attachChartInteractions(chart);
+}
+
 function renderHistory(){
  refreshPortfolioProjection();
  let wealth=wealthView();
@@ -869,6 +904,7 @@ function renderHistory(){
 
  const data=historyCardSamples(selectedHistoryPeriod(samples));
  const days=selectedHistoryPeriod(wealth.projection.days);
+ renderLocalBenchmark(days);
  const complete=days.filter(day=>day.totalEURExact!==null);
  const start=complete[0]?.date,end=days.at(-1)?.date;
  const period=days.filter(day=>day.date>=start);
@@ -3617,6 +3653,52 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
   if(!event.target.closest('[data-more-instruments]'))return;
   const previous=instrumentLimit;instrumentLimit+=50;renderConcentration();
   $('instrumentAllocationBody').querySelector('[data-instrument-index="'+previous+'"] summary')?.focus();
+ });
+ $('localBenchmark').addEventListener('toggle',()=>{if($('localBenchmark').open)renderLocalBenchmark(selectedHistoryPeriod(wealthView().projection.days));});
+ $('localBenchmarkSelect').addEventListener('change',event=>{
+  benchmarkSelection=event.target.value;
+  renderLocalBenchmark(selectedHistoryPeriod(wealthView().projection.days));
+ });
+ $('localBenchmarkImport').addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(benchmarkWriting)return;
+  const file=$('localBenchmarkFile').files[0],status=$('localBenchmarkImportStatus'),button=event.submitter;
+  if(!file||file.size>1500000){status.textContent='Wähle eine Referenz-CSV bis 1,5 MB.';return;}
+  benchmarkWriting=true;
+  status.textContent='';
+  if(button)button.disabled=true;
+  try{
+   const reference=parseLocalBenchmarkCSV(await file.text());
+   const id=localBenchmarkId(reference),series=model.localBenchmarks??[];
+   const existing=series.find(row=>localBenchmarkId(row)===id);
+   if(existing&&JSON.stringify(existing)!==JSON.stringify(reference)){
+    status.textContent='Diese Referenz enthält abweichende Werte. Entferne die vorhandene Referenz oder importiere die Alternative unter einem anderen Namen.';
+    return;
+   }
+   if(!existing)await save({...model,localBenchmarks:validateLocalBenchmarks([...series,reference])},{resetFilter:false});
+   benchmarkSelection=id;
+   renderLocalBenchmark(selectedHistoryPeriod(wealthView().projection.days));
+   event.target.reset();
+   status.textContent=existing?'Referenz bereits vorhanden.':'Referenz lokal gespeichert.';
+  }catch(error){status.textContent=error.message;}finally{
+   benchmarkWriting=false;
+   if(button)button.disabled=false;
+  }
+ });
+ $('localBenchmarkRemove').addEventListener('click',async event=>{
+  if(benchmarkWriting)return;
+  const id=$('localBenchmarkSelect').value;
+  if(!id)return;
+  const button=event.currentTarget,status=$('localBenchmarkImportStatus');
+  benchmarkWriting=true;
+  button.disabled=true;
+  try{
+   await save({...model,localBenchmarks:model.localBenchmarks.filter(row=>localBenchmarkId(row)!==id)},{resetFilter:false});
+   benchmarkSelection=null;
+   renderLocalBenchmark(selectedHistoryPeriod(wealthView().projection.days));
+   $('localBenchmarkSelect').focus();
+   status.textContent='Referenz entfernt.';
+  }catch(error){status.textContent=error.message;}finally{benchmarkWriting=false;button.disabled=false;}
  });
  $('riskDisclosure').addEventListener('toggle',renderHistory);
  $('compareCapital').addEventListener('change',renderHistory);

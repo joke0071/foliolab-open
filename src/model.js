@@ -20,7 +20,7 @@ import {validateEconomicPosition,valueSign} from './defi.js';
 import {executeTransaction,captureOpenings,validateJournalEntry,ledgerQuantityAudit,restoreJournalCosts,validateTransferMatches,validateUnpricedUSDTransfers,validCalendarDate} from './transactions.js';
 import {units,exact,preciseValue,quantityMath,SCALE} from './decimal.js';
 import {currentPositionValues} from './position-history.js';
-import {validateImportedPriceHistory} from './historical-csv.js';
+import {validateImportedPriceHistory,validateLocalBenchmarks} from './historical-csv.js';
 import {enhanceKnownReferenceListing} from './reference-listings.js';
 import {normalizeLegacyCoinId} from './coin-identity.js';
 import {validateBookingArchive} from './booking-history.js';
@@ -235,6 +235,7 @@ export function safeImport(raw,{migrate=false,report=null}={}){
     m.priceHistories[id]=validateImportedPriceHistory(h,p);
    }
   }
+  if(raw.localBenchmarks!==undefined)m.localBenchmarks=validateLocalBenchmarks(raw.localBenchmarks);
   for(const p of m.positions)validateEconomicPosition(p,m);
   rebuildAssets(m);
   m.performanceFlowTrackingSince=validCalendarDate(raw.performanceFlowTrackingSince)?raw.performanceFlowTrackingSince:null;

@@ -172,7 +172,7 @@ function eurAxisLabels(values){
  return values.map(value=>formatter.format(value/divisor)+unit);
 }
 
-export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,disjoint=false,display='auto',estimates=[],connectObservations=false,edgeDates=false,axisDateLabel=dateLabel,chartLabel="Interaktiver Vermögensverlauf. Pfeiltasten links und rechts zeigen Bewertungen.",preserveDates=null}){
+export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,comparisonLabel='Kapitalreferenz',comparisonNote='Lange Striche zeigen Startvermögen und erfasste Nettoeinzahlungen.',disjoint=false,display='auto',estimates=[],connectObservations=false,edgeDates=false,axisDateLabel=dateLabel,chartLabel="Interaktiver Vermögensverlauf. Pfeiltasten links und rechts zeigen Bewertungen.",preserveDates=null}){
  if(!samples||samples.length<2) return '<p class="chart-zero">'+(samples?.length?'Ein weiterer belegter Zeitpunkt für den Verlauf fehlt.':'Für den Verlauf fehlen historische Kurse oder Bestandsnachweise.')+'</p>';
  const times=samples.map(s=>Date.parse(s.date));
  if(times.some((t,i)=>!Number.isFinite(t)||i>0&&t<times[i-1]))return '<p class="chart-zero">Datumsangaben für das Diagramm nicht verfügbar.</p>';
@@ -206,7 +206,7 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
   }
  }
  const comparePath=second?points.map((p,i)=>(i?'L':'M')+p.x.toFixed(2)+' '+(pad+(yMax-second[i])/range*(height-pad*2)).toFixed(2)).join(' '):'';
- if(second)points.forEach((p,i)=>{p.compareValue='Kapitalreferenz: '+money(second[i]);});
+ if(second)points.forEach((p,i)=>{p.compareValue=comparisonLabel+': '+money(second[i]);});
  const fill=path+' L'+points.at(-1).x.toFixed(2)+' '+height+' L'+points[0].x.toFixed(2)+' '+height+' Z';
  const originalPoints=estimates.length?new Map(sampled.map((sample,index)=>[sample.date,points[index]])):null;
  const estimatedPoints=estimates.flatMap(estimate=>{
@@ -233,7 +233,7 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  (comparePath?'<path d="'+comparePath+'" fill="none" stroke="#708c9a" stroke-dasharray="7 5" stroke-width="2.5" vector-effect="non-scaling-stroke"/>':'')+
  '<path d="M'+points.at(-1).x+' '+points.at(-1).y+'h0" class="series-dot" stroke-linecap="round" stroke-width="8" vector-effect="non-scaling-stroke"/></svg>'+
  '<span class="chart-cursor hidden" aria-hidden="true"></span><div class="chart-tooltip hidden" role="status"></div></div>'+axis+
- (comparePath?'<p class="small-help">Lange Striche zeigen Startvermögen und erfasste Nettoeinzahlungen.</p>':'')+'</div>';
+ (comparePath&&comparisonNote?'<p class="small-help">'+esc(comparisonNote)+'</p>':'')+'</div>';
 }
 
 export function attachChartInteractions(container) {
