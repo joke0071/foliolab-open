@@ -1,0 +1,519 @@
+{
+  "package": "AP48/Q04.Z und AP48/Q04.S · Zielgewichte und Monatsbetrag",
+  "serviceWorker": "foliolab-open-v456",
+  "integration": {
+    "pr": "https://github.com/joke0071/foliolab-open/pull/512",
+    "prHead": "20b147120520e8dce0c9274e6f87226619b7b9dd",
+    "mainBase": "c3cdf1055a6eab8e9bca6155ed7f1bb1289d7a84",
+    "testedMergeRef": "48556cc576e0435593a36723efd45b79f5738ad3",
+    "testedTree": "4ffdde350948fd21cdc7d5a8a21779a01df81e69",
+    "firstProductMerge": "6712867e2052ad8b1db6516a2db6037e1489d9dd",
+    "integrationRun": "https://github.com/joke0071/foliolab-open/actions/runs/47114805364",
+    "runAttempt": 1,
+    "conclusion": "success",
+    "jobs": {
+      "Determine FAST / INTEGRATION / RELEASE": {
+        "id": 144282806194,
+        "name": "Determine FAST / INTEGRATION / RELEASE",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47114805364/job/144282806194",
+        "conclusion": "success"
+      },
+      "cross-engine (3)": {
+        "id": 144283090712,
+        "name": "cross-engine (3)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47114805364/job/144283090712",
+        "conclusion": "success"
+      },
+      "cross-engine (1)": {
+        "id": 144283090743,
+        "name": "cross-engine (1)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47114805364/job/144283090743",
+        "conclusion": "success"
+      },
+      "quality-chromium": {
+        "id": 144283090781,
+        "name": "quality-chromium",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47114805364/job/144283090781",
+        "conclusion": "success"
+      },
+      "cross-engine (2)": {
+        "id": 144283090826,
+        "name": "cross-engine (2)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47114805364/job/144283090826",
+        "conclusion": "success"
+      },
+      "quality-cross": {
+        "id": 144283090849,
+        "name": "quality-cross",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47114805364/job/144283090849",
+        "conclusion": "success"
+      },
+      "test": {
+        "id": 144283090938,
+        "name": "test",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47114805364/job/144283090938",
+        "conclusion": "success"
+      },
+      "walletScan": {
+        "id": 144282802789,
+        "name": "tests",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47114805149/job/144282802789",
+        "conclusion": "success"
+      }
+    },
+    "artifacts": {
+      "release-gates-48556cc576e0435593a36723efd45b79f5738ad3": {
+        "id": 15726789027,
+        "name": "release-gates-48556cc576e0435593a36723efd45b79f5738ad3",
+        "digest": "sha256:340881df4cb4c333862afb0c93cc7fde6c3434ee95bde1169a172c8ff8e2470a",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47114805364/artifacts/15726789027"
+      },
+      "cross-engine-gates-48556cc576e0435593a36723efd45b79f5738ad3-2": {
+        "id": 15725092136,
+        "name": "cross-engine-gates-48556cc576e0435593a36723efd45b79f5738ad3-2",
+        "digest": "sha256:a27261439d173dbe8a93d15e4bbc86e3524030aeb4e907672a213b6f582ceabf",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47114805364/artifacts/15725092136"
+      },
+      "ci-stage-48556cc576e0435593a36723efd45b79f5738ad3": {
+        "id": 15724745838,
+        "name": "ci-stage-48556cc576e0435593a36723efd45b79f5738ad3",
+        "digest": "sha256:807d52bf1d9f715551c8a24d554912ff75bac2d46ec0a56bfe708da0bc6d0e34",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47114805364/artifacts/15724745838"
+      }
+    },
+    "testCorrection": {
+      "pr": "https://github.com/joke0071/foliolab-open/pull/513",
+      "prHead": "fd71ebf5ca9c1cafe94c9460a5bdd137c0fa6c33",
+      "mainBase": "6712867e2052ad8b1db6516a2db6037e1489d9dd",
+      "testedMergeRef": "67a188df589422c51e227c7084b9e4b55ddd0555",
+      "testedTree": "2b6d7d567a85eca2c5a4f755d196281c78f01e6c",
+      "mergedCommit": "63f64d00bf9f339d8ad92422c959474422f7180d",
+      "integrationRun": "https://github.com/joke0071/foliolab-open/actions/runs/47120456026",
+      "runAttempt": 1,
+      "conclusion": "success",
+      "jobs": {
+        "Determine FAST / INTEGRATION / RELEASE": {
+          "id": 144302756840,
+          "name": "Determine FAST / INTEGRATION / RELEASE",
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47120456026/job/144302756840",
+          "conclusion": "success"
+        },
+        "quality-cross": {
+          "id": 144302909109,
+          "name": "quality-cross",
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47120456026/job/144302909109",
+          "conclusion": "success"
+        },
+        "test": {
+          "id": 144302909130,
+          "name": "test",
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47120456026/job/144302909130",
+          "conclusion": "success"
+        },
+        "quality-chromium": {
+          "id": 144302909146,
+          "name": "quality-chromium",
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47120456026/job/144302909146",
+          "conclusion": "success"
+        },
+        "cross-engine (1)": {
+          "id": 144302909253,
+          "name": "cross-engine (1)",
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47120456026/job/144302909253",
+          "conclusion": "success"
+        },
+        "cross-engine (3)": {
+          "id": 144302909326,
+          "name": "cross-engine (3)",
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47120456026/job/144302909326",
+          "conclusion": "success"
+        },
+        "cross-engine (2)": {
+          "id": 144302909327,
+          "name": "cross-engine (2)",
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47120456026/job/144302909327",
+          "conclusion": "success"
+        },
+        "walletScan": {
+          "id": 144302756294,
+          "name": "tests",
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47120456027/job/144302756294",
+          "conclusion": "success"
+        }
+      },
+      "artifacts": {
+        "release-gates-67a188df589422c51e227c7084b9e4b55ddd0555": {
+          "id": 15732290963,
+          "name": "release-gates-67a188df589422c51e227c7084b9e4b55ddd0555",
+          "digest": "sha256:736337b2034e5a16fec227ed3dabb1915fb68f9d746da0313a65bbc7c009a517",
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47120456026/artifacts/15732290963"
+        },
+        "ci-stage-67a188df589422c51e227c7084b9e4b55ddd0555": {
+          "id": 15730900309,
+          "name": "ci-stage-67a188df589422c51e227c7084b9e4b55ddd0555",
+          "digest": "sha256:03612268c49a3c941f8aa7535d5b48b5e17413fd3f24fe3435756c6b5b470072",
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47120456026/artifacts/15730900309"
+        },
+        "cross-engine-gates-67a188df589422c51e227c7084b9e4b55ddd0555-2": {
+          "id": 15730874299,
+          "name": "cross-engine-gates-67a188df589422c51e227c7084b9e4b55ddd0555-2",
+          "digest": "sha256:37ac2206cfe748dcdcd3062fddd73eb437a7159b55f2a8439531491ed74671b3",
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47120456026/artifacts/15730874299"
+        }
+      },
+      "shippedFilesIdenticalToProductMerge": true,
+      "changedFiles": [
+        "tests/browser-allocation-plan.mjs"
+      ]
+    }
+  },
+  "release": {
+    "commit": "63f64d00bf9f339d8ad92422c959474422f7180d",
+    "tree": "2b6d7d567a85eca2c5a4f755d196281c78f01e6c",
+    "productSHA": "63f64d00bf9f339d8ad92422c959474422f7180d",
+    "serviceWorker": "foliolab-open-v456",
+    "run": 47125110946,
+    "runAttempt": 1,
+    "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/attempts/1",
+    "conclusion": "success",
+    "jobs": {
+      "Determine FAST / INTEGRATION / RELEASE": {
+        "id": 144319239995,
+        "name": "Determine FAST / INTEGRATION / RELEASE",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144319239995",
+        "conclusion": "success"
+      },
+      "test": {
+        "id": 144319448308,
+        "name": "test",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144319448308",
+        "conclusion": "success"
+      },
+      "quality-cross": {
+        "id": 144319448344,
+        "name": "quality-cross",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144319448344",
+        "conclusion": "success"
+      },
+      "cross-engine (1)": {
+        "id": 144319448362,
+        "name": "cross-engine (1)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144319448362",
+        "conclusion": "success"
+      },
+      "cross-engine (2)": {
+        "id": 144319448416,
+        "name": "cross-engine (2)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144319448416",
+        "conclusion": "success"
+      },
+      "quality-chromium": {
+        "id": 144319448461,
+        "name": "quality-chromium",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144319448461",
+        "conclusion": "success"
+      },
+      "cross-engine (3)": {
+        "id": 144319448574,
+        "name": "cross-engine (3)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144319448574",
+        "conclusion": "success"
+      },
+      "cloudflare-access": {
+        "id": 144333156602,
+        "name": "cloudflare-access",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144333156602",
+        "conclusion": "success"
+      },
+      "Release package browser acceptance (Chromium)": {
+        "id": 144333399674,
+        "name": "Release package browser acceptance (Chromium)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144333399674",
+        "conclusion": "success"
+      },
+      "Release package browser acceptance (Firefox/WebKit)": {
+        "id": 144333399679,
+        "name": "Release package browser acceptance (Firefox/WebKit)",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144333399679",
+        "conclusion": "success"
+      },
+      "Release package browser acceptance": {
+        "id": 144360907436,
+        "name": "Release package browser acceptance",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144360907436",
+        "conclusion": "success"
+      }
+    },
+    "artifacts": {
+      "release-package-acceptance-cross-63f64d00bf9f339d8ad92422c959474422f7180d-1": {
+        "id": 15740365176,
+        "name": "release-package-acceptance-cross-63f64d00bf9f339d8ad92422c959474422f7180d-1",
+        "digest": "sha256:2bdd26aeff2de3e51581f260ac693b9f5c6e659b413efb648d2d0b720e4b1c86",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/artifacts/15740365176"
+      },
+      "release-package-acceptance-chromium-63f64d00bf9f339d8ad92422c959474422f7180d-1": {
+        "id": 15733519592,
+        "name": "release-package-acceptance-chromium-63f64d00bf9f339d8ad92422c959474422f7180d-1",
+        "digest": "sha256:95940b788f29bea535d4eec43e98d4bc3916130267eaeacf3f90e408c11d8cf7",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/artifacts/15733519592"
+      },
+      "release-gates-63f64d00bf9f339d8ad92422c959474422f7180d": {
+        "id": 15732907592,
+        "name": "release-gates-63f64d00bf9f339d8ad92422c959474422f7180d",
+        "digest": "sha256:a70540693357da53efaeda5145edea5e980a27048b9deaafb254a92bdad22ca5",
+        "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/artifacts/15732907592"
+      }
+    },
+    "previousFailedRun": {
+      "commit": "6712867e2052ad8b1db6516a2db6037e1489d9dd",
+      "run": 47118960877,
+      "runAttempt": 1,
+      "url": "https://github.com/joke0071/foliolab-open/actions/runs/47118960877/attempts/1",
+      "conclusion": "failure",
+      "job": "https://github.com/joke0071/foliolab-open/actions/runs/47118960877/job/144297820022",
+      "observation": "WebKit erhielt Enter vor dem Ende des asynchronen IndexedDB-Starts. Die Positionsansicht war noch verborgen.",
+      "reproduction": "Bei verzögertem IDB-Open-Callback blieb die Zusammenfassung nach Enter geschlossen. Der Tastendruck öffnete sie nach dem Warten auf Sichtbarkeit.",
+      "correctionPR": "https://github.com/joke0071/foliolab-open/pull/513"
+    }
+  },
+  "verificationScope": {
+    "local": {
+      "nodeTestsPassed": 1672,
+      "nodeFailures": 0,
+      "targetedNodeTestsPassed": 55,
+      "syntax": "PASS",
+      "browser": [
+        "Chromium",
+        "Firefox",
+        "WebKit"
+      ],
+      "magnification": "200%",
+      "existingBrowserRegressions": [
+        "browser-allocation",
+        "browser-account-allocation",
+        "browser-settings-backup",
+        "browser-restore-deposits",
+        "browser-ledger",
+        "browser-annual-overview"
+      ],
+      "fixturePath": "tests/allocation-plan-fixture.mjs",
+      "nodeTestPath": "tests/allocation-plan.test.mjs",
+      "browserTestPath": "tests/browser-allocation-plan.mjs",
+      "browserRehearsalFromProductFilesOf": "6712867e2052ad8b1db6516a2db6037e1489d9dd",
+      "sameProductFilesAsRelease": true,
+      "correctedBrowserTestPassedOn": [
+        "Chromium",
+        "Firefox",
+        "WebKit"
+      ]
+    },
+    "releasePackage": {
+      "origin": "http://127.0.0.1:4173/",
+      "commitVerifiedInBothPackageJobs": "63f64d00bf9f339d8ad92422c959474422f7180d",
+      "engines": [
+        "Chromium",
+        "Firefox",
+        "WebKit"
+      ],
+      "result": "PASS",
+      "checkoutInJobLog": true,
+      "jobLogs": {
+        "chromium": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144333399674",
+        "firefoxWebkit": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144333399679",
+        "combined": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144360907436"
+      },
+      "browserTest": "https://github.com/joke0071/foliolab-open/blob/63f64d00bf9f339d8ad92422c959474422f7180d/tests/browser-allocation-plan.mjs",
+      "unitAndRegressionJob": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144319448308",
+      "releaseNodeTestsPassed": 1672,
+      "releaseNodeFailures": 0
+    },
+    "protectedProductionOrigin": {
+      "origin": "https://foliolab.pages.dev",
+      "deploymentOrigin": "https://db4245d2.foliolab.pages.dev",
+      "job": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/job/144333156602",
+      "anonymousAccessLoginVerifiedOnBothOrigins": [
+        "/",
+        "/sw.js",
+        "/api/market",
+        "/x10"
+      ],
+      "authenticatedFeatureFlowMeasured": false,
+      "scope": "Der Access-Job prüfte die Login-Weiterleitungen auf beiden Origins. Die fachliche Browserabnahme nutzte das Releasepaket."
+    }
+  },
+  "functionalAcceptance": {
+    "fixture": "https://github.com/joke0071/foliolab-open/blob/63f64d00bf9f339d8ad92422c959474422f7180d/tests/allocation-plan-fixture.mjs",
+    "nodeTest": "https://github.com/joke0071/foliolab-open/blob/63f64d00bf9f339d8ad92422c959474422f7180d/tests/allocation-plan.test.mjs",
+    "cards": [
+      {
+        "card": 7,
+        "contract": "AP48/Q04.Z",
+        "title": "Zielgewichte und Abweichung",
+        "checks": {
+          "targetMaintenance": {
+            "result": "PASS",
+            "modes": [
+              "Anlageklassen",
+              "Bestätigte Instrumente"
+            ],
+            "weightSumPercent": 100,
+            "negativeWeightsAccepted": false,
+            "stableInstrumentKeys": [
+              "security:isin:ie00bk5bqt80",
+              "security:isin:ie00b4l5y983"
+            ],
+            "keyboard": true,
+            "zoomPercent": 200,
+            "concurrentSettingsCAS": true
+          },
+          "denominator": {
+            "result": "PASS",
+            "completePortfolioEUR": 1000,
+            "accountScope": "Depot 2",
+            "accountScopeEUR": 450,
+            "archivedHeldPositionEUR": 50,
+            "classPlanAndInstrumentPlanUsePa01": true,
+            "excludedDuplicateAndLiability": "Aus der positiven Allokationsbasis ausgeschlossen."
+          },
+          "missingValuation": {
+            "result": "PASS",
+            "browserReason": "B · Depot 2: Kurs fehlt",
+            "unknownFXReasonVerified": true,
+            "totalQuotasBlocked": true,
+            "unaffectedAccountScopeUsable": true
+          },
+          "restore": {
+            "result": "PASS",
+            "plainJSONFileRoundTripViaBrowser": true,
+            "completeBackupRoundTripViaNode": true,
+            "sameTargetIDsAndEUROracleAfterRestore": true
+          },
+          "independentOracle": {
+            "basisEUR": 1000,
+            "targets": [
+              {
+                "target": "A",
+                "actualEUR": 600,
+                "actualPercent": 60,
+                "targetPercent": 50,
+                "deviationPercentagePoints": 10,
+                "deviationEUR": 100
+              },
+              {
+                "target": "B",
+                "actualEUR": 400,
+                "actualPercent": 40,
+                "targetPercent": 50,
+                "deviationPercentagePoints": -10,
+                "deviationEUR": -100
+              }
+            ]
+          }
+        },
+        "status": "COMPLETED",
+        "release": {
+          "productSHA": "63f64d00bf9f339d8ad92422c959474422f7180d",
+          "serviceWorker": "foliolab-open-v456",
+          "run": 47125110946,
+          "runAttempt": 1,
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/attempts/1"
+        },
+        "stage1Before": "5/7",
+        "stage1Accepted": "6/7"
+      },
+      {
+        "card": 8,
+        "contract": "AP48/Q04.S",
+        "title": "Monatsbetrag verteilen",
+        "checks": {
+          "budgetPreservation": {
+            "result": "PASS",
+            "budgetEUR": 200,
+            "assignedEUR": 200,
+            "unallocatableEUR": 0,
+            "beforeEUR": {
+              "A": 600,
+              "B": 400
+            },
+            "allocationEUR": {
+              "A": 0,
+              "B": 200
+            },
+            "afterEUR": {
+              "A": 600,
+              "B": 600
+            },
+            "afterPercent": {
+              "A": 50,
+              "B": 50
+            },
+            "zeroBudgetTested": true,
+            "emptyPortfolioTested": true,
+            "missingValuationBlocksSimulation": true,
+            "classPlanStopsAtClass": true
+          },
+          "centRemainder": {
+            "result": "PASS",
+            "budgetCents": 2,
+            "positiveShortfallsCents": {
+              "A": 1,
+              "B": 1,
+              "C": 1
+            },
+            "allocationCents": {
+              "A": 0,
+              "B": 1,
+              "C": 1
+            },
+            "tieBreak": "Größter Rest und bei Gleichstand aufsteigende stabile Ziel-ID.",
+            "stableRecipientIDs": [
+              "security:isin:ie00b3rbwm25",
+              "security:isin:ie00b4l5y983"
+            ],
+            "unallocatableCents": 0,
+            "reversedDisplayOrderSameRecipients": true,
+            "completeBackupRestoreSameRecipients": true
+          },
+          "restore": {
+            "result": "PASS",
+            "sameBrowserPreviewAfterPlainJSONRestore": true,
+            "sameEURAmountsAfterCompleteBackupRestore": true
+          },
+          "journalAndFIFO": {
+            "result": "PASS",
+            "scope": "Wiederholte Betragsänderungen und Abbruch vor und nach Restore.",
+            "actualPositionEUR": {
+              "A": 600,
+              "B": 400
+            },
+            "storageRevisionDeltaDuringSimulation": 0,
+            "bookingsChanged": false,
+            "journalEntriesChanged": false,
+            "fifoLotsChanged": false,
+            "accessibleStatus": "Die Zuweisung und der unverteilbare Rest werden in einer Statusregion ausgegeben."
+          }
+        },
+        "status": "COMPLETED",
+        "release": {
+          "productSHA": "63f64d00bf9f339d8ad92422c959474422f7180d",
+          "serviceWorker": "foliolab-open-v456",
+          "run": 47125110946,
+          "runAttempt": 1,
+          "url": "https://github.com/joke0071/foliolab-open/actions/runs/47125110946/attempts/1"
+        },
+        "stage1Before": "6/7",
+        "stage1Accepted": "7/7"
+      }
+    ]
+  },
+  "cardAcceptance": {
+    "cards": [
+      7,
+      8
+    ],
+    "status": "COMPLETED",
+    "date": "2026-12-03",
+    "stage1Before": "5/7",
+    "stage1Accepted": "7/7"
+  }
+}
