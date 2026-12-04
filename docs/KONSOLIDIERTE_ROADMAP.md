@@ -166,7 +166,13 @@ Die [Browserabnahme](../tests/browser-p0-multi-csv.mjs) prüft echte Downloads u
 
 ### Qualitätskarte · Alltags- & Mobilprüfung des Imports (vormals 22)
 
-Die vorhandenen Material-3-Komponenten verwenden. Erstimport, Einzelupdate, Konfliktauflösung und sofortige Rücknahme auf 320 und 390 CSS-Pixeln sowie offline nach Wiederöffnung der installierten PWA prüfen. Dateipicker, Vorschau mit „Import übernehmen“ und „Rückgängig“ sind per Tastatur und Screenreader erreichbar. Die Erfolgsleiste meldet den Abschluss einmal verständlich und hält Undo für die berechtigte Revision erreichbar. Fokusfolge, lesbare Beträge und Bedienbarkeit ohne horizontales Scrollen am konkreten Import prüfen.
+**SW464 · automatisierbare Abnahme.** Der Import aktualisiert die Live-Region erst nach dem Schließen der Vorschau. Die vorhandene Material-3-Erfolgsleiste bietet „Rückgängig“ für die berechtigte Revision. Vom fokussierten Vorschautitel führt Tab zur nächsten Vorschauaktion.
+
+Die [Browserabnahme](../tests/browser-p0-multi-csv.mjs) spielt bei 320 und 390 CSS-px den Erstimport, das einzelne Monatsupdate und den geänderten Altbeleg mit einer eindeutigen neuen Buchung über den echten Dateipicker durch. Sie prüft die Tastaturfolge bis zur Übernahme und Rücknahme, die Beträge im sichtbaren Dialog ohne horizontales Scrollen, genau eine verständliche Aktualisierung der Live-Region nach Dialogschluss und den exakten IndexedDB-Vorzustand nach Undo. Der Accessibility-Tree belegt Status und Schaltflächenname. Die bestehenden Fälle A–D und Backup & Restore prüfen weiterhin die fachlichen und atomaren Speicherverträge.
+
+Für den Offline-Nachweis schließt der Browser die App-Seite bei abgeschaltetem Testursprung und öffnet sie bei beiden Breiten im gleichen Profil aus dem Service-Worker-Cache. Er prüft den identischen Wiederimport ohne Schreibvorgang, übernimmt einen neuen Folgeimport, lädt erneut offline und nimmt ihn per Tastatur zurück. Browser-Simulation und Accessibility-Tree-Prüfung sind automatisiert. Eine installierte PWA auf einem physischen Gerät (X08) und die tatsächliche Sprachausgabe eines Screenreaders sind als externe Nachweise offen.
+
+Lokal bestanden die Browserabnahme in Chromium, Firefox und WebKit, 1.705 Node-Tests und `npm run check`. Die Pflicht-CI ist mit [PR #521](https://github.com/joke0071/foliolab-open/pull/521/checks) verknüpft.
 
 ## 5. Externe Nachweise
 

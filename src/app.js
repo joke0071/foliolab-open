@@ -241,7 +241,8 @@ async function saveBookingOperation(draft,kind,count=1,message,bookingId){
  }
  bookingChangeReceipt=null;
  renderBookings();
- showOperationUndo(operation,message);
+ if(!operation.immediate)showOperationUndo(operation,message);
+ return operation;
 }
 function showOperationUndo(operation,message,{persistent=false}={}){
  notify((message||bookingOperationLabel(operation))+' · ');
@@ -1275,9 +1276,12 @@ function renderBookings(){
   model.flatexNetRemovals?.length||model.csvSourceState?.links.length;
  $('exportBookingCSV').hidden=!hasExportableBookings;
  const result=portfolioStore.csvImport;
- $('bookingImportResult').textContent=result?.state==='committed'?result.count+(result.count===1?' Buchung importiert':' Buchungen importiert')+
+ const importStatus=$('bookingImportResult');
+ const importMessage=result?.state==='committed'?result.count+(result.count===1?' Buchung importiert':' Buchungen importiert')+
   (result.duplicates?' · '+result.duplicates+' schon vorhanden':''):result?.state==='pending'?'Letzter Import noch offen. Wähle die CSV erneut.':
   result?.state==='reverted'?'Import rückgängig gemacht.':'';
+ if(importStatus.textContent!==importMessage)importStatus.textContent=importMessage;
+ importStatus.classList.remove('visually-hidden');
  const historyRows=bookingHistoryRows(model),emptyJournal=!historyRows.length;
  const transferChoices=transferDialogChoices(model),hasMatched=model.bookings.some(b=>b.transferMatch);
  $('bookingTransferHint').textContent=loadFailure?'Gespeicherte Daten sind nicht lesbar. Zuerst unter Mehr die Wiederherstellung prüfen.':otherTabChangedPortfolio?'Der Datenstand wurde in einem anderen Tab geändert. Vor dem Abgleich neu laden.':!historyRows.length?'Erfasse oder importiere zuerst eine Buchung.':!transferChoices.hasOwnCash?'Noch keine Guthabenposition auf einem eigenen Geldkonto vorhanden. Wallet- und Wertpapiertransfers werden hier nicht zugeordnet.':!transferChoices.outgoing.length?'Keine offenen Geldkonto-Auszahlungen. '+(hasMatched?'Vorhandene Zuordnungen bleiben in der Prüfung zugänglich.':'Erfasse oder importiere passende Geldbewegungen vor dem Abgleich.'):'Vorhandene Geldkonto-Auszahlungen mit belegten Eingängen abgleichen. Wallet- und Wertpapiertransfers bleiben getrennt.';
@@ -2381,9 +2385,18 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
      }
      assertBookingWritable();
      $('dialogFields').inert=true;
-     try{await saveBookingOperation(approved.draft,'import',approved.count,'Import übernommen');}
+     let operation;
+     try{operation=await saveBookingOperation(approved.draft,'import',approved.count,'Import übernommen');}
      finally{$('dialogFields').inert=false;}
-     return true;
+     closeDialog({force:true});
+     // Keep the live region outside the modal available when its text changes.
+     if(page==='bookings'){
+      const status=$('bookingImportResult');
+      status.classList.add('visually-hidden');
+      status.textContent='Import übernommen. Du kannst den Import rückgängig machen.';
+     }
+     else showOperationUndo(operation);
+     return false;
     }catch(error){
      if(!/anderen Tab/.test(String(error.message)))throw error;
      model=await portfolioStore.reload();
