@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {diagnoseMarketSources,classifyMarketFailure,marketDiagnosticReport,marketSupplySummary} from '../src/market-diagnostics.js';
@@ -57,7 +58,7 @@ test('Export projects only fixed keys, statuses and deduplicated failure classes
  ];
  const report=marketDiagnosticReport(true,rows);
  assert.deepEqual(report,{
-  appVersion:'SW466',browserConnection:'online',lastQuoteCheck:'failed',failureClasses:['access','other']
+  appVersion:'SW'+readFileSync(new URL('../sw.js',import.meta.url),'utf8').match(/^const CACHE='foliolab-open-v(\d+)';/)[1],browserConnection:'online',lastQuoteCheck:'failed',failureClasses:['access','other']
  });
  assert.doesNotMatch(JSON.stringify(report),/PRIVATE_SENTINEL|73199185|8324317|HTTP 401|https/);
  assert.deepEqual(marketDiagnosticReport(false),{
