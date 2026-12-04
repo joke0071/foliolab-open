@@ -1,7 +1,8 @@
 export async function selectCSVFormat(page,format){
  if(!await page.locator('#csvSource').count()){
   await page.locator('#closeDialog').click();
-  await page.goto(new URL('?page=more#moreData',page.url()).href);
+  await page.locator('#mobileNav [data-page=more]:visible,#sidebarNav [data-page=more]:visible').click();
+  await page.locator('#sectionNav [data-section=moreData]').click();
   const tools=page.locator('#dataImportTools');
   if(await tools.getAttribute('open')===null)await tools.locator('summary').click();
   await page.locator('#detailedCSVReview').click();

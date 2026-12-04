@@ -2465,6 +2465,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   const changed=plan.draft!==model;
   if(!changed&&!result.open&&!plan.findings.length&&plan.reports.some(report=>report.duplicates>0)){
    const status=$('bookingImportResult');
+   status.classList.remove('visually-hidden');
    status.textContent='Alles bereits importiert · 0 Änderungen';
    closeDialog({force:true});
    if(page!=='bookings')notify(status.textContent);
@@ -3159,6 +3160,7 @@ function openDetailedCSVImport({openPicker=false,files:initialFiles}={}){
   const changed=plan.draft!==model;
   if(!changed&&!result.open&&!plan.findings.length&&plan.reports.some(report=>report.duplicates>0)){
    const status=$('bookingImportResult');
+   status.classList.remove('visually-hidden');
    status.textContent='Alles bereits importiert · 0 Änderungen';
    closeDialog({force:true});
    if(page!=='bookings')notify(status.textContent);

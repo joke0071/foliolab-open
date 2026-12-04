@@ -34,6 +34,7 @@ async function checkIntake(page,setOffline,read){
  const inspect=target=>target.locator('[data-csv-profile]').evaluateAll(nodes=>nodes.map(node=>[node.dataset.csvProfile,node.dataset.csvRows===''?null:Number(node.dataset.csvRows)]).sort());
  const finished=(target,count)=>target.filter({hasText:count+' Quellzeilen'}).waitFor();
  const selector=async files=>{
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
   const chooser=page.waitForEvent('filechooser');
   await button.click();await chooser;await selectCSVFormat(page,'preview');await main.setInputFiles(payload(files));
  };
@@ -46,6 +47,7 @@ async function checkIntake(page,setOffline,read){
  assert.deepEqual(await inspect(results),expected(small));
  await close();
  const originals=small.slice(0,6);
+ await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
  await drop(booking,[...originals].reverse());
  const standard=page.locator('#csvReview .native-import-preview > details').last();
  await standard.locator(':scope > summary').click();
@@ -138,9 +140,8 @@ async function checkIdentity(browser,base,makeOffline){
  const pick=async (files,explicit=false)=>{
   await nav();
   const payload=files.map(({name,text})=>({name,mimeType:'text/csv',buffer:Buffer.from(text)}));
-  const chooser=page.waitForEvent('filechooser');await page.locator('#openCSVImport').click();const picker=await chooser;
-  if(explicit){await selectCSVFormat(page,'generic');await page.locator('#csvFile').setInputFiles(payload);}
-  else await picker.setFiles(payload);
+  await page.locator('#openCSVImport').click();
+  await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles(payload);
   await bounds.locator(':scope > summary').click();
  };
  const checked=(newCount,duplicate,open=0,protectedCount=0)=>bounds.locator(
@@ -189,6 +190,7 @@ async function checkIdentity(browser,base,makeOffline){
 
 async function checkBookingCSV(browser,source,base,expected){
  const exportFile=async page=>{
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
   const download=page.waitForEvent('download');
   await page.locator('#exportBookingCSV').click();
   return readFileSync(await (await download).path());
@@ -201,9 +203,10 @@ async function checkBookingCSV(browser,source,base,expected){
   const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}
  });
  const pick=async()=>{
-  const chooser=page.waitForEvent('filechooser');
-  await page.locator('#openCSVImport').click();
-  await (await chooser).setFiles({name:'foliolab-buchungen.csv',mimeType:'text/csv',buffer:fixture});
+  await page.goto(new URL('?page=more#moreData',base).href);
+  await page.locator('#dataImportTools > summary').click();
+  await page.locator('#readBookingCSV').click();
+  await page.locator('#csvFile').setInputFiles({name:'foliolab-buchungen.csv',mimeType:'text/csv',buffer:fixture});
  };
  try{
   await page.goto(new URL('?page=bookings',base).href);
@@ -211,7 +214,7 @@ async function checkBookingCSV(browser,source,base,expected){
   assert.ok(await page.locator('#exportBookingCSV').isHidden());
   const before=await read();
   await pick();
-  await page.locator('#csvReview').filter({hasText:expected.bookings.length+' neue Buchungen'}).waitFor();
+  await page.locator('#csvReview').filter({hasText:expected.bookings.length+' Buchungen mit Referenzen'}).waitFor();
   assert.deepEqual(await read(),before);
   await page.locator('#saveDialog').click();
   await page.locator('#editDialog').waitFor({state:'hidden'});
@@ -223,9 +226,10 @@ async function checkBookingCSV(browser,source,base,expected){
    const result=restored.positions.find(p=>p.id===position.id);
    assert.deepEqual([result.costBasisExact,result.realizedPnLExact],[position.costBasisExact,position.realizedPnLExact]);
   }
+  await page.locator('#mobileNav [data-page=bookings]').click();
   assert.deepEqual(await exportFile(page),fixture);
   await pick();
-  await page.getByRole('button',{name:'Alles bereits vorhanden'}).waitFor();
+  await page.locator('#csvReview').getByText('Alles bereits importiert · 0 Änderungen').waitFor();
   assert.ok(await page.locator('#saveDialog').isDisabled());
   assert.deepEqual(await read(),saved);
   await page.locator('#cancelDialog').click();
@@ -273,7 +277,7 @@ async function checkFifoBookingCSV(browser,base){
   assert.equal(changed.revision,before.revision+1);
   assert.deepEqual([costs.costBasisExact,costs.realizedPnLExact],['31','15']);
   assert.equal(edited.positions.find(position=>position.id==='fifo-cash').quantityExact,'84');
-  await page.locator('#undoBookingAction').click();
+  if(!await page.locator('#undoBookingAction').isVisible())await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#undoBookingAction').click();
   await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
   const undone=await read();
   assert.equal(undone.revision,changed.revision+1);
@@ -408,7 +412,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await page.locator('#saveDialog').click();await page.locator('#dialogError:not(.hidden)').waitFor();assert.deepEqual(await read(),before);await page.evaluate(()=>IDBObjectStore.prototype.put=window.sharedOriginalPut);await simulate();
   }
   await approve();await commit();const saved=await read(),m=JSON.parse(saved.raw);assert.equal(saved.revision,before.revision+1);assert.equal(m.bookings.length,6);assert.deepEqual(Object.fromEntries(m.positions.map(p=>[p.id,p.quantityExact])),{wallet:'0.0248',p0:'100',p1:'3',p2:'0.00000083',bp0:'3.1',bp1:'99',etf:'2',cash:'78.25'});assert.equal(m.externalCashFlows.length,1);assert.equal(m.externalCashFlows[0].amountExactEUR,'1000');assert.equal(m.bookings.find(b=>b.netSettlement).feeEUR,null);assert.equal(m.bookings.find(b=>b.notes.startsWith('Kraken-Gebühr')).quantityExact,'0.00000017');
-  await page.locator('#undoBookingAction').click();await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();assert.equal((await read()).raw,before.raw);await open(true);await approve();await commit();assert.deepEqual(economic(JSON.parse((await read()).raw)),economic(m));
+  if(!await page.locator('#undoBookingAction').isVisible())await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#undoBookingAction').click();await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();assert.equal((await read()).raw,before.raw);await open(true);await approve();await commit();assert.deepEqual(economic(JSON.parse((await read()).raw)),economic(m));
   await checkBookingCSV(browser,page,base,m);
   await checkFifoBookingCSV(browser,base);
   await checkFlatexStatement(browser,base,'cash');
