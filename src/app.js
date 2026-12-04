@@ -2435,7 +2435,6 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
      showNativePreview('Datenstand in einem anderen Tab geändert. Aktualisierte Vorschau bitte erneut prüfen.');
      return false;
     }
-   
  });
  const importEditor=editor;
  importEditor.nativeCSVPreview=true;

@@ -190,6 +190,8 @@ try{
   assert.deepEqual(await read(p),empty);
   await save(p);await closed(p);
   expectCash(await read(p),50,1);
+  const imported=(await read(p)).m.bookings[0];
+  assert.equal(await rowAction(p,imported.id,'edit-direct').count(),0,'native source amounts are protected');
   const purchaseIds=await p.evaluate(async()=>{
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
    const {createPosition,createAccount}=await import('/src/model.js');
@@ -205,10 +207,20 @@ try{
     executeTransaction(m,{id:'buy-b',positionId:'asset-b',cashPositionId:cash.id,type:'buy',quantity:1,date:'2025-04-03',unitPrice:5,feeEUR:1});
     executeTransaction(m,{id:'sell-b',positionId:'asset-b',cashPositionId:cash.id,type:'sell',quantity:1,date:'2025-04-04',unitPrice:5,feeEUR:1});
     executeTransaction(m,{id:'buy-a',positionId:'asset-a',cashPositionId:cash.id,type:'buy',quantity:2,date:'2025-04-05',unitPrice:5,feeEUR:2});
+    executeTransaction(m,{id:'manual-typo',positionId:cash.id,type:'deposit',quantity:100,date:'2025-04-06'});
     await s.save(m);return {cash:cash.id};
    }finally{s.close();}
   });
   await p.reload();await nav(p);
+  const direct=rowAction(p,'manual-typo','edit-direct');
+  await direct.tap();await p.locator('[name=quantity]').fill('10');await save(p);await closed(p);
+  assert.equal(await direct.evaluate(e=>document.activeElement===e),true);
+  assert.equal((await read(p)).m.journalEntries.at(-1).managementAudit.originals[0].booking.quantityExact,'100');
+  const corrected=await read(p);
+  await rowAction(p,'manual-typo','remove-direct').tap();await p.locator('#bookingUndo').getByText(/Buchung gelöscht/).waitFor();
+  await p.locator('#undoBookingAction').tap();await rowAction(p,'manual-typo','remove-direct').waitFor();
+  assert.deepEqual((await read(p)).m,corrected.m);
+  await rowAction(p,'manual-typo','remove-direct').tap();await p.locator('#bookingUndo').getByText(/Buchung gelöscht/).waitFor();
   await rowAction(p,'buy-a','remove-direct').tap();
   await p.locator('#bookingUndo').getByText(/Buchung gelöscht/).waitFor();
   const group=await read(p),asset=group.m.positions.find(x=>x.id==='asset-a');
