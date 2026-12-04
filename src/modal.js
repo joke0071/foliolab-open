@@ -62,7 +62,9 @@ export function configureModal(dialog, handlers = {}) {
   if(event.key !== 'Tab' || event.defaultPrevented) return;
   const nodes = [...dialog.querySelectorAll(focusable)].filter(node => node.tabIndex >= 0 && visible(node));
   const first = nodes[0], last = nodes.at(-1), current = document.activeElement;
-  if(!nodes.includes(current) || (event.shiftKey ? current === first : current === last)) {
+  const edge = event.shiftKey ? first : last;
+  const direction = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+  if(!edge || !dialog.contains(current) || !(current.compareDocumentPosition(edge) & direction)) {
    event.preventDefault();
    const target = (event.shiftKey ? last : first) ?? title(dialog);
    if(target) focus(target);
