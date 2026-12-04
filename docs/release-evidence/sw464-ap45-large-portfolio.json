@@ -1,0 +1,3051 @@
+{
+  "sha": "637b10fec006de7d97a651e46d2d6251e0f695ff",
+  "scriptSha256": "6a4fd4872f1cd0ae29735ae6fca838e381d3f8d65f9cd9573682bd98a9f4c2c2",
+  "start": "2026-12-04T15:05:10.621Z",
+  "base": "http://127.0.0.1:4173/",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "repetitions": 5,
+  "node": "v24.22.3",
+  "platform": "linux",
+  "arch": "x64",
+  "kernel": "6.18.64",
+  "os": "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nVERSION=\"13 (trixie)\"\nVERSION_CODENAME=trixie\nDEBIAN_VERSION_FULL=13.7\nID=debian\nHOME_URL=\"https://www.debian.org/\"\nSUPPORT_URL=\"https://www.debian.org/support\"\nBUG_REPORT_URL=\"https://bugs.debian.org/\"",
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "visibleCPUs": 5,
+  "hostMemoryBytes": 18882637824,
+  "cgroupCPU": "400000 100000",
+  "cgroupMemory": "17179869184",
+  "journal": [
+    {
+      "inputJournalEvents": 50000,
+      "samples": [
+        {
+          "setup": {
+            "ms": 49,
+            "heapBeforeBytes": 443983426,
+            "heapAfterBytes": 459381398
+          },
+          "replay": {
+            "ms": 319.0999999999767,
+            "heapBeforeBytes": 459382238,
+            "heapAfterBytes": 495780554
+          },
+          "serialization": {
+            "ms": 908.3999999999069,
+            "heapBeforeBytes": 476498910,
+            "heapAfterBytes": 544791906
+          },
+          "restore": {
+            "ms": 119.40000000002328,
+            "heapBeforeBytes": 256748049,
+            "heapAfterBytes": 288166001
+          },
+          "save": {
+            "ms": 140.20000000006985,
+            "heapBeforeBytes": 288166397,
+            "heapAfterBytes": 224511642
+          },
+          "backupChars": 77975958,
+          "backupBytes": 77975958,
+          "plainBackup": {
+            "ms": 2912.29999999993,
+            "heapBeforeBytes": 544792174,
+            "heapAfterBytes": 256743193,
+            "acceptedBytes": null,
+            "error": "Backup ist zu groß (max. 20 MB). Vorhandene Daten bleiben unverändert."
+          },
+          "passwordBackupPreflight": {
+            "ms": 9.900000000023283,
+            "heapBeforeBytes": 256743645,
+            "heapAfterBytes": 256747585,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 50000,
+            "journal": 50000,
+            "debitBookings": 25000,
+            "creditBookings": 25000,
+            "cash": "38500",
+            "asset": "0",
+            "cashDelta": "37500",
+            "realized": "37500",
+            "replayOK": true
+          },
+          "restoredFacts": null,
+          "reopenedFacts": null,
+          "restoreError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "saveError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "candidateSerialization": "synthetic-JSON",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 2,
+          "afterRevision": 2,
+          "sameRecord": true,
+          "beforeBookings": 1,
+          "afterBookings": 1,
+          "mainThreadLongTasksMs": [
+            4651,
+            1000
+          ]
+        },
+        {
+          "setup": {
+            "ms": 20.800000000046566,
+            "heapBeforeBytes": 271282678,
+            "heapAfterBytes": 301686746
+          },
+          "replay": {
+            "ms": 311.5999999999767,
+            "heapBeforeBytes": 301687014,
+            "heapAfterBytes": 321993050
+          },
+          "serialization": {
+            "ms": 461.70000000006985,
+            "heapBeforeBytes": 323615478,
+            "heapAfterBytes": 381172430
+          },
+          "restore": {
+            "ms": 129.10000000009313,
+            "heapBeforeBytes": 463258406,
+            "heapAfterBytes": 412588090
+          },
+          "save": {
+            "ms": 109.5,
+            "heapBeforeBytes": 412588366,
+            "heapAfterBytes": 412579970
+          },
+          "backupChars": 77975958,
+          "backupBytes": 77975958,
+          "plainBackup": {
+            "ms": 987.4000000000233,
+            "heapBeforeBytes": 381172706,
+            "heapAfterBytes": 463255794,
+            "acceptedBytes": null,
+            "error": "Backup ist zu groß (max. 20 MB). Vorhandene Daten bleiben unverändert."
+          },
+          "passwordBackupPreflight": {
+            "ms": 0,
+            "heapBeforeBytes": 463256070,
+            "heapAfterBytes": 463258130,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 50000,
+            "journal": 50000,
+            "debitBookings": 25000,
+            "creditBookings": 25000,
+            "cash": "38500",
+            "asset": "0",
+            "cashDelta": "37500",
+            "realized": "37500",
+            "replayOK": true
+          },
+          "restoredFacts": null,
+          "reopenedFacts": null,
+          "restoreError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "saveError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "candidateSerialization": "synthetic-JSON",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 2,
+          "afterRevision": 2,
+          "sameRecord": true,
+          "beforeBookings": 1,
+          "afterBookings": 1,
+          "mainThreadLongTasksMs": [
+            2155,
+            341
+          ]
+        },
+        {
+          "setup": {
+            "ms": 15.199999999953434,
+            "heapBeforeBytes": 459332112,
+            "heapAfterBytes": 489598252
+          },
+          "replay": {
+            "ms": 173.5,
+            "heapBeforeBytes": 489598528,
+            "heapAfterBytes": 486809396
+          },
+          "serialization": {
+            "ms": 295.29999999993015,
+            "heapBeforeBytes": 511621180,
+            "heapAfterBytes": 563393476
+          },
+          "restore": {
+            "ms": 132.19999999995343,
+            "heapBeforeBytes": 645495796,
+            "heapAfterBytes": 594796424
+          },
+          "save": {
+            "ms": 102.30000000004657,
+            "heapBeforeBytes": 594796700,
+            "heapAfterBytes": 594763736
+          },
+          "backupChars": 77975958,
+          "backupBytes": 77975958,
+          "plainBackup": {
+            "ms": 809,
+            "heapBeforeBytes": 563393752,
+            "heapAfterBytes": 645493228,
+            "acceptedBytes": null,
+            "error": "Backup ist zu groß (max. 20 MB). Vorhandene Daten bleiben unverändert."
+          },
+          "passwordBackupPreflight": {
+            "ms": 0,
+            "heapBeforeBytes": 645493504,
+            "heapAfterBytes": 645495520,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 50000,
+            "journal": 50000,
+            "debitBookings": 25000,
+            "creditBookings": 25000,
+            "cash": "38500",
+            "asset": "0",
+            "cashDelta": "37500",
+            "realized": "37500",
+            "replayOK": true
+          },
+          "restoredFacts": null,
+          "reopenedFacts": null,
+          "restoreError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "saveError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "candidateSerialization": "synthetic-JSON",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 2,
+          "afterRevision": 2,
+          "sameRecord": true,
+          "beforeBookings": 1,
+          "afterBookings": 1,
+          "mainThreadLongTasksMs": [
+            1642,
+            365
+          ]
+        },
+        {
+          "setup": {
+            "ms": 16.899999999906868,
+            "heapBeforeBytes": 641527234,
+            "heapAfterBytes": 671862798
+          },
+          "replay": {
+            "ms": 210.80000000004657,
+            "heapBeforeBytes": 671863074,
+            "heapAfterBytes": 669098106
+          },
+          "serialization": {
+            "ms": 365,
+            "heapBeforeBytes": 690599950,
+            "heapAfterBytes": 745568778
+          },
+          "restore": {
+            "ms": 132.79999999993015,
+            "heapBeforeBytes": 827679706,
+            "heapAfterBytes": 776947450
+          },
+          "save": {
+            "ms": 108.90000000002328,
+            "heapBeforeBytes": 776947726,
+            "heapAfterBytes": 776940782
+          },
+          "backupChars": 77975958,
+          "backupBytes": 77975958,
+          "plainBackup": {
+            "ms": 979.2999999999302,
+            "heapBeforeBytes": 745569054,
+            "heapAfterBytes": 827677138,
+            "acceptedBytes": null,
+            "error": "Backup ist zu groß (max. 20 MB). Vorhandene Daten bleiben unverändert."
+          },
+          "passwordBackupPreflight": {
+            "ms": 0.10000000009313226,
+            "heapBeforeBytes": 827677414,
+            "heapAfterBytes": 827679430,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 50000,
+            "journal": 50000,
+            "debitBookings": 25000,
+            "creditBookings": 25000,
+            "cash": "38500",
+            "asset": "0",
+            "cashDelta": "37500",
+            "realized": "37500",
+            "replayOK": true
+          },
+          "restoredFacts": null,
+          "reopenedFacts": null,
+          "restoreError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "saveError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "candidateSerialization": "synthetic-JSON",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 2,
+          "afterRevision": 2,
+          "sameRecord": true,
+          "beforeBookings": 1,
+          "afterBookings": 1,
+          "mainThreadLongTasksMs": [
+            2122,
+            657
+          ]
+        },
+        {
+          "setup": {
+            "ms": 47.699999999953434,
+            "heapBeforeBytes": 110878290,
+            "heapAfterBytes": 141232550
+          },
+          "replay": {
+            "ms": 184.5,
+            "heapBeforeBytes": 141232818,
+            "heapAfterBytes": 148525560
+          },
+          "serialization": {
+            "ms": 315.5999999999767,
+            "heapBeforeBytes": 148332556,
+            "heapAfterBytes": 213629304
+          },
+          "restore": {
+            "ms": 101.80000000004657,
+            "heapBeforeBytes": 295725468,
+            "heapAfterBytes": 245024672
+          },
+          "save": {
+            "ms": 102.79999999993015,
+            "heapBeforeBytes": 245024948,
+            "heapAfterBytes": 245079080
+          },
+          "backupChars": 77975958,
+          "backupBytes": 77975958,
+          "plainBackup": {
+            "ms": 916.8000000000466,
+            "heapBeforeBytes": 213629580,
+            "heapAfterBytes": 295722856,
+            "acceptedBytes": null,
+            "error": "Backup ist zu groß (max. 20 MB). Vorhandene Daten bleiben unverändert."
+          },
+          "passwordBackupPreflight": {
+            "ms": 0,
+            "heapBeforeBytes": 295723132,
+            "heapAfterBytes": 295725192,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 50000,
+            "journal": 50000,
+            "debitBookings": 25000,
+            "creditBookings": 25000,
+            "cash": "38500",
+            "asset": "0",
+            "cashDelta": "37500",
+            "realized": "37500",
+            "replayOK": true
+          },
+          "restoredFacts": null,
+          "reopenedFacts": null,
+          "restoreError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "saveError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "candidateSerialization": "synthetic-JSON",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 2,
+          "afterRevision": 2,
+          "sameRecord": true,
+          "beforeBookings": 1,
+          "afterBookings": 1,
+          "mainThreadLongTasksMs": [
+            1790,
+            511
+          ]
+        }
+      ]
+    },
+    {
+      "inputJournalEvents": 100000,
+      "samples": [
+        {
+          "setup": {
+            "ms": 84.80000000004657,
+            "heapBeforeBytes": 110798892,
+            "heapAfterBytes": 165447604
+          },
+          "replay": {
+            "ms": 320.19999999995343,
+            "heapBeforeBytes": 165447872,
+            "heapAfterBytes": 175714272
+          },
+          "serialization": {
+            "ms": 643.1999999999534,
+            "heapBeforeBytes": 184273588,
+            "heapAfterBytes": 340299996
+          },
+          "restore": {
+            "ms": 329.29999999993015,
+            "heapBeforeBytes": 380100020,
+            "heapAfterBytes": 443140344
+          },
+          "save": {
+            "ms": 257,
+            "heapBeforeBytes": 443140620,
+            "heapAfterBytes": 477099884
+          },
+          "backupChars": 156025959,
+          "backupBytes": 156025959,
+          "plainBackup": {
+            "ms": 2365.9000000000233,
+            "heapBeforeBytes": 340300272,
+            "heapAfterBytes": 380097408,
+            "acceptedBytes": null,
+            "error": "Backup ist zu groß (max. 20 MB). Vorhandene Daten bleiben unverändert."
+          },
+          "passwordBackupPreflight": {
+            "ms": 0,
+            "heapBeforeBytes": 380097684,
+            "heapAfterBytes": 380099744,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 100000,
+            "journal": 100000,
+            "debitBookings": 50000,
+            "creditBookings": 50000,
+            "cash": "76000",
+            "asset": "0",
+            "cashDelta": "75000",
+            "realized": "75000",
+            "replayOK": true
+          },
+          "restoredFacts": null,
+          "reopenedFacts": null,
+          "restoreError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "saveError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "candidateSerialization": "synthetic-JSON",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 2,
+          "afterRevision": 2,
+          "sameRecord": true,
+          "beforeBookings": 1,
+          "afterBookings": 1,
+          "mainThreadLongTasksMs": [
+            4217,
+            993
+          ]
+        },
+        {
+          "setup": {
+            "ms": 91.39999999990687,
+            "heapBeforeBytes": 604183541,
+            "heapAfterBytes": 658747745
+          },
+          "replay": {
+            "ms": 312.5,
+            "heapBeforeBytes": 658748013,
+            "heapAfterBytes": 666827921
+          },
+          "serialization": {
+            "ms": 624.7999999999302,
+            "heapBeforeBytes": 674995317,
+            "heapAfterBytes": 831021713
+          },
+          "restore": {
+            "ms": 262.19999999995343,
+            "heapBeforeBytes": 989385189,
+            "heapAfterBytes": 1022886657
+          },
+          "save": {
+            "ms": 262.79999999993015,
+            "heapBeforeBytes": 1022886933,
+            "heapAfterBytes": 1056770797
+          },
+          "backupChars": 156025959,
+          "backupBytes": 156025959,
+          "plainBackup": {
+            "ms": 2508.20000000007,
+            "heapBeforeBytes": 831021989,
+            "heapAfterBytes": 989382577,
+            "acceptedBytes": null,
+            "error": "Backup ist zu groß (max. 20 MB). Vorhandene Daten bleiben unverändert."
+          },
+          "passwordBackupPreflight": {
+            "ms": 0,
+            "heapBeforeBytes": 989382853,
+            "heapAfterBytes": 989384913,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 100000,
+            "journal": 100000,
+            "debitBookings": 50000,
+            "creditBookings": 50000,
+            "cash": "76000",
+            "asset": "0",
+            "cashDelta": "75000",
+            "realized": "75000",
+            "replayOK": true
+          },
+          "restoredFacts": null,
+          "reopenedFacts": null,
+          "restoreError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "saveError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "candidateSerialization": "synthetic-JSON",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 2,
+          "afterRevision": 2,
+          "sameRecord": true,
+          "beforeBookings": 1,
+          "afterBookings": 1,
+          "mainThreadLongTasksMs": [
+            4338,
+            785
+          ]
+        },
+        {
+          "setup": {
+            "ms": 84.20000000006985,
+            "heapBeforeBytes": 1183878588,
+            "heapAfterBytes": 1238246148
+          },
+          "replay": {
+            "ms": 316.4000000000233,
+            "heapBeforeBytes": 1238246852,
+            "heapAfterBytes": 1246526044
+          },
+          "serialization": {
+            "ms": 611.6999999999534,
+            "heapBeforeBytes": 1254443172,
+            "heapAfterBytes": 1410469592
+          },
+          "restore": {
+            "ms": 380.4000000000233,
+            "heapBeforeBytes": 1568917256,
+            "heapAfterBytes": 279413796
+          },
+          "save": {
+            "ms": 271.5,
+            "heapBeforeBytes": 279414096,
+            "heapAfterBytes": 342457068
+          },
+          "backupChars": 156025959,
+          "backupBytes": 156025959,
+          "plainBackup": {
+            "ms": 1957.5,
+            "heapBeforeBytes": 1410469904,
+            "heapAfterBytes": 1568914604,
+            "acceptedBytes": null,
+            "error": "Backup ist zu groß (max. 20 MB). Vorhandene Daten bleiben unverändert."
+          },
+          "passwordBackupPreflight": {
+            "ms": 0,
+            "heapBeforeBytes": 1568914916,
+            "heapAfterBytes": 1568916944,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 100000,
+            "journal": 100000,
+            "debitBookings": 50000,
+            "creditBookings": 50000,
+            "cash": "76000",
+            "asset": "0",
+            "cashDelta": "75000",
+            "realized": "75000",
+            "replayOK": true
+          },
+          "restoredFacts": null,
+          "reopenedFacts": null,
+          "restoreError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "saveError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "candidateSerialization": "synthetic-JSON",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 2,
+          "afterRevision": 2,
+          "sameRecord": true,
+          "beforeBookings": 1,
+          "afterBookings": 1,
+          "mainThreadLongTasksMs": [
+            3874,
+            969
+          ]
+        },
+        {
+          "setup": {
+            "ms": 104.5,
+            "heapBeforeBytes": 469670345,
+            "heapAfterBytes": 524208421
+          },
+          "replay": {
+            "ms": 357.4000000000233,
+            "heapBeforeBytes": 524208713,
+            "heapAfterBytes": 532399065
+          },
+          "serialization": {
+            "ms": 753,
+            "heapBeforeBytes": 540592201,
+            "heapAfterBytes": 696618609
+          },
+          "restore": {
+            "ms": 334.30000000004657,
+            "heapBeforeBytes": 854906513,
+            "heapAfterBytes": 888446713
+          },
+          "save": {
+            "ms": 261.5999999999767,
+            "heapBeforeBytes": 888447013,
+            "heapAfterBytes": 922306173
+          },
+          "backupChars": 156025959,
+          "backupBytes": 156025959,
+          "plainBackup": {
+            "ms": 2685.70000000007,
+            "heapBeforeBytes": 696618909,
+            "heapAfterBytes": 854903613,
+            "acceptedBytes": null,
+            "error": "Backup ist zu groß (max. 20 MB). Vorhandene Daten bleiben unverändert."
+          },
+          "passwordBackupPreflight": {
+            "ms": 0.09999999997671694,
+            "heapBeforeBytes": 854903913,
+            "heapAfterBytes": 854906213,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 100000,
+            "journal": 100000,
+            "debitBookings": 50000,
+            "creditBookings": 50000,
+            "cash": "76000",
+            "asset": "0",
+            "cashDelta": "75000",
+            "realized": "75000",
+            "replayOK": true
+          },
+          "restoredFacts": null,
+          "reopenedFacts": null,
+          "restoreError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "saveError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "candidateSerialization": "synthetic-JSON",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 2,
+          "afterRevision": 2,
+          "sameRecord": true,
+          "beforeBookings": 1,
+          "afterBookings": 1,
+          "mainThreadLongTasksMs": [
+            4750,
+            1367
+          ]
+        },
+        {
+          "setup": {
+            "ms": 101.90000000002328,
+            "heapBeforeBytes": 1049392488,
+            "heapAfterBytes": 1103738600
+          },
+          "replay": {
+            "ms": 335.80000000004657,
+            "heapBeforeBytes": 1103738912,
+            "heapAfterBytes": 1112076012
+          },
+          "serialization": {
+            "ms": 619.1999999999534,
+            "heapBeforeBytes": 1119852696,
+            "heapAfterBytes": 1275879116
+          },
+          "restore": {
+            "ms": 250.69999999995343,
+            "heapBeforeBytes": 380939312,
+            "heapAfterBytes": 443979252
+          },
+          "save": {
+            "ms": 236.30000000004657,
+            "heapBeforeBytes": 443979552,
+            "heapAfterBytes": 477926908
+          },
+          "backupChars": 156025959,
+          "backupBytes": 156025959,
+          "plainBackup": {
+            "ms": 2068.899999999907,
+            "heapBeforeBytes": 1275879428,
+            "heapAfterBytes": 380936628,
+            "acceptedBytes": null,
+            "error": "Backup ist zu groß (max. 20 MB). Vorhandene Daten bleiben unverändert."
+          },
+          "passwordBackupPreflight": {
+            "ms": 0,
+            "heapBeforeBytes": 380936928,
+            "heapAfterBytes": 380939012,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 100000,
+            "journal": 100000,
+            "debitBookings": 50000,
+            "creditBookings": 50000,
+            "cash": "76000",
+            "asset": "0",
+            "cashDelta": "75000",
+            "realized": "75000",
+            "replayOK": true
+          },
+          "restoredFacts": null,
+          "reopenedFacts": null,
+          "restoreError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "saveError": "Backup überschreitet die vorgesehenen Größenlimits oder ist beschädigt.",
+          "candidateSerialization": "synthetic-JSON",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 2,
+          "afterRevision": 2,
+          "sameRecord": true,
+          "beforeBookings": 1,
+          "afterBookings": 1,
+          "mainThreadLongTasksMs": [
+            3843,
+            731
+          ]
+        }
+      ]
+    },
+    {
+      "inputJournalEvents": 10000,
+      "samples": [
+        {
+          "setup": {
+            "ms": 8.79999999993015,
+            "heapBeforeBytes": 605035289,
+            "heapAfterBytes": 611200485
+          },
+          "replay": {
+            "ms": 28.600000000093132,
+            "heapBeforeBytes": 611200777,
+            "heapAfterBytes": 620985649
+          },
+          "serialization": {
+            "ms": 2542.79999999993,
+            "heapBeforeBytes": 634253029,
+            "heapAfterBytes": 640681117
+          },
+          "restore": {
+            "ms": 1918.8000000000466,
+            "heapBeforeBytes": 640684609,
+            "heapAfterBytes": 652821585
+          },
+          "save": {
+            "ms": 1759.3000000000466,
+            "heapBeforeBytes": 664278797,
+            "heapAfterBytes": 673531185
+          },
+          "backupChars": 15536410,
+          "backupBytes": 15536410,
+          "plainBackup": {
+            "ms": 85.19999999995343,
+            "heapBeforeBytes": 640681417,
+            "heapAfterBytes": 640681993,
+            "acceptedBytes": 15536410,
+            "error": null
+          },
+          "passwordBackupPreflight": {
+            "ms": 0,
+            "heapBeforeBytes": 640682293,
+            "heapAfterBytes": 640684309,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "restoredFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "reopenedFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "restoreError": null,
+          "saveError": null,
+          "candidateSerialization": "backup",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 2,
+          "afterRevision": 3,
+          "sameRecord": false,
+          "beforeBookings": 1,
+          "afterBookings": 10000,
+          "mainThreadLongTasksMs": [
+            6360,
+            920,
+            894,
+            957,
+            976
+          ]
+        },
+        {
+          "setup": {
+            "ms": 5.5,
+            "heapBeforeBytes": 862326099,
+            "heapAfterBytes": 868486339
+          },
+          "replay": {
+            "ms": 30.29999999993015,
+            "heapBeforeBytes": 868486639,
+            "heapAfterBytes": 878265619
+          },
+          "serialization": {
+            "ms": 6042.400000000023,
+            "heapBeforeBytes": 890044983,
+            "heapAfterBytes": 38423260
+          },
+          "restore": {
+            "ms": 3744.9000000000233,
+            "heapBeforeBytes": 38427264,
+            "heapAfterBytes": 69933108
+          },
+          "save": {
+            "ms": 6791.29999999993,
+            "heapBeforeBytes": 55053260,
+            "heapAfterBytes": 82279680
+          },
+          "backupChars": 15536410,
+          "backupBytes": 15536410,
+          "plainBackup": {
+            "ms": 117.80000000004657,
+            "heapBeforeBytes": 38423560,
+            "heapAfterBytes": 38424092,
+            "acceptedBytes": 15536410,
+            "error": null
+          },
+          "passwordBackupPreflight": {
+            "ms": 0,
+            "heapBeforeBytes": 38424392,
+            "heapAfterBytes": 38426964,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "restoredFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "reopenedFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "restoreError": null,
+          "saveError": null,
+          "candidateSerialization": "backup",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 4,
+          "afterRevision": 5,
+          "sameRecord": false,
+          "beforeBookings": 1,
+          "afterBookings": 10000,
+          "mainThreadLongTasksMs": [
+            16551,
+            53,
+            61,
+            54,
+            3474,
+            2517,
+            1673,
+            1823
+          ]
+        },
+        {
+          "setup": {
+            "ms": 4.699999999953434,
+            "heapBeforeBytes": 267554120,
+            "heapAfterBytes": 273703288
+          },
+          "replay": {
+            "ms": 21.400000000023283,
+            "heapBeforeBytes": 273703580,
+            "heapAfterBytes": 283433800
+          },
+          "serialization": {
+            "ms": 1819.8999999999069,
+            "heapBeforeBytes": 294852216,
+            "heapAfterBytes": 298612756
+          },
+          "restore": {
+            "ms": 1543.9000000000233,
+            "heapBeforeBytes": 298616308,
+            "heapAfterBytes": 300579976
+          },
+          "save": {
+            "ms": 3319.9000000000233,
+            "heapBeforeBytes": 311046448,
+            "heapAfterBytes": 49520956
+          },
+          "backupChars": 15536410,
+          "backupBytes": 15536410,
+          "plainBackup": {
+            "ms": 285.89999999990687,
+            "heapBeforeBytes": 298613056,
+            "heapAfterBytes": 298613588,
+            "acceptedBytes": 15536410,
+            "error": null
+          },
+          "passwordBackupPreflight": {
+            "ms": 0,
+            "heapBeforeBytes": 298613888,
+            "heapAfterBytes": 298616008,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "restoredFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "reopenedFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "restoreError": null,
+          "saveError": null,
+          "candidateSerialization": "backup",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 6,
+          "afterRevision": 7,
+          "sameRecord": false,
+          "beforeBookings": 1,
+          "afterBookings": 10000,
+          "mainThreadLongTasksMs": [
+            6920,
+            76,
+            2203,
+            3476,
+            3307,
+            3331
+          ]
+        },
+        {
+          "setup": {
+            "ms": 5,
+            "heapBeforeBytes": 8109710,
+            "heapAfterBytes": 14264262
+          },
+          "replay": {
+            "ms": 25.599999999976717,
+            "heapBeforeBytes": 14265530,
+            "heapAfterBytes": 25034330
+          },
+          "serialization": {
+            "ms": 3994.20000000007,
+            "heapBeforeBytes": 36355894,
+            "heapAfterBytes": 41530950
+          },
+          "restore": {
+            "ms": 2061,
+            "heapBeforeBytes": 41534498,
+            "heapAfterBytes": 45449664
+          },
+          "save": {
+            "ms": 3713.3000000000466,
+            "heapBeforeBytes": 55990156,
+            "heapAfterBytes": 91003168
+          },
+          "backupChars": 15536410,
+          "backupBytes": 15536410,
+          "plainBackup": {
+            "ms": 131.19999999995343,
+            "heapBeforeBytes": 41531226,
+            "heapAfterBytes": 41531758,
+            "acceptedBytes": 15536410,
+            "error": null
+          },
+          "passwordBackupPreflight": {
+            "ms": 0,
+            "heapBeforeBytes": 41532034,
+            "heapAfterBytes": 41534222,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "restoredFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "reopenedFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "restoreError": null,
+          "saveError": null,
+          "candidateSerialization": "backup",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 8,
+          "afterRevision": 9,
+          "sameRecord": false,
+          "beforeBookings": 1,
+          "afterBookings": 10000,
+          "mainThreadLongTasksMs": [
+            9927,
+            1521,
+            1605,
+            1651,
+            3096
+          ]
+        },
+        {
+          "setup": {
+            "ms": 11.599999999976717,
+            "heapBeforeBytes": 256993496,
+            "heapAfterBytes": 263167816
+          },
+          "replay": {
+            "ms": 29.400000000023283,
+            "heapBeforeBytes": 263168084,
+            "heapAfterBytes": 247297068
+          },
+          "serialization": {
+            "ms": 1763.0999999999767,
+            "heapBeforeBytes": 258741048,
+            "heapAfterBytes": 269597496
+          },
+          "restore": {
+            "ms": 1580.4000000000233,
+            "heapBeforeBytes": 269600964,
+            "heapAfterBytes": 281877172
+          },
+          "save": {
+            "ms": 3314.5999999999767,
+            "heapBeforeBytes": 292373340,
+            "heapAfterBytes": 325548844
+          },
+          "backupChars": 15536410,
+          "backupBytes": 15536410,
+          "plainBackup": {
+            "ms": 268,
+            "heapBeforeBytes": 269597772,
+            "heapAfterBytes": 269598304,
+            "acceptedBytes": 15536410,
+            "error": null
+          },
+          "passwordBackupPreflight": {
+            "ms": 0.09999999997671694,
+            "heapBeforeBytes": 269598580,
+            "heapAfterBytes": 269600688,
+            "error": "Backup ist zu groß für die sichere Wiederherstellung (max. 10 Millionen Textzeichen). Es wurde keine neue Sicherung erstellt; vorhandene Daten und Backups bleiben unverändert. Bitte vorhandene Sicherungen behalten und den Umfang prüfen."
+          },
+          "originalFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "restoredFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "reopenedFacts": {
+            "bookings": 10000,
+            "journal": 10000,
+            "debitBookings": 5000,
+            "creditBookings": 5000,
+            "cash": "8500",
+            "asset": "0",
+            "cashDelta": "7500",
+            "realized": "7500",
+            "replayOK": true
+          },
+          "restoreError": null,
+          "saveError": null,
+          "candidateSerialization": "backup",
+          "storagePath": "commitPortfolioRecord",
+          "beforeRevision": 10,
+          "afterRevision": 11,
+          "sameRecord": false,
+          "beforeBookings": 1,
+          "afterBookings": 10000,
+          "mainThreadLongTasksMs": [
+            6919,
+            76,
+            82,
+            60,
+            1482,
+            2166,
+            1947,
+            1831
+          ]
+        }
+      ]
+    }
+  ],
+  "csv": [
+    {
+      "inputRows": 10000,
+      "samples": [
+        {
+          "setupMs": 12.199999999953434,
+          "single": {
+            "ms": 130.19999999995343,
+            "heapBeforeBytes": 8213506,
+            "heapAfterBytes": 8216846,
+            "planMs": 0.19999999995343387,
+            "files": 1,
+            "bytes": 150019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 321.5,
+            "heapBeforeBytes": 8234854,
+            "heapAfterBytes": 18303214,
+            "planMs": 1363.1999999999534,
+            "files": 2,
+            "bytes": 856916,
+            "rowsByFile": [
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 10000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            1385
+          ]
+        },
+        {
+          "setupMs": 7.299999999930151,
+          "single": {
+            "ms": 111.20000000006985,
+            "heapBeforeBytes": 64271413,
+            "heapAfterBytes": 64273335,
+            "planMs": 0.2999999999301508,
+            "files": 1,
+            "bytes": 150019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 318.4000000000233,
+            "heapBeforeBytes": 64286027,
+            "heapAfterBytes": 76530543,
+            "planMs": 1698.5,
+            "files": 2,
+            "bytes": 856916,
+            "rowsByFile": [
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 10000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            1713
+          ]
+        },
+        {
+          "setupMs": 8.899999999906868,
+          "single": {
+            "ms": 121.5,
+            "heapBeforeBytes": 41707780,
+            "heapAfterBytes": 41709702,
+            "planMs": 0.30000000004656613,
+            "files": 1,
+            "bytes": 150019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 336,
+            "heapBeforeBytes": 41748638,
+            "heapAfterBytes": 54029866,
+            "planMs": 1538.5,
+            "files": 2,
+            "bytes": 856916,
+            "rowsByFile": [
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 10000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            1554
+          ]
+        },
+        {
+          "setupMs": 20.800000000046566,
+          "single": {
+            "ms": 125.10000000009313,
+            "heapBeforeBytes": 115169953,
+            "heapAfterBytes": 115171165,
+            "planMs": 0.5999999999767169,
+            "files": 1,
+            "bytes": 150019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 423.0999999999767,
+            "heapBeforeBytes": 115184101,
+            "heapAfterBytes": 127436277,
+            "planMs": 1427.2000000000698,
+            "files": 2,
+            "bytes": 856916,
+            "rowsByFile": [
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 10000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            1440
+          ]
+        },
+        {
+          "setupMs": 7.200000000069849,
+          "single": {
+            "ms": 153.09999999997672,
+            "heapBeforeBytes": 59422842,
+            "heapAfterBytes": 59427048,
+            "planMs": 0.19999999995343387,
+            "files": 1,
+            "bytes": 150019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 323.70000000006985,
+            "heapBeforeBytes": 59440568,
+            "heapAfterBytes": 71680924,
+            "planMs": 1844.7999999999302,
+            "files": 2,
+            "bytes": 856916,
+            "rowsByFile": [
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 10000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            1860
+          ]
+        }
+      ]
+    },
+    {
+      "inputRows": 50000,
+      "samples": [
+        {
+          "setupMs": 33.09999999997672,
+          "single": {
+            "ms": 226.5,
+            "heapBeforeBytes": 57731180,
+            "heapAfterBytes": 57738554,
+            "planMs": 0.8000000000465661,
+            "files": 1,
+            "bytes": 750019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 1335.5,
+            "heapBeforeBytes": 57751498,
+            "heapAfterBytes": 87682054,
+            "planMs": 7108.5,
+            "files": 10,
+            "bytes": 4417852,
+            "rowsByFile": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 50000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            7124
+          ]
+        },
+        {
+          "setupMs": 33.800000000046566,
+          "single": {
+            "ms": 166.09999999997672,
+            "heapBeforeBytes": 150534921,
+            "heapAfterBytes": 150536771,
+            "planMs": 0.2999999999301508,
+            "files": 1,
+            "bytes": 750019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 1469.6999999999534,
+            "heapBeforeBytes": 150549983,
+            "heapAfterBytes": 179788363,
+            "planMs": 7673.800000000047,
+            "files": 10,
+            "bytes": 4417852,
+            "rowsByFile": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 50000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            7687
+          ]
+        },
+        {
+          "setupMs": 47.10000000009313,
+          "single": {
+            "ms": 160.29999999993015,
+            "heapBeforeBytes": 142350830,
+            "heapAfterBytes": 142367900,
+            "planMs": 0.5,
+            "files": 1,
+            "bytes": 750019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 1256.7000000000698,
+            "heapBeforeBytes": 142381112,
+            "heapAfterBytes": 174678036,
+            "planMs": 6469.900000000023,
+            "files": 10,
+            "bytes": 4417852,
+            "rowsByFile": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 50000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            6486
+          ]
+        },
+        {
+          "setupMs": 39.5,
+          "single": {
+            "ms": 221.5,
+            "heapBeforeBytes": 85616149,
+            "heapAfterBytes": 85618163,
+            "planMs": 0.2999999999301508,
+            "files": 1,
+            "bytes": 750019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 1228.9000000000233,
+            "heapBeforeBytes": 85631439,
+            "heapAfterBytes": 55881438,
+            "planMs": 6967.099999999977,
+            "files": 10,
+            "bytes": 4417852,
+            "rowsByFile": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 50000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            6996
+          ]
+        },
+        {
+          "setupMs": 33.09999999997672,
+          "single": {
+            "ms": 121.10000000009313,
+            "heapBeforeBytes": 193213372,
+            "heapAfterBytes": 193215222,
+            "planMs": 0.19999999995343387,
+            "files": 1,
+            "bytes": 750019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 1012.7000000000698,
+            "heapBeforeBytes": 193228434,
+            "heapAfterBytes": 244413206,
+            "planMs": 6931.900000000023,
+            "files": 10,
+            "bytes": 4417852,
+            "rowsByFile": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 50000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            6946
+          ]
+        }
+      ]
+    },
+    {
+      "inputRows": 100000,
+      "samples": [
+        {
+          "setupMs": 85.10000000009313,
+          "single": {
+            "ms": 281.80000000004657,
+            "heapBeforeBytes": 81556223,
+            "heapAfterBytes": 81558237,
+            "planMs": 0.2999999999301508,
+            "files": 1,
+            "bytes": 1500019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 1966.4000000000233,
+            "heapBeforeBytes": 81571513,
+            "heapAfterBytes": 103185131,
+            "planMs": 13788.900000000023,
+            "files": 20,
+            "bytes": 8869025,
+            "rowsByFile": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 100000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            85,
+            13804
+          ]
+        },
+        {
+          "setupMs": 129.59999999997672,
+          "single": {
+            "ms": 177.5,
+            "heapBeforeBytes": 283183450,
+            "heapAfterBytes": 283185300,
+            "planMs": 0.19999999995343387,
+            "files": 1,
+            "bytes": 1500019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 2602.3000000000466,
+            "heapBeforeBytes": 283198512,
+            "heapAfterBytes": 367083720,
+            "planMs": 14123.099999999977,
+            "files": 20,
+            "bytes": 8869025,
+            "rowsByFile": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 100000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            129,
+            14144
+          ]
+        },
+        {
+          "setupMs": 68.79999999993015,
+          "single": {
+            "ms": 172.59999999997672,
+            "heapBeforeBytes": 383151983,
+            "heapAfterBytes": 383153833,
+            "planMs": 0.19999999995343387,
+            "files": 1,
+            "bytes": 1500019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 2464.5,
+            "heapBeforeBytes": 383167045,
+            "heapAfterBytes": 478423665,
+            "planMs": 13547.900000000023,
+            "files": 20,
+            "bytes": 8869025,
+            "rowsByFile": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 100000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            69,
+            13563
+          ]
+        },
+        {
+          "setupMs": 87.09999999997672,
+          "single": {
+            "ms": 176.59999999997672,
+            "heapBeforeBytes": 291544715,
+            "heapAfterBytes": 291546565,
+            "planMs": 0.19999999995343387,
+            "files": 1,
+            "bytes": 1500019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 2472.20000000007,
+            "heapBeforeBytes": 291559797,
+            "heapAfterBytes": 355728033,
+            "planMs": 14975,
+            "files": 20,
+            "bytes": 8869025,
+            "rowsByFile": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 100000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            87,
+            14991
+          ]
+        },
+        {
+          "setupMs": 86.89999999990687,
+          "single": {
+            "ms": 185.79999999993015,
+            "heapBeforeBytes": 368989265,
+            "heapAfterBytes": 368991115,
+            "planMs": 0.19999999995343387,
+            "files": 1,
+            "bytes": 1500019,
+            "rowsByFile": [
+              null
+            ],
+            "firstAndLastLineByFile": [
+              null
+            ],
+            "acceptedRows": 0,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ],
+            "planErrors": [
+              "Allgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen."
+            ]
+          },
+          "split": {
+            "ms": 2283.20000000007,
+            "heapBeforeBytes": 369004327,
+            "heapAfterBytes": 438068547,
+            "planMs": 13937.400000000023,
+            "files": 20,
+            "bytes": 8869025,
+            "rowsByFile": [
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000,
+              5000
+            ],
+            "firstAndLastLineByFile": [
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ],
+              [
+                2,
+                5001
+              ]
+            ],
+            "acceptedRows": 100000,
+            "draftBookings": 0,
+            "draftJournalEvents": 0,
+            "reviewEligible": false,
+            "workerErrors": [],
+            "planErrors": [
+              "Kraken: insgesamt maximal 5.000 Quellzeilen."
+            ]
+          },
+          "parserError": "CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.",
+          "lastAcceptedRecords": 5001,
+          "firstRejectedRecords": 5002,
+          "unchanged": true,
+          "revision": 2,
+          "existingBookings": 1,
+          "mainThreadLongTasksMs": [
+            87,
+            13963
+          ]
+        }
+      ]
+    }
+  ],
+  "startup": {
+    "inputJournalEvents": 10000,
+    "record": {
+      "sha256": "053e49da69aed1c6d7ea28abb534046047e73d2c2afe830821a7ce214d1abaa1",
+      "revision": 11
+    },
+    "cold": [
+      {
+        "ms": 8605.099999999977,
+        "heapBytes": 90680833,
+        "longTasksMs": [
+          2345,
+          1833,
+          2222,
+          1658
+        ]
+      },
+      {
+        "ms": 7618.400000000023,
+        "heapBytes": 93992237,
+        "longTasksMs": [
+          2075,
+          1573,
+          1960,
+          1540
+        ]
+      },
+      {
+        "ms": 7085.300000000047,
+        "heapBytes": 108996997,
+        "longTasksMs": [
+          2029,
+          1519,
+          1517,
+          1547
+        ]
+      },
+      {
+        "ms": 8175.599999999977,
+        "heapBytes": 90871549,
+        "longTasksMs": [
+          2284,
+          1679,
+          2064,
+          1668
+        ]
+      },
+      {
+        "ms": 8258.699999999953,
+        "heapBytes": 93816161,
+        "longTasksMs": [
+          2172,
+          1619,
+          2082,
+          1894
+        ]
+      }
+    ],
+    "warm": [
+      {
+        "ms": 3613.5,
+        "heapBytes": 42206302,
+        "longTasksMs": [
+          783,
+          688,
+          783,
+          872
+        ]
+      },
+      {
+        "ms": 3610.4000000000233,
+        "heapBytes": 42200882,
+        "longTasksMs": [
+          711,
+          689,
+          856,
+          927
+        ]
+      },
+      {
+        "ms": 4139.79999999993,
+        "heapBytes": 234433542,
+        "longTasksMs": [
+          809,
+          1034,
+          895,
+          967
+        ]
+      },
+      {
+        "ms": 3711.5999999999767,
+        "heapBytes": 237291586,
+        "longTasksMs": [
+          766,
+          839,
+          779,
+          899
+        ]
+      },
+      {
+        "ms": 4910.999999999884,
+        "heapBytes": 42179386,
+        "longTasksMs": [
+          1322,
+          868,
+          1008,
+          1236
+        ]
+      }
+    ],
+    "offline": [
+      {
+        "ms": 3570.8000000000466,
+        "heapBytes": 187418164,
+        "longTasksMs": [
+          53,
+          778,
+          733,
+          821,
+          766
+        ]
+      },
+      {
+        "ms": 3715.5,
+        "heapBytes": 60853422,
+        "longTasksMs": [
+          698,
+          683,
+          705,
+          1046
+        ]
+      },
+      {
+        "ms": 3690.70000000007,
+        "heapBytes": 43101105,
+        "longTasksMs": [
+          863,
+          770,
+          781,
+          829
+        ]
+      },
+      {
+        "ms": 3862.1999999999534,
+        "heapBytes": 205339432,
+        "longTasksMs": [
+          756,
+          720,
+          895,
+          1065
+        ]
+      },
+      {
+        "ms": 4051.9000000001397,
+        "heapBytes": 180283012,
+        "longTasksMs": [
+          842,
+          857,
+          815,
+          968
+        ]
+      }
+    ]
+  },
+  "csvUI": {
+    "positiveControl": {
+      "bookings": 1,
+      "journal": 1,
+      "quantity": "0.0003",
+      "sourceQuantity": "0.0003",
+      "source": "ledger-live-csv-v1",
+      "evidenceIds": 1,
+      "audit": true,
+      "revision": 2
+    },
+    "unchangedRecordAfterRejectionCancelAndReload": {
+      "sha256": "213cd3406a2fac5ae2238f4c3f9ed27d58b7ce4164481135d98cf1abbd06f04d",
+      "revision": 2
+    },
+    "rejections": [
+      {
+        "mode": "rows-10000",
+        "message": "Importvorschau\n0 neue Buchungen\n0 ergänzte Gegenbelege\n0 verknüpfte Transfers\n1 offen\nSaldoänderungen je Konto\n\nKeine Saldoänderung.\n\nOffene Vorgänge\nAllgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.\nDateien und Formatdetails"
+      },
+      {
+        "mode": "rows-50000",
+        "message": "Importvorschau\n0 neue Buchungen\n0 ergänzte Gegenbelege\n0 verknüpfte Transfers\n1 offen\nSaldoänderungen je Konto\n\nKeine Saldoänderung.\n\nOffene Vorgänge\nAllgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.\nDateien und Formatdetails"
+      },
+      {
+        "mode": "rows-100000",
+        "message": "Importvorschau\n0 neue Buchungen\n0 ergänzte Gegenbelege\n0 verknüpfte Transfers\n1 offen\nSaldoänderungen je Konto\n\nKeine Saldoänderung.\n\nOffene Vorgänge\nAllgemeine CSV: CSV benötigt Kopfzeile und maximal 5.000 Datenzeilen.\nDateien und Formatdetails"
+      },
+      {
+        "mode": "split-10000",
+        "message": "Importvorschau\n0 neue Buchungen\n0 ergänzte Gegenbelege\n0 verknüpfte Transfers\n1 offen\nSaldoänderungen je Konto\n\nKeine Saldoänderung.\n\nOffene Vorgänge\nKraken: insgesamt maximal 5.000 Quellzeilen.\nDateien und Formatdetails"
+      },
+      {
+        "mode": "bytes",
+        "message": "CSV konnte nicht gelesen werden: Je Datei sind höchstens 2 MB erlaubt."
+      },
+      {
+        "mode": "fileCount",
+        "message": "CSV konnte nicht gelesen werden: Wähle höchstens sechs CSV-Dateien zugleich."
+      }
+    ],
+    "cancellation": "Real chooser and cancel button while the module worker response is held"
+  },
+  "chromium": "156.0.8078.4",
+  "end": "2026-12-04T15:12:07.121Z"
+}

@@ -187,7 +187,7 @@ Lokal bestanden die Browserabnahme in Chromium, Firefox und WebKit, 1.705 Node-T
 
 ## 6. Inaktive / zurückgestellte Vorhaben
 
-FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 15 früheren Karten sind ganz oder im ausgewiesenen Restumfang zurückgestellt.
+FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 14 früheren Karten sind ganz oder im ausgewiesenen Restumfang zurückgestellt.
 
 | Karte | Vorhaben | Grund für die Rückstellung |
 |---:|---|---|
@@ -197,7 +197,6 @@ FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 
 | 17 | Weitere Broker und Exportdialekte | Zusätzliche Anbieter vergrößern Integrations- und Pflegeaufwand. |
 | 18 | Selektives Undo älterer Stapel | Der Einzelplatz-Alltag benötigt die unmittelbare Rücknahme des letzten Imports. Ein Patch-Verfahren über spätere Buchungen hinweg entfällt. |
 | 19 | Verknüpfte Objekte allgemein verwalten | Die sichere Kontolöschung gehört zu P0. Die allgemeine Verwaltung beliebiger verknüpfter Objekte ist zurückgestellt. |
-| 20 | Separate 50k-/100k-Laststudie | Die Paketabnahme prüft den realen Gesamtimport. Eine eigene Skalierungsstudie ist zurückgestellt. |
 | 23 | Gespeicherte Filter | Zusätzliche Bedienoption außerhalb des Importablaufs. |
 | 24 | Diagnoseexport | Ein separater Supportexport ist für die fünf Quellen entbehrlich. |
 | 25 | Staking und Auszahlungen auf Sonderketten | Die CSV-Profile decken belegte Rewards ab. Historische P-Chain-/Sonic-Rekonstruktion erweitert den Datenbedarf. |
@@ -208,6 +207,32 @@ FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 
 | 31 | Verschlüsselter Mehrgeräte-Sync | Der Fokus liegt auf einem lokalen Portfolio mit portablem Backup. |
 
 Auch die allgemeine Scanner-Fortsetzung aus Karte 26 und die BCI25-Komponentenrekonstruktion aus Karte 13 sind zurückgestellt. Die gelieferten Teilfunktionen und ihre Beleggrenzen stehen im [bisherigen Kartenregister](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L107).
+
+### Karte 20 · Separate 50k-/100k-Laststudie · AP45/I10 · E06.T
+
+**SW464 · synthetische Laststudie.** Referenz ist der Produktbaum [`637b10fe`](https://github.com/joke0071/foliolab-open/commit/637b10fec006de7d97a651e46d2d6251e0f695ff). Die bestehende [AP02-10k-Analyse](../tests/shared-import.test.mjs) und der [10k-Browserstart-Benchmark mit gemischtem Bestand](../tests/benchmark-mixed-startup.mjs) bleiben Referenzen für ihre jeweiligen Fixtures. Der [historische Kartenvertrag](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L466-L472) wird hier für den synthetischen Cloud-Umfang abgenommen.
+
+| Umfang | Journal und Buchungen | Eine CSV, Datenzeilen im Worker-Ergebnis | Geteilter Kraken-Stapel, Datenzeilen im Worker-Ergebnis | Neue CSV-Buchungen |
+|---:|---|---:|---:|---:|
+| 10.000 | 10.000 Replay, Speicherung und Wiederöffnung erfolgreich | 0 | 10.000 aus 2 Dateien | 0 |
+| 50.000 | 50.000 Replay, Restore und Speicherung abgelehnt | 0 | 50.000 aus 10 Dateien | 0 |
+| 100.000 | 100.000 Replay, Restore und Speicherung abgelehnt | 0 | 100.000 aus 20 Dateien | 0 |
+
+**Journal und Speicher.** Zwei regulär erzeugte Kauf- und Verkaufsmuster liefern je ein Stück, 10 bzw. 12 EUR Kurs und jeweils 0,25 EUR Gebühr. Stückbestand nach Replay jeweils exakt 0, Cashsaldo exakt 8.500 / 38.500 / 76.000 EUR und realisierter FIFO-Gewinn exakt 7.500 / 37.500 / 75.000 EUR. Das 10k-Portfolio belegt dieselben Werte nach Restore und Wiederöffnung aus IndexedDB. Bei 50k/100k stoppt `safeImport` bei maximal 25.000 Buchungen bzw. Journalereignissen. `commitPortfolioRecord` nutzt diese Prüfung vor Beginn einer Schreibtransaktion. Die vollständige ursprüngliche IndexedDB-Revision mit einer bereits importierten Buchung blieb in allen Ablehnungsproben gleich. Gemessen wurde der Speicher-Commit mit bereits vorbereitetem JSON. Vorbereitung und semantische Prüfungen eines tatsächlichen Exportaufrufs sind eigene Arbeitsschritte. Das lokale Klartextbackup akzeptierte das 10k-JSON, die 50k-/100k-Kandidaten scheiterten auch nach Kompaktierung an 20 MB. Beim verschlüsselten v2-Backup griff für diese Fixture schon bei 10k das Klartextlimit von 10 Millionen Zeichen. [Speicherpfad](../src/atomic-storage.js) · [Modellgrenze](../src/model.js) · [Backuplimits](../src/backup-limits.js)
+
+**CSV.** Die generischen UTF-8-Einzeldateien bleiben unter 2 MB. Der Worker liest die Bytes. Der strikte Parser verwirft das Dokument beim 5.001. Datensatz nach der Kopfzeile. Daher liefert der Worker 0 Datenzeilen an die Vorschau. Die in 5.000er-Dateien geteilten Kraken-Stapel durchlaufen den Analyse-Worker vollständig. In der Übernahmeplanung blockiert Kraken den zusammengehörigen Stapel bei mehr als 5.000 Quellzeilen. Die Standard-Dateiauswahl hat zusätzlich ein Limit von sechs Dateien, der Analyse-Worker ein Auswahlmaximum von 20 Dateien. Der reguläre Browser-Einstieg bestätigte die Einzeldateiablehnungen, die Kraken-Paketgrenze bei zwei Dateien, die 2-MB- und Sechs-Dateien-Grenze und den Abbruch bei wartendem Worker. Eine zuvor regulär gespeicherte Ledger-Buchung über exakt 0,0003 BTC samt Journal und Beleg blieb nach Ablehnung, Abbruch und Reload unverändert. [CSV-Parser](../src/csv-records.js) · [Analyse](../src/shared-import.js) · [Kraken-Paketgrenze](../src/kraken-source-plan.js)
+
+**Messung.** Je fünf Läufe im Cloud-Chromium mit Linux, 390 × 844 CSS-px und echtem IndexedDB. Setup, Worker, Übernahmeplanung, reines Replay, serialisierte Kandidatengröße, Restore und Speicher-Commit werden separat protokolliert. Kaltstart bedeutet frischer Chromium-Prozess mit vorbereitetem Testprofil. Warmstart und Offline-Start laden dieselbe Dashboard-URL neu. Der Offline-Lauf bestätigt den Service Worker bei gesperrtem Netz. Der Stoppunkt ist die erfolgreiche Navigation zur Positionsliste mit bedienbarer Hinzufügen-Aktion plus zwei Renderframes. Startzeiten gibt es für 10k, da die Speichergrenze 50k/100k vor der Wiederöffnung abweist. Chromium-JS-Heap-Stichproben und Long Tasks beschreiben den Seitenkontext. Worker-Spitzenlast, gesamter Browser-RAM und physische Android-Leistung bleiben offene Messgrößen. [Benchmark](../tests/benchmark-large-portfolio.mjs) · [Rohmessungen](release-evidence/sw464-ap45-large-portfolio.json)
+
+| Datenzeilen bzw. Journalereignisse | CSV-Einzeldatei bis Ablehnung | CSV-Worker mit getrennten Dateien | Kraken-Übernahmeplanung bis Ablehnung | Journal-Replay mit FIFO | IndexedDB-Commit oder Ablehnung |
+|---:|---:|---:|---:|---:|---:|
+| 10.000 | 0,125 [0,111–0,153] | 0,324 [0,318–0,423] | 1,54 [1,36–1,84] | 0,029 [0,021–0,030] | 3,32 [1,76–6,79] |
+| 50.000 | 0,166 [0,121–0,226] | 1,26 [1,01–1,47] | 6,97 [6,47–7,67] | 0,211 [0,174–0,319] | 0,109 [0,102–0,140] |
+| 100.000 | 0,178 [0,173–0,282] | 2,46 [1,97–2,60] | 13,94 [13,55–14,98] | 0,320 [0,313–0,357] | 0,262 [0,236–0,272] |
+
+Die Tabelle zeigt Sekunden als Median [Minimum–Maximum]. Die 10k-Startzeiten lagen kalt bei 8,18 [7,09–8,61] s, warm bei 3,71 [3,61–4,91] s und offline bei 3,72 [3,57–4,05] s. Die Messumgebung hatte ein Kontingent von 4 vCPU und 16 GiB RAM. Beim 100k-Kraken-Stapel lag der Median der Seiten-Heap-Stichprobe nach dem Worker bei 367 MB. Der längste Main-Thread-Task über die fünf CSV-Proben lag bei 14,99 s. Die Übernahmeplanung bis zur bereits vorgesehenen Ablehnung ist damit ein messbarer Kandidat für eine getrennte Ursachenprüfung.
+
+**Wiederholen.** Im Repo-Verzeichnis Playwright mit `npm install --no-save --package-lock=false playwright@1.64.1` und `npx playwright install chromium --only-shell` einrichten. Aus demselben Verzeichnis die App auf `127.0.0.1:4173` mit `python3 -m http.server 4173 --bind 127.0.0.1` bereitstellen. In einem zweiten Terminal `timeout 1200 node tests/benchmark-large-portfolio.mjs` ausführen. Der Benchmark erzeugt Dateien und Testprofile selbst und schreibt standardmäßig nach `artifacts/gates/large-portfolio.json`.
 
 ### Historische Register
 
