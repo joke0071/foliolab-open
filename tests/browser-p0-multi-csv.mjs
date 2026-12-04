@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {chromium,firefox,webkit} from 'playwright';
 import {backup,blankModel,createAccount,createPosition,createProvider,safeImport} from '../src/model.js';
+import {decryptPasswordBackup} from '../src/backup-vault.js';
+import {acceptHistory,checkpointHistory,historyPreview,portableWalletHistory} from '../src/wallet-history-state.js';
+import {replayWalletHistory} from '../src/wallet-history-core.js';
+import {event,stream,NOW} from './wallet-history-fixtures.mjs';
 import {executeTransaction,replayJournalQuantities} from '../src/transactions.js';
 import {ledgerModel,ledgerEvidence} from './ledger-live-fixture.mjs';
 import {confirmUnifiedBitcoin,previewUnifiedBitcoin} from '../src/unified-bitcoin.js';
@@ -13,6 +18,8 @@ import {bitpanda,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-mul
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
 const engines={chromium,firefox,webkit};
+const backupPassword='Synthetisches P0-Backup-Passwort';
+const backupKey='synthetischer-backup-api-key';
 const labels={
  apply:'Import übernehmen',duplicate:'Alles bereits importiert · 0 Änderungen',partial:/Eindeutige Vorgänge übernehmen · \d+ offenlassen/,
 };
@@ -63,11 +70,11 @@ async function run(name){
   await target.goto(app('?page=bookings'));
   await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  };
- const closed=()=>page.locator('#editDialog').waitFor({state:'hidden'});
- const picker=async(files,key=false)=>{
-  const pending=page.waitForEvent('filechooser');
-  const button=page.locator('#openCSVImport');
-  if(key){await button.focus();await page.keyboard.press('Enter');}else await button.click();
+ const closed=(target=page)=>target.locator('#editDialog').waitFor({state:'hidden'});
+ const picker=async(files,key=false,target=page)=>{
+  const pending=target.waitForEvent('filechooser');
+  const button=target.locator('#openCSVImport');
+  if(key){await button.focus();await target.keyboard.press('Enter');}else await button.click();
   const chooser=await pending;
   assert.ok(chooser.isMultiple());
   await chooser.setFiles(files);
@@ -87,18 +94,18 @@ async function run(name){
    return {model:JSON.parse(raw),revision,bookingUndo};
   }finally{db.close();}
  });
- const seed=(m=blankModel(),target=page)=>target.evaluate(async raw=>{
+ const seed=(m=blankModel(),target=page)=>target.evaluate(async ({raw,settings})=>{
   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
   const {safeImport}=await import('/src/model.js');
-  const model=safeImport(JSON.parse(raw));model.settings.autoRefresh=false;
+  const model=safeImport(JSON.parse(raw));model.settings={...settings,autoRefresh:'off'};
   const store=new PortfolioStorage();await store.initialize();await store.save(model);store.close();
- },backup(m,{includeHistory:true}));
+ },{raw:backup(m,{includeHistory:true}),settings:m.settings});
  const reset=async(model)=>{await seed(model);await open(page);};
- const save=async(label=labels.apply,key=false)=>{
-  const button=page.getByRole('button',{name:label,exact:typeof label==='string'});
-  if(key){await button.focus();await page.keyboard.press('Enter');}else await button.click();
-  await closed();
-  await page.locator('#bookingUndo').getByText('Import übernommen ·',{exact:true}).waitFor();
+ const save=async(label=labels.apply,key=false,target=page)=>{
+  const button=target.getByRole('button',{name:label,exact:typeof label==='string'});
+  if(key){await button.focus();await target.keyboard.press('Enter');}else await button.click();
+  await closed(target);
+  await target.locator('#bookingUndo').getByText('Import übernommen ·',{exact:true}).waitFor();
  };
  const undo=async previous=>{
   await page.locator('#undoBookingAction').focus();
@@ -108,17 +115,61 @@ async function run(name){
   assert.equal(substantive(after.model).bookings.length,previous.model.bookings.length);
   assert.deepEqual(substantive(after.model),substantive(previous.model));
  };
- const restoreThroughUI=async state=>{
+ let passwordConfigured=false;
+ const exportThroughUI=async({encrypted=false,full=false}={})=>{
   await page.goto(app('?page=more#moreData'));
-  const exporting=page.waitForEvent('download');
-  await page.locator('#exportBackup').click();
-  const file=await exporting;
-  await page.locator('#backupFile').setInputFiles(await file.path());
-  await page.locator('#toast').getByText(/Backup wiederhergestellt/).waitFor();
-  assert.deepEqual(economics((await read()).model),economics(state.model));
-  await open(page);
+  await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  if(encrypted){
+   await page.locator('#backupPasswordSetup > summary').click();
+   if(!passwordConfigured){
+    await page.locator('#backupPassword').fill(backupPassword);
+    await page.locator('#backupPasswordConfirm').fill(backupPassword);
+    await page.locator('#saveBackupPassword').click();
+    await page.locator('#backupPasswordStatus').filter({hasText:'Backup-Passwort eingerichtet'}).waitFor();
+    passwordConfigured=true;
+   }
+   await page.locator('#fullBackupIncludeSettings').setChecked(full);
+   await page.locator('#fullBackupIncludeHistory').setChecked(full);
+  }
+  const [file]=await Promise.all([
+   page.waitForEvent('download'),
+   page.locator(encrypted?'#exportEncryptedBackup':'#exportBackup').click(),
+  ]);
+  return {name:file.suggestedFilename(),mimeType:'application/json',buffer:await readFile(await file.path())};
  };
- const preview=()=>page.getByRole('heading',{name:'Importvorschau',exact:true}).waitFor();
+ const restoreThroughUI=async(target,file)=>{
+  await target.goto(app('?page=more#moreData'));
+  await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  await target.locator('#backupFile').setInputFiles(file);
+  await target.locator('#toast').getByText(/Backup wiederhergestellt/).waitFor();
+  await target.locator('#restoreProgress').waitFor({state:'hidden'});
+  await open(target);
+ };
+ const cleanProfile=async action=>{
+  const clean=await browser.newContext({viewport:{width:390,height:844},acceptDownloads:true});
+  clean.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept(backupPassword):dialog.accept());
+  try{
+   const target=await clean.newPage();target.setDefaultTimeout(9000);
+   await open(target);
+   const empty=await read(target);
+   assert.equal(empty.revision,1);
+   assert.deepEqual(empty.model.accounts,[]);
+   assert.equal(empty.bookingUndo,undefined);
+   await action(target,empty);
+  }finally{await clean.close();}
+ };
+ const readDisk=target=>target.evaluate(async()=>{
+  const {openPortfolioDB}=await import('/src/atomic-storage.js');
+  const db=await openPortfolioDB();
+  try{
+   const store=db.transaction('records').objectStore('records');
+   const get=request=>new Promise((resolve,reject)=>{
+    request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+   });
+   return await Promise.all([get(store.getAllKeys()),get(store.getAll())]);
+  }finally{db.close();}
+ });
+ const preview=(target=page)=>target.getByRole('heading',{name:'Importvorschau',exact:true}).waitFor();
  const deleteControl=async id=>{
   await page.goto(app('?page=more#moreAccounts'));
   await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
@@ -194,16 +245,33 @@ async function run(name){
    for(const order of [pair,[...pair].reverse()]){
     await reset();await picker(order[0]);await save();
     const first=await read();
-    await restoreThroughUI(first);
-    const before=await read();
-    await picker(order[1]);await preview();
-    assert.match(await page.locator('#csvReviewStatus').textContent(),/[1-9] ergänzte[r]? Gegenbeleg/);
-    await save();
-    const second=await read();assert.deepEqual(economics(second.model),together);
-    await picker(order);await closed();
-    await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
-    assert.deepEqual(await read(),second);
-    await undo(before);
+    const file=await exportThroughUI();
+    await open(page);
+    const followUp=async(target,empty,download,withUndo)=>{
+     await restoreThroughUI(target,download);
+     const before=await read(target);
+     assert.equal(before.revision,empty.revision+1);
+     assert.notEqual(before.revision,first.revision);
+     assert.deepEqual(before.model,first.model);
+     if(withUndo)assert.deepEqual(before.bookingUndo,{revision:before.revision,entries:first.bookingUndo.entries});
+     else assert.equal(before.bookingUndo,undefined);
+     await picker(order[1],false,target);await preview(target);
+     assert.match(await target.locator('#csvReviewStatus').textContent(),/[1-9] ergänzte[r]? Gegenbeleg/);
+     await save(labels.apply,false,target);
+     const second=await read(target);assert.deepEqual(economics(second.model),together);
+     await picker(order,false,target);await closed(target);
+     await target.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+     assert.deepEqual(await read(target),second);
+     await target.locator('#undoBookingAction').click();
+     await target.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
+     assert.deepEqual((await read(target)).model,before.model);
+    };
+    await cleanProfile((target,empty)=>followUp(target,empty,file,true));
+    if(order[0]===depot){
+     const legacy=JSON.parse(file.buffer);
+     delete legacy.importUndo;
+     await cleanProfile((target,empty)=>followUp(target,empty,{...file,buffer:Buffer.from(JSON.stringify(legacy))},false));
+    }
    }
   }
   const scanned=ledgerEvidence(ledgerModel()),receipts={receipts:scanned.purchaseEvidence.receipts,operations:[]};
@@ -226,9 +294,16 @@ async function run(name){
   await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
   assert.deepEqual(await read(),proofAfter);
   await undo(proofBefore);
-  console.log(name+' B · Beide Reihenfolgen mit Backup/Restore, Gegenbelege, Wiederimport und Undo');
+  console.log(name+' B · UI-Backup in leere Profile, beide Reihenfolgen, älteres Backup ohne Undo, Gegenbelege und Wiederimport');
 
-  const conflicting=blankModel(),flatex=createProvider({name:'Flatex AT',type:'broker'});
+  const history=historyPreview({replay:replayWalletHistory({events:[event()],streams:[stream()]})},{
+   id:'p0-wallet-history',chain:'eth',walletKey:'synthetic-wallet',acceptedAt:NOW,
+  });
+  const conflicting=checkpointHistory(acceptHistory(blankModel(),history),{
+   id:'resume-only',chain:'eth',walletKey:'synthetic-wallet',provider:'synthetic',filter:'all',updatedAt:NOW,
+  });
+  conflicting.settings.alphaVantageKey=backupKey;
+  const flatex=createProvider({name:'Flatex AT',type:'broker'});
   conflicting.providers.push(flatex);
   for(const id of ['Depot Nord','Depot Süd'])conflicting.accounts.push(createAccount({providerId:flatex.id,type:'securities',name:id},conflicting));
   await reset(conflicting);
@@ -265,7 +340,106 @@ async function run(name){
   const resolved=await read();
   assert.ok(resolved.model.bookings.some(b=>b.transferGroupId?.startsWith('csv-transfer-confirmed-')));
   assert.ok(resolved.model.positions.some(p=>p.isin==='IE00SYNTH001'&&p.accountId===conflicting.accounts[0].id));
+  const describedHistory=portableWalletHistory(conflicting.walletHistory);
+  const scoped=(state,full)=>{
+   const {walletHistory,...rest}=state.model;
+   return full?{...rest,walletHistory:portableWalletHistory(walletHistory)}:rest;
+  };
+  const exportedBefore=full=>JSON.parse(backup(safeImport(scoped(beforeC,full)),{
+   includeHistory:full,omitRetiredTotals:true,
+  }));
+  const plain=await exportThroughUI();
+  const unencrypted=JSON.parse(plain.buffer);
+  assert.deepEqual(unencrypted.importUndo.before,exportedBefore(false));
+  assert.equal(unencrypted.walletHistory,undefined);
+  assert.ok(!plain.buffer.includes(backupKey));
+  const encryptedDefault=await exportThroughUI({encrypted:true});
+  const minimal=JSON.parse(await decryptPasswordBackup(JSON.parse(encryptedDefault.buffer),backupPassword));
+  assert.equal(minimal.configuration,undefined);
+  assert.equal(minimal.walletHistory,undefined);
+  assert.deepEqual(minimal.data.importUndo,unencrypted.importUndo);
+  const encryptedFull=await exportThroughUI({encrypted:true,full:true});
+  assert.ok(!encryptedFull.buffer.includes(backupKey));
+  const full=JSON.parse(await decryptPasswordBackup(JSON.parse(encryptedFull.buffer),backupPassword));
+  assert.equal(full.configuration.settings.alphaVantageKey,backupKey);
+  assert.deepEqual(full.walletHistory,describedHistory);
+  assert.deepEqual(full.data.importUndo.before,exportedBefore(true));
+  assert.equal(full.data.importUndo.before.settings.alphaVantageKey,'');
+  for(const [file,includeHistory] of [[plain,false],[encryptedFull,true]]){
+   await cleanProfile(async(target,empty)=>{
+    await restoreThroughUI(target,file);
+    const restored=await read(target);
+    assert.deepEqual(restored.model,scoped(resolved,includeHistory));
+    assert.equal(restored.revision,empty.revision+1);
+    assert.deepEqual(restored.bookingUndo,{revision:restored.revision,entries:[resolved.bookingUndo.entries.at(-1)]});
+    const [,values]=await readDisk(target);
+    assert.equal(values.find(record=>record.schemaVersion===1).settings.alphaVantageKey,includeHistory?backupKey:'');
+    await target.locator('#undoBookingAction').click();
+    await target.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
+    const undone=await read(target);
+    assert.deepEqual(undone,{model:scoped(beforeC,includeHistory),revision:restored.revision+1,bookingUndo:undefined});
+    await target.locator('#bookingUndo').waitFor({state:'hidden'});
+    await picker(original,false,target);await closed(target);
+    await target.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+    assert.deepEqual(await read(target),undone);
+    await picker(bitpanda,false,target);await save(labels.apply,false,target);
+    assert.ok((await read(target)).model.positions.some(p=>p.symbol==='BTC'));
+   });
+  }
+  await cleanProfile(async(target,empty)=>{
+   await target.goto(app('?page=more#moreData'));
+   await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+   const {importUndo}=unencrypted;
+   const outcome=await target.evaluate(async ({expectedRevision,raw,importUndo})=>{
+    const {openPortfolioDB,commitPortfolioRecord}=await import('/src/atomic-storage.js');
+    const {blankModel,backup,createProvider}=await import('/src/model.js');
+    const db=await openPortfolioDB();
+    try{
+     const m=blankModel();m.providers.push(createProvider({name:'Zweittab gewinnt',type:'bank'}));
+     const winner=commitPortfolioRecord(db,{expectedRevision,raw:backup(m),settings:m.settings,
+      bookingOperation:{kind:'import',id:'local-winner'},csvImport:null});
+     const restore=commitPortfolioRecord(db,{expectedRevision,raw,settings:m.settings,csvImport:null,importUndo});
+     const [committed,rejected]=await Promise.allSettled([winner,restore]);
+     return [committed.status,rejected.status,rejected.reason?.message];
+    }finally{db.close();}
+   },{expectedRevision:empty.revision,raw:plain.buffer.toString(),importUndo});
+   assert.deepEqual(outcome,['fulfilled','rejected','Portfolio wurde in einem anderen Tab geändert. Bitte Daten neu laden.']);
+   const afterConflict=await readDisk(target);
+   assert.deepEqual(afterConflict[0],['booking-undo/local-winner','portfolio']);
+   assert.equal((await read(target)).model.providers[0].name,'Zweittab gewinnt');
+   await target.locator('#backupFile').setInputFiles(plain);
+   await target.locator('#toast').filter({hasText:/in einem anderen Tab geändert/}).waitFor();
+   assert.deepEqual(await readDisk(target),afterConflict);
+   await target.reload();
+   await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+   await target.evaluate(()=>{
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value,key){
+     const request=put.call(this,value,key);
+     if(key==='portfolio'&&value.bookingUndo){
+      this.transaction.abort();
+      IDBObjectStore.prototype.put=put;
+     }
+     return request;
+    };
+   });
+   await target.locator('#backupFile').setInputFiles(plain);
+   await target.locator('#toast').filter({hasText:/abgebrochen/}).waitFor();
+   assert.deepEqual(await readDisk(target),afterConflict);
+   const invalid=structuredClone(unencrypted);
+   invalid.importUndo.before.accounts=[];
+   await target.locator('#backupFile').setInputFiles({...plain,buffer:Buffer.from(JSON.stringify(invalid))});
+   await target.locator('#toast').filter({hasText:/Konto|Konten/}).waitFor();
+   assert.deepEqual(await readDisk(target),afterConflict);
+   const expired=structuredClone(unencrypted);
+   expired.importUndo.operation.createdAt-=25*60*60*1000;
+   await restoreThroughUI(target,{...plain,buffer:Buffer.from(JSON.stringify(expired))});
+   assert.deepEqual((await read(target)).model,scoped(resolved,false));
+   assert.deepEqual((await readDisk(target))[0],['portfolio']);
+  });
+  await open(page);
   await undo(beforeC);
+  console.log(name+' Backup · JSON und Vollbackup, exakter Vorzustand mit einem Klick, Wiederimport, Restore-CAS und Abbruch');
 
   // The pending draft meets a newer CAS revision and requires another confirmation.
   await picker(bitpanda);await preview();
@@ -399,6 +573,17 @@ async function run(name){
   assert.deepEqual(await read(),sold);
   await page.locator('#cancelDialog').click();await closed();
   await undoRemoval(purchased);
+  await reset(safeImport(sold.model));
+  const deletionBackup=await exportThroughUI();
+  await cleanProfile(async target=>{
+   await restoreThroughUI(target,deletionBackup);
+   const restored=await read(target);
+   assert.deepEqual(restored.model,sold.model);
+   await picker(purchaseSource,false,target);await preview(target);
+   assert.match(await target.locator('#csvReview').innerText(),/Wiederimport bleibt gesperrt/);
+   assert.ok(await target.locator('#saveDialog').isHidden());
+   assert.deepEqual(await read(target),restored);
+  });
   console.log(name+' D · Konto, Position, Transfer und Kauf gelöscht und rückgängig gemacht, UNKNOWN und Wiederimport-Schutz');
 
   await reset(isolated);

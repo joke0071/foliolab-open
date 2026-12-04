@@ -23,7 +23,7 @@ const begin=app.indexOf('      async restoreData(data,configuration=null){'),end
 assert.ok(begin>0&&end>begin);
 function harness(){
  const model=fixture(),before=JSON.stringify(model);let saves=0,rollbackOffers=0,stored=before;
- const context=vm.createContext({model,saving:false,otherTabChangedPortfolio:false,loadFailure:null,recoveryDownloaded:false,safeImport,defaultSettings,decideImportedConfiguration:()=>null,
+ const context=vm.createContext({model,saving:false,otherTabChangedPortfolio:false,loadFailure:null,recoveryDownloaded:false,safeImport,defaultSettings,decideImportedConfiguration:()=>null,portfolioStore:{revision:2},
   hasBackupPassword:async()=>false,confirm:()=>true,downloadBackup:()=>{rollbackOffers++;},save:async()=>{saves++;stored=JSON.stringify(context.model);},backupDone(){},notify(){}});
  const restore=vm.runInContext('({'+app.slice(begin,end)+'}).restoreData',context);
  return {context,restore,before,saves:()=>saves,rollbackOffers:()=>rollbackOffers,stored:()=>stored};

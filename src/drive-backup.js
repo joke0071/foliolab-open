@@ -332,7 +332,7 @@ async function backup(automatic=false){
  let confirmedUpload=false;
  try{
   const verify=await snapshotGuard();
-  const data=backend.readData();
+  const data=await backend.readData();
   if(!data||!Array.isArray(data.positions)||!Array.isArray(data.providers)||!Array.isArray(data.accounts))throw Error('Lokale Bestände sind nicht lesbar.');
   if(data.positions.length===0&&data.providers.length===0&&data.accounts.length===0)throw Error('Portfolio ist leer. Vorhandene Drive-Backups bleiben erhalten.');
   const full=backend.buildCompleteBackup(data,backend.readBackupConfiguration?.()??null);

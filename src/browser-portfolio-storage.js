@@ -5,7 +5,7 @@ import {portableSettings} from './complete-backup.js';
  * Encrypted complete backups may optionally include user-approved credentials.
  */
 import {blankModel,defaultSettings,load,persist,backup,safeImport,migratePortfolio,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
-import {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,activeBookingUndo,undoPortfolioBooking,removePortfolioItems} from './atomic-storage.js';
+import {openPortfolioDB,readPortfolioRecord,readPortfolioBackupRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,activeBookingUndo,undoPortfolioBooking,removePortfolioItems,validateBackupImportUndo} from './atomic-storage.js';
 export const MODE_KEY='foliolab-open-storage-mode';
 export const MODE_VALUE='idb-v1';
 export const REVERT_INTENT_KEY='foliolab-open-idb-revert-intent';
@@ -143,15 +143,23 @@ export class PortfolioStorage {
    throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
   }
  }
+ /** Read the committed export snapshot without advancing this tab's write revision. */
+ async readForBackup(){
+  if(this.storage.getItem(MODE_KEY)!==MODE_VALUE||!this.db)
+   throw Error('Speichermodus wurde geändert. Bitte neu laden.');
+  const {record,importUndo}=await readPortfolioBackupRecord(this.db);
+  return {model:restored(record),importUndo};
+ }
  async stageCSVImport(attempt){
   if(!this.isIndexedDB||this.storage.getItem(MODE_KEY)!==MODE_VALUE||!this.db)
    throw Error('Schnellimport benötigt den aktiven IndexedDB-Speicher.');
   await stageCSVImport(this.db,this.revision,attempt);
   this.csvImport={...attempt,state:'pending'};
  }
- async save(model,{csvImport,bookingOperation}={}){
+ async save(model,{csvImport,bookingOperation,importUndo}={}){
   if(!this.isIndexedDB){
    if(bookingOperation)throw Error('Diese Buchungsaktion benötigt den aktiven IndexedDB-Speicher.');
+   validateBackupImportUndo(importUndo);
    const draft=clone(model);
    return this.withLocalLock(()=>{
     if(this.storage.getItem(MODE_KEY)===MODE_VALUE)throw Error('Speichermodus wurde in einem anderen Tab geändert. Bitte neu laden.');
@@ -166,7 +174,7 @@ export class PortfolioStorage {
   const draft=clone(model);
   const current=await commitPortfolioRecord(this.db,{
    expectedRevision:this.revision,raw:backup(draft,{includeHistory:true}),settings:draft.settings,
-   confirmedActive:true,csvImport,bookingOperation
+   confirmedActive:true,csvImport,bookingOperation,importUndo
   });
   this.rememberRecord(current); // only after tx.oncomplete
  }
@@ -239,14 +247,14 @@ export class PortfolioStorage {
   if(!this.db)this.db=await openPortfolioDB();
   return readUnverifiedRecord(this.db);
  }
- async recoverFromBackup(model,expected){
+ async recoverFromBackup(model,expected,importUndo){
   return this.withLocalLock(async()=>{
    if(!this.isIndexedDB||!this.db)throw Error('IndexedDB ist nicht verfügbar.');
    const mode=this.storage.getItem(MODE_KEY),legacy=this.storage.getItem(STORE_KEY);
    if(mode!==MODE_VALUE&&(mode!==null||legacy!==null))
     throw Error('Speichermodus wurde geändert. Bitte neu laden.');
    const raw=backup(model,{includeHistory:true}),settings=portableSettings(model.settings);
-   const recovered=await restoreDamagedRecord(this.db,{expected,raw,settings});
+   const recovered=await restoreDamagedRecord(this.db,{expected,raw,settings,importUndo});
    const check=await readPortfolioRecord(this.db);
    if(check?.revision!==recovered.revision||check.raw!==raw||JSON.stringify(check.settings)!==JSON.stringify(settings))
     throw Error('Wiederherstellung konnte nicht vollständig überprüft werden.');
