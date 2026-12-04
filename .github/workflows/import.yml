@@ -252,6 +252,7 @@ jobs:
           node tests/browser-security-sources.mjs
           node tests/browser-eodhd-worker.mjs
           node tests/browser-market-diagnostics.mjs
+          node tests/browser-market-diagnostic-export.mjs
           node tests/live-probes.mjs
           node tests/browser-accessibility-audit.mjs
           node tests/browser-portfolio-scale.mjs
@@ -347,6 +348,7 @@ jobs:
             CASH_UX_ENGINES=firefox,webkit node tests/browser-cash-account-ux.mjs
             AP48_ENGINES=firefox,webkit node tests/browser-ap48-onboarding.mjs
             ETF_SOURCE_ENGINES=firefox,webkit node tests/browser-etf-source-recovery.mjs
+            MARKET_REPORT_ENGINES=firefox,webkit node tests/browser-market-diagnostic-export.mjs
             LOADING_ENGINES=firefox,webkit node tests/browser-loading-pwa.mjs
             PWA_UPDATE_ENGINES=firefox,webkit node tests/browser-pwa-update.mjs
             FLH_ENGINES=firefox,webkit node tests/browser-booking-history.mjs

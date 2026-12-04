@@ -10,9 +10,29 @@ export function classifyMarketFailure(error){
  if(/HTTP 401|HTTP 402|HTTP 403|Tarif oder Zugang|provider_denied|unauthorized|forbidden/i.test(s))return {code:'access',label:'Zugriff oder Tarif nicht bestätigt',help:'API-Schlüssel, Börsenrechte und Tarif beim Anbieter prüfen; die Ursache ist im Browser nicht eindeutig feststellbar.'};
  if(/Netzwerk|CORS|Failed to fetch|NetworkError|Load failed|Zeitüberschreitung|temporarily_unavailable|HTTP 502|HTTP 503|HTTP 504/i.test(s))return {code:'network',label:'Netzwerk- oder CORS-Fehler',help:'Internetverbindung und Browserfilter prüfen; automatische Kurse benötigen eine browserfähige Quelle.'};
  if(/Kursdatum|nicht aktuell genug|zu alt/i.test(s))return {code:'stale',label:'Nur veraltete Kurse',help:'Es wurde kein neuer Kurs übernommen.'};
+ if(/HTTP 500|Worker lieferte (keinen bestätigten|ungültige)|API lieferte keine gültigen JSON-Daten|Datenanbieter meldet einen Fehler|Ungültige Wertpapier-Datenquelle/i.test(s))return {code:'provider',label:'Kursquelle meldet einen Fehler',help:'Die Kursquelle prüfen. Es wurde kein neuer Kurs übernommen.'};
  if(/Ticker|Börsencode|Symbol|Handelsplatz|MIC|Zuordnung|Währung|Notierung|konfigurierter Kursanbieter/i.test(s))return {code:'listing',label:'Börsenzuordnung prüfen',help:'Ticker, ISIN, Handelsplatz, MIC, Kurswährung und Anbieterzuordnung überprüfen.'};
  if(/keine Börsenkurse|keine gültigen Schlusskurse|no_prices/i.test(s))return {code:'empty',label:'Keine Kurse',help:'Abdeckung der Notierung im Anbietertarif prüfen.'};
  return {code:'other',label:'Abfrage fehlgeschlagen',help:'API-Zugang und Datenquelle prüfen; gespeicherte Kurse bleiben erhalten.'};
+}
+// Release stamp for the shipped app bundle. Keep it aligned with sw.js.
+const reportVersion='SW466';
+const exportFailureClasses=['access','not-found','rate','network','stale','listing','empty','provider','other'];
+
+export function marketDiagnosticReport(online,rows=null){
+ const failureClasses=exportFailureClasses.filter(code=>rows?.some(row=>row.status==='error'&&row.code===code));
+ if(rows?.some(row=>row.status==='error'&&!exportFailureClasses.includes(row.code))&&!failureClasses.includes('other'))
+  failureClasses.push('other');
+ let lastQuoteCheck='not-run';
+ if(rows)lastQuoteCheck='not-attempted';
+ if(rows?.some(row=>row.status==='ok'))lastQuoteCheck='ok';
+ if(failureClasses.length)lastQuoteCheck='failed';
+ return {
+  appVersion:reportVersion,
+  browserConnection:online===false?'offline':online===true?'online':'unknown',
+  lastQuoteCheck,
+  failureClasses
+ };
 }
 /** Saved observations are evidence of a previous fetch, not a connectivity test. */
 export function marketSupplyReport(settings={},positions=[]){
