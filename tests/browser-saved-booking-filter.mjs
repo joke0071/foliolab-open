@@ -97,7 +97,7 @@ for(const engine of (process.env.SAVED_FILTER_ENGINES||'chromium').split(',')){
    const m=blankModel();
    m.settings.autoRefresh='off';
    m.providers.push(createProvider({id:'bank',name:'Testbank',type:'bank'}));
-   for(const [id,name] of [['account-a','Konto A'],['account-b','Konto B']]){
+   for(const [id,name] of [['account-a','Konto '+('A'.repeat(90))],['account-b','Konto B']]){
     m.accounts.push(createAccount({id,name,providerId:'bank',type:'checking'},m));
     m.positions.push(createPosition({id:'cash-'+id,providerId:'bank',accountId:id,name,kind:'cash',quantity:0,price:1},m));
    }
