@@ -2,6 +2,7 @@ import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
 import {withoutRetiredSettings} from './retired-providers.js';
 import {portableWalletHistory} from './wallet-history-state.js';
+import {normalizeSavedBookingFilter} from './saved-booking-filter.js';
 /**
  * A portable, encrypted FolioLab backup contains all financial data and,
  * strictly opt-in, app preferences + user-supplied API/RPC credentials.
@@ -61,7 +62,8 @@ export function createCompleteBackup(data,configuration=null,history=null){
   if(!plain(configuration))throw Error('Backup-Konfiguration ungültig.');
   copy.configuration={
    settings:portableSettings(configuration.settings),
-   drive:portableDrivePreferences(configuration.drive)
+   drive:portableDrivePreferences(configuration.drive),
+   ...(own(configuration,'savedBookingFilter')?{savedBookingFilter:normalizeSavedBookingFilter(configuration.savedBookingFilter)}:{})
   };
  }
  if(history!==null)copy.walletHistory=portableWalletHistory(history);
@@ -74,7 +76,8 @@ export function unpackCompleteBackup(raw){
  let validated=null;
  if(configuration!==null){
   if(!plain(configuration))throw Error('Backup-Konfiguration beschädigt.');
-  validated={settings:portableSettings(configuration.settings),drive:portableDrivePreferences(configuration.drive)};
+  validated={settings:portableSettings(configuration.settings),drive:portableDrivePreferences(configuration.drive),
+   ...(own(configuration,'savedBookingFilter')?{savedBookingFilter:normalizeSavedBookingFilter(configuration.savedBookingFilter)}:{})};
  }
  const data={...raw.data,...(raw.data.settings?{settings:withoutRetiredSettings(raw.data.settings)}:{})};
  return {data:raw.walletHistory?{...data,walletHistory:portableWalletHistory(raw.walletHistory)}:data,configuration:validated};

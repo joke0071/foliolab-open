@@ -24,13 +24,13 @@ function harness({accept=true,fail=false,cacheFail=false,configuration=true,vaul
   assertLocalBackupFileSize(){},isPasswordBackup:()=>true,COMPLETE_BACKUP_KIND:'SYNTHETIC_COMPLETE',
   async decryptPasswordBackup(){return JSON.stringify({kind:'SYNTHETIC_COMPLETE'});},async adoptBackupPassword(){if(vaultFail)throw Error('SYNTHETIC_VAULT_FAILURE');},async refreshBackupPasswordStatus(){},
   unpackCompleteBackup:()=>({data:imported,configuration:config}),unresolvedListings:()=>[],
-  async hasBackupPassword(){return false;},downloadBackup(){},backupDone(){},applyImportedDriveConfiguration(){if(preferencesFail)throw Error('SYNTHETIC_PREFERENCES_FAILURE');},
+  async hasBackupPassword(){return false;},downloadBackup(){},backupDone(){},applyImportedConfiguration(){if(preferencesFail)throw Error('SYNTHETIC_PREFERENCES_FAILURE');},
   window:{FolioDriveBackup:{}},location:{reload(){throw Error('unexpected reload');}}
  });
  const run=(a,b)=>vm.runInContext(source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a))),context);
  run('const restoreReadbackHint=', 'let headerStatus=');
  run('async function save(','function notify(');
- run('function decideImportedConfiguration(','function applyImportedDriveConfiguration(');
+ run('function decideImportedConfiguration(','function applyImportedConfiguration(');
  if(source.includes('function syncApiSettingsForm('))run('function syncApiSettingsForm(','function initEvents(');
  run("$('backupFile').addEventListener('change'",'  // Drive only receives');
  run("$('deleteAll').addEventListener('click'",'  const apiCredentialFields=');

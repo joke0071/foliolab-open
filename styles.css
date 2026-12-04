@@ -2598,6 +2598,11 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #bookingsPage .booking-filter-tools{gap:12px;margin-block:0 18px}
 #bookingsPage .booking-filter-tools .field{gap:4px}
 #bookingsPage .booking-filter-tools .field>span{margin:0}
+#savedBookingFilter{margin-block:0 18px}
+#savedBookingFilterSummary{overflow-wrap:anywhere}
+#savedBookingFilter[hidden],#savedBookingFilter [hidden]{display:none}
+#savedBookingFilter>summary{min-height:44px;padding-block:10px;box-sizing:border-box}
+#savedBookingFilter .btn{min-height:44px;max-width:100%;white-space:normal}
 #bookingList>.booking-onboarding{background:transparent}
 
 
