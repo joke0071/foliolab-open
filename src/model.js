@@ -378,6 +378,20 @@ export function migratePortfolio(raw){
  const {data,skipped}=removeLegacyPortfolioTotals(raw);
  const candidate=safeImport(data);
  const model=candidate.journalHistoryVersion===JOURNAL_HISTORY_VERSION?candidate:safeImport(migrateOpeningBalances(candidate));
+ // Earlier native imports created nominal EUR balances using the default quote of zero.
+ // Only fix positions created by the importer and still linked to their original account.
+ if(model.csvSourceState){
+  const positions=new Map(model.positions.map(p=>[p.id,p]));
+  for(const binding of model.csvSourceState.bindings){
+   if(binding.positionId!=='csv-pos-'+binding.key)continue;
+   const p=positions.get(binding.positionId);
+   if(p?.accountId===binding.accountId&&p.kind==='cash'&&p.currency==='EUR'&&
+      p.managementSource==='transactions'&&!p.wallet?.enabled&&p.price===0&&p.priceExact==='0'){
+    p.price=1;
+    p.priceExact='1';
+   }
+  }
+ }
  return {model,message:skippedTotalMessage(skipped,{empty:!model.positions.length&&!model.bookings.length})};
 }
 export function backup(model,{includeHistory=false,omitRetiredTotals=false}={}){assertDataVersion(model);if(model.csvTemplates!==undefined)validateCSVTemplates(model.csvTemplates,model);validateUnpricedUSDTransfers(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings={...defaultSettings(),allocationPlan:validateAllocationPlan(model.settings?.allocationPlan)};if(omitRetiredTotals)omitLegacyPortfolioTotals(copy);return JSON.stringify(copy,null,2);}

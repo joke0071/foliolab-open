@@ -323,6 +323,7 @@ export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[
      const name=asset.product?asset.symbol+' · '+asset.product:asset.name||asset.symbol||asset.isin||asset.wkn||asset.currency;
      position=createPosition({id:'csv-pos-'+positionKey,providerId:account.providerId,accountId:account.id,name,
       kind:assetKey[0]==='isin'&&asset.kind==='other'?'stock':asset.kind,isin:assetKey[0]==='isin'?assetKey[1]:undefined,
+      price:asset.kind==='cash'&&asset.currency==='EUR'?1:undefined,
       symbol:asset.symbol,mic:asset.mic,currency:asset.currency||'EUR',
       coinId:providerKey==='kraken'||wallet?nativeCoins[asset.symbol]?.[0]:undefined,wallet,managementSource:'transactions'},draft);
      draft.positions.push(position);proposed.positions.push(position);positionIndex.set(position.id,position);
