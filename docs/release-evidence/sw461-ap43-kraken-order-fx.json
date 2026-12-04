@@ -1,0 +1,231 @@
+{
+  "card": 12,
+  "package": "AP43/E01.T · Kraken-Order und FX",
+  "acceptedDate": "2026-12-04",
+  "serviceWorker": "foliolab-open-v461",
+  "product": {
+    "commit": "079695b3de9086df73e42ec5a40ebee5ba415ab3",
+    "tree": "662759b4e2c6065869fdd4fae582c886c7438973",
+    "serviceWorkerSha256": "3ff3774059df74517e68e737e5c38fa27d2a492765335b341656d283cccc6ff7"
+  },
+  "integration": {
+    "pullRequest": "https://github.com/joke0071/foliolab-open/pull/518",
+    "head": "c1320f9a1c238943bb78669f5a6995fa89e608f2",
+    "testedMerge": "da5594abc494526e7e0538539a642026823898e6",
+    "tree": "662759b4e2c6065869fdd4fae582c886c7438973",
+    "run": "https://github.com/joke0071/foliolab-open/actions/runs/47286160647",
+    "walletRun": "https://github.com/joke0071/foliolab-open/actions/runs/47286160625",
+    "conclusion": "success"
+  },
+  "release": {
+    "run": "https://github.com/joke0071/foliolab-open/actions/runs/47288645023/attempts/1",
+    "conclusion": "success",
+    "completedAt": "2026-12-04T08:21:37Z",
+    "combinedBrowserJob": "https://github.com/joke0071/foliolab-open/actions/runs/47288645023/job/144918324985",
+    "mainRegressionJob": "https://github.com/joke0071/foliolab-open/actions/runs/47288645023/job/144891569241",
+    "krakenCrossEngineRegressionJob": "https://github.com/joke0071/foliolab-open/actions/runs/47288645023/job/144891568947",
+    "packageVerification": {
+      "origin": "http://127.0.0.1:4173/",
+      "commit": "079695b3de9086df73e42ec5a40ebee5ba415ab3",
+      "browserChecks": [
+        {
+          "engines": [
+            "Chromium"
+          ],
+          "job": "https://github.com/joke0071/foliolab-open/actions/runs/47288645023/job/144902149386",
+          "artifact": "https://github.com/joke0071/foliolab-open/actions/runs/47288645023/artifacts/15821146386",
+          "artifactDigest": "sha256:1b82e3d8c78953b954216558e6b0d7721c9efa09a70e20d2ff65f9e7a0d05b1b",
+          "result": "PASS"
+        },
+        {
+          "engines": [
+            "Firefox",
+            "WebKit"
+          ],
+          "job": "https://github.com/joke0071/foliolab-open/actions/runs/47288645023/job/144902149270",
+          "artifact": "https://github.com/joke0071/foliolab-open/actions/runs/47288645023/artifacts/15821239236",
+          "artifactDigest": "sha256:8e1b1371170e20ec257d1cef39c15c5505c4a11c8013ddd975ada711a3b05df8",
+          "result": "PASS"
+        }
+      ]
+    },
+    "directDeploymentVerification": {
+      "productionOrigin": "https://foliolab.pages.dev/",
+      "deploymentOrigin": "https://6750055e.foliolab.pages.dev/",
+      "cloudflareCheckId": 144891504148,
+      "anonymousAccessLoginVerified": [
+        "/",
+        "/sw.js",
+        "/api/market",
+        "/x10"
+      ],
+      "authenticatedBrowserFlowVerified": false,
+      "job": "https://github.com/joke0071/foliolab-open/actions/runs/47288645023/job/144902058671"
+    }
+  },
+  "selection": {
+    "card9X02": "Offen. Regionaler nativer Trade-Republic-AT-Export und Abrechnung desselben Geschäfts oder öffentlich gleichwertige Belege mit eindeutigem Cash-Settlement und Valuta fehlen.",
+    "sourceChecks": [
+      {
+        "url": "https://foliologic.app/import/trade-republic",
+        "finding": "Beschreibt CSV-Transaktionsexport und Einzelabrechnung. Enthält kein zusammengehöriges österreichisches Belegpaar."
+      },
+      {
+        "url": "https://forum.portfolio-performance.info/t/import-trade-republic-csv-transaktionsexport/39126",
+        "finding": "Beschreibt den generischen Depot- und Cash-Export."
+      }
+    ]
+  },
+  "sourceContract": {
+    "order": "Trades.ordertxid",
+    "execution": "Trades.txid",
+    "ledgerIds": "Trades.ledgers verweist auf Ledger.txid",
+    "syntheticLedgerReference": "Ledger.refid entspricht in der Testprobe der Fill-ID",
+    "fee": "EUR-Gebühr aus der eigenen Ledgerzeile mit amount=0 und feecurrency=EUR",
+    "historicalFx": "Optionaler lokaler FolioLab-Kursbeleg pro Fill. Kein Rückgriff auf Trades.fee oder einen aktuellen Kurs.",
+    "officialReferences": [
+      "https://support.kraken.com/articles/360001184886-how-to-interpret-trades-history-fields",
+      "https://support.kraken.com/articles/360001169383-how-to-interpret-ledger-history-fields"
+    ],
+    "syntheticOrderId": "INVENTED-ORDER",
+    "syntheticFills": [
+      {
+        "id": "INVENTED-FILL-1",
+        "ledgerIds": [
+          "INVENTED-FILL-1-USD",
+          "INVENTED-FILL-1-ETH",
+          "INVENTED-FILL-1-EUR"
+        ],
+        "fxReference": "SYNTH-FX-01"
+      },
+      {
+        "id": "INVENTED-FILL-2",
+        "ledgerIds": [
+          "INVENTED-FILL-2-USD",
+          "INVENTED-FILL-2-ETH",
+          "INVENTED-FILL-2-EUR"
+        ],
+        "fxReference": "SYNTH-FX-01"
+      }
+    ]
+  },
+  "acceptance": {
+    "expected": {
+      "opening": {
+        "USD": "1500.00",
+        "ETH": "0",
+        "EUR": "10.00"
+      },
+      "perFill": {
+        "USD": "-500.00",
+        "ETH": "+0.25",
+        "EUR": "-0.50",
+        "exchangeRateEURperUSD": "0.80",
+        "grossEUR": "400.00"
+      },
+      "closing": {
+        "USD": "500.00",
+        "ETH": "0.50",
+        "EUR": "9.00"
+      },
+      "fills": 2,
+      "buys": 2,
+      "feeBookings": 2,
+      "journalEntries": 4,
+      "externalFlows": 0,
+      "reimportWrites": 0,
+      "restoreReimportWrites": 0,
+      "conflictWrites": 0
+    },
+    "scenarios": [
+      "trades-first",
+      "ledger-first",
+      "together",
+      "bad-reference",
+      "bad-fee",
+      "unknown"
+    ],
+    "preview": "Nacheinander geladene Dateien werden bis zur Bestätigung im selben Dialog gehalten.",
+    "unknownFX": "Gleiche belegte Währungsmengen. EUR-Kaufgegenwert und Wechselkurs bleiben unbekannt. Die tatsächlich abgebuchte EUR-Gebühr bleibt exakt.",
+    "regressions": {
+      "nodeTests": 1680,
+      "existingImportOrders": 120
+    },
+    "observedByEngine": [
+      {
+        "engine": "Chromium",
+        "product": "079695b3de9086df73e42ec5a40ebee5ba415ab3",
+        "closing": {
+          "USD": "500",
+          "ETH": "0.5",
+          "EUR": "9"
+        },
+        "buys": 2,
+        "feeBookings": 2,
+        "reimportWrites": 0,
+        "restoreReimportWrites": 0,
+        "conflictWrites": 0,
+        "scenarios": [
+          "trades-first",
+          "ledger-first",
+          "together",
+          "bad-reference",
+          "bad-fee",
+          "unknown"
+        ],
+        "result": "PASS"
+      },
+      {
+        "engine": "Firefox",
+        "product": "079695b3de9086df73e42ec5a40ebee5ba415ab3",
+        "closing": {
+          "USD": "500",
+          "ETH": "0.5",
+          "EUR": "9"
+        },
+        "buys": 2,
+        "feeBookings": 2,
+        "reimportWrites": 0,
+        "restoreReimportWrites": 0,
+        "conflictWrites": 0,
+        "scenarios": [
+          "trades-first",
+          "ledger-first",
+          "together",
+          "bad-reference",
+          "bad-fee",
+          "unknown"
+        ],
+        "result": "PASS"
+      },
+      {
+        "engine": "WebKit",
+        "product": "079695b3de9086df73e42ec5a40ebee5ba415ab3",
+        "closing": {
+          "USD": "500",
+          "ETH": "0.5",
+          "EUR": "9"
+        },
+        "buys": 2,
+        "feeBookings": 2,
+        "reimportWrites": 0,
+        "restoreReimportWrites": 0,
+        "conflictWrites": 0,
+        "scenarios": [
+          "trades-first",
+          "ledger-first",
+          "together",
+          "bad-reference",
+          "bad-fee",
+          "unknown"
+        ],
+        "result": "PASS"
+      }
+    ]
+  },
+  "gaps": {
+    "X01": "Kein zulässig verwendbarer zusammengehöriger nativer Kraken-Originalfall mit zwei Ausführungen derselben Order, allen Ledger-IDs und Gebührenbelastung in der dritten Währung. Freigabe auf synthetisch geprüften Umfang begrenzt.",
+    "X02": "Weiterhin offen. Karte 9 wurde nicht bearbeitet."
+  },
+  "stage1": "7/7"
+}
