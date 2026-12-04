@@ -2471,7 +2471,6 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
    return;
   }
   $('csvAnalysisStatus').textContent='';
-  $('csvAnalysisResults').replaceChildren();
   $('csvReview').innerHTML=result.markup;
   $('csvReviewStatus').textContent=[message,result.summary].filter(Boolean).join(' ');
   bookingCSV=changed?{...plan,revision:portfolioStore.revision}:null;
