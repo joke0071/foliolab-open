@@ -8,7 +8,7 @@ export const looksLikeBitpandaCSV=lexed=>Boolean(lexed?.records?.slice(0,21).som
 // Exact, observed dialect aliases only. Keep the original spelling in values.
 const shortTypes=new Set(['reward','transfer (stake)','transfer (unstake)','transfer(stake)','transfer(unstake)']);
 export const canonicalBitpandaType=type=>type==='transfer(stake)'?'transfer (stake)':type==='transfer(unstake)'?'transfer (unstake)':type;
-const types=new Set(['buy','sell','deposit','withdrawal','transfer',...shortTypes]);
+const types=new Set(['swap','buy','sell','deposit','withdrawal','transfer',...shortTypes]);
 const numeric=['Amount Fiat','Amount Asset','Asset market price','Fee','Fee percent','Spread','Tax Fiat'];
 const unknown=v=>v==null||v===''||v==='-';
 function sourceTime(value){
@@ -25,9 +25,11 @@ export function parseBitpandaCSV(input,bound){
  if(header<0||header>20)throw Error('Bitpanda: eindeutiger Header nach maximal 20 Vorspannrecords erforderlich.');
  const headers=(bound?.record??records[header]).cells.map(v=>v.trim());
  const {indexes,duplicates}=indexCSVHeader(headers);
+ const optional=['txhash','tx_hash','transaction_hash','transaction hash','blockchain transaction id'];
+ const hashColumn=optional.find(key=>indexes.has(key));
  const keys=BITPANDA_HEADERS.map(csvHeaderKey),positions=keys.map(key=>indexes.get(key));
  if(keys.some(key=>duplicates.has(key)))throw Error('Bitpanda: doppelte Pflichtspalte.');
- if(positions.includes(undefined)||!bound&&(headers.length!==18||headers.some((v,i)=>v!==BITPANDA_HEADERS[i])))throw Error('Bitpanda: das bestätigte 18-Spalten-Headerschema wird benötigt.');
+ if(positions.includes(undefined)||!bound&&(headers.length!==18+Number(Boolean(hashColumn))||headers.slice(0,18).some((v,i)=>v!==BITPANDA_HEADERS[i])))throw Error('Bitpanda: das bestätigte 18-Spalten-Headerschema wird benötigt.');
  const data=bound?.records??records.slice(header+1);
  if(!data.length||data.length>5000)throw Error('Bitpanda: 1 bis 5.000 Datenzeilen erforderlich.');
  const rows=data.map(record=>{
@@ -48,10 +50,12 @@ export function parseBitpandaCSV(input,bound){
   if(!['incoming','outgoing'].includes(values['In/Out']))issues.push('Richtung ungeklärt; keine Vorzeichen- oder Cashflowannahme.');
   if(unknown(values['Transaction ID']))issues.push('Transaction ID fehlt; keine globale Identität belegt.');
   for(const [amount,currency]of [['Amount Fiat','Fiat'],['Amount Asset','Asset'],['Asset market price','Asset market price currency'],['Fee','Fee asset'],['Spread','Spread Currency']])if(numbers[amount]!==null&&unknown(values[currency]))issues.push(currency+': Währung/Asset zur Quellzahl ungeklärt.');
-  return {line:record.line,fieldCount:cells.length,values:Object.freeze(values),numbers:Object.freeze(numbers),issues};
+  const transferHash=hashColumn?cells[indexes.get(hashColumn)]:undefined;
+  return {line:record.line,fieldCount:cells.length,values:Object.freeze(values),numbers:Object.freeze(numbers),issues,
+   ...(transferHash?{transferHash}:{})};
  });
  const ids=new Map();
- for(const row of rows){const id=row.values['Transaction ID'];if(!unknown(id)){const list=ids.get(id)||[];list.push(row);ids.set(id,list);}}
+ for(const row of rows){const id=row.values['Transaction ID'];if(!unknown(id)){const key=row.values['Transaction Type']==='swap'?JSON.stringify([id,row.values['In/Out']]):id;const list=ids.get(key)||[];list.push(row);ids.set(key,list);}}
  for(const list of ids.values())if(list.length>1){const same=new Set(list.map(r=>JSON.stringify(r.values))).size===1;for(const row of list)row.issues.push(same?'Identische ID-Wiederholung; alle Zeilen bleiben erhalten.':'Widersprüchliche ID-Zeilen; keine automatische Auflösung.');}
  return Object.freeze({kind:'bitpanda-document-preview',version:1,dialect:'bitpanda-18-v2',writeEnabled:false,ready:false,preambleRecords:header,
   rows:Object.freeze(rows.map(r=>Object.freeze({...r,issues:Object.freeze(r.issues)}))),

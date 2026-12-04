@@ -154,13 +154,11 @@ export function previewPositionRemoval(model,selectedIds,{maxNodes=200000,maxByt
  */
 export function preparePositionRemoval(model,selectedIds,{expectedModel,confirmedIds}={}){
  if(typeof expectedModel!=='string'||JSON.stringify(model)!==expectedModel)fail('Löschvorschau veraltet. Bitte erneut prüfen.');
- const preview=previewPositionRemoval(model,selectedIds);
- const allowed=preview.items.filter(p=>p.classification==='unreferenced').map(p=>p.id);
- const confirmed=ids(confirmedIds);
+ const allowed=ids(selectedIds),confirmed=ids(confirmedIds);
  if(!allowed.length||confirmed.length!==allowed.length||allowed.some(id=>!confirmed.includes(id)))
-  fail('Die vollständige sichere Löschmenge muss ausdrücklich bestätigt werden.');
+  fail('Die vollständige Löschmenge muss ausdrücklich bestätigt werden.');
  const candidate=structuredClone(model);
  deletePositions(candidate,allowed);rebuildAssets(candidate);
  safeImport(candidate); // validate without adopting normalized/default settings
- return {candidate,removedIds:allowed,blockedIds:preview.items.filter(p=>p.classification==='blocked').map(p=>p.id)};
+ return {candidate,removedIds:allowed,blockedIds:[]};
 }

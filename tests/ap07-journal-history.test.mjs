@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankModel,backup,migratePortfolio,safeImport} from '../src/model.js';
 import {buildAssetWizardDraft} from '../src/asset-wizard-core.js';
-import {bookingEditRequest,previewBookingChange,prepareBookingChange,prepareBookingUndo} from '../src/booking-management.js';
+import {bookingEditRequest,previewAuditedBookingChange as previewBookingChange,prepareBookingChange,prepareBookingUndo} from '../src/booking-management.js';
 import {executeTransaction,ledgerQuantityAudit,openingOverlap} from '../src/transactions.js';
 import {portfolioTwr,portfolioXirr,portfolioExternalFlows} from '../src/performance.js';
 import {projectHistoricalPortfolio,historicalWealthView} from '../src/historical-portfolio-value.js';

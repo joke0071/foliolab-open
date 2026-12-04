@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {fixture} from './flatex-net-fixture.mjs';
@@ -36,12 +37,15 @@ const expectCash=(state,balance,bookingCount)=>{
  assert.equal(state.m.positions[0].quantityExact,String(balance));
  assert.equal(state.m.externalCashFlows.reduce((total,b)=>total+Number(b.amountExactEUR),0),balance);
 };
-const picker=async(p,file,{keyboard=false}={})=>{
+const picker=async(p,file,{keyboard=false,format}={})=>{
  const button=p.locator('#openCSVImport'),opening=p.waitForEvent('filechooser');
  if(keyboard){await button.focus();await p.keyboard.press('Enter');}
  else await button.tap();
  const chooser=await opening;
- await chooser.setFiles(file);
+ if(format){
+  await selectCSVFormat(p,format);
+  await p.locator('#csvFile').setInputFiles(file);
+ }else await chooser.setFiles(file);
 };
 const ready=async(p,label)=>{try{await p.getByRole('button',{name:label,exact:true}).waitFor();}catch(error){console.error(await p.locator('#editDialog').innerText());throw error;}};
 const save=(p,keyboard=false)=>keyboard?p.keyboard.press('Enter'):p.locator('#saveDialog').tap();
@@ -290,10 +294,13 @@ try{
   const group=await read(p),asset=group.m.positions.find(x=>x.id==='asset-a');
   assert.equal(asset.quantityExact,'0');assert.equal(asset.costBasisExact,null);
   assert.equal(group.m.positions.find(x=>x.id===purchaseIds.cash).quantityExact,'48');
-  assert.equal(group.m.journalEntries.at(-1).managementAudit.originals[0].journal.postings.at(-1).amountBookEURExact,'2');
-  await p.locator('[data-booking-id="buy-b"]').getByRole('button',{name:'Zum späteren Verkauf'}).tap();
-  assert.equal(await p.locator('[data-booking-id="sell-b"]').evaluate(e=>document.activeElement===e),true);
-  console.log('Kaufgruppen: 1 Tipp nimmt 2 Stück und 12 EUR einschließlich 2 EUR Gebühr zurück. 1 Tipp springt zum abhängigen Verkauf.');
+  assert.ok(!group.m.journalEntries.some(entry=>entry.id==='buy-a'));
+  await rowAction(p,'buy-b','remove-direct').press('Enter');
+  assert.equal(await p.locator('#saveDialog').innerText(),'Trotzdem löschen');
+  assert.match(await p.locator('#dialogFields').innerText(),/Verkauf behält Menge und Erlös/);
+  assert.deepEqual(await read(p),group);
+  await p.locator('#cancelDialog').click();await closed(p);
+  console.log('Kaufgruppen: 1 Tipp entfernt 2 Stück und 12 EUR einschließlich 2 EUR Gebühr. Abhängiger Verkauf erscheint in der Löschvorschau.');
 
   const ambiguous=input(['2025-04-06;deposit;EUR;8;1;1;ambiguous']);
   await picker(p,ambiguous);
@@ -341,7 +348,7 @@ try{
   await nativeContext.setOffline(true);
   await p.reload();await nav(p);
   const before=await read(p);
-  await picker(p,files());await ready(p,'1 Buchung importieren');
+  await picker(p,files(),{format:'preview'});await ready(p,'1 Buchung importieren');
   assert.equal(await p.locator('#csvReviewHeading').innerText(),'Flatex Synthetic · Depot A');
   assert.match(await p.locator('#csvReview').innerText(),/1 neue Buchung · 12 schon vorhanden/);
   assert.deepEqual(await read(p),before);
@@ -352,15 +359,15 @@ try{
   assert.equal(outcome.m.positions.find(x=>x.id==='etf').costBasisExact,null);
   assert.deepEqual(outcome.m.externalCashFlows,[]);assert.equal(outcome.m.bookings.length,13);
   assert.equal(outcome.revision,before.revision+1);
-  await picker(p,files());await closed(p);assert.deepEqual(await read(p),outcome);
-  await picker(p,files(true));await p.locator('#flatexNativeBindings').waitFor();
+  await picker(p,files(),{format:'preview'});await closed(p);assert.deepEqual(await read(p),outcome);
+  await picker(p,files(true),{format:'preview'});await p.locator('#flatexNativeBindings').waitFor();
   assert.equal(await p.locator('#saveDialog').isDisabled(),true);
   assert.deepEqual(await read(p),outcome);
   console.log('Flatex Depot12/Konto10: 2 App-Tipps für 1 neues von 13 Paaren, 26 Stück und 717,25 EUR. Wiederimport und geänderte Quelle ohne Schreibvorgang.');
   const emptyNative=await browser.newContext(mobile);
   try{
    const first=await emptyNative.newPage();await start(first);await nav(first);
-   await picker(first,files());
+   await picker(first,files(),{format:'preview'});
    await first.getByRole('button',{name:'Flatex-Depot anlegen'}).tap();
    await first.locator('#flatexBindingConfirm-0:checked').waitFor();
    await first.getByRole('button',{name:'Flatex-Verrechnungskonto anlegen'}).tap();

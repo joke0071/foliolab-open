@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankModel,createProvider,createAccount,createPosition,safeImport,backup,totalExactEUR} from '../src/model.js';
 import {executeTransaction,ledgerQuantityAudit} from '../src/transactions.js';
-import {prepareBookingArchive,previewBookingArchive,previewBookingChange,prepareBookingUndo,bookingEditRequest} from '../src/booking-management.js';
+import {prepareBookingArchive,previewBookingArchive,previewAuditedBookingChange as previewBookingChange,prepareBookingUndo,bookingEditRequest} from '../src/booking-management.js';
 import {bookingHistoryRows,positionHistory} from '../src/booking-history.js';
 import {historicalWealthView} from '../src/historical-portfolio-value.js';
 import {bookedAnnualOverview} from '../src/booking-insights.js';

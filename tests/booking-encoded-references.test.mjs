@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankModel,createProvider,createAccount,createPosition,safeImport,backup,totalExactEUR} from '../src/model.js';
 import {executeTransaction,ledgerQuantityAudit} from '../src/transactions.js';
-import {previewBookingChange,prepareBookingChange,prepareBookingUndo} from '../src/booking-management.js';
+import {previewAuditedBookingChange as previewBookingChange,prepareBookingChange,prepareBookingUndo} from '../src/booking-management.js';
 
 function setup(){
  const m=blankModel();m.providers.push(createProvider({id:'provider',name:'Synthetic broker'}));
@@ -28,7 +28,8 @@ test('Encoded booking and journal identities block the same destructive and note
   const restored=safeImport(JSON.parse(backup(m)));assert.equal(restored.positions[0].notes,m.positions[0].notes);
   const before=JSON.stringify(restored),p=previewBookingChange(restored,request(b.id,action));
   assert.equal(p.ready,false,target+'/'+shape+'/'+action);assert.match(p.blocks.map(x=>x.reason).join(' '),/Referenzen/);
-  assert.throws(()=>prepareBookingChange(restored,request(b.id,action),{expectedModel:before,confirmed:true}),/Referenzen/);
+  if(action==='remove')assert.equal(prepareBookingChange(restored,request(b.id,action),{expectedModel:before,confirmed:true}).candidate.bookings.length,0);
+  else assert.throws(()=>prepareBookingChange(restored,request(b.id,action),{expectedModel:before,confirmed:true}),/Referenzen/);
   assert.equal(JSON.stringify(restored),before);assert.equal(totalExactEUR(restored),'120');assert.equal(ledgerQuantityAudit(restored).ok,true);
  }
 });

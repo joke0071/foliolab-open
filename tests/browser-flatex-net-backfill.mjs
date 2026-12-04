@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 /** Synthetic actual UI source-order contract. Existing provider engines and storage only. */
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
@@ -24,13 +25,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const open=async()=>{await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();};
    const commit=async()=>{await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});};
    const panda=async()=>{
-    const before=await read();await open();await page.locator('#csvFile').setInputFiles({name:'synthetic-bitpanda.csv',mimeType:'text/csv',buffer:Buffer.from(source())});await page.locator('#csvBitpandaEconomic details>summary').click();
+    const before=await read();await open();await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles({name:'synthetic-bitpanda.csv',mimeType:'text/csv',buffer:Buffer.from(source())});await page.locator('#csvBitpandaEconomic details>summary').click();
     for(const [key,id]of Object.entries(bp.assignments)){await page.locator('[data-bitpanda-binding="'+key+'"]').selectOption(id);await page.locator('[data-bitpanda-closing="'+key+'"]').fill(bp.options.expectedClosing[id]);}
     for(const [id,mode]of Object.entries(bp.options.feeModes))await page.locator('[data-bitpanda-fee="'+id+'"]').selectOption(mode);
     await page.locator('[data-bitpanda=net]').check();await page.locator('[data-bitpanda=opening]').check();await page.locator('[data-bitpanda=simulate]').click();await page.locator('[data-bitpanda=approve]').check();await commit();assert.equal((await read()).revision,before.revision+1);
    };
    const netOpen=async(mode='net-backfill')=>{
-    await open();await page.locator('#csvSource').selectOption('flatex-native');const quote=v=>'"'+v.replaceAll('"','""')+'"',texts=f.documents.map(d=>[d.columns.map(c=>quote(c.header)).join(';'),...d.rows.map(r=>r.fields.map(quote).join(';'))].join('\n'));
+    await open();await selectCSVFormat(page,'flatex-native');const quote=v=>'"'+v.replaceAll('"','""')+'"',texts=f.documents.map(d=>[d.columns.map(c=>quote(c.header)).join(';'),...d.rows.map(r=>r.fields.map(quote).join(';'))].join('\n'));
     for(const [i,id]of [[0,'csvFlatexDepot'],[1,'csvFlatexAccount']])await page.locator('#'+id).setInputFiles({name:'synthetic-'+i+'.csv',mimeType:'text/csv',buffer:Buffer.from(texts[i],dialect==='context'?'latin1':'utf8')});
     await disclose('flatexNativeBindings');
     if(dialect==='context')for(const [i,scope]of [[0,'SYN-DECLARED-DEPOT'],[1,'SYN-DECLARED-CASH']]){await page.locator('#flatexScope-'+i).fill(scope);await page.locator('#flatexScopeConfirm-'+i).check();await page.locator('[data-flatex-scope="'+i+'"]').click();}

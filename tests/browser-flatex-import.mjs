@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import {legacyPage} from './legacy-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -35,7 +36,7 @@ try{
  await page.reload();
  const nav=await page.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav';
  await page.locator(nav+' [data-page="bookings"]').click();
- await page.locator('#openCSVImport').click();
+ await page.locator('#openCSVImport').click();await selectCSVFormat(page,'flatex');
  await page.locator('#csvFile').setInputFiles(files);
  await page.locator('#csvBrokerAccount').waitFor();
  await page.locator('#csvDownloadAudit').waitFor({state:'visible'});
@@ -73,7 +74,7 @@ try{
  assert.equal(m.positions.find(x=>x.id===ids.q).quantityExact,'0');
  assert.equal(m.bookings.length,1);
  assert.equal(m.externalCashFlows.length,0);
- await page.locator('#openCSVImport').click();
+ await page.locator('#openCSVImport').click();await selectCSVFormat(page,'flatex');
  await page.locator('#csvFile').setInputFiles(files);
  await page.locator('#csvBrokerAccount').selectOption(ids.fdep);
  await page.locator('#csvBrokerConfirm').check();

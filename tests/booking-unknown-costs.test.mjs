@@ -2,22 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankModel,createProvider,createAccount,createPosition,safeImport,backup,totalExactEUR} from '../src/model.js';
 import {executeTransaction,ledgerQuantityAudit} from '../src/transactions.js';
-import {previewBookingChange,prepareBookingChange,prepareBookingUndo,bookingChangePermissions,bookingRowsActionReasons} from '../src/booking-management.js';
+import {previewAuditedBookingChange as previewBookingChange,prepareBookingChange,prepareBookingUndo,bookingChangePermissions,bookingRowsActionReasons} from '../src/booking-management.js';
 
 function setup(type='deposit'){
  const m=blankModel();m.providers.push(createProvider({id:'p',name:'Synthetic'}));m.accounts.push(createAccount({id:'a',providerId:'p',name:'Cash'},m));m.positions.push(createPosition({id:'cash',providerId:'p',accountId:'a',name:'Cash',kind:'cash',quantity:100,price:1},m));
  const b=executeTransaction(m,{id:'booking-a',positionId:'cash',type,quantity:20,date:'2026-01-02',unitPrice:1,fxRate:1});return {m,b};
 }
 const request=(id,action='remove')=>({ids:[id],action,reason:'Synthetic receipt',...(action==='edit'?{changes:{quantity:'7.25'}}:action==='notes'?{changes:{notes:'Receipt checked'}}:{})});
-test('Unknown, empty, coerced and underflowed costs never grant cash editing or removal',()=>{
+test('Unknown, empty, coerced and underflowed costs do not qualify as proven cash amendments',()=>{
  for(const type of ['deposit','withdraw','interest','dividend','fee','tax'])for(const field of ['feeEUR','taxEUR'])for(const value of [null,undefined,'',false,[],[0],'1e-999']){
   const {m,b}=setup(type);b[field]=value;const restored=safeImport(JSON.parse(backup(m))),before=JSON.stringify(restored);
   for(const action of ['edit','remove']){
    const p=previewBookingChange(restored,request(b.id,action));assert.equal(p.ready,false,type+'/'+field+'/'+JSON.stringify(value)+'/'+action);
-   assert.throws(()=>prepareBookingChange(restored,request(b.id,action),{expectedModel:before,confirmed:true}));
+   if(action==='edit')assert.throws(()=>prepareBookingChange(restored,request(b.id,action),{expectedModel:before,confirmed:true}));
   }
-  assert.ok(bookingChangePermissions(restored,b.id).edit.length);assert.ok(bookingChangePermissions(restored,b.id).remove.length);
-  assert.ok(bookingRowsActionReasons(restored,[b.id]).get(b.id).remove.length);
+  assert.ok(bookingChangePermissions(restored,b.id).edit.length);assert.deepEqual(bookingChangePermissions(restored,b.id).remove,[]);
+  assert.deepEqual(bookingRowsActionReasons(restored,[b.id]).get(b.id).remove,[]);
   assert.equal(JSON.stringify(restored),before);assert.equal(ledgerQuantityAudit(restored).ok,true);
  }
 });

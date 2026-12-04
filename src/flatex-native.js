@@ -88,13 +88,19 @@ function sourceNumber(s){
  if(s.length>100||!/^[-+]?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?$/.test(s))throw Error();
  return exact(units(s.replaceAll('.','').replace(',','.')));
 }
+export function canonicalFlatexDetails(details){
+ return details.replace(/Ausf[ �]hrung/gi,'Ausführung').replace(/Verh[ �]ltnis/gi,'Verhältnis')
+  .replace(/Ertr[ �]gnisaussch[ �]ttung/gi,'Erträgnisausschüttung');
+}
+export const isFlatexDistributionLot=row=>/^Erträgnisausschüttung\b/i.test(canonicalFlatexDetails(row.values.details));
 function sourceKind({details,amountCurrency},type,dialect,amount){
+ details=canonicalFlatexDetails(details);
  if(/storno/i.test(details))return /fusion/i.test(details)?'fusion-cancellation':'cancellation';
  if(/thesaurier/i.test(details))return 'accumulation';
  if(/lagerstellenwechsel/i.test(details))return 'custody-change';
  if(/^ISIN-Wechsel(?:\s|$)/i.test(details))return 'isin-change';
  if(/split/i.test(details))return 'split';
- if(/fusion/i.test(details))return 'merger';
+ if(/fusion|asset.migration/i.test(details))return 'merger';
  if(type==='account'){
   if(/^(?:Kapitalertragsteuer|KESt)(?:\s|$)/i.test(details))return 'cash-tax';
   if(/^(?:Habenzinsen|Zinsgutschrift|Zinsabschluss|Zinsen)(?:\s|$)/i.test(details))return 'cash-interest';
@@ -102,6 +108,10 @@ function sourceKind({details,amountCurrency},type,dialect,amount){
   if(!dialect&&amountCurrency==='EUR'&&amount&&amount!=='0'&&!amount.startsWith('-')&&
    /^Erträgnisausschüttung\s+\S/i.test(details))return 'cash-dividend';
   if(/^(?:Depotgebühr|Kontoführungsgebühr)(?:\s|$)/i.test(details))return 'cash-fee';
+  if(!dialect&&amountCurrency==='EUR'&&amount&&amount!=='0'){
+   if(!amount.startsWith('-')&&/^(?:Einzahlung|Überweisungseingang)(?:\s|$)/i.test(details))return 'cash-deposit';
+   if(amount.startsWith('-')&&/^(?:Auszahlung|Überweisungsausgang)(?:\s|$)/i.test(details))return 'cash-withdraw';
+  }
  }
  if(/(?:^|\W)ORDER\s+Kauf(?:\W|$)/i.test(details))return 'order-buy';
  if(/(?:^|\W)ORDER\s+Verkauf(?:\W|$)/i.test(details))return 'order-sell';
@@ -158,14 +168,33 @@ function project(input,encoding,header){
    else if(header&&!(key==='unit'?/^(?:Stk\.?|Stück|%|[A-Z]{3})$/i:/^(?:[A-Z]{3}|%)$/).test(values[key]))issues.push(key+': Einheit/Währung ungeklärt.');
   }
   if(dialect)issues.push(type==='depot'?FLATEX_MISSING_SCOPE:FLATEX_MISSING_SCOPE.replace('Depotkennung','Kontokennung'));
-  const kind=sourceKind(values,type,dialect,numbers.amount);
+  let kind=sourceKind(values,type,dialect,numbers.amount);
+  const details=canonicalFlatexDetails(values.details);
+  const m=/(?:^|\s)ORDER\s+(Kauf|Verkauf)\s+([A-Z]{2}[A-Z0-9]{10})\s+(\d+)(?:\s+Ausführung\b.*)?\s*$/i.exec(details);
+  const alt=m?null:/\b(?:ORDER\s+)?(Kauf|Verkauf)\s+([A-Z]{2}[A-Z0-9]{10})\s+(?:Ausführung\s+)?(\d{9})\b/i.exec(details);
+  const orderMatch=m??alt;
+  const order=orderMatch?Object.freeze({type:orderMatch[1].toLowerCase()==='kauf'?'buy':'sell',
+   isin:orderMatch[2].toUpperCase(),reference:orderMatch[3]}):null;
+  if(order&&kind==='unclassified')kind='order-'+order.type;
   if(kind==='unclassified')issues.push('Quellereignis ungeklärt; keine Buchungsannahme.');
-  const m=/(?:^|\s)ORDER\s+(Kauf|Verkauf)\s+([A-Z]{2}[A-Z0-9]{10})\s+(\d+)\s*$/i.exec(values.details);
-  const order=m?Object.freeze({type:m[1].toLowerCase()==='kauf'?'buy':'sell',isin:m[2].toUpperCase(),reference:m[3]}):null;
   if(order&&type==='depot'&&order.isin!==values.isin.toUpperCase())issues.push('Ordertext-ISIN widerspricht Depot-ISIN; keine Zuordnung.');
   if(unknown(values.transactionReference))issues.push('Bank-Transaktionsreferenz fehlt; keine globale Identität belegt.');
   return {line:record.line,fields:Object.freeze(fields),values:Object.freeze(values),numbers:Object.freeze(numbers),dates:Object.freeze(dates),kind,order,issues};
  });
+ if(type==='depot'){
+  const distributions=new Map();
+  for(const row of rows.filter(row=>isFlatexDistributionLot(row)&&row.numbers.nominal!==null)){
+   const key=JSON.stringify([row.values.depot,row.values.isin,row.dates.bookingDate]);
+   const group=distributions.get(key)??[];group.push(row);distributions.set(key,group);
+  }
+  for(const group of distributions.values()){
+   if(group.reduce((sum,row)=>sum+units(row.numbers.nominal),0n)!==0n)continue;
+   for(const row of group){
+    row.kind='distribution-lots';
+    row.issues=row.issues.filter(issue=>!issue.startsWith('Quellereignis ungeklärt'));
+   }
+  }
+ }
  const refs=new Map();
  for(const r of rows)if(!unknown(r.values.transactionReference)){const ref=r.values.transactionReference,list=refs.get(ref)||[];list.push(r);refs.set(ref,list);}
  for(const list of refs.values())if(list.length>1){const same=new Set(list.map(r=>JSON.stringify(r.fields))).size===1;for(const r of list)r.issues.push(same?'Identische Bankreferenz-Zeilen; alle Zeilen bleiben erhalten.':'Widersprüchliche Bankreferenz-Zeilen; keine automatische Auflösung.');}

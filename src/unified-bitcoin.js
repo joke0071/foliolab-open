@@ -1,3 +1,4 @@
+import {importWasDeleted} from './import-identity.js';
 /** UH02: economic backfill into the existing journal. Scanned quantities stay authoritative. */
 import {parseCSV} from './csv-import.js';
 import {parseBittrEvidence,validatePurchaseEvidence,emptyPurchaseEvidence,previewPurchaseEvidence,confirmPurchaseEvidence} from './purchase-evidence.js';
@@ -72,7 +73,7 @@ export function previewUnifiedBitcoin(model,input,positionId){
   const id=key(p,g.txid),existing=model.bookings.find(b=>b.id===id),record=model.journalEntries.find(j=>j.id===id),f=facts(g);
   const references=[...observations.values()].filter(r=>r.txid===g.txid).map(r=>r.id).sort();
   let status=(g.status==='exact'||g.status==='linked')&&new Set(g.receipts.map(r=>r.timestamp.slice(0,10))).size===1?'new':'blocked';
-  if(record?.type==='uh02-undo')status='removed';
+  if(record?.type==='uh02-undo'||importWasDeleted(model,{sourceId:'unified-bitcoin-v1',externalId:id}))status='removed';
   else if(existing){
    let payload;try{payload=JSON.parse(existing.importSource.sourcePayload);}catch{}
    status=sourceUnmodified(model,existing)&&digest(payload?.facts)===digest(f)?'existing':'blocked';

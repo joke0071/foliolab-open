@@ -1,3 +1,5 @@
+import {preparePortfolioRemoval} from './portfolio-removal.js';
+import {sourceDigest} from './import-identity.js';
 import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
 import {withoutRetiredSettings,retiredSettingsPresent} from './retired-providers.js';
@@ -19,6 +21,8 @@ function validBookingOperation(operation) {
     typeof operation.id === 'string' && /^[a-z0-9-]{1,80}$/i.test(operation.id) &&
     (operation.count === undefined || Number.isSafeInteger(operation.count) && operation.count >= 0) &&
     (operation.immediate === undefined || typeof operation.immediate === 'boolean') &&
+    (operation.target === undefined || operation.kind==='delete' && ['account','position','booking'].includes(operation.target)) &&
+    (operation.removalKey === undefined || Boolean(operation.target) && /^[a-f0-9]{64}$/.test(operation.removalKey)) &&
     (operation.bookingId === undefined ||
       (typeof operation.bookingId === 'string' && operation.bookingId.length <= 300));
 }
@@ -160,7 +164,7 @@ export function stageCSVImport(db,expectedRevision,attempt){
  * raw=null removes the portfolio without resetting the conflict history.
  */
 export function commitPortfolioRecord(db, {
-  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation,
+  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation, removal,
 }) {
   if (expectedRevision !== null &&
       (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
@@ -170,7 +174,7 @@ export function commitPortfolioRecord(db, {
     return Promise.reject(new TypeError('Ungültige Buchungsaktion.'));
   }
   let portable,portablePrefs;
-  try { portable = raw === null ? null : portablePortfolio(raw);portablePrefs=portableSettings(settings); }
+  try { portable = removal ? undefined : raw === null ? null : portablePortfolio(raw);portablePrefs=portableSettings(settings); }
   catch (error) { return Promise.reject(error); }
   return new Promise((resolve, reject) => {
     let failure = null;
@@ -184,13 +188,20 @@ export function commitPortfolioRecord(db, {
         assertRecord(current);
         const revision = current?.revision ?? null;
         const undoEntries = bookingUndoEntries(current);
-        if (bookingOperation && revision === expectedRevision + 1 &&
-            undoEntries.at(-1)?.id === bookingOperation.id && current.raw === portable) {
+        const lastOperation=undoEntries.at(-1);
+        if (bookingOperation && revision === expectedRevision + 1 && lastOperation?.id === bookingOperation.id &&
+            (removal ? lastOperation.removalKey===bookingOperation.removalKey : current.raw === portable)) {
           nextRecord = current;
           return;
         }
         if (revision !== expectedRevision) {
           throw new Error('Portfolio wurde in einem anderen Tab geändert. Bitte Daten neu laden.');
+        }
+        if (removal) {
+          if (!current?.raw) throw Error('Gespeichertes Portfolio fehlt.');
+          const draft = preparePortfolioRemoval(safeImport(JSON.parse(current.raw)), removal);
+          portable = portablePortfolio(backup(draft,{includeHistory:true}));
+          portablePrefs = current.settings;
         }
         if (revision === Number.MAX_SAFE_INTEGER) {
           throw new Error('Speicherrevision kann nicht weiter erhöht werden.');
@@ -236,13 +247,24 @@ export function commitPortfolioRecord(db, {
         store.put(nextRecord, KEY);
       } catch (error) {
         failure = error;
-        tx.abort();
+        try { tx.abort(); }
+        catch (abortError) { if (abortError.name !== 'InvalidStateError') throw abortError; }
       }
     };
-    tx.oncomplete = () => resolve(nextRecord);
+    tx.oncomplete = () => failure ? reject(failure) : resolve(nextRecord);
     tx.onabort = () => reject(failure || tx.error || new Error('Speichertransaktion abgebrochen.'));
     tx.onerror = () => {};
   });
+}
+
+export function removePortfolioItems(db,{expectedRevision,removal,operationId=crypto.randomUUID()}) {
+  const removalKey=sourceDigest(JSON.stringify([removal?.kind,[...(removal?.ids??[])].sort()]));
+  const operation={id:operationId,kind:'delete',target:removal?.kind,count:removal?.ids?.length,removalKey};
+  return commitPortfolioRecord(db,{expectedRevision,removal,bookingOperation:operation,csvImport:null,confirmedActive:true});
+}
+
+export function removeImportedAccount(db,{expectedRevision,accountId,operationId}) {
+  return removePortfolioItems(db,{expectedRevision,removal:{kind:'account',ids:[accountId]},operationId});
 }
 
 /** Restore the last available before-image, using the same revisioned record transaction. */

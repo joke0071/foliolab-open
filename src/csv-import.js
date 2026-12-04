@@ -1,5 +1,5 @@
 import {validateNetSettlement,validateFlatexFundingProof,validateFlatexNetSettlements,hasFlatexNetState,netEvidenceExtension,validateNetAugmentationTransition} from './flatex-net-settlement.js';
-import {importSourceKey,nativeBankSourceKey,bookingOwnership,sourceUnmodified,sourceDigest,validateNativeSourceEvidence,removedImportSources} from './import-identity.js';
+import {importSourceKey,nativeBankSourceKey,bookingOwnership,sourceUnmodified,sourceDigest,validateNativeSourceEvidence,removedImportSources,importWasDeleted} from './import-identity.js';
 import {units,exact} from './decimal.js';
 import {applyJournalCostReplay,executeTransaction,ledgerQuantityAudit,openingOverlap,openingOverlapText,journalOpeningIndex,evidenceTimestamp} from './transactions.js';
 import {safeImport,backup} from './model.js';
@@ -139,6 +139,7 @@ export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositi
     return JSON.stringify(previous)===JSON.stringify(current);
    };
    const key=importSourceKey(source);
+   if(importWasDeleted(model,source))throw sourceConflict('Diese Quelle könnte eine ausdrücklich gelöschte Importbuchung erneut anlegen. Wiederimport bleibt gesperrt.');
    if(evidence&&draft.bookings.some(b=>nativeBankSourceKey(b.importSource)===nativeBankSourceKey(source)&&b.accountId!==source.accountId))
     throw sourceConflict('Diese native Bankquelle wurde bereits einem anderen Portfolio-Konto zugeordnet. Keine erneute Buchungswirkung.');
    if(removed.some(prior=>(prior.accountId===source.accountId&&((source.externalId&&prior.externalId===source.externalId)||prior.fileId===source.fileId||(!source.externalId&&(()=>{const old=JSON.parse(prior.sourcePayload);return old.positionId===row.positionId&&old.date===row.date&&old.type===row.type;})())))))
@@ -160,6 +161,7 @@ export function previewCSV(model,parsed,mapping,{defaultPositionId='',cashPositi
    // Identical rows in one file may be distinct transactions. Keep a stable
    // occurrence number, while explicit broker transaction IDs stay unique.
    const id=count===1?base:base+'#'+count;
+   if(importWasDeleted(model,source,id))throw sourceConflict('Diese Quelle könnte eine ausdrücklich gelöschte Importbuchung erneut anlegen. Wiederimport bleibt gesperrt.');
    source.occurrence=count;
    const fileMatches=draft.bookings.filter(b=>b.importSource?.sourceId===source.sourceId&&
     b.importSource.accountId===source.accountId&&b.importSource.fileId===source.fileId);

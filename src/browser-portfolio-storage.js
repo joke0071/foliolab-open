@@ -5,7 +5,7 @@ import {portableSettings} from './complete-backup.js';
  * Encrypted complete backups may optionally include user-approved credentials.
  */
 import {blankModel,defaultSettings,load,persist,backup,safeImport,migratePortfolio,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
-import {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,activeBookingUndo,undoPortfolioBooking} from './atomic-storage.js';
+import {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,activeBookingUndo,undoPortfolioBooking,removePortfolioItems} from './atomic-storage.js';
 export const MODE_KEY='foliolab-open-storage-mode';
 export const MODE_VALUE='idb-v1';
 export const REVERT_INTENT_KEY='foliolab-open-idb-revert-intent';
@@ -169,6 +169,14 @@ export class PortfolioStorage {
    confirmedActive:true,csvImport,bookingOperation
   });
   this.rememberRecord(current); // only after tx.oncomplete
+ }
+ async removeItems(removal,operationId){
+  if(!this.isIndexedDB||!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)
+   throw Error('Löschen mit Rücknahme benötigt den aktiven IndexedDB-Speicher.');
+  const record=await removePortfolioItems(this.db,{expectedRevision:this.revision,removal,operationId});
+  this.rememberRecord(record);
+  const model=restored(record);
+  return model;
  }
  async undoBooking(operationId){
   if(!this.isIndexedDB||!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)

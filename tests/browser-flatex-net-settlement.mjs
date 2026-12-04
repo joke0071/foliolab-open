@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import {contextDocuments,quote as contextQuote} from './flatex-context-fixture.mjs';
 import {parseFlatexNativeCSV} from '../src/flatex-native.js';
 const scoped=process.env.FLATEX_CONTEXT_DIALECTS==='1',artifactDir=scoped?'flatex-context':'flatex-net-settlement';
@@ -19,7 +20,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const disclose=async id=>{if(!await page.locator('#'+id).evaluate(e=>e.open))await page.locator('#'+id+'>summary').click();};
  const sourceTexts=[nativeFlatexCSV('depot',[{5:'2',9:'10'}]),nativeFlatexCSV('account',[{6:'-21,75'}])];
  const open=async()=>{
-  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await page.locator('#csvSource').selectOption(scoped?'auto':'flatex-native');
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await selectCSVFormat(page,scoped?'preview':'flatex-native');
   const texts=scoped?contextDocuments(sourceTexts.map(parseFlatexNativeCSV),{bound:false}).map(d=>[d.columns.map(c=>contextQuote(c.header)).join(';'),...d.rows.map(r=>r.fields.map(contextQuote).join(';'))].join('\n')):sourceTexts;
   if(scoped)await page.locator('#csvFile').setInputFiles(texts.map((text,i)=>({name:'synthetic-context-'+i+'.csv',mimeType:'text/csv',buffer:Buffer.from(text,'latin1')})));
   else{

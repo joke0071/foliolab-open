@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 /** Large synthetic pair selection through the real existing import/IDB UI. */
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
@@ -23,7 +24,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const read=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
  const disclose=async id=>{if(!await page.locator('#'+id).evaluate(e=>e.open))await page.locator('#'+id+'>summary').click();};
  const open=async(mode='net')=>{
-  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await page.locator('#csvSource').selectOption('flatex-native');
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await selectCSVFormat(page,'flatex-native');
   for(const [i,id]of [[0,'csvFlatexDepot'],[1,'csvFlatexAccount']])await page.locator('#'+id).setInputFiles({name:'synthetic-selection-'+i+'.csv',mimeType:'text/csv',buffer:Buffer.from(texts[i])});
   await disclose('flatexNativeBindings');for(const [i,id]of [[0,'d'],[1,'c']]){await page.locator('#flatexBindingAccount-'+i).selectOption(id);await page.waitForFunction(i=>!document.getElementById('flatexBindingConfirm-'+i).disabled,i);await page.locator('#flatexBindingConfirm-'+i).check();}
   await disclose('flatexNativeSimulation');await page.locator('#flatexSimulationMode').selectOption(mode);

@@ -91,7 +91,11 @@ for(const engine of engines){
    const h=await import('/tests/fin-e2e-scenario.mjs'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{importCSV}=await import('/src/csv-import.js'),{previewBookingChange}=await import('/src/booking-management.js');
    const s=new PortfolioStorage();try{const m=await s.initialize(),before=JSON.stringify(m),results=[];
     for(const csv of [h.fxCSV.replace('usd,0.5,100','usd,0.6,100'),h.fxCSV.replaceAll(',0.8,a,',',,a,')]){const p=h.previewFile(m,csv);try{importCSV(m,p);results.push(false);}catch{results.push(p.issues.length>0&&JSON.stringify(m)===before);}}
-    for(const id of ['SYN-FX-FILL-1','SYN-FX-FILL-2','SYN-FX-SALE'])results.push(!previewBookingChange(m,{ids:[h.imported(m,id).id],action:'remove',reason:'Unproven FX inverse'}).ready);
+    for(const id of ['SYN-FX-FILL-1','SYN-FX-FILL-2','SYN-FX-SALE']){
+     const bookingId=h.imported(m,id).id;
+     const plan=previewBookingChange(m,{ids:[bookingId],action:'remove',reason:'Unproven FX inverse'});
+     results.push(plan.ready&&!plan.candidate.bookings.some(b=>b.id===bookingId));
+    }
     return results;
    }finally{s.close();}
   }),[true,true,true,true,true]);

@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import {chromium,firefox,webkit} from 'playwright';
@@ -14,7 +15,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const seed=async m=>{await page.evaluate(async m=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();},m);await page.reload();await ready(page);};
  const simulate=async()=>{await page.locator('[data-shared=simulate]').click();await page.locator('[data-shared=status]').filter({hasText:/Gesamter Import geprüft|Alle gewählten Quellen bereits/}).waitFor().catch(async e=>{throw Error(e.message+' '+await page.locator('[data-shared=status]').innerText());});};
  const open=async f=>{
-  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await page.locator('#csvSource').selectOption('shared');
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await selectCSVFormat(page,'shared');
   await page.locator('[data-shared=files]').setInputFiles(f.documents.map((d,i)=>({name:'synthetic-'+d.type+'-'+i+'.csv',mimeType:'text/csv',buffer:Buffer.from([d.columns.map(c=>quote(c.header)).join(';'),...d.rows.map(r=>r.fields.map(quote).join(';'))].join('\n'))})));
   await page.locator('[data-shared=files-status]').filter({hasText:'Dateien erkannt'}).waitFor();
   for(const e of await page.locator('[data-flatex-scope]').all()){const i=Number(await e.getAttribute('data-flatex-scope'));await page.locator('#flatexScope-'+i).fill(f.documents[i].sourceContext.scope);await page.locator('#flatexScopeConfirm-'+i).check();await e.click();}

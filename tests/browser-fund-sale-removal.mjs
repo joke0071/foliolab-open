@@ -46,11 +46,8 @@ async function removePreview(page,id){
  await page.locator('[data-booking-row-action=edit][data-id="'+id+'"]').click();
  assert.equal(await page.locator('[name=quantity]').isDisabled(),true);
  await page.locator('#deleteBooking').click();
- await page.locator('[name=reason]').fill('BFH VIII R 22/23');
- await page.locator('#saveDialog').click();
- await page.locator('[name=confirmBookingChange]').waitFor();
- const preview=await page.locator('#dialogFields').innerText();
- for(const text of ['0 → 386','39303.64','39038.06 → 0','69.9 → 0','711.8 → 0'])assert.ok(preview.includes(text),preview);
+ assert.ok(await page.locator('#saveDialog').isEnabled());
+ assert.match(await page.locator('#dialogFields').innerText(),/Wiederimport gesperrt/);
 }
 async function checkReimport(page){
  const previous=await read(page);
@@ -132,21 +129,17 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   const laterUse=await read(protectedPage);
   await manageList(protectedPage,'bookings');
   await protectedPage.locator('[data-booking-row-action=edit][data-id="'+protectedCase.sale.id+'"]').click();
-  assert.equal(await protectedPage.locator('#deleteBooking').isDisabled(),true);
-  assert.match(await protectedPage.locator('#dialogFields').textContent(),/spätere beziehungsweise ungeklärte Verrechnungsvorgänge/);
-  await protectedPage.locator('#cancelDialog').click();
-  await closed(protectedPage);
-  await protectedPage.locator('[data-booking-select="'+protectedCase.sale.id+'"]').check();
-  assert.equal(await tool(protectedPage,'remove').isDisabled(),true);
-  // The write entry point also rechecks the dependent clearing-account withdrawal.
-  await tool(protectedPage,'remove').dispatchEvent('click');
-  await protectedPage.locator('[name=reason]').fill('BFH Gegenprobe');
-  await protectedPage.locator('#saveDialog').click();
-  await protectedPage.waitForFunction(()=>document.getElementById('dialogTitle')?.textContent==='Buchungsänderung prüfen');
-  assert.equal(await protectedPage.locator('#saveDialog').isVisible(),false);
-  await protectedPage.locator('#editorForm').evaluate(e=>e.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
-  await protectedPage.locator('#dialogError:not(.hidden)').waitFor();
+  assert.equal(await protectedPage.locator('#deleteBooking').isEnabled(),true);
+  await protectedPage.locator('#deleteBooking').click();
+  assert.ok(await protectedPage.locator('#saveDialog').isEnabled());
   assert.deepEqual(await read(protectedPage),laterUse);
+  await protectedPage.locator('#saveDialog').click();await closed(protectedPage);
+  const dependent=JSON.parse((await read(protectedPage)).raw);
+  assert.equal(dependent.positions.find(p=>p.id==='cash').quantityExact,'-500');
+  assert.equal(dependent.bookings.find(b=>b.id==='synthetic-dependent-withdrawal').quantityExact,'500');
+  await protectedPage.locator('#undoBookingAction').click();
+  await protectedPage.locator('#toast').filter({hasText:/rückgängig gemacht/}).waitFor();
+  assert.equal((await read(protectedPage)).raw,laterUse.raw);
   await protectedContext.close();
 
   const ctx=await context(),{page,before,booked,model,sale,journal}=await book(ctx,false);
@@ -156,7 +149,6 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   assert.deepEqual(await read(page),booked,'cancel preserves bytes and revision');
 
   await removePreview(page,sale.id);
-  await page.locator('[name=confirmBookingChange]').check();
   const peer=await open(ctx);
   await nav(peer,'bookings');
   await manageList(peer,'bookings');
@@ -179,7 +171,6 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   await ready(page);
   await nav(page,'bookings');
   await removePreview(page,sale.id);
-  await page.locator('[name=confirmBookingChange]').check();
   await page.locator('#saveDialog').click();
   await closed(page);
   const committed=await read(page),after=JSON.parse(committed.raw),winnerModel=JSON.parse(winner.raw);
@@ -190,11 +181,8 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   assert.deepEqual(after.bookings,winnerModel.bookings.filter(b=>b.id!==sale.id));
   assert.deepEqual(after.externalCashFlows,JSON.parse(before.raw).externalCashFlows);
   assert.deepEqual(after.openingPositions,winnerModel.openingPositions);
-  const audit=after.journalEntries.at(-1);
-  assert.deepEqual(after.journalEntries.slice(0,-1),winnerModel.journalEntries.filter(j=>j.id!==journal.id));
-  assert.deepEqual(audit.managementAudit.originals,[{booking:sale,journal,flows:[]}]);
-  assert.deepEqual(audit.managementAudit.afterBookings,[null]);
-  assert.deepEqual(audit.postings.map(p=>[p.role,p.quantityDeltaExact,p.amountBookEURExact]),[['documentation',null,'0']]);
+  assert.deepEqual(after.journalEntries,winnerModel.journalEntries.filter(j=>j.id!==journal.id));
+  assert.ok(after.csvSourceState.deleted.length);
   await checkReimport(page);
   await nav(page,'more');
   const download=page.waitForEvent('download');

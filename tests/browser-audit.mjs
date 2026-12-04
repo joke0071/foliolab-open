@@ -61,19 +61,20 @@ try{
   const m=load();
   executeTransaction(m,{type:'buy',positionId:'test-0',date:new Date().toISOString().slice(0,10),quantity:1,unitPrice:50});
   persist(m);
+  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),store=new PortfolioStorage();
+  await store.initialize();await store.migrate(m);store.close();
  });
  await page.reload();
  await page.locator('#sidebarNav [data-page="positions"]').click();
  await manageList(page,'positions');await page.locator('[data-action="edit-position"][data-id="test-0"]').click();
  await page.locator('#deletePosition').click();
- assert.ok(await page.locator('#saveDialog').isDisabled());await page.locator('#positionPreviewBlocked>details>summary').click();assert.match(await page.locator('#positionPreviewBlocked').innerText(),/Buchungen|Journal/);
+ assert.ok(await page.locator('#saveDialog').isEnabled());assert.match(await page.locator('#dialogFields').innerText(),/zugehörige Buchung/);
  await page.locator('#closeDialog').click();
  await manageList(page,'positions');await page.locator('[data-action="edit-position"][data-id="test-1"]').click();
- await page.locator('#deletePosition').click();await page.locator('[name=confirmRemoval]').check();await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});
- await page.evaluate(async()=>{
-  const {safeImport}=await import('/src/model.js');
-  safeImport(JSON.parse(localStorage.getItem('foliolab-open-v1')));
- });
- assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).positions.length),99);
+ await page.locator('#deletePosition').click();await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});
+ assert.equal(await page.evaluate(async()=>{
+  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),store=new PortfolioStorage();
+  try{return (await store.initialize()).positions.length;}finally{store.close();}
+ }),99);
  console.log('AUDIT-BROWSER 100 holdings, six viewports, four pages, HD privacy, XSS and ledger deletion guards PASS');
 }finally{await browser.close();}
