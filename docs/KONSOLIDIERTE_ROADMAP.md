@@ -142,9 +142,13 @@ Der Cloudflare-Check meldet für `89cac46c` das Deployment `35e307e0` um 18:26:5
 | **C · Konflikte und 1-Klick-Undo** | Zwei mögliche Konten, zwei gleich plausible Transfers und einen geänderten Altbeleg neben unabhängigen eindeutigen Buchungen prüfen. Nur die strittigen Gruppen bleiben offen. Belegte Menge mit UNKNOWN bleibt buchbar und sichtbar. Nach Erstimport und nach ergänzendem Monatsimport jeweils mit einem Klick den vollständigen fachlichen Vorzustand vergleichen, einschließlich neu angelegter Konten und nachträglich ergänzter Gebühren, Belege und Transfergruppen. Zweittab-Konflikt und Speicherabbruch dürfen keine Teilbuchungen hinterlassen. |
 | **D · Löschung, Entkopplung und Rücknahme** | Isoliertes Importkonto nach einer unabhängigen Buchung löschen. Danach Konto, Position und eine einzelne Transferseite mit anschließender Veräußerung am Ziel prüfen. Gegenbuchung, Zielbestand und Erlös bleiben exakt. Die bisher übertragene Basis wird UNKNOWN. Anschließend eine Kaufbuchung mit abhängigem Verkauf löschen und den ungedeckten Bestand sowie FIFO-Replay prüfen. Node prüft zusätzlich Split, Migration, unveränderte FIFO-Reihenfolge übernommener Lots und Ablehnung einer veralteten Revision. Der erneute CSV-Drop legt bewusst gelöschte Belege nicht wieder an. Jeweils den gesamten fachlichen Vorzustand mit einem Klick zurückholen. |
 
-#### Lokaler Abnahmenachweis · SW462
+#### Freigabebelege · SW462
 
 1.704 Node-Tests bestanden. Darin enthalten sind die bestehenden 120 Importreihenfolgen, die 720 Reihenfolgen der sechs Originalprofile sowie die exakten Journal-, FIFO-, CAS- und Rücknahmetests. Die Browserabnahme hat die folgenden Fälle in Chromium, Firefox und WebKit mit synthetischen Originalexporten geprüft. [Node-Nachweis](../tests/p0-native-journal.test.mjs) · [Browser-Nachweis](../tests/browser-p0-multi-csv.mjs)
+
+`npm run check` war erfolgreich. Der ältere Marketstack-Browsertest beendet seinen Watchdog nach Abschluss beider Browser. Damit bleibt der anschließend im gleichen Prozess laufende ETF-Regressionsblock vom abgeschlossenen Test unbeeinflusst. [Regressionstest](../tests/browser-marketstack.mjs)
+
+Die Integration, ihre Pflichtprüfungen und der Main-Release für SW462 sind über [PR #519](https://github.com/joke0071/foliolab-open/pull/519), [PR-Prüfungen](https://github.com/joke0071/foliolab-open/pull/519/checks) und den [Release-Workflow auf `main`](https://github.com/joke0071/foliolab-open/actions/workflows/import.yml?query=branch%3Amain) nachvollziehbar.
 
 | Prüfung | Beobachtung |
 |---|---|
