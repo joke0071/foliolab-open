@@ -187,7 +187,7 @@ Lokal bestanden die Browserabnahme in Chromium, Firefox und WebKit, 1.705 Node-T
 
 ## 6. Inaktive / zurückgestellte Vorhaben
 
-FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 14 früheren Karten sind ganz oder im ausgewiesenen Restumfang zurückgestellt.
+FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 13 früheren Karten sind ganz oder im ausgewiesenen Restumfang zurückgestellt.
 
 | Karte | Vorhaben | Grund für die Rückstellung |
 |---:|---|---|
@@ -197,7 +197,6 @@ FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 
 | 17 | Weitere Broker und Exportdialekte | Zusätzliche Anbieter vergrößern Integrations- und Pflegeaufwand. |
 | 18 | Selektives Undo älterer Stapel | Der Einzelplatz-Alltag benötigt die unmittelbare Rücknahme des letzten Imports. Ein Patch-Verfahren über spätere Buchungen hinweg entfällt. |
 | 19 | Verknüpfte Objekte allgemein verwalten | Die sichere Kontolöschung gehört zu P0. Die allgemeine Verwaltung beliebiger verknüpfter Objekte ist zurückgestellt. |
-| 23 | Gespeicherte Filter | Zusätzliche Bedienoption außerhalb des Importablaufs. |
 | 24 | Diagnoseexport | Ein separater Supportexport ist für die fünf Quellen entbehrlich. |
 | 25 | Staking und Auszahlungen auf Sonderketten | Die CSV-Profile decken belegte Rewards ab. Historische P-Chain-/Sonic-Rekonstruktion erweitert den Datenbedarf. |
 | 27 | Lesende Börsen-API | Zusätzliche Zugangs- und Schlüsselverwaltung entfällt beim lokalen Dateiimport. |
@@ -207,6 +206,14 @@ FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 
 | 31 | Verschlüsselter Mehrgeräte-Sync | Der Fokus liegt auf einem lokalen Portfolio mit portablem Backup. |
 
 Auch die allgemeine Scanner-Fortsetzung aus Karte 26 und die BCI25-Komponentenrekonstruktion aus Karte 13 sind zurückgestellt. Die gelieferten Teilfunktionen und ihre Beleggrenzen stehen im [bisherigen Kartenregister](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L107).
+
+### Karte 23 · Gespeicherte Filter · AP48/Q04.F
+
+**SW465 · Buchungen.** Für die regelmäßige Prüfung von Ausschüttungen je Konto lässt sich im bestehenden Filterbereich eine Kombination aus Konto der Buchungsposition und Vorgang als lokale Vorlage speichern und ersetzen. Anwenden zeigt aktive Buchungen für diese Kombination über alle Monate. Die Auswahl lässt sich zurücksetzen und die Vorlage entfernen. Gespeichert werden die Konto-ID und der Vorgang. Journal, Datenrevision und Archiv bleiben beim Filtern unverändert.
+
+Die Vorlage wird mit der bestehenden Zusatzoption für Einstellungen in verschlüsselte lokale und Drive-Backups aufgenommen. Bei bestätigter Einstellungswiederherstellung wird sie übernommen. Ältere Backups mit bestätigter Einstellungskonfiguration beginnen ohne Vorlage. Daten-Backups und abgelehnte Einstellungsübernahmen behalten die lokale Vorlage. Fehlt das Konto oder der Vorgang, bleibt „Anwenden“ gesperrt und das betroffene Kriterium wird angezeigt.
+
+[Browser-Nachweis](../tests/browser-saved-booking-filter.mjs): Die synthetische Dividendenauswahl liefert vor dem Speichern, nach Reload, bei Offline-Wiederöffnung und nach bestätigtem Restore dieselben zwei Buchungs-IDs und 25 EUR Netto-Erträge. Der Test deckt außerdem Tastaturbedienung, Ansichten von 320 bis 430 CSS-px, Nulltreffer, Archivfilter, fehlende Kriterien und den unveränderten IndexedDB-Datensatz ab.
 
 ### Karte 20 · Separate 50k-/100k-Laststudie · AP45/I10 · E06.T
 
