@@ -125,9 +125,11 @@ export async function checkDurableBookingUndo(origin,executablePath){
      assert.equal(after.bookings.length,model.bookings.length);
      const session=await context.newCDPSession(page);
      const closed=context.waitForEvent('close',{timeout:15000});
-     await Promise.all([closed,session.send('Browser.crash').catch(error=>{
+     const crash=session.send('Browser.crash').catch(error=>{
       if(!/closed|crash/i.test(error.message))throw error;
-     })]);
+     });
+     // A crashed process cannot acknowledge its CDP request.
+     await Promise.race([closed,crash.then(()=>closed)]);
     }else await context.close();
     context=await start();
     await context.setOffline(true);
