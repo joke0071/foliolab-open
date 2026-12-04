@@ -13,20 +13,18 @@ const allRows=['dividend-b','dividend-a-march','archived-a','interest-a','divide
 for(const engine of (process.env.SAVED_FILTER_ENGINES||'chromium').split(',')){
  const browser=await engines[engine].launch();
  const context=await browser.newContext({viewport:{width:390,height:844},acceptDownloads:true});
- let page=await context.newPage();
+ const page=await context.newPage();
  const errors=[],dialogMessages=[];
  let acceptSettings=true;
- const observe=target=>{
-  target.on('pageerror',error=>errors.push(error.message));
-  target.on('dialog',async dialog=>{
-   dialogMessages.push(dialog.message());
-   if(!acceptSettings&&dialog.message().includes('Sollen diese Einstellungen'))await dialog.dismiss();
-   else await dialog.accept(dialog.type()==='prompt'?password:undefined);
-  });
- };
- observe(page);
- await context.route('**/*',route=>route.request().url().startsWith(base)||route.request().url().startsWith('blob:')
+ page.on('pageerror',error=>errors.push(error.message));
+ page.on('dialog',async dialog=>{
+  dialogMessages.push(dialog.message());
+  if(!acceptSettings&&dialog.message().includes('Sollen diese Einstellungen'))await dialog.dismiss();
+  else await dialog.accept(dialog.type()==='prompt'?password:undefined);
+ });
+ const routeNetwork=()=>context.route('**/*',route=>route.request().url().startsWith(base)||route.request().url().startsWith('blob:')
   ?route.continue():route.abort());
+ await routeNetwork();
  const find=selector=>page.locator(selector);
  const ready=()=>page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const openBookings=()=>find('#mobileNav [data-page="bookings"]').click();
@@ -42,6 +40,11 @@ for(const engine of (process.env.SAVED_FILTER_ENGINES||'chromium').split(',')){
   }
  };
  const rows=()=>find('#bookingList [data-booking-id]').evaluateAll(elements=>elements.map(el=>el.dataset.bookingId));
+ const expectSelection=async()=>{
+  assert.deepEqual(await rows(),expected);
+  assert.equal(await find('.booking-scope').innerText(),'2 Buchungen · Alle');
+  assert.match(await find('[data-booking-net=income]').innerText(),/25,00/);
+ };
  const record=()=>page.evaluate(async()=>{
   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
   const db=await openPortfolioDB();
@@ -122,9 +125,7 @@ for(const engine of (process.env.SAVED_FILTER_ENGINES||'chromium').split(',')){
   assert.ok(await find('#saveBookingFilter').isDisabled(),'both criteria required');
   await find('#bookingFilterAccount').selectOption('account-a');
   await find('#bookingFilterType').selectOption('dividend');
-  assert.deepEqual(await rows(),expected);
-  assert.equal(await find('.booking-scope').innerText(),'2 Buchungen · Alle');
-  assert.match(await find('[data-booking-net=income]').innerText(),/25,00/);
+  await expectSelection();
   await disclosure().focus();
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'saveBookingFilter');
@@ -146,7 +147,7 @@ for(const engine of (process.env.SAVED_FILTER_ENGINES||'chromium').split(',')){
   await find('#bookingArchiveFilter').selectOption('all');
   await find('#summaryMonth').selectOption('2025-03');
   await keyboard('#applySavedBookingFilter');
-  assert.deepEqual(await rows(),expected);
+  await expectSelection();
   await keyboard('#clearBookingFilter');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'bookingFilterAccount');
   assert.deepEqual(await rows(),unfiltered);
@@ -154,25 +155,31 @@ for(const engine of (process.env.SAVED_FILTER_ENGINES||'chromium').split(',')){
   assert.deepEqual(await rows(),allRows);
   assert.deepEqual(await record(),before,'save, apply and reset leave the complete IDB record unchanged');
 
+  await keyboard('#applySavedBookingFilter');
+  await find('#bookingArchiveFilter').selectOption('all');
+  assert.deepEqual(await rows(),['dividend-a-march','archived-a','dividend-a-january']);
   await page.reload();
   await openBookings();
   assert.deepEqual(await rows(),unfiltered,'reload must not auto-apply');
+  assert.equal(await find('#bookingFilterAccount').inputValue(),'');
+  assert.equal(await find('#bookingFilterType').inputValue(),'');
+  assert.equal(await find('#bookingArchiveFilter').inputValue(),'active');
   await expand();
   await keyboard('#applySavedBookingFilter');
-  assert.deepEqual(await rows(),expected);
-  await page.close();
+  await expectSelection();
+  await context.unrouteAll({behavior:'wait'});
   await context.setOffline(true);
-  page=await context.newPage();
-  observe(page);
-  await page.goto(base+'?page=bookings');
+  await page.reload();
   await ready();
+  await openBookings();
   assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.state),'activated');
   assert.deepEqual(await rows(),unfiltered);
   await expand();
   await keyboard('#applySavedBookingFilter');
-  assert.deepEqual(await rows(),expected);
+  await expectSelection();
   assert.deepEqual(await record(),before,'reload and new offline page keep the same record');
   await context.setOffline(false);
+  await routeNetwork();
 
   await openData();
   const plain=await download('#exportBackup');
@@ -202,7 +209,7 @@ for(const engine of (process.env.SAVED_FILTER_ENGINES||'chromium').split(',')){
   acceptSettings=true;
   await restore(full);
   await keyboard('#applySavedBookingFilter');
-  assert.deepEqual(await rows(),expected);
+  await expectSelection();
   const restored=await record();
   for(const key of ['bookings','journalEntries','bookingPresentation'])
    assert.deepEqual(JSON.parse(restored.raw)[key],JSON.parse(before.raw)[key],key);
@@ -226,6 +233,6 @@ for(const engine of (process.env.SAVED_FILTER_ENGINES||'chromium').split(',')){
   assert.match(await find('#savedBookingFilterSummary').innerText(),/Wähle ein Konto und einen Vorgang/);
   assert.ok(dialogMessages.some(message=>message.includes('Sollen diese Einstellungen')));
   assert.deepEqual(errors,[]);
-  console.log(engine+' '+browser.version()+': saved booking filter · 2 exact rows / 25 EUR · reload / offline new page / opt-in restore · missing account / type · archive / IDB / keyboard / mobile PASS');
+  console.log(engine+' '+browser.version()+': saved booking filter · 2 exact rows / 25 EUR · reload / offline reopening / opt-in restore · missing account / type · archive / IDB / keyboard / mobile PASS');
  }finally{await browser.close();}
 }
