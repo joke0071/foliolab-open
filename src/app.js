@@ -2390,7 +2390,139 @@ function openSharedCSVImport(files){
  sharedEditor.cancelCSVAnalysis=controller.cancel;
  if(files)void controller.load(files);
 }
-function openCSVImport({openPicker=false,files:initialFiles}={}){
+function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
+ assertBookingWritable();
+ let standardDocuments=null,bookingCSV=null,generation=0;
+ const retained=new Set(),accountChoices=Object.create(null),transferChoices=Object.create(null);
+ const description=exchange?'FolioLab-Buchungs-CSV mit Buchungen und Referenzen auswählen.':
+  'Originaldateien von flatex, Bittr, Kraken (Hauptbuch), Bitpanda oder Ledger Live auswählen.';
+ showDialog(exchange?'FolioLab-Buchungen übernehmen':'CSV importieren','BUCHUNGEN',
+  '<div id="csvFileDropZone"><label class="field"><span>'+description+'</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label></div>'+
+  '<p id="csvAnalysisStatus" role="status"></p><button id="csvCancelAnalysis" type="button" class="btn outline" hidden>Analyse abbrechen</button>'+
+  '<p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite"></p><div id="csvReview"></div>',async()=>{
+    const approved=bookingCSV;
+    if(!approved)throw Error('Keine eindeutigen Vorgänge zur Übernahme.');
+    try{
+     await portfolioStore.assertCurrent();
+     if(editor!==importEditor||bookingCSV!==approved)return false;
+     if(approved.revision!==portfolioStore.revision||approved.baseline!==JSON.stringify(model)){
+      showNativePreview('Datenstand aktualisiert. Bitte die Vorschau erneut prüfen.');
+      return false;
+     }
+     assertBookingWritable();
+     $('dialogFields').inert=true;
+     let operation;
+     try{operation=await saveBookingOperation(approved.draft,'import',approved.count,'Import übernommen');}
+     finally{$('dialogFields').inert=false;}
+     closeDialog({force:true});
+     // Keep the live region outside the modal available when its text changes.
+     if(page==='bookings'){
+      const status=$('bookingImportResult');
+      status.classList.add('visually-hidden');
+      status.textContent='Import übernommen. Du kannst den Import rückgängig machen.';
+     }
+     else showOperationUndo(operation);
+     return false;
+    }catch(error){
+     if(!/anderen Tab/.test(String(error.message)))throw error;
+     model=await portfolioStore.reload();
+     otherTabChangedPortfolio=false;
+     lastStorageError='';
+     render();
+     showNativePreview('Datenstand in einem anderen Tab geändert. Aktualisierte Vorschau bitte erneut prüfen.');
+     return false;
+    }
+   
+ });
+ const importEditor=editor;
+ importEditor.nativeCSVPreview=true;
+ const analysis=createCSVAnalysis((done,total)=>{
+  $('csvCancelAnalysis').hidden=false;
+  $('csvAnalysisStatus').textContent='Dateien werden lokal geprüft · '+done+' von '+total;
+ });
+ function reset(){
+  generation++;analysis.cancel();standardDocuments=null;bookingCSV=null;
+  importEditor.submitBlocked=true;
+  $('saveDialog').hidden=true;$('saveDialog').disabled=true;
+  $('csvCancelAnalysis').hidden=true;$('csvReview').replaceChildren();$('csvReviewStatus').textContent='';
+  retained.clear();
+  for(const choices of [accountChoices,transferChoices])for(const key of Object.keys(choices))delete choices[key];
+ }
+ importEditor.cancelCSVAnalysis=()=>{generation++;analysis.cancel();};
+ reset();
+ $('csvCancelAnalysis').onclick=()=>{reset();$('csvFile').value='';$('csvFile').focus();$('csvAnalysisStatus').textContent='CSV-Analyse abgebrochen.';};
+ function showNativePreview(message=''){
+  if(exchange){
+   const result=previewBookingCSV(model,standardDocuments[0].document);
+   bookingCSV=result.draft?{...result,count:result.bookings,revision:portfolioStore.revision,baseline:JSON.stringify(model)}:null;
+   const label=bookingCSV?result.bookings+' Buchungen mit Referenzen zur Übernahme bereit.':'Alles bereits importiert · 0 Änderungen';
+   $('csvReview').textContent=label;$('csvAnalysisStatus').textContent='';$('csvReviewStatus').textContent=[message,label].filter(Boolean).join(' ');
+   importEditor.submitBlocked=!bookingCSV;$('saveDialog').hidden=!bookingCSV;$('saveDialog').disabled=!bookingCSV;
+   $('saveDialog').textContent='Import übernehmen';return;
+  }
+  const plan=planBookingFileSelection(model,standardDocuments,{accounts:accountChoices,transfers:transferChoices});
+  const result=nativeImportPreview(model,plan,standardDocuments,{retained,transfers:transferChoices});
+  const changed=plan.draft!==model;
+  if(!changed&&!result.open&&!plan.findings.length&&plan.reports.some(report=>report.duplicates>0)){
+   const status=$('bookingImportResult');
+   status.textContent='Alles bereits importiert · 0 Änderungen';
+   closeDialog({force:true});
+   if(page!=='bookings')notify(status.textContent);
+   return;
+  }
+  $('csvAnalysisStatus').textContent='';
+  $('csvAnalysisResults').replaceChildren();
+  $('csvReview').innerHTML=result.markup;
+  $('csvReviewStatus').textContent=[message,result.summary].filter(Boolean).join(' ');
+  bookingCSV=changed?{...plan,revision:portfolioStore.revision}:null;
+  importEditor.submitBlocked=!changed;
+  $('saveDialog').hidden=!changed;
+  $('saveDialog').disabled=!changed;
+  $('saveDialog').textContent=result.open?'Eindeutige Vorgänge übernehmen · '+result.open+' offenlassen':'Import übernehmen';
+  $('csvReviewHeading').focus();
+ }
+ function reviseNativePreview(event){
+  const {importAccount,importTransfer,importRetain}=event.target.dataset;
+  if(!standardDocuments||saving||editorSubmitting||![importAccount,importTransfer,importRetain].some(Boolean))return;
+  if(importAccount)accountChoices[importAccount]=event.target.value;
+  if(importTransfer)transferChoices[importTransfer]=event.target.value;
+  if(importRetain){
+   if(retained.has(importRetain))retained.delete(importRetain);else retained.add(importRetain);
+  }
+  try{showNativePreview();}
+  catch(error){
+   if(importAccount)delete accountChoices[importAccount];
+   if(importTransfer)delete transferChoices[importTransfer];
+   showNativePreview('Zuordnung konnte nicht geprüft werden. '+error.message);
+  }
+ }
+ $('csvReview').addEventListener('change',reviseNativePreview);
+ $('csvReview').addEventListener('click',event=>{if(event.target.dataset.importRetain)reviseNativePreview(event);});
+
+ async function read(files){
+  reset();
+  const version=generation;
+  try{
+   if(!files.length)return;
+   if(files.length>6)throw Error('Wähle höchstens sechs CSV-Dateien zugleich.');
+   const documents=await analysis.read(Array.from(files,file=>({file})));
+   if(version!==generation||editor!==importEditor||!documents)return;
+   if(exchange){
+    if(documents.length!==1||documents[0].failed||documents[0].kind!=='foliolab')throw Error('Bitte eine exportierte FolioLab-Buchungs-CSV auswählen.');
+   }
+   standardDocuments=documents;
+   showNativePreview();
+  }catch(error){
+   if(version!==generation||editor!==importEditor)return;
+   $('csvReview').textContent=error.message;$('csvReviewStatus').textContent=error.message;
+   $('csvAnalysisStatus').textContent='';
+  }finally{if(version===generation&&editor===importEditor)$('csvCancelAnalysis').hidden=true;}
+ }
+ $('csvFile').onchange=event=>void read(event.target.files);
+ onCSVFileDrop($('csvFileDropZone'),files=>void read(files));
+ if(initialFiles)void read(initialFiles);else if(openPicker)$('csvFile').click();
+}
+function openDetailedCSVImport({openPicker=false,files:initialFiles}={}){
  assertBookingWritable();
  const positions=model.positions.filter(p=>!p.wallet?.enabled);
  let standardDocuments=null;
@@ -3673,6 +3805,8 @@ function downloadBookingCSV(){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
  }catch(error){notify(error.message,true);}
 }
+$('readBookingCSV').onclick=()=>openCSVImport({exchange:true,openPicker:true});
+$('detailedCSVReview').onclick=()=>openDetailedCSVImport();
 $('exportBookingCSV').addEventListener('click',downloadBookingCSV);
 
 async function downloadBackup(){

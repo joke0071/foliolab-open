@@ -989,9 +989,12 @@ export function planBookingFileSelection(model,documents,review){
  const ordered=[...packages.values()].sort((a,b)=>Number(b.kind==='foliolab')-Number(a.kind==='foliolab')||a.kind.localeCompare(b.kind));
  for(const {kind,files} of ordered){
   const reason=file=>{
+   if(review&&['kraken-trades','kraken-fx'].includes(file.kind))return 'Bitte für Kraken den Hauptbuch-Export auswählen.';
+   if(review&&file.kind==='foliolab')return 'FolioLab-Buchungs-CSV unter Mehr → Daten → Daten übernehmen öffnen.';
+   if(review&&['generic','unknown'].includes(file.kind))return 'Dateiformat nicht unterstützt. Bitte den Originalexport des Anbieters auswählen.';
    if(file.failed)return file.findings[0]?.message??'Datei ist beschädigt.';
    if(review&&!['bittr','ledger','kraken','bitpanda','flatex'].includes(file.kind))
-    return 'Dieses CSV-Format gehört nicht zu den sechs Originalprofilen. Weitere Formate und gespeicherte Vorlagen stehen zur Verfügung.';
+    return 'Dieses CSV-Format gehört nicht zu den sechs Originalprofilen. Bitte den Originalexport des Anbieters auswählen.';
    const finding=file.findings?.find(f=>/Betragswährung/.test(f.message));
    if(finding&&file.kind!=='kraken')return finding.message;
    const currency=file.kind==='generic'&&genericCurrencyHeader(file.document);
