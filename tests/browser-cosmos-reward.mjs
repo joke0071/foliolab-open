@@ -92,9 +92,8 @@ for(const engine of (process.env.HISTORY_ENGINES||process.env.UI_QUALITY_ENGINES
   await nav(page,'bookings');
   await page.locator('#openCSVImport').click();
   await page.locator('#csvFile').setInputFiles(csv);
-  await page.locator('#csvReview').getByText(/Automatisch gescannte Wallet-Bestände sind nicht manuell buchbar/).first().waitFor();
+  await page.locator('#csvReview').getByText(/Dateiformat nicht unterstützt/).first().waitFor();
   assert.equal(await page.locator('#saveDialog').isDisabled(),true);
-  page.once('dialog',dialog=>dialog.accept());
   await page.locator('#cancelDialog').click();
   await page.locator('#editDialog').waitFor({state:'hidden'});
   assert.deepEqual(await record(page),rescanned);

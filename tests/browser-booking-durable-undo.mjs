@@ -83,17 +83,12 @@ export async function checkDurableBookingUndo(origin,executablePath){
     };
    });
    if(action==='import'){
-    const files=[
-     {name:'foliolab-buchungen.csv',mimeType:'text/csv',buffer:Buffer.from(writeBookingCSV(model))},
-     {name:'kaputt.csv',mimeType:'text/csv',buffer:Buffer.from('date;type;amount;currency\n"unmatched')},
-    ];
-    if(mode==='crash')files.push({name:'reserve.csv',mimeType:'text/csv',buffer:Buffer.from(
-     'date;type;position;quantity;price;fxRate;id\n2023-01-03;deposit;Reserve;5;1;1;reserve')});
-    const chooser=page.waitForEvent('filechooser');
-    await page.locator('#openCSVImport').click();
-    await(await chooser).setFiles(files);
-    await page.getByRole('button',{name:'Alle '+(mode==='crash'?5:4)+' Buchungen importieren',exact:true}).waitFor();
-    assert.match(await page.locator('#csvReview').innerText(),/kaputt\.csv[\s\S]*Ausgelassen/);
+    await page.locator('#mobileNav [data-page=more]').click();
+    await page.locator('#sectionNav [data-section=moreData]').click();
+    await page.locator('#dataImportTools > summary').click();
+    await page.locator('#readBookingCSV').click();
+    await page.locator('#csvFile').setInputFiles({name:'foliolab-buchungen.csv',mimeType:'text/csv',buffer:Buffer.from(writeBookingCSV(model))});
+    await page.locator('#csvReview').getByText(/Buchungen mit Referenzen zur Übernahme bereit/).waitFor();
     assert.deepEqual(await read(page),before);
     await page.locator('#saveDialog').click();
    }else if(action==='edit'){
@@ -107,6 +102,7 @@ export async function checkDurableBookingUndo(origin,executablePath){
     assert.ok(await page.locator('#bookingUndo').isHidden());
    }else{
     await page.locator('#editDialog').waitFor({state:'hidden'});
+    if(action==='import')await page.locator('#mobileNav [data-page=bookings]').click();
     await page.locator('#undoBookingAction').waitFor();
    }
    const changed=await read(page),after=JSON.parse(changed.raw);
@@ -126,12 +122,14 @@ export async function checkDurableBookingUndo(origin,executablePath){
    }
    if(mode!=='reload'){
     if(mode==='crash'){
-     assert.equal(after.positions.find(p=>p.name==='Reserve').quantityExact,'5');
+     assert.equal(after.bookings.length,model.bookings.length);
      const session=await context.newCDPSession(page);
      const closed=context.waitForEvent('close',{timeout:15000});
-     await Promise.all([closed,session.send('Browser.crash').catch(error=>{
+     const crash=session.send('Browser.crash').catch(error=>{
       if(!/closed|crash/i.test(error.message))throw error;
-     })]);
+     });
+     // A crashed process cannot acknowledge its CDP request.
+     await Promise.race([closed,crash.then(()=>closed)]);
     }else await context.close();
     context=await start();
     await context.setOffline(true);

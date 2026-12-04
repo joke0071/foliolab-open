@@ -1,4 +1,4 @@
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {openCSVFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -21,7 +21,7 @@ for(const engine of (process.env.FLH03_ENGINES||'chromium').split(',')){
   const read=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
   const before=await read();
   const file=text=>({name:'synthetic-ledger.csv',mimeType:'text/csv',buffer:Buffer.from(text)});
-  const open=async()=>{await page.locator('#mobileNav [data-page="bookings"]').click();await page.locator('#openCSVImport').click();await selectCSVFormat(page,'preview');};
+  const open=async()=>{await page.locator('#mobileNav [data-page="bookings"]').click();await openCSVFromBookings(page);await selectCSVFormat(page,'preview');};
   const close=async key=>{page.once('dialog',d=>d.accept());if(key==='Escape')await page.keyboard.press('Escape');else await page.locator('#cancelDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});};
   const ready=()=>page.waitForFunction(()=>document.getElementById('csvReviewStatus')?.textContent.includes('nur Vorschau'));
   await open();await page.locator('#csvFile').setInputFiles(file(ledgerCSV([{}, {'Status':'Failed','Operation Type':'OUT'}, {'Operation Type':'SWAP'}])));await ready();
@@ -51,7 +51,7 @@ for(const engine of (process.env.FLH03_ENGINES||'chromium').split(',')){
   await open();await page.locator('#csvFile').setInputFiles(file(ledgerCSV(Array.from({length:75},()=>({'Account Name':'<img src=x onerror=alert(1)>','Operation Hash':'<svg onload=alert(2)>'})))));await ready();
   assert.equal(await page.locator('#csvReview details').count(),50);await page.locator('#ledgerShowMore').click();assert.equal(await page.locator('#csvReview details').count(),75);assert.equal(await page.locator('#ledgerShowMore').count(),0);
   assert.equal(await page.locator('#csvMapping img,#csvReview svg').count(),0,'hostile source labels stay text');assert.deepEqual(await read(),before);
-  await selectCSVFormat(page,'generic');await page.waitForFunction(()=>document.getElementById('csvReview')?.textContent.includes('native Ledger-Vorschau'));assert.ok(await page.locator('#saveDialog').isDisabled());assert.equal(await page.locator('#csvMap-date').count(),0);
+  await selectCSVFormat(page,'flatex');await page.waitForFunction(()=>document.getElementById('csvReview')?.textContent.includes('native Ledger-Vorschau'));assert.ok(await page.locator('#saveDialog').isDisabled());assert.equal(await page.locator('#csvMap-date').count(),0);
   await selectCSVFormat(page,'preview');await ready();
   await page.locator('#csvFile').setInputFiles([file(ledgerCSV()),{name:'generic.csv',mimeType:'text/csv',buffer:Buffer.from('date,type,position,quantity,price\n2025-01-01,buy,A,1,1')}]);
   await page.locator('#csvAnalysisStatus').filter({hasText:'2 von 2 Dateien erkannt'}).waitFor();assert.equal(await page.locator('#csvAnalysisResults [data-csv-profile=ledger][data-csv-rows="1"]').count(),1);assert.equal(await page.locator('#csvAnalysisResults [data-csv-profile=generic][data-csv-rows="1"]').count(),1);assert.ok(await page.locator('#saveDialog').isDisabled());assert.deepEqual(await read(),before);
