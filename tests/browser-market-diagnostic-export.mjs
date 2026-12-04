@@ -132,6 +132,7 @@ for(const engine of (process.env.MARKET_REPORT_ENGINES||'chromium').split(',')){
   assert.equal(requests.length,afterCheck,'online export generates zero HTTP requests');
   assert.deepEqual(await snapshot(),before,'portfolio, journal and browser storage are unchanged');
 
+  await context.unrouteAll({behavior:'wait'});
   await context.setOffline(true);
   await page.waitForFunction(()=>navigator.onLine===false);
   await page.reload();
