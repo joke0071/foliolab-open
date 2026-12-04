@@ -114,6 +114,8 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
           '<span class="provider-holding-right"><strong>'+esc(balance)+'</strong><span class="provider-position-chevron" aria-hidden="true"></span></span></summary>'+
           (cash.currency!=='EUR'?'<p class="small-help">Bewertung: '+esc(aggregateValuePresentation(positions,valueEUR(cash),money).value)+'</p>':'')+
           '<div class="simple-cash-actions settings-actions"><button type="button" class="btn outline" data-action="check-cash-balance" data-id="'+id+'">Kontostand prüfen</button>'+
+          (account.type==='savings'?'<button type="button" class="btn outline" data-action="cash-interest" data-id="'+id+'">Zinsen buchen</button>':'')+
+          (cash.currency==='EUR'?'<button type="button" class="btn outline" data-action="cash-move" data-id="'+id+'">Umbuchen</button>':'')+
           '<button type="button" class="btn outline" data-action="edit-account" data-id="'+esc(account.id)+'">Konditionen bearbeiten</button></div>'+
           '<div class="provider-position-detail" data-position-detail="'+id+'"></div></details>';
       }
