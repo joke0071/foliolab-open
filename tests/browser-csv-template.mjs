@@ -1,4 +1,4 @@
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {openCSVFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {chromium,firefox,webkit} from 'playwright';
@@ -30,7 +30,7 @@ for(const engine of (process.env.CSV_TEMPLATE_ENGINES||'chromium').split(',')){
  const close=async()=>{await page.locator('#cancelDialog').click();await closed();};
  const open=async()=>{
   await page.locator('#mobileNav [data-page="bookings"]').click();
-  await page.locator('#openCSVImport').click();
+  await openCSVFromBookings(page);
   await selectCSVFormat(page,'template');
  };
  const storage=()=>page.evaluate(async()=>{
