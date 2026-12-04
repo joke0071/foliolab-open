@@ -1,3 +1,15 @@
+export async function openCSVFromBookings(page){
+ const open=page.locator('#openCSVImport');
+ if(!await open.isVisible())await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
+ await open.click();
+}
+
+export async function undoFromBookings(page){
+ const undo=page.locator('#undoBookingAction');
+ if(!await undo.isVisible())await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
+ await undo.click();
+}
+
 export async function selectCSVFormat(page,format){
  if(!await page.locator('#csvSource').count()){
   await page.locator('#closeDialog').click();

@@ -1,4 +1,4 @@
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {openCSVFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -21,7 +21,7 @@ for(const engine of (process.env.FLH03_ENGINES||'chromium').split(',')){
   const read=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
   const before=await read();
   const file=text=>({name:'synthetic-ledger.csv',mimeType:'text/csv',buffer:Buffer.from(text)});
-  const open=async()=>{await page.locator('#mobileNav [data-page="bookings"]').click();await page.locator('#openCSVImport').click();await selectCSVFormat(page,'preview');};
+  const open=async()=>{await page.locator('#mobileNav [data-page="bookings"]').click();await openCSVFromBookings(page);await selectCSVFormat(page,'preview');};
   const close=async key=>{page.once('dialog',d=>d.accept());if(key==='Escape')await page.keyboard.press('Escape');else await page.locator('#cancelDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});};
   const ready=()=>page.waitForFunction(()=>document.getElementById('csvReviewStatus')?.textContent.includes('nur Vorschau'));
   await open();await page.locator('#csvFile').setInputFiles(file(ledgerCSV([{}, {'Status':'Failed','Operation Type':'OUT'}, {'Operation Type':'SWAP'}])));await ready();

@@ -1,4 +1,4 @@
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {openCSVFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import {waitForAppServiceWorker} from './browser-gate-deadline.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
@@ -15,7 +15,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const p=await ctx.newPage(),errors=[],external=[],targetSizes=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());
  const ready=()=>p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const read=()=>p.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return {record:await readPortfolioRecord(db),prefs:Object.keys(localStorage).sort().map(k=>[k,localStorage.getItem(k)])};}finally{db.close();}});
- const open=async()=>{await p.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await p.locator('#openCSVImport').click();await selectCSVFormat(p,'flatex-native');};
+ const open=async()=>{await p.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await openCSVFromBookings(p);await selectCSVFormat(p,'flatex-native');};
  const file=(text,name='synthetic-native.csv')=>({name,mimeType:'text/csv',buffer:Buffer.from(text)});
  const choose=async(text=fixture().text)=>{await p.locator('#csvFlatexDepot').setInputFiles(file(text));await p.waitForFunction(()=>document.getElementById('flatexNativeBindings'));};
  const disclose=async id=>{if(!await p.locator('#'+id).evaluate(e=>e.open))await p.locator('#'+id+' > summary').click();};
