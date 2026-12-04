@@ -78,7 +78,7 @@ import {createAssetWizard} from './asset-wizard.js';
 import {queryPublicInstruments,validatedPublicEndpoint} from './public-instruments-client.js';
 import {refreshFrequency,refreshSettings,beginAutoRefresh,refreshScope,REFRESH_LOCK} from './refresh-frequency.js';
 import {refreshFailures,refreshHeadline} from './refresh-ui.js';
-import {diagnoseMarketSources,marketSupplyReport} from './market-diagnostics.js';
+import {diagnoseMarketSources,marketDiagnosticReport,marketSupplyReport} from './market-diagnostics.js';
 import {displayQuotePrice,priceQuality,positionValueLabel,aggregateValuePresentation,valuationEvidenceLabels} from './quote-quality.js';
 import {PortfolioStorage,MODE_KEY,MODE_VALUE} from './browser-portfolio-storage.js';
 import {executeTransaction,TX_TYPES,OPENING_BOUNDARIES,bookingTypeLabel,validCalendarDate} from './transactions.js';
@@ -4220,13 +4220,35 @@ $('clearApiKeys').addEventListener('click',async ()=>{
   notify('Zugangsdaten konnten nicht vollständig entfernt werden. Bitte den lokalen Speicher prüfen.',true);
  }
 });
+const marketReportOpener=$('previewMarketDiagnostic');
+const marketReportDialog=$('marketDiagnosticDialog');
+const marketReportPreview=$('marketDiagnosticPreview');
+let lastMarketCheck=marketDiagnosticReport();
+configureModal(marketReportDialog,{onClose:()=>{marketReportPreview.textContent='';}});
+marketReportOpener.addEventListener('click',()=>{
+ if(!canOpenModal(marketReportDialog))return;
+ const {browserConnection}=marketDiagnosticReport(navigator.onLine);
+ marketReportPreview.textContent=JSON.stringify({...lastMarketCheck,browserConnection},null,2)+'\n';
+ openModal(marketReportDialog,marketReportOpener);
+});
+$('downloadMarketDiagnostic').addEventListener('click',()=>{
+ if(!marketReportDialog.open||!marketReportPreview.textContent)return;
+ const file=new Blob([marketReportPreview.textContent],{type:'application/json'});
+ const url=URL.createObjectURL(file),link=document.createElement('a');
+ link.href=url;link.download='foliolab-kursdiagnose.json';
+ document.body.append(link);
+ try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ closeModal(marketReportDialog);
+});
 $('checkMarketSources').addEventListener('click',async()=>{
  const button=$('checkMarketSources'),status=$('marketDiagnosticStatus');
  if(button.disabled)return;
  button.disabled=true;
+ marketReportOpener.disabled=true;
  status.textContent='Prüfe gespeicherte Kursquellen für höchstens vier vorhandene Notierungen …';
  try{
   const result=await diagnoseMarketSources(model.settings,model.positions);
+  lastMarketCheck=marketDiagnosticReport(undefined,result.rows);
   status.replaceChildren();
   const headline=document.createElement('p');headline.textContent=result.message;status.append(headline);
   for(const item of result.rows){
@@ -4236,8 +4258,9 @@ $('checkMarketSources').addEventListener('click',async()=>{
    row.append(strong,hint);status.append(row);
   }
  }catch{
+  lastMarketCheck=marketDiagnosticReport(undefined,[{status:'error',code:'other'}]);
   status.textContent='Diagnose nicht möglich. Keine Portfoliodaten verändert.';
- }finally{button.disabled=false;}
+ }finally{button.disabled=false;marketReportOpener.disabled=false;}
 });
 // Migration always includes wallet history. Credentials follow the existing,
 // explicit encrypted-full-backup opt-in; never put them in a plain export.
