@@ -1,3 +1,4 @@
+import {checkSavingsTransfer} from './cash-sepa-browser-contract.mjs';
 import {clickDisclosed} from './browser-disclosures.mjs';
 import {legacyContext} from './legacy-browser-fixture.mjs';
 import assert from 'node:assert/strict';
@@ -34,6 +35,7 @@ for(const name of (process.env.CASH_ENGINES||'chromium').split(',')){
  let server;
  try{
   server=await startServer();
+  await checkSavingsTransfer(browser,base);
   // Inject the test helper before navigation; no routed script request crosses the app's Service Worker.
   await page.addInitScript({content:axeScript});
   await page.goto(base);

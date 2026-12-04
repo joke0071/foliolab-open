@@ -116,11 +116,10 @@ for(const engine of (process.env.FLH03_ABCE_ENGINES||'chromium').split(',')){
   p.once('dialog',d=>d.dismiss());await p.keyboard.press('Escape');assert.equal(await p.locator('#wizardName').inputValue(),'ABCE asset draft');
   p.once('dialog',d=>d.accept());await p.keyboard.press('Escape');
   await nav('bookings');await p.locator('#openCSVImport').click();
-  await selectCSVFormat(p,'generic');
-  await p.locator('#csvFile').setInputFiles({name:'draft.csv',mimeType:'text/csv',buffer:Buffer.from('date;type;position;quantity;price;id\n2023-01-04;deposit;A;1;1;draft')});
-  await p.waitForFunction(()=>document.getElementById('csvReviewStatus').textContent.includes('1 bereit'));
-  p.once('dialog',d=>d.dismiss());await p.locator('#cancelDialog').click();assert.ok(await p.locator('#editDialog').isVisible());
-  p.once('dialog',d=>d.accept());await p.locator('#cancelDialog').click();assert.deepEqual(await read(),beforeDraft);
+  await p.locator('#csvFile').setInputFiles({name:'draft.csv',mimeType:'text/csv',buffer:Buffer.from('date;type;quantity\n2023-01-04;deposit;1')});
+  await p.locator('#csvReview').getByText(/Dateiformat nicht unterstützt/).first().waitFor();
+  assert.ok(await p.locator('#saveDialog').isDisabled());
+  await p.locator('#cancelDialog').click();assert.deepEqual(await read(),beforeDraft);
   const previous='https://abce-navigation.invalid/previous';
   // Fulfilled synthetic document is outside production SW scope even at a root domain.
   await ctx.route(previous,r=>r.fulfill({contentType:'text/html',body:'<!doctype html><html lang="en"><title>Synthetic predecessor</title><a id="enter" href="'+base+'">Open app</a></html>'}));

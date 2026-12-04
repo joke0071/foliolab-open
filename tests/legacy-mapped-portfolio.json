@@ -1,0 +1,421 @@
+{
+  "version": 3,
+  "journalHistoryVersion": 1,
+  "providers": [
+    {
+      "id": "bank",
+      "name": "Testbank",
+      "type": "bank"
+    }
+  ],
+  "accounts": [
+    {
+      "id": "bank-a",
+      "providerId": "bank",
+      "name": "bank-a",
+      "type": "checking",
+      "currency": "EUR"
+    },
+    {
+      "id": "bank-b",
+      "providerId": "bank",
+      "name": "bank-b",
+      "type": "checking",
+      "currency": "EUR"
+    }
+  ],
+  "assets": [
+    {
+      "id": "asset:fiat%3Aeur",
+      "key": "fiat:eur",
+      "kind": "cash",
+      "name": "Testguthaben",
+      "isin": "",
+      "coinId": "",
+      "listings": [
+        {
+          "id": "listing:fiat%3Aeur%7Cunspecified%7CCASH%7CEUR",
+          "symbol": "CASH",
+          "mic": "",
+          "exchange": "",
+          "currency": "EUR"
+        }
+      ]
+    }
+  ],
+  "positions": [
+    {
+      "id": "cash-bank-a",
+      "providerId": "bank",
+      "accountId": "bank-a",
+      "managementSource": "transactions",
+      "costBasisEUR": null,
+      "costBasisExact": null,
+      "realizedPnLEUR": null,
+      "realizedPnLExact": null,
+      "priceExact": "1",
+      "priceStatus": null,
+      "fxUpdatedAt": null,
+      "assetId": "asset:fiat%3Aeur",
+      "kind": "cash",
+      "name": "Testguthaben",
+      "mic": "",
+      "listingId": "listing:fiat%3Aeur%7Cunspecified%7CCASH%7CEUR",
+      "economicRole": "standard",
+      "valuationMode": "included",
+      "representedByPositionId": null,
+      "quoteSource": null,
+      "quoteAsOf": null,
+      "quoteFetchedAt": null,
+      "quoteQuality": null,
+      "fxSource": null,
+      "fxRateDate": null,
+      "fxRateExact": "1",
+      "eodhdSymbol": "",
+      "fmpSymbol": "",
+      "tradingViewSymbol": "",
+      "exchange": "",
+      "symbol": "CASH",
+      "isin": "",
+      "coinId": "",
+      "coinIdMigration": null,
+      "quantity": 115.25,
+      "quantityExact": "115.25",
+      "price": 1,
+      "currency": "EUR",
+      "fxRate": 1,
+      "wallet": null,
+      "updatedAt": null,
+      "notes": ""
+    },
+    {
+      "id": "cash-bank-b",
+      "providerId": "bank",
+      "accountId": "bank-b",
+      "managementSource": "manual",
+      "costBasisEUR": null,
+      "costBasisExact": null,
+      "realizedPnLEUR": null,
+      "realizedPnLExact": null,
+      "priceExact": "1",
+      "priceStatus": null,
+      "fxUpdatedAt": null,
+      "assetId": "asset:fiat%3Aeur",
+      "kind": "cash",
+      "name": "Testguthaben",
+      "mic": "",
+      "listingId": "listing:fiat%3Aeur%7Cunspecified%7CCASH%7CEUR",
+      "economicRole": "standard",
+      "valuationMode": "included",
+      "representedByPositionId": null,
+      "quoteSource": null,
+      "quoteAsOf": null,
+      "quoteFetchedAt": null,
+      "quoteQuality": null,
+      "fxSource": null,
+      "fxRateDate": null,
+      "fxRateExact": "1",
+      "eodhdSymbol": "",
+      "fmpSymbol": "",
+      "tradingViewSymbol": "",
+      "exchange": "",
+      "symbol": "CASH",
+      "isin": "",
+      "coinId": "",
+      "coinIdMigration": null,
+      "quantity": 0,
+      "quantityExact": "0",
+      "price": 1,
+      "currency": "EUR",
+      "fxRate": 1,
+      "wallet": null,
+      "updatedAt": null,
+      "notes": ""
+    }
+  ],
+  "bookings": [
+    {
+      "id": "406c6c61-21b5-477d-beb9-30d67dc6d2d0",
+      "type": "withdraw",
+      "date": "2025-02-02",
+      "positionId": "cash-bank-a",
+      "accountId": "bank-a",
+      "positionName": "Testguthaben",
+      "quantity": 10.25,
+      "quantityExact": "10.25",
+      "unitPrice": 1,
+      "feeEUR": 0,
+      "taxEUR": 0,
+      "fxRate": 1,
+      "fxRateDate": null,
+      "fxSource": null,
+      "amountEUR": 10.25,
+      "amountExactEUR": "10.25",
+      "targetPositionId": null,
+      "external": true,
+      "notes": "",
+      "journalEntryId": "5df471f0-5205-4384-8830-4d35bb6f95a2",
+      "cashPositionId": null,
+      "reconciliationStatus": "recorded",
+      "importFingerprint": "[\"2025-02-02\",\"withdraw\",\"cash-bank-a\",\"10.25\",\"1\",\"0\",\"0\",\"1\",\"card11-b\"]",
+      "importSource": {
+        "version": 1,
+        "sourceId": "generic-csv",
+        "accountId": "bank-a",
+        "externalId": "card11-b",
+        "sourcePayload": "{\"type\":\"withdraw\",\"date\":\"2025-02-02\",\"positionId\":\"cash-bank-a\",\"quantity\":\"10.25\",\"unitPrice\":\"1\",\"feeEUR\":\"0\",\"taxEUR\":\"0\",\"fxRate\":\"1\",\"cashPositionId\":\"\",\"notes\":\"\",\"externalId\":\"card11-b\"}",
+        "fileId": "a48c7c55449a4afc04c095c4a08e616ae70ae91d53ac3a7a13c29c2fbe1207a1:3",
+        "occurrence": 1,
+        "ownership": "imported",
+        "ownedSnapshot": "[[\"2025-02-02\",\"withdraw\",\"cash-bank-a\",\"bank-a\",\"10.25\",10.25,1,0,0,1,\"10.25\",10.25,null,null,\"\",null,null],{\"id\":\"5df471f0-5205-4384-8830-4d35bb6f95a2\",\"type\":\"withdraw\",\"date\":\"2025-02-02\",\"recordedAt\":\"2026-12-04T16:38:31.668Z\",\"sequence\":3,\"postings\":[{\"id\":\"a3cc03e2-6946-4e7a-8aba-732e5fd37415\",\"role\":\"cash\",\"positionId\":\"cash-bank-a\",\"accountId\":\"bank-a\",\"quantityDeltaExact\":\"-10.25\",\"amountBookEURExact\":\"-10.25\"},{\"id\":\"fdfb0bb7-e91a-4c18-8e39-72f74a22623f\",\"role\":\"external-clearing\",\"positionId\":null,\"accountId\":null,\"quantityDeltaExact\":null,\"amountBookEURExact\":\"10.25\"}],\"cashPositionId\":null,\"status\":\"recorded\",\"source\":\"csv\"}]"
+      }
+    },
+    {
+      "id": "f3362433-829e-4c1e-a7d7-140ea86078fa",
+      "type": "deposit",
+      "date": "2025-02-01",
+      "positionId": "cash-bank-a",
+      "accountId": "bank-a",
+      "positionName": "Testguthaben",
+      "quantity": 25.5,
+      "quantityExact": "25.5",
+      "unitPrice": 1,
+      "feeEUR": 0,
+      "taxEUR": 0,
+      "fxRate": 1,
+      "fxRateDate": null,
+      "fxSource": null,
+      "amountEUR": 25.5,
+      "amountExactEUR": "25.5",
+      "targetPositionId": null,
+      "external": true,
+      "notes": "",
+      "journalEntryId": "2a1ae4da-5e31-449e-ae09-37848bb7e027",
+      "cashPositionId": null,
+      "reconciliationStatus": "recorded",
+      "importFingerprint": "[\"2025-02-01\",\"deposit\",\"cash-bank-a\",\"25.5\",\"1\",\"0\",\"0\",\"1\",\"card11-a\"]",
+      "importSource": {
+        "version": 1,
+        "sourceId": "generic-csv",
+        "accountId": "bank-a",
+        "externalId": "card11-a",
+        "sourcePayload": "{\"type\":\"deposit\",\"date\":\"2025-02-01\",\"positionId\":\"cash-bank-a\",\"quantity\":\"25.5\",\"unitPrice\":\"1\",\"feeEUR\":\"0\",\"taxEUR\":\"0\",\"fxRate\":\"1\",\"cashPositionId\":\"\",\"notes\":\"\",\"externalId\":\"card11-a\"}",
+        "fileId": "a48c7c55449a4afc04c095c4a08e616ae70ae91d53ac3a7a13c29c2fbe1207a1:2",
+        "occurrence": 1,
+        "ownership": "imported",
+        "ownedSnapshot": "[[\"2025-02-01\",\"deposit\",\"cash-bank-a\",\"bank-a\",\"25.5\",25.5,1,0,0,1,\"25.5\",25.5,null,null,\"\",null,null],{\"id\":\"2a1ae4da-5e31-449e-ae09-37848bb7e027\",\"type\":\"deposit\",\"date\":\"2025-02-01\",\"recordedAt\":\"2026-12-04T16:38:31.667Z\",\"sequence\":2,\"postings\":[{\"id\":\"b4391c28-76b3-41f6-a2b8-f20efe75cab2\",\"role\":\"cash\",\"positionId\":\"cash-bank-a\",\"accountId\":\"bank-a\",\"quantityDeltaExact\":\"25.5\",\"amountBookEURExact\":\"25.5\"},{\"id\":\"7b4dd390-e3b1-4512-8943-6c995334bad8\",\"role\":\"external-clearing\",\"positionId\":null,\"accountId\":null,\"quantityDeltaExact\":null,\"amountBookEURExact\":\"-25.5\"}],\"cashPositionId\":null,\"status\":\"recorded\",\"source\":\"csv\"}]"
+      }
+    },
+    {
+      "id": "c8ac9ecc-4032-4d33-8d14-66c9922b06b0",
+      "type": "deposit",
+      "date": "2025-01-01",
+      "positionId": "cash-bank-a",
+      "accountId": "bank-a",
+      "positionName": "Testguthaben",
+      "quantity": 100,
+      "quantityExact": "100",
+      "unitPrice": 1,
+      "feeEUR": 0,
+      "taxEUR": 0,
+      "fxRate": 1,
+      "fxRateDate": null,
+      "fxSource": null,
+      "amountEUR": 100,
+      "amountExactEUR": "100",
+      "targetPositionId": null,
+      "external": true,
+      "notes": "",
+      "opening": {
+        "boundary": "start",
+        "marketValueEURExact": "100",
+        "costBasisEURExact": null
+      },
+      "journalEntryId": "47cd3f72-c459-4b35-a1a3-c93d5dae0705",
+      "cashPositionId": null,
+      "reconciliationStatus": "recorded"
+    }
+  ],
+  "journalEntries": [
+    {
+      "id": "47cd3f72-c459-4b35-a1a3-c93d5dae0705",
+      "type": "deposit",
+      "date": "2025-01-01",
+      "recordedAt": "2026-12-04T16:38:31.657Z",
+      "sequence": 1,
+      "postings": [
+        {
+          "id": "5a69a69e-9165-423f-89bb-224ada125198",
+          "role": "cash",
+          "positionId": "cash-bank-a",
+          "accountId": "bank-a",
+          "quantityDeltaExact": "100",
+          "amountBookEURExact": "100"
+        },
+        {
+          "id": "1f71f8de-b2c1-4b50-8a6c-6919ee003bb4",
+          "role": "external-clearing",
+          "positionId": null,
+          "accountId": null,
+          "quantityDeltaExact": null,
+          "amountBookEURExact": "-100"
+        }
+      ],
+      "cashPositionId": null,
+      "opening": {
+        "boundary": "start",
+        "marketValueEURExact": "100",
+        "costBasisEURExact": null
+      },
+      "status": "recorded",
+      "source": "manual"
+    },
+    {
+      "id": "2a1ae4da-5e31-449e-ae09-37848bb7e027",
+      "type": "deposit",
+      "date": "2025-02-01",
+      "recordedAt": "2026-12-04T16:38:31.667Z",
+      "sequence": 2,
+      "postings": [
+        {
+          "id": "b4391c28-76b3-41f6-a2b8-f20efe75cab2",
+          "role": "cash",
+          "positionId": "cash-bank-a",
+          "accountId": "bank-a",
+          "quantityDeltaExact": "25.5",
+          "amountBookEURExact": "25.5"
+        },
+        {
+          "id": "7b4dd390-e3b1-4512-8943-6c995334bad8",
+          "role": "external-clearing",
+          "positionId": null,
+          "accountId": null,
+          "quantityDeltaExact": null,
+          "amountBookEURExact": "-25.5"
+        }
+      ],
+      "cashPositionId": null,
+      "status": "recorded",
+      "source": "csv"
+    },
+    {
+      "id": "5df471f0-5205-4384-8830-4d35bb6f95a2",
+      "type": "withdraw",
+      "date": "2025-02-02",
+      "recordedAt": "2026-12-04T16:38:31.668Z",
+      "sequence": 3,
+      "postings": [
+        {
+          "id": "a3cc03e2-6946-4e7a-8aba-732e5fd37415",
+          "role": "cash",
+          "positionId": "cash-bank-a",
+          "accountId": "bank-a",
+          "quantityDeltaExact": "-10.25",
+          "amountBookEURExact": "-10.25"
+        },
+        {
+          "id": "fdfb0bb7-e91a-4c18-8e39-72f74a22623f",
+          "role": "external-clearing",
+          "positionId": null,
+          "accountId": null,
+          "quantityDeltaExact": null,
+          "amountBookEURExact": "10.25"
+        }
+      ],
+      "cashPositionId": null,
+      "status": "recorded",
+      "source": "csv"
+    }
+  ],
+  "openingPositions": [
+    {
+      "positionId": "cash-bank-a",
+      "quantityExact": "0",
+      "costBasisExact": null,
+      "realizedPnLExact": null,
+      "source": "observed-opening",
+      "asOf": null
+    },
+    {
+      "positionId": "cash-bank-b",
+      "quantityExact": "0",
+      "costBasisExact": null,
+      "realizedPnLExact": null,
+      "source": "observed-opening",
+      "asOf": null
+    }
+  ],
+  "externalCashFlows": [
+    {
+      "id": "c8ac9ecc-4032-4d33-8d14-66c9922b06b0",
+      "date": "2025-01-01",
+      "amountEUR": 100,
+      "amountExactEUR": "100"
+    },
+    {
+      "id": "f3362433-829e-4c1e-a7d7-140ea86078fa",
+      "date": "2025-02-01",
+      "amountEUR": 25.5,
+      "amountExactEUR": "25.5"
+    },
+    {
+      "id": "406c6c61-21b5-477d-beb9-30d67dc6d2d0",
+      "date": "2025-02-02",
+      "amountEUR": -10.25,
+      "amountExactEUR": "-10.25"
+    }
+  ],
+  "snapshots": [],
+  "priceHistories": {},
+  "performanceFlowTrackingSince": null,
+  "settings": {
+    "currency": "EUR",
+    "alphaVantageKey": "",
+    "marketstackKey": "",
+    "securitySource": "auto",
+    "coinGeckoKey": "",
+    "etherscanKey": "",
+    "binplorerKey": "",
+    "solanaRpc": "https://solana-rpc.publicnode.com",
+    "showSmall": true,
+    "autoRefresh": "daily",
+    "lastAccountId": "",
+    "publicInstrumentEndpoint": "",
+    "eodhdWorkerEndpoint": "",
+    "eodhdWorkerAccessToken": "",
+    "allocationPlan": null
+  },
+  "csvTemplates": [
+    {
+      "kind": "foliolab-csv-template",
+      "version": 1,
+      "name": "Bank-Zuordnung",
+      "accountId": "bank-a",
+      "cashAccountId": "",
+      "sourceColumn": "Kontoreferenz",
+      "sourceKey": "00a1289ba59664b8cf1cedc5055632195fd37f3092628a23ef564079464917ee",
+      "numberFormat": "comma",
+      "headers": [
+        "Datum",
+        "Typ",
+        "Position",
+        "Menge",
+        "ID",
+        "Kontoreferenz"
+      ],
+      "mapping": {
+        "date": "Datum",
+        "type": "Typ",
+        "position": "Position",
+        "quantity": "Menge",
+        "unitPrice": "",
+        "feeEUR": "",
+        "taxEUR": "",
+        "fxRate": "",
+        "cashPosition": "",
+        "notes": "",
+        "externalId": "ID"
+      }
+    }
+  ]
+}

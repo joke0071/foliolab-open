@@ -1,4 +1,4 @@
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {openCSVFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
 /** Invented sources only: actual shared UI must reject native-role mismatches without a write. */
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
@@ -25,7 +25,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const read=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
    await page.goto(base);await ready();await waitForAppServiceWorker(page);
    await page.evaluate(async m=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();},f.m);await page.reload();await ready();const before=await read();
-   await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await selectCSVFormat(page,'shared');
+   await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await openCSVFromBookings(page);await selectCSVFormat(page,'shared');
    await page.locator('[data-shared=files]').setInputFiles({name:'Synthetic '+scenario.name+'.csv',mimeType:'text/csv',buffer:Buffer.from(scenario.text)});await page.locator('[data-shared=files-status]').filter({hasText:'Dateien erkannt'}).waitFor();
    await page.locator('[data-shared=kraken] details>summary').first().click();
    for(const [stream,id] of Object.entries(f.assignments))await page.locator('[data-kraken-binding="'+stream+'"]').selectOption(id);

@@ -98,6 +98,9 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
   }),
   ...plan.findings.map(finding=>'<details data-import-case><summary>'+esc(dismissed(finding)?'Gespeicherter Beleg bleibt erhalten':finding.reason)+'</summary><p>'+
    esc([...finding.files,finding.line?'Zeile '+finding.line:null,finding.id].filter(Boolean).join(' · '))+'</p>'+
+   (finding.bankKey?'<label class="field"><span>Gutschrift zuordnen</span><select data-bank-credit="'+esc(finding.bankKey)+'"><option value="">Offenlassen</option>'+
+    finding.bankOptions.map(b=>'<option value="'+esc(b.id)+'">'+esc(b.date+' · '+b.from+' · '+b.quantity+' EUR')+'</option>').join('')+
+    '<option value="separate">Eigenständige Gutschrift buchen</option></select></label>':'')+
    (changedEvidence(finding.reason)?'<button type="button" class="btn outline" data-import-retain="'+esc(changeKey(finding))+'" aria-pressed="'+dismissed(finding)+'">Gespeicherten Beleg behalten</button>':'')+'</details>'),
  ];
  const impactRows=[...impacts].map(([id,assets])=>[id,[...assets].filter(([,delta])=>delta!==0n)]).filter(([,assets])=>assets.length);

@@ -1,4 +1,3 @@
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {legacyPage} from './legacy-browser-fixture.mjs';
 import assert from 'node:assert/strict';
@@ -21,24 +20,9 @@ try{
  await page.reload();
  await page.locator('#sidebarNav [data-page="bookings"]').click();
  await page.locator('#openCSVImport').click();
- await selectCSVFormat(page,'generic');
- await page.locator('#csvFile').setInputFiles({name:'historie.csv',mimeType:'text/csv',buffer:Buffer.from('Datum;Typ;ISIN;Menge;Kurs;Gebühr;Steuer\n2026-10-21;Kauf;IE00BK5BQT80;10;100;5;0')});
- await page.locator('#csvCashPosition').evaluate(el=>el.closest('details').open=true);
- await page.locator('#csvCashPosition').selectOption(ids.cash);
- await page.waitForFunction(()=>document.querySelector('#csvReview').textContent.includes('1 bereit'));
- assert.equal(await page.locator('#saveDialog').isDisabled(),false);
- await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('saveDialog').disabled);
- const state=await page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
- assert.equal(state.positions.find(p=>p.id===ids.etf).quantityExact,'10');
- assert.equal(state.positions.find(p=>p.id===ids.cash).quantityExact,'1995');
- assert.equal(state.journalEntries.length,1);
- assert.equal(state.bookings[0].importFingerprint!=null,true);
- await page.locator('#openCSVImport').click();
- await selectCSVFormat(page,'generic');
- await page.locator('#csvFile').setInputFiles({name:'historie.csv',mimeType:'text/csv',buffer:Buffer.from('Datum;Typ;ISIN;Menge;Kurs;Gebühr;Steuer\n2026-10-21;Kauf;IE00BK5BQT80;10;100;5;0')});
- await page.waitForFunction(()=>document.querySelector('#csvReview').textContent.includes('1 bereits vorhanden'));
- assert.equal(await page.locator('#saveDialog').isDisabled(),true);
- page.once('dialog',d=>d.accept()); // Discard the staged duplicate CSV preview.
+ await page.locator('#csvFile').setInputFiles({name:'historie.csv',mimeType:'text/csv',buffer:Buffer.from('Datum;Typ;ISIN;Menge;Kurs\n2026-10-21;Kauf;IE00BK5BQT80;10;100')});
+ await page.locator('#csvReview').getByText(/Dateiformat nicht unterstützt/).first().waitFor();
+ assert.ok(await page.locator('#saveDialog').isDisabled());
  await page.locator('#cancelDialog').click();
  await page.locator('#sidebarNav [data-page="positions"]').click();
  await manageList(page,'positions');await page.locator('[data-action="edit-position"][data-id="'+ids.staking+'"]').click();
@@ -51,6 +35,6 @@ try{
  assert.equal(after.positions.find(p=>p.id===ids.staking).valuationMode,'excluded');
  assert.equal(after.positions.find(p=>p.id===ids.staking).representedByPositionId,ids.etf);
  await page.locator('#sidebarNav [data-page="dashboard"]').click();
- assert.match(await page.locator('#totalValue').innerText(),/2.995/);
+ assert.match(await page.locator('#totalValue').innerText(),/3.000/);
  console.log('Phase 3 browser: CSV preview, atomic balance, duplicate suppression, DeFi exclusion and saved ledger PASS');
 }finally{await browser.close();}

@@ -1,4 +1,3 @@
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 // Bounded D/P2 product contract. Original strict cross-origin Back failures/tests
 // remain unchanged in closed/unmerged PR151. No cross-origin warning guarantee.
 import assert from 'node:assert/strict';
@@ -54,12 +53,12 @@ for(const engine of (process.env.DIALOG_NATIVE_ENGINES||'chromium').split(',')){
   const cases=[
    {name:'provider',tab:'more',opener:'#addProvider',dialog:'#editDialog',field:'#providerName',open:async()=>{await p.locator('#addProvider').click();await p.locator('#providerName').fill('Synthetic unsaved provider');}},
    {name:'wizard',tab:'positions',opener:'#addWizard',dialog:'#wizardDialog',field:'#wizardName',open:async()=>{await p.locator('#addWizard').click();await p.locator('#wizardManual').click();await p.locator('#wizardName').fill('Synthetic unsaved asset');}},
-   {name:'CSV preview',tab:'bookings',opener:'#openCSVImport',dialog:'#editDialog',field:'#csvReviewStatus',open:async()=>{await p.locator('#openCSVImport').click();await selectCSVFormat(p,'generic');await p.locator('#csvFile').setInputFiles({name:'synthetic-draft.csv',mimeType:'text/csv',buffer:Buffer.from('date;type;position;quantity;price;id\n2023-01-04;deposit;D;1;1;native-draft')});await p.waitForFunction(()=>document.getElementById('csvReviewStatus').textContent.includes('1 bereit'));}}
+   {name:'booking',tab:'bookings',opener:'#addBooking',dialog:'#editDialog',field:'[name=quantity]',open:async()=>{await p.locator('#addBooking').click();await p.locator('[name=quantity]:visible').fill('12');}}
   ];
   const scans=[];
   for(const c of cases){
    await nav(c.tab);await c.open();
-   const value=()=>c.name==='CSV preview'?p.locator(c.field).textContent():p.locator(c.field).inputValue();
+   const value=()=>p.locator(c.field).inputValue();
    const before=await value();await nativeReload(false);
    assert.ok(await p.locator(c.dialog).isVisible(),c.name+' rejected reload preserves dialog');assert.equal(await value(),before);
    assert.deepEqual(await record(),original,'native rejection does not persist draft');

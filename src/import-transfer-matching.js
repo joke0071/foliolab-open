@@ -65,15 +65,25 @@ export function matchImportedTransfers(model,{newJournalIds,choices={}}={}){
   candidates.set(source,items);
   for(const target of items)counts.set(target,(counts.get(target)??0)+1);
  }
+ // Keep an existing legacy pairing on replay, even when a later file adds another candidate.
  for(const [source,items] of candidates){
+  const group=source.entry.transferGroupId;
+  if(!group)continue;
+  const previous=items.find(target=>target.entry.transferGroupId===group&&!claimed.has(target.entry.id));
+  if(previous)add([source],[previous]);
+ }
+ for(const [source,items] of candidates){
+  if(claimed.has(source.entry.id))continue;
   const selected=items.find(x=>x.booking.id===choices[source.booking.id]&&!claimed.has(x.entry.id));
   if(selected)add([source],[selected],true);
  }
  for(const [source,items] of candidates){
   if(claimed.has(source.entry.id))continue;
   const remaining=items.filter(x=>!claimed.has(x.entry.id));
-  if(remaining.length===1&&counts.get(remaining[0])===1)add([source],remaining);
-  else if(remaining.length)proposals.push({reason:'Mehrere mögliche Transferpartner.',outgoingIds:[source.booking.id],
+  if(!remaining.length)continue;
+  const reason=remaining.length===1&&counts.get(remaining[0])===1?
+   'Kein gemeinsamer Transaktionshash. Gegenbuchung bestätigen.':'Mehrere mögliche Transferpartner.';
+  proposals.push({reason,outgoingIds:[source.booking.id],
    incomingIds:remaining.map(x=>x.booking.id),candidateIds:remaining.map(x=>x.booking.id)});
  }
  const changes=legs.filter(x=>(groups.get(x.entry.id)??null)!==(x.entry.transferGroupId??null));
