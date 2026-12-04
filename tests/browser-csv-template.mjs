@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {chromium,firefox,webkit} from 'playwright';
@@ -30,7 +31,7 @@ for(const engine of (process.env.CSV_TEMPLATE_ENGINES||'chromium').split(',')){
  const open=async()=>{
   await page.locator('#mobileNav [data-page="bookings"]').click();
   await page.locator('#openCSVImport').click();
-  await page.locator('#csvSource').selectOption('template');
+  await selectCSVFormat(page,'template');
  };
  const storage=()=>page.evaluate(async()=>{
   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');

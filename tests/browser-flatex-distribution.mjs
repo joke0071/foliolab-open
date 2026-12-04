@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 import {distributionFile,distributionOracle,distributionPortfolio} from './flatex-distribution-fixture.mjs';
@@ -21,7 +22,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const flatex=name=>page.locator('[data-shared-flatex='+name+']');
  const choose=async(changes={})=>{
   await page.locator('#openCSVImport').click();
-  await page.locator('#csvSource').selectOption('shared');
+  await selectCSVFormat(page,'shared');
   const file=distributionFile(changes);
   await field('files').setInputFiles({name:file.name,mimeType:'text/csv',buffer:Buffer.from(file.text)});
   await page.locator('#flatexBindingAccount-0').selectOption('c');

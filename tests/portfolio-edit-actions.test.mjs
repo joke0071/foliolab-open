@@ -8,7 +8,7 @@ const shot=(overrides={})=>({id:'s1',date,total:123.45,totalEURExact:'123.45',no
  byAccount:{account:123.45},byPosition:{p:'123.45'},
  quoteTimes:[{positionId:'p',quoteSource:'test'}],revisions:[],...overrides});
 const fixture=(opts={})=>({snapshots:[shot(),...opts.extra||[]],performanceFlowTrackingSince:opts.tracking||null,
- positions:[{id:'p',name:'ETF'},{id:'q',name:'Child',representedByPositionId:null}],bookings:[],
+ accounts:[],positions:[{id:'p',name:'ETF'},{id:'q',name:'Child',representedByPositionId:null}],bookings:[],
  journalEntries:[],openingPositions:[{positionId:'p'}],priceHistories:{p:{fake:true}},
  externalCashFlows:[]});
 
@@ -63,20 +63,16 @@ test('Performance start can change note but not date or valuation',()=>{
  assert.equal(m.snapshots.length,0);
 });
 
-test('Delete position rejects booked and DeFi-linked positions without mutating balances',()=>{
+test('Delete position removes its own history and clears a DeFi reference on a surviving position',()=>{
  const m=fixture();
- m.bookings=[{positionId:'p'}];
- assert.throws(()=>deletePosition(m,'p'),/Buchungen/);
- assert.equal(m.positions.length,2);
- m.bookings=[];
+ m.bookings=[{id:'old-booking',positionId:'p'}];
  m.positions[1].representedByPositionId='p';
- assert.throws(()=>deletePosition(m,'p'),/DeFi/);
- assert.equal(m.positions.length,2);
- m.positions[1].representedByPositionId=null;
  const deleted=deletePosition(m,'p');
  assert.equal(deleted.id,'p');
  assert.deepEqual(m.positions.map(p=>p.id),['q']);
+ assert.deepEqual(m.bookings,[]);
+ assert.equal(m.positions[0].representedByPositionId,null);
  assert.deepEqual(m.openingPositions,[]);
  assert.equal(m.priceHistories.p,undefined);
- assert.equal(m.snapshots[0].byPosition.p,'123.45','Past valuations remain intact');
+ assert.equal(m.snapshots[0].byPosition.p,undefined);
 });

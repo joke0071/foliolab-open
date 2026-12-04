@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {chromium,firefox,webkit} from 'playwright';
@@ -36,6 +37,7 @@ for(const engine of (process.env.KRAKEN_ORDER_ENGINES||'chromium').split(',')){
     const open=async files=>{
      await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
      await page.locator('#openCSVImport').click();
+     await selectCSVFormat(page,'preview');
      await page.locator('#csvFile').setInputFiles(files.map(payload));
      await field('shared','add-row').waitFor();
     };

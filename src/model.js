@@ -19,7 +19,7 @@ import {validatePurchaseEvidence} from './purchase-evidence.js';
 import {sourceDigest,validateImportSource,validateCSVSourceState} from './import-identity.js';
 import {rebuildAssets,listingId} from './assets.js';
 import {validateEconomicPosition,valueSign} from './defi.js';
-import {executeTransaction,captureOpenings,validateJournalEntry,ledgerQuantityAudit,restoreJournalCosts,validateTransferMatches,validateUnpricedUSDTransfers,validCalendarDate} from './transactions.js';
+import {executeTransaction,captureOpenings,validateJournalEntry,ledgerQuantityAudit,restoreJournalCosts,validateTransferMatches,validateUnpricedUSDTransfers,validCalendarDate,UNPRICED_KRAKEN_CASH} from './transactions.js';
 import {units,exact,preciseValue,quantityMath,SCALE} from './decimal.js';
 import {currentPositionValues} from './position-history.js';
 import {validateImportedPriceHistory,validateLocalBenchmarks} from './historical-csv.js';
@@ -101,7 +101,7 @@ export function validateWallet(wallet){if(!wallet?.enabled)return null;const cha
   if(chain==='btc-hd'&&!['auto','p2wpkh','p2sh-p2wpkh','p2pkh'].includes(addressType))throw Error('Unbekannter Bitcoin-HD-Adresstyp.');
   return {enabled:true,chain,address,contract,decimals,chainId,addressType};
 }
-export function createPosition(v,model,{legacyFX=false}={}){if(v.archived!==undefined&&typeof v.archived!=='boolean')throw Error('Ungültige Archivmarkierung.');const name=cleanString(v.name,110);if(!name)throw Error('Bitte einen Positionsnamen eingeben.');if(!model.providers.some(x=>x.id===v.providerId))throw Error('Bitte einen gültigen Anbieter auswählen.');
+export function createPosition(v,model,{legacyFX=false,allowUncovered=false}={}){if(v.archived!==undefined&&typeof v.archived!=='boolean')throw Error('Ungültige Archivmarkierung.');const name=cleanString(v.name,110);if(!name)throw Error('Bitte einen Positionsnamen eingeben.');if(!model.providers.some(x=>x.id===v.providerId))throw Error('Bitte einen gültigen Anbieter auswählen.');
   model.accounts??=[];const account=v.accountId?model.accounts.find(a=>a.id===v.accountId):defaultAccount(model,v.providerId);if(!account||account.providerId!==v.providerId)throw Error('Bitte ein Konto dieses Anbieters auswählen.');
   const mic=cleanString(v.mic,8).toUpperCase();
   if(mic&&!/^[A-Z0-9]{4}$/.test(mic))throw Error('Börsen-MIC muss aus vier Zeichen bestehen.');
@@ -111,7 +111,7 @@ export function createPosition(v,model,{legacyFX=false}={}){if(v.archived!==unde
   const kind=KINDS.includes(v.kind)?v.kind:'other';
   const wallet=kind==='crypto'?validateWallet(v.wallet):null;
   const math=quantityMath(wallet);
-  const quantityExact=math.exact(math.units(v.quantityExact??v.quantity??0));const quantity=safeNumber(quantityExact);
+  const quantityExact=math.exact(math.units(v.quantityExact??v.quantity??0));const quantity=safeNumber(quantityExact,allowUncovered?-1e18:0);
   const priceInput=v.price??0;
   if(!['string','number'].includes(typeof priceInput))throw Error('Der Kurs muss eine Zahl sein; boolesche oder strukturierte Werte sind ungültig.');
   if(v.priceExact!=null&&!['string','number'].includes(typeof v.priceExact))throw Error('Der exakte Kurs muss eine Zahl sein; boolesche oder strukturierte Werte sind ungültig.');
@@ -226,7 +226,10 @@ export function safeImport(raw,{migrate=false,report=null}={}){
   if(raw.version>=2){m.accounts=raw.accounts.map(a=>createAccount(a,m));uniqueIds(m.accounts,'Konten');}
   // v1 stored holdings directly under providers; create a default account per provider.
   if(raw.version===1)for(const p of m.providers)defaultAccount(m,p.id,'legacy-account:'+sourceDigest(p.id));
-  m.positions=raw.positions.map(p=>createPosition(enhanceKnownReferenceListing(p),m,{legacyFX:true}));uniqueIds(m.positions,'Positionen');
+  const uncoveredPositions=new Set(raw.journalEntries?.flatMap(entry=>(entry?.postings??[])
+   .filter(post=>post?.uncovered===true).map(post=>post.positionId)));
+  m.positions=raw.positions.map(p=>createPosition(enhanceKnownReferenceListing(p),m,
+   {legacyFX:true,allowUncovered:uncoveredPositions.has(p.id)}));uniqueIds(m.positions,'Positionen');
   validateCosmosHistoryPositions(m.walletHistory,m.positions);
   if(raw.priceHistories!=null){
    if(typeof raw.priceHistories!=='object'||Array.isArray(raw.priceHistories))throw Error('Kurshistorien im Backup sind beschädigt.');
@@ -310,8 +313,10 @@ export function safeImport(raw,{migrate=false,report=null}={}){
     throw Error('Eröffnung, Buchung und Kapitalzufluss widersprechen sich.');
    openingPositions.add(position.id);openingBookings.add(booking.id);
   }
-  if(m.journalEntries.filter(journal=>journal.opening).length!==openingBookings.size||
-   m.externalCashFlows.some(flow=>flow.amountEUR===null&&!openingBookings.has(flow.id)))
+  const unpricedCashFlows=new Set(m.bookings.filter(b=>journalById.get(b.journalEntryId)?.status===UNPRICED_KRAKEN_CASH&&
+  ['deposit','withdraw'].includes(b.type)).map(b=>b.id));
+ if(m.journalEntries.filter(journal=>journal.opening).length!==openingBookings.size||
+   m.externalCashFlows.some(flow=>flow.amountEUR===null&&!openingBookings.has(flow.id)&&!unpricedCashFlows.has(flow.id)))
    throw Error('Kapitalzufluss ohne eindeutig zugeordnete Eröffnung.');
   const linkedJournals=new Set(m.bookings.map(b=>b.journalEntryId).filter(Boolean)),sequences=new Set();
   for(const entry of m.journalEntries){

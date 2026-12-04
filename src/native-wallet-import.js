@@ -1,0 +1,188 @@
+import {div,exact,units} from './decimal.js';
+import {createAccount,createPosition,createProvider} from './model.js';
+import {sourceDigest,bookingOwnership,importWasDeleted,sourceUnmodified,nativeImportAsset,importTransactionHash} from './import-identity.js';
+import {executeTransaction,applyJournalCostReplay} from './transactions.js';
+
+const digest=value=>sourceDigest(JSON.stringify(value));
+const ledgerSource='ledger-live-csv-v1',bittrSource='bittr-csv-v1';
+const feeOnly=new Set(['FEES','DELEGATE','UNDELEGATE','WITHDRAW_UNBONDED']);
+const liquidPairs=new Set(['ETH:STETH','STETH:ETH','AVAX:SAVAX','SAVAX:AVAX']);
+
+function sourcePosition(model,providerKey,scope,asset,label){
+ const ledger=providerKey===ledgerSource,providerId='csv-p-'+digest(providerKey);
+ const accountKey=digest([providerKey,scope]),positionKey=digest([providerKey,scope,asset]);
+ const state=model.csvSourceState??={version:1,bindings:[],links:[]};
+ const accountId=state.bindings.find(b=>b.key===accountKey)?.accountId??'csv-a-'+accountKey;
+ const positionId=state.bindings.find(b=>b.key===positionKey)?.positionId??'csv-pos-'+positionKey;
+ const existing=model.positions.find(p=>p.id===positionId);
+ if(existing)return existing;
+ if(!model.providers.some(p=>p.id===providerId))
+  model.providers.push(createProvider({id:providerId,name:ledger?'Ledger Live':'Bittr',type:ledger?'wallet':'other'}));
+ if(!model.accounts.some(a=>a.id===accountId)){
+  model.accounts.push(createAccount({id:accountId,providerId,type:ledger?'wallet':'exchange',name:label},model));
+  state.bindings.push({key:accountKey,accountId,positionId:null});
+ }
+ const position=createPosition({id:positionId,providerId,accountId,name:asset,symbol:asset,kind:asset==='EUR'?'cash':'crypto',
+  currency:'EUR',price:asset==='EUR'?1:0,coinId:nativeImportAsset(asset)[1],managementSource:'transactions'},model);
+ model.positions.push(position);
+ state.bindings.push({key:positionKey,accountId,positionId});
+ model.version=6;
+ return position;
+}
+
+function existingRow(model,source,externalId,payload){
+ const prior=model.bookings.filter(b=>b.importSource?.sourceId===source&&b.importSource.fileId===externalId);
+ if(prior.some(b=>JSON.parse(b.importSource.sourcePayload).payload!==payload||!sourceUnmodified(model,b)))
+  throw Error('Ein bereits importierter Beleg wurde geändert.');
+ return prior.length>0;
+}
+
+function post(model,{source,externalId,payload,time,position,slot,type,quantity,transfer,...input}){
+ const evidenceId=digest([source,position.accountId,externalId]);
+ const id='csv-native:'+digest([evidenceId,slot]);
+ const b=executeTransaction(model,{id,type,date:time.slice(0,10),positionId:position.id,
+  quantity:exact(quantity),unitPrice:position.kind==='cash'?'1':'0',...input});
+ const entry=model.journalEntries.find(j=>j.id===b.journalEntryId);
+ Object.assign(entry,{source,sourceTime:time,evidenceIds:[evidenceId]});
+ if(transfer)entry.importTransfer=transfer;
+ if(type==='reward'){
+  entry.postings.push({id:id+':income',role:'income',positionId:null,accountId:null,quantityDeltaExact:null,amountBookEURExact:'0'});
+  b.amountEUR=null;b.amountExactEUR=null;b.unitPrice=null;
+ }
+ if(type==='deliver_in'||type==='deliver_out'){
+  b.amountEUR=null;b.amountExactEUR=null;b.unitPrice=null;
+ }
+ b.importSource={version:1,sourceId:source,accountId:position.accountId,externalId:externalId+':'+slot,
+  fileId:externalId,occurrence:1,ownership:'imported',sourcePayload:JSON.stringify({payload}),
+  ownedSnapshot:bookingOwnership(model,b)};
+ return b;
+}
+
+export function isLedgerSpam(row){
+ if(row.type!=='IN')return false;
+ if(units(row.amountExact??'0')===0n)return true;
+ return /(?:https?:|www\.|\.com\b|\.xyz\b|\.net\b|claim\s|visit\s|voucher\b|airdrop\s)/i.test(row.currency);
+}
+
+function ledgerEventKey(row){
+ // Use the source account and operation roles, independent of display names and market quotes.
+ return digest([row.scopeId,row.timestamp,row.type,row.txid]);
+}
+
+function ledgerEvents(model,rows,held,partial,findings){
+ const events=new Map(),ignored=[];
+ for(const row of rows){
+  if(row.status!=='Confirmed'||isLedgerSpam(row)||feeOnly.has(row.type)&&row.feeExact==='0'){
+   ignored.push(row.status!=='Confirmed'?'Ledger Live: nicht bestätigte Operation.':'Ledger Live: Operation ohne belegte Bestandswirkung.');
+   continue;
+  }
+  const issues=row.issues.filter(issue=>!issue.startsWith('Identische Exportzeilen')&&
+   !(feeOnly.has(row.type)&&row.feeExact!==null&&issue==='Keine belegte Menge.'));
+  if(issues.length)throw Error(issues.join(' '));
+  if(model.purchaseEvidence?.bitcoinLedger?.some(e=>e.id===row.observationId))continue;
+  const key=ledgerEventKey(row);
+  if(held.has(JSON.stringify([ledgerSource,key])))continue;
+  if(importWasDeleted(model,{sourceId:ledgerSource,fileId:key})){
+   findings.push({id:key,reason:'Dieser Ledger-Live-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.'});continue;
+  }
+  const group=events.get(key)??new Map();
+  group.set(row.observationId,row);events.set(key,group);
+ }
+ for(const [id,group] of events){
+  if(group.size<=1)continue;
+  const reason='Ledger Live: widersprüchliche Belege für dieselbe Operation.';
+  if(!partial)throw Error(reason);
+  findings.push({id,reason});events.delete(id);
+ }
+ return {rows:[...events.values()].map(group=>[...group.values()][0]),ignored};
+}
+
+function ledgerOperations(model,operations,partial,findings){
+ const grouped=new Map();
+ for(const row of operations){
+  const symbol=row.currency.toUpperCase(),[network]=nativeImportAsset(symbol);
+  const key=digest([network??symbol,row.timestamp,importTransactionHash(row.txid)??row.txid]);
+  const group=grouped.get(key)??[];group.push(row);grouped.set(key,group);
+ }
+ let duplicates=0;
+ const affected=new Set();
+ const prepare=(row,payload)=>{
+  const externalId=ledgerEventKey(row);
+  try{
+   if(existingRow(model,ledgerSource,externalId,payload)){duplicates++;return null;}
+  }catch(error){
+   if(!partial)throw error;
+   findings.push({id:externalId,reason:error.message});return null;
+  }
+  const symbol=row.currency.toUpperCase(),[network]=nativeImportAsset(symbol);
+  const position=sourcePosition(model,ledgerSource,row.accountRef,symbol,row.accountName||'Ledger Live');
+  if(model.positions.some(p=>p.wallet?.enabled&&p.wallet.address===row.accountIdentity&&p.symbol===symbol))
+   throw Error('Ledger Live: dieser Bestand wird bereits per Wallet-Scan verwaltet.');
+  affected.add(position.id);
+  return {source:ledgerSource,externalId,payload,time:row.timestamp,position,asset:symbol,network,hash:importTransactionHash(row.txid)};
+ };
+ for(const rows of [...grouped.values()].sort((a,b)=>a[0].timestamp.localeCompare(b[0].timestamp)||a[0].txid.localeCompare(b[0].txid))){
+  const outgoing=rows.filter(row=>row.type==='OUT'),incoming=rows.filter(row=>row.type==='IN');
+  const swap=outgoing.length===1&&incoming.length===1&&liquidPairs.has(outgoing[0].currency.toUpperCase()+':'+incoming[0].currency.toUpperCase());
+  if(swap){
+   const [out]=outgoing,[into]=incoming;
+   const payload=digest([out.observationId,into.observationId]);
+   const a=prepare(out,payload);
+   if(a){
+    const symbol=into.currency.toUpperCase();
+    if(model.positions.some(p=>p.wallet?.enabled&&p.wallet.address===into.accountIdentity&&p.symbol===symbol))
+     throw Error('Ledger Live: dieser Bestand wird bereits per Wallet-Scan verwaltet.');
+    const target=sourcePosition(model,ledgerSource,into.accountRef,symbol,into.accountName||'Ledger Live');
+    affected.add(target.id);
+    const fee=units(out.feeExact??'0'),quantity=units(out.amountExact)-fee;
+    if(out.feeExact===null||quantity<=0n)throw Error('Ledger Live: Swap-Abgang und Gebühr nicht eindeutig.');
+    const booking=post(model,{...a,slot:'swap',type:'swap',quantity,targetPositionId:target.id,targetQuantity:into.amountExact});
+    const entry=model.journalEntries.find(j=>j.id===booking.journalEntryId);
+    entry.evidenceIds.push(digest([ledgerSource,target.accountId,ledgerEventKey(into)]));
+    booking.importSource.ownedSnapshot=bookingOwnership(model,booking);
+    if(fee>0n)post(model,{...a,slot:'fee',type:'fee',quantity:fee});
+   }
+  }
+  for(const row of rows.sort((a,b)=>a.observationId.localeCompare(b.observationId))){
+   if(swap&&(row===outgoing[0]||row===incoming[0]))continue;
+   const a=prepare(row,row.observationId);
+   if(!a)continue;
+   const fee=units(row.feeExact??'0'),amount=units(row.amountExact??'0');
+   const out=row.type==='OUT',isIncoming=row.type==='IN';
+   if((out||feeOnly.has(row.type))&&row.feeExact===null)throw Error('Ledger Live: Gebühr oder Nullgebühr nicht belegt.');
+   if(out&&fee>amount)throw Error('Ledger Live: Gebühr überschreitet Brutto-Abgang.');
+   if(out||isIncoming){
+    const quantity=out?amount-fee:amount;
+    if(quantity>0n)post(model,{...a,slot:'principal',type:out?'deliver_out':'deliver_in',quantity,
+     transfer:{asset:a.asset,network:a.network,hash:a.hash}});
+   }else if(row.type==='REWARD'&&amount>0n)post(model,{...a,slot:'reward',type:'reward',quantity:amount});
+   if((out||feeOnly.has(row.type))&&fee>0n)post(model,{...a,slot:'fee',type:'fee',quantity:fee});
+  }
+ }
+ applyJournalCostReplay(model,[...affected]);
+ return duplicates;
+}
+
+export function previewNativeWalletImport(model,{operations,receipts},{held=new Set(),partial=false}={}){
+ const draft=structuredClone(model),findings=[];
+ let duplicates=0;
+ for(const receipt of [...new Map(receipts.map(r=>[r.id,r])).values()].sort((a,b)=>a.timestamp.localeCompare(b.timestamp)||a.id.localeCompare(b.id))){
+  if(held.has(JSON.stringify([bittrSource,receipt.id])))continue;
+  if(importWasDeleted(model,{sourceId:bittrSource,fileId:receipt.id})){
+   findings.push({id:receipt.id,reason:'Dieser Bittr-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.'});continue;
+  }
+  if(model.purchaseEvidence?.receipts?.some(r=>r.id===receipt.id)){duplicates++;continue;}
+  if(existingRow(draft,bittrSource,receipt.id,receipt.id)){duplicates++;continue;}
+  const cash=sourcePosition(draft,bittrSource,'bittr','EUR','Bittr'),btc=sourcePosition(draft,bittrSource,'bittr','BTC','Bittr');
+  const cost=units(receipt.fiatEUR),quantity=units(receipt.netBTC);
+  const a={source:bittrSource,externalId:receipt.id,payload:receipt.id,time:receipt.timestamp};
+  post(draft,{...a,position:cash,slot:'funding',type:'deposit',quantity:cost});
+  post(draft,{...a,position:btc,slot:'buy',type:'buy',quantity,cashPositionId:cash.id,
+   unitPrice:exact(div(cost,quantity)),tradeAmountEURExact:receipt.fiatEUR});
+  post(draft,{...a,position:btc,slot:'delivery',type:'deliver_out',quantity,
+   transfer:{asset:'BTC',network:'bitcoin',hash:receipt.txid}});
+ }
+ const ledger=ledgerEvents(draft,operations,held,partial,findings);
+ duplicates+=ledgerOperations(draft,ledger.rows,partial,findings);
+ return {draft:draft.bookings.length===model.bookings.length?model:draft,duplicates,findings,excluded:[...new Set(ledger.ignored)]};
+}

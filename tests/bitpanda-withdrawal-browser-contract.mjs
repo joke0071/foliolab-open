@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {source,fixture} from './bitpanda-import-fixture.mjs';
@@ -15,7 +16,7 @@ export async function bitpandaWithdrawalBrowserContract({browser,base,engine,mod
  await p.reload();await ready();
  const before=await read(),f=fixture(),groups=prepareBitpandaSourcePlan([source()]).groups;
  const file={name:'synthetic-bitpanda.csv',mimeType:'text/csv',buffer:Buffer.from(source())};
- const open=async()=>{await p.locator('#openCSVImport').click();await p.locator('#csvFile').setInputFiles(file);await clickDisclosed(p.locator('[data-bitpanda="simulate"]'));};
+ const open=async()=>{await p.locator('#openCSVImport').click();await selectCSVFormat(p,'preview');await p.locator('#csvFile').setInputFiles(file);await clickDisclosed(p.locator('[data-bitpanda="simulate"]'));};
  await open();await p.locator('[data-bitpanda="operation"]').selectOption('withdraw');
  await p.locator('[data-bitpanda-group="'+groups[0].id+'"]').uncheck();
  const key=Object.keys(f.assignments).find(k=>f.assignments[k]==='bp0');
@@ -58,7 +59,7 @@ export async function bitpandaWithdrawalBrowserContract({browser,base,engine,mod
  const offlineRecord=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
  await controlledStorageFixture(page,offlineReady,offlineRecord);
  await page.evaluate(async m=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();},restored);await page.reload();await offlineReady();await offline.setOffline(true);await page.reload();await offlineReady();
- await page.locator('#openCSVImport').click();await page.locator('#csvFile').setInputFiles(file);await clickDisclosed(page.locator('[data-bitpanda="simulate"]'));await page.locator('[data-bitpanda="net"]').check();await page.locator('[data-bitpanda="simulate"]').click();await page.locator('[data-bitpanda="status"]').filter({hasText:'dauerhaft zurückgenommen'}).waitFor();assert.ok(await page.locator('#saveDialog').isDisabled());assert.deepEqual(JSON.parse((await offlineRecord()).raw).journalEntries,restored.journalEntries);await offline.close();assert.deepEqual(errors,[]);
+ await page.locator('#openCSVImport').click();await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles(file);await clickDisclosed(page.locator('[data-bitpanda="simulate"]'));await page.locator('[data-bitpanda="net"]').check();await page.locator('[data-bitpanda="simulate"]').click();await page.locator('[data-bitpanda="status"]').filter({hasText:'dauerhaft zurückgenommen'}).waitFor();assert.ok(await page.locator('#saveDialog').isDisabled());assert.deepEqual(JSON.parse((await offlineRecord()).raw).journalEntries,restored.journalEntries);await offline.close();assert.deepEqual(errors,[]);
  console.log('UH03 Bitpanda '+engine+': persistent terminal withdrawal through real shared UI, exact independent before/after controls, seven widths/Axe, approval race, quota/one CAS revision, retained original/reimport block/reload/encrypted restore/offline PWA PASS');
  return reused();
 }

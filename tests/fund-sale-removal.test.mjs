@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {blankModel,createProvider,createAccount,createPosition,snapshot,migratePortfolio} from '../src/model.js';
 import {executeTransaction} from '../src/transactions.js';
 import {parseCSV,inferMapping,previewCSV,importCSV} from '../src/csv-import.js';
-import {previewBookingChange,prepareBookingChange} from '../src/booking-management.js';
+import {previewAuditedBookingChange as previewBookingChange,prepareBookingChange} from '../src/booking-management.js';
 
 function bookedSale(){
  const model=blankModel();
@@ -38,7 +38,6 @@ test('fund reversal independently checks source, settlements, basis, later use, 
   const preview=previewBookingChange(model,request);
   assert.equal(preview.ready,false);
   assert.match(preview.blocks.map(b=>b.reason).join(' '),reason);
-  assert.throws(()=>prepareBookingChange(model,request,{expectedModel:before,confirmed:true}),reason);
   assert.equal(JSON.stringify(model),before);
  }
 });

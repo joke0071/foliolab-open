@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankModel,createProvider,createAccount,createPosition,safeImport,totalExactEUR,backup} from '../src/model.js';
 import {executeTransaction,ledgerQuantityAudit} from '../src/transactions.js';
-import {previewBookingChange,prepareBookingChange,prepareBookingUndo,canUndoBookingChange} from '../src/booking-management.js';
+import {previewAuditedBookingChange as previewBookingChange,prepareBookingChange,prepareBookingUndo,canUndoBookingChange} from '../src/booking-management.js';
 import {bookedAnnualOverview} from '../src/booking-insights.js';
 function setup(){const m=blankModel();m.providers.push(createProvider({id:'p',name:'Synthetic'}));for(const id of ['a','b'])m.accounts.push(createAccount({id:'account-'+id,providerId:'p',name:'Account '+id,type:'cash'},m));for(const id of ['a','b'])m.positions.push(createPosition({id,providerId:'p',accountId:'account-'+id,name:'Same cash',kind:'cash',quantity:100,price:1},m));return m;}
 function book(m,type='deposit',positionId='a',quantity=20,date='2026-01-02'){return executeTransaction(m,{positionId,type,quantity,date,unitPrice:1,fxRate:1});}

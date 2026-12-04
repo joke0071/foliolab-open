@@ -18,8 +18,8 @@ test('batch row hints exactly preserve ordered fresh legacy reasons, including a
  for(const [label,change] of cases){const m=transferFixture(),originalIds=m.bookings.map(b=>b.id);change(m);const ids=[...originalIds,'absent'],before=JSON.stringify(m),actual=bookingRowsActionReasons(m,ids);for(const id of ids)assert.deepEqual(actual.get(id),bookingRowActionReasons(m,id),label+' '+id);assert.equal(JSON.stringify(m),before,label+' is read-only');}
 });
 test('row indices do not survive a subsequent call or grant economic permissions',()=>{
- const m=transferFixture(),ids=m.bookings.map(b=>b.id),initial=bookingRowsActionReasons(m,ids);assert.deepEqual(initial.get('out').remove,[]);
- m.externalCashFlows.push(structuredClone(m.externalCashFlows[0]));const changed=bookingRowsActionReasons(m,ids);assert.ok(changed.get('out').remove.some(r=>r.includes('Kapitalfluss')));assert.deepEqual(initial.get('out').remove,[],'prior result is an immutable observation, not a live cache');assert.deepEqual(changed.get('out'),bookingRowActionReasons(m,'out'));
+ const m=transferFixture(),ids=m.bookings.map(b=>b.id),initial=bookingRowsActionReasons(m,ids,{direct:true});assert.deepEqual(initial.get('out').remove,[]);
+ m.externalCashFlows.push(structuredClone(m.externalCashFlows[0]));const changed=bookingRowsActionReasons(m,ids,{direct:true});assert.ok(changed.get('out').edit.some(r=>r.includes('Kapitalfluss')));assert.deepEqual(changed.get('out').remove,[]);assert.deepEqual(initial.get('out').remove,[],'prior result is an immutable observation, not a live cache');assert.deepEqual(changed.get('out').notes,bookingRowActionReasons(m,'out').notes);
  const before=JSON.stringify(m);assert.throws(()=>previewBookingChange(m,{ids:['out'],action:'remove',reason:'SYNTHETIC'}),/Doppelte oder leere ID/,'fresh complete action validation still rejects ambiguous canonical data');assert.equal(JSON.stringify(m),before);
  assert.deepEqual([...bookingRowsActionReasons(m,[])],[]);
 });

@@ -1,3 +1,4 @@
+import {previewPortfolioRemoval} from './portfolio-removal.js';
 /** #165 phase 1: read-only provenance and transient selection. No mutation API. */
 import {bookingHistoryRows,setArchivePresentation} from './booking-history.js';
 import {ledgerQuantityAudit} from './transactions.js';
@@ -410,7 +411,7 @@ function eligibility(model,b,action,{checkReferences=true,index=null}={}){
  }catch{reasons.push('Exakte Mengen- oder Journalnachweise sind ungültig.');}
  return [...new Set(reasons)];
 }
-export function previewBookingChange(model,request){
+export function previewAuditedBookingChange(model,request){
  const ids=request?.ids,action=request?.action;
  if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||!['notes','edit','remove'].includes(action))throw Error('Ungültiger Änderungsauftrag.');
  if(ids.length>200)throw Error('Höchstens 200 Buchungen je Änderung prüfen; Auswahl eingrenzen.');
@@ -513,6 +514,18 @@ export function previewBookingChange(model,request){
  });
  result.ready=true;result.candidate=candidate;result.afterTotalEURExact=totalExactEUR(candidate);result.auditId=auditId;return result;
 }
+export function previewBookingChange(model,request){
+ if(request?.action!=='remove')return previewAuditedBookingChange(model,request);
+ // Keep the original amendment receipt where its contract still applies.
+ // Complex removals use the same journal projection as account and position removal.
+ if(request.reason&&request.ids?.length<=200){
+  const audited=previewAuditedBookingChange(model,request);
+  if(audited.ready)return audited;
+ }
+ const effect=previewPortfolioRemoval(model,{kind:'booking',ids:request.ids});
+ return {...effect,action:'remove',ids:[...request.ids],blocks:[],ready:true,candidate:effect.draft,effects:[],
+  beforeTotalEURExact:totalExactEUR(model),afterTotalEURExact:totalExactEUR(effect.draft)};
+}
 export function prepareBookingChange(model,request,{expectedModel,confirmed}={}){
  if(confirmed!==true||expectedModel!==raw(model))throw Error('Bestätigung fehlt oder Vorschau ist veraltet.');
  const preview=previewBookingChange(model,request);if(!preview.ready)throw Error(preview.blocks.map(x=>x.reason).join(' '));
@@ -528,7 +541,7 @@ export function prepareBookingUndo(model,receipt){
 export function bookingChangePermissions(model,id){
  rows(model);safeImport(clone(model));const b=model.bookings.find(b=>b.id===id);
  const audit=ledgerQuantityAudit(model).ok?[]:['Journal und Bestände stimmen nicht überein.'];
- return Object.fromEntries(['notes','edit','remove'].map(action=>[action,[...audit,...eligibility(model,b,action)]]));
+ return {...Object.fromEntries(['notes','edit'].map(action=>[action,[...audit,...eligibility(model,b,action)]])),remove:b?audit:['Buchung nicht vorhanden.']};
 }
 /** Note-only edits retain the original financial event exactly. */
 function economicBookingChange(booking,values){
@@ -571,7 +584,7 @@ export function prepareBookingArchive(model,{ids,archived},{expectedModel,confir
 /** Row controls use the same eligibility rules; expensive cross-portfolio reference review stays on demand. */
 export function bookingRowActionReasons(model,id){
  const b=model.bookings.find(b=>b.id===id);
- return {notes:eligibility(model,b,'notes',{checkReferences:false}),remove:eligibility(model,b,'remove',{checkReferences:false})};
+ return {notes:eligibility(model,b,'notes',{checkReferences:false}),remove:b?[]:['Buchung nicht vorhanden.']};
 }
 
 /** One synchronous read-only row review. Indices never escape this call or grant
@@ -585,5 +598,5 @@ export function bookingRowsActionReasons(model,ids,{direct=false}={}){
   if(b.importSource){const key=importSourceKey(b.importSource),file=importFileKey(b);index.importKeys.set(key,(index.importKeys.get(key)||0)+1);index.importFiles.set(file,(index.importFiles.get(file)||0)+1);}
  }
  for(const flow of model.externalCashFlows){if(!index.flows.has(flow.id))index.flows.set(flow.id,[]);index.flows.get(flow.id).push(flow);}
- return new Map(ids.map(id=>{const b=bookings.get(id);return [id,{notes:eligibility(model,b,'notes',{checkReferences:false,index}),remove:eligibility(model,b,'remove',{checkReferences:false,index}),...(direct&&b?{edit:eligibility(model,b,'edit',{checkReferences:false,index})}:{})}];}));
+ return new Map(ids.map(id=>{const b=bookings.get(id);return [id,{notes:eligibility(model,b,'notes',{checkReferences:false,index}),remove:b?[]:['Buchung nicht vorhanden.'],...(direct&&b?{edit:eligibility(model,b,'edit',{checkReferences:false,index})}:{})}];}));
 }

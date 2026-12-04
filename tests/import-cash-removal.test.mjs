@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankModel,createProvider,createAccount,createPosition,safeImport,backup,totalExactEUR} from '../src/model.js';
 import {parseCSV,inferMapping,previewCSV,importCSV} from '../src/csv-import.js';
-import {previewBookingChange,prepareBookingChange,prepareBookingUndo,bookingChangePermissions} from '../src/booking-management.js';
+import {previewAuditedBookingChange as previewBookingChange,prepareBookingChange,prepareBookingUndo,bookingChangePermissions} from '../src/booking-management.js';
 import {executeTransaction,ledgerQuantityAudit} from '../src/transactions.js';
 import {provenCashImport} from '../src/import-identity.js';
 function fixture(type='deposit'){

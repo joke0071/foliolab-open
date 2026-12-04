@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import {linkBridgeFixture} from './kraken-link-bridge-fixture.mjs';
 import {solanaBridgeFixture} from './kraken-solana-bridge-fixture.mjs';
 import {ethereumBridgeFixture} from './kraken-ethereum-bridge-fixture.mjs';
@@ -71,7 +72,7 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   }
   const before=await read();
   const file={name:'synthetic-kraken.csv',mimeType:'text/csv',buffer:Buffer.from(source())};
-  const openImport=async()=>{await page.locator('#openCSVImport').click();await page.locator('#csvFile').setInputFiles(file);await page.locator('#csvKrakenEconomic').waitFor();};
+  const openImport=async()=>{await page.locator('#openCSVImport').click();await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles(file);await page.locator('#csvKrakenEconomic').waitFor();};
   const open=async()=>{await page.goto(base+'?page=bookings');await openImport();};
   await open();assert.deepEqual(await read(),before);
   assert.equal(await page.locator('#saveDialog').isDisabled(),true);assert.equal(await page.locator('[data-kraken="more-bindings"]').isHidden(),true);assert.equal(await page.locator('[data-kraken="more"]').isHidden(),true);
@@ -141,7 +142,7 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await controlledStorageFixture(offlinePage,ready,record);
   await offlinePage.evaluate(async model=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(model);s.close();},withdrawn.model);
   await offlinePage.reload();await ready();await offlineContext.setOffline(true);await offlinePage.reload();await ready();
-  await offlinePage.locator('#openCSVImport').click();await offlinePage.locator('#csvFile').setInputFiles(file);await clickDisclosed(offlinePage.locator('[data-kraken="simulate"]'));await offlinePage.locator('[data-kraken="status"]').filter({hasText:'1 gesperrt'}).waitFor();assert.equal(await offlinePage.locator('#saveDialog').isDisabled(),true);
+  await offlinePage.locator('#openCSVImport').click();await selectCSVFormat(offlinePage,'preview');await offlinePage.locator('#csvFile').setInputFiles(file);await clickDisclosed(offlinePage.locator('[data-kraken="simulate"]'));await offlinePage.locator('[data-kraken="status"]').filter({hasText:'1 gesperrt'}).waitFor();assert.equal(await offlinePage.locator('#saveDialog').isDisabled(),true);
   const offline=JSON.parse((await record()).raw);assert.equal(offline.version,5);assert.equal(offline.bookings.length,withdrawn.model.bookings.length);await offlineContext.close();
   if(published){
    if(replay)assert.ok(reused()>0,'Worker-blocked financial case used audited resources');

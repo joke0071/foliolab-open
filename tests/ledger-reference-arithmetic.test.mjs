@@ -137,8 +137,9 @@ test('AP05 edits and removes an earlier trade through the shared journal and can
  assert.deepEqual(values(removal.candidate),[['0','0','-5'],['1995',null,null]]);
  assert.equal(JSON.stringify(prepareBookingUndo(removal.candidate,removal.receipt)),baseline);
  assert.equal(JSON.stringify(m),baseline);
- assert.throws(()=>prepareBookingChange(removal.candidate,{...baseRequest,ids:[newer.id],action:'remove'},
-  {expectedModel:JSON.stringify(removal.candidate),confirmed:true}),/negativem Bestand/);
+ const shortfall=prepareBookingChange(removal.candidate,{...baseRequest,ids:[newer.id],action:'remove'},
+  {expectedModel:JSON.stringify(removal.candidate),confirmed:true});
+ assert.deepEqual(values(shortfall.candidate),[['-1',null,null],['2025',null,null]]);
 });
 
 test('AP05 moving a manual trade to another depot and date replays both positions and settlement accounts',async()=>{

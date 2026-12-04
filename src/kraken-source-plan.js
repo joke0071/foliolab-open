@@ -29,7 +29,7 @@ export function krakenAutoallocationPairs(rows){
  return directions.size===1?pairs:null;
 }
 /** Each Ledger ID owns its complete payload; refid groups never replace leg identities. */
-export function prepareKrakenSourcePlan(inputs){
+export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
  if(!Array.isArray(inputs)||!inputs.length||inputs.length>20)throw Error('Kraken: 1 bis 20 Originaldateien erforderlich.');
  const trades=[],fx=[],observations=new Map(),conflicts=new Set();let repeated=0,total=0;
  for(const [fileIndex,input] of inputs.entries()){
@@ -38,13 +38,16 @@ export function prepareKrakenSourcePlan(inputs){
   if(doc.kind==='kraken-trades'){trades.push(doc);continue;}
   if(doc.kind==='kraken-fx'){fx.push(doc);continue;}
   for(const row of doc.rows){
-   const v=row.values,payloadDigest=digest(KRAKEN_LEDGER_HEADERS.map(h=>[h,v[h]]));
+   const v=row.values;
+   if(v.type==='trade'&&v.subclass==='internal'&&v.asset==='FEE')continue;
+   if(nativeAccounting&&v.type==='earn'&&['autoallocation','autoallocate'].includes(v.subtype))continue;
+   const payloadDigest=digest([...KRAKEN_LEDGER_HEADERS.map(h=>[h,v[h]]),...(row.transferHash?[['txhash',row.transferHash]]:[])]);
    // Source account binding is deliberately absent here, supplied by the later confirmed import.
    const identity=v.txid?digest(['kraken-ledger-v1',v.txid]):null;
    const key=identity??digest(['unidentified',observations.size,payloadDigest]);
    const prior=observations.get(key);
    if(prior){if(prior.payloadDigest!==payloadDigest)conflicts.add(key);else repeated++;}
-   else observations.set(key,{identity,payloadDigest,values:v,numbers:row.numbers,issues:[...row.issues],occurrences:[]});
+   else observations.set(key,{identity,payloadDigest,values:v,transferHash:row.transferHash,numbers:row.numbers,issues:[...row.issues],occurrences:[]});
    observations.get(key).occurrences.push({file:fileIndex,line:row.line});
   }
  }
@@ -55,12 +58,14 @@ export function prepareKrakenSourcePlan(inputs){
   // A declared exact zero has no fee movement to denominate. Unknown fees stay blocked.
   if(conflicts.has(row.identity))row.issues.push('Dieselbe Ledger-ID enthält widersprüchliche Quellfelder.');
   const {amount,fee,balance}=row.numbers,v=row.values;
+  const thirdAsset=fee!==null&&units(fee)>0n&&v.feecurrency!==v.asset;
+  const balanceFee=nativeAccounting&&thirdAsset?'0':fee;
   row.streamId=digest(['kraken-stream-v1',streamOf(v)]);
   row.amountExact=amount;row.feeExact=fee;row.balanceExact=balance;
-  row.beforeExact=amount===null||fee===null||balance===null?null:exact(units(balance)-units(amount)+units(fee));
-  row.deltaExact=amount===null||fee===null?null:exact(units(amount)-units(fee));
+  row.beforeExact=amount===null||fee===null||balance===null?null:exact(units(balance)-units(amount)+units(balanceFee));
+  row.deltaExact=amount===null||fee===null?null:exact(units(amount)-units(balanceFee));
   // The documented Kraken balance equation is in the row's asset. Never convert fee currency.
-  if(fee!==null&&units(fee)!==0n&&v.feecurrency!==v.asset)row.issues.push('Gebührenasset widerspricht dem Asset der Kraken-Saldobewegung.');
+  if(thirdAsset&&!nativeAccounting)row.issues.push('Gebührenasset widerspricht dem Asset der Kraken-Saldobewegung.');
  }
  const groups=new Map();
  for(const row of rows){
@@ -83,7 +88,7 @@ export function prepareKrakenSourcePlan(inputs){
   for(const r of g.rows){
    if(!movements.has(r.streamId))movements.set(r.streamId,{streamId:r.streamId,asset:r.values.asset,wallet:r.values.wallet,subclass:r.values.subclass,amount:0n,fee:0n,known:true});
    const m=movements.get(r.streamId);
-   if(r.amountExact===null||r.feeExact===null)m.known=false;else{m.amount+=units(r.amountExact);m.fee+=units(r.feeExact);}
+   if(r.amountExact===null||r.feeExact===null)m.known=false;else{m.amount+=units(r.amountExact);m.fee+=units(r.amountExact)-units(r.deltaExact);}
   }
   return {id:g.id,kind,issues:[...new Set(issues)],rows:g.rows,
    outgoing:negative.map(r=>({identity:r.identity,streamId:r.streamId,quantityExact:exact(abs(units(r.amountExact)))})),

@@ -115,3 +115,5 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
  }catch(error){await page.screenshot({path:'artifacts/gates/marketstack/'+engine+'-failure.png',fullPage:true}).catch(()=>{});throw error;}
  finally{writeFileSync('artifacts/gates/marketstack.json',JSON.stringify(report,null,2));await context.close();await browser.close();}
 }
+
+clearTimeout(deadline);

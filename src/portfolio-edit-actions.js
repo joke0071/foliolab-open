@@ -2,6 +2,7 @@
  * Historical financial data is never silently revalued with today's quotes.
  */
 import {exact,units} from './decimal.js';
+import {preparePortfolioRemoval} from './portfolio-removal.js';
 
 const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
  Number.isFinite(Date.parse(value+'T12:00:00Z'))&&
@@ -58,20 +59,13 @@ export function deleteSnapshot(model,id){
 export function assertPositionDeletable(model,id){
  const item=model.positions.find(x=>x.id===id);
  if(!item)throw Error('Position nicht mehr vorhanden.');
- if(model.bookings.some(x=>x.positionId===id||x.targetPositionId===id)||
-    model.journalEntries.some(e=>e.postings?.some(x=>x.positionId===id)))
-  throw Error('Position hat Buchungen oder Journal-Einträge und kann nicht gelöscht werden.');
- if(model.positions.some(x=>x.representedByPositionId===id))
-  throw Error('Position wird von einer DeFi-Verknüpfung referenziert und kann nicht gelöscht werden. Bitte zuerst die Verknüpfung lösen.');
  return item;
 }
 /** One shared removal operation; validate every ID before touching any collection. */
 export function deletePositions(model,ids){
  if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)throw Error('Ungültige Löschmenge.');
- const items=ids.map(id=>assertPositionDeletable(model,id)),selected=new Set(ids);
- model.positions=model.positions.filter(x=>!selected.has(x.id));
- model.openingPositions=model.openingPositions.filter(x=>!selected.has(x.positionId));
- if(model.priceHistories)for(const id of selected)delete model.priceHistories[id];
+ const items=ids.map(id=>assertPositionDeletable(model,id));
+ Object.assign(model,preparePortfolioRemoval(model,{kind:'position',ids}));
  return items;
 }
 export function deletePosition(model,id){return deletePositions(model,[id])[0];}
