@@ -1,0 +1,14 @@
+# AP43/E01.T · Kraken-Order und FX
+
+Karte 12 ist der nächste ausführbare Umfang. Für Karte 9 dokumentiert Abschnitt 4 der Roadmap weiterhin die offene X02-Lücke. Die öffentliche [Beschreibung des Trade-Republic-Exports](https://foliologic.app/import/trade-republic) nennt Transaktionsexport und Einzelabrechnung. Ein zusammengehöriges österreichisches Belegpaar mit Kauf und tatsächlichem Cash-Settlement liegt damit weiterhin offen.
+
+Kraken dokumentiert `ordertxid` als gemeinsame Order-ID und Trades-`txid` als ID der einzelnen Ausführung. Das Trades-Feld `ledgers` nennt die Ledger-IDs. Die in Trades angezeigte Gebühr lautet auf die Kurswährung. Asset, Gebühr und Saldo im Ledger sind für die tatsächliche Belastung maßgeblich. [Trades-Felder](https://support.kraken.com/articles/360001184886-how-to-interpret-trades-history-fields) · [Ledger-Felder](https://support.kraken.com/articles/360001169383-how-to-interpret-ledger-history-fields)
+
+## Geprüfter synthetischer Umfang
+
+- Zwei gleichartige ETH/USD-Spotkäufe haben dieselbe Order-ID und unterschiedliche Fill-IDs. Pro Fill werden exakt drei Ledger-Zeilen über ihre IDs zugeordnet. In der synthetischen Datei entspricht außerdem die Ledger-`refid` der Fill-ID. Diese Zuordnung, der Sekundenzeitpunkt und alle drei Bewegungsrollen werden geprüft.
+- Jede Ausführung belegt 0,25 ETH Zugang und 500,00 USD Abbuchung. Die separate EUR-Ledgerzeile mit Null im Hauptbetrag belegt 0,50 EUR Gebühr. Die Trades-Gebührenangabe von 0,625 USD bleibt dokumentarisch. Der Kursbeleg ist eine separate FolioLab-CSV mit `fill_txid`, `fx_eur_per_usd` und `fx_reference`. Beim belegten Kurs von 0,80 EUR je USD beträgt der EUR-Hauptbetrag je Fill 400,00 EUR. Fehlt der Beleg, bleibt der historische EUR-Hauptbetrag im Journal unbekannt.
+- Die unabhängige Saldenprobe ergibt 1.500,00 − 500,00 − 500,00 = 500,00 USD, 0 + 0,25 + 0,25 = 0,50 ETH und 10,00 − 0,50 − 0,50 = 9,00 EUR. Es entstehen zwei Kauf- und zwei Gebührenbuchungen. Überlappende Quellzeilen bringen keine zusätzliche Wirkung.
+- Der normale Buchungs-Dateidialog leitet passende Dokumente in den gemeinsamen Import. Die Dateien können gemeinsam oder über „Kraken-Gegenbeleg ergänzen“ nacheinander geladen werden. Die erste Dateiauswahl bleibt im geöffneten Dialog. Der bestätigte vollständige Entwurf wird einmal atomar übernommen. Widersprüche sind vor der Übernahme sichtbar.
+
+X01 bleibt offen. Verfügbar sind die offiziellen Feldbeschreibungen, die Nachweise zum vorhandenen Ledger-Import und die erfundene Zwei-Fill-Probe. Für die Qualifikation des realen Dialekts fehlt ein zulässig verwendbarer Trades- und Ledgers-Export derselben Order mit zwei Fills und tatsächlich belasteter Gebühr in der dritten Währung. [Synthetische Probe](../tests/kraken-order-fixture.mjs) · [Fachtest](../tests/kraken-order.test.mjs) · [Bedientest](../tests/browser-kraken-order.mjs)

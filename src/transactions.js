@@ -3,6 +3,7 @@ import {assetKey} from './assets.js';
 import {units,exact,mul,div,SCALE,quantityMath} from './decimal.js';
 import {bookingOwnership,sourceDigest,provenBookingRemovalImport,sourceUnmodified,validateImportSource} from './import-identity.js';
 import {FX_UNKNOWN} from './fx-state.js';
+export const UNPRICED_KRAKEN_BUY='unpriced-kraken-usd-buy';
 export const UNPRICED_USD_PRINCIPAL='unpriced-native-usd-principal';
 
 /** Existing canonical-day check shared by readers and journal validation.
@@ -195,6 +196,15 @@ export function validateJournalEntry(entry){
   if(entry.type!=='transfer'||entry.nativeCurrency!=='USD'||entry.postings.length!==2||!out?.id||!incoming?.id||out.id===incoming.id||out.role!=='transfer-out'||incoming.role!=='transfer-in'||!out.positionId||!incoming.positionId||out.positionId===incoming.positionId||!out.accountId||!incoming.accountId||out.accountId===incoming.accountId||entry.postings.some(p=>p.amountBookEURExact!==FX_UNKNOWN)||units(out.quantityDeltaExact)>=0n||units(incoming.quantityDeltaExact)!==-units(out.quantityDeltaExact))throw Error('Unbewerteter USD-Hauptbetrag im Journal widersprüchlich.');
   return entry; // Balanced by the same native USD principal, never by adding UNKNOWN EUR.
  }
+ if(entry.status===UNPRICED_KRAKEN_BUY){
+  const [asset,cash]=entry.postings;
+  if(entry.type!=='buy'||entry.postings.length!==2||!asset?.id||!cash?.id||asset.id===cash.id||
+   asset.role!=='asset'||cash.role!=='cash'||asset.positionId===cash.positionId||!asset.positionId||!cash.positionId||
+   !asset.accountId||!cash.accountId||cash.positionId!==entry.cashPositionId||units(asset.quantityDeltaExact)<=0n||
+   units(cash.quantityDeltaExact)>=0n||entry.postings.some(p=>p.amountBookEURExact!==FX_UNKNOWN))
+   throw Error('Unbewerteter USD-Kauf im Journal widersprüchlich.');
+  return entry;
+ }
  if(entry.nativeCurrency!==undefined)throw Error('Unbekannter nativer Journalvertrag.');
  const ids=new Set(),sum=entry.postings.reduce((n,p)=>{
   if(!p.id||ids.has(p.id)||!p.role||p.amountBookEURExact==null)throw Error('Journal-Buchung ungültig.');
@@ -239,8 +249,33 @@ export function validateJournalEntry(entry){
 
  return entry;
 }
+function validateUnpricedKrakenBuys(model,pendingJournalId){
+ const byJournal=new Map(),positions=new Map(model.positions.map(p=>[p.id,p]));
+ for(const b of model.bookings){
+  if(byJournal.has(b.journalEntryId))byJournal.set(b.journalEntryId,null);
+  else byJournal.set(b.journalEntryId,b);
+ }
+ for(const j of model.journalEntries){
+  if(j.status!==UNPRICED_KRAKEN_BUY)continue;
+  validateJournalEntry(j);
+  const [asset,cash]=j.postings,b=byJournal.get(j.id),p=positions.get(asset.positionId),c=positions.get(cash.positionId);
+  const fail=()=>{throw Error('Unbewerteter Kraken-Kauf ohne passenden Ausführungsbeleg.');};
+  if(!b||p?.kind!=='crypto'||p.symbol!=='ETH'||p.currency!=='EUR'||c?.kind!=='cash'||c.currency!=='USD'||
+   p.providerId!==c.providerId||p.accountId!==asset.accountId||c.accountId!==cash.accountId||b.id!==j.id||
+   b.positionId!==p.id||b.cashPositionId!==c.id||b.date!==j.date||b.type!=='buy'||b.fxRate!==null||b.amountEUR!==null||
+   b.amountExactEUR!==null||b.external||b.reconciliationStatus!==j.status||b.quantityExact!==asset.quantityDeltaExact)fail();
+  if(j.id===pendingJournalId)continue;
+  const source=b.importSource;
+  let action;
+  try{action=JSON.parse(source?.sourcePayload).action;}catch{fail();}
+  if(j.source!=='kraken-uh03-v1'||source?.sourceId!==j.source||!sourceUnmodified(model,b)||!action||
+   action.fxRate!==FX_UNKNOWN||action.type!=='buy'||action.positionId!==p.id||action.cashPositionId!==c.id||
+   action.quantity!==b.quantityExact||action.tradeAmountUSDExact!==exact(-units(cash.quantityDeltaExact)))fail();
+ }
+}
 /** Bind the narrow UNKNOWN journal to its exact booking and own USD cash accounts. */
 export function validateUnpricedUSDTransfers(model,{pendingJournalId=null}={}){
+ if(model.journalEntries?.some(j=>j.status===UNPRICED_KRAKEN_BUY))validateUnpricedKrakenBuys(model,pendingJournalId);
  for(const j of model.journalEntries||[]){
   if(j.status!==UNPRICED_USD_PRINCIPAL)continue;
   validateJournalEntry(j);const [out,incoming]=j.postings,bookings=(model.bookings||[]).filter(b=>b.journalEntryId===j.id),b=bookings[0],p=model.positions.find(p=>p.id===out.positionId),t=model.positions.find(p=>p.id===incoming.positionId);
@@ -585,8 +620,8 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
  const charges=fee+tax;
  if(kind==='buy'||kind==='sell'){
    const side=kind==='buy'?1n:-1n;
-   post('asset',side*cash,p,side*qty);
-   const net=v.netSettlement?units(v.netSettlement.cashExact):kind==='buy'?-(cash+charges):cash-charges;
+   post('asset',cash===null?FX_UNKNOWN:side*cash,p,side*qty);
+   const net=cash===null?FX_UNKNOWN:v.netSettlement?units(v.netSettlement.cashExact):kind==='buy'?-(cash+charges):cash-charges;
    post(linkedCash?'cash':'clearing',net,linkedCash,linkedCash?units(linkedCash.lastCashDeltaExact):null);
    if(v.netSettlement)post('unresolved-net-amount',-side*cash-units(v.netSettlement.cashExact));
    if(fee)post('fee',fee);
@@ -615,8 +650,8 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
   cashPositionId:linkedCash?.id||null,
   ...(v.opening?{opening:structuredClone(v.opening)}:{}),
   ...(v.netSettlement?{netSettlementId:v.netSettlement.id}:{}),
-  ...(cash===null&&!v.opening?{nativeCurrency:'USD'}:{}),
-  status:cash===null&&!v.opening?UNPRICED_USD_PRINCIPAL:v.netSettlement?'unresolved-net-settlement':kind==='fee'&&p.kind==='crypto'?'unpriced-asset-fee':['buy','sell'].includes(kind)&&!linkedCash?'unresolved-clearing':'recorded',
+  ...(cash===null&&kind==='transfer'?{nativeCurrency:'USD'}:{}),
+  status:cash===null&&kind==='buy'?UNPRICED_KRAKEN_BUY:cash===null&&!v.opening?UNPRICED_USD_PRINCIPAL:v.netSettlement?'unresolved-net-settlement':kind==='fee'&&p.kind==='crypto'?'unpriced-asset-fee':['buy','sell'].includes(kind)&&!linkedCash?'unresolved-clearing':'recorded',
   source:'manual'};
  return validateJournalEntry(entry);
 }
@@ -627,12 +662,12 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
  * @param {object} input
  * @returns {Transaction}
  */
-export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=false}={}){
+export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false}={}){
  if(!TX_TYPES[input?.type]||input.type==='flatex_cancellation')throw Error('Buchungstyp wird nicht unterstützt.');
  if(!dateOk(input.date))throw Error('Ungültiges Datum.');
  // A form's FX text is never permission to bypass historical FX/fee evidence.
  // Only the complete native source orchestration may request this bounded mode.
- if(input.fxRate===FX_UNKNOWN&&sourceQualifiedUSDPrincipal!==true)
+ if(input.fxRate===FX_UNKNOWN&&sourceQualifiedUSDPrincipal!==true&&sourceQualifiedKrakenBuy!==true)
   throw Error('Bitte eine gültige Zahl als historischen Wechselkurs eingeben.');
  const copy=structuredClone(model),p=pos(copy,input.positionId),kind=input.type;
  if(input.opening){
@@ -652,6 +687,11 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  if((fee>0n||tax>0n)&&!['buy','sell'].includes(kind))throw Error('Nebenkosten für diesen Vorgang bitte separat als Gebühren-/Steuerbuchung erfassen.');
  if(p.kind==='cash'&&['buy','sell'].includes(kind))throw Error('Geldkonten über Ein-/Auszahlung oder Transfer buchen, nicht als Wertpapier kaufen/verkaufen.');
  const cashTransfer=kind==='transfer'&&p.kind==='cash';
+ const nativeBuy=input.tradeAmountUSDExact!==undefined;
+ if(nativeBuy&&(!sourceQualifiedKrakenBuy||kind!=='buy'||p.kind!=='crypto'||p.symbol!=='ETH'||p.currency!=='EUR'||
+  fee!==0n||tax!==0n||!input.cashPositionId||input.netSettlement||input.tradeAmountEURExact!==undefined))
+  throw Error('Nativer USD-Kauf benötigt einen abgeglichenen Kraken-Ausführungsbeleg.');
+ const unpricedBuy=nativeBuy&&input.fxRate===FX_UNKNOWN;
  const unpriced=cashTransfer&&p.currency==='USD'&&input.fxRate===FX_UNKNOWN;
  // A transfer of money is valued by its native amount and historical FX alone.
  const unitPrice=(cashTransfer&&!unpriced||input.opening&&kind==='deposit')?units(1):amount(input.unitPrice??p.price);
@@ -660,10 +700,10 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
   if(t.kind!=='cash'||t.currency!=='USD'||t.providerId!==p.providerId||t.accountId===p.accountId||unitPrice!==units(1)||String(input.feeEUR)!=='0'||String(input.taxEUR)!=='0'||words(input.fxSource)||words(input.fxRateDate)||[p,t].some(x=>x.price!==1||units(x.priceExact??x.price)!==units(1)||[x.costBasisExact,x.costBasisEUR,x.realizedPnLExact,x.realizedPnLEUR].some(v=>v!=null)))throw Error('Unbewerteter USD-Transfer benötigt zwei eigene USD-Geldbereiche ohne Kosten-/Ergebnisannahme.');
  }
  const fraction=fractionalSale(copy,p,kind,input,qty,prev,unitPrice,fee,tax);
- const fx=unpriced?null:fraction?fraction.fx:p.currency==='EUR'?units(1):input.opening&&kind==='deliver_in'?null:input.fxRate==null||input.fxRate===''?(()=>{throw Error('Bitte eine gültige Zahl als historischen Wechselkurs eingeben.');})():amount(input.fxRate,1n);
+ const fx=unpriced||unpricedBuy?null:nativeBuy?amount(input.fxRate,1n):fraction?fraction.fx:p.currency==='EUR'?units(1):input.opening&&kind==='deliver_in'?null:input.fxRate==null||input.fxRate===''?(()=>{throw Error('Bitte eine gültige Zahl als historischen Wechselkurs eingeben.');})():amount(input.fxRate,1n);
  if(input.tradeAmountEURExact!==undefined&&(!['buy','sell'].includes(kind)||p.currency!=='EUR'))throw Error('Exakter Ausführungsbetrag benötigt einen EUR-Kauf oder -Verkauf.');
- const nativeGross=mul(qty,unitPrice);
- const cash=unpriced||input.opening&&kind==='deliver_in'?null:fraction?fraction.euroGross:input.tradeAmountEURExact===undefined?mul(nativeGross,fx):amount(input.tradeAmountEURExact,1n);
+ const nativeGross=nativeBuy?amount(input.tradeAmountUSDExact,1n):mul(qty,unitPrice);
+ const cash=unpriced||unpricedBuy||input.opening&&kind==='deliver_in'?null:fraction?fraction.euroGross:input.tradeAmountEURExact===undefined?mul(nativeGross,fx):amount(input.tradeAmountEURExact,1n);
  const b=basis(p);let changed=false,linkedCash=null;
  const net=input.netSettlement;
  if(net){
@@ -672,12 +712,12 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  }
  if(['buy','sell'].includes(kind)&&input.cashPositionId){
    linkedCash=pos(copy,input.cashPositionId);
-   if(linkedCash.id===p.id||linkedCash.kind!=='cash'||!['EUR',p.currency].includes(linkedCash.currency))throw Error('Ein passendes Verrechnungskonto in EUR oder Handelswährung wählen.');
+   if(linkedCash.id===p.id||linkedCash.kind!=='cash'||(nativeBuy?linkedCash.currency!=='USD'||linkedCash.providerId!==p.providerId:!['EUR',p.currency].includes(linkedCash.currency)))throw Error('Ein passendes Verrechnungskonto in EUR oder Handelswährung wählen.');
    if(net&&(linkedCash.currency!=='EUR'||linkedCash.providerId!==p.providerId||linkedCash.accountId===p.accountId))throw Error('EUR-Nettocash benötigt getrenntes eigenes Konto beim selben Anbieter.');
    const side=kind==='buy'?-1n:1n;
    // Preserve the exact native principal. Only EUR-denominated charges need
    // conversion when settling in the trading currency.
-   const cashChange=linkedCash.currency==='EUR'
+   const cashChange=nativeBuy?-nativeGross:linkedCash.currency==='EUR'
      ? (net?units(net.cashExact):side*cash-fee-tax)
      : side*nativeGross-div(fee+tax,fx);
    if(q(linkedCash)+cashChange<0n)throw Error('Verrechnungskonto hat nicht genügend Guthaben.');
@@ -688,7 +728,7 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  const positive=()=>{if(qty<=0n)throw Error('Menge muss positiv sein.');};
  const enough=()=>{if(qty>prev)throw Error('Abgang übersteigt den Bestand.');};
  switch(kind){
- case 'buy':positive();setQ(p,prev+qty);setBasis(p,prev===0n?cash+fee+tax:b==null?null:b+cash+fee+tax);changed=true;break;
+ case 'buy':positive();setQ(p,prev+qty);setBasis(p,cash===null?null:prev===0n?cash+fee+tax:b==null?null:b+cash+fee+tax);changed=true;break;
  case 'sell':positive();enough();setQ(p,prev-qty);changed=true;break;
  case 'deposit':case 'withdraw':case 'dividend':case 'interest':case 'fee':case 'tax':
    if(kind==='fee'&&p.kind==='crypto'){positive();enough();setQ(p,prev-qty);setBasis(p,null);changed=true;break;}
@@ -768,10 +808,10 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
    copy.externalCashFlows.push({id:entry.id,date:input.date,amountEUR:value===null?null:Number(value),amountExactEUR:value});
  }
  const useFifo=!net&&p.kind!=='cash'&&(Boolean(input.opening)||['sell','transfer','swap','merger','deliver_out'].includes(kind));
- const audit=replayJournalQuantities(copy,{pendingUSDJournalId:unpriced?journal.id:null,includeCosts:useFifo});
+ const audit=replayJournalQuantities(copy,{pendingUSDJournalId:unpriced||unpricedBuy?journal.id:null,includeCosts:useFifo});
  if(!audit.ok)throw Error('Journal und Bestände stimmen nicht überein. Buchung abgebrochen.');
  if(audit.costs)applyFifoProjection(copy,audit.costs,[p.id,input.targetPositionId]);
- validateUnpricedUSDTransfers(copy,{pendingJournalId:unpriced?journal.id:null});
+ validateUnpricedUSDTransfers(copy,{pendingJournalId:unpriced||unpricedBuy?journal.id:null});
  // Commit validated changes while preserving references used by currently open dialogs.
  const originals=new Map(model.positions.map(p=>[p.id,p]));
  copy.positions=copy.positions.map(p=>{const original=originals.get(p.id);if(!original)return p;Object.assign(original,p);return original;});
