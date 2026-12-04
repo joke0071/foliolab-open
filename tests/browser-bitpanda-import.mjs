@@ -1,4 +1,4 @@
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {openCSVFromBookings,undoFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import {bitpandaWithdrawalBrowserContract} from './bitpanda-withdrawal-browser-contract.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -27,7 +27,7 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   const read=()=>page.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{readPortfolioRecord}=await import('/src/atomic-storage.js');const s=new PortfolioStorage(),model=await s.initialize(),revision=(await readPortfolioRecord(s.db)).revision;s.close();return {model,revision};});
   const before=await read();
   const file={name:'synthetic-bitpanda.csv',mimeType:'text/csv',buffer:Buffer.from(source())};
-  const open=async()=>{await page.goto(base+'?page=bookings');await page.locator('#openCSVImport').click();await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles(file);await page.locator('#csvBitpandaEconomic').waitFor();};
+  const open=async()=>{await page.goto(base+'?page=bookings');await openCSVFromBookings(page);await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles(file);await page.locator('#csvBitpandaEconomic').waitFor();};
   await open();assert.deepEqual(await read(),before);
   // The initial app load is direct. Repeated worker-blocked visits may reuse
   // audited static subresources; document navigation and both SW contexts stay direct.
@@ -75,7 +75,7 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   let saved=await read();assert.equal(saved.revision,before.revision+1);assert.equal(saved.model.version,5);assert.equal(saved.model.bookings.length,before.model.bookings.length+2);
   assert.deepEqual(saved.model.positions.filter(p=>p.providerId==='bitpanda').map(p=>p.quantityExact),['3.1','99']);
   assert.deepEqual(saved.model.externalCashFlows,before.model.externalCashFlows);
-  if(!await page.locator('#undoBookingAction').isVisible())await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#undoBookingAction').click();await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
+  await undoFromBookings(page);await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
   const undone=await read();assert.deepEqual(undone.model,before.model);assert.equal(undone.revision,saved.revision+1);
   await open();await clickDisclosed(page.locator('[data-bitpanda="simulate"]'));
   for(const [stream,id] of Object.entries(assignments)){
@@ -99,7 +99,7 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await controlledStorageFixture(offlinePage,ready,record);
   await offlinePage.evaluate(async model=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(model);s.close();},saved.model);
   await offlinePage.reload();await ready();await offlineContext.setOffline(true);await offlinePage.reload();await ready();
-  await offlinePage.locator('#openCSVImport').click();await selectCSVFormat(offlinePage,'preview');await offlinePage.locator('#csvFile').setInputFiles(file);await clickDisclosed(offlinePage.locator('[data-bitpanda="simulate"]'));await offlinePage.locator('[data-bitpanda="net"]').check();await offlinePage.locator('[data-bitpanda="simulate"]').click();await offlinePage.locator('[data-bitpanda="status"]').filter({hasText:'2 bereits vorhanden'}).waitFor();
+  await openCSVFromBookings(offlinePage);await selectCSVFormat(offlinePage,'preview');await offlinePage.locator('#csvFile').setInputFiles(file);await clickDisclosed(offlinePage.locator('[data-bitpanda="simulate"]'));await offlinePage.locator('[data-bitpanda="net"]').check();await offlinePage.locator('[data-bitpanda="simulate"]').click();await offlinePage.locator('[data-bitpanda="status"]').filter({hasText:'2 bereits vorhanden'}).waitFor();
   const offline=JSON.parse((await record()).raw);assert.equal(offline.version,5);assert.equal(offline.bookings.length,saved.model.bookings.length);await offlineContext.close();
   const withdrawalReused=await bitpandaWithdrawalBrowserContract({browser,base,engine,model:saved.model,published});
   if(published){

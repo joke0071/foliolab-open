@@ -466,6 +466,7 @@
 /* Read-only EODHD diagnostics and date-based quote evidence */
 .quote-quality-summary{color:#59725e;line-height:1.65;margin:0 0 10px;font-size:11px}
 .market-diagnostic{margin:3px 16px 15px;line-height:1.65;overflow-wrap:anywhere}
+.market-diagnostic-preview{flex:none;white-space:pre-wrap;overflow-wrap:anywhere}
 .market-diagnostic p{margin:7px 0}
 .market-diagnostic .diagnostic-row{border-top:1px solid #e7eee7;padding-top:7px}
 .market-diagnostic .diagnostic-row strong{font-weight:700;color:#42694f}

@@ -187,7 +187,7 @@ Lokal bestanden die Browserabnahme in Chromium, Firefox und WebKit, 1.705 Node-T
 
 ## 6. Inaktive / zurückgestellte Vorhaben
 
-FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 13 früheren Karten sind ganz oder im ausgewiesenen Restumfang zurückgestellt.
+FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 12 früheren Karten sind ganz oder im ausgewiesenen Restumfang zurückgestellt.
 
 | Karte | Vorhaben | Grund für die Rückstellung |
 |---:|---|---|
@@ -197,7 +197,6 @@ FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 
 | 17 | Weitere Broker und Exportdialekte | Zusätzliche Anbieter vergrößern Integrations- und Pflegeaufwand. |
 | 18 | Selektives Undo älterer Stapel | Der Einzelplatz-Alltag benötigt die unmittelbare Rücknahme des letzten Imports. Ein Patch-Verfahren über spätere Buchungen hinweg entfällt. |
 | 19 | Verknüpfte Objekte allgemein verwalten | Die sichere Kontolöschung gehört zu P0. Die allgemeine Verwaltung beliebiger verknüpfter Objekte ist zurückgestellt. |
-| 24 | Diagnoseexport | Ein separater Supportexport ist für die fünf Quellen entbehrlich. |
 | 25 | Staking und Auszahlungen auf Sonderketten | Die CSV-Profile decken belegte Rewards ab. Historische P-Chain-/Sonic-Rekonstruktion erweitert den Datenbedarf. |
 | 27 | Lesende Börsen-API | Zusätzliche Zugangs- und Schlüsselverwaltung entfällt beim lokalen Dateiimport. |
 | 28 | PDF-Parsing | Die sechs strukturierten Exportprofile decken den vorgesehenen Einstieg ab. |
@@ -206,6 +205,12 @@ FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 
 | 31 | Verschlüsselter Mehrgeräte-Sync | Der Fokus liegt auf einem lokalen Portfolio mit portablem Backup. |
 
 Auch die allgemeine Scanner-Fortsetzung aus Karte 26 und die BCI25-Komponentenrekonstruktion aus Karte 13 sind zurückgestellt. Die gelieferten Teilfunktionen und ihre Beleggrenzen stehen im [bisherigen Kartenregister](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L107).
+
+### Karte 24 · Datensparsamer Diagnoseexport · AP48/Q04.D
+
+**SW466 · Wertpapier-Kursdiagnose.** Unter „Mehr → Datenquellen → Automatische Kurse“ lässt sich bei fehlgeschlagenem Kursabruf oder Offline-Betrieb ein lokaler JSON-Bericht ansehen. Er enthält die Version des App-Pakets, den Browser-Verbindungsstatus, den Zustand der letzten ausdrücklich gestarteten Kursprüfung im selben Tab und gegebenenfalls feste grobe Fehlerklassen. Die Vorschau zeigt den vollständigen Dateiinhalt. „Abbrechen“ schließt sie, „JSON herunterladen“ speichert diese Vorschau lokal. Der Exportpfad erzeugt keine Netzanforderungen oder Speicheränderungen am Portfolio und Journal.
+
+Die Reichweite ist der vorhandene Wertpapier-Kurscheck. Dessen Prüfergebnisse werden nur für den laufenden Tab auf grobe Statuswerte reduziert. Die [Node-Tests](../tests/market-diagnostics.test.mjs) prüfen das exakte Schema, Providerfehler und sensible Testwerte. Der [Browsertest](../tests/browser-market-diagnostic-export.mjs) prüft einen defekten Provider, Offline-Wiederöffnung, Tastaturbedienung und 320–430 CSS-Pixel, Vorschau/Abbruch und dateigleichen Download sowie null HTTP-Anfragen und denselben IndexedDB-Datensatz samt Journal. [Historischer Kartenvertrag](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L510-L516)
 
 ### Karte 23 · Gespeicherte Filter · AP48/Q04.F
 
