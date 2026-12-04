@@ -191,7 +191,6 @@ export async function checkDurableOpeningUndo(origin,executablePath){
      await page.locator(kind==='cash'?'[name=quantity]':'[name=costBasisEUR]').fill(kind==='cash'?'800':'90');
      await page.locator('#saveDialog').click();
     }
-    if(action==='import')await page.locator('#mobileNav [data-page=bookings]').click();
     await page.locator('#undoBookingAction').waitFor();
     const changed=await read(page),candidate=JSON.parse(changed.raw),position=candidate.positions.find(p=>p.id===kind);
     assert.equal(changed.revision,before.revision+1);
@@ -219,7 +218,6 @@ export async function checkDurableOpeningUndo(origin,executablePath){
     const confirm=page.getByRole('button',{name:'Trotzdem löschen',exact:true});
     assert.ok(await confirm.isEnabled());
     await confirm.click();
-    if(action==='import')await page.locator('#mobileNav [data-page=bookings]').click();
     await page.locator('#undoBookingAction').waitFor();
     const removed=await read(page);
     const deleted=JSON.parse(removed.raw);
