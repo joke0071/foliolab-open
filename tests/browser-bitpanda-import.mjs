@@ -75,7 +75,7 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   let saved=await read();assert.equal(saved.revision,before.revision+1);assert.equal(saved.model.version,5);assert.equal(saved.model.bookings.length,before.model.bookings.length+2);
   assert.deepEqual(saved.model.positions.filter(p=>p.providerId==='bitpanda').map(p=>p.quantityExact),['3.1','99']);
   assert.deepEqual(saved.model.externalCashFlows,before.model.externalCashFlows);
-  await page.locator('#undoBookingAction').click();await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
+  if(!await page.locator('#undoBookingAction').isVisible())await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#undoBookingAction').click();await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
   const undone=await read();assert.deepEqual(undone.model,before.model);assert.equal(undone.revision,saved.revision+1);
   await open();await clickDisclosed(page.locator('[data-bitpanda="simulate"]'));
   for(const [stream,id] of Object.entries(assignments)){

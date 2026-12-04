@@ -16,7 +16,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const ready=()=>p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const read=()=>p.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return {record:await readPortfolioRecord(db),prefs:Object.keys(localStorage).sort().map(k=>[k,localStorage.getItem(k)])};}finally{db.close();}});
  const open=async()=>{await p.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await p.locator('#openCSVImport').click();await selectCSVFormat(p,'preview');};
- const close=async(key='cancel')=>{if(key==='Escape')await p.keyboard.press('Escape');else await p.locator('#cancelDialog').click();await p.locator('#editDialog').waitFor({state:'hidden'});assert.equal(await p.evaluate(()=>document.activeElement.id),'openCSVImport');};
+ const close=async(key='cancel')=>{if(key==='Escape')await p.keyboard.press('Escape');else await p.locator('#cancelDialog').click();await p.locator('#editDialog').waitFor({state:'hidden'});assert.equal(await p.evaluate(()=>document.activeElement.id),'detailedCSVReview');};
  const file=(text,name='synthetic-flatex.csv')=>({name,mimeType:'text/csv',buffer:Buffer.from(syntheticCP1252(text))});
  const preview=()=>p.waitForFunction(()=>document.getElementById('csvReviewStatus')?.textContent.includes('Flatex Originalformat:'));
  try{
@@ -43,7 +43,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.setViewportSize({width:390,height:900});assert.deepEqual(await read(),before);
   await p.locator('#editorForm').evaluate(f=>f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));await p.locator('#dialogError:not(.hidden)').waitFor();assert.match(await p.locator('#dialogError').innerText(),/Flatex-Originalformat bleibt/);assert.ok(await p.locator('#saveDialog').isDisabled());assert.deepEqual(await read(),before);await close('Escape');
   await open();assert.equal(await p.locator('#csvReview .performance-details').count(),0);await p.locator('#csvFile').setInputFiles(file(csv('depot',Array.from({length:75},()=>({})))));await preview();assert.equal(await p.locator('#csvReview .performance-details').count(),50);await p.locator('#flatexNativeShowMore').click();assert.equal(await p.locator('#csvReview .performance-details').count(),75);assert.equal(await p.locator('#flatexNativeShowMore').count(),0);assert.ok(await p.locator('#csvReview .performance-details').nth(50).locator('summary').first().evaluate(e=>e===document.activeElement));
-  await selectCSVFormat(p,'generic');await p.waitForFunction(()=>document.getElementById('csvReview')?.textContent.includes('native Flatex-Vorschau'));assert.ok(await p.locator('#saveDialog').isDisabled());assert.equal(await p.locator('#csvMap-feeEUR').count(),0);
+  await selectCSVFormat(p,'flatex');await p.waitForFunction(()=>document.getElementById('csvReview')?.textContent.includes('native Flatex-Vorschau'));assert.ok(await p.locator('#saveDialog').isDisabled());assert.equal(await p.locator('#csvMap-feeEUR').count(),0);
   for(const mode of ['flatex','ledger','kraken','bitpanda']){await selectCSVFormat(p,mode);await p.waitForFunction(()=>document.getElementById('csvReview')?.textContent.includes('native Flatex-Vorschau'));assert.ok(await p.locator('#saveDialog').isDisabled());}
   await selectCSVFormat(p,'preview');await preview();await p.locator('#csvFile').setInputFiles([file(csv()),file('date;type;quantity\n1999-01-01;buy;1','synthetic-generic.csv')]);
   await p.locator('#csvAnalysisStatus').filter({hasText:'2 von 2 Dateien erkannt'}).waitFor();
@@ -103,7 +103,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.locator('#csvAnalysisStatus').filter({hasText:'5001 Quellzeilen'}).waitFor();
   for(const rows of [3000,2001])assert.equal(await p.locator('#csvAnalysisResults [data-csv-profile=flatex][data-csv-rows="'+rows+'"]').count(),1);
   assert.ok(await p.locator('#saveDialog').isDisabled());assert.deepEqual(await read(),before);
-  await selectCSVFormat(p,'generic');assert.equal(await p.locator('#csvFlatexAccount').evaluate(e=>e.files.length),0);await p.locator('#csvFile').setInputFiles(file('date;type;position;quantity;unitPrice;notes\n1999-01-01;buy;SYNTHETIC;1;2;"a,b"'));await p.locator('#csvMap-date').waitFor();assert.equal(await p.locator('.flatex-native-preview').count(),0);
+  await selectCSVFormat(p,'preview');assert.equal(await p.locator('#csvFlatexAccount').evaluate(e=>e.files.length),0);await p.locator('#csvFile').setInputFiles(file('date;type;position;quantity;unitPrice;notes\n1999-01-01;buy;SYNTHETIC;1;2;"a,b"'));await p.locator('#csvReview').filter({hasText:'Dateiformat nicht unterstützt'}).waitFor();assert.equal(await p.locator('.flatex-native-preview').count(),0);
   await p.evaluate(()=>{
    window.releaseSyntheticReads=[];
    const postMessage=Worker.prototype.postMessage;
