@@ -197,7 +197,7 @@ test('Portfolioanalyse läuft im regulären Browser-Gate zusätzlich zu den vers
  assert.throws(()=>validate(source.replace(command,'')),/mandatory exactly once/);
 });
 function validateLiveFlatexImports(suite) {
- const orderedImports = suite.match(/for\(const check of \[([\s\S]*?)\]\)\{[^\n]*await import\(check\)[^\n]*BROWSER_GATE_PASS/);
+ const orderedImports = suite.match(/for\(const check of \[([\s\S]*?)\]\)\{[\s\S]*?await import\(check\)[\s\S]*?BROWSER_GATE_PASS/);
  assert.ok(orderedImports, 'Live UI suite must await and log its ordered browser modules');
  for (const module of liveUiFlatexModules) {
   assert.equal(orderedImports[1].split("'"+module+"'").length, 2, module+' is required exactly once in the live UI suite');
@@ -313,3 +313,11 @@ test('Ubuntu mirror selector succeeds and fails safely under seven isolated netw
  assert.equal(result.status,0,result.stdout+result.stderr);
 });
 
+
+test('local cross-browser UI omissions have dedicated mandatory Firefox/WebKit jobs',()=>{
+ const matched=uiSuite.match(/const dedicatedCrossChecks=new Set\(\[([^\]]+)\]\)/);
+ assert.ok(matched);
+ const checks=[...matched[1].matchAll(/'\.\/(browser-[a-z-]+\.mjs)'/g)].map(match=>match[1]);
+ assert.deepEqual(checks,['browser-flatex-native-ui.mjs','browser-flatex-native-commit.mjs']);
+ for(const file of checks)assert.ok(jobBody(source,'cross-engine').includes('UI_QUALITY_ENGINES=firefox,webkit node tests/'+file+'\n'));
+});
