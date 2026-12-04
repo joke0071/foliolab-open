@@ -3378,6 +3378,7 @@ function openDetailedCSVImport({openPicker=false,files:initialFiles}={}){
     $('csvBrokerAccount').addEventListener('change',()=>{positionOverrides={};backfillRequested=false;review();});
     $('csvBrokerAmountsEUR')?.addEventListener('change',e=>{bankEURConfirmed=e.target.checked;review();});
    }else{
+    if(format==='preview')throw Error('Dateiformat nicht unterstützt. Bitte einen Originalexport des Anbieters auswählen.');
     if(kinds.has('flatex-beta'))throw Error('Flatex-Exporte bitte im Flatex-Import mit Depotzuordnung prüfen.');
     batch=prepareCSVBatch(inputs,{analyzed:true});parsed=batch.parsed;
     $('csvBrokerStatus').textContent=batch.reports.length+' Datei(en) · '+parsed.rows.length+' Zeilen · nur neue, eindeutig geprüfte Buchungen übernehmen.';
