@@ -115,22 +115,25 @@ async function run(name){
   assert.equal(substantive(after.model).bookings.length,previous.model.bookings.length);
   assert.deepEqual(substantive(after.model),substantive(previous.model));
  };
- const exportThroughUI=async({encrypted=false,full=false,target=page}={})=>{
-  await target.goto(app('?page=more#moreData'));
-  await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+ let passwordConfigured=false;
+ const exportThroughUI=async({encrypted=false,full=false}={})=>{
+  await page.goto(app('?page=more#moreData'));
+  await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
   if(encrypted){
-   await target.locator('#backupPasswordSetup > summary').click();
-   if(await target.locator('#backupPasswordForm').isVisible()){
-    await target.locator('#backupPassword').fill(backupPassword);
-    await target.locator('#backupPasswordConfirm').fill(backupPassword);
-    await target.locator('#saveBackupPassword').click();
+   await page.locator('#backupPasswordSetup > summary').click();
+   if(!passwordConfigured){
+    await page.locator('#backupPassword').fill(backupPassword);
+    await page.locator('#backupPasswordConfirm').fill(backupPassword);
+    await page.locator('#saveBackupPassword').click();
+    await page.locator('#backupPasswordStatus').filter({hasText:'Backup-Passwort eingerichtet'}).waitFor();
+    passwordConfigured=true;
    }
-   await target.locator('#fullBackupIncludeSettings').setChecked(full);
-   await target.locator('#fullBackupIncludeHistory').setChecked(full);
+   await page.locator('#fullBackupIncludeSettings').setChecked(full);
+   await page.locator('#fullBackupIncludeHistory').setChecked(full);
   }
   const [file]=await Promise.all([
-   target.waitForEvent('download'),
-   target.locator(encrypted?'#exportEncryptedBackup':'#exportBackup').click(),
+   page.waitForEvent('download'),
+   page.locator(encrypted?'#exportEncryptedBackup':'#exportBackup').click(),
   ]);
   return {name:file.suggestedFilename(),mimeType:'application/json',buffer:await readFile(await file.path())};
  };
