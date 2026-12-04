@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {chromium,firefox,webkit} from 'playwright';
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import {manageList} from './browser-management-mode.mjs';
 
 const base=process.env.FOLIOLAB_FUND_QA_URL||'http://127.0.0.1:4173/';
@@ -39,6 +40,7 @@ async function restore(page,buffer){
 async function selectCSV(page){
  await nav(page,'bookings');
  await page.locator('#openCSVImport').click();
+ await selectCSVFormat(page,'generic');
  await page.locator('#csvFile').setInputFiles(csv);
 }
 async function removePreview(page,id){
@@ -102,6 +104,7 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   assert.deepEqual(await read(page),before);
   await page.locator('#saveDialog').click();
   await closed(page);
+  await nav(page,'bookings');
   const booked=await read(page),model=JSON.parse(booked.raw);
   const sale=model.bookings.find(b=>b.type==='sell');
   const journal=model.journalEntries.find(j=>j.id===sale.journalEntryId);
