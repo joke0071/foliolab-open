@@ -1,3 +1,4 @@
+import {krakenOrderDocument} from './kraken-trades.js';
 import {csvTemplateUI} from './csv-template-ui.js';
 import {validateCSVTemplates} from './csv-template.js';
 import {bindAllocationPlan} from './allocation-plan-ui.js';
@@ -2311,7 +2312,7 @@ function flatexWouldDoubleCount(current,prepared,accountId){
  return prepared.parsed.rows.some(row=>current.positions.some(p=>p.accountId===accountId&&String(p.isin||'').toUpperCase()===row.position&&Number(p.quantityExact??p.quantity)>0&&!(current.journalEntries||[]).some(entry=>entry.postings?.some(post=>post.positionId===p.id))));
 }
 // Imported broker files stay entirely in the browser. A verified dry-run precedes any write.
-function openSharedCSVImport(){
+function openSharedCSVImport(files){
  let controller;
  showDialog('Gemeinsamer Import','BUCHUNGEN','<div id="sharedImportHost"></div>',async()=>{
   const active=editor;
@@ -2331,6 +2332,7 @@ function openSharedCSVImport(){
  }});
  sharedEditor.invalidateNativeSimulation=()=>controller.invalidate();
  sharedEditor.cancelCSVAnalysis=controller.cancel;
+ if(files)void controller.load(files);
 }
 function openCSVImport({openPicker=false,files:initialFiles}={}){
  assertBookingWritable();
@@ -2976,6 +2978,9 @@ function openCSVImport({openPicker=false,files:initialFiles}={}){
     return;
    }
 
+   if(source==='auto'&&inputs.some(krakenOrderDocument)){
+    openSharedCSVImport(selected.map(({file})=>file));return;
+   }
    const automatic=source==='auto'&&openPicker&&!bitcoinOnly&&!flatexBetaOnly&&(mixed||inputs.length>1&&inputs.some(file=>file.kind!=='flatex')||
     kinds.has('foliolab')||inputs.some(file=>file.failed||file.findings?.some(f=>/Betragswährung/.test(f.message))));
    if(automatic){

@@ -379,6 +379,8 @@ Kraken-Ledger, Quellenplan und shared-import. Kein Ausbau allgemeiner Exchange-A
 
 U Gebühren in dritter Währung und zwei echte gleichartige Fills. I zwei Ausführungen, eine Cashwirkung je wirksamem Beleg, drei Salden gegen unabhängige Sollwerte. B Dateidialog, Unklarheit/Restore. R bestehende Ledgerimporte. X01 passende Originale für Anbieteraussage, synthetische FX-/Reihenfolgefälle sofort möglich.
 
+[Zuordnung, synthetischer Sollfall und X01-Lücke](AP43_KRAKEN_ORDER_FX.md)
+
 </details>
 
 <details>

@@ -1,5 +1,6 @@
 /** UH03 source facts. No journal arithmetic, matching by amount, or persistence. */
 import {parseKrakenLedgerCSV,KRAKEN_LEDGER_HEADERS} from './kraken-ledger.js';
+import {reconcileKrakenFills} from './kraken-trades.js';
 import {sourceDigest} from './import-identity.js';
 import {units,exact} from './decimal.js';
 const digest=v=>sourceDigest(JSON.stringify(v));
@@ -30,10 +31,12 @@ export function krakenAutoallocationPairs(rows){
 /** Each Ledger ID owns its complete payload; refid groups never replace leg identities. */
 export function prepareKrakenSourcePlan(inputs){
  if(!Array.isArray(inputs)||!inputs.length||inputs.length>20)throw Error('Kraken: 1 bis 20 Originaldateien erforderlich.');
- const observations=new Map(),conflicts=new Set();let repeated=0,total=0;
+ const trades=[],fx=[],observations=new Map(),conflicts=new Set();let repeated=0,total=0;
  for(const [fileIndex,input] of inputs.entries()){
   const doc=typeof input==='string'?parseKrakenLedgerCSV(input):input;total+=doc.rows.length;
   if(total>5000)throw Error('Kraken: insgesamt maximal 5.000 Quellzeilen.');
+  if(doc.kind==='kraken-trades'){trades.push(doc);continue;}
+  if(doc.kind==='kraken-fx'){fx.push(doc);continue;}
   for(const row of doc.rows){
    const v=row.values,payloadDigest=digest(KRAKEN_LEDGER_HEADERS.map(h=>[h,v[h]]));
    // Source account binding is deliberately absent here, supplied by the later confirmed import.
@@ -88,5 +91,14 @@ export function prepareKrakenSourcePlan(inputs){
    movements:[...movements.values()].map(m=>({streamId:m.streamId,asset:m.asset,wallet:m.wallet,subclass:m.subclass,amountExact:m.known?exact(m.amount):null,feeExact:m.known?exact(m.fee):null,deltaExact:m.known?exact(m.amount-m.fee):null})),
    payloadDigest:digest(g.rows.map(r=>[r.identity,r.payloadDigest]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))))};
  });
+ if(fx.length&&!trades.length)throw Error('Kraken: Zum FX-Beleg den zugehörigen Trades-Export ergänzen.');
+ if(trades.length){
+  if(!rows.length)throw Error('Kraken: Zugehörigen Ledger-Export ergänzen. Noch keine Buchung möglich.');
+  reconcileKrakenFills(trades,fx,result);
+  for(const group of result)if(group.fill){
+   group.kind='spot-usd-buy';
+   group.payloadDigest=digest([group.payloadDigest,group.fill]);
+  }
+ }
  return {kind:'kraken-source-plan',version:1,writeEnabled:false,ready:false,groups:result,observations:rows,repeated,conflicts:conflicts.size};
 }

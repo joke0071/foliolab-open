@@ -166,6 +166,7 @@ jobs:
           node tests/browser-p0-import.mjs
           node tests/browser-csv-review-a11y.mjs
           node tests/browser-csv-batch.mjs
+          node tests/browser-kraken-order.mjs
           node tests/browser-csv-template.mjs
           node tests/browser-flh03-abce.mjs
           node tests/browser-dialog-native-navigation.mjs
@@ -372,6 +373,7 @@ jobs:
             HISTORY_ENGINES=firefox,webkit node tests/browser-history-worker.mjs
             UI_QUALITY_ENGINES=firefox,webkit node tests/browser-flatex-native-ui.mjs
             UI_QUALITY_ENGINES=firefox,webkit node tests/browser-flatex-native-commit.mjs
+            KRAKEN_ORDER_ENGINES=firefox,webkit node tests/browser-kraken-order.mjs
             CSV_TEMPLATE_ENGINES=firefox,webkit node tests/browser-csv-template.mjs
             UI_QUALITY_ENGINES=firefox,webkit node tests/browser-flatex-net-settlement.mjs
           fi
@@ -521,6 +523,7 @@ jobs:
           UI_BASE="$ACCEPTANCE_BASE" node tests/browser-ui-alltag10.mjs 2>&1 | tee artifacts/gates/production-ui-alltag10-chromium.log
           UI_BASE="$ACCEPTANCE_BASE" node tests/browser-ui-textscale.mjs 2>&1 | tee artifacts/gates/production-ui-textscale-chromium.log
           UI_BASE="$ACCEPTANCE_BASE" node tests/browser-price-csv-tools.mjs 2>&1 | tee artifacts/gates/production-price-csv-tools-chromium.log
+          KRAKEN_ORDER_BASE="$ACCEPTANCE_BASE" node tests/browser-kraken-order.mjs 2>&1 | tee artifacts/gates/production-kraken-order-chromium.log
           CSV_TEMPLATE_BASE="$ACCEPTANCE_BASE" node tests/browser-csv-template.mjs 2>&1 | tee artifacts/gates/production-csv-template-chromium.log
           CASH_UX_BASE="$ACCEPTANCE_BASE" node tests/browser-cash-account-ux.mjs 2>&1 | tee artifacts/gates/production-cash-ux-chromium.log
           ETF_SOURCE_BASE="$ACCEPTANCE_BASE" node tests/browser-etf-source-recovery.mjs 2>&1 | tee artifacts/gates/production-etf-source-chromium.log
@@ -615,6 +618,7 @@ jobs:
           UI_BASE="$ACCEPTANCE_BASE" UI_ENGINES=firefox,webkit node tests/browser-ui-alltag10.mjs 2>&1 | tee artifacts/gates/production-ui-alltag10-cross.log
           UI_BASE="$ACCEPTANCE_BASE" UI_ENGINES=firefox,webkit node tests/browser-ui-textscale.mjs 2>&1 | tee artifacts/gates/production-ui-textscale-cross.log
           UI_BASE="$ACCEPTANCE_BASE" UI_ENGINES=firefox,webkit node tests/browser-price-csv-tools.mjs 2>&1 | tee artifacts/gates/production-price-csv-tools-cross.log
+          KRAKEN_ORDER_BASE="$ACCEPTANCE_BASE" KRAKEN_ORDER_ENGINES=firefox,webkit node tests/browser-kraken-order.mjs 2>&1 | tee artifacts/gates/production-kraken-order-cross.log
           CSV_TEMPLATE_BASE="$ACCEPTANCE_BASE" CSV_TEMPLATE_ENGINES=firefox,webkit node tests/browser-csv-template.mjs 2>&1 | tee artifacts/gates/production-csv-template-cross.log
           PCHAIN_BASE="$ACCEPTANCE_BASE" PCHAIN_ENGINES=firefox,webkit node tests/browser-pchain-evidence.mjs 2>&1 | tee artifacts/gates/production-pchain-cross.log
           SONIC_EVIDENCE_BASE="$ACCEPTANCE_BASE" SONIC_EVIDENCE_ENGINES=firefox,webkit node tests/browser-sonic-staking-evidence.mjs 2>&1 | tee artifacts/gates/production-sonic-cross.log

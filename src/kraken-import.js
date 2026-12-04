@@ -2,6 +2,7 @@ import {validateSolanaBridgeProof,validateKrakenSolanaBridges,krakenSolanaBridge
 import {validateEthereumBridgeProof,validateKrakenEthereumBridges,krakenEthereumBridgeFor,ethereumBridgeDigest} from './kraken-ethereum-bridge.js';
 import {validateBitcoinBridgeProof,validateKrakenBitcoinBridges,krakenBridgeFor,bitcoinBridgeDigest} from './kraken-bitcoin-bridge.js';
 /** UH03: orchestration over the existing transaction journal, never a second financial engine. */
+import {needsKrakenTrades} from './kraken-trades.js';
 import {prepareKrakenSourcePlan,krakenAutoallocationPairs} from './kraken-source-plan.js';
 import {executeTransaction,ledgerQuantityAudit,validateJournalEntry,nextJournalSequence,openingOverlap,openingOverlapText,journalOpeningIndex} from './transactions.js';
 import {KRAKEN_SOURCE,krakenWithdrawalId,withdrawalDigest,validateKrakenWithdrawals} from './kraken-withdrawal-evidence.js';
@@ -133,11 +134,18 @@ function actionsFor(model,group,assignments,{externalReferences=[],openingConfir
  // ownership checks below. This flag is derived internally, never from options.
  if(!reconstructExisting)for(const row of rows){
   const assigned=p(row),nativeFiat=row.values.subclass==='fiat';
-  if(nativeFiat&&(row.values.asset!=='EUR'||assigned.kind!=='cash')&&!usdPrincipal)unsupported('Native Fiat-Zeilen benötigen EUR-Cash; USD ist ausschließlich als vollständiger Spot-/Earn-Hauptbetrag zulässig.');
+  if(nativeFiat&&(row.values.asset!=='EUR'||assigned.kind!=='cash')&&!usdPrincipal&&!group.fill)unsupported(needsKrakenTrades(group)?'Native USD-Fiat-Handelszeilen benötigen passende USD-Cash-Positionen und Trades-Belege. Zugehörigen Trades-Export ergänzen.':'Native Fiat-Zeilen benötigen EUR-Cash. USD ist hier als vollständiger Spot-/Earn-Hauptbetrag zulässig.');
   if(assigned.kind==='cash'&&!nativeFiat)unsupported('Fiat-Cash benötigt die native EUR-Fiat-Rolle der Quelle.');
  }
  const add=(type,row,quantity,more={})=>actions.push({type,date:row.values.time.slice(0,10),positionId:p(row).id,quantity:exact(quantity),unitPrice:p(row).kind==='cash'?'1':'0',feeEUR:'0',taxEUR:'0',fxRate:'1',notes:'Kraken: '+group.kind+'. Kosten-/Steuerbewertung ungeprüft.',...more});
- if(group.kind==='exchange'){
+ if(group.fill){
+  const fill=group.fill,eth=rows.find(r=>r.values.asset==='ETH'),usd=rows.find(r=>r.values.asset==='USD');
+  if(p(eth).kind!=='crypto'||p(usd).kind!=='cash'||p(rows.find(r=>r.values.asset==='EUR')).kind!=='cash')
+   unsupported('Kraken-Spotkauf benötigt ETH sowie getrennte USD- und EUR-Guthaben.');
+  add('buy',eth,units(fill.quantity),{cashPositionId:p(usd).id,unitPrice:exact(div(units(fill.cost),units(fill.quantity))),
+   tradeAmountUSDExact:fill.cost,fxRate:fill.fx??FX_UNKNOWN,fxRateDate:fill.fx?fill.time.slice(0,10):null,fxSource:fill.fxReference,
+   notes:'Kraken Order '+fill.order+' · Fill '+fill.id+' · '+fill.cost+' USD · '+(fill.fx?fill.fx+' EUR je USD':'EUR-Wechselkurs unbekannt')});
+ }else if(group.kind==='exchange'){
   const incoming=positive[0],outgoing=negative[0],a=p(incoming),b=p(outgoing);
   if(a.kind==='crypto'&&b.kind==='cash'||a.kind==='cash'&&b.kind==='crypto'){
    const buy=a.kind==='crypto',crypto=buy?incoming:outgoing,cash=buy?outgoing:incoming;
@@ -168,16 +176,20 @@ function actionsFor(model,group,assignments,{externalReferences=[],openingConfir
  for(const row of rows){
   const fee=units(row.feeExact);if(!fee)continue;
   if(group.kind==='exchange'&&p(row).kind==='cash'&&actions[0]?.cashPositionId)continue;
-  add('fee',row,fee,{notes:'Kraken-Gebühr in '+row.values.asset+'. Exakte Menge; EUR-Wert und Steuerwirkung unbekannt.'});
+  add('fee',row,fee,{notes:group.fill?'Kraken-Gebühr · Fill '+group.fill.id+' · tatsächlich belastet in EUR':'Kraken-Gebühr in '+row.values.asset+'. Exakte Menge; EUR-Wert und Steuerwirkung unbekannt.'});
  }
  return actions;
 }
 /** Pure full-batch simulation. No selected group is silently omitted after a failure. */
 export function previewKrakenImport(model,inputs,assignments,{selectedGroups=null,externalReferences=[],openingConfirmed=false,bitcoinBridge=null,ethereumBridge=null,solanaBridge=null}={}){
  const baseline=JSON.stringify(model),source=prepareKrakenSourcePlan(inputs),known=new Set(source.groups.map(g=>g.id));
+ if(source.groups.some(g=>g.fill&&g.issues.length))
+  throw Error('Kraken: Widersprüchliche Ledger- oder Gebührenfelder im Trades-Abgleich.');
  if(!assignments||typeof assignments!=='object'||Array.isArray(assignments))throw Error('Explizite Kraken-Zuordnung erforderlich.');
  if(selectedGroups!==null&&(!Array.isArray(selectedGroups)||new Set(selectedGroups).size!==selectedGroups.length||selectedGroups.some(id=>!known.has(id))))throw Error('Kraken-Auswahl ist veraltet oder doppelt.');
  if(!Array.isArray(externalReferences)||externalReferences.some(id=>!known.has(id)))throw Error('Bestätigung externer Gegenbereiche ist veraltet.');
+ if(selectedGroups!==null&&source.groups.some(g=>g.fill)&&source.groups.some(g=>g.fill&&!selectedGroups.includes(g.id)))
+  throw Error('Kraken: Alle zum Abgleich geladenen Fills gemeinsam prüfen.');
  const selected=source.groups.filter(g=>selectedGroups===null||selectedGroups.includes(g.id));
  const draft=structuredClone(model),groups=[],issues=[];let ready=0,duplicates=0;
  const openings=journalOpeningIndex(model);
@@ -206,7 +218,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    const actions=actionsFor(draft,group,assignments,{externalReferences,openingConfirmed,bitcoinBridge:btc,ethereumBridge:eth,solanaBridge:sol},priorGroup.length>0);
    if(actions.length>24)unsupported('Zu viele abhängige Buchungen in einer einzelnen Referenzgruppe.');
    const payload=digest([group.payloadDigest,group.rows.map(r=>[r.identity,assignments[r.streamId]]).sort((a,b)=>a[0].localeCompare(b[0])),externalReferences.includes(group.id),...(bridge?[bridgeDigest(bridge)]:[])]);
-   const origins=actions.map((action,i)=>({version:1,sourceId,accountId:draft.positions.find(p=>p.id===action.positionId).accountId,externalId:group.id+':'+i,sourcePayload:JSON.stringify({group:group.id,payload,...(bridge?{[bridgeKey]:bridgeDigest(bridge)}:{}),bindings:[...new Map(group.rows.map(r=>[r.streamId,assignments[r.streamId]])).entries()].sort((a,b)=>a[0].localeCompare(b[0])),action}),fileId:group.id,occurrence:1,ownership:'imported',ownedSnapshot:''}));
+   const origins=actions.map((action,i)=>({version:1,sourceId,accountId:draft.positions.find(p=>p.id===action.positionId).accountId,externalId:group.id+':'+i,sourcePayload:JSON.stringify({group:group.id,payload,...(bridge?{[bridgeKey]:bridgeDigest(bridge)}:{}),...(group.fill?{fill:group.fill}:{}),bindings:[...new Map(group.rows.map(r=>[r.streamId,assignments[r.streamId]])).entries()].sort((a,b)=>a[0].localeCompare(b[0])),action}),fileId:group.id,occurrence:1,ownership:'imported',ownedSnapshot:''}));
    const existing=origins.map(origin=>draft.bookings.filter(b=>importSourceKey(b.importSource)===importSourceKey(origin)));
    if(priorGroup.length||existing.some(list=>list.length)){
     if(priorGroup.length!==origins.length)unsupported('Vorhandene Kraken-Gruppe ist unvollständig oder anders zugeordnet.');
@@ -237,7 +249,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    for(const id of touched){const p=draft.positions.find(p=>p.id===id);if(p.kind==='crypto'&&(p.costBasisExact!=null||p.costBasisEUR!=null||p.realizedPnLExact!=null||p.realizedPnLEUR!=null))unsupported('Vorhandene bestätigte Kostenbasis oder realisierte Ergebnisse zuerst fachlich abgleichen.');}
    const candidate=structuredClone(draft);
    for(const [i,action] of actions.entries()){
-    const b=executeTransaction(candidate,{...action,id:'uh03:'+group.id+':'+i},{sourceQualifiedUSDPrincipal:action.fxRate===FX_UNKNOWN&&nativeUSDPrincipal(group)});
+    const b=executeTransaction(candidate,{...action,id:'uh03:'+group.id+':'+i},{sourceQualifiedUSDPrincipal:action.fxRate===FX_UNKNOWN&&nativeUSDPrincipal(group),sourceQualifiedKrakenBuy:Boolean(group.fill&&action.type==='buy')});
     const j=candidate.journalEntries.find(j=>j.id===b.journalEntryId);j.source=sourceId;
     j.sourceTime=new Date(group.rows[0].values.time.replace(' ','T')+'Z').toISOString();
     if(bridge&&i===0)j[sol?'krakenSolanaBridge':eth?'krakenEthereumBridge':'krakenBitcoinBridge']=structuredClone(bridge);

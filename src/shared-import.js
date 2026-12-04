@@ -39,7 +39,7 @@ export function readSharedImportFiles(files){
 
 /** The existing confirmed writer uses its own limits and supports native providers. */
 export function canReviewSharedImport(documents){
- return documents.length>0&&documents.every(file=>!file.failed&&['flatex','bitpanda','kraken','bittr','ledger'].includes(file.kind))&&
+ return documents.length>0&&documents.every(file=>!file.failed&&['flatex','bitpanda','kraken','kraken-trades','kraken-fx','bittr','ledger'].includes(file.kind))&&
   documents.reduce((n,file)=>n+file.rows,0)<=CSV_MAX_ROWS;
 }
 export function sharedImportSources(documents){
@@ -48,7 +48,7 @@ export function sharedImportSources(documents){
  return {
   files:documents.map(({name,kind,rows})=>({name,kind,rows})),
   flatex:byKind('flatex').map(({name,document})=>({name,document})),
-  kraken:byKind('kraken').map(file=>file.document),
+  kraken:byKind('kraken').concat(byKind('kraken-trades'),byKind('kraken-fx')).map(file=>file.document),
   bitpanda:byKind('bitpanda').map(file=>file.document),
   bitcoin:canReviewSharedImport(documents)?combineUnifiedBitcoinDocuments(bitcoin.map(file=>file.document)):{receipts:[],operations:[]}
  };
@@ -565,7 +565,7 @@ function projectProviderEvents(model,source,plan){
   const day=principal.date,terms={};
   if(kind==='Trade'){
    terms.unitPrice=proof.action.unitPrice;
-   terms.gross=proof.action.tradeAmountEURExact;
+   terms.gross=proof.action.tradeAmountUSDExact??proof.action.tradeAmountEURExact;
    terms.feeMode=proof.feeMode??'additional';
   }
   if(['Trade','CryptoSwap','InternalTransfer'].includes(kind))terms.flow='internal';
@@ -577,13 +577,13 @@ function projectProviderEvents(model,source,plan){
     const position=positions.get(posting.positionId);
     if(!position)continue;
     const isCash=position.kind==='cash';
-    const role=posting.role==='asset-fee'?'fee':
+    const role=posting.role==='asset-fee'||original.fill&&booking.type==='fee'?'fee':
      posting.role.startsWith('transfer-')?'transfer':isCash?'cash':'asset';
     const unpriced=posting.role==='asset-fee'||posting.role.startsWith('nonmonetary')||
      posting.amountBookEURExact===FX_UNKNOWN||journal.type==='transfer'&&!isCash&&booking.amountExactEUR==null;
     const eur=unpriced?null:posting.amountBookEURExact;
     const currency=isCash?position.currency:eur===null?null:'EUR';
-    const fx=currency==='EUR'?{eurPerUnit:'1',day,source}:null;
+    const fx=currency==='EUR'?{eurPerUnit:'1',day,source}:currency==='USD'&&original.fill?.fx?{eurPerUnit:original.fill.fx,day,source:original.fill.fxReference}:null;
     legs.push({
      role,account:position.accountId,asset:'asset:'+encodeURIComponent(assetKey(position)),
      deltaUnits:isCash?'0':posting.quantityDeltaExact,
@@ -597,7 +597,7 @@ function projectProviderEvents(model,source,plan){
   events.push({
    v:1,eventId:group.id,kind,subtype:principal.type,
    scope:digest([source,[...new Set(legs.map(leg=>leg.account))].sort()]),
-   day,time:original.values?.Timestamp?timestamp(original.values.Timestamp):null,valueDay:null,
+   day,time:original.fill?timestamp(original.fill.time.replace(' ','T')+'Z'):original.values?.Timestamp?timestamp(original.values.Timestamp):null,valueDay:null,
    base:'EUR',currency,fx:currency==='EUR'?{eurPerUnit:'1',day,source}:null,legs,
    evidence:original.rows?original.rows.map(row=>row.identity).sort():[group.id],terms,
   });
@@ -846,7 +846,10 @@ function automaticFlatex(model,files){
 
 function automaticPackage(model,kind,files){
  if(kind==='generic')return automaticGeneric(model,files);
- if(kind==='kraken')return automaticKraken(model,files);
+ if(kind==='kraken'){
+  if(files.some(file=>['kraken-trades','kraken-fx'].includes(file.kind)))throw Error('Kraken Trades und Ledger im gemeinsamen Import mit ausdrücklicher Kontozuordnung prüfen.');
+  return automaticKraken(model,files);
+ }
  if(kind==='foliolab'){
   if(files.length!==1)throw Error('Mehrere vollständige FolioLab-Exporte können sich überschneiden.');
   const {draft,bookings}=previewBookingCSV(model,files[0].document);
@@ -886,7 +889,7 @@ function automaticPackage(model,kind,files){
 export function planBookingFileSelection(model, documents){
  const packages=new Map(),reports=[];
  for(const file of [...documents].sort((a,b)=>a.name.localeCompare(b.name))){
-  const kind=['bittr','ledger'].includes(file.kind)?'bitcoin':file.kind;
+  const kind=['bittr','ledger'].includes(file.kind)?'bitcoin':['kraken-trades','kraken-fx'].includes(file.kind)?'kraken':file.kind;
   const key=kind==='generic'&&!file.failed?JSON.stringify([kind,[...file.document.headers].sort()]):kind;
   if(!packages.has(key))packages.set(key,{kind,files:[]});
   packages.get(key).files.push(file);
