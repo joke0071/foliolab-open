@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {chromium,firefox,webkit} from 'playwright';
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {writeBookingCSV} from '../src/booking-csv.js';
+import {inferMapping,parseCSV,previewCSV,importCSV} from '../src/csv-import.js';
+import {safeImport} from '../src/model.js';
 import {manageList} from './browser-management-mode.mjs';
 
 const base=process.env.FOLIOLAB_FUND_QA_URL||'http://127.0.0.1:4173/';
@@ -37,10 +39,22 @@ async function restore(page,buffer){
  await page.locator('#backupFile').setInputFiles({name:'bfh-test.json',mimeType:'application/json',buffer});
  await page.getByText(/^Backup wiederhergestellt\./).waitFor({state:'visible'});
 }
+// The historical BFH transcription predates the native provider profiles.
+function previewTranscription(model){
+ const parsed=parseCSV(csv.buffer.toString(),{sourceName:csv.name});
+ return previewCSV(model,parsed,inferMapping(parsed.headers));
+}
+async function selectExchange(page,file){
+ await nav(page,'more');
+ await page.locator('#sectionNav [data-section=moreData]').click();
+ const tools=page.locator('#dataImportTools');
+ if(!await tools.evaluate(e=>e.open))await tools.locator('summary').click();
+ await page.locator('#readBookingCSV').click();
+ await page.locator('#csvFile').setInputFiles(file);
+}
 async function selectCSV(page){
  await nav(page,'bookings');
  await page.locator('#openCSVImport').click();
- await selectCSVFormat(page,'generic');
  await page.locator('#csvFile').setInputFiles(csv);
 }
 async function removePreview(page,id){
@@ -51,10 +65,22 @@ async function removePreview(page,id){
  assert.ok(await page.locator('#saveDialog').isEnabled());
  assert.match(await page.locator('#dialogFields').innerText(),/Wiederimport gesperrt/);
 }
-async function checkReimport(page){
+async function checkReimport(page,exchange){
  const previous=await read(page);
+ const model=safeImport(JSON.parse(previous.raw)),preview=previewTranscription(model);
+ assert.equal(preview.ready,0);
+ assert.equal(preview.issues.length,1);
+ assert.equal(preview.issues[0].code,'source-conflict');
+ assert.match(preview.issues[0].message,/ausdrücklich gelöschte Importbuchung/);
+ assert.throws(()=>importCSV(model,preview),/fehlerhafte Zeilen/);
  await selectCSV(page);
- await page.locator('#csvReview').getByText(/ausdrücklich gelöschte Importbuchung/).first().waitFor();
+ await page.locator('#csvReview').getByText(/Dateiformat nicht unterstützt/).first().waitFor();
+ assert.equal(await page.locator('#saveDialog').isDisabled(),true);
+ await page.locator('#cancelDialog').click();
+ await closed(page);
+ assert.deepEqual(await read(page),previous);
+ await selectExchange(page,exchange);
+ await page.locator('#csvReview').getByText(/leeres FolioLab-Profil/).waitFor();
  assert.equal(await page.locator('#saveDialog').isDisabled(),true);
  await page.locator('#cancelDialog').click();
  await closed(page);
@@ -97,10 +123,16 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
    executeTransaction(model,{id:'independent-deposit',positionId:'other-cash',type:'deposit',quantity:oracle.fixture.independentDeposit,date:'2019-01-02',unitPrice:'1'});
    return backup(model);
   },{oracle,withLaterUse});
-  await restore(page,Buffer.from(buffer));
+  const opening=safeImport(JSON.parse(buffer));
+  const externalFlows=structuredClone(opening.externalCashFlows);
+  const preview=previewTranscription(opening);
+  assert.deepEqual(preview.issues,[]);
+  assert.equal(preview.ready,1);
+  assert.equal(importCSV(opening,preview).imported,1);
+  const exchange={name:'bfh-buchungen.csv',mimeType:'text/csv',buffer:Buffer.from(writeBookingCSV(opening))};
   const before=await read(page);
-  await selectCSV(page);
-  await page.waitForFunction(()=>document.getElementById('csvReviewStatus')?.textContent.includes('1 bereit'));
+  await selectExchange(page,exchange);
+  await page.locator('#csvReview').getByText(/2 Buchungen mit Referenzen zur Übernahme bereit/).waitFor();
   assert.deepEqual(await read(page),before);
   await page.locator('#saveDialog').click();
   await closed(page);
@@ -108,13 +140,13 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   const booked=await read(page),model=JSON.parse(booked.raw);
   const sale=model.bookings.find(b=>b.type==='sell');
   const journal=model.journalEntries.find(j=>j.id===sale.journalEntryId);
-  assert.equal(booked.revision,before.revision+1);
+  assert.equal(booked.revision,(before?.revision??0)+1);
   assert.deepEqual(amounts(model,'fund'),['0','0',oracle.result]);
   assert.deepEqual(amounts(model,'cash'),[oracle.cash,null,null]);
   assert.deepEqual(journal.postings.map(p=>[p.role,p.quantityDeltaExact,p.amountBookEURExact]),oracle.postings);
   assert.equal(model.snapshots.length,0);
-  assert.deepEqual(model.externalCashFlows,JSON.parse(before.raw).externalCashFlows);
-  return {page,before,booked,model,sale,journal};
+  assert.deepEqual(model.externalCashFlows,externalFlows);
+  return {page,externalFlows,exchange,booked,model,sale,journal};
  }
  try{
   const protectedContext=await context();
@@ -145,7 +177,7 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   assert.equal((await read(protectedPage)).raw,laterUse.raw);
   await protectedContext.close();
 
-  const ctx=await context(),{page,before,booked,model,sale,journal}=await book(ctx,false);
+  const ctx=await context(),{page,externalFlows,exchange,booked,model,sale,journal}=await book(ctx,false);
   await removePreview(page,sale.id);
   await page.locator('#cancelDialog').click();
   await closed(page);
@@ -182,14 +214,14 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   assert.deepEqual(amounts(after,'cash'),[oracle.fixture.openingCash,null,null]);
   assert.deepEqual(after.positions.filter(p=>!['fund','cash'].includes(p.id)),model.positions.filter(p=>!['fund','cash'].includes(p.id)));
   assert.deepEqual(after.bookings,winnerModel.bookings.filter(b=>b.id!==sale.id));
-  assert.deepEqual(after.externalCashFlows,JSON.parse(before.raw).externalCashFlows);
+  assert.deepEqual(after.externalCashFlows,externalFlows);
   assert.deepEqual(after.openingPositions,winnerModel.openingPositions);
   assert.deepEqual(after.journalEntries,winnerModel.journalEntries.filter(j=>j.id!==journal.id));
   assert.ok(after.csvSourceState.deleted.length);
-  await checkReimport(page);
+  await checkReimport(page,exchange);
   await nav(page,'more');
   const download=page.waitForEvent('download');
- await page.locator('[data-section="moreData"]').click();
+  await page.locator('[data-section="moreData"]').click();
   await page.locator('#exportBackup').click();
   const bytes=await readFile(await (await download).path());
   const freshContext=await context(),fresh=await open(freshContext);
@@ -198,7 +230,7 @@ for(const engine of (process.env.BOOKING_MANAGEMENT_ENGINES||'chromium').split('
   await fresh.reload({waitUntil:'domcontentloaded'});
   await ready(fresh);
   assert.equal((await read(fresh)).raw,committed.raw);
-  await checkReimport(fresh);
+  await checkReimport(fresh,exchange);
   assert.deepEqual(errors,[]);
   results.push({
    engine,browser:browser.version(),status:'PASS',fund:amounts(after,'fund'),settlement:amounts(after,'cash'),
