@@ -94,7 +94,7 @@ for(const engine of (process.env.CSV_TEMPLATE_ENGINES||'chromium').split(',')){
   await page.goto(base+'?page=more#moreAccounts');
   await page.locator('[data-provider-settings="card11-bank"] > summary').click();
   await page.locator('[data-account-evidence="card11-a"] > summary').click();
-  await page.locator('[data-action="edit-account"][data-id="card11-a"]').click();
+  await page.locator('[data-account-evidence="card11-a"] [data-action="edit-account"]').click();
   await page.locator('#accountName').fill('Konto nach Umbenennung');
   await save.click();await closed();
 
