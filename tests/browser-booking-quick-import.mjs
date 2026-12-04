@@ -1,4 +1,3 @@
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
@@ -32,15 +31,12 @@ const expectCash=(state,balance,bookingCount)=>{
  assert.equal(state.m.positions[0].quantityExact,String(balance));
  assert.equal(state.m.externalCashFlows.reduce((total,b)=>total+Number(b.amountExactEUR),0),balance);
 };
-const picker=async(p,file,{keyboard=false,format}={})=>{
+const picker=async(p,file,{keyboard=false}={})=>{
  const button=p.locator('#openCSVImport'),opening=p.waitForEvent('filechooser');
  if(keyboard){await button.focus();await p.keyboard.press('Enter');}
  else await button.tap();
  const chooser=await opening;
- if(format){
-  await selectCSVFormat(p,format);
-  await p.locator('#csvFile').setInputFiles(file);
- }else await chooser.setFiles(file);
+ await chooser.setFiles(file);
 };
 const ready=async(p,label)=>{try{await p.getByRole('button',{name:label,exact:true}).waitFor();}catch(error){console.error(await p.locator('#editDialog').innerText());throw error;}};
 const save=(p,keyboard=false)=>keyboard?p.keyboard.press('Enter'):p.locator('#saveDialog').tap();

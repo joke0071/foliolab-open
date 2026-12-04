@@ -190,6 +190,7 @@ async function checkIdentity(browser,base,makeOffline){
 
 async function checkBookingCSV(browser,source,base,expected){
  const exportFile=async page=>{
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
   const download=page.waitForEvent('download');
   await page.locator('#exportBookingCSV').click();
   return readFileSync(await (await download).path());

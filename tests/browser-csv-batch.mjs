@@ -50,9 +50,10 @@ for(const engine of (process.env.FLH03_ENGINES||'chromium').split(',')){
   const undone=await read();assert.deepEqual(undone.m,before.m);assert.equal(undone.revision,committed.revision+1);
   await choose();await p.locator('#saveDialog').click();await p.waitForFunction(()=>!document.getElementById('editDialog').open);
   await p.reload();await nav();assert.equal(await p.locator('#undoBookingAction').isVisible(),true,'Durable rollback survives reload');
+  const beforeReplay=await read();
   await p.locator('#openCSVImport').click();await p.locator('#csvFile').setInputFiles([...files].reverse());await p.locator('#bookingImportResult').getByText('Alles bereits importiert · 0 Änderungen').waitFor();
   const afterReplay=await read();assert.equal(afterReplay.revision,undone.revision+1);
-  assert.deepEqual(afterReplay.m,committed.m);
+  assert.deepEqual(afterReplay,beforeReplay);
   const delta=nativeFlatexCSV('account',[row('D','5')]);
   const atomic=await p.evaluate(async csv=>{
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
