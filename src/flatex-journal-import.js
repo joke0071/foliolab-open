@@ -1,6 +1,6 @@
 import {canonicalFlatexDetails,nativeFlatexIsinChange,isFlatexDistributionLot} from './flatex-native.js';
 import {bookingOwnership,inspectNativeFlatexSourceIdentities,readRetainedFlatexDepot,importWasDeleted,sourceDigest,sourceUnmodified} from './import-identity.js';
-import {applyJournalCostReplay,executeTransaction} from './transactions.js';
+import {applyJournalCostReplay,executeTransaction,previewTransferMatch,confirmTransferMatch,undoTransferMatch} from './transactions.js';
 import {exact,SCALE,units} from './decimal.js';
 
 const digest=value=>sourceDigest(JSON.stringify(value));
@@ -104,7 +104,7 @@ function reconcileOrders(draft){
  return evidenceUpdates;
 }
 
-export function previewFlatexJournalImport(model,documents,identity,{partial=false}={}){
+export function previewFlatexJournalImport(model,documents,identity,{partial=false,transferChoices={}}={}){
  const draft=structuredClone(model);
  for(const field of ['providers','accounts','positions'])draft[field].push(...identity.proposed[field]);
  const assigned=new Map(identity.rows.map(row=>[JSON.stringify([row.fileIndex,row.line]),row]));
@@ -116,6 +116,8 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   known.set(JSON.stringify([s.sourceId,s.externalId]),[b,p.sourceEvidence?.payloadDigest]);
   for(const [sourceId,externalId,payload] of p.relatedEvidence??[])known.set(JSON.stringify([sourceId,externalId]),[b,payload]);
  }
+ let bankEvidenceUpdates=0;
+ const claimed=new Set(),creditLinks=new Map();
  const active=[],seen=new Set(),neutral=new Map(),findings=[],held=new Set(),fingerprints=new Map();
  const decisionRows=new Set(identity.decisions.flatMap(decision=>decision.rows.map(({fileIndex,line})=>JSON.stringify([fileIndex,line]))));
  const items=sources.map(source=>{
@@ -136,13 +138,28 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
  for(const item of items){
   const {source,doc,row,key,group}=item,old=known.get(key);
   if(importWasDeleted(model,source)){hold(item,'Dieser Flatex-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.');continue;}
-  if(old&&(old[1]!==source.payloadDigest||!sourceUnmodified(model,old[0]))||fingerprints.get(key)!==source.payloadDigest){
+  if(old&&(old[1]!==source.payloadDigest||(!sourceUnmodified(model,old[0])&&!(old[0].transferMatch?.matchedOwnership===bookingOwnership(model,old[0]))))||fingerprints.get(key)!==source.payloadDigest){
    hold(item,'Flatex-Altbeleg wurde geändert.');continue;
   }
   if(decisionRows.has(JSON.stringify([source.sourceIndex,source.line]))){held.add(group);continue;}
   if(old||isNeutral(doc,row))continue;
   const assignment=assigned.get(JSON.stringify([source.sourceIndex,source.line]));
   const position=draft.positions.find(p=>p.id===assignment?.positionId);
+  if(row.kind==='cash-deposit'&&position&&row.values.amountCurrency==='EUR'&&row.numbers.amount){
+   const choices=model.bookings.filter(b=>b.type==='deposit'&&b.positionId===position.id&&b.transferMatch&&!b.importSource&&
+    units(b.quantityExact)===units(row.numbers.amount)&&Math.abs(Date.parse(b.date)-Date.parse(row.dates.bookingDate))<=7*86400000);
+   if(choices.length){
+    const bankKey='bank:'+source.sourceId+':'+source.externalId,choice=transferChoices[bankKey];
+    const target=choices.find(b=>b.id===choice);
+    if(target&&!claimed.has(target.id)){creditLinks.set(key,target.id);claimed.add(target.id);}
+    else if(choice!=='separate'){
+     hold(item,'Passende eigene Umbuchung: Gutschrift zuordnen oder getrennt buchen.');
+     Object.assign(findings.at(-1),{bankKey,bankOptions:choices.map(b=>({id:b.id,date:b.date,quantity:b.quantityExact,
+      from:model.bookings.find(x=>x.id===b.transferMatch.outgoingId)?.positionName||'Eigenes Konto'}))});
+     continue;
+    }
+   }
+  }
   const optional=corporateKinds.has(row.kind)?/^(?:rate|priceCurrency|amount|amountCurrency|fxRate): .*unbekannt/:null;
   const blocking=source.reasons.filter(reason=>!reason.startsWith('Mehrere Vorkommen derselben Quelle')&&
    !reason.startsWith('Identische Bankreferenz-Zeilen')&&!optional?.test(reason));
@@ -175,6 +192,20 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
  for(const item of active.sort(order)){
   if(consumed.has(item))continue;
   const {doc,row,position}=item;
+  const targetId=creditLinks.get(item.key??JSON.stringify([item.source.sourceId,item.source.externalId]));
+  if(targetId){
+   const previous=draft.bookings.find(b=>b.id===targetId).transferMatch;
+   undoTransferMatch(draft,previous.id);
+   const target=draft.bookings.find(b=>b.id===targetId);
+   const journal=draft.journalEntries.find(e=>e.id===target.journalEntryId);
+   const {sourceId,externalId,identity}=item.source;
+   journal.evidenceIds=[...new Set([...(journal.evidenceIds||[]),digest([sourceId,position.accountId,externalId])])];
+   target.importSource={version:1,sourceId,externalId,accountId:position.accountId,fileId:externalId,occurrence:1,
+    ownership:'imported',sourcePayload:JSON.stringify(identity),ownedSnapshot:bookingOwnership(draft,target)};
+   const proof=previewTransferMatch(draft,previous.outgoingId,previous.incomingIds);
+   confirmTransferMatch(draft,{...proof,reference:previous.reference,confirmed:true});
+   bankEvidenceUpdates++;continue;
+  }
   affected.add(position.id);
   if(tradeKinds.has(row.kind)){
    const facts=orderFacts(row,doc.type,position);
@@ -220,7 +251,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
    consumed.add(counter);affected.add(out.position.id);affected.add(incoming.position.id);
   }else throw Error('Flatex-Quellereignis benötigt einen gesonderten Abgleich.');
  }
- const evidenceUpdates=reconcileOrders(draft);
+ const evidenceUpdates=bankEvidenceUpdates+reconcileOrders(draft);
  if(!active.length&&!evidenceUpdates)return {draft:model,duplicates,evidenceUpdates,findings,excluded:neutral.size?['Stückneutrale Depotumbuchung.']:[]};
  const used=new Set(draft.journalEntries.flatMap(j=>j.postings.map(p=>p.positionId)));
  const proposed=new Set(identity.proposed.positions.map(p=>p.id));

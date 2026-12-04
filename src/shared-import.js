@@ -828,7 +828,7 @@ function automaticFlatex(model,files,review){
  if(usesFlatexJournalImport(supplied)){
   const identity=draftSharedImportIdentity(model,files,{accounts:review?.accounts});
   if(!review&&identity.decisions.length)throw Error('Flatex-Depot oder Verrechnungskonto ist mehrdeutig.');
-  return {...previewFlatexJournalImport(model,supplied,identity,{partial:Boolean(review)}),decisions:identity.decisions};
+  return {...previewFlatexJournalImport(model,supplied,identity,{partial:Boolean(review),transferChoices:review?.transfers}),decisions:identity.decisions};
  }
  const documents=withRetainedFlatexDepot(model,files.map(file=>file.document));
  const known=knownFlatexFollowup(model,documents);

@@ -1,3 +1,4 @@
+import {bookingOwnership} from '../src/import-identity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankModel,backup,safeImport,createAccount,createPosition,createProvider} from '../src/model.js';
@@ -120,7 +121,14 @@ for(const mode of ['hash','quantity']){
  test('Kraken to Ledger '+mode+' match is order independent after restore',()=>{
   const kr=trade(mode==='hash'?hash('f'):null),ll=receiveETH();
   for(const [first,second] of [[kr,ll],[ll,kr],[null,kr]]){
-   const outcome=first?take(restore(take(blankModel(),first).draft),second):take(blankModel(),second,ll);
+   const base=first?restore(take(blankModel(),first).draft):blankModel(),files=first?[second]:[second,ll];
+   let outcome=planBookingFileSelection(base,files,{});
+   if(mode==='quantity'){
+    assert.equal(outcome.linkedTransfers,0);
+    const [proposal]=outcome.transferProposals;
+    assert.equal(proposal.candidateIds.length,1);
+    outcome=planBookingFileSelection(base,files,{transfers:{[proposal.outgoingIds[0]]:proposal.candidateIds[0]}});
+   }
    const m=restore(outcome.draft),incoming=m.bookings.find(b=>b.type==='deliver_in'&&b.quantityExact==='2');
    assert.ok(incoming.transferGroupId);
    assert.equal(lots(m).get(incoming.positionId).costBasisExact,'40');
@@ -258,7 +266,7 @@ test('Account deletion D removes the isolated import, preserving an unrelated la
  assert.equal(restored.revision,after.revision+1);
 });
 test('Account deletion D detaches a transferred lot and preserves the consuming sale and exact remainder',async()=>{
- const linked=restore(take(blankModel(),trade(),receiveETH()).draft);
+ const linked=restore(take(blankModel(),trade(hash('f')),receiveETH()).draft);
  const incoming=linked.bookings.find(b=>b.transferGroupId&&b.type==='deliver_in');
  const outgoing=linked.bookings.find(b=>b.transferGroupId&&b.type==='deliver_out');
  executeTransaction(linked,{id:'dependent-sale',type:'sell',positionId:incoming.positionId,date:'2025-01-03',quantity:'0.5',unitPrice:'30'});
@@ -296,7 +304,7 @@ test('Single purchase deletion replays a signed exact shortfall and a later buy 
 });
 
 test('Position deletion and either single transfer side keep the opposite movement',()=>{
- const input=restore(take(blankModel(),trade(),receiveETH()).draft);
+ const input=restore(take(blankModel(),trade(hash('f')),receiveETH()).draft);
  const from=input.bookings.find(b=>b.transferGroupId&&b.type==='deliver_out');
  const to=input.bookings.find(b=>b.transferGroupId&&b.type==='deliver_in');
  for(const [request,survivor] of [
@@ -334,19 +342,29 @@ test('Ledger to exchange fallback has a directed 24 hour window',()=>{
    'Operation Fees':'0.01','Operation Hash':hash('e')},
  ]);
  const incoming=time=>kraken([event('receive','15',{time,type:'deposit',asset:'ETH',amount:'2',balance:'2',feecurrency:'ETH'})]);
- assert.equal(take(blankModel(),outgoing,incoming('2025-01-02 02:00:00')).linkedTransfers,1);
+ const edge=take(blankModel(),outgoing,incoming('2025-01-02 02:00:00'));
+ assert.equal(edge.linkedTransfers,0);assert.equal(edge.transferProposals[0].candidateIds.length,1);
  assert.equal(take(blankModel(),outgoing,incoming('2025-01-02 02:00:01')).linkedTransfers,0);
  assert.equal(take(blankModel(),outgoing,incoming('2025-01-01 01:59:59')).linkedTransfers,0);
 });
 
-test('A later competing withdrawal candidate releases a formerly unique automatic transfer',()=>{
+test('A later candidate cannot overwrite a previously stored hashless transfer',()=>{
  const source=trade(),first=receiveETH(),second=receiveETH(5,hash('e'),{'Account xpub':'other-owner'});
- const m=restore(take(blankModel(),source,first).draft);
- assert.equal(m.bookings.filter(b=>b.transferGroupId).length,2);
- const later=take(m,second);
- assert.equal(later.transferProposals.length,1);
- assert.equal(later.draft.bookings.some(b=>b.transferGroupId),false);
- assert.equal(lots(later.draft).get(m.bookings.find(b=>b.type==='deliver_in').positionId).costBasisExact,null);
+ const original=take(blankModel(),source,first),proposal=original.transferProposals[0];
+ assert.equal(original.linkedTransfers,0);
+ const explicit=planBookingFileSelection(blankModel(),[source,first],{transfers:{[proposal.outgoingIds[0]]:proposal.candidateIds[0]}});
+ const legacy=restore(explicit.draft);
+ // Older releases stored the identical member digest under the automatic group prefix.
+ for(const b of legacy.bookings.filter(b=>b.transferGroupId)){
+  const entry=legacy.journalEntries.find(e=>e.id===b.journalEntryId);
+  b.transferGroupId=entry.transferGroupId=b.transferGroupId.replace('csv-transfer-confirmed-','csv-transfer-');
+  b.importSource.ownedSnapshot=bookingOwnership(legacy,b);
+ }
+ const members=m=>m.bookings.filter(b=>b.transferGroupId).map(b=>[b.id,b.transferGroupId]).sort();
+ const later=take(restore(legacy),second);
+ assert.equal(members(legacy).length,2);
+ assert.deepEqual(members(later.draft),members(legacy));
+ assert.equal(lots(later.draft).get(legacy.bookings.find(b=>b.type==='deliver_in'&&b.transferGroupId).positionId).costBasisExact,'40');
 });
 
 test('Account deletion rejects a stale CAS, then the current revision detaches the new dependency',async()=>{
