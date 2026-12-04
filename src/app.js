@@ -3531,13 +3531,14 @@ function readDriveConfig(){
 }
 async function readBackupData(includeHistory=false){
  if(loadFailure)throw Error('Lokaler Speicher beschädigt. Zuerst die Originaldaten sichern.');
- if(saving||otherTabChangedPortfolio)throw Error('Änderungen in einem anderen Tab oder laufende Speicherung: bitte neu laden beziehungsweise Vorgang abschließen.');
+ if(saving)throw Error('Ein Speichervorgang läuft bereits. Bitte Vorgang abschließen.');
  const scope={includeHistory,omitRetiredTotals:true};
- let source=model,importUndo;
+ let source,importUndo;
  if(portfolioStore.isIndexedDB){
   ({model:source,importUndo}=await portfolioStore.readForBackup());
  }else{
   await portfolioStore.assertCurrent();
+  source=model;
   const active=currentBookingUndo();
   if(active?.kind==='import'){
    const {receipt,...operation}=active;
@@ -3551,7 +3552,7 @@ async function readBackupData(includeHistory=false){
   if(before.walletHistory)before.walletHistory=portableWalletHistory(before.walletHistory);
   data.importUndo={version:1,operation:{id,kind,createdAt,count,immediate,bookingId},before};
  }
- return data;
+ return {data,settings:source.settings};
 }
 function fullBackupPayload({walletHistory,...data},configuration){
  return createCompleteBackup(data,configuration,walletHistory??null);
@@ -3584,7 +3585,8 @@ function downloadBookingCSV(){
 $('exportBookingCSV').addEventListener('click',downloadBookingCSV);
 
 async function downloadBackup(){
- const file=localJSONBackupFile(JSON.stringify(await readBackupData(),null,2));
+ const {data}=await readBackupData();
+ const file=localJSONBackupFile(JSON.stringify(data,null,2));
  const a=document.createElement('a'),url=URL.createObjectURL(file);
  a.href=url;a.download=`foliolab-backup-${new Date().toISOString().slice(0,10)}.json`;
  document.body.append(a);
@@ -3592,8 +3594,9 @@ async function downloadBackup(){
  backupDone();notify('Backup ohne API-Schlüssel erstellt.');
 }
 async function exportEncryptedFile(){
- const configuration=includeBackupConfiguration()?{settings:model.settings,drive:readDriveConfig()}:null;
- const data=await readBackupData($('fullBackupIncludeHistory')?.checked);
+ const included=includeBackupConfiguration();
+ const {data,settings}=await readBackupData($('fullBackupIncludeHistory')?.checked);
+ const configuration=included?{settings,drive:readDriveConfig()}:null;
  const json=await encryptWithBackupPassword(JSON.stringify(fullBackupPayload(data,configuration)));
  const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
  const a=document.createElement('a');a.href=url;a.download=`foliolab-verschluesselt-${new Date().toISOString().slice(0,10)}.json`;
@@ -4025,8 +4028,8 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
         await current();const expected=JSON.stringify(model),revision=portfolioStore.revision;
         return async()=>{await current();if(portfolioStore.revision!==revision||JSON.stringify(model)!==expected)throw Error('Lokaler Datenstand seit Sicherungsbeginn geändert. Bitte erneut sichern.');};
       },
-      readData(){
-        return readBackupData($('fullBackupIncludeHistory')?.checked);
+      async readData(){
+        return (await readBackupData($('fullBackupIncludeHistory')?.checked)).data;
       },
       readBackupConfiguration(){
         return includeBackupConfiguration()?{settings:model.settings,drive:readDriveConfig()}:null;

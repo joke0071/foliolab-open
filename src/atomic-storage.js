@@ -156,7 +156,7 @@ function assertRecord(record) {
   }
 }
 
-function readRecord(db, backupRevision) {
+function readRecord(db, withBackup = false) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly');
     const store = tx.objectStore(STORE);
@@ -165,7 +165,7 @@ function readRecord(db, backupRevision) {
     const request = store.get(KEY);
     request.onsuccess = () => {
       record = request.result ?? null;
-      if (backupRevision === undefined || !record?.raw || record.revision !== backupRevision) return;
+      if (!withBackup || !record?.raw) return;
       operation = activeBookingUndo(record);
       if (operation?.kind !== 'import') return;
       const before = store.get(bookingUndoKey(operation.id));
@@ -174,9 +174,8 @@ function readRecord(db, backupRevision) {
     tx.oncomplete = () => {
       try {
         assertRecord(record);
-        if (backupRevision === undefined) return resolve(record);
-        if (!record || record.revision !== backupRevision)
-          throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
+        if (!withBackup) return resolve(record);
+        if (!record) throw Error('Der aktive IndexedDB-Datensatz fehlt.');
         if (operation?.kind !== 'import') return resolve({record});
         if (snapshot?.id !== operation.id || typeof snapshot.raw !== 'string')
           throw Error('Der gespeicherte Vorzustand ist unvollständig.');
@@ -192,8 +191,8 @@ export function readPortfolioRecord(db) {
   return readRecord(db);
 }
 
-export function readPortfolioBackupRecord(db, expectedRevision) {
-  return readRecord(db, expectedRevision);
+export function readPortfolioBackupRecord(db) {
+  return readRecord(db, true);
 }
 
 // Store only the pending action ID and counts. Selection files never enter storage.

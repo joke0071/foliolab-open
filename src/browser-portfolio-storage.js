@@ -143,10 +143,11 @@ export class PortfolioStorage {
    throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
   }
  }
+ /** Read the committed export snapshot without advancing this tab's write revision. */
  async readForBackup(){
   if(this.storage.getItem(MODE_KEY)!==MODE_VALUE||!this.db)
    throw Error('Speichermodus wurde geändert. Bitte neu laden.');
-  const {record,importUndo}=await readPortfolioBackupRecord(this.db,this.revision);
+  const {record,importUndo}=await readPortfolioBackupRecord(this.db);
   return {model:restored(record),importUndo};
  }
  async stageCSVImport(attempt){

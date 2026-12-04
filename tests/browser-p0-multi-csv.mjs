@@ -410,7 +410,7 @@ async function run(name){
    await target.locator('#backupFile').setInputFiles(plain);
    await target.locator('#toast').filter({hasText:/in einem anderen Tab geändert/}).waitFor();
    assert.deepEqual(await readDisk(target),afterConflict);
-   await target.goto(app('?page=more#moreData'));
+   await target.reload();
    await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
    await target.evaluate(()=>{
     const put=IDBObjectStore.prototype.put;
