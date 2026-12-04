@@ -21,19 +21,23 @@ for(const engine of (process.env.MARKET_REPORT_ENGINES||'chromium').split(',')){
  const cancel=dialog.getByRole('button',{name:'Abbrechen'});
  const downloadButton=find('#downloadMarketDiagnostic');
  const requests=[],downloads=[];
- let providerCalls=0;
  context.on('request',request=>{
   if(/^https?:/.test(request.url()))requests.push(request.url());
  });
  page.on('download',download=>downloads.push(download));
- await context.route('**/*',route=>{
-  const url=route.request().url();
-  if(url===providerOrigin+'/api/market/eodhd'){
-   providerCalls++;
-   return route.fulfill({json:{status:'error',code:500,message:'PRIVATE_RAW_ERROR https://secret.example/?token='+providerToken}});
-  }
-  return url.startsWith(base)?route.continue():route.abort();
- });
+ await context.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
+ await context.addInitScript(({providerOrigin,providerToken})=>{
+  const fetch=window.fetch.bind(window);
+  window.syntheticMarketProviderCalls=0;
+  window.fetch=(url,options)=>{
+   if(url!==providerOrigin+'/api/market/eodhd')return fetch(url,options);
+   window.syntheticMarketProviderCalls++;
+   return Promise.resolve(new Response(JSON.stringify({
+    status:'error',code:500,message:'PRIVATE_RAW_ERROR https://secret.example/?token='+providerToken
+   }),{headers:{'content-type':'application/json'}}));
+  };
+ },{providerOrigin,providerToken});
+ const providerCalls=()=>page.evaluate(()=>window.syntheticMarketProviderCalls);
  const ready=()=>page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const openSources=async()=>{
   await find('#mobileNav [data-page="more"]').click();
@@ -102,7 +106,7 @@ for(const engine of (process.env.MARKET_REPORT_ENGINES||'chromium').split(',')){
   await find('#checkMarketSources').click();
   await page.waitForFunction(()=>document.querySelector('#marketDiagnosticStatus').textContent.includes('Diagnose beendet'));
   assert.match(await find('#marketDiagnosticStatus').innerText(),/Kursquelle meldet einen Fehler/);
-  assert.equal(providerCalls,1,'only the existing, explicitly started check contacts the provider');
+  assert.equal(await providerCalls(),1,'the explicitly started check reads one provider response');
   const afterCheck=requests.length;
 
   await opener.focus();
@@ -130,6 +134,7 @@ for(const engine of (process.env.MARKET_REPORT_ENGINES||'chromium').split(',')){
   await download(await expectPreview('online','failed',['provider']));
   assert.equal(downloads.length,1);
   assert.equal(requests.length,afterCheck,'online export generates zero HTTP requests');
+  assert.equal(await providerCalls(),1,'online export does not call the provider');
   assert.deepEqual(await snapshot(),before,'portfolio, journal and browser storage are unchanged');
 
   await context.unrouteAll({behavior:'wait'});
@@ -143,7 +148,7 @@ for(const engine of (process.env.MARKET_REPORT_ENGINES||'chromium').split(',')){
   await download(await expectPreview('offline','not-run',[]));
   assert.equal(downloads.length,2);
   assert.equal(requests.length,afterOfflineReload,'offline export generates zero HTTP requests');
-  assert.equal(providerCalls,1);
+  assert.equal(await providerCalls(),0,'offline export does not call the provider');
   assert.deepEqual(await snapshot(),before);
   console.log('MARKET DIAGNOSTIC EXPORT',engine,'PASS (provider error, exact local preview, cancel, offline download, zero requests, unchanged storage)');
  }finally{await browser.close();}
