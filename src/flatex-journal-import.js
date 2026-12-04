@@ -1,0 +1,241 @@
+import {canonicalFlatexDetails,nativeFlatexIsinChange,isFlatexDistributionLot} from './flatex-native.js';
+import {bookingOwnership,inspectNativeFlatexSourceIdentities,readRetainedFlatexDepot,importWasDeleted,sourceDigest,sourceUnmodified} from './import-identity.js';
+import {applyJournalCostReplay,executeTransaction} from './transactions.js';
+import {exact,SCALE,units} from './decimal.js';
+
+const digest=value=>sourceDigest(JSON.stringify(value));
+const tradeKinds=new Set(['order-buy','order-sell']);
+const neutralKinds=new Set(['accumulation','distribution-lots','custody-change']);
+const isNeutral=(doc,row)=>doc.type==='depot'&&(neutralKinds.has(row.kind)||isFlatexDistributionLot(row));
+const corporateKinds=new Set(['split','merger','isin-change']);
+const cashKinds={'cash-dividend':'dividend','cash-tax':'tax','cash-interest':'interest','cash-fee':'fee','cash-deposit':'deposit','cash-withdraw':'withdraw'};
+const abs=n=>n<0n?-n:n;
+const ratioOf=row=>/(?:^|\s)(\d{1,12})\s*:\s*(\d{1,12})\b/.exec(canonicalFlatexDetails(row.values.details));
+const nineDigitOrder=row=>row.order&&/^\d{9}$/.test(row.order.reference);
+
+export function usesFlatexJournalImport(documents){
+ return documents.some(doc=>doc.rows.some(row=>nineDigitOrder(row)||isNeutral(doc,row)||row.kind==='cash-deposit'||
+  row.kind==='cash-withdraw'||row.kind==='cash-dividend'&&isFlatexDistributionLot(row)||
+  corporateKinds.has(row.kind)&&Boolean(ratioOf(row)||nativeFlatexIsinChange(row))));
+}
+
+function storeBooking(draft,items,position,type,input,payload={}){
+ const [first]=items,{sourceId,externalId,identity}=first.source;
+ const id='flatex-journal:'+digest([sourceId,externalId]);
+ const booking=executeTransaction(draft,{id,type,date:first.row.dates.bookingDate,positionId:position.id,
+  unitPrice:position.kind==='cash'?'1':'0',notes:first.row.values.details,...input});
+ const journal=draft.journalEntries.find(e=>e.id===booking.journalEntryId);
+ const evidence=items.map(({source})=>digest([source.sourceId,position.accountId,source.externalId]));
+ Object.assign(journal,{source:'csv',evidenceIds:[...new Set(evidence)]});
+ booking.importSource={version:1,sourceId,accountId:position.accountId,externalId,fileId:externalId,occurrence:1,
+  ownership:'imported',sourcePayload:JSON.stringify({sourceEvidence:identity.sourceEvidence,
+   ...(items.length>1?{relatedEvidence:items.slice(1).map(({source})=>[source.sourceId,source.externalId,source.payloadDigest])}:{}),...payload}),
+  ownedSnapshot:bookingOwnership(draft,booking)};
+ return {booking,journal};
+}
+
+function orderFacts(row,type,position){
+ const {order,numbers:n,values:v}=row;
+ if(!order||v[type==='depot'?'priceCurrency':'amountCurrency']!=='EUR')
+  throw Error('Flatex-Order benötigt eine eindeutige EUR-Abrechnung.');
+ const facts={reference:order.reference,isin:order.isin,type:order.type};
+ if(type==='account'){
+  const cash=units(n.amount??'');
+  if(order.type==='buy'?cash>=0n:cash<=0n)throw Error('Flatex-Geldbetrag widerspricht der Order-Richtung.');
+  return {...facts,cash:exact(cash)};
+ }
+ const quantity=units(n.nominal??''),rate=units(n.rate??'');
+ if(!['Stk.','Stück','Stk'].includes(v.unit)||position.isin!==order.isin||
+  (order.type==='buy'?quantity<=0n:quantity>=0n)||rate<=0n||(quantity*rate)%SCALE!==0n)
+  throw Error('Flatex-Ausführung, Stückangabe oder EUR-Kurs ist widersprüchlich.');
+ return {...facts,quantity:exact(abs(quantity)),rate:exact(rate),gross:exact(abs(quantity)*rate/SCALE)};
+}
+
+function reconcileOrders(draft){
+ const positions=new Map(draft.positions.map(p=>[p.id,p]));
+ const journals=new Map(draft.journalEntries.map(e=>[e.id,e]));
+ const groups=new Map();
+ for(const booking of draft.bookings){
+  const source=booking.importSource;
+  if(!source?.sourceId.startsWith('flatex-native-v1:')||booking.netSettlement||booking.netAugmentation||
+   !sourceUnmodified(draft,booking))continue;
+  const payload=JSON.parse(source.sourcePayload);
+  let facts=payload.order;
+  if(!facts&&payload.nativeDepotFields){
+   const retained=readRetainedFlatexDepot(source,payload)?.rows[0];
+   if(retained&&nineDigitOrder(retained))facts=orderFacts(retained,'depot',positions.get(booking.positionId));
+  }
+  if(!facts||!/^\d{9}$/.test(facts.reference))continue;
+  const key=JSON.stringify([positions.get(booking.positionId).providerId,facts.reference]);
+  const list=groups.get(key)??[];list.push({booking,facts,journal:journals.get(booking.journalEntryId)});groups.set(key,list);
+ }
+ const affected=new Set();
+ let evidenceUpdates=0;
+ for(const rows of groups.values()){
+  if(rows.length!==2)continue;
+  const trade=rows.find(x=>x.facts.gross),cash=rows.find(x=>x.facts.cash);
+  if(!trade||!cash||trade.facts.isin!==cash.facts.isin||trade.facts.type!==cash.facts.type||
+   Math.abs(Date.parse(trade.booking.date)-Date.parse(cash.booking.date))>7*86400000)continue;
+  const entry=trade.journal,b=trade.booking,settlement=cash.booking;
+  if(entry.flatexOrderCashBookingId===settlement.id)continue;
+  if(entry.flatexOrderCashBookingId||cash.journal.flatexOrderTradeBookingId)throw Error('Flatex-Order ist bereits anderweitig verbunden.');
+  const net=units(cash.facts.cash),gross=units(trade.facts.gross),buy=b.type==='buy';
+  const fee=buy?-net-gross:gross-net;
+  if(fee<0n)continue;
+  const clearing=entry.postings.find(p=>p.role==='clearing');
+  if(!clearing||entry.postings.length!==2)throw Error('Flatex-Order hat keine offene Gegenbuchung.');
+  clearing.amountBookEURExact=exact(net);
+  if(fee)entry.postings.push({id:entry.id+':order-fee',role:'fee',positionId:null,accountId:null,
+   quantityDeltaExact:null,amountBookEURExact:exact(fee)});
+  entry.status=b.reconciliationStatus='recorded';
+  entry.flatexOrderCashBookingId=settlement.id;
+  cash.journal.flatexOrderTradeBookingId=b.id;
+  cash.journal.status=settlement.reconciliationStatus='recorded';
+  const cashEvidence=cash.journal.evidenceIds?.[0],tradeEvidence=entry.evidenceIds?.[0]??digest([
+   b.importSource.sourceId,b.accountId,b.importSource.externalId]);
+  entry.evidenceIds=[...new Set([tradeEvidence,cashEvidence])];
+  cash.journal.evidenceIds=[...new Set([cashEvidence,tradeEvidence])];
+  b.feeEUR=Number(exact(fee));b.taxEUR=0;b.costsVerified=true;
+  b.importSource.ownedSnapshot=bookingOwnership(draft,b);
+  settlement.importSource.ownedSnapshot=bookingOwnership(draft,settlement);
+  affected.add(b.positionId);evidenceUpdates++;
+ }
+ if(affected.size)applyJournalCostReplay(draft,[...affected]);
+ return evidenceUpdates;
+}
+
+export function previewFlatexJournalImport(model,documents,identity,{partial=false}={}){
+ const draft=structuredClone(model);
+ for(const field of ['providers','accounts','positions'])draft[field].push(...identity.proposed[field]);
+ const assigned=new Map(identity.rows.map(row=>[JSON.stringify([row.fileIndex,row.line]),row]));
+ const sources=inspectNativeFlatexSourceIdentities(documents).rows;
+ const known=new Map();
+ for(const b of model.bookings){
+  if(!b.importSource)continue;
+  const s=b.importSource,p=JSON.parse(s.sourcePayload);
+  known.set(JSON.stringify([s.sourceId,s.externalId]),[b,p.sourceEvidence?.payloadDigest]);
+  for(const [sourceId,externalId,payload] of p.relatedEvidence??[])known.set(JSON.stringify([sourceId,externalId]),[b,payload]);
+ }
+ const active=[],seen=new Set(),neutral=new Map(),findings=[],held=new Set(),fingerprints=new Map();
+ const decisionRows=new Set(identity.decisions.flatMap(decision=>decision.rows.map(({fileIndex,line})=>JSON.stringify([fileIndex,line]))));
+ const items=sources.map(source=>{
+  const doc=documents[source.sourceIndex],row=doc.rows.find(r=>r.line===source.line);
+  const key=JSON.stringify([source.sourceId,source.externalId]);
+  const group=row.order?'order:'+row.order.reference:corporateKinds.has(row.kind)?
+   JSON.stringify([source.sourceId,row.kind,row.dates.bookingDate]):key;
+  const previous=fingerprints.get(key);
+  if(previous&&previous!==source.payloadDigest)held.add(group);
+  fingerprints.set(key,source.payloadDigest);
+  return {source,doc,row,key,group};
+ });
+ function hold(item,reason){
+  if(!partial)throw Error(reason);
+  held.add(item.group);
+  findings.push({fileIndex:item.source.sourceIndex,line:item.source.line,id:item.source.externalId,reason});
+ }
+ for(const item of items){
+  const {source,doc,row,key,group}=item,old=known.get(key);
+  if(importWasDeleted(model,source)){hold(item,'Dieser Flatex-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.');continue;}
+  if(old&&(old[1]!==source.payloadDigest||!sourceUnmodified(model,old[0]))||fingerprints.get(key)!==source.payloadDigest){
+   hold(item,'Flatex-Altbeleg wurde geändert.');continue;
+  }
+  if(decisionRows.has(JSON.stringify([source.sourceIndex,source.line]))){held.add(group);continue;}
+  if(old||isNeutral(doc,row))continue;
+  const assignment=assigned.get(JSON.stringify([source.sourceIndex,source.line]));
+  const position=draft.positions.find(p=>p.id===assignment?.positionId);
+  const optional=corporateKinds.has(row.kind)?/^(?:rate|priceCurrency|amount|amountCurrency|fxRate): .*unbekannt/:null;
+  const blocking=source.reasons.filter(reason=>!reason.startsWith('Mehrere Vorkommen derselben Quelle')&&
+   !reason.startsWith('Identische Bankreferenz-Zeilen')&&!optional?.test(reason));
+  if(!source.sourceId||!source.externalId||blocking.length||!position)
+   hold(item,'Flatex-Konto oder Quellbeleg ist offen. '+blocking.join(' '));
+ }
+ let duplicates=0;
+ for(const {source,doc,row,key,group} of items){
+  if(held.has(group))continue;
+  const {sourceIndex,line}=source;
+  if(seen.has(key)||known.has(key)){duplicates++;continue;}
+  seen.add(key);
+  if(isNeutral(doc,row)){
+   if(!source.sourceId||row.numbers.nominal===null)throw Error('Steuerliche Lot-Umbuchung benötigt Mengen und Depotkennung.');
+   const group=JSON.stringify([source.sourceId,isFlatexDistributionLot(row)?'distribution-lots':row.kind,row.values.isin,row.dates.bookingDate]);
+   neutral.set(group,(neutral.get(group)??0n)+units(row.numbers.nominal));continue;
+  }
+  const assignment=assigned.get(JSON.stringify([sourceIndex,line]));
+  const position=draft.positions.find(p=>p.id===assignment?.positionId);
+  const evidence={version:1,payloadDigest:source.payloadDigest};
+  active.push({doc,row,source:{...source,identity:{sourceEvidence:evidence}},position});
+ }
+ if([...neutral.values()].some(total=>total!==0n))throw Error('Steuerliche Depotumbuchung ist ohne mengenneutralen Gegenbeleg offen.');
+ const affected=new Set();
+ const consumed=new Set();
+ const order=(a,b)=>a.row.dates.bookingDate.localeCompare(b.row.dates.bookingDate)||
+  Number(corporateKinds.has(a.row.kind))-Number(corporateKinds.has(b.row.kind))||
+  Number(b.row.kind==='cash-deposit')-Number(a.row.kind==='cash-deposit')||
+  a.source.externalId.localeCompare(b.source.externalId);
+ for(const item of active.sort(order)){
+  if(consumed.has(item))continue;
+  const {doc,row,position}=item;
+  affected.add(position.id);
+  if(tradeKinds.has(row.kind)){
+   const facts=orderFacts(row,doc.type,position);
+   if(doc.type==='depot'){
+    const {booking}=storeBooking(draft,[item],position,facts.type,{quantity:facts.quantity,unitPrice:facts.rate,
+     tradeAmountEURExact:facts.gross},{order:facts});
+    booking.feeEUR=null;booking.taxEUR=null;booking.costsVerified=false;
+    booking.importSource.ownedSnapshot=bookingOwnership(draft,booking);
+   }else{
+    const type=facts.type==='buy'?'withdraw':'deposit';
+    const {booking,journal}=storeBooking(draft,[item],position,type,{quantity:exact(abs(units(facts.cash)))},{order:facts});
+    booking.external=false;booking.reconciliationStatus=journal.status='unresolved-clearing';
+    journal.postings[1].role='clearing';
+    draft.externalCashFlows=draft.externalCashFlows.filter(flow=>flow.id!==booking.id);
+    booking.importSource.ownedSnapshot=bookingOwnership(draft,booking);
+   }
+  }else if(cashKinds[row.kind]&&doc.type==='account'&&row.values.amountCurrency==='EUR'){
+   const type=cashKinds[row.kind],amount=units(row.numbers.amount??'');
+   if(!amount||(['tax','fee','withdraw'].includes(type)!==(amount<0n)))throw Error('Flatex-Betrag widerspricht der Kontobuchung.');
+   storeBooking(draft,[item],position,type,{quantity:exact(abs(amount))});
+  }else if(corporateKinds.has(row.kind)){
+   const before=units(position.quantityExact),nominal=units(row.numbers.nominal??'');
+   const split=row.kind==='split',migration=nativeFlatexIsinChange(row),ratio=ratioOf(row);
+   if(migration&&before>0n&&(nominal===0n||nominal===before)&&
+    !draft.positions.some(p=>p.accountId===position.accountId&&p.isin===migration.newIsin)){
+    storeBooking(draft,[item],position,'isin_change',{quantity:'0',newIsin:migration.newIsin});
+    continue;
+   }
+   const other=active.filter(x=>x!==item&&!consumed.has(x)&&x.position.accountId===position.accountId&&
+    x.row.dates.bookingDate===row.dates.bookingDate&&x.row.kind===row.kind&&
+    (x.row.values.isin===row.values.isin)===split&&units(x.row.numbers.nominal??'')*nominal<0n);
+   if(other.length!==1)throw Error('Kapitalmaßnahme benötigt eindeutige Aus- und Einbuchung.');
+   const [counter]=other,[out,incoming]=nominal<0n?[item,counter]:[counter,item];
+   const qOut=-units(out.row.numbers.nominal),qIn=units(incoming.row.numbers.nominal);
+   const ratioOut=ratioOf(out.row),ratioIn=ratioOf(incoming.row);
+   const ratios=[ratioOut,ratioIn].filter(Boolean).map(r=>[BigInt(r[1]),BigInt(r[2])]);
+   if(!ratios.length||ratios.some(([a,b])=>!(a&&b&&(qOut*b===qIn*a||qOut*a===qIn*b)||
+    !split&&a===1n&&b===0n&&qOut===qIn))||units(out.position.quantityExact)!==qOut)
+    throw Error('Verhältnis und belegter Ausgangsbestand der Kapitalmaßnahme widersprechen sich.');
+   if(split)storeBooking(draft,[out,incoming],out.position,'split',{quantity:'1',ratioNumerator:exact(qIn),ratioDenominator:exact(qOut)});
+   else storeBooking(draft,[out,incoming],out.position,'merger',{quantity:exact(qOut),targetQuantity:exact(qIn),
+    targetPositionId:incoming.position.id});
+   consumed.add(counter);affected.add(out.position.id);affected.add(incoming.position.id);
+  }else throw Error('Flatex-Quellereignis benötigt einen gesonderten Abgleich.');
+ }
+ const evidenceUpdates=reconcileOrders(draft);
+ if(!active.length&&!evidenceUpdates)return {draft:model,duplicates,evidenceUpdates,findings,excluded:neutral.size?['Stückneutrale Depotumbuchung.']:[]};
+ const used=new Set(draft.journalEntries.flatMap(j=>j.postings.map(p=>p.positionId)));
+ const proposed=new Set(identity.proposed.positions.map(p=>p.id));
+ draft.positions=draft.positions.filter(p=>!proposed.has(p.id)||used.has(p.id));
+ draft.openingPositions=draft.openingPositions.filter(o=>!proposed.has(o.positionId)||used.has(o.positionId));
+ const accounts=new Set(draft.positions.map(p=>p.accountId));
+ const retained=new Set(model.accounts.map(a=>a.id));
+ draft.accounts=draft.accounts.filter(a=>retained.has(a.id)||accounts.has(a.id));
+ const owners=new Set([...model.providers.map(p=>p.id),...draft.accounts.map(a=>a.providerId)]);
+ draft.providers=draft.providers.filter(p=>owners.has(p.id));
+ if(draft.csvSourceState||identity.sourceState.bindings.length){
+  draft.csvSourceState={...model.csvSourceState,version:1,links:model.csvSourceState?.links??[],
+   bindings:identity.sourceState.bindings.filter(b=>accounts.has(b.accountId)&&(!b.positionId||draft.positions.some(p=>p.id===b.positionId)))};
+  draft.version=6;
+ }
+ applyJournalCostReplay(draft,[...affected]);
+ return {draft,duplicates,evidenceUpdates,findings,excluded:neutral.size?['Stückneutrale Depotumbuchung.']:[]};
+}

@@ -9,7 +9,7 @@ const done=app.split('\n').find(l=>l.startsWith('function backupDone('));
 const status=app.slice(app.indexOf('function syncBackupHeaderAction('),app.indexOf('let dialogOpener=null'));
 const begin=app.indexOf('      async restoreData(data,configuration=null){'),end=app.indexOf('      onBackedUp()',begin);
 function data(){const m=blankModel();m.settings.autoRefresh='off';m.providers.push(createProvider({id:'p',name:'Synthetic'}));m.accounts.push(createAccount({id:'a',providerId:'p',name:'Synthetic cash'},m));m.positions.push(createPosition({id:'cash',providerId:'p',accountId:'a',kind:'cash',name:'Cash',quantity:123.45,price:1},m));return m;}
-function setup({existing=false,previous=null,fail=false}={}){
+function setup({existing=false,previous=null,fail=false,duringBackup=false}={}){
  const model=existing?data():blankModel(),storage=new Map([[counter,'7']]);if(previous)storage.set(marker,previous);
  const label={textContent:'',classList:{contains:()=>false}},system={dataset:{storage:'saved'}},link={dataset:{}},legend={},count={},sources={},install={hidden:true},stations=Object.fromEntries(['headLocalStorage','headLocalBackup','headDriveStorage'].map(id=>[id,{dataset:{},setAttribute(){}}])),messages=[];let saves=0,offers=0,revision=2,stored=backup(model,{includeHistory:true});
  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return Date.parse(now);}}
@@ -18,7 +18,8 @@ function setup({existing=false,previous=null,fail=false}={}){
    systemHeader:system,headBackup:legend,systemBackupStrip:link,systemAccountCount:count,systemSourceStatus:sources,installButtonMobile:install,...stations
   })[id]??label,
   decideImportedConfiguration:()=>null,hasBackupPassword:async()=>false,confirm:()=>true,
-  downloadBackup:()=>{offers++;vm.runInContext('backupDone()',ctx);},
+  portfolioStore:{get revision(){return revision;}},
+  downloadBackup:()=>{offers++;vm.runInContext('backupDone()',ctx);if(duringBackup)revision++;},
   save:async()=>{if(fail)throw Error('SYNTHETIC_PRECOMMIT_FAILURE');saves++;revision++;stored=backup(ctx.model,{includeHistory:true});},notify:(text,error)=>messages.push({text,error})});
  const readCounter=app.split('\n').find(line=>line.startsWith('function backupCounter('));
  vm.runInContext(readCounter+'\n'+done+'\n'+status,ctx);const restore=vm.runInContext('({'+app.slice(begin,end)+'}).restoreData',ctx);
@@ -35,6 +36,14 @@ test('Meaningful old portfolio still offers a real rollback backup and preserves
 });
 test('A rejected restore does not mark an uncreated backup or reset unsaved change count',async()=>{
  const h=setup({previous:old,fail:true}),before=h.stored();await assert.rejects(()=>h.restore(data()),/SYNTHETIC_PRECOMMIT_FAILURE/);assert.equal(h.storage.get(marker),old);assert.equal(h.storage.get(counter),'7');assert.equal(h.stored(),before);assert.equal(h.revision(),2);assert.equal(h.saves(),0);
+});
+test('Drive restore rejects a destination revision that changes while making the rollback backup',async()=>{
+ const h=setup({existing:true,duringBackup:true});
+ await assert.rejects(()=>h.restore(blankModel()),/Portfolio wurde inzwischen geändert/);
+ assert.equal(h.offers(),1);
+ assert.equal(h.saves(),0);
+ assert.equal(h.revision(),3);
+ assert.equal(h.ctx.model.positions[0].quantityExact,'123.45');
 });
 test('Actual backup creation keeps the existing timestamp and counter behavior',()=>{
  const h=setup({existing:true,previous:old});vm.runInContext('backupDone()',h.ctx);assert.equal(h.storage.get(marker),now);assert.equal(h.storage.get(counter),'0');assert.equal(h.legend.textContent,'✓ Gesichert');assert.equal(h.stations.headLocalBackup.dataset.state,'ok');assert.match(h.label.textContent,/Zuletzt für einen Download erstellt/);

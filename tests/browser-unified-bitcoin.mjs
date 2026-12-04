@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {chromium,firefox,webkit} from 'playwright';
@@ -20,7 +21,7 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   const original=await read();
   await page.goto(base+'?page=bookings');await page.locator('#addBooking').waitFor();
   await page.locator('#openCSVImport').click();
-  await page.locator('#csvFile').setInputFiles(files);
+  await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles(files);
   const d=page.locator('#walletHistoryDialog');await d.waitFor({state:'visible'});await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
   assert.deepEqual(await read(),original,'preview must not write even a revision');
   assert.ok(!(await d.innerText()).includes('PRIVATE-IBAN'));
@@ -31,11 +32,11 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   for(const width of [320,360,390,412,430,768,1440]){await page.setViewportSize({width,height:900});assert.equal(await d.evaluate(e=>e.scrollWidth>e.clientWidth+1),false,'overflow '+width);}
   await page.addScriptTag({url:base+'__uh02-axe.js'});assert.deepEqual(await page.evaluate(async()=> (await axe.run(document.querySelector('#walletHistoryDialog'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}})).violations.map(v=>v.id)),[]);
   await page.setViewportSize({width:390,height:900});await fs.mkdir('artifacts/gates/unified-bitcoin',{recursive:true});await d.screenshot({path:'artifacts/gates/unified-bitcoin/'+name+'-390.png'});
-  await d.locator('[data-history="close"]').click();await page.goto(base+'?page=bookings');await page.locator('#openCSVImport').click();await page.locator('#csvFile').setInputFiles(files);await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
+  await d.locator('[data-history="close"]').click();await page.goto(base+'?page=bookings');await page.locator('#openCSVImport').click();await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles(files);await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
   await d.locator('[data-unified="files"]').setInputFiles(files);await d.locator('[data-unified="funding"]').check();await accept.click();await d.locator('[data-unified="status"]').filter({hasText:'atomar gespeichert'}).waitFor();
   assert.equal((await read()).model.bookings.length,1);assert.equal((await read()).model.externalCashFlows.length,1);
   const restored=await page.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{backup,safeImport}=await import('/src/model.js'),{createCompleteBackup,unpackCompleteBackup}=await import('/src/complete-backup.js'),{encryptBackup,decryptBackup}=await import('/src/crypto-backup.js');const s=new PortfolioStorage(),m=await s.initialize(),full=createCompleteBackup(JSON.parse(backup(m)),null,m.walletHistory),r=safeImport(unpackCompleteBackup(JSON.parse(await decryptBackup(JSON.parse(await encryptBackup(JSON.stringify(full),'synthetic-passphrase')),'synthetic-passphrase'))).data);await s.save(r);return r;});assert.equal(restored.bookings.length,1);
-  await d.locator('[data-history="close"]').click();await page.goto(base+'?page=bookings');await page.locator('#openCSVImport').click();await page.locator('#csvFile').setInputFiles(files);await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
+  await d.locator('[data-history="close"]').click();await page.goto(base+'?page=bookings');await page.locator('#openCSVImport').click();await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles(files);await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
   // Persisted modules work offline; stale/Quota failures below use a fresh isolated IDB store.
   await context.setOffline(true);await d.locator('[data-unified="files"]').setInputFiles(files);await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();await context.setOffline(false);
   await d.locator('[data-unified="files"]').setInputFiles(files);await d.locator('[data-unified="preview"] details summary').first().click();await d.locator('[data-unified-undo]').click();await d.locator('[data-unified="status"]').filter({hasText:'zurückgenommen'}).waitFor();assert.equal((await read()).model.bookings.length,0);assert.equal((await read()).model.externalCashFlows.length,0);assert.equal((await read()).model.journalEntries.at(-1).type,'uh02-undo');

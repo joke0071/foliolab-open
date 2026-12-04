@@ -197,7 +197,7 @@ test('public UI offers full encrypted backup without any recovery-code workflow'
  assert.match(source,/backend\.encryptPasswordBackup\(/);
  assert.match(source,/backend\.adoptPasswordVault\(envelope,password\)/);
  assert.match(app,/configureBackupPassword\(/);
- assert.match(app,/encryptWithBackupPassword\(JSON\.stringify\(fullBackupPayload\(\)\)\)/);
+ assert.match(app,/encryptWithBackupPassword\(JSON\.stringify\(fullBackupPayload\(data,configuration\)\)\)/);
  assert.match(app,/decryptPasswordBackup\(parsed,password\)/);
  assert.doesNotMatch(source,/api\/public-config|client_secret|refresh_token|FolioLabNativeGoogleAuth/);
 });

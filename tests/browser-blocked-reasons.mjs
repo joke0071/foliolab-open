@@ -45,21 +45,19 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(await p.locator('#historyChart [data-chart-points]').count(),0,'legacy totals create no priced series');
   const scans=[320,390,430,768,1440];
   await nav('bookings');await p.locator('[data-booking-manage=select]').click();await p.locator('#bookingSelectFiltered').click();
-  assert.match(await p.locator('#bookingSelectionStatus').innerText(),/^100 ausgewählt · 205 gefiltert · 0 archiviert · 100 auf aktueller Seite$/);assert.ok(await p.locator('[data-booking-manage=remove]').isDisabled());
-  assert.ok((await p.locator('#bookingBlocked-remove .blocked-reasons-summary').innerText()).length<180);assert.match(await p.locator('#bookingBlocked-remove .blocked-reasons-summary').innerText(),/100 Einträge mit Herkunftsschutz/);assert.ok(await p.locator('#bookingBlocked-remove .blocked-reasons-summary').evaluate(e=>e.getBoundingClientRect().height<=parseFloat(getComputedStyle(e).lineHeight)*3+1),'booking reasons at most three normal text lines');
-  assert.equal(await p.locator('#bookingBlocked-remove>details').evaluate(e=>e.open),false);
+  assert.match(await p.locator('#bookingSelectionStatus').innerText(),/^100 ausgewählt · 205 gefiltert · 0 archiviert · 100 auf aktueller Seite$/);assert.ok(await p.locator('[data-booking-manage=remove]').isEnabled());
   for(const width of [320,390,430,768,1440]){await p.setViewportSize({width,height:560});
    // Inspect the actionable management heading, rather than a previous tab's
    // inherited scroll offset leaving this row underneath the sticky header.
    const done=p.locator('[data-booking-manage=cancel]');await done.evaluate(e=>e.scrollIntoView({block:'center'}));await done.focus();
    assert.ok(await done.evaluate(e=>{const r=e.getBoundingClientRect(),header=document.querySelector('#sectionNav'),nav=document.getElementById('mobileNav'),top=Math.max(0,header.getBoundingClientRect().bottom,nav.getBoundingClientRect().bottom),bottom=innerHeight;return r.top>=top&&r.bottom<=bottom&&document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===e;}),'management action is truly visible and clickable between fixed bars');
-   await scan('bookings '+width);await p.locator('#bookingBlocked-remove').scrollIntoViewIfNeeded();await p.screenshot({path:out+'/'+engine+'-bookings-'+width+'.png'});}
-  await p.locator('#bookingSelectFiltered').click();assert.match(await p.locator('#bookingSelectionStatus').innerText(),/^205 ausgewählt/);assert.match(await p.locator('#bookingBlocked-remove').innerText(),/Höchstens 200/);assert.ok(await p.locator('[data-booking-manage=remove]').isDisabled());
+   await scan('bookings '+width);await p.locator('#bookingManagementTools').scrollIntoViewIfNeeded();await p.screenshot({path:out+'/'+engine+'-bookings-'+width+'.png'});}
+  await p.locator('#bookingSelectFiltered').click();assert.match(await p.locator('#bookingSelectionStatus').innerText(),/^205 ausgewählt/);assert.ok(await p.locator('[data-booking-manage=remove]').isEnabled());
   await p.locator('#bookingSelectFiltered').click();assert.match(await p.locator('#bookingSelectionStatus').innerText(),/^0 ausgewählt/);
   await nav('positions');await p.locator('[data-action=select-positions]').click();await p.locator('#positionSelectFiltered').click();await p.locator('[data-action=preview-removal]').click();
-  assert.equal(await p.locator('#positionRemovalItems').evaluate(e=>e.open),false);assert.equal(await p.locator('#positionPreviewBlocked>details').evaluate(e=>e.open),false);assert.ok(await p.locator('[name=confirmRemoval]').isDisabled());await scan('blocked position preview');await p.keyboard.press('Escape');
+  assert.ok(await p.locator('#saveDialog').isEnabled());await scan('position removal preview');await p.keyboard.press('Escape');
   assert.deepEqual(await record(),before,'all selection, grouping, disclosure and blocked previews preserve exact raw/settings/revision');assert.deepEqual(errors,[]);
-  report.engines.push({engine,result:'PASS',widths:scans,checks:['legacy totals provide neither actions nor a series','100 imported booking blockers compact','205 check cap and Gmail reset intact','mixed categories count unique identities','position preview closed and nondeletable','five widths/small height/synthetic 200% text/44px/keyboard/Axe/exact record unchanged']});
+  report.engines.push({engine,result:'PASS',widths:scans,checks:['legacy totals provide neither actions nor a series','100 and 205 imported bookings have a delete preview','selection reset intact','mixed categories count unique identities','position deletion preview is accessible','five widths/small height/synthetic 200% text/44px/keyboard/Axe/exact record unchanged']});
   console.log(engine+': BLOCKED REASONS counted categories/100bookings/205cap/closed details/5widths/Axe/zero writes PASS');
  }finally{writeFileSync(out+'/report.json',JSON.stringify(report,null,2));await c.close();await browser.close();}
 }

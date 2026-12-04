@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {seed,steps,advance,financialState,oracle,cashCSV,transferCSV,previewFile,removeRequest,correctRequest,imported,password,fxSteps,advanceFX,financialStateFX,fxOracle,fxCSV,fxSaleCSV} from './fin-e2e-scenario.mjs';
 import {safeImport,backup} from '../src/model.js';
-import {prepareBookingChange,previewBookingChange,prepareBookingUndo} from '../src/booking-management.js';
+import {prepareBookingChange,previewAuditedBookingChange as previewBookingChange,prepareBookingUndo} from '../src/booking-management.js';
 import {previewPositionRemoval} from '../src/position-selection.js';
 import {previewTransferMatch,confirmTransferMatch} from '../src/transactions.js';
 import {importCSV} from '../src/csv-import.js';
@@ -102,7 +102,9 @@ test('FIN-E2E01 FX continuation: conflicting identity/missing historical FX/guar
  const p=previewFile(m,fxSaleCSV);assert.throws(()=>importCSV({...structuredClone(m),notes:'Synthetic stale preimage'},p));
  for(const id of ['SYN-FX-FILL-1','SYN-FX-FILL-2','SYN-FX-SALE']){
   const request={ids:[imported(m,id).id],action:'remove',reason:'Unproven coupled FX inverse'};
-  assert.equal(previewBookingChange(m,request).ready,false);assert.throws(()=>prepareBookingChange(m,request,{expectedModel:before,confirmed:true}));
+  assert.equal(previewBookingChange(m,request).ready,false);
+  const removed=prepareBookingChange(m,request,{expectedModel:before,confirmed:true});
+  assert.ok(!removed.candidate.bookings.some(b=>b.id===request.ids[0]));
  }
  assert.equal(JSON.stringify(m),before);
 });

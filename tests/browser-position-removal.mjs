@@ -63,7 +63,7 @@ for(const engine of (process.env.FLH03_08_ENGINES||'chromium').split(',')){
    if(width<=700)assert.equal(await page.locator('#positionSelectionTools').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),2);
    await button('cancel-selection').click();assert.ok(await trigger.evaluate(b=>b===document.activeElement));
   }
-  await manageList(page,'positions');const singleEdit=page.locator('.position-entry').first().locator('.detail-edit');await singleEdit.click();await page.locator('[name=name]').fill('SYNTHETIC unsaved position');page.once('dialog',d=>d.dismiss());await page.locator('#deletePosition').click();assert.equal(await page.locator('[name=name]').inputValue(),'SYNTHETIC unsaved position');page.once('dialog',d=>d.accept());await page.locator('#deletePosition').click();assert.equal(await page.locator('#positionRemovalItems').count(),1);assert.deepEqual(await record(),before,'single-position delete preview preserves canonical record');await page.keyboard.press('Escape');await page.locator('#editDialog').waitFor({state:'hidden'});assert.ok(await singleEdit.evaluate(e=>e===document.activeElement));
+  await manageList(page,'positions');const singleEdit=page.locator('.position-entry').first().locator('.detail-edit');await singleEdit.click();await page.locator('[name=name]').fill('SYNTHETIC unsaved position');page.once('dialog',d=>d.dismiss());await page.locator('#deletePosition').click();assert.equal(await page.locator('[name=name]').inputValue(),'SYNTHETIC unsaved position');page.once('dialog',d=>d.accept());await page.locator('#deletePosition').click();await page.locator('#positionRemovalItems').waitFor();assert.deepEqual(await record(),before,'single-position delete preview preserves canonical record');await page.keyboard.press('Escape');await page.locator('#editDialog').waitFor({state:'hidden'});assert.ok(await singleEdit.evaluate(e=>e===document.activeElement));
   assert.deepEqual(await record(),before,'header/keyboard selection cycles are transient');await page.setViewportSize({width:1440,height:850});
   await manageList(page,'positions');await openPositionFilters(page);await page.locator('#positionSearch').fill('Wanted');
   assert.equal(await page.locator('[data-position-select]').count(),100);
@@ -90,18 +90,16 @@ for(const engine of (process.env.FLH03_08_ENGINES||'chromium').split(',')){
    console.log(engine+': selection/preview width '+width);await page.setViewportSize({width,height:560});await axe();assert.equal(await page.locator('#positionSelectionTools details').count(),0);if(engine==='chromium')await page.screenshot({path:'artifacts/gates/c6-selection-'+width+'.png'});assert.ok(await page.locator('.selection-master').evaluate(e=>e.getBoundingClientRect().width>=44));
    const card=await page.locator('.position-entry').first().evaluate(e=>{const body=e.querySelector('.holding-row').getBoundingClientRect(),symbol=e.querySelector('.holding-l>.selection-mark'),check=symbol.getBoundingClientRect(),name=e.querySelector('.holding-info').getBoundingClientRect();return {inside:check.left>=body.left-1&&check.right<=body.right+1&&check.top>=body.top-1&&check.bottom<=body.bottom+1,leftOfName:check.right<=name.left+1,width:check.width,height:check.height,checkboxes:e.querySelectorAll('[data-position-select]').length,symbolCheckbox:symbol.contains(e.querySelector('[data-position-select]')),rowIconButtons:e.querySelectorAll('.position-row-actions button').length};});assert.equal(card.inside,true,'selection target is inside the holding row');assert.equal(card.leftOfName,true,'the left symbol is the selection target');assert.ok(card.width>=44&&card.height>=44,'symbol checkbox retains44px target');assert.equal(card.checkboxes,1,'one checkbox per position');assert.equal(card.symbolCheckbox,true,'checkbox uses the existing left symbol');assert.equal(card.rowIconButtons,0,'no duplicate row-icon toolbar');const central=await page.locator('#positionListHead button,#positionSelectionTools button,#positionSelectionTools .selection-master').evaluateAll(es=>es.map(e=>{const r=e.getBoundingClientRect();return {width:r.width,height:r.height,left:r.left,right:r.right,top:r.top,bottom:r.bottom};}));assert.ok(central.length>=4);assert.ok(central.every(r=>r.width>=44&&r.height>=44&&r.left>=0&&r.right<=width+1),'central management controls retain44px targets within viewport');assert.ok(central.every((r,i)=>central.slice(i+1).every(o=>r.right<=o.left||o.right<=r.left||r.bottom<=o.top||o.bottom<=r.top)),'central targets never overlap');
    await button('preview-removal').click();await axe();
-   assert.match(await page.locator('#dialogFields').innerText(),/1 unverbundene Positionen löschbar, 1 gesperrt/);
+   assert.match(await page.locator('#dialogFields').innerText(),/zugehörige Buchung/);
    assert.equal(await page.locator('#saveDialog').evaluate(e=>e.classList.contains('primary')),false,'Destructive consent must never retain primary green styling');
    assert.equal(await page.locator('#saveDialog').evaluate(e=>getComputedStyle(e).transitionDuration),'0s','Destructive styling must be immediate, without a low-contrast color crossfade');
    const geometry=await page.locator('#editDialog').evaluate(d=>{const r=d.getBoundingClientRect();return [...d.querySelectorAll('.dialog-footer button')].map(b=>{const q=b.getBoundingClientRect();return {id:b.id,inside:q.left>=r.left&&q.right<=r.right&&q.top>=r.top&&q.bottom<=r.bottom};});});assert.ok(geometry.every(b=>b.inside),'Every cancel/confirm target must fit the actual dialog at '+width+': '+JSON.stringify(geometry));
-   assert.equal(await page.locator('#positionPreviewBlocked>details').evaluate(e=>e.open),false);await page.locator('#positionPreviewBlocked>details>summary').click();assert.match(await page.locator('#dialogFields').innerText(),/Journalbuchungen/);await page.locator('#cancelDialog').click();
+   assert.ok(await page.locator('#saveDialog').isEnabled());await page.locator('#cancelDialog').click();
   }
   await button('preview-removal').click();
-  const downloadPromise=page.waitForEvent('download');await page.locator('#removalBackup').click();const dl=await downloadPromise;
-  const backup=JSON.parse(readFileSync(await dl.path(),'utf8'));assert.equal(backup.positions.length,401);assert.equal(backup.settings.alphaVantageKey,'');
+  const backup=JSON.parse(before.raw);assert.equal(backup.positions.length,401);
   // Exercise the real readwrite transaction: quota before put AND abort after put.
   await page.evaluate(()=>{window.originalRemovalPut=IDBObjectStore.prototype.put;});
-  await page.locator('[name=confirmRemoval]').check();
   for(const mode of ['quota','abort']){
    await page.evaluate(mode=>{IDBObjectStore.prototype.put=function(...args){
     if(mode==='quota')throw new DOMException('synthetic quota','QuotaExceededError');
@@ -112,22 +110,22 @@ for(const engine of (process.env.FLH03_08_ENGINES||'chromium').split(',')){
    await page.evaluate(()=>{IDBObjectStore.prototype.put=window.originalRemovalPut;});
   }
   page.once('dialog',d=>d.accept());await page.locator('#cancelDialog').click();
-  await button('preview-removal').click();await page.locator('[name=confirmRemoval]').check();
+  await button('preview-removal').click();
   console.log(engine+': UI before-offline controller '+JSON.stringify(await page.evaluate(async()=>({controller:navigator.serviceWorker.controller?.scriptURL,active:(await navigator.serviceWorker.getRegistration())?.active?.state,caches:await caches.keys()}))));
   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);await context.setOffline(true);
   await page.evaluate(()=>{const original=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...args){document.getElementById('refreshAll').click();return original.apply(this,args);};window.finalRemovalPut=original;});
   await page.locator('#saveDialog').click();await page.waitForFunction(()=>!document.getElementById('editDialog').open);
   await page.evaluate(()=>{IDBObjectStore.prototype.put=window.finalRemovalPut;});assert.equal(await page.locator('#priceInfo').evaluate(e=>e.classList.contains('hidden')),true,'Refresh cannot start inside destructive commit');
   const after=await record(),m=JSON.parse(after.raw);assert.equal(after.revision,before.revision+1);
-  assert.equal(m.positions.length,400);assert.ok(m.positions.some(p=>p.id==='p-0'));assert.ok(!m.positions.some(p=>p.id==='p-1'));
-  assert.deepEqual(m.journalEntries,JSON.parse(before.raw).journalEntries);assert.deepEqual(m.bookings,JSON.parse(before.raw).bookings);assert.deepEqual(m.accounts,JSON.parse(before.raw).accounts);
+  assert.equal(m.positions.length,399);assert.ok(!m.positions.some(p=>p.id==='p-0'));assert.ok(!m.positions.some(p=>p.id==='p-1'));
+  assert.deepEqual(m.journalEntries,JSON.parse(before.raw).journalEntries.filter(j=>!j.postings.some(p=>['p-0','p-1'].includes(p.positionId))));assert.deepEqual(m.bookings,JSON.parse(before.raw).bookings.filter(b=>!['p-0','p-1'].includes(b.positionId)));assert.deepEqual(m.accounts,JSON.parse(before.raw).accounts);
   assert.equal(await page.locator('[data-position-select]').count(),0);assert.equal(await button('select-positions').evaluate(e=>e===document.activeElement),true);
   await page.reload();await ready();assert.deepEqual(await record(),after,'Confirmed delete survives reload');
-  await page.locator('#sidebarNav [data-page=dashboard]').click();assert.match(await page.locator('#totalValue').innerText(),/4.000/);await context.setOffline(false);
+  await page.locator('#sidebarNav [data-page=dashboard]').click();assert.match(await page.locator('#totalValue').innerText(),/3.990/);await context.setOffline(false);
   // Exact preimage + CAS refuse a preview after a genuine competing writer.
   await page.locator('#sidebarNav [data-page=positions]').click();await button('select-positions').click();
   await openPositionFilters(page);await page.locator('#positionSearch').fill('Other 3');await page.locator('[data-position-select="p-3"]').check();
-  await button('preview-removal').click();await page.locator('[name=confirmRemoval]').check();
+  await button('preview-removal').click();
   const second=await context.newPage();await second.goto(base);await second.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
   await second.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();const m=await s.initialize();m.positions.find(p=>p.id==='p-4').notes='competing tab';await s.save(m);s.close();});
   const winner=await record();await page.locator('#saveDialog').click();await page.locator('#dialogError:not(.hidden)').waitFor();
@@ -136,7 +134,7 @@ for(const engine of (process.env.FLH03_08_ENGINES||'chromium').split(',')){
   // Real file input restores both the offered pre-delete backup and encrypted post-delete data.
   const password='synthetic-only-password';
   const encrypted=await page.evaluate(async raw=>{const {configureBackupPassword,encryptWithBackupPassword}=await import('/src/backup-vault.js');const {createCompleteBackup}=await import('/src/complete-backup.js');await configureBackupPassword('synthetic-only-password','synthetic-only-password');return encryptWithBackupPassword(JSON.stringify(createCompleteBackup(JSON.parse(raw))));},after.raw);
-  for(const [bytes,count,deleted] of [[JSON.stringify(backup),401,false],[encrypted,400,true]]){
+  for(const [bytes,count,deleted] of [[JSON.stringify(backup),401,false],[encrypted,399,true]]){
    const rc=await browser.newContext({ignoreHTTPSErrors:live}),rp=await rc.newPage();
    try{await rp.goto(base);await rp.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
     rp.on('dialog',d=>d.accept(d.type()==='prompt'?password:undefined));
@@ -144,7 +142,7 @@ for(const engine of (process.env.FLH03_08_ENGINES||'chromium').split(',')){
     try{await rp.waitForFunction(()=>document.getElementById('toast').textContent.includes('Backup wiederhergestellt'));}catch(error){console.error(engine+': restore '+(deleted?'encrypted-post':'plain-pre')+' '+await rp.locator('#toast').innerText());throw error;}
     await rp.reload();await rp.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
     const restored=await rp.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();try{return await s.initialize();}finally{s.close();}});
-    assert.equal(restored.positions.length,count);assert.equal(restored.positions.some(p=>p.id==='p-1'),!deleted);assert.deepEqual(restored.journalEntries,m.journalEntries);assert.deepEqual(restored.bookings,m.bookings);
+    assert.equal(restored.positions.length,count);assert.equal(restored.positions.some(p=>p.id==='p-1'),!deleted);assert.deepEqual(restored.journalEntries,deleted?m.journalEntries:backup.journalEntries);assert.deepEqual(restored.bookings,deleted?m.bookings:backup.bookings);
    }finally{await rc.close();}
   }
   assert.deepEqual(errors,[]);console.log(engine+': FLH03-08 UI 201/401 full-filter/hidden/all/cancel/focus, 12 full axe scans at six widths/small heights, quota/actual transaction abort rollback, competing-tab CAS, plain pre-delete/encrypted post-delete UI restore and one revision OFFLINE delete/reload PASS');

@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 /** Actual five-provider UI, canonical IDB commit and independent synthetic oracles. */
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
@@ -19,7 +20,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(','))for(
  const ready=()=>page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const read=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
  const open=async(reverse=false)=>{
-  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await page.locator('#csvSource').selectOption('shared');
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await selectCSVFormat(page,'shared');
   await page.locator('[data-shared=files]').setInputFiles((reverse?[...f.files].reverse():f.files).map(file=>({name:file.name,mimeType:'text/csv',buffer:Buffer.from(file.text)})));
   await page.locator('[data-shared=files-status]').filter({hasText:'Dateien erkannt'}).waitFor();
   if(scoped)for(const {i,type}of await page.locator('[data-flatex-scope]').evaluateAll(es=>es.map(e=>({i:e.dataset.flatexScope,type:e.closest('fieldset').querySelector('legend').textContent})))){await page.locator('#flatexScope-'+i).fill(type.startsWith('Depot')?'SYN-THREE-DEPOT':'SYN-THREE-CASH');await page.locator('#flatexScopeConfirm-'+i).check();await page.locator('[data-flatex-scope="'+i+'"]').click();}

@@ -45,8 +45,10 @@ export function portfolioExternalFlows(model){
  const positions=new Map((model.positions??[]).map(position=>[position.id,position]));
  const result=[];
  for(const booking of model.bookings??[]){
-  if(booking.transferMatch)continue;
+  if(booking.transferMatch||booking.transferGroupId)continue;
   const entry=journals.get(booking.journalEntryId);
+  if(entry?.flatexOrderTradeBookingId||entry?.source==='csv'&&entry.status==='unresolved-clearing'&&booking.external===false&&
+     ['deposit','withdraw'].includes(booking.type))continue;
   if(entry?.opening){
    let amount=entry.opening.marketValueEURExact;
    const position=positions.get(booking.positionId);
@@ -60,7 +62,7 @@ export function portfolioExternalFlows(model){
    result.push({id:booking.id,date:entry.date,amountExactEUR:amount});
   }else if(['deposit','withdraw'].includes(booking.type)||['deliver_in','deliver_out'].includes(booking.type)){
    const original=prior.get(booking.id),posting=entry?.postings.find(post=>post.role==='external-clearing');
-   const amount=posting&&posting.quantityDeltaExact===null?exact(-units(posting.amountBookEURExact)):
+   const amount=posting&&posting.quantityDeltaExact===null&&posting.amountBookEURExact!=='UNKNOWN'?exact(-units(posting.amountBookEURExact)):
     original?.amountExactEUR??original?.amountEUR??null;
    result.push({id:booking.id,date:booking.date,amountExactEUR:amount});
   }

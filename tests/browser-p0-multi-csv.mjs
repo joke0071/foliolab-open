@@ -1,0 +1,730 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {createRequire} from 'node:module';
+import {chromium,firefox,webkit} from 'playwright';
+import {backup,blankModel,createAccount,createPosition,createProvider,safeImport} from '../src/model.js';
+import {decryptPasswordBackup} from '../src/backup-vault.js';
+import {acceptHistory,checkpointHistory,historyPreview,portableWalletHistory} from '../src/wallet-history-state.js';
+import {replayWalletHistory} from '../src/wallet-history-core.js';
+import {event,stream,NOW} from './wallet-history-fixtures.mjs';
+import {executeTransaction,replayJournalQuantities} from '../src/transactions.js';
+import {ledgerModel,ledgerEvidence} from './ledger-live-fixture.mjs';
+import {confirmUnifiedBitcoin,previewUnifiedBitcoin} from '../src/unified-bitcoin.js';
+import {stoppableOrigin} from './browser-local-offline.mjs';
+import {manageList} from './browser-management-mode.mjs';
+import {portfolioExternalFlows} from '../src/performance.js';
+import {bitpanda,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
+
+const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
+const require=createRequire(import.meta.url);
+const engines={chromium,firefox,webkit};
+const backupPassword='Synthetisches P0-Backup-Passwort';
+const backupKey='synthetischer-backup-api-key';
+const labels={
+ apply:'Import übernehmen',duplicate:'Alles bereits importiert · 0 Änderungen',partial:/Eindeutige Vorgänge übernehmen · \d+ offenlassen/,
+};
+const substantive=model=>({
+ providers:model.providers,accounts:model.accounts,
+ positions:model.positions.map(p=>[p.id,p.quantityExact,p.costBasisExact]).sort(),
+ bookings:model.bookings,source:model.csvSourceState,journal:model.journalEntries,
+});
+const economics=model=>{
+ const restore=safeImport(model);
+ const {costs}=replayJournalQuantities(restore,{includeCosts:true});
+ return {
+  accounts:restore.accounts.map(a=>[a.id,a.name,a.currency]).sort(),
+  assets:restore.positions.map(p=>[p.id,p.quantityExact,p.costBasisExact]).sort(),
+  settlements:restore.bookings.map(b=>[b.id,b.feeEUR,b.amountExactEUR,b.transferGroupId??null]).sort(),
+  lots:[...costs].map(([id,result])=>[id,result.lots.map(lot=>[lot.quantityExact,lot.costBasisExact,lot.origin])]).sort(),
+  evidence:restore.journalEntries.filter(entry=>entry.evidenceIds).map(entry=>[entry.id,[...entry.evidenceIds].sort()]).sort(),
+  source:restore.csvSourceState&&{
+   bindings:[...restore.csvSourceState.bindings].sort((a,b)=>a.key.localeCompare(b.key)),
+   links:[...restore.csvSourceState.links].sort((a,b)=>a.key.localeCompare(b.key)),
+  },
+ };
+};
+
+async function run(name){
+ const browser=await engines[name].launch(name==='chromium'?{executablePath:process.env.P0_CSV_CHROMIUM,args:['--no-sandbox']}:{});
+ const origin=await stoppableOrigin(base);
+ const context=await browser.newContext({viewport:{width:390,height:844},acceptDownloads:true});
+ await context.addInitScript({path:require.resolve('axe-core/axe.min.js')});
+ await context.addInitScript(()=>{
+  const put=IDBObjectStore.prototype.put,transactions=new WeakMap();
+  window.importWrites=[];
+  let next=0;
+  IDBObjectStore.prototype.put=function(value,key){
+   if(key==='portfolio'||String(key).startsWith('booking-undo/')){
+    if(!transactions.has(this.transaction))transactions.set(this.transaction,++next);
+    window.importWrites.push({key,transaction:transactions.get(this.transaction)});
+   }
+   return put.call(this,value,key);
+  };
+ });
+ let page=await context.newPage();
+ const writes=()=>page.evaluate(()=>window.importWrites);
+ const jsErrors=[];
+ const watch=target=>{
+  target.setDefaultTimeout(9000);
+  target.on('pageerror',error=>jsErrors.push(error.message));
+ };
+ watch(page);
+ const app=path=>new URL(path,origin.url).href;
+ const open=async target=>{
+  const response=await target.goto(app('?page=bookings'));
+  await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  return response;
+ };
+ const closed=(target=page)=>target.locator('#editDialog').waitFor({state:'hidden'});
+ const picker=async(files,key=false,target=page)=>{
+  const pending=target.waitForEvent('filechooser');
+  const button=target.locator('#openCSVImport');
+  if(key){await button.focus();await target.keyboard.press('Enter');}else await button.click();
+  const chooser=await pending;
+  assert.ok(chooser.isMultiple());
+  await chooser.setFiles(files);
+ };
+ const drop=async files=>{
+  await page.locator('#bookingsPage').evaluate((target,files)=>{
+   const dataTransfer=new DataTransfer();
+   for(const {name,mimeType,buffer} of files)dataTransfer.items.add(new File([new Uint8Array(buffer.data)],name,{type:mimeType}));
+   target.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}));
+  },files.map(f=>({...f,buffer:f.buffer.toJSON()})));
+ };
+ const read=(target=page)=>target.evaluate(async()=>{
+  const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
+  const db=await openPortfolioDB();
+  try{
+   const {raw,revision,bookingUndo}=await readPortfolioRecord(db);
+   return {model:JSON.parse(raw),revision,bookingUndo};
+  }finally{db.close();}
+ });
+ const seed=(m=blankModel(),target=page)=>target.evaluate(async ({raw,settings})=>{
+  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+  const {safeImport}=await import('/src/model.js');
+  const model=safeImport(JSON.parse(raw));model.settings={...settings,autoRefresh:'off'};
+  const store=new PortfolioStorage();await store.initialize();await store.save(model);store.close();
+ },{raw:backup(m,{includeHistory:true}),settings:m.settings});
+ const reset=async(model)=>{await seed(model);await open(page);};
+ const save=async(label=labels.apply,key=false,target=page)=>{
+  const button=target.getByRole('button',{name:label,exact:typeof label==='string'});
+  if(key){await button.focus();await target.keyboard.press('Enter');}else await button.click();
+  await closed(target);
+  await target.locator('#bookingUndo').getByText('Import übernommen ·',{exact:true}).waitFor();
+ };
+ const undo=async previous=>{
+  await page.locator('#undoBookingAction').focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('status').filter({hasText:/rückgängig gemacht|zurückgenommen/i}).waitFor();
+  const after=await read();
+  assert.equal(substantive(after.model).bookings.length,previous.model.bookings.length);
+  assert.deepEqual(substantive(after.model),substantive(previous.model));
+ };
+ let passwordConfigured=false;
+ const exportThroughUI=async({encrypted=false,full=false}={})=>{
+  await page.goto(app('?page=more#moreData'));
+  await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  if(encrypted){
+   await page.locator('#backupPasswordSetup > summary').click();
+   if(!passwordConfigured){
+    await page.locator('#backupPassword').fill(backupPassword);
+    await page.locator('#backupPasswordConfirm').fill(backupPassword);
+    await page.locator('#saveBackupPassword').click();
+    await page.locator('#backupPasswordStatus').filter({hasText:'Backup-Passwort eingerichtet'}).waitFor();
+    passwordConfigured=true;
+   }
+   await page.locator('#fullBackupIncludeSettings').setChecked(full);
+   await page.locator('#fullBackupIncludeHistory').setChecked(full);
+  }
+  const [file]=await Promise.all([
+   page.waitForEvent('download'),
+   page.locator(encrypted?'#exportEncryptedBackup':'#exportBackup').click(),
+  ]);
+  return {name:file.suggestedFilename(),mimeType:'application/json',buffer:await readFile(await file.path())};
+ };
+ const restoreThroughUI=async(target,file)=>{
+  await target.goto(app('?page=more#moreData'));
+  await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  await target.locator('#backupFile').setInputFiles(file);
+  await target.locator('#toast').getByText(/Backup wiederhergestellt/).waitFor();
+  await target.locator('#restoreProgress').waitFor({state:'hidden'});
+  await open(target);
+ };
+ const cleanProfile=async action=>{
+  const clean=await browser.newContext({viewport:{width:390,height:844},acceptDownloads:true});
+  clean.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept(backupPassword):dialog.accept());
+  try{
+   const target=await clean.newPage();target.setDefaultTimeout(9000);
+   await open(target);
+   const empty=await read(target);
+   assert.equal(empty.revision,1);
+   assert.deepEqual(empty.model.accounts,[]);
+   assert.equal(empty.bookingUndo,undefined);
+   await action(target,empty);
+  }finally{await clean.close();}
+ };
+ const readDisk=target=>target.evaluate(async()=>{
+  const {openPortfolioDB}=await import('/src/atomic-storage.js');
+  const db=await openPortfolioDB();
+  try{
+   const store=db.transaction('records').objectStore('records');
+   const get=request=>new Promise((resolve,reject)=>{
+    request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+   });
+   return await Promise.all([get(store.getAllKeys()),get(store.getAll())]);
+  }finally{db.close();}
+ });
+ const preview=(target=page)=>target.getByRole('heading',{name:'Importvorschau',exact:true}).waitFor();
+ const deleteControl=async id=>{
+  await page.goto(app('?page=more#moreAccounts'));
+  await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  const detail=page.locator('[data-account-evidence="'+id+'"]');
+  await detail.locator('xpath=../..').locator(':scope > summary').click();
+  await detail.locator(':scope > summary').click();
+  return detail;
+ };
+ const noOverflow=()=>page.evaluate(()=>{
+  const dialog=document.querySelector('#editDialog'),body=document.querySelector('#dialogFields');
+  return document.documentElement.scrollWidth<=innerWidth+1&&dialog.scrollWidth<=dialog.clientWidth+1&&body.scrollWidth<=body.clientWidth+1;
+ });
+ const focused=locator=>locator.evaluate(node=>node===document.activeElement);
+ const tabTo=async(locator,key='Tab')=>{
+  for(let step=0;step<30;step++){
+   if(await focused(locator))return;
+   await page.keyboard.press(key);
+  }
+  assert.fail('Nicht per Tab erreicht: '+locator);
+ };
+ const mobileImport=async(files,before,amount,{resolve=false}={})=>{
+  const opener=page.getByRole('button',{name:'CSV importieren',exact:true});
+  await tabTo(opener,await focused(page.locator('#undoBookingAction'))?'Shift+Tab':'Tab');
+  const pending=page.waitForEvent('filechooser');
+  assert.ok(await focused(opener));
+  await page.keyboard.press('Enter');
+  const chooser=await pending;
+  assert.ok(chooser.isMultiple());
+  await chooser.setFiles(files);
+  await preview();
+  const heading=page.getByRole('heading',{name:'Importvorschau',exact:true});
+  assert.ok(await focused(heading));
+  assert.deepEqual(await read(),before);
+  await page.keyboard.press('Tab');
+  assert.ok(await focused(page.locator('#csvReview summary').first()),'Tab führt vom Vorschautitel zur ersten Vorschauaktion');
+  if(resolve){
+   const conflict=page.locator('[data-import-case] > summary').filter({hasText:/Beleg wurde geändert|Altbeleg/});
+   await tabTo(conflict);
+   await page.keyboard.press('Enter');
+   const retain=page.getByRole('button',{name:'Gespeicherten Beleg behalten'});
+   await page.keyboard.press('Tab');
+   assert.ok(await focused(retain));
+   await page.keyboard.press('Enter');
+   assert.ok(await focused(heading));
+   assert.match(await page.locator('#csvReviewStatus').ariaSnapshot(),/0 offen/);
+   assert.deepEqual(await read(),before);
+  }
+  const value=page.locator('.native-import-preview li > span').filter({hasText:amount});
+  assert.ok(await value.isVisible());
+  assert.ok(await noOverflow());
+  assert.ok(await value.evaluate(element=>{
+   const range=document.createRange();range.selectNodeContents(element);
+   const dialog=document.querySelector('#editDialog').getBoundingClientRect();
+   return [...range.getClientRects()].every(rect=>rect.width>0&&rect.left>=dialog.left&&rect.right<=dialog.right);
+  }));
+  await page.evaluate(()=>{
+   window.importAnnouncements=[];
+   const observer=new MutationObserver(records=>{
+    const changed=new Set(records.map(({target})=>(target.parentElement&&target.nodeType===Node.TEXT_NODE?target.parentElement:target)
+     .closest('[role="status"],[aria-live="polite"]')).filter(Boolean));
+    for(const status of changed)if(!status.matches('.hidden,[hidden]')&&status.textContent.includes('Import übernommen'))
+     window.importAnnouncements.push({text:status.textContent,modal:document.querySelector('#editDialog').open});
+   });
+   observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','hidden']});
+   window.stopImportAnnouncements=()=>observer.disconnect();
+  });
+  await tabTo(page.getByRole('button',{name:labels.apply,exact:true}));
+  await page.keyboard.press('Enter');
+  await closed();
+  await page.waitForFunction(()=>document.activeElement?.id==='openCSVImport');
+  const undoButton=page.locator('#bookingUndo').getByRole('button',{name:'Rückgängig'});
+  await undoButton.waitFor();
+  const after=await read();
+  assert.equal(after.revision,before.revision+1);
+  assert.equal(after.bookingUndo.revision,after.revision);
+  assert.match(await undoButton.ariaSnapshot(),/button "Rückgängig"/);
+  const status=page.getByRole('status').filter({hasText:'Import übernommen'});
+  assert.equal(await status.count(),1);
+  assert.match(await status.ariaSnapshot(),/Import übernommen\. Du kannst den Import rückgängig machen\./);
+  assert.deepEqual(await page.evaluate(()=>{
+   window.stopImportAnnouncements();
+   return window.importAnnouncements;
+  }),[{text:'Import übernommen. Du kannst den Import rückgängig machen.',modal:false}]);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  return {after,undoButton};
+ };
+ const undoFromKeyboard=async(undoButton,before)=>{
+  await tabTo(undoButton);
+  await page.keyboard.press('Enter');
+  await page.getByRole('status').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
+  const undone=await read();
+  assert.equal(undone.revision,before.revision+2);
+  assert.deepEqual(undone.model,before.model);
+  assert.equal(await page.locator('#undoBookingAction').isVisible(),Boolean(before.bookingUndo));
+  await page.waitForFunction(id=>document.activeElement?.id===id,before.bookingUndo?'undoBookingAction':'openCSVImport');
+ };
+ context.on('dialog',async dialog=>{
+  if(dialog.type()==='confirm')await dialog.accept();else await dialog.dismiss();
+ });
+ try{
+  await open(page);
+  await reset();
+  await page.evaluate(()=>navigator.serviceWorker.ready);
+  await open(page);
+  await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+  const initial=ledger('Januar.csv',[reward]);
+  const secondReward={...reward,'Operation Date':'2025-02-01T04:00:00Z','Operation Hash':'b'.repeat(64)};
+  const update=ledger('Februar.csv',[reward,secondReward]);
+  const correction=ledger('Februar mit geändertem Altbeleg.csv',[{...reward,'Operation Amount':'0.0004'},secondReward]);
+  for(const width of [320,390]){
+   await page.setViewportSize({width,height:844});
+   await reset();
+   const blank=await read();
+   assert.equal(blank.model.bookings.length,0);
+   const first=await mobileImport(initial,blank,'+0.0003 BTC');
+   await undoFromKeyboard(first.undoButton,blank);
+   const original=await mobileImport(initial,await read(),'+0.0003 BTC');
+   const single=await mobileImport(update,original.after,'+0.0003 BTC');
+   assert.equal(single.after.model.bookings.length,2);
+   await undoFromKeyboard(single.undoButton,original.after);
+   const beforeConflict=await read();
+   const conflict=await mobileImport(correction,beforeConflict,'+0.0003 BTC',{resolve:true});
+   assert.equal(conflict.after.model.bookings.length,2);
+   await undoFromKeyboard(conflict.undoButton,beforeConflict);
+  }
+  console.log(name+' Alltag · Erstimport, Einzelupdate und Altbelegkonflikt mit Tastatur und Undo bei 320/390 CSS-px');
+  await reset();
+  const empty=await read(),initialWrites=await writes();
+  await drop(six);await preview();
+  assert.equal(await page.locator('#dialogFields #csvReviewHeading').evaluate(node=>node===document.activeElement),true);
+  assert.match(await page.locator('#csvReviewStatus').ariaSnapshot(),/2 verknüpfte Transfers/);
+  assert.equal(await page.locator('#csvReview details').last().getAttribute('open'),null);
+  await page.locator('#csvReview details').last().locator('summary').click();
+  assert.equal(await page.locator('#csvReview [data-csv-profile]').count(),6);
+  assert.deepEqual(await read(),empty);
+  for(const width of [320,390]){
+   await page.setViewportSize({width,height:844});
+   assert.ok(await noOverflow(),name+' horizontal overflow at '+width);
+   assert.deepEqual(await page.evaluate(async()=>(await axe.run('#editDialog',{runOnly:{
+    type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa'],
+   }})).violations.map(v=>[v.id,v.nodes.map(n=>n.target)])),[]);
+  }
+  await page.keyboard.press('Escape');
+  await closed();assert.deepEqual(await read(),empty);
+  assert.deepEqual(await writes(),initialWrites);
+  await picker(six,true);await preview();await save(labels.apply,true);
+  const all=await read();
+  assert.equal(all.revision,empty.revision+1);
+  const commitWrites=(await writes()).slice(initialWrites.length);
+  assert.equal(commitWrites.length,2);
+  assert.equal(new Set(commitWrites.map(write=>write.transaction)).size,1);
+  assert.equal(all.model.providers.length,5);
+  const m=safeImport(all.model),quantities=symbol=>m.positions.filter(p=>(p.kind==='cash'?p.currency:p.symbol)===symbol).map(p=>p.quantityExact).sort();
+  assert.deepEqual(quantities('EUR'),['0','40','78.24999999']);
+  assert.deepEqual(quantities('BTC'),['0','0.0251']);
+  assert.deepEqual(quantities('ETH'),['0.125','0.99','2']);
+  const etf=m.positions.find(p=>p.isin==='IE00SYNTH001');
+  assert.equal(etf.costBasisExact,'21.75000001');
+  assert.equal(m.bookings.find(b=>b.positionId===etf.id).feeEUR,1.75000001);
+  const costs=replayJournalQuantities(m,{includeCosts:true}).costs;
+  const incoming=m.bookings.filter(b=>b.type==='deliver_in'&&b.transferGroupId);
+  assert.equal(incoming.length,2);
+  assert.deepEqual(incoming.map(b=>costs.get(b.positionId).lots.filter(lot=>lot.costBasisExact!==null)
+   .map(lot=>lot.costBasisExact)).sort(),[['40'],['500','300']]);
+  assert.deepEqual(portfolioExternalFlows(m).map(flow=>flow.amountExactEUR).sort(),['100','100','300','500']);
+  assert.equal(m.journalEntries.filter(entry=>entry.source==='ledger-live-csv-v1'&&entry.postings.some(p=>p.role==='income')).length,1);
+  await drop(six);await closed();
+  await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+  assert.deepEqual(await read(),all);
+  assert.deepEqual((await writes()).slice(initialWrites.length),commitWrites);
+  await undo(empty);
+  await drop(six);await save();
+  assert.deepEqual(economics((await read()).model),economics(all.model));
+  console.log(name+' A · Drop, Tastaturpicker, Gebühren, Salden, Lots, Ledger-Reward, kein Vorab-Write');
+
+  for(const pair of [[depot,flatexCash],[kraken(),ledger('Ledger-Eingang.csv',[ethIn])]]){
+   await reset();await picker(pair);await save();
+   const together=economics((await read()).model);
+   for(const order of [pair,[...pair].reverse()]){
+    await reset();await picker(order[0]);await save();
+    const first=await read();
+    const file=await exportThroughUI();
+    await open(page);
+    const followUp=async(target,empty,download,withUndo)=>{
+     await restoreThroughUI(target,download);
+     const before=await read(target);
+     assert.equal(before.revision,empty.revision+1);
+     assert.notEqual(before.revision,first.revision);
+     assert.deepEqual(before.model,first.model);
+     if(withUndo)assert.deepEqual(before.bookingUndo,{revision:before.revision,entries:first.bookingUndo.entries});
+     else assert.equal(before.bookingUndo,undefined);
+     await picker(order[1],false,target);await preview(target);
+     assert.match(await target.locator('#csvReviewStatus').textContent(),/[1-9] ergänzte[r]? Gegenbeleg/);
+     await save(labels.apply,false,target);
+     const second=await read(target);assert.deepEqual(economics(second.model),together);
+     await picker(order,false,target);await closed(target);
+     await target.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+     assert.deepEqual(await read(target),second);
+     await target.locator('#undoBookingAction').click();
+     await target.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
+     assert.deepEqual((await read(target)).model,before.model);
+    };
+    await cleanProfile((target,empty)=>followUp(target,empty,file,true));
+    if(order[0]===depot){
+     const legacy=JSON.parse(file.buffer);
+     delete legacy.importUndo;
+     await cleanProfile((target,empty)=>followUp(target,empty,{...file,buffer:Buffer.from(JSON.stringify(legacy))},false));
+    }
+   }
+  }
+  const scanned=ledgerEvidence(ledgerModel()),receipts={receipts:scanned.purchaseEvidence.receipts,operations:[]};
+  const scanPreview=previewUnifiedBitcoin(scanned,receipts,'wallet');
+  const recorded=confirmUnifiedBitcoin(scanned,receipts,'wallet',{
+   baseline:scanPreview.baseline,confirmed:true,externalFunding:true,
+  });
+  await reset(recorded);
+  const proofBefore=await read(),proof=ledger('Wallet-Gegenbeleg.csv',[{}]);
+  await picker(proof);await preview();
+  assert.match(await page.locator('#csvReviewStatus').textContent(),/0 neue Buchungen · 1 ergänzter Gegenbeleg/);
+  assert.match(await page.locator('#csvReview').innerText(),/Keine Saldoänderung/);
+  assert.deepEqual(await read(),proofBefore);
+  await save();
+  const proofAfter=await read();
+  assert.equal(proofAfter.model.purchaseEvidence.bitcoinLedger.length,1);
+  assert.equal(proofAfter.model.bookings.length,proofBefore.model.bookings.length);
+  assert.deepEqual(proofAfter.model.positions,proofBefore.model.positions);
+  await picker(proof);await closed();
+  await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+  assert.deepEqual(await read(),proofAfter);
+  await undo(proofBefore);
+  console.log(name+' B · UI-Backup in leere Profile, beide Reihenfolgen, älteres Backup ohne Undo, Gegenbelege und Wiederimport');
+
+  const history=historyPreview({replay:replayWalletHistory({events:[event()],streams:[stream()]})},{
+   id:'p0-wallet-history',chain:'eth',walletKey:'synthetic-wallet',acceptedAt:NOW,
+  });
+  const conflicting=checkpointHistory(acceptHistory(blankModel(),history),{
+   id:'resume-only',chain:'eth',walletKey:'synthetic-wallet',provider:'synthetic',filter:'all',updatedAt:NOW,
+  });
+  conflicting.settings.alphaVantageKey=backupKey;
+  const flatex=createProvider({name:'Flatex AT',type:'broker'});
+  conflicting.providers.push(flatex);
+  for(const id of ['Depot Nord','Depot Süd'])conflicting.accounts.push(createAccount({providerId:flatex.id,type:'securities',name:id},conflicting));
+  await reset(conflicting);
+  const original=ledger('Original.csv',[reward]);
+  await picker(original);await save();
+  const beforeC=await read();
+  const changed=ledger('Geänderter-Beleg.csv',[{...reward,'Operation Amount':'0.0004'}]);
+  const rival={...ethIn,'Account xpub':'second-account','Account Name':'Ledger Zweitkonto','Operation Hash':'e'.repeat(64)};
+  const candidates=ledger('Zwei-ETH-Eingänge.csv',[ethIn,rival]);
+  const stack=[depot,kraken(false,'USD'),candidates,changed,bitpanda];
+  await drop(stack);await preview();
+  await page.getByText('Flatex AT · Depot zuordnen',{exact:true}).click();
+  assert.equal(await page.getByLabel('Flatex AT · Depot').locator('option').count(),3);
+  await page.getByText('Mehrere mögliche Transferpartner.',{exact:true}).click();
+  assert.equal(await page.getByLabel('Transfer-Gegenbuchung wählen').locator('option').count(),3);
+  assert.match(await page.locator('#csvReview').innerText(),/Beleg wurde geändert|Altbeleg/);
+  assert.match(await page.locator('#csvReview').innerText(),/UNKNOWN/);
+  assert.deepEqual(await read(),beforeC);
+  await save(labels.partial);
+  const partial=await read();
+  assert.equal(partial.model.bookings.some(b=>b.type==='deliver_out'||b.type==='deliver_in'),false);
+  assert.equal(partial.model.positions.find(p=>p.currency==='USD').quantityExact,'40');
+  assert.equal(partial.model.bookings.find(b=>b.type==='buy').amountExactEUR,null);
+  await undo(beforeC);
+
+  await picker(stack);await preview();
+  await page.getByText('Flatex AT · Depot zuordnen',{exact:true}).click();
+  await page.getByLabel('Flatex AT · Depot').selectOption({label:'Flatex AT · Depot Nord'});
+  await page.getByText('Mehrere mögliche Transferpartner.',{exact:true}).click();
+  await page.getByLabel('Transfer-Gegenbuchung wählen').selectOption({index:1});
+  await page.getByText(/Beleg wurde geändert|Altbeleg/).first().click();
+  await page.getByRole('button',{name:'Gespeicherten Beleg behalten'}).click();
+  await save();
+  const resolved=await read();
+  assert.ok(resolved.model.bookings.some(b=>b.transferGroupId?.startsWith('csv-transfer-confirmed-')));
+  assert.ok(resolved.model.positions.some(p=>p.isin==='IE00SYNTH001'&&p.accountId===conflicting.accounts[0].id));
+  const describedHistory=portableWalletHistory(conflicting.walletHistory);
+  const scoped=(state,full)=>{
+   const {walletHistory,...rest}=state.model;
+   return full?{...rest,walletHistory:portableWalletHistory(walletHistory)}:rest;
+  };
+  const exportedBefore=full=>JSON.parse(backup(safeImport(scoped(beforeC,full)),{
+   includeHistory:full,omitRetiredTotals:true,
+  }));
+  const plain=await exportThroughUI();
+  const unencrypted=JSON.parse(plain.buffer);
+  assert.deepEqual(unencrypted.importUndo.before,exportedBefore(false));
+  assert.equal(unencrypted.walletHistory,undefined);
+  assert.ok(!plain.buffer.includes(backupKey));
+  const encryptedDefault=await exportThroughUI({encrypted:true});
+  const minimal=JSON.parse(await decryptPasswordBackup(JSON.parse(encryptedDefault.buffer),backupPassword));
+  assert.equal(minimal.configuration,undefined);
+  assert.equal(minimal.walletHistory,undefined);
+  assert.deepEqual(minimal.data.importUndo,unencrypted.importUndo);
+  const encryptedFull=await exportThroughUI({encrypted:true,full:true});
+  assert.ok(!encryptedFull.buffer.includes(backupKey));
+  const full=JSON.parse(await decryptPasswordBackup(JSON.parse(encryptedFull.buffer),backupPassword));
+  assert.equal(full.configuration.settings.alphaVantageKey,backupKey);
+  assert.deepEqual(full.walletHistory,describedHistory);
+  assert.deepEqual(full.data.importUndo.before,exportedBefore(true));
+  assert.equal(full.data.importUndo.before.settings.alphaVantageKey,'');
+  for(const [file,includeHistory] of [[plain,false],[encryptedFull,true]]){
+   await cleanProfile(async(target,empty)=>{
+    await restoreThroughUI(target,file);
+    const restored=await read(target);
+    assert.deepEqual(restored.model,scoped(resolved,includeHistory));
+    assert.equal(restored.revision,empty.revision+1);
+    assert.deepEqual(restored.bookingUndo,{revision:restored.revision,entries:[resolved.bookingUndo.entries.at(-1)]});
+    const [,values]=await readDisk(target);
+    assert.equal(values.find(record=>record.schemaVersion===1).settings.alphaVantageKey,includeHistory?backupKey:'');
+    await target.locator('#undoBookingAction').click();
+    await target.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
+    const undone=await read(target);
+    assert.deepEqual(undone,{model:scoped(beforeC,includeHistory),revision:restored.revision+1,bookingUndo:undefined});
+    await target.locator('#bookingUndo').waitFor({state:'hidden'});
+    await picker(original,false,target);await closed(target);
+    await target.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+    assert.deepEqual(await read(target),undone);
+    await picker(bitpanda,false,target);await save(labels.apply,false,target);
+    assert.ok((await read(target)).model.positions.some(p=>p.symbol==='BTC'));
+   });
+  }
+  await cleanProfile(async(target,empty)=>{
+   await target.goto(app('?page=more#moreData'));
+   await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+   const {importUndo}=unencrypted;
+   const outcome=await target.evaluate(async ({expectedRevision,raw,importUndo})=>{
+    const {openPortfolioDB,commitPortfolioRecord}=await import('/src/atomic-storage.js');
+    const {blankModel,backup,createProvider}=await import('/src/model.js');
+    const db=await openPortfolioDB();
+    try{
+     const m=blankModel();m.providers.push(createProvider({name:'Zweittab gewinnt',type:'bank'}));
+     const winner=commitPortfolioRecord(db,{expectedRevision,raw:backup(m),settings:m.settings,
+      bookingOperation:{kind:'import',id:'local-winner'},csvImport:null});
+     const restore=commitPortfolioRecord(db,{expectedRevision,raw,settings:m.settings,csvImport:null,importUndo});
+     const [committed,rejected]=await Promise.allSettled([winner,restore]);
+     return [committed.status,rejected.status,rejected.reason?.message];
+    }finally{db.close();}
+   },{expectedRevision:empty.revision,raw:plain.buffer.toString(),importUndo});
+   assert.deepEqual(outcome,['fulfilled','rejected','Portfolio wurde in einem anderen Tab geändert. Bitte Daten neu laden.']);
+   const afterConflict=await readDisk(target);
+   assert.deepEqual(afterConflict[0],['booking-undo/local-winner','portfolio']);
+   assert.equal((await read(target)).model.providers[0].name,'Zweittab gewinnt');
+   await target.locator('#backupFile').setInputFiles(plain);
+   await target.locator('#toast').filter({hasText:/in einem anderen Tab geändert/}).waitFor();
+   assert.deepEqual(await readDisk(target),afterConflict);
+   await target.reload();
+   await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+   await target.evaluate(()=>{
+    const put=IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put=function(value,key){
+     const request=put.call(this,value,key);
+     if(key==='portfolio'&&value.bookingUndo){
+      this.transaction.abort();
+      IDBObjectStore.prototype.put=put;
+     }
+     return request;
+    };
+   });
+   await target.locator('#backupFile').setInputFiles(plain);
+   await target.locator('#toast').filter({hasText:/abgebrochen/}).waitFor();
+   assert.deepEqual(await readDisk(target),afterConflict);
+   const invalid=structuredClone(unencrypted);
+   invalid.importUndo.before.accounts=[];
+   await target.locator('#backupFile').setInputFiles({...plain,buffer:Buffer.from(JSON.stringify(invalid))});
+   await target.locator('#toast').filter({hasText:/Konto|Konten/}).waitFor();
+   assert.deepEqual(await readDisk(target),afterConflict);
+   const expired=structuredClone(unencrypted);
+   expired.importUndo.operation.createdAt-=25*60*60*1000;
+   await restoreThroughUI(target,{...plain,buffer:Buffer.from(JSON.stringify(expired))});
+   assert.deepEqual((await read(target)).model,scoped(resolved,false));
+   assert.deepEqual((await readDisk(target))[0],['portfolio']);
+  });
+  await open(page);
+  await undo(beforeC);
+  console.log(name+' Backup · JSON und Vollbackup, exakter Vorzustand mit einem Klick, Wiederimport, Restore-CAS und Abbruch');
+
+  // The pending draft meets a newer CAS revision and requires another confirmation.
+  await picker(bitpanda);await preview();
+  const tab=await context.newPage();await open(tab);
+  const other=safeImport(beforeC.model);
+  other.providers.push(createProvider({name:'Zweittab',type:'bank'}));
+  await seed(other,tab);
+  const concurrent=await read(tab);
+  await page.locator('#saveDialog').click();
+  await page.getByRole('status').filter({hasText:/Aktualisierte Vorschau/}).waitFor();
+  assert.deepEqual(await read(),concurrent);
+  await save();await tab.close();
+
+  // Fail the real IndexedDB transaction while the write is still pending.
+  await picker(depot);await preview();
+  await page.getByText('Flatex AT · Depot zuordnen',{exact:true}).click();
+  await page.getByLabel('Flatex AT · Depot').selectOption({label:'Flatex AT · Depot Nord'});
+  const beforeAbort=await read();
+  await page.evaluate(()=>{
+   const prior=IDBObjectStore.prototype.put;
+   IDBObjectStore.prototype.put=function(value,key){
+    const req=prior.call(this,value,key);
+    if(key==='portfolio'){this.transaction.abort();IDBObjectStore.prototype.put=prior;}
+    return req;
+   };
+  });
+  await page.locator('#saveDialog').click();
+  await page.locator('#dialogError:not(.hidden)').waitFor();
+  assert.deepEqual(await read(),beforeAbort);
+  await page.locator('#cancelDialog').click();await closed();
+  console.log(name+' C · Inline-Konflikte, Teilübernahme, UNKNOWN, Zweittab und Transaktionsabbruch');
+
+  await reset();await picker([original,bitpanda]);await save();
+  const isolated=safeImport((await read()).model),asset=isolated.positions.find(p=>p.symbol==='BTC');
+  const bank=createProvider({name:'Andere Bank',type:'bank'});isolated.providers.push(bank);
+  const account=createAccount({providerId:bank.id,name:'Anderes Konto',type:'checking'},isolated);isolated.accounts.push(account);
+  isolated.positions.push(createPosition({id:'independent-eur',name:'EUR',kind:'cash',quantity:0,
+   price:1,accountId:account.id,providerId:bank.id},isolated));
+  executeTransaction(isolated,{id:'later-deposit',positionId:'independent-eur',date:'2025-01-09',type:'deposit',quantity:'15'});
+  await reset(isolated);
+  const beforeDelete=await read(),remove=await deleteControl(asset.accountId);
+  await remove.getByRole('button',{name:'Konto löschen'}).click();
+  const confirmAccount=page.getByRole('button',{name:'Löschen',exact:true});
+  await page.evaluate(()=>{
+   const put=IDBObjectStore.prototype.put;
+   IDBObjectStore.prototype.put=function(value,key){
+    const request=put.call(this,value,key);
+    if(String(key).startsWith('booking-undo/')){
+     IDBObjectStore.prototype.put=put;
+     this.transaction.abort();
+    }
+    return request;
+   };
+  });
+  await confirmAccount.click();
+  await page.locator('#dialogError:not(.hidden)').waitFor();
+  assert.deepEqual(await read(),beforeDelete,'Abort during the undo snapshot put rolls back both records');
+  await confirmAccount.click();
+  await closed();
+  await page.locator('#toast').filter({hasText:'Konto gelöscht · Rückgängig'}).waitFor();
+  const deleted=await read();
+  assert.equal(deleted.revision,beforeDelete.revision+1);
+  assert.equal(deleted.model.accounts.some(a=>a.id===asset.accountId),false);
+  assert.deepEqual(deleted.model.bookings,beforeDelete.model.bookings.filter(b=>b.accountId!==asset.accountId));
+  assert.equal(deleted.model.positions.find(p=>p.id==='independent-eur').quantityExact,'15');
+  const undoRemoval=async previous=>{
+   await page.locator('#toast').getByRole('button',{name:'Rückgängig'}).click();
+   await page.locator('#toast').filter({hasText:/rückgängig gemacht/}).waitFor();
+   assert.deepEqual(substantive((await read()).model),substantive(previous.model));
+  };
+  await undoRemoval(beforeDelete);
+
+  await reset();await picker([kraken(),ledger('Ledger-Transfer.csv',[ethIn])]);await save();
+  const transfer=safeImport((await read()).model);
+  const partner=transfer.bookings.find(b=>b.type==='deliver_out');
+  const target=transfer.bookings.find(b=>b.type==='deliver_in');
+  executeTransaction(transfer,{id:'wallet-sale',positionId:target.positionId,date:'2025-01-03',type:'sell',quantity:'0.5',unitPrice:'30'});
+  await reset(transfer);
+  const wallet=await deleteControl(partner.accountId);
+  await wallet.getByRole('button',{name:'Konto löschen'}).click();
+  const detach=async previous=>{
+   const dialog=page.locator('#editDialog');
+   assert.match(await dialog.innerText(),/exakter Menge und Kostenbasis UNKNOWN/);
+   assert.match(await dialog.innerText(),/Verkauf behält Menge und Erlös/);
+   await dialog.getByRole('button',{name:'Trotzdem löschen',exact:true}).click();
+   await closed();
+   const after=await read(),m=safeImport(after.model);
+   assert.equal(after.revision,previous.revision+1);
+   const p=m.positions.find(p=>p.id===target.positionId);
+   assert.equal(p.quantityExact,'1.5');
+   assert.equal(p.costBasisExact,null);
+   assert.equal(p.realizedPnLExact,null);
+   assert.equal(m.bookings.find(b=>b.id===target.id).transferGroupId,undefined);
+   assert.equal(m.bookings.find(b=>b.id==='wallet-sale').quantityExact,'0.5');
+   assert.equal(replayJournalQuantities(m,{includeCosts:true}).costs.get(p.id).lots[0].costBasisExact,null);
+   await undoRemoval(previous);
+  };
+  await detach(await read());
+
+  await page.goto(app('?page=positions'));
+  await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  await manageList(page,'positions');
+  await page.locator('[data-position-select="'+partner.positionId+'"]').check();
+  await page.locator('[data-action="preview-removal"]').click();
+  await detach(await read());
+
+  await open(page);
+  await page.locator('[data-booking-id="'+partner.id+'"] [data-booking-row-action="remove-direct"]').click();
+  await detach(await read());
+
+  const purchaseSource=kraken();
+  await reset();await picker(purchaseSource);await save();
+  const basis=safeImport((await read()).model),buy=basis.bookings.find(b=>b.type==='buy');
+  executeTransaction(basis,{id:'dependent-sale',positionId:buy.positionId,date:'2025-01-10',type:'sell',quantity:'0.5',unitPrice:'30'});
+  await reset(basis);
+  const purchased=await read();
+  await page.locator('[data-booking-id="'+buy.id+'"] [data-booking-row-action="remove-direct"]').click();
+  const confirm=page.locator('#editDialog');
+  assert.match(await confirm.innerText(),/Verkauf behält Menge und Erlös/);
+  await confirm.getByRole('button',{name:'Trotzdem löschen',exact:true}).click();
+  await closed();
+  const sold=await read(),remaining=safeImport(sold.model);
+  assert.equal(sold.revision,purchased.revision+1);
+  assert.equal(remaining.positions.find(p=>p.id===buy.positionId).quantityExact,'-2.51');
+  assert.equal(remaining.positions.find(p=>p.id===buy.positionId).realizedPnLExact,null);
+  assert.equal(remaining.positions.find(p=>p.kind==='cash'&&p.currency==='EUR').quantityExact,'100');
+  assert.ok(replayJournalQuantities(remaining,{includeCosts:true}).ok);
+  await picker(purchaseSource);await preview();
+  assert.match(await page.locator('#csvReview').innerText(),/Wiederimport bleibt gesperrt/);
+  assert.ok(await page.locator('#saveDialog').isHidden());
+  assert.deepEqual(await read(),sold);
+  await page.locator('#cancelDialog').click();await closed();
+  await undoRemoval(purchased);
+  await reset(safeImport(sold.model));
+  const deletionBackup=await exportThroughUI();
+  await cleanProfile(async target=>{
+   await restoreThroughUI(target,deletionBackup);
+   const restored=await read(target);
+   assert.deepEqual(restored.model,sold.model);
+   await picker(purchaseSource,false,target);await preview(target);
+   assert.match(await target.locator('#csvReview').innerText(),/Wiederimport bleibt gesperrt/);
+   assert.ok(await target.locator('#saveDialog').isHidden());
+   assert.deepEqual(await read(target),restored);
+  });
+  console.log(name+' D · Konto, Position, Transfer und Kauf gelöscht und rückgängig gemacht, UNKNOWN und Wiederimport-Schutz');
+
+  const next=ledger('Februar-Reward.csv',[reward,{...reward,'Operation Date':'2025-02-01T04:00:00Z','Operation Hash':'b'.repeat(64)}]);
+  for(const width of [320,390]){
+   await reset(isolated);
+   const dependent=await read();
+   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+   await origin.setOffline(true);
+   await page.close();
+   page=await context.newPage();watch(page);
+   await page.setViewportSize({width,height:844});
+   assert.ok((await open(page)).fromServiceWorker());
+   await picker(original,true);await closed();
+   await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+   assert.ok(await focused(page.locator('#openCSVImport')));
+   assert.deepEqual(await read(),dependent);
+   const offline=await mobileImport(next,dependent,'+0.0003 BTC');
+   assert.equal(offline.after.model.bookings.filter(b=>b.type==='reward'&&b.positionId===asset.id).length,2);
+   assert.ok((await page.reload()).fromServiceWorker());
+   await offline.undoButton.waitFor();
+   assert.deepEqual(await read(),offline.after);
+   await undoFromKeyboard(offline.undoButton,dependent);
+   await origin.setOffline(false);
+  }
+  assert.deepEqual(jsErrors,[]);
+  console.log(name+' Alltag · 320/390 CSS-px, Offline-Neustart, Fokus, Live-Regionen');
+ }catch(error){
+  console.error(name,await page.locator('#editDialog').innerText(),await page.locator('#toast').innerText(),jsErrors);
+  throw error;
+ }finally{await browser.close();await origin.stop();}
+}
+
+for(const engine of (process.env.P0_CSV_ENGINES||'chromium,firefox,webkit').split(','))await run(engine);

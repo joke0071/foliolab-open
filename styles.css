@@ -3729,6 +3729,56 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
  overflow-wrap:anywhere;
 }
 
+.native-import-preview {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.native-import-preview h3,
+.native-import-preview h4 {
+  margin-block: 0.75rem 0.375rem;
+}
+.native-import-preview ul {
+  margin-block: 0.375rem 0.75rem;
+  padding-inline-start: 1.25rem;
+}
+.native-import-preview li > span {
+  display: block;
+}
+.native-import-preview .native-import-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+.native-import-summary li,
+.native-import-preview details {
+  background: var(--surface-container, var(--surface));
+  border-radius: 0.75rem;
+  padding: 0.625rem 0.75rem;
+}
+.native-import-preview details {
+  margin-block: 0.375rem;
+}
+.native-import-preview summary {
+  cursor: pointer;
+}
+.native-import-preview select {
+  max-width: 100%;
+  min-width: 0;
+}
+#csvFile {
+  max-width: 100%;
+  min-width: 0;
+}
+#editDialog:has(.native-import-preview) #saveDialog {
+  white-space: normal;
+}
+#bookingUndoActions:has(#bookingImportResult:empty),
+#bookingImportResult:empty {
+  margin: 0;
+}
+
 /* The first card supplies no extra top margin in the portfolio entry views. */
 #dashboardPage #onboarding:has(#dashboardActionsIntro:not([hidden])),
 :is(#bookingList,#positionList)>.portfolio-start-card{margin-block-start:0}

@@ -69,14 +69,14 @@ test('Unreferenced preview lists own opening/price impacts without deleting or p
  assert.equal(preview.items[0].quantityExact,'1.25');assert.match(preview.modelDigest,/^[a-f0-9]{64}$/);
  assert.ok(!JSON.stringify(preview).includes(m.settings.eodhdKey));assert.equal(JSON.stringify(m),before);
 });
-test('Existing booking/journal/DeFi guards are reused rather than replaced by a second delete engine',()=>{
+test('Position reference review detects booking, journal and DeFi references',()=>{
  for(const kind of ['bookings','journalEntries','positions']){
   const m=fixture();
   if(kind==='bookings')m.bookings=[{id:'booking',positionId:'p-0'}];
   if(kind==='journalEntries')m.journalEntries=[{id:'entry',postings:[{positionId:'p-0'}]}];
   if(kind==='positions')m.positions[1].representedByPositionId='p-0';
   const before=JSON.stringify(m);freeze(m);const item=previewPositionRemoval(m,['p-0']).items[0];
-  assert.equal(item.classification,'blocked');assert.ok(item.blockers.length);assert.ok(item.references.some(r=>r.category===kind));
+  assert.ok(item.references.some(r=>r.category===kind));
   assert.equal(JSON.stringify(m),before);
  }
 });
@@ -121,15 +121,15 @@ test('Any later model change, including an unselected quote, invalidates the pre
  assert.equal(first.writeEnabled,false);assert.equal(m.positions.length,3);
 });
 
-test('Safe-subset batch is detached, exact-preimage bound, blocks snapshot links and shares single removal engine',()=>{
+test('Position removal removes confirmed snapshot references and preserves the exact preimage',()=>{
  const m=fixture(4);m.snapshots.push({id:'historic',date:'2023-01-01',total:125,source:'current',byPosition:{'p-0':'125'}});
  m.openingPositions.push({positionId:'p-1',date:'2023-01-01',quantityExact:'1.25'});
  const before=JSON.stringify(m),frozen=freeze(structuredClone(m));
- const result=preparePositionRemoval(frozen,['p-0','p-1','p-3'],{expectedModel:before,confirmedIds:['p-1','p-3']});
- assert.deepEqual(result.removedIds,['p-1','p-3']);assert.deepEqual(result.blockedIds,['p-0']);
- assert.deepEqual(result.candidate.positions.map(p=>p.id),['p-0','p-2']);assert.deepEqual(result.candidate.snapshots,m.snapshots);
+ const result=preparePositionRemoval(frozen,['p-0','p-1','p-3'],{expectedModel:before,confirmedIds:['p-0','p-1','p-3']});
+ assert.deepEqual(result.removedIds,['p-0','p-1','p-3']);assert.deepEqual(result.blockedIds,[]);
+ assert.deepEqual(result.candidate.positions.map(p=>p.id),['p-2']);assert.deepEqual(result.candidate.snapshots[0].byPosition,{});
  assert.equal(result.candidate.openingPositions.length,0);assert.equal(JSON.stringify(m),before);
- assert.throws(()=>preparePositionRemoval(m,['p-0','p-1'],{expectedModel:before,confirmedIds:['p-0','p-1']}),/bestätigt/);
+ assert.throws(()=>preparePositionRemoval(m,['p-0','p-1'],{expectedModel:before,confirmedIds:['p-1']}),/bestätigt/);
  assert.throws(()=>preparePositionRemoval(m,['p-1','p-3'],{expectedModel:before,confirmedIds:['p-1']}),/bestätigt/);
  m.positions[2].price=9;assert.throws(()=>preparePositionRemoval(m,['p-1'],{expectedModel:before,confirmedIds:['p-1']}),/veraltet/);
 });

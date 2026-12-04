@@ -1,3 +1,4 @@
+import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 /** Actual five-provider UI, canonical IDB commit and independent synthetic oracles. */
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
@@ -5,7 +6,7 @@ import {chromium,firefox,webkit} from 'playwright';
 import {fixture,economic} from './shared-import-fixture.mjs';
 import {ap02SmallFiles,ap02LargeFiles,ap02Defects} from './ap02-intake-fixture.mjs';
 import {arch,availableParallelism,cpus,platform,release} from 'node:os';
-import {createServer,request} from 'node:http';
+import {stoppableOrigin} from './browser-local-offline.mjs';
 import {waitForAppServiceWorker,browserGateDeadline} from './browser-gate-deadline.mjs';
 import {blankModel,createProvider,createAccount,createPosition} from '../src/model.js';
 import {readSharedImportFiles,draftSharedImportIdentity} from '../src/shared-import.js';
@@ -17,30 +18,6 @@ report.profile={platform:platform(),release:release(),arch:arch(),cpu:cpus()[0]?
 
 const payload=files=>files.map(({name,bytes})=>({name,mimeType:'text/csv',buffer:Buffer.from(bytes)}));
 const expected=files=>files.map(({kind,rows})=>[kind,rows]).sort();
-// WebKit's offline emulation blocks navigation before dispatch to the service
-// worker. Close this local origin's socket to exercise genuine cache fallback.
-async function stoppableOrigin(base){
- const upstream=new URL(base);
- const server=createServer((incoming,outgoing)=>{
-  request(new URL(incoming.url,upstream),{headers:incoming.headers},response=>{
-   outgoing.writeHead(response.statusCode,response.headers);response.pipe(outgoing);
-  }).on('error',()=>{outgoing.writeHead(502);outgoing.end();}).end();
- });
- const listen=port=>new Promise((resolve,reject)=>{
-  server.once('error',reject);
-  server.listen(port,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});
- });
- await listen(0);
- const {port}=server.address(),url='http://127.0.0.1:'+port+upstream.pathname;
- const stop=async()=>{
-  if(!server.listening)return;
-  await new Promise((resolve,reject)=>{server.close(error=>error?reject(error):resolve());server.closeAllConnections();});
- };
- return {url,stop,async setOffline(offline){
-  if(offline){await stop();await assert.rejects(fetch(url),/fetch failed/);}
-  else if(!server.listening)await listen(port);
- }};
-}
 async function drop(target,files){
  await target.evaluate((el,entries)=>{
   const transfer=new DataTransfer();
@@ -58,7 +35,7 @@ async function checkIntake(page,setOffline,read){
  const finished=(target,count)=>target.filter({hasText:count+' Quellzeilen'}).waitFor();
  const selector=async files=>{
   const chooser=page.waitForEvent('filechooser');
-  await button.click();await (await chooser).setFiles(payload(files));
+  await button.click();await chooser;await selectCSVFormat(page,'preview');await main.setInputFiles(payload(files));
  };
  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
  const baseline=await read(),small=ap02SmallFiles(),large=ap02LargeFiles(),defects=ap02Defects();
@@ -68,8 +45,12 @@ async function checkIntake(page,setOffline,read){
  await drop(page.locator('#csvFileDropZone'),[...small].reverse());await finished(status,12);
  assert.deepEqual(await inspect(results),expected(small));
  await close();
- await drop(booking,[...small].reverse());await finished(status,12);
- assert.deepEqual(await inspect(results),expected(small));
+ const originals=small.slice(0,6);
+ await drop(booking,[...originals].reverse());
+ const standard=page.locator('#csvReview .native-import-preview > details').last();
+ await standard.locator(':scope > summary').click();
+ assert.deepEqual(await inspect(standard),expected(originals));
+ await selectCSVFormat(page,'preview');
 
  await drop(page.locator('#csvFileDropZone'),defects);await finished(status,1);
  assert.deepEqual(await inspect(results),expected(defects));
@@ -80,7 +61,7 @@ async function checkIntake(page,setOffline,read){
  assert.match(messages,/Zeile 2.*Betragswährung nicht bestimmbar/);
  assert.ok(await page.locator('#saveDialog').isDisabled());
 
- await page.locator('#csvSource').selectOption('shared');
+ await selectCSVFormat(page,'shared');
  await page.locator('[data-shared=files]').setInputFiles(payload(small));await finished(sharedStatus,12);
  assert.deepEqual(await inspect(sharedResults),expected(small));
  await drop(page.locator('#sharedImportHost'),[...small].reverse());await finished(sharedStatus,12);
@@ -158,7 +139,7 @@ async function checkIdentity(browser,base,makeOffline){
   await nav();
   const payload=files.map(({name,text})=>({name,mimeType:'text/csv',buffer:Buffer.from(text)}));
   const chooser=page.waitForEvent('filechooser');await page.locator('#openCSVImport').click();const picker=await chooser;
-  if(explicit){await page.locator('#csvSource').selectOption('generic');await page.locator('#csvFile').setInputFiles(payload);}
+  if(explicit){await selectCSVFormat(page,'generic');await page.locator('#csvFile').setInputFiles(payload);}
   else await picker.setFiles(payload);
   await bounds.locator(':scope > summary').click();
  };
@@ -198,8 +179,7 @@ async function checkIdentity(browser,base,makeOffline){
   const beforeEditCheck=await read();await pick([edited],true);await checked(0,0,0,1);assert.deepEqual(await read(),beforeEditCheck);await close();
   await nav();await manageList(page,'bookings');
   await page.locator('[data-booking-row-action="edit"][data-id="'+target+'"]').click();
-  await page.locator('#deleteBooking').click();await page.locator('[name=reason]').fill('Synthetischer Löschtest');
-  await page.locator('#saveDialog').click();await page.locator('[name=confirmBookingChange]').check();await page.locator('#saveDialog').click();
+  await page.locator('#deleteBooking').click();await page.locator('#saveDialog').click();
   await page.locator('#editDialog').waitFor({state:'hidden'});const afterDelete=await read();
   assert.equal(afterDelete.revision,beforeEditCheck.revision+1);
   await reload();await pick([removed],true);await checked(0,0,0,1);assert.deepEqual(await read(),afterDelete);
@@ -327,7 +307,7 @@ async function checkFlatexStatement(browser,base,mode){
   });
   const before=await read();
   await page.locator('#openCSVImport').click();
-  await page.locator('#csvSource').selectOption('shared');
+  await selectCSVFormat(page,'shared');
   const text=corporate?nativeFlatexCSV('depot',[
    {5:'10',7:split?'Split 1:2':'ISIN-Wechsel von IE00SYNTH001 auf IE00SYNTH002',8:'SYN-CORPORATE',9:'0'},
   ]):nativeFlatexCSV('account',[
@@ -388,7 +368,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const ready=()=>page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const read=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
  const open=async(reverse=false)=>{
-  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await page.locator('#csvSource').selectOption('shared');
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await selectCSVFormat(page,'shared');
   await page.locator('[data-shared=files]').setInputFiles((reverse?[...f.files].reverse():f.files).map(file=>({name:file.name,mimeType:'text/csv',buffer:Buffer.from(file.text)})));
   await page.locator('[data-shared=files-status]').filter({hasText:'Dateien erkannt'}).waitFor();
   await page.locator('[data-shared-btc=wallet]').selectOption('wallet');await page.locator('[data-shared-btc=funding]').check();await page.locator('[data-shared-btc=partial]').check();

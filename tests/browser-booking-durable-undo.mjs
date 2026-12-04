@@ -117,10 +117,11 @@ export async function checkDurableBookingUndo(origin,executablePath){
     assert.deepEqual(balances(after),['95','0','0','-5']);
     assert.ok(after.bookings.some(b=>b.id==='sale'));
     const other=page.locator('[data-booking-id="buy-b"]');
-    assert.equal(await other.getByRole('button',{name:/Löschen/}).count(),0);
-    await other.getByText('Buchungsdetails',{exact:true}).click();
-    await other.getByText('Einschränkungen ansehen').click();
-    assert.match(await other.innerText(),/negativem Bestand/);
+    await other.getByRole('button',{name:/Löschen/}).press('Enter');
+    await page.getByRole('button',{name:'Trotzdem löschen',exact:true}).waitFor();
+    assert.match(await page.locator('#dialogFields').innerText(),/Verkauf behält Menge und Erlös/);
+    await page.locator('#cancelDialog').click();
+    await page.locator('#editDialog').waitFor({state:'hidden'});
     assert.deepEqual(await read(page),changed);
    }
    if(mode!=='reload'){
@@ -214,8 +215,21 @@ export async function checkDurableOpeningUndo(origin,executablePath){
     const withSale=structuredClone(model);
     executeTransaction(withSale,{id:'sale',date:dates[1],type:'sell',positionId:'etf',cashPositionId:'cash',quantity:'4',unitPrice:'15'});
     await seed(page,withSale);await loadBookings(page,origin);
+    const oldOpening=await read(page);
+    await row().locator('[data-booking-row-action=remove-direct]').click();
+    const confirm=page.getByRole('button',{name:'Trotzdem löschen',exact:true});
+    assert.ok(await confirm.isEnabled());
+    await confirm.click();
+    await page.locator('#undoBookingAction').waitFor();
+    const removed=await read(page);
+    const deleted=JSON.parse(removed.raw);
+    assert.equal(removed.revision,oldOpening.revision+1);
+    assert.ok(deleted.bookings.some(b=>b.id==='sale'));
+    assert.equal(deleted.positions.find(p=>p.id==='etf').quantityExact,'-4');
+    await page.locator('#undoBookingAction').press('Enter');
+    await page.locator('#bookingUndo').waitFor({state:'hidden'});
     const before=await read(page);
-    assert.equal(await row().locator('[data-booking-row-action=remove-direct]').count(),0);
+    assert.equal(before.raw,oldOpening.raw);
     await row().locator('[data-booking-row-action=edit-direct]').click();
     await page.locator('[name=quantity]').fill('2');await page.locator('#saveDialog').click();
     await page.locator('#dialogError:not(.hidden)').waitFor();

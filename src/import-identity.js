@@ -237,6 +237,17 @@ export function removedImportSources(model){
   .flatMap(j=>j.managementAudit.originals.filter(o=>provenBookingRemovalImport(o.booking,o.journal)).map(o=>o.booking.importSource));
 }
 
+const groupedDeletionSources=new Set(['kraken-uh03-v1','bitpanda-uh03-v1','ledger-live-csv-v1','bittr-csv-v1']);
+export function deletedImportFingerprint(source){
+ return sourceDigest(JSON.stringify([source.sourceId,groupedDeletionSources.has(source.sourceId)?
+  source.fileId:source.externalId||source.fileId]));
+}
+export function importWasDeleted(model,source,bookingFingerprint=null){
+ const deleted=model.csvSourceState?.deleted;
+ return deleted?.includes(deletedImportFingerprint(source))||
+  Boolean(bookingFingerprint&&deleted?.includes(sourceDigest(JSON.stringify(['booking-fingerprint',bookingFingerprint]))));
+}
+
 export const csvIdentityKey=value=>sourceDigest(JSON.stringify(value));
 const digestPattern=/^[a-f0-9]{64}$/;
 const isinPattern=/^[A-Z]{2}[A-Z0-9]{10}$/;
@@ -331,7 +342,7 @@ export function planCSVSourceIdentities(observations,previous=[]){
 export function validateCSVSourceState(state,model){
  const fail=()=>{throw Error('CSV-Quellenbindungen im Backup sind ungültig.');};
  const hasKeys=(item,keys)=>item&&typeof item==='object'&&!Array.isArray(item)&&Object.keys(item).every(key=>keys.includes(key));
- if(!hasKeys(state,['version','bindings','links'])||state.version!==1||!Array.isArray(state.bindings)||state.bindings.length>10000||!Array.isArray(state.links)||state.links.length>100000)fail();
+ if(!hasKeys(state,['version','bindings','links','deleted'])||state.version!==1||!Array.isArray(state.bindings)||state.bindings.length>10000||!Array.isArray(state.links)||state.links.length>100000)fail();
  const accounts=new Map(model.accounts.map(account=>[account.id,account]));
  const positions=new Map(model.positions.map(position=>[position.id,position]));
  const bookings=new Set(model.bookings.map(row=>row.id));
@@ -342,6 +353,8 @@ export function validateCSVSourceState(state,model){
  }
  const bindings=new Set(),links=new Set();
  const hash=x=>typeof x==='string'&&digestPattern.test(x);
+ if(state.deleted!==undefined&&(!Array.isArray(state.deleted)||state.deleted.length>100000||
+  state.deleted.some(value=>!hash(value))||new Set(state.deleted).size!==state.deleted.length))fail();
  for(const entry of state.bindings){
   if(!hasKeys(entry,['key','accountId','positionId'])||!hash(entry.key)||bindings.has(entry.key)||!accounts.has(entry.accountId)||
      entry.positionId!=null&&positions.get(entry.positionId)?.accountId!==entry.accountId)fail();
@@ -369,3 +382,20 @@ function validSourceDay(value){
  return Number.isFinite(+day)&&day.toISOString().slice(0,10)===value;
 }
 
+
+const nativeAssets={
+ BTC:['bitcoin','bitcoin'], ETH:['ethereum','ethereum'], STETH:['ethereum','staked-ether'],
+ AVAX:['avalanche','avalanche-2'], SAVAX:['avalanche','benqi-liquid-staked-avax'],
+ SOL:['solana','solana'], LINK:['ethereum','chainlink'],
+};
+
+export function nativeImportAsset(symbol){
+ return nativeAssets[String(symbol).toUpperCase()]??[null,null];
+}
+
+export function importTransactionHash(value){
+ const hash=String(value??'').trim();
+ if(/^(?:0x)?[0-9a-f]{64}$/i.test(hash))return hash.replace(/^0x/i,'').toLowerCase();
+ if(/^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(hash))return hash;
+ return null;
+}

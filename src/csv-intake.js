@@ -4,6 +4,7 @@ import {inferMapping} from './csv-import.js';
 import {detectFlatexCSV} from './flatex-import.js';
 import {flatexCSVHeaders,readFlatexNativeBytes} from './flatex-native.js';
 import {BITPANDA_HEADERS,BITPANDA_SIGNATURE,parseBitpandaCSV} from './bitpanda-preview.js';
+import {KRAKEN_TRADES_HEADERS,parseKrakenTradesCSV,KRAKEN_FX_HEADERS,parseKrakenFXCSV} from './kraken-trades.js';
 import {KRAKEN_LEDGER_HEADERS,parseKrakenLedgerCSV} from './kraken-ledger.js';
 import {LEDGER_LIVE_HEADERS,parseLedgerLiveCSV} from './ledger-live.js';
 import {BITTR_HEADERS,parseBittrEvidence} from './purchase-evidence.js';
@@ -13,9 +14,11 @@ export const CSV_MAX_FILES=20;
 export const CSV_MAX_ROWS=5000;
 export const FOLIOLAB_BOOKING_HEADERS=['format','version','recordKind','id','parentId','payloadJSON'];
 const AUDIT_HEADERS=['Datei','Zeile','Bereich','Datum','Status','Referenz','Konto/Depot','ISIN','Typ','Menge','Kurs','Betrag laut Export','Hinweis'];
-export const CSV_PROFILE_NAMES={flatex:'Flatex AT','flatex-beta':'Flatex Österreich – Beta',bitpanda:'Bitpanda',kraken:'Kraken',ledger:'Ledger Live',bittr:'Bittr',generic:'Allgemeine CSV',foliolab:'FolioLab Buchungs-CSV','flatex-report':'Flatex-Prüfbericht',unknown:'Unbekanntes Format'};
+export const CSV_PROFILE_NAMES={flatex:'Flatex AT','flatex-beta':'Flatex Österreich – Beta',bitpanda:'Bitpanda',kraken:'Kraken','kraken-trades':'Kraken Trades','kraken-fx':'Kraken FX-Beleg',ledger:'Ledger Live',bittr:'Bittr',generic:'Allgemeine CSV',foliolab:'FolioLab Buchungs-CSV','flatex-report':'Flatex-Prüfbericht',unknown:'Unbekanntes Format'};
 const definitions=[
  {kind:'bitpanda',fields:BITPANDA_HEADERS,anchors:BITPANDA_SIGNATURE,min:3,date:'Timestamp',amount:'Amount Asset',short:true},
+ {kind:'kraken-fx',fields:KRAKEN_FX_HEADERS,anchors:KRAKEN_FX_HEADERS,min:2,amount:'fx_eur_per_usd'},
+ {kind:'kraken-trades',fields:KRAKEN_TRADES_HEADERS,anchors:['ordertxid','pair','ledgers'],min:2,date:'time',amount:'cost'},
  {kind:'kraken',fields:KRAKEN_LEDGER_HEADERS,anchors:['txid','refid','aclass','subclass','wallet','feecurrency'],min:3,date:'time',amount:'amount'},
  {kind:'ledger',fields:LEDGER_LIVE_HEADERS,anchors:['Operation Date','Operation Type','Operation Hash','Account xpub','Countervalue at CSV Export'],min:2,date:'Operation Date',amount:'Operation Amount'},
  {kind:'bittr',fields:BITTR_HEADERS,anchors:['Bitcoin Transaction ID','Bitcoin Purchased','Bittr Fee','Mining Fee'],min:2,date:'Timestamp',amount:'Fiat Amount'},
@@ -114,7 +117,7 @@ function rowFindings(kind,document){
   kind==='bitpanda'?[['Amount Fiat','Fiat'],['Asset market price','Asset market price currency'],['Fee','Fee asset'],['Spread','Spread Currency']]:[];
  for(const row of currencies.length?document.rows:[])for(const [amount,currency] of currencies){
   const code=row.values[currency];
-  if(row.numbers[amount]!==null&&!/^[a-z0-9][a-z0-9._-]{1,19}$/i.test(code??''))
+  if(row.numbers[amount]!==null&&!(amount.toLowerCase()==='fee'&&row.numbers[amount]==='0')&&!/^[a-z0-9][a-z0-9._-]{1,19}$/i.test(code??''))
    findings.push({line:row.line,message:currency+': Betragswährung nicht bestimmbar.'});
  }
  if(kind==='ledger')for(const operation of document.operations){
@@ -150,6 +153,8 @@ export function inspectCSVBytes(input,{name='CSV',category=null}={}){
   let document;const findings=[];
   switch(kind){
    case 'bitpanda':document=parseBitpandaCSV(text,bound);break;
+   case 'kraken-fx':document=parseKrakenFXCSV(bound);break;
+   case 'kraken-trades':document=parseKrakenTradesCSV(bound);break;
    case 'kraken':document=parseKrakenLedgerCSV(text,bound);break;
    case 'ledger':document=parseLedgerLiveCSV(text,bound);break;
    case 'bittr':document=parseBittrEvidence(text,bound);break;

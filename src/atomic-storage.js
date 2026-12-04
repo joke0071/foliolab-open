@@ -1,3 +1,5 @@
+import {preparePortfolioRemoval} from './portfolio-removal.js';
+import {sourceDigest} from './import-identity.js';
 import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
 import {withoutRetiredSettings,retiredSettingsPresent} from './retired-providers.js';
@@ -19,6 +21,8 @@ function validBookingOperation(operation) {
     typeof operation.id === 'string' && /^[a-z0-9-]{1,80}$/i.test(operation.id) &&
     (operation.count === undefined || Number.isSafeInteger(operation.count) && operation.count >= 0) &&
     (operation.immediate === undefined || typeof operation.immediate === 'boolean') &&
+    (operation.target === undefined || operation.kind==='delete' && ['account','position','booking'].includes(operation.target)) &&
+    (operation.removalKey === undefined || Boolean(operation.target) && /^[a-f0-9]{64}$/.test(operation.removalKey)) &&
     (operation.bookingId === undefined ||
       (typeof operation.bookingId === 'string' && operation.bookingId.length <= 300));
 }
@@ -48,6 +52,41 @@ function recentBookingEntries(entries, now) {
 
 export function activeBookingUndo(record, now = Date.now()) {
   return recentBookingEntries(bookingUndoEntries(record), now).at(-1) ?? null;
+}
+
+function prepareImportedUndo(value) {
+  if (value === undefined) return null;
+  const operation = value?.operation;
+  if (value?.version !== 1 || operation?.kind !== 'import' || !validBookingOperation(operation) ||
+      !Number.isSafeInteger(operation.createdAt) || operation.createdAt <= 0 ||
+      operation.target !== undefined || operation.removalKey !== undefined) {
+    throw Error('Ungültige Import-Rücknahme im Backup.');
+  }
+  const {id, kind, createdAt, count, immediate, bookingId} = operation;
+  const before = safeImport(value.before, {migrate:true});
+  return {
+    operation:{id, kind, createdAt,
+      ...(count===undefined?{}:{count}),
+      ...(immediate===undefined?{}:{immediate}),
+      ...(bookingId===undefined?{}:{bookingId}),
+    },
+    snapshot:{id, raw:backup(before,{includeHistory:true}), csvImport:null},
+  };
+}
+
+export function validateBackupImportUndo(value) {
+  prepareImportedUndo(value);
+}
+
+function attachImportedUndo(store, record, undo) {
+  if (!undo) return;
+  const now = Date.now();
+  const {operation, snapshot} = undo;
+  if (now - operation.createdAt >= BOOKING_UNDO_AGE) return;
+  store.put(snapshot, bookingUndoKey(operation.id));
+  record.bookingUndo = {revision:record.revision, entries:[{
+    ...operation, createdAt:Math.min(operation.createdAt,now),
+  }]};
 }
 
 export function openPortfolioDB(factory = globalThis.indexedDB) {
@@ -117,18 +156,43 @@ function assertRecord(record) {
   }
 }
 
-export function readPortfolioRecord(db) {
+function readRecord(db, withBackup = false) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly');
+    const store = tx.objectStore(STORE);
     let record = null;
-    const request = tx.objectStore(STORE).get(KEY);
-    request.onsuccess = () => { record = request.result ?? null; };
+    let operation, snapshot;
+    const request = store.get(KEY);
+    request.onsuccess = () => {
+      record = request.result ?? null;
+      if (!withBackup || !record?.raw) return;
+      operation = activeBookingUndo(record);
+      if (operation?.kind !== 'import') return;
+      const before = store.get(bookingUndoKey(operation.id));
+      before.onsuccess = () => { snapshot = before.result; };
+    };
     tx.oncomplete = () => {
-      try { assertRecord(record); resolve(record); } catch (error) { reject(error); }
+      try {
+        assertRecord(record);
+        if (!withBackup) return resolve(record);
+        if (!record) throw Error('Der aktive IndexedDB-Datensatz fehlt.');
+        if (operation?.kind !== 'import') return resolve({record});
+        if (snapshot?.id !== operation.id || typeof snapshot.raw !== 'string')
+          throw Error('Der gespeicherte Vorzustand ist unvollständig.');
+        resolve({record, importUndo:{operation, raw:snapshot.raw}});
+      } catch (error) { reject(error); }
     };
     tx.onabort = () => reject(tx.error || new Error('Lesetransaktion abgebrochen.'));
     tx.onerror = () => {};
   });
+}
+
+export function readPortfolioRecord(db) {
+  return readRecord(db);
+}
+
+export function readPortfolioBackupRecord(db) {
+  return readRecord(db, true);
 }
 
 // Store only the pending action ID and counts. Selection files never enter storage.
@@ -160,7 +224,7 @@ export function stageCSVImport(db,expectedRevision,attempt){
  * raw=null removes the portfolio without resetting the conflict history.
  */
 export function commitPortfolioRecord(db, {
-  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation,
+  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation, removal, importUndo,
 }) {
   if (expectedRevision !== null &&
       (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
@@ -169,13 +233,19 @@ export function commitPortfolioRecord(db, {
   if (bookingOperation && !validBookingOperation(bookingOperation)) {
     return Promise.reject(new TypeError('Ungültige Buchungsaktion.'));
   }
-  let portable,portablePrefs;
-  try { portable = raw === null ? null : portablePortfolio(raw);portablePrefs=portableSettings(settings); }
+  let portable,portablePrefs,restoredUndo;
+  try {
+    portable = removal ? undefined : raw === null ? null : portablePortfolio(raw);
+    portablePrefs = portableSettings(settings);
+    restoredUndo = prepareImportedUndo(importUndo);
+    if (restoredUndo && (bookingOperation || removal || portable === null || csvImport !== null))
+      throw Error('Import-Rücknahme benötigt eine Backup-Wiederherstellung.');
+  }
   catch (error) { return Promise.reject(error); }
   return new Promise((resolve, reject) => {
     let failure = null;
     let nextRecord = null;
-    const tx = db.transaction(STORE, 'readwrite', bookingOperation ? {durability:'strict'} : undefined);
+    const tx = db.transaction(STORE, 'readwrite', bookingOperation || restoredUndo ? {durability:'strict'} : undefined);
     const store = tx.objectStore(STORE);
     const request = store.get(KEY);
     request.onsuccess = () => {
@@ -184,13 +254,20 @@ export function commitPortfolioRecord(db, {
         assertRecord(current);
         const revision = current?.revision ?? null;
         const undoEntries = bookingUndoEntries(current);
-        if (bookingOperation && revision === expectedRevision + 1 &&
-            undoEntries.at(-1)?.id === bookingOperation.id && current.raw === portable) {
+        const lastOperation=undoEntries.at(-1);
+        if (bookingOperation && revision === expectedRevision + 1 && lastOperation?.id === bookingOperation.id &&
+            (removal ? lastOperation.removalKey===bookingOperation.removalKey : current.raw === portable)) {
           nextRecord = current;
           return;
         }
         if (revision !== expectedRevision) {
           throw new Error('Portfolio wurde in einem anderen Tab geändert. Bitte Daten neu laden.');
+        }
+        if (removal) {
+          if (!current?.raw) throw Error('Gespeichertes Portfolio fehlt.');
+          const draft = preparePortfolioRemoval(safeImport(JSON.parse(current.raw)), removal);
+          portable = portablePortfolio(backup(draft,{includeHistory:true}));
+          portablePrefs = current.settings;
         }
         if (revision === Number.MAX_SAFE_INTEGER) {
           throw new Error('Speicherrevision kann nicht weiter erhöht werden.');
@@ -230,19 +307,31 @@ export function commitPortfolioRecord(db, {
             ? current.priorCSVImport : current.csvImport;
           store.put({id:operation.id, raw:current.raw, csvImport:previousImport ?? null}, bookingUndoKey(operation.id));
           nextRecord.bookingUndo = {revision:nextRecord.revision, entries:[...retained, operation]};
-        } else if (current?.bookingUndo) {
-          clearBookingSnapshots(store);
+        } else {
+          if (current?.bookingUndo || restoredUndo) clearBookingSnapshots(store);
+          attachImportedUndo(store, nextRecord, restoredUndo);
         }
         store.put(nextRecord, KEY);
       } catch (error) {
         failure = error;
-        tx.abort();
+        try { tx.abort(); }
+        catch (abortError) { if (abortError.name !== 'InvalidStateError') throw abortError; }
       }
     };
-    tx.oncomplete = () => resolve(nextRecord);
+    tx.oncomplete = () => failure ? reject(failure) : resolve(nextRecord);
     tx.onabort = () => reject(failure || tx.error || new Error('Speichertransaktion abgebrochen.'));
     tx.onerror = () => {};
   });
+}
+
+export function removePortfolioItems(db,{expectedRevision,removal,operationId=crypto.randomUUID()}) {
+  const removalKey=sourceDigest(JSON.stringify([removal?.kind,[...(removal?.ids??[])].sort()]));
+  const operation={id:operationId,kind:'delete',target:removal?.kind,count:removal?.ids?.length,removalKey};
+  return commitPortfolioRecord(db,{expectedRevision,removal,bookingOperation:operation,csvImport:null,confirmedActive:true});
+}
+
+export function removeImportedAccount(db,{expectedRevision,accountId,operationId}) {
+  return removePortfolioItems(db,{expectedRevision,removal:{kind:'account',ids:[accountId]},operationId});
 }
 
 /** Restore the last available before-image, using the same revisioned record transaction. */
@@ -344,12 +433,12 @@ export function readUnverifiedRecord(db,{historyOriginal=false}={}){
  * downloading original bytes. Compare original record in one readwrite tx, so
  * a concurrently repaired or changed record cannot be overwritten.
  */
-export function restoreDamagedRecord(db,{expected,raw,settings}){
- let portable,prefs;
- try{portable=portablePortfolio(raw);prefs=portableSettings(settings);}
+export function restoreDamagedRecord(db,{expected,raw,settings,importUndo}){
+ let portable,prefs,restoredUndo;
+ try{portable=portablePortfolio(raw);prefs=portableSettings(settings);restoredUndo=prepareImportedUndo(importUndo);}
  catch(error){return Promise.reject(error);}
  return new Promise((resolve,reject)=>{
-  const tx=db.transaction(STORE,'readwrite');
+  const tx=db.transaction(STORE,'readwrite',restoredUndo?{durability:'strict'}:undefined);
   const storage=tx.objectStore(STORE);
   let failure=null,record=null;
   const read=storage.get(KEY);
@@ -362,7 +451,8 @@ export function restoreDamagedRecord(db,{expected,raw,settings}){
     if(!Number.isSafeInteger(revision)||revision<0||revision>=Number.MAX_SAFE_INTEGER)
      throw Error('Beschädigte Versionskennung; automatische Wiederherstellung verweigert.');
     record={schemaVersion:1,revision:revision+1,raw:portable,settings:prefs,deleted:false,updatedAt:new Date().toISOString()};
-    if(current?.bookingUndo)clearBookingSnapshots(storage);
+    if(current?.bookingUndo||restoredUndo)clearBookingSnapshots(storage);
+    attachImportedUndo(storage,record,restoredUndo);
     storage.put(record,KEY);
    }catch(error){failure=error;tx.abort();}
   };

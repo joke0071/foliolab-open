@@ -1,9 +1,12 @@
+import {krakenOrderDocument} from './kraken-trades.js';
 import {escapeHTML as esc} from './model.js';
 import {canReviewSharedImport,createCSVAnalysis,sharedImportSources,previewSharedImport,confirmSharedImport,draftSharedImportIdentity} from './shared-import.js';
 import {createKrakenImportUI} from './kraken-import-ui.js';
 import {createBitpandaImportUI} from './bitpanda-import-ui.js';
 import {createSharedFlatexUI} from './shared-flatex-ui.js';
 import {CSV_PROFILE_NAMES} from './csv-intake.js';
+import {exact,units} from './decimal.js';
+import {FX_UNKNOWN} from './fx-state.js';
 import {loadSecurityDirectories} from './security-catalog.js';
 
 export function csvIntakeMarkup(documents){
@@ -18,14 +21,100 @@ export function bookingFileSelectionMarkup(reports){
  return '<ul class="booking-import-packages" aria-label="CSV-Dateipakete">'+reports.map(report=>{
   const title=report.provider+(report.accounts?.length?' · '+report.accounts.join(', '):'');
   const dates=report.from?(report.to===report.from?report.from:report.from+' bis '+report.to):'Zeitraum offen';
-  const content=report.blocked?'Ausgelassen · '+report.blocked:
+  const content=report.linked!==undefined?report.linked+' neu verknüpfte Transfers':report.blocked?'Ausgelassen · '+report.blocked:
    dates+' · '+report.bookings+' neue Buchung'+(report.bookings===1?'':'en')+' · '+report.positions+' neue Position'+(report.positions===1?'':'en')+
    ' · '+report.duplicates+' Duplikat'+(report.duplicates===1?'':'e')+
    (report.evidenceUpdates?' · '+report.evidenceUpdates+' Beleg'+(report.evidenceUpdates===1?'':'e')+' ergänzen':'');
   return '<li><strong>'+esc(title)+'</strong><span>'+esc(report.files.join(', '))+'</span><span>'+esc(content)+'</span>'+
-   (report.excluded?.length?'<details><summary>'+report.excluded.length+' Gruppen ausgelassen</summary><ul>'+[...new Set(report.excluded)].map(message=>'<li>'+esc(message)+'</li>').join('')+'</ul></details>':'')+'</li>';
+   (report.excluded?.length?'<details><summary>'+report.excluded.length+' offene Gruppen</summary><ul>'+[...new Set(report.excluded)].map(message=>'<li>'+esc(message)+'</li>').join('')+'</ul></details>':'')+'</li>';
  }).join('')+'</ul>';
 }
+const changeKey=finding=>JSON.stringify([finding.files,finding.line,finding.id,finding.reason]);
+const changedEvidence=reason=>/Altbeleg|Beleg wurde geändert|ist geändert|Gruppe ist unvollständig, geändert|geänderte Originalfelder|widersprüchliche Belege/i.test(reason);
+
+export function nativeImportPreview(model,plan,documents,{retained,transfers}){
+ const {draft}=plan;
+ const before=new Map(model.positions.map(p=>[p.id,p]));
+ const positions=new Map(draft.positions.map(p=>[p.id,p]));
+ const knownAccounts=new Set(model.accounts.map(a=>a.id));
+ const accounts=new Map(draft.accounts.map(a=>[a.id,a]));
+ const providers=new Map(draft.providers.map(p=>[p.id,p.name]));
+ const accountLabel=a=>[providers.get(a?.providerId)??model.providers.find(p=>p.id===a?.providerId)?.name,a?.name].filter(Boolean).join(' · ');
+ const idLabel=(id,lookup,owners)=>{
+  const b=lookup.get(id),p=positions.get(b?.positionId);
+  return b?[accountLabel(owners.get(b.accountId)),b.date,b.quantityExact,p?.symbol??b.positionName,id].filter(Boolean).join(' · '):id;
+ };
+ const owners=new Map([...(plan.transferAccounts??[]),...draft.accounts].map(a=>[a.id,a]));
+ const lookup=new Map([...draft.bookings,...(plan.transferBookings??[])].map(b=>[b.id,b]));
+ const dismissed=finding=>retained.has(changeKey(finding))&&changedEvidence(finding.reason);
+ const open=plan.decisions.length+plan.transferProposals.length+plan.findings.filter(f=>!dismissed(f)).length;
+ const impacts=new Map();
+ for(const p of draft.positions){
+  const previous=before.get(p.id)?.quantityExact??'0';
+  if(previous===p.quantityExact)continue;
+  const asset=p.kind==='cash'?p.currency:p.kind==='crypto'?p.symbol:(p.isin||p.symbol||p.name)+' (Stück)';
+  const book=impacts.get(p.accountId)??new Map();
+  book.set(asset,(book.get(asset)??0n)+units(p.quantityExact)-units(previous));
+  impacts.set(p.accountId,book);
+ }
+ const journalBookings=new Map(draft.bookings.map(b=>[b.journalEntryId,b]));
+ const priorEntries=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
+ const amended=draft.journalEntries.filter(entry=>{
+  const prior=priorEntries.get(entry.id);
+  return prior&&(entry.transferGroupId&&entry.transferGroupId!==prior.transferGroupId||
+   entry.evidenceIds?.some(id=>!prior.evidenceIds?.includes(id)));
+ });
+ const nativeEvidence=plan.reports.filter(report=>report.evidenceUpdates&&report.provider!=='Flatex AT')
+  .reduce((sum,report)=>sum+report.evidenceUpdates,0);
+ const evidence=Math.max(amended.length+nativeEvidence,plan.evidenceUpdates);
+ const unknown=draft.journalEntries.filter(entry=>!priorEntries.has(entry.id)&&
+  entry.postings.some(post=>post.amountBookEURExact===FX_UNKNOWN));
+ const newAccounts=[...accounts.values()].filter(a=>!knownAccounts.has(a.id));
+ const summary=[
+  plan.count+' neue Buchung'+(plan.count===1?'':'en'),
+  evidence+(evidence===1?' ergänzter Gegenbeleg':' ergänzte Gegenbelege'),
+  plan.linkedTransfers+(plan.linkedTransfers===1?' verknüpfter Transfer':' verknüpfte Transfers'),
+  open+' offen',
+ ];
+ const filesByBooking=id=>{
+  const source=lookup.get(id)?.importSource?.sourceId;
+  const sources={'ledger-live-csv-v1':'ledger','bittr-csv-v1':'bittr','kraken-uh03-v1':'kraken','bitpanda-uh03-v1':'bitpanda'};
+  return documents.filter(file=>file.kind===sources[source]).map(file=>file.name);
+ };
+ const rows=[
+  ...plan.decisions.map(decision=>{
+   const label=CSV_PROFILE_NAMES[decision.provider]+' · '+({depot:'Depot',fiat:'Verrechnungskonto',spot:'Spotkonto',earn:'Earn-Konto',watch:'Wallet'})[decision.role]+
+    (decision.role==='fiat'&&decision.currency?' '+decision.currency:'');
+   return '<details data-import-case><summary>'+esc(label+' zuordnen')+'</summary><p>'+esc(decision.files.join(', '))+'</p>'+
+    (decision.accounts.length?'<label class="field"><span>'+esc(label)+'</span><select data-import-account="'+esc(decision.key)+'"><option value="">Offenlassen</option>'+
+     decision.accounts.map(a=>'<option value="'+esc(a.id)+'">'+esc(accountLabel(a))+'</option>').join('')+'</select></label>':'<p>Kontokennung nicht eindeutig.</p>')+'</details>';
+  }),
+  ...plan.transferProposals.map(proposal=>{
+   const outgoing=proposal.outgoingIds[0],fileNames=[...new Set([...proposal.outgoingIds,...proposal.incomingIds].flatMap(filesByBooking))];
+   return '<details data-import-case><summary>'+esc(proposal.reason)+'</summary><p>'+esc(fileNames.join(', '))+'</p><p>'+esc(proposal.outgoingIds.map(id=>idLabel(id,lookup,owners)).join(' / '))+'</p>'+
+    (proposal.candidateIds.length?'<label class="field"><span>Transfer-Gegenbuchung wählen</span><select data-import-transfer="'+esc(outgoing)+'"><option value="">Offenlassen</option>'+
+     proposal.candidateIds.map(id=>'<option value="'+esc(id)+'"'+(transfers[outgoing]===id?' selected':'')+'>'+esc(idLabel(id,lookup,owners))+'</option>').join('')+'</select></label>':
+     '<ul>'+proposal.incomingIds.map(id=>'<li>'+esc(idLabel(id,lookup,owners))+'</li>').join('')+'</ul>')+'</details>';
+  }),
+  ...plan.findings.map(finding=>'<details data-import-case><summary>'+esc(dismissed(finding)?'Gespeicherter Beleg bleibt erhalten':finding.reason)+'</summary><p>'+
+   esc([...finding.files,finding.line?'Zeile '+finding.line:null,finding.id].filter(Boolean).join(' · '))+'</p>'+
+   (changedEvidence(finding.reason)?'<button type="button" class="btn outline" data-import-retain="'+esc(changeKey(finding))+'" aria-pressed="'+dismissed(finding)+'">Gespeicherten Beleg behalten</button>':'')+'</details>'),
+ ];
+ const impactRows=[...impacts].map(([id,assets])=>[id,[...assets].filter(([,delta])=>delta!==0n)]).filter(([,assets])=>assets.length);
+ const markup='<section class="native-import-preview" aria-labelledby="csvReviewHeading">'+
+  '<h3 id="csvReviewHeading" tabindex="-1">Importvorschau</h3><ul class="native-import-summary">'+summary.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul>'+
+  (newAccounts.length?'<h4>Neue Konten</h4><ul>'+newAccounts.map(a=>'<li>'+esc(accountLabel(a))+'</li>').join('')+'</ul>':'')+
+  '<h4>Saldoänderungen je Konto</h4>'+(impactRows.length?'<ul>'+impactRows.map(([id,assets])=>'<li><strong>'+esc(accountLabel(accounts.get(id)))+'</strong><span>'+
+   esc(assets.map(([asset,delta])=>(delta>0n?'+':'')+exact(delta)+' '+asset).join(' · '))+'</span></li>').join('')+'</ul>':'<p>Keine Saldoänderung.</p>')+
+  (unknown.length?'<details><summary>'+unknown.length+' Buchung'+(unknown.length===1?'':'en')+' mit offener EUR-Bewertung (UNKNOWN)</summary><ul>'+unknown.map(entry=>{
+   const booking=journalBookings.get(entry.id);
+   return '<li>'+esc(booking?idLabel(booking.id,lookup,owners):entry.date)+'</li>';
+  }).join('')+'</ul></details>':'')+
+  (rows.length?'<h4>Offene Vorgänge</h4>'+rows.join(''):'')+
+  '<details><summary>Dateien und Formatdetails</summary>'+csvIntakeMarkup(documents)+'</details></section>';
+ return {markup,open,summary:summary.join(' · ')};
+}
+
 export function onCSVFileDrop(target,read){
  target.addEventListener('dragover',event=>{if(Array.from(event.dataTransfer.types).includes('Files')){event.preventDefault();event.dataTransfer.dropEffect='copy';}});
  target.addEventListener('drop',event=>{
@@ -84,8 +173,8 @@ export function showCSVIdentityReview(host,documents,getModel,getRevision=()=>nu
 }
 /** Entire session is disposable; the caller alone owns the one canonical save. */
 export function createSharedImportUI({host,getModel,getRevision,assertCurrent,downloadBackup,onReady,isActive=()=>host.isConnected}){
- let sources=null,kraken=null,bitpanda=null,flatex=null,plan=null,backupKey=null,generation=0,checking=false,detailLimit=50;
- host.innerHTML='<p class="dialog-intro">Originalexporte von Flatex AT, Bittr, Bitpanda, Kraken und Ledger Live gemeinsam prüfen. Noch nichts wird gespeichert. Konten, Anfangsbestände und Gegenbelege ausdrücklich zuordnen; danach den gesamten Entwurf einmal übernehmen.</p><label class="field"><span>CSV-Dateien auswählen oder hier ablegen (höchstens 20, je 2 MB)</span><input type="file" multiple accept=".csv,text/csv,text/plain" data-shared="files"></label><p data-shared="files-status" role="status" aria-live="polite"></p><button type="button" class="btn outline" data-shared="cancel-analysis" hidden>Analyse abbrechen</button><div data-shared="sources"></div><section data-shared="bitcoin" hidden></section><section data-shared="kraken" hidden></section><section data-shared="bitpanda" hidden></section><section data-shared="flatex" hidden></section><div data-shared="final" hidden><button type="button" class="btn outline" data-shared="simulate">Gesamten Import prüfen</button><p data-shared="status" role="status" aria-live="polite">Quellen zuordnen und prüfen.</p><div data-shared="preview"></div><button type="button" class="btn outline" data-shared="backup" disabled>Backup vor dem gesamten Import herunterladen</button><label class="selection-check"><input type="checkbox" data-shared="approve" disabled> Backup sicher abgelegt. Den gesamten gezeigten Import einschließlich Mengen, Geldbewegungen, Gebühren und ausdrücklich offener Restbereiche einmal übernehmen.</label></div>';
+ let sources=null,kraken=null,bitpanda=null,flatex=null,plan=null,backupKey=null,generation=0,checking=false,detailLimit=50,loadedFiles=[];
+ host.innerHTML='<p class="dialog-intro">Originalexporte von Flatex AT, Bittr, Bitpanda, Kraken und Ledger Live gemeinsam prüfen. Noch nichts wird gespeichert. Konten, Anfangsbestände und Gegenbelege ausdrücklich zuordnen; danach den gesamten Entwurf einmal übernehmen.</p><label class="field"><span>CSV-Dateien auswählen oder hier ablegen (höchstens 20, je 2 MB)</span><input type="file" multiple accept=".csv,text/csv,text/plain" data-shared="files"></label><label class="field" data-shared="add-row" hidden><span>Kraken-Gegenbeleg ergänzen</span><input type="file" multiple accept=".csv,text/csv,text/plain" data-shared="add-files"></label><p data-shared="files-status" role="status" aria-live="polite"></p><button type="button" class="btn outline" data-shared="cancel-analysis" hidden>Analyse abbrechen</button><div data-shared="sources"></div><section data-shared="bitcoin" hidden></section><section data-shared="kraken" hidden></section><section data-shared="bitpanda" hidden></section><section data-shared="flatex" hidden></section><div data-shared="final" hidden><button type="button" class="btn outline" data-shared="simulate">Gesamten Import prüfen</button><p data-shared="status" role="status" aria-live="polite">Quellen zuordnen und prüfen.</p><div data-shared="preview"></div><button type="button" class="btn outline" data-shared="backup" disabled>Backup vor dem gesamten Import herunterladen</button><label class="selection-check"><input type="checkbox" data-shared="approve" disabled> Backup sicher abgelegt. Den gesamten gezeigten Import einschließlich Mengen, Geldbewegungen, Gebühren und ausdrücklich offener Restbereiche einmal übernehmen.</label></div>';
  const el=k=>host.querySelector('[data-shared="'+k+'"]');
  const analysis=createCSVAnalysis((done,total)=>{
   el('cancel-analysis').hidden=false;
@@ -95,7 +184,7 @@ export function createSharedImportUI({host,getModel,getRevision,assertCurrent,do
   generation++;analysis.cancel();el('cancel-analysis').hidden=true;
  }
  el('cancel-analysis').onclick=()=>{
-  cancel();el('files').value='';el('files').focus();el('files-status').textContent='CSV-Analyse abgebrochen.';
+  cancel();loadedFiles=[];el('add-row').hidden=true;el('files').value='';el('files').focus();el('files-status').textContent='CSV-Analyse abgebrochen.';
  };
 
  function invalidate(){plan=null;backupKey=null;el('approve').checked=false;el('approve').disabled=true;el('backup').disabled=true;el('preview').innerHTML='';el('status').textContent='Auswahl geändert. Gesamten Import erneut prüfen.';onReady(false);}
@@ -110,6 +199,7 @@ export function createSharedImportUI({host,getModel,getRevision,assertCurrent,do
  }
  async function load(files){
   cancel();
+  loadedFiles=[];el('add-row').hidden=true;
   const token=generation;invalidate();sources=null;kraken=null;bitpanda=null;flatex=null;el('sources').innerHTML='';el('final').hidden=true;
   for(const k of ['bitcoin','kraken','bitpanda','flatex']){el(k).innerHTML='';el(k).hidden=true;}
   try{
@@ -120,6 +210,8 @@ export function createSharedImportUI({host,getModel,getRevision,assertCurrent,do
    showCSVIdentityReview(el('sources'),documents,getModel,getRevision);
    const total=documents.reduce((n,file)=>n+(file.rows??0),0),recognized=documents.filter(file=>!file.failed).length;
    el('files-status').textContent=recognized+' von '+documents.length+' Dateien erkannt · '+total+' Quellzeilen. Noch nichts gespeichert.';
+   const krakenEvidence=documents.some(krakenOrderDocument);
+   if(krakenEvidence){loadedFiles=files;el('add-row').hidden=false;}
    if(!canReviewSharedImport(documents))return;
    sources=sharedImportSources(documents);
    if(sources.files.some(f=>['bittr','ledger'].includes(f.kind))){
@@ -138,6 +230,7 @@ export function createSharedImportUI({host,getModel,getRevision,assertCurrent,do
   el('preview').innerHTML='<h3>Gesamter geprüfter Entwurf</h3>'+plan.reports.map(r=>'<details open><summary>'+esc(r.provider)+' · '+r.ready+' neu · '+r.duplicates+' bereits vorhanden · '+r.excluded+' ausdrücklich offen</summary><p class="small-help">'+esc(r.note)+'</p><ul>'+r.details.slice(0,detailLimit).map(d=>'<li>'+esc(({new:'Neuer Kauf',ready:'Neue Buchung',existing:'Bereits vorhanden',duplicate:'Bereits vorhanden',removed:'Zurückgenommen',blocked:'Gesperrt'}[d.status]||d.status)+' · '+d.text)+'</li>').join('')+'</ul>'+(r.details.length>detailLimit?'<p>'+r.details.length+' Gruppen insgesamt; '+detailLimit+' angezeigt.</p>':'')+'</details>').join('')+'<h3>Gemeinsame Bestandswirkung</h3>'+(plan.impacts.length?plan.impacts.map(p=>'<p>'+esc(p.name+' · '+p.before+' → '+p.after+' '+p.symbol+' · Änderung '+p.delta)+'</p>').join(''):'<p>Beobachtete Bestände unverändert. Neue Quellen- und Journalbelege siehe oben.</p>')+'<p class="small-help">Keine erfundenen Einstandswerte und keine Ausgleichsbuchungen. Unbekannte Kosten, fehlende Wallets und Staking bleiben ungeklärt. Quelle, Beobachtung, Kauf, Transfer und Gebühr werden getrennt erhalten.</p>'+(plan.reports.some(r=>r.details.length>detailLimit)?'<button type="button" class="btn outline" data-shared="more">Weitere Gruppen anzeigen</button>':'');
   if(el('more'))el('more').onclick=()=>{detailLimit+=50;renderPreview();};
  }
+ el('add-files').onchange=()=>{const extra=[...el('add-files').files];el('add-files').value='';if(extra.length)void load([...loadedFiles,...extra]);};
  el('files').onchange=()=>load([...el('files').files]);
  onCSVFileDrop(host,files=>{el('files').value='';void load(files);});
  host.addEventListener('input',event=>{if(event.target.matches('[data-shared-start],[data-shared-end]')||event.target.closest('[data-shared="kraken"],[data-shared="bitpanda"],[data-shared="bitcoin"]'))invalidate();});
@@ -155,5 +248,5 @@ export function createSharedImportUI({host,getModel,getRevision,assertCurrent,do
  };
  el('approve').onchange=()=>onReady(Boolean(el('approve').checked&&plan?.changed&&backupKey===plan.draftKey&&plan.baseline===JSON.stringify(getModel())));
  onReady(false);
- return {invalidate,cancel,async candidate(){const shown=plan,token=generation,c=choices();if(!el('approve').checked||!shown||backupKey!==shown.draftKey)throw Error('Gesamten Import und Backup zuerst ausdrücklich bestätigen.');await assertCurrent();if(shown!==plan||token!==generation||!isActive())throw Error('Auswahl geändert. Erneut prüfen.');return confirmSharedImport(getModel(),sources,c,shown,{confirmed:el('approve').checked,backupConfirmed:backupKey===shown.draftKey});}};
+ return {invalidate,cancel,load,async candidate(){const shown=plan,token=generation,c=choices();if(!el('approve').checked||!shown||backupKey!==shown.draftKey)throw Error('Gesamten Import und Backup zuerst ausdrücklich bestätigen.');await assertCurrent();if(shown!==plan||token!==generation||!isActive())throw Error('Auswahl geändert. Erneut prüfen.');return confirmSharedImport(getModel(),sources,c,shown,{confirmed:el('approve').checked,backupConfirmed:backupKey===shown.draftKey});}};
 }

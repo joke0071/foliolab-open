@@ -232,7 +232,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await go('positions');
   await visible('#positionOverview>.toolbar #addWizard');
   await hidden('#positionStartTitle');
-  await visible('#allocationPlan > summary');
+  await page.locator('#allocationPlan > summary').click();
+  await visible('#allocationPlan[open] #editAllocationPlan');
 
   await go('bookings');
   await page.locator('#bookingList #addBooking').click();
