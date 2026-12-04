@@ -172,6 +172,8 @@ Die [Browserabnahme](../tests/browser-p0-multi-csv.mjs) spielt bei 320 und 390 C
 
 Für den Offline-Nachweis schließt der Browser die App-Seite bei abgeschaltetem Testursprung und öffnet sie bei beiden Breiten im gleichen Profil aus dem Service-Worker-Cache. Er prüft den identischen Wiederimport ohne Schreibvorgang, übernimmt einen neuen Folgeimport, lädt erneut offline und nimmt ihn per Tastatur zurück. Browser-Simulation und Accessibility-Tree-Prüfung sind automatisiert. Eine installierte PWA auf einem physischen Gerät (X08) und die tatsächliche Sprachausgabe eines Screenreaders sind als externe Nachweise offen.
 
+Die Integrationsprüfungen für Node, Syntax, Chromium, Firefox und WebKit sind mit dem [PR #521](https://github.com/joke0071/foliolab-open/pull/521/checks) verknüpft.
+
 ## 5. Externe Nachweise
 
 | ID | Aktive Reichweite |

@@ -188,16 +188,16 @@ async function run(name){
   return document.documentElement.scrollWidth<=innerWidth+1&&dialog.scrollWidth<=dialog.clientWidth+1&&body.scrollWidth<=body.clientWidth+1;
  });
  const focused=locator=>locator.evaluate(node=>node===document.activeElement);
- const tabTo=async locator=>{
+ const tabTo=async(locator,key='Tab')=>{
   for(let step=0;step<30;step++){
    if(await focused(locator))return;
-   await page.keyboard.press('Tab');
+   await page.keyboard.press(key);
   }
   assert.fail('Nicht per Tab erreicht: '+locator);
  };
  const mobileImport=async(files,before,amount,{resolve=false}={})=>{
   const opener=page.getByRole('button',{name:'CSV importieren',exact:true});
-  await tabTo(opener);
+  await tabTo(opener,await focused(page.locator('#undoBookingAction'))?'Shift+Tab':'Tab');
   const pending=page.waitForEvent('filechooser');
   assert.ok(await focused(opener));
   await page.keyboard.press('Enter');
@@ -244,6 +244,7 @@ async function run(name){
   await tabTo(page.getByRole('button',{name:labels.apply,exact:true}));
   await page.keyboard.press('Enter');
   await closed();
+  await page.waitForFunction(()=>document.activeElement?.id==='openCSVImport');
   const undoButton=page.locator('#bookingUndo').getByRole('button',{name:'Rückgängig'});
   await undoButton.waitFor();
   const after=await read();
@@ -268,6 +269,7 @@ async function run(name){
   assert.equal(undone.revision,before.revision+2);
   assert.deepEqual(undone.model,before.model);
   assert.equal(await page.locator('#undoBookingAction').isVisible(),Boolean(before.bookingUndo));
+  await page.waitForFunction(id=>document.activeElement?.id===id,before.bookingUndo?'undoBookingAction':'openCSVImport');
  };
  context.on('dialog',async dialog=>{
   if(dialog.type()==='confirm')await dialog.accept();else await dialog.dismiss();
