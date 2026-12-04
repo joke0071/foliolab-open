@@ -160,7 +160,9 @@ Die Integration, ihre Pflichtprüfungen und der Main-Release für SW462 sind üb
 
 ### Qualitätskarte · Backup & Restore (vormals 21)
 
-Das portable Backup enthält Journal, historische Quelleninformationen, `evidenceIds[]`, `transferGroupId`, Kontobindungen sowie den letzten rücknehmbaren Import mit seinem Vorzustand. Beim Restore in ein leeres Profil die lokale Revision und die Undo-Berechtigung konsistent binden. Abnahme durch Restore vor dem Nachreichen in Fall B und nach einem Import vor „Rückgängig“ in Fall C. Älteres Backup ohne Import-Undo verlustfrei öffnen und anschließend ergänzen können.
+**SW463 · umgesetzt.** Der JSON-Export und das verschlüsselte Backup enthalten das Journal mit Quelleninformationen, `evidenceIds[]`, Transfergruppen, Kontobindungen und dem Vorzustand des zuletzt rücknehmbaren Imports. Das verschlüsselte Backup übernimmt bestätigte Wallet-Historien und Einstellungen mit API-Zugangsdaten entsprechend den gewählten Zusatzoptionen. Beim Restore in ein leeres Profil bindet eine IndexedDB-Transaktion den Vorzustand und die verbleibende Undo-Berechtigung an die neue lokale Revision. Backups ohne Import-Rücknahme lassen sich wiederherstellen und ergänzen.
+
+Die [Browserabnahme](../tests/browser-p0-multi-csv.mjs) prüft echte Downloads und Restore in frischen Profilen vor dem Nachreichen (B) und vor der Ein-Klick-Rücknahme (C). Sie vergleicht den vollständigen Vorzustand im jeweiligen Exportumfang, prüft Wiederimport und Löschmarker und kontrolliert den gesamten IndexedDB-Datenstand nach Revisionskonflikt und Transaktionsabbruch.
 
 ### Qualitätskarte · Alltags- & Mobilprüfung des Imports (vormals 22)
 
