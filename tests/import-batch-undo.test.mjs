@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {previewImportBatchUndo,recordImportBatch} from '../src/import-batch-undo.js';
+import {hasUnidentifiedImports,previewImportBatchUndo,recordImportBatch} from '../src/import-batch-undo.js';
 import {backup,blankModel,safeImport} from '../src/model.js';
 import {inspectCSVBytes} from '../src/csv-intake.js';
 import {planBookingFileSelection} from '../src/shared-import.js';
@@ -30,7 +30,7 @@ test('A +100/-20 and B +7 on the same account reverse to 7 and reimport to 87 wi
  assert.equal(amount(model),'87');
  const {draft,balances}=previewImportBatchUndo(model,'batch-a');
  assert.equal(JSON.stringify(model),saved);
- assert.deepEqual(balances,[{name:'EUR',unit:'EUR',before:'87',after:'7'}]);
+ assert.deepEqual(balances,[{name:'EUR',account:'Fiatkonto EUR',unit:'EUR',before:'87',after:'7'}]);
  assert.equal(amount(draft),'7');
  assert.deepEqual(identity(draft,'B-IN'),independent);
  assert.deepEqual(draft.csvSourceState.bindings,model.csvSourceState.bindings);
@@ -48,7 +48,7 @@ test('A +100/-20 and B +7 on the same account reverse to 7 and reimport to 87 wi
  assert.equal(plan(removed,cashA).draft,removed);
 });
 
-test('dependent cash, changed account, competing source, missing receipt and individual tombstone block without mutation',()=>{
+test('dependent cash, changed account, competing source and missing receipt block without mutation',()=>{
  const model=apply(apply(blankModel(),cashA,'batch-a'),cashB,'batch-b');
  const original=JSON.stringify(model);
  function blocked(candidate,reason){
@@ -69,6 +69,8 @@ test('dependent cash, changed account, competing source, missing receipt and ind
  blocked(shared,/gemeinsam genutzt/);
  const legacy=structuredClone(model);delete legacy.csvSourceState.batches;
  blocked(normalized(legacy),/Stapel-ID/);
+ for(const booking of legacy.bookings)delete booking.importSource;
+ assert.equal(hasUnidentifiedImports(legacy),true);
  assert.equal(JSON.stringify(model),original);
 });
 

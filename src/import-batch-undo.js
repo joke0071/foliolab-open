@@ -38,7 +38,7 @@ function selection(model,batch){
  const proof=sourceDigest(JSON.stringify([bookings,journal,links,bindings,flows,openings,
   positions.map(p=>[p.id,p.accountId,p.providerId,p.kind,p.currency,p.isin,p.symbol,p.coinId,p.economicRole,p.valuationMode,p.representedByPositionId,p.managementSource]),
   accounts.map(a=>[a.id,a.providerId,a.type,a.currency])]));
- return {bookings,bookingIds,journal,journalIds,positions,positionIds,links,bindings,proof};
+ return {bookings,bookingIds,journal,journalIds,positions,positionIds,accounts,bindings,proof};
 }
 
 function additions(before,after,key='id'){
@@ -94,7 +94,12 @@ export function recordImportBatch(before,after,{id,createdAt:at}){
 
 export function hasUnidentifiedImports(model){
  const known=new Set(model.csvSourceState?.batches?.flatMap(batch=>batch.bookings??[])??[]);
- return model.bookings.some(b=>(b.importSource||b.importFingerprint)&&!known.has(b.id));
+ const knownJournal=new Set();
+ for(const booking of model.bookings){
+  if(known.has(booking.id))knownJournal.add(booking.journalEntryId);
+  else if(booking.importSource||booking.importFingerprint)return true;
+ }
+ return model.journalEntries.some(entry=>entry.source==='csv'&&!knownJournal.has(entry.id));
 }
 
 function conflictingSources(model,part){
@@ -102,7 +107,8 @@ function conflictingSources(model,part){
  const fingerprints=new Set(part.bookings.flatMap(b=>keys(b.importSource)));
  const groups=new Set(part.journal.map(entry=>entry.transferGroupId).filter(Boolean));
  const evidence=new Set(part.journal.flatMap(entry=>entry.evidenceIds??[]));
- return model.bookings.some(b=>!part.bookingIds.has(b.id)&&b.importSource&&keys(b.importSource).some(key=>fingerprints.has(key)))||
+ return model.csvSourceState?.cashReimports?.some(([key])=>fingerprints.has(key))||
+  model.bookings.some(b=>!part.bookingIds.has(b.id)&&b.importSource&&keys(b.importSource).some(key=>fingerprints.has(key)))||
   model.journalEntries.some(entry=>!part.journalIds.has(entry.id)&&(
    groups.has(entry.transferGroupId)||entry.evidenceIds?.some(id=>evidence.has(id))||
    part.bookingIds.has(entry.flatexOrderCashBookingId)||part.bookingIds.has(entry.flatexOrderTradeBookingId)||
@@ -180,8 +186,8 @@ export function previewImportBatchUndo(model,id){
  }
  permitCashReimport(draft,part);
  rebuildAssets(draft);
- const affected=index(draft.positions);
- const balances=part.positions.map(p=>({name:p.name,unit:p.kind==='cash'?p.currency:p.symbol||'Stück',
+ const affected=index(draft.positions),accounts=index(part.accounts);
+ const balances=part.positions.map(p=>({name:p.name,account:accounts.get(p.accountId).name,unit:p.kind==='cash'?p.currency:p.symbol||'Stück',
   before:p.quantityExact,after:affected.get(p.id).quantityExact}));
  return {batch,draft,from:dates[0],to:dates.at(-1),balances};
 }

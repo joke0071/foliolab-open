@@ -855,8 +855,8 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
  return validateJournalEntry(entry);
 }
 /**
- * Atomic, auditable journal operation. Never replays an earlier transaction over
- * today's holdings; historical entries are preserved, not retroactively inserted.
+ * Atomic journal operation. Chronological appends are the default. Exact flatex
+ * EUR cash reimports may use the original date and still have to pass replay.
  * @param {object} model
  * @param {object} input
  * @returns {Transaction}

@@ -1464,7 +1464,7 @@ function openImportBatchUndo(id){
  const reason=!portfolioStore.isIndexedDB?'Die Stapelrücknahme benötigt den transaktionalen Browserspeicher.':
   otherTabChangedPortfolio?'Datenstand in einem anderen Tab geändert. Bitte diesen Tab neu laden.':preview.reason;
  const heading='<p><strong>'+esc(importBatchLabel(preview.batch))+'</strong></p>';
- const balances=preview.balances?.map(row=>'<li>'+esc(row.name+' · '+row.before.replace('.',',')+' → '+row.after.replace('.',',')+' '+row.unit)+'</li>').join('');
+ const balances=preview.balances?.map(row=>'<li>'+esc(row.account+' · '+row.name+' · '+row.before.replace('.',',')+' → '+row.after.replace('.',',')+' '+row.unit)+'</li>').join('');
  const revision=portfolioStore.revision;
  showDialog('Importstapel zurücknehmen','BUCHUNGEN',heading+(reason?'<p role="status">'+esc(reason)+'</p>':
   '<p>Buchungszeitraum '+esc(preview.from===preview.to?preview.from:preview.from+' bis '+preview.to)+'</p><ul>'+balances+'</ul>'+
