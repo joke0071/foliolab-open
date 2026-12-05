@@ -2,7 +2,6 @@ import {canOpenModal,configureModal,openModal} from './modal.js';
 import {cosmosRewardProof,cosmosRewardPreview,cosmosRewardWallet} from './cosmos-reward-evidence.js';
 import {parseLinkEvidence,partialLinkHistory,linkWallet} from './link-explorer-evidence.js';
 import {setLoading} from './loading-ui.js';
-import {bitcoinHistoryScope} from './wallet-history-state.js';
 import {createUnifiedBitcoinUI} from './unified-bitcoin-ui.js';
 import {walletStreamMatches} from './historical-position-value.js';
 import {createPurchaseEvidenceUI} from './purchase-evidence-ui.js';
@@ -12,7 +11,7 @@ import {drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
 import {fetchSolanaHistory} from './solana-history.js';
 import {fetchBitcoinHistory} from './bitcoin-history.js';
 import {fetchEthereumHistory} from './ethereum-history.js';
-import {acceptHistory,checkpointHistory,historyPreview,invalidateHistory} from './wallet-history-state.js';
+import {acceptHistory,bitcoinHistoryScope,checkpointHistory,ethereumHistoryWalletScope,historyPreview,invalidateHistory} from './wallet-history-state.js';
 import {historyDays,rawQuantity} from './wallet-history-days.js';
 import {replayWalletHistory} from './wallet-history-core.js';
 import {CHART_PERIODS,chartPeriodDays} from './chart-periods.js';
@@ -134,7 +133,10 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit}){
    if(eth&&result.restartRequired){
     restartNeeded=true;
     cache.delete(key);
-    if(result.issues?.some(x=>/reorg|tip-changed|conflict|cursor-provider-changed/.test(x)))ethereumConflicts.add(key);
+    if(result.issues?.some(x=>/reorg|tip-changed|conflict|cursor-provider-changed/.test(x))){
+     for(const position of model().positions.filter(candidate=>['evm','erc20'].includes(candidate.wallet?.chain)&&supported(candidate)&&
+      candidate.wallet.address.toLowerCase()===scope.wallets[0].address))ethereumConflicts.add('wallet-history:'+position.id);
+    }
     await show(stored());
     const section={transactions:'Transaktionen','token-transfers':'ERC-20','internal-transactions':'Interne Transfers',chain:'Blockchain-Abgleich'}[result.sourceSection]||'Blockchain-Abgleich';
     setStatus('Quelle: Blockscout · '+section+' · '+(result.pagesRead||0)+' neue Seiten. '+(result.issues||[]).map(issueLabel).join(' ')+' Bitte neu abrufen.');return;
@@ -150,7 +152,8 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit}){
    }
    if(controller.signal.aborted)throw Error('Abruf abgebrochen.');
    ethereumPreviewIdentity=scope?.identity??null;
-   preview=historyPreview(result,{id:key,chain:chain(),walletKey:p.id,...(chain()==='btc'?{walletScopeDigest:bitcoinHistoryScope(w)}:{})});cache.delete(key);limit=100;if(await show(preview,true))setStatus('Vorschau bereit. Erst „Historie übernehmen“ speichert diese Daten dauerhaft.');else setStatus('Abgebrochen. Keine neue Historie gespeichert.');
+   const walletScopeDigest=eth?ethereumHistoryWalletScope(p):chain()==='btc'?bitcoinHistoryScope(w):undefined;
+   preview=historyPreview(result,{id:key,chain:chain(),walletKey:p.id,walletScopeDigest});cache.delete(key);limit=100;if(await show(preview,true))setStatus('Vorschau bereit. Erst „Historie übernehmen“ speichert diese Daten dauerhaft.');else setStatus('Abgebrochen. Keine neue Historie gespeichert.');
   }catch(e){
    if(eth&&e.message==='cursor-scope-mismatch'){
     restartNeeded=true;cache.delete(key);
@@ -219,5 +222,5 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit}){
    }finally{busy(false);}
   };
  }
- return {open(positionId,button,scope){if(!dialog)mount();if(!canOpenModal(dialog))return;el('wallet').innerHTML=model().positions.filter(p=>supported(p)&&(!scope||scope.includes(p.id))).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');choose(positionId);if(!selected)return;openModal(dialog,button);},openBitcoinDocuments(documents,button){const wallets=model().positions.filter(p=>p.wallet?.enabled&&p.wallet.chain.startsWith('btc'));if(wallets.length!==1)throw Error('Genau eine Bitcoin-Wallet erforderlich. Bitte Wallet-Zuordnung zuerst klären.');this.open(wallets[0].id,button);if(dialog.open)unifiedUI.loadDocuments(documents);}};
+ return {hasEthereumConflict:positionId=>ethereumConflicts.has('wallet-history:'+positionId),open(positionId,button,scope){if(!dialog)mount();if(!canOpenModal(dialog))return;el('wallet').innerHTML=model().positions.filter(p=>supported(p)&&(!scope||scope.includes(p.id))).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');choose(positionId);if(!selected)return;openModal(dialog,button);},openBitcoinDocuments(documents,button){const wallets=model().positions.filter(p=>p.wallet?.enabled&&p.wallet.chain.startsWith('btc'));if(wallets.length!==1)throw Error('Genau eine Bitcoin-Wallet erforderlich. Bitte Wallet-Zuordnung zuerst klären.');this.open(wallets[0].id,button);if(dialog.open)unifiedUI.loadDocuments(documents);}};
 }

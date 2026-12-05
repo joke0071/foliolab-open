@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import {fetchEthereumHistory} from '../src/ethereum-history.js';
 import {parseLedgerLiveCSV,previewLedgerLive} from '../src/ledger-live.js';
 import {historyEventId} from '../src/wallet-history-core.js';
-import {ledgerCSV} from './ledger-live-fixture.mjs';
-import {address,contract,card26Provider,expectedEvents,expectedDeltas,card26LedgerModel,ledgerXpub} from './card26-wallet-fixture.mjs';
+import {acceptHistory,ethereumHistoryWalletScope,historyPreview} from '../src/wallet-history-state.js';
+import {backup,safeImport} from '../src/model.js';
+import {ledgerCSV,ledgerModel} from './ledger-live-fixture.mjs';
+import {B,C,H} from './ethereum-history-fixtures.mjs';
+import {address,contract,card26Provider,expectedEvents,expectedDeltas,card26LedgerModel,ledgerXpub,
+ addCard26EthereumPositions,ethereumLedgerCSV,ethereumLedgerRows} from './card26-wallet-fixture.mjs';
 
 const options={wallets:[{accountId:'a',address}],tokens:[{contract,decimals:24}],observedAt:'2025-01-02T12:00:00.000Z'};
 const fetchHistory=(provider,overrides)=>fetchEthereumHistory({...options,fetcher:provider.fetcher,...overrides});
@@ -98,4 +102,75 @@ test('Card 26: incompatible Ledger identity, chain, locator, fee, quantity and c
  const [grouped]=checkOverlap(split).operations;
  assert.equal(grouped.movement.walletDelta,'0.0248');
  assert.equal(grouped.overlap,null);assert.match(grouped.issues.join(' '),/Quellenkonflikt/);
+});
+
+const {log,trace}=ethereumLedgerRows;
+async function ethereumModel(){
+ let model=addCard26EthereumPositions(ledgerModel());
+ const result=await fetchHistory(card26Provider(),{wallets:[{accountId:'own',address}]});
+ // Add equal-valued events in the same transaction at different locators.
+ for(const [kind,index] of [['log','3'],['instruction','2']]){
+  const event=result.replay.events.find(e=>e.locator.kind===kind&&e.locator.index===index);
+  const twin={...event,locator:{...event.locator,index:'4'}};
+  delete twin.id;result.replay.events.push(twin);
+ }
+ for(const position of model.positions.slice(1))model=acceptHistory(model,historyPreview(result,{
+  id:'wallet-history:'+position.id,chain:'eth',walletKey:position.id,walletScopeDigest:ethereumHistoryWalletScope(position)
+ }));
+ return model;
+}
+function previewEthereum(model,rows,conflict){
+ const document=parseLedgerLiveCSV(ethereumLedgerCSV(rows));
+ const assignments=Object.fromEntries(document.scopes.map(s=>[s.id,s.currency==='ETH'?'w02-eth':'w02-token']));
+ return previewLedgerLive(model,document,assignments,conflict);
+}
+
+test('Card 26: explicit ERC-20 log and Blockscout trace references select the exact legs before and after restore',async()=>{
+ const model=await ethereumModel(),restored=safeImport(JSON.parse(backup(model,{includeHistory:true})));
+ const outgoing={...log,'Operation Date':expectedEvents[4][4],'Operation Hash':`eip155:1:${H(2)}:log:8:${contract}`,
+  'Operation Type':'OUT','Operation Amount':'0.234567890123456789012345'};
+ for(const current of [model,restored]){
+  const before=JSON.stringify(current),preview=previewEthereum(current,[log,trace,outgoing]);
+  assert.deepEqual(preview.operations.map(r=>[r.overlap?.kind,r.overlap?.index,r.walletReferences[0]?.quantityBaseUnits,r.issues]),[
+   ['log','3',expectedEvents[0][2],[]],['instruction','2','15',[]],['log','8',expectedEvents[4][2],[]]
+  ]);
+  assert.ok(preview.operations.every(row=>row.movement===null&&row.walletReferences.length===1));
+  assert.equal(preview.writeEnabled,false);assert.equal(preview.ready,false);
+  assert.equal(JSON.stringify(current),before);
+ }
+});
+
+test('Card 26: ambiguous or contradictory Ethereum source rows stay visibly unresolved',async()=>{
+ const model=await ethereumModel();
+ for(const row of [
+  {...log,'Operation Hash':H(1)}, {...trace,'Operation Hash':H(2)},
+  {...trace,'Operation Hash':trace['Operation Hash'].replace(':2:',':')},
+  {...trace,'Operation Hash':trace['Operation Hash'].replace(H(11),H(12))},
+  {...log,'Operation Hash':log['Operation Hash'].replace(contract,C)},
+  {...log,'Operation Hash':log['Operation Hash'].replace('eip155:1:', 'eip155:10:')},
+  {...log,'Operation Amount':'1.234567890123456789012346'},
+  {...log,'Account xpub':B}, {...log,'Operation Type':'OUT'},
+  {...trace,'Operation Type':'FEES','Operation Amount':'0.000000000000000006'},
+  {...trace,'Operation Amount':'0.000000000000000006'}
+ ]){
+  const [review]=previewEthereum(model,[row]).operations;
+  assert.equal(review.overlap,null,JSON.stringify(row));assert.deepEqual(review.walletReferences,[]);
+  assert.match(review.issues.join(' '),/ungeklärt|Quellenkonflikt/);
+ }
+ for(const row of [log,trace]){
+  const repeated=previewEthereum(model,[row,{...row,'Operation Fees':'0.1'}]);
+  assert.ok(repeated.operations.every(r=>!r.overlap&&r.issues.some(i=>i.includes('Quellenkonflikt'))));
+ }
+ for(const mutate of [
+  m=>{delete m.walletHistory.sessions.find(s=>s.walletKey==='w02-token').walletScopeDigest;},
+  m=>{m.positions.find(p=>p.id==='w02-token').wallet.decimals=25;},
+  m=>{const p=m.positions.find(p=>p.id==='w02-token');m.positions.push({...p,id:'other',accountId:'other'});},
+  m=>{m.positions.find(p=>p.id==='w02-token').wallet.address=B;}
+ ]){
+  const changed=structuredClone(model);mutate(changed);
+  const [row]=previewEthereum(changed,[{...log,'Account xpub':changed.positions.find(p=>p.id==='w02-token').wallet.address}]).operations;
+  assert.equal(row.overlap,null);assert.deepEqual(row.walletReferences,[]);
+  assert.match(row.issues.join(' '),/Walletbezug|Eigentumsbezug/);
+ }
+ assert.equal(previewEthereum(model,[log],()=>true).operations[0].overlap,null);
 });

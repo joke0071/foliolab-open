@@ -2909,7 +2909,7 @@ function openDetailedCSVImport(){
   }catch(error){$('csvReview').textContent='Importprüfung: '+error.message;$('csvReviewStatus').textContent='Importprüfung fehlgeschlagen.';$('saveDialog').disabled=true;}
  };
  const renderLedger=(focusScope=null)=>{
-  const preview=previewLedgerLive(model,ledgerDocument,ledgerAssignments),markup=ledgerLiveMarkup(model,preview,{limit:ledgerLimit});
+  const preview=previewLedgerLive(model,ledgerDocument,ledgerAssignments,walletHistoryUI.hasEthereumConflict),markup=ledgerLiveMarkup(model,preview,{limit:ledgerLimit});
   importEditor.submitBlocked=true;
   $('csvBrokerStatus').textContent='Ledger-Live-Export erkannt. Übernahme bleibt gesperrt.';
   $('csvMapping').innerHTML=markup.mapping;$('csvReview').innerHTML=markup.review;$('csvReviewStatus').textContent=markup.status;
