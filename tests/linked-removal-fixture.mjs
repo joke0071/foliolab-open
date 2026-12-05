@@ -11,6 +11,10 @@ export function linkedRemovalFixture(){
   ['retained','Zweiter ETF','etf','depot'],['cash','EUR Guthaben','cash','bank-account']]){
   model.positions.push(createPosition({id,name,kind,accountId,providerId:'bank',currency:'EUR',quantity:'0',price:1},model));
  }
+ const defi={providerId:'bank',accountId:'depot',kind:'crypto',currency:'EUR',quantity:'0',price:1};
+ model.positions.push(createPosition({...defi,id:'defi-base',name:'Test-Token'},model));
+ model.positions.push(createPosition({...defi,id:'defi-child',name:'Gebundener Test-Token',representedByPositionId:'defi-base',
+  economicRole:'collateral',valuationMode:'excluded',archived:true},model));
  for(const booking of [
   {id:'cash-opening',positionId:'cash',type:'deposit',date:'2025-01-01',quantity:'200',opening:{boundary:'start'}},
   {id:'asset-opening',positionId:'asset',type:'deliver_in',date:'2025-01-01',quantity:'1',opening:{boundary:'start',costBasisEUR:'3',marketValueEUR:'4'}},

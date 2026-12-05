@@ -65,6 +65,15 @@ export async function runLinkedRemoval(name,base){
   await page.reload();await ready(page);await shown(positionUndo);await key(page,positionUndo);await hidden(positionUndo);
   assert.equal(record(await read(page)).raw,record(initial).raw);
 
+  const beforeDefi=await read(page);
+  assert.equal(await position('defi-child').count(),0);
+  await key(page,position('defi-base').getByRole('button',{name:'Test-Token löschen'}));await shown(dialog);await hidden(save);
+  await key(page,dialog.getByRole('link',{name:'Gebundener Test-Token ansehen'}));await hidden(dialog);
+  const defiDetail=position('defi-child').locator('.holding-expand');
+  await shown(defiDetail);await page.waitForFunction(()=>document.activeElement?.closest('[data-position-id]')?.dataset.positionId==='defi-child');
+  assert.match(await defiDetail.innerText(),/Wirtschaftliche Zuordnung\s*Test-Token/);
+  assert.deepEqual(await read(page),beforeDefi,'The conflict link opens an archived position without writing');
+
   await open('?page=more#moreAccounts');
   const bankAccount=await enterAccount('bank-account');
   const baseline=await read(page),deleteBank=bankAccount.getByRole('button',{name:'Konto löschen'});
