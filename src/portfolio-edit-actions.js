@@ -2,7 +2,8 @@
  * Historical financial data is never silently revalued with today's quotes.
  */
 import {exact,units} from './decimal.js';
-import {preparePortfolioRemoval} from './portfolio-removal.js';
+import {prepareLinkedPortfolioRemoval} from './portfolio-removal.js';
+export {previewLinkedPortfolioRemoval} from './portfolio-removal.js';
 
 const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
  Number.isFinite(Date.parse(value+'T12:00:00Z'))&&
@@ -65,7 +66,7 @@ export function assertPositionDeletable(model,id){
 export function deletePositions(model,ids){
  if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)throw Error('Ungültige Löschmenge.');
  const items=ids.map(id=>assertPositionDeletable(model,id));
- Object.assign(model,preparePortfolioRemoval(model,{kind:'position',ids}));
+ Object.assign(model,prepareLinkedPortfolioRemoval(model,{kind:'position',ids}));
  return items;
 }
 export function deletePosition(model,id){return deletePositions(model,[id])[0];}

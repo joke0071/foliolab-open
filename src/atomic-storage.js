@@ -1,5 +1,5 @@
 import {previewImportBatchUndo,recordImportBatch} from './import-batch-undo.js';
-import {preparePortfolioRemoval} from './portfolio-removal.js';
+import {prepareLinkedPortfolioRemoval,preparePortfolioRemoval} from './portfolio-removal.js';
 import {sourceDigest} from './import-identity.js';
 import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
@@ -140,6 +140,60 @@ function portablePortfolio(raw) {
   return backup(safeImport(JSON.parse(raw)),{includeHistory:true});
 }
 
+// Restore only the rows and metadata changed by a linked removal. Ordinals keep
+// journal and source order stable across consecutive undos and offline reloads.
+const removalRows={accounts:'id',positions:'id',bookings:'id',journalEntries:'id',openingPositions:'positionId',
+ externalCashFlows:'id',snapshots:'id',csvTemplates:'id',bindings:'key',links:'key',deleted:null,archivedIds:null};
+const removalMaps=new Set(['priceHistories','csvSourceState','bookingPresentation']);
+function removalInverse(before,after){
+ const edits=[];
+ for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
+  if(key==='assets'||JSON.stringify(before[key])===JSON.stringify(after[key]))continue;
+  if(removalMaps.has(key)&&before[key]&&after[key]){
+   edits.push({key,fields:removalInverse(before[key],after[key])});
+  }else if(Object.hasOwn(removalRows,key)&&Array.isArray(before[key])&&Array.isArray(after[key])){
+   const field=removalRows[key],id=row=>field===null?row:row[field];
+   const previous=new Map(before[key].map(row=>[id(row),row]));
+   const next=new Map(after[key].map(row=>[id(row),row]));
+   const rows=before[key].flatMap((row,index)=>JSON.stringify(row)===JSON.stringify(next.get(id(row)))?[]:[{row,index}]);
+   const replaced=new Set(rows.map(({row})=>id(row)));
+   const added=after[key].filter(row=>!previous.has(id(row))).map(id);
+   const order=before[key].filter(row=>!replaced.has(id(row))).map(id);
+   const retained=after[key].filter(row=>previous.has(id(row))&&!replaced.has(id(row))).map(id);
+   edits.push({key,rows,added,...(order.some((id,index)=>id!==retained[index])?{order}:{})});
+  }else edits.push({key,value:before[key]});
+ }
+ return edits;
+}
+
+function applyRemovalInverse(target,edits){
+ for(const {key,fields,rows,added,order,value} of edits){
+  if(fields){applyRemovalInverse(target[key],fields);continue;}
+  if(rows){
+   const field=removalRows[key],id=row=>field===null?row:row[field];
+   const replaced=new Set([...added,...rows.map(({row})=>id(row))]);
+   const remaining=target[key].filter(row=>!replaced.has(id(row)));
+   const byId=order&&new Map(remaining.map(row=>[id(row),row]));
+   const kept=order?order.map(key=>byId.get(key)):remaining;
+   const original=new Map(rows.map(({row,index})=>[index,row]));
+   let next=0;
+   target[key]=Array.from({length:rows.length+kept.length},(_,index)=>original.get(index)??kept[next++]);
+  }else if(value===undefined)delete target[key];
+  else Object.defineProperty(target,key,{value,enumerable:true,configurable:true,writable:true});
+ }
+}
+
+function linkedRemovalReceipt(before,after){
+ return {expected:sourceDigest(after),inverse:removalInverse(JSON.parse(before),JSON.parse(after))};
+}
+
+function undoLinkedRemoval(raw,receipt){
+ if(receipt.expected!==sourceDigest(raw))throw Error('Die gespeicherte Rücknahme passt nicht zum aktuellen Journal.');
+ const model=JSON.parse(raw);
+ applyRemovalInverse(model,receipt.inverse);
+ return portablePortfolio(JSON.stringify(model));
+}
+
 function assertRecord(record) {
   if (record == null) return;
   if (record.schemaVersion !== 1 || !Number.isSafeInteger(record.revision) || record.revision < 1 ||
@@ -271,7 +325,8 @@ export function commitPortfolioRecord(db, {
         }
         if (removal) {
           if (!current?.raw) throw Error('Gespeichertes Portfolio fehlt.');
-          const draft = preparePortfolioRemoval(safeImport(JSON.parse(current.raw)), removal);
+          const prepare=removal.linked?prepareLinkedPortfolioRemoval:preparePortfolioRemoval;
+          const draft = prepare(safeImport(JSON.parse(current.raw)), removal);
           portable = portablePortfolio(backup(draft,{includeHistory:true}));
           portablePrefs = current.settings;
         }
@@ -324,7 +379,8 @@ export function commitPortfolioRecord(db, {
           }
           const previousImport = current.csvImport?.state === 'pending' && csvImport?.id === current.csvImport.id
             ? current.priorCSVImport : current.csvImport;
-          store.put({id:operation.id, raw:current.raw, csvImport:previousImport ?? null}, bookingUndoKey(operation.id));
+          const undo=removal?.linked?{linked:linkedRemovalReceipt(current.raw,portable)}:{raw:current.raw};
+          store.put({id:operation.id,...undo,csvImport:previousImport??null},bookingUndoKey(operation.id));
           nextRecord.bookingUndo = {revision:nextRecord.revision, entries:[...retained, operation]};
         } else {
           if (current?.bookingUndo || restoredUndo) clearBookingSnapshots(store);
@@ -343,17 +399,22 @@ export function commitPortfolioRecord(db, {
   });
 }
 
-export function removePortfolioItems(db,{expectedRevision,removal,operationId=crypto.randomUUID()}) {
-  const removalKey=sourceDigest(JSON.stringify([removal?.kind,[...(removal?.ids??[])].sort()]));
+function commitRemoval(db,{expectedRevision,removal,operationId=crypto.randomUUID()}){
+  const scope=[removal?.kind,[...(removal?.ids??[])].sort()];
+  const removalKey=sourceDigest(JSON.stringify(removal?.linked?[...scope,true]:scope));
   const operation={id:operationId,kind:'delete',target:removal?.kind,count:removal?.ids?.length,removalKey};
   return commitPortfolioRecord(db,{expectedRevision,removal,bookingOperation:operation,csvImport:null,confirmedActive:true});
 }
 
-export function removeImportedAccount(db,{expectedRevision,accountId,operationId}) {
-  return removePortfolioItems(db,{expectedRevision,removal:{kind:'account',ids:[accountId]},operationId});
+export function removePortfolioItems(db,{expectedRevision,removal,operationId}) {
+  return commitRemoval(db,{expectedRevision,removal:{...removal,linked:removal.kind!=='booking'},operationId});
 }
 
-/** Restore the last available before-image, using the same revisioned record transaction. */
+export function removeImportedAccount(db,{expectedRevision,accountId,operationId}) {
+  return commitRemoval(db,{expectedRevision,removal:{kind:'account',ids:[accountId]},operationId});
+}
+
+/** Undo the latest operation using the same revisioned record transaction. */
 export function undoPortfolioBooking(db, {expectedRevision, operationId}) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite', {durability:'strict'});
@@ -389,14 +450,14 @@ export function undoPortfolioBooking(db, {expectedRevision, operationId}) {
         snapshot.onsuccess = () => {
           try {
             const before = snapshot.result;
-            if (before?.id !== operationId || typeof before.raw !== 'string') {
-              throw Error('Der gespeicherte Vorzustand ist unvollständig.');
+            if(before?.id!==operationId||(!before.linked&&typeof before.raw!=='string')){
+              throw Error('Die gespeicherte Rücknahme ist unvollständig.');
             }
             const revision = current.revision + 1;
             const remaining = available.slice(0, -1);
             const {bookingUndo, csvImport, priorCSVImport, ...record} = current;
             restored = {
-              ...record, revision, raw:before.raw,
+              ...record, revision, raw:before.linked?undoLinkedRemoval(current.raw,before.linked):before.raw,
               ...(before.csvImport ? {csvImport:before.csvImport} : {}),
               ...(remaining.length ? {bookingUndo:{revision, entries:remaining}} : {}),
               lastBookingUndo:{id:operationId, kind:operation.kind},

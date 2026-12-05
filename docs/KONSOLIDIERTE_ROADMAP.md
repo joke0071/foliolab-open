@@ -190,6 +190,20 @@ Der Standardimport kann die exakt wieder vorgelegten flatex-EUR-Kontobelege dess
 
 [Historischer Kartenvertrag](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L443-L451) · [Fachtests](../tests/import-batch-undo.test.mjs) · [Browserabnahme](../tests/browser-import-batch-undo.mjs) · [Lokaler CI-Einstieg](../tests/browser-p0-multi-csv.mjs)
 
+### Karte 19 · AP42/U03/U04/U05 · Verknüpfte Objekte verwalten
+
+**SW471 · Integrationsumfang.** „Löschen“ steht direkt an der Position in der Liste und im Positionsdetail zur Verfügung. Konten sind über „Mehr → Konten“ und den vorhandenen Bearbeitungsdialog erreichbar. Die Vorschau zeigt die zugehörigen Positionen, Buchungen und Eröffnungen sowie den exakten EUR-Saldo vor und nach der Umkehr eigener Gegenpostings. Bei fremden Buchungen, verknüpften Transfer- oder DeFi-Positionen, gemeinsam verwendeten Belegen oder einem nicht mehr vollständig ableitbaren Gegenkonto sperrt die Vorschau und verlinkt das betroffene Detail.
+
+Die Speichertransaktion prüft Revision und Zuordnung erneut und verwendet das bestehende Journal-Replay. Eine bestätigte Objektlöschung hält die betroffenen Datensätze für die Rücknahme fest. Die jüngste gültige Aktion ist nach Neuladen über „Positionen“, „Mehr → Konten“ oder „Buchungen“ erreichbar. Die Meldung mit „Rückgängig“ bleibt sieben Sekunden sichtbar. Mauszeiger und Tastaturfokus unterbrechen den Ablauf der Frist. Die selektive Rücknahme älterer Importstapel bleibt über die Buchungsverwaltung erreichbar. Löschmarker verhindern die Wiederbuchung ausdrücklich entfernter Belege.
+
+| Abnahme | Prüfnachweis |
+|---|---|
+| Leeres Objekt, eindeutig umkehrbare Position, gesperrtes Gegenkonto | Exakte EUR-Gegenpostings mit Gebühren und Steuer, 212 → 196 → 212 EUR, unveränderte fremde Journalposten, erhaltene und wiederhergestellte FIFO-Lots. |
+| Speicherung und Altbestand | Vergleich aller IndexedDB-Datensätze bei gesperrter Vorschau, Quota und Zweittab. Altbackup und aktueller Backup-Restore prüfen Import-IDs, Stapel-IDs, Löschmarker und erneute CSV-Prüfung. |
+| Bedienung | Liste, Positionsdetail und Konto bei 320 CSS-Pixeln in Chromium, Firefox und WebKit. Tastatur, Konfliktlink, sieben Sekunden, Fokus und Hover, Rücknahme nach Neuladen und zwei direkt aufeinanderfolgende Rücknahmen. |
+
+[Historischer Kartenvertrag](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L454-L463) · [Fachtests](../tests/portfolio-edit-actions.test.mjs) · [Browserabnahme](../tests/browser-linked-removal.mjs) · [Integrations- und Paketprüfung](../.github/workflows/import.yml)
+
 ## 5. Externe Nachweise
 
 | ID | Aktive Reichweite |
