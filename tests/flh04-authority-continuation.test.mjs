@@ -17,17 +17,27 @@ function fixtures(length, overrides = new Map()) {
   return { objects, context, verify: object => verified.get(object) };
 }
 
-function complete(session, objects) {
+async function complete(session, objects) {
   let status;
   for (let offset = 0; offset < objects.length; offset += 128) {
-    status = session.verifySegment(objects.slice(offset, offset + 128));
+    status = await session.verifySegment(objects.slice(offset, offset + 128));
     if (status !== 'pending') break;
   }
   return status;
 }
 
+function deferredFixture() {
+  let resolve;
+  let reject;
+  const result = new Promise((resolveResult, rejectResult) => {
+    resolve = resolveResult;
+    reject = rejectResult;
+  });
+  return { result, resolve, reject };
+}
+
 for (const length of [127, 128, 129, 130, 385, 16_384]) {
-  test(`checks all ${length} authority states before reporting structural completion`, () => {
+  test(`checks all ${length} authority states before reporting structural completion`, async () => {
     const { context, objects, verify } = fixtures(length);
     const versions = [];
     const session = startAuthorityReview(context, (object, previous) => {
@@ -37,46 +47,46 @@ for (const length of [127, 128, 129, 130, 385, 16_384]) {
       return state;
     });
     for (let offset = 0; offset < length; offset += 128) {
-      assert.equal(session.verifySegment(objects.slice(offset, offset + 128)),
+      assert.equal(await session.verifySegment(objects.slice(offset, offset + 128)),
         offset + 128 < length ? 'pending' : 'verified-chain-only');
     }
     assert.deepEqual(versions, Array.from({ length }, (_, index) => index + 1));
-    assert.throws(() => session.verifySegment(objects.slice(0, 128)), /closed/);
+    await assert.rejects(session.verifySegment(objects.slice(0, 128)), /closed/);
   });
 }
 
-test('missing, duplicate, reordered, mutated or replayed input closes the attempt', () => {
+test('missing, duplicate, reordered, mutated or replayed input closes the attempt', async () => {
   const { context, objects, verify } = fixtures(130);
   const last = objects.slice(128);
   for (const invalid of [[], last.slice(1), [last[0], last[0]], last.toReversed(),
     [last[0], last[1] + ' '], objects.slice(0, 128)]) {
     const session = startAuthorityReview(context, verify);
-    assert.equal(session.verifySegment(objects.slice(0, 128)), 'pending');
-    assert.equal(session.verifySegment(invalid), 'rejected');
-    assert.throws(() => session.verifySegment(last), /closed/);
+    assert.equal(await session.verifySegment(objects.slice(0, 128)), 'pending');
+    assert.equal(await session.verifySegment(invalid), 'rejected');
+    await assert.rejects(session.verifySegment(last), /closed/);
   }
 });
 
-test('rejects wrong pin, portfolio, purpose, or a fixture verifier rejecting a signature', () => {
+test('rejects wrong pin, portfolio, purpose, or a fixture verifier rejecting a signature', async () => {
   const { context, objects, verify } = fixtures(130);
   for (const change of [{ root: 'untrusted' }, { portfolio: 'other' }]) {
-    assert.equal(complete(startAuthorityReview({ ...context, ...change }, verify), objects), 'rejected');
+    assert.equal(await complete(startAuthorityReview({ ...context, ...change }, verify), objects), 'rejected');
   }
   assert.throws(() => startAuthorityReview({ ...context, purpose: 'send' }, verify), /context/);
-  assert.equal(complete(startAuthorityReview(context, object => {
+  assert.equal(await complete(startAuthorityReview(context, object => {
     const state = verify(object);
     return state.version === 129 ? null : state;
   }), objects), 'rejected');
 });
 
-test('rejects rollback and a mismatched pinned predecessor on either side of the budget boundary', () => {
+test('rejects rollback and a mismatched pinned predecessor on either side of the budget boundary', async () => {
   const { context, objects, verify } = fixtures(130);
   for (const version of [127, 128, 129, 130]) {
     const floor = { id: `state-${version}`, version };
-    assert.equal(complete(startAuthorityReview({ ...context, floor }, verify), objects), 'verified-chain-only');
+    assert.equal(await complete(startAuthorityReview({ ...context, floor }, verify), objects), 'verified-chain-only');
     const conflicting = { ...context, floor: { ...floor, id: 'observed-sibling' } };
     if (version < 130) {
-      assert.equal(complete(startAuthorityReview(conflicting, verify), objects), 'rejected');
+      assert.equal(await complete(startAuthorityReview(conflicting, verify), objects), 'rejected');
     } else {
       assert.throws(() => startAuthorityReview(conflicting, verify), /context/);
     }
@@ -85,50 +95,50 @@ test('rejects rollback and a mismatched pinned predecessor on either side of the
     ...context, target: { version: 129, id: 'state-129' }, floor: context.target
   }, verify), /context/);
   const fork = fixtures(130, new Map([[129, { id: 'sibling' }]]));
-  assert.equal(complete(startAuthorityReview(context, fork.verify), fork.objects), 'rejected');
+  assert.equal(await complete(startAuthorityReview(context, fork.verify), fork.objects), 'rejected');
 });
 
-test('retains role separation after a writer has been removed, and after authority rotation', () => {
+test('retains role separation after a writer has been removed, and after authority rotation', async () => {
   for (const overrides of [
     new Map([[128, { writers: ['replacement'] }], [129, { authority: 'writer', writers: ['replacement'] }]]),
     new Map([[129, { authority: 'new-authority', writers: ['writer'] }],
       [130, { authority: 'new-authority', writers: ['root'] }]])
   ]) {
     const { context, objects, verify } = fixtures(130, overrides);
-    assert.equal(complete(startAuthorityReview(context, verify), objects), 'rejected');
+    assert.equal(await complete(startAuthorityReview(context, verify), objects), 'rejected');
   }
   const valid = fixtures(130, new Map([[128, { writers: ['replacement'] }],
     [129, { authority: 'new-authority', writers: ['replacement'] }],
     [130, { authority: 'new-authority', writers: ['replacement'] }]]));
-  assert.equal(complete(startAuthorityReview(valid.context, valid.verify), valid.objects), 'verified-chain-only');
+  assert.equal(await complete(startAuthorityReview(valid.context, valid.verify), valid.objects), 'verified-chain-only');
 });
 
-test('interruption preserves only in-memory progress or requires replay from genesis', () => {
+test('interruption preserves only in-memory progress or requires replay from genesis', async () => {
   const { context, objects, verify } = fixtures(130);
   const session = startAuthorityReview(context, verify);
-  assert.equal(session.verifySegment(objects.slice(0, 128)), 'pending');
+  assert.equal(await session.verifySegment(objects.slice(0, 128)), 'pending');
   const forged = { version: 128, id: 'state-128', verified: true };
-  assert.equal(startAuthorityReview(context, verify).verifySegment(forged), 'rejected');
-  assert.equal(startAuthorityReview(context, verify).verifySegment(objects.slice(128)), 'rejected');
-  assert.equal(session.verifySegment(objects.slice(128)), 'verified-chain-only');
+  assert.equal(await startAuthorityReview(context, verify).verifySegment(forged), 'rejected');
+  assert.equal(await startAuthorityReview(context, verify).verifySegment(objects.slice(128)), 'rejected');
+  assert.equal(await session.verifySegment(objects.slice(128)), 'verified-chain-only');
 
   const cancelled = startAuthorityReview(context, verify);
-  assert.equal(cancelled.verifySegment(objects.slice(0, 128)), 'pending');
+  assert.equal(await cancelled.verifySegment(objects.slice(0, 128)), 'pending');
   assert.equal(cancelled.cancel(), 'cancelled');
-  assert.throws(() => cancelled.verifySegment(objects.slice(128)), /closed/);
-  assert.equal(complete(startAuthorityReview(context, verify), objects), 'verified-chain-only');
+  await assert.rejects(cancelled.verifySegment(objects.slice(128)), /closed/);
+  assert.equal(await complete(startAuthorityReview(context, verify), objects), 'verified-chain-only');
 });
 
-test('pins the context at start and preflights limits before invoking the verifier', () => {
+test('pins the context at start and preflights limits before invoking the verifier', async () => {
   const { context, objects, verify } = fixtures(130);
   const session = startAuthorityReview(context, verify);
   context.target.id = 'different';
-  assert.equal(complete(session, objects), 'verified-chain-only');
+  assert.equal(await complete(session, objects), 'verified-chain-only');
   let calls = 0;
   const count = object => { calls++; return verify(object); };
   for (const input of [objects.slice(0, 129), [...objects.slice(0, 127), 'x'.repeat(65_537)],
     [...objects.slice(0, 127), '€'.repeat(22_000)]]) {
-    assert.equal(startAuthorityReview(context, count).verifySegment(input), 'rejected');
+    assert.equal(await startAuthorityReview(context, count).verifySegment(input), 'rejected');
   }
   assert.equal(calls, 0);
   assert.throws(() => startAuthorityReview({
@@ -136,7 +146,7 @@ test('pins the context at start and preflights limits before invoking the verifi
   }, count), /context/);
 });
 
-test('bounds aggregate bytes across segments and rejects verifier failure', () => {
+test('bounds aggregate bytes across segments and rejects verifier failure', async () => {
   const { context } = fixtures(1_025);
   const object = 'x'.repeat(65_536);
   let calls = 0;
@@ -146,16 +156,16 @@ test('bounds aggregate bytes across segments and rejects verifier failure', () =
       portfolio: 'portfolio', root: 'root', authority: 'root', writers: ['writer'] };
   });
   for (let index = 0; index < 8; index++) {
-    assert.equal(session.verifySegment(Array(128).fill(object)), 'pending');
+    assert.equal(await session.verifySegment(Array(128).fill(object)), 'pending');
   }
-  assert.equal(session.verifySegment([object]), 'rejected');
+  assert.equal(await session.verifySegment([object]), 'rejected');
   assert.equal(calls, 1_024);
   const short = fixtures(1);
   const throwing = startAuthorityReview(short.context, () => { throw new Error('fixture failure'); });
-  assert.equal(throwing.verifySegment(short.objects), 'rejected');
+  assert.equal(await throwing.verifySegment(short.objects), 'rejected');
 });
 
-test('keeps a removed writer out of all post-boundary fixture memberships', () => {
+test('keeps a removed writer out of all post-boundary fixture memberships', async () => {
   const { context, objects, verify } = fixtures(130, new Map([
     [129, { writers: ['replacement'] }],
     [130, { writers: ['replacement'] }]
@@ -166,22 +176,118 @@ test('keeps a removed writer out of all post-boundary fixture memberships', () =
     if (state.version >= 129) previousMembership.push(previous.writers.includes('writer'));
     return state;
   });
-  assert.equal(complete(session, objects), 'verified-chain-only');
+  assert.equal(await complete(session, objects), 'verified-chain-only');
   assert.deepEqual(previousMembership, [true, false]);
 });
 
-test('rejects an overlapping segment and discards a verifier result after cancellation', () => {
+test('rejects an overlapping segment and discards a verifier result after cancellation', async () => {
   const { context, objects, verify } = fixtures(1);
+  let overlap;
   const session = startAuthorityReview(context, object => {
-    assert.throws(() => session.verifySegment(objects), /already being checked/);
+    overlap = assert.rejects(session.verifySegment(objects), /already being checked/);
     assert.equal(session.cancel(), 'cancelled');
     return verify(object);
   });
-  assert.equal(session.verifySegment(objects), 'cancelled');
-  assert.throws(() => session.verifySegment(objects), /closed/);
+  assert.equal(await session.verifySegment(objects), 'cancelled');
+  await overlap;
+  await assert.rejects(session.verifySegment(objects), /closed/);
 });
 
-test('verifies the same segment strings that it preflighted', () => {
+test('keeps the pending attempt bound to its segment until the async fixture resolves', async () => {
+  const { context, objects, verify } = fixtures(129);
+  const delayed = deferredFixture();
+  const calls = [];
+  const session = startAuthorityReview(context, (object, previous) => {
+    const state = verify(object);
+    if (state.version < 129) return state;
+    calls.push(previous.id);
+    return delayed.result;
+  });
+  assert.equal(await session.verifySegment(objects.slice(0, 128)), 'pending');
+
+  const last = objects.slice(128);
+  const checking = session.verifySegment(last);
+  assert.equal(session.status, 'pending');
+  await assert.rejects(session.verifySegment([objects[0]]), /already being checked/);
+  assert.equal(session.status, 'pending');
+  assert.deepEqual(calls, ['state-128']);
+
+  delayed.resolve(verify(last[0]));
+  assert.equal(await checking, 'verified-chain-only');
+  assert.equal(session.status, 'verified-chain-only');
+  await assert.rejects(session.verifySegment(last), /closed/);
+});
+
+test('ignores a valid async fixture result after cancellation', async () => {
+  const { context, objects, verify } = fixtures(1);
+  const delayed = deferredFixture();
+  const session = startAuthorityReview(context, () => delayed.result);
+  const checking = session.verifySegment(objects);
+  assert.equal(session.status, 'pending');
+  assert.equal(session.cancel(), 'cancelled');
+
+  delayed.resolve(verify(objects[0]));
+  assert.equal(await checking, 'cancelled');
+  assert.equal(session.status, 'cancelled');
+  await assert.rejects(session.verifySegment(objects), /closed/);
+});
+
+test('keeps a late success in the superseded attempt while the replacement verifies Genesis', async () => {
+  const { context, objects, verify } = fixtures(129);
+  const originalResult = deferredFixture();
+  const replacementResult = deferredFixture();
+  const predecessors = [];
+  const original = startAuthorityReview(context, (object, previous) => {
+    const state = verify(object);
+    if (state.version === 1) predecessors.push(previous);
+    if (state.version === 129) {
+      return predecessors.length === 1 ? originalResult.result : replacementResult.result;
+    }
+    return state;
+  });
+  const first = objects.slice(0, 128);
+  const last = objects.slice(128);
+  assert.equal(await original.verifySegment(first), 'pending');
+  const originalCheck = original.verifySegment(last);
+  const replacement = original.restart();
+  assert.equal(await replacement.verifySegment(first), 'pending');
+  const replacementCheck = replacement.verifySegment(last);
+  assert.deepEqual(predecessors, [null, null]);
+  assert.equal(original.status, 'superseded');
+  assert.equal(replacement.status, 'pending');
+
+  originalResult.resolve(verify(last[0]));
+  assert.equal(await originalCheck, 'superseded');
+  assert.equal(replacement.status, 'pending');
+
+  replacementResult.resolve(verify(last[0]));
+  assert.equal(await replacementCheck, 'verified-chain-only');
+  assert.equal(original.status, 'superseded');
+});
+
+for (const [label, settle] of [
+  ['a rejected promise', delayed => delayed.reject(new Error('synthetic failure'))],
+  ['an empty result', delayed => delayed.resolve(null)],
+  ['an outdated fixture state', (delayed, previousState) => delayed.resolve(previousState)]
+]) {
+  test(`closes the attempt after ${label} from the async fixture`, async () => {
+    const { context, objects, verify } = fixtures(129);
+    const delayed = deferredFixture();
+    const session = startAuthorityReview(context, object =>
+      object === objects[128] ? delayed.result : verify(object));
+    assert.equal(await session.verifySegment(objects.slice(0, 128)), 'pending');
+    const last = objects.slice(128);
+    const checking = session.verifySegment(last);
+    assert.equal(session.status, 'pending');
+
+    settle(delayed, verify(objects[127]));
+    assert.equal(await checking, 'rejected');
+    assert.equal(session.status, 'rejected');
+    await assert.rejects(session.verifySegment(last), /closed/);
+  });
+}
+
+test('verifies the same segment strings that it preflighted', async () => {
   const { context, objects, verify } = fixtures(2);
   const verified = [];
   const session = startAuthorityReview(context, object => {
@@ -190,11 +296,11 @@ test('verifies the same segment strings that it preflighted', () => {
     return verify(object);
   });
   const expected = objects.slice();
-  assert.equal(session.verifySegment(objects), 'verified-chain-only');
+  assert.equal(await session.verifySegment(objects), 'verified-chain-only');
   assert.deepEqual(verified, expected);
 });
 
-test('rejects malformed verifier results before retaining the next predecessor', () => {
+test('rejects malformed verifier results before retaining the next predecessor', async () => {
   const { context, objects, verify } = fixtures(2);
   for (const invalid of [
     { id: '' },
@@ -210,9 +316,9 @@ test('rejects malformed verifier results before retaining the next predecessor',
       checked.push(state.version);
       return { ...state, ...invalid };
     });
-    assert.equal(session.verifySegment(objects), 'rejected');
+    assert.equal(await session.verifySegment(objects), 'rejected');
     assert.deepEqual(checked, [1]);
-    assert.throws(() => session.verifySegment(objects), /closed/);
+    await assert.rejects(session.verifySegment(objects), /closed/);
   }
 });
 

@@ -48,11 +48,20 @@ export function startAuthorityReview(context, verifyFixture) {
   }
 
   return Object.freeze({
+    get status() {
+      return status;
+    },
+
     cancel() {
       return status === 'pending' ? close('cancelled') : status;
     },
 
-    verifySegment(objects) {
+    restart() {
+      if (status === 'pending') close('superseded');
+      return startAuthorityReview({ portfolio, root, purpose, target, floor }, verifyFixture);
+    },
+
+    async verifySegment(objects) {
       if (status !== 'pending') throw new Error('Review session is closed');
       if (running) throw new Error('A segment is already being checked');
       // A segment has exactly the next up-to-128 states. Short, empty and
@@ -74,7 +83,8 @@ export function startAuthorityReview(context, verifyFixture) {
         }
 
         for (const object of segment) {
-          const state = verifyFixture(object, previous);
+          const state = await verifyFixture(object, previous);
+          // Cancellation or restart can close this session while the fixture is pending.
           if (status !== 'pending') return status;
           const members = snapshotWriters(state?.writers);
           if (!state || state.portfolio !== portfolio || state.root !== root ||

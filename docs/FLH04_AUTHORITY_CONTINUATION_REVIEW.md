@@ -82,11 +82,21 @@ node --test tests/flh04-authority-continuation.test.mjs
 Zustände. Das Modell simuliert insbesondere den ablehnenden Rückgabewert
 eines Signaturverifiers. Es enthält keinen Signatur-, Wire-, Persistenz- oder
 Enrollment-Code. 16.384 Zustände bzw. 64 MiB sind ausschließlich Modellgrenzen
-für prüfbare Lastfälle. Bruchteile der Kette geben nur `pending` zurück.
-18 Tests decken die Grenzfälle, bekannte Forks und Floors, Kontextbindung,
+für prüfbare Lastfälle. Bruchteile der Kette ergeben `pending`.
+24 Tests decken die Grenzfälle, bekannte Forks und Floors, Kontextbindung,
 Manipulation, Ablehnung, Replay, Rollentrennung, Widerruf über die Grenze,
 Neustart, Abbruch während der Prüfung, konkurrierenden Segmentaufruf und
 Ressourcenfehler ab.
+
+Sechs Fälle steuern die Rückgaben der Fixture mit explizit aufgelösten oder
+abgelehnten Promises. Solange das Ergebnis aussteht, bleibt der Status
+`pending`. Ein konkurrierender Aufruf ändert den laufenden Versuch nicht.
+Abbruch oder Neustart schließen ihn auch bei einem verspäteten gültigen
+Ergebnis. Die Ersatzprüfung beginnt bei Genesis und braucht ihr eigenes
+Ergebnis. Fehler, leere Ergebnisse und ein früherer Zustand schließen den
+Versuch. Der positive Ausgang `verified-chain-only` beschreibt ausschließlich
+die strukturelle Prüfung im Modell. Der aktuelle Autorisierungsnachweis bleibt
+offen, ebenso X15 (unabhängiges Kryptoreview) und X16 (OAuth und getrennte Geräte).
 
 Der unabhängige Review muss vor dem Wire-Code insbesondere die exakten
 Invarianten an Segmentgrenzen, den Erwerb eines aktuellen autorisierten
@@ -99,8 +109,9 @@ Zwei-Geräte-Fall mit OAuth und unabhängigem Remote-Readback erforderlich.
 ### Fragen und erwartete Reviewbelege
 
 Prüfbasis ist der in [#427](https://github.com/joke0071/foliolab-open/pull/427)
-angegebene Head. Die synthetischen Einstiegspunkte sind
-`startAuthorityReview` und `verifySegment`. Die Vorprüfung und der
+angegebene Head mit der hier dokumentierten asynchronen Erweiterung. Die
+synthetischen Einstiegspunkte sind `startAuthorityReview`, `verifySegment`
+und `restart`. Die Vorprüfung und der
 Fixture-Verifier verwenden dieselben unveränderlichen Segmentstrings. Das
 Modell prüft die Form der Writerliste und ihre vertragliche Obergrenze von 64.
 
