@@ -196,6 +196,8 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainI
    if(!txs.some(t=>t.hash===id))txs.push(await read(host+'/api/v2/transactions/'+id));
   }
   const normalized=ethereumHistoryEvents({wallets,tokens,transactions:txs,transfers,internals,evidence:state.evidence,source:host,observedAt});normalized.issues.forEach(i=>issues.add(i));
+  const conflict=normalized.issues.find(i=>i==='reorg'||i.includes('conflict'));
+  if(conflict)throw Error(conflict);
   for(const token of tokens){
    const metadata=await read(host+'/api/v2/tokens/'+token.contract);
    const onchain=hex(await rpc('eth_call',[{to:token.contract,data:'0x313ce567'},tip.number]));
@@ -230,6 +232,7 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainI
    }
   }
   if(hash((await rpc('eth_getBlockByNumber',[tip.number,false])).hash)!==hash(tip.hash))throw Error('reorg');
+  abort(signal);
   // First reconcile candidate sums; no unmatched balance may become verified.
   const candidates=streams.map(s=>({...s,coverage:{...s.coverage,status:s.contract&&tokens.find(t=>t.contract===s.contract)?.balanceModel==='transfer'&&!issues.has('unsupported-token-model')&&!issues.has('token-metadata-conflict')&&!issues.has('missing-opening')&&!normalized.issues.length&&!issues.has('unfinalized-events')&&!issues.has('scanner-mismatch')&&!issues.has('scanner-unavailable')&&!issues.has('scanner-head-changed')?'verified':'partial'}}));
   let replay=replayWalletHistory({events:normalized.events,streams:candidates});const reconciliation=reconcileWalletHistory(replay,observations);

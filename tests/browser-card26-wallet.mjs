@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import {chromium,firefox,webkit} from 'playwright';
+import {openWalletEntry} from './browser-wallet-entry.mjs';
+import {openCSVFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {address,contract,cutoff,expectedEvents,expectedDeltas,card26Provider,card26LedgerModel,ledgerXpub} from './card26-wallet-fixture.mjs';
+import {ledgerCSV} from './ledger-live-fixture.mjs';
+import {createPosition} from '../src/model.js';
+import {replayWalletHistory} from '../src/wallet-history-core.js';
+
+const base='http://127.0.0.1:4173/',origin=new URL(base).origin;
+const password='Synthetic Card 26 restore only';
+const seed=await card26LedgerModel();
+seed.providers[0].type='wallet';
+seed.settings.autoRefresh=false;
+for(const [id,name,symbol,coinId,chain] of [['w02-eth','Wallet ETH','ETH','ethereum','evm'],['w02-token','Wallet Token','TEST','test','erc20']]){
+ seed.positions.push(createPosition({id,name,symbol,coinId,kind:'crypto',providerId:'p',accountId:'own',quantity:'1',price:'1',
+  wallet:{enabled:true,chain,chainId:1,address,contract:chain==='erc20'?contract:'',decimals:chain==='erc20'?24:18}},seed));
+}
+const read=page=>page.evaluate(async()=>{
+ const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
+ const db=await openPortfolioDB();try{
+  const record=await readPortfolioRecord(db);return {...record,model:JSON.parse(record.raw)};
+ }finally{db.close();}
+});
+const ready=page=>page.locator('#portfolioStorageState').filter({hasText:'IndexedDB aktiv'}).waitFor({state:'attached'});
+const file=(name,mimeType,buffer)=>({name,mimeType,buffer});
+const stripTimes=({acceptedAt,events,...record})=>({...record,events:events.map(({observedAt,...facts})=>facts)});
+const listing=events=>events.map(e=>[e.locator.kind,e.locator.index,e.quantityBaseUnits,e.contract,e.timestamp]);
+function checkHistory(session){
+ assert.deepEqual(listing(session.events),expectedEvents);
+ assert.equal(new Set(session.events.map(e=>e.id)).size,5);
+ const balances=replayWalletHistory(session).balances;
+ assert.deepEqual(balances.map(b=>[b.contract,b.knownDeltaBaseUnits,b.quantityBaseUnits,b.coverage]),
+  [[contract,expectedDeltas.token,null,'missing'],[null,expectedDeltas.eth,null,'missing']]);
+}
+
+for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
+ const browser=await ({chromium,firefox,webkit}[name]).launch({headless:true});
+ const context=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:900},timezoneId:'America/Los_Angeles'});
+ const page=await context.newPage(),errors=[];
+ page.on('pageerror',error=>errors.push(error.message));
+ page.on('dialog',dialog=>dialog.accept());
+ let provider=card26Provider(),hold=null;
+ const hosts=['eth.blockscout.com','ethereum-rpc.publicnode.com'];
+ const headers={'access-control-allow-origin':'*','access-control-allow-headers':'content-type','access-control-allow-methods':'GET, POST, OPTIONS'};
+ await context.route('**/*',async route=>{
+  const req=route.request(),url=new URL(req.url());
+  if(url.origin===origin)return route.continue();
+  if(!hosts.includes(url.hostname))return route.abort();
+  if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+  if(hold&&url.pathname.endsWith('/token-transfers')&&url.searchParams.has('index')){
+   await hold;
+   return route.abort().catch(()=>{});
+  }
+  const response=await provider.fetcher(req.url(),{method:req.method(),body:req.postData()});
+  return route.fulfill({status:response.status,headers,json:await response.json()});
+ });
+ const d=page.locator('#walletHistoryDialog'),control=key=>d.locator('[data-history="'+key+'"]');
+ async function openHistory(target=page){
+  await openWalletEntry(target);
+  const open=target.locator('#scanWalletHistory');
+  assert.ok(await open.isHidden());
+  await target.locator('#scanAddress').fill(address);
+  assert.ok(await target.locator('#saveDialog').isDisabled());
+  await open.click();
+  await target.locator('#walletHistoryDialog').waitFor();
+ }
+ const status=text=>control('status').filter({hasText:text}).waitFor();
+ const start=()=>control('start').click();
+ const resume=()=>control('resume').click();
+ const pause=()=>status('Das Abrufbudget für diesen Schritt ist erreicht.');
+ const accept=async()=>{
+  await control('accept').waitFor();await control('accept').press('Enter');
+  await status(/Historie dauerhaft gespeichert|Nicht gespeichert/).catch(async error=>{
+   throw Error('Historienübernahme: '+await control('status').innerText(),{cause:error});
+  });
+  assert.match(await control('status').innerText(),/Historie dauerhaft gespeichert/);
+ };
+ const blocked=async before=>{
+  assert.equal(await control('accept').isHidden(),true);
+  assert.deepEqual(await read(page),before);
+ };
+ try{
+  await page.goto(base+'tests/storage-origin.html');
+  await page.evaluate(async m=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();
+  },seed);
+  await page.goto(base+'?page=positions');await ready(page);
+  const before=await read(page);
+  await openHistory();
+  assert.deepEqual(await control('wallet').locator('option').evaluateAll(options=>options.map(o=>o.value)),['w02-eth','w02-token']);
+  await control('wallet').selectOption('w02-token');
+  await control('one-page').check();await start();await pause();await blocked(before);
+  assert.deepEqual(provider.calls.filter(x=>x==='transactions'||x.startsWith('token-transfers')),['transactions']);
+  await resume();await pause();await blocked(before);
+  assert.ok(!provider.calls.includes('token-transfers:next'),'first token page is a real nonterminal page');
+  await resume();await pause();await blocked(before);
+  assert.ok(provider.calls.includes('token-transfers:next'));
+  assert.ok(!provider.calls.includes('internal-transactions'));
+  await resume();await status('Vorschau bereit');assert.equal(await control('accept').isVisible(),true);
+  assert.deepEqual(await read(page),before);
+  await control('view').selectOption('events');
+  await control('records').getByText('Ereignisse (5)',{exact:true}).waitFor();
+  assert.match(await control('records').innerText(),/1\.234567890123456789012345/);
+  await control('from').fill(cutoff);
+  await control('records').getByText('Ereignisse (3)',{exact:true}).waitFor();
+  assert.match(await control('records').innerText(),/-0\.234567890123456789012345/);
+  assert.doesNotMatch(await control('records').innerText(),/1\.234567890123456789012345/);
+  await control('from').fill('');await control('from').press('Tab');
+  await control('records').getByText('Ereignisse (5)',{exact:true}).waitFor();await accept();
+  const resumed=await read(page),session=resumed.model.walletHistory.sessions.find(s=>s.walletKey==='w02-token');
+  checkHistory(session);
+  assert.equal(resumed.revision,before.revision+1);
+  for(const key of ['positions','bookings','journalEntries','openingPositions','externalCashFlows'])assert.deepEqual(resumed.model[key],before.model[key]);
+  assert.deepEqual(resumed.model.walletHistory.pending,[]);
+
+  await control('one-page').uncheck();await start();await status('Vorschau bereit');await accept();
+  const full=await read(page),fullSession=full.model.walletHistory.sessions.find(s=>s.walletKey==='w02-token');
+  assert.deepEqual(stripTimes(fullSession),stripTimes(session));
+  assert.equal(full.revision,resumed.revision+1);
+
+  await control('one-page').check();await start();await pause();await resume();await pause();
+  provider=card26Provider({loop:true});
+  await resume();await status('Der Explorer wiederholt denselben Seitenzeiger.');await blocked(full);
+  assert.ok(await control('resume').isDisabled());
+
+  provider=card26Provider();await start();await pause();await resume();await pause();
+  provider=card26Provider({reorg:true});
+  await resume();await status('Blockchain-Stand oder Quelldaten widersprüchlich.');await blocked(full);
+  assert.ok(await control('resume').isDisabled());
+  assert.equal(await control('output').innerText(),'');
+
+  provider=card26Provider();await start();await pause();await resume();await pause();
+  let release;
+  hold=new Promise(done=>{release=done;});
+  const requested=page.waitForRequest(request=>{
+   const url=new URL(request.url());return url.pathname.endsWith('/token-transfers')&&url.searchParams.has('index');
+  });
+  await resume();
+  try{await requested;await control('cancel').click();await status('Abgebrochen.');}
+  finally{release();hold=null;}
+  await blocked(full);
+  assert.ok(await control('resume').isEnabled());
+
+  await control('close').click();
+  await page.locator('#mobileNav [data-page="bookings"]').click();
+  await openCSVFromBookings(page);await selectCSVFormat(page,'preview');
+  const ledger=ledgerCSV([{'Account xpub':ledgerXpub,'Operation Fees':'0'},{'Account xpub':'different synthetic wallet','Operation Fees':'0'}]);
+  await page.locator('#csvFile').setInputFiles(file('synthetic-ledger.csv','text/csv',Buffer.from(ledger)));
+  await page.locator('[data-ledger-scope]').first().selectOption('wallet');
+  await page.locator('[data-ledger-scope]').last().selectOption('wallet');
+  for(const row of await page.locator('#csvReview details summary').all())await row.press('Enter');
+  assert.match(await page.locator('#csvReview').innerText(),/Quellenüberschneidung belegt · Bitcoin-Ausgang 0/);
+  assert.match(await page.locator('#csvReview').innerText(),/Quellenkonflikt/);
+  assert.ok(await page.locator('#saveDialog').isDisabled());
+  assert.deepEqual(await read(page),full);
+  await page.locator('#cancelDialog').press('Enter');
+  await page.locator('#editDialog').waitFor({state:'hidden'});
+
+  const encrypted=await page.evaluate(async password=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const {backup}=await import('/src/model.js');
+   const {createCompleteBackup}=await import('/src/complete-backup.js');
+   const {configureBackupPassword,encryptWithBackupPassword}=await import('/src/backup-vault.js');
+   const store=new PortfolioStorage(),model=await store.initialize();store.close();
+   await configureBackupPassword(password,password);
+   return encryptWithBackupPassword(JSON.stringify(createCompleteBackup(JSON.parse(backup(model)),null,model.walletHistory)));
+  },password);
+  const fresh=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:900}});
+  try{
+   await fresh.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+   const restored=await fresh.newPage();
+   restored.on('dialog',dialog=>dialog.accept(dialog.type()==='prompt'?password:undefined));
+   await restored.goto(base+'?page=positions');await ready(restored);
+   await restored.locator('#backupFile').setInputFiles(file('synthetic-backup.json','application/json',Buffer.from(encrypted)));
+   await restored.locator('#toast').filter({hasText:'Backup wiederhergestellt'}).waitFor();
+   const afterRestore=await read(restored);
+   assert.deepEqual(afterRestore.model.walletHistory,full.model.walletHistory);
+   checkHistory(afterRestore.model.walletHistory.sessions.find(s=>s.walletKey==='w02-token'));
+   await openHistory(restored);
+   const restoredDialog=restored.locator('#walletHistoryDialog');
+   await restoredDialog.locator('[data-history="wallet"]').selectOption('w02-token');
+   await restoredDialog.getByText('Gespeicherte Historie',{exact:true}).waitFor();
+   assert.ok(await restoredDialog.locator('[data-history="resume"]').isDisabled());
+   assert.deepEqual(await read(restored),afterRestore);
+  }finally{await fresh.close();}
+
+  // Replace the portfolio through the restore entry while this tab retains the old checkpoint.
+  const changedModel=JSON.parse(full.raw);
+  changedModel.positions.find(p=>p.id==='w02-token').wallet.decimals=25;
+  await page.locator('#mobileNav [data-page="positions"]').click();
+  await page.locator('#backupFile').setInputFiles(file('different-token-scope.json','application/json',Buffer.from(JSON.stringify(changedModel))));
+  await page.locator('#toast').filter({hasText:'Backup wiederhergestellt'}).waitFor();
+  const changed=await read(page);assert.equal(changed.model.positions.find(p=>p.id==='w02-token').wallet.decimals,25);
+  await openHistory();await control('wallet').selectOption('w02-token');
+  const callsBefore=provider.calls.length;
+  await resume();await status('Wallet-Zuordnung des Abrufstands passt nicht mehr');await blocked(changed);
+  assert.equal(provider.calls.length,callsBefore);
+
+  assert.deepEqual(errors,[]);
+  console.log('CARD 26 '+name+': 4 one-page scanner steps and full fetch equal; 5 exact events, UTC/24 decimals, unknown balances; abort/scope/reorg/loop zero writes; Ledger BTC overlap/conflict and encrypted UI restore PASS');
+ }finally{await context.close();await browser.close();}
+}
