@@ -1,0 +1,90 @@
+import {A, B, C, T, H, transaction, transfer} from './ethereum-history-fixtures.mjs';
+import {provider as bitcoinProvider,tx as bitcoinTransaction} from './bitcoin-history-fixtures.mjs';
+import {at,ledgerModel,txid} from './ledger-live-fixture.mjs';
+import {fetchBitcoinHistory} from '../src/bitcoin-history.js';
+import {acceptHistory,bitcoinHistoryScope,historyPreview} from '../src/wallet-history-state.js';
+
+export const address=A,contract=T,cutoff='2025-01-02';
+const received='1234567890123456789012345',sent='234567890123456789012345';
+const hex=n=>'0x'+BigInt(n).toString(16);
+const blocks=['2025-01-01T23:59:59.000Z','2025-01-02T00:00:00.000Z'].map((at,i)=>
+ ({hash:H(10+i),number:hex(10+i),timestamp:hex(Date.parse(at)/1000)}));
+const transactions=[
+ transaction(1,{value:'200'}),
+ transaction(2,{from:A,to:T,value:'0'})
+];
+const tokenLogs=[transfer(3,{value:received}),transfer(8,{from:A,to:C,value:sent})];
+for(const [i,{tx,evidence}] of transactions.entries()){
+ const block=blocks[i],{item,log}=tokenLogs[i];
+ evidence.block=block;
+ Object.assign(evidence.transaction,{blockHash:block.hash,blockNumber:block.number});
+ Object.assign(evidence.receipt,{blockHash:block.hash,blockNumber:block.number});
+ Object.assign(log,{transactionHash:tx.hash,blockHash:block.hash});
+ Object.assign(item,{transaction_hash:tx.hash,block_hash:block.hash,total:{...item.total,decimals:'24'},token:{...item.token,decimals:'24'}});
+ evidence.receipt.logs.push(log);
+ tx.block_number=10+i;
+}
+transactions[0].tx.token_transfers=[tokenLogs[0].item];
+const trace={type:'call',index:2,transaction_hash:H(2),block_number:11,timestamp:cutoff+'T00:00:00.000Z',
+ success:true,value:'15',from:{hash:B},to:{hash:A}};
+const tokenCursor={index:8,block_number:11};
+export const expectedEvents=[
+ ['log','3',received,T,'2025-01-01T23:59:59.000Z'],
+ ['subindex','0','200',null,'2025-01-01T23:59:59.000Z'],
+ ['fee','0','-6',null,cutoff+'T00:00:00.000Z'],
+ ['instruction','2','15',null,cutoff+'T00:00:00.000Z'],
+ ['log','8','-'+sent,T,cutoff+'T00:00:00.000Z']
+];
+export const expectedDeltas={eth:'209',token:'1000000000000000000000000'};
+
+// Public deterministic test vector also used by browser-ledger-xpub.mjs.
+export const ledgerXpub='xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V';
+export async function card26LedgerModel(){
+ const model=ledgerModel(),position=model.positions[0];
+ const wallet={...position.wallet,chain:'btc-hd',address:ledgerXpub,addressType:'p2wpkh'};
+ position.wallet=wallet;
+ const tx=bitcoinTransaction(1,2480000);
+ tx.txid=txid;
+ tx.status.block_time=Date.parse(at)/1000;
+ tx.vout[0].scriptpubkey_address='bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
+ const result=await fetchBitcoinHistory({wallets:[{...wallet,accountId:position.accountId}],fetcher:bitcoinProvider([tx]).fetcher,observedAt:at});
+ return acceptHistory(model,historyPreview(result,{id:'wallet-history:wallet',chain:'btc',walletKey:position.id,walletScopeDigest:bitcoinHistoryScope(wallet),acceptedAt:at}));
+}
+
+export function card26Provider({loop=false,reorg=false,logConflict=false}={}){
+ const calls=[];
+ async function fetcher(url,{method,body}={}){
+  const {pathname,searchParams}=new URL(url);let data;
+  if(method==='POST'){
+   const {method,params}=JSON.parse(body);
+   const evidence=transactions.find(t=>t.tx.hash===params[0])?.evidence;
+   const tip=blocks.at(-1);
+   switch(method){
+    case 'eth_chainId':data='0x1';break;
+    case 'eth_getBlockByNumber':data=blocks.find(b=>b.number===params[0])||tip;
+     if(reorg&&params[0]==='finalized')data={...tip,hash:H(12)};break;
+    case 'eth_getTransactionReceipt':data=evidence.receipt;break;
+    case 'eth_getTransactionByHash':data=evidence.transaction;break;
+    case 'eth_getBalance':data=hex(expectedDeltas.eth);break;
+    case 'eth_call':data=params[0].data==='0x313ce567'?hex(24):hex(expectedDeltas.token);break;
+    default:throw Error('Unexpected RPC '+method);
+   }
+   calls.push(method);
+   return {ok:true,status:200,json:async()=>({jsonrpc:'2.0',id:1,result:data})};
+  }
+  const kind=pathname.split('/').at(-1),next=searchParams.has('index');
+  calls.push(kind+(next?':next':''));
+  if(pathname.endsWith('/tokens/'+T))data={address_hash:T,type:'ERC-20',decimals:'24'};
+  else if(kind==='transactions')data={items:transactions.map(t=>t.tx).reverse(),next_page_params:null};
+  else if(kind==='token-transfers'){
+   const item=tokenLogs[next?0:1].item;
+   data={items:[logConflict?{...item,total:{...item.total,value:'3'}}:item],next_page_params:!next||loop?tokenCursor:null};
+  }
+  else if(kind==='internal-transactions')data={items:[trace],next_page_params:null};
+  else if(kind==='token-balances')data=[{token:{address_hash:T,decimals:'24'},value:expectedDeltas.token}];
+  else if(pathname==='/api/v2/addresses/'+A)data={coin_balance:expectedDeltas.eth};
+  else throw Error('Unexpected indexer request '+pathname);
+  return {ok:true,status:200,json:async()=>structuredClone(data)};
+ }
+ return {fetcher,calls};
+}

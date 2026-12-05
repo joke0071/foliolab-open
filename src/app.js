@@ -2356,6 +2356,7 @@ function openWalletImport({accountId}={}){
     '<label class="field"><span>Staking-Asset auswählen</span><select id="scanAsset" aria-describedby="scanAssetInfo">'+options([['','Keine Vorauswahl'],...STAKING_ASSETS.map(a=>[a.id,a.name+' ('+a.ticker+') · '+STAKING_MODES[a.mode]])],'')+'</select></label>'+
     '<p id="scanAssetInfo" class="small-help" role="status">Nicht alle Staking-Positionen sind anhand einer öffentlichen Adresse automatisch erkennbar.</p></details>'+
   '<div class="wallet-scan-action"><button class="btn primary" type="button" id="scanWalletButton">Coins suchen</button><p id="scanWalletStatus" class="small-help" role="status">Noch keine Suche gestartet.</p></div>'+
+  '<button class="btn outline hidden" type="button" id="scanWalletHistory">Wallet-Historie öffnen</button>'+
   '<div id="walletScanResults" class="wallet-scan-results"></div>'+
   '<section id="scanSaveSettings" class="wallet-save-settings hidden"><h3>Wo möchtest du die Coins speichern?</h3>'+
     '<p class="small-help">Die gefundenen Coins werden unter dieser Wallet in FolioLab abgelegt. Du kannst auch einen vorhandenen Anbieter verwenden.</p>'+
@@ -2427,6 +2428,21 @@ function openWalletImport({accountId}={}){
   $('scanHdField').classList.toggle('hidden',!hd);
   $('scanAddress').placeholder=hd?'xpub… / ypub… / zpub…':network==='btc'?'bc1… / 1… / 3…':network==='sol'?'Solana-Adresse':network==='xrp'?'r…':'0x… / öffentliche Adresse';
  };
+ const historyPositions=()=>{
+  const address=$('scanAddress').value.trim().toLowerCase();
+  if($('scanNetwork').value!=='1'||!/^0x[0-9a-f]{40}$/.test(address))return [];
+  const matches=model.positions.filter(({wallet:w})=>w?.enabled&&['evm','erc20'].includes(w.chain)&&
+   Number(w.chainId||1)===1&&w.address.toLowerCase()===address);
+  return new Set(matches.map(p=>p.accountId)).size===1?matches:[];
+ };
+ $('scanWalletHistory').onclick=()=>{
+  const matches=historyPositions();
+  if(!matches.length)return;
+  const opener=dialogOpener;
+  if(!closeDialog({force:true}))return;
+  walletScanGeneration++;
+  walletHistoryUI.open(matches[0].id,opener,matches.map(p=>p.id));
+ };
  const resetWalletScan=()=>{
   const hadScan=$('scanWalletStatus').textContent!=='Noch keine Suche gestartet.';
   walletScanGeneration++;
@@ -2437,6 +2453,7 @@ function openWalletImport({accountId}={}){
   updateSave();
   const staking=lookupStakingAsset($('scanAsset').value);
   $('scanWalletButton').disabled=Boolean(staking&&!staking.scannerNetwork);
+  $('scanWalletHistory').classList.toggle('hidden',!historyPositions().length);
  };
  $('scanNetwork').addEventListener('change',()=>{
   const addressWasEntered=Boolean($('scanAddress').value.trim());
