@@ -228,7 +228,7 @@ FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 
 | 19 | Verknüpfte Objekte allgemein verwalten | Die sichere Kontolöschung gehört zu P0. Die allgemeine Verwaltung beliebiger verknüpfter Objekte ist zurückgestellt. |
 | 25 | Staking und Auszahlungen auf Sonderketten | Die CSV-Profile decken belegte Rewards ab. Historische P-Chain-/Sonic-Rekonstruktion erweitert den Datenbedarf. |
 | 27 | Lesende Börsen-API | Zusätzliche Zugangs- und Schlüsselverwaltung entfällt beim lokalen Dateiimport. |
-| 28 | PDF-Parsing | Die sechs strukturierten Exportprofile decken den vorgesehenen Einstieg ab. |
+| 28 | PDF-Parsing | Produktumfang zurückgestellt. [Machbarkeitsprüfung AP43/I09 · FLH06](AP43_PDF_BELEGE_MACHBARKEIT.md) auf SW472: CSV bleibt der Buchungsweg. Für flatex AT und Trade Republic AT fehlt ein autorisiertes Mehrseiten-Belegpaar zum Format- und Dublettenabgleich. |
 | 29 | CoinMarketCap-Originalindex | Externe Marktstimmung und Lizenzpflege liegen außerhalb des Ziels. |
 | 30 | CNN-Originalindex | Ein zusätzlicher Datenfeed verbessert die Portfoliorekonstruktion nicht. |
 | 31 | Verschlüsselter Mehrgeräte-Sync | Der Fokus liegt auf einem lokalen Portfolio mit portablem Backup. |
