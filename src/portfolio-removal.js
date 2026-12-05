@@ -79,9 +79,155 @@ function standaloneMovement(draft,entry,post,position,id,sequence,source){
 
 const jointTypes=new Set(['transfer','swap','merger','flatex_cancellation']);
 const flatexFields=['netAugmentation','netSettlement','netMember','netFunding','netFundingMember','flatexCancellation'];
+const linkedTypes=new Set(['transfer','swap','merger','flatex_cancellation','split','isin_change','ticker_change','correction']);
+const deletedKeys=b=>[
+ b.importSource&&deletedImportFingerprint(b.importSource),
+ b.importFingerprint&&sourceDigest(JSON.stringify(['booking-fingerprint',b.importFingerprint])),
+].filter(Boolean);
+
+function linkedRemoval(model,request){
+ const scope=removalScope(model,request);
+ const {accounts,positions,bookings}=scope;
+ const byPosition=new Map(model.positions.map(p=>[p.id,p]));
+ const byAccount=new Map(model.accounts.map(a=>[a.id,a]));
+ const journal=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
+ const owner=new Map(),sharedJournals=new Set(),selectedEntries=new Set(),evidence=new Set(),sourceKeys=new Set();
+ const conflicts=new Map(),counterparts=new Map();
+ const block=(kind,id,reason)=>{
+  const key=JSON.stringify([kind,id]);
+  if(!conflicts.has(key))conflicts.set(key,{kind,id,reason});
+ };
+ const touchesBooking=b=>[b.positionId,b.targetPositionId,b.cashPositionId].some(id=>positions.has(id))||accounts.has(b.accountId);
+ const touchesEntry=e=>positions.has(e.cashPositionId)||e.postings.some(p=>positions.has(p.positionId)||accounts.has(p.accountId));
+ const hasOwnAccount=p=>p&&byAccount.get(p.accountId)?.providerId===p.providerId&&byAccount.has(p.accountId);
+ for(const p of model.positions){
+  if(p.representedByPositionId&&(positions.has(p.id)||positions.has(p.representedByPositionId))){
+   const linked=byPosition.get(p.representedByPositionId);
+   const own=positions.has(p.id),other=own?linked:p;
+   block('position',other?.id??p.id,'Wirtschaftliche Zuordnung zwischen „'+p.name+'“ und „'+(linked?.name??p.representedByPositionId)+'“.');
+  }
+  if(positions.has(p.id)&&(!hasOwnAccount(p)||p.wallet?.enabled||p.wallet?.address||p.wallet?.xpub||
+   (p.economicRole??'standard')!=='standard'||(p.valuationMode??'included')!=='included'))
+   block('position',p.id,'Die Position hat eine Wallet, eine wirtschaftliche Zuordnung oder kein eindeutig belegtes Konto.');
+ }
+ for(const b of model.bookings){
+  if(b.journalEntryId){
+   if(owner.has(b.journalEntryId))sharedJournals.add(b.journalEntryId);
+   else owner.set(b.journalEntryId,b);
+  }
+  if(!bookings.has(b.id))continue;
+  const p=byPosition.get(b.positionId),entry=journal.get(b.journalEntryId);
+  if(!positions.has(b.positionId)||!hasOwnAccount(p)||p.accountId!==b.accountId||!entry||entry.date!==b.date||entry.type!==b.type){
+   block('booking',b.id,'Buchung, Position, Konto und Journal sind nicht eindeutig zugeordnet.');
+   continue;
+  }
+  selectedEntries.add(entry.id);
+  for(const id of entry.evidenceIds??[])evidence.add(id);
+  for(const key of deletedKeys(b))sourceKeys.add(key);
+  if(b.targetPositionId&&!positions.has(b.targetPositionId)||b.transferGroupId||b.transferMatch||
+   b.netReconciliation||flatexFields.some(key=>b[key])||b.importSource&&
+   !sourceUnmodified({journalEntries:[entry]},b)||b.importFingerprint&&!b.importSource)
+   block('booking',b.id,'Die Buchung hat eine gemeinsame Zuordnung oder ihre Importherkunft ist nicht eindeutig belegt.');
+ }
+ const hasOriginals=(audit)=>audit?.originals?.some(({booking,journal})=>
+  bookings.has(booking.id)||touchesBooking(booking)||touchesEntry(journal));
+ for(const entry of model.journalEntries){
+  const b=owner.get(entry.id),postings=entry.postings.filter(post=>post.positionId);
+  const linkedAudit=[entry.managementAudit,entry.krakenWithdrawal,entry.bitpandaWithdrawal].some(hasOriginals)||
+   entry.managementAudit?.afterBookings?.some(row=>row&&bookings.has(row.id));
+  const flatexLink=entry.flatexOrderCashBookingId||entry.flatexOrderTradeBookingId;
+  if(linkedAudit||bookings.has(flatexLink)){
+   block(b?'booking':'journal',b?.id??entry.id,'Ein gespeicherter Änderungs- oder Abrechnungsnachweis verwendet diesen Vorgang.');
+  }
+  if(!selectedEntries.has(entry.id)){
+   if(!b&&entry.type==='legacy-opening'&&postings.length===1&&positions.has(postings[0].positionId)&&
+    byPosition.get(postings[0].positionId)?.accountId===postings[0].accountId){
+    selectedEntries.add(entry.id);
+   }else if(touchesEntry(entry)||entry.evidenceIds?.some(id=>evidence.has(id))){
+    block(b?'booking':'journal',b?.id??entry.id,'Eine weitere Buchung verwendet die Position, das Konto oder denselben Quellbeleg.');
+   }
+   continue;
+  }
+  if(!b||sharedJournals.has(entry.id)||!postings.some(p=>p.positionId===b.positionId)||
+   entry.postings.some(p=>p.positionId?byPosition.get(p.positionId)?.accountId!==p.accountId:p.accountId!=null)||
+   linkedTypes.has(entry.type)||flatexLink||entry.transferGroupId||entry.netSettlementId||entry.netFundingId||entry.detachedLots){
+   block('booking',b?.id??entry.id,'Der Journalvorgang hat keine eindeutige, einzeln umkehrbare Zugehörigkeit.');
+   continue;
+  }
+  const other=postings.filter(post=>!positions.has(post.positionId));
+  if(!other.length)continue;
+  const [post]=other,cash=byPosition.get(post.positionId),asset=byPosition.get(b.positionId);
+  if(other.length!==1||!['buy','sell'].includes(b.type)||entry.status!=='recorded'||
+   b.cashPositionId!==post.positionId||entry.cashPositionId!==post.positionId||post.role!=='cash'||post.uncovered||
+   post.quantityDeltaExact===null||post.quantityDeltaExact!==post.amountBookEURExact||
+   asset.currency!=='EUR'||!hasOwnAccount(cash)||cash.kind!=='cash'||cash.currency!=='EUR'||cash.wallet?.enabled||
+   cash.representedByPositionId||(cash.economicRole??'standard')!=='standard'||(cash.valuationMode??'included')!=='included'){
+   block('booking',b.id,'Die Buchung hat einen Gegenposten, dessen eigenständige Umkehr nicht eindeutig belegt ist.');
+   continue;
+  }
+  const counter=counterparts.get(cash.id)??{amount:0n,from:entry.date};
+  counter.amount-=units(post.quantityDeltaExact);
+  if(entry.date<counter.from)counter.from=entry.date;
+  counterparts.set(cash.id,counter);
+ }
+ for(const b of model.bookings)if(!bookings.has(b.id)&&(touchesBooking(b)||deletedKeys(b).some(key=>sourceKeys.has(key))||
+  bookings.has(b.flatexCancellation?.originalBookingId)))
+  block('booking',b.id,'Eine andere Buchung verwendet die Position, das Konto oder dieselbe Importidentität.');
+ for(const entry of model.journalEntries){
+  if(selectedEntries.has(entry.id))continue;
+  const post=entry.postings.find(p=>counterparts.has(p.positionId)&&entry.date>=counterparts.get(p.positionId).from&&
+   (p.uncovered||linkedTypes.has(entry.type)||entry.legacyOpening||entry.opening));
+  if(post){const b=owner.get(entry.id);block(b?'booking':'journal',b?.id??entry.id,'Dieser Vorgang hängt vom Verlauf des Gegenkontos ab.');}
+ }
+ for(const row of model.csvSourceState?.links??[]){
+  if(!bookings.has(row.bookingId)&&(accounts.has(row.accountId)||positions.has(row.positionId))){
+   const kind=row.bookingId&&model.bookings.some(b=>b.id===row.bookingId)?'booking':row.positionId?'position':'account';
+   const id=kind==='booking'?row.bookingId:row.positionId??row.accountId;
+   block(kind,id,row.removed?'Eine gespeicherte Löschmarkierung ist an dieses Objekt gebunden.':'Die Quellenzuordnung wird weiterhin als Beleg verwendet.');
+  }
+ }
+ for(const row of model.flatexNetRemovals??[])if(touchesBooking(row.booking)||touchesEntry(row.journal))
+  block('position',row.booking.positionId,'Ein gespeicherter Abrechnungsnachweis verwendet diese Position.');
+ for(const template of model.csvTemplates??[])if(accounts.has(template.accountId)||accounts.has(template.cashAccountId)){
+  const id=accounts.has(template.accountId)?template.accountId:template.cashAccountId;
+  block('account',id,'Eine gespeicherte CSV-Vorlage verwendet dieses Konto.');
+ }
+ const allocationAccount=model.settings?.allocationPlan?.accountId;
+ if(accounts.has(allocationAccount))block('account',allocationAccount,'Der Zielplan verwendet dieses Konto.');
+ for(const key of ['sessions','pending'])for(const row of model.walletHistory?.[key]??[])if(positions.has(row.walletKey))
+  block('position',row.walletKey,'Eine gespeicherte Wallet-Historie verwendet diese Position.');
+ const blocks=[...conflicts.values()];
+ const result={...scope,blocks,counterparts,selectedEntries};
+ if(blocks.length)return result;
+ try{
+  result.draft=preparePortfolioRemoval(model,request,result);
+ }catch(error){
+  if(!counterparts.size||!/Bestand|FIFO|Eröffnung/i.test(error.message))throw error;
+  for(const id of counterparts.keys())blocks.push({kind:'position',id,reason:'Ohne den Gegenposten lässt sich der Bestand dieses Gegenkontos nicht vollständig aus dem Journal ableiten.'});
+ }
+ return result;
+}
+
+export function previewLinkedPortfolioRemoval(model,request){
+ const {items,positions,bookings,blocks,counterparts,selectedEntries,draft}=linkedRemoval(model,request);
+ const balances=draft?[...counterparts].map(([id,{amount}])=>{
+  const position=model.positions.find(p=>p.id===id);
+  return {id,name:position.name,account:model.accounts.find(a=>a.id===position.accountId).name,
+   before:position.quantityExact,after:draft.positions.find(p=>p.id===id).quantityExact,amount:exact(amount)};
+ }):[];
+ const members=request.kind==='account'?model.positions.filter(p=>positions.has(p.id)):[];
+ const openingCount=model.journalEntries.filter(entry=>(entry.opening||entry.legacyOpening)&&selectedEntries.has(entry.id)).length;
+ return {items,members,openingCount,count:bookings.size,blocks,balances,draft};
+}
+
+export function prepareLinkedPortfolioRemoval(model,request){
+ const {draft,blocks}=linkedRemoval(model,request);
+ if(!draft)throw Error(blocks[0].reason);
+ return draft;
+}
 
 export function preparePortfolioRemoval(model,request,scope=removalScope(model,request)){
- const {kind,accounts,positions,bookings}=scope,draft=structuredClone(model);
+ const {kind,accounts,positions,bookings,selectedEntries,counterparts}=scope,draft=structuredClone(model);
  const localPositions=new Map(model.positions.map(p=>[p.id,p]));
  const livePost=post=>!positions.has(post.positionId)&&!accounts.has(post.accountId);
  const selected=model.bookings.filter(b=>bookings.has(b.id));
@@ -115,7 +261,7 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
  const attached=new Map(draft.bookings.map(b=>[b.journalEntryId,b]));
  const affected=new Set();
  let sequence=draft.journalEntries.reduce((max,e)=>Math.max(max,e.sequence??0),0);
- draft.journalEntries=draft.journalEntries.flatMap(entry=>{
+ draft.journalEntries=selectedEntries?draft.journalEntries.filter(entry=>!selectedEntries.has(entry.id)):draft.journalEntries.flatMap(entry=>{
   const b=attached.get(entry.id),selectedBooking=b&&bookings.has(b.id);
   const postings=entry.postings.filter(livePost),touches=postings.length!==entry.postings.length;
   const singleJoint=kind==='booking'&&selectedBooking&&entry.type==='transfer';
@@ -243,7 +389,7 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
   shot.totalEURExact=exact(units(shot.totalEURExact??shot.total)-amount-missing);
   shot.total=Number(shot.totalEURExact);
  }
- for(const b of draft.bookings){
+ if(!selectedEntries)for(const b of draft.bookings){
   if(owned.has(b.id)&&b.importSource)b.importSource.ownedSnapshot=bookingOwnership(draft,b);
  }
  // Carry any revised lots through the existing transfer groups and joint postings.
@@ -260,7 +406,8 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
   for(const pair of neighbours)if(pair.some(id=>affected.has(id)))for(const id of pair)affected.add(id);
  }
  const retained=[...affected].filter(id=>!positions.has(id)&&!localPositions.get(id)?.wallet?.enabled);
- rebuildJournalPositions(draft,retained,{allowUncovered:true});
+ if(selectedEntries)rebuildJournalPositions(draft,[...counterparts.keys()]);
+ else rebuildJournalPositions(draft,retained,{allowUncovered:true});
  rebuildAssets(draft);
  return draft;
 }

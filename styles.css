@@ -1669,6 +1669,9 @@
 .detail-action-row>details{margin:0}
 .detail-action-row>details>summary{width:calc(100% - 100px);min-height:44px;box-sizing:border-box;line-height:1.4}
 .detail-action-row>.detail-edit{position:absolute;right:0;top:0;min-width:88px;min-height:44px;padding:8px 4px;box-sizing:border-box}
+.detail-action-row:has(>.position-direct-remove)>details>summary{width:calc(100% - 88px)}
+.position-direct-remove{position:absolute;right:0;top:0;min-width:76px;min-height:44px;padding:8px 4px}
+#providerOverview .danger-link{min-height:44px}
 .detail-action-row>.reference-protection{display:block;font-size:11px;margin:0 0 6px}
 #positionList .position-entry>.position-card-tools:empty{display:none}
 #positionList .position-entry>.holding-row{grid-column:1/-1}
@@ -2895,6 +2898,9 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #bookingUndoActions[hidden],#bookingImportResult[hidden],.booking-undo[hidden] {display:none}
 .toast-undo {border:0;background:transparent;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;pointer-events:auto}
 .toast-undo:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.toast.linked-undo-notice {pointer-events:auto}
+#linkedRemovalConflicts,#linkedRemovalBalances {overflow-wrap:anywhere}
+#linkedRemovalConflicts a {display:inline-flex;align-items:center;min-height:44px;color:var(--green-dark,#1e5138)}
 .booking-import-packages {list-style:none;padding:0;margin:0}
 .booking-import-packages>li {display:grid;gap:4px;padding-block:12px;border-block-end:1px solid var(--line,#dce0e8);overflow-wrap:anywhere}
 .booking-import-packages>li>span {font-size:.875rem}
