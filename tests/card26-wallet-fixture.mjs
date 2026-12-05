@@ -1,6 +1,7 @@
 import {A, B, C, T, H, transaction, transfer} from './ethereum-history-fixtures.mjs';
 import {provider as bitcoinProvider,tx as bitcoinTransaction} from './bitcoin-history-fixtures.mjs';
-import {at,ledgerModel,txid} from './ledger-live-fixture.mjs';
+import {at,ledgerCSV,ledgerModel,txid} from './ledger-live-fixture.mjs';
+import {createPosition} from '../src/model.js';
 import {fetchBitcoinHistory} from '../src/bitcoin-history.js';
 import {acceptHistory,bitcoinHistoryScope,historyPreview} from '../src/wallet-history-state.js';
 
@@ -36,6 +37,23 @@ export const expectedEvents=[
  ['log','8','-'+sent,T,cutoff+'T00:00:00.000Z']
 ];
 export const expectedDeltas={eth:'209',token:'1000000000000000000000000'};
+
+export function addCard26EthereumPositions(model){
+ for(const [id,name,symbol,coinId,chain] of [['w02-eth','Wallet ETH','ETH','ethereum','evm'],['w02-token','Wallet Token','TEST','test','erc20']]){
+  model.positions.push(createPosition({id,name,symbol,coinId,kind:'crypto',providerId:'p',accountId:'own',quantity:'1',price:'1',
+   wallet:{enabled:true,chain,chainId:1,address,contract:chain==='erc20'?contract:'',decimals:chain==='erc20'?24:18}},model));
+ }
+ return model;
+}
+export const ethereumLedgerRows={
+ log:{'Currency Ticker':'TEST','Operation Date':expectedEvents[0][4],'Operation Amount':'1.234567890123456789012345',
+  'Operation Hash':`eip155:1:${H(1)}:log:3:${contract}`},
+ trace:{'Currency Ticker':'ETH','Operation Date':expectedEvents[3][4],'Operation Amount':'0.000000000000000015',
+  'Operation Hash':`eip155:1:${H(2)}:blockscout-trace:2:${blocks[1].hash}`}
+};
+export function ethereumLedgerCSV(rows){
+ return ledgerCSV(rows.map(row=>({'Account xpub':address,'Operation Fees':'0',...row})));
+}
 
 // Public deterministic test vector also used by browser-ledger-xpub.mjs.
 export const ledgerXpub='xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V';
