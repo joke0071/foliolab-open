@@ -255,6 +255,7 @@ jobs:
           node tests/browser-eodhd-worker.mjs
           node tests/browser-market-diagnostics.mjs
           node tests/browser-market-diagnostic-export.mjs
+          node tests/browser-card30-cnn-zero.mjs
           node tests/live-probes.mjs
           node tests/browser-accessibility-audit.mjs
           node tests/browser-portfolio-scale.mjs

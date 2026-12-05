@@ -16,6 +16,7 @@ const hashes = {
   'live-acceptance-cross': 'f4466f8bf21a16ccf26b57e4168a9f25befccd89d677b5ec551caab86e65dd7f',
 };
 const releaseJobs = ['live-acceptance-chromium', 'live-acceptance-cross'];
+const cnnPreviewGate = '          node tests/browser-card30-cnn-zero.mjs\n';
 const annualReleaseGates = {
   'live-acceptance-chromium': '          ANNUAL_BASE="$ACCEPTANCE_BASE" node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-chromium.log\n',
   'live-acceptance-cross': '          ANNUAL_BASE="$ACCEPTANCE_BASE" ANNUAL_ENGINES=firefox,webkit node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-cross.log\n',
@@ -127,6 +128,7 @@ function originalContractWithOnlyPinnedCaches(source) {
   '          CASH_UX_BASE="$ACCEPTANCE_BASE" node tests/browser-cash-account-ux.mjs 2>&1 | tee artifacts/gates/production-cash-ux-chromium.log\n',
   '          CASH_UX_BASE="$ACCEPTANCE_BASE" CASH_UX_ENGINES=firefox,webkit node tests/browser-cash-account-ux.mjs 2>&1 | tee artifacts/gates/production-cash-ux-cross.log\n',
   '          node tests/browser-market-diagnostic-export.mjs\n',
+  cnnPreviewGate,
   '            MARKET_REPORT_ENGINES=firefox,webkit node tests/browser-market-diagnostic-export.mjs\n',
   '          node tests/browser-etf-source-recovery.mjs\n',
   '            ETF_SOURCE_ENGINES=firefox,webkit node tests/browser-etf-source-recovery.mjs\n',
@@ -167,6 +169,7 @@ function originalContractWithOnlyPinnedCaches(source) {
  return reduced;
 }
 function validate(s) {
+  assert.ok(jobBody(s, 'test').includes(cnnPreviewGate), 'The synthetic CNN preview requires the checkout browser gate');
   for(const [job,line] of Object.entries(annualReleaseGates))
     assert.ok(jobBody(s,job).includes(line),'The annual portfolio gate is required in '+job);
   const sealed=originalContractWithOnlyPinnedCaches(historicalCrossEngineLayout(s));
