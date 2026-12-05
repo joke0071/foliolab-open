@@ -1670,6 +1670,7 @@
 .detail-action-row>details>summary{width:calc(100% - 100px);min-height:44px;box-sizing:border-box;line-height:1.4}
 .detail-action-row>.detail-edit{position:absolute;right:0;top:0;min-width:88px;min-height:44px;padding:8px 4px;box-sizing:border-box}
 .detail-action-row:has(>.position-direct-remove)>details>summary{width:calc(100% - 88px)}
+.position-detail-actions:has(>.position-direct-remove){min-height:44px}
 .position-direct-remove{position:absolute;right:0;top:0;min-width:76px;min-height:44px;padding:8px 4px}
 #providerOverview .danger-link{min-height:44px}
 .detail-action-row>.reference-protection{display:block;font-size:11px;margin:0 0 6px}
