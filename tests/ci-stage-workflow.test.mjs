@@ -72,6 +72,8 @@ function originalContractWithOnlyPinnedCaches(source) {
  let reduced=normalizeUbuntuMirrorSetup(source);
  const additions=[
   '          node tests/browser-portfolio-analysis.mjs\n',
+  '          node tests/browser-card25-sonic.mjs\n',
+  '            UI_QUALITY_ENGINES=firefox,webkit node tests/browser-card25-sonic.mjs\n',
   '          node tests/browser-card26-wallet.mjs\n',
   '            HISTORY_ENGINES=firefox,webkit node tests/browser-card26-wallet.mjs\n',
   '          node tests/browser-restore-deposits.mjs\n',

@@ -152,6 +152,7 @@ jobs:
           node tests/browser-wallet-history-core.mjs
           node tests/browser-pchain-evidence.mjs
           node tests/browser-sonic-staking-evidence.mjs
+          node tests/browser-card25-sonic.mjs
           node tests/browser-bitcoin-history.mjs
           node tests/browser-ethereum-history.mjs
           node tests/browser-history-storage.mjs
@@ -360,6 +361,7 @@ jobs:
             FIN_E2E_ENGINES=firefox,webkit node tests/browser-fin-e2e.mjs
             PCHAIN_ENGINES=firefox,webkit node tests/browser-pchain-evidence.mjs
             SONIC_EVIDENCE_ENGINES=firefox,webkit node tests/browser-sonic-staking-evidence.mjs
+            UI_QUALITY_ENGINES=firefox,webkit node tests/browser-card25-sonic.mjs
             FLH03_ABCE_ENGINES=firefox,webkit node tests/browser-flh03-abce.mjs
             DIALOG_NATIVE_ENGINES=firefox,webkit node tests/browser-dialog-native-navigation.mjs
             RESTORE_ENGINES=firefox,webkit node tests/browser-restore-deposits.mjs
