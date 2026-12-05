@@ -156,7 +156,7 @@ export class PortfolioStorage {
   await stageCSVImport(this.db,this.revision,attempt);
   this.csvImport={...attempt,state:'pending'};
  }
- async save(model,{csvImport,bookingOperation,importUndo}={}){
+ async save(model,{csvImport,bookingOperation,importUndo,trackImportBatch}={}){
   if(!this.isIndexedDB){
    if(bookingOperation)throw Error('Diese Buchungsaktion benötigt den aktiven IndexedDB-Speicher.');
    validateBackupImportUndo(importUndo);
@@ -174,9 +174,19 @@ export class PortfolioStorage {
   const draft=clone(model);
   const current=await commitPortfolioRecord(this.db,{
    expectedRevision:this.revision,raw:backup(draft,{includeHistory:true}),settings:draft.settings,
-   confirmedActive:true,csvImport,bookingOperation,importUndo
+   confirmedActive:true,csvImport,bookingOperation,importUndo,trackImportBatch
   });
   this.rememberRecord(current); // only after tx.oncomplete
+  if(trackImportBatch)return restored(current);
+ }
+ async reverseImportBatch(batchId,expectedRevision,bookingOperation){
+  if(!this.isIndexedDB||!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)
+   throw Error('Die Stapelrücknahme benötigt den aktiven IndexedDB-Speicher.');
+  if(expectedRevision!==this.revision)throw Error('Datenstand geändert. Bitte den Stapel erneut prüfen.');
+  const current=await commitPortfolioRecord(this.db,{expectedRevision,bookingOperation,
+   reverseImportBatchId:batchId,confirmedActive:true,csvImport:null});
+  this.rememberRecord(current);
+  return restored(current);
  }
  async removeItems(removal,operationId){
   if(!this.isIndexedDB||!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)

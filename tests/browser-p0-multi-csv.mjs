@@ -10,6 +10,7 @@ import {event,stream,NOW} from './wallet-history-fixtures.mjs';
 import {executeTransaction,replayJournalQuantities} from '../src/transactions.js';
 import {ledgerModel,ledgerEvidence} from './ledger-live-fixture.mjs';
 import {confirmUnifiedBitcoin,previewUnifiedBitcoin} from '../src/unified-bitcoin.js';
+import {runImportBatchUndo} from './browser-import-batch-undo.mjs';
 import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
@@ -727,4 +728,7 @@ async function run(name){
  }finally{await browser.close();await origin.stop();}
 }
 
-for(const engine of (process.env.P0_CSV_ENGINES||'chromium,firefox,webkit').split(','))await run(engine);
+for(const engine of (process.env.P0_CSV_ENGINES||'chromium,firefox,webkit').split(',')){
+ await run(engine);
+ if(['127.0.0.1','localhost'].includes(new URL(base).hostname))await runImportBatchUndo(engine,base);
+}

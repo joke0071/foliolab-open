@@ -1,3 +1,4 @@
+import {previewImportBatchUndo,hasUnidentifiedImports} from './import-batch-undo.js';
 import {cashMoveDraft} from './cash-transfer.js';
 import {krakenOrderDocument} from './kraken-trades.js';
 import {previewPortfolioRemoval} from './portfolio-removal.js';
@@ -152,7 +153,7 @@ const accountTypes={securities:'Wertpapierdepot',checking:'Giro- oder Verrechnun
 const providerPresets=providerDirectory.map(p=>p.name);
 function backupCounter(){try{return Number(localStorage.getItem('foliolab-open-unbacked-changes')||0);}catch{return 0;}}
 function backupDone({created=true}={}){try{if(created)localStorage.setItem('foliolab-open-last-backup-at',new Date().toISOString());localStorage.setItem('foliolab-open-unbacked-changes','0');}catch{}renderBackupStatus();}
-async function save(replacement,{resetFilter=true,csvImport,bookingOperation,undoBookingId,removal,importUndo}={}){
+async function save(replacement,{resetFilter=true,csvImport,bookingOperation,undoBookingId,removal,importUndo,trackImportBatch,importBatchReversal}={}){
  if(saving)throw Error('Ein Speichervorgang läuft bereits.');
  let committed=false;
  const displayFailure=error=>{lastDisplayError='Daten gespeichert. Anzeige konnte nicht vollständig aktualisiert werden: '+String(error?.message||error)+'. Änderung nicht erneut ausführen.';try{notify(lastDisplayError,true);}catch{}};
@@ -165,7 +166,11 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
    replacement=await portfolioStore.undoBooking(undoBookingId);
    if(!replacement){renderBookingUndo();return false;}
   }else if(removal) replacement=await portfolioStore.removeItems(removal,bookingOperation.id);
-  else await portfolioStore.save(replacement??model,{csvImport,bookingOperation,importUndo});
+  else if(importBatchReversal)replacement=await portfolioStore.reverseImportBatch(importBatchReversal.id,importBatchReversal.revision,bookingOperation);
+  else{
+   const stored=await portfolioStore.save(replacement??model,{csvImport,bookingOperation,importUndo,trackImportBatch});
+   if(trackImportBatch)replacement=stored;
+  }
   committed=true;
   if(csvImport===null)legacyBookingUndo=null;
   if(replacement){model=replacement;if(resetFilter)filter='all';}
@@ -177,7 +182,7 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
   if(committed){displayFailure(error);return;}
   if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;
   lastStorageError=error?.name==='QuotaExceededError'?'Browserspeicher voll. Letzte Änderung nicht gespeichert.':String(error?.message||error);
-  if(!loadFailure){try{model=await portfolioStore.reload();}catch(recoveryError){loadFailure=recoveryError;}}
+  if(!loadFailure&&!importBatchReversal){try{model=await portfolioStore.reload();}catch(recoveryError){loadFailure=recoveryError;}}
   render();
   notify('Änderung nicht gespeichert: '+(error?.name==='QuotaExceededError'?'Browserspeicher voll. Bitte Backup erstellen.':String(error?.message||error)),true);
   throw error;
@@ -195,6 +200,7 @@ function renderMarketSupply(){
 function notify(message,error=false){const box=$('toast');box.textContent=message;box.classList.toggle('toast-error',error);box.classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>box.classList.add('hidden'),4600);}
 function bookingOperationLabel(operation){
  if(operation.kind==='import'&&operation.immediate)return 'Import übernommen';
+ if(operation.kind==='import-reversal')return 'Importstapel zurückgenommen';
  if(operation.kind==='edit')return 'Buchung geändert';
  if(operation.kind==='delete'&&operation.target)return {account:'Konto gelöscht',position:'Position gelöscht',booking:'Buchung gelöscht'}[operation.target];
  if(operation.kind==='delete')return operation.count>1?operation.count+' Buchungen gelöscht':'Buchung gelöscht';
@@ -232,9 +238,9 @@ async function undoBookingAction(id,event){
   (page==='more'?$('moreAccounts'):page==='positions'?$('pageTitle'):$('bookingUndo').hidden?$('openCSVImport'):$('undoBookingAction')).focus({preventScroll:true});
  }catch(error){notify(error.message,true);}
 }
-async function saveBookingOperation(draft,kind,count=1,message,bookingId){
+async function saveBookingOperation(draft,kind,count=1,message,bookingId,{trackImportBatch=false}={}){
  const operation={id:uid(),kind,count,...(bookingId?{bookingId}:{}),...(message==='Import übernommen'?{immediate:true}:{})};
- if(portfolioStore.isIndexedDB)await save(draft,{resetFilter:false,bookingOperation:operation,csvImport:null});
+ if(portfolioStore.isIndexedDB)await save(draft,{resetFilter:false,bookingOperation:operation,csvImport:null,trackImportBatch});
  else{
   const before=JSON.stringify(model);
   await save(draft,{resetFilter:false});
@@ -1340,6 +1346,7 @@ $('removeSavedBookingFilter').addEventListener('click',()=>{
 });
 function renderBookings(){
  renderBookingUndo();
+ renderImportBatches();
  const hasExportableBookings=model.bookings.length||model.journalEntries.length||
   model.flatexNetRemovals?.length||model.csvSourceState?.links.length;
  $('exportBookingCSV').hidden=!hasExportableBookings;
@@ -1428,10 +1435,59 @@ function bookingTransferFocusFallback(button){
  const row=[...$('bookingList').querySelectorAll('[data-booking-id]')].find(el=>el.dataset.bookingId===button?.dataset.id),summary=row?.querySelector('.booking-meta>summary');
  return summary||$('sectionNav').querySelector('[aria-current]')||$('bookingSearch');
 }
+function importBatchLabel(batch){
+ const date=new Date(batch.at).toLocaleString('de-AT',{dateStyle:'short',timeStyle:'medium'});
+ return date+' · '+(batch.count===1?'1 Buchung':batch.count+' Buchungen');
+}
+function renderImportBatches(){
+ const batches=model.csvSourceState?.batches??[],select=$('importBatchSelect'),previous=select.value;
+ const unidentified=hasUnidentifiedImports(model);
+ $('importBatchManagement').hidden=!batches.length&&!unidentified;
+ $('importBatchControls').hidden=!batches.length;
+ const availability=$('importBatchUnavailable');
+ availability.textContent=!portfolioStore.isIndexedDB?'Die Stapelrücknahme benötigt den transaktionalen Browserspeicher.':
+  unidentified?'Importierte Buchungen ohne eindeutige Stapel-ID sind von der Rücknahme ausgeschlossen.':'';
+ availability.hidden=!availability.textContent;
+ const labels=batches.map(importBatchLabel),counts=new Map();
+ for(const label of labels)counts.set(label,(counts.get(label)??0)+1);
+ const choices=batches.map((batch,i)=>[batch.id,labels[i]+(counts.get(labels[i])>1?' · '+batch.id.slice(0,8):'')]).reverse();
+ choices.unshift(['','Importstapel auswählen']);
+ if(select.options.length!==choices.length||choices.some(([id,label],i)=>select.options[i].value!==id||select.options[i].text!==label)){
+  select.innerHTML=options(choices);
+ }
+ select.value=batches.some(batch=>batch.id===previous)?previous:'';
+ $('previewImportBatch').disabled=!select.value;
+}
+function openImportBatchUndo(id){
+ const preview=previewImportBatchUndo(model,id);
+ if(!preview.batch)return notify(preview.reason,true);
+ const reason=!portfolioStore.isIndexedDB?'Die Stapelrücknahme benötigt den transaktionalen Browserspeicher.':
+  otherTabChangedPortfolio?'Datenstand in einem anderen Tab geändert. Bitte diesen Tab neu laden.':preview.reason;
+ const heading='<p><strong>'+esc(importBatchLabel(preview.batch))+'</strong></p>';
+ const balances=preview.balances?.map(row=>'<li>'+esc(row.name+' · '+row.before.replace('.',',')+' → '+row.after.replace('.',',')+' '+row.unit)+'</li>').join('');
+ const revision=portfolioStore.revision;
+ showDialog('Importstapel zurücknehmen','BUCHUNGEN',heading+(reason?'<p role="status">'+esc(reason)+'</p>':
+  '<p>Buchungszeitraum '+esc(preview.from===preview.to?preview.from:preview.from+' bis '+preview.to)+'</p><ul>'+balances+'</ul>'+
+  '<label class="selection-check"><input type="checkbox" name="confirmBatchUndo" required>Ich bestätige die Rücknahme dieses Importstapels.</label>'),
+ async consent=>{
+  if(reason||consent.confirmBatchUndo!=='on')throw Error(reason||'Bestätigung fehlt.');
+  if(otherTabChangedPortfolio)throw Error('Datenstand in einem anderen Tab geändert. Bitte diesen Tab neu laden.');
+  assertBookingWritable();
+  if(await save(undefined,{resetFilter:false,importBatchReversal:{id,revision},
+   bookingOperation:{id:uid(),kind:'import-reversal',count:preview.batch.count},csvImport:null})){
+   closeDialog({force:true});
+   ($('importBatchManagement').hidden?$('openCSVImport'):$('importBatchSelect')).focus({preventScroll:true});
+   notify('Importstapel zurückgenommen.');
+  }
+  return false;
+ },{readOnly:Boolean(reason)});
+ if(reason){editor.submitBlocked=true;$('saveDialog').hidden=true;}
+ else $('saveDialog').textContent='Importstapel zurücknehmen';
+}
 function renderBookingManagement(rows=bookingHistoryRows(model)){
  const root=$('bookingManagementTools'),head=$('bookingListHead');
  const active=portfolioStore.bookingUndo;
- const hasUndo=active&&active.kind!=='import'&&!active.target&&!active.bookingId||canUndoBookingChange(model,bookingChangeReceipt);
+ const hasUndo=active&&['edit','delete'].includes(active.kind)&&!active.target&&!active.bookingId||canUndoBookingChange(model,bookingChangeReceipt);
  $('bookingTransferAction').disabled=!bookingWritable()||!rows.length;
  if(!rows.length&&!hasUndo){bookingSelecting=false;selectedBookingIds=[];head.innerHTML='<h2>Buchungen</h2>';root.innerHTML='';return;}
  const button=(action,label,disabled=false,extra='')=>'<button type="button" class="btn outline '+extra+'" data-booking-manage="'+action+'" '+(disabled?'disabled':'')+'>'+label+'</button>';
@@ -2413,7 +2469,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
      assertBookingWritable();
      $('dialogFields').inert=true;
      let operation;
-     try{operation=await saveBookingOperation(approved.draft,'import',approved.count,'Import übernommen');}
+     try{operation=await saveBookingOperation(approved.draft,'import',approved.count,'Import übernommen',undefined,{trackImportBatch:!exchange});}
      finally{$('dialogFields').inert=false;}
      closeDialog({force:true});
      // Keep the live region outside the modal available when its text changes.
@@ -3700,6 +3756,8 @@ function initEvents(){
  }catch(error){notify(error.message,true);}};
  $('bookingManagementTools').addEventListener('click',handleBookingManagement);
  $('bookingListHead').addEventListener('click',handleBookingManagement);
+ $('importBatchSelect').addEventListener('change',event=>{$('previewImportBatch').disabled=!event.target.value;});
+ $('previewImportBatch').addEventListener('click',()=>{try{openImportBatchUndo($('importBatchSelect').value);}catch(error){notify(error.message,true);}});
  $('undoBookingAction').addEventListener('click',event=>void undoBookingAction(currentBookingUndo()?.id,event));
 
  $('positionSelectionTools').addEventListener('change',event=>{

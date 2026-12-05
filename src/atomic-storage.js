@@ -1,3 +1,4 @@
+import {previewImportBatchUndo,recordImportBatch} from './import-batch-undo.js';
 import {preparePortfolioRemoval} from './portfolio-removal.js';
 import {sourceDigest} from './import-identity.js';
 import {validateAllocationPlan} from './allocation-plan.js';
@@ -14,7 +15,7 @@ const HISTORY_RECOVERY_KEY = 'journal-history-original';
 const BOOKING_UNDO_PREFIX = 'booking-undo/';
 const MAX_BOOKING_UNDOS = 3;
 const BOOKING_UNDO_AGE = 24 * 60 * 60 * 1000;
-const BOOKING_OPERATIONS = new Set(['import', 'edit', 'delete']);
+const BOOKING_OPERATIONS = new Set(['import', 'edit', 'delete', 'import-reversal']);
 
 function validBookingOperation(operation) {
   return BOOKING_OPERATIONS.has(operation?.kind) &&
@@ -224,7 +225,7 @@ export function stageCSVImport(db,expectedRevision,attempt){
  * raw=null removes the portfolio without resetting the conflict history.
  */
 export function commitPortfolioRecord(db, {
-  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation, removal, importUndo,
+  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation, removal, importUndo, trackImportBatch, reverseImportBatchId,
 }) {
   if (expectedRevision !== null &&
       (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
@@ -233,9 +234,14 @@ export function commitPortfolioRecord(db, {
   if (bookingOperation && !validBookingOperation(bookingOperation)) {
     return Promise.reject(new TypeError('Ungültige Buchungsaktion.'));
   }
+  if ((trackImportBatch && (bookingOperation?.kind !== 'import' || removal || importUndo || raw === null)) ||
+      (reverseImportBatchId !== undefined && (bookingOperation?.kind !== 'import-reversal' || removal ||
+        importUndo || trackImportBatch || typeof reverseImportBatchId !== 'string'))) {
+    return Promise.reject(new TypeError('Ungültiger Importstapel-Vorgang.'));
+  }
   let portable,portablePrefs,restoredUndo;
   try {
-    portable = removal ? undefined : raw === null ? null : portablePortfolio(raw);
+    portable = removal || reverseImportBatchId !== undefined ? undefined : raw === null ? null : portablePortfolio(raw);
     portablePrefs = portableSettings(settings);
     restoredUndo = prepareImportedUndo(importUndo);
     if (restoredUndo && (bookingOperation || removal || portable === null || csvImport !== null))
@@ -268,6 +274,19 @@ export function commitPortfolioRecord(db, {
           const draft = preparePortfolioRemoval(safeImport(JSON.parse(current.raw)), removal);
           portable = portablePortfolio(backup(draft,{includeHistory:true}));
           portablePrefs = current.settings;
+        }
+        if (trackImportBatch || reverseImportBatchId !== undefined) {
+          if (!current?.raw) throw Error('Gespeichertes Portfolio fehlt.');
+          const before = safeImport(JSON.parse(current.raw));
+          if (trackImportBatch) {
+            const draft = recordImportBatch(before,JSON.parse(portable),{...bookingOperation,createdAt:Date.now()});
+            portable = backup(draft,{includeHistory:true});
+          } else {
+            const preview = previewImportBatchUndo(before,reverseImportBatchId);
+            if (!preview.draft) throw Error(preview.reason);
+            portable = portablePortfolio(backup(preview.draft,{includeHistory:true}));
+            portablePrefs = current.settings;
+          }
         }
         if (revision === Number.MAX_SAFE_INTEGER) {
           throw new Error('Speicherrevision kann nicht weiter erhöht werden.');

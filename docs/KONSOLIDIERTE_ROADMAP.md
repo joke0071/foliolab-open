@@ -127,7 +127,7 @@ Der Cloudflare-Check meldet für `89cac46c` das Deployment `35e307e0` um 18:26:5
 
 **Ein Journal, ein atomarer Schreibvorgang.** Die vorhandenen Parser, Quellenbindungen, Importvorschau und das deterministische FIFO-Replay weiterverwenden. Journalbuchungen tragen eine deduplizierte Liste `evidenceIds[]` mit stabilen, quellkonto- und profilspezifischen Belegreferenzen sowie bei zugeordneten Transfers dieselbe `transferGroupId`. Historische Einträge ohne diese Felder bleiben lesbar. Bestehende Herkunftsdaten beim Nachreichen berücksichtigen. Ein abweichender Inhalt unter derselben Belegidentität ist ein Konflikt. Es gibt keine parallele Belegdatenbank. Geänderte Lots und Projektionen ab dem frühesten betroffenen Buchungsdatum in stabiler Reihenfolge neu berechnen.
 
-**Vorschau, Übernahme und Rücknahme.** Die Vorschau zeigt neue Buchungen, verknüpfte Transfers und die Saldoänderung je Konto in Originalwährung bzw. Asset. Nachgereichte Belege erscheinen auch bei unverändertem Saldo als Änderung. Bis zur Bestätigung bleibt der Entwurf im Arbeitsspeicher. Erst „Import übernehmen“ schreibt den angezeigten eindeutigen, wirtschaftlich zusammenhängenden Teil samt Kontobindungen, Journal und Vorzustand des letzten wirksamen Imports in einer IndexedDB-Transaktion mit Revisionsvergleich (CAS). Bei Konkurrenz den Entwurf auf der aktuellen Revision erneut prüfen. Ändert sich dadurch die angezeigte Wirkung, die aktualisierte Vorschau zur Bestätigung vorlegen. Bei Speicherfehler alles verwerfen. Ein vollständiger Wiederimport schreibt nichts und erhält das letzte Undo. Im Normalfall erscheint nur eine kompakte Erfolgsleiste mit Anzahl und **„Rückgängig“**. Der erzwungene Backup-Download entfällt. Ein Klick stellt den fachlich exakten Vorzustand einschließlich vorhandener Buchungen, Zuordnungen, Kostenbasis und Salden wieder her. Der Revisionszähler läuft monoton weiter. Die Rücknahme prüft die zugehörige Revision. Spätere Änderungen dürfen durch einen veralteten Snapshot nicht überschrieben werden. Ein Patch-Verfahren für beliebig alte Stapel entfällt.
+**Vorschau, Übernahme und Rücknahme.** Die Vorschau zeigt neue Buchungen, verknüpfte Transfers und die Saldoänderung je Konto in Originalwährung bzw. Asset. Nachgereichte Belege erscheinen auch bei unverändertem Saldo als Änderung. Bis zur Bestätigung bleibt der Entwurf im Arbeitsspeicher. Erst „Import übernehmen“ schreibt den angezeigten eindeutigen, wirtschaftlich zusammenhängenden Teil samt Kontobindungen, Journal und Vorzustand des letzten wirksamen Imports in einer IndexedDB-Transaktion mit Revisionsvergleich (CAS). Bei Konkurrenz den Entwurf auf der aktuellen Revision erneut prüfen. Ändert sich dadurch die angezeigte Wirkung, die aktualisierte Vorschau zur Bestätigung vorlegen. Bei Speicherfehler alles verwerfen. Ein vollständiger Wiederimport schreibt nichts und erhält das letzte Undo. Im Normalfall erscheint nur eine kompakte Erfolgsleiste mit Anzahl und **„Rückgängig“**. Der erzwungene Backup-Download entfällt. Ein Klick stellt den fachlich exakten Vorzustand einschließlich vorhandener Buchungen, Zuordnungen, Kostenbasis und Salden wieder her. Der Revisionszähler läuft monoton weiter. Die Rücknahme prüft die zugehörige Revision. Spätere Änderungen dürfen durch einen veralteten Snapshot nicht überschrieben werden. Für die gezielte Rücknahme eines belegten älteren Stapels gilt Karte 18.
 
 **Offene Fälle.** Nur mehrdeutige Konten, konkurrierende Transferpartner oder geänderte Altbelege erfordern eine Entscheidung. Die Vorschau weist unabhängig übernehmbare Gruppen und offene Gruppen getrennt aus. Zusammengehörige strittige Zeilen bleiben mit Quelle und Grund gemeinsam offen. Die Zuordnung oder das Offenlassen erfolgt in derselben Vorschau. Enthält eine Datei ausschließlich unbestätigte, ausgefilterte oder unlesbare Zeilen, zeigt die App den tatsächlichen Grund an. Fehlende Bewertung allein löst keinen Dialog aus: belegte Mengen werden mit ausdrücklich unbekannter Basis bzw. offenem FX-Wert gebucht. Parser, Matching, Speicherung und Undo funktionieren offline und ohne Übermittlung von Finanzdaten.
 
@@ -174,6 +174,22 @@ Für den Offline-Nachweis schließt der Browser die App-Seite bei abgeschaltetem
 
 Lokal bestanden die Browserabnahme in Chromium, Firefox und WebKit, 1.705 Node-Tests und `npm run check`. Die Pflicht-CI ist mit [PR #521](https://github.com/joke0071/foliolab-open/pull/521/checks) verknüpft.
 
+### Karte 18 · AP42/U01/U02 · Älteren Import selektiv zurücknehmen
+
+**SW470 · Integrationsumfang.** Unter **Buchungen → Importstapel zurücknehmen** zeigt **Stapel prüfen** den Importzeitpunkt, den Buchungszeitraum und die betroffenen Salden oder den Sperrgrund. Der Standardimport speichert die eindeutige Stapel-ID und den Nachweis für seine zugeordneten Buchungen, Journalposten und Quellenbindungen. Altbackups ohne Stapel-ID bleiben wiederherstellbar. Die selektive Rücknahme ist dort gesperrt.
+
+Bei der Bestätigung prüft IndexedDB die Vorschau-Revision, die Quellzuordnungen und das FIFO-Replay. Die Transaktion entfernt die belegten Buchungen, Postings, Kapitalflüsse und ihre beleggebundenen Links. Konten, Positionen und Quellenbindungen bleiben als Stammdaten erhalten. Nachgereichte oder gemeinsam genutzte Belege, widersprüchliche Zuordnungen und abhängige Abgänge sperren die Rücknahme. Die jüngsten drei lokalen Rücknahmen innerhalb von 24 Stunden und die Wiederherstellung der jüngsten berechtigten Import-Rücknahme aus einem Backup verwenden den bestehenden Speicherpfad. Die Buchungs-CSV und JSON-Sicherungen transportieren den Stapelnachweis. Jede Rücknahme benötigt eine neue Bestätigung für die aktuelle lokale Revision.
+
+Der Standardimport kann die exakt wieder vorgelegten flatex-EUR-Kontobelege desselben Kontos auch vor einem inzwischen gebuchten unabhängigen Vorgang erneut buchen. Der Originalbeleg und der gebundene Zielbereich müssen zum gespeicherten Prüfnachweis passen. Für andere rückdatierte Vorgänge gelten die vorhandenen Chronologieprüfungen. Marker für ausdrücklich gelöschte Einzelbuchungen sperren den Wiederimport weiterhin.
+
+| Abnahme | Prüfnachweis |
+|---|---|
+| A +100/−20 und B +7 auf demselben Konto | 87 → 7 → 87 EUR. B wird in allen drei Zuständen als vollständige Buchung, Quellidentität, Journal mit Postings und Kapitalfluss verglichen. |
+| Abhängigkeit und Konflikte | Spätere Auszahlung, Verkauf mit ausreichendem Alternativbestand, fremdes FIFO-Lot, gemeinsam belegte Quelle, anderes Konto und Altbackup ohne Stapel-ID. Gesperrte Browserfälle vergleichen den vollständigen IndexedDB-Datensatz einschließlich Revision und Undo. |
+| Oberfläche und Speicherung | Dateiauswahl und Buchungsverwaltung in Chromium, Firefox und WebKit mit synthetischen Originalexporten. Tastatur, 320 CSS-Pixel, Doppelauslösung, Zweittab, absichtlich abgebrochene Transaktion, Offline-Neustart, Backup-Restore und portables jüngstes Undo. |
+
+[Historischer Kartenvertrag](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L443-L451) · [Fachtests](../tests/import-batch-undo.test.mjs) · [Browserabnahme](../tests/browser-import-batch-undo.mjs) · [Lokaler CI-Einstieg](../tests/browser-p0-multi-csv.mjs)
+
 ## 5. Externe Nachweise
 
 | ID | Aktive Reichweite |
@@ -187,7 +203,7 @@ Lokal bestanden die Browserabnahme in Chromium, Firefox und WebKit, 1.705 Node-T
 
 ## 6. Inaktive / zurückgestellte Vorhaben
 
-FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 12 früheren Karten sind ganz oder im ausgewiesenen Restumfang zurückgestellt.
+FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 11 früheren Karten sind ganz oder im ausgewiesenen Restumfang zurückgestellt.
 
 | Karte | Vorhaben | Grund für die Rückstellung |
 |---:|---|---|
@@ -195,7 +211,6 @@ FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 
 | 9 | Trade Republic Österreich | Zusätzlicher Anbieter außerhalb der fünf genutzten Quellen. |
 | 14 | AT-Jahresreport qualifizieren | Die technische FIFO-Auswertung ist dokumentiert. Eine Freigabe für Steuererklärungen liegt außerhalb des Produktzwecks. |
 | 17 | Weitere Broker und Exportdialekte | Zusätzliche Anbieter vergrößern Integrations- und Pflegeaufwand. |
-| 18 | Selektives Undo älterer Stapel | Der Einzelplatz-Alltag benötigt die unmittelbare Rücknahme des letzten Imports. Ein Patch-Verfahren über spätere Buchungen hinweg entfällt. |
 | 19 | Verknüpfte Objekte allgemein verwalten | Die sichere Kontolöschung gehört zu P0. Die allgemeine Verwaltung beliebiger verknüpfter Objekte ist zurückgestellt. |
 | 25 | Staking und Auszahlungen auf Sonderketten | Die CSV-Profile decken belegte Rewards ab. Historische P-Chain-/Sonic-Rekonstruktion erweitert den Datenbedarf. |
 | 27 | Lesende Börsen-API | Zusätzliche Zugangs- und Schlüsselverwaltung entfällt beim lokalen Dateiimport. |

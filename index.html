@@ -276,6 +276,14 @@
 <div class="settings-actions" id="bookingUndoActions"><p id="bookingImportResult" role="status" aria-atomic="true"></p></div>
 <div class="settings-actions booking-undo" id="bookingUndo" hidden><span id="bookingUndoLabel"></span><button type="button" class="btn outline" id="undoBookingAction" aria-describedby="bookingUndoLabel">Rückgängig</button></div>
 <div id="bookingManagementTools"></div>
+<details id="importBatchManagement" class="advanced-apis" hidden>
+  <summary>Importstapel zurücknehmen</summary>
+  <p id="importBatchUnavailable" class="small-help"></p>
+  <div id="importBatchControls">
+    <div class="field"><label for="importBatchSelect">Importstapel</label><select id="importBatchSelect" autocomplete="off"></select></div>
+    <button type="button" class="btn outline" id="previewImportBatch" disabled>Stapel prüfen</button>
+  </div>
+</details>
 <button type="button" class="btn outline" id="exportBookingCSV" title="Buchungen mit Referenzen als CSV exportieren" aria-label="Buchungen mit Referenzen als CSV exportieren" hidden>CSV exportieren</button>
 <div id="bookingList"></div>
 </div></section>
