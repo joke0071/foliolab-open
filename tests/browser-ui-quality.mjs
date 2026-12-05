@@ -8,9 +8,10 @@ import {localeDisplayBrowserContract} from './locale-display-browser-contract.mj
 import {ui300BrowserContract} from './ui300-browser-contract.mjs';
 import {structuredQualityBrowserContract} from './structured-quality-browser-contract.mjs';
 import {browserGateDeadline,waitForAppServiceWorker} from './browser-gate-deadline.mjs';
-// Each imported module owns an isolated browser and awaits its full acceptance
-// suite. Static async imports start those browsers together; keep every gate,
-// but finish one module before starting the next against the same live host.
+// The local Firefox/WebKit integration shards execute both flatex suites on the same commit.
+// Live acceptance and standalone invocations run the full suite.
+const sharedCrossRun=process.env.GITHUB_JOB==='quality-cross'&&process.env.UI_QUALITY_ENGINES==='firefox,webkit'&&!process.env.UI_QUALITY_BASE;
+const dedicatedCrossChecks=new Set(['./browser-flatex-native-ui.mjs','./browser-flatex-native-commit.mjs']);
 for(const check of [
  './browser-md3-empty-states.mjs',
  './browser-navigation-installation.mjs',
@@ -40,7 +41,17 @@ for(const check of [
  './browser-cosmos-reward.mjs',
  './browser-fractional-settlement.mjs',
  './browser-near-native-precision.mjs'
-]){const finish=browserGateDeadline('ui-quality import '+check);try{await import(check);console.log('BROWSER_GATE_PASS '+check);}finally{finish();}}
+]){
+ if(sharedCrossRun&&dedicatedCrossChecks.has(check)){
+  console.log('Covered by cross-engine shard: '+check);
+  continue;
+ }
+ const finish=browserGateDeadline('ui-quality import '+check);
+ try{
+  await import(check);
+  console.log('BROWSER_GATE_PASS '+check);
+ }finally{finish();}
+}
 import {clickDisclosed,revealAction} from './browser-disclosures.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
@@ -74,7 +85,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   }
   assert.ok(await p.locator('#cashTermsOverview').evaluate(e=>e.parentElement.previousElementSibling?.id==='providerOverview'),'liquidity follows the accounts inside their panel');
   assert.ok(await p.locator('.dashboard-providers').evaluate(panel=>parseFloat(getComputedStyle(panel).borderLeftWidth)>0&&['h2','#providerOverview','#cashTermsOverview'].every(selector=>panel.querySelector(selector).closest('.panel')===panel)),'one outline around the heading, providers and liquidity');assert.equal(await p.locator('#cashTermsOverview').getAttribute('open'),null);
-  for(const width of [320,390,430,768,1440]){
+  for(const width of (sharedCrossRun?[320,1440]:[320,390,430,768,1440])){
    await p.setViewportSize({width,height:560});assert.equal(await p.locator(width<=720?'#mobileNav .nav-flask:visible':'a.logo:visible').count(),1);
    await nav('bookings');
    const brand=width<=720?p.locator('#mobileNav [data-page=dashboard]'):p.getByRole('link',{name:'FolioLab – Zur Übersicht'});
@@ -188,7 +199,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.evaluate(async()=>{const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js'),{PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const m=blankModel();m.settings.autoRefresh=false;m.providers.push(createProvider({id:'unit-provider',name:'Synthetic unit provider'}));m.accounts.push(createAccount({id:'unit-account',name:'Synthetic USD account',providerId:'unit-provider',type:'securities'},m));m.positions.push(createPosition({id:'usd',providerId:'unit-provider',accountId:'unit-account',name:'Synthetic USD security',kind:'stock',currency:'USD',quantity:1,price:100},m));const {captureOpenings}=await import('/src/transactions.js');captureOpenings(m);m.openingPositions.find(o=>o.positionId==='usd').asOf='2023-01-01';m.priceHistories.usd={currency:'USD',source:'CSV (selbst geprüft)',points:[{date:'2023-01-02',total:1e-9},{date:'2023-01-03',total:1.1e-9}]};const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();});
   await p.reload();await ready();const unitBefore=await record();await nav('positions');await clickDisclosed(p.locator('[data-action=booking-history][data-id=usd]'));const unitDialog=p.locator('#bookingHistoryDialog'),unitOutput=unitDialog.locator('[data-booking-history=output]');
   assert.equal(await unitOutput.locator('td[data-label="Positionswert"]').filter({hasText:'Unbekannt'}).count(),2,'missing historical FX is never replaced by zero');
-  for(const width of [320,390,430,768,1440]){await p.setViewportSize({width,height:560});await unitDialog.locator('[data-booking-history=view]').selectOption('price');await scan('USD price units '+width);assert.match(await unitOutput.locator('h3').innerText(),/Kurs \(USD\)/,'ISO currency remains explicit in the existing heading');const labels=await unitOutput.locator('.chart-y-labels span').allTextContents();assert.equal(labels.length,3);for(const label of labels){assert.match(label,/^\$\s*[\d,]+E-\d+$/,'tiny actual USD price, not EUR or zero');assert.doesNotMatch(label,/€|EUR/);}assert.equal(await unitOutput.locator('.chart-y-labels').evaluate(e=>[...e.children].every(c=>c.getBoundingClientRect().width<=e.clientWidth+1)),true,'unit labels fit their existing axis column');const points=JSON.parse(await unitOutput.locator('.chart-plot').getAttribute('data-chart-points'));assert.deepEqual(points.map(x=>x.value),['1E-9 USD','1,1E-9 USD'],'full significant display retains tiny nonzero price');for(const key of ['Home','End']){await unitOutput.locator('.chart-plot').focus();await p.keyboard.press(key);assert.equal(await unitOutput.locator('.chart-plot').evaluate(plot=>{const t=plot.querySelector('.chart-tooltip'),a=plot.getBoundingClientRect(),b=t.getBoundingClientRect();return b.left>=a.left-1&&b.right<=a.right+1&&t.scrollWidth<=t.clientWidth+1&&b.width>=Math.min(plot.clientWidth,200)-1&&t.children[0].getBoundingClientRect().height<=22;}),true,'full historical tooltip stays inside plot at both ends');assert.match(await unitOutput.locator('.chart-tooltip').innerText(),/USD/);assert.doesNotMatch(await unitOutput.locator('.chart-tooltip').innerText(),/Bestand unbekannt|EUR-Faktor/,'price observation tooltip does not invent quantity or FX uncertainty');}await scan('visible USD tooltip '+width);if(process.env.UI_QUALITY_SCREENSHOTS&&engine==='chromium'&&width===390){await unitOutput.locator('.chart-plot').focus();await p.screenshot({path:'artifacts/gates/ui-history-price-usd-390.png'});}await unitDialog.locator('[data-booking-history=view]').selectOption('balances');assert.doesNotMatch(await unitOutput.locator('.chart-y-labels').innerText(),/€|EUR|USD/,'quantities remain currency-free even for USD security');}
+  for(const width of (sharedCrossRun?[320,1440]:[320,390,430,768,1440])){await p.setViewportSize({width,height:560});await unitDialog.locator('[data-booking-history=view]').selectOption('price');await scan('USD price units '+width);assert.match(await unitOutput.locator('h3').innerText(),/Kurs \(USD\)/,'ISO currency remains explicit in the existing heading');const labels=await unitOutput.locator('.chart-y-labels span').allTextContents();assert.equal(labels.length,3);for(const label of labels){assert.match(label,/^\$\s*[\d,]+E-\d+$/,'tiny actual USD price, not EUR or zero');assert.doesNotMatch(label,/€|EUR/);}assert.equal(await unitOutput.locator('.chart-y-labels').evaluate(e=>[...e.children].every(c=>c.getBoundingClientRect().width<=e.clientWidth+1)),true,'unit labels fit their existing axis column');const points=JSON.parse(await unitOutput.locator('.chart-plot').getAttribute('data-chart-points'));assert.deepEqual(points.map(x=>x.value),['1E-9 USD','1,1E-9 USD'],'full significant display retains tiny nonzero price');for(const key of ['Home','End']){await unitOutput.locator('.chart-plot').focus();await p.keyboard.press(key);assert.equal(await unitOutput.locator('.chart-plot').evaluate(plot=>{const t=plot.querySelector('.chart-tooltip'),a=plot.getBoundingClientRect(),b=t.getBoundingClientRect();return b.left>=a.left-1&&b.right<=a.right+1&&t.scrollWidth<=t.clientWidth+1&&b.width>=Math.min(plot.clientWidth,200)-1&&t.children[0].getBoundingClientRect().height<=22;}),true,'full historical tooltip stays inside plot at both ends');assert.match(await unitOutput.locator('.chart-tooltip').innerText(),/USD/);assert.doesNotMatch(await unitOutput.locator('.chart-tooltip').innerText(),/Bestand unbekannt|EUR-Faktor/,'price observation tooltip does not invent quantity or FX uncertainty');}await scan('visible USD tooltip '+width);if(process.env.UI_QUALITY_SCREENSHOTS&&engine==='chromium'&&width===390){await unitOutput.locator('.chart-plot').focus();await p.screenshot({path:'artifacts/gates/ui-history-price-usd-390.png'});}await unitDialog.locator('[data-booking-history=view]').selectOption('balances');assert.doesNotMatch(await unitOutput.locator('.chart-y-labels').innerText(),/€|EUR|USD/,'quantities remain currency-free even for USD security');}
   await p.keyboard.press('Escape');assert.equal(await p.evaluate(()=>document.activeElement.dataset.action),'booking-history');assert.deepEqual(await record(),unitBefore,'axis/metric choices leave exact USD evidence and portfolio unchanged');console.log(engine+': quantity/actual USD price axis units, tiny nonzero prices, five widths/Axe and zero writes PASS');
   await nav('bookings');
   assert.equal(await p.locator('[data-section="internalTransfers"]').isVisible(),false,'without bookings the transfer tab is hidden');

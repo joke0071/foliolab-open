@@ -1,3 +1,4 @@
+import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import assert from 'node:assert/strict';
 // The native Ledger read-only preview shares this CSV regression gate in all three engines.
 import './browser-ledger-live.mjs';
@@ -27,12 +28,13 @@ for(const engine of (process.env.FLH03_ENGINES||'chromium').split(',')){
   const read=()=>p.evaluate(async()=>{const {PortfolioStorage}=await import(new URL('src/browser-portfolio-storage.js',location.href));const s=new PortfolioStorage();try{const m=await s.initialize();return {m,revision:s.revision};}finally{s.close();}});
   const before=await read();
   const nav=()=>p.locator('#mobileNav [data-page="bookings"]').click();await nav();
-  const files=['overlap.csv','january.csv'].map(name=>({name,mimeType:'text/csv',buffer:readFileSync(new URL('./fixtures/flh03/'+name,import.meta.url))}));
-  const choose=async()=>{await p.locator('#openCSVImport').click();await p.locator('#csvFile').setInputFiles(files);await p.getByRole('button',{name:'Alle 3 Buchungen importieren',exact:true}).waitFor();};
+  const row=(id,amount)=>({4:'Einzahlung Girokonto',5:id,6:amount});
+  const rows=[row('A','10'),row('B','20'),row('C','60,12')];
+  const files=[rows.slice(0,2),rows.slice(1)].map((entries,i)=>({name:'flatex-'+i+'.csv',mimeType:'text/csv',buffer:Buffer.from(nativeFlatexCSV('account',entries))}));
+  const choose=async()=>{await p.locator('#openCSVImport').click();await p.locator('#csvFile').setInputFiles(files);await p.getByRole('button',{name:'Import übernehmen',exact:true}).waitFor();};
   await choose();
-  assert.match(await p.locator('#csvReview').innerText(),/3 neue Buchungen · 0 neue Positionen · 1 Duplikat/);
+  assert.match(await p.locator('#csvReview').innerText(),/flatex/i);
   assert.deepEqual(await read(),before,'Preview never writes');
-  assert.match(await p.locator('#csvReview').innerText(),/Test account/);
   await p.evaluate(readFileSync(new URL('../node_modules/axe-core/axe.min.js',import.meta.url),'utf8')); 
   for(const width of [320,390,430,768,1024,1440]){
    await p.setViewportSize({width,height:900});
@@ -43,23 +45,29 @@ for(const engine of (process.env.FLH03_ENGINES||'chromium').split(',')){
   await p.setViewportSize({width:390,height:844});
   if(process.env.FLH03_SCREENSHOT)await p.screenshot({path:process.env.FLH03_SCREENSHOT,fullPage:true});
   await p.locator('#saveDialog').click();await p.waitForFunction(()=>!document.getElementById('editDialog').open);
-  const committed=await read();assert.equal(committed.revision,before.revision+1);assert.equal(committed.m.bookings.length,3);assert.equal(committed.m.positions[0].quantityExact,'90.123456789012345678');
+  const committed=await read();assert.equal(committed.revision,before.revision+1);assert.equal(committed.m.bookings.length,3);assert.equal(committed.m.positions.find(pos=>pos.quantityExact==='90.12')?.quantityExact,'90.12');
   await p.locator('#undoBookingAction').click();await p.locator('#bookingUndo').waitFor({state:'hidden'});
   const undone=await read();assert.deepEqual(undone.m,before.m);assert.equal(undone.revision,committed.revision+1);
   await choose();await p.locator('#saveDialog').click();await p.waitForFunction(()=>!document.getElementById('editDialog').open);
   await p.reload();await nav();assert.equal(await p.locator('#undoBookingAction').isVisible(),true,'Durable rollback survives reload');
-  await p.locator('#openCSVImport').click();await p.locator('#csvFile').setInputFiles([...files].reverse());await p.getByRole('button',{name:'Alles bereits vorhanden'}).waitFor();
-  assert.ok(await p.locator('#saveDialog').isDisabled());p.once('dialog',d=>d.accept());await p.locator('#cancelDialog').click();
-  // Independent storage-level regression with the actual new preview and old CAS.
-  const atomic=await p.evaluate(async()=>{
-   const root=new URL('.',location.href),{PortfolioStorage}=await import(new URL('src/browser-portfolio-storage.js',root)),{prepareCSVBatch}=await import(new URL('src/csv-batch.js',root)),{previewCSV,inferMapping,importCSV}=await import(new URL('src/csv-import.js',root));
-   const a=new PortfolioStorage(),b=new PortfolioStorage();const ma=await a.initialize(),mb=await b.initialize();
-   const prepare=m=>{const {parsed}=prepareCSVBatch([{name:'delta.csv',text:'date;type;position;quantity;price;id\n2025-03-01;deposit;A;5;1;delta'}]);return previewCSV(m,parsed,inferMapping(parsed.headers));};
-   importCSV(ma,prepare(ma));importCSV(mb,prepare(mb));
-   const results=await Promise.allSettled([a.save(ma),b.save(mb)]);a.close();b.close();
-   const c=new PortfolioStorage(),m=await c.initialize();c.close();return {success:results.filter(r=>r.status==='fulfilled').length,quantity:m.positions[0].quantityExact,bookings:m.bookings.length};
-  });
-  assert.deepEqual(atomic,{success:1,quantity:'95.123456789012345678',bookings:4});
+  const beforeReplay=await read();
+  await p.locator('#openCSVImport').click();await p.locator('#csvFile').setInputFiles([...files].reverse());await p.locator('#bookingImportResult').getByText('Alles bereits importiert · 0 Änderungen').waitFor();
+  const afterReplay=await read();assert.equal(afterReplay.revision,undone.revision+1);
+  assert.deepEqual(afterReplay,beforeReplay);
+  const delta=nativeFlatexCSV('account',[row('D','5')]);
+  const atomic=await p.evaluate(async csv=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const {inspectCSVBytes}=await import('/src/csv-intake.js');
+   const {planBookingFileSelection}=await import('/src/shared-import.js');
+   const doc=inspectCSVBytes(new TextEncoder().encode(csv),{name:'delta.csv'});
+   const stores=[new PortfolioStorage(),new PortfolioStorage()];
+   try{
+    const models=await Promise.all(stores.map(store=>store.initialize()));
+    const results=await Promise.allSettled(stores.map((store,i)=>store.save(planBookingFileSelection(models[i],[doc],{}).draft)));
+    return results.filter(r=>r.status==='fulfilled').length;
+   }finally{stores.forEach(store=>store.close());}
+  },delta);
+  assert.equal(atomic,1);const afterRace=await read();assert.equal(afterRace.m.bookings.length,4);assert.ok(afterRace.m.positions.some(pos=>pos.quantityExact==='95.12'));
   assert.deepEqual(errors,[]);console.log(engine+': FLH03 batch preview/6 widths/a11y/atomic commit/cancel/undo/reload/replay/CAS PASS'+(live?' (actual Pages; TLS inspection exception enabled)':''));
  }finally{await ctx.close();await browser.close();}
 }

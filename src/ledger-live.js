@@ -80,6 +80,20 @@ function bitcoinMovement(row,events,outgoing){
  return null;
 }
 
+// The native CSV has no vout field. Only a single eligible output in the
+// fully covered transaction can establish a one-to-one source overlap.
+function bitcoinIncomingOverlap(row,map,references,movement,transactionRows){
+ const event=references[0];
+ if(row.type!=='IN'||row.feeExact!=='0'||!movement||references.length!==1||transactionRows!==1||
+  event.network!=='bitcoin'||event.chainId!=='mainnet'||event.locator.kind!=='vout'||event.locator.subindex!=='0'||
+  !/^[a-f0-9]{64}$/.test(event.txid)||event.timestamp!==row.timestamp||
+  map.session.issues.some(issue=>/reorg|conflict|tip-changed/.test(issue)))return null;
+ const covered=map.session.streams.some(stream=>walletStreamMatches(stream,map.position)&&stream.chainId==='mainnet'&&
+  stream.coverage.status==='verified'&&event.blockHeight!==null&&BigInt(event.blockHeight)>=BigInt(stream.coverage.fromBlock)&&
+  BigInt(event.blockHeight)<=BigInt(stream.coverage.toBlock));
+ return covered?{observationId:row.observationId,eventId:event.id,output:event.locator.index}:null;
+}
+
 /** Explicit mapping is local preview state. A same hash is only a reference, never an economic event match. */
 export function previewLedgerLive(model,document,assignments={}){
  if(document?.kind!=='ledger-live-observations'||document.version!==1||document.writeEnabled!==false||!Array.isArray(document.operations)||document.operations.length>5000||!Array.isArray(document.scopes)||document.scopes.length>100)throw Error('Ungültige Ledger-Vorschau.');
@@ -100,6 +114,8 @@ export function previewLedgerLive(model,document,assignments={}){
    if(scope.currency!==position.symbol)issues.push('Exportticker und ausgewählte Position widersprechen sich; Assetzuordnung ungeklärt.');
    if(['erc20','spl','xrp-token'].includes(w.chain))issues.push('Ticker allein belegt keine Token-/Contract-Identität.');
    if(!currentSession)issues.push('Keine eindeutig dieser Wallet zugeordnete übernommene Historie.');
+   if(['btc','btc-hd'].includes(w.chain)&&model.positions.some(p=>p.id!==position.id&&p.wallet?.enabled&&
+    ['btc','btc-hd'].includes(p.wallet.chain)&&p.wallet.address===w.address))issues.push('Dieselbe Bitcoin-Kennung ist mehreren Positionen zugeordnet.');
   }
   // Documentary links must not attach foreign or unresolved account/asset evidence.
   const referenceEligible=position&&currentSession&&issues.length===0;
@@ -124,25 +140,29 @@ export function previewLedgerLive(model,document,assignments={}){
  const groups=new Map(),keyOf=row=>JSON.stringify([row.scopeId,row.txid?.toLowerCase()]);
  for(const row of document.operations){
   const key=keyOf(row);
-  if(!groups.has(key))groups.set(key,new Map());
-  const kinds=groups.get(key);
+  if(!groups.has(key))groups.set(key,{count:0,kinds:new Map()});
+  const group=groups.get(key),{kinds}=group;
+  group.count++;
   kinds.set(row.type,kinds.has(row.type)?null:row);
  }
  const operations=document.operations.map(row=>{
   const map=mapped.get(row.scopeId);if(!map)throw Error('Ledger-Kontobezug fehlt.');
   const position=map.position,key=transactionKey(row.txid,position?.wallet.chain);
   const references=map.referenceEligible?referenceCache.get(position.id)?.get(key)||[]:[];
-  const kinds=groups.get(keyOf(row));
+  const {count,kinds}=groups.get(keyOf(row));
   let movement=null;
   if(map.referenceEligible&&['btc','btc-hd'].includes(position.wallet.chain)&&
    map.session.walletScopeDigest===bitcoinHistoryScope(position.wallet)&&kinds.get(row.type)===row&&
-   references.every(event=>event.status==='confirmed'&&event.finality==='confirmed'&&event.coverage==='verified'&&event.decimals===8)){
+   references.every(event=>event.chainId==='mainnet'&&event.status==='confirmed'&&event.finality==='confirmed'&&event.coverage==='verified'&&event.decimals===8)){
    const out=kinds.get('OUT');
    movement=bitcoinMovement(row,references,row.type==='FEES'&&out?bitcoinMovement(out,references):null);
   }
+  const overlap=bitcoinIncomingOverlap(row,map,references,movement,count);
+  const issues=[...row.issues,...map.issues];
+  if(position&&row.type==='IN'&&!overlap&&(references.length||issues.length))issues.push('Quellenkonflikt: Kein eindeutiger Abgleich von Wallet, Transaktionsausgang, Menge und Gebühr.');
   const walletReferences=references.map(({id,type,status,quantityBaseUnits})=>({id,type,status,quantityBaseUnits}));
   return {...row,positionId:position?.id||null,network:position?.wallet.chain||null,chainId:position?.wallet.chainId??null,
-   issues:[...row.issues,...map.issues],walletReferences,movement,
+   issues,walletReferences,movement,overlap,
    purchaseEvidence:row.type==='IN'&&row.status==='Confirmed'?map.proof.get(key)||null:null};
  });
  return {kind:'ledger-live-preview',writeEnabled:false,ready:false,operations,scopes:document.scopes,assignments:{...assignments},reason:'Nur lokale Vorschau. Keine Buchungen, Bestände, Cashflows, Einstandswerte oder Historien werden übernommen. Gebühren, Gegenbuchungen und native Ereignis-Locators sind zuerst beleggebunden abzugleichen.'};

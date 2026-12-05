@@ -21,7 +21,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    if(!await page.locator('#mobileNav').isVisible())return;
    const box=await page.locator(selector).boundingBox();
    const menu=await page.locator('#mobileNav').boundingBox();
-   assert.ok(Math.abs(box.y-menu.y-menu.height-16)<1,selector+' gap below menu');
+   const gap=box.y-menu.y-menu.height;
+   assert.ok(Math.abs(gap-16)<1,`${selector} at ${page.viewportSize().width}px: expected 16px below menu, got ${gap}px`);
    return [box.x,box.width];
   };
   const chooser=async selector=>{
@@ -269,6 +270,21 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   }
   await page.getByRole('button',{name:'+ Position',exact:true}).click();
   await visible('#wizardDialog');
+  await page.keyboard.press('Escape');
+  await hidden('#wizardDialog');
+
+  await page.setViewportSize({width:390,height:900});
+  await go('positions');
+  await visible('#allocationPlan[open] #editAllocationPlan');
+  await page.locator('#positionList [data-action="delete-position"]').click();
+  await visible('#positionRemovalItems');
+  await page.locator('#saveDialog').click();
+  await hidden('#editDialog');
+  await visible('#positionStartTitle');
+  await hidden('#allocationPlan');
+  assert.equal(await page.locator('#allocationPlan').boundingBox(),null);
+  await visible('#positionUndo button');
+
   await context.close();
   const installed=await browser.newContext({viewport:{width:320,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
   await installed.addInitScript(()=>{
@@ -283,6 +299,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   }
   assert.equal(await installedPage.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');
   await installed.close();
-  console.log(engine+': MD3 empty states · 5 tabs × 5 widths · More with and without data · filtered journal, first asset and booking, Drive route and file pickers PASS');
+  console.log(engine+': MD3 empty states · 5 tabs × 5 widths · 16px entry cards · allocation plan hidden/open/hidden · filtered journal, first asset and booking, Drive route and file pickers PASS');
  }finally{await browser.close();}
 }

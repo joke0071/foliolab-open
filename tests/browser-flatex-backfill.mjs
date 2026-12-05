@@ -1,4 +1,4 @@
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {openCSVFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import {legacyPage} from './legacy-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -28,7 +28,7 @@ try{
  await page.reload();
  const nav=await page.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav';
  await page.locator(nav+' [data-page="bookings"]').click();
- await page.locator('#openCSVImport').click();await selectCSVFormat(page,'flatex');
+ await openCSVFromBookings(page);await selectCSVFormat(page,'flatex');
  await page.locator('#csvFile').setInputFiles({name:'flatex-depot.csv',mimeType:'text/csv',buffer:Buffer.from(depotCSV)});
  await page.locator('#csvBrokerAccount').selectOption(ids.depot);
  await page.locator('#csvBackfill').waitFor();

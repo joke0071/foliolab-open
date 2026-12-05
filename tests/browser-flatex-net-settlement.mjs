@@ -1,4 +1,4 @@
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {openCSVFromBookings,undoFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import {contextDocuments,quote as contextQuote} from './flatex-context-fixture.mjs';
 import {parseFlatexNativeCSV} from '../src/flatex-native.js';
 const scoped=process.env.FLATEX_CONTEXT_DIALECTS==='1',artifactDir=scoped?'flatex-context':'flatex-net-settlement';
@@ -20,7 +20,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const disclose=async id=>{if(!await page.locator('#'+id).evaluate(e=>e.open))await page.locator('#'+id+'>summary').click();};
  const sourceTexts=[nativeFlatexCSV('depot',[{5:'2',9:'10'}]),nativeFlatexCSV('account',[{6:'-21,75'}])];
  const open=async()=>{
-  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await selectCSVFormat(page,scoped?'preview':'flatex-native');
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await openCSVFromBookings(page);await selectCSVFormat(page,scoped?'preview':'flatex-native');
   const texts=scoped?contextDocuments(sourceTexts.map(parseFlatexNativeCSV),{bound:false}).map(d=>[d.columns.map(c=>contextQuote(c.header)).join(';'),...d.rows.map(r=>r.fields.map(contextQuote).join(';'))].join('\n')):sourceTexts;
   if(scoped)await page.locator('#csvFile').setInputFiles(texts.map((text,i)=>({name:'synthetic-context-'+i+'.csv',mimeType:'text/csv',buffer:Buffer.from(text,'latin1')})));
   else{
@@ -64,7 +64,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await simulate();await approve();await context.setOffline(true);await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});let changed=await read(),m=JSON.parse(changed.raw);
   assert.equal(changed.revision,before.revision+1);assert.equal(m.bookings.length,1);assert.equal(m.positions.find(p=>p.id==='etf').quantityExact,'2');assert.equal(m.positions.find(p=>p.id==='cash').quantityExact,'78.25');assert.equal(m.externalCashFlows.length,0);assert.equal(m.bookings[0].feeEUR,null);assert.equal(m.bookings[0].taxEUR,null);
   if(scoped){
-   await page.locator('#undoBookingAction').click();await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
+   await undoFromBookings(page);await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
    const undone=await read();assert.equal(undone.raw,before.raw);assert.equal(undone.revision,changed.revision+1);
    await open();await select();await simulate();await approve();await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});changed=await read();m=JSON.parse(changed.raw);
   }

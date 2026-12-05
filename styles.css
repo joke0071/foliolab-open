@@ -466,6 +466,7 @@
 /* Read-only EODHD diagnostics and date-based quote evidence */
 .quote-quality-summary{color:#59725e;line-height:1.65;margin:0 0 10px;font-size:11px}
 .market-diagnostic{margin:3px 16px 15px;line-height:1.65;overflow-wrap:anywhere}
+.market-diagnostic-preview{flex:none;white-space:pre-wrap;overflow-wrap:anywhere}
 .market-diagnostic p{margin:7px 0}
 .market-diagnostic .diagnostic-row{border-top:1px solid #e7eee7;padding-top:7px}
 .market-diagnostic .diagnostic-row strong{font-weight:700;color:#42694f}
@@ -1668,6 +1669,8 @@
 .detail-action-row>details{margin:0}
 .detail-action-row>details>summary{width:calc(100% - 100px);min-height:44px;box-sizing:border-box;line-height:1.4}
 .detail-action-row>.detail-edit{position:absolute;right:0;top:0;min-width:88px;min-height:44px;padding:8px 4px;box-sizing:border-box}
+.position-direct-remove{justify-self:end;margin:0 12px 6px;min-width:76px;min-height:44px;padding:8px 4px}
+#providerOverview .danger-link{min-height:44px}
 .detail-action-row>.reference-protection{display:block;font-size:11px;margin:0 0 6px}
 #positionList .position-entry>.position-card-tools:empty{display:none}
 #positionList .position-entry>.holding-row{grid-column:1/-1}
@@ -2598,6 +2601,11 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #bookingsPage .booking-filter-tools{gap:12px;margin-block:0 18px}
 #bookingsPage .booking-filter-tools .field{gap:4px}
 #bookingsPage .booking-filter-tools .field>span{margin:0}
+#savedBookingFilter{margin-block:0 18px}
+#savedBookingFilterSummary{overflow-wrap:anywhere}
+#savedBookingFilter[hidden],#savedBookingFilter [hidden]{display:none}
+#savedBookingFilter>summary{min-height:44px;padding-block:10px;box-sizing:border-box}
+#savedBookingFilter .btn{min-height:44px;max-width:100%;white-space:normal}
 #bookingList>.booking-onboarding{background:transparent}
 
 
@@ -2889,6 +2897,9 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #bookingUndoActions[hidden],#bookingImportResult[hidden],.booking-undo[hidden] {display:none}
 .toast-undo {border:0;background:transparent;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;pointer-events:auto}
 .toast-undo:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.toast.linked-undo-notice {pointer-events:auto}
+#linkedRemovalConflicts,#linkedRemovalBalances {overflow-wrap:anywhere}
+#linkedRemovalConflicts a {display:inline-flex;align-items:center;min-height:44px;color:var(--green-dark,#1e5138)}
 .booking-import-packages {list-style:none;padding:0;margin:0}
 .booking-import-packages>li {display:grid;gap:4px;padding-block:12px;border-block-end:1px solid var(--line,#dce0e8);overflow-wrap:anywhere}
 .booking-import-packages>li>span {font-size:.875rem}

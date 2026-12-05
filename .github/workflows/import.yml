@@ -152,10 +152,12 @@ jobs:
           node tests/browser-wallet-history-core.mjs
           node tests/browser-pchain-evidence.mjs
           node tests/browser-sonic-staking-evidence.mjs
+          node tests/browser-card25-sonic.mjs
           node tests/browser-bitcoin-history.mjs
           node tests/browser-ethereum-history.mjs
           node tests/browser-history-storage.mjs
           node tests/browser-history-ui.mjs
+          node tests/browser-card26-wallet.mjs
           node tests/browser-purchase-evidence.mjs
           node tests/browser-unified-bitcoin.mjs
           node tests/browser-kraken-import.mjs
@@ -239,6 +241,7 @@ jobs:
           node tests/browser-transfer-states.mjs
           node tests/browser-booking-history.mjs
           node tests/browser-booking-filters.mjs
+          node tests/browser-saved-booking-filter.mjs
           node tests/browser-dashboard-periods.mjs
           node tests/browser-chart-period-consistency.mjs
           node tests/browser-extended-chart-periods.mjs
@@ -251,6 +254,7 @@ jobs:
           node tests/browser-security-sources.mjs
           node tests/browser-eodhd-worker.mjs
           node tests/browser-market-diagnostics.mjs
+          node tests/browser-market-diagnostic-export.mjs
           node tests/live-probes.mjs
           node tests/browser-accessibility-audit.mjs
           node tests/browser-portfolio-scale.mjs
@@ -342,18 +346,22 @@ jobs:
             HISTORY_ENGINES=firefox,webkit node tests/browser-wallet-history-core.mjs
             HISTORY_ENGINES=firefox,webkit node tests/browser-ethereum-history.mjs
             HISTORY_ENGINES=firefox,webkit node tests/browser-history-ui.mjs
+            HISTORY_ENGINES=firefox,webkit node tests/browser-card26-wallet.mjs
           elif [[ "${{ matrix.shard }}" == "2" ]]; then
             CASH_UX_ENGINES=firefox,webkit node tests/browser-cash-account-ux.mjs
             AP48_ENGINES=firefox,webkit node tests/browser-ap48-onboarding.mjs
             ETF_SOURCE_ENGINES=firefox,webkit node tests/browser-etf-source-recovery.mjs
+            MARKET_REPORT_ENGINES=firefox,webkit node tests/browser-market-diagnostic-export.mjs
             LOADING_ENGINES=firefox,webkit node tests/browser-loading-pwa.mjs
             PWA_UPDATE_ENGINES=firefox,webkit node tests/browser-pwa-update.mjs
             FLH_ENGINES=firefox,webkit node tests/browser-booking-history.mjs
+            SAVED_FILTER_ENGINES=firefox,webkit node tests/browser-saved-booking-filter.mjs
             node tests/browser-cross-engine.mjs
             RECOVERY_ENGINES=firefox,webkit node tests/browser-recovery-backup-limits.mjs
             FIN_E2E_ENGINES=firefox,webkit node tests/browser-fin-e2e.mjs
             PCHAIN_ENGINES=firefox,webkit node tests/browser-pchain-evidence.mjs
             SONIC_EVIDENCE_ENGINES=firefox,webkit node tests/browser-sonic-staking-evidence.mjs
+            UI_QUALITY_ENGINES=firefox,webkit node tests/browser-card25-sonic.mjs
             FLH03_ABCE_ENGINES=firefox,webkit node tests/browser-flh03-abce.mjs
             DIALOG_NATIVE_ENGINES=firefox,webkit node tests/browser-dialog-native-navigation.mjs
             RESTORE_ENGINES=firefox,webkit node tests/browser-restore-deposits.mjs
@@ -527,6 +535,7 @@ jobs:
           UI_BASE="$ACCEPTANCE_BASE" node tests/browser-price-csv-tools.mjs 2>&1 | tee artifacts/gates/production-price-csv-tools-chromium.log
           KRAKEN_ORDER_BASE="$ACCEPTANCE_BASE" node tests/browser-kraken-order.mjs 2>&1 | tee artifacts/gates/production-kraken-order-chromium.log
           CSV_TEMPLATE_BASE="$ACCEPTANCE_BASE" node tests/browser-csv-template.mjs 2>&1 | tee artifacts/gates/production-csv-template-chromium.log
+          SAVED_FILTER_BASE="$ACCEPTANCE_BASE" node tests/browser-saved-booking-filter.mjs 2>&1 | tee artifacts/gates/production-saved-filter-chromium.log
           P0_CSV_BASE="$ACCEPTANCE_BASE" P0_CSV_ENGINES=chromium node tests/browser-p0-multi-csv.mjs 2>&1 | tee artifacts/gates/production-p0-multi-csv-chromium.log
           CASH_UX_BASE="$ACCEPTANCE_BASE" node tests/browser-cash-account-ux.mjs 2>&1 | tee artifacts/gates/production-cash-ux-chromium.log
           ETF_SOURCE_BASE="$ACCEPTANCE_BASE" node tests/browser-etf-source-recovery.mjs 2>&1 | tee artifacts/gates/production-etf-source-chromium.log
@@ -623,6 +632,7 @@ jobs:
           UI_BASE="$ACCEPTANCE_BASE" UI_ENGINES=firefox,webkit node tests/browser-price-csv-tools.mjs 2>&1 | tee artifacts/gates/production-price-csv-tools-cross.log
           KRAKEN_ORDER_BASE="$ACCEPTANCE_BASE" KRAKEN_ORDER_ENGINES=firefox,webkit node tests/browser-kraken-order.mjs 2>&1 | tee artifacts/gates/production-kraken-order-cross.log
           CSV_TEMPLATE_BASE="$ACCEPTANCE_BASE" CSV_TEMPLATE_ENGINES=firefox,webkit node tests/browser-csv-template.mjs 2>&1 | tee artifacts/gates/production-csv-template-cross.log
+          SAVED_FILTER_BASE="$ACCEPTANCE_BASE" SAVED_FILTER_ENGINES=firefox,webkit node tests/browser-saved-booking-filter.mjs 2>&1 | tee artifacts/gates/production-saved-filter-cross.log
           P0_CSV_BASE="$ACCEPTANCE_BASE" P0_CSV_ENGINES=firefox,webkit node tests/browser-p0-multi-csv.mjs 2>&1 | tee artifacts/gates/production-p0-multi-csv-cross.log
           PCHAIN_BASE="$ACCEPTANCE_BASE" PCHAIN_ENGINES=firefox,webkit node tests/browser-pchain-evidence.mjs 2>&1 | tee artifacts/gates/production-pchain-cross.log
           SONIC_EVIDENCE_BASE="$ACCEPTANCE_BASE" SONIC_EVIDENCE_ENGINES=firefox,webkit node tests/browser-sonic-staking-evidence.mjs 2>&1 | tee artifacts/gates/production-sonic-cross.log

@@ -1,4 +1,4 @@
-import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {openCSVFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import {chromium,firefox,webkit} from 'playwright';
@@ -19,7 +19,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(','))for(
  const disclose=async id=>{if(!await page.locator('#'+id).evaluate(e=>e.open))await page.locator('#'+id+'>summary').click();};
  const sourceTexts=batch?nativeBatchDocuments().map(d=>d.type==='depot'?nativeFlatexCSV('depot',[{5:'2',9:'10'},{1:'03.01.1999',2:'05.01.1999',5:'-1',9:'12',7:'ORDER Verkauf IE00SYNTH001 200',8:'SYN-DEPOT-SELL'}]):nativeFlatexCSV('account',[{6:'-21,75'},{0:'03.01.1999',1:'05.01.1999',6:'11,75',4:'ORDER Verkauf IE00SYNTH001 200',5:'SYN-CASH-SELL'}])):[nativeFlatexCSV('depot',[{5:'2',9:'10'}]),nativeFlatexCSV('account',[{6:'-21,75'}])];
  const open=async({accountOnly=false}={})=>{
-  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await page.locator('#openCSVImport').click();await selectCSVFormat(page,'flatex-native');
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await openCSVFromBookings(page);await selectCSVFormat(page,'flatex-native');
   if(!accountOnly)await page.locator('#csvFlatexDepot').setInputFiles({name:'synthetic-depot.csv',mimeType:'text/csv',buffer:Buffer.from(sourceTexts[0])});
   await page.locator('#csvFlatexAccount').setInputFiles({name:'synthetic-account.csv',mimeType:'text/csv',buffer:Buffer.from(sourceTexts[1])});await page.locator('#flatexNativeBindings').waitFor();await disclose('flatexNativeBindings');
   for(const [i,account]of (accountOnly?[[0,'c'],[1,'d']]:[[0,'d'],[1,'c']])){await page.locator('#flatexBindingAccount-'+i).selectOption(account);await page.waitForFunction(i=>!document.getElementById('flatexBindingConfirm-'+i).disabled,i);await page.locator('#flatexBindingConfirm-'+i).check();}

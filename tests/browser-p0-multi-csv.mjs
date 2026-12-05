@@ -10,6 +10,8 @@ import {event,stream,NOW} from './wallet-history-fixtures.mjs';
 import {executeTransaction,replayJournalQuantities} from '../src/transactions.js';
 import {ledgerModel,ledgerEvidence} from './ledger-live-fixture.mjs';
 import {confirmUnifiedBitcoin,previewUnifiedBitcoin} from '../src/unified-bitcoin.js';
+import {runImportBatchUndo} from './browser-import-batch-undo.mjs';
+import {runLinkedRemoval} from './browser-linked-removal.mjs';
 import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
@@ -631,6 +633,14 @@ async function run(name){
   await reset(transfer);
   const wallet=await deleteControl(partner.accountId);
   await wallet.getByRole('button',{name:'Konto löschen'}).click();
+  const blockedRemoval=async previous=>{
+   const dialog=page.locator('#editDialog');
+   assert.match(await dialog.innerText(),/Löschen gesperrt/);
+   assert.ok(await dialog.locator('#linkedRemovalConflicts a').first().isVisible());
+   assert.ok(await dialog.locator('#saveDialog').isHidden());
+   await dialog.getByRole('button',{name:'Schließen',exact:true}).last().click();await closed();
+   assert.deepEqual(await read(),previous);
+  };
   const detach=async previous=>{
    const dialog=page.locator('#editDialog');
    assert.match(await dialog.innerText(),/exakter Menge und Kostenbasis UNKNOWN/);
@@ -648,14 +658,14 @@ async function run(name){
    assert.equal(replayJournalQuantities(m,{includeCosts:true}).costs.get(p.id).lots[0].costBasisExact,null);
    await undoRemoval(previous);
   };
-  await detach(await read());
+  await blockedRemoval(await read());
 
   await page.goto(app('?page=positions'));
   await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
   await manageList(page,'positions');
   await page.locator('[data-position-select="'+partner.positionId+'"]').check();
   await page.locator('[data-action="preview-removal"]').click();
-  await detach(await read());
+  await blockedRemoval(await read());
 
   await open(page);
   await page.locator('[data-booking-id="'+partner.id+'"] [data-booking-row-action="remove-direct"]').click();
@@ -695,7 +705,7 @@ async function run(name){
    assert.ok(await target.locator('#saveDialog').isHidden());
    assert.deepEqual(await read(target),restored);
   });
-  console.log(name+' D · Konto, Position, Transfer und Kauf gelöscht und rückgängig gemacht, UNKNOWN und Wiederimport-Schutz');
+  console.log(name+' D · isoliertes Konto und Einzelbuchungen rückgängig gemacht; verknüpftes Konto und Position geschützt; UNKNOWN und Wiederimport-Schutz');
 
   const next=ledger('Februar-Reward.csv',[reward,{...reward,'Operation Date':'2025-02-01T04:00:00Z','Operation Hash':'b'.repeat(64)}]);
   for(const width of [320,390]){
@@ -727,4 +737,10 @@ async function run(name){
  }finally{await browser.close();await origin.stop();}
 }
 
-for(const engine of (process.env.P0_CSV_ENGINES||'chromium,firefox,webkit').split(','))await run(engine);
+for(const engine of (process.env.P0_CSV_ENGINES||'chromium,firefox,webkit').split(',')){
+ await run(engine);
+ if(['127.0.0.1','localhost'].includes(new URL(base).hostname)){
+  await runImportBatchUndo(engine,base);
+  await runLinkedRemoval(engine,base);
+ }
+}

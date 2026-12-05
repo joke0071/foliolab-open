@@ -72,6 +72,10 @@ function originalContractWithOnlyPinnedCaches(source) {
  let reduced=normalizeUbuntuMirrorSetup(source);
  const additions=[
   '          node tests/browser-portfolio-analysis.mjs\n',
+  '          node tests/browser-card25-sonic.mjs\n',
+  '            UI_QUALITY_ENGINES=firefox,webkit node tests/browser-card25-sonic.mjs\n',
+  '          node tests/browser-card26-wallet.mjs\n',
+  '            HISTORY_ENGINES=firefox,webkit node tests/browser-card26-wallet.mjs\n',
   '          node tests/browser-restore-deposits.mjs\n',
   '            RESTORE_ENGINES=firefox,webkit node tests/browser-restore-deposits.mjs\n',
   '          RESTORE_TEST_ORIGIN="$ACCEPTANCE_BASE" node tests/browser-restore-deposits.mjs 2>&1 | tee artifacts/gates/production-restore-deposits-chromium.log\n',
@@ -122,6 +126,8 @@ function originalContractWithOnlyPinnedCaches(source) {
   '            CASH_UX_ENGINES=firefox,webkit node tests/browser-cash-account-ux.mjs\n',
   '          CASH_UX_BASE="$ACCEPTANCE_BASE" node tests/browser-cash-account-ux.mjs 2>&1 | tee artifacts/gates/production-cash-ux-chromium.log\n',
   '          CASH_UX_BASE="$ACCEPTANCE_BASE" CASH_UX_ENGINES=firefox,webkit node tests/browser-cash-account-ux.mjs 2>&1 | tee artifacts/gates/production-cash-ux-cross.log\n',
+  '          node tests/browser-market-diagnostic-export.mjs\n',
+  '            MARKET_REPORT_ENGINES=firefox,webkit node tests/browser-market-diagnostic-export.mjs\n',
   '          node tests/browser-etf-source-recovery.mjs\n',
   '            ETF_SOURCE_ENGINES=firefox,webkit node tests/browser-etf-source-recovery.mjs\n',
   '          ETF_SOURCE_BASE="$ACCEPTANCE_BASE" node tests/browser-etf-source-recovery.mjs 2>&1 | tee artifacts/gates/production-etf-source-chromium.log\n',
@@ -139,6 +145,10 @@ function originalContractWithOnlyPinnedCaches(source) {
   '            P0_CSV_ENGINES=firefox,webkit node tests/browser-p0-multi-csv.mjs\n',
   '          P0_CSV_BASE="$ACCEPTANCE_BASE" P0_CSV_ENGINES=chromium node tests/browser-p0-multi-csv.mjs 2>&1 | tee artifacts/gates/production-p0-multi-csv-chromium.log\n',
   '          P0_CSV_BASE="$ACCEPTANCE_BASE" P0_CSV_ENGINES=firefox,webkit node tests/browser-p0-multi-csv.mjs 2>&1 | tee artifacts/gates/production-p0-multi-csv-cross.log\n',
+  '          node tests/browser-saved-booking-filter.mjs\n',
+  '            SAVED_FILTER_ENGINES=firefox,webkit node tests/browser-saved-booking-filter.mjs\n',
+  '          SAVED_FILTER_BASE="$ACCEPTANCE_BASE" node tests/browser-saved-booking-filter.mjs 2>&1 | tee artifacts/gates/production-saved-filter-chromium.log\n',
+  '          SAVED_FILTER_BASE="$ACCEPTANCE_BASE" SAVED_FILTER_ENGINES=firefox,webkit node tests/browser-saved-booking-filter.mjs 2>&1 | tee artifacts/gates/production-saved-filter-cross.log\n',
   '          node tests/browser-csv-template.mjs\n',
   '            CSV_TEMPLATE_ENGINES=firefox,webkit node tests/browser-csv-template.mjs\n',
   '          CSV_TEMPLATE_BASE="$ACCEPTANCE_BASE" node tests/browser-csv-template.mjs 2>&1 | tee artifacts/gates/production-csv-template-chromium.log\n',
@@ -193,7 +203,7 @@ test('Portfolioanalyse läuft im regulären Browser-Gate zusätzlich zu den vers
  assert.throws(()=>validate(source.replace(command,'')),/mandatory exactly once/);
 });
 function validateLiveFlatexImports(suite) {
- const orderedImports = suite.match(/for\(const check of \[([\s\S]*?)\]\)\{[^\n]*await import\(check\)[^\n]*BROWSER_GATE_PASS/);
+ const orderedImports = suite.match(/for\(const check of \[([\s\S]*?)\]\)\{[\s\S]*?await import\(check\)[\s\S]*?BROWSER_GATE_PASS/);
  assert.ok(orderedImports, 'Live UI suite must await and log its ordered browser modules');
  for (const module of liveUiFlatexModules) {
   assert.equal(orderedImports[1].split("'"+module+"'").length, 2, module+' is required exactly once in the live UI suite');
@@ -309,3 +319,11 @@ test('Ubuntu mirror selector succeeds and fails safely under seven isolated netw
  assert.equal(result.status,0,result.stdout+result.stderr);
 });
 
+
+test('local cross-browser UI omissions have dedicated mandatory Firefox/WebKit jobs',()=>{
+ const matched=uiSuite.match(/const dedicatedCrossChecks=new Set\(\[([^\]]+)\]\)/);
+ assert.ok(matched);
+ const checks=[...matched[1].matchAll(/'\.\/(browser-[a-z-]+\.mjs)'/g)].map(match=>match[1]);
+ assert.deepEqual(checks,['browser-flatex-native-ui.mjs','browser-flatex-native-commit.mjs']);
+ for(const file of checks)assert.ok(jobBody(source,'cross-engine').includes('UI_QUALITY_ENGINES=firefox,webkit node tests/'+file+'\n'));
+});

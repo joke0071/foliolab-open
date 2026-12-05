@@ -63,14 +63,14 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await d.locator('[data-history="accept"]').waitFor({state:'visible',timeout:7000});
   assert.ok(eth.calls.some(c=>new URL(c.url).searchParams.get('index_in_batch')==='2'),'official batch-only cursor followed');
   await d.locator('[data-history="discard"]').click();
-  // A reload loses in-memory raw pages: persisted metadata must never promise resume.
+  // A reload loses in-memory raw pages: a reload requires a fresh fetch.
   ethNetworkFailure=true;await d.locator('[data-history="start"]').click();
   await page.waitForFunction(()=>document.querySelector('#walletHistoryDialog [data-history="status"]').textContent.includes('Fortsetzen ist möglich'));
   await d.locator('[data-history="close"]').click();await page.reload();
   await clickDisclosed(page.locator('[data-action="wallet-history"][data-id="evm"]'));
   assert.equal(await d.locator('[data-history="resume"]').isDisabled(),true);
   assert.equal(await d.locator('[data-history="start"]').innerText(),'Neu abrufen');
-  assert.match(await d.locator('[data-history="status"]').innerText(),/Temporäre Seiten fehlen/);
+  assert.match(await d.locator('[data-history="status"]').innerText(),/Nach einem Neustart die Historie neu abrufen/);
   ethNetworkFailure=false;
   await d.locator('[data-history="wallet"]').selectOption('spl');await d.locator('[data-history="start"]').click();await d.locator('[data-history="accept"]').waitFor({state:'visible',timeout:7000});await d.locator('[data-history="output"] details').first().evaluate(el=>el.open=true);assert.match(await d.innerText(),/geschlossene Tokenkonten/);await d.locator('[data-history="records"]').evaluate(el=>el.open=true);assert.match(await d.innerText(),/0.000000000000000000000007/);await d.locator('[data-history="accept"]').click();await page.waitForFunction(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).walletHistory.sessions.length===3);
   const roundtrip=await page.evaluate(async()=>{const {backup,safeImport}=await import('/src/model.js');const {createCompleteBackup,unpackCompleteBackup}=await import('/src/complete-backup.js');const {configureBackupPassword,encryptWithBackupPassword,decryptPasswordBackup}=await import('/src/backup-vault.js');await configureBackupPassword('cross-chain-test-password','cross-chain-test-password');const m=safeImport(JSON.parse(localStorage.getItem('foliolab-open-v1'))),payload=createCompleteBackup(JSON.parse(backup(m)),null,m.walletHistory);const encrypted=await encryptWithBackupPassword(JSON.stringify(payload));const restored=safeImport(unpackCompleteBackup(JSON.parse(await decryptPasswordBackup(JSON.parse(encrypted),'cross-chain-test-password'))).data);return restored.walletHistory.sessions.map(s=>s.chain).sort();});assert.deepEqual(roundtrip,['btc','eth','sol']);

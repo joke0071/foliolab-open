@@ -855,13 +855,13 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
  return validateJournalEntry(entry);
 }
 /**
- * Atomic, auditable journal operation. Never replays an earlier transaction over
- * today's holdings; historical entries are preserved, not retroactively inserted.
+ * Atomic journal operation. Chronological appends are the default. Exact flatex
+ * EUR cash reimports may use the original date and still have to pass replay.
  * @param {object} model
  * @param {object} input
  * @returns {Transaction}
  */
-export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false}={}){
+export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false}={}){
  if(!TX_TYPES[input?.type]||input.type==='flatex_cancellation')throw Error('Buchungstyp wird nicht unterstützt.');
  if(!dateOk(input.date))throw Error('Ungültiges Datum.');
  // A form's FX text is never permission to bypass historical FX/fee evidence.
@@ -876,7 +876,12 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  }
  captureOpenings(copy,{preserveExisting:Boolean(input.opening)});
  const affected=[p.id,input.targetPositionId,input.cashPositionId].filter(Boolean);
- for(const positionId of affected){const last=lastJournalDate(copy,positionId);if(last&&input.date<last)throw Error('Rückdatierte Buchung vor einem bereits verbuchten Vorgang: bitte zuerst die Chronologie klären.');}
+ const earlierCash=verifiedCashReimport&&p.kind==='cash'&&p.currency==='EUR'&&affected.length===1&&!input.opening&&
+  ['deposit','withdraw','dividend','interest','fee','tax'].includes(kind);
+ for(const positionId of affected){
+  const last=lastJournalDate(copy,positionId);
+  if(!earlierCash&&last&&input.date<last)throw Error('Rückdatierte Buchung vor einem bereits verbuchten Vorgang: bitte zuerst die Chronologie klären.');
+ }
  const qty=amount(input.quantity??0),prev=q(p),fee=amount(input.feeEUR??0),tax=amount(input.taxEUR??0);
  // No mixed stock-and-cash corporate action ledger exists yet. Never silently
  // ignore a separately specified broker cash settlement on conversion/split.
