@@ -405,9 +405,6 @@ jobs:
           node-version: '22'
       - *quality-chromium-cache
       - *quality-chromium-install
-      - name: Test synthetic CMC private option at 320 px
-        timeout-minutes: 2
-        run: node tests/browser-card29-cmc-private.mjs chromium
       - name: Run the full local UI quality suite
         run: |
           set -euo pipefail
@@ -448,9 +445,6 @@ jobs:
           node-version: '22'
       - *quality-cross-cache
       - *quality-cross-install
-      - name: Test synthetic CMC private option at 320 px
-        timeout-minutes: 2
-        run: node tests/browser-card29-cmc-private.mjs firefox webkit
       - name: Run the full local UI quality suite
         run: |
           set -euo pipefail

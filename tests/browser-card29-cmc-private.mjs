@@ -163,7 +163,8 @@ async function verify(engineName, engine) {
 
 try {
   const engines = {chromium, firefox, webkit};
-  for (const name of (process.argv.length > 2 ? process.argv.slice(2) : Object.keys(engines))) {
+  const selected = process.env.UI_QUALITY_ENGINES?.split(',') ?? Object.keys(engines);
+  for (const name of (process.argv.length > 2 ? process.argv.slice(2) : selected)) {
     await verify(name, engines[name]);
   }
 } finally {
