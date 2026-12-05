@@ -90,6 +90,7 @@ function linkedRemoval(model,request){
  const {accounts,positions,bookings}=scope;
  const byPosition=new Map(model.positions.map(p=>[p.id,p]));
  const byAccount=new Map(model.accounts.map(a=>[a.id,a]));
+ const byBooking=new Map(model.bookings.map(b=>[b.id,b]));
  const journal=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
  const owner=new Map(),sharedJournals=new Set(),selectedEntries=new Set(),evidence=new Set(),sourceKeys=new Set();
  const conflicts=new Map(),counterparts=new Map();
@@ -180,8 +181,12 @@ function linkedRemoval(model,request){
   if(post){const b=owner.get(entry.id);block(b?'booking':'journal',b?.id??entry.id,'Dieser Vorgang hängt vom Verlauf des Gegenkontos ab.');}
  }
  for(const row of model.csvSourceState?.links??[]){
+  const booking=byBooking.get(row.bookingId);
+  if(booking&&bookings.has(booking.id)&&(row.accountId!==booking.accountId||row.positionId&&row.positionId!==booking.positionId)){
+   block('booking',booking.id,'Die Quellenzuordnung verweist auf ein anderes Konto oder eine andere Position.');
+  }
   if(!bookings.has(row.bookingId)&&(accounts.has(row.accountId)||positions.has(row.positionId))){
-   const kind=row.bookingId&&model.bookings.some(b=>b.id===row.bookingId)?'booking':row.positionId?'position':'account';
+   const kind=booking?'booking':row.positionId?'position':'account';
    const id=kind==='booking'?row.bookingId:row.positionId??row.accountId;
    block(kind,id,row.removed?'Eine gespeicherte Löschmarkierung ist an dieses Objekt gebunden.':'Die Quellenzuordnung wird weiterhin als Beleg verwendet.');
   }
@@ -231,11 +236,11 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
  const localPositions=new Map(model.positions.map(p=>[p.id,p]));
  const livePost=post=>!positions.has(post.positionId)&&!accounts.has(post.accountId);
  const selected=model.bookings.filter(b=>bookings.has(b.id));
- const shadow=new Set(model.bookings.filter(b=>positions.has(b.targetPositionId)||positions.has(b.cashPositionId)).map(b=>b.id));
+ const shadow=new Set(selectedEntries?[]:model.bookings.filter(b=>positions.has(b.targetPositionId)||positions.has(b.cashPositionId)).map(b=>b.id));
  const pairedGroups=new Set(selected.map(b=>b.transferGroupId).filter(Boolean));
  const retainedLots=new Map();
- if(pairedGroups.size||model.journalEntries.some(entry=>entry.type==='transfer'&&
-  (selected.some(b=>b.journalEntryId===entry.id)||entry.postings.some(post=>!livePost(post))))){
+ if(!selectedEntries&&(pairedGroups.size||model.journalEntries.some(entry=>entry.type==='transfer'&&
+  (selected.some(b=>b.journalEntryId===entry.id)||entry.postings.some(post=>!livePost(post)))))){
   replayJournalQuantities(model,{includeCosts:true,onLotUse:(entry,lots)=>{
    if(!pairedGroups.has(entry.transferGroupId)&&entry.type!=='transfer')return;
    const key=entry.transferGroupId??entry.id;
@@ -257,7 +262,7 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
  for(const b of selected)remember(b);
  const settlements=new Set(model.bookings.filter(b=>bookings.has(b.id)||shadow.has(b.id))
   .flatMap(b=>[b.netSettlement?.id,b.netFunding?.id]).filter(Boolean));
- const owned=new Set(draft.bookings.filter(b=>sourceUnmodified(draft,b)).map(b=>b.id));
+ const owned=new Set(selectedEntries?[]:draft.bookings.filter(b=>sourceUnmodified(draft,b)).map(b=>b.id));
  const attached=new Map(draft.bookings.map(b=>[b.journalEntryId,b]));
  const affected=new Set();
  let sequence=draft.journalEntries.reduce((max,e)=>Math.max(max,e.sequence??0),0);
@@ -365,7 +370,7 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
   const known=draft.bookings.reduce((ids,b)=>ids.add(b.id),new Set());
   state.bindings=state.bindings.filter(row=>!accounts.has(row.accountId)&&!positions.has(row.positionId));
   state.links=state.links.filter(row=>!accounts.has(row.accountId)&&!positions.has(row.positionId))
-   .map(row=>bookings.has(row.bookingId)||row.bookingId&&!known.has(row.bookingId)?{...row,removed:true}:row);
+   .map(row=>bookings.has(row.bookingId)||!selectedEntries&&row.bookingId&&!known.has(row.bookingId)?{...row,removed:true}:row);
   if(deleted.size)state.deleted=[...deleted].sort();
   draft.csvSourceState=state;draft.version=6;
  }
@@ -392,6 +397,11 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
  if(!selectedEntries)for(const b of draft.bookings){
   if(owned.has(b.id)&&b.importSource)b.importSource.ownedSnapshot=bookingOwnership(draft,b);
  }
+ if(selectedEntries){
+  rebuildJournalPositions(draft,[...counterparts.keys()]);
+  rebuildAssets(draft);
+  return draft;
+ }
  // Carry any revised lots through the existing transfer groups and joint postings.
  const groups=new Map();
  for(const entry of draft.journalEntries)if(entry.transferGroupId){
@@ -406,8 +416,7 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
   for(const pair of neighbours)if(pair.some(id=>affected.has(id)))for(const id of pair)affected.add(id);
  }
  const retained=[...affected].filter(id=>!positions.has(id)&&!localPositions.get(id)?.wallet?.enabled);
- if(selectedEntries)rebuildJournalPositions(draft,[...counterparts.keys()]);
- else rebuildJournalPositions(draft,retained,{allowUncovered:true});
+ rebuildJournalPositions(draft,retained,{allowUncovered:true});
  rebuildAssets(draft);
  return draft;
 }
