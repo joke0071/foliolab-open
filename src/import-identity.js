@@ -248,6 +248,12 @@ export function importWasDeleted(model,source,bookingFingerprint=null){
   Boolean(bookingFingerprint&&deleted?.includes(sourceDigest(JSON.stringify(['booking-fingerprint',bookingFingerprint]))));
 }
 
+export function flatexCashReimportProof(model,source,position){
+ const account=model.accounts.find(a=>a.id===position.accountId);
+ return sourceDigest(JSON.stringify([source.sourceId,source.externalId,source.payloadDigest,position.id,
+  position.accountId,position.providerId,position.kind,position.currency,account?.type,account?.currency]));
+}
+
 export const csvIdentityKey=value=>sourceDigest(JSON.stringify(value));
 const digestPattern=/^[a-f0-9]{64}$/;
 const isinPattern=/^[A-Z]{2}[A-Z0-9]{10}$/;
@@ -338,11 +344,41 @@ export function planCSVSourceIdentities(observations,previous=[]){
  return {rows:results,links};
 }
 
+const importBatchIdPattern=/^[a-z0-9-]{1,80}$/i;
+function validateImportBatches(batches){
+ const validIds=(ids,max)=>Array.isArray(ids)&&ids.length<=max&&new Set(ids).size===ids.length&&
+  ids.every(id=>typeof id==='string'&&id.length>0&&id.length<=300);
+ if(!Array.isArray(batches)||batches.length>25000)throw Error('Importstapel im Backup sind ungültig.');
+ const ids=new Set(),members=new Set();
+ for(const batch of batches){
+  if(!batch||typeof batch.id!=='string'||!importBatchIdPattern.test(batch.id)||ids.has(batch.id)||
+   !Number.isSafeInteger(batch.at)||batch.at<=0||batch.at>8640000000000000||
+   !Number.isSafeInteger(batch.count)||batch.count<0||batch.count>25000){
+   throw Error('Importstapel im Backup sind ungültig.');
+  }
+  ids.add(batch.id);
+  if(batch.blocked==='shared'||batch.blocked==='unsupported'){
+   if(Object.keys(batch).sort().join(',')==='at,blocked,count,id')continue;
+  }else if(Object.keys(batch).sort().join(',')==='at,bindings,bookings,count,id,proof'&&
+   validIds(batch.bookings,25000)&&batch.bookings.length>0&&batch.bookings.length===batch.count&&
+   validIds(batch.bindings,10000)&&batch.bindings.every(id=>digestPattern.test(id))&&
+   typeof batch.proof==='string'&&digestPattern.test(batch.proof)&&batch.bookings.every(id=>!members.has(id))){
+   for(const id of batch.bookings)members.add(id);
+   continue;
+  }
+  throw Error('Importstapel im Backup sind ungültig.');
+ }
+}
+
 /** Validate optional versioned provenance before portable backup or restoration. */
 export function validateCSVSourceState(state,model){
  const fail=()=>{throw Error('CSV-Quellenbindungen im Backup sind ungültig.');};
  const hasKeys=(item,keys)=>item&&typeof item==='object'&&!Array.isArray(item)&&Object.keys(item).every(key=>keys.includes(key));
- if(!hasKeys(state,['version','bindings','links','deleted'])||state.version!==1||!Array.isArray(state.bindings)||state.bindings.length>10000||!Array.isArray(state.links)||state.links.length>100000)fail();
+ if(!hasKeys(state,['version','bindings','links','deleted','batches','cashReimports'])||state.version!==1||!Array.isArray(state.bindings)||state.bindings.length>10000||!Array.isArray(state.links)||state.links.length>100000)fail();
+ if(state.batches!==undefined)validateImportBatches(state.batches);
+ if(state.cashReimports!==undefined&&(!Array.isArray(state.cashReimports)||state.cashReimports.length>100000||
+  state.cashReimports.some(row=>!Array.isArray(row)||row.length!==2||row.some(value=>typeof value!=='string'||!digestPattern.test(value)))||
+  new Set(state.cashReimports.map(([key])=>key)).size!==state.cashReimports.length))fail();
  const accounts=new Map(model.accounts.map(account=>[account.id,account]));
  const positions=new Map(model.positions.map(position=>[position.id,position]));
  const bookings=new Set(model.bookings.map(row=>row.id));

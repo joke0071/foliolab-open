@@ -1,5 +1,5 @@
 import {canonicalFlatexDetails,nativeFlatexIsinChange,isFlatexDistributionLot} from './flatex-native.js';
-import {bookingOwnership,inspectNativeFlatexSourceIdentities,readRetainedFlatexDepot,importWasDeleted,sourceDigest,sourceUnmodified} from './import-identity.js';
+import {bookingOwnership,inspectNativeFlatexSourceIdentities,readRetainedFlatexDepot,deletedImportFingerprint,flatexCashReimportProof,importWasDeleted,sourceDigest,sourceUnmodified} from './import-identity.js';
 import {applyJournalCostReplay,executeTransaction,previewTransferMatch,confirmTransferMatch,undoTransferMatch} from './transactions.js';
 import {exact,SCALE,units} from './decimal.js';
 
@@ -19,11 +19,11 @@ export function usesFlatexJournalImport(documents){
   corporateKinds.has(row.kind)&&Boolean(ratioOf(row)||nativeFlatexIsinChange(row))));
 }
 
-function storeBooking(draft,items,position,type,input,payload={}){
+function storeBooking(draft,items,position,type,input,payload={},options){
  const [first]=items,{sourceId,externalId,identity}=first.source;
  const id='flatex-journal:'+digest([sourceId,externalId]);
  const booking=executeTransaction(draft,{id,type,date:first.row.dates.bookingDate,positionId:position.id,
-  unitPrice:position.kind==='cash'?'1':'0',notes:first.row.values.details,...input});
+  unitPrice:position.kind==='cash'?'1':'0',notes:first.row.values.details,...input},options);
  const journal=draft.journalEntries.find(e=>e.id===booking.journalEntryId);
  const evidence=items.map(({source})=>digest([source.sourceId,position.accountId,source.externalId]));
  Object.assign(journal,{source:'csv',evidenceIds:[...new Set(evidence)]});
@@ -116,6 +116,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   known.set(JSON.stringify([s.sourceId,s.externalId]),[b,p.sourceEvidence?.payloadDigest]);
   for(const [sourceId,externalId,payload] of p.relatedEvidence??[])known.set(JSON.stringify([sourceId,externalId]),[b,payload]);
  }
+ const cashReimports=new Map(model.csvSourceState?.cashReimports??[]);
  let bankEvidenceUpdates=0;
  const claimed=new Set(),creditLinks=new Map();
  const active=[],seen=new Set(),neutral=new Map(),findings=[],held=new Set(),fingerprints=new Map();
@@ -145,10 +146,20 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   if(old||isNeutral(doc,row))continue;
   const assignment=assigned.get(JSON.stringify([source.sourceIndex,source.line]));
   const position=draft.positions.find(p=>p.id===assignment?.positionId);
+  const reimportKey=deletedImportFingerprint(source),reimportProof=cashReimports.get(reimportKey);
+  if(reimportProof&&(!position||doc.type!=='account'||!cashKinds[row.kind]||row.values.amountCurrency!=='EUR'||
+   flatexCashReimportProof(draft,source,position)!==reimportProof)){
+   hold(item,'Quellbeleg oder Kontozuordnung widerspricht dem zurückgenommenen Import.');
+   continue;
+  }
   if(row.kind==='cash-deposit'&&position&&row.values.amountCurrency==='EUR'&&row.numbers.amount){
    const choices=model.bookings.filter(b=>b.type==='deposit'&&b.positionId===position.id&&b.transferMatch&&!b.importSource&&
     units(b.quantityExact)===units(row.numbers.amount)&&Math.abs(Date.parse(b.date)-Date.parse(row.dates.bookingDate))<=7*86400000);
    if(choices.length){
+    if(reimportProof){
+     hold(item,'Der zurückgenommene Beleg überschneidet sich mit einem bestehenden SEPA-Abgleich.');
+     continue;
+    }
     const bankKey='bank:'+source.sourceId+':'+source.externalId,choice=transferChoices[bankKey];
     const target=choices.find(b=>b.id===choice);
     if(target&&!claimed.has(target.id)){creditLinks.set(key,target.id);claimed.add(target.id);}
@@ -225,7 +236,9 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   }else if(cashKinds[row.kind]&&doc.type==='account'&&row.values.amountCurrency==='EUR'){
    const type=cashKinds[row.kind],amount=units(row.numbers.amount??'');
    if(!amount||(['tax','fee','withdraw'].includes(type)!==(amount<0n)))throw Error('Flatex-Betrag widerspricht der Kontobuchung.');
-   storeBooking(draft,[item],position,type,{quantity:exact(abs(amount))});
+   const key=deletedImportFingerprint(item.source);
+   storeBooking(draft,[item],position,type,{quantity:exact(abs(amount))},{},{verifiedCashReimport:cashReimports.has(key)});
+   cashReimports.delete(key);
   }else if(corporateKinds.has(row.kind)){
    const before=units(position.quantityExact),nominal=units(row.numbers.nominal??'');
    const split=row.kind==='split',migration=nativeFlatexIsinChange(row),ratio=ratioOf(row);
@@ -265,6 +278,8 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
  if(draft.csvSourceState||identity.sourceState.bindings.length){
   draft.csvSourceState={...model.csvSourceState,version:1,links:model.csvSourceState?.links??[],
    bindings:identity.sourceState.bindings.filter(b=>accounts.has(b.accountId)&&(!b.positionId||draft.positions.some(p=>p.id===b.positionId)))};
+  if(cashReimports.size)draft.csvSourceState.cashReimports=[...cashReimports];
+  else delete draft.csvSourceState.cashReimports;
   draft.version=6;
  }
  applyJournalCostReplay(draft,[...affected]);
