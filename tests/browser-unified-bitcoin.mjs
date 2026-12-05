@@ -64,6 +64,8 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await openCSVFromBookings(page);
   await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles(files);
   const d=page.locator('#walletHistoryDialog');await d.waitFor({state:'visible'});await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
+  const input=d.locator('[data-unified="files"]:enabled'),status=d.locator('[data-unified="status"]'),preview=d.locator('[data-unified="preview"]');
+  const discard=d.locator('[data-unified="discard"]'),checked=status.filter({hasText:'lokal geprüft'});
   assert.deepEqual(await read(),original,'preview must not write even a revision');
   assert.ok(!(await d.innerText()).includes('PRIVATE-IBAN'));
   const accept=d.locator('[data-unified="accept"]');assert.equal(await accept.isDisabled(),true);
@@ -74,11 +76,11 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await page.addScriptTag({url:base+'__uh02-axe.js'});assert.deepEqual(await page.evaluate(async()=> (await axe.run(document.querySelector('#walletHistoryDialog'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}})).violations.map(v=>v.id)),[]);
   await page.setViewportSize({width:390,height:900});await fs.mkdir('artifacts/gates/unified-bitcoin',{recursive:true});await d.screenshot({path:'artifacts/gates/unified-bitcoin/'+name+'-390.png'});
   await d.locator('[data-history="close"]').click();await page.goto(base+'?page=bookings');await openCSVFromBookings(page);await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles(files);await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
-  await d.locator('[data-unified="files"]').setInputFiles(files);await d.locator('[data-unified="funding"]').check();await accept.click();await d.locator('[data-unified="status"]').filter({hasText:'atomar gespeichert'}).waitFor();
+  await discard.click();await input.setInputFiles(files);await checked.waitFor();
+  await d.locator('[data-unified="funding"]').check();await accept.click();await status.filter({hasText:'atomar gespeichert'}).waitFor();
   assert.equal((await read()).model.bookings.length,1);assert.equal((await read()).model.externalCashFlows.length,1);
   const restored=await page.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{backup,safeImport}=await import('/src/model.js'),{createCompleteBackup,unpackCompleteBackup}=await import('/src/complete-backup.js'),{encryptBackup,decryptBackup}=await import('/src/crypto-backup.js');const s=new PortfolioStorage(),m=await s.initialize(),full=createCompleteBackup(JSON.parse(backup(m)),null,m.walletHistory),r=safeImport(unpackCompleteBackup(JSON.parse(await decryptBackup(JSON.parse(await encryptBackup(JSON.stringify(full),'synthetic-passphrase')),'synthetic-passphrase'))).data);await s.save(r);return r;});assert.equal(restored.bookings.length,1);
   await d.locator('[data-history="close"]').click();await page.goto(base+'?page=bookings');await openCSVFromBookings(page);await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles(files);await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
-  const input=d.locator('[data-unified="files"]'),status=d.locator('[data-unified="status"]'),preview=d.locator('[data-unified="preview"]');
   const beforeUndo=await read();
   assert.deepEqual(beforeUndo.model.journalEntries.at(-1).postings.map(p=>[p.role,p.amountBookEURExact,p.quantityDeltaExact]),[['asset','491',null],['fee','9',null],['external-clearing','-500',null]]);
   const source=JSON.parse(beforeUndo.model.bookings[0].importSource.sourcePayload);
@@ -86,7 +88,8 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   assert.deepEqual(source.ledgerRefs,beforeUndo.model.purchaseEvidence.bitcoinLedger.map(r=>r.id));
   assert.deepEqual(source.facts.events,beforeUndo.model.purchaseEvidence.bitcoinLedger[0].events);
   // Persisted modules work offline; stale/Quota failures below use a fresh isolated IDB store.
-  await context.setOffline(true);await input.setInputFiles(files);await status.filter({hasText:'lokal geprüft'}).waitFor();await context.setOffline(false);
+  await discard.click();
+  await context.setOffline(true);await input.setInputFiles(files);await checked.waitFor();await context.setOffline(false);
   await preview.locator('details summary').first().click();
   await delayBittrRead(input);
   await input.setInputFiles(files);
@@ -113,16 +116,16 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   assert.equal(await preview.innerHTML(),undoPreview,'late CSV restored a discarded preview');
   assert.equal(await accept.isDisabled(),true);
   assert.deepEqual(await read(),undone,'late CSV must not change the model or revision');
-  await input.setInputFiles(files);await status.filter({hasText:'lokal geprüft'}).waitFor();assert.ok((await preview.innerText()).includes('Wiederimport gesperrt'));
+  await input.setInputFiles(files);await checked.waitFor();assert.ok((await preview.innerText()).includes('Wiederimport gesperrt'));
   await d.locator('[data-unified="funding"]').check();await accept.click();await status.filter({hasText:'atomar gespeichert'}).waitFor();
   assert.deepEqual(await read(),undone,'reimport of the removed purchase must not book or write again');
 
   await delayBittrRead(input,{fail:true});
   await input.setInputFiles(files);await status.filter({hasText:'Importdateien werden lokal geprüft'}).waitFor();
-  await d.locator('[data-unified="discard"]').click();await status.filter({hasText:'Vorschau verworfen'}).waitFor();
+  await discard.click();await status.filter({hasText:'Vorschau verworfen'}).waitFor();
   assert.equal(await status.evaluate(el=>el.classList.contains('lab-loading')),false);
   assert.deepEqual(await read(),undone,'discard must not write');
-  await input.setInputFiles(nextFiles);await status.filter({hasText:'lokal geprüft'}).waitFor();
+  await input.setInputFiles(nextFiles);await checked.waitFor();
   await preview.locator('summary').filter({hasText:'Neuer Kauf'}).waitFor();
   const nextPreview=await preview.innerHTML();
   await page.evaluate(()=>window.finishBittrRead());
