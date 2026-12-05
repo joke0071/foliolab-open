@@ -110,6 +110,8 @@ Der Cloudflare-Check meldet für `89cac46c` das Deployment `35e307e0` um 18:26:5
 
 ### P0 · One-Click-Multi-CSV-Import für 5 Anbieter (6 Originalprofile)
 
+**P0-Fortsetzung AP43.RD · 5. Dezember 2026.** Der reguläre Mehrdateiimport erreicht die fachliche Abnahme für mehrjährige Originalexporte auf SW473 noch nicht. [CSV Import Reliability, Real-Data Coverage & Architecture Consolidation](AP43_CSV_IMPORT_RELIABILITY.md) konkretisiert dieses bestehende Paket. RD.1–RD.11 haben Vorrang vor nicht kritischen Erweiterungen. Nächster Entscheidungspunkt ist die gesonderte Implementierungsfreigabe. Die Freigabebelege zu AP01–AP07 und SW461/SW462 gelten für ihre dokumentierten Fälle. Für die fachliche Freigabe sind zusätzlich eine unabhängige Referenz, Einzelquoten je Anbieter, exakte belegbare Endbestände und der private Release-Lauf verbindlich. X01 und X03 bleiben separat nachzuweisen.
+
 **Lieferziel:** Drop und Dateiauswahl öffnen eine einzige kompakte Vorschau. Für jede wirksame Änderung gibt es genau einen Bestätigungsbutton **„Import übernehmen“**. Nur wenn die gesamte Auswahl ausschließlich bereits bekannte, inhaltsgleiche Belege enthält, endet der Import ohne Bestätigung mit **„Alles bereits importiert · 0 Änderungen“**. Dieses Paket bündelt die früheren Karten 10 (flatex), 11 (UI-Einstieg), 12 (Kraken), 13 (Bitpanda-Transaktionen), 15 (Split und Migration), 16 (in den Exporten vorkommende Buchungsarten), 19 (sichere Kontolöschung) und 26 (quellenübergreifende Transfers). Die nachstehenden Prüffälle definieren den lokalen Integrationsumfang. Die bisherigen Releaseabnahmen gelten in ihrem dokumentierten Umfang.
 
 | Originalprofil | Trennzeichen | Erkennen und buchen |
