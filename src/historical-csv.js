@@ -1,7 +1,8 @@
-import {expectedSecurityTradingDays,securityTradingVenue} from './security-trading-calendar.js';
+import {expectedSecurityTradingDays,localComparisonCalendar,securityTradingVenue,xetraWhitMonday2021} from './security-trading-calendar.js';
 import {historyIdentity} from './history-evidence-cache.js';
 /** Strict, offline historical closing-price CSV import; never reads or changes holdings. */
 const MAX_BYTES=1500000,MAX_POINTS=6500;
+const MAX_BENCHMARK_POINTS=2500;
 const benchmarkValue=value=>typeof value==='number'&&value>=1e-12&&value<=1e9;
 const ISO=/^\d{4}-\d{2}-\d{2}$/;
 const dateOK=d=>ISO.test(d)&&!Number.isNaN(Date.parse(d))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d&&d<=new Date().toISOString().slice(0,10);
@@ -122,7 +123,7 @@ export const benchmarkPriceTypes={
  adjustedTotalReturn:'Adjustierter Schlusskurs (reinvestierte Erträge)',
  priceReturn:'Price Return (ohne reinvestierte Erträge)'
 };
-export const vwceReference=Object.freeze({symbol:'VWCE',mic:'XETR',isin:'IE00BK5BQT80',currency:'EUR',fundBaseCurrency:'USD'});
+export const vwceReference=Object.freeze({symbol:'VWCE',mic:'XETR',isin:'IE00BK5BQT80',currency:'EUR',fundBaseCurrency:'USD',firstTradingDate:'2019-07-25'});
 export function benchmarkListingIssue({symbol,mic,isin,currency}){
  if(securityTradingVenue({mic})!==vwceReference.mic||(symbol!==vwceReference.symbol&&isin!==vwceReference.isin))return '';
  if(symbol===vwceReference.symbol&&isin===vwceReference.isin&&currency===vwceReference.currency)return '';
@@ -131,21 +132,33 @@ export function benchmarkListingIssue({symbol,mic,isin,currency}){
 export function localBenchmarkId({name,symbol,mic,isin,currency,priceType}){
  return JSON.stringify([symbol,mic,isin,currency,priceType,name]);
 }
-export function validateLocalBenchmark(series){
+export function benchmarkTradingDays(series,from,to){
+ if(securityTradingVenue(series)!==vwceReference.mic||series.symbol!==vwceReference.symbol||benchmarkListingIssue(series))
+  return new Set(expectedSecurityTradingDays(series,from,to));
+ const calendar=localComparisonCalendar(series,from,to);
+ if(!calendar||from<vwceReference.firstTradingDate||calendar.first!==from||calendar.last!==to)
+  throw Error('VWCE-Referenz außerhalb des unterstützten Zeitraums (25.07.2019 bis 31.12.2028).');
+ return calendar.sessions;
+}
+export function validateLocalBenchmark(series,{stored=false}={}){
  const {name,symbol,mic,isin,currency,priceType,points}=series??{};
  if(typeof name!=='string'||!name.trim()||name.length>120||/[\u0000-\u001f]/.test(name)||
     typeof symbol!=='string'||!/^[A-Z0-9._-]{1,32}$/.test(symbol)||
     typeof isin!=='string'||isin!==''&&!/^[A-Z]{2}[A-Z0-9]{10}$/.test(isin)||
     typeof currency!=='string'||!/^[A-Z]{3}$/.test(currency)||!Object.hasOwn(benchmarkPriceTypes,priceType))
   throw Error('Name, Ticker, Handelsplatz, Währung oder Kursart der Referenz sind ungültig.');
- if(!Array.isArray(points)||points.length<2||points.length>MAX_POINTS)
+ if(!Array.isArray(points)||points.length<2)
   throw Error('Die Referenz braucht mindestens zwei unterschiedliche Kurstage.');
+ if(points.length>MAX_BENCHMARK_POINTS)throw Error('Die Referenz erlaubt höchstens '+MAX_BENCHMARK_POINTS+' Kurszeilen.');
  const start=points[0]?.date,end=points.at(-1)?.date;
- const calendar=new Set(expectedSecurityTradingDays({mic},start,end));
+ const calendar=benchmarkTradingDays({symbol,mic,isin,currency},start,end);
  let last='';
  const checked=points.map(point=>{
   const {date,total,rate,referenceDate}=point??{};
-  if(!dateOK(date)||!calendar.has(date)||date<=last||!benchmarkValue(total))
+  // Keep older saved portfolios readable. The comparison reports the invalid
+  // observation until the user replaces the reference with a corrected CSV.
+  const legacyClosure=stored&&date===xetraWhitMonday2021&&start>='2021-01-01'&&Date.parse(end)-Date.parse(start)<1826*864e5;
+  if(!dateOK(date)||(!calendar.has(date)&&!legacyClosure)||date<=last||!benchmarkValue(total))
    throw Error('Referenzkurs ungültig, doppelt, unsortiert oder außerhalb der Handelszeiten: '+date+'.');
   last=date;
   if(currency==='EUR'&&(rate!=null||referenceDate!=null))
@@ -161,6 +174,7 @@ export function validateLocalBenchmark(series){
 export function parseLocalBenchmarkCSV(text){
  const [first,...rows]=historyCSVRows(text);
  if(!first||rows.length<2)throw Error('Referenz-CSV benötigt eine Kopfzeile und mindestens zwei Kurstage.');
+ if(rows.length>MAX_BENCHMARK_POINTS)throw Error('Die Referenz erlaubt höchstens '+MAX_BENCHMARK_POINTS+' Kurszeilen.');
  const columns=first.map(header);
  const column=key=>columns.indexOf(key);
  const priceTypes=Object.keys(benchmarkPriceTypes).filter(key=>column(key.toLowerCase())>=0);
@@ -194,7 +208,7 @@ export function parseLocalBenchmarkCSV(text){
 }
 export function validateLocalBenchmarks(series){
  if(!Array.isArray(series)||series.length>10)throw Error('Bis zu zehn lokale Referenzen sind möglich.');
- const checked=series.map(validateLocalBenchmark);
+ const checked=series.map(reference=>validateLocalBenchmark(reference,{stored:true}));
  if(new Set(checked.map(localBenchmarkId)).size!==checked.length)throw Error('Doppelte lokale Referenz im Datenstand.');
  return checked;
 }

@@ -2,8 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {projectHistoricalPortfolio} from '../src/historical-portfolio-value.js';
 import {portfolioTwr} from '../src/performance.js';
-import {benchmarkPortfolio,benchmarkDates,benchmarkOracle,benchmarkCsv} from './ap46-benchmark-fixture.mjs';
-import {parseLocalBenchmarkCSV,parseHistoricalPriceCSV} from '../src/historical-csv.js';
+import {benchmarkPortfolio,benchmarkDates,benchmarkOracle,benchmarkCsv,historicalBenchmark,historicalBenchmarkFixture} from './ap46-benchmark-fixture.mjs';
+import {benchmarkTradingDays,parseLocalBenchmarkCSV,parseHistoricalPriceCSV} from '../src/historical-csv.js';
+import {localComparisonCalendar} from '../src/security-trading-calendar.js';
 import {localBenchmarkComparison,selectedLocalBenchmark} from '../src/tab-summaries.js';
 import {backup,safeImport,createPosition} from '../src/model.js';
 import {executeTransaction} from '../src/transactions.js';
@@ -164,4 +165,74 @@ test('reject benchmark values below usable numeric precision instead of displayi
  const tiny='0.'+'0'.repeat(399)+'1';
  assert.throws(()=>parseLocalBenchmarkCSV(benchmarkCsv({end:tiny})),/Kurs muss/);
  assert.throws(()=>parseLocalBenchmarkCSV(benchmarkCsv({end:'0.00000000000000001'})),/Referenzkurs ungültig/);
+});
+
+test('the six-year VWCE series uses the full jointly evidenced interval and dates its first historical gap',()=>{
+ const {model,dates,csv,csvWithGap}=historicalBenchmarkFixture();
+ const {first,last,start,end,lastBeforeGap,gap,full,partial}=historicalBenchmark;
+ assert.ok(Date.parse(last)-Date.parse(first)>1826*864e5);
+ const series=parseLocalBenchmarkCSV(csv);
+ assert.deepEqual(series.points.map(point=>point.date),dates);
+ assert.equal(series.points[0].date,first);
+ assert.equal(series.points.at(-1).date,last);
+ assert.deepEqual([...benchmarkTradingDays(series,first,last)],dates);
+ for(const [input,stop,oracle] of [[series,end,full],[parseLocalBenchmarkCSV(csvWithGap),lastBeforeGap,partial]]){
+  const result=compare(model,input);
+  assert.deepEqual(result.portfolio.map(p=>p.date),dates.filter(date=>date>=start&&date<=stop));
+  assert.deepEqual(result.reference.map(p=>p.date),result.portfolio.map(p=>p.date));
+  assert.equal(result.portfolio[0].total,100);
+  assert.equal(result.reference[0].total,100);
+  near(result.portfolio.at(-1).total,oracle.portfolio);
+  near(result.reference.at(-1).total,oracle.reference);
+  near(result.spread,oracle.spread);
+  if(stop===end)assert.equal(result.reason,'');
+  else assert.equal(result.reason,gap+': Schlusswert der Referenz fehlt.');
+ }
+ model.localBenchmarks=[series];
+ assert.deepEqual(safeImport(JSON.parse(backup(model))).localBenchmarks,[series]);
+});
+
+test('VWCE enforces its listing and calendar bounds, historical closures and the benchmark row limit',()=>{
+ const {csv}=historicalBenchmarkFixture();
+ const [header,first,second]=csv.split('\n');
+ for(const closed of ['2019-10-03','2020-06-01','2020-12-31','2021-05-24']){
+  assert.throws(()=>parseLocalBenchmarkCSV([header,first,second.replace(historicalBenchmark.start,closed)].join('\n')),
+   /außerhalb der Handelszeiten/);
+ }
+ const series=parseLocalBenchmarkCSV(csv);
+ assert.ok(series.points.some(point=>point.date==='2020-12-30'));
+ assert.throws(()=>parseLocalBenchmarkCSV(csv.replace(historicalBenchmark.first,'2019-07-23')),/25\.07\.2019 bis 31\.12\.2028/);
+ assert.throws(()=>benchmarkTradingDays(series,'2028-12-29','2029-01-02'),/25\.07\.2019 bis 31\.12\.2028/);
+ assert.throws(()=>parseLocalBenchmarkCSV(csv.replaceAll(';VWCE;',';ALT;').replaceAll(';IE00BK5BQT80;',';IE0000000001;')),
+  /2021–2028, höchstens fünf Jahre/);
+ assert.throws(()=>parseLocalBenchmarkCSV([header,...Array(2501).fill(first)].join('\n')),/höchstens 2500 Kurszeilen/);
+});
+
+test('a previously accepted VWCE close on Whit Monday 2021 preserves the saved portfolio and reports an invalid comparison',()=>{
+ const {model,csv}=historicalBenchmarkFixture();
+ const series=parseLocalBenchmarkCSV(csv);
+ const existing=series.points.filter(point=>point.date>='2021-05-21'&&point.date<='2021-05-25');
+ existing.splice(1,0,{date:'2021-05-24',total:110});
+ model.localBenchmarks=[{...series,points:existing}];
+ const restored=safeImport(JSON.parse(backup(model)));
+ assert.deepEqual(restored.localBenchmarks,model.localBenchmarks);
+ assert.deepEqual({...restored.priceHistories},model.priceHistories);
+ const result=compare(restored,restored.localBenchmarks[0]);
+ assert.match(result.reason,/2021-05-24.*handelsfreien Tag/);
+ assert.deepEqual(result.portfolio,[]);
+ assert.equal(result.spread,null);
+});
+
+test('a portfolio market with unknown older sessions retains its gaps and keeps later known closures',()=>{
+ const calendar=localComparisonCalendar({mic:'XNYS'},'2019-07-25','2026-11-30');
+ assert.equal(calendar.first,'2021-01-01');
+ assert.equal(calendar.sessions.has('2026-11-26'),false);
+ const {model,csv}=historicalBenchmarkFixture();
+ const position=model.positions[0];
+ position.mic='XNYS';
+ const history=model.priceHistories[position.id];
+ history.points=history.points.filter(point=>point.date!=='2019-09-02');
+ const result=compare(model,parseLocalBenchmarkCSV(csv));
+ assert.match(result.reason,/2019-09-02.*Historischer Schlusskurs fehlt/);
+ assert.equal(result.portfolio.at(-1).date,'2019-08-30');
 });
