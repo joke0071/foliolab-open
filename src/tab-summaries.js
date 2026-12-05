@@ -1,7 +1,7 @@
 import {units,exact} from './decimal.js';
 import {performanceIssues,portfolioExternalFlows,portfolioTwrIndex} from './performance.js';
 import {expectedSecurityTradingDays,securityTradingVenue} from './security-trading-calendar.js';
-import {localBenchmarkId} from './historical-csv.js';
+import {benchmarkListingIssue,localBenchmarkId,vwceReference} from './historical-csv.js';
 
 export function historyCardSamples(samples){
  const dated=samples.filter(s=>{
@@ -133,14 +133,16 @@ export function filteredBookingNet(rows,incomeRecords){
 
 export function selectedLocalBenchmark(series,selection){
  if(selection!==null)return series.find(row=>localBenchmarkId(row)===selection)??null;
- const matches=series.filter(row=>row.symbol==='VWCE'&&row.mic==='XETR'&&row.isin==='IE00BK5BQT80'&&
-  row.currency==='EUR'&&row.priceType!=='priceReturn');
+ const matches=series.filter(row=>row.symbol===vwceReference.symbol&&row.mic===vwceReference.mic&&
+  !benchmarkListingIssue(row)&&row.priceType!=='priceReturn');
  return matches.length===1?matches[0]:null;
 }
 
 /** Compare one continuous, jointly evidenced interval in EUR. */
 export function localBenchmarkComparison(model,days,series){
  const empty=reason=>({portfolio:[],reference:[],spread:null,reason});
+ const listingIssue=benchmarkListingIssue(series);
+ if(listingIssue)return empty(listingIssue);
  if(series.priceType==='priceReturn')return empty('Diese Price-Return-Reihe enthält keine reinvestierten Erträge. Ein Renditeabstand ist dafür nicht verfügbar.');
  if(!days.length)return empty('Im Zeitraum fehlen belegte Portfoliobewertungen.');
  const first=days[0].date,last=days.at(-1).date;
@@ -186,16 +188,16 @@ export function localBenchmarkComparison(model,days,series){
   if(date<from||date>to)continue;
   const tradeDay=sessions.has(date),point=referenceByDate.get(date),flow=flowDates.has(date);
   const journalDay=flow||journalDates.has(date);
+  const referenceIssue=!tradeDay?'':!point?'Schlusswert der Referenz fehlt.':
+   series.currency!=='EUR'&&!point.rate?'Datierter EUR-Wechselkursbeleg der Referenz fehlt.':'';
   // A known market closure supplies no portfolio close for this comparison.
   const closed=day.missing?.length&&day.missing.every(item=>
    item.reason?.startsWith('Historischer Schlusskurs fehlt')&&calendarFor(positions.get(item.positionId))?.has(date)===false);
-  if(closed&&!journalDay)continue;
+  if(closed&&!journalDay&&!referenceIssue)continue;
   const required=tradeDay||journalDay||day.missing?.some(item=>pricedOn(positions.get(item.positionId),date));
   if(!required||(!candidates.length&&!tradeDay))continue;
-  const valuationIssue=portfolioIssue(day);
-  const issue=valuationIssue||
-   (tradeDay&&!point?'Schlusswert der Referenz fehlt.':'')||
-   (tradeDay&&series.currency!=='EUR'&&!point?.rate?'Datierter EUR-Wechselkursbeleg der Referenz fehlt.':'')||
+  const valuationIssue=closed&&!journalDay?'':portfolioIssue(day);
+  const issue=valuationIssue||referenceIssue||
    (!candidates.length&&Number(day.totalEURExact)<=0?'Positive Kapitalbasis fehlt.':'');
   if(issue){
    const missingBoundary=flow&&Boolean(valuationIssue);

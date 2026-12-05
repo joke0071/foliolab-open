@@ -104,6 +104,17 @@ test('a late missing trading day shortens the jointly proved window without brid
  assert.equal(shortened.spread,0);
 });
 
+test('the result dates describe the overlap and report a reference that starts late or ends early',()=>{
+ const model=benchmarkPortfolio();
+ const [head,start,middle,end]=benchmarkCsv().split('\n');
+ const late=compare(model,parseLocalBenchmarkCSV([head,middle,end].join('\n')));
+ assert.deepEqual(late.reference.map(point=>point.date),benchmarkDates.slice(1));
+ assert.match(late.reason,/beginnt am 2026-11-30/);
+ const early=compare(model,parseLocalBenchmarkCSV([head,start,middle].join('\n')));
+ assert.deepEqual(early.reference.map(point=>point.date),benchmarkDates.slice(0,2));
+ assert.match(early.reason,/Nach 2026-11-30 endet die lokale Referenzreihe/);
+});
+
 test('skip a known foreign-market holiday while the benchmark exchange is open',()=>{
  const model=benchmarkPortfolio(),date='2026-11-26';
  // Thanksgiving is closed on XNYS and open on XETR. Source identity remains distinct.
@@ -119,6 +130,33 @@ test('skip a known foreign-market holiday while the benchmark exchange is open',
  const result=compare(model,series);
  assert.deepEqual(result.portfolio.map(p=>p.date),[opening.date,...benchmarkDates]);
  assert.equal(result.spread,0);
+
+ const gap=compare(model,{...series,points:series.points.filter(point=>point.date!==date)});
+ assert.match(gap.reason,/2026-11-26.*Schlusswert/);
+ assert.deepEqual(gap.portfolio,[]);
+ assert.equal(gap.spread,null);
+});
+
+test('VWCE comparison distinguishes Xetra EUR prices from fund NAV and conflicting observations',()=>{
+ const model=benchmarkPortfolio();
+ const csv=benchmarkCsv({type:'AdjustedTotalReturn'});
+ const vwce=parseLocalBenchmarkCSV(csv);
+ assert.equal(selectedLocalBenchmark([vwce],null),vwce);
+ assert.equal(compare(model,vwce).spread,0);
+ for(const bad of [
+  csv.replace('AdjustedTotalReturn','NAV'),
+  csv.replace(';110;',';$110;'),
+  csv.replace('2026-11-30;','2026-11-30T23:30:00-05:00;')
+ ])assert.throws(()=>parseLocalBenchmarkCSV(bad),/NAV|Handelswährung|Handelsdatum/);
+ for(const wrongIdentity of [
+  {...vwce,isin:''},{...vwce,isin:'IE0000000001'},
+  {...vwce,currency:'USD'}
+ ]){
+  assert.equal(selectedLocalBenchmark([wrongIdentity],null),null);
+  assert.match(compare(model,wrongIdentity).reason,/IE00BK5BQT80.*EUR/);
+  assert.equal(compare(model,wrongIdentity).spread,null);
+ }
+ assert.throws(()=>parseLocalBenchmarkCSV(benchmarkCsv({currency:'USD'})),/IE00BK5BQT80.*EUR/);
 });
 
 test('reject benchmark values below usable numeric precision instead of displaying a non-finite index',()=>{

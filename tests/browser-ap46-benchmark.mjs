@@ -27,10 +27,10 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await page.locator('#localBenchmark').waitFor();
   await page.locator('#localBenchmarkSelect').waitFor();
  };
- const upload=async csv=>{
+ const upload=async (csv,feedback='Referenz lokal gespeichert.')=>{
   await page.locator('#localBenchmarkFile').setInputFiles({name:'benchmark.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
   await page.getByRole('button',{name:'Referenz importieren'}).press('Enter');
-  await page.locator('#localBenchmarkImportStatus').filter({hasText:'Referenz lokal gespeichert.'}).waitFor();
+  await page.locator('#localBenchmarkImportStatus').filter({hasText:feedback}).waitFor();
  };
  const result=page.locator('#localBenchmarkResult');
  const plot=page.locator('#localBenchmarkChart .chart-plot');
@@ -55,12 +55,16 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   },seeded);
   await page.reload();
   await open();
+  const portfolioOnly=({localBenchmarks,...portfolio})=>portfolio;
+  const baseline=portfolioOnly(await read());
   await result.filter({hasText:'Importiere eine lokale Referenz-CSV.'}).waitFor();
   assert.equal(await page.locator('#localBenchmarkChart').evaluate(el=>el.offsetHeight),0);
   await upload(benchmarkCsv());
   await result.filter({hasText:'Portfolio '+Math.round(benchmarkOracle.portfolio)+' · Referenz '+benchmarkOracle.reference}).waitFor();
   assert.match(await result.innerText(),/Portfolio minus Referenz 0 Prozentpunkte/);
-  assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/VWCE.*IE00BK5BQT80.*XETR.*EUR.*Total Return/);
+  assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/VWCE.*IE00BK5BQT80.*XETR.*Handelswährung EUR.*Fondsbasiswährung USD.*Total Return/);
+  assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/CSV 27\.11\.2026 bis 01\.12\.2026/);
+  assert.match(await result.innerText(),/27\.11\.2026.*01\.12\.2026/);
   assert.deepEqual((await indexPoints()).map(point=>point.value),['100','110','121']);
   assert.deepEqual((await read()).priceHistories,seeded.priceHistories);
 
@@ -145,7 +149,13 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await result.filter({hasText:'Portfolio minus Referenz 0 Prozentpunkte'}).waitFor();
   assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/VWCE/);
   assert.deepEqual((await indexPoints()).map(point=>point.value),['100','110','121']);
-  assert.deepEqual((await read()).priceHistories,seeded.priceHistories);
+  const referenceCount=(await read()).localBenchmarks.length;
+  await upload(benchmarkCsv().replace('TotalReturn','NAV'),'Ein Fonds-NAV ist kein Börsenkurs.');
+  await upload(benchmarkCsv().replace(';110;',';$110;'),/Currency enthält die Handelswährung/);
+  await upload(benchmarkCsv({currency:'USD'}),/IE00BK5BQT80.*Handelswährung EUR/);
+  assert.equal((await read()).localBenchmarks.length,referenceCount);
+  assert.deepEqual((await indexPoints()).map(point=>point.value),['100','110','121']);
+  assert.deepEqual(portfolioOnly(await read()),baseline);
   await context.setOffline(false);
   const withPortfolioGap=await read();
   const prices=withPortfolioGap.priceHistories.existing;
@@ -165,7 +175,7 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await page.getByRole('link',{name:'Datenabdeckung im Tagesverlauf prüfen →'}).click();
   await page.locator('#historyCoverage[open]').waitFor();
   assert.deepEqual(errors,[]);
-  console.log('AP46_LOCAL_BENCHMARK_PASS '+engine+' · indices 100/110/121 · spreads 0/+1 pp · dated gap · keyboard · offline');
+  console.log('AP46_LOCAL_BENCHMARK_PASS '+engine+' · dated coverage and gap · listing/NAV · indices 100/110/121 · spreads 0/+1 pp · keyboard · offline · portfolio unchanged');
  }finally{
   await browser.close();
  }
