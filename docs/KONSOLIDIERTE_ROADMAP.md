@@ -226,7 +226,7 @@ FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 
 | 14 | AT-Jahresreport qualifizieren | Die technische FIFO-Auswertung ist dokumentiert. Eine Freigabe für Steuererklärungen liegt außerhalb des Produktzwecks. |
 | 17 | Weitere Broker und Exportdialekte | Zusätzliche Anbieter vergrößern Integrations- und Pflegeaufwand. |
 | 19 | Verknüpfte Objekte allgemein verwalten | Die sichere Kontolöschung gehört zu P0. Die allgemeine Verwaltung beliebiger verknüpfter Objekte ist zurückgestellt. |
-| 25 | Staking und Auszahlungen auf Sonderketten | Die CSV-Profile decken belegte Rewards ab. Historische P-Chain-/Sonic-Rekonstruktion erweitert den Datenbedarf. |
+| 25 | Staking und Auszahlungen auf Sonderketten | Die CSV-Profile decken belegte Rewards ab. Ein Sonic-Archivbeispiel belegt einen einzelnen SFC-Auszahlungsfall. Die historische Rekonstruktion im Portfolio bleibt zurückgestellt. |
 | 27 | Lesende Börsen-API | Zusätzliche Zugangs- und Schlüsselverwaltung entfällt beim lokalen Dateiimport. |
 | 28 | PDF-Parsing | Produktumfang zurückgestellt. [Machbarkeitsprüfung AP43/I09 · FLH06](AP43_PDF_BELEGE_MACHBARKEIT.md) auf SW472: CSV bleibt der Buchungsweg. Für flatex AT und Trade Republic AT fehlt ein autorisiertes Mehrseiten-Belegpaar zum Format- und Dublettenabgleich. |
 | 29 | CoinMarketCap-Originalindex | Externe Marktstimmung und Lizenzpflege liegen außerhalb des Ziels. |
@@ -234,6 +234,23 @@ FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 
 | 31 | Verschlüsselter Mehrgeräte-Sync | Der Fokus liegt auf einem lokalen Portfolio mit portablem Backup. |
 
 Auch die allgemeine Scanner-Fortsetzung aus Karte 26 und die BCI25-Komponentenrekonstruktion aus Karte 13 sind zurückgestellt. Die gelieferten Teilfunktionen und ihre Beleggrenzen stehen im [bisherigen Kartenregister](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L107).
+
+### Karte 25 · Staking und Auszahlungen auf Sonderketten · AP44/E03.T/W01
+
+**Öffentliches Original.** Der offizielle Sonic-Mainnet-RPC lieferte am 5. Dezember 2026 Archivzustände für den veröffentlichten Beets-stS-Protokollvertrag und seinen SFC-Antrag 9139 bei Validator 45. `eth_getBalance` und `getStake` wurden je Zeile mit demselben Blockhash und `requireCanonical: true` abgefragt. Die Transaktionsbelege und der interne Aufruftrace stammen aus separaten RPC-Antworten. Alle Mengen in der Tabelle sind native S-Roheinheiten mit 18 Dezimalstellen. [Archivantworten und Belegkennungen](release-evidence/card25-sonic-archive.json) · [Sonic-Staking-Dokumentation](https://docs.soniclabs.com/sonic/build-on-sonic/integrating-staking) · [Beets-Deployment](https://docs.beets.fi/technicals/deployments)
+
+| Beobachtung am Blockende | Block | Freier nativer S-Saldo des Vertrags | Aktiv delegiert bei Validator 45 | Offener Antrag 9139 |
+| --- | ---: | ---: | ---: | ---: |
+| Vor dem Antrag | 81.454.111 | 78423438817600596643473 | 2694536704583338127967708 | 0 |
+| Antrag bestätigt, Wartefrist läuft | 81.454.112 | 78423438817600596643473 | 0 | 2694536704583338127967708 |
+| Fällig, Auszahlung noch offen | 82.161.436 | 366655732712053763815540 | 0 | 2694536704583338127967708 |
+| Auszahlung bestätigt, Betrag neu delegiert | 82.161.437 | 366655732712053763815540 | 0 | 0 |
+
+Die gepinnte SFC-Laufzeit entspricht an allen vier Blöcken der verifizierten Version 4.0.5. Für den Antrag gelten wegen der früheren Validator-Deaktivierung die Schwellen 4. November 2026, 17:36:45 UTC, und Epoche 100701. Vor der Auszahlung sind beide erreicht und der Antrag steht noch im SFC. Der erfolgreiche `Withdrawn`-Log und der native Aufruf vom SFC an denselben Beets-Vertrag belegen den Eingang von **2694536704583338127967708** bei `penalty = 0`. Vier direkte Rückflüsse an den SFC delegieren denselben Betrag an die Validatoren 15, 18, 16 und 17. Die einzeln gepinnten Delegationssalden steigen jeweils um genau die zugehörige Teilmenge. Damit gilt für den freien Endsaldo `366655732712053763815540 + 2694536704583338127967708 − 2694536704583338127967708`. Die Auszahlungsgebühr beträgt separat `540078 × 66660000000 = 36001599480000000` Roheinheiten. Der Gaszahler laut Receipt ist vom Beets-Vertrag verschieden. [Verifizierte SFC-Implementierung](https://sourcify.dev/server/v2/contract/146/0xf46ab7507088cc9d3f58bb85ae2c36c86103447d?fields=abi,compilation)
+
+**Prüfgrenze.** Das Original liefert X06 im Umfang dieses öffentlichen Protokollfalls und der beobachteten Validatoren. Die Archivabfrage prüft die vier Blockhashes, die jeweiligen Elternbezüge und die nach Owner, Validator, Request-ID gefilterten `Undelegated`- und `Withdrawn`-Logs im Intervall. Übernommen werden nur die relevanten Receipt-Felder, Logs und werttragenden `CALL`-Frames. Andere Stichtage, Wallet-Gesamtbestände, Nutzerkonten, die Avalanche-Richtungen C↔P und die allgemeine historische Rekonstruktion bleiben offen. Das P-Chain-Modul dekodiert vorliegende UTXOs und prüft deklarierte Owner und Sperren. Der bestehende Sonic-Scanner zeigt freien und aktiv delegierten Bestand aus getrennten `latest`-Abfragen. `wallet-history-state` und `wallet-history-days` verarbeiten akzeptierte, gedeckte Ereignisströme und erhalten fehlende Deckung. Eine Sonic- oder P-Chain-Historie wird daraus im Produkt nicht erzeugt. [P-Chain-Nachweisgrenze](FLH03_PCHAIN_IDENTITY_CONTRACT.md) · [Historischer Kartenvertrag](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L520-L529)
+
+**Synthetische Prüfung auf SW472.** Die Node-Gegenproben beschädigen ausschließlich Kopien der Archivantworten und prüfen Dubletten, widersprüchliche oder entfernte Logs sowie fehlende Anker. Der bestehende Scanner, das Positionsdetail und der verschlüsselte Offline-Restore werden mit erfundenen Adressen und zwei separaten 18-stelligen Beständen geprüft. Es entstehen daraus weder ein Auszahlungsbetrag noch Historienereignisse oder Buchungen. [Archivabgleich und Gegenproben](../tests/card25-sonic-archive.test.mjs) · [Synthetischer Browsertest](../tests/browser-card25-sonic.mjs)
 
 ### Karte 26 · Wallet-Fortsetzung und Überschneidung · AP44/E05.T/W02
 
