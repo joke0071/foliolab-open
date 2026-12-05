@@ -1,4 +1,4 @@
-import {expectedSecurityTradingDays} from './security-trading-calendar.js';
+import {expectedSecurityTradingDays,securityTradingVenue} from './security-trading-calendar.js';
 import {historyIdentity} from './history-evidence-cache.js';
 /** Strict, offline historical closing-price CSV import; never reads or changes holdings. */
 const MAX_BYTES=1500000,MAX_POINTS=6500;
@@ -122,6 +122,12 @@ export const benchmarkPriceTypes={
  adjustedTotalReturn:'Adjustierter Schlusskurs (reinvestierte Erträge)',
  priceReturn:'Price Return (ohne reinvestierte Erträge)'
 };
+export const vwceReference=Object.freeze({symbol:'VWCE',mic:'XETR',isin:'IE00BK5BQT80',currency:'EUR',fundBaseCurrency:'USD'});
+export function benchmarkListingIssue({symbol,mic,isin,currency}){
+ if(securityTradingVenue({mic})!==vwceReference.mic||(symbol!==vwceReference.symbol&&isin!==vwceReference.isin))return '';
+ if(symbol===vwceReference.symbol&&isin===vwceReference.isin&&currency===vwceReference.currency)return '';
+ return 'Die Xetra-Referenz für VWCE benötigt Ticker VWCE, ISIN IE00BK5BQT80 und Handelswährung EUR.';
+}
 export function localBenchmarkId({name,symbol,mic,isin,currency,priceType}){
  return JSON.stringify([symbol,mic,isin,currency,priceType,name]);
 }
@@ -158,6 +164,8 @@ export function parseLocalBenchmarkCSV(text){
  const columns=first.map(header);
  const column=key=>columns.indexOf(key);
  const priceTypes=Object.keys(benchmarkPriceTypes).filter(key=>column(key.toLowerCase())>=0);
+ if(!priceTypes.length&&columns.some(key=>['nav','netassetvalue','fondsnav'].includes(key)))
+  throw Error('Ein Fonds-NAV ist kein Börsenkurs. Verwende eine belegte Reihe der gewählten Notierung.');
  if(priceTypes.length!==1||new Set(columns).size!==columns.length||
     ['date','name','ticker','mic','currency'].some(key=>column(key)<0))
   throw Error('Referenz-CSV benötigt Date, Name, Ticker, MIC, Currency und genau eine Kursart: TotalReturn, AdjustedTotalReturn oder PriceReturn.');
@@ -170,11 +178,18 @@ export function parseLocalBenchmarkCSV(text){
    isin:get('isin').toUpperCase(),currency:get('currency').toUpperCase(),priceType};
   listing??=identity;
   if(localBenchmarkId(listing)!==localBenchmarkId(identity))throw Error('Listing oder Name wechseln in Zeile '+(i+2)+'.');
-  const date=parseDate(get('date'));
-  const total=parseNumber(get(priceType.toLowerCase()));
+  const rawDate=get('date'),rawValue=get(priceType.toLowerCase());
+  if(/^\d{4}-\d{2}-\d{2}T/i.test(rawDate))
+   throw Error('Date benötigt das Handelsdatum am Börsenplatz ohne Uhrzeit (Zeile '+(i+2)+').');
+  if(identity.currency==='EUR'&&/[$£]/.test(rawValue))
+   throw Error('Währungssymbol widerspricht EUR. Currency enthält die Handelswährung (Zeile '+(i+2)+').');
+  const date=parseDate(rawDate);
+  const total=parseNumber(rawValue);
   const rate=get('eurperunit'),referenceDate=get('fxdate');
   return {date,total,...(rate||referenceDate?{rate:parseNumber(rate),referenceDate:parseDate(referenceDate)}:{})};
  });
+ const listingIssue=benchmarkListingIssue(listing);
+ if(listingIssue)throw Error(listingIssue);
  return validateLocalBenchmark({...listing,points:points.sort((a,b)=>a.date.localeCompare(b.date))});
 }
 export function validateLocalBenchmarks(series){

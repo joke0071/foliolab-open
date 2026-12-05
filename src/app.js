@@ -66,7 +66,7 @@ import {CHART_PERIODS,groupExtraWealthPeriods,layoutPeriodMore,bindPeriodMore,re
 import {positionDetailMarkup,loadPositionDetail} from './position-detail-ui.js';
 import {availablePositionPeriods} from './position-history.js';
 import {cryptoFallbackQuote,defiLlamaContractKey} from './crypto-fallbacks.js';
-import {parseHistoricalPriceCSV,parseLocalBenchmarkCSV,localBenchmarkId,validateLocalBenchmarks,benchmarkPriceTypes} from './historical-csv.js';
+import {parseHistoricalPriceCSV,parseLocalBenchmarkCSV,localBenchmarkId,validateLocalBenchmarks,benchmarkPriceTypes,vwceReference} from './historical-csv.js';
 import {providerDirectory,providerSuggestions,providerExact,accountSuggestions,accountExact,suggestedAccountForProvider} from './onboarding-suggestions.js';
 import {fetchSecurityQuote,marketSourceOptions} from './security-sources.js';
 import {discoverSecurityListings,rankListings,listingCompatibility} from './security-discovery.js';
@@ -950,7 +950,12 @@ function renderLocalBenchmark(days){
  $('localBenchmarkRemove').hidden=!selected;
  const title=$('localBenchmarkIdentity'),result=$('localBenchmarkResult'),chart=$('localBenchmarkChart');
  title.hidden=!selected;
- title.textContent=selected?[selected.name,selected.symbol,selected.isin,selected.mic,selected.currency,benchmarkPriceTypes[selected.priceType]].filter(Boolean).join(' · '):'';
+ title.textContent=selected?[
+  selected.name,selected.symbol,selected.isin,selected.mic,'Handelswährung '+selected.currency,
+  selected.isin===vwceReference.isin?'Fondsbasiswährung '+vwceReference.fundBaseCurrency:'',
+  benchmarkPriceTypes[selected.priceType],
+  'CSV '+calendarDateLabel(selected.points[0].date)+' bis '+calendarDateLabel(selected.points.at(-1).date)
+ ].filter(Boolean).join(' · '):'';
  const compared=selected?localBenchmarkComparison(model,days,selected):null;
  chart.hidden=!compared?.portfolio.length;
  chart.innerHTML=chart.hidden?'':drawInteractiveChart(compared.portfolio,{
