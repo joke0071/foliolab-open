@@ -17,6 +17,14 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await visible('#'+tab+'Page');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),tab+' overflows');
   };
+  const assertMobileEntryCard=async selector=>{
+   if(!await page.locator('#mobileNav').isVisible())return;
+   const box=await page.locator(selector).boundingBox();
+   const menu=await page.locator('#mobileNav').boundingBox();
+   const gap=box.y-menu.y-menu.height;
+   assert.ok(Math.abs(gap-16)<1,`${selector} at ${page.viewportSize().width}px: expected 16px below menu, got ${gap}px`);
+   return [box.x,box.width];
+  };
   const chooser=async selector=>{
    const event=page.waitForEvent('filechooser');
    await page.locator(selector).click();
@@ -121,6 +129,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await visible('#dashboardEntry h2');
    await hidden('#totalValue');
    await assertQuickActions('+ Erste Position');
+   const entryBounds=await assertMobileEntryCard('#onboarding');
    await hidden('.dashboard-history [data-go="history"]');
    await hidden('.dashboard-providers [data-go="positions"]');
    const note=page.locator('#providerOverview > .portfolio-start-card > p');
@@ -152,6 +161,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(paddings[0],paddings[1]);
 
    await go('history');
+   assert.deepEqual(await assertMobileEntryCard('#historyOverview'),entryBounds);
    const historyActions=page.locator('#historyChart .portfolio-start-card button');
    assert.equal(await historyActions.count(),0);
    assert.equal(await page.locator('#headerAddSnapshot,#snapshotManager').count(),0);
@@ -165,11 +175,14 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
 
    await go('positions');
    await visible('#positionList .portfolio-start-card #addWizard.btn.primary');
+   await hidden('#allocationPlan');
+   assert.deepEqual(await assertMobileEntryCard('#positionList .portfolio-start-card'),entryBounds);
    assert.equal(await page.locator('#positionList .portfolio-start-card button').count(),1);
    assert.deepEqual(await page.locator('.position-start-pill button:visible').evaluateAll(nodes=>nodes.map(node=>node.id)),[]);
 
    await go('bookings');
    await visible('#bookingList .portfolio-start-card');
+   assert.deepEqual(await assertMobileEntryCard('#bookingList .portfolio-start-card'),entryBounds);
    await visible('#bookingList .portfolio-start-card #addBooking.btn.outline');
    await visible('#bookingList .portfolio-start-card #openCSVImport.btn.primary');
    await hidden('.booking-header-actions');
@@ -220,6 +233,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await go('positions');
   await visible('#positionOverview>.toolbar #addWizard');
   await hidden('#positionStartTitle');
+  await page.locator('#allocationPlan > summary').click();
+  await visible('#allocationPlan[open] #editAllocationPlan');
 
   await go('bookings');
   await page.locator('#bookingList #addBooking').click();
@@ -255,6 +270,21 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   }
   await page.getByRole('button',{name:'+ Position',exact:true}).click();
   await visible('#wizardDialog');
+  await page.keyboard.press('Escape');
+  await hidden('#wizardDialog');
+
+  await page.setViewportSize({width:390,height:900});
+  await go('positions');
+  await visible('#allocationPlan[open] #editAllocationPlan');
+  await page.locator('#positionList [data-action="delete-position"]').click();
+  await visible('#positionRemovalItems');
+  await page.locator('#saveDialog').click();
+  await hidden('#editDialog');
+  await visible('#positionStartTitle');
+  await hidden('#allocationPlan');
+  assert.equal(await page.locator('#allocationPlan').boundingBox(),null);
+  await visible('#positionUndo button');
+
   await context.close();
   const installed=await browser.newContext({viewport:{width:320,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
   await installed.addInitScript(()=>{
@@ -269,6 +299,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   }
   assert.equal(await installedPage.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');
   await installed.close();
-  console.log(engine+': MD3 empty states · 5 tabs × 5 widths · More with and without data · filtered journal, first asset and booking, Drive route and file pickers PASS');
+  console.log(engine+': MD3 empty states · 5 tabs × 5 widths · 16px entry cards · allocation plan hidden/open/hidden · filtered journal, first asset and booking, Drive route and file pickers PASS');
  }finally{await browser.close();}
 }
