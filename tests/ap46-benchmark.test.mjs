@@ -150,13 +150,14 @@ test('VWCE comparison distinguishes Xetra EUR prices from fund NAV and conflicti
  ])assert.throws(()=>parseLocalBenchmarkCSV(bad),/NAV|Handelswährung|Handelsdatum/);
  for(const wrongIdentity of [
   {...vwce,isin:''},{...vwce,isin:'IE0000000001'},
-  {...vwce,currency:'USD'}
+  {...vwce,currency:'USD'},{...vwce,mic:'XETRA',currency:'USD'}
  ]){
   assert.equal(selectedLocalBenchmark([wrongIdentity],null),null);
   assert.match(compare(model,wrongIdentity).reason,/IE00BK5BQT80.*EUR/);
   assert.equal(compare(model,wrongIdentity).spread,null);
  }
  assert.throws(()=>parseLocalBenchmarkCSV(benchmarkCsv({currency:'USD'})),/IE00BK5BQT80.*EUR/);
+ assert.throws(()=>parseLocalBenchmarkCSV(benchmarkCsv({mic:'XETRA',currency:'USD'})),/IE00BK5BQT80.*EUR/);
 });
 
 test('reject benchmark values below usable numeric precision instead of displaying a non-finite index',()=>{

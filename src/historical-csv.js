@@ -1,4 +1,4 @@
-import {expectedSecurityTradingDays} from './security-trading-calendar.js';
+import {expectedSecurityTradingDays,securityTradingVenue} from './security-trading-calendar.js';
 import {historyIdentity} from './history-evidence-cache.js';
 /** Strict, offline historical closing-price CSV import; never reads or changes holdings. */
 const MAX_BYTES=1500000,MAX_POINTS=6500;
@@ -124,7 +124,7 @@ export const benchmarkPriceTypes={
 };
 export const vwceReference=Object.freeze({symbol:'VWCE',mic:'XETR',isin:'IE00BK5BQT80',currency:'EUR',fundBaseCurrency:'USD'});
 export function benchmarkListingIssue({symbol,mic,isin,currency}){
- if(mic!==vwceReference.mic||(symbol!==vwceReference.symbol&&isin!==vwceReference.isin))return '';
+ if(securityTradingVenue({mic})!==vwceReference.mic||(symbol!==vwceReference.symbol&&isin!==vwceReference.isin))return '';
  if(symbol===vwceReference.symbol&&isin===vwceReference.isin&&currency===vwceReference.currency)return '';
  return 'Die Xetra-Referenz für VWCE benötigt Ticker VWCE, ISIN IE00BK5BQT80 und Handelswährung EUR.';
 }
