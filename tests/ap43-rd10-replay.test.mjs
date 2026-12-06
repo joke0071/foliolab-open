@@ -6,7 +6,7 @@ import {encryptBackup,decryptBackup} from '../src/crypto-backup.js';
 import {deletedImportFingerprint,sourceDigest} from '../src/import-identity.js';
 import {previewImportBatchUndo,recordImportBatch} from '../src/import-batch-undo.js';
 import {independentReward} from './ap43-rd4-fixture.mjs';
-import {manualPositions} from './ap43-rd4-audit-fixture.mjs';
+import {custodyDeposit,manualPositions} from './ap43-rd4-audit-fixture.mjs';
 import {fifo,multi} from './ap43-rd10-replay-fixture.mjs';
 import {portable,previewWindow,previewSelection,review} from './ap43-rd10-replay-lab.mjs';
 
@@ -43,7 +43,7 @@ test('RD.10 late evidence preserves every retained posting and changes FIFO cons
  assert.notDeepEqual(prior.uses.find(([id])=>id===currentSale.journalEntryId),after.uses.find(([id])=>id===currentSale.journalEntryId));
  assert.deepEqual(after.costs.lots.map(l=>[l.date,l.quantityExact,l.costBasisExact]),[['2017-02-03','0.5','50'],['2017-02-11','1','80']]);
  for(const key of ['bookings','journalEntries','externalCashFlows']){
-  for(const old of base[key])assert.deepEqual(next[key].find(row=>row.id===old.id),old);
+  for(const old of base[key])assert.equal(JSON.stringify(next[key].find(row=>row.id===old.id)),JSON.stringify(old));
  }
  assert.equal(preview(next).status,'existing');
  assert.equal(review(next,fifo.statement).count,0);
@@ -142,4 +142,21 @@ test('RD.10 retains the existing sequence when an earlier same-day event would r
  const earlier={...cash,Timestamp:'2017-02-10T07:00:00Z'};
  const w={...fifo,statement:[earlier,{...buy,Timestamp:'2017-02-10T07:30:00Z'},...fifo.archived]};
  checkHeld(stored(w),w,w.statement,'stored-order-needs-resequencing');
+});
+
+test('RD.10 requires counterpart evidence for late native transfers and a finite debtor scope for a positive fee',()=>{
+ const receipt={...custodyDeposit,Timestamp:'2017-02-04T08:38:12Z'};
+ const w={...fifo,statement:[...fifo.statement,receipt],balances:[fifo.balances[0],['Spot','ETH','0','2']]};
+ checkHeld(stored(fifo),w,w.statement,'external-transfer-boundary');
+ const undocumented={...independentReward,Fee:'0.01','Fee asset':'-'};
+ const fees={...fifo,statement:[...fifo.statement,undocumented]};
+ assert.deepEqual(previewSelection(stored(fifo),17,fees,fees.statement),
+  {revision:17,added:0,parts:[{status:'held',reason:'fee-debit-scope-unproven'}]});
+ const disputed={...fifo.statement[1],Fee:'0.01','Fee asset':'-'};
+ const bounded={...fifo,statement:[fifo.statement[0],disputed,...fifo.archived,independentReward],
+  balances:[...fifo.balances,['Spot','DOT','0','0.187500000000000001']],
+  feeDebtors:{[disputed['Transaction ID']]:['EUR','ETH']}};
+ const partial=previewSelection(stored(fifo),17,bounded,bounded.statement);
+ assert.deepEqual(partial.parts.map(p=>[p.status,p.reason]),[['held','fee-asset-missing'],['ready',undefined]]);
+ assert.equal(partial.added,1);
 });

@@ -3,6 +3,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {units} from '../src/decimal.js';
 import {inspectCSVBytes} from '../src/csv-intake.js';
 import {planBookingFileSelection} from '../src/shared-import.js';
+import {isBitpandaAssetCode} from '../src/bitpanda-preview.js';
 import {prepareBitpandaSourcePlan,bitpandaStreams,bitpandaTime} from '../src/bitpanda-import.js';
 import {bookingOwnership,sourceUnmodified,importWasDeleted} from '../src/import-identity.js';
 import {bitpandaWithdrawalId} from '../src/bitpanda-withdrawal-evidence.js';
@@ -105,18 +106,21 @@ function checkedWindow(current,revision,window,rows){
  if(fresh.draft.journalEntries.some(j=>j.postings.some(post=>post.uncovered)))return held('balance-uncovered');
  const shadow=fresh.draft,scope=ids(shadow.positions),currentPositions=byId(current.positions);
  if(!controls(window,shadow))return held('opening-or-closing-unproven');
+ const accountIds=new Set(shadow.positions.map(p=>p.accountId));
+ if([...(current.csvSourceState?.bindings??[]),...(current.csvSourceState?.links??[])].some(
+  link=>link.positionId?scope.has(link.positionId):accountIds.has(link.accountId)))return held('additional-binding-proof-required');
  if(!window.archived.length){
   // A genuinely new, independent component needs only the existing planner.
   const plan=review(current,rows);
   if(plan.findings.length||plan.decisions.length||plan.transferProposals.length)return held('ordinary-selection-open');
-  if(!plan.count)return plan.reports.some(r=>r.operations?.existing>0)?{status:'existing'}:held('ordinary-selection-open');
+  const retained=byId(plan.draft.bookings);
+  if(plan.linkedTransfers||current.bookings.some(old=>!same(old,retained.get(old.id))))
+   return held('external-transfer-boundary');
+  if(!plan.count&&(!plan.reports.every(r=>r.operations?.existing>0)||plan.draft!==current))return held('ordinary-selection-open');
   if([...scope].some(id=>!plan.draft.positions.some(p=>p.id===id)))return held('opening-or-binding-changed');
   if(!same(projection(plan.draft,scope),projection(shadow,scope)))return held('ordinary-projection-mismatch');
-  return {status:'ready',revision,before:[],after:projection(shadow,scope),raw:portable(plan.draft),added:plan.count};
+  return plan.count?{status:'ready',revision,before:[],after:projection(shadow,scope),raw:portable(plan.draft),added:plan.count}:{status:'existing'};
  }
- const accountIds=new Set(shadow.positions.map(p=>p.accountId));
- if([...(current.csvSourceState?.bindings??[]),...(current.csvSourceState?.links??[])].some(
-  link=>link.positionId?scope.has(link.positionId):accountIds.has(link.accountId)))return held('additional-binding-proof-required');
  const oldKeys=new Set(parse(window.archived).map(g=>g.id));
  const oldPlan=review(blankModel(),window.archived);
  if(oldPlan.findings.length||oldPlan.decisions.length)return held('archived-evidence-open');
@@ -146,6 +150,9 @@ function checkedWindow(current,revision,window,rows){
  const scopedFlows=items=>items.filter(f=>scopedJournals.has(f.id)).sort((a,b)=>a.id.localeCompare(b.id));
  if(!same(scopedFlows(current.externalCashFlows),scopedFlows(shadow.externalCashFlows)))return held('cash-flow-evidence-changed');
  const missing=shadow.journalEntries.filter(j=>!journals.has(j.id));
+ // A late native wallet leg could acquire a counterpart in the live portfolio
+ // that is absent from the isolated source replay. It needs cross-provider proof.
+ if(missing.some(j=>j.importTransfer))return held('external-transfer-boundary');
  if(shadow.bookings.some(b=>importWasDeleted(current,b.importSource,b.importFingerprint)||
     journals.has(bitpandaWithdrawalId(b.importSource.fileId))))return held('deleted-source');
  // All archived legs must still be recognized by the ordinary picker, including
@@ -153,6 +160,7 @@ function checkedWindow(current,revision,window,rows){
  const previous=review(current,window.archived);
  if(previous.count||previous.findings.length||previous.decisions.length)return held('archived-reselection-open');
  const ordinary=review(current,rows);
+ if(ordinary.linkedTransfers)return held('external-transfer-boundary');
  if(ordinary.findings.some(f=>!['chronology-open','upstream-movement'].includes(f.code))||
     ordinary.decisions.length||ordinary.transferProposals.length)return held('live-selection-open');
  const candidate=structuredClone(current);
@@ -197,6 +205,7 @@ function checkedWindow(current,revision,window,rows){
 // provider and one product per asset. Ticker alone never authorizes a binding.
 export function previewSelection(current,revision,window,rows){
  const sets=new Map(),tag=new Map(),parsed=new Map();
+ let unboundedFee=false;
  function root(key){
   while(sets.has(key))key=sets.get(key);
   return key;
@@ -206,10 +215,24 @@ export function previewSelection(current,revision,window,rows){
   parsed.set(row,g);
   const keys=[...bitpandaStreams(g),'transaction/'+row['Transaction ID'],'asset/'+g.asset];
   if(g.cashStreamId)keys.push('asset/'+g.values.Fiat);
-  if(g.numbers.Fee!==null&&units(g.numbers.Fee)>0n&&/^[A-Z0-9]+$/.test(g.values['Fee asset']))keys.push('asset/'+g.values['Fee asset']);
+  if(g.numbers.Fee!==null&&units(g.numbers.Fee)>0n){
+   if(isBitpandaAssetCode(g.values['Fee asset']))keys.push('asset/'+g.values['Fee asset']);
+   else{
+    const candidates=window.feeDebtors?.[g.values['Transaction ID']];
+    if(candidates?.length&&candidates.every(asset=>isBitpandaAssetCode(asset)&&window.balances.some(line=>line[1]===asset)))
+     keys.push(...candidates.map(asset=>'asset/'+asset));
+    else unboundedFee=true;
+   }
+  }
   const first=root(keys[0]);
   for(const key of keys){const other=root(key);if(other!==first)sets.set(other,first);}
   tag.set(row,first);
+ }
+ // Without a fee denomination this one-provider statement cannot prove
+ // which of its accounts pays. Preserve independent, separately certified
+ // provider windows; every possible debtor in this statement stays open.
+ if(unboundedFee){
+  return {revision,added:0,parts:[held('fee-debit-scope-unproven')]};
  }
  const parts=[];
  let model=current,added=0;
