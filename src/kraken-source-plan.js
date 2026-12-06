@@ -5,6 +5,7 @@ import {sourceDigest} from './import-identity.js';
 import {units,exact} from './decimal.js';
 const digest=v=>sourceDigest(JSON.stringify(v));
 const streamOf=v=>JSON.stringify([v.asset,v.wallet,v.subclass]);
+const referenceOf=row=>row.values.refid?digest(['kraken-ref-v1',row.values.refid]):digest(['unidentified',row.identity,row.payloadDigest]);
 const abs=n=>n<0n?-n:n;
 export const KRAKEN_LEDGER_CONFLICT='Dieselbe Ledger-ID enthält widersprüchliche Quellfelder.';
 /** Documentary multi-asset principal allocation, never pairing by aggregate sum.
@@ -40,8 +41,8 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
   if(doc.kind==='kraken-fx'){fx.push(doc);continue;}
   for(const row of doc.rows){
    const v=row.values;
-   const excluded=v.type==='trade'&&v.subclass==='internal'&&v.asset==='FEE'||
-    nativeAccounting&&v.type==='earn'&&['autoallocation','autoallocate'].includes(v.subtype);
+   const exclusion=v.type==='trade'&&v.subclass==='internal'&&v.asset==='FEE'?'fee-credit':
+    nativeAccounting&&v.type==='earn'&&['autoallocation','autoallocate'].includes(v.subtype)?'autoallocation':null;
    const payloadDigest=digest([...KRAKEN_LEDGER_HEADERS.map(h=>[h,v[h]]),...(row.transferHash?[['txhash',row.transferHash]]:[])]);
    // Source account binding is deliberately absent here, supplied by the later confirmed import.
    const identity=v.txid?digest(['kraken-ledger-v1',v.txid]):null;
@@ -49,25 +50,25 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
    if(!byIdentity.has(key))byIdentity.set(key,new Map());
    const variants=byIdentity.get(key);
    const repeat=variants.has(payloadDigest);
-   if(!repeat)variants.set(payloadDigest,{identity,payloadDigest,values:v,transferHash:row.transferHash,numbers:row.numbers,issues:[...row.issues],occurrences:[],excluded});
+   if(!repeat)variants.set(payloadDigest,{identity,payloadDigest,values:v,transferHash:row.transferHash,numbers:row.numbers,issues:[...row.issues],occurrences:[],exclusion});
    const occurrence={file:fileIndex,line:row.line};
    variants.get(payloadDigest).occurrences.push(occurrence);
    records.push({...occurrence,identity,payloadDigest,refid:v.refid,
-    status:excluded?'excluded':repeat?'duplicate':'observed',variants});
-   if(repeat&&!excluded)repeated++;
+    status:exclusion?'excluded':repeat?'duplicate':'observed',variants});
+   if(repeat&&!exclusion)repeated++;
   }
  }
- const rows=[];
+ const members=[];
  for(const variants of byIdentity.values()){
   const conflict=variants.size>1;
   if(conflict)conflicts++;
-  for(const {excluded,...row} of variants.values()){
-   if(excluded&&!conflict)continue;
+  for(const row of variants.values()){
    if(conflict)row.issues.push(KRAKEN_LEDGER_CONFLICT);
-   rows.push(row);
+   members.push(row);
   }
  }
- for(const row of rows){
+ const references=new Map();
+ for(const row of members){
   // A declared exact zero has no fee movement to denominate. Unknown fees stay blocked.
   row.issues=row.issues.filter(s=>!s.startsWith('Identische txid-Wiederholung')&&!(s==='Gebührenwährung nicht ausdrücklich deklariert.'&&row.numbers.fee==='0'));
   const {amount,fee,balance}=row.numbers,v=row.values;
@@ -79,10 +80,16 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
   row.deltaExact=amount===null||fee===null?null:exact(units(amount)-units(balanceFee));
   // The documented Kraken balance equation is in the row's asset. Never convert fee currency.
   if(thirdAsset&&!nativeAccounting)row.issues.push('Gebührenasset widerspricht dem Asset der Kraken-Saldobewegung.');
+  const id=referenceOf(row);
+  if(!references.has(id))references.set(id,[]);
+  references.get(id).push(row);
  }
+ // Keep the established journal projection and its payload digest stable. The
+ // reference register also carries documentary and excluded legs and their balances.
+ const rows=members.filter(row=>!row.exclusion||row.issues.includes(KRAKEN_LEDGER_CONFLICT));
  const groups=new Map();
  for(const row of rows){
-  const groupKey=row.values.refid?digest(['kraken-ref-v1',row.values.refid]):digest(['unidentified',row.identity,row.payloadDigest]);
+  const groupKey=referenceOf(row);
   if(!groups.has(groupKey))groups.set(groupKey,{id:groupKey,rows:[]});groups.get(groupKey).rows.push(row);
  }
  const result=[...groups.values()].map(g=>{
@@ -103,7 +110,7 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
    const m=movements.get(r.streamId);
    if(r.amountExact===null||r.feeExact===null)m.known=false;else{m.amount+=units(r.amountExact);m.fee+=units(r.amountExact)-units(r.deltaExact);}
   }
-  return {id:g.id,kind,issues:[...new Set(issues)],rows:g.rows,
+  return {id:g.id,kind,issues:[...new Set(issues)],rows:g.rows,members:references.get(g.id),
    outgoing:negative.map(r=>({identity:r.identity,streamId:r.streamId,quantityExact:exact(abs(units(r.amountExact)))})),
    incoming:positive.map(r=>({identity:r.identity,streamId:r.streamId,quantityExact:r.amountExact})),
    movements:[...movements.values()].map(m=>({streamId:m.streamId,asset:m.asset,wallet:m.wallet,subclass:m.subclass,amountExact:m.known?exact(m.amount):null,feeExact:m.known?exact(m.fee):null,deltaExact:m.known?exact(m.amount-m.fee):null})),
@@ -118,6 +125,11 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
    group.payloadDigest=digest([group.payloadDigest,group.fill]);
   }
  }
- return {kind:'kraken-source-plan',version:1,writeEnabled:false,ready:false,groups:result,observations:rows,repeated,conflicts,
+ const accounting=new Map(result.map(group=>[group.id,group]));
+ const sourceGroups=[...references].map(([id,members])=>{
+  const group=accounting.get(id);
+  return {id,members,kind:group?.kind??'documentary',status:group?.issues.length?'unresolved':group?'candidate':'documentary'};
+ });
+ return {kind:'kraken-source-plan',version:1,writeEnabled:false,ready:false,groups:result,sourceGroups,observations:rows,repeated,conflicts,
   ledgerRecords:records.map(({variants,...record})=>variants.size>1?{...record,status:'conflict'}:record)};
 }

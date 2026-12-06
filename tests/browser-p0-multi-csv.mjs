@@ -18,6 +18,7 @@ import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
 import {bitpanda,csvFile,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
 import {complete,conflictingLegacy,fee,funding,rd2CSV,transfer} from './ap43-rd2-fixture.mjs';
+import {missingEvidence,missingThird} from './ap43-rd3-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -322,6 +323,52 @@ async function run(name){
   assert.deepEqual(await writes(),undoneWrites);
   console.log(name+' AP43.RD.2 · Kraken-Ledger-ID, Bittr-Zeilenstatus, exakte Mengen, Wiederimport und Vorschau');
  };
+ const verifyKrakenGroupReview=async()=>{
+  const before=await read(),disk=await readDisk(page),beforeWrites=await writes();
+  for(const select of [files=>picker(files,true),drop]){
+   await select([missingThird]);await preview();
+   await page.getByText('+14.25 EUR',{exact:true}).waitFor();
+   await page.getByText('+0.31223 ETH',{exact:true}).waitFor();
+   await page.getByText('Kraken-Buchungsgruppen und Quellsalden',{exact:true}).click();
+   const primary=page.locator('[data-import-group]').filter({has:page.locator(':scope > summary').filter({hasText:'Zeile 4'})});
+   await primary.locator('summary').click();
+   assert.match(await primary.locator('[data-import-primary]').innerText(),/Primärursache · Quellsaldo/);
+   const follow=page.locator('[data-import-group]').filter({has:page.locator(':scope > summary').filter({hasText:'Zeile 5'})});
+   await follow.locator('summary').click();
+   for(const text of ['Gruppenmitglieder','Vorgänger im Quellbereich','Folgebefund zu','Dokumentierter Mengenanker'])
+    await follow.getByText(text,{exact:true}).waitFor();
+   await follow.getByText(/35\.625 EUR/).waitFor();
+   await follow.getByText('Lotursprung offen. Kostenbasis offen. EUR-Bewertung offen.',{exact:true}).waitFor();
+   assert.equal(await follow.locator('[data-import-primary]').count(),0);
+   assert.deepEqual(await readDisk(page),disk);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),disk);
+   assert.deepEqual(await writes(),beforeWrites);
+  }
+  await picker(missingThird);await preview();await save(labels.partial);
+  const partial=await read(),partialDisk=await readDisk(page);
+  assert.equal(partial.revision,before.revision+1);
+  const eth=partial.model.positions.find(p=>p.symbol==='ETH');
+  const ethBookings=partial.model.bookings.filter(b=>b.positionId===eth.id);
+  assert.deepEqual(ethBookings.map(b=>[b.type,b.quantityExact,b.amountExactEUR]).sort(),[['deliver_in','0.31234',null],['fee','0.00011',null]]);
+  await drop([missingEvidence,missingThird]);await preview();
+  await page.getByText('+42.75 EUR',{exact:true}).waitFor();
+  assert.match(await page.locator('#csvReviewStatus').innerText(),/6 neue Buchungen ·.*2 offen/);
+  assert.deepEqual(await readDisk(page),partialDisk);
+  await save(labels.partial);
+  const resolved=await read(),resolvedDisk=await readDisk(page),resolvedWrites=await writes();
+  assert.equal(resolved.revision,partial.revision+1);
+  assert.deepEqual(resolved.model.positions.map(p=>[p.kind==='cash'?p.currency:p.symbol,p.quantityExact]).sort(),[['ETH','0.31223'],['EUR','57']]);
+  assert.deepEqual(resolved.model.bookings.filter(b=>b.positionId===eth.id),ethBookings);
+  await picker([{...missingThird,name:'Teilreihe-Kopie.csv'},missingEvidence]);await preview();
+  assert.match(await page.locator('#csvReviewStatus').innerText(),/0 neue Buchungen ·.*2 offen/);
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),resolvedDisk);
+  assert.deepEqual(await writes(),resolvedWrites);
+  await reset();
+  console.log(name+' AP43.RD.3 · Gruppenursache, Saldoanker, Nachlieferung und Abbruch über Picker und Drop');
+ };
  const verifyBitpandaFieldRoles=async()=>{
   const blank=await read(),beforeWrites=await writes();
   const cases=[
@@ -393,6 +440,7 @@ async function run(name){
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
   await verifyKrakenSourceIdentity();
+  await verifyKrakenGroupReview();
   await verifyBitpandaFieldRoles();
   const initial=ledger('Januar.csv',[reward]);
   const secondReward={...reward,'Operation Date':'2025-02-01T04:00:00Z','Operation Hash':'b'.repeat(64)};
