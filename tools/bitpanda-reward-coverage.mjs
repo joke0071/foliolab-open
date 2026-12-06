@@ -33,15 +33,16 @@ function walletWindow(window,account){
      !['spot','earn'].includes(wallet.role))return {...result,reason:'wallet-identity-unproven'};
   wallets.set(wallet.id,{role:wallet.role,opening:snapshot(wallet.opening,from),closing:snapshot(wallet.closing,to),net:0n});
  }
- const movementIds=new Set();
+ const movementIds=new Set(),movements=[];
  for(const movement of window.movements){
   const wallet=wallets.get(movement?.wallet),at=instant(movement?.at),delta=amount(movement?.delta);
   if(!wallet||!label(movement.id)||movementIds.has(movement.id)||!(from<at&&at<to)||delta===null||delta===0n)
    return {...result,reason:'invalid-or-duplicate-wallet-movement'};
   movementIds.add(movement.id);
   wallet.net+=delta;
-  result.movements.push({movement,at,delta,role:wallet.role});
+  movements.push({movement,at,delta,role:wallet.role});
  }
+ result.movements=movements;
  let missing=false,mismatch=false;
  for(const {role,opening,closing,net} of wallets.values()){
   if(opening===null||closing===null){missing=true;continue;}
@@ -66,14 +67,14 @@ function rewardEvidence(row,windows,claims){
   return {...unknown,reason:'source-row-conflict-or-invalid'};
  const candidates=windows.filter(window=>window.asset===row.asset&&window.from<time&&time<window.to);
  if(candidates.length!==1)return {...unknown,reason:candidates.length?'overlapping-wallet-windows':'historical-window-missing'};
- const [window]=candidates,controls=window.controls;
- const partial=reason=>({status:controls.length?'quantities-only':unknown.status,reason,controls});
+ const [window]=candidates,controls=window.controls,[claim]=claims;
  if(window.reason==='wallet-balances-disagree')return {...unknown,reason:window.reason,controls};
- if(window.reason)return partial(window.reason);
- if(!claims.length)return partial('operation-reference-missing');
- const [claim]=claims;
- if(claims.length!==1||claim.window!==window||claim.at!==time||claim.delta!==units(quantity))
+ if(claim&&(claims.length!==1||claim.window!==window||claim.at!==time||claim.delta!==units(quantity)))
   return {...unknown,reason:'wallet-operation-conflict',controls};
+ const partial=reason=>({status:controls.length||claim?'quantities-only':unknown.status,reason,controls,
+  ...(claim?{linkedMovementQuantity:exact(claim.delta)}:{})});
+ if(window.reason)return partial(window.reason);
+ if(!claim)return partial('operation-reference-missing');
  if(claim.movement.kind!=='reward')return partial('reward-role-unproven');
  if((row.numbers.Fee!==null&&row.numbers.Fee!=='0')||(row.numbers['Tax Fiat']!==null&&row.numbers['Tax Fiat']!=='0')||
     amount(claim.movement.fee)!==0n||amount(claim.movement.tax)!==0n)return partial('fee-or-tax-open');

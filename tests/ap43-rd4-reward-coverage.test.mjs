@@ -76,8 +76,13 @@ test('unlinked quantity windows and same-time postings never select a destinatio
   const [row]=check(change).operations;
   assert.deepEqual([row.status,row.reason,row.role,row.softwareGap],['quantities-only',reason,undefined,false]);
  }
- const report=check(w=>{delete w.wallets[0].opening;delete w.wallets[1].opening;});
- assert.equal(report.summary.missingEvidence,2);
+ const withoutOpenings=w=>{delete w.wallets[0].opening;delete w.wallets[1].opening;};
+ const report=check(withoutOpenings);
+ assert.equal(report.summary.quantitiesOnly,2);
+ assert.deepEqual(report.operations[0].controls,[]);
+ assert.equal(report.operations[0].linkedMovementQuantity,quantity);
+ const noLink=check(w=>{withoutOpenings(w);w.movements=[];});
+ assert.equal(noLink.summary.missingEvidence,2);
 });
 
 test('copies, product-only and foreign wallets, overlapping windows and exact contradictions fail closed',()=>{
