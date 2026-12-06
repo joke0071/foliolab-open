@@ -190,6 +190,8 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
  const openings=journalOpeningIndex(model);
  for(const row of selected){try{
   if(importWasDeleted(model,{sourceId:BITPANDA_SOURCE,fileId:row.id}))fail('Dieser Bitpanda-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.');
+  const feeFinding=row.fieldFindings?.find(f=>f.code==='positive-fee-currency-missing');
+  if(feeFinding)fail(feeFinding.message);
   if(nativeAccounting&&stakingKinds.has(row.kind)&&!assignments[row.earnStreamId]){
    groups.push({id:row.id,status:'neutral',actions:[]});continue;
   }
