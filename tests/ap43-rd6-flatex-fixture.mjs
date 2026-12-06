@@ -38,10 +38,13 @@ const reverseDepot=depot('D-CANCEL',`Storno ${buy}`,'-2,375','8','09.02.2001','1
 const reverseCash=cash('C-CANCEL',`Storno ${buy}`,'19','09.02.2001','10.02.2001');
 const lotOut=depot('D-LOT-OUT',`Erträgnisausschüttung ${isin}`,'-2,375','8');
 const lotIn=depot('D-LOT-IN',`Erträgnisausschüttung ${isin}`,'2,375','8');
+const accrualLot={...depot('D-ACCRUAL',`Thesaurierung ${otherIsin}`,'-0,4','11'),3:otherIsin};
+const accrualTax=cash('C-ACCRUAL-TAX',`KESt ${otherIsin}`,'-0,625');
 
 export const rd6Cases={
  pair:files([execution],[settlement]),
  funding:files([execution],[settlement,funding()]),
+ lateFunding:files([execution],[settlement,{...funding(),0:'09.02.2001',1:'09.02.2001'}]),
  explicitDeposit:files([execution],[settlement,cash('C-FUNDING','Einzahlung Test-Sparplan extern','19','07.02.2001','08.02.2001')]),
  opaqueDifference:files([execution],[{...settlement,6:'-19,75'}]),
  foreignOrder:files([execution],[settlement,funding(isin,otherOrder)]),
@@ -51,6 +54,8 @@ export const rd6Cases={
  cancellation:files([execution,reverseDepot],[settlement,reverseCash]),
  fundedCancellation:files([execution,reverseDepot],[settlement,funding(),reverseCash]),
  taxLotHold:files([execution,lotOut,{...lotIn,1:'07.02.2001'}],[settlement]),
+ standaloneTax:files([execution],[settlement,accrualTax]),
+ unpairedAccrualTax:files([execution,accrualLot],[settlement,accrualTax]),
  control:files([execution,lotOut,lotIn,depot('D-SELL',sell,'-1,5','12','12.02.2001','14.02.2001')],[
   settlement,
   cash('C-FEE','Depotgebühr Test','-0,37500001','08.02.2001','08.02.2001'),
@@ -65,10 +70,12 @@ export const rd6Cases={
 const wrongCashDirection='Flatex-Geldbetrag widerspricht der Order-Richtung.';
 export const rd6HoldReasons={
  funding:wrongCashDirection,
+ lateFunding:wrongCashDirection,
  foreignOrder:wrongCashDirection,
  foreignIsin:wrongCashDirection,
  fundedFills:wrongCashDirection,
  cancellation:'Flatex-Quellereignis benötigt einen gesonderten Abgleich.',
  fundedCancellation:wrongCashDirection,
  taxLotHold:'Steuerliche Depotumbuchung ist ohne mengenneutralen Gegenbeleg offen.',
+ unpairedAccrualTax:'Steuerliche Depotumbuchung ist ohne mengenneutralen Gegenbeleg offen.',
 };

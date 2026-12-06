@@ -57,6 +57,18 @@ test('Classic parser finds the same order on three distinct source legs and call
  assert.deepEqual(model,before);
 });
 
+test('Classic preserves the later value date of a separate credit and derives no prior cover from its amount',()=>{
+ const docs=documents('lateFunding');
+ const [[execution],[settlement,credit]]=docs.map(doc=>doc.rows);
+ assert.equal(credit.numbers.amount,'19');
+ assert.equal(settlement.numbers.amount,'-19');
+ assert.equal(execution.dates.valueDate,settlement.dates.valueDate);
+ assert.equal(settlement.dates.valueDate,'2001-02-08');
+ assert.deepEqual(credit.dates,{bookingDate:'2001-02-09',valueDate:'2001-02-09'});
+ const {pairs,fundingGroups}=inspectFlatexFundingGroups(docs);
+ assert.deepEqual([pairs,fundingGroups],[[],[]]);
+});
+
 test('the documentary match keeps a foreign order separate, flags conflicting ISIN and retains fills and cancellations',()=>{
  for(const [name,expected] of Object.entries({
   pair:[[order,'possible-single',1,1]],
@@ -170,6 +182,23 @@ test('standalone costs, cash and a fund sale have exact postings and FIFO before
   assert.equal(repeat.draft,current);
   assert.equal(repeat.reports[0].duplicates,9);
  }
+});
+
+test('a standalone tax debit has a cash posting and cannot reconcile an unrelated accrual lot',()=>{
+ const model=rd6Baseline(),plan=planBookingFileSelection(model,files('standaloneTax'),{});
+ assert.equal(plan.count,3);
+ assert.deepEqual(plan.findings,[]);
+ const tax=added(model,plan.draft).filter(b=>b.type==='tax');
+ assert.equal(tax.length,1);
+ assert.deepEqual(legs(plan.draft,tax[0]),[['cash','-0.625','-0.625'],['tax',null,'0.625']]);
+ assert.equal(cashPosition(plan.draft).quantityExact,'70.375');
+ const docs=documents('unpairedAccrualTax');
+ const [[execution,accrual],[settlement,taxDebit]]=docs.map(doc=>doc.rows);
+ assert.deepEqual([accrual.kind,accrual.values.isin,accrual.order,accrual.numbers.nominal],['accumulation',otherIsin,null,'-0.4']);
+ assert.deepEqual([taxDebit.kind,taxDebit.order,taxDebit.numbers.amount],['cash-tax',null,'-0.625']);
+ assert.notEqual(execution.order.isin,accrual.values.isin);
+ assert.deepEqual(execution.order,settlement.order);
+ assert.deepEqual(inspectFlatexFundingGroups(docs).pairs.map(p=>p.orderReference),[order]);
 });
 
 test('the legacy single-order reconciliation assumes a fee and zero tax from an unexplained difference',()=>{
