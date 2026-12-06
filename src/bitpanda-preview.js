@@ -37,7 +37,7 @@ export function parseBitpandaCSV(input,bound){
   const invalid=message=>Object.assign(Error(message),{line:record.line});
   if(headerLike(cells.map(csvHeaderKey),BITPANDA_SIGNATURE.map(csvHeaderKey)))throw invalid('Bitpanda: wiederholter oder gemischter Header.');
   if(cells.length!==headers.length&&!(omitted&&positions.at(-1)===headers.length-1&&shortTypes.has(type)))throw invalid('Bitpanda: abweichende Spaltenanzahl; nur bestätigte 17-Feld-Staking-/Rewardzeilen zulässig.');
-  const values=Object.fromEntries(BITPANDA_HEADERS.map((h,i)=>[h,cells[positions[i]]??null])),numbers={},issues=[];
+  const values=Object.fromEntries(BITPANDA_HEADERS.map((h,i)=>[h,cells[positions[i]]??null])),numbers={},issues=[],fieldFindings=[];
   if(omitted)issues.push('Tax Fiat fehlt als Quellfeld; unbekannt, niemals als 0 ergänzt.');
   for(const [key,value]of Object.entries(values))if(value!==null&&(value.length>300||/[\u0000-\u001f]/.test(value)))issues.push(key+': ungewöhnliches oder langes Quellfeld.');
   for(const key of numeric){
@@ -49,9 +49,22 @@ export function parseBitpandaCSV(input,bound){
   if(!types.has(type))issues.push('Unbekannter Transaktionstyp; keine Buchungsannahme.');
   if(!['incoming','outgoing'].includes(values['In/Out']))issues.push('Richtung ungeklärt; keine Vorzeichen- oder Cashflowannahme.');
   if(unknown(values['Transaction ID']))issues.push('Transaction ID fehlt; keine globale Identität belegt.');
-  for(const [amount,currency]of [['Amount Fiat','Fiat'],['Amount Asset','Asset'],['Asset market price','Asset market price currency'],['Fee','Fee asset'],['Spread','Spread Currency']])if(numbers[amount]!==null&&unknown(values[currency]))issues.push(currency+': Währung/Asset zur Quellzahl ungeklärt.');
+  for(const [amountField,currencyField]of [['Amount Fiat','Fiat'],['Amount Asset','Asset'],['Asset market price','Asset market price currency'],['Fee','Fee asset'],['Spread','Spread Currency']]){
+   const amount=numbers[amountField];
+   if(amount===null||!unknown(values[currencyField]))continue;
+   const message=currencyField+': Währung/Asset zur Quellzahl ungeklärt.';
+   issues.push(message);
+   // RD.2 describes the source fields independently of existing booking holds.
+   const optionalReference=amountField==='Asset market price'&&type==='transfer'&&amount==='0';
+   const unresolvedFee=amountField==='Fee'&&units(amount)>0n;
+   if(optionalReference||unresolvedFee)fieldFindings.push(Object.freeze({line:record.line,
+    code:optionalReference?'optional-reference-currency-missing':'positive-fee-currency-missing',
+    amountField,currencyField,amountColumn:indexes.get(csvHeaderKey(amountField))+1,
+    currencyColumn:indexes.get(csvHeaderKey(currencyField))+1,message}));
+  }
   const transferHash=hashColumn?cells[indexes.get(hashColumn)]:undefined;
   return {line:record.line,fieldCount:cells.length,values:Object.freeze(values),numbers:Object.freeze(numbers),issues,
+   fieldFindings:Object.freeze(fieldFindings),
    ...(transferHash?{transferHash}:{})};
  });
  const ids=new Map();
