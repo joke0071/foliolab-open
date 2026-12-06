@@ -19,7 +19,8 @@ import {portfolioExternalFlows} from '../src/performance.js';
 import {bitpanda,csvFile,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
 import {complete,conflictingLegacy,fee,funding,rd2CSV,transfer} from './ap43-rd2-fixture.mjs';
 import {ambiguousComponents,inlineFeeComponent,linkedComponents,missingEvidence,missingThird,reverseSimultaneous,simultaneous} from './ap43-rd3-fixture.mjs';
-import {assertClosing,completeRows,csv as rd4CSV,partialRows} from './ap43-rd4-fixture.mjs';
+import {assertClosing,completeRows,csv as rd4CSV,partialRows,stake as rd4Stake,independentReward as rd4Reward} from './ap43-rd4-fixture.mjs';
+import {cryptoCredit,lateBuy,laterFiat,manualEarn,manualPositions,oneBuy,unresolvedFiat} from './ap43-rd4-audit-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -499,6 +500,71 @@ async function run(name){
   await reset();
   console.log(name+' AP43.RD.4 · Bitpanda-Gruppen, exakte Endbestände und FIFO über Picker und Drop');
  };
+ const verifyBitpandaAudit=async()=>{
+  const operationCounts=async expected=>{
+   await page.getByText('Bitpanda-Vorgänge',{exact:true}).click();
+   assert.deepEqual(await page.locator('details').filter({has:page.getByText('Bitpanda-Vorgänge',{exact:true})})
+    .locator('ul li').allTextContents(),expected);
+  };
+  const file=csvFile('RD4-Audit-Gutschrift.csv',rd4CSV([unresolvedFiat,laterFiat,oneBuy,cryptoCredit,rd4Reward]));
+  for(const openFile of [f=>picker(f,true),f=>drop([f])]){
+   await reset();
+   const before=await read(),disk=await readDisk(page),beforeWrites=await writes();
+   await openFile(file);await preview();
+   assert.match(await page.locator('#csvReviewStatus').innerText(),/3 neue Buchungen.*2 offen/);
+   await operationCounts(['3 automatisch zugeordnet','0 bereits vorhanden','0 im Eröffnungsbestand enthalten',
+    '0 ohne Bestandswirkung','2 offene Quellvorgänge']);
+   assert.deepEqual(await readDisk(page),disk);
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await readDisk(page),disk);
+   assert.deepEqual(await writes(),beforeWrites);
+   await openFile(file);await preview();
+   await save(labels.partial,true);
+   const after=await read();
+   assert.equal(after.revision,before.revision+1);
+   assert.deepEqual(after.model.positions.map(p=>[p.symbol,p.quantityExact]).sort(),
+    [['BNB','0.5'],['DOT','0.187500000000000001'],['EUR','95']]);
+   assert.equal(replayJournalQuantities(after.model,{includeCosts:true}).costs.get(after.model.positions.find(p=>p.symbol==='BNB').id).costBasisExact,null);
+   await undo(before);
+  }
+  await reset(manualEarn());
+  const earnStake={...rd4Stake,'In/Out':'incoming'};
+  const earnUnstake={...rd4Stake,'Transaction ID':'RD4-AUDIT-EARN-RETURN','Transaction Type':'transfer(unstake)',
+   Timestamp:'2017-02-08T08:38:12Z','In/Out':'outgoing','Amount Asset':'0.25'};
+  const movement=csvFile('RD4-Audit-Earn.csv',rd4CSV([earnStake,earnUnstake]));
+  const before=await read();
+  await picker(movement,true);await preview();
+  for(const [label,value] of [['Bitpanda · Spotkonto','rd4-audit-spot'],['Bitpanda · Earn-Konto','rd4-audit-earn']]){
+   await page.getByText(label+' zuordnen',{exact:true}).click();
+   await page.locator('details').filter({has:page.getByText(label+' zuordnen',{exact:true})})
+    .locator('select[data-import-account]').selectOption(value);
+  }
+  assert.match(await page.locator('#csvReviewStatus').innerText(),/2 neue Buchungen.*0 offen/);
+  assert.deepEqual(await read(),before);
+  await save(labels.apply,true);
+  const booked=await read();
+  assert.equal(booked.model.accounts.length,2);
+  assert.deepEqual(booked.model.positions.map(p=>[p.id,p.quantityExact,p.costBasisExact]).sort(),
+   [['earn','1.5','150'],['spot','0.75','75']]);
+  await drop([movement]);await closed();
+  await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+  assert.deepEqual(await read(),booked);
+  await undo(before);
+  await reset(manualPositions([
+   {id:'cash',openingDate:'2017-02-03',boundary:'end',quantity:'150'},
+   {id:'spot',openingDate:'2017-02-03',boundary:'end',quantity:'1'},
+  ]));
+  const beforeOpening=await read();
+  await drop([csvFile('RD4-Audit-Start.csv',rd4CSV([oneBuy,lateBuy]))]);await preview();
+  assert.match(await page.locator('#csvReviewStatus').innerText(),/1 neue Buchung.*0 offen/);
+  await operationCounts(['1 automatisch zugeordnet','0 bereits vorhanden','1 im Eröffnungsbestand enthalten',
+   '0 ohne Bestandswirkung','0 offene Quellvorgänge']);
+  await save(labels.apply,true);
+  assert.deepEqual((await read()).model.positions.map(p=>[p.id,p.quantityExact]).sort(),[['cash','50'],['spot','2']]);
+  await undo(beforeOpening);
+  await reset();
+  console.log(name+' AP43.RD.4 Audit · getrennte Gutschrift, manuelles Earn und belegte Eröffnungsgrenze über Picker und Drop');
+ };
  context.on('dialog',async dialog=>{
   if(dialog.type()==='confirm')await dialog.accept();else await dialog.dismiss();
  });
@@ -513,6 +579,7 @@ async function run(name){
   await verifyKrakenGroupReview();
   await verifyBitpandaFieldRoles();
   await verifyBitpandaRD4();
+  await verifyBitpandaAudit();
   const initial=ledger('Januar.csv',[reward]);
   const secondReward={...reward,'Operation Date':'2025-02-01T04:00:00Z','Operation Hash':'b'.repeat(64)};
   const update=ledger('Februar.csv',[reward,secondReward]);

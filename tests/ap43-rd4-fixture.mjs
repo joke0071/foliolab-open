@@ -16,7 +16,7 @@ export const purchase=movement('BUY','03','buy','outgoing','ETH','4',{'Amount Fi
  Fee:'0.625','Fee asset':'EUR','Asset market price':'734.1','Asset market price currency':'',Spread:'0.01','Spread Currency':'EUR'});
 export const stake=movement('MOVE','04','transfer(stake)','outgoing','ETH','1.5',{
  'Amount Fiat':'513',Fiat:'CHF','Asset market price':'0','Asset market price currency':'EUR',omitTax:true});
-export const reward=movement('YIELD','05','reward','incoming','ETH','0.375',{'Amount Fiat':'67',Fiat:'GBP',Fee:'-',omitTax:true});
+export const reward=movement('YIELD','05','reward','incoming','DOT','0.375',{'Amount Fiat':'67',Fiat:'GBP',Fee:'-',omitTax:true});
 const sale=movement('SELL','07','sell','incoming','ETH','0.5',{'Amount Fiat':'40.125',Fiat:'EUR',Fee:'0.125','Fee asset':'EUR'});
 const sameTimePurchase=movement('OTHER','07','buy','outgoing','SOL','2',{'Amount Fiat':'40.125',Fiat:'EUR',Fee:'0.125','Fee asset':'SOL'});
 export const swapOut=movement('EXCHANGE','09','swap','outgoing','ETH','0.75',{Fee:'0.0625','Fee asset':'ETH'});
@@ -24,9 +24,9 @@ export const swapIn=movement('EXCHANGE','09','swap','incoming','BTC','0.03125');
 const unstake=movement('RETURN','11','transfer (unstake)','incoming','ETH','0.5',{Fee:'-',omitTax:true});
 export const independentReward=movement('INDEPENDENT','14','reward','incoming','DOT','0.187500000000000001',{omitTax:true});
 export const completeRows=[credit,purchase,stake,reward,sale,sameTimePurchase,swapOut,swapIn,unstake,independentReward];
-const feeOpening=movement('BEFORE-FEE','06','reward','incoming','BNB','0.5',{omitTax:true});
+const feeOpening=movement('BEFORE-FEE','06','deposit','incoming','BNB','0.5');
 export const missingFee=movement('FEE','07','transfer (stake)','outgoing','BNB','0.25',{Fee:'0.125','Fee asset':'',omitTax:true});
-const feeFollowup=movement('AFTER-FEE','12','reward','incoming','BNB','0.125',{omitTax:true});
+const feeFollowup=movement('AFTER-FEE','12','sell','incoming','BNB','0.125',{'Amount Fiat':'8',Fiat:'EUR'});
 export const unrelatedSwapLegs=[
  movement('UNPAIRED-A','15','swap','outgoing','DOT','0.1',{'Amount Fiat':'22',Fiat:'EUR'}),
  movement('UNPAIRED-B','15','swap','incoming','SOL','0.25',{'Amount Fiat':'22',Fiat:'EUR'}),
@@ -35,11 +35,11 @@ export const partialRows=[...completeRows,feeOpening,missingFee,feeFollowup,...u
 export const csv=rows=>bitpandaCSV(rows,{preamble:['RD4 synthetischer Beleg']});
 
 // Independent fixture controls for an empty test portfolio at 2017-02-15 close.
-// Spot ETH 4 - 1.5 + .375 - .5 - .75 - .0625 + .5; Earn 1.5 - .5.
+// Spot ETH 4 - 1.5 - .5 - .75 - .0625 + .5; Earn 1.5 - .5. DOT .375 + .187500000000000001.
 // EUR 250.625 - 100.625 + 40.125 - 40.125. SOL 2 - .125.
 export const controls=[
  ['Earn','ETH','1'],['Fiatkonto','EUR','150'],['Spot','BTC','0.03125'],
- ['Spot','DOT','0.187500000000000001'],['Spot','ETH','2.0625'],['Spot','SOL','1.875'],
+ ['Spot','DOT','0.562500000000000001'],['Spot','ETH','1.6875'],['Spot','SOL','1.875'],
 ];
 export function assertClosing(model,{partial=false}={}){
  const {timeline,costs,ok}=replayJournalQuantities(model,{includeTimeline:true,includeCosts:true});
@@ -52,9 +52,9 @@ export function assertClosing(model,{partial=false}={}){
  const spot=costs.get(position('ETH','Spot').id),earn=costs.get(position('ETH','Earn').id);
  const lots=state=>state.lots.map(lot=>[lot.date,lot.quantityExact,lot.costBasisExact]);
  assert.deepEqual(lots(spot),[
-  ['2017-02-03','1.1875','29.873046875'],['2017-02-03','0.5','12.578125'],['2017-02-05','0.375',null],
+  ['2017-02-03','1.1875','29.873046875'],['2017-02-03','0.5','12.578125'],
  ]);
- assert.equal(spot.costBasisExact,null);
+ assert.equal(spot.costBasisExact,'42.451171875');
  assert.equal(spot.realizedPnLExact,'27.546875');
  assert.deepEqual(lots(earn),[['2017-02-03','1','25.15625']]);
  assert.equal(earn.lots[0].origin,spot.lots[0].origin);
@@ -73,7 +73,7 @@ export function assertClosing(model,{partial=false}={}){
  assert.equal(settlement.postings.find(post=>post.role==='cash').quantityDeltaExact,'-100.625');
  assert.deepEqual(model.bookings.filter(b=>b.type==='fee').map(b=>[b.quantityExact,model.positions.find(p=>p.id===b.positionId).symbol]).sort(),
   [['0.0625','ETH'],['0.125','SOL']]);
- assert.equal(model.bookings.find(b=>b.type==='reward'&&b.positionId===position('ETH','Spot').id).feeEUR,null);
+ assert.equal(model.bookings.find(b=>b.type==='reward'&&b.date==='2017-02-05').feeEUR,null);
  assert.deepEqual(model.externalCashFlows.map(flow=>flow.amountExactEUR),['250.625']);
- assert.deepEqual(portfolioExternalFlows(model).map(flow=>flow.amountExactEUR),['250.625']);
+ assert.deepEqual(portfolioExternalFlows(model).map(flow=>flow.amountExactEUR),partial?[null,'250.625']:['250.625']);
 }

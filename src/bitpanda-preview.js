@@ -12,6 +12,7 @@ const types=new Set(['swap','buy','sell','deposit','withdrawal','transfer',...sh
 const numeric=['Amount Fiat','Amount Asset','Asset market price','Fee','Fee percent','Spread','Tax Fiat'];
 const unknown=v=>v==null||v===''||v==='-';
 const currencyCode=/^[a-z0-9][a-z0-9._-]{0,19}$/i;
+export const isBitpandaAssetCode=value=>currencyCode.test(value??'');
 const currencyPairs=[['Amount Fiat','Fiat'],['Amount Asset','Asset'],
  ['Asset market price','Asset market price currency'],['Fee','Fee asset'],['Spread','Spread Currency']];
 
@@ -29,8 +30,8 @@ export function bitpandaBookingIssues(row){
  return row.issues.filter(message=>!references.has(message)&&!message.includes('Wert unbekannt')&&
   !message.startsWith('Tax Fiat fehlt')&&!message.startsWith('Identische ID-Wiederholung')&&
   !/^(Asset market price|Spread|Fee percent): Zahl nicht exakt lesbar\.$/.test(message)&&
-  !(message.startsWith('Amount Fiat: Zahl nicht exakt lesbar.')&&
-    currencyRole(row.values['Transaction Type'],row.values,'Amount Fiat','0')==='reference'));
+  !(['Amount Fiat','Amount Asset'].some(field=>message===field+': Zahl nicht exakt lesbar.'&&
+    currencyRole(row.values['Transaction Type'],row.values,field,'0')==='reference')));
 }
 function sourceTime(value){
  const m=/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)(\.\d{1,3})?(Z|[+-](\d\d):(\d\d))$/.exec(value);
@@ -72,7 +73,7 @@ export function parseBitpandaCSV(input,bound){
   if(unknown(values['Transaction ID']))issues.push('Transaction ID fehlt; keine globale Identität belegt.');
   for(const [amountField,currencyField]of currencyPairs){
    const amount=numbers[amountField];
-   if(amount===null||currencyCode.test(values[currencyField]??''))continue;
+   if(amount===null||isBitpandaAssetCode(values[currencyField]))continue;
    const role=currencyRole(type,values,amountField,amount);
    if(!role)continue;
    const message=currencyField+': Währung/Asset zur Quellzahl ungeklärt.';

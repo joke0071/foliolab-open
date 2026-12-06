@@ -19,4 +19,30 @@ Die [synthetischen Vorgaben](../../tests/ap43-rd4-fixture.mjs) definieren Mengen
 
 ## Privates Originalgate
 
-Der Ablationsbefund von 1.231 geplanten Buchungen bleibt der Ausgangsbefund aus dem Plan. Der unabhängige Lauf auf dem Review-Head steht aus. Im Entwicklungsnachweis liegen **0 von 1 unveränderten Bitpanda-Originalexporten** und **0 historische, unabhängig belegte Endbestände** vor. Der Nenner der Asset-/Kontobereiche ist ohne das vorab fixierte private Referenzmanifest nicht bezifferbar. Für jeden belegten Fiat-, Spot- und Earn-Bereich ist am selben Stichtag ein unabhängiger Endsaldo oder ein belegter Beginn mit vollständiger Nettobewegung nötig. Wo beides fehlt, bleibt nach dem Bewegungsvergleich je Bereich eine absolute Endbestandslücke offen. Historische Gebühren-, Steuer-, Swap- und Umbuchungsbelege sowie die FIFO-Basis werden separat im privaten Prüfbestand abgeglichen.
+Der Ablationsbefund von 1.231 geplanten Buchungen bleibt der Ausgangsbefund aus dem Plan. Die Originalabnahme für den neuen Kandidaten steht aus. Der Entwicklungsnachweis verwendet ausschließlich synthetische Eingaben. Für jeden belegten Fiat-, Spot- und Earn-Bereich ist am selben Stichtag ein unabhängiger Endsaldo oder ein belegter Beginn mit vollständiger Nettobewegung nötig. Wo beides fehlt, bleibt nach dem Bewegungsvergleich je Bereich eine absolute Endbestandslücke offen. Historische Gebühren-, Steuer-, Swap- und Umbuchungsbelege sowie die FIFO-Basis werden separat im privaten Prüfbestand abgeglichen.
+
+## Gegenprüfung des eingefrorenen Review-Heads
+
+Die synthetischen Vergleichsproben wurden zuerst auf `b20c051cdffa9ac6be22abdf7a0354595b45c29b` ausgeführt. Der Commit bleibt die Referenz des ursprünglichen privaten Prüflaufs.
+
+| Befund | Vergleich am Basisstand und korrigiertes Verhalten |
+| --- | --- |
+| EUR- und USD-Ziele nebeneinander | Der EUR-Kauf war im regulären Review gesperrt. Jetzt wird ein eindeutiges EUR-Ziel verwendet. Ein alleiniges USD-Ziel bleibt gesperrt, zwei geeignete EUR-Ziele brauchen eine Wahl. Die USD-Position bleibt unverändert. |
+| Fiat-Referenzwert `N/A` | Die Fiat-Gutschrift war im Picker und Providerentwurf gesperrt. Jetzt bleibt der Formatbefund sichtbar, während 250,625 EUR exakt gebucht werden. Der gleiche Wert in der wirksamen Kryptomenge bleibt gesperrt. |
+| Platzhalter in der Abhängigkeitsprüfung | Leer und `-` sind verschiedene Schlüssel. Nur derselbe ungültige Schlüssel konnte im Basisstand die künstliche Kante bilden. Im isolierten Vergleich änderte das den unabhängigen Buchungsausgang nicht. Die Prüfung verwirft Platzhalterschlüssel und erhält die Kante für ein tatsächlich bezeichnetes Drittasset. |
+| Vorhandenes Earn-Konto | Ein Konto mit Anzeigename Earn wurde doppelt angelegt. Beim umbenannten Gegenfall hielt die mehrdeutige Vorauswahl die Umbuchung zurück. Die ausdrückliche Wahl eines kompatiblen getrennten Kontos wird mit der Buchung gespeichert und über Wiederwahl, Umbenennung und Restore wiedererkannt. Die Probe erhält Menge, Anschaffungsdatum und EUR-Basis beider Restlots. |
+| Anfangsbestand | Zwei belegte gleichdatierte Schlussgrenzen zählen jetzt separat als enthalten. Ein später datierter Saldo begründet im vorhandenen Modell keine Aufnahme eines bestimmten früheren Vorgangs. Widersprüchliche oder undatierte Grenzen bleiben offen. |
+
+### Synthetische Gegenproben zur Sperrkaskade
+
+| Probe | Basisstand | Korrigierter Review |
+| --- | --- | --- |
+| Ungeklärte Fiat-Gebühr, späterer belegter Zufluss, Kauf mit ungeklärter Deckung, unabhängiger nativer Zugang | 1 von 2 unabhängig belegten Zuflüssen | 2 von 2 Zuflüssen als Teilbewegung. Gebühr und davon abhängiger Kauf bleiben offen. Der EUR-Teilbestand beträgt 95, der native Zugang 0,5 BNB. |
+| Nativer Transfer ohne belegte Gegenrolle, nachfolgender Verkauf, unabhängiger Zufluss | 1 von 1 unabhängig belegten Zuflüssen | Der unabhängige Zufluss bleibt buchbar. Der Verkauf wird als Abhängigkeit vom ungeklärten Transfer ausgewiesen. |
+| Gebündelter Export aus Earn-Perspektive mit Kauf, Stake, Unstake, identischer Wiederholung derselben Unstake-Quellzeile und getrenntem Reward | 3 von 5 eindeutig belegten wirtschaftlichen Vorgängen | 5 von 5 Vorgängen. Stake und Unstake bewegen vorhandene Lots in wirtschaftlicher Richtung aus dem Transaktionstyp. Die identische Wiederholung wirkt einmal. Spot und Earn halten 0,75 bzw. 0,25 ETH mit EUR-Basis 75 bzw. 25. |
+
+Ein belegter Zufluss beansprucht weder vorhandenes Guthaben noch vorhandene Lots. Ein offener Abgang, eine ungeklärte Nettobewegung oder eine unbekannte Kontorolle bleibt eine Sperrursache für den Verbrauch von Bestand oder Guthaben im selben Mengenpfad innerhalb der Auswahl. Primärbefunde, weitere direkte Befunde auf einem bereits gesperrten Pfad und Folgebefunde sind getrennt auswertbar. Bereits vorhandene, im Eröffnungsbestand enthaltene und explizit mengen- und kostenneutrale Vorgänge erscheinen getrennt von offenen Fällen. Ein optionales Referenzfeld zählt nicht als Vorgang.
+
+[Bitpanda Earn](https://support.bitpanda.com/hc/en-us/articles/4824180360092-Bitpanda-Earn) beschreibt automatisch erneut gestakte Erträge. [Passive Earn](https://support.bitpanda.com/hc/en-us/articles/24873644625820-Bitpanda-Passive-Earn) beschreibt Erträge auf frei gehaltene Assets. Bei einem belegten getrennten Spot-/Earn-Bereich benötigt ein generischer Reward daher einen Beleg für sein Ziel. Aus dem allgemeinen Produktverhalten folgt keine pauschale Zuordnung aller historischen Reward-Zeilen.
+
+Für die private Wiederprüfung werden pro Bereich die belegte Kontorolle der Rewards, stabile Unstake-Identität bei abweichenden Quellzeilen, belastete Währung und tatsächlicher Brutto-/Netto-Cashabzug sowie bei Rebalancings die vollständigen zusammengehörigen Beine benötigt. Die Freigabe erfordert den unabhängigen Stichtagsabgleich. Dauerhaft unvollständige Bestandsdeckung über getrennte Dateiauswahlen und der Nachweis älterer Vorgänge aus einem späteren Eröffnungssaldo benötigen eine gesonderte Modellprüfung.

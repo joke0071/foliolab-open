@@ -38,6 +38,15 @@ export function bookingFileSelectionMarkup(reports){
    (report.excluded?.length?'<details><summary>'+report.excluded.length+' offene Gruppen</summary><ul>'+[...new Set(report.excluded)].map(message=>'<li>'+esc(message)+'</li>').join('')+'</ul></details>':'')+'</li>';
  }).join('')+'</ul>';
 }
+function bitpandaOperationMarkup(reports){
+ const report=reports.find(report=>report.operations);
+ if(!report)return '';
+ const {automatic,existing,openingIncluded,neutral,open}=report.operations;
+ return '<details><summary>Bitpanda-Vorgänge</summary><ul>'+
+  [automatic+' automatisch zugeordnet',existing+' bereits vorhanden',openingIncluded+' im Eröffnungsbestand enthalten',
+   neutral+' ohne Bestandswirkung',open+' offene Quellvorgänge'].map(text=>'<li>'+esc(text)+'</li>').join('')+
+  '</ul></details>';
+}
 const changeKey=finding=>JSON.stringify([finding.files,finding.line,finding.id,finding.reason]);
 const changedEvidence=reason=>/Altbeleg|Beleg wurde geändert|ist geändert|Gruppe ist unvollständig, geändert|geänderte Originalfelder|widersprüchliche Belege/i.test(reason);
 
@@ -153,6 +162,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
    return '<li>'+esc(booking?idLabel(booking.id,lookup,owners):entry.date)+'</li>';
   }).join('')+'</ul></details>':'')+
   (rows.length?'<h4>Offene Vorgänge</h4>'+rows.join(''):'')+
+  bitpandaOperationMarkup(plan.reports)+
   krakenGroupMarkup(plan.bookingGroups??[])+
   '<details><summary>Dateien und Formatdetails</summary>'+csvIntakeMarkup(documents)+'</details></section>';
  return {markup,open,summary:summary.join(' · ')};
