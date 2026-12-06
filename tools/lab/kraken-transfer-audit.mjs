@@ -33,7 +33,8 @@ try{
   const output=values.details?report:{
    mode:report.mode,sourceRows:report.sourceRows,conflictingIdentities:report.conflictingIdentities,
    statuses,reasons,sourcePairs,documentedCredits,projectedTransfers:report.transfers.length,
-   blockingStreams:report.blockingStreams.length,dependentGroups:report.dependentGroups.length,
+   blockingStreams:report.blockingStreams.length,startEvidenceGaps:report.startEvidence.length,
+   dependentGroups:report.dependentGroups.length,
    purchases:report.purchases,externalCashFlowExact:report.externalCashFlowExact,
   };
   process.stdout.write(JSON.stringify(output,null,2)+'\n');

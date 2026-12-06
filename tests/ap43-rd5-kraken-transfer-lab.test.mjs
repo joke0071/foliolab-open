@@ -138,7 +138,7 @@ test('the first open predecessor or missing start remains the primary cause afte
  const root=report.primaryCauses.find(c=>c.kind==='open-predecessor');
  const opening=report.primaryCauses.find(c=>c.kind==='start-evidence');
  assert.equal(report.primaryCauses.length,2);
- assert.equal(root.reason,'outside-contract');
+ assert.equal(root.reason,'outside-transfer-scope');
  assert.deepEqual(root.groups.map(g=>g.reference),['SYN-HISTORICAL-EVENT']);
  assert.deepEqual(opening.scopes,[['BTC',spot,'crypto']]);
  assert.deepEqual(Object.fromEntries(report.dependentGroups.map(group=>[group.reference,group.causes])),{
@@ -230,16 +230,45 @@ test('fees, foreign fiat, token migrations and separately identified FEE rows re
  const fee=pair('SYN-FEE-TRANSFER','BTC','2','3','2');
  fee[0].fee='0.1';
  fee[0].balance='2.9';
+ const unresolvedFee=pair('SYN-THIRD-FEE','BTC','2','3','2');
+ unresolvedFee[0].fee='0.1';
+ unresolvedFee[0].feecurrency='USD';
  const usd=pair('SYN-USD','USD','1','3','1').map(row=>({...row,subclass:'fiat'}));
  const migration=pair('SYN-MIGRATION','MATIC','1','0','1').map((row,i)=>({...row,subtype:'migration',asset:i?'POL':'MATIC'}));
  const credit={...fee[1],txid:'SYN-INTERNAL-CREDIT',refid:'SYN-CREDIT',type:'trade',subtype:'tradespot',
   asset:'FEE',subclass:'internal',amount:'0.75',fee:'0',balance:'0.75',feecurrency:'FEE'};
- const report=planKrakenTransferLab([krakenCSV([...fee,...usd,...migration,credit])]);
+ const report=planKrakenTransferLab([krakenCSV([...fee,...unresolvedFee,...usd,...migration,credit])]);
  assert.deepEqual(statuses(report),{
-  'SYN-FEE-TRANSFER':['held','fee-unresolved'],'SYN-USD':['source-proved',null],
-  'SYN-MIGRATION':['held','outside-contract'],'SYN-CREDIT':['documented','credit-only'],
+  'SYN-FEE-TRANSFER':['held','fee-outside-contract'],'SYN-THIRD-FEE':['held','fee-unresolved'],
+  'SYN-USD':['source-proved',null],
+  'SYN-MIGRATION':['held','outside-transfer-scope'],'SYN-CREDIT':['documented','credit-only'],
  });
  assert.deepEqual(report.transfers,[]);
+});
+
+test('a trade predecessor with a declared native fee reports its scope and an independent opening gap separately',()=>{
+ const options=baseline([...scopes('ETH'),...scopes('BTC'),...scopes('SOL')]);
+ options.bindings.find(binding=>binding.positionId==='BTC-spot').startExact='6';
+ const trade={refid:'SYN-TRADE',time,type:'trade',subtype:'tradespot',wallet:spot};
+ const input=krakenCSV([
+  {...trade,txid:'SYN-TRADE-DEBIT',asset:'BTC',feecurrency:'BTC',amount:'-1',fee:'0.1',balance:'4.9'},
+  {...trade,txid:'SYN-TRADE-CREDIT',asset:'ETH',feecurrency:'ETH',amount:'1',fee:'0',balance:'6'},
+  {...trade,txid:'SYN-TRADE-FEE-CREDIT',asset:'FEE',subclass:'internal',feecurrency:'FEE',amount:'1',fee:'0',balance:'4'},
+  ...pair('SYN-TRADE-FOLLOWER','BTC','1','3.9','1',{at:'1999-02-03 11:12:14'}),
+  ...pair('SYN-OTHER','SOL','1','4','1'),
+ ]);
+ const report=planKrakenTransferLab([input],options);
+ const predecessor=report.groups.find(group=>group.reference==='SYN-TRADE');
+ assert.equal(predecessor.reason,'outside-transfer-scope');
+ assert.equal(predecessor.feeEvidence,'declared');
+ assert.equal(predecessor.creditCoverage,'observations-only');
+ assert.equal(predecessor.members.find(row=>row.role==='fee-credit').beforeExact,'3');
+ assert.deepEqual(report.primaryCauses.map(cause=>cause.reason),['outside-transfer-scope']);
+ assert.deepEqual(report.startEvidence.map(gap=>[gap.scope,gap.reason,gap.observations.map(row=>row.observedBeforeExact)]),
+  [[['BTC',spot,'crypto'],'independent-start-unproved',['6']]]);
+ assert.deepEqual(report.dependentGroups.map(({reference,causes})=>[reference,causes]),
+  [['SYN-TRADE-FOLLOWER',predecessor.primaryCauses]]);
+ assert.deepEqual(report.transfers.map(transfer=>transfer.reference),['SYN-OTHER']);
 });
 
 test('local CLI defaults to counts, leaves inputs byte-identical, and emits detailed source evidence only on request',()=>{

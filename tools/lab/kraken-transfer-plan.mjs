@@ -18,6 +18,12 @@ const quantity=position=>units(position.quantityExact??position.quantity);
 const isCredit=row=>row.exclusion==='fee-credit';
 const isAllocation=row=>row.values.type==='earn'&&subtypes.has(row.values.subtype);
 
+function feeEvidence(rows){
+ if(rows.some(row=>row.feeExact===null||
+  row.feeExact!=='0'&&(units(row.feeExact)<0n||row.values.feecurrency!==row.values.asset)))return 'unresolved';
+ return rows.some(row=>row.feeExact!=='0')?'declared':'none';
+}
+
 function principalPairs(rows){
  const {subtype}=rows[0].values;
  if(rows.length<2||rows.length>24||rows.length%2||rows.some(row=>!isAllocation(row)||
@@ -47,12 +53,13 @@ function classify({id,members}){
  const rows=ordered.filter(row=>!isCredit(row)),credits=ordered.filter(isCredit);
  const commonTime=new Set(ordered.map(observedTime));
  const time=commonTime.size===1?[...commonTime][0]:null;
- const result={id,reference:ordered[0].values.refid,time,members:ordered,rows,credits,pairs:[]};
- if(ordered.some(row=>row.feeExact===null||row.feeExact!=='0'))return {...result,reason:'fee-unresolved'};
+ const fees=feeEvidence(ordered);
+ const result={id,reference:ordered[0].values.refid,time,members:ordered,rows,credits,fees,pairs:[]};
+ if(rows.length&&!rows.some(isAllocation))return {...result,reason:'outside-transfer-scope'};
+ if(fees!=='none')return {...result,reason:fees==='unresolved'?'fee-unresolved':'fee-outside-contract'};
  if(ordered.some(row=>row.issues.length))return {...result,reason:'source-fields'};
  if(!time)return {...result,reason:'reference-time'};
  if(!rows.length)return {...result,reason:'credit-only'};
- if(!rows.some(isAllocation))return {...result,reason:'outside-contract'};
  if(rows.some(row=>row.values.subclass==='fiat'&&!/^[A-Z]{3}$/.test(row.values.asset)))return {...result,reason:'fiat-identity-unproved'};
  if(new Set(ordered.map(row=>row.identity)).size!==ordered.length)return {...result,reason:'source-fields'};
  const pairs=principalPairs(rows);
@@ -189,6 +196,7 @@ function project(items,model,after,through,bindings){
  const keys=new Set([...bound.keys(),...items.flatMap(item=>item.rows.map(row=>scope(row.values)))]);
  const knownScopes=[...keys].map(key=>({key,parts:JSON.parse(key)}));
  const covered=journalConflict(model),blocked=new Map(),receipts=new Map(),transfers=[],causes=new Map();
+ const startGaps=new Map();
  let draft=model,cash=new Map();
  const refer=({id,reference,time})=>({id,reference,time});
  const cause=(reason,rootItems,keysForCause)=>{
@@ -218,7 +226,17 @@ function project(items,model,after,through,bindings){
     let reason=item.reason;
     if(!reason&&covered(item))reason='overlapping-journal';
     const predecessors=previousCauses(item,bucket);
-    const missing=item.rows.map(row=>scope(row.values)).filter(key=>bound.get(key)?.reason!==null);
+    const missing=[];
+    for(const row of item.rows){
+     const key=scope(row.values),binding=bound.get(key);
+     const rowTime=observedTime(row);
+     if(binding?.reason===null||!bucket.get(item).has(key)||(rowTime??after)!==time)continue;
+     missing.push(key);
+     if(!startGaps.has(key))startGaps.set(key,{scope:JSON.parse(key),at:time,
+      reason:binding?'independent-start-unproved':'position-unbound',observations:[]});
+     const gap=startGaps.get(key);
+     if(gap.at===time)gap.observations.push({...refer(item),time:rowTime,identity:row.identity,observedBeforeExact:row.beforeExact});
+    }
     if(!reason&&!predecessors.length&&missing.length)reason='unproved-start';
     if(reason)roots.set(item,{reason,primary:[cause(reason,[item],reason==='unproved-start'?missing:bucket.get(item))],predecessors});
     else if(predecessors.length)roots.set(item,{reason:'dependent-stream',primary:[],predecessors});
@@ -271,20 +289,22 @@ function project(items,model,after,through,bindings){
  }));
  const dependentGroups=[...receipts].filter(([,receipt])=>receipt.dependentOn?.length)
   .map(([item,receipt])=>({...refer(item),causes:receipt.dependentOn}));
- return {receipts,streams,transfers,blockingStreams,dependentGroups,primaryCauses:[...causes.values()]};
+ const startEvidence=[...startGaps].sort(([a],[b])=>a.localeCompare(b)).map(([,gap])=>gap);
+ return {receipts,streams,transfers,blockingStreams,dependentGroups,startEvidence,primaryCauses:[...causes.values()]};
 }
 
 /** Retains source facts in memory. The CLI redacts details unless requested locally. */
 export function planKrakenTransferLab(inputs,{model=null,after,through,bindings=[]}={}){
  const source=prepareKrakenSourcePlan(inputs,{nativeAccounting:true});
  const items=source.sourceGroups.map(classify).sort((a,b)=>a.id.localeCompare(b.id));
- const {receipts,streams,transfers,blockingStreams,dependentGroups,primaryCauses}=model?
+ const {receipts,streams,transfers,blockingStreams,dependentGroups,startEvidence,primaryCauses}=model?
   project(items,model,after,through,bindings):
-  {receipts:new Map(),streams:[],transfers:[],blockingStreams:[],dependentGroups:[],primaryCauses:[]};
+  {receipts:new Map(),streams:[],transfers:[],blockingStreams:[],dependentGroups:[],startEvidence:[],primaryCauses:[]};
  const groups=items.map(item=>{
   const sourceStatus=item.reason?item.reason==='credit-only'?'documented':'held':'source-proved';
   const status=model&&sourceStatus==='source-proved'?'outside-window':sourceStatus;
   return {id:item.id,reference:item.reference,time:item.time,sourceStatus,sourceReason:item.reason,status,reason:item.reason,
+   feeEvidence:item.fees,creditCoverage:item.credits.length?'observations-only':null,
    ...receipts.get(item),
    pairs:item.pairs.map(({debit,credit})=>[debit.values.txid,credit.values.txid]),
    members:item.members.map(row=>({values:row.values,identity:row.identity,payloadDigest:row.payloadDigest,
@@ -293,7 +313,7 @@ export function planKrakenTransferLab(inputs,{model=null,after,through,bindings=
     beforeExact:row.beforeExact,balanceExact:row.balanceExact,feeExact:row.feeExact,deltaExact:row.deltaExact})),
   };
  });
- return {mode:model?'replay':'source',groups,streams,transfers,blockingStreams,primaryCauses,dependentGroups,
+ return {mode:model?'replay':'source',groups,streams,transfers,blockingStreams,primaryCauses,startEvidence,dependentGroups,
   purchases:0,externalCashFlowExact:'0',
   sourceRows:source.ledgerRecords.length,conflictingIdentities:source.conflicts};
 }
