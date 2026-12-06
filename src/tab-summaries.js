@@ -1,7 +1,7 @@
 import {units,exact} from './decimal.js';
 import {performanceIssues,portfolioExternalFlows,portfolioTwrIndex} from './performance.js';
-import {expectedSecurityTradingDays,securityTradingVenue} from './security-trading-calendar.js';
-import {benchmarkListingIssue,localBenchmarkId,vwceReference} from './historical-csv.js';
+import {localComparisonCalendar,securityTradingVenue} from './security-trading-calendar.js';
+import {benchmarkListingIssue,benchmarkTradingDays,localBenchmarkId,vwceReference} from './historical-csv.js';
 
 export function historyCardSamples(samples){
  const dated=samples.filter(s=>{
@@ -149,23 +149,26 @@ export function localBenchmarkComparison(model,days,series){
  const from=first>series.points[0].date?first:series.points[0].date;
  const to=last<series.points.at(-1).date?last:series.points.at(-1).date;
  if(from>to)return empty('Portfolio und Referenz haben im Zeitraum keine gemeinsamen Kurstage.');
- const sessions=new Set(expectedSecurityTradingDays(series,from,to));
+ const sessions=benchmarkTradingDays(series,from,to);
+ const invalid=series.points.find(point=>point.date>=from&&point.date<=to&&!sessions.has(point.date));
+ if(invalid)return empty(invalid.date+': Die gespeicherte Referenz enthält einen Kurs an einem handelsfreien Tag. Prüfe die CSV und importiere die korrigierte Reihe.');
  const referenceByDate=new Map(series.points.map(point=>[point.date,point]));
  const positions=new Map(model.positions.map(position=>[position.id,position]));
  const portfolioCalendars=new Map();
  const calendarFor=position=>{
   if(!position||position.kind==='crypto'||position.kind==='cash')return null;
   const venue=securityTradingVenue(position);
-  if(!portfolioCalendars.has(venue)){
-   let calendar=null;
-   try{calendar=new Set(expectedSecurityTradingDays(position,from,to));}catch{/* Unknown venue: keep weekday gaps open. */}
-   portfolioCalendars.set(venue,calendar);
-  }
+  if(!portfolioCalendars.has(venue))portfolioCalendars.set(venue,localComparisonCalendar(position,from,to));
   return portfolioCalendars.get(venue);
+ };
+ const tradingStatus=(position,date)=>{
+  const calendar=calendarFor(position);
+  if(calendar&&date>=calendar.first&&date<=calendar.last)return calendar.sessions.has(date);
+  return undefined;
  };
  const pricedOn=(position,date)=>{
   if(position?.kind==='crypto'||!position)return true;
-  return calendarFor(position)?.has(date)??![0,6].includes(new Date(date).getUTCDay());
+  return tradingStatus(position,date)??![0,6].includes(new Date(date).getUTCDay());
  };
  const journalDates=new Set((model.journalEntries??[]).filter(entry=>entry.type!=='booking-management-audit').map(entry=>entry.date));
  const flowDates=new Set(portfolioExternalFlows(model).map(flow=>flow.date));
@@ -192,7 +195,7 @@ export function localBenchmarkComparison(model,days,series){
    series.currency!=='EUR'&&!point.rate?'Datierter EUR-Wechselkursbeleg der Referenz fehlt.':'';
   // A known market closure supplies no portfolio close for this comparison.
   const closed=day.missing?.length&&day.missing.every(item=>
-   item.reason?.startsWith('Historischer Schlusskurs fehlt')&&calendarFor(positions.get(item.positionId))?.has(date)===false);
+   item.reason?.startsWith('Historischer Schlusskurs fehlt')&&tradingStatus(positions.get(item.positionId),date)===false);
   if(closed&&!journalDay&&!referenceIssue)continue;
   const required=tradeDay||journalDay||day.missing?.some(item=>pricedOn(positions.get(item.positionId),date));
   if(!required||(!candidates.length&&!tradeDay))continue;

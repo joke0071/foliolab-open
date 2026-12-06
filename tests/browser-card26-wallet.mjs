@@ -2,20 +2,16 @@ import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 import {openWalletEntry} from './browser-wallet-entry.mjs';
 import {openCSVFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
-import {address,contract,cutoff,expectedEvents,expectedDeltas,card26Provider,card26LedgerModel,ledgerXpub} from './card26-wallet-fixture.mjs';
+import {address,contract,cutoff,expectedEvents,expectedDeltas,card26Provider,card26LedgerModel,ledgerXpub,
+ addCard26EthereumPositions,ethereumLedgerCSV,ethereumLedgerRows} from './card26-wallet-fixture.mjs';
 import {ledgerCSV} from './ledger-live-fixture.mjs';
-import {createPosition} from '../src/model.js';
 import {replayWalletHistory} from '../src/wallet-history-core.js';
 
 const base='http://127.0.0.1:4173/',origin=new URL(base).origin;
 const password='Synthetic Card 26 restore only';
-const seed=await card26LedgerModel();
+const seed=addCard26EthereumPositions(await card26LedgerModel());
 seed.providers[0].type='wallet';
 seed.settings.autoRefresh=false;
-for(const [id,name,symbol,coinId,chain] of [['w02-eth','Wallet ETH','ETH','ethereum','evm'],['w02-token','Wallet Token','TEST','test','erc20']]){
- seed.positions.push(createPosition({id,name,symbol,coinId,kind:'crypto',providerId:'p',accountId:'own',quantity:'1',price:'1',
-  wallet:{enabled:true,chain,chainId:1,address,contract:chain==='erc20'?contract:'',decimals:chain==='erc20'?24:18}},seed));
-}
 const read=page=>page.evaluate(async()=>{
  const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
  const db=await openPortfolioDB();try{
@@ -32,6 +28,31 @@ function checkHistory(session){
  const balances=replayWalletHistory(session).balances;
  assert.deepEqual(balances.map(b=>[b.contract,b.knownDeltaBaseUnits,b.quantityBaseUnits,b.coverage]),
   [[contract,expectedDeltas.token,null,'missing'],[null,expectedDeltas.eth,null,'missing']]);
+}
+
+async function checkEthereumPreview(page,baseline,{conflict=false}={}){
+ const {log,trace}=ethereumLedgerRows;
+ const hashOnly=row=>({...row,'Operation Hash':row['Operation Hash'].split(':')[2]});
+ const csv=ethereumLedgerCSV([log,trace,hashOnly(log),hashOnly(trace),{...log,'Account xpub':'foreign synthetic wallet'}]);
+ await page.locator('#mobileNav [data-page="bookings"]').click();
+ await openCSVFromBookings(page);await selectCSVFormat(page,'preview');
+ await page.locator('#csvFile').setInputFiles(file('synthetic-ethereum.csv','text/csv',Buffer.from(csv)));
+ const scopes=page.locator('[data-ledger-scope]');
+ await scopes.nth(0).selectOption('w02-token');await scopes.nth(1).selectOption('w02-eth');await scopes.nth(2).selectOption('w02-token');
+ const rows=await page.locator('#csvReview details').all();
+ for(const row of rows)await row.locator('summary').press('Enter');
+ assert.equal(rows.length,5);
+ assert.match(await rows[0].innerText(),conflict?/Widersprüchliche Ethereum-Historie/:/Quellenüberschneidung belegt · ERC-20-Log 3/);
+ assert.match(await rows[0].innerText(),/1\.234567890123456789012345/);
+ assert.match(await rows[1].innerText(),conflict?/Widersprüchliche Ethereum-Historie/:/Quellenüberschneidung belegt · Interner ETH-Transfer · Blockscout-Index 2/);
+ if(conflict)for(const row of rows.slice(0,2))assert.doesNotMatch(await row.innerText(),/Quellenüberschneidung belegt/);
+ for(const row of rows.slice(2)){
+  assert.match(await row.innerText(),/ungeklärt/);assert.doesNotMatch(await row.innerText(),/Quellenüberschneidung belegt/);
+ }
+ assert.ok(await page.locator('#saveDialog').isDisabled());
+ assert.deepEqual(await read(page),baseline);
+ await page.locator('#cancelDialog').press('Enter');await page.locator('#editDialog').waitFor({state:'hidden'});
+ assert.deepEqual(await read(page),baseline);
 }
 
 for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
@@ -116,9 +137,15 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   assert.deepEqual(resumed.model.walletHistory.pending,[]);
 
   await control('one-page').uncheck();await start();await status('Vorschau bereit');await accept();
-  const full=await read(page),fullSession=full.model.walletHistory.sessions.find(s=>s.walletKey==='w02-token');
+  const tokenFull=await read(page),fullSession=tokenFull.model.walletHistory.sessions.find(s=>s.walletKey==='w02-token');
   assert.deepEqual(stripTimes(fullSession),stripTimes(session));
-  assert.equal(full.revision,resumed.revision+1);
+  assert.equal(tokenFull.revision,resumed.revision+1);
+
+  await control('wallet').selectOption('w02-eth');await start();await status('Vorschau bereit');await accept();
+  const full=await read(page);
+  assert.equal(full.revision,tokenFull.revision+1);
+  await control('close').click();await checkEthereumPreview(page,full);
+  await page.locator('#mobileNav [data-page="positions"]').click();await openHistory();await control('wallet').selectOption('w02-token');
 
   await control('one-page').check();await start();await pause();await resume();await pause();
   provider=card26Provider({loop:true});
@@ -144,7 +171,7 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   assert.ok(await control('resume').isEnabled());
 
   await control('close').click();
-  await page.locator('#mobileNav [data-page="bookings"]').click();
+  await checkEthereumPreview(page,full,{conflict:true});
   await openCSVFromBookings(page);await selectCSVFormat(page,'preview');
   const ledger=ledgerCSV([{'Account xpub':ledgerXpub,'Operation Fees':'0'},{'Account xpub':'different synthetic wallet','Operation Fees':'0'}]);
   await page.locator('#csvFile').setInputFiles(file('synthetic-ledger.csv','text/csv',Buffer.from(ledger)));
@@ -183,7 +210,8 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
    await restoredDialog.locator('[data-history="wallet"]').selectOption('w02-token');
    await restoredDialog.getByText('Gespeicherte Historie',{exact:true}).waitFor();
    assert.ok(await restoredDialog.locator('[data-history="resume"]').isDisabled());
-   assert.deepEqual(await read(restored),afterRestore);
+   await restoredDialog.locator('[data-history="close"]').click();
+   await checkEthereumPreview(restored,afterRestore);
   }finally{await fresh.close();}
 
   // Replace the portfolio through the restore entry while this tab retains the old checkpoint.
@@ -199,6 +227,6 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   assert.equal(provider.calls.length,callsBefore);
 
   assert.deepEqual(errors,[]);
-  console.log('CARD 26 '+name+': 4 one-page scanner steps and full fetch equal; 5 exact events, UTC/24 decimals, unknown balances; abort/scope/reorg/loop zero writes; Ledger BTC overlap/conflict and encrypted UI restore PASS');
+  console.log('CARD 26 '+name+' '+browser.version()+': 4 one-page scanner steps and full fetch equal; 5 exact events, UTC/24 decimals, unknown balances; abort/scope/reorg/loop zero writes; Ledger BTC, ERC-20 log and internal ETH overlap/conflicts and encrypted UI restore PASS');
  }finally{await context.close();await browser.close();}
 }

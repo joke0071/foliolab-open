@@ -6,6 +6,7 @@ export function createUnifiedBitcoinUI({host,getModel,getContext,commit,isBusy=(
  let input={receipts:[],operations:[]},plan=null,working=false,generation=0;
  host.innerHTML='<details><summary>Bittr + Ledger gemeinsam importieren</summary><p class="small-help">Kaufnachweise mit verifizierten Bitcoin-Ausgängen abgleichen und als Käufe buchen. Der gescannte BTC-Bestand wird nicht erhöht. Ledger-Gegenwerte sind keine Anschaffungskosten. Transfers bleiben ohne vollständigen Nachweis ungeklärt. Die aktuelle Restkostenbasis wird aus diesen Belegen allein nicht neu berechnet.</p><p class="small-help">Nach der Übernahme benötigen diese Daten und Backups eine aktuelle FolioLab-Version; ältere Versionen können sie nicht öffnen.</p><label class="field"><span>Bittr- und Ledger-Live-Dateien</span><input type="file" multiple accept=".csv,text/csv" data-unified="files"></label><p role="status" aria-live="polite" data-unified="status"></p><div data-unified="preview"></div><label class="field"><span><input type="checkbox" data-unified="funding"> Die Bittr-Käufe wurden außerhalb aller hier erfassten Konten bezahlt. Diese Finanzierung wurde noch nicht als Einzahlung erfasst.</span></label><label class="field" data-unified="scope-label" hidden><span><input type="checkbox" data-unified="scope"> Nur diese Bitcoin-Wallet übernehmen; andere Ledger-Bereiche und nicht unterstützte Vorgänge ausdrücklich auslassen.</span></label><button type="button" class="btn primary" data-unified="accept" disabled>Geprüfte Änderungen übernehmen</button><button type="button" class="btn light" data-unified="discard">Vorschau verwerfen</button></details>';
  const el=k=>host.querySelector('[data-unified="'+k+'"]'),status=t=>{el('status').textContent=t;};
+ function invalidateReads(){++generation;setLoading(el('status'),false);}
  function enabled(){el('accept').disabled=working||isBusy()||!plan||plan.blocked>0||!el('funding').checked||(plan.excluded>0&&!el('scope').checked)||!plan.groups.some(g=>g.status==='new'||g.status==='existing')&&!plan.ledgerCount;}
  function render(){
   const {positionId,bitcoin}=getContext();host.hidden=!bitcoin;if(!bitcoin)return;
@@ -20,7 +21,8 @@ export function createUnifiedBitcoinUI({host,getModel,getContext,commit,isBusy=(
   enabled();
  }
  async function apply(make,message){
-  if(working||isBusy())return;working=true;onBusy(true);for(const e of host.querySelectorAll('button,input'))e.disabled=true;
+  if(working||isBusy())return;
+  invalidateReads();working=true;onBusy(true);for(const e of host.querySelectorAll('button,input'))e.disabled=true;
   try{const draft=make();if(draft!==getModel())await commit(draft);input={receipts:[],operations:[]};el('funding').checked=false;el('scope').checked=false;render();status(message);}
   catch(e){status('Nicht gespeichert: '+e.message);}
   finally{working=false;onBusy(false);for(const e of host.querySelectorAll('button,input'))e.disabled=false;enabled();}
@@ -33,15 +35,21 @@ export function createUnifiedBitcoinUI({host,getModel,getContext,commit,isBusy=(
   status('Importdateien werden lokal geprüft …');setLoading(el('status'),true);
   try{
    if(files.length>20||files.some(f=>f.size>2e6))throw Error('Höchstens 20 Dateien mit je 2 MB.');
-   const parsed=readUnifiedBitcoinFiles(await Promise.all(files.map(f=>f.text())));
+   const contents=await Promise.all(files.map(f=>f.text()));
    if(selected!==generation)return;
    if(before!==JSON.stringify(getModel()))throw Error('Datenstand geändert. Dateien erneut auswählen.');
-   useDocuments(parsed);
-  }catch(e){input={receipts:[],operations:[]};plan=null;el('preview').textContent='';enabled();status('Keine Übernahme: '+e.message);}finally{if(selected===generation)setLoading(el('status'),false);}
+   useDocuments(readUnifiedBitcoinFiles(contents));
+  }catch(e){
+   if(selected!==generation)return;
+   input={receipts:[],operations:[]};plan=null;el('preview').textContent='';enabled();status('Keine Übernahme: '+e.message);
+  }finally{if(selected===generation)setLoading(el('status'),false);}
  }
- el('files').onchange=async()=>{if(working||isBusy())return;await load([...el('files').files]);el('files').value='';};
+ el('files').onchange=()=>{
+  if(working||isBusy())return;
+  const files=[...el('files').files];el('files').value='';return load(files);
+ };
  el('funding').onchange=enabled;el('scope').onchange=enabled;
  el('accept').onclick=()=>{const shown=plan;apply(()=>confirmUnifiedBitcoin(getModel(),input,shown.positionId,{baseline:shown.baseline,confirmed:true,externalFunding:el('funding').checked,bitcoinOnly:el('scope').checked}),'Käufe und zusätzliche Belege atomar gespeichert. BTC-Bestand unverändert.');};
- el('discard').onclick=()=>{++generation;input={receipts:[],operations:[]};el('funding').checked=false;el('scope').checked=false;render();status('Vorschau verworfen.');};
- return {syncBusy:enabled,refresh(){++generation;input={receipts:[],operations:[]};el('funding').checked=false;el('scope').checked=false;render();status('');},loadDocuments(documents){++generation;setLoading(el('status'),false);host.querySelector('details').open=true;useDocuments(documents);}};
+ el('discard').onclick=()=>{invalidateReads();input={receipts:[],operations:[]};el('funding').checked=false;el('scope').checked=false;render();status('Vorschau verworfen.');};
+ return {syncBusy:enabled,refresh(){invalidateReads();input={receipts:[],operations:[]};el('funding').checked=false;el('scope').checked=false;render();status('');},loadDocuments(documents){invalidateReads();host.querySelector('details').open=true;useDocuments(documents);}};
 }

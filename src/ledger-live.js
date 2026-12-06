@@ -5,12 +5,27 @@ import {units,exact} from './decimal.js';
 import {sourceDigest} from './import-identity.js';
 import {walletStreamMatches,positionWalletSession} from './historical-position-value.js';
 import {previewPurchaseEvidence} from './purchase-evidence.js';
-import {bitcoinHistoryScope} from './wallet-history-state.js';
+import {bitcoinHistoryScope,ethereumHistoryWalletScope} from './wallet-history-state.js';
+import {rawQuantity} from './wallet-history-days.js';
 export const LEDGER_LIVE_HEADERS=Object.freeze(['Operation Date','Status','Currency Ticker','Operation Type','Operation Amount','Operation Fees','Operation Hash','Account Name','Account xpub','Countervalue Ticker','Countervalue at Operation Date','Countervalue at CSV Export']);
 const types={REWARD:'Bestätigter Staking-Ertrag.',IN:'Zugang: Herkunft und Gegenkonto prüfen.',OUT:'Abgang: Gegenkonto und Gebührenabgrenzung prüfen.',FEES:'Gebühren: Eigentum und bereits enthaltene Gebühren prüfen.',DELEGATE:'Delegation: kein nachgewiesener externer Abfluss.',UNDELEGATE:'Unbonding: Zustand und Verfügbarkeit prüfen.',WITHDRAW_UNBONDED:'Unbonding-Auszahlung: bereits erfassten Bestand prüfen.'};
 const text=(value,max=300)=>{if(typeof value!=='string'||value.length>max||/[\u0000-\u001f]/.test(value))throw Error('Ungültiger Ledger-Textwert.');return value;};
 const number=value=>{if(value==='')return null;if(!/^[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value))throw Error('Unbelegtes Zahlenformat.');return exact(units(value));};
 const utc=value=>{if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString()!==value.replace(/Z$/,value.includes('.')?'Z':'.000Z'))throw Error('Ungültiger UTC-Zeitpunkt.');return new Date(value).toISOString();};
+// Explicit local annotations in Operation Hash. Plain native exports have no locator.
+function ethereumReference(value){
+ const log=/^eip155:1:(0x[a-f0-9]{64}):log:(0|[1-9]\d{0,15}):(0x[a-f0-9]{40})$/i.exec(value);
+ if(log)return {txid:log[1].toLowerCase(),kind:'log',index:log[2],contract:log[3].toLowerCase()};
+ const trace=/^eip155:1:(0x[a-f0-9]{64}):blockscout-trace:([1-9]\d{0,15}):(0x[a-f0-9]{64})$/i.exec(value);
+ return trace?{txid:trace[1].toLowerCase(),kind:'instruction',index:trace[2],contract:null,blockHash:trace[3].toLowerCase()}:null;
+}
+function ethereumDocumentAmount(value){
+ // Documentary principal can have more precision than the financial journal.
+ const match=/^(\d{1,78})(?:\.(\d{1,255}))?$/.exec(value);
+ if(!match)throw Error('Ungültige Ethereum-Belegmenge.');
+ const whole=match[1].replace(/^0+(?=\d)/,''),fraction=(match[2]||'').replace(/0+$/,'');
+ return whole+(fraction?'.'+fraction:'');
+}
 /** Recognizable incomplete native files are quarantined too, never routed to generic trade mapping. */
 export function looksLikeLedgerLiveCSV(parsed){return ['Operation Date','Operation Type','Operation Hash','Account xpub','Countervalue at CSV Export'].filter(h=>parsed?.headers?.includes(h)).length>=2;}
 export function parseLedgerLiveCSV(input,bound){
@@ -23,14 +38,15 @@ export function parseLedgerLiveCSV(input,bound){
   const status=read(()=>text(row.Status,40),'Status ungültig.'),type=read(()=>text(row['Operation Type'],60),'Operationstyp ungültig.');
   const currency=read(()=>text(row['Currency Ticker'],40),'Assetkennung ungültig.'),accountIdentity=read(()=>text(row['Account xpub'],300),'Kontoidentität ungültig.');
   const accountName=read(()=>text(row['Account Name'],200),'Kontoname ungültig.'),txid=read(()=>text(row['Operation Hash'],200),'Transaktionsreferenz ungültig.');
-  const amountExact=read(()=>number(row['Operation Amount']),'Menge nicht exakt lesbar.'),feeExact=read(()=>number(row['Operation Fees']),'Gebühr nicht exakt lesbar.');
+  const ethereum=ethereumReference(txid);
+  const amountExact=read(()=>ethereum?ethereumDocumentAmount(row['Operation Amount']):number(row['Operation Amount']),'Menge nicht exakt lesbar.'),feeExact=read(()=>number(row['Operation Fees']),'Gebühr nicht exakt lesbar.');
   const counterCurrency=read(()=>text(row['Countervalue Ticker'],40),'Gegenwertwährung ungültig.');
   const counterAtOperation=read(()=>number(row['Countervalue at Operation Date']),'Marktgegenwert am Vorgangstag nicht lesbar.');
   const counterAtExport=read(()=>number(row['Countervalue at CSV Export']),'Marktgegenwert am Exporttag nicht lesbar.');
   if(!accountIdentity)issues.push('Kontoidentität fehlt; Kontoname allein genügt nicht.');
   if(!currency)issues.push('Assetkennung fehlt.');if(!txid)issues.push('Transaktionsreferenz fehlt.');
   if(amountExact===null)issues.push('Keine belegte Menge.');
-  if(amountExact!==null&&units(amountExact)<0n)issues.push('Betragsvorzeichen nicht wirtschaftlich auflösen.');
+  if(amountExact?.startsWith('-'))issues.push('Betragsvorzeichen nicht wirtschaftlich auflösen.');
   if(feeExact!==null&&units(feeExact)<0n)issues.push('Gebührenvorzeichen ungeklärt.');
   if(!['Confirmed','Failed'].includes(status))issues.push('Unbekannter Status.');
   if(!Object.hasOwn(types,type))issues.push('Unbekannter Operationstyp; keine Buchungsannahme.');
@@ -94,8 +110,27 @@ function bitcoinIncomingOverlap(row,map,references,movement,transactionRows){
  return covered?{observationId:row.observationId,eventId:event.id,output:event.locator.index}:null;
 }
 
+function ethereumOverlap(row,map,reference,events,claims){
+ if(!map.referenceEligible||!reference||claims!==1||row.issues.length||row.status!=='Confirmed'||
+  !['IN','OUT'].includes(row.type)||!row.amountExact||row.amountExact==='0')return null;
+ const {position}=map,w=position.wallet,contract=w.chain==='erc20'?w.contract?.toLowerCase():null;
+ if(reference.contract!==contract||(!contract&&(w.chain!=='evm'||position.symbol!=='ETH'||position.coinId!=='ethereum')))return null;
+ const matches=events.filter(event=>event.locator.kind===reference.kind&&event.locator.index===reference.index);
+ if(matches.length!==1)return null;
+ const [event]=matches, incoming=row.type==='IN';
+ if(event.accountId!==position.accountId||event.walletId!==position.accountId||event.contract!==contract||
+  event.assetId!==(contract||'ethereum')||event.mint!==null||event.decimals!==(contract?Number(w.decimals):18)||
+  event.status!=='confirmed'||!['confirmed','finalized'].includes(event.finality)||event.coverage!=='verified'||
+  event.source!=='eth.blockscout.com'||event.qualityCode!=='receipt-backed'||event.timestamp!==row.timestamp||
+  !/^0x[a-f0-9]{64}$/.test(event.blockHash)||event.blockHeight===null||event.txIndex===null||
+  (reference.blockHash&&event.blockHash!==reference.blockHash)||
+  event.type!==(incoming?'incoming':'outgoing')||event.locator.subindex!==(incoming?'1':'0')||
+  rawQuantity(event.quantityBaseUnits,event.decimals)!==(incoming?'':'-')+row.amountExact)return null;
+ return {observationId:row.observationId,eventId:event.id,kind:reference.kind,index:reference.index};
+}
+
 /** Explicit mapping is local preview state. A same hash is only a reference, never an economic event match. */
-export function previewLedgerLive(model,document,assignments={}){
+export function previewLedgerLive(model,document,assignments={},hasEthereumConflict=()=>false){
  if(document?.kind!=='ledger-live-observations'||document.version!==1||document.writeEnabled!==false||!Array.isArray(document.operations)||document.operations.length>5000||!Array.isArray(document.scopes)||document.scopes.length>100)throw Error('Ungültige Ledger-Vorschau.');
  if(!Array.isArray(model?.positions)||!assignments||typeof assignments!=='object'||Array.isArray(assignments))throw Error('Walletzuordnung nicht prüfbar.');
  const scopes=new Map(document.scopes.map(s=>[s.id,s]));
@@ -106,16 +141,25 @@ export function previewLedgerLive(model,document,assignments={}){
   if(positionId&&(matches.length!==1||!matches[0].wallet?.enabled))throw Error('Zugeordnete Wallet nicht mehr eindeutig vorhanden.');
   const position=matches[0]||null,session=position?positionWalletSession(model,position):null;
   const currentSession=session?.walletKey===position?.id?session:null;
-  const issues=[];
+  const issues=[],ethereum=position&&['evm','erc20'].includes(position.wallet.chain);
   if(!position)issues.push('Wallet, Netzwerk und Asset ausdrücklich zuordnen.');
   else{
    const w=position.wallet,fold=['evm','erc20'].includes(w.chain),source=scope.accountIdentity;
    if(!source||(fold?source.toLowerCase()!==w.address.toLowerCase():source!==w.address))issues.push('Exportidentität und hinterlegte Wallet stimmen nicht exakt überein; Eigentumsbezug ungeklärt.');
    if(scope.currency!==position.symbol)issues.push('Exportticker und ausgewählte Position widersprechen sich; Assetzuordnung ungeklärt.');
-   if(['erc20','spl','xrp-token'].includes(w.chain))issues.push('Ticker allein belegt keine Token-/Contract-Identität.');
+   if(['spl','xrp-token'].includes(w.chain))issues.push('Ticker allein belegt keine Token-/Contract-Identität.');
    if(!currentSession)issues.push('Keine eindeutig dieser Wallet zugeordnete übernommene Historie.');
    if(['btc','btc-hd'].includes(w.chain)&&model.positions.some(p=>p.id!==position.id&&p.wallet?.enabled&&
     ['btc','btc-hd'].includes(p.wallet.chain)&&p.wallet.address===w.address))issues.push('Dieselbe Bitcoin-Kennung ist mehreren Positionen zugeordnet.');
+   if(ethereum){
+    const binding=ethereumHistoryWalletScope(position);
+    if(!binding||currentSession?.chain!=='eth'||currentSession.walletScopeDigest!==binding)issues.push('Walletbezug der Ethereum-Historie ungeklärt. Historie im Scanner neu abrufen und bestätigen.');
+    if(model.positions.some(p=>p.id!==position.id&&p.wallet?.enabled&&['evm','erc20'].includes(p.wallet.chain)&&
+     String(p.wallet.chainId||1)==='1'&&p.wallet.address.toLowerCase()===w.address.toLowerCase()&&
+     (p.accountId!==position.accountId||p.wallet.chain===w.chain&&
+      (w.chain==='evm'||p.wallet.contract?.toLowerCase()===w.contract?.toLowerCase()))))issues.push('Eigentumsbezug der Ethereum-Wallet ist mehrdeutig.');
+    if(hasEthereumConflict(position.id)||currentSession?.issues.some(issue=>/reorg|conflict|tip-changed|unfinalized/.test(issue)))issues.push('Widersprüchliche Ethereum-Historie. Erneuter Abruf erforderlich.');
+   }
   }
   // Documentary links must not attach foreign or unresolved account/asset evidence.
   const referenceEligible=position&&currentSession&&issues.length===0;
@@ -135,7 +179,7 @@ export function previewLedgerLive(model,document,assignments={}){
    }
    referenceCache.set(position.id,references);
   }
-  mapped.set(scope.id,{position,session:currentSession,referenceEligible,issues,proof});
+  mapped.set(scope.id,{position,session:currentSession,ethereum,referenceEligible,issues,proof});
  }
  const groups=new Map(),keyOf=row=>JSON.stringify([row.scopeId,row.txid?.toLowerCase()]);
  for(const row of document.operations){
@@ -145,9 +189,17 @@ export function previewLedgerLive(model,document,assignments={}){
   group.count++;
   kinds.set(row.type,kinds.has(row.type)?null:row);
  }
+ const claims=new Map(),ethereumReferences=new Map();
+ const claimKey=(row,ref)=>JSON.stringify([row.accountIdentity?.toLowerCase(),ref.txid,ref.kind,ref.index]);
+ for(const row of document.operations){
+  const ref=ethereumReference(row.txid);if(!ref)continue;
+  ethereumReferences.set(row,ref);
+  if(!['IN','OUT'].includes(row.type))continue;
+  const key=claimKey(row,ref);claims.set(key,(claims.get(key)||0)+1);
+ }
  const operations=document.operations.map(row=>{
   const map=mapped.get(row.scopeId);if(!map)throw Error('Ledger-Kontobezug fehlt.');
-  const position=map.position,key=transactionKey(row.txid,position?.wallet.chain);
+  const ref=ethereumReferences.get(row),position=map.position,key=transactionKey(map.ethereum?ref?.txid:row.txid,position?.wallet.chain);
   const references=map.referenceEligible?referenceCache.get(position.id)?.get(key)||[]:[];
   const {count,kinds}=groups.get(keyOf(row));
   let movement=null;
@@ -157,10 +209,13 @@ export function previewLedgerLive(model,document,assignments={}){
    const out=kinds.get('OUT');
    movement=bitcoinMovement(row,references,row.type==='FEES'&&out?bitcoinMovement(out,references):null);
   }
-  const overlap=bitcoinIncomingOverlap(row,map,references,movement,count);
+  const overlap=map.ethereum?ethereumOverlap(row,map,ref,references,ref?claims.get(claimKey(row,ref)):0):bitcoinIncomingOverlap(row,map,references,movement,count);
   const issues=[...row.issues,...map.issues];
-  if(position&&row.type==='IN'&&!overlap&&(references.length||issues.length))issues.push('Quellenkonflikt: Kein eindeutiger Abgleich von Wallet, Transaktionsausgang, Menge und Gebühr.');
-  const walletReferences=references.map(({id,type,status,quantityBaseUnits})=>({id,type,status,quantityBaseUnits}));
+  if(map.ethereum&&!overlap)issues.push(ref?'Quellenkonflikt: Kein eindeutiger Ethereum-Abgleich für diese Belegzeile.':
+   position.wallet.chain==='erc20'?'Ethereum-Überschneidung ungeklärt: Belegte Token-Referenz mit Contract und Log-Index fehlt.':
+   'Ethereum-Überschneidung ungeklärt: Belegter Trace-Locator fehlt.');
+  if(!map.ethereum&&position&&row.type==='IN'&&!overlap&&(references.length||issues.length))issues.push('Quellenkonflikt: Kein eindeutiger Abgleich von Wallet, Transaktionsausgang, Menge und Gebühr.');
+  const walletReferences=(map.ethereum?references.filter(e=>e.id===overlap?.eventId):references).map(({id,type,status,quantityBaseUnits})=>({id,type,status,quantityBaseUnits}));
   return {...row,positionId:position?.id||null,network:position?.wallet.chain||null,chainId:position?.wallet.chainId??null,
    issues,walletReferences,movement,overlap,
    purchaseEvidence:row.type==='IN'&&row.status==='Confirmed'?map.proof.get(key)||null:null};

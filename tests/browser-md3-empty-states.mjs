@@ -8,7 +8,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const browser=await engines[engine].launch({headless:true});
  try{
   const context=await browser.newContext({reducedMotion:'reduce',serviceWorkers:'block'});
-  const page=await context.newPage();
+  let page=await context.newPage();
   page.setDefaultTimeout(12000);
   const visible=selector=>page.locator(selector).waitFor({state:'visible'});
   const hidden=selector=>page.locator(selector).waitFor({state:'hidden'});
@@ -24,6 +24,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const gap=box.y-menu.y-menu.height;
    assert.ok(Math.abs(gap-16)<1,`${selector} at ${page.viewportSize().width}px: expected 16px below menu, got ${gap}px`);
    return [box.x,box.width];
+  };
+  const assertMobileContentWidth=async selector=>{
+   if(!await page.locator('#mobileNav').isVisible())return;
+   const box=await page.locator(selector).boundingBox();
+   const content=await page.locator('.page.active').boundingBox();
+   assert.deepEqual([box.x,box.width],[content.x,content.width],selector);
   };
   const chooser=async selector=>{
    const event=page.waitForEvent('filechooser');
@@ -176,6 +182,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await go('positions');
    await visible('#positionList .portfolio-start-card #addWizard.btn.primary');
    await hidden('#allocationPlan');
+   assert.equal(await page.locator('#allocationPlan').boundingBox(),null);
    assert.deepEqual(await assertMobileEntryCard('#positionList .portfolio-start-card'),entryBounds);
    assert.equal(await page.locator('#positionList .portfolio-start-card button').count(),1);
    assert.deepEqual(await page.locator('.position-start-pill button:visible').evaluateAll(nodes=>nodes.map(node=>node.id)),[]);
@@ -247,9 +254,21 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await visible('.booking-header-actions #openCSVImport');
   await hidden('#bookingStartTitle');
 
+  await page.close();
+  page=await context.newPage();
+  page.setDefaultTimeout(12000);
+  await page.goto(base);
+  await page.waitForFunction(()=>document.querySelector('#appStartup').hidden);
+  await go('positions');
+  await visible('#allocationPlan > summary');
+  await page.locator('#allocationPlan > summary').click();
+  await visible('#allocationPlan[open] #editAllocationPlan');
+
   for(const width of widths){
    await page.setViewportSize({width,height:900});
    await go('bookings');
+   await visible('#bookingList [data-booking-id]');
+   await assertMobileContentWidth('#bookingPanel');
    const month=page.locator('#summaryMonth');
    await month.selectOption({index:1});
    await page.locator('#bookingSearch').fill('Kein passender Beleg');
@@ -263,10 +282,17 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await visible('#bookingList [data-booking-id]');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
 
+   await go('history');
+   await visible('#historyOverview');
+   await assertMobileContentWidth('#historyOverview');
+   await go('positions');
+   await visible('#allocationPlan[open] #editAllocationPlan');
+   await assertMobileContentWidth('#positionOverview');
    await go('more');
    await assertMoreHeader(width,true);
    await go('dashboard');
    await assertQuickActions('+ Position');
+   await assertMobileContentWidth('#onboarding');
   }
   await page.getByRole('button',{name:'+ Position',exact:true}).click();
   await visible('#wizardDialog');
@@ -299,6 +325,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   }
   assert.equal(await installedPage.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');
   await installed.close();
-  console.log(engine+': MD3 empty states · 5 tabs × 5 widths · 16px entry cards · allocation plan hidden/open/hidden · filtered journal, first asset and booking, Drive route and file pickers PASS');
+  console.log(engine+': MD3 empty and filled states · 5 tabs × 5 widths · 16px empty entry cards · reopen · allocation plan hidden/open/hidden · filtered journal, first asset and booking, Drive route and file pickers PASS');
  }finally{await browser.close();}
 }

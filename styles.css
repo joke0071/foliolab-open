@@ -3790,11 +3790,11 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
   margin: 0;
 }
 
-/* The first card supplies no extra top margin in the portfolio entry views. */
-#dashboardPage #onboarding:has(#dashboardActionsIntro:not([hidden])),
-:is(#bookingList,#positionList)>.portfolio-start-card{margin-block-start:0}
-
+/* Use the content inset as the only gap above the mobile empty-state cards. */
 @media(max-width:720px){
+ #dashboardPage #onboarding:has(#dashboardActionsIntro:not([hidden])),
+ :is(#bookingList,#positionList)>.portfolio-start-card{margin-block-start:0}
+
  #mainContent:has(
   #dashboardPage.active #dashboardActionsIntro:not([hidden]),
   #historyPage.active #historyStartTitle,

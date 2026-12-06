@@ -29,3 +29,46 @@ export function benchmarkPortfolio({unvaluedFlow=false}={}){
  model.priceHistories.incoming=parseHistoricalPriceCSV('Date;Close\n'+boundary+';100\n'+end+';110',model.positions[1]);
  return model;
 }
+
+// Weekday exceptions transcribed from the Deutsche Börse calendars linked in
+// Karte 6 and their archive. Independent of the app's calendar and computus.
+const historicalClosures=new Set([
+ '2019-10-03','2019-12-24','2019-12-25','2019-12-26','2019-12-31',
+ '2020-01-01','2020-04-10','2020-04-13','2020-05-01','2020-06-01','2020-12-24','2020-12-25','2020-12-31',
+ '2021-01-01','2021-04-02','2021-04-05','2021-05-24','2021-12-24','2021-12-31',
+ '2022-04-15','2022-04-18','2022-12-26',
+ '2023-04-07','2023-04-10','2023-05-01','2023-12-25','2023-12-26',
+ '2024-01-01','2024-03-29','2024-04-01','2024-05-01','2024-12-24','2024-12-25','2024-12-26','2024-12-31',
+ '2025-01-01','2025-04-18','2025-04-21','2025-05-01'
+]);
+export const historicalBenchmark={
+ first:'2019-07-25',last:'2025-08-01',start:'2019-07-26',end:'2025-07-31',
+ lastBeforeGap:'2020-05-29',gap:'2020-06-02',
+ // One unit, no flows after opening. Portfolio indices are 100 × (260 / 200)
+ // and 100 × (220 / 200); reference indices are 100 × (128 / 100) and 105.
+ full:{portfolio:130,reference:128,spread:2},partial:{portfolio:110,reference:105,spread:5}
+};
+export function historicalBenchmarkFixture(){
+ const {first,last,start,end,lastBeforeGap,gap}=historicalBenchmark;
+ const dates=[];
+ for(let time=Date.parse(first);time<=Date.parse(last);time+=864e5){
+  const date=new Date(time),iso=date.toISOString().slice(0,10);
+  if(date.getUTCDay()>=1&&date.getUTCDay()<=5&&!historicalClosures.has(iso))dates.push(iso);
+ }
+ const header='Date;AdjustedTotalReturn;Name;Ticker;MIC;ISIN;Currency';
+ const rows=dates.map(date=>{
+  const total=date===first?80:date===last?180:date===end?128:date<lastBeforeGap?100:105;
+  return `${date};${total};Synthetic historical VWCE;VWCE;XETR;IE00BK5BQT80;EUR`;
+ });
+ const model=blankModel();
+ model.settings.autoRefresh=false;
+ model.providers.push(createProvider({id:'historical-broker',name:'Synthetic broker',type:'broker'}));
+ const position=createPosition({id:'historical-position',providerId:'historical-broker',name:'Synthetic position',
+  kind:'etf',symbol:'SYNTH',exchange:'Xetra',mic:'XETR',currency:'EUR',quantity:0,price:0},model);
+ model.positions.push(position);
+ executeTransaction(model,{type:'deliver_in',positionId:position.id,date:start,quantity:'1',
+  opening:{boundary:'start',marketValueEUR:'200',costBasisEUR:'180'}});
+ const prices=dates.filter(date=>date>=start&&date<=end).map(date=>`${date};${date===end?260:date<lastBeforeGap?200:220}`);
+ model.priceHistories[position.id]=parseHistoricalPriceCSV(['Date;Close',...prices].join('\n'),position);
+ return {model,dates,csv:[header,...rows].join('\n'),csvWithGap:[header,...rows.filter(row=>!row.startsWith(gap+';'))].join('\n')};
+}
