@@ -11,6 +11,7 @@ import {event,stream,NOW} from './wallet-history-fixtures.mjs';
 import {executeTransaction,replayJournalQuantities} from '../src/transactions.js';
 import {ledgerModel,ledgerEvidence} from './ledger-live-fixture.mjs';
 import {confirmUnifiedBitcoin,previewUnifiedBitcoin} from '../src/unified-bitcoin.js';
+import {runReplayStorage} from './browser-ap43-rd10-replay.mjs';
 import {runImportBatchUndo} from './browser-import-batch-undo.mjs';
 import {runLinkedRemoval} from './browser-linked-removal.mjs';
 import {stoppableOrigin} from './browser-local-offline.mjs';
@@ -1047,6 +1048,7 @@ async function run(name){
    await undoFromKeyboard(offline.undoButton,dependent);
    await origin.setOffline(false);
   }
+  if(['127.0.0.1','localhost'].includes(new URL(base).hostname))await runReplayStorage(browser,base);
   assert.deepEqual(jsErrors,[]);
   console.log(name+' Alltag · 320/390 CSS-px, Offline-Neustart, Fokus, Live-Regionen');
  }catch(error){
