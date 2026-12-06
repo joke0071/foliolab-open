@@ -41,6 +41,22 @@ const lotIn=depot('D-LOT-IN',`Erträgnisausschüttung ${isin}`,'2,375','8');
 const accrualLot={...depot('D-ACCRUAL',`Thesaurierung ${otherIsin}`,'-0,4','11'),3:otherIsin};
 const accrualTax=cash('C-ACCRUAL-TAX',`KESt ${otherIsin}`,'-0,625');
 
+export function rd6AccrualPairing(){
+ const movement=(ref,quantity)=>depot(ref,`Thesaurierung ${isin}`,quantity,'');
+ // Independently stipulated source-event pairs. They carry no historic lot or cost references.
+ const pairs=[
+  [movement('ACCRUAL-OUT-A','-1,25'),movement('ACCRUAL-IN-A','1,25')],
+  [movement('ACCRUAL-OUT-B','-1,25'),movement('ACCRUAL-IN-B','1,25')],
+ ];
+ const [[outA,inA],[outB,inB]]=pairs;
+ const exported=[outA,outB,inB],tax=[cash('C-PAIRING-TAX',`KESt ${isin}`,'-0,5')];
+ return {
+  csv:files(exported,tax),
+  confirmedProjection:files([...exported,inA],tax),
+  pairReferences:pairs.map(pair=>pair.map(row=>row[8])),
+ };
+}
+
 export const rd6Cases={
  pair:files([execution],[settlement]),
  funding:files([execution],[settlement,funding()]),

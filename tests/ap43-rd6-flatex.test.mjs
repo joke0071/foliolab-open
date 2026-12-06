@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {units} from '../src/decimal.js';
 import {previewFlatexJournalImport,usesFlatexJournalImport} from '../src/flatex-journal-import.js';
 import {inspectFlatexFundingGroups} from '../src/flatex-net-settlement.js';
 import {inspectNativeFlatexOrderLinks} from '../src/flatex-settlements.js';
 import {backup,safeImport} from '../src/model.js';
 import {draftSharedImportIdentity,planBookingFileSelection} from '../src/shared-import.js';
-import {ledgerQuantityAudit,replayJournalQuantities} from '../src/transactions.js';
-import {isin,order,otherIsin,otherOrder,rd6Baseline,rd6Cases,rd6Documents,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
+import {executeTransaction,ledgerQuantityAudit,replayJournalQuantities} from '../src/transactions.js';
+import {isin,order,otherIsin,otherOrder,rd6AccrualPairing,rd6Baseline,rd6Cases,rd6Documents,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
 
 const files=name=>rd6Documents(rd6Cases[name]);
 const documents=name=>files(name).map(file=>{
@@ -199,6 +200,56 @@ test('a standalone tax debit has a cash posting and cannot reconcile an unrelate
  assert.notEqual(execution.order.isin,accrual.values.isin);
  assert.deepEqual(execution.order,settlement.order);
  assert.deepEqual(inspectFlatexFundingGroups(docs).pairs.map(p=>p.orderReference),[order]);
+});
+
+test('confirmed accrual pairs close the quantity check while historic lots and separate tax retain their own evidence',()=>{
+ const model=rd6Baseline();
+ executeTransaction(model,{type:'buy',date:'2001-02-04',positionId:security(model).id,
+  quantity:'1.25',unitPrice:'12',cashPositionId:cashPosition(model).id});
+ const before=structuredClone(model);
+ const assetLots=portfolio=>replayJournalQuantities(portfolio,{includeCosts:true}).costs.get(security(model).id).lots;
+ assert.deepEqual(assetLots(model).map(lot=>[lot.date,lot.quantityExact,lot.costBasisExact]),[
+  ['2001-02-02','1.25','10'],['2001-02-04','1.25','15'],
+ ]);
+ const {csv,confirmedProjection,pairReferences}=rd6AccrualPairing();
+ const incomplete=rd6Documents(csv),complete=rd6Documents(confirmedProjection);
+ const depotRows=inputs=>inputs[0].document.rows;
+ const quantityChange=rows=>rows.reduce((sum,row)=>sum+units(row.numbers.nominal),0n);
+ assert.equal(quantityChange(depotRows(incomplete)),units('-1.25'));
+ const held=planBookingFileSelection(model,incomplete,{});
+ assert.equal(held.draft,model);
+ assert.equal(held.count,0);
+ assert.deepEqual(held.reports.map(report=>report.blocked),[rd6HoldReasons.unpairedAccrualTax]);
+
+ const rows=depotRows(complete);
+ assert.equal(quantityChange(rows),0n);
+ const byReference=new Map(rows.map(row=>[row.values.transactionReference,row]));
+ assert.deepEqual(pairReferences.flat().sort(),[...byReference.keys()].sort());
+ for(const pair of pairReferences){
+  const movements=pair.map(reference=>byReference.get(reference));
+  assert.deepEqual(movements.map(row=>[row.kind,row.order,row.numbers.nominal,row.numbers.rate]),[
+   ['accumulation',null,'-1.25',null],['accumulation',null,'1.25',null],
+  ]);
+ }
+ // The complete projection exercises the current CSV planner. The source pairs are not a product input.
+ const plan=planBookingFileSelection(model,complete,{});
+ assert.equal(plan.count,1);
+ assert.equal(plan.evidenceUpdates,0);
+ assert.deepEqual(plan.findings.map(finding=>finding.reason),['Stückneutrale Depotumbuchung.']);
+ const restored=safeImport(JSON.parse(backup(plan.draft,{includeHistory:true})));
+ for(const draft of [plan.draft,restored]){
+  assert.deepEqual([security(draft).quantityExact,security(draft).costBasisExact],['2.5','25']);
+  assert.deepEqual(assetLots(draft),assetLots(model));
+  assert.equal(cashPosition(draft).quantityExact,'74.5');
+  const bookings=added(model,draft);
+  assert.deepEqual(bookings.map(booking=>[booking.type,booking.importSource.externalId]),[['tax','C-PAIRING-TAX']]);
+  assert.deepEqual(legs(draft,bookings[0]),[['cash','-0.5','-0.5'],['tax',null,'0.5']]);
+ }
+ const reimport=planBookingFileSelection(restored,complete,{});
+ assert.equal(reimport.draft,restored);
+ assert.equal(reimport.count,0);
+ assert.equal(reimport.reports[0].duplicates,1);
+ assert.deepEqual(model,before);
 });
 
 test('the legacy single-order reconciliation assumes a fee and zero tax from an unexplained difference',()=>{
