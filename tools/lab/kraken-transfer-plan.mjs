@@ -2,7 +2,7 @@
 import {exact,units} from '../../src/decimal.js';
 import {importWasDeleted,krakenAssetCode,sourceDigest} from '../../src/import-identity.js';
 import {krakenReferenceOrder} from '../../src/kraken-import.js';
-import {prepareKrakenSourcePlan} from '../../src/kraken-source-plan.js';
+import {KRAKEN_LEDGER_CONFLICT,prepareKrakenSourcePlan} from '../../src/kraken-source-plan.js';
 import {KRAKEN_SOURCE} from '../../src/kraken-withdrawal-evidence.js';
 import {evidenceTimestamp,nextJournalSequence,replayJournalQuantities} from '../../src/transactions.js';
 import {assetKey} from '../../src/assets.js';
@@ -14,6 +14,7 @@ const scope=({asset,wallet,subclass})=>JSON.stringify([asset,wallet,subclass]);
 const observedTime=row=>row.issues.some(issue=>issue.startsWith('Zeitpunkt'))?null:row.values.time;
 const iso=time=>time.replace(' ','T')+'.000Z';
 const validBoundary=time=>typeof time==='string'&&/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(time)&&evidenceTimestamp(iso(time))===iso(time);
+const nativeTime=time=>new Date(time).toISOString().slice(0,19).replace('T',' ');
 const quantity=position=>units(position.quantityExact??position.quantity);
 const isCredit=row=>row.exclusion==='fee-credit';
 const isAllocation=row=>row.values.type==='earn'&&subtypes.has(row.values.subtype);
@@ -66,7 +67,7 @@ function classify({id,members}){
  return pairs?{...result,pairs,reason:null}:{...result,reason:'unproved-pair'};
 }
 
-function bindingsAtBoundary(model,bindings,after){
+function bindingsAtBoundary(model,bindings,after,startUTC){
  const positions=new Map(model.positions.map(position=>[position.id,position]));
  const openings=new Map(model.openingPositions.map(opening=>[opening.positionId,opening]));
  const accounts=new Map(model.accounts.map(account=>[account.id,account]));
@@ -81,12 +82,17 @@ function bindingsAtBoundary(model,bindings,after){
   const aligned=position&&account?.providerId===position.providerId&&!position.wallet?.enabled&&!position.representedByPositionId&&position.managementSource!=='wallet'&&
    (cash?position.kind==='cash'&&position.currency===binding.asset&&account.currency===binding.asset:
     position.kind==='crypto'&&position.currency==='EUR'&&position.symbol===krakenAssetCode(binding.asset));
+  const openingAt=evidenceTimestamp(binding.openingAt);
+  const datedOpening=opening?.asOf&&(binding.openingAt===undefined?opening.asOf<after.slice(0,10):
+   openingAt&&binding.openingAt.slice(0,10)===opening.asOf&&openingAt<=(startUTC??iso(after)));
   let reason='unproved-start';
-  if(aligned&&opening?.asOf&&opening.asOf<after.slice(0,10)&&typeof binding.startExact==='string'&&
+  if(aligned&&datedOpening&&typeof binding.startExact==='string'&&
    binding.startExact===exact(units(binding.startExact))&&units(binding.startExact)>=0n&&quantity(position)===units(binding.startExact)){
    const day=after.slice(0,10),atEnd=after.endsWith('23:59:59');
+   const openingDay=openingAt?.slice(0,10)??opening.asOf;
    const history=model.journalEntries.filter(entry=>entry.postings.some(post=>post.positionId===position.id));
-   const crossed=history.some(entry=>!entry.date||entry.date<opening.asOf||entry.date>day||
+   const crossed=history.some(entry=>!entry.date||entry.date<openingDay||entry.date>day||
+    openingAt&&entry.date===openingDay&&(!entry.sourceTime||entry.sourceTime<openingAt)||
     entry.date===day&&(entry.sourceTime?entry.sourceTime>iso(after):!atEnd)||
     entry.postings.some(post=>post.positionId===position.id&&post.uncovered));
    const times=history.filter(entry=>entry.sourceTime).sort((a,b)=>a.date.localeCompare(b.date)||a.sequence-b.sequence);
@@ -188,11 +194,11 @@ function applyGroup(draft,cashBalances,item,bound){
  return {next,cash,transfers};
 }
 
-function project(items,model,after,through,bindings){
+function project(items,model,after,through,bindings,startUTC){
  if(!validBoundary(after)||!validBoundary(through)||after>=through)
   throw Error('Ein gültiges UTC-Fenster nach dem belegten Stichtag ist erforderlich.');
  if(!replayJournalQuantities(model,{includeCosts:true}).ok)throw Error('Anfangsjournal und Bestände widersprechen sich.');
- const bound=bindingsAtBoundary(model,bindings,after);
+ const bound=bindingsAtBoundary(model,bindings,after,startUTC);
  const keys=new Set([...bound.keys(),...items.flatMap(item=>item.rows.map(row=>scope(row.values)))]);
  const knownScopes=[...keys].map(key=>({key,parts:JSON.parse(key)}));
  const covered=journalConflict(model),blocked=new Map(),receipts=new Map(),transfers=[],causes=new Map();
@@ -294,11 +300,27 @@ function project(items,model,after,through,bindings){
 }
 
 /** Retains source facts in memory. The CLI redacts details unless requested locally. */
-export function planKrakenTransferLab(inputs,{model=null,after,through,bindings=[]}={}){
+export function planKrakenTransferLab(inputs,{model=null,start,after,through,bindings=[]}={}){
+ const startUTC=start===undefined?null:evidenceTimestamp(start);
+ if(start!==undefined&&(!startUTC||!startUTC.endsWith('.000Z')||after!==undefined))
+  throw Error('Start als eigener Stichtag mit Zeitzone und ganzen Sekunden angeben.');
+ const cutoff=startUTC?nativeTime(Date.parse(startUTC)-1000):after;
+ if(cutoff!==undefined&&!validBoundary(cutoff))throw Error('Ungültiger UTC-Stichtag.');
  const source=prepareKrakenSourcePlan(inputs,{nativeAccounting:true});
- const items=source.sourceGroups.map(classify).sort((a,b)=>a.id.localeCompare(b.id));
+ const items=[];
+ for(const group of source.sourceGroups){
+  const members=cutoff===undefined?group.members:group.members.filter(row=>observedTime(row)===null||observedTime(row)>cutoff);
+  if(!members.length)continue;
+  const item=classify({...group,members});
+  if(members.length!==group.members.length){
+   item.reason='reference-crosses-start';
+   item.pairs=[];
+  }
+  items.push(item);
+ }
+ items.sort((a,b)=>a.id.localeCompare(b.id));
  const {receipts,streams,transfers,blockingStreams,dependentGroups,startEvidence,primaryCauses}=model?
-  project(items,model,after,through,bindings):
+  project(items,model,cutoff,through,bindings,startUTC):
   {receipts:new Map(),streams:[],transfers:[],blockingStreams:[],dependentGroups:[],startEvidence:[],primaryCauses:[]};
  const groups=items.map(item=>{
   const sourceStatus=item.reason?item.reason==='credit-only'?'documented':'held':'source-proved';
@@ -313,7 +335,9 @@ export function planKrakenTransferLab(inputs,{model=null,after,through,bindings=
     beforeExact:row.beforeExact,balanceExact:row.balanceExact,feeExact:row.feeExact,deltaExact:row.deltaExact})),
   };
  });
+ const members=items.flatMap(item=>item.members);
+ const conflicts=new Set(members.filter(row=>row.issues.includes(KRAKEN_LEDGER_CONFLICT)).map(row=>row.identity));
  return {mode:model?'replay':'source',groups,streams,transfers,blockingStreams,primaryCauses,startEvidence,dependentGroups,
-  purchases:0,externalCashFlowExact:'0',
-  sourceRows:source.ledgerRecords.length,conflictingIdentities:source.conflicts};
+  startUTC,purchases:0,externalCashFlowExact:'0',
+  sourceRows:members.reduce((sum,row)=>sum+row.occurrences.length,0),conflictingIdentities:conflicts.size};
 }

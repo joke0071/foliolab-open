@@ -271,6 +271,38 @@ test('a trade predecessor with a declared native fee reports its scope and an in
  assert.deepEqual(report.transfers.map(transfer=>transfer.reference),['SYN-OTHER']);
 });
 
+test('Vienna year boundary includes its UTC second, excludes old rows and requires a separately dated opening',()=>{
+ const start='2021-01-01T00:00:00+01:00',through='2021-01-02 23:59:59';
+ const original=baseline([...scopes('BTC'),...scopes('ETH')]);
+ for(const opening of original.model.openingPositions)opening.asOf='2021-01-01';
+ const bindings=original.bindings.map(binding=>({...binding,openingAt:start}));
+ const old=pair('SYN-OLD','BTC','2','3','2',{at:'2020-12-31 22:59:59'});
+ const boundary=pair('SYN-START','BTC','2','3','2',{at:'2020-12-31 23:00:00'});
+ const straddling=pair('SYN-STRADDLE','ETH','1','4','1',{at:'2020-12-31 23:00:00'});
+ straddling[0].time=old[0].time;
+ const input=krakenCSV([...old,...boundary,...straddling]);
+ const source=planKrakenTransferLab([input],{start});
+ assert.equal(source.startUTC,'2020-12-31T23:00:00.000Z');
+ assert.equal(source.sourceRows,3);
+ assert.deepEqual(statuses(source),{
+  'SYN-START':['source-proved',null],'SYN-STRADDLE':['held','reference-crosses-start'],
+ });
+ const options={model:original.model,bindings,start,through};
+ const before=JSON.stringify(options.model);
+ const report=planKrakenTransferLab([input],options);
+ assert.deepEqual(report.transfers.map(t=>t.reference),['SYN-START']);
+ assert.deepEqual(quantities(report),{'BTC-spot':'3','BTC-earn':'2','ETH-spot':'5','ETH-earn':'0'});
+ assert.equal(report.streams.find(s=>s.positionId==='BTC-earn').fifo.costBasisExact,null);
+ assert.equal(report.purchases,0);
+ assert.equal(report.externalCashFlowExact,'0');
+ assert.equal(JSON.stringify(options.model),before);
+ delete bindings[0].openingAt;
+ const missing=planKrakenTransferLab([input],options);
+ assert.equal(statuses(missing)['SYN-START'][1],'unproved-start');
+ assert.deepEqual(missing.transfers,[]);
+ assert.throws(()=>planKrakenTransferLab([input],{start:'2021-01-01T00:00:00'}),/Zeitzone/);
+});
+
 test('local CLI defaults to counts, leaves inputs byte-identical, and emits detailed source evidence only on request',()=>{
  const dir=mkdtempSync(join(tmpdir(),'kraken-lab-test-'));
  try{
@@ -285,6 +317,7 @@ test('local CLI defaults to counts, leaves inputs byte-identical, and emits deta
   assert.equal(JSON.parse(brief.stdout).sourcePairs,1);
   assert.equal(JSON.parse(brief.stdout).projectedTransfers,0);
   assert.equal(JSON.parse(detail.stdout).groups[0].reference,'SYN-PRIVATE-SENTINEL');
+  assert.equal(JSON.parse(run('--start','2021-01-01T00:00:00+01:00').stdout).sourceRows,0);
   const {model,bindings}=baseline(scopes('BTC'));
   const portfolio=join(dir,'baseline.json'),manifest=join(dir,'window.json');
   const portfolioText=backup(model,{includeHistory:true}),manifestText=JSON.stringify({...window,bindings});

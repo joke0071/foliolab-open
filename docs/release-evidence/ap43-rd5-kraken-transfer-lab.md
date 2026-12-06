@@ -24,13 +24,15 @@ Interne `FEE`-Credits ohne eigene Gebührenlast sind als Quellenmitglieder sicht
 Die CLI liest lokale Dateien und gibt JSON auf der Standardausgabe aus. Standardmäßig erscheinen nur Zähler und Ursachencodes. Mit `--details` bleiben auch die Quellenmitglieder mit Referenz und Zeilenvorkommen nachvollziehbar. Die Detailausgabe kann private Daten enthalten und gehört in die lokale Arbeitsumgebung des Validators. Eingabedateien und Portfolio bleiben schreibgeschützt.
 
 ```sh
-node tools/lab/kraken-transfer-audit.mjs /lokal/kraken-ledger.csv
-node tools/lab/kraken-transfer-audit.mjs --details \
+node tools/lab/kraken-transfer-audit.mjs --start '2021-01-01T00:00:00+01:00' /lokal/kraken-ledger.csv
+node tools/lab/kraken-transfer-audit.mjs --start '2021-01-01T00:00:00+01:00' --details \
   --portfolio /lokal/belegter-foliolab-stand.json --window /lokal/prueffenster.json \
   /lokal/kraken-ledger.csv
 ```
 
-Das optionale Fenster benennt den Start `after` exklusiv und das Ende `through` inklusiv in nativer UTC-Notation. `bindings` enthält pro Quellenbereich die exakten Ledger-Felder `asset`, `wallet` und `subclass`, die `positionId` des belegten FolioLab-Stands und den unabhängig bestätigten `startExact` als Dezimalstring. Das Backup benötigt datierte Eröffnungen vor dem Starttag und eine zur Grenze abgeschlossene eigene Vorgeschichte. Ein undatierter Ereignistag reicht an einem untertägigen Schnitt nicht aus. Eine vollständige Ledger-Auswahl schützt den Abgleich vor ausgelassenen Vorgängern. Spätere Salden allein begründen keinen neuen Schnitt.
+Der eingeschlossene Stichtag `start` in CLI oder Fenstermanifest enthält eine explizite Zeitzone. Für den Krypto-Start am 1. Januar 2021 um 00:00 Uhr in `Europe/Vienna` ist die erste eingeschlossene Kraken-Sekunde `2020-12-31 23:00:00` UTC. Ältere Zeilen zählen weder zu Buchungsvorschlägen noch zu offenen Restfällen. Eine offene Referenz mit einem aktuellen Bein über der Grenze bleibt ein aktueller Grenzfall. Das Krypto-Fenster gilt auch für die zugehörigen Fiat-Startbestände. Der allgemeine Flatex-Import hat einen eigenen Vertrag.
+
+Das Fenstermanifest benennt `through` inklusiv in nativer UTC-Notation. Für bestehende Labortests lässt sich alternativ ein exklusiver UTC-Start `after` angeben. `bindings` enthält pro Quellenbereich die exakten Ledger-Felder `asset`, `wallet` und `subclass`, die `positionId` des belegten FolioLab-Stands und den unabhängig bestätigten `startExact` als Dezimalstring. Für eine Eröffnung am Starttag kann der Validator ihren separat belegten Zeitpunkt als `openingAt` mit Zeitzone angeben. Das Backup benötigt eine datierte Eröffnung und zur Grenze abgeschlossene eigene Vorgeschichte. Ein undatierter Ereignistag reicht an einem untertägigen Schnitt nicht aus. Ein fehlender oder widersprüchlicher Start bleibt offen. Restmenge und bekannte oder unbekannte Basis bleiben getrennt. Spätere Salden allein begründen keinen neuen Schnitt.
 
 Den Detailbericht lokal je echter Referenz, Ledger-ID und Quellenbereich gegen den unabhängig aus Originalen berechneten Sollsatz vergleichen. Je Bein gilt `Vorbestand + signierter Betrag − Gebühr = Folgesaldo`. Dabei native Menge, FIFO-Einstand und Bewertung getrennt vergleichen. Der Quellencheck kann vollständige Gruppen aus dem Originalexport ausweisen, auch wenn der Replay für die betreffenden Streams keine belegte Vorgeschichte hat. Die Zahl strukturell vollständiger Gruppen oder ihrer Folgebefunde ist keine Zusage zusätzlicher Journalbuchungen.
 
@@ -42,4 +44,4 @@ npm test
 npm run check
 ```
 
-Die Tests verwenden die vorhandene UH05-Oracle und künstliche Gegenproben. Sie prüfen Mehrfachbeine, beide Richtungen, identische Zeiten mit eindeutigem oder mehrdeutigem Pfad, fehlendes Gegenbein, wiederholte und widersprüchliche Ledger-IDs, den ersten offenen Vorgänger, später lokal passende Salden, unabhängige Bereiche, Fiat in Stückwährung und einen FIFO-Teiltransfer mit exaktem Rest. Die CLI-Tests vergleichen die Eingaben vor und nach dem Lauf bytegenau. [Laborproben](../../tests/ap43-rd5-kraken-transfer-lab.test.mjs)
+Die Tests verwenden die vorhandene UH05-Oracle und künstliche Gegenproben. Sie prüfen Mehrfachbeine, beide Richtungen, identische Zeiten mit eindeutigem oder mehrdeutigem Pfad, fehlendes Gegenbein, wiederholte und widersprüchliche Ledger-IDs, den ersten offenen Vorgänger, später lokal passende Salden, unabhängige Bereiche, Fiat in Stückwährung und einen FIFO-Teiltransfer mit exaktem Rest. Die Stichtagsprobe verwendet Zeilen auf beiden Seiten des Jahreswechsels und eine Eröffnung ohne bekannte Basis. Die CLI-Tests vergleichen die Eingaben vor und nach dem Lauf bytegenau. [Laborproben](../../tests/ap43-rd5-kraken-transfer-lab.test.mjs)
