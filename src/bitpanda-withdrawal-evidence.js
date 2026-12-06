@@ -6,6 +6,36 @@ export const BITPANDA_SOURCE='bitpanda-uh03-v1';
 export const bitpandaWithdrawalId=group=>'uh03bp:'+group+':undo';
 export const bitpandaWithdrawalDigest=value=>sourceDigest(JSON.stringify(value));
 export const hasBitpandaWithdrawals=model=>(model?.journalEntries||[]).some(j=>j.bitpandaWithdrawal||j.type==='bitpanda-undo'||j.id?.startsWith('uh03bp:')&&j.id.endsWith(':undo'));
+
+// Both unchanged quantity legs are required to recognize a cashless exchange.
+export function bitpandaSwapLegIds(bookings,journals){
+ const groups=new Map(),matched=new Set();
+ for(const booking of bookings){
+  const origin=booking.importSource;
+  if(origin?.sourceId!==BITPANDA_SOURCE||!['deliver_out','deliver_in'].includes(booking.type))continue;
+  const entry=journals.get(booking.journalEntryId);
+  if(entry?.source!==BITPANDA_SOURCE||entry.type!==booking.type||entry.importTransfer||entry.transferGroupId||
+   entry.postings.length!==1||entry.postings[0].role!=='nonmonetary'||!sourceUnmodified({journalEntries:[entry]},booking))continue;
+  let payload;
+  try{payload=JSON.parse(origin.sourcePayload);}catch{continue;}
+  const members=payload?.swapMembers;
+  if(!Array.isArray(members)||members.length!==2||members.some(member=>!Array.isArray(member)||member.length!==2||
+   member.some(value=>typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value)))||members[0][0]===members[1][0]||
+   members[0][0]!==origin.fileId||payload.external!==false||payload.source!==bitpandaWithdrawalDigest(members))continue;
+  const group=groups.get(origin.fileId)??[];
+  group.push({booking,entry,source:payload.source});groups.set(origin.fileId,group);
+ }
+ for(const group of groups.values()){
+  if(group.length!==2)continue;
+  const [a,b]=group;
+  if(a.source===b.source&&a.entry.sourceTime&&a.entry.sourceTime===b.entry.sourceTime&&
+   a.booking.type!==b.booking.type&&a.booking.positionId!==b.booking.positionId){
+   matched.add(a.booking.id);matched.add(b.booking.id);
+  }
+ }
+ return matched;
+}
+
 export function validateBitpandaWithdrawals(model){
  for(const j of model.journalEntries||[]){
   if(!j.bitpandaWithdrawal&&j.type!=='bitpanda-undo'&&!(j.id?.startsWith('uh03bp:')&&j.id.endsWith(':undo')))continue;

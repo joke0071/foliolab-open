@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {replayJournalQuantities} from '../src/transactions.js';
+import {portfolioExternalFlows} from '../src/performance.js';
 import {bitpandaCSV} from './bitpanda-fixture.mjs';
 
 const movement=(id,day,type,side,asset,amount,fields={})=>({
@@ -74,4 +75,5 @@ export function assertClosing(model,{partial=false}={}){
   [['0.0625','ETH'],['0.125','SOL']]);
  assert.equal(model.bookings.find(b=>b.type==='reward'&&b.positionId===position('ETH','Spot').id).feeEUR,null);
  assert.deepEqual(model.externalCashFlows.map(flow=>flow.amountExactEUR),['250.625']);
+ assert.deepEqual(portfolioExternalFlows(model).map(flow=>flow.amountExactEUR),['250.625']);
 }

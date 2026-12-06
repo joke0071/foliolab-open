@@ -4,6 +4,7 @@ import {inspectCSVBytes} from '../src/csv-intake.js';
 import {backup,blankModel,safeImport} from '../src/model.js';
 import {planBookingFileSelection} from '../src/shared-import.js';
 import {prepareBitpandaSourcePlan} from '../src/bitpanda-import.js';
+import {portfolioExternalFlows} from '../src/performance.js';
 import {assertClosing,completeRows,credit,csv,independentReward,missingFee,partialRows,purchase,stake,swapIn,swapOut} from './ap43-rd4-fixture.mjs';
 
 const document=(rows,name='Q2 Labor.csv')=>inspectCSVBytes(new TextEncoder().encode(csv(rows)),{name});
@@ -97,4 +98,17 @@ test('Bitpanda does not append an earlier same-day trade behind booked source hi
  assert.deepEqual(result.draft.positions.map(p=>[p.symbol,p.quantityExact]).sort(),[
   ['DOT','0.187500000000000001'],['ETH','4'],['EUR','150'],
  ]);
+});
+
+test('Bitpanda requires unchanged paired swap evidence before excluding deliveries from external flows',()=>{
+ const {draft}=plan(blankModel(),[credit,purchase,swapOut,swapIn]);
+ const outgoing=draft.bookings.find(b=>b.type==='deliver_out');
+ const incoming=draft.bookings.find(b=>b.type==='deliver_in');
+ assert.deepEqual(portfolioExternalFlows(draft).map(f=>f.amountExactEUR),['250.625']);
+ const incomplete={...draft,bookings:draft.bookings.filter(b=>b.id!==incoming.id)};
+ assert.ok(portfolioExternalFlows(incomplete).some(f=>f.id===outgoing.id&&f.amountExactEUR===null));
+ const amended={...draft,bookings:draft.bookings.map(b=>b.id===incoming.id?{...b,quantityExact:'0.0625'}:b)};
+ assert.ok(portfolioExternalFlows(amended).some(f=>f.id===outgoing.id&&f.amountExactEUR===null));
+ const external=plan(blankModel(),[{...swapIn,'Transaction Type':'deposit'}]).draft;
+ assert.deepEqual(portfolioExternalFlows(external).map(f=>f.amountExactEUR),[null]);
 });
