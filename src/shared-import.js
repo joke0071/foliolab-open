@@ -880,7 +880,7 @@ function bitpandaReview(source,preview){
    const otherFee=isBitpandaAssetCode(feeAsset)&&row.numbers.Fee!==null&&units(row.numbers.Fee)>0n&&feeAsset!==row.asset;
    return [...directStreams(row),...(otherFee?streamsByAsset.get(feeAsset)??[]:[])];
   }));
-  if(group.code==='reward-destination-open')streams.add(bitpandaEarnStream(rows[0]));
+  if(['reward-destination-open','deposit-destination-open'].includes(group.code))streams.add(bitpandaEarnStream(rows[0]));
   // A proven fee-free credit does not consume the prior cash balance or lots.
   const creditOnly=legs.length===1&&rows[0].values['In/Out']==='incoming'&&
    rows[0].numbers.Fee==='0'&&(rows[0].numbers['Tax Fiat']==='0'||
@@ -1090,16 +1090,21 @@ function automaticPackage(model,kind,files,review){
    .map(row=>[row.id,'included']));
   const selectedGroups=review?.held.size?source.groups.filter(row=>![row.id,row.swapPartner].some(id=>
    review.held.has(JSON.stringify([BITPANDA_SOURCE,id])))).map(row=>row.id):null;
-  // A generic reward label cannot distinguish auto-restaked and freely
-  // available rewards once this same source product has separate custody.
-  const splitRewards=review?new Set(source.groups.filter(row=>{
-   if(row.kind!=='reward')return false;
-   const primary=assignedPosition(row.streamId);
-   return stakingStreams.has(row.streamId)||oldBindings.has(bitpandaEarnStream(row))||
-    primary&&model.positions.some(p=>p.providerId===providerId&&p.accountId!==primary.accountId&&
-     bitpandaPositionCompatible(p,row.asset,'crypto')&&assetKey(p)===assetKey(primary));
-  }).map(row=>row.streamId)):null;
-  const options={netConfirmed:true,nativeAccounting:true,feeModes,assignmentIssues,splitRewards};
+  // A source product may have both available and staked custody. A ticker,
+  // account selection for trades or earlier automated assignment cannot
+  // identify the destination of an individual receipt in that case.
+  const possibleCustodyAccounts=new Map();
+  for(const position of model.positions){
+   if(position.providerId!==providerId||position.kind!=='crypto')continue;
+   const accounts=possibleCustodyAccounts.get(position.symbol)??new Set();
+   accounts.add(position.accountId);
+   possibleCustodyAccounts.set(position.symbol,accounts);
+  }
+  const unresolvedCreditDestinations=new Set(source.groups.filter(row=>
+   row.values['Asset class']==='Cryptocurrency'&&row.values['In/Out']==='incoming'&&['deposit','reward'].includes(row.kind)&&
+   (stakingStreams.has(row.streamId)||oldBindings.has(bitpandaEarnStream(row))||possibleCustodyAccounts.get(row.asset)?.size>1)
+  ).map(row=>row.id));
+  const options={netConfirmed:true,nativeAccounting:true,feeModes,assignmentIssues,unresolvedCreditDestinations};
   let preview=previewBitpandaImport(base,inputs,assignments,{...options,selectedGroups});
   const {accepted,findings,operations}=review?bitpandaReview(source,preview):{findings:importGroupFindings(preview)};
   if(review&&accepted.length<(selectedGroups??source.groups).length){

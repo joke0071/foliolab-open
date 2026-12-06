@@ -4,10 +4,10 @@ import {inspectCSVBytes} from '../src/csv-intake.js';
 import {blankModel,safeImport,backup} from '../src/model.js';
 import {planBookingFileSelection} from '../src/shared-import.js';
 import {prepareBitpandaSourcePlan,previewBitpandaImport} from '../src/bitpanda-import.js';
-import {replayJournalQuantities} from '../src/transactions.js';
+import {executeTransaction,replayJournalQuantities} from '../src/transactions.js';
 import {credit,csv,stake,missingFee,swapIn,independentReward} from './ap43-rd4-fixture.mjs';
-import {badCrypto,bnbSale,bnbStake,cryptoCredit,exactReward,fiatPlaceholder,firstReward,lateBuy,laterFiat,
- manualEarn,manualPositions,nativeTransfer,oneBuy,unresolvedFiat} from './ap43-rd4-audit-fixture.mjs';
+import {badCrypto,bnbSale,bnbStake,cryptoCredit,custodyDeposit,earlyCash,exactReward,fiatPlaceholder,firstReward,lateBuy,laterFiat,
+ manualEarn,manualPositions,nativeTransfer,oneBuy,replayLateBuy,replayLateCash,replayLateSale,unresolvedFiat} from './ap43-rd4-audit-fixture.mjs';
 
 const inspect=rows=>inspectCSVBytes(new TextEncoder().encode(csv(rows)),{name:'Audit-Labor.csv'});
 const review=(model,rows,accounts={})=>planBookingFileSelection(model,[inspect(rows)],{accounts,transfers:{}});
@@ -180,4 +180,63 @@ test('Bitpanda distinguishes proven neutral movement and typed reconciliation li
   [{...bnbStake,Fee:'0.002','Fee asset':'BNB'},'fee-treatment-open'],
   [swapIn,'missing-swap-leg'],
  ])assert.equal(review(blankModel(),[row]).findings[0].code,code);
+});
+
+test('Bitpanda holds a crypto receipt with multiple plausible custody destinations',()=>{
+ const ambiguousReward={...custodyDeposit,'Transaction ID':'RD4-AUDIT-REWARD-WALLET','Transaction Type':'reward'};
+ const embedded=review(blankModel(),[credit,oneBuy,{...stake,'Amount Asset':'0.75'},custodyDeposit,ambiguousReward,independentReward]);
+ assert.equal(embedded.count,4);
+ assert.deepEqual(report(embedded).causes,{'deposit-destination-open':1,'reward-destination-open':1});
+ assert.deepEqual(embedded.draft.positions.filter(p=>p.symbol==='ETH').map(p=>p.quantityExact).sort(),['0.25','0.75']);
+ const saved=review(blankModel(),[credit,oneBuy,{...stake,'Amount Asset':'0.75'}]).draft;
+ const isolated=review(saved,[custodyDeposit]);
+ assert.equal(isolated.count,0);
+ assert.equal(isolated.findings[0].code,'deposit-destination-open');
+ assert.equal(isolated.draft,saved);
+ const receipt=review(blankModel(),[custodyDeposit]).draft;
+ const laterStake={...stake,'Amount Asset':'0.25',Timestamp:'2017-02-11T08:38:12Z'};
+ const reclassified=review(receipt,[laterStake]).draft;
+ assert.equal(reclassified.bookings.length,2);
+ const repeat=review(reclassified,[custodyDeposit]);
+ assert.equal(report(repeat).existing,0);
+ assert.equal(repeat.findings[0].code,'deposit-destination-open');
+ assert.equal(repeat.draft,reclassified);
+ const manual=manualEarn(),manualAuthority=keyFor([custodyDeposit])[0].streamId;
+ const assigned=review(manual,[custodyDeposit],{[manualAuthority]:'rd4-audit-spot'});
+ assert.equal(assigned.count,0);
+ assert.equal(assigned.findings[0].code,'deposit-destination-open');
+ assert.equal(assigned.draft,manual);
+});
+
+test('Bitpanda keeps late evidence open and records the chronological FIFO reference without retroactive writes',()=>{
+ const later=[replayLateCash,replayLateBuy,replayLateSale];
+ const before=review(blankModel(),later).draft;
+ const snapshot=JSON.stringify(before);
+ const incremental=review(before,[earlyCash,oneBuy,independentReward]);
+ assert.equal(incremental.count,1);
+ assert.deepEqual(report(incremental).causes,{'chronology-open':2});
+ assert.equal(incremental.findings.filter(f=>f.afterBlocked).length,1);
+ assert.deepEqual(incremental.draft.positions.filter(p=>p.symbol!=='DOT').map(p=>[p.symbol,p.quantityExact,p.costBasisExact]).sort(),
+  [['ETH','0.5','40'],['EUR','220.625',null]]);
+ assert.equal(JSON.stringify(before),snapshot);
+ const fullyOrdered=review(blankModel(),[...later,earlyCash,oneBuy]);
+ assert.equal(fullyOrdered.count,5);
+ const eth=fullyOrdered.draft.positions.find(p=>p.symbol==='ETH');
+ const fifo=replayJournalQuantities(fullyOrdered.draft,{includeCosts:true}).costs.get(eth.id);
+ assert.deepEqual(fifo.lots.map(l=>[l.date,l.quantityExact,l.costBasisExact]),
+  [['2017-02-03','0.5','50'],['2017-02-11','1','80']]);
+ assert.equal(fifo.realizedPnLExact,'0');
+ assert.equal(eth.costBasisExact,'130');
+ assert.equal(fullyOrdered.draft.positions.find(p=>p.symbol==='EUR').quantityExact,'220.625');
+ for(const stored of before.bookings){
+  const replayed=fullyOrdered.draft.bookings.find(b=>b.id===stored.id);
+  assert.equal(replayed.importSource.sourcePayload,stored.importSource.sourcePayload);
+ }
+ const manual=structuredClone(before),cash=manual.positions.find(p=>p.symbol==='EUR');
+ executeTransaction(manual,{type:'deposit',id:'rd4-audit-manual',positionId:cash.id,date:'2017-02-13',quantity:'51'});
+ const protectedBooking=manual.bookings.find(b=>b.id==='rd4-audit-manual');
+ const blocked=review(manual,[earlyCash]);
+ assert.equal(blocked.count,0);
+ assert.equal(blocked.draft,manual);
+ assert.deepEqual(blocked.draft.bookings.find(b=>b.id==='rd4-audit-manual'),protectedBooking);
 });

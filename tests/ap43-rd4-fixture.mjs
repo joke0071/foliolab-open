@@ -24,7 +24,7 @@ export const swapIn=movement('EXCHANGE','09','swap','incoming','BTC','0.03125');
 const unstake=movement('RETURN','11','transfer (unstake)','incoming','ETH','0.5',{Fee:'-',omitTax:true});
 export const independentReward=movement('INDEPENDENT','14','reward','incoming','DOT','0.187500000000000001',{omitTax:true});
 export const completeRows=[credit,purchase,stake,reward,sale,sameTimePurchase,swapOut,swapIn,unstake,independentReward];
-const feeOpening=movement('BEFORE-FEE','06','deposit','incoming','BNB','0.5');
+const feeOpening=movement('BEFORE-FEE','06','buy','outgoing','BNB','0.5',{'Amount Fiat':'5',Fiat:'EUR'});
 export const missingFee=movement('FEE','07','transfer (stake)','outgoing','BNB','0.25',{Fee:'0.125','Fee asset':'',omitTax:true});
 const feeFollowup=movement('AFTER-FEE','12','sell','incoming','BNB','0.125',{'Amount Fiat':'8',Fiat:'EUR'});
 export const unrelatedSwapLegs=[
@@ -45,7 +45,7 @@ export function assertClosing(model,{partial=false}={}){
  const {timeline,costs,ok}=replayJournalQuantities(model,{includeTimeline:true,includeCosts:true});
  assert.equal(ok,true);
  const label=p=>model.accounts.find(account=>account.id===p.accountId).name;
- const expected=partial?[...controls,['Spot','BNB','0.5']].sort():controls;
+ const expected=partial?[...controls.map(control=>control[1]==='EUR'?['Fiatkonto','EUR','145']:control),['Spot','BNB','0.5']].sort():controls;
  assert.deepEqual(model.positions.map(p=>[label(p),p.symbol,timeline.get(p.id).days.at(-1).quantityExact]).sort(),expected);
  assert.deepEqual(model.positions.map(p=>[label(p),p.symbol,p.quantityExact]).sort(),expected);
  const position=(symbol,account)=>model.positions.find(p=>p.symbol===symbol&&label(p)===account);
@@ -75,5 +75,5 @@ export function assertClosing(model,{partial=false}={}){
   [['0.0625','ETH'],['0.125','SOL']]);
  assert.equal(model.bookings.find(b=>b.type==='reward'&&b.date==='2017-02-05').feeEUR,null);
  assert.deepEqual(model.externalCashFlows.map(flow=>flow.amountExactEUR),['250.625']);
- assert.deepEqual(portfolioExternalFlows(model).map(flow=>flow.amountExactEUR),partial?[null,'250.625']:['250.625']);
+ assert.deepEqual(portfolioExternalFlows(model).map(flow=>flow.amountExactEUR),['250.625']);
 }

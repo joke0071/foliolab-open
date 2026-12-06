@@ -77,7 +77,7 @@ function bound(model,key,assignments,asset,kind,assignmentIssues){
  }
  return p;
 }
-function actionsFor(model,row,assignments,{netConfirmed,feeModes={},externalReferences=[],nativeAccounting=false,assignmentIssues,splitRewards}){
+function actionsFor(model,row,assignments,{netConfirmed,feeModes={},externalReferences=[],nativeAccounting=false,assignmentIssues,unresolvedCreditDestinations}){
  const v=row.values,n=row.numbers,kind=row.kind;
  if(row.conflict)fail('Dieselbe Bitpanda-ID enthält widersprüchliche Quellfelder.','source-conflict');
  if(row.unpairedSwap)fail('Bitpanda-Swap benötigt genau zwei passende Beine mit gemeinsamer Transaktions-ID.',row.unpairedSwap);
@@ -95,6 +95,10 @@ function actionsFor(model,row,assignments,{netConfirmed,feeModes={},externalRefe
  if(quantity===null||quantity<0n||quantity===0n&&!neutralStake)
   fail('Positive exakte Assetmenge erforderlich; keine Vorzeichenannahme.','source-field-invalid');
  const incoming=v['In/Out']==='incoming',fee=n.Fee===null?null:units(n.Fee),tax=n['Tax Fiat']===null?null:units(n['Tax Fiat']);
+ if(unresolvedCreditDestinations?.has(row.id)){
+  if(kind==='reward')fail('Reward-Ziel im getrennten Spot-/Earn-Bestand ist ohne Beleg offen.','reward-destination-open');
+  fail('Krypto-Zugang benötigt einen belegten Zielbereich unter den vorhandenen Wallets.','deposit-destination-open');
+ }
  if(fee!==null&&fee<0n||tax!==null&&tax<0n)fail('Negative Gebühren/Steuern zuerst klären.');
  if(tax!==null&&tax!==0n)fail('Ausgewiesene Steuer benötigt einen gesonderten belegten Nettobetragsabgleich.','tax-reconciliation-open');
  if(fee>0n&&v['Fee asset']!==row.asset&&!(tradeKind&&v['Fee asset']==='EUR'))
@@ -134,8 +138,6 @@ function actionsFor(model,row,assignments,{netConfirmed,feeModes={},externalRefe
   add(incoming?'deliver_in':'deliver_out',quantity,{notes:'Bitpanda-Swap · '+(incoming?'Zugang':'Abgang')+'. Bewertung offen.'});
  }else if(kind==='reward'){
   if(cash||!incoming)fail('Reward benötigt eine eingehende Kryptomenge.');
-  if(splitRewards?.has(row.streamId)&&!model.bookings.some(b=>b.importSource?.sourceId===BITPANDA_SOURCE&&b.importSource.fileId===row.id))
-   fail('Reward-Ziel im getrennten Spot-/Earn-Bestand ist ohne Beleg offen.','reward-destination-open');
   if(fee>0n&&v['Fee asset']!==v.Asset)fail('Rewardgebühr in anderem Asset gesondert abgleichen.');
   add('reward',quantity+(mode==='included'?(fee??0n):0n));
  }else if(['deposit','withdrawal'].includes(kind)){

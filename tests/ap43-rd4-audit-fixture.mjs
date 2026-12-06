@@ -18,6 +18,13 @@ export const unresolvedFiat={...credit,'Transaction ID':'RD4-AUDIT-NET-MISSING',
 export const laterFiat={...fiatPlaceholder,'Amount Fiat':'95'};
 export const cryptoCredit={...exactReward,'Transaction ID':'RD4-AUDIT-DEPOSIT','Transaction Type':'deposit','Tax Fiat':'0'};
 export const nativeTransfer={...cryptoCredit,'Transaction ID':'RD4-AUDIT-TRANSFER','Transaction Type':'transfer'};
+export const custodyDeposit={...cryptoCredit,'Transaction ID':'RD4-AUDIT-CUSTODY',Asset:'ETH','Product ID':'RD4-ETH',
+ Timestamp:'2017-02-10T08:38:12Z'};
+export const earlyCash={...credit,'Transaction ID':'RD4-AUDIT-EARLY-CASH','Amount Fiat':'100'};
+export const replayLateCash={...credit,'Transaction ID':'RD4-AUDIT-LATE-CASH',Timestamp:'2017-02-10T08:38:12Z'};
+export const replayLateBuy={...oneBuy,'Transaction ID':'RD4-AUDIT-LATE-BUY',Timestamp:'2017-02-11T08:38:12Z','Amount Fiat':'80'};
+export const replayLateSale={...oneBuy,'Transaction ID':'RD4-AUDIT-LATE-SELL',Timestamp:'2017-02-12T08:38:12Z',
+ 'Transaction Type':'sell','In/Out':'incoming','Amount Asset':'0.5','Amount Fiat':'50'};
 
 export function manualPositions(entries){
  const model=blankModel(),providerId='rd4-audit-provider';

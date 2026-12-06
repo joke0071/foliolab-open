@@ -20,7 +20,8 @@ import {bitpanda,csvFile,depot,ethIn,flatexCash,kraken,ledger,reward,six} from '
 import {complete,conflictingLegacy,fee,funding,rd2CSV,transfer} from './ap43-rd2-fixture.mjs';
 import {ambiguousComponents,inlineFeeComponent,linkedComponents,missingEvidence,missingThird,reverseSimultaneous,simultaneous} from './ap43-rd3-fixture.mjs';
 import {assertClosing,completeRows,csv as rd4CSV,partialRows,stake as rd4Stake,independentReward as rd4Reward} from './ap43-rd4-fixture.mjs';
-import {cryptoCredit,lateBuy,laterFiat,manualEarn,manualPositions,oneBuy,unresolvedFiat} from './ap43-rd4-audit-fixture.mjs';
+import {cryptoCredit,custodyDeposit,earlyCash,lateBuy,laterFiat,manualEarn,manualPositions,oneBuy,
+ replayLateBuy,replayLateCash,replayLateSale,unresolvedFiat} from './ap43-rd4-audit-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -546,6 +547,15 @@ async function run(name){
   assert.equal(booked.model.accounts.length,2);
   assert.deepEqual(booked.model.positions.map(p=>[p.id,p.quantityExact,p.costBasisExact]).sort(),
    [['earn','1.5','150'],['spot','0.75','75']]);
+  const incoming=csvFile('RD4-Audit-Zielwallet.csv',rd4CSV([custodyDeposit]));
+  for(const openFile of [f=>picker(f,true),f=>drop([f])]){
+   const disk=await readDisk(page);
+   await openFile(incoming);await preview();
+   assert.match(await page.locator('#csvReview').innerText(),/Krypto-Zugang benötigt einen belegten Zielbereich/);
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await readDisk(page),disk);
+  }
   await drop([movement]);await closed();
   await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
   assert.deepEqual(await read(),booked);
@@ -562,6 +572,16 @@ async function run(name){
   await save(labels.apply,true);
   assert.deepEqual((await read()).model.positions.map(p=>[p.id,p.quantityExact]).sort(),[['cash','50'],['spot','2']]);
   await undo(beforeOpening);
+  await reset();
+  await picker(csvFile('RD4-Audit-Spaeter.csv',rd4CSV([replayLateCash,replayLateBuy,replayLateSale])));await preview();
+  await save(labels.apply);
+  const disk=await readDisk(page),beforeRetroactive=await writes();
+  await drop([csvFile('RD4-Audit-Frueher.csv',rd4CSV([earlyCash,oneBuy]))]);await preview();
+  assert.match(await page.locator('#csvReviewStatus').innerText(),/0 neue Buchungen.*2 offen/);
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.keyboard.press('Escape');await closed();
+  assert.deepEqual(await readDisk(page),disk);
+  assert.deepEqual(await writes(),beforeRetroactive);
   await reset();
   console.log(name+' AP43.RD.4 Audit · getrennte Gutschrift, manuelles Earn und belegte Eröffnungsgrenze über Picker und Drop');
  };
