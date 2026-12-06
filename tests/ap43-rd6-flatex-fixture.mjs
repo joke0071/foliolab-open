@@ -1,0 +1,97 @@
+import {inspectCSVBytes} from '../src/csv-intake.js';
+import {blankModel} from '../src/model.js';
+import {planBookingFileSelection} from '../src/shared-import.js';
+import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
+
+// Invented Classic Depot12/Konto10 statements. No values are derived from private exports.
+export const isin='ZZ00RDTEST01';
+export const otherIsin='ZZ00RDTEST02';
+export const order='700000002';
+export const otherOrder='700000004';
+const buy=`ORDER Kauf ${isin} ${order}`;
+const previousBuy=`ORDER Kauf ${isin} 700000001`;
+const sell=`ORDER Verkauf ${isin} 700000003`;
+const depot=(ref,details,quantity,price,day='06.02.2001',valueDay='08.02.2001')=>({
+ 1:day,2:valueDay,3:isin,4:'Synthetischer RD.6 Testfonds',5:quantity,7:details,8:ref,9:price,12:'RD6-TEST-DEPOT',
+});
+const cash=(ref,details,amount,day='06.02.2001',valueDay='08.02.2001')=>({
+ 0:day,1:valueDay,4:details,5:ref,6:amount,9:'RD6-TEST-KONTO',
+});
+const files=(executions,movements)=>[['depot',executions],['account',movements]].map(([type,rows])=>({
+ name:type==='depot'?'RD6-Depot.csv':'RD6-Konto.csv',mimeType:'text/csv',buffer:Buffer.from(nativeFlatexCSV(type,rows)),
+}));
+export const rd6Documents=inputs=>inputs.map(({name,buffer})=>inspectCSVBytes(buffer,{name}));
+
+const prior=files([depot('D-PRIOR',previousBuy,'1,25','8','02.02.2001','03.02.2001')],[
+ cash('C-OPEN','Einzahlung Teststart','100','01.02.2001','01.02.2001'),
+ cash('C-PRIOR',previousBuy,'-10','02.02.2001','03.02.2001'),
+]);
+export const rd6Baseline=()=>planBookingFileSelection(blankModel(),rd6Documents(prior),{}).draft;
+
+const execution=depot('D-BUY',buy,'2,375','8');
+const settlement=cash('C-SETTLEMENT',buy,'-19');
+const funding=(security=isin,reference=order,amount='19')=>
+ cash('C-FUNDING',`Kauf ${security} ${reference}`,amount,'07.02.2001','08.02.2001');
+const fills=[depot('D-FILL-1',buy,'0,75','8'),depot('D-FILL-2',buy,'1,625','12')];
+const fillSettlement=cash('C-SETTLEMENT',buy,'-26,25');
+const reverseDepot=depot('D-CANCEL',`Storno ${buy}`,'-2,375','8','09.02.2001','10.02.2001');
+const reverseCash=cash('C-CANCEL',`Storno ${buy}`,'19','09.02.2001','10.02.2001');
+const lotOut=depot('D-LOT-OUT',`Erträgnisausschüttung ${isin}`,'-2,375','8');
+const lotIn=depot('D-LOT-IN',`Erträgnisausschüttung ${isin}`,'2,375','8');
+const accrualLot={...depot('D-ACCRUAL',`Thesaurierung ${otherIsin}`,'-0,4','11'),3:otherIsin};
+const accrualTax=cash('C-ACCRUAL-TAX',`KESt ${otherIsin}`,'-0,625');
+
+export function rd6AccrualPairing(){
+ const movement=(ref,quantity)=>depot(ref,`Thesaurierung ${isin}`,quantity,'');
+ // Independently stipulated source-event pairs. They carry no historic lot or cost references.
+ const pairs=[
+  [movement('ACCRUAL-OUT-A','-1,25'),movement('ACCRUAL-IN-A','1,25')],
+  [movement('ACCRUAL-OUT-B','-1,25'),movement('ACCRUAL-IN-B','1,25')],
+ ];
+ const [[outA,inA],[outB,inB]]=pairs;
+ const exported=[outA,outB,inB],tax=[cash('C-PAIRING-TAX',`KESt ${isin}`,'-0,5')];
+ return {
+  csv:files(exported,tax),
+  confirmedProjection:files([...exported,inA],tax),
+  pairReferences:pairs.map(pair=>pair.map(row=>row[8])),
+ };
+}
+
+export const rd6Cases={
+ pair:files([execution],[settlement]),
+ funding:files([execution],[settlement,funding()]),
+ lateFunding:files([execution],[settlement,{...funding(),0:'09.02.2001',1:'09.02.2001'}]),
+ explicitDeposit:files([execution],[settlement,cash('C-FUNDING','Einzahlung Test-Sparplan extern','19','07.02.2001','08.02.2001')]),
+ opaqueDifference:files([execution],[{...settlement,6:'-19,75'}]),
+ foreignOrder:files([execution],[settlement,funding(isin,otherOrder)]),
+ foreignIsin:files([execution],[settlement,funding(otherIsin,order)]),
+ fills:files(fills,[fillSettlement]),
+ fundedFills:files(fills,[fillSettlement,funding(isin,order,'26,25')]),
+ cancellation:files([execution,reverseDepot],[settlement,reverseCash]),
+ fundedCancellation:files([execution,reverseDepot],[settlement,funding(),reverseCash]),
+ taxLotHold:files([execution,lotOut,{...lotIn,1:'07.02.2001'}],[settlement]),
+ standaloneTax:files([execution],[settlement,accrualTax]),
+ unpairedAccrualTax:files([execution,accrualLot],[settlement,accrualTax]),
+ control:files([execution,lotOut,lotIn,depot('D-SELL',sell,'-1,5','12','12.02.2001','14.02.2001')],[
+  settlement,
+  cash('C-FEE','Depotgebühr Test','-0,37500001','08.02.2001','08.02.2001'),
+  cash('C-TAX','KESt Test','-0,125','08.02.2001','08.02.2001'),
+  cash('C-DISTRIBUTION',`Erträgnisausschüttung ${isin}`,'1,5','08.02.2001','08.02.2001'),
+  cash('C-IN','Überweisungseingang Test','5,25','09.02.2001','09.02.2001'),
+  cash('C-OUT','Überweisungsausgang Test','-3','10.02.2001','10.02.2001'),
+  cash('C-SELL',sell,'18','12.02.2001','14.02.2001'),
+ ]),
+};
+
+const wrongCashDirection='Flatex-Geldbetrag widerspricht der Order-Richtung.';
+export const rd6HoldReasons={
+ funding:wrongCashDirection,
+ lateFunding:wrongCashDirection,
+ foreignOrder:wrongCashDirection,
+ foreignIsin:wrongCashDirection,
+ fundedFills:wrongCashDirection,
+ cancellation:'Flatex-Quellereignis benötigt einen gesonderten Abgleich.',
+ fundedCancellation:wrongCashDirection,
+ taxLotHold:'Steuerliche Depotumbuchung ist ohne mengenneutralen Gegenbeleg offen.',
+ unpairedAccrualTax:'Steuerliche Depotumbuchung ist ohne mengenneutralen Gegenbeleg offen.',
+};

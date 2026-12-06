@@ -16,8 +16,10 @@ import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
 import {bitpanda,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
+import {rd6Baseline,rd6Cases,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
+const rd6Only=process.argv.includes('--ap43-rd6');
 const require=createRequire(import.meta.url);
 const engines={chromium,firefox,webkit};
 const backupPassword='Synthetisches P0-Backup-Passwort';
@@ -278,6 +280,36 @@ async function run(name){
  });
  try{
   await open(page);
+  await reset(rd6Baseline());
+  const beforeRD6=await read(), writesBeforeRD6=await writes();
+  assert.deepEqual(beforeRD6.model.positions.map(p=>p.quantityExact).sort(),['1.25','90']);
+  for(const [entry,select] of [['Picker',files=>picker(files,true)],['Drop',drop]]){
+   for(const [scenario,reason] of Object.entries({explicitDeposit:null,...rd6HoldReasons})){
+    await select(rd6Cases[scenario]);
+    await preview();
+    const summary=page.locator('#csvReviewStatus');
+    const apply=page.locator('#saveDialog');
+    if(reason){
+     await summary.filter({hasText:/0 neue Buchungen.*1 offen/}).waitFor();
+     await page.locator('#csvReview [data-import-case] > summary').getByText(reason,{exact:true}).waitFor();
+     assert.equal(await apply.isVisible(),false,entry+' '+scenario);
+     assert.equal(await apply.isDisabled(),true,entry+' '+scenario);
+    }else{
+     await summary.filter({hasText:/3 neue Buchungen.*0 offen/}).waitFor();
+     await apply.getByText(labels.apply,{exact:true}).waitFor();
+     assert.equal(await apply.isEnabled(),true,entry+' '+scenario);
+    }
+    assert.deepEqual(await read(),beforeRD6,entry+' '+scenario+' preview');
+    assert.deepEqual(await writes(),writesBeforeRD6);
+    await page.keyboard.press('Escape');
+    await closed();
+    assert.deepEqual(await read(),beforeRD6,entry+' '+scenario+' cancel');
+    assert.deepEqual(await writes(),writesBeforeRD6);
+   }
+  }
+  assert.deepEqual(jsErrors,[]);
+  console.log(name+' AP43.RD.6 · Classic-Picker und Drop, bestehender Rückhalt, Vorschau/Abbruch ohne Writes');
+  if(rd6Only)return;
   await reset();
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await open(page);
@@ -739,7 +771,7 @@ async function run(name){
 
 for(const engine of (process.env.P0_CSV_ENGINES||'chromium,firefox,webkit').split(',')){
  await run(engine);
- if(['127.0.0.1','localhost'].includes(new URL(base).hostname)){
+ if(!rd6Only&&['127.0.0.1','localhost'].includes(new URL(base).hostname)){
   await runImportBatchUndo(engine,base);
   await runLinkedRemoval(engine,base);
  }
