@@ -15,6 +15,17 @@ const isTrade=row=>['trade','spend','receive'].includes(row.values.type);
 const isFiat=({subclass,asset})=>subclass==='fiat'&&/^[A-Z]{3}$/.test(asset);
 const labels=group=>({id:group.id,reference:group.reference,time:group.time});
 
+function tradeFees(rows,credits){
+ const claims=rows.filter(row=>row.feeExact!=='0'&&row.values.feecurrency!==row.values.asset);
+ const usage=credits.filter(row=>units(row.deltaExact)<0n);
+ if(credits.some(row=>row.feeExact!=='0'&&(row.values.feecurrency!=='FEE'||amount(row)>0n))||
+  usage.length&&credits.length!==1)return null;
+ if(!claims.length)return usage.map(row=>({creditIdentity:row.identity,claimIdentity:null,creditQuantityExact:exact(-units(row.deltaExact))}));
+ if(claims.length!==1||claims[0].values.feecurrency!=='FEE'||usage.length!==1||
+  units(claims[0].feeExact)!==-units(usage[0].deltaExact))return null;
+ return [{creditIdentity:usage[0].identity,claimIdentity:claims[0].identity,creditQuantityExact:claims[0].feeExact}];
+}
+
 function classify(group){
  const members=group.members.map(member=>({...member,streamId:scope(member.values)}));
  const credits=members.filter(isCredit),rows=members.filter(member=>!isCredit(member));
@@ -22,17 +33,18 @@ function classify(group){
  if(members.some(row=>!row.identity||row.issues.includes(KRAKEN_LEDGER_CONFLICT)))
   return {...facts,sourceCause:'identity-unproved'};
  if(group.sourceReason==='reference-crosses-start'||!group.time)return {...facts,sourceCause:'reference-time-unproved'};
- if(members.some(row=>row.feeExact===null||row.feeExact!=='0'&&
-  (units(row.feeExact)<0n||row.values.feecurrency!==row.values.asset||isCredit(row))))
+ if(members.some(row=>row.feeExact===null||units(row.feeExact)<0n))
   return {...facts,sourceCause:'fee-unproved'};
  if(members.some(row=>row.issues.length))return {...facts,sourceCause:'source-fields-unproved'};
- if(!rows.length)return {...facts,class:'credit-observation'};
+ if(!rows.length)return {...facts,class:'credit-observation',
+  sourceCause:members.some(row=>row.feeExact!=='0')?'fee-unproved':null};
  if(group.sourceStatus==='source-proved')return {...facts,class:'spot-earn-principal'};
  if(rows.some(row=>row.values.type==='deposit')){
   const [row]=rows;
   if(rows.length!==1||credits.length||row.values.wallet!==spot||row.values.type!=='deposit'||row.values.subtype||
    !supported.has(row.values.subclass)||row.values.subclass==='fiat'&&!isFiat(row.values)||amount(row)<=0n||units(row.deltaExact)<=0n)
    return {...facts,class:'deposit-observation',sourceCause:'deposit-role-unproved'};
+  if(row.feeExact!=='0'&&row.values.feecurrency!==row.values.asset)return {...facts,class:'spot-credit',sourceCause:'fee-unproved'};
   return {...facts,class:'spot-credit'};
  }
  if(!rows.some(isTrade))return {...facts,sourceCause:'outside-predecessor-scope'};
@@ -42,7 +54,9 @@ function classify(group){
   out[0].values.type==='receive'||incoming[0].values.type==='spend'||
   rows.some(row=>amount(row)===0n&&(row.values.type!=='trade'||row.feeExact==='0')))
   return {...facts,class:'spot-trade',sourceCause:'trade-counterpart-unproved'};
- return {...facts,class:'spot-trade',projectionCause:'trade-outside-quantity-pass'};
+ const creditUsage=tradeFees(rows,credits);
+ if(!creditUsage)return {...facts,class:'spot-trade',sourceCause:'fee-unproved'};
+ return {...facts,class:'spot-trade',creditUsage,projectionCause:'trade-outside-quantity-pass'};
 }
 
 function independentStarts(openings,startUTC){
@@ -160,16 +174,18 @@ function backwardSpotCheck(checkpoint,groups,startUTC,endUTC){
   units(checkpoint.quantityExact)<0n)throw Error('Mengen-Kontrollpunkt benötigt einen datierten unabhängigen Spot-Bestand.');
  const facts={scope:JSON.parse(key),at,quantityExact:checkpoint.quantityExact,coverage:'quantity-only'};
  const byTime=new Map();
- for(const group of groups)for(const row of group.rows.filter(row=>row.streamId===key)){
-  const time=utc(row.values.time);
-  if(!time)return {...facts,status:'path-open'};
-  if(time>at)continue;
-  if(group.sourceCause||group.projectionCause)return {...facts,status:'path-open'};
-  if(units(row.beforeExact)<0n||units(row.balanceExact)<0n)return {...facts,status:'path-open'};
-  if(!byTime.has(time))byTime.set(time,[]);
-  byTime.get(time).push({...row,beforeExact:row.balanceExact,balanceExact:row.beforeExact});
+ for(const [time,bucket] of quantityTimeline(groups,new Map([[key,0n]]),startUTC,at)){
+  for(const [group,scopes] of bucket){
+   if(!scopes.has(key))continue;
+   if(group.sourceCause||group.projectionCause)return {...facts,status:'path-open'};
+   for(const row of group.rows.filter(row=>row.streamId===key&&utc(row.values.time)===time)){
+    if(units(row.beforeExact)<0n||units(row.balanceExact)<0n)return {...facts,status:'path-open'};
+    if(!byTime.has(time))byTime.set(time,[]);
+    byTime.get(time).push({...row,beforeExact:row.balanceExact,balanceExact:row.beforeExact});
+   }
+  }
  }
- if(!byTime.size)return {...facts,status:'path-open'};
+ if(!byTime.size)return {...facts,status:'snapshot-only'};
  let terminal=units(checkpoint.quantityExact);
  try{
   for(const [,rows] of [...byTime].sort(([a],[b])=>b.localeCompare(a))){
@@ -223,7 +239,8 @@ export function auditKrakenPredecessors(inputs,{start,through,openings=[],checkp
   members:group.members.map(member=>({...member,assignedRole:isCredit(member)?'fee-credit':
    group.class==='spot-credit'?'spot-credit-open-counterparty':
     member.deltaExact!==null&&amount(member)===0n&&member.feeExact!=='0'?'fee-debit':'principal'})),
-  sourceComplete:!group.sourceCause,sourceCause:group.sourceCause,creditCoverage:group.members.some(isCredit)?'observations-only':null,
+  sourceComplete:!group.sourceCause,sourceCause:group.sourceCause,
+  creditUsage:group.creditUsage??[],creditCoverage:group.members.some(isCredit)?'observations-only':null,
   ...(receipts.get(group)??{status:group.sourceCause?'held':'documented',reason:group.sourceCause}),
  })),
   quantityOrder,localLinks:localLinks(groups),

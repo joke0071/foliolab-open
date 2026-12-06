@@ -89,6 +89,40 @@ test('complete Spot trade semantics preserve a documentary FEE credit and a real
  assert.equal(group(take([inline,asset,internal],known),'SYN-TRADE').reason,'fee-unproved');
 });
 
+test('a native FEE claim requires one exact same-reference debit and stays documentary',()=>{
+ const trade={type:'trade',subtype:'tradespot'};
+ const debit=row('SYN-CREDIT-TRADE','EUR',{...trade,amount:'-9',balance:'1',fee:'0.03',feecurrency:'FEE'});
+ const incoming=row('SYN-CREDIT-TRADE','ETH',{...trade,amount:'1.5',balance:'1.5'});
+ const feeCredit=row('SYN-CREDIT-TRADE','FEE',{...trade,subclass:'internal',amount:'0',fee:'0.03',balance:'1.97'});
+ const known={openings:[opening('EUR','10'),opening('ETH','0')]};
+ const report=take([feeCredit,debit,incoming],known);
+ const facts=group(report,'SYN-CREDIT-TRADE');
+ const use=facts.members.find(row=>row.assignedRole==='fee-credit');
+ const charge=facts.members.find(row=>row.values.asset==='EUR');
+ assert.equal(facts.sourceComplete,true);
+ assert.equal(facts.reason,'trade-outside-quantity-pass');
+ assert.deepEqual(facts.creditUsage,[{creditIdentity:use.identity,claimIdentity:charge.identity,creditQuantityExact:'0.03'}]);
+ assert.deepEqual([charge.deltaExact,use.beforeExact,use.deltaExact,use.balanceExact],['-9','2','-0.03','1.97']);
+ assert.deepEqual(holdings(report),{'EUR spot / main':'10','ETH spot / main':'0'});
+ assert.equal(report.journalBookings,0);
+ assert.equal(report.basis,'unproven');
+ for(const [rows,reason] of [
+  [[debit,incoming],'fee-unproved'],
+  [[debit,incoming,feeCredit,{...feeCredit,txid:'SYN-COMPETING'}],'fee-unproved'],
+  [[debit,incoming,{...feeCredit,time:next}],'reference-time-unproved'],
+  [[{...debit,feecurrency:'USD'},incoming,feeCredit],'fee-unproved'],
+  [[debit,incoming,{...feeCredit,fee:'0.04'}],'fee-unproved'],
+ ]){
+  const bad=group(take(rows,known),'SYN-CREDIT-TRADE');
+  assert.equal(bad.sourceComplete,false);
+  assert.equal(bad.reason,reason);
+  assert.deepEqual(bad.creditUsage,[]);
+ }
+ const ownDebit=group(take([{...debit,fee:'0'},incoming,feeCredit],known),'SYN-CREDIT-TRADE');
+ assert.equal(ownDebit.sourceComplete,true);
+ assert.equal(ownDebit.creditUsage[0].claimIdentity,null);
+});
+
 test('multiple exact same-second paths stay open even though an unrelated credit has a proved start',()=>{
  const rows=[
   ...pair('SYN-A','BTC','1','4','1'),...pair('SYN-A-BACK','BTC','1','0','5',{from:earn}),
@@ -105,9 +139,10 @@ test('a later independent Spot control checks quantities backwards while Earn an
  const current=credit('SYN-CREDIT','BTC','1.25','3.24',{fee:'0.01'});
  const legs=pair('SYN-PAIR','BTC','0.5','2.74','0.5');
  const check={...pool('BTC'),at:'2021-01-02T12:00:00Z',quantityExact:'2.74'};
- const report=take([current,...legs],{checkpoints:[check,{...check,quantityExact:'2.75'}]});
+ const report=take([current,...legs],{checkpoints:[check,{...check,quantityExact:'2.75'},{...check,asset:'SOL'}]});
  assert.deepEqual(report.checks.map(c=>[c.status,c.coverage,c.impliedBeforeFirstExact]),[
   ['source-path-matches','quantity-only','2'],['path-open','quantity-only',undefined],
+  ['snapshot-only','quantity-only',undefined],
  ]);
  assert.deepEqual(report.positions,[]);
  assert.deepEqual(report.quantityOrder,[]);
