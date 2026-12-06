@@ -19,6 +19,7 @@ import {portfolioExternalFlows} from '../src/performance.js';
 import {bitpanda,csvFile,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
 import {complete,conflictingLegacy,fee,funding,rd2CSV,transfer} from './ap43-rd2-fixture.mjs';
 import {ambiguousComponents,inlineFeeComponent,linkedComponents,missingEvidence,missingThird,reverseSimultaneous,simultaneous} from './ap43-rd3-fixture.mjs';
+import {allocationRows,krakenDiagnosisFile,rewards} from './ap43-rd5-kraken-diagnosis-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -404,6 +405,43 @@ async function run(name){
   await reset();
   console.log(name+' AP43.RD.3 · Zeitgleiche Quellbereiche, transitive Beine, Drittgebühr und Wiederwahl über Picker und Drop');
  };
+ const verifyKrakenAllocationDiagnosis=async()=>{
+  const disk=await readDisk(page),beforeWrites=await writes();
+  for(const select of [files=>picker(files,true),drop]){
+   for(const complete of [true,false]){
+    const file=krakenDiagnosisFile({legs:complete?allocationRows:allocationRows.slice(0,-1),reverse:!complete});
+    await select([file]);await preview();
+    assert.match(await page.locator('#csvReviewStatus').innerText(),/6 neue Buchungen ·.*2 offen/);
+    const balances=page.locator('h4').filter({hasText:'Saldoänderungen je Konto'}).locator('xpath=following-sibling::*[1]');
+    assert.deepEqual((await balances.locator('span').allTextContents()).flatMap(text=>text.split(' · ')).sort(),
+     ['+0.02 BTC','+0.25 ETH','+0.495 SOL','+0.5 BTC','+3 ETH']);
+    await page.getByText('Kraken-Buchungsgruppen und Quellsalden',{exact:true}).click();
+    const allocation=page.locator('[data-import-group]').filter({has:page.locator('summary').filter({hasText:'Nur im Quellenplan'})});
+    await allocation.locator('summary').click();
+    assert.equal(await allocation.getByText('Spot-/Earn-Bein · nur als Quelle dokumentiert').count(),complete?4:3);
+    await allocation.getByText(/Interner Gebührencredit.*Quellsaldo 0\.75/).waitFor();
+    const cause=complete?/Folgebefund/:/Quellsaldo passt nicht zum Bestand/;
+    assert.ok(await page.locator('[data-import-case] > summary').filter({hasText:cause}).count()>0);
+    const reward=page.locator('[data-import-group]').filter({has:page.locator('summary').filter({hasText:rewards[1].time})});
+    await reward.locator('summary').click();
+    await reward.getByText(/2\.9 ETH · earn \/ liquid/).waitFor();
+    await reward.getByText('Lotursprung offen. Kostenbasis offen. EUR-Bewertung offen.',{exact:true}).waitFor();
+    assert.deepEqual(await readDisk(page),disk);
+    await page.locator('#cancelDialog').click();await closed();
+   }
+   const late=krakenDiagnosisFile({legs:[],following:[rewards[1]],includeFunding:false,includeIsolated:false});
+   await select([late]);await preview();
+   assert.match(await page.locator('#csvReviewStatus').innerText(),/0 neue Buchungen ·.*1 offen/);
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   await page.getByText('Kraken-Buchungsgruppen und Quellsalden',{exact:true}).click();
+   await page.locator('[data-import-group] > summary').click();
+   assert.equal(await page.getByText('Dokumentierter Mengenanker',{exact:true}).count(),0);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),disk);
+   assert.deepEqual(await writes(),beforeWrites);
+  }
+  console.log(name+' AP43.RD.5 Diagnose · Vollständige Allokation, fehlendes Gegenbein und isolierter Spätsaldo über Picker und Drop');
+ };
  const verifyBitpandaFieldRoles=async()=>{
   const blank=await read(),beforeWrites=await writes();
   const cases=[
@@ -476,6 +514,7 @@ async function run(name){
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
   await verifyKrakenSourceIdentity();
   await verifyKrakenSimultaneousScopes();
+  await verifyKrakenAllocationDiagnosis();
   await verifyKrakenGroupReview();
   await verifyBitpandaFieldRoles();
   const initial=ledger('Januar.csv',[reward]);

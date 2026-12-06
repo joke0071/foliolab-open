@@ -95,6 +95,18 @@ test('trade and separate third-asset fee advance together, and the credit remain
  assert.equal(fillGroup.predecessors.length,2);
  assert.deepEqual(full.draft.bookings.filter(b=>b.importSource.fileId===fillGroup.id).map(b=>[b.type,b.quantityExact,b.amountExactEUR]).sort(),
   [['buy','0.36683','13.27'],['fee','0.00000023',null]]);
+ const withoutCredit=take(blankModel(),ledgerFile('Mehrbeiner ohne Credit.csv',[...funding,...fill.slice(0,3)]));
+ assert.deepEqual(quantities(withoutCredit),quantities(full));
+ const effects=plan=>plan.draft.bookings.map(b=>[
+  b.type,b.positionId,b.quantityExact,b.amountExactEUR,b.importSource.sourcePayload,
+ ]);
+ assert.deepEqual(effects(withoutCredit),effects(full));
+ const mistimedCredit=take(blankModel(),ledgerFile('Mehrbeiner mit widersprüchlichem Credit.csv',[
+  ...funding,...fill.slice(0,3),{...fill[3],time:funding[1].time},
+ ]));
+ assert.equal(mistimedCredit.bookingGroups.find(g=>g.id===fillGroup.id).status,'blocked');
+ assert.match(mistimedCredit.findings[0].reason,/Interner Gebührencredit enthält widersprüchliche Quellfelder/);
+ assert.deepEqual(quantities(mistimedCredit),{EUR:'61.13',BTC:'0.06237'});
  assert.ok(ledgerQuantityAudit(full.draft).ok);
  const repeat=take(restore(full),{...input,name:'Mehrbeiner-Kopie.csv'});
  assert.equal(repeat.bookingGroups.find(g=>g.id===fillGroup.id).status,'existing');
