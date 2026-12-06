@@ -17,6 +17,7 @@ import {backup,safeImport,createProvider,createAccount,createPosition,validateWa
 import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
 import {detectFlatexCSV} from './flatex-import.js';
 import {KRAKEN_LEDGER_CONFLICT,prepareKrakenSourcePlan} from './kraken-source-plan.js';
+import {krakenGroupReview} from './kraken-group-review.js';
 import {KRAKEN_SOURCE} from './kraken-withdrawal-evidence.js';
 import {FX_UNKNOWN} from './fx-state.js';
 import {canonicalBitpandaType} from './bitpanda-preview.js';
@@ -789,7 +790,8 @@ function automaticKraken(model,files,review){
  }
  const selectedGroups=review?.held.size||sourceConflicts.size?prepareKrakenSourcePlan(inputs,{nativeAccounting:true}).groups
   .filter(g=>!sourceConflicts.has(g.id)&&!review?.held.has(JSON.stringify([KRAKEN_SOURCE,g.id]))).map(g=>g.id):null;
- const plan=previewKrakenImport(base,inputs,assignments,{nativeAccounting:true,selectedGroups});
+ const plan=previewKrakenImport(base,inputs,assignments,{nativeAccounting:true,selectedGroups,sourceReview:Boolean(review)});
+ const bookingGroups=review?krakenGroupReview(plan,assignments,sourceConflicts):[];
  const applied=plan.groups.filter(g=>g.status==='ready');
  const conflictLocations=new Map();
  for(const group of plan.source.groups){
@@ -798,10 +800,16 @@ function automaticKraken(model,files,review){
   const {file,line}=row.occurrences[0];
   conflictLocations.set(group.id,{fileIndex:file,line});
  }
- const findings=[...sourceConflicts.values(),...importGroupFindings(plan).map(issue=>({...issue,...conflictLocations.get(issue.id)}))];
+ const byGroup=new Map(bookingGroups.map(group=>[group.id,group]));
+ const findings=[...sourceConflicts.values(),...importGroupFindings(plan).map(issue=>{
+  const group=byGroup.get(issue.id);
+  const occurrence=group?.members[0].occurrences[0];
+  return {...issue,...(occurrence?{fileIndex:occurrence.file,line:occurrence.line}:{}),...conflictLocations.get(issue.id),reason:group?.primary?.reason??
+   (group?.dependentOn.length?'Folgebefund: Saldenpfad durch eine offene Gruppe im verbundenen Quellbereich gesperrt.':issue.reason)};
+ })];
  if(!review&&!applied.length&&findings.length)throw Error([...new Set(findings.map(i=>i.reason))].slice(0,4).join(' '));
  const excluded=review?[]:findings.map(issue=>issue.reason);
- if(!applied.length)return {draft:model,duplicates:plan.duplicates,excluded,findings,decisions:identity.decisions};
+ if(!applied.length)return {draft:model,duplicates:plan.duplicates,excluded,findings,bookingGroups,decisions:identity.decisions};
  const draft=plan.simulated, affected=new Set(applied.flatMap(g=>g.actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId])));
  const usedAccounts=new Set(draft.positions.filter(p=>affected.has(p.id)).map(p=>p.accountId));
  const usedProviders=new Set(draft.accounts.filter(a=>usedAccounts.has(a.id)).map(a=>a.providerId));
@@ -827,7 +835,7 @@ function automaticKraken(model,files,review){
   bindings:identity.sourceState.bindings.filter(b=>accountIds.has(b.accountId)&&(!b.positionId||positionIds.has(b.positionId))),
   links:identity.sourceState.links.filter(link=>stored.has(link.key)||linked.has(link.key)).map(link=>
    linked.has(link.key)?{...link,bookingId:linked.get(link.key)}:link)};
- return {draft,duplicates:plan.duplicates,excluded,findings,decisions:identity.decisions};
+ return {draft,duplicates:plan.duplicates,excluded,findings,bookingGroups,decisions:identity.decisions};
 }
 
 function importGroupFindings(plan){
@@ -997,7 +1005,7 @@ function automaticPackage(model,kind,files,review){
 export function planBookingFileSelection(model,documents,review){
  const held=review?.held??new Set();
  if(review)review={...review,held};
- const findings=[],decisions=[];
+ const findings=[],decisions=[],bookingGroups=[];
  const packages=new Map(),reports=[];
  for(const file of [...documents].sort((a,b)=>a.name.localeCompare(b.name))){
   const kind=['bittr','ledger'].includes(file.kind)?'bitcoin':['kraken-trades','kraken-fx'].includes(file.kind)?'kraken':file.kind;
@@ -1046,6 +1054,8 @@ export function planBookingFileSelection(model,documents,review){
    const accountIds=new Set(added.map(b=>b.accountId));
    const accounts=next.accounts.filter(a=>accountIds.has(a.id)).map(a=>a.name);
    if(next!==draft)safeImport(JSON.parse(backup(next,{includeHistory:true})));
+   bookingGroups.push(...(result.bookingGroups??[]).map(group=>({...group,provider:'Kraken',members:group.members.map(member=>({...member,
+    occurrences:member.occurrences.map(({file,line})=>({file:valid[file].name,line}))}))})));
    reports.push({...report,bookings:added.length,positions:next.positions.filter(p=>!positions.has(p.id)).length,
     duplicates,accounts,from:days[0],to:days.at(-1),excluded,...(evidenceUpdates?{evidenceUpdates}:{})});
    draft=next;
@@ -1078,6 +1088,6 @@ export function planBookingFileSelection(model,documents,review){
  if(matches.linked||matches.proposals.length)reports.push({provider:'Interne Transfers',files:[],linked:matches.linked,
   excluded:matches.proposals.map(proposal=>proposal.reason)});
  if(!ledgerQuantityAudit(draft).ok)throw Error('Gemeinsamer Journalabgleich fehlgeschlagen.');
- return {draft,reports,findings,decisions,transferProposals:transfers,linkedTransfers:matches.linked,count:reports.reduce((count,r)=>count+(r.bookings??0),0),
+ return {draft,reports,findings,decisions,bookingGroups,transferProposals:transfers,linkedTransfers:matches.linked,count:reports.reduce((count,r)=>count+(r.bookings??0),0),
   evidenceUpdates:reports.reduce((count,r)=>count+(r.evidenceUpdates??0),0),baseline:JSON.stringify(model)};
 }

@@ -18,6 +18,9 @@ const sourceId='kraken-uh03-v1';
 const unsupported=message=>{throw Error(message);};
 const qty=p=>units(p.quantityExact??p.quantity);
 const amount=n=>n<0n?-n:n;
+class KrakenGroupError extends Error{
+ constructor(code,message){super(message);this.code=code;}
+}
 // Directed Euler-trail feasibility: exact degree balance plus weak connectivity.
 // This avoids factorial search while retaining locally branching unique trails.
 function completeTrailExists(edges,start){
@@ -45,12 +48,12 @@ export function krakenBalanceTrail(rows,start){
  if(rows.length>64)unsupported('Große Referenzgruppe benötigt einen gesonderten vollständigen Beinabgleich.');
  let rest=rows.map(row=>({row,before:units(row.beforeExact),after:units(row.balanceExact)})),current=start;
  const trail=[];
- if(!completeTrailExists(rest,current))unsupported('Quellsaldo passt nicht zum Bestand vor dieser Gruppe. Historische Anfangsbestände, Lücken oder Reihenfolge zuerst abgleichen.');
+ if(!completeTrailExists(rest,current))throw new KrakenGroupError('balance-gap','Quellsaldo passt nicht zum Bestand vor dieser Gruppe. Historische Anfangsbestände, Lücken oder Reihenfolge zuerst abgleichen.');
  while(rest.length){
   let chosen=null;
   for(const edge of rest){
    if(edge.before!==current||!completeTrailExists(rest.filter(other=>other!==edge),edge.after))continue;
-   if(chosen)unsupported('Quellsaldo erlaubt mehrere vollständige Reihenfolgen innerhalb dieser Referenzgruppe. Zuerst eindeutig abgleichen.');
+   if(chosen)throw new KrakenGroupError('ambiguous-order','Quellsaldo erlaubt mehrere vollständige Reihenfolgen innerhalb dieser Referenzgruppe. Zuerst eindeutig abgleichen.');
    chosen=edge;
   }
   if(!chosen)unsupported('Quellsaldo enthält eine Lücke in dieser Referenzgruppe.');
@@ -59,9 +62,10 @@ export function krakenBalanceTrail(rows,start){
  return trail;
 }
 /** One timestamp, new references only. Existing groups never supply historical openings. */
-export function krakenReferenceOrder(groups,starts){
- const byId=new Map(groups.map(g=>[g.id,g])),streams=new Map(),edges=new Map(groups.map(g=>[g.id,new Set()]));
- if(byId.size!==groups.length)unsupported('Doppelte Kraken-Referenzgruppe.');
+export function krakenReferenceOrder(groups,starts,predecessors){
+ const edges=new Map(groups.map(g=>[g.id,new Set()])),streams=new Map();
+ const links=[];
+ if(edges.size!==groups.length)unsupported('Doppelte Kraken-Referenzgruppe.');
  const times=new Set();
  for(const group of groups){
   if(group.issues.length)unsupported(group.issues.join(' '));
@@ -78,39 +82,112 @@ export function krakenReferenceOrder(groups,starts){
   for(const row of trail){
    const id=row.referenceId;if(id===previous)continue;
    if(seen.has(id))unsupported('Kraken-Referenzen sind im selben Quellbereich verschachtelt. Gesonderter Beinabgleich erforderlich.');
-   seen.add(id);if(previous!==null)edges.get(previous).add(id);previous=id;
+   seen.add(id);
+   if(previous!==null){edges.get(previous).add(id);links.push({id,previous,streamId:stream});}
+   previous=id;
   }
  }
- const incoming=new Map(groups.map(g=>[g.id,0]));
+ const ordered=sortReferences(groups,edges);
+ for(const {id,previous,streamId} of links){
+  if(!predecessors)break;
+  if(!predecessors.has(id))predecessors.set(id,[]);
+  predecessors.get(id).push({id:previous,streamId,linked:true});
+ }
+ return ordered;
+}
+function sortReferences(groups,edges){
+ const byId=new Map(groups.map(group=>[group.id,group])),incoming=new Map(groups.map(group=>[group.id,0]));
  for(const targets of edges.values())for(const id of targets)incoming.set(id,incoming.get(id)+1);
  const available=[...incoming].filter(([,n])=>n===0).map(([id])=>id).sort(),ordered=[];
  while(available.length){
   const id=available.shift();ordered.push(byId.get(id));
-  for(const target of edges.get(id)){incoming.set(target,incoming.get(target)-1);if(incoming.get(target)===0){available.push(target);available.sort();}}
+  for(const target of edges.get(id)??[]){incoming.set(target,incoming.get(target)-1);if(incoming.get(target)===0){available.push(target);available.sort();}}
  }
  if(ordered.length!==groups.length)unsupported('Kraken-Quellbereiche widersprechen sich in der Referenzreihenfolge.');
  return ordered;
 }
+const feeArea=(wallet,asset)=>JSON.stringify([wallet,asset]);
+const isThirdFee=row=>row.feeExact!==null&&units(row.feeExact)>0n&&row.values.feecurrency!==row.values.asset;
+
+// Connect simultaneous references through their exact Ledger scopes. An inline
+// fee names a wallet and asset but no subclass, so retain every matching scope
+// as a dependency candidate. This graph grants no booking or order by itself.
+function referenceComponents(groups,time){
+ const parents=groups.map((_,i)=>i),firstByStream=new Map(),streamsByArea=new Map();
+ const members=groups.map(group=>group.members.filter(row=>row.values.time===time&&row.values.wallet&&row.values.asset));
+ function root(i){
+  while(parents[i]!==i){parents[i]=parents[parents[i]];i=parents[i];}
+  return i;
+ }
+ for(const rows of members)for(const row of rows){
+  const area=feeArea(row.values.wallet,row.values.asset);
+  if(!streamsByArea.has(area))streamsByArea.set(area,new Set());
+  streamsByArea.get(area).add(row.streamId);
+ }
+ for(const [i,rows] of members.entries()){
+  const affected=new Set();
+  for(const row of rows){
+   affected.add(row.streamId);
+   if(isThirdFee(row))for(const stream of streamsByArea.get(feeArea(row.values.wallet,row.values.feecurrency))??[])affected.add(stream);
+  }
+  for(const stream of affected){
+   if(!firstByStream.has(stream))firstByStream.set(stream,i);
+   parents[root(i)]=root(firstByStream.get(stream));
+  }
+ }
+ const components=new Map();
+ for(const [i,group] of groups.entries()){
+  const id=root(i);
+  if(!components.has(id))components.set(id,[]);
+  components.get(id).push(group);
+ }
+ return components.values();
+}
+function orderComponent(groups,draft,assignments,predecessors){
+ if(groups.length<2)return groups;
+ try{
+  const starts=new Map();
+  for(const group of groups)for(const row of group.rows)starts.set(row.streamId,qty(position(draft,row,assignments)));
+  return krakenReferenceOrder(groups,starts,predecessors);
+ }catch(error){return groups.map(group=>({...group,chronologyIssue:error}));}
+}
 // Resolve each timestamp against the evolving draft. Reimport groups are validated
 // normally but excluded from new trails: their effects are already in the holding.
-function* chronologicalGroups(selected,draft,assignments){
+function* chronologicalGroups(selected,draft,assignments,predecessors,nativeAccounting){
  const timestamps=new Map();
- for(const group of selected){const time=group.rows[0].values.time;if(!timestamps.has(time))timestamps.set(time,[]);timestamps.get(time).push(group);}
+ for(const group of selected){
+  const times=predecessors?new Set(group.members.map(row=>row.values.time)):[group.rows[0].values.time];
+  for(const time of times){if(!timestamps.has(time))timestamps.set(time,[]);timestamps.get(time).push(group);}
+ }
+ const reported=new Set();
  for(const time of [...timestamps.keys()].sort()){
   const cluster=timestamps.get(time).sort((a,b)=>a.id.localeCompare(b.id)),fresh=[];
   for(const group of cluster){
-   if(group.issues.includes(KRAKEN_LEDGER_CONFLICT)||draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&b.importSource.fileId===group.id)||
-      draft.journalEntries.some(j=>j.id===krakenWithdrawalId(group.id)))yield group;
-   else fresh.push(group);
+   if((!predecessors&&group.issues.includes(KRAKEN_LEDGER_CONFLICT))||draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&b.importSource.fileId===group.id)||
+      draft.journalEntries.some(j=>j.id===krakenWithdrawalId(group.id))){
+    if(!reported.has(group.id)){reported.add(group.id);yield group;}
+   }else fresh.push(group);
   }
-  if(fresh.length<2){yield* fresh;continue;}
-  let ordered;
-  try{
-   const starts=new Map();
-   for(const group of fresh)for(const row of group.rows)starts.set(row.streamId,qty(position(draft,row,assignments)));
-   ordered=krakenReferenceOrder(fresh,starts);
-  }catch(e){ordered=fresh.map(group=>({...group,chronologyIssue:e.message}));}
-  yield* ordered;
+  // The explicit confirmation path retains its established whole-selection check.
+  if(!predecessors){yield* orderComponent(fresh,draft,assignments,null);continue;}
+  const ordered=[],edges=new Map();
+  for(const component of referenceComponents(fresh,time)){
+   const roots=new Set(component.filter(group=>group.issues.length||nativeAccounting&&nativeGroupHoldReason(group)).map(group=>group.id));
+   if(roots.size){
+    ordered.push(...component.map(group=>roots.has(group.id)?group:{...group,chronologyDependencies:[...roots]}));
+    continue;
+   }
+   for(const group of orderComponent(component,draft,assignments,predecessors)){
+    ordered.push(group);
+    for(const link of predecessors.get(group.id)??[]){
+     if(!edges.has(link.id))edges.set(link.id,new Set());
+     edges.get(link.id).add(group.id);
+    }
+   }
+  }
+  for(const group of sortReferences(ordered,edges)){
+   if(!reported.has(group.id)){reported.add(group.id);yield group;}
+  }
  }
 }
 function krakenLedgerEvidenceId(accountId,row){
@@ -154,8 +231,19 @@ function nativeUSDPrincipal(group){
  const out=rows.find(r=>units(r.amountExact)<0n),incoming=rows.find(r=>units(r.amountExact)>0n);
  return Boolean(out&&incoming&&out.values.wallet==='spot / main'&&incoming.values.wallet==='earn / liquid'&&units(out.amountExact)===-units(incoming.amountExact));
 }
+function nativeGroupHoldReason(group){
+ if(group.members.some(row=>row.exclusion==='autoallocation'))
+  return 'Die Referenz enthält ausgefilterte Spot-/Earn-Beine. Vollständigen Vorgang fachlich abgleichen.';
+ if(group.members.some(row=>row.exclusion==='fee-credit'&&
+  (row.issues.length||row.values.time!==group.rows[0].values.time)))
+  return 'Interner Gebührencredit enthält widersprüchliche Quellfelder.';
+ if(group.rows.some(isThirdFee))return 'Drittgebühr ohne eigenen exakt abgleichbaren Saldobeleg.';
+ return null;
+}
 function actionsFor(model,group,assignments,{externalReferences=[],openingConfirmed=false,bitcoinBridge=null,ethereumBridge=null,solanaBridge=null,nativeAccounting=false,observations=[]}={},reconstructExisting=false){
  if(group.issues.length)unsupported(group.issues.join(' '));
+ const hold=nativeAccounting&&!reconstructExisting&&nativeGroupHoldReason(group);
+ if(hold)unsupported(hold);
  const rows=[...group.rows].sort((a,b)=>a.identity.localeCompare(b.identity)),positive=rows.filter(r=>units(r.amountExact)>0n),negative=rows.filter(r=>units(r.amountExact)<0n),actions=[];
  const p=row=>position(model,row,assignments);
  const feePosition=row=>{
@@ -243,7 +331,7 @@ function actionsFor(model,group,assignments,{externalReferences=[],openingConfir
  return actions;
 }
 /** Pure full-batch simulation. No selected group is silently omitted after a failure. */
-export function previewKrakenImport(model,inputs,assignments,{selectedGroups=null,externalReferences=[],openingConfirmed=false,bitcoinBridge=null,ethereumBridge=null,solanaBridge=null,nativeAccounting=false}={}){
+export function previewKrakenImport(model,inputs,assignments,{selectedGroups=null,externalReferences=[],openingConfirmed=false,bitcoinBridge=null,ethereumBridge=null,solanaBridge=null,nativeAccounting=false,sourceReview=false}={}){
  const baseline=JSON.stringify(model),source=prepareKrakenSourcePlan(inputs,{nativeAccounting}),known=new Set(source.groups.map(g=>g.id));
  if(source.groups.some(g=>g.fill&&g.issues.length))
   throw Error('Kraken: Widersprüchliche Ledger- oder Gebührenfelder im Trades-Abgleich.');
@@ -264,12 +352,18 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
  }
  if(providers.size>1)throw Error('Kraken-Quellbereiche müssen zum selben ausdrücklich gewählten Anbieter gehören.');
  flagOwnedLedgerIds(model,selected,assignments);
- for(const group of chronologicalGroups(selected,draft,assignments)){
+ const predecessors=sourceReview?new Map():null,blockedRoots=new Map();
+ for(const group of chronologicalGroups(selected,draft,assignments,predecessors,nativeAccounting)){
+  const balanceFailures=[],boundaries=sourceReview?new Map():null;
+  let dependentOn=[];
   try{
    if(importWasDeleted(model,{sourceId,fileId:group.id}))unsupported('Dieser Kraken-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.');
    if(draft.journalEntries.some(j=>j.id===krakenWithdrawalId(group.id)))unsupported('Diese Kraken-Gruppe wurde dauerhaft zurückgenommen. Kein automatischer Wiederimport.');
    if(group.issues.includes(KRAKEN_LEDGER_CONFLICT))unsupported(KRAKEN_LEDGER_CONFLICT);
-   if(group.chronologyIssue)unsupported(group.chronologyIssue);
+   if(sourceReview&&group.issues.length)throw new KrakenGroupError('source-group',group.issues[0]);
+   dependentOn=group.chronologyDependencies??[...new Set((predecessors?.get(group.id)??[]).flatMap(link=>blockedRoots.get(link.id)??[]))];
+   if(dependentOn.length)throw new KrakenGroupError('dependent-group','Saldenpfad durch eine offene Gruppe im verbundenen Quellbereich gesperrt.');
+   if(group.chronologyIssue)throw group.chronologyIssue;
    if(group.rows.length>64)unsupported('Große Referenzgruppe benötigt einen gesonderten vollständigen Beinabgleich.');
    const btc=bitcoinBridge?.group===group.id?bitcoinBridge:krakenBridgeFor(draft,group.id),eth=ethereumBridge?.group===group.id?ethereumBridge:krakenEthereumBridgeFor(draft,group.id),sol=solanaBridge?.group===group.id?solanaBridge:krakenSolanaBridgeFor(draft,group.id);
    if([btc,eth,sol].filter(Boolean).length>1)unsupported('Mehrdeutige Wallet-Gegenbelege.');
@@ -294,7 +388,10 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    if(draft.journalEntries.some(j=>j.source===sourceId&&j.id.startsWith('uh03:'+group.id+':')))unsupported('Kraken-Journal ohne vollständige Quellbuchungen; keine Wiederbelebung.');
    const touched=new Set(actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId].filter(Boolean)));
    const status=openingOverlap(model,actions[0].date,touched,{openings,time:group.rows[0].values.time.replace(' ','T')+'Z'});
-   if(status!=='new'){groups.push({id:group.id,status,actions,message:openingOverlapText[status]});continue;}
+   if(status!=='new'){
+    if(sourceReview)blockedRoots.set(group.id,[group.id]);
+    groups.push({id:group.id,status,actions,message:openingOverlapText[status]});continue;
+   }
    const expected=new Map(),streams=new Map();
    for(const row of group.rows){
     const p=position(draft,row,assignments);
@@ -307,9 +404,17 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
     streams.get(p.id).push(row);
    }
    for(const [id,rows] of streams){
-    const trail=krakenBalanceTrail(rows,qty(draft.positions.find(p=>p.id===id)));
-    expected.set(id,units(trail.at(-1).balanceExact));
+    const start=qty(draft.positions.find(p=>p.id===id));
+    try{
+     const trail=krakenBalanceTrail(rows,start);
+     expected.set(id,units(trail.at(-1).balanceExact));
+     boundaries?.set(rows[0].streamId,{beforeExact:exact(start),balanceExact:trail.at(-1).balanceExact});
+    }catch(error){
+     if(!sourceReview||!(error instanceof KrakenGroupError))throw error;
+     balanceFailures.push({streamId:rows[0].streamId,availableExact:exact(start),code:error.code,reason:error.message});
+    }
    }
+   if(balanceFailures.length)unsupported(balanceFailures[0].reason);
    if(draft.bookings.some(b=>b.id!==openings.get(b.positionId)?.id&&b.importSource?.sourceId!==sourceId&&[b.positionId,b.targetPositionId,b.cashPositionId].some(id=>touched.has(id))))unsupported('Andere oder manuelle Buchungen benötigen einen ausdrücklichen Quellenabgleich.');
    for(const id of touched){const p=draft.positions.find(p=>p.id===id);if(!nativeAccounting&&p.kind==='crypto'&&(p.costBasisExact!=null||p.costBasisEUR!=null||p.realizedPnLExact!=null||p.realizedPnLEUR!=null))unsupported('Vorhandene bestätigte Kostenbasis oder realisierte Ergebnisse zuerst fachlich abgleichen.');}
    const candidate=structuredClone(draft);
@@ -341,10 +446,17 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    if(nativeAccounting)applyJournalCostReplay(candidate,[...touched]);
    if(!ledgerQuantityAudit(candidate).ok)unsupported('Journal stimmt nicht mit den Beständen überein.');
    if(bridge)candidate.version=Math.max(candidate.version,5);validateKrakenBitcoinBridges(candidate);validateKrakenEthereumBridges(candidate);validateKrakenSolanaBridges(candidate);
-   Object.assign(draft,candidate);ready++;groups.push({id:group.id,status:'ready',actions});
-  }catch(e){issues.push({id:group.id,message:e.message});groups.push({id:group.id,status:'blocked',message:e.message});}
+   Object.assign(draft,candidate);ready++;groups.push({id:group.id,status:'ready',actions,...(sourceReview?{boundaries}:{})});
+  }catch(e){
+   if(sourceReview)blockedRoots.set(group.id,dependentOn.length?dependentOn:[group.id]);
+   issues.push({id:group.id,message:e.message});
+   groups.push({id:group.id,status:'blocked',message:e.message,...(sourceReview?{
+    code:e.message===KRAKEN_LEDGER_CONFLICT?'source-conflict':e===group.chronologyIssue&&e.code!=='ambiguous-order'?'chronology':e.code??'booking-guard',
+    balanceFailures,boundaries,dependentOn,
+   }:{})});
+  }
  }
- return {baseline,source,groups,issues,ready,duplicates,excluded:source.groups.length-selected.length,simulated:draft};
+ return {baseline,source,groups,issues,ready,duplicates,excluded:source.groups.length-selected.length,simulated:draft,predecessors};
 }
 export function confirmKrakenImport(model,inputs,assignments,{baseline,confirmed=false,selectedGroups=null,externalReferences=[],partialConfirmed=false,openingConfirmed=false,bitcoinBridge=null,ethereumBridge=null,solanaBridge=null}={}){
  if(!confirmed||baseline!==JSON.stringify(model))throw Error('Aktuellen Kraken-Prüfplan erneut bestätigen.');
