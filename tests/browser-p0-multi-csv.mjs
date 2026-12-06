@@ -15,7 +15,8 @@ import {runLinkedRemoval} from './browser-linked-removal.mjs';
 import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
-import {bitpanda,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
+import {bitpanda,csvFile,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
+import {complete,conflictingLegacy,fee,funding,rd2CSV,transfer} from './ap43-rd2-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -273,6 +274,67 @@ async function run(name){
   assert.equal(await page.locator('#undoBookingAction').isVisible(),Boolean(before.bookingUndo));
   await page.waitForFunction(id=>document.activeElement?.id===id,before.bookingUndo?'undoBookingAction':'openCSVImport');
  };
+ const verifyBitpandaFieldRoles=async()=>{
+  const blank=await read(),beforeWrites=await writes();
+  const cases=[
+   [transfer,'RD2-Referenz.csv','Zeile 5 · Optionale Referenzwährung bei Marktpreis 0 fehlt. Kein Kursbeleg. Asset market price currency (Spalte 10).'],
+   [fee,'RD2-Gebühr.csv','Zeile 5 · Positive Gebühr ohne belegte Währung oder belegtes Asset. Fee asset (Spalte 14).'],
+  ];
+  for(const [row,name,expected] of cases){
+   const file=csvFile(name,rd2CSV([row,funding]));
+   for(const openFile of [f=>picker(f,true),f=>drop([f])]){
+    await openFile(file);await preview();
+    assert.match(await page.locator('#csvReviewStatus').textContent(),/0 neue Buchungen.*1 offen/);
+    assert.equal(await page.locator('#saveDialog').isVisible(),false);
+    await page.getByText('Dateien und Formatdetails',{exact:true}).click();
+    const source=page.locator('[data-csv-profile="bitpanda"]');
+    assert.match(await source.innerText(),/2 Quellzeilen/);
+    const rows=source.locator('details').filter({hasText:'Quellzeilen der gesperrten Datei'});
+    await rows.locator('summary').click();
+    assert.deepEqual(await rows.locator('li').allTextContents(),[expected,'Zeile 6 · Durch die Dateisperre zurückgehalten.']);
+    assert.deepEqual(await read(),blank);
+    await page.keyboard.press('Escape');await closed();
+    assert.deepEqual(await read(),blank);
+    assert.deepEqual(await writes(),beforeWrites);
+   }
+  }
+  const valid=csvFile('RD2-Vollständig.csv',complete);
+  await picker(valid,true);await preview();
+  assert.match(await page.locator('#csvReviewStatus').textContent(),/3 neue Buchungen.*0 offen/);
+  assert.deepEqual(await read(),blank);
+  await save(labels.apply,true);
+  const booked=await read(),bookedWrites=await writes();
+  assert.equal(booked.revision,blank.revision+1);
+  assert.deepEqual(booked.model.positions.map(p=>[p.symbol,p.quantityExact,p.costBasisExact]).sort(),[
+   ['ETH','3.25','83.2'],['EUR','100.875',null],
+  ]);
+  await drop([csvFile('RD2-Uneindeutig.csv',conflictingLegacy)]);await preview();
+  assert.match(await page.locator('#csvReview').innerText(),/Dieselbe Bitpanda-ID enthält widersprüchliche Quellfelder/);
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.getByText('Dateien und Formatdetails',{exact:true}).click();
+  await page.getByText('2 Formatbefunde',{exact:true}).click();
+  assert.deepEqual(await page.locator('[data-csv-profile="bitpanda"] details li').allTextContents(),[5,6].map(line=>
+   'Zeile '+line+' · Widersprüchliche ID-Zeilen; keine automatische Auflösung.'));
+  await page.keyboard.press('Escape');await closed();
+  await drop([valid]);await closed();
+  await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+  assert.deepEqual(await read(),booked);
+  assert.deepEqual(await writes(),bookedWrites);
+  const file=await exportThroughUI();
+  await cleanProfile(async(target,empty)=>{
+   await restoreThroughUI(target,file);
+   const restored=await read(target);
+   assert.deepEqual(restored.model,booked.model);
+   await picker(valid,false,target);await closed(target);
+   await target.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+   assert.deepEqual(await read(target),restored);
+   await target.locator('#undoBookingAction').click();
+   await target.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
+   assert.deepEqual(substantive((await read(target)).model),substantive(empty.model));
+  });
+  await open(page);await undo(blank);
+  console.log(name+' AP43.RD.2 · Bitpanda-Feldrollen und Quellzeilen über Picker, Drop, Abbruch, Wiederimport, Restore und Undo');
+ };
  context.on('dialog',async dialog=>{
   if(dialog.type()==='confirm')await dialog.accept();else await dialog.dismiss();
  });
@@ -282,6 +344,7 @@ async function run(name){
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+  await verifyBitpandaFieldRoles();
   const initial=ledger('Januar.csv',[reward]);
   const secondReward={...reward,'Operation Date':'2025-02-01T04:00:00Z','Operation Hash':'b'.repeat(64)};
   const update=ledger('Februar.csv',[reward,secondReward]);
