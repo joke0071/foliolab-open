@@ -41,11 +41,33 @@ export function bookingFileSelectionMarkup(reports){
 function bitpandaOperationMarkup(reports){
  const report=reports.find(report=>report.operations);
  if(!report)return '';
- const {automatic,existing,openingIncluded,neutral,open}=report.operations;
+ const {automatic,confirmedFiatCredit,existing,openingIncluded,neutral,open}=report.operations;
  return '<details><summary>Bitpanda-Vorgänge</summary><ul>'+
-  [automatic+' automatisch zugeordnet',existing+' bereits vorhanden',openingIncluded+' im Eröffnungsbestand enthalten',
+  [automatic+' automatisch zugeordnet',...(confirmedFiatCredit?[confirmedFiatCredit+' EUR-Gutschriften mit Anbieterbeleg']:[]),
+   existing+' bereits vorhanden',openingIncluded+' im Eröffnungsbestand enthalten',
    neutral+' ohne Bestandswirkung',open+' offene Quellvorgänge'].map(text=>'<li>'+esc(text)+'</li>').join('')+
   '</ul></details>';
+}
+function bitpandaFiatCreditMarkup(reports,choices){
+ const offers=reports.flatMap(report=>report.fiatCreditOffers??[]);
+ if(!offers.length)return '';
+ return '<h4>Bitpanda · Anbieterbeleg für EUR-Gutschrift</h4>'+offers.map(offer=>{
+  const {id,source,positionId,wallet,file,line,terms,confirmed}=offer;
+  const choice=choices[id];
+  const field=(key,label,decimal=false)=>'<label class="field"><span>'+esc(label)+'</span><input type="text" data-fiat-credit-field="'+key+
+   '" autocomplete="off" maxlength="'+(decimal?'51':'300')+'" '+(decimal?'inputmode="decimal" ':'')+
+   'value="'+esc(choice?.[key]??'')+'"></label>';
+  return '<details data-fiat-credit-card'+(choice?' open':'')+'><summary>'+esc(file+' · Zeile '+line+' · '+wallet)+'</summary>'+
+   '<p>'+esc('CSV · Amount Fiat '+terms.gross+' EUR · Fee '+terms.fee+' EUR')+'</p>'+
+   (confirmed?'<p>'+esc('Beleg bestätigt · extern finanziert '+confirmed.gross+' EUR · Gebühr '+confirmed.fee+' EUR · Wallet-Gutschrift '+confirmed.net+' EUR')+
+    '</p><button type="button" class="btn outline" data-fiat-credit-remove="'+id+'">Belegbestätigung entfernen</button>':
+    '<p class="small-help">Werte aus dem unabhängigen Anbieterbeleg eingeben. Die Referenz wird nur für den lokalen Abgleich verwendet.</p>'+
+    field('reference','Transaktionsreferenz laut Anbieterbeleg')+field('gross','Brutto laut Beleg in EUR',true)+
+    field('fee','Gebühr laut Beleg in EUR',true)+field('net','Wallet-Gutschrift laut Beleg in EUR',true)+
+    '<label class="selection-check"><input type="checkbox" data-fiat-credit-field="external"'+(choice?.role?' checked':'')+'> '+esc('Der Beleg bestätigt die Gutschrift im gewählten EUR-Wallet ('+wallet+'). Die Zahlung stammt von außerhalb aller hier erfassten Konten.')+'</label>'+
+    '<button type="button" class="btn outline" data-fiat-credit-confirm="'+id+'" data-source="'+source+
+    '" data-position="'+esc(positionId)+'">Anbieterbeleg abgleichen</button>')+'</details>';
+ }).join('');
 }
 const changeKey=finding=>JSON.stringify([finding.files,finding.line,finding.id,finding.reason]);
 const changedEvidence=reason=>/Altbeleg|Beleg wurde geändert|ist geändert|Gruppe ist unvollständig, geändert|geänderte Originalfelder|widersprüchliche Belege/i.test(reason);
@@ -79,7 +101,7 @@ function krakenGroupMarkup(groups){
   (group.anchors.length?'<p>Lotursprung offen. Kostenbasis offen. EUR-Bewertung offen.</p>':'')+'</details></li>').join('')+'</ul></details>';
 }
 
-export function nativeImportPreview(model,plan,documents,{retained,transfers}){
+export function nativeImportPreview(model,plan,documents,{retained,transfers,bitpandaFiatCredits={}}){
  const {draft}=plan;
  const before=new Map(model.positions.map(p=>[p.id,p]));
  const positions=new Map(draft.positions.map(p=>[p.id,p]));
@@ -162,6 +184,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
    return '<li>'+esc(booking?idLabel(booking.id,lookup,owners):entry.date)+'</li>';
   }).join('')+'</ul></details>':'')+
   (rows.length?'<h4>Offene Vorgänge</h4>'+rows.join(''):'')+
+  bitpandaFiatCreditMarkup(plan.reports,bitpandaFiatCredits)+
   bitpandaOperationMarkup(plan.reports)+
   krakenGroupMarkup(plan.bookingGroups??[])+
   '<details><summary>Dateien und Formatdetails</summary>'+csvIntakeMarkup(documents)+'</details></section>';

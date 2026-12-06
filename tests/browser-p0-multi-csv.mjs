@@ -22,6 +22,8 @@ import {ambiguousComponents,inlineFeeComponent,linkedComponents,missingEvidence,
 import {assertClosing,completeRows,csv as rd4CSV,partialRows,stake as rd4Stake,independentReward as rd4Reward} from './ap43-rd4-fixture.mjs';
 import {cryptoCredit,custodyDeposit,earlyCash,lateBuy,laterFiat,manualEarn,manualPositions,oneBuy,
  replayLateBuy,replayLateCash,replayLateSale,unresolvedFiat} from './ap43-rd4-audit-fixture.mjs';
+import {amounts,assertFiatCreditJournal,chargedCredit,creditCSV,reference as fiatCreditReference} from './ap43-rd4-fiat-credit-fixture.mjs';
+import {krakenCSV} from './kraken-ledger-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -585,6 +587,70 @@ async function run(name){
   await reset();
   console.log(name+' AP43.RD.4 Audit · getrennte Gutschrift, manuelles Earn und belegte Eröffnungsgrenze über Picker und Drop');
  };
+ const verifyBitpandaFiatCredit=async()=>{
+  const file=csvFile('Labor-EUR.csv',creditCSV);
+  const unknown=csvFile('Labor-USD.csv',krakenCSV([{txid:'LAB-USD-BEECH',refid:'LAB-USD-FUND',time:'2018-04-11 12:34:00',
+   type:'deposit',subtype:'',subclass:'fiat',asset:'USD',amount:'27.375',fee:'0',balance:'27.375',feecurrency:'USD'}]));
+  const card=page.locator('[data-fiat-credit-card]').filter({hasText:'Labor-EUR.csv · Zeile 6'});
+  const confirm=async({reference=fiatCreditReference,net=amounts.net}={})=>{
+   if(!await card.locator('input').first().isVisible())await card.locator('summary').click();
+   await card.getByLabel('Transaktionsreferenz laut Anbieterbeleg').fill(reference);
+   await card.getByLabel('Brutto laut Beleg in EUR').fill(amounts.gross);
+   await card.getByLabel('Gebühr laut Beleg in EUR').fill(amounts.fee);
+   await card.getByLabel('Wallet-Gutschrift laut Beleg in EUR').fill(net);
+   await card.getByRole('checkbox').check();
+   await card.getByRole('button',{name:'Anbieterbeleg abgleichen'}).click();
+  };
+  for(const [index,route] of [picker,drop].entries()){
+   const reselect=index===0?drop:picker;
+   await reset();
+   const start=await read(),disk=await readDisk(page),beforeWrites=await writes();
+   await route([file,unknown]);await preview();
+   assert.match(await page.locator('#csvReviewStatus').textContent(),/3 neue Buchungen/);
+   await confirm({reference:'LAB-EUR-FERN'});
+   await page.getByText('Anbieterbeleg muss zur selben Referenz, zum EUR-Wallet und zu Brutto, Gebühr und Netto der Quellzeile passen.').waitFor();
+   await confirm({net:'171.37499'});
+   assert.match(await page.locator('#csvReviewStatus').textContent(),/3 neue Buchungen/);
+   await confirm();
+   await card.getByText(/Beleg bestätigt.*171\.375 EUR/).waitFor();
+   await page.getByText(/gesondert belegte EUR-Wallet-Belastung und eindeutige Reihenfolge/).waitFor();
+   await page.getByText(/offener EUR-Bewertung \(UNKNOWN\)/).waitFor();
+   assert.match(await page.locator('#csvReviewStatus').textContent(),/5 neue Buchungen.*2 offen/);
+   assert.deepEqual(await readDisk(page),disk);
+   await card.getByRole('button',{name:'Belegbestätigung entfernen'}).click();
+   assert.match(await page.locator('#csvReviewStatus').textContent(),/3 neue Buchungen/);
+   await confirm();
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await readDisk(page),disk);
+   assert.deepEqual(await writes(),beforeWrites);
+   await route([file,unknown]);await preview();
+   await confirm();
+   await save(labels.partial,true);
+   const stored=await read(),after=await readDisk(page),afterWrites=await writes();
+   assert.equal(stored.revision,start.revision+1);
+   assert.equal(afterWrites.slice(beforeWrites.length).filter(write=>write.key==='portfolio').length,1);
+   assertFiatCreditJournal(stored.model);
+   const usd=stored.model.positions.find(position=>position.currency==='USD');
+   assert.equal(usd.quantityExact,'27.375');
+   assert.ok(stored.model.journalEntries.some(entry=>entry.postings.some(posting=>
+    posting.positionId===usd.id&&posting.amountBookEURExact==='UNKNOWN')));
+   await reselect([file,unknown]);await preview();
+   assert.match(await page.locator('#csvReviewStatus').textContent(),/0 neue Buchungen.*2 offen/);
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   await page.keyboard.press('Escape');await closed();
+   await reselect([csvFile('Labor-Korrektur.csv',rd4CSV([{...chargedCredit,'Amount Asset':'0.5'}]))]);await preview();
+   await page.getByText('Gespeicherter Bitpanda-Beleg ist geändert, unvollständig oder widersprüchlich.').waitFor();
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await readDisk(page),after);
+   assert.deepEqual(await writes(),afterWrites);
+   await undo(start);
+   const restored=await read();
+   assert.equal(restored.revision,stored.revision+1);
+   assert.deepEqual(restored.model.externalCashFlows,start.model.externalCashFlows);
+  }
+  console.log(name+' AP43.RD.4 · Beleggebundene EUR-Gutschrift über Picker und Drop mit atomarer Übernahme und Undo');
+ };
  context.on('dialog',async dialog=>{
   if(dialog.type()==='confirm')await dialog.accept();else await dialog.dismiss();
  });
@@ -600,6 +666,7 @@ async function run(name){
   await verifyBitpandaFieldRoles();
   await verifyBitpandaRD4();
   await verifyBitpandaAudit();
+  await verifyBitpandaFiatCredit();
   const initial=ledger('Januar.csv',[reward]);
   const secondReward={...reward,'Operation Date':'2025-02-01T04:00:00Z','Operation Hash':'b'.repeat(64)};
   const update=ledger('Februar.csv',[reward,secondReward]);

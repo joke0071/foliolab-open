@@ -8,7 +8,7 @@ import {cashCSVTarget,prepareCSVBatch} from './csv-batch.js';
 import {previewBookingCSV} from './booking-csv.js';
 import {combineUnifiedBitcoinDocuments,previewUnifiedBitcoin,confirmUnifiedBitcoin} from './unified-bitcoin.js';
 import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
-import {BITPANDA_SOURCE,bitpandaEarnStream,bitpandaPositionCompatible,bitpandaTime,previewBitpandaImport,confirmBitpandaImport,prepareBitpandaSourcePlan} from './bitpanda-import.js';
+import {BITPANDA_SOURCE,bitpandaEarnStream,bitpandaFiatCreditTerms,bitpandaPositionCompatible,bitpandaTime,previewBitpandaImport,confirmBitpandaImport,prepareBitpandaSourcePlan} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.js';
 import {openingOverlap,openingOverlapText,journalOpeningIndex} from './transactions.js';
@@ -881,11 +881,11 @@ function bitpandaReview(source,preview){
    return [...directStreams(row),...(otherFee?streamsByAsset.get(feeAsset)??[]:[])];
   }));
   if(['reward-destination-open','deposit-destination-open'].includes(group.code))streams.add(bitpandaEarnStream(rows[0]));
-  // A proven fee-free credit does not consume the prior cash balance or lots.
+  // A proven credit covers its own fee and does not consume earlier cash or lots.
   const creditOnly=legs.length===1&&rows[0].values['In/Out']==='incoming'&&
-   rows[0].numbers.Fee==='0'&&(rows[0].numbers['Tax Fiat']==='0'||
+   (group.fiatCredit||rows[0].numbers.Fee==='0'&&(rows[0].numbers['Tax Fiat']==='0'||
     rows[0].values['Asset class']==='Cryptocurrency'&&rows[0].numbers['Tax Fiat']===null)&&
-   ['reward','deposit'].includes(rows[0].kind);
+   ['reward','deposit'].includes(rows[0].kind));
   batch.push({group,streams,row:rows[0],creditOnly});batches.set(time,batch);
  }
  for(const [,batch] of [...batches].sort(([a],[b])=>a-b)){
@@ -926,7 +926,8 @@ function bitpandaReview(source,preview){
      reason:downstream?'Vorheriger oder zeitgleicher Bitpanda-Vorgang im verbundenen Quellbereich ist offen.':group.message});
    }else{
     accepted.push(...group.memberIds);
-    operations[group.status==='neutral'?'neutral':'automatic']++;
+    const kind=group.fiatCredit?'confirmedFiatCredit':group.status==='neutral'?'neutral':'automatic';
+    operations[kind]=(operations[kind]??0)+1;
    }
   }
  }
@@ -1104,15 +1105,26 @@ function automaticPackage(model,kind,files,review){
    row.values['Asset class']==='Cryptocurrency'&&row.values['In/Out']==='incoming'&&['deposit','reward'].includes(row.kind)&&
    (stakingStreams.has(row.streamId)||oldBindings.has(bitpandaEarnStream(row))||possibleCustodyAccounts.get(row.asset)?.size>1)
   ).map(row=>row.id));
-  const options={netConfirmed:true,nativeAccounting:true,feeModes,assignmentIssues,unresolvedCreditDestinations};
+  const options={netConfirmed:true,nativeAccounting:true,feeModes,assignmentIssues,unresolvedCreditDestinations,
+   fiatCreditChoices:review?.bitpandaFiatCredits};
   let preview=previewBitpandaImport(base,inputs,assignments,{...options,selectedGroups});
+  const groups=new Map(preview.groups.map(group=>[group.id,group]));
+  const fiatCreditOffers=review?source.groups.flatMap(row=>{
+   const group=groups.get(row.id),target=assignedPosition(row.streamId),terms=bitpandaFiatCreditTerms(row);
+   if(!terms||!group||!bitpandaPositionCompatible(target,'EUR','cash')||
+    !(['fee-treatment-open','fiat-credit-evidence-conflict'].includes(group.code)||
+     group.fiatCredit&&['ready','blocked'].includes(group.status)))return [];
+   const {line,fileIndex}=row.occurrences[0];
+   return [{id:row.id,source:row.payload,positionId:target.id,wallet:base.accounts.find(a=>a.id===target.accountId).name,
+    file:files[fileIndex].name,line,terms,confirmed:group.fiatCredit??null}];
+  }):[];
   const {accepted,findings,operations}=review?bitpandaReview(source,preview):{findings:importGroupFindings(preview)};
   if(review&&accepted.length<(selectedGroups??source.groups).length){
    preview=previewBitpandaImport(base,inputs,assignments,{...options,selectedGroups:accepted});
    if(preview.issues.length)throw Error(preview.issues[0].message);
   }
   if(!review&&preview.issues.length)throw Error([...new Set(preview.issues.map(i=>i.message))].slice(0,4).join(' '));
-  const outcome={duplicates:preview.duplicates,findings:findings.filter(f=>f.code!=='position-decision'),operations,
+  const outcome={duplicates:preview.duplicates,findings:findings.filter(f=>f.code!=='position-decision'),operations,fiatCreditOffers,
    decisions:[...decisions.values()]};
   if(!preview.ready)return {draft:model,...outcome,
    excluded:review?[]:preview.groups.map(group=>openingOverlapText[group.status]).filter(Boolean)};
@@ -1202,7 +1214,8 @@ export function planBookingFileSelection(model,documents,review){
     occurrences:member.occurrences.map(({file,line})=>({file:valid[file].name,line}))}))})));
    reports.push({...report,bookings:added.length,positions:next.positions.filter(p=>!positions.has(p.id)).length,
     duplicates,accounts,from:days[0],to:days.at(-1),excluded,...(evidenceUpdates?{evidenceUpdates}:{}),
-    ...(result.operations?{operations:result.operations}:{})});
+    ...(result.operations?{operations:result.operations}:{}),
+    ...(result.fiatCreditOffers?.length?{fiatCreditOffers:result.fiatCreditOffers}:{})});
    draft=next;
   }catch(error){
    reports.push({...report,blocked:error.message});
