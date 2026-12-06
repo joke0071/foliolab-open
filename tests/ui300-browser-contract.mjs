@@ -18,6 +18,9 @@ export async function ui300BrowserContract({p,nav,record,scan,engine,scans}){
   for(const [i,quantity] of ['100','20','10'].entries())executeTransaction(m,{type:'deposit',positionId:'ui300-cash',date:dates[i],quantity});
   const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();return dates;
  });
+ const diagnostic=process.env.UI300_OFFLINE_DIAGNOSTIC
+  ?await (await import('./ui300-offline-diagnostic.mjs')).observeUI300OfflineReload(p,process.env.UI300_OFFLINE_DIAGNOSTIC)
+  :null;
  await p.reload();await ready();await nav('dashboard');const before=await record();
  await navigationFocusBrowserContract({p,nav,record,engine});
  assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'','healthy sidebar has no permanent success card');
@@ -77,8 +80,24 @@ export async function ui300BrowserContract({p,nav,record,scan,engine,scans}){
   assert.equal(await p.locator('.page.active .compact-panel-head h2').evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)),true);await scan('UI300 compact headings 200% '+page);await p.screenshot({path:`${out}/${engine}-${page}-headings-text200.png`,fullPage:true});
   await p.evaluate(()=>{for(const e of document.querySelectorAll('[data-ui300-font]')){e.style.fontSize=e.dataset.ui300Font;delete e.dataset.ui300Font;}});}
  await nav('more');assert.equal(await p.locator('#pageKicker').isVisible(),false);
- await nav('dashboard');await p.context().setOffline(true);await p.reload();await ready();assert.match(await p.locator('#totalValue').innerText(),/130,00/);await p.context().setOffline(false);assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'','offline reload retains local success without a sidebar card');
- assert.deepEqual(await record(),before,'period, navigation, reflow, keyboard and offline reload preserve exact canonical bytes and revision');
+ await nav('dashboard');
+ diagnostic?.begin();
+ try{
+  await p.context().setOffline(true);
+  diagnostic?.reloading();
+  const response=await p.reload();
+  diagnostic?.reloaded(response);
+  await ready();
+  if(diagnostic)await diagnostic.ready();
+  assert.match(await p.locator('#totalValue').innerText(),/130,00/);
+  await p.context().setOffline(false);
+  assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'','offline reload retains local success without a sidebar card');
+  assert.deepEqual(await record(),before,'period, navigation, reflow, keyboard and offline reload preserve exact canonical bytes and revision');
+ }catch(error){
+  if(diagnostic)await diagnostic.finish(error);
+  throw error;
+ }
+ if(diagnostic)await diagnostic.finish();
  await p.setViewportSize({width:390,height:900});
  // A recorded position with an undated quote leaves the journal valuation open.
  await p.evaluate(async()=>{
