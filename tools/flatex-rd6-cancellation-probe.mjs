@@ -139,6 +139,7 @@ function reviewCase({caseId,legs},claims,{byOrder,byInstrument}){
   historyReview:{
    sameDayInEitherStream:[0,1].some(i=>dates[i].bookingDate===dates[i+2].bookingDate||dates[i].valueDate===dates[i+2].valueDate),
    possibleLaterSale:history.some(({row})=>row.kind==='order-sell'),
+   possibleLaterAcquisition:history.some(({row})=>row.kind==='order-buy'),
    possibleLaterSameSideExecution:history.some(({row})=>row.kind==='order-'+order.type),
    otherInstrumentActivity:history.some(({row})=>!['order-buy','order-sell'].includes(row.kind)),
    fifo:null,costBasis:null,valuation:null,feeReversal:null,taxReversal:null,

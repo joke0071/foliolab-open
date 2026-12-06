@@ -38,7 +38,7 @@ test('independently linked records prove exact opposite booked shares and cash o
   cashReversal:{bookingDate:'2003-09-18',valueDate:'2003-09-22',cashDeltaEURExact:'45.125'},
  });
  assert.deepEqual(result.historyReview,{
-  sameDayInEitherStream:false,possibleLaterSale:false,possibleLaterSameSideExecution:false,otherInstrumentActivity:false,
+  sameDayInEitherStream:false,possibleLaterSale:false,possibleLaterAcquisition:false,possibleLaterSameSideExecution:false,otherInstrumentActivity:false,
   fifo:null,costBasis:null,valuation:null,feeReversal:null,taxReversal:null,
  });
 });
@@ -46,11 +46,16 @@ test('independently linked records prove exact opposite booked shares and cash o
 test('sale cancellation points back to the sale without creating a new acquisition or cost basis',()=>{
  const sellText=buyText.replace('Kauf','Verkauf');
  const report=caseFor({
-  depot:[{...originalDepot,5:reversalDepot[5],7:sellText},{...reversalDepot,5:originalDepot[5],7:'Storno '+sellText}],
+  depot:[
+   {...originalDepot,5:reversalDepot[5],7:sellText},{...reversalDepot,5:originalDepot[5],7:'Storno '+sellText},
+   {...originalDepot,1:'24.09.2003',2:'25.09.2003',7:buyText.replace('041','049'),8:'LATER-ACQUISITION'},
+  ],
   cash:[{...originalCash,4:sellText,6:reversalCash[6]},{...reversalCash,4:'Storno '+sellText,6:originalCash[6]}],
  });
  assert.equal(report.status,'verified-opposite-effects');
  assert.equal(report.records.depotReversal.quantityDeltaExact,'1.875000000000000001');
+ assert.equal(report.historyReview.possibleLaterAcquisition,true);
+ assert.equal(report.historyReview.possibleLaterSameSideExecution,false);
  assert.equal(report.historyReview.costBasis,null);
 });
 
@@ -91,7 +96,7 @@ test('separate fills, competing cancellations and replacement executions remain 
  const report=caseFor({depot:[originalDepot,reversalDepot,otherBuy,sale,lot]});
  assert.equal(report.status,'verified-opposite-effects');
  assert.deepEqual(report.historyReview,{
-  sameDayInEitherStream:false,possibleLaterSale:true,possibleLaterSameSideExecution:true,otherInstrumentActivity:true,
+  sameDayInEitherStream:false,possibleLaterSale:true,possibleLaterAcquisition:true,possibleLaterSameSideExecution:true,otherInstrumentActivity:true,
   fifo:null,costBasis:null,valuation:null,feeReversal:null,taxReversal:null,
  });
 });
@@ -104,6 +109,11 @@ test('fee or tax rows do not qualify as settlement reversals even with an exact 
   const separate=check(cancellationFixture({cash:[originalCash,reversalCash,charge]}));
   assert.equal(separate.summary.chargeCancellationSourceRecords,1);
   assert.equal(separate.cases[0].reason,'additional-fee-or-tax-record');
+  const unlinked=check(cancellationFixture({cash:[originalCash,reversalCash,{...charge,4:'Storno '+label}]}));
+  assert.equal(unlinked.summary.chargeCancellationSourceRecords,1);
+  assert.equal(unlinked.summary.cancellationRecordsOutsideVerifiedCases,1);
+  assert.equal(unlinked.cases[0].historyReview.taxReversal,null);
+  assert.equal(unlinked.cases[0].historyReview.feeReversal,null);
  }
 });
 
