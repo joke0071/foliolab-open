@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {chromium,firefox,webkit} from 'playwright';
+import * as rd2Identity from './ap43-rd2-identity-fixture.mjs';
 import {backup,blankModel,createAccount,createPosition,createProvider,safeImport} from '../src/model.js';
 import {decryptPasswordBackup} from '../src/backup-vault.js';
 import {acceptHistory,checkpointHistory,historyPreview,portableWalletHistory} from '../src/wallet-history-state.js';
@@ -274,6 +275,53 @@ async function run(name){
   assert.equal(await page.locator('#undoBookingAction').isVisible(),Boolean(before.bookingUndo));
   await page.waitForFunction(id=>document.activeElement?.id===id,before.bookingUndo?'undoBookingAction':'openCSVImport');
  };
+ const verifyKrakenSourceIdentity=async()=>{
+  const {original,duplicate,changed,foreign,otherBranch,bittrRepeat,balance,quantity,fee}=rd2Identity;
+  const blank=await read(),initialDisk=await readDisk(page);
+  await picker(original);await preview();
+  await page.getByText('+'+balance+' S',{exact:true}).waitFor();
+  assert.deepEqual(await readDisk(page),initialDisk);
+  await save();
+  const imported=await read(),stored=await readDisk(page),afterWrites=await writes();
+  assert.equal(imported.revision,blank.revision+1);
+  assert.deepEqual(imported.model.bookings.map(b=>[b.type,b.quantityExact]).sort(),[['deliver_in',quantity],['fee',fee]]);
+  assert.equal(imported.model.csvSourceState.links.length,1);
+  for(const openFiles of [files=>picker(files,true),drop]){
+   await openFiles([changed,foreign]);await preview();
+   assert.match(await page.locator('#csvReviewStatus').textContent(),/1 neue Buchung ·.*1 offen/);
+   await page.getByText('+37 EUR',{exact:true}).waitFor();
+   assert.match(await page.locator('[data-import-case] > summary').textContent(),/Ledger-ID.*widersprüchliche Quellfelder/);
+   assert.deepEqual(await readDisk(page),stored);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),stored);
+   assert.deepEqual(await writes(),afterWrites);
+  }
+  await picker(duplicate);await closed();
+  await page.locator('#bookingImportResult').getByText(labels.duplicate,{exact:true}).waitFor();
+  assert.deepEqual(await readDisk(page),stored);
+  await undo(blank);
+  const undone=await readDisk(page),undoneWrites=await writes();
+  await drop([otherBranch,original]);await preview();
+  assert.match(await page.locator('#csvReviewStatus').textContent(),/1 neue Buchung ·.*2 offen/);
+  await page.getByText('+0.75 ETH',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-import-case] > summary').filter({hasText:/Ledger-ID.*widersprüchliche Quellfelder/}).count(),2);
+  assert.deepEqual(await readDisk(page),undone);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),undone);
+  assert.deepEqual(await writes(),undoneWrites);
+  await picker(bittrRepeat);await preview();
+  assert.match(await page.locator('#csvReviewStatus').textContent(),/3 neue Buchungen ·.*0 offen/);
+  await page.getByText('Dateien und Formatdetails',{exact:true}).click();
+  const bittrSource=page.locator('[data-csv-profile=bittr]');
+  assert.match(await bittrSource.innerText(),/2 Quellzeilen/);
+  await bittrSource.getByText('1 Formatbefunde',{exact:true}).click();
+  await bittrSource.getByText('Zeile 4 · Identische Wiederholung eines Bittr-Kaufbelegs.',{exact:true}).waitFor();
+  assert.deepEqual(await readDisk(page),undone);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),undone);
+  assert.deepEqual(await writes(),undoneWrites);
+  console.log(name+' AP43.RD.2 · Kraken-Ledger-ID, Bittr-Zeilenstatus, exakte Mengen, Wiederimport und Vorschau');
+ };
  const verifyBitpandaFieldRoles=async()=>{
   const blank=await read(),beforeWrites=await writes();
   const cases=[
@@ -344,6 +392,7 @@ async function run(name){
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+  await verifyKrakenSourceIdentity();
   await verifyBitpandaFieldRoles();
   const initial=ledger('Januar.csv',[reward]);
   const secondReward={...reward,'Operation Date':'2025-02-01T04:00:00Z','Operation Hash':'b'.repeat(64)};
