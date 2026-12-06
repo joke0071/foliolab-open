@@ -805,7 +805,7 @@ function automaticKraken(model,files,review){
   const group=byGroup.get(issue.id);
   const occurrence=group?.members[0].occurrences[0];
   return {...issue,...(occurrence?{fileIndex:occurrence.file,line:occurrence.line}:{}),...conflictLocations.get(issue.id),reason:group?.primary?.reason??
-   (group?.dependentOn.length?'Folgebefund: Quellsaldo hängt von einer offenen Vorgängergruppe ab.':issue.reason)};
+   (group?.dependentOn.length?'Folgebefund: Saldenpfad durch eine offene Gruppe im verbundenen Quellbereich gesperrt.':issue.reason)};
  })];
  if(!review&&!applied.length&&findings.length)throw Error([...new Set(findings.map(i=>i.reason))].slice(0,4).join(' '));
  const excluded=review?[]:findings.map(issue=>issue.reason);

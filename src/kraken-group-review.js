@@ -15,8 +15,8 @@ export function krakenGroupReview(plan,assignments,sourceConflicts){
     beforeExact:row.beforeExact,balanceExact:row.balanceExact,deltaExact:row.deltaExact,
     positionId:assignments[row.streamId]??null})),
    predecessors:[...(plan.predecessors.get(id)??[])], anchors:[],
-   primary:message?{code:conflict?'source-conflict':result.code??result.status,reason:message}:null,
-   balanceFailures:result?.balanceFailures??[],dependentOn:[],
+   primary:message&&!result?.dependentOn?.length?{code:conflict?'source-conflict':result.code??result.status,reason:message}:null,
+   balanceFailures:result?.balanceFailures??[],dependentOn:result?.dependentOn??[],
    coverage:{quantity:result?.status==='ready'?'journal-projection':result?.status==='existing'?'owned-journal':'source-observations',
     lotOrigin:'unproven-by-source-balance',costBasis:'unproven-by-source-balance',valuation:'unproven-by-source-balance'}};
  });

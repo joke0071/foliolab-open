@@ -5,7 +5,8 @@ import {inspectCSVBytes} from '../src/csv-intake.js';
 import {planBookingFileSelection} from '../src/shared-import.js';
 import {prepareKrakenSourcePlan} from '../src/kraken-source-plan.js';
 import {ledgerQuantityAudit} from '../src/transactions.js';
-import {event,fullEight,ledgerFile,missingEvidence,missingThird,unknownType} from './ap43-rd3-fixture.mjs';
+import {ambiguousComponents,event,fullEight,inlineFeeComponent,ledgerFile,linkedComponents,missingEvidence,missingThird,
+ resolvedComponents,reverseSimultaneous,simultaneous,unknownType} from './ap43-rd3-fixture.mjs';
 
 const inspect=file=>inspectCSVBytes(file.buffer,{name:file.name});
 const take=(model,...files)=>planBookingFileSelection(model,files.map(inspect),{accounts:{},transfers:{}});
@@ -159,4 +160,77 @@ test('a unique same-time path connects only its proved terminal balance to the n
  assert.deepEqual(second.predecessors,[{id:first.id,streamId:first.members[0].streamId,linked:true}]);
  assert.deepEqual(third.predecessors,[{id:second.id,streamId:second.members[0].streamId,linked:true}]);
  assert.deepEqual(quantities(result),{EUR:'3.7'});
+});
+
+test('a primary source error holds its same-time successor while the same symbol in another wallet remains bookable',()=>{
+ const model=blankModel(),before=JSON.stringify(model);
+ const established=planBookingFileSelection(model,[inspect(simultaneous)]);
+ assert.equal(established.draft,model);
+ assert.equal(established.count,0);
+ for(const file of [simultaneous,reverseSimultaneous]){
+  const result=take(model,file),[eth]=result.draft.positions;
+  assert.deepEqual(quantities(result),{ETH:'0.71307'});
+  assert.deepEqual(result.draft.bookings.map(b=>[b.type,b.quantityExact]).sort(),[['deliver_in','0.71324'],['fee','0.00017']]);
+  assert.equal(result.draft.accounts.find(account=>account.id===eth.accountId).name,'Earn');
+  const [root]=result.bookingGroups.filter(group=>group.members[0].role==='unsupported'&&group.members[0].asset==='EUR');
+  const follower=result.bookingGroups.find(group=>group.members[0].balanceExact==='21.13');
+  assert.equal(root.primary.code,'source-group');
+  assert.deepEqual(follower.dependentOn,[root.id]);
+  assert.equal(follower.primary,null);
+  assert.deepEqual(follower.predecessors,[]);
+  assert.ok(result.bookingGroups.every(group=>group.anchors.length===0));
+  const prior=restore(result),reselected=take(prior,reverseSimultaneous);
+  assert.equal(reselected.draft,prior);
+  assert.equal(reselected.reports[0].duplicates,1);
+  assert.deepEqual(reselected.findings.map(finding=>finding.id).sort(),result.findings.map(finding=>finding.id).sort());
+ }
+ assert.equal(JSON.stringify(model),before);
+});
+
+test('a reference with conflicting timestamps only connects other groups to the leg at each timestamp',()=>{
+ const input=ledgerFile('Widersprüchliche Zeitpunkte.csv',[
+  event('mistimed/cash',42,{type:'spend',amount:'-2.5',balance:'5.4'}),
+  event('mistimed/receipt',43,{type:'receive',asset:'ETH',subclass:'crypto',feecurrency:'ETH',amount:'0.45',balance:'0.45'}),
+  event('early-independent',42,{asset:'ETH',subclass:'crypto',feecurrency:'ETH',amount:'0.62',balance:'0.62'}),
+  event('late-connected',43,{asset:'ETH',subclass:'crypto',feecurrency:'ETH',amount:'0.012',balance:'0.632'}),
+ ]);
+ const result=take(blankModel(),input);
+ assert.deepEqual(quantities(result),{ETH:'0.62'});
+ const invalid=result.bookingGroups.find(group=>group.members.length===2);
+ assert.match(invalid.primary.reason,/verschiedene Zeitpunkte/);
+ const dependent=result.bookingGroups.find(group=>group.members[0].balanceExact==='0.632');
+ assert.deepEqual(dependent.dependentOn,[invalid.id]);
+ assert.equal(dependent.primary,null);
+});
+
+test('a transitive trade chain keeps the debit, credit and third fee streams in the same component',()=>{
+ const partial=take(blankModel(),linkedComponents);
+ assert.deepEqual(quantities(partial),{BTC:'0.0903',ADA:'1.27'});
+ const root=partial.bookingGroups.find(group=>group.members[0].role==='unsupported');
+ const dependents=partial.bookingGroups.filter(group=>group.dependentOn.includes(root.id));
+ assert.deepEqual(dependents.map(group=>group.members.map(row=>row.asset).sort().join('/')).sort(),['BTC','BTC/ETH/SOL','ETH/EUR']);
+ assert.ok(dependents.every(group=>group.primary===null&&group.predecessors.every(link=>link.id!==root.id||!link.linked)));
+ const prior=restore(partial),ready=take(prior,resolvedComponents);
+ assert.deepEqual(quantities(ready),{EUR:'22.25',ETH:'0.41',SOL:'2.4',BTC:'0.0934973',ADA:'1.27'});
+ assert.deepEqual(ready.findings,[]);
+ assert.deepEqual(ready.draft.bookings.filter(b=>b.type==='fee').map(b=>[b.quantityExact,b.amountExactEUR]),[['0.0000027',null]]);
+ assert.ok(ledgerQuantityAudit(ready.draft).ok);
+ const restored=restore(ready),reselected=take(restored,resolvedComponents);
+ assert.equal(reselected.draft,restored);
+ assert.equal(reselected.reports[0].duplicates,6);
+});
+
+test('alternative exact paths block only the shared scope, and an inline fee links its own wallet',()=>{
+ const ambiguous=take(blankModel(),ambiguousComponents);
+ assert.deepEqual(quantities(ambiguous),{SOL:'0.425'});
+ assert.deepEqual(ambiguous.bookingGroups.filter(group=>group.status==='blocked').map(group=>group.primary.code),Array(4).fill('ambiguous-order'));
+ assert.ok(ambiguous.bookingGroups.every(group=>group.predecessors.length===0&&group.anchors.length===0));
+ const inline=take(blankModel(),inlineFeeComponent);
+ assert.deepEqual(quantities(inline),{BTC:'0.06'});
+ const root=inline.bookingGroups.find(group=>group.members[0].asset==='EUR');
+ const sameWallet=inline.bookingGroups.find(group=>group.members[0].balanceExact==='0.08');
+ assert.match(root.primary.reason,/Drittgebühr ohne eigenen exakt abgleichbaren Saldobeleg/);
+ assert.deepEqual(sameWallet.dependentOn,[root.id]);
+ assert.equal(sameWallet.primary,null);
+ assert.equal(inline.draft.bookings.some(b=>b.type==='fee'),false);
 });

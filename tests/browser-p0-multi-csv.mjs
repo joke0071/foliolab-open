@@ -18,7 +18,7 @@ import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
 import {bitpanda,csvFile,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
 import {complete,conflictingLegacy,fee,funding,rd2CSV,transfer} from './ap43-rd2-fixture.mjs';
-import {missingEvidence,missingThird} from './ap43-rd3-fixture.mjs';
+import {ambiguousComponents,inlineFeeComponent,linkedComponents,missingEvidence,missingThird,reverseSimultaneous,simultaneous} from './ap43-rd3-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -369,6 +369,41 @@ async function run(name){
   await reset();
   console.log(name+' AP43.RD.3 · Gruppenursache, Saldoanker, Nachlieferung und Abbruch über Picker und Drop');
  };
+ const verifyKrakenSimultaneousScopes=async()=>{
+  const disk=await readDisk(page),beforeWrites=await writes();
+  for(const select of [files=>picker(files,true),drop]){
+   for(const [file,status,expected,reason] of [
+    [simultaneous,/2 neue Buchungen ·.*3 offen/,['+0.71307 ETH'],/Folgebefund/],
+    [linkedComponents,/2 neue Buchungen ·.*4 offen/,['+0.0903 BTC','+1.27 ADA'],/Folgebefund/],
+    [ambiguousComponents,/1 neue Buchung ·.*4 offen/,['+0.425 SOL'],/mehrere vollständige Reihenfolgen/],
+    [inlineFeeComponent,/1 neue Buchung ·.*2 offen/,['+0.06 BTC'],/Drittgebühr ohne eigenen exakt abgleichbaren Saldobeleg/],
+   ]){
+    await select([file]);await preview();
+    assert.match(await page.locator('#csvReviewStatus').innerText(),status);
+    const balances=page.locator('h4').filter({hasText:'Saldoänderungen je Konto'}).locator('xpath=following-sibling::*[1]');
+    assert.deepEqual((await balances.locator('span').allTextContents()).flatMap(text=>text.split(' · ')).sort(),expected.sort());
+    assert.ok(await page.locator('[data-import-case] > summary').filter({hasText:reason}).count()>0);
+    await page.getByText('Kraken-Buchungsgruppen und Quellsalden',{exact:true}).click();
+    assert.equal(await page.getByText('Dokumentierter Mengenanker',{exact:true}).count(),0);
+    assert.deepEqual(await readDisk(page),disk);
+    await page.locator('#cancelDialog').click();await closed();
+    assert.deepEqual(await readDisk(page),disk);
+    assert.deepEqual(await writes(),beforeWrites);
+   }
+  }
+  await picker(simultaneous);await preview();await save(labels.partial);
+  const stored=await read(),after=await readDisk(page),afterWrites=await writes();
+  assert.deepEqual(stored.model.positions.map(p=>[p.symbol,p.quantityExact]),[['ETH','0.71307']]);
+  assert.deepEqual(stored.model.bookings.map(b=>[b.type,b.quantityExact]).sort(),[['deliver_in','0.71324'],['fee','0.00017']]);
+  await drop([reverseSimultaneous]);await preview();
+  assert.match(await page.locator('#csvReviewStatus').innerText(),/0 neue Buchungen ·.*3 offen/);
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),after);
+  assert.deepEqual(await writes(),afterWrites);
+  await reset();
+  console.log(name+' AP43.RD.3 · Zeitgleiche Quellbereiche, transitive Beine, Drittgebühr und Wiederwahl über Picker und Drop');
+ };
  const verifyBitpandaFieldRoles=async()=>{
   const blank=await read(),beforeWrites=await writes();
   const cases=[
@@ -440,6 +475,7 @@ async function run(name){
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
   await verifyKrakenSourceIdentity();
+  await verifyKrakenSimultaneousScopes();
   await verifyKrakenGroupReview();
   await verifyBitpandaFieldRoles();
   const initial=ledger('Januar.csv',[reward]);
