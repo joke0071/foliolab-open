@@ -607,6 +607,12 @@ async function run(name){
    const start=await read(),disk=await readDisk(page),beforeWrites=await writes();
    await route([file,unknown]);await preview();
    assert.match(await page.locator('#csvReviewStatus').textContent(),/3 neue Buchungen/);
+   await card.locator('summary').click();
+   const referenceField=card.getByLabel('Transaktionsreferenz laut Anbieterbeleg');
+   await referenceField.fill(fiatCreditReference);
+   await referenceField.press('Enter');
+   assert.equal(await page.locator('#editDialog').isVisible(),true);
+   assert.deepEqual(await readDisk(page),disk);
    await confirm({reference:'LAB-EUR-FERN'});
    await page.getByText('Anbieterbeleg muss zur selben Referenz, zum EUR-Wallet und zu Brutto, Gebühr und Netto der Quellzeile passen.').waitFor();
    await confirm({net:'171.37499'});

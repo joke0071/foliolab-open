@@ -2675,6 +2675,9 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   }
  }
  $('csvReview').addEventListener('change',reviseNativePreview);
+ $('csvReview').addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&event.target.matches('[data-fiat-credit-field]'))event.preventDefault();
+ });
  $('csvReview').addEventListener('click',event=>{
   const {importRetain,fiatCreditConfirm,fiatCreditRemove,source,position}=event.target.dataset;
   if(importRetain)reviseNativePreview(event);
