@@ -8,7 +8,7 @@ import {cashCSVTarget,prepareCSVBatch} from './csv-batch.js';
 import {previewBookingCSV} from './booking-csv.js';
 import {combineUnifiedBitcoinDocuments,previewUnifiedBitcoin,confirmUnifiedBitcoin} from './unified-bitcoin.js';
 import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
-import {BITPANDA_SOURCE,previewBitpandaImport,confirmBitpandaImport,prepareBitpandaSourcePlan} from './bitpanda-import.js';
+import {BITPANDA_SOURCE,bitpandaStreams,bitpandaTime,previewBitpandaImport,confirmBitpandaImport,prepareBitpandaSourcePlan} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.js';
 import {openingOverlap,openingOverlapText,journalOpeningIndex} from './transactions.js';
@@ -845,6 +845,62 @@ function importGroupFindings(plan){
  });
 }
 
+// A missing movement leaves the subsequent quantity/FIFO history of its streams open.
+// At the same instant, follow every connected leg before retaining any new movement.
+function bitpandaReview(source,preview){
+ const byId=new Map(source.groups.map(row=>[row.id,row]));
+ const batches=new Map(),blockedStreams=new Set(),accepted=[],findings=[];
+ const streamsByAsset=new Map();
+ for(const row of source.groups){
+  const streams=streamsByAsset.get(row.asset)??new Set();
+  streams.add(row.streamId);streamsByAsset.set(row.asset,streams);
+  if(row.cashStreamId){
+   const fiat=row.values.Fiat,cash=streamsByAsset.get(fiat)??new Set();
+   cash.add(row.cashStreamId);streamsByAsset.set(fiat,cash);
+  }
+ }
+ for(const group of preview.groups){
+  const rows=group.memberIds.map(id=>byId.get(id));
+  if(group.status==='existing'||group.status==='opening-included'){
+   accepted.push(...group.memberIds);
+   if(group.message)findings.push({id:group.id,...rows[0].occurrences[0],reason:group.message});
+   continue;
+  }
+  const legs=rows.flatMap(row=>[row,...(row.alternatives??[])]);
+  const time=Math.min(...legs.map(bitpandaTime));
+  const batch=batches.get(time)??[];
+  const streams=new Set(legs.flatMap(row=>{
+   const feeAsset=row.values['Fee asset'];
+   const otherFee=row.numbers.Fee!==null&&units(row.numbers.Fee)>0n&&feeAsset!==row.asset;
+   return [...bitpandaStreams(row),...(otherFee?streamsByAsset.get(feeAsset)??[]:[])];
+  }));
+  batch.push({group,streams,row:rows[0]});batches.set(time,batch);
+ }
+ for(const [,batch] of [...batches].sort(([a],[b])=>a-b)){
+  const byStream=new Map(),queue=[];
+  for(const item of batch){
+   if(item.group.message||[...item.streams].some(stream=>blockedStreams.has(stream)))queue.push(item);
+   for(const stream of item.streams){
+    const neighbors=byStream.get(stream)??[];
+    neighbors.push(item);byStream.set(stream,neighbors);
+   }
+  }
+  const blocked=new Set(queue),visited=new Set();
+  for(const item of queue)for(const stream of item.streams){
+   if(visited.has(stream))continue;
+   visited.add(stream);blockedStreams.add(stream);
+   for(const neighbor of byStream.get(stream))if(!blocked.has(neighbor)){blocked.add(neighbor);queue.push(neighbor);}
+  }
+  for(const item of batch){
+   const {group,row}=item;
+   if(blocked.has(item))findings.push({id:group.id,...(group.occurrence??row.occurrences[0]),
+    reason:group.message??'Vorheriger oder zeitgleicher Bitpanda-Vorgang im verbundenen Quellbereich ist offen.'});
+   else accepted.push(...group.memberIds);
+  }
+ }
+ return {accepted,findings};
+}
+
 function automaticFlatex(model,files,review){
  const outcome=(preview,excluded=[])=>({
   draft:preview.ready||preview.evidenceUpdates?preview.simulated:model,
@@ -930,44 +986,54 @@ function automaticPackage(model,kind,files,review){
   if(providerIds.size>1)throw Error('Bitpanda-Konto ist mehrdeutig.');
   const providerId=[...providerIds][0]??'csv-p-'+digest('bitpanda');
   if(!base.providers.some(p=>p.id===providerId))base.providers.push(createProvider({id:providerId,name:'Bitpanda',type:'exchange'}));
-  const assign=(stream,symbol,kind)=>{
+  const assigned=new Set(),retainedPositions=new Map();
+  for(const ids of oldBindings.values())for(const id of ids)retainedPositions.set(id,(retainedPositions.get(id)??0)+1);
+  const sourceProducts=new Map();
+  for(const row of source.groups){
+   const streams=sourceProducts.get(row.asset)??new Set();
+   streams.add(row.streamId);sourceProducts.set(row.asset,streams);
+  }
+  const assign=(stream,symbol,kind,spot=null)=>{
    if(!stream||assignments[stream])return;
    const retained=oldBindings.get(stream);
-   if(retained?.size>1)throw Error('Bitpanda-Quellbereich besitzt mehrere Zielpositionen.');
-   const matches=base.positions.filter(p=>p.providerId===providerId&&!p.wallet?.enabled&&p.kind===kind&&
+   if(retained?.size>1)return;
+   const role=kind==='cash'?'Fiatkonto':spot?'Earn':'Spot';
+   const accountId='csv-a-'+digest(['bitpanda',providerId,role,kind==='cash'?symbol:null]);
+   const generatedId='csv-pos-'+digest(['bitpanda',accountId,stream]);
+   const matches=model.positions.filter(p=>p.providerId===providerId&&!p.wallet?.enabled&&p.managementSource!=='wallet'&&p.kind===kind&&
+    !retainedPositions.has(p.id)&&(spot?p.id===generatedId:model.accounts.find(a=>a.id===p.accountId)?.name!=='Earn')&&
     (kind==='cash'?p.currency===symbol:p.symbol===symbol));
-   if(!retained&&matches.length>1)throw Error('Bitpanda-Position '+symbol+' ist mehrdeutig.');
+   if(!retained&&(matches.length>1||kind==='crypto'&&!spot&&matches.length&&sourceProducts.get(symbol).size>1))return;
    let id=retained?[...retained][0]:matches[0]?.id;
+   if(id&&(assigned.has(id)||retainedPositions.get(id)>1))return;
    if(!id){
-    const type=kind==='cash'?'checking':'exchange',role=kind==='cash'?'Fiatkonto':'Spot';
-    const accountId='csv-a-'+digest(['bitpanda',providerId,role,kind==='cash'?symbol:null]);
+    if(base.positions.some(p=>p.id===generatedId))return;
+    const type=kind==='cash'?'checking':'exchange';
     if(!base.accounts.some(a=>a.id===accountId))base.accounts.push(createAccount({id:accountId,providerId,name:role,type,
      currency:'EUR'},base));
-    id='csv-pos-'+digest(['bitpanda',accountId,stream]);
-    base.positions.push(createPosition({id,providerId,accountId,name:symbol,symbol,kind,currency:'EUR',
+    id=generatedId;
+    base.positions.push(createPosition({id,providerId,accountId,name:spot?.name??symbol,symbol,coinId:spot?.coinId,kind,currency:'EUR',
      price:kind==='cash'?1:0,managementSource:'transactions'},base));
     generated.add(id);
    }
-   assignments[stream]=id;
+   assignments[stream]=id;assigned.add(id);
   };
+  const assignedPosition=stream=>base.positions.find(p=>p.id===assignments[stream]);
   for(const row of source.groups){
-   if(row.earnStreamId&&!oldBindings.has(row.earnStreamId))continue;
-   assign(row.streamId,row.asset,row.values['Asset class']==='Fiat'?'cash':'crypto');
-   assign(row.cashStreamId,row.values.Fiat,'cash');
-   if(row.earnStreamId&&oldBindings.get(row.earnStreamId)?.size===1)assignments[row.earnStreamId]=[...oldBindings.get(row.earnStreamId)][0];
+   if(row.asset&&row.asset!=='-')assign(row.streamId,row.asset,row.values['Asset class']==='Fiat'?'cash':'crypto');
+   if(row.values.Fiat==='EUR')assign(row.cashStreamId,row.values.Fiat,'cash');
+   const spot=row.earnStreamId&&assignedPosition(row.streamId);
+   if(spot)assign(row.earnStreamId,row.asset,'crypto',spot);
   }
   const feeModes=Object.fromEntries(source.groups.filter(row=>['buy','sell'].includes(row.kind)&&row.numbers.Fee!==null)
    .map(row=>[row.id,'included']));
   const selectedGroups=review?.held.size?source.groups.filter(row=>![row.id,row.swapPartner].some(id=>
    review.held.has(JSON.stringify([BITPANDA_SOURCE,id])))).map(row=>row.id):null;
   let preview=previewBitpandaImport(base,inputs,assignments,{netConfirmed:true,nativeAccounting:true,feeModes,selectedGroups});
-  const findings=importGroupFindings(preview);
-  if(review&&preview.issues.length){
-   // A swap with a disputed leg must stay out as a unit.
-   const blocked=new Set(preview.issues.map(issue=>issue.id));
-   const accepted=source.groups.filter(row=>(selectedGroups===null||selectedGroups.includes(row.id))&&
-    !blocked.has(row.id)&&!blocked.has(row.swapPartner)).map(row=>row.id);
+  const {accepted,findings}=review?bitpandaReview(source,preview):{findings:importGroupFindings(preview)};
+  if(review&&accepted.length<(selectedGroups??source.groups).length){
    preview=previewBitpandaImport(base,inputs,assignments,{netConfirmed:true,nativeAccounting:true,feeModes,selectedGroups:accepted});
+   if(preview.issues.length)throw Error(preview.issues[0].message);
   }
   if(!review&&preview.issues.length)throw Error([...new Set(preview.issues.map(i=>i.message))].slice(0,4).join(' '));
   if(!preview.ready)return {draft:model,duplicates:preview.duplicates,findings,

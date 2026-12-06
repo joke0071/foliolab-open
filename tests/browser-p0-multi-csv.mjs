@@ -19,6 +19,7 @@ import {portfolioExternalFlows} from '../src/performance.js';
 import {bitpanda,csvFile,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
 import {complete,conflictingLegacy,fee,funding,rd2CSV,transfer} from './ap43-rd2-fixture.mjs';
 import {ambiguousComponents,inlineFeeComponent,linkedComponents,missingEvidence,missingThird,reverseSimultaneous,simultaneous} from './ap43-rd3-fixture.mjs';
+import {assertClosing,completeRows,csv as rd4CSV,partialRows} from './ap43-rd4-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -407,21 +408,21 @@ async function run(name){
  const verifyBitpandaFieldRoles=async()=>{
   const blank=await read(),beforeWrites=await writes();
   const cases=[
-   [transfer,'RD2-Referenz.csv','Zeile 5 · Optionale Referenzwährung bei Marktpreis 0 fehlt. Kein Kursbeleg. Asset market price currency (Spalte 10).'],
+   [transfer,'RD2-Referenz.csv','Zeile 5 · Optionale Referenzwährung ungeklärt. Asset market price currency (Spalte 10).'],
    [fee,'RD2-Gebühr.csv','Zeile 5 · Positive Gebühr ohne belegte Währung oder belegtes Asset. Fee asset (Spalte 14).'],
   ];
   for(const [row,name,expected] of cases){
    const file=csvFile(name,rd2CSV([row,funding]));
    for(const openFile of [f=>picker(f,true),f=>drop([f])]){
     await openFile(file);await preview();
-    assert.match(await page.locator('#csvReviewStatus').textContent(),/0 neue Buchungen.*1 offen/);
-    assert.equal(await page.locator('#saveDialog').isVisible(),false);
+    assert.match(await page.locator('#csvReviewStatus').textContent(),/1 neue Buchung.*1 offen/);
+    assert.equal(await page.getByRole('button',{name:labels.partial}).isVisible(),true);
     await page.getByText('Dateien und Formatdetails',{exact:true}).click();
     const source=page.locator('[data-csv-profile="bitpanda"]');
     assert.match(await source.innerText(),/2 Quellzeilen/);
-    const rows=source.locator('details').filter({hasText:'Quellzeilen der gesperrten Datei'});
+    const rows=source.locator('details').filter({hasText:'1 Formatbefunde'});
     await rows.locator('summary').click();
-    assert.deepEqual(await rows.locator('li').allTextContents(),[expected,'Zeile 6 · Durch die Dateisperre zurückgehalten.']);
+    assert.deepEqual(await rows.locator('li').allTextContents(),[expected]);
     assert.deepEqual(await read(),blank);
     await page.keyboard.press('Escape');await closed();
     assert.deepEqual(await read(),blank);
@@ -465,6 +466,39 @@ async function run(name){
   await open(page);await undo(blank);
   console.log(name+' AP43.RD.2 · Bitpanda-Feldrollen und Quellzeilen über Picker, Drop, Abbruch, Wiederimport, Restore und Undo');
  };
+ const verifyBitpandaRD4=async()=>{
+  const full=csvFile('RD4-Vollständig.csv',rd4CSV(completeRows));
+  const partial=csvFile('RD4-Gruppenprüfung.csv',rd4CSV(partialRows));
+  const routes=[f=>picker(f,true),f=>drop([f])];
+  for(const [index,openFile] of routes.entries()){
+   const hasOpen=index===1,file=hasOpen?partial:full,reselect=routes[1-index];
+   const before=await readDisk(page),modelBefore=await read(),beforeWrites=await writes();
+   await openFile(file);await preview();
+   assert.match(await page.locator('#csvReviewStatus').innerText(),hasOpen?/13 neue Buchungen.*4 offen/:/12 neue Buchungen.*0 offen/);
+   assert.deepEqual(await readDisk(page),before);
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await readDisk(page),before);
+   assert.deepEqual(await writes(),beforeWrites);
+   await openFile(file);await preview();
+   await save(hasOpen?labels.partial:labels.apply,true);
+   const after=await read(),afterDisk=await readDisk(page),afterWrites=await writes();
+   assert.equal(after.revision,modelBefore.revision+1);
+   assertClosing(after.model,{partial:hasOpen});
+   await reselect(file);
+   if(hasOpen){
+    await preview();
+    assert.match(await page.locator('#csvReviewStatus').innerText(),/0 neue Buchungen.*4 offen/);
+    assert.equal(await page.locator('#saveDialog').isVisible(),false);
+    await page.keyboard.press('Escape');
+   }else await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+   await closed();
+   assert.deepEqual(await readDisk(page),afterDisk);
+   assert.deepEqual(await writes(),afterWrites);
+   await undo(modelBefore);
+  }
+  await reset();
+  console.log(name+' AP43.RD.4 · Bitpanda-Gruppen, exakte Endbestände und FIFO über Picker und Drop');
+ };
  context.on('dialog',async dialog=>{
   if(dialog.type()==='confirm')await dialog.accept();else await dialog.dismiss();
  });
@@ -478,6 +512,7 @@ async function run(name){
   await verifyKrakenSimultaneousScopes();
   await verifyKrakenGroupReview();
   await verifyBitpandaFieldRoles();
+  await verifyBitpandaRD4();
   const initial=ledger('Januar.csv',[reward]);
   const secondReward={...reward,'Operation Date':'2025-02-01T04:00:00Z','Operation Hash':'b'.repeat(64)};
   const update=ledger('Februar.csv',[reward,secondReward]);

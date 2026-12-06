@@ -166,8 +166,11 @@ test('Bitpanda variable preamble, swaps, staking and withdrawal network fee use 
   const m2=restore(m);
   assert.equal(m2.positions.find(p=>p.symbol==='ETH'&&p.accountId===m2.bookings.find(b=>b.type==='reward').accountId).quantityExact,'1.99999999');
   assert.equal(quantity(m2,'BTC'),'0.001');
-  assert.equal(m2.bookings.filter(b=>b.type==='transfer').length,0);
-  assert.equal(m2.bookings.filter(b=>b.type==='sell'||b.type==='buy').length,2);
+  assert.equal(m2.bookings.filter(b=>b.type==='transfer').length,2);
+  assert.equal(m2.bookings.filter(b=>b.type==='sell'||b.type==='buy').length,0);
+  const swap=m2.bookings.filter(b=>b.notes.startsWith('Bitpanda-Swap'));
+  assert.deepEqual(swap.map(b=>[b.type,b.quantityExact]).sort(),[['deliver_in','0.001'],['deliver_out','1']]);
+  assert.equal(new Set(swap.map(b=>b.importSource.fileId)).size,1);
   assert.equal(m2.bookings.find(b=>b.type==='fee').quantityExact,'0.00000001');
   assert.equal(m2.bookings.filter(b=>b.transferGroupId).length,2);
   assert.equal(take(m2,file,receiver).count,0);
