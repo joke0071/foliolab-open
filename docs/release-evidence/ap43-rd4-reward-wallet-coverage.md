@@ -58,6 +58,7 @@ Ein synthetisches Manifest für einen konkreten Earn-Reward. Das Beispiel belegt
       "wallet": "labor-earn-wallet",
       "at": "2031-08-19T15:00:00Z",
       "delta": "0.375000000000000001",
+      "balanceChanged": true,
       "reference": "LAB-ICE-REWARD",
       "kind": "reward",
       "fee": "0",
@@ -67,7 +68,9 @@ Ein synthetisches Manifest für einen konkreten Earn-Reward. Das Beispiel belegt
 }
 ```
 
-Zeitangaben im Manifest in UTC mit Sekunden oder drei Millisekundenstellen erfassen. `opening` und `closing` stammen aus datierten walletbezogenen Belegen für `from` und `to`. Einen fehlenden Nullbestand nicht ergänzen und einen aktuellen Saldo nur zu seinem tatsächlichen Zeitpunkt einsetzen. Die signierte `delta` ist die tatsächliche Nettowirkung in diesem Wallet. Je eigenständiger Wallet-Bewegung einen eindeutigen `id`-Wert unter dem Fenster verwenden. Für fremde Bewegungen im Fenster genügen belegte Wallet-ID, Zeit und Nettomenge. `reference` bezeichnet eine ausdrücklich belegte Zuordnung zur nativen CSV-Transaktions-ID. Ein gleichzeitiger Zugang in gleicher Höhe genügt nicht. Die eigene Reward-Zeile braucht außerdem die belegte Rolle `kind: "reward"` und explizit null tatsächliche Gebühren und null Einbehalt über alle möglichen Belastungsbereiche hinweg. Nur einen im Original nachgewiesenen Wert als `"0"` eintragen. Das Fenster ordnet zeitgleiche Vorgänge nicht und betrachtet weder steuerliche Bewertung noch FIFO-Basis.
+Zeitangaben im Manifest in UTC mit Sekunden oder drei Millisekundenstellen erfassen. `opening` und `closing` stammen aus datierten walletbezogenen Belegen für `from` und `to`. Einen fehlenden Nullbestand nicht ergänzen und einen aktuellen Saldo nur zu seinem tatsächlichen Zeitpunkt einsetzen. Die signierte `delta` ist die tatsächliche Nettowirkung in diesem Wallet. Je eigenständiger Wallet-Bewegung einen eindeutigen `id`-Wert unter dem Fenster verwenden. Für weitere Bewegungen im Fenster genügen belegte Wallet-ID, Zeit, Nettomenge und der Nachweis der tatsächlichen Buchung als `balanceChanged: true`. `reference` bezeichnet eine ausdrücklich belegte Zuordnung zur nativen CSV-Transaktions-ID. Ein gleichzeitiger Zugang in gleicher Höhe genügt nicht. Die eigene Reward-Zeile braucht außerdem die belegte Rolle `kind: "reward"` und explizit null tatsächliche Gebühren und null Einbehalt über alle möglichen Belastungsbereiche hinweg. Nur einen im Original nachgewiesenen Wert als `"0"` eintragen. Das Fenster ordnet zeitgleiche Vorgänge nicht und betrachtet weder steuerliche Bewertung noch FIFO-Basis.
+
+Ein Wallet-Hinweis kann die Wallet-Identität belegen, auch wenn kein datierter Saldo vorliegt. Ein Orderbeleg kann einen ausgeführten Kauf bestätigen. EUR-Belastung, Deckung und Saldo nach der Buchung sind separat zu belegen. Ein automatisch wieder gestakter Reward belegt keine Spot-Gutschrift. Falls ein bereits vorliegender unabhängiger Beleg das öffentlich dokumentierte Operationsschema verwendet, darf nur `BOOKED_BALANCE_CHANGED` als gebuchte Bewegung gelten. Fehlende Salden und der frühere Platzhalter `"-1"` bleiben offen. Die vor Version 1.0.21 auf mehreren Handelsbeinen unterschiedlich bezeichnete `trade.fee` ist Gebührenmetadatum und liefert keinen separaten Gebührenabgang. Das Prüfwerkzeug liest ausschließlich das lokale Manifest und hat keinen API-Zugang. [Bitpanda-Changelog 1.0.21 und 1.0.22](https://docs.public.bitpanda.com/changelog) · [Öffentliches Operationsschema](https://docs.public.bitpanda.com/list-operations-4375770e0)
 
 ## Auswertung
 

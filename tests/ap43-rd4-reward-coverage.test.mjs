@@ -27,9 +27,9 @@ function example(){
   source:{kind:'account-wallet-records',independentOfCsv:true,reference:'lab-wallet-operations'},
   wallets:[wallet('lab-wallet-spot','spot','2.5','2.625'),wallet('lab-wallet-earn','earn','1.5','1.875000000000000001')],
   movements:[
-   {id:'lab-earn-credit-1',wallet:'lab-wallet-earn',at,delta:quantity,reference,kind:'reward',fee:'0',tax:'0'},
-   {id:'lab-spot-debit',wallet:'lab-wallet-spot',at,delta:'-0.25'},
-   {id:'lab-spot-credit',wallet:'lab-wallet-spot',at:secondReward.Timestamp,
+   {id:'lab-earn-credit-1',wallet:'lab-wallet-earn',at,balanceChanged:true,delta:quantity,reference,kind:'reward',fee:'0',tax:'0'},
+   {id:'lab-spot-debit',wallet:'lab-wallet-spot',at,balanceChanged:true,delta:'-0.25'},
+   {id:'lab-spot-credit',wallet:'lab-wallet-spot',at:secondReward.Timestamp,balanceChanged:true,
     delta:'0.375',reference:secondReward['Transaction ID'],kind:'reward',fee:'0',tax:'0'},
   ],
  }]};
@@ -85,6 +85,29 @@ test('unlinked quantity windows and same-time postings never select a destinatio
  assert.equal(noLink.summary.missingEvidence,2);
 });
 
+test('only booked wallet movements qualify and a restaked reward stays in its proved wallet',()=>{
+ const pending=check(w=>{w.movements[0].balanceChanged=false;});
+ assert.equal(pending.operations[0].reason,'wallet-movement-not-proven-booked');
+ assert.equal(pending.operations[0].linkedMovementQuantity,undefined);
+ assert.equal(pending.summary.softwareGap,0);
+ const sentinel=check(w=>{w.wallets[1].closing.quantity='-1';});
+ assert.equal(sentinel.operations[0].reason,'historical-wallet-balance-missing');
+ assert.equal(sentinel.operations[0].linkedMovementQuantity,quantity);
+ const notification=check(w=>{
+  for(const wallet of w.wallets){
+   wallet.identitySource='lab-historical-notification';
+   delete wallet.closing;
+  }
+  w.movements=[];
+ });
+ assert.equal(notification.summary.missingEvidence,2);
+ const restaked=check(w=>{
+  w.movements[1].delta=quantity;
+  w.wallets[0].closing.quantity='3.250000000000000001';
+ });
+ assert.deepEqual(restaked.operations.map(row=>row.role),['earn','spot']);
+});
+
 test('copies, product-only and foreign wallets, overlapping windows and exact contradictions fail closed',()=>{
  const cases=[
   [w=>{w.source.kind='standard-csv';},'independent-wallet-source-missing'],
@@ -123,6 +146,7 @@ test('firm evidence and product status stay separate, with a Vienna boundary and
   {...rewardRow,'Transaction ID':'LAB-FROM',Timestamp:'2021-01-01T00:00:00+01:00'},
   {...rewardRow,'Transaction ID':'LAB-INVALID',Timestamp:'2021-01-01T00:00:00'},
   {...rewardRow,'Transaction ID':'LAB-TRANSFER','Transaction Type':'deposit'},
+  {...purchase,'Transaction ID':'LAB-TRADE-RECEIPT',Timestamp:at},
  ];
  const counts=check(()=>{},[inspect(cutoffRows)]).summary;
  assert.deepEqual([counts.operations,counts.older,counts.invalidTime,counts.missingEvidence],[2,1,1,2]);

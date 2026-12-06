@@ -34,11 +34,13 @@ function walletWindow(window,account){
   wallets.set(wallet.id,{role:wallet.role,opening:snapshot(wallet.opening,from),closing:snapshot(wallet.closing,to),net:0n});
  }
  const movementIds=new Set(),movements=[];
+ let unprovedMovement=false;
  for(const movement of window.movements){
   const wallet=wallets.get(movement?.wallet),at=instant(movement?.at),delta=amount(movement?.delta);
   if(!wallet||!label(movement.id)||movementIds.has(movement.id)||!(from<at&&at<to)||delta===null||delta===0n)
    return {...result,reason:'invalid-or-duplicate-wallet-movement'};
   movementIds.add(movement.id);
+  if(movement.balanceChanged!==true){unprovedMovement=true;continue;}
   wallet.net+=delta;
   movements.push({movement,at,delta,role:wallet.role});
  }
@@ -50,7 +52,8 @@ function walletWindow(window,account){
   result.controls.push({role,observedDelta:exact(observed),listedDelta:exact(net)});
   if(observed!==net)mismatch=true;
  }
- if(window.movementsComplete===true&&mismatch)result.reason='wallet-balances-disagree';
+ if(unprovedMovement)result.reason='wallet-movement-not-proven-booked';
+ else if(window.movementsComplete===true&&mismatch)result.reason='wallet-balances-disagree';
  else if(window.walletInventoryComplete!==true||!['spot','earn'].every(role=>[...wallets.values()].some(w=>w.role===role)))
   result.reason='competing-wallets-unproven';
  else if(missing)result.reason='historical-wallet-balance-missing';
