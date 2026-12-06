@@ -9,12 +9,28 @@ import {exact,units} from './decimal.js';
 import {FX_UNKNOWN} from './fx-state.js';
 import {loadSecurityDirectories} from './security-catalog.js';
 
+function bitpandaHeldRows(file){
+ const reasons=new Map();
+ for(const finding of file.findings){
+  const text=finding.code==='optional-reference-currency-missing'?'Optionale Referenzwährung bei Marktpreis 0 fehlt. Kein Kursbeleg.':
+   finding.code==='positive-fee-currency-missing'?'Positive Gebühr ohne belegte Währung oder belegtes Asset.':null;
+  if(!text)continue;
+  const list=reasons.get(finding.line)??[];
+  list.push(text+' '+finding.currencyField+' (Spalte '+finding.currencyColumn+').');
+  reasons.set(finding.line,list);
+ }
+ if(!reasons.size)return '';
+ return '<details><summary>Quellzeilen der gesperrten Datei</summary><ol>'+file.sourceRows.map(({line})=>
+  '<li>'+esc('Zeile '+line+' · '+(reasons.get(line)?.join(' ')??'Durch die Dateisperre zurückgehalten.'))+'</li>').join('')+'</ol></details>';
+}
+
 export function csvIntakeMarkup(documents){
  return '<ul>'+documents.map(f=>{
   const name=CSV_PROFILE_NAMES[f.kind]+(f.kind==='flatex'&&f.document?' · '+(f.document.type==='depot'?'Depot':'Konto'):'');
   const findings=f.findings.slice(0,8).map(issue=>'<li>'+esc((issue.line?'Zeile '+issue.line+' · ':'')+issue.message)+'</li>').join('');
   return '<li data-csv-profile="'+f.kind+'" data-csv-rows="'+(f.rows??'')+'">'+esc(f.name+' · '+name+(f.failed?' · Formatprüfung fehlgeschlagen':' · '+f.rows+' Quellzeilen'))+
-   (findings?'<details '+(f.failed?'open':'')+'><summary>'+f.findings.length+' Formatbefunde</summary><ul>'+findings+'</ul>'+(f.findings.length>8?'<p>Erste 8 Befunde angezeigt.</p>':'')+'</details>':'')+'</li>';
+   (findings?'<details '+(f.failed?'open':'')+'><summary>'+f.findings.length+' Formatbefunde</summary><ul>'+findings+'</ul>'+(f.findings.length>8?'<p>Erste 8 Befunde angezeigt.</p>':'')+'</details>':'')+
+   (f.kind==='bitpanda'?bitpandaHeldRows(f):'')+'</li>';
  }).join('')+'</ul>';
 }
 export function bookingFileSelectionMarkup(reports){
