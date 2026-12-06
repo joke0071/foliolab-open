@@ -7,6 +7,7 @@ import {canonicalFlatexDetails} from '../src/flatex-native.js';
 import {inspectFlatexNetPairs} from '../src/flatex-net-settlement.js';
 
 const maximumOrderSpan=7*86400000;
+const eurCent=SCALE/100n;
 const collectionText=/^Kauf\s+[A-Z]{2}[A-Z0-9]{10}\s+\d{9}$/i;
 const overlapNotice=/^Identische Bankreferenz-Zeilen;/;
 
@@ -39,10 +40,14 @@ function reviewTriad(reference,depot,account){
   return fail('cash-or-execution-direction');
  const debit=units(settlement.row.numbers.amount),credit=units(collection.row.numbers.amount);
  const product=quantity*price;
- if(product%SCALE!==0n||credit!==-debit||credit<product/SCALE)return fail('exact-amount-relation');
+ if(product%SCALE!==0n||credit!==-debit)return fail('exact-amount-relation');
+ const gross=product/SCALE;
+ const roundedGross=(gross+eurCent/2n)/eurCent*eurCent;
+ // A smaller debit qualifies only if it equals the commercial cent rounding exactly.
+ if(credit<gross&&credit!==roundedGross)return fail('exact-amount-relation');
  return {
-  status:'candidate',isin,currency:'EUR',grossExact:exact(product/SCALE),
-  unexplainedDebitDifferenceExact:exact(credit-product/SCALE),feeExact:null,taxExact:null,costBasisExact:null,
+  status:'candidate',isin,currency:'EUR',grossExact:exact(gross),grossRoundedCentExact:exact(roundedGross),
+  unexplainedDebitDifferenceExact:exact(credit-gross),feeExact:null,taxExact:null,costBasisExact:null,
   coverage:collection.row.dates.valueDate>settlement.row.dates.valueDate?'later-value-date':'unproven',
   roles:[
    {role:'execution',source:depot.source,quantityDeltaExact:exact(quantity),cashDeltaExact:'0',fifoInput:true},

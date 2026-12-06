@@ -67,6 +67,32 @@ test('a later value date preserves both dates and cannot cover an earlier debit'
  assert.equal(review('lateFunding').groups[0].coverage,'later-value-date');
 });
 
+test('commercial EUR cent rounding qualifies only an exact match and leaves the raw difference unresolved',()=>{
+ const amounts=(rate,amount,extraDepot=[])=>fixture({
+  depot:{5:'1',9:rate},debit:{6:'-'+amount},credit:{6:amount},extraDepot,
+ });
+ const [rounded]=inspectClassicRoleCandidates(fixture({depot:{5:'0,4',9:'3,81'},debit:{6:'-1,52'},credit:{6:'1,52'}})).groups;
+ assert.equal(rounded.status,'candidate');
+ assert.deepEqual([rounded.grossExact,rounded.grossRoundedCentExact,rounded.unexplainedDebitDifferenceExact],
+  ['1.524','1.52','-0.004']);
+ assert.deepEqual([rounded.feeExact,rounded.taxExact,rounded.costBasisExact,rounded.coverage,rounded.roles[2].capitalFlowRole],
+  [null,null,null,'unproven',null]);
+ assert.deepEqual(rounded.roles.map(r=>[r.quantityDeltaExact,r.cashDeltaExact]),[['0.4','0'],['0','-1.52'],['0','1.52']]);
+
+ const [justBelowHalf]=inspectClassicRoleCandidates(amounts('1,524999999999999999','1,52')).groups;
+ assert.equal(justBelowHalf.status,'candidate');
+ assert.equal(justBelowHalf.unexplainedDebitDifferenceExact,'-0.004999999999999999');
+ const [half]=inspectClassicRoleCandidates(amounts('1,525','1,53')).groups;
+ assert.deepEqual([half.status,half.grossRoundedCentExact,half.unexplainedDebitDifferenceExact],['candidate','1.53','0.005']);
+ for(const [rate,amount] of [['1,525','1,52'],['1,524','1,51'],['1,524','1,521']]){
+  const [group]=inspectClassicRoleCandidates(amounts(rate,amount)).groups;
+  assert.deepEqual([group.status,group.reason,group.roles],['held','exact-amount-relation',undefined]);
+ }
+ const additionalFill={1:date,2:valueDate,3:isin,5:'0,1',7:nativeOrder,8:'SECOND-FILL-TEST',9:'1'};
+ const [multi]=inspectClassicRoleCandidates(amounts('1,424','1,52',[additionalFill])).groups;
+ assert.deepEqual([multi.status,multi.reason,multi.roles],['held','outside-triad',undefined]);
+});
+
 test('pair and multifill comparisons exactly reuse the existing native matcher',()=>{
  for(const [docs,version,status] of [
   [documents('pair'),1,'existing-pair'],[documents('fills'),2,'existing-multifill'],[threeFixture().documents,3,'existing-multifill'],
