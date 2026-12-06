@@ -6,6 +6,7 @@ import {units,exact} from './decimal.js';
 const digest=v=>sourceDigest(JSON.stringify(v));
 const streamOf=v=>JSON.stringify([v.asset,v.wallet,v.subclass]);
 const abs=n=>n<0n?-n:n;
+export const KRAKEN_LEDGER_CONFLICT='Dieselbe Ledger-ID enthält widersprüchliche Quellfelder.';
 /** Documentary multi-asset principal allocation, never pairing by aggregate sum.
  * One native reference/time owns exactly one debit and credit per declared asset.
  * Wallet names/direction, subclass and zero fees are part of this bounded proof.
@@ -31,7 +32,7 @@ export function krakenAutoallocationPairs(rows){
 /** Each Ledger ID owns its complete payload; refid groups never replace leg identities. */
 export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
  if(!Array.isArray(inputs)||!inputs.length||inputs.length>20)throw Error('Kraken: 1 bis 20 Originaldateien erforderlich.');
- const trades=[],fx=[],observations=new Map(),conflicts=new Set();let repeated=0,total=0;
+ const trades=[],fx=[],byIdentity=new Map(),records=[];let repeated=0,total=0,conflicts=0;
  for(const [fileIndex,input] of inputs.entries()){
   const doc=typeof input==='string'?parseKrakenLedgerCSV(input):input;total+=doc.rows.length;
   if(total>5000)throw Error('Kraken: insgesamt maximal 5.000 Quellzeilen.');
@@ -39,24 +40,36 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
   if(doc.kind==='kraken-fx'){fx.push(doc);continue;}
   for(const row of doc.rows){
    const v=row.values;
-   if(v.type==='trade'&&v.subclass==='internal'&&v.asset==='FEE')continue;
-   if(nativeAccounting&&v.type==='earn'&&['autoallocation','autoallocate'].includes(v.subtype))continue;
+   const excluded=v.type==='trade'&&v.subclass==='internal'&&v.asset==='FEE'||
+    nativeAccounting&&v.type==='earn'&&['autoallocation','autoallocate'].includes(v.subtype);
    const payloadDigest=digest([...KRAKEN_LEDGER_HEADERS.map(h=>[h,v[h]]),...(row.transferHash?[['txhash',row.transferHash]]:[])]);
    // Source account binding is deliberately absent here, supplied by the later confirmed import.
    const identity=v.txid?digest(['kraken-ledger-v1',v.txid]):null;
-   const key=identity??digest(['unidentified',observations.size,payloadDigest]);
-   const prior=observations.get(key);
-   if(prior){if(prior.payloadDigest!==payloadDigest)conflicts.add(key);else repeated++;}
-   else observations.set(key,{identity,payloadDigest,values:v,transferHash:row.transferHash,numbers:row.numbers,issues:[...row.issues],occurrences:[]});
-   observations.get(key).occurrences.push({file:fileIndex,line:row.line});
+   const key=identity??digest(['unidentified',byIdentity.size,payloadDigest]);
+   if(!byIdentity.has(key))byIdentity.set(key,new Map());
+   const variants=byIdentity.get(key);
+   const repeat=variants.has(payloadDigest);
+   if(!repeat)variants.set(payloadDigest,{identity,payloadDigest,values:v,transferHash:row.transferHash,numbers:row.numbers,issues:[...row.issues],occurrences:[],excluded});
+   const occurrence={file:fileIndex,line:row.line};
+   variants.get(payloadDigest).occurrences.push(occurrence);
+   records.push({...occurrence,identity,payloadDigest,refid:v.refid,
+    status:excluded?'excluded':repeat?'duplicate':'observed',variants});
+   if(repeat&&!excluded)repeated++;
   }
  }
- const rows=[...observations.values()];
+ const rows=[];
+ for(const variants of byIdentity.values()){
+  const conflict=variants.size>1;
+  if(conflict)conflicts++;
+  for(const {excluded,...row} of variants.values()){
+   if(excluded&&!conflict)continue;
+   if(conflict)row.issues.push(KRAKEN_LEDGER_CONFLICT);
+   rows.push(row);
+  }
+ }
  for(const row of rows){
-  // A duplicate in an overlapping export is documentary repetition, a changed ID is a conflict.
-  row.issues=row.issues.filter(s=>!s.startsWith('Identische txid-Wiederholung')&&!(s==='Gebührenwährung nicht ausdrücklich deklariert.'&&row.numbers.fee==='0'));
   // A declared exact zero has no fee movement to denominate. Unknown fees stay blocked.
-  if(conflicts.has(row.identity))row.issues.push('Dieselbe Ledger-ID enthält widersprüchliche Quellfelder.');
+  row.issues=row.issues.filter(s=>!s.startsWith('Identische txid-Wiederholung')&&!(s==='Gebührenwährung nicht ausdrücklich deklariert.'&&row.numbers.fee==='0'));
   const {amount,fee,balance}=row.numbers,v=row.values;
   const thirdAsset=fee!==null&&units(fee)>0n&&v.feecurrency!==v.asset;
   const balanceFee=nativeAccounting&&thirdAsset?'0':fee;
@@ -105,5 +118,6 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
    group.payloadDigest=digest([group.payloadDigest,group.fill]);
   }
  }
- return {kind:'kraken-source-plan',version:1,writeEnabled:false,ready:false,groups:result,observations:rows,repeated,conflicts:conflicts.size};
+ return {kind:'kraken-source-plan',version:1,writeEnabled:false,ready:false,groups:result,observations:rows,repeated,conflicts,
+  ledgerRecords:records.map(({variants,...record})=>variants.size>1?{...record,status:'conflict'}:record)};
 }
