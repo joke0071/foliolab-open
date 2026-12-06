@@ -11,6 +11,28 @@ export const canonicalBitpandaType=type=>type==='transfer(stake)'?'transfer (sta
 const types=new Set(['swap','buy','sell','deposit','withdrawal','transfer',...shortTypes]);
 const numeric=['Amount Fiat','Amount Asset','Asset market price','Fee','Fee percent','Spread','Tax Fiat'];
 const unknown=v=>v==null||v===''||v==='-';
+const currencyCode=/^[a-z0-9][a-z0-9._-]{0,19}$/i;
+export const isBitpandaAssetCode=value=>currencyCode.test(value??'');
+const currencyPairs=[['Amount Fiat','Fiat'],['Amount Asset','Asset'],
+ ['Asset market price','Asset market price currency'],['Fee','Fee asset'],['Spread','Spread Currency']];
+
+// Market price, spread and the Fiat countervalue of a crypto movement are references.
+function currencyRole(type,values,amountField,amount){
+ if(amountField==='Fee')return units(amount)>0n?'fee':null;
+ const fiat=values['Asset class']==='Fiat';
+ if(amountField==='Amount Fiat')return fiat||type==='buy'||type==='sell'?'principal':'reference';
+ if(amountField==='Amount Asset')return fiat?'reference':'principal';
+ return 'reference';
+}
+
+export function bitpandaBookingIssues(row){
+ const references=new Set((row.fieldFindings??[]).filter(f=>f.role==='reference').map(f=>f.message));
+ return row.issues.filter(message=>!references.has(message)&&!message.includes('Wert unbekannt')&&
+  !message.startsWith('Tax Fiat fehlt')&&!message.startsWith('Identische ID-Wiederholung')&&
+  !/^(Asset market price|Spread|Fee percent): Zahl nicht exakt lesbar\.$/.test(message)&&
+  !(['Amount Fiat','Amount Asset'].some(field=>message===field+': Zahl nicht exakt lesbar.'&&
+    currencyRole(row.values['Transaction Type'],row.values,field,'0')==='reference')));
+}
 function sourceTime(value){
  const m=/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)(\.\d{1,3})?(Z|[+-](\d\d):(\d\d))$/.exec(value);
  if(!m)return false;
@@ -49,16 +71,15 @@ export function parseBitpandaCSV(input,bound){
   if(!types.has(type))issues.push('Unbekannter Transaktionstyp; keine Buchungsannahme.');
   if(!['incoming','outgoing'].includes(values['In/Out']))issues.push('Richtung ungeklärt; keine Vorzeichen- oder Cashflowannahme.');
   if(unknown(values['Transaction ID']))issues.push('Transaction ID fehlt; keine globale Identität belegt.');
-  for(const [amountField,currencyField]of [['Amount Fiat','Fiat'],['Amount Asset','Asset'],['Asset market price','Asset market price currency'],['Fee','Fee asset'],['Spread','Spread Currency']]){
+  for(const [amountField,currencyField]of currencyPairs){
    const amount=numbers[amountField];
-   if(amount===null||!unknown(values[currencyField]))continue;
+   if(amount===null||isBitpandaAssetCode(values[currencyField]))continue;
+   const role=currencyRole(type,values,amountField,amount);
+   if(!role)continue;
    const message=currencyField+': Währung/Asset zur Quellzahl ungeklärt.';
    issues.push(message);
-   // RD.2 describes the source fields independently of existing booking holds.
-   const optionalReference=amountField==='Asset market price'&&type==='transfer'&&amount==='0';
-   const unresolvedFee=amountField==='Fee'&&units(amount)>0n;
-   if(optionalReference||unresolvedFee)fieldFindings.push(Object.freeze({line:record.line,
-    code:optionalReference?'optional-reference-currency-missing':'positive-fee-currency-missing',
+   fieldFindings.push(Object.freeze({line:record.line,role,
+    code:role==='reference'?'optional-reference-currency-missing':role==='fee'?'positive-fee-currency-missing':'principal-currency-missing',
     amountField,currencyField,amountColumn:indexes.get(csvHeaderKey(amountField))+1,
     currencyColumn:indexes.get(csvHeaderKey(currencyField))+1,message}));
   }

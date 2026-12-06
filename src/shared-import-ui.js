@@ -9,28 +9,21 @@ import {exact,units} from './decimal.js';
 import {FX_UNKNOWN} from './fx-state.js';
 import {loadSecurityDirectories} from './security-catalog.js';
 
-function bitpandaHeldRows(file){
- const reasons=new Map();
- for(const finding of file.findings){
-  const text=finding.code==='optional-reference-currency-missing'?'Optionale Referenzwährung bei Marktpreis 0 fehlt. Kein Kursbeleg.':
-   finding.code==='positive-fee-currency-missing'?'Positive Gebühr ohne belegte Währung oder belegtes Asset.':null;
-  if(!text)continue;
-  const list=reasons.get(finding.line)??[];
-  list.push(text+' '+finding.currencyField+' (Spalte '+finding.currencyColumn+').');
-  reasons.set(finding.line,list);
- }
- if(!reasons.size)return '';
- return '<details><summary>Quellzeilen der gesperrten Datei</summary><ol>'+file.sourceRows.map(({line})=>
-  '<li>'+esc('Zeile '+line+' · '+(reasons.get(line)?.join(' ')??'Durch die Dateisperre zurückgehalten.'))+'</li>').join('')+'</ol></details>';
+function intakeFindingText(issue){
+ const label={
+  'optional-reference-currency-missing':'Optionale Referenzwährung ungeklärt.',
+  'positive-fee-currency-missing':'Positive Gebühr ohne belegte Währung oder belegtes Asset.',
+  'principal-currency-missing':'Währung oder Asset eines wirksamen Betrags ungeklärt.',
+ }[issue.code];
+ return label?label+' '+issue.currencyField+' (Spalte '+issue.currencyColumn+').':issue.message;
 }
 
 export function csvIntakeMarkup(documents){
  return '<ul>'+documents.map(f=>{
   const name=CSV_PROFILE_NAMES[f.kind]+(f.kind==='flatex'&&f.document?' · '+(f.document.type==='depot'?'Depot':'Konto'):'');
-  const findings=f.findings.slice(0,8).map(issue=>'<li>'+esc((issue.line?'Zeile '+issue.line+' · ':'')+issue.message)+'</li>').join('');
+  const findings=f.findings.slice(0,8).map(issue=>'<li>'+esc((issue.line?'Zeile '+issue.line+' · ':'')+intakeFindingText(issue))+'</li>').join('');
   return '<li data-csv-profile="'+f.kind+'" data-csv-rows="'+(f.rows??'')+'">'+esc(f.name+' · '+name+(f.failed?' · Formatprüfung fehlgeschlagen':' · '+f.rows+' Quellzeilen'))+
-   (findings?'<details '+(f.failed?'open':'')+'><summary>'+f.findings.length+' Formatbefunde</summary><ul>'+findings+'</ul>'+(f.findings.length>8?'<p>Erste 8 Befunde angezeigt.</p>':'')+'</details>':'')+
-   (f.kind==='bitpanda'?bitpandaHeldRows(f):'')+'</li>';
+   (findings?'<details '+(f.failed?'open':'')+'><summary>'+f.findings.length+' Formatbefunde</summary><ul>'+findings+'</ul>'+(f.findings.length>8?'<p>Erste 8 Befunde angezeigt.</p>':'')+'</details>':'')+'</li>';
  }).join('')+'</ul>';
 }
 export function bookingFileSelectionMarkup(reports){
@@ -44,6 +37,15 @@ export function bookingFileSelectionMarkup(reports){
   return '<li><strong>'+esc(title)+'</strong><span>'+esc(report.files.join(', '))+'</span><span>'+esc(content)+'</span>'+
    (report.excluded?.length?'<details><summary>'+report.excluded.length+' offene Gruppen</summary><ul>'+[...new Set(report.excluded)].map(message=>'<li>'+esc(message)+'</li>').join('')+'</ul></details>':'')+'</li>';
  }).join('')+'</ul>';
+}
+function bitpandaOperationMarkup(reports){
+ const report=reports.find(report=>report.operations);
+ if(!report)return '';
+ const {automatic,existing,openingIncluded,neutral,open}=report.operations;
+ return '<details><summary>Bitpanda-Vorgänge</summary><ul>'+
+  [automatic+' automatisch zugeordnet',existing+' bereits vorhanden',openingIncluded+' im Eröffnungsbestand enthalten',
+   neutral+' ohne Bestandswirkung',open+' offene Quellvorgänge'].map(text=>'<li>'+esc(text)+'</li>').join('')+
+  '</ul></details>';
 }
 const changeKey=finding=>JSON.stringify([finding.files,finding.line,finding.id,finding.reason]);
 const changedEvidence=reason=>/Altbeleg|Beleg wurde geändert|ist geändert|Gruppe ist unvollständig, geändert|geänderte Originalfelder|widersprüchliche Belege/i.test(reason);
@@ -160,6 +162,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
    return '<li>'+esc(booking?idLabel(booking.id,lookup,owners):entry.date)+'</li>';
   }).join('')+'</ul></details>':'')+
   (rows.length?'<h4>Offene Vorgänge</h4>'+rows.join(''):'')+
+  bitpandaOperationMarkup(plan.reports)+
   krakenGroupMarkup(plan.bookingGroups??[])+
   '<details><summary>Dateien und Formatdetails</summary>'+csvIntakeMarkup(documents)+'</details></section>';
  return {markup,open,summary:summary.join(' · ')};
