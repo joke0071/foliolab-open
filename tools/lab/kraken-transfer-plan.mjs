@@ -135,7 +135,7 @@ function cohorts(items,after,through,knownScopes){
  return [...times].sort(([a],[b])=>a.localeCompare(b));
 }
 
-function components(bucket){
+export function krakenLabComponents(bucket){
  const byScope=new Map(),pending=new Set(bucket.keys()),result=[];
  for(const [item,keys] of bucket)for(const key of keys){
   if(!byScope.has(key))byScope.set(key,[]);
@@ -226,7 +226,7 @@ function project(items,model,after,through,bindings,startUTC){
  };
  const previousCauses=(item,bucket)=>[...new Set([...bucket.get(item)].flatMap(key=>blocked.get(key)?.causes??[]))].sort();
  for(const [time,bucket] of cohorts(items,after,through,knownScopes)){
-  for(const component of components(bucket)){
+  for(const component of krakenLabComponents(bucket)){
    const roots=new Map();
    for(const item of component){
     let reason=item.reason;
