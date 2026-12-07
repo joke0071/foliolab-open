@@ -1,16 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="72" height="72">
   <defs>
-    <linearGradient id="glass" x1="0" y1="0" x2=".35" y2="1" gradientUnits="objectBoundingBox">
-      <stop stop-color="#174bea"/><stop offset=".38" stop-color="#0875ef"/>
-      <stop offset=".7" stop-color="#00bcca"/><stop offset="1" stop-color="#00ac57"/>
+    <linearGradient id="glass" gradientUnits="userSpaceOnUse" x1="16" y1="20" x2="31" y2="46">
+      <stop offset="0" stop-color="#337FFD"/>
+      <stop offset="1" stop-color="#2AB14E"/>
     </linearGradient>
-    <linearGradient id="liquid" x1="0" y1=".45" x2="1" y2=".7" gradientUnits="objectBoundingBox">
-      <stop stop-color="#00ac57"/><stop offset=".5" stop-color="#0acb75"/>
-      <stop offset="1" stop-color="#ffbd00"/>
+    <linearGradient id="left-candle" gradientUnits="userSpaceOnUse" x1="0" y1="45.2" x2="0" y2="50.9">
+      <stop offset="0" stop-color="#2AB14E"/>
+      <stop offset="1" stop-color="#F33626"/>
     </linearGradient>
+    <linearGradient id="center-candle" gradientUnits="userSpaceOnUse" x1="0" y1="35.8" x2="0" y2="47">
+      <stop offset="0" stop-color="#2AB14E"/>
+      <stop offset="1" stop-color="#F33626"/>
+    </linearGradient>
+    <linearGradient id="right-candle" gradientUnits="userSpaceOnUse" x1="0" y1="43.3" x2="0" y2="49.8">
+      <stop offset="0" stop-color="#2AB14E"/>
+      <stop offset="1" stop-color="#F33626"/>
+    </linearGradient>
+    <radialGradient id="warm-rim" gradientUnits="userSpaceOnUse" cx="51.6" cy="54.2" r="10.5">
+      <stop offset="0" stop-color="#FFBE00"/>
+      <stop offset="0.25" stop-color="#FBC400"/>
+      <stop offset="0.50" stop-color="#C9CE1F"/>
+      <stop offset="0.75" stop-color="#75C23C"/>
+      <stop offset="1" stop-color="#2AB14E"/>
+    </radialGradient>
   </defs>
-  <path fill="#fff" stroke="url(#glass)" stroke-width="5" stroke-linejoin="round"
-    d="M26 8h12v14c0 2 .5 3 1.5 5L52 49c2.4 4.3.1 8-4.5 8h-31c-4.6 0-6.9-3.7-4.5-8l12.5-22c1-2 1.5-3 1.5-5z"/>
-  <path fill="url(#liquid)" d="M17 45c9 4 18-7 28-3l6 10c1.5 3-.1 5.8-3.5 5.8h-31c-3.4 0-5-2.8-3.5-5.8z"/>
-  <path d="M23 8h18" fill="none" stroke="#174bea" stroke-width="5" stroke-linecap="round"/>
+  <rect x="18" y="18" width="72" height="72" rx="17" fill="#FFFFFF"/>
+  <g transform="translate(23 23) scale(0.96875)">
+    <path fill="#FFFFFF" d="M26 8h12v14c0 2 .5 3 1.5 5L52 49c2.4 4.3.1 8-4.5 8h-31c-4.6 0-6.9-3.7-4.5-8l12.5-22c1-2 1.5-3 1.5-5z" stroke-width="5" stroke-linejoin="round" stroke="url(#glass)"/>
+    <path fill="url(#left-candle)" d="M21.7 42.9H23.7V45.4H25.7V50.7H23.7V52.7H21.7V50.7H19.7V45.4H21.7Z"/>
+    <path fill="url(#center-candle)" d="M31 33.5H33V36H35V46.8H33V48.8H31V46.8H29V36H31Z"/>
+    <path fill="url(#right-candle)" d="M40.3 41H42.3V43.5H44.3V49.6H42.3V51.6H40.3V49.6H38.3V43.5H40.3Z"/>
+    <path fill="none" d="M23 8h18" stroke="#337FFD" stroke-width="5" stroke-linecap="round"/>
+    <path fill="none" d="M49 43.72L52 49c2.4 4.3.1 8-4.5 8H38" stroke-width="5" stroke-linejoin="round" stroke="url(#warm-rim)"/>
+  </g>
 </svg>
