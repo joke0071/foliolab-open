@@ -33,6 +33,51 @@ export function importSourceKey(source){
 export function nativeBankSourceKey(source){
  return /^flatex-native-v1:(depot|account):[a-f0-9]{64}$/.test(source?.sourceId||'')&&source?.externalId?JSON.stringify([source.sourceId,source.externalId]):null;
 }
+// Index the original bank identities from existing portable provenance. A net
+// trade owns its second (cash) source even though it has only one booking.
+export function nativeFlatexSourceOwners(model){
+ const owners=new Map(),positions=new Map((model.positions??[]).map(p=>[p.id,p]));
+ function add(source,booking,accountId,payloadDigest,embedded=false){
+  const key=nativeBankSourceKey(source);
+  if(!key)return;
+  const claims=owners.get(key)??[];
+  claims.push({booking,accountId,payloadDigest,embedded});
+  owners.set(key,claims);
+ }
+ for(const booking of model.bookings??[]){
+  const source=booking.importSource;
+  if(!nativeBankSourceKey(source))continue;
+  let payload;
+  try{payload=JSON.parse(source.sourcePayload);}catch{}
+  add(source,booking,source.accountId,payload?.sourceEvidence?.payloadDigest);
+  if(Array.isArray(payload?.relatedEvidence))for(const proof of payload.relatedEvidence){
+   if(!Array.isArray(proof))continue;
+   const [sourceId,externalId,payloadDigest]=proof;
+   add({sourceId,externalId},booking,source.accountId,payloadDigest);
+  }
+  const settlement=booking.netSettlement?.account??booking.flatexCancellation?.account;
+  if(settlement&&booking.cashPositionId)
+   add(settlement,booking,positions.get(booking.cashPositionId)?.accountId,settlement.payloadDigest,true);
+ }
+ return owners;
+}
+
+/** Reject new overlaps with an embedded settlement, while preserving the
+ * ability to open, restore or undo portfolios saved by earlier builds. */
+export function assertFlatexSettlementOwnershipTransition(before,after){
+ const hasEmbeddedSettlement=model=>model.bookings.some(b=>b.cashPositionId&&(b.netSettlement||b.flatexCancellation));
+ if(!hasEmbeddedSettlement(before)&&!hasEmbeddedSettlement(after))return;
+ const prior=nativeFlatexSourceOwners(before);
+ const signature=({booking,accountId,payloadDigest,embedded})=>JSON.stringify([booking.id,accountId,payloadDigest,embedded]);
+ for(const [key,owners] of nativeFlatexSourceOwners(after)){
+  const previous=prior.get(key)??[];
+  if(!owners.some(owner=>owner.embedded)&&!previous.some(owner=>owner.embedded))continue;
+  if(new Set([...previous,...owners].map(owner=>owner.booking.id)).size<2)continue;
+  const previousClaims=new Set(previous.map(signature));
+  if(owners.some(owner=>!previousClaims.has(signature(owner))))
+   throw Error('Flatex-Quellkonflikt: Der Abrechnungsbeleg gehört bereits zu einer Buchung. Bitte Import erneut prüfen.');
+ }
+}
 export function bookingOwnership(model,booking){
  const fields=['date','type','positionId','accountId','quantityExact','quantity','unitPrice','feeEUR','taxEUR','fxRate','amountExactEUR','amountEUR','targetPositionId','cashPositionId','notes','costsVerified','netSettlement'];
  // Preserve existing snapshot bytes for every old booking. Only the explicit

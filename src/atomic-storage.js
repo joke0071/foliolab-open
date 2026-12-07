@@ -1,6 +1,6 @@
 import {previewImportBatchUndo,recordImportBatch} from './import-batch-undo.js';
 import {prepareLinkedPortfolioRemoval,preparePortfolioRemoval} from './portfolio-removal.js';
-import {sourceDigest} from './import-identity.js';
+import {assertFlatexSettlementOwnershipTransition,sourceDigest} from './import-identity.js';
 import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
 import {withoutRetiredSettings,retiredSettingsPresent} from './retired-providers.js';
@@ -330,11 +330,14 @@ export function commitPortfolioRecord(db, {
           portable = portablePortfolio(backup(draft,{includeHistory:true}));
           portablePrefs = current.settings;
         }
+        const importDraft = bookingOperation?.kind==='import' && portable ? JSON.parse(portable) : null;
+        const importBaseline = importDraft && current?.raw ? JSON.parse(current.raw) : null;
+        if (importBaseline) assertFlatexSettlementOwnershipTransition(importBaseline,importDraft);
         if (trackImportBatch || reverseImportBatchId !== undefined) {
           if (!current?.raw) throw Error('Gespeichertes Portfolio fehlt.');
-          const before = safeImport(JSON.parse(current.raw));
+          const before = safeImport(importBaseline ?? JSON.parse(current.raw));
           if (trackImportBatch) {
-            const draft = recordImportBatch(before,JSON.parse(portable),{...bookingOperation,createdAt:Date.now()});
+            const draft = recordImportBatch(before,importDraft,{...bookingOperation,createdAt:Date.now()});
             portable = backup(draft,{includeHistory:true});
           } else {
             const preview = previewImportBatchUndo(before,reverseImportBatchId);
