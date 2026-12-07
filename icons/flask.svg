@@ -1,4 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="72" height="72">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8.25 -5.95 80.5 80.5" width="72" height="72">
+  <title>FolioLab</title>
   <defs>
     <linearGradient id="glass" gradientUnits="userSpaceOnUse" x1="16" y1="20" x2="31" y2="46">
       <stop offset="0" stop-color="#337FFD"/>
@@ -24,13 +25,13 @@
       <stop offset="1" stop-color="#2AB14E"/>
     </radialGradient>
   </defs>
-  <rect x="18" y="18" width="72" height="72" rx="17" fill="#FFFFFF"/>
-  <g transform="translate(23 23) scale(0.96875)">
-    <path fill="#FFFFFF" d="M26 8h12v14c0 2 .5 3 1.5 5L52 49c2.4 4.3.1 8-4.5 8h-31c-4.6 0-6.9-3.7-4.5-8l12.5-22c1-2 1.5-3 1.5-5z" stroke-width="5" stroke-linejoin="round" stroke="url(#glass)"/>
+  <rect x="-8.25" y="-5.95" width="80.5" height="80.5" rx="19.006944" fill="#FFFFFF"/>
+  <g>
+    <path fill="#FFFFFF" d="M25.45 7.55H38.55V21.9c0 2.05 .55 3.1 1.6 5.05L53.1 49.1C55.75 53.8 53.1 58 48.2 58H15.8C10.9 58 8.25 53.8 10.9 49.1L23.85 26.95c1.05-1.95 1.6-3 1.6-5.05z" stroke-width="6.25" stroke-linejoin="round" stroke="url(#glass)"/>
     <path fill="url(#left-candle)" d="M21.7 42.9H23.7V45.4H25.7V50.7H23.7V52.7H21.7V50.7H19.7V45.4H21.7Z"/>
     <path fill="url(#center-candle)" d="M31 33.5H33V36H35V46.8H33V48.8H31V46.8H29V36H31Z"/>
     <path fill="url(#right-candle)" d="M40.3 41H42.3V43.5H44.3V49.6H42.3V51.6H40.3V49.6H38.3V43.5H40.3Z"/>
-    <path fill="none" d="M23 8h18" stroke="#337FFD" stroke-width="5" stroke-linecap="round"/>
-    <path fill="none" d="M49 43.72L52 49c2.4 4.3.1 8-4.5 8H38" stroke-width="5" stroke-linejoin="round" stroke="url(#warm-rim)"/>
+    <path fill="none" d="M22.55 7.55h18.9" stroke="#337FFD" stroke-width="6.25" stroke-linecap="round"/>
+    <path fill="none" d="M48.3643341 41L53.1 49.1C55.75 53.8 53.1 58 48.2 58H36" stroke-width="6.25" stroke-linejoin="round" stroke="url(#warm-rim)"/>
   </g>
 </svg>

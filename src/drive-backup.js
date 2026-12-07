@@ -1,71 +1,87 @@
 /* Optional encrypted Google Drive backup with user-owned OAuth (drive.file).
- * Only one user password is needed to restore on a different device.
  * Session credentials and device keys never enter a backup.
  */
 (()=>{
 'use strict';
 const SCOPE='https://www.googleapis.com/auth/drive.file';
 const PREF_KEY='foliolab-open-drive-backup-settings-v1';
-const FOLDER='FolioLab Backups';
-const LABEL='foliolab-open-v1';
-const NEW_BACKUP_LABEL='foliolab-open-v3';
+const FOLDER_MIME='application/vnd.google-apps.folder';
+const BACKUP_LABEL='foliolab-open-v3';
+const BACKUP_NAME=/^FolioLab-\d{4}-\d{2}-\d{2}T[\d-]+Z\.encrypted\.json$/;
+const MODES=['off','start','daily','weekly','monthly'];
+const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{10,160}$/.test(id);
+const validClientId=id=>/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(id);
 const get=id=>document.getElementById(id);
 const DEFAULT={mode:'off',clientId:'',retention:3,lastBackupAt:'',folderId:'',folderName:'',cleanupPending:false};
-let prefs={...DEFAULT},accessToken='',tokenExpires=0,tokenClient=null,scriptPromise=null;
-let backend=null,busy=false,started=false,initialAutoDone=false;
-let googleClientId='',clientConfigLoaded=false,clientConfigError='';
-let lastKnownBackupCount=null,vaultConfigured=false,connecting=false,tokenTimer=null,statusMessage='',statusError=false;
-function getStatus(){return {configured:Boolean(googleClientId),connected:hasToken(),connecting,busy,due:due(),vaultConfigured,lastBackupAt:asDate(prefs.lastBackupAt)?prefs.lastBackupAt:'',offline:window.navigator?.onLine===false,message:statusMessage,error:statusError};}
-function announceStatus(){window.dispatchEvent?.(new CustomEvent('foliolab-drive-status'));}
-function expireTokenAtDeadline(){clearTimeout(tokenTimer);tokenTimer=setTimeout(()=>{accessToken='';updateUi();updateDueStatus();},Math.max(0,tokenExpires-Date.now()));tokenTimer.unref?.();}
-const iso=()=>new Date().toISOString();
+let prefs={...DEFAULT},accessToken='',tokenExpires=0,tokenTimer,scriptPromise;
+let backend,busy=false,connecting=false,vaultConfigured=false,initialAutoDone=false;
+let checkedFolder=null,listedBackups=null,choice=null,creating=false;
+let statusMessage='',statusError=false;
+const offline=()=>window.navigator?.onLine===false;
+const hasToken=()=>Boolean(accessToken)&&Date.now()<tokenExpires;
+const canSave=()=>hasToken()&&Boolean(checkedFolder)&&vaultConfigured&&!busy&&!connecting&&!offline()&&!choice;
 const asDate=value=>Number.isFinite(Date.parse(value||''))?new Date(value):null;
 const day=value=>value.toLocaleDateString('sv-SE');
-function updateBackupOverview(){
- const el=get('driveBackupOverview');if(!el)return;
- const d=asDate(prefs.lastBackupAt);
- const last=d?'Letzte Sicherung: '+d.toLocaleString('de-AT'):'Noch keine Sicherung';
- const count=lastKnownBackupCount===null?'':' · '+lastKnownBackupCount+' Backup'+(lastKnownBackupCount===1?'':'s');
- el.textContent=last+count;
+
+function getStatus(){
+ return {configured:Boolean(prefs.clientId),connected:hasToken(),ready:hasToken()&&Boolean(checkedFolder),canSave:canSave(),
+  connecting,busy,due:due(),vaultConfigured,lastBackupAt:asDate(prefs.lastBackupAt)?prefs.lastBackupAt:'',
+  offline:offline(),message:statusMessage,error:statusError};
 }
-function status(message,error=false){
- statusMessage=String(message||'');statusError=error;
+function status(message='',error=false){
+ statusMessage=message;statusError=error;
  const el=get('driveBackupStatus');
- if(el){el.textContent=message;el.hidden=!message;el.classList.toggle('backup-error',error)}
- updateBackupOverview();announceStatus();
+ el.textContent=message;el.hidden=!message;el.classList.toggle('backup-error',error);
+ updateUi();
 }
 function loadPrefs(){
  try{
   const raw=JSON.parse(localStorage.getItem(PREF_KEY)||'{}');
   prefs={...DEFAULT,
-   mode:['off','start','daily','weekly','monthly'].includes(raw.mode)?raw.mode:'off',
+   mode:MODES.includes(raw.mode)?raw.mode:'off',
    clientId:typeof raw.clientId==='string'&&validClientId(raw.clientId.trim())?raw.clientId.trim():'',
-   cleanupPending:raw.cleanupPending===true,
    retention:Number.isInteger(raw.retention)&&raw.retention>=1&&raw.retention<=30?raw.retention:3,
    lastBackupAt:typeof raw.lastBackupAt==='string'?raw.lastBackupAt:'',
-   folderId:typeof raw.folderId==='string'&&/^[A-Za-z0-9_-]{10,160}$/.test(raw.folderId)?raw.folderId:'',
-   folderName:typeof raw.folderName==='string'?raw.folderName.slice(0,80):''
+   folderId:validId(raw.folderId)?raw.folderId:'',
+   folderName:typeof raw.folderName==='string'?raw.folderName:'',
+   cleanupPending:raw.cleanupPending===true
   };
  }catch{prefs={...DEFAULT};}
 }
-function savePrefs(){localStorage.setItem(PREF_KEY,JSON.stringify(prefs));}
-function hasToken(){return !!accessToken&&Date.now()<tokenExpires}
+function savePrefs(next=prefs){localStorage.setItem(PREF_KEY,JSON.stringify(next));prefs=next;}
 function updateUi(){
- const connected=hasToken();
- const connectionBadge=get('driveConnectionBadge');
- if(connectionBadge){connectionBadge.textContent=connected?'Verbunden':'Nicht verbunden';connectionBadge.dataset.connected=String(connected)}
- const disconnectButton=get('driveDisconnect');
- if(disconnectButton){disconnectButton.hidden=!connected;disconnectButton.disabled=busy||connecting;}
- const save=get('driveSaveNow');
- if(save)save.disabled=!connected||busy||connecting||!vaultConfigured;
- const connect=get('driveConnect');
- if(connect){connect.disabled=busy||connecting||!googleClientId;connect.textContent=connected?'Drive erneuern':'Drive verbinden';connect.setAttribute?.('aria-label',connected?'Google Drive-Verbindung erneuern':'Mit Google Drive verbinden');connect.title=connected?'Google Drive-Verbindung erneuern':'Mit Google Drive verbinden'}
- const folderButton=get('openDriveFolderDialog');
- if(folderButton)folderButton.disabled=!connected||busy||connecting;
- const folderName=get('driveFolderCurrentName');
- if(folderName)folderName.textContent=prefs.folderName||FOLDER;
- announceStatus();
- for(const id of ['driveRefreshList','driveRestore','driveCheck','driveFolderSelect','driveFolderRefresh','driveFolderCreate','confirmDriveFolder']){const el=get(id);if(el)el.disabled=!connected||busy||connecting;}
+ const connected=hasToken(),ready=connected&&Boolean(checkedFolder),blocked=busy||connecting||offline();
+ const badge=get('driveConnectionBadge');
+ badge.textContent=ready?'Bereit':connected?'Verbunden':'Nicht verbunden';
+ badge.dataset.connected=String(connected);
+ const overview=get('driveBackupOverview'),last=asDate(prefs.lastBackupAt);
+ overview.hidden=!ready;overview.textContent=last?'Letzte Sicherung: '+last.toLocaleString('de-AT'):'Noch keine Sicherung von diesem Gerät';
+ get('driveSetup').hidden=connected;
+ get('driveTarget').hidden=!connected;
+ get('driveReady').hidden=!ready;
+ get('driveConnect').disabled=blocked||!prefs.clientId||get('driveClientId').value.trim()!==prefs.clientId;
+ get('driveClientId').disabled=busy||connecting;
+ const disconnect=get('driveDisconnect');
+ disconnect.hidden=!connected;disconnect.disabled=busy||connecting;
+ const name=get('driveFolderCurrentName');
+ name.textContent=ready?checkedFolder.name:prefs.folderId?(prefs.folderName||'Gespeicherter Ordner')+' (ungeprüft)':'Noch keiner gewählt';
+ const choose=get('openDriveFolderDialog');
+ choose.textContent=ready?'Ordner ändern':'Ordner wählen';
+ choose.disabled=!connected||blocked||Boolean(choice);
+ choose.setAttribute('aria-expanded',String(Boolean(choice)));
+ get('driveRetryFolder').hidden=ready||!prefs.folderId||Boolean(choice);
+ get('driveRetryFolder').disabled=blocked;
+ get('driveFolderOptions').hidden=!connected||!choice;
+ for(const id of ['driveFolderSelect','driveFolderLink','driveFolderUseLink','driveFolderNewName','driveFolderCreate'])get(id).disabled=!choice||blocked;
+ get('driveFolderCancel').disabled=creating;
+ get('driveSaveNow').disabled=!canSave();
+ get('driveAutoMode').disabled=!ready||blocked||Boolean(choice);
+ get('driveRefreshList').disabled=!ready||blocked||Boolean(choice);
+ const canRestore=ready&&!blocked&&!choice&&listedBackups?.length>0;
+ get('driveBackupSelect').disabled=!canRestore;
+ get('driveRecoveryInput').disabled=!canRestore;
+ get('driveRestore').disabled=!canRestore||!get('driveBackupSelect').value;
+ window.dispatchEvent?.(new CustomEvent('foliolab-drive-status'));
 }
 function due(){
  if(prefs.mode==='off')return false;
@@ -73,17 +89,19 @@ function due(){
  const last=asDate(prefs.lastBackupAt);if(!last)return true;
  if(prefs.mode==='daily')return day(last)!==day(new Date());
  if(prefs.mode==='weekly')return Date.now()-last.getTime()>=7*86400000;
- if(prefs.mode==='monthly')return Date.now()-last.getTime()>=30*86400000;
- return false;
+ return Date.now()-last.getTime()>=30*86400000;
 }
-function updateDueStatus(){
- if(!clientConfigLoaded){status('Google-Drive-Konfiguration wird geladen …');return}
- if(!googleClientId){status(clientConfigError||'',!!clientConfigError);return}
- if(!vaultConfigured){status('Bitte zuerst ein Backup-Passwort unter „Backup-Verschlüsselung“ einrichten.');return}
- if(prefs.mode!=='off'&&due()&&!hasToken()){status('Sicherung fällig. Drive verbinden; sie erfolgt nur bei geöffneter App und aktiver Verbindung.');return}
- if(prefs.cleanupPending){status('Letztes Backup gespeichert · ältere Sicherungen werden bei nächster Verbindung bereinigt.');return}
- if(prefs.lastBackupAt){const d=asDate(prefs.lastBackupAt);status('Letzte Drive-Sicherung: '+(d?d.toLocaleString('de-AT'):'unbekannt')+'.');return}
- status('');
+function connectionHint(){
+ if(offline())return 'Google Drive ist offline.';
+ if(!hasToken())return prefs.clientId&&due()?'Für die fällige Sicherung erneut mit Drive verbinden.':'';
+ if(!checkedFolder)return 'Wähle einen Backup-Ordner.';
+ if(!vaultConfigured)return 'Richte unter „Backup-Verschlüsselung“ ein Backup-Passwort ein.';
+ return '';
+}
+function clearSession(){
+ clearTimeout(tokenTimer);accessToken='';tokenExpires=0;checkedFolder=null;choice=null;
+ get('driveRecoveryInput').value='';
+ renderList(null,'Sicherungen werden nach der Verbindung geladen.');
 }
 async function loadGoogle(){
  if(window.google?.accounts?.oauth2)return;
@@ -92,228 +110,227 @@ async function loadGoogle(){
   const script=document.createElement('script');
   script.src='https://accounts.google.com/gsi/client';script.async=true;
   script.onload=()=>window.google?.accounts?.oauth2?resolve():reject(Error('Google-Anmeldung wurde nicht geladen.'));
-  script.onerror=()=>reject(Error('Google-Anmeldung blockiert oder offline.'));
+  script.onerror=()=>{script.remove();reject(Error('Google-Anmeldung blockiert oder offline.'));};
   document.head.appendChild(script);
- }).catch(e=>{scriptPromise=null;throw e});
+ }).catch(error=>{scriptPromise=null;throw error});
  return scriptPromise;
 }
-function validClientId(id){return /^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(id)}
-async function loadPublicConfig(){
- googleClientId=prefs.clientId||'';
- clientConfigLoaded=true;clientConfigError='';
- if(googleClientId)void loadGoogle().catch(()=>{});
- updateUi();updateDueStatus();
-}
-async function disconnect(){
- if(accessToken&&window.google?.accounts?.oauth2?.revoke){
-  try{google.accounts.oauth2.revoke(accessToken,()=>{})}catch{}
+function disconnect(){
+ if(busy||connecting)return;
+ const token=accessToken;
+ try{savePrefs({...prefs,mode:'off'});}
+ catch(error){status('Automatische Sicherung konnte nicht deaktiviert werden: '+error.message,true);return;}
+ clearSession();
+ get('driveAutoMode').value=prefs.mode;
+ if(token){
+  try{window.google?.accounts?.oauth2?.revoke?.(token,()=>{});}catch{}
  }
- accessToken='';tokenExpires=0;prefs.mode='off';savePrefs();
- const mode=get('driveAutoMode');if(mode)mode.value='off';
- updateUi();status('Drive getrennt. Vorhandene Backups bleiben in deinem Google Drive.');
+ status('Drive getrennt.');
+ get('driveConnect').focus?.();
 }
 async function connect(){
- if(busy||connecting)return;
- connecting=true;updateUi();
- if(!clientConfigLoaded||!googleClientId)await loadPublicConfig();
- if(!googleClientId){connecting=false;updateUi();return updateDueStatus();}
- try{await loadGoogle()}catch(e){connecting=false;updateUi();return status(e.message,true)}
+ if(!backend||busy||connecting||hasToken()||offline()||!prefs.clientId||get('driveClientId').value.trim()!==prefs.clientId)return;
+ connecting=true;status('Google-Kontofreigabe wird angefragt …');
  try{
-  if(!tokenClient){
-   tokenClient=google.accounts.oauth2.initTokenClient({
-    client_id:googleClientId,scope:SCOPE,callback:()=>{},error_callback:()=>{}
+  await loadGoogle();
+  const response=await new Promise((resolve,reject)=>{
+   const timeout=setTimeout(()=>reject(Error('Anmeldung nicht abgeschlossen. Bitte erneut verbinden.')),90000);
+   const finish=(error,token)=>{clearTimeout(timeout);if(error)reject(error);else resolve(token);};
+   const client=window.google.accounts.oauth2.initTokenClient({
+    client_id:prefs.clientId,scope:SCOPE,include_granted_scopes:false,
+    callback:resp=>resp?.access_token?finish(null,resp):finish(Error('Google hat die Freigabe nicht erteilt.')),
+    error_callback:err=>finish(Error(err?.type==='popup_closed'?'Anmeldefenster geschlossen.':'Google-Anmeldung fehlgeschlagen. Browser-Popups prüfen.'))
    });
-  }
-  status('Google-Kontofreigabe wird angefragt …');
-  await new Promise((resolve,reject)=>{
-   let settled=false;
-   const timeout=setTimeout(()=>finish(Error('Anmeldung nicht abgeschlossen. Bitte erneut verbinden.')),90000);
-   function finish(error,response){
-    if(settled)return;settled=true;clearTimeout(timeout);
-    if(error)reject(error);else resolve(response);
-   }
-   tokenClient.callback=resp=>resp?.access_token?finish(null,resp):finish(Error('Google hat die Freigabe nicht erteilt.'));
-   tokenClient.error_callback=err=>finish(Error(err?.type==='popup_closed'?'Anmeldefenster geschlossen.':'Google-Anmeldung fehlgeschlagen. Browser-Popups prüfen.'));
-   try{tokenClient.requestAccessToken({prompt:prefs.lastBackupAt?'':'consent'});}catch(e){finish(e)}
-  }).then(response=>{
-   accessToken=response.access_token;
-   const seconds=Number(response.expires_in??3600);
-   if(!Number.isFinite(seconds)||seconds<=0){accessToken='';throw Error('Google hat keine gültige Ablaufzeit geliefert.');}
-   tokenExpires=Date.now()+Math.max(0,seconds-90)*1000;expireTokenAtDeadline();
+   try{client.requestAccessToken({prompt:prefs.folderId?'select_account':'consent select_account'});}catch(error){finish(error);}
   });
-  updateUi();
-  await refreshFolders();
-  await refreshList();
-  if((prefs.mode!=='off'&&due())||prefs.cleanupPending)await maybeAuto();
-  else{status(vaultConfigured?'Verbunden. Jetzt sichern erstellt deine verschlüsselte vollständige Sicherung.':'Verbunden. Zuerst ein Backup-Passwort einrichten, danach Jetzt sichern.');const save=get('driveSaveNow');if(save&&!save.disabled)save.focus?.();}
- }catch(e){const message=String(e?.message||e);status(message+(/erneut verbinden/.test(message)?'':' Bitte erneut verbinden.'),true);updateUi()}
+  const seconds=Number(response.expires_in??3600);
+  if(!Number.isFinite(seconds)||seconds<=0)throw Error('Google hat keine gültige Ablaufzeit geliefert.');
+  if(response.scope&&!response.scope.split(/\s+/).includes(SCOPE))throw Error('Die Drive-Dateifreigabe wurde nicht erteilt.');
+  accessToken=response.access_token;
+  tokenExpires=Date.now()+Math.max(seconds-90,seconds/2)*1000;
+  tokenTimer=setTimeout(()=>{clearSession();status('Google-Anmeldung abgelaufen. Bitte erneut verbinden.');},tokenExpires-Date.now());
+  tokenTimer.unref?.();
+  status(connectionHint());
+  if(prefs.folderId)await loadCurrentFolder();
+ }catch(error){status(error.message,true);}
  finally{connecting=false;updateUi();}
+ await maybeAuto();
 }
 async function api(path,options={}){
- if(!hasToken()){accessToken='';updateUi();throw Error('Google-Anmeldung abgelaufen. Bitte erneut verbinden.')}
- const method=String(options.method||'GET').toUpperCase();
- // Retry only idempotent requests. Never repeat a POST upload after an
- // uncertain response: that could create a duplicate backup.
- const maxAttempts=(method==='GET'||method==='DELETE')?3:1;
- for(let attempt=0;attempt<maxAttempts;attempt++){
-  let res;
+ const token=accessToken,method=options.method||'GET';
+ for(let attempt=0;attempt<(method==='GET'?3:1);attempt++){
+  if(!hasToken()||accessToken!==token)throw Error('Google-Anmeldung abgelaufen. Bitte erneut verbinden.');
+  if(offline())throw Error('Google Drive ist offline.');
+  let response;
   try{
-   res=await fetch('https://www.googleapis.com/'+path,{...options,headers:{...(options.headers||{}),Authorization:'Bearer '+accessToken}});
+   response=await fetch('https://www.googleapis.com/'+path,{...options,headers:{...options.headers,Authorization:'Bearer '+token}});
   }catch(error){
-   if(attempt+1<maxAttempts&&hasToken()){
-    await new Promise(resolve=>setTimeout(resolve,400*(attempt+1)));
-    continue;
-   }
-   throw error;
+   if(method!=='GET'||attempt===2)throw Error('Netzwerkfehler beim Zugriff auf Google Drive.',{cause:error});
   }
-  if(res.status===401){accessToken='';updateUi();throw Error('Google-Anmeldung abgelaufen. Bitte erneut verbinden.')}
-  // Deletion may have succeeded even if the network dropped its response.
-  if(method==='DELETE'&&res.status===404)return res;
-  if(res.ok)return res;
-  if(attempt+1<maxAttempts&&(res.status===429||(res.status>=500&&res.status<600))){
+  if(accessToken!==token)throw Error('Google-Anmeldung abgelaufen. Bitte erneut verbinden.');
+  if(response?.status===401){clearSession();throw Error('Google-Anmeldung abgelaufen. Bitte erneut verbinden.');}
+  if(response?.ok)return response;
+  if(method==='GET'&&attempt<2&&(!response||response.status===429||response.status>=500)){
    await new Promise(resolve=>setTimeout(resolve,400*(attempt+1)));
    continue;
   }
-  let reason='';try{const e=await res.json();reason=String(e.error?.message||'').slice(0,160)}catch{}
-  throw Error('Google Drive HTTP '+res.status+(reason?': '+reason:''));
+  const message={
+   403:'Drive hat den Zugriff abgelehnt oder ein Limit erreicht (HTTP 403).',
+   404:'Das Element ist für diese OAuth-App nicht verfügbar (HTTP 404).',
+   429:'Drive-Anfragelimit erreicht (HTTP 429). Bitte erneut versuchen.'
+  }[response.status]||'Google Drive HTTP '+response.status+'.';
+  throw Object.assign(Error(message),{httpStatus:response.status});
  }
 }
-async function listQuery(q,fields,limit=1000){
+async function listQuery(q,fields,driveId){
  const result=[];let pageToken='';
+ const pages=new Set();
  do{
-  const params=new URLSearchParams({q,fields:'nextPageToken,files('+fields+')',pageSize:String(Math.min(1000,limit)),orderBy:'createdTime desc',spaces:'drive'});
-  if(pageToken)params.set('pageToken',pageToken);
-  const json=await (await api('drive/v3/files?'+params.toString())).json();
-  result.push(...(json.files||[]));pageToken=json.nextPageToken||'';
+  const params=new URLSearchParams({
+   q,fields:'nextPageToken,incompleteSearch,files('+fields+')',pageSize:'100',orderBy:'createdTime desc',spaces:'drive',
+   supportsAllDrives:'true',includeItemsFromAllDrives:'true',corpora:driveId?'drive':'user'
+  });
+  if(driveId)params.set('driveId',driveId);
+  if(pageToken){
+   if(pages.has(pageToken)||pages.size>=100)throw Error('Drive hat keine vollständige Liste geliefert.');
+   pages.add(pageToken);params.set('pageToken',pageToken);
+  }
+  const json=await (await api('drive/v3/files?'+params)).json();
+  if(json.incompleteSearch||!Array.isArray(json.files))throw Error('Drive hat keine vollständige Liste geliefert.');
+  result.push(...json.files);pageToken=json.nextPageToken||'';
  }while(pageToken&&result.length<5000);
- if(pageToken)throw Error('Zu viele Backups für eine sichere automatische Bereinigung.');
+ if(pageToken)throw Error('Drive-Liste zu groß für eine vollständige Anzeige.');
  return result;
 }
-// Only folders explicitly created by FolioLab are offered here. The narrow
-// drive.file scope does not permit enumerating arbitrary folders in Drive.
-async function managedFolders(){
- const q="mimeType = 'application/vnd.google-apps.folder' and trashed = false";
- const rows=await listQuery(q,'id,name,createdTime,appProperties');
- return rows.filter(f=>/^[A-Za-z0-9_-]{10,160}$/.test(f.id||'') &&
-  (f.appProperties?.foliolabFolder===LABEL||f.name===FOLDER))
-  .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'de'));
+function folderIdFromInput(input){
+ const value=input.trim();
+ if(validId(value))return value;
+ try{
+  const url=new URL(value);
+  const match=url.pathname.match(/^\/drive\/(?:u\/\d+\/)?folders\/([A-Za-z0-9_-]+)\/?$/);
+  if(url.origin==='https://drive.google.com'&&validId(match?.[1]))return match[1];
+ }catch{}
+ throw Error('Bitte einen Google-Drive-Ordnerlink oder eine gültige Ordner-ID eingeben.');
 }
-async function createManagedFolder(name){
- const clean=String(name||'').trim();
- if(!clean||clean.length>80||/[\\/]/.test(clean))throw Error('Bitte einen Ordnernamen bis 80 Zeichen ohne Schrägstriche eingeben.');
- const res=await api('drive/v3/files?fields=id,name,mimeType',{
-  method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({name:clean,mimeType:'application/vnd.google-apps.folder',appProperties:{foliolabFolder:LABEL}})
- });
- const created=await res.json();
- if(!created.id||!(/^[A-Za-z0-9_-]{10,160}$/.test(created.id)))throw Error('Drive hat die Ordnererstellung nicht bestätigt.');
- return created;
+async function inspectFolder(id){
+ const fields='id,name,mimeType,trashed,driveId,capabilities(canAddChildren,canListChildren)';
+ const folder=await (await api('drive/v3/files/'+encodeURIComponent(id)+'?supportsAllDrives=true&fields='+fields)).json();
+ if(folder.id!==id||folder.trashed||folder.mimeType!==FOLDER_MIME||!folder.name)throw Error('Dieser Drive-Ordner ist nicht verfügbar.');
+ if(folder.capabilities?.canAddChildren!==true||folder.capabilities?.canListChildren!==true)throw Error('Für diesen Ordner braucht FolioLab Lesezugriff und die Berechtigung, Dateien hinzuzufügen.');
+ return folder;
 }
-async function folder(create=false){
- if(prefs.folderId){
-  // Never silently fall back to a different folder: this would hide backups.
-  const response=await api('drive/v3/files/'+encodeURIComponent(prefs.folderId)+'?fields=id,name,mimeType,trashed');
-  const chosen=await response.json();
-  if(chosen.trashed||chosen.mimeType!=='application/vnd.google-apps.folder')throw Error('Ausgewählter Backup-Ordner nicht verfügbar.');
-  return chosen.id;
- }
- const available=await managedFolders();
- const existing=available.find(f=>f.name===FOLDER);
- if(existing)return existing.id;
- if(!create)return null;
- const created=await createManagedFolder(FOLDER);
- return created.id;
+async function filesInFolder(folder){
+ const q="'"+folder.id+"' in parents and trashed = false and name contains 'FolioLab-'";
+ const result=await listQuery(q,'id,name,createdTime,capabilities(canDownload)',folder.driveId);
+ return result.filter(file=>validId(file.id)&&BACKUP_NAME.test(file.name||''));
 }
-async function refreshFolders(){
- if(!hasToken())return;
- const rows=await managedFolders();
- const select=get('driveFolderSelect'),value=prefs.folderId||'';
+function renderList(list,message=''){
+ const readable=list?.filter(file=>file.capabilities?.canDownload===true);
+ listedBackups=readable??null;
+ if(list&&readable.length<list.length)message='Einige Drive-Sicherungen sind für die OAuth-App nicht zum Download freigegeben.';
+ const select=get('driveBackupSelect'),selected=select.value;
  select.replaceChildren();
- select.add(new Option('Standard · '+FOLDER,''));
- for(const row of rows)select.add(new Option(row.name,row.id));
- if(value&&!rows.some(f=>f.id===value)){
-  select.add(new Option('Nicht verfügbar · '+(prefs.folderName||'früherer Ordner'),value));
- }
- select.value=value;
- updateUi();
- return rows;
-}
-async function onFolderChanged(){
- if(busy||!hasToken())return;
- const select=get('driveFolderSelect');
- const next=select.value;
- if(next===prefs.folderId)return;
- const selected=Array.from(select.options).find(option=>option.value===next);
- if(next&&(!selected||selected.text.startsWith('Nicht verfügbar'))){
-  select.value=prefs.folderId;return status('Bitte einen verfügbaren FolioLab-Ordner auswählen.',true);
- }
- prefs.folderId=next;prefs.folderName=next?selected.text:FOLDER;
- lastKnownBackupCount=null;
- prefs.cleanupPending=false;prefs.lastBackupAt='';
- savePrefs();
- await refreshList();
- updateDueStatus();
- if(due())await maybeAuto();
-}
-async function createFolderFromInput(){
- if(busy||!hasToken())return;
- busy=true;updateUi();status('Ordner wird in Google Drive erstellt …');
- try{
-  const name=get('driveFolderNewName').value.trim();
-  const created=await createManagedFolder(name);
-  prefs.folderId=created.id;prefs.folderName=created.name;lastKnownBackupCount=null;prefs.cleanupPending=false;prefs.lastBackupAt='';
-  savePrefs();
-  get('driveFolderNewName').value='';
-  await refreshFolders();
-  await refreshList();
-  status('Backup-Ordner „'+created.name+'“ erstellt und ausgewählt.');
- }catch(e){status('Ordner konnte nicht erstellt werden: '+e.message,true)}
- finally{busy=false;updateUi()}
-}
-async function reloadFolders(){
- if(!hasToken()||busy)return;
- busy=true;updateUi();
- try{await refreshFolders();await refreshList()}
- catch(e){status('Ordnerliste: '+e.message,true)}
- finally{busy=false;updateUi()}
-}
-async function filesInFolder(id){
- if(!id)return [];
- const folderId=id.replace(/[^A-Za-z0-9_-]/g,'');
- const q="'"+folderId+"' in parents and trashed = false and appProperties has { key='foliolabBackup' and value='"+NEW_BACKUP_LABEL+"' }";
- const items=await listQuery(q,'id,name,createdTime,size,appProperties');
- return items.filter(f=>/^FolioLab-\d{4}-\d{2}-\d{2}T[\d-]+Z\.encrypted\.json$/.test(f.name||''))
-  .sort((a,b)=>String(b.createdTime||'').localeCompare(String(a.createdTime||'')));
-}
-const isCurrentBackup=file=>file.appProperties?.foliolabBackup===NEW_BACKUP_LABEL;
-async function refreshList(){
- if(!hasToken())return;
- try{
-  const dir=await folder(false);
-  const list=await filesInFolder(dir);
-  const select=get('driveBackupSelect');select.replaceChildren();
-  if(!list.length){
-   const empty=new Option('Noch keine Drive-Backups','');
-   select.add(empty);
-  }else for(const file of list){
-   const d=asDate(file.createdTime);
-   select.add(new Option((d?d.toLocaleString('de-AT'):file.name)+' · '+file.name,file.id));
+ if(!readable?.length){
+  const caption=list?.length?'Keine herunterladbare Drive-Sicherung':list?'Keine sichtbaren Drive-Sicherungen':'Sicherungen nicht verfügbar';
+  select.add(new Option(caption,''));
+ }else{
+  for(const file of readable){
+   const date=asDate(file.createdTime);
+   select.add(new Option(file.name+(date?' · '+date.toLocaleString('de-AT'):''),file.id));
   }
-  lastKnownBackupCount=list.length;
-  status('');
-  updateUi();
-  return list;
- }catch(e){status('Drive-Liste: '+e.message,true);return [];}
+  if(readable.some(file=>file.id===selected))select.value=selected;
+ }
+ if(select.value!==selected)get('driveRecoveryInput').value='';
+ get('driveListStatus').textContent=message;
+}
+async function loadCurrentFolder(){
+ checkedFolder=null;
+ get('driveListStatus').textContent='Sicherungen werden geladen …';
+ updateUi();
+ try{
+  const folder=await inspectFolder(prefs.folderId);
+  checkedFolder=folder;
+  renderList(await filesInFolder(folder));
+  status(connectionHint());
+ }catch(error){
+  renderList(null,'Drive-Liste konnte nicht geladen werden: '+error.message);
+  if(checkedFolder&&[403,404].includes(error.httpStatus))checkedFolder=null;
+  if(!checkedFolder)status('Gespeicherter Ordner konnte nicht geprüft werden: '+error.message,true);
+  else status(connectionHint());
+ }
+}
+async function refreshList(){
+ if(busy||connecting||choice||!hasToken()||offline()||!prefs.folderId)return;
+ busy=true;updateUi();
+ try{await loadCurrentFolder();}
+ finally{busy=false;updateUi();}
+}
+async function openFolderChoice(){
+ if(busy||connecting||!hasToken()||offline())return;
+ const request={};choice=request;busy=true;updateUi();
+ const hint=get('driveFolderStatus'),select=get('driveFolderSelect');
+ select.replaceChildren(new Option('Ordner auswählen',''));
+ hint.textContent='Für diese OAuth-App sichtbare Ordner werden geladen …';
+ try{
+  const folders=await listQuery("mimeType = '"+FOLDER_MIME+"' and trashed = false",'id,name');
+  if(choice!==request)return;
+  folders.filter(folder=>validId(folder.id)&&folder.name)
+   .sort((a,b)=>a.name.localeCompare(b.name,'de'))
+   .forEach(folder=>select.add(new Option(folder.name,folder.id)));
+  hint.textContent=select.options.length>1?'Wähle einen sichtbaren Ordner oder füge seinen Drive-Link ein.':'Für diese OAuth-App sind keine Ordner sichtbar. Ein Drive-Link kann vorhandenen App-Zugriff prüfen.';
+ }catch(error){if(choice===request)hint.textContent='Ordnerliste konnte nicht geladen werden: '+error.message;}
+ finally{busy=false;updateUi();if(choice===request)(select.options.length>1?select:get('driveFolderLink')).focus?.();}
+}
+function closeFolderChoice(){
+ choice=null;
+ get('driveFolderLink').value='';get('driveFolderNewName').value='';
+ updateUi();get('openDriveFolderDialog').focus?.();
+}
+async function bindFolder(input,create=false){
+ if(!choice||busy||connecting||!hasToken()||offline())return;
+ const request=choice,hint=get('driveFolderStatus');
+ let id;
+ try{
+  if(create){
+   if(!input||input.length>80||/[\\/]/.test(input))throw Error('Bitte einen Ordnernamen bis 80 Zeichen ohne Schrägstriche eingeben.');
+   if(!confirm('Ordner „'+input+'“ in Google Drive unter „Meine Ablage“ (oberste Ebene) anlegen?'))return;
+  }else id=folderIdFromInput(input);
+ }catch(error){hint.textContent=error.message;return;}
+ creating=create;busy=true;updateUi();hint.textContent=create?'Ordner wird in „Meine Ablage“ angelegt …':'Ordner und Zugriff werden geprüft …';
+ try{
+  if(create){
+   const response=await api('drive/v3/files?fields=id',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name:input,mimeType:FOLDER_MIME,parents:['root']})});
+   id=(await response.json()).id;
+   if(!validId(id))throw Error('Drive hat die Ordnererstellung nicht bestätigt.');
+  }
+  const folder=await inspectFolder(id);
+  if(choice!==request)return;
+  const files=await filesInFolder(folder);
+  if(choice!==request)return;
+  const changed=folder.id!==prefs.folderId;
+  const next={...prefs,folderId:folder.id,folderName:folder.name};
+  if(changed)Object.assign(next,{mode:'off',lastBackupAt:'',cleanupPending:false});
+  savePrefs(next);
+  if(changed){initialAutoDone=false;get('driveRecoveryInput').value='';}
+  get('driveAutoMode').value=prefs.mode;
+  checkedFolder=folder;renderList(files);closeFolderChoice();status(connectionHint());
+ }catch(error){
+  if(choice===request){
+   hint.textContent=(create?'Ordner konnte nicht als Ziel eingerichtet werden. Prüfe vor einem erneuten Anlegen „Meine Ablage“. ':'Ordner konnte nicht gewählt werden: ')+error.message;
+   get('driveFolderSelect').value='';
+  }
+ }finally{creating=false;busy=false;updateUi();if(!choice&&hasToken())get('openDriveFolderDialog').focus?.();}
 }
 async function createFile(parent,encrypted){
- const stamp=iso().replace(/[:.]/g,'-');
+ const stamp=new Date().toISOString().replace(/[:.]/g,'-');
  const name='FolioLab-'+stamp+'.encrypted.json';
- const metadata={name,mimeType:'application/json',parents:[parent],appProperties:{foliolabBackup:NEW_BACKUP_LABEL}};
+ const metadata={name,mimeType:'application/json',parents:[parent],appProperties:{foliolabBackup:BACKUP_LABEL}};
  const boundary='foliolab'+Math.random().toString(36).slice(2);
  const body=new Blob(['--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',JSON.stringify(metadata),
   '\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n',encrypted,'\r\n--'+boundary+'--'],
   {type:'multipart/related; boundary='+boundary});
- const res=await api('upload/drive/v3/files?uploadType=multipart&fields=id,name,createdTime',
+ const res=await api('upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id',
   {method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body});
  const file=await res.json();if(!file.id)throw Error('Drive hat den Upload nicht bestätigt.');
  return file;
@@ -325,101 +342,67 @@ async function snapshotGuard(){
  return verify;
 }
 async function backup(automatic=false){
- if(busy)return;
- if(!hasToken()){updateDueStatus();return}
- if(!vaultConfigured){updateDueStatus();return}
- busy=true;updateUi();status('Verschlüsseltes Backup wird erstellt …');
+ if(!canSave())return;
+ const target=checkedFolder;
+ busy=true;status('Verschlüsseltes Backup wird erstellt …');
  let confirmedUpload=false;
  try{
   const verify=await snapshotGuard();
   const data=await backend.readData();
   if(!data||!Array.isArray(data.positions)||!Array.isArray(data.providers)||!Array.isArray(data.accounts))throw Error('Lokale Bestände sind nicht lesbar.');
-  if(data.positions.length===0&&data.providers.length===0&&data.accounts.length===0)throw Error('Portfolio ist leer. Vorhandene Drive-Backups bleiben erhalten.');
+  if(!data.positions.length&&!data.providers.length&&!data.accounts.length)throw Error('Portfolio ist leer. Vorhandene Drive-Backups bleiben erhalten.');
   const full=backend.buildCompleteBackup(data,backend.readBackupConfiguration?.()??null);
   const encrypted=await backend.encryptPasswordBackup(JSON.stringify(full));
   await verify();
-  const dir=await folder(true);
+  try{checkedFolder=await inspectFolder(target.id);}
+  catch(error){checkedFolder=null;renderList(null,'Backup-Ordner muss erneut geprüft werden.');throw error;}
   await verify();
-  const uploaded=await createFile(dir,encrypted);confirmedUpload=true;
+  await createFile(target.id,encrypted);confirmedUpload=true;
   if(prefs.mode==='start')initialAutoDone=true;
-  prefs.lastBackupAt=iso();savePrefs();
+  prefs.lastBackupAt=new Date().toISOString();
+  prefs.cleanupPending=false;
+  savePrefs();
   try{await verify();}catch{
-   // The confirmed snapshot exists, but newer local data is not in it.
-   // Never mark those changes backed up or prune another useful snapshot.
-   prefs.cleanupPending=false;savePrefs();
    status('Backup gespeichert. Neuere lokale Änderungen sind noch nicht gesichert. Ältere Drive-Sicherungen bleiben erhalten.',true);
    return;
   }
   backend.onBackedUp?.();
-  let removed=0,cleanupError='',verified=false;
-  try{
-   const saved=await filesInFolder(dir);
-   if(!saved.some(f=>f.id===uploaded.id))throw Error('Hochgeladenes Backup fehlt in der Dateiliste; ältere Dateien bleiben erhalten.');
-   verified=true;
-   for(const old of saved.filter(isCurrentBackup).slice(prefs.retention)){
-    await verify();
-    await api('drive/v3/files/'+encodeURIComponent(old.id),{method:'DELETE'});
-    removed++;
-   }
-  }catch(e){cleanupError=e.message}
-  // Keep the upload independently of any cleanup/network failure.
-  // Automatic retries of cleanup require a verified newly-uploaded backup.
-  prefs.cleanupPending=Boolean(cleanupError&&verified);
-  savePrefs();
-  await refreshList();
-  status((automatic?'Sitzungssicherung':'Backup')+' erfolgreich · '+new Date(prefs.lastBackupAt).toLocaleString('de-AT')+
-    (removed?' · '+removed+' alte gelöscht':'')+
-    (cleanupError?(verified?' · Weitere alte Backups werden später bereinigt':' · Bereinigung zur Sicherheit ausgesetzt'):''),
-    false);
- }catch(e){status((confirmedUpload?'Backup hochgeladen. Abschlussprüfung fehlgeschlagen: ':'Backup fehlgeschlagen: ')+e.message,true)}
- finally{busy=false;updateUi()}
+  try{renderList(await filesInFolder(target));}
+  catch(error){renderList(null,'Drive-Liste konnte nicht geladen werden: '+error.message);}
+  status((automatic?'Automatische Sicherung':'Backup')+' erfolgreich · '+new Date(prefs.lastBackupAt).toLocaleString('de-AT'));
+ }catch(error){status((confirmedUpload?'Backup hochgeladen. Abschlussprüfung fehlgeschlagen: ':'Backup fehlgeschlagen: ')+error.message,true);}
+ finally{busy=false;updateUi();}
 }
 async function maybeAuto(){
- if(!backend||(!due()&&!prefs.cleanupPending))return;
- if(!hasToken()){updateDueStatus();return}
- // If the last cleanup failed, retry without uploading a duplicate backup.
- if(prefs.cleanupPending&&!busy)await trimExisting();
- if(!due()||(prefs.mode==='start'&&initialAutoDone))return;
+ if(!backend||!due()||!listedBackups)return;
  await backup(true);
 }
 async function inspectSelectedDriveBackup(){
  const id=get('driveBackupSelect').value;
- if(!id)throw Error('Bitte zuerst ein Drive-Backup auswählen.');
- const res=await api('drive/v3/files/'+encodeURIComponent(id)+'?alt=media');
+ if(!listedBackups?.some(file=>file.id===id))throw Error('Bitte zuerst ein zugängliches Drive-Backup auswählen.');
+ const password=get('driveRecoveryInput').value;
+ if(password.length<10)throw Error('Bitte dein Backup-Passwort eingeben.');
+ const res=await api('drive/v3/files/'+encodeURIComponent(id)+'?alt=media&supportsAllDrives=true');
  const text=await res.text();
  backend.assertDriveBackupTextSize(text);
  const envelope=JSON.parse(text);
  if(envelope.format!=='foliolab-open-encrypted-v2')throw Error('Diese Sicherung verwendet ein altes Format. Bitte ein neues Passwort-Backup auswählen.');
- const password=get('driveRecoveryInput').value;
- if(password.length<10)throw Error('Bitte dein Backup-Passwort eingeben.');
  const payload=JSON.parse(await backend.decryptPasswordBackup(envelope,password));
  const unpacked=backend.unpackCompleteBackup(payload);
  const report={strict:true};
  const data=backend.validateData(unpacked.data,report);
  return {data,message:report.message,configuration:unpacked.configuration,password,envelope};
 }
-function backupDescription(data){
- return data.positions.length+' Positionen · '+(data.bookings?.length??0)+' Buchungen';
-}
-async function checkSelectedDriveBackup(){
- if(!hasToken())return updateDueStatus();
- if(busy)return;
- busy=true;updateUi();status('Ausgewähltes Backup wird geprüft …');
- try{
-  const {data}=await inspectSelectedDriveBackup();
-  status('✓ Drive-Backup geprüft (keine Daten verändert): '+backupDescription(data)+'.');
- }catch(e){status('Backup-Prüfung fehlgeschlagen: '+e.message,true)}
- finally{get('driveRecoveryInput').value='';busy=false;updateUi()}
-}
 async function restore(){
- if(!hasToken())return updateDueStatus();
+ if(!hasToken()||!checkedFolder||choice||offline())return;
  if(!get('driveBackupSelect').value)return status('Bitte zuerst ein Drive-Backup auswählen.',true);
  if(busy)return;
  busy=true;updateUi();status('Backup wird heruntergeladen und entschlüsselt …');
  let portfolioRestored=false,passwordAdopted=false;
  try{
   const {data:next,message,configuration,password,envelope}=await inspectSelectedDriveBackup();
-  if(!confirm('Dieses Backup mit '+next.positions.length+' Positionen und '+(next.bookings?.length??0)+' Buchungen wiederherstellen? Deine aktuellen lokalen Daten werden ersetzt.'))return status('Wiederherstellung abgebrochen.');
+  const preview='Backup-Vorschau: '+next.positions.length+' Positionen und '+(next.bookings?.length??0)+' Buchungen.';
+  if(!confirm(preview+'\n\nLokales Portfolio durch dieses Backup ersetzen?'))return status('Wiederherstellung abgebrochen.');
   await backend.restoreData(next,configuration);
   portfolioRestored=true;
   await backend.adoptPasswordVault(envelope,password);
@@ -440,90 +423,72 @@ async function restore(){
  }
  finally{get('driveRecoveryInput').value='';busy=false;updateUi()}
 }
-async function trimExisting(){
- if(!hasToken()||busy)return;
- busy=true;updateUi();
- try{
-  const verify=await snapshotGuard();
-  const dir=await folder(false);
-  if(!dir){prefs.cleanupPending=false;savePrefs();status('Noch keine Drive-Backups vorhanden.');return}
-  const items=await filesInFolder(dir);
-  let removed=0;
-  for(const item of items.filter(isCurrentBackup).slice(prefs.retention)){
-   await verify();
-   await api('drive/v3/files/'+encodeURIComponent(item.id),{method:'DELETE'});
-   removed++;
-  }
-  prefs.cleanupPending=false;savePrefs();
-  await refreshList();
-  status(removed?removed+' ältere Drive-Backups entfernt. '+prefs.retention+' neueste bleiben erhalten.':'Aufbewahrungslimit eingehalten · maximal '+prefs.retention+' Backups.');
- }catch(e){
-  prefs.cleanupPending=true;savePrefs();
-  status('Bereinigung noch nicht abgeschlossen · wird bei nächster Verbindung erneut versucht.');
- }finally{busy=false;updateUi()}
-}
-function persistControls(){
- const oldRetention=prefs.retention;
- const mode=get('driveAutoMode').value;
- const number=Number(get('driveRetention').value);
- if(!['off','start','daily','weekly','monthly'].includes(mode))return status('Ungültiges Sicherungsintervall.',true);
- if(!Number.isInteger(number)||number<1||number>30){get('driveRetention').value=String(prefs.retention);return status('Bitte 1 bis 30 Drive-Backups wählen.',true)}
- prefs.mode=mode;prefs.retention=number;
- savePrefs();updateUi();updateDueStatus();
- if(hasToken()){
-  if(number<oldRetention)trimExisting().then(()=>maybeAuto());
-  else maybeAuto();
- }
-}
 async function init(app){
  backend=app;loadPrefs();
- try{vaultConfigured=await backend.hasPasswordVault()}catch{vaultConfigured=false}
+ try{vaultConfigured=await backend.hasPasswordVault();}catch{vaultConfigured=false;}
  const idInput=get('driveClientId');
- if(idInput){
-  idInput.value=prefs.clientId;
-  idInput.onchange=()=>{
-   const id=idInput.value.trim();
-   if(id&&!validClientId(id)){status('Ungültige Client-ID. Kopiere die vollständige OAuth-Client-ID aus Google Cloud.',true);return}
-   if(id===prefs.clientId)return;
-   prefs.clientId=id;prefs.folderId='';prefs.folderName='';prefs.lastBackupAt='';prefs.cleanupPending=false;lastKnownBackupCount=null;
-   savePrefs();googleClientId=id;tokenClient=null;accessToken='';tokenExpires=0;
+ idInput.value=prefs.clientId;
+ idInput.onchange=()=>{
+  const id=idInput.value.trim();
+  if(id&&!validClientId(id))return status('Ungültige Client-ID. Kopiere die vollständige OAuth-Client-ID.',true);
+  try{
+   if(id!==prefs.clientId)savePrefs({...prefs,clientId:id});
+   idInput.value=prefs.clientId;status(connectionHint());
    if(id)void loadGoogle().catch(()=>{});
-   updateUi();updateDueStatus();
-  };
- }
- const disconnectButton=get('driveDisconnect');if(disconnectButton)disconnectButton.onclick=disconnect;
+  }catch(error){idInput.value=prefs.clientId;status('Client-ID konnte nicht gespeichert werden: '+error.message,true);}
+ };
  get('driveAutoMode').value=prefs.mode;
- get('driveRetention').value=String(prefs.retention);
- get('driveAutoMode').onchange=persistControls;
- get('driveRetention').onchange=persistControls;
- get('driveConnect').onclick=connect;
- get('driveSaveNow').onclick=()=>backup(false);
+ get('driveAutoMode').onchange=async()=>{
+  const mode=get('driveAutoMode').value;
+  if(!MODES.includes(mode)||!checkedFolder||busy||connecting)return;
+  try{savePrefs({...prefs,mode});}
+  catch(error){get('driveAutoMode').value=prefs.mode;return status('Sicherungsintervall konnte nicht gespeichert werden: '+error.message,true);}
+  status(connectionHint());await maybeAuto();
+ };
+ get('driveConnect').onclick=async()=>{
+  await connect();
+  if(hasToken())get(canSave()?'driveSaveNow':'openDriveFolderDialog').focus?.();
+ };
+ get('driveDisconnect').onclick=disconnect;
+ get('driveSaveNow').onclick=()=>backup();
  get('driveRefreshList').onclick=refreshList;
- get('driveFolderRefresh').onclick=reloadFolders;
- get('driveFolderCreate').onclick=createFolderFromInput;
+ get('driveRetryFolder').onclick=refreshList;
+ get('openDriveFolderDialog').onclick=openFolderChoice;
+ get('driveFolderCancel').onclick=closeFolderChoice;
+ get('driveFolderSelect').onchange=()=>bindFolder(get('driveFolderSelect').value);
+ get('driveFolderLinkForm').onsubmit=event=>{event.preventDefault();return bindFolder(get('driveFolderLink').value);};
+ get('driveFolderCreateForm').onsubmit=event=>{event.preventDefault();return bindFolder(get('driveFolderNewName').value.trim(),true);};
+ get('driveBackupSelect').onchange=()=>{get('driveRecoveryInput').value='';updateUi();};
  get('driveRestore').onclick=restore;
- const checkButton=get('driveCheck');if(checkButton)checkButton.onclick=checkSelectedDriveBackup;
- window.addEventListener('online',()=>{updateUi();updateDueStatus();if(backend)void maybeAuto()});
- window.addEventListener('offline',()=>{updateUi();});
- document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState==='visible'&&backend){updateUi();updateDueStatus();void maybeAuto()}
+ get('driveRestoreLocal').onclick=()=>get('backupFile').click();
+ window.addEventListener('offline',()=>status(connectionHint()));
+ window.addEventListener('online',async()=>{
+  status(connectionHint());
+  if(hasToken()&&prefs.folderId)await refreshList();
+  await maybeAuto();
  });
- updateUi();updateDueStatus();
- await loadPublicConfig();
- started=true;
- // No silent browser authorization: Drive is user-initiated.
+ document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible')void maybeAuto();
+ });
+ status(connectionHint());
+ if(prefs.clientId)void loadGoogle().catch(()=>{});
 }
 function reloadRestoredConfiguration(){
- const oldId=prefs.clientId;
+ const oldId=prefs.clientId,oldFolder=prefs.folderId;
  loadPrefs();
- if(oldId!==prefs.clientId){accessToken='';tokenExpires=0;tokenClient=null}
- googleClientId=prefs.clientId;
- const id=get('driveClientId');if(id)id.value=prefs.clientId;
- const mode=get('driveAutoMode');if(mode)mode.value=prefs.mode;
- const limit=get('driveRetention');if(limit)limit.value=String(prefs.retention);
- updateUi();updateDueStatus();
+ if(oldId!==prefs.clientId)clearSession();
+ else if(oldFolder!==prefs.folderId){
+  checkedFolder=null;choice=null;get('driveRecoveryInput').value='';
+  renderList(null,'Backup-Ordner muss erneut geprüft werden.');
+ }
+ get('driveClientId').value=prefs.clientId;
+ get('driveAutoMode').value=prefs.mode;
+ status(connectionHint());
 }
-window.FolioDriveBackup={init,checkDue:maybeAuto,reloadRestoredConfiguration,getStatus,connect,saveNow:()=>backup(false),
- refreshVaultStatus:async()=>{vaultConfigured=await backend.hasPasswordVault();updateUi();updateDueStatus()}
+window.FolioDriveBackup={init,checkDue:maybeAuto,reloadRestoredConfiguration,getStatus,connect,saveNow:()=>backup(),
+ refreshVaultStatus:async()=>{
+  vaultConfigured=await backend.hasPasswordVault();
+  if(busy||connecting)updateUi();else status(connectionHint());
+ }
 };
 })();

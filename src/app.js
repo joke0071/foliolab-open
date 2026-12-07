@@ -500,7 +500,7 @@ function initNav(){const build=(mobile=false)=>PAGES.map(([key,label,ico])=>`<bu
  }
  go(control.dataset.go,{focusTitle:control.matches('a.logo')});
 }));const initial=new URL(location.href).searchParams.get('page')||'dashboard';go(initial,{restore:true,section:routeHash(initial)});}
-function recoveryControlAllowed(control){return control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||['downloadRaw','reloadPortfolio','recoverBackup','backupFile','installButton','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id);}
+function recoveryControlAllowed(control){return control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||['downloadRaw','reloadPortfolio','recoverBackup','backupFile','driveRestoreLocal','installButton','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id);}
 function syncPortfolioState(){
  const unavailable=Boolean(loadFailure),conflict=otherTabChangedPortfolio;
  const readbackFailed=loadFailure instanceof RestoreReadbackError;
@@ -1856,9 +1856,9 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  const storageLabel={saved:hasLocalData?'Lokale Daten aktiv':'Noch keine lokalen Portfoliodaten',saving:'Speichert lokal',warning:'Speicher prüfen',error:'Speicherfehler',conflict:'Speicherkonflikt'}[storageState]||'Speicher wird geprüft';
  const storageTone=storageState==='saved'&&hasLocalData?'ok':['error','warning','conflict'].includes(storageState)?'open':'idle';
  const localBackupLabel=!hasLocalData?'Keine lokalen Portfoliodaten':localBackupAt?'Lokales Backup erstellt am '+date.toLocaleDateString('de-AT'):'Noch kein lokales Backup erstellt';
- const connected=remote.connected&&remote.vaultConfigured&&!remote.error&&!remote.offline;
+ const connected=remote.ready&&remote.vaultConfigured&&!remote.error&&!remote.offline;
  const driveSaved=connected&&driveBackupAt>0&&driveBackupAt===latest&&!remote.due&&state==='saved';
- const driveLabel=driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):remote.error?'Drive-Status prüfen':remote.offline?'Offline':'Nicht verbunden';
+ const driveLabel=driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):remote.error?'Drive-Status prüfen':remote.offline?'Offline':remote.connected?'Ordner oder Backup-Passwort prüfen':'Nicht verbunden';
  const stations=[
   ['headLocalStorage','Lokal',storageLabel,storageTone],
   ['headLocalBackup','Backup',localBackupLabel,localBackupAt?'ok':'open'],

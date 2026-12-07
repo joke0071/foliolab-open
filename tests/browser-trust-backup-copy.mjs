@@ -2,6 +2,7 @@ import {revealAction} from './browser-disclosures.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {chromium} from 'playwright';
 import {fixture} from './restore-position-fixture.mjs';
 import {backup} from '../src/model.js';
@@ -16,6 +17,7 @@ const checkpoint=async stage=>{report.stage=stage;await writeFile(out+'/report.j
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 report.browser=browser.version();
 let baselineCode=process.env.TRUST_BASELINE_DRIVE?await readFile(process.env.TRUST_BASELINE_DRIVE,'utf8'):null;
+const baselineHtml=baselineCode?execFileSync('git',['show','dffc8dde3d47c56641e9bdb1426ba05cded57ec3:index.html']):null;
 const contexts=[];
 const json=async(route,value)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(value)});
 async function makePage(label,bytes=null){
@@ -26,18 +28,21 @@ async function makePage(label,bytes=null){
  await context.route('**/*',async route=>{
   const url=new URL(route.request().url());
   if(url.origin===new URL(base).origin){
+   if(baselineHtml&&label==='v315'&&url.pathname==='/')
+    return route.fulfill({status:200,contentType:'text/html',body:baselineHtml});
    if(baselineCode&&label==='v315'&&url.pathname==='/src/drive-backup.js')
     return route.fulfill({status:200,contentType:'text/javascript',body:baselineCode});
    return route.continue();
   }
-  if(url.href==='https://accounts.google.com/gsi/client')return route.fulfill({status:200,contentType:'text/javascript',body:"window.google={accounts:{oauth2:{initTokenClient(){return {callback:null,error_callback:null,requestAccessToken(){this.callback({access_token:'SYNTHETIC_TOKEN',expires_in:3600});}}}}}};"});
+  if(url.href==='https://accounts.google.com/gsi/client')return route.fulfill({status:200,contentType:'text/javascript',body:"window.google={accounts:{oauth2:{initTokenClient(options){return {...options,requestAccessToken(){this.callback({access_token:'SYNTHETIC_TOKEN',expires_in:3600});}}}}}};"});
   if(url.hostname==='www.googleapis.com'){
    evidence.driveRequests.push({method:route.request().method(),path:url.pathname,media:url.searchParams.get('alt')==='media'});
    assert.equal(route.request().method(),'GET','No remote mutation in this restore test');
    if(url.searchParams.get('alt')==='media')return route.fulfill({status:200,contentType:'application/json',body:bytes});
    const q=url.searchParams.get('q')||'';
+   if(url.pathname==='/drive/v3/files/syntheticFolder123')return json(route,{id:'syntheticFolder123',name:'FolioLab Backups',mimeType:'application/vnd.google-apps.folder',capabilities:{canAddChildren:true,canListChildren:true}});
    if(q.includes('mimeType'))return json(route,{files:[{id:'syntheticFolder123',name:'FolioLab Backups'}]});
-   if(q.includes('in parents'))return json(route,{files:[{id:'syntheticBackup123',name:'FolioLab-2026-11-15T00-00-00-000Z.encrypted.json',createdTime:'2026-11-15T00:00:00Z'}]});
+   if(q.includes('in parents'))return json(route,{files:[{id:'syntheticBackup123',name:'FolioLab-2026-11-15T00-00-00-000Z.encrypted.json',createdTime:'2026-11-15T00:00:00Z',capabilities:{canDownload:true}}]});
    return json(route,{files:[]});
   }
   evidence.blockedExternal.push(url.origin+url.pathname);
@@ -117,8 +122,13 @@ try{
   await p.locator('#driveClientId').fill('synthetic-123.apps.googleusercontent.com');
   await p.locator('#driveClientId').blur();
   await p.locator('#driveConnect').click();
-  await p.waitForFunction(()=>document.getElementById('driveConnectionBadge').textContent==='Verbunden'&&document.getElementById('driveConnect').disabled===false);
-  await p.locator('#driveRestoreSection > summary').click();
+  if(label==='v315'){
+   await p.waitForFunction(()=>document.getElementById('driveConnectionBadge').textContent==='Verbunden'&&document.getElementById('driveConnect').disabled===false);
+   await p.locator('#driveRestoreSection > summary').click();
+  }else{
+   await p.locator('#openDriveFolderDialog').click();
+   await p.locator('#driveFolderSelect').selectOption('syntheticFolder123');
+  }
   await p.locator('#driveBackupSelect').selectOption('syntheticBackup123');
   await p.locator('#driveRecoveryInput').fill(sourcePassword);
   // Controlled display fault at the first success text, AFTER actual commit

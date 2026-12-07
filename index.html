@@ -313,12 +313,11 @@
 </details>
 </details><details class="advanced-apis" id="dataImportTools"><summary><span class="settings-glyph" data-summary-icon="download" aria-hidden="true"></span><span>Daten übernehmen</span></summary><div class="settings-actions"><button type="button" class="btn outline" id="readBookingCSV">FolioLab-Buchungs-CSV übernehmen</button><button type="button" class="btn outline" id="detailedCSVReview">Anbieterbelege im Detail prüfen</button></div></details><details class="advanced-apis drive-backup-panel" id="googleDriveBackupSetup" data-view-title="Google Drive Backup">
 <summary><span class="settings-glyph" data-summary-icon="cloud" aria-hidden="true"></span><span>Google Drive Backup</span></summary>
-<p class="small-help drive-backup-intro">Verschlüsselte Backups in deinem Google Drive – mit deinem eigenen OAuth-Zugang.</p>
 <div class="drive-status-row">
  <span id="driveConnectionBadge" class="drive-connection-state" role="status" data-connected="false">Nicht verbunden</span>
- <span id="driveBackupOverview" class="drive-last-backup">Noch keine Sicherung</span>
+ <span id="driveBackupOverview" class="drive-last-backup" hidden></span>
 </div>
-<div class="drive-setup">
+<div class="drive-setup" id="driveSetup">
  <label class="field" for="driveClientId"><span>OAuth-Client-ID</span><input type="text" id="driveClientId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="…apps.googleusercontent.com" aria-describedby="driveOAuthHint"></label>
  <p class="small-help drive-field-help" id="driveOAuthHint">Deine eigene Google-Client-ID, kein API-Key.</p>
  <details class="drive-setup-help" id="driveOAuthHelp">
@@ -331,14 +330,34 @@
   </ol>
   <p class="small-help">Kein Client-Secret erforderlich. FolioLab verwendet ausschließlich die Berechtigung <code>drive.file</code>.</p>
  </details>
- <div class="drive-connect-actions">
-  <button class="btn primary" type="button" id="driveConnect">Drive verbinden</button>
-  <button class="btn light" type="button" id="driveDisconnect" hidden>Trennen</button>
- </div>
+ <button class="btn primary" type="button" id="driveConnect" disabled>Mit Google Drive verbinden</button>
 </div>
 <p id="driveBackupStatus" class="small-help drive-action-status" role="status" aria-live="polite" hidden></p>
+<div id="driveTarget" hidden>
+ <p class="small-help">Backup-Ordner <strong id="driveFolderCurrentName"></strong></p>
+ <div class="drive-connect-actions">
+  <button class="btn outline" type="button" id="openDriveFolderDialog" aria-controls="driveFolderOptions" aria-expanded="false">Ordner wählen</button>
+  <button class="btn light" type="button" id="driveRetryFolder" hidden>Gespeicherten Ordner prüfen</button>
+  <button class="btn light" type="button" id="driveDisconnect" hidden>Trennen</button>
+ </div>
+ <div class="drive-folder-options" id="driveFolderOptions" hidden>
+  <p class="small-help" id="driveFolderStatus" role="status"></p>
+  <label class="field"><span>Sichtbare Ordner</span><select id="driveFolderSelect" disabled><option value="">Ordner auswählen</option></select></label>
+  <form id="driveFolderLinkForm">
+   <label class="field"><span>Drive-Ordnerlink oder Ordner-ID</span><input id="driveFolderLink" type="text" autocomplete="off" spellcheck="false"></label>
+   <button class="btn outline" type="submit" id="driveFolderUseLink">Ordner prüfen und wählen</button>
+  </form>
+  <form id="driveFolderCreateForm">
+   <label class="field"><span>Neuer Ordner unter „Meine Ablage“ (oberste Ebene)</span><input id="driveFolderNewName" type="text" maxlength="80" autocomplete="off" placeholder="FolioLab Backups" required></label>
+   <div class="drive-folder-actions">
+    <button class="btn outline" type="submit" id="driveFolderCreate">Ordner anlegen …</button>
+    <button class="btn light" type="button" id="driveFolderCancel">Abbrechen</button>
+   </div>
+  </form>
+ </div>
+</div>
+<div id="driveReady" hidden>
 <div class="drive-backup-actions">
- <p class="small-help">Nur verschlüsselt, mit deinem Backup-Passwort.</p>
  <button class="btn primary" type="button" id="driveSaveNow" disabled>Jetzt sichern</button>
 </div>
 <div class="drive-options">
@@ -349,34 +368,21 @@
   <option value="weekly">Wöchentlich</option>
   <option value="monthly">Monatlich</option>
  </select></label>
- <label class="field"><span>Anzahl der aufzubewahrenden Drive-Backups</span><input id="driveRetention" type="number" min="1" max="30" step="1" value="3" inputmode="numeric" aria-describedby="driveRetentionHint"></label>
 </div>
-<p class="small-help drive-retention-hint" id="driveRetentionHint">Automatische Sicherungen erfolgen nur, während FolioLab geöffnet und Google Drive verbunden ist. Bei einem niedrigeren Limit werden ältere FolioLab-Backups in Drive entfernt.</p>
-<details class="drive-management" id="driveRestoreSection">
- <summary><span class="settings-glyph" data-summary-icon="archive" aria-hidden="true"></span><span>Backups verwalten</span></summary>
- <div class="drive-management-body">
-  <label class="field"><span>Vorhandene Sicherungen</span><select id="driveBackupSelect"><option value="">Zuerst Drive verbinden</option></select></label>
+<div class="drive-management" id="driveRestoreSection">
+  <label class="field"><span>Sichtbare Drive-Sicherungen</span><select id="driveBackupSelect" disabled><option value="">Sicherungen werden geladen …</option></select></label>
+  <p class="small-help" id="driveListStatus" role="status"></p>
   <label class="field"><span>Backup-Passwort zur Wiederherstellung</span><input id="driveRecoveryInput" type="password" autocomplete="current-password" spellcheck="false" placeholder="Backup-Passwort"></label>
   <p class="small-help">Wenn auf diesem Gerät bereits Daten vorhanden sind, wird vor der Wiederherstellung eine lokale Rückfallsicherung angeboten.</p>
   <div class="drive-restore-actions">
    <button class="btn outline" type="button" id="driveRefreshList" disabled>Aktualisieren</button>
-   <button class="btn outline" type="button" id="driveCheck" disabled>Prüfen</button>
-   <button class="btn primary" type="button" id="driveRestore" disabled>Wiederherstellen</button>
+   <button class="btn primary" type="button" id="driveRestore" disabled>Vorschau und Wiederherstellung</button>
   </div>
-  <details class="drive-folder-options">
-   <summary><span class="settings-glyph" data-summary-icon="folder" aria-hidden="true"></span><span>Backup-Ordner ändern</span></summary>
-   <p class="small-help">FolioLab verwaltet nur Ordner, die über deine eigene OAuth-App angelegt oder freigegeben wurden.</p>
-   <label class="field"><span>Speicherordner</span><select id="driveFolderSelect" disabled><option value="">FolioLab Backups</option></select></label>
-   <div class="drive-folder-actions">
-    <button class="btn outline" type="button" id="driveFolderRefresh" disabled>Aktualisieren</button>
-    <button class="btn outline" type="button" id="confirmDriveFolder">Ordner wählen</button>
-   </div>
-   <label class="field"><span>Neuen Ordner anlegen</span><input id="driveFolderNewName" type="text" maxlength="80" autocomplete="off" placeholder="FolioLab Backups"></label>
-   <button type="button" class="btn outline" id="driveFolderCreate" disabled>Ordner erstellen</button>
-  </details>
- </div>
-</details>
+</div>
 <p class="small-help drive-footer-note">Nach einem Neustart Drive erneut verbinden. Bei geschlossener App erfolgt keine Sicherung.</p>
+</div>
+<p class="small-help">Drive zeigt nur Dateien, die deine OAuth-App sehen darf. Fehlt eine verschlüsselte Sicherung, lade sie aus Drive herunter und wähle sie als Datei. Dafür genügt dein Backup-Passwort.</p>
+<button class="btn light" type="button" id="driveRestoreLocal">Backup-Datei auswählen</button>
 </details><section class="danger-zone" id="deleteDataSection"><h3 class="more-subheading">Lokale Daten endgültig löschen</h3><p class="small-help">Entfernt Portfolio, Bewertungen und API-Schlüssel nur auf diesem Gerät. Bereits erstellte Backups bleiben unberührt. Vorher ein Backup sichern.</p><button class="btn danger" id="deleteAll" type="button">Alle lokalen Daten löschen</button></section><p class="small-help hidden" id="backupReminder">Seit der letzten Sicherung wurden mehrere Änderungen vorgenommen. Ein neues lokales Backup ist empfehlenswert.</p></div>
 <div class="panel data-source-panel" id="dataSourcesPanel"><div class="panel-head compact-panel-head"><div><h2 id="moreSources" tabindex="-1">Quellen</h2></div><span id="settingsGear"></span></div><section class="wizard-group" id="securityCatalog" aria-labelledby="securityCatalogHeading">
  <h3 id="securityCatalogHeading" tabindex="-1">Wertpapierkatalog</h3>
