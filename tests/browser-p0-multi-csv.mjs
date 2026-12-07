@@ -275,6 +275,37 @@ async function run(name){
   assert.equal(await page.locator('#undoBookingAction').isVisible(),Boolean(before.bookingUndo));
   await page.waitForFunction(id=>document.activeElement?.id===id,before.bookingUndo?'undoBookingAction':'openCSVImport');
  };
+ const verifyKrakenAssetSafety=async()=>{
+  const {invalidOnly,assetSafety,balance}=rd2Identity;
+  const before=await readDisk(page),beforeWrites=await writes();
+  for(const openFiles of [files=>picker(files,true),drop]){
+   await openFiles([invalidOnly]);await preview();
+   assert.match(await page.locator('#csvReviewStatus').textContent(),/0 neue Buchungen ·.*1 offen/);
+   assert.ok(await page.locator('#saveDialog').isHidden());
+   const invalid=page.locator('[data-import-case]');
+   await invalid.locator('summary').click();
+   assert.match(await invalid.locator('p').first().textContent(),/invalid-asset-only\.csv · Zeile 2/);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),before);
+   assert.deepEqual(await writes(),beforeWrites);
+
+   await openFiles([assetSafety]);await preview();
+   assert.match(await page.locator('#csvReviewStatus').textContent(),/3 neue Buchungen ·.*2 offen/);
+   await page.getByText('+'+balance+' S · +0.75 ETH',{exact:true}).waitFor();
+   const cases=page.locator('[data-import-case]');
+   assert.equal(await cases.count(),2);
+   for(const [field,line] of [['asset',2],['feecurrency',4]]){
+    const finding=cases.filter({has:page.locator('summary').filter({hasText:new RegExp('^'+field+': Betragswährung nicht bestimmbar')})});
+    await finding.locator('summary').click();
+    assert.match(await finding.locator('p').first().textContent(),new RegExp('kraken-asset-roles\\.csv · Zeile '+line));
+   }
+   assert.deepEqual(await readDisk(page),before);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),before);
+   assert.deepEqual(await writes(),beforeWrites);
+  }
+  console.log(name+' AP43.RD.2 · Ungültiges Kraken-Asset hält Referenzgruppe, getrennte Gruppen und exakte Nullgebühr bleiben verfügbar');
+ };
  const verifyKrakenSourceIdentity=async()=>{
   const {original,duplicate,changed,foreign,otherBranch,bittrRepeat,balance,quantity,fee}=rd2Identity;
   const blank=await read(),initialDisk=await readDisk(page);
@@ -392,6 +423,7 @@ async function run(name){
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+  await verifyKrakenAssetSafety();
   await verifyKrakenSourceIdentity();
   await verifyBitpandaFieldRoles();
   const initial=ledger('Januar.csv',[reward]);

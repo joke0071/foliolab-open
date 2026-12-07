@@ -4,6 +4,7 @@ import {validateEthereumBridgeProof,validateKrakenEthereumBridges,krakenEthereum
 import {validateBitcoinBridgeProof,validateKrakenBitcoinBridges,krakenBridgeFor,bitcoinBridgeDigest} from './kraken-bitcoin-bridge.js';
 /** UH03: orchestration over the existing transaction journal, never a second financial engine. */
 import {needsKrakenTrades} from './kraken-trades.js';
+import {isKrakenRequiredAssetIssue} from './kraken-ledger.js';
 import {KRAKEN_LEDGER_CONFLICT,prepareKrakenSourcePlan,krakenAutoallocationPairs} from './kraken-source-plan.js';
 import {executeTransaction,ledgerQuantityAudit,validateJournalEntry,nextJournalSequence,openingOverlap,openingOverlapText,journalOpeningIndex,applyJournalCostReplay} from './transactions.js';
 import {KRAKEN_SOURCE,krakenWithdrawalId,withdrawalDigest,validateKrakenWithdrawals} from './kraken-withdrawal-evidence.js';
@@ -99,7 +100,8 @@ function* chronologicalGroups(selected,draft,assignments){
  for(const time of [...timestamps.keys()].sort()){
   const cluster=timestamps.get(time).sort((a,b)=>a.id.localeCompare(b.id)),fresh=[];
   for(const group of cluster){
-   if(group.issues.includes(KRAKEN_LEDGER_CONFLICT)||draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&b.importSource.fileId===group.id)||
+   if(group.issues.some(isKrakenRequiredAssetIssue)||group.issues.includes(KRAKEN_LEDGER_CONFLICT)||
+      draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&b.importSource.fileId===group.id)||
       draft.journalEntries.some(j=>j.id===krakenWithdrawalId(group.id)))yield group;
    else fresh.push(group);
   }
@@ -269,6 +271,8 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    if(importWasDeleted(model,{sourceId,fileId:group.id}))unsupported('Dieser Kraken-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.');
    if(draft.journalEntries.some(j=>j.id===krakenWithdrawalId(group.id)))unsupported('Diese Kraken-Gruppe wurde dauerhaft zurückgenommen. Kein automatischer Wiederimport.');
    if(group.issues.includes(KRAKEN_LEDGER_CONFLICT))unsupported(KRAKEN_LEDGER_CONFLICT);
+   const assetRow=group.rows.find(row=>row.issues.some(isKrakenRequiredAssetIssue));
+   if(assetRow)unsupported(assetRow.issues.filter(isKrakenRequiredAssetIssue).join(' '));
    if(group.chronologyIssue)unsupported(group.chronologyIssue);
    if(group.rows.length>64)unsupported('Große Referenzgruppe benötigt einen gesonderten vollständigen Beinabgleich.');
    const btc=bitcoinBridge?.group===group.id?bitcoinBridge:krakenBridgeFor(draft,group.id),eth=ethereumBridge?.group===group.id?ethereumBridge:krakenEthereumBridgeFor(draft,group.id),sol=solanaBridge?.group===group.id?solanaBridge:krakenSolanaBridgeFor(draft,group.id);

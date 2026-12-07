@@ -1,5 +1,5 @@
 /** UH03 source facts. No journal arithmetic, matching by amount, or persistence. */
-import {parseKrakenLedgerCSV,KRAKEN_LEDGER_HEADERS} from './kraken-ledger.js';
+import {isKrakenRequiredAssetIssue,parseKrakenLedgerCSV,KRAKEN_LEDGER_HEADERS} from './kraken-ledger.js';
 import {reconcileKrakenFills} from './kraken-trades.js';
 import {sourceDigest} from './import-identity.js';
 import {units,exact} from './decimal.js';
@@ -62,14 +62,14 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
   const conflict=variants.size>1;
   if(conflict)conflicts++;
   for(const {excluded,...row} of variants.values()){
-   if(excluded&&!conflict)continue;
+   // A documentary leg can still identify a required asset failure for its reference.
+   if(excluded&&!conflict&&!row.issues.some(isKrakenRequiredAssetIssue))continue;
    if(conflict)row.issues.push(KRAKEN_LEDGER_CONFLICT);
    rows.push(row);
   }
  }
  for(const row of rows){
-  // A declared exact zero has no fee movement to denominate. Unknown fees stay blocked.
-  row.issues=row.issues.filter(s=>!s.startsWith('Identische txid-Wiederholung')&&!(s==='Gebührenwährung nicht ausdrücklich deklariert.'&&row.numbers.fee==='0'));
+  row.issues=row.issues.filter(s=>!s.startsWith('Identische txid-Wiederholung'));
   const {amount,fee,balance}=row.numbers,v=row.values;
   const thirdAsset=fee!==null&&units(fee)>0n&&v.feecurrency!==v.asset;
   const balanceFee=nativeAccounting&&thirdAsset?'0':fee;

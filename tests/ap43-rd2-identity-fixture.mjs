@@ -31,3 +31,18 @@ export const bittrRepeat=file('bittr-repeat.csv',[
  '',
  'EUR,59.23,0.82,0.00247019,0.00000408,0.00246611,'+'bc'.repeat(32)+',2003-04-19T11:05:00Z'
 ].join('\n'));
+
+export const invalidPrincipalRef='SYN-RD2-INVALID-PRINCIPAL';
+export const invalidFeeRef='SYN-RD2-INVALID-FEE';
+export const zeroFeeRef='SYN-RD2-ZERO-FEE';
+const invalidCode={...deposit,txid:'SYN-RD2-INVALID-CODE',refid:invalidPrincipalRef,
+ asset:'.',feecurrency:'.',amount:'3',fee:'0.5',balance:'2.5'};
+export const invalidOnly=file('invalid-asset-only.csv',krakenCSV([invalidCode]));
+export const assetSafetyRows=[
+ {...invalidCode,amount:'0',balance:'0'},
+ {...deposit,txid:'SYN-RD2-VALID-SIBLING',refid:invalidPrincipalRef,asset:'BTC',feecurrency:'BTC',amount:'1',fee:'0',balance:'1'},
+ {...deposit,txid:'SYN-RD2-INVALID-FEE-LEG',refid:invalidFeeRef,asset:'SOL',feecurrency:'?',amount:'2',fee:'0.25',balance:'2'},
+ deposit,
+ {...deposit,txid:'SYN-RD2-OPTIONAL-FEE-ASSET',refid:zeroFeeRef,asset:'ETH',feecurrency:'.',amount:'0.75',fee:'0',balance:'0.75',amountusd:'',feeusd:'',balanceusd:''},
+];
+export const assetSafety=file('kraken-asset-roles.csv',krakenCSV(assetSafetyRows));

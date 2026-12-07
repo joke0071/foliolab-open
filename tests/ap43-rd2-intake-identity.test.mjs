@@ -3,10 +3,12 @@ import test from 'node:test';
 import {krakenCSV} from './kraken-ledger-fixture.mjs';
 import {inspectCSVBytes} from '../src/csv-intake.js';
 import {sourceDigest} from '../src/import-identity.js';
+import {parseKrakenLedgerCSV} from '../src/kraken-ledger.js';
 import {prepareKrakenSourcePlan} from '../src/kraken-source-plan.js';
 import {backup,blankModel,safeImport} from '../src/model.js';
 import {planBookingFileSelection} from '../src/shared-import.js';
-import {balance,bittrRepeat,changed,duplicate,fee,foreign,original,originalRef,otherBranch,quantity,replacementRef} from './ap43-rd2-identity-fixture.mjs';
+import {assetSafety,assetSafetyRows,balance,bittrRepeat,changed,duplicate,fee,foreign,invalidFeeRef,invalidOnly,
+ invalidPrincipalRef,original,originalRef,otherBranch,quantity,replacementRef,zeroFeeRef} from './ap43-rd2-identity-fixture.mjs';
 
 const inspect=file=>inspectCSVBytes(file.buffer,{name:file.name});
 const group=ref=>sourceDigest(JSON.stringify(['kraken-ref-v1',ref]));
@@ -74,6 +76,69 @@ test('ledger intake partitions repeats and documentary exclusions without invent
 });
 
 function fileFor(name,text){return {name,buffer:Buffer.from(text)};}
+
+test('required Kraken denominations hold their references without assigning them or affecting independent rows',()=>{
+ const model=blankModel(),before=JSON.stringify(model);
+ const only=plan(model,invalidOnly);
+ assert.equal(only.count,0);
+ assert.equal(only.draft,model);
+ assert.deepEqual(only.findings,[{id:group(invalidPrincipalRef),files:[invalidOnly.name],line:2,
+  reason:'asset: Betragswährung nicht bestimmbar. feecurrency: Betragswährung nicht bestimmbar.'}]);
+ for(const [file,rows] of [[assetSafety,assetSafetyRows],[fileFor('reordered.csv',krakenCSV([...assetSafetyRows].reverse())),[...assetSafetyRows].reverse()]]){
+  const source=inspect(file),parsed=parseKrakenLedgerCSV(file.buffer.toString());
+  assert.deepEqual(source.document.rows.map(r=>r.issues),parsed.rows.map(r=>r.issues));
+  const preview=plan(model,file);
+  for(const [ref,marker] of [[invalidPrincipalRef,'.'],[invalidFeeRef,'?']]){
+   const line=rows.findIndex(r=>r.refid===ref&&r.feecurrency===marker)+2;
+   const finding=preview.findings.find(f=>f.id===group(ref));
+   assert.deepEqual([finding.files,finding.line],[[file.name],line]);
+   assert.match(finding.reason,/feecurrency: Betragswährung nicht bestimmbar/);
+  }
+  assert.equal(preview.findings.length,2);
+  assert.equal(preview.decisions.length,0);
+  assert.equal(preview.count,3);
+  assert.deepEqual(amounts(preview.draft),[['ETH','0.75'],['S',balance]]);
+  assert.deepEqual(preview.draft.bookings.map(b=>[b.type,b.quantityExact,b.importSource.fileId]).sort(),[
+   ['deliver_in','0.75',group(zeroFeeRef)],['deliver_in',quantity,group(originalRef)],['fee',fee,group(originalRef)],
+  ].sort());
+  assert.equal(preview.draft.csvSourceState.links.length,2);
+  const restored=safeImport(JSON.parse(backup(preview.draft))),restoredBefore=JSON.stringify(restored);
+  const repeat=plan(restored,fileFor('renamed.csv',file.buffer));
+  assert.equal(repeat.count,0);
+  assert.equal(repeat.draft,restored);
+  assert.equal(repeat.findings.length,2);
+  assert.equal(JSON.stringify(restored),restoredBefore);
+ }
+ assert.equal(JSON.stringify(model),before);
+});
+
+test('a zero fee permits an absent denomination and a positive fee requires a valid code',()=>{
+ for(const marker of ['','.','-','?','N/A','—']){
+  const file=fee=>fileFor('fee.csv',krakenCSV([{...assetSafetyRows[3],fee,feecurrency:marker,balance:quantity}]));
+  const zero=plan(blankModel(),file('0'));
+  assert.deepEqual(zero.findings,[]);
+  assert.deepEqual(amounts(zero.draft),[['S',quantity]]);
+  const positive=plan(blankModel(),file(fee));
+  assert.equal(positive.count,0);
+  assert.deepEqual(positive.findings.map(f=>[f.line,f.reason]),[[2,'feecurrency: Betragswährung nicht bestimmbar.']]);
+ }
+ const unknown=plan(blankModel(),fileFor('unknown-fee.csv',krakenCSV([{...assetSafetyRows[3],fee:'',feecurrency:''}])));
+ assert.equal(unknown.count,0);
+ assert.match(unknown.findings[0].reason,/fee: Wert unbekannt/);
+});
+
+test('a malformed required fee asset on an excluded Kraken leg still holds its own reference',()=>{
+ const [,,,valid,independent]=assetSafetyRows;
+ const badFee={...valid,txid:'SYN-RD2-INVALID-CREDIT-FEE',type:'trade',subtype:'tradespot',subclass:'internal',asset:'FEE',
+  amount:'0',fee:'0.25',balance:'0',feecurrency:'?'};
+ const file=fileFor('documentary-leg.csv',krakenCSV([valid,badFee,independent]));
+ const source=prepareKrakenSourcePlan([inspect(file).document],{nativeAccounting:true});
+ assert.equal(source.ledgerRecords[1].status,'excluded');
+ const preview=plan(blankModel(),file);
+ assert.equal(preview.count,1);
+ assert.deepEqual(amounts(preview.draft),[['ETH','0.75']]);
+ assert.deepEqual(preview.findings,[{id:group(originalRef),files:[file.name],line:3,reason:'feecurrency: Betragswährung nicht bestimmbar.'}]);
+});
 
 test('Bittr intake accounts for both logical records with one exact normalized receipt',()=>{
  const input=bittrRepeat;
