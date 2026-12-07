@@ -1,6 +1,6 @@
 /** Bounded EUR Depot12/Konto10 groups over the existing CSV/journal core. */
 import {parseFlatexNativeCSV,FLATEX_NATIVE_COLUMNS,FLATEX_DEPOT13_COLUMNS,FLATEX_ACCOUNT8_COLUMNS,bindNativeFlatexSourceContext,nativeFlatexIsinChange} from './flatex-native.js';
-import {inspectNativeFlatexSourceIdentities,sourceDigest,sourceUnmodified,bookingOwnership,importSourceKey,readRetainedFlatexDepot,validateImportSource} from './import-identity.js';
+import {inspectNativeFlatexSourceIdentities,sourceDigest,sourceUnmodified,bookingOwnership,nativeBankSourceKey,nativeFlatexSourceOwners,readRetainedFlatexDepot,validateImportSource} from './import-identity.js';
 import {inspectNativeFlatexOrderLinks} from './flatex-settlements.js';
 import {auditNativeFlatexSettlementAmounts} from './flatex-settlement-audit.js';
 import {reviewNativeFlatexBindings} from './flatex-native-ui.js';
@@ -450,7 +450,7 @@ export function prepareFlatexNetPreview(model,documents,assignments,{selectedIds
   const selected=selectedIds.map(id=>inspection.pairs.find(p=>p.id===id));if(selected.some(p=>!p))throw Error('Ausgewählte Gruppe geändert oder nicht eindeutig.');
   const binding=reviewNativeFlatexBindings(model,inspection.identities,assignments,{stale});
   const draft=structuredClone(model),parsed={headers:[...CSV_FIELDS],rows:[],sourceIdentities:{},sourceName:''};
-  const openings=journalOpeningIndex(model);
+  const openings=journalOpeningIndex(model),sourceOwners=nativeFlatexSourceOwners(model);
   const touched=new Set(),augmentedRepeats=[],overlaps=[];let evidenceUpdates=0;
   for(const proof of selected.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id))){
    validateNetSettlement(proof);
@@ -463,6 +463,8 @@ export function prepareFlatexNetPreview(model,documents,assignments,{selectedIds
    const p=assets[0],c=cash[0];
    if(!['etf','stock','fund'].includes(p.kind)||p.currency!=='EUR'||p.wallet?.enabled||p.providerId!==c.providerId||p.archived||c.archived)throw Error('Nur eigene aktive EUR-Positionen beim selben Anbieter.');
    if((draft.flatexNetRemovals||[]).some(r=>[r.booking.netSettlement.depot,r.booking.netSettlement.account].some(s=>[proof.depot,proof.account].some(n=>sourceKey(s)===sourceKey(n)))))throw Error('Zurückgenommene Wirtschaftsgruppe bleibt gegen Wiederimport gesperrt.');
+   if([proof.depot,proof.account].some(source=>sourceOwners.get(nativeBankSourceKey(source))?.some(owner=>owner.booking.id!==prior?.id)))
+    throw Error('Bereits vorhandenes Stück-/Cashbein benötigt einen gesonderten Ergänzungsvertrag.');
    if(prior){
     if(prior.netFunding)throw Error('Finanzierte Gruppe im ausdrücklich bestätigten Finanzierungsmodus erneut prüfen.');
     if(prior.positionId!==p.id||prior.cashPositionId!==c.id||!sourceUnmodified(draft,prior))throw Error('Vorhandene Gruppe oder Bindung geändert.');
@@ -472,7 +474,6 @@ export function prepareFlatexNetPreview(model,documents,assignments,{selectedIds
     }
     prior.importSource.ownedSnapshot=bookingOwnership(draft,prior);
    }else{
-    if(draft.bookings.some(b=>b.importSource&&[proof.depot,proof.account].some(s=>importSourceKey(b.importSource)===importSourceKey({...s,accountId:b.accountId}))))throw Error('Bereits vorhandenes Stück-/Cashbein benötigt einen gesonderten Ergänzungsvertrag.');
     const status=openingOverlap(model,proof.date,[p.id,c.id],{openings});
     if(status!=='new'){
      overlaps.push({status,message:openingOverlapText[status],row:{date:proof.date,positionId:p.id,cashPositionId:c.id,netSettlement:proof}});
