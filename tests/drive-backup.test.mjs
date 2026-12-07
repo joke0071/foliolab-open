@@ -12,25 +12,27 @@ const source=readFileSync(new URL('../src/drive-backup.js',import.meta.url),'utf
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const app=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
 
-function fixture({vault=false,clientId='',withGoogle=false,includeConfig=false,oauthResponse=null,popupError=false,httpStatus=200,retention=3,oldBackups=false,existingFolder=false,confirmRestore=true,media=null}={}){
+function fixture({vault=false,clientId='',withGoogle=false,includeConfig=false,oauthResponse=null,popupError=false,httpStatus=200,retention=3,oldBackups=false,withBackup=false,bound=true,confirmRestore=true,media=null}={}){
  const values=new Map(),requests=[],written=[],events=[];let oauthRequests=0,backedUpCount=0;
- if(clientId)values.set('foliolab-open-drive-backup-settings-v1',JSON.stringify({clientId,retention,mode:'off'}));
+ if(clientId)values.set('foliolab-open-drive-backup-settings-v1',JSON.stringify({clientId,retention,mode:'off',...(bound?{folderId:'folder123456789',folderName:'FolioLab Backups'}:{})}));
  const storage={getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,String(v))};
  const ids=['driveBackupStatus','driveConnect','driveSaveNow','driveRefreshList','driveRestore',
-  'driveAutoMode','driveRetention','driveClientId','driveDisconnect','driveBackupSelect','driveRecoveryInput',
-  'driveFolderSelect','driveFolderRefresh','driveFolderNewName','driveFolderCreate','driveCheck',
-  'driveConnectionBadge','driveBackupOverview','driveFolderCurrentName'];
+  'driveAutoMode','driveClientId','driveDisconnect','driveBackupSelect','driveRecoveryInput',
+  'driveFolderSelect','driveFolderNewName','driveFolderCreate',
+  'driveConnectionBadge','driveBackupOverview','driveFolderCurrentName','driveSetup','driveReady','driveTarget',
+  'driveFolderOptions','driveFolderCancel','driveFolderLink','driveFolderUseLink','driveListStatus',
+  'driveRestoreLocal','openDriveFolderDialog','driveRetryFolder','driveFolderLinkForm','driveFolderCreateForm'];
  const elements=Object.fromEntries(ids.map(id=>[id,{
   id,value:'',textContent:'',disabled:false,options:[],checked:false,style:{},dataset:{},
   classList:{toggle(){},add(){},remove(){}},
   setAttribute(){},addEventListener(){},
-  replaceChildren(){this.options=[];this.value=''},
+  replaceChildren(...items){this.options=[];this.value='';for(const option of items)this.add(option)},
   add(item){this.options.push(item);if(this.options.length===1)this.value=item.value},
   onclick:null,onchange:null
  }]));
  const document={getElementById:id=>elements[id]||null,addEventListener(){},visibilityState:'visible'};
  const window={addEventListener(){},dispatchEvent:e=>events.push(e),google:withGoogle?{accounts:{oauth2:{
-  initTokenClient(){return {callback:null,error_callback:null,requestAccessToken(){
+  initTokenClient(options){return {...options,requestAccessToken(){
    oauthRequests++;if(popupError)this.error_callback?.({type:'popup_closed'});else this.callback?.(oauthResponse??{access_token:'ephemeral-test-token',expires_in:3600});
   }}}}}}:null};
  const backend={
@@ -53,9 +55,10 @@ function fixture({vault=false,clientId='',withGoogle=false,includeConfig=false,o
   const qs=new URL(url).searchParams,q=qs.get('q')||'';
   if(url.includes('upload/drive/v3/files')){uploaded=true;return response({id:'backup123456789'})}
   if(opts.method==='POST'&&url.includes('/drive/v3/files'))return response({id:'folder123456789',name:'FolioLab Backups'});
-  if(url.includes('/drive/v3/files?')&&q.includes('mimeType'))return response({files:existingFolder?[{id:'folder123456789',name:'FolioLab Backups',appProperties:{foliolabFolder:'foliolab-open-v1'}}]:[]});
-  if(url.includes('/drive/v3/files?')&&q.includes('in parents'))return response({files:[...(uploaded?[{
-    id:'backup123456789',name:'FolioLab-2026-10-24T15-00-00-000Z.encrypted.json',createdTime:'2026-10-24T15:00:00.000Z',appProperties:{foliolabBackup:'foliolab-open-v3'}}]:[]),...(oldBackups?[1,2].map(n=>({id:'oldBackup'+n,name:'FolioLab-2026-10-23T15-00-00-000Z.encrypted.json',createdTime:'2026-10-23T15:00:00.000Z',appProperties:{foliolabBackup:'foliolab-open-v3'}})):[])]});
+  if(url.includes('/drive/v3/files/folder123456789?'))return response({id:'folder123456789',name:'FolioLab Backups',mimeType:'application/vnd.google-apps.folder',capabilities:{canAddChildren:true,canListChildren:true}});
+  if(url.includes('/drive/v3/files?')&&q.includes('in parents'))return response({files:[...(withBackup?[{
+    id:'syntheticBackup12345',name:'FolioLab-2026-10-24T15-00-00-000Z.encrypted.json',capabilities:{canDownload:true}}]:[]),...(uploaded?[{
+    id:'backup123456789',name:'FolioLab-2026-10-24T15-00-00-000Z.encrypted.json',createdTime:'2026-10-24T15:00:00.000Z',capabilities:{canDownload:true}}]:[]),...(oldBackups?[1,2].map(n=>({id:'oldBackup'+n,name:'FolioLab-2026-10-23T15-00-00-000Z.encrypted.json',createdTime:'2026-10-23T15:00:00.000Z',capabilities:{canDownload:true}})):[])]});
   return response({files:[]});
  }
  function response(value){return {ok:httpStatus>=200&&httpStatus<300,status:httpStatus,json:async()=>value,text:async()=>JSON.stringify(value)}}
@@ -70,7 +73,6 @@ test('Drive remains voluntary and cannot upload without a configured password',a
  const t=fixture();
  await t.window.FolioDriveBackup.init(t.backend);
  assert.equal(t.elements.driveAutoMode.value,'off');
- assert.equal(t.elements.driveRetention.value,'3');
  assert.equal(t.elements.driveSaveNow.disabled,true);
  assert.equal(t.elements.driveBackupStatus.textContent,'');
  assert.equal(t.elements.driveBackupStatus.hidden,true,'Neutral setup information does not duplicate the connection badge');
@@ -79,7 +81,7 @@ test('Drive remains voluntary and cannot upload without a configured password',a
 });
 
 async function selectedRestore(options={}){
- const t=fixture({vault:true,clientId:'123456789-abc.apps.googleusercontent.com',withGoogle:true,...options});
+ const t=fixture({vault:true,clientId:'123456789-abc.apps.googleusercontent.com',withGoogle:true,withBackup:true,...options});
  await t.window.FolioDriveBackup.init(t.backend);await t.window.FolioDriveBackup.connect();
  t.elements.driveBackupSelect.value='syntheticBackup12345';
  t.elements.driveRecoveryInput.value='SYNTHETIC_PASSWORD';
@@ -231,13 +233,13 @@ test('compact Drive UI preserves all controls but hides help and advanced action
  assert.match(html,/id="driveDisconnect" hidden/);
  assert.ok(html.includes('Jetzt sichern'));
  assert.equal((html.match(/id="driveConnectionBadge"/g)||[]).length,1);
- for(const item of ['driveClientId','driveConnect','driveDisconnect','driveAutoMode','driveRetention','driveSaveNow','driveBackupSelect','driveCheck','driveRestore','driveFolderSelect']){
+ for(const item of ['driveClientId','driveConnect','driveDisconnect','driveAutoMode','driveSaveNow','driveBackupSelect','driveRestore','driveFolderSelect','driveRestoreLocal']){
   assert.match(html,new RegExp('id="'+item+'"'));
  }
  assert.doesNotMatch(html,/OAuth-Zustimmungsbildschirm konfigurieren\\. 2\\./,'No unstructured wall of instructions');
 });
 
-test('Drive connection offers a visible encrypted backup in manual mode, no autonomous-session promise',async()=>{const t=fixture({vault:true,clientId:'123456789-abc.apps.googleusercontent.com',withGoogle:true});await t.window.FolioDriveBackup.init(t.backend);await t.elements.driveConnect.onclick();assert.match(t.elements.driveBackupStatus.textContent,/Verbunden.*Jetzt sichern/);assert.equal(t.written.length,0);assert.equal(t.elements.driveSaveNow.disabled,false);await t.elements.driveSaveNow.onclick();assert.equal(t.written.length,1);assert.match(html,/Bei geschlossener App erfolgt keine Sicherung/);});
+test('Drive connection offers a visible encrypted backup in manual mode, no autonomous-session promise',async()=>{const t=fixture({vault:true,clientId:'123456789-abc.apps.googleusercontent.com',withGoogle:true});await t.window.FolioDriveBackup.init(t.backend);await t.elements.driveConnect.onclick();assert.equal(t.elements.driveConnectionBadge.textContent,'Bereit');assert.equal(t.written.length,0);assert.equal(t.elements.driveSaveNow.disabled,false);await t.elements.driveSaveNow.onclick();assert.equal(t.written.length,1);assert.match(html,/Bei geschlossener App erfolgt keine Sicherung/);});
 
 
 test('header state and direct reconnect reuse one ephemeral OAuth session without duplicate prompts',async()=>{
@@ -257,7 +259,7 @@ test('header state and direct reconnect reuse one ephemeral OAuth session withou
 });
 test('reconnect immediately performs a due encrypted backup once; status reads never trigger another upload',async()=>{
  const t=fixture({vault:true,clientId:'123456789-abc.apps.googleusercontent.com',withGoogle:true});
- t.storage.setItem('foliolab-open-drive-backup-settings-v1',JSON.stringify({clientId:'123456789-abc.apps.googleusercontent.com',mode:'start',retention:3}));
+ t.storage.setItem('foliolab-open-drive-backup-settings-v1',JSON.stringify({clientId:'123456789-abc.apps.googleusercontent.com',mode:'start',retention:3,folderId:'folder123456789',folderName:'FolioLab Backups'}));
  await t.window.FolioDriveBackup.init(t.backend);
  assert.equal(t.window.FolioDriveBackup.getStatus().due,true);
  await Promise.all([t.window.FolioDriveBackup.connect(),t.window.FolioDriveBackup.connect()]);
@@ -308,24 +310,27 @@ test('snapshot changed during confirmed upload keeps older backups and newer unb
  assert.equal(t.uploaded,true);assert.ok(t.window.FolioDriveBackup.getStatus().lastBackupAt);assert.equal(t.backedUpCount,0);assert.equal(t.requests.filter(r=>r.method==='DELETE').length,0);assert.match(t.elements.driveBackupStatus.textContent,/Neuere lokale Änderungen.*Ältere Drive-Sicherungen bleiben erhalten/);
 });
 
-test('stale snapshot cannot prune existing remote backups when retention is lowered',async()=>{
- const t=fixture({vault:true,clientId:'123456789-abc.apps.googleusercontent.com',withGoogle:true,oldBackups:true,existingFolder:true});
+test('unbound connections never create a default folder or start scheduled backups',async()=>{
+ const t=fixture({vault:true,clientId:'123456789-abc.apps.googleusercontent.com',withGoogle:true,bound:false});
+ const key='foliolab-open-drive-backup-settings-v1';
+ t.storage.setItem(key,JSON.stringify({...JSON.parse(t.storage.getItem(key)),mode:'start'}));
  await t.window.FolioDriveBackup.init(t.backend);await t.window.FolioDriveBackup.connect();
- t.backend.backupGuard=async()=>{throw Error('SYNTHETIC stale cleanup revision');};t.elements.driveRetention.value='1';t.elements.driveRetention.onchange();
- for(let i=0;i<10&&t.window.FolioDriveBackup.getStatus().busy;i++)await new Promise(resolve=>setTimeout(resolve,0));
- assert.equal(t.window.FolioDriveBackup.getStatus().busy,false);assert.equal(t.requests.filter(r=>r.method==='DELETE').length,0);assert.equal(t.backedUpCount,0);assert.equal(t.uploaded,false);
+ await t.window.FolioDriveBackup.checkDue();await t.window.FolioDriveBackup.saveNow();
+ assert.equal(t.window.FolioDriveBackup.getStatus().ready,false);
+ assert.equal(t.elements.driveSaveNow.disabled,true);
+ assert.equal(t.requests.length,0);
 });
 
-test('fresh snapshot preserves normal confirmed backup and authorized retention',async()=>{
- const t=fixture({vault:true,clientId:'123456789-abc.apps.googleusercontent.com',withGoogle:true,retention:1,oldBackups:true,existingFolder:true});
+test('fresh snapshot preserves the confirmed backup and all other Drive files',async()=>{
+ const t=fixture({vault:true,clientId:'123456789-abc.apps.googleusercontent.com',withGoogle:true,retention:1,oldBackups:true});
  await t.window.FolioDriveBackup.init(t.backend);await t.window.FolioDriveBackup.connect();await t.window.FolioDriveBackup.saveNow();
- assert.equal(t.uploaded,true);assert.equal(t.backedUpCount,1);assert.equal(t.requests.filter(r=>r.method==='DELETE').length,2);assert.equal(t.window.FolioDriveBackup.getStatus().error,false);assert.ok(t.window.FolioDriveBackup.getStatus().lastBackupAt);
+ assert.equal(t.uploaded,true);assert.equal(t.backedUpCount,1);assert.equal(t.requests.filter(r=>r.method==='DELETE').length,0);assert.equal(t.window.FolioDriveBackup.getStatus().error,false);assert.ok(t.window.FolioDriveBackup.getStatus().lastBackupAt);
 });
 
 
 test('acknowledged upload is not automatically repeated when local acknowledgement storage fails',async()=>{
  const id='123456789-abc.apps.googleusercontent.com',t=fixture({vault:true,clientId:id,withGoogle:true});
- t.storage.setItem('foliolab-open-drive-backup-settings-v1',JSON.stringify({clientId:id,mode:'start',retention:3}));await t.window.FolioDriveBackup.init(t.backend);
+ t.storage.setItem('foliolab-open-drive-backup-settings-v1',JSON.stringify({clientId:id,mode:'start',retention:3,folderId:'folder123456789',folderName:'FolioLab Backups'}));await t.window.FolioDriveBackup.init(t.backend);
  t.storage.setItem=()=>{throw Error('SYNTHETIC local acknowledgement quota');};await t.window.FolioDriveBackup.connect();
  assert.ok(t.window.FolioDriveBackup.getStatus().lastBackupAt);assert.match(t.elements.driveBackupStatus.textContent,/Backup hochgeladen.*Abschlussprüfung fehlgeschlagen/);assert.equal(t.backedUpCount,0);
  await t.window.FolioDriveBackup.checkDue();await t.window.FolioDriveBackup.checkDue();assert.equal(t.requests.filter(r=>r.url.includes('upload/drive/v3/files')).length,1);

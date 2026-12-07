@@ -13,17 +13,18 @@ export function drivePresentation(s={}){
  if(!s.configured)return {state:'setup',label:'Google Drive nicht eingerichtet. Einstellungen öffnen.',mark:''};
  if(s.busy)return {state:'busy',label:'Google Drive: Vorgang läuft',mark:'…'};
  if(s.connecting)return {state:'connecting',label:'Google-Drive-Autorisierung läuft',mark:'…'};
- if(s.error)return {state:'error',label:'Google Drive: '+s.message,mark:'!'};
  if(s.offline)return {state:'offline',label:'Google Drive ist offline. Lokaler Speicher bleibt unabhängig.',mark:'−'};
- if(!s.vaultConfigured)return {state:'setup',label:'Google Drive: zuerst Backup-Passwort einrichten.',mark:''};
+ if(s.error)return {state:'error',label:'Google Drive: '+s.message,mark:'!'};
  if(!s.connected)return {state:'auth',label:'Google Drive: erneut verbinden'+(s.due?' · verschlüsselte Sicherung fällig.':'.'),mark:'↗'};
+ if(!s.ready)return {state:'target',label:'Google Drive verbunden · Backup-Ordner wählen oder prüfen',mark:'↗'};
+ if(!s.vaultConfigured)return {state:'setup',label:'Google Drive: zuerst Backup-Passwort einrichten.',mark:''};
  if(s.due)return {state:'due',label:'Google Drive verbunden · verschlüsselte Sicherung fällig',mark:'○'};
  return {state:'connected',label:'Google Drive verbunden · '+(s.lastBackupAt?'Letzte erfolgreiche Sicherung: '+new Date(s.lastBackupAt).toLocaleString('de-AT'):'Noch keine erfolgreiche Sicherung'),mark:''};
 }
 
 const statusCaptions={
  storage:{checking:'Prüfung läuft',saving:'Speichert …',saved:'Gespeichert',conflict:'Konflikt',warning:'Hinweis',error:'Speicherfehler'},
- drive:{setup:'Einrichten',busy:'Vorgang läuft',connecting:'Verbindet …',error:'Fehler',offline:'Offline',auth:'Verbinden',due:'Verbunden · Sicherung fällig',connected:'Verbunden'}
+ drive:{setup:'Einrichten',busy:'Vorgang läuft',connecting:'Verbindet …',error:'Fehler',offline:'Offline',auth:'Verbinden',target:'Ordner wählen',due:'Verbunden · Sicherung fällig',connected:'Verbunden'}
 };
 
 export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{},onStorageHelp,onDriveSettings,onStorageStatus}){
@@ -46,7 +47,7 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
    feedback.querySelector('p').textContent=s.message||'';
    const local=readStorage(),blocked=Boolean(local.error||local.conflict||local.saving||local.checking);
    if(blocked)body.textContent+='\nZuerst den lokalen Speicherstatus prüfen. Aktuell ist keine neue Sicherung freigegeben.';
-   action('Jetzt sichern',()=>void window.FolioDriveBackup?.saveNow?.(),blocked||!s.connected||!s.vaultConfigured||s.busy||s.connecting||s.offline);
+   action('Jetzt sichern',()=>void window.FolioDriveBackup?.saveNow?.(),blocked||!s.canSave);
    action('Drive-Einstellungen',()=>{closeModal(dialog,{restoreFocus:false});onDriveSettings();});
   }
   if(focused){const next=[...actions.children].find(b=>b.textContent===focused&&!b.disabled);(next||document.getElementById('headerStatusClose')).focus({preventScroll:true});}
@@ -77,7 +78,7 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
   opened=b.dataset.headerStatus;
   if(opened==='drive'){
    const s=drive();
-   if(!s.configured||!s.vaultConfigured){onDriveSettings();return;}
+   if(!s.configured){onDriveSettings();return;}
    // Call the one existing OAuth entry point directly from this user gesture.
    const local=readStorage();
    if(!s.connected&&!s.busy&&!s.connecting&&!s.offline&&!local.error&&!local.conflict&&!local.saving&&!local.checking){void window.FolioDriveBackup.connect().then(()=>connectionResult(b),error=>connectionResult(b,error));return;}

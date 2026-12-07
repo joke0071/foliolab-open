@@ -59,15 +59,35 @@ for(const engine of (process.env.FLH03_ABCE_ENGINES||'chromium').split(',')){
   await p.reload();await nav('dashboard');assert.match(await p.locator('.dashboard-change').last().innerText(),/Teilportfolio/);assert.equal(await p.locator('#dashboardChange').innerText(),'–');
   await p.evaluate(async ({base,record})=>{const {PortfolioStorage}=await import(new URL('src/browser-portfolio-storage.js',base)),{safeImport}=await import(new URL('src/model.js',base));const s=new PortfolioStorage();await s.initialize();const m=safeImport(JSON.parse(record.raw));m.settings=record.settings;await s.save(m);s.close();},{base,record:proven});
   await p.reload();await nav('dashboard');const provenRestored=await read();
-  // C: all relevant nested disclosures actually open, including the six retained help nodes after direct EODHD retirement.
+  // C: expanded source help and the always-visible backup guidance for disconnected Drive.
   await nav('more');await p.evaluate(()=>{for(const id of ['marketSettings','blockchainSettings','googleDriveBackupSetup','backupPasswordSetup']){const root=document.getElementById(id);root.open=true;root.querySelectorAll('details').forEach(d=>d.open=true);}});
-  const help=[];
-  for(const tab of ['moreSources','moreData']){
+  const expectedHelp={
+   moreSources:[
+    ['alphaVantageKey',/ETF-Tageskurse und Xetra-Suche/],
+    ['marketstackKey',/Historienlücken bleiben sichtbar/],
+    ['coinGeckoKey',/ohne Schlüssel nutzbar/],
+    ['etherscanKey',/Fallback für weitere EVM-Netzwerke/],
+    ['binplorerKey',/BEP-20 auf der BNB Smart Chain/]
+   ].map(([field,text])=>[p.locator('.source-detail label').filter({has:p.locator('[name="'+field+'"]')}).locator('small'),text]),
+   moreData:[
+    [p.locator('#googleDriveBackupSetup .drive-footer-note'),/Nach einem Neustart Drive erneut verbinden\. Bei geschlossener App erfolgt keine Sicherung\./],
+    [p.locator('#googleDriveBackupSetup').getByText(/Fehlt eine verschlüsselte Sicherung/),/lade sie aus Drive herunter und wähle sie als Datei/]
+   ]
+  };
+  for(const [tab,help] of Object.entries(expectedHelp)){
    await p.locator('[data-section="'+tab+'"]').click();
-   help.push(...await p.locator('.source-detail .field small,.drive-footer-note').evaluateAll(nodes=>nodes.filter(n=>n.getBoundingClientRect().height).map(n=>({color:getComputedStyle(n).color,text:n.textContent}))));
+   if(tab==='moreData'){
+    assert.equal(await p.locator('#driveReady').isVisible(),false,'Drive controls require a verified target');
+    assert.equal(await p.locator('#driveRestoreLocal').isVisible(),true,'Local backup remains reachable');
+   }
+   for(const [hint,text] of help){
+    await hint.waitFor({state:'visible'});
+    assert.match(await hint.innerText(),text);
+    assert.equal(await hint.evaluate(node=>getComputedStyle(node).color),'rgb(75, 81, 93)');
+   }
    for(const [width,height] of [[320,360],[390,844],[768,500],[1440,900]]){await p.setViewportSize({width,height});await scan('expanded settings '+tab+' '+width);}
   }
-  assert.equal(await p.locator('[name="eodhdKey"]').count(),0,'Retired direct EODHD field must not return');assert.ok(help.length>=6,'All six retained help nodes are expanded');assert.ok(help.every(n=>n.color==='rgb(75, 81, 93)'));
+  assert.equal(await p.locator('[name="eodhdKey"]').count(),0,'Retired direct EODHD field must not return');
   assert.deepEqual(await read(),provenRestored,'Disclosure/summary changes are read-only');
   console.log(engine+': B proven 999→1059 change/no return and C expanded settings/7 help nodes/full axe PASS');
   // E: valid empty versus existing positions with missing evidence, never zero curves.

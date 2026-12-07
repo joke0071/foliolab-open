@@ -12,9 +12,10 @@ test('Drive setup, auth and backup state remain separate from local storage and 
  const setup={configured:true,vaultConfigured:true};
  assert.equal(drivePresentation().state,'setup');
  assert.equal(drivePresentation(setup).state,'auth');
- assert.equal(drivePresentation({...setup,connected:true,due:true}).state,'due');
- assert.equal(drivePresentation({...setup,connected:true}).state,'connected');
- assert.match(drivePresentation({...setup,connected:true}).label,/keine erfolgreiche Sicherung/);
+ assert.equal(drivePresentation({...setup,connected:true,due:true}).state,'target');
+ assert.equal(drivePresentation({...setup,connected:true,ready:true,due:true}).state,'due');
+ assert.equal(drivePresentation({...setup,connected:true,ready:true}).state,'connected');
+ assert.match(drivePresentation({...setup,connected:true,ready:true}).label,/keine erfolgreiche Sicherung/);
  assert.equal(drivePresentation({...setup,busy:true,connecting:true}).state,'busy');
  assert.equal(drivePresentation({...setup,offline:true}).state,'offline');
  assert.equal(drivePresentation({...setup,error:true,message:'Upload unbestätigt'}).state,'error');
