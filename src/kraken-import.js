@@ -4,7 +4,7 @@ import {validateEthereumBridgeProof,validateKrakenEthereumBridges,krakenEthereum
 import {validateBitcoinBridgeProof,validateKrakenBitcoinBridges,krakenBridgeFor,bitcoinBridgeDigest} from './kraken-bitcoin-bridge.js';
 /** UH03: orchestration over the existing transaction journal, never a second financial engine. */
 import {needsKrakenTrades} from './kraken-trades.js';
-import {prepareKrakenSourcePlan,krakenAutoallocationPairs} from './kraken-source-plan.js';
+import {KRAKEN_LEDGER_CONFLICT,prepareKrakenSourcePlan,krakenAutoallocationPairs} from './kraken-source-plan.js';
 import {executeTransaction,ledgerQuantityAudit,validateJournalEntry,nextJournalSequence,openingOverlap,openingOverlapText,journalOpeningIndex,applyJournalCostReplay} from './transactions.js';
 import {KRAKEN_SOURCE,krakenWithdrawalId,withdrawalDigest,validateKrakenWithdrawals} from './kraken-withdrawal-evidence.js';
 import {sourceDigest,sourceUnmodified,bookingOwnership,importSourceKey,validateImportSource,krakenAssetCode,nativeImportAsset,importTransactionHash} from './import-identity.js';
@@ -99,7 +99,8 @@ function* chronologicalGroups(selected,draft,assignments){
  for(const time of [...timestamps.keys()].sort()){
   const cluster=timestamps.get(time).sort((a,b)=>a.id.localeCompare(b.id)),fresh=[];
   for(const group of cluster){
-   if(draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&b.importSource.fileId===group.id)||draft.journalEntries.some(j=>j.id===krakenWithdrawalId(group.id)))yield group;
+   if(group.issues.includes(KRAKEN_LEDGER_CONFLICT)||draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&b.importSource.fileId===group.id)||
+      draft.journalEntries.some(j=>j.id===krakenWithdrawalId(group.id)))yield group;
    else fresh.push(group);
   }
   if(fresh.length<2){yield* fresh;continue;}
@@ -112,6 +113,34 @@ function* chronologicalGroups(selected,draft,assignments){
   yield* ordered;
  }
 }
+function krakenLedgerEvidenceId(accountId,row){
+ return digest([sourceId,accountId,row.identity]);
+}
+
+function flagOwnedLedgerIds(model,groups,assignments){
+ const bookingGroups=new Map(model.bookings.filter(b=>b.importSource?.sourceId===sourceId)
+  .map(b=>[b.journalEntryId,b.importSource.fileId]));
+ const evidenceGroups=new Map();
+ for(const entry of model.journalEntries){
+  const group=bookingGroups.get(entry.id);
+  if(!group||entry.source!==sourceId)continue;
+  for(const id of entry.evidenceIds??[]){
+   const previous=evidenceGroups.get(id);
+   evidenceGroups.set(id,previous===undefined||previous===group?group:null);
+  }
+ }
+ if(!evidenceGroups.size)return;
+ const accounts=new Map(model.positions.map(p=>[p.id,p.accountId]));
+ for(const group of groups)for(const row of group.rows){
+  const account=accounts.get(assignments[row.streamId]);
+  const owner=account&&row.identity?evidenceGroups.get(krakenLedgerEvidenceId(account,row)):undefined;
+  if(owner!==undefined&&owner!==group.id){
+   if(!group.issues.includes(KRAKEN_LEDGER_CONFLICT))group.issues.push(KRAKEN_LEDGER_CONFLICT);
+   break;
+  }
+ }
+}
+
 function position(model,row,assignments){
  const id=assignments[row.streamId],p=model.positions.find(p=>p.id===id);
  const usd=p?.kind==='cash'&&p.currency==='USD'&&row.values.asset==='USD'&&row.values.subclass==='fiat'&&model.accounts.some(a=>a.id===p.accountId&&a.providerId===p.providerId&&a.currency==='USD');
@@ -234,10 +263,12 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
   assignedStreams.set(id,row.streamId);const assigned=model.positions.find(p=>p.id===id);if(assigned)providers.add(assigned.providerId);
  }
  if(providers.size>1)throw Error('Kraken-Quellbereiche müssen zum selben ausdrücklich gewählten Anbieter gehören.');
+ flagOwnedLedgerIds(model,selected,assignments);
  for(const group of chronologicalGroups(selected,draft,assignments)){
   try{
    if(importWasDeleted(model,{sourceId,fileId:group.id}))unsupported('Dieser Kraken-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.');
    if(draft.journalEntries.some(j=>j.id===krakenWithdrawalId(group.id)))unsupported('Diese Kraken-Gruppe wurde dauerhaft zurückgenommen. Kein automatischer Wiederimport.');
+   if(group.issues.includes(KRAKEN_LEDGER_CONFLICT))unsupported(KRAKEN_LEDGER_CONFLICT);
    if(group.chronologyIssue)unsupported(group.chronologyIssue);
    if(group.rows.length>64)unsupported('Große Referenzgruppe benötigt einen gesonderten vollständigen Beinabgleich.');
    const btc=bitcoinBridge?.group===group.id?bitcoinBridge:krakenBridgeFor(draft,group.id),eth=ethereumBridge?.group===group.id?ethereumBridge:krakenEthereumBridgeFor(draft,group.id),sol=solanaBridge?.group===group.id?solanaBridge:krakenSolanaBridgeFor(draft,group.id);
@@ -292,8 +323,8 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
      !group.fill&&!action.nativeLedgerUSD&&actions.every(x=>x.type!=='fee');
     if(!knownTrade){b.costsVerified=false;b.taxEUR=null;}
     if(nativeAccounting){
-     j.evidenceIds=[...new Set(group.rows.map(row=>digest([sourceId,
-      candidate.positions.find(p=>p.id===assignments[row.streamId]).accountId,row.identity])))].sort();
+     j.evidenceIds=[...new Set(group.rows.map(row=>krakenLedgerEvidenceId(
+      candidate.positions.find(p=>p.id===assignments[row.streamId]).accountId,row)))].sort();
      if(['deliver_in','deliver_out'].includes(action.type)){
       const [row]=group.rows,asset=krakenAssetCode(row.values.asset),[network]=nativeImportAsset(asset);
       j.importTransfer={asset,network,hash:importTransactionHash(row.transferHash??row.values.refid)??importTransactionHash(row.values.txid)};

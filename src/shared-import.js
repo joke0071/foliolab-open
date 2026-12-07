@@ -16,7 +16,7 @@ import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,im
 import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
 import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
 import {detectFlatexCSV} from './flatex-import.js';
-import {prepareKrakenSourcePlan} from './kraken-source-plan.js';
+import {KRAKEN_LEDGER_CONFLICT,prepareKrakenSourcePlan} from './kraken-source-plan.js';
 import {KRAKEN_SOURCE} from './kraken-withdrawal-evidence.js';
 import {FX_UNKNOWN} from './fx-state.js';
 import {canonicalBitpandaType} from './bitpanda-preview.js';
@@ -775,12 +775,31 @@ function automaticKraken(model,files,review){
  const base=structuredClone(model);
  for(const field of ['providers','accounts','positions'])base[field].push(...identity.proposed[field]);
  const inputs=files.map(file=>file.document);
- const selectedGroups=review?.held.size?prepareKrakenSourcePlan(inputs,{nativeAccounting:true}).groups
-  .filter(g=>!review.held.has(JSON.stringify([KRAKEN_SOURCE,g.id]))).map(g=>g.id):null;
+ const storedLinks=new Map(model.csvSourceState?.links.map(link=>[link.key,link]));
+ const sourceConflicts=new Map();
+ for(const row of identity.rows){
+  const prior=row.status==='source-conflict'&&storedLinks.get(row.key);
+  if(!prior)continue;
+  const source=sourceRows[row.fileIndex].get(row.line);
+  // Existing references are checked against their complete native payload below.
+  // A changed reference has no matching native group, even though its ledger ID is already owned.
+  if(JSON.parse(prior.payload)[3]?.[0]===source.group)continue;
+  const id=source.legacyKey[1];
+  if(!sourceConflicts.has(id))sourceConflicts.set(id,{id,fileIndex:row.fileIndex,line:row.line,reason:KRAKEN_LEDGER_CONFLICT});
+ }
+ const selectedGroups=review?.held.size||sourceConflicts.size?prepareKrakenSourcePlan(inputs,{nativeAccounting:true}).groups
+  .filter(g=>!sourceConflicts.has(g.id)&&!review?.held.has(JSON.stringify([KRAKEN_SOURCE,g.id]))).map(g=>g.id):null;
  const plan=previewKrakenImport(base,inputs,assignments,{nativeAccounting:true,selectedGroups});
  const applied=plan.groups.filter(g=>g.status==='ready');
- if(!review&&!applied.length&&plan.issues.length)throw Error([...new Set(plan.issues.map(i=>i.message))].slice(0,4).join(' '));
- const findings=importGroupFindings(plan);
+ const conflictLocations=new Map();
+ for(const group of plan.source.groups){
+  if(!group.issues.includes(KRAKEN_LEDGER_CONFLICT))continue;
+  const row=group.rows.find(row=>row.issues.includes(KRAKEN_LEDGER_CONFLICT))??group.rows[0];
+  const {file,line}=row.occurrences[0];
+  conflictLocations.set(group.id,{fileIndex:file,line});
+ }
+ const findings=[...sourceConflicts.values(),...importGroupFindings(plan).map(issue=>({...issue,...conflictLocations.get(issue.id)}))];
+ if(!review&&!applied.length&&findings.length)throw Error([...new Set(findings.map(i=>i.reason))].slice(0,4).join(' '));
  const excluded=review?[]:findings.map(issue=>issue.reason);
  if(!applied.length)return {draft:model,duplicates:plan.duplicates,excluded,findings,decisions:identity.decisions};
  const draft=plan.simulated, affected=new Set(applied.flatMap(g=>g.actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId])));

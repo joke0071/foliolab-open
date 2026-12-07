@@ -113,11 +113,15 @@ function rowFindings(kind,document){
  for(const row of (kind==='ledger'?document.operations:document.rows)||[]){
   for(const message of row.issues??[])findings.push({line:row.line,message});
  }
+ if(kind==='bittr')for(const row of document.receiptRecords){
+  if(row.status==='duplicate')findings.push({line:row.line,message:'Identische Wiederholung eines Bittr-Kaufbelegs.'});
+ }
+ const currencyCode=kind==='kraken'?/^[a-z0-9][a-z0-9._-]{0,19}$/i:/^[a-z0-9][a-z0-9._-]{1,19}$/i;
  const currencies=kind==='kraken'?[['amount','asset'],['fee','feecurrency']]:
   kind==='bitpanda'?[['Amount Fiat','Fiat'],['Asset market price','Asset market price currency'],['Fee','Fee asset'],['Spread','Spread Currency']]:[];
  for(const row of currencies.length?document.rows:[])for(const [amount,currency] of currencies){
   const code=row.values[currency];
-  if(row.numbers[amount]!==null&&!(amount.toLowerCase()==='fee'&&row.numbers[amount]==='0')&&!/^[a-z0-9][a-z0-9._-]{1,19}$/i.test(code??'')){
+  if(row.numbers[amount]!==null&&!(amount.toLowerCase()==='fee'&&row.numbers[amount]==='0')&&!currencyCode.test(code??'')){
    const fieldFinding=kind==='bitpanda'&&row.fieldFindings.find(f=>f.currencyField===currency);
    // Preserve the existing file stop until Bitpanda groups can be qualified.
    findings.push({...fieldFinding,line:row.line,message:currency+': Betragswährung nicht bestimmbar.'});
