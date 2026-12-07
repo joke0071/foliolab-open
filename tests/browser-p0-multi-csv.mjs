@@ -19,7 +19,7 @@ import {portfolioExternalFlows} from '../src/performance.js';
 import {bitpanda,csvFile,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
 import {complete,conflictingLegacy,fee,funding,rd2CSV,transfer} from './ap43-rd2-fixture.mjs';
 import {ambiguousComponents,inlineFeeComponent,linkedComponents,missingEvidence,missingThird,reverseSimultaneous,simultaneous} from './ap43-rd3-fixture.mjs';
-import {assertClosing,completeRows,csv as rd4CSV,partialRows,stake as rd4Stake,independentReward as rd4Reward} from './ap43-rd4-fixture.mjs';
+import {assertClosing,completeRows,corroboratedFunding,csv as rd4CSV,partialRows,stake as rd4Stake,independentReward as rd4Reward} from './ap43-rd4-fixture.mjs';
 import {cryptoCredit,custodyDeposit,earlyCash,lateBuy,laterFiat,manualEarn,manualPositions,oneBuy,
  replayLateBuy,replayLateCash,replayLateSale,unresolvedFiat} from './ap43-rd4-audit-fixture.mjs';
 
@@ -324,7 +324,7 @@ async function run(name){
   for(const openFiles of [files=>picker(files,true),drop]){
    await openFiles([changed,foreign]);await preview();
    assert.match(await page.locator('#csvReviewStatus').textContent(),/1 neue Buchung ·.*1 offen/);
-   await page.getByText('+37 EUR',{exact:true}).waitFor();
+   await page.getByText('+37 SOL',{exact:true}).waitFor();
    assert.match(await page.locator('[data-import-case] > summary').textContent(),/Ledger-ID.*widersprüchliche Quellfelder/);
    assert.deepEqual(await readDisk(page),stored);
    await page.locator('#cancelDialog').click();await closed();
@@ -439,6 +439,7 @@ async function run(name){
   console.log(name+' AP43.RD.3 · Zeitgleiche Quellbereiche, transitive Beine, Drittgebühr und Wiederwahl über Picker und Drop');
  };
  const verifyBitpandaFieldRoles=async()=>{
+  await reset(corroboratedFunding(rd2CSV([funding]),'169.625'));
   const blank=await read(),beforeWrites=await writes();
   const cases=[
    [transfer,'RD2-Referenz.csv','Zeile 5 · Optionale Referenzwährung ungeklärt. Asset market price currency (Spalte 10).'],
@@ -448,8 +449,8 @@ async function run(name){
    const file=csvFile(name,rd2CSV([row,funding]));
    for(const openFile of [f=>picker(f,true),f=>drop([f])]){
     await openFile(file);await preview();
-    assert.match(await page.locator('#csvReviewStatus').textContent(),/1 neue Buchung.*1 offen/);
-    assert.equal(await page.getByRole('button',{name:labels.partial}).isVisible(),true);
+    assert.match(await page.locator('#csvReviewStatus').textContent(),/0 neue Buchungen.*1 offen/);
+    assert.equal(await page.getByRole('button',{name:labels.partial}).isVisible(),false);
     await page.getByText('Dateien und Formatdetails',{exact:true}).click();
     const source=page.locator('[data-csv-profile="bitpanda"]');
     assert.match(await source.innerText(),/2 Quellzeilen/);
@@ -464,7 +465,7 @@ async function run(name){
   }
   const valid=csvFile('RD2-Vollständig.csv',complete);
   await picker(valid,true);await preview();
-  assert.match(await page.locator('#csvReviewStatus').textContent(),/3 neue Buchungen.*0 offen/);
+  assert.match(await page.locator('#csvReviewStatus').textContent(),/2 neue Buchungen.*0 offen/);
   assert.deepEqual(await read(),blank);
   await save(labels.apply,true);
   const booked=await read(),bookedWrites=await writes();
@@ -485,7 +486,7 @@ async function run(name){
   assert.deepEqual(await read(),booked);
   assert.deepEqual(await writes(),bookedWrites);
   const file=await exportThroughUI();
-  await cleanProfile(async(target,empty)=>{
+  await cleanProfile(async target=>{
    await restoreThroughUI(target,file);
    const restored=await read(target);
    assert.deepEqual(restored.model,booked.model);
@@ -494,20 +495,22 @@ async function run(name){
    assert.deepEqual(await read(target),restored);
    await target.locator('#undoBookingAction').click();
    await target.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
-   assert.deepEqual(substantive((await read(target)).model),substantive(empty.model));
+   assert.deepEqual(substantive((await read(target)).model),substantive(blank.model));
   });
   await open(page);await undo(blank);
   console.log(name+' AP43.RD.2 · Bitpanda-Feldrollen und Quellzeilen über Picker, Drop, Abbruch, Wiederimport, Restore und Undo');
  };
  const verifyBitpandaRD4=async()=>{
+  await reset(corroboratedFunding());
   const full=csvFile('RD4-Vollständig.csv',rd4CSV(completeRows));
   const partial=csvFile('RD4-Gruppenprüfung.csv',rd4CSV(partialRows));
   const routes=[f=>picker(f,true),f=>drop([f])];
   for(const [index,openFile] of routes.entries()){
    const hasOpen=index===1,file=hasOpen?partial:full,reselect=routes[1-index];
+   const reordered=csvFile('RD4-Umgekehrt.csv',rd4CSV([...(hasOpen?partialRows:completeRows)].reverse()));
    const before=await readDisk(page),modelBefore=await read(),beforeWrites=await writes();
    await openFile(file);await preview();
-   assert.match(await page.locator('#csvReviewStatus').innerText(),hasOpen?/13 neue Buchungen.*4 offen/:/12 neue Buchungen.*0 offen/);
+   assert.match(await page.locator('#csvReviewStatus').innerText(),hasOpen?/12 neue Buchungen.*4 offen/:/11 neue Buchungen.*0 offen/);
    assert.deepEqual(await readDisk(page),before);
    await page.keyboard.press('Escape');await closed();
    assert.deepEqual(await readDisk(page),before);
@@ -517,7 +520,7 @@ async function run(name){
    const after=await read(),afterDisk=await readDisk(page),afterWrites=await writes();
    assert.equal(after.revision,modelBefore.revision+1);
    assertClosing(after.model,{partial:hasOpen});
-   await reselect(file);
+   await reselect(reordered);
    if(hasOpen){
     await preview();
     assert.match(await page.locator('#csvReviewStatus').innerText(),/0 neue Buchungen.*4 offen/);
@@ -538,25 +541,37 @@ async function run(name){
    assert.deepEqual(await page.locator('details').filter({has:page.getByText('Bitpanda-Vorgänge',{exact:true})})
     .locator('ul li').allTextContents(),expected);
   };
-  const file=csvFile('RD4-Audit-Gutschrift.csv',rd4CSV([unresolvedFiat,laterFiat,oneBuy,cryptoCredit,rd4Reward]));
-  for(const openFile of [f=>picker(f,true),f=>drop([f])]){
+  const receiptRows=[unresolvedFiat,laterFiat,oneBuy,cryptoCredit,rd4Reward];
+  const file=csvFile('RD4-Audit-Gutschrift.csv',rd4CSV(receiptRows));
+  const reversed=csvFile('RD4-Audit-Gutschrift-umgekehrt.csv',rd4CSV([...receiptRows].reverse()));
+  const routes=[f=>picker(f,true),f=>drop([f])];
+  for(const [index,openFile] of routes.entries()){
    await reset();
    const before=await read(),disk=await readDisk(page),beforeWrites=await writes();
    await openFile(file);await preview();
-   assert.match(await page.locator('#csvReviewStatus').innerText(),/3 neue Buchungen.*2 offen/);
-   await operationCounts(['3 automatisch zugeordnet','0 bereits vorhanden','0 im Eröffnungsbestand enthalten',
-    '0 ohne Bestandswirkung','2 offene Quellvorgänge']);
+   assert.match(await page.locator('#csvReviewStatus').innerText(),/1 neue Buchung.*4 offen/);
+   await operationCounts(['1 automatisch zugeordnet','0 bereits vorhanden','0 im Eröffnungsbestand enthalten',
+    '0 ohne Bestandswirkung','4 offene Quellvorgänge']);
+   await page.getByText(/EUR-Gutschrift benötigt einen unabhängigen Beleg/).click();
+   await page.getByText('Eingang laut Export · 95 EUR · Transaktions-ID '+laterFiat['Transaction ID'],{exact:true}).waitFor();
+   await page.getByText(/Krypto-Zugang benötigt einen belegten Zielbereich/).click();
+   await page.getByText('Eingang laut Export · 0.5 BNB · Transaktions-ID '+cryptoCredit['Transaction ID'],{exact:true}).waitFor();
    assert.deepEqual(await readDisk(page),disk);
    await page.keyboard.press('Escape');await closed();
    assert.deepEqual(await readDisk(page),disk);
    assert.deepEqual(await writes(),beforeWrites);
    await openFile(file);await preview();
    await save(labels.partial,true);
-   const after=await read();
+   const after=await read(),afterDisk=await readDisk(page),afterWrites=await writes();
    assert.equal(after.revision,before.revision+1);
-   assert.deepEqual(after.model.positions.map(p=>[p.symbol,p.quantityExact]).sort(),
-    [['BNB','0.5'],['DOT','0.187500000000000001'],['EUR','95']]);
-   assert.equal(replayJournalQuantities(after.model,{includeCosts:true}).costs.get(after.model.positions.find(p=>p.symbol==='BNB').id).costBasisExact,null);
+   assert.deepEqual(after.model.positions.map(p=>[p.symbol,p.quantityExact]),[['DOT','0.187500000000000001']]);
+   assert.deepEqual(portfolioExternalFlows(after.model),[]);
+   await routes[1-index](reversed);await preview();
+   assert.match(await page.locator('#csvReviewStatus').innerText(),/0 neue Buchungen.*4 offen/);
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await readDisk(page),afterDisk);
+   assert.deepEqual(await writes(),afterWrites);
    await undo(before);
   }
   await reset(manualEarn());
@@ -603,7 +618,7 @@ async function run(name){
   await save(labels.apply,true);
   assert.deepEqual((await read()).model.positions.map(p=>[p.id,p.quantityExact]).sort(),[['cash','50'],['spot','2']]);
   await undo(beforeOpening);
-  await reset();
+  await reset(corroboratedFunding(rd4CSV([replayLateCash])));
   await picker(csvFile('RD4-Audit-Spaeter.csv',rd4CSV([replayLateCash,replayLateBuy,replayLateSale])));await preview();
   await save(labels.apply);
   const disk=await readDisk(page),beforeRetroactive=await writes();

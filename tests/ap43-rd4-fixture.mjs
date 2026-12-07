@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {replayJournalQuantities} from '../src/transactions.js';
 import {portfolioExternalFlows} from '../src/performance.js';
+import {confirmBitpandaImport,prepareBitpandaSourcePlan} from '../src/bitpanda-import.js';
+import {blankModel,createProvider,createAccount,createPosition} from '../src/model.js';
 import {bitpandaCSV} from './bitpanda-fixture.mjs';
 
 const movement=(id,day,type,side,asset,amount,fields={})=>({
@@ -33,6 +35,22 @@ export const unrelatedSwapLegs=[
 ];
 export const partialRows=[...completeRows,feeOpening,missingFee,feeFollowup,...unrelatedSwapLegs];
 export const csv=rows=>bitpandaCSV(rows,{preamble:['RD4 synthetischer Beleg']});
+
+export function corroboratedFunding(text=csv([credit]),closing='250.625',model=null){
+ if(!model){
+  model=blankModel();
+  const providerId='rd4-test-bitpanda',accountId='rd4-test-eur';
+  model.providers.push(createProvider({id:providerId,name:'Bitpanda',type:'exchange'}));
+  model.accounts.push(createAccount({id:accountId,providerId,name:'Fiatkonto',type:'checking'},model));
+  model.positions.push(createPosition({id:'rd4-test-cash',name:'EUR',providerId,accountId,kind:'cash',symbol:'EUR',currency:'EUR'},model));
+ }
+ const cash=model.positions.find(p=>p.kind==='cash');
+ const rows=prepareBitpandaSourcePlan([text]).groups;
+ return confirmBitpandaImport(model,[text],Object.fromEntries(rows.map(r=>[r.streamId,cash.id])),{
+  baseline:JSON.stringify(model),confirmed:true,netConfirmed:true,openingConfirmed:true,
+  externalReferences:rows.map(r=>r.id),expectedClosing:{[cash.id]:closing},
+ });
+}
 
 // Independent fixture controls for an empty test portfolio at 2017-02-15 close.
 // Spot ETH 4 - 1.5 - .5 - .75 - .0625 + .5; Earn 1.5 - .5. DOT .375 + .187500000000000001.

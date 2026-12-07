@@ -21,7 +21,7 @@ test('BOM, single-character asset and fee survive renamed repetition and an equa
  const first=plan(model,original,duplicate,foreign);
  assert.equal(JSON.stringify(model),before);
  assert.deepEqual(first.findings,[]);
- assert.deepEqual(amounts(first.draft),[['EUR','37'],['S',balance]]);
+ assert.deepEqual(amounts(first.draft),[['S',balance],['SOL','37']]);
  const bookings=first.draft.bookings;
  assert.deepEqual(bookings.filter(b=>b.importSource.sourceId==='kraken-uh03-v1').map(b=>[b.type,b.quantityExact,b.importSource.fileId]).sort(),
   [['deliver_in',quantity,group(originalRef)],['fee',fee,group(originalRef)]]);
@@ -55,7 +55,7 @@ test('a stored Kraken ledger ID cannot post again under a replacement reference'
  const next=plan(restored,changed,foreign);
  assert.equal(next.count,1);
  assert.deepEqual(next.findings.map(f=>[f.id,f.line,f.files]),[[group(replacementRef),2,[changed.name]]]);
- assert.deepEqual(amounts(next.draft),[['EUR','37'],['S',balance]]);
+ assert.deepEqual(amounts(next.draft),[['S',balance],['SOL','37']]);
  assert.deepEqual(next.draft.bookings.filter(b=>b.importSource.sourceId==='kraken-uh03-v1'),restored.bookings);
  assert.deepEqual(next.draft.csvSourceState,restored.csvSourceState);
  assert.equal(JSON.stringify(restored),before);

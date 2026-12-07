@@ -145,7 +145,9 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
      '<ul>'+proposal.incomingIds.map(id=>'<li>'+esc(idLabel(id,lookup,owners))+'</li>').join('')+'</ul>')+'</details>';
   }),
   ...plan.findings.map(finding=>'<details data-import-case><summary>'+esc(dismissed(finding)?'Gespeicherter Beleg bleibt erhalten':finding.reason)+'</summary><p>'+
-   esc([...finding.files,finding.line?'Zeile '+finding.line:null,groupIds.has(finding.id)?null:finding.id].filter(Boolean).join(' · '))+'</p>'+
+   esc([...finding.files,finding.line?'Zeile '+finding.line:null,groupIds.has(finding.id)||finding.depositObservation?null:finding.id].filter(Boolean).join(' · '))+'</p>'+
+   (finding.depositObservation?'<p>'+esc('Eingang laut Export · '+finding.depositObservation.amount+' '+finding.depositObservation.asset+
+    ' · Transaktions-ID '+finding.depositObservation.reference)+'</p>':'')+
    (finding.bankKey?'<label class="field"><span>Gutschrift zuordnen</span><select data-bank-credit="'+esc(finding.bankKey)+'"><option value="">Offenlassen</option>'+
     finding.bankOptions.map(b=>'<option value="'+esc(b.id)+'">'+esc(b.date+' · '+b.from+' · '+b.quantity+' EUR')+'</option>').join('')+
     '<option value="separate">Eigenständige Gutschrift buchen</option></select></label>':'')+

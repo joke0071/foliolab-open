@@ -928,6 +928,10 @@ function bitpandaReview(source,preview){
     operations.causes[code]=(operations.causes[code]??0)+1;
     findings.push({id:group.id,...(group.occurrence??row.occurrences[0]),code,
      ...(root!==group.id?{dependsOn:root}:{}),...(prior?{afterBlocked:true}:{}),
+     ...(['deposit-funding-open','deposit-destination-open'].includes(code)?{depositObservation:{
+      reference:row.values['Transaction ID'],asset:row.asset,
+      amount:row.numbers[row.values['Asset class']==='Fiat'?'Amount Fiat':'Amount Asset'],
+     }}:{}),
      reason:downstream?'Vorheriger oder zeitgleicher Bitpanda-Vorgang im verbundenen Quellbereich ist offen.':group.message});
    }else{
     accepted.push(...group.memberIds);
@@ -1010,8 +1014,10 @@ function automaticPackage(model,kind,files,review){
  if(kind==='bitpanda'){
   const inputs=files.map(file=>file.document),source=prepareBitpandaSourcePlan(inputs),base=structuredClone(model);
   const oldBindings=new Map(),assignments={},generated=new Set();
+  const storedGroups=new Set();
   for(const booking of model.bookings){
    if(booking.importSource?.sourceId!==BITPANDA_SOURCE)continue;
+   storedGroups.add(booking.importSource.fileId);
    const payload=JSON.parse(booking.importSource.sourcePayload);
    for(const [stream,position] of payload.bindings??[]){
     if(!stream||!position)continue;
@@ -1086,6 +1092,7 @@ function automaticPackage(model,kind,files,review){
   };
   const assignedPosition=stream=>base.positions.find(p=>p.id===assignments[stream]);
   for(const row of source.groups){
+   if(row.kind==='deposit'&&!storedGroups.has(row.id))continue;
    if(isBitpandaAssetCode(row.asset))assign(row.streamId,row.asset,row.values['Asset class']==='Fiat'?'cash':'crypto',row);
    if(row.values.Fiat==='EUR')assign(row.cashStreamId,row.values.Fiat,'cash',row);
    const spot=row.earnStreamId&&assignedPosition(row.streamId);
@@ -1095,9 +1102,7 @@ function automaticPackage(model,kind,files,review){
    .map(row=>[row.id,'included']));
   const selectedGroups=review?.held.size?source.groups.filter(row=>![row.id,row.swapPartner].some(id=>
    review.held.has(JSON.stringify([BITPANDA_SOURCE,id])))).map(row=>row.id):null;
-  // A source product may have both available and staked custody. A ticker,
-  // account selection for trades or earlier automated assignment cannot
-  // identify the destination of an individual receipt in that case.
+  // A generic reward in a split product needs its own destination evidence.
   const possibleCustodyAccounts=new Map();
   for(const position of model.positions){
    if(position.providerId!==providerId||position.kind!=='crypto')continue;
@@ -1106,7 +1111,7 @@ function automaticPackage(model,kind,files,review){
    possibleCustodyAccounts.set(position.symbol,accounts);
   }
   const unresolvedCreditDestinations=new Set(source.groups.filter(row=>
-   row.values['Asset class']==='Cryptocurrency'&&row.values['In/Out']==='incoming'&&['deposit','reward'].includes(row.kind)&&
+   row.values['Asset class']==='Cryptocurrency'&&row.values['In/Out']==='incoming'&&row.kind==='reward'&&
    (stakingStreams.has(row.streamId)||oldBindings.has(bitpandaEarnStream(row))||possibleCustodyAccounts.get(row.asset)?.size>1)
   ).map(row=>row.id));
   const options={netConfirmed:true,nativeAccounting:true,feeModes,assignmentIssues,unresolvedCreditDestinations};

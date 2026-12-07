@@ -6,6 +6,7 @@ import {confirmBitpandaImport,previewBitpandaImport} from '../src/bitpanda-impor
 import {blankModel} from '../src/model.js';
 import {planBookingFileSelection} from '../src/shared-import.js';
 import {replayJournalQuantities} from '../src/transactions.js';
+import {corroboratedFunding} from './ap43-rd4-fixture.mjs';
 import {changedFunding,complete,conflictingLegacy,fee,funding,rd2CSV,transfer} from './ap43-rd2-fixture.mjs';
 
 const inspect=text=>inspectCSVBytes(new TextEncoder().encode(text),{name:'RD2-Labor.csv'});
@@ -44,12 +45,13 @@ test('RD.2 keeps every source record and distinguishes missing reference currenc
  assert.equal(withCurrency.findings.some(f=>/Betragswährung/.test(f.message)),false);
 });
 
-test('RD.4 localizes the fee hold and keeps the unrelated funding group available for review',()=>{
+test('RD.4 localizes the fee hold and shows the unrelated funding observation while withholding its posting',()=>{
  for(const [row,reason] of [[transfer,/Sonderfall benötigt einen belegten Gegenbereich/],[fee,/Fee asset: Währung\/Asset zur Quellzahl ungeklärt/]]){
   const model=blankModel(),before=JSON.stringify(model),text=rd2CSV([row,funding]);
   const held=plan(model,text);
-  assert.equal(held.count,1);
-  assert.equal(held.draft.bookings[0].type,'deposit');
+  assert.equal(held.count,0);
+  assert.equal(held.draft,model);
+  assert.equal(held.findings[1].code,'deposit-funding-open');
   assert.match(held.findings[0].reason,reason);
   assert.equal(held.findings[0].line,5);
   assert.equal(JSON.stringify(model),before);
@@ -63,14 +65,14 @@ test('RD.4 localizes the fee hold and keeps the unrelated funding group availabl
   }),/Ungeklärte Vorgänge/);
  }
  const completeReference=plan(blankModel(),rd2CSV([{...transfer,'Asset market price currency':'CHF'},funding]));
- assert.equal(completeReference.count,1);
- assert.equal(completeReference.findings.length,1);
- assert.equal(completeReference.draft.bookings[0].type,'deposit');
+ assert.equal(completeReference.count,0);
+ assert.equal(completeReference.findings.length,2);
+ assert.equal(completeReference.draft.bookings.length,0);
 });
 
 test('RD.2 leaves complete settlements exact through FIFO and protects a disputed legacy identity',()=>{
- const booked=plan(blankModel(),complete);
- assert.equal(booked.count,3);
+ const booked=plan(corroboratedFunding(rd2CSV([funding]),'169.625'),complete);
+ assert.equal(booked.count,2);
  assert.deepEqual(booked.findings,[]);
  const crypto=booked.draft.positions.find(p=>p.symbol==='ETH');
  const cash=booked.draft.positions.find(p=>p.kind==='cash');

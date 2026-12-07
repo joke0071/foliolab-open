@@ -20,8 +20,8 @@ export const otherBranch=file('b-kraken-branches.csv',krakenCSV([
  {...deposit,refid:'SYN-RD2-INDEPENDENT',txid:'SYN-RD2-INDEPENDENT-LEG',asset:'ETH',feecurrency:'ETH',amount:'0.75',fee:'0',balance:'0.75'}
 ]));
 export const foreign=file('bitpanda.csv',bitpandaCSV([{
- 'Transaction ID':reusedId,'Transaction Type':'deposit','Asset class':'Fiat','In/Out':'incoming',
- 'Amount Fiat':'37','Amount Asset':'37',Asset:'EUR',Fee:'0','Fee asset':'EUR','Asset market price':'0',
+ 'Transaction ID':reusedId,'Transaction Type':'reward','Asset class':'Cryptocurrency','In/Out':'incoming',
+ 'Amount Fiat':'0','Amount Asset':'37',Asset:'SOL','Product ID':'SYN-SOL',Fee:'0','Fee asset':'EUR','Asset market price':'0',
  'Asset market price currency':'EUR',Spread:'0'
 }]));
 

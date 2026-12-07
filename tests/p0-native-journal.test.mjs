@@ -12,6 +12,7 @@ import {ledgerCSV,at,txid} from './ledger-live-fixture.mjs';
 import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import {fixture as flatexFixture} from './flatex-net-fixture.mjs';
 import {bitpandaCSV,bitpandaHeaders} from './bitpanda-fixture.mjs';
+import {corroboratedFunding} from './ap43-rd4-fixture.mjs';
 import {krakenCSV,krakenHeaders} from './kraken-ledger-fixture.mjs';
 
 const file=(name,text)=>inspectCSVBytes(new TextEncoder().encode(text),{name});
@@ -152,8 +153,9 @@ const panda=(rows,extra={})=>file('bitpanda.csv',bitpandaCSV(rows,extra));
 const bp=(id,h,fields)=>({'Transaction ID':id,Timestamp:date(h),'Amount Fiat':'50','Amount Asset':'2',Asset:'ETH',
  'Product ID':'ETH','Transaction Type':'reward','In/Out':'incoming',Fee:'0','Fee asset':'EUR',...fields});
 test('Bitpanda variable preamble, swaps, staking and withdrawal network fee use exact native amounts',()=>{
+ const funding=bp('FUND',0,{'Transaction Type':'deposit','Asset class':'Fiat',Asset:'EUR','Product ID':'EUR','Amount Asset':'50'});
  const file=panda([
-  bp('FUND',0,{'Transaction Type':'deposit','Asset class':'Fiat',Asset:'EUR','Product ID':'EUR','Amount Asset':'50'}),
+  funding,
   bp('B1',1,{'Transaction Type':'buy','In/Out':'outgoing','Amount Asset':'5'}),
   bp('S1',2,{'Transaction Type':'transfer(stake)','In/Out':'outgoing',omitTax:true}),
   bp('S2',3,{'Transaction Type':'transfer(unstake)',omitTax:true}),
@@ -163,7 +165,8 @@ test('Bitpanda variable preamble, swaps, staking and withdrawal network fee use 
  ],{preamble:Array.from({length:9},(_,i)=>'metadata '+i),headers:[...bitpandaHeaders.slice(0,-1),'txhash','Tax Fiat']});
  assert.equal(file.headerLine,10);
  const receiver=receiveETH(6,hash('c'));
- for(const m of [take(blankModel(),file,receiver).draft,take(restore(take(blankModel(),receiver).draft),file).draft]){
+ const funded=corroboratedFunding(bitpandaCSV([funding]),'50');
+ for(const m of [take(funded,file,receiver).draft,take(restore(take(funded,receiver).draft),file).draft]){
   const m2=restore(m);
   assert.equal(m2.positions.find(p=>p.symbol==='ETH'&&p.accountId===m2.bookings.find(b=>b.type==='buy').accountId).quantityExact,'1.99999999');
   assert.equal(quantity(m2,'BTC'),'0.001');
