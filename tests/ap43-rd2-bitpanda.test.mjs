@@ -44,18 +44,19 @@ test('RD.2 keeps every source record and distinguishes missing reference currenc
  assert.equal(withCurrency.findings.some(f=>/Betragswährung/.test(f.message)),false);
 });
 
-test('RD.2 keeps each file hold and blocks the fee before an unassigned staking row can be neutral',()=>{
- for(const [row,currency] of [[transfer,'Asset market price currency'],[fee,'Fee asset']]){
+test('RD.4 localizes the fee hold and keeps the unrelated funding group available for review',()=>{
+ for(const [row,reason] of [[transfer,/Sonderfall benötigt einen belegten Gegenbereich/],[fee,/Fee asset: Währung\/Asset zur Quellzahl ungeklärt/]]){
   const model=blankModel(),before=JSON.stringify(model),text=rd2CSV([row,funding]);
   const held=plan(model,text);
-  assert.equal(held.count,0);
-  assert.equal(held.draft,model);
-  assert.equal(held.reports[0].blocked,currency+': Betragswährung nicht bestimmbar.');
+  assert.equal(held.count,1);
+  assert.equal(held.draft.bookings[0].type,'deposit');
+  assert.match(held.findings[0].reason,reason);
+  assert.equal(held.findings[0].line,5);
   assert.equal(JSON.stringify(model),before);
   const direct=previewBitpandaImport(model,[rd2CSV([row])],{},{netConfirmed:true,nativeAccounting:true});
   assert.equal(direct.ready,0);
   assert.equal(direct.groups[0].status,'blocked');
-  assert.equal(direct.issues[0].message,currency+': Währung/Asset zur Quellzahl ungeklärt.');
+  assert.match(direct.issues[0].message,row===fee?reason:/passenden manuellen EUR-Position/);
   assert.equal(JSON.stringify(direct.simulated),before);
   assert.throws(()=>confirmBitpandaImport(model,[rd2CSV([row])],{},{
    baseline:direct.baseline,confirmed:true,netConfirmed:true,nativeAccounting:true,

@@ -1,79 +1,116 @@
 import {importWasDeleted} from './import-identity.js';
 /** UH03: native source observations orchestrate the existing journal only. */
-import {parseBitpandaCSV,canonicalBitpandaType} from './bitpanda-preview.js';
+import {parseBitpandaCSV,canonicalBitpandaType,bitpandaBookingIssues} from './bitpanda-preview.js';
 import {sourceDigest,importSourceKey,sourceUnmodified,bookingOwnership,validateImportSource,nativeImportAsset,importTransactionHash} from './import-identity.js';
 import {executeTransaction,ledgerQuantityAudit,validateJournalEntry,nextJournalSequence,openingOverlap,openingOverlapText,journalOpeningIndex,applyJournalCostReplay} from './transactions.js';
 import {BITPANDA_SOURCE,bitpandaWithdrawalId,bitpandaWithdrawalDigest,validateBitpandaWithdrawals} from './bitpanda-withdrawal-evidence.js';
 import {setArchivePresentation} from './booking-history.js';
 import {units,exact,div} from './decimal.js';
 import {backup,safeImport} from './model.js';
+import {assetKey} from './assets.js';
 export {BITPANDA_SOURCE};
 const digest=v=>sourceDigest(JSON.stringify(v));
-const fail=message=>{throw Error(message);};
+const fail=(message,code)=>{throw Object.assign(Error(message),{code});};
 const qty=p=>units(p.quantityExact??p.quantity);
 const stakingKinds=new Set(['transfer (stake)','transfer (unstake)']);
-const streamIds=row=>[row.streamId,row.cashStreamId,row.earnStreamId].filter(Boolean);
+export const bitpandaStreams=row=>[row.streamId,row.cashStreamId,row.earnStreamId].filter(Boolean);
+export const bitpandaEarnStream=row=>digest(['bitpanda-earn-v1',row.values['Asset class'],row.values['Product ID'],row.asset]);
+const swapRow=row=>row.values['Transaction Type']==='swap';
+export const bitpandaTime=row=>row.issues.some(issue=>issue.startsWith('Timestamp:'))?-Infinity:Date.parse(row.values.Timestamp);
 export function prepareBitpandaSourcePlan(inputs){
  if(!Array.isArray(inputs)||!inputs.length||inputs.length>20)fail('Bitpanda: 1 bis 20 Dateien erforderlich.');
  const rows=new Map();let total=0,repeated=0;
- for(const input of inputs)for(const row of (typeof input==='string'?parseBitpandaCSV(input):input).rows){
-  if(++total>5000)fail('Bitpanda: insgesamt maximal 5.000 Quellzeilen.');
-  const v=row.values,reference=v['Transaction ID'],id=digest(['bitpanda-transaction-v1',reference,...(v['Transaction Type']==='swap'?[v['In/Out']]:[])]),
-   payload=digest(row.transferHash?[v,row.transferHash]:v);
-  const prior=rows.get(id);
-  if(prior){if(prior.payload!==payload)prior.conflict=true;else repeated++;continue;}
-  const kind=v['Transaction Type']==='swap'?(v['In/Out']==='outgoing'?'sell':'buy'):canonicalBitpandaType(v['Transaction Type']),asset=v['Asset class']==='Fiat'?v.Fiat:v.Asset;
-  rows.set(id,{...row,id,payload,kind,asset,conflict:false,
-   streamId:v['Asset class']==='Fiat'?digest(['bitpanda-fiat-v1',asset]):digest(['bitpanda-product-v1',v['Asset class'],v['Product ID'],asset]),
-   cashStreamId:['buy','sell'].includes(kind)?digest(['bitpanda-fiat-v1',v.Fiat]):null,
-   earnStreamId:stakingKinds.has(kind)?digest(['bitpanda-earn-v1',v['Asset class'],v['Product ID'],asset]):null});
- }
- const groups=[...rows.values()],bySwap=new Map();
- for(const row of groups.filter(row=>['buy','sell'].includes(row.kind)&&row.values['Asset class']==='Cryptocurrency')){
-  const explicit=row.values['Transaction Type']==='swap';
-  const key=JSON.stringify([explicit,Date.parse(row.values.Timestamp),row.values.Fiat,row.numbers['Amount Fiat']]);
-  const pair=bySwap.get(key)??[];pair.push(row);bySwap.set(key,pair);
- }
- for(const pair of bySwap.values()){
-  const sell=pair.find(row=>row.kind==='sell'),buy=pair.find(row=>row.kind==='buy');
-  const explicit=pair[0].values['Transaction Type']==='swap';
-  if(pair.length!==2||!sell||!buy||sell.asset===buy.asset||!sell.numbers['Amount Fiat']){
-   if(explicit)for(const row of pair)row.unpairedSwap=true;
-  }else if(explicit||sell.values['In/Out']==='incoming'&&buy.values['In/Out']==='outgoing'){
-   sell.swapPartner=buy.id;buy.swapPartner=sell.id;
+ for(const [fileIndex,input] of inputs.entries()){
+  const sourceRows=(typeof input==='string'?parseBitpandaCSV(input):input).rows;
+  const stakingPerspectives=new Set(sourceRows.flatMap(row=>{
+   const type=canonicalBitpandaType(row.values['Transaction Type']),side=row.values['In/Out'];
+   if(!stakingKinds.has(type)||!['outgoing','incoming'].includes(side))return [];
+   return [(type==='transfer (stake)')===(side==='outgoing')?'spot':'earn'];
+  }));
+  for(const row of sourceRows){
+   if(++total>5000)fail('Bitpanda: insgesamt maximal 5.000 Quellzeilen.');
+   const v=row.values,reference=v['Transaction ID'],id=digest(['bitpanda-transaction-v1',reference,...(v['Transaction Type']==='swap'?[v['In/Out']]:[])]),
+    payload=digest(row.transferHash?[v,row.transferHash]:v);
+   const occurrence={fileIndex,line:row.line};
+   const kind=canonicalBitpandaType(v['Transaction Type']),asset=v['Asset class']==='Fiat'?v.Fiat:v.Asset;
+   const leg={...row,id,payload,kind,asset,conflict:false,occurrences:[occurrence],stakingPerspectiveConflict:stakingPerspectives.size>1,
+    streamId:v['Asset class']==='Fiat'?digest(['bitpanda-fiat-v1',asset]):digest(['bitpanda-product-v1',v['Asset class'],v['Product ID'],asset]),
+    cashStreamId:['buy','sell'].includes(kind)?digest(['bitpanda-fiat-v1',v.Fiat]):null,
+    earnStreamId:null};
+   if(stakingKinds.has(kind))leg.earnStreamId=bitpandaEarnStream(leg);
+   const prior=rows.get(id);
+   if(!prior)rows.set(id,leg);
+   else{
+    prior.occurrences.push(occurrence);
+    if(prior.payload===payload)repeated++;
+    else{
+     prior.conflict=true;
+     (prior.alternatives??=[]).push(leg);
+    }
+   }
   }
+ }
+ const groups=[...rows.values()],byReference=new Map();
+ for(const row of groups){
+  const reference=row.values['Transaction ID'],members=byReference.get(reference)??[];
+  members.push(row);byReference.set(reference,members);
+ }
+ for(const members of byReference.values()){
+  if(!members.some(swapRow))continue;
+  const [out,incoming]=['outgoing','incoming'].map(side=>members.find(row=>row.values['In/Out']===side));
+  if(members.length===2&&out&&incoming&&members.every(row=>swapRow(row)&&row.values['Asset class']==='Cryptocurrency')&&
+   out.asset.toUpperCase()!==incoming.asset.toUpperCase()&&Number.isFinite(bitpandaTime(out))&&bitpandaTime(out)===bitpandaTime(incoming)){
+   out.swapPartner=incoming.id;incoming.swapPartner=out.id;
+  }else for(const row of members)row.unpairedSwap=members.length===1?'missing-swap-leg':'swap-leg-conflict';
  }
  return {groups,repeated};
 }
-function bound(model,key,assignments,asset,kind){
+export function bitpandaPositionCompatible(p,asset,kind){
+ return Boolean(p&&!p.wallet?.enabled&&p.managementSource!=='wallet'&&p.currency==='EUR'&&
+  p.kind===kind&&(kind!=='crypto'||p.symbol===asset));
+}
+function bound(model,key,assignments,asset,kind,assignmentIssues){
  const p=model.positions.find(p=>p.id===assignments[key]);
- if(!p||p.wallet?.enabled||p.managementSource==='wallet'||p.currency!=='EUR'||p.kind!==kind||kind==='crypto'&&p.symbol!==asset)fail('Quellprodukt ausdrücklich einer passenden manuellen EUR-Position zuordnen.');
+ if(!bitpandaPositionCompatible(p,asset,kind)){
+  const issue=assignmentIssues?.get(key);
+  fail(issue?.message??'Quellprodukt ausdrücklich einer passenden manuellen EUR-Position zuordnen.',issue?.code??'position-unbound');
+ }
  return p;
 }
-function actionsFor(model,row,assignments,{netConfirmed,feeModes={},externalReferences=[],nativeAccounting=false}){
+function actionsFor(model,row,assignments,{netConfirmed,feeModes={},externalReferences=[],nativeAccounting=false,assignmentIssues,unresolvedCreditDestinations}){
  const v=row.values,n=row.numbers,kind=row.kind;
- if(row.unpairedSwap)fail('Bitpanda-Swap benötigt genau zwei passende Belege.');
- if(row.conflict)fail('Dieselbe Bitpanda-ID enthält widersprüchliche Quellfelder.');
- // Missing optional economic values remain unknown. Malformed values and identifiers block.
- const structural=row.issues.filter(s=>!s.includes('Wert unbekannt')&&!s.startsWith('Tax Fiat fehlt')&&!s.startsWith('Identische ID-Wiederholung')&&!(s.startsWith('Fee asset:')&&n.Fee==='0'));
- if(structural.length)fail(structural.join(' '));
+ if(row.conflict)fail('Dieselbe Bitpanda-ID enthält widersprüchliche Quellfelder.','source-conflict');
+ if(row.unpairedSwap)fail('Bitpanda-Swap benötigt genau zwei passende Beine mit gemeinsamer Transaktions-ID.',row.unpairedSwap);
+ const structural=bitpandaBookingIssues(row);
+ if(structural.length)fail(structural.join(' '),(row.fieldFindings??[]).some(f=>f.code==='positive-fee-currency-missing')?'fee-asset-missing':'source-field-invalid');
  if(!netConfirmed)fail('Tatsächliche Kontobewegungen und zeitlichen Bezug der Anfangsbestände bestätigen.');
  const cash=v['Asset class']==='Fiat';
  if(!['Cryptocurrency','Fiat'].includes(v['Asset class'])||!cash&&(!v['Product ID']||v['Product ID']==='-'))fail('Assetklasse und Produkt-ID müssen eindeutig belegt sein.');
- const p=bound(model,row.streamId,assignments,row.asset,cash?'cash':'crypto');
+ const tradeKind=kind==='buy'||kind==='sell';
+ if(tradeKind&&v.Fiat!=='EUR')fail('Fiatwährung des Handels liegt außerhalb der belegten EUR-Abrechnung.','non-eur-trade');
  if(cash&&(row.asset!=='EUR'||!['','-','EUR'].includes(v.Asset)))fail('Fiatbewegung benötigt ein ausdrücklich belegtes EUR-Asset.');
  if(cash&&n['Amount Asset']!==null&&n['Amount Fiat']!==n['Amount Asset'])fail('Fiat- und Assetbetrag widersprechen sich.');
  const rawQuantity=cash?n['Amount Fiat']:n['Amount Asset'],quantity=rawQuantity===null?null:units(rawQuantity);
- if(quantity===null||quantity<=0n)fail('Positive exakte Assetmenge erforderlich; keine Vorzeichenannahme.');
+ const neutralStake=stakingKinds.has(kind)&&quantity===0n&&n.Fee==='0'&&n['Tax Fiat']==='0';
+ if(quantity===null||quantity<0n||quantity===0n&&!neutralStake)
+  fail('Positive exakte Assetmenge erforderlich; keine Vorzeichenannahme.','source-field-invalid');
  const incoming=v['In/Out']==='incoming',fee=n.Fee===null?null:units(n.Fee),tax=n['Tax Fiat']===null?null:units(n['Tax Fiat']);
+ if(unresolvedCreditDestinations?.has(row.id)){
+  if(kind==='reward')fail('Reward-Ziel im getrennten Spot-/Earn-Bestand ist ohne Beleg offen.','reward-destination-open');
+  fail('Krypto-Zugang benötigt einen belegten Zielbereich unter den vorhandenen Wallets.','deposit-destination-open');
+ }
  if(fee!==null&&fee<0n||tax!==null&&tax<0n)fail('Negative Gebühren/Steuern zuerst klären.');
- if(tax!==null&&tax!==0n)fail('Ausgewiesene Steuer benötigt einen gesonderten belegten Nettobetragsabgleich.');
- const mode=feeModes[row.id]??(nativeAccounting&&kind==='withdrawal'&&!cash&&/^C/i.test(v['Transaction ID'])?'additional':undefined);
- if(fee>0n&&!['included','additional'].includes(mode))fail('Ausgewiesene Gebühr: enthalten oder zusätzlich anhand des Kontoumsatzes bestätigen.');
+ if(tax!==null&&tax!==0n)fail('Ausgewiesene Steuer benötigt einen gesonderten belegten Nettobetragsabgleich.','tax-reconciliation-open');
+ if(fee>0n&&v['Fee asset']!==row.asset&&!(tradeKind&&v['Fee asset']==='EUR'))
+  fail('Gebühr in anderem Asset benötigt gesonderten Mehrbeinabgleich.','third-asset-fee');
+ const mode=feeModes[row.id]??(nativeAccounting&&(kind==='swap'&&v['Fee asset']===row.asset||
+  kind==='withdrawal'&&!cash&&/^C/i.test(v['Transaction ID']))?'additional':undefined);
+ if(fee>0n&&!['included','additional'].includes(mode))fail('Ausgewiesene Gebühr: enthalten oder zusätzlich anhand des Kontoumsatzes bestätigen.','fee-treatment-open');
+ const p=bound(model,row.streamId,assignments,row.asset,cash?'cash':'crypto',assignmentIssues);
  const actions=[],add=(type,q,more={})=>actions.push({type,date:new Date(v.Timestamp).toISOString().slice(0,10),positionId:p.id,quantity:exact(q),unitPrice:cash?'1':'0',feeEUR:'0',taxEUR:'0',fxRate:'1',notes:'Bitpanda '+kind+'. Gebühren/Steuern und Kostenbasis soweit unbekannt ungeprüft.',...more});
  if(['buy','sell'].includes(kind)){
-  if(cash||v.Fiat!=='EUR'||(!row.swapPartner&&(kind==='buy'&&incoming||kind==='sell'&&!incoming)))fail('Handelsrichtung oder EUR-Kryptohandel nicht eindeutig belegt.');
-  const c=bound(model,row.cashStreamId,assignments,'EUR','cash'),total=n['Amount Fiat']===null?null:units(n['Amount Fiat']);
+  if(cash||v.Fiat!=='EUR'||(kind==='buy'&&incoming||kind==='sell'&&!incoming))fail('Handelsrichtung oder EUR-Kryptohandel nicht eindeutig belegt.');
+  const c=bound(model,row.cashStreamId,assignments,'EUR','cash',assignmentIssues),total=n['Amount Fiat']===null?null:units(n['Amount Fiat']);
   if(c.providerId!==p.providerId||total===null||total<=0n)fail('Positiver tatsächlicher EUR-Kontoumsatz und gleicher Anbieter erforderlich.');
   const assetFee=fee>0n&&v['Fee asset']!=='EUR';
   if(assetFee&&(!nativeAccounting||v['Fee asset']!==row.asset))fail('Handelsgebühr in anderem Asset benötigt gesonderten Mehrbeinabgleich.');
@@ -83,16 +120,22 @@ function actionsFor(model,row,assignments,{netConfirmed,feeModes={},externalRefe
   if(assetFee)add('fee',fee,{notes:'Bitpanda-Handelsgebühr in '+row.asset+'.'});
  }else if(stakingKinds.has(kind)){
   const unstake=kind==='transfer (unstake)';
-  if(cash||incoming!==unstake)fail('Richtung und Produkt der Staking-Umbuchung prüfen.');
-  const earn=bound(model,row.earnStreamId,assignments,row.asset,'crypto');
-  if(earn.providerId!==p.providerId||earn.accountId===p.accountId||!p.coinId||p.coinId!==earn.coinId){
+  if(cash||(!nativeAccounting&&incoming!==unstake)||nativeAccounting&&row.stakingPerspectiveConflict)
+   fail('Richtung und Produkt der Staking-Umbuchung prüfen.','staking-direction-conflict');
+  const earn=bound(model,row.earnStreamId,assignments,row.asset,'crypto',assignmentIssues);
+  const sameAsset=nativeAccounting?assetKey(p)===assetKey(earn):p.coinId&&p.coinId===earn.coinId;
+  if(earn.providerId!==p.providerId||earn.accountId===p.accountId||!sameAsset){
    fail('Staking benötigt getrennte eigene Konten mit demselben belegten Asset.');
   }
+  if(neutralStake)return [];
   if(fee>0n&&v['Fee asset']!==row.asset)fail('Stakinggebühr in anderem Asset gesondert abgleichen.');
   const principal=quantity+(mode==='included'?(unstake?1n:-1n)*(fee??0n):0n);
   if(principal<=0n)fail('Stakinggebühr übersteigt die belegte Umbuchung.');
   add('transfer',principal,{positionId:unstake?earn.id:p.id,targetPositionId:unstake?p.id:earn.id,
    notes:'Bitpanda: eigene Spot-/Staking-Umbuchung.'});
+ }else if(kind==='swap'){
+  if(fee>0n&&(v['Fee asset']!==row.asset||mode!=='additional'))fail('Swapgebühr benötigt ein eindeutig belastetes Assetbein.');
+  add(incoming?'deliver_in':'deliver_out',quantity,{notes:'Bitpanda-Swap · '+(incoming?'Zugang':'Abgang')+'. Bewertung offen.'});
  }else if(kind==='reward'){
   if(cash||!incoming)fail('Reward benötigt eine eingehende Kryptomenge.');
   if(fee>0n&&v['Fee asset']!==v.Asset)fail('Rewardgebühr in anderem Asset gesondert abgleichen.');
@@ -174,12 +217,12 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
  if(selectedGroups!==null&&(!Array.isArray(selectedGroups)||new Set(selectedGroups).size!==selectedGroups.length||selectedGroups.some(id=>!ids.has(id))))fail('Bitpanda-Auswahl ist veraltet oder doppelt.');
  if(options.externalReferences!==undefined&&(!Array.isArray(options.externalReferences)||options.externalReferences.some(id=>!ids.has(id))))fail('Externe Gegenbereiche sind veraltet.');
  const selected=source.groups.filter(g=>selectedGroups===null||selectedGroups.includes(g.id)).sort((a,b)=>
-  Date.parse(a.values.Timestamp)-Date.parse(b.values.Timestamp)||
-  Number(Boolean(b.swapPartner&&b.kind==='sell'))-Number(Boolean(a.swapPartner&&a.kind==='sell'))||a.id.localeCompare(b.id));
+  bitpandaTime(a)-bitpandaTime(b)||a.id.localeCompare(b.id));
  const selectedIds=new Set(selected.map(row=>row.id));
- if(selected.some(row=>row.values['Transaction Type']==='swap'&&row.swapPartner&&!selectedIds.has(row.swapPartner)))fail('Beide Beine eines Bitpanda-Swaps auswählen.');
+ if(selected.some(row=>row.swapPartner&&!selectedIds.has(row.swapPartner)))fail('Beide Beine eines Bitpanda-Swaps auswählen.');
+ const byId=new Map(selected.map(row=>[row.id,row]));
  const used=new Map(),providers=new Set();
- for(const row of source.groups)for(const key of streamIds(row)){
+ for(const row of source.groups)for(const key of bitpandaStreams(row)){
   const id=assignments[key];if(!id)continue;
   if(used.has(id)&&used.get(id)!==key)fail('Verschiedene Quellprodukte dürfen nicht dieselbe Position verwenden.');
   used.set(id,key);const p=model.positions.find(p=>p.id===id);if(p)providers.add(p.providerId);
@@ -188,60 +231,93 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
  const resolvedOptions={...options,feeModes:resolveTradeFeeModes(model,selected,assignments,options)};
  const draft=structuredClone(model),groups=[],issues=[],touched=new Set();let ready=0,duplicates=0;
  const openings=journalOpeningIndex(model);
- for(const row of selected){try{
-  if(importWasDeleted(model,{sourceId:BITPANDA_SOURCE,fileId:row.id}))fail('Dieser Bitpanda-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.');
-  const feeFinding=row.fieldFindings?.find(f=>f.code==='positive-fee-currency-missing');
-  if(feeFinding)fail(feeFinding.message);
-  if(nativeAccounting&&stakingKinds.has(row.kind)&&!assignments[row.earnStreamId]){
-   groups.push({id:row.id,status:'neutral',actions:[]});continue;
-  }
-  if(draft.journalEntries.some(j=>j.id===bitpandaWithdrawalId(row.id)))fail('Dieser Bitpanda-Vorgang wurde dauerhaft zurückgenommen. Kein automatischer Wiederimport.');
-  const actions=actionsFor(draft,row,assignments,resolvedOptions),bindings=[...new Set(streamIds(row))].map(k=>[k,assignments[k]]).sort((a,b)=>a[0].localeCompare(b[0]));
-  const origins=actions.map((a,i)=>({version:1,sourceId:BITPANDA_SOURCE,accountId:draft.positions.find(p=>p.id===a.positionId).accountId,externalId:row.id+':'+i,fileId:row.id,occurrence:1,ownership:'imported',ownedSnapshot:'',sourcePayload:JSON.stringify({source:row.payload,bindings,feeMode:resolvedOptions.feeModes[row.id]??null,netConfirmed:true,external:options.externalReferences?.includes(row.id)??false,action:a})}));
-  const prior=draft.bookings.filter(b=>b.importSource?.sourceId===BITPANDA_SOURCE&&b.importSource.fileId===row.id);
-  if(prior.length){
-   if(prior.length!==origins.length||origins.some(o=>{const matches=prior.filter(b=>importSourceKey(b.importSource)===importSourceKey(o));return matches.length!==1||matches[0].importSource.sourcePayload!==o.sourcePayload||!sourceUnmodified(draft,matches[0]);}))fail('Vorhandener Bitpanda-Vorgang ist geändert, unvollständig oder widersprüchlich.');
-   duplicates++;groups.push({id:row.id,status:'existing',actions});continue;
-  }
-  if(draft.journalEntries.some(j=>j.source===BITPANDA_SOURCE&&j.id.startsWith('uh03bp:'+row.id+':')))fail('Quellbuchung fehlt zum vorhandenen Journal; keine Wiederbelebung.');
-  const affected=new Set(actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId].filter(Boolean)));
-  const status=openingOverlap(model,actions[0].date,affected,{openings,time:new Date(row.values.Timestamp).toISOString()});
-  if(status!=='new'){groups.push({id:row.id,status,actions,message:openingOverlapText[status]});continue;}
-  for(const id of affected){
-   const p=draft.positions.find(p=>p.id===id),opening=draft.openingPositions.find(o=>o.positionId===id);
-   if(!nativeAccounting&&!openingConfirmed&&!openings.has(id))fail('Geprüfte Anfangsbestände vor den neuen Vorgängen ausdrücklich bestätigen.');
-   if(opening?.asOf&&opening.asOf>actions[0].date)fail('Datierter Anfangsbestand liegt nach dem Quellenereignis.');
-   if(!nativeAccounting&&p.kind==='crypto'&&[p.costBasisExact,p.costBasisEUR,p.realizedPnLExact,p.realizedPnLEUR,opening?.costBasisExact,opening?.realizedPnLExact].some(v=>v!=null))fail('Vorhandene bestätigte Kostenbasis bleibt geschützt.');
-   if(draft.bookings.some(b=>b.id!==openings.get(id)?.id&&b.importSource?.sourceId!==BITPANDA_SOURCE&&[b.positionId,b.cashPositionId,b.targetPositionId].includes(id)))fail('Andere oder manuelle Buchungen benötigen zuerst einen ausdrücklichen Quellenabgleich.');
-  }
-  const candidate=structuredClone(draft);
-  for(const [i,action]of actions.entries()){
-   const b=executeTransaction(candidate,{...action,id:'uh03bp:'+row.id+':'+i});
-   const journal=candidate.journalEntries.find(entry=>entry.id===b.journalEntryId);
-   journal.source=BITPANDA_SOURCE;
-   journal.sourceTime=new Date(row.values.Timestamp).toISOString();
-   const known=nativeAccounting&&['buy','sell'].includes(action.type)&&row.numbers.Fee!==null&&row.numbers['Tax Fiat']!==null&&actions.length===1;
-   if(!known){b.costsVerified=false;b.taxEUR=null;}if(row.numbers.Fee===null)b.feeEUR=null;
-   if(nativeAccounting){
-    journal.evidenceIds=[digest([BITPANDA_SOURCE,b.accountId,row.id])];
-    if(['deliver_in','deliver_out'].includes(action.type)){
-     const [network]=nativeImportAsset(row.asset);
-     journal.importTransfer={asset:row.asset.toUpperCase(),network,hash:importTransactionHash(row.transferHash)};
-    }
-    if(action.type==='reward')journal.postings.push({id:journal.id+':income',role:'income',positionId:null,accountId:null,
-     quantityDeltaExact:null,amountBookEURExact:'0'});
+ for(const row of selected){
+  if(row.swapPartner&&row.values['In/Out']==='incoming')continue;
+  const members=row.swapPartner?[row,byId.get(row.swapPartner)]:[row];
+  const memberIds=members.map(member=>member.id);
+  const group={id:row.id,memberIds};
+  let occurrence=row.occurrences[0];
+  let executing=false;
+  try{
+   if(memberIds.some(fileId=>importWasDeleted(model,{sourceId:BITPANDA_SOURCE,fileId})))fail('Dieser Bitpanda-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.');
+   if(memberIds.some(id=>draft.journalEntries.some(j=>j.id===bitpandaWithdrawalId(id))))fail('Dieser Bitpanda-Vorgang wurde dauerhaft zurückgenommen. Kein automatischer Wiederimport.');
+   const planned=members.flatMap(member=>{
+    occurrence=member.occurrences[0];
+    return actionsFor(draft,member,assignments,resolvedOptions).map(action=>({member,action}));
+   });
+   occurrence=row.occurrences[0];
+   const actions=planned.map(({action})=>action);
+   if(!actions.length){
+    if(draft.bookings.some(b=>b.importSource?.sourceId===BITPANDA_SOURCE&&memberIds.includes(b.importSource.fileId))||
+     draft.journalEntries.some(j=>j.source===BITPANDA_SOURCE&&memberIds.some(id=>j.id.startsWith('uh03bp:'+id+':'))))
+     fail('Vorhandener Bitpanda-Vorgang ist geändert, unvollständig oder widersprüchlich.','source-conflict');
+    groups.push({...group,status:'neutral',actions});
+    continue;
    }
-   if(!['buy','sell'].includes(action.type)&&candidate.positions.find(p=>p.id===action.positionId).kind==='crypto'){b.amountEUR=null;b.amountExactEUR=null;b.unitPrice=null;}
-   if(!nativeAccounting)for(const id of affected){const p=candidate.positions.find(p=>p.id===id);if(p.kind==='crypto'){p.costBasisExact=null;p.costBasisEUR=null;p.realizedPnLExact=null;p.realizedPnLEUR=null;}}
-   origins[i].ownedSnapshot=bookingOwnership(candidate,b);b.importSource=validateImportSource(origins[i],b.accountId);
+   const bindings=[...new Set(members.flatMap(bitpandaStreams))].map(k=>[k,assignments[k]]).sort((a,b)=>a[0].localeCompare(b[0]));
+   const sourcePayload=row.swapPartner?digest(members.map(member=>[member.id,member.payload])):row.payload;
+   const origins=planned.map(({member,action},i)=>({version:1,sourceId:BITPANDA_SOURCE,
+    accountId:draft.positions.find(p=>p.id===action.positionId).accountId,externalId:row.id+':'+i,fileId:row.id,occurrence:1,ownership:'imported',ownedSnapshot:'',
+    sourcePayload:JSON.stringify({source:sourcePayload,bindings,feeMode:resolvedOptions.feeModes[member.id]??null,
+     netConfirmed:true,external:!row.swapPartner&&(options.externalReferences?.includes(row.id)??false),action,
+     ...(row.swapPartner?{swapMembers:members.map(member=>[member.id,member.payload])}:{})})}));
+   const prior=draft.bookings.filter(b=>b.importSource?.sourceId===BITPANDA_SOURCE&&memberIds.includes(b.importSource.fileId));
+   if(prior.length){
+    if(prior.length!==origins.length||origins.some(o=>{const matches=prior.filter(b=>importSourceKey(b.importSource)===importSourceKey(o));return matches.length!==1||matches[0].importSource.sourcePayload!==o.sourcePayload||!sourceUnmodified(draft,matches[0]);}))fail('Vorhandener Bitpanda-Vorgang ist geändert, unvollständig oder widersprüchlich.');
+    duplicates++;groups.push({...group,status:'existing',actions});continue;
+   }
+   if(draft.journalEntries.some(j=>j.source===BITPANDA_SOURCE&&memberIds.some(id=>j.id.startsWith('uh03bp:'+id+':'))))fail('Quellbuchung fehlt zum vorhandenen Journal; keine Wiederbelebung.');
+   const affected=new Set(actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId].filter(Boolean)));
+   const sourceTime=new Date(row.values.Timestamp).toISOString();
+   const status=openingOverlap(model,actions[0].date,affected,{openings,time:sourceTime});
+   if(status!=='new'){groups.push({...group,status,code:status,actions,message:openingOverlapText[status]});continue;}
+   for(const id of affected){
+    const p=draft.positions.find(p=>p.id===id),opening=draft.openingPositions.find(o=>o.positionId===id);
+    if(!nativeAccounting&&!openingConfirmed&&!openings.has(id))fail('Geprüfte Anfangsbestände vor den neuen Vorgängen ausdrücklich bestätigen.');
+    if(opening?.asOf&&opening.asOf>actions[0].date)fail('Datierter Anfangsbestand liegt nach dem Quellenereignis.');
+    if(!nativeAccounting&&p.kind==='crypto'&&[p.costBasisExact,p.costBasisEUR,p.realizedPnLExact,p.realizedPnLEUR,opening?.costBasisExact,opening?.realizedPnLExact].some(v=>v!=null))fail('Vorhandene bestätigte Kostenbasis bleibt geschützt.');
+    if(draft.bookings.some(b=>b.id!==openings.get(id)?.id&&b.importSource?.sourceId!==BITPANDA_SOURCE&&[b.positionId,b.cashPositionId,b.targetPositionId].includes(id)))fail('Andere oder manuelle Buchungen benötigen zuerst einen ausdrücklichen Quellenabgleich.');
+   }
+   if(nativeAccounting&&draft.journalEntries.some(entry=>entry.source===BITPANDA_SOURCE&&entry.sourceTime>sourceTime&&
+   entry.postings.some(post=>affected.has(post.positionId))))fail('Bitpanda-Vorgang liegt vor einer bereits gebuchten Bewegung im Quellbereich. Chronologie zuerst abgleichen.','chronology-open');
+   const candidate=structuredClone(draft);
+   for(const [i,{action,member}]of planned.entries()){
+    occurrence=member.occurrences[0];
+    executing=true;
+    const b=executeTransaction(candidate,{...action,id:'uh03bp:'+row.id+':'+i});
+    executing=false;
+    const journal=candidate.journalEntries.find(entry=>entry.id===b.journalEntryId);
+    journal.source=BITPANDA_SOURCE;
+    journal.sourceTime=sourceTime;
+    const known=nativeAccounting&&['buy','sell'].includes(action.type)&&member.numbers.Fee!==null&&member.numbers['Tax Fiat']!==null&&actions.length===1;
+    if(!known){b.costsVerified=false;b.taxEUR=null;}if(member.numbers.Fee===null)b.feeEUR=null;
+    if(nativeAccounting){
+     journal.evidenceIds=members.map(m=>digest([BITPANDA_SOURCE,b.accountId,m.id]));
+     if(!row.swapPartner&&['deliver_in','deliver_out'].includes(action.type)){
+      const [network]=nativeImportAsset(row.asset);
+      journal.importTransfer={asset:row.asset.toUpperCase(),network,hash:importTransactionHash(row.transferHash)};
+     }
+     if(action.type==='reward')journal.postings.push({id:journal.id+':income',role:'income',positionId:null,accountId:null,
+      quantityDeltaExact:null,amountBookEURExact:'0'});
+    }
+    if(!['buy','sell'].includes(action.type)&&candidate.positions.find(p=>p.id===action.positionId).kind==='crypto'){b.amountEUR=null;b.amountExactEUR=null;b.unitPrice=null;}
+    if(!nativeAccounting)for(const id of affected){const p=candidate.positions.find(p=>p.id===id);if(p.kind==='crypto'){p.costBasisExact=null;p.costBasisEUR=null;p.realizedPnLExact=null;p.realizedPnLEUR=null;}}
+    origins[i].ownedSnapshot=bookingOwnership(candidate,b);b.importSource=validateImportSource(origins[i],b.accountId);
+   }
+   if(nativeAccounting)applyJournalCostReplay(candidate,[...affected]);
+   if(!ledgerQuantityAudit(candidate).ok)fail('Journal und Bestände widersprechen sich.');
+   Object.assign(draft,candidate);for(const id of affected)touched.add(id);ready++;groups.push({...group,status:'ready',actions});
+  }catch(e){
+   const code=e.code??(executing&&/^(Verrechnungskonto hat nicht genügend Guthaben|Abgang übersteigt den Bestand)\./.test(e.message)
+    ?'balance-uncovered':'review-required');
+   issues.push({id:row.id,code,message:e.message});
+   groups.push({...group,status:'blocked',code,message:e.message,occurrence});
   }
-  if(nativeAccounting)applyJournalCostReplay(candidate,[...affected]);
-  if(!ledgerQuantityAudit(candidate).ok)fail('Journal und Bestände widersprechen sich.');
-  Object.assign(draft,candidate);for(const id of affected)touched.add(id);ready++;groups.push({id:row.id,status:'ready',actions});
- }catch(e){issues.push({id:row.id,message:e.message});groups.push({id:row.id,status:'blocked',message:e.message});}}
+ }
  // Bitpanda has no source running balances. A separately checked closing balance is mandatory.
  if(!nativeAccounting)for(const id of touched){try{if(expectedClosing[id]==null||expectedClosing[id]===''||units(expectedClosing[id])!==qty(draft.positions.find(p=>p.id===id)))fail('Unabhängig belegten Endbestand für jede betroffene Position eingeben und exakt abgleichen.');}catch(e){issues.push({id,message:e.message});}}
- return {baseline,source,groups,issues,ready,duplicates,excluded:source.groups.length-selected.length,simulated:draft};
+ const excluded=source.groups.filter(row=>!selectedIds.has(row.id)&&(!row.swapPartner||row.values['In/Out']==='outgoing')).length;
+ return {baseline,source,groups,issues,ready,duplicates,excluded,simulated:draft};
 }
 export function confirmBitpandaImport(model,inputs,assignments,{baseline,confirmed=false,partialConfirmed=false,...options}={}){
  if(options.operation==='withdraw')return confirmBitpandaWithdrawal(model,inputs,assignments,{...options,baseline,confirmed,partialConfirmed});

@@ -111,20 +111,11 @@ function genericDocument(bound,name,findings){
 function rowFindings(kind,document){
  const findings=[];
  for(const row of (kind==='ledger'?document.operations:document.rows)||[]){
-  for(const message of row.issues??[])findings.push({line:row.line,message});
+  const byMessage=new Map((row.fieldFindings??[]).map(f=>[f.message,f]));
+  for(const message of row.issues??[])findings.push(byMessage.get(message)??{line:row.line,message});
  }
  if(kind==='bittr')for(const row of document.receiptRecords){
   if(row.status==='duplicate')findings.push({line:row.line,message:'Identische Wiederholung eines Bittr-Kaufbelegs.'});
- }
- const currencyCode=/^[a-z0-9][a-z0-9._-]{1,19}$/i;
- const currencies=kind==='bitpanda'?[['Amount Fiat','Fiat'],['Asset market price','Asset market price currency'],['Fee','Fee asset'],['Spread','Spread Currency']]:[];
- for(const row of currencies.length?document.rows:[])for(const [amount,currency] of currencies){
-  const code=row.values[currency];
-  if(row.numbers[amount]!==null&&!(amount.toLowerCase()==='fee'&&row.numbers[amount]==='0')&&!currencyCode.test(code??'')){
-   const fieldFinding=row.fieldFindings.find(f=>f.currencyField===currency);
-   // Preserve the existing file stop until Bitpanda groups can be qualified.
-   findings.push({...fieldFinding,line:row.line,message:currency+': Betragswährung nicht bestimmbar.'});
-  }
  }
  if(kind==='ledger')for(const operation of document.operations){
   if((operation.counterAtOperation!==null||operation.counterAtExport!==null)&&!operation.counterCurrency)

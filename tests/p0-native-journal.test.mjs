@@ -153,7 +153,8 @@ const bp=(id,h,fields)=>({'Transaction ID':id,Timestamp:date(h),'Amount Fiat':'5
  'Product ID':'ETH','Transaction Type':'reward','In/Out':'incoming',Fee:'0','Fee asset':'EUR',...fields});
 test('Bitpanda variable preamble, swaps, staking and withdrawal network fee use exact native amounts',()=>{
  const file=panda([
-  bp('R1',1,{'Amount Asset':'5'}),
+  bp('FUND',0,{'Transaction Type':'deposit','Asset class':'Fiat',Asset:'EUR','Product ID':'EUR','Amount Asset':'50'}),
+  bp('B1',1,{'Transaction Type':'buy','In/Out':'outgoing','Amount Asset':'5'}),
   bp('S1',2,{'Transaction Type':'transfer(stake)','In/Out':'outgoing',omitTax:true}),
   bp('S2',3,{'Transaction Type':'transfer(unstake)',omitTax:true}),
   bp('SWAP',4,{'Transaction Type':'swap','In/Out':'outgoing','Amount Asset':'1'}),
@@ -164,10 +165,13 @@ test('Bitpanda variable preamble, swaps, staking and withdrawal network fee use 
  const receiver=receiveETH(6,hash('c'));
  for(const m of [take(blankModel(),file,receiver).draft,take(restore(take(blankModel(),receiver).draft),file).draft]){
   const m2=restore(m);
-  assert.equal(m2.positions.find(p=>p.symbol==='ETH'&&p.accountId===m2.bookings.find(b=>b.type==='reward').accountId).quantityExact,'1.99999999');
+  assert.equal(m2.positions.find(p=>p.symbol==='ETH'&&p.accountId===m2.bookings.find(b=>b.type==='buy').accountId).quantityExact,'1.99999999');
   assert.equal(quantity(m2,'BTC'),'0.001');
-  assert.equal(m2.bookings.filter(b=>b.type==='transfer').length,0);
-  assert.equal(m2.bookings.filter(b=>b.type==='sell'||b.type==='buy').length,2);
+  assert.equal(m2.bookings.filter(b=>b.type==='transfer').length,2);
+  assert.equal(m2.bookings.filter(b=>b.type==='sell'||b.type==='buy').length,1);
+  const swap=m2.bookings.filter(b=>b.notes.startsWith('Bitpanda-Swap'));
+  assert.deepEqual(swap.map(b=>[b.type,b.quantityExact]).sort(),[['deliver_in','0.001'],['deliver_out','1']]);
+  assert.equal(new Set(swap.map(b=>b.importSource.fileId)).size,1);
   assert.equal(m2.bookings.find(b=>b.type==='fee').quantityExact,'0.00000001');
   assert.equal(m2.bookings.filter(b=>b.transferGroupId).length,2);
   assert.equal(take(m2,file,receiver).count,0);

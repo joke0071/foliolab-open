@@ -2,6 +2,7 @@ import {transferValuationIssue} from './transactions.js';
 import {units,exact} from './decimal.js';
 import {historicalEURValue,historicalPositionMarket} from './historical-position-value.js';
 import {projectHistoricalPortfolio} from './historical-portfolio-value.js';
+import {bitpandaSwapLegIds} from './bitpanda-withdrawal-evidence.js';
 /** Investor cashflow sign convention: deposits are negative, withdrawals positive. */
 export function xirr(flows){
  if(!Array.isArray(flows)||flows.length<2)return null;
@@ -43,9 +44,10 @@ export function portfolioExternalFlows(model){
  const journals=new Map((model.journalEntries??[]).map(entry=>[entry.id,entry]));
  const prior=new Map((model.externalCashFlows??[]).map(flow=>[flow.id,flow]));
  const positions=new Map((model.positions??[]).map(position=>[position.id,position]));
+ const swapLegIds=bitpandaSwapLegIds(model.bookings??[],journals);
  const result=[];
  for(const booking of model.bookings??[]){
-  if(booking.transferMatch||booking.transferGroupId)continue;
+  if(booking.transferMatch||booking.transferGroupId||swapLegIds.has(booking.id))continue;
   const entry=journals.get(booking.journalEntryId);
   if(entry?.flatexOrderTradeBookingId||entry?.source==='csv'&&entry.status==='unresolved-clearing'&&booking.external===false&&
      ['deposit','withdraw'].includes(booking.type))continue;
