@@ -2638,7 +2638,8 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   const plan=planBookingFileSelection(model,standardDocuments,{accounts:accountChoices,transfers:transferChoices});
   const result=nativeImportPreview(model,plan,standardDocuments,{retained,transfers:transferChoices});
   const changed=plan.draft!==model;
-  if(!changed&&!result.open&&!plan.findings.length&&plan.reports.some(report=>report.duplicates>0)){
+  if(!changed&&!result.open&&!plan.findings.length&&plan.bookingGroups.every(group=>group.status==='existing')&&
+     plan.reports.some(report=>report.duplicates>0)){
    const status=$('bookingImportResult');
    status.classList.remove('visually-hidden');
    status.textContent='Alles bereits importiert · 0 Änderungen';
