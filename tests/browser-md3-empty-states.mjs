@@ -224,9 +224,63 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await go('dashboard');
   await page.getByRole('button',{name:'Drive verbinden',exact:true}).click();
   assert.equal(new URL(page.url()).hash,'#googleDriveBackupSetup');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'pageTitle');
   await visible('#googleDriveBackupSetup #driveConnect');
-  await page.locator('#driveRestoreSection > summary').click();
-  await visible('#googleDriveBackupSetup #driveRestore');
+  await hidden('#driveRestoreSection');
+  assert.equal(await (await chooser('#driveRestoreLocal')).getAttribute('id'),'backupFile');
+
+  // Exercise the same Drive screen after an explicit connection and verified folder.
+  // Simulate only Google OAuth and the three read-only Drive requests.
+  const folderId='syntheticMd3Folder',backupId='syntheticMd3Backup';
+  await page.evaluate(({folderId,backupId})=>{
+   window.google={accounts:{oauth2:{
+    initTokenClient({callback}){return {requestAccessToken(){callback({access_token:'synthetic-md3-token',expires_in:3600,scope:'https://www.googleapis.com/auth/drive.file'});}};}
+   }}};
+   const fetchApp=window.fetch.bind(window);
+   const folder={id:folderId,name:'Synthetischer Backup-Ordner',mimeType:'application/vnd.google-apps.folder',
+    capabilities:{canAddChildren:true,canListChildren:true}};
+   window.fetch=(input,options={})=>{
+    const url=new URL(input instanceof Request?input.url:input,location.href);
+    if(url.origin!=='https://www.googleapis.com')return fetchApp(input,options);
+    if((options.method||'GET')!=='GET')throw Error('Unexpected synthetic Drive write');
+    const query=url.searchParams.get('q')||'';
+    if(url.pathname==='/drive/v3/files/'+folderId)return Promise.resolve(Response.json(folder));
+    if(query.includes('mimeType'))return Promise.resolve(Response.json({files:[folder]}));
+    if(query.includes("'"+folderId+"' in parents"))return Promise.resolve(Response.json({files:[{
+     id:backupId,name:'FolioLab-2026-12-01T12-00-00-000Z.encrypted.json',capabilities:{canDownload:true}
+    }]}));
+    throw Error('Unexpected synthetic Drive request '+url.pathname);
+   };
+  },{folderId,backupId});
+  await page.locator('#driveClientId').fill('synthetic-md3.apps.googleusercontent.com');
+  await page.locator('#driveClientId').blur();
+  await page.locator('#driveConnect').click();
+  await page.waitForFunction(()=>document.activeElement.id==='openDriveFolderDialog');
+  await hidden('#driveRestoreSection');
+  await visible('#driveRestoreLocal');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.activeElement.id==='driveFolderSelect');
+  await page.locator('#driveFolderSelect').selectOption(folderId);
+  await page.waitForFunction(()=>document.activeElement.id==='openDriveFolderDialog');
+  const encryption=await page.locator('#driveEncryptionHint').boundingBox();
+  const save=await page.locator('#driveSaveNow').boundingBox();
+  assert.ok(encryption&&save&&encryption.y+encryption.height<=save.y,'Encryption guidance precedes the backup action');
+  const restore=page.locator('#driveRestoreSection');
+  await restore.waitFor({state:'visible'});
+  assert.equal(await restore.getByRole('combobox',{name:'Sichtbare Drive-Sicherungen'}).inputValue(),backupId);
+  const password=restore.getByLabel('Backup-Passwort zur Wiederherstellung',{exact:true});
+  assert.equal(await password.getAttribute('type'),'password');
+  assert.equal(await password.isEnabled(),true);
+  assert.match(await restore.getByText(/lokale Rückfallsicherung/).innerText(),/vor der Wiederherstellung/);
+  const preview=restore.getByRole('button',{name:'Vorschau und Wiederherstellung',exact:true});
+  assert.equal(await preview.isEnabled(),true);
+  await preview.focus();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'driveRestore');
+  await page.locator('#driveDisconnect').click();
+  await hidden('#driveRestoreSection');
+  await visible('#driveRestoreLocal');
+  await page.locator('#driveClientId').fill('');
+  await page.locator('#driveClientId').blur();
 
   await go('positions');
   await page.locator('#positionList #addWizard').click();

@@ -317,6 +317,7 @@
  <span id="driveConnectionBadge" class="drive-connection-state" role="status" data-connected="false">Nicht verbunden</span>
  <span id="driveBackupOverview" class="drive-last-backup" hidden></span>
 </div>
+<p class="small-help" id="driveEncryptionHint">Drive-Sicherungen werden mit deinem Backup-Passwort verschlüsselt.</p>
 <div class="drive-setup" id="driveSetup">
  <label class="field" for="driveClientId"><span>OAuth-Client-ID</span><input type="text" id="driveClientId" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="…apps.googleusercontent.com" aria-describedby="driveOAuthHint"></label>
  <p class="small-help drive-field-help" id="driveOAuthHint">Deine eigene Google-Client-ID, kein API-Key.</p>
@@ -358,7 +359,7 @@
 </div>
 <div id="driveReady" hidden>
 <div class="drive-backup-actions">
- <button class="btn primary" type="button" id="driveSaveNow" disabled>Jetzt sichern</button>
+ <button class="btn primary" type="button" id="driveSaveNow" aria-describedby="driveEncryptionHint" disabled>Jetzt sichern</button>
 </div>
 <div class="drive-options">
  <label class="field"><span>Automatische Sicherung bei geöffneter App</span><select id="driveAutoMode">
@@ -379,8 +380,8 @@
    <button class="btn primary" type="button" id="driveRestore" disabled>Vorschau und Wiederherstellung</button>
   </div>
 </div>
-<p class="small-help drive-footer-note">Nach einem Neustart Drive erneut verbinden. Bei geschlossener App erfolgt keine Sicherung.</p>
 </div>
+<p class="small-help drive-footer-note">Nach einem Neustart Drive erneut verbinden. Bei geschlossener App erfolgt keine Sicherung.</p>
 <p class="small-help">Drive zeigt nur Dateien, die deine OAuth-App sehen darf. Fehlt eine verschlüsselte Sicherung, lade sie aus Drive herunter und wähle sie als Datei. Dafür genügt dein Backup-Passwort.</p>
 <button class="btn light" type="button" id="driveRestoreLocal">Backup-Datei auswählen</button>
 </details><section class="danger-zone" id="deleteDataSection"><h3 class="more-subheading">Lokale Daten endgültig löschen</h3><p class="small-help">Entfernt Portfolio, Bewertungen und API-Schlüssel nur auf diesem Gerät. Bereits erstellte Backups bleiben unberührt. Vorher ein Backup sichern.</p><button class="btn danger" id="deleteAll" type="button">Alle lokalen Daten löschen</button></section><p class="small-help hidden" id="backupReminder">Seit der letzten Sicherung wurden mehrere Änderungen vorgenommen. Ein neues lokales Backup ist empfehlenswert.</p></div>
