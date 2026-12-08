@@ -2732,8 +2732,12 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 
 /* Tab summaries share the mobile page gutter and the existing navigation. */
-.nav-flask{width:23px;height:23px;box-sizing:content-box;padding:3px 13px;border-radius:24px;filter:grayscale(1)}
-.active>.nav-flask{filter:none;background:var(--tonal)}
+.mobile-nav button .nav-overview-icon{width:23px;height:23px;padding:3px 13px}
+:is(#sidebarNav,#mobileNav) button:not(.active) .nav-overview-icon rect{fill:none}
+:is(#sidebarNav,#mobileNav) button.active .nav-overview-icon rect{stroke:none}
+@media(forced-colors:active){
+ :is(#sidebarNav,#mobileNav) button.active .nav-overview-icon rect{fill:currentColor}
+}
 .summary-line,.summary-units,.summary-chips,.summary-classes{display:flex;align-items:center;gap:8px;min-width:0}
 .summary-line{justify-content:space-between}
 .summary-line small,#historyGainNote,.summary-label,.summary-classes small{color:var(--muted);font-size:.8125rem}
