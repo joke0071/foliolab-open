@@ -64,3 +64,15 @@ export const icons={
  ...POSITION_ICON_PATHS
 };
 export const svg=(name,size=19)=>`<svg aria-hidden="true" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[name]||icons.dashboard}</svg>`;
+
+export function overviewNavIcon(location) {
+ const colors=[['#4277db','#245ac0'],['#db5a55','#c13f3b'],['#54a169','#348350'],['#c99722','#b27b12']];
+ const tiles=icons.dashboard.match(/<rect[^>]+>/g);
+ const id=index=>'nav-overview-'+location+'-'+index;
+ const gradients=colors.map(([light,shade],index)=>
+  '<linearGradient id="'+id(index)+'" x2="0" y2="100%">'+
+  '<stop stop-color="'+light+'"/><stop offset="1" stop-color="'+shade+'"/></linearGradient>').join('');
+ return '<svg class="nav-overview-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">'+
+  '<defs>'+gradients+'</defs>'+tiles.map((tile,index)=>
+   tile.replace('<rect','<rect fill="url(#'+id(index)+')"')).join('')+'</svg>';
+}

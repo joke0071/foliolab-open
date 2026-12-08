@@ -86,7 +86,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.ok(await p.locator('#cashTermsOverview').evaluate(e=>e.parentElement.previousElementSibling?.id==='providerOverview'),'liquidity follows the accounts inside their panel');
   assert.ok(await p.locator('.dashboard-providers').evaluate(panel=>parseFloat(getComputedStyle(panel).borderLeftWidth)>0&&['h2','#providerOverview','#cashTermsOverview'].every(selector=>panel.querySelector(selector).closest('.panel')===panel)),'one outline around the heading, providers and liquidity');assert.equal(await p.locator('#cashTermsOverview').getAttribute('open'),null);
   for(const width of (sharedCrossRun?[320,1440]:[320,390,430,768,1440])){
-   await p.setViewportSize({width,height:560});assert.equal(await p.locator(width<=720?'#mobileNav .nav-flask:visible':'a.logo:visible').count(),1);
+   await p.setViewportSize({width,height:560});assert.equal(await p.locator(width<=720?'#mobileNav .nav-overview-icon:visible':'a.logo:visible').count(),1);
    await nav('bookings');
    const brand=width<=720?p.locator('#mobileNav [data-page=dashboard]'):p.getByRole('link',{name:'FolioLab – Zur Übersicht'});
    await brand.focus();await p.keyboard.press('Enter');

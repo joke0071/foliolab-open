@@ -8,6 +8,8 @@ import {chromium,firefox} from 'playwright';
 import {decryptPasswordBackup} from '../src/backup-vault.js';
 
 const baseCommit='dffc8dde3d47c56641e9bdb1426ba05cded57ec3';
+const currentVersion=Number((await readFile('sw.js','utf8')).match(/^const CACHE='foliolab-open-v(\d+)';$/m)[1]);
+assert.ok(currentVersion>496,'the current worker must supersede published SW496');
 const oldFiles=new Map(['index.html','sw.js','styles.css','src/app.js','src/drive-backup.js','src/header-status.js','src/market-diagnostics.js']
  .map(file=>[file,execFileSync('git',['show',baseCommit+':'+file])]));
 let oldShell=true,originUp=true;
@@ -139,13 +141,13 @@ try{
  const before=await record(p);
  oldShell=false;
  await p.evaluate(()=>{void navigator.serviceWorker.getRegistration().then(registration=>registration.update());});
- await cache(p,497);await p.locator('#driveRestoreLocal').waitFor();await ready(p);
+ await cache(p,currentVersion);await p.locator('#driveRestoreLocal').waitFor();await ready(p);
  assert.deepEqual(await record(p),before);
  assert.deepEqual(JSON.parse(await prefs(p)),oldPrefs);
  assert.equal(await p.evaluate(async()=>(await caches.keys()).includes('foliolab-open-v496')),false);
  assert.equal(await p.locator('#driveClientId').inputValue(),clientId);
  assert.equal((await trace(p)).length,0);
- console.log('PASS SW496 → SW497: echter Service Worker, unveränderter IndexedDB-Datensatz und exakte Drive-Einstellungen');
+ console.log('PASS SW496 → SW'+currentVersion+': echter Service Worker, unveränderter IndexedDB-Datensatz und exakte Drive-Einstellungen');
 
  await change(p,'backup',bytes);
  await p.locator('#driveConnect').click();await state(p,'Bereit');
@@ -232,7 +234,7 @@ try{
  console.log('PASS Restore und Backup: Passwort, Vorschau, Abbruch, Commit, Rückfallsicherung, Dateipicker, manuelle und automatische verschlüsselte Uploads im Mock');
 
  const b=await makePage(),q=b.page;
- await app(q);await ready(q);await cache(q,497);await state(q,'Nicht verbunden');
+ await app(q);await ready(q);await cache(q,currentVersion);await state(q,'Nicht verbunden');
  assert.equal(await q.locator('#driveClientId').isVisible(),true);
  assert.equal(await q.locator('#driveConnect').textContent(),'Mit Google Drive verbinden');
  assert.equal(await q.locator('#driveReady').isVisible(),false);
