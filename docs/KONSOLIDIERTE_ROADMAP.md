@@ -204,6 +204,14 @@ Die Speichertransaktion prüft Revision und Zuordnung erneut und verwendet das b
 
 [Historischer Kartenvertrag](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L454-L463) · [Fachtests](../tests/portfolio-edit-actions.test.mjs) · [Browserabnahme](../tests/browser-linked-removal.mjs) · [Integrations- und Paketprüfung](../.github/workflows/import.yml)
 
+### AP45 · Schnellzugriffe im Android-Langdruckmenü
+
+**Stand 8. Dezember 2026.** Für die drei gewünschten Ziele gibt es eine lokale Vorschau. Die signierte native APK 1.4.8 zeigt weiterhin Übersicht, Verlauf, Positionen, Import und Mehr. Die Auslieferung des vereinfachten Menüs steht aus.
+
+**Soll.** Im Langdruckmenü genau **Verlauf**, **Positionen** und **Buchungen** in dieser Reihenfolge anbieten. Ein normales Tippen auf das App-Icon öffnet die Übersicht. Die drei Symbole orientieren sich an Google Drive und Google Fotos: einfarbig blau, klare eher dünne Konturen, einheitliche Strichstärke und optische Größe auf hellem, rundem Hintergrund. Verlauf erhält eine einfache Kurve, Positionen eine Liste und Buchungen ein Buchungssymbol.
+
+**Abnahme.** Auf Android je einen Kalt- und Warmstart über alle drei Schnellzugriffe prüfen. Bei einem Update von 1.4.8 muss das Langdruckmenü auf die drei neuen Ziele wechseln. Die Übersicht bleibt das Ziel beim normalen Start.
+
 ## 5. Externe Nachweise
 
 | ID | Aktive Reichweite |
