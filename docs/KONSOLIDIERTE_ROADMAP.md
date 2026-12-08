@@ -206,9 +206,9 @@ Die Speichertransaktion prüft Revision und Zuordnung erneut und verwendet das b
 
 ### AP45 · Schnellzugriffe im Android-Langdruckmenü
 
-**APK 1.4.9 · am 8. Dezember 2026 signiert gebaut.** Das vereinfachte Menü wird beim Paketupdate und beim regulären App-Start registriert. Die vier Ziele wurden mit dem eingebetteten Reader in frischen und bestehenden Chromium-Profilen geprüft. Die Abnahme auf einem Android-Gerät steht aus.
+**APK 1.4.10 · signiertes Farbupdate auf 1.4.9.** Das vereinfachte Menü wird beim Paketupdate und beim regulären App-Start registriert. Die vier Ziele wurden mit dem eingebetteten Reader in frischen und bestehenden Chromium-Profilen geprüft. Die Abnahme auf einem Android-Gerät steht aus.
 
-**Soll.** Im Langdruckmenü genau **Verlauf**, **Positionen** und **Buchungen** in dieser Reihenfolge anbieten. Ein normales Tippen auf das App-Icon öffnet die Übersicht. Die drei Symbole orientieren sich an Google Drive und Google Fotos: einfarbig blau, klare eher dünne Konturen, einheitliche Strichstärke und optische Größe auf hellem, rundem Hintergrund. Verlauf erhält eine einfache Kurve, Positionen eine Liste und Buchungen einen Beleg mit gezackter Unterkante.
+**Soll.** Im Langdruckmenü genau **Verlauf**, **Positionen** und **Buchungen** in dieser Reihenfolge anbieten. Ein normales Tippen auf das App-Icon öffnet die Übersicht. Die drei Symbole orientieren sich an Google Drive und Google Fotos: einfarbig in hellem Blau (`#4285F4`), klare eher dünne Konturen, einheitliche Strichstärke und optische Größe auf neutralweißem Kreis (`#F7F7F7`). Verlauf erhält eine einfache Kurve, Positionen eine Liste und Buchungen einen Beleg mit gezackter Unterkante.
 
 **Abnahme.** Auf Android je einen Kalt- und Warmstart über alle drei Schnellzugriffe prüfen. Bei einem Update von 1.4.8 muss das Langdruckmenü auf die drei neuen Ziele wechseln. Die Übersicht bleibt das Ziel beim normalen Start.
 
