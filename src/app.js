@@ -52,6 +52,7 @@ import {interestFormMarkup,interestTermsFromForm,bindInterestForm} from './inter
 import {compareCurrentCashBalance} from './cash-reconciliation.js';
 import {cashTermsFromForm,localToday} from './cash-terms.js';
 import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview} from './cash-terms-ui.js';
+import {specialChainHistory} from './special-chain-history.js';
 import {createWalletHistoryUI} from './wallet-history-ui.js';
 import {blankModel,load,persist,createProvider,createPosition,totalEUR,valueEUR,addBooking,gainSummary,backup,safeImport,defaultSettings,purgeLocalAppData,purgeLegacySnapshots,createAccount,suggestedAccountType,money,quant,escapeHTML,TYPES,uid,safeNumber} from './model.js';
 import {POPULAR_COINS,coinCatalog,searchCatalog,cryptoPrices,exchangeRateQuote,historicalExchangeRate,walletBalance,discoverWallet,PUBLIC_EVM_NETWORKS,evmContractPrices,walletBalanceExact,coinQuoteFreshness} from './market.js';
@@ -2436,9 +2437,14 @@ function openWalletImport({accountId}={}){
  };
  const historyPositions=()=>{
   const address=$('scanAddress').value.trim().toLowerCase();
-  if($('scanNetwork').value!=='1'||!/^0x[0-9a-f]{40}$/.test(address))return [];
-  const matches=model.positions.filter(({wallet:w})=>w?.enabled&&['evm','erc20'].includes(w.chain)&&
-   Number(w.chainId||1)===1&&w.address.toLowerCase()===address);
+  const network=$('scanNetwork').value;
+  if(!['1','146','43114'].includes(network)||!/^0x[0-9a-f]{40}$/.test(address))return [];
+  const matches=model.positions.filter(p=>{
+   const w=p.wallet;
+   if(!w?.enabled||w.address.toLowerCase()!==address)return false;
+   if(network==='1')return ['evm','erc20'].includes(w.chain)&&Number(w.chainId||1)===1;
+   return specialChainHistory(p)===(network==='146'?'sonic':'avalanche');
+  });
   return new Set(matches.map(p=>p.accountId)).size===1?matches:[];
  };
  $('scanWalletHistory').onclick=()=>{

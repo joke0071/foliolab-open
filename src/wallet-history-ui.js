@@ -14,10 +14,12 @@ import {fetchEthereumHistory} from './ethereum-history.js';
 import {acceptHistory,bitcoinHistoryScope,checkpointHistory,ethereumHistoryWalletScope,historyPreview,invalidateHistory} from './wallet-history-state.js';
 import {historyDays,rawQuantity} from './wallet-history-days.js';
 import {replayWalletHistory} from './wallet-history-core.js';
+import {specialChainHistory} from './special-chain-history.js';
+import {createSpecialChainHistoryUI} from './special-chain-history-ui.js';
 import {CHART_PERIODS,chartPeriodDays} from './chart-periods.js';
 import {escapeHTML as esc,money} from './model.js';
 const cache=new Map(); // raw provider pages only; not portfolio state or backups
-const supported=p=>cosmosRewardWallet(p)||p.wallet?.enabled&&(['btc','btc-hd','sol','spl'].includes(p.wallet.chain)||['evm','erc20'].includes(p.wallet.chain)&&Number(p.wallet.chainId||1)===1);
+const supported=p=>specialChainHistory(p)||cosmosRewardWallet(p)||p.wallet?.enabled&&(['btc','btc-hd','sol','spl'].includes(p.wallet.chain)||['evm','erc20'].includes(p.wallet.chain)&&Number(p.wallet.chainId||1)===1);
 function ethereumScope(model,positionId){
  const p=model.positions.find(x=>x.id===positionId),w=p?.wallet;
  if(!w?.enabled||!['evm','erc20'].includes(w.chain)||Number(w.chainId||1)!==1)throw Error('cursor-scope-mismatch');
@@ -41,7 +43,7 @@ function issueLabel(code){
  return labels[code]??(/reorg|tip-changed|conflict/.test(code)?'Blockchain-Stand oder Quelldaten widersprüchlich. Neuer Abruf erforderlich.':code==='http-403'?'Datenquelle verweigert den Zugriff. Quelle und Konfiguration prüfen.':code==='http-429'?'Ratenlimit erreicht. Bitte später erneut versuchen.':'Ein erforderlicher Nachweis fehlt; der Bestand bleibt unbekannt oder teilweise belegt.');
 }
 export function createWalletHistoryUI({getModel,commit,commitBooking=commit}){
- let evidenceUI,unifiedUI,linkPreviewBaseline=null,ethereumPreviewIdentity=null;
+ let evidenceUI,unifiedUI,specialUI,linkPreviewBaseline=null,ethereumPreviewIdentity=null;
  const ethereumConflicts=new Set();
  let dialog,selected,preview=null,running=false,controller=null,limit=100,calculating=false,calculation=0,calculationController=null,restartNeeded=false;
  const id=()=> 'wallet-history:'+selected.id;
@@ -49,7 +51,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit}){
  const setStatus=text=>{el('status').textContent=text;setLoading(el('status'),running||calculating);};
  const model=()=>getModel();
  const source=()=>chain()==='cosmos'?'archivierter Cosmos-Hub-Beleg':selected.wallet.chain.startsWith('btc')?'blockstream.info':['sol','spl'].includes(selected.wallet.chain)?new URL(model().settings.solanaRpc).hostname:'eth.blockscout.com';
- const chain=()=>cosmosRewardWallet(selected)?'cosmos':selected.wallet.chain.startsWith('btc')?'btc':['sol','spl'].includes(selected.wallet.chain)?'sol':'eth';
+ const chain=()=>specialChainHistory(selected)||(cosmosRewardWallet(selected)?'cosmos':selected.wallet.chain.startsWith('btc')?'btc':['sol','spl'].includes(selected.wallet.chain)?'sol':'eth');
  function busy(value){running=value;const blocked=value||calculating;setLoading(el('status'),blocked);for(const field of dialog.querySelectorAll('select,input'))field.disabled=blocked;el('start').disabled=blocked;el('accept').disabled=blocked||!preview;el('discard').disabled=blocked;if(el('link-read'))el('link-read').disabled=blocked;el('cancel').disabled=!blocked;
   const entry=cache.get(id()),pending=model().walletHistory?.pending.some(p=>p.id===id()),eth=chain()==='eth';
   el('resume').hidden=chain()==='cosmos';
@@ -103,9 +105,10 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit}){
   el('output').querySelector('[data-history="more"]')?.addEventListener('click',()=>{limit+=100;show(session,isPreview);});
   el('accept').hidden=!isPreview;busy(running);return true;
  }
- function stored(){return !ethereumConflicts.has(id())?model().walletHistory?.sessions.find(s=>s.id===id()):null;}
+ function stored(){return !specialChainHistory(selected)&&!ethereumConflicts.has(id())?model().walletHistory?.sessions.find(s=>s.id===id()):null;}
  async function pending(){const cached=cache.get(id()),scope=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(cached?.identity??JSON.stringify(selected.wallet))))).map(n=>n.toString(16).padStart(2,'0')).join('');await commit(checkpointHistory(model(),{id:id(),chain:chain(),walletKey:selected.id,provider:source(),filter:el('period').value+':'+el('from').value,tip:cached?.state?.tip?.hash??cached?.state?.tip?.blockhash??null,scope,status:'re-fetch-needed',updatedAt:new Date().toISOString()}));}
  async function run(resume=false){
+  if(specialChainHistory(selected))return;
   linkPreviewBaseline=null;ethereumPreviewIdentity=null;
   preview=null;restartNeeded=false;el('accept').hidden=true;controller=new AbortController();busy(true);setStatus('Historie wird abgerufen. Es werden keine Wallet-Signaturen angefordert.');
   const key=id(),p=selected,w=p.wallet,eth=chain()==='eth';
@@ -134,8 +137,8 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit}){
     restartNeeded=true;
     cache.delete(key);
     if(result.issues?.some(x=>/reorg|tip-changed|conflict|cursor-provider-changed/.test(x))){
-     for(const position of model().positions.filter(candidate=>['evm','erc20'].includes(candidate.wallet?.chain)&&supported(candidate)&&
-      candidate.wallet.address.toLowerCase()===scope.wallets[0].address))ethereumConflicts.add('wallet-history:'+position.id);
+     for(const position of model().positions.filter(candidate=>candidate.wallet?.enabled&&['evm','erc20'].includes(candidate.wallet.chain)&&
+      Number(candidate.wallet.chainId||1)===1&&candidate.wallet.address.toLowerCase()===scope.wallets[0].address))ethereumConflicts.add('wallet-history:'+position.id);
     }
     await show(stored());
     const section={transactions:'Transaktionen','token-transfers':'ERC-20','internal-transactions':'Interne Transfers',chain:'Blockchain-Abgleich'}[result.sourceSection]||'Blockchain-Abgleich';
@@ -170,21 +173,28 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit}){
   restartNeeded=ethereumConflicts.has(id());limit=100;
   el('link-local').hidden=!linkWallet(selected);el('link-local').classList.toggle('hidden',!linkWallet(selected));el('link-file').value='';el('link-consent').checked=false;
   el('wallet').value=selected.id;
-  for(const field of ['view','period','from'])el(field).closest('label').hidden=chain()==='cosmos';
-  el('range-help').hidden=chain()==='cosmos';el('page-budget').classList.toggle('hidden',chain()!=='eth');
+  const special=Boolean(specialChainHistory(selected));
+  for(const field of ['view','period','from'])el(field).closest('label').hidden=special||chain()==='cosmos';
+  el('range-help').hidden=special||chain()==='cosmos';el('page-budget').classList.toggle('hidden',special||chain()!=='eth');
+  for(const field of ['network-help','status','output','discard'])el(field).hidden=special;
+  el('start').parentElement.hidden=special;
+  specialUI.refresh(selected);
   evidenceUI?.refresh();unifiedUI?.refresh();show(stored());busy(false);
+  if(special)return;
   const pending=model().walletHistory?.pending.some(p=>p.id===id());
   const action=restartNeeded?'Blockchain-Stand oder Quelldaten widersprüchlich. Bitte neu abrufen.':cache.has(id())||pending&&chain()!=='eth'?'Vorheriger Abruf kann fortgesetzt werden.':chain()==='eth'?'Fortsetzen ist mit temporären Seiten in diesem Tab möglich. Nach einem Neustart die Historie neu abrufen.':'Zum Starten Historie abrufen.';
   setStatus('Quelle: '+source()+'. '+action);
  }
  function mount(){
   dialog=document.createElement('dialog');dialog.className='app-dialog wallet-history-dialog';dialog.id='walletHistoryDialog';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','walletHistoryTitle');
-  dialog.innerHTML='<div class="dialog-head"><h2 id="walletHistoryTitle" tabindex="-1">Wallet-Historie</h2><button type="button" class="icon-close" data-history="close" data-dialog-close aria-label="Schließen">×</button></div><div class="wallet-history-body dialog-body"><p>Öffentliche Blockchain-Daten werden beim Indexer abgefragt. Ein xpub legt zusammengehörige Adressen offen. Keine Seeds, privaten Schlüssel oder Signaturen eingeben. Eigene Transfers sind keine Einzahlungen. Solana-Archive können Lücken enthalten; einen optionalen Archiv-RPC oder Helius-Zugang kannst du unter Mehr → Datenquellen hinterlegen. Keine Pflichtregistrierung.</p><div class="wallet-history-controls"><label class="field"><span>Wallet</span><select data-history="wallet"></select></label><label class="field"><span>Ansicht</span><select data-history="view"><option value="eur">Wert (€)</option><option value="price">Kurs</option><option value="balances">Bestand</option><option value="events">Transaktionen</option></select></label><label class="field"><span>Anzeigezeitraum</span><select data-history="period">'+CHART_PERIODS.wealth.map(p=>'<option value="'+p.value+'"'+(p.value==='all'?' selected':'')+'>'+p.label+'</option>').join('')+'</select></label><label class="field"><span>Optional anzeigen ab</span><input data-history="from" type="date"></label></div><p class="small-help" data-history="range-help">Für belegte Anfangsbestände kann der Abruf den Gesamtverlauf benötigen. Die Auswahl begrenzt die Anzeige.</p><div class="wallet-history-controls"><button class="btn primary" type="button" data-history="start">Historie abrufen</button><button class="btn outline" type="button" data-history="resume">Fortsetzen</button><button class="btn light" type="button" data-history="cancel" disabled>Abruf abbrechen</button></div><p role="status" aria-live="polite" data-history="status"></p><section data-history="output" aria-label="Historienvorschau"></section></div><div class="dialog-footer"><button type="button" class="btn light" data-dialog-close>Schließen</button><button type="button" class="btn outline" data-history="discard">Vorschau verwerfen</button><button type="button" class="btn primary" data-history="accept" hidden>Historie übernehmen</button></div>';
+  dialog.innerHTML='<div class="dialog-head"><h2 id="walletHistoryTitle" tabindex="-1">Wallet-Historie</h2><button type="button" class="icon-close" data-history="close" data-dialog-close aria-label="Schließen">×</button></div><div class="wallet-history-body dialog-body"><p data-history="network-help">Öffentliche Blockchain-Daten werden beim Indexer abgefragt. Ein xpub legt zusammengehörige Adressen offen. Keine Seeds, privaten Schlüssel oder Signaturen eingeben. Eigene Transfers sind keine Einzahlungen. Solana-Archive können Lücken enthalten; einen optionalen Archiv-RPC oder Helius-Zugang kannst du unter Mehr → Datenquellen hinterlegen. Keine Pflichtregistrierung.</p><div class="wallet-history-controls"><label class="field"><span>Wallet</span><select data-history="wallet"></select></label><label class="field"><span>Ansicht</span><select data-history="view"><option value="eur">Wert (€)</option><option value="price">Kurs</option><option value="balances">Bestand</option><option value="events">Transaktionen</option></select></label><label class="field"><span>Anzeigezeitraum</span><select data-history="period">'+CHART_PERIODS.wealth.map(p=>'<option value="'+p.value+'"'+(p.value==='all'?' selected':'')+'>'+p.label+'</option>').join('')+'</select></label><label class="field"><span>Optional anzeigen ab</span><input data-history="from" type="date"></label></div><p class="small-help" data-history="range-help">Für belegte Anfangsbestände kann der Abruf den Gesamtverlauf benötigen. Die Auswahl begrenzt die Anzeige.</p><div class="wallet-history-controls"><button class="btn primary" type="button" data-history="start">Historie abrufen</button><button class="btn outline" type="button" data-history="resume">Fortsetzen</button><button class="btn light" type="button" data-history="cancel" disabled>Abruf abbrechen</button></div><p role="status" aria-live="polite" data-history="status"></p><section data-history="output" aria-label="Historienvorschau"></section></div><div class="dialog-footer"><button type="button" class="btn light" data-dialog-close>Schließen</button><button type="button" class="btn outline" data-history="discard">Vorschau verwerfen</button><button type="button" class="btn primary" data-history="accept" hidden>Historie übernehmen</button></div>';
   const local=document.createElement('details');local.dataset.history='link-local';local.innerHTML='<summary>Lokalen LINK-Einzelbeleg prüfen</summary><p class="small-help">Belegt genau einen LINK-Eingang auf Ethereum. Der Gesamtverlauf und Anfangsbestand bleiben unbekannt; dein Walletbestand wird nicht verändert. Die Prüfung vertraut den gespeicherten Blockscout- und Beacon-Antworten, ohne neue Netzabfrage. LINK-Contract und 18 Dezimalstellen sind fest begrenzt; keine historische Saldenprüfung.</p><label class="field"><span>Lokales LINK-Belegpaket (JSON, höchstens 1 MB)</span><input data-history="link-file" type="file" accept=".json,application/json"></label><label class="field"><span><input data-history="link-consent" type="checkbox"> Dieses lokale Belegpaket ausdrücklich für die ausgewählte eigene LINK-Wallet prüfen.</span></label><button data-history="link-read" class="btn outline" type="button">Teilhistory prüfen</button>';
   const budget=document.createElement('label');budget.dataset.history='page-budget';budget.className='checkbox-line hidden';
   budget.innerHTML='<input type="checkbox" data-history="one-page"> Nach einer neuen Explorer-Seite pausieren';
   el('start').parentElement.before(budget);
-  el('status').before(local);
+  const specialHost=document.createElement('section');
+  el('status').before(local,specialHost);
+  specialUI=createSpecialChainHistoryUI(specialHost,()=>model().positions.find(p=>p.id===selected?.id));
   document.body.append(dialog);
   const invalidateLocal=()=>{preview=null;linkPreviewBaseline=null;show(stored());setStatus('Lokale Belegauswahl geändert. Erneut prüfen.');};
   el('link-file').onchange=invalidateLocal;el('link-consent').onchange=invalidateLocal;
@@ -198,7 +208,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit}){
   configureModal(dialog,{
    beforeClose:()=>{
     if(running){controller?.abort();calculationController?.abort();return false;}
-    calculationController?.abort();++calculation;calculating=false;preview=null;
+    calculationController?.abort();++calculation;calculating=false;preview=null;specialUI.reset();
    },
    focusFallback:()=>[...document.querySelectorAll('[data-action="wallet-history"]')].find(button=>button.dataset.id===selected?.id)
   });
