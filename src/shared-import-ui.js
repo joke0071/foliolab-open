@@ -69,6 +69,14 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
  const evidence=Math.max(amended.length+nativeEvidence,plan.evidenceUpdates);
  const unknown=draft.journalEntries.filter(entry=>!priorEntries.has(entry.id)&&
   entry.postings.some(post=>post.amountBookEURExact===FX_UNKNOWN));
+ const mixedAllocations=new Map();
+ for(const entry of draft.journalEntries)if(entry.krakenMixedAllocation&&!priorEntries.has(entry.id)){
+  const {group,fromWallet}=entry.krakenMixedAllocation;
+  const allocation=mixedAllocations.get(group)??{fromWallet,amounts:[]};
+  const out=entry.postings[0],p=positions.get(out.positionId);
+  allocation.amounts.push(exact(-units(out.quantityDeltaExact))+' '+(p.kind==='cash'?p.currency:p.symbol));
+  mixedAllocations.set(group,allocation);
+ }
  const newAccounts=[...accounts.values()].filter(a=>!knownAccounts.has(a.id));
  const summary=[
   plan.count+' neue Buchung'+(plan.count===1?'':'en'),
@@ -109,6 +117,8 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
   (newAccounts.length?'<h4>Neue Konten</h4><ul>'+newAccounts.map(a=>'<li>'+esc(accountLabel(a))+'</li>').join('')+'</ul>':'')+
   '<h4>Saldoänderungen je Konto</h4>'+(impactRows.length?'<ul>'+impactRows.map(([id,assets])=>'<li><strong>'+esc(accountLabel(accounts.get(id)))+'</strong><span>'+
    esc(assets.map(([asset,delta])=>(delta>0n?'+':'')+exact(delta)+' '+asset).join(' · '))+'</span></li>').join('')+'</ul>':'<p>Keine Saldoänderung.</p>')+
+  (mixedAllocations.size?'<h4>Interne Kraken-Umbuchungen</h4><ul>'+[...mixedAllocations.values()].map(({fromWallet,amounts})=>
+   '<li>'+esc((fromWallet==='spot / main'?'Spot → Earn':'Earn → Spot')+' · '+amounts.join(' · '))+'</li>').join('')+'</ul>':'')+
   (unknown.length?'<details><summary>'+unknown.length+' Buchung'+(unknown.length===1?'':'en')+' mit offener EUR-Bewertung (UNKNOWN)</summary><ul>'+unknown.map(entry=>{
    const booking=journalBookings.get(entry.id);
    return '<li>'+esc(booking?idLabel(booking.id,lookup,owners):entry.date)+'</li>';

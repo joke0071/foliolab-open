@@ -236,6 +236,16 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
  const localPositions=new Map(model.positions.map(p=>[p.id,p]));
  const livePost=post=>!positions.has(post.positionId)&&!accounts.has(post.accountId);
  const selected=model.bookings.filter(b=>bookings.has(b.id));
+ const selectedJournals=new Set(selected.map(b=>b.journalEntryId));
+ const protectedJournals=model.journalEntries.filter(j=>j.krakenMixedAllocation);
+ const protectedSequence=new Map();
+ for(const entry of protectedJournals)for(const post of entry.postings)
+  protectedSequence.set(post.positionId,Math.max(entry.sequence,protectedSequence.get(post.positionId)??0));
+ if(protectedJournals.some(entry=>selectedJournals.has(entry.id)||entry.postings.some(post=>!livePost(post))||
+  entry.krakenMixedAllocation.predecessorIds.some(id=>selectedJournals.has(id)))||
+  protectedSequence.size&&model.journalEntries.some(entry=>selectedJournals.has(entry.id)&&
+   entry.postings.some(post=>entry.sequence<protectedSequence.get(post.positionId))))
+  throw Error('Die gemischte Kraken-Spot/Earn-Umbuchung und ihre Quellvorgänger bleiben verbunden. Vollständigen CSV-Import rückgängig machen.');
  const shadow=new Set(selectedEntries?[]:model.bookings.filter(b=>positions.has(b.targetPositionId)||positions.has(b.cashPositionId)).map(b=>b.id));
  const pairedGroups=new Set(selected.map(b=>b.transferGroupId).filter(Boolean));
  const retainedLots=new Map();

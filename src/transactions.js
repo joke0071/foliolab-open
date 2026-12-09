@@ -96,6 +96,7 @@ const pos=(m,id)=>{const p=m.positions.find(p=>p.id===id);if(!p)throw Error('Pos
 const q=p=>units(p.quantityExact??p.quantity);
 const setQ=(p,u)=>{p.quantityExact=exact(u);p.quantity=Number(p.quantityExact);};
 const basis=p=>p.costBasisExact!=null?units(p.costBasisExact):p.costBasisEUR==null?null:units(p.costBasisEUR);
+const nativeUSDPrice=(p,allowUnvalued)=>(p.price===1||allowUnvalued&&p.price===0)&&units(p.priceExact??p.price)===units(p.price);
 // With no existing units, an absent basis adds no cost to the incoming lot.
 const basisBeforeReceipt=p=>basis(p)??(q(p)===0n?0n:null);
 const setBasis=(p,u)=>{p.costBasisEUR=u==null?null:Number(exact(u));p.costBasisExact=u==null?null:exact(u);};
@@ -196,6 +197,16 @@ export function validateJournalEntry(entry){
   entry.evidenceIds.length>64||new Set(entry.evidenceIds).size!==entry.evidenceIds.length||
   entry.evidenceIds.some(value=>typeof value!=='string'||!/^([a-f0-9]{64})$/.test(value))))
   throw Error('Belegreferenzen im Journal sind ungültig.');
+ if(entry.krakenMixedAllocation!==undefined){
+  const proof=entry.krakenMixedAllocation,hash=/^[a-f0-9]{64}$/;
+  if(!proof||Object.keys(proof).sort().join(',')!=='fromWallet,group,ledgerIds,predecessorIds'||typeof proof.group!=='string'||!hash.test(proof.group)||
+   !['spot / main','earn / liquid'].includes(proof.fromWallet)||
+   entry.source!=='kraken-uh03-v1'||!entry.sourceTime||entry.type!=='transfer'||!entry.evidenceIds||entry.evidenceIds.length!==4||
+   !Array.isArray(proof.ledgerIds)||proof.ledgerIds.length!==4||new Set(proof.ledgerIds).size!==4||
+   proof.ledgerIds.some(id=>typeof id!=='string'||!hash.test(id))||!Array.isArray(proof.predecessorIds)||proof.predecessorIds.length>4||
+   new Set(proof.predecessorIds).size!==proof.predecessorIds.length||proof.predecessorIds.some(id=>typeof id!=='string'||!id||id.length>300))
+   throw Error('Beleg der gemischten Kraken-Spot/Earn-Umbuchung ist ungültig.');
+ }
  if(entry.importTransfer!==undefined){
   const meta=entry.importTransfer,p=entry.postings[0];
   if(!entry.sourceTime||!entry.evidenceIds||!['deliver_in','deliver_out'].includes(entry.type)||
@@ -341,15 +352,72 @@ export function validateUnpricedUSDTransfers(model,{pendingJournalId=null}={}){
   if(j.id!==pendingJournalId){
    const s=validateImportSource(b.importSource,b.accountId);let v;
    try{v=JSON.parse(s?.sourcePayload);}catch{fail();}
-   const a=v?.action,bindings=v?.bindings;
-   if(!s||j.source!=='kraken-uh03-v1'||s.sourceId!==j.source||!s.fileId||!/^[a-f0-9]{64}$/.test(s.fileId)||b.id!=='uh03:'+s.fileId+':0'||j.id!==b.id||s.externalId!==s.fileId+':0'||s.occurrence!==1||s.ownership!=='imported'||!sourceUnmodified(model,b)||v?.group!==s.fileId||!/^[a-f0-9]{64}$/.test(v?.payload||'')||!Array.isArray(bindings)||bindings.length!==2||bindings.some(x=>!Array.isArray(x)||x.length!==2||typeof x[0]!=='string'||!x[0])||new Set(bindings.map(x=>x[0])).size!==2||new Set(bindings.map(x=>x[1])).size!==2||!bindings.some(x=>x[1]===p.id)||!bindings.some(x=>x[1]===t.id)||a?.type!=='transfer'||a.date!==b.date||a.positionId!==p.id||a.targetPositionId!==t.id||a.quantity!==b.quantityExact||a.unitPrice!=='1'||a.feeEUR!=='0'||a.taxEUR!=='0'||a.fxRate!==FX_UNKNOWN||a.notes!==b.notes)fail();
+   const a=v?.action,bindings=v?.bindings,bindingCount=j.krakenMixedAllocation?4:2;
+   if(!s||j.source!=='kraken-uh03-v1'||s.sourceId!==j.source||!s.fileId||!/^[a-f0-9]{64}$/.test(s.fileId)||b.id!=='uh03:'+s.fileId+':0'||j.id!==b.id||s.externalId!==s.fileId+':0'||s.occurrence!==1||s.ownership!=='imported'||!sourceUnmodified(model,b)||v?.group!==s.fileId||!/^[a-f0-9]{64}$/.test(v?.payload||'')||!Array.isArray(bindings)||bindings.length!==bindingCount||bindings.some(x=>!Array.isArray(x)||x.length!==2||typeof x[0]!=='string'||!x[0])||new Set(bindings.map(x=>x[0])).size!==bindingCount||new Set(bindings.map(x=>x[1])).size!==bindingCount||!bindings.some(x=>x[1]===p.id)||!bindings.some(x=>x[1]===t.id)||a?.type!=='transfer'||a.date!==b.date||a.positionId!==p.id||a.targetPositionId!==t.id||a.quantity!==b.quantityExact||a.unitPrice!=='1'||a.feeEUR!=='0'||a.taxEUR!=='0'||a.fxRate!==FX_UNKNOWN||a.notes!==b.notes)fail();
   }
   for(const [position,posting] of [[p,out],[t,incoming]]){
    const a=model.accounts.find(a=>a.id===position.accountId);
-   if(position.kind!=='cash'||position.currency!=='USD'||(position.valuationMode??'included')!=='included'||position.representedByPositionId||position.price!==1||units(position.priceExact??position.price)!==units(1)||position.wallet?.enabled||!a||a.providerId!==position.providerId||a.currency!=='USD'||posting.accountId!==a.id||[position.costBasisExact,position.costBasisEUR,position.realizedPnLExact,position.realizedPnLEUR].some(x=>x!=null))fail();
+   if(position.kind!=='cash'||position.currency!=='USD'||(position.valuationMode??'included')!=='included'||position.representedByPositionId||!nativeUSDPrice(position,j.id===pendingJournalId||Boolean(j.krakenMixedAllocation))||position.wallet?.enabled||!a||a.providerId!==position.providerId||a.currency!=='USD'||posting.accountId!==a.id||[position.costBasisExact,position.costBasisEUR,position.realizedPnLExact,position.realizedPnLEUR].some(x=>x!=null))fail();
   }
  }
  return model;
+}
+
+export function validateKrakenMixedAllocations(model){
+ const entries=model.journalEntries.filter(entry=>entry.krakenMixedAllocation!==undefined);
+ if(!entries.length)return;
+ const groups=new Map(),ledgerIds=new Set();
+ const journals=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
+ const positions=new Map(model.positions.map(p=>[p.id,p]));
+ const flows=new Set(model.externalCashFlows.map(flow=>flow.id));
+ const owners=new Map();
+ for(const b of model.bookings){
+  if(!journals.get(b.journalEntryId)?.krakenMixedAllocation)continue;
+  if(owners.has(b.journalEntryId))throw Error('Gemischte Kraken-Umbuchung hat mehrere Buchungen je Journal.');
+  owners.set(b.journalEntryId,b);
+ }
+ for(const entry of entries){
+  validateJournalEntry(entry);
+  const {group}=entry.krakenMixedAllocation,list=groups.get(group)??[];
+  list.push(entry);groups.set(group,list);
+ }
+ const fail=()=>{throw Error('Gemischte Kraken-Spot/Earn-Umbuchung benötigt beide unveränderten Transfers und ihre Quellvorgänger.');};
+ for(const [group,pair] of groups){
+  if(pair.length!==2)fail();
+  const usd=journals.get('uh03:'+group+':0'),other=journals.get('uh03:'+group+':1');
+  if(!usd||!other||!pair.includes(usd)||!pair.includes(other)||usd.status!==UNPRICED_USD_PRINCIPAL||other.status!=='recorded'||
+   usd.sourceTime!==other.sourceTime||usd.sequence+1!==other.sequence||JSON.stringify(usd.krakenMixedAllocation)!==JSON.stringify(other.krakenMixedAllocation)||
+   JSON.stringify(usd.evidenceIds)!==JSON.stringify(other.evidenceIds))fail();
+  const proof=usd.krakenMixedAllocation,positionIds=new Set(pair.flatMap(entry=>entry.postings.map(post=>post.positionId)));
+  if(positionIds.size!==4||other.postings.length!==2||proof.ledgerIds.some(id=>ledgerIds.has(id)))fail();
+  for(const id of proof.ledgerIds)ledgerIds.add(id);
+  const [out,incoming]=other.postings,p=positions.get(out.positionId),target=positions.get(incoming.positionId);
+  if(!p||!target||p.accountId===target.accountId||out.accountId!==p.accountId||incoming.accountId!==target.accountId||
+   p.kind!==target.kind||p.currency!=='EUR'||target.currency!=='EUR'||assetKey(p)!==assetKey(target)||
+   [...positionIds].some(id=>positions.get(id)?.providerId!==p.providerId)||
+   out.role!=='transfer-out'||incoming.role!=='transfer-in'||units(out.quantityDeltaExact)>=0n||
+   units(incoming.quantityDeltaExact)!==-units(out.quantityDeltaExact))fail();
+  for(const id of proof.predecessorIds){
+   const prior=journals.get(id);
+   if(!prior||prior.sequence>=usd.sequence||!prior.postings.some(post=>positionIds.has(post.positionId)))fail();
+  }
+  let groupPayload=null;
+  for(const entry of pair){
+   const b=owners.get(entry.id);
+   if(!b||b.id!==entry.id||b.type!=='transfer'||b.date!==entry.date||b.positionId!==entry.postings[0].positionId||
+    b.targetPositionId!==entry.postings[1].positionId||b.quantityExact!==entry.postings[1].quantityDeltaExact||b.targetQuantityExact!==b.quantityExact||
+    b.external!==false||b.transferMatch||flows.has(b.id)||b.importSource?.sourceId!==entry.source||b.importSource.fileId!==group||
+    !sourceUnmodified({journalEntries:[entry]},b))fail();
+   let origin;
+   try{origin=JSON.parse(b.importSource.sourcePayload);}catch{fail();}
+   const {action,bindings,payload}=origin??{};
+   if(origin?.group!==group||!Array.isArray(bindings)||bindings.length!==4||
+    new Set(bindings.map(binding=>binding?.[1])).size!==4||bindings.some(binding=>!positionIds.has(binding?.[1]))||
+    typeof payload!=='string'||!/^[a-f0-9]{64}$/.test(payload)||groupPayload!==null&&payload!==groupPayload||
+    action?.type!=='transfer'||action.positionId!==b.positionId||action.targetPositionId!==b.targetPositionId||action.quantity!==b.quantityExact)fail();
+   groupPayload=payload;
+  }
+ }
 }
 function takeFifoLots(state,quantity,uncovered){
  const consumed=[];
@@ -861,7 +929,7 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
  * @param {object} input
  * @returns {Transaction}
  */
-export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false}={}){
+export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false,sourceQualifiedKrakenMixedAllocation=false}={}){
  if(!TX_TYPES[input?.type]||input.type==='flatex_cancellation')throw Error('Buchungstyp wird nicht unterstützt.');
  if(!dateOk(input.date))throw Error('Ungültiges Datum.');
  // A form's FX text is never permission to bypass historical FX/fee evidence.
@@ -904,7 +972,7 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  const unitPrice=(cashTransfer&&!unpriced||input.opening&&kind==='deposit')?units(1):amount(input.unitPrice??p.price);
  if(unpriced){
   const t=checkTarget(copy,p,input.targetPositionId);
-  if(t.kind!=='cash'||t.currency!=='USD'||t.providerId!==p.providerId||t.accountId===p.accountId||unitPrice!==units(1)||String(input.feeEUR)!=='0'||String(input.taxEUR)!=='0'||words(input.fxSource)||words(input.fxRateDate)||[p,t].some(x=>x.price!==1||units(x.priceExact??x.price)!==units(1)||[x.costBasisExact,x.costBasisEUR,x.realizedPnLExact,x.realizedPnLEUR].some(v=>v!=null)))throw Error('Unbewerteter USD-Transfer benötigt zwei eigene USD-Geldbereiche ohne Kosten-/Ergebnisannahme.');
+  if(t.kind!=='cash'||t.currency!=='USD'||t.providerId!==p.providerId||t.accountId===p.accountId||unitPrice!==units(1)||String(input.feeEUR)!=='0'||String(input.taxEUR)!=='0'||words(input.fxSource)||words(input.fxRateDate)||[p,t].some(x=>!nativeUSDPrice(x,sourceQualifiedKrakenMixedAllocation)||[x.costBasisExact,x.costBasisEUR,x.realizedPnLExact,x.realizedPnLEUR].some(v=>v!=null)))throw Error('Unbewerteter USD-Transfer benötigt zwei eigene USD-Geldbereiche ohne Kosten-/Ergebnisannahme.');
  }
  const fraction=fractionalSale(copy,p,kind,input,qty,prev,unitPrice,fee,tax);
  const fx=unpriced||unpricedBuy||unpricedCash?null:nativeBuy?amount(input.fxRate,1n):fraction?fraction.fx:p.currency==='EUR'?units(1):input.opening&&kind==='deliver_in'?null:input.fxRate==null||input.fxRate===''?(()=>{throw Error('Bitte eine gültige Zahl als historischen Wechselkurs eingeben.');})():amount(input.fxRate,1n);

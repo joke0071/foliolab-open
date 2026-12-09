@@ -777,7 +777,7 @@ function automaticKraken(model,files,review){
  const inputs=files.map(file=>file.document);
  const selectedGroups=review?.held.size?prepareKrakenSourcePlan(inputs,{nativeAccounting:true}).groups
   .filter(g=>!review.held.has(JSON.stringify([KRAKEN_SOURCE,g.id]))).map(g=>g.id):null;
- const plan=previewKrakenImport(base,inputs,assignments,{nativeAccounting:true,selectedGroups});
+ const plan=previewKrakenImport(base,inputs,assignments,{nativeAccounting:true,selectedGroups,existingPositions:new Set(model.positions.map(p=>p.id))});
  const applied=plan.groups.filter(g=>g.status==='ready');
  if(!review&&!applied.length&&plan.issues.length)throw Error([...new Set(plan.issues.map(i=>i.message))].slice(0,4).join(' '));
  const findings=importGroupFindings(plan);
@@ -792,8 +792,11 @@ function automaticKraken(model,files,review){
  draft.openingPositions=draft.openingPositions.filter(o=>retainedPositions.has(o.positionId));
  const persisted=model.csvSourceState??{version:1,bindings:[],links:[]}, stored=new Set(persisted.links.map(link=>link.key));
  const appliedGroups=new Set(applied.map(g=>g.id)), addedByGroup=new Map();
+ const mixedJournals=new Set(draft.journalEntries.filter(entry=>entry.krakenMixedAllocation).map(entry=>entry.id));
  for(const booking of draft.bookings)if(appliedGroups.has(booking.importSource?.fileId)){
   addedByGroup.set(JSON.stringify([booking.importSource.fileId,booking.positionId]),booking.id);
+  if(mixedJournals.has(booking.journalEntryId))
+   addedByGroup.set(JSON.stringify([booking.importSource.fileId,booking.targetPositionId]),booking.id);
  }
  const linked=new Map();
  for(const row of identity.rows){

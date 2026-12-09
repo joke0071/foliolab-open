@@ -111,6 +111,7 @@ function conflictingSources(model,part){
   model.bookings.some(b=>!part.bookingIds.has(b.id)&&b.importSource&&keys(b.importSource).some(key=>fingerprints.has(key)))||
   model.journalEntries.some(entry=>!part.journalIds.has(entry.id)&&(
    groups.has(entry.transferGroupId)||entry.evidenceIds?.some(id=>evidence.has(id))||
+   entry.krakenMixedAllocation?.predecessorIds.some(id=>part.journalIds.has(id))||
    part.bookingIds.has(entry.flatexOrderCashBookingId)||part.bookingIds.has(entry.flatexOrderTradeBookingId)||
    [entry.managementAudit,entry.krakenWithdrawal,entry.bitpandaWithdrawal]
     .some(audit=>audit?.originals?.some(original=>part.bookingIds.has(original.booking.id)))));
@@ -159,6 +160,15 @@ export function previewImportBatchUndo(model,id){
  if(!part||part.proof!==batch.proof||hasUnprovenMembers(part,model)||
   model.bookingPresentation?.archivedIds.some(id=>part.bookingIds.has(id)))return blocked(altered);
  if(conflictingSources(model,part))return blocked('Quellbelege oder Transferzuordnungen werden mit anderen Buchungen gemeinsam genutzt.');
+ const firstSequenceByPosition=new Map(),mixedByPosition=new Map();
+ for(const entry of part.journal)for(const post of entry.postings){
+  firstSequenceByPosition.set(post.positionId,Math.min(entry.sequence,firstSequenceByPosition.get(post.positionId)??Infinity));
+  if(entry.krakenMixedAllocation)mixedByPosition.set(post.positionId,
+   Math.min(entry.sequence,mixedByPosition.get(post.positionId)??Infinity));
+ }
+ if(model.journalEntries.some(entry=>!part.journalIds.has(entry.id)&&entry.postings.some(post=>post.positionId&&
+  (entry.sequence>mixedByPosition.get(post.positionId)||entry.krakenMixedAllocation&&entry.sequence>firstSequenceByPosition.get(post.positionId)))))
+  return blocked(dependent);
  const dates=part.journal.map(entry=>entry.date).sort(),firstByPosition=new Map();
  for(const entry of part.journal)for(const post of entry.postings){
   if(post.positionId&&(!firstByPosition.has(post.positionId)||entry.date<firstByPosition.get(post.positionId)))

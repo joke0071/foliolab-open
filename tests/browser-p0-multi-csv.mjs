@@ -16,6 +16,7 @@ import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
 import {bitpanda,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
+import {mixedFile,mixedFunding,mixedOut,mixedBack,expectedOut,expectedBack,byWallet} from './kraken-mixed-allocation-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -731,6 +732,51 @@ async function run(name){
   }
   assert.deepEqual(jsErrors,[]);
   console.log(name+' Alltag · 320/390 CSS-px, Offline-Neustart, Fokus, Live-Regionen');
+
+  await reset();await picker(mixedFile(mixedFunding));await save();
+  const beforeMixed=await read();
+  await picker(mixedFile(mixedOut.slice(0,3)),true);await preview();
+  await page.getByText(/benötigt vier eindeutige USD- und Gegenasset-Beine/).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),beforeMixed);
+
+  const complete=[mixedFile(mixedOut.slice(2),'B.csv'),mixedFile(mixedOut.slice(0,2),'A.csv')];
+  await picker(complete,true);await preview();
+  await page.getByText('Spot → Earn · 35.25 USD · 1.625 ETH',{exact:true}).waitFor();
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),beforeMixed);
+  await picker([...complete].reverse());await save();
+  const afterMixed=await read();
+  assert.equal(afterMixed.revision,beforeMixed.revision+1);
+  assert.deepEqual(byWallet(afterMixed.model),expectedOut);
+  assert.equal(afterMixed.model.bookings.filter(b=>b.type==='transfer').length,2);
+  assert.deepEqual(portfolioExternalFlows(afterMixed.model),portfolioExternalFlows(beforeMixed.model));
+
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  await picker(mixedFile([...mixedOut].reverse(),'Renamed-Synthetic-Mixed.csv'));
+  await page.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();await closed();
+  assert.deepEqual(await read(),afterMixed);
+  const mixedBackup=await exportThroughUI();
+  await cleanProfile(async target=>{
+   await restoreThroughUI(target,mixedBackup);
+   const restored=await read(target);
+   await picker(mixedFile(),false,target);
+   await target.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();
+   assert.deepEqual(await read(target),restored);
+   await picker(mixedFile([...mixedBack].reverse()),false,target);await preview(target);
+   await target.getByText('Earn → Spot · 5.125 USD · 0.3 ETH',{exact:true}).waitFor();
+   await save(labels.apply,false,target);
+   const returned=await read(target);
+   assert.deepEqual(byWallet(returned.model),expectedBack);
+   assert.deepEqual(portfolioExternalFlows(returned.model),portfolioExternalFlows(beforeMixed.model));
+  });
+  await open(page);await undo(beforeMixed);
+  await picker(complete);await save();
+  assert.deepEqual(byWallet((await read()).model),expectedOut);
+  console.log(name+' · Kraken Spot/Earn: Vierbeiner, Picker-Reihenfolge, Abbruch, Wiederwahl, Restore, Gegenrichtung und Undo');
+  assert.deepEqual(jsErrors,[]);
  }catch(error){
   console.error(name,await page.locator('#editDialog').innerText(),await page.locator('#toast').innerText(),jsErrors);
   throw error;
