@@ -15,7 +15,8 @@ import {runLinkedRemoval} from './browser-linked-removal.mjs';
 import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
-import {bitpanda,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
+import {bitpanda,bitpandaCreditFile,bitpandaCreditRow,bitpandaCreditWallet,bitpandaDependentPurchase,
+ depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -553,6 +554,66 @@ async function run(name){
   await open(page);
   await undo(beforeC);
   console.log(name+' Backup · JSON und Vollbackup, exakter Vorzustand mit einem Klick, Wiederimport, Restore-CAS und Abbruch');
+
+  await reset(bitpandaCreditWallet());
+  const beforeCredit=await read();
+  const creditFields=page.locator('[data-bitpanda-credit]');
+  const openCreditFields=async()=>{
+   await page.getByText('EUR-Gutschrift mit Gebühr anhand eines separaten Bitpanda-Belegs prüfen.',{exact:true}).click();
+   await creditFields.getByText('Bitpanda-Beleg · Synthetic EUR · EUR',{exact:true}).waitFor();
+  };
+  const checkCredit=async reference=>{
+   await creditFields.getByLabel('Transaktionsreferenz').fill(reference);
+   await creditFields.getByLabel('Brutto in EUR').fill('100,75');
+   await creditFields.getByLabel('Gebühr in EUR').fill('0,25');
+   await creditFields.getByLabel('Netto in EUR').fill('100,50');
+   await creditFields.getByRole('checkbox').check();
+   await creditFields.getByRole('button',{name:'Beleg prüfen'}).click();
+  };
+  await picker([bitpandaCreditFile(),kraken(false)],true);
+  await preview();await openCreditFields();
+  await creditFields.getByLabel('Transaktionsreferenz').press('Enter');
+  await page.locator('#editDialog').waitFor({state:'visible'});
+  await checkCredit('SYN-WRONG');
+  await page.getByText(/müssen zum Beleg passen/).waitFor();
+  assert.deepEqual(await read(),beforeCredit);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),beforeCredit);
+
+  await picker(bitpandaCreditFile());await preview();await openCreditFields();
+  await checkCredit(bitpandaCreditRow['Transaction ID']);
+  await page.getByText(/Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung/).waitFor();
+  await page.getByText('+100.5 EUR',{exact:true}).waitFor();
+  assert.deepEqual(await read(),beforeCredit);
+  await save(labels.partial);
+  const postedCredit=await read();
+  assert.equal(postedCredit.revision,beforeCredit.revision+1);
+  assert.deepEqual(postedCredit.model.bookings.map(b=>b.type).sort(),['deposit','fee']);
+  assert.deepEqual(portfolioExternalFlows(postedCredit.model).map(f=>f.amountExactEUR),['100.75']);
+  assert.equal(postedCredit.model.positions[0].quantityExact,'100.5');
+  assert.equal(JSON.stringify(postedCredit.model).includes(bitpandaCreditRow['Transaction ID']),false);
+
+  await open(page);
+  await picker(bitpandaCreditFile());await preview();
+  await page.getByText(/Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung/).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),postedCredit);
+  const creditBackup=await exportThroughUI();
+  await cleanProfile(async target=>{
+   await restoreThroughUI(target,creditBackup);
+   const restored=await read(target);
+   await picker(bitpandaCreditFile([bitpandaDependentPurchase]),false,target);await preview(target);
+   await target.getByText(/Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung/).waitFor();
+   assert.equal(await target.locator('#saveDialog').isVisible(),false);
+   assert.deepEqual(portfolioExternalFlows(restored.model),portfolioExternalFlows(postedCredit.model));
+   assert.deepEqual(await read(target),restored);
+  });
+  await open(page);await undo(beforeCredit);
+  await drop([bitpandaCreditFile([bitpandaCreditRow])]);await preview();await openCreditFields();
+  await checkCredit(bitpandaCreditRow['Transaction ID']);await save();
+  assert.deepEqual(portfolioExternalFlows((await read()).model).map(f=>f.amountExactEUR),['100.75']);
+  console.log(name+' · Bitpanda EUR: Standardpicker, Drop, falscher Beleg, Buchung einmal, Wiederwahl, Restore und Undo');
 
   // The pending draft meets a newer CAS revision and requires another confirmation.
   await picker(bitpanda);await preview();

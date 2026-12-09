@@ -814,7 +814,7 @@ function automaticKraken(model,files,review){
 function importGroupFindings(plan){
  return plan.groups.flatMap(group=>{
   const reason=group.message??openingOverlapText[group.status];
-  return reason?[{id:group.id,reason}]:[];
+  return reason?[{id:group.id,reason,...(group.fiatCredit?{fiatCredit:group.fiatCredit,line:group.fiatCredit.line,fileIndex:group.fileIndex}:{})}]:[];
  });
 }
 
@@ -933,14 +933,16 @@ function automaticPackage(model,kind,files,review){
    .map(row=>[row.id,'included']));
   const selectedGroups=review?.held.size?source.groups.filter(row=>![row.id,row.swapPartner].some(id=>
    review.held.has(JSON.stringify([BITPANDA_SOURCE,id])))).map(row=>row.id):null;
-  let preview=previewBitpandaImport(base,inputs,assignments,{netConfirmed:true,nativeAccounting:true,feeModes,selectedGroups});
+  const options={netConfirmed:true,nativeAccounting:true,feeModes,
+   ...(review?{fiatCredits:review.fiatCredits??{},fiatCreditModel:model}:{})};
+  let preview=previewBitpandaImport(base,inputs,assignments,{...options,selectedGroups});
   const findings=importGroupFindings(preview);
   if(review&&preview.issues.length){
    // A swap with a disputed leg must stay out as a unit.
    const blocked=new Set(preview.issues.map(issue=>issue.id));
    const accepted=source.groups.filter(row=>(selectedGroups===null||selectedGroups.includes(row.id))&&
     !blocked.has(row.id)&&!blocked.has(row.swapPartner)).map(row=>row.id);
-   preview=previewBitpandaImport(base,inputs,assignments,{netConfirmed:true,nativeAccounting:true,feeModes,selectedGroups:accepted});
+   preview=previewBitpandaImport(base,inputs,assignments,{...options,selectedGroups:accepted});
   }
   if(!review&&preview.issues.length)throw Error([...new Set(preview.issues.map(i=>i.message))].slice(0,4).join(' '));
   if(!preview.ready)return {draft:model,duplicates:preview.duplicates,findings,

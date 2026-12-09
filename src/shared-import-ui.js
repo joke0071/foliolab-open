@@ -32,7 +32,7 @@ export function bookingFileSelectionMarkup(reports){
 const changeKey=finding=>JSON.stringify([finding.files,finding.line,finding.id,finding.reason]);
 const changedEvidence=reason=>/Altbeleg|Beleg wurde geändert|ist geändert|Gruppe ist unvollständig, geändert|geänderte Originalfelder|widersprüchliche Belege/i.test(reason);
 
-export function nativeImportPreview(model,plan,documents,{retained,transfers}){
+export function nativeImportPreview(model,plan,documents,{retained,transfers,fiatCredits={}}){
  const {draft}=plan;
  const before=new Map(model.positions.map(p=>[p.id,p]));
  const positions=new Map(draft.positions.map(p=>[p.id,p]));
@@ -81,6 +81,17 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
   const sources={'ledger-live-csv-v1':'ledger','bittr-csv-v1':'bittr','kraken-uh03-v1':'kraken','bitpanda-uh03-v1':'bitpanda'};
   return documents.filter(file=>file.kind===sources[source]).map(file=>file.name);
  };
+ const creditFields=({id,fiatCredit:offer})=>{
+  if(!offer)return '';
+  const choice=fiatCredits[id]??{};
+  const field=(key,label,inputMode)=>'<label class="field"><span>'+label+'</span><input type="text"'+
+   (inputMode?' inputmode="decimal"':'')+' data-credit-field="'+key+'" maxlength="300" autocomplete="off" value="'+esc(choice[key]??'')+'"></label>';
+  return '<fieldset data-bitpanda-credit="'+esc(id)+'" data-credit-source="'+esc(offer.source)+'" data-credit-wallet="'+esc(offer.positionId)+'">'+
+   '<legend>Bitpanda-Beleg · '+esc(offer.account)+' · EUR</legend><p>Werte aus dem separaten Bitpanda-Beleg eingeben.</p>'+
+   field('reference','Transaktionsreferenz')+field('gross','Brutto in EUR',true)+field('fee','Gebühr in EUR',true)+field('net','Netto in EUR',true)+
+   '<label class="selection-check"><input type="checkbox" data-credit-field="external"'+(choice.external?' checked':'')+'> Externe Einzahlung auf dieses EUR-Wallet bestätigt</label>'+
+   '<button type="button" class="btn outline" data-check-bitpanda-credit>Beleg prüfen</button></fieldset>';
+ };
  const rows=[
   ...plan.decisions.map(decision=>{
    const label=CSV_PROFILE_NAMES[decision.provider]+' · '+({depot:'Depot',fiat:'Verrechnungskonto',spot:'Spotkonto',earn:'Earn-Konto',watch:'Wallet'})[decision.role]+
@@ -96,8 +107,9 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
      proposal.candidateIds.map(id=>'<option value="'+esc(id)+'"'+(transfers[outgoing]===id?' selected':'')+'>'+esc(idLabel(id,lookup,owners))+'</option>').join('')+'</select></label>':
      '<ul>'+proposal.incomingIds.map(id=>'<li>'+esc(idLabel(id,lookup,owners))+'</li>').join('')+'</ul>')+'</details>';
   }),
-  ...plan.findings.map(finding=>'<details data-import-case><summary>'+esc(dismissed(finding)?'Gespeicherter Beleg bleibt erhalten':finding.reason)+'</summary><p>'+
-   esc([...finding.files,finding.line?'Zeile '+finding.line:null,finding.id].filter(Boolean).join(' · '))+'</p>'+
+  ...plan.findings.map(finding=>'<details data-import-case'+(finding.fiatCredit&&fiatCredits[finding.id]?' open':'')+'><summary>'+esc(dismissed(finding)?'Gespeicherter Beleg bleibt erhalten':finding.reason)+'</summary><p>'+
+   esc([...finding.files,finding.line?'Zeile '+finding.line:null,finding.fiatCredit?null:finding.id].filter(Boolean).join(' · '))+'</p>'+
+   creditFields(finding)+
    (finding.bankKey?'<label class="field"><span>Gutschrift zuordnen</span><select data-bank-credit="'+esc(finding.bankKey)+'"><option value="">Offenlassen</option>'+
     finding.bankOptions.map(b=>'<option value="'+esc(b.id)+'">'+esc(b.date+' · '+b.from+' · '+b.quantity+' EUR')+'</option>').join('')+
     '<option value="separate">Eigenständige Gutschrift buchen</option></select></label>':'')+
