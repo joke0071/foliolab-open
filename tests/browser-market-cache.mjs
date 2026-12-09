@@ -35,15 +35,27 @@ try{
     observation('fed','nyfed','EFFR',3.1,1)];
   }
   if(mode==='switch'){
-   rows=[{...moodRow,series:'DFF',value:99},{...fngRow,provider:'retired-provider',value:99}];
+   rows=[{...moodRow,series:'DFF',value:99},{...fngRow,provider:'retired-provider',value:99},fedRow];
   }
   return route.fulfill({json:{version:1,rows}});
  });
- const show=async()=>{
-  await market.click();
+ const showOnline=async()=>{
+  await Promise.all([
+   page.waitForResponse(response=>new URL(response.url()).pathname==='/api/market'),
+   market.click()
+  ]);
   await page.waitForFunction(()=>!document.querySelector('#marketStatus').textContent.includes('werden geladen'));
  };
- const reload=async()=>{await page.reload();await market.waitFor();};
+ const showOffline=async()=>{
+  await market.click();
+  // A matching Fed value confirms the IndexedDB read finished, even when both sentiment cells stay empty.
+  await fed.locator('b').filter({hasText:'4,2%'}).waitFor();
+  assert.match(await status.innerText(),/Offline · gespeicherte Werte/);
+ };
+ const reload=async()=>{
+  await page.reload();
+  await page.locator('.market-cell').first().waitFor({state:'attached'});
+ };
  const checkDetail=async(cell,patterns)=>{
   await cell.click();
   const content=await sheet.innerText();
@@ -72,7 +84,7 @@ try{
   await navigator.serviceWorker.ready;
   if(!navigator.serviceWorker.controller)await new Promise(resolve=>navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
  });
- await show();
+ await showOnline();
  assert.equal(requests,1);
  assert.equal(await readValue(fng),'0');
  assert.match(await status.innerText(),/Älterer Stand.*Krypto/);
@@ -80,15 +92,14 @@ try{
 
  await context.setOffline(true);
  await reload();
- await show();
- await status.getByText(/Offline · gespeicherte Werte/).waitFor();
+ await showOffline();
  assert.equal(requests,1);
  assert.equal(await readValue(mood),'66');
  assert.equal(await readValue(fng),'0');
 
  await editCache({usMood:{series:undefined,retryAfter:now+day},fng:{provider:'retired-provider',retryAfter:now+day}});
  await reload();
- await show();
+ await showOffline();
  assert.equal(await readValue(mood),'–');
  assert.equal(await readValue(fng),'–');
  assert.equal(await readValue(fed),'4,2%');
@@ -96,12 +107,12 @@ try{
 
  await reload();
  await context.setOffline(false);
- await show();
+ await showOnline();
  assert.equal(requests,2);
  await editCache({fng:{expires:0},fed:{expires:0}});
  mode='older';
  await reload();
- await show();
+ await showOnline();
  assert.equal(requests,3);
  assert.equal(await readValue(fng),'0');
  assert.equal(await readValue(fed),'3,1%');
@@ -110,7 +121,7 @@ try{
  await editCache({fng:{expires:0}});
  mode='http-error';
  await reload();
- await show();
+ await showOnline();
  assert.equal(requests,4);
  assert.equal(await readValue(fng),'0');
  assert.match(await status.innerText(),/Aktualisierung ausstehend/);
@@ -118,13 +129,13 @@ try{
 
  mode='switch';
  await reload();
- await show();
+ await showOnline();
  assert.equal(requests,5);
  for(const cell of [mood,fng])assert.equal(await readValue(cell),'–');
  await checkDetail(fng,[/Kein gespeicherter Wert/,/Alternative.me/]);
  await context.setOffline(true);
  await reload();
- await show();
+ await showOffline();
  for(const cell of [mood,fng])assert.equal(await readValue(cell),'–');
  assert.equal(requests,5);
  console.log('Market cache · stale and matching offline values, foreign rows on reload, source switch and HTTP failure PASS');
