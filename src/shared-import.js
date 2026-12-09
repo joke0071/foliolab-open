@@ -11,7 +11,7 @@ import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
 import {BITPANDA_SOURCE,previewBitpandaImport,confirmBitpandaImport,prepareBitpandaSourcePlan} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.js';
-import {openingOverlap,openingOverlapText,journalOpeningIndex} from './transactions.js';
+import {openingOverlap,openingOverlapText,journalOpeningIndex,KRAKEN_FIAT_EXCHANGE} from './transactions.js';
 import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,importWasDeleted,sourceUnmodified,inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
 import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
@@ -794,6 +794,8 @@ function automaticKraken(model,files,review){
  const appliedGroups=new Set(applied.map(g=>g.id)), addedByGroup=new Map();
  for(const booking of draft.bookings)if(appliedGroups.has(booking.importSource?.fileId)){
   addedByGroup.set(JSON.stringify([booking.importSource.fileId,booking.positionId]),booking.id);
+  if(booking.reconciliationStatus===KRAKEN_FIAT_EXCHANGE)
+   addedByGroup.set(JSON.stringify([booking.importSource.fileId,booking.targetPositionId]),booking.id);
  }
  const linked=new Map();
  for(const row of identity.rows){

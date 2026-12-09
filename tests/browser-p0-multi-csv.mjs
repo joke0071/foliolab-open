@@ -16,6 +16,7 @@ import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
 import {bitpanda,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
+import {fxConversion,fxFile,fxFunding,fxReuseFee} from './kraken-fiat-exchange-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -729,8 +730,47 @@ async function run(name){
    await undoFromKeyboard(offline.undoButton,dependent);
    await origin.setOffline(false);
   }
-  assert.deepEqual(jsErrors,[]);
   console.log(name+' Alltag · 320/390 CSS-px, Offline-Neustart, Fokus, Live-Regionen');
+
+  await reset();await picker(fxFile(fxFunding));await save();
+  const beforeFX=await read();
+  await picker(fxFile(fxConversion.slice(0,2)),true);await preview();
+  await page.getByText(/passenden FEE-Ledger-Abgang/).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),beforeFX);
+
+  await picker(fxFile(),true);await preview();
+  await page.getByText('75.35 EUR → 81.2 USD · 0.025 FEE verbraucht',{exact:true}).waitFor();
+  assert.deepEqual(await read(),beforeFX);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),beforeFX);
+  await picker(fxFile());await save();
+  const afterFX=await read();
+  assert.equal(afterFX.revision,beforeFX.revision+1);
+  assert.equal(afterFX.model.bookings.filter(b=>b.type==='transfer').length,1);
+  assert.deepEqual(afterFX.model.positions.map(p=>[p.currency,p.quantityExact]).sort(),[['EUR','104.65'],['USD','81.2']]);
+  assert.deepEqual(portfolioExternalFlows(afterFX.model),portfolioExternalFlows(beforeFX.model));
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  await picker(fxFile(fxConversion,'Synthetic-FX-Renamed.csv'));
+  await page.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();await closed();
+  assert.deepEqual(await read(),afterFX);
+
+  const fxBackup=await exportThroughUI();
+  await cleanProfile(async target=>{
+   await restoreThroughUI(target,fxBackup);
+   const restored=await read(target);
+   await picker(fxFile(fxReuseFee),false,target);await preview(target);
+   await target.getByText(/FEE-Ledger-ID oder Fiatbein gehört bereits/).waitFor();
+   assert.equal(await target.locator('#saveDialog').isVisible(),false);
+   assert.deepEqual(await read(target),restored);
+  });
+  await open(page);await undo(beforeFX);
+  await picker(fxFile());await save();
+  assert.deepEqual(portfolioExternalFlows((await read()).model),portfolioExternalFlows(beforeFX.model));
+  console.log(name+' · Kraken EUR/USD: Picker, Vorschau/Abbruch, FEE-Einmalbindung, Umbenennung, Reload, Restore und Undo');
+  assert.deepEqual(jsErrors,[]);
  }catch(error){
   console.error(name,await page.locator('#editDialog').innerText(),await page.locator('#toast').innerText(),jsErrors);
   throw error;

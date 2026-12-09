@@ -235,6 +235,10 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
  const {kind,accounts,positions,bookings,selectedEntries,counterparts}=scope,draft=structuredClone(model);
  const localPositions=new Map(model.positions.map(p=>[p.id,p]));
  const livePost=post=>!positions.has(post.positionId)&&!accounts.has(post.accountId);
+ const selectedJournals=new Set(model.bookings.filter(b=>bookings.has(b.id)).map(b=>b.journalEntryId));
+ if(model.journalEntries.some(entry=>entry.krakenFiatExchange&&
+  (selectedJournals.has(entry.id)||entry.postings.some(post=>!livePost(post)))))
+  throw Error('Vollständigen Kraken-EUR/USD-Umtausch über die Rücknahme des CSV-Imports entfernen.');
  const selected=model.bookings.filter(b=>bookings.has(b.id));
  const shadow=new Set(selectedEntries?[]:model.bookings.filter(b=>positions.has(b.targetPositionId)||positions.has(b.cashPositionId)).map(b=>b.id));
  const pairedGroups=new Set(selected.map(b=>b.transferGroupId).filter(Boolean));

@@ -6,6 +6,7 @@ import {FX_UNKNOWN} from './fx-state.js';
 export const UNPRICED_KRAKEN_BUY='unpriced-kraken-usd-buy';
 export const UNPRICED_KRAKEN_CASH='unpriced-kraken-usd-cash';
 export const UNPRICED_USD_PRINCIPAL='unpriced-native-usd-principal';
+export const KRAKEN_FIAT_EXCHANGE='kraken-fiat-exchange';
 
 /** Existing canonical-day check shared by readers and journal validation.
  * Validity depends only on the primitive day, never on portfolio or clock.
@@ -196,6 +197,19 @@ export function validateJournalEntry(entry){
   entry.evidenceIds.length>64||new Set(entry.evidenceIds).size!==entry.evidenceIds.length||
   entry.evidenceIds.some(value=>typeof value!=='string'||!/^([a-f0-9]{64})$/.test(value))))
   throw Error('Belegreferenzen im Journal sind ungültig.');
+ if(entry.status===KRAKEN_FIAT_EXCHANGE||entry.krakenFiatExchange!==undefined){
+  const proof=entry.krakenFiatExchange,[debit,credit]=entry.postings;
+  if(entry.status!==KRAKEN_FIAT_EXCHANGE||entry.source!=='kraken-uh03-v1'||!entry.sourceTime||entry.type!=='transfer'||
+   entry.cashPositionId!==null||entry.postings.length!==2||debit.role!=='transfer-out'||credit.role!=='transfer-in'||
+   !debit.positionId||!credit.positionId||debit.positionId===credit.positionId||!debit.accountId||!credit.accountId||
+   debit.accountId===credit.accountId||units(debit.quantityDeltaExact)>=0n||units(credit.quantityDeltaExact)<=0n||
+   units(credit.amountBookEURExact)<=0n||!proof||Object.keys(proof).sort().join(',')!=='fee,feeBalance,feeId,payload,predecessorFeeId'||
+   !entry.evidenceIds?.includes(proof.feeId)||!/^([a-f0-9]{64})$/.test(proof.payload)||
+   proof.predecessorFeeId!==null&&(!/^([a-f0-9]{64})$/.test(proof.predecessorFeeId)||proof.predecessorFeeId===proof.feeId)||
+   ![proof.fee,proof.feeBalance].every(n=>typeof n==='string'&&n===exact(units(n)))||
+   units(proof.fee)<=0n||units(proof.feeBalance)<0n)
+   throw Error('Kraken-EUR/USD-Umtausch: widersprüchlicher Journal- oder Gebührenbeleg.');
+ }
  if(entry.importTransfer!==undefined){
   const meta=entry.importTransfer,p=entry.postings[0];
   if(!entry.sourceTime||!entry.evidenceIds||!['deliver_in','deliver_out'].includes(entry.type)||
@@ -288,6 +302,42 @@ export function validateJournalEntry(entry){
  }
 
  return entry;
+}
+
+export function validateKrakenFiatExchanges(model){
+ const entries=model.journalEntries.filter(j=>j.status===KRAKEN_FIAT_EXCHANGE||j.krakenFiatExchange!==undefined);
+ const conversions=model.bookings.filter(b=>b.reconciliationStatus===KRAKEN_FIAT_EXCHANGE);
+ if(entries.length!==conversions.length)throw Error('Kraken-EUR/USD-Umtausch ohne vollständigen Journalbeleg.');
+ if(!entries.length)return;
+ const ids=new Set(entries.map(entry=>entry.id)),bookings=new Map();
+ for(const b of model.bookings){
+  if(!ids.has(b.journalEntryId))continue;
+  if(bookings.has(b.journalEntryId))throw Error('Kraken-EUR/USD-Umtausch hat mehrere Buchungen.');
+  bookings.set(b.journalEntryId,b);
+ }
+ const positions=new Map(model.positions.map(p=>[p.id,p])),accounts=new Map(model.accounts.map(a=>[a.id,a]));
+ const flows=new Set(model.externalCashFlows.map(f=>f.id)),seen=new Set(),lastByProvider=new Map();
+ entries.sort((a,b)=>a.sourceTime?.localeCompare(b.sourceTime)??0);
+ for(const entry of entries){
+  validateJournalEntry(entry);
+  const [out,incoming]=entry.postings,b=bookings.get(entry.id),p=positions.get(out.positionId),target=positions.get(incoming.positionId);
+  const {feeId}=entry.krakenFiatExchange,eur=p?.currency==='EUR'?exact(-units(out.quantityDeltaExact)):incoming.quantityDeltaExact;
+  if(seen.has(feeId)||!p||!target||p.providerId!==target.providerId||[p,target].some(x=>x.kind!=='cash'||x.wallet?.enabled||
+   accounts.get(x.accountId)?.currency!==x.currency)||[p.currency,target.currency].sort().join(',')!=='EUR,USD'||
+   out.accountId!==p.accountId||incoming.accountId!==target.accountId||incoming.amountBookEURExact!==eur||
+   !b||b.id!==entry.id||b.type!=='transfer'||b.date!==entry.date||b.positionId!==p.id||b.targetPositionId!==target.id||
+   b.quantityExact!==exact(-units(out.quantityDeltaExact))||b.targetQuantityExact!==incoming.quantityDeltaExact||b.amountExactEUR!==eur||
+   b.amountEUR!==Number(eur)||b.accountId!==p.accountId||b.external!==false||b.transferMatch||b.cashPositionId!==null||
+   b.fxRate!==null||b.taxEUR!==null||b.feeEUR!==0||b.costsVerified!==false||entry.evidenceIds.length!==3||
+   b.reconciliationStatus!==KRAKEN_FIAT_EXCHANGE||b.importSource?.sourceId!==entry.source||!sourceUnmodified({journalEntries:[entry]},b)||flows.has(b.id))
+   throw Error('Kraken-EUR/USD-Umtausch: Buchung oder exklusive FEE-Ledger-ID widersprüchlich.');
+  const previous=lastByProvider.get(p.providerId),proof=entry.krakenFiatExchange;
+  if(proof.predecessorFeeId!==(previous?.krakenFiatExchange.feeId??null)||previous&&
+   (previous.sourceTime>=entry.sourceTime||units(previous.krakenFiatExchange.feeBalance)!==units(proof.feeBalance)+units(proof.fee)))
+   throw Error('Kraken-EUR/USD-Umtausch: gespeicherter FEE-Saldo oder Vorgänger widersprüchlich.');
+  lastByProvider.set(p.providerId,entry);
+  seen.add(feeId);
+ }
 }
 function validateUnpricedKrakenBuys(model,pendingJournalId){
  const byJournal=new Map(),positions=new Map(model.positions.map(p=>[p.id,p]));
@@ -833,7 +883,8 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
    post(kind==='deposit'||kind==='withdraw'?'external-clearing':kind==='fee'?'fee':kind==='tax'?'tax':'income',amt===FX_UNKNOWN?FX_UNKNOWN:-amt);
  }else if(kind==='transfer'){
    const target=copy.positions.find(x=>x.id===v.targetPositionId);
-   post('transfer-out',cash===null?FX_UNKNOWN:-cash,p,-qty);post('transfer-in',cash===null?FX_UNKNOWN:cash,target,qty);
+   post('transfer-out',cash===null?FX_UNKNOWN:-cash,p,-qty);
+   post('transfer-in',cash===null?FX_UNKNOWN:cash,target,v.krakenFiatExchange?units(v.targetQuantity):qty);
  }else if(kind==='swap'||kind==='merger'){
    const target=copy.positions.find(x=>x.id===v.targetPositionId);
    post('nonmonetary-out',zero,p,-qty);
@@ -849,9 +900,10 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
   ...(v.opening?{opening:structuredClone(v.opening)}:{}),
   ...(v.netSettlement?{netSettlementId:v.netSettlement.id}:{}),
   ...(cash===null&&kind==='transfer'?{nativeCurrency:'USD'}:{}),
-  status:cash===null&&['buy','sell'].includes(kind)?UNPRICED_KRAKEN_BUY:
+  status:v.krakenFiatExchange?KRAKEN_FIAT_EXCHANGE:cash===null&&['buy','sell'].includes(kind)?UNPRICED_KRAKEN_BUY:
    fx===null&&!v.opening&&p.kind==='cash'&&['deposit','withdraw','interest','fee'].includes(kind)?UNPRICED_KRAKEN_CASH:cash===null&&!v.opening?UNPRICED_USD_PRINCIPAL:v.netSettlement?'unresolved-net-settlement':kind==='fee'&&p.kind==='crypto'?'unpriced-asset-fee':['buy','sell'].includes(kind)&&!linkedCash?'unresolved-clearing':'recorded',
-  source:'manual'};
+  source:'manual',...(v.krakenFiatExchange?{source:'kraken-uh03-v1',sourceTime:v.sourceTime,
+   evidenceIds:[v.krakenFiatExchange.feeId],krakenFiatExchange:structuredClone(v.krakenFiatExchange)}:{})};
  return validateJournalEntry(entry);
 }
 /**
@@ -861,7 +913,7 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
  * @param {object} input
  * @returns {Transaction}
  */
-export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false}={}){
+export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false,sourceQualifiedKrakenFiatExchange=false}={}){
  if(!TX_TYPES[input?.type]||input.type==='flatex_cancellation')throw Error('Buchungstyp wird nicht unterstützt.');
  if(!dateOk(input.date))throw Error('Ungültiges Datum.');
  // A form's FX text is never permission to bypass historical FX/fee evidence.
@@ -891,6 +943,14 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  if((fee>0n||tax>0n)&&!['buy','sell'].includes(kind))throw Error('Nebenkosten für diesen Vorgang bitte separat als Gebühren-/Steuerbuchung erfassen.');
  if(p.kind==='cash'&&['buy','sell'].includes(kind))throw Error('Geldkonten über Ein-/Auszahlung oder Transfer buchen, nicht als Wertpapier kaufen/verkaufen.');
  const cashTransfer=kind==='transfer'&&p.kind==='cash';
+ const krakenFiatExchange=input.krakenFiatExchange;
+ const targetExchange=krakenFiatExchange?checkTarget(copy,p,input.targetPositionId):null;
+ if(krakenFiatExchange&&(!sourceQualifiedKrakenFiatExchange||!cashTransfer||input.opening||input.cashPositionId||input.netSettlement||
+  targetExchange.kind!=='cash'||p.providerId!==targetExchange.providerId||p.accountId===targetExchange.accountId||
+  [p.currency,targetExchange.currency].sort().join(',')!=='EUR,USD'||[p,targetExchange].some(x=>x.wallet?.enabled||
+   x.managementSource==='wallet'||x.representedByPositionId||basis(x)!==null||x.realizedPnLExact!=null||x.realizedPnLEUR!=null||
+   !copy.accounts.some(a=>a.id===x.accountId&&a.providerId===p.providerId&&a.currency===x.currency))))
+  throw Error('Kraken-EUR/USD-Umtausch benötigt zwei belegte eigene Spot-Geldbereiche.');
  const nativeBuy=input.tradeAmountUSDExact!==undefined;
  if(nativeBuy&&(!sourceQualifiedKrakenBuy||!(input.nativeLedgerUSD?['buy','sell'].includes(kind):kind==='buy'&&p.symbol==='ETH')||
   p.kind!=='crypto'||p.currency!=='EUR'||
@@ -907,10 +967,11 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
   if(t.kind!=='cash'||t.currency!=='USD'||t.providerId!==p.providerId||t.accountId===p.accountId||unitPrice!==units(1)||String(input.feeEUR)!=='0'||String(input.taxEUR)!=='0'||words(input.fxSource)||words(input.fxRateDate)||[p,t].some(x=>x.price!==1||units(x.priceExact??x.price)!==units(1)||[x.costBasisExact,x.costBasisEUR,x.realizedPnLExact,x.realizedPnLEUR].some(v=>v!=null)))throw Error('Unbewerteter USD-Transfer benötigt zwei eigene USD-Geldbereiche ohne Kosten-/Ergebnisannahme.');
  }
  const fraction=fractionalSale(copy,p,kind,input,qty,prev,unitPrice,fee,tax);
- const fx=unpriced||unpricedBuy||unpricedCash?null:nativeBuy?amount(input.fxRate,1n):fraction?fraction.fx:p.currency==='EUR'?units(1):input.opening&&kind==='deliver_in'?null:input.fxRate==null||input.fxRate===''?(()=>{throw Error('Bitte eine gültige Zahl als historischen Wechselkurs eingeben.');})():amount(input.fxRate,1n);
+ const fx=krakenFiatExchange||unpriced||unpricedBuy||unpricedCash?null:nativeBuy?amount(input.fxRate,1n):fraction?fraction.fx:p.currency==='EUR'?units(1):input.opening&&kind==='deliver_in'?null:input.fxRate==null||input.fxRate===''?(()=>{throw Error('Bitte eine gültige Zahl als historischen Wechselkurs eingeben.');})():amount(input.fxRate,1n);
  if(input.tradeAmountEURExact!==undefined&&(!['buy','sell'].includes(kind)||p.currency!=='EUR'))throw Error('Exakter Ausführungsbetrag benötigt einen EUR-Kauf oder -Verkauf.');
  const nativeGross=nativeBuy?amount(input.tradeAmountUSDExact,1n):mul(qty,unitPrice);
- const cash=unpriced||unpricedBuy||unpricedCash||input.opening&&kind==='deliver_in'?null:fraction?fraction.euroGross:input.tradeAmountEURExact===undefined?mul(nativeGross,fx):amount(input.tradeAmountEURExact,1n);
+ const cash=krakenFiatExchange?(p.currency==='EUR'?qty:amount(input.targetQuantity,1n)):
+  unpriced||unpricedBuy||unpricedCash||input.opening&&kind==='deliver_in'?null:fraction?fraction.euroGross:input.tradeAmountEURExact===undefined?mul(nativeGross,fx):amount(input.tradeAmountEURExact,1n);
  const b=basis(p);let changed=false,linkedCash=null;
  const net=input.netSettlement;
  if(net){
@@ -948,10 +1009,10 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  case 'deliver_out':positive();enough();setQ(p,prev-qty);if(p.kind==='cash')setBasis(p,null);changed=true;break;
  case 'transfer':{
    positive();enough();const target=checkTarget(copy,p,input.targetPositionId);
-   if(assetKey(p)!==assetKey(target)||p.currency!==target.currency)throw Error('Interner Transfer erfordert dasselbe Asset und dieselbe Währung.');
+   if(!krakenFiatExchange&&(assetKey(p)!==assetKey(target)||p.currency!==target.currency))throw Error('Interner Transfer erfordert dasselbe Asset und dieselbe Währung.');
    if(target.wallet?.enabled)throw Error('Automatisches Wallet-Ziel ist nicht manuell veränderbar.');
    const targetBasisBefore=basisBeforeReceipt(target);
-   setQ(p,prev-qty);setQ(target,q(target)+qty);
+   setQ(p,prev-qty);setQ(target,q(target)+(krakenFiatExchange?amount(input.targetQuantity,1n):qty));
    if(p.kind==='cash'){
     const taken=b===null||prev===0n?null:proportional(b,qty,prev);
     setBasis(p,taken===null?null:b-taken);
@@ -993,10 +1054,10 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  }
  const entry=remember(copy,p,cashTransfer?{...input,unitPrice:1}:fraction?{...input,unitPrice:exact(unitPrice),fxSource:fraction.source??input.fxSource,fxRateDate:fraction.source?input.date:input.fxRateDate}:input,qty,fee,tax,fx,cash);
  if(input.opening){entry.opening=structuredClone(input.opening);entry.external=true;}
- if(unpriced){entry.taxEUR=null;entry.costsVerified=false;}
+ if(unpriced||krakenFiatExchange){entry.taxEUR=null;entry.costsVerified=false;}
  if(net){entry.netSettlement=structuredClone(net);entry.feeEUR=null;entry.taxEUR=null;entry.costsVerified=false;copy.version=Math.max(copy.version,5);}
  if(kind==='fee'&&p.kind==='crypto'){entry.amountEUR=null;entry.amountExactEUR=null;entry.unitPrice=null;entry.feeEUR=null;entry.taxEUR=null;entry.costsVerified=false;}
- if(kind==='transfer'||kind==='swap'||kind==='merger')entry.targetQuantityExact=kind==='transfer'?exact(qty):exact(amount(input.targetQuantity,1n));
+ if(kind==='transfer'||kind==='swap'||kind==='merger')entry.targetQuantityExact=kind==='transfer'&&!krakenFiatExchange?exact(qty):exact(amount(input.targetQuantity,1n));
  if(kind==='split'){entry.ratioNumerator=String(input.ratioNumerator??input.quantity);entry.ratioDenominator=String(input.ratioDenominator??1);}
  if(kind==='correction')entry.targetQuantityExact=exact(amount(input.targetQuantity??input.quantity));
  if(kind==='ticker_change')entry.newSymbol=p.symbol;

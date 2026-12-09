@@ -6,6 +6,26 @@ import {units,exact} from './decimal.js';
 const digest=v=>sourceDigest(JSON.stringify(v));
 const streamOf=v=>JSON.stringify([v.asset,v.wallet,v.subclass]);
 const abs=n=>n<0n?-n:n;
+const feeCredit=v=>v.type==='trade'&&v.subclass==='internal'&&v.asset==='FEE';
+const fiatSpot=v=>v.type==='trade'&&['','tradespot'].includes(v.subtype)&&v.aclass==='currency'&&v.wallet==='spot / main';
+const ledgerIdentity=txid=>digest(['kraken-ledger-v1',txid]);
+function fiatExchange(rows,credits,feeIdentities,observations){
+ if(rows.length!==2||credits.length!==1||rows.some(r=>!fiatSpot(r.values)||r.values.subclass!=='fiat'||r.issues.length)||
+  rows.map(r=>r.values.asset).sort().join(',')!=='EUR,USD'||rows.some(r=>r.amountExact===null||r.feeExact===null||r.balanceExact===null))return null;
+ const debit=rows.find(r=>units(r.amountExact)<0n),credit=rows.find(r=>units(r.amountExact)>0n);
+ const claims=rows.filter(r=>units(r.feeExact)>0n),[fee]=credits,v=fee.values;
+ const feeId=ledgerIdentity(v.txid);
+ if(!debit||!credit||claims.length!==1||claims[0].values.feecurrency!=='FEE'||
+  !fiatSpot(v)||v.feecurrency!=='FEE'||v.time!==debit.values.time||v.time!==credit.values.time||fee.transferHash||
+  !v.refid||v.refid!==debit.values.refid||!v.txid||feeIdentities.get(feeId)?.size!==1||observations.has(feeId)||
+  fee.issues.some(issue=>!issue.startsWith('Identische txid-Wiederholung')))return null;
+ const n=fee.numbers;
+ if(n.amount===null||n.fee===null||n.balance===null||units(n.balance)<0n||
+  !(units(n.amount)<0n&&n.fee==='0'||n.amount==='0'&&units(n.fee)>0n)||
+  units(n.fee)-units(n.amount)!==units(claims[0].feeExact))return null;
+ return {feeId,fee:claims[0].feeExact,feeBalance:n.balance,
+  payload:digest(KRAKEN_LEDGER_HEADERS.map(h=>v[h]))};
+}
 /** Documentary multi-asset principal allocation, never pairing by aggregate sum.
  * One native reference/time owns exactly one debit and credit per declared asset.
  * Wallet names/direction, subclass and zero fees are part of this bounded proof.
@@ -31,7 +51,7 @@ export function krakenAutoallocationPairs(rows){
 /** Each Ledger ID owns its complete payload; refid groups never replace leg identities. */
 export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
  if(!Array.isArray(inputs)||!inputs.length||inputs.length>20)throw Error('Kraken: 1 bis 20 Originaldateien erforderlich.');
- const trades=[],fx=[],observations=new Map(),conflicts=new Set();let repeated=0,total=0;
+ const trades=[],fx=[],observations=new Map(),conflicts=new Set(),fees=new Map(),feeIdentities=new Map();let repeated=0,total=0;
  for(const [fileIndex,input] of inputs.entries()){
   const doc=typeof input==='string'?parseKrakenLedgerCSV(input):input;total+=doc.rows.length;
   if(total>5000)throw Error('Kraken: insgesamt maximal 5.000 Quellzeilen.');
@@ -39,11 +59,20 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
   if(doc.kind==='kraken-fx'){fx.push(doc);continue;}
   for(const row of doc.rows){
    const v=row.values;
-   if(v.type==='trade'&&v.subclass==='internal'&&v.asset==='FEE')continue;
+   if(feeCredit(v)){
+    if(nativeAccounting){
+     const identity=ledgerIdentity(v.txid),signature=JSON.stringify([KRAKEN_LEDGER_HEADERS.map(h=>v[h]),row.transferHash??null]);
+     const list=fees.get(v.refid)??new Map();
+     list.set(signature,row);fees.set(v.refid,list);
+     const seen=feeIdentities.get(identity)??new Set();
+     seen.add(signature);feeIdentities.set(identity,seen);
+    }
+    continue;
+   }
    if(nativeAccounting&&v.type==='earn'&&['autoallocation','autoallocate'].includes(v.subtype))continue;
    const payloadDigest=digest([...KRAKEN_LEDGER_HEADERS.map(h=>[h,v[h]]),...(row.transferHash?[['txhash',row.transferHash]]:[])]);
    // Source account binding is deliberately absent here, supplied by the later confirmed import.
-   const identity=v.txid?digest(['kraken-ledger-v1',v.txid]):null;
+   const identity=v.txid?ledgerIdentity(v.txid):null;
    const key=identity??digest(['unidentified',observations.size,payloadDigest]);
    const prior=observations.get(key);
    if(prior){if(prior.payloadDigest!==payloadDigest)conflicts.add(key);else repeated++;}
@@ -75,8 +104,14 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
  const result=[...groups.values()].map(g=>{
   const issues=g.rows.flatMap(r=>r.issues),nonzero=g.rows.filter(r=>r.amountExact!==null&&units(r.amountExact)!==0n);
   const positive=nonzero.filter(r=>units(r.amountExact)>0n),negative=nonzero.filter(r=>units(r.amountExact)<0n);
+  const conversion=nativeAccounting?fiatExchange(g.rows,[...(fees.get(g.rows[0].values.refid)?.values()??[])],feeIdentities,observations):null;
   let kind='unresolved';
-  if(g.rows.every(r=>['trade','spend','receive'].includes(r.values.type))&&positive.length===1&&negative.length===1)kind='exchange';
+  if(conversion)kind='fiat-exchange';
+  else if(g.rows.every(r=>['trade','spend','receive'].includes(r.values.type))&&positive.length===1&&negative.length===1){
+   kind='exchange';
+   if(nativeAccounting&&g.rows.every(r=>r.values.subclass==='fiat')&&g.rows.map(r=>r.values.asset).sort().join(',')==='EUR,USD')
+    issues.push('EUR/USD-Umtausch benötigt zwei belegte Fiatbeine und genau einen passenden FEE-Ledger-Abgang.');
+  }
   else if(g.rows.every(r=>r.values.type==='earn'&&r.values.subtype==='reward')&&positive.length===1&&!negative.length)kind='reward';
   else if(g.rows.every(r=>r.values.type==='transfer'||r.values.type==='earn'&&['allocation','deallocation','autoallocation','autoallocate'].includes(r.values.subtype))&&positive.length===1&&negative.length===1&&positive[0].values.asset===negative[0].values.asset&&units(positive[0].amountExact)===-units(negative[0].amountExact))kind='internal-transfer';
   else if(krakenAutoallocationPairs(g.rows))kind='internal-transfer-batch';
@@ -94,7 +129,9 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
    outgoing:negative.map(r=>({identity:r.identity,streamId:r.streamId,quantityExact:exact(abs(units(r.amountExact)))})),
    incoming:positive.map(r=>({identity:r.identity,streamId:r.streamId,quantityExact:r.amountExact})),
    movements:[...movements.values()].map(m=>({streamId:m.streamId,asset:m.asset,wallet:m.wallet,subclass:m.subclass,amountExact:m.known?exact(m.amount):null,feeExact:m.known?exact(m.fee):null,deltaExact:m.known?exact(m.amount-m.fee):null})),
-   payloadDigest:digest(g.rows.map(r=>[r.identity,r.payloadDigest]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))))};
+   ...(conversion?{fiatExchange:conversion}:{}),
+   payloadDigest:digest([...g.rows.map(r=>[r.identity,r.payloadDigest]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),
+    ...(conversion?[[conversion.feeId,conversion.payload]]:[])])};
  });
  if(fx.length&&!trades.length)throw Error('Kraken: Zum FX-Beleg den zugehörigen Trades-Export ergänzen.');
  if(trades.length){

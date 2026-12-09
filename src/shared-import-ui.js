@@ -69,6 +69,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
  const evidence=Math.max(amended.length+nativeEvidence,plan.evidenceUpdates);
  const unknown=draft.journalEntries.filter(entry=>!priorEntries.has(entry.id)&&
   entry.postings.some(post=>post.amountBookEURExact===FX_UNKNOWN));
+ const conversions=draft.journalEntries.filter(entry=>entry.krakenFiatExchange&&!priorEntries.has(entry.id));
  const newAccounts=[...accounts.values()].filter(a=>!knownAccounts.has(a.id));
  const summary=[
   plan.count+' neue Buchung'+(plan.count===1?'':'en'),
@@ -109,6 +110,11 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
   (newAccounts.length?'<h4>Neue Konten</h4><ul>'+newAccounts.map(a=>'<li>'+esc(accountLabel(a))+'</li>').join('')+'</ul>':'')+
   '<h4>Saldoänderungen je Konto</h4>'+(impactRows.length?'<ul>'+impactRows.map(([id,assets])=>'<li><strong>'+esc(accountLabel(accounts.get(id)))+'</strong><span>'+
    esc(assets.map(([asset,delta])=>(delta>0n?'+':'')+exact(delta)+' '+asset).join(' · '))+'</span></li>').join('')+'</ul>':'<p>Keine Saldoänderung.</p>')+
+  (conversions.length?'<h4>Interne Kraken-Währungsumtausche</h4><ul>'+conversions.map(entry=>{
+   const [out,incoming]=entry.postings;
+   return '<li>'+esc(exact(-units(out.quantityDeltaExact))+' '+positions.get(out.positionId).currency+' → '+
+    incoming.quantityDeltaExact+' '+positions.get(incoming.positionId).currency+' · '+entry.krakenFiatExchange.fee+' FEE verbraucht')+'</li>';
+  }).join('')+'</ul>':'')+
   (unknown.length?'<details><summary>'+unknown.length+' Buchung'+(unknown.length===1?'':'en')+' mit offener EUR-Bewertung (UNKNOWN)</summary><ul>'+unknown.map(entry=>{
    const booking=journalBookings.get(entry.id);
    return '<li>'+esc(booking?idLabel(booking.id,lookup,owners):entry.date)+'</li>';
