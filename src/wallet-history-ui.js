@@ -62,7 +62,7 @@ function issueLabel(code){
 }
 export function createWalletHistoryUI({getModel,commit,commitBooking=commit,getRevision,assertCurrent,readEthereumCheckpoint,replaceEthereumCheckpoint}){
  let evidenceUI,unifiedUI,linkPreviewBaseline=null,ethereumPreview=null;
- let ethereumPending=null,checkpointLoading=false,legacyCheckpoint=null;
+ let ethereumPending=null,checkpointRead=null,legacyCheckpoint=null;
  const ethereumConflicts=new Set();
  const sessionFor=positionId=>model().walletHistory?.sessions.find(session=>session.id==='wallet-history:'+positionId);
  const conflictKey=positionId=>'foliolab-open-ethereum-reorg-'+sourceDigest(positionId);
@@ -90,7 +90,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,getR
  const model=()=>getModel();
  const source=()=>chain()==='cosmos'?'archivierter Cosmos-Hub-Beleg':selected.wallet.chain.startsWith('btc')?'blockstream.info':['sol','spl'].includes(selected.wallet.chain)?new URL(model().settings.solanaRpc).hostname:'eth.blockscout.com';
  const chain=()=>cosmosRewardWallet(selected)?'cosmos':selected.wallet.chain.startsWith('btc')?'btc':['sol','spl'].includes(selected.wallet.chain)?'sol':'eth';
- function busy(value){running=value;const blocked=value||calculating||checkpointLoading;setLoading(el('status'),blocked);for(const field of dialog.querySelectorAll('select,input'))field.disabled=blocked;el('start').disabled=blocked;el('accept').disabled=blocked||!preview;el('discard').disabled=blocked;if(el('link-read'))el('link-read').disabled=blocked;el('cancel').disabled=!blocked;
+ function busy(value){running=value;const blocked=value||calculating||checkpointRead!==null;setLoading(el('status'),blocked);for(const field of dialog.querySelectorAll('select,input'))field.disabled=blocked;el('start').disabled=blocked;el('accept').disabled=blocked||!preview;el('discard').disabled=blocked;if(el('link-read'))el('link-read').disabled=blocked;el('cancel').disabled=!blocked;
   const entry=cache.get(id()),pending=model().walletHistory?.pending.some(p=>p.id===id()),eth=chain()==='eth';
   el('resume').hidden=chain()==='cosmos';
   el('resume').disabled=blocked||chain()==='cosmos'||(eth?!ethereumPending||Boolean(preview):!entry&&!pending);
@@ -167,7 +167,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,getR
   if(getRevision()!==revision||revision===null&&model()!==baseline)throw Error('cursor-portfolio-changed');
  }
  async function run(resume=false){
-  if(running||calculating||checkpointLoading)return;
+  if(running||calculating||checkpointRead!==null)return;
   linkPreviewBaseline=null;ethereumPreview=null;
   preview=null;restartNeeded=false;el('accept').hidden=true;controller=new AbortController();busy(true);setStatus('Historie wird abgerufen. Es werden keine Wallet-Signaturen angefordert.');
   const key=id(),p=selected,w=p.wallet,eth=chain()==='eth',baseline=model(),revision=getRevision();
@@ -250,7 +250,8 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,getR
   if(!selected)return;
   restartNeeded=hasEthereumConflict(positionId);limit=100;
   const eth=chain()==='eth';
-  checkpointLoading=eth;
+  const read=eth?Symbol():null;
+  checkpointRead=read;
   el('link-local').hidden=!linkWallet(selected);el('link-local').classList.toggle('hidden',!linkWallet(selected));el('link-file').value='';el('link-consent').checked=false;
   el('wallet').value=selected.id;
   for(const field of ['view','period','from'])el(field).closest('label').hidden=chain()==='cosmos';
@@ -258,18 +259,22 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,getR
   evidenceUI?.refresh();unifiedUI?.refresh();show(stored());busy(false);
   const pending=model().walletHistory?.pending.some(p=>p.id===id());
   let action=restartNeeded?'Blockchain-Stand oder Quelldaten widersprüchlich. Bitte neu abrufen.':cache.has(id())||pending&&!eth?'Vorheriger Abruf kann fortgesetzt werden.':'Zum Starten Historie abrufen.';
-  if(eth){
+  if(read){
    try{
     const baseline=model(),revision=getRevision();
     await assertEthereumCurrent(revision,baseline);
+    if(checkpointRead!==read)return;
     const raw=await readCheckpoint();
+    if(checkpointRead!==read)return;
     if(raw!==null){
      ethereumPending=decodeEthereumCheckpoint(raw,revision,ethereumScope(model(),positionId).identity);
      action='Vorheriger Abruf kann nach erneuter Quellenprüfung fortgesetzt werden.';
     }else if(revision===null)action+=' Nach einem Neustart die Historie neu abrufen.';
    }catch(e){
+    if(checkpointRead!==read)return;
     restartNeeded=true;action=issueLabel(e.message)+' Bitte neu abrufen.';
-   }finally{checkpointLoading=false;busy(false);}
+   }
+   checkpointRead=null;busy(false);
   }
   setStatus('Quelle: '+source()+'. '+action);
  }
@@ -293,8 +298,9 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,getR
   unifiedUI=createUnifiedBitcoinUI({host:unifiedHost,getModel:model,getContext:()=>({positionId:selected?.id,bitcoin:selected?.wallet.chain.startsWith('btc')}),commit:commitBooking,isBusy:()=>running||calculating,onBusy:value=>busy(value)});
   configureModal(dialog,{
    beforeClose:()=>{
-    if(checkpointLoading)return false;
     if(running){controller?.abort();calculationController?.abort();return false;}
+    // An unfinished checkpoint read must not update a later dialog opening.
+    checkpointRead=null;
     calculationController?.abort();++calculation;calculating=false;preview=null;
    },
    focusFallback:()=>[...document.querySelectorAll('[data-action="wallet-history"]')].find(button=>button.dataset.id===selected?.id)
@@ -302,7 +308,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,getR
   el('wallet').onchange=()=>choose(el('wallet').value);for(const field of ['period','from','view'])el(field).onchange=()=>show(preview||stored(),Boolean(preview));
   el('start').onclick=()=>run(false);el('resume').onclick=()=>run(true);el('cancel').onclick=()=>{controller?.abort();calculationController?.abort();};
   el('discard').onclick=async()=>{
-   if(running||calculating||checkpointLoading)return;
+   if(running||calculating||checkpointRead!==null)return;
    busy(true);
    try{
     if(chain()==='eth'&&ethereumPending){
