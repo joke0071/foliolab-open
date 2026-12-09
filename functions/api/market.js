@@ -1,4 +1,4 @@
-import {indicators} from '../../src/market-indicators.js';
+import {compareObservations,indicators,sameMarketSeries,validMarketFailure,validObservation} from '../../src/market-indicators.js';
 
 import {usEquitySentiment} from '../../worker/src/us-equity-sentiment.js';
 
@@ -6,6 +6,14 @@ const day=86400000;
 const csvURL=id=>'https://fred.stlouisfed.org/graph/fredgraph.csv?id='+id;
 const userAgent='FolioLab/1.0 (+https://foliolab.pages.dev)';
 const series={fed:'DFF',usd:'DTWEXBGS',usMood:'SP500'};
+// These identify the producer's actual datasets. The browser contract independently
+// checks whether each dataset still belongs to the configured indicator.
+const primaryIdentity={
+ usMood:['fred',series.usMood+':foliolab-mood-v1'],
+ fed:['fred',series.fed],usd:['fred',series.usd],
+ pe:['eco3min','SP500:pe_ratio'],gold:['datahub','gold:USD:monthly'],
+ btc:['coingecko','bitcoin:USD:daily'],fng:['alternative-me','crypto-fng']
+};
 const files={
  pe:'https://eco3min.fr/dataset/sp500-pe-ratio.csv',
  gold:'https://datahub.io/core/gold-prices/_r/-/data/monthly.csv'
@@ -91,13 +99,13 @@ async function krakenDaily(fetcher,now){
  const rows=candles.slice(0,-1).filter(c=>Number.isSafeInteger(c[0])&&c[0]>0&&c[0]%86400===0&&c[0]*1000+day<=now&&measure(c[4])>0)
   .map(c=>({date:dateKey(c[0]*1000),value:measure(c[4])}));
  const data=rangeRow('btc',rows,now);
- return {...data,provider:'kraken',observedAt:new Date(Date.parse(data.observed)+day-1).toISOString()};
+ return {...data,provider:'kraken',series:'XBTUSD:daily',observedAt:new Date(Date.parse(data.observed)+day-1).toISOString()};
 }
 async function fedFunds(fetcher,now){
  const url='https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?startDate='+tenYearsBefore(dateKey(now-14*day))+'&endDate='+dateKey(now);
  const data=await requestBody(fetcher,url,'New York Fed','json');
  const rows=(data.refRates||[]).filter(r=>r.type==='EFFR').map(r=>({date:r.effectiveDate,value:measure(r.percentRate)}));
- return {...rangeRow('fed',rows,now),provider:'nyfed'};
+ return {...rangeRow('fed',rows,now),provider:'nyfed',series:'EFFR'};
 }
 export async function observation(id,env,fetcher,now){
  const headers={};
@@ -142,7 +150,8 @@ export async function observation(id,env,fetcher,now){
   }
  };
  data=id==='btc'?await backup(primary,()=>krakenDaily(fetcher,now)):id==='fed'?await backup(primary,()=>fedFunds(fetcher,now)):await primary();
- return {id,...data,fetched:new Date(now).toISOString(),expires:expiresAt(id,now,seconds)};
+ const [provider,seriesId]=primaryIdentity[id];
+ return {id,provider,series:seriesId,...data,fetched:new Date(now).toISOString(),expires:expiresAt(id,now,seconds)};
 }
 const json=(value,cacheControl)=>Response.json(value,{headers:{'Cache-Control':cacheControl,'X-Content-Type-Options':'nosniff'}});
 export async function marketResponse(context,cache,fetcher=fetch,now=Date.now()){
@@ -152,17 +161,25 @@ export async function marketResponse(context,cache,fetcher=fetch,now=Date.now())
  // Only the Access-protected Pages project serves the private derived indicator.
  const privatePagesRequest=/^(?:[a-z0-9-]+\.)?foliolab\.pages\.dev$/.test(hostname)
   && Boolean(request.headers.get('Cf-Access-Jwt-Assertion'));
- async function one({id}){
+ async function one(spec){
+  const {id,primary:[provider,series]}=spec;
   if(id==='usMood'&&!privatePagesRequest)return {id,state:'unavailable',upstreamNote:'Cloudflare Access · Anmeldung erforderlich'};
-  const key=origin+'/api/market?cacheVersion=1&series='+id;
-  const previous=await cache.match(key).then(r=>r?.json()).catch(()=>null);
-  if(previous?.retryAfter>now||previous?.expires>now)return previous;
+  const key=origin+'/api/market?cacheVersion=2&series='+encodeURIComponent([id,provider,series].join('/'));
+  const stored=await cache.match(key).then(r=>r?.json()).catch(()=>null);
+  const validPrevious=validObservation(stored,spec);
+  const previous=validPrevious||validMarketFailure(spec,stored)?stored:null;
+  if(previous?.retryAfter>now||validPrevious&&previous.expires>now)return previous;
   let row;
   try{
    row=await observation(id,env,fetcher,now);
-   if(previous?.observed>row.observed)throw Error('Older source release');
+   if(!validObservation(row,spec))throw Error('Unexpected market series');
+   if(validPrevious&&sameMarketSeries(previous,row)&&compareObservations(row,previous)<0)throw Error('Older source release');
   }
-  catch(error){row={...previous,id,upstreamNote:error instanceof MarketSourceError?error.message:'Kein neuer gültiger Datenstand',state:previous?.observed?'cached':'unavailable',retryAfter:now+120000};}
+  catch(error){
+   row={...(validPrevious?previous:{id,provider,series}),
+    upstreamNote:error instanceof MarketSourceError?error.message:'Kein neuer gültiger Datenstand',
+    state:validPrevious?'cached':'unavailable',retryAfter:now+120000};
+  }
   context.waitUntil(cache.put(key,json(row,'public, max-age='+(row.observed?45*86400:120))).catch(()=>{}));
   return row;
  }
