@@ -2569,7 +2569,7 @@ function openSharedCSVImport(files){
 function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
  assertBookingWritable();
  let standardDocuments=null,bookingCSV=null,generation=0;
- const retained=new Set(),accountChoices=Object.create(null),transferChoices=Object.create(null);
+ const retained=new Set(),accountChoices=Object.create(null),transferChoices=Object.create(null),fiatCredits=Object.create(null);
  const description=exchange?'FolioLab-Buchungs-CSV mit Buchungen und Referenzen auswählen.':
   'Originaldateien von flatex, Bittr, Kraken (Hauptbuch), Bitpanda oder Ledger Live auswählen.';
  showDialog(exchange?'FolioLab-Buchungen übernehmen':'CSV importieren','BUCHUNGEN',
@@ -2621,7 +2621,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   $('saveDialog').hidden=true;$('saveDialog').disabled=true;
   $('csvCancelAnalysis').hidden=true;$('csvReview').replaceChildren();$('csvReviewStatus').textContent='';
   retained.clear();
-  for(const choices of [accountChoices,transferChoices])for(const key of Object.keys(choices))delete choices[key];
+  for(const choices of [accountChoices,transferChoices,fiatCredits])for(const key of Object.keys(choices))delete choices[key];
  }
  importEditor.cancelCSVAnalysis=()=>{generation++;analysis.cancel();};
  reset();
@@ -2635,8 +2635,8 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
    importEditor.submitBlocked=!bookingCSV;$('saveDialog').hidden=!bookingCSV;$('saveDialog').disabled=!bookingCSV;
    $('saveDialog').textContent='Import übernehmen';return;
   }
-  const plan=planBookingFileSelection(model,standardDocuments,{accounts:accountChoices,transfers:transferChoices});
-  const result=nativeImportPreview(model,plan,standardDocuments,{retained,transfers:transferChoices});
+  const plan=planBookingFileSelection(model,standardDocuments,{accounts:accountChoices,transfers:transferChoices,fiatCredits});
+  const result=nativeImportPreview(model,plan,standardDocuments,{retained,transfers:transferChoices,fiatCredits});
   const changed=plan.draft!==model;
   if(!changed&&!result.open&&!plan.findings.length&&plan.reports.some(report=>report.duplicates>0)){
    const status=$('bookingImportResult');
@@ -2674,7 +2674,19 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   }
  }
  $('csvReview').addEventListener('change',reviseNativePreview);
- $('csvReview').addEventListener('click',event=>{if(event.target.dataset.importRetain)reviseNativePreview(event);});
+ $('csvReview').addEventListener('click',event=>{
+  if(event.target.dataset.importRetain)reviseNativePreview(event);
+  if(!event.target.matches('[data-check-bitpanda-credit]')||saving||editorSubmitting)return;
+  const fieldset=event.target.closest('[data-bitpanda-credit]');
+  const {bitpandaCredit,creditSource,creditWallet}=fieldset.dataset;
+  fiatCredits[bitpandaCredit]={source:creditSource,positionId:creditWallet};
+  for(const input of fieldset.querySelectorAll('[data-credit-field]'))
+   fiatCredits[bitpandaCredit][input.dataset.creditField]=input.type==='checkbox'?input.checked:input.value;
+  showNativePreview();
+ });
+ $('csvReview').addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&event.target.matches('[data-credit-field]'))event.preventDefault();
+ });
 
  async function read(files){
   reset();
