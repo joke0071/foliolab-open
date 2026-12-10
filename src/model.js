@@ -19,7 +19,7 @@ import {validatePurchaseEvidence} from './purchase-evidence.js';
 import {sourceDigest,validateImportSource,validateCSVSourceState} from './import-identity.js';
 import {rebuildAssets,listingId} from './assets.js';
 import {validateEconomicPosition,valueSign} from './defi.js';
-import {executeTransaction,captureOpenings,validateJournalEntry,ledgerQuantityAudit,restoreJournalCosts,validateTransferMatches,validateUnpricedUSDTransfers,validateKrakenMixedAllocations,validCalendarDate,UNPRICED_KRAKEN_CASH} from './transactions.js';
+import {executeTransaction,captureOpenings,validateJournalEntry,ledgerQuantityAudit,restoreJournalCosts,validateTransferMatches,validateUnpricedUSDTransfers,validateKrakenMixedAllocations,validateKrakenFiatExchanges,validCalendarDate,UNPRICED_KRAKEN_CASH} from './transactions.js';
 import {units,exact,preciseValue,quantityMath,SCALE} from './decimal.js';
 import {currentPositionValues} from './position-history.js';
 import {validateImportedPriceHistory,validateLocalBenchmarks} from './historical-csv.js';
@@ -325,7 +325,7 @@ export function safeImport(raw,{migrate=false,report=null}={}){
     if(!Number.isSafeInteger(entry.sequence)||entry.sequence<1||sequences.has(entry.sequence))throw Error('Backup: Journalreihenfolge ist ungültig oder nicht eindeutig.');
     sequences.add(entry.sequence);
   }
-  validateTransferMatches(m);validateUnpricedUSDTransfers(m);validateKrakenMixedAllocations(m);validateFlatexNetSettlements(m);
+  validateTransferMatches(m);validateUnpricedUSDTransfers(m);validateKrakenMixedAllocations(m);validateKrakenFiatExchanges(m);validateFlatexNetSettlements(m);
   m.snapshots=raw.snapshots.map(x=>{
     if(!x||!x.id||!validCalendarDate(x.date)||!exactMatchesDisplay(x.total,x.totalEURExact))throw Error('Ungültiges Bewertungsdatum oder widersprüchlicher Betrag im Backup.');
     return {id:cleanString(x.id,120),date:x.date,total:safeNumber(x.total,-1e18,1e18),
@@ -394,7 +394,7 @@ export function migratePortfolio(raw){
  }
  return {model,message:skippedTotalMessage(skipped,{empty:!model.positions.length&&!model.bookings.length})};
 }
-export function backup(model,{includeHistory=false,omitRetiredTotals=false}={}){assertDataVersion(model);if(model.csvTemplates!==undefined)validateCSVTemplates(model.csvTemplates,model);validateUnpricedUSDTransfers(model);validateKrakenMixedAllocations(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings={...defaultSettings(),allocationPlan:validateAllocationPlan(model.settings?.allocationPlan)};if(omitRetiredTotals)omitLegacyPortfolioTotals(copy);return JSON.stringify(copy,null,2);}
+export function backup(model,{includeHistory=false,omitRetiredTotals=false}={}){assertDataVersion(model);if(model.csvTemplates!==undefined)validateCSVTemplates(model.csvTemplates,model);validateUnpricedUSDTransfers(model);validateKrakenMixedAllocations(model);validateKrakenFiatExchanges(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings={...defaultSettings(),allocationPlan:validateAllocationPlan(model.settings?.allocationPlan)};if(omitRetiredTotals)omitLegacyPortfolioTotals(copy);return JSON.stringify(copy,null,2);}
 /** Daten niemals stillschweigend durch ein leeres Portfolio ersetzen, wenn der Speicher fehlerhaft ist. */
 const observedStorage=new WeakMap();
 export function load(storage=globalThis.localStorage){
@@ -420,7 +420,7 @@ export function persist(model,storage=globalThis.localStorage){
  // once another tab has activated transactional IndexedDB.
  if(storage.getItem('foliolab-open-storage-mode')==='idb-v1')
   throw Error('IndexedDB ist in einem anderen Tab aktiv. Bitte FolioLab neu laden.');
- assertDataVersion(model);validateUnpricedUSDTransfers(model);validateKrakenMixedAllocations(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);
+ assertDataVersion(model);validateUnpricedUSDTransfers(model);validateKrakenMixedAllocations(model);validateKrakenFiatExchanges(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);
  if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);
  const current=storage.getItem(STORE_KEY);
  if(observedStorage.has(storage)&&current!==observedStorage.get(storage))throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte diesen Tab neu laden und Änderungen erneut vornehmen.');

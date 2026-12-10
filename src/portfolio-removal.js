@@ -237,6 +237,9 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
  const livePost=post=>!positions.has(post.positionId)&&!accounts.has(post.accountId);
  const selected=model.bookings.filter(b=>bookings.has(b.id));
  const selectedJournals=new Set(selected.map(b=>b.journalEntryId));
+ if(model.journalEntries.some(entry=>entry.krakenFiatExchange&&
+  (selectedJournals.has(entry.id)||entry.postings.some(post=>!livePost(post)))))
+  throw Error('Vollständigen Kraken-EUR/USD-Umtausch über die Rücknahme des CSV-Imports entfernen.');
  const protectedJournals=model.journalEntries.filter(j=>j.krakenMixedAllocation);
  const protectedSequence=new Map();
  for(const entry of protectedJournals)for(const post of entry.postings)

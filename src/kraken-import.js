@@ -12,7 +12,7 @@ import {units,exact,div} from './decimal.js';
 import {backup,safeImport} from './model.js';
 import {setArchivePresentation} from './booking-history.js';
 import {FX_UNKNOWN} from './fx-state.js';
-import {UNPRICED_USD_PRINCIPAL} from './transactions.js';
+import {KRAKEN_FIAT_EXCHANGE,UNPRICED_USD_PRINCIPAL} from './transactions.js';
 const digest=v=>sourceDigest(JSON.stringify(v));
 const sourceId='kraken-uh03-v1';
 const unsupported=message=>{throw Error(message);};
@@ -196,6 +196,13 @@ function actionsFor(model,group,assignments,{externalReferences=[],openingConfir
     targetQuantity:exact(units(incoming.amountExact)-(included?units(incoming.feeExact):0n))});
   }
   else unsupported('Handelsgruppe benötigt zwei verschiedene belegte Assets.');
+ }else if(group.kind==='fiat-exchange'){
+  if(externalReferences.includes(group.id))unsupported('Belegter Kraken-EUR/USD-Umtausch bleibt eine interne Bewegung.');
+  const outgoing=negative[0],incoming=positive[0];
+  add('transfer',outgoing,-units(outgoing.amountExact),{targetPositionId:p(incoming).id,targetQuantity:incoming.amountExact,
+   fxRate:null,sourceTime:new Date(outgoing.values.time.replace(' ','T')+'Z').toISOString(),krakenFiatExchange:group.fiatExchange,
+   notes:'Kraken: interner EUR/USD-Umtausch mit belegtem FEE-Abgang.'});
+  return actions;
  }else if(group.kind==='internal-transfer'){
   if(p(negative[0]).id===p(positive[0]).id)unsupported('Staking-/Spotbereiche müssen getrennt zugeordnet sein; Hauptbetrag nicht als Ertrag zählen.');
   if(usdPrincipal&&p(negative[0]).accountId===p(positive[0]).accountId)unsupported('USD Spot und Earn benötigen getrennte eigene Konten.');
@@ -256,6 +263,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
  for(const row of source.unprojectedAllocations)mark(row,false);
  if(selection)for(const group of source.groups)if(!selection.has(group.id))markGroup(group);
  const usedMixedLedgerIds=new Set(model.journalEntries.flatMap(entry=>entry.krakenMixedAllocation?.ledgerIds??[]));
+ const usedFiatFeeIds=new Set(model.journalEntries.flatMap(entry=>entry.krakenFiatExchange?[entry.krakenFiatExchange.feeId]:[]));
  const assignedStreams=new Map(),providers=new Set();
  for(const row of source.observations){
   if(!assignments[row.streamId])continue;
@@ -292,9 +300,26 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    }
    if(nativeAccounting&&group.rows.some(row=>usedMixedLedgerIds.has(row.identity)))
     unsupported('Kraken-Ledger-ID gehört bereits zu einer gemischten Spot/Earn-Umbuchung.');
+   if(nativeAccounting&&(group.rows.some(row=>usedFiatFeeIds.has(row.identity))||
+    group.fiatExchange&&usedMixedLedgerIds.has(group.fiatExchange.feeId)))
+    unsupported('Kraken-Ledger-ID ist bereits als FEE-Beleg oder Spot/Earn-Bein gebunden.');
    const blocked=group.mixedCandidate?blockedStreams:blockedMixedStreams;
    if(group.rows.some(row=>blocked.has(row.streamId)&&blocked.get(row.streamId)<=row.values.time))
     unsupported('Offener Kraken-Quellvorgänger im selben Bereich. Folgevorgang bleibt offen.');
+   const evidenceIds=[...new Set(group.rows.map(row=>digest([sourceId,position(draft,row,assignments).accountId,row.identity])))];
+   let predecessorFeeId=null;
+   if(group.fiatExchange){
+    const action=actions[0],proof=group.fiatExchange,related=[...evidenceIds,proof.feeId];
+    if(draft.journalEntries.some(j=>j.evidenceIds?.some(id=>related.includes(id))))
+     unsupported('Kraken-EUR/USD-Umtausch: FEE-Ledger-ID oder Fiatbein gehört bereits zu einer anderen Buchung.');
+    const current=draft.positions.find(p=>p.id===action.positionId),previous=draft.journalEntries.filter(j=>j.krakenFiatExchange&&
+     j.postings.some(post=>draft.positions.find(p=>p.id===post.positionId)?.providerId===current.providerId))
+     .sort((a,b)=>b.sourceTime.localeCompare(a.sourceTime))[0];
+    if(previous&&(previous.sourceTime>=action.sourceTime||
+     units(previous.krakenFiatExchange.feeBalance)!==units(proof.feeBalance)+units(proof.fee)))
+     unsupported('Kraken-EUR/USD-Umtausch: FEE-Folgesaldo oder Reihenfolge passt nicht zum letzten belegten FEE-Abgang.');
+    predecessorFeeId=previous?.krakenFiatExchange.feeId??null;
+   }
    // Exact source balances guard gaps, ordering and replay over already observed holdings.
    if(draft.journalEntries.some(j=>j.source===sourceId&&j.id.startsWith('uh03:'+group.id+':')))unsupported('Kraken-Journal ohne vollständige Quellbuchungen; keine Wiederbelebung.');
    const touched=new Set(actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId].filter(Boolean)));
@@ -325,7 +350,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
     if(opening?.costBasisExact!=null||opening?.realizedPnLExact!=null)unsupported('Bestätigte Kostenbasis im Anfangsbestand bleibt geschützt.');
     const before=qty(p);
     if(!openingConfirmed&&before!==0n&&!openings.has(p.id)&&
-     !draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&b.positionId===p.id)&&
+     !draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&(b.positionId===p.id||b.reconciliationStatus===KRAKEN_FIAT_EXCHANGE&&b.targetPositionId===p.id))&&
      !draft.journalEntries.some(j=>j.krakenMixedAllocation&&j.postings[1].positionId===p.id))
      unsupported('Bestehenden Anfangsbestand und seinen zeitlichen Bezug ausdrücklich bestätigen.');
     if(!streams.has(p.id))streams.set(p.id,[]);
@@ -339,11 +364,12 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    for(const id of touched){const p=draft.positions.find(p=>p.id===id);if(!nativeAccounting&&p.kind==='crypto'&&(p.costBasisExact!=null||p.costBasisEUR!=null||p.realizedPnLExact!=null||p.realizedPnLEUR!=null))unsupported('Vorhandene bestätigte Kostenbasis oder realisierte Ergebnisse zuerst fachlich abgleichen.');}
    const candidate=structuredClone(draft);
    for(const [i,action] of actions.entries()){
-    const b=executeTransaction(candidate,{...action,id:'uh03:'+group.id+':'+i},{
+    const b=executeTransaction(candidate,{...action,id:'uh03:'+group.id+':'+i,
+     ...(group.fiatExchange?{krakenFiatExchange:{...group.fiatExchange,predecessorFeeId}}:{})},{
      sourceQualifiedUSDPrincipal:action.fxRate===FX_UNKNOWN&&(mixed||nativeUSDPrincipal(group)),
      sourceQualifiedKrakenMixedAllocation:mixed,
      sourceQualifiedKrakenBuy:Boolean(group.fill&&action.type==='buy'||nativeAccounting&&action.nativeLedgerUSD),
-     sourceQualifiedKrakenCash:nativeAccounting});
+     sourceQualifiedKrakenCash:nativeAccounting,sourceQualifiedKrakenFiatExchange:Boolean(group.fiatExchange)});
     const j=candidate.journalEntries.find(j=>j.id===b.journalEntryId);j.source=sourceId;
     j.sourceTime=new Date(group.rows[0].values.time.replace(' ','T')+'Z').toISOString();
     if(mixedAllocation){
@@ -356,8 +382,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
      !group.fill&&!action.nativeLedgerUSD&&actions.every(x=>x.type!=='fee');
     if(!knownTrade){b.costsVerified=false;b.taxEUR=null;}
     if(nativeAccounting){
-     j.evidenceIds=[...new Set(group.rows.map(row=>digest([sourceId,
-      candidate.positions.find(p=>p.id===assignments[row.streamId]).accountId,row.identity])))].sort();
+     j.evidenceIds=[...evidenceIds,...(group.fiatExchange?[group.fiatExchange.feeId]:[])].sort();
      if(['deliver_in','deliver_out'].includes(action.type)){
       const [row]=group.rows,asset=krakenAssetCode(row.values.asset),[network]=nativeImportAsset(asset);
       j.importTransfer={asset,network,hash:importTransactionHash(row.transferHash??row.values.refid)??importTransactionHash(row.values.txid)};
@@ -375,6 +400,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    if(!ledgerQuantityAudit(candidate).ok)unsupported('Journal stimmt nicht mit den Beständen überein.');
    if(bridge)candidate.version=Math.max(candidate.version,5);validateKrakenBitcoinBridges(candidate);validateKrakenEthereumBridges(candidate);validateKrakenSolanaBridges(candidate);
    if(mixedAllocation)for(const id of mixedAllocation.ledgerIds)usedMixedLedgerIds.add(id);
+   if(group.fiatExchange)usedFiatFeeIds.add(group.fiatExchange.feeId);
    Object.assign(draft,candidate);ready++;groups.push({id:group.id,status:'ready',actions});
   }catch(e){markGroup(group);issues.push({id:group.id,message:e.message});groups.push({id:group.id,status:'blocked',message:e.message});}
  }

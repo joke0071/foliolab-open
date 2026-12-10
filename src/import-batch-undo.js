@@ -112,6 +112,7 @@ function conflictingSources(model,part){
   model.journalEntries.some(entry=>!part.journalIds.has(entry.id)&&(
    groups.has(entry.transferGroupId)||entry.evidenceIds?.some(id=>evidence.has(id))||
    entry.krakenMixedAllocation?.predecessorIds.some(id=>part.journalIds.has(id))||
+   evidence.has(entry.krakenFiatExchange?.predecessorFeeId)||
    part.bookingIds.has(entry.flatexOrderCashBookingId)||part.bookingIds.has(entry.flatexOrderTradeBookingId)||
    [entry.managementAudit,entry.krakenWithdrawal,entry.bitpandaWithdrawal]
     .some(audit=>audit?.originals?.some(original=>part.bookingIds.has(original.booking.id)))));
