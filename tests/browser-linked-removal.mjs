@@ -67,12 +67,47 @@ export async function runLinkedRemoval(name,base){
 
   const beforeDefi=await read(page);
   assert.equal(await position('defi-child').count(),0);
+  const baseDetail=position('defi-base').locator('.holding-expand');
+  const defiDetail=position('defi-child').locator('.holding-expand');
+  await key(page,page.locator('#positionFilterPanel > summary'));
+  await page.locator('#positionSearch').fill('Test-Token');
+  assert.equal(await position('defi:second').count(),0);
+  await key(page,page.locator('#positionListHead').getByRole('button',{name:'Verwalten'}));
+  await key(page,baseDetail.locator('summary'));
+  const dependents=baseDetail.getByRole('link');
+  assert.deepEqual(await dependents.allTextContents(),['Gebundener Test-Token ansehen','Zweiter <Synthetik-Token> ansehen']);
+  await key(page,dependents.first());
+  await shown(defiDetail);
+  await page.waitForFunction(()=>document.activeElement?.closest('[data-position-id]')?.dataset.positionId==='defi-child');
+  const representative=defiDetail.getByRole('link',{name:'Test-Token ansehen',exact:true});
+  await shown(representative);
+  await page.goBack();
+  await position('defi-child').waitFor({state:'detached'});
+  await key(page,baseDetail.locator('summary'));
+  await key(page,dependents.first());
+  await key(page,representative);
+  await page.waitForFunction(()=>document.activeElement?.closest('[data-position-id]')?.dataset.positionId==='defi-base');
+  assert.equal(await position('defi:second').count(),0);
+  await key(page,baseDetail.getByRole('link',{name:'Zweiter <Synthetik-Token> ansehen'}));
+  await page.waitForFunction(()=>document.activeElement?.closest('[data-position-id]')?.dataset.positionId==='defi:second');
+  await key(page,position('defi:second').getByRole('link',{name:'Test-Token ansehen',exact:true}));
+  await page.waitForFunction(()=>document.activeElement?.closest('[data-position-id]')?.dataset.positionId==='defi-base');
+  assert.ok(await baseDetail.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.locator('#positionSearch').fill('');
+  await key(page,page.locator('#positionListHead').getByRole('button',{name:'Fertig'}));
   await key(page,position('defi-base').getByRole('button',{name:'Test-Token löschen'}));await shown(dialog);await hidden(save);
   await key(page,dialog.getByRole('link',{name:'Gebundener Test-Token ansehen'}));await hidden(dialog);
-  const defiDetail=position('defi-child').locator('.holding-expand');
   await shown(defiDetail);await page.waitForFunction(()=>document.activeElement?.closest('[data-position-id]')?.dataset.positionId==='defi-child');
-  assert.match(await defiDetail.innerText(),/Wirtschaftliche Zuordnung\s*Test-Token/);
-  assert.deepEqual(await read(page),beforeDefi,'The conflict link opens an archived position without writing');
+  await shown(representative);
+  assert.deepEqual(await read(page),beforeDefi,'Relationship navigation and the blocked deletion leave every stored value unchanged');
+
+  await open('?page=more#moreData');
+  const incomplete=linkedRemovalFixture();
+  incomplete.positions.find(p=>p.id==='defi-child').representedByPositionId='missing-representative';
+  await page.locator('#backupFile').setInputFiles({name:'Synthetische-Verknuepfung-ohne-Ziel.json',mimeType:'application/json',
+   buffer:Buffer.from(backup(incomplete,{includeHistory:true}))});
+  await shown(toast.getByText(/Verknüpfte wirtschaftliche Position fehlt/));
+  assert.deepEqual(await read(page),beforeDefi,'Restore rejects a missing reference without a write');
 
   await open('?page=more#moreAccounts');
   const bankAccount=await enterAccount('bank-account');
@@ -139,18 +174,19 @@ export async function runLinkedRemoval(name,base){
   assert.deepEqual(fifo(undone),fifo(before));
 
   await key(page,position('asset').getByRole('button',{name:'Test-ETF löschen'}));await shown(dialog);
-  const second=await context.newPage();await second.goto(url(''));await ready(second);
-  await second.evaluate(async()=>{
-   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
-   const store=new PortfolioStorage();
-   try{const model=await store.initialize();model.positions.find(p=>p.id==='retained').notes='Synthetischer Zweittab';await store.save(model);}
-   finally{store.close();}
-  });
-  const winner=await read(second);await key(page,save);await shown(page.locator('#dialogError'));
+  const second=await context.newPage();await second.goto(url('?page=positions'));await ready(second);
+  await key(second,second.locator('#positionListHead').getByRole('button',{name:'Verwalten'}));
+  await key(second,second.getByRole('button',{name:'Leere Position bearbeiten'}));
+  const secondDialog=second.locator('#editDialog');
+  await secondDialog.getByLabel('Notiz (optional)',{exact:true}).fill('Synthetischer Zweittab');
+  await key(second,second.locator('#saveDialog'));await hidden(secondDialog);
+  const winner=await read(second);
+  assert.equal(model(winner).positions.find(p=>p.id==='empty').notes,'Synthetischer Zweittab');
+  await key(page,save);await shown(page.locator('#dialogError'));
   assert.deepEqual(await read(page),winner,'Stale confirmation keeps the winning tab’s bytes and revision');
   await second.close();
   assert.deepEqual(errors,[]);
-  console.log(name+' · Karte 19 · 320 CSS-px · Liste, Konto, Detail, Konfliktlink, sieben Sekunden, Hover, Fokus, dauerhafte Rücknahme, exakte Postings und FIFO, Quota, CAS');
+  console.log(name+' · Karte 19 · 320 CSS-px · Positionszuordnungen, Liste, Konto, Detail, Konfliktlink, sieben Sekunden, Hover, Fokus, dauerhafte Rücknahme, exakte Postings und FIFO, Restore, Quota, CAS');
  }finally{await context.close();await browser.close();}
 }
 

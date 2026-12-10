@@ -132,6 +132,7 @@ let bookingSelecting=false,selectedBookingIds=[],bookingMatchingIds=[],bookingCh
 let bookingAccount='';
 let bookingDeleteClickAfter=0,bookingUndoClickAfter=0;
 let positionSelecting=false,selectedPositionIds=[],positionMatchingIds=[],positionArchiveView='active';
+let renderedPositionDetail='';
 let positionValueFilterRaw='',positionValueFilterExact='0',positionValueFilterError='';
 let legacyAuditPerformed=false;let page='dashboard',filter='all',range='all',catalog=POPULAR_COINS.slice(),fullCatalog=false,editor=null,toastTimer=null,installPrompt=null,busy=false,positionLimit=100,bookingLimit=100,listingReviewOpen=false,listingReviewLimit=50;
 const $=id=>document.getElementById(id), esc=escapeHTML;
@@ -294,6 +295,9 @@ function options(values,selected){return values.map(([id,label])=>`<option value
 function field(label,name,val='',type='text',attributes=''){return `<label class="field"><span>${label}</span><input name="${name}" type="${type}" value="${esc(val)}" ${attributes}></label>`;}
 const sectionViews=createSectionViews({nav:$('sectionNav'),title:$('pageTitle'),description:$('pageDescription')});
 const linkedDetailPages={position:'positions',booking:'bookings',account:'more'};
+function linkedDetailAnchor(kind,id,label){
+ return '<a data-linked-detail="'+kind+'" href="?page='+linkedDetailPages[kind]+'#'+kind+'-detail='+esc(encodeURIComponent(id))+'">'+esc(label)+' ansehen</a>';
+}
 function linkedDetailId(kind,hash=location.hash){
  const prefix='#'+kind+'-detail=';
  if(!hash.startsWith(prefix))return '';
@@ -459,7 +463,9 @@ document.addEventListener('click',event=>{
 let restoredUrl='';
 window.addEventListener('popstate',()=>{
  const restored=new URLSearchParams(location.search).get('page')||'dashboard';
- if(restored!==page||routeHash(restored)!==sectionHash(restored))go(restored,{restore:true,section:routeHash(restored)});
+ // Returning to the list also removes a deep-linked row outside its filters.
+ if(restored!==page||routeHash(restored)!==sectionHash(restored)||restored==='positions'&&renderedPositionDetail)
+  go(restored,{restore:true,section:routeHash(restored)});
  if(!focusLinkedDetail())showRoute({focus:true});restoredUrl=location.href;
 });
 window.addEventListener('hashchange',()=>{
@@ -1137,6 +1143,7 @@ function renderPositions(){
  const visible=filterSmallPositionValues(matching,positionValueFilterExact);
  const pagePositions=visible.slice(0,positionLimit);
  const linkedPosition=page==='positions'&&model.positions.find(p=>p.id===linkedDetailId('position'));
+ renderedPositionDetail=linkedPosition?.id??'';
  if(linkedPosition&&!pagePositions.includes(linkedPosition))pagePositions.unshift(linkedPosition);
  if(page==='positions')renderPositionHead(scoped,allReview);
  const activeFilters=[$('positionSearch').value.trim(),$('positionSort').value!=='kind',positionArchiveView!=='active',positionValueFilterRaw].filter(Boolean).length;
@@ -1147,6 +1154,14 @@ function renderPositions(){
  positionMatchingIds=visible.map(p=>p.id);renderPositionSelection();
  const undated=new Set(model.journalEntries.filter(entry=>entry.type==='legacy-opening'&&entry.date===null)
   .map(entry=>entry.postings[0].positionId));
+ const positionsById=new Map(model.positions.map(p=>[p.id,p]));
+ const representedPositions=new Map();
+ for(const position of model.positions){
+  const representativeId=position.representedByPositionId;
+  if(!representativeId)continue;
+  if(!representedPositions.has(representativeId))representedPositions.set(representativeId,[]);
+  representedPositions.get(representativeId).push(position);
+ }
  const list=pagePositions.map(p=>{
   const provider=model.providers.find(x=>x.id===p.providerId),account=model.accounts.find(a=>a.id===p.accountId),stale=oldProviderQuote(p),quality=priceQuality(p);
   const quoteDate=p.quoteAsOf?calendarDateLabel(p.quoteAsOf.slice(0,10)):null;
@@ -1169,7 +1184,6 @@ function renderPositions(){
    ['Kursquelle',p.quoteSource||((p.priceStatus&&isDerivedQuoteText(p.priceStatus))?'Gespeicherter Bewertungstag':'Unbekannt')],
    ['Kursstand',quoteDate||'Nicht angegeben'],
    ['Kursqualität',quality.label],
-   ['Wirtschaftliche Zuordnung',p.representedByPositionId?model.positions.find(x=>x.id===p.representedByPositionId)?.name:''],
    ...valuationEvidenceLabels(p).map(label=>{const [key,...value]=label.split(': ');return value.length?[key,value.join(': ')]:['Bewertungs-FX',label];}),
    ...(reviewById.get(p.id)?.issues.some(i=>i.category==='quote')?[['Bewertungshinweis',reviewById.get(p.id).issues.filter(i=>i.category==='quote').map(i=>i.label).join(' · ')]]:[]),
    ...(reviewById.get(p.id)?.issues.some(i=>i.category==='history')?[['Historienhinweis',reviewById.get(p.id).issues.filter(i=>i.category==='history').map(i=>i.label).join(' · ')],['Historien-Datenstand',reviewById.get(p.id).issues.filter(i=>i.category==='history'&&i.asOf).map(i=>dateLabel(i.asOf.slice(0,10))).join(' · ')||'Nicht angegeben']]:[]),
@@ -1180,7 +1194,11 @@ function renderPositions(){
    ...(p.coinId?[['CoinGecko-ID',p.coinId]]:[]),
    ...(p.wallet?.enabled?[['Netzwerk',p.wallet.chain],['Öffentliche Wallet-Adresse',p.wallet.address]]:[])
   ];
-  const rows=facts.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('');
+  const representative=positionsById.get(p.representedByPositionId),represented=representedPositions.get(p.id);
+  const relationships=(p.representedByPositionId?'<div><dt>Wird repräsentiert durch</dt><dd>'+
+   (representative?linkedDetailAnchor('position',representative.id,representative.name):'Verknüpfte Position fehlt')+'</dd></div>':'')+
+   (represented?'<div><dt>Repräsentiert</dt>'+represented.map(position=>'<dd>'+linkedDetailAnchor('position',position.id,position.name)+'</dd>').join('')+'</div>':'');
+  const rows=relationships+facts.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('');
   const h=historyAction(model,p);
   const secondaryActions=(p.kind==='cash'?'<button type="button" class="btn outline" data-action="check-cash-balance" data-id="'+esc(p.id)+'" aria-label="Kontostand für '+esc(p.name)+' prüfen">Kontostand prüfen</button>':'')+(h?'<button type="button" class="btn outline" data-action="'+h.action+'" data-id="'+esc(p.id)+'">'+h.label+'</button>':'');
   return '<div class="position-entry" data-asset-kind="'+esc(p.kind)+'" data-position-id="'+esc(p.id)+'"><div class="position-card-tools"></div><div class="holding-row">'+
@@ -1285,7 +1303,7 @@ function removalConflictMarkup({kind,id,reason}){
  const targetId=booking?.id??(technical?entry.id+':'+position.id:account?.id??position?.id);
  const name=[account?.name??position?.name,booking||entry?calendarDateLabel(booking?.date??entry?.date):'',
   booking||entry?TX_TYPES[booking?.type??entry?.type]||entry?.type:''].filter(Boolean).join(' · ');
- return '<li>'+esc(reason)+' '+(target?'<a data-linked-detail="'+target+'" href="?page='+linkedDetailPages[target]+'#'+target+'-detail='+esc(encodeURIComponent(targetId))+'">'+esc(name||id)+' ansehen</a>':esc(name||id))+'</li>';
+ return '<li>'+esc(reason)+' '+(target?linkedDetailAnchor(target,targetId,name||id):esc(name||id))+'</li>';
 }
 function focusLinkedDetail(){
  const kind=Object.keys(linkedDetailPages).find(key=>linkedDetailPages[key]===page&&linkedDetailId(key));
@@ -3879,13 +3897,14 @@ function initEvents(){
  $('previewImportBatch').addEventListener('click',()=>{try{openImportBatchUndo($('importBatchSelect').value);}catch(error){notify(error.message,true);}});
  $('undoBookingAction').addEventListener('click',event=>void undoBookingAction(currentBookingUndo()?.id,event));
  for(const id of ['positionUndo','accountUndo'])$(id).querySelector('button').addEventListener('click',event=>void undoBookingAction(currentBookingUndo()?.id,event));
- $('dialogFields').addEventListener('click',event=>{
+ document.addEventListener('click',event=>{
   const link=event.target.closest('[data-linked-detail]');
-  if(!link||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  if(!link||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
   event.preventDefault();
-  if(!closeDialog({force:true}))return;
+  const fromDialog=$('dialogFields').contains(link);
+  if(fromDialog&&!closeDialog({force:true}))return;
   go(linkedDetailPages[link.dataset.linkedDetail],{section:link.hash});
-  dialogOpener=document.activeElement;
+  if(fromDialog)dialogOpener=document.activeElement;
  });
 
  $('positionSelectionTools').addEventListener('change',event=>{

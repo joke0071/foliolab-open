@@ -15,6 +15,8 @@ export function linkedRemovalFixture(){
  model.positions.push(createPosition({...defi,id:'defi-base',name:'Test-Token'},model));
  model.positions.push(createPosition({...defi,id:'defi-child',name:'Gebundener Test-Token',representedByPositionId:'defi-base',
   economicRole:'collateral',valuationMode:'excluded',archived:true},model));
+ model.positions.push(createPosition({...defi,id:'defi:second',name:'Zweiter <Synthetik-Token>',representedByPositionId:'defi-base',
+  economicRole:'wrapped'},model));
  for(const booking of [
   {id:'cash-opening',positionId:'cash',type:'deposit',date:'2025-01-01',quantity:'200',opening:{boundary:'start'}},
   {id:'asset-opening',positionId:'asset',type:'deliver_in',date:'2025-01-01',quantity:'1',opening:{boundary:'start',costBasisEUR:'3',marketValueEUR:'4'}},
