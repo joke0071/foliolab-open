@@ -140,10 +140,10 @@ export function selectedLocalBenchmark(series,selection){
 
 /** Compare one continuous, jointly evidenced interval in EUR. */
 export function localBenchmarkComparison(model,days,series){
+ const priceReturn=series.priceType==='priceReturn';
  const empty=reason=>({portfolio:[],reference:[],spread:null,reason});
  const listingIssue=benchmarkListingIssue(series);
  if(listingIssue)return empty(listingIssue);
- if(series.priceType==='priceReturn')return empty('Diese Price-Return-Reihe enthält keine reinvestierten Erträge. Ein Renditeabstand ist dafür nicht verfügbar.');
  if(!days.length)return empty('Im Zeitraum fehlen belegte Portfoliobewertungen.');
  const first=days[0].date,last=days.at(-1).date;
  const from=first>series.points[0].date?first:series.points[0].date;
@@ -216,9 +216,10 @@ export function localBenchmarkComparison(model,days,series){
  const index=portfolioTwrIndex(model,candidates);
  const portfolio=index.points.filter(point=>referenceValues.has(point.date));
  if(portfolio.length<2)return empty(gap||index.reason||beforeStart||'Im Zeitraum fehlt ein zweiter gemeinsamer belegter Tag.');
+ const reason=[beforeStart,index.reason||gap||(to<last?'Nach '+to+' endet die lokale Referenzreihe.':'')].filter(Boolean).join(' ');
+ if(priceReturn)return {...empty(reason),period:{start:portfolio[0].date,end:portfolio.at(-1).date}};
  const base=referenceValues.get(portfolio[0].date);
  const reference=portfolio.map(({date})=>({date,total:referenceValues.get(date)/base*100}));
  const difference=portfolio.at(-1).total-reference.at(-1).total;
- return {portfolio,reference,spread:index.flowGap||flowGap?null:Math.abs(difference)<1e-10?0:difference,
-  reason:[beforeStart,index.reason||gap|| (to<last?'Nach '+to+' endet die lokale Referenzreihe.':'')].filter(Boolean).join(' ')};
+ return {portfolio,reference,spread:index.flowGap||flowGap?null:Math.abs(difference)<1e-10?0:difference,reason};
 }

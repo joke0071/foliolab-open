@@ -7,3 +7,11 @@ export function krakenCSV(changes=[{}],headers=krakenHeaders){
   return headers.map(h=>quote(row[h])).join(',');
  })].join('\n');
 }
+
+export function krakenLedgerResponse(entries=[['L-SYNTHETIC-1',{}]],{count=entries.length,cursor}={}){
+ const ledger=Object.fromEntries(entries.map(([id,change])=>[id,{
+  refid:'SYNTHETIC-REFERENCE',time:1688500000.1857,type:'deposit',subtype:'',aclass:'currency',
+  asset:'ZUSD',amount:'50.25',fee:'0.2',balance:'50.05',...change
+ }]));
+ return {error:[],result:{ledger,count,...(cursor===undefined?{}:{cursor})}};
+}

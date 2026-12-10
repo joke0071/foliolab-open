@@ -5,7 +5,7 @@ import {portableSettings} from './complete-backup.js';
  * Encrypted complete backups may optionally include user-approved credentials.
  */
 import {blankModel,defaultSettings,load,persist,backup,safeImport,migratePortfolio,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
-import {openPortfolioDB,readPortfolioRecord,readPortfolioBackupRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,activeBookingUndo,undoPortfolioBooking,removePortfolioItems,validateBackupImportUndo} from './atomic-storage.js';
+import {openPortfolioDB,readPortfolioRecord,readPortfolioBackupRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,ethereumCheckpointRecord,activeBookingUndo,undoPortfolioBooking,removePortfolioItems,validateBackupImportUndo} from './atomic-storage.js';
 export const MODE_KEY='foliolab-open-storage-mode';
 export const MODE_VALUE='idb-v1';
 export const REVERT_INTENT_KEY='foliolab-open-idb-revert-intent';
@@ -142,6 +142,16 @@ export class PortfolioStorage {
   }else if(mode===MODE_VALUE||this.legacyRaw===undefined||this.storage.getItem(STORE_KEY)!==this.legacyRaw){
    throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
   }
+ }
+ // Legacy portfolios keep scanner progress in the current tab only.
+ readEthereumCheckpoint(){
+  if(!this.isIndexedDB)return undefined;
+  if(!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)throw Error('cursor-portfolio-changed');
+  return ethereumCheckpointRecord(this.db);
+ }
+ replaceEthereumCheckpoint(revision,expected,next){
+  if(!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE||revision!==this.revision)throw Error('cursor-portfolio-changed');
+  return ethereumCheckpointRecord(this.db,{revision,expected,next});
  }
  /** Read the committed export snapshot without advancing this tab's write revision. */
  async readForBackup(){

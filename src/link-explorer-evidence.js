@@ -2,18 +2,15 @@
 import {sourceDigest} from './import-identity.js';
 import {validateHistoryEvent} from './wallet-history-core.js';
 import {validateHistorySession} from './wallet-history-state.js';
+import {parseUnambiguousJSON} from './strict-json.js';
 export const LINK_CONTRACT='0x514910771af9ca656af840dff83e8264ecf986ca';
 const TRANSFER='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
-const fail=()=>{throw Error('LINK-Beleg unvollständig, verändert oder nicht eindeutig.');};
+const invalid=()=>Error('LINK-Beleg unvollständig, verändert oder nicht eindeutig.');
+const fail=()=>{throw invalid();};
 const hash=v=>typeof v==='string'&&/^0x[0-9a-f]{64}$/.test(v);
 const addr=v=>{if(typeof v!=='string'||!/^0x[0-9a-f]{40}$/i.test(v))fail();return v.toLowerCase();};
 const integer=v=>{if(typeof v==='number'){if(!Number.isSafeInteger(v)||v<0)fail();return BigInt(v);}if(typeof v!=='string'||!/^(0|[1-9]\d{0,77})$/.test(v))fail();return BigInt(v);};
-/** Preserve unambiguous captured JSON, including escaped duplicate member names. */
-function parseJSON(text){
- const value=JSON.parse(text),stack=[],tokens=/"(?:\\[\s\S]|[^"\\])*"|[{}\[\]:,]/g;let match;
- while((match=tokens.exec(text))){const token=match[0];if(token==='{'||token==='['){if(stack.length>=128)fail();stack.push(token==='{'?new Set():null);}else if(token==='}'||token===']')stack.pop();else if(token[0]==='"'&&text.slice(tokens.lastIndex).trimStart()[0]===':'){const set=stack.at(-1),key=JSON.parse(token);if(!set||set.has(key))fail();set.add(key);}}
- return value;
-}
+const parseJSON=text=>parseUnambiguousJSON(text,invalid);
 const keys=(v,s)=>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).sort().join()!==s.split(' ').sort().join())fail();};
 export const linkWallet=p=>p?.kind==='crypto'&&p.coinId==='chainlink'&&p.symbol==='LINK'&&p.wallet?.enabled&&p.wallet.chain==='erc20'&&Number(p.wallet.chainId)===1&&p.wallet.contract?.toLowerCase()===LINK_CONTRACT&&Number(p.wallet.decimals)===18;
 export function linkWalletScope(p){if(!linkWallet(p))fail();return sourceDigest(JSON.stringify([p.id,p.accountId,p.kind,p.coinId,p.symbol,p.wallet.chain,String(p.wallet.chainId),addr(p.wallet.address),LINK_CONTRACT,String(p.wallet.decimals)]));}
