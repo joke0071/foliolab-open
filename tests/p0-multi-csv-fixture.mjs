@@ -26,6 +26,14 @@ export const reward={
  'Operation Amount':'0.0003','Operation Fees':'0','Operation Hash':hash('d'),
 };
 export const ledger=(name,rows)=>csvFile(name,ledgerCSV(rows));
+export const solanaOpening={
+ 'Operation Date':at(1),'Currency Ticker':'SOL','Account xpub':'1'.repeat(31)+'2',
+ 'Operation Amount':'0.000000001','Operation Fees':'0','Operation Hash':'1'.repeat(63)+'2',
+};
+export const failedSolanaFee={
+ ...solanaOpening,'Operation Date':'2025-01-03T03:00:00.000Z',Status:'Failed','Operation Type':'FEES',
+ 'Operation Amount':'0.000005001','Operation Fees':'0.000005001','Operation Hash':'1'.repeat(63)+'3',
+};
 export const ledgerFull=ledger('Ledger-Live.csv',[{'Operation Amount':'0.0248'},ethIn,reward]);
 export const bittr=csvFile('Bittr.csv',
  'Currency,Fiat Amount,Bittr Fee,Bitcoin Purchased,Mining Fee,Bitcoin Amount,Bitcoin Transaction ID,Timestamp\n'+

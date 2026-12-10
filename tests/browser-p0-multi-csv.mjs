@@ -15,7 +15,7 @@ import {runLinkedRemoval} from './browser-linked-removal.mjs';
 import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
-import {bitpanda,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
+import {bitpanda,depot,ethIn,failedSolanaFee,flatexCash,kraken,ledger,reward,six,solanaOpening} from './p0-multi-csv-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -282,6 +282,50 @@ async function run(name){
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+
+  await picker(ledger('Solana-Eingang.csv',[{...solanaOpening,'Operation Amount':'0.1'}]));
+  await preview();await save();
+  const beforeFee=await read(),feeDisk=await readDisk(page);
+  const solanaFee=ledger('Solana-Gebühr.csv',[failedSolanaFee]);
+  const disputedFee=ledger('Solana-Konflikt.csv',[failedSolanaFee,{...failedSolanaFee,Status:'Confirmed'}]);
+  await picker(disputedFee);await preview();
+  await page.getByText(/widersprüchliche Solana-Belege/).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),feeDisk);
+
+  await picker(solanaFee);await preview();
+  await page.locator('#csvReview').getByText(/-0\.000005001 SOL/).waitFor();
+  assert.deepEqual(await readDisk(page),feeDisk);
+  await page.evaluate(()=>{
+   const put=IDBObjectStore.prototype.put;
+   IDBObjectStore.prototype.put=function(value,key){
+    const request=put.call(this,value,key);
+    if(key==='portfolio'){this.transaction.abort();IDBObjectStore.prototype.put=put;}
+    return request;
+   };
+  });
+  await page.locator('#saveDialog').click();
+  await page.locator('#dialogError:not(.hidden)').waitFor();
+  assert.deepEqual(await readDisk(page),feeDisk);
+  await page.locator('#cancelDialog').click();await closed();
+
+  await picker(solanaFee);await preview();await save();
+  await open(page);
+  const afterFee=await read(),afterFeeDisk=await readDisk(page);
+  assert.equal(afterFee.revision,beforeFee.revision+1);
+  const sol=afterFee.model.positions.find(position=>position.symbol==='SOL');
+  assert.equal(sol.quantityExact,'0.099994999');
+  const feeBookings=afterFee.model.bookings.filter(booking=>booking.type==='fee');
+  assert.equal(feeBookings.length,1);
+  assert.equal(feeBookings[0].amountExactEUR,null);
+  await drop([{...solanaFee,name:'Solana-Neue-Datei.csv'}]);await closed();
+  await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+  assert.deepEqual(await readDisk(page),afterFeeDisk);
+  await undo(beforeFee);
+  assert.deepEqual((await read()).model,beforeFee.model);
+  console.log(name+' Solana · belegte Gebühr, Konflikt, atomarer Abbruch, Wiederimport nach Reload und Undo');
+
   const initial=ledger('Januar.csv',[reward]);
   const secondReward={...reward,'Operation Date':'2025-02-01T04:00:00Z','Operation Hash':'b'.repeat(64)};
   const update=ledger('Februar.csv',[reward,secondReward]);

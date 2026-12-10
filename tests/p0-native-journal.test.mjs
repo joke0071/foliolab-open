@@ -13,6 +13,7 @@ import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import {fixture as flatexFixture} from './flatex-net-fixture.mjs';
 import {bitpandaCSV,bitpandaHeaders} from './bitpanda-fixture.mjs';
 import {krakenCSV,krakenHeaders} from './kraken-ledger-fixture.mjs';
+import {failedSolanaFee,solanaOpening} from './p0-multi-csv-fixture.mjs';
 
 const file=(name,text)=>inspectCSVBytes(new TextEncoder().encode(text),{name});
 const restore=model=>safeImport(JSON.parse(backup(model,{includeHistory:true})));
@@ -48,6 +49,65 @@ test('Ledger exact incoming, outgoing, fee-only, pending and once-only reward su
  assert.equal(m.journalEntries.flatMap(j=>j.postings).filter(p=>p.role==='income').length,1);
  assert.equal(m.positions.length,1);
  assert.equal(take(m,statement).draft,m);
+});
+
+function solanaFeePortfolio(){
+ const model=take(blankModel(),ledger([solanaOpening])).draft;
+ const positionId=model.positions.find(position=>position.symbol==='SOL').id;
+ executeTransaction(model,{type:'buy',date:'2025-01-02',positionId,quantity:'2',unitPrice:'10'});
+ executeTransaction(model,{type:'buy',date:'2025-01-02',positionId,quantity:'3',unitPrice:'20'});
+ return {model,positionId};
+}
+
+test('Failed native Solana FEES debits paid lamports once and preserves the remaining FIFO basis',()=>{
+ const {model,positionId}=solanaFeePortfolio();
+ const fee=ledger([failedSolanaFee]),copy=ledger([{...failedSolanaFee,'Account Name':'Renamed'}],'Reexport.csv');
+ const result=planBookingFileSelection(model,[fee,copy],{});
+ assert.deepEqual(result.findings,[]);
+ assert.equal(result.count,1);
+ const imported=restore(result.draft),booking=imported.bookings.find(b=>b.type==='fee');
+ assert.equal(quantity(imported,'SOL'),'4.999995');
+ assert.equal(booking.quantityExact,'0.000005001');
+ assert.equal(booking.amountExactEUR,null);
+ assert.deepEqual(imported.journalEntries.find(e=>e.id===booking.journalEntryId).postings.map(p=>p.role),['asset-fee','unpriced-fee']);
+ assert.deepEqual(lots(imported).get(positionId).lots.map(lot=>[lot.quantityExact,lot.costBasisExact]),
+  [['1.999995','19.99995'],['3','60']]);
+ assert.deepEqual(portfolioExternalFlows(imported),portfolioExternalFlows(model));
+ const repeated=planBookingFileSelection(imported,[copy],{});
+ assert.equal(repeated.draft,imported);
+ assert.equal(repeated.reports[0].duplicates,1);
+});
+
+test('Solana failed fee requires a native payer, exact amount and exclusive signature',()=>{
+ const {model}=solanaFeePortfolio();
+ const changedTime={...failedSolanaFee,'Operation Date':'2025-01-03T04:00:00.000Z'};
+ const changedPayer={...failedSolanaFee,'Account xpub':'1'.repeat(31)+'4'};
+ const confirmed={...failedSolanaFee,Status:'Confirmed'};
+ const confirmedToken={...failedSolanaFee,Status:'Confirmed','Currency Ticker':'USDC','Operation Type':'IN','Operation Fees':''};
+ for(const rows of [
+  [{...failedSolanaFee,'Operation Fees':''}],
+  [{...failedSolanaFee,'Operation Amount':'0.000005'}],
+  [{...failedSolanaFee,'Operation Amount':'0.0000050001','Operation Fees':'0.0000050001'}],
+  [{...failedSolanaFee,'Account xpub':'Synthetic wallet'}],
+  [{...failedSolanaFee,'Operation Hash':hash('f')}],
+  [failedSolanaFee,changedTime], [failedSolanaFee,changedPayer], [failedSolanaFee,confirmed], [failedSolanaFee,confirmedToken],
+ ]){
+  const plan=planBookingFileSelection(model,[ledger(rows)],{});
+  assert.equal(plan.draft,model,JSON.stringify(rows));
+  assert.match(plan.findings[0]?.reason??'',/nicht eindeutig belegt|widersprüchliche Solana-Belege/);
+ }
+ const imported=restore(take(model,ledger([failedSolanaFee])).draft);
+ for(const changed of [changedTime,changedPayer,confirmed,confirmedToken]){
+  const plan=planBookingFileSelection(imported,[ledger([changed])],{});
+  assert.equal(plan.draft,imported);
+  assert.match(plan.findings[0]?.reason??'',/Beleg wurde geändert|widersprüchliche Solana-Belege/);
+ }
+ const legacy=restore(take(model,ledger([confirmed])).draft);
+ assert.equal(planBookingFileSelection(legacy,[ledger([failedSolanaFee])],{}).draft,legacy);
+ const noBalance=blankModel();
+ const unfunded=planBookingFileSelection(noBalance,[ledger([failedSolanaFee])],{});
+ assert.equal(unfunded.draft,noBalance);
+ assert.equal(unfunded.count,0);
 });
 
 for(const [base,token] of [['ETH','stETH'],['AVAX','sAVAX']]){

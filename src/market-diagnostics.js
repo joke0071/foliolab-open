@@ -16,7 +16,7 @@ export function classifyMarketFailure(error){
  return {code:'other',label:'Abfrage fehlgeschlagen',help:'API-Zugang und Datenquelle prüfen; gespeicherte Kurse bleiben erhalten.'};
 }
 // Release stamp for the shipped app bundle. Keep it aligned with sw.js.
-const reportVersion='SW499';
+const reportVersion='SW506';
 const exportFailureClasses=['access','not-found','rate','network','stale','listing','empty','provider','other'];
 
 export function marketDiagnosticReport(online,rows=null){
