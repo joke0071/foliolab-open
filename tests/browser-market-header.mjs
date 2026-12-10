@@ -16,13 +16,13 @@ let failBtc=false;
 await page.route('**/api/market',route=>{
  requests++;
  const values=[23.45,26.5,3.63,121,4026,104300,31];
- const rows=indicators.map(({id},i)=>({
-  id,value:values[i],observed:at.slice(0,10),fetched:at,expires:now+3600000,
+ const rows=indicators.map(({id,primary:[provider,series]},i)=>({
+  id,provider,series,value:values[i],observed:at.slice(0,10),fetched:at,expires:now+3600000,
   range:{low:0,high:values[i]*2,lowDate:'2025-11-29',highDate:'2026-10-01',from:'2025-11-29'}
  }));
  Object.assign(rows[0],{value:66,classification:'Optimistisch',momentum:.042,volatility:.118,range:{low:0,high:100}});
- rows[2]={id:'fed',state:'unavailable',retryAfter:now+3600000,upstreamNote:'FRED DFF · HTTP 503'};
- if(failBtc)rows[5]={id:'btc',state:'unavailable',retryAfter:Date.now()+120000};
+ rows[2]={id:'fed',provider:'fred',series:'DFF',state:'unavailable',retryAfter:now+3600000,upstreamNote:'FRED DFF · HTTP 503'};
+ if(failBtc)rows[5]={id:'btc',provider:'coingecko',series:'bitcoin:USD:daily',state:'unavailable',retryAfter:Date.now()+120000};
  return route.fulfill({json:{version:1,rows}});
 });
 try{

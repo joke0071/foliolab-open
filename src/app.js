@@ -142,7 +142,11 @@ const allocationPlanUI=bindAllocationPlan($('allocationPlan'),{getModel:()=>mode
  commit:plan=>save({...model,settings:{...model.settings,allocationPlan:plan}},{resetFilter:false})});
 const transferMatchingUI=createTransferMatchingUI({focusFallback:bookingTransferFocusFallback,getModel:()=>model,assertCurrent:async()=>{assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();},commit:async draft=>{assertBookingWritable();model=draft;await save();},onCreate:kind=>kind==='cash'?assetWizard.open({kind:'cash'}):openBooking(),canCreate:kind=>!$(kind==='cash'?'addWizard':'addBooking').disabled});
 const bookingHistoryUI=createBookingHistoryUI({getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),commit:draft=>save(draft,{resetFilter:false})});
-const walletHistoryUI=createWalletHistoryUI({getModel:()=>model,commit:draft=>save(draft,{resetFilter:false}),commitBooking:draft=>{
+const walletHistoryUI=createWalletHistoryUI({getModel:()=>model,
+ getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),
+ readEthereumCheckpoint:()=>portfolioStore.readEthereumCheckpoint(),
+ replaceEthereumCheckpoint:(revision,expected,next)=>portfolioStore.replaceEthereumCheckpoint(revision,expected,next),
+ commit:draft=>save(draft,{resetFilter:false}),commitBooking:draft=>{
  const count=draft.bookings.length-model.bookings.length;
  return saveBookingOperation(draft,count<0?'delete':'import',Math.abs(count));
 }});
@@ -974,11 +978,14 @@ function renderLocalBenchmark(days){
  coverageLinks.children[1].hidden=!flowGap;
  if(!compared){result.textContent=series.length?'Wähle eine lokale Referenz.':'Importiere eine lokale Referenz-CSV.';return;}
  const end=compared.portfolio.at(-1),referenceEnd=compared.reference.at(-1);
+ const period=compared.period;
  result.textContent=[
   end?'EUR-Index ab '+calendarDateLabel(compared.portfolio[0].date)+' (Basis 100) bis '+calendarDateLabel(end.date)+
    ' · Portfolio '+benchmarkNumber.format(end.total)+' · Referenz '+benchmarkNumber.format(referenceEnd.total)+'.':'',
+  period?'Gemeinsam belegt vom '+calendarDateLabel(period.start)+' bis '+calendarDateLabel(period.end)+'.':'',
   compared.spread===null?'':'Portfolio minus Referenz '+signedBenchmarkNumber.format(compared.spread)+' Prozentpunkte.',
-  compared.reason?'Für den gewählten Zeitraum fehlt eine vollständige Vergleichsbasis. '+compared.reason:''
+  compared.reason?'Für den gewählten Zeitraum fehlt eine vollständige Vergleichsbasis. '+compared.reason:'',
+  selected.priceType==='priceReturn'?'Diese Price-Return-Reihe enthält keine reinvestierten Erträge. Ein Renditeabstand ist dafür nicht verfügbar.':''
  ].filter(Boolean).join(' ');
  if(end)attachChartInteractions(chart);
 }
@@ -2575,7 +2582,7 @@ function openSharedCSVImport(files){
 function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
  assertBookingWritable();
  let standardDocuments=null,bookingCSV=null,generation=0;
- const retained=new Set(),accountChoices=Object.create(null),transferChoices=Object.create(null);
+ const retained=new Set(),accountChoices=Object.create(null),transferChoices=Object.create(null),fiatCredits=Object.create(null);
  const description=exchange?'FolioLab-Buchungs-CSV mit Buchungen und Referenzen auswählen.':
   'Originaldateien von flatex, Bittr, Kraken (Hauptbuch), Bitpanda oder Ledger Live auswählen.';
  showDialog(exchange?'FolioLab-Buchungen übernehmen':'CSV importieren','BUCHUNGEN',
@@ -2627,7 +2634,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   $('saveDialog').hidden=true;$('saveDialog').disabled=true;
   $('csvCancelAnalysis').hidden=true;$('csvReview').replaceChildren();$('csvReviewStatus').textContent='';
   retained.clear();
-  for(const choices of [accountChoices,transferChoices])for(const key of Object.keys(choices))delete choices[key];
+  for(const choices of [accountChoices,transferChoices,fiatCredits])for(const key of Object.keys(choices))delete choices[key];
  }
  importEditor.cancelCSVAnalysis=()=>{generation++;analysis.cancel();};
  reset();
@@ -2641,8 +2648,8 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
    importEditor.submitBlocked=!bookingCSV;$('saveDialog').hidden=!bookingCSV;$('saveDialog').disabled=!bookingCSV;
    $('saveDialog').textContent='Import übernehmen';return;
   }
-  const plan=planBookingFileSelection(model,standardDocuments,{accounts:accountChoices,transfers:transferChoices});
-  const result=nativeImportPreview(model,plan,standardDocuments,{retained,transfers:transferChoices});
+  const plan=planBookingFileSelection(model,standardDocuments,{accounts:accountChoices,transfers:transferChoices,fiatCredits});
+  const result=nativeImportPreview(model,plan,standardDocuments,{retained,transfers:transferChoices,fiatCredits});
   const changed=plan.draft!==model;
   if(!changed&&!result.open&&!plan.findings.length&&plan.reports.some(report=>report.duplicates>0)){
    const status=$('bookingImportResult');
@@ -2680,7 +2687,19 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   }
  }
  $('csvReview').addEventListener('change',reviseNativePreview);
- $('csvReview').addEventListener('click',event=>{if(event.target.dataset.importRetain)reviseNativePreview(event);});
+ $('csvReview').addEventListener('click',event=>{
+  if(event.target.dataset.importRetain)reviseNativePreview(event);
+  if(!event.target.matches('[data-check-bitpanda-credit]')||saving||editorSubmitting)return;
+  const fieldset=event.target.closest('[data-bitpanda-credit]');
+  const {bitpandaCredit,creditSource,creditWallet}=fieldset.dataset;
+  fiatCredits[bitpandaCredit]={source:creditSource,positionId:creditWallet};
+  for(const input of fieldset.querySelectorAll('[data-credit-field]'))
+   fiatCredits[bitpandaCredit][input.dataset.creditField]=input.type==='checkbox'?input.checked:input.value;
+  showNativePreview();
+ });
+ $('csvReview').addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&event.target.matches('[data-credit-field]'))event.preventDefault();
+ });
 
  async function read(files){
   reset();
