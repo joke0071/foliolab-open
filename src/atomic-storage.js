@@ -11,6 +11,7 @@ export const PORTFOLIO_DB = 'foliolab-open-portfolio';
 export const PORTFOLIO_DB_VERSION = 1;
 const STORE = 'records';
 const KEY = 'portfolio';
+const ETHEREUM_CHECKPOINT_KEY = 'ethereum-scanner-checkpoint';
 const HISTORY_RECOVERY_KEY = 'journal-history-original';
 const BOOKING_UNDO_PREFIX = 'booking-undo/';
 const MAX_BOOKING_UNDOS = 3;
@@ -250,6 +251,29 @@ export function readPortfolioBackupRecord(db) {
   return readRecord(db, true);
 }
 
+// One replaceable scanner progress record, outside the portfolio and backups.
+export function ethereumCheckpointRecord(db,{revision,expected,next}={}){
+ const write=next!==undefined;
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(STORE,write?'readwrite':'readonly'),store=tx.objectStore(STORE);
+  const portfolio=write?store.get(KEY):null,progress=store.get(ETHEREUM_CHECKPOINT_KEY);
+  let value,failure;
+  progress.onsuccess=()=>{
+   const raw=progress.result;
+   value=raw===undefined?null:typeof raw==='string'?raw:'';
+   if(!write)return;
+   const current=portfolio.result;
+   if(!current||current.deleted||current.revision!==revision)failure=Error('cursor-portfolio-changed');
+   else if(value!==expected)failure=Error('checkpoint-replaced');
+   if(failure){tx.abort();return;}
+   if(next===null)store.delete(ETHEREUM_CHECKPOINT_KEY);
+   else store.put(next,ETHEREUM_CHECKPOINT_KEY);
+  };
+  tx.oncomplete=()=>resolve(value);
+  tx.onabort=()=>reject(failure||tx.error||Error('checkpoint-write-failed'));
+ });
+}
+
 // Store only the pending action ID and counts. Selection files never enter storage.
 export function stageCSVImport(db,expectedRevision,attempt){
  return new Promise((resolve,reject)=>{
@@ -366,7 +390,7 @@ export function commitPortfolioRecord(db, {
           deleted: portable === null,
           updatedAt: new Date().toISOString()
         };
-        if(portable===null)store.delete(HISTORY_RECOVERY_KEY);
+        if(portable===null){store.delete(HISTORY_RECOVERY_KEY);store.delete(ETHEREUM_CHECKPOINT_KEY);}
         if (bookingOperation) {
           if (!current || current.deleted || portable === null ||
               undoEntries.some(entry => entry.id === bookingOperation.id)) {

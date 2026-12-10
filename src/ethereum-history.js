@@ -2,6 +2,7 @@
 import {PUBLIC_EVM_NETWORKS,walletBalanceExact} from './market.js';
 import {ETH_RPC,ETH_LST_CONTRACTS} from './ethereum-fallback.js';
 import {validateAddress} from './blockchain-adapters.js';
+import {sourceDigest} from './import-identity.js';
 import {validateHistoryEvent,dedupeHistoryEvents,replayWalletHistory,reconcileWalletHistory} from './wallet-history-core.js';
 const TRANSFER='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 const addr=v=>validateAddress('1',v).toLowerCase();
@@ -13,6 +14,18 @@ const identity=(accountId,token)=>({network:'ethereum',chainId:'1',accountId,ass
 const time=v=>{if(typeof v!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/.test(v))throw Error('invalid-time');return new Date(v).toISOString();};
 const abort=s=>{if(s?.aborted){const e=Error('aborted');e.name='AbortError';throw e;}};
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a.localeCompare(b))):x);
+const checkpointPageLimit=1000;
+const digestFormat=/^[a-f0-9]{64}$/;
+function checkCheckpoint(checkpoint,scope,jobCount){
+ if(checkpoint?.schema!==1||checkpoint.scope!==scope)throw Error('cursor-scope-mismatch');
+ const {tip,pages}=checkpoint;
+ if(!tip||!Array.isArray(pages)||pages.length!==jobCount||
+    !pages.every(job=>Array.isArray(job)&&job.length<=checkpointPageLimit&&job.every(d=>typeof d==='string'&&digestFormat.test(d))))
+  throw Error('invalid-cursor');
+ const length=pages.reduce((total,job)=>total+job.length,0);
+ if(!length||length>checkpointPageLimit)throw Error('invalid-cursor');
+ hash(tip.hash);hex(tip.number);
+}
 const cursorFields=Object.freeze({
  transactions:['block_number','index','items_count','fee','value','inserted_at','hash'],
  'token-transfers':['block_number','index','items_count','log_index','batch_log_index','batch_block_hash','batch_transaction_hash','index_in_batch'],
@@ -113,7 +126,7 @@ export function ethereumHistoryEvents({wallets,tokens=[],transactions=[],transfe
  return {...result,issues:[...issues].sort(),aliases,accounts:[...new Set(owners.values())].sort()};
 }
 /** Bounded, uncached Blockscout v2 session, with receipt and pinned RPC evidence. */
-export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainId=1,fetcher=globalThis.fetch,signal,maxPages=1000,timeoutMs=15000,retries=1,retryDelayMs=250,resume=null,onCheckpoint=()=>{},observedAt=new Date().toISOString(),settings={}}={}){
+export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainId=1,fetcher=globalThis.fetch,signal,maxPages=1000,timeoutMs=15000,retries=1,retryDelayMs=250,resume=null,checkpoint=null,onVerifiedPage,onCheckpoint,observedAt=new Date().toISOString(),settings={}}={}){
  if(Number(chainId)!==1)throw Error('ethereum-mainnet-only');
  if(!Array.isArray(wallets)||!wallets.length||wallets.length>50)throw Error('wallets-required');
  wallets=wallets.map(w=>{if(typeof w.accountId!=='string'||!w.accountId||w.accountId.length>100)throw Error('invalid-account');return {accountId:w.accountId,address:addr(w.address)};});
@@ -124,6 +137,9 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainI
  if(resume?.scope!==undefined&&resume.scope!==scope)throw Error('cursor-scope-mismatch');
  const expected=wallets.flatMap(w=>['transactions','token-transfers','internal-transactions'].map(kind=>({address:w.address,kind})));
  const emptyJobs=()=>expected.map(j=>({...j,cursor:null,done:false,items:[],cursors:[]}));
+ const checkpointScope=checkpoint||onVerifiedPage?sourceDigest(canonical([scope,ETH_RPC])):null;
+ const pageDigests=expected.map(()=>[]);
+ let verifiedPages=0;
  let state=resume?structuredClone(resume):{schema:1,scope,tip:null,jobs:emptyJobs(),evidence:{}};let pages=0,section='chain';
  const issues=new Set(),snapshot=()=>structuredClone(state);
  async function read(url,body){
@@ -141,15 +157,101 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainI
   }
  }
  const rpc=async(method,params)=>{const d=await read(ETH_RPC,{jsonrpc:'2.0',id:1,method,params});if(d.result===undefined||d.result===null)throw Error('rpc-missing');return d.result;};
+ function appendPage(job,page,next){
+  if(next!==null){
+   const id=canonical(next);
+   if(job.cursors.includes(id)||!page.items.length)throw Error('nonadvancing-cursor');
+   job.cursors.push(id);
+  }
+  job.items.push(...page.items);job.cursor=next;job.done=next===null;
+ }
+ async function readPage(job){
+  const query=new URLSearchParams(job.kind==='token-transfers'?{type:'ERC-20'}:{});
+  if(job.cursor)for(const [k,v] of Object.entries(job.cursor))query.set(k,String(v));
+  const page=await read(host+'/api/v2/addresses/'+job.address+'/'+job.kind+'?'+query);
+  if(!Array.isArray(page.items)||page.items.length>100||!Object.hasOwn(page,'next_page_params'))throw Error('invalid-page');
+  return page;
+ }
+ const pageDigest=page=>sourceDigest(canonical([page.items,page.next_page_params]));
+ const receipts=new Map();
+ async function receiptFor(id){
+  hash(id);
+  if(!receipts.has(id))receipts.set(id,await rpc('eth_getTransactionReceipt',[id]));
+  return receipts.get(id);
+ }
+ async function anchoredBlock(anchor){
+  const block=await rpc('eth_getBlockByNumber',[anchor.number,false]);
+  if(hex(block.number)!==hex(anchor.number)||hash(block.hash)!==anchor.hash)throw Error('reorg');
+  return block;
+ }
+ async function checkPageRange(job,page,next,anchor){
+  const height=hex(anchor.number);
+  // The Explorer's address endpoints are not capped at the RPC anchor.
+  // Prove the range before a page can contribute to the durable checkpoint.
+  const cursorHeight=next?.block_number;
+  if(cursorHeight!=null&&BigInt(cursorHeight)>height)throw Error('page-outside-finalized-range');
+  function checkBlock(blockHeight,blockHash){
+   if(blockHeight>height)throw Error('page-outside-finalized-range');
+   if(blockHeight===height&&blockHash!==anchor.hash)throw Error('reorg');
+  }
+  async function checkReceipt(id,claimedHeight,claimedHash){
+   const receipt=await receiptFor(id),blockHeight=hex(receipt.blockNumber),blockHash=hash(receipt.blockHash);
+   checkBlock(blockHeight,blockHash);
+   if(hash(receipt.transactionHash)!==hash(id)||
+      claimedHeight!=null&&BigInt(claimedHeight)!==blockHeight||
+      claimedHash!=null&&hash(claimedHash)!==blockHash)throw Error('page-block-conflict');
+  }
+  for(const item of page.items){
+   const id=job.kind==='transactions'?item.hash:item.transaction_hash;
+   const claimedHeight=item.block_number==null?null:raw(String(item.block_number));
+   await checkReceipt(id,claimedHeight,item.block_hash);
+  }
+  const cursorTx=next?.batch_transaction_hash??next?.hash;
+  if(cursorTx)await checkReceipt(cursorTx,null,next.batch_block_hash);
+  else if(next?.batch_block_hash){
+   const blockHash=hash(next.batch_block_hash);
+   const block=await rpc('eth_getBlockByHash',[blockHash,false]);
+   if(hash(block.hash)!==blockHash)throw Error('page-block-conflict');
+   checkBlock(hex(block.number),blockHash);
+   await anchoredBlock({number:block.number,hash:blockHash});
+  }
+ }
  try{
+  if(checkpoint){
+   if(resume)throw Error('invalid-cursor');
+   checkCheckpoint(checkpoint,checkpointScope,expected.length);
+  }
   if(state.schema!==1||state.scope!==scope||!Array.isArray(state.jobs)||!state.evidence||typeof state.evidence!=='object'||Array.isArray(state.evidence))throw Error('invalid-cursor');
   // Older early-network checkpoints had no jobs and no tip/progress. Rebuild
   // only that empty, scope-bound initial state; never discard retained pages.
   if(resume&&!state.jobs.length&&!state.tip&&!Object.keys(state.evidence).length)state.jobs=emptyJobs();
   if(canonical(state.jobs.map(({address,kind})=>({address,kind})))!==canonical(expected))throw Error('invalid-cursor');
   if(hex(await rpc('eth_chainId',[]))!==1n)throw Error('wrong-chain');
-  const tip=await rpc('eth_getBlockByNumber',['finalized',false]);hash(tip.hash);hex(tip.number);
-  if(state.schema!==1||state.scope!==scope||state.tip&&canonical(state.tip)!==canonical(tip))throw Error('tip-changed-restart-required');state.tip=tip;
+  let tip=await rpc('eth_getBlockByNumber',['finalized',false]);
+  const current={number:hex(tip.number),hash:hash(tip.hash)};
+  if(state.tip&&canonical(state.tip)!==canonical(tip))throw Error('tip-changed-restart-required');
+  if(checkpoint){
+   const previous={number:hex(checkpoint.tip.number),hash:hash(checkpoint.tip.hash)};
+   if(current.number<previous.number||current.number===previous.number&&current.hash!==previous.hash)
+    throw Error('tip-changed-restart-required');
+   if(current.number>previous.number)tip=await anchoredBlock({number:checkpoint.tip.number,hash:previous.hash});
+  }
+  const anchor={number:tip.number,hash:hash(tip.hash)};
+  state.tip=tip;
+  // Rebuild page contents and provider cursors from matching source responses.
+  // A stored checkpoint cannot supply events, URLs or request parameters.
+  if(checkpoint)for(const [i,job] of state.jobs.entries()){
+   section=job.kind;
+   for(const digest of checkpoint.pages[i]){
+    if(job.done||state.jobs.slice(0,i).some(prior=>!prior.done))throw Error('invalid-cursor');
+    const page=await readPage(job);
+    if(pageDigest(page)!==digest)throw Error('cursor-provider-changed');
+    const next=validateEthereumCursor(page.next_page_params,job.kind);
+    await checkPageRange(job,page,next,anchor);
+    appendPage(job,page,next);
+    pageDigests[i].push(digest);verifiedPages++;
+   }
+  }
   // Re-fetch completed pages to validate untrusted checkpoints, then continue the
   // retained cursor. Validation reads do not consume the NEW-page budget.
   if(resume)for(const job of state.jobs){
@@ -159,10 +261,7 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainI
    let cursor=null;const items=[],seen=[];
    const length=job.cursors.length+(job.done?1:0);
    for(let i=0;i<length;i++){
-    const query=new URLSearchParams(job.kind==='token-transfers'?{type:'ERC-20'}:{});
-    if(cursor)for(const [k,v] of Object.entries(cursor))query.set(k,String(v));
-    const page=await read(host+'/api/v2/addresses/'+job.address+'/'+job.kind+'?'+query);
-    if(!Array.isArray(page.items)||page.items.length>100||!Object.hasOwn(page,'next_page_params'))throw Error('invalid-page');
+    const page=await readPage({...job,cursor});
     items.push(...page.items);cursor=validateEthereumCursor(page.next_page_params,job.kind);
     if(cursor!==null){const id=canonical(cursor);if(id!==job.cursors[i]||seen.includes(id))throw Error('invalid-cursor');seen.push(id);}
     else if(i!==length-1||!job.done)throw Error('cursor-provider-changed');
@@ -170,26 +269,30 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainI
    if(canonical(items)!==canonical(job.items)||canonical(cursor)!==canonical(job.cursor))throw Error('cursor-provider-changed');
   }
   state.evidence={};
-  for(const job of state.jobs){
+  for(const [i,job] of state.jobs.entries()){
    section=job.kind;
    while(!job.done){
     abort(signal);if(pages>=maxPages)throw Error('page-limit');
-    const query=new URLSearchParams(job.kind==='token-transfers'?{type:'ERC-20'}:{});
-    if(job.cursor)for(const [k,v] of Object.entries(job.cursor))query.set(k,String(v));
-    const page=await read(host+'/api/v2/addresses/'+job.address+'/'+job.kind+'?'+query);
-    if(!Array.isArray(page.items)||page.items.length>100||!Object.hasOwn(page,'next_page_params'))throw Error('invalid-page');
+    if(onVerifiedPage&&verifiedPages>=checkpointPageLimit)throw Error('checkpoint-capacity');
+    const page=await readPage(job);
     const next=validateEthereumCursor(page.next_page_params,job.kind);
-    if(next!==null){
-     const id=canonical(next);if(job.cursors.includes(id)||!page.items.length)throw Error('nonadvancing-cursor');job.cursors.push(id);
+    if(checkpointScope)await checkPageRange(job,page,next,anchor);
+    if(onVerifiedPage)await anchoredBlock(anchor);
+    abort(signal);
+    appendPage(job,page,next);
+    pages++;
+    if(onVerifiedPage){
+     pageDigests[i].push(pageDigest(page));verifiedPages++;
+     await onVerifiedPage({schema:1,scope:checkpointScope,tip:anchor,pages:pageDigests.map(digests=>[...digests])});
     }
-    job.items.push(...page.items);job.cursor=next;job.done=next===null;pages++;onCheckpoint(snapshot());
+    onCheckpoint?.(snapshot());
    }
   }
   section='chain';
   const txs=state.jobs.filter(j=>j.kind==='transactions').flatMap(j=>j.items),transfers=state.jobs.filter(j=>j.kind==='token-transfers').flatMap(j=>j.items),internals=state.jobs.filter(j=>j.kind==='internal-transactions').flatMap(j=>j.items);
   const ids=[...new Set([...txs.map(t=>t.hash),...transfers.map(t=>t.transaction_hash),...internals.map(t=>t.transaction_hash)])];
   for(const id of ids){
-   hash(id);const receipt=await rpc('eth_getTransactionReceipt',[id]),transaction=await rpc('eth_getTransactionByHash',[id]);
+   const receipt=await receiptFor(id),transaction=await rpc('eth_getTransactionByHash',[id]);
    if(!receipt.blockNumber||hex(receipt.blockNumber)>hex(tip.number)){issues.add('unfinalized-events');continue;}
    const block=await rpc('eth_getBlockByNumber',[receipt.blockNumber,false]);state.evidence[id]={receipt,transaction,block};
    // Pull parent details when a token/trace endpoint supplies a hash absent from address transactions.
@@ -231,7 +334,7 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainI
     streams.push({...ident,throughBlock:hex(tip.number).toString(),opening:opening?{quantityBaseUnits:raw(opening.quantityBaseUnits).toString(),beforeBlock:raw(opening.beforeBlock).toString(),source:opening.source}:null,coverage:{status:'partial',fromBlock:'0',toBlock:hex(tip.number).toString(),tipHash:hash(tip.hash),source:host}});
    }
   }
-  if(hash((await rpc('eth_getBlockByNumber',[tip.number,false])).hash)!==hash(tip.hash))throw Error('reorg');
+  await anchoredBlock(anchor);
   abort(signal);
   // First reconcile candidate sums; no unmatched balance may become verified.
   const candidates=streams.map(s=>({...s,coverage:{...s.coverage,status:s.contract&&tokens.find(t=>t.contract===s.contract)?.balanceModel==='transfer'&&!issues.has('unsupported-token-model')&&!issues.has('token-metadata-conflict')&&!issues.has('missing-opening')&&!normalized.issues.length&&!issues.has('unfinalized-events')&&!issues.has('scanner-mismatch')&&!issues.has('scanner-unavailable')&&!issues.has('scanner-head-changed')?'verified':'partial'}}));
