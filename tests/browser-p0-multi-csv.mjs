@@ -324,7 +324,16 @@ async function run(name){
   assert.deepEqual(await readDisk(page),afterFeeDisk);
   await undo(beforeFee);
   assert.deepEqual((await read()).model,beforeFee.model);
-  console.log(name+' Solana · belegte Gebühr, Konflikt, atomarer Abbruch, Wiederimport nach Reload und Undo');
+  const editedTarget=safeImport(beforeFee.model);
+  Object.assign(editedTarget.positions.find(position=>position.id===sol.id),{symbol:'BTC',coinId:'bitcoin'});
+  await reset(editedTarget);
+  const editedDisk=await readDisk(page);
+  await picker(solanaFee);await preview();
+  await page.locator('[data-import-case] summary').filter({hasText:/gebundene SOL-Konto und die Zielposition/}).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),editedDisk);
+  console.log(name+' Solana · belegte Gebühr, Konflikte, atomarer Abbruch, Wiederimport nach Reload und Undo');
 
   const initial=ledger('Januar.csv',[reward]);
   const secondReward={...reward,'Operation Date':'2025-02-01T04:00:00Z','Operation Hash':'b'.repeat(64)};

@@ -110,6 +110,20 @@ test('Solana failed fee requires a native payer, exact amount and exclusive sign
  assert.equal(unfunded.count,0);
 });
 
+test('Solana fee cannot debit a Ledger position edited to represent another asset or account',()=>{
+ const {model,positionId}=solanaFeePortfolio();
+ const providerId=model.positions.find(p=>p.id===positionId).providerId;
+ const account=createAccount({id:'other-ledger',providerId,name:'Anderes Konto',type:'wallet'},model);
+ model.accounts.push(account);
+ for(const changes of [{symbol:'BTC',coinId:'bitcoin'},{accountId:account.id}]){
+  const edited=structuredClone(model);
+  Object.assign(edited.positions.find(p=>p.id===positionId),changes);
+  const plan=planBookingFileSelection(edited,[ledger([failedSolanaFee])],{});
+  assert.equal(plan.draft,edited);
+  assert.match(plan.findings[0]?.reason??'',/gebundene SOL-Konto und die Zielposition/);
+ }
+});
+
 for(const [base,token] of [['ETH','stETH'],['AVAX','sAVAX']]){
  test('Ledger liquid staking couples '+base+' and '+token+' at the same hash and timestamp',()=>{
   const rows=[

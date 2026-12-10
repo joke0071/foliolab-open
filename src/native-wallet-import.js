@@ -9,14 +9,19 @@ const ledgerSource='ledger-live-csv-v1',bittrSource='bittr-csv-v1';
 const feeOnly=new Set(['FEES','DELEGATE','UNDELEGATE','WITHDRAW_UNBONDED']);
 const liquidPairs=new Set(['ETH:STETH','STETH:ETH','AVAX:SAVAX','SAVAX:AVAX']);
 
-function sourcePosition(model,providerKey,scope,asset,label){
+function sourcePosition(model,providerKey,scope,asset,label,{requireBoundAsset=false}={}){
  const ledger=providerKey===ledgerSource,providerId='csv-p-'+digest(providerKey);
  const accountKey=digest([providerKey,scope]),positionKey=digest([providerKey,scope,asset]);
  const state=model.csvSourceState??={version:1,bindings:[],links:[]};
  const accountId=state.bindings.find(b=>b.key===accountKey)?.accountId??'csv-a-'+accountKey;
  const positionId=state.bindings.find(b=>b.key===positionKey)?.positionId??'csv-pos-'+positionKey;
  const existing=model.positions.find(p=>p.id===positionId);
- if(existing)return existing;
+ if(existing){
+  if(requireBoundAsset&&(existing.providerId!==providerId||existing.accountId!==accountId||existing.kind!=='crypto'||
+   existing.symbol!==asset||existing.coinId!==nativeImportAsset(asset)[1]||existing.wallet?.enabled))
+   throw Error('Ledger Live: Das gebundene SOL-Konto und die Zielposition stimmen nicht mehr mit dem Beleg überein.');
+  return existing;
+ }
  if(!model.providers.some(p=>p.id===providerId))
   model.providers.push(createProvider({id:providerId,name:ledger?'Ledger Live':'Bittr',type:ledger?'wallet':'other'}));
  if(!model.accounts.some(a=>a.id===accountId)){
@@ -170,7 +175,8 @@ function ledgerOperations(model,operations,partial,findings){
    findings.push({id:externalId,reason:error.message});return null;
   }
   const symbol=row.currency.toUpperCase(),[network]=nativeImportAsset(symbol);
-  const position=sourcePosition(model,ledgerSource,row.accountRef,symbol,row.accountName||'Ledger Live');
+  const position=sourcePosition(model,ledgerSource,row.accountRef,symbol,row.accountName||'Ledger Live',
+   {requireBoundAsset:Boolean(row.failedFeeId)});
   if(model.positions.some(p=>p.wallet?.enabled&&p.wallet.address===row.accountIdentity&&p.symbol===symbol))
    throw Error('Ledger Live: dieser Bestand wird bereits per Wallet-Scan verwaltet.');
   affected.add(position.id);
