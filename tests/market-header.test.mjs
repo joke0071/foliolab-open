@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {marketResponse,observation} from '../functions/api/market.js';
-import {displayValue,validObservation,marketClimate} from '../src/market-indicators.js';
+import {displayValue,indicators,validObservation,marketClimate} from '../src/market-indicators.js';
 
 import {usEquitySentiment,sentimentLabel} from '../worker/src/us-equity-sentiment.js';
 
@@ -45,7 +45,7 @@ test('edge cache isolates upstream failures and caches calculated sentiment',asy
   },time)).json();
  }
  const first=await load(now);assert.equal(requests.length,7);assert.equal(first.rows[0].value,50);assert.equal(first.rows[0].classification,'Neutral');
- assert.ok(first.rows.every(validObservation));
+ assert.ok(first.rows.every(row=>validObservation(row)));
  requests=[];await load(now+60);assert.deepEqual(requests,[]);
  const stale=await load(now+86400001,true);const row=stale.rows.find(r=>r.id==='fng');
  assert.equal(row.state,'cached');assert.equal(row.value,0);assert.equal(row.fetched,first.rows.at(-1).fetched);
@@ -113,7 +113,8 @@ test('market climate uses both sentiment scores and both macro percentiles, with
   const rows=new Map();
   for(const [id,value] of [['usMood',sentiment],['fng',sentiment],['pe',20+valuation],['fed',10+macro],['usd',100+macro],['btc',70],['gold',80]]){
    const low={pe:20,fed:10,usd:100}[id]??0;
-   rows.set(id,{id,value,observed:'2026-01-02',fetched:'2026-01-02',expires:0,momentum:0,volatility:0,range:{low,high:low+100}});
+   const [provider,series]=indicators.find(spec=>spec.id===id).primary;
+   rows.set(id,{id,provider,series,value,observed:'2026-01-02',fetched:'2026-01-02',expires:0,momentum:0,volatility:0,range:{low,high:low+100}});
   }
   return rows;
  }
@@ -130,4 +131,50 @@ test('market climate uses both sentiment scores and both macro percentiles, with
  const noRange=rows(10,10,90);
  noRange.get('fed').range.short=true;noRange.get('pe').range={low:30,high:30};
  const missing=marketClimate(noRange);assert.deepEqual([missing.valuationPct,missing.macroPct,missing.level],[null,null,'gray']);
+});
+
+test('edge cache rejects fresh entries for a foreign provider or series before applying retry or expiry',async()=>{
+ const entries=new Map(),cache={match:async k=>entries.get(k)?.clone(),put:async(k,r)=>entries.set(k,r)};
+ const ctx={request:new Request('https://foliolab.pages.dev/api/market',{headers:{'Cf-Access-Jwt-Assertion':'synthetic'}}),waitUntil:p=>p};
+ const read=async(fetcher,time)=>(await marketResponse(ctx,cache,fetcher,time)).json();
+ await read(feed,now);
+ const fngKey=[...entries.keys()].find(k=>new URL(k).searchParams.get('series')==='fng/alternative-me/crypto-fng');
+ const moodKey=[...entries.keys()].find(k=>new URL(k).searchParams.get('series')==='usMood/fred/SP500:foliolab-mood-v1');
+ assert.ok(fngKey&&moodKey);
+ const fng=await entries.get(fngKey).json(),mood=await entries.get(moodKey).json();
+ entries.set(fngKey,Response.json({...fng,provider:'retired-provider',retryAfter:now+day}));
+ entries.set(moodKey,Response.json({...mood,series:'DFF',retryAfter:now+day}));
+ const requests=[];
+ const report=await read(url=>{
+  requests.push(url);
+  if(url.includes('alternative.me')||url.includes('id=SP500'))return new Response(null,{status:503});
+  return feed(url);
+ },now+1);
+ assert.equal(requests.length,2);
+ for(const row of [report.rows.find(r=>r.id==='fng'),report.rows.find(r=>r.id==='usMood')]){
+  assert.equal(row.state,'unavailable');
+  assert.equal(row.value,undefined);
+  assert.equal(row.observed,undefined);
+  assert.match(row.upstreamNote,/HTTP 503/);
+ }
+ const recovered=await read(feed,now+120002);
+ assert.ok(recovered.rows.every(row=>validObservation(row)));
+ assert.equal(recovered.rows.find(r=>r.id==='fng').value,0);
+});
+
+test('edge cache accepts a source change independently of the previous source timestamp',async()=>{
+ const entries=new Map(),cache={match:async k=>entries.get(k)?.clone(),put:async(k,r)=>entries.set(k,r)};
+ const ctx={request:new Request('https://example.test/api/market'),waitUntil:p=>p};
+ const read=async(fetcher,time)=>(await (await marketResponse(ctx,cache,fetcher,time)).json()).rows.find(r=>r.id==='fed');
+ const first=await read(feed,now);
+ const fallback=await read(url=>{
+  if(url.includes('id=DFF'))return new Response(null,{status:503});
+  if(url.includes('newyorkfed'))return Response.json({refRates:[{type:'EFFR',effectiveDate:'2026-11-27',percentRate:3.1}]});
+  return feed(url);
+ },first.expires+1);
+ assert.deepEqual([fallback.provider,fallback.series,fallback.value],['nyfed','EFFR',3.1]);
+ assert.ok(fallback.observed<first.observed);
+ assert.deepEqual(await read(()=>assert.fail('Fresh fallback should be read from cache'),first.expires+2),fallback);
+ const restored=await read(feed,fallback.expires+1);
+ assert.deepEqual([restored.provider,restored.series,restored.value],['fred','DFF',4.2]);
 });

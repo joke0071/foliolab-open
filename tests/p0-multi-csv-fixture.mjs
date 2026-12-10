@@ -2,6 +2,7 @@ import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import {ledgerCSV,txid} from './ledger-live-fixture.mjs';
 import {krakenCSV,krakenHeaders} from './kraken-ledger-fixture.mjs';
 import {bitpandaCSV} from './bitpanda-fixture.mjs';
+import {blankModel,createAccount,createPosition,createProvider} from '../src/model.js';
 
 export const csvFile=(name,text)=>({name,mimeType:'text/csv',buffer:Buffer.from(text)});
 const at=hour=>'2025-01-01T'+String(hour).padStart(2,'0')+':00:00.000Z';
@@ -43,4 +44,23 @@ export const bitpanda=csvFile('Bitpanda.csv',bitpandaCSV([{
  'Transaction ID':'PANDA-REWARD',Timestamp:at(1),'Amount Fiat':'50','Amount Asset':'0.125',
  Asset:'ETH','Product ID':'ETH','Transaction Type':'reward','In/Out':'incoming',Fee:'0','Fee asset':'EUR',
 }]));
+export const bitpandaCreditRow={
+ 'Transaction ID':'SYN-BP-EUR-CREDIT',Timestamp:at(2),'Transaction Type':'deposit','In/Out':'incoming',
+ 'Asset class':'Fiat',Asset:'EUR','Amount Fiat':'100.75','Amount Asset':'100.5','Asset market price':'1',
+ 'Product ID':'-',Fee:'0.25','Fee asset':'EUR','Tax Fiat':'-',
+};
+export const bitpandaDependentPurchase={
+ 'Transaction ID':'SYN-BP-DEPENDENT-BUY',Timestamp:at(3),'Transaction Type':'buy','In/Out':'outgoing',
+ Asset:'ETH','Amount Fiat':'100','Amount Asset':'0.5','Product ID':'SYN-BP-ETH',Fee:'0','Fee asset':'EUR',
+};
+export const bitpandaCreditFile=(rows=[bitpandaCreditRow,bitpandaDependentPurchase])=>
+ csvFile('Bitpanda-Synthetic-Credit.csv',bitpandaCSV(rows));
+export function bitpandaCreditWallet(){
+ const model=blankModel();
+ model.providers.push(createProvider({id:'synthetic-bp',name:'Bitpanda'}));
+ model.accounts.push(createAccount({id:'synthetic-eur',providerId:'synthetic-bp',name:'Synthetic EUR',type:'checking',currency:'EUR'},model));
+ model.positions.push(createPosition({id:'synthetic-cash',providerId:'synthetic-bp',accountId:'synthetic-eur',
+  name:'Synthetic cash',kind:'cash',symbol:'EUR',currency:'EUR',price:1,managementSource:'transactions'},model));
+ return model;
+}
 export const six=[depot,flatexCash,kraken(),ledgerFull,bittr,bitpanda];

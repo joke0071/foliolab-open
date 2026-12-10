@@ -1,7 +1,11 @@
 import {scanPageAccessibility} from './browser-page-accessibility.mjs';
 import assert from 'node:assert/strict';import {chromium,firefox,webkit} from 'playwright';import {annualFixture} from './annual-overview-fixture.mjs';import {readFile,mkdir} from 'node:fs/promises';import {createRequire} from 'node:module';
 import {annualAttributionFixture} from './annual-attribution-fixture.mjs';
-import {backup,safeImport} from '../src/model.js';
+import {backup,createPosition,safeImport} from '../src/model.js';
+import {executeTransaction} from '../src/transactions.js';
+import {bookedAnnualOverview} from '../src/booking-insights.js';
+import {inspectCSVBytes} from '../src/csv-intake.js';
+import {readBookingCSV} from '../src/booking-csv.js';
 const origin=new URL(process.env.ANNUAL_BASE||'http://127.0.0.1:4173').origin;
 const require=createRequire(import.meta.url),axe=await readFile(require.resolve('axe-core/axe.min.js'),'utf8');
 for(const engine of (process.env.ANNUAL_ENGINES||'chromium').split(',')){
@@ -30,6 +34,7 @@ for(const engine of (process.env.ANNUAL_ENGINES||'chromium').split(',')){
   assert.equal(result.same,true);assert.equal(result.key,'SYNTHETIC_ANNUAL_KEY');assert.equal(result.leaked,false);
   console.log('ANNUAL '+engine+': year/account/detail/reset/5 widths/Axe/zero writes/encrypted restore PASS');
   await checkAttribution(browser,engine);
+  await checkOpenBalance(browser,engine);
  }finally{await context.close();await browser.close();}
 }
 
@@ -74,6 +79,59 @@ async function checkAttribution(browser,engine){
    }
   }
   console.log('AP43 '+engine+': gespeicherter Restore, 320/1440 px, 200 % Zoom, Axe, Tastatur und Offline-Neustart bestanden.');
+ }finally{await context.close();}
+}
+
+async function checkOpenBalance(browser,engine){
+ const {model,depot,cash}=annualAttributionFixture({firstBasis:false});
+ const coin=createPosition({providerId:depot.providerId,accountId:depot.id,kind:'crypto',
+  name:'Synthetic BTC',symbol:'BTC',currency:'EUR',quantity:0,price:100},model);
+ model.positions.push(coin);
+ for(const [id,type,date,fields] of [
+  ['coin-opening','deliver_in','2024-12-30',{quantity:4,unitPrice:100}],
+  ['coin-fee-2024','fee','2024-12-31',{quantity:1}],
+  ['coin-sale','sell','2025-03-02',{quantity:1,unitPrice:100,cashPositionId:cash.id,feeEUR:2}],
+  ['coin-fee-2025','fee','2025-12-31',{quantity:1}],
+ ])executeTransaction(model,{id,type,date,positionId:coin.id,...fields});
+ const restored=safeImport(JSON.parse(backup(model)));
+ const context=await browser.newContext(),page=await context.newPage();
+ try{
+  await openStorageOrigin(page);
+  await page.evaluate(async data=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const storage=new PortfolioStorage();
+   await storage.initialize();await storage.save(data);storage.close();
+  },restored);
+  await page.goto(origin+'/?page=bookings#bookingIncomeDetails');
+  await page.locator('#incomeAccount').selectOption(depot.id);
+  const balance=page.locator('.income-totals dt').filter({hasText:'Saldo erfasster Erträge und Abzüge'}).locator('..').locator('dd');
+  await page.locator('#incomeYear').selectOption('2024');
+  assert.equal(await balance.innerText(),'Betrag offen','an unvalued year-end fee must not produce a zero balance');
+  await page.locator('#incomeYear').selectOption('2025');
+  assert.match(await balance.innerText(),/^Betrag offen · -2,00\s*€ belegt$/);
+  await page.locator('#annualAttribution > summary').press('Enter');
+  const detail=page.locator('#annualAttribution');
+  const realized=detail.getByText('Realisiertes FIFO-Ergebnis nach Handelskosten',{exact:true}).locator('..').locator('dd');
+  assert.equal(await realized.innerText(),'Offen','the sale has no evidenced acquisition cost');
+  await detail.getByText(/^Offene Belege und Differenzen/).press('Enter');
+  assert.ok(await detail.getByText(/FIFO-Basis offen: .*\(2025-03-02\)/).isVisible());
+
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
+  const downloadPromise=page.waitForEvent('download');
+  await page.locator('#exportBookingCSV').click();
+  const download=await downloadPromise;
+  assert.equal(download.suggestedFilename(),'foliolab-buchungen.csv');
+  const exported=readBookingCSV(inspectCSVBytes(await readFile(await download.path())).document);
+  for(const [year,expected] of [
+   ['2024',[['coin-fee-2024',null]]],
+   ['2025',[['coin-fee-2025',null],['coin-sale','2']]],
+  ]){
+   const report=bookedAnnualOverview(exported,{year,accountId:depot.id});
+   assert.deepEqual(report.records.map(r=>[r.journalId,r.amountExactEUR]),expected);
+  }
+  assert.equal(exported.bookings.find(b=>b.id==='coin-fee-2024').amountExactEUR,null);
+  assert.equal(exported.bookings.find(b=>b.id==='coin-fee-2025').amountExactEUR,null);
+  console.log('AP43 '+engine+': offene Salden am Jahreswechsel, fehlende FIFO-Basis und CSV-Download bestanden.');
  }finally{await context.close();}
 }
 

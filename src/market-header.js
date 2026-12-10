@@ -1,6 +1,6 @@
 import {closeModal,configureModal,openModal} from './modal.js';
 import {bindInfoDialog} from './section-views.js';
-import {indicators,displayValue,validObservation,marketClimate} from './market-indicators.js';
+import {compareObservations,indicators,displayValue,sameMarketSeries,validMarketFailure,validObservation,marketClimate} from './market-indicators.js';
 
 const cacheName='foliolab-market',storeName='indicators';
 function openCache(){
@@ -23,10 +23,10 @@ async function readRows(){
   });
  }finally{db.close();}
 }
-function mergeRow(old,row){
- if(!validObservation(old))return row;
- if(!validObservation(row))return {...old,state:'cached',upstreamNote:row.upstreamNote,retryAfter:row.retryAfter};
- if(row.observed<old.observed||(row.observed===old.observed&&row.fetched<old.fetched))return old;
+function mergeRow(spec,old,row){
+ if(!validObservation(old,spec)||!sameMarketSeries(old,row))return row;
+ if(validMarketFailure(spec,row))return {...old,state:'cached',upstreamNote:row.upstreamNote,retryAfter:row.retryAfter};
+ if(compareObservations(row,old)<0)return old;
  return row;
 }
 async function saveRows(rows){
@@ -34,9 +34,12 @@ async function saveRows(rows){
  try{
   await new Promise((resolve,reject)=>{
    const tx=db.transaction(storeName,'readwrite'),store=tx.objectStore(storeName);
-   for(const row of rows){
-    const request=store.get(row.id);
-    request.onsuccess=()=>store.put(mergeRow(request.result,row));
+   for(const spec of indicators){
+    const row=rows.get(spec.id);
+    if(validObservation(row,spec)||validMarketFailure(spec,row)){
+     const request=store.get(spec.id);
+     request.onsuccess=()=>store.put(mergeRow(spec,request.result,row));
+    }else store.delete(spec.id);
    }
    tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error);
   });
@@ -53,7 +56,7 @@ function dateLabel(raw,monthly=false){
  return new Intl.DateTimeFormat('de-AT',monthly?{month:'2-digit',year:'numeric',timeZone:'UTC'}:{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'}).format(new Date(raw));
 }
 function isOld(row,spec){
- return validObservation(row)&&(row.state==='cached'||Date.now()-Date.parse(row.observed)>spec.age*86400000);
+ return validObservation(row,spec)&&(row.state==='cached'||Date.now()-Date.parse(row.observed)>spec.age*86400000);
 }
 
 export function createMarketHeader(){
@@ -65,7 +68,7 @@ export function createMarketHeader(){
  new ResizeObserver(updateFade).observe(grid);
  let selected=false,detail=null,activeRequest=null,read=null,nextAttempt=0,requestFailure='';
  function drawSheet(id){
-  const spec=indicators.find(s=>s.id===id),row=data.get(id),valid=validObservation(row);
+  const spec=indicators.find(s=>s.id===id),row=data.get(id),valid=validObservation(row,spec);
   byId('marketSheetTitle').textContent=spec.name;
   const value=valid?displayValue(row.value,id)+(spec.unit?' '+spec.unit:''):'Kein gespeicherter Wert';
   const content=[node('strong',value,'market-detail-value')];
@@ -78,7 +81,7 @@ export function createMarketHeader(){
    content.push(node('div','Abstand zum 125-Tage-Schnitt: '+(row.momentum>0?'+':'')+percent.format(row.momentum)),
     node('div','30-Tage-Volatilität (annualisiert): '+percent.format(row.volatility)));
   }
-  if(row?.range){
+  if(valid&&row.range){
    const range=row.range;
    if(range.lowDate&&range.highDate){
     content.push(node('p',range.short?'Verfügbare Spanne seit '+dateLabel(range.from,spec.monthly):spec.period+(id==='btc'?' · UTC-Tageswerte':'')));
@@ -89,8 +92,8 @@ export function createMarketHeader(){
   }else if(valid)content.push(node('p','Für die Spanne fehlen Vergleichswerte.'));
   if(isOld(row,spec))content.push(node('p','Letzter verfügbarer Datenstand.'));
   if(row?.upstreamNote||requestFailure)content.push(node('p',row?.upstreamNote||requestFailure));
-  const source=row?.provider==='kraken'?{source:'Kraken · UTC-Tagesschluss',url:'https://www.kraken.com/prices/bitcoin'}:
-   row?.provider==='nyfed'?{source:'Federal Reserve Bank of New York',url:'https://www.newyorkfed.org/markets/reference-rates/effr'}:spec;
+  const source=valid&&row.provider==='kraken'?{source:'Kraken · UTC-Tagesschluss',url:'https://www.kraken.com/prices/bitcoin'}:
+   valid&&row.provider==='nyfed'?{source:'Federal Reserve Bank of New York',url:'https://www.newyorkfed.org/markets/reference-rates/effr'}:spec;
   content.push(sourceLink(source,source.source+' ↗'));
   byId('marketSheetContent').replaceChildren(...content);
  }
@@ -128,7 +131,7 @@ export function createMarketHeader(){
   paintClimate();
   let missing=0;
   for(const spec of indicators){
-   const row=data.get(spec.id),valid=validObservation(row),range=valid?row.range:null;
+   const row=data.get(spec.id),valid=validObservation(row,spec),range=valid?row.range:null;
    const {b,value,top,base,dot}=buttons.get(spec.id);
    value.textContent=valid?displayValue(row.value,spec.id,true)+(spec.id==='fed'?'%':''):'–';
    b.classList.toggle('market-old',isOld(row,spec));
@@ -140,26 +143,24 @@ export function createMarketHeader(){
    if(!valid)missing++;
   }
   const dated=indicators.filter(spec=>isOld(data.get(spec.id),spec)).map(spec=>spec.label.join(' '));
-  const unavailable=indicators.filter(spec=>!validObservation(data.get(spec.id))).map(spec=>spec.label.join(' '));
+  const unavailable=indicators.filter(spec=>!validObservation(data.get(spec.id),spec)).map(spec=>spec.label.join(' '));
   if(!navigator.onLine)status.textContent=missing===indicators.length?'Offline · keine gespeicherten Werte':'Offline · gespeicherte Werte';
   else if(activeRequest&&missing)status.textContent='Marktdaten werden geladen …';
   else if(requestFailure)status.textContent=missing===indicators.length?'Marktdaten derzeit nicht verfügbar.':'Aktualisierung ausstehend · gespeicherte Werte';
   else status.textContent=[unavailable.length?'Wert fehlt: '+unavailable.join(', '):'',dated.length?'Älterer Stand: '+dated.join(', '):''].filter(Boolean).join(' · ');
   if(detail&&sheet.open)drawSheet(detail);
  }
- function accept(stored){
-  for(const row of stored){
-   if(!row||!buttons.has(row.id))continue;
-   const valid=validObservation(row);
-   if(!valid&&row.state!=='unavailable')continue;
-   data.set(row.id,mergeRow(data.get(row.id),row));
+ function restore(stored){
+  for(const spec of indicators){
+   const row=stored.find(item=>item?.id===spec.id);
+   if(validObservation(row,spec)||validMarketFailure(spec,row))data.set(spec.id,row);
   }
  }
  async function load(){
   if(!selected||activeRequest)return;
   const controller=new AbortController();activeRequest=controller;requestFailure='';
   try{
-   read??=readRows().then(accept).catch(()=>{});
+   read??=readRows().then(restore).catch(()=>{});
    await read;if(controller.signal.aborted)return;
    paint();
    const now=Date.now();
@@ -173,12 +174,17 @@ export function createMarketHeader(){
     if(!response.headers.get('content-type')?.includes('application/json')){requestFailure='/api/market · JSON-Antwort fehlt. Anmeldung prüfen.';throw Error('Market format');}
     const report=await response.json();if(report.version!==1||!Array.isArray(report.rows))throw Error('Market format');
     if(controller.signal.aborted)return;
-    const rows=indicators.map(({id})=>{
-     const row=report.rows.find(item=>item?.id===id);
-     if(validObservation(row)||row?.state==='unavailable')return row;
-     return {id,state:'unavailable',retryAfter:Date.now()+120000};
-    });
-    requestFailure='';accept(rows);await saveRows(rows).catch(()=>{});
+    const rows=new Map();
+    for(const spec of indicators){
+     const {id}=spec,row=report.rows.find(item=>item?.id===id);
+     const accepted=validObservation(row,spec)||validMarketFailure(spec,row)?row:{
+      id,state:'unavailable',retryAfter:Date.now()+120000,
+      upstreamNote:row?.state==='unavailable'&&row.provider==null&&row.series==null?row.upstreamNote:undefined
+     };
+     rows.set(id,accepted);
+     data.set(id,mergeRow(spec,data.get(id),accepted));
+    }
+    requestFailure='';await saveRows(rows).catch(()=>{});
    }finally{clearTimeout(timer);}
   }catch{
    if(selected&&activeRequest===controller){requestFailure||=controller.signal.aborted?'/api/market · Zeitüberschreitung':'/api/market · Antwort nicht verfügbar';nextAttempt=Date.now()+60000;for(const row of data.values())if(validObservation(row)&&row.expires<=Date.now())row.state='cached';}

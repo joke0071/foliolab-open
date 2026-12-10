@@ -36,17 +36,22 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   // A transient failure can resume; a provider-format failure cannot. Accepted
   // events/financial fields stay byte-equivalent until explicit new acceptance.
   const retained=await page.evaluate(()=>{const m=JSON.parse(localStorage.getItem('foliolab-open-v1'));return JSON.stringify({...m,walletHistory:{...m.walletHistory,pending:[]}});});
+  const status=d.locator('[data-history="status"]'),resume=d.locator('[data-history="resume"]');
+  const onePage=d.locator('[data-history="one-page"]');
   ethNetworkFailure=true;await d.locator('[data-history="start"]').click();
-  await page.waitForFunction(()=>document.querySelector('#walletHistoryDialog [data-history="status"]').textContent.includes('Fortsetzen ist möglich'));
-  assert.equal(await d.locator('[data-history="resume"]').isEnabled(),true);
-  ethNetworkFailure=false;eth=ethereumProvider({cursors:ethereumCursors});
-  await d.locator('[data-history="resume"]').click();await d.locator('[data-history="accept"]').waitFor({state:'visible',timeout:7000});
+  await status.filter({hasText:'Bitte neu abrufen'}).waitFor();
+  assert.equal(await resume.isDisabled(),true,'No source page has been validated yet');
+  ethNetworkFailure=false;await onePage.check();await d.locator('[data-history="start"]').click();
+  await status.filter({hasText:'Das Abrufbudget für diesen Schritt ist erreicht.'}).waitFor();
+  ethNetworkFailure=true;await resume.click();
+  await status.filter({hasText:'Die Datenquelle ist vorübergehend nicht erreichbar.'}).waitFor();
+  assert.equal(await resume.isEnabled(),true);
+  ethNetworkFailure=false;await onePage.uncheck();
+  await resume.click();await d.locator('[data-history="accept"]').waitFor({state:'visible',timeout:7000});
   await d.locator('[data-history="discard"]').click();
-  ethNetworkFailure=true;await d.locator('[data-history="start"]').click();
-  await page.waitForFunction(()=>document.querySelector('#walletHistoryDialog [data-history="status"]').textContent.includes('Fortsetzen ist möglich'));
-  ethNetworkFailure=false;eth=ethereumProvider({cursors:{'token-transfers':{index:1,unsupported:'SYNTHETIC_UNTRUSTED_CURSOR'}}});
-  await d.locator('[data-history="resume"]').click();
-  await page.waitForFunction(()=>document.querySelector('#walletHistoryDialog [data-history="status"]').textContent.includes('Bitte neu abrufen'));
+  eth=ethereumProvider({cursors:{'token-transfers':{index:1,unsupported:'SYNTHETIC_UNTRUSTED_CURSOR'}}});
+  await d.locator('[data-history="start"]').click();
+  await status.filter({hasText:'Bitte neu abrufen'}).waitFor();
   assert.equal(await d.locator('[data-history="resume"]').isDisabled(),true);
   assert.equal(await d.locator('[data-history="start"]').innerText(),'Neu abrufen');
   assert.match(await d.locator('[data-history="status"]').innerText(),/Blockscout.*ERC-20.*Seiten/);
@@ -63,14 +68,15 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await d.locator('[data-history="accept"]').waitFor({state:'visible',timeout:7000});
   assert.ok(eth.calls.some(c=>new URL(c.url).searchParams.get('index_in_batch')==='2'),'official batch-only cursor followed');
   await d.locator('[data-history="discard"]').click();
-  // A reload loses in-memory raw pages: a reload requires a fresh fetch.
-  ethNetworkFailure=true;await d.locator('[data-history="start"]').click();
-  await page.waitForFunction(()=>document.querySelector('#walletHistoryDialog [data-history="status"]').textContent.includes('Fortsetzen ist möglich'));
+  // Legacy localStorage keeps verified progress only for the life of this tab.
+  await onePage.check();await d.locator('[data-history="start"]').click();
+  await status.filter({hasText:'Das Abrufbudget für diesen Schritt ist erreicht.'}).waitFor();
+  assert.ok(await resume.isEnabled());
   await d.locator('[data-history="close"]').click();await page.reload();
   await clickDisclosed(page.locator('[data-action="wallet-history"][data-id="evm"]'));
   assert.equal(await d.locator('[data-history="resume"]').isDisabled(),true);
   assert.equal(await d.locator('[data-history="start"]').innerText(),'Neu abrufen');
-  assert.match(await d.locator('[data-history="status"]').innerText(),/Nach einem Neustart die Historie neu abrufen/);
+  await status.filter({hasText:'Nach einem Neustart die Historie neu abrufen'}).waitFor();
   ethNetworkFailure=false;
   await d.locator('[data-history="wallet"]').selectOption('spl');await d.locator('[data-history="start"]').click();await d.locator('[data-history="accept"]').waitFor({state:'visible',timeout:7000});await d.locator('[data-history="output"] details').first().evaluate(el=>el.open=true);assert.match(await d.innerText(),/geschlossene Tokenkonten/);await d.locator('[data-history="records"]').evaluate(el=>el.open=true);assert.match(await d.innerText(),/0.000000000000000000000007/);await d.locator('[data-history="accept"]').click();await page.waitForFunction(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')).walletHistory.sessions.length===3);
   const roundtrip=await page.evaluate(async()=>{const {backup,safeImport}=await import('/src/model.js');const {createCompleteBackup,unpackCompleteBackup}=await import('/src/complete-backup.js');const {configureBackupPassword,encryptWithBackupPassword,decryptPasswordBackup}=await import('/src/backup-vault.js');await configureBackupPassword('cross-chain-test-password','cross-chain-test-password');const m=safeImport(JSON.parse(localStorage.getItem('foliolab-open-v1'))),payload=createCompleteBackup(JSON.parse(backup(m)),null,m.walletHistory);const encrypted=await encryptWithBackupPassword(JSON.stringify(payload));const restored=safeImport(unpackCompleteBackup(JSON.parse(await decryptPasswordBackup(JSON.parse(encrypted),'cross-chain-test-password'))).data);return restored.walletHistory.sessions.map(s=>s.chain).sort();});assert.deepEqual(roundtrip,['btc','eth','sol']);
