@@ -37,6 +37,7 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
   if(total>5000)throw Error('Kraken: insgesamt maximal 5.000 Quellzeilen.');
   if(doc.kind==='kraken-trades'){trades.push(doc);continue;}
   if(doc.kind==='kraken-fx'){fx.push(doc);continue;}
+  if(doc.kind!=='kraken-ledger-preview')throw Error('Kraken: Das Buchungsjournal benötigt den nativen CSV-Ledgerexport.');
   for(const row of doc.rows){
    const v=row.values;
    if(v.type==='trade'&&v.subclass==='internal'&&v.asset==='FEE')continue;
