@@ -1,3 +1,6 @@
+import {ledgerModel,ledgerEvidence} from './ledger-live-fixture.mjs';
+import {previewUnifiedBitcoin,confirmUnifiedBitcoin} from '../src/unified-bitcoin.js';
+import {setArchivePresentation} from '../src/booking-history.js';
 import {clickDisclosed} from './browser-disclosures.mjs';
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
@@ -35,6 +38,20 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await d.locator('[data-evidence="file"]').setInputFiles({name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(csv)});
   const other=await context.newPage();await other.goto(base+'tests/');await other.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage(),m=await s.initialize();m.providers[0].name='Synthetic other tab';await s.save(m);});assert.equal((await read()).providers[0].name,'Synthetic other tab');
   await d.locator('[data-evidence="save"]').click();await page.waitForFunction(()=>document.querySelector('[data-evidence="status"]').textContent.includes('Nicht gespeichert'));assert.equal((await read()).providers[0].name,'Synthetic other tab');await other.close();
+  const saved=ledgerEvidence(ledgerModel()),input={receipts:saved.purchaseEvidence.receipts,operations:[]};
+  const booked=confirmUnifiedBitcoin(saved,input,'wallet',{baseline:previewUnifiedBitcoin(saved,input,'wallet').baseline,confirmed:true,externalFunding:true});
+  const id=booked.bookings[0].id;setArchivePresentation(booked,{bookingIds:[id]});
+  await page.goto(base+'tests/');await page.evaluate(async m=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();},booked);
+  const record=()=>page.evaluate(async()=>{const {openPortfolioDB,readUnverifiedRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readUnverifiedRecord(db);}finally{db.close();}});
+  await page.setViewportSize({width:320,height:720});
+  const prior=await record();await page.goto(base+'?page=positions');
+  await clickDisclosed(page.locator('[data-action="wallet-history"][data-id="wallet"]'));
+  await disclosure.locator('summary').first().click();await group.locator('summary').click();
+  const links=group.getByRole('link',{name:/Kaufbuchung.*archiviert/});assert.equal(await links.count(),2);
+  assert.ok(await d.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await links.first().focus();await page.keyboard.press('Enter');
+  await page.waitForFunction(id=>document.activeElement?.matches('.booking-meta > summary')&&document.activeElement.closest('[data-booking-id]').dataset.bookingId===id,id);
+  assert.deepEqual(await record(),prior);
   console.log('PURCHASE EVIDENCE '+engine+': preview/confirm/undo/reload, IDB, encrypted complete restore, six widths, axe, private-field/XSS exclusion, multitab PASS');
  }finally{await browser.close();}
 }

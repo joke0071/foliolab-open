@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ledgerModel,ledgerEvidence,ledgerCSV,txid,at} from './ledger-live-fixture.mjs';
-import {previewUnifiedBitcoin,confirmUnifiedBitcoin,readUnifiedBitcoinFiles,undoUnifiedBitcoin} from '../src/unified-bitcoin.js';
+import {purchaseReceiptBookings,previewUnifiedBitcoin,confirmUnifiedBitcoin,readUnifiedBitcoinFiles,undoUnifiedBitcoin} from '../src/unified-bitcoin.js';
 import {safeImport,backup,addBooking} from '../src/model.js';
 import {sourceDigest} from '../src/import-identity.js';
 const awaitDigest=m=>sourceDigest(JSON.stringify(m));
@@ -88,4 +88,28 @@ test('UH02 opts into v5 and cannot be silently downgraded by backup, archive, un
  const u=undoUnifiedBitcoin(d,id,{confirmed:true,baseline:awaitDigest(d),at});assert.equal(u.version,5);assert.equal(safeImport(u).version,5);
  const wizard=buildAssetWizardDraft(d,{kind:'etf',name:'Synthetic new ETF',symbol:'SYN',isin:'IE0000000001',currency:'EUR',quantity:'1',date:'2025-01-02',mode:'opening',currentPrice:'0',providerId:'__new__',providerName:'New synthetic broker',providerType:'broker',accountId:'__new__',accountName:'Depot',accountType:'securities'});
  assert.equal(wizard.draft.version,5);assert.equal(safeImport(wizard.draft).bookings.filter(b=>b.id===id).length,1);
+});
+
+test('Bittr receipt details resolve explicit purchase IDs and reject missing or ambiguous journals',()=>{
+ const m=confirm(model()),before=JSON.stringify(m),links=purchaseReceiptBookings(m);
+ for(const receipt of m.purchaseEvidence.receipts)assert.deepEqual(links.get(receipt.id),[m.bookings[0]]);
+ assert.equal(JSON.stringify(m),before);
+ for(const damage of [d=>d.journalEntries.pop(),d=>d.journalEntries.push(d.journalEntries[0]),
+  d=>d.bookings.push({...d.bookings[0],id:'second-owner'}),d=>d.purchaseEvidence.receipts.pop()]){
+  const d=structuredClone(m);damage(d);assert.equal(purchaseReceiptBookings(d).size,0);
+ }
+});
+test('one persisted receipt referenced by two distinct validated journals exposes both booking IDs',()=>{
+ const first=confirm(model()),other=model();
+ // Independently produce a second journal with the same synthetic receipt references.
+ other.positions[0].id='second-wallet';
+ const session=other.walletHistory.sessions[0];
+ session.id='wallet-history:second-wallet';session.walletKey='second-wallet';
+ const i=input(other),baseline=previewUnifiedBitcoin(other,i,'second-wallet').baseline;
+ const second=confirmUnifiedBitcoin(other,i,'second-wallet',{baseline,confirmed:true,externalFunding:true});
+ first.positions.push(second.positions[0]);first.bookings.push(...second.bookings);
+ first.journalEntries.push(...second.journalEntries);first.externalCashFlows.push(...second.externalCashFlows);
+ const before=JSON.stringify(first);
+ assert.deepEqual(purchaseReceiptBookings(first).get(first.purchaseEvidence.receipts[0].id),first.bookings);
+ assert.equal(JSON.stringify(first),before);
 });
