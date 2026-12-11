@@ -1,0 +1,72 @@
+import {exact,units} from './decimal.js';
+import {FX_UNKNOWN} from './fx-state.js';
+import {executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
+import {verifySonicPrincipalFunding} from './sonic-withdrawal-history.js';
+
+function requireProof(value,message) {
+  if (!value) throw Error(message);
+}
+
+export function previewSonicPrincipal(model,selected,packet,result) {
+  requireProof(selected?.wallet?.enabled,'Wallet-Zuordnung fehlt.');
+  const {locator,withdrawalTxid,payment,date} = result;
+  const id = 'sonic-sfc:' + withdrawalTxid;
+  if (model.journalEntries.some(entry=>entry.id===id||entry.source===SONIC_PRINCIPAL&&
+      entry.evidenceIds?.includes(locator.birth.txid.slice(2)))||model.bookings.some(booking=>booking.id===id||booking.notes===withdrawalTxid)) {
+    return {status:'already'};
+  }
+  requireProof(payment.penaltyBaseUnits==='0'&&payment.redelegatedBaseUnits==='0',
+    'Abzug oder Wiederdelegation erfordert eine eigene Zuordnung.');
+  const paid = BigInt(payment.paidBaseUnits);
+  const funding = verifySonicPrincipalFunding(packet.evidence,packet.principal?.funding,paid);
+  requireProof(new Set([locator.birth.txid,withdrawalTxid,funding.txid]).size===3,
+    'Delegation, Antrag und Auszahlung benötigen getrennte Transaktionsreferenzen.');
+  const watch = model.positions.filter(position=>position.accountId===selected.accountId&&
+    position.wallet?.enabled&&position.wallet.address.toLowerCase()===locator.owner);
+  const liquidWatch = watch.filter(({wallet})=>wallet.chain==='evm'&&Number(wallet.chainId)===146);
+  const stakeWatch = watch.filter(({wallet})=>wallet.chain==='sonic-stake'&&wallet.contract===locator.validatorId);
+  const representative = links=>links.length===1&&links[0].valuationMode==='excluded'&&
+    model.positions.find(position=>position.id===links[0].representedByPositionId&&position.accountId===selected.accountId&&
+      position.kind==='crypto'&&position.coinId==='sonic-3'&&position.currency==='EUR'&&!position.wallet?.enabled&&
+      position.valuationMode==='included'&&!position.representedByPositionId);
+  const from = representative(stakeWatch), to = representative(liquidWatch);
+  requireProof(from&&to&&from.id!==to.id,'Freie und delegierte Wallet benötigen getrennte, bereits verknüpfte Journalpositionen.');
+  requireProof(units(from.quantityExact)===paid&&units(to.quantityExact)===funding.liquidBefore,
+    'Die Journalpositionen stimmen nicht mit dem belegten Ausgangsbestand überein.');
+  const ref = model.bookings.filter(b=>b.notes===funding.txid);
+  const original = ref[0], entry = model.journalEntries.find(e=>e.id===original?.journalEntryId);
+  const stakeEntries = model.journalEntries.filter(e=>e.postings.some(p=>p.positionId===from.id));
+  requireProof(ref.length===1&&original.type==='transfer'&&original.positionId===to.id&&original.targetPositionId===from.id&&
+    original.external===false&&original.date===funding.date&&units(original.quantityExact)===paid&&
+    stakeEntries.length===1&&stakeEntries[0]===entry,
+    'Die ursprüngliche Delegation benötigt genau einen zugehörigen Journaltransfer mit Transaktionshash als Notiz.');
+  const opening = model.openingPositions.find(o=>o.positionId===from.id);
+  requireProof(opening?.quantityExact==='0'&&
+    !model.journalEntries.some(e=>e.date>=date&&e!==entry&&e.postings.some(p=>p.positionId===to.id))&&
+    (funding.date<date||entry.sequence>0),'Die Buchungsreihenfolge ist nicht eindeutig.');
+
+  let taken;
+  const before = replayJournalQuantities(model,{includeCosts:true,onLotUse:(e,lots)=>{if(e===entry)taken=lots;}});
+  const lot = taken?.[0], acquisition = model.bookings.find(b=>b.id===lot?.origin);
+  requireProof(before.ok&&taken?.length===1&&lot.quantity===paid&&lot.cost!==null&&acquisition?.type==='buy'&&
+    acquisition.positionId===to.id&&acquisition.date===lot.date&&acquisition.date<funding.date&&
+    units(acquisition.quantityExact)===paid&&before.costs.get(from.id)?.lots.length===1,
+    'Ein vollständiges ursprüngliches Kauf-Lot mit belegter Kostenbasis fehlt.');
+  return {status:'ready',id,date,fromId:from.id,toId:to.id,from:from.name,to:to.name,
+    quantity:exact(paid),cost:exact(lot.cost),acquisitionDate:lot.date,
+    fundingId:original.id,originId:acquisition.id,
+    evidenceIds:[withdrawalTxid,locator.birth.txid,funding.txid].map(hash=>hash.slice(2))};
+}
+
+export function stageSonicPrincipal(model,plan) {
+  const draft = structuredClone(model);
+  const booking = executeTransaction(draft,{id:plan.id,type:'transfer',positionId:plan.fromId,targetPositionId:plan.toId,
+    date:plan.date,quantity:plan.quantity,unitPrice:'0',notes:'Sonic SFC · belegte Principal-Rückzahlung'});
+  const entry = draft.journalEntries.at(-1);
+  Object.assign(booking,{unitPrice:null,fxRate:null,amountEUR:null,amountExactEUR:null,costsVerified:false,reconciliationStatus:SONIC_PRINCIPAL});
+  Object.assign(entry,{status:SONIC_PRINCIPAL,source:SONIC_PRINCIPAL,evidenceIds:plan.evidenceIds,
+    sonicPrincipal:{fundingId:plan.fundingId,originId:plan.originId}});
+  for (const posting of entry.postings) posting.amountBookEURExact=FX_UNKNOWN;
+  requireProof(replayJournalQuantities(draft).ok,'Journal und Bestände stimmen nicht überein.');
+  return draft;
+}

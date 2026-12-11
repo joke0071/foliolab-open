@@ -62,7 +62,7 @@ function issueLabel(code){
  const labels={'closed-token-accounts-may-be-missing':'Früher geschlossene Tokenkonten können fehlen.','token-account-open-close-unknown':'Eröffnung oder Schließung eines Tokenkontos ist nicht vollständig belegt.','unknown-token-owner':'Ein Tokenkonto kann keiner eigenen Wallet sicher zugeordnet werden.','token-program-or-extension-unknown':'Token-2022 oder unbekannte Erweiterungen: vollständiger Verlauf nicht belegt.','archive-gap':'Das Archiv liefert nicht alle früheren Transaktionen.','native-protocol-credits-uncovered':'Bestimmte ETH-Gutschriften, etwa Beacon-Auszahlungen, sind nicht vollständig abgedeckt.','missing-opening':'Ein belegter Anfangsbestand fehlt.','unsupported-token-model':'Für Rebase-, Staking- oder komplexe Token ist kein vollständiger Mengenverlauf belegt.','fee-allocation-unknown':'Die Gebühr einer gemeinsam finanzierten Transaktion lässt sich nicht eindeutig zuordnen.','sol-reconciliation-partial':'Solana-Bestand ist nicht vollständig abgeglichen.','reconciliation-mismatch':'Rekonstruierter und abgeglichener Blockchain-Bestand weichen ab.','history-count-mismatch':'Der Provider meldet mehr Transaktionen als im Verlauf vorliegen.','missing-prevout':'Angaben zu früheren Bitcoin-Ausgängen fehlen.'};
  return labels[code]??(/reorg|tip-changed|conflict/.test(code)?'Blockchain-Stand oder Quelldaten widersprüchlich. Neuer Abruf erforderlich.':code==='http-403'?'Datenquelle verweigert den Zugriff. Quelle und Konfiguration prüfen.':code==='http-429'?'Ratenlimit erreicht. Bitte später erneut versuchen.':'Ein erforderlicher Nachweis fehlt; der Bestand bleibt unbekannt oder teilweise belegt.');
 }
-export function createWalletHistoryUI({getModel,commit,commitBooking=commit,getRevision,assertCurrent,readEthereumCheckpoint,replaceEthereumCheckpoint}){
+export function createWalletHistoryUI({getModel,commit,commitBooking=commit,commitPrincipal,getRevision,assertCurrent,readEthereumCheckpoint,replaceEthereumCheckpoint}){
  let evidenceUI,unifiedUI,specialUI,linkPreviewBaseline=null,ethereumPreview=null;
  let ethereumPending=null,checkpointRead=null,legacyCheckpoint=null;
  const ethereumConflicts=new Set();
@@ -294,7 +294,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,getR
   el('start').parentElement.before(budget);
   const specialHost=document.createElement('section');
   el('status').before(local,specialHost);
-  specialUI=createSpecialChainHistoryUI(specialHost,()=>model().positions.find(p=>p.id===selected?.id));
+  specialUI=createSpecialChainHistoryUI(specialHost,{getPosition:()=>model().positions.find(p=>p.id===selected?.id),getModel,getRevision,commitPrincipal});
   document.body.append(dialog);
   const invalidateLocal=()=>{preview=null;linkPreviewBaseline=null;show(stored());setStatus('Lokale Belegauswahl geändert. Erneut prüfen.');};
   el('link-file').onchange=invalidateLocal;el('link-consent').onchange=invalidateLocal;
@@ -307,6 +307,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,getR
   unifiedUI=createUnifiedBitcoinUI({host:unifiedHost,getModel:model,getContext:()=>({positionId:selected?.id,bitcoin:selected?.wallet.chain.startsWith('btc')}),commit:commitBooking,isBusy:()=>running||calculating,onBusy:value=>busy(value)});
   configureModal(dialog,{
    beforeClose:()=>{
+    if(specialUI.isSaving())return false;
     if(running){controller?.abort();calculationController?.abort();return false;}
     // An unfinished checkpoint read must not update a later dialog opening.
     checkpointRead=null;

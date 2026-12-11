@@ -148,6 +148,13 @@ const walletHistoryUI=createWalletHistoryUI({getModel:()=>model,
  getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),
  readEthereumCheckpoint:()=>portfolioStore.readEthereumCheckpoint(),
  replaceEthereumCheckpoint:(revision,expected,next)=>portfolioStore.replaceEthereumCheckpoint(revision,expected,next),
+ commitPrincipal:async(draft,baseline,revision)=>{
+  assertBookingWritable();
+  await portfolioStore.assertCurrent();
+  assertBookingWritable();
+  if(!portfolioStore.isIndexedDB||model!==baseline||portfolioStore.revision!==revision)throw Error('Datenstand geändert. Bitte erneut prüfen.');
+  await saveBookingOperation(draft,'import',1);
+ },
  commit:draft=>save(draft,{resetFilter:false}),commitBooking:draft=>{
  const count=draft.bookings.length-model.bookings.length;
  return saveBookingOperation(draft,count<0?'delete':'import',Math.abs(count));

@@ -47,21 +47,23 @@ function sonicPreview({locator, withdrawalTxid, payment, block, gaps}) {
     ).join('') + '</ul></details>';
 }
 
-export function createSpecialChainHistoryUI(host, getPosition) {
+export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevision,commitPrincipal}) {
   host.innerHTML = '<p class="small-help" data-special-scope></p>' +
     '<p class="small-help">FolioLab vergleicht die Angaben im Paket lokal. Die Herkunft und Kanonizität der Archivantworten müssen separat geprüft werden. Die Vorschau gilt nur für dieses Fenster.</p>' +
     '<label class="field"><span>Lokales Belegpaket (JSON, höchstens 1 MB)</span>' +
     '<input type="file" accept=".json,application/json"></label>' +
-    '<p role="status" aria-live="polite"></p><div data-special-result></div>';
+    '<p role="status" aria-live="polite"></p><div data-special-result></div><div data-principal-preview></div>';
   const fileInput = host.querySelector('input');
   const status = host.querySelector('[role="status"]');
   const output = host.querySelector('[data-special-result]');
-  let generation = 0;
+  const principal = host.querySelector('[data-principal-preview]');
+  let generation = 0, saving = false;
   function reset() {
     generation++;
     fileInput.value = '';
     status.textContent = '';
     output.replaceChildren();
+    principal.replaceChildren();
   }
   fileInput.onchange = async () => {
     const file = fileInput.files[0];
@@ -72,7 +74,8 @@ export function createSpecialChainHistoryUI(host, getPosition) {
     status.textContent = 'Belege werden lokal geprüft …';
     try {
       if (file.size > MAX_BYTES) throw Error('size');
-      const result = await previewSpecialChainHistory(position, JSON.parse(await file.text()));
+      const packet = JSON.parse(await file.text());
+      const result = await previewSpecialChainHistory(position, packet);
       if (current !== generation) return;
       if (identity(getPosition()) !== identity(position)) {
         status.textContent = 'Offen. Die Wallet-Zuordnung hat sich geändert. Bitte erneut prüfen.';
@@ -81,6 +84,7 @@ export function createSpecialChainHistoryUI(host, getPosition) {
       if (result.status === 'matched') {
         output.innerHTML = result.kind === 'sonic' ? sonicPreview(result) : avalanchePreview(result);
         status.textContent = 'Teilbeleg abgeglichen.';
+        if (result.kind === 'sonic' && packet.principal) await showPrincipal(packet,result,position,current);
       } else {
         status.textContent = 'Offen. ' + (result.detail ?? openReasons[result.status] ?? 'Der zusammengehörige Nachweis fehlt oder ist widersprüchlich.');
       }
@@ -90,8 +94,49 @@ export function createSpecialChainHistoryUI(host, getPosition) {
       }
     }
   };
+  async function showPrincipal(packet,result,position,current) {
+    try {
+      const {previewSonicPrincipal,stageSonicPrincipal} = await import('./sonic-principal-journal.js');
+      if (generation !== current) return;
+      if (identity(getPosition()) !== identity(position)) throw Error('Wallet-Zuordnung geändert. Bitte erneut prüfen.');
+      const revision = getRevision(), baseline = getModel();
+      if (revision === null || revision === undefined) throw Error('Buchungsübernahme benötigt den aktiven IndexedDB-Speicher.');
+      const plan = previewSonicPrincipal(baseline,position,packet,result);
+      if (plan.status === 'already') {
+        principal.textContent = 'Diese Sonic-Auszahlung ist bereits gebucht.';
+        return;
+      }
+      principal.innerHTML = '<h3>Journalvorschau</h3><p>' + esc(plan.date) + ' · ' + esc(plan.from) + ' → ' + esc(plan.to) +
+        ' · ' + esc(plan.quantity) + ' S</p><p>Ursprüngliches Kauf-Lot vom ' + esc(plan.acquisitionDate) +
+        ' · Kostenbasis ' + esc(plan.cost) + ' EUR. Auszahlungskurs offen.</p>' +
+        '<label class="field"><span><input type="checkbox"> Ich habe Herkunft, Kanonizität und Zuordnung der Archivbelege geprüft.</span></label>' +
+        '<button class="btn primary" type="button" disabled>Principal-Rückzahlung übernehmen</button>';
+      const confirmation = principal.querySelector('input'), button = principal.querySelector('button');
+      confirmation.onchange = () => {button.disabled = !confirmation.checked || saving;};
+      button.onclick = async () => {
+        if (!confirmation.checked || saving || generation !== current) return;
+        const wallet = host.closest('dialog').querySelector('[data-history="wallet"]');
+        saving = true;button.disabled = true;confirmation.disabled = true;fileInput.disabled = true;wallet.disabled = true;
+        try {
+          if (getModel() !== baseline || getRevision() !== revision) throw Error('Datenstand geändert. Bitte erneut prüfen.');
+          const checked = previewSonicPrincipal(baseline,getPosition(),packet,result);
+          if (JSON.stringify(checked) !== JSON.stringify(plan)) throw Error('Belegzuordnung geändert. Bitte erneut prüfen.');
+          const draft = stageSonicPrincipal(baseline,checked);
+          await commitPrincipal(draft,baseline,revision);
+          principal.textContent = 'Principal-Rückzahlung als interner Transfer gebucht.';
+        } catch(error) {
+          principal.textContent = 'Buchung offen. ' + error.message;
+        } finally {
+          saving = false;fileInput.disabled = false;wallet.disabled = false;
+        }
+      };
+    } catch(error) {
+      if (generation === current) principal.textContent = 'Buchung offen. ' + error.message;
+    }
+  }
   return {
     reset,
+    isSaving:()=>saving,
     refresh(position) {
       reset();
       const kind = specialChainHistory(position);

@@ -259,3 +259,32 @@ export function replaySonicWithdrawal(evidence) {
       {txid: paymentReceipt.transactionHash, quantityBaseUnits: String(paymentGas), payer: 'external'}]
   };
 }
+
+/** Qualify the original, sponsored delegation immediately before the full
+ * undelegation. The two archive balances and exact receipt/trace are required. */
+export function verifySonicPrincipalFunding(evidence, funding, paid) {
+  const before = readAnchor(evidence, funding?.before);
+  const after = readAnchor(evidence, evidence.anchors.beforeRequest);
+  const owner = evidence.delegator, validator = evidence.validatorId;
+  const {receipt, valueCalls} = funding;
+  const payer = receipt?.from;
+  requireEvidence(typeof payer === 'string' && ADDRESS.test(payer) && payer !== owner &&
+    payer !== '0x' + '0'.repeat(40), 'Gaszahler der ursprünglichen Delegation fehlt.');
+  readReceipt({...receipt, payerIsDelegator: false}, before.block, after.block);
+  const [log] = receipt.logs;
+  const [call] = Array.isArray(valueCalls) ? valueCalls : [];
+  requireEvidence(receipt.logs.length === 1 && log.address === evidence.sfc && log.topics.length === 3 &&
+    log.topics[0] === DELEGATED && wordAddress(log.topics[1]) === owner &&
+    String(word(log.topics[2])) === validator && words(log.data, 1)[0] === paid &&
+    valueCalls?.length === 1 && call?.callType === 'call' && call.from === owner && call.to === evidence.sfc &&
+    /^0x9fa6dd35[0-9a-f]{64}$/.test(call.input) && String(word('0x' + call.input.slice(10))) === validator &&
+    hex(call.value) === paid, 'Delegations-Receipt oder Werttrace widerspricht dem Principal.');
+  requireEvidence(before.block.time <= after.block.time && before.request.status === 'no-current-request' &&
+    before.balances[stake(validator)] === 0n && after.balances[stake(validator)] === paid &&
+    before.balances[FREE] - after.balances[FREE] === paid, 'Ursprüngliche Delegation ist mengenmäßig nicht vollständig belegt.');
+  const liquid = readAnchor(evidence, evidence.anchors.beforeWithdrawal);
+  requireEvidence(liquid.balances[stake(validator)] === 0n &&
+    readAnchor(evidence, evidence.anchors.withdrawn).balances[stake(validator)] === 0n,
+    'Weitere Delegationen beim Auszahlungsfenster bleiben offen.');
+  return {txid:receipt.transactionHash, date:after.block.timestamp.slice(0,10), liquidBefore:liquid.balances[FREE]};
+}

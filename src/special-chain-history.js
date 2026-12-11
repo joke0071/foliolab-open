@@ -43,7 +43,7 @@ export async function previewSpecialChainHistory(position, packet) {
     const history = replaySonicWithdrawal({...evidence, receipts});
     const closing = history.checkpoints.at(-1);
     return {status: 'matched', kind, locator: history.locator, withdrawalTxid: receipts.withdrawal.transactionHash,
-      payment: closing.payment, block: closing.blockHeight, gaps: history.coverage.unknownRanges};
+      payment: closing.payment, date:closing.timestamp.slice(0,10), block: closing.blockHeight, gaps: history.coverage.unknownRanges};
   } catch (error) {
     return {status: 'open', detail: error.message.startsWith('Sonic-') ? error.message : null};
   }

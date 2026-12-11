@@ -6,6 +6,7 @@ import {FX_UNKNOWN} from './fx-state.js';
 export const UNPRICED_KRAKEN_BUY='unpriced-kraken-usd-buy';
 export const UNPRICED_KRAKEN_CASH='unpriced-kraken-usd-cash';
 export const UNPRICED_USD_PRINCIPAL='unpriced-native-usd-principal';
+export const SONIC_PRINCIPAL='sonic-sfc-principal-v1';
 export const KRAKEN_FIAT_EXCHANGE='kraken-fiat-exchange';
 
 /** Existing canonical-day check shared by readers and journal validation.
@@ -268,6 +269,19 @@ export function validateJournalEntry(entry){
    !asset.accountId||!cash.accountId||cash.positionId!==entry.cashPositionId||units(asset.quantityDeltaExact)*side<=0n||
    units(cash.quantityDeltaExact)*side>=0n||entry.postings.some(p=>p.amountBookEURExact!==FX_UNKNOWN))
    throw Error('Unbewerteter USD-Kauf im Journal widersprüchlich.');
+  return entry;
+ }
+ if(entry.status===SONIC_PRINCIPAL||entry.source===SONIC_PRINCIPAL||entry.sonicPrincipal!==undefined){
+  const [out,incoming]=entry.postings,proof=entry.sonicPrincipal;
+  if(entry.status!==SONIC_PRINCIPAL||entry.source!==SONIC_PRINCIPAL||entry.type!=='transfer'||entry.nativeCurrency!==undefined||
+   !proof||Object.keys(proof).sort().join(',')!=='fundingId,originId'||
+   [proof.fundingId,proof.originId].some(value=>typeof value!=='string'||!value||value.length>300)||
+   entry.evidenceIds?.length!==3||entry.id!=='sonic-sfc:0x'+entry.evidenceIds[0]||entry.cashPositionId!==null||
+   entry.postings.length!==2||!out.id||!incoming.id||out.id===incoming.id||!out.accountId||out.accountId!==incoming.accountId||
+   !out.positionId||!incoming.positionId||out.positionId===incoming.positionId||out.role!=='transfer-out'||incoming.role!=='transfer-in'||
+   units(out.quantityDeltaExact)>=0n||units(out.quantityDeltaExact)!==-units(incoming.quantityDeltaExact)||
+   entry.postings.some(post=>post.amountBookEURExact!==FX_UNKNOWN||post.uncovered))
+   throw Error('Sonic-Principal: widersprüchliches Journal.');
   return entry;
  }
  if(entry.nativeCurrency!==undefined)throw Error('Unbekannter nativer Journalvertrag.');
@@ -631,7 +645,45 @@ function importedTransferOrder(model,ordered){
  return result;
 }
 
-function fifoProjection(model,ordered,period,onLotUse){
+function validateSonicPrincipalLinks(model){
+ const entries=(model.journalEntries??[]).filter(entry=>entry.source===SONIC_PRINCIPAL);
+ const proofs=new Map();
+ if(!entries.length)return proofs;
+ const bookings=new Map(model.bookings.map(booking=>[booking.id,booking]));
+ const journals=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
+ const flows=new Set((model.externalCashFlows??[]).map(flow=>flow.id));
+ const positions=new Map(model.positions.map(position=>[position.id,position]));
+ const claims=new Set();
+ for(const entry of entries){
+  validateJournalEntry(entry);
+  const [out,incoming]=entry.postings,b=bookings.get(entry.id);
+  const {fundingId,originId}=entry.sonicPrincipal;
+  const funding=bookings.get(fundingId),fundingEntry=journals.get(funding?.journalEntryId),origin=bookings.get(originId);
+  const quantity=incoming.quantityDeltaExact;
+  if(claims.has(entry.evidenceIds[1])||proofs.has(fundingEntry?.id)||
+   !b||b.type!=='transfer'||b.date!==entry.date||b.journalEntryId!==entry.id||b.reconciliationStatus!==SONIC_PRINCIPAL||
+   b.external!==false||b.amountEUR!==null||b.amountExactEUR!==null||b.unitPrice!==null||b.fxRate!==null||
+   b.positionId!==out.positionId||b.targetPositionId!==incoming.positionId||b.accountId!==out.accountId||
+   b.quantityExact!==quantity||b.targetQuantityExact!==quantity||b.transferMatch||b.cashPositionId!==null||flows.has(b.id)||
+   entry.postings.some(p=>{const position=positions.get(p.positionId);return position?.wallet?.enabled||
+    position?.coinId!=='sonic-3'||position?.kind!=='crypto'||position.accountId!==p.accountId;})||
+   funding?.type!=='transfer'||funding.external!==false||funding.notes!=='0x'+entry.evidenceIds[2]||
+   funding.positionId!==incoming.positionId||funding.targetPositionId!==out.positionId||funding.quantityExact!==quantity||
+   !fundingEntry||fundingEntry.type!=='transfer'||fundingEntry.date!==funding.date||
+   fundingEntry.date>entry.date||fundingEntry.date===entry.date&&fundingEntry.sequence>=entry.sequence||
+   fundingEntry.postings.length!==2||fundingEntry.postings[0].role!=='transfer-out'||fundingEntry.postings[1].role!=='transfer-in'||
+   fundingEntry.postings[0].positionId!==incoming.positionId||fundingEntry.postings[1].positionId!==out.positionId||
+   fundingEntry.postings[0].quantityDeltaExact!==out.quantityDeltaExact||fundingEntry.postings[1].quantityDeltaExact!==quantity||
+   origin?.type!=='buy'||origin.positionId!==incoming.positionId||origin.date>=funding.date||origin.quantityExact!==quantity)
+   throw Error('Sonic-Principal: ursprüngliche Buchung oder Lot-Verknüpfung fehlt.');
+  claims.add(entry.evidenceIds[1]);
+  proofs.set(fundingEntry.id,{originId,quantity});
+  proofs.set(entry.id,{originId,quantity});
+ }
+ return proofs;
+}
+
+function fifoProjection(model,ordered,period,onLotUse,sonicProofs){
  const cutoffs=period?[...new Set(period.dates)].sort():[];
  const included=id=>period.positionIds.has(id);
  const record=(entry,post,fields)=>{
@@ -698,6 +750,10 @@ function fifoProjection(model,ordered,period,onLotUse){
   const incoming=movements.find(post=>post.role==='transfer-in'||post.role==='nonmonetary-in');
   if(out&&incoming&&movements.length===2){
    const taken=takeFifoLots(states.get(out.positionId),-units(out.quantityDeltaExact),uncovered(out));
+   const proof=sonicProofs.get(entry.id);
+   if(proof&&(taken.length!==1||taken[0].origin!==proof.originId||taken[0].quantity!==units(proof.quantity)||
+    taken[0].cost===null||units(incoming.quantityDeltaExact)!==units(proof.quantity)))
+    throw Error('Sonic-Principal: FIFO-Lot stimmt nicht mit dem Beleg überein.');
    onLotUse?.(entry,taken);
    const received=resizeLots(taken,units(incoming.quantityDeltaExact));
    if(period){
@@ -803,6 +859,7 @@ function fifoProjection(model,ordered,period,onLotUse){
 /** Replay exact journal quantities once. Optional views share the same validation and ordering. */
 export function replayJournalQuantities(model,{pendingUSDJournalId=null,includeTimeline=false,includeCosts=false,costPeriod=null,onLotUse=null,recomputeUncovered=null}={}){
  validateUnpricedUSDTransfers(model,{pendingJournalId:pendingUSDJournalId});
+ const sonicProofs=validateSonicPrincipalLinks(model);
  const precisionByPosition=new Map(model.positions.map(p=>[p.id,quantityMath(p.wallet)]));
  const mathFor=id=>precisionByPosition.get(id)??quantityMath(null);
  const openings=model.openingPositions??[];
@@ -852,7 +909,9 @@ export function replayJournalQuantities(model,{pendingUSDJournalId=null,includeT
   const math=mathFor(p.id);
   if(expected!==math.units(p.quantityExact??p.quantity))mismatches.push({positionId:p.id,expected:math.exact(expected),actual:String(p.quantityExact??p.quantity)});
  }
- return {ok:mismatches.length===0,mismatches,timeline,costs:(includeCosts||costPeriod)&&mismatches.length===0?fifoProjection(model,ordered,costPeriod,onLotUse):null};
+ const costs=(includeCosts||costPeriod||sonicProofs.size)&&mismatches.length===0?
+  fifoProjection(model,ordered,costPeriod,onLotUse,sonicProofs):null;
+ return {ok:mismatches.length===0,mismatches,timeline,costs:includeCosts||costPeriod?costs:null};
 }
 
 export function ledgerQuantityAudit(model,options){
