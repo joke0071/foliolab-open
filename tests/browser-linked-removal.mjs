@@ -63,6 +63,17 @@ export async function runLinkedRemoval(name,base){
   await key(page,cashLinks);await shown(dialog);
   assert.equal(await dialog.locator('#linkedObjectBookingRows details').count(),6);
   await page.keyboard.press('Escape');await hidden(dialog);assert.ok(await active(cashLinks));
+  await key(page,cashLinks);await shown(dialog);
+  const done=manager.getByRole('button',{name:'Fertig'});
+  await done.evaluate(async button=>{
+   const editor=document.getElementById('editDialog');
+   const closed=new Promise(resolve=>editor.addEventListener('close',resolve,{once:true}));
+   // Move focus after cancellation but before the native close event runs.
+   editor.dispatchEvent(new Event('cancel',{cancelable:true}));
+   button.focus();
+   await closed;
+  });
+  assert.ok(await active(done),'The queued close event preserves the newer keyboard focus');
   await key(page,manager.getByRole('button',{name:'Fertig'}));
   assert.deepEqual(await read(page),initial);
   await key(page,direct);await shown(dialog);assert.ok(await active(cancel));await noOverflow();

@@ -1974,10 +1974,16 @@ const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{
   editor?.cancelCSVAnalysis?.();
   editor=null;
   const opener=dialogOpener;dialogOpener=null;
-  if(!opener?.isConnected&&page==='positions'&&opener?.dataset.action==='linked-object-bookings'){
-   const row=$('positionList').querySelector('[data-position-id="'+CSS.escape(opener.dataset.id)+'"]');
-   const detail=row?.querySelector('.position-detail-actions:not([hidden]) .holding-expand');
-   if(detail){detail.open=true;detail.querySelector('[data-action="linked-object-bookings"]').focus({preventScroll:true});return;}
+  if(opener?.dataset.action==='linked-object-bookings'){
+   // The modal restores focus when it closes. Its queued close event must
+   // preserve a subsequent move to another control.
+   const focused=document.activeElement;
+   if(focused&&focused!==document.body&&focused!==opener&&!$('editDialog').contains(focused))return;
+   if(!opener.isConnected&&page==='positions'){
+    const row=$('positionList').querySelector('[data-position-id="'+CSS.escape(opener.dataset.id)+'"]');
+    const detail=row?.querySelector('.position-detail-actions:not([hidden]) .holding-expand');
+    if(detail){detail.open=true;detail.querySelector('[data-action="linked-object-bookings"]').focus({preventScroll:true});return;}
+   }
   }
   if(opener?.isConnected)opener.focus({preventScroll:true});else if(page==='positions'&&qualityReviewOpen){const replacement=[...$('qualityReviewList').querySelectorAll('[data-action]')].find(el=>el.dataset.id===opener?.dataset.id&&el.dataset.action===opener?.dataset.action);(replacement||$('qualityReviewHeading')).focus({preventScroll:true});}else if(positionSelecting)$('positionSelectionTools').querySelector('[data-action=preview-removal]')?.focus({preventScroll:true});else if(page==='positions')($('positionListHead').querySelector('button')||$('addWizard')).focus({preventScroll:true});else if(page==='history'){$('pageTitle').tabIndex=-1;$('pageTitle').focus({preventScroll:true});}else if(page==='bookings'&&opener?.dataset.bookingRowAction==='edit-direct')(bookingRowAction(opener.dataset.id,'edit-direct')||$('openCSVImport')).focus({preventScroll:true});else if(page==='bookings')($('bookingListHead').querySelector('[data-booking-manage]')||$('bookingTransferAction')||$('addBooking')).focus({preventScroll:true});else if(['more','dashboard'].includes(page)){const scope=$(page==='more'?'providerSettings':'dashboardPage'),replacement=[...scope.querySelectorAll('[data-action]')].find(el=>el.dataset.action===opener?.dataset.action&&el.dataset.id===opener?.dataset.id);if(replacement)replacement.focus({preventScroll:true});else{$('pageTitle').tabIndex=-1;$('pageTitle').focus({preventScroll:true});}}
  }
