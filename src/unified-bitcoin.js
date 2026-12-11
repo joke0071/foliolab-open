@@ -192,3 +192,16 @@ export function purchaseReceiptBookings(model){
  }
  return links;
 }
+
+/** Reverse of the validated receipt-to-booking relation, with a unique dialog target. */
+export function bookingPurchaseEvidence(model,bookingId,links=purchaseReceiptBookings(model)){
+ const bookings=model.bookings.filter(b=>b.id===bookingId);
+ if(bookings.length!==1)return null;
+ const booking=bookings[0],receipts=model.purchaseEvidence?.receipts?.filter(r=>links.get(r.id)?.includes(booking))||[];
+ if(!receipts.length)return null;
+ const positions=model.positions.filter(p=>p.id===booking.positionId),position=positions[0];
+ if(positions.length!==1||!position.wallet?.enabled||!['btc','btc-hd'].includes(position.wallet.chain)||
+  position.accountId!==booking.accountId||model.accounts.filter(a=>a.id===position.accountId).length!==1||
+  !model.accounts.some(a=>a.id===position.accountId&&a.providerId===position.providerId))return null;
+ return {positionId:position.id,receiptId:receipts[0].id};
+}

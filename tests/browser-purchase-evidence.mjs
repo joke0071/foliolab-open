@@ -52,6 +52,25 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await links.first().focus();await page.keyboard.press('Enter');
   await page.waitForFunction(id=>document.activeElement?.matches('.booking-meta > summary')&&document.activeElement.closest('[data-booking-id]').dataset.bookingId===id,id);
   assert.deepEqual(await record(),prior);
+  const origin=page.locator('[data-booking-id="'+id+'"]'),returnButton=origin.getByRole('button',{name:'Gespeicherte Kaufbelege ansehen'});
+  // A deep-linked archived row remains reachable despite a nonmatching list filter.
+  await page.locator('#bookingSearch').fill('SYNTHETIC no matching row');
+  await origin.locator('.booking-meta > summary').click();
+  await returnButton.focus();await page.keyboard.press('Enter');
+  await d.waitFor({state:'visible'});
+  const focusedReceipt=d.locator('[data-purchase-receipt]:focus');
+  assert.equal(await focusedReceipt.count(),1);
+  assert.equal(await focusedReceipt.getAttribute('data-purchase-receipt'),booked.purchaseEvidence.receipts[0].id);
+  assert.equal(await group.evaluate(el=>el.open),true);
+  assert.ok(await d.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.deepEqual(await record(),prior,'journal to stored receipt is read-only');
+  await page.keyboard.press('Escape');await d.waitFor({state:'hidden'});
+  assert.ok(await returnButton.evaluate(el=>el===document.activeElement));
+  assert.deepEqual(await record(),prior,'return keeps archived row, filters and stored bytes');
+  await page.reload();await returnButton.waitFor();await returnButton.click();
+  assert.equal(await d.locator('[data-purchase-receipt]:focus').count(),1);
+  assert.deepEqual(await record(),prior,'receipt remains reachable after reload');
+
   console.log('PURCHASE EVIDENCE '+engine+': preview/confirm/undo/reload, IDB, encrypted complete restore, six widths, axe, private-field/XSS exclusion, multitab PASS');
  }finally{await browser.close();}
 }

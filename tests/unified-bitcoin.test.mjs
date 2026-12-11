@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ledgerModel,ledgerEvidence,ledgerCSV,txid,at} from './ledger-live-fixture.mjs';
-import {purchaseReceiptBookings,previewUnifiedBitcoin,confirmUnifiedBitcoin,readUnifiedBitcoinFiles,undoUnifiedBitcoin} from '../src/unified-bitcoin.js';
+import {bookingPurchaseEvidence,purchaseReceiptBookings,previewUnifiedBitcoin,confirmUnifiedBitcoin,readUnifiedBitcoinFiles,undoUnifiedBitcoin} from '../src/unified-bitcoin.js';
 import {safeImport,backup,addBooking} from '../src/model.js';
 import {sourceDigest} from '../src/import-identity.js';
 const awaitDigest=m=>sourceDigest(JSON.stringify(m));
@@ -112,4 +112,20 @@ test('one persisted receipt referenced by two distinct validated journals expose
  const before=JSON.stringify(first);
  assert.deepEqual(purchaseReceiptBookings(first).get(first.purchaseEvidence.receipts[0].id),first.bookings);
  assert.equal(JSON.stringify(first),before);
+});
+
+test('journal return resolves only persisted reciprocal receipts and a unique own wallet',()=>{
+ const m=confirm(model()),b=m.bookings[0],before=JSON.stringify(m);
+ assert.deepEqual(bookingPurchaseEvidence(m,b.id),{positionId:b.positionId,receiptId:m.purchaseEvidence.receipts[0].id});
+ assert.equal(JSON.stringify(m),before);
+ assert.equal(bookingPurchaseEvidence(m,'absent'),null);
+ for(const damage of [
+  d=>d.purchaseEvidence.receipts.pop(),d=>d.journalEntries.pop(),
+  d=>d.journalEntries.push({...d.journalEntries[0]}),d=>d.bookings.push({...d.bookings[0]}),
+  d=>d.positions.push({...d.positions[0]}),d=>d.accounts.push({...d.accounts[0]}),
+  d=>d.positions[0].wallet.enabled=false,d=>d.accounts[0].providerId='foreign',
+ ]){
+  const d=structuredClone(m);damage(d);
+  assert.equal(bookingPurchaseEvidence(d,b.id),null);
+ }
 });

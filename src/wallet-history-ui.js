@@ -360,5 +360,8 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
    }finally{busy(false);}
   };
  }
- return {hasEthereumConflict,open(positionId,button,scope){if(!dialog)mount();if(!canOpenModal(dialog))return;el('wallet').innerHTML=model().positions.filter(p=>supported(p)&&(!scope||scope.includes(p.id))).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');choose(positionId);if(!selected)return;openModal(dialog,button);},openBitcoinDocuments(documents,button){const wallets=model().positions.filter(p=>p.wallet?.enabled&&p.wallet.chain.startsWith('btc'));if(wallets.length!==1)throw Error('Genau eine Bitcoin-Wallet erforderlich. Bitte Wallet-Zuordnung zuerst klären.');this.open(wallets[0].id,button);if(dialog.open)unifiedUI.loadDocuments(documents);}};
+ return {hasEthereumConflict,openPurchaseEvidence(target,button){
+ this.open(target.positionId,button);
+ if(dialog.open)evidenceUI.reveal(target.receiptId);
+ },open(positionId,button,scope){if(!dialog)mount();if(!canOpenModal(dialog))return;el('wallet').innerHTML=model().positions.filter(p=>supported(p)&&(!scope||scope.includes(p.id))).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');choose(positionId);if(!selected)return;openModal(dialog,button);},openBitcoinDocuments(documents,button){const wallets=model().positions.filter(p=>p.wallet?.enabled&&p.wallet.chain.startsWith('btc'));if(wallets.length!==1)throw Error('Genau eine Bitcoin-Wallet erforderlich. Bitte Wallet-Zuordnung zuerst klären.');this.open(wallets[0].id,button);if(dialog.open)unifiedUI.loadDocuments(documents);}};
 }
