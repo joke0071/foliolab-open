@@ -878,6 +878,30 @@ function automaticFlatex(model,files,review){
  return outcome(preview.preview,reviewCount?['Weitere Flatex-Belege benötigen einen zusammengehörigen Abgleich.']:[]);
 }
 
+// Check the original BTC observations before either wallet path discards failed rows.
+// A Ledger-only first import must not seed a contradictory mainnet leg for a later Bittr file.
+function checkLedgerBitcoinIncoming(model,operations){
+ const confirmed=new Set(),failed=new Set();
+ for(const row of operations){
+  if(row.currency?.toUpperCase()!=='BTC'||row.type!=='IN'||!/^[a-f0-9]{64}$/i.test(row.txid))continue;
+  const hash=row.txid.toLowerCase();
+  if(row.status==='Failed')failed.add(hash);
+  if(row.status!=='Confirmed')continue;
+  // Match a native network prefix with its encoding, or an explicitly labelled prefix.
+  // An opaque account identifier can share the first letters of an extended key.
+  const account=row.accountIdentity;
+  if(/^(?:tb1|bcrt1)(?:-|[ac-hj-np-z02-9]{6,87}$)/i.test(account)||
+   /^(?:tpub|upub|vpub)(?:-|[1-9A-HJ-NP-Za-km-z]{107}$)/.test(account))
+   throw Error('Ledger-BTC-Eingang offen: Testnetz-Kontokennung passt nicht zum Bitcoin-Mainnet.');
+  confirmed.add(hash);
+ }
+ if(!failed.size)return;
+ const priorIncoming=model.journalEntries.some(entry=>entry.source==='ledger-live-csv-v1'&&entry.type==='deliver_in'&&
+  entry.importTransfer?.network==='bitcoin'&&failed.has(entry.importTransfer.hash));
+ if(priorIncoming||[...confirmed].some(hash=>failed.has(hash)))
+  throw Error('Ledger-BTC-Eingang offen: widersprüchliche Statusangaben für dieselbe Bitcoin-TXID (Confirmed und Failed).');
+}
+
 function automaticPackage(model,kind,files,review){
  if(kind==='generic')return automaticGeneric(model,files);
  if(kind==='kraken'){
@@ -960,6 +984,7 @@ function automaticPackage(model,kind,files,review){
  if(kind==='bitcoin'){
   const wallets=model.positions.filter(p=>p.wallet?.enabled&&['btc','btc-hd'].includes(p.wallet.chain));
   const input=combineUnifiedBitcoinDocuments(files.map(file=>file.document));
+  checkLedgerBitcoinIncoming(model,input.operations);
   if(wallets.length===1&&wallets[0].wallet.enabled&&
    (input.receipts.length||input.operations.some(row=>row.type==='IN'&&row.currency==='BTC'))){
    const preview=previewUnifiedBitcoin(model,input,wallets[0].id);

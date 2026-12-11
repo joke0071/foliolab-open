@@ -15,7 +15,7 @@ import {runLinkedRemoval} from './browser-linked-removal.mjs';
 import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
-import {bitpanda,bitpandaCreditFile,bitpandaCreditRow,bitpandaCreditWallet,bitpandaDependentPurchase,csvFile,
+import {bitpanda,bitpandaCreditFile,bitpandaCreditRow,bitpandaCreditWallet,bitpandaDependentPurchase,bittr,csvFile,
  depot,ethIn,failedSolanaFee,flatexCash,kraken,ledger,reward,six,solanaOpening} from './p0-multi-csv-fixture.mjs';
 import {fxConversion,fxFile,fxFunding,fxReuseFee} from './kraken-fiat-exchange-fixture.mjs';
 import {mixedFile,mixedFunding,mixedOut,mixedBack,expectedOut,expectedBack,byWallet} from './kraken-mixed-allocation-fixture.mjs';
@@ -286,6 +286,19 @@ async function run(name){
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+  for(const [rows,reason] of [
+   [[{},{Status:'Failed'}],/widersprüchliche Statusangaben/],
+   [[{'Account xpub':'tb1-fixture-only'}],/Testnetz-Kontokennung/],
+  ]){
+   const disk=await readDisk(page),initialWrites=await writes();
+   await picker([bittr,ledger('Bittr-Gegenbeleg.csv',rows)]);await preview();
+   await page.locator('[data-import-case] summary').filter({hasText:reason}).waitFor();
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   assert.deepEqual(await readDisk(page),disk);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),disk);
+   assert.deepEqual(await writes(),initialWrites);
+  }
   const earnMigration=csvFile('Kraken-Earn-Migration.csv',krakenCSV(earnMigrationRows));
   const beforeMigration=await readDisk(page),beforeMigrationWrites=await writes();
   await picker(earnMigration);await preview();

@@ -13,7 +13,7 @@ import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import {fixture as flatexFixture} from './flatex-net-fixture.mjs';
 import {bitpandaCSV,bitpandaHeaders} from './bitpanda-fixture.mjs';
 import {earnMigrationRows,krakenCSV,krakenHeaders} from './kraken-ledger-fixture.mjs';
-import {failedSolanaFee,solanaOpening} from './p0-multi-csv-fixture.mjs';
+import {bittr,failedSolanaFee,solanaOpening} from './p0-multi-csv-fixture.mjs';
 
 const file=(name,text)=>inspectCSVBytes(new TextEncoder().encode(text),{name});
 const restore=model=>safeImport(JSON.parse(backup(model,{includeHistory:true})));
@@ -28,6 +28,45 @@ const quantity=(m,symbol)=>m.positions.find(p=>p.symbol===symbol).quantityExact;
 
 const date=(hours)=>'2025-01-01T'+String(hours).padStart(2,'0')+':00:00.000Z';
 const hash=x=>x.repeat(64);
+
+test('Bittr batch requires a consistent mainnet Ledger incoming for its exact BTC transaction',()=>{
+ const model=blankModel(),before=JSON.stringify(model),receipts=inspectCSVBytes(bittr.buffer,{name:bittr.name});
+ const incoming={'Operation Amount':'0.0248','Account xpub':'synthetic-account'};
+ const plan=(rows,base=model)=>planBookingFileSelection(base,[receipts,ledger(rows)],{});
+ const clean=plan([incoming]);
+ assert.equal(clean.count,7);
+ assert.equal(clean.linkedTransfers,1);
+ assert.equal(plan([{...incoming,'Operation Amount':'0.02480001'}]).linkedTransfers,0);
+ assert.equal(plan([{...incoming,'Account xpub':'tpublic-custom-scope'}]).linkedTransfers,1);
+ assert.equal(plan([{...incoming,'Account Name':'tb1-fixture-only'}]).linkedTransfers,1);
+ const unrelated={...incoming,Status:'Failed','Operation Hash':hash('b')};
+ assert.equal(plan([incoming,unrelated]).linkedTransfers,1);
+ for(const [rows,reason] of [
+  [[incoming,{...incoming,Status:'Failed','Operation Hash':txid.toUpperCase()}],/Statusangaben/],
+  [[{...incoming,'Account xpub':'tb1-fixture-only'}],/Testnetz/],
+ ]){
+  const ledgerFirst=planBookingFileSelection(model,[ledger(rows)],{});
+  assert.equal(ledgerFirst.draft,model);
+  assert.match(ledgerFirst.findings[0].reason,reason);
+  for(const base of [model,restore(clean.draft)]){
+   const snapshot=JSON.stringify(base),result=plan(rows,base);
+   assert.match(result.findings.map(f=>f.reason).join(' '),reason);
+   assert.equal(result.draft,base);
+   assert.equal(result.count,0);
+   assert.equal(result.linkedTransfers,0);
+   assert.deepEqual(result.transferProposals,[]);
+   assert.equal(JSON.stringify(base),snapshot);
+  }
+ }
+ const ledgerOnly=take(model,ledger([incoming])).draft;
+ const later=plan([{...incoming,Status:'Failed'}],ledgerOnly);
+ assert.match(later.findings[0].reason,/Statusangaben/);
+ assert.equal(later.draft,ledgerOnly);
+ assert.deepEqual(later.transferProposals,[]);
+ const otherNetwork={...incoming,'Currency Ticker':'ETH',Status:'Failed'};
+ assert.equal(plan([incoming,otherNetwork]).linkedTransfers,1);
+ assert.equal(JSON.stringify(model),before);
+});
 
 test('Ledger exact incoming, outgoing, fee-only, pending and once-only reward survive restore',()=>{
  const rows=[
