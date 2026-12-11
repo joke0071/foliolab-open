@@ -1,6 +1,8 @@
-/** Documentary comparison of two local Kraken REST captures. */
+/** Documentary comparison of local Kraken trade and ledger documents. */
 import {parseKrakenHistoryCapture,krakenHistoryString} from './kraken-ledger-api.js';
-import {units} from './decimal.js';
+import {indexCSVHeader,projectCSVHeader,readCSVRecords} from './csv-records.js';
+import {KRAKEN_TRADES_HEADERS} from './kraken-trades.js';
+import {SCALE,units} from './decimal.js';
 
 const ids=value=>typeof value==='string'&&/^[A-Za-z0-9._-]{1,80}$/.test(value);
 const tradeStrings=['ordertxid','postxid','pair','type','ordertype','price','cost','fee','vol','margin','leverage',
@@ -25,7 +27,7 @@ function track(index,id,value,signature,page){
  return entry;
 }
 
-function tradeObservation(id,entry,page){
+function tradeObservation({id,entry,page}){
  const invalid=()=>Error('Kraken-API: ungültiger TradesHistory-Beleg auf Seite '+page+'.');
  if(!ids(id)||!entry||typeof entry!=='object'||Array.isArray(entry)||
    Object.keys(entry).some(key=>!tradeFields.includes(key))||
@@ -49,7 +51,7 @@ function compareFill(fill,ledger,byParent,claims,colliding){
  if(fill.conflict)return result('conflict','Dieselbe Fill-ID enthält unterschiedliche Quellfelder.');
  if(invalidLinks||ledgerIds.some(key=>colliding.has(key)||ledger.get(key)?.conflict))
   return result('conflict','Ledger-IDs sind ungültig, wiederholt, mehrfach beansprucht oder widersprüchlich.');
- if(!ledgerIds.length)return result('unlinked','Die TradesHistory-Antwort enthält keine Ledger-IDs für diesen Fill.');
+ if(!ledgerIds.length)return result('unlinked','Der Handelsbeleg enthält keine Ledger-IDs für diesen Fill.');
  const rows=ledgerIds.flatMap(key=>ledger.has(key)?[ledger.get(key).value]:[]);
  if(rows.some(row=>row.values.refid&&row.values.refid!==id||!isTradeRow(row)))
   return result('conflict','Eine referenzierte Ledger-Zeile gehört laut refid oder Typ zu einem anderen Vorgang.');
@@ -60,8 +62,11 @@ function compareFill(fill,ledger,byParent,claims,colliding){
  if(rows.some(row=>!row.values.refid||!row.feeAsset||row.deltaExact===null||row.numbers.balance===null)||
    !ids(entry.ordertxid)||!Object.hasOwn(entry,'time')||!pair||!type||quantity===null||quoteCost===null||quoteFee===null||initialMargin===null)
   return result('incomplete','Referenz, Betrag, Gebühr, Saldo oder ein erforderliches Trades-Feld fehlt oder ist unlesbar.');
+ if(fill.value.utcSecond&&rows.some(row=>row.timestampUTC!==fill.value.utcSecond||
+   !(row.values.time.split('.')[1]??'').padEnd(fill.value.fraction.length,'0').startsWith(fill.value.fraction)))
+  return result('conflict','Der Ledger-Zeitpunkt weicht vom CSV-Fill ab.');
  const assets=pairs.get(pair);
- if(!assets||initialMargin!==0n||entry.aclass&&entry.aclass!=='forex'||entry.postxid||entry.posstatus||entry.trades?.length||
+ if(!assets||initialMargin!==0n||entry['order-type']==='liquidation market'||entry.aclass&&entry.aclass!=='forex'||entry.postxid||entry.posstatus||entry.trades?.length||
    entry.misc?.split(',').some(flag=>flag.trim()==='closing')||rows.some(row=>!['','tradespot'].includes(row.values.subtype)))
   return result('unlinked','Für dieses Paar oder diese Ausführungsart fehlt ein geprüfter Feldvertrag.');
  const [base,quote]=assets;
@@ -80,6 +85,11 @@ function compareFill(fill,ledger,byParent,claims,colliding){
  const sameCurrency=feeRows.every(row=>quote.includes(row.feeAsset));
  if(sameCurrency&&feeRows.reduce((sum,row)=>sum+units(row.numbers.fee),0n)!==quoteFee)
   return result('conflict','Die Gebühr in derselben Währung weicht zwischen Trades und Ledger ab.');
+ if(fill.value.utcSecond&&Object.hasOwn(entry,'price')){
+  const price=money(entry.price);
+  if(price===null||price*quantity!==quoteCost*SCALE)
+   return result('incomplete','CSV-Preis, Menge und Gegenwert lassen sich in der ausgewiesenen Genauigkeit nicht exakt bestätigen.');
+ }
  return result('matched',sameCurrency?'Ledger-IDs, Bewegungen und Gebühr stimmen exakt überein.':
   'Ledger-IDs und Bewegungen stimmen exakt überein. Die Gebührenbeträge in verschiedenen Währungen sind getrennte Belege.',
   {tradeFee:{amount:fee,asset:quoteLeg.values.asset},
@@ -87,8 +97,38 @@ function compareFill(fill,ledger,byParent,claims,colliding){
 }
 
 export function reconcileKrakenTradesResponse(ledgerPreview,text){
+ const capture=parseKrakenHistoryCapture(text,'trades');
+ return reconcileTrades(ledgerPreview,capture,tradeObservation);
+}
+
+export function reconcileKrakenTradesCSV(ledgerPreview,text){
+ const {records:[record,...records],delimiter}=readCSVRecords(text);
+ if(!record)throw Error('Kraken Trades: CSV-Kopfzeile fehlt.');
+ const {indexes}=indexCSVHeader(record.cells);
+ const fields=[...KRAKEN_TRADES_HEADERS,...['price','order-type','misc'].filter(key=>indexes.has(key))];
+ const parsed=projectCSVHeader({record,records,delimiter},fields,'Kraken Trades');
+ const rows=parsed.rows.map((entry,i)=>({id:entry.txid,entry,page:parsed.lines[i]}));
+ return reconcileTrades(ledgerPreview,{rows,pagination:null},csvObservation);
+}
+
+function csvObservation({id,entry,page}){
+ if(!ids(id))throw Error('Kraken Trades: Fill-ID fehlt oder ist ungültig in CSV-Zeile '+page+'.');
+ const links=entry.ledgers?entry.ledgers.split(',').map(key=>key.trim()).sort():[];
+ const ledgerIds=[...new Set(links.filter(ids))];
+ const invalidLinks=links.length>100||links.length!==ledgerIds.length;
+ const signature=JSON.stringify({...entry,ledgers:links});
+ const utc=/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(?:\.(\d{1,18}))?$/.exec(entry.time);
+ const second=utc&&utc[1]+'T'+utc[2]+'Z';
+ const epoch=second?Date.parse(second):NaN;
+ const validTime=Number.isFinite(epoch)&&new Date(epoch).toISOString().replace('.000Z','Z')===second;
+ const value={id,entry:{...entry},ledgerIds,invalidLinks};
+ if(validTime){value.utcSecond=second;value.fraction=utc[3]??'';}
+ else delete value.entry.time;
+ return {value,signature};
+}
+
+function reconcileTrades(ledgerPreview,{rows,pagination},observe){
  if(ledgerPreview?.kind!=='kraken-ledger-api-preview')throw Error('Kraken: lokale Ledgers-JSON-Vorschau erforderlich.');
- const {rows,pagination}=parseKrakenHistoryCapture(text,'trades');
  const ledger=new Map(),byParent=new Map(),fills=new Map(),claims=new Map(),colliding=new Set();
  for(const row of ledgerPreview.rows){
   const {txid,refid}=row.values;
@@ -96,8 +136,9 @@ export function reconcileKrakenTradesResponse(ledgerPreview,text){
   if(!byParent.has(refid))byParent.set(refid,new Set());
   byParent.get(refid).add(txid);
  }
- for(const {id,entry,page} of rows){
-  const {value,signature}=tradeObservation(id,entry,page);
+ for(const row of rows){
+  const {id,page}=row;
+  const {value,signature}=observe(row);
   track(fills,id,value,signature,page);
   for(const key of value.ledgerIds){
    if(claims.has(key)&&claims.get(key)!==id)colliding.add(key);

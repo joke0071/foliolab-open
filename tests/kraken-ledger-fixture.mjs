@@ -35,3 +35,12 @@ export function krakenTradesResponse(entries=[['T-FILL',{}]],{count=entries.leng
  }]));
  return {error:[],result:{trades,count,...(cursor===undefined?{}:{cursor})}};
 }
+
+export function krakenTradesCSV(changes=[{}]){
+ const headers=['txid','ordertxid','pair','time','type','order-type','price','cost','fee','vol','margin','misc','ledgers'];
+ return krakenCSV(changes.map(change=>({
+  txid:'T-FILL',ordertxid:'O-SYNTHETIC',pair:'BTC/USD',time:'2023-07-04 19:46:40.1857',type:'buy',
+  'order-type':'limit',price:'30010',cost:'600.2',fee:'0.30010',vol:'0.02',margin:'0',misc:'',
+  ledgers:'L-BASE,L-QUOTE',...change
+ })),headers);
+}

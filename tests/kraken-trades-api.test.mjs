@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseKrakenLedgerResponse} from '../src/kraken-ledger-api.js';
-import {reconcileKrakenTradesResponse} from '../src/kraken-trades-api.js';
-import {comparisonLedger,krakenLedgerResponse,krakenTradesResponse} from './kraken-ledger-fixture.mjs';
+import {reconcileKrakenTradesCSV,reconcileKrakenTradesResponse} from '../src/kraken-trades-api.js';
+import {comparisonLedger,krakenTradesCSV,krakenLedgerResponse,krakenTradesResponse} from './kraken-ledger-fixture.mjs';
 
 const ledger=(rows=comparisonLedger,options)=>parseKrakenLedgerResponse(JSON.stringify(krakenLedgerResponse(rows,options)));
 const compare=(trades=krakenTradesResponse(),doc=ledger())=>reconcileKrakenTradesResponse(doc,JSON.stringify(trades));
@@ -85,4 +85,27 @@ test('a captured REST response with omitted ledger IDs is valid and malformed re
  assert.throws(()=>compare(krakenTradesResponse([['T-FILL',{apiKey:'not-a-key'}]])),/ungültiger TradesHistory-Beleg/);
  assert.throws(()=>reconcileKrakenTradesResponse(ledger(),JSON.stringify(valid).replace('"cost":','"cost":"0","cost":')),/Mehrdeutige JSON-Schlüssel/);
  assert.throws(()=>compare(krakenTradesResponse([], {count:null})),/TradesHistory-Antwortformat/);
+});
+
+test('native Trades CSV compares explicit ledger IDs and preserves open evidence',()=>{
+ const compareCSV=(rows,doc=ledger())=>reconcileKrakenTradesCSV(doc,krakenTradesCSV(rows));
+ const repeated=compareCSV([{}, {ledgers:'L-QUOTE,L-BASE'}]);
+ assert.equal(repeated.repeated,1);
+ assert.equal(repeated.results[0].status,'matched');
+ assert.deepEqual(repeated.results[0].ledgerFees,one().ledgerFees);
+ assert.equal(compareCSV([]).results.length,0);
+ for(const [fields,status] of [
+  [{ledgers:''},'unlinked'],[{ledgers:'L-BASE,L-OTHER'},'incomplete'],[{ledgers:'L-BASE,L-BASE'},'conflict'],
+  [{type:'sell'},'conflict'],[{price:'1'},'incomplete'],[{'order-type':'liquidation market'},'unlinked'],[{cost:'600.200000000000000001'},'conflict'],[{time:''},'incomplete'],
+  [{time:'2023-07-04 19:46:40.18'},'matched'],[{time:'2023-07-04 19:46:40.19'},'conflict'],
+  [{margin:'2'},'unlinked'],[{misc:'closing'},'unlinked'],[{pair:'BTC/EUR'},'unlinked']
+ ])assert.equal(compareCSV([fields]).results[0].status,status);
+ assert.equal(compareCSV([{}, {fee:'1'}]).results[0].status,'conflict');
+ assert.deepEqual(compareCSV([{}, {txid:'T-OTHER'}]).results.map(r=>r.status),['conflict','conflict']);
+ const sell=ledger([
+  ['L-BASE',{...comparisonLedger[0][1],asset:'XETH',amount:'-0.02',fee:'0'}],
+  ['L-QUOTE',{...comparisonLedger[1][1],amount:'600.2',fee:'0.3001'}]
+ ]);
+ assert.equal(compareCSV([{pair:'ETH/USD',type:'sell'}],sell).results[0].status,'matched');
+ assert.equal(compareCSV([{pair:'ETH/USD',type:'sell',fee:'0'}],sell).results[0].status,'conflict');
 });
