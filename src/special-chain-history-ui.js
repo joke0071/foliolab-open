@@ -107,8 +107,9 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
         return;
       }
       principal.innerHTML = '<h3>Journalvorschau</h3><p>' + esc(plan.date) + ' · ' + esc(plan.from) + ' → ' + esc(plan.to) +
-        ' · ' + esc(plan.quantity) + ' S</p><p>Ursprüngliches Kauf-Lot vom ' + esc(plan.acquisitionDate) +
-        ' · Kostenbasis ' + esc(plan.cost) + ' EUR. Auszahlungskurs offen.</p>' +
+        ' · ' + esc(plan.quantity) + ' S</p>' + plan.lots.map(lot=>
+          '<p>Kauf-Lot vom ' + esc(lot.date) + ' · ' + esc(lot.quantityExact) + ' S · Kostenbasis ' +
+          esc(lot.costBasisExact) + ' EUR</p>').join('') + '<p>Auszahlungskurs offen.</p>' +
         '<label class="field"><span><input type="checkbox"> Ich habe Herkunft, Kanonizität und Zuordnung der Archivbelege geprüft.</span></label>' +
         '<button class="btn primary" type="button" disabled>Principal-Rückzahlung übernehmen</button>';
       const confirmation = principal.querySelector('input'), button = principal.querySelector('button');

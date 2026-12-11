@@ -1,6 +1,6 @@
 import {exact,units} from './decimal.js';
 import {FX_UNKNOWN} from './fx-state.js';
-import {executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
+import {directSonicPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
 import {verifySonicPrincipalFunding} from './sonic-withdrawal-history.js';
 
 function requireProof(value,message) {
@@ -47,14 +47,25 @@ export function previewSonicPrincipal(model,selected,packet,result) {
 
   let taken;
   const before = replayJournalQuantities(model,{includeCosts:true,onLotUse:(e,lots)=>{if(e===entry)taken=lots;}});
-  const lot = taken?.[0], acquisition = model.bookings.find(b=>b.id===lot?.origin);
-  requireProof(before.ok&&taken?.length===1&&lot.quantity===paid&&lot.cost!==null&&acquisition?.type==='buy'&&
-    acquisition.positionId===to.id&&acquisition.date===lot.date&&acquisition.date<funding.date&&
-    units(acquisition.quantityExact)===paid&&before.costs.get(from.id)?.lots.length===1,
-    'Ein vollständiges ursprüngliches Kauf-Lot mit belegter Kostenbasis fehlt.');
+  const held = before.costs?.get(from.id)?.lots;
+  requireProof(before.ok && (taken?.length===1 || taken?.length===2) && held?.length===taken.length &&
+    taken.reduce((sum,lot)=>sum+lot.quantity,0n)===paid,
+    'Ein oder zwei vollständige ursprüngliche Kauf-Lots müssen den gesamten Principal belegen.');
+  const lots = taken.map((lot,index)=>{
+    const buy = model.bookings.find(b=>b.id===lot.origin);
+    const balance = held[index];
+    requireProof(lot.cost!==null && buy?.type==='buy' && buy.positionId===to.id && buy.date===lot.date &&
+      buy.date<funding.date && units(buy.quantityExact)===lot.quantity && balance.origin===lot.origin &&
+      balance.date===lot.date && balance.quantityExact===exact(lot.quantity) && balance.costBasisExact===exact(lot.cost),
+      'Kauf und delegierter Bestand müssen Menge, Datum und Kostenbasis jedes vollständigen Lots belegen.');
+    return balance;
+  });
+  requireProof(lots.length===1 || (lots[0].origin!==lots[1].origin && lots[0].date<lots[1].date),
+    'Die beiden Kauf-Lots benötigen unterschiedliche Kaufbelege und Kauftage.');
+  if (lots.length===2) requireProof(directSonicPurchaseHistory(model.journalEntries,to.id,lots[0].date,entry),
+    'Die freie Position enthält zwischen Kauf und Delegation weitere Bewegungen. Die Lot-Zuordnung bleibt offen.');
   return {status:'ready',id,date,fromId:from.id,toId:to.id,from:from.name,to:to.name,
-    quantity:exact(paid),cost:exact(lot.cost),acquisitionDate:lot.date,
-    fundingId:original.id,originId:acquisition.id,
+    quantity:exact(paid),lots,fundingId:original.id,
     evidenceIds:[withdrawalTxid,locator.birth.txid,funding.txid].map(hash=>hash.slice(2))};
 }
 
@@ -65,7 +76,8 @@ export function stageSonicPrincipal(model,plan) {
   const entry = draft.journalEntries.at(-1);
   Object.assign(booking,{unitPrice:null,fxRate:null,amountEUR:null,amountExactEUR:null,costsVerified:false,reconciliationStatus:SONIC_PRINCIPAL});
   Object.assign(entry,{status:SONIC_PRINCIPAL,source:SONIC_PRINCIPAL,evidenceIds:plan.evidenceIds,
-    sonicPrincipal:{fundingId:plan.fundingId,originId:plan.originId}});
+    sonicPrincipal:plan.lots.length===1 ? {fundingId:plan.fundingId,originId:plan.lots[0].origin} :
+      {fundingId:plan.fundingId,lots:plan.lots}});
   for (const posting of entry.postings) posting.amountBookEURExact=FX_UNKNOWN;
   requireProof(replayJournalQuantities(draft).ok,'Journal und Bestände stimmen nicht überein.');
   return draft;

@@ -23,7 +23,14 @@ export function principalPacket() {
   }]}}};
 }
 
-export function principalPortfolio(packet=principalPacket()) {
+const firstBuy = {id:'original-buy',date:'2025-12-29',quantity,unitPrice:'3'};
+const otherBuy = {id:'other-buy',date:'2025-12-30',quantity:liquid,unitPrice:'5'};
+export const pairedBuys = [
+  {id:'earlier-buy',date:'2025-12-28',quantity:'5',unitPrice:'2',feeEUR:'1'},
+  {...firstBuy,quantity:'7.000000000000000003'},otherBuy
+];
+
+export function principalPortfolio(packet=principalPacket(),buys=[firstBuy,otherBuy]) {
   const model = blankModel();
   model.settings.autoRefresh = false;
   const provider = createProvider({id:'synthetic-sonic-provider',name:'Synthetic Sonic',type:'wallet'});
@@ -41,8 +48,7 @@ export function principalPortfolio(packet=principalPacket()) {
     model.positions.push(createPosition({...common,id,name:id,quantity:'0',valuationMode:'excluded',representedByPositionId:target,
       wallet:{enabled:true,chain,chainId,contract,decimals:18,address:OWNER}},model));
   }
-  executeTransaction(model,{id:'original-buy',type:'buy',date:'2025-12-29',positionId:'free-ledger',quantity,unitPrice:'3'});
-  executeTransaction(model,{id:'other-buy',type:'buy',date:'2025-12-30',positionId:'free-ledger',quantity:liquid,unitPrice:'5'});
+  for (const trade of buys) executeTransaction(model,{type:'buy',positionId:'free-ledger',...trade});
   executeTransaction(model,{id:'funding-transfer',type:'transfer',date:'2026-01-01',positionId:'free-ledger',
     targetPositionId:'stake-ledger',quantity,unitPrice:'3',notes:packet.principal.funding.receipt.transactionHash});
   return model;

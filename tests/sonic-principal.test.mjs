@@ -5,7 +5,7 @@ import {portfolioExternalFlows,portfolioXirr} from '../src/performance.js';
 import {executeTransaction,replayJournalQuantities} from '../src/transactions.js';
 import {previewSpecialChainHistory} from '../src/special-chain-history.js';
 import {previewSonicPrincipal,stageSonicPrincipal} from '../src/sonic-principal-journal.js';
-import {principalPacket,principalPortfolio,quantity} from './sonic-principal-fixture.mjs';
+import {principalPacket,principalPortfolio,pairedBuys,quantity} from './sonic-principal-fixture.mjs';
 
 const selected = model=>model.positions.find(p=>p.id==='stake-watch');
 const roundtrip = model=>safeImport(JSON.parse(backup(model)));
@@ -66,4 +66,69 @@ test('ambiguous funding, missing traces, altered split, missing original lot or 
   const packet=principalPacket(),model=principalPortfolio(packet);
   packet.evidence=(await import('./card25-synthetic-sonic.mjs')).syntheticSonicWithdrawal();
   await assert.rejects(plan(model,packet),/Wiederdelegation/);
+});
+
+test('two whole Sonic purchase lots survive booking, backup and ordered FIFO sale with individual basis',async()=>{
+  const packet=principalPacket(),model=principalPortfolio(packet,pairedBuys);
+  const preview=await plan(model,packet);
+  const expected=[
+    {origin:'earlier-buy',date:'2025-12-28',quantityExact:'5',costBasisExact:'11'},
+    {origin:'original-buy',date:'2025-12-29',quantityExact:'7.000000000000000003',costBasisExact:'21.000000000000000009'}
+  ];
+  assert.deepEqual(preview.lots,expected);
+  const restored=roundtrip(stageSonicPrincipal(model,preview));
+  assert.deepEqual(restored.journalEntries.at(-1).sonicPrincipal,{fundingId:'funding-transfer',lots:expected});
+  assert.equal(restored.bookings[0].amountExactEUR,null);
+  assert.equal(restored.bookings.length,model.bookings.length+1);
+  assert.deepEqual(restored.externalCashFlows,model.externalCashFlows);
+  assert.deepEqual(portfolioExternalFlows(restored),portfolioExternalFlows(model));
+  const valuation=[{date:'2026-01-01',coverage:'reconstructed',total:'92'},
+    {date:'2026-01-02',coverage:'reconstructed',total:'93'}];
+  const irr=m=>portfolioXirr(m,valuation[0].date,valuation[1].date,valuation);
+  assert.notEqual(irr(model),null);
+  assert.equal(irr(restored),irr(model));
+  const costs=m=>replayJournalQuantities(m,{includeCosts:true}).costs;
+  assert.deepEqual(costs(restored).get('stake-ledger').lots,[]);
+  assert.deepEqual(costs(restored).get('free-ledger').lots,[...expected,...costs(model).get('free-ledger').lots]);
+  assert.equal((await plan(restored,packet)).status,'already');
+  for (const change of [
+    lots=>lots.reverse(),
+    lots=>{lots[0].origin=lots[1].origin;},
+    lots=>{lots[0].quantityExact='4';},
+    lots=>{lots[0].costBasisExact='10';},
+    lots=>{lots[0].date='2025-12-27';}
+  ]) {
+    const damaged=JSON.parse(backup(restored));
+    change(damaged.journalEntries.at(-1).sonicPrincipal.lots);
+    assert.throws(()=>safeImport(damaged),/Sonic-Principal/);
+  }
+  executeTransaction(restored,{type:'sell',date:'2026-01-03',positionId:'free-ledger',quantity:'5',unitPrice:'4'});
+  const afterSale=costs(restored).get('free-ledger');
+  assert.equal(afterSale.realizedPnLExact,'9');
+  assert.deepEqual(afterSale.lots[0],expected[1]);
+});
+
+test('partial, same-day, unknown-cost and three-lot Sonic funding remain open',async()=>{
+  for (const scenario of ['partial','same-day','unknown-cost','three-lots','split-sale']) {
+    const packet=principalPacket(),buys=structuredClone(pairedBuys);
+    if(scenario==='partial'){
+      buys[1].quantity='8.000000000000000003';
+      buys[2].quantity='33.000000000000000001';
+    }
+    if(scenario==='same-day')buys[0].date=buys[1].date;
+    if(scenario==='three-lots'){
+      buys[0].quantity='4';
+      buys.unshift({id:'third-buy',date:'2025-12-27',quantity:'1',unitPrice:'7'});
+    }
+    if(scenario==='split-sale'){
+      // The first lot regains its purchase quantity after half of the split holding is sold.
+      buys.splice(1,0,{type:'split',date:buys[0].date,ratioNumerator:'2',ratioDenominator:'1'},
+        {type:'sell',date:buys[0].date,quantity:'5',unitPrice:'2'});
+    }
+    const model=principalPortfolio(packet,buys);
+    if(scenario==='unknown-cost')model.bookings.find(b=>b.id==='earlier-buy').costsVerified=false;
+    const before=structuredClone(model);
+    await assert.rejects(plan(model,packet),/Lot/);
+    assert.deepEqual(model,before);
+  }
 });

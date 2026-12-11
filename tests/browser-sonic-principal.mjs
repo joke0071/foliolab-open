@@ -2,11 +2,15 @@ import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 import {clickDisclosed} from './browser-disclosures.mjs';
 import {openApp,readAppState,reloadApp} from './flh04-backup-app.mjs';
-import {principalPacket,principalPortfolio} from './sonic-principal-fixture.mjs';
+import {principalPacket,principalPortfolio,pairedBuys} from './sonic-principal-fixture.mjs';
 
 const base = process.env.UI_QUALITY_BASE || 'http://127.0.0.1:4173/';
-const packet = principalPacket(), seed = principalPortfolio(packet);
+const packet = principalPacket();
 export async function checkSonicPrincipalJournal(browser) {
+  for (const buys of [undefined,pairedBuys]) await checkPrincipalPortfolio(browser,buys);
+}
+async function checkPrincipalPortfolio(browser,buys) {
+  const seed = principalPortfolio(packet,buys);
   const context = await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:900}});
   try {
     await context.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?
@@ -45,6 +49,12 @@ export async function checkSonicPrincipalJournal(browser) {
     await choose(packet);
     await write.waitFor();
     assert.equal(await write.isDisabled(),true);
+    if(buys) {
+      assert.deepEqual(await principal.locator('p').filter({hasText:'Kauf-Lot'}).allTextContents(),[
+        'Kauf-Lot vom 2025-12-28 · 5 S · Kostenbasis 11 EUR',
+        'Kauf-Lot vom 2025-12-29 · 7.000000000000000003 S · Kostenbasis 21.000000000000000009 EUR'
+      ]);
+    }
     assert.deepEqual(await state(),baseline);
 
     await page.evaluate(()=>{
@@ -63,6 +73,9 @@ export async function checkSonicPrincipalJournal(browser) {
     assert.equal(committed.revision,baseline.revision+1);
     assert.equal(model.bookings.length,seed.bookings.length+1);
     assert.equal(model.bookings[0].amountExactEUR,null);
+    const proof = model.journalEntries.at(-1).sonicPrincipal;
+    if (buys) assert.deepEqual(proof.lots.map(lot=>lot.origin),['earlier-buy','original-buy']);
+    else assert.equal(proof.originId,'original-buy');
     assert.deepEqual(model.externalCashFlows,seed.externalCashFlows);
     await choose(packet);
     await principal.getByText('Diese Sonic-Auszahlung ist bereits gebucht.').waitFor();
@@ -80,6 +93,7 @@ export async function checkSonicPrincipalJournal(browser) {
     await confirm();
     await principal.getByText('Principal-Rückzahlung als interner Transfer gebucht.').waitFor();
     const reimported = await state();
+    assert.deepEqual(JSON.parse(reimported.raw).journalEntries.at(-1).sonicPrincipal,proof);
     await reloadApp(page);
     await open();
     await choose(packet);
