@@ -72,3 +72,18 @@ export function historicalBenchmarkFixture(){
  model.priceHistories[position.id]=parseHistoricalPriceCSV(['Date;Close',...prices].join('\n'),position);
  return {model,dates,csv:[header,...rows].join('\n'),csvWithGap:[header,...rows.filter(row=>!row.startsWith(gap+';'))].join('\n')};
 }
+
+// Portfolio observations span 27 Nov–1 Dec. The first reference starts later
+// and ends later. Restoring replaces that reference under the same identity.
+export function benchmarkPeriodCsv(caseName,priceType){
+ const points={
+  offset:[['2026-11-30',200],['2026-12-01',230],['2026-12-02',320]],
+  disjoint:[['2026-12-02',200],['2026-12-03',230]],
+  single:[['2026-12-01',200],['2026-12-02',230]],
+  gap:[['2026-11-27',150],['2026-12-01',230]],
+  restored:[['2026-11-27',150],['2026-11-30',156]]
+ };
+ const name={disjoint:'Disjoint',single:'Single shared day',gap:'Missing session'}[caseName]??'Period bounds';
+ return ['Date;'+priceType+';Name;Ticker;MIC;ISIN;Currency',
+  ...points[caseName].map(([date,value])=>`${date};${value};${name};VWCE;XETR;IE00BK5BQT80;EUR`)].join('\n');
+}

@@ -3,6 +3,8 @@ import {chromium,firefox,webkit} from 'playwright';
 import {openWalletEntry} from './browser-wallet-entry.mjs';
 import {openApp,readAppState,importPasswordFile} from './flh04-backup-app.mjs';
 
+import {checkSpecialChainWalletPreview} from './card25-wallet-preview.mjs';
+
 const base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/';
 const address='0x'+'a'.repeat(40);
 const sfc='0xfc00face00000000000000000000000000000000';
@@ -94,5 +96,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.deepEqual(rpcCalls,[]);
   assert.deepEqual(errors,[]);
   console.log(engine+': Sonic Teilscan, 18 Dezimalstellen, Positionsdetail und verschlüsselter Offline-Restore PASS');
+  await checkSpecialChainWalletPreview(browser,base);
+  console.log(engine+': Karte 25 Wallet-Historie · AVAX C↔P, Sonic SFC, Dubletten, Lücken und Neustart PASS');
  }finally{await browser.close();}
 }

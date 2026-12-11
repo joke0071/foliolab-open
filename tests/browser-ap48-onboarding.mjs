@@ -6,9 +6,26 @@ import {waitForAppServiceWorker} from './browser-gate-deadline.mjs';
 const base=process.env.AP48_BASE||'http://127.0.0.1:4173/';
 const artifacts='artifacts/gates/ap48-onboarding';
 mkdirSync(artifacts,{recursive:true});
+async function mockCryptoLeaders(context,onRequest=()=>{}){
+ await context.exposeBinding('recordAp48CatalogRequest',({frame})=>onRequest(frame.url()));
+ // Playwright routing disables the HTTP cache. Keep it enabled for the offline reload below.
+ await context.addInitScript(()=>{
+  const fetchFromNetwork=window.fetch.bind(window);
+  window.fetch=async (input,init)=>{
+   const url=new URL(input instanceof Request?input.url:input,location.href);
+   if(url.origin!=='https://api.coingecko.com'||url.pathname!=='/api/v3/coins/markets')return fetchFromNetwork(input,init);
+   await window.recordAp48CatalogRequest();
+   return new Response(JSON.stringify([{id:'synthetic-ap48',symbol:'ap48',name:'Synthetic AP48 Coin',market_cap_rank:1}]),{
+    headers:{'content-type':'application/json'}
+   });
+  };
+ });
+}
 for(const engine of (process.env.AP48_ENGINES||'chromium').split(',')){
  const browser=await ({chromium,firefox,webkit})[engine].launch({headless:true});
  const context=await browser.newContext({viewport:{width:320,height:820},acceptDownloads:true});
+ const catalogPages=[];
+ await mockCryptoLeaders(context,url=>catalogPages.push(new URL(url).searchParams.get('page')));
  const page=await context.newPage(),errors=[];
  page.on('pageerror',error=>errors.push(error.stack||error.message));
  const ui=id=>page.locator('#'+id);
@@ -172,8 +189,10 @@ for(const engine of (process.env.AP48_ENGINES||'chromium').split(',')){
   await nav('more');await page.locator('[data-section="moreData"]').click();
   const download=page.waitForEvent('download');await ui('exportBackup').click();
   const backup=readFileSync(await (await download).path());
-  const restored=await browser.newContext(),restoredPage=await restored.newPage();
+  const restored=await browser.newContext();
   try{
+   await mockCryptoLeaders(restored);
+   const restoredPage=await restored.newPage();
    await restoredPage.goto(base);await ready(restoredPage);
    restoredPage.on('dialog',dialog=>dialog.accept());
    await restoredPage.locator('#backupFile').setInputFiles({name:'ap48-backup.json',mimeType:'application/json',buffer:backup});
@@ -259,6 +278,7 @@ for(const engine of (process.env.AP48_ENGINES||'chromium').split(',')){
   assert.equal(await ui('saveDialog').textContent(),'Buchung speichern');
   assert.equal(await ui('bookingPosition').locator('option[value="watched"]').count(),0);
   await page.keyboard.press('Escape');
+  assert.deepEqual(catalogPages,['positions','bookings'],'Each document opening the crypto category uses the synthetic catalog');
   assert.deepEqual(errors,[]);
   console.log(engine+': AP48 fresh IndexedDB, quota/retry, duplicate activation, stale tab, catalog, category, wallet-only entry, axe, backup and offline PASS');
  }finally{await browser.close();}

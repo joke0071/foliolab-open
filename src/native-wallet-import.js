@@ -2,20 +2,26 @@ import {div,exact,units} from './decimal.js';
 import {createAccount,createPosition,createProvider} from './model.js';
 import {sourceDigest,bookingOwnership,importWasDeleted,sourceUnmodified,nativeImportAsset,importTransactionHash} from './import-identity.js';
 import {executeTransaction,applyJournalCostReplay} from './transactions.js';
+import {LEDGER_FAILED_OPERATION} from './ledger-live.js';
 
 const digest=value=>sourceDigest(JSON.stringify(value));
 const ledgerSource='ledger-live-csv-v1',bittrSource='bittr-csv-v1';
 const feeOnly=new Set(['FEES','DELEGATE','UNDELEGATE','WITHDRAW_UNBONDED']);
 const liquidPairs=new Set(['ETH:STETH','STETH:ETH','AVAX:SAVAX','SAVAX:AVAX']);
 
-function sourcePosition(model,providerKey,scope,asset,label){
+function sourcePosition(model,providerKey,scope,asset,label,{requireBoundAsset=false}={}){
  const ledger=providerKey===ledgerSource,providerId='csv-p-'+digest(providerKey);
  const accountKey=digest([providerKey,scope]),positionKey=digest([providerKey,scope,asset]);
  const state=model.csvSourceState??={version:1,bindings:[],links:[]};
  const accountId=state.bindings.find(b=>b.key===accountKey)?.accountId??'csv-a-'+accountKey;
  const positionId=state.bindings.find(b=>b.key===positionKey)?.positionId??'csv-pos-'+positionKey;
  const existing=model.positions.find(p=>p.id===positionId);
- if(existing)return existing;
+ if(existing){
+  if(requireBoundAsset&&(existing.providerId!==providerId||existing.accountId!==accountId||existing.kind!=='crypto'||
+   existing.symbol!==asset||existing.coinId!==nativeImportAsset(asset)[1]||existing.wallet?.enabled))
+   throw Error('Ledger Live: Das gebundene SOL-Konto und die Zielposition stimmen nicht mehr mit dem Beleg überein.');
+  return existing;
+ }
  if(!model.providers.some(p=>p.id===providerId))
   model.providers.push(createProvider({id:providerId,name:ledger?'Ledger Live':'Bittr',type:ledger?'wallet':'other'}));
  if(!model.accounts.some(a=>a.id===accountId)){
@@ -66,17 +72,71 @@ export function isLedgerSpam(row){
 
 function ledgerEventKey(row){
  // Use the source account and operation roles, independent of display names and market quotes.
- return digest([row.scopeId,row.timestamp,row.type,row.txid]);
+ return row.failedFeeId??digest([row.scopeId,row.timestamp,row.type,row.txid]);
+}
+
+const base58='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function hasBase58Bytes(value,bytes){
+ if(!value||value.length<bytes||value.length>Math.ceil(bytes*1.37))return false;
+ let number=0n;
+ for(const digit of value){
+  const index=base58.indexOf(digit);
+  if(index<0)return false;
+  number=number*58n+BigInt(index);
+ }
+ const zeros=value.match(/^1*/)[0].length;
+ const size=number===0n?0:Math.ceil(number.toString(16).length/2);
+ return size+zeros===bytes;
+}
+
+// Ledger Solana exports the payer's failed native FEES operation with value
+// equal to the paid fee. The first signature has exactly one fee payer.
+function reviewFailedSolanaFees(model,rows,partial,findings){
+ const bySignature=new Map(),accepted=[];
+ for(const row of rows){
+  const group=bySignature.get(row.txid)??new Map();
+  group.set(row.observationId,row);bySignature.set(row.txid,group);
+ }
+ const prior=new Set(model.bookings.filter(b=>b.importSource?.sourceId===ledgerSource).map(b=>b.importSource.fileId));
+ for(const [signature,group] of bySignature){
+  const members=[...group.values()];
+  const failed=members.find(row=>row.currency==='SOL'&&row.status==='Failed'&&row.type==='FEES');
+  const validSignature=hasBase58Bytes(signature,64);
+  const id=failed||validSignature?digest(['ledger-live-failed-solana-fee',signature]):null;
+  if(!failed&&!(id&&(prior.has(id)||importWasDeleted(model,{sourceId:ledgerSource,fileId:id})))){
+   accepted.push(...members);continue;
+  }
+  const competing=members.some(row=>row!==failed&&(row.currency==='SOL'||row.status==='Confirmed'));
+  const fee=units(failed?.feeExact??'0');
+  const legacyConflict=failed&&['IN','OUT','REWARD',...feeOnly].some(type=>{
+   const fileId=ledgerEventKey({...failed,type});
+   return prior.has(fileId)||importWasDeleted(model,{sourceId:ledgerSource,fileId});
+  });
+  let reason;
+  if(!failed||competing||legacyConflict){
+   reason='Ledger Live: widersprüchliche Solana-Belege für dieselbe Transaktion.';
+  }else if(!validSignature||!hasBase58Bytes(failed.accountIdentity,32)||
+   failed.amountExact!==failed.feeExact||fee<=0n||fee%1000000000n!==0n||
+   failed.issues.some(issue=>issue!==LEDGER_FAILED_OPERATION&&!issue.startsWith('Identische Exportzeilen'))){
+   reason='Ledger Live: gezahlte Gebühr einer fehlgeschlagenen SOL-Transaktion nicht eindeutig belegt.';
+  }
+  if(reason){
+   if(!partial)throw Error(reason);
+   findings.push({id,reason});
+  }else accepted.push({...failed,failedFeeId:id});
+ }
+ return accepted;
 }
 
 function ledgerEvents(model,rows,held,partial,findings){
  const events=new Map(),ignored=[];
- for(const row of rows){
-  if(row.status!=='Confirmed'||isLedgerSpam(row)||feeOnly.has(row.type)&&row.feeExact==='0'){
+ for(const row of reviewFailedSolanaFees(model,rows,partial,findings)){
+  if(row.status!=='Confirmed'&&!row.failedFeeId||isLedgerSpam(row)||feeOnly.has(row.type)&&row.feeExact==='0'){
    ignored.push(row.status!=='Confirmed'?'Ledger Live: nicht bestätigte Operation.':'Ledger Live: Operation ohne belegte Bestandswirkung.');
    continue;
   }
   const issues=row.issues.filter(issue=>!issue.startsWith('Identische Exportzeilen')&&
+   !(row.failedFeeId&&issue===LEDGER_FAILED_OPERATION)&&
    !(feeOnly.has(row.type)&&row.feeExact!==null&&issue==='Keine belegte Menge.'));
   if(issues.length)throw Error(issues.join(' '));
   if(model.purchaseEvidence?.bitcoinLedger?.some(e=>e.id===row.observationId))continue;
@@ -115,7 +175,8 @@ function ledgerOperations(model,operations,partial,findings){
    findings.push({id:externalId,reason:error.message});return null;
   }
   const symbol=row.currency.toUpperCase(),[network]=nativeImportAsset(symbol);
-  const position=sourcePosition(model,ledgerSource,row.accountRef,symbol,row.accountName||'Ledger Live');
+  const position=sourcePosition(model,ledgerSource,row.accountRef,symbol,row.accountName||'Ledger Live',
+   {requireBoundAsset:Boolean(row.failedFeeId)});
   if(model.positions.some(p=>p.wallet?.enabled&&p.wallet.address===row.accountIdentity&&p.symbol===symbol))
    throw Error('Ledger Live: dieser Bestand wird bereits per Wallet-Scan verwaltet.');
   affected.add(position.id);

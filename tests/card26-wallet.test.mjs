@@ -52,6 +52,108 @@ test('Card 26: changed token scope, finalized block, cursor cycle and conflictin
  assert.deepEqual(aborted.issues,['aborted']);assert.equal(aborted.replay,null);
 });
 
+test('Card 26: serialized page digests resume after a restart and reproduce every proved fact',async()=>{
+ const full=await fetchHistory(card26Provider());
+ let checkpoint=null;
+ const calls=[];
+ for(let i=0;i<4;i++){
+  const provider=card26Provider({advance:i>0});
+  const result=await fetchHistory(provider,{checkpoint,maxPages:1,onVerifiedPage:progress=>{
+   const serialized=JSON.stringify(progress);
+   for(const value of [address,contract,'accountId','next_page_params','block_number','items','evidence','transaction_hash'])
+    assert.ok(!serialized.includes(value));
+   assert.deepEqual(progress.tip,{number:'0xb',hash:H(11)});
+   checkpoint=JSON.parse(serialized);
+  }});
+  calls.push(provider.calls.filter(call=>['transactions','token-transfers','token-transfers:next','internal-transactions'].includes(call)));
+  if(i<3){
+   assert.deepEqual(result.issues,['page-limit']);assert.equal(result.replay,null);
+   assert.equal(checkpoint.pages.flat().length,i+1);
+  }else assert.deepEqual(result,full);
+ }
+ const pages=['transactions','token-transfers','token-transfers:next','internal-transactions'];
+ assert.deepEqual(calls,pages.map((_,i)=>pages.slice(0,i+1)));
+ // A completed but unaccepted scan is rechecked, so it can produce a fresh preview after reload.
+ assert.deepEqual(await fetchHistory(card26Provider({advance:true}),{checkpoint,maxPages:1}),full);
+});
+
+test('Card 26: persisted progress fails closed for scope, corruption, changed source, reorg and expired cursor',async()=>{
+ let checkpoint;
+ await fetchHistory(card26Provider(),{maxPages:2,onVerifiedPage:progress=>{checkpoint=progress;}});
+ for(const [mutate,caseFixture,overrides,code] of [
+  [p=>{p.pages[0][0]='invalid';},{},{},'invalid-cursor'],
+  [p=>{p.pages[1].push(p.pages[1][0]);},{},{},'cursor-provider-changed'],
+  [p=>{p.scope='0'.repeat(64);},{},{},'cursor-scope-mismatch'],
+  [()=>{},{},{tokens:[{contract,decimals:25}]},'cursor-scope-mismatch'],
+  [()=>{},{},{wallets:[{accountId:'other',address}]},'cursor-scope-mismatch'],
+  [()=>{},{},{wallets:[{accountId:'a',address:B}]},'cursor-scope-mismatch'],
+  [()=>{},{logConflict:true},{},'cursor-provider-changed'],
+  [()=>{},{advance:true,logConflict:true},{},'cursor-provider-changed'],
+  [()=>{},{reorg:true},{},'tip-changed-restart-required'],
+  [()=>{},{advance:true,wrongAnchorHeight:true},{},'reorg'],
+  [()=>{},{loop:true},{},'nonadvancing-cursor'],
+  [()=>{},{expired:true},{},'http-422']
+ ]){
+  const saved=structuredClone(checkpoint),provider=card26Provider(caseFixture);
+  mutate(saved);
+  const result=await fetchHistory(provider,{checkpoint:saved,...overrides,onVerifiedPage:()=>assert.fail('unverified new page')});
+  assert.deepEqual(result.issues,[code]);assert.equal(result.replay,null);assert.equal(result.resume,null);
+  if(['invalid-cursor','cursor-scope-mismatch'].includes(code))assert.deepEqual(provider.calls,[]);
+ }
+ const provider=card26Provider();
+ const aborted=await fetchHistory(provider,{checkpoint,signal:AbortSignal.abort(),onVerifiedPage:()=>assert.fail('aborted scan')});
+ assert.deepEqual(aborted.issues,['aborted']);assert.equal(aborted.replay,null);
+ assert.deepEqual(provider.calls,[]);
+});
+
+test('Card 26: neither a newer receipt nor a newer cursor can extend the pinned range',async()=>{
+ let checkpoint;
+ await fetchHistory(card26Provider(),{maxPages:1,onVerifiedPage:progress=>{checkpoint=progress;}});
+ for(const caseFixture of [{latePage:true},{lateCursor:true},{batchCursor:'block'},{batchCursor:'transaction'}]){
+  for(const advance of [false,true]){
+   const result=await fetchHistory(card26Provider({...caseFixture,advance}),{
+    checkpoint,onVerifiedPage:()=>assert.fail('out-of-range page persisted')
+   });
+   assert.deepEqual(result.issues,['page-outside-finalized-range']);
+   assert.equal(result.sourceSection,'token-transfers');
+   assert.equal(result.pagesRead,0);
+   assert.equal(result.replay,null);
+   assert.equal(result.resume,null);
+   assert.equal(result.restartRequired,true);
+  }
+ }
+});
+
+test('Card 26: supported batched token cursors can contribute to a durable scan',async()=>{
+ const provider=card26Provider(),fetcher=async(url,options)=>{
+  const response=await provider.fetcher(url,options);
+  const data=await response.json();
+  if(data.next_page_params&&new URL(url).pathname.endsWith('/token-transfers')){
+   delete data.next_page_params.block_number;
+   data.next_page_params.batch_block_hash=H(11);
+   data.next_page_params.batch_transaction_hash=H(2);
+  }
+  return {...response,json:async()=>data};
+ };
+ let checkpoint;
+ const full=await fetchHistory(card26Provider());
+ const first=await fetchHistory(provider,{fetcher,maxPages:2,onVerifiedPage:progress=>{checkpoint=progress;}});
+ assert.deepEqual(first.issues,['page-limit']);
+ assert.deepEqual(await fetchHistory(provider,{fetcher,checkpoint}),full);
+});
+
+test('Card 26: the saved anchor is rechecked before persisting a newly read page',async()=>{
+ let checkpoint;
+ await fetchHistory(card26Provider(),{maxPages:1,onVerifiedPage:progress=>{checkpoint=progress;}});
+ const result=await fetchHistory(card26Provider({advance:true,reorgOnTokenPage:true}),{
+  checkpoint,onVerifiedPage:()=>assert.fail('page persisted after its anchor changed')
+ });
+ assert.deepEqual(result.issues,['reorg']);
+ assert.equal(result.pagesRead,0);
+ assert.equal(result.replay,null);
+ assert.equal(result.resume,null);
+});
+
 const checkOverlap=(model,rows=[{}])=>{
  const document=parseLedgerLiveCSV(ledgerCSV(rows.map(row=>({'Operation Fees':'0','Account xpub':ledgerXpub,...row}))));
  const assignments=Object.fromEntries(document.scopes.map(scope=>[scope.id,'wallet']));
