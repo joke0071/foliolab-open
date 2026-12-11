@@ -59,6 +59,7 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await returnButton.focus();await page.keyboard.press('Enter');
   await d.waitFor({state:'visible'});
   const focusedReceipt=d.locator('[data-purchase-receipt]:focus');
+  await focusedReceipt.waitFor({state:'visible'});
   assert.equal(await focusedReceipt.count(),1);
   assert.equal(await focusedReceipt.getAttribute('data-purchase-receipt'),booked.purchaseEvidence.receipts[0].id);
   assert.equal(await group.evaluate(el=>el.open),true);
@@ -68,6 +69,7 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   assert.ok(await returnButton.evaluate(el=>el===document.activeElement));
   assert.deepEqual(await record(),prior,'return keeps archived row, filters and stored bytes');
   await page.reload();await returnButton.waitFor();await returnButton.click();
+  await focusedReceipt.waitFor({state:'visible'});
   assert.equal(await d.locator('[data-purchase-receipt]:focus').count(),1);
   assert.deepEqual(await record(),prior,'receipt remains reachable after reload');
 
