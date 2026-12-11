@@ -143,6 +143,33 @@ async function checkOpenBalance(browser,engine){
   await destination('coin-fee-2025').waitFor();
   assert.ok(await destination('coin-fee-2025').evaluate(summary=>summary===document.activeElement&&summary.parentElement.open));
 
+  // Give the fee summary focus while native fragment navigation is still settling.
+  const keptFeeFocus=await page.evaluate(()=>new Promise(resolve=>{
+   window.addEventListener('hashchange',()=>{
+    const records=document.getElementById('incomeRecords');
+    if(!records.open)records.querySelector(':scope > summary').click();
+    const link=records.querySelector('a[href$="#booking-detail=coin-fee-2025"]');
+    const summary=link?.closest('details')?.querySelector(':scope > summary');
+    summary?.focus();
+    requestAnimationFrame(()=>resolve(Boolean(summary)&&document.activeElement===summary));
+   },{once:true});
+   location.hash='bookingIncomeDetails';
+  }));
+  assert.ok(keptFeeFocus,'a pending route frame must preserve newer focus on the fee summary');
+  await page.keyboard.press('Enter');
+  assert.ok(await fee.getByRole('link',{name:'Buchung im Journal ansehen'}).isVisible());
+
+  await fee.getByRole('link',{name:'Buchung im Journal ansehen'}).click();
+  await destination('coin-fee-2025').waitFor();
+  const focusedIncomeTab=await page.evaluate(()=>new Promise(resolve=>{
+   window.addEventListener('hashchange',()=>{
+    requestAnimationFrame(()=>resolve(document.activeElement?.matches(
+     '#sectionNav [data-section="bookingIncomeDetails"][aria-current="page"]')));
+   },{once:true});
+   location.hash='bookingIncomeDetails';
+  }));
+  assert.ok(focusedIncomeTab,'an uninterrupted hash return must focus the active income tab');
+
   await page.goto(origin+'/?page=bookings#booking-detail=deleted-synthetic-booking');
   await page.reload();
   const missing=page.locator('#linkedBookingMissing');

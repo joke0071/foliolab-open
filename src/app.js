@@ -481,7 +481,12 @@ window.addEventListener('popstate',()=>{
 });
 window.addEventListener('hashchange',()=>{
  if(location.hash==='#mainContent')return;
- if(sectionHash(page)||restoredUrl!==location.href)requestAnimationFrame(()=>showRoute({focus:true}));
+ if(sectionHash(page)||restoredUrl!==location.href){
+  const url=location.href,focusBeforeFrame=document.activeElement;
+  requestAnimationFrame(()=>{
+   if(location.href===url)showRoute({focus:document.activeElement===focusBeforeFrame});
+  });
+ }
  restoredUrl='';
 });
 function go(next,{review=false,section='',restore=false,focusTitle=false}={}){
