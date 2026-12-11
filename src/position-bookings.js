@@ -1,4 +1,52 @@
 import {bookingHistoryRows} from './booking-history.js';
+import {validateJournalEntry} from './transactions.js';
+
+function uniqueBy(rows,key){
+ const index=new Map();
+ for(const row of rows){
+  const id=key(row);
+  if(id)index.set(id,index.has(id)?null:row);
+ }
+ return index;
+}
+
+/** Explicit booking links corroborated by a posting for the same position and account. */
+export function linkedObjectBookings(model,kind,id){
+ const positions=uniqueBy(model.positions,p=>p.id),accounts=uniqueBy(model.accounts,a=>a.id);
+ const object=(kind==='position'?positions:kind==='account'?accounts:null)?.get(id);
+ if(!object)return null;
+ const bookings=uniqueBy(model.bookings,b=>b.id);
+ const owners=uniqueBy(model.bookings,b=>b.journalEntryId);
+ const entries=uniqueBy(model.journalEntries,e=>e.id);
+ const archived=new Set(model.bookingPresentation?.archivedIds);
+ const ownAccount=p=>{
+  const account=accounts.get(p?.accountId);
+  return account?.providerId===p?.providerId?account:null;
+ };
+ const rows=[];
+ for(const booking of bookings.values()){
+  if(!booking||owners.get(booking.journalEntryId)!==booking)continue;
+  const entry=entries.get(booking.journalEntryId),primary=positions.get(booking.positionId);
+  if(!entry||typeof booking.date!=='string'||entry.date!==booking.date||entry.type!==booking.type||!ownAccount(primary)||
+   primary.accountId!==booking.accountId||!Array.isArray(entry.postings)||
+   !entry.postings.some(post=>post?.positionId===primary.id&&post.accountId===primary.accountId))continue;
+  const links=[
+   [booking.positionId,'Gebuchte Position'],
+   [booking.targetPositionId,'Zielposition'],
+   [entry.cashPositionId===booking.cashPositionId?booking.cashPositionId:null,'Verrechnungsposition'],
+  ].flatMap(([positionId,role])=>{
+   const position=positions.get(positionId),account=ownAccount(position);
+   if(!account||(kind==='position'?position!==object:account!==object)||
+    !entry.postings.some(post=>post?.positionId===positionId&&post.accountId===account.id))return [];
+   return [{name:position.name,role}];
+  });
+  if(!links.length)continue;
+  try{validateJournalEntry(entry);}catch{continue;}
+  rows.push({booking,entry,links,archived:archived.has(booking.id)});
+ }
+ rows.sort((a,b)=>b.booking.date.localeCompare(a.booking.date)||b.booking.id.localeCompare(a.booking.id));
+ return {name:object.name,rows};
+}
 /**
  * Transaction events actually attributed to one portfolio position.
  *

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {positionBookingTimeline} from '../src/position-bookings.js';
+import {linkedObjectBookings,positionBookingTimeline} from '../src/position-bookings.js';
 import {positionDetailMarkup} from '../src/position-detail-ui.js';
+import {linkedRemovalFixture} from './linked-removal-fixture.mjs';
 
 const p={id:'f1',name:'Flatex ETF',providerId:'f',accountId:'accountA',kind:'etf',isin:'IE00BK5BQT80',
  quantity:7,quantityExact:'7',price:100,priceExact:'100',currency:'EUR',costBasisEUR:null};
@@ -40,4 +41,35 @@ test('accessible details show only real position bookings without imaginary prof
  assert.doesNotMatch(markup,/2026-10-23 · Kauf/);
  assert.doesNotMatch(markup,/Dividendenzahlung Flatex ETF/);
  assert.match(markup,/kein belegter Nettogewinn/);
+});
+test('linked bookings use explicit journal-backed positions, including cash and archive links',()=>{
+ const data=linkedRemovalFixture();
+ const buy=data.journalEntries.find(e=>e.id==='asset-buy');
+ buy.evidenceIds=['a'.repeat(64)];
+ data.bookingPresentation={archivedIds:['asset-buy']};
+ const cash=linkedObjectBookings(data,'position','cash').rows;
+ const bank=linkedObjectBookings(data,'account','bank-account').rows;
+ assert.deepEqual(cash,bank);
+ assert.deepEqual(cash.map(({booking})=>booking.id),['other-sale','asset-sale','other-buy-2','other-buy-1','asset-buy','cash-opening']);
+ const link=cash.find(({booking})=>booking.id==='asset-buy');
+ assert.deepEqual(link.links,[{name:'EUR Guthaben',role:'Verrechnungsposition'}]);
+ assert.deepEqual(link.entry.evidenceIds,['a'.repeat(64)]);
+ assert.equal(link.archived,true);
+ assert.deepEqual(linkedObjectBookings(data,'position','defi-child').rows,[]);
+ assert.deepEqual(linkedObjectBookings(data,'account','empty-account').rows,[]);
+});
+test('ambiguous and removed positions or transactions do not supply a linked booking',()=>{
+ const data=linkedRemovalFixture(),ids=()=>linkedObjectBookings(data,'position','cash').rows.map(({booking})=>booking.id);
+ data.bookings.push({...data.bookings.find(b=>b.id==='asset-buy'),id:'ambiguous-owner'});
+ data.journalEntries.push(structuredClone(data.journalEntries.find(e=>e.id==='asset-sale')));
+ data.bookings=data.bookings.filter(b=>b.id!=='other-buy-1');
+ const buy=data.bookings.find(b=>b.id==='other-buy-2');
+ buy.cashPositionId='empty';
+ assert.deepEqual(ids(),['other-sale','cash-opening']);
+ const cash=data.positions.find(p=>p.id==='cash');
+ data.positions.push({...cash,accountId:'depot'});
+ assert.equal(linkedObjectBookings(data,'position','cash'),null);
+ assert.deepEqual(linkedObjectBookings(data,'account','bank-account').rows,[]);
+ data.positions=data.positions.filter(p=>p.id!=='cash');
+ assert.equal(linkedObjectBookings(data,'position','cash'),null);
 });

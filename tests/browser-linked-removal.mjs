@@ -3,6 +3,7 @@ import {pathToFileURL} from 'node:url';
 import {chromium,firefox,webkit} from 'playwright';
 import {backup,safeImport} from '../src/model.js';
 import {replayJournalQuantities} from '../src/transactions.js';
+import {setArchivePresentation} from '../src/booking-history.js';
 import {linkedRemovalFixture} from './linked-removal-fixture.mjs';
 
 const engines={chromium,firefox,webkit};
@@ -46,11 +47,24 @@ export async function runLinkedRemoval(name,base){
  const noOverflow=async()=>assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
  try{
   await open('?page=more#moreData');
+  const fixture=linkedRemovalFixture(),proofId='a'.repeat(64);
+  fixture.journalEntries.find(e=>e.id==='asset-buy').evidenceIds=[proofId];
+  setArchivePresentation(fixture,{bookingIds:['asset-buy']});
   await page.locator('#backupFile').setInputFiles({name:'Synthetische-Verknuepfungen.json',mimeType:'application/json',
-   buffer:Buffer.from(backup(linkedRemovalFixture(),{includeHistory:true}))});
+   buffer:Buffer.from(backup(fixture,{includeHistory:true}))});
   await shown(toast.getByText(/Backup wiederhergestellt/));
   await open('?page=positions');
   const initial=await read(page),direct=position('empty').getByRole('button',{name:'Leere Position löschen'});
+  const manager=page.locator('#positionListHead');
+  await key(page,manager.getByRole('button',{name:'Verwalten'}));
+  const cashDetail=position('cash').locator('.holding-expand');
+  await key(page,cashDetail.locator('summary'));
+  const cashLinks=cashDetail.getByRole('button',{name:'Buchungen und Belege'});
+  await key(page,cashLinks);await shown(dialog);
+  assert.equal(await dialog.locator('#linkedObjectBookingRows details').count(),6);
+  await page.keyboard.press('Escape');await hidden(dialog);assert.ok(await active(cashLinks));
+  await key(page,manager.getByRole('button',{name:'Fertig'}));
+  assert.deepEqual(await read(page),initial);
   await key(page,direct);await shown(dialog);assert.ok(await active(cancel));await noOverflow();
   await page.keyboard.press('Escape');await hidden(dialog);assert.ok(await active(direct));
   assert.deepEqual(await read(page),initial);
@@ -99,6 +113,11 @@ export async function runLinkedRemoval(name,base){
   await key(page,dialog.getByRole('link',{name:'Gebundener Test-Token ansehen'}));await hidden(dialog);
   await shown(defiDetail);await page.waitForFunction(()=>document.activeElement?.closest('[data-position-id]')?.dataset.positionId==='defi-child');
   await shown(representative);
+  const archivedLinks=defiDetail.getByRole('button',{name:'Buchungen und Belege'});
+  await key(page,archivedLinks);await shown(dialog);await hidden(save);
+  await shown(dialog.getByText('Keine Buchungen mit bestätigtem Positionsbezug im Journal.'));
+  await key(page,dialog.getByRole('button',{name:'Zurück zur Position'}));await hidden(dialog);
+  assert.ok(await active(archivedLinks));
   assert.deepEqual(await read(page),beforeDefi,'Relationship navigation and the blocked deletion leave every stored value unchanged');
 
   await open('?page=more#moreData');
@@ -115,6 +134,18 @@ export async function runLinkedRemoval(name,base){
   assert.equal(await accountsTab.getAttribute('aria-current'),'page');
   const bankAccount=await enterAccount('bank-account');
   const baseline=await read(page),deleteBank=bankAccount.getByRole('button',{name:'Konto löschen'});
+  const accountLinks=bankAccount.getByRole('button',{name:'Buchungen und Belege'});
+  await key(page,accountLinks);await shown(dialog);await hidden(save);
+  const related=dialog.locator('#linkedObjectBookingRows details');
+  assert.equal(await related.count(),6);
+  const archivedBuy=related.filter({hasText:/Test-ETF.*Archiviert/});
+  await key(page,archivedBuy.locator('summary'));await noOverflow();
+  await shown(archivedBuy.getByText(proofId,{exact:true}));
+  await shown(archivedBuy.getByText('Verrechnungsposition',{exact:true}));
+  assert.equal(await dialog.getByText('asset-opening',{exact:true}).count(),0);
+  await key(page,dialog.getByRole('button',{name:'Zurück zum Konto'}));await hidden(dialog);
+  assert.ok(await active(accountLinks));
+  assert.deepEqual(await read(page),baseline);
   await key(page,deleteBank);await shown(dialog);await hidden(save);await noOverflow();
   const conflict=dialog.getByRole('link',{name:/Test-ETF.*Kauf.*ansehen/}).first();
   assert.ok(await conflict.isVisible());assert.deepEqual(await read(page),baseline);

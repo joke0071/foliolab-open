@@ -66,6 +66,7 @@ import {economicFormGuidance} from './economic-form-ui.js';
 import {hasOverviewPortfolioData,wealthChangePresentation,renderProviderAccounts,drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
 import {CHART_PERIODS,groupExtraWealthPeriods,layoutPeriodMore,bindPeriodMore,renderChartPeriodButtons,filterChartPeriod,syncChartPeriodButtons} from './chart-periods.js';
 import {positionDetailMarkup,loadPositionDetail} from './position-detail-ui.js';
+import {linkedObjectBookings} from './position-bookings.js';
 import {availablePositionPeriods} from './position-history.js';
 import {cryptoFallbackQuote,defiLlamaContractKey} from './crypto-fallbacks.js';
 import {parseHistoricalPriceCSV,parseLocalBenchmarkCSV,localBenchmarkId,validateLocalBenchmarks,benchmarkPriceTypes,vwceReference} from './historical-csv.js';
@@ -1216,7 +1217,7 @@ function renderPositions(){
    (represented?'<div><dt>Repräsentiert</dt>'+represented.map(position=>'<dd>'+linkedDetailAnchor('position',position.id,position.name)+'</dd>').join('')+'</div>':'');
   const rows=relationships+facts.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('');
   const h=historyAction(model,p);
-  const secondaryActions=(p.kind==='cash'?'<button type="button" class="btn outline" data-action="check-cash-balance" data-id="'+esc(p.id)+'" aria-label="Kontostand für '+esc(p.name)+' prüfen">Kontostand prüfen</button>':'')+(h?'<button type="button" class="btn outline" data-action="'+h.action+'" data-id="'+esc(p.id)+'">'+h.label+'</button>':'');
+  const secondaryActions=linkedBookingsButton('position',p.id)+(p.kind==='cash'?'<button type="button" class="btn outline" data-action="check-cash-balance" data-id="'+esc(p.id)+'" aria-label="Kontostand für '+esc(p.name)+' prüfen">Kontostand prüfen</button>':'')+(h?'<button type="button" class="btn outline" data-action="'+h.action+'" data-id="'+esc(p.id)+'">'+h.label+'</button>':'');
   return '<div class="position-entry" data-asset-kind="'+esc(p.kind)+'" data-position-id="'+esc(p.id)+'"><div class="position-card-tools"></div><div class="holding-row">'+
    '<div class="holding-l">'+(positionSelecting?'<label class="holding-mark selection-check selection-mark"><input type="checkbox" data-position-select="'+esc(p.id)+'" '+(selectedPositionIds.includes(p.id)?'checked ':'')+'aria-label="'+esc(p.name+' · '+(account?.name||'Konto')+' auswählen')+'"><span class="selection-glyph" aria-hidden="true">'+svg(positionIconName(p,account),21)+'</span></label>':'<div class="holding-mark">'+svg(positionIconName(p,account),21)+'</div>')+
    '<div class="holding-info"><div class="holding-name" title="'+esc(p.name)+'">'+esc(p.name)+'</div>'+
@@ -1760,10 +1761,59 @@ function openBookingUndo(){
   bookingChangeReceipt=null;selectedBookingIds=[];bookingSelecting=false;renderBookings();notify('Buchungsänderung rückgängig gemacht.');
  });
 }
+function linkedBookingsButton(kind,id){
+ return '<button type="button" class="btn outline" data-action="linked-object-bookings" data-object-kind="'+kind+'" data-id="'+esc(id)+'">Buchungen und Belege</button>';
+}
+async function openLinkedObjectBookings(button){
+ const {objectKind,id}=button.dataset,sourceModel=model,revision=portfolioStore.revision;
+ const verify=async()=>{
+  if(loadFailure||saving||busy||otherTabChangedPortfolio)throw Error('Datenstand gerade nicht prüfbar. Bitte erneut öffnen.');
+  await portfolioStore.assertCurrent();
+  if(model!==sourceModel||portfolioStore.revision!==revision||saving||busy||otherTabChangedPortfolio||loadFailure)
+   throw Error('Datenstand geändert. Bitte die Buchungen erneut öffnen.');
+ };
+ await verify();
+ if(!button.isConnected||!button.closest('.page.active')||$('editDialog').open)return;
+ const selection=linkedObjectBookings(sourceModel,objectKind,id);
+ if(!selection)throw Error('Das Ausgangsobjekt ist nicht mehr eindeutig vorhanden.');
+ const {name,rows}=selection,step=25;
+ let count=0;
+ const append=()=>{
+  const list=$('linkedObjectBookingRows'),first=count;
+  for(const {booking,entry,links,archived} of rows.slice(first,first+step)){
+   const facts=[...links.map(({role,name})=>[role,name]),['Buchungs-ID',booking.id],['Journal-ID',entry.id],
+    ...(booking.transferMatch?.reference?[['Transferbeleg',booking.transferMatch.reference]]:[]),
+    ...(entry.evidenceIds??[]).map(id=>['Beleg-ID',id])];
+   list.insertAdjacentHTML('beforeend','<details class="advanced-apis"><summary>'+
+    esc([calendarDateLabel(booking.date),bookingTypeLabel(booking),booking.positionName,archived?'Archiviert':''].filter(Boolean).join(' · '))+
+    '</summary><dl class="holding-facts">'+facts.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl></details>');
+   count++;
+  }
+  $('moreLinkedObjectBookings').hidden=count>=rows.length;
+  if(first)list.children[first]?.querySelector('summary').focus();
+ };
+ showDialog('Buchungen und Belege','ZUORDNUNGEN',
+  '<p class="dialog-intro">'+esc(name)+'</p><p class="small-help">'+
+  (rows.length?rows.length+' Buchungen mit bestätigtem Positionsbezug im Journal.':'Keine Buchungen mit bestätigtem Positionsbezug im Journal.')+
+  '</p><div id="linkedObjectBookingRows"></div><button type="button" class="btn outline" id="moreLinkedObjectBookings" hidden>Weitere Buchungen anzeigen</button>',
+  ()=>false,{readOnly:true});
+ if(!$('editDialog').open)return;
+ dialogOpener=button;
+ $('saveDialog').hidden=true;
+ $('cancelDialog').textContent=objectKind==='position'?'Zurück zur Position':'Zurück zum Konto';
+ append();
+ $('moreLinkedObjectBookings').addEventListener('click',async()=>{
+  const more=$('moreLinkedObjectBookings');
+  more.disabled=true;
+  try{await verify();if(more.isConnected&&$('editDialog').open)append();}
+  catch(error){if(more.isConnected&&$('editDialog').open){closeDialog();notify(error.message,true);}}
+  finally{more.disabled=false;}
+ });
+}
 function renderAccountEvidence(row,account,expanded){
  if(!row)return '';
  const facts=['Positionen: '+row.positions+' (davon '+row.archived+' archiviert)','Geldpositionen: '+row.cash,'Positionen mit Kursprüfbedarf: '+row.quoteReview,'Positionen mit gemeldetem Historienprüfbedarf: '+row.historyReview,'Positionen ohne gespeicherte Eröffnung: '+row.openingAbsent,'Eröffnungen ohne eigenes Datum: '+row.openingUndated,'Käufe/Verkäufe mit unbekannten Nebenkosten: '+row.tradeCostsUnknown,'Buchungen mit Importherkunft: '+row.imported,'Ein-/Auszahlungen ohne interne Transferzuordnung: '+row.unmatchedCashMovements];
- return '<section class="account-evidence-body"><h3>Datenstand</h3><ul>'+facts.map(text=>'<li>'+esc(text)+'</li>').join('')+'</ul><p class="small-help">Kein vollständiger Bank- oder Walletabgleich bestätigt. Eröffnungsdatum, historische Kurse, Wechselkurse und Anschaffungswerte müssen für den jeweiligen Zeitraum belegt sein. Importherkunft allein belegt keine vollständige Historie. Nicht zugeordnete Ein-/Auszahlungen können externe Geldflüsse sein.</p><div class="settings-actions"><button type="button" class="btn outline" data-action="view-account" data-id="'+esc(account.id)+'">Positionen prüfen</button>'+(row.unmatchedCashMovements?'<button type="button" class="btn outline" data-action="account-transfer-review">Transferzuordnung prüfen</button>':'')+'</div></section>';
+ return '<section class="account-evidence-body"><h3>Datenstand</h3><ul>'+facts.map(text=>'<li>'+esc(text)+'</li>').join('')+'</ul><p class="small-help">Kein vollständiger Bank- oder Walletabgleich bestätigt. Eröffnungsdatum, historische Kurse, Wechselkurse und Anschaffungswerte müssen für den jeweiligen Zeitraum belegt sein. Importherkunft allein belegt keine vollständige Historie. Nicht zugeordnete Ein-/Auszahlungen können externe Geldflüsse sein.</p><div class="settings-actions"><button type="button" class="btn outline" data-action="view-account" data-id="'+esc(account.id)+'">Positionen prüfen</button>'+linkedBookingsButton('account',account.id)+(row.unmatchedCashMovements?'<button type="button" class="btn outline" data-action="account-transfer-review">Transferzuordnung prüfen</button>':'')+'</div></section>';
 }
 function renderSettings(){
  if(sectionHash('more')==='#moreSources')securityCatalog.refresh();
@@ -1923,6 +1973,11 @@ const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{
   editor?.cancelCSVAnalysis?.();
   editor=null;
   const opener=dialogOpener;dialogOpener=null;
+  if(!opener?.isConnected&&page==='positions'&&opener?.dataset.action==='linked-object-bookings'){
+   const row=$('positionList').querySelector('[data-position-id="'+CSS.escape(opener.dataset.id)+'"]');
+   const detail=row?.querySelector('.position-detail-actions:not([hidden]) .holding-expand');
+   if(detail){detail.open=true;detail.querySelector('[data-action="linked-object-bookings"]').focus({preventScroll:true});return;}
+  }
   if(opener?.isConnected)opener.focus({preventScroll:true});else if(page==='positions'&&qualityReviewOpen){const replacement=[...$('qualityReviewList').querySelectorAll('[data-action]')].find(el=>el.dataset.id===opener?.dataset.id&&el.dataset.action===opener?.dataset.action);(replacement||$('qualityReviewHeading')).focus({preventScroll:true});}else if(positionSelecting)$('positionSelectionTools').querySelector('[data-action=preview-removal]')?.focus({preventScroll:true});else if(page==='positions')($('positionListHead').querySelector('button')||$('addWizard')).focus({preventScroll:true});else if(page==='history'){$('pageTitle').tabIndex=-1;$('pageTitle').focus({preventScroll:true});}else if(page==='bookings'&&opener?.dataset.bookingRowAction==='edit-direct')(bookingRowAction(opener.dataset.id,'edit-direct')||$('openCSVImport')).focus({preventScroll:true});else if(page==='bookings')($('bookingListHead').querySelector('[data-booking-manage]')||$('bookingTransferAction')||$('addBooking')).focus({preventScroll:true});else if(['more','dashboard'].includes(page)){const scope=$(page==='more'?'providerSettings':'dashboardPage'),replacement=[...scope.querySelectorAll('[data-action]')].find(el=>el.dataset.action===opener?.dataset.action&&el.dataset.id===opener?.dataset.id);if(replacement)replacement.focus({preventScroll:true});else{$('pageTitle').tabIndex=-1;$('pageTitle').focus({preventScroll:true});}}
  }
 });
@@ -3888,6 +3943,7 @@ function openHistoricalPriceCSV(positionId){
  input.click();
 }
 async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){
+ case 'linked-object-bookings':await openLinkedObjectBookings(button);break;
  case 'capture-cash':assetWizard.open({kind:'cash'});break;
  case 'cash-interest':openBooking({positionId:id,type:'interest'});break;
  case 'cash-move':openCashMove(id);break;
