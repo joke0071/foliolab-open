@@ -141,6 +141,12 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
    const booking=journalBookings.get(entry.id);
    return '<li>'+esc(booking?idLabel(booking.id,lookup,owners):entry.date)+'</li>';
   }).join('')+'</ul></details>':'')+
+  plan.reports.flatMap(report=>report.bitcoinReadingHints??[]).map(hint=>
+   '<details data-bitcoin-reading><summary>Lesender Belegabgleich · '+esc(hint.netSats)+' Sats netto</summary>'+
+   '<p>Bittr-Käufe und bestätigter Ledger-Eingang stimmen in TXID und Netto-Summe überein. Die Importfreigabe wird separat geprüft.</p>'+
+   '<p>'+esc(hint.txid)+'</p><p>'+esc('Ledger-Beleg '+hint.ledgerId+' · Quellkonto '+hint.ledgerScopeId)+'</p><ul>'+
+   hint.purchases.map(p=>'<li>'+esc(p.timestamp+' · Kaufbeleg '+p.id+' · Fiat-Aufwand '+p.fiatEUR+' EUR · Servicegebühr '+p.serviceFeeEUR+
+    ' EUR · '+p.grossSats+' Sats brutto − '+p.miningFeeSats+' Sats Mining-Abzug = '+p.netSats+' Sats netto')+'</li>').join('')+'</ul></details>').join('')+
   (rows.length?'<h4>Offene Vorgänge</h4>'+rows.join(''):'')+
   '<details><summary>Dateien und Formatdetails</summary>'+csvIntakeMarkup(documents)+'</details></section>';
  return {markup,open,summary:summary.join(' · ')};

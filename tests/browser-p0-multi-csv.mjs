@@ -21,6 +21,8 @@ import {fxConversion,fxFile,fxFunding,fxReuseFee} from './kraken-fiat-exchange-f
 import {mixedFile,mixedFunding,mixedOut,mixedBack,expectedOut,expectedBack,byWallet} from './kraken-mixed-allocation-fixture.mjs';
 import {earnMigrationRows,krakenCSV} from './kraken-ledger-fixture.mjs';
 
+import {readingPurchases,readingLedger,readingIncoming,readingOutgoing,readingTxid} from './bittr-ledger-reading-fixture.mjs';
+
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
 const engines={chromium,firefox,webkit};
@@ -299,6 +301,34 @@ async function run(name){
    assert.deepEqual(await readDisk(page),disk);
    assert.deepEqual(await writes(),initialWrites);
   }
+  for(const rows of [
+   [readingIncoming,readingOutgoing],
+   [{...readingIncoming,'Operation Amount':'0.00582813'},readingOutgoing],
+   [readingIncoming,{...readingIncoming,Status:'Failed'},readingOutgoing],
+   [{...readingIncoming,'Account xpub':'tb1-fixture-only'},readingOutgoing],
+  ]){
+   const inputs=[readingPurchases,readingLedger(rows)],disk=await readDisk(page),initialWrites=await writes();
+   const matched=rows[0]===readingIncoming&&rows.length===2;
+   await picker(inputs);await preview();
+   for(const repeat of [false,true]){
+    if(repeat){await drop(inputs.map(file=>({...file,name:'Wiederwahl-'+file.name})));await preview();}
+    assert.equal(await page.locator('[data-bitcoin-reading]').count(),matched?1:0);
+    if(matched){
+     await page.locator('[data-bitcoin-reading] summary').click();
+     const text=await page.locator('[data-bitcoin-reading]').innerText();
+     for(const value of [readingTxid,'582812','464522','651','463871','118976','35','118941','164.79','48.23'])
+      assert.ok(text.includes(value),value);
+     await page.locator('[data-import-case] summary').filter({hasText:/Gebühr oder Nullgebühr/}).waitFor();
+    }
+    assert.equal(await page.locator('#saveDialog').isVisible(),false);
+    assert.deepEqual(await readDisk(page),disk);
+    await page.locator('#cancelDialog').click();await closed();
+    assert.deepEqual(await readDisk(page),disk);
+    assert.deepEqual(await writes(),initialWrites);
+   }
+  }
+  console.log(name+' Bittr/Ledger · lesende Kaufbeziehungen, fehlende Gebühr, 1 Sat, Failed, Testnetz, Wiederwahl und IDB');
+
   const earnMigration=csvFile('Kraken-Earn-Migration.csv',krakenCSV(earnMigrationRows));
   const beforeMigration=await readDisk(page),beforeMigrationWrites=await writes();
   await picker(earnMigration);await preview();

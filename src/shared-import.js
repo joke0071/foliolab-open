@@ -902,6 +902,39 @@ function checkLedgerBitcoinIncoming(model,operations){
   throw Error('Ledger-BTC-Eingang offen: widersprüchliche Statusangaben für dieselbe Bitcoin-TXID (Confirmed und Failed).');
 }
 
+// Documentary CSV relationships, independent of whether the package can produce a draft.
+// Retain native purchase IDs and Ledger scope. No account or chain ownership is inferred.
+function bitcoinReadingHints(files){
+ const input=combineUnifiedBitcoinDocuments(files.map(file=>file.document));
+ const purchases=new Map();
+ for(const receipt of input.receipts){
+  const group=purchases.get(receipt.txid)??[];
+  group.push(receipt);purchases.set(receipt.txid,group);
+ }
+ const hints=[];
+ for(const [txid,receipts] of purchases){
+  const incoming=input.operations.filter(row=>row.currency==='BTC'&&row.type==='IN'&&row.txid?.toLowerCase()===txid);
+  if(incoming.length!==1)continue;
+  const [row]=incoming;
+  const dirtyObservation=files.some(file=>file.document.operations?.some(observation=>
+   observation.observationId===row.observationId&&observation.issues.length));
+  if(dirtyObservation)continue;
+  try{checkLedgerBitcoinIncoming({journalEntries:[]},incoming);}catch{continue;}
+  if(row.status!=='Confirmed'||row.issues.length||!row.accountIdentity||
+   row.amountExact===null||row.feeExact===null||units(row.feeExact)<0n||
+   units(row.feeExact)%10n**10n!==0n||units(row.amountExact)%10n**10n!==0n||
+   receipts.some(receipt=>receipt.timestamp>row.timestamp))continue;
+  const total=receipts.reduce((sum,receipt)=>sum+units(receipt.netBTC),0n);
+  if(total!==units(row.amountExact))continue;
+  hints.push({txid,ledgerId:row.observationId,ledgerScopeId:row.scopeId,netSats:String(total/10n**10n),
+   purchases:receipts.map(receipt=>({id:receipt.id,timestamp:receipt.timestamp,fiatEUR:receipt.fiatEUR,
+    serviceFeeEUR:receipt.serviceFeeEUR,grossSats:String(units(receipt.grossBTC)/10n**10n),
+    miningFeeSats:String(units(receipt.miningFeeBTC)/10n**10n),netSats:String(units(receipt.netBTC)/10n**10n)}))
+    .sort((a,b)=>a.id.localeCompare(b.id))});
+ }
+ return hints.sort((a,b)=>a.txid.localeCompare(b.txid));
+}
+
 function automaticPackage(model,kind,files,review){
  if(kind==='generic')return automaticGeneric(model,files);
  if(kind==='kraken'){
@@ -1041,6 +1074,10 @@ export function planBookingFileSelection(model,documents,review){
    findings.push({files:[file.name],reason:failures.get(file)});
   }
   if(!valid.length)continue;
+  if(kind==='bitcoin'&&!blocked.length){
+   const hints=bitcoinReadingHints(valid);
+   if(hints.length)report.bitcoinReadingHints=hints;
+  }
   try{
    if(!review&&blocked.length&&kind!=='generic')throw Error('Die zusammengehörige Gruppe enthält einen nicht lesbaren oder nicht eindeutig bewerteten Beleg.');
    const result=automaticPackage(draft,kind,valid,review);
