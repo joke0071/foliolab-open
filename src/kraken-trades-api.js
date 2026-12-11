@@ -8,11 +8,21 @@ const ids=value=>typeof value==='string'&&/^[A-Za-z0-9._-]{1,80}$/.test(value);
 const tradeStrings=['ordertxid','postxid','pair','type','ordertype','price','cost','fee','vol','margin','leverage',
  'misc','aclass','ext_exec_id','tradeordertype','posstatus','cprice','ccost','cfee','cvol','cmargin','net'];
 const tradeFields=[...tradeStrings,'time','ledgers','trades','trade_id','maker'];
+const BTC=['XXBT','XBT','BTC'];
+const ETH=['XETH','ETH'];
 const USD=['ZUSD','USD'];
-const BTC_USD=[['XXBT','XBT','BTC'],USD];
+const EUR=['ZEUR','EUR'];
+const BTC_USD=[BTC,USD];
+const ETH_USD=[ETH,USD];
+const BTC_EUR=[BTC,EUR];
+const ETH_EUR=[ETH,EUR];
 const nativeAssetClasses=new Map([['BTC','crypto'],['ETH','crypto'],['USD','fiat'],['EUR','fiat']]);
-const ETH_USD=[['XETH','ETH'],USD];
-const pairs=new Map([['XXBTZUSD',BTC_USD],['BTC/USD',BTC_USD],['ETH/USD',ETH_USD],['ETHUSD',ETH_USD],['XETHZUSD',ETH_USD]]);
+const pairs=new Map([
+ ['XXBTZUSD',BTC_USD],['BTC/USD',BTC_USD],
+ ['XETHZUSD',ETH_USD],['ETH/USD',ETH_USD],['ETHUSD',ETH_USD],
+ ['XXBTZEUR',BTC_EUR],['XBTEUR',BTC_EUR],['XBT/EUR',BTC_EUR],['BTC/EUR',BTC_EUR],
+ ['XETHZEUR',ETH_EUR],['ETHEUR',ETH_EUR],['ETH/EUR',ETH_EUR]
+]);
 const money=value=>{
  if(!/^\d+(?:\.\d+)?$/.test(value??'')||value.length>100)return null;
  try{return units(value);}catch{return null;}
@@ -94,7 +104,7 @@ function compareFill(fill,ledger,byParent,claims,colliding,nativeCSV){
   return result('conflict','Ledger-Assets, Richtung, Menge oder Gegenwert widersprechen dem Fill.');
  const feeRows=rows.filter(row=>row.numbers.fee!=='0');
  if(rows.some(row=>row.numbers.amount==='0'&&row.numbers.fee==='0')||
-   feeRows.some(row=>![...base,...quote,'EUR','ZEUR'].includes(row.feeAsset)))
+   feeRows.some(row=>![...base,...quote,...EUR].includes(row.feeAsset)))
   return result('unlinked','Für zusätzliche Ledger-Beine fehlt ein geprüfter Gebührenvertrag.');
  const sameCurrency=feeRows.every(row=>quote.includes(row.feeAsset));
  if(sameCurrency&&feeRows.reduce((sum,row)=>sum+units(row.numbers.fee),0n)!==quoteFee)

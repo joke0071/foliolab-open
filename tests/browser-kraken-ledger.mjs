@@ -117,6 +117,27 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.locator('#editorForm').evaluate(f=>f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
   await p.locator('#dialogError').filter({hasText:'CSV-Abgleich bleibt eine lokale Vorschau'}).waitFor();
   assert.deepEqual(await read(),before);
+  const [nativeBase,nativeQuote]=nativeTradeLedger;
+  const eurQuote={...nativeQuote,asset:'EUR',feecurrency:'EUR'};
+  await p.locator('#csvFile').setInputFiles(file(krakenCSV([nativeBase,eurQuote])));
+  await tradesFile.setInputFiles(file(krakenTradesCSV([{time:nativeTradeTime,pair:'BTC/EUR'}])));
+  await comparison.getByText('T-FILL · BTC/EUR · Exakt zugeordnet',{exact:true}).click();
+  assert.match(await comparison.locator('details[open]').innerText(),/Gebühr laut Trades-CSV 0\.30010 EUR/);
+  await p.locator('#csvFile').setInputFiles(file(krakenCSV([nativeBase,{...eurQuote,wallet:'earn / liquid'}])));
+  await comparison.getByText('T-FILL · BTC/EUR · Nicht zuordenbar',{exact:true}).waitFor();
+  assert.ok(await p.locator('#saveDialog').isDisabled());
+  assert.deepEqual(await read(),before);
+
+  const ethEuroLedger=krakenLedgerResponse([
+   ['L-BASE',{...comparisonLedger[0][1],asset:'XETH',amount:'-0.02',fee:'0'}],
+   ['L-QUOTE',{...comparisonLedger[1][1],asset:'ZEUR',amount:'600.2',fee:'0.3001'}]
+  ]);
+  await p.locator('#csvFile').setInputFiles(jsonFile(ethEuroLedger));
+  await tradesFile.setInputFiles(jsonFile(krakenTradesResponse([['T-FILL',{pair:'XETHZEUR',type:'sell'}]])));
+  await comparison.getByText('T-FILL · XETHZEUR · Exakt zugeordnet',{exact:true}).click();
+  assert.match(await comparison.locator('details[open]').innerText(),/0\.3001 ZEUR · L-QUOTE/);
+  assert.ok(await p.locator('#saveDialog').isDisabled());
+  assert.deepEqual(await read(),before);
   await selectCSVFormat(p,'kraken');
   assert.equal(await p.locator('#csvFile').evaluate(e=>e.files.length),0);
   assert.equal(await tradesFile.evaluate(e=>e.files.length),0);

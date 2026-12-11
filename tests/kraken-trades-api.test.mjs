@@ -99,7 +99,7 @@ test('native Trades CSV compares explicit ledger IDs and preserves open evidence
   [{ledgers:''},'unlinked'],[{ledgers:'L-BASE,L-OTHER'},'incomplete'],[{ledgers:'L-BASE,L-BASE'},'conflict'],
   [{type:'sell'},'conflict'],[{price:'1'},'incomplete'],[{'order-type':'liquidation market'},'unlinked'],[{cost:'600.200000000000000001'},'conflict'],[{time:''},'incomplete'],
   [{time:'2023-07-04 19:46:40.18'},'matched'],[{time:'2023-07-04 19:46:40.19'},'conflict'],
-  [{margin:'2'},'unlinked'],[{misc:'closing'},'unlinked'],[{pair:'BTC/EUR'},'unlinked']
+  [{margin:'2'},'unlinked'],[{misc:'closing'},'unlinked'],[{pair:'BTC/GBP'},'unlinked']
  ])assert.equal(compareCSV([fields]).results[0].status,status);
  assert.equal(compareCSV([{}, {fee:'1'}]).results[0].status,'conflict');
  assert.deepEqual(compareCSV([{}, {txid:'T-OTHER'}]).results.map(r=>r.status),['conflict','conflict']);
@@ -134,4 +134,56 @@ test('native ledger CSV preserves the document scope, identity and original fee 
  assert.equal(compareNative([eth,{...usd,amount:'600.1'}],{pair:'ETH/USD',type:'sell'}).status,'conflict');
  assert.equal(compareNative([eth,{...usd,fee:'0'}],{pair:'ETH/USD',type:'sell'}).status,'conflict');
  assert.throws(()=>compare(krakenTradesResponse(),parseKrakenLedgerCSV(krakenCSV(nativeTradeLedger))),/Ledgers-JSON/);
+});
+
+test('EUR spot pair aliases require the native IDs, EUR movement and exact quote fee',()=>{
+ const eurLedger=[
+  ['L-BASE',{...comparisonLedger[0][1],fee:'0'}],
+  ['L-QUOTE',{...comparisonLedger[1][1],asset:'ZEUR',fee:'0.3001'}]
+ ];
+ const btc=ledger(eurLedger);
+ for(const pair of ['XXBTZEUR','XBTEUR','XBT/EUR','BTC/EUR']){
+  const result=one({pair},btc);
+  assert.equal(result.status,'matched');
+  assert.deepEqual(result.tradeFee,{amount:'0.30010',asset:'ZEUR'});
+  assert.deepEqual(result.ledgerFees,[{id:'L-QUOTE',amount:'0.3001',asset:'ZEUR'}]);
+ }
+ const ethSell=ledger([
+  ['L-BASE',{...eurLedger[0][1],asset:'XETH',amount:'-0.02'}],
+  ['L-QUOTE',{...eurLedger[1][1],amount:'600.2'}]
+ ]);
+ for(const pair of ['XETHZEUR','ETHEUR','ETH/EUR'])
+  assert.equal(one({pair,type:'sell'},ethSell).status,'matched');
+ for(const [fields,doc,status] of [
+  [{pair:'BTC/USD'},btc,'conflict'],
+  [{pair:'BTC/EUR'},ledger(),'conflict'],
+  [{pair:'BTC/EUR',type:'sell'},btc,'conflict'],
+  [{pair:'BTC/EUR',cost:'600.21'},btc,'conflict'],
+  [{pair:'BTC/EUR',fee:'0.3002'},btc,'conflict'],
+  [{pair:'BTC/EUR',ledgers:['L-BASE','L-BASE']},btc,'conflict'],
+  [{pair:'BTC/EUR',ledgers:undefined},btc,'unlinked']
+ ])assert.equal(one(fields,doc).status,status);
+ const usdFee=ledger([...eurLedger,['L-FEE',{refid:'T-FILL',type:'trade',asset:'ZUSD',amount:'0',fee:'0.1'}]]);
+ assert.equal(one({pair:'BTC/EUR',ledgers:['L-BASE','L-QUOTE','L-FEE']},usdFee).status,'unlinked');
+ const hybrid=reconcileKrakenTradesCSV(btc,krakenTradesCSV([{pair:'BTC/EUR'}]));
+ assert.equal(hybrid.results[0].status,'matched');
+});
+
+test('EUR native CSV compares spot movements and keeps fees in their original asset',()=>{
+ const [base,quote]=nativeTradeLedger;
+ const eur={...quote,asset:'EUR',feecurrency:'EUR'};
+ const compareNative=(rows,trade)=>reconcileKrakenTradesCSV(parseKrakenLedgerCSV(krakenCSV(rows)),
+  krakenTradesCSV([{time:nativeTradeTime,pair:'BTC/EUR',...trade}])).results[0];
+ const result=compareNative([base,eur,base]);
+ assert.equal(result.status,'matched');
+ assert.deepEqual(result.tradeFee,{amount:'0.30010',asset:'EUR'});
+ assert.deepEqual(result.ledgerFees,[{id:'L-BASE',amount:'0.00001',asset:'BTC'}]);
+ assert.equal(compareNative([{...base,wallet:'earn / liquid'},eur]).status,'unlinked');
+ assert.equal(compareNative([base,{...eur,feecurrency:'USD'}]).status,'incomplete');
+ assert.equal(compareNative([base,eur,{...eur,fee:'1'}]).status,'conflict');
+ const sell={pair:'ETH/EUR',type:'sell'};
+ const eth={...base,asset:'ETH',feecurrency:'ETH',amount:'-0.02',fee:'0'};
+ const proceeds={...eur,amount:'600.2',fee:'0.3001'};
+ assert.equal(compareNative([eth,proceeds],sell).status,'matched');
+ assert.equal(compareNative([eth,{...proceeds,asset:'USD',feecurrency:'USD'}],sell).status,'conflict');
 });
