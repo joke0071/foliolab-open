@@ -67,7 +67,7 @@ import {economicFormGuidance} from './economic-form-ui.js';
 import {hasOverviewPortfolioData,wealthChangePresentation,renderProviderAccounts,drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
 import {CHART_PERIODS,groupExtraWealthPeriods,layoutPeriodMore,bindPeriodMore,renderChartPeriodButtons,filterChartPeriod,syncChartPeriodButtons} from './chart-periods.js';
 import {positionDetailMarkup,loadPositionDetail} from './position-detail-ui.js';
-import {linkedObjectBookings} from './position-bookings.js';
+import {confirmedCashTransferGroups,linkedObjectBookings} from './position-bookings.js';
 import {availablePositionPeriods} from './position-history.js';
 import {cryptoFallbackQuote,defiLlamaContractKey} from './crypto-fallbacks.js';
 import {parseHistoricalPriceCSV,parseLocalBenchmarkCSV,localBenchmarkId,validateLocalBenchmarks,benchmarkPriceTypes,vwceReference} from './historical-csv.js';
@@ -1525,7 +1525,7 @@ function renderBookings(){
   const list=sales.get(booking.positionId)||[];
   list.push(booking);sales.set(booking.positionId,list);
  }
- const lookups={rowReasons,sales,sequences,bookings:new Map(model.bookings.map(b=>[b.id,b])),positions,accounts:new Map(model.accounts.map(a=>[a.id,a]))};
+ const lookups={rowReasons,sales,sequences,archived,transferGroups:confirmedCashTransferGroups(model,visible),bookings:new Map(model.bookings.map(b=>[b.id,b])),positions,accounts:new Map(model.accounts.map(a=>[a.id,a]))};
  bookingMatchingIds=list.map(b=>b.id);renderBookingManagement(historyRows);
  const bookingList=$('bookingList'),csvButton=$('openCSVImport');
  if(bookingList.contains(bookingActions))bookingActionsHome.append(bookingActions);
@@ -1558,9 +1558,8 @@ function bookingManagementRow(row,archived,lookups){
  const controls=bookingSelecting?'<div class="position-card-tools booking-row-tools"><label class="selection-check"><input type="checkbox" data-booking-select="'+esc(row.id)+'" '+(selectedBookingIds.includes(row.id)?'checked':'')+' aria-label="'+esc(label+' auswählen')+'"></label></div>':'';
  const original=lookups.bookings.get(row.id),position=lookups.positions.get(row.positionId),account=position&&lookups.accounts.get(position.accountId);
  const eligible=original&&!original.opening&&['withdraw','deposit'].includes(original.type)&&position?.kind==='cash'&&!position.wallet?.enabled&&account?.providerId===position.providerId;
- const match=original?.transferMatch;
- const transferAction=match?'<div class="booking-transfer-actions"><button type="button" class="btn outline" data-action="booking-transfer" data-id="'+esc(row.id)+'" '+(!bookingWritable()?'disabled':'')+'>Zuordnung ansehen / aufheben</button></div>':eligible?'<div class="booking-transfer-actions"><button type="button" class="btn outline" data-action="booking-transfer" data-id="'+esc(row.id)+'" '+(!bookingWritable()?'disabled':'')+'>Als internen Transfer zuordnen</button><p class="small-help">Mögliche Gegenbuchungen prüfen. Betrag und Datum allein sind kein Beleg.</p></div>':'';
- const counterpartLabel=match?[match.outgoingId,...match.incomingIds].filter(id=>id!==row.id).map(id=>{const b=lookups.bookings.get(id),p=b&&lookups.positions.get(b.positionId),a=p&&lookups.accounts.get(p.accountId);return [calendarDateLabel(b?.date),a?.name,exactQuantityLabel(b?.quantityExact??b?.quantity),p?.currency,id].filter(x=>x!=null).join(' · ');}).join(' / '):'';
+ const match=original?.transferMatch,transferGroup=lookups.transferGroups.get(match?.id);
+ const transferAction=transferGroup?.issue?'':match?'<div class="booking-transfer-actions"><button type="button" class="btn outline" data-action="booking-transfer" data-id="'+esc(row.id)+'" '+(!bookingWritable()?'disabled':'')+'>Zuordnung ansehen / aufheben</button></div>':eligible?'<div class="booking-transfer-actions"><button type="button" class="btn outline" data-action="booking-transfer" data-id="'+esc(row.id)+'" '+(!bookingWritable()?'disabled':'')+'>Als internen Transfer zuordnen</button><p class="small-help">Mögliche Gegenbuchungen prüfen. Betrag und Datum allein sind kein Beleg.</p></div>':'';
  const bankCredit=eligible&&!match&&original.type==='deposit'&&original.importSource?.sourceId?.startsWith('flatex-native-v1:account:');
  const direct=!bookingSelecting&&original?[
   bankCredit?'<button type="button" class="btn outline" data-action="cash-credit-transfer" data-id="'+esc(original.id)+'">Als eigene Umbuchung verknüpfen</button>':'',
@@ -1568,7 +1567,7 @@ function bookingManagementRow(row,archived,lookups){
   bookingDirectButton(row.id,'remove-direct','Löschen',label),
  ].join(''):'';
  const restrictions=[...new Set([...checks.notes,...(checks.edit??[])])].join(' ');
- return '<article class="booking-management-row" data-booking-id="'+esc(row.id)+'" aria-label="'+esc(label)+'">'+controls+bookingRowMarkup(row,model,{archived,managementReason:restrictions,editAction:bookingSelecting?edit:'',transferAction,counterpartLabel,detailsAvailable:bookingSelecting||Boolean(restrictions)||linkedDetailId('booking')===row.id})+(direct?'<div class="booking-direct-actions">'+direct+'</div>':'')+'</article>';
+ return '<article class="booking-management-row" data-booking-id="'+esc(row.id)+'" aria-label="'+esc(label)+'">'+controls+bookingRowMarkup(row,model,{archived,managementReason:restrictions,editAction:bookingSelecting?edit:'',transferAction,transferGroup,archivedIds:lookups.archived,detailsAvailable:Boolean(match)||bookingSelecting||Boolean(restrictions)||linkedDetailId('booking')===row.id})+(direct?'<div class="booking-direct-actions">'+direct+'</div>':'')+'</article>';
 }
 function bookingTransferFocusFallback(button){
  const row=[...$('bookingList').querySelectorAll('[data-booking-id]')].find(el=>el.dataset.bookingId===button?.dataset.id),summary=row?.querySelector('.booking-meta>summary');

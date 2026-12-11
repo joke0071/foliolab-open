@@ -1,5 +1,5 @@
 import {bookingHistoryRows} from './booking-history.js';
-import {validateJournalEntry} from './transactions.js';
+import {validateJournalEntry,validateTransferMatches} from './transactions.js';
 
 function uniqueBy(rows,key){
  const index=new Map();
@@ -8,6 +8,46 @@ function uniqueBy(rows,key){
   if(id)index.set(id,index.has(id)?null:row);
  }
  return index;
+}
+
+/** Resolve only confirmed own-cash transfers represented in the current booking list. */
+export function confirmedCashTransferGroups(model,visible){
+ const groups=new Map(visible.filter(b=>b.transferMatch).map(b=>[b.transferMatch.id,[]]));
+ const results=new Map();
+ if(!groups.size)return results;
+ const bookings=uniqueBy(model.bookings,b=>b.id),owners=uniqueBy(model.bookings,b=>b.journalEntryId);
+ const journals=uniqueBy(model.journalEntries,e=>e.id),positions=uniqueBy(model.positions,p=>p.id),accounts=uniqueBy(model.accounts,a=>a.id);
+ const externalIds=new Set(model.externalCashFlows.map(f=>f.id));
+ const missing={issue:'Eine Buchung oder ein zugehöriger Beleg fehlt.'};
+ const ambiguous={issue:'Die Transferzuordnung ist nicht eindeutig belegt.'};
+ for(const booking of model.bookings)if(booking.transferMatch)groups.get(booking.transferMatch.id)?.push(booking);
+ for(const [id,members] of groups){
+  results.set(id,ambiguous);
+  const match=members[0]?.transferMatch;
+  if(!match||!Array.isArray(match.incomingIds)||match.incomingIds.length>12)continue;
+  const ids=[match.outgoingId,...match.incomingIds];
+  if(ids.some(key=>!bookings.has(key))){results.set(id,missing);continue;}
+  if(members.length!==ids.length||new Set(ids).size!==ids.length)continue;
+  const legs=[];
+  for(const key of ids){
+   const booking=bookings.get(key);
+   if(!booking||booking.transferMatch?.id!==id||owners.get(booking.journalEntryId)!==booking||externalIds.has(key))break;
+   if(!journals.has(booking.journalEntryId)||!positions.has(booking.positionId)||!accounts.has(booking.accountId)){
+    results.set(id,missing);break;
+   }
+   const journal=journals.get(booking.journalEntryId),position=positions.get(booking.positionId),account=accounts.get(booking.accountId);
+   if(!journal||!position||!account||!Array.isArray(journal.postings)||!journal.postings.some(post=>post?.role==='cash'&&post.positionId===position.id&&post.accountId===account.id))break;
+   legs.push({booking,journal,position,account});
+  }
+  if(legs.length!==ids.length)continue;
+  // Reuse the financial proof on this group; unrelated transfers cannot supply a leg.
+  try{
+   validateTransferMatches({bookings:members,journalEntries:legs.map(l=>l.journal),positions:legs.map(l=>l.position),
+    accounts:legs.map(l=>l.account),externalCashFlows:[]});
+   results.set(id,{legs});
+  }catch{/* Keep the whole group unavailable when its journal evidence disagrees. */}
+ }
+ return results;
 }
 
 /** Explicit booking links corroborated by a posting for the same position and account. */

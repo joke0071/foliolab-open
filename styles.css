@@ -239,6 +239,7 @@
 .holding-expand summary{border-radius:4px}
 .holding-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px;row-gap:10px;margin:9px 0 3px}
 .holding-facts>div{min-width:0}
+.booking-meta .holding-facts a[data-linked-detail]{display:block;min-height:44px;align-content:center}
 .holding-facts dt{font-size:10px;color:#829686;margin-bottom:3px}
 .holding-facts dd{font-size:12px;margin:0;color:#354e3d;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 @media(max-width:720px){.holding-expand{margin-left:10px}.holding-facts{grid-template-columns:1fr 1fr;column-gap:12px}}
