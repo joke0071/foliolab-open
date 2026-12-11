@@ -22,3 +22,16 @@ export function krakenLedgerResponse(entries=[['L-SYNTHETIC-1',{}]],{count=entri
  }]));
  return {error:[],result:{ledger,count,...(cursor===undefined?{}:{cursor})}};
 }
+
+export const comparisonLedger=[
+ ['L-BASE',{refid:'T-FILL',type:'trade',asset:'XXBT',amount:'0.02',fee:'0.00001',balance:'0.01999'}],
+ ['L-QUOTE',{refid:'T-FILL',type:'trade',asset:'ZUSD',amount:'-600.2',fee:'0',balance:'100'}]
+];
+export function krakenTradesResponse(entries=[['T-FILL',{}]],{count=entries.length,cursor}={}){
+ const trades=Object.fromEntries(entries.map(([id,change])=>[id,{
+  ordertxid:'O-SYNTHETIC',pair:'XXBTZUSD',time:1688500000.1857,type:'buy',ordertype:'limit',
+  price:'30010.00000',cost:'600.20000',fee:'0.30010',vol:'0.02000000',margin:'0',misc:'',
+  ledgers:['L-BASE','L-QUOTE'],...change
+ }]));
+ return {error:[],result:{trades,count,...(cursor===undefined?{}:{cursor})}};
+}

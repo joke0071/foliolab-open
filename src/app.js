@@ -33,8 +33,9 @@ import {createBitpandaImportUI} from './bitpanda-import-ui.js';
 import {confirmBitpandaImport} from './bitpanda-import.js';
 import {previewLedgerLive} from './ledger-live.js';
 import {ledgerLiveMarkup} from './ledger-live-ui.js';
-import {krakenLedgerMarkup} from './kraken-ledger-ui.js';
+import {krakenLedgerMarkup,krakenTradesComparisonMarkup} from './kraken-ledger-ui.js';
 import {KRAKEN_LEDGER_API_MAX_BYTES,parseKrakenLedgerResponse} from './kraken-ledger-api.js';
+import {reconcileKrakenTradesResponse} from './kraken-trades-api.js';
 import {createKrakenImportUI} from './kraken-import-ui.js';
 import {confirmKrakenImport,confirmKrakenWithdrawal} from './kraken-import.js';
 import {accountEvidenceRows} from './account-evidence.js';
@@ -2810,6 +2811,7 @@ function openDetailedCSVImport(){
  const positions=model.positions.filter(p=>!p.wallet?.enabled);
  let ledgerDocument=null,ledgerAssignments={},ledgerLimit=50,ledgerMode=false;
  let krakenDocument=null,krakenLimit=50,krakenMode=false,krakenInputs=[],krakenEconomics=null;
+ let krakenComparison=null,krakenTradesLimit=50,droppedKrakenFiles=[];
  let bitpandaDocument=null,bitpandaLimit=50,bitpandaMode=false,bitpandaInputs=[],bitpandaEconomics=null;
  let flatexNativeDocuments=null,flatexNativeLimit=50,flatexNativeMode=false,nativeFileMode=false;
  let flatexNativeLinks=null,flatexNativeAmounts=null,flatexOrderLimit=20,flatexLegLimits={};
@@ -2840,8 +2842,10 @@ function openDetailedCSVImport(){
   '<details id="csvFormatControls" class="advanced-apis"><summary>Art der Detailprüfung</summary>'+
   '<label class="field"><span>Importformat</span><select id="csvSource"><option value="preview">Originalexport im Detail prüfen</option><option value="shared">Mehrere Anbieter gemeinsam prüfen</option><option value="flatex">Flatex Österreich – Beta</option><option value="flatex-native">Flatex Originalformat – prüfen und übernehmen</option><option value="ledger">Ledger Live – Vorschau</option><option value="kraken">Kraken Ledger – Vorschau</option><option value="kraken-api">Kraken Ledger API – lokale JSON-Vorschau</option><option value="bitpanda">Bitpanda – Buchungen prüfen</option></select></label></details>'+
    '<div id="csvFileDropZone"><div id="csvGeneralFiles"><label class="field"><span id="csvFileLabel">CSV-Dateien auswählen oder hier ablegen (bis zu sechs Dateien, je 2 MB)</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label>'+
-   '<p id="krakenApiHelp" class="small-help" hidden>Eine gespeicherte Ledgers-Antwort oder eine geordnete Liste aus <code>cursor</code> und <code>response</code> je Seite. Der erste Cursor ist <code>null</code>. Die Datei wird nur lokal gelesen.</p></div>'+
+   '</div>'+
    '<div id="csvFlatexNativeFiles" class="hidden"><label class="field"><span>Depotumsätze</span><input id="csvFlatexDepot" type="file" accept=".csv,text/csv,text/plain" multiple></label><label class="field"><span>Kontoumsätze</span><input id="csvFlatexAccount" type="file" accept=".csv,text/csv,text/plain" multiple></label><p class="small-help">Einzeln oder gemeinsam, auch mehrere Teil-Dateien. Je Datei maximal 2 MB und 5.000 Datenzeilen, insgesamt 20 Dateien. Ausgewählte EUR-Depot-/Kontopaare sind nach Prüfung übernehmbar.</p></div></div>'+
+   '<div id="krakenApiTradesFiles" hidden><label class="field"><span>TradesHistory-Antwort zum Abgleich (optional, max. 2 MB)</span><input id="krakenApiTradesFile" type="file" accept=".json,application/json"></label>'+
+   '<p class="small-help">Je Datei eine gespeicherte Antwort oder eine geordnete Liste aus <code>cursor</code> und <code>response</code> je Seite. Der erste Cursor ist <code>null</code>. Beide Dateien werden nur lokal gelesen.</p></div>'+
    '<p id="csvAnalysisStatus" role="status"></p><button type="button" id="csvCancelAnalysis" class="btn outline" hidden>Analyse abbrechen</button><div id="csvAnalysisResults"></div>'+
    '<div id="csvBrokerStatus" role="status"></div>'+
    '<button type="button" id="csvDownloadAudit" class="btn outline hidden">Flatex-Prüfbericht als CSV</button>'+
@@ -2916,12 +2920,12 @@ function openDetailedCSVImport(){
  const syncFileInputs=()=>{
   const native=$('csvSource').value==='flatex-native';
   const api=$('csvSource').value==='kraken-api',file=$('csvFile');
-  if(file.multiple===api)file.value='';
+  if(file.multiple===api){file.value='';$('krakenApiTradesFile').value='';droppedKrakenFiles=[];}
   file.multiple=!api;
   file.accept=api?'.json,application/json':'.csv,text/csv,text/plain';
   $('csvFileLabel').textContent=api?'Kraken-Ledgers-Antwort als JSON auswählen oder hier ablegen (max. 2 MB)':
    'CSV-Dateien auswählen oder hier ablegen (bis zu sechs Dateien, je 2 MB)';
-  $('krakenApiHelp').hidden=!api;
+  $('krakenApiTradesFiles').hidden=!api;
   $('csvGeneralFiles').classList.toggle('hidden',native);
   $('csvFlatexNativeFiles').classList.toggle('hidden',!native);
  };
@@ -3036,17 +3040,28 @@ function openDetailedCSVImport(){
   $('ledgerShowMore')?.addEventListener('click',()=>{ledgerLimit+=50;renderLedger();$('csvReview').querySelectorAll('details')[Math.max(0,ledgerLimit-50)]?.querySelector('summary')?.focus();});
   if(focusScope)$('csvMapping').querySelector('[data-ledger-scope="'+focusScope+'"]')?.focus({preventScroll:true});
  };
+ const renderKrakenTrades=()=>{
+  const host=$('csvKrakenTrades');
+  host.innerHTML=krakenTradesComparisonMarkup(krakenComparison,krakenTradesLimit);
+  $('krakenTradesShowMore')?.addEventListener('click',()=>{
+   const previous=krakenTradesLimit;krakenTradesLimit+=50;renderKrakenTrades();
+   host.querySelectorAll('.performance-details')[previous]?.querySelector('summary')?.focus();
+  });
+ };
  const renderKraken=()=>{
   const api=krakenDocument.kind==='kraken-ledger-api-preview';
   importEditor.submitBlocked=true;
   $('csvBrokerStatus').textContent=api?'':'Kraken-Ledger-Export erkannt. Übernahme bleibt gesperrt.';
   $('csvMapping').innerHTML='';
-  if(!$('csvKrakenDocument'))$('csvReview').innerHTML='<div id="csvKrakenDocument"></div>'+(api?'':'<div id="csvKrakenEconomic"></div>');
-  $('csvKrakenDocument').innerHTML=krakenLedgerMarkup(krakenDocument,{limit:krakenLimit});
+  if(!$('csvKrakenDocument')){
+   $('csvReview').innerHTML='<div id="csvKrakenDocument"></div>'+(api?'<div id="csvKrakenTrades"></div>':'<div id="csvKrakenEconomic"></div>');
+   if(krakenComparison)renderKrakenTrades();
+  }
+  $('csvKrakenDocument').innerHTML=krakenLedgerMarkup(krakenDocument,{limit:krakenLimit,tradeStatuses:krakenComparison?.byLedger});
   if(!api&&!krakenEconomics)krakenEconomics=createKrakenImportUI({host:$('csvKrakenEconomic'),inputs:krakenInputs,getModel:()=>model,onApproval:ready=>{importEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;$('saveDialog').textContent=ready?'Geprüfte Änderungen übernehmen':'Nur Vorschau';}});
   $('csvReviewStatus').textContent=(api?'Kraken Ledger API: ':'Kraken Ledger: ')+krakenDocument.rows.length+' Zeilen, nur lokale Vorschau.';
   const ready=Boolean(krakenEconomics?.approved());importEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;$('saveDialog').textContent=ready?'Geprüfte Änderungen übernehmen':'Nur Vorschau';
-  $('krakenShowMore')?.addEventListener('click',()=>{const previous=krakenLimit;krakenLimit+=50;renderKraken();$('csvReview').querySelectorAll('.performance-details')[previous]?.querySelector('summary')?.focus();});
+  $('krakenShowMore')?.addEventListener('click',()=>{const previous=krakenLimit;krakenLimit+=50;renderKraken();$('csvKrakenDocument').querySelectorAll('.performance-details')[previous]?.querySelector('summary')?.focus();});
  };
  const renderBitpanda=()=>{
   importEditor.submitBlocked=true;
@@ -3265,7 +3280,8 @@ function openDetailedCSVImport(){
  importEditor.cancelCSVAnalysis=cancelAnalysis;
  $('csvCancelAnalysis').onclick=()=>{
   cancelAnalysis();
-  for(const id of ['csvFile','csvFlatexDepot','csvFlatexAccount'])$(id).value='';
+  for(const id of ['csvFile','csvFlatexDepot','csvFlatexAccount','krakenApiTradesFile'])$(id).value='';
+  droppedKrakenFiles=[];
   $(nativeFileMode?'csvFlatexDepot':'csvFile').focus();
   $('csvAnalysisStatus').textContent='CSV-Analyse abgebrochen.';
   $('csvReview').textContent='';
@@ -3278,11 +3294,13 @@ function openDetailedCSVImport(){
   syncFileInputs();$('saveDialog').hidden=false;
   const format=$('csvSource').value,source=format==='preview'?'auto':format,api=source==='kraken-api';
   const select=(files,category=null)=>[...files].map(file=>({file,category}));
-  const selected=Array.isArray(dropped)?select(dropped):
+  if(api&&Array.isArray(dropped))droppedKrakenFiles=dropped;
+  const selected=api&&droppedKrakenFiles.length?select(droppedKrakenFiles):Array.isArray(dropped)?select(dropped):
    source==='flatex-native'?[...select($('csvFlatexDepot').files,'depot'),...select($('csvFlatexAccount').files,'account')]:select($('csvFile').files);
   $('csvAnalysisStatus').textContent='';$('csvAnalysisResults').innerHTML='';$('csvReviewStatus').textContent='';
   ledgerDocument=null;ledgerAssignments={};ledgerLimit=50;ledgerMode=false;importEditor.submitBlocked=api;
   krakenDocument=null;krakenLimit=50;krakenMode=false;krakenInputs=[];krakenEconomics=null;
+  krakenComparison=null;krakenTradesLimit=50;
   bitpandaDocument=null;bitpandaLimit=50;bitpandaMode=false;bitpandaInputs=[];bitpandaEconomics=null;
   flatexNativeDocuments=null;flatexNativeLimit=50;flatexNativeMode=source==='flatex-native';if(flatexNativeMode)importEditor.submitBlocked=true;
   flatexNativeLinks=null;flatexNativeAmounts=null;flatexOrderLimit=20;flatexLegLimits={};
@@ -3299,10 +3317,14 @@ function openDetailedCSVImport(){
   try{
    $('csvMapping').innerHTML='';$('csvReview').textContent='';
    if(api){
-    if(selected.length!==1||selected[0].file.size>KRAKEN_LEDGER_API_MAX_BYTES)throw Error('Eine JSON-Datei mit höchstens 2 MB auswählen.');
-    const bytes=await selected[0].file.arrayBuffer();
+    const ledgerFile=selected[0].file,tradesFile=$('krakenApiTradesFile').files[0];
+    if(selected.length!==1||[ledgerFile,tradesFile].some(file=>file?.size>KRAKEN_LEDGER_API_MAX_BYTES))
+     throw Error('Je Antwortformat eine JSON-Datei mit höchstens 2 MB auswählen.');
+    const [ledgerBytes,tradesBytes]=await Promise.all([ledgerFile.arrayBuffer(),tradesFile?.arrayBuffer()]);
     if(generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
-    krakenDocument=parseKrakenLedgerResponse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    const decoder=new TextDecoder('utf-8',{fatal:true});
+    krakenDocument=parseKrakenLedgerResponse(decoder.decode(ledgerBytes));
+    if(tradesBytes)krakenComparison=reconcileKrakenTradesResponse(krakenDocument,decoder.decode(tradesBytes));
     renderKraken();return;
    }
    const inputs=await analysis.read(selected);
@@ -3420,7 +3442,8 @@ function openDetailedCSVImport(){
   for(const id of ['csvFile','csvFlatexDepot','csvFlatexAccount'])$(id).value='';
   void chooseCSV(files);
  });
- $('csvFile').addEventListener('change',chooseCSV);
+ $('csvFile').addEventListener('change',()=>{droppedKrakenFiles=[];void chooseCSV();});
+ $('krakenApiTradesFile').addEventListener('change',chooseCSV);
  $('csvFlatexDepot').addEventListener('change',chooseCSV);
  $('csvFlatexAccount').addEventListener('change',chooseCSV);
  $('csvSource').addEventListener('change',()=>{

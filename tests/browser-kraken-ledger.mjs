@@ -3,7 +3,7 @@ import {waitForAppServiceWorker} from './browser-gate-deadline.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import {chromium,firefox,webkit} from 'playwright';
-import {krakenCSV,krakenHeaders,krakenLedgerResponse} from './kraken-ledger-fixture.mjs';
+import {comparisonLedger,krakenCSV,krakenHeaders,krakenLedgerResponse,krakenTradesResponse} from './kraken-ledger-fixture.mjs';
 import {ledgerModel} from './ledger-live-fixture.mjs';
 const base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/',proxy=base.startsWith('https:')&&process.env.HTTPS_PROXY;
 const report={base,scope:'Synthetic Kraken read-only CSV and recorded API previews',engines:[]};
@@ -73,8 +73,37 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.locator('#csvFile').setInputFiles(jsonFile({error:['EGeneral:Invalid arguments']}));
   await p.locator('#csvReview').filter({hasText:'enthält API-Fehlermeldungen'}).waitFor();
   assert.equal(await p.locator('#csvKrakenDocument').count(),0);
+  const comparison=p.locator('#csvKrakenTrades');
+  const tradesFile=p.locator('#krakenApiTradesFile');
+  const tradesPages=[
+   {cursor:null,response:krakenTradesResponse([['T-FILL',{}],['T-NO-IDS',{ledgers:undefined}]],{count:0,cursor:{next:'trades-next'}})},
+   {cursor:'trades-next',response:krakenTradesResponse([
+    ['T-FILL',{}],['T-MISSING',{ledgers:['L-MISSING']}],['T-CONFLICT',{ledgers:['L-DIFFERENT-PARENT']}]
+   ],{count:0})}
+  ];
+  const tradeLedger=krakenLedgerResponse([
+   ...comparisonLedger,['L-DIFFERENT-PARENT',{refid:'T-UNRELATED',type:'trade'}]
+  ]);
+  await p.locator('#csvFile').setInputFiles(jsonFile(tradeLedger));await apiPreview();
+  await tradesFile.setInputFiles(jsonFile(krakenTradesResponse([])));
+  await comparison.getByText('Die geladenen TradesHistory-Seiten enthalten keine Fills.').waitFor();
+  await tradesFile.setInputFiles(jsonFile(tradesPages));
+  await comparison.getByText('T-FILL · XXBTZUSD · Exakt zugeordnet',{exact:true}).click();
+  for(const status of ['Exakt zugeordnet','Nicht zuordenbar','Unvollständig','Widersprüchlich'])
+   assert.equal(await comparison.locator('summary').filter({hasText:status}).count(),1);
+  const matched=await comparison.locator('details[open]').innerText();
+  assert.match(matched,/0\.00001 XXBT · L-BASE/);
+  assert.match(matched,/Gebühr laut TradesHistory 0\.30010 ZUSD/);
+  assert.match(matched,/2 Vorkommen dieser Fill-ID/);
+  await p.locator('#csvKrakenDocument details').first().locator('summary').first().click();
+  assert.match(await p.locator('#csvKrakenDocument details[open]').first().innerText(),/TradesHistory-Abgleich · Exakt zugeordnet/);
+  assert.ok(await p.locator('#editDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  assert.deepEqual(await p.evaluate(async()=>(await axe.run('#editDialog',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(x=>x.id)),[]);
+  assert.deepEqual(await read(),before);
+  assert.ok(await p.locator('#saveDialog').isDisabled());
   await selectCSVFormat(p,'kraken');
   assert.equal(await p.locator('#csvFile').evaluate(e=>e.files.length),0);
+  assert.equal(await tradesFile.evaluate(e=>e.files.length),0);
   await p.locator('#csvFile').setInputFiles(file(krakenCSV()));await preview();await close();
   assert.deepEqual(await read(),before);
 
@@ -82,10 +111,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await open();await p.locator('#csvFile').setInputFiles(file(krakenCSV()));await preview();assert.ok(await p.locator('#saveDialog').isDisabled());await close();
   await open();await selectCSVFormat(p,'kraken-api');await p.locator('#csvFile').setInputFiles(jsonFile(pages));await apiPreview();
   assert.match(await p.locator('#csvReview').innerText(),/2 Ledgerzeilen/);
+  await p.locator('#csvFile').setInputFiles(jsonFile(tradeLedger));
+  await tradesFile.setInputFiles(jsonFile(tradesPages));
+  await comparison.getByText('T-FILL · XXBTZUSD · Exakt zugeordnet',{exact:true}).waitFor();
   assert.ok(await p.locator('#saveDialog').isDisabled());await close();
   assert.deepEqual(await read(),before);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-  report.engines.push({engine,result:'PASS',checks:['native auto/explicit recognition','schema/mixed/mode quarantine','all legs and exact declared fees','hostile source escaping','50/100 paging and focus','5 widths/Axe/44px','forced submit/Escape/cancel/reopen','API JSON cursor/repeat/fee/error/save guard','actual offline reload','exact IDB/revision/settings zero mutation','no external preview requests']});
-  console.log(engine+': KRAKEN LEDGER CSV and API preview, cursor/fees, submit guards, offline and exact zero writes PASS');
+  report.engines.push({engine,result:'PASS',checks:['native auto/explicit recognition','schema/mixed/mode quarantine','all legs and exact declared fees','hostile source escaping','50/100 paging and focus','5 widths/Axe/44px','forced submit/Escape/cancel/reopen','API JSON cursor/repeat/fee/error/save guard','TradesHistory empty/paginated/exact/no links/incomplete/conflicting, original fees and replay','actual offline reload','exact IDB/revision/settings zero mutation','no external preview requests']});
+  console.log(engine+': KRAKEN LEDGER CSV and API preview with TradesHistory, cursor/fees, submit guards, offline and exact zero writes PASS');
  }finally{await ctx.close();await browser.close();}
 }
 writeFileSync('artifacts/gates/kraken-ledger/report.json',JSON.stringify(report,null,2));
