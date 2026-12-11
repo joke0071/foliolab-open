@@ -209,7 +209,7 @@ Die Speichertransaktion prüft Revision und Zuordnung erneut und verwendet das b
 | ID | Aktive Reichweite |
 |---|---|
 | X01 · Kraken | Ein zusammengehöriger Originalfall mit Ausführungen, Ledgerzeilen und Gebührenwährung qualifiziert die Aussage zum jeweiligen Kraken-Dialekt. Die synthetische SW461-Abnahme ist separat belegt. |
-| X03 · Bitpanda | Transaktionen und Gebühren gegen unabhängig belegte Mengen und Cashsaldo zum selben Stichtag prüfen. Eine Aussage zu BCI25-Einzelmengen erfordert separate Komponentenbelege und gehört zum historischen Teilumfang. |
+| X03 · Bitpanda | Transaktionen und Gebühren gegen unabhängig belegte Mengen und Cashsaldo zum selben Stichtag prüfen. |
 | X08 · Mobilgerät | Import, Offline-Wiederöffnung und Undo auf dem beobachteten Gerät mit Browser, OS und Produktstand dokumentieren. Eine Simulation wird als solche ausgewiesen. |
 | X10 · Auslieferung | Auslieferungsbeleg je Produktcommit führen. Paketprüfung, anonymer Zugriffsschutz und authentifizierter Produktivabruf werden entsprechend ihrer tatsächlichen Reichweite dokumentiert. |
 
@@ -233,7 +233,11 @@ FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 
 | 30 | CNN-Originalindex | [Synthetische Gegenprobe](#karte-30--cnn-originalindex--ap46e10s--x14). X14 bleibt offen, der Feed bleibt deaktiviert. |
 | 31 | Verschlüsselter Mehrgeräte-Sync | Der Fokus liegt auf einem lokalen Portfolio mit portablem Backup. |
 
-Auch die allgemeine Scanner-Fortsetzung aus Karte 26 und die BCI25-Komponentenrekonstruktion aus Karte 13 sind zurückgestellt. Die gelieferten Teilfunktionen und ihre Beleggrenzen stehen im [bisherigen Kartenregister](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L107).
+Auch die allgemeine Scanner-Fortsetzung aus Karte 26 ist zurückgestellt. Die gelieferten Teilfunktionen und ihre Beleggrenzen stehen im [bisherigen Kartenregister](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L107).
+
+### Karte 13 · Bitpanda-CSV
+
+Bei Kryptowährungen klammert der Import Kauf- und Verkaufsserien getrennt aus, wenn mindestens fünf gleichgerichtete Zeilen in einem Fenster von höchstens zwei Sekunden liegen. Einzelne Käufe oder Verkäufe bis einschließlich 0,10 EUR werden ebenfalls ausgeklammert. Der CSV-Export kennzeichnet BCI25 nicht. Reguläre Trades können das Zeitmuster erfüllen. Eine bisher unbekannte Teilserie mit weniger als fünf Zeilen erfüllt die Zeitregel nicht. Bereits archivierte Zeilen bleiben über ihre Quell-ID zugeordnet.
 
 ### Karte 25 · Staking und Auszahlungen auf Sonderketten · AP44/E03.T/W01
 

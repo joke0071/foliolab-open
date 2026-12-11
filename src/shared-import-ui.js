@@ -47,7 +47,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
  const owners=new Map([...(plan.transferAccounts??[]),...draft.accounts].map(a=>[a.id,a]));
  const lookup=new Map([...draft.bookings,...(plan.transferBookings??[])].map(b=>[b.id,b]));
  const dismissed=finding=>retained.has(changeKey(finding))&&changedEvidence(finding.reason);
- const open=plan.decisions.length+plan.transferProposals.length+plan.findings.filter(f=>!dismissed(f)).length;
+ const open=plan.decisions.length+plan.transferProposals.length+plan.findings.filter(f=>!f.ignored&&!dismissed(f)).length;
  const impacts=new Map();
  for(const p of draft.positions){
   const previous=before.get(p.id)?.quantityExact??'0';

@@ -817,7 +817,7 @@ function automaticKraken(model,files,review){
 function importGroupFindings(plan){
  return plan.groups.flatMap(group=>{
   const reason=group.message??openingOverlapText[group.status];
-  return reason?[{id:group.id,reason,...(group.fiatCredit?{fiatCredit:group.fiatCredit,line:group.fiatCredit.line,fileIndex:group.fileIndex}:{})}]:[];
+  return reason?[{id:group.id,reason,...(group.fiatCredit?{fiatCredit:group.fiatCredit,line:group.fiatCredit.line,fileIndex:group.fileIndex}:{}),...(group.status==='ignored'?{ignored:true,line:group.line,fileIndex:group.fileIndex}:{})}]:[];
  });
 }
 
@@ -891,7 +891,7 @@ function automaticPackage(model,kind,files,review){
  }
  if(kind==='flatex')return automaticFlatex(model,files,review);
  if(kind==='bitpanda'){
-  const inputs=files.map(file=>file.document),source=prepareBitpandaSourcePlan(inputs),base=structuredClone(model);
+  const inputs=files.map(file=>file.document),source=prepareBitpandaSourcePlan(inputs,model),base=structuredClone(model);
   const oldBindings=new Map(),assignments={},generated=new Set();
   for(const booking of model.bookings){
    if(booking.importSource?.sourceId!==BITPANDA_SOURCE)continue;
@@ -927,7 +927,7 @@ function automaticPackage(model,kind,files,review){
    assignments[stream]=id;
   };
   for(const row of source.groups){
-   if(row.earnStreamId&&!oldBindings.has(row.earnStreamId))continue;
+   if(row.ignoreReason||row.conflict||row.earnStreamId&&!oldBindings.has(row.earnStreamId))continue;
    assign(row.streamId,row.asset,row.values['Asset class']==='Fiat'?'cash':'crypto');
    assign(row.cashStreamId,row.values.Fiat,'cash');
    if(row.earnStreamId&&oldBindings.get(row.earnStreamId)?.size===1)assignments[row.earnStreamId]=[...oldBindings.get(row.earnStreamId)][0];
@@ -948,14 +948,14 @@ function automaticPackage(model,kind,files,review){
    preview=previewBitpandaImport(base,inputs,assignments,{...options,selectedGroups:accepted});
   }
   if(!review&&preview.issues.length)throw Error([...new Set(preview.issues.map(i=>i.message))].slice(0,4).join(' '));
-  if(!preview.ready)return {draft:model,duplicates:preview.duplicates,findings,
+  if(!preview.ready&&!preview.evidenceUpdates)return {draft:model,duplicates:preview.duplicates,findings,
    excluded:review?[]:preview.groups.map(group=>openingOverlapText[group.status]).filter(Boolean)};
   const draft=preview.simulated,used=new Set(draft.journalEntries.flatMap(j=>j.postings.map(p=>p.positionId)));
   draft.positions=draft.positions.filter(p=>!generated.has(p.id)||used.has(p.id));
   const ids=new Set(draft.positions.map(p=>p.accountId));
   draft.accounts=draft.accounts.filter(a=>model.accounts.some(old=>old.id===a.id)||ids.has(a.id));
   draft.openingPositions=draft.openingPositions.filter(o=>!generated.has(o.positionId)||used.has(o.positionId));
-  return {draft,duplicates:preview.duplicates,findings};
+  return {draft,duplicates:preview.duplicates,findings,evidenceUpdates:preview.evidenceUpdates};
  }
  if(kind==='bitcoin'){
   const wallets=model.positions.filter(p=>p.wallet?.enabled&&['btc','btc-hd'].includes(p.wallet.chain));

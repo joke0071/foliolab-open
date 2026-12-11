@@ -1,3 +1,4 @@
+import {BITPANDA_HEADERS} from './bitpanda-preview.js';
 /** Versioned provenance, not a second journal. Legacy bookings remain untouched. */
 import {units,mul} from './decimal.js';
 import {FLATEX_NATIVE_COLUMNS,nativeFlatexColumns,nativeFlatexScope,parseFlatexNativeCSV,FLATEX_MISSING_SCOPE} from './flatex-native.js';
@@ -419,7 +420,7 @@ function validateImportBatches(batches){
 export function validateCSVSourceState(state,model){
  const fail=()=>{throw Error('CSV-Quellenbindungen im Backup sind ungültig.');};
  const hasKeys=(item,keys)=>item&&typeof item==='object'&&!Array.isArray(item)&&Object.keys(item).every(key=>keys.includes(key));
- if(!hasKeys(state,['version','bindings','links','deleted','batches','cashReimports'])||state.version!==1||!Array.isArray(state.bindings)||state.bindings.length>10000||!Array.isArray(state.links)||state.links.length>100000)fail();
+ if(!hasKeys(state,['version','bindings','links','deleted','batches','cashReimports','bitpandaIgnored'])||state.version!==1||!Array.isArray(state.bindings)||state.bindings.length>10000||!Array.isArray(state.links)||state.links.length>100000)fail();
  if(state.batches!==undefined)validateImportBatches(state.batches);
  if(state.cashReimports!==undefined&&(!Array.isArray(state.cashReimports)||state.cashReimports.length>100000||
   state.cashReimports.some(row=>!Array.isArray(row)||row.length!==2||row.some(value=>typeof value!=='string'||!digestPattern.test(value)))||
@@ -434,6 +435,23 @@ export function validateCSVSourceState(state,model){
  }
  const bindings=new Set(),links=new Set();
  const hash=x=>typeof x==='string'&&digestPattern.test(x);
+ if(state.bitpandaIgnored!==undefined){
+  const ids=new Set();
+  if(!Array.isArray(state.bitpandaIgnored)||state.bitpandaIgnored.length>25000)fail();
+  for(const record of state.bitpandaIgnored){
+   if(!hasKeys(record,['id','payload','reason','values','transferHash'])||!hash(record.id)||ids.has(record.id)||
+      !hash(record.payload)||!['series','small'].includes(record.reason)||
+      !record.values||typeof record.values!=='object'||Array.isArray(record.values)||
+      Object.keys(record.values).length!==BITPANDA_HEADERS.length||
+      BITPANDA_HEADERS.some(key=>typeof record.values[key]!=='string'||record.values[key].length>300)||
+      !record.values['Transaction ID']||record.values['Asset class']!=='Cryptocurrency'||
+      !['buy','sell'].includes(record.values['Transaction Type'])||
+      record.transferHash!==undefined&&(typeof record.transferHash!=='string'||record.transferHash.length>300)||
+      sourceDigest(JSON.stringify(['bitpanda-transaction-v1',record.values['Transaction ID']]))!==record.id||
+      sourceDigest(JSON.stringify(record.transferHash?[record.values,record.transferHash]:record.values))!==record.payload)fail();
+   ids.add(record.id);
+  }
+ }
  if(state.deleted!==undefined&&(!Array.isArray(state.deleted)||state.deleted.length>100000||
   state.deleted.some(value=>!hash(value))||new Set(state.deleted).size!==state.deleted.length))fail();
  for(const entry of state.bindings){
