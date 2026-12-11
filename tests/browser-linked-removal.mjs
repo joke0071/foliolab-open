@@ -109,7 +109,10 @@ export async function runLinkedRemoval(name,base){
   await shown(toast.getByText(/Verknüpfte wirtschaftliche Position fehlt/));
   assert.deepEqual(await read(page),beforeDefi,'Restore rejects a missing reference without a write');
 
-  await open('?page=more#moreAccounts');
+  // The in-app tab switches synchronously. A hash-only goto can defer route focus to the next frame.
+  const accountsTab=page.locator('#sectionNav [data-section="moreAccounts"]');
+  await key(page,accountsTab);
+  assert.equal(await accountsTab.getAttribute('aria-current'),'page');
   const bankAccount=await enterAccount('bank-account');
   const baseline=await read(page),deleteBank=bankAccount.getByRole('button',{name:'Konto löschen'});
   await key(page,deleteBank);await shown(dialog);await hidden(save);await noOverflow();
