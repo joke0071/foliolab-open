@@ -2,6 +2,7 @@ import {annualAttribution} from './annual-attribution.js';
 import {bookingTypeLabel} from './transactions.js';
 import {bookedAnnualOverview,incomePeriods} from './booking-insights.js';
 import {escapeHTML as esc,money} from './model.js';
+import {linkedDetailAnchor} from './section-views.js';
 const labels={dividend:'Dividende',interest:'Zinsen',reward:'Staking-Ertrag',fee:'Gebühr / Handelskosten',tax:'Erfasste Steuer'};
 const monthLabel=new Intl.DateTimeFormat('de-AT',{month:'long',year:'numeric',timeZone:'UTC'});
 function incomeTrend(records,monthly){
@@ -18,7 +19,34 @@ function incomeTrend(records,monthly){
 const displayAmount=value=>value===null?'Offen':money(Number(value));
 const displayMetric=metric=>metric.total===null&&metric.known!=='0'
  ?'Offen · '+displayAmount(metric.known)+' belegt':displayAmount(metric.total);
-function attributionMarkup(model,filters,report,limit){
+function annualEvidenceLinks(model){
+ const bookingsByJournal=new Map(), bookingIds=new Set(), duplicateBookings=new Set(), journals=new Map();
+ for(const booking of model.bookings){
+  const id=booking.journalEntryId??booking.id,list=bookingsByJournal.get(id)??[];
+  list.push(booking);bookingsByJournal.set(id,list);
+  if(bookingIds.has(booking.id))duplicateBookings.add(booking.id);
+  bookingIds.add(booking.id);
+ }
+ for(const entry of model.journalEntries)journals.set(entry.id,journals.has(entry.id)?null:entry);
+ function link(record){
+  const entry=journals.get(record.journalId),matches=bookingsByJournal.get(record.journalId)??[];
+  const [booking]=matches;
+  const explain=message=>'<p class="small-help">'+message+'</p>';
+  if(!journals.has(record.journalId))return explain('Der Journalbeleg fehlt.');
+  if(!entry||matches.length>1||duplicateBookings.has(booking?.id))
+   return explain('Der Journalbeleg ist keiner Buchung eindeutig zugeordnet.');
+  if(!booking?.id)return explain('Zum Journalbeleg fehlt eine verknüpfte Buchung.');
+  if(entry.date!==record.date||booking.date!==entry.date||booking.type!==entry.type||
+   (record.bookingIds&&(record.bookingIds.length!==1||record.bookingIds[0]!==booking.id))||
+   !entry.postings.some(post=>post.positionId===booking.positionId)||
+   (record.postingId&&entry.postings.filter(post=>post.id===record.postingId).length!==1))
+   return explain('Die Buchungsreferenz stimmt mit dem aktuellen Journalbeleg nicht überein.');
+  return '<p>'+linkedDetailAnchor('booking',booking.id,'Buchung im Journal')+'</p>';
+ }
+ return {bookingsByJournal,link};
+}
+
+function attributionMarkup(model,filters,report,limit,links){
  const result=annualAttribution(model,filters,report.allRecords);
  if(!result)return '<p class="small-help">Für die Portfolioauswertung ein Kalenderjahr und ein Depot auswählen.</p>';
  const groups=[
@@ -44,21 +72,18 @@ function attributionMarkup(model,filters,report,limit){
  const facts=rows=>'<dl class="holding-facts">'+rows.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>';
  const positions=new Map(model.positions.map(p=>[p.id,p]));
  const postings=[...result.events,...result.incomeEvidence].sort((a,b)=>a.date.localeCompare(b.date));
- const bookingsByJournal=new Map();
- for(const b of model.bookings){
-  const id=b.journalEntryId??b.id,list=bookingsByJournal.get(id)??[];
-  list.push(b.id);bookingsByJournal.set(id,list);
- }
  const evidence=postings.slice(0,limit).map(e=>{
   const label=e.type?bookingTypeLabel({type:e.type}):labels[e.kind];
   const name=positions.get(e.positionId)?.name??e.positionId;
   const fields=[['Journal-ID',e.journalId],['Posting-ID',e.postingId],
-   ['Buchungs-ID',(bookingsByJournal.get(e.journalId)??e.bookingIds??[]).join(', ')]];
+   ['Buchungs-ID',(links.bookingsByJournal.get(e.journalId)?.map(booking=>booking.id)??e.bookingIds??[]).join(', ')]];
   if(e.type&&e.kind!=='revision')fields.push(['FIFO-Basis',displayAmount(e.basis)]);
   if(e.kind==='sell')fields.push(['Nettoerlös',displayAmount(e.proceeds)]);
   if(Object.hasOwn(e,'flowEUR'))fields.push(['Kapitalfluss über die Depotgrenze',displayAmount(e.flowEUR)]);
   if(Object.hasOwn(e,'evidencedEUR'))fields.push(['Gebuchter EUR-Betrag',displayAmount(e.evidencedEUR)]);
-  return '<details class="annual-record"><summary>'+esc([e.date,label,name].filter(Boolean).join(' · '))+'</summary>'+facts(fields.filter(([,v])=>v))+'</details>';
+  const openBasis=e.type&&e.kind!=='revision'&&e.basis===null;
+  const openFee=e.kind==='fee'&&e.evidencedEUR===null;
+  return '<details class="annual-record"><summary>'+esc([e.date,label,name].filter(Boolean).join(' · '))+'</summary>'+facts(fields.filter(([,v])=>v))+(openBasis||openFee?links.link(e):'')+'</details>';
  }).join('');
  const scope=(result.settlementNames.length?' · Verrechnung: '+result.settlementNames.join(', '):'')+
   (result.sharedCash?' · Gemeinschaftlich genutztes Verrechnungsguthaben liegt außerhalb der Depotgrenze.':'');
@@ -84,9 +109,10 @@ export function annualOverviewMarkup(model,filters={},limit=100,report=bookedAnn
  for(const [index,kind] of ['dividend','interest','fee','tax'].entries())metrics[index].push(missingKinds.has(kind));
  if(report.totals.reward!==undefined)metrics.splice(2,0,['Staking-Erträge',report.totals.reward,missingKinds.has('reward')]);
  const totals='<dl class="income-totals">'+metrics.map(([label,value,open])=>'<div><dt>'+esc(label)+'</dt><dd>'+(open?'Betrag offen'+(value!=='0'?' · '+money(Number(value))+' belegt':''):money(Number(value)))+'</dd></div>').join('')+'</dl><p class="small-help" role="status">'+(report.unavailable?report.unavailable+' Einzelposten ohne eindeutigen EUR-Betrag bleiben offen und sind nicht als null eingerechnet.':'Keine Betragslücken in den angezeigten Einzelposten.')+'</p>';
+ const links=annualEvidenceLinks(model);
  const rows=report.records.slice(0,limit).map(r=>{
   const a=model.accounts.find(a=>a.id===r.accountId),provider=model.providers.find(p=>p.id===a?.providerId),fields=[['Konto',a?a.name+' · '+(provider?.name||'Anbieter unbekannt'):'Konto nicht zugeordnet'],['Gespeicherter EUR-Betrag',r.amountExactEUR??'Unbekannt'],['Herkunft',r.source==='journal'?'Journalposten':r.source==='journal-gap'?'Fehlender Kosten-/Ertragsbeleg':'Buchung ohne Journal'],['Buchungs-ID',r.bookingIds.join(', ')],['Journal-ID',r.journalId],['Posting-ID',r.postingId],['Notiz / Referenz',r.note]];
-  return '<details class="annual-record"><summary>'+esc(r.date)+' · '+esc(labels[r.kind])+' · <strong>'+(r.amountExactEUR===null?'Betrag unbekannt':money(Number(r.amountExactEUR)))+'</strong></summary><dl class="holding-facts">'+fields.filter(([,v])=>v).map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl></details>';
+  return '<details class="annual-record"><summary>'+esc(r.date)+' · '+esc(labels[r.kind])+' · <strong>'+(r.amountExactEUR===null?'Betrag unbekannt':money(Number(r.amountExactEUR)))+'</strong></summary><dl class="holding-facts">'+fields.filter(([,v])=>v).map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>'+(r.kind==='fee'&&r.amountExactEUR===null?links.link(r):'')+'</details>';
  }).join('');
- return filtersHTML+totals+incomeTrend(report.records,Boolean(year))+attributionMarkup(model,{year,accountId:account},report,limit)+'<p class="small-help">Die Übersicht ersetzt keine Steuerbescheinigung.</p><details class="advanced-apis" id="incomeRecords"><summary>Einzelposten ('+report.records.length+')</summary>'+(rows||'<p class="small-help">Keine Einzelposten für diese Auswahl.</p>')+(report.records.length>limit?'<button type="button" class="btn outline" data-action="more-income-lines">Weitere Einzelposten anzeigen</button>':'')+'</details>';
+ return filtersHTML+totals+incomeTrend(report.records,Boolean(year))+attributionMarkup(model,{year,accountId:account},report,limit,links)+'<p class="small-help">Die Übersicht ersetzt keine Steuerbescheinigung.</p><details class="advanced-apis" id="incomeRecords"><summary>Einzelposten ('+report.records.length+')</summary>'+(rows||'<p class="small-help">Keine Einzelposten für diese Auswahl.</p>')+(report.records.length>limit?'<button type="button" class="btn outline" data-action="more-income-lines">Weitere Einzelposten anzeigen</button>':'')+'</details>';
 }

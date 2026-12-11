@@ -116,6 +116,41 @@ async function checkOpenBalance(browser,engine){
   await detail.getByText(/^Offene Belege und Differenzen/).press('Enter');
   assert.ok(await detail.getByText(/FIFO-Basis offen: .*\(2025-03-02\)/).isVisible());
 
+  const state=()=>page.evaluate(async()=>{
+   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
+   const db=await openPortfolioDB();
+   try{return await readPortfolioRecord(db);}finally{db.close();}
+  });
+  const before=await state();
+  await detail.locator('#annualFifoRecords > summary').press('Enter');
+  const sale=detail.locator('.annual-record').filter({hasText:'2025-03-02 · Verkauf'});
+  await sale.locator('summary').press('Enter');
+  await sale.getByRole('link',{name:'Buchung im Journal ansehen'}).press('Enter');
+  const destination=id=>page.locator('[data-booking-id="'+id+'"] summary[aria-label^="Buchungsdetails"]');
+  await destination('coin-sale').waitFor();
+  assert.ok(await destination('coin-sale').evaluate(summary=>summary===document.activeElement&&summary.parentElement.open));
+  await page.reload();
+  await destination('coin-sale').waitFor();
+  assert.ok(await destination('coin-sale').evaluate(summary=>summary===document.activeElement&&summary.parentElement.open));
+
+  await page.goto(origin+'/?page=bookings#bookingIncomeDetails');
+  await page.locator('#incomeYear').selectOption('2025');
+  await page.locator('#incomeAccount').selectOption(depot.id);
+  await page.locator('#incomeRecords > summary').press('Enter');
+  const fee=page.locator('#incomeRecords .annual-record').filter({hasText:'2025-12-31'});
+  await fee.locator('summary').press('Enter');
+  await fee.getByRole('link',{name:'Buchung im Journal ansehen'}).click();
+  await destination('coin-fee-2025').waitFor();
+  assert.ok(await destination('coin-fee-2025').evaluate(summary=>summary===document.activeElement&&summary.parentElement.open));
+
+  await page.goto(origin+'/?page=bookings#booking-detail=deleted-synthetic-booking');
+  await page.reload();
+  const missing=page.locator('#linkedBookingMissing');
+  await missing.waitFor();
+  assert.match(await missing.innerText(),/nicht verfügbar/);
+  assert.ok(await missing.evaluate(node=>node===document.activeElement));
+  assert.deepEqual(await state(),before);
+
   await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
   const downloadPromise=page.waitForEvent('download');
   await page.locator('#exportBookingCSV').click();

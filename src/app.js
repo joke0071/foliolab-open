@@ -9,7 +9,7 @@ import {withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {previewBookingCSV,writeBookingCSV} from './booking-csv.js';
 import {createMarketHeader} from './market-header.js';
 import {overviewChartView,historyCardSamples,historyPeriodSummary,drawdownHistory,filteredBookingNet,localBenchmarkComparison,selectedLocalBenchmark} from './tab-summaries.js';
-import {bindDialogDisclosure,bindInfoDialog,bindSecurityCatalog,createSectionViews} from './section-views.js';
+import {bindDialogDisclosure,bindInfoDialog,bindSecurityCatalog,createSectionViews,linkedDetailAnchor,linkedDetailPages} from './section-views.js';
 import {units,exact as exactDecimal,div,SCALE} from './decimal.js';
 import {createInstallHintPreference} from './install-hint-preference.js';
 import {createSharedImportUI,csvIntakeMarkup,nativeImportPreview,onCSVFileDrop,showCSVIdentityReview} from './shared-import-ui.js';
@@ -309,10 +309,6 @@ function empty(message){return `<div class="empty">${esc(message)}</div>`;}
 function options(values,selected){return values.map(([id,label])=>`<option value="${esc(id)}" ${id===selected?'selected':''}>${esc(label)}</option>`).join('');}
 function field(label,name,val='',type='text',attributes=''){return `<label class="field"><span>${label}</span><input name="${name}" type="${type}" value="${esc(val)}" ${attributes}></label>`;}
 const sectionViews=createSectionViews({nav:$('sectionNav'),title:$('pageTitle'),description:$('pageDescription')});
-const linkedDetailPages={position:'positions',booking:'bookings',account:'more'};
-function linkedDetailAnchor(kind,id,label){
- return '<a data-linked-detail="'+kind+'" href="?page='+linkedDetailPages[kind]+'#'+kind+'-detail='+esc(encodeURIComponent(id))+'">'+esc(label)+' ansehen</a>';
-}
 function linkedDetailId(kind,hash=location.hash){
  const prefix='#'+kind+'-detail=';
  if(!hash.startsWith(prefix))return '';
@@ -1330,7 +1326,12 @@ function focusLinkedDetail(){
  const row=kind==='account'?$('providerSettings').querySelector('[data-account-evidence="'+CSS.escape(id)+'"]'):
   kind==='booking'?$('bookingList').querySelector('[data-booking-id="'+CSS.escape(id)+'"]'):
   $('positionList').querySelector('[data-position-id="'+CSS.escape(id)+'"]');
- if(!row)return false;
+ if(!row){
+  const missing=kind==='booking'&&$('linkedBookingMissing');
+  if(!missing)return false;
+  missing.focus();
+  return true;
+ }
  const detail=kind==='account'?row:row.querySelector('details');
  if(!detail)return false;
  if(kind==='account')row.closest('.provider-settings-group').open=true;
@@ -1538,13 +1539,15 @@ function renderBookings(){
   '<li>'+svg('bookings',18)+'<div><strong>Erträge &amp; Abzüge</strong><span>Unter „Erträge“ findest du Dividenden, Zinsen, Gebühren und Steuern getrennt.</span></div></li>'+
   '<li>'+svg('history',18)+'<div><strong>Bereinigte Rendite</strong><span>Mit belegten Geldflüssen und Bewertungsdaten zeigt „Verlauf“ deine Rendite als IZF und TTWROR.</span></div></li>'+
   '</ul><p class="booking-csv-note">Der CSV-Import erkennt je nach Auszug Datum, Buchungstyp, ISIN oder Name, Betrag sowie optionale Gebühren und Steuern.</p></article>':'';
- const rowsMarkup=list.length?groupedList(visible,bookingMonthLabel,b=>bookingManagementRow(b,archived.has(b.id),lookups))+
+ const rowsMarkup=visible.length?groupedList(visible,bookingMonthLabel,b=>bookingManagementRow(b,archived.has(b.id),lookups))+
   (list.length>bookingLimit?'<div class="empty"><button type="button" class="btn outline" data-action="more-bookings">Weitere '+Math.min(100,list.length-bookingLimit)+' Vorgänge anzeigen</button></div>':''):
   emptyJournal?'':'<div class="empty booking-filter-empty"><p>Keine Buchungen für diese Auswahl</p>'+
    ((bookingMonth||query)?
     '<button type="button" class="btn tonal" data-action="reset-booking-month">Alle Monate anzeigen</button>':
     '<button type="button" class="btn tonal" data-action="reset-booking-filters">Filter zurücksetzen</button>')+'</div>';
- bookingList.innerHTML=startCard+rowsMarkup;
+ const missingLink=linkedId&&!visible.some(row=>row.id===linkedId)?
+  '<p id="linkedBookingMissing" tabindex="-1">Die verlinkte Buchung ist im aktuellen Journal nicht verfügbar.</p>':'';
+ bookingList.innerHTML=missingLink+startCard+rowsMarkup;
  if(emptyJournal)bookingList.querySelector('.booking-start-card').append(bookingActions);
 }
 function bookingWritable(){return !busy&&!saving&&!loadFailure&&!otherTabChangedPortfolio;}
@@ -4871,6 +4874,7 @@ if(getComputedStyle(startupOverlay).visibility==='visible'&&!matchMedia('(prefer
 }else startupOverlay.hidden=true;
 document.querySelector('.layout').inert=false;
 showRoute({focus:Boolean(sectionHash(page))});
+if(page==='bookings'&&linkedDetailId('booking'))focusLinkedDetail();
 performance.mark('foliolab-interactive');
 window.dispatchEvent(new Event('foliolab:ready'));
 if(!loadFailure&&location.protocol==='https:'&&refreshFrequency(model.settings.autoRefresh)!=='off'){
