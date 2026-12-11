@@ -15,10 +15,11 @@ import {runLinkedRemoval} from './browser-linked-removal.mjs';
 import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
-import {bitpanda,bitpandaCreditFile,bitpandaCreditRow,bitpandaCreditWallet,bitpandaDependentPurchase,
+import {bitpanda,bitpandaCreditFile,bitpandaCreditRow,bitpandaCreditWallet,bitpandaDependentPurchase,csvFile,
  depot,ethIn,failedSolanaFee,flatexCash,kraken,ledger,reward,six,solanaOpening} from './p0-multi-csv-fixture.mjs';
 import {fxConversion,fxFile,fxFunding,fxReuseFee} from './kraken-fiat-exchange-fixture.mjs';
 import {mixedFile,mixedFunding,mixedOut,mixedBack,expectedOut,expectedBack,byWallet} from './kraken-mixed-allocation-fixture.mjs';
+import {earnMigrationRows,krakenCSV} from './kraken-ledger-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -285,6 +286,19 @@ async function run(name){
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+  const earnMigration=csvFile('Kraken-Earn-Migration.csv',krakenCSV(earnMigrationRows));
+  const beforeMigration=await readDisk(page),beforeMigrationWrites=await writes();
+  await picker(earnMigration);await preview();
+  for(const reimport of [false,true]){
+   if(reimport){await drop([{...earnMigration,name:'Kraken-Earn-Wiederwahl.csv'}]);await preview();}
+   await page.locator('[data-import-case] summary').filter({hasText:/Kraken Earn-Migration bleibt offen/}).waitFor();
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),beforeMigration);
+   assert.deepEqual(await writes(),beforeMigrationWrites);
+  }
+  console.log(name+' Kraken Earn-Migration · regulärer Picker, offene Review, Wiederwahl ohne Write');
+
   await picker(ledger('Solana-Eingang.csv',[{...solanaOpening,'Operation Amount':'0.1'}]));
   await preview();await save();
   const beforeFee=await read(),feeDisk=await readDisk(page);

@@ -12,7 +12,7 @@ import {ledgerCSV,at,txid} from './ledger-live-fixture.mjs';
 import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import {fixture as flatexFixture} from './flatex-net-fixture.mjs';
 import {bitpandaCSV,bitpandaHeaders} from './bitpanda-fixture.mjs';
-import {krakenCSV,krakenHeaders} from './kraken-ledger-fixture.mjs';
+import {earnMigrationRows,krakenCSV,krakenHeaders} from './kraken-ledger-fixture.mjs';
 import {failedSolanaFee,solanaOpening} from './p0-multi-csv-fixture.mjs';
 
 const file=(name,text)=>inspectCSVBytes(new TextEncoder().encode(text),{name});
@@ -161,6 +161,25 @@ test('Bittr fingerprints each buy, matches exact batch output and moves both FIF
 
 const kraken=(rows,withHash=false)=>file('kraken.csv',krakenCSV(rows,withHash?[...krakenHeaders,'txhash']:krakenHeaders));
 const event=(refid,time,fields)=>({refid,time:'2025-01-01 '+time+':00:00',subtype:'',fee:'0',...fields});
+
+test('regular Kraken import holds Earn migration and allows an independent ledger credit',()=>{
+ const base=restore(take(blankModel(),kraken([
+  {...earnMigrationRows[0],txid:'SYN-BTC-FUNDING',refid:'funding',time:'2025-01-02 01:00:00',
+   type:'deposit',subtype:'',amount:'3',balance:'3'},
+ ])).draft);
+ const migration=kraken(earnMigrationRows);
+ const pending=planBookingFileSelection(base,[migration],{});
+ assert.equal(pending.draft,base);
+ assert.equal(pending.count,0);
+ assert.match(pending.findings[0].reason,/Kraken Earn-Migration bleibt offen/);
+ const unrelated=kraken([event('independent','03',{txid:'SYN-OTHER-ASSET',type:'deposit',
+  time:'2025-01-02 03:00:00',asset:'EUR',subclass:'fiat',feecurrency:'EUR',amount:'7',balance:'7'})]);
+ const partial=planBookingFileSelection(base,[migration,unrelated],{});
+ assert.equal(partial.count,1);
+ assert.equal(quantity(partial.draft,'BTC'),'3');
+ assert.equal(partial.draft.positions.filter(p=>p.symbol==='BTC').length,1);
+ assert.match(partial.findings[0].reason,/Kraken Earn-Migration bleibt offen/);
+});
 const trade=(hashValue=null)=>kraken([
  event('fund','01',{type:'deposit',asset:'EUR',subclass:'fiat',amount:'100',balance:'100',feecurrency:'EUR'}),
  event('trade','02',{type:'trade',asset:'EUR',subclass:'fiat',amount:'-60',balance:'40',feecurrency:'EUR'}),

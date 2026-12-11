@@ -129,7 +129,11 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
   const feeProof=nativeAccounting&&!mixedCandidate?fiatExchange(g.rows,[...(fees.get(g.rows[0].values.refid)?.values()??[])],feeIdentities,observations):null;
   const conversion=feeProof&&!omittedIds.has(feeProof.feeId)?feeProof:null;
   let kind='unresolved';
-  if(mixedCandidate){
+  if(g.rows.some(({values:v})=>v.type==='earn'&&v.subtype==='migration')){
+   kind='earn-migration-review';
+   issues.push('Kraken Earn-Migration bleibt offen. Zusammengehörige Quell- und Zielkonten und ihre Bestände belegen.');
+  }
+  else if(mixedCandidate){
    if(mixedPairs?.length===2&&mixedPairs.some(pair=>pair.asset==='USD')&&g.rows.every(row=>row.beforeExact!==null&&row.balanceExact!==null&&
     !row.transferHash&&!omittedIds.has(row.identity)))kind='mixed-usd-allocation';
    else issues.push('Gemischte Kraken-Spot/Earn-Umbuchung benötigt vier eindeutige USD- und Gegenasset-Beine.');

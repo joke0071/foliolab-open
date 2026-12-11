@@ -8,6 +8,13 @@ export function krakenCSV(changes=[{}],headers=krakenHeaders){
  })].join('\n');
 }
 
+export const earnMigrationRows=[
+ {txid:'SYN-EARN-MIGRATION-DEBIT',refid:'SYN-EARN-MIGRATION',time:'2025-01-02 02:00:00',
+  type:'earn',subtype:'migration',wallet:'earn / legacy',amount:'-2',fee:'0',balance:'1'},
+ {txid:'SYN-EARN-MIGRATION-CREDIT',refid:'SYN-EARN-MIGRATION',time:'2025-01-02 02:00:00',
+  type:'earn',subtype:'migration',wallet:'earn / liquid',amount:'2',fee:'0',balance:'2'},
+];
+
 export function krakenLedgerResponse(entries=[['L-SYNTHETIC-1',{}]],{count=entries.length,cursor}={}){
  const ledger=Object.fromEntries(entries.map(([id,change])=>[id,{
   refid:'SYNTHETIC-REFERENCE',time:1688500000.1857,type:'deposit',subtype:'',aclass:'currency',
