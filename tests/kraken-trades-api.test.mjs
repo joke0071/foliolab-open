@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {parseKrakenLedgerCSV} from '../src/kraken-ledger.js';
 import {parseKrakenLedgerResponse} from '../src/kraken-ledger-api.js';
 import {reconcileKrakenTradesCSV,reconcileKrakenTradesResponse} from '../src/kraken-trades-api.js';
-import {comparisonLedger,krakenTradesCSV,krakenLedgerResponse,krakenTradesResponse} from './kraken-ledger-fixture.mjs';
+import {krakenCSV,nativeTradeLedger,nativeTradeTime,comparisonLedger,krakenTradesCSV,krakenLedgerResponse,krakenTradesResponse} from './kraken-ledger-fixture.mjs';
 
 const ledger=(rows=comparisonLedger,options)=>parseKrakenLedgerResponse(JSON.stringify(krakenLedgerResponse(rows,options)));
 const compare=(trades=krakenTradesResponse(),doc=ledger())=>reconcileKrakenTradesResponse(doc,JSON.stringify(trades));
@@ -108,4 +109,29 @@ test('native Trades CSV compares explicit ledger IDs and preserves open evidence
  ]);
  assert.equal(compareCSV([{pair:'ETH/USD',type:'sell'}],sell).results[0].status,'matched');
  assert.equal(compareCSV([{pair:'ETH/USD',type:'sell',fee:'0'}],sell).results[0].status,'conflict');
+});
+
+test('native ledger CSV preserves the document scope, identity and original fee denomination',()=>{
+ const compareNative=(rows,trade={})=>reconcileKrakenTradesCSV(parseKrakenLedgerCSV(krakenCSV(rows)),
+  krakenTradesCSV([{time:nativeTradeTime,...trade}])).results[0];
+ const [base,quote]=nativeTradeLedger;
+ const exact=compareNative([base,quote,base]);
+ assert.equal(exact.status,'matched');
+ assert.deepEqual(exact.ledgerFees,[{id:'L-BASE',amount:'0.00001',asset:'BTC'}]);
+ for(const [change,status] of [
+  [{wallet:''},'unlinked'],[{wallet:'earn / liquid'},'unlinked'],[{asset:'XXBT'},'unlinked'],
+  [{subclass:'fiat'},'unlinked'],[{aclass:'other'},'unlinked'],[{feecurrency:''},'incomplete'],
+  [{time:nativeTradeTime.replace(' ','T')},'conflict'],[{feecurrency:'USD'},'incomplete'],[{fee:'-1'},'incomplete'],[{refid:'OTHER'},'conflict'],
+  [{txid:'OTHER'},'incomplete'],[{refid:''},'incomplete'],[{amount:''},'incomplete'],
+  [{amount:'-0.02'},'conflict'],[{amount:'0.020000001'},'conflict']
+ ])assert.equal(compareNative([{...base,...change},quote]).status,status);
+ assert.equal(compareNative([base,quote,{...base,wallet:'other'}]).status,'conflict');
+ assert.equal(compareNative([base,quote],{ledgers:''}).status,'unlinked');
+ assert.equal(compareNative([base,quote],{time:nativeTradeTime+'.0001'}).status,'incomplete');
+ const eth={...base,asset:'ETH',feecurrency:'ETH',amount:'-0.02',fee:'0'};
+ const usd={...quote,amount:'600.2',fee:'0.3001'};
+ assert.equal(compareNative([eth,usd],{pair:'ETH/USD',type:'sell'}).status,'matched');
+ assert.equal(compareNative([eth,{...usd,amount:'600.1'}],{pair:'ETH/USD',type:'sell'}).status,'conflict');
+ assert.equal(compareNative([eth,{...usd,fee:'0'}],{pair:'ETH/USD',type:'sell'}).status,'conflict');
+ assert.throws(()=>compare(krakenTradesResponse(),parseKrakenLedgerCSV(krakenCSV(nativeTradeLedger))),/Ledgers-JSON/);
 });

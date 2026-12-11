@@ -44,3 +44,10 @@ export function krakenTradesCSV(changes=[{}]){
   ledgers:'L-BASE,L-QUOTE',...change
  })),headers);
 }
+
+export const nativeTradeTime='2023-07-04 19:46:40';
+export const nativeTradeLedger=comparisonLedger.map(([txid,fields],index)=>{
+ const asset=index===0?'BTC':'USD';
+ return {...fields,txid,asset,feecurrency:asset,subclass:index===0?'crypto':'fiat',time:nativeTradeTime,wallet:'spot / main',
+  amountusd:'',feeusd:'',balanceusd:''};
+});

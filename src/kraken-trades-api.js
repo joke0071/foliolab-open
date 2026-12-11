@@ -10,6 +10,7 @@ const tradeStrings=['ordertxid','postxid','pair','type','ordertype','price','cos
 const tradeFields=[...tradeStrings,'time','ledgers','trades','trade_id','maker'];
 const USD=['ZUSD','USD'];
 const BTC_USD=[['XXBT','XBT','BTC'],USD];
+const nativeAssetClasses=new Map([['BTC','crypto'],['ETH','crypto'],['USD','fiat'],['EUR','fiat']]);
 const ETH_USD=[['XETH','ETH'],USD];
 const pairs=new Map([['XXBTZUSD',BTC_USD],['BTC/USD',BTC_USD],['ETH/USD',ETH_USD],['ETHUSD',ETH_USD],['XETHZUSD',ETH_USD]]);
 const money=value=>{
@@ -44,7 +45,7 @@ function tradeObservation({id,entry,page}){
  return {value:{id,entry,ledgerIds,invalidLinks},signature};
 }
 
-function compareFill(fill,ledger,byParent,claims,colliding){
+function compareFill(fill,ledger,byParent,claims,colliding,nativeCSV){
  const {entry,ledgerIds,id,invalidLinks}=fill.value;
  const {pair,type,vol,cost,fee,margin}=entry;
  const result=(status,reason,extra={})=>({id,pair,type,vol,cost,ledgerIds,status,reason,pages:fill.pages,...extra});
@@ -58,13 +59,26 @@ function compareFill(fill,ledger,byParent,claims,colliding){
  if(rows.length<ledgerIds.length)return result('incomplete','Referenzierte Ledger-IDs fehlen in den geladenen Seiten.');
  if([...(byParent.get(id)??[])].some(key=>claims.get(key)!==id))
   return result('conflict','Der Ledger-Beleg enthält weitere Zeilen derselben Fill-Referenz außerhalb der ID-Liste.');
+ if(nativeCSV){
+  const ledgerTime=fill.value.utcSecond?.slice(0,-1).replace('T',' ');
+  for(const row of rows){
+   const {wallet,aclass,subclass,asset,feecurrency}=row.values;
+   if(wallet!=='spot / main'||aclass!=='currency'||nativeAssetClasses.get(asset)!==subclass)
+    return result('unlinked','Wallet, Asset oder Assetklasse im Hauptbuch-CSV ist für diesen Spot-Abgleich ungeklärt.');
+   if(ledgerTime&&row.values.time!==ledgerTime)return result('conflict','Der Ledger-Zeitpunkt weicht vom CSV-Fill ab.');
+   if(!feecurrency||feecurrency!==asset||row.numbers.fee===null||units(row.numbers.fee)<0n)
+    return result('incomplete','Gebühr oder Gebührenwährung im Hauptbuch-CSV ist ungeklärt.');
+  }
+ }
  const quantity=money(vol),quoteCost=money(cost),quoteFee=money(fee),initialMargin=money(margin);
- if(rows.some(row=>!row.values.refid||!row.feeAsset||row.deltaExact===null||row.numbers.balance===null)||
+ if(rows.some(row=>!row.values.refid||!row.feeAsset||(nativeCSV?row.numbers.amount===null:row.deltaExact===null)||row.numbers.balance===null)||
    !ids(entry.ordertxid)||!Object.hasOwn(entry,'time')||!pair||!type||quantity===null||quoteCost===null||quoteFee===null||initialMargin===null)
   return result('incomplete','Referenz, Betrag, Gebühr, Saldo oder ein erforderliches Trades-Feld fehlt oder ist unlesbar.');
- if(fill.value.utcSecond&&rows.some(row=>row.timestampUTC!==fill.value.utcSecond||
+ if(!nativeCSV&&fill.value.utcSecond&&rows.some(row=>row.timestampUTC!==fill.value.utcSecond||
    !(row.values.time.split('.')[1]??'').padEnd(fill.value.fraction.length,'0').startsWith(fill.value.fraction)))
   return result('conflict','Der Ledger-Zeitpunkt weicht vom CSV-Fill ab.');
+ if(nativeCSV&&/[1-9]/.test(fill.value.fraction))
+  return result('incomplete','Das Hauptbuch-CSV belegt den Fill-Zeitpunkt nur auf die Sekunde.');
  const assets=pairs.get(pair);
  if(!assets||initialMargin!==0n||entry['order-type']==='liquidation market'||entry.aclass&&entry.aclass!=='forex'||entry.postxid||entry.posstatus||entry.trades?.length||
    entry.misc?.split(',').some(flag=>flag.trim()==='closing')||rows.some(row=>!['','tradespot'].includes(row.values.subtype)))
@@ -128,11 +142,13 @@ function csvObservation({id,entry,page}){
 }
 
 function reconcileTrades(ledgerPreview,{rows,pagination},observe){
- if(ledgerPreview?.kind!=='kraken-ledger-api-preview')throw Error('Kraken: lokale Ledgers-JSON-Vorschau erforderlich.');
+ const nativeCSV=observe===csvObservation&&ledgerPreview?.kind==='kraken-ledger-preview';
+ if(!nativeCSV&&ledgerPreview?.kind!=='kraken-ledger-api-preview')throw Error('Kraken: lokale Ledgers-JSON-Vorschau erforderlich.');
  const ledger=new Map(),byParent=new Map(),fills=new Map(),claims=new Map(),colliding=new Set();
  for(const row of ledgerPreview.rows){
   const {txid,refid}=row.values;
-  track(ledger,txid,row,JSON.stringify(referenceOrder(row.values)),row.page);
+  const evidence=nativeCSV?{...row,feeAsset:row.values.feecurrency}:row;
+  track(ledger,txid,evidence,JSON.stringify(referenceOrder(row.values)),row.page??row.line);
   if(!byParent.has(refid))byParent.set(refid,new Set());
   byParent.get(refid).add(txid);
  }
@@ -145,7 +161,7 @@ function reconcileTrades(ledgerPreview,{rows,pagination},observe){
    claims.set(key,id);
   }
  }
- const results=[...fills.values()].map(fill=>compareFill(fill,ledger,byParent,claims,colliding));
+ const results=[...fills.values()].map(fill=>compareFill(fill,ledger,byParent,claims,colliding,nativeCSV));
  const byFill=new Map(results.map(result=>[result.id,result.status]));
  const byLedger=new Map([...ledger].flatMap(([id,row])=>{
   if(row.conflict||colliding.has(id))return [[id,'conflict']];

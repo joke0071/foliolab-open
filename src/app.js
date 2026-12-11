@@ -34,6 +34,7 @@ import {confirmBitpandaImport} from './bitpanda-import.js';
 import {previewLedgerLive} from './ledger-live.js';
 import {ledgerLiveMarkup} from './ledger-live-ui.js';
 import {krakenLedgerMarkup,krakenTradesComparisonMarkup} from './kraken-ledger-ui.js';
+import {parseKrakenLedgerCSV} from './kraken-ledger.js';
 import {KRAKEN_LEDGER_API_MAX_BYTES,parseKrakenLedgerResponse} from './kraken-ledger-api.js';
 import {readCSVText} from './csv-records.js';
 import {reconcileKrakenTradesCSV,reconcileKrakenTradesResponse} from './kraken-trades-api.js';
@@ -2854,7 +2855,7 @@ function openDetailedCSVImport(){
  };
  showDialog('Anbieterbelege prüfen','DATEN',
   '<details id="csvFormatControls" class="advanced-apis"><summary>Art der Detailprüfung</summary>'+
-  '<label class="field"><span>Importformat</span><select id="csvSource"><option value="preview">Originalexport im Detail prüfen</option><option value="shared">Mehrere Anbieter gemeinsam prüfen</option><option value="flatex">Flatex Österreich – Beta</option><option value="flatex-native">Flatex Originalformat – prüfen und übernehmen</option><option value="ledger">Ledger Live – Vorschau</option><option value="kraken">Kraken Ledger – Vorschau</option><option value="kraken-api">Kraken Ledger API – lokale JSON-Vorschau</option><option value="bitpanda">Bitpanda – Buchungen prüfen</option></select></label></details>'+
+  '<label class="field"><span>Importformat</span><select id="csvSource"><option value="preview">Originalexport im Detail prüfen</option><option value="shared">Mehrere Anbieter gemeinsam prüfen</option><option value="flatex">Flatex Österreich – Beta</option><option value="flatex-native">Flatex Originalformat – prüfen und übernehmen</option><option value="ledger">Ledger Live – Vorschau</option><option value="kraken">Kraken Ledger – Vorschau</option><option value="kraken-api">Kraken Ledger und Trades – lokaler CSV-/JSON-Abgleich</option><option value="bitpanda">Bitpanda – Buchungen prüfen</option></select></label></details>'+
    '<div id="csvFileDropZone"><div id="csvGeneralFiles"><label class="field"><span id="csvFileLabel">CSV-Dateien auswählen oder hier ablegen (bis zu sechs Dateien, je 2 MB)</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label>'+
    '</div>'+
    '<div id="csvFlatexNativeFiles" class="hidden"><label class="field"><span>Depotumsätze</span><input id="csvFlatexDepot" type="file" accept=".csv,text/csv,text/plain" multiple></label><label class="field"><span>Kontoumsätze</span><input id="csvFlatexAccount" type="file" accept=".csv,text/csv,text/plain" multiple></label><p class="small-help">Einzeln oder gemeinsam, auch mehrere Teil-Dateien. Je Datei maximal 2 MB und 5.000 Datenzeilen, insgesamt 20 Dateien. Ausgewählte EUR-Depot-/Kontopaare sind nach Prüfung übernehmbar.</p></div></div>'+
@@ -2865,7 +2866,7 @@ function openDetailedCSVImport(){
    '<button type="button" id="csvDownloadAudit" class="btn outline hidden">Flatex-Prüfbericht als CSV</button>'+
   '<div id="csvMapping"></div><p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite">Nach der Dateiauswahl werden die Buchungen geprüft.</p><div id="csvReview"><p class="small-help">Nach der Dateiauswahl werden die Buchungen geprüft.</p></div>',
   async ()=>{
-   if($('csvSource').value==='kraken-api')throw Error('Kraken-API-Antworten bleiben eine lokale Vorschau ohne Übernahme.');
+   if($('csvSource').value==='kraken-api')throw Error(krakenDocument?.kind==='kraken-ledger-preview'?'Der CSV-Abgleich bleibt eine lokale Vorschau ohne Übernahme.':'Kraken-API-Antworten bleiben eine lokale Vorschau ohne Übernahme.');
    if(flatexNativeMode){
     if(!nativeCommitReady())throw Error('Flatex-Originalformat bleibt ohne aktuelle Simulation, Backup und ausdrückliche Übernahmebestätigung eine lokale Vorschau.');
     const generation=selectionGeneration,action=flatexBindingAction,approved=flatexSimulation,mode=flatexSimulationMode;
@@ -2936,8 +2937,8 @@ function openDetailedCSVImport(){
   const api=$('csvSource').value==='kraken-api',file=$('csvFile');
   if(file.multiple===api){file.value='';$('krakenApiTradesFile').value='';droppedKrakenFiles=[];}
   file.multiple=!api;
-  file.accept=api?'.json,application/json':'.csv,text/csv,text/plain';
-  $('csvFileLabel').textContent=api?'Kraken-Ledgers-Antwort als JSON auswählen oder hier ablegen (max. 2 MB)':
+  file.accept=api?'.csv,.json,text/csv,application/json':'.csv,text/csv,text/plain';
+  $('csvFileLabel').textContent=api?'Kraken-Hauptbuch als CSV oder Ledgers-Antwort als JSON auswählen oder hier ablegen (max. 2 MB)':
    'CSV-Dateien auswählen oder hier ablegen (bis zu sechs Dateien, je 2 MB)';
   $('krakenApiTradesFiles').hidden=!api;
   $('csvGeneralFiles').classList.toggle('hidden',native);
@@ -3063,16 +3064,17 @@ function openDetailedCSVImport(){
   });
  };
  const renderKraken=()=>{
+  const comparisonOnly=$('csvSource').value==='kraken-api';
   const api=krakenDocument.kind==='kraken-ledger-api-preview';
   importEditor.submitBlocked=true;
   $('csvBrokerStatus').textContent=api?'':'Kraken-Ledger-Export erkannt. Übernahme bleibt gesperrt.';
   $('csvMapping').innerHTML='';
   if(!$('csvKrakenDocument')){
-   $('csvReview').innerHTML='<div id="csvKrakenDocument"></div>'+(api?'<div id="csvKrakenTrades"></div>':'<div id="csvKrakenEconomic"></div>');
+   $('csvReview').innerHTML='<div id="csvKrakenDocument"></div>'+(comparisonOnly?'<div id="csvKrakenTrades"></div>':'<div id="csvKrakenEconomic"></div>');
    if(krakenComparison)renderKrakenTrades();
   }
   $('csvKrakenDocument').innerHTML=krakenLedgerMarkup(krakenDocument,{limit:krakenLimit,comparison:krakenComparison});
-  if(!api&&!krakenEconomics)krakenEconomics=createKrakenImportUI({host:$('csvKrakenEconomic'),inputs:krakenInputs,getModel:()=>model,onApproval:ready=>{importEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;$('saveDialog').textContent=ready?'Geprüfte Änderungen übernehmen':'Nur Vorschau';}});
+  if(!comparisonOnly&&!krakenEconomics)krakenEconomics=createKrakenImportUI({host:$('csvKrakenEconomic'),inputs:krakenInputs,getModel:()=>model,onApproval:ready=>{importEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;$('saveDialog').textContent=ready?'Geprüfte Änderungen übernehmen':'Nur Vorschau';}});
   $('csvReviewStatus').textContent=(api?'Kraken Ledger API: ':'Kraken Ledger: ')+krakenDocument.rows.length+' Zeilen, nur lokale Vorschau.';
   const ready=Boolean(krakenEconomics?.approved());importEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;$('saveDialog').textContent=ready?'Geprüfte Änderungen übernehmen':'Nur Vorschau';
   $('krakenShowMore')?.addEventListener('click',()=>{const previous=krakenLimit;krakenLimit+=50;renderKraken();$('csvKrakenDocument').querySelectorAll('.performance-details')[previous]?.querySelector('summary')?.focus();});
@@ -3325,7 +3327,7 @@ function openDetailedCSVImport(){
   $('csvDownloadAudit').classList.add('hidden');
   $('saveDialog').disabled=true;$('saveDialog').textContent=api?'Nur Vorschau':'Buchungen importieren';$('csvBrokerStatus').innerHTML='';
   if(!selected.length){
-   const prompt=api?'Bitte eine Kraken-Ledgers-Antwort als JSON auswählen.':'Bitte CSV-Datei auswählen.';
+   const prompt=api?'Bitte ein Kraken-Hauptbuch als CSV oder eine Ledgers-Antwort als JSON auswählen.':'Bitte CSV-Datei auswählen.';
    $('csvMapping').innerHTML='';$('csvReview').textContent=prompt;$('csvReviewStatus').textContent=prompt;return;
   }
   try{
@@ -3333,11 +3335,13 @@ function openDetailedCSVImport(){
    if(api){
     const ledgerFile=selected[0].file,tradesFile=$('krakenApiTradesFile').files[0];
     if(selected.length!==1||[ledgerFile,tradesFile].some(file=>file?.size>KRAKEN_LEDGER_API_MAX_BYTES))
-     throw Error('Eine Ledger-JSON und optional eine Trades-Datei mit jeweils höchstens 2 MB auswählen.');
+     throw Error('Eine Hauptbuch-Datei und optional eine Trades-Datei mit jeweils höchstens 2 MB auswählen.');
     const [ledgerBytes,tradesBytes]=await Promise.all([ledgerFile.arrayBuffer(),tradesFile?.arrayBuffer()]);
     if(generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
     const decoder=new TextDecoder('utf-8',{fatal:true});
-    krakenDocument=parseKrakenLedgerResponse(decoder.decode(ledgerBytes));
+    const ledgerCSV=/\.csv$/i.test(ledgerFile.name);
+    if(ledgerCSV&&tradesFile&&!/\.csv$/i.test(tradesFile.name))throw Error('Für den Vergleich mit einem Hauptbuch-CSV bitte Trades-CSV auswählen.');
+    krakenDocument=ledgerCSV?parseKrakenLedgerCSV(readCSVText(ledgerBytes)):parseKrakenLedgerResponse(decoder.decode(ledgerBytes));
     if(tradesBytes)krakenComparison=/\.csv$/i.test(tradesFile.name)
      ?reconcileKrakenTradesCSV(krakenDocument,readCSVText(tradesBytes))
      :reconcileKrakenTradesResponse(krakenDocument,decoder.decode(tradesBytes));
