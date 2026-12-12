@@ -12,6 +12,7 @@ import {ledgerModel,ledgerEvidence} from './ledger-live-fixture.mjs';
 import {confirmUnifiedBitcoin,previewUnifiedBitcoin} from '../src/unified-bitcoin.js';
 import {runImportBatchUndo} from './browser-import-batch-undo.mjs';
 import {runLinkedRemoval} from './browser-linked-removal.mjs';
+import {waitForAppServiceWorker} from './browser-gate-deadline.mjs';
 import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
@@ -288,7 +289,10 @@ async function run(name){
  });
  try{
   await open(page);
+  // Finish the first install and clients.claim() before seeding the RD.6 document.
+  await waitForAppServiceWorker(page);
   await reset(rd6Baseline());
+  assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.state),'activated');
   const beforeRD6=await read(), writesBeforeRD6=await writes();
   assert.deepEqual(beforeRD6.model.positions.map(p=>p.quantityExact).sort(),['1.25','90']);
   for(const [entry,select] of [['Picker',files=>picker(files,true)],['Drop',drop]]){
