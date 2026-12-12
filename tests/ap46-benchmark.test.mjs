@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {projectHistoricalPortfolio} from '../src/historical-portfolio-value.js';
 import {portfolioTwr} from '../src/performance.js';
-import {benchmarkPortfolio,benchmarkDates,benchmarkOracle,benchmarkCsv,benchmarkPeriodCsv,historicalBenchmark,historicalBenchmarkFixture} from './ap46-benchmark-fixture.mjs';
+import {benchmarkStartGapFixture,benchmarkPortfolio,benchmarkDates,benchmarkOracle,benchmarkCsv,benchmarkPeriodCsv,historicalBenchmark,historicalBenchmarkFixture} from './ap46-benchmark-fixture.mjs';
 import {benchmarkTradingDays,parseLocalBenchmarkCSV,parseHistoricalPriceCSV} from '../src/historical-csv.js';
 import {localComparisonCalendar} from '../src/security-trading-calendar.js';
 import {localBenchmarkComparison,selectedLocalBenchmark} from '../src/tab-summaries.js';
@@ -276,4 +276,17 @@ test('VWCE uses both common endpoints and recomputes them when a backup replaces
  near(after.portfolio[1].total,110);
  near(after.reference[1].total,104);
  near(after.spread,6); // (110 / 100 - 156 / 150) × 100
+});
+
+test('later reference start preserves the dated portfolio gap and proven partial comparison',()=>{
+ const {model,csv}=benchmarkStartGapFixture();
+ const before=JSON.stringify(model);
+ const result=compare(model,parseLocalBenchmarkCSV(csv));
+ assert.deepEqual(result.portfolio.map(point=>point.date),['2026-12-01','2026-12-02']);
+ near(result.portfolio.at(-1).total,110);
+ near(result.reference.at(-1).total,120);
+ near(result.spread,-10);
+ assert.match(result.reason,/beginnt am 2026-11-30/);
+ assert.match(result.reason,/2026-11-30:.*Historischer Schlusskurs fehlt/);
+ assert.equal(JSON.stringify(model),before);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
-import {benchmarkPeriodCsv,benchmarkPortfolio} from './ap46-benchmark-fixture.mjs';
+import {benchmarkStartGapFixture,benchmarkPeriodCsv,benchmarkPortfolio} from './ap46-benchmark-fixture.mjs';
 import {localBenchmarkId,parseLocalBenchmarkCSV} from '../src/historical-csv.js';
 import {backup} from '../src/model.js';
 
@@ -103,6 +103,23 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await selection.selectOption(localBenchmarkId(series('restored',adjusted)));
   await assertIndex(/27\.11\.2026.*30\.11\.2026.*Portfolio 110 · Referenz 104/, 'Portfolio minus Referenz +6 Prozentpunkte.',
    [['100','Period bounds: 100'],['110','Period bounds: 104']]);
+  const gapFixture=benchmarkStartGapFixture();
+  gapFixture.model.localBenchmarks=[parseLocalBenchmarkCSV(gapFixture.csv)];
+  await page.evaluate(async model=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const store=new PortfolioStorage();
+   try{await store.initialize();await store.save(model);}finally{store.close();}
+  },gapFixture.model);
+  await page.reload();
+  await openBenchmark();
+  await assertIndex(/01\.12\.2026.*02\.12\.2026.*Portfolio 110 · Referenz 120/,/−10 Prozentpunkte|-10 Prozentpunkte/,
+   [['100','Synthetic start gap: 100'],['110','Synthetic start gap: 120']]);
+  await show('Die lokale Referenzreihe beginnt am 2026-11-30.');
+  assert.match(await result.innerText(),/2026-11-30:.*Historischer Schlusskurs fehlt/);
+  const coverage=page.getByRole('link',{name:'Datenabdeckung im Tagesverlauf prüfen →'});
+  assert.equal(await coverage.isVisible(),true);
+  await coverage.click();
+  await page.locator('#historyCoverage').waitFor({state:'visible'});
   assert.deepEqual(errors,[]);
   console.log('AP46_VWCE_PERIODS_PASS '+engine+' · common endpoints · zero or one shared day · missing observation · shorter restore');
  }finally{await browser.close();}

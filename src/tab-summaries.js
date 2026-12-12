@@ -185,7 +185,8 @@ export function localBenchmarkComparison(model,days,series){
   return '';
  };
  const candidates=[],referenceValues=new Map();
- let beforeStart=from>first?'Die lokale Referenzreihe beginnt am '+from+'.':'',gap='',flowGap=false;
+ const referenceStart=from>first?'Die lokale Referenzreihe beginnt am '+from+'.':'';
+ let beforeStart='',gap='',flowGap=false;
  for(const day of days){
   const {date}=day;
   if(date<from||date>to)continue;
@@ -212,11 +213,12 @@ export function localBenchmarkComparison(model,days,series){
   candidates.push(day);
   if(tradeDay)referenceValues.set(date,point.total*(point.rate??1));
  }
- if(!candidates.length)return empty(beforeStart||'Im Zeitraum fehlt ein gemeinsamer belegter Starttag.');
+ const startReason=[referenceStart,beforeStart].filter(Boolean).join(' ');
+ if(!candidates.length)return empty(startReason||'Im Zeitraum fehlt ein gemeinsamer belegter Starttag.');
  const index=portfolioTwrIndex(model,candidates);
  const portfolio=index.points.filter(point=>referenceValues.has(point.date));
- if(portfolio.length<2)return empty(gap||index.reason||beforeStart||'Im Zeitraum fehlt ein zweiter gemeinsamer belegter Tag.');
- const reason=[beforeStart,index.reason||gap||(to<last?'Nach '+to+' endet die lokale Referenzreihe.':'')].filter(Boolean).join(' ');
+ if(portfolio.length<2)return empty(gap||index.reason||startReason||'Im Zeitraum fehlt ein zweiter gemeinsamer belegter Tag.');
+ const reason=[startReason,index.reason||gap||(to<last?'Nach '+to+' endet die lokale Referenzreihe.':'')].filter(Boolean).join(' ');
  if(priceReturn)return {...empty(reason),period:{start:portfolio[0].date,end:portfolio.at(-1).date}};
  const base=referenceValues.get(portfolio[0].date);
  const reference=portfolio.map(({date})=>({date,total:referenceValues.get(date)/base*100}));
