@@ -110,6 +110,8 @@ Der Cloudflare-Check meldet für `89cac46c` das Deployment `35e307e0` um 18:26:5
 
 ### P0 · One-Click-Multi-CSV-Import für 5 Anbieter (6 Originalprofile)
 
+**Mehrjährige Originalexporte.** Der [Messvertrag AP43.RD](AP43_CSV_IMPORT_RELIABILITY.md) ergänzt die folgenden P0-Fälle um eine unabhängige Referenz, Einzelquoten je Anbieter und den privaten Saldenabgleich. Die fachliche Gesamtabnahme bleibt offen. Bestehende Klassenabnahmen und die flatex-Sperren bleiben unverändert.
+
 **Lieferziel:** Drop und Dateiauswahl öffnen eine einzige kompakte Vorschau. Für jede wirksame Änderung gibt es genau einen Bestätigungsbutton **„Import übernehmen“**. Nur wenn die gesamte Auswahl ausschließlich bereits bekannte, inhaltsgleiche Belege enthält, endet der Import ohne Bestätigung mit **„Alles bereits importiert · 0 Änderungen“**. Dieses Paket bündelt die früheren Karten 10 (flatex), 11 (UI-Einstieg), 12 (Kraken), 13 (Bitpanda-Transaktionen), 15 (Split und Migration), 16 (in den Exporten vorkommende Buchungsarten), 19 (sichere Kontolöschung) und 26 (quellenübergreifende Transfers). Die nachstehenden Prüffälle definieren den lokalen Integrationsumfang. Die bisherigen Releaseabnahmen gelten in ihrem dokumentierten Umfang.
 
 | Originalprofil | Trennzeichen | Erkennen und buchen |
