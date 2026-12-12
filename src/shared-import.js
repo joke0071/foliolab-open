@@ -16,7 +16,7 @@ import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,im
 import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
 import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
 import {detectFlatexCSV} from './flatex-import.js';
-import {prepareKrakenSourcePlan} from './kraken-source-plan.js';
+import {KRAKEN_LEDGER_CONFLICT,prepareKrakenSourcePlan} from './kraken-source-plan.js';
 import {KRAKEN_SOURCE} from './kraken-withdrawal-evidence.js';
 import {FX_UNKNOWN} from './fx-state.js';
 import {canonicalBitpandaType} from './bitpanda-preview.js';
@@ -775,12 +775,27 @@ function automaticKraken(model,files,review){
  const base=structuredClone(model);
  for(const field of ['providers','accounts','positions'])base[field].push(...identity.proposed[field]);
  const inputs=files.map(file=>file.document);
+ const storedLinks=new Map(model.csvSourceState?.links.map(link=>[link.key,link]));
+ const conflicts=new Map();
+ for(const row of identity.rows){
+  if(row.status!=='source-conflict')continue;
+  const prior=storedLinks.get(row.key),source=sourceRows[row.fileIndex].get(row.line);
+  if(!prior||!source?.legacyKey||JSON.parse(prior.payload)[3]?.[0]===source.group)continue;
+  const id=source.legacyKey[1];
+  if(!conflicts.has(id))conflicts.set(id,{file:row.fileIndex,line:row.line});
+ }
  const selectedGroups=review?.held.size?prepareKrakenSourcePlan(inputs,{nativeAccounting:true}).groups
   .filter(g=>!review.held.has(JSON.stringify([KRAKEN_SOURCE,g.id]))).map(g=>g.id):null;
- const plan=previewKrakenImport(base,inputs,assignments,{nativeAccounting:true,selectedGroups,existingPositions:new Set(model.positions.map(p=>p.id))});
+ const plan=previewKrakenImport(base,inputs,assignments,{nativeAccounting:true,selectedGroups,existingPositions:new Set(model.positions.map(p=>p.id)),sourceConflicts:new Set(conflicts.keys())});
  const applied=plan.groups.filter(g=>g.status==='ready');
  if(!review&&!applied.length&&plan.issues.length)throw Error([...new Set(plan.issues.map(i=>i.message))].slice(0,4).join(' '));
- const findings=importGroupFindings(plan);
+ const locations=new Map(plan.source.groups.map(g=>[g.id,conflicts.get(g.id)??
+  (g.rows.find(r=>r.issues.includes(KRAKEN_LEDGER_CONFLICT))??g.rows[0]).occurrences[0]]));
+ const findings=importGroupFindings(plan).map(issue=>{
+  if(issue.reason!==KRAKEN_LEDGER_CONFLICT)return issue;
+  const {file,line}=locations.get(issue.id);
+  return {...issue,fileIndex:file,line};
+ });
  const excluded=review?[]:findings.map(issue=>issue.reason);
  if(!applied.length)return {draft:model,duplicates:plan.duplicates,excluded,findings,decisions:identity.decisions};
  const draft=plan.simulated, affected=new Set(applied.flatMap(g=>g.actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId])));

@@ -9,6 +9,7 @@ const abs=n=>n<0n?-n:n;
 const allocation=v=>v.type==='earn'&&['autoallocation','autoallocate'].includes(v.subtype);
 const feeCredit=v=>v.type==='trade'&&v.subclass==='internal'&&v.asset==='FEE';
 const fiatSpot=v=>v.type==='trade'&&['','tradespot'].includes(v.subtype)&&v.aclass==='currency'&&v.wallet==='spot / main';
+export const KRAKEN_LEDGER_CONFLICT='Dieselbe Ledger-ID enthält widersprüchliche Quellfelder.';
 const ledgerIdentity=txid=>digest(['kraken-ledger-v1',txid]);
 function fiatExchange(rows,credits,feeIdentities,observations){
  if(rows.length!==2||credits.length!==1||rows.some(r=>!fiatSpot(r.values)||r.values.subclass!=='fiat'||r.issues.length)||
@@ -57,7 +58,7 @@ function autoallocationPairs(rows,mixedUSD){
 /** Each Ledger ID owns its complete payload; refid groups never replace leg identities. */
 export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
  if(!Array.isArray(inputs)||!inputs.length||inputs.length>20)throw Error('Kraken: 1 bis 20 Originaldateien erforderlich.');
- const trades=[],fx=[],observations=new Map(),conflicts=new Set(),fees=new Map(),feeIdentities=new Map();let repeated=0,total=0;
+ const trades=[],fx=[],variants=new Map(),ledgerRecords=[],conflicts=new Set(),fees=new Map(),feeIdentities=new Map();let repeated=0,total=0;
  const documents=inputs.map(input=>{
   const doc=typeof input==='string'?parseKrakenLedgerCSV(input):input;total+=doc.rows.length;
   if(total>5000)throw Error('Kraken: insgesamt maximal 5.000 Quellzeilen.');
@@ -74,37 +75,47 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
   if(doc.kind!=='kraken-ledger-preview')throw Error('Kraken: Das Buchungsjournal benötigt den nativen CSV-Ledgerexport.');
   for(const row of doc.rows){
    const v=row.values;
-   if(feeCredit(v)){
-    if(nativeAccounting){
-     const identity=ledgerIdentity(v.txid),signature=JSON.stringify([KRAKEN_LEDGER_HEADERS.map(h=>v[h]),row.transferHash??null]);
-     const list=fees.get(v.refid)??new Map();
-     list.set(signature,row);fees.set(v.refid,list);
-     const seen=feeIdentities.get(identity)??new Set();
-     seen.add(signature);feeIdentities.set(identity,seen);
-    }
-    if(!mixedRefs.has(v.refid))continue;
-   }
-   if(nativeAccounting&&!mixedRefs.has(v.refid)&&allocation(v)){
-    unprojectedAllocations.push({streamId:digest(['kraken-stream-v1',streamOf(v)]),time:v.time,
-     identity:v.txid?ledgerIdentity(v.txid):null});
-    continue;
-   }
    const payloadDigest=digest([...KRAKEN_LEDGER_HEADERS.map(h=>[h,v[h]]),...(row.transferHash?[['txhash',row.transferHash]]:[])]);
    // Source account binding is deliberately absent here, supplied by the later confirmed import.
    const identity=v.txid?ledgerIdentity(v.txid):null;
-   const key=identity??digest(['unidentified',observations.size,payloadDigest]);
-   const prior=observations.get(key);
-   if(prior){if(prior.payloadDigest!==payloadDigest)conflicts.add(key);else repeated++;}
-   else observations.set(key,{identity,payloadDigest,values:v,transferHash:row.transferHash,numbers:row.numbers,issues:[...row.issues],occurrences:[]});
-   observations.get(key).occurrences.push({file:fileIndex,line:row.line});
+   const excluded=!mixedRefs.has(v.refid)&&(feeCredit(v)||nativeAccounting&&allocation(v));
+   const key=identity??digest(['unidentified',variants.size,payloadDigest]);
+   if(!variants.has(key))variants.set(key,new Map());
+   const versions=variants.get(key),repeat=versions.has(payloadDigest);
+   if(!repeat)versions.set(payloadDigest,{identity,payloadDigest,values:v,transferHash:row.transferHash,
+    numbers:row.numbers,issues:[...row.issues],occurrences:[],excluded});
+   const occurrence={file:fileIndex,line:row.line};
+   versions.get(payloadDigest).occurrences.push(occurrence);
+   ledgerRecords.push({...occurrence,identity,payloadDigest,refid:v.refid,excluded,status:repeat?'duplicate':'observed'});
+   if(repeat&&!excluded)repeated++;
+   if(nativeAccounting&&feeCredit(v)){
+    const signature=JSON.stringify([KRAKEN_LEDGER_HEADERS.map(h=>v[h]),row.transferHash??null]);
+    const list=fees.get(v.refid)??new Map();
+    list.set(signature,row);fees.set(v.refid,list);
+    const seen=feeIdentities.get(identity)??new Set();
+    seen.add(signature);feeIdentities.set(identity,seen);
+   }
+   if(nativeAccounting&&!mixedRefs.has(v.refid)&&allocation(v)){
+    unprojectedAllocations.push({streamId:digest(['kraken-stream-v1',streamOf(v)]),time:v.time,
+     identity});
+   }
   }
  }
- const rows=[...observations.values()];
+ // Keep all asserted references, including collisions with documentary-only legs.
+ const rows=[],observations=new Set();
+ for(const [key,versions] of variants){
+  if(versions.size>1)conflicts.add(key);
+  for(const {excluded,...row} of versions.values()){
+   if(excluded&&versions.size===1)continue;
+   observations.add(key);
+   rows.push(row);
+  }
+ }
  for(const row of rows){
   // A duplicate in an overlapping export is documentary repetition, a changed ID is a conflict.
   row.issues=row.issues.filter(s=>!s.startsWith('Identische txid-Wiederholung')&&!(s==='Gebührenwährung nicht ausdrücklich deklariert.'&&row.numbers.fee==='0'));
   // A declared exact zero has no fee movement to denominate. Unknown fees stay blocked.
-  if(conflicts.has(row.identity)||feeIdentities.has(row.identity))row.issues.push('Dieselbe Ledger-ID enthält widersprüchliche Quellfelder.');
+  if(conflicts.has(row.identity)||feeIdentities.has(row.identity))row.issues.push(KRAKEN_LEDGER_CONFLICT);
   const {amount,fee,balance}=row.numbers,v=row.values;
   const thirdAsset=fee!==null&&units(fee)>0n&&v.feecurrency!==v.asset;
   const balanceFee=nativeAccounting&&thirdAsset?'0':fee;
@@ -174,6 +185,9 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
    group.payloadDigest=digest([group.payloadDigest,group.fill]);
   }
  }
+ const feeProofs=new Set(result.flatMap(g=>g.fiatExchange?[g.fiatExchange.feeId]:[]));
  return {kind:'kraken-source-plan',version:1,writeEnabled:false,ready:false,groups:result,observations:rows,repeated,conflicts:conflicts.size,
-  unprojectedAllocations};
+  ledgerRecords:ledgerRecords.map(({excluded,...record})=>({
+   ...record,status:conflicts.has(record.identity)?'conflict':excluded&&!feeProofs.has(record.identity)?'excluded':record.status
+  })),unprojectedAllocations};
 }

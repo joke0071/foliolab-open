@@ -24,9 +24,11 @@ import {spendReceiveFunding,spendReceiveSwap,earnMigrationRows,krakenCSV} from '
 import {readingPurchases,readingLedger,readingIncoming,readingOutgoing,readingTxid} from './bittr-ledger-reading-fixture.mjs';
 
 import {swapOpeningRows,swapFeeRows,swapBalances,swapCSV} from './card16-kraken-swap-fixture.mjs';
+import * as rd2Identity from './ap43-rd2-identity-fixture.mjs';
 import {rd6Baseline,rd6Cases,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
+const identityOnly=process.argv.includes('--rd2-identity');
 const rd6Only=process.argv.includes('--ap43-rd6');
 const require=createRequire(import.meta.url);
 const engines={chromium,firefox,webkit};
@@ -283,6 +285,53 @@ async function run(name){
   assert.equal(await page.locator('#undoBookingAction').isVisible(),Boolean(before.bookingUndo));
   await page.waitForFunction(id=>document.activeElement?.id===id,before.bookingUndo?'undoBookingAction':'openCSVImport');
  };
+ const verifyKrakenSourceIdentity=async()=>{
+  const {original,duplicate,changed,foreign,otherBranch,bittrRepeat,balance,quantity,fee}=rd2Identity;
+  const blank=await read(),initialDisk=await readDisk(page);
+  await picker(original);await preview();
+  await page.getByText('+'+balance+' S',{exact:true}).waitFor();
+  assert.deepEqual(await readDisk(page),initialDisk);
+  await save();
+  const imported=await read(),stored=await readDisk(page),afterWrites=await writes();
+  assert.equal(imported.revision,blank.revision+1);
+  assert.deepEqual(imported.model.bookings.map(b=>[b.type,b.quantityExact]).sort(),[['deliver_in',quantity],['fee',fee]]);
+  assert.equal(imported.model.csvSourceState.links.length,1);
+  for(const openFiles of [files=>picker(files,true),drop]){
+   await openFiles([changed,foreign]);await preview();
+   assert.match(await page.locator('#csvReviewStatus').textContent(),/1 neue Buchung ·.*1 offen/);
+   await page.getByText('+37 EUR',{exact:true}).waitFor();
+   assert.match(await page.locator('[data-import-case] > summary').textContent(),/Ledger-ID.*widersprüchliche Quellfelder/);
+   assert.deepEqual(await readDisk(page),stored);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),stored);
+   assert.deepEqual(await writes(),afterWrites);
+  }
+  await picker(duplicate);await closed();
+  await page.locator('#bookingImportResult').getByText(labels.duplicate,{exact:true}).waitFor();
+  assert.deepEqual(await readDisk(page),stored);
+  await undo(blank);
+  const undone=await readDisk(page),undoneWrites=await writes();
+  await drop([otherBranch,original]);await preview();
+  assert.match(await page.locator('#csvReviewStatus').textContent(),/1 neue Buchung ·.*2 offen/);
+  await page.getByText('+0.75 ETH',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-import-case] > summary').filter({hasText:/Ledger-ID.*widersprüchliche Quellfelder/}).count(),2);
+  assert.deepEqual(await readDisk(page),undone);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),undone);
+  assert.deepEqual(await writes(),undoneWrites);
+  await picker(bittrRepeat);await preview();
+  assert.match(await page.locator('#csvReviewStatus').textContent(),/3 neue Buchungen ·.*0 offen/);
+  await page.getByText('Dateien und Formatdetails',{exact:true}).click();
+  const bittrSource=page.locator('[data-csv-profile=bittr]');
+  assert.match(await bittrSource.innerText(),/2 Quellzeilen/);
+  await bittrSource.getByText('1 Formatbefunde',{exact:true}).click();
+  await bittrSource.getByText('Zeile 4 · Identische Wiederholung eines Bittr-Kaufbelegs.',{exact:true}).waitFor();
+  assert.deepEqual(await readDisk(page),undone);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),undone);
+  assert.deepEqual(await writes(),undoneWrites);
+  console.log(name+' AP43.RD.2 · Kraken-Ledger-ID, Bittr-Zeilenstatus, exakte Mengen, Wiederimport und Vorschau');
+ };
  context.on('dialog',async dialog=>{
   if(dialog.type()==='confirm')await dialog.accept();else await dialog.dismiss();
  });
@@ -344,6 +393,8 @@ async function run(name){
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+  await verifyKrakenSourceIdentity();
+  if(identityOnly)return;
   for(const [rows,reason] of [
    [[{},{Status:'Failed'}],/widersprüchliche Statusangaben/],
    [[{'Account xpub':'tb1-fixture-only'}],/Testnetz-Kontokennung/],
@@ -1173,7 +1224,7 @@ async function run(name){
   const beforeConflict=await read();
   await picker([exchange,mixedFile(mixedOut.map((row,i)=>i===0?{...row,txid:fxConversion[2].txid}:row))],true);
   await preview();
-  await page.getByText(/Dieselbe Ledger-ID enthält widersprüchliche Quellfelder/).waitFor();
+  assert.equal(await page.locator('[data-import-case] > summary').filter({hasText:/Dieselbe Ledger-ID enthält widersprüchliche Quellfelder/}).count(),2);
   assert.equal(await page.locator('#saveDialog').isVisible(),false);
   await page.locator('#cancelDialog').click();await closed();
   assert.deepEqual(await read(),beforeConflict);
@@ -1252,7 +1303,7 @@ async function run(name){
 
 for(const engine of (process.env.P0_CSV_ENGINES||'chromium,firefox,webkit').split(',')){
  await run(engine);
- if(!rd6Only&&['127.0.0.1','localhost'].includes(new URL(base).hostname)){
+ if(!rd6Only&&!identityOnly&&['127.0.0.1','localhost'].includes(new URL(base).hostname)){
   await runImportBatchUndo(engine,base);
   await runLinkedRemoval(engine,base);
  }
