@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {preparePortfolioRemoval} from '../src/portfolio-removal.js';
 import {units} from '../src/decimal.js';
 import {previewFlatexJournalImport,usesFlatexJournalImport} from '../src/flatex-journal-import.js';
 import {inspectFlatexFundingGroups} from '../src/flatex-net-settlement.js';
@@ -24,12 +25,12 @@ const legs=(model,booking)=>model.journalEntries.find(j=>j.id===booking.journalE
  .map(p=>[p.role,p.quantityDeltaExact,p.amountBookEURExact]);
 const flows=model=>model.externalCashFlows.map(f=>[f.date,f.amountExactEUR]);
 
-test('Classic parser finds the same order on three distinct source legs and calls the positive account row a buy',()=>{
+test('Classic parser finds the same order on three distinct source legs without treating a positive credit as a buy',()=>{
  const docs=documents('funding');
  const [[execution],[settlement,funding]]=docs.map(doc=>doc.rows);
  assert.deepEqual(docs.map(doc=>doc.type),['depot','account']);
  assert.deepEqual([execution,settlement,funding].map(row=>[row.kind,row.order]),
-  Array.from({length:3},()=>['order-buy',{type:'buy',isin,reference:order}]));
+  ['order-buy','order-buy','order-credit-review'].map(kind=>[kind,{type:'buy',isin,reference:order}]));
  assert.deepEqual([execution.numbers.nominal,execution.numbers.rate,settlement.numbers.amount,funding.numbers.amount],
   ['2.375','8','-19','19']);
  assert.deepEqual([execution,settlement,funding].map(row=>row.dates),[
@@ -252,9 +253,51 @@ test('confirmed accrual pairs close the quantity check while historic lots and s
  assert.deepEqual(model,before);
 });
 
-test('the legacy single-order reconciliation assumes a fee and zero tax from an unexplained difference',()=>{
- const {draft}=planBookingFileSelection(rd6Baseline(),files('opaqueDifference'),{});
- const booking=draft.bookings.find(b=>b.importSource?.externalId==='D-BUY');
- assert.deepEqual([booking.feeEUR,booking.taxEUR,booking.costsVerified],[0.75,0,true]);
- assert.deepEqual(legs(draft,booking),[['asset','2.375','19'],['clearing',null,'-19.75'],['fee',null,'0.75']]);
+test('Classic keeps the gross execution and net debit open without imputing fees or taxes',()=>{
+ const model=rd6Baseline(),before=structuredClone(model);
+ const inputs=files('opaqueDifference');
+ for(const selection of [inputs,[...inputs].reverse(),...inputs.map(input=>[input])]){
+  const first=planBookingFileSelection(model,selection,{});
+  const draft=selection.length===2?first.draft:planBookingFileSelection(first.draft,inputs.filter(f=>!selection.includes(f)),{}).draft;
+  for(const result of [draft,safeImport(JSON.parse(backup(draft,{includeHistory:true})))]){
+   const changes=added(model,result);
+   assert.equal(changes.length,2);
+   const buy=changes.find(b=>b.type==='buy'),cash=changes.find(b=>b.type==='withdraw');
+   assert.deepEqual([buy.feeEUR,buy.taxEUR,buy.costsVerified],[null,null,false]);
+   const entry=result.journalEntries.find(j=>j.id===buy.journalEntryId);
+   assert.equal(entry.flatexOrderCashBookingId,cash.id);
+   assert.equal(entry.evidenceIds.length,2);
+   assert.ok(ledgerQuantityAudit(result).ok);
+   assert.deepEqual(legs(result,buy),[['asset','2.375','19'],['clearing',null,'-19.75'],['clearing',null,'0.75']]);
+   assert.deepEqual(legs(result,cash),[['cash','-19.75','-19.75'],['clearing',null,'19.75']]);
+   assert.deepEqual([security(result).quantityExact,cashPosition(result).quantityExact],['3.625','70.25']);
+   assert.deepEqual(lots(result),[['1.25','10'],['2.375',null]]);
+   assert.deepEqual(flows(result),flows(model));
+   const removed=preparePortfolioRemoval(result,{kind:'booking',ids:[cash.id]});
+   const restored=safeImport(JSON.parse(backup(removed)));
+   assert.deepEqual(legs(restored,buy),[['asset','2.375','19'],['clearing',null,'-19']]);
+   assert.equal(cashPosition(restored).quantityExact,'90');
+   const repeat=planBookingFileSelection(result,inputs,{});
+   assert.equal(repeat.draft,result);
+   assert.equal(repeat.count,0);
+  }
+ }
+ assert.deepEqual(model,before);
+});
+
+test('a separately evidenced fee does not explain an equal order difference',()=>{
+ const model=rd6Baseline(),inputs=files('separateFee');
+ assert.deepEqual(inputs[1].document.rows.map(r=>[r.kind,r.numbers.amount]),
+  [['order-buy','-19.75'],['cash-fee','-0.75']]);
+ const {draft,count}=planBookingFileSelection(model,inputs,{});
+ assert.equal(count,3);
+ const restored=safeImport(JSON.parse(backup(draft)));
+ const bookings=added(model,restored);
+ const buy=bookings.find(b=>b.type==='buy'),fee=bookings.find(b=>b.type==='fee');
+ assert.deepEqual([buy.feeEUR,buy.taxEUR,buy.costsVerified],[null,null,false]);
+ assert.deepEqual(legs(restored,fee),[['cash','-0.75','-0.75'],['fee',null,'0.75']]);
+ assert.equal(restored.journalEntries.flatMap(j=>j.postings).filter(p=>p.role==='fee').length,1);
+ assert.deepEqual([security(restored).quantityExact,cashPosition(restored).quantityExact],['3.625','69.5']);
+ assert.deepEqual(flows(restored),flows(model));
+ assert.equal(planBookingFileSelection(restored,inputs,{}).draft,restored);
 });

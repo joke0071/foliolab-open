@@ -113,7 +113,7 @@ test('changed payloads and conflicting local bindings remain visible, while the 
   const blocked=regular(model,[...pair,incoming,...peer]);
   assert.equal(blocked.draft,model);
   assert.equal(blocked.count,0);
-  assert.ok(blocked.findings.some(f=>/Geldbetrag widerspricht/.test(f.reason)));
+  assert.ok(blocked.findings.some(f=>/Flatex-Gutschrift mit Kaufreferenz/.test(f.reason)));
  }
 });
 

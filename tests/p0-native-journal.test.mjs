@@ -330,23 +330,27 @@ test('Bitpanda variable preamble, swaps, staking and withdrawal network fee use 
 const order='ORDER Kauf IE00SYNTH001 001234567 Ausf hrung';
 const depot=(rows)=>file('depot.csv',nativeFlatexCSV('depot',rows));
 const account=(rows)=>file('account.csv',nativeFlatexCSV('account',rows));
-test('Flatex 9-digit order reconciliation, exact fee and no duplicated settlement in both sequences',()=>{
+test('Flatex 9-digit order reconciliation, exact open difference and no duplicated settlement in both sequences',()=>{
  const d=depot([{5:'2',7:order,9:'10'}]),c=account([{4:order,6:'-21,75000001'}]);
  for(const files of [[d,c],[c,d]]){
   const model=flatexFixture().model,together=take(model,...files).draft;
   const separate=take(restore(take(model,files[0]).draft),files[1]).draft;
   for(const m of [restore(together),restore(separate)]){
    assert.equal(m.positions.find(p=>p.id==='cash').quantityExact,'78.24999999');
-   assert.equal(m.positions.find(p=>p.id==='etf').costBasisExact,'21.75000001');
-   assert.equal(m.bookings.find(b=>b.type==='buy').feeEUR,1.75000001);
+   assert.equal(m.positions.find(p=>p.id==='etf').costBasisExact,null);
+   const trade=m.bookings.find(b=>b.type==='buy');
+   assert.deepEqual([trade.feeEUR,trade.taxEUR,trade.costsVerified],[null,null,false]);
+   assert.deepEqual(m.journalEntries.find(e=>e.type==='buy').postings.map(p=>[p.role,p.amountBookEURExact]),
+    [['asset','20'],['clearing','-21.75000001'],['clearing','1.75000001']]);
    assert.equal(m.journalEntries.find(e=>e.type==='buy').evidenceIds.length,2);
    assert.deepEqual(portfolioExternalFlows(m),[]);
    assert.equal(take(m,...files).count,0);
   }
  }
 });
-test('Flatex neutral lots, split and migration keep exact lots and positive cash distributions',()=>{
- const d=depot([{5:'2',7:order,9:'10'}]),c=account([{4:order,6:'-21,75'}]);
+for(const [debit,basis] of [['-20','20'],['-21,75',null]])
+test('Flatex neutral lots, split and migration preserve basis and cash distributions with debit '+debit,()=>{
+ const d=depot([{5:'2',7:order,9:'10'}]),c=account([{4:order,6:debit}]);
  const initial=take(flatexFixture().model,d,c).draft;
  const other='IE00SYNTH002';
  const changes=depot([
@@ -359,7 +363,7 @@ test('Flatex neutral lots, split and migration keep exact lots and positive cash
  ]);
  const income=account([{0:'05.01.1999',1:'05.01.1999',4:'Ertr gnisaussch ttung IE00SYNTH001',5:'I1',6:'1,25'}]);
  const m=restore(take(initial,changes,income).draft);
- assert.equal(m.positions.find(p=>p.isin===other).costBasisExact,'21.75');
+ assert.equal(m.positions.find(p=>p.isin===other).costBasisExact,basis);
  assert.equal(m.positions.find(p=>p.isin===other).quantityExact,'6');
  assert.equal(m.bookings.filter(b=>b.type==='split'||b.type==='merger').length,2);
  assert.equal(m.bookings.filter(b=>b.type==='dividend').length,1);
@@ -535,17 +539,20 @@ test('Account deletion rejects a stale CAS, then the current revision detaches t
  assert.equal(safeImport(JSON.parse(removed.raw)).bookings.find(b=>b.type==='deliver_out').transferGroupId,undefined);
 });
 
-test('Flatex single sale records the shortfall from gross as a fee after late settlement',()=>{
+test('Flatex single sale keeps the shortfall from gross open after late settlement',()=>{
  const order='ORDER Verkauf IE00SYNTH001 001234568';
  const d=depot([{1:'03.01.1999',2:'03.01.1999',5:'-1',7:order,8:'SALE',9:'12'}]);
  const c=account([{0:'03.01.1999',1:'03.01.1999',4:order,5:'CASH-SALE',6:'11,24999999'}]);
  const holding=take(flatexFixture().model,depot([{5:'2',7:'ORDER Kauf IE00SYNTH001 001234567',9:'10'}]),
-  account([{4:'ORDER Kauf IE00SYNTH001 001234567',6:'-21,75'}])).draft;
+  account([{4:'ORDER Kauf IE00SYNTH001 001234567',6:'-20'}])).draft;
  for(const [first,last] of [[d,c],[c,d]]){
   const m=restore(take(restore(take(holding,first).draft),last).draft);
-  assert.equal(m.bookings.find(b=>b.type==='sell').feeEUR,0.75000001);
-  assert.equal(m.positions.find(p=>p.id==='etf').realizedPnLExact,'0.37499999');
-  assert.equal(m.positions.find(p=>p.id==='cash').quantityExact,'89.49999999');
+  const sale=m.bookings.find(b=>b.type==='sell');
+  assert.deepEqual([sale.feeEUR,sale.taxEUR,sale.costsVerified],[null,null,false]);
+  assert.deepEqual(m.journalEntries.find(j=>j.id===sale.journalEntryId).postings.map(p=>[p.role,p.amountBookEURExact]),
+   [['asset','-12'],['clearing','11.24999999'],['clearing','0.75000001']]);
+  assert.equal(m.positions.find(p=>p.id==='etf').realizedPnLExact,null);
+  assert.equal(m.positions.find(p=>p.id==='cash').quantityExact,'91.24999999');
  }
 });
 
@@ -571,7 +578,7 @@ test('All six native profiles give the same journal quantities and source bindin
  const expected=econ(take(model,...inputs).draft);
  assert.ok(expected.positions.some(([,quantity,basis])=>quantity==='0.0124'&&basis==='500'));
  assert.ok(expected.positions.some(([,quantity,basis])=>quantity==='2'&&basis==='40'));
- assert.ok(expected.positions.some(([,quantity,basis])=>quantity==='2'&&basis==='21.75'));
+ assert.ok(expected.positions.some(([,quantity,basis])=>quantity==='2'&&basis===null));
  assert.deepEqual(expected.flows,['100','100','500']);
  function *permutations(rest,head=[]){
   if(!rest.length){yield head;return;}

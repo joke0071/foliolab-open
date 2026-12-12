@@ -175,7 +175,12 @@ function project(input,encoding,header){
   const orderMatch=m??alt;
   const order=orderMatch?Object.freeze({type:orderMatch[1].toLowerCase()==='kauf'?'buy':'sell',
    isin:orderMatch[2].toUpperCase(),reference:orderMatch[3]}):null;
-  if(order&&kind==='unclassified')kind='order-'+order.type;
+  // Keep the textual reference for conflict checks. A credit cannot settle a purchase.
+  if(order&&kind==='unclassified'){
+   const credit=!dialect&&type==='account'&&order.type==='buy'&&values.amountCurrency==='EUR'&&
+    numbers.amount!==null&&units(numbers.amount)>0n;
+   kind=credit?'order-credit-review':'order-'+order.type;
+  }
   if(kind==='unclassified')issues.push('Quellereignis ungeklärt; keine Buchungsannahme.');
   if(order&&type==='depot'&&order.isin!==values.isin.toUpperCase())issues.push('Ordertext-ISIN widerspricht Depot-ISIN; keine Zuordnung.');
   if(unknown(values.transactionReference))issues.push('Bank-Transaktionsreferenz fehlt; keine globale Identität belegt.');
