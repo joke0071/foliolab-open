@@ -283,6 +283,21 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
    assert.ok(await restoredDialog.locator('[data-history="resume"]').isDisabled());
    await restoredDialog.locator('[data-history="close"]').click();
    await checkEthereumPreview(restored,afterRestore);
+   // A saved scan must not be displayed as belonging to a changed wallet scope.
+   const changedScope=JSON.parse(afterRestore.raw);
+   changedScope.positions.find(p=>p.id==='w02-token').wallet.decimals=25;
+   await restored.locator('#backupFile').setInputFiles(file('synthetic-changed-scope.json','application/json',Buffer.from(JSON.stringify(changedScope))));
+   await restored.locator('#toast').filter({hasText:'Backup wiederhergestellt'}).waitFor();
+   const changedRecord=await read(restored);
+   assert.deepEqual(changedRecord.model.walletHistory,afterRestore.model.walletHistory);
+   await restored.locator('#mobileNav [data-page="positions"]').click();
+   await openHistory(restored);
+   await restoredDialog.locator('[data-history="wallet"]').selectOption('w02-token');
+   await restoredDialog.getByText('Die gespeicherte Ethereum-Historie gehört zu einer anderen Wallet-Konfiguration. Historie neu abrufen und bestätigen.',{exact:true}).waitFor();
+   await restoredDialog.locator('[data-history="view"]').selectOption('events');
+   assert.equal(await restoredDialog.locator('[data-history="records"]').count(),0);
+   assert.ok(await restoredDialog.locator('[data-history="accept"]').isHidden());
+   assert.deepEqual(await read(restored),changedRecord);
   }finally{await fresh.close();}
 
   // Replace the portfolio through the restore entry while this tab retains the old checkpoint.

@@ -24,6 +24,11 @@ export function ethereumHistoryWalletScope(position){
  return sourceDigest(JSON.stringify(['ethereum','1',position.id,position.accountId,wallet.chain,wallet.address.toLowerCase(),
   wallet.chain==='erc20'?wallet.contract?.toLowerCase():null,wallet.chain==='erc20'?Number(wallet.decimals):18]));
 }
+/** Detect a changed configuration for an Ethereum scan with a saved wallet binding. */
+export function ethereumHistoryScopeChanged(session,position){
+ return Boolean(session?.chain==='eth'&&session.walletScopeDigest!==undefined&&
+  session.walletScopeDigest!==ethereumHistoryWalletScope(position));
+}
 export function validateHistorySession(v){
  if(!v||!['btc','eth','sol','cosmos'].includes(v.chain)||!Array.isArray(v.events)||v.events.length>50000||!Array.isArray(v.streams)||v.streams.length>1000)throw Error('Historie ist ungültig oder zu groß.');
  const projected=v.events.map(e=>validateHistoryEvent({...e,source:e.source?source(e.source):null})),streams=v.streams.map(stream);
