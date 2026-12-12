@@ -23,6 +23,8 @@ import {spendReceiveFunding,spendReceiveSwap,earnMigrationRows,krakenCSV} from '
 
 import {readingPurchases,readingLedger,readingIncoming,readingOutgoing,readingTxid} from './bittr-ledger-reading-fixture.mjs';
 
+import {swapOpeningRows,swapFeeRows,swapBalances,swapCSV} from './card16-kraken-swap-fixture.mjs';
+
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
 const engines={chromium,firefox,webkit};
@@ -353,6 +355,48 @@ async function run(name){
   assert.deepEqual(await read(),afterSwap);
   await undo(directionBefore);
   console.log(name+' Kraken spend/receive · widersprüchliche Swap-Richtung, Vorschau und Abbruch ohne Write');
+  await reset();
+
+  await reset();
+  await picker(csvFile('SYN-C16-Opening.csv',swapCSV(swapOpeningRows)));await preview();await save();
+  const swapBefore=await read(),swapDisk=await readDisk(page),swapWrites=await writes();
+  const swapFile=csvFile('SYN-C16-Swap.csv',swapCSV(swapFeeRows));
+  await picker(swapFile);await preview();
+  assert.equal(await page.locator('#saveDialog').isVisible(),true);
+  assert.deepEqual(await readDisk(page),swapDisk);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),swapDisk);assert.deepEqual(await writes(),swapWrites);
+  for(const rows of [
+   [swapFeeRows[0]],
+   [swapFeeRows[0],{...swapFeeRows[1],fee:''}],
+   [swapFeeRows[0],{...swapFeeRows[1],balance:'8.753074086'}],
+   [swapFeeRows[0],{...swapFeeRows[1],type:'spend'}],
+  ]){
+   await picker(csvFile('SYN-C16-Open.csv',swapCSV(rows)));await preview();
+   assert.ok(await page.locator('[data-import-case]').count()>0);
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),swapDisk);assert.deepEqual(await writes(),swapWrites);
+  }
+  await picker(swapFile);await preview();await save();
+  const swapped=await read();
+  assert.equal(swapped.revision,swapBefore.revision+1);
+  assert.equal(swapped.model.bookings.filter(b=>b.type==='swap').length,1);
+  assert.equal(swapped.model.bookings.filter(b=>b.type==='fee').length,0);
+  assert.deepEqual(Object.fromEntries(swapped.model.positions.map(p=>[p.symbol,p.quantityExact])),swapBalances.after);
+  const swapBooking=swapped.model.bookings.find(b=>b.type==='swap');
+  assert.equal(swapBooking.targetQuantityExact,swapBalances.net);
+  assert.ok(swapped.model.positions.every(p=>p.costBasisExact===null));
+  const committed=(await writes()).slice(swapWrites.length);
+  assert.equal(committed.filter(w=>w.key==='portfolio').length,1);
+  assert.equal(new Set(committed.map(w=>w.transaction)).size,1);
+  await open(page);
+  const repeatedSwapDisk=await readDisk(page);
+  await picker({...swapFile,name:'SYN-C16-Reexport.csv'});
+  await page.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();await closed();
+  assert.deepEqual(await readDisk(page),repeatedSwapDisk);
+  await undo(swapBefore);
+  console.log(name+' Karte 16 · Empfangsgebühr einmal, Quellsalden, offene Vorschau, atomarer Commit, Wiederimport und Undo');
   await reset();
 
   const earnMigration=csvFile('Kraken-Earn-Migration.csv',krakenCSV(earnMigrationRows));
