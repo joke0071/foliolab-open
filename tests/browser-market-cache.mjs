@@ -32,7 +32,7 @@ try{
   let rows=[moodRow,fngRow,fedRow];
   if(mode==='older'){
    rows=[moodRow,{...fngRow,observed:'2026-12-03',value:100},
-    observation('fed','nyfed','EFFR',3.1,1)];
+    {...observation('fed','nyfed','EFFR',3.1,1),upstreamNote:'FRED DFF · HTTP 429'}];
   }
   if(mode==='switch'){
    rows=[{...moodRow,series:'DFF',value:99},{...fngRow,provider:'retired-provider',value:99},fedRow];
@@ -126,9 +126,20 @@ try{
  assert.equal(await readValue(fng),'0');
  assert.match(await status.innerText(),/Aktualisierung ausstehend/);
  await checkDetail(fng,[/HTTP 503/,/Alternative.me/]);
+ assert.equal(await readValue(fed),'3,1%');
+ await checkDetail(fed,[/Stand 08.12.2026/,/Federal Reserve Bank of New York/,/FRED DFF · HTTP 429/,/api\/market · HTTP 503/]);
+
+ await context.setOffline(true);
+ await reload();
+ await market.click();
+ await fed.locator('b').filter({hasText:'3,1%'}).waitFor();
+ assert.match(await status.innerText(),/Offline · gespeicherte Werte/);
+ await checkDetail(fed,[/3,1 %/,/Stand 08.12.2026/,/Federal Reserve Bank of New York/,/FRED DFF · HTTP 429/]);
+ assert.equal(requests,4);
 
  mode='switch';
  await reload();
+ await context.setOffline(false);
  await showOnline();
  assert.equal(requests,5);
  for(const cell of [mood,fng])assert.equal(await readValue(cell),'–');

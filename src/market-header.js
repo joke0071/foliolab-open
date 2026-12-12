@@ -91,7 +91,8 @@ export function createMarketHeader(){
    }else content.push(node('p',spec.period));
   }else if(valid)content.push(node('p','Für die Spanne fehlen Vergleichswerte.'));
   if(isOld(row,spec))content.push(node('p','Letzter verfügbarer Datenstand.'));
-  if(row?.upstreamNote||requestFailure)content.push(node('p',row?.upstreamNote||requestFailure));
+  if(row?.upstreamNote)content.push(node('p',row.upstreamNote));
+  if(requestFailure&&requestFailure!==row?.upstreamNote)content.push(node('p',requestFailure));
   const source=valid&&row.provider==='kraken'?{source:'Kraken · UTC-Tagesschluss',url:'https://www.kraken.com/prices/bitcoin'}:
    valid&&row.provider==='nyfed'?{source:'Federal Reserve Bank of New York',url:'https://www.newyorkfed.org/markets/reference-rates/effr'}:spec;
   content.push(sourceLink(source,source.source+' ↗'));
