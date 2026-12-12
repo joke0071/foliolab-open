@@ -13,7 +13,10 @@ function jobCondition(workflow,job){
  return block.match(/^    if: (.+)$/m)?.[1]??'true';
 }
 function evaluate(expression,github,needs={}){
- return Function('github','needs','contains','return ('+expression+')')(github,needs,(body,marker)=>(body??'').includes(marker));
+  return Function('github','needs','contains','format','return ('+expression+')')(
+  github,needs,(body,marker)=>(body??'').includes(marker),
+  (pattern,value)=>pattern.replace('{0}',String(value)));
+
 }
 function event(name,draft=false,action='synchronize',body=''){
  return {event_name:name,ref:'refs/heads/main',event:{action,pull_request:{draft,body,base:{ref:'main'}}}};
@@ -51,7 +54,7 @@ test('return to Draft cancels PR work while main and manual runs never cancel ma
  for(const filename of ['import.yml','wallet-scan-ci.yml','wallet-live-audit.yml','live-initialization-diagnostics.yml']){
   const workflow=read(filename);
   assert.ok(workflow.includes("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"),filename);
-  assert.ok(workflow.includes("github.event.pull_request.number || github.ref"),filename);
+  assert.ok(workflow.includes("github.event.pull_request.number || format('run-{0}', github.run_id)"),filename);
   for(const action of ['ready_for_review','converted_to_draft'])assert.ok(workflow.includes(action),filename);
  }
  for(const job of ['tests'])assert.equal(jobCondition(read('wallet-scan-ci.yml'),job),ready);
@@ -68,4 +71,20 @@ test('stable checks retain real unit, Chromium and full release dependencies',()
  for(const job of ['test','quality-chromium','cross-engine','quality-cross'])assert.ok(source.includes('  '+job+':\n'));
  assert.ok(source.includes('ci:compatibility'));
  assert.match(source,/red Firefox\/WebKit main run takes priority/);
+});
+
+test('three main pushes and manual runs retain independent pending slots while PR runs share a slot',()=>{
+ for(const filename of ['import.yml','wallet-scan-ci.yml','wallet-live-audit.yml','live-initialization-diagnostics.yml']){
+  const workflow=read(filename);
+  const group=workflow.match(/^  group: (.+)$/m)[1];
+  const key=github=>group.replace(/\$\{\{ (.+) \}\}/,(_,expression)=>evaluate(expression,github));
+  const pushes=[101,102,103].map(run_id=>({...event('push'),run_id}));
+  assert.equal(new Set(pushes.map(key)).size,3,filename);
+  const manual={...event('workflow_dispatch'),run_id:104};
+  assert.ok(!pushes.map(key).includes(key(manual)),filename);
+  const pr=(run_id,draft)=>({...event('pull_request',draft),run_id,
+   event:{pull_request:{number:101,draft}}});
+  assert.equal(key(pr(201,false)),key(pr(202,true)),filename);
+  assert.ok(!pushes.map(key).includes(key(pr(201,false))),filename);
+ }
 });

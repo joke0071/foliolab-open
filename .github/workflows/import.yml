@@ -10,8 +10,10 @@ on:
 permissions:
   contents: read
 
+# PRs share a cancellable slot. Every non-PR run needs its own slot so a
+# newer push cannot replace an older pending main run.
 concurrency:
-  group: foliolab-open-pages-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  group: foliolab-open-pages-${{ github.event_name == 'pull_request' && github.event.pull_request.number || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Ready PRs require test (full units + Chromium) and quality-chromium.

@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: live-initialization-diagnostics-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  group: live-initialization-diagnostics-${{ github.event_name == 'pull_request' && github.event.pull_request.number || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   diagnostic:

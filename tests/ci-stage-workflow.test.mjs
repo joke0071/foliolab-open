@@ -276,7 +276,7 @@ test('stage policy rejects missing review event, unsafe gate, reduced deploy dep
 });
 
 test('superseded PR runs share one concurrency group while main remains separate', () => {
-  assert.ok(source.includes("group: foliolab-open-pages-"+'$'+"{{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}"));
+  assert.ok(source.includes("group: foliolab-open-pages-"+'$'+"{{ github.event_name == 'pull_request' && github.event.pull_request.number || format('run-{0}', github.run_id) }}"));
   assert.ok(source.includes("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"));
 });
 
