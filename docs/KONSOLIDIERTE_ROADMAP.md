@@ -204,6 +204,8 @@ Die Speichertransaktion prüft Revision und Zuordnung erneut und verwendet das b
 
 [Historischer Kartenvertrag](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L454-L463) · [Fachtests](../tests/portfolio-edit-actions.test.mjs) · [Browserabnahme](../tests/browser-linked-removal.mjs) · [Integrations- und Paketprüfung](../.github/workflows/import.yml)
 
+Die [vollständige Vertragsprüfung auf Main 469201d](release-evidence/card19-complete-acceptance.md) ordnet jedem historischen Abnahmepunkt die integrierte Implementierung und reproduzierbare synthetische Nachweise zu. Der Abschlussvorschlag umfasst die gesamte Karte und liegt zur unabhängigen Abnahme vor.
+
 ### AP45 · Schnellzugriffe im Android-Langdruckmenü
 
 **Stand und Nachweisgrenze.** Dieser Abschnitt hält den Sollvertrag für native Android-Schnellzugriffe fest. Die Angaben zu einer privaten APK 1.4.10 und Reader-Prüfungen stammen aus [#565](https://github.com/joke0071/foliolab-open/pull/565). Öffentlich prüfbare native Implementierungs- und Gerätebelege stehen aus.
