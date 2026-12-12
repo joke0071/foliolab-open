@@ -1,3 +1,6 @@
+import {savedSonicPrincipalBookings} from './sonic-principal-journal.js';
+import {linkedDetailAnchor} from './section-views.js';
+import {closeModal} from './modal.js';
 import {escapeHTML as esc} from './model.js';
 import {rawQuantity} from './wallet-history-days.js';
 import {previewSpecialChainHistory, specialChainHistory} from './special-chain-history.js';
@@ -48,7 +51,7 @@ function sonicPreview({locator, withdrawalTxid, payment, block, gaps}) {
 }
 
 export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevision,commitPrincipal}) {
-  host.innerHTML = '<p class="small-help" data-special-scope></p>' +
+  host.innerHTML = '<div data-saved-principal></div><p class="small-help" data-special-scope></p>' +
     '<p class="small-help">FolioLab vergleicht die Angaben im Paket lokal. Die Herkunft und Kanonizität der Archivantworten müssen separat geprüft werden. Die Vorschau gilt nur für dieses Fenster.</p>' +
     '<label class="field"><span>Lokales Belegpaket (JSON, höchstens 1 MB)</span>' +
     '<input type="file" accept=".json,application/json"></label>' +
@@ -58,6 +61,18 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
   const output = host.querySelector('[data-special-result]');
   const principal = host.querySelector('[data-principal-preview]');
   let generation = 0, saving = false;
+  function refreshSaved(position) {
+    const saved = savedSonicPrincipalBookings(getModel(),position);
+    host.querySelector('[data-saved-principal]').innerHTML = saved?.rows.length ?
+      '<h3>Sonic-Rückzahlungen im Journal</h3><p>Repräsentierte Position · ' + esc(saved.name) + '</p><ul>' +
+      saved.rows.map(({booking,archived})=>'<li>' + linkedDetailAnchor('booking',booking.id,
+        booking.date + ' · ' + booking.quantityExact + ' S' + (archived?' · archiviert':'')) + '</li>').join('') + '</ul>' : '';
+  }
+  host.addEventListener('click',event=>{
+    const link = event.target.closest('[data-saved-principal] [data-linked-detail]');
+    if (!link || event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!closeModal(host.closest('dialog'),{restoreFocus:false})) event.preventDefault();
+  });
   function reset() {
     generation++;
     fileInput.value = '';
@@ -125,6 +140,7 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
           const draft = stageSonicPrincipal(baseline,checked);
           await commitPrincipal(draft,baseline,revision);
           principal.textContent = 'Principal-Rückzahlung als interner Transfer gebucht.';
+          refreshSaved(getPosition());
         } catch(error) {
           principal.textContent = 'Buchung offen. ' + error.message;
         } finally {
@@ -140,6 +156,7 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
     isSaving:()=>saving,
     refresh(position) {
       reset();
+      refreshSaved(position);
       const kind = specialChainHistory(position);
       host.hidden = !kind;
       host.querySelector('[data-special-scope]').textContent = kind === 'sonic' ?

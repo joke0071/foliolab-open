@@ -1,3 +1,4 @@
+import {linkedObjectBookings} from './position-bookings.js';
 import {exact,units} from './decimal.js';
 import {FX_UNKNOWN} from './fx-state.js';
 import {directSonicPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
@@ -81,4 +82,19 @@ export function stageSonicPrincipal(model,plan) {
   for (const posting of entry.postings) posting.amountBookEURExact=FX_UNKNOWN;
   requireProof(replayJournalQuantities(draft).ok,'Journal und Bestände stimmen nicht überein.');
   return draft;
+}
+
+/** Read saved journal links through the explicit current watch-only representation. */
+export function savedSonicPrincipalBookings(model,selected) {
+  if (!selected?.wallet?.enabled || selected.valuationMode!=='excluded' ||
+      !(selected.wallet.chain==='sonic-stake' ||
+        selected.wallet.chain==='evm' && Number(selected.wallet.chainId)===146)) return null;
+  const representative = model.positions.filter(position=>position.id===selected.representedByPositionId);
+  const [position] = representative;
+  if (representative.length!==1 || position.accountId!==selected.accountId || position.wallet?.enabled ||
+      position.kind!=='crypto' || position.coinId!=='sonic-3' || position.valuationMode!=='included' ||
+      position.representedByPositionId) return null;
+  const linked = linkedObjectBookings(model,'position',position.id);
+  if (!linked) return null;
+  return {name:linked.name,rows:linked.rows.filter(({entry})=>entry.source===SONIC_PRINCIPAL)};
 }

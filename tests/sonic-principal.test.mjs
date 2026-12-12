@@ -4,7 +4,7 @@ import {backup,safeImport} from '../src/model.js';
 import {portfolioExternalFlows,portfolioXirr} from '../src/performance.js';
 import {executeTransaction,replayJournalQuantities} from '../src/transactions.js';
 import {previewSpecialChainHistory} from '../src/special-chain-history.js';
-import {previewSonicPrincipal,stageSonicPrincipal} from '../src/sonic-principal-journal.js';
+import {previewSonicPrincipal,stageSonicPrincipal,savedSonicPrincipalBookings} from '../src/sonic-principal-journal.js';
 import {principalPacket,principalPortfolio,pairedBuys,quantity} from './sonic-principal-fixture.mjs';
 
 const selected = model=>model.positions.find(p=>p.id==='stake-watch');
@@ -130,5 +130,44 @@ test('partial, same-day, unknown-cost and three-lot Sonic funding remain open',a
     const before=structuredClone(model);
     await assert.rejects(plan(model,packet),/Lot/);
     assert.deepEqual(model,before);
+  }
+});
+
+
+test('saved Sonic links use only explicit representation and unique corroborating journal entries',async()=>{
+  const packet=principalPacket(),base=principalPortfolio(packet);
+  const committed=roundtrip(stageSonicPrincipal(base,await plan(base,packet)));
+  const before=backup(committed);
+  const links=savedSonicPrincipalBookings(committed,selected(committed));
+  assert.equal(links.name,'Delegiertes Sonic');
+  assert.equal(links.rows.length,1);
+  assert.equal(links.rows[0].booking.id,committed.bookings[0].id);
+  const archived=structuredClone(committed);
+  archived.bookingPresentation={archivedIds:[committed.bookings[0].id]};
+  assert.equal(savedSonicPrincipalBookings(archived,selected(archived)).rows[0].archived,true);
+  assert.equal(backup(committed),before);
+  assert.equal(savedSonicPrincipalBookings(base,selected(base)).rows.length,0);
+  assert.equal(savedSonicPrincipalBookings(committed,committed.positions.find(p=>p.id==='free-watch')).rows.length,1);
+  for(const change of [
+    (model,watch)=>{watch.representedByPositionId=null;},
+    (model,watch)=>{watch.valuationMode='included';},
+    (model,watch)=>{watch.wallet.chain='btc';},
+    (model,watch)=>{model.positions.find(p=>p.id===watch.representedByPositionId).accountId='other-account';},
+    model=>{model.positions.push(structuredClone(model.positions.find(p=>p.id==='stake-ledger')));}
+  ]){
+    const model=structuredClone(committed),watch=selected(model);
+    change(model,watch);
+    assert.equal(savedSonicPrincipalBookings(model,watch),null);
+  }
+  for(const change of [
+    model=>{model.journalEntries.at(-1).postings[0].accountId='other-account';},
+    model=>{model.bookings.push(structuredClone(model.bookings[0]));},
+    model=>{model.journalEntries.push(structuredClone(model.journalEntries.at(-1)));},
+    model=>{model.journalEntries.at(-1).source='manual';},
+    model=>{model.journalEntries.pop();}
+  ]){
+    const model=structuredClone(committed);
+    change(model);
+    assert.equal(savedSonicPrincipalBookings(model,selected(model)).rows.length,0);
   }
 });

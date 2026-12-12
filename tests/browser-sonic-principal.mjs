@@ -28,6 +28,7 @@ async function checkPrincipalPortfolio(browser,buys) {
     const baseline = await state();
     const dialog = page.locator('#walletHistoryDialog');
     const principal = dialog.locator('[data-principal-preview]');
+    const savedLinks = dialog.locator('[data-saved-principal]');
     const write = principal.getByRole('button',{name:'Principal-Rückzahlung übernehmen'});
     const close = ()=>dialog.getByRole('button',{name:'Schließen',exact:true}).first().click();
     const open = ()=>clickDisclosed(page.locator('[data-action="wallet-history"][data-id="stake-watch"]'));
@@ -40,6 +41,7 @@ async function checkPrincipalPortfolio(browser,buys) {
     };
 
     await open();
+    assert.equal(await savedLinks.getByRole('link').count(),0);
     const gap = structuredClone(packet);
     delete gap.principal.funding.before;
     await choose(gap);
@@ -89,12 +91,28 @@ async function checkPrincipalPortfolio(browser,buys) {
     assert.equal(undone.revision,committed.revision+1);
 
     await open();
+    assert.equal(await savedLinks.getByRole('link').count(),0);
     await choose(packet);
     await confirm();
     await principal.getByText('Principal-Rückzahlung als interner Transfer gebucht.').waitFor();
     const reimported = await state();
     assert.deepEqual(JSON.parse(reimported.raw).journalEntries.at(-1).sonicPrincipal,proof);
     await reloadApp(page);
+    await open();
+    const savedLink=savedLinks.getByRole('link');
+    await savedLink.waitFor();
+    assert.equal(await savedLink.count(),1);
+    assert.match(await savedLinks.innerText(),/Repräsentierte Position · Delegiertes Sonic/);
+    assert.deepEqual(await state(),reimported);
+    await savedLink.click();
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(new URL(page.url()).searchParams.get('page'),'bookings');
+    assert.equal(decodeURIComponent(new URL(page.url()).hash),'#booking-detail='+JSON.parse(reimported.raw).bookings[0].id);
+    const linkedRow=page.locator('[data-booking-id="'+JSON.parse(reimported.raw).bookings[0].id+'"]');
+    await linkedRow.waitFor();
+    assert.ok(await linkedRow.locator('.booking-meta').evaluate(node=>node.open));
+    assert.deepEqual(await state(),reimported);
+    await page.locator('#mobileNav [data-page=positions]').click();
     await open();
     await choose(packet);
     await principal.getByText('Diese Sonic-Auszahlung ist bereits gebucht.').waitFor();
@@ -111,6 +129,11 @@ async function checkPrincipalPortfolio(browser,buys) {
       });
       await restoredPage.waitForFunction(()=>document.querySelector('#toast').textContent.includes('wiederhergestellt'));
       const saved = await readAppState(restoredPage);
+      await restoredPage.locator('#sidebarNav [data-page=positions]').click();
+      await clickDisclosed(restoredPage.locator('[data-action="wallet-history"][data-id="stake-watch"]'));
+      const restoredLink=restoredPage.locator('[data-saved-principal]').getByRole('link');
+      await restoredLink.waitFor();
+      assert.equal(await restoredLink.getAttribute('href'),await savedLink.getAttribute('href'));
       for (const field of ['bookings','journalEntries','externalCashFlows']) {
         assert.deepEqual(JSON.parse(saved.portfolio.raw)[field],JSON.parse(reimported.raw)[field]);
       }
