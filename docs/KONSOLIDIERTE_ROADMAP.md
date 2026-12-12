@@ -206,7 +206,9 @@ Die Speichertransaktion prüft Revision und Zuordnung erneut und verwendet das b
 
 ### AP45 · Schnellzugriffe im Android-Langdruckmenü
 
-**APK 1.4.10 · signiertes Farbupdate auf 1.4.9.** Das vereinfachte Menü wird beim Paketupdate und beim regulären App-Start registriert. Die vier Ziele wurden mit dem eingebetteten Reader in frischen und bestehenden Chromium-Profilen geprüft. Die Abnahme auf einem Android-Gerät steht aus.
+**Stand und Nachweisgrenze.** Dieser Abschnitt hält den Sollvertrag für native Android-Schnellzugriffe fest. Die Angaben zu einer privaten APK 1.4.10 und Reader-Prüfungen stammen aus [#565](https://github.com/joke0071/foliolab-open/pull/565). Öffentlich prüfbare native Implementierungs- und Gerätebelege stehen aus.
+
+**Öffentlicher Web-Umfang.** Das [Webmanifest](../manifest.webmanifest) definiert den normalen Einstieg `./` sowie die Web-/WebAPK-Shortcuts **Positionen** und **Mehr**. Die drei unten geplanten nativen Android-Ziele sind ein eigener Auftrag. Die [WebAPK-Abnahme von Karte 2](release-evidence/sw452-ap45-e08t.json) dokumentiert weiterhin offene Geräteprüfungen.
 
 **Soll.** Im Langdruckmenü genau **Verlauf**, **Positionen** und **Buchungen** in dieser Reihenfolge anbieten. Ein normales Tippen auf das App-Icon öffnet die Übersicht. Die drei Symbole orientieren sich an Google Drive und Google Fotos: einfarbig in hellem Blau (`#4285F4`), klare eher dünne Konturen, einheitliche Strichstärke und optische Größe auf neutralweißem Kreis (`#F7F7F7`). Verlauf erhält eine einfache Kurve, Positionen eine Liste und Buchungen einen Beleg mit gezackter Unterkante.
 
