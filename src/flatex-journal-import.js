@@ -80,13 +80,14 @@ function reconcileOrders(draft){
   if(entry.flatexOrderCashBookingId===settlement.id)continue;
   if(entry.flatexOrderCashBookingId||cash.journal.flatexOrderTradeBookingId)throw Error('Flatex-Order ist bereits anderweitig verbunden.');
   const net=units(cash.facts.cash),gross=units(trade.facts.gross),buy=b.type==='buy';
-  const fee=buy?-net-gross:gross-net;
-  if(fee<0n)continue;
+  const difference=buy?-net-gross:gross-net;
+  if(difference<0n)continue;
   const clearing=entry.postings.find(p=>p.role==='clearing');
   if(!clearing||entry.postings.length!==2)throw Error('Flatex-Order hat keine offene Gegenbuchung.');
   clearing.amountBookEURExact=exact(net);
-  if(fee)entry.postings.push({id:entry.id+':order-fee',role:'fee',positionId:null,accountId:null,
-   quantityDeltaExact:null,amountBookEURExact:exact(fee)});
+  // Match the bank leg exactly. The remaining balance has no proven fee or tax role.
+  if(difference)entry.postings.push({id:entry.id+':order-difference',role:'clearing',positionId:null,accountId:null,
+   quantityDeltaExact:null,amountBookEURExact:exact(difference)});
   entry.status=b.reconciliationStatus='recorded';
   entry.flatexOrderCashBookingId=settlement.id;
   cash.journal.flatexOrderTradeBookingId=b.id;
@@ -95,7 +96,8 @@ function reconcileOrders(draft){
    b.importSource.sourceId,b.accountId,b.importSource.externalId]);
   entry.evidenceIds=[...new Set([tradeEvidence,cashEvidence])];
   cash.journal.evidenceIds=[...new Set([cashEvidence,tradeEvidence])];
-  b.feeEUR=Number(exact(fee));b.taxEUR=0;b.costsVerified=true;
+  b.feeEUR=b.taxEUR=difference?null:0;
+  b.costsVerified=difference===0n;
   b.importSource.ownedSnapshot=bookingOwnership(draft,b);
   settlement.importSource.ownedSnapshot=bookingOwnership(draft,settlement);
   affected.add(b.positionId);evidenceUpdates++;
@@ -217,6 +219,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
    bankEvidenceUpdates++;continue;
   }
   affected.add(position.id);
+  if(row.kind==='order-credit-review')throw Error('Flatex-Gutschrift mit Kaufreferenz: Herkunft und Gegenbuchung sind offen.');
   if(tradeKinds.has(row.kind)){
    const facts=orderFacts(row,doc.type,position);
    if(doc.type==='depot'){

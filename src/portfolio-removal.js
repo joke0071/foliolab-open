@@ -294,7 +294,7 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
   if(entry.flatexOrderCashBookingId&&bookings.has(entry.flatexOrderCashBookingId)){
    delete entry.flatexOrderCashBookingId;
    entry.evidenceIds=entry.evidenceIds?.slice(0,1);
-   entry.postings=entry.postings.filter(post=>post.role!=='fee');
+   entry.postings=entry.postings.filter(post=>post.role!=='fee'&&post.id!==entry.id+':order-difference');
    const clearing=entry.postings.find(post=>post.role==='clearing');
    clearing.amountBookEURExact=exact(-money(entry.postings.find(post=>post.role==='asset').amountBookEURExact));
    b.feeEUR=null;b.taxEUR=null;b.costsVerified=false;

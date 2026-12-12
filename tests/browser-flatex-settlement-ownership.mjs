@@ -231,7 +231,7 @@ async function verifyOwnership(){
   for(const select of [picker,drop]){
    await select(page,[...pair,incoming]);
    await preview(page);
-   assert.match(await page.locator('#csvReview').innerText(),/Geldbetrag widerspricht der Order-Richtung/);
+   assert.match(await page.locator('#csvReview').innerText(),/Flatex-Gutschrift mit Kaufreferenz/);
    assert.equal(await page.locator('#saveDialog').isVisible(),false);
    await abort(page);
    assert.deepEqual(await read(page),start);

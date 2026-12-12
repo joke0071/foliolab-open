@@ -18,7 +18,15 @@ P0_CSV_ENGINES=chromium node tests/browser-p0-multi-csv.mjs --ap43-rd6
 
 Mit `P0_CSV_CHROMIUM` lässt sich eine vorhandene Chromium-Installation angeben. Der Browserlauf prüft dieselbe Vorschau über den Tastaturpicker und Drag-and-drop. Vor der Auswahl, in der offenen Vorschau und nach `Escape` vergleicht er das gespeicherte Modell, die Revision, den Undo-Zustand und die IndexedDB-Schreibaufrufe. Der bestehende Integrationsworkflow führt die Planertests und den Browserfall über seinen regulären Testaufruf aus.
 
-## Reproduzierter Codebefund
+## SW537 · Rollen und Kosten im Classic-Journal
+
+Der reguläre Import unterscheidet im Classic-Konto die positive EUR-Gutschrift mit bloßer Kaufreferenz von der negativen Abrechnung. Die Gutschrift bleibt mit Bankreferenz, Ordertext, Buchtag und Valuta zur Prüfung offen. Auch mit passendem Gegenbetrag gibt es keine Teilfreigabe, Finanzierungsannahme oder Rückdatierung.
+
+Bei einem eindeutig verbundenen Einzelkauf oder Verkauf bleiben beide Belege verknüpft. Die nach Abgleich von Bruttoausführung und Nettobetrag verbleibende Differenz steht als mengenloser Rest im Verrechnungskonto. Gebühr, Steuer und davon abhängige Kostenbasis oder Ergebnis bleiben unbekannt. Die synthetische Kontrolle startet mit 90 EUR. Nach dem Kauf über 19 EUR und dem Kontobeleg über −19,75 EUR verbleiben 70,25 EUR. Eine eigenständig belegte Depotgebühr über weitere 0,75 EUR führt zu 69,50 EUR und genau einem Gebührenposting. Das Entfernen des Kontobelegs löst die Zuordnung samt Differenz wieder auf. Bestehende Buchungen werden nicht nachträglich umgeschrieben.
+
+Die folgenden Befunde beschreiben den Ausgangsstand von #553. Der private Nachweis für 357/357 Fälle, die Herkunft der Gutschriften und die Freigabe der Steuersperre bleiben offen.
+
+## Reproduzierter Codebefund vor SW537
 
 1. Der [Classic-Parser](../../src/flatex-native.js) bewahrt Buchtag, Valuta, Geldzeichen und getrennte Quellidentitäten. Der Fallback `order && kind === 'unclassified'` macht aus `Kauf <ISIN> <neunstellige Referenz>` auch bei positivem Kontobetrag `order-buy`. Die Depotfüllung, die negative Abrechnung und der separate positive Zahlungseingang tragen dadurch dieselbe Quellklassifikation. Im Repro entstehen daraus keine Doppelbuchungen im Journal, weil die folgende Sperre greift.
 2. Der [Orderabgleich](../../src/flatex-settlements.js) prüft für Käufe negative Kontobeträge. Die [Nettoprüfung](../../src/flatex-net-settlement.js) erhält für die Dreiergruppe keinen Abrechnungspartner, obwohl der negative Originalbeleg vorhanden ist. `inspectFlatexFundingGroups` setzt ein gültiges 1:1-Paar voraus und liefert in diesem Fall ebenfalls keinen Vorschlag.

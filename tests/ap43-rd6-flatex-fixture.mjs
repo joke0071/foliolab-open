@@ -62,6 +62,10 @@ export const rd6Cases={
  funding:files([execution],[settlement,funding()]),
  lateFunding:files([execution],[settlement,{...funding(),0:'09.02.2001',1:'09.02.2001'}]),
  explicitDeposit:files([execution],[settlement,cash('C-FUNDING','Einzahlung Test-Sparplan extern','19','07.02.2001','08.02.2001')]),
+ separateFee:files([execution],[
+  {...settlement,4:'Kauf '+isin+' '+order,6:'-19,75'},
+  cash('C-SEPARATE','Depotgebühr Test','-0,75','07.02.2001','08.02.2001'),
+ ]),
  opaqueDifference:files([execution],[{...settlement,6:'-19,75'}]),
  foreignOrder:files([execution],[settlement,funding(isin,otherOrder)]),
  foreignIsin:files([execution],[settlement,funding(otherIsin,order)]),
@@ -83,15 +87,15 @@ export const rd6Cases={
  ]),
 };
 
-const wrongCashDirection='Flatex-Geldbetrag widerspricht der Order-Richtung.';
+const openCredit='Flatex-Gutschrift mit Kaufreferenz: Herkunft und Gegenbuchung sind offen.';
 export const rd6HoldReasons={
- funding:wrongCashDirection,
- lateFunding:wrongCashDirection,
- foreignOrder:wrongCashDirection,
- foreignIsin:wrongCashDirection,
- fundedFills:wrongCashDirection,
+ funding:openCredit,
+ lateFunding:openCredit,
+ foreignOrder:openCredit,
+ foreignIsin:openCredit,
+ fundedFills:openCredit,
  cancellation:'Flatex-Quellereignis benötigt einen gesonderten Abgleich.',
- fundedCancellation:wrongCashDirection,
+ fundedCancellation:openCredit,
  taxLotHold:'Steuerliche Depotumbuchung ist ohne mengenneutralen Gegenbeleg offen.',
  unpairedAccrualTax:'Steuerliche Depotumbuchung ist ohne mengenneutralen Gegenbeleg offen.',
 };

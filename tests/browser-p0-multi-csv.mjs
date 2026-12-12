@@ -316,7 +316,29 @@ async function run(name){
    }
   }
   assert.deepEqual(jsErrors,[]);
-  console.log(name+' AP43.RD.6 · Classic-Picker und Drop, bestehender Rückhalt, Vorschau/Abbruch ohne Writes');
+  const difference=rd6Cases.opaqueDifference;
+  const rd6Disk=await readDisk(page);
+  await picker(difference);await preview();
+  assert.deepEqual(await readDisk(page),rd6Disk);
+  await page.keyboard.press('Escape');await closed();
+  assert.deepEqual(await readDisk(page),rd6Disk);
+  assert.deepEqual(await writes(),writesBeforeRD6);
+  await picker(difference);await preview();await save();
+  const afterRD6=await read();
+  assert.equal(afterRD6.revision,beforeRD6.revision+1);
+  assert.deepEqual(afterRD6.model.positions.map(p=>p.quantityExact).sort(),['3.625','70.25']);
+  const changes=afterRD6.model.bookings.filter(b=>!beforeRD6.model.bookings.some(old=>old.id===b.id));
+  assert.equal(changes.length,2);
+  const purchase=changes.find(b=>b.type==='buy');
+  assert.deepEqual([purchase.feeEUR,purchase.taxEUR,purchase.costsVerified],[null,null,false]);
+  await open(page);
+  const rd6Saved=await readDisk(page);
+  await picker([...difference].reverse());
+  await page.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();await closed();
+  assert.deepEqual(await readDisk(page),rd6Saved);
+  await undo(beforeRD6);
+  assert.deepEqual(jsErrors,[]);
+  console.log(name+' AP43.RD.6 · Gutschrift offen, Differenz ohne Gebührenannahme, Picker/Drop, Abbruch, Wiederimport und Undo');
   if(rd6Only)return;
   await reset();
   await page.evaluate(()=>navigator.serviceWorker.ready);
@@ -548,8 +570,11 @@ async function run(name){
   assert.deepEqual(quantities('BTC'),['0','0.0251']);
   assert.deepEqual(quantities('ETH'),['0.125','0.99','2']);
   const etf=m.positions.find(p=>p.isin==='IE00SYNTH001');
-  assert.equal(etf.costBasisExact,'21.75000001');
-  assert.equal(m.bookings.find(b=>b.positionId===etf.id).feeEUR,1.75000001);
+  assert.equal(etf.costBasisExact,null);
+  const flatexBuy=m.bookings.find(b=>b.positionId===etf.id);
+  assert.deepEqual([flatexBuy.feeEUR,flatexBuy.taxEUR,flatexBuy.costsVerified],[null,null,false]);
+  assert.deepEqual(m.journalEntries.find(j=>j.id===flatexBuy.journalEntryId).postings.map(p=>[p.role,p.amountBookEURExact]),
+   [['asset','20'],['clearing','-21.75000001'],['clearing','1.75000001']]);
   const costs=replayJournalQuantities(m,{includeCosts:true}).costs;
   const incoming=m.bookings.filter(b=>b.type==='deliver_in'&&b.transferGroupId);
   assert.equal(incoming.length,2);
