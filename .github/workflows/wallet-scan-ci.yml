@@ -4,10 +4,15 @@ on:
     branches:
       - fix/sonic-benqi-solana-staking-wallet-scan
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches:
       - main
+concurrency:
+  group: wallet-scan-ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   tests:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

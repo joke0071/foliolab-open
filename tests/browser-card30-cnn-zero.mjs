@@ -20,14 +20,14 @@ const html = `<!doctype html><html lang="de"><meta charset="utf-8">
 const source = 'CNN · synthetische Testdaten';
 const sourceUrl = 'https://www.cnn.com/markets/fear-and-greed';
 const now = Date.parse('2026-12-05T12:00:00Z');
-const observation = (id, value, observed) => ({
-  id, value, observed, fetched: new Date(now).toISOString(), expires: now + 3600000,
+const observation = (id, provider, series, value, observed) => ({
+  id, provider, series, value, observed, fetched: new Date(now).toISOString(), expires: now + 3600000,
   range: {low: 0, high: 100},
 });
 const rows = [
-  {...observation('usMood', 66, '2026-12-04'), momentum: .042, volatility: .118},
-  observation('fng', 31, '2026-12-05'),
-  observation('cnnTest', 0, '2026-12-03'),
+  {...observation('usMood', 'fred', 'SP500:foliolab-mood-v1', 66, '2026-12-04'), momentum: .042, volatility: .118},
+  observation('fng', 'alternative-me', 'crypto-fng', 31, '2026-12-05'),
+  observation('cnnTest', 'synthetic', 'cnn-fixture', 0, '2026-12-03'),
 ];
 
 const browser = await chromium.launch({headless: true});
@@ -82,7 +82,7 @@ try {
     });
 
     // Register only in this browser document, before invoking the existing renderer.
-    indicators.push({id: 'cnnTest', label: ['CNN', 'Test'], name: 'CNN Fear & Greed · Testvorschau',
+    indicators.push({id: 'cnnTest', primary: ['synthetic', 'cnn-fixture'], label: ['CNN', 'Test'], name: 'CNN Fear & Greed · Testvorschau',
       source, url: sourceUrl, description: 'Synthetischer Datensatz zum US-Aktienindex.', period: 'Skala 0–100', age: 7});
     createMarketHeader();
   }, {source, sourceUrl});

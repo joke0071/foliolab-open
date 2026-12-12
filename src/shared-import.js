@@ -11,7 +11,7 @@ import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
 import {BITPANDA_SOURCE,previewBitpandaImport,confirmBitpandaImport,prepareBitpandaSourcePlan} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.js';
-import {openingOverlap,openingOverlapText,journalOpeningIndex} from './transactions.js';
+import {openingOverlap,openingOverlapText,journalOpeningIndex,KRAKEN_FIAT_EXCHANGE} from './transactions.js';
 import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,importWasDeleted,sourceUnmodified,inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
 import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
@@ -777,7 +777,7 @@ function automaticKraken(model,files,review){
  const inputs=files.map(file=>file.document);
  const selectedGroups=review?.held.size?prepareKrakenSourcePlan(inputs,{nativeAccounting:true}).groups
   .filter(g=>!review.held.has(JSON.stringify([KRAKEN_SOURCE,g.id]))).map(g=>g.id):null;
- const plan=previewKrakenImport(base,inputs,assignments,{nativeAccounting:true,selectedGroups});
+ const plan=previewKrakenImport(base,inputs,assignments,{nativeAccounting:true,selectedGroups,existingPositions:new Set(model.positions.map(p=>p.id))});
  const applied=plan.groups.filter(g=>g.status==='ready');
  if(!review&&!applied.length&&plan.issues.length)throw Error([...new Set(plan.issues.map(i=>i.message))].slice(0,4).join(' '));
  const findings=importGroupFindings(plan);
@@ -792,8 +792,11 @@ function automaticKraken(model,files,review){
  draft.openingPositions=draft.openingPositions.filter(o=>retainedPositions.has(o.positionId));
  const persisted=model.csvSourceState??{version:1,bindings:[],links:[]}, stored=new Set(persisted.links.map(link=>link.key));
  const appliedGroups=new Set(applied.map(g=>g.id)), addedByGroup=new Map();
+ const mixedJournals=new Set(draft.journalEntries.filter(entry=>entry.krakenMixedAllocation).map(entry=>entry.id));
  for(const booking of draft.bookings)if(appliedGroups.has(booking.importSource?.fileId)){
   addedByGroup.set(JSON.stringify([booking.importSource.fileId,booking.positionId]),booking.id);
+  if(mixedJournals.has(booking.journalEntryId)||booking.reconciliationStatus===KRAKEN_FIAT_EXCHANGE)
+   addedByGroup.set(JSON.stringify([booking.importSource.fileId,booking.targetPositionId]),booking.id);
  }
  const linked=new Map();
  for(const row of identity.rows){
@@ -814,7 +817,7 @@ function automaticKraken(model,files,review){
 function importGroupFindings(plan){
  return plan.groups.flatMap(group=>{
   const reason=group.message??openingOverlapText[group.status];
-  return reason?[{id:group.id,reason}]:[];
+  return reason?[{id:group.id,reason,...(group.fiatCredit?{fiatCredit:group.fiatCredit,line:group.fiatCredit.line,fileIndex:group.fileIndex}:{}),...(group.status==='ignored'?{ignored:true,line:group.line,fileIndex:group.fileIndex}:{})}]:[];
  });
 }
 
@@ -875,6 +878,63 @@ function automaticFlatex(model,files,review){
  return outcome(preview.preview,reviewCount?['Weitere Flatex-Belege benötigen einen zusammengehörigen Abgleich.']:[]);
 }
 
+// Check the original BTC observations before either wallet path discards failed rows.
+// A Ledger-only first import must not seed a contradictory mainnet leg for a later Bittr file.
+function checkLedgerBitcoinIncoming(model,operations){
+ const confirmed=new Set(),failed=new Set();
+ for(const row of operations){
+  if(row.currency?.toUpperCase()!=='BTC'||row.type!=='IN'||!/^[a-f0-9]{64}$/i.test(row.txid))continue;
+  const hash=row.txid.toLowerCase();
+  if(row.status==='Failed')failed.add(hash);
+  if(row.status!=='Confirmed')continue;
+  // Match a native network prefix with its encoding, or an explicitly labelled prefix.
+  // An opaque account identifier can share the first letters of an extended key.
+  const account=row.accountIdentity;
+  if(/^(?:tb1|bcrt1)(?:-|[ac-hj-np-z02-9]{6,87}$)/i.test(account)||
+   /^(?:tpub|upub|vpub)(?:-|[1-9A-HJ-NP-Za-km-z]{107}$)/.test(account))
+   throw Error('Ledger-BTC-Eingang offen: Testnetz-Kontokennung passt nicht zum Bitcoin-Mainnet.');
+  confirmed.add(hash);
+ }
+ if(!failed.size)return;
+ const priorIncoming=model.journalEntries.some(entry=>entry.source==='ledger-live-csv-v1'&&entry.type==='deliver_in'&&
+  entry.importTransfer?.network==='bitcoin'&&failed.has(entry.importTransfer.hash));
+ if(priorIncoming||[...confirmed].some(hash=>failed.has(hash)))
+  throw Error('Ledger-BTC-Eingang offen: widersprüchliche Statusangaben für dieselbe Bitcoin-TXID (Confirmed und Failed).');
+}
+
+// Documentary CSV relationships, independent of whether the package can produce a draft.
+// Retain native purchase IDs and Ledger scope. No account or chain ownership is inferred.
+function bitcoinReadingHints(files){
+ const input=combineUnifiedBitcoinDocuments(files.map(file=>file.document));
+ const purchases=new Map();
+ for(const receipt of input.receipts){
+  const group=purchases.get(receipt.txid)??[];
+  group.push(receipt);purchases.set(receipt.txid,group);
+ }
+ const hints=[];
+ for(const [txid,receipts] of purchases){
+  const incoming=input.operations.filter(row=>row.currency==='BTC'&&row.type==='IN'&&row.txid?.toLowerCase()===txid);
+  if(incoming.length!==1)continue;
+  const [row]=incoming;
+  const dirtyObservation=files.some(file=>file.document.operations?.some(observation=>
+   observation.observationId===row.observationId&&observation.issues.length));
+  if(dirtyObservation)continue;
+  try{checkLedgerBitcoinIncoming({journalEntries:[]},incoming);}catch{continue;}
+  if(row.status!=='Confirmed'||row.issues.length||!row.accountIdentity||
+   row.amountExact===null||row.feeExact===null||units(row.feeExact)<0n||
+   units(row.feeExact)%10n**10n!==0n||units(row.amountExact)%10n**10n!==0n||
+   receipts.some(receipt=>receipt.timestamp>row.timestamp))continue;
+  const total=receipts.reduce((sum,receipt)=>sum+units(receipt.netBTC),0n);
+  if(total!==units(row.amountExact))continue;
+  hints.push({txid,ledgerId:row.observationId,ledgerScopeId:row.scopeId,netSats:String(total/10n**10n),
+   purchases:receipts.map(receipt=>({id:receipt.id,timestamp:receipt.timestamp,fiatEUR:receipt.fiatEUR,
+    serviceFeeEUR:receipt.serviceFeeEUR,grossSats:String(units(receipt.grossBTC)/10n**10n),
+    miningFeeSats:String(units(receipt.miningFeeBTC)/10n**10n),netSats:String(units(receipt.netBTC)/10n**10n)}))
+    .sort((a,b)=>a.id.localeCompare(b.id))});
+ }
+ return hints.sort((a,b)=>a.txid.localeCompare(b.txid));
+}
+
 function automaticPackage(model,kind,files,review){
  if(kind==='generic')return automaticGeneric(model,files);
  if(kind==='kraken'){
@@ -888,7 +948,7 @@ function automaticPackage(model,kind,files,review){
  }
  if(kind==='flatex')return automaticFlatex(model,files,review);
  if(kind==='bitpanda'){
-  const inputs=files.map(file=>file.document),source=prepareBitpandaSourcePlan(inputs),base=structuredClone(model);
+  const inputs=files.map(file=>file.document),source=prepareBitpandaSourcePlan(inputs,model),base=structuredClone(model);
   const oldBindings=new Map(),assignments={},generated=new Set();
   for(const booking of model.bookings){
    if(booking.importSource?.sourceId!==BITPANDA_SOURCE)continue;
@@ -924,7 +984,7 @@ function automaticPackage(model,kind,files,review){
    assignments[stream]=id;
   };
   for(const row of source.groups){
-   if(row.earnStreamId&&!oldBindings.has(row.earnStreamId))continue;
+   if(row.ignoreReason||row.conflict||row.earnStreamId&&!oldBindings.has(row.earnStreamId))continue;
    assign(row.streamId,row.asset,row.values['Asset class']==='Fiat'?'cash':'crypto');
    assign(row.cashStreamId,row.values.Fiat,'cash');
    if(row.earnStreamId&&oldBindings.get(row.earnStreamId)?.size===1)assignments[row.earnStreamId]=[...oldBindings.get(row.earnStreamId)][0];
@@ -933,28 +993,31 @@ function automaticPackage(model,kind,files,review){
    .map(row=>[row.id,'included']));
   const selectedGroups=review?.held.size?source.groups.filter(row=>![row.id,row.swapPartner].some(id=>
    review.held.has(JSON.stringify([BITPANDA_SOURCE,id])))).map(row=>row.id):null;
-  let preview=previewBitpandaImport(base,inputs,assignments,{netConfirmed:true,nativeAccounting:true,feeModes,selectedGroups});
+  const options={netConfirmed:true,nativeAccounting:true,feeModes,
+   ...(review?{fiatCredits:review.fiatCredits??{},fiatCreditModel:model}:{})};
+  let preview=previewBitpandaImport(base,inputs,assignments,{...options,selectedGroups});
   const findings=importGroupFindings(preview);
   if(review&&preview.issues.length){
    // A swap with a disputed leg must stay out as a unit.
    const blocked=new Set(preview.issues.map(issue=>issue.id));
    const accepted=source.groups.filter(row=>(selectedGroups===null||selectedGroups.includes(row.id))&&
     !blocked.has(row.id)&&!blocked.has(row.swapPartner)).map(row=>row.id);
-   preview=previewBitpandaImport(base,inputs,assignments,{netConfirmed:true,nativeAccounting:true,feeModes,selectedGroups:accepted});
+   preview=previewBitpandaImport(base,inputs,assignments,{...options,selectedGroups:accepted});
   }
   if(!review&&preview.issues.length)throw Error([...new Set(preview.issues.map(i=>i.message))].slice(0,4).join(' '));
-  if(!preview.ready)return {draft:model,duplicates:preview.duplicates,findings,
+  if(!preview.ready&&!preview.evidenceUpdates)return {draft:model,duplicates:preview.duplicates,findings,
    excluded:review?[]:preview.groups.map(group=>openingOverlapText[group.status]).filter(Boolean)};
   const draft=preview.simulated,used=new Set(draft.journalEntries.flatMap(j=>j.postings.map(p=>p.positionId)));
   draft.positions=draft.positions.filter(p=>!generated.has(p.id)||used.has(p.id));
   const ids=new Set(draft.positions.map(p=>p.accountId));
   draft.accounts=draft.accounts.filter(a=>model.accounts.some(old=>old.id===a.id)||ids.has(a.id));
   draft.openingPositions=draft.openingPositions.filter(o=>!generated.has(o.positionId)||used.has(o.positionId));
-  return {draft,duplicates:preview.duplicates,findings};
+  return {draft,duplicates:preview.duplicates,findings,evidenceUpdates:preview.evidenceUpdates};
  }
  if(kind==='bitcoin'){
   const wallets=model.positions.filter(p=>p.wallet?.enabled&&['btc','btc-hd'].includes(p.wallet.chain));
   const input=combineUnifiedBitcoinDocuments(files.map(file=>file.document));
+  checkLedgerBitcoinIncoming(model,input.operations);
   if(wallets.length===1&&wallets[0].wallet.enabled&&
    (input.receipts.length||input.operations.some(row=>row.type==='IN'&&row.currency==='BTC'))){
    const preview=previewUnifiedBitcoin(model,input,wallets[0].id);
@@ -1011,6 +1074,10 @@ export function planBookingFileSelection(model,documents,review){
    findings.push({files:[file.name],reason:failures.get(file)});
   }
   if(!valid.length)continue;
+  if(kind==='bitcoin'&&!blocked.length){
+   const hints=bitcoinReadingHints(valid);
+   if(hints.length)report.bitcoinReadingHints=hints;
+  }
   try{
    if(!review&&blocked.length&&kind!=='generic')throw Error('Die zusammengehörige Gruppe enthält einen nicht lesbaren oder nicht eindeutig bewerteten Beleg.');
    const result=automaticPackage(draft,kind,valid,review);

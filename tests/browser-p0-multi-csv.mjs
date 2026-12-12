@@ -15,7 +15,13 @@ import {runLinkedRemoval} from './browser-linked-removal.mjs';
 import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
-import {bitpanda,depot,ethIn,flatexCash,kraken,ledger,reward,six} from './p0-multi-csv-fixture.mjs';
+import {bitpanda,bitpandaCreditFile,bitpandaCreditRow,bitpandaCreditWallet,bitpandaDependentPurchase,bittr,csvFile,
+ depot,ethIn,failedSolanaFee,flatexCash,kraken,ledger,reward,six,solanaOpening} from './p0-multi-csv-fixture.mjs';
+import {fxConversion,fxFile,fxFunding,fxReuseFee} from './kraken-fiat-exchange-fixture.mjs';
+import {mixedFile,mixedFunding,mixedOut,mixedBack,expectedOut,expectedBack,byWallet} from './kraken-mixed-allocation-fixture.mjs';
+import {spendReceiveFunding,spendReceiveSwap,earnMigrationRows,krakenCSV} from './kraken-ledger-fixture.mjs';
+
+import {readingPurchases,readingLedger,readingIncoming,readingOutgoing,readingTxid} from './bittr-ledger-reading-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const require=createRequire(import.meta.url);
@@ -282,6 +288,138 @@ async function run(name){
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
+  for(const [rows,reason] of [
+   [[{},{Status:'Failed'}],/widersprüchliche Statusangaben/],
+   [[{'Account xpub':'tb1-fixture-only'}],/Testnetz-Kontokennung/],
+  ]){
+   const disk=await readDisk(page),initialWrites=await writes();
+   await picker([bittr,ledger('Bittr-Gegenbeleg.csv',rows)]);await preview();
+   await page.locator('[data-import-case] summary').filter({hasText:reason}).waitFor();
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   assert.deepEqual(await readDisk(page),disk);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),disk);
+   assert.deepEqual(await writes(),initialWrites);
+  }
+  for(const rows of [
+   [readingIncoming,readingOutgoing],
+   [{...readingIncoming,'Operation Amount':'0.00582813'},readingOutgoing],
+   [readingIncoming,{...readingIncoming,Status:'Failed'},readingOutgoing],
+   [{...readingIncoming,'Account xpub':'tb1-fixture-only'},readingOutgoing],
+  ]){
+   const inputs=[readingPurchases,readingLedger(rows)],disk=await readDisk(page),initialWrites=await writes();
+   const matched=rows[0]===readingIncoming&&rows.length===2;
+   await picker(inputs);await preview();
+   for(const repeat of [false,true]){
+    if(repeat){await drop(inputs.map(file=>({...file,name:'Wiederwahl-'+file.name})));await preview();}
+    assert.equal(await page.locator('[data-bitcoin-reading]').count(),matched?1:0);
+    if(matched){
+     await page.locator('[data-bitcoin-reading] summary').click();
+     const text=await page.locator('[data-bitcoin-reading]').innerText();
+     for(const value of [readingTxid,'582812','464522','651','463871','118976','35','118941','164.79','48.23'])
+      assert.ok(text.includes(value),value);
+     await page.locator('[data-import-case] summary').filter({hasText:/Gebühr oder Nullgebühr/}).waitFor();
+    }
+    assert.equal(await page.locator('#saveDialog').isVisible(),false);
+    assert.deepEqual(await readDisk(page),disk);
+    await page.locator('#cancelDialog').click();await closed();
+    assert.deepEqual(await readDisk(page),disk);
+    assert.deepEqual(await writes(),initialWrites);
+   }
+  }
+  console.log(name+' Bittr/Ledger · lesende Kaufbeziehungen, fehlende Gebühr, 1 Sat, Failed, Testnetz, Wiederwahl und IDB');
+
+  const directionOpening=csvFile('Kraken-Swap-Anfang.csv',krakenCSV([spendReceiveFunding]));
+  await picker(directionOpening);await preview();await save();
+  const directionBefore=await read(),directionDisk=await readDisk(page),directionWrites=await writes();
+  for(const wrongTypes of [['receive','receive'],['spend','spend'],['receive','spend']]){
+   const disputed=csvFile('Kraken-Swap-Richtung.csv',krakenCSV(spendReceiveSwap.map((row,i)=>({...row,type:wrongTypes[i]}))));
+   await picker(disputed);await preview();
+   await page.locator('[data-import-case] summary').filter({hasText:/spend\/receive: Vorzeichen/}).waitFor();
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   assert.deepEqual(await readDisk(page),directionDisk);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),directionDisk);
+   assert.deepEqual(await writes(),directionWrites);
+  }
+  const validSwap=csvFile('Kraken-Swap-Belegt.csv',krakenCSV(spendReceiveSwap));
+  await picker(validSwap);await preview();await save();
+  const afterSwap=await read();
+  assert.equal(afterSwap.model.bookings.filter(b=>b.type==='swap').length,1);
+  assert.equal(afterSwap.model.positions.find(p=>p.symbol==='BTC').quantityExact,'0.08');
+  assert.equal(afterSwap.model.positions.find(p=>p.symbol==='ETH').quantityExact,'3');
+  await picker(validSwap);
+  await page.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();await closed();
+  assert.deepEqual(await read(),afterSwap);
+  await undo(directionBefore);
+  console.log(name+' Kraken spend/receive · widersprüchliche Swap-Richtung, Vorschau und Abbruch ohne Write');
+  await reset();
+
+  const earnMigration=csvFile('Kraken-Earn-Migration.csv',krakenCSV(earnMigrationRows));
+  const beforeMigration=await readDisk(page),beforeMigrationWrites=await writes();
+  await picker(earnMigration);await preview();
+  for(const reimport of [false,true]){
+   if(reimport){await drop([{...earnMigration,name:'Kraken-Earn-Wiederwahl.csv'}]);await preview();}
+   await page.locator('[data-import-case] summary').filter({hasText:/Kraken Earn-Migration bleibt offen/}).waitFor();
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),beforeMigration);
+   assert.deepEqual(await writes(),beforeMigrationWrites);
+  }
+  console.log(name+' Kraken Earn-Migration · regulärer Picker, offene Review, Wiederwahl ohne Write');
+
+  await picker(ledger('Solana-Eingang.csv',[{...solanaOpening,'Operation Amount':'0.1'}]));
+  await preview();await save();
+  const beforeFee=await read(),feeDisk=await readDisk(page);
+  const solanaFee=ledger('Solana-Gebühr.csv',[failedSolanaFee]);
+  const disputedFee=ledger('Solana-Konflikt.csv',[failedSolanaFee,{...failedSolanaFee,Status:'Confirmed'}]);
+  await picker(disputedFee);await preview();
+  await page.getByText(/widersprüchliche Solana-Belege/).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),feeDisk);
+
+  await picker(solanaFee);await preview();
+  await page.locator('#csvReview').getByText(/-0\.000005001 SOL/).waitFor();
+  assert.deepEqual(await readDisk(page),feeDisk);
+  await page.evaluate(()=>{
+   const put=IDBObjectStore.prototype.put;
+   IDBObjectStore.prototype.put=function(value,key){
+    const request=put.call(this,value,key);
+    if(key==='portfolio'){this.transaction.abort();IDBObjectStore.prototype.put=put;}
+    return request;
+   };
+  });
+  await page.locator('#saveDialog').click();
+  await page.locator('#dialogError:not(.hidden)').waitFor();
+  assert.deepEqual(await readDisk(page),feeDisk);
+  await page.locator('#cancelDialog').click();await closed();
+
+  await picker(solanaFee);await preview();await save();
+  await open(page);
+  const afterFee=await read(),afterFeeDisk=await readDisk(page);
+  assert.equal(afterFee.revision,beforeFee.revision+1);
+  const sol=afterFee.model.positions.find(position=>position.symbol==='SOL');
+  assert.equal(sol.quantityExact,'0.099994999');
+  const feeBookings=afterFee.model.bookings.filter(booking=>booking.type==='fee');
+  assert.equal(feeBookings.length,1);
+  assert.equal(feeBookings[0].amountExactEUR,null);
+  await drop([{...solanaFee,name:'Solana-Neue-Datei.csv'}]);await closed();
+  await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+  assert.deepEqual(await readDisk(page),afterFeeDisk);
+  await undo(beforeFee);
+  assert.deepEqual((await read()).model,beforeFee.model);
+  const editedTarget=safeImport(beforeFee.model);
+  Object.assign(editedTarget.positions.find(position=>position.id===sol.id),{symbol:'BTC',coinId:'bitcoin'});
+  await reset(editedTarget);
+  const editedDisk=await readDisk(page);
+  await picker(solanaFee);await preview();
+  await page.locator('[data-import-case] summary').filter({hasText:/gebundene SOL-Konto und die Zielposition/}).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),editedDisk);
+  console.log(name+' Solana · belegte Gebühr, Konflikte, atomarer Abbruch, Wiederimport nach Reload und Undo');
+
   const initial=ledger('Januar.csv',[reward]);
   const secondReward={...reward,'Operation Date':'2025-02-01T04:00:00Z','Operation Hash':'b'.repeat(64)};
   const update=ledger('Februar.csv',[reward,secondReward]);
@@ -554,6 +692,66 @@ async function run(name){
   await undo(beforeC);
   console.log(name+' Backup · JSON und Vollbackup, exakter Vorzustand mit einem Klick, Wiederimport, Restore-CAS und Abbruch');
 
+  await reset(bitpandaCreditWallet());
+  const beforeCredit=await read();
+  const creditFields=()=>page.locator('[data-bitpanda-credit]');
+  const openCreditFields=async()=>{
+   await page.getByText('EUR-Gutschrift mit Gebühr anhand eines separaten Bitpanda-Belegs prüfen.',{exact:true}).click();
+   await creditFields().getByText('Bitpanda-Beleg · Synthetic EUR · EUR',{exact:true}).waitFor();
+  };
+  const checkCredit=async reference=>{
+   await creditFields().getByLabel('Transaktionsreferenz').fill(reference);
+   await creditFields().getByLabel('Brutto in EUR').fill('100,75');
+   await creditFields().getByLabel('Gebühr in EUR').fill('0,25');
+   await creditFields().getByLabel('Netto in EUR').fill('100,50');
+   await creditFields().getByRole('checkbox').check();
+   await creditFields().getByRole('button',{name:'Beleg prüfen'}).click();
+  };
+  await picker([bitpandaCreditFile(),kraken(false)],true);
+  await preview();await openCreditFields();
+  await creditFields().getByLabel('Transaktionsreferenz').press('Enter');
+  await page.locator('#editDialog').waitFor({state:'visible'});
+  await checkCredit('SYN-WRONG');
+  await page.getByText(/müssen zum Beleg passen/).waitFor();
+  assert.deepEqual(await read(),beforeCredit);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),beforeCredit);
+
+  await picker(bitpandaCreditFile());await preview();await openCreditFields();
+  await checkCredit(bitpandaCreditRow['Transaction ID']);
+  await page.getByText(/Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung/).waitFor();
+  await page.getByText('+100.5 EUR',{exact:true}).waitFor();
+  assert.deepEqual(await read(),beforeCredit);
+  await save(labels.partial);
+  const postedCredit=await read();
+  assert.equal(postedCredit.revision,beforeCredit.revision+1);
+  assert.deepEqual(postedCredit.model.bookings.map(b=>b.type).sort(),['deposit','fee']);
+  assert.deepEqual(portfolioExternalFlows(postedCredit.model).map(f=>f.amountExactEUR),['100.75']);
+  assert.equal(postedCredit.model.positions[0].quantityExact,'100.5');
+  assert.equal(JSON.stringify(postedCredit.model).includes(bitpandaCreditRow['Transaction ID']),false);
+
+  await open(page);
+  await picker(bitpandaCreditFile());await preview();
+  await page.getByText(/Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung/).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),postedCredit);
+  const creditBackup=await exportThroughUI();
+  await cleanProfile(async target=>{
+   await restoreThroughUI(target,creditBackup);
+   const restored=await read(target);
+   await picker(bitpandaCreditFile([bitpandaDependentPurchase]),false,target);await preview(target);
+   await target.getByText(/Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung/).waitFor();
+   assert.equal(await target.locator('#saveDialog').isVisible(),false);
+   assert.deepEqual(portfolioExternalFlows(restored.model),portfolioExternalFlows(postedCredit.model));
+   assert.deepEqual(await read(target),restored);
+  });
+  await open(page);await undo(beforeCredit);
+  await drop([bitpandaCreditFile([bitpandaCreditRow])]);await preview();await openCreditFields();
+  await checkCredit(bitpandaCreditRow['Transaction ID']);await save();
+  assert.deepEqual(portfolioExternalFlows((await read()).model).map(f=>f.amountExactEUR),['100.75']);
+  console.log(name+' · Bitpanda EUR: Standardpicker, Drop, falscher Beleg, Buchung einmal, Wiederwahl, Restore und Undo');
+
   // The pending draft meets a newer CAS revision and requires another confirmation.
   await picker(bitpanda);await preview();
   const tab=await context.newPage();await open(tab);
@@ -729,8 +927,222 @@ async function run(name){
    await undoFromKeyboard(offline.undoButton,dependent);
    await origin.setOffline(false);
   }
-  assert.deepEqual(jsErrors,[]);
   console.log(name+' Alltag · 320/390 CSS-px, Offline-Neustart, Fokus, Live-Regionen');
+
+  await reset();await picker(mixedFile(mixedFunding));await save();
+  const beforeMixed=await read();
+  await picker(mixedFile(mixedOut.slice(0,3)),true);await preview();
+  await page.getByText(/benötigt vier eindeutige USD- und Gegenasset-Beine/).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),beforeMixed);
+
+  const complete=[mixedFile(mixedOut.slice(2),'B.csv'),mixedFile(mixedOut.slice(0,2),'A.csv')];
+  await picker(complete,true);await preview();
+  await page.getByText('Spot → Earn · 35.25 USD · 1.625 ETH',{exact:true}).waitFor();
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),beforeMixed);
+  await picker([...complete].reverse());await save();
+  const afterMixed=await read();
+  assert.equal(afterMixed.revision,beforeMixed.revision+1);
+  assert.deepEqual(byWallet(afterMixed.model),expectedOut);
+  assert.equal(afterMixed.model.bookings.filter(b=>b.type==='transfer').length,2);
+  assert.deepEqual(portfolioExternalFlows(afterMixed.model),portfolioExternalFlows(beforeMixed.model));
+
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  await picker(mixedFile([...mixedOut].reverse(),'Renamed-Synthetic-Mixed.csv'));
+  await page.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();await closed();
+  assert.deepEqual(await read(),afterMixed);
+  const mixedBackup=await exportThroughUI();
+  await cleanProfile(async target=>{
+   await restoreThroughUI(target,mixedBackup);
+   const restored=await read(target);
+   await picker(mixedFile(),false,target);
+   await target.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();
+   assert.deepEqual(await read(target),restored);
+   await picker(mixedFile([...mixedBack].reverse()),false,target);await preview(target);
+   await target.getByText('Earn → Spot · 5.125 USD · 0.3 ETH',{exact:true}).waitFor();
+   await save(labels.apply,false,target);
+   const returned=await read(target);
+   assert.deepEqual(byWallet(returned.model),expectedBack);
+   assert.deepEqual(portfolioExternalFlows(returned.model),portfolioExternalFlows(beforeMixed.model));
+  });
+  await open(page);await undo(beforeMixed);
+  await picker(complete);await save();
+  assert.deepEqual(byWallet((await read()).model),expectedOut);
+  console.log(name+' · Kraken Spot/Earn: Vierbeiner, Picker-Reihenfolge, Abbruch, Wiederwahl, Restore, Gegenrichtung und Undo');
+  await reset();await picker(fxFile(fxFunding));await save();
+  const beforeFX=await read();
+  await picker(fxFile(fxConversion.slice(0,2)),true);await preview();
+  await page.getByText(/passenden FEE-Ledger-Abgang/).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),beforeFX);
+
+  await picker(fxFile(),true);await preview();
+  await page.getByText('75.35 EUR → 81.2 USD · 0.025 FEE verbraucht',{exact:true}).waitFor();
+  assert.deepEqual(await read(),beforeFX);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),beforeFX);
+  await picker(fxFile());await save();
+  const afterFX=await read();
+  assert.equal(afterFX.revision,beforeFX.revision+1);
+  assert.equal(afterFX.model.bookings.filter(b=>b.type==='transfer').length,1);
+  assert.deepEqual(afterFX.model.positions.map(p=>[p.currency,p.quantityExact]).sort(),[['EUR','104.65'],['USD','81.2']]);
+  assert.deepEqual(portfolioExternalFlows(afterFX.model),portfolioExternalFlows(beforeFX.model));
+  await page.reload();
+  await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  await picker(fxFile(fxConversion,'Synthetic-FX-Renamed.csv'));
+  await page.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();await closed();
+  assert.deepEqual(await read(),afterFX);
+
+  const fxBackup=await exportThroughUI();
+  await cleanProfile(async target=>{
+   await restoreThroughUI(target,fxBackup);
+   const restored=await read(target);
+   await picker(fxFile(fxReuseFee),false,target);await preview(target);
+   await target.getByText(/FEE-Ledger-ID oder Fiatbein gehört bereits/).waitFor();
+   assert.equal(await target.locator('#saveDialog').isVisible(),false);
+   assert.deepEqual(await read(target),restored);
+  });
+  await open(page);await undo(beforeFX);
+  await picker(fxFile());await save();
+  assert.deepEqual(portfolioExternalFlows((await read()).model),portfolioExternalFlows(beforeFX.model));
+  console.log(name+' · Kraken EUR/USD: Picker, Vorschau/Abbruch, FEE-Einmalbindung, Umbenennung, Reload, Restore und Undo');
+
+  await reset(bitpandaCreditWallet());
+  await picker(fxFile(fxFunding));await save();
+  const beforeCombined=await read();
+  const creditFile=bitpandaCreditFile([bitpandaCreditRow]);
+  const conversionFile=fxFile();
+  const combinedFlows=portfolioExternalFlows(beforeCombined.model);
+  const assertCombined=model=>{
+   const credit=model.bookings.filter(b=>b.type==='deposit'&&b.importSource?.sourceId==='bitpanda-uh03-v1');
+   assert.equal(credit.length,1);
+   assert.equal(model.bookings.filter(b=>b.type==='fee'&&b.importSource?.sourceId==='bitpanda-uh03-v1').length,1);
+   const exchanges=model.journalEntries.filter(entry=>entry.krakenFiatExchange);
+   assert.equal(exchanges.length,1);
+   assert.equal(exchanges[0].krakenFiatExchange.fee,'0.025');
+   assert.equal(exchanges[0].evidenceIds.length,3);
+   assert.equal(model.bookings.find(b=>b.journalEntryId===exchanges[0].id).external,false);
+   const flows=portfolioExternalFlows(model),received=flows.find(f=>f.id===credit[0].id);
+   assert.equal(received?.amountExactEUR,'100.75');
+   assert.deepEqual(flows.filter(f=>f.id!==credit[0].id),combinedFlows);
+   const providers=new Map(model.providers.map(p=>[p.id,p.name]));
+   assert.deepEqual(model.positions.map(p=>[providers.get(p.providerId),p.currency,p.quantityExact]).sort(),
+    [['Bitpanda','EUR','100.5'],['Kraken','EUR','104.65'],['Kraken','USD','81.2']]);
+  };
+  for(const files of [[creditFile,conversionFile],[conversionFile,creditFile]]){
+   const before=await read();
+   await picker(files,true);await preview();
+   await page.getByText('75.35 EUR → 81.2 USD · 0.025 FEE verbraucht',{exact:true}).waitFor();
+   await openCreditFields();await checkCredit(bitpandaCreditRow['Transaction ID']);
+   assert.deepEqual(await read(),before);
+   await save();
+   const posted=await read();
+   assert.equal(posted.revision,before.revision+1);
+   assertCombined(posted.model);
+   const combinedBackup=await exportThroughUI();
+   await cleanProfile(async target=>{
+    await restoreThroughUI(target,combinedBackup);
+    const restored=await read(target);
+    assertCombined(restored.model);
+    await picker([fxFile(fxReuseFee,'Synthetic-Changed-Reference.csv'),creditFile],false,target);await preview(target);
+    await target.getByText(/FEE-Ledger-ID oder Fiatbein gehört bereits/).waitFor();
+    assert.equal(await target.locator('#saveDialog').isVisible(),false);
+    assert.deepEqual(await read(target),restored);
+    await target.locator('#cancelDialog').click();await closed(target);
+    await picker([...files].reverse(),false,target);
+    await target.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();await closed(target);
+    assert.deepEqual(await read(target),restored);
+   });
+   await open(page);await undo(before);
+  }
+  console.log(name+' · Bitpanda + Kraken: gemeinsamer Picker, beide Dateireihenfolgen, einmalige Nachweise, Restore, Wiederwahl und Undo');
+
+  await reset();
+  const usdOpening={...mixedFunding[0],time:fxFunding[0].time,amount:'9.55',balance:'9.55'};
+  await picker(mixedFile([...fxFunding,usdOpening,...mixedFunding.slice(1)]));await save();
+  const exchange=mixedFile(fxConversion.map(row=>row.asset==='USD'?{...row,balance:'90.75'}:row),'Kraken-Combined-FX.csv');
+  const allocation=mixedFile(mixedOut,'Kraken-Combined-Allocation.csv');
+  const repeatedFee=fxReuseFee.map(row=>({...row,time:'2025-08-13 12:00:00',...(row.asset==='USD'?{balance:'27.1'}:{})}));
+  const allocationAsFee=repeatedFee.map(row=>row.asset==='FEE'?{...row,txid:mixedOut[0].txid}:row);
+  const feeAsAllocation=mixedBack.map((row,i)=>i===0?{...row,txid:fxConversion[2].txid}:row);
+  const beforeConflict=await read();
+  await picker([exchange,mixedFile(mixedOut.map((row,i)=>i===0?{...row,txid:fxConversion[2].txid}:row))],true);
+  await preview();
+  await page.getByText(/Dieselbe Ledger-ID enthält widersprüchliche Quellfelder/).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(),beforeConflict);
+  for(const [index,files] of [[exchange,allocation],[allocation,exchange]].entries()){
+   const before=await read();
+   const assertKrakenCombination=model=>{
+    const fx=model.journalEntries.find(entry=>entry.krakenFiatExchange);
+    const moves=model.journalEntries.filter(entry=>entry.krakenMixedAllocation);
+    assert.equal(model.journalEntries.filter(entry=>entry.krakenFiatExchange).length,1);
+    assert.equal(fx.krakenFiatExchange.fee,'0.025');
+    assert.equal(fx.evidenceIds.length,3);
+    assert.equal(moves.length,2);
+    assert.deepEqual(moves[0].krakenMixedAllocation,moves[1].krakenMixedAllocation);
+    assert.ok(moves[0].krakenMixedAllocation.predecessorIds.includes(fx.id));
+    assert.equal(new Set([fx.krakenFiatExchange.feeId,...moves[0].krakenMixedAllocation.ledgerIds]).size,5);
+    assert.deepEqual(moves[0].postings.map(post=>post.amountBookEURExact),['UNKNOWN','UNKNOWN']);
+    assert.deepEqual(moves[1].postings.map(post=>post.amountBookEURExact),['0','0']);
+    for(const entry of moves){
+     const booking=model.bookings.find(candidate=>candidate.journalEntryId===entry.id);
+     assert.equal(booking.amountExactEUR,null);
+     assert.equal(booking.external,false);
+    }
+    assert.equal(model.bookings.find(booking=>booking.journalEntryId===fx.id).external,false);
+    const balance=new Map(model.positions.map(p=>[p.id,p.quantityExact]));
+    assert.deepEqual(moves.map(entry=>entry.postings.map(post=>balance.get(post.positionId))),[['55.5','47.65'],['2.575','1.975']]);
+    assert.equal(balance.get(fx.postings[0].positionId),'104.65');
+    assert.equal(fx.postings[1].positionId,moves[0].postings[0].positionId);
+    assert.deepEqual(model.externalCashFlows,before.model.externalCashFlows);
+    assert.deepEqual(portfolioExternalFlows(model),portfolioExternalFlows(before.model));
+   };
+   await picker(files,true);await preview();
+   await page.getByText('75.35 EUR → 81.2 USD · 0.025 FEE verbraucht',{exact:true}).waitFor();
+   await page.getByText('Spot → Earn · 35.25 USD · 1.625 ETH',{exact:true}).waitFor();
+   await page.getByText('1 Buchung mit offener EUR-Bewertung (UNKNOWN)',{exact:true}).waitFor();
+   assert.deepEqual(await read(),before);
+   if(index===0){
+    await page.locator('#cancelDialog').click();await closed();
+    assert.deepEqual(await read(),before);
+    await picker(files);
+   }
+   await save();
+   const posted=await read();
+   assert.equal(posted.revision,before.revision+1);
+   assertKrakenCombination(posted.model);
+   if(index===0){
+    const archive=await exportThroughUI();
+    await cleanProfile(async target=>{
+     await restoreThroughUI(target,archive);
+     const restored=await read(target);
+     assertKrakenCombination(restored.model);
+     for(const [file,message] of [
+      [fxFile(repeatedFee),/FEE-Ledger-ID oder Fiatbein gehört bereits/],
+      [fxFile(allocationAsFee),/bereits als FEE-Beleg oder Spot\/Earn-Bein gebunden/],
+      [mixedFile(feeAsAllocation),/bereits als FEE-Beleg oder Spot\/Earn-Bein gebunden/],
+     ]){
+      await picker(file,false,target);await preview(target);
+      await target.getByText(message).waitFor();
+      assert.equal(await target.locator('#saveDialog').isVisible(),false);
+      await target.locator('#cancelDialog').click();await closed(target);
+      assert.deepEqual(await read(target),restored);
+     }
+     await picker([...files].reverse(),false,target);
+     await target.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();await closed(target);
+     assert.deepEqual(await read(target),restored);
+    });
+   }
+   await open(page);await undo(before);
+  }
+  console.log(name+' · Kraken EUR/USD + Spot/Earn: gemeinsamer USD-Saldo, exklusive Ledger-IDs, UNKNOWN, Abbruch, Restore, Wiederwahl und Undo');
+  assert.deepEqual(jsErrors,[]);
  }catch(error){
   console.error(name,await page.locator('#editDialog').innerText(),await page.locator('#toast').innerText(),jsErrors);
   throw error;

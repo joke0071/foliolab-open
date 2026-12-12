@@ -1,0 +1,55 @@
+import {blankModel,createAccount,createPosition,createProvider} from '../src/model.js';
+import {executeTransaction} from '../src/transactions.js';
+import {syntheticSonicWithdrawal,OWNER,SFC} from './card25-synthetic-sonic.mjs';
+
+const word = n => '0x'+BigInt(n).toString(16).padStart(64,'0');
+const hex = n => '0x'+BigInt(n).toString(16);
+export const quantity = '12.000000000000000003';
+export const liquid = '34.000000000000000001';
+const raw = 12000000000000000003n;
+
+export function principalPacket() {
+  const evidence = syntheticSonicWithdrawal({restake:false});
+  const funded = evidence.anchors.beforeRequest;
+  const before = structuredClone(funded);
+  before.block = {number:hex(99),hash:word(99),parentHash:word(98),timestamp:hex(1767225599)};
+  before.stakeAtValidator = word(0);
+  before.delegatorBalance = hex(34000000000000000001n+raw);
+  const receipt = {...evidence.receipts.request,blockHash:funded.block.hash,blockNumber:funded.block.number,transactionHash:word(900)};
+  receipt.logs = [{...receipt.logs[0],blockHash:receipt.blockHash,blockNumber:receipt.blockNumber,transactionHash:receipt.transactionHash,
+    topics:['0x9a8f44850296624dadfd9c246d17e47171d35727a181bd090aa14bbbe00238bb',word(OWNER),word(1)],data:word(raw)}];
+  return {version:1,kind:'sonic',evidence,principal:{funding:{before,receipt,valueCalls:[{
+    callType:'call',traceAddress:[0],from:OWNER,to:SFC,input:'0x9fa6dd35'+word(1).slice(2),value:hex(raw)
+  }]}}};
+}
+
+const firstBuy = {id:'original-buy',date:'2025-12-29',quantity,unitPrice:'3'};
+const otherBuy = {id:'other-buy',date:'2025-12-30',quantity:liquid,unitPrice:'5'};
+export const pairedBuys = [
+  {id:'earlier-buy',date:'2025-12-28',quantity:'5',unitPrice:'2',feeEUR:'1'},
+  {...firstBuy,quantity:'7.000000000000000003'},otherBuy
+];
+
+export function principalPortfolio(packet=principalPacket(),buys=[firstBuy,otherBuy]) {
+  const model = blankModel();
+  model.settings.autoRefresh = false;
+  const provider = createProvider({id:'synthetic-sonic-provider',name:'Synthetic Sonic',type:'wallet'});
+  model.providers.push(provider);
+  const account = createAccount({id:'synthetic-sonic-account',name:'Synthetic Account',type:'wallet',providerId:provider.id},model);
+  model.accounts.push(account);
+  const common = {providerId:provider.id,accountId:account.id,kind:'crypto',symbol:'S',coinId:'sonic-3',price:'2'};
+  for (const [id,name] of [['free-ledger','Freies Sonic'],['stake-ledger','Delegiertes Sonic']]) {
+    model.positions.push(createPosition({...common,id,name,quantity:'0'},model));
+  }
+  for (const [id,chain,chainId,contract,target] of [
+    ['free-watch','evm',146,'','free-ledger'],
+    ['stake-watch','sonic-stake',undefined,'1','stake-ledger']
+  ]) {
+    model.positions.push(createPosition({...common,id,name:id,quantity:'0',valuationMode:'excluded',representedByPositionId:target,
+      wallet:{enabled:true,chain,chainId,contract,decimals:18,address:OWNER}},model));
+  }
+  for (const trade of buys) executeTransaction(model,{type:'buy',positionId:'free-ledger',...trade});
+  executeTransaction(model,{id:'funding-transfer',type:'transfer',date:'2026-01-01',positionId:'free-ledger',
+    targetPositionId:'stake-ledger',quantity,unitPrice:'3',notes:packet.principal.funding.receipt.transactionHash});
+  return model;
+}

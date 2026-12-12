@@ -8,6 +8,7 @@ import {previewPurchaseEvidence} from './purchase-evidence.js';
 import {bitcoinHistoryScope,ethereumHistoryWalletScope} from './wallet-history-state.js';
 import {rawQuantity} from './wallet-history-days.js';
 export const LEDGER_LIVE_HEADERS=Object.freeze(['Operation Date','Status','Currency Ticker','Operation Type','Operation Amount','Operation Fees','Operation Hash','Account Name','Account xpub','Countervalue Ticker','Countervalue at Operation Date','Countervalue at CSV Export']);
+export const LEDGER_FAILED_OPERATION='Fehlgeschlagen: keine erfolgreiche Mengenbewegung ableiten; Gebühren separat belegen.';
 const types={REWARD:'Bestätigter Staking-Ertrag.',IN:'Zugang: Herkunft und Gegenkonto prüfen.',OUT:'Abgang: Gegenkonto und Gebührenabgrenzung prüfen.',FEES:'Gebühren: Eigentum und bereits enthaltene Gebühren prüfen.',DELEGATE:'Delegation: kein nachgewiesener externer Abfluss.',UNDELEGATE:'Unbonding: Zustand und Verfügbarkeit prüfen.',WITHDRAW_UNBONDED:'Unbonding-Auszahlung: bereits erfassten Bestand prüfen.'};
 const text=(value,max=300)=>{if(typeof value!=='string'||value.length>max||/[\u0000-\u001f]/.test(value))throw Error('Ungültiger Ledger-Textwert.');return value;};
 const number=value=>{if(value==='')return null;if(!/^[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value))throw Error('Unbelegtes Zahlenformat.');return exact(units(value));};
@@ -50,7 +51,7 @@ export function parseLedgerLiveCSV(input,bound){
   if(feeExact!==null&&units(feeExact)<0n)issues.push('Gebührenvorzeichen ungeklärt.');
   if(!['Confirmed','Failed'].includes(status))issues.push('Unbekannter Status.');
   if(!Object.hasOwn(types,type))issues.push('Unbekannter Operationstyp; keine Buchungsannahme.');
-  if(status==='Failed')issues.push('Fehlgeschlagen: keine erfolgreiche Mengenbewegung ableiten; Gebühren separat belegen.');
+  if(status==='Failed')issues.push(LEDGER_FAILED_OPERATION);
   const accountRef=sourceDigest(JSON.stringify(accountIdentity||['missing',accountName]));
   const scopeId=sourceDigest(JSON.stringify([accountRef,currency]));
   // A stable documentary observation, NOT an on-chain event ID/locator or import consent.

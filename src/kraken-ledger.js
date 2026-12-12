@@ -22,22 +22,39 @@ export function parseKrakenLedgerCSV(input,bound){
  const headers=hashColumn?[...KRAKEN_LEDGER_HEADERS,hashColumn]:KRAKEN_LEDGER_HEADERS;
  const parsed=bound?projectCSVHeader(bound,headers,'Kraken: natives 16-Spalten-Ledgerformat'):parseCSV(input);
  if(parsed.headers.length!==headers.length||headers.some(h=>!parsed.headers.includes(h)))throw Error('Kraken: das bestätigte native 16-Spalten-Ledgerformat wird benötigt.');
- const rows=parsed.rows.map((values,index)=>{
+ return krakenLedgerReview(parsed.rows.map((values,index)=>({
+  line:parsed.lines?.[index]??index+2,values,...(hashColumn?{transferHash:values[hashColumn]}:{})
+ })));
+}
+
+/** Shared documentary projection. API observations carry provenance distinct from native CSV. */
+export function krakenLedgerReview(observations,pagination){
+ const api=pagination!==undefined;
+ const rows=observations.map(observation=>{
+  const {values}=observation;
   const issues=[],numbers={};
-  for(const h of KRAKEN_LEDGER_HEADERS)if(values[h].length>300||/[\u0000-\u001f]/.test(values[h]))issues.push('Quellfeld '+h+' ist ungewöhnlich oder zu lang.');
+  for(const key of KRAKEN_LEDGER_HEADERS){
+   const value=values[key]??'';
+   if(value.length>300||/[\u0000-\u001f]/.test(value))issues.push('Quellfeld '+key+' ist ungewöhnlich oder zu lang.');
+  }
   for(const field of ['amount','fee','balance','amountusd','feeusd','balanceusd']){
-   try{numbers[field]=decimal(values[field]);}catch{numbers[field]=null;issues.push(field+': Zahl nicht exakt lesbar.');}
+   try{numbers[field]=decimal(values[field]??'');}catch{numbers[field]=null;issues.push(field+': Zahl nicht exakt lesbar.');}
   }
   for(const field of ['txid','refid','asset','wallet'])if(!values[field])issues.push(field+': Referenz oder Quellbereich fehlt.');
   for(const field of ['amount','fee','balance'])if(numbers[field]===null)issues.push(field+': Wert unbekannt, nicht nullgesetzt.');
-  if(!sourceTime(values.time))issues.push('Zeitpunkt nicht kalendergenau im bestätigten Quellformat.');
+  if(!api&&!sourceTime(values.time))issues.push('Zeitpunkt nicht kalendergenau im bestätigten Quellformat.');
   if(!Object.hasOwn(descriptions,values.type))issues.push('Unbekannter Ledger-Typ; keine Buchungsannahme.');
   if(!subtypes.has(values.subtype))issues.push('Unbekannter Ledger-Subtyp; Bedeutung ungeklärt.');
   else if(Object.hasOwn(combinations,values.type)&&!combinations[values.type].includes(values.subtype))issues.push('Typ-/Subtyp-Kombination nicht fachlich freigegeben.');
   if(values.aclass!=='currency')issues.push('Assetklasse ungeklärt.');
+  if(numbers.amount!==null&&(values.type==='spend'&&units(numbers.amount)>0n||values.type==='receive'&&units(numbers.amount)<0n))
+   issues.push('Kraken spend/receive: Vorzeichen widerspricht der ausgewiesenen Belastungs-/Gutschriftsrolle. Quellbeleg prüfen.');
   if(numbers.fee!==null&&units(numbers.fee)<0n)issues.push('Negatives Gebührenvorzeichen ungeklärt.');
-  if(!values.feecurrency)issues.push('Gebührenwährung nicht ausdrücklich deklariert.');
-  return {line:parsed.lines?.[index]??index+2,values:Object.freeze({...values}),numbers:Object.freeze(numbers),...(hashColumn?{transferHash:values[hashColumn]}:{}),meaning:Object.hasOwn(descriptions,values.type)?descriptions[values.type]:'Wirtschaftliche Bedeutung ungeklärt.',issues};
+  if(!values.feecurrency&&!observation.feeAsset)issues.push('Gebührenwährung nicht ausdrücklich deklariert.');
+  const deltaExact=api&&observation.feeAsset&&numbers.amount!==null&&numbers.fee!==null&&units(numbers.fee)>=0n?
+   exact(units(numbers.amount)-units(numbers.fee)):null;
+  return {...observation,values:Object.freeze({...values}),numbers:Object.freeze(numbers),...(api?{deltaExact}:{}),
+   meaning:Object.hasOwn(descriptions,values.type)?descriptions[values.type]:'Wirtschaftliche Bedeutung ungeklärt.',issues};
  });
  const txids=new Map(),groups=new Map();
  for(const row of rows){
@@ -51,7 +68,8 @@ export function parseKrakenLedgerCSV(input,bound){
   for(const row of list)row.issues.push(signatures.size===1?'Identische txid-Wiederholung; alle Quellzeilen bleiben sichtbar.':'Widersprüchliche txid-Zeilen; keine automatische Auflösung.');
  }
  const groupList=[...groups.values()].map(g=>Object.freeze({refid:g.refid,lines:Object.freeze(g.lines)}));
- return Object.freeze({kind:'kraken-ledger-preview',version:1,writeEnabled:false,ready:false,
+ return Object.freeze({kind:api?'kraken-ledger-api-preview':'kraken-ledger-preview',version:1,writeEnabled:false,ready:false,
   rows:Object.freeze(rows.map(row=>Object.freeze({...row,issues:Object.freeze(row.issues)}))),groups:Object.freeze(groupList),
+  ...(api?{pagination:Object.freeze(pagination)}:{}),
   reason:'Nur lokale Prüfvorschau. Keine Buchungen, Bestände, Cashflows, Einstandswerte oder Steuerwerte werden übernommen. Trades, vollständige Historie und unabhängige belegte Tagesbestände bleiben gesondert zu belegen.'});
 }

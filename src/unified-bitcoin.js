@@ -163,3 +163,45 @@ export function validateUnifiedBitcoinEconomics(model){
  }
  for(const b of model.bookings.filter(b=>b.importSource?.sourceId==='unified-bitcoin-v1'||b.id?.startsWith(PREFIX)))if(!entries.some(j=>j.id===b.id&&j.type==='buy'))throw Error('Bitcoin-Kauf ohne kanonisches Journal.');
 }
+
+/** Stored Bittr receipt IDs explicitly named by validated purchase journals. */
+export function purchaseReceiptBookings(model){
+ const links=new Map();
+ if(!model.purchaseEvidence?.receipts?.length)return links;
+ try{validateUnifiedBitcoinEconomics(model);}catch{return links;}
+ const seen=new Set(),ambiguous=new Set(),owners=new Map();
+ for(const entry of model.journalEntries){
+  if(seen.has(entry.id))ambiguous.add(entry.id);
+  seen.add(entry.id);
+ }
+ const bookingIds=new Set(),duplicates=new Set();
+ for(const booking of model.bookings){
+  if(bookingIds.has(booking.id))duplicates.add(booking.id);
+  bookingIds.add(booking.id);
+  const journal=booking.journalEntryId??booking.id;
+  owners.set(journal,(owners.get(journal)||0)+1);
+ }
+ for(const booking of model.bookings){
+  if(booking.importSource?.sourceId!=='unified-bitcoin-v1')continue;
+  if(ambiguous.has(booking.journalEntryId)||duplicates.has(booking.id)||owners.get(booking.journalEntryId)!==1)return new Map();
+  const ids=JSON.parse(booking.importSource.sourcePayload).facts.receipts;
+  for(const id of ids){
+   if(!links.has(id))links.set(id,[]);
+   links.get(id).push(booking);
+  }
+ }
+ return links;
+}
+
+/** Reverse of the validated receipt-to-booking relation, with a unique dialog target. */
+export function bookingPurchaseEvidence(model,bookingId,links=purchaseReceiptBookings(model)){
+ const bookings=model.bookings.filter(b=>b.id===bookingId);
+ if(bookings.length!==1)return null;
+ const booking=bookings[0],receipts=model.purchaseEvidence?.receipts?.filter(r=>links.get(r.id)?.includes(booking))||[];
+ if(!receipts.length)return null;
+ const positions=model.positions.filter(p=>p.id===booking.positionId),position=positions[0];
+ if(positions.length!==1||!position.wallet?.enabled||!['btc','btc-hd'].includes(position.wallet.chain)||
+  position.accountId!==booking.accountId||model.accounts.filter(a=>a.id===position.accountId).length!==1||
+  !model.accounts.some(a=>a.id===position.accountId&&a.providerId===position.providerId))return null;
+ return {positionId:position.id,receiptId:receipts[0].id};
+}

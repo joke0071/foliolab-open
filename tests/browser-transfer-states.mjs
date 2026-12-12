@@ -5,6 +5,7 @@ import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {chromium,firefox,webkit} from 'playwright';
 import {blankModel,createProvider,createAccount,createPosition} from '../src/model.js';
 import {executeTransaction,previewTransferMatch,confirmTransferMatch} from '../src/transactions.js';
+import {setArchivePresentation} from '../src/booking-history.js';
 import {transferFixture} from './transfer-matching-fixture.mjs';
 const base=process.env.TRANSFER_STATE_BASE||'http://127.0.0.1:4173/',live=base.startsWith('https:'),proxy=live&&process.env.HTTPS_PROXY;
 const report={base,scope:'C1 transfer choice and empty states; financial matching unchanged',engines:[]};mkdirSync('artifacts/gates',{recursive:true});
@@ -52,6 +53,26 @@ for(const engine of (process.env.TRANSFER_STATE_ENGINES||'chromium').split(','))
    await seed(m);const before=await record();await open();assert.equal(await el('out').isVisible(),true);assert.equal(await el('approval').isVisible(),false);assert.equal(await el('create').isVisible(),false,'choose available outgoing before a secondary action');await el('out').selectOption('out');assert.equal(await el('approval').isVisible(),false);assert.equal(await el('footer').isVisible(),false);assert.match(await el('empty-message').innerText(),/derselben Währung.*sieben Tagen/);assert.equal(await d.locator('[data-transfer-in]').count(),0);assert.equal(await el('create').isVisible(),true);await scan(label);await p.keyboard.press('Escape');assert.deepEqual(await record(),before);
   }
   const confirmed=transferFixture();confirmTransferMatch(confirmed,{...previewTransferMatch(confirmed,'out',['in','in2']),reference:'Synthetic confirmed group',confirmed:true});await seed(confirmed);const matchedBefore=await record();await open();assert.equal(await el('form').isVisible(),false);assert.equal(await el('confirmed-section').isVisible(),true);await el('confirmed-section').locator('summary').click();assert.match(await el('confirmed').innerText(),/Synthetic confirmed group/);assert.equal(await d.locator('[data-transfer-undo]').count(),1);await scan('confirmed retained');await p.keyboard.press('Escape');assert.deepEqual(await record(),matchedBefore);
+  setArchivePresentation(confirmed,{bookingIds:['in2']});
+  await seed(confirmed);const linkedBefore=await record();
+  await p.setViewportSize({width:320,height:640});await bookings();
+  const bookingRow=id=>p.locator('[data-booking-id="'+id+'"]');
+  const summary=id=>bookingRow(id).locator('.booking-meta > summary');
+  const counterpart=(from,to)=>bookingRow(from).locator('a[href="?page=bookings#booking-detail='+to+'"]');
+  await p.locator('#sectionNav [data-section="bookingPanel"]').click();
+  await summary('out').click();
+  assert.match(await bookingRow('out').innerText(),/Ausgang · Konto 0.*diese Buchung/);
+  assert.equal(await bookingRow('in2').count(),0);
+  assert.equal(await bookingRow('out').getByRole('link').count(),2);
+  const archivedLink=counterpart('out','in2');
+  assert.match(await archivedLink.innerText(),/Eingang · Konto 2.*archiviert/);
+  await archivedLink.focus();await p.keyboard.press('Enter');
+  const focused=id=>p.waitForFunction(id=>document.activeElement?.closest('[data-booking-id]')?.dataset.bookingId===id&&document.activeElement.matches('.booking-meta > summary'),id);
+  await focused('in2');assert.equal(new URL(p.url()).hash,'#booking-detail=in2');
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await p.reload();await ready();await focused('in2');
+  await counterpart('in2','out').click();await focused('out');
+  assert.deepEqual(await record(),linkedBefore,'round trip and reload preserve the full IndexedDB record');
   await seed(transferFixture());const before=await record();await open();await el('out').selectOption('out');assert.equal(await d.locator('[data-transfer-in]:checked').count(),0,'no automatic amount pairing');assert.equal(await el('approval').isVisible(),true);await d.locator('[data-transfer-in][value=in]').check();assert.equal(await el('accept').isDisabled(),true);await d.locator('[data-transfer-in][value=in2]').check();assert.match(await el('preview').innerText(),/Mengen stimmen überein/);await el('reference').fill('Synthetic checked split');assert.equal(await el('accept').isDisabled(),true);await el('consent').check();assert.equal(await el('accept').isEnabled(),true);await scan('valid split retains explicit proof and consent');await p.keyboard.press('Escape');assert.deepEqual(await record(),before);
   await bookingTransferBrowserContract({p,engine,record,scan,base});
   // Existing Recovery state must block the entry point, including programmatic dispatch.

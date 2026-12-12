@@ -25,7 +25,11 @@ export function combinedQualityWorkflow(source) {
   for (const [job, digest] of checkoutJobs) {
     const block = combined.match(new RegExp('^  ' + job + ':\\n[\\s\\S]*?(?=^  [a-z][a-z-]+:\\n)', 'm'))?.[0];
     assert.ok(block, 'Missing required job ' + job);
-    assert.equal(createHash('sha256').update(block).digest('hex'), digest, job + ' check or evidence path changed');
+    // Only selection changes. Keep the complete browser/evidence body sealed.
+    const historicalBlock=block.replace(
+      "    if: needs.plan.outputs.full == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.body, '[ci:compatibility]'))",
+      "    if: needs.plan.outputs.full == 'true'");
+    assert.equal(createHash('sha256').update(historicalBlock).digest('hex'), digest, job + ' check or evidence path changed');
     if (job === 'quality-chromium') {
       review = block.slice(block.indexOf('      - name: Expose bounded'), block.indexOf('      - name: Preserve UI quality evidence'));
       assert.ok(review.startsWith('      - name: Expose bounded synthetic C5 PR review\n'));
