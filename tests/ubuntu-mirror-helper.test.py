@@ -36,8 +36,8 @@ if url.endswith('/Packages.xz'):
  code=200 if sample=='ignored-range' else 206
  speed=65536 if target.hostname in os.environ['SLOW'].split(',') else 2097152
  if sample=='boundary':speed=524288
-if sample=='below-boundary':speed=524287
-print(code,size,speed)
+ if sample=='below-boundary':speed=524287
+ print(code,size,speed)
  sys.exit(0)
 if target.hostname in os.environ['SUCCESS'].split(',') and pocket != os.environ['MISSING_POCKET']:
  body='-----BEGIN PGP SIGNED MESSAGE-----\\nSuite: '+pocket+'\\n'
