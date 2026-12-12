@@ -12,7 +12,7 @@ import {fetchSolanaHistory} from './solana-history.js';
 import {fetchBitcoinHistory} from './bitcoin-history.js';
 import {fetchEthereumHistory} from './ethereum-history.js';
 import {sourceDigest} from './import-identity.js';
-import {acceptHistory,bitcoinHistoryScope,checkpointHistory,ethereumHistoryWalletScope,historyPreview,invalidateHistory} from './wallet-history-state.js';
+import {acceptHistory,bitcoinHistoryScope,checkpointHistory,ethereumHistoryWalletScope,ethereumHistoryScopeChanged,historyPreview,invalidateHistory} from './wallet-history-state.js';
 import {historyDays,rawQuantity} from './wallet-history-days.js';
 import {replayWalletHistory} from './wallet-history-core.js';
 import {specialChainHistory} from './special-chain-history.js';
@@ -102,7 +102,11 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
  function cutoff(){const days=chartPeriodDays('wealth',el('period').value);return el('from').value||(days?new Date(Date.now()-(days-1)*864e5).toISOString().slice(0,10):'0000-01-01');}
  async function show(session,isPreview=false){
   const generation=++calculation;calculationController?.abort();calculationController=new AbortController();
-  el('output').replaceChildren();if(!session){calculating=false;busy(running);el('accept').hidden=true;return;}
+  el('output').replaceChildren();if(!session){
+   if(ethereumHistoryScopeChanged(sessionFor(selected.id),selected))
+    el('output').textContent='Die gespeicherte Ethereum-Historie gehört zu einer anderen Wallet-Konfiguration. Historie neu abrufen und bestätigen.';
+   calculating=false;busy(running);el('accept').hidden=true;return;
+  }
   if(session.chain==='cosmos'){
    const proof=cosmosRewardProof(selected);
    const rewardRows=proof.rewards.map(([index,amount])=>'<dt>Ausgezahlter Staking-Reward'+
@@ -145,7 +149,10 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
   el('output').querySelector('[data-history="more"]')?.addEventListener('click',()=>{limit+=100;show(session,isPreview);});
   el('accept').hidden=!isPreview;busy(running);return true;
  }
- function stored(){return specialChainHistory(selected)||hasEthereumConflict(selected.id)?null:sessionFor(selected.id);}
+ function stored(){
+  const session=sessionFor(selected.id);
+  return specialChainHistory(selected)||hasEthereumConflict(selected.id)||ethereumHistoryScopeChanged(session,selected)?null:session;
+ }
  async function pending(){const cached=cache.get(id()),scope=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(cached?.identity??JSON.stringify(selected.wallet))))).map(n=>n.toString(16).padStart(2,'0')).join('');await commit(checkpointHistory(model(),{id:id(),chain:chain(),walletKey:selected.id,provider:source(),filter:el('period').value+':'+el('from').value,tip:cached?.state?.tip?.hash??cached?.state?.tip?.blockhash??null,scope,status:'re-fetch-needed',updatedAt:new Date().toISOString()}));}
  async function readCheckpoint(){
   const raw=await readEthereumCheckpoint();

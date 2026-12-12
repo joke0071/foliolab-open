@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {fetchEthereumHistory} from '../src/ethereum-history.js';
 import {parseLedgerLiveCSV,previewLedgerLive} from '../src/ledger-live.js';
 import {historyEventId} from '../src/wallet-history-core.js';
-import {acceptHistory,ethereumHistoryWalletScope,historyPreview} from '../src/wallet-history-state.js';
+import {acceptHistory,ethereumHistoryWalletScope,ethereumHistoryScopeChanged,historyPreview} from '../src/wallet-history-state.js';
 import {backup,safeImport} from '../src/model.js';
 import {ledgerCSV,ledgerModel} from './ledger-live-fixture.mjs';
 import {B,C,H} from './ethereum-history-fixtures.mjs';
@@ -275,4 +275,24 @@ test('Card 26: ambiguous or contradictory Ethereum source rows stay visibly unre
   assert.match(row.issues.join(' '),/Walletbezug|Eigentumsbezug/);
  }
  assert.equal(previewEthereum(model,[log],()=>true).operations[0].overlap,null);
+});
+
+test('Card 26: saved Ethereum display detects changed wallet scope without changing evidence',async()=>{
+ const model=await ethereumModel(),position=model.positions.find(p=>p.id==='w02-token');
+ const session=model.walletHistory.sessions.find(s=>s.walletKey===position.id);
+ const before=JSON.stringify(model);
+ assert.equal(ethereumHistoryScopeChanged(session,position),false);
+ assert.equal(ethereumHistoryScopeChanged(session,{...position,name:'Renamed wallet'}),false);
+ assert.equal(ethereumHistoryScopeChanged(session,{...position,wallet:{...position.wallet,address:position.wallet.address.toUpperCase().replace('0X','0x')}}),false);
+ for(const changed of [
+  {...position,accountId:'other-account'},
+  {...position,wallet:{...position.wallet,address:B}},
+  {...position,wallet:{...position.wallet,contract:C}},
+  {...position,wallet:{...position.wallet,decimals:25}},
+  {...position,wallet:{...position.wallet,chainId:10}}
+ ])assert.equal(ethereumHistoryScopeChanged(session,changed),true);
+ assert.equal(ethereumHistoryScopeChanged(null,position),false);
+ const legacy={...session};delete legacy.walletScopeDigest;
+ assert.equal(ethereumHistoryScopeChanged(legacy,position),false);
+ assert.equal(JSON.stringify(model),before);
 });
