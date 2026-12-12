@@ -204,7 +204,7 @@ Die Speichertransaktion prüft Revision und Zuordnung erneut und verwendet das b
 
 [Historischer Kartenvertrag](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L454-L463) · [Fachtests](../tests/portfolio-edit-actions.test.mjs) · [Browserabnahme](../tests/browser-linked-removal.mjs) · [Integrations- und Paketprüfung](../.github/workflows/import.yml)
 
-Die [vollständige Vertragsprüfung auf Main 469201d](release-evidence/card19-complete-acceptance.md) ordnet jedem historischen Abnahmepunkt die integrierte Implementierung und reproduzierbare synthetische Nachweise zu. Der Abschlussvorschlag umfasst die gesamte Karte und liegt zur unabhängigen Abnahme vor.
+**Abschluss mit Merge von [#602](https://github.com/joke0071/foliolab-open/pull/602).** Karte 19 / AP42 U03/U04/U05 ist für den dokumentierten Web-Produktstand vollständig abgenommen. Die bereits ausgelieferten Produktfunktionen und die unabhängig bestätigte Abnahme des gesamten historischen und kanonischen Vertrags sind in der [Evidenzmatrix auf Main 469201d](release-evidence/card19-complete-acceptance.md) belegt. #602 dokumentiert diesen Abschluss anhand synthetischer Fach-, Speicher- und Browserprüfungen.
 
 ### AP45 · Schnellzugriffe im Android-Langdruckmenü
 

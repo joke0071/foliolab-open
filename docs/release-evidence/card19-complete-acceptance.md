@@ -1,10 +1,10 @@
-# Karte 19 · Vollständige Vertragsprüfung
+# Karte 19 · Vollständige Abnahme und Abschluss
 
 Geprüfter Produktstand ist [469201d88e53b22107e22ccf71d587bdd7e6721f](https://github.com/joke0071/foliolab-open/commit/469201d88e53b22107e22ccf71d587bdd7e6721f), SW536. Die Prüfung verwendet synthetische Portfolios und die regulären UI- und Speicherpfade.
 
 Der [historische Vertrag](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L454-L463) verlangt gemeinsame Behandlung von Eröffnung, eigenen Gegenpostings und Zugehörigkeit bei direkter Positions- oder Kontoaktion, selektive Umkehr, verlinkte Konflikte, Tastaturbedienung sowie zugängliches und dauerhaftes Undo. Geteilte DeFi- und Kontoreferenzen bleiben geschützt. Die aktuelle kanonische Karte konkretisiert diese Abnahme mit Gegenkonto, FIFO, sieben Sekunden, Fokus/Hover, Altbackup, Wiederimport und Quota/CAS.
 
-Die vollständige Vertragsprüfung ergibt keine zusätzliche Produktlücke. Der Abschlussvorschlag bündelt die bereits integrierte Umsetzung und deren Abnahme. Die unabhängige Prüfung des Draft-PR bleibt erforderlich.
+Mit dem Merge von [#602](https://github.com/joke0071/foliolab-open/pull/602) ist Karte 19 / AP42 U03/U04/U05 für den dokumentierten Web-Produktstand abgeschlossen. Die gesamte historische und kanonische Abnahme wurde anhand der Implementierung, synthetischen Regressionen und primären Browserprotokolle unabhängig bestätigt. Die Produktfunktionen sind bereits durch die unten aufgeführten PRs ausgeliefert. #602 hält die vollständige Abnahme in dieser Evidenzmatrix und der kanonischen Roadmap fest.
 
 ## Implementierungsnachweise
 
@@ -53,10 +53,10 @@ BATCH_UNDO_ENGINES=chromium node tests/browser-import-batch-undo.mjs
 
 Der abgeschlossene GitHub-Job [150625582552](https://github.com/joke0071/foliolab-open/actions/runs/48972258393/job/150625582552) auf `001dc64394e6f509cedff3c88e9c707c11ccb17c` protokolliert den vollständigen `browser-linked-removal`-Vertrag mit Firefox und WebKit. Firefox bestand am 12. Dezember 2026 um 12:22:10 UTC, WebKit um 12:24:08 UTC. Die Ausgabe umfasst Positionszuordnungen, Liste/Konto/Detail, Konfliktlink, sieben Sekunden, Hover/Fokus, dauerhafte Rücknahme, exakte Postings/FIFO, Restore, Quota und CAS einschließlich des Journal-Sprungs aus #601. Der geprüfte Produktstand 469201d hat identischen Produkt- und Testcode.
 
-Im [Main-Lauf von #601](https://github.com/joke0071/foliolab-open/actions/runs/48972258393) sind Unit-/Chromium-Prüfungen, Qualität sowie alle drei Firefox-/WebKit-Gruppen erfolgreich abgeschlossen. Nachgelagerte Releasepaket-Prüfungen gehören zum weiterlaufenden Main-Workflow. Dieser Abschlussvorschlag verwendet die dokumentierten Fach-, Speicher- und Browsernachweise für Karte 19.
+Im [Main-Lauf von #601](https://github.com/joke0071/foliolab-open/actions/runs/48972258393) sind Unit-/Chromium-Prüfungen, Qualität sowie alle drei Firefox-/WebKit-Gruppen erfolgreich abgeschlossen. Nachgelagerte Releasepaket-Prüfungen gehören zum weiterlaufenden Main-Workflow. Die Fachabnahme von Karte 19 beruht auf den dokumentierten Fach-, Speicher- und Browsernachweisen. Der Ergebnisstand nachgelagerter Releasepaket-Prüfungen wird separat geführt.
 
 Die aktuelle lokale Prüfung umfasst 1.864 bestandene Unit-Tests und `npm run check`. Chromium-Läufe für Objektumkehr, atomaren Speicher, importierte Buchungen, Positionsmengenverwaltung, bestätigte Transfers, gespeicherte Bittr-Belege und Importstapel sind bestanden. Die Importstapelprobe prüft 87 → 7 → 87 EUR bei unveränderten fremden Buchungen, Zweittab-CAS, Offline, Abbruch, Restore, Altbackup, Konto-/Quellkonflikten und FIFO.
 
 Auch `browser-booking-quick-import.mjs` ist bestanden. Sein integrierter `browser-booking-durable-undo.mjs`-Vertrag bestätigt Import-, Änderungs- und Lösch-Undo nach Reload, Offline-Neustart und beim Import nach Browser-Crash. Cash- und ETF-Eröffnungen lassen sich direkt bearbeiten/löschen und nach echtem Offline-Neustart exakt zurücknehmen. Später eintreffende Kurs- und Walletantworten lassen die bereits zurückgenommene Revision unverändert.
 
-Ergebnis der vollständigen Vertragsprüfung ist ein Abschlussvorschlag für Karte 19 auf dem geprüften Produktstand. Die unabhängige Abnahme des Draft-PR und die regulären Main-/Ready-Gates entscheiden über die Übernahme der Abschlussdokumentation.
+Die vollständige, unabhängig bestätigte Vertragsabnahme ist damit belegt. Mit dem Merge von #602 wird der Abschluss von Karte 19 für den oben genannten Web-Produktstand in der Roadmap wirksam. Der Abnahmeumfang umfasst die dokumentierten synthetischen Fach-, Speicher- und Browserfälle.
