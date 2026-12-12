@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {linkedObjectBookings,positionBookingTimeline} from '../src/position-bookings.js';
+import {linkedObjectBookingMarkup} from '../src/booking-history-ui.js';
+import {backup,safeImport} from '../src/model.js';
 import {positionDetailMarkup} from '../src/position-detail-ui.js';
 import {linkedRemovalFixture} from './linked-removal-fixture.mjs';
 
@@ -72,4 +74,20 @@ test('ambiguous and removed positions or transactions do not supply a linked boo
  assert.deepEqual(linkedObjectBookings(data,'account','bank-account').rows,[]);
  data.positions=data.positions.filter(p=>p.id!=='cash');
  assert.equal(linkedObjectBookings(data,'position','cash'),null);
+});
+
+test('saved account booking evidence opens only its unique journal target after restore',()=>{
+ const data=linkedRemovalFixture();
+ data.bookingPresentation={version:1,archivedIds:['asset-buy']};data.version=4;
+ const restored=safeImport(JSON.parse(backup(data))),before=JSON.stringify(restored);
+ const render=()=>linkedObjectBookings(restored,'account','bank-account').rows.map(linkedObjectBookingMarkup).join('');
+ const html=render();
+ assert.match(html,/href="\?page=bookings#booking-detail=asset-buy"/);
+ assert.match(html,/Buchung im Journal ansehen/);
+ assert.match(html,/Archiviert/);
+ assert.equal(JSON.stringify(restored),before);
+ restored.journalEntries.push(structuredClone(restored.journalEntries.find(e=>e.id==='asset-buy')));
+ assert.doesNotMatch(render(),/booking-detail=asset-buy/);
+ restored.bookings=restored.bookings.filter(b=>b.id!=='asset-sale');
+ assert.doesNotMatch(render(),/booking-detail=asset-sale/);
 });

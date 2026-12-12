@@ -50,7 +50,7 @@ import {structuredQualityReview,filterQualityReview} from './position-quality-re
 import {createTransferMatchingUI,transferDialogChoices} from './transfer-matching-ui.js';
 import {bookingHistoryRows,historyAction} from './booking-history.js';
 import {readSavedBookingFilter,SAVED_BOOKING_FILTER_KEY,writeSavedBookingFilter} from './saved-booking-filter.js';
-import {bookingRowMarkup,createBookingHistoryUI,attachRowLongPress} from './booking-history-ui.js';
+import {linkedObjectBookingMarkup,bookingRowMarkup,createBookingHistoryUI,attachRowLongPress} from './booking-history-ui.js';
 import {forecastAccountInterest} from './interest-account.js';
 import {interestFormMarkup,interestTermsFromForm,bindInterestForm} from './interest-ui.js';
 import {compareCurrentCashBalance} from './cash-reconciliation.js';
@@ -1792,13 +1792,8 @@ async function openLinkedObjectBookings(button){
  let count=0;
  const append=()=>{
   const list=$('linkedObjectBookingRows'),first=count;
-  for(const {booking,entry,links,archived} of rows.slice(first,first+step)){
-   const facts=[...links.map(({role,name})=>[role,name]),['Buchungs-ID',booking.id],['Journal-ID',entry.id],
-    ...(booking.transferMatch?.reference?[['Transferbeleg',booking.transferMatch.reference]]:[]),
-    ...(entry.evidenceIds??[]).map(id=>['Beleg-ID',id])];
-   list.insertAdjacentHTML('beforeend','<details class="advanced-apis"><summary>'+
-    esc([calendarDateLabel(booking.date),bookingTypeLabel(booking),booking.positionName,archived?'Archiviert':''].filter(Boolean).join(' · '))+
-    '</summary><dl class="holding-facts">'+facts.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl></details>');
+  for(const row of rows.slice(first,first+step)){
+   list.insertAdjacentHTML('beforeend',linkedObjectBookingMarkup(row));
    count++;
   }
   $('moreLinkedObjectBookings').hidden=count>=rows.length;

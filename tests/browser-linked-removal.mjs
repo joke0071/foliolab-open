@@ -154,6 +154,19 @@ export async function runLinkedRemoval(name,base){
   await shown(archivedBuy.getByText(proofId,{exact:true}));
   await shown(archivedBuy.getByText('Verrechnungsposition',{exact:true}));
   assert.equal(await dialog.getByText('asset-opening',{exact:true}).count(),0);
+  const journalJump=archivedBuy.getByRole('link',{name:'Buchung im Journal ansehen'});
+  await key(page,journalJump);await hidden(dialog);
+  await page.waitForFunction(()=>document.activeElement?.matches('.booking-meta > summary')&&document.activeElement.closest('[data-booking-id]')?.dataset.bookingId==='asset-buy');
+  assert.deepEqual(await read(page),baseline,'account evidence jump is read-only');
+  await page.reload();await ready(page);
+  await page.waitForFunction(()=>document.activeElement?.closest('[data-booking-id]')?.dataset.bookingId==='asset-buy');
+  assert.deepEqual(await read(page),baseline,'archived journal target survives reload');
+  // Reload retains the earlier account entry in browser history.
+  await page.goBack();await ready(page);
+  assert.equal(new URL(page.url()).hash,'#moreAccounts');
+  await enterAccount('bank-account');
+  await key(page,accountLinks);await shown(dialog);
+
   await key(page,dialog.getByRole('button',{name:'Zurück zum Konto'}));await hidden(dialog);
   assert.ok(await active(accountLinks));
   assert.deepEqual(await read(page),baseline);

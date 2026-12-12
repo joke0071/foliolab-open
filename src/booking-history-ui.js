@@ -24,6 +24,14 @@ export function historicalAxisLabel(value,currency=null){
 const historicalCell=(label,value,fallback)=>'<td data-label="'+esc(label)+'"'+(value==null?'':' tabindex="0" title="Exakter Wert: '+esc(value)+'" aria-label="'+esc(label+': '+historicalNumber(value)+'. Exakter Wert: '+value)+'"')+'>'+esc(value==null?fallback:historicalNumber(value))+'</td>';
 const historicalDate=calendarDateLabel;
 const signed=q=>q===null?'Änderung unbekannt':(units(q)>0n?'+':'')+exactQuantityLabel(q);
+export function linkedObjectBookingMarkup({booking,entry,links,archived}){
+ const facts=[...links.map(({role,name})=>[role,name]),['Buchungs-ID',booking.id],['Journal-ID',entry.id],
+  ...(booking.transferMatch?.reference?[['Transferbeleg',booking.transferMatch.reference]]:[]),
+  ...(entry.evidenceIds??[]).map(id=>['Beleg-ID',id])];
+ return '<details class="advanced-apis"><summary>'+
+  esc([calendarDateLabel(booking.date),bookingTypeLabel(booking),booking.positionName,archived?'Archiviert':''].filter(Boolean).join(' · '))+
+  '</summary><dl class="holding-facts">'+facts.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl><p>'+linkedDetailAnchor('booking',booking.id,'Buchung im Journal')+'</p></details>';
+}
 export function bookingRowMarkup(b,model,{archived=false,managementReason='',editAction='',transferAction='',transferGroup,archivedIds,detailsAvailable=true}={}){
  const name=b.positionName||model.positions.find(p=>p.id===b.positionId)?.name||'Historische Position';
  const account=model.accounts.find(a=>a.id===(b.accountId||model.positions.find(p=>p.id===b.positionId)?.accountId));
