@@ -51,3 +51,13 @@ export const nativeTradeLedger=comparisonLedger.map(([txid,fields],index)=>{
  return {...fields,txid,asset,feecurrency:asset,subclass:index===0?'crypto':'fiat',time:nativeTradeTime,wallet:'spot / main',
   amountusd:'',feeusd:'',balanceusd:''};
 });
+
+// Explicit native spending/receipt roles of one entirely invented crypto swap.
+export const spendReceiveFunding={txid:'SYN-DIRECTION-FUND',refid:'direction-funding',
+ time:'2025-01-01 01:00:00',type:'deposit',subtype:'',asset:'BTC',amount:'0.1',balance:'0.1',fee:'0',feecurrency:'BTC'};
+export const spendReceiveSwap=[
+ {txid:'SYN-DIRECTION-OUT',refid:'direction-swap',time:'2025-01-01 02:00:00',
+  type:'spend',subtype:'',asset:'BTC',amount:'-0.02',balance:'0.08',fee:'0',feecurrency:'BTC'},
+ {txid:'SYN-DIRECTION-IN',refid:'direction-swap',time:'2025-01-01 02:00:00',
+  type:'receive',subtype:'',asset:'ETH',amount:'3',balance:'3',fee:'0',feecurrency:'ETH'},
+];

@@ -19,7 +19,7 @@ import {bitpanda,bitpandaCreditFile,bitpandaCreditRow,bitpandaCreditWallet,bitpa
  depot,ethIn,failedSolanaFee,flatexCash,kraken,ledger,reward,six,solanaOpening} from './p0-multi-csv-fixture.mjs';
 import {fxConversion,fxFile,fxFunding,fxReuseFee} from './kraken-fiat-exchange-fixture.mjs';
 import {mixedFile,mixedFunding,mixedOut,mixedBack,expectedOut,expectedBack,byWallet} from './kraken-mixed-allocation-fixture.mjs';
-import {earnMigrationRows,krakenCSV} from './kraken-ledger-fixture.mjs';
+import {spendReceiveFunding,spendReceiveSwap,earnMigrationRows,krakenCSV} from './kraken-ledger-fixture.mjs';
 
 import {readingPurchases,readingLedger,readingIncoming,readingOutgoing,readingTxid} from './bittr-ledger-reading-fixture.mjs';
 
@@ -328,6 +328,32 @@ async function run(name){
    }
   }
   console.log(name+' Bittr/Ledger · lesende Kaufbeziehungen, fehlende Gebühr, 1 Sat, Failed, Testnetz, Wiederwahl und IDB');
+
+  const directionOpening=csvFile('Kraken-Swap-Anfang.csv',krakenCSV([spendReceiveFunding]));
+  await picker(directionOpening);await preview();await save();
+  const directionBefore=await read(),directionDisk=await readDisk(page),directionWrites=await writes();
+  for(const wrongTypes of [['receive','receive'],['spend','spend'],['receive','spend']]){
+   const disputed=csvFile('Kraken-Swap-Richtung.csv',krakenCSV(spendReceiveSwap.map((row,i)=>({...row,type:wrongTypes[i]}))));
+   await picker(disputed);await preview();
+   await page.locator('[data-import-case] summary').filter({hasText:/spend\/receive: Vorzeichen/}).waitFor();
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   assert.deepEqual(await readDisk(page),directionDisk);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),directionDisk);
+   assert.deepEqual(await writes(),directionWrites);
+  }
+  const validSwap=csvFile('Kraken-Swap-Belegt.csv',krakenCSV(spendReceiveSwap));
+  await picker(validSwap);await preview();await save();
+  const afterSwap=await read();
+  assert.equal(afterSwap.model.bookings.filter(b=>b.type==='swap').length,1);
+  assert.equal(afterSwap.model.positions.find(p=>p.symbol==='BTC').quantityExact,'0.08');
+  assert.equal(afterSwap.model.positions.find(p=>p.symbol==='ETH').quantityExact,'3');
+  await picker(validSwap);
+  await page.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();await closed();
+  assert.deepEqual(await read(),afterSwap);
+  await undo(directionBefore);
+  console.log(name+' Kraken spend/receive · widersprüchliche Swap-Richtung, Vorschau und Abbruch ohne Write');
+  await reset();
 
   const earnMigration=csvFile('Kraken-Earn-Migration.csv',krakenCSV(earnMigrationRows));
   const beforeMigration=await readDisk(page),beforeMigrationWrites=await writes();

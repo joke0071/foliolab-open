@@ -12,7 +12,7 @@ import {ledgerCSV,at,txid} from './ledger-live-fixture.mjs';
 import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import {fixture as flatexFixture} from './flatex-net-fixture.mjs';
 import {bitpandaCSV,bitpandaHeaders} from './bitpanda-fixture.mjs';
-import {earnMigrationRows,krakenCSV,krakenHeaders} from './kraken-ledger-fixture.mjs';
+import {spendReceiveFunding,spendReceiveSwap,earnMigrationRows,krakenCSV,krakenHeaders} from './kraken-ledger-fixture.mjs';
 import {bittr,failedSolanaFee,solanaOpening} from './p0-multi-csv-fixture.mjs';
 
 const file=(name,text)=>inspectCSVBytes(new TextEncoder().encode(text),{name});
@@ -200,6 +200,27 @@ test('Bittr fingerprints each buy, matches exact batch output and moves both FIF
 
 const kraken=(rows,withHash=false)=>file('kraken.csv',krakenCSV(rows,withHash?[...krakenHeaders,'txhash']:krakenHeaders));
 const event=(refid,time,fields)=>({refid,time:'2025-01-01 '+time+':00:00',subtype:'',fee:'0',...fields});
+
+test('Kraken swap cannot reverse the explicit spend/receive roles even with matching balances',()=>{
+ const model=restore(take(blankModel(),kraken([spendReceiveFunding])).draft),before=JSON.stringify(model);
+ const valid=take(model,kraken(spendReceiveSwap));
+ assert.equal(valid.draft.bookings.filter(b=>b.type==='swap').length,1);
+ assert.equal(quantity(valid.draft,'BTC'),'0.08');
+ assert.equal(quantity(valid.draft,'ETH'),'3');
+ for(const wrongTypes of [['receive','receive'],['spend','spend'],['receive','spend']]){
+  const input=kraken(spendReceiveSwap.map((row,i)=>({...row,type:wrongTypes[i]})));
+  for(const base of [model,restore(valid.draft)]){
+   const snapshot=JSON.stringify(base),plan=planBookingFileSelection(base,[input],{});
+   assert.equal(plan.count,0);
+   assert.equal(plan.draft,base);
+   assert.match(plan.findings.map(f=>f.reason).join(' '),/spend\/receive.*Vorzeichen/);
+   assert.deepEqual(plan.transferProposals,[]);
+   assert.equal(JSON.stringify(base),snapshot);
+  }
+ }
+ assert.equal(JSON.stringify(model),before);
+ assert.equal(take(restore(valid.draft),kraken(spendReceiveSwap)).count,0);
+});
 
 test('regular Kraken import holds Earn migration and allows an independent ledger credit',()=>{
  const base=restore(take(blankModel(),kraken([

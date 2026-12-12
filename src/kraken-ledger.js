@@ -47,6 +47,8 @@ export function krakenLedgerReview(observations,pagination){
   if(!subtypes.has(values.subtype))issues.push('Unbekannter Ledger-Subtyp; Bedeutung ungeklärt.');
   else if(Object.hasOwn(combinations,values.type)&&!combinations[values.type].includes(values.subtype))issues.push('Typ-/Subtyp-Kombination nicht fachlich freigegeben.');
   if(values.aclass!=='currency')issues.push('Assetklasse ungeklärt.');
+  if(numbers.amount!==null&&(values.type==='spend'&&units(numbers.amount)>0n||values.type==='receive'&&units(numbers.amount)<0n))
+   issues.push('Kraken spend/receive: Vorzeichen widerspricht der ausgewiesenen Belastungs-/Gutschriftsrolle. Quellbeleg prüfen.');
   if(numbers.fee!==null&&units(numbers.fee)<0n)issues.push('Negatives Gebührenvorzeichen ungeklärt.');
   if(!values.feecurrency&&!observation.feeAsset)issues.push('Gebührenwährung nicht ausdrücklich deklariert.');
   const deltaExact=api&&observation.feeAsset&&numbers.amount!==null&&numbers.fee!==null&&units(numbers.fee)>=0n?
