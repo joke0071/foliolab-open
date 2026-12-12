@@ -24,6 +24,7 @@ import {spendReceiveFunding,spendReceiveSwap,earnMigrationRows,krakenCSV} from '
 import {readingPurchases,readingLedger,readingIncoming,readingOutgoing,readingTxid} from './bittr-ledger-reading-fixture.mjs';
 
 import {swapOpeningRows,swapFeeRows,swapBalances,swapCSV} from './card16-kraken-swap-fixture.mjs';
+import * as rd2Bitpanda from './ap43-rd2-fixture.mjs';
 import * as rd2Identity from './ap43-rd2-identity-fixture.mjs';
 import {rd6Baseline,rd6Cases,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
 
@@ -285,6 +286,68 @@ async function run(name){
   assert.equal(await page.locator('#undoBookingAction').isVisible(),Boolean(before.bookingUndo));
   await page.waitForFunction(id=>document.activeElement?.id===id,before.bookingUndo?'undoBookingAction':'openCSVImport');
  };
+ const verifyBitpandaFieldRoles=async()=>{
+  const {complete,conflictingLegacy,fee,funding,rd2CSV,transfer}=rd2Bitpanda;
+  const blank=await read(),initialDisk=await readDisk(page),beforeWrites=await writes();
+  const cases=[
+   [transfer,'RD2-Referenz.csv','Zeile 5 · Optionale Referenzwährung bei Marktpreis 0 fehlt. Kein Kursbeleg. Asset market price currency (Spalte 10).'],
+   [fee,'RD2-Gebühr.csv','Zeile 5 · Positive Gebühr von 0.0625 ohne belegte Währung oder belegtes Asset. Fee asset (Spalte 14).'],
+  ];
+  for(const [row,name,expected] of cases){
+   const file=csvFile(name,rd2CSV([row,funding]));
+   for(const openFile of [f=>picker(f,true),f=>drop([f])]){
+    await openFile(file);await preview();
+    assert.match(await page.locator('#csvReviewStatus').textContent(),/0 neue Buchungen.*1 offen/);
+    assert.equal(await page.locator('#saveDialog').isVisible(),false);
+    await page.getByText('Dateien und Formatdetails',{exact:true}).click();
+    const source=page.locator('[data-csv-profile="bitpanda"]');
+    assert.match(await source.innerText(),/2 Quellzeilen/);
+    const rows=source.locator('details').filter({hasText:'Quellzeilen der gesperrten Datei'});
+    await rows.locator('summary').click();
+    assert.deepEqual(await rows.locator('li').allTextContents(),[expected,'Zeile 6 · Durch die Dateisperre zurückgehalten.']);
+    assert.deepEqual(await readDisk(page),initialDisk);
+    await page.keyboard.press('Escape');await closed();
+    assert.deepEqual(await readDisk(page),initialDisk);
+    assert.deepEqual(await writes(),beforeWrites);
+   }
+  }
+  const valid=csvFile('RD2-Vollständig.csv',complete);
+  await picker(valid,true);await preview();
+  assert.match(await page.locator('#csvReviewStatus').textContent(),/3 neue Buchungen.*0 offen/);
+  assert.deepEqual(await readDisk(page),initialDisk);
+  await save(labels.apply,true);
+  const booked=await read(),bookedDisk=await readDisk(page),bookedWrites=await writes();
+  assert.equal(booked.revision,blank.revision+1);
+  assert.deepEqual(booked.model.positions.map(p=>[p.symbol,p.quantityExact,p.costBasisExact]).sort(),[
+   ['ETH','3.25','83.2'],['EUR','100.875',null],
+  ]);
+  await drop([csvFile('RD2-Uneindeutig.csv',conflictingLegacy)]);await preview();
+  assert.match(await page.locator('#csvReview').innerText(),/Dieselbe Bitpanda-ID enthält widersprüchliche Quellfelder/);
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.getByText('Dateien und Formatdetails',{exact:true}).click();
+  await page.getByText('2 Formatbefunde',{exact:true}).click();
+  assert.deepEqual(await page.locator('[data-csv-profile="bitpanda"] details li').allTextContents(),[5,6].map(line=>
+   'Zeile '+line+' · Widersprüchliche ID-Zeilen; keine automatische Auflösung.'));
+  await page.keyboard.press('Escape');await closed();
+  await drop([valid]);await closed();
+  await page.locator('#bookingImportResult').getByText(labels.duplicate,{exact:true}).waitFor();
+  assert.deepEqual(await readDisk(page),bookedDisk);
+  assert.deepEqual(await writes(),bookedWrites);
+  const file=await exportThroughUI();
+  await cleanProfile(async(target,empty)=>{
+   await restoreThroughUI(target,file);
+   const restored=await read(target);
+   assert.deepEqual(restored.model,booked.model);
+   await picker(valid,false,target);await closed(target);
+   await target.locator('#bookingImportResult').getByText(labels.duplicate,{exact:true}).waitFor();
+   assert.deepEqual(await read(target),restored);
+   await target.locator('#undoBookingAction').click();
+   await target.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
+   assert.deepEqual(substantive((await read(target)).model),substantive(empty.model));
+  });
+  await open(page);await undo(blank);
+  console.log(name+' AP43.RD.2 · Bitpanda-Feldrollen und Quellzeilen über Picker, Drop, Abbruch, Wiederimport, Restore und Undo');
+ };
  const verifyKrakenSourceIdentity=async()=>{
   const {original,duplicate,changed,foreign,otherBranch,bittrRepeat,balance,quantity,fee}=rd2Identity;
   const blank=await read(),initialDisk=await readDisk(page);
@@ -394,6 +457,8 @@ async function run(name){
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
   await verifyKrakenSourceIdentity();
+  await verifyBitpandaFieldRoles();
+  assert.deepEqual(jsErrors,[]);
   if(identityOnly)return;
   for(const [rows,reason] of [
    [[{},{Status:'Failed'}],/widersprüchliche Statusangaben/],

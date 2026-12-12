@@ -280,6 +280,8 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
     message:ignoreTradeReason[row.ignoreReason]+(existing?' Vorhandene Buchung bleibt erhalten.':'')});
    continue;
   }
+  const feeFinding=row.fieldFindings?.find(f=>f.code==='positive-fee-currency-missing');
+  if(feeFinding)fail(feeFinding.message);
   if(nativeAccounting&&stakingKinds.has(row.kind)&&!assignments[row.earnStreamId]){
    groups.push({id:row.id,status:'neutral',actions:[]});continue;
   }

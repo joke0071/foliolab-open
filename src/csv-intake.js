@@ -121,8 +121,11 @@ function rowFindings(kind,document){
   kind==='bitpanda'?[['Amount Fiat','Fiat'],['Asset market price','Asset market price currency'],['Fee','Fee asset'],['Spread','Spread Currency']]:[];
  for(const row of currencies.length?document.rows:[])for(const [amount,currency] of currencies){
   const code=row.values[currency];
-  if(row.numbers[amount]!==null&&!(amount.toLowerCase()==='fee'&&row.numbers[amount]==='0')&&!currencyCode.test(code??''))
-   findings.push({line:row.line,message:currency+': Betragswährung nicht bestimmbar.'});
+  if(row.numbers[amount]!==null&&!(amount.toLowerCase()==='fee'&&row.numbers[amount]==='0')&&!currencyCode.test(code??'')){
+   const fieldFinding=row.fieldFindings?.find(f=>f.currencyField===currency);
+   // Keep the existing file hold for missing currencies, including zero reference prices.
+   findings.push({...fieldFinding,line:row.line,message:currency+': Betragswährung nicht bestimmbar.'});
+  }
  }
  if(kind==='ledger')for(const operation of document.operations){
   if((operation.counterAtOperation!==null||operation.counterAtExport!==null)&&!operation.counterCurrency)
