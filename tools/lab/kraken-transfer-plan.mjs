@@ -134,7 +134,7 @@ function bindingsAtBoundary(model,bindings,after,startUTC){
 }
 
 /** Scopes a row could affect. An inline fee supplies its asset and wallet, never its subclass. */
-function affected(row,knownScopes){
+export function krakenLabAffected(row,knownScopes){
  const {asset,wallet,subclass,feecurrency}=row.values;
  if(isCredit(row)&&row.feeExact==='0')return [];
  const scopes=asset&&wallet&&subclass&&row.feeExact!==null&&(row.feeExact==='0'||feecurrency===asset)?
@@ -158,14 +158,20 @@ function cohorts(items,after,through,knownScopes){
    const time=dated??after;
    if(!times.has(time))times.set(time,new Map());
    const bucket=times.get(time),lanes=bucket.get(item)??new Set();
-   for(const key of affected(row,knownScopes))lanes.add(key);
+   for(const key of krakenLabAffected(row,knownScopes))lanes.add(key);
    bucket.set(item,lanes);
   }
  }
  return [...times].sort(([a],[b])=>a.localeCompare(b));
 }
 
-function components(bucket){
+// Unknown diagnostics never establish an order.
+export function krakenLabOrderReason(error){
+ if(error.message.includes('mehrere vollständige Reihenfolgen'))return 'ambiguous-order';
+ return /Quellsaldo passt nicht|Quellsaldo enthält eine Lücke/.test(error.message)?'balance-gap':'unproved-order';
+}
+
+export function krakenLabComponents(bucket){
  const byScope=new Map(),pending=new Set(bucket.keys()),result=[];
  for(const [item,keys] of bucket)for(const key of keys){
   if(!byScope.has(key))byScope.set(key,[]);
@@ -276,7 +282,7 @@ function project(items,model,after,through,bindings,startUTC){
  };
  const previousCauses=(item,bucket)=>[...new Set([...bucket.get(item)].flatMap(key=>blocked.get(key)?.causes??[]))].sort();
  for(const [time,bucket] of cohorts(items,after,through,knownScopes)){
-  for(const component of components(bucket)){
+  for(const component of krakenLabComponents(bucket)){
    const roots=new Map();
    for(const item of component){
     let reason=item.reason;
@@ -313,9 +319,7 @@ function project(items,model,after,through,bindings,startUTC){
    let order;
    try{order=krakenReferenceOrder(component.map(item=>({id:item.id,rows:item.rows,issues:[]})),starts);}
    catch(error){
-    // The production ordering API throws messages. Unknown diagnostics always hold.
-    const reason=error.message.includes('mehrere vollständige Reihenfolgen')?'ambiguous-order':
-     /Quellsaldo passt nicht|Quellsaldo enthält eine Lücke/.test(error.message)?'balance-gap':'unproved-order';
+    const reason=krakenLabOrderReason(error);
     const primary=cause(reason,component,component.flatMap(item=>[...bucket.get(item)]));
     for(const item of component)hold(item,bucket,time,reason,[primary]);
     continue;
