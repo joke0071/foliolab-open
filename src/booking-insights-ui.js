@@ -97,7 +97,23 @@ function attributionMarkup(model,filters,report,limit,links){
 
 export function annualOverviewMarkup(model,filters={},limit=100,report=bookedAnnualOverview(model,filters)){
  const year=String(filters.year||''),account=filters.accountId||'';
+ const coverage=new Map();
+ for(const link of model.csvSourceState?.links??[]){
+  if(link.complete!==true||!link.coverage||!model.accounts.some(a=>a.id===link.accountId))continue;
+  const {from,to}=link.coverage;
+  coverage.set(JSON.stringify([link.accountId,link.scope,link.view,from,to]),link);
+ }
+ const selectedCoverage=[...coverage.values()].filter(link=>
+  (!account||link.accountId===account)&&(!year||link.coverage.from<=year+'-12-31'&&link.coverage.to>=year+'-01-01'));
+ const sourceCoverage=selectedCoverage.length?'<details class="analysis-disclosure" id="annualSourceCoverage"><summary>Bestätigte CSV-Exportzeiträume ('+selectedCoverage.length+')</summary>'+
+  '<p class="small-help">Beim Import als vollständig bestätigte Exportzeiträume der jeweiligen Quellsicht. Die Bestätigung gilt für diese Quelle und ihren gespeicherten Zeitraum. Die Abdeckung des gesamten Kontos und eine steuerliche Vollständigkeit bleiben offen.</p>'+
+  selectedCoverage.map(link=>{
+   const a=model.accounts.find(a=>a.id===link.accountId),provider=model.providers.find(p=>p.id===a.providerId);
+   return '<details class="annual-record"><summary>'+esc(a.name+' · '+(provider?.name||'Anbieter unbekannt')+' · '+link.coverage.from+' bis '+link.coverage.to)+
+    '</summary><dl class="holding-facts"><div><dt>Quellsicht-ID</dt><dd>'+esc(link.view)+'</dd></div></dl></details>';
+  }).join('')+'</details>':'';
  const evidenceYears=[...report.years,...model.journalEntries.map(e=>e.date?.slice(0,4)),
+  ...[...coverage.values()].flatMap(link=>[link.coverage.from.slice(0,4),link.coverage.to.slice(0,4)]),
   ...(model.openingPositions??[]).map(o=>o.asOf?.slice(0,4)),...model.bookings.map(b=>b.date?.slice(0,4))]
   .filter(y=>/^\d{4}$/.test(y)).sort();
  const years=new Set(evidenceYears),firstYear=Number(evidenceYears[0]),thisYear=new Date().getFullYear();
@@ -114,5 +130,5 @@ export function annualOverviewMarkup(model,filters={},limit=100,report=bookedAnn
   const a=model.accounts.find(a=>a.id===r.accountId),provider=model.providers.find(p=>p.id===a?.providerId),fields=[['Konto',a?a.name+' · '+(provider?.name||'Anbieter unbekannt'):'Konto nicht zugeordnet'],['Gespeicherter EUR-Betrag',r.amountExactEUR??'Unbekannt'],['Herkunft',r.source==='journal'?'Journalposten':r.source==='journal-gap'?'Fehlender Kosten-/Ertragsbeleg':'Buchung ohne Journal'],['Buchungs-ID',r.bookingIds.join(', ')],['Journal-ID',r.journalId],['Posting-ID',r.postingId],['Notiz / Referenz',r.note]];
   return '<details class="annual-record"><summary>'+esc(r.date)+' · '+esc(labels[r.kind])+' · <strong>'+(r.amountExactEUR===null?'Betrag unbekannt':money(Number(r.amountExactEUR)))+'</strong></summary><dl class="holding-facts">'+fields.filter(([,v])=>v).map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>'+(r.kind==='fee'&&r.amountExactEUR===null?links.link(r):'')+'</details>';
  }).join('');
- return filtersHTML+totals+incomeTrend(report.records,Boolean(year))+attributionMarkup(model,{year,accountId:account},report,limit,links)+'<p class="small-help">Die Übersicht ersetzt keine Steuerbescheinigung.</p><details class="advanced-apis" id="incomeRecords"><summary>Einzelposten ('+report.records.length+')</summary>'+(rows||'<p class="small-help">Keine Einzelposten für diese Auswahl.</p>')+(report.records.length>limit?'<button type="button" class="btn outline" data-action="more-income-lines">Weitere Einzelposten anzeigen</button>':'')+'</details>';
+ return filtersHTML+totals+sourceCoverage+incomeTrend(report.records,Boolean(year))+attributionMarkup(model,{year,accountId:account},report,limit,links)+'<p class="small-help">Die Übersicht ersetzt keine Steuerbescheinigung.</p><details class="advanced-apis" id="incomeRecords"><summary>Einzelposten ('+report.records.length+')</summary>'+(rows||'<p class="small-help">Keine Einzelposten für diese Auswahl.</p>')+(report.records.length>limit?'<button type="button" class="btn outline" data-action="more-income-lines">Weitere Einzelposten anzeigen</button>':'')+'</details>';
 }

@@ -1,6 +1,7 @@
 import {scanPageAccessibility} from './browser-page-accessibility.mjs';
 import assert from 'node:assert/strict';import {chromium,firefox,webkit} from 'playwright';import {annualFixture} from './annual-overview-fixture.mjs';import {readFile,mkdir} from 'node:fs/promises';import {createRequire} from 'node:module';
 import {annualAttributionFixture} from './annual-attribution-fixture.mjs';
+import {annualSourceCoverageFixture} from './annual-source-coverage-fixture.mjs';
 import {backup,createPosition,safeImport} from '../src/model.js';
 import {executeTransaction} from '../src/transactions.js';
 import {bookedAnnualOverview} from '../src/booking-insights.js';
@@ -35,7 +36,50 @@ for(const engine of (process.env.ANNUAL_ENGINES||'chromium').split(',')){
   console.log('ANNUAL '+engine+': year/account/detail/reset/5 widths/Axe/zero writes/encrypted restore PASS');
   await checkAttribution(browser,engine);
   await checkOpenBalance(browser,engine);
+  await checkSourceCoverage(browser,engine);
  }finally{await context.close();await browser.close();}
+}
+
+async function checkSourceCoverage(browser,engine){
+ const model=safeImport(JSON.parse(backup(annualSourceCoverageFixture())));
+ const context=await browser.newContext(),page=await context.newPage();
+ try{
+  await openStorageOrigin(page);
+  await page.evaluate(async data=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const storage=new PortfolioStorage();
+   await storage.initialize();await storage.save(data);storage.close();
+  },model);
+  const state=()=>page.evaluate(async()=>{
+   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
+   const db=await openPortfolioDB();
+   try{return await readPortfolioRecord(db);}finally{db.close();}
+  });
+  const before=await state(),account=model.csvSourceState.links[0].accountId;
+  await page.goto(origin+'/?page=bookings#bookingIncomeDetails');
+  await page.locator('#incomeAccount').selectOption(account);
+  await page.locator('#incomeYear').selectOption('2024');
+  const coverage=page.locator('#annualSourceCoverage');
+  await coverage.locator(':scope > summary').press('Enter');
+  assert.match(await coverage.innerText(),/2024-12-15 bis 2025-09-30/);
+  assert.match(await coverage.innerText(),/Bestätigte CSV-Exportzeiträume \(1\)/);
+  await coverage.locator('.annual-record > summary').press('Enter');
+  assert.ok((await coverage.innerText()).includes(model.csvSourceState.links[0].view));
+  await page.setViewportSize({width:320,height:900});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.locator('#incomeYear').selectOption('2026');
+  assert.equal(await coverage.count(),0);
+  await page.locator('#incomeYear').selectOption('2025');
+  assert.equal(await coverage.count(),1);
+  await page.locator('#incomeAccount').selectOption(model.accounts.find(a=>a.id!==account).id);
+  assert.equal(await coverage.count(),0);
+  await page.reload();
+  await page.locator('#incomeYear').selectOption('2024');
+  await page.locator('#incomeAccount').selectOption(account);
+  assert.equal(await coverage.count(),1);
+  assert.deepEqual(await state(),before);
+  console.log('ANNUAL '+engine+': explicit CSV source periods, year/account filters, narrow layout, reload and zero writes PASS');
+ }finally{await context.close();}
 }
 
 async function checkAttribution(browser,engine){
