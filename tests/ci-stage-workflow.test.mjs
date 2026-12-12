@@ -176,8 +176,9 @@ function validate(s) {
   for(const [job,line] of Object.entries(annualReleaseGates))
     assert.ok(jobBody(s,job).includes(line),'The annual portfolio gate is required in '+job);
   const sealed=originalContractWithOnlyPinnedCaches(historicalCrossEngineLayout(s));
-  assert.match(s, /types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft\]/);
-  for (const name of ['test', 'cross-engine']) assert.ok(s.includes('  '+name+':\n    needs: [plan]\n    if: needs.plan.outputs.full == '+"'true'"+'\n'));
+  assert.match(s, /types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft, edited\]/);
+  assert.ok(jobBody(s,'test').includes("    if: needs.plan.outputs.full == 'true'\n"));
+  assert.ok(jobBody(s,'cross-engine').includes("    if: needs.plan.outputs.full == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.body, '[ci:compatibility]'))\n"));
   assert.ok(s.includes('    if: needs.plan.outputs.stage == '+"'FAST'"+" || needs.plan.outputs.ci_contract == 'true'"));
   assert.match(s, /run: node tests\/ci-stage-plan.mjs/);
   assert.match(s, /fetch-depth: 0/);
@@ -276,7 +277,7 @@ test('stage policy rejects missing review event, unsafe gate, reduced deploy dep
 
 test('superseded PR runs share one concurrency group while main remains separate', () => {
   assert.ok(source.includes("group: foliolab-open-pages-"+'$'+"{{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}"));
-  assert.match(source, /cancel-in-progress: true/);
+  assert.ok(source.includes("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"));
 });
 
 test('release checks keep GitHub Pages disabled and verify Cloudflare before package acceptance',()=>{

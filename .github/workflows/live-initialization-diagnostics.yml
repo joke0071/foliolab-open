@@ -1,6 +1,7 @@
 name: Bounded release initialization diagnostics
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
     paths:
       - '.github/workflows/live-initialization-diagnostics.yml'
@@ -10,9 +11,12 @@ on:
       - 'tests/browser-pchain-evidence.mjs'
 permissions:
   contents: read
+concurrency:
+  group: live-initialization-diagnostics-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   diagnostic:
-    if: github.head_ref == 'test/v220-live-initialization-diagnostics'
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.head_ref == 'test/v220-live-initialization-diagnostics')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -55,7 +59,7 @@ jobs:
           retention-days: 7
 
   pchain-diagnostic:
-    if: github.head_ref == 'test/v221-live-pchain-initialization-diagnostics'
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.head_ref == 'test/v221-live-pchain-initialization-diagnostics')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:

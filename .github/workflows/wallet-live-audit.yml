@@ -1,6 +1,7 @@
 name: Public wallet live audit (informational)
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
     paths:
       - 'src/*wallet*'
@@ -13,9 +14,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: wallet-live-audit-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   real-browser-connectivity:
-    if: github.event_name != 'pull_request' || github.head_ref != 'feature/ap07-journal-history'
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.event_name != 'pull_request' || github.head_ref != 'feature/ap07-journal-history')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
