@@ -239,6 +239,8 @@
 .holding-expand summary{border-radius:4px}
 .holding-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px;row-gap:10px;margin:9px 0 3px}
 .holding-facts>div{min-width:0}
+[data-evidence="preview"] a[data-linked-detail]{overflow-wrap:anywhere}
+.booking-meta .holding-facts a[data-linked-detail]{display:block;min-height:44px;align-content:center}
 .holding-facts dt{font-size:10px;color:#829686;margin-bottom:3px}
 .holding-facts dd{font-size:12px;margin:0;color:#354e3d;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 @media(max-width:720px){.holding-expand{margin-left:10px}.holding-facts{grid-template-columns:1fr 1fr;column-gap:12px}}
@@ -826,8 +828,8 @@
 
 /* Google Drive: progressive disclosure and compact, responsive controls. */
 #googleDriveBackupSetup{min-width:0;max-width:100%}
+#googleDriveBackupSetup [hidden]{display:none!important}
 #googleDriveBackupSetup > summary{font-weight:750}
-#googleDriveBackupSetup .drive-backup-intro{margin:7px 0 12px;line-height:1.5}
 #googleDriveBackupSetup .drive-status-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:10px 0 12px;border-bottom:1px solid #e6eee7;font-size:12px;min-width:0}
 #googleDriveBackupSetup .drive-connection-state{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;background:#f2f4f1;color:#5b7062;font-size:11px;font-weight:730}
 #googleDriveBackupSetup .drive-connection-state::before{content:"";width:6px;height:6px;border-radius:50%;background:#84988a}
@@ -838,9 +840,7 @@
 #googleDriveBackupSetup .drive-setup .field{margin:6px 0 3px}
 #googleDriveBackupSetup .drive-field-help{margin:3px 0 8px}
 #googleDriveBackupSetup .drive-setup-help{margin:0 0 12px}
-#googleDriveBackupSetup .drive-setup-help > summary,
-#googleDriveBackupSetup .drive-management > summary,
-#googleDriveBackupSetup .drive-folder-options > summary{cursor:pointer;font-weight:700;color:#3d6a4e;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#googleDriveBackupSetup .drive-setup-help > summary{cursor:pointer;font-weight:700;color:#3d6a4e;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 #googleDriveBackupSetup .drive-setup-help > summary{display:inline-block;padding:3px 0}
 #googleDriveBackupSetup .drive-setup-help ol{margin:10px 0 8px;padding-left:20px;color:#526b59;line-height:1.6;font-size:12px}
 #googleDriveBackupSetup .drive-setup-help li{margin-bottom:7px}
@@ -849,27 +849,20 @@
 #googleDriveBackupSetup .drive-restore-actions,
 #googleDriveBackupSetup .drive-folder-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
 #googleDriveBackupSetup :is(.drive-connect-actions,.drive-restore-actions,.drive-folder-actions) .btn{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.35;text-align:center}
-#googleDriveBackupSetup #driveDisconnect[hidden],
-#googleDriveBackupSetup #driveBackupStatus[hidden]{display:none!important}
 #googleDriveBackupSetup .drive-action-status{margin:9px 0 6px;padding:9px 10px;border-radius:9px;background:#f5f8f5;line-height:1.5;overflow-wrap:anywhere}
 #googleDriveBackupSetup .drive-action-status.backup-error{background:#fff3ef;color:#8e422f}
 #googleDriveBackupSetup .drive-backup-actions{border-top:1px solid #e6eee7;margin-top:9px;padding-top:14px}
 #googleDriveBackupSetup .drive-backup-actions .btn{max-width:100%;white-space:normal}
-#googleDriveBackupSetup .drive-backup-actions p{margin:0 0 7px}
-#googleDriveBackupSetup .drive-options{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(100px,.65fr);gap:12px;margin-top:12px;min-width:0}
+#googleDriveBackupSetup .drive-options{margin-top:12px;min-width:0}
 #googleDriveBackupSetup .drive-options .field{margin:0;min-width:0}
 #googleDriveBackupSetup .drive-options :is(select,input){min-width:0;max-width:100%}
 #googleDriveBackupSetup .drive-management{border-top:1px solid #e6eee7;margin-top:16px;padding-top:13px;min-width:0}
-#googleDriveBackupSetup .drive-management > summary{font-size:13px}
-#googleDriveBackupSetup .drive-management-body{padding:6px 0 4px}
-#googleDriveBackupSetup .drive-management-body .field{min-width:0}
-#googleDriveBackupSetup .drive-folder-options{border-top:1px solid #edf1ed;margin:14px 0 0;padding-top:12px}
-#googleDriveBackupSetup .drive-folder-options > summary{padding:4px 0}
+#googleDriveBackupSetup .drive-folder-options{border-top:1px solid #edf1ed;margin:14px 0 0;padding-top:12px;min-width:0}
+#googleDriveBackupSetup :is(.field,#driveFolderCurrentName,.small-help){min-width:0;overflow-wrap:anywhere}
+#googleDriveBackupSetup select{min-width:0;max-width:100%}
 #googleDriveBackupSetup .drive-footer-note{font-size:11px;line-height:1.5;color:var(--muted);margin:14px 0 0}
 @media(max-width:540px){
- #googleDriveBackupSetup .drive-options{grid-template-columns:minmax(0,1fr)}
- #googleDriveBackupSetup .drive-restore-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
- #googleDriveBackupSetup .drive-restore-actions #driveRestore{grid-column:1/-1}
+ #googleDriveBackupSetup .drive-restore-actions{display:grid;grid-template-columns:minmax(0,1fr)}
  #googleDriveBackupSetup .drive-connect-actions .btn{flex:1 1 auto}
  #googleDriveBackupSetup .drive-status-row{gap:6px 9px}
 }
@@ -930,6 +923,7 @@
 
 .wallet-history-dialog{--dialog-width:900px}.wallet-history-controls{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}.wallet-history-controls .field{flex:1 1 160px;min-width:0}.wallet-history-dialog [data-history=status]{overflow-wrap:anywhere}.wallet-history-table{overflow:auto;max-width:100%}.wallet-history-table table{width:100%;font-size:.85rem}.wallet-history-table td,.wallet-history-table th{padding:8px;vertical-align:top;overflow-wrap:anywhere;max-width:220px}.wallet-history-events{padding-left:20px}.wallet-history-events li{padding:8px 0;overflow-wrap:anywhere}.wallet-history-events span,.wallet-history-events small{display:block}@media(max-width:430px){.wallet-history-controls .btn{flex:1 1 140px}}
 .wallet-history-dialog [hidden]{display:none!important}
+.wallet-history-dialog [data-special-result] code{overflow-wrap:anywhere}
 .wallet-history-dialog .chart-y-labels,.wallet-history-dialog .chart-x-labels{color:#405549}.wallet-history-dialog .chart-tooltip span{color:#405549}.wallet-history-dialog .chart-tooltip{background:#fff;color:#173b28}
 .wallet-history-dialog .chart-tooltip{box-sizing:border-box;width:260px;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
 
@@ -1317,8 +1311,6 @@
 #morePage .advanced-apis>summary,
 #morePage .provider-settings-group>summary,
 #morePage .backup-password-help>summary,
-#morePage .drive-management>summary,
-#morePage .drive-folder-options>summary,
 #morePage .drive-setup-help>summary,
 #morePage .more-panel-help>summary{
  display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 2px;margin:0;list-style:none;cursor:pointer;
@@ -1326,14 +1318,10 @@
 }
 #morePage .advanced-apis>summary::-webkit-details-marker,
 #morePage .backup-password-help>summary::-webkit-details-marker,
-#morePage .drive-management>summary::-webkit-details-marker,
-#morePage .drive-folder-options>summary::-webkit-details-marker,
 #morePage .drive-setup-help>summary::-webkit-details-marker,
 #morePage .more-panel-help>summary::-webkit-details-marker{display:none}
 #morePage .advanced-apis>summary::after,
 #morePage .backup-password-help>summary::after,
-#morePage .drive-management>summary::after,
-#morePage .drive-folder-options>summary::after,
 #morePage .drive-setup-help>summary::after,
 #morePage .more-panel-help>summary::after{
  content:'';display:block;flex:0 0 auto;width:8px;height:8px;margin:-3px 6px 0 auto;
@@ -1349,8 +1337,6 @@
 #morePage .source-detail>p,#morePage .source-detail>form,#morePage .source-detail>.field,#morePage .source-detail>.source-actions,#morePage .source-detail>#solanaRpcSetup{margin-left:0;margin-right:0}
 #morePage .more-subdetail,
 #morePage .backup-password-help,
-#morePage .drive-management,
-#morePage .drive-folder-options,
 #morePage .more-panel-help,
 #morePage .data-source-panel .more-panel-help{margin:8px 0 0;padding:0;border:0;border-top:1px solid #edf2ed}
 #morePage .advanced-apis>:not(summary){padding-left:2px;padding-right:2px}
@@ -2749,8 +2735,12 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 
 /* Tab summaries share the mobile page gutter and the existing navigation. */
-.nav-flask{width:23px;height:23px;box-sizing:content-box;padding:3px 13px;border-radius:24px;filter:grayscale(1)}
-.active>.nav-flask{filter:none;background:var(--tonal)}
+.mobile-nav button .nav-overview-icon{width:23px;height:23px;padding:3px 13px}
+:is(#sidebarNav,#mobileNav) button:not(.active) .nav-overview-icon rect{fill:none}
+:is(#sidebarNav,#mobileNav) button.active .nav-overview-icon rect{stroke:none}
+@media(forced-colors:active){
+ :is(#sidebarNav,#mobileNav) button.active .nav-overview-icon rect{fill:currentColor}
+}
 .summary-line,.summary-units,.summary-chips,.summary-classes{display:flex;align-items:center;gap:8px;min-width:0}
 .summary-line{justify-content:space-between}
 .summary-line small,#historyGainNote,.summary-label,.summary-classes small{color:var(--muted);font-size:.8125rem}
@@ -3788,4 +3778,20 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 #bookingUndoActions:has(#bookingImportResult:empty),
 #bookingImportResult:empty {
   margin: 0;
+}
+
+/* Use the content inset as the only gap above the mobile empty-state cards. */
+@media(max-width:720px){
+ #dashboardPage #onboarding:has(#dashboardActionsIntro:not([hidden])),
+ :is(#bookingList,#positionList)>.portfolio-start-card{margin-block-start:0}
+
+ #mainContent:has(
+  #dashboardPage.active #dashboardActionsIntro:not([hidden]),
+  #historyPage.active #historyStartTitle,
+  #positionsPage.active #positionStartTitle,
+  #bookingsPage.active #bookingStartTitle
+ ){
+  padding-block-start:16px;
+  &>.heading-row:has(#sectionParent[hidden]){margin-block:0}
+ }
 }

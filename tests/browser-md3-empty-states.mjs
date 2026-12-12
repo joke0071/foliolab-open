@@ -8,7 +8,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const browser=await engines[engine].launch({headless:true});
  try{
   const context=await browser.newContext({reducedMotion:'reduce',serviceWorkers:'block'});
-  const page=await context.newPage();
+  let page=await context.newPage();
   page.setDefaultTimeout(12000);
   const visible=selector=>page.locator(selector).waitFor({state:'visible'});
   const hidden=selector=>page.locator(selector).waitFor({state:'hidden'});
@@ -16,6 +16,20 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await page.locator('#mobileNav [data-page='+tab+']:visible,#sidebarNav [data-page='+tab+']:visible').click();
    await visible('#'+tab+'Page');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),tab+' overflows');
+  };
+  const assertMobileEntryCard=async selector=>{
+   if(!await page.locator('#mobileNav').isVisible())return;
+   const box=await page.locator(selector).boundingBox();
+   const menu=await page.locator('#mobileNav').boundingBox();
+   const gap=box.y-menu.y-menu.height;
+   assert.ok(Math.abs(gap-16)<1,`${selector} at ${page.viewportSize().width}px: expected 16px below menu, got ${gap}px`);
+   return [box.x,box.width];
+  };
+  const assertMobileContentWidth=async selector=>{
+   if(!await page.locator('#mobileNav').isVisible())return;
+   const box=await page.locator(selector).boundingBox();
+   const content=await page.locator('.page.active').boundingBox();
+   assert.deepEqual([box.x,box.width],[content.x,content.width],selector);
   };
   const chooser=async selector=>{
    const event=page.waitForEvent('filechooser');
@@ -121,6 +135,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await visible('#dashboardEntry h2');
    await hidden('#totalValue');
    await assertQuickActions('+ Erste Position');
+   const entryBounds=await assertMobileEntryCard('#onboarding');
    await hidden('.dashboard-history [data-go="history"]');
    await hidden('.dashboard-providers [data-go="positions"]');
    const note=page.locator('#providerOverview > .portfolio-start-card > p');
@@ -152,6 +167,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(paddings[0],paddings[1]);
 
    await go('history');
+   assert.deepEqual(await assertMobileEntryCard('#historyOverview'),entryBounds);
    const historyActions=page.locator('#historyChart .portfolio-start-card button');
    assert.equal(await historyActions.count(),0);
    assert.equal(await page.locator('#headerAddSnapshot,#snapshotManager').count(),0);
@@ -165,11 +181,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
 
    await go('positions');
    await visible('#positionList .portfolio-start-card #addWizard.btn.primary');
+   await hidden('#allocationPlan');
+   assert.equal(await page.locator('#allocationPlan').boundingBox(),null);
+   assert.deepEqual(await assertMobileEntryCard('#positionList .portfolio-start-card'),entryBounds);
    assert.equal(await page.locator('#positionList .portfolio-start-card button').count(),1);
    assert.deepEqual(await page.locator('.position-start-pill button:visible').evaluateAll(nodes=>nodes.map(node=>node.id)),[]);
 
    await go('bookings');
    await visible('#bookingList .portfolio-start-card');
+   assert.deepEqual(await assertMobileEntryCard('#bookingList .portfolio-start-card'),entryBounds);
    await visible('#bookingList .portfolio-start-card #addBooking.btn.outline');
    await visible('#bookingList .portfolio-start-card #openCSVImport.btn.primary');
    await hidden('.booking-header-actions');
@@ -204,9 +224,63 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await go('dashboard');
   await page.getByRole('button',{name:'Drive verbinden',exact:true}).click();
   assert.equal(new URL(page.url()).hash,'#googleDriveBackupSetup');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'pageTitle');
   await visible('#googleDriveBackupSetup #driveConnect');
-  await page.locator('#driveRestoreSection > summary').click();
-  await visible('#googleDriveBackupSetup #driveRestore');
+  await hidden('#driveRestoreSection');
+  assert.equal(await (await chooser('#driveRestoreLocal')).getAttribute('id'),'backupFile');
+
+  // Exercise the same Drive screen after an explicit connection and verified folder.
+  // Simulate only Google OAuth and the three read-only Drive requests.
+  const folderId='syntheticMd3Folder',backupId='syntheticMd3Backup';
+  await page.evaluate(({folderId,backupId})=>{
+   window.google={accounts:{oauth2:{
+    initTokenClient({callback}){return {requestAccessToken(){callback({access_token:'synthetic-md3-token',expires_in:3600,scope:'https://www.googleapis.com/auth/drive.file'});}};}
+   }}};
+   const fetchApp=window.fetch.bind(window);
+   const folder={id:folderId,name:'Synthetischer Backup-Ordner',mimeType:'application/vnd.google-apps.folder',
+    capabilities:{canAddChildren:true,canListChildren:true}};
+   window.fetch=(input,options={})=>{
+    const url=new URL(input instanceof Request?input.url:input,location.href);
+    if(url.origin!=='https://www.googleapis.com')return fetchApp(input,options);
+    if((options.method||'GET')!=='GET')throw Error('Unexpected synthetic Drive write');
+    const query=url.searchParams.get('q')||'';
+    if(url.pathname==='/drive/v3/files/'+folderId)return Promise.resolve(Response.json(folder));
+    if(query.includes('mimeType'))return Promise.resolve(Response.json({files:[folder]}));
+    if(query.includes("'"+folderId+"' in parents"))return Promise.resolve(Response.json({files:[{
+     id:backupId,name:'FolioLab-2026-12-01T12-00-00-000Z.encrypted.json',capabilities:{canDownload:true}
+    }]}));
+    throw Error('Unexpected synthetic Drive request '+url.pathname);
+   };
+  },{folderId,backupId});
+  await page.locator('#driveClientId').fill('synthetic-md3.apps.googleusercontent.com');
+  await page.locator('#driveClientId').blur();
+  await page.locator('#driveConnect').click();
+  await page.waitForFunction(()=>document.activeElement.id==='openDriveFolderDialog');
+  await hidden('#driveRestoreSection');
+  await visible('#driveRestoreLocal');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.activeElement.id==='driveFolderSelect');
+  await page.locator('#driveFolderSelect').selectOption(folderId);
+  await page.waitForFunction(()=>document.activeElement.id==='openDriveFolderDialog');
+  const encryption=await page.locator('#driveEncryptionHint').boundingBox();
+  const save=await page.locator('#driveSaveNow').boundingBox();
+  assert.ok(encryption&&save&&encryption.y+encryption.height<=save.y,'Encryption guidance precedes the backup action');
+  const restore=page.locator('#driveRestoreSection');
+  await restore.waitFor({state:'visible'});
+  assert.equal(await restore.getByRole('combobox',{name:'Sichtbare Drive-Sicherungen'}).inputValue(),backupId);
+  const password=restore.getByLabel('Backup-Passwort zur Wiederherstellung',{exact:true});
+  assert.equal(await password.getAttribute('type'),'password');
+  assert.equal(await password.isEnabled(),true);
+  assert.match(await restore.getByText(/lokale Rückfallsicherung/).innerText(),/vor der Wiederherstellung/);
+  const preview=restore.getByRole('button',{name:'Vorschau und Wiederherstellung',exact:true});
+  assert.equal(await preview.isEnabled(),true);
+  await preview.focus();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'driveRestore');
+  await page.locator('#driveDisconnect').click();
+  await hidden('#driveRestoreSection');
+  await visible('#driveRestoreLocal');
+  await page.locator('#driveClientId').fill('');
+  await page.locator('#driveClientId').blur();
 
   await go('positions');
   await page.locator('#positionList #addWizard').click();
@@ -220,6 +294,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await go('positions');
   await visible('#positionOverview>.toolbar #addWizard');
   await hidden('#positionStartTitle');
+  await page.locator('#allocationPlan > summary').click();
+  await visible('#allocationPlan[open] #editAllocationPlan');
 
   await go('bookings');
   await page.locator('#bookingList #addBooking').click();
@@ -232,9 +308,21 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await visible('.booking-header-actions #openCSVImport');
   await hidden('#bookingStartTitle');
 
+  await page.close();
+  page=await context.newPage();
+  page.setDefaultTimeout(12000);
+  await page.goto(base);
+  await page.waitForFunction(()=>document.querySelector('#appStartup').hidden);
+  await go('positions');
+  await visible('#allocationPlan > summary');
+  await page.locator('#allocationPlan > summary').click();
+  await visible('#allocationPlan[open] #editAllocationPlan');
+
   for(const width of widths){
    await page.setViewportSize({width,height:900});
    await go('bookings');
+   await visible('#bookingList [data-booking-id]');
+   await assertMobileContentWidth('#bookingPanel');
    const month=page.locator('#summaryMonth');
    await month.selectOption({index:1});
    await page.locator('#bookingSearch').fill('Kein passender Beleg');
@@ -248,13 +336,35 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await visible('#bookingList [data-booking-id]');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
 
+   await go('history');
+   await visible('#historyOverview');
+   await assertMobileContentWidth('#historyOverview');
+   await go('positions');
+   await visible('#allocationPlan[open] #editAllocationPlan');
+   await assertMobileContentWidth('#positionOverview');
    await go('more');
    await assertMoreHeader(width,true);
    await go('dashboard');
    await assertQuickActions('+ Position');
+   await assertMobileContentWidth('#onboarding');
   }
   await page.getByRole('button',{name:'+ Position',exact:true}).click();
   await visible('#wizardDialog');
+  await page.keyboard.press('Escape');
+  await hidden('#wizardDialog');
+
+  await page.setViewportSize({width:390,height:900});
+  await go('positions');
+  await visible('#allocationPlan[open] #editAllocationPlan');
+  await page.locator('#positionList [data-action="delete-position"]').click();
+  await visible('#positionRemovalItems');
+  await page.locator('#saveDialog').click();
+  await hidden('#editDialog');
+  await visible('#positionStartTitle');
+  await hidden('#allocationPlan');
+  assert.equal(await page.locator('#allocationPlan').boundingBox(),null);
+  await visible('#positionUndo button');
+
   await context.close();
   const installed=await browser.newContext({viewport:{width:320,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
   await installed.addInitScript(()=>{
@@ -269,6 +379,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   }
   assert.equal(await installedPage.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');
   await installed.close();
-  console.log(engine+': MD3 empty states · 5 tabs × 5 widths · More with and without data · filtered journal, first asset and booking, Drive route and file pickers PASS');
+  console.log(engine+': MD3 empty and filled states · 5 tabs × 5 widths · 16px empty entry cards · reopen · allocation plan hidden/open/hidden · filtered journal, first asset and booking, Drive route and file pickers PASS');
  }finally{await browser.close();}
 }

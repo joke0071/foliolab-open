@@ -3,19 +3,28 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
     branches: [main, "p0/**"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# PRs share a cancellable slot. Every non-PR run needs its own slot so a
+# newer push cannot replace an older pending main run.
 concurrency:
-  group: foliolab-open-pages-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: foliolab-open-pages-${{ github.event_name == 'pull_request' && github.event.pull_request.number || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Ready PRs require test (full units + Chromium) and quality-chromium.
+# Add [ci:compatibility] to the PR body for browser/storage changes to also require
+# cross-engine (1–3) and quality-cross. Body edits rerun selection.
+# Draft events cancel superseded PR work and skip all jobs.
+# main/manual runs retain every browser and release gate.
+# A red Firefox/WebKit main run takes priority as a fix PR before roadmap work.
 jobs:
   plan:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: Determine FAST / INTEGRATION / RELEASE
     runs-on: ubuntu-24.04
     outputs:
@@ -256,6 +265,7 @@ jobs:
           node tests/browser-market-diagnostics.mjs
           node tests/browser-market-diagnostic-export.mjs
           node tests/browser-card30-cnn-zero.mjs
+          node tests/browser-market-cache.mjs
           node tests/live-probes.mjs
           node tests/browser-accessibility-audit.mjs
           node tests/browser-portfolio-scale.mjs
@@ -279,7 +289,7 @@ jobs:
           if-no-files-found: ignore
   cross-engine:
     needs: [plan]
-    if: needs.plan.outputs.full == 'true'
+    if: needs.plan.outputs.full == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.body, '[ci:compatibility]'))
     strategy:
       fail-fast: false
       matrix:
@@ -437,7 +447,7 @@ jobs:
           if-no-files-found: error
   quality-cross:
     needs: [plan]
-    if: needs.plan.outputs.full == 'true'
+    if: needs.plan.outputs.full == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.body, '[ci:compatibility]'))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

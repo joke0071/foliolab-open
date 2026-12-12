@@ -1,3 +1,4 @@
+import {BITPANDA_HEADERS} from './bitpanda-preview.js';
 /** Versioned provenance, not a second journal. Legacy bookings remain untouched. */
 import {units,mul} from './decimal.js';
 import {FLATEX_NATIVE_COLUMNS,nativeFlatexColumns,nativeFlatexScope,parseFlatexNativeCSV,FLATEX_MISSING_SCOPE} from './flatex-native.js';
@@ -32,6 +33,51 @@ export function importSourceKey(source){
 /** Native bank identity already includes its bank scope; a local account cannot create a new source. */
 export function nativeBankSourceKey(source){
  return /^flatex-native-v1:(depot|account):[a-f0-9]{64}$/.test(source?.sourceId||'')&&source?.externalId?JSON.stringify([source.sourceId,source.externalId]):null;
+}
+// Index the original bank identities from existing portable provenance. A net
+// trade owns its second (cash) source even though it has only one booking.
+export function nativeFlatexSourceOwners(model){
+ const owners=new Map(),positions=new Map((model.positions??[]).map(p=>[p.id,p]));
+ function add(source,booking,accountId,payloadDigest,embedded=false){
+  const key=nativeBankSourceKey(source);
+  if(!key)return;
+  const claims=owners.get(key)??[];
+  claims.push({booking,accountId,payloadDigest,embedded});
+  owners.set(key,claims);
+ }
+ for(const booking of model.bookings??[]){
+  const source=booking.importSource;
+  if(!nativeBankSourceKey(source))continue;
+  let payload;
+  try{payload=JSON.parse(source.sourcePayload);}catch{}
+  add(source,booking,source.accountId,payload?.sourceEvidence?.payloadDigest);
+  if(Array.isArray(payload?.relatedEvidence))for(const proof of payload.relatedEvidence){
+   if(!Array.isArray(proof))continue;
+   const [sourceId,externalId,payloadDigest]=proof;
+   add({sourceId,externalId},booking,source.accountId,payloadDigest);
+  }
+  const settlement=booking.netSettlement?.account??booking.flatexCancellation?.account;
+  if(settlement&&booking.cashPositionId)
+   add(settlement,booking,positions.get(booking.cashPositionId)?.accountId,settlement.payloadDigest,true);
+ }
+ return owners;
+}
+
+/** Reject new overlaps with an embedded settlement, while preserving the
+ * ability to open, restore or undo portfolios saved by earlier builds. */
+export function assertFlatexSettlementOwnershipTransition(before,after){
+ const hasEmbeddedSettlement=model=>model.bookings.some(b=>b.cashPositionId&&(b.netSettlement||b.flatexCancellation));
+ if(!hasEmbeddedSettlement(before)&&!hasEmbeddedSettlement(after))return;
+ const prior=nativeFlatexSourceOwners(before);
+ const signature=({booking,accountId,payloadDigest,embedded})=>JSON.stringify([booking.id,accountId,payloadDigest,embedded]);
+ for(const [key,owners] of nativeFlatexSourceOwners(after)){
+  const previous=prior.get(key)??[];
+  if(!owners.some(owner=>owner.embedded)&&!previous.some(owner=>owner.embedded))continue;
+  if(new Set([...previous,...owners].map(owner=>owner.booking.id)).size<2)continue;
+  const previousClaims=new Set(previous.map(signature));
+  if(owners.some(owner=>!previousClaims.has(signature(owner))))
+   throw Error('Flatex-Quellkonflikt: Der Abrechnungsbeleg gehört bereits zu einer Buchung. Bitte Import erneut prüfen.');
+ }
 }
 export function bookingOwnership(model,booking){
  const fields=['date','type','positionId','accountId','quantityExact','quantity','unitPrice','feeEUR','taxEUR','fxRate','amountExactEUR','amountEUR','targetPositionId','cashPositionId','notes','costsVerified','netSettlement'];
@@ -374,7 +420,7 @@ function validateImportBatches(batches){
 export function validateCSVSourceState(state,model){
  const fail=()=>{throw Error('CSV-Quellenbindungen im Backup sind ungültig.');};
  const hasKeys=(item,keys)=>item&&typeof item==='object'&&!Array.isArray(item)&&Object.keys(item).every(key=>keys.includes(key));
- if(!hasKeys(state,['version','bindings','links','deleted','batches','cashReimports'])||state.version!==1||!Array.isArray(state.bindings)||state.bindings.length>10000||!Array.isArray(state.links)||state.links.length>100000)fail();
+ if(!hasKeys(state,['version','bindings','links','deleted','batches','cashReimports','bitpandaIgnored'])||state.version!==1||!Array.isArray(state.bindings)||state.bindings.length>10000||!Array.isArray(state.links)||state.links.length>100000)fail();
  if(state.batches!==undefined)validateImportBatches(state.batches);
  if(state.cashReimports!==undefined&&(!Array.isArray(state.cashReimports)||state.cashReimports.length>100000||
   state.cashReimports.some(row=>!Array.isArray(row)||row.length!==2||row.some(value=>typeof value!=='string'||!digestPattern.test(value)))||
@@ -389,6 +435,23 @@ export function validateCSVSourceState(state,model){
  }
  const bindings=new Set(),links=new Set();
  const hash=x=>typeof x==='string'&&digestPattern.test(x);
+ if(state.bitpandaIgnored!==undefined){
+  const ids=new Set();
+  if(!Array.isArray(state.bitpandaIgnored)||state.bitpandaIgnored.length>25000)fail();
+  for(const record of state.bitpandaIgnored){
+   if(!hasKeys(record,['id','payload','reason','values','transferHash'])||!hash(record.id)||ids.has(record.id)||
+      !hash(record.payload)||!['series','small'].includes(record.reason)||
+      !record.values||typeof record.values!=='object'||Array.isArray(record.values)||
+      Object.keys(record.values).length!==BITPANDA_HEADERS.length||
+      BITPANDA_HEADERS.some(key=>typeof record.values[key]!=='string'||record.values[key].length>300)||
+      !record.values['Transaction ID']||record.values['Asset class']!=='Cryptocurrency'||
+      !['buy','sell'].includes(record.values['Transaction Type'])||
+      record.transferHash!==undefined&&(typeof record.transferHash!=='string'||record.transferHash.length>300)||
+      sourceDigest(JSON.stringify(['bitpanda-transaction-v1',record.values['Transaction ID']]))!==record.id||
+      sourceDigest(JSON.stringify(record.transferHash?[record.values,record.transferHash]:record.values))!==record.payload)fail();
+   ids.add(record.id);
+  }
+ }
  if(state.deleted!==undefined&&(!Array.isArray(state.deleted)||state.deleted.length>100000||
   state.deleted.some(value=>!hash(value))||new Set(state.deleted).size!==state.deleted.length))fail();
  for(const entry of state.bindings){

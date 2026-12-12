@@ -1,5 +1,47 @@
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
+
+// Use fixed categories. Browser messages, URLs and stacks can contain data.
+function bootErrorKind(message){
+ if(/anderen Tab geändert|Speichermodus wurde geändert/.test(message))return 'storage-conflict';
+ if(/IndexedDB|QuotaExceededError|InvalidStateError/.test(message))return 'storage';
+ if(/fetch dynamically imported module|load module script|Importing a module script failed/i.test(message))return 'module-load';
+ if(/net::ERR_|NS_ERROR_|NetworkError/i.test(message))return 'network';
+ if(/\b(?:ReferenceError|TypeError|SyntaxError|RangeError)\b/.test(message))return 'javascript';
+ return 'other';
+}
+
+async function bootFailureSnapshot(p,record,origin){
+ if(new URL(p.url()).origin!==origin){
+  return {dom:{status:'different-origin'},canonicalRevision:{status:'different-origin'}};
+ }
+ let timer;
+ const deadline=new Promise(resolve=>{timer=setTimeout(()=>resolve({status:'timed-out'}),750);});
+ const observe=read=>Promise.race([
+  Promise.resolve().then(read).then(value=>({status:'read',value}),()=>({status:'unavailable'})),
+  deadline
+ ]);
+ try{
+  const [dom,canonicalRevision]=await Promise.all([
+   observe(()=>p.evaluate(()=>{
+    const label=document.getElementById('portfolioStorageState')?.textContent;
+    const labels=[['IndexedDB aktiv','indexeddb-ready'],['wird geprüft','checking'],
+     ['Speicher nicht verfügbar','unavailable'],['Datenstand veraltet','conflict'],
+     ['Bisheriger Browser-Speicher aktiv','legacy']];
+    return {readyState:document.readyState,visibility:document.visibilityState,online:navigator.onLine,
+     storage:labels.find(([text])=>label?.includes(text))?.[1]??(label?'other':'missing'),
+     startupHidden:document.getElementById('appStartup')?.hidden??null,
+     timeOrigin:performance.timeOrigin,controller:navigator.serviceWorker?.controller?.state??null};
+   })),
+   observe(async()=>{
+    const revision=(await record())?.revision;
+    return Number.isSafeInteger(revision)?revision:null;
+   })
+  ]);
+  return {dom,canonicalRevision};
+ }finally{clearTimeout(timer);}
+}
+
 /** Real canonical IDB fixture; shared by regular UI-quality PR/Main/live runs. */
 export async function accountAllocationBrowserContract({p,record,engine,touch=false}){
  const dir='artifacts/gates/account-allocation';mkdirSync(dir,{recursive:true});
@@ -9,7 +51,7 @@ export async function accountAllocationBrowserContract({p,record,engine,touch=fa
  stage('BEGIN');await p.context().setOffline(false);
  const setup=async variant=>{
   stage('fixture-'+variant);
-  await p.evaluate(async variant=>{
+  const beforeReload=await p.evaluate(async variant=>{
    const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js');
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
    const m=blankModel();m.settings.autoRefresh=false;
@@ -25,9 +67,40 @@ export async function accountAllocationBrowserContract({p,record,engine,touch=fa
     m.positions.push(createPosition({id:'alloc-debt',name:'Verbindlichkeit',kind:'etf',quantity:1,price:70,valuationMode:'liability',economicRole:'borrowed',providerId:'alloc-provider',accountId:'alloc-depot'},m));
    }
    if(variant==='empty')m.positions=[];
-   const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();
+   const store=new PortfolioStorage();await store.initialize();await store.save(m);
+   const revision=store.revision;store.close();
+   return {expectedRevision:Number.isSafeInteger(revision)?revision:null,timeOrigin:performance.timeOrigin,
+    readyState:document.readyState,indexedDBReady:!!document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'),
+    controller:navigator.serviceWorker?.controller?.state??null};
   },variant);
-  await p.reload();await p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  const origin=new URL(p.url()).origin;
+  const events=[];
+  let droppedEvents=0,phase='reload',response=null;
+  const note=event=>{if(events.length<16)events.push(event);else droppedEvents++;};
+  const onNavigation=frame=>{if(frame===p.mainFrame())note({kind:'navigation'});};
+  const onConsole=message=>{if(message.type()==='error')note({kind:'console-error',category:bootErrorKind(message.text())});};
+  const onPageError=error=>note({kind:'page-error',category:bootErrorKind(error.name+' '+error.message)});
+  const onRequestFailed=request=>{
+   if(request.isNavigationRequest()||request.resourceType()==='script')
+    note({kind:'request-failed',resource:request.isNavigationRequest()?'navigation':'script'});
+  };
+  const listeners={framenavigated:onNavigation,console:onConsole,pageerror:onPageError,requestfailed:onRequestFailed};
+  for(const [event,listener] of Object.entries(listeners))p.on(event,listener);
+  try{
+   const reload=await p.reload();
+   if(reload)response={status:reload.status(),fromServiceWorker:reload.fromServiceWorker()};
+   phase='readiness';
+   await p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  }catch(error){
+   try{
+    report.bootFailure={variant,phase,beforeReload,response,tabs:p.context().pages().length,
+     events:events.slice(),droppedEvents,...await bootFailureSnapshot(p,record,origin)};
+    console.log('ACCOUNT_ALLOCATION_BOOT_FAILURE '+JSON.stringify(report.bootFailure));
+   }catch{} // Diagnostics must preserve the original test error.
+   throw error;
+  }finally{
+   for(const [event,listener] of Object.entries(listeners))p.off(event,listener);
+  }
   await p.locator('#mobileNav [data-page=dashboard]:visible,#sidebarNav [data-page=dashboard]:visible').click();
   const summary=p.locator('#providerOverview .provider-accordion>summary');
   if(await summary.locator('..').getAttribute('open')===null)await summary.click();

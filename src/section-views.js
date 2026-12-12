@@ -1,6 +1,12 @@
 import {DIRECTORY_PAGE_LINKS,MAX_DIRECTORY_BYTES,parseSecurityDirectory,saveSecurityDirectory,loadSecurityDirectories,directoryAge} from './security-catalog.js';
 import {svg} from './format.js';
+import {escapeHTML as esc} from './model.js';
 import {canOpenModal,closeModal,configureModal,openModal} from './modal.js';
+
+export const linkedDetailPages={position:'positions',booking:'bookings',account:'more'};
+export function linkedDetailAnchor(kind,id,label){
+ return '<a data-linked-detail="'+kind+'" href="?page='+linkedDetailPages[kind]+'#'+kind+'-detail='+esc(encodeURIComponent(id))+'">'+esc(label)+' ansehen</a>';
+}
 
 export function bindInfoDialog(trigger, dialog, prepare = () => {}) {
  trigger.addEventListener('click', () => {

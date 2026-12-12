@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {projectHistoricalPortfolio} from '../src/historical-portfolio-value.js';
 import {portfolioTwr} from '../src/performance.js';
-import {benchmarkPortfolio,benchmarkDates,benchmarkOracle,benchmarkCsv,historicalBenchmark,historicalBenchmarkFixture} from './ap46-benchmark-fixture.mjs';
+import {benchmarkStartGapFixture,benchmarkPortfolio,benchmarkDates,benchmarkOracle,benchmarkCsv,benchmarkPeriodCsv,historicalBenchmark,historicalBenchmarkFixture} from './ap46-benchmark-fixture.mjs';
 import {benchmarkTradingDays,parseLocalBenchmarkCSV,parseHistoricalPriceCSV} from '../src/historical-csv.js';
 import {localComparisonCalendar} from '../src/security-trading-calendar.js';
 import {localBenchmarkComparison,selectedLocalBenchmark} from '../src/tab-summaries.js';
@@ -39,11 +39,10 @@ test('local CSV uses a common base, skips weekend and proves the spread sign ind
  near(rebased.reference.at(-1).total,121/110*100);
 });
 
-test('missing reference or FX, unknown flow boundary, and Price Return never fabricate a spread',()=>{
+test('missing reference or FX and unknown flow boundaries never fabricate a spread',()=>{
  const model=benchmarkPortfolio();
  for(const [data,reason] of [[{gap:true},/2026-11-30.*Schlusswert/],
-   [{currency:'USD',mic:'XNYS',fx:false},/2026-11-30.*Wechselkursbeleg/],
-   [{type:'PriceReturn'},/Price-Return/]]){
+   [{currency:'USD',mic:'XNYS',fx:false},/2026-11-30.*Wechselkursbeleg/]]){
   const result=compare(model,parseLocalBenchmarkCSV(benchmarkCsv(data)));
   assert.match(result.reason,reason);assert.equal(result.spread,null);
  }
@@ -235,4 +234,59 @@ test('a portfolio market with unknown older sessions retains its gaps and keeps 
  const result=compare(model,parseLocalBenchmarkCSV(csv));
  assert.match(result.reason,/2019-09-02.*Historischer Schlusskurs fehlt/);
  assert.equal(result.portfolio.at(-1).date,'2019-08-30');
+});
+
+test('VWCE Price Return reports only its proven common period and names unavailable endpoints',()=>{
+ const model=benchmarkPortfolio();
+ const cases=[
+  ['offset',{start:'2026-11-30',end:'2026-12-01'},/beginnt am 2026-11-30/],
+  ['disjoint',undefined,/keine gemeinsamen Kurstage/],
+  ['single',undefined,/zweiter gemeinsamer/],
+  ['gap',undefined,/2026-11-30.*Schlusswert der Referenz fehlt/]
+ ];
+ for(const [name,period,reason] of cases){
+  const result=compare(model,parseLocalBenchmarkCSV(benchmarkPeriodCsv(name,'PriceReturn')));
+  assert.deepEqual(result.period,period,name);
+  assert.match(result.reason,reason);
+  assert.deepEqual(result.portfolio,[]);
+  assert.deepEqual(result.reference,[]);
+  assert.equal(result.spread,null);
+ }
+});
+
+test('VWCE uses both common endpoints and recomputes them when a backup replaces the period',()=>{
+ const model=benchmarkPortfolio();
+ const rows=name=>['PriceReturn','AdjustedTotalReturn'].map(type=>parseLocalBenchmarkCSV(benchmarkPeriodCsv(name,type)));
+ model.localBenchmarks=rows('offset');
+ const before=compare(model,model.localBenchmarks[1]);
+ assert.deepEqual(before.portfolio.map(point=>point.date),['2026-11-30','2026-12-01']);
+ near(before.portfolio[0].total,100);
+ near(before.portfolio[1].total,110);
+ assert.deepEqual(before.reference.map(point=>point.date),before.portfolio.map(point=>point.date));
+ near(before.reference[0].total,100);
+ near(before.reference[1].total,230/200*100);
+ near(before.spread,-5); // (231 / 210 - 230 / 200) × 100
+ const restored=safeImport(JSON.parse(backup({...model,localBenchmarks:rows('restored')})));
+ const after=compare(restored,restored.localBenchmarks[1]);
+ assert.deepEqual(compare(restored,restored.localBenchmarks[0]).period,{start:'2026-11-27',end:'2026-11-30'});
+ assert.deepEqual(after.portfolio.map(point=>point.date),['2026-11-27','2026-11-30']);
+ assert.deepEqual(after.reference.map(point=>point.date),after.portfolio.map(point=>point.date));
+ near(after.portfolio[0].total,100);
+ near(after.reference[0].total,100);
+ near(after.portfolio[1].total,110);
+ near(after.reference[1].total,104);
+ near(after.spread,6); // (110 / 100 - 156 / 150) × 100
+});
+
+test('later reference start preserves the dated portfolio gap and proven partial comparison',()=>{
+ const {model,csv}=benchmarkStartGapFixture();
+ const before=JSON.stringify(model);
+ const result=compare(model,parseLocalBenchmarkCSV(csv));
+ assert.deepEqual(result.portfolio.map(point=>point.date),['2026-12-01','2026-12-02']);
+ near(result.portfolio.at(-1).total,110);
+ near(result.reference.at(-1).total,120);
+ near(result.spread,-10);
+ assert.match(result.reason,/beginnt am 2026-11-30/);
+ assert.match(result.reason,/2026-11-30:.*Historischer Schlusskurs fehlt/);
+ assert.equal(JSON.stringify(model),before);
 });

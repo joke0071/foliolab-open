@@ -12,7 +12,7 @@ import {units,exact,div} from './decimal.js';
 import {backup,safeImport} from './model.js';
 import {setArchivePresentation} from './booking-history.js';
 import {FX_UNKNOWN} from './fx-state.js';
-import {UNPRICED_USD_PRINCIPAL} from './transactions.js';
+import {KRAKEN_FIAT_EXCHANGE,UNPRICED_USD_PRINCIPAL} from './transactions.js';
 const digest=v=>sourceDigest(JSON.stringify(v));
 const sourceId='kraken-uh03-v1';
 const unsupported=message=>{throw Error(message);};
@@ -102,14 +102,28 @@ function* chronologicalGroups(selected,draft,assignments){
    if(draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&b.importSource.fileId===group.id)||draft.journalEntries.some(j=>j.id===krakenWithdrawalId(group.id)))yield group;
    else fresh.push(group);
   }
-  if(fresh.length<2){yield* fresh;continue;}
-  let ordered;
-  try{
-   const starts=new Map();
-   for(const group of fresh)for(const row of group.rows)starts.set(row.streamId,qty(position(draft,row,assignments)));
-   ordered=krakenReferenceOrder(fresh,starts);
-  }catch(e){ordered=fresh.map(group=>({...group,chronologyIssue:e.message}));}
-  yield* ordered;
+  const components=[];
+  if(fresh.some(group=>group.mixedCandidate)){
+   for(const group of fresh){
+    const streams=new Set(group.rows.map(row=>row.streamId)),component={groups:[group],streams};
+    for(const prior of [...components])if([...prior.streams].some(id=>streams.has(id))){
+     component.groups.push(...prior.groups);
+     for(const id of prior.streams)streams.add(id);
+     components.splice(components.indexOf(prior),1);
+    }
+    components.push(component);
+   }
+  }else components.push({groups:fresh});
+  for(const {groups} of components){
+   if(groups.length<2){yield* groups;continue;}
+   let ordered;
+   try{
+    const starts=new Map();
+    for(const group of groups)for(const row of group.rows)starts.set(row.streamId,qty(position(draft,row,assignments)));
+    ordered=krakenReferenceOrder(groups,starts);
+   }catch(e){ordered=groups.map(group=>({...group,chronologyIssue:e.message}));}
+   yield* ordered;
+  }
  }
 }
 function position(model,row,assignments){
@@ -182,17 +196,26 @@ function actionsFor(model,group,assignments,{externalReferences=[],openingConfir
     targetQuantity:exact(units(incoming.amountExact)-(included?units(incoming.feeExact):0n))});
   }
   else unsupported('Handelsgruppe benötigt zwei verschiedene belegte Assets.');
+ }else if(group.kind==='fiat-exchange'){
+  if(externalReferences.includes(group.id))unsupported('Belegter Kraken-EUR/USD-Umtausch bleibt eine interne Bewegung.');
+  const outgoing=negative[0],incoming=positive[0];
+  add('transfer',outgoing,-units(outgoing.amountExact),{targetPositionId:p(incoming).id,targetQuantity:incoming.amountExact,
+   fxRate:null,sourceTime:new Date(outgoing.values.time.replace(' ','T')+'Z').toISOString(),krakenFiatExchange:group.fiatExchange,
+   notes:'Kraken: interner EUR/USD-Umtausch mit belegtem FEE-Abgang.'});
+  return actions;
  }else if(group.kind==='internal-transfer'){
   if(p(negative[0]).id===p(positive[0]).id)unsupported('Staking-/Spotbereiche müssen getrennt zugeordnet sein; Hauptbetrag nicht als Ertrag zählen.');
   if(usdPrincipal&&p(negative[0]).accountId===p(positive[0]).accountId)unsupported('USD Spot und Earn benötigen getrennte eigene Konten.');
   add('transfer',negative[0],-units(negative[0].amountExact),{targetPositionId:p(positive[0]).id,...(usdPrincipal?{fxRate:FX_UNKNOWN,notes:'Kraken: nativer USD-Hauptbetrag Spot → Earn. EUR-Wert unbekannt; kein Ertrag, externer Fluss oder neue Kostenbasis.'}:{})});
- }else if(group.kind==='internal-transfer-batch'){
-  const pairs=krakenAutoallocationPairs(group.rows);
+ }else if(['internal-transfer-batch','mixed-usd-allocation'].includes(group.kind)){
+  const mixed=group.kind==='mixed-usd-allocation';
+  const pairs=mixed?[...group.mixedPairs].sort((a,b)=>Number(b.asset==='USD')-Number(a.asset==='USD')):krakenAutoallocationPairs(group.rows);
   const observed=model.bookings.some(b=>b.importSource?.sourceId===sourceId&&b.importSource.fileId===group.id);
-  if(!pairs||!openingConfirmed&&!observed||externalReferences.includes(group.id))unsupported('Vollständige interne Kraken-Umbuchung mit ausdrücklich geprüften Anfangsbeständen erforderlich; kein externer Zufluss oder Ertrag.');
+  if(!pairs||!mixed&&!openingConfirmed&&!observed||externalReferences.includes(group.id))unsupported('Vollständige interne Kraken-Umbuchung mit ausdrücklich geprüften Anfangsbeständen erforderlich; kein externer Zufluss oder Ertrag.');
   for(const {debit,credit} of pairs){
    if(p(debit).id===p(credit).id||p(debit).accountId===p(credit).accountId)unsupported('Spot- und Earn-Bereiche ausdrücklich getrennten Konten zuordnen.');
-   add('transfer',debit,-units(debit.amountExact),{targetPositionId:p(credit).id,notes:'Kraken: interne Spot-/Earn-Umbuchung. Kein Ertrag oder externer Kapitalfluss; Kostenbasis unbekannt.'});
+   add('transfer',debit,-units(debit.amountExact),{targetPositionId:p(credit).id,
+    notes:mixed?'Kraken: interne gemischte Spot-/Earn-Umbuchung.':'Kraken: interne Spot-/Earn-Umbuchung. Kein Ertrag oder externer Kapitalfluss; Kostenbasis unbekannt.'});
   }
  }else if(group.kind==='reward'){
   const [row]=positive,included=nativeAccounting&&row.values.asset===row.values.feecurrency;
@@ -214,7 +237,7 @@ function actionsFor(model,group,assignments,{externalReferences=[],openingConfir
  return actions;
 }
 /** Pure full-batch simulation. No selected group is silently omitted after a failure. */
-export function previewKrakenImport(model,inputs,assignments,{selectedGroups=null,externalReferences=[],openingConfirmed=false,bitcoinBridge=null,ethereumBridge=null,solanaBridge=null,nativeAccounting=false}={}){
+export function previewKrakenImport(model,inputs,assignments,{selectedGroups=null,externalReferences=[],openingConfirmed=false,bitcoinBridge=null,ethereumBridge=null,solanaBridge=null,nativeAccounting=false,existingPositions=new Set(model.positions.map(p=>p.id))}={}){
  const baseline=JSON.stringify(model),source=prepareKrakenSourcePlan(inputs,{nativeAccounting}),known=new Set(source.groups.map(g=>g.id));
  if(source.groups.some(g=>g.fill&&g.issues.length))
   throw Error('Kraken: Widersprüchliche Ledger- oder Gebührenfelder im Trades-Abgleich.');
@@ -223,9 +246,24 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
  if(!Array.isArray(externalReferences)||externalReferences.some(id=>!known.has(id)))throw Error('Bestätigung externer Gegenbereiche ist veraltet.');
  if(selectedGroups!==null&&source.groups.some(g=>g.fill)&&source.groups.some(g=>g.fill&&!selectedGroups.includes(g.id)))
   throw Error('Kraken: Alle zum Abgleich geladenen Fills gemeinsam prüfen.');
- const selected=source.groups.filter(g=>selectedGroups===null||selectedGroups.includes(g.id));
+ const selection=selectedGroups===null?null:new Set(selectedGroups);
+ const selected=source.groups.filter(g=>!selection||selection.has(g.id));
  const draft=structuredClone(model),groups=[],issues=[];let ready=0,duplicates=0;
  const openings=journalOpeningIndex(model);
+ const blockedStreams=new Map(),blockedMixedStreams=new Map();
+ const mark=(row,mixed)=>{
+  for(const streams of mixed?[blockedStreams,blockedMixedStreams]:[blockedStreams]){
+   const time=streams.get(row.streamId);
+   if(time===undefined||row.time<time)streams.set(row.streamId,row.time);
+  }
+ };
+ const markGroup=group=>{
+  for(const row of group.rows)mark({streamId:row.streamId,time:row.values.time},group.mixedCandidate);
+ };
+ for(const row of source.unprojectedAllocations)mark(row,false);
+ if(selection)for(const group of source.groups)if(!selection.has(group.id))markGroup(group);
+ const usedMixedLedgerIds=new Set(model.journalEntries.flatMap(entry=>entry.krakenMixedAllocation?.ledgerIds??[]));
+ const usedFiatFeeIds=new Set(model.journalEntries.flatMap(entry=>entry.krakenFiatExchange?[entry.krakenFiatExchange.feeId]:[]));
  const assignedStreams=new Map(),providers=new Set();
  for(const row of source.observations){
   if(!assignments[row.streamId])continue;
@@ -236,6 +274,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
  if(providers.size>1)throw Error('Kraken-Quellbereiche müssen zum selben ausdrücklich gewählten Anbieter gehören.');
  for(const group of chronologicalGroups(selected,draft,assignments)){
   try{
+   const mixed=group.kind==='mixed-usd-allocation';
    if(importWasDeleted(model,{sourceId,fileId:group.id}))unsupported('Dieser Kraken-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.');
    if(draft.journalEntries.some(j=>j.id===krakenWithdrawalId(group.id)))unsupported('Diese Kraken-Gruppe wurde dauerhaft zurückgenommen. Kein automatischer Wiederimport.');
    if(group.chronologyIssue)unsupported(group.chronologyIssue);
@@ -259,11 +298,50 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
     if(existing.some((list,i)=>list.length!==1||list[0].importSource.sourcePayload!==origins[i].sourcePayload||!sourceUnmodified(draft,list[0])))unsupported('Vorhandene Kraken-Gruppe ist unvollständig, geändert oder widersprüchlich.');
     duplicates++;groups.push({id:group.id,status:'existing',actions});continue;
    }
+   if(nativeAccounting&&group.rows.some(row=>usedMixedLedgerIds.has(row.identity)))
+    unsupported('Kraken-Ledger-ID gehört bereits zu einer gemischten Spot/Earn-Umbuchung.');
+   if(nativeAccounting&&(group.rows.some(row=>usedFiatFeeIds.has(row.identity))||
+    group.fiatExchange&&usedMixedLedgerIds.has(group.fiatExchange.feeId)))
+    unsupported('Kraken-Ledger-ID ist bereits als FEE-Beleg oder Spot/Earn-Bein gebunden.');
+   const blocked=group.mixedCandidate?blockedStreams:blockedMixedStreams;
+   if(group.rows.some(row=>blocked.has(row.streamId)&&blocked.get(row.streamId)<=row.values.time))
+    unsupported('Offener Kraken-Quellvorgänger im selben Bereich. Folgevorgang bleibt offen.');
+   const evidenceIds=[...new Set(group.rows.map(row=>digest([sourceId,position(draft,row,assignments).accountId,row.identity])))];
+   let predecessorFeeId=null;
+   if(group.fiatExchange){
+    const action=actions[0],proof=group.fiatExchange,related=[...evidenceIds,proof.feeId];
+    if(draft.journalEntries.some(j=>j.evidenceIds?.some(id=>related.includes(id))))
+     unsupported('Kraken-EUR/USD-Umtausch: FEE-Ledger-ID oder Fiatbein gehört bereits zu einer anderen Buchung.');
+    const current=draft.positions.find(p=>p.id===action.positionId),previous=draft.journalEntries.filter(j=>j.krakenFiatExchange&&
+     j.postings.some(post=>draft.positions.find(p=>p.id===post.positionId)?.providerId===current.providerId))
+     .sort((a,b)=>b.sourceTime.localeCompare(a.sourceTime))[0];
+    if(previous&&(previous.sourceTime>=action.sourceTime||
+     units(previous.krakenFiatExchange.feeBalance)!==units(proof.feeBalance)+units(proof.fee)))
+     unsupported('Kraken-EUR/USD-Umtausch: FEE-Folgesaldo oder Reihenfolge passt nicht zum letzten belegten FEE-Abgang.');
+    predecessorFeeId=previous?.krakenFiatExchange.feeId??null;
+   }
    // Exact source balances guard gaps, ordering and replay over already observed holdings.
    if(draft.journalEntries.some(j=>j.source===sourceId&&j.id.startsWith('uh03:'+group.id+':')))unsupported('Kraken-Journal ohne vollständige Quellbuchungen; keine Wiederbelebung.');
    const touched=new Set(actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId].filter(Boolean)));
+   let mixedAllocation;
+   if(mixed){
+    if([...touched].some(id=>!existingPositions.has(id)))
+     unsupported('Gemischte Kraken-Spot/Earn-Umbuchung benötigt vier bereits zugeordnete Bestände.');
+    const ledgerIds=group.rows.map(row=>row.identity).sort();
+    const scopedIds=new Set(group.rows.map(row=>digest([sourceId,position(draft,row,assignments).accountId,row.identity])));
+    if(draft.journalEntries.some(entry=>entry.evidenceIds?.some(id=>scopedIds.has(id))))
+     unsupported('Kraken-Ledger-ID ist bereits an einen anderen Vorgang gebunden.');
+    const time=new Date(group.rows[0].values.time.replace(' ','T')+'Z').toISOString();
+    if(model.journalEntries.some(entry=>entry.sourceTime>time&&entry.postings.some(post=>touched.has(post.positionId))))
+     unsupported('Gemischte Kraken-Umbuchung liegt vor einem gespeicherten Quellvorgang.');
+    const predecessors=new Map();
+    for(const entry of draft.journalEntries)for(const post of entry.postings)if(touched.has(post.positionId)&&post.quantityDeltaExact!==null&&
+     (predecessors.get(post.positionId)?.sequence??0)<entry.sequence)predecessors.set(post.positionId,entry);
+    mixedAllocation={group:group.id,ledgerIds,fromWallet:group.mixedPairs[0].debit.values.wallet,
+     predecessorIds:[...new Set([...predecessors.values()].map(entry=>entry.id))].sort()};
+   }
    const status=openingOverlap(model,actions[0].date,touched,{openings,time:group.rows[0].values.time.replace(' ','T')+'Z'});
-   if(status!=='new'){groups.push({id:group.id,status,actions,message:openingOverlapText[status]});continue;}
+   if(status!=='new'){if(status!=='opening-included')markGroup(group);groups.push({id:group.id,status,actions,message:openingOverlapText[status]});continue;}
    const expected=new Map(),streams=new Map();
    for(const row of group.rows){
     const p=position(draft,row,assignments);
@@ -271,7 +349,10 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
     if(opening?.asOf&&opening.asOf>row.values.time.slice(0,10))unsupported('Datierter Anfangsbestand liegt nach diesem Quellenereignis. Kein historisches Aufaddieren.');
     if(opening?.costBasisExact!=null||opening?.realizedPnLExact!=null)unsupported('Bestätigte Kostenbasis im Anfangsbestand bleibt geschützt.');
     const before=qty(p);
-    if(!openingConfirmed&&before!==0n&&!openings.has(p.id)&&!draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&b.positionId===p.id))unsupported('Bestehenden Anfangsbestand und seinen zeitlichen Bezug ausdrücklich bestätigen.');
+    if(!openingConfirmed&&before!==0n&&!openings.has(p.id)&&
+     !draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&(b.positionId===p.id||b.reconciliationStatus===KRAKEN_FIAT_EXCHANGE&&b.targetPositionId===p.id))&&
+     !draft.journalEntries.some(j=>j.krakenMixedAllocation&&j.postings[1].positionId===p.id))
+     unsupported('Bestehenden Anfangsbestand und seinen zeitlichen Bezug ausdrücklich bestätigen.');
     if(!streams.has(p.id))streams.set(p.id,[]);
     streams.get(p.id).push(row);
    }
@@ -283,17 +364,25 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    for(const id of touched){const p=draft.positions.find(p=>p.id===id);if(!nativeAccounting&&p.kind==='crypto'&&(p.costBasisExact!=null||p.costBasisEUR!=null||p.realizedPnLExact!=null||p.realizedPnLEUR!=null))unsupported('Vorhandene bestätigte Kostenbasis oder realisierte Ergebnisse zuerst fachlich abgleichen.');}
    const candidate=structuredClone(draft);
    for(const [i,action] of actions.entries()){
-    const b=executeTransaction(candidate,{...action,id:'uh03:'+group.id+':'+i},{sourceQualifiedUSDPrincipal:action.fxRate===FX_UNKNOWN&&nativeUSDPrincipal(group),sourceQualifiedKrakenBuy:Boolean(group.fill&&action.type==='buy'||nativeAccounting&&action.nativeLedgerUSD),sourceQualifiedKrakenCash:nativeAccounting});
+    const b=executeTransaction(candidate,{...action,id:'uh03:'+group.id+':'+i,
+     ...(group.fiatExchange?{krakenFiatExchange:{...group.fiatExchange,predecessorFeeId}}:{})},{
+     sourceQualifiedUSDPrincipal:action.fxRate===FX_UNKNOWN&&(mixed||nativeUSDPrincipal(group)),
+     sourceQualifiedKrakenMixedAllocation:mixed,
+     sourceQualifiedKrakenBuy:Boolean(group.fill&&action.type==='buy'||nativeAccounting&&action.nativeLedgerUSD),
+     sourceQualifiedKrakenCash:nativeAccounting,sourceQualifiedKrakenFiatExchange:Boolean(group.fiatExchange)});
     const j=candidate.journalEntries.find(j=>j.id===b.journalEntryId);j.source=sourceId;
     j.sourceTime=new Date(group.rows[0].values.time.replace(' ','T')+'Z').toISOString();
+    if(mixedAllocation){
+     j.krakenMixedAllocation=mixedAllocation;
+     if(candidate.positions.find(p=>p.id===action.positionId).kind==='crypto'){b.amountEUR=null;b.amountExactEUR=null;}
+    }
     if(bridge&&i===0)j[sol?'krakenSolanaBridge':eth?'krakenEthereumBridge':'krakenBitcoinBridge']=structuredClone(bridge);
     // Ledger quantities and cash settlement are facts; historical EUR fee valuation/taxes are not.
     const knownTrade=nativeAccounting&&['buy','sell'].includes(action.type)&&Boolean(action.cashPositionId)&&
      !group.fill&&!action.nativeLedgerUSD&&actions.every(x=>x.type!=='fee');
     if(!knownTrade){b.costsVerified=false;b.taxEUR=null;}
     if(nativeAccounting){
-     j.evidenceIds=[...new Set(group.rows.map(row=>digest([sourceId,
-      candidate.positions.find(p=>p.id===assignments[row.streamId]).accountId,row.identity])))].sort();
+     j.evidenceIds=[...evidenceIds,...(group.fiatExchange?[group.fiatExchange.feeId]:[])].sort();
      if(['deliver_in','deliver_out'].includes(action.type)){
       const [row]=group.rows,asset=krakenAssetCode(row.values.asset),[network]=nativeImportAsset(asset);
       j.importTransfer={asset,network,hash:importTransactionHash(row.transferHash??row.values.refid)??importTransactionHash(row.values.txid)};
@@ -310,8 +399,10 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    if(nativeAccounting)applyJournalCostReplay(candidate,[...touched]);
    if(!ledgerQuantityAudit(candidate).ok)unsupported('Journal stimmt nicht mit den Beständen überein.');
    if(bridge)candidate.version=Math.max(candidate.version,5);validateKrakenBitcoinBridges(candidate);validateKrakenEthereumBridges(candidate);validateKrakenSolanaBridges(candidate);
+   if(mixedAllocation)for(const id of mixedAllocation.ledgerIds)usedMixedLedgerIds.add(id);
+   if(group.fiatExchange)usedFiatFeeIds.add(group.fiatExchange.feeId);
    Object.assign(draft,candidate);ready++;groups.push({id:group.id,status:'ready',actions});
-  }catch(e){issues.push({id:group.id,message:e.message});groups.push({id:group.id,status:'blocked',message:e.message});}
+  }catch(e){markGroup(group);issues.push({id:group.id,message:e.message});groups.push({id:group.id,status:'blocked',message:e.message});}
  }
  return {baseline,source,groups,issues,ready,duplicates,excluded:source.groups.length-selected.length,simulated:draft};
 }

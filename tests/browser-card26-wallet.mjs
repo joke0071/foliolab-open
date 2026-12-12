@@ -18,6 +18,16 @@ const read=page=>page.evaluate(async()=>{
   const record=await readPortfolioRecord(db);return {...record,model:JSON.parse(record.raw)};
  }finally{db.close();}
 });
+const checkpoint=page=>page.evaluate(async()=>{
+ const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+ const storage=new PortfolioStorage();await storage.initialize();
+ try{return await storage.readEthereumCheckpoint();}finally{storage.close();}
+});
+const replaceCheckpoint=(page,expected,next)=>page.evaluate(async({expected,next})=>{
+ const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+ const storage=new PortfolioStorage();await storage.initialize();
+ try{await storage.replaceEthereumCheckpoint(storage.revision,expected,next);}finally{storage.close();}
+},{expected,next});
 const ready=page=>page.locator('#portfolioStorageState').filter({hasText:'IndexedDB aktiv'}).waitFor({state:'attached'});
 const file=(name,mimeType,buffer)=>({name,mimeType,buffer});
 const stripTimes=({acceptedAt,events,...record})=>({...record,events:events.map(({observedAt,...facts})=>facts)});
@@ -58,9 +68,14 @@ async function checkEthereumPreview(page,baseline,{conflict=false}={}){
 for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
  const browser=await ({chromium,firefox,webkit}[name]).launch({headless:true});
  const context=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:900},timezoneId:'America/Los_Angeles'});
- const page=await context.newPage(),errors=[];
- page.on('pageerror',error=>errors.push(error.message));
- page.on('dialog',dialog=>dialog.accept());
+ const errors=[];
+ async function newPage(){
+  const tab=await context.newPage();
+  tab.on('pageerror',error=>errors.push(error.message));
+  tab.on('dialog',dialog=>dialog.accept());
+  return tab;
+ }
+ let page=await newPage();
  let provider=card26Provider(),hold=null;
  const hosts=['eth.blockscout.com','ethereum-rpc.publicnode.com'];
  const headers={'access-control-allow-origin':'*','access-control-allow-headers':'content-type','access-control-allow-methods':'GET, POST, OPTIONS'};
@@ -76,7 +91,7 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   const response=await provider.fetcher(req.url(),{method:req.method(),body:req.postData()});
   return route.fulfill({status:response.status,headers,json:await response.json()});
  });
- const d=page.locator('#walletHistoryDialog'),control=key=>d.locator('[data-history="'+key+'"]');
+ const control=key=>page.locator('#walletHistoryDialog [data-history="'+key+'"]');
  async function openHistory(target=page){
   await openWalletEntry(target);
   const open=target.locator('#scanWalletHistory');
@@ -91,7 +106,7 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
  const resume=()=>control('resume').click();
  const pause=()=>status('Das Abrufbudget für diesen Schritt ist erreicht.');
  const accept=async()=>{
-  await control('accept').waitFor();await control('accept').press('Enter');
+  await control('accept').waitFor();await control('accept').evaluate(button=>{button.click();button.click();});
   await status(/Historie dauerhaft gespeichert|Nicht gespeichert/).catch(async error=>{
    throw Error('Historienübernahme: '+await control('status').innerText(),{cause:error});
   });
@@ -101,6 +116,11 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   assert.equal(await control('accept').isHidden(),true);
   assert.deepEqual(await read(page),before);
  };
+ async function restartTab(){
+  await page.close();page=await newPage();
+  await page.goto(base+'?page=positions');await ready(page);
+  await openHistory();await control('wallet').selectOption('w02-token');
+ }
  try{
   await page.goto(base+'tests/storage-origin.html');
   await page.evaluate(async m=>{
@@ -114,12 +134,32 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await control('wallet').selectOption('w02-token');
   await control('one-page').check();await start();await pause();await blocked(before);
   assert.deepEqual(provider.calls.filter(x=>x==='transactions'||x.startsWith('token-transfers')),['transactions']);
-  await resume();await pause();await blocked(before);
+  const saved=await checkpoint(page);
+  assert.ok(saved);
+  // A competing tab cannot replace the checkpoint with a stale expectation.
+  const competingTab=await newPage();
+  try{
+   await competingTab.goto(base+'tests/storage-origin.html');
+   await assert.rejects(replaceCheckpoint(competingTab,null,'competing checkpoint'),/checkpoint-replaced/);
+   assert.equal(await checkpoint(competingTab),saved);
+  }finally{await competingTab.close();}
+  for(const value of [address,contract,'w02-token','next_page_params','block_number','items','receipt','private'])
+   assert.ok(!saved.includes(value));
+  await restartTab();await status('Vorheriger Abruf kann nach erneuter Quellenprüfung fortgesetzt werden.');
+  await blocked(before);
+  assert.deepEqual(provider.calls.filter(x=>x==='transactions'||x.startsWith('token-transfers')),['transactions']);
+  provider=card26Provider({advance:true});
+  await control('one-page').check();
+  await control('resume').evaluate(button=>{button.click();button.click();});await pause();await blocked(before);
   assert.ok(!provider.calls.includes('token-transfers:next'),'first token page is a real nonterminal page');
   await resume();await pause();await blocked(before);
   assert.ok(provider.calls.includes('token-transfers:next'));
   assert.ok(!provider.calls.includes('internal-transactions'));
   await resume();await status('Vorschau bereit');assert.equal(await control('accept').isVisible(),true);
+  assert.deepEqual(await read(page),before);
+  await restartTab();await status('Vorheriger Abruf kann nach erneuter Quellenprüfung fortgesetzt werden.');
+  await blocked(before);
+  await resume();await status('Vorschau bereit');
   assert.deepEqual(await read(page),before);
   await control('view').selectOption('events');
   await control('records').getByText('Ereignisse (5)',{exact:true}).waitFor();
@@ -135,7 +175,9 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   assert.equal(resumed.revision,before.revision+1);
   for(const key of ['positions','bookings','journalEntries','openingPositions','externalCashFlows'])assert.deepEqual(resumed.model[key],before.model[key]);
   assert.deepEqual(resumed.model.walletHistory.pending,[]);
+  assert.equal(await checkpoint(page),null);
 
+  provider=card26Provider();
   await control('one-page').uncheck();await start();await status('Vorschau bereit');await accept();
   const tokenFull=await read(page),fullSession=tokenFull.model.walletHistory.sessions.find(s=>s.walletKey==='w02-token');
   assert.deepEqual(stripTimes(fullSession),stripTimes(session));
@@ -147,7 +189,22 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await control('close').click();await checkEthereumPreview(page,full);
   await page.locator('#mobileNav [data-page="positions"]').click();await openHistory();await control('wallet').selectOption('w02-token');
 
+  await control('one-page').check();await start();await pause();
+  await restartTab();await status('Vorheriger Abruf kann nach erneuter Quellenprüfung fortgesetzt werden.');
+  provider=card26Provider({advance:true,latePage:true});
+  await resume();await status('Die Explorer-Seite reicht über den gespeicherten finalisierten Blockstand hinaus.');
+  await blocked(full);assert.ok(await control('resume').isDisabled());
+  assert.equal(await checkpoint(page),null);
+  assert.match(await control('status').innerText(),/0 neue Seiten.*Bitte neu abrufen/);
+
+  provider=card26Provider();
   await control('one-page').check();await start();await pause();await resume();await pause();
+  provider=card26Provider({expired:true});
+  await resume();await status('Bitte neu abrufen.');await blocked(full);
+  assert.ok(await control('resume').isDisabled());
+  assert.equal(await checkpoint(page),null);
+
+  provider=card26Provider();await start();await pause();await resume();await pause();
   provider=card26Provider({loop:true});
   await resume();await status('Der Explorer wiederholt denselben Seitenzeiger.');await blocked(full);
   assert.ok(await control('resume').isDisabled());
@@ -169,6 +226,20 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   finally{release();hold=null;}
   await blocked(full);
   assert.ok(await control('resume').isEnabled());
+  await restartTab();await status('Vorheriger Abruf kann nach erneuter Quellenprüfung fortgesetzt werden.');
+  await blocked(full);
+
+  // A changed/corrupt record cannot be mistaken for a preview or make network requests.
+  const abortedCheckpoint=await checkpoint(page);
+  await replaceCheckpoint(page,abortedCheckpoint,abortedCheckpoint.slice(0,-3));
+  const callsBeforeCorruption=provider.calls.length;
+  await restartTab();await status('Der temporäre Abrufstand ist nicht mehr verwendbar.');
+  await blocked(full);assert.ok(await control('resume').isDisabled());
+  assert.equal(provider.calls.length,callsBeforeCorruption);
+  await control('one-page').check();await start();await pause();
+  await control('discard').click();await status('Vorschau verworfen.');
+  assert.equal(await checkpoint(page),null);await blocked(full);
+  await start();await pause();
 
   await control('close').click();
   await checkEthereumPreview(page,full,{conflict:true});
@@ -212,6 +283,21 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
    assert.ok(await restoredDialog.locator('[data-history="resume"]').isDisabled());
    await restoredDialog.locator('[data-history="close"]').click();
    await checkEthereumPreview(restored,afterRestore);
+   // A saved scan must not be displayed as belonging to a changed wallet scope.
+   const changedScope=JSON.parse(afterRestore.raw);
+   changedScope.positions.find(p=>p.id==='w02-token').wallet.decimals=25;
+   await restored.locator('#backupFile').setInputFiles(file('synthetic-changed-scope.json','application/json',Buffer.from(JSON.stringify(changedScope))));
+   await restored.locator('#toast').filter({hasText:'Backup wiederhergestellt'}).waitFor();
+   const changedRecord=await read(restored);
+   assert.deepEqual(changedRecord.model.walletHistory,afterRestore.model.walletHistory);
+   await restored.locator('#mobileNav [data-page="positions"]').click();
+   await openHistory(restored);
+   await restoredDialog.locator('[data-history="wallet"]').selectOption('w02-token');
+   await restoredDialog.getByText('Die gespeicherte Ethereum-Historie gehört zu einer anderen Wallet-Konfiguration. Historie neu abrufen und bestätigen.',{exact:true}).waitFor();
+   await restoredDialog.locator('[data-history="view"]').selectOption('events');
+   assert.equal(await restoredDialog.locator('[data-history="records"]').count(),0);
+   assert.ok(await restoredDialog.locator('[data-history="accept"]').isHidden());
+   assert.deepEqual(await read(restored),changedRecord);
   }finally{await fresh.close();}
 
   // Replace the portfolio through the restore entry while this tab retains the old checkpoint.
@@ -223,10 +309,26 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   const changed=await read(page);assert.equal(changed.model.positions.find(p=>p.id==='w02-token').wallet.decimals,25);
   await openHistory();await control('wallet').selectOption('w02-token');
   const callsBefore=provider.calls.length;
-  await resume();await status('Wallet-Zuordnung des Abrufstands passt nicht mehr');await blocked(changed);
+  await status('Wallet-Zuordnung des Abrufstands passt nicht mehr');await blocked(changed);
+  assert.ok(await control('resume').isDisabled());
   assert.equal(provider.calls.length,callsBefore);
+  await start();await pause();await blocked(changed);
+  await control('close').click();
+  const other=await newPage();
+  try{
+   await other.goto(base+'tests/storage-origin.html');
+   await other.evaluate(async()=>{
+    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+    const storage=new PortfolioStorage(),changed=await storage.initialize();
+    changed.providers[0].name='Synthetic new revision';
+    await storage.save(changed);storage.close();
+   });
+   const latest=await read(other);
+   await restartTab();await status('Der Portfolio-Datenstand des Abrufs hat sich geändert.');
+   await blocked(latest);assert.ok(await control('resume').isDisabled());
+  }finally{await other.close();}
 
   assert.deepEqual(errors,[]);
-  console.log('CARD 26 '+name+' '+browser.version()+': 4 one-page scanner steps and full fetch equal; 5 exact events, UTC/24 decimals, unknown balances; abort/scope/reorg/loop zero writes; Ledger BTC, ERC-20 log and internal ETH overlap/conflicts and encrypted UI restore PASS');
+  console.log('CARD 26 '+name+' '+browser.version()+': 4 one-page scanner steps and full fetch equal; 5 exact events, UTC/24 decimals, unknown balances; tab restarts, double clicks, abort, expiry, corruption, scope/revision/reorg/loop zero writes; Ledger BTC, ERC-20 log and internal ETH overlap/conflicts and encrypted UI restore PASS');
  }finally{await context.close();await browser.close();}
 }

@@ -16,6 +16,7 @@ const hashes = {
   'live-acceptance-cross': 'f4466f8bf21a16ccf26b57e4168a9f25befccd89d677b5ec551caab86e65dd7f',
 };
 const releaseJobs = ['live-acceptance-chromium', 'live-acceptance-cross'];
+const marketCacheGate = '          node tests/browser-market-cache.mjs\n';
 const cnnPreviewGate = '          node tests/browser-card30-cnn-zero.mjs\n';
 const annualReleaseGates = {
   'live-acceptance-chromium': '          ANNUAL_BASE="$ACCEPTANCE_BASE" node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-chromium.log\n',
@@ -129,6 +130,7 @@ function originalContractWithOnlyPinnedCaches(source) {
   '          CASH_UX_BASE="$ACCEPTANCE_BASE" CASH_UX_ENGINES=firefox,webkit node tests/browser-cash-account-ux.mjs 2>&1 | tee artifacts/gates/production-cash-ux-cross.log\n',
   '          node tests/browser-market-diagnostic-export.mjs\n',
   cnnPreviewGate,
+  marketCacheGate,
   '            MARKET_REPORT_ENGINES=firefox,webkit node tests/browser-market-diagnostic-export.mjs\n',
   '          node tests/browser-etf-source-recovery.mjs\n',
   '            ETF_SOURCE_ENGINES=firefox,webkit node tests/browser-etf-source-recovery.mjs\n',
@@ -169,12 +171,14 @@ function originalContractWithOnlyPinnedCaches(source) {
  return reduced;
 }
 function validate(s) {
+  assert.ok(jobBody(s, 'test').includes(marketCacheGate), 'The market cache regression requires the checkout browser gate');
   assert.ok(jobBody(s, 'test').includes(cnnPreviewGate), 'The synthetic CNN preview requires the checkout browser gate');
   for(const [job,line] of Object.entries(annualReleaseGates))
     assert.ok(jobBody(s,job).includes(line),'The annual portfolio gate is required in '+job);
   const sealed=originalContractWithOnlyPinnedCaches(historicalCrossEngineLayout(s));
-  assert.match(s, /types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft\]/);
-  for (const name of ['test', 'cross-engine']) assert.ok(s.includes('  '+name+':\n    needs: [plan]\n    if: needs.plan.outputs.full == '+"'true'"+'\n'));
+  assert.match(s, /types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft, edited\]/);
+  assert.ok(jobBody(s,'test').includes("    if: needs.plan.outputs.full == 'true'\n"));
+  assert.ok(jobBody(s,'cross-engine').includes("    if: needs.plan.outputs.full == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.body, '[ci:compatibility]'))\n"));
   assert.ok(s.includes('    if: needs.plan.outputs.stage == '+"'FAST'"+" || needs.plan.outputs.ci_contract == 'true'"));
   assert.match(s, /run: node tests\/ci-stage-plan.mjs/);
   assert.match(s, /fetch-depth: 0/);
@@ -272,8 +276,8 @@ test('stage policy rejects missing review event, unsafe gate, reduced deploy dep
 });
 
 test('superseded PR runs share one concurrency group while main remains separate', () => {
-  assert.ok(source.includes("group: foliolab-open-pages-"+'$'+"{{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}"));
-  assert.match(source, /cancel-in-progress: true/);
+  assert.ok(source.includes("group: foliolab-open-pages-"+'$'+"{{ github.event_name == 'pull_request' && github.event.pull_request.number || format('run-{0}', github.run_id) }}"));
+  assert.ok(source.includes("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"));
 });
 
 test('release checks keep GitHub Pages disabled and verify Cloudflare before package acceptance',()=>{
@@ -317,7 +321,7 @@ test('Ubuntu mirror amendment rejects removed probes, non-HTTPS alternatives and
  ]) { assert.notEqual(changed,source);assert.throws(()=>validate(changed)); }
 });
 
-test('Ubuntu mirror selector succeeds and fails safely under seven isolated network simulations',()=>{
+test('Ubuntu mirror selector succeeds and fails safely under isolated reachability and throughput simulations',()=>{
  const result=spawnSync('python3',[new URL('./ubuntu-mirror-helper.test.py',import.meta.url).pathname],{encoding:'utf8'});
  assert.equal(result.status,0,result.stdout+result.stderr);
 });

@@ -142,6 +142,8 @@ Der Cloudflare-Check meldet für `89cac46c` das Deployment `35e307e0` um 18:26:5
 | **C · Konflikte und 1-Klick-Undo** | Zwei mögliche Konten, zwei gleich plausible Transfers und einen geänderten Altbeleg neben unabhängigen eindeutigen Buchungen prüfen. Nur die strittigen Gruppen bleiben offen. Belegte Menge mit UNKNOWN bleibt buchbar und sichtbar. Nach Erstimport und nach ergänzendem Monatsimport jeweils mit einem Klick den vollständigen fachlichen Vorzustand vergleichen, einschließlich neu angelegter Konten und nachträglich ergänzter Gebühren, Belege und Transfergruppen. Zweittab-Konflikt und Speicherabbruch dürfen keine Teilbuchungen hinterlassen. |
 | **D · Löschung, Entkopplung und Rücknahme** | Isoliertes Importkonto nach einer unabhängigen Buchung löschen. Danach Konto, Position und eine einzelne Transferseite mit anschließender Veräußerung am Ziel prüfen. Gegenbuchung, Zielbestand und Erlös bleiben exakt. Die bisher übertragene Basis wird UNKNOWN. Anschließend eine Kaufbuchung mit abhängigem Verkauf löschen und den ungedeckten Bestand sowie FIFO-Replay prüfen. Node prüft zusätzlich Split, Migration, unveränderte FIFO-Reihenfolge übernommener Lots und Ablehnung einer veralteten Revision. Der erneute CSV-Drop legt bewusst gelöschte Belege nicht wieder an. Jeweils den gesamten fachlichen Vorzustand mit einem Klick zurückholen. |
 
+**Karte 16 / AP43 I07 · qualifizierter Kraken-Swap mit Empfangsgebühr.** Der vorhandene Importpfad verarbeitet einen durch `spend`/`receive` belegten Krypto/Krypto-Swap mit einbehaltener Gebühr im Empfangsasset als einen Nettozugang. Der Betreiber hat die Original-Ledgerstruktur und unabhängige Saldenberichte privat abgeglichen. Der Produktnachweis verwendet ausschließlich erfundene Daten und prüft beide Endsalden, Gebühreneinbehalt, Herkunft, unbekannte Kostenbasis, Wiederimport, Undo und offene Browservorschau. Ein tatsächlicher App-Import der Originaldateien wird daraus nicht abgeleitet. Der Abschlussumfang ist diese eine Klasse. [Evidenz und Grenzen](release-evidence/card16-kraken-receive-fee.md)
+
 #### Freigabebelege · SW462
 
 1.704 Node-Tests bestanden. Darin enthalten sind die bestehenden 120 Importreihenfolgen, die 720 Reihenfolgen der sechs Originalprofile sowie die exakten Journal-, FIFO-, CAS- und Rücknahmetests. Die Browserabnahme hat die folgenden Fälle in Chromium, Firefox und WebKit mit synthetischen Originalexporten geprüft. [Node-Nachweis](../tests/p0-native-journal.test.mjs) · [Browser-Nachweis](../tests/browser-p0-multi-csv.mjs)
@@ -204,12 +206,24 @@ Die Speichertransaktion prüft Revision und Zuordnung erneut und verwendet das b
 
 [Historischer Kartenvertrag](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L454-L463) · [Fachtests](../tests/portfolio-edit-actions.test.mjs) · [Browserabnahme](../tests/browser-linked-removal.mjs) · [Integrations- und Paketprüfung](../.github/workflows/import.yml)
 
+**Abschluss mit Merge von [#602](https://github.com/joke0071/foliolab-open/pull/602).** Karte 19 / AP42 U03/U04/U05 ist für den dokumentierten Web-Produktstand vollständig abgenommen. Die bereits ausgelieferten Produktfunktionen und die unabhängig bestätigte Abnahme des gesamten historischen und kanonischen Vertrags sind in der [Evidenzmatrix auf Main 469201d](release-evidence/card19-complete-acceptance.md) belegt. #602 dokumentiert diesen Abschluss anhand synthetischer Fach-, Speicher- und Browserprüfungen.
+
+### AP45 · Schnellzugriffe im Android-Langdruckmenü
+
+**Stand und Nachweisgrenze.** Dieser Abschnitt hält den Sollvertrag für native Android-Schnellzugriffe fest. Die Angaben zu einer privaten APK 1.4.10 und Reader-Prüfungen stammen aus [#565](https://github.com/joke0071/foliolab-open/pull/565). Öffentlich prüfbare native Implementierungs- und Gerätebelege stehen aus.
+
+**Öffentlicher Web-Umfang.** Das [Webmanifest](../manifest.webmanifest) definiert den normalen Einstieg `./` sowie die Web-/WebAPK-Shortcuts **Positionen** und **Mehr**. Die drei unten geplanten nativen Android-Ziele sind ein eigener Auftrag. Die [WebAPK-Abnahme von Karte 2](release-evidence/sw452-ap45-e08t.json) dokumentiert weiterhin offene Geräteprüfungen.
+
+**Soll.** Im Langdruckmenü genau **Verlauf**, **Positionen** und **Buchungen** in dieser Reihenfolge anbieten. Ein normales Tippen auf das App-Icon öffnet die Übersicht. Die drei Symbole orientieren sich an Google Drive und Google Fotos: einfarbig in hellem Blau (`#4285F4`), klare eher dünne Konturen, einheitliche Strichstärke und optische Größe auf neutralweißem Kreis (`#F7F7F7`). Verlauf erhält eine einfache Kurve, Positionen eine Liste und Buchungen einen Beleg mit gezackter Unterkante.
+
+**Abnahme.** Auf Android je einen Kalt- und Warmstart über alle drei Schnellzugriffe prüfen. Bei einem Update von 1.4.8 muss das Langdruckmenü auf die drei neuen Ziele wechseln. Die Übersicht bleibt das Ziel beim normalen Start.
+
 ## 5. Externe Nachweise
 
 | ID | Aktive Reichweite |
 |---|---|
 | X01 · Kraken | Ein zusammengehöriger Originalfall mit Ausführungen, Ledgerzeilen und Gebührenwährung qualifiziert die Aussage zum jeweiligen Kraken-Dialekt. Die synthetische SW461-Abnahme ist separat belegt. |
-| X03 · Bitpanda | Transaktionen und Gebühren gegen unabhängig belegte Mengen und Cashsaldo zum selben Stichtag prüfen. Eine Aussage zu BCI25-Einzelmengen erfordert separate Komponentenbelege und gehört zum historischen Teilumfang. |
+| X03 · Bitpanda | Transaktionen und Gebühren gegen unabhängig belegte Mengen und Cashsaldo zum selben Stichtag prüfen. |
 | X08 · Mobilgerät | Import, Offline-Wiederöffnung und Undo auf dem beobachteten Gerät mit Browser, OS und Produktstand dokumentieren. Eine Simulation wird als solche ausgewiesen. |
 | X10 · Auslieferung | Auslieferungsbeleg je Produktcommit führen. Paketprüfung, anonymer Zugriffsschutz und authentifizierter Produktivabruf werden entsprechend ihrer tatsächlichen Reichweite dokumentiert. |
 
@@ -226,14 +240,18 @@ FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 
 | 14 | AT-Jahresreport qualifizieren | Die technische FIFO-Auswertung ist dokumentiert. Eine Freigabe für Steuererklärungen liegt außerhalb des Produktzwecks. |
 | 17 | Weitere Broker und Exportdialekte | Zusätzliche Anbieter vergrößern Integrations- und Pflegeaufwand. |
 | 19 | Verknüpfte Objekte allgemein verwalten | Die sichere Kontolöschung gehört zu P0. Die allgemeine Verwaltung beliebiger verknüpfter Objekte ist zurückgestellt. |
-| 25 | Staking und Auszahlungen auf Sonderketten | Die CSV-Profile decken belegte Rewards ab. Der lokale Sonic-Verlauf deckt einen öffentlichen SFC-Auszahlungsfall ab. Die historische Rekonstruktion im Portfolio bleibt zurückgestellt. |
+| 25 | Staking und Auszahlungen auf Sonderketten | Die Wallet-Historie prüft lokale Einzelbelege für Avalanche C↔P und Sonic SFC. Vollständig belegter Sonic-Principal mit einem oder zwei vollständigen ursprünglichen Kauf-Lots kann ausdrücklich ins Journal übernommen werden. Die vollständige historische Rekonstruktion und die AVAX-Staking-Auszahlungsqualifikation bleiben offen. |
 | 27 | Lesende Börsen-API | Zusätzliche Zugangs- und Schlüsselverwaltung entfällt beim lokalen Dateiimport. |
 | 28 | PDF-Parsing | Produktumfang zurückgestellt. [Machbarkeitsprüfung AP43/I09 · FLH06](AP43_PDF_BELEGE_MACHBARKEIT.md) auf SW472: CSV bleibt der Buchungsweg. Für flatex AT und Trade Republic AT fehlt ein autorisiertes Mehrseiten-Belegpaar zum Format- und Dublettenabgleich. |
 | 29 | CoinMarketCap-Originalindex | [X13-Quellenprüfung](#karte-29--coinmarketcap-originalindex--ap46e10c--x13). Der schlüssellose Originalfeed antwortet. Eine Freigabe für Anzeige und Speicherung fehlt. |
 | 30 | CNN-Originalindex | [Synthetische Gegenprobe](#karte-30--cnn-originalindex--ap46e10s--x14). X14 bleibt offen, der Feed bleibt deaktiviert. |
 | 31 | Verschlüsselter Mehrgeräte-Sync | Der Fokus liegt auf einem lokalen Portfolio mit portablem Backup. |
 
-Auch die allgemeine Scanner-Fortsetzung aus Karte 26 und die BCI25-Komponentenrekonstruktion aus Karte 13 sind zurückgestellt. Die gelieferten Teilfunktionen und ihre Beleggrenzen stehen im [bisherigen Kartenregister](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L107).
+Auch die allgemeine Scanner-Fortsetzung aus Karte 26 ist zurückgestellt. Die gelieferten Teilfunktionen und ihre Beleggrenzen stehen im [bisherigen Kartenregister](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L107).
+
+### Karte 13 · Bitpanda-CSV
+
+Bei Kryptowährungen klammert der Import Kauf- und Verkaufsserien getrennt aus, wenn mindestens fünf gleichgerichtete Zeilen in einem Fenster von höchstens zwei Sekunden liegen. Einzelne Käufe oder Verkäufe bis einschließlich 0,10 EUR werden ebenfalls ausgeklammert. Der CSV-Export kennzeichnet BCI25 nicht. Reguläre Trades können das Zeitmuster erfüllen. Eine bisher unbekannte Teilserie mit weniger als fünf Zeilen erfüllt die Zeitregel nicht. Bereits archivierte Zeilen bleiben über ihre Quell-ID zugeordnet.
 
 ### Karte 25 · Staking und Auszahlungen auf Sonderketten · AP44/E03.T/W01
 
@@ -261,6 +279,16 @@ Die gepinnte SFC-Laufzeit entspricht an allen vier Blöcken der verifizierten Ve
 Alle konkurrierenden Beobachtungen müssen gemeinsam vorliegen. Identische Beobachtungen sind idempotent. Fehlende oder widersprüchliche Belege ergeben keine Historienereignisse. Die Tests vergleichen beide Richtungen mit getrennt hinterlegten synthetischen Endsalden und führen die Ereignisse durch die bestehenden Historien-Rechenwege. Der importgefährliche Doppelgänger mit gleichem Betrag und anderer Transaktions-ID liefert keinen Zugang und lässt die Salden unbekannt. Der Abgleich erzeugt weder eine bestätigte Portfolio-Historie noch Journalbuchungen. [Abgleich](../src/avalanche-atomic-evidence.js) · [Unabhängige Testdaten](../tests/card25-avalanche-atomic-fixture.mjs) · [Regressionsprüfungen](../tests/card25-avalanche-atomic.test.mjs)
 
 Für Avalanche-X06 fehlen öffentlich reproduzierbare, zusammengehörige Export- und Importbelege samt unabhängig ermittelten Endsalden beider finalen Chain-Anker. Die Data API unterscheidet Atomic Memory und EVM-Bestände. Ihre Formatspezifikationen und die veröffentlichten SDK-Beispiele liefern die Struktur für den Abgleich. Die Live-Bestandsübernahme bleibt offen. [Data API](https://build.avax.network/docs/api-reference/data-api) · [SDK-Referenz](https://build.avax.network/docs/tooling/avalanche-sdk/client/methods/wallet-methods/c-chain-wallet)
+
+**Nur-Lese-Vorschau in der Wallet-Historie.** Bei einer vorhandenen nativen AVAX-Position (C-Chain), nativen Sonic-Position oder Sonic-Delegation lässt sich unter „Wallet scannen → Wallet-Historie öffnen“ oder in den Positionsdetails ein lokales JSON-Belegpaket prüfen. Die Vorschau zeigt je Paket einen Transfer oder SFC-Antrag. Sie ist an die ausgewählte öffentliche Adresse und bei einer Delegationsposition zusätzlich an den Validator gebunden. Sie prüft die Konsistenz der gelieferten Beobachtungen. Herkunft und Kanonizität der Antworten sind unabhängig zu prüfen. Nach Schließen oder Neustart muss die Datei neu ausgewählt werden.
+
+Das JSON-Objekt enthält `version: 1`, `kind` mit dem Wert `"avalanche"` oder `"sonic"`, und das Objekt `evidence`. Für Avalanche entspricht `evidence` dem [normalisierten Paar mit Atomic-UTXO, Blockankern und Gebühren](../tests/card25-avalanche-atomic-fixture.mjs). Die P-Chain-Adresse wird im Paket deklariert und in der Vorschau ausgewiesen. Der Abgleich stuft das Paar ausschließlich als interne C↔P-Bewegung ein. Für Sonic folgt `evidence` der [SFC-4.0.5-Archivprojektion mit unabhängig beobachteten Endsalden](../tests/card25-synthetic-sonic.mjs). Die Wallet-Vorschau benötigt zusätzlich `from` im jeweiligen Receipt, um einen vom Delegator verschiedenen Gaszahler zu prüfen. Die Auszahlung aus dem offenen Antrag und ihre unmittelbare Wiederdelegation werden gemeinsam ausgewiesen. Fehlende oder widersprüchliche Angaben bleiben offen. Die Vorschau liefert keine weiteren historischen Salden, Cashflows, Erträge oder Buchungen. [Wallet-Browsertest](../tests/card25-wallet-preview.mjs)
+
+**Ausdrückliche Journalübernahme für Sonic-Principal.** Die Wallet-Historie kann einen vollständig belegten SFC-4.0.5-Rückfluss als internen Transfer übernehmen. Voraussetzung sind zwei vorhandene manuelle Sonic-Journalpositionen für den freien und delegierten Bestand desselben Wallet-Kontos. Die jeweils ausgeschlossene Watch-only-Position muss sie über „Wird repräsentiert durch“ eindeutig zuordnen. Die ursprüngliche Delegation muss bereits als interner Journaltransfer mit dem vollständigen Delegations-Transaktionshash als einziger Buchungsnotiz erfasst sein. Der Transfer muss ein vollständiges Kauf-Lot oder genau zwei vollständige Kauf-Lots mit unterschiedlichen Kauftagen bewegt haben. Für jedes Lot müssen Herkunft, Menge und Kostenbasis im FIFO-Verlauf der Delegation eindeutig sein. Im Zwei-Lot-Fall sind auf der freien Position ab dem ersten Kauftag bis zur Delegation ausschließlich Käufe zugelassen. Die Journalvorschau zeigt die Lots einzeln. Ein angebrochenes Lot bleibt offen.
+
+Das Sonic-Belegpaket enthält dafür zusätzlich `principal.funding` mit `before` (Archivzustand vor der Delegation), `receipt` und `valueCalls`. Diese belegen die vollständige Delegation im Block unmittelbar vor dem Antrag. Der bisherige SFC-Abgleich belegt die Auszahlung in den freien Bestand. Für die Übernahme müssen die Journalmengen zu den Ausgangsbeständen passen. Unklare Lot-Zuordnungen, Rewards, Abzüge und Restaking bleiben offen. Das [synthetische Paket und der Portfolioaufbau](../tests/sonic-principal-fixture.mjs) dokumentieren das Format.
+
+Die Vorschau zeigt Quelle, Ziel, Menge und ursprüngliches Lot. Vor Übernahme bestätigt der Nutzer Herkunft und Kanonizität. Der gespeicherte Transfer erhält die FIFO-Provenienz und Kostenbasis des Lots. Die EUR-Bewertung der Auszahlung bleibt offen, und es entsteht kein externer Cashflow. IndexedDB schreibt die Buchung revisionsgesichert. Die vorhandene Buchungsrücknahme kann sie als Ganzes rückgängig machen.
 
 ### Karte 26 · Wallet-Fortsetzung und Überschneidung · AP44/E05.T/W02
 

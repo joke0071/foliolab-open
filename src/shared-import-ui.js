@@ -32,7 +32,7 @@ export function bookingFileSelectionMarkup(reports){
 const changeKey=finding=>JSON.stringify([finding.files,finding.line,finding.id,finding.reason]);
 const changedEvidence=reason=>/Altbeleg|Beleg wurde geändert|ist geändert|Gruppe ist unvollständig, geändert|geänderte Originalfelder|widersprüchliche Belege/i.test(reason);
 
-export function nativeImportPreview(model,plan,documents,{retained,transfers}){
+export function nativeImportPreview(model,plan,documents,{retained,transfers,fiatCredits={}}){
  const {draft}=plan;
  const before=new Map(model.positions.map(p=>[p.id,p]));
  const positions=new Map(draft.positions.map(p=>[p.id,p]));
@@ -47,7 +47,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
  const owners=new Map([...(plan.transferAccounts??[]),...draft.accounts].map(a=>[a.id,a]));
  const lookup=new Map([...draft.bookings,...(plan.transferBookings??[])].map(b=>[b.id,b]));
  const dismissed=finding=>retained.has(changeKey(finding))&&changedEvidence(finding.reason);
- const open=plan.decisions.length+plan.transferProposals.length+plan.findings.filter(f=>!dismissed(f)).length;
+ const open=plan.decisions.length+plan.transferProposals.length+plan.findings.filter(f=>!f.ignored&&!dismissed(f)).length;
  const impacts=new Map();
  for(const p of draft.positions){
   const previous=before.get(p.id)?.quantityExact??'0';
@@ -69,6 +69,15 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
  const evidence=Math.max(amended.length+nativeEvidence,plan.evidenceUpdates);
  const unknown=draft.journalEntries.filter(entry=>!priorEntries.has(entry.id)&&
   entry.postings.some(post=>post.amountBookEURExact===FX_UNKNOWN));
+ const mixedAllocations=new Map();
+ for(const entry of draft.journalEntries)if(entry.krakenMixedAllocation&&!priorEntries.has(entry.id)){
+  const {group,fromWallet}=entry.krakenMixedAllocation;
+  const allocation=mixedAllocations.get(group)??{fromWallet,amounts:[]};
+  const out=entry.postings[0],p=positions.get(out.positionId);
+  allocation.amounts.push(exact(-units(out.quantityDeltaExact))+' '+(p.kind==='cash'?p.currency:p.symbol));
+  mixedAllocations.set(group,allocation);
+ }
+ const conversions=draft.journalEntries.filter(entry=>entry.krakenFiatExchange&&!priorEntries.has(entry.id));
  const newAccounts=[...accounts.values()].filter(a=>!knownAccounts.has(a.id));
  const summary=[
   plan.count+' neue Buchung'+(plan.count===1?'':'en'),
@@ -80,6 +89,17 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
   const source=lookup.get(id)?.importSource?.sourceId;
   const sources={'ledger-live-csv-v1':'ledger','bittr-csv-v1':'bittr','kraken-uh03-v1':'kraken','bitpanda-uh03-v1':'bitpanda'};
   return documents.filter(file=>file.kind===sources[source]).map(file=>file.name);
+ };
+ const creditFields=({id,fiatCredit:offer})=>{
+  if(!offer)return '';
+  const choice=fiatCredits[id]??{};
+  const field=(key,label,inputMode)=>'<label class="field"><span>'+label+'</span><input type="text"'+
+   (inputMode?' inputmode="decimal"':'')+' data-credit-field="'+key+'" maxlength="300" autocomplete="off" value="'+esc(choice[key]??'')+'"></label>';
+  return '<fieldset data-bitpanda-credit="'+esc(id)+'" data-credit-source="'+esc(offer.source)+'" data-credit-wallet="'+esc(offer.positionId)+'">'+
+   '<legend>Bitpanda-Beleg · '+esc(offer.account)+' · EUR</legend><p>Werte aus dem separaten Bitpanda-Beleg eingeben.</p>'+
+   field('reference','Transaktionsreferenz')+field('gross','Brutto in EUR',true)+field('fee','Gebühr in EUR',true)+field('net','Netto in EUR',true)+
+   '<label class="selection-check"><input type="checkbox" data-credit-field="external"'+(choice.external?' checked':'')+'> Externe Einzahlung auf dieses EUR-Wallet bestätigt</label>'+
+   '<button type="button" class="btn outline" data-check-bitpanda-credit>Beleg prüfen</button></fieldset>';
  };
  const rows=[
   ...plan.decisions.map(decision=>{
@@ -96,8 +116,9 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
      proposal.candidateIds.map(id=>'<option value="'+esc(id)+'"'+(transfers[outgoing]===id?' selected':'')+'>'+esc(idLabel(id,lookup,owners))+'</option>').join('')+'</select></label>':
      '<ul>'+proposal.incomingIds.map(id=>'<li>'+esc(idLabel(id,lookup,owners))+'</li>').join('')+'</ul>')+'</details>';
   }),
-  ...plan.findings.map(finding=>'<details data-import-case><summary>'+esc(dismissed(finding)?'Gespeicherter Beleg bleibt erhalten':finding.reason)+'</summary><p>'+
-   esc([...finding.files,finding.line?'Zeile '+finding.line:null,finding.id].filter(Boolean).join(' · '))+'</p>'+
+  ...plan.findings.map(finding=>'<details data-import-case'+(finding.fiatCredit&&fiatCredits[finding.id]?' open':'')+'><summary>'+esc(dismissed(finding)?'Gespeicherter Beleg bleibt erhalten':finding.reason)+'</summary><p>'+
+   esc([...finding.files,finding.line?'Zeile '+finding.line:null,finding.fiatCredit?null:finding.id].filter(Boolean).join(' · '))+'</p>'+
+   creditFields(finding)+
    (finding.bankKey?'<label class="field"><span>Gutschrift zuordnen</span><select data-bank-credit="'+esc(finding.bankKey)+'"><option value="">Offenlassen</option>'+
     finding.bankOptions.map(b=>'<option value="'+esc(b.id)+'">'+esc(b.date+' · '+b.from+' · '+b.quantity+' EUR')+'</option>').join('')+
     '<option value="separate">Eigenständige Gutschrift buchen</option></select></label>':'')+
@@ -109,10 +130,23 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers}){
   (newAccounts.length?'<h4>Neue Konten</h4><ul>'+newAccounts.map(a=>'<li>'+esc(accountLabel(a))+'</li>').join('')+'</ul>':'')+
   '<h4>Saldoänderungen je Konto</h4>'+(impactRows.length?'<ul>'+impactRows.map(([id,assets])=>'<li><strong>'+esc(accountLabel(accounts.get(id)))+'</strong><span>'+
    esc(assets.map(([asset,delta])=>(delta>0n?'+':'')+exact(delta)+' '+asset).join(' · '))+'</span></li>').join('')+'</ul>':'<p>Keine Saldoänderung.</p>')+
+  (mixedAllocations.size?'<h4>Interne Kraken-Umbuchungen</h4><ul>'+[...mixedAllocations.values()].map(({fromWallet,amounts})=>
+   '<li>'+esc((fromWallet==='spot / main'?'Spot → Earn':'Earn → Spot')+' · '+amounts.join(' · '))+'</li>').join('')+'</ul>':'')+
+  (conversions.length?'<h4>Interne Kraken-Währungsumtausche</h4><ul>'+conversions.map(entry=>{
+   const [out,incoming]=entry.postings;
+   return '<li>'+esc(exact(-units(out.quantityDeltaExact))+' '+positions.get(out.positionId).currency+' → '+
+    incoming.quantityDeltaExact+' '+positions.get(incoming.positionId).currency+' · '+entry.krakenFiatExchange.fee+' FEE verbraucht')+'</li>';
+  }).join('')+'</ul>':'')+
   (unknown.length?'<details><summary>'+unknown.length+' Buchung'+(unknown.length===1?'':'en')+' mit offener EUR-Bewertung (UNKNOWN)</summary><ul>'+unknown.map(entry=>{
    const booking=journalBookings.get(entry.id);
    return '<li>'+esc(booking?idLabel(booking.id,lookup,owners):entry.date)+'</li>';
   }).join('')+'</ul></details>':'')+
+  plan.reports.flatMap(report=>report.bitcoinReadingHints??[]).map(hint=>
+   '<details data-bitcoin-reading><summary>Lesender Belegabgleich · '+esc(hint.netSats)+' Sats netto</summary>'+
+   '<p>Bittr-Käufe und bestätigter Ledger-Eingang stimmen in TXID und Netto-Summe überein. Die Importfreigabe wird separat geprüft.</p>'+
+   '<p>'+esc(hint.txid)+'</p><p>'+esc('Ledger-Beleg '+hint.ledgerId+' · Quellkonto '+hint.ledgerScopeId)+'</p><ul>'+
+   hint.purchases.map(p=>'<li>'+esc(p.timestamp+' · Kaufbeleg '+p.id+' · Fiat-Aufwand '+p.fiatEUR+' EUR · Servicegebühr '+p.serviceFeeEUR+
+    ' EUR · '+p.grossSats+' Sats brutto − '+p.miningFeeSats+' Sats Mining-Abzug = '+p.netSats+' Sats netto')+'</li>').join('')+'</ul></details>').join('')+
   (rows.length?'<h4>Offene Vorgänge</h4>'+rows.join(''):'')+
   '<details><summary>Dateien und Formatdetails</summary>'+csvIntakeMarkup(documents)+'</details></section>';
  return {markup,open,summary:summary.join(' · ')};

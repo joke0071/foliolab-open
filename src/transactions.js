@@ -6,6 +6,8 @@ import {FX_UNKNOWN} from './fx-state.js';
 export const UNPRICED_KRAKEN_BUY='unpriced-kraken-usd-buy';
 export const UNPRICED_KRAKEN_CASH='unpriced-kraken-usd-cash';
 export const UNPRICED_USD_PRINCIPAL='unpriced-native-usd-principal';
+export const SONIC_PRINCIPAL='sonic-sfc-principal-v1';
+export const KRAKEN_FIAT_EXCHANGE='kraken-fiat-exchange';
 
 /** Existing canonical-day check shared by readers and journal validation.
  * Validity depends only on the primitive day, never on portfolio or clock.
@@ -96,6 +98,7 @@ const pos=(m,id)=>{const p=m.positions.find(p=>p.id===id);if(!p)throw Error('Pos
 const q=p=>units(p.quantityExact??p.quantity);
 const setQ=(p,u)=>{p.quantityExact=exact(u);p.quantity=Number(p.quantityExact);};
 const basis=p=>p.costBasisExact!=null?units(p.costBasisExact):p.costBasisEUR==null?null:units(p.costBasisEUR);
+const nativeUSDPrice=(p,allowUnvalued)=>(p.price===1||allowUnvalued&&p.price===0)&&units(p.priceExact??p.price)===units(p.price);
 // With no existing units, an absent basis adds no cost to the incoming lot.
 const basisBeforeReceipt=p=>basis(p)??(q(p)===0n?0n:null);
 const setBasis=(p,u)=>{p.costBasisEUR=u==null?null:Number(exact(u));p.costBasisExact=u==null?null:exact(u);};
@@ -171,6 +174,26 @@ function fractionalSale(model,holding,kind,input,qty,previous,price,fee,tax){
  return {euroGross,fx,source};
 }
 
+function validSonicPrincipalProof(proof){
+ const validId=value=>typeof value==='string'&&value.length>0&&value.length<=300;
+ if(!proof||!validId(proof.fundingId))return false;
+ const keys=Object.keys(proof).sort().join(',');
+ if(keys==='fundingId,originId')return validId(proof.originId);
+ const lots=proof.lots;
+ return keys==='fundingId,lots'&&Array.isArray(lots)&&lots.length===2&&lots.every(lot=>
+  lot&&Object.keys(lot).sort().join(',')==='costBasisExact,date,origin,quantityExact'&&validId(lot.origin)&&
+  validCalendarDate(lot.date)&&typeof lot.quantityExact==='string'&&exact(units(lot.quantityExact))===lot.quantityExact&&
+  units(lot.quantityExact)>0n&&typeof lot.costBasisExact==='string'&&exact(units(lot.costBasisExact))===lot.costBasisExact&&
+  units(lot.costBasisExact)>=0n)&&lots[0].origin!==lots[1].origin&&lots[0].date<lots[1].date;
+}
+
+/** A split or disposal can leave today's quantity equal to the original purchase again. */
+export function directSonicPurchaseHistory(entries,positionId,firstDate,funding){
+ return !entries.some(entry=>entry.date>=firstDate&&
+  (entry.date<funding.date||entry.date===funding.date&&(entry.sequence??0)<funding.sequence)&&
+  entry.type!=='buy'&&entry.postings.some(post=>post.positionId===positionId&&post.quantityDeltaExact!=null));
+}
+
 /** Atomic journal records are independent of current market valuations. */
 export function validateJournalEntry(entry){
  const migrated=entry?.type==='legacy-opening';
@@ -196,6 +219,29 @@ export function validateJournalEntry(entry){
   entry.evidenceIds.length>64||new Set(entry.evidenceIds).size!==entry.evidenceIds.length||
   entry.evidenceIds.some(value=>typeof value!=='string'||!/^([a-f0-9]{64})$/.test(value))))
   throw Error('Belegreferenzen im Journal sind ungültig.');
+ if(entry.krakenMixedAllocation!==undefined){
+  const proof=entry.krakenMixedAllocation,hash=/^[a-f0-9]{64}$/;
+  if(!proof||Object.keys(proof).sort().join(',')!=='fromWallet,group,ledgerIds,predecessorIds'||typeof proof.group!=='string'||!hash.test(proof.group)||
+   !['spot / main','earn / liquid'].includes(proof.fromWallet)||
+   entry.source!=='kraken-uh03-v1'||!entry.sourceTime||entry.type!=='transfer'||!entry.evidenceIds||entry.evidenceIds.length!==4||
+   !Array.isArray(proof.ledgerIds)||proof.ledgerIds.length!==4||new Set(proof.ledgerIds).size!==4||
+   proof.ledgerIds.some(id=>typeof id!=='string'||!hash.test(id))||!Array.isArray(proof.predecessorIds)||proof.predecessorIds.length>4||
+   new Set(proof.predecessorIds).size!==proof.predecessorIds.length||proof.predecessorIds.some(id=>typeof id!=='string'||!id||id.length>300))
+   throw Error('Beleg der gemischten Kraken-Spot/Earn-Umbuchung ist ungültig.');
+ }
+ if(entry.status===KRAKEN_FIAT_EXCHANGE||entry.krakenFiatExchange!==undefined){
+  const proof=entry.krakenFiatExchange,[debit,credit]=entry.postings;
+  if(entry.status!==KRAKEN_FIAT_EXCHANGE||entry.source!=='kraken-uh03-v1'||!entry.sourceTime||entry.type!=='transfer'||
+   entry.cashPositionId!==null||entry.postings.length!==2||debit.role!=='transfer-out'||credit.role!=='transfer-in'||
+   !debit.positionId||!credit.positionId||debit.positionId===credit.positionId||!debit.accountId||!credit.accountId||
+   debit.accountId===credit.accountId||units(debit.quantityDeltaExact)>=0n||units(credit.quantityDeltaExact)<=0n||
+   units(credit.amountBookEURExact)<=0n||!proof||Object.keys(proof).sort().join(',')!=='fee,feeBalance,feeId,payload,predecessorFeeId'||
+   !entry.evidenceIds?.includes(proof.feeId)||!/^([a-f0-9]{64})$/.test(proof.payload)||
+   proof.predecessorFeeId!==null&&(!/^([a-f0-9]{64})$/.test(proof.predecessorFeeId)||proof.predecessorFeeId===proof.feeId)||
+   ![proof.fee,proof.feeBalance].every(n=>typeof n==='string'&&n===exact(units(n)))||
+   units(proof.fee)<=0n||units(proof.feeBalance)<0n)
+   throw Error('Kraken-EUR/USD-Umtausch: widersprüchlicher Journal- oder Gebührenbeleg.');
+ }
  if(entry.importTransfer!==undefined){
   const meta=entry.importTransfer,p=entry.postings[0];
   if(!entry.sourceTime||!entry.evidenceIds||!['deliver_in','deliver_out'].includes(entry.type)||
@@ -245,6 +291,18 @@ export function validateJournalEntry(entry){
    throw Error('Unbewerteter USD-Kauf im Journal widersprüchlich.');
   return entry;
  }
+ if(entry.status===SONIC_PRINCIPAL||entry.source===SONIC_PRINCIPAL||entry.sonicPrincipal!==undefined){
+  const [out,incoming]=entry.postings,proof=entry.sonicPrincipal;
+  if(entry.status!==SONIC_PRINCIPAL||entry.source!==SONIC_PRINCIPAL||entry.type!=='transfer'||entry.nativeCurrency!==undefined||
+   !validSonicPrincipalProof(proof)||
+   entry.evidenceIds?.length!==3||entry.id!=='sonic-sfc:0x'+entry.evidenceIds[0]||entry.cashPositionId!==null||
+   entry.postings.length!==2||!out.id||!incoming.id||out.id===incoming.id||!out.accountId||out.accountId!==incoming.accountId||
+   !out.positionId||!incoming.positionId||out.positionId===incoming.positionId||out.role!=='transfer-out'||incoming.role!=='transfer-in'||
+   units(out.quantityDeltaExact)>=0n||units(out.quantityDeltaExact)!==-units(incoming.quantityDeltaExact)||
+   entry.postings.some(post=>post.amountBookEURExact!==FX_UNKNOWN||post.uncovered))
+   throw Error('Sonic-Principal: widersprüchliches Journal.');
+  return entry;
+ }
  if(entry.nativeCurrency!==undefined)throw Error('Unbekannter nativer Journalvertrag.');
  const ids=new Set(),sum=entry.postings.reduce((n,p)=>{
   if(!p.id||ids.has(p.id)||!p.role||p.amountBookEURExact==null)throw Error('Journal-Buchung ungültig.');
@@ -288,6 +346,42 @@ export function validateJournalEntry(entry){
  }
 
  return entry;
+}
+
+export function validateKrakenFiatExchanges(model){
+ const entries=model.journalEntries.filter(j=>j.status===KRAKEN_FIAT_EXCHANGE||j.krakenFiatExchange!==undefined);
+ const conversions=model.bookings.filter(b=>b.reconciliationStatus===KRAKEN_FIAT_EXCHANGE);
+ if(entries.length!==conversions.length)throw Error('Kraken-EUR/USD-Umtausch ohne vollständigen Journalbeleg.');
+ if(!entries.length)return;
+ const ids=new Set(entries.map(entry=>entry.id)),bookings=new Map();
+ for(const b of model.bookings){
+  if(!ids.has(b.journalEntryId))continue;
+  if(bookings.has(b.journalEntryId))throw Error('Kraken-EUR/USD-Umtausch hat mehrere Buchungen.');
+  bookings.set(b.journalEntryId,b);
+ }
+ const positions=new Map(model.positions.map(p=>[p.id,p])),accounts=new Map(model.accounts.map(a=>[a.id,a]));
+ const flows=new Set(model.externalCashFlows.map(f=>f.id)),seen=new Set(),lastByProvider=new Map();
+ entries.sort((a,b)=>a.sourceTime?.localeCompare(b.sourceTime)??0);
+ for(const entry of entries){
+  validateJournalEntry(entry);
+  const [out,incoming]=entry.postings,b=bookings.get(entry.id),p=positions.get(out.positionId),target=positions.get(incoming.positionId);
+  const {feeId}=entry.krakenFiatExchange,eur=p?.currency==='EUR'?exact(-units(out.quantityDeltaExact)):incoming.quantityDeltaExact;
+  if(seen.has(feeId)||!p||!target||p.providerId!==target.providerId||[p,target].some(x=>x.kind!=='cash'||x.wallet?.enabled||
+   accounts.get(x.accountId)?.currency!==x.currency)||[p.currency,target.currency].sort().join(',')!=='EUR,USD'||
+   out.accountId!==p.accountId||incoming.accountId!==target.accountId||incoming.amountBookEURExact!==eur||
+   !b||b.id!==entry.id||b.type!=='transfer'||b.date!==entry.date||b.positionId!==p.id||b.targetPositionId!==target.id||
+   b.quantityExact!==exact(-units(out.quantityDeltaExact))||b.targetQuantityExact!==incoming.quantityDeltaExact||b.amountExactEUR!==eur||
+   b.amountEUR!==Number(eur)||b.accountId!==p.accountId||b.external!==false||b.transferMatch||b.cashPositionId!==null||
+   b.fxRate!==null||b.taxEUR!==null||b.feeEUR!==0||b.costsVerified!==false||entry.evidenceIds.length!==3||
+   b.reconciliationStatus!==KRAKEN_FIAT_EXCHANGE||b.importSource?.sourceId!==entry.source||!sourceUnmodified({journalEntries:[entry]},b)||flows.has(b.id))
+   throw Error('Kraken-EUR/USD-Umtausch: Buchung oder exklusive FEE-Ledger-ID widersprüchlich.');
+  const previous=lastByProvider.get(p.providerId),proof=entry.krakenFiatExchange;
+  if(proof.predecessorFeeId!==(previous?.krakenFiatExchange.feeId??null)||previous&&
+   (previous.sourceTime>=entry.sourceTime||units(previous.krakenFiatExchange.feeBalance)!==units(proof.feeBalance)+units(proof.fee)))
+   throw Error('Kraken-EUR/USD-Umtausch: gespeicherter FEE-Saldo oder Vorgänger widersprüchlich.');
+  lastByProvider.set(p.providerId,entry);
+  seen.add(feeId);
+ }
 }
 function validateUnpricedKrakenBuys(model,pendingJournalId){
  const byJournal=new Map(),positions=new Map(model.positions.map(p=>[p.id,p]));
@@ -341,15 +435,72 @@ export function validateUnpricedUSDTransfers(model,{pendingJournalId=null}={}){
   if(j.id!==pendingJournalId){
    const s=validateImportSource(b.importSource,b.accountId);let v;
    try{v=JSON.parse(s?.sourcePayload);}catch{fail();}
-   const a=v?.action,bindings=v?.bindings;
-   if(!s||j.source!=='kraken-uh03-v1'||s.sourceId!==j.source||!s.fileId||!/^[a-f0-9]{64}$/.test(s.fileId)||b.id!=='uh03:'+s.fileId+':0'||j.id!==b.id||s.externalId!==s.fileId+':0'||s.occurrence!==1||s.ownership!=='imported'||!sourceUnmodified(model,b)||v?.group!==s.fileId||!/^[a-f0-9]{64}$/.test(v?.payload||'')||!Array.isArray(bindings)||bindings.length!==2||bindings.some(x=>!Array.isArray(x)||x.length!==2||typeof x[0]!=='string'||!x[0])||new Set(bindings.map(x=>x[0])).size!==2||new Set(bindings.map(x=>x[1])).size!==2||!bindings.some(x=>x[1]===p.id)||!bindings.some(x=>x[1]===t.id)||a?.type!=='transfer'||a.date!==b.date||a.positionId!==p.id||a.targetPositionId!==t.id||a.quantity!==b.quantityExact||a.unitPrice!=='1'||a.feeEUR!=='0'||a.taxEUR!=='0'||a.fxRate!==FX_UNKNOWN||a.notes!==b.notes)fail();
+   const a=v?.action,bindings=v?.bindings,bindingCount=j.krakenMixedAllocation?4:2;
+   if(!s||j.source!=='kraken-uh03-v1'||s.sourceId!==j.source||!s.fileId||!/^[a-f0-9]{64}$/.test(s.fileId)||b.id!=='uh03:'+s.fileId+':0'||j.id!==b.id||s.externalId!==s.fileId+':0'||s.occurrence!==1||s.ownership!=='imported'||!sourceUnmodified(model,b)||v?.group!==s.fileId||!/^[a-f0-9]{64}$/.test(v?.payload||'')||!Array.isArray(bindings)||bindings.length!==bindingCount||bindings.some(x=>!Array.isArray(x)||x.length!==2||typeof x[0]!=='string'||!x[0])||new Set(bindings.map(x=>x[0])).size!==bindingCount||new Set(bindings.map(x=>x[1])).size!==bindingCount||!bindings.some(x=>x[1]===p.id)||!bindings.some(x=>x[1]===t.id)||a?.type!=='transfer'||a.date!==b.date||a.positionId!==p.id||a.targetPositionId!==t.id||a.quantity!==b.quantityExact||a.unitPrice!=='1'||a.feeEUR!=='0'||a.taxEUR!=='0'||a.fxRate!==FX_UNKNOWN||a.notes!==b.notes)fail();
   }
   for(const [position,posting] of [[p,out],[t,incoming]]){
    const a=model.accounts.find(a=>a.id===position.accountId);
-   if(position.kind!=='cash'||position.currency!=='USD'||(position.valuationMode??'included')!=='included'||position.representedByPositionId||position.price!==1||units(position.priceExact??position.price)!==units(1)||position.wallet?.enabled||!a||a.providerId!==position.providerId||a.currency!=='USD'||posting.accountId!==a.id||[position.costBasisExact,position.costBasisEUR,position.realizedPnLExact,position.realizedPnLEUR].some(x=>x!=null))fail();
+   if(position.kind!=='cash'||position.currency!=='USD'||(position.valuationMode??'included')!=='included'||position.representedByPositionId||!nativeUSDPrice(position,j.id===pendingJournalId||Boolean(j.krakenMixedAllocation))||position.wallet?.enabled||!a||a.providerId!==position.providerId||a.currency!=='USD'||posting.accountId!==a.id||[position.costBasisExact,position.costBasisEUR,position.realizedPnLExact,position.realizedPnLEUR].some(x=>x!=null))fail();
   }
  }
  return model;
+}
+
+export function validateKrakenMixedAllocations(model){
+ const entries=model.journalEntries.filter(entry=>entry.krakenMixedAllocation!==undefined);
+ if(!entries.length)return;
+ const groups=new Map(),ledgerIds=new Set(model.journalEntries.flatMap(entry=>entry.krakenFiatExchange?[entry.krakenFiatExchange.feeId]:[]));
+ const journals=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
+ const positions=new Map(model.positions.map(p=>[p.id,p]));
+ const flows=new Set(model.externalCashFlows.map(flow=>flow.id));
+ const owners=new Map();
+ for(const b of model.bookings){
+  if(!journals.get(b.journalEntryId)?.krakenMixedAllocation)continue;
+  if(owners.has(b.journalEntryId))throw Error('Gemischte Kraken-Umbuchung hat mehrere Buchungen je Journal.');
+  owners.set(b.journalEntryId,b);
+ }
+ for(const entry of entries){
+  validateJournalEntry(entry);
+  const {group}=entry.krakenMixedAllocation,list=groups.get(group)??[];
+  list.push(entry);groups.set(group,list);
+ }
+ const fail=()=>{throw Error('Gemischte Kraken-Spot/Earn-Umbuchung benötigt beide unveränderten Transfers und ihre Quellvorgänger.');};
+ for(const [group,pair] of groups){
+  if(pair.length!==2)fail();
+  const usd=journals.get('uh03:'+group+':0'),other=journals.get('uh03:'+group+':1');
+  if(!usd||!other||!pair.includes(usd)||!pair.includes(other)||usd.status!==UNPRICED_USD_PRINCIPAL||other.status!=='recorded'||
+   usd.sourceTime!==other.sourceTime||usd.sequence+1!==other.sequence||JSON.stringify(usd.krakenMixedAllocation)!==JSON.stringify(other.krakenMixedAllocation)||
+   JSON.stringify(usd.evidenceIds)!==JSON.stringify(other.evidenceIds))fail();
+  const proof=usd.krakenMixedAllocation,positionIds=new Set(pair.flatMap(entry=>entry.postings.map(post=>post.positionId)));
+  if(positionIds.size!==4||other.postings.length!==2||proof.ledgerIds.some(id=>ledgerIds.has(id)))fail();
+  for(const id of proof.ledgerIds)ledgerIds.add(id);
+  const [out,incoming]=other.postings,p=positions.get(out.positionId),target=positions.get(incoming.positionId);
+  if(!p||!target||p.accountId===target.accountId||out.accountId!==p.accountId||incoming.accountId!==target.accountId||
+   p.kind!==target.kind||p.currency!=='EUR'||target.currency!=='EUR'||assetKey(p)!==assetKey(target)||
+   [...positionIds].some(id=>positions.get(id)?.providerId!==p.providerId)||
+   out.role!=='transfer-out'||incoming.role!=='transfer-in'||units(out.quantityDeltaExact)>=0n||
+   units(incoming.quantityDeltaExact)!==-units(out.quantityDeltaExact))fail();
+  for(const id of proof.predecessorIds){
+   const prior=journals.get(id);
+   if(!prior||prior.sequence>=usd.sequence||!prior.postings.some(post=>positionIds.has(post.positionId)))fail();
+  }
+  let groupPayload=null;
+  for(const entry of pair){
+   const b=owners.get(entry.id);
+   if(!b||b.id!==entry.id||b.type!=='transfer'||b.date!==entry.date||b.positionId!==entry.postings[0].positionId||
+    b.targetPositionId!==entry.postings[1].positionId||b.quantityExact!==entry.postings[1].quantityDeltaExact||b.targetQuantityExact!==b.quantityExact||
+    b.external!==false||b.transferMatch||flows.has(b.id)||b.importSource?.sourceId!==entry.source||b.importSource.fileId!==group||
+    !sourceUnmodified({journalEntries:[entry]},b))fail();
+   let origin;
+   try{origin=JSON.parse(b.importSource.sourcePayload);}catch{fail();}
+   const {action,bindings,payload}=origin??{};
+   if(origin?.group!==group||!Array.isArray(bindings)||bindings.length!==4||
+    new Set(bindings.map(binding=>binding?.[1])).size!==4||bindings.some(binding=>!positionIds.has(binding?.[1]))||
+    typeof payload!=='string'||!/^[a-f0-9]{64}$/.test(payload)||groupPayload!==null&&payload!==groupPayload||
+    action?.type!=='transfer'||action.positionId!==b.positionId||action.targetPositionId!==b.targetPositionId||action.quantity!==b.quantityExact)fail();
+   groupPayload=payload;
+  }
+ }
 }
 function takeFifoLots(state,quantity,uncovered){
  const consumed=[];
@@ -513,7 +664,51 @@ function importedTransferOrder(model,ordered){
  return result;
 }
 
-function fifoProjection(model,ordered,period,onLotUse){
+function validateSonicPrincipalLinks(model){
+ const entries=(model.journalEntries??[]).filter(entry=>entry.source===SONIC_PRINCIPAL);
+ const proofs=new Map();
+ if(!entries.length)return proofs;
+ const bookings=new Map(model.bookings.map(booking=>[booking.id,booking]));
+ const journals=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
+ const flows=new Set((model.externalCashFlows??[]).map(flow=>flow.id));
+ const positions=new Map(model.positions.map(position=>[position.id,position]));
+ const claims=new Set();
+ for(const entry of entries){
+  validateJournalEntry(entry);
+  const [out,incoming]=entry.postings,b=bookings.get(entry.id);
+  const {fundingId,originId,lots}=entry.sonicPrincipal;
+  const funding=bookings.get(fundingId),fundingEntry=journals.get(funding?.journalEntryId);
+  const quantity=incoming.quantityDeltaExact;
+  const expected=lots??[{origin:originId,quantityExact:quantity}];
+  if(claims.has(entry.evidenceIds[1])||proofs.has(fundingEntry?.id)||
+   !b||b.type!=='transfer'||b.date!==entry.date||b.journalEntryId!==entry.id||b.reconciliationStatus!==SONIC_PRINCIPAL||
+   b.external!==false||b.amountEUR!==null||b.amountExactEUR!==null||b.unitPrice!==null||b.fxRate!==null||
+   b.positionId!==out.positionId||b.targetPositionId!==incoming.positionId||b.accountId!==out.accountId||
+   b.quantityExact!==quantity||b.targetQuantityExact!==quantity||b.transferMatch||b.cashPositionId!==null||flows.has(b.id)||
+   entry.postings.some(p=>{const position=positions.get(p.positionId);return position?.wallet?.enabled||
+    position?.coinId!=='sonic-3'||position?.kind!=='crypto'||position.accountId!==p.accountId;})||
+   funding?.type!=='transfer'||funding.external!==false||funding.notes!=='0x'+entry.evidenceIds[2]||
+   funding.positionId!==incoming.positionId||funding.targetPositionId!==out.positionId||funding.quantityExact!==quantity||
+   !fundingEntry||fundingEntry.type!=='transfer'||fundingEntry.date!==funding.date||
+   fundingEntry.date>entry.date||fundingEntry.date===entry.date&&fundingEntry.sequence>=entry.sequence||
+   fundingEntry.postings.length!==2||fundingEntry.postings[0].role!=='transfer-out'||fundingEntry.postings[1].role!=='transfer-in'||
+   fundingEntry.postings[0].positionId!==incoming.positionId||fundingEntry.postings[1].positionId!==out.positionId||
+   fundingEntry.postings[0].quantityDeltaExact!==out.quantityDeltaExact||fundingEntry.postings[1].quantityDeltaExact!==quantity||
+   (lots&&!directSonicPurchaseHistory(model.journalEntries,incoming.positionId,lots[0].date,fundingEntry))||
+   expected.some(lot=>{
+    const buy=bookings.get(lot.origin);
+    return buy?.type!=='buy'||buy.positionId!==incoming.positionId||buy.date>=funding.date||
+     buy.quantityExact!==lot.quantityExact||(lots&&buy.date!==lot.date);
+   }))
+   throw Error('Sonic-Principal: ursprüngliche Buchung oder Lot-Verknüpfung fehlt.');
+  claims.add(entry.evidenceIds[1]);
+  proofs.set(fundingEntry.id,expected);
+  proofs.set(entry.id,expected);
+ }
+ return proofs;
+}
+
+function fifoProjection(model,ordered,period,onLotUse,sonicProofs){
  const cutoffs=period?[...new Set(period.dates)].sort():[];
  const included=id=>period.positionIds.has(id);
  const record=(entry,post,fields)=>{
@@ -580,6 +775,13 @@ function fifoProjection(model,ordered,period,onLotUse){
   const incoming=movements.find(post=>post.role==='transfer-in'||post.role==='nonmonetary-in');
   if(out&&incoming&&movements.length===2){
    const taken=takeFifoLots(states.get(out.positionId),-units(out.quantityDeltaExact),uncovered(out));
+   const proof=sonicProofs.get(entry.id);
+   if(proof&&(taken.length!==proof.length||taken.some((lot,i)=>{
+    const expected=proof[i];
+    return lot.origin!==expected.origin||lot.quantity!==units(expected.quantityExact)||lot.cost===null||
+     (expected.date!==undefined&&(lot.date!==expected.date||lot.cost!==units(expected.costBasisExact)));
+   })))
+    throw Error('Sonic-Principal: FIFO-Lot stimmt nicht mit dem Beleg überein.');
    onLotUse?.(entry,taken);
    const received=resizeLots(taken,units(incoming.quantityDeltaExact));
    if(period){
@@ -685,6 +887,7 @@ function fifoProjection(model,ordered,period,onLotUse){
 /** Replay exact journal quantities once. Optional views share the same validation and ordering. */
 export function replayJournalQuantities(model,{pendingUSDJournalId=null,includeTimeline=false,includeCosts=false,costPeriod=null,onLotUse=null,recomputeUncovered=null}={}){
  validateUnpricedUSDTransfers(model,{pendingJournalId:pendingUSDJournalId});
+ const sonicProofs=validateSonicPrincipalLinks(model);
  const precisionByPosition=new Map(model.positions.map(p=>[p.id,quantityMath(p.wallet)]));
  const mathFor=id=>precisionByPosition.get(id)??quantityMath(null);
  const openings=model.openingPositions??[];
@@ -734,7 +937,9 @@ export function replayJournalQuantities(model,{pendingUSDJournalId=null,includeT
   const math=mathFor(p.id);
   if(expected!==math.units(p.quantityExact??p.quantity))mismatches.push({positionId:p.id,expected:math.exact(expected),actual:String(p.quantityExact??p.quantity)});
  }
- return {ok:mismatches.length===0,mismatches,timeline,costs:(includeCosts||costPeriod)&&mismatches.length===0?fifoProjection(model,ordered,costPeriod,onLotUse):null};
+ const costs=(includeCosts||costPeriod||sonicProofs.size)&&mismatches.length===0?
+  fifoProjection(model,ordered,costPeriod,onLotUse,sonicProofs):null;
+ return {ok:mismatches.length===0,mismatches,timeline,costs:includeCosts||costPeriod?costs:null};
 }
 
 export function ledgerQuantityAudit(model,options){
@@ -833,7 +1038,8 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
    post(kind==='deposit'||kind==='withdraw'?'external-clearing':kind==='fee'?'fee':kind==='tax'?'tax':'income',amt===FX_UNKNOWN?FX_UNKNOWN:-amt);
  }else if(kind==='transfer'){
    const target=copy.positions.find(x=>x.id===v.targetPositionId);
-   post('transfer-out',cash===null?FX_UNKNOWN:-cash,p,-qty);post('transfer-in',cash===null?FX_UNKNOWN:cash,target,qty);
+   post('transfer-out',cash===null?FX_UNKNOWN:-cash,p,-qty);
+   post('transfer-in',cash===null?FX_UNKNOWN:cash,target,v.krakenFiatExchange?units(v.targetQuantity):qty);
  }else if(kind==='swap'||kind==='merger'){
    const target=copy.positions.find(x=>x.id===v.targetPositionId);
    post('nonmonetary-out',zero,p,-qty);
@@ -849,9 +1055,10 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
   ...(v.opening?{opening:structuredClone(v.opening)}:{}),
   ...(v.netSettlement?{netSettlementId:v.netSettlement.id}:{}),
   ...(cash===null&&kind==='transfer'?{nativeCurrency:'USD'}:{}),
-  status:cash===null&&['buy','sell'].includes(kind)?UNPRICED_KRAKEN_BUY:
+  status:v.krakenFiatExchange?KRAKEN_FIAT_EXCHANGE:cash===null&&['buy','sell'].includes(kind)?UNPRICED_KRAKEN_BUY:
    fx===null&&!v.opening&&p.kind==='cash'&&['deposit','withdraw','interest','fee'].includes(kind)?UNPRICED_KRAKEN_CASH:cash===null&&!v.opening?UNPRICED_USD_PRINCIPAL:v.netSettlement?'unresolved-net-settlement':kind==='fee'&&p.kind==='crypto'?'unpriced-asset-fee':['buy','sell'].includes(kind)&&!linkedCash?'unresolved-clearing':'recorded',
-  source:'manual'};
+  source:'manual',...(v.krakenFiatExchange?{source:'kraken-uh03-v1',sourceTime:v.sourceTime,
+   evidenceIds:[v.krakenFiatExchange.feeId],krakenFiatExchange:structuredClone(v.krakenFiatExchange)}:{})};
  return validateJournalEntry(entry);
 }
 /**
@@ -861,7 +1068,7 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
  * @param {object} input
  * @returns {Transaction}
  */
-export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false}={}){
+export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false,sourceQualifiedKrakenMixedAllocation=false,sourceQualifiedKrakenFiatExchange=false}={}){
  if(!TX_TYPES[input?.type]||input.type==='flatex_cancellation')throw Error('Buchungstyp wird nicht unterstützt.');
  if(!dateOk(input.date))throw Error('Ungültiges Datum.');
  // A form's FX text is never permission to bypass historical FX/fee evidence.
@@ -891,6 +1098,14 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  if((fee>0n||tax>0n)&&!['buy','sell'].includes(kind))throw Error('Nebenkosten für diesen Vorgang bitte separat als Gebühren-/Steuerbuchung erfassen.');
  if(p.kind==='cash'&&['buy','sell'].includes(kind))throw Error('Geldkonten über Ein-/Auszahlung oder Transfer buchen, nicht als Wertpapier kaufen/verkaufen.');
  const cashTransfer=kind==='transfer'&&p.kind==='cash';
+ const krakenFiatExchange=input.krakenFiatExchange;
+ const targetExchange=krakenFiatExchange?checkTarget(copy,p,input.targetPositionId):null;
+ if(krakenFiatExchange&&(!sourceQualifiedKrakenFiatExchange||!cashTransfer||input.opening||input.cashPositionId||input.netSettlement||
+  targetExchange.kind!=='cash'||p.providerId!==targetExchange.providerId||p.accountId===targetExchange.accountId||
+  [p.currency,targetExchange.currency].sort().join(',')!=='EUR,USD'||[p,targetExchange].some(x=>x.wallet?.enabled||
+   x.managementSource==='wallet'||x.representedByPositionId||basis(x)!==null||x.realizedPnLExact!=null||x.realizedPnLEUR!=null||
+   !copy.accounts.some(a=>a.id===x.accountId&&a.providerId===p.providerId&&a.currency===x.currency))))
+  throw Error('Kraken-EUR/USD-Umtausch benötigt zwei belegte eigene Spot-Geldbereiche.');
  const nativeBuy=input.tradeAmountUSDExact!==undefined;
  if(nativeBuy&&(!sourceQualifiedKrakenBuy||!(input.nativeLedgerUSD?['buy','sell'].includes(kind):kind==='buy'&&p.symbol==='ETH')||
   p.kind!=='crypto'||p.currency!=='EUR'||
@@ -904,13 +1119,14 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  const unitPrice=(cashTransfer&&!unpriced||input.opening&&kind==='deposit')?units(1):amount(input.unitPrice??p.price);
  if(unpriced){
   const t=checkTarget(copy,p,input.targetPositionId);
-  if(t.kind!=='cash'||t.currency!=='USD'||t.providerId!==p.providerId||t.accountId===p.accountId||unitPrice!==units(1)||String(input.feeEUR)!=='0'||String(input.taxEUR)!=='0'||words(input.fxSource)||words(input.fxRateDate)||[p,t].some(x=>x.price!==1||units(x.priceExact??x.price)!==units(1)||[x.costBasisExact,x.costBasisEUR,x.realizedPnLExact,x.realizedPnLEUR].some(v=>v!=null)))throw Error('Unbewerteter USD-Transfer benötigt zwei eigene USD-Geldbereiche ohne Kosten-/Ergebnisannahme.');
+  if(t.kind!=='cash'||t.currency!=='USD'||t.providerId!==p.providerId||t.accountId===p.accountId||unitPrice!==units(1)||String(input.feeEUR)!=='0'||String(input.taxEUR)!=='0'||words(input.fxSource)||words(input.fxRateDate)||[p,t].some(x=>!nativeUSDPrice(x,sourceQualifiedKrakenMixedAllocation)||[x.costBasisExact,x.costBasisEUR,x.realizedPnLExact,x.realizedPnLEUR].some(v=>v!=null)))throw Error('Unbewerteter USD-Transfer benötigt zwei eigene USD-Geldbereiche ohne Kosten-/Ergebnisannahme.');
  }
  const fraction=fractionalSale(copy,p,kind,input,qty,prev,unitPrice,fee,tax);
- const fx=unpriced||unpricedBuy||unpricedCash?null:nativeBuy?amount(input.fxRate,1n):fraction?fraction.fx:p.currency==='EUR'?units(1):input.opening&&kind==='deliver_in'?null:input.fxRate==null||input.fxRate===''?(()=>{throw Error('Bitte eine gültige Zahl als historischen Wechselkurs eingeben.');})():amount(input.fxRate,1n);
+ const fx=krakenFiatExchange||unpriced||unpricedBuy||unpricedCash?null:nativeBuy?amount(input.fxRate,1n):fraction?fraction.fx:p.currency==='EUR'?units(1):input.opening&&kind==='deliver_in'?null:input.fxRate==null||input.fxRate===''?(()=>{throw Error('Bitte eine gültige Zahl als historischen Wechselkurs eingeben.');})():amount(input.fxRate,1n);
  if(input.tradeAmountEURExact!==undefined&&(!['buy','sell'].includes(kind)||p.currency!=='EUR'))throw Error('Exakter Ausführungsbetrag benötigt einen EUR-Kauf oder -Verkauf.');
  const nativeGross=nativeBuy?amount(input.tradeAmountUSDExact,1n):mul(qty,unitPrice);
- const cash=unpriced||unpricedBuy||unpricedCash||input.opening&&kind==='deliver_in'?null:fraction?fraction.euroGross:input.tradeAmountEURExact===undefined?mul(nativeGross,fx):amount(input.tradeAmountEURExact,1n);
+ const cash=krakenFiatExchange?(p.currency==='EUR'?qty:amount(input.targetQuantity,1n)):
+  unpriced||unpricedBuy||unpricedCash||input.opening&&kind==='deliver_in'?null:fraction?fraction.euroGross:input.tradeAmountEURExact===undefined?mul(nativeGross,fx):amount(input.tradeAmountEURExact,1n);
  const b=basis(p);let changed=false,linkedCash=null;
  const net=input.netSettlement;
  if(net){
@@ -948,10 +1164,10 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  case 'deliver_out':positive();enough();setQ(p,prev-qty);if(p.kind==='cash')setBasis(p,null);changed=true;break;
  case 'transfer':{
    positive();enough();const target=checkTarget(copy,p,input.targetPositionId);
-   if(assetKey(p)!==assetKey(target)||p.currency!==target.currency)throw Error('Interner Transfer erfordert dasselbe Asset und dieselbe Währung.');
+   if(!krakenFiatExchange&&(assetKey(p)!==assetKey(target)||p.currency!==target.currency))throw Error('Interner Transfer erfordert dasselbe Asset und dieselbe Währung.');
    if(target.wallet?.enabled)throw Error('Automatisches Wallet-Ziel ist nicht manuell veränderbar.');
    const targetBasisBefore=basisBeforeReceipt(target);
-   setQ(p,prev-qty);setQ(target,q(target)+qty);
+   setQ(p,prev-qty);setQ(target,q(target)+(krakenFiatExchange?amount(input.targetQuantity,1n):qty));
    if(p.kind==='cash'){
     const taken=b===null||prev===0n?null:proportional(b,qty,prev);
     setBasis(p,taken===null?null:b-taken);
@@ -993,10 +1209,10 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  }
  const entry=remember(copy,p,cashTransfer?{...input,unitPrice:1}:fraction?{...input,unitPrice:exact(unitPrice),fxSource:fraction.source??input.fxSource,fxRateDate:fraction.source?input.date:input.fxRateDate}:input,qty,fee,tax,fx,cash);
  if(input.opening){entry.opening=structuredClone(input.opening);entry.external=true;}
- if(unpriced){entry.taxEUR=null;entry.costsVerified=false;}
+ if(unpriced||krakenFiatExchange){entry.taxEUR=null;entry.costsVerified=false;}
  if(net){entry.netSettlement=structuredClone(net);entry.feeEUR=null;entry.taxEUR=null;entry.costsVerified=false;copy.version=Math.max(copy.version,5);}
  if(kind==='fee'&&p.kind==='crypto'){entry.amountEUR=null;entry.amountExactEUR=null;entry.unitPrice=null;entry.feeEUR=null;entry.taxEUR=null;entry.costsVerified=false;}
- if(kind==='transfer'||kind==='swap'||kind==='merger')entry.targetQuantityExact=kind==='transfer'?exact(qty):exact(amount(input.targetQuantity,1n));
+ if(kind==='transfer'||kind==='swap'||kind==='merger')entry.targetQuantityExact=kind==='transfer'&&!krakenFiatExchange?exact(qty):exact(amount(input.targetQuantity,1n));
  if(kind==='split'){entry.ratioNumerator=String(input.ratioNumerator??input.quantity);entry.ratioDenominator=String(input.ratioDenominator??1);}
  if(kind==='correction')entry.targetQuantityExact=exact(amount(input.targetQuantity??input.quantity));
  if(kind==='ticker_change')entry.newSymbol=p.symbol;

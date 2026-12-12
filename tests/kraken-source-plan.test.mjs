@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {prepareKrakenSourcePlan} from '../src/kraken-source-plan.js';
-import {krakenCSV} from './kraken-ledger-fixture.mjs';
+import {earnMigrationRows,krakenCSV} from './kraken-ledger-fixture.mjs';
 const trade=()=>krakenCSV([
  {txid:'SYN-EUR',asset:'EUR',subclass:'fiat',amount:'-120',fee:'0',balance:'80',feecurrency:'EUR'},
  {txid:'SYN-ETH',asset:'ETH',amount:'0.04',fee:'0',balance:'0.04',feecurrency:'ETH'},
@@ -30,6 +30,20 @@ test('allocation is principal transfer, reward is distinct, mismatched amounts r
  const make=q=>krakenCSV([{type:'earn',subtype:'autoallocation',wallet:'spot',amount:'-2',fee:'0'},{type:'earn',subtype:'autoallocation',wallet:'earn',amount:q,fee:'0'}]);
  assert.equal(prepareKrakenSourcePlan([make('2')]).groups[0].kind,'internal-transfer');assert.equal(prepareKrakenSourcePlan([make('1.9')]).groups[0].kind,'unresolved');
  assert.equal(prepareKrakenSourcePlan([krakenCSV([{type:'earn',subtype:'reward',amount:'0.000000000000000001',fee:'0'}])]).groups[0].kind,'reward');
+});
+
+test('explicit Earn migration sends the reference group to review even with balanced legs',()=>{
+ const [debit,credit]=earnMigrationRows;
+ for(const nativeAccounting of [false,true]){
+  for(const rows of [[debit,credit],[debit],[credit,debit,{...credit,amount:'1'}],
+   [debit,{...credit,type:'transfer',subtype:''}]]){
+   const p=prepareKrakenSourcePlan([krakenCSV(rows)],{nativeAccounting});
+   assert.equal(p.groups.length,1);
+   assert.equal(p.groups[0].kind,'earn-migration-review');
+   assert.match(p.groups[0].issues.join(' '),/Kraken Earn-Migration bleibt offen/);
+   assert.equal(p.writeEnabled,false);
+  }
+ }
 });
 test('unknown or contradictory fee asset cannot acquire an invented zero or EUR fee',()=>{
  for(const values of [{fee:''},{fee:'0.1',feecurrency:'USD'}]){

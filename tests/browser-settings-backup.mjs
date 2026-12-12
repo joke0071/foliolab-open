@@ -13,10 +13,8 @@ try{
  await drive.evaluate(el=>el.open=true);
  assert.equal(await page.locator('#driveDisconnect').isVisible(),false);
  assert.equal(await page.locator('#driveOAuthHelp').getAttribute('open'),null);
- assert.equal(await page.locator('#driveRestoreSection').getAttribute('open'),null);
+ assert.equal(await page.locator('#driveRestoreSection').isVisible(),false);
  await page.locator('#driveOAuthHelp').evaluate(el=>el.open=true);
- await page.locator('#driveRestoreSection').evaluate(el=>el.open=true);
- await page.locator('.drive-folder-options').evaluate(el=>el.open=true);
  for(const width of [320,390,430,540,768,1024]){
   await page.setViewportSize({width,height:760});
   const layout=await page.evaluate(()=>{

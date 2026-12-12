@@ -101,9 +101,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(primary.size,5,'each navigation target has its own accent');
   }
   await page.goto(new URL('?page=more#googleDriveBackupSetup',base).href);await ready(page);
-  const retention=page.locator('#driveRetention:visible');
-  await assertKeyboard(retention,{engine,control:'Anzahl der Drive-Backups'});
-  await assertPointer(retention,'tap',{engine,control:'Anzahl der Drive-Backups'});
+  const client=page.locator('#driveClientId:visible');
+  await assertKeyboard(client,{engine,control:'OAuth-Client-ID'});
+  await assertPointer(client,'tap',{engine,control:'OAuth-Client-ID'});
   if(engine==='chromium'){
    await page.emulateMedia({forcedColors:'active',reducedMotion:'no-preference'});
    await tabRoundTrip(page.locator('#sidebarNav [data-page=more]'));

@@ -159,7 +159,10 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    const drive=page.locator('#googleDriveBackupSetup');
    await drive.locator(':scope > summary').click();
    assert.equal(await page.locator('#pageTitle').textContent(),'Google Drive Backup');
-   assert.ok(await y(drive.locator('.drive-backup-actions p'))<await y(drive.locator('#driveSaveNow')));
+   const encryption=drive.locator('#driveEncryptionHint');
+   assert.match(await encryption.innerText(),/mit deinem Backup-Passwort verschlüsselt/);
+   assert.ok(await y(encryption)<await y(drive.locator('#driveConnect')));
+   await hidden('#driveSaveNow');
    await page.locator('#sectionParent').click();
    await page.locator('#sectionNav [data-section=moreSources]').click();
    assert.equal(new URL(page.url()).hash,'#moreSources');

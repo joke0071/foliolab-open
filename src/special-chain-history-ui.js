@@ -1,0 +1,167 @@
+import {savedSonicPrincipalBookings} from './sonic-principal-journal.js';
+import {linkedDetailAnchor} from './section-views.js';
+import {closeModal} from './modal.js';
+import {escapeHTML as esc} from './model.js';
+import {rawQuantity} from './wallet-history-days.js';
+import {previewSpecialChainHistory, specialChainHistory} from './special-chain-history.js';
+
+const MAX_BYTES = 1_000_000;
+const identity = position => JSON.stringify([position?.id, position?.accountId, position?.wallet]);
+
+const openReasons = {
+  'unsupported-package': 'Dieses JSON-Belegpaket passt nicht zu diesem Netzwerk oder Format.',
+  'wallet-mismatch': 'Adresse oder Validator stimmt nicht mit der ausgewählten Wallet überein.',
+  'missing-counterpart': 'Der zugehörige Export- oder Importbeleg fehlt.',
+  'outpoint-mismatch': 'Der Import referenziert eine andere Atomic-Ausgabe.',
+  'conflicting-observations': 'Mehrere Beobachtungen widersprechen einander.',
+  'unmatched-anchor': 'Ein passender finaler Blockanker fehlt.',
+  'missing-sonic-receipt': 'Der bestätigte Antrags- oder Auszahlungsbeleg fehlt.',
+  'unproven-fee': 'Die für diesen Prüfumfang erforderliche Gebühr oder der Gaszahler ist nicht belegt.'
+};
+
+const amount = (quantity, decimals, unit) => esc(rawQuantity(quantity, decimals)) + ' ' + unit;
+
+function avalanchePreview({transfer, pAddress, blocks}) {
+  const direction = transfer.direction === 'C-to-P' ? 'C-Chain → P-Chain' : 'P-Chain → C-Chain';
+  return '<h3>Atomic-Transfer · interne Umbuchung</h3><p>' + direction +
+    ' · ' + amount(transfer.amountAtomic, 9, 'AVAX') + '</p>' +
+    '<dl><dt>Deklarierte P-Chain-Adresse</dt><dd><code>' + esc(pAddress) + '</code></dd>' +
+    '<dt>Export · Block ' + esc(blocks[0]) + '</dt><dd><code>' + esc(transfer.transactionId) +
+    '</code> · Ausgabe ' + esc(transfer.outputIndex) + ' · Gebühr ' + amount(transfer.exportFeeAtomic, 9, 'AVAX') + '</dd>' +
+    '<dt>Import · Block ' + esc(blocks[1]) + '</dt><dd><code>' + esc(transfer.importTxid) +
+    '</code> · Gebühr ' + amount(transfer.importFeeAtomic, 9, 'AVAX') + '</dd></dl>' +
+    '<p class="small-help">Gesamtverlauf lückenhaft. Staking-Ausstieg, Teilrückzahlung und Ertrag bleiben offen.</p>';
+}
+
+function sonicPreview({locator, withdrawalTxid, payment, block, gaps}) {
+  const retained = String(BigInt(payment.paidBaseUnits) - BigInt(payment.redelegatedBaseUnits));
+  return '<h3>SFC-Auszahlung · interne Umbuchung</h3>' +
+    '<p>Antrag ' + esc(locator.requestId) + ' · Validator ' + esc(locator.validatorId) + '</p>' +
+    '<dl><dt>Antrag · Log ' + esc(locator.birth.logIndex) + '</dt><dd><code>' + esc(locator.birth.txid) + '</code></dd>' +
+    '<dt>Auszahlung · Block ' + esc(block) + '</dt><dd><code>' + esc(withdrawalTxid) + '</code></dd>' +
+    '<dt>Vom offenen in den freien Bestand ausgezahlt</dt><dd>' + amount(payment.paidBaseUnits, 18, 'S') + '</dd>' +
+    '<dt>Im selben Vorgang erneut delegiert</dt><dd>' + amount(payment.redelegatedBaseUnits, 18, 'S') + '</dd>' +
+    '<dt>Aus dieser Auszahlung frei verblieben</dt><dd>' + amount(retained, 18, 'S') + '</dd>' +
+    '<dt>Abzug (Penalty)</dt><dd>' + amount(payment.penaltyBaseUnits, 18, 'S') + '</dd></dl>' +
+    '<p class="small-help">Für diesen Vorgang ist kein externer Zufluss ausgewiesen.</p>' +
+    '<details><summary>Datenlücken</summary><ul>' + gaps.map(({fromBlock, toBlock}) =>
+      '<li>Unbelegt: ' + (fromBlock === null ? 'bis Block ' + esc(toBlock) :
+        toBlock === null ? 'ab Block ' + esc(fromBlock) : 'Block ' + esc(fromBlock) + ' bis ' + esc(toBlock)) + '</li>'
+    ).join('') + '</ul></details>';
+}
+
+export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevision,commitPrincipal}) {
+  host.innerHTML = '<div data-saved-principal></div><p class="small-help" data-special-scope></p>' +
+    '<p class="small-help">FolioLab vergleicht die Angaben im Paket lokal. Die Herkunft und Kanonizität der Archivantworten müssen separat geprüft werden. Die Vorschau gilt nur für dieses Fenster.</p>' +
+    '<label class="field"><span>Lokales Belegpaket (JSON, höchstens 1 MB)</span>' +
+    '<input type="file" accept=".json,application/json"></label>' +
+    '<p role="status" aria-live="polite"></p><div data-special-result></div><div data-principal-preview></div>';
+  const fileInput = host.querySelector('input');
+  const status = host.querySelector('[role="status"]');
+  const output = host.querySelector('[data-special-result]');
+  const principal = host.querySelector('[data-principal-preview]');
+  let generation = 0, saving = false;
+  function refreshSaved(position) {
+    const saved = savedSonicPrincipalBookings(getModel(),position);
+    host.querySelector('[data-saved-principal]').innerHTML = saved?.rows.length ?
+      '<h3>Sonic-Rückzahlungen im Journal</h3><p>Repräsentierte Position · ' + esc(saved.name) + '</p><ul>' +
+      saved.rows.map(({booking,archived})=>'<li>' + linkedDetailAnchor('booking',booking.id,
+        booking.date + ' · ' + booking.quantityExact + ' S' + (archived?' · archiviert':'')) + '</li>').join('') + '</ul>' : '';
+  }
+  host.addEventListener('click',event=>{
+    const link = event.target.closest('[data-saved-principal] [data-linked-detail]');
+    if (!link || event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!closeModal(host.closest('dialog'),{restoreFocus:false})) event.preventDefault();
+  });
+  function reset() {
+    generation++;
+    fileInput.value = '';
+    status.textContent = '';
+    output.replaceChildren();
+    principal.replaceChildren();
+  }
+  fileInput.onchange = async () => {
+    const file = fileInput.files[0];
+    reset();
+    if (!file) return;
+    const position = getPosition();
+    const current = generation;
+    status.textContent = 'Belege werden lokal geprüft …';
+    try {
+      if (file.size > MAX_BYTES) throw Error('size');
+      const packet = JSON.parse(await file.text());
+      const result = await previewSpecialChainHistory(position, packet);
+      if (current !== generation) return;
+      if (identity(getPosition()) !== identity(position)) {
+        status.textContent = 'Offen. Die Wallet-Zuordnung hat sich geändert. Bitte erneut prüfen.';
+        return;
+      }
+      if (result.status === 'matched') {
+        output.innerHTML = result.kind === 'sonic' ? sonicPreview(result) : avalanchePreview(result);
+        status.textContent = 'Teilbeleg abgeglichen.';
+        if (result.kind === 'sonic' && packet.principal) await showPrincipal(packet,result,position,current);
+      } else {
+        status.textContent = 'Offen. ' + (result.detail ?? openReasons[result.status] ?? 'Der zusammengehörige Nachweis fehlt oder ist widersprüchlich.');
+      }
+    } catch (error) {
+      if (current === generation) {
+        status.textContent = error.message === 'size' ? 'Offen. Die Datei ist größer als 1 MB.' : 'Offen. Das JSON-Belegpaket konnte nicht geprüft werden.';
+      }
+    }
+  };
+  async function showPrincipal(packet,result,position,current) {
+    try {
+      const {previewSonicPrincipal,stageSonicPrincipal} = await import('./sonic-principal-journal.js');
+      if (generation !== current) return;
+      if (identity(getPosition()) !== identity(position)) throw Error('Wallet-Zuordnung geändert. Bitte erneut prüfen.');
+      const revision = getRevision(), baseline = getModel();
+      if (revision === null || revision === undefined) throw Error('Buchungsübernahme benötigt den aktiven IndexedDB-Speicher.');
+      const plan = previewSonicPrincipal(baseline,position,packet,result);
+      if (plan.status === 'already') {
+        principal.textContent = 'Diese Sonic-Auszahlung ist bereits gebucht.';
+        return;
+      }
+      principal.innerHTML = '<h3>Journalvorschau</h3><p>' + esc(plan.date) + ' · ' + esc(plan.from) + ' → ' + esc(plan.to) +
+        ' · ' + esc(plan.quantity) + ' S</p>' + plan.lots.map(lot=>
+          '<p>Kauf-Lot vom ' + esc(lot.date) + ' · ' + esc(lot.quantityExact) + ' S · Kostenbasis ' +
+          esc(lot.costBasisExact) + ' EUR</p>').join('') + '<p>Auszahlungskurs offen.</p>' +
+        '<label class="field"><span><input type="checkbox"> Ich habe Herkunft, Kanonizität und Zuordnung der Archivbelege geprüft.</span></label>' +
+        '<button class="btn primary" type="button" disabled>Principal-Rückzahlung übernehmen</button>';
+      const confirmation = principal.querySelector('input'), button = principal.querySelector('button');
+      confirmation.onchange = () => {button.disabled = !confirmation.checked || saving;};
+      button.onclick = async () => {
+        if (!confirmation.checked || saving || generation !== current) return;
+        const wallet = host.closest('dialog').querySelector('[data-history="wallet"]');
+        saving = true;button.disabled = true;confirmation.disabled = true;fileInput.disabled = true;wallet.disabled = true;
+        try {
+          if (getModel() !== baseline || getRevision() !== revision) throw Error('Datenstand geändert. Bitte erneut prüfen.');
+          const checked = previewSonicPrincipal(baseline,getPosition(),packet,result);
+          if (JSON.stringify(checked) !== JSON.stringify(plan)) throw Error('Belegzuordnung geändert. Bitte erneut prüfen.');
+          const draft = stageSonicPrincipal(baseline,checked);
+          await commitPrincipal(draft,baseline,revision);
+          principal.textContent = 'Principal-Rückzahlung als interner Transfer gebucht.';
+          refreshSaved(getPosition());
+        } catch(error) {
+          principal.textContent = 'Buchung offen. ' + error.message;
+        } finally {
+          saving = false;fileInput.disabled = false;wallet.disabled = false;
+        }
+      };
+    } catch(error) {
+      if (generation === current) principal.textContent = 'Buchung offen. ' + error.message;
+    }
+  }
+  return {
+    reset,
+    isSaving:()=>saving,
+    refresh(position) {
+      reset();
+      refreshSaved(position);
+      const kind = specialChainHistory(position);
+      host.hidden = !kind;
+      host.querySelector('[data-special-scope]').textContent = kind === 'sonic' ?
+        'Prüft einen Sonic-SFC-Auszahlungsantrag mit Archivzuständen, Receipt, Werttrace und getrennten Endsalden.' :
+        'Prüft einen AVAX-Atomic-Transfer zwischen C- und P-Chain anhand zusammengehöriger Export- und Importbelege.';
+    }
+  };
+}

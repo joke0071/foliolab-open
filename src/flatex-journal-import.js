@@ -1,5 +1,5 @@
 import {canonicalFlatexDetails,nativeFlatexIsinChange,isFlatexDistributionLot} from './flatex-native.js';
-import {bookingOwnership,inspectNativeFlatexSourceIdentities,readRetainedFlatexDepot,deletedImportFingerprint,flatexCashReimportProof,importWasDeleted,sourceDigest,sourceUnmodified} from './import-identity.js';
+import {bookingOwnership,inspectNativeFlatexSourceIdentities,readRetainedFlatexDepot,nativeBankSourceKey,nativeFlatexSourceOwners,deletedImportFingerprint,flatexCashReimportProof,importWasDeleted,sourceDigest,sourceUnmodified} from './import-identity.js';
 import {applyJournalCostReplay,executeTransaction,previewTransferMatch,confirmTransferMatch,undoTransferMatch} from './transactions.js';
 import {exact,SCALE,units} from './decimal.js';
 
@@ -109,13 +109,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
  for(const field of ['providers','accounts','positions'])draft[field].push(...identity.proposed[field]);
  const assigned=new Map(identity.rows.map(row=>[JSON.stringify([row.fileIndex,row.line]),row]));
  const sources=inspectNativeFlatexSourceIdentities(documents).rows;
- const known=new Map();
- for(const b of model.bookings){
-  if(!b.importSource)continue;
-  const s=b.importSource,p=JSON.parse(s.sourcePayload);
-  known.set(JSON.stringify([s.sourceId,s.externalId]),[b,p.sourceEvidence?.payloadDigest]);
-  for(const [sourceId,externalId,payload] of p.relatedEvidence??[])known.set(JSON.stringify([sourceId,externalId]),[b,payload]);
- }
+ const known=nativeFlatexSourceOwners(model);
  const cashReimports=new Map(model.csvSourceState?.cashReimports??[]);
  let bankEvidenceUpdates=0;
  const claimed=new Set(),creditLinks=new Map();
@@ -123,7 +117,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
  const decisionRows=new Set(identity.decisions.flatMap(decision=>decision.rows.map(({fileIndex,line})=>JSON.stringify([fileIndex,line]))));
  const items=sources.map(source=>{
   const doc=documents[source.sourceIndex],row=doc.rows.find(r=>r.line===source.line);
-  const key=JSON.stringify([source.sourceId,source.externalId]);
+  const key=nativeBankSourceKey(source)??JSON.stringify([source.sourceId,source.externalId]);
   const group=row.order?'order:'+row.order.reference:corporateKinds.has(row.kind)?
    JSON.stringify([source.sourceId,row.kind,row.dates.bookingDate]):key;
   const previous=fingerprints.get(key);
@@ -137,14 +131,19 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   findings.push({fileIndex:item.source.sourceIndex,line:item.source.line,id:item.source.externalId,reason});
  }
  for(const item of items){
-  const {source,doc,row,key,group}=item,old=known.get(key);
+  const {source,doc,row,key,group}=item,owners=known.get(key);
   if(importWasDeleted(model,source)){hold(item,'Dieser Flatex-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.');continue;}
-  if(old&&(old[1]!==source.payloadDigest||(!sourceUnmodified(model,old[0])&&!(old[0].transferMatch?.matchedOwnership===bookingOwnership(model,old[0]))))||fingerprints.get(key)!==source.payloadDigest){
+  const assignment=assigned.get(JSON.stringify([source.sourceIndex,source.line]));
+  if(owners?.length>1||owners?.some(owner=>assignment?.accountId&&owner.accountId!==assignment.accountId)){
+   hold(item,'Flatex-Quellkonflikt: Abrechnungsbeleg oder Kontozuordnung ist bereits anderweitig belegt.');continue;
+  }
+  const old=owners?.[0];
+  if(old&&(old.payloadDigest!==source.payloadDigest||(!sourceUnmodified(model,old.booking)&&
+   old.booking.transferMatch?.matchedOwnership!==bookingOwnership(model,old.booking)))||fingerprints.get(key)!==source.payloadDigest){
    hold(item,'Flatex-Altbeleg wurde geändert.');continue;
   }
   if(decisionRows.has(JSON.stringify([source.sourceIndex,source.line]))){held.add(group);continue;}
   if(old||isNeutral(doc,row))continue;
-  const assignment=assigned.get(JSON.stringify([source.sourceIndex,source.line]));
   const position=draft.positions.find(p=>p.id===assignment?.positionId);
   const reimportKey=deletedImportFingerprint(source),reimportProof=cashReimports.get(reimportKey);
   if(reimportProof&&(!position||doc.type!=='account'||!cashKinds[row.kind]||row.values.amountCurrency!=='EUR'||

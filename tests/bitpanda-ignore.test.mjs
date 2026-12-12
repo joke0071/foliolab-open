@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {bitpandaCSV} from './bitpanda-fixture.mjs';
+import {fixture} from './bitpanda-import-fixture.mjs';
+import {bitpandaCreditWallet} from './p0-multi-csv-fixture.mjs';
+import {prepareBitpandaSourcePlan,previewBitpandaImport} from '../src/bitpanda-import.js';
+import {planBookingFileSelection} from '../src/shared-import.js';
+import {inspectCSVBytes} from '../src/csv-intake.js';
+import {backup,safeImport} from '../src/model.js';
+import {replayJournalQuantities} from '../src/transactions.js';
+
+const trade=(id,ms,kind='buy',extra={})=>({
+ 'Transaction ID':id,Timestamp:new Date(Date.UTC(2001,0,1)+ms).toISOString(),
+ 'Transaction Type':kind,'In/Out':kind==='sell'?'incoming':'outgoing',
+ Asset:'ETH','Product ID':'SYN-ETH','Amount Asset':'1','Amount Fiat':'42',
+ Fee:'0','Fee asset':'EUR',...extra
+});
+const series=(prefix,count,start,kind,step=50)=>Array.from({length:count},(_,i)=>trade(prefix+i,start+i*step,kind));
+const doc=rows=>inspectCSVBytes(new TextEncoder().encode(bitpandaCSV(rows)),{name:'synthetic.csv'});
+const classify=rows=>Object.fromEntries(prepareBitpandaSourcePlan([bitpandaCSV(rows)]).groups
+ .map(row=>[row.values['Transaction ID'],row.ignoreReason??null]));
+
+test('series use separate inclusive windows by trade type, independent of source order',()=>{
+ const burst=[...series('buy',25,0,'buy'),...series('sell',25,10000,'sell'),...series('eight',8,20000,'sell')];
+ const rows=[...burst,trade('eth',10000,'buy',{'Amount Fiat':'37'}),
+  ...series('edge',5,30000,'buy',500),...series('chain',6,40000,'sell',501),
+  ...series('mixedbuy',3,50000,'buy'),...series('mixedsell',3,50000,'sell'),
+  ...series('tail',5,60000,'buy',500),trade('tail-out',62501),
+  ...series('overlap-sell',5,70000,'sell',500),
+  trade('overlap-buy-small',70000,'buy',{'Amount Fiat':'0.04'}),
+  trade('overlap-buy-edge',71000,'buy',{'Amount Fiat':'0.10'}),
+  trade('overlap-buy-regular',72000,'buy',{'Amount Fiat':'38.70'})];
+ const result=classify(rows);
+ assert.deepEqual(result,classify(rows.slice().reverse()));
+ for(const row of burst)assert.equal(result[row['Transaction ID']],'series');
+ for(const i of [0,1,2,3,4]){
+  assert.equal(result['edge'+i],'series');
+  assert.equal(result['overlap-sell'+i],'series');
+ }
+ assert.deepEqual([result['overlap-buy-small'],result['overlap-buy-edge'],result['overlap-buy-regular']],
+  ['small','small',null]);
+ for(const id of ['eth','chain0','chain5','mixedbuy1','mixedsell1','tail-out'])assert.equal(result[id],null);
+ assert.equal(result.tail4,'series');
+});
+
+test('only EUR cryptocurrency buys and sells use the inclusive amount rule',()=>{
+ const rows=[
+  trade('cent',0,'buy',{'Amount Fiat':'0.01'}),trade('edge',0,'sell',{'Amount Fiat':'0.10'}),
+  trade('above',0,'buy',{'Amount Fiat':'0.100000000000000001'}),
+  trade('usd',0,'buy',{'Amount Fiat':'0.01',Fiat:'USD'}),
+  trade('fiat',0,'buy',{'Amount Fiat':'0.01','Asset class':'Fiat'}),
+  ...['reward','transfer','deposit','withdrawal','swap'].map(type=>trade(type,0,type,{'Amount Fiat':'0.01'}))
+ ];
+ assert.deepEqual(Object.entries(classify(rows)).filter(([,reason])=>reason),[['cent','small'],['edge','small']]);
+});
+
+test('the picker archives ignored rows, imports the independent ETH trade and reward, and preserves short reimports',()=>{
+ const model=bitpandaCreditWallet();
+ model.positions[0].quantity=100;model.positions[0].quantityExact='100';
+ const ignored=series('series',8,1000,'sell');
+ const regular=trade('eth',1000,'buy',{'Amount Fiat':'37'});
+ const reward=trade('reward',5000,'reward',{'In/Out':'incoming','Amount Fiat':'0.01','Amount Asset':'0.02'});
+ const plan=rows=>planBookingFileSelection(model,[doc(rows)],{});
+ const {draft,count,findings}=plan([...ignored,regular,reward]);
+ assert.equal(count,2);
+ assert.equal(findings.filter(f=>f.ignored).length,8);
+ assert.equal(draft.positions.find(p=>p.kind==='cash').quantityExact,'63');
+ const eth=draft.positions.find(p=>p.symbol==='ETH');
+ assert.equal(eth.quantityExact,'1.02');
+ assert.equal(replayJournalQuantities(draft,{includeCosts:true}).costs.get(eth.id).lots[0].costBasisExact,'37');
+ const restored=safeImport(JSON.parse(backup(draft)));
+ assert.deepEqual(restored.csvSourceState.bitpandaIgnored.map(r=>r.values['Transaction ID']).sort(),ignored.map(r=>r['Transaction ID']).sort());
+ for(const rows of [[ignored[0]],[...ignored,regular,reward]]){
+  const again=planBookingFileSelection(restored,[doc(rows)],{});
+  assert.equal(again.draft,restored);
+  assert.equal(again.count,0);
+ }
+ const changed=planBookingFileSelection(restored,[doc([{...ignored[0],'Amount Asset':'2'}])],{});
+ assert.match(changed.findings[0].reason,/widersprüchliche/);
+ assert.equal(changed.draft,restored);
+});
+
+test('ignored EUR flows stay out of the regular end balance check',()=>{
+ const ordinary=trade('regular',10000,'buy',{'Amount Fiat':'37','Amount Asset':'3'});
+ const csv=bitpandaCSV([ordinary,trade('cent',0,'buy',{'Amount Fiat':'0.01'})]);
+ const {m,assignments,options}=fixture(bitpandaCSV([ordinary]));
+ const preview=closing=>previewBitpandaImport(m,[csv],assignments,{...options,expectedClosing:{bp0:'3',bp1:closing}});
+ assert.equal(preview('163').issues.length,0);
+ assert.match(preview('162.99').issues[0].message,/Endbestand/);
+});
+
+test('a later series does not change an already booked trade',()=>{
+ const model=bitpandaCreditWallet();
+ const deposit=trade('cash',0,'deposit',{'In/Out':'incoming','Asset class':'Fiat',Asset:'EUR',
+  'Amount Fiat':'100','Amount Asset':'100','Product ID':'-'});
+ const buys=series('series',5,1000,'buy');
+ const stored=planBookingFileSelection(model,[doc([deposit,buys[0]])],{}).draft;
+ assert.equal(stored.bookings.length,2);
+ const result=planBookingFileSelection(stored,[doc(buys)],{});
+ assert.equal(result.count,0);
+ assert.deepEqual(result.draft.bookings,stored.bookings);
+ assert.deepEqual(result.draft.journalEntries,stored.journalEntries);
+ assert.deepEqual(result.draft.positions,stored.positions);
+ assert.equal(result.draft.csvSourceState.bitpandaIgnored.length,4);
+ assert.match(result.findings.find(f=>/Vorhandene Buchung/.test(f.reason)).reason,/Ausgeklammert/);
+});

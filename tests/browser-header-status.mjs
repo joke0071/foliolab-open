@@ -55,10 +55,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await button('drive').click();assert.equal(await p.locator('#googleDriveBackupSetup').evaluate(e=>e.open),true);assert.equal(await p.locator('#pageTitle').evaluate(e=>e===document.activeElement&&e.textContent==='Google Drive Backup'),true);
   assert.deepEqual(await record(),before,'opening Drive settings does not change financial data');
   // Real local encryption and real application backend; only Google transport is stubbed.
-  await p.evaluate(async()=>{const {configureBackupPassword}=await import('/src/backup-vault.js');await configureBackupPassword('Synthetic header backup 2026!','Synthetic header backup 2026!');localStorage.setItem('foliolab-open-drive-backup-settings-v1',JSON.stringify({clientId:'123456789-synthetic.apps.googleusercontent.com',mode:'start',retention:3}));});
+  await p.evaluate(async()=>{const {configureBackupPassword}=await import('/src/backup-vault.js');await configureBackupPassword('Synthetic header backup 2026!','Synthetic header backup 2026!');localStorage.setItem('foliolab-open-drive-backup-settings-v1',JSON.stringify({clientId:'123456789-synthetic.apps.googleusercontent.com',mode:'start',retention:3,folderId:'syntheticFolder123456',folderName:'SYNTHETIC header backup'}));});
   await ctx.addInitScript(()=>{
    window.__syntheticOAuthRequests=0;window.__syntheticOAuthResult='success';window.__syntheticDrive={uploads:0,postBody:'',folder:false};
-   window.google={accounts:{oauth2:{initTokenClient(){return {requestAccessToken(){window.__syntheticOAuthRequests++;if(window.__syntheticOAuthResult==='cancel'){this.error_callback({type:'popup_closed'});return;}this.callback({access_token:'SYNTHETIC-EPHEMERAL-HEADER-TOKEN',expires_in:3600});}};}}}};
+   window.google={accounts:{oauth2:{initTokenClient(options){return {...options,requestAccessToken(){window.__syntheticOAuthRequests++;if(window.__syntheticOAuthResult==='cancel'){this.error_callback({type:'popup_closed'});return;}this.callback({access_token:'SYNTHETIC-EPHEMERAL-HEADER-TOKEN',expires_in:3600});}};}}}};
    const originalFetch=window.fetch.bind(window);
    // Only the explicitly synthetic Google transport is isolated here. Native
    // app asset/SW/IndexedDB/offline behavior is untouched on every engine.
@@ -68,9 +68,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     const method=String(options.method||input.method||'GET').toUpperCase(),remote=window.__syntheticDrive,q=url.searchParams.get('q')||'';
     let data;
     if(method==='POST'&&url.pathname==='/upload/drive/v3/files'){remote.uploads++;remote.postBody=await options.body.text();data={id:'syntheticBackup123456'};}
-    else if(method==='POST'&&url.pathname==='/drive/v3/files'){remote.folder=true;data={id:'syntheticFolder123456',name:'FolioLab Backups'};}
-    else if(method==='GET'&&q.includes('mimeType'))data={files:remote.folder?[{id:'syntheticFolder123456',name:'FolioLab Backups',appProperties:{foliolabFolder:'foliolab-open-v1'}}]:[]};
-    else if(method==='GET'&&q.includes('in parents'))data={files:remote.uploads?[{id:'syntheticBackup123456',name:'FolioLab-2026-10-31T08-00-00-000Z.encrypted.json',createdTime:'2026-10-31T08:00:00Z',appProperties:{foliolabBackup:'foliolab-open-v3'}}]:[]};
+    else if(method==='GET'&&url.pathname==='/drive/v3/files/syntheticFolder123456')data={id:'syntheticFolder123456',name:'SYNTHETIC header backup',mimeType:'application/vnd.google-apps.folder',capabilities:{canAddChildren:true,canListChildren:true}};
+    else if(method==='GET'&&q.includes('in parents'))data={files:remote.uploads?[{id:'syntheticBackup123456',name:'FolioLab-2026-10-31T08-00-00-000Z.encrypted.json',createdTime:'2026-10-31T08:00:00Z',capabilities:{canDownload:true}}]:[]};
     else throw Error('Unmodeled SYNTHETIC Google request '+method+' '+url.pathname);
     return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
    };

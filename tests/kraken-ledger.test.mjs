@@ -59,3 +59,16 @@ test('AP02 binds an extra and reordered Kraken header and identifies the exact f
  assert.equal(source.document.rows[1].line,4);
  assert.ok(source.findings.some(issue=>issue.line===4&&/Betragswährung nicht bestimmbar/.test(issue.message)));
 });
+
+test('explicit spend/receive roles retain contradictory signs as documentary review findings',()=>{
+ for(const subtype of ['','delistingconversion']){
+  for(const [type,amount] of [['spend','0.01'],['receive','-0.01']]){
+   const row=parseKrakenLedgerCSV(krakenCSV([{type,subtype,amount}])).rows[0];
+   assert.match(row.issues.join(' '),/spend\/receive.*Vorzeichen/);
+   assert.equal(row.numbers.amount,amount);
+   assert.equal(row.values.type,type);
+  }
+ }
+ for(const [type,amount] of [['spend','-0.01'],['receive','0.01'],['trade','-0.01'],['trade','0.01'],['spend','0'],['receive','0']])
+  assert.doesNotMatch(parseKrakenLedgerCSV(krakenCSV([{type,subtype:'',amount}])).rows[0].issues.join(' '),/spend\/receive.*Vorzeichen/);
+});

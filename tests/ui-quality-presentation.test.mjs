@@ -9,7 +9,8 @@ test('490 documentary income rows retain400 unknowns,90EUR evidence and exact mo
  const before=JSON.stringify(m),report=bookedAnnualOverview(m),html=annualOverviewMarkup(m);
  assert.equal(report.records.length,490);assert.equal(report.unavailable,400);assert.equal(report.netExactEUR,'90');
  assert.match(html,/400 Einzelposten ohne eindeutigen EUR-Betrag bleiben offen/);assert.match(html,/Einzelposten \(490\)/);assert.match(html,/<dl class="income-totals">/);assert.equal(JSON.stringify(m),before);
- assert.match(html,/unvollständig/);assert.match(html,/Betrag unbekannt/);
+ assert.match(html,/<dt>Saldo erfasster Erträge und Abzüge<\/dt><dd>Betrag offen · 90,00\s*€ belegt<\/dd>/);
+ assert.match(html,/Betrag unbekannt/);
 });
 
 test('Historical display rounds only for reading, preserves nonzero tiny values and locale grouping',()=>{
