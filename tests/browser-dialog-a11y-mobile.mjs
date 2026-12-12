@@ -1,11 +1,6 @@
 import {legacyContext} from './legacy-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {createRequire} from 'node:module';
-import {readFileSync} from 'node:fs';
-
-const require=createRequire(import.meta.url);
-const axeSource=readFileSync(require.resolve('axe-core/axe.min.js'),'utf8');
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const ctx=await legacyContext(browser,{viewport:{width:390,height:680},isMobile:true,hasTouch:true,deviceScaleFactor:2});
 const page=await ctx.newPage();
@@ -49,8 +44,7 @@ try{
  await page.setViewportSize({width:390,height:680});
  await page.locator('#wizardQuantity').fill('');
  await page.locator('#wizardNext').click();
- await page.route('**/__dialog_axe.js',route=>route.fulfill({status:200,contentType:'application/javascript',body:axeSource}));
- await page.addScriptTag({url:'http://127.0.0.1:4173/__dialog_axe.js'});
+ await page.addScriptTag({url:'http://127.0.0.1:4173/node_modules/axe-core/axe.min.js'});
  const wizardReport=await page.evaluate(async()=>window.axe.run(document.getElementById('wizardDialog'),{
   runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
  }));
