@@ -34,3 +34,21 @@ test('wrong IDs, moving tip, partial or spent outputs, bad encoding and incomple
  await assert.rejects(acquireDelegation({...request,txID:txID.slice(0,-1)+'X'},()=>{called=true;}),/invalid-cb58/);
  assert.equal(called,false);
 });
+
+test('opt-in reward by original TX, empty is unknown and conflicting observations fail closed',async()=>{
+ const read=change=>acquireDelegation({...request,includeReward:true},fixture(r=>{
+  r.splice(7,0,{encoding:'hex',numFetched:1,utxos:[r[6].utxos[2]]});
+  change(r);
+ }));
+ const observed=(await preview(await read(()=>{}))).delegation;
+ assert.equal(observed.reward.amountAtomic,'17');
+ assert.equal(observed.principalAtomic,'9007229254740994');
+ const spent=await read(r=>{r[6].utxos.pop();r[6].numFetched='2';});
+ assert.deepEqual((await preview(spent)).delegation,observed);
+ const empty=await read(r=>{r[7].utxos=[];r[7].numFetched='0';});
+ assert.equal((await preview(empty)).delegation.reward,null);
+ await assert.rejects(read(r=>r[7].numFetched='0'),/reward-response/);
+ await assert.rejects(read(r=>r[7].utxos[0]=r[6].utxos[0]),/reward-conflict/);
+ await assert.rejects(read(r=>r[7].utxos[0]=wire(r[7].utxos[0].slice(0,-8).replace('0000000000000011','0000000000000012'))),/reward-conflict/);
+ await assert.rejects(read(r=>r[7].utxos[0]+='ff'),/checksum/);
+});

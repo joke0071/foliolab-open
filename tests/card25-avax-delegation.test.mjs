@@ -67,3 +67,12 @@ test('rehashed invalid stake bytes cannot move the base output offset, asset, ow
   assert.equal((await preview(changed)).status,'open',String(alter));
  }
 });
+
+test('historical AddDelegatorTx has no subnet field and binds its own principal and reward',async()=>{
+ const e=delegationCase(true);
+ const d=(await preview(e)).delegation;
+ assert.equal(d.principalAtomic,'70000000003');
+ assert.equal(d.reward.outputIndex,3);
+ e.reward=delegationCase().reward;
+ assert.equal((await preview(e)).status,'open');
+});

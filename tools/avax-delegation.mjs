@@ -26,7 +26,7 @@ function checksummedHex(s){
 }
 const decimal=s=>typeof s==='string'&&/^(0|[1-9]\d{0,19})$/.test(s);
 
-export async function acquireDelegation({txID,pAddress,cAddress},fetchImpl=fetch){
+export async function acquireDelegation({txID,pAddress,cAddress,includeReward=false},fetchImpl=fetch){
  requireFact(typeof txID==='string'&&/^[1-9A-HJ-NP-Za-km-z]{32,50}$/.test(txID)&&
   typeof cAddress==='string'&&/^0x[0-9a-fA-F]{40}$/.test(cAddress),'input');
  let decoded=0n;
@@ -69,33 +69,45 @@ export async function acquireDelegation({txID,pAddress,cAddress},fetchImpl=fetch
  requireFact(typeof timestamp==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)$/.test(timestamp)&&
   Number.isSafeInteger(Date.parse(timestamp)/1000),'chain-time');
  const page=await call('getUTXOs',{addresses:[pAddress],limit:1024,encoding:'hex'});
+ // Deprecated and optional. An empty observation cannot prove a zero reward.
+ const rewards=includeReward===true?await call('getRewardUTXOs',{txID,encoding:'hex'}):undefined;
  const after=await call('getHeight');
  requireFact(after.height===height,'tip-changed');
  requireFact(page.encoding==='hex'&&Array.isArray(page.utxos)&&page.numFetched===String(page.utxos.length)&&
   page.utxos.length<1024,'incomplete-page');
- const utxos=[],seen=new Set();
+ const utxos=[],seen=new Map();
  for(const raw of page.utxos){
   const bytes=checksummedHex(raw),value='0x'+bytes.toString('hex');
   const u=await decodePchainUTXO(value,{encoding:'hexnc'});
   const key=u.transactionId+':'+u.outputIndex;
-  requireFact(!seen.has(key),'duplicate-output');seen.add(key);
+  requireFact(!seen.has(key),'duplicate-output');seen.set(key,value);
   if(u.transactionId===stake.txid&&u.outputIndex>=baseCount&&u.outputIndex<baseCount+lots.length)utxos.push(value);
  }
  const evidence={kind:'p-delegation',scope:{networkID:'1',pAddress,cOwnerId:cAddress.slice(2).toLowerCase()},stake,
   snapshot:{networkID:'1',chainId:P,sourceChainId:P,method:'platform.getUTXOs',blockHeight:height,heightAfter:after.height,
    blockHash:blockID.toString('hex'),timestamp:String(Date.parse(timestamp)/1000),finality:'finalized',utxos}};
+ if(rewards!==undefined){
+  requireFact(rewards.encoding==='hex'&&Array.isArray(rewards.utxos)&&rewards.utxos.length<=1&&
+   [rewards.utxos.length,String(rewards.utxos.length)].includes(rewards.numFetched),'reward-response');
+  if(rewards.utxos.length){
+   const raw='0x'+checksummedHex(rewards.utxos[0]).toString('hex');
+   const current=seen.get(stake.txid+':'+(baseCount+lots.length));
+   requireFact(!current||current===raw,'reward-conflict');
+   evidence.reward={method:'platform.getRewardUTXOs',networkID:'1',chainId:P,txid:stake.txid,utxos:[raw]};
+  }
+ }
  requireFact((await previewDelegation(evidence)).status==='matched','unproven-return');
  return {version:1,kind:'avalanche',evidence};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
-  requireFact(process.argv.length===3&&process.argv[2]==='--live'&&!process.stdout.isTTY,'explicit-output');
+  requireFact((process.argv.length===3||(process.argv.length===4&&process.argv[3]==='--reward'))&&process.argv[2]==='--live'&&!process.stdout.isTTY,'explicit-output');
   let input='';
   for await(const chunk of process.stdin){input+=chunk;requireFact(input.length<512,'input');}
   const [txID,pAddress,cAddress,...extra]=input.trim().split(/\s+/);
   requireFact(!extra.length,'input');
-  const packet=await acquireDelegation({txID,pAddress,cAddress});
+  const packet=await acquireDelegation({txID,pAddress,cAddress,includeReward:process.argv[3]==='--reward'});
   process.stdout.write(JSON.stringify(packet)+'\n');
  }catch{
   console.error('Kein vollständiger aktueller P-Chain-Nachweis. Mit --live öffentliche TX-ID, P-Adresse und C-Adresse über stdin angeben. Ausgabe nur privat umleiten.');

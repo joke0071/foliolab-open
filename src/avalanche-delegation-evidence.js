@@ -13,7 +13,7 @@ const anchor=a=>a?.networkID==='1'&&a.chainId===P&&a.finality==='finalized'&&has
  uint(a.blockHeight)&&uint(a.timestamp)&&BigInt(a.timestamp)>0n;
 
 // https://build.avax.network/docs/rpcs/p-chain/txn-format
-// Codec 0, mainnet AddPermissionlessDelegatorTx, plain SECP256K1 1-of-1 outputs.
+// Codec 0, mainnet AddDelegatorTx (historical) or AddPermissionlessDelegatorTx, plain SECP256K1 1-of-1 outputs.
 export async function decodeStake({signedHex,txid},owner){
  check(hash(txid)&&typeof signedHex==='string'&&signedHex.length<=131074&&/^0x(?:[a-f0-9]{2})+$/.test(signedHex));
  const bytes=Uint8Array.from(signedHex.slice(2).match(/../g),s=>parseInt(s,16));
@@ -29,7 +29,9 @@ export async function decodeStake({signedHex,txid},owner){
   const amount=u64();check(amount>0n);
   return {amount,owner:oneOwner()};
  };
- check(view.getUint16(take(2))===0&&u32()===26&&u32()===1&&id(32)===P);
+ check(view.getUint16(take(2))===0);
+ const type=u32();
+ check((type===14||type===26)&&u32()===1&&id(32)===P);
  const baseCount=u32();
  let spent=0n,inputs=0n;
  for(let i=0;i<baseCount;i++)spent+=output().amount;
@@ -42,7 +44,7 @@ export async function decodeStake({signedHex,txid},owner){
  }
  const memo=u32();check(memo<=256);take(memo);
  const node=id(20),start=u64(),end=u64(),weight=u64();
- check(node!=='0'.repeat(40)&&end>start&&id(32)===P&&inputs<=max&&inputs>=spent+weight);
+ check(node!=='0'.repeat(40)&&end>start&&(type===14?start>0n:id(32)===P)&&inputs<=max&&inputs>=spent+weight);
  const count=u32(),lots=[];
  let total=0n;
  for(let i=0;i<count;i++){
