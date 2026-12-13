@@ -587,20 +587,25 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  live-acceptance-cross:
-    name: Release package browser acceptance (Firefox/WebKit)
+  live-acceptance-firefox:
+    name: Release package browser acceptance (Firefox)
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [cloudflare-access]
     permissions:
       contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 55
-    env: *release-browser-env
-    steps:
+    env:
+      ACCEPTANCE_BASE: http://127.0.0.1:4173/
+      UI_QUALITY_BASE: http://127.0.0.1:4173/
+      TRANSFER_STATE_BASE: http://127.0.0.1:4173/
+      RELEASE_SHA: ${{ github.sha }}
+      RELEASE_ENGINE: firefox
+    steps: &release-engine-steps
       - *release-browser-checkout
       - *release-browser-node
       - *release-browser-package
-      - name: Install Firefox and WebKit for cross-engine regression
+      - name: Install the release browser
         timeout-minutes: 8
         run: |
           set -euo pipefail
@@ -621,37 +626,37 @@ jobs:
             printf '%s\n' "$security_mirror" | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null
           fi
           npm install --no-save playwright@1.64.1 axe-core@4.10.3 2>&1 | tee artifacts/gates/flh03-browser-install.log
-          DEBUG=pw:install npx playwright install --with-deps firefox webkit 2>&1 | tee -a artifacts/gates/flh03-browser-install.log
-      - name: Verify release package UI in Firefox and WebKit
+          DEBUG=pw:install npx playwright install --with-deps "$RELEASE_ENGINE" 2>&1 | tee -a artifacts/gates/flh03-browser-install.log
+      - name: Verify release package UI in the selected browser
         env:
           LIVE_WORKER_DIAGNOSTICS: '1'
           NODE_OPTIONS: '--import ./tests/live-worker-diagnostics.mjs'
-          UI_QUALITY_ENGINES: firefox,webkit
-          TRANSFER_STATE_ENGINES: firefox,webkit
+          UI_QUALITY_ENGINES: ${{ env.RELEASE_ENGINE }}
+          TRANSFER_STATE_ENGINES: ${{ env.RELEASE_ENGINE }}
         run: |
           set -euo pipefail
-          ANNUAL_BASE="$ACCEPTANCE_BASE" ANNUAL_ENGINES=firefox,webkit node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-cross.log
-          UH02_BASE="$ACCEPTANCE_BASE" HISTORY_ENGINES=firefox,webkit node tests/browser-unified-bitcoin.mjs 2>&1 | tee artifacts/gates/production-uh02-cross.log
-          UH03_BASE="$ACCEPTANCE_BASE" HISTORY_ENGINES=firefox,webkit node tests/browser-kraken-import.mjs 2>&1 | tee artifacts/gates/production-uh03-kraken-cross.log
-          UH03_BASE="$ACCEPTANCE_BASE" HISTORY_ENGINES=firefox,webkit node tests/browser-bitpanda-import.mjs 2>&1 | tee artifacts/gates/production-uh03-bitpanda-cross.log
-          UI_QUALITY_BASE="$ACCEPTANCE_BASE" UI_QUALITY_ENGINES=firefox,webkit node tests/browser-flatex-net-settlement.mjs 2>&1 | tee artifacts/gates/production-flatex-net-cross.log
-          LOADING_BASE="$ACCEPTANCE_BASE" LOADING_ENGINES=firefox,webkit node tests/browser-loading-pwa.mjs 2>&1 | tee artifacts/gates/production-loading-cross.log
-          DIALOG_NATIVE_BASE="$ACCEPTANCE_BASE" DIALOG_NATIVE_ENGINES=firefox,webkit node tests/browser-dialog-native-navigation.mjs 2>&1 | tee artifacts/gates/production-dialog-native-cross.log
-          RESTORE_TEST_ORIGIN="$ACCEPTANCE_BASE" RESTORE_ENGINES=firefox,webkit node tests/browser-restore-deposits.mjs 2>&1 | tee artifacts/gates/production-restore-deposits-cross.log
-          UI_BASE="$ACCEPTANCE_BASE" UI_ENGINES=firefox,webkit node tests/browser-ui-alltag10.mjs 2>&1 | tee artifacts/gates/production-ui-alltag10-cross.log
-          UI_BASE="$ACCEPTANCE_BASE" UI_ENGINES=firefox,webkit node tests/browser-ui-textscale.mjs 2>&1 | tee artifacts/gates/production-ui-textscale-cross.log
-          UI_BASE="$ACCEPTANCE_BASE" UI_ENGINES=firefox,webkit node tests/browser-price-csv-tools.mjs 2>&1 | tee artifacts/gates/production-price-csv-tools-cross.log
-          KRAKEN_ORDER_BASE="$ACCEPTANCE_BASE" KRAKEN_ORDER_ENGINES=firefox,webkit node tests/browser-kraken-order.mjs 2>&1 | tee artifacts/gates/production-kraken-order-cross.log
-          CSV_TEMPLATE_BASE="$ACCEPTANCE_BASE" CSV_TEMPLATE_ENGINES=firefox,webkit node tests/browser-csv-template.mjs 2>&1 | tee artifacts/gates/production-csv-template-cross.log
-          SAVED_FILTER_BASE="$ACCEPTANCE_BASE" SAVED_FILTER_ENGINES=firefox,webkit node tests/browser-saved-booking-filter.mjs 2>&1 | tee artifacts/gates/production-saved-filter-cross.log
-          P0_CSV_BASE="$ACCEPTANCE_BASE" P0_CSV_ENGINES=firefox,webkit node tests/browser-p0-multi-csv.mjs 2>&1 | tee artifacts/gates/production-p0-multi-csv-cross.log
-          PCHAIN_BASE="$ACCEPTANCE_BASE" PCHAIN_ENGINES=firefox,webkit node tests/browser-pchain-evidence.mjs 2>&1 | tee artifacts/gates/production-pchain-cross.log
-          SONIC_EVIDENCE_BASE="$ACCEPTANCE_BASE" SONIC_EVIDENCE_ENGINES=firefox,webkit node tests/browser-sonic-staking-evidence.mjs 2>&1 | tee artifacts/gates/production-sonic-cross.log
-          CASH_UX_BASE="$ACCEPTANCE_BASE" CASH_UX_ENGINES=firefox,webkit node tests/browser-cash-account-ux.mjs 2>&1 | tee artifacts/gates/production-cash-ux-cross.log
-          ETF_SOURCE_BASE="$ACCEPTANCE_BASE" ETF_SOURCE_ENGINES=firefox,webkit node tests/browser-etf-source-recovery.mjs 2>&1 | tee artifacts/gates/production-etf-source-cross.log
+          ANNUAL_BASE="$ACCEPTANCE_BASE" ANNUAL_ENGINES="$RELEASE_ENGINE" node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-cross.log
+          UH02_BASE="$ACCEPTANCE_BASE" HISTORY_ENGINES="$RELEASE_ENGINE" node tests/browser-unified-bitcoin.mjs 2>&1 | tee artifacts/gates/production-uh02-cross.log
+          UH03_BASE="$ACCEPTANCE_BASE" HISTORY_ENGINES="$RELEASE_ENGINE" node tests/browser-kraken-import.mjs 2>&1 | tee artifacts/gates/production-uh03-kraken-cross.log
+          UH03_BASE="$ACCEPTANCE_BASE" HISTORY_ENGINES="$RELEASE_ENGINE" node tests/browser-bitpanda-import.mjs 2>&1 | tee artifacts/gates/production-uh03-bitpanda-cross.log
+          UI_QUALITY_BASE="$ACCEPTANCE_BASE" UI_QUALITY_ENGINES="$RELEASE_ENGINE" node tests/browser-flatex-net-settlement.mjs 2>&1 | tee artifacts/gates/production-flatex-net-cross.log
+          LOADING_BASE="$ACCEPTANCE_BASE" LOADING_ENGINES="$RELEASE_ENGINE" node tests/browser-loading-pwa.mjs 2>&1 | tee artifacts/gates/production-loading-cross.log
+          DIALOG_NATIVE_BASE="$ACCEPTANCE_BASE" DIALOG_NATIVE_ENGINES="$RELEASE_ENGINE" node tests/browser-dialog-native-navigation.mjs 2>&1 | tee artifacts/gates/production-dialog-native-cross.log
+          RESTORE_TEST_ORIGIN="$ACCEPTANCE_BASE" RESTORE_ENGINES="$RELEASE_ENGINE" node tests/browser-restore-deposits.mjs 2>&1 | tee artifacts/gates/production-restore-deposits-cross.log
+          UI_BASE="$ACCEPTANCE_BASE" UI_ENGINES="$RELEASE_ENGINE" node tests/browser-ui-alltag10.mjs 2>&1 | tee artifacts/gates/production-ui-alltag10-cross.log
+          UI_BASE="$ACCEPTANCE_BASE" UI_ENGINES="$RELEASE_ENGINE" node tests/browser-ui-textscale.mjs 2>&1 | tee artifacts/gates/production-ui-textscale-cross.log
+          UI_BASE="$ACCEPTANCE_BASE" UI_ENGINES="$RELEASE_ENGINE" node tests/browser-price-csv-tools.mjs 2>&1 | tee artifacts/gates/production-price-csv-tools-cross.log
+          KRAKEN_ORDER_BASE="$ACCEPTANCE_BASE" KRAKEN_ORDER_ENGINES="$RELEASE_ENGINE" node tests/browser-kraken-order.mjs 2>&1 | tee artifacts/gates/production-kraken-order-cross.log
+          CSV_TEMPLATE_BASE="$ACCEPTANCE_BASE" CSV_TEMPLATE_ENGINES="$RELEASE_ENGINE" node tests/browser-csv-template.mjs 2>&1 | tee artifacts/gates/production-csv-template-cross.log
+          SAVED_FILTER_BASE="$ACCEPTANCE_BASE" SAVED_FILTER_ENGINES="$RELEASE_ENGINE" node tests/browser-saved-booking-filter.mjs 2>&1 | tee artifacts/gates/production-saved-filter-cross.log
+          P0_CSV_BASE="$ACCEPTANCE_BASE" P0_CSV_ENGINES="$RELEASE_ENGINE" node tests/browser-p0-multi-csv.mjs 2>&1 | tee artifacts/gates/production-p0-multi-csv-cross.log
+          PCHAIN_BASE="$ACCEPTANCE_BASE" PCHAIN_ENGINES="$RELEASE_ENGINE" node tests/browser-pchain-evidence.mjs 2>&1 | tee artifacts/gates/production-pchain-cross.log
+          SONIC_EVIDENCE_BASE="$ACCEPTANCE_BASE" SONIC_EVIDENCE_ENGINES="$RELEASE_ENGINE" node tests/browser-sonic-staking-evidence.mjs 2>&1 | tee artifacts/gates/production-sonic-cross.log
+          CASH_UX_BASE="$ACCEPTANCE_BASE" CASH_UX_ENGINES="$RELEASE_ENGINE" node tests/browser-cash-account-ux.mjs 2>&1 | tee artifacts/gates/production-cash-ux-cross.log
+          ETF_SOURCE_BASE="$ACCEPTANCE_BASE" ETF_SOURCE_ENGINES="$RELEASE_ENGINE" node tests/browser-etf-source-recovery.mjs 2>&1 | tee artifacts/gates/production-etf-source-cross.log
           node tests/browser-ui-quality.mjs 2>&1 | tee artifacts/gates/production-ui-cross.log
-          RECOVERY_BASE="$ACCEPTANCE_BASE" RECOVERY_ENGINES=firefox,webkit node tests/browser-recovery-backup-limits.mjs 2>&1 | tee artifacts/gates/production-recovery-cross.log
-          FIN_E2E_BASE="$ACCEPTANCE_BASE" FIN_E2E_ENGINES=firefox,webkit node tests/browser-fin-e2e.mjs 2>&1 | tee artifacts/gates/production-fin-e2e-cross.log
+          RECOVERY_BASE="$ACCEPTANCE_BASE" RECOVERY_ENGINES="$RELEASE_ENGINE" node tests/browser-recovery-backup-limits.mjs 2>&1 | tee artifacts/gates/production-recovery-cross.log
+          FIN_E2E_BASE="$ACCEPTANCE_BASE" FIN_E2E_ENGINES="$RELEASE_ENGINE" node tests/browser-fin-e2e.mjs 2>&1 | tee artifacts/gates/production-fin-e2e-cross.log
           cp artifacts/gates/ui-quality.json artifacts/gates/production-ui-cross.json
           node tests/browser-transfer-states.mjs 2>&1 | tee artifacts/gates/production-transfers-cross.log
           cp artifacts/gates/transfer-states.json artifacts/gates/production-transfers-cross.json
@@ -659,25 +664,43 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: release-package-acceptance-cross-${{ github.sha }}-${{ github.run_attempt }}
+          name: release-package-acceptance-${{ env.RELEASE_ENGINE }}-${{ github.sha }}-${{ github.run_attempt }}
           path: artifacts/gates/
           if-no-files-found: error
           retention-days: 7
 
+  live-acceptance-webkit:
+    name: Release package browser acceptance (WebKit)
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [cloudflare-access]
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      ACCEPTANCE_BASE: http://127.0.0.1:4173/
+      UI_QUALITY_BASE: http://127.0.0.1:4173/
+      TRANSFER_STATE_BASE: http://127.0.0.1:4173/
+      RELEASE_SHA: ${{ github.sha }}
+      RELEASE_ENGINE: webkit
+    steps: *release-engine-steps
+
   live-acceptance:
     name: Release package browser acceptance
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [live-acceptance-chromium, live-acceptance-cross]
+    needs: [live-acceptance-chromium, live-acceptance-firefox, live-acceptance-webkit]
     permissions: {}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Require both release browser jobs to succeed
+      - name: Require all three release browser jobs to succeed
         env:
           CHROMIUM_RESULT: ${{ needs.live-acceptance-chromium.result }}
-          CROSS_RESULT: ${{ needs.live-acceptance-cross.result }}
+          FIREFOX_RESULT: ${{ needs.live-acceptance-firefox.result }}
+          WEBKIT_RESULT: ${{ needs.live-acceptance-webkit.result }}
         run: |
           set -euo pipefail
-          printf 'Chromium: %s\nFirefox/WebKit: %s\n' "$CHROMIUM_RESULT" "$CROSS_RESULT"
+          printf 'Chromium: %s\nFirefox: %s\nWebKit: %s\n' "$CHROMIUM_RESULT" "$FIREFOX_RESULT" "$WEBKIT_RESULT"
           test "$CHROMIUM_RESULT" = success
-          test "$CROSS_RESULT" = success
+          test "$FIREFOX_RESULT" = success
+          test "$WEBKIT_RESULT" = success
