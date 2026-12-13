@@ -21,7 +21,7 @@ export async function previewSpecialChainHistory(position, packet) {
     const {reconcileAvalancheAtomicTransfer} = await import('./avalanche-atomic-evidence.js');
     const result = await reconcileAvalancheAtomicTransfer(evidence);
     if (result.status !== 'matched') return {status: result.status};
-    return {status: 'matched', kind, transfer: result.transfer,
+    return {status: 'matched', kind, transfer: result.transfer, balancesMatched: result.balancesMatched,
       pAddress: evidence.scope.pAddress,
       blocks: [result.transfer.sourceChainId, result.transfer.destinationChainId].map(id => evidence.anchors[id].blockHeight)};
   }

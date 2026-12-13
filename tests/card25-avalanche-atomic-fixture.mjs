@@ -35,3 +35,24 @@ export const END_BALANCES={
  'C-to-P':{[C]:'19990992800745259000000000000',[P]:'20009007199254740990'},
  'P-to-C':{[P]:'1553255926290448397',[C]:'38446744073709551596000000000'}
 };
+
+export function independentStreams(direction){
+ // Independent checkpoint literals, never copied from the transaction under test.
+ const [from,to]=direction==='C-to-P'?[C,P]:[P,C];
+ const checkpoints=[
+  {chainId:from,blockHeight:'9007199254740100',blockHash:'44'.repeat(32)},
+  {chainId:to,blockHeight:'19',blockHash:'55'.repeat(32)}
+ ];
+ const streams=checkpoints.map(({chainId,blockHeight,blockHash})=>({
+  network:'avalanche',chainId,accountId:chainId===C?C_OWNER:P_OWNER,assetId:AVAX,decimals:chainId===C?18:9,
+  throughBlock:blockHeight,
+  opening:{quantityBaseUnits:chainId===C?'20000000000000000000000000000':'20000000000000000000',
+   beforeBlock:blockHeight,source:'synthetic opening state'},
+  coverage:{status:'verified',fromBlock:blockHeight,toBlock:blockHeight,tipHash:blockHash,source:'synthetic isolated block'}
+ }));
+ const ending=streams.map(({chainId,accountId,assetId,decimals,throughBlock,coverage})=>({
+  network:'avalanche',chainId,accountId,assetId,decimals,blockHeight:throughBlock,blockHash:coverage.tipHash,
+  quantityBaseUnits:END_BALANCES[direction][chainId],source:'synthetic independent end state'
+ }));
+ return {streams,ending};
+}
