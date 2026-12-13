@@ -1,3 +1,4 @@
+import {allocationRows,krakenDiagnosisFile,rewards} from './ap43-rd5-kraken-diagnosis-fixture.mjs';
 import {assertClosing,completeRows,csv as rd4CSV,partialRows,stake as rd4Stake,independentReward as rd4Reward} from './ap43-rd4-fixture.mjs';
 import {cryptoCredit,custodyDeposit,earlyCash,lateBuy,laterFiat,manualEarn,manualPositions,oneBuy,
  replayLateBuy,replayLateCash,replayLateSale,unresolvedFiat} from './ap43-rd4-audit-fixture.mjs';
@@ -524,6 +525,50 @@ async function run(name){
   const primary=target.locator('#csvReview [data-import-group] [data-import-primary]').filter({hasText:reason});
   assert.equal(await primary.textContent(),'Primärursache · '+await summary.innerText());
  };
+ const verifyKrakenAllocationDiagnosis=async()=>{
+  const disk=await readDisk(page),beforeWrites=await writes();
+  for(const select of [files=>picker(files,true),drop]){
+   for(const complete of [true,false]){
+    const file=krakenDiagnosisFile({legs:complete?allocationRows:allocationRows.slice(0,-1),reverse:!complete});
+    await select([file]);await preview();
+    assert.match(await page.locator('#csvReviewStatus').innerText(),/6 neue Buchungen ·.*2 offen/);
+    const balances=page.locator('h4').filter({hasText:'Saldoänderungen je Konto'}).locator('xpath=following-sibling::*[1]');
+    assert.deepEqual((await balances.locator('span').allTextContents()).flatMap(text=>text.split(' · ')).sort(),
+     ['+0.02 BTC','+0.25 ETH','+0.495 SOL','+0.5 BTC','+3 ETH']);
+    await page.getByText('Kraken-Buchungsgruppen und Quellsalden',{exact:true}).click();
+    const allocation=page.locator('[data-import-group]').filter({has:page.locator('summary').filter({hasText:'Nur im Quellenplan'})});
+    await allocation.locator('summary').click();
+    assert.equal(await allocation.getByText('Spot-/Earn-Bein · nur als Quelle dokumentiert').count(),complete?4:3);
+    await allocation.getByText(/Interner Gebührencredit.*Quellsaldo 0\.75/).waitFor();
+    const firstReward=page.locator('[data-import-group]').filter({has:page.locator('summary').filter({hasText:rewards[0].time})});
+    await firstReward.locator('summary').click();
+    if(complete){
+     await firstReward.getByText('Folgebefund zu',{exact:true}).waitFor();
+     assert.equal(await firstReward.locator('[data-import-primary]').count(),0);
+    }else{
+     assert.match(await firstReward.locator('[data-import-primary]').innerText(),/Quellsaldo passt nicht zum Bestand/);
+     assert.equal(await firstReward.getByText('Folgebefund zu',{exact:true}).count(),0);
+    }
+    const reward=page.locator('[data-import-group]').filter({has:page.locator('summary').filter({hasText:rewards[1].time})});
+    await reward.locator('summary').click();
+    await reward.getByText(/2\.9 ETH · earn \/ liquid/).waitFor();
+    await reward.getByText('Lotursprung offen. Kostenbasis offen. EUR-Bewertung offen.',{exact:true}).waitFor();
+    assert.deepEqual(await readDisk(page),disk);
+    await page.locator('#cancelDialog').click();await closed();
+   }
+   const late=krakenDiagnosisFile({legs:[],following:[rewards[1]],includeFunding:false,includeIsolated:false});
+   await select([late]);await preview();
+   assert.match(await page.locator('#csvReviewStatus').innerText(),/0 neue Buchungen ·.*1 offen/);
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   await page.getByText('Kraken-Buchungsgruppen und Quellsalden',{exact:true}).click();
+   await page.locator('[data-import-group] > summary').click();
+   assert.equal(await page.getByText('Dokumentierter Mengenanker',{exact:true}).count(),0);
+   await page.locator('#cancelDialog').click();await closed();
+   assert.deepEqual(await readDisk(page),disk);
+   assert.deepEqual(await writes(),beforeWrites);
+  }
+  console.log(name+' AP43.RD.5 Diagnose · Vollständige Allokation, fehlendes Gegenbein und isolierter Spätsaldo über Picker und Drop');
+ };
  const verifyKrakenGroupReview=async()=>{
   const before=await read(),disk=await readDisk(page),beforeWrites=await writes();
   for(const select of [files=>picker(files,true),drop]){
@@ -672,6 +717,7 @@ async function run(name){
   if(identityOnly)return;
   await verifyKrakenSimultaneousScopes();
   await verifyKrakenGroupReview();
+  await verifyKrakenAllocationDiagnosis();
   assert.deepEqual(jsErrors,[]);
   if(groupsOnly)return;
   await verifyBitpandaRD4();
