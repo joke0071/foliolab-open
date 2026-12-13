@@ -2784,6 +2784,12 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
  $('csvReview').addEventListener('change',reviseNativePreview);
  $('csvReview').addEventListener('click',event=>{
   if(event.target.dataset.importRetain)reviseNativePreview(event);
+  const remove=event.target.dataset.removeBitpandaCredit;
+  if(remove&&standardDocuments&&!saving&&!editorSubmitting){
+   delete fiatCredits[remove];
+   showNativePreview();
+   return;
+  }
   if(!event.target.matches('[data-check-bitpanda-credit]')||saving||editorSubmitting)return;
   const fieldset=event.target.closest('[data-bitpanda-credit]');
   const {bitpandaCredit,creditSource,creditWallet}=fieldset.dataset;

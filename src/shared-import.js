@@ -996,8 +996,8 @@ function bitpandaReview(source,preview){
    return [...directStreams(row),...(otherFee?streamsByAsset.get(feeAsset)??[]:[])];
   }));
   if(['reward-destination-open','deposit-destination-open'].includes(group.code))streams.add(bitpandaEarnStream(rows[0]));
-  // A proven fee-free credit does not consume the prior cash balance or lots.
-  const creditOnly=legs.length===1&&rows[0].values['In/Out']==='incoming'&&
+  // A confirmed net inflow needs no prior funds. Its net remains reserved for purchases.
+  const creditOnly=Boolean(group.confirmedCredit)||legs.length===1&&rows[0].values['In/Out']==='incoming'&&
    rows[0].numbers.Fee==='0'&&(rows[0].numbers['Tax Fiat']==='0'||
     rows[0].values['Asset class']==='Cryptocurrency'&&rows[0].numbers['Tax Fiat']===null)&&
    ['reward','deposit'].includes(rows[0].kind);
@@ -1041,7 +1041,8 @@ function bitpandaReview(source,preview){
      reason:downstream?'Vorheriger oder zeitgleicher Bitpanda-Vorgang im verbundenen Quellbereich ist offen.':group.message});
    }else{
     accepted.push(...group.memberIds);
-    operations[group.status==='neutral'?'neutral':'automatic']++;
+    if(group.confirmedCredit)operations.confirmedFiatCredit=(operations.confirmedFiatCredit??0)+1;
+    else operations.automatic++;
    }
   }
  }
@@ -1172,7 +1173,8 @@ function automaticPackage(model,kind,files,review){
    if(preview.issues.length)throw Error(preview.issues[0].message);
   }
   if(!review&&preview.issues.length)throw Error([...new Set(preview.issues.map(i=>i.message))].slice(0,4).join(' '));
-  const outcome={evidenceUpdates:preview.evidenceUpdates,duplicates:preview.duplicates,findings:findings.filter(f=>f.code!=='position-decision'),operations,
+  const confirmedCredits=preview.groups.flatMap(({confirmedCredit:c})=>c?[{...c,file:files[c.fileIndex].name}]:[]);
+  const outcome={confirmedCredits,evidenceUpdates:preview.evidenceUpdates,duplicates:preview.duplicates,findings:findings.filter(f=>f.code!=='position-decision'),operations,
    decisions:[...decisions.values()]};
   if(!preview.ready&&!preview.evidenceUpdates)return {draft:model,...outcome,
    excluded:review?[]:preview.groups.map(group=>openingOverlapText[group.status]).filter(Boolean)};
@@ -1266,7 +1268,8 @@ export function planBookingFileSelection(model,documents,review){
    bookingGroups.push(...(result.bookingGroups??[]).map(group=>({...group,provider:'Kraken',members:group.members.map(member=>({...member,
     occurrences:member.occurrences.map(({file,line})=>({file:valid[file].name,line}))}))})));
    reports.push({...report,bookings:added.length,positions:next.positions.filter(p=>!positions.has(p.id)).length,
-    duplicates,accounts,from:days[0],to:days.at(-1),excluded,...(evidenceUpdates?{evidenceUpdates}:{}),...(result.operations?{operations:result.operations}:{})});
+    duplicates,accounts,from:days[0],to:days.at(-1),excluded,...(evidenceUpdates?{evidenceUpdates}:{}),...(result.operations?{operations:result.operations}:{}),
+    ...(result.confirmedCredits?.length?{confirmedCredits:result.confirmedCredits}:{})});
    draft=next;
   }catch(error){
    reports.push({...report,blocked:error.message});

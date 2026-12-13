@@ -51,9 +51,9 @@ const changedEvidence=reason=>/Altbeleg|Beleg wurde geändert|ist geändert|Grup
 function bitpandaOperationMarkup(reports){
  const report=reports.find(report=>report.operations);
  if(!report)return '';
- const {automatic,existing,openingIncluded,neutral,open}=report.operations;
+ const {automatic,existing,openingIncluded,neutral,open,confirmedFiatCredit}=report.operations;
  return '<details><summary>Bitpanda-Vorgänge</summary><ul>'+
-  [automatic+' automatisch zugeordnet',existing+' bereits vorhanden',openingIncluded+' im Eröffnungsbestand enthalten',
+  [automatic+' automatisch zugeordnet',...(confirmedFiatCredit?[confirmedFiatCredit+' per Beleg bestätigt']:[]),existing+' bereits vorhanden',openingIncluded+' im Eröffnungsbestand enthalten',
    neutral+' ohne Bestandswirkung',open+' offene Quellvorgänge'].map(text=>'<li>'+esc(text)+'</li>').join('')+
   '</ul></details>';
 }
@@ -203,6 +203,11 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
    '<p>'+esc(hint.txid)+'</p><p>'+esc('Ledger-Beleg '+hint.ledgerId+' · Quellkonto '+hint.ledgerScopeId)+'</p><ul>'+
    hint.purchases.map(p=>'<li>'+esc(p.timestamp+' · Kaufbeleg '+p.id+' · Fiat-Aufwand '+p.fiatEUR+' EUR · Servicegebühr '+p.serviceFeeEUR+
     ' EUR · '+p.grossSats+' Sats brutto − '+p.miningFeeSats+' Sats Mining-Abzug = '+p.netSats+' Sats netto')+'</li>').join('')+'</ul></details>').join('')+
+  plan.reports.flatMap(report=>report.confirmedCredits??[]).map(c=>
+   '<fieldset data-confirmed-credit><legend>Bitpanda · Beleg bestätigt</legend><p>'+
+   esc(c.file+' · Zeile '+c.line+' · '+accountLabel(accounts.get(positions.get(c.positionId)?.accountId)))+'</p><p>'+
+   esc(c.gross+' EUR brutto − '+c.fee+' EUR Gebühr = '+c.net+' EUR netto')+'</p>'+
+   '<button type="button" class="btn outline" data-remove-bitpanda-credit="'+esc(c.id)+'">Belegbestätigung entfernen</button></fieldset>').join('')+
   (rows.length?'<h4>Offene Vorgänge</h4>'+rows.join(''):'')+
   bitpandaOperationMarkup(plan.reports)+
   krakenGroupMarkup(plan.bookingGroups??[])+

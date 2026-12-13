@@ -23,10 +23,12 @@ const creditProofMessage='EUR-Gutschrift mit Gebühr anhand eines separaten Bitp
 
 function fiatCreditOffer(row,position,model){
  const {values:v,numbers:n}=row;
+ if(n['Tax Fiat']!==null&&n['Tax Fiat']!=='0')
+  fail('Ausgewiesene Steuer benötigt einen gesonderten belegten Nettobetragsabgleich.','tax-reconciliation-open');
  const gross=n['Amount Fiat'],fee=n.Fee;
  const net=gross===null?null:exact(units(gross)-units(fee));
  if(v['Fee asset']!=='EUR'||!['','-','EUR'].includes(v.Asset)||net===null||units(net)<=0n||
-  n['Amount Asset']!==null&&![gross,net].includes(n['Amount Asset'])||n['Tax Fiat']!==null&&n['Tax Fiat']!=='0')
+  n['Amount Asset']!==null&&![gross,net].includes(n['Amount Asset']))
   fail('Die Quellzeile belegt keine widerspruchsfreie EUR-Gutschrift mit EUR-Gebühr.');
  const wallet=model.positions.find(p=>p.id===position),account=model.accounts.find(a=>a.id===wallet?.accountId);
  if(!wallet||wallet.kind!=='cash'||wallet.currency!=='EUR'||wallet.wallet?.enabled||wallet.managementSource==='wallet'||
@@ -306,10 +308,21 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
   if(source?.sourceId!==BITPANDA_SOURCE)continue;
   const list=priorByGroup.get(source.fileId)??[];
   list.push(booking);priorByGroup.set(source.fileId,list);
-  if(booking.type==='deposit'){
-   const {fiatCredit}=JSON.parse(source.sourcePayload);
-   // Loss of the fee or a changed credit must never make its funding usable.
-   if(fiatCredit)reserve(booking.positionId,units(fiatCredit.net));
+ }
+ // A missing or modified fee must not turn the gross/net difference into funding.
+ const journals=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
+ for(const prior of priorByGroup.values()){
+  for(const deposit of prior.filter(b=>b.type==='deposit')){
+   const {fiatCredit:proof,source}=JSON.parse(deposit.importSource.sourcePayload);
+   if(!proof)continue;
+   const fee=prior.find(b=>b.type==='fee'&&b.positionId===deposit.positionId);
+   const payload=fee&&JSON.parse(fee.importSource.sourcePayload);
+   const gross=units(deposit.quantityExact);
+   const complete=prior.length===2&&fee&&payload.source===source&&proof.positionId===deposit.positionId&&
+    JSON.stringify(payload.fiatCredit)===JSON.stringify(proof)&&proof.gross===deposit.quantityExact&&
+    proof.fee===fee.quantityExact&&units(proof.fee)>0n&&gross>units(proof.fee)&&gross-units(proof.fee)===units(proof.net)&&
+    prior.every(b=>sourceUnmodified({journalEntries:[journals.get(b.journalEntryId)]},b));
+   reserve(deposit.positionId,complete?units(proof.net):gross);
   }
  }
  for(const row of selected){
@@ -334,8 +347,8 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
    }
    const prior=memberIds.flatMap(id=>priorByGroup.get(id)??[]);
    let fiatCredit;
-   if(fiatCredits&&requiresFiatCreditProof(row)&&!row.conflict){
-    const choice=fiatCredits[row.id],positionId=assignments[row.streamId];
+   if((nativeAccounting||fiatCredits)&&requiresFiatCreditProof(row)&&!row.conflict){
+    const choice=fiatCredits?.[row.id],positionId=assignments[row.streamId];
     const assignment=options.assignmentIssues?.get(row.streamId);
     if(assignment)fail(assignment.message,assignment.code);
     const offer=fiatCreditOffer(row,positionId,fiatCreditModel);
@@ -347,8 +360,9 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
     }else if(choice&&matchesCreditProof(row,offer,choice))fiatCredit=proof;
     else{
      const message=choice?'Referenz, EUR-Wallet, Brutto, Gebühr, Netto und externe Herkunft müssen zum Beleg passen.':creditProofMessage;
-     issues.push({id:row.id,message,code:'fee-treatment-open'});
-     groups.push({...group,code:'fee-treatment-open',status:'blocked',message,fiatCredit:offer,fileIndex:row.fileIndex});
+     const code=choice?'fiat-credit-evidence-conflict':'fee-treatment-open';
+     issues.push({id:row.id,message,code});
+     groups.push({...group,code,status:'blocked',message,fiatCredit:offer,fileIndex:row.fileIndex});
      continue;
     }
    }
@@ -397,11 +411,11 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
     const reserved=reservedCash.get(action.cashPositionId);
     if(action.type==='buy'&&reserved&&qty(draft.positions.find(p=>p.id===action.cashPositionId))-reserved<
      units(action.tradeAmountEURExact)+units(action.feeEUR))
-     fail('Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung und eindeutige Reihenfolge.');
+     fail('Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung und eindeutige Reihenfolge.','fiat-credit-funding-open');
    }
    if(fiatCredit&&model.journalEntries.some(entry=>entry.source===BITPANDA_SOURCE&&entry.sourceTime>=new Date(row.values.Timestamp).toISOString()&&
     entry.postings.some(post=>post.positionId===fiatCredit.positionId)))
-    fail('EUR-Gutschrift überschneidet sich mit einer bereits gebuchten Bewegung. Reihenfolge zuerst abgleichen.');
+    fail('EUR-Gutschrift überschneidet sich mit einer bereits gebuchten Bewegung. Reihenfolge zuerst abgleichen.','chronology-open');
    if(nativeAccounting&&draft.journalEntries.some(entry=>entry.source===BITPANDA_SOURCE&&entry.sourceTime>sourceTime&&
    entry.postings.some(post=>affected.has(post.positionId))))fail('Bitpanda-Vorgang liegt vor einer bereits gebuchten Bewegung im Quellbereich. Chronologie zuerst abgleichen.','chronology-open');
    const candidate=structuredClone(draft);
@@ -431,7 +445,8 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
    if(nativeAccounting)applyJournalCostReplay(candidate,[...affected]);
    if(!ledgerQuantityAudit(candidate).ok)fail('Journal und Bestände widersprechen sich.');
    if(fiatCredit)reserve(fiatCredit.positionId,units(fiatCredit.net));
-   Object.assign(draft,candidate);for(const id of affected)touched.add(id);ready++;groups.push({...group,status:'ready',actions});
+   Object.assign(draft,candidate);for(const id of affected)touched.add(id);ready++;groups.push({...group,status:'ready',actions,
+    ...(fiatCredit?{confirmedCredit:{...fiatCredit,id:row.id,fileIndex:row.fileIndex,line:row.line}}:{})});
   }catch(e){
    const code=e.code??(executing&&/^(Verrechnungskonto hat nicht genügend Guthaben|Abgang übersteigt den Bestand)\./.test(e.message)
     ?'balance-uncovered':'review-required');
