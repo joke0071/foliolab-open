@@ -1,4 +1,4 @@
-import {AVAX_RETURN,validateAvaxEntry,fundingNote,avaxDate} from './avax-principal-proof.js';
+import {AVAX_RETURN,validateAvaxEntry,avaxPurchaseQuantity,fundingNote,avaxDate} from './avax-principal-proof.js';
 import {connectsSonicPayments} from './sonic-principal-range.js';
 import {validateNetSettlement} from './flatex-net-settlement.js';
 import {assetKey} from './assets.js';
@@ -735,6 +735,23 @@ function validatePrincipalLinks(model){
   const chain=avax?null:proof.chain,prior=queues.get(fundingId);
   if(avax){
    const note=fundingNote(proof);
+   if(proof.residual){
+    const buy=bookings.get(proof.residual.origin),purchase=journals.get(buy?.journalEntryId);
+    const asset=purchase?.postings.find(p=>p.role==='asset'&&p.positionId===incoming.positionId);
+    if(!buy||buy.importSource||purchase?.source!=='manual'||purchase.type!=='buy'||purchase.date!==buy.date||
+       buy.accountId!==incoming.accountId||buy.quantity!==Number(buy.quantityExact)||
+       ['fee','tax'].some(role=>{
+        const charges=purchase.postings.filter(p=>p.role===role);
+        const booked=buy[role+'EUR'];
+        return charges.length>1||!Number.isFinite(booked)||units(String(booked))!==units(charges[0]?.amountBookEURExact??'0');
+       })||
+       !asset||asset.quantityDeltaExact!==buy.quantityExact||asset.amountBookEURExact!==buy.amountExactEUR||
+       model.journalEntries.some(other=>other!==entry&&other!==fundingEntry&&
+        (other!==purchase&&other.date===buy.date||other.date>=funding?.date&&other.date<=entry.date)&&
+        other.postings.some(p=>
+         p.positionId===incoming.positionId&&p.quantityDeltaExact!=null)))
+     throw Error('AVAX-Rückgabe: Kaufbeleg oder unveränderter freier Lot-Rest fehlt.');
+   }
    if(funding?.date!==avaxDate(proof.stakeTime)||funding.notes!==note||funding.date>=entry.date||
       funding.importSource||funding.transferMatch||b?.importSource||
       model.bookings.some(other=>other!==funding&&other.notes?.includes(proof.txid))||
@@ -793,7 +810,7 @@ function validatePrincipalLinks(model){
    original.some(lot=>{
     const buy=bookings.get(lot.origin);
     return buy?.type!=='buy'||buy.positionId!==incoming.positionId||buy.date>=funding.date||
-     buy.quantityExact!==lot.quantityExact||(lots&&buy.date!==lot.date);
+     buy.quantityExact!==(avax?avaxPurchaseQuantity(lot,proof.residual):lot.quantityExact)||(lots&&buy.date!==lot.date);
    }))
    throw Error((avax?'AVAX-Rückgabe':'Sonic-Principal')+': ursprüngliche Buchung oder Lot-Verknüpfung fehlt.');
   if(!avax)for(const hash of entry.evidenceIds)claims.add(hash);
@@ -884,6 +901,18 @@ function fifoProjection(model,ordered,period,onLotUse,principalProofs){
     record(entry,incoming,{kind:'in',basis:lotBasis(received)});
    }
    const target=states.get(incoming.positionId);
+   // Rejoin only the two original fragments. Keeping rounded fragments apart
+   // would introduce a second proportional rounding on the next partial sale.
+   const residual=entry.avaxPrincipal?.residual;
+   if(residual){
+    const part=received.at(-1),rest=target.lots[target.firstLot];
+    if(target.shortfall||!rest||rest.origin!==residual.origin||rest.date!==residual.date||
+       rest.sequence!==part.sequence||rest.quantity!==units(residual.quantityExact)||rest.cost!==units(residual.costBasisExact)||
+       target.lots.slice(target.firstLot+1).some(l=>l.origin===rest.origin))
+     throw Error('AVAX-Rückgabe: freier FIFO-Rest widerspricht dem Kaufbeleg.');
+    part.quantity+=rest.quantity;part.cost+=rest.cost;
+    target.firstLot++;
+   }
    receiveFifoLots(target,received);
    continue;
   }

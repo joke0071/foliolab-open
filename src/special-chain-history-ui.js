@@ -155,6 +155,8 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
         ' · ' + esc(plan.quantity) + ' '+symbol+'</p>' + plan.lots.map(lot=>
           '<p>Kauf-Lot vom ' + esc(lot.date) + ' · ' + esc(lot.quantityExact) + ' '+symbol+' · Kostenbasis ' +
           esc(lot.costBasisExact) + ' EUR</p>').join('') + '<p>Auszahlungskurs offen.</p>' +
+        (avax&&plan.proof.residual?'<p>Bereits frei aus demselben Kauf vom '+esc(plan.proof.residual.date)+' · '+
+          esc(plan.proof.residual.quantityExact)+' AVAX · Kostenbasis '+esc(plan.proof.residual.costBasisExact)+' EUR. Dieser Rest wird nicht erneut gutgeschrieben.</p>':'') +
         (avax?'<p>Nur P-Chain-Kapital. Rewards und C-Chain-Bestand bleiben unverändert.</p>':'') +
         (plan.chain?.range ? '<p>Die Belege für ' + plan.chain.range.blocks.length + ' Zwischenblöcke werden im Journal gespeichert.</p>' : '') +
         '<label class="field"><span><input type="checkbox"> Ich habe Herkunft, Kanonizität und Zuordnung der Archivbelege geprüft.' +

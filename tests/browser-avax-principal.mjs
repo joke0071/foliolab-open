@@ -4,7 +4,11 @@ import {openApp,readAppState,reloadApp} from './flh04-backup-app.mjs';
 import {clickDisclosed} from './browser-disclosures.mjs';
 
 export async function checkAvaxPrincipalJournal(browser,base){
- const {model,packet}=avaxCase();
+ for(const split of [false,true])await checkReturn(browser,base,split);
+}
+
+async function checkReturn(browser,base,split){
+ const {model,packet}=avaxCase(split?'50.000000003':undefined);
  const context=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:900}});
  try{
   await context.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
@@ -26,7 +30,10 @@ export async function checkAvaxPrincipalJournal(browser,base){
    await choose(packet);
    await button.waitFor();
    assert.equal(await button.isDisabled(),true);
-   assert.match(await principal.innerText(),/45\.000000003 AVAX · Kostenbasis 136\.000000009 EUR/);
+   if(split){
+    assert.match(await principal.innerText(),/45\.000000003 AVAX · Kostenbasis 135\.900000009006 EUR/);
+    assert.match(await principal.innerText(),/Bereits frei .*5 AVAX · Kostenbasis 15\.099999999994 EUR/);
+   }else assert.match(await principal.innerText(),/45\.000000003 AVAX · Kostenbasis 136\.000000009 EUR/);
    await principal.getByRole('checkbox').check();
    await button.click();
   };
@@ -47,7 +54,7 @@ export async function checkAvaxPrincipalJournal(browser,base){
   await principal.getByText(/als interner Transfer gebucht/).waitFor();
   const after=await state();
   assert.equal(after.revision,before.revision+1);
-  assert.deepEqual(JSON.parse(after.raw).positions.map(p=>p.quantityExact),['70.000000003','0','1']);
+  assert.deepEqual(JSON.parse(after.raw).positions.map(p=>p.quantityExact),[split?'75.000000003':'70.000000003','0','1']);
   await reloadApp(page);
   await open();
   await choose(packet);
