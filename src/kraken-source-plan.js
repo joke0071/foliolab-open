@@ -6,6 +6,7 @@ import {units,exact} from './decimal.js';
 const digest=v=>sourceDigest(JSON.stringify(v));
 const streamOf=v=>JSON.stringify([v.asset,v.wallet,v.subclass]);
 const abs=n=>n<0n?-n:n;
+const referenceOf=row=>row.values.refid?digest(['kraken-ref-v1',row.values.refid]):digest(['unidentified',row.identity,row.payloadDigest]);
 const allocation=v=>v.type==='earn'&&['autoallocation','autoallocate'].includes(v.subtype);
 const feeCredit=v=>v.type==='trade'&&v.subclass==='internal'&&v.asset==='FEE';
 const fiatSpot=v=>v.type==='trade'&&['','tradespot'].includes(v.subtype)&&v.aclass==='currency'&&v.wallet==='spot / main';
@@ -102,20 +103,24 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
   }
  }
  // Keep all asserted references, including collisions with documentary-only legs.
- const rows=[],observations=new Set();
+ const rows=[],observations=new Set(),references=new Map();
  for(const [key,versions] of variants){
   if(versions.size>1)conflicts.add(key);
   for(const {excluded,...row} of versions.values()){
+   const id=referenceOf(row);
+   if(!references.has(id))references.set(id,[]);
+   row.exclusion=excluded?(feeCredit(row.values)?'fee-credit':'autoallocation'):null;
+   references.get(id).push(row);
    if(excluded&&versions.size===1)continue;
    observations.add(key);
    rows.push(row);
   }
  }
- for(const row of rows){
+ for(const members of references.values())for(const row of members){
   // A duplicate in an overlapping export is documentary repetition, a changed ID is a conflict.
   row.issues=row.issues.filter(s=>!s.startsWith('Identische txid-Wiederholung')&&!(s==='Gebührenwährung nicht ausdrücklich deklariert.'&&row.numbers.fee==='0'));
   // A declared exact zero has no fee movement to denominate. Unknown fees stay blocked.
-  if(conflicts.has(row.identity)||feeIdentities.has(row.identity))row.issues.push(KRAKEN_LEDGER_CONFLICT);
+  if(conflicts.has(row.identity)||!row.exclusion&&feeIdentities.has(row.identity))row.issues.push(KRAKEN_LEDGER_CONFLICT);
   const {amount,fee,balance}=row.numbers,v=row.values;
   const thirdAsset=fee!==null&&units(fee)>0n&&v.feecurrency!==v.asset;
   const balanceFee=nativeAccounting&&thirdAsset?'0':fee;
@@ -128,7 +133,7 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
  }
  const groups=new Map();
  for(const row of rows){
-  const groupKey=row.values.refid?digest(['kraken-ref-v1',row.values.refid]):digest(['unidentified',row.identity,row.payloadDigest]);
+  const groupKey=referenceOf(row);
   if(!groups.has(groupKey))groups.set(groupKey,{id:groupKey,rows:[]});groups.get(groupKey).rows.push(row);
  }
  const omittedIds=new Set(unprojectedAllocations.map(row=>row.identity));
@@ -168,7 +173,7 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
    const m=movements.get(r.streamId);
    if(r.amountExact===null||r.feeExact===null)m.known=false;else{m.amount+=units(r.amountExact);m.fee+=units(r.amountExact)-units(r.deltaExact);}
   }
-  return {id:g.id,kind,issues:[...new Set(issues)],rows:g.rows,...(mixedCandidate?{mixedCandidate,mixedPairs}:{}),
+  return {id:g.id,kind,issues:[...new Set(issues)],rows:g.rows,members:references.get(g.id),...(mixedCandidate?{mixedCandidate,mixedPairs}:{}),
    outgoing:negative.map(r=>({identity:r.identity,streamId:r.streamId,quantityExact:exact(abs(units(r.amountExact)))})),
    incoming:positive.map(r=>({identity:r.identity,streamId:r.streamId,quantityExact:r.amountExact})),
    movements:[...movements.values()].map(m=>({streamId:m.streamId,asset:m.asset,wallet:m.wallet,subclass:m.subclass,amountExact:m.known?exact(m.amount):null,feeExact:m.known?exact(m.fee):null,deltaExact:m.known?exact(m.amount-m.fee):null})),
@@ -185,8 +190,16 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
    group.payloadDigest=digest([group.payloadDigest,group.fill]);
   }
  }
+ // The qualified currency exchange already owns this independent fee proof.
+ for(const group of result)if(group.fiatExchange)for(const row of group.members)
+  if(row.identity===group.fiatExchange.feeId)row.exclusion=null;
+ const accounting=new Map(result.map(group=>[group.id,group]));
+ const sourceGroups=[...references].map(([id,members])=>{
+  const group=accounting.get(id);
+  return {id,members,kind:group?.kind??'documentary',status:group?.issues.length?'unresolved':group?'candidate':'documentary'};
+ });
  const feeProofs=new Set(result.flatMap(g=>g.fiatExchange?[g.fiatExchange.feeId]:[]));
- return {kind:'kraken-source-plan',version:1,writeEnabled:false,ready:false,groups:result,observations:rows,repeated,conflicts:conflicts.size,
+ return {kind:'kraken-source-plan',version:1,writeEnabled:false,ready:false,groups:result,sourceGroups,observations:rows,repeated,conflicts:conflicts.size,
   ledgerRecords:ledgerRecords.map(({excluded,...record})=>({
    ...record,status:conflicts.has(record.identity)?'conflict':excluded&&!feeProofs.has(record.identity)?'excluded':record.status
   })),unprojectedAllocations};

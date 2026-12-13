@@ -48,6 +48,35 @@ export function bookingFileSelectionMarkup(reports){
 const changeKey=finding=>JSON.stringify([finding.files,finding.line,finding.id,finding.reason]);
 const changedEvidence=reason=>/Altbeleg|Beleg wurde geändert|ist geändert|Gruppe ist unvollständig, geändert|geänderte Originalfelder|widersprüchliche Belege/i.test(reason);
 
+function krakenGroupMarkup(groups){
+ if(!groups.length)return '';
+ const location=({file,line})=>file+' · Zeile '+line;
+ const labels=new Map(groups.map(group=>[group.id,location(group.members[0].occurrences[0])]));
+ const status={ready:'Buchbar',existing:'Bereits vorhanden',blocked:'Zurückgehalten',held:'Offene Zuordnung','opening-included':'Im Eröffnungsbestand enthalten',documented:'Nur im Quellenplan'};
+ const lists=(title,items)=>items.length?'<p>'+esc(title)+'</p><ul>'+items.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul>':'';
+ return '<details><summary>Kraken-Buchungsgruppen und Quellsalden</summary><ul>'+groups.map(group=>'<li><details data-import-group><summary>'+
+  esc([status[group.status]??'Zurückgehalten',group.time,labels.get(group.id)].filter(Boolean).join(' · '))+'</summary>'+
+  lists('Gruppenmitglieder',group.members.map(member=>[
+   member.occurrences.map(location).join(' / '),[member.role,member.subtype].filter(Boolean).join(' / '),member.asset,member.wallet,member.subclass,
+   member.exclusion==='fee-credit'?'Interner Gebührencredit · nur als Quelle dokumentiert':member.exclusion==='autoallocation'?'Spot-/Earn-Bein · nur als Quelle dokumentiert':null,
+   member.amountExact!==null?'Bewegung '+member.amountExact:null,
+   member.feeExact!==null?'Gebühr '+member.feeExact+(member.feeAsset?' '+member.feeAsset:''):null,
+   member.balanceExact!==null?'Quellsaldo '+member.balanceExact:null,
+   ...member.issues,
+  ].filter(Boolean).join(' · ')))+
+  lists('Vorgänger im Quellbereich',group.predecessors.map(link=>{
+   const member=group.members.find(row=>row.streamId===link.streamId);
+   return [labels.get(link.id),member?.asset,member?.wallet,link.linked?'Exakter Saldoanschluss':'Saldoanschluss offen'].filter(Boolean).join(' · ');
+  }))+
+  (group.primary?'<p data-import-primary>'+esc('Primärursache · '+group.primary.reason)+'</p>':'')+
+  lists('Folgebefund zu',group.dependentOn.map(id=>labels.get(id)))+
+  lists('Dokumentierter Mengenanker',group.anchors.map(anchor=>{
+   const member=group.members.find(row=>row.streamId===anchor.streamId);
+   return [anchor.balanceExact+' '+member.asset,member.wallet,anchor.time].join(' · ');
+  }))+
+  (group.anchors.length?'<p>Lotursprung offen. Kostenbasis offen. EUR-Bewertung offen.</p>':'')+'</details></li>').join('')+'</ul></details>';
+}
+
 export function nativeImportPreview(model,plan,documents,{retained,transfers,fiatCredits={}}){
  const {draft}=plan;
  const before=new Map(model.positions.map(p=>[p.id,p]));
@@ -117,6 +146,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
    '<label class="selection-check"><input type="checkbox" data-credit-field="external"'+(choice.external?' checked':'')+'> Externe Einzahlung auf dieses EUR-Wallet bestätigt</label>'+
    '<button type="button" class="btn outline" data-check-bitpanda-credit>Beleg prüfen</button></fieldset>';
  };
+ const groupIds=new Set(plan.bookingGroups?.map(group=>group.id));
  const rows=[
   ...plan.decisions.map(decision=>{
    const label=CSV_PROFILE_NAMES[decision.provider]+' · '+({depot:'Depot',fiat:'Verrechnungskonto',spot:'Spotkonto',earn:'Earn-Konto',watch:'Wallet'})[decision.role]+
@@ -133,7 +163,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
      '<ul>'+proposal.incomingIds.map(id=>'<li>'+esc(idLabel(id,lookup,owners))+'</li>').join('')+'</ul>')+'</details>';
   }),
   ...plan.findings.map(finding=>'<details data-import-case'+(finding.fiatCredit&&fiatCredits[finding.id]?' open':'')+'><summary>'+esc(dismissed(finding)?'Gespeicherter Beleg bleibt erhalten':finding.reason)+'</summary><p>'+
-   esc([...finding.files,finding.line?'Zeile '+finding.line:null,finding.fiatCredit?null:finding.id].filter(Boolean).join(' · '))+'</p>'+
+   esc([...finding.files,finding.line?'Zeile '+finding.line:null,finding.fiatCredit||groupIds.has(finding.id)?null:finding.id].filter(Boolean).join(' · '))+'</p>'+
    creditFields(finding)+
    (finding.bankKey?'<label class="field"><span>Gutschrift zuordnen</span><select data-bank-credit="'+esc(finding.bankKey)+'"><option value="">Offenlassen</option>'+
     finding.bankOptions.map(b=>'<option value="'+esc(b.id)+'">'+esc(b.date+' · '+b.from+' · '+b.quantity+' EUR')+'</option>').join('')+
@@ -164,6 +194,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
    hint.purchases.map(p=>'<li>'+esc(p.timestamp+' · Kaufbeleg '+p.id+' · Fiat-Aufwand '+p.fiatEUR+' EUR · Servicegebühr '+p.serviceFeeEUR+
     ' EUR · '+p.grossSats+' Sats brutto − '+p.miningFeeSats+' Sats Mining-Abzug = '+p.netSats+' Sats netto')+'</li>').join('')+'</ul></details>').join('')+
   (rows.length?'<h4>Offene Vorgänge</h4>'+rows.join(''):'')+
+  krakenGroupMarkup(plan.bookingGroups??[])+
   '<details><summary>Dateien und Formatdetails</summary>'+csvIntakeMarkup(documents)+'</details></section>';
  return {markup,open,summary:summary.join(' · ')};
 }
