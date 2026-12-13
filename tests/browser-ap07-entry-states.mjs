@@ -30,17 +30,11 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    page.setDefaultTimeout(12000);
    const errors=[];
    page.on('pageerror',error=>errors.push(error.message));
-   // The crypto wizard loads its ranking immediately. Aborting this fetch can
-   // surface as a WebKit access-control error before the wizard closes.
-   const catalog='https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&order=market_cap_desc&per_page=100&page=1&sparkline=false';
-   const external=url=>url.origin!==new URL(base).origin;
-   const requests=[];
-   await context.route(external,route=>{
-    const request=route.request();
-    requests.push([request.method(),request.url()]);
-    if(request.method()!=='GET'||request.url()!==catalog)return route.abort();
-    return route.fulfill({headers:{'access-control-allow-origin':new URL(base).origin},
-     json:[{id:'ap07-fixture',name:'AP07 Testcoin',symbol:'AP07',market_cap_rank:1}]});
+   page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
+   const externalRequests=[];
+   await context.route(url=>url.origin!==new URL(base).origin,route=>{
+    externalRequests.push(route.request().url());
+    return route.abort();
    });
    const shown=selector=>page.locator(selector).waitFor({state:'visible'});
    const hidden=selector=>page.locator(selector).waitFor({state:'hidden'});
@@ -114,6 +108,27 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    const depotMode=page.locator('#overviewMode [data-overview-mode=depot]');
    const marketMode=page.locator('#overviewMode [data-overview-mode=market]');
    assert.equal(await depotMode.getAttribute('aria-pressed'),'true');
+   // Inject at loadTopCrypto's fetch boundary in this document only. WebKit
+   // can reject a cross-origin route.fulfill before the wizard sees its JSON.
+   const catalog='https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&order=market_cap_desc&per_page=100&page=1&sparkline=false';
+   await page.evaluate(url=>{
+    const original=window.fetch,requests=[];
+    window.fetch=async(input,init)=>{
+     const request=new Request(input,init);
+     // The static release package has no market backend. Exercise its empty report.
+     if(request.url===location.origin+'/api/market'&&request.method==='GET')
+      return new Response('{"version":1,"rows":[]}',{headers:{'Content-Type':'application/json'}});
+     if(request.url!==url||request.method!=='GET')return original.call(window,input,init);
+     requests.push([request.method,request.url]);
+     return new Response(JSON.stringify([{id:'ap07-fixture',name:'AP07 Testcoin',symbol:'AP07',market_cap_rank:1}]),
+      {headers:{'Content-Type':'application/json'}});
+    };
+    window.__ap07RestoreCatalog=()=>{
+     window.fetch=original;
+     delete window.__ap07RestoreCatalog;
+     return requests;
+    };
+   },catalog);
    await marketMode.click();
    assert.equal(await marketMode.getAttribute('aria-pressed'),'true');
    await shown('#marketHeading');
@@ -204,6 +219,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await page.locator('#addWizard').click();
    await page.locator('#wizardCategory').selectOption('crypto');
    await page.locator('#wizardMatches [data-wizard-pick]').getByText('AP07 Testcoin',{exact:true}).waitFor({state:'visible'});
+   assert.deepEqual(await page.evaluate(()=>window.__ap07RestoreCatalog()),[['GET',catalog]]);
    await ordered(page.locator('#wizardDialog .wizard-group:has(#wizardScanWallet)'),'h3','#wizardQuery','#wizardScanWallet');
    await page.locator('#wizardScanWallet').press('Enter');
    await hidden('#wizardDialog');
@@ -282,7 +298,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    // Firefox network interception can precede the installed worker on an
    // offline reload. Observe the actual worker response without routing.
    await context.unrouteAll({behavior:'wait'});
-   assert.deepEqual(requests,[['GET',catalog]]);
+   assert.deepEqual(externalRequests,[]);
    await context.setOffline(true);
    await page.reload({waitUntil:'domcontentloaded'});
    await shown('#undoBookingAction');
