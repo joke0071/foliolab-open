@@ -1,3 +1,4 @@
+import {bindLocalIndex} from './local-cmc.js';
 import {closeModal,configureModal,openModal} from './modal.js';
 import {bindInfoDialog} from './section-views.js';
 import {compareObservations,indicators,displayValue,sameMarketSeries,validMarketFailure,validObservation,marketClimate} from './market-indicators.js';
@@ -117,6 +118,7 @@ export function createMarketHeader(){
   detail=null;
  }});
  bindInfoDialog(byId('marketInfoToggle'),byId('marketInfo'));
+ bindLocalIndex(byId('marketInfo'));
  const climateNumber=new Intl.NumberFormat('de-AT',{maximumFractionDigits:1});
  function paintClimate(){
   const climate=marketClimate(data),trigger=byId('marketInfoToggle');
