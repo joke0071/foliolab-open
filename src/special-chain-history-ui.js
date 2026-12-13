@@ -190,7 +190,7 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
       host.hidden = !kind;
       host.querySelector('[data-special-scope]').textContent = kind === 'sonic' ?
         'Prüft einen Sonic-SFC-Auszahlungsantrag mit Archivzuständen, Receipt, Werttrace und getrennten Endsalden.' :
-        'Prüft einen AVAX-Atomic-Transfer zwischen C- und P-Chain anhand zusammengehöriger Export- und Importbelege.';
+        'Prüft einen AVAX-Atomic-Transfer zwischen C- und P-Chain oder die Rückgabe einer P-Chain-Delegation anhand ihrer Ausgänge.';
     }
   };
 }

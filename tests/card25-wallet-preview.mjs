@@ -108,6 +108,7 @@ export async function checkSpecialChainWalletPreview(browser, base) {
 
     await close();
     await open('43114', '0x' + C_OWNER);
+    await dialog.locator('[data-special-scope]').filter({hasText:'Rückgabe einer P-Chain-Delegation'}).waitFor();
     const packet=await acquireDelegation(request,fixture());
     await read('avalanche',packet.evidence,'Teilbeleg abgeglichen');
     await output.getByText(/Aktueller UTXO-Stand/).waitFor();
