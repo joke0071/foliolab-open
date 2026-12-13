@@ -397,6 +397,12 @@ async function run(name){
   assert.deepEqual(await writes(),undoneWrites);
   console.log(name+' AP43.RD.2 · Kraken-Ledger-ID, Bittr-Zeilenstatus, exakte Mengen, Wiederimport und Vorschau');
  };
+ const verifyKrakenHold=async(target,reason)=>{
+  const summary=target.locator('#csvReview [data-import-case] > summary').filter({hasText:reason});
+  await summary.waitFor();
+  const primary=target.locator('#csvReview [data-import-group] [data-import-primary]').filter({hasText:reason});
+  assert.equal(await primary.textContent(),'Primärursache · '+await summary.innerText());
+ };
  const verifyKrakenGroupReview=async()=>{
   const before=await read(),disk=await readDisk(page),beforeWrites=await writes();
   for(const select of [files=>picker(files,true),drop]){
@@ -1236,7 +1242,7 @@ async function run(name){
   await reset();await picker(mixedFile(mixedFunding));await save();
   const beforeMixed=await read();
   await picker(mixedFile(mixedOut.slice(0,3)),true);await preview();
-  await page.getByText(/benötigt vier eindeutige USD- und Gegenasset-Beine/).waitFor();
+  await verifyKrakenHold(page,/benötigt vier eindeutige USD- und Gegenasset-Beine/);
   assert.equal(await page.locator('#saveDialog').isVisible(),false);
   await page.locator('#cancelDialog').click();await closed();
   assert.deepEqual(await read(),beforeMixed);
@@ -1279,7 +1285,7 @@ async function run(name){
   await reset();await picker(fxFile(fxFunding));await save();
   const beforeFX=await read();
   await picker(fxFile(fxConversion.slice(0,2)),true);await preview();
-  await page.getByText(/passenden FEE-Ledger-Abgang/).waitFor();
+  await verifyKrakenHold(page,/passenden FEE-Ledger-Abgang/);
   assert.equal(await page.locator('#saveDialog').isVisible(),false);
   await page.locator('#cancelDialog').click();await closed();
   assert.deepEqual(await read(),beforeFX);
@@ -1306,7 +1312,7 @@ async function run(name){
    await restoreThroughUI(target,fxBackup);
    const restored=await read(target);
    await picker(fxFile(fxReuseFee),false,target);await preview(target);
-   await target.getByText(/FEE-Ledger-ID oder Fiatbein gehört bereits/).waitFor();
+   await verifyKrakenHold(target,/FEE-Ledger-ID oder Fiatbein gehört bereits/);
    assert.equal(await target.locator('#saveDialog').isVisible(),false);
    assert.deepEqual(await read(target),restored);
   });
@@ -1353,7 +1359,7 @@ async function run(name){
     const restored=await read(target);
     assertCombined(restored.model);
     await picker([fxFile(fxReuseFee,'Synthetic-Changed-Reference.csv'),creditFile],false,target);await preview(target);
-    await target.getByText(/FEE-Ledger-ID oder Fiatbein gehört bereits/).waitFor();
+    await verifyKrakenHold(target,/FEE-Ledger-ID oder Fiatbein gehört bereits/);
     assert.equal(await target.locator('#saveDialog').isVisible(),false);
     assert.deepEqual(await read(target),restored);
     await target.locator('#cancelDialog').click();await closed(target);
@@ -1433,7 +1439,7 @@ async function run(name){
       [mixedFile(feeAsAllocation),/bereits als FEE-Beleg oder Spot\/Earn-Bein gebunden/],
      ]){
       await picker(file,false,target);await preview(target);
-      await target.getByText(message).waitFor();
+      await verifyKrakenHold(target,message);
       assert.equal(await target.locator('#saveDialog').isVisible(),false);
       await target.locator('#cancelDialog').click();await closed(target);
       assert.deepEqual(await read(target),restored);
