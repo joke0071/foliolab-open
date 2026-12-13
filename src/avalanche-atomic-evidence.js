@@ -1,7 +1,7 @@
 import {SCALE} from './decimal.js';
 import {decodePchainUTXO} from './pchain-evidence.js';
 import {decodePchainAddress} from './pchain-identity.js';
-import {dedupeHistoryEvents} from './wallet-history-core.js';
+import {dedupeHistoryEvents,replayWalletHistory,reconcileWalletHistory} from './wallet-history-core.js';
 
 // Mainnet CB58 IDs from the Builder Hub, stored as canonical raw hex.
 const C_CHAIN='0427d4b22a2a78bcddd456742caf91b56badbff985ee19aef14573e7343fd652';
@@ -65,13 +65,39 @@ function legEvents(leg,anchor,principal,observedAt){
  return events;
 }
 
+// Only reconcile the two isolated transaction blocks. File contents cannot
+// prove independent provenance or completeness outside those blocks.
+function balancesMatch(events,proof){
+ const {streams,ending}=proof??{};
+ if(![streams,ending].every(rows=>Array.isArray(rows)&&rows.length===2&&
+    new Set(rows.map(row=>row?.chainId)).size===2))return false;
+ for(const row of [...streams,...ending]){
+  const leg=events.find(e=>e.chainId===row?.chainId);
+  if(!leg||row.network!==leg.network||row.accountId!==leg.accountId||
+     row.assetId!==leg.assetId||row.decimals!==leg.decimals)return false;
+ }
+ for(const stream of streams){
+  const {blockHeight,blockHash}=events.find(e=>e.chainId===stream.chainId);
+  const {opening,coverage}=stream;
+  if(stream.throughBlock!==blockHeight||opening?.beforeBlock!==blockHeight||
+     !source(opening.source)||!uint(opening.quantityBaseUnits,(1n<<256n)-1n)||
+     coverage?.fromBlock!==blockHeight||coverage.toBlock!==blockHeight||
+     coverage.tipHash!==blockHash||coverage.status!=='verified'||!source(coverage.source))return false;
+ }
+ if(ending.some(row=>!source(row.source)||!uint(row.quantityBaseUnits,(1n<<256n)-1n)))return false;
+ try{
+  const replay=replayWalletHistory({streams,events});
+  return reconcileWalletHistory(replay,ending).every(row=>row.status==='verified');
+ }catch{return false;}
+}
+
 /**
  * Qualify one Mainnet AVAX outpoint from separately normalized, complete candidate
  * observations. The caller must supply all competing facts and the two current
  * canonical accepted/executed block observations. See docs/KONSOLIDIERTE_ROADMAP.md.
  * No chain/provider queries, portfolio session, balance coverage or journal writes.
  */
-export async function reconcileAvalancheAtomicTransfer({scope,observations,anchors,observedAt}={}){
+export async function reconcileAvalancheAtomicTransfer({scope,observations,anchors,observedAt,balances}={}){
  if(scope?.networkID!=='1'||!id(scope.cOwnerId,40)||!timestamp(observedAt)||
     !Array.isArray(observations)||observations.length>64)return reject('invalid-evidence');
  let pOwnerId;
@@ -137,7 +163,8 @@ export async function reconcileAvalancheAtomicTransfer({scope,observations,ancho
  ]);
  const {transactionId,outputIndex,assetId,amountAtomic}=utxo;
  const sourceChainId=outgoing.chainId,destinationChainId=incoming.chainId;
- return {status:'matched',transfer:{
+ if(balances!==undefined&&!balancesMatch(events,balances))return reject('balance-conflict');
+ return {status:'matched',balancesMatched:balances!==undefined,transfer:{
   key:key(['avax-atomic-v1','1',sourceChainId,transactionId,outputIndex,assetId]),
   direction:sourceChainId===C_CHAIN?'C-to-P':'P-to-C',sourceChainId,destinationChainId,
   transactionId,outputIndex,assetId,amountAtomic,importTxid:incoming.txid,

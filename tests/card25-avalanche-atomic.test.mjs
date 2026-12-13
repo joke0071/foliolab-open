@@ -6,26 +6,11 @@ import {atomicDecimal,units} from '../src/decimal.js';
 import {reconcileWalletHistory,replayWalletHistory} from '../src/wallet-history-core.js';
 import {historyDays} from '../src/wallet-history-days.js';
 import {acceptHistory,emptyWalletHistory} from '../src/wallet-history-state.js';
-import {C,P,AVAX,atomicCase,END_BALANCES} from './card25-avalanche-atomic-fixture.mjs';
+import {C,P,AVAX,atomicCase,END_BALANCES,independentStreams} from './card25-avalanche-atomic-fixture.mjs';
 
 function freeze(value){
  if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}
  return value;
-}
-
-function independentStreams(sample,direction){
- const streams=sample.observations.map(({chainId,wallet,blockHeight,blockHash})=>({
-  network:'avalanche',chainId,accountId:wallet.ownerId,assetId:AVAX,decimals:wallet.decimals,
-  throughBlock:blockHeight,
-  opening:{quantityBaseUnits:chainId===C?'20000000000000000000000000000':'20000000000000000000',
-   beforeBlock:blockHeight,source:'synthetic opening state'},
-  coverage:{status:'verified',fromBlock:blockHeight,toBlock:blockHeight,tipHash:blockHash,source:'synthetic isolated block'}
- }));
- const ending=streams.map(({chainId,accountId,assetId,decimals,throughBlock,coverage})=>({
-  network:'avalanche',chainId,accountId,assetId,decimals,blockHeight:throughBlock,blockHash:coverage.tipHash,
-  quantityBaseUnits:END_BALANCES[direction][chainId],source:'synthetic independent end state'
- }));
- return {streams,ending};
 }
 
 for(const direction of ['C-to-P','P-to-C'])test(direction+' uses both outpoint facts and matches independent native end balances',async()=>{
@@ -54,7 +39,7 @@ for(const direction of ['C-to-P','P-to-C'])test(direction+' uses both outpoint f
  duplicate.observations.reverse();
  const repeat=await reconcileAvalancheAtomicTransfer(duplicate);
  assert.deepEqual(repeat,result);
- const {streams,ending}=independentStreams(sample,direction);
+ const {streams,ending}=independentStreams(direction);
  const replay=replayWalletHistory({streams,events:[...result.events,...repeat.events]});
  assert.equal(replay.events.length,4);
  assert.deepEqual(reconcileWalletHistory(replay,ending).map(item=>item.differenceBaseUnits),['0','0']);
@@ -67,7 +52,7 @@ test('equal value and fee on an independently observed other outpoint cannot fab
  sample.observations[1].importedInputs[0].transactionId='66'.repeat(32);
  const result=await reconcileAvalancheAtomicTransfer(freeze(sample));
  assert.deepEqual(result,{status:'outpoint-mismatch',transfer:null,events:[]});
- const {streams,ending}=independentStreams(sample,'C-to-P');
+ const {streams,ending}=independentStreams('C-to-P');
  const partialStreams=streams.map(stream=>({...stream,coverage:{...stream.coverage,status:'partial'}}));
  const replay=replayWalletHistory({streams:partialStreams,events:result.events});
  assert.deepEqual(replay.balances.map(row=>[row.quantityBaseUnits,row.knownDeltaBaseUnits]),[[null,'0'],[null,'0']]);
@@ -143,5 +128,24 @@ test('source-only evidence never changes an existing portfolio, wallet history o
  assert.equal(JSON.stringify(model),before);
  for(const file of ['app.js','wallet-scan-update.js','wallet-history-state.js','model.js','transactions.js']){
   assert.doesNotMatch(readFileSync(new URL('../src/'+file,import.meta.url),'utf8'),/avalanche-atomic-evidence\.js/);
+ }
+});
+
+for(const direction of ['C-to-P','P-to-C'])test(direction+' requires both isolated native balance proofs when supplied',async()=>{
+ const sample=atomicCase(direction);
+ const check=balances=>reconcileAvalancheAtomicTransfer({...sample,balances});
+ const proof=independentStreams(direction);
+ assert.equal((await check(proof)).balancesMatched,true);
+ assert.equal((await check({streams:proof.streams,ending:[...proof.ending].reverse()})).balancesMatched,true);
+ for(const change of [
+  b=>b.ending[0].decimals=8, b=>b.streams[1].decimals=8, b=>delete b.ending[1].quantityBaseUnits,
+  b=>b.ending.pop(), b=>b.ending[1]=b.ending[0], b=>b.streams[1]=b.streams[0],
+  b=>b.ending[0].blockHash='ab'.repeat(32), b=>b.ending[0].source='',
+  b=>b.ending[0].quantityBaseUnits=String(BigInt(b.ending[0].quantityBaseUnits)+1n),
+  b=>b.streams[1].opening.beforeBlock='1', b=>b.streams[1].coverage.status='partial',
+  b=>b.streams[0].opening.quantityBaseUnits='-1', b=>b.ending[1].accountId='ef'.repeat(20)
+ ]){
+  const altered=structuredClone(proof);change(altered);
+  assert.deepEqual(await check(altered),{status:'balance-conflict',transfer:null,events:[]});
  }
 });

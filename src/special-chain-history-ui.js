@@ -9,6 +9,7 @@ const MAX_BYTES = 1_000_000;
 const identity = position => JSON.stringify([position?.id, position?.accountId, position?.wallet]);
 
 const openReasons = {
+  'balance-conflict': 'Die Saldenbelege beider Chains sind unvollständig oder widersprüchlich.',
   'unsupported-package': 'Dieses JSON-Belegpaket passt nicht zu diesem Netzwerk oder Format.',
   'wallet-mismatch': 'Adresse oder Validator stimmt nicht mit der ausgewählten Wallet überein.',
   'missing-counterpart': 'Der zugehörige Export- oder Importbeleg fehlt.',
@@ -21,7 +22,7 @@ const openReasons = {
 
 const amount = (quantity, decimals, unit) => esc(rawQuantity(quantity, decimals)) + ' ' + unit;
 
-function avalanchePreview({transfer, pAddress, blocks}) {
+function avalanchePreview({transfer, pAddress, blocks, balancesMatched}) {
   const direction = transfer.direction === 'C-to-P' ? 'C-Chain → P-Chain' : 'P-Chain → C-Chain';
   return '<h3>Atomic-Transfer · interne Umbuchung</h3><p>' + direction +
     ' · ' + amount(transfer.amountAtomic, 9, 'AVAX') + '</p>' +
@@ -30,6 +31,8 @@ function avalanchePreview({transfer, pAddress, blocks}) {
     '</code> · Ausgabe ' + esc(transfer.outputIndex) + ' · Gebühr ' + amount(transfer.exportFeeAtomic, 9, 'AVAX') + '</dd>' +
     '<dt>Import · Block ' + esc(blocks[1]) + '</dt><dd><code>' + esc(transfer.importTxid) +
     '</code> · Gebühr ' + amount(transfer.importFeeAtomic, 9, 'AVAX') + '</dd></dl>' +
+    (balancesMatched ? '<p>Beide Endsalden stimmen rechnerisch mit den Belegen überein. Herkunft separat prüfen.</p>' :
+      '<p>Endsalden beider Chains ungeprüft.</p>') +
     '<p class="small-help">Gesamtverlauf lückenhaft. Staking-Ausstieg, Teilrückzahlung und Ertrag bleiben offen.</p>';
 }
 

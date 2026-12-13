@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {openWalletEntry} from './browser-wallet-entry.mjs';
 import {clickDisclosed} from './browser-disclosures.mjs';
 import {openApp, readAppState} from './flh04-backup-app.mjs';
-import {atomicCase, C_OWNER} from './card25-avalanche-atomic-fixture.mjs';
+import {atomicCase, C_OWNER, independentStreams} from './card25-avalanche-atomic-fixture.mjs';
 import {OWNER, syntheticSonicWithdrawal} from './card25-synthetic-sonic.mjs';
 
 export async function checkSpecialChainWalletPreview(browser, base) {
@@ -113,6 +113,17 @@ export async function checkSpecialChainWalletPreview(browser, base) {
     assert.match(await output.innerText(), /P-Chain → C-Chain.*18446744073\.709551601 AVAX/);
     assert.match(await output.innerText(), /Teilrückzahlung und Ertrag bleiben offen/);
     assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    assert.match(await output.innerText(), /Endsalden beider Chains ungeprüft/);
+    const paired = atomicCase('P-to-C');
+    paired.balances = independentStreams('P-to-C');
+    await read('avalanche', paired, 'Teilbeleg abgeglichen');
+    await output.getByText(/Beide Endsalden stimmen rechnerisch/).waitFor();
+    assert.equal(await dialog.locator('[data-principal-preview]').innerText(), '');
+    assert.doesNotMatch(await output.innerText(), /Kostenbasis|EUR/);
+    assert.deepEqual(await readAppState(page), before);
+    paired.balances.ending[0].quantityBaseUnits = '0';
+    await read('avalanche', paired, /Offen.*Saldenbelege/);
+    assert.equal(await output.textContent(), '');
     const different = atomicCase('P-to-C');
     different.observations[1].importedInputs[0].transactionId = '77'.repeat(32);
     await read('avalanche', different, /Offen.*andere Atomic-Ausgabe/);
