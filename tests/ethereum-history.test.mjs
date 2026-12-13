@@ -132,3 +132,53 @@ test('unfinalized receipt and wrong RPC chain cannot produce verified balances',
   assert.ok(!r.replay||r.replay.balances.every(b=>b.quantityBaseUnits===null));
  }
 });
+
+test('independent indexed queries keep both self legs and charge a shared transaction only once',async()=>{
+ const own=transfer(3,{from:A,to:A,value:'900719925474099300000000001'});
+ const extra=transfer(7,{from:A,to:B,value:'2'});
+ const owner='0x'+A.slice(2).padStart(64,'0');
+ const run=async mode=>{
+  const p=provider(),filters=[];
+  const {tx,evidence}=transaction(1,{from:A,to:T,value:'0'});
+  evidence.receipt.logs=[own.log,extra.log];
+  const fetcher=async(url,opts)=>{
+   const {method,params}=JSON.parse(opts.body||'{}');
+   const reply=data=>({ok:true,json:async()=>structuredClone(data)});
+   const rpc=result=>reply({jsonrpc:'2.0',id:1,result});
+   if(method==='eth_getBlockByNumber'&&params[0]!=='0xa')return rpc({number:'0x89',hash:H(137)});
+   if(method==='eth_getTransactionByHash')return rpc(evidence.transaction);
+   if(method==='eth_getTransactionReceipt')return rpc(evidence.receipt);
+   if(method==='eth_getLogs'){
+    const [f]=params;filters.push(f);
+    const out=f.topics[1]!==null;
+    const log={...own.log,blockNumber:'0xa'};
+    if(mode==='unavailable')return rpc(null);
+    if(mode==='empty')return rpc([]);
+    if(!out&&mode==='missing')return rpc([]);
+    if(!out&&mode==='wrong')return rpc([{...log,data:extra.log.data}]);
+    if(!out&&mode==='extra')return rpc([log,{...log,transactionHash:H(8)}]);
+    if(!out&&mode==='removed')return rpc([{...log,removed:true}]);
+    return rpc(out?[log,{...extra.log,blockNumber:'0xa'},log]:[log]);
+   }
+   if(new URL(url).pathname.endsWith('/transactions'))return reply({items:[tx],next_page_params:null});
+   if(new URL(url).pathname.endsWith('/token-transfers'))return reply({items:mode==='empty'?[]:[extra.item,own.item],next_page_params:null});
+   return p.fetcher(url,opts);
+  };
+  const result=await fetchEthereumHistory({...options,compareRange:true,fetcher});
+  return {result,filters};
+ };
+ const {result,filters}=await run();
+ assert.ok(result.replay,JSON.stringify(result.issues));
+ assert.deepEqual(filters,[[own.log.topics[0],owner],[own.log.topics[0],null,owner]].map(topics=>({
+  address:[T],fromBlock:'0xa',toBlock:'0x89',topics
+ })));
+ assert.deepEqual(result.tokenWindow,{from:'10',to:'137',tipHash:H(137),status:'matched',logs:2,legs:3,feesWei:'6'});
+ assert.deepEqual(result.events.filter(e=>e.locator.index==='3').map(e=>e.quantityBaseUnits),['-900719925474099300000000001','900719925474099300000000001']);
+ assert.equal((await run('unavailable')).result.tokenWindow.status,'unavailable');
+ assert.equal((await run('empty')).result.tokenWindow.status,'empty');
+ for(const mode of ['missing','wrong','extra','removed']){
+  const {result:r}=await run(mode);
+  assert.deepEqual(r.issues,['token-window-conflict'],mode);
+  assert.equal(r.replay,null);
+ }
+});

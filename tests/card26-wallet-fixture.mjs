@@ -72,7 +72,7 @@ export async function card26LedgerModel(){
  return acceptHistory(model,historyPreview(result,{id:'wallet-history:wallet',chain:'btc',walletKey:position.id,walletScopeDigest:bitcoinHistoryScope(wallet),acceptedAt:at}));
 }
 
-export function card26Provider({wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
+export function card26Provider({omitOutgoing=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
  const calls=[];
  async function fetcher(url,{method,body}={}){
   const {pathname,searchParams}=new URL(url);let data;
@@ -81,6 +81,12 @@ export function card26Provider({wrongParent=false,startWei=0,missingArchive=fals
    const evidence=transactions.find(t=>t.tx.hash===params[0])?.evidence;
    const tip=blocks.at(-1);
    switch(method){
+    case 'eth_getLogs':{
+     const filter=params[0],side=filter.topics[1]===null?2:1;
+     data=omitOutgoing&&side===1?[]:tokenLogs.map(({log},i)=>({...log,blockNumber:blocks[i].number}))
+      .filter(log=>filter.address.includes(log.address)&&log.topics[side]===filter.topics[side]);
+     break;
+    }
     case 'eth_chainId':data='0x1';break;
     case 'eth_getBlockByNumber':data=blocks.find(b=>b.number===params[0])||tip;
      if(params[0]==='0x9')data={number:'0x9',hash:H(wrongParent?99:9)};

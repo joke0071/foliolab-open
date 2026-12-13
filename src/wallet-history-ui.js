@@ -57,6 +57,7 @@ function decodeEthereumCheckpoint(raw,revision,identity){
 }
 const link=(chain,id)=>chain==='btc'?'https://blockstream.info/tx/'+encodeURIComponent(id):chain==='eth'?'https://etherscan.io/tx/'+encodeURIComponent(id):'https://solscan.io/tx/'+encodeURIComponent(id);
 function issueLabel(code){
+ if(code==='token-window-conflict')return 'ERC-20-Logs und Explorer-Ereignisse widersprechen sich.';
  const recovery={'page-outside-finalized-range':'Die Explorer-Seite reicht über den gespeicherten finalisierten Blockstand hinaus.','http-422':'Der Explorer hat den Seitenzeiger abgelehnt.','cursor-portfolio-changed':'Der Portfolio-Datenstand des Abrufs hat sich geändert.','checkpoint-replaced':'Der Abrufstand wurde in einem anderen Tab geändert.','checkpoint-write-failed':'Der lokale Abrufstand konnte nicht gespeichert werden.','checkpoint-capacity':'Die Grenze für einen fortsetzbaren Abruf ist erreicht.','provider-cursor-format-changed':'Der Explorer hat einen nicht unterstützten Seitenzeiger geliefert.','invalid-cursor':'Der temporäre Abrufstand ist nicht mehr verwendbar.','nonadvancing-cursor':'Der Explorer wiederholt denselben Seitenzeiger.','cursor-provider-changed':'Bereits gelesene Explorer-Seiten haben sich verändert.','cursor-scope-mismatch':'Die Wallet-Zuordnung des Abrufstands passt nicht mehr.','page-limit':'Das Abrufbudget für diesen Schritt ist erreicht.','network':'Die Datenquelle ist vorübergehend nicht erreichbar.','timeout':'Die Datenquelle hat nicht rechtzeitig geantwortet.','aborted':'Der Abruf wurde abgebrochen.'};
  if(recovery[code])return recovery[code];
  const labels={'closed-token-accounts-may-be-missing':'Früher geschlossene Tokenkonten können fehlen.','token-account-open-close-unknown':'Eröffnung oder Schließung eines Tokenkontos ist nicht vollständig belegt.','unknown-token-owner':'Ein Tokenkonto kann keiner eigenen Wallet sicher zugeordnet werden.','token-program-or-extension-unknown':'Token-2022 oder unbekannte Erweiterungen: vollständiger Verlauf nicht belegt.','archive-gap':'Das Archiv liefert nicht alle früheren Transaktionen.','native-protocol-credits-uncovered':'Bestimmte ETH-Gutschriften, etwa Beacon-Auszahlungen, sind nicht vollständig abgedeckt.','missing-opening':'Ein belegter Anfangsbestand fehlt.','unsupported-token-model':'Für Rebase-, Staking- oder komplexe Token ist kein vollständiger Mengenverlauf belegt.','fee-allocation-unknown':'Die Gebühr einer gemeinsam finanzierten Transaktion lässt sich nicht eindeutig zuordnen.','sol-reconciliation-partial':'Solana-Bestand ist nicht vollständig abgeglichen.','reconciliation-mismatch':'Rekonstruierter und abgeglichener Blockchain-Bestand weichen ab.','history-count-mismatch':'Der Provider meldet mehr Transaktionen als im Verlauf vorliegen.','missing-prevout':'Angaben zu früheren Bitcoin-Ausgängen fehlen.'};
@@ -152,6 +153,16 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
    }
    check.append('Nur Vorschau für den Abrufzeitraum. Gegenläufige Lücken können sich ausgleichen. Kein vollständiger Export.');
    el('output').prepend(check);
+  }
+  if(isPreview&&ethereumPreview?.tokenWindow){
+   const w=ethereumPreview.tokenWindow;
+   const note=document.createElement('p');
+   note.dataset.history='token-window';
+   note.textContent='ERC-20 · Block '+w.from+'–'+w.to+' · '+(w.status==='matched'?
+    w.logs+' Transfer-Logs stimmen mit '+w.legs+' Bewegungen überein. Eigene Gebühren dieser Transaktionen: '+w.feesWei+' Wei.':
+    w.status==='empty'?'Keine gemeinsamen Treffer.':'RPC-Logabgleich nicht verfügbar.')+
+    ' Nur für geprüfte Contracts. Keine Aussage zur vollständigen ETH-Historie.';
+   el('output').prepend(note);
   }
   const scoped=rows.filter(r=>walletStreamMatches(r,selected)),view=el('view').value;
   const values=scoped.map(r=>{const q=(session.quotes||[]).find(q=>q.date===r.date&&historyAssetKey(q)===historyAssetKey(r));const total=view==='balances'?(r.quantityBaseUnits===null?null:rawQuantity(r.quantityBaseUnits,r.decimals)):view==='price'?q?.priceExact??null:r.eurExact;return {...r,plotted:total};});
@@ -259,7 +270,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
     setStatus(status+(eth&&!ethereumPending?' Bitte neu abrufen.':' Fortsetzen ist möglich.'));return;
    }
    if(controller.signal.aborted)throw Error('Abruf abgebrochen.');
-   if(eth)ethereumPreview={identity:scope.identity,revision,baseline,raw,range:result.range};
+   if(eth)ethereumPreview={identity:scope.identity,revision,baseline,raw,range:result.range,tokenWindow:result.tokenWindow};
    const walletScopeDigest=eth?ethereumHistoryWalletScope(p):chain()==='btc'?bitcoinHistoryScope(w):undefined;
    preview=historyPreview(result,{id:key,chain:chain(),walletKey:p.id,walletScopeDigest});cache.delete(key);limit=100;if(await show(preview,true))setStatus('Vorschau bereit. Erst „Historie übernehmen“ speichert diese Daten dauerhaft.');else setStatus('Abgebrochen. Keine neue Historie gespeichert.');
   }catch(e){

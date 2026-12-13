@@ -161,6 +161,7 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await blocked(before);
   await resume();await status('Vorschau bereit');
   assert.deepEqual(await read(page),before);
+  assert.match(await control('token-window').innerText(),/Block 0–11 .*2 Transfer-Logs stimmen mit 2 Bewegungen überein.*6 Wei/);
   assert.match(await control('range-check').innerText(),/Block 10–11 · Nettobewegungen stimmen überein/);
   await control('range-check').locator('summary').click();
   assert.match(await control('range-check').innerText(),/beobachtet 209 · Ende 209 · Differenz 0/);
@@ -192,6 +193,10 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await control('close').click();await checkEthereumPreview(page,full);
   await page.locator('#mobileNav [data-page="positions"]').click();await openHistory();await control('wallet').selectOption('w02-token');
 
+  provider=card26Provider({omitOutgoing:true});
+  await start();await status('ERC-20-Logs und Explorer-Ereignisse widersprechen sich.');
+  await blocked(full);
+  provider=card26Provider();
   await control('one-page').check();await start();await pause();
   await restartTab();await status('Vorheriger Abruf kann nach erneuter Quellenprüfung fortgesetzt werden.');
   provider=card26Provider({advance:true,latePage:true});
