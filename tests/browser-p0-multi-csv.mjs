@@ -1,3 +1,6 @@
+import {assertClosing,completeRows,csv as rd4CSV,partialRows,stake as rd4Stake,independentReward as rd4Reward} from './ap43-rd4-fixture.mjs';
+import {cryptoCredit,custodyDeposit,earlyCash,lateBuy,laterFiat,manualEarn,manualPositions,oneBuy,
+ replayLateBuy,replayLateCash,replayLateSale,unresolvedFiat} from './ap43-rd4-audit-fixture.mjs';
 import {ambiguousComponents,inlineFeeComponent,linkedComponents,missingEvidence,missingThird,reverseSimultaneous,simultaneous} from './ap43-rd3-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -397,6 +400,123 @@ async function run(name){
   assert.deepEqual(await writes(),undoneWrites);
   console.log(name+' AP43.RD.2 · Kraken-Ledger-ID, Bittr-Zeilenstatus, exakte Mengen, Wiederimport und Vorschau');
  };
+ const verifyBitpandaRD4=async()=>{
+  const full=csvFile('RD4-Vollständig.csv',rd4CSV(completeRows));
+  const partial=csvFile('RD4-Gruppenprüfung.csv',rd4CSV(partialRows));
+  const routes=[f=>picker(f,true),f=>drop([f])];
+  for(const [index,openFile] of routes.entries()){
+   const hasOpen=index===1,file=hasOpen?partial:full,reselect=routes[1-index];
+   const before=await readDisk(page),modelBefore=await read(),beforeWrites=await writes();
+   await openFile(file);await preview();
+   assert.match(await page.locator('#csvReviewStatus').innerText(),hasOpen?/13 neue Buchungen.*4 offen/:/12 neue Buchungen.*0 offen/);
+   assert.deepEqual(await readDisk(page),before);
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await readDisk(page),before);
+   assert.deepEqual(await writes(),beforeWrites);
+   await openFile(file);await preview();
+   await save(hasOpen?labels.partial:labels.apply,true);
+   const after=await read(),afterDisk=await readDisk(page),afterWrites=await writes();
+   assert.equal(after.revision,modelBefore.revision+1);
+   assertClosing(after.model,{partial:hasOpen});
+   await reselect(file);
+   if(hasOpen){
+    await preview();
+    assert.match(await page.locator('#csvReviewStatus').innerText(),/0 neue Buchungen.*4 offen/);
+    assert.equal(await page.locator('#saveDialog').isVisible(),false);
+    await page.keyboard.press('Escape');
+   }else await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+   await closed();
+   assert.deepEqual(await readDisk(page),afterDisk);
+   assert.deepEqual(await writes(),afterWrites);
+   await undo(modelBefore);
+  }
+  await reset();
+  console.log(name+' AP43.RD.4 · Bitpanda-Gruppen, exakte Endbestände und FIFO über Picker und Drop');
+ };
+ const verifyBitpandaAudit=async()=>{
+  const operationCounts=async expected=>{
+   await page.getByText('Bitpanda-Vorgänge',{exact:true}).click();
+   assert.deepEqual(await page.locator('details').filter({has:page.getByText('Bitpanda-Vorgänge',{exact:true})})
+    .locator('ul li').allTextContents(),expected);
+  };
+  const file=csvFile('RD4-Audit-Gutschrift.csv',rd4CSV([unresolvedFiat,laterFiat,oneBuy,cryptoCredit,rd4Reward]));
+  for(const openFile of [f=>picker(f,true),f=>drop([f])]){
+   await reset();
+   const before=await read(),disk=await readDisk(page),beforeWrites=await writes();
+   await openFile(file);await preview();
+   assert.match(await page.locator('#csvReviewStatus').innerText(),/3 neue Buchungen.*2 offen/);
+   await operationCounts(['3 automatisch zugeordnet','0 bereits vorhanden','0 im Eröffnungsbestand enthalten',
+    '0 ohne Bestandswirkung','2 offene Quellvorgänge']);
+   assert.deepEqual(await readDisk(page),disk);
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await readDisk(page),disk);
+   assert.deepEqual(await writes(),beforeWrites);
+   await openFile(file);await preview();
+   await save(labels.partial,true);
+   const after=await read();
+   assert.equal(after.revision,before.revision+1);
+   assert.deepEqual(after.model.positions.map(p=>[p.symbol,p.quantityExact]).sort(),
+    [['BNB','0.5'],['DOT','0.187500000000000001'],['EUR','95']]);
+   assert.equal(replayJournalQuantities(after.model,{includeCosts:true}).costs.get(after.model.positions.find(p=>p.symbol==='BNB').id).costBasisExact,null);
+   await undo(before);
+  }
+  await reset(manualEarn());
+  const earnStake={...rd4Stake,'In/Out':'incoming'};
+  const earnUnstake={...rd4Stake,'Transaction ID':'RD4-AUDIT-EARN-RETURN','Transaction Type':'transfer(unstake)',
+   Timestamp:'2017-02-08T08:38:12Z','In/Out':'outgoing','Amount Asset':'0.25'};
+  const movement=csvFile('RD4-Audit-Earn.csv',rd4CSV([earnStake,earnUnstake]));
+  const before=await read();
+  await picker(movement,true);await preview();
+  for(const [label,value] of [['Bitpanda · Spotkonto','rd4-audit-spot'],['Bitpanda · Earn-Konto','rd4-audit-earn']]){
+   await page.getByText(label+' zuordnen',{exact:true}).click();
+   await page.locator('details').filter({has:page.getByText(label+' zuordnen',{exact:true})})
+    .locator('select[data-import-account]').selectOption(value);
+  }
+  assert.match(await page.locator('#csvReviewStatus').innerText(),/2 neue Buchungen.*0 offen/);
+  assert.deepEqual(await read(),before);
+  await save(labels.apply,true);
+  const booked=await read();
+  assert.equal(booked.model.accounts.length,2);
+  assert.deepEqual(booked.model.positions.map(p=>[p.id,p.quantityExact,p.costBasisExact]).sort(),
+   [['earn','1.5','150'],['spot','0.75','75']]);
+  const incoming=csvFile('RD4-Audit-Zielwallet.csv',rd4CSV([custodyDeposit]));
+  for(const openFile of [f=>picker(f,true),f=>drop([f])]){
+   const disk=await readDisk(page);
+   await openFile(incoming);await preview();
+   assert.match(await page.locator('#csvReview').innerText(),/Krypto-Zugang benötigt einen belegten Zielbereich/);
+   assert.equal(await page.locator('#saveDialog').isVisible(),false);
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await readDisk(page),disk);
+  }
+  await drop([movement]);await closed();
+  await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+  assert.deepEqual(await read(),booked);
+  await undo(before);
+  await reset(manualPositions([
+   {id:'cash',openingDate:'2017-02-03',boundary:'end',quantity:'150'},
+   {id:'spot',openingDate:'2017-02-03',boundary:'end',quantity:'1'},
+  ]));
+  const beforeOpening=await read();
+  await drop([csvFile('RD4-Audit-Start.csv',rd4CSV([oneBuy,lateBuy]))]);await preview();
+  assert.match(await page.locator('#csvReviewStatus').innerText(),/1 neue Buchung.*0 offen/);
+  await operationCounts(['1 automatisch zugeordnet','0 bereits vorhanden','1 im Eröffnungsbestand enthalten',
+   '0 ohne Bestandswirkung','0 offene Quellvorgänge']);
+  await save(labels.apply,true);
+  assert.deepEqual((await read()).model.positions.map(p=>[p.id,p.quantityExact]).sort(),[['cash','50'],['spot','2']]);
+  await undo(beforeOpening);
+  await reset();
+  await picker(csvFile('RD4-Audit-Spaeter.csv',rd4CSV([replayLateCash,replayLateBuy,replayLateSale])));await preview();
+  await save(labels.apply);
+  const disk=await readDisk(page),beforeRetroactive=await writes();
+  await drop([csvFile('RD4-Audit-Frueher.csv',rd4CSV([earlyCash,oneBuy]))]);await preview();
+  assert.match(await page.locator('#csvReviewStatus').innerText(),/0 neue Buchungen.*2 offen/);
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.keyboard.press('Escape');await closed();
+  assert.deepEqual(await readDisk(page),disk);
+  assert.deepEqual(await writes(),beforeRetroactive);
+  await reset();
+  console.log(name+' AP43.RD.4 Audit · getrennte Gutschrift, manuelles Earn und belegte Eröffnungsgrenze über Picker und Drop');
+ };
  const verifyKrakenHold=async(target,reason)=>{
   const summary=target.locator('#csvReview [data-import-case] > summary').filter({hasText:reason});
   await summary.waitFor();
@@ -553,6 +673,9 @@ async function run(name){
   await verifyKrakenGroupReview();
   assert.deepEqual(jsErrors,[]);
   if(groupsOnly)return;
+  await verifyBitpandaRD4();
+  await verifyBitpandaAudit();
+  assert.deepEqual(jsErrors,[]);
   for(const [rows,reason] of [
    [[{},{Status:'Failed'}],/widersprüchliche Statusangaben/],
    [[{'Account xpub':'tb1-fixture-only'}],/Testnetz-Kontokennung/],

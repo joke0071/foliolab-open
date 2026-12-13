@@ -11,6 +11,20 @@ export const canonicalBitpandaType=type=>type==='transfer(stake)'?'transfer (sta
 const types=new Set(['swap','buy','sell','deposit','withdrawal','transfer',...shortTypes]);
 const numeric=['Amount Fiat','Amount Asset','Asset market price','Fee','Fee percent','Spread','Tax Fiat'];
 const unknown=v=>v==null||v===''||v==='-';
+export const isBitpandaAssetCode=value=>/^[a-z0-9][a-z0-9._-]{0,19}$/i.test(value??'');
+
+// Keep currency holds, including for optional fields. Only a non-economic
+// number may remain a visible format finding without determining a booking.
+export function bitpandaBookingIssues(row){
+ const fiat=row.values['Asset class']==='Fiat';
+ const references=new Set(['Asset market price','Spread','Fee percent']);
+ if(fiat)references.add('Amount Asset');
+ else if(!['buy','sell'].includes(row.kind))references.add('Amount Fiat');
+ return row.issues.filter(message=>!message.includes('Wert unbekannt')&&
+  !message.startsWith('Tax Fiat fehlt')&&!message.startsWith('Identische ID-Wiederholung')&&
+  !(message.startsWith('Fee asset:')&&row.numbers.Fee==='0')&&
+  ![...references].some(field=>message===field+': Zahl nicht exakt lesbar.'));
+}
 function sourceTime(value){
  const m=/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)(\.\d{1,3})?(Z|[+-](\d\d):(\d\d))$/.exec(value);
  if(!m)return false;

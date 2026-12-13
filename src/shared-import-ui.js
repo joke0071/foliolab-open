@@ -48,6 +48,16 @@ export function bookingFileSelectionMarkup(reports){
 const changeKey=finding=>JSON.stringify([finding.files,finding.line,finding.id,finding.reason]);
 const changedEvidence=reason=>/Altbeleg|Beleg wurde geändert|ist geändert|Gruppe ist unvollständig, geändert|geänderte Originalfelder|widersprüchliche Belege/i.test(reason);
 
+function bitpandaOperationMarkup(reports){
+ const report=reports.find(report=>report.operations);
+ if(!report)return '';
+ const {automatic,existing,openingIncluded,neutral,open}=report.operations;
+ return '<details><summary>Bitpanda-Vorgänge</summary><ul>'+
+  [automatic+' automatisch zugeordnet',existing+' bereits vorhanden',openingIncluded+' im Eröffnungsbestand enthalten',
+   neutral+' ohne Bestandswirkung',open+' offene Quellvorgänge'].map(text=>'<li>'+esc(text)+'</li>').join('')+
+  '</ul></details>';
+}
+
 function krakenGroupMarkup(groups){
  if(!groups.length)return '';
  const location=({file,line})=>file+' · Zeile '+line;
@@ -194,6 +204,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
    hint.purchases.map(p=>'<li>'+esc(p.timestamp+' · Kaufbeleg '+p.id+' · Fiat-Aufwand '+p.fiatEUR+' EUR · Servicegebühr '+p.serviceFeeEUR+
     ' EUR · '+p.grossSats+' Sats brutto − '+p.miningFeeSats+' Sats Mining-Abzug = '+p.netSats+' Sats netto')+'</li>').join('')+'</ul></details>').join('')+
   (rows.length?'<h4>Offene Vorgänge</h4>'+rows.join(''):'')+
+  bitpandaOperationMarkup(plan.reports)+
   krakenGroupMarkup(plan.bookingGroups??[])+
   '<details><summary>Dateien und Formatdetails</summary>'+csvIntakeMarkup(documents)+'</details></section>';
  return {markup,open,summary:summary.join(' · ')};
