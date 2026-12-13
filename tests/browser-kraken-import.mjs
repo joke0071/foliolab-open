@@ -1,3 +1,4 @@
+import {ledgerFixture} from './kraken-local-fixture.mjs';
 import {openCSVFromBookings,undoFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import {linkBridgeFixture} from './kraken-link-bridge-fixture.mjs';
 import {solanaBridgeFixture} from './kraken-solana-bridge-fixture.mjs';
@@ -71,7 +72,8 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
    await history.locator('[data-history="accept"]').click();await history.locator('[data-history="status"]').filter({hasText:'Historie dauerhaft gespeichert'}).waitFor();const accepted=await read();assert.equal(accepted.revision,initial.revision+1);assert.deepEqual(accepted.model.positions,initial.model.positions);assert.equal(accepted.model.bookings.length,0);assert.equal(accepted.model.walletHistory.sessions[0].streams[0].opening,null);assert.notEqual(accepted.model.walletHistory.sessions[0].streams[0].coverage.status,'verified');bridge.m=accepted.model;await history.locator('[data-history="close"]').click();
   }
   const before=await read();
-  const file={name:'synthetic-kraken.csv',mimeType:'text/csv',buffer:Buffer.from(source())};
+  const original={name:'synthetic-kraken.csv',mimeType:'text/csv',buffer:Buffer.from(source())};
+  let file=scenario.name==='same-asset-fee'?{...original,name:'kraken-local.csv',buffer:Buffer.from((await ledgerFixture(source())).prepared)}:original;
   const openImport=async()=>{await openCSVFromBookings(page);await selectCSVFormat(page,'preview');await page.locator('#csvFile').setInputFiles(file);await page.locator('#csvKrakenEconomic').waitFor();};
   const open=async()=>{await page.goto(base+'?page=bookings');await openImport();};
   await open();assert.deepEqual(await read(),before);
@@ -101,6 +103,7 @@ for(const engine of (process.env.HISTORY_ENGINES||'chromium').split(',')){
    const envelope=await page.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{backup}=await import('/src/model.js'),{createCompleteBackup}=await import('/src/complete-backup.js'),{configureBackupPassword,encryptWithBackupPassword}=await import('/src/backup-vault.js');const st=new PortfolioStorage(),model=await st.initialize();st.close();await configureBackupPassword('Synthetic LINK restore 2026!','Synthetic LINK restore 2026!');return encryptWithBackupPassword(JSON.stringify(createCompleteBackup(JSON.parse(backup(model)),null,model.walletHistory)));});
    const fresh=await browser.newContext({viewport:{width:320,height:900}}),fp=await fresh.newPage();try{fp.on('dialog',d=>d.accept(d.type()==='prompt'?'Synthetic LINK restore 2026!':undefined));await fp.goto(base);await fp.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));await fp.locator('#backupFile').setInputFiles({name:'synthetic-link-v5.json',mimeType:'application/json',buffer:Buffer.from(envelope)});await fp.waitForFunction(()=>document.getElementById('toast')?.textContent.includes('Backup wiederhergestellt'));const restored=await fp.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const st=new PortfolioStorage(),model=await st.initialize();st.close();return model;});assert.deepEqual(restored.bookings,saved.model.bookings);assert.deepEqual(restored.journalEntries,saved.model.journalEntries);assert.deepEqual(restored.positions,saved.model.positions);assert.deepEqual(restored.walletHistory,saved.model.walletHistory);}finally{await fresh.close();}
   }
+  file=original; // Reimport an original CSV after the prepared API capture.
   await open();await clickDisclosed(page.locator('[data-kraken="simulate"]'));
   await page.locator('[data-kraken="status"]').filter({hasText:(scenario.groups||1)+' bereits vorhanden'}).waitFor();assert.equal(await page.locator('#saveDialog').isDisabled(),true);assert.deepEqual(await read(),saved);
   await page.locator('#cancelDialog').click();

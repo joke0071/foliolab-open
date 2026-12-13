@@ -6,7 +6,7 @@
 
 **4 von 4 Abschlusskriterien erfüllt.** Technische Liefergegenstände **2/2**, öffentliche Aussagen **1/1**, Auslieferungsnachweis X10 **1/1**. Der Einzelplatz-Kern ist für SW448 freigegeben. Die historischen Kennzahlen bleiben **6/6 Kernbereiche, 18/29 Folgepakete und 7/7 AP-Verträge**. Die erste Ausbauetappe wird getrennt gezählt.
 
-**Aktueller Ausgangspunkt.** [#518](https://github.com/joke0071/foliolab-open/pull/518) auf [`079695b3`](https://github.com/joke0071/foliolab-open/commit/079695b3de9086df73e42ec5a40ebee5ba415ab3) ist gemergt. Der [Main-Release 47288645023](https://github.com/joke0071/foliolab-open/actions/runs/47288645023) war erfolgreich. Die [synthetische Abnahme für SW461](release-evidence/sw461-ap43-kraken-order-fx.json) und der offene Nachweis X01 sind auf [`2cbcf141`](https://github.com/joke0071/foliolab-open/commit/2cbcf14196d7830a4aa4dc15ae4a27526505edb4) dokumentiert.
+**Ausgangspunkt am 4. Dezember.** [#518](https://github.com/joke0071/foliolab-open/pull/518) auf [`079695b3`](https://github.com/joke0071/foliolab-open/commit/079695b3de9086df73e42ec5a40ebee5ba415ab3) ist gemergt. Der [Main-Release 47288645023](https://github.com/joke0071/foliolab-open/actions/runs/47288645023) war erfolgreich. Die [synthetische Abnahme für SW461](release-evidence/sw461-ap43-kraken-order-fx.json) und der offene Nachweis X01 sind auf [`2cbcf141`](https://github.com/joke0071/foliolab-open/commit/2cbcf14196d7830a4aa4dc15ae4a27526505edb4) dokumentiert.
 
 **Historischer Statusabgleich am 2. Dezember 2026 vor Roadmap-Commit `99d58a7`.** Main [`b17801bb`](https://github.com/joke0071/foliolab-open/commit/b17801bbf9ba6b4fd55f2c73864bac0cf6bcb071) enthält SW449 und die in [#506](https://github.com/joke0071/foliolab-open/pull/506) integrierte technische FIFO-Jahresrechnung. [Main-Lauf 46747058311](https://github.com/joke0071/foliolab-open/actions/runs/46747058311) bestand einschließlich Access-Prüfung, Paketabnahme in drei Browsern und gemeinsamem Freigabejob. Der jüngste belegte authentifizierte Abruf mit passenden HTML- und Worker-Bytes gehört zu **SW448**, 1. Dezember, 19:51:56 MEZ. Abschnitt 3 enthält beide Messungen. Für SW449 belegt der [Access-Job](https://github.com/joke0071/foliolab-open/actions/runs/46747058311/job/143014118420) den erwarteten Login-Redirect.
 
@@ -111,6 +111,28 @@ Der Cloudflare-Check meldet für `89cac46c` das Deployment `35e307e0` um 18:26:5
 **X10 für SW452.** [`68827b0d`](https://github.com/joke0071/foliolab-open/commit/68827b0d499b540ff2e9d48233bcd6bd11188ef1) · [Main-Release 46919404952](https://github.com/joke0071/foliolab-open/actions/runs/46919404952) · [SW452-Beleg](release-evidence/sw452-ap45-e08t.json). Der Main-Release und der Cloudflare-Access-Check sind grün. Der anonyme Abruf auf `https://foliolab.pages.dev/x10` lieferte erneut HTTP 302. Der vorhandene Cloud-Chrome-Kontext zeigte unter `/x10` erneut die Portfolioübersicht. In einem separaten Chromium-Kontext ohne Cookies und Worker scheiterte die erste Navigation vor einer HTTP-Antwort. Ein frisches Firefox-Profil erreichte am 2. Dezember 2026 um 17:10:23 UTC über den konfigurierten Proxy mit aktiver TLS-Zertifikatsprüfung die Cloudflare-Access-Anmeldung. Der HTTP-200-Status gehört zur Anmeldeseite. Der Betreiber akzeptiert die ausstehende Cloudflare-Access-Anmeldung als Sandbox-Grenze für Karte 2. Die direkt aus [`e8e5314`](https://github.com/joke0071/foliolab-open/commit/e8e5314bb62aa2d65a19e82f505759206e9a1b5e) gelesenen Dateien `index.html` und `sw.js` stimmen bytegenau mit dem SW452-Produktcommit überein. Beide SHA-256 entsprechen der Release-Referenz und der Worker enthält `foliolab-open-v452`. Die statische Regel `/*` in [`_site/_headers`](../_site/_headers) setzt für beide Routen CSP `frame-ancestors 'none'` und `X-Frame-Options: DENY`. Die authentifizierte Messung der produktiven Antworten steht aus.
 
 ## 4. Aktiver Folgeumfang
+
+### Verbindlicher Arbeitsplan ab 13. Dezember 2026
+
+Dieser Plan hat Vorrang vor historischen Rückstellungen. Die folgenden Ziele sind keine pauschalen Fertigmeldungen. Produktstand, synthetische Prüfungen und externe Abnahme werden getrennt geführt. Eine Dokumentationsänderung reduziert den Restumfang nicht.
+
+**Phase 1 · Fachfunktionen**
+
+| Arbeitspaket | Produktstand und verbindliche Grenze |
+|---|---|
+| 27 · Kraken, AP43/I08 | [Lokaler Abruf und Import](AP43_KRAKEN_LOCAL.md) für ausschließlich `/0/private/Ledgers`. Vollständige Cursor-Kette innerhalb der Dateigrenzen, dieselbe Ledger-ID wie im CSV-Pfad, Widersprüche sperren. Gemeinsame Normalisierung, Vorschau und ausdrückliche Freigabe. Kein Proxy. Browser ohne Direktzugriff verwenden lokalen Abruf oder CSV. Aufgezeichnetes JSON allein bleibt eine Leseansicht. Live-Nachweis X05 offen. |
+| 31 · Verschlüsselter Mehrgeräte-Sync, geplant | Vorhandenen verschlüsselten Export und Restore mit zunächst einem Cloud-Backend verwenden. Schreibvorgänge müssen atomar an die exakte Basisrevision gebunden sein. Auch „Lokal erzwingen“ bezieht sich ausschließlich auf die angezeigte Cloud-Revision. Bei jeder weiteren Änderung erneut fragen. Vor Übernahme des Cloud-Stands zuerst die lokale rollierende Sicherung dauerhaft speichern und bei Fehler abbrechen. Keine Transaktionsverschmelzung oder CRDTs. Unabhängige Sicherheitsprüfung und echter Zwei-Geräte-Test bleiben Abnahmebedingungen. |
+| 25 · Staking | Frei, delegiert und in Rücklösung getrennt ausweisen. Nur belegte Kapitalrückgaben intern ohne Änderung der Anschaffungskosten übertragen, etwa [P-Chain-Rückgabe #627](https://github.com/joke0071/foliolab-open/pull/627). Rewards brauchen eigene Belege. Unklare historische oder besondere Fälle mit Grund zur manuellen Prüfung belassen. Vollständige historische Rekonstruktion bleibt offen. |
+| 14 · Jahresauswertung | [#630](https://github.com/joke0071/foliolab-open/pull/630) liefert die technische FIFO-Überleitung je Position. X04 verlangt ein Depotjahr mit belegten Anfangs- und Schlussstückzahlen, Bewegungen und unabhängiger FIFO-Nachrechnung für dasselbe Konto. Keine Freigabe als gleitender steuerlicher Durchschnitt nach EStG. Bei Exportbedarf Druckansicht und CSV aus derselben Rechnung erzeugen, ohne eigene PDF-Engine. |
+| 26 · Wallet-Historie | [#628](https://github.com/joke0071/foliolab-open/pull/628) und [#629](https://github.com/joke0071/foliolab-open/pull/629) prüfen Nettobewegungen und begrenzte ERC-20-Logmengen. Unabhängiger Live- und Exportabgleich und vollständige native ETH-Historie bleiben offen. |
+| 6, 29, 30 · Marktdaten | Lokale Importe weiterverwenden. Ohne belegtes Nutzungs- und Speicherrecht bleibt der jeweilige Fernabruf deaktiviert. |
+| 15 und weitere CSV-Ereignisklassen | Nur eindeutig belegte Kapitalmaßnahmen und Ereignisklassen automatisieren. Fehlende Kosten, Steuern, Gegenbelege oder Lot-Zuordnungen konkret begründen und zur Prüfung offen lassen. |
+
+**Separater Auftrag [#624](https://github.com/joke0071/foliolab-open/issues/624).** Geplant sind zuerst QR und unterstützte EVM-Ketten, bei BTC Konto-xpub mit Skript- und Adressformat und bei SOL die Pfade `m/44'/501'/0'` und `m/44'/501'/0'/0'`. RPC-Fehler bedeuten unbekannte Aktivität. Sie belegen kein leeres Konto. Hardware folgt erst nach eigener Verifikation.
+
+**Phase 2 · Bestehende Oberfläche konsolidieren.** Erst wenn die Produktentwicklung aus Phase 1 auf main integriert und geprüft ist, Navigation, Import, Fehler- und Leerzustände, Touch-Ziele sowie Hell- und Dunkelmodus vereinheitlichen. Keine zusätzlichen Diagramme, Filter oder Widgets.
+
+**Phase 3 · Schlussaudit.** Erst nach Integration der Oberfläche die bestehenden strikten Invarianten, kombinierten Import, Backup, Restore, Reimport und durchgängige Bedienwege prüfen. Nachweise mit synthetischen Screenshots und vollständiger Browsermatrix führen.
 
 ### P0 · One-Click-Multi-CSV-Import für 5 Anbieter (6 Originalprofile)
 
@@ -230,28 +252,28 @@ Die Speichertransaktion prüft Revision und Zuordnung erneut und verwendet das b
 |---|---|
 | X01 · Kraken | Ein zusammengehöriger Originalfall mit Ausführungen, Ledgerzeilen und Gebührenwährung qualifiziert die Aussage zum jeweiligen Kraken-Dialekt. Die synthetische SW461-Abnahme ist separat belegt. |
 | X03 · Bitpanda | Transaktionen und Gebühren gegen unabhängig belegte Mengen und Cashsaldo zum selben Stichtag prüfen. |
+| X04 · Depotjahr | Zusammengehörige Originalbelege und unabhängige FIFO-Bestätigung für dasselbe Konto und Jahr. |
+| X05 · Kraken | Autorisierter Lesetest mit dokumentierten Rechten, Zeitraum, vollständiger Seitenfolge, Quoten und CSV-Überschneidung ohne Doppelbuchung. |
 | X08 · Mobilgerät | Import, Offline-Wiederöffnung und Undo auf dem beobachteten Gerät mit Browser, OS und Produktstand dokumentieren. Eine Simulation wird als solche ausgewiesen. |
 | X10 · Auslieferung | Auslieferungsbeleg je Produktcommit führen. Paketprüfung, anonymer Zugriffsschutz und authentifizierter Produktivabruf werden entsprechend ihrer tatsächlichen Reichweite dokumentiert. |
 
-**Inaktiv für die weitere Entwicklung:** X02, X04, X05, X06, X07, X09, X11, X12, X13, X14, X15, X16 und X17. Die historischen Definitionen und ihr damaliger Status sind im [Nachweisregister vor der Konsolidierung](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L669) nachlesbar.
+**Inaktiv für die weitere Entwicklung:** X02, X06, X07, X09, X11, X12, X13, X14, X15, X16 und X17. Die historischen Definitionen und ihr damaliger Status sind im [Nachweisregister vor der Konsolidierung](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L669) nachlesbar.
 
 ## 6. Inaktive / zurückgestellte Vorhaben
 
-FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 11 früheren Karten sind ganz oder im ausgewiesenen Restumfang zurückgestellt.
+FolioLab dient der lokalen Vermögens- und Performanceübersicht. Die folgenden 9 früheren Karten sind ganz oder im ausgewiesenen Restumfang zurückgestellt.
 
 | Karte | Vorhaben | Grund für die Rückstellung |
 |---:|---|---|
 | 6 | Automatische VWCE-Referenz | [Lokaler Vergleich und X12-Prüfung](#karte-6--lokale-vwce-referenz--ap46e09t--x12). Für die automatische Vollreihe fehlen Abdeckungs- und Rechtenachweis. |
 | 9 | Trade Republic Österreich | Zusätzlicher Anbieter außerhalb der fünf genutzten Quellen. |
-| 14 | AT-Jahresreport qualifizieren | Die technische FIFO-Auswertung ist dokumentiert. Eine Freigabe für Steuererklärungen liegt außerhalb des Produktzwecks. |
+| 14 | Steuerliche Freigabe | Die FIFO-Nachrechnung und X04 bleiben im aktiven Arbeitsplan. Eine Freigabe für Steuererklärungen liegt außerhalb des Produktzwecks. |
 | 17 | Weitere Broker und Exportdialekte | Zusätzliche Anbieter vergrößern Integrations- und Pflegeaufwand. |
 | 19 | Verknüpfte Objekte allgemein verwalten | Die sichere Kontolöschung gehört zu P0. Die allgemeine Verwaltung beliebiger verknüpfter Objekte ist zurückgestellt. |
 | 25 | Staking und Auszahlungen auf Sonderketten | Die Wallet-Historie prüft lokale Einzelbelege für Avalanche C↔P, Rückgaben von P-Chain-Delegationen und Sonic SFC. Vollständig belegter Sonic-Principal aus eindeutig belegten vollständigen Kauf-Lots kann ausdrücklich ins Journal übernommen werden. Für vollständig belegte P-Chain-Rückgaben ist eine bestätigte interne Umbuchung möglich. Die vollständige historische Rekonstruktion und die AVAX-Originalabnahme bleiben offen. |
-| 27 | Lesende Börsen-API | Zusätzliche Zugangs- und Schlüsselverwaltung entfällt beim lokalen Dateiimport. |
 | 28 | PDF-Parsing | Produktumfang zurückgestellt. [Machbarkeitsprüfung AP43/I09 · FLH06](AP43_PDF_BELEGE_MACHBARKEIT.md) auf SW472: CSV bleibt der Buchungsweg. Für flatex AT und Trade Republic AT fehlt ein autorisiertes Mehrseiten-Belegpaar zum Format- und Dublettenabgleich. |
 | 29 | CoinMarketCap-Originalindex | [X13-Quellenprüfung](#karte-29--coinmarketcap-originalindex--ap46e10c--x13). Der schlüssellose Originalfeed antwortet. Eine Freigabe für Anzeige und Speicherung fehlt. |
 | 30 | CNN-Originalindex | [Synthetische Gegenprobe](#karte-30--cnn-originalindex--ap46e10s--x14). X14 bleibt offen, der Feed bleibt deaktiviert. |
-| 31 | Verschlüsselter Mehrgeräte-Sync | Der Fokus liegt auf einem lokalen Portfolio mit portablem Backup. |
 
 Auch die allgemeine Scanner-Fortsetzung aus Karte 26 ist zurückgestellt. Die gelieferten Teilfunktionen und ihre Beleggrenzen stehen im [bisherigen Kartenregister](https://github.com/joke0071/foliolab-open/blob/2cbcf14196d7830a4aa4dc15ae4a27526505edb4/docs/KONSOLIDIERTE_ROADMAP.md#L107).
 
