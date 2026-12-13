@@ -97,6 +97,12 @@ async function checkPrincipalPortfolio(browser,buys,packet) {
     await principal.getByText('Diese Sonic-Auszahlung ist bereits gebucht.').waitFor();
     assert.deepEqual(await state(),committed);
 
+    if(partial){
+      await choose(partialPacket(7n*10n**18n));
+      await principal.getByText(/Beleg ist bereits anders zugeordnet/).waitFor();
+      assert.equal(await write.count(),0);
+      assert.deepEqual(await state(),committed);
+    }
     await close();
     await page.getByRole('button',{name:'Rückgängig',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('rückgängig gemacht'));
@@ -143,6 +149,15 @@ async function checkPrincipalPortfolio(browser,buys,packet) {
       });
       await restoredPage.waitForFunction(()=>document.querySelector('#toast').textContent.includes('wiederhergestellt'));
       const saved = await readAppState(restoredPage);
+      if(partial){
+        const altered = JSON.parse(reimported.raw);
+        altered.bookings[0].feeEUR = 1;
+        await restoredPage.locator('#backupFile').setInputFiles({
+          name:'synthetic-charged-return.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(altered))
+        });
+        await restoredPage.locator('#toast.toast-error').filter({hasText:'Sonic-Principal'}).waitFor();
+        assert.deepEqual((await readAppState(restoredPage)).portfolio,saved.portfolio);
+      }
       await restoredPage.locator('#sidebarNav [data-page=positions]').click();
       await clickDisclosed(restoredPage.locator('[data-action="wallet-history"][data-id="stake-watch"]'));
       const restoredLink=restoredPage.locator('[data-saved-principal]').getByRole('link');

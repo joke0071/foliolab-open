@@ -678,6 +678,13 @@ function importedTransferOrder(model,ordered){
  return result;
 }
 
+// The supported SFC funding is sponsored and moves the same native amount
+// between two positions of one account. Never absorb charges into principal.
+export function matchesSonicFunding(booking,accountId){
+ return booking?.type==='transfer'&&booking.external===false&&booking.accountId===accountId&&
+  booking.quantityExact===booking.targetQuantityExact&&booking.feeEUR===0&&booking.taxEUR===0;
+}
+
 function validateSonicPrincipalLinks(model){
  const entries=(model.journalEntries??[]).filter(entry=>entry.source===SONIC_PRINCIPAL);
  const proofs=new Map();
@@ -702,14 +709,15 @@ function validateSonicPrincipalLinks(model){
    if(returned.length!==lots.length||returned.some((lot,i)=>Object.keys(lot).some(key=>lot[key]!==lots[i][key])))
     throw Error('Sonic-Principal: Teil-Lots widersprechen der Delegation.');
   }
-  if(claims.has(entry.evidenceIds[1])||proofs.has(fundingEntry?.id)||
+  if(entry.evidenceIds.some(hash=>claims.has(hash))||proofs.has(fundingEntry?.id)||
    !b||b.type!=='transfer'||b.date!==entry.date||b.journalEntryId!==entry.id||b.reconciliationStatus!==SONIC_PRINCIPAL||
    b.external!==false||b.amountEUR!==null||b.amountExactEUR!==null||b.unitPrice!==null||b.fxRate!==null||
+   b.feeEUR!==0||b.taxEUR!==0||b.costsVerified!==false||b.fxRateDate!==null||b.fxSource!==null||
    b.positionId!==out.positionId||b.targetPositionId!==incoming.positionId||b.accountId!==out.accountId||
    b.quantityExact!==quantity||b.targetQuantityExact!==quantity||b.transferMatch||b.cashPositionId!==null||flows.has(b.id)||
    entry.postings.some(p=>{const position=positions.get(p.positionId);return position?.wallet?.enabled||
-    position?.coinId!=='sonic-3'||position?.kind!=='crypto'||position.accountId!==p.accountId;})||
-   funding?.type!=='transfer'||funding.external!==false||funding.notes!=='0x'+entry.evidenceIds[2]||
+    position?.coinId!=='sonic-3'||position?.kind!=='crypto'||position.currency!=='EUR'||position.accountId!==p.accountId;})||
+   !matchesSonicFunding(funding,out.accountId)||funding.notes!=='0x'+entry.evidenceIds[2]||
    funding.positionId!==incoming.positionId||funding.targetPositionId!==out.positionId||funding.quantityExact!==exact(total)||
    !fundingEntry||fundingEntry.type!=='transfer'||fundingEntry.date!==funding.date||
    fundingEntry.date>entry.date||fundingEntry.date===entry.date&&fundingEntry.sequence>=entry.sequence||
@@ -723,7 +731,7 @@ function validateSonicPrincipalLinks(model){
      buy.quantityExact!==lot.quantityExact||(lots&&buy.date!==lot.date);
    }))
    throw Error('Sonic-Principal: ursprüngliche Buchung oder Lot-Verknüpfung fehlt.');
-  claims.add(entry.evidenceIds[1]);
+  for(const hash of entry.evidenceIds)claims.add(hash);
   proofs.set(fundingEntry.id,original);
   proofs.set(entry.id,expected);
  }

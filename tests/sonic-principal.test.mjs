@@ -283,3 +283,61 @@ test('a net payment with a penalty is visible separately and does not release a 
   assert.throws(()=>previewSonicPrincipal(model,selected(model),packet,result),/Abzug/);
   assert.deepEqual(model,before);
 });
+
+test('Sonic restore rejects invented valuation, charges and inconsistent funding on full and partial returns',async()=>{
+  for(const [packet,buys] of [[principalPacket(),undefined],[principalPacket(),pairedBuys],[partialPacket(),pairedBuys]]){
+    const model=principalPortfolio(packet,buys);
+    const saved=backup(stageSonicPrincipal(model,await plan(model,packet)));
+    for(const change of [
+      b=>{b.feeEUR=1;}, b=>{b.taxEUR=1;}, b=>{b.costsVerified=true;},
+      b=>{b.fxRateDate=b.date;}, b=>{b.fxSource='synthetic';},
+      (_,f)=>{f.targetQuantityExact='1';}, (_,f)=>{f.feeEUR=1;}, (_,f)=>{f.taxEUR=1;},
+      (_,f)=>{f.accountId='another-account';},
+      (_,f,m)=>{m.positions.find(p=>p.id==='free-ledger').currency='USD';}
+    ]){
+      const altered=JSON.parse(saved);
+      change(altered.bookings[0],altered.bookings.find(b=>b.id==='funding-transfer'),altered);
+      assert.throws(()=>safeImport(altered),/Sonic-Principal/,String(change));
+    }
+    assert.equal((await plan(safeImport(JSON.parse(saved)),packet)).status,'already');
+  }
+});
+
+test('Sonic preview cannot use a different native asset or a charged or inconsistent delegation',async()=>{
+  for(const change of [
+    (watch)=>{watch.coinId='ethereum';},
+    (_,funding)=>{funding.feeEUR=1;}, (_,funding)=>{funding.taxEUR=1;},
+    (_,funding)=>{funding.targetQuantityExact='1';}, (_,funding)=>{funding.accountId='another-account';}
+  ]){
+    const packet=partialPacket(),model=principalPortfolio(packet,pairedBuys);
+    change(model.positions.find(p=>p.id==='free-watch'),model.bookings.find(b=>b.id==='funding-transfer'));
+    const before=structuredClone(model);
+    await assert.rejects(plan(model,packet),/Wallet|Delegation/);
+    assert.deepEqual(model,before);
+  }
+});
+
+test('only an identical Sonic transfer is already booked, reused evidence stays open',async()=>{
+  const packet=partialPacket(),base=principalPortfolio(packet,pairedBuys);
+  const saved=roundtrip(stageSonicPrincipal(base,await plan(base,packet)));
+  const before=backup(saved);
+  for(const key of ['request','withdrawal']){
+    const other=structuredClone(packet);
+    const receipt=other.evidence.receipts[key];
+    const log=other.evidence.matchingLifecycleLogs.find(l=>l.transactionHash===receipt.transactionHash);
+    log.transactionHash=receipt.transactionHash=receipt.logs[0].transactionHash='0x'+'ed'.repeat(32);
+    await assert.rejects(plan(saved,other),/Beleg/);
+  }
+  await assert.rejects(plan(saved,partialPacket(7n*10n**18n)),/Beleg/);
+  // The same payment and opaque hashes cannot stand for a larger delegation.
+  const larger=structuredClone(packet),{funding}=larger.principal;
+  const increment=value=>'0x'+(BigInt(value)+1n).toString(16).padStart(value.length-2,'0');
+  for(const anchor of Object.values(larger.evidence.anchors)) anchor.stakeAtValidator=increment(anchor.stakeAtValidator);
+  funding.before.delegatorBalance=increment(funding.before.delegatorBalance);
+  funding.receipt.logs[0].data=increment(funding.receipt.logs[0].data);
+  funding.valueCalls[0].value=increment(funding.valueCalls[0].value);
+  await assert.rejects(plan(saved,larger),/Beleg/);
+  assert.equal(backup(saved),before);
+  base.bookings.find(b=>b.id==='other-buy').notes=packet.evidence.receipts.withdrawal.transactionHash;
+  await assert.rejects(plan(base,packet),/Beleg/);
+});

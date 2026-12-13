@@ -1,7 +1,7 @@
 import {linkedObjectBookings} from './position-bookings.js';
 import {exact,units} from './decimal.js';
 import {FX_UNKNOWN} from './fx-state.js';
-import {sonicReturnLots,directSonicPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
+import {matchesSonicFunding,sonicReturnLots,directSonicPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
 import {verifySonicPrincipalFunding} from './sonic-withdrawal-history.js';
 
 function requireProof(value,message) {
@@ -13,10 +13,6 @@ export function previewSonicPrincipal(model,selected,packet,result) {
   const {locator,withdrawalTxid,payment,date} = result;
   requireProof(result.status==='matched' && payment && withdrawalTxid,'Bestätigte Auszahlung fehlt.');
   const id = 'sonic-sfc:' + withdrawalTxid;
-  if (model.journalEntries.some(entry=>entry.id===id||entry.source===SONIC_PRINCIPAL&&
-      entry.evidenceIds?.includes(locator.birth.txid.slice(2)))||model.bookings.some(booking=>booking.id===id||booking.notes===withdrawalTxid)) {
-    return {status:'already'};
-  }
   requireProof(payment.penaltyBaseUnits==='0'&&payment.redelegatedBaseUnits==='0',
     'Abzug oder Wiederdelegation erfordert eine eigene Zuordnung.');
   const paid = BigInt(payment.paidBaseUnits);
@@ -27,20 +23,34 @@ export function previewSonicPrincipal(model,selected,packet,result) {
     position.wallet?.enabled&&position.wallet.address.toLowerCase()===locator.owner);
   const liquidWatch = watch.filter(({wallet})=>wallet.chain==='evm'&&Number(wallet.chainId)===146);
   const stakeWatch = watch.filter(({wallet})=>wallet.chain==='sonic-stake'&&wallet.contract===locator.validatorId);
-  const representative = links=>links.length===1&&links[0].valuationMode==='excluded'&&
+  const representative = links=>links.length===1&&links[0].kind==='crypto'&&links[0].coinId==='sonic-3'&&
+    links[0].wallet.decimals===18&&links[0].valuationMode==='excluded'&&
     model.positions.find(position=>position.id===links[0].representedByPositionId&&position.accountId===selected.accountId&&
       position.kind==='crypto'&&position.coinId==='sonic-3'&&position.currency==='EUR'&&!position.wallet?.enabled&&
       position.valuationMode==='included'&&!position.representedByPositionId);
   const from = representative(stakeWatch), to = representative(liquidWatch);
   requireProof(from&&to&&from.id!==to.id,'Freie und delegierte Wallet benötigen getrennte, bereits verknüpfte Journalpositionen.');
-  requireProof(units(from.quantityExact)===funding.total&&units(to.quantityExact)===funding.liquidBefore,
-    'Die Journalpositionen stimmen nicht mit dem belegten Ausgangsbestand überein.');
+  const evidenceIds = [withdrawalTxid,locator.birth.txid,funding.txid].map(hash=>hash.slice(2));
   const ref = model.bookings.filter(b=>b.notes===funding.txid);
   const original = ref[0], entry = model.journalEntries.find(e=>e.id===original?.journalEntryId);
+  const fundingMatches = ref.length===1&&matchesSonicFunding(original,selected.accountId)&&
+    original.positionId===to.id&&original.targetPositionId===from.id&&original.date===funding.date&&
+    units(original.quantityExact)===funding.total;
+  const existing = model.journalEntries.find(entry=>entry.id===id);
+  if(existing?.source===SONIC_PRINCIPAL && existing.date===date &&
+     fundingMatches && existing.sonicPrincipal.fundingId===original.id &&
+     evidenceIds.every((hash,i)=>existing.evidenceIds[i]===hash) &&
+     existing.postings[0].positionId===from.id && existing.postings[1].positionId===to.id &&
+     existing.postings[1].quantityDeltaExact===exact(paid) &&
+     model.bookings.some(b=>b.id===id&&b.journalEntryId===id)) return {status:'already'};
+  requireProof(!existing && !model.journalEntries.some(entry=>entry.source===SONIC_PRINCIPAL&&
+    entry.evidenceIds.some(hash=>evidenceIds.includes(hash))) &&
+    !model.bookings.some(b=>b.id===id||b.notes===withdrawalTxid||b.notes===locator.birth.txid),
+    'Mindestens ein Beleg ist bereits anders zugeordnet. Bitte bestehende Buchungen prüfen.');
+  requireProof(units(from.quantityExact)===funding.total&&units(to.quantityExact)===funding.liquidBefore,
+    'Die Journalpositionen stimmen nicht mit dem belegten Ausgangsbestand überein.');
   const stakeEntries = model.journalEntries.filter(e=>e.postings.some(p=>p.positionId===from.id));
-  requireProof(ref.length===1&&original.type==='transfer'&&original.positionId===to.id&&original.targetPositionId===from.id&&
-    original.external===false&&original.date===funding.date&&units(original.quantityExact)===funding.total&&
-    stakeEntries.length===1&&stakeEntries[0]===entry,
+  requireProof(fundingMatches&&stakeEntries.length===1&&stakeEntries[0]===entry,
     'Die ursprüngliche Delegation benötigt genau einen zugehörigen Journaltransfer mit Transaktionshash als Notiz.');
   const opening = model.openingPositions.find(o=>o.positionId===from.id);
   requireProof(opening?.quantityExact==='0'&&
@@ -69,7 +79,7 @@ export function previewSonicPrincipal(model,selected,packet,result) {
   return {status:'ready',id,date,fromId:from.id,toId:to.id,from:from.name,to:to.name,
     quantity:exact(paid),fundingId:original.id,
     ...(paid<funding.total ? {fundingLots:lots,lots:sonicReturnLots(lots,paid)} : {lots}),
-    evidenceIds:[withdrawalTxid,locator.birth.txid,funding.txid].map(hash=>hash.slice(2))};
+    evidenceIds};
 }
 
 export function stageSonicPrincipal(model,plan) {
