@@ -43,9 +43,9 @@ function checkHistory(session){
 }
 
 async function checkEthereumPreview(page,baseline,{conflict=false}={}){
- const {log,trace}=ethereumLedgerRows;
+ const {log,trace,native,withdrawal}=ethereumLedgerRows;
  const hashOnly=row=>({...row,'Operation Hash':row['Operation Hash'].split(':')[2]});
- const csv=ethereumLedgerCSV([log,trace,hashOnly(log),hashOnly(trace),{...log,'Account xpub':'foreign synthetic wallet'}]);
+ const csv=ethereumLedgerCSV([log,trace,native,withdrawal,hashOnly(log),hashOnly(trace),{...log,'Account xpub':'foreign synthetic wallet'}]);
  await page.locator('#mobileNav [data-page="bookings"]').click();
  await openCSVFromBookings(page);await selectCSVFormat(page,'preview');
  await page.locator('#csvFile').setInputFiles(file('synthetic-ethereum.csv','text/csv',Buffer.from(csv)));
@@ -53,12 +53,14 @@ async function checkEthereumPreview(page,baseline,{conflict=false}={}){
  await scopes.nth(0).selectOption('w02-token');await scopes.nth(1).selectOption('w02-eth');await scopes.nth(2).selectOption('w02-token');
  const rows=await page.locator('#csvReview details').all();
  for(const row of rows)await row.locator('summary').press('Enter');
- assert.equal(rows.length,5);
+ assert.equal(rows.length,7);
  assert.match(await rows[0].innerText(),conflict?/Widersprüchliche Ethereum-Historie/:/Quellenüberschneidung belegt · ERC-20-Log 3/);
  assert.match(await rows[0].innerText(),/1\.234567890123456789012345/);
  assert.match(await rows[1].innerText(),conflict?/Widersprüchliche Ethereum-Historie/:/Quellenüberschneidung belegt · Interner ETH-Transfer · Blockscout-Index 2/);
- if(conflict)for(const row of rows.slice(0,2))assert.doesNotMatch(await row.innerText(),/Quellenüberschneidung belegt/);
- for(const row of rows.slice(2)){
+ assert.match(await rows[2].innerText(),conflict?/Widersprüchliche Ethereum-Historie/:/Quellenüberschneidung belegt · Direkter ETH-Eingang/);
+ assert.match(await rows[3].innerText(),conflict?/Widersprüchliche Ethereum-Historie/:/Quellenüberschneidung belegt · ETH-Protokollauszahlung · Index 81/);
+ if(conflict)for(const row of rows.slice(0,4))assert.doesNotMatch(await row.innerText(),/Quellenüberschneidung belegt/);
+ for(const row of rows.slice(4)){
   assert.match(await row.innerText(),/ungeklärt/);assert.doesNotMatch(await row.innerText(),/Quellenüberschneidung belegt/);
  }
  assert.ok(await page.locator('#saveDialog').isDisabled());
@@ -341,6 +343,6 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   }finally{await other.close();}
 
   assert.deepEqual(errors,[]);
-  console.log('CARD 26 '+name+' '+browser.version()+': 4 one-page scanner steps and full fetch equal; 6 exact events including one protocol withdrawal, UTC/24 decimals, unknown balances; tab restarts, double clicks, abort, expiry, corruption, scope/revision/reorg/loop zero writes; Ledger BTC, ERC-20 log and internal ETH overlap/conflicts and encrypted UI restore PASS');
+  console.log('CARD 26 '+name+' '+browser.version()+': 4 one-page scanner steps and full fetch equal; 6 exact events including one protocol withdrawal, UTC/24 decimals, unknown balances; tab restarts, double clicks, abort, expiry, corruption, scope/revision/reorg/loop zero writes; Ledger BTC, ERC-20 log, direct ETH, withdrawal and internal ETH overlap/conflicts and encrypted UI restore PASS');
  }finally{await context.close();await browser.close();}
 }

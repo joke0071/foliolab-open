@@ -4,7 +4,10 @@ import {fetchEthereumHistory} from '../src/ethereum-history.js';
 import {parseLedgerLiveCSV,previewLedgerLive} from '../src/ledger-live.js';
 import {historyEventId} from '../src/wallet-history-core.js';
 import {acceptHistory,ethereumHistoryWalletScope,ethereumHistoryScopeChanged,historyPreview} from '../src/wallet-history-state.js';
-import {backup,safeImport} from '../src/model.js';
+import {planBookingFileSelection} from '../src/shared-import.js';
+import {inspectCSVBytes} from '../src/csv-intake.js';
+import {previewNativeWalletImport} from '../src/native-wallet-import.js';
+import {blankModel,backup,safeImport} from '../src/model.js';
 import {ledgerCSV,ledgerModel} from './ledger-live-fixture.mjs';
 import {B,C,H} from './ethereum-history-fixtures.mjs';
 import {address,contract,card26Provider,expectedEvents,expectedDeltas,card26LedgerModel,ledgerXpub,
@@ -207,9 +210,9 @@ test('Card 26: incompatible Ledger identity, chain, locator, fee, quantity and c
 });
 
 const {log,trace}=ethereumLedgerRows;
-async function ethereumModel(){
+async function ethereumModel(protocol=false){
  let model=addCard26EthereumPositions(ledgerModel());
- const result=await fetchHistory(card26Provider(),{wallets:[{accountId:'own',address}]});
+ const result=await fetchHistory(card26Provider({protocol}),{compareRange:protocol,wallets:[{accountId:'own',address}]});
  // Add equal-valued events in the same transaction at different locators.
  for(const [kind,index] of [['log','3'],['instruction','2']]){
   const event=result.replay.events.find(e=>e.locator.kind===kind&&e.locator.index===index);
@@ -331,4 +334,51 @@ test('Card 26: an unobserved single raw unit on a second contract cannot cancel 
  assert.deepEqual(r.range.rows.map(x=>x.difference),['0','0','1']);
  assert.deepEqual(r.range.rows[2],{contract:second,start:String(initial),end:String(initial+1n),delta:'0',difference:'1'});
  assert.equal(r.coverage,'partial');
+});
+
+test('Card 26: exact native receipt and transactionless withdrawal link only to their own scanner event',async()=>{
+ const {native,withdrawal}=ethereumLedgerRows,model=await ethereumModel(true);
+ for(const m of [model,safeImport(JSON.parse(backup(model,{includeHistory:true})))]){
+  const before=JSON.stringify(m),p=previewEthereum(m,[native,withdrawal]);
+  assert.deepEqual(p.operations.map(r=>[r.overlap?.kind,r.walletReferences[0]?.quantityBaseUnits,r.issues]),[
+   ['subindex','200',[]],['withdrawal','2000000000',[]]
+  ]);
+  assert.equal(p.writeEnabled,false);
+  for(const row of [native,withdrawal]){
+   const ref=row['Operation Hash'];
+   for(const patch of [{'Operation Type':'OUT'},{'Operation Fees':''},{'Operation Fees':'0.000000000000000001'},
+    {'Operation Amount':'0.000000000000000201'},{'Operation Date':'2025-01-03T00:00:00Z'},
+    {'Account xpub':C},{'Operation Hash':ref.replace(/0x\w+$/,H(45))},{'Operation Hash':ref.replace('155:1:','155:5:')}]){
+    const [wrong]=previewEthereum(m,[{...row,...patch}]).operations;
+    assert.equal(wrong.overlap,null);assert.deepEqual(wrong.walletReferences,[]);
+   }
+   assert.equal(previewEthereum(m,[row],()=>true).operations[0].overlap,null);
+   const duplicate={...row,'Operation Hash':ref.replace(/0x\w+$/,H(45))};
+   assert.ok(previewEthereum(m,[row,duplicate]).operations.every(r=>!r.overlap));
+  }
+  for(const ref of [withdrawal['Operation Hash'].replace(':55:',':56:'),withdrawal['Operation Hash'].replace(':81:',':80:'),H(1)])
+   assert.equal(previewEthereum(m,[{...withdrawal,'Operation Hash':ref}]).operations[0].overlap,null);
+  assert.equal(JSON.stringify(m),before);
+ }
+ assert.equal(previewEthereum(await ethereumModel(),[withdrawal]).operations[0].overlap,null);
+ for(const mutate of [
+  (s,e)=>{e.source='provider';},(s,e)=>{e.recipient=C;},s=>s.issues.push('withdrawals-unavailable')
+ ]){
+  const copy=structuredClone(model),session=copy.walletHistory.sessions.find(s=>s.walletKey==='w02-eth');
+  mutate(session,session.events.find(e=>e.locator.kind==='withdrawal'));
+  assert.equal(previewEthereum(copy,[withdrawal]).operations[0].overlap,null);
+ }
+});
+
+test('Card 26: local references never book a second ETH inflow through the financial importer',()=>{
+ const model=blankModel(),rows=Object.values(ethereumLedgerRows);
+ const file=inspectCSVBytes(Buffer.from(ethereumLedgerCSV(rows)),{name:'synthetic-ledger.csv'});
+ const held=planBookingFileSelection(model,[file],{accounts:{},transfers:{}});
+ assert.equal(held.count,0);assert.equal(held.draft,model);assert.equal(held.findings.length,rows.length);
+ for(const row of rows){
+  const {operations}=parseLedgerLiveCSV(ethereumLedgerCSV([row])),m=blankModel();
+  const p=previewNativeWalletImport(m,{operations,receipts:[]},{partial:true});
+  assert.equal(p.draft,m);assert.match(p.findings[0].reason,/Ethereum.*Vorschau/);
+  assert.throws(()=>previewNativeWalletImport(m,{operations,receipts:[]}),/Ethereum.*Vorschau/);
+ }
 });

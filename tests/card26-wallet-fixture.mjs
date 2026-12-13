@@ -49,6 +49,10 @@ export function addCard26EthereumPositions(model){
  return model;
 }
 export const ethereumLedgerRows={
+ native:{'Currency Ticker':'ETH','Operation Date':expectedEvents[1][4],'Operation Amount':'0.0000000000000002',
+  'Operation Hash':`eip155:1:${H(1)}:native:${blocks[0].hash}`},
+ withdrawal:{'Currency Ticker':'ETH','Operation Date':expectedEvents[3][4],'Operation Amount':'0.000000002',
+  'Operation Hash':`eip155:1:withdrawal:81:55:${blocks[1].hash}`},
  log:{'Currency Ticker':'TEST','Operation Date':expectedEvents[0][4],'Operation Amount':'1.234567890123456789012345',
   'Operation Hash':`eip155:1:${H(1)}:log:3:${contract}`},
  trace:{'Currency Ticker':'ETH','Operation Date':expectedEvents[3][4],'Operation Amount':'0.000000000000000015',

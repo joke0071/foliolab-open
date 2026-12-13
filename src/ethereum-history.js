@@ -3,7 +3,7 @@ import {PUBLIC_EVM_NETWORKS,walletBalanceExact} from './market.js';
 import {ETH_RPC,ETH_LST_CONTRACTS} from './ethereum-fallback.js';
 import {validateAddress} from './blockchain-adapters.js';
 import {sourceDigest} from './import-identity.js';
-import {validateHistoryEvent,dedupeHistoryEvents,replayWalletHistory,reconcileWalletHistory} from './wallet-history-core.js';
+import {ETH_WITHDRAWAL_SOURCE,validateHistoryEvent,dedupeHistoryEvents,replayWalletHistory,reconcileWalletHistory} from './wallet-history-core.js';
 const TRANSFER='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 const addr=v=>validateAddress('1',v).toLowerCase();
 const hash=v=>{if(typeof v!=='string'||!/^0x[0-9a-f]{64}$/i.test(v))throw Error('invalid-hash');return v.toLowerCase();};
@@ -224,7 +224,7 @@ async function withdrawalWindow({wallet,tip,rpc,read,host,observedAt,signal}){
      txid:null,txIndex:null,blockHeight:String(height),blockHash,recipient,
      locator:{kind:'withdrawal',index:String(id),subindex:String(validator)},
      type:'protocol_withdrawal',quantityBaseUnits:String(wei),timestamp:new Date(Number(stamp)*1000).toISOString(),
-     status:'confirmed',finality:'finalized',source:'ethereum-rpc.publicnode.com + eth.blockscout.com',
+     status:'confirmed',finality:'finalized',source:ETH_WITHDRAWAL_SOURCE,
      qualityCode:'eip4895',coverage:'verified',observedAt}));
    }
    if(rows.size)throw Error('withdrawal-conflict');

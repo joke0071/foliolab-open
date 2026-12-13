@@ -131,6 +131,12 @@ function reviewFailedSolanaFees(model,rows,partial,findings){
 function ledgerEvents(model,rows,held,partial,findings){
  const events=new Map(),ignored=[];
  for(const row of reviewFailedSolanaFees(model,rows,partial,findings)){
+  // Local event locators are documentary annotations, never independent funding.
+  if(/^\s*eip155:/i.test(row.txid)){
+   const reason='Ledger Live: Lokale Ethereum-Ereignisreferenz nur in der Vorschau abgleichen.';
+   if(!partial)throw Error(reason);
+   findings.push({id:ledgerEventKey(row),reason});continue;
+  }
   if(row.status!=='Confirmed'&&!row.failedFeeId||isLedgerSpam(row)||feeOnly.has(row.type)&&row.feeExact==='0'){
    ignored.push(row.status!=='Confirmed'?'Ledger Live: nicht bestätigte Operation.':'Ledger Live: Operation ohne belegte Bestandswirkung.');
    continue;

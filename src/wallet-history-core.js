@@ -7,6 +7,7 @@
  * included fee; otherwise the fee is an additional balance delta.
  * No network, storage, model, prices, current clock or implicit zero opening.
  */
+export const ETH_WITHDRAWAL_SOURCE='ethereum-rpc.publicnode.com + eth.blockscout.com';
 export const HISTORY_COVERAGE=Object.freeze(['verified','partial','missing','unsupported','unconfirmed','error']);
 const SEVERITY={verified:0,partial:1,missing:2,unconfirmed:3,unsupported:4,error:5};
 const TYPES=['protocol_withdrawal','incoming','outgoing','internal_transfer','fee','staking_reward','swap','unknown'];

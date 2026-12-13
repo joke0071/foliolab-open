@@ -2,11 +2,11 @@ import {validateCosmosRewardSession,validateCosmosHistoryPositions} from './cosm
 import {sourceDigest} from './import-identity.js';
 import {validateHistoryQuotes} from './wallet-history-valuation.js';
 /** Accepted read-only history is part of the existing revisioned portfolio record. */
-import {validateHistoryEvent,replayWalletHistory,HISTORY_COVERAGE,dedupeHistoryEvents} from './wallet-history-core.js';
+import {ETH_WITHDRAWAL_SOURCE,validateHistoryEvent,replayWalletHistory,HISTORY_COVERAGE,dedupeHistoryEvents} from './wallet-history-core.js';
 const label=(v,n=200)=>{if(typeof v!=='string'||!v||v.length>n||/[\u0000-\u001f]/.test(v))throw Error('Ungültige Historienkennung.');return v;};
 const integer=v=>{if(typeof v!=='string'||! /^(0|-?[1-9]\d{0,99})$/.test(v))throw Error('Ungültige historische Rohmenge.');return v;};
 const utc=v=>{if(typeof v!=='string'||new Date(v).toISOString()!==v)throw Error('Ungültiger Historienzeitpunkt.');return v;};
-const source=v=>{v=label(v,1000);if(v.includes('://'))return new URL(v).hostname;return /^[a-zA-Z0-9 .:_-]{1,180}$/.test(v)?v:'provider';};
+const source=v=>{v=label(v,1000);if(v===ETH_WITHDRAWAL_SOURCE)return v;if(v.includes('://'))return new URL(v).hostname;return /^[a-zA-Z0-9 .:_-]{1,180}$/.test(v)?v:'provider';};
 function stream(v){
  if(!HISTORY_COVERAGE.includes(v.coverage?.status))throw Error('Ungültige historische Coverage.');
  return {network:label(v.network),chainId:label(v.chainId),accountId:label(v.accountId),assetId:label(v.assetId),contract:v.contract==null?null:label(v.contract),mint:v.mint==null?null:label(v.mint),decimals:v.decimals,throughBlock:integer(v.throughBlock),opening:v.opening?{quantityBaseUnits:integer(v.opening.quantityBaseUnits),beforeBlock:integer(v.opening.beforeBlock),source:source(v.opening.source)}:null,coverage:{status:v.coverage.status,fromBlock:integer(v.coverage.fromBlock),toBlock:integer(v.coverage.toBlock),tipHash:v.coverage.tipHash==null?null:label(v.coverage.tipHash),source:source(v.coverage.source)}};

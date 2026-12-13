@@ -10,6 +10,8 @@ export function ledgerLiveMarkup(model,preview,{limit=50}={}){
   (['evm','erc20'].includes(row.network)?'':'<p>'+row.walletReferences.length+' gleich referenzierte Wallet-Ereignisse. Gleicher Hash beweist keine eindeutige Operation oder zusätzliche Bestandsbewegung.</p>')+
   (row.overlap?'<p>'+esc('Quellenüberschneidung belegt · '+(row.overlap.kind==='log'?'ERC-20-Log '+row.overlap.index:
    row.overlap.kind==='instruction'?'Interner ETH-Transfer · Blockscout-Index '+row.overlap.index:
+   row.overlap.kind==='withdrawal'?'ETH-Protokollauszahlung · Index '+row.overlap.index:
+   row.overlap.kind==='subindex'?'Direkter ETH-Eingang':
    'Bitcoin-Ausgang '+row.overlap.output+' · Ledger Live und Wallet-Historie belegen denselben Eingang.'))+'</p>':'')+
   (row.movement?'<p>'+esc('Belegte Walletwirkung '+row.movement.walletDelta+' BTC · Principal '+row.movement.principal+' BTC · eigener Gebührenabzug '+row.movement.ownFee+' BTC')+'</p>':'')+
   (row.purchaseEvidence?'<p>'+esc('Vorhandene Kaufbeleggruppe: '+row.purchaseEvidence.receiptCount+' Belege · Status '+row.purchaseEvidence.status+' · '+row.purchaseEvidence.netBTC+' BTC · '+row.purchaseEvidence.fiatEUR+' EUR laut Kaufbelegen. Zuordnung bezieht sich auf die vorhandene Wallet-Historie; keine automatische Ledger- oder Steuerbasisübernahme.')+'</p>':'')+
