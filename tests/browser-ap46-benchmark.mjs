@@ -9,11 +9,12 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
  const page=await context.newPage();
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
- const read=()=>page.evaluate(async()=>{
+ const record=()=>page.evaluate(async()=>{
   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
   const db=await openPortfolioDB();
-  try{return JSON.parse((await readPortfolioRecord(db)).raw);}finally{db.close();}
+  try{return await readPortfolioRecord(db);}finally{db.close();}
  });
+ const read=async()=>JSON.parse((await record()).raw);
  const seed=model=>page.evaluate(async snapshot=>{
   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
   const store=new PortfolioStorage();await store.initialize();await store.save(snapshot);store.close();
@@ -192,7 +193,28 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await page.locator('#localBenchmarkImportStatus').filter({hasText:'Referenz entfernt.'}).waitFor();
   await upload(historical.csv.replace(historicalBenchmark.first,'2019-07-23'),/25\.07\.2019 bis 31\.12\.2028/);
   assert.deepEqual((await read()).localBenchmarks,[]);
-  await upload(historical.csv);
+  const check=page.locator('#localBenchmarkControl');
+  const control=async csv=>check.setInputFiles({name:'control.csv',mimeType:'text/csv',
+   buffer:Buffer.from(csv.replaceAll('Synthetic historical VWCE','Synthetic control'))});
+  const untouched=await record();
+  await context.setOffline(true);
+  await control(historical.csvWithGap);
+  await upload(historical.csv,/2020-06-02.*Prüfdatei/);
+  assert.deepEqual(await record(),untouched);
+  await control(historical.csv.replace(';80;',';80.01;'));
+  await upload(historical.csv,/2019-07-25.*weichen ab/);
+  assert.deepEqual(await record(),untouched);
+  await control(historical.csv);
+  await upload(historical.csv,/Referenz lokal gespeichert.*1533 übereinstimmende.*2019-07-25.*2025-08-01/);
+  const paired=await record();
+  assert.equal(paired.revision,untouched.revision+1);
+  assert.doesNotMatch(paired.raw,/Synthetic control/);
+  assert.equal(await check.evaluate(e=>e.files.length),0);
+  await control(historical.csv);
+  await upload(historical.csv,/Referenz bereits vorhanden.*1533 übereinstimmende/);
+  assert.deepEqual(await record(),paired);
+  await assertFits();
+  await context.setOffline(false);
   await assertHistoricalComparison(/26\.07\.2019.*31\.07\.2025/,full);
   const identity=page.locator('#localBenchmarkIdentity');
   assert.match(await identity.innerText(),/Adjustierter Schlusskurs.*CSV 25\.07\.2019 bis 01\.08\.2025/);

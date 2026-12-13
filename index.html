@@ -197,6 +197,8 @@
     <form id="localBenchmarkImport">
      <p class="small-help" id="localBenchmarkCsvHelp">CSV-Spalten: Date, TotalReturn, Name, Ticker, MIC, ISIN, Currency. Date ist das lokale Handelsdatum, Currency die Handelswährung. VWCE auf Xetra (IE00BK5BQT80, XETR, EUR): 25.07.2019 bis 31.12.2028. Vanguard weist den Fonds-NAV in USD aus. Verwende für den Renditevergleich eine belegte Total-Return-Reihe oder ertragsbereinigte Xetra-Schlusskurse (AdjustedTotalReturn). Reine Kursreihen verwenden PriceReturn. Fremdwährungen benötigen EURPerUnit und FXDate. Weitere Referenzen für XETR, XFRA, XNYS und XNAS: 2021–2028, höchstens fünf Jahre je Referenz. Dateilimit: 1,5 MB und 2.500 Kurszeilen.</p>
      <label class="field"><span>Referenz-CSV</span><input id="localBenchmarkFile" type="file" accept=".csv,text/csv" required aria-describedby="localBenchmarkCsvHelp"></label>
+     <label class="field"><span>VWCE-Prüfdatei (optional)</span><input id="localBenchmarkControl" type="file" accept=".csv,text/csv" aria-describedby="localBenchmarkControlHelp"></label>
+     <p class="small-help" id="localBenchmarkControlHelp">Für den Tagesabgleich zwei unabhängig bezogene, zulässige Xetra-Reihen ab 25.07.2019 mit gleichem Enddatum wählen. In beiden Dateien AdjustedTotalReturn statt TotalReturn und unterschiedliche Quellen unter Name verwenden. Nur die erste Reihe wird bei Übereinstimmung gespeichert. Herkunft und Rechte selbst prüfen.</p>
      <button type="submit" class="btn outline">Referenz importieren</button>
      <button type="button" class="btn outline" id="localBenchmarkRemove" hidden>Gewählte Referenz entfernen</button>
      <p class="small-help" id="localBenchmarkImportStatus" role="status"></p>
