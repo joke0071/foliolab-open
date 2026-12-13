@@ -306,10 +306,15 @@ export function replaySonicWithdrawal(evidence) {
  * undelegation. The two archive balances and exact receipt/trace are required. */
 export function verifySonicPrincipalFunding(evidence, funding, paid) {
   const before = readAnchor(evidence, funding?.before);
-  const after = readAnchor(evidence, evidence.anchors.beforeRequest);
+  const start = readAnchor(evidence, evidence.anchors.beforeRequest);
+  const after = funding.after===undefined ? start : readAnchor(evidence,funding.after);
   const owner = evidence.delegator, validator = evidence.validatorId;
   const total = after.balances[stake(validator)];
-  const remaining = total - paid;
+  const available = start.balances[stake(validator)];
+  const remaining = available - paid;
+  requireEvidence(after.request.status==='no-current-request' &&
+    (after===start || (total>available && after.block.number<start.block.number && after.block.time<=start.block.time)),
+    'Vorherige Delegation nicht belegt.');
   requireEvidence(paid > 0n && remaining >= 0n &&
     readAnchor(evidence,evidence.anchors.requested).balances[stake(validator)] === remaining,
     'Delegationsrest widerspricht dem Antrag.');
@@ -333,5 +338,10 @@ export function verifySonicPrincipalFunding(evidence, funding, paid) {
   requireEvidence(liquid.balances[stake(validator)] === remaining &&
     readAnchor(evidence, evidence.anchors.withdrawn).balances[stake(validator)] === remaining,
     'Weitere Delegationen beim Auszahlungsfenster bleiben offen.');
-  return {total,txid:receipt.transactionHash, date:after.block.timestamp.slice(0,10), liquidBefore:liquid.balances[FREE]};
+  const end=readAnchor(evidence,evidence.anchors.withdrawn);
+  const checkpoint=a=>({hash:a.block.hash,height:String(a.block.number),time:String(a.block.time),
+    stake:String(a.balances[stake(validator)]),free:String(a.balances[FREE])});
+  const chain={owner,validatorId:validator,requestId:evidence.requestId,funded:after.block.hash,
+    start:checkpoint(start),end:checkpoint(end)};
+  return {total,available,chain,fundedAt:checkpoint(after),txid:receipt.transactionHash, date:after.block.timestamp.slice(0,10), liquidBefore:liquid.balances[FREE]};
 }

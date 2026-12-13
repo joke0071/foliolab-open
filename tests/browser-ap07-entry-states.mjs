@@ -30,7 +30,23 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    page.setDefaultTimeout(12000);
    const errors=[];
    page.on('pageerror',error=>errors.push(error.message));
-   await page.route(url=>url.origin!==new URL(base).origin,route=>route.abort());
+   // Engine diagnostics are distinct from uncaught page exceptions. Keep
+   // catalogue/network failures actionable and report CSS diagnostics separately.
+   const networkErrors=[],diagnostics={viewport:0,inlineStyle:0,other:0};
+   page.on('console',message=>{
+    if(message.type()!=='error')return;
+    const text=message.text();
+    if(/api\.coingecko\.com|\/api\/market\b|access control checks|\bCORS\b|failed to fetch|failed to load resource/i.test(text))
+     networkErrors.push(text);
+    else if(text.includes('interactive-widget'))diagnostics.viewport++;
+    else if(text.includes('Refused to apply a stylesheet')&&text.includes('style-src'))diagnostics.inlineStyle++;
+    else diagnostics.other++;
+   });
+   const externalRequests=[];
+   await context.route(url=>url.origin!==new URL(base).origin,route=>{
+    externalRequests.push(route.request().url());
+    return route.abort();
+   });
    const shown=selector=>page.locator(selector).waitFor({state:'visible'});
    const hidden=selector=>page.locator(selector).waitFor({state:'hidden'});
    const nav=page.locator(width<=720?'#mobileNav':'#sidebarNav');
@@ -96,6 +112,8 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     event.userChoice=Promise.resolve({outcome:'dismissed'});
     window.dispatchEvent(event);
    });
+   assert.ok(await page.evaluate(()=>Array.from(document.styleSheets).some(sheet=>
+    sheet.href===new URL('./styles.css',document.baseURI).href&&!sheet.disabled&&sheet.cssRules.length>0)));
    await layout(false);
    await go('dashboard');
    await hidden('#totalValue');
@@ -103,6 +121,27 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    const depotMode=page.locator('#overviewMode [data-overview-mode=depot]');
    const marketMode=page.locator('#overviewMode [data-overview-mode=market]');
    assert.equal(await depotMode.getAttribute('aria-pressed'),'true');
+   // Inject at loadTopCrypto's fetch boundary in this document only. WebKit
+   // can reject a cross-origin route.fulfill before the wizard sees its JSON.
+   const catalog='https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&order=market_cap_desc&per_page=100&page=1&sparkline=false';
+   await page.evaluate(url=>{
+    const original=window.fetch,requests=[];
+    window.fetch=async(input,init)=>{
+     const request=new Request(input,init);
+     // The static release package has no market backend. Exercise its empty report.
+     if(request.url===location.origin+'/api/market'&&request.method==='GET')
+      return new Response('{"version":1,"rows":[]}',{headers:{'Content-Type':'application/json'}});
+     if(request.url!==url||request.method!=='GET')return original.call(window,input,init);
+     requests.push([request.method,request.url]);
+     return new Response(JSON.stringify([{id:'ap07-fixture',name:'AP07 Testcoin',symbol:'AP07',market_cap_rank:1}]),
+      {headers:{'Content-Type':'application/json'}});
+    };
+    window.__ap07RestoreCatalog=()=>{
+     window.fetch=original;
+     delete window.__ap07RestoreCatalog;
+     return requests;
+    };
+   },catalog);
    await marketMode.click();
    assert.equal(await marketMode.getAttribute('aria-pressed'),'true');
    await shown('#marketHeading');
@@ -192,6 +231,8 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
 
    await page.locator('#addWizard').click();
    await page.locator('#wizardCategory').selectOption('crypto');
+   await page.locator('#wizardMatches [data-wizard-pick]').getByText('AP07 Testcoin',{exact:true}).waitFor({state:'visible'});
+   assert.deepEqual(await page.evaluate(()=>window.__ap07RestoreCatalog()),[['GET',catalog]]);
    await ordered(page.locator('#wizardDialog .wizard-group:has(#wizardScanWallet)'),'h3','#wizardQuery','#wizardScanWallet');
    await page.locator('#wizardScanWallet').press('Enter');
    await hidden('#wizardDialog');
@@ -269,7 +310,8 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    });
    // Firefox network interception can precede the installed worker on an
    // offline reload. Observe the actual worker response without routing.
-   await page.unrouteAll({behavior:'wait'});
+   await context.unrouteAll({behavior:'wait'});
+   assert.deepEqual(externalRequests,[]);
    await context.setOffline(true);
    await page.reload({waitUntil:'domcontentloaded'});
    await shown('#undoBookingAction');
@@ -295,7 +337,9 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await shown('#totalValue');
    assert.equal(await page.locator('#dashboardValueLabel').innerText(),'Gesamtvermögen');
    assert.match(await page.locator('#totalValue').innerText(),/1[.\s]000/);
+   console.log('AP07_CONSOLE '+JSON.stringify({engine,width,...diagnostics}));
    assert.deepEqual(errors,[]);
+   assert.deepEqual(networkErrors,[]);
    console.log(engine+' '+width+'px AP07 Header, Leerkarten, Wallet, Filter und Altlink PASS');
    await context.close();
   }

@@ -1,3 +1,4 @@
+import {parseUnambiguousJSON} from './strict-json.js';
 import {savedSonicPrincipalBookings} from './sonic-principal-journal.js';
 import {linkedDetailAnchor} from './section-views.js';
 import {closeModal} from './modal.js';
@@ -114,7 +115,7 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
     status.textContent = 'Belege werden lokal geprüft …';
     try {
       if (file.size > MAX_BYTES) throw Error('size');
-      const packet = JSON.parse(await file.text());
+      const packet = parseUnambiguousJSON(await file.text(),()=>Error('ambiguous'));
       const result = await previewSpecialChainHistory(position, packet);
       if (current !== generation) return;
       if (identity(getPosition()) !== identity(position)) {
@@ -150,7 +151,10 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
         ' · ' + esc(plan.quantity) + ' S</p>' + plan.lots.map(lot=>
           '<p>Kauf-Lot vom ' + esc(lot.date) + ' · ' + esc(lot.quantityExact) + ' S · Kostenbasis ' +
           esc(lot.costBasisExact) + ' EUR</p>').join('') + '<p>Auszahlungskurs offen.</p>' +
-        '<label class="field"><span><input type="checkbox"> Ich habe Herkunft, Kanonizität und Zuordnung der Archivbelege geprüft.</span></label>' +
+        (plan.chain?.range ? '<p>Die Belege für ' + plan.chain.range.blocks.length + ' Zwischenblöcke werden im Journal gespeichert.</p>' : '') +
+        '<label class="field"><span><input type="checkbox"> Ich habe Herkunft, Kanonizität und Zuordnung der Archivbelege geprüft.' +
+        (plan.chain?.range ? ' Blockdaten und vollständige Receipts samt Archivsalden habe ich unabhängig voneinander erhoben.' : '') +
+        '</span></label>' +
         '<button class="btn primary" type="button" disabled>Principal-Rückzahlung übernehmen</button>';
       const confirmation = principal.querySelector('input'), button = principal.querySelector('button');
       confirmation.onchange = () => {button.disabled = !confirmation.checked || saving;};

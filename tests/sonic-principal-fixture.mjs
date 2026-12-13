@@ -78,3 +78,55 @@ export function pendingPacket(packet=principalPacket()) {
   e.anchors.pending.pendingRewards=word(250000000000000000n);
   return packet;
 }
+
+// The next request starts at the previous settlement checkpoint, with its own receipts.
+export function nextPayment(previous,amount,index=1){
+  const packet=partialPacket(amount),e=packet.evidence;
+  const last=previous.evidence.anchors.withdrawn;
+  packet.principal.funding.after=structuredClone(previous.principal.funding.after??previous.evidence.anchors.beforeRequest);
+  e.requestId=String(9+index);
+  const time=BigInt(last.block.timestamp),height=BigInt(last.block.number);
+  const epoch=BigInt(last.currentEpoch),stake=BigInt(last.stakeAtValidator),free=BigInt(last.delegatorBalance);
+  e.anchors.beforeRequest=structuredClone(last);
+  for(const [key,offset] of [['requested',1n],['beforeWithdrawal',5n],['withdrawn',6n],['finalizedReference',8n]]){
+    const number=height+offset;
+    const block={number:hex(number),hash:word(number),parentHash:word(number-1n),timestamp:hex(time+offset*60n)};
+    if(key==='finalizedReference'){e.finalizedReference=block;continue;}
+    const a=e.anchors[key];
+    a.block=block;
+    a.currentEpoch=word(offset===1n?epoch:epoch+1n);
+    a.stakeAtValidator=word(stake-amount);
+    a.delegatorBalance=hex(key==='withdrawn'?free+amount:free);
+    if(key!=='withdrawn')a.withdrawalRequest=word(epoch)+word(time+60n).slice(2)+word(amount).slice(2);
+  }
+  e.observedAt=new Date(Number(time+540n)*1000).toISOString();
+  for(const [i,key] of ['request','withdrawal'].entries()){
+    const r=e.receipts[key],b=e.anchors[i?'withdrawn':'requested'].block;
+    const ids={blockHash:b.hash,transactionHash:word(901+2*index+i)};
+    Object.assign(r,ids,{blockNumber:b.number});
+    Object.assign(r.logs[0],ids,{blockNumber:b.number});
+    r.logs[0].topics[3]=word(e.requestId);
+    Object.assign(e.matchingLifecycleLogs[i],ids);
+  }
+  return packet;
+}
+
+// Two independently shaped synthetic exports. No RPC calls or personal addresses.
+export function rangedPayment(previous,amount){
+  const start=previous.evidence.anchors.withdrawn;
+  const shifted=structuredClone(previous),range={blocks:[],archive:[]};
+  let tip=start.block;
+  for(const i of [1,2]){
+    const height=BigInt(tip.number)+1n,hash=word(height),tx=word(2000+i);
+    tip={number:hex(height),hash,parentHash:tip.hash,timestamp:hex(BigInt(tip.timestamp)+60n)};
+    range.blocks.push({...tip,transactions:[tx],gasUsed:'0x5208'});
+    range.archive.push({blockHash:hash,owner:previous.evidence.delegator,validatorId:previous.evidence.validatorId,
+      stakeAtValidator:start.stakeAtValidator,delegatorBalance:start.delegatorBalance,
+      receipts:[{blockHash:hash,blockNumber:tip.number,transactionHash:tx,transactionIndex:'0x0',
+        from:'0x'+'dd'.repeat(20),status:'0x1',gasUsed:'0x5208',effectiveGasPrice:'0x1',logs:[]}]});
+  }
+  shifted.evidence.anchors.withdrawn.block=tip;
+  const packet=nextPayment(shifted,amount);
+  packet.principal.range=range;
+  return packet;
+}
