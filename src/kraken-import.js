@@ -192,10 +192,13 @@ function position(model,row,assignments){
  return p;
 }
 function nativeUSDPrincipal(group){
- const rows=group.rows;
- if(group.kind!=='internal-transfer'||rows.length!==2||group.issues.length||new Set(rows.map(r=>r.values.refid)).size!==1||!rows[0].values.refid||new Set(rows.map(r=>r.values.time)).size!==1||rows.some(r=>r.issues.length||r.values.type!=='earn'||r.values.subtype!=='autoallocation'||r.values.aclass!=='currency'||r.values.subclass!=='fiat'||r.values.asset!=='USD'||r.feeExact!=='0'||!String(r.values.fee).trim()))return false;
+ const rows=group.rows,returning=rows[0]?.values.subtype==='deallocation';
+ if(returning&&(group.members.length!==2||new Set(rows.map(r=>r.identity)).size!==2||
+  rows.some(r=>!r.values.txid||r.transferHash||r.values.feecurrency&&r.values.feecurrency!=='USD'||
+   ['amount','balance','fee'].some(k=>r.numbers[k+'usd']!=null&&r.numbers[k+'usd']!==r.numbers[k]))))return false;
+ if(group.kind!=='internal-transfer'||rows.length!==2||group.issues.length||new Set(rows.map(r=>r.values.refid)).size!==1||!rows[0].values.refid||new Set(rows.map(r=>r.values.time)).size!==1||rows.some(r=>r.issues.length||r.values.type!=='earn'||r.values.subtype!==(returning?'deallocation':'autoallocation')||r.values.aclass!=='currency'||r.values.subclass!=='fiat'||r.values.asset!=='USD'||r.feeExact!=='0'||!String(r.values.fee).trim()))return false;
  const out=rows.find(r=>units(r.amountExact)<0n),incoming=rows.find(r=>units(r.amountExact)>0n);
- return Boolean(out&&incoming&&out.values.wallet==='spot / main'&&incoming.values.wallet==='earn / liquid'&&units(out.amountExact)===-units(incoming.amountExact));
+ return Boolean(out&&incoming&&out.values.wallet===(returning?'earn / liquid':'spot / main')&&incoming.values.wallet===(returning?'spot / main':'earn / liquid')&&units(out.amountExact)===-units(incoming.amountExact));
 }
 function nativeGroupHoldReason(group){
  if(group.members.some(row=>row.exclusion==='autoallocation'))
@@ -223,7 +226,13 @@ function actionsFor(model,group,assignments,{externalReferences=[],openingConfir
   return positions[0];
  };
  const feeIncluded=new Set();
- const usdPrincipal=nativeUSDPrincipal(group)&&rows.every(row=>p(row).kind==='cash'&&p(row).currency==='USD');
+ const returning=rows.some(r=>r.values.asset==='USD'&&r.values.subtype==='deallocation');
+ // Previously imported native transfers retain their exact generic action on replay.
+ const legacy=returning&&reconstructExisting&&nativeAccounting&&model.bookings.some(b=>
+  b.importSource?.sourceId===KRAKEN_SOURCE&&b.importSource.fileId===group.id&&b.notes==='Kraken: internal-transfer. Kosten-/Steuerbewertung ungeprüft.');
+ const usdPrincipal=!legacy&&nativeUSDPrincipal(group)&&rows.every(row=>p(row).kind==='cash'&&p(row).currency==='USD');
+ if(returning&&!reconstructExisting&&!usdPrincipal)
+  unsupported('USD-Rückübertragung benötigt genau zwei zeitgleiche, gegenläufige Earn-/Spot-Belege mit eigener Ledger-ID und bestätigter Nullgebühr.');
  if(usdPrincipal&&(!openingConfirmed&&!reconstructExisting||externalReferences.includes(group.id)||bitcoinBridge||ethereumBridge||solanaBridge))unsupported('Vollständigen eigenen USD-Spot-/Earn-Hauptbetrag und Quellenanfänge ausdrücklich bestätigen.');
  // Admission only: existing actions still need the complete origin/payload/
  // ownership checks below. This flag is derived internally, never from options.
@@ -275,7 +284,7 @@ function actionsFor(model,group,assignments,{externalReferences=[],openingConfir
  }else if(group.kind==='internal-transfer'){
   if(p(negative[0]).id===p(positive[0]).id)unsupported('Staking-/Spotbereiche müssen getrennt zugeordnet sein; Hauptbetrag nicht als Ertrag zählen.');
   if(usdPrincipal&&p(negative[0]).accountId===p(positive[0]).accountId)unsupported('USD Spot und Earn benötigen getrennte eigene Konten.');
-  add('transfer',negative[0],-units(negative[0].amountExact),{targetPositionId:p(positive[0]).id,...(usdPrincipal?{fxRate:FX_UNKNOWN,notes:'Kraken: nativer USD-Hauptbetrag Spot → Earn. EUR-Wert unbekannt; kein Ertrag, externer Fluss oder neue Kostenbasis.'}:{})});
+  add('transfer',negative[0],-units(negative[0].amountExact),{targetPositionId:p(positive[0]).id,...(usdPrincipal?{fxRate:FX_UNKNOWN,notes:`Kraken: nativer USD-Hauptbetrag ${returning?'Earn → Spot':'Spot → Earn'}. EUR-Wert unbekannt; kein Ertrag, externer Fluss oder neue Kostenbasis.`}:{})});
  }else if(['internal-transfer-batch','mixed-usd-allocation'].includes(group.kind)){
   const mixed=group.kind==='mixed-usd-allocation';
   const pairs=mixed?[...group.mixedPairs].sort((a,b)=>Number(b.asset==='USD')-Number(a.asset==='USD')):krakenAutoallocationPairs(group.rows);
@@ -331,7 +340,11 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
  };
  for(const row of source.unprojectedAllocations)mark(row,false);
  if(selection)for(const group of source.groups)if(!selection.has(group.id))markGroup(group);
- const ownedEvidence=new Set(model.journalEntries.filter(j=>j.source===sourceId).flatMap(j=>j.evidenceIds??[]));
+ // Reserve both scoped IDs and wallet-independent digests after documentary reversal.
+ const ownedEvidence=new Set(model.journalEntries.filter(j=>j.source===sourceId).flatMap(j=>
+  j.evidenceIds??j.krakenWithdrawal?.originals.flatMap(o=>o.journal.evidenceIds??[])??[]));
+ const unproven=new Set(model.journalEntries.filter(j=>j.status===UNPRICED_USD_PRINCIPAL&&
+  !j.krakenMixedAllocation&&j.evidenceIds?.length!==4).map(j=>j.id));
  let usedMixedLedgerIds=new Set(model.journalEntries.flatMap(entry=>entry.krakenMixedAllocation?.ledgerIds??[]));
  let usedFiatFeeIds=new Set(model.journalEntries.flatMap(entry=>entry.krakenFiatExchange?[entry.krakenFiatExchange.feeId]:[]));
  const assignedStreams=new Map(),providers=new Set();
@@ -396,24 +409,36 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    const actions=actionsFor(draft,group,assignments,{externalReferences,openingConfirmed,bitcoinBridge:btc,ethereumBridge:eth,solanaBridge:sol,nativeAccounting,observations:source.observations},priorGroup.length>0);
    if(actions.length>24)unsupported('Zu viele abhängige Buchungen in einer einzelnen Referenzgruppe.');
    const payload=digest([group.payloadDigest,group.rows.map(r=>[r.identity,assignments[r.streamId]]).sort((a,b)=>a[0].localeCompare(b[0])),externalReferences.includes(group.id),...(bridge?[bridgeDigest(bridge)]:[])]);
+   const principal=nativeUSDPrincipal(group);
+   const legIds=group.rows.map(row=>digest([sourceId,position(draft,row,assignments).accountId,row.identity]));
+   const evidenceIds=[...new Set(legIds)];
+   const principalIds=principal?[...evidenceIds,...group.rows.map(row=>row.identity)].sort():[];
    const origins=actions.map((action,i)=>({version:1,sourceId,accountId:draft.positions.find(p=>p.id===action.positionId).accountId,externalId:group.id+':'+i,sourcePayload:JSON.stringify({group:group.id,payload,...(bridge?{[bridgeKey]:bridgeDigest(bridge)}:{}),...(group.fill?{fill:group.fill}:{}),bindings:[...new Map(group.rows.map(r=>[r.streamId,assignments[r.streamId]])).entries()].sort((a,b)=>a[0].localeCompare(b[0])),action}),fileId:group.id,occurrence:1,ownership:'imported',ownedSnapshot:''}));
    const existing=origins.map(origin=>draft.bookings.filter(b=>importSourceKey(b.importSource)===importSourceKey(origin)));
    if(priorGroup.length||existing.some(list=>list.length)){
     if(priorGroup.length!==origins.length)unsupported('Vorhandene Kraken-Gruppe ist unvollständig oder anders zugeordnet.');
     if(existing.some((list,i)=>list.length!==1||list[0].importSource.sourcePayload!==origins[i].sourcePayload||!sourceUnmodified(draft,list[0])))unsupported('Vorhandene Kraken-Gruppe ist unvollständig, geändert oder widersprüchlich.');
-    duplicates++;groups.push({id:group.id,status:'existing',actions});return;
+    // An exact older export can re-prove missing IDs for this preview only.
+    if(principal){
+     const prior=draft.journalEntries.find(j=>j.id===priorGroup[0].journalEntryId);
+     if(prior?.evidenceIds?.length===4&&JSON.stringify(prior.evidenceIds)!==JSON.stringify(principalIds))
+      unsupported(KRAKEN_LEDGER_CONFLICT);
+     unproven.delete(priorGroup[0].journalEntryId);
+     for(const id of principalIds)ownedEvidence.add(id);
+    }
+    duplicates++;groups.push({id:group.id,status:'existing',actions,principal});return;
    }
-   if(nativeAccounting&&group.rows.some(row=>usedMixedLedgerIds.has(row.identity)))
+   if(group.rows.some(row=>ownedEvidence.has(row.identity)))
+    unsupported(KRAKEN_LEDGER_CONFLICT);
+   if((nativeAccounting||principal)&&group.rows.some(row=>usedMixedLedgerIds.has(row.identity)))
     unsupported('Kraken-Ledger-ID gehört bereits zu einer gemischten Spot/Earn-Umbuchung.');
-   if(nativeAccounting&&(group.rows.some(row=>usedFiatFeeIds.has(row.identity))||
+   if((nativeAccounting||principal)&&(group.rows.some(row=>usedFiatFeeIds.has(row.identity))||
     group.fiatExchange&&usedMixedLedgerIds.has(group.fiatExchange.feeId)))
     unsupported('Kraken-Ledger-ID ist bereits als FEE-Beleg oder Spot/Earn-Bein gebunden.');
    if(sourceConflicts.has(group.id))unsupported(KRAKEN_LEDGER_CONFLICT);
-   const blocked=group.mixedCandidate?blockedStreams:blockedMixedStreams;
+   const blocked=group.mixedCandidate||principal&&group.rows[0].values.subtype==='deallocation'?blockedStreams:blockedMixedStreams;
    if(group.rows.some(row=>blocked.has(row.streamId)&&blocked.get(row.streamId)<=row.values.time))
     unsupported('Offener Kraken-Quellvorgänger im selben Bereich. Folgevorgang bleibt offen.');
-   const legIds=group.rows.map(row=>digest([sourceId,position(draft,row,assignments).accountId,row.identity]));
-   const evidenceIds=[...new Set(legIds)];
    // Exact reimports were checked above. Older backups may retain only account-scoped journal evidence.
    const ownedLeg=legIds.findIndex(id=>ownedEvidence.has(id));
    if(!group.fiatExchange&&!mixed&&ownedLeg!==-1){
@@ -436,6 +461,20 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    // Exact source balances guard gaps, ordering and replay over already observed holdings.
    if(draft.journalEntries.some(j=>j.source===sourceId&&j.id.startsWith('uh03:'+group.id+':')))unsupported('Kraken-Journal ohne vollständige Quellbuchungen; keine Wiederbelebung.');
    const touched=new Set(actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId].filter(Boolean)));
+   if(principal&&group.rows[0].values.subtype==='deallocation'){
+    const time=new Date(group.rows[0].values.time.replace(' ','T')+'Z').toISOString();
+    if(draft.journalEntries.some(j=>j.sourceTime>=time&&j.postings.some(post=>touched.has(post.positionId))))
+     unsupported('Zeitfolge der USD-Rückübertragung gegenüber gespeicherten Vorgängen nicht eindeutig.');
+    if(draft.journalEntries.some(j=>unproven.has(j.id)&&j.postings.some(post=>touched.has(post.positionId))))
+     unsupported('Älterer USD-Hauptbetrag ohne einzelne Ledger-IDs. Ursprüngliches Paar im selben Import erneut belegen.');
+    for(const b of draft.bookings){
+     if(b.importSource?.sourceId!==sourceId)continue;
+     for(const [stream,id] of JSON.parse(b.importSource.sourcePayload).bindings??[]){
+      if(group.rows.some(row=>row.streamId===stream&&assignments[stream]!==id))
+       unsupported('Bisherige USD-Wallet-Zuordnung widerspricht der Rückübertragung.');
+     }
+    }
+   }
    let mixedAllocation;
    if(mixed){
     if([...touched].some(id=>!existingPositions.has(id)))
@@ -506,7 +545,8 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
     const knownTrade=nativeAccounting&&['buy','sell'].includes(action.type)&&Boolean(action.cashPositionId)&&
      !group.fill&&!action.nativeLedgerUSD&&actions.every(x=>x.type!=='fee');
     if(!knownTrade){b.costsVerified=false;b.taxEUR=null;}
-    if(nativeAccounting){
+    if(principal)j.evidenceIds=principalIds;
+    else if(nativeAccounting){
      j.evidenceIds=[...evidenceIds,...(group.fiatExchange?[group.fiatExchange.feeId]:[])].sort();
      if(['deliver_in','deliver_out'].includes(action.type)){
       const [row]=group.rows,asset=krakenAssetCode(row.values.asset),[network]=nativeImportAsset(asset);
@@ -563,6 +603,7 @@ export function previewKrakenWithdrawal(model,inputs,assignments,options={}){
   const booking=model.bookings.find(b=>b.id==='uh03:'+id+':'+i),journal=model.journalEntries.find(j=>j.id===booking?.journalEntryId);
   if(!booking||!journal||journal.id!==booking.id||journal.source!==KRAKEN_SOURCE||!sourceUnmodified(model,booking)||booking.transferMatch)throw Error('Kraken-Gruppe wurde geändert oder ist verknüpft.');
   const knownBooking='id type date positionId accountId positionName quantity quantityExact unitPrice feeEUR taxEUR fxRate fxRateDate fxSource amountEUR amountExactEUR targetPositionId external notes journalEntryId cashPositionId reconciliationStatus targetQuantityExact costsVerified importSource'.split(' '),knownJournal='id type date recordedAt sequence postings cashPositionId status source sourceTime krakenBitcoinBridge krakenEthereumBridge krakenSolanaBridge nativeCurrency'.split(' '),knownPosting='id role positionId accountId quantityDeltaExact amountBookEURExact'.split(' ');
+  if(group.principal&&journal.status===UNPRICED_USD_PRINCIPAL&&journal.evidenceIds?.length===4)knownJournal.push('evidenceIds');
   if(Object.keys(booking).some(k=>!knownBooking.includes(k))||Object.keys(journal).some(k=>!knownJournal.includes(k))||journal.postings.some(p=>Object.keys(p).some(k=>!knownPosting.includes(k)))||!Number.isSafeInteger(journal.sequence))throw Error('Unbekannte Gruppenfelder oder Journalreihenfolge zuerst abgleichen.');
   return structuredClone({booking,journal,flows:model.externalCashFlows.filter(f=>f.id===booking.id)});
  });

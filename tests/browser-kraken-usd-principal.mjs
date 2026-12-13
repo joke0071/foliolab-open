@@ -2,7 +2,7 @@ import {openCSVFromBookings,undoFromBookings,selectCSVFormat} from './csv-format
 /** Actual shared import, invented native USD reference and independent exact outcomes. */
 import assert from 'node:assert/strict';import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {chromium,firefox,webkit} from 'playwright';
-import {usdPrincipalFixture} from './kraken-usd-principal-fixture.mjs';
+import {usdPrincipalFixture,usdReturnRows} from './kraken-usd-principal-fixture.mjs';
 import {waitForAppServiceWorker,browserGateDeadline} from './browser-gate-deadline.mjs';
 const finish=browserGateDeadline('kraken-usd-principal'),base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/',dir='artifacts/gates/kraken-usd-principal';mkdirSync(dir,{recursive:true});
 for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
@@ -39,6 +39,18 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await approve();await commit();let saved=await read(),model=JSON.parse(saved.raw);assert.equal(saved.revision,before.revision+1);assert.deepEqual(model.positions.map(p=>p.quantityExact),['0','17.00000000000000001']);assert.equal(model.bookings.length,1);assert.equal(model.bookings[0].amountEUR,null);assert.equal(model.bookings[0].fxRate,null);assert.equal(model.externalCashFlows.length,0);assert.equal(model.snapshots.length,0);assert.deepEqual(model.journalEntries[0].postings.map(p=>p.amountBookEURExact),['UNKNOWN','UNKNOWN']);
   await undoFromBookings(page);await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();assert.equal((await read()).raw,before.raw);await open();await approve();await commit();saved=await read();model=JSON.parse(saved.raw);
   console.log('USD_STAGE',engine,'offline-replay');await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));await context.setOffline(true);await page.reload();await ready();const stable=await read();await open();assert.match(await page.locator('[data-shared=status]').innerText(),/bereits vorhanden/);assert.ok(await page.locator('#saveDialog').isDisabled());assert.deepEqual(await read(),stable);await page.locator('#cancelDialog').click();await context.setOffline(false);
+  console.log('USD_STAGE',engine,'deallocation');
+  const allocation=f.text;f.text=usdPrincipalFixture(usdReturnRows()).text;
+  await open();await approve();await commit();await page.reload();await ready();
+  const returned=await read(),after=JSON.parse(returned.raw);
+  assert.deepEqual(after.positions.map(p=>p.quantityExact),['7.000000000000000005','10.000000000000000005']);
+  assert.equal(after.bookings.length,2);assert.equal(after.externalCashFlows.length,0);
+  assert.ok(after.bookings.every(b=>b.fxRate===null&&b.amountEUR===null));
+  await open();assert.match(await page.locator('[data-shared=status]').innerText(),/bereits vorhanden/);
+  assert.ok(await page.locator('#saveDialog').isDisabled());await page.locator('#cancelDialog').click();
+  assert.deepEqual(await read(),returned);
+  await undoFromBookings(page);await page.locator('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
+  assert.equal((await read()).raw,stable.raw);f.text=allocation;
   console.log('USD_STAGE',engine,'encrypted-restore');const encrypted=await page.evaluate(async raw=>{const {configureBackupPassword,encryptWithBackupPassword}=await import('/src/backup-vault.js');await configureBackupPassword('Synthetic USD principal 2026!','Synthetic USD principal 2026!');return encryptWithBackupPassword(raw);},stable.raw);
   const detached=JSON.parse(stable.raw);delete detached.bookings[0].importSource;
   const rejectedEncrypted=await page.evaluate(async raw=>{const {encryptWithBackupPassword}=await import('/src/backup-vault.js');return encryptWithBackupPassword(raw);},JSON.stringify(detached));

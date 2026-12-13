@@ -17,3 +17,10 @@ export function usdPrincipalFixture(rows=usdPrincipalRows()){
  captureOpenings(m);const assignments={};for(const row of prepareKrakenSourcePlan([text]).observations)assignments[row.streamId]=row.values.wallet==='spot / main'?'spot':'earn';
  return {m,text,assignments,options:{openingConfirmed:true}};
 }
+export function usdReturnRows(){
+ return usdPrincipalRows().map((row,i)=>{
+  const amount=i?'7.000000000000000005':'-7.000000000000000005',balance=i?amount:'10.000000000000000005';
+  return {...row,txid:'INVENTED-RETURN-'+i,refid:'INVENTED-RETURN',time:'1999-02-04 12:00:00',subtype:'deallocation',
+   wallet:i?'spot / main':'earn / liquid',amount,balance,amountusd:amount,balanceusd:balance};
+ });
+}
