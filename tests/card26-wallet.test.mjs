@@ -296,3 +296,39 @@ test('Card 26: saved Ethereum display detects changed wallet scope without chang
  assert.equal(ethereumHistoryScopeChanged(legacy,position),false);
  assert.equal(JSON.stringify(model),before);
 });
+
+test('Card 26: pinned opening checks net ETH including gas and traces and exact ERC-20 without promoting coverage',async()=>{
+ const run=opts=>fetchHistory(card26Provider(opts),{compareRange:true});
+ const result=await run({});
+ assert.deepEqual(result.range,{from:'10',to:'11',parent:H(9),tipHash:H(11),rows:[
+  {contract:null,start:'0',delta:'209',end:'209',difference:'0'},
+  {contract,start:'0',delta:expectedDeltas.token,end:expectedDeltas.token,difference:'0'}
+ ]});
+ assert.equal(result.coverage,'partial');
+ assert.ok(result.replay.balances.every(r=>r.quantityBaseUnits===null));
+ assert.equal((await run({startWei:1})).range.rows[0].difference,'-1');
+ assert.deepEqual((await run({missingArchive:true})).range.rows,[]);
+ const bad=await run({wrongParent:true});
+ assert.deepEqual(bad.issues,['reorg']);
+ assert.equal(bad.replay,null);
+});
+
+test('Card 26: an unobserved single raw unit on a second contract cannot cancel against another asset',async()=>{
+ const second='0x'+'5'.repeat(40),initial=9007199254740993123n;
+ const source=card26Provider();
+ const fetcher=async(url,opts)=>{
+  if(url.endsWith('/tokens/'+second))return {ok:true,json:async()=>({address_hash:second,type:'ERC-20',decimals:'6'})};
+  if(opts.body){
+   const {method,params}=JSON.parse(opts.body);
+   if(method==='eth_call'&&params[0].to===second){
+    const n=params[0].data==='0x313ce567'?6n:params[1].blockHash?initial:initial+1n;
+    return {ok:true,json:async()=>({jsonrpc:'2.0',id:1,result:'0x'+n.toString(16).padStart(64,'0')})};
+   }
+  }
+  return source.fetcher(url,opts);
+ };
+ const r=await fetchEthereumHistory({...options,tokens:[...options.tokens,{contract:second,decimals:6}],compareRange:true,fetcher});
+ assert.deepEqual(r.range.rows.map(x=>x.difference),['0','0','1']);
+ assert.deepEqual(r.range.rows[2],{contract:second,start:String(initial),end:String(initial+1n),delta:'0',difference:'1'});
+ assert.equal(r.coverage,'partial');
+});

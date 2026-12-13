@@ -125,8 +125,40 @@ export function ethereumHistoryEvents({wallets,tokens=[],transactions=[],transfe
  const result=dedupeHistoryEvents(events);if(result.conflicts.length)issues.add('event-conflict');
  return {...result,issues:[...issues].sort(),aliases,accounts:[...new Set(owners.values())].sort()};
 }
+// Independent balance reads bound only the observed net movements. Equal
+// endpoints cannot prove that offsetting movements were enumerated.
+async function compareObservedRange({events,evidence,observations,address,tip,rpc,signal,issues,validEnd}){
+ if(!events.length)return null;
+ const first=events.reduce((a,b)=>BigInt(a.blockHeight)<BigInt(b.blockHeight)?a:b);
+ const before=BigInt(first.blockHeight)-1n;
+ const range={from:first.blockHeight,to:hex(tip.number).toString(),tipHash:hash(tip.hash)};
+ const unavailable={...range,rows:[]};
+ if(!validEnd||before<0n||issues.has('token-metadata-conflict'))return unavailable;
+ const number='0x'+before.toString(16);
+ try{
+  const parent=hash(evidence[first.txid].block.parentHash);
+  const rows=[];
+  for(const {contract,quantityBaseUnits:end} of observations){
+   const block={blockHash:parent,requireCanonical:true};
+   const value=contract?await rpc('eth_call',[{to:contract,data:'0x70a08231'+address.slice(2).padStart(64,'0')},block]):
+    await rpc('eth_getBalance',[address,block]);
+   if(contract&&!/^0x[0-9a-f]{64}$/i.test(value))return unavailable;
+   const start=hex(value);
+   const delta=events.filter(e=>e.contract===contract).reduce((sum,e)=>sum+BigInt(e.quantityBaseUnits),0n);
+   const difference=BigInt(end)-start-delta;
+   rows.push({contract,start:String(start),delta:String(delta),end,difference:String(difference)});
+  }
+  const anchor=await rpc('eth_getBlockByNumber',[number,false]);
+  if(hex(anchor.number)!==before||hash(anchor.hash)!==parent)throw Error('reorg');
+  return {...range,parent,rows};
+ }catch(e){
+  abort(signal);
+  if(e.message==='reorg')throw e;
+  return unavailable;
+ }
+}
 /** Bounded, uncached Blockscout v2 session, with receipt and pinned RPC evidence. */
-export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainId=1,fetcher=globalThis.fetch,signal,maxPages=1000,timeoutMs=15000,retries=1,retryDelayMs=250,resume=null,checkpoint=null,onVerifiedPage,onCheckpoint,observedAt=new Date().toISOString(),settings={}}={}){
+export async function fetchEthereumHistory({wallets,tokens=[],openings=[],compareRange=false,chainId=1,fetcher=globalThis.fetch,signal,maxPages=1000,timeoutMs=15000,retries=1,retryDelayMs=250,resume=null,checkpoint=null,onVerifiedPage,onCheckpoint,observedAt=new Date().toISOString(),settings={}}={}){
  if(Number(chainId)!==1)throw Error('ethereum-mainnet-only');
  if(!Array.isArray(wallets)||!wallets.length||wallets.length>50)throw Error('wallets-required');
  wallets=wallets.map(w=>{if(typeof w.accountId!=='string'||!w.accountId||w.accountId.length>100)throw Error('invalid-account');return {accountId:w.accountId,address:addr(w.address)};});
@@ -307,6 +339,7 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainI
    if(addr(metadata.address_hash)!==token.contract||metadata.type!=='ERC-20'||String(metadata.decimals)!==String(token.decimals)||onchain!==BigInt(token.decimals))issues.add('token-metadata-conflict');
   }
   const observations=[],streams=[];
+  let validEnd=true;
   for(const accountId of normalized.accounts){
    const addresses=[...new Set(wallets.filter(w=>w.accountId===accountId||normalized.aliases.some(a=>a.accountId===w.accountId&&a.canonicalAccountId===accountId)).map(w=>w.address))];
    for(const token of [null,...tokens]){
@@ -314,7 +347,9 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainI
     if(!opening?.source)issues.add('missing-opening');
     let sum=0n;
     for(const address of addresses){
-     const value=token?await rpc('eth_call',[{to:token.contract,data:'0x70a08231'+address.slice(2).padStart(64,'0')},tip.number]):await rpc('eth_getBalance',[address,tip.number]);sum+=hex(value);
+     const value=token?await rpc('eth_call',[{to:token.contract,data:'0x70a08231'+address.slice(2).padStart(64,'0')},tip.number]):await rpc('eth_getBalance',[address,tip.number]);
+     if(token&&!/^0x[0-9a-f]{64}$/i.test(value))validEnd=false;
+     sum+=hex(value);
      // Existing scanner uses latest; compare only with a separately sampled stable latest head.
      const latestBefore=await rpc('eth_getBlockByNumber',['latest',false]);
      try{
@@ -334,6 +369,9 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainI
     streams.push({...ident,throughBlock:hex(tip.number).toString(),opening:opening?{quantityBaseUnits:raw(opening.quantityBaseUnits).toString(),beforeBlock:raw(opening.beforeBlock).toString(),source:opening.source}:null,coverage:{status:'partial',fromBlock:'0',toBlock:hex(tip.number).toString(),tipHash:hash(tip.hash),source:host}});
    }
   }
+  const range=compareRange&&wallets.length===1?await compareObservedRange({
+   events:normalized.events,evidence:state.evidence,observations,address:wallets[0].address,tip,rpc,signal,issues,validEnd
+  }):null;
   await anchoredBlock(anchor);
   abort(signal);
   // First reconcile candidate sums; no unmatched balance may become verified.
@@ -341,7 +379,7 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],chainI
   let replay=replayWalletHistory({events:normalized.events,streams:candidates});const reconciliation=reconcileWalletHistory(replay,observations);
   for(const s of candidates)if(reconciliation.some(r=>r.accountId===s.accountId&&r.contract===s.contract&&r.status!=='verified'))s.coverage.status='partial';
   replay=replayWalletHistory({events:normalized.events,streams:candidates});
-  return {...normalized,issues:[...issues].sort(),coverage:replay.balances.every(b=>b.coverage==='verified')?'verified':'partial',replay,reconciliation,observations,tip:{height:hex(tip.number).toString(),hash:hash(tip.hash),finality:'finalized'},oldestReached:true,resume:null};
+  return {...normalized,...(range?{range}:{}),issues:[...issues].sort(),coverage:replay.balances.every(b=>b.coverage==='verified')?'verified':'partial',replay,reconciliation,observations,tip:{height:hex(tip.number).toString(),hash:hash(tip.hash),finality:'finalized'},oldestReached:true,resume:null};
  }catch(e){
   const code=e.name==='AbortError'?'aborted':e.network?'network':/^[a-z][a-z0-9-]{1,70}$/.test(e.message)?e.message:'provider-or-schema-error',restartRequired=ethereumHistoryRestartRequired(code);
   return {coverage:'partial',issues:[code],replay:null,oldestReached:false,resume:restartRequired?null:snapshot(),restartRequired,sourceSection:section,pagesRead:pages};

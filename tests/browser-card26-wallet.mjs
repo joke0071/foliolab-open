@@ -161,6 +161,9 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await blocked(before);
   await resume();await status('Vorschau bereit');
   assert.deepEqual(await read(page),before);
+  assert.match(await control('range-check').innerText(),/Block 10–11 · Nettobewegungen stimmen überein/);
+  await control('range-check').locator('summary').click();
+  assert.match(await control('range-check').innerText(),/beobachtet 209 · Ende 209 · Differenz 0/);
   await control('view').selectOption('events');
   await control('records').getByText('Ereignisse (5)',{exact:true}).waitFor();
   assert.match(await control('records').innerText(),/1\.234567890123456789012345/);

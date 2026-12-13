@@ -9,7 +9,7 @@ export const address=A,contract=T,cutoff='2025-01-02';
 const received='1234567890123456789012345',sent='234567890123456789012345';
 const hex=n=>'0x'+BigInt(n).toString(16);
 const blocks=['2025-01-01T23:59:59.000Z','2025-01-02T00:00:00.000Z'].map((at,i)=>
- ({hash:H(10+i),number:hex(10+i),timestamp:hex(Date.parse(at)/1000)}));
+ ({parentHash:H(9+i),hash:H(10+i),number:hex(10+i),timestamp:hex(Date.parse(at)/1000)}));
 const transactions=[
  transaction(1,{value:'200'}),
  transaction(2,{from:A,to:T,value:'0'})
@@ -72,7 +72,7 @@ export async function card26LedgerModel(){
  return acceptHistory(model,historyPreview(result,{id:'wallet-history:wallet',chain:'btc',walletKey:position.id,walletScopeDigest:bitcoinHistoryScope(wallet),acceptedAt:at}));
 }
 
-export function card26Provider({loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
+export function card26Provider({wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
  const calls=[];
  async function fetcher(url,{method,body}={}){
   const {pathname,searchParams}=new URL(url);let data;
@@ -83,6 +83,7 @@ export function card26Provider({loop=false,reorg=false,logConflict=false,expired
    switch(method){
     case 'eth_chainId':data='0x1';break;
     case 'eth_getBlockByNumber':data=blocks.find(b=>b.number===params[0])||tip;
+     if(params[0]==='0x9')data={number:'0x9',hash:H(wrongParent?99:9)};
      if(reorg&&params[0]==='finalized')data={...tip,hash:H(12)};
      if(advance&&['finalized','latest',laterBlock.number].includes(params[0]))data=laterBlock;
      if(wrongAnchorHeight&&params[0]===tip.number)data={...tip,number:laterBlock.number};
@@ -98,6 +99,11 @@ export function card26Provider({loop=false,reorg=false,logConflict=false,expired
     case 'eth_call':data=params[0].data==='0x313ce567'?hex(24):hex(advance&&params[1]===laterBlock.number?laterBalance.token:expectedDeltas.token);break;
     default:throw Error('Unexpected RPC '+method);
    }
+   if(params[1]?.blockHash){
+    if(params[1].blockHash!==H(9)||!params[1].requireCanonical)throw Error('wrong reference');
+    data=missingArchive?null:method==='eth_getBalance'?hex(startWei):'0x'+'0'.repeat(64);
+   }
+   if(method==='eth_call'&&data)data='0x'+data.slice(2).padStart(64,'0');
    calls.push(method);
    return {ok:true,status:200,json:async()=>({jsonrpc:'2.0',id:1,result:data})};
   }

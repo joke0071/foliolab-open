@@ -135,6 +135,24 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
    (session.issues.length?'<details><summary>Qualität und Lücken ('+session.issues.length+')</summary><ul>'+session.issues.map(i=>'<li title="'+esc(i)+'">'+esc(issueLabel(i))+'</li>').join('')+'</ul></details>':'')+
    '<details data-history="records"><summary>Bestand &amp; Transaktionen</summary><h4>Tagesbestände (UTC)</h4><p class="small-help">Tagesbestände im belegten Zeitraum; vor dem ersten und nach dem letzten Nachweis wird nicht extrapoliert. Unbelegte Bestände bleiben unbekannt. Ohne Kurs bleiben Mengen sichtbar. Die Tabelle zeigt bis zu 365 UTC-Tage; das Diagramm nutzt verfügbare belegte Tage bis zur Berechnungsgrenze; Ereignisse bleiben vollständig gespeichert.</p><div class="wallet-history-table"><table><thead><tr><th>Tag</th><th>Asset</th><th>Bestand</th><th>Qualität</th><th>EUR</th></tr></thead><tbody>'+rows.slice(-365).map(r=>'<tr><td>'+esc(r.date)+'</td><td>'+esc(r.contract||r.mint||r.assetId)+'</td><td>'+esc(rawQuantity(r.quantityBaseUnits,r.decimals))+'</td><td>'+esc(r.coverage)+'</td><td>'+esc(r.eurExact===null?(r.valueStatus==='missing quote'?'Kurs fehlt':'Unbekannt'):r.eurExact+' EUR (Schätzwert)')+'</td></tr>').join('')+'</tbody></table></div>'+(rows.length>365?'<p>Letzte 365 Asset-Tage angezeigt; Ereignisse bleiben vollständig gespeichert.</p>':'')+
    '<h4>Ereignisse ('+events.length+')</h4><ol class="wallet-history-events">'+events.slice(0,limit).map(e=>'<li><a target="_blank" rel="noopener noreferrer" href="'+esc(link(session.chain,e.txid))+'">'+esc(e.timestamp?.slice(0,10)||'Unbestätigt')+' · '+esc(e.type)+'</a><span>'+esc(rawQuantity(e.quantityBaseUnits,e.decimals))+'</span><small>'+esc(e.contract||e.mint||e.assetId)+' · '+esc(e.source||'Quelle unbekannt')+' · '+esc(e.coverage)+'</small></li>').join('')+'</ol>'+(events.length>limit?'<button type="button" class="btn outline" data-history="more">Weitere Ereignisse</button>':'')+'</details>';
+  if(isPreview&&ethereumPreview?.range){
+   const {from,to,rows}=ethereumPreview.range;
+   const check=document.createElement('details');
+   check.dataset.history='range-check';
+   const title=document.createElement('summary');
+   title.textContent='RPC-Abgleich · Block '+from+'–'+to+' · '+(!rows.length?'Archivnachweis fehlt':
+    rows.some(r=>r.difference!=='0')?'Abweichung':'Nettobewegungen stimmen überein');
+   check.append(title);
+   for(const r of rows){
+    const line=document.createElement('p');
+    line.style.overflowWrap='anywhere';
+    line.textContent=(r.contract?'ERC-20 '+r.contract+' (Rohwerte)':'ETH (Wei)')+
+     ' · Anfang '+r.start+' · beobachtet '+r.delta+' · Ende '+r.end+' · Differenz '+r.difference;
+    check.append(line);
+   }
+   check.append('Nur Vorschau für den Abrufzeitraum. Gegenläufige Lücken können sich ausgleichen. Kein vollständiger Export.');
+   el('output').prepend(check);
+  }
   const scoped=rows.filter(r=>walletStreamMatches(r,selected)),view=el('view').value;
   const values=scoped.map(r=>{const q=(session.quotes||[]).find(q=>q.date===r.date&&historyAssetKey(q)===historyAssetKey(r));const total=view==='balances'?(r.quantityBaseUnits===null?null:rawQuantity(r.quantityBaseUnits,r.decimals)):view==='price'?q?.priceExact??null:r.eurExact;return {...r,plotted:total};});
   const series=values.filter(r=>r.plotted!==null).map((r,i,a)=>({date:r.date,totalEURExact:r.plotted,detail:'UTC-Tagesende · '+r.coverage+' · '+(r.quoteSource||'Kursquelle siehe Nachweise'),breakBefore:i>0&&(Date.parse(r.date)-Date.parse(a[i-1].date)!==864e5||values.indexOf(r)!==values.indexOf(a[i-1])+1)}));
@@ -197,7 +215,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
     const checkpoint=resume?decodeEthereumCheckpoint(raw,revision,scope.identity):null;
     if(!resume&&raw!==null){await changeCheckpoint(revision,baseline,raw,null);raw=null;}
     ethereumPending=checkpoint;
-    result=await fetchEthereumHistory({wallets:scope.wallets,tokens:scope.tokens,settings:model().settings,
+    result=await fetchEthereumHistory({compareRange:true,wallets:scope.wallets,tokens:scope.tokens,settings:model().settings,
      ...(el('one-page').checked?{maxPages:1}:{}),signal:controller.signal,checkpoint,
      onVerifiedPage:async progress=>{
       const next=encodeEthereumCheckpoint(revision,scope.identity,progress);
@@ -241,7 +259,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
     setStatus(status+(eth&&!ethereumPending?' Bitte neu abrufen.':' Fortsetzen ist möglich.'));return;
    }
    if(controller.signal.aborted)throw Error('Abruf abgebrochen.');
-   if(eth)ethereumPreview={identity:scope.identity,revision,baseline,raw};
+   if(eth)ethereumPreview={identity:scope.identity,revision,baseline,raw,range:result.range};
    const walletScopeDigest=eth?ethereumHistoryWalletScope(p):chain()==='btc'?bitcoinHistoryScope(w):undefined;
    preview=historyPreview(result,{id:key,chain:chain(),walletKey:p.id,walletScopeDigest});cache.delete(key);limit=100;if(await show(preview,true))setStatus('Vorschau bereit. Erst „Historie übernehmen“ speichert diese Daten dauerhaft.');else setStatus('Abgebrochen. Keine neue Historie gespeichert.');
   }catch(e){
