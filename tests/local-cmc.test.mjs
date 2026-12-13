@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {localIndex} from '../src/local-cmc.js';
+import {localIndex} from '../src/local-market-index.js';
 
 const index=Date.parse('2040-02-01T12:00:00Z'),now=index+3600000;
 const iso=ms=>new Date(ms).toISOString();

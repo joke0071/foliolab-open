@@ -1,4 +1,4 @@
-import {bindLocalIndex} from './local-cmc.js';
+import {bindLocalIndex} from './local-market-index.js';
 import {closeModal,configureModal,openModal} from './modal.js';
 import {bindInfoDialog} from './section-views.js';
 import {compareObservations,indicators,displayValue,sameMarketSeries,validMarketFailure,validObservation,marketClimate} from './market-indicators.js';

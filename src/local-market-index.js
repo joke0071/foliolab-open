@@ -21,8 +21,26 @@ export function localIndex(text,now,previous){
  return {index,response,value,loaded:now};
 }
 
+// A user-authored comparison record, never a CNN API response or proof of provenance.
+export function localEquityIndex(text,now,previous){
+ const item=parseUnambiguousJSON(text,()=>new Error());
+ const index=utc(item?.observedAt),value=item?.value;
+ if(item?.source!=='CNN'||item.indicator!=='Fear & Greed Index'||Object.keys(item).length!==4||
+    !Number.isFinite(value)||value<0||value>100||![index,now].every(Number.isFinite)||
+    index>now||now-index>=lifetime)
+  throw new Error('Ungültiger oder veralteter Aktienindex');
+ if(previous&&(previous.index>index||(previous.index===index&&previous.value!==value)))
+  throw new Error('Älterer oder widersprüchlicher Aktienindex');
+ return {index,value,loaded:now};
+}
+
 export function bindLocalIndex(dialog){
- const section=dialog.querySelector('#localIndex');
+ bindComparison(dialog,'#localIndex','CoinMarketCap',localIndex);
+ bindComparison(dialog,'#localEquityIndex','CNN · eigene Angabe',localEquityIndex);
+}
+
+function bindComparison(dialog,selector,label,parse){
+ const section=dialog.querySelector(selector);
  if(!section)return;
  const consent=section.querySelector('[type=checkbox]'),file=section.querySelector('[type=file]');
  const button=section.querySelector('button'),output=section.querySelector('[role=status]');
@@ -55,12 +73,13 @@ export function bindLocalIndex(dialog){
   try{
    const bytes=await selected.arrayBuffer();
    if(current!==revision||!dialog.open||!section.open||!consent.checked)return;
-   const row=localIndex(new TextDecoder('utf-8',{fatal:true}).decode(bytes),Date.now(),previous);
+   const row=parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes),Date.now(),previous);
    previous=row;
    const title=document.createElement('strong');
-   title.textContent='CoinMarketCap · '+row.value+' / 100';
+   title.textContent=label+' · '+row.value+' / 100';
    output.append(title);
    for(const [name,ms] of [['Indexstand',row.index],['API-Antwort',row.response],['Lokal eingelesen',row.loaded]]){
+    if(ms===undefined)continue;
     const line=document.createElement('p'),time=document.createElement('time');
     time.dateTime=new Date(ms).toISOString();
     time.textContent=time.dateTime.replace('T',' ').replace('Z',' UTC');

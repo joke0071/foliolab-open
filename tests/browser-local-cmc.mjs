@@ -7,7 +7,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const page=await browser.newPage({viewport:{width:320,height:680},serviceWorkers:'block'});
   const errors=[],external=[];
   page.on('pageerror',e=>errors.push(e.message));
-  page.on('request',r=>{if(/coinmarketcap/i.test(r.url()))external.push(r.url());});
+  page.on('request',r=>{if(/coinmarketcap|cnn\.com/i.test(r.url()))external.push(r.url());});
   await page.route('**/api/market',route=>route.fulfill({json:{version:1,rows:[]}}));
   const record=()=>page.evaluate(async()=>{
    const {openPortfolioDB,readUnverifiedRecord}=await import('/src/atomic-storage.js');
@@ -52,6 +52,31 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await consent.check();
   await upload(sample(100));
   await output.getByText('CoinMarketCap · 100 / 100').waitFor();
+  const equity=page.locator('#localEquityIndex'),points=equity.getByRole('status');
+  const mood=page.locator('#marketGrid'),original=await mood.innerText();
+  const compare=buffer=>equity.locator('[type=file]').setInputFiles({name:'local.json',mimeType:'application/json',buffer});
+  const equityData=value=>Buffer.from(JSON.stringify({source:'CNN',indicator:'Fear & Greed Index',
+   observedAt:new Date(now-120000).toISOString(),value}));
+  await equity.locator('summary').press('Enter');
+  assert.ok(await equity.getByRole('button').isDisabled());
+  await equity.getByRole('checkbox').press('Space');
+  await compare(sample(0));
+  await points.getByText(/ungültig/).waitFor();
+  await compare(equityData(0));
+  await points.getByText('CNN · eigene Angabe · 0 / 100').waitFor();
+  assert.equal(await points.locator('time').count(),2);
+  assert.equal(await points.locator('time').nth(0).getAttribute('datetime'),new Date(now-120000).toISOString());
+  assert.ok(await equity.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await compare(equityData(100));
+  await points.getByText(/widersprüchlich/).waitFor();
+  assert.equal(await points.locator('time').count(),0);
+  await equity.getByRole('checkbox').uncheck();
+  assert.equal(await points.textContent(),'');
+  await equity.getByRole('checkbox').check();
+  await compare(equityData(100));
+  await points.getByText('CNN · eigene Angabe · 100 / 100').waitFor();
+  assert.equal(await mood.innerText(),original);
+  assert.equal(await output.locator('strong').textContent(),'CoinMarketCap · 100 / 100');
   // Hold the actual File read until after revocation. A late result must stay invisible.
   await page.evaluate(()=>{
    const read=File.prototype.arrayBuffer;
@@ -71,6 +96,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.locator('#marketInfo').waitFor({state:'hidden'});
   await panel.locator('summary').waitFor({state:'hidden'});
   await open();
+  assert.equal(await equity.locator('[role=status]').textContent(),'');
+  assert.equal(await equity.locator('[type=checkbox]').isChecked(),false);
   assert.deepEqual(await record(),before);
   await page.context().setOffline(false);
   await page.reload();

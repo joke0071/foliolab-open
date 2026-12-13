@@ -70,6 +70,16 @@
 <button type="button" class="btn light" disabled>JSON auswählen</button>
 <div role="status"></div>
 </details>
+<details id="localEquityIndex">
+<summary>CNN · eigene Aktienindex-Datei vergleichen</summary>
+<p>Nur für diesen Dialog. Die Herkunft wird nicht geprüft. Der Vergleich ändert weder die US-Aktienstimmung noch das Marktklima.</p>
+<p>Eigene JSON-Datei bis 16 KiB mit genau vier Feldern. Verwende den belegten UTC-Stand (unter 48 Stunden alt) und einen Wert von 0 bis 100. Beispiel mit Testdaten:</p>
+<code>{"source":"CNN", "indicator":"Fear &amp; Greed Index", "observedAt":"2040-01-01T12:00:00Z", "value":0}</code>
+<label><input type="checkbox" autocomplete="off"> Ich darf diese Aktienindexdaten privat verwenden.</label>
+<input type="file" hidden accept=".json,application/json" aria-label="Lokale Aktienindexdatei">
+<button type="button" class="btn light" disabled>Aktienindex-JSON auswählen</button>
+<div role="status"></div>
+</details>
 <p class="climate-note">Reine Daten-Einordnung, keine Anlageberatung.</p></div><div class="dialog-footer"><button type="button" class="btn light" data-dialog-close>Verstanden</button></div></dialog><span id="marketStatus" role="status"></span></div>
 </section>
 <div id="dashboardEntry" hidden><h2 class="main-header-title">Übersicht</h2><p class="main-header-subtitle">Dein Vermögen, deine Konten und Depots auf einen Blick.</p></div>
