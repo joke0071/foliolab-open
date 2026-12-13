@@ -1,3 +1,5 @@
+import {acquireDelegation} from '../tools/avax-delegation.mjs';
+import {request,fixture} from './card25-avax-rpc-fixture.mjs';
 import {delegationCase} from './card25-avax-delegation-fixture.mjs';
 import assert from 'node:assert/strict';
 import {openWalletEntry} from './browser-wallet-entry.mjs';
@@ -106,6 +108,11 @@ export async function checkSpecialChainWalletPreview(browser, base) {
 
     await close();
     await open('43114', '0x' + C_OWNER);
+    const packet=await acquireDelegation(request,fixture());
+    await read('avalanche',packet.evidence,'Teilbeleg abgeglichen');
+    await output.getByText(/Aktueller UTXO-Stand/).waitFor();
+    assert.match(await output.innerText(),/Reward offen/);
+    assert.deepEqual(await readAppState(page),before);
     const delegation=delegationCase();
     await read('avalanche',delegation,'Teilbeleg abgeglichen');
     await output.getByText(/Kapital · 9007229.254740994 AVAX/).waitFor();

@@ -14,7 +14,7 @@ const anchor=a=>a?.networkID==='1'&&a.chainId===P&&a.finality==='finalized'&&has
 
 // https://build.avax.network/docs/rpcs/p-chain/txn-format
 // Codec 0, mainnet AddPermissionlessDelegatorTx, plain SECP256K1 1-of-1 outputs.
-async function decodeStake({signedHex,txid},owner){
+export async function decodeStake({signedHex,txid},owner){
  check(hash(txid)&&typeof signedHex==='string'&&signedHex.length<=131074&&/^0x(?:[a-f0-9]{2})+$/.test(signedHex));
  const bytes=Uint8Array.from(signedHex.slice(2).match(/../g),s=>parseInt(s,16));
  check(hex(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)))===txid);
@@ -71,13 +71,17 @@ async function observed(raw,txid,owner){
 export async function previewDelegation({scope,stake,snapshot,reward}){
  let reason='stake';
  try{
-  check(scope.networkID==='1'&&anchor(stake));
+  const current=stake?.method==='platform.getTxStatus';
+  check(scope.networkID==='1'&&(current?
+   stake.networkID==='1'&&stake.chainId===P&&stake.status==='Committed'&&
+   !('timestamp' in stake||'blockHash' in stake||'blockHeight' in stake):anchor(stake)));
   const owner=decodePchainAddress(scope.pAddress,{networkID:'1'}).ownerId;
   const {baseCount,lots,end,weight,rewardOwner}=await decodeStake(stake,owner);
   const {txid}=stake;
   reason='outputs';
-  check(anchor(snapshot)&&snapshot.sourceChainId===P&&snapshot.blockHash!==stake.blockHash&&
-   BigInt(snapshot.blockHeight)>BigInt(stake.blockHeight)&&BigInt(stake.timestamp)<end&&
+  check(anchor(snapshot)&&snapshot.sourceChainId===P&&(current?
+   snapshot.method==='platform.getUTXOs'&&snapshot.blockHeight===snapshot.heightAfter:
+   snapshot.blockHash!==stake.blockHash&&BigInt(snapshot.blockHeight)>BigInt(stake.blockHeight)&&BigInt(stake.timestamp)<end)&&
    BigInt(snapshot.timestamp)>=end&&Array.isArray(snapshot.utxos)&&snapshot.utxos.length===lots.length,reason);
   const outputs=[];
   for(const raw of snapshot.utxos)outputs.push(await observed(raw,txid,owner));
@@ -92,7 +96,7 @@ export async function previewDelegation({scope,stake,snapshot,reward}){
    check(rewardOutput.outputIndex===baseCount+lots.length,reason);
   }
   return {status:'matched',kind:'avalanche',pAddress:scope.pAddress,delegation:{
-   txid,outputs,principalAtomic:String(weight),reward:rewardOutput,blockHeight:snapshot.blockHeight}};
+   current,txid,outputs,principalAtomic:String(weight),reward:rewardOutput,blockHeight:snapshot.blockHeight}};
  }catch{
   return {status:'open',detail:{
    stake:'Originale P-Chain-Delegation, Transaktions-ID oder Einzelinhaber nicht eindeutig belegt.',

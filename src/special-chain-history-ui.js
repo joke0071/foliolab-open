@@ -31,6 +31,7 @@ function avalanchePreview({transfer, pAddress, blocks, balancesMatched, delegati
         '<li>Ausgabe '+o.outputIndex+' · '+amount(o.amountAtomic,9,'AVAX')+'</li>').join('')+'</ul>'+
       (reward?'<p>Separater Reward-Ausgang '+reward.outputIndex+' · '+amount(reward.amountAtomic,9,'AVAX')+
         ' · Empfängerrolle offen.</p>':'<p>Reward offen. Kein separater Nachweis.</p>')+
+      (delegation.current?'<p>Aktueller UTXO-Stand. Der historische Auszahlungsblock und bereits ausgegebene Ausgänge bleiben offen.</p>':'')+
       '<p>Nur lokaler Belegvergleich. Eigentum, Verbindung zur C-Adresse, Gebühren und Kostenbasis bleiben offen. Keine Buchung.</p>';
   }
   const direction = transfer.direction === 'C-to-P' ? 'C-Chain → P-Chain' : 'P-Chain → C-Chain';
