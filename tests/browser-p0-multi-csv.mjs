@@ -32,6 +32,7 @@ import {readingPurchases,readingLedger,readingIncoming,readingOutgoing,readingTx
 import {swapOpeningRows,swapFeeRows,swapBalances,swapCSV} from './card16-kraken-swap-fixture.mjs';
 import * as rd2Bitpanda from './ap43-rd2-fixture.mjs';
 import * as rd2Identity from './ap43-rd2-identity-fixture.mjs';
+import {pickerCancellationFixture} from './ap43-rd6-cancellation-fixture.mjs';
 import {rd6Baseline,rd6Cases,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
@@ -656,11 +657,14 @@ async function run(name){
  try{
   await open(page);
   await reset(rd6Baseline());
-  const beforeRD6=await read(), writesBeforeRD6=await writes();
+  const beforeRD6=await read(), writesBeforeRD6=await writes(),diskBeforeRD6=await readDisk(page);
+  const {files:storno}=pickerCancellationFixture();
+  const selections={...rd6Cases,linked:storno,reversed:[...storno].reverse(),repeated:storno};
+  const hold=rd6HoldReasons.cancellation;
   assert.deepEqual(beforeRD6.model.positions.map(p=>p.quantityExact).sort(),['1.25','90']);
   for(const [entry,select] of [['Picker',files=>picker(files,true)],['Drop',drop]]){
-   for(const [scenario,reason] of Object.entries({explicitDeposit:null,...rd6HoldReasons})){
-    await select(rd6Cases[scenario]);
+   for(const [scenario,reason] of Object.entries({explicitDeposit:null,...rd6HoldReasons,linked:hold,reversed:hold,repeated:hold})){
+    await select(selections[scenario]);
     await preview();
     const summary=page.locator('#csvReviewStatus');
     const apply=page.locator('#saveDialog');
@@ -676,10 +680,12 @@ async function run(name){
     }
     assert.deepEqual(await read(),beforeRD6,entry+' '+scenario+' preview');
     assert.deepEqual(await writes(),writesBeforeRD6);
+    assert.deepEqual(await readDisk(page),diskBeforeRD6);
     await page.keyboard.press('Escape');
     await closed();
     assert.deepEqual(await read(),beforeRD6,entry+' '+scenario+' cancel');
     assert.deepEqual(await writes(),writesBeforeRD6);
+    assert.deepEqual(await readDisk(page),diskBeforeRD6);
    }
   }
   assert.deepEqual(jsErrors,[]);
@@ -705,7 +711,7 @@ async function run(name){
   assert.deepEqual(await readDisk(page),rd6Saved);
   await undo(beforeRD6);
   assert.deepEqual(jsErrors,[]);
-  console.log(name+' AP43.RD.6 · Gutschrift offen, Differenz ohne Gebührenannahme, Picker/Drop, Abbruch, Wiederimport und Undo');
+  console.log(name+' AP43.RD.6 · Gutschrift offen, Differenz ohne Gebührenannahme, vier Stornobelege, Picker/Drop, Abbruch, Wiederimport und Undo');
   if(rd6Only)return;
   await reset();
   await page.evaluate(()=>navigator.serviceWorker.ready);
