@@ -94,6 +94,12 @@ async function checkAttribution(browser,engine){
    const storage=new PortfolioStorage();
    await storage.initialize();await storage.save(data);storage.close();
   },restored);
+  const saved=()=>page.evaluate(async()=>{
+   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
+   const db=await openPortfolioDB();
+   try{return await readPortfolioRecord(db);}finally{db.close();}
+  });
+  const baseline=await saved();
   for(const [width,zoom,offline] of [[320,1,false],[1440,1,false],[800,2,true]]){
    await page.setViewportSize({width,height:900});
    await context.setOffline(offline);
@@ -115,6 +121,15 @@ async function checkAttribution(browser,engine){
    await detail.locator('#annualFifoRecords > summary').press('Enter');
    await detail.getByText(/2025-03-01 · Verkauf/).press('Enter');
    assert.equal(await detail.getByText('year-sale',{exact:true}).first().isVisible(),true);
+   const positions=detail.locator('#annualPositions');
+   await positions.locator(':scope > summary').press('Enter');
+   await positions.locator('details > summary').press('Enter');
+   const opening=positions.getByLabel('Anfangsbasis laut Bericht (EUR)'),closing=positions.getByLabel('Endbasis laut Bericht (EUR)');
+   assert.equal(await opening.inputValue(),'');
+   await opening.fill('100,00');await closing.fill('139,99');
+   assert.deepEqual(await positions.locator('output').allTextContents(),['0 EUR','-0,01 EUR']);
+   assert.equal(await positions.getByRole('link',{name:'Buchung im Journal ansehen'}).count(),2);
+   assert.deepEqual(await saved(),baseline);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),engine+' '+width+' '+zoom);
    assert.deepEqual((await page.evaluate(scanPageAccessibility,'#annualAttribution')).map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)})),[]);
    if(!offline){

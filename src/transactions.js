@@ -924,6 +924,7 @@ function fifoProjection(model,ordered,period,onLotUse,principalProofs){
     continue;
    }
    if(entry.type==='split'){
+    record(entry,post,{kind:'split'});
     const lots=state.lots.slice(state.firstLot),quantity=lots.reduce((sum,lot)=>sum+lot.quantity,delta-state.shortfall);
     state.shortfall=quantity<0n?-quantity:0n;
     state.lots=quantity<=0n?[]:lots.length?resizeLots(lots,quantity):

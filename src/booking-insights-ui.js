@@ -1,4 +1,4 @@
-import {annualAttribution} from './annual-attribution.js';
+import {annualAttribution,annualBasisDifference} from './annual-attribution.js';
 import {bookingTypeLabel} from './transactions.js';
 import {bookedAnnualOverview,incomePeriods} from './booking-insights.js';
 import {escapeHTML as esc,money} from './model.js';
@@ -46,6 +46,47 @@ function annualEvidenceLinks(model){
  return {bookingsByJournal,link};
 }
 
+export function compareAnnualInput({target}){
+ if(!target.matches('[data-basis-reference]'))return;
+ target.closest('label').nextElementSibling.textContent=annualBasisDifference(target.value,target.dataset.basisReference||null);
+}
+
+function basisMarkup(reports,positions,links,facts,limit){
+ if(!reports.length)return '';
+ const amount=value=>value==null?'Offen':value.replace('.',',')+' EUR';
+ const reference=(label,basis)=>'<label class="field"><span>'+label+' laut Bericht (EUR)</span>'+
+  '<input inputmode="decimal" autocomplete="off" maxlength="49" data-basis-reference="'+esc(basis??'')+'"></label>'+
+  '<output aria-label="Differenz für '+label+'"></output>';
+ const items=reports.slice(0,limit).map(r=>{
+  const position=positions.get(r.positionId);
+  const rows=[['Positions-ID',r.positionId],['Stück zu Beginn',r.openingQuantity??'Offen'],['Basis zu Beginn',amount(r.opening)],
+   ['Zugänge',amount(r.accessions)],['Verkäufe (Basis)',amount(r.sales)],['Übrige Abgänge',amount(r.exits)],
+   ['Stück am Ende',r.closingQuantity??'Offen'],['Basis am Ende',amount(r.closing)],['Offene Rechendifferenz',amount(r.residual)],
+   ['Realisiert nach Handelskosten',amount(r.realized)]];
+  const records=r.movements.slice(0,limit).map(e=>{
+   const data=[['Journal-ID',e.journalId],['Posting-ID',e.postingId],['Stückänderung',e.quantity]];
+   if(e.kind==='revision')data.push(['Korrektur','Periodenzuordnung offen']);
+   else if(e.kind==='split')data.push(['Umstellung','Ohne Basiszugang']);
+   else data.push(['Bewegte Basis',amount(e.basis)]);
+   if(Object.hasOwn(e,'bookEUR')){
+    data.push(['Handelsposten vor Abzügen',amount(e.bookEUR)]);
+    if(position?.currency!=='EUR')data.push(['Gebuchter Wechselkurs',e.fx?[e.fx.rate,e.fx.date,e.fx.source].filter(Boolean).join(' · '):'Offen']);
+   }
+   if(e.kind==='sell')data.push(['Erlös nach Abzügen',amount(e.proceeds)]);
+   for(const charge of e.charges)data.push([labels[charge.role],amount(charge.amount)+' · '+charge.id]);
+   return '<li>'+esc(bookingTypeLabel({type:e.type})+' · '+e.date+' · '+e.quantity)+facts(data)+links.link(e)+'</li>';
+  }).join('');
+  return '<details class="annual-record"><summary>'+esc(position?.name??r.positionId)+
+   ' · '+esc(position?.isin||r.positionId)+'</summary>'+facts(rows)+
+   reference('Anfangsbasis',r.opening)+reference('Endbasis',r.closing)+
+   (records?'<ol>'+records+'</ol>':'<p>Keine FIFO-Bewegung im Zeitraum.</p>')+'</details>';
+ }).join('');
+ return '<details id="annualPositions"><summary>Basis je Position ('+reports.length+')</summary>'+
+  '<p class="small-help">Anfang plus Zugänge abzüglich Verkäufe und übriger Abgänge ergibt die Endbasis. Handelskosten sind bereits berücksichtigt. Vergleich optional: Bericht minus FIFO. Eingaben verfallen bei neuer Anzeige. Keine steuerliche Freigabe.</p>'+
+  items+(reports.length>limit||reports.some(r=>r.movements.length>limit)?
+   '<button type="button" class="btn outline" data-action="more-annual-positions">Weitere Positionen und Bewegungen anzeigen</button>':'')+'</details>';
+}
+
 function attributionMarkup(model,filters,report,limit,links){
  const result=annualAttribution(model,filters,report.allRecords);
  if(!result)return '<p class="small-help">Für die Portfolioauswertung ein Kalenderjahr und ein Depot auswählen.</p>';
@@ -77,11 +118,11 @@ function attributionMarkup(model,filters,report,limit,links){
   const name=positions.get(e.positionId)?.name??e.positionId;
   const fields=[['Journal-ID',e.journalId],['Posting-ID',e.postingId],
    ['Buchungs-ID',(links.bookingsByJournal.get(e.journalId)?.map(booking=>booking.id)??e.bookingIds??[]).join(', ')]];
-  if(e.type&&e.kind!=='revision')fields.push(['FIFO-Basis',displayAmount(e.basis)]);
+  if(e.type&&!['revision','split'].includes(e.kind))fields.push(['FIFO-Basis',displayAmount(e.basis)]);
   if(e.kind==='sell')fields.push(['Nettoerlös',displayAmount(e.proceeds)]);
   if(Object.hasOwn(e,'flowEUR'))fields.push(['Kapitalfluss über die Depotgrenze',displayAmount(e.flowEUR)]);
   if(Object.hasOwn(e,'evidencedEUR'))fields.push(['Gebuchter EUR-Betrag',displayAmount(e.evidencedEUR)]);
-  const openBasis=e.type&&e.kind!=='revision'&&e.basis===null;
+  const openBasis=e.type&&!['revision','split'].includes(e.kind)&&e.basis===null;
   const openFee=e.kind==='fee'&&e.evidencedEUR===null;
   return '<details class="annual-record"><summary>'+esc([e.date,label,name].filter(Boolean).join(' · '))+'</summary>'+facts(fields.filter(([,v])=>v))+(openBasis||openFee?links.link(e):'')+'</details>';
  }).join('');
@@ -92,7 +133,8 @@ function attributionMarkup(model,filters,report,limit,links){
   '<p class="small-help">'+esc(result.start+' bis '+result.end+scope)+'</p>'+
   groups.map(([title,rows])=>'<section><h4>'+title+'</h4>'+facts(rows)+'</section>').join('')+issues+
   (evidence?'<details id="annualFifoRecords"><summary>Einzelbelege zur Portfolioauswertung ('+postings.length+')</summary>'+evidence+
-   (postings.length>limit?'<button type="button" class="btn outline" data-action="more-fifo-lines">Weitere Belege anzeigen</button>':'')+'</details>':'')+'</details>';
+   (postings.length>limit?'<button type="button" class="btn outline" data-action="more-fifo-lines">Weitere Belege anzeigen</button>':'')+'</details>':'')+
+  basisMarkup(result.positionReports,positions,links,facts,limit)+'</details>';
 }
 
 export function annualOverviewMarkup(model,filters={},limit=100,report=bookedAnnualOverview(model,filters)){

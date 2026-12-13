@@ -36,6 +36,60 @@ function depotScope(model,accountId,positions){
  return {ids,settlementIds,sharedCash:linked.some(([id])=>!ids.has(id))};
 }
 
+// Reuse the two independent FIFO snapshots and the movements observed during
+// that same replay. Position IDs, not names or ISINs, define the boundary.
+function positionReports(assets,bounds,events,blocked,journals,bookings){
+ const sources=new Map();
+ for(const b of bookings){
+  const key=b.journalEntryId??b.id;
+  sources.set(key,sources.has(key)?null:b);
+ }
+ const reports=new Map();
+ for(const positionId of assets){
+  const {opening,closing,openingQuantity,closingQuantity}=bounds.get(positionId);
+  reports.set(positionId,{positionId,opening,closing,openingQuantity,closingQuantity,
+   accessions:metric(),sales:metric(),exits:metric(),realized:metric(),movements:[]});
+ }
+ for(const event of events){
+  const r=reports.get(event.positionId),entry=journals.get(event.journalId);
+  const post=entry.postings.find(p=>p.id===event.postingId);
+  const basis=eur(event.basis);
+  if(event.kind==='in')add(r.accessions,basis);
+  if(event.kind==='out')add(r.exits,basis);
+  if(event.kind==='sell'){
+   add(r.sales,basis);
+   add(r.realized,subtract(eur(event.proceeds),basis));
+  }
+  if(event.kind==='revision')blocked.add(r.positionId);
+  const charges=trade(entry.type)?entry.postings.filter(p=>p.role==='fee'||p.role==='tax')
+   .map(p=>({role:p.role,id:p.id,amount:p.amountBookEURExact===FX_UNKNOWN?null:p.amountBookEURExact})):[];
+  const booking=sources.get(event.journalId);
+  const movement={...event,quantity:post.quantityDeltaExact,charges};
+  if(trade(entry.type)){
+   movement.bookEUR=post.amountBookEURExact===FX_UNKNOWN?null:post.amountBookEURExact;
+   if(booking?.positionId===event.positionId&&booking.date===event.date&&booking.type===entry.type&&
+    booking.fxRate>0&&Number.isFinite(booking.fxRate)&&movement.bookEUR!=null)
+    movement.fx={rate:String(booking.fxRate),date:booking.fxRateDate??null,source:booking.fxSource??null};
+  }
+  r.movements.push(movement);
+ }
+ return [...reports.values()].map(r=>{
+  const known=!blocked.has(r.positionId);
+  const [accessions,sales,exits,realized]=[r.accessions,r.sales,r.exits,r.realized].map(m=>known?total(m):null);
+  const residual=[r.opening,r.closing,accessions,sales,exits].includes(null)?null:r.closing-r.opening-accessions+sales+exits;
+  return {...r,...Object.fromEntries(Object.entries({opening:r.opening,closing:r.closing,accessions,sales,exits,realized,residual})
+   .map(([key,value])=>[key,value===null?null:exact(value)]))};
+ });
+}
+
+export function annualBasisDifference(reference,basis){
+ const input=reference.trim();
+ if(!input)return '';
+ if(!/^\d{1,30}([.,]\d{1,18})?$/.test(input))return 'Bitte einen positiven EUR-Betrag oder 0 ohne Tausendertrennzeichen eingeben.';
+ if(basis==null)return 'FIFO-Basis offen';
+ return exact(units(input)-units(basis)).replace('.',',')+' EUR';
+}
+
 export function annualAttribution(model,{year,accountId},records){
  if(!/^\d{4}$/.test(year)||!model.accounts.some(a=>a.id===accountId&&a.type==='securities'))return null;
  const start=String(Number(year)-1).padStart(4,'0')+'-12-31',end=year+'-12-31';
@@ -105,7 +159,7 @@ export function annualAttribution(model,{year,accountId},records){
   if(kind==='revision'){
    for(const bucket of [accessions,exits,realized])add(bucket,null);
    issues.add('Storno oder Bestandskorrektur: Periodenzuordnung prüfen ('+entry.date+').');
-  }else if(knownBasis===null)issues.add('FIFO-Basis offen: Anschaffung, Kosten, EUR-Umrechnung oder Reihenfolge prüfen ('+entry.date+').');
+  }else if(kind!=='split'&&knownBasis===null)issues.add('FIFO-Basis offen: Anschaffung, Kosten, EUR-Umrechnung oder Reihenfolge prüfen ('+entry.date+').');
   if(proceeds===null)issues.add('Nettoerlös offen: EUR-Abrechnung oder Kostenbeleg fehlt ('+entry.date+').');
   events.push({date:entry.date,type:entry.type,journalId:entry.id,postingId:post.id,positionId:post.positionId,kind,
    basis:knownBasis==null?null:exact(knownBasis),proceeds:proceeds==null?null:exact(proceeds)});
@@ -122,6 +176,7 @@ export function annualAttribution(model,{year,accountId},records){
   for(const bucket of [accessions,sales,exits,realized,flows])add(bucket,null);
   issues.add('Vollständiger Mengenabgleich mit dem Journal fehlt.');
  }
+ const bounds=new Map(),blocked=new Set();
  const valuation=(position,dates)=>{
   try{return projectHistoricalPosition(model,position.id,{dates,quantityReplay:replay}).rows;}
   catch{return historicalQuantityRows(model,position.id,dates,replay).map(row=>({...row,valueEURExact:null,
@@ -130,8 +185,11 @@ export function annualAttribution(model,{year,accountId},records){
  for(const id of ids){
   const position=positions.get(id),series=replay?.timeline.get(id),baseline=series?.opening;
   const inconsistent=!position||accountMismatch.has(id)||incompleteHistory.has(id)||position.valuationMode==='excluded'||position.valuationMode==='liability';
+  if(assets.has(id))bounds.set(id,{});
+  if(!replay?.ok||inconsistent)blocked.add(id);
   if(inconsistent)issues.add('Historischer Depotumfang oder Journal fehlt: '+(position?.name??id)+'.');
   if(baseline?.asOf>start&&baseline.asOf<=end&&units(baseline.quantityExact)!==0n){
+   blocked.add(id);
    add(flows,null);
    add(accessions,null);
    issues.add('Eröffnung im Jahr ohne zugehörigen Bewegungsbeleg: '+position.name+'.');
@@ -145,6 +203,9 @@ export function annualAttribution(model,{year,accountId},records){
    if(!assets.has(id))continue;
    add(assetBucket,value);
    const basis=row?.quantityExact!=null?snapshots.get(date)?.get(id)??null:null;
+   const side=date===start?'opening':'closing';
+   bounds.get(id)[side]=basis;
+   bounds.get(id)[side+'Quantity']=row?.quantityExact??null;
    add(basisBucket,basis);
    if(basis===null&&date<=today)issues.add(date+' · '+(position?.name??id)+': Anfangsbestand oder Anschaffungskosten fehlen.');
   }
@@ -243,6 +304,7 @@ export function annualAttribution(model,{year,accountId},records){
   realized:serialize(realized),income:serialize(income),charges:serialize(charges),
   ...Object.fromEntries(Object.entries({unrealizedStart,unrealizedEnd,unrealizedChange,unrealizedContribution,attributed,bridgeResult,residual,basisResidual})
    .map(([key,value])=>[key,value===null?null:exact(value)])),
+  positionReports:positionReports(assets,bounds,events,blocked,journals,model.bookings),
   issues:[...issues],events,incomeEvidence,
  };
 }

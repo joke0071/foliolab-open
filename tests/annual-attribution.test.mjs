@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {annualAttributionFixture} from './annual-attribution-fixture.mjs';
-import {annualAttribution} from '../src/annual-attribution.js';
+import {annualAttribution,annualBasisDifference} from '../src/annual-attribution.js';
 import {bookedAnnualOverview} from '../src/booking-insights.js';
 import {backup,safeImport} from '../src/model.js';
 
@@ -77,4 +77,61 @@ test('independent valuation reconciliation reports an exact open amount for fore
  const result=report(model,depot.id);
  assert.deepEqual(totals(result,'attributed','bridgeResult','residual'),['50','60','10']);
  assert.match(result.issues.join(' '),/Kursänderungen von Fremdwährungsguthaben/);
+});
+
+test('position reconciliation keeps separate IDs, full cost evidence and partial unknowns after restore',async()=>{
+ const {model,depot,asset}=annualAttributionFixture({scenario:'costs'});
+ const {createPosition}=await import('../src/model.js');
+ const {executeTransaction}=await import('../src/transactions.js');
+ const other=createPosition({name:asset.name,providerId:asset.providerId,accountId:depot.id,kind:asset.kind,
+  isin:asset.isin,currency:'EUR',quantity:0,price:1},model);
+ model.positions.push(other);
+ executeTransaction(model,{id:'unpriced',type:'deliver_in',positionId:other.id,quantity:2,unitPrice:100,date:'2024-12-30'});
+ const before=JSON.stringify(model),result=report(model,depot.id);
+ assert.equal(result.opening.total,null);
+ assert.equal(result.positionReports.length,2);
+ const r=result.positionReports.find(p=>p.positionId===asset.id);
+ assert.deepEqual([r.opening,r.accessions,r.sales,r.exits,r.closing,r.realized,r.residual],['102','143','102','0','143','41','0']);
+ assert.deepEqual(r.movements.map(e=>[e.journalId,e.quantity,e.basis,e.proceeds]),[['year-buy','1','143',null],['year-sale','-1','102','143']]);
+ assert.deepEqual(r.movements.flatMap(e=>e.charges.map(c=>[c.role,c.amount])),[['fee','3'],['fee','5'],['tax','2']]);
+ const unknown=result.positionReports.find(p=>p.positionId===other.id);
+ assert.equal(unknown.opening,null);assert.equal(unknown.residual,null);
+ assert.equal(annualBasisDifference('0',unknown.closing),'FIFO-Basis offen');
+ assert.equal(JSON.stringify(model),before);
+ assert.deepEqual(report(safeImport(JSON.parse(backup(model))),depot.id),result);
+});
+
+test('split changes units only, a correction never manufactures a balanced position',async()=>{
+ const {model,depot,asset}=annualAttributionFixture();
+ const {executeTransaction}=await import('../src/transactions.js');
+ executeTransaction(model,{id:'double',type:'split',positionId:asset.id,date:'2025-04-01',ratioNumerator:2,ratioDenominator:1,quantity:0});
+ const [split]=report(model,depot.id).positionReports;
+ assert.deepEqual([split.openingQuantity,split.closingQuantity,split.closing,split.residual],['1','2','140','0']);
+ assert.equal(split.movements.at(-1).kind,'split');
+ executeTransaction(model,{id:'uncertain',type:'correction',positionId:asset.id,date:'2025-05-01',targetQuantity:'3'});
+ const [changed]=report(model,depot.id).positionReports;
+ assert.equal(changed.movements.at(-1).kind,'revision');
+ assert.deepEqual([changed.closingQuantity,changed.closing,changed.residual,changed.realized],['3',null,null,null]);
+});
+
+test('report minus FIFO stays exact without guessing missing or ambiguous reference amounts',()=>{
+ assert.equal(annualBasisDifference('','140'),'');
+ assert.equal(annualBasisDifference('139,999999999999999999','140'),'-0,000000000000000001 EUR');
+ assert.equal(annualBasisDifference('9007199254740993.01','9007199254740993'),'0,01 EUR');
+ for(const invalid of ['1.234,50','1e3','-1','0.0000000000000000001'])assert.match(annualBasisDifference(invalid,'140'),/Bitte/);
+});
+
+test('historic foreign trade shows only the unique dated booking and its EUR posting',async()=>{
+ const {model,depot,asset,cash}=annualAttributionFixture({currency:'USD'});
+ const {executeTransaction}=await import('../src/transactions.js');
+ executeTransaction(model,{id:'usd-deal',date:'2025-09-08',type:'buy',positionId:asset.id,cashPositionId:cash.id,
+  quantity:1,unitPrice:100,feeEUR:3,taxEUR:0,fxRate:'0.9',fxRateDate:'2025-09-08',fxSource:'Synthetic'});
+ model.positions.find(p=>p.id===asset.id).fxRate=7;
+ const latest=()=>report(model,depot.id).positionReports[0].movements.at(-1);
+ assert.deepEqual(latest().fx,{rate:'0.9',date:'2025-09-08',source:'Synthetic'});
+ assert.equal(latest().bookEUR,'90');
+ assert.equal(latest().basis,'93');
+ model.bookings.push({...model.bookings.find(b=>b.id==='usd-deal'),id:'second',fxRate:8});
+ assert.equal(latest().fx,undefined);
+ assert.equal(latest().basis,null);
 });
