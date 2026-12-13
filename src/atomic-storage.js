@@ -390,7 +390,7 @@ export function commitPortfolioRecord(db, {
           deleted: portable === null,
           updatedAt: new Date().toISOString()
         };
-        if(portable===null){store.delete(HISTORY_RECOVERY_KEY);store.delete(ETHEREUM_CHECKPOINT_KEY);}
+        if(portable===null){store.delete('sync-rollback');store.delete(HISTORY_RECOVERY_KEY);store.delete(ETHEREUM_CHECKPOINT_KEY);}
         if (bookingOperation) {
           if (!current || current.deleted || portable === null ||
               undoEntries.some(entry => entry.id === bookingOperation.id)) {

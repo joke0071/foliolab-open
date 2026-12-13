@@ -73,6 +73,8 @@ function originalContractWithOnlyPinnedCaches(source) {
  }
  let reduced=normalizeUbuntuMirrorSetup(source);
  const additions=[
+  '          node tests/browser-snapshot-sync.mjs\n',
+  '            SNAPSHOT_ENGINES=firefox,webkit node tests/browser-snapshot-sync.mjs\n',
   '          node tests/browser-portfolio-analysis.mjs\n',
   '          node tests/browser-card25-sonic.mjs\n',
   '            UI_QUALITY_ENGINES=firefox,webkit node tests/browser-card25-sonic.mjs\n',

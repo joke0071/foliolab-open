@@ -1,3 +1,4 @@
+import {mountSync,recoveryCopies,reviewSession} from './snapshot-sync.js';
 import {previewImportBatchUndo,hasUnidentifiedImports} from './import-batch-undo.js';
 import {cashMoveDraft} from './cash-transfer.js';
 import {krakenOrderDocument} from './kraken-trades.js';
@@ -4427,6 +4428,19 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
       },
       onBackedUp(){backupDone({created:false});}
     };
+    if(reviewSession&&portfolioStore.isIndexedDB){
+      mountSync($('googleDriveBackupSetup'),reviewSession,{
+        ...driveBackend,
+        async snapshotData(){return (await readBackupData(true)).data;},
+        retain:copy=>recoveryCopies(portfolioStore.db,copy),
+        copies:()=>recoveryCopies(portfolioStore.db),
+        apply(data){
+          const imported=safeImport(data,{migrate:true});
+          imported.settings={...model.settings,allocationPlan:imported.settings.allocationPlan};
+          return save(imported,{csvImport:null,importUndo:data.importUndo});
+        }
+      });
+    }
     void window.FolioDriveBackup.init(driveBackend).catch(error=>notify('Google-Drive-Modul: '+String(error?.message||error),true));
   }
   $('deleteAll').addEventListener('click',async ()=>{
