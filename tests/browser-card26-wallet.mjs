@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 import {openWalletEntry} from './browser-wallet-entry.mjs';
 import {openCSVFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
-import {address,contract,cutoff,expectedEvents,expectedDeltas,card26Provider,card26LedgerModel,ledgerXpub,
+import {address,contract,cutoff,expectedEvents,expectedDeltas,card26Provider as fixture,card26LedgerModel,ledgerXpub,
  addCard26EthereumPositions,ethereumLedgerCSV,ethereumLedgerRows} from './card26-wallet-fixture.mjs';
 import {ledgerCSV} from './ledger-live-fixture.mjs';
 import {replayWalletHistory} from '../src/wallet-history-core.js';
 
+const card26Provider=options=>fixture({...options,protocol:true});
 const base='http://127.0.0.1:4173/',origin=new URL(base).origin;
 const password='Synthetic Card 26 restore only';
 const seed=addCard26EthereumPositions(await card26LedgerModel());
@@ -33,11 +34,12 @@ const file=(name,mimeType,buffer)=>({name,mimeType,buffer});
 const stripTimes=({acceptedAt,events,...record})=>({...record,events:events.map(({observedAt,...facts})=>facts)});
 const listing=events=>events.map(e=>[e.locator.kind,e.locator.index,e.quantityBaseUnits,e.contract,e.timestamp]);
 function checkHistory(session){
- assert.deepEqual(listing(session.events),expectedEvents);
- assert.equal(new Set(session.events.map(e=>e.id)).size,5);
+ assert.deepEqual(listing(session.events),[...expectedEvents,['withdrawal','81','2000000000',null,cutoff+'T00:00:00.000Z']]);
+ assert.equal(session.events.at(-1).txid,null);
+ assert.equal(new Set(session.events.map(e=>e.id)).size,6);
  const balances=replayWalletHistory(session).balances;
  assert.deepEqual(balances.map(b=>[b.contract,b.knownDeltaBaseUnits,b.quantityBaseUnits,b.coverage]),
-  [[contract,expectedDeltas.token,null,'missing'],[null,expectedDeltas.eth,null,'missing']]);
+  [[contract,expectedDeltas.token,null,'missing'],[null,'2000000209',null,'missing']]);
 }
 
 async function checkEthereumPreview(page,baseline,{conflict=false}={}){
@@ -161,19 +163,21 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await blocked(before);
   await resume();await status('Vorschau bereit');
   assert.deepEqual(await read(page),before);
+  assert.match(await control('withdrawals').innerText(),/Block 8–11 · 1 für diese Adresse/);
   assert.match(await control('token-window').innerText(),/Block 0–11 .*2 Transfer-Logs stimmen mit 2 Bewegungen überein.*6 Wei/);
   assert.match(await control('range-check').innerText(),/Block 10–11 · Nettobewegungen stimmen überein/);
   await control('range-check').locator('summary').click();
-  assert.match(await control('range-check').innerText(),/beobachtet 209 · Ende 209 · Differenz 0/);
+  assert.match(await control('range-check').innerText(),/beobachtet 2000000209 · Ende 2000000209 · Differenz 0/);
   await control('view').selectOption('events');
-  await control('records').getByText('Ereignisse (5)',{exact:true}).waitFor();
+  await control('records').getByText('Ereignisse (6)',{exact:true}).waitFor();
   assert.match(await control('records').innerText(),/1\.234567890123456789012345/);
+  assert.equal(await control('records').getByRole('link',{name:/ETH-Protokollauszahlung #81/}).getAttribute('href'),'https://etherscan.io/block/11');
   await control('from').fill(cutoff);
-  await control('records').getByText('Ereignisse (3)',{exact:true}).waitFor();
+  await control('records').getByText('Ereignisse (4)',{exact:true}).waitFor();
   assert.match(await control('records').innerText(),/-0\.234567890123456789012345/);
   assert.doesNotMatch(await control('records').innerText(),/1\.234567890123456789012345/);
   await control('from').fill('');await control('from').press('Tab');
-  await control('records').getByText('Ereignisse (5)',{exact:true}).waitFor();await accept();
+  await control('records').getByText('Ereignisse (6)',{exact:true}).waitFor();await accept();
   const resumed=await read(page),session=resumed.model.walletHistory.sessions.find(s=>s.walletKey==='w02-token');
   checkHistory(session);
   assert.equal(resumed.revision,before.revision+1);
@@ -337,6 +341,6 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   }finally{await other.close();}
 
   assert.deepEqual(errors,[]);
-  console.log('CARD 26 '+name+' '+browser.version()+': 4 one-page scanner steps and full fetch equal; 5 exact events, UTC/24 decimals, unknown balances; tab restarts, double clicks, abort, expiry, corruption, scope/revision/reorg/loop zero writes; Ledger BTC, ERC-20 log and internal ETH overlap/conflicts and encrypted UI restore PASS');
+  console.log('CARD 26 '+name+' '+browser.version()+': 4 one-page scanner steps and full fetch equal; 6 exact events including one protocol withdrawal, UTC/24 decimals, unknown balances; tab restarts, double clicks, abort, expiry, corruption, scope/revision/reorg/loop zero writes; Ledger BTC, ERC-20 log and internal ETH overlap/conflicts and encrypted UI restore PASS');
  }finally{await context.close();await browser.close();}
 }

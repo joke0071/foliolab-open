@@ -72,7 +72,7 @@ export async function card26LedgerModel(){
  return acceptHistory(model,historyPreview(result,{id:'wallet-history:wallet',chain:'btc',walletKey:position.id,walletScopeDigest:bitcoinHistoryScope(wallet),acceptedAt:at}));
 }
 
-export function card26Provider({omitOutgoing=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
+export function card26Provider({protocol=false,omitOutgoing=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
  const calls=[];
  async function fetcher(url,{method,body}={}){
   const {pathname,searchParams}=new URL(url);let data;
@@ -90,6 +90,13 @@ export function card26Provider({omitOutgoing=false,wrongParent=false,startWei=0,
     case 'eth_chainId':data='0x1';break;
     case 'eth_getBlockByNumber':data=blocks.find(b=>b.number===params[0])||tip;
      if(params[0]==='0x9')data={number:'0x9',hash:H(wrongParent?99:9)};
+     if(protocol){
+      if(params[0]==='0x8'||params[0]==='0x9'){
+       const n=Number(params[0]);
+       data={number:params[0],hash:H(n),parentHash:H(n-1),timestamp:hex(BigInt(blocks[0].timestamp)-BigInt(10-n))};
+      }
+      data={...data,withdrawals:data.number==='0xb'?[{amount:'0x2',index:'0x51',validatorIndex:'0x37',address:A}]:[]};
+     }
      if(reorg&&params[0]==='finalized')data={...tip,hash:H(12)};
      if(advance&&['finalized','latest',laterBlock.number].includes(params[0]))data=laterBlock;
      if(wrongAnchorHeight&&params[0]===tip.number)data={...tip,number:laterBlock.number};
@@ -101,7 +108,7 @@ export function card26Provider({omitOutgoing=false,wrongParent=false,startWei=0,
       {transactionHash:laterTransfer.transaction_hash,blockHash:laterBlock.hash,blockNumber:laterBlock.number}:evidence.receipt;
      break;
     case 'eth_getTransactionByHash':data=evidence.transaction;break;
-    case 'eth_getBalance':data=hex(advance&&params[1]===laterBlock.number?laterBalance.eth:expectedDeltas.eth);break;
+    case 'eth_getBalance':data=hex(protocol&&params[1]!=='0xc'?'2000000209':advance&&params[1]===laterBlock.number?laterBalance.eth:expectedDeltas.eth);break;
     case 'eth_call':data=params[0].data==='0x313ce567'?hex(24):hex(advance&&params[1]===laterBlock.number?laterBalance.token:expectedDeltas.token);break;
     default:throw Error('Unexpected RPC '+method);
    }
@@ -115,7 +122,8 @@ export function card26Provider({omitOutgoing=false,wrongParent=false,startWei=0,
   }
   const kind=pathname.split('/').at(-1),next=searchParams.has('index');
   calls.push(kind+(next?':next':''));
-  if(pathname.endsWith('/tokens/'+T))data={address_hash:T,type:'ERC-20',decimals:'24'};
+  if(protocol&&kind==='withdrawals')data={items:pathname.endsWith('/11/withdrawals')?[{index:81,validator_index:55,amount:'2000000000',receiver:{hash:A}}]:[],next_page_params:null};
+  else if(pathname.endsWith('/tokens/'+T))data={address_hash:T,type:'ERC-20',decimals:'24'};
   else if(kind==='transactions')data={items:transactions.map(t=>t.tx).reverse(),next_page_params:null};
   else if(kind==='token-transfers'){
    if(expired&&next)return {ok:false,status:422,json:async()=>({})};
@@ -129,7 +137,7 @@ export function card26Provider({omitOutgoing=false,wrongParent=false,startWei=0,
   }
   else if(kind==='internal-transactions')data={items:[trace],next_page_params:null};
   else if(kind==='token-balances')data=[{token:{address_hash:T,decimals:'24'},value:(advance?laterBalance:expectedDeltas).token}];
-  else if(pathname==='/api/v2/addresses/'+A)data={coin_balance:(advance?laterBalance:expectedDeltas).eth};
+  else if(pathname==='/api/v2/addresses/'+A)data={coin_balance:protocol&&!advance?'2000000209':(advance?laterBalance:expectedDeltas).eth};
   else throw Error('Unexpected indexer request '+pathname);
   return {ok:true,status:200,json:async()=>structuredClone(data)};
  }
