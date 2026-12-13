@@ -78,3 +78,35 @@ export function pendingPacket(packet=principalPacket()) {
   e.anchors.pending.pendingRewards=word(250000000000000000n);
   return packet;
 }
+
+// The next request starts at the previous settlement checkpoint, with its own receipts.
+export function nextPayment(previous,amount,index=1){
+  const packet=partialPacket(amount),e=packet.evidence;
+  const last=previous.evidence.anchors.withdrawn;
+  packet.principal.funding.after=structuredClone(previous.principal.funding.after??previous.evidence.anchors.beforeRequest);
+  e.requestId=String(9+index);
+  const time=BigInt(last.block.timestamp),height=BigInt(last.block.number);
+  const epoch=BigInt(last.currentEpoch),stake=BigInt(last.stakeAtValidator),free=BigInt(last.delegatorBalance);
+  e.anchors.beforeRequest=structuredClone(last);
+  for(const [key,offset] of [['requested',1n],['beforeWithdrawal',5n],['withdrawn',6n],['finalizedReference',8n]]){
+    const number=height+offset;
+    const block={number:hex(number),hash:word(number),parentHash:word(number-1n),timestamp:hex(time+offset*60n)};
+    if(key==='finalizedReference'){e.finalizedReference=block;continue;}
+    const a=e.anchors[key];
+    a.block=block;
+    a.currentEpoch=word(offset===1n?epoch:epoch+1n);
+    a.stakeAtValidator=word(stake-amount);
+    a.delegatorBalance=hex(key==='withdrawn'?free+amount:free);
+    if(key!=='withdrawn')a.withdrawalRequest=word(epoch)+word(time+60n).slice(2)+word(amount).slice(2);
+  }
+  e.observedAt=new Date(Number(time+540n)*1000).toISOString();
+  for(const [i,key] of ['request','withdrawal'].entries()){
+    const r=e.receipts[key],b=e.anchors[i?'withdrawn':'requested'].block;
+    const ids={blockHash:b.hash,transactionHash:word(901+2*index+i)};
+    Object.assign(r,ids,{blockNumber:b.number});
+    Object.assign(r.logs[0],ids,{blockNumber:b.number});
+    r.logs[0].topics[3]=word(e.requestId);
+    Object.assign(e.matchingLifecycleLogs[i],ids);
+  }
+  return packet;
+}

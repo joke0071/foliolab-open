@@ -179,24 +179,45 @@ function validSonicPrincipalProof(proof){
  if(!proof||!validSonicId(proof.fundingId))return false;
  const keys=Object.keys(proof).sort().join(',');
  if(keys==='fundingId,originId')return validSonicId(proof.originId);
- if(keys==='fundingId,fundingLots,lots')return validSonicLots(proof.fundingLots)&&validSonicLots(proof.lots);
- return keys==='fundingId,lots'&&validSonicLots(proof.lots)&&proof.lots.length===2;
+ if(keys==='chain,fundingId,fundingLots,lots'&&!validPaymentChain(proof.chain))return false;
+ if(keys==='chain,fundingId,fundingLots,lots'||keys==='fundingId,fundingLots,lots')return validSonicLots(proof.fundingLots)&&validSonicLots(proof.lots);
+ return keys==='fundingId,lots'&&validSonicLots(proof.lots)&&proof.lots.length>=2;
+}
+
+function validPaymentChain(chain){
+ const uint=s=>typeof s==='string'&&/^(0|[1-9][0-9]{0,77})$/.test(s);
+ const hash=s=>typeof s==='string'&&/^0x[a-f0-9]{64}$/.test(s);
+ const checkpoint=a=>a&&Object.keys(a).sort().join(',')==='free,hash,height,stake,time'&&
+  hash(a.hash)&&[a.free,a.height,a.stake,a.time].every(uint)&&BigInt(a.time)<=253402300799n;
+ return chain&&Object.keys(chain).sort().join(',')==='end,funded,owner,previousId,requestId,start,validatorId'&&
+  typeof chain.owner==='string'&&/^0x[a-f0-9]{40}$/.test(chain.owner)&&hash(chain.funded)&&
+  uint(chain.validatorId)&&uint(chain.requestId)&&(chain.previousId===null||validSonicId(chain.previousId))&&
+  checkpoint(chain.start)&&checkpoint(chain.end)&&chain.start.hash!==chain.end.hash&&
+  BigInt(chain.start.height)<BigInt(chain.end.height)&&BigInt(chain.start.time)<=BigInt(chain.end.time);
+}
+
+export function sameSonicCheckpoint(a,b){
+ return Boolean(a&&b&&['hash','height','time','stake','free'].every(key=>a[key]===b[key]));
 }
 
 function validSonicLots(lots){
- return Array.isArray(lots)&&(lots.length===1||lots.length===2)&&lots.every(lot=>
+ return Array.isArray(lots)&&lots.length>0&&lots.every(lot=>
   lot&&Object.keys(lot).sort().join(',')==='costBasisExact,date,origin,quantityExact'&&validSonicId(lot.origin)&&
   validCalendarDate(lot.date)&&typeof lot.quantityExact==='string'&&exact(units(lot.quantityExact))===lot.quantityExact&&
   units(lot.quantityExact)>0n&&typeof lot.costBasisExact==='string'&&exact(units(lot.costBasisExact))===lot.costBasisExact&&
-  units(lot.costBasisExact)>=0n)&&(lots.length===1||lots[0].origin!==lots[1].origin&&lots[0].date<lots[1].date);
+  units(lot.costBasisExact)>=0n)&&
+  new Set(lots.map(l=>l.origin)).size===lots.length&&lots.every((l,i)=>!i||lots[i-1].date<l.date);
 }
 
 // Use the journal's own FIFO arithmetic, including its single proportional rounding.
-export function sonicReturnLots(lots,quantity){
- const state={firstLot:0,lots:lots.map(({origin,date,quantityExact,costBasisExact})=>({
+function sonicQueue(lots){
+ return {firstLot:0,lots:lots.map(({origin,date,quantityExact,costBasisExact})=>({
   origin,date,quantity:units(quantityExact),cost:units(costBasisExact)
  }))};
- return takeFifoLots(state,quantity).map(({origin,date,quantity,cost})=>({
+}
+
+export function sonicReturnLots(lots,quantity){
+ return takeFifoLots(sonicQueue(lots),quantity).map(({origin,date,quantity,cost})=>({
   origin,date,quantityExact:exact(quantity),costBasisExact:exact(cost)
  }));
 }
@@ -685,6 +706,10 @@ export function matchesSonicFunding(booking,accountId){
   booking.quantityExact===booking.targetQuantityExact&&booking.feeEUR===0&&booking.taxEUR===0;
 }
 
+function sameSonicLots(a,b){
+ return a.length===b.length&&a.every((lot,i)=>Object.keys(lot).every(key=>lot[key]===b[i][key]));
+}
+
 function validateSonicPrincipalLinks(model){
  const entries=(model.journalEntries??[]).filter(entry=>entry.source===SONIC_PRINCIPAL);
  const proofs=new Map();
@@ -693,8 +718,8 @@ function validateSonicPrincipalLinks(model){
  const journals=new Map(model.journalEntries.map(entry=>[entry.id,entry]));
  const flows=new Set((model.externalCashFlows??[]).map(flow=>flow.id));
  const positions=new Map(model.positions.map(position=>[position.id,position]));
- const claims=new Set();
- for(const entry of entries){
+ const claims=new Set(),queues=new Map();
+ for(const entry of entries.slice().sort((a,b)=>a.sequence-b.sequence)){
   validateJournalEntry(entry);
   const [out,incoming]=entry.postings,b=bookings.get(entry.id);
   const {fundingId,originId,lots,fundingLots}=entry.sonicPrincipal;
@@ -703,13 +728,34 @@ function validateSonicPrincipalLinks(model){
   const expected=lots??[{origin:originId,quantityExact:quantity}];
   const original=fundingLots??expected;
   const total=original.reduce((sum,lot)=>sum+units(lot.quantityExact),0n);
-  if(fundingLots){
-   if(total<=units(quantity))throw Error('Sonic-Principal: Teilmenge ungültig.');
-   const returned=sonicReturnLots(original,units(quantity));
-   if(returned.length!==lots.length||returned.some((lot,i)=>Object.keys(lot).some(key=>lot[key]!==lots[i][key])))
-    throw Error('Sonic-Principal: Teil-Lots widersprechen der Delegation.');
+  const chain=entry.sonicPrincipal.chain,prior=queues.get(fundingId);
+  if(chain){
+   const last=prior?.entry,old=last?.sonicPrincipal.chain;
+   if((prior ? !old||chain.previousId!==last.id||last.sequence>=entry.sequence||last.date>entry.date||
+     old.owner!==chain.owner||old.validatorId!==chain.validatorId||old.funded!==chain.funded||
+     !sameSonicCheckpoint(old.end,chain.start)||prior.requests.has(chain.requestId)||
+     !sameSonicLots(prior.original,original) :
+     chain.previousId!==null||chain.start.hash!==chain.funded||BigInt(chain.start.stake)!==total)||
+     BigInt(chain.start.stake)-BigInt(chain.end.stake)!==units(quantity)||
+     BigInt(chain.end.free)-BigInt(chain.start.free)!==units(quantity)||
+     new Date(Number(chain.end.time)*1000).toISOString().slice(0,10)!==entry.date)
+    throw Error('Sonic-Principal: Auszahlungsfolge widersprüchlich.');
   }
-  if(entry.evidenceIds.some(hash=>claims.has(hash))||proofs.has(fundingEntry?.id)||
+  if(fundingLots){
+   if(!prior&&total<=units(quantity))throw Error('Sonic-Principal: Teilmenge ungültig.');
+   const queue=prior??{state:sonicQueue(original),original,requests:new Set()};
+   const returned=takeFifoLots(queue.state,units(quantity));
+   if(returned.length!==lots.length||returned.some((lot,i)=>lot.origin!==lots[i].origin||lot.date!==lots[i].date||
+     exact(lot.quantity)!==lots[i].quantityExact||exact(lot.cost)!==lots[i].costBasisExact))
+    throw Error('Sonic-Principal: Teil-Lots widersprechen der Delegation.');
+   if(chain){
+    queue.requests.add(chain.requestId);
+    queue.entry=entry;
+    queues.set(fundingId,queue);
+   }
+  }
+  if(entry.evidenceIds.some((hash,i)=>claims.has(hash)&&!(i===2&&prior&&chain))||
+   (proofs.has(fundingEntry?.id)&&!(prior&&chain))||
    !b||b.type!=='transfer'||b.date!==entry.date||b.journalEntryId!==entry.id||b.reconciliationStatus!==SONIC_PRINCIPAL||
    b.external!==false||b.amountEUR!==null||b.amountExactEUR!==null||b.unitPrice!==null||b.fxRate!==null||
    b.feeEUR!==0||b.taxEUR!==0||b.costsVerified!==false||b.fxRateDate!==null||b.fxSource!==null||

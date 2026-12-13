@@ -1,7 +1,7 @@
 import {linkedObjectBookings} from './position-bookings.js';
 import {exact,units} from './decimal.js';
 import {FX_UNKNOWN} from './fx-state.js';
-import {matchesSonicFunding,sonicReturnLots,directSonicPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
+import {sameSonicCheckpoint,matchesSonicFunding,sonicReturnLots,directSonicPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
 import {verifySonicPrincipalFunding} from './sonic-withdrawal-history.js';
 
 function requireProof(value,message) {
@@ -37,48 +37,64 @@ export function previewSonicPrincipal(model,selected,packet,result) {
     original.positionId===to.id&&original.targetPositionId===from.id&&original.date===funding.date&&
     units(original.quantityExact)===funding.total;
   const existing = model.journalEntries.find(entry=>entry.id===id);
-  if(existing?.source===SONIC_PRINCIPAL && existing.date===date &&
+  const saved=existing?.sonicPrincipal?.chain,link=funding.chain;
+  const history=model.journalEntries.filter(e=>e.source===SONIC_PRINCIPAL&&e.sonicPrincipal.fundingId===original?.id)
+    .sort((a,b)=>a.sequence-b.sequence);
+  const confirmed=new Set(history);
+  const last=history.at(-1),previous=last?.sonicPrincipal.chain;
+  if(existing?.source===SONIC_PRINCIPAL &&
+     (!saved || (saved.owner===link.owner&&saved.validatorId===link.validatorId&&saved.requestId===link.requestId&&
+       saved.funded===link.funded&&sameSonicCheckpoint(saved.start,link.start)&&sameSonicCheckpoint(saved.end,link.end))) && existing.date===date &&
      fundingMatches && existing.sonicPrincipal.fundingId===original.id &&
      evidenceIds.every((hash,i)=>existing.evidenceIds[i]===hash) &&
      existing.postings[0].positionId===from.id && existing.postings[1].positionId===to.id &&
      existing.postings[1].quantityDeltaExact===exact(paid) &&
      model.bookings.some(b=>b.id===id&&b.journalEntryId===id)) return {status:'already'};
   requireProof(!existing && !model.journalEntries.some(entry=>entry.source===SONIC_PRINCIPAL&&
-    entry.evidenceIds.some(hash=>evidenceIds.includes(hash))) &&
+    entry.evidenceIds.some((hash,i)=>evidenceIds.includes(hash)&&!(i===2&&hash===evidenceIds[2]&&confirmed.has(entry)))) &&
     !model.bookings.some(b=>b.id===id||b.notes===withdrawalTxid||b.notes===locator.birth.txid),
     'Mindestens ein Beleg ist bereits anders zugeordnet. Bitte bestehende Buchungen prüfen.');
-  requireProof(units(from.quantityExact)===funding.total&&units(to.quantityExact)===funding.liquidBefore,
+  requireProof(last ? previous&&previous.owner===link.owner&&previous.validatorId===link.validatorId&&
+    previous.funded===link.funded&&sameSonicCheckpoint(previous.end,link.start)&&
+    history.every(e=>e.sonicPrincipal.chain?.requestId!==link.requestId) : funding.total===funding.available,
+    'Belegkette zur vorherigen Auszahlung fehlt oder Antrag bereits verwendet.');
+  requireProof(units(from.quantityExact)===funding.available&&units(to.quantityExact)===funding.liquidBefore,
     'Die Journalpositionen stimmen nicht mit dem belegten Ausgangsbestand überein.');
   const stakeEntries = model.journalEntries.filter(e=>e.postings.some(p=>p.positionId===from.id));
-  requireProof(fundingMatches&&stakeEntries.length===1&&stakeEntries[0]===entry,
+  requireProof(fundingMatches&&stakeEntries.length===1+history.length&&stakeEntries.every(e=>e===entry||confirmed.has(e)),
     'Die ursprüngliche Delegation benötigt genau einen zugehörigen Journaltransfer mit Transaktionshash als Notiz.');
   const opening = model.openingPositions.find(o=>o.positionId===from.id);
   requireProof(opening?.quantityExact==='0'&&
-    !model.journalEntries.some(e=>e.date>=date&&e!==entry&&e.postings.some(p=>p.positionId===to.id))&&
+    !model.journalEntries.some(e=>e.date>=date&&e!==entry&&!confirmed.has(e)&&e.postings.some(p=>p.positionId===to.id))&&
     (funding.date<date||entry.sequence>0),'Die Buchungsreihenfolge ist nicht eindeutig.');
 
   let taken;
   const before = replayJournalQuantities(model,{includeCosts:true,onLotUse:(e,lots)=>{if(e===entry)taken=lots;}});
   const held = before.costs?.get(from.id)?.lots;
-  requireProof(before.ok && (taken?.length===1 || taken?.length===2) && held?.length===taken.length &&
+  requireProof(before.ok && taken?.length && held?.length &&
+    held.reduce((sum,lot)=>sum+units(lot.quantityExact),0n)===funding.available&&
     taken.reduce((sum,lot)=>sum+lot.quantity,0n)===funding.total,
-    'Ein oder zwei vollständige ursprüngliche Kauf-Lots müssen den gesamten Principal belegen.');
-  const lots = taken.map((lot,index)=>{
+    'Vollständige ursprüngliche Kauf-Lots müssen den gesamten Principal belegen.');
+  const lots = taken.map(lot=>{
     const buy = model.bookings.find(b=>b.id===lot.origin);
-    const balance = held[index];
     requireProof(lot.cost!==null && buy?.type==='buy' && buy.positionId===to.id && buy.date===lot.date &&
-      buy.date<funding.date && units(buy.quantityExact)===lot.quantity && balance.origin===lot.origin &&
-      balance.date===lot.date && balance.quantityExact===exact(lot.quantity) && balance.costBasisExact===exact(lot.cost),
+      buy.date<funding.date && units(buy.quantityExact)===lot.quantity,
       'Kauf und delegierter Bestand müssen Menge, Datum und Kostenbasis jedes vollständigen Lots belegen.');
-    return balance;
+    return {origin:lot.origin,date:lot.date,quantityExact:exact(lot.quantity),costBasisExact:exact(lot.cost)};
   });
-  requireProof(lots.length===1 || (lots[0].origin!==lots[1].origin && lots[0].date<lots[1].date),
-    'Die beiden Kauf-Lots benötigen unterschiedliche Kaufbelege und Kauftage.');
-  if (lots.length===2 || paid<funding.total) requireProof(directSonicPurchaseHistory(model.journalEntries,to.id,lots[0].date,entry),
+  requireProof(new Set(lots.map(l=>l.origin)).size===lots.length&&lots.every((l,i)=>!i||lots[i-1].date<l.date),
+    'Kauf-Lots benötigen unterschiedliche Kaufbelege und Kauftage.');
+  if (lots.length>1 || paid<funding.total) requireProof(directSonicPurchaseHistory(model.journalEntries,to.id,lots[0].date,entry),
     'Die freie Position enthält zwischen Kauf und Delegation weitere Bewegungen. Die Lot-Zuordnung bleibt offen.');
+  if(!last)requireProof(held.length===lots.length&&lots.every((lot,i)=>
+    Object.keys(lot).every(key=>lot[key]===held[i][key])),'Delegierte Lots stimmen nicht mit den Käufen überein.');
+  requireProof(held.every(l=>l.costBasisExact!==null),'Kostenbasis der Rest-Lots fehlt.');
+  const continuous=BigInt(link.start.free)===funding.liquidBefore;
+  requireProof(!last||continuous,'Freier Bestand zwischen Antrag und Auszahlung nicht durchgängig belegt.');
+  const chain=continuous?{...link,previousId:last?.id??null}:undefined;
   return {status:'ready',id,date,fromId:from.id,toId:to.id,from:from.name,to:to.name,
     quantity:exact(paid),fundingId:original.id,
-    ...(paid<funding.total ? {fundingLots:lots,lots:sonicReturnLots(lots,paid)} : {lots}),
+    ...(paid<funding.total ? {fundingLots:lots,lots:sonicReturnLots(held,paid),chain} : {lots}),
     evidenceIds};
 }
 
@@ -89,7 +105,7 @@ export function stageSonicPrincipal(model,plan) {
   const entry = draft.journalEntries.at(-1);
   Object.assign(booking,{unitPrice:null,fxRate:null,amountEUR:null,amountExactEUR:null,costsVerified:false,reconciliationStatus:SONIC_PRINCIPAL});
   Object.assign(entry,{status:SONIC_PRINCIPAL,source:SONIC_PRINCIPAL,evidenceIds:plan.evidenceIds,
-    sonicPrincipal:plan.fundingLots ? {fundingId:plan.fundingId,fundingLots:plan.fundingLots,lots:plan.lots} :
+    sonicPrincipal:plan.fundingLots ? {fundingId:plan.fundingId,fundingLots:plan.fundingLots,lots:plan.lots,...(plan.chain?{chain:plan.chain}:{})} :
       plan.lots.length===1 ? {fundingId:plan.fundingId,originId:plan.lots[0].origin} :
       {fundingId:plan.fundingId,lots:plan.lots}});
   for (const posting of entry.postings) posting.amountBookEURExact=FX_UNKNOWN;
