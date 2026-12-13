@@ -8,6 +8,7 @@ import {preparePortfolioRemoval} from '../src/portfolio-removal.js';
 import {planBookingFileSelection} from '../src/shared-import.js';
 import {ledgerQuantityAudit} from '../src/transactions.js';
 import {FX_UNKNOWN} from '../src/fx-state.js';
+import {fxFunding,fxConversion} from './kraken-fiat-exchange-fixture.mjs';
 import {mixedFile,mixedFunding,mixedOut,mixedBack,expectedOut,expectedBack,byWallet} from './kraken-mixed-allocation-fixture.mjs';
 
 const plan=(model,...files)=>planBookingFileSelection(model,files.map(({name,buffer})=>inspectCSVBytes(buffer,{name})),{accounts:{},transfers:{}});
@@ -121,4 +122,17 @@ test('an earlier ledger booking on a retained source path stays protected beyond
  assert.match(previewImportBatchUndo(allocation,'synthetic-mix-early').reason,/abhängig|verwendet|Quellbelege/i);
  const older=allocation.bookings.find(b=>b.quantityExact==='80');
  assert.throws(()=>preparePortfolioRemoval(allocation,{kind:'booking',ids:[older.id]}),/Quellvorgänger bleiben verbunden/);
+});
+
+test('a restored FEE ID reused as a Spot/Earn leg keeps the specific binding reason',()=>{
+ const opening={...mixedFunding[0],time:fxFunding[0].time,amount:'9.55',balance:'9.55'};
+ const funded=plan(blankModel(),mixedFile([...fxFunding,opening,...mixedFunding.slice(1)])).draft;
+ const exchange=fxConversion.map(row=>row.asset==='USD'?{...row,balance:'90.75'}:row);
+ const combined=plan(funded,mixedFile([...exchange,...mixedOut]));
+ assert.deepEqual(combined.findings,[]);
+ const restored=safeImport(JSON.parse(backup(combined.draft))),before=JSON.stringify(restored);
+ const conflict=mixedBack.map((row,i)=>i===0?{...row,txid:fxConversion[2].txid}:row);
+ const held=plan(restored,mixedFile(conflict));
+ assert.match(held.findings[0].reason,/bereits als FEE-Beleg oder Spot\/Earn-Bein gebunden/);
+ assert.equal(held.draft,restored);assert.equal(JSON.stringify(restored),before);
 });

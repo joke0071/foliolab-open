@@ -428,13 +428,13 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
     }
     duplicates++;groups.push({id:group.id,status:'existing',actions,principal});return;
    }
-   if(group.rows.some(row=>ownedEvidence.has(row.identity)))
-    unsupported(KRAKEN_LEDGER_CONFLICT);
    if((nativeAccounting||principal)&&group.rows.some(row=>usedMixedLedgerIds.has(row.identity)))
     unsupported('Kraken-Ledger-ID gehört bereits zu einer gemischten Spot/Earn-Umbuchung.');
    if((nativeAccounting||principal)&&(group.rows.some(row=>usedFiatFeeIds.has(row.identity))||
     group.fiatExchange&&usedMixedLedgerIds.has(group.fiatExchange.feeId)))
     unsupported('Kraken-Ledger-ID ist bereits als FEE-Beleg oder Spot/Earn-Bein gebunden.');
+   if(group.rows.some(row=>ownedEvidence.has(row.identity)))
+    unsupported(KRAKEN_LEDGER_CONFLICT);
    if(sourceConflicts.has(group.id))unsupported(KRAKEN_LEDGER_CONFLICT);
    const blocked=group.mixedCandidate||principal&&group.rows[0].values.subtype==='deallocation'?blockedStreams:blockedMixedStreams;
    if(group.rows.some(row=>blocked.has(row.streamId)&&blocked.get(row.streamId)<=row.values.time))
@@ -448,7 +448,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    let predecessorFeeId=null;
    if(group.fiatExchange){
     const action=actions[0],proof=group.fiatExchange,related=[...evidenceIds,proof.feeId];
-    if(draft.journalEntries.some(j=>j.evidenceIds?.some(id=>related.includes(id))))
+    if(related.some(id=>ownedEvidence.has(id))||draft.journalEntries.some(j=>j.evidenceIds?.some(id=>related.includes(id))))
      unsupported('Kraken-EUR/USD-Umtausch: FEE-Ledger-ID oder Fiatbein gehört bereits zu einer anderen Buchung.');
     const current=draft.positions.find(p=>p.id===action.positionId),previous=draft.journalEntries.filter(j=>j.krakenFiatExchange&&
      j.postings.some(post=>draft.positions.find(p=>p.id===post.positionId)?.providerId===current.providerId))

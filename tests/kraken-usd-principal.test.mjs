@@ -1,3 +1,6 @@
+import {fxFile,fxFunding,fxConversion} from './kraken-fiat-exchange-fixture.mjs';
+import {inspectCSVBytes} from '../src/csv-intake.js';
+import {planBookingFileSelection} from '../src/shared-import.js';
 import {bookingOwnership} from '../src/import-identity.js';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';import assert from 'node:assert/strict';
@@ -114,4 +117,20 @@ test('USD return respects excluded predecessors and reserves IDs after documenta
  const removed=confirmKrakenWithdrawal(paid,[f.text],f.assignments,{...options,baseline:plan.baseline,confirmed:true});
  const renamed=usdPrincipalFixture(usdReturnRows().map(r=>({...r,refid:'INVENTED-OTHER'})));
  assert.equal(previewKrakenImport(removed,[renamed.text],f.assignments,f.options).ready,0);
+});
+
+test('a reversed USD leg remains reserved even as a separate FEE credit after restore',()=>{
+ const f=usdPrincipalFixture(),m=approve(f),options={...f.options,selectedGroups:[m.bookings[0].importSource.fileId]};
+ const p=previewKrakenWithdrawal(m,[f.text],f.assignments,options);
+ const removed=confirmKrakenWithdrawal(m,[f.text],f.assignments,{...options,baseline:p.baseline,confirmed:true});
+ const restored=safeImport(JSON.parse(backup(removed)));
+ const plan=(model,rows)=>{
+  const {name,buffer}=fxFile(rows);
+  return planBookingFileSelection(model,[inspectCSVBytes(buffer,{name})],{accounts:{},transfers:{}});
+ };
+ const funded=plan(restored,fxFunding).draft,before=JSON.stringify(funded);
+ assert.equal(plan(funded,fxConversion).count,1);
+ const conflict=plan(funded,fxConversion.map(row=>row.asset==='FEE'?{...row,txid:usdPrincipalRows()[0].txid}:row));
+ assert.equal(conflict.count,0);assert.match(conflict.findings[0].reason,/FEE-Ledger-ID oder Fiatbein gehört bereits/);
+ assert.equal(JSON.stringify(funded),before);
 });
