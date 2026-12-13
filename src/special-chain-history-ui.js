@@ -33,7 +33,7 @@ function avalanchePreview({transfer, pAddress, blocks, balancesMatched, delegati
       (reward?'<p>Separater Reward-Ausgang '+reward.outputIndex+' · '+amount(reward.amountAtomic,9,'AVAX')+
         ' · Empfängerrolle offen.</p>':'<p>Reward offen. Kein separater Nachweis.</p>')+
       (delegation.current?'<p>Aktueller UTXO-Stand. Der historische Auszahlungsblock und bereits ausgegebene Ausgänge bleiben offen.</p>':'')+
-      '<p>Nur lokaler Belegvergleich. Eigentum, Verbindung zur C-Adresse, Gebühren und Kostenbasis bleiben offen. Keine Buchung.</p>';
+      '<p>Nur lokaler Belegvergleich. Eigentum, Verbindung zur C-Adresse, Gebühren und Kostenbasis folgen nicht aus dem UTXO-Vergleich.</p>';
   }
   const direction = transfer.direction === 'C-to-P' ? 'C-Chain → P-Chain' : 'P-Chain → C-Chain';
   return '<h3>Atomic-Transfer · interne Umbuchung</h3><p>' + direction +
@@ -125,7 +125,8 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
       if (result.status === 'matched') {
         output.innerHTML = result.kind === 'sonic' ? sonicPreview(result) : avalanchePreview(result);
         status.textContent = 'Teilbeleg abgeglichen.';
-        if (result.kind === 'sonic' && result.payment && packet.principal) await showPrincipal(packet,result,position,current);
+        if (packet.principal && (result.payment || result.delegation)) await showPrincipal(packet,result,position,current);
+        else if(result.delegation)principal.textContent='Keine Buchung. Der unabhängige Erstellungsnachweis der P-Chain-Ausgänge fehlt.';
       } else {
         status.textContent = 'Offen. ' + (result.detail ?? openReasons[result.status] ?? 'Der zusammengehörige Nachweis fehlt oder ist widersprüchlich.');
       }
@@ -137,22 +138,27 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
   };
   async function showPrincipal(packet,result,position,current) {
     try {
-      const {previewSonicPrincipal,stageSonicPrincipal} = await import('./sonic-principal-journal.js');
+      const avax=result.kind==='avalanche',symbol=avax?'AVAX':'S';
+      const api=avax?await import('./avax-principal-journal.js'):await import('./sonic-principal-journal.js');
       if (generation !== current) return;
       if (identity(getPosition()) !== identity(position)) throw Error('Wallet-Zuordnung geändert. Bitte erneut prüfen.');
       const revision = getRevision(), baseline = getModel();
       if (revision === null || revision === undefined) throw Error('Buchungsübernahme benötigt den aktiven IndexedDB-Speicher.');
-      const plan = previewSonicPrincipal(baseline,position,packet,result);
+      const plan = avax?await api.previewAvaxPrincipal(baseline,position,packet):
+        api.previewSonicPrincipal(baseline,position,packet,result);
+      if (generation !== current) return;
       if (plan.status === 'already') {
-        principal.textContent = 'Diese Sonic-Auszahlung ist bereits gebucht.';
+        principal.textContent = avax?'Diese AVAX-Rückgabe ist bereits gebucht.':'Diese Sonic-Auszahlung ist bereits gebucht.';
         return;
       }
       principal.innerHTML = '<h3>Journalvorschau</h3>' + (plan.fundingLots?'<p>Teilrückzahlung · FIFO-Anteile aus der Delegation</p>':'') + '<p>' + esc(plan.date) + ' · ' + esc(plan.from) + ' → ' + esc(plan.to) +
-        ' · ' + esc(plan.quantity) + ' S</p>' + plan.lots.map(lot=>
-          '<p>Kauf-Lot vom ' + esc(lot.date) + ' · ' + esc(lot.quantityExact) + ' S · Kostenbasis ' +
+        ' · ' + esc(plan.quantity) + ' '+symbol+'</p>' + plan.lots.map(lot=>
+          '<p>Kauf-Lot vom ' + esc(lot.date) + ' · ' + esc(lot.quantityExact) + ' '+symbol+' · Kostenbasis ' +
           esc(lot.costBasisExact) + ' EUR</p>').join('') + '<p>Auszahlungskurs offen.</p>' +
+        (avax?'<p>Nur P-Chain-Kapital. Rewards und C-Chain-Bestand bleiben unverändert.</p>':'') +
         (plan.chain?.range ? '<p>Die Belege für ' + plan.chain.range.blocks.length + ' Zwischenblöcke werden im Journal gespeichert.</p>' : '') +
         '<label class="field"><span><input type="checkbox"> Ich habe Herkunft, Kanonizität und Zuordnung der Archivbelege geprüft.' +
+        (avax?' Beide P-Chain-Positionen gehören mir. Den Erstellungsblock der Kapitalausgänge habe ich unabhängig vom UTXO-Stand geprüft.':'') +
         (plan.chain?.range ? ' Blockdaten und vollständige Receipts samt Archivsalden habe ich unabhängig voneinander erhoben.' : '') +
         '</span></label>' +
         '<button class="btn primary" type="button" disabled>Principal-Rückzahlung übernehmen</button>';
@@ -164,9 +170,15 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
         saving = true;button.disabled = true;confirmation.disabled = true;fileInput.disabled = true;wallet.disabled = true;
         try {
           if (getModel() !== baseline || getRevision() !== revision) throw Error('Datenstand geändert. Bitte erneut prüfen.');
-          const checked = previewSonicPrincipal(baseline,getPosition(),packet,result);
-          if (JSON.stringify(checked) !== JSON.stringify(plan)) throw Error('Belegzuordnung geändert. Bitte erneut prüfen.');
-          const draft = stageSonicPrincipal(baseline,checked);
+          let draft;
+          if(avax){
+            draft=await api.stageAvaxPrincipal(baseline,getPosition(),packet,plan);
+            if(current!==generation||identity(getPosition())!==identity(position))throw Error('Wallet-Zuordnung geändert.');
+          }else{
+            const checked = api.previewSonicPrincipal(baseline,getPosition(),packet,result);
+            if (JSON.stringify(checked) !== JSON.stringify(plan)) throw Error('Belegzuordnung geändert. Bitte erneut prüfen.');
+            draft = api.stageSonicPrincipal(baseline,checked);
+          }
           await commitPrincipal(draft,baseline,revision);
           principal.textContent = 'Principal-Rückzahlung als interner Transfer gebucht.';
           refreshSaved(getPosition());

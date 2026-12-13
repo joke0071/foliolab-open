@@ -2,7 +2,7 @@ import {linkedObjectBookings} from './position-bookings.js';
 import {exact,units} from './decimal.js';
 import {FX_UNKNOWN} from './fx-state.js';
 import {sameSonicCheckpoint,sameSonicRange,connectsSonicPayments} from './sonic-principal-range.js';
-import {matchesSonicFunding,sonicReturnLots,directSonicPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
+import {matchesPrincipalFunding,sonicReturnLots,directPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
 import {verifySonicPrincipalFunding} from './sonic-withdrawal-history.js';
 
 function requireProof(value,message) {
@@ -34,7 +34,7 @@ export function previewSonicPrincipal(model,selected,packet,result) {
   const evidenceIds = [withdrawalTxid,locator.birth.txid,funding.txid].map(hash=>hash.slice(2));
   const ref = model.bookings.filter(b=>b.notes===funding.txid);
   const original = ref[0], entry = model.journalEntries.find(e=>e.id===original?.journalEntryId);
-  const fundingMatches = ref.length===1&&matchesSonicFunding(original,selected.accountId)&&
+  const fundingMatches = ref.length===1&&matchesPrincipalFunding(original,selected.accountId)&&
     original.positionId===to.id&&original.targetPositionId===from.id&&original.date===funding.date&&
     units(original.quantityExact)===funding.total;
   const existing = model.journalEntries.find(entry=>entry.id===id);
@@ -102,7 +102,7 @@ export function previewSonicPrincipal(model,selected,packet,result) {
   });
   requireProof(new Set(lots.map(l=>l.origin)).size===lots.length&&lots.every((l,i)=>!i||lots[i-1].date<l.date),
     'Kauf-Lots benötigen unterschiedliche Kaufbelege und Kauftage.');
-  if (lots.length>1 || paid<funding.total) requireProof(directSonicPurchaseHistory(model.journalEntries,to.id,lots[0].date,entry),
+  if (lots.length>1 || paid<funding.total) requireProof(directPurchaseHistory(model.journalEntries,to.id,lots[0].date,entry),
     'Die freie Position enthält zwischen Kauf und Delegation weitere Bewegungen. Die Lot-Zuordnung bleibt offen.');
   if(!last)requireProof(held.length===lots.length&&lots.every((lot,i)=>
     Object.keys(lot).every(key=>lot[key]===held[i][key])),'Delegierte Lots stimmen nicht mit den Käufen überein.');

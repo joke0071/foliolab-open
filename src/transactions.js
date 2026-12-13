@@ -1,3 +1,4 @@
+import {AVAX_RETURN,validateAvaxEntry,fundingNote,avaxDate} from './avax-principal-proof.js';
 import {connectsSonicPayments} from './sonic-principal-range.js';
 import {validateNetSettlement} from './flatex-net-settlement.js';
 import {assetKey} from './assets.js';
@@ -181,8 +182,8 @@ function validSonicPrincipalProof(proof){
  const keys=Object.keys(proof).sort().join(',');
  if(keys==='fundingId,originId')return validSonicId(proof.originId);
  if(keys==='chain,fundingId,fundingLots,lots'&&!validPaymentChain(proof.chain))return false;
- if(keys==='chain,fundingId,fundingLots,lots'||keys==='fundingId,fundingLots,lots')return validSonicLots(proof.fundingLots)&&validSonicLots(proof.lots);
- return keys==='fundingId,lots'&&validSonicLots(proof.lots)&&proof.lots.length>=2;
+ if(keys==='chain,fundingId,fundingLots,lots'||keys==='fundingId,fundingLots,lots')return validPrincipalLots(proof.fundingLots)&&validPrincipalLots(proof.lots);
+ return keys==='fundingId,lots'&&validPrincipalLots(proof.lots)&&proof.lots.length>=2;
 }
 
 function validPaymentChain(chain){
@@ -198,7 +199,7 @@ function validPaymentChain(chain){
   BigInt(chain.start.height)<BigInt(chain.end.height)&&BigInt(chain.start.time)<=BigInt(chain.end.time);
 }
 
-function validSonicLots(lots){
+function validPrincipalLots(lots){
  return Array.isArray(lots)&&lots.length>0&&lots.every(lot=>
   lot&&Object.keys(lot).sort().join(',')==='costBasisExact,date,origin,quantityExact'&&validSonicId(lot.origin)&&
   validCalendarDate(lot.date)&&typeof lot.quantityExact==='string'&&exact(units(lot.quantityExact))===lot.quantityExact&&
@@ -221,7 +222,7 @@ export function sonicReturnLots(lots,quantity){
 }
 
 /** A split or disposal can leave today's quantity equal to the original purchase again. */
-export function directSonicPurchaseHistory(entries,positionId,firstDate,funding){
+export function directPurchaseHistory(entries,positionId,firstDate,funding){
  return !entries.some(entry=>entry.date>=firstDate&&
   (entry.date<funding.date||entry.date===funding.date&&(entry.sequence??0)<funding.sequence)&&
   entry.type!=='buy'&&entry.postings.some(post=>post.positionId===positionId&&post.quantityDeltaExact!=null));
@@ -252,6 +253,8 @@ export function validateJournalEntry(entry){
   entry.evidenceIds.length>64||new Set(entry.evidenceIds).size!==entry.evidenceIds.length||
   entry.evidenceIds.some(value=>typeof value!=='string'||!/^([a-f0-9]{64})$/.test(value))))
   throw Error('Belegreferenzen im Journal sind ungültig.');
+ if(entry.source===AVAX_RETURN||entry.status===AVAX_RETURN||entry.avaxPrincipal!==undefined)
+  return validateAvaxEntry(entry,validPrincipalLots);
  if(entry.krakenMixedAllocation!==undefined){
   const proof=entry.krakenMixedAllocation,hash=/^[a-f0-9]{64}$/;
   if(!proof||Object.keys(proof).sort().join(',')!=='fromWallet,group,ledgerIds,predecessorIds'||typeof proof.group!=='string'||!hash.test(proof.group)||
@@ -699,7 +702,7 @@ function importedTransferOrder(model,ordered){
 
 // The supported SFC funding is sponsored and moves the same native amount
 // between two positions of one account. Never absorb charges into principal.
-export function matchesSonicFunding(booking,accountId){
+export function matchesPrincipalFunding(booking,accountId){
  return booking?.type==='transfer'&&booking.external===false&&booking.accountId===accountId&&
   booking.quantityExact===booking.targetQuantityExact&&booking.feeEUR===0&&booking.taxEUR===0;
 }
@@ -708,8 +711,10 @@ function sameSonicLots(a,b){
  return a.length===b.length&&a.every((lot,i)=>Object.keys(lot).every(key=>lot[key]===b[i][key]));
 }
 
-function validateSonicPrincipalLinks(model){
- const entries=(model.journalEntries??[]).filter(entry=>entry.source===SONIC_PRINCIPAL);
+function validatePrincipalLinks(model){
+ const entries=(model.journalEntries??[]).filter(entry=>entry.source===SONIC_PRINCIPAL||entry.source===AVAX_RETURN);
+ for(const b of model.bookings??[])if(b.reconciliationStatus===AVAX_RETURN&&
+    !entries.some(e=>e.source===AVAX_RETURN&&e.id===b.id))throw Error('AVAX-Rückgabe: Journal fehlt.');
  const proofs=new Map();
  if(!entries.length)return proofs;
  const bookings=new Map(model.bookings.map(booking=>[booking.id,booking]));
@@ -720,13 +725,25 @@ function validateSonicPrincipalLinks(model){
  for(const entry of entries.slice().sort((a,b)=>a.sequence-b.sequence)){
   validateJournalEntry(entry);
   const [out,incoming]=entry.postings,b=bookings.get(entry.id);
-  const {fundingId,originId,lots,fundingLots}=entry.sonicPrincipal;
+  const avax=entry.source===AVAX_RETURN,proof=avax?entry.avaxPrincipal:entry.sonicPrincipal;
+  const {fundingId,originId,lots,fundingLots}=proof;
   const funding=bookings.get(fundingId),fundingEntry=journals.get(funding?.journalEntryId);
   const quantity=incoming.quantityDeltaExact;
   const expected=lots??[{origin:originId,quantityExact:quantity}];
   const original=fundingLots??expected;
   const total=original.reduce((sum,lot)=>sum+units(lot.quantityExact),0n);
-  const chain=entry.sonicPrincipal.chain,prior=queues.get(fundingId);
+  const chain=avax?null:proof.chain,prior=queues.get(fundingId);
+  if(avax){
+   const note=fundingNote(proof);
+   if(funding?.date!==avaxDate(proof.stakeTime)||funding.notes!==note||funding.date>=entry.date||
+      funding.importSource||funding.transferMatch||b?.importSource||
+      model.bookings.some(other=>other!==funding&&other.notes?.includes(proof.txid))||
+      model.journalEntries.some(other=>other!==entry&&other.evidenceIds?.includes(proof.txid))||
+      model.openingPositions.find(o=>o.positionId===out.positionId)?.quantityExact!=='0'||
+      model.journalEntries.some(other=>other!==fundingEntry&&other!==entry&&
+        other.postings.some(post=>post.positionId===out.positionId&&other.date<=entry.date)))
+    throw Error('AVAX-Rückgabe: Delegation nicht eindeutig belegt.');
+  }
   if(chain){
    const last=prior?.entry,old=last?.sonicPrincipal.chain;
    const reserved=prior?.reserved??new Set();
@@ -756,37 +773,37 @@ function validateSonicPrincipalLinks(model){
     queues.set(fundingId,queue);
    }
   }
-  if(entry.evidenceIds.some((hash,i)=>claims.has(hash)&&!(i===2&&prior&&chain))||
+  if(!avax&&entry.evidenceIds.some((hash,i)=>claims.has(hash)&&!(i===2&&prior&&chain))||
    (proofs.has(fundingEntry?.id)&&!(prior&&chain))||
-   !b||b.type!=='transfer'||b.date!==entry.date||b.journalEntryId!==entry.id||b.reconciliationStatus!==SONIC_PRINCIPAL||
+   !b||b.type!=='transfer'||b.date!==entry.date||b.journalEntryId!==entry.id||b.reconciliationStatus!==entry.source||
    b.external!==false||b.amountEUR!==null||b.amountExactEUR!==null||b.unitPrice!==null||b.fxRate!==null||
    b.feeEUR!==0||b.taxEUR!==0||b.costsVerified!==false||b.fxRateDate!==null||b.fxSource!==null||
    b.positionId!==out.positionId||b.targetPositionId!==incoming.positionId||b.accountId!==out.accountId||
    b.quantityExact!==quantity||b.targetQuantityExact!==quantity||b.transferMatch||b.cashPositionId!==null||flows.has(b.id)||
    entry.postings.some(p=>{const position=positions.get(p.positionId);return position?.wallet?.enabled||
-    position?.coinId!=='sonic-3'||position?.kind!=='crypto'||position.currency!=='EUR'||position.accountId!==p.accountId;})||
-   !matchesSonicFunding(funding,out.accountId)||funding.notes!=='0x'+entry.evidenceIds[2]||
+    position?.coinId!==(avax?'avalanche-2':'sonic-3')||position?.kind!=='crypto'||position.currency!=='EUR'||position.accountId!==p.accountId;})||
+   !matchesPrincipalFunding(funding,out.accountId)||(!avax&&funding.notes!=='0x'+entry.evidenceIds[2])||
    funding.positionId!==incoming.positionId||funding.targetPositionId!==out.positionId||funding.quantityExact!==exact(total)||
    !fundingEntry||fundingEntry.type!=='transfer'||fundingEntry.date!==funding.date||
    fundingEntry.date>entry.date||fundingEntry.date===entry.date&&fundingEntry.sequence>=entry.sequence||
    fundingEntry.postings.length!==2||fundingEntry.postings[0].role!=='transfer-out'||fundingEntry.postings[1].role!=='transfer-in'||
    fundingEntry.postings[0].positionId!==incoming.positionId||fundingEntry.postings[1].positionId!==out.positionId||
    fundingEntry.postings[0].quantityDeltaExact!==exact(-total)||fundingEntry.postings[1].quantityDeltaExact!==exact(total)||
-   (lots&&!directSonicPurchaseHistory(model.journalEntries,incoming.positionId,original[0].date,fundingEntry))||
+   (lots&&!directPurchaseHistory(model.journalEntries,incoming.positionId,original[0].date,fundingEntry))||
    original.some(lot=>{
     const buy=bookings.get(lot.origin);
     return buy?.type!=='buy'||buy.positionId!==incoming.positionId||buy.date>=funding.date||
      buy.quantityExact!==lot.quantityExact||(lots&&buy.date!==lot.date);
    }))
-   throw Error('Sonic-Principal: ursprüngliche Buchung oder Lot-Verknüpfung fehlt.');
-  for(const hash of entry.evidenceIds)claims.add(hash);
+   throw Error((avax?'AVAX-Rückgabe':'Sonic-Principal')+': ursprüngliche Buchung oder Lot-Verknüpfung fehlt.');
+  if(!avax)for(const hash of entry.evidenceIds)claims.add(hash);
   proofs.set(fundingEntry.id,original);
   proofs.set(entry.id,expected);
  }
  return proofs;
 }
 
-function fifoProjection(model,ordered,period,onLotUse,sonicProofs){
+function fifoProjection(model,ordered,period,onLotUse,principalProofs){
  const cutoffs=period?[...new Set(period.dates)].sort():[];
  const included=id=>period.positionIds.has(id);
  const record=(entry,post,fields)=>{
@@ -853,13 +870,13 @@ function fifoProjection(model,ordered,period,onLotUse,sonicProofs){
   const incoming=movements.find(post=>post.role==='transfer-in'||post.role==='nonmonetary-in');
   if(out&&incoming&&movements.length===2){
    const taken=takeFifoLots(states.get(out.positionId),-units(out.quantityDeltaExact),uncovered(out));
-   const proof=sonicProofs.get(entry.id);
+   const proof=principalProofs.get(entry.id);
    if(proof&&(taken.length!==proof.length||taken.some((lot,i)=>{
     const expected=proof[i];
     return lot.origin!==expected.origin||lot.quantity!==units(expected.quantityExact)||lot.cost===null||
      (expected.date!==undefined&&(lot.date!==expected.date||lot.cost!==units(expected.costBasisExact)));
    })))
-    throw Error('Sonic-Principal: FIFO-Lot stimmt nicht mit dem Beleg überein.');
+    throw Error((entry.source===AVAX_RETURN?'AVAX-Rückgabe':'Sonic-Principal')+': FIFO-Lot stimmt nicht mit dem Beleg überein.');
    onLotUse?.(entry,taken);
    const received=resizeLots(taken,units(incoming.quantityDeltaExact));
    if(period){
@@ -965,7 +982,7 @@ function fifoProjection(model,ordered,period,onLotUse,sonicProofs){
 /** Replay exact journal quantities once. Optional views share the same validation and ordering. */
 export function replayJournalQuantities(model,{pendingUSDJournalId=null,includeTimeline=false,includeCosts=false,costPeriod=null,onLotUse=null,recomputeUncovered=null}={}){
  validateUnpricedUSDTransfers(model,{pendingJournalId:pendingUSDJournalId});
- const sonicProofs=validateSonicPrincipalLinks(model);
+ const principalProofs=validatePrincipalLinks(model);
  const precisionByPosition=new Map(model.positions.map(p=>[p.id,quantityMath(p.wallet)]));
  const mathFor=id=>precisionByPosition.get(id)??quantityMath(null);
  const openings=model.openingPositions??[];
@@ -1015,8 +1032,8 @@ export function replayJournalQuantities(model,{pendingUSDJournalId=null,includeT
   const math=mathFor(p.id);
   if(expected!==math.units(p.quantityExact??p.quantity))mismatches.push({positionId:p.id,expected:math.exact(expected),actual:String(p.quantityExact??p.quantity)});
  }
- const costs=(includeCosts||costPeriod||sonicProofs.size)&&mismatches.length===0?
-  fifoProjection(model,ordered,costPeriod,onLotUse,sonicProofs):null;
+ const costs=(includeCosts||costPeriod||principalProofs.size)&&mismatches.length===0?
+  fifoProjection(model,ordered,costPeriod,onLotUse,principalProofs):null;
  return {ok:mismatches.length===0,mismatches,timeline,costs:includeCosts||costPeriod?costs:null};
 }
 

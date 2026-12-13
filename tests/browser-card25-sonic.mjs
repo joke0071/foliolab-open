@@ -1,3 +1,4 @@
+import {checkAvaxPrincipalJournal} from './browser-avax-principal.mjs';
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 import {openWalletEntry} from './browser-wallet-entry.mjs';
@@ -98,6 +99,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.deepEqual(errors,[]);
   console.log(engine+': Sonic Teilscan, 18 Dezimalstellen, Positionsdetail und verschlüsselter Offline-Restore PASS');
   await checkSpecialChainWalletPreview(browser,base);
+  await checkAvaxPrincipalJournal(browser,base);
+  console.log(engine+': AVAX P-Chain · Bestätigung, Quota, Neustart, Wiederimport und Undo PASS');
   await checkSonicPrincipalJournal(browser);
   console.log(engine+': Sonic Principal · Vorschau, CAS, Quota, Undo, Wiederimport und Neustart PASS');
   console.log(engine+': Karte 25 Wallet-Historie · AVAX C↔P, Sonic SFC, Dubletten, Lücken und Neustart PASS');
