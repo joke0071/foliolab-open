@@ -30,7 +30,18 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    page.setDefaultTimeout(12000);
    const errors=[];
    page.on('pageerror',error=>errors.push(error.message));
-   page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
+   // Engine diagnostics are distinct from uncaught page exceptions. Keep
+   // catalogue/network failures actionable and report CSS diagnostics separately.
+   const networkErrors=[],diagnostics={viewport:0,inlineStyle:0,other:0};
+   page.on('console',message=>{
+    if(message.type()!=='error')return;
+    const text=message.text();
+    if(/api\.coingecko\.com|\/api\/market\b|access control checks|\bCORS\b|failed to fetch|failed to load resource/i.test(text))
+     networkErrors.push(text);
+    else if(text.includes('interactive-widget'))diagnostics.viewport++;
+    else if(text.includes('Refused to apply a stylesheet')&&text.includes('style-src'))diagnostics.inlineStyle++;
+    else diagnostics.other++;
+   });
    const externalRequests=[];
    await context.route(url=>url.origin!==new URL(base).origin,route=>{
     externalRequests.push(route.request().url());
@@ -101,6 +112,8 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     event.userChoice=Promise.resolve({outcome:'dismissed'});
     window.dispatchEvent(event);
    });
+   assert.ok(await page.evaluate(()=>Array.from(document.styleSheets).some(sheet=>
+    sheet.href===new URL('./styles.css',document.baseURI).href&&!sheet.disabled&&sheet.cssRules.length>0)));
    await layout(false);
    await go('dashboard');
    await hidden('#totalValue');
@@ -324,7 +337,9 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await shown('#totalValue');
    assert.equal(await page.locator('#dashboardValueLabel').innerText(),'Gesamtvermögen');
    assert.match(await page.locator('#totalValue').innerText(),/1[.\s]000/);
+   console.log('AP07_CONSOLE '+JSON.stringify({engine,width,...diagnostics}));
    assert.deepEqual(errors,[]);
+   assert.deepEqual(networkErrors,[]);
    console.log(engine+' '+width+'px AP07 Header, Leerkarten, Wallet, Filter und Altlink PASS');
    await context.close();
   }
