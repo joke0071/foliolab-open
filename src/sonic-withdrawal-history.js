@@ -343,5 +343,5 @@ export function verifySonicPrincipalFunding(evidence, funding, paid) {
     stake:String(a.balances[stake(validator)]),free:String(a.balances[FREE])});
   const chain={owner,validatorId:validator,requestId:evidence.requestId,funded:after.block.hash,
     start:checkpoint(start),end:checkpoint(end)};
-  return {total,available,chain,txid:receipt.transactionHash, date:after.block.timestamp.slice(0,10), liquidBefore:liquid.balances[FREE]};
+  return {total,available,chain,fundedAt:checkpoint(after),txid:receipt.transactionHash, date:after.block.timestamp.slice(0,10), liquidBefore:liquid.balances[FREE]};
 }

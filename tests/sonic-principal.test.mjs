@@ -6,7 +6,7 @@ import {portfolioExternalFlows,portfolioXirr} from '../src/performance.js';
 import {executeTransaction,replayJournalQuantities} from '../src/transactions.js';
 import {previewSpecialChainHistory} from '../src/special-chain-history.js';
 import {previewSonicPrincipal,stageSonicPrincipal,savedSonicPrincipalBookings} from '../src/sonic-principal-journal.js';
-import {principalPacket,principalPortfolio,pairedBuys,quantity,partialPacket,pendingPacket,nextPayment} from './sonic-principal-fixture.mjs';
+import {principalPacket,principalPortfolio,pairedBuys,quantity,partialPacket,pendingPacket,nextPayment,rangedPayment} from './sonic-principal-fixture.mjs';
 
 const selected = model=>model.positions.find(p=>p.id==='stake-watch');
 const roundtrip = model=>safeImport(JSON.parse(backup(model)));
@@ -386,4 +386,43 @@ test('three complete purchases support full settlement and linked partial settle
     const bad=JSON.parse(backup(all));change(bad.journalEntries.at(-2).sonicPrincipal);
     assert.throws(()=>safeImport(bad),/Sonic-Principal/);
   }
+});
+
+test('only a contiguous independent receipt and archive range bridges distinct Sonic repayments',async()=>{
+  const first=partialPacket(),next=rangedPayment(first,2n*10n**18n);
+  const base=principalPortfolio(first,pairedBuys);
+  const one=roundtrip(stageSonicPrincipal(base,await plan(base,first))),before=backup(one);
+  const two=roundtrip(stageSonicPrincipal(one,await plan(one,next)));
+  assert.equal((await plan(two,next)).status,'already');
+  const reordered=structuredClone(next);
+  const {archive,blocks}=reordered.principal.range;
+  reordered.principal.range={archive,blocks};
+  assert.equal((await plan(two,reordered)).status,'already');
+  assert.equal(two.positions.find(p=>p.id==='stake-ledger').quantityExact,'2.000000000000000003');
+  for(const change of [
+    r=>{r.archive[0].receipts[0].transactionHash=r.blocks[0].transactions[0]=first.evidence.receipts.withdrawal.transactionHash;},
+    r=>r.blocks.shift(), r=>r.archive.pop(), r=>r.blocks.reverse(),
+    r=>{r.blocks[0].parentHash=r.blocks[1].hash;},
+    r=>{r.archive[0].owner=r.archive[0].receipts[0].from;},
+    r=>{r.archive[0].validatorId='2';}, r=>{r.archive[0].stakeAtValidator=r.archive[0].blockHash;},
+    r=>{r.archive[0].delegatorBalance='0x0';}, r=>{r.archive[0].receipts=[];},
+    r=>{r.archive[0].receipts[0].logs.push(first.evidence.receipts.request.logs[0]);},
+    r=>{r.archive[0].receipts[0].from=r.archive[0].owner;},
+    r=>{delete r.archive[0].receipts[0].effectiveGasPrice;},
+    r=>{r.archive[1].receipts[0].transactionHash=r.blocks[1].transactions[0]=r.blocks[0].transactions[0];},
+    r=>{r.blocks[0].gasUsed='0x0';}, r=>{r.archive[0].receipts[0].transactionIndex='0x1';},
+    r=>{r.archive[0].receipts[0].blockHash=r.archive[1].blockHash;}
+  ]){
+    const bad=structuredClone(next);change(bad.principal.range);
+    await assert.rejects(plan(one,bad));
+    await assert.rejects(plan(two,bad));
+    const altered=JSON.parse(backup(two));
+    change(altered.journalEntries.at(-1).sonicPrincipal.chain.range);
+    assert.throws(()=>safeImport(altered),/Sonic-Principal/);
+  }
+  for(const range of [undefined,null,[],{complete:true,events:[]}]){
+    const bad=structuredClone(next);bad.principal.range=range;
+    await assert.rejects(plan(one,bad),/Block|Lücke/);
+  }
+  assert.equal(backup(one),before);
 });

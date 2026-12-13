@@ -1,3 +1,4 @@
+import {connectsSonicPayments} from './sonic-principal-range.js';
 import {validateNetSettlement} from './flatex-net-settlement.js';
 import {assetKey} from './assets.js';
 import {units,exact,mul,div,SCALE,quantityMath} from './decimal.js';
@@ -189,15 +190,12 @@ function validPaymentChain(chain){
  const hash=s=>typeof s==='string'&&/^0x[a-f0-9]{64}$/.test(s);
  const checkpoint=a=>a&&Object.keys(a).sort().join(',')==='free,hash,height,stake,time'&&
   hash(a.hash)&&[a.free,a.height,a.stake,a.time].every(uint)&&BigInt(a.time)<=253402300799n;
- return chain&&Object.keys(chain).sort().join(',')==='end,funded,owner,previousId,requestId,start,validatorId'&&
+ return chain&&['end,funded,owner,previousId,requestId,start,validatorId',
+  'end,funded,owner,previousId,range,requestId,start,validatorId'].includes(Object.keys(chain).sort().join(','))&&
   typeof chain.owner==='string'&&/^0x[a-f0-9]{40}$/.test(chain.owner)&&hash(chain.funded)&&
   uint(chain.validatorId)&&uint(chain.requestId)&&(chain.previousId===null||validSonicId(chain.previousId))&&
   checkpoint(chain.start)&&checkpoint(chain.end)&&chain.start.hash!==chain.end.hash&&
   BigInt(chain.start.height)<BigInt(chain.end.height)&&BigInt(chain.start.time)<=BigInt(chain.end.time);
-}
-
-export function sameSonicCheckpoint(a,b){
- return Boolean(a&&b&&['hash','height','time','stake','free'].every(key=>a[key]===b[key]));
 }
 
 function validSonicLots(lots){
@@ -731,19 +729,23 @@ function validateSonicPrincipalLinks(model){
   const chain=entry.sonicPrincipal.chain,prior=queues.get(fundingId);
   if(chain){
    const last=prior?.entry,old=last?.sonicPrincipal.chain;
+   const reserved=prior?.reserved??new Set();
+   if(entry.evidenceIds.slice(0,2).some(id=>reserved.has(id)))throw Error('Sonic-Principal: Beleg im Zwischenbereich.');
+   for(const id of entry.evidenceIds)reserved.add(id);
    if((prior ? !old||chain.previousId!==last.id||last.sequence>=entry.sequence||last.date>entry.date||
      old.owner!==chain.owner||old.validatorId!==chain.validatorId||old.funded!==chain.funded||
-     !sameSonicCheckpoint(old.end,chain.start)||prior.requests.has(chain.requestId)||
+     !connectsSonicPayments(old.end,chain,reserved)||prior.requests.has(chain.requestId)||
      !sameSonicLots(prior.original,original) :
-     chain.previousId!==null||chain.start.hash!==chain.funded||BigInt(chain.start.stake)!==total)||
+     chain.range!==undefined||chain.previousId!==null||chain.start.hash!==chain.funded||BigInt(chain.start.stake)!==total)||
      BigInt(chain.start.stake)-BigInt(chain.end.stake)!==units(quantity)||
      BigInt(chain.end.free)-BigInt(chain.start.free)!==units(quantity)||
      new Date(Number(chain.end.time)*1000).toISOString().slice(0,10)!==entry.date)
     throw Error('Sonic-Principal: Auszahlungsfolge widersprüchlich.');
+   for(const block of chain.range?.blocks??[])for(const tx of block.transactions)reserved.add(tx.slice(2));
   }
   if(fundingLots){
    if(!prior&&total<=units(quantity))throw Error('Sonic-Principal: Teilmenge ungültig.');
-   const queue=prior??{state:sonicQueue(original),original,requests:new Set()};
+   const queue=prior??{state:sonicQueue(original),original,requests:new Set(),reserved:new Set(entry.evidenceIds)};
    const returned=takeFifoLots(queue.state,units(quantity));
    if(returned.length!==lots.length||returned.some((lot,i)=>lot.origin!==lots[i].origin||lot.date!==lots[i].date||
      exact(lot.quantity)!==lots[i].quantityExact||exact(lot.cost)!==lots[i].costBasisExact))

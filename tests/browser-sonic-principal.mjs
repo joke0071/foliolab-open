@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 import {clickDisclosed} from './browser-disclosures.mjs';
 import {openApp,readAppState,reloadApp} from './flh04-backup-app.mjs';
-import {principalPacket,principalPortfolio,pairedBuys,partialPacket,pendingPacket} from './sonic-principal-fixture.mjs';
+import {principalPacket,principalPortfolio,pairedBuys,partialPacket,pendingPacket,rangedPayment} from './sonic-principal-fixture.mjs';
 
 const base = process.env.UI_QUALITY_BASE || 'http://127.0.0.1:4173/';
 
@@ -168,6 +168,74 @@ async function checkPrincipalPortfolio(browser,buys,packet) {
       }
     } finally {
       await restored.close();
+    }
+
+    if(partial){
+      const follow=rangedPayment(packet,2n*10n**18n);
+      const duplicate=JSON.stringify(follow).replace('"range":','"range":null,"range":');
+      await dialog.getByLabel('Lokales Belegpaket',{exact:false}).setInputFiles({
+        name:'synthetic-duplicate-key.json',mimeType:'application/json',buffer:Buffer.from(duplicate)
+      });
+      await dialog.getByText(/JSON-Belegpaket konnte nicht geprüft werden/).waitFor();
+      assert.equal(await write.count(),0);
+      assert.deepEqual(await state(),reimported);
+      const missing=structuredClone(follow);
+      delete missing.principal.range;
+      await choose(missing);
+      await principal.getByText(/Blocklücke/).waitFor();
+      assert.equal(await write.count(),0);
+      assert.deepEqual(await state(),reimported);
+      await choose(follow);
+      await principal.getByText(/Belege für 2 Zwischenblöcke/).waitFor();
+      await write.waitFor();
+      assert.equal(await write.isDisabled(),true);
+      await confirm();
+      await principal.getByText('Principal-Rückzahlung als interner Transfer gebucht.').waitFor();
+      const paid=await state();
+      assert.equal(paid.revision,reimported.revision+1);
+      assert.equal(JSON.parse(paid.raw).positions.find(p=>p.id==='stake-ledger').quantityExact,'2.000000000000000003');
+      await reloadApp(page);
+      await open();
+      await choose(follow);
+      await principal.getByText('Diese Sonic-Auszahlung ist bereits gebucht.').waitFor();
+      assert.deepEqual(await state(),paid);
+      await close();
+      await page.locator("#mobileNav [data-page=bookings]").click();
+      await page.locator("#undoBookingAction").click();
+      await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('rückgängig gemacht'));
+      assert.equal((await state()).raw,reimported.raw);
+      await page.locator("#mobileNav [data-page=positions]").click();
+      await open();
+      await choose(follow);
+      await confirm();
+      await principal.getByText('Principal-Rückzahlung als interner Transfer gebucht.').waitFor();
+      const repeated=await state();
+      // Explicit Undo retires the two posting IDs. The new operation has its own recording time.
+      const entries=raw=>{
+        const journal=JSON.parse(raw).journalEntries;
+        const ids=journal.at(-1).postings.map(p=>p.id);
+        assert.equal(new Set(ids).size,2);
+        assert.ok(ids.every(Boolean));
+        for(const posting of journal.at(-1).postings)delete posting.id;
+        const time=Date.parse(journal.at(-1).recordedAt);
+        delete journal.at(-1).recordedAt;
+        return {journal,ids,time};
+      };
+      const now=entries(repeated.raw),prior=entries(paid.raw);
+      assert.deepEqual(now.journal,prior.journal);
+      assert.ok(now.time>=prior.time);
+      assert.ok(now.ids.every(id=>!prior.ids.includes(id)));
+      assert.deepEqual(JSON.parse(repeated.raw).positions,JSON.parse(paid.raw).positions);
+      await close();
+      page.on('dialog',prompt=>prompt.accept());
+      const altered=JSON.parse(repeated.raw);
+      altered.journalEntries.at(-1).sonicPrincipal.chain.range.archive[0].receipts=[];
+      await page.locator('#backupFile').setInputFiles({
+        name:'synthetic-missing-range.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(altered))
+      });
+      await page.locator('#toast.toast-error').filter({hasText:'Sonic-Principal'}).waitFor();
+      assert.deepEqual(await state(),repeated);
+      await open();
     }
 
     // A prepared result cannot adopt a concurrent write's revision.

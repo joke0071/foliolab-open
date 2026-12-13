@@ -110,3 +110,23 @@ export function nextPayment(previous,amount,index=1){
   }
   return packet;
 }
+
+// Two independently shaped synthetic exports. No RPC calls or personal addresses.
+export function rangedPayment(previous,amount){
+  const start=previous.evidence.anchors.withdrawn;
+  const shifted=structuredClone(previous),range={blocks:[],archive:[]};
+  let tip=start.block;
+  for(const i of [1,2]){
+    const height=BigInt(tip.number)+1n,hash=word(height),tx=word(2000+i);
+    tip={number:hex(height),hash,parentHash:tip.hash,timestamp:hex(BigInt(tip.timestamp)+60n)};
+    range.blocks.push({...tip,transactions:[tx],gasUsed:'0x5208'});
+    range.archive.push({blockHash:hash,owner:previous.evidence.delegator,validatorId:previous.evidence.validatorId,
+      stakeAtValidator:start.stakeAtValidator,delegatorBalance:start.delegatorBalance,
+      receipts:[{blockHash:hash,blockNumber:tip.number,transactionHash:tx,transactionIndex:'0x0',
+        from:'0x'+'dd'.repeat(20),status:'0x1',gasUsed:'0x5208',effectiveGasPrice:'0x1',logs:[]}]});
+  }
+  shifted.evidence.anchors.withdrawn.block=tip;
+  const packet=nextPayment(shifted,amount);
+  packet.principal.range=range;
+  return packet;
+}

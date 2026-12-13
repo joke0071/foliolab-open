@@ -1,7 +1,8 @@
 import {linkedObjectBookings} from './position-bookings.js';
 import {exact,units} from './decimal.js';
 import {FX_UNKNOWN} from './fx-state.js';
-import {sameSonicCheckpoint,matchesSonicFunding,sonicReturnLots,directSonicPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
+import {sameSonicCheckpoint,sameSonicRange,connectsSonicPayments} from './sonic-principal-range.js';
+import {matchesSonicFunding,sonicReturnLots,directSonicPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
 import {verifySonicPrincipalFunding} from './sonic-withdrawal-history.js';
 
 function requireProof(value,message) {
@@ -38,11 +39,26 @@ export function previewSonicPrincipal(model,selected,packet,result) {
     units(original.quantityExact)===funding.total;
   const existing = model.journalEntries.find(entry=>entry.id===id);
   const saved=existing?.sonicPrincipal?.chain,link=funding.chain;
+  if(packet.principal.range!==undefined)link.range=packet.principal.range;
   const history=model.journalEntries.filter(e=>e.source===SONIC_PRINCIPAL&&e.sonicPrincipal.fundingId===original?.id)
     .sort((a,b)=>a.sequence-b.sequence);
   const confirmed=new Set(history);
+  const claimed=new Set(evidenceIds);
+  for(const e of history){
+    for(const hash of e.evidenceIds)claimed.add(hash);
+    for(const block of e.sonicPrincipal.chain?.range?.blocks??[]){
+      for(const tx of block.transactions){
+        requireProof(!evidenceIds.includes(tx.slice(2)),'Beleg gehört bereits zum geprüften Zwischenbereich.');
+        claimed.add(tx.slice(2));
+      }
+    }
+  }
+  if(history[0]?.sonicPrincipal.chain)requireProof(
+    sameSonicCheckpoint(history[0].sonicPrincipal.chain.start,funding.fundedAt),
+    'Beleg der ursprünglichen Delegation widerspricht der ersten Auszahlung.');
   const last=history.at(-1),previous=last?.sonicPrincipal.chain;
   if(existing?.source===SONIC_PRINCIPAL &&
+     sameSonicRange(saved?.range,link.range)&&
      (!saved || (saved.owner===link.owner&&saved.validatorId===link.validatorId&&saved.requestId===link.requestId&&
        saved.funded===link.funded&&sameSonicCheckpoint(saved.start,link.start)&&sameSonicCheckpoint(saved.end,link.end))) && existing.date===date &&
      fundingMatches && existing.sonicPrincipal.fundingId===original.id &&
@@ -55,9 +71,11 @@ export function previewSonicPrincipal(model,selected,packet,result) {
     !model.bookings.some(b=>b.id===id||b.notes===withdrawalTxid||b.notes===locator.birth.txid),
     'Mindestens ein Beleg ist bereits anders zugeordnet. Bitte bestehende Buchungen prüfen.');
   requireProof(last ? previous&&previous.owner===link.owner&&previous.validatorId===link.validatorId&&
-    previous.funded===link.funded&&sameSonicCheckpoint(previous.end,link.start)&&
+    previous.funded===link.funded&&
     history.every(e=>e.sonicPrincipal.chain?.requestId!==link.requestId) : funding.total===funding.available,
     'Belegkette zur vorherigen Auszahlung fehlt oder Antrag bereits verwendet.');
+  requireProof(last ? connectsSonicPayments(previous.end,link,claimed) : link.range===undefined,
+    'Blocklücke zur letzten Auszahlung. Vollständige unabhängige Block-, Receipt- und Saldenbelege fehlen oder widersprechen sich.');
   requireProof(units(from.quantityExact)===funding.available&&units(to.quantityExact)===funding.liquidBefore,
     'Die Journalpositionen stimmen nicht mit dem belegten Ausgangsbestand überein.');
   const stakeEntries = model.journalEntries.filter(e=>e.postings.some(p=>p.positionId===from.id));
