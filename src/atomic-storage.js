@@ -296,6 +296,37 @@ export function stageCSVImport(db,expectedRevision,attempt){
  });
 }
 
+// Local profile only. These receipts never travel in the portable backup.
+const SYNC_BASES='sync-bases';
+function acceptGeneration(store,bases,change,revision){
+ const {scope,previous,generation}=change;
+ if(!/^gcs:[a-z0-9-]+\/foliolab-snapshot-v1\.json$/.test(scope)||!/^\d{1,20}$/.test(generation)||
+    generation==='0'||typeof generation!=='string'||(bases[scope]?.generation??null)!==previous)
+  throw Error('Sync-Basis geändert. Bitte erneut vergleichen.');
+ store.put({...bases,[scope]:{generation,revision}},SYNC_BASES);
+}
+
+export function snapshotBase(db,scope,change){
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(STORE,change?'readwrite':'readonly',{durability:'strict'});
+  const store=tx.objectStore(STORE),record=store.get(KEY),request=store.get(SYNC_BASES);
+  let result,failure;
+  request.onsuccess=()=>{
+   try{
+    const bases=request.result??{},revision=record.result?.revision;
+    if(!revision)throw Error('Lokaler Stand fehlt.');
+    if(change){
+     if(revision!==change.expectedRevision)throw Error('Lokaler Stand geändert. Erneut vergleichen.');
+     acceptGeneration(store,bases,{...change,scope},revision);
+    }
+    result={revision,accepted:bases[scope]??null};
+   }catch(error){failure=error;tx.abort();}
+  };
+  tx.oncomplete=()=>resolve(result);
+  tx.onabort=()=>reject(failure||tx.error||Error('Sync-Basis nicht gespeichert.'));
+ });
+}
+
 /**
  * Compare-and-swap within ONE IndexedDB readwrite transaction.
  * expectedRevision=null means the store must be empty. A deletion writes a
@@ -303,7 +334,7 @@ export function stageCSVImport(db,expectedRevision,attempt){
  * raw=null removes the portfolio without resetting the conflict history.
  */
 export function commitPortfolioRecord(db, {
-  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation, removal, importUndo, trackImportBatch, reverseImportBatchId,
+  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation, removal, importUndo, trackImportBatch, reverseImportBatchId, syncChange,
 }) {
   if (expectedRevision !== null &&
       (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
@@ -329,8 +360,10 @@ export function commitPortfolioRecord(db, {
   return new Promise((resolve, reject) => {
     let failure = null;
     let nextRecord = null;
-    const tx = db.transaction(STORE, 'readwrite', bookingOperation || restoredUndo ? {durability:'strict'} : undefined);
+    const tx = db.transaction(STORE, 'readwrite', bookingOperation || restoredUndo || syncChange ? {durability:'strict'} : undefined);
     const store = tx.objectStore(STORE);
+    const bases=syncChange&&store.get(SYNC_BASES);
+    const copies=syncChange&&store.get('sync-rollback');
     const request = store.get(KEY);
     request.onsuccess = () => {
       try {
@@ -390,7 +423,13 @@ export function commitPortfolioRecord(db, {
           deleted: portable === null,
           updatedAt: new Date().toISOString()
         };
-        if(portable===null){store.delete('sync-rollback');store.delete(HISTORY_RECOVERY_KEY);store.delete(ETHEREUM_CHECKPOINT_KEY);}
+        if(syncChange){
+          if(portable===null||revision!==syncChange.expectedRevision||
+             !copies.result?.some(c=>c.revision===revision&&c.text===syncChange.recovery))
+           throw Error('Lokale Rückfallsicherung passt nicht mehr zum aktuellen Stand.');
+          acceptGeneration(store,bases.result??{},syncChange,nextRecord.revision);
+        }
+        if(portable===null){store.delete(SYNC_BASES);store.delete('sync-rollback');store.delete(HISTORY_RECOVERY_KEY);store.delete(ETHEREUM_CHECKPOINT_KEY);}
         if (bookingOperation) {
           if (!current || current.deleted || portable === null ||
               undoEntries.some(entry => entry.id === bookingOperation.id)) {

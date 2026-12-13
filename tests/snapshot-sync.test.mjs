@@ -55,6 +55,7 @@ test('revocation, stale generation and unknown commit stop without automatic rep
 function setup(){
  const trace=[];
  const local={
+  base:async()=>({revision:1,accepted:{generation:revision,revision:1}}),
   backupGuard:async()=>async()=>trace.push('guard'),
   snapshotData:async()=>({positions:[]}),buildCompleteBackup:data=>({data}),
   encryptPasswordBackup:async()=>text,decryptPasswordBackup:async()=>JSON.stringify({syncBucket:bucket,data:{positions:[]}}),
@@ -93,5 +94,47 @@ test('wrong authenticated namespace, mismatched readback, stale choice and confi
  await assert.rejects((await compareSnapshots(state)).decide('create'),/Auswahl/);
  const preview=await compareSnapshots(state);
  state.cloud.read=async()=>({revision,text:'changed'});
- await assert.rejects(preview.decide('replace'),/erneut entscheiden/);
+ await assert.rejects(preview.decide('save'),/erneut entscheiden/);
+});
+
+test('only a shared generation permits normal upload, only two changed sides permit force',async()=>{
+ for(const [accepted,expected] of [
+  [null,null],[{generation:revision,revision:1},'save'],
+  [{generation:'7',revision:1},null],[{generation:'7',revision:2},'replace']
+ ]){
+  const state=setup();
+  state.local.base=async()=>({revision:1,accepted});
+  const preview=await compareSnapshots(state);
+  assert.equal(preview.upload,expected);
+  await assert.rejects(preview.decide(expected==='save'?'replace':'save'),/Auswahl/);
+ }
+ const state=setup();
+ state.cloud.read=async()=>({revision:'0',text:null});
+ await assert.rejects(compareSnapshots(state),/Bekannter Cloud-Stand fehlt/);
+});
+
+test('timeout after POST reconciles the attempted encrypted bytes once, never another writer',async()=>{
+ for(const outcome of ['committed','other','missing']){
+  const state=setup(),accepted=[];
+  let sent=0,bytes;
+  state.local.base=async(scope,change)=>{
+   if(change)accepted.push(change.generation);
+   return {revision:1,accepted:null};
+  };
+  state.cloud=transport((url,{method,body})=>{
+   if(method==='POST'){
+    assert.equal(url.searchParams.get('ifGenerationMatch'),'0');
+    sent++;
+    bytes=outcome==='committed'?body:outcome==='other'?body+' ':null;
+    throw Error('timeout');
+   }
+   if(!bytes)return new Response('',{status:404});
+   return url.searchParams.has('alt')?new Response(bytes):Response.json({generation:revision});
+  });
+  const preview=await compareSnapshots(state);
+  if(outcome==='committed')assert.equal(await preview.decide('create'),revision);
+  else await assert.rejects(preview.decide('create'),/erneut entscheiden/);
+  assert.equal(sent,1);
+  assert.deepEqual(accepted,outcome==='committed'?[revision]:[]);
+ }
 });

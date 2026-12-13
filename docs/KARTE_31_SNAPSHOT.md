@@ -22,16 +22,33 @@ und [objects.insert](https://cloud.google.com/storage/docs/json_api/v1/objects/i
    verschlüsselten Bytes mit entsprechender Generationsbedingung und prüft die
    aktuelle Generation erneut. Jede bestehende Version erfordert eine ausdrückliche
    Entscheidung. Die Positionsanzahl ist eine Orientierung und kein Gleichheitsbeweis.
-3. Beim ersten Anlegen gilt `ifGenerationMatch=0`. „Lokal erzwingen“ schreibt
+3. Pro Browserprofil und Cloud-Objekt hält IndexedDB die akzeptierte Generation
+   und die zugehörige lokale Portfoliorevision fest. Diese Angaben sind kein
+   Teil des Exports. Bei gleicher Generation ist „In Cloud speichern“ möglich.
+   Ein bisher unbekannter vorhandener Cloud-Stand oder eine ausschließlich
+   entfernte Änderung erlaubt nur die bestätigte Übernahme oder Abbruch.
+   Erst bei Änderungen beider Revisionen erscheint „Lokal erzwingen“.
+   Fehlt ein bereits bekannter Cloud-Stand, ist auch das Neuanlegen gesperrt.
+
+   Beim ersten Anlegen gilt `ifGenerationMatch=0`. „Lokal erzwingen“ schreibt
    ausschließlich mit `ifGenerationMatch` der angezeigten Generation. Ein
    konkurrierender Schreibvorgang führt zu HTTP 412. Jede Entscheidung ist
    einmalig. Nach Abbruch oder unsicherer Antwort zuerst neu lesen. Nur ein
    frischer Abgleich von Generation und Bytes bestätigt den Upload.
+   Geht die Antwort verloren, wird der Stand ohne weiteren Schreibversuch
+   erneut gelesen. Nur eine neue Generation mit genau dem gesendeten
+   verschlüsselten Inhalt einschließlich des zufälligen Nonce bestätigt
+   den Versuch. Bleibt auch die Nachlese unerreichbar, gilt weiterhin die
+   alte Basis und der Benutzer muss erneut vergleichen.
 4. Vor der Übernahme prüft die App den lokalen Stand, speichert die verschlüsselte
    Rückfallsicherung in einer separaten IndexedDB-Transaktion mit strikter
    Dauerhaftigkeit und wartet auf deren Abschluss. Sie prüft danach die Cloud-
    und lokale Revision erneut. Der Portfolio-Commit verwendet die lokale
-   Revisionssperre. Das ist keine verteilte Transaktion. Eine spätere Cloud-Änderung
+   Revisionssperre und kontrolliert innerhalb derselben Transaktion die
+   ursprüngliche lokale Revision, die exakte Rückfallkopie und die bisherige
+   Basis. Beim Restore werden Portfolio und neue Basis gemeinsam geschrieben.
+   Beim Upload wird die Basis nur bei unveränderter lokaler Revision übernommen.
+   Das ist keine verteilte Transaktion. Eine spätere Cloud-Änderung
    kann beim nächsten Vergleich sichtbar werden. Es gibt keine automatische
    Zusammenführung, Hintergrundübertragung oder Offline-Warteschlange.
 5. Bis zu drei Rückfallsicherungen verbleiben im lokalen Portfoliospeicher.
@@ -39,6 +56,24 @@ und [objects.insert](https://cloud.google.com/storage/docs/json_api/v1/objects/i
    Backup-Import öffnen. Das zum Zeitpunkt der Sicherung gültige Passwort ist
    erforderlich. „Alle Daten löschen“ entfernt auch diese Kopien. Die Kopien
    schützen nicht gegen das Löschen des Browserspeichers.
+
+## Sitzungsgrenze vor der Freigabe
+
+Der vorgesehene Zugriff gilt ausschließlich für das fest vereinbarte Objekt
+`foliolab-snapshot-v1.json`. Laut [Lesereferenz](https://cloud.google.com/storage/docs/json_api/v1/objects/get)
+und [Schreibreferenz](https://cloud.google.com/storage/docs/json_api/v1/objects/insert)
+benötigt er `storage.objects.get`, `storage.objects.create` und beim Ersetzen
+auch `storage.objects.delete`. Keine Listen- oder Verwaltungsrechte vorsehen.
+Das Löschrecht erlaubt einem missbrauchten Token mehr als der Dialog anbietet.
+Die Generationsbedingung im Client ist keine Zugriffskontrolle.
+
+Eine mögliche Grenze für kurzlebige, auf dieses Objekt beschränkte Tokens
+sind [Credential Access Boundaries](https://cloud.google.com/iam/docs/downscoping-short-lived-credentials).
+Dafür wäre ein autorisierter, vertrauenswürdiger Aussteller außerhalb der App
+mit überprüfter Gerätezuordnung, Widerruf und Laufzeit erforderlich. Keine
+Dienstkontoschlüssel im Browser, keine Wiederverwendung der Drive-Sitzung.
+Ein solches Setup ist weder eingerichtet noch als sicher abgenommen.
+Bis dahin bleibt die ausgelieferte Sitzung deaktiviert.
 
 ## Nachweisgrenze
 

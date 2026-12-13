@@ -68,10 +68,10 @@ try{
  await a.click('Cloud-Stand anlegen');await a.status(/erneut gelesen/);
  assert.ok(!contents.includes('Alpha'));
  await b.click('Cloud-Stand anlegen');await b.status(/Cloud-Stand geändert/);
- await b.compare();await a.compare();
- await a.click('Lokal erzwingen');await a.status(/erneut gelesen/);
- await b.click('Lokal erzwingen');await b.status(/Cloud-Stand geändert/);
- assert.equal(posts,4);
+ await a.p.reload();await a.compare();
+ await a.click('In Cloud speichern');await a.status(/erneut gelesen/);
+ assert.equal(posts,3);
+ await b.compare();
  assert.equal(await b.panel.getByText('Lokal erzwingen').count(),0);
  await b.compare();
  await b.p.evaluate(()=>{
@@ -103,6 +103,45 @@ try{
   return [JSON.parse(record.raw).providers[0].name,record.settings.coinGeckoKey,payload.data.providers[0].name,payload.data.settings.coinGeckoKey];
  },password);
  assert.deepEqual(result,['Synthetic Alpha','synthetic-local-Synthetic Beta','Synthetic Beta','']);
+ // Both profiles now share the same generation. A later local commit and
+ // a remote change are required before an overwrite can be offered.
+ await b.compare();
+ assert.equal(await b.panel.getByText('In Cloud speichern').count(),1);
+ await a.compare();await a.click('In Cloud speichern');await a.status(/erneut gelesen/);
+ await b.click('In Cloud speichern');await b.status(/Cloud-Stand geändert/);
+ await b.compare();
+ assert.equal(await b.panel.getByText('Lokal erzwingen').count(),0);
+ await b.p.evaluate(async()=>{
+  const {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord}=await import('/src/atomic-storage.js');
+  const db=await openPortfolioDB(),r=await readPortfolioRecord(db),data=JSON.parse(r.raw);
+  data.providers[0].name='Synthetic local edit';
+  await commitPortfolioRecord(db,{expectedRevision:r.revision,raw:JSON.stringify(data),settings:r.settings,confirmedActive:true});
+ });
+ await b.p.reload();await b.compare();
+ await a.compare();await a.click('In Cloud speichern');await a.status(/erneut gelesen/);
+ await b.click('Lokal erzwingen');await b.status(/Cloud-Stand geändert/);
+ await b.compare();await b.click('Lokal erzwingen');await b.status(/erneut gelesen/);
+ await b.p.reload();await b.compare();
+ assert.equal(await b.panel.getByText('In Cloud speichern').count(),1);
+ // Even a caller using the new current revision cannot apply a previous preview.
+ const race=await b.p.evaluate(async()=>{
+  const {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord,snapshotBase}=await import('/src/atomic-storage.js');
+  const {recoveryCopies}=await import('/src/snapshot-sync.js');
+  const db=await openPortfolioDB(),r=await readPortfolioRecord(db);
+  const scope='gcs:synthetic-review/foliolab-snapshot-v1.json';
+  const {accepted}=await snapshotBase(db,scope);
+  const [old]=await recoveryCopies(db);
+  try{
+   await commitPortfolioRecord(db,{expectedRevision:r.revision,raw:r.raw,settings:r.settings,csvImport:null,
+    syncChange:{scope,expectedRevision:old.revision,recovery:old.text,previous:accepted.generation,generation:'7'}});
+   return false;
+  }catch(error){
+   return /Rückfallsicherung/.test(error.message)&&(await readPortfolioRecord(db)).revision===r.revision&&
+    (await snapshotBase(db,scope)).accepted.generation===accepted.generation&&
+    !(await snapshotBase(db,'gcs:another/foliolab-snapshot-v1.json')).accepted;
+  }
+ });
+ assert.equal(race,true);
  const recovery=await b.p.evaluate(async()=>{
   const {openPortfolioDB,readPortfolioRecord,commitPortfolioRecord}=await import('/src/atomic-storage.js');
   const {recoveryCopies}=await import('/src/snapshot-sync.js');

@@ -1,6 +1,7 @@
 import {assertDriveBackupTextSize,DRIVE_BACKUP_FILE_CHARS} from './backup-limits.js';
 import {isPasswordBackup} from './backup-vault.js';
 
+class UncertainUpload extends Error {constructor(){super('Upload-Ergebnis unklar. Erneut lesen.');}}
 const conflict=()=>Error('Cloud-Stand geändert. Neu vergleichen und erneut entscheiden.');
 const object='foliolab-snapshot-v1.json';
 const SYNC_ROLLBACK_KEY='sync-rollback';
@@ -23,9 +24,10 @@ export function cloudObject({bucket,authorize,request=fetch}){
    response=await request('https://storage.googleapis.com'+url,{method:body===undefined?'GET':'POST',
     body,headers,credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',
     signal:AbortSignal.timeout(30000)});
-  }catch{throw Error('Verbindung unterbrochen. Stand erneut lesen.');}
+  }catch{if(body!==undefined)throw new UncertainUpload();throw Error('Verbindung unterbrochen. Stand erneut lesen.');}
   if(response.status===412)throw conflict();
   if(response.status===401||response.status===403)throw Error('Cloud-Zugriff verweigert.');
+  if(body!==undefined&&response.status>=500)throw new UncertainUpload();
   if(response.status!==200&&!(response.status===404&&url.endsWith('?fields=generation')))
    throw Error('Cloud-Antwort unklar. Stand erneut lesen.');
   return response;
@@ -58,7 +60,8 @@ export function cloudObject({bucket,authorize,request=fetch}){
    if(new TextEncoder().encode(text).length>DRIVE_BACKUP_FILE_CHARS)throw Error("Cloud-Sicherung zu groß.");
    if(!isPasswordBackup(JSON.parse(text)))throw Error('Verschlüsselte Sicherung erforderlich.');
    const response=await send('/upload'+path+'?uploadType=media&name='+object+'&ifGenerationMatch='+base,text);
-   const revision=generation((await response.json()).generation);
+   let revision;
+   try{revision=generation((await response.json()).generation);}catch{throw new UncertainUpload();}
    if(revision===base)throw conflict();
    return revision;
   }
@@ -86,6 +89,9 @@ export function recoveryCopies(db,append){
 
 export async function compareSnapshots({cloud,local,password}){
  const guard=await local.backupGuard();
+ const scope='gcs:'+cloud.bucket+'/'+object;
+ const {revision:expectedRevision,accepted}=await local.base(scope);
+ const previous=accepted?.generation??null;
  const data=await local.snapshotData();
  const payload=local.buildCompleteBackup(data,null);
  payload.syncBucket=cloud.bucket;
@@ -105,9 +111,13 @@ export async function compareSnapshots({cloud,local,password}){
  const {revision,text:remote}=await cloud.read();
  const incoming=remote===null?null:await inspect(remote);
  await guard();
+ if(!incoming&&previous)throw Error('Bekannter Cloud-Stand fehlt. Zugriff und Speicher prüfen.');
+ const upload=!incoming?'create':previous===revision?'save':
+  accepted&&accepted.revision!==expectedRevision?'replace':null;
+ const change={scope,previous,expectedRevision};
  let used=false;
  return {
-  revision,localCount:data.positions.length,remoteCount:incoming?.data.positions.length,
+  revision,upload,previous,localCount:data.positions.length,remoteCount:incoming?.data.positions.length,
   createdAt:incoming?.createdAt,
   async decide(action){
    if(used)throw Error('Bitte erneut vergleichen.');
@@ -115,18 +125,24 @@ export async function compareSnapshots({cloud,local,password}){
    if(action==='take'&&incoming){
     await guard();
     if(await cloud.current()!==revision)throw conflict();
-    await local.retain({text,at:new Date().toISOString()});
+    await local.retain({text,revision:expectedRevision,at:new Date().toISOString()});
     if(await cloud.current()!==revision)throw conflict();
     await guard();
-    return local.apply(incoming.data);
+    return local.apply(incoming.data,{...change,generation:revision,recovery:text});
    }
-   if(action!==(incoming?'replace':'create'))throw Error('Auswahl passt nicht zur Cloud-Revision.');
+   if(!upload||action!==upload)throw Error('Auswahl passt nicht zur Cloud-Revision.');
    await guard();
-   const written=await cloud.write(revision,text);
+   let written;
+   try{written=await cloud.write(revision,text);}
+   catch(error){
+    // Never resend an uncertain POST. A fresh encrypted envelope has a random nonce.
+    if(!(error instanceof UncertainUpload))throw error;
+   }
    const confirmed=await cloud.read();
-   if(confirmed.revision!==written||confirmed.text!==text)throw conflict();
+   if(confirmed.revision===revision||(written&&confirmed.revision!==written)||confirmed.text!==text)throw conflict();
    await guard();
-   return written;
+   await local.base(scope,{...change,generation:confirmed.revision});
+   return confirmed.revision;
   }
  };
 }
@@ -181,8 +197,10 @@ export function mountSync(panel,session,local){
   const empty=preview.revision==='0';
   status.textContent='Lokal '+preview.localCount+' Positionen. '+(empty?'Kein Cloud-Stand.':
     'Cloud-Revision '+preview.revision+' vom '+preview.createdAt+' · '+preview.remoteCount+' Positionen. Beide Stände können Änderungen enthalten.');
-  for(const [action,label] of empty?[['create','Cloud-Stand anlegen']]:
-    [['take','Cloud-Stand lokal übernehmen'],['replace','Lokal erzwingen']]){
+  const choices=empty?[]:[['take','Cloud-Stand lokal übernehmen']];
+  if(preview.upload==='replace')status.textContent+=' Konflikt seit Revision '+preview.previous+'.';
+  if(preview.upload)choices.push([preview.upload,{create:'Cloud-Stand anlegen',save:'In Cloud speichern',replace:'Lokal erzwingen'}[preview.upload]]);
+  for(const [action,label] of choices){
    const button=document.createElement('button');
    button.type='button';
    button.textContent=label;
