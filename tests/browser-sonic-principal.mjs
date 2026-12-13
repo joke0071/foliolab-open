@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 import {clickDisclosed} from './browser-disclosures.mjs';
 import {openApp,readAppState,reloadApp} from './flh04-backup-app.mjs';
-import {principalPacket,principalPortfolio,pairedBuys} from './sonic-principal-fixture.mjs';
+import {principalPacket,principalPortfolio,pairedBuys,partialPacket,pendingPacket} from './sonic-principal-fixture.mjs';
 
 const base = process.env.UI_QUALITY_BASE || 'http://127.0.0.1:4173/';
-const packet = principalPacket();
+
 export async function checkSonicPrincipalJournal(browser) {
-  for (const buys of [undefined,pairedBuys]) await checkPrincipalPortfolio(browser,buys);
+  for (const buys of [undefined,pairedBuys]) await checkPrincipalPortfolio(browser,buys,principalPacket());
+  await checkPrincipalPortfolio(browser,pairedBuys,partialPacket());
 }
-async function checkPrincipalPortfolio(browser,buys) {
+async function checkPrincipalPortfolio(browser,buys,packet) {
+  const partial=packet.evidence.anchors.withdrawn.stakeAtValidator!==packet.principal.funding.before.stakeAtValidator;
   const seed = principalPortfolio(packet,buys);
   const context = await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:900}});
   try {
@@ -42,6 +44,13 @@ async function checkPrincipalPortfolio(browser,buys) {
 
     await open();
     assert.equal(await savedLinks.getByRole('link').count(),0);
+    await choose(pendingPacket(structuredClone(packet)));
+    const result=dialog.locator('[data-special-result]');
+    await result.getByText(/fällig, noch nicht ausgezahlt/).waitFor();
+    assert.match(await result.innerText(),/Unbonding\)\s+8 S|Unbonding\)\s+12\.000000000000000003 S/);
+    assert.match(await result.innerText(),/Rewards beim Validator\s+0\.25 S/);
+    assert.equal(await write.count(),0);
+    assert.deepEqual(await state(),baseline);
     const gap = structuredClone(packet);
     delete gap.principal.funding.before;
     await choose(gap);
@@ -54,7 +63,7 @@ async function checkPrincipalPortfolio(browser,buys) {
     if(buys) {
       assert.deepEqual(await principal.locator('p').filter({hasText:'Kauf-Lot'}).allTextContents(),[
         'Kauf-Lot vom 2025-12-28 · 5 S · Kostenbasis 11 EUR',
-        'Kauf-Lot vom 2025-12-29 · 7.000000000000000003 S · Kostenbasis 21.000000000000000009 EUR'
+        partial?'Kauf-Lot vom 2025-12-29 · 3 S · Kostenbasis 9 EUR':'Kauf-Lot vom 2025-12-29 · 7.000000000000000003 S · Kostenbasis 21.000000000000000009 EUR'
       ]);
     }
     assert.deepEqual(await state(),baseline);
@@ -76,6 +85,11 @@ async function checkPrincipalPortfolio(browser,buys) {
     assert.equal(model.bookings.length,seed.bookings.length+1);
     assert.equal(model.bookings[0].amountExactEUR,null);
     const proof = model.journalEntries.at(-1).sonicPrincipal;
+    if(partial) {
+      assert.equal(model.positions.find(p=>p.id==='stake-ledger').quantityExact,'4.000000000000000003');
+      assert.equal(model.positions.find(p=>p.id==='free-ledger').quantityExact,'42.000000000000000001');
+      assert.equal(proof.fundingLots[1].costBasisExact,'21.000000000000000009');
+    }
     if (buys) assert.deepEqual(proof.lots.map(lot=>lot.origin),['earlier-buy','original-buy']);
     else assert.equal(proof.originId,'original-buy');
     assert.deepEqual(model.externalCashFlows,seed.externalCashFlows);

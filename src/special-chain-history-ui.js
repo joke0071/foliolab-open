@@ -33,7 +33,18 @@ function avalanchePreview({transfer, pAddress, blocks}) {
     '<p class="small-help">Gesamtverlauf lückenhaft. Staking-Ausstieg, Teilrückzahlung und Ertrag bleiben offen.</p>';
 }
 
-function sonicPreview({locator, withdrawalTxid, payment, block, gaps}) {
+function sonicPreview({locator, withdrawalTxid, payment, block, gaps, pending, balances, receiptFees}) {
+  const states = '<h4>Bestand am Block ' + esc(block) + '</h4><dl>' +
+    '<dt>Aktiv bei Validator ' + esc(locator.validatorId) + '</dt><dd>' + amount(balances.active,18,'S') + '</dd>' +
+    '<dt>Im Antrag ' + esc(locator.requestId) + ' gebunden (Unbonding)</dt><dd>' + amount(balances.pending,18,'S') + '</dd>' +
+    '<dt>Frei verfügbar</dt><dd>' + amount(balances.free,18,'S') + '</dd>' +
+    '<dt>Ausstehende Rewards beim Validator</dt><dd>' + (balances.rewards===null?'Offen':amount(balances.rewards,18,'S')) + '</dd>' +
+    receiptFees.map((fee,i)=>'<dt>Gas · ' + (i?'Auszahlung':'Antrag') + (fee.payer==='owner'?' · selbst bezahlt':' · fremd bezahlt') +
+      '</dt><dd>' + amount(fee.quantityBaseUnits,18,'S') + '</dd>').join('') + '</dl>';
+  if(pending) return '<h3>SFC-Antrag · ' + (pending==='waiting'?'Wartefrist läuft':'fällig, noch nicht ausgezahlt') +
+    '</h3><p><code>' + esc(locator.birth.txid) + '</code></p>' + states +
+    '<p>Keine Auszahlung belegt. Die gebundene Menge bleibt im bisherigen Journalbestand enthalten. ' +
+    'Nur der Antrag und der angezeigte Block sind geprüft. Die Zwischenzeit bleibt offen.</p>';
   const retained = String(BigInt(payment.paidBaseUnits) - BigInt(payment.redelegatedBaseUnits));
   return '<h3>SFC-Auszahlung · interne Umbuchung</h3>' +
     '<p>Antrag ' + esc(locator.requestId) + ' · Validator ' + esc(locator.validatorId) + '</p>' +
@@ -43,7 +54,7 @@ function sonicPreview({locator, withdrawalTxid, payment, block, gaps}) {
     '<dt>Im selben Vorgang erneut delegiert</dt><dd>' + amount(payment.redelegatedBaseUnits, 18, 'S') + '</dd>' +
     '<dt>Aus dieser Auszahlung frei verblieben</dt><dd>' + amount(retained, 18, 'S') + '</dd>' +
     '<dt>Abzug (Penalty)</dt><dd>' + amount(payment.penaltyBaseUnits, 18, 'S') + '</dd></dl>' +
-    '<p class="small-help">Für diesen Vorgang ist kein externer Zufluss ausgewiesen.</p>' +
+    states + '<p class="small-help">Für diesen Vorgang ist kein externer Zufluss ausgewiesen.</p>' +
     '<details><summary>Datenlücken</summary><ul>' + gaps.map(({fromBlock, toBlock}) =>
       '<li>Unbelegt: ' + (fromBlock === null ? 'bis Block ' + esc(toBlock) :
         toBlock === null ? 'ab Block ' + esc(fromBlock) : 'Block ' + esc(fromBlock) + ' bis ' + esc(toBlock)) + '</li>'
@@ -99,7 +110,7 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
       if (result.status === 'matched') {
         output.innerHTML = result.kind === 'sonic' ? sonicPreview(result) : avalanchePreview(result);
         status.textContent = 'Teilbeleg abgeglichen.';
-        if (result.kind === 'sonic' && packet.principal) await showPrincipal(packet,result,position,current);
+        if (result.kind === 'sonic' && result.payment && packet.principal) await showPrincipal(packet,result,position,current);
       } else {
         status.textContent = 'Offen. ' + (result.detail ?? openReasons[result.status] ?? 'Der zusammengehörige Nachweis fehlt oder ist widersprüchlich.');
       }
@@ -121,7 +132,7 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
         principal.textContent = 'Diese Sonic-Auszahlung ist bereits gebucht.';
         return;
       }
-      principal.innerHTML = '<h3>Journalvorschau</h3><p>' + esc(plan.date) + ' · ' + esc(plan.from) + ' → ' + esc(plan.to) +
+      principal.innerHTML = '<h3>Journalvorschau</h3>' + (plan.fundingLots?'<p>Teilrückzahlung · FIFO-Anteile aus der Delegation</p>':'') + '<p>' + esc(plan.date) + ' · ' + esc(plan.from) + ' → ' + esc(plan.to) +
         ' · ' + esc(plan.quantity) + ' S</p>' + plan.lots.map(lot=>
           '<p>Kauf-Lot vom ' + esc(lot.date) + ' · ' + esc(lot.quantityExact) + ' S · Kostenbasis ' +
           esc(lot.costBasisExact) + ' EUR</p>').join('') + '<p>Auszahlungskurs offen.</p>' +

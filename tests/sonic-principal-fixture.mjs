@@ -53,3 +53,28 @@ export function principalPortfolio(packet=principalPacket(),buys=[firstBuy,other
     targetPositionId:'stake-ledger',quantity,unitPrice:'3',notes:packet.principal.funding.receipt.transactionHash});
   return model;
 }
+
+// The original purchases and delegation stay fixed. Only the requested amount changes.
+export function partialPacket(amount=8n*10n**18n) {
+  const packet=principalPacket(), e=packet.evidence;
+  const {requested,beforeWithdrawal,withdrawn}=e.anchors;
+  for(const anchor of [requested,beforeWithdrawal,withdrawn]) anchor.stakeAtValidator=word(raw-amount);
+  requested.withdrawalRequest=beforeWithdrawal.withdrawalRequest=requested.withdrawalRequest.slice(0,-64)+word(amount).slice(2);
+  withdrawn.delegatorBalance=hex(BigInt(beforeWithdrawal.delegatorBalance)+amount);
+  e.receipts.request.logs[0].data=word(amount);
+  e.receipts.withdrawal.logs[0].data=word(amount)+word(0).slice(2);
+  e.withdrawalTraceValueCallsTouchingDelegator[0].value=hex(amount);
+  return packet;
+}
+
+export function pendingPacket(packet=principalPacket()) {
+  const e=packet.evidence;
+  e.anchors.pending=e.anchors.beforeWithdrawal;
+  delete e.anchors.beforeWithdrawal;
+  delete e.anchors.withdrawn;
+  delete e.receipts.withdrawal;
+  delete e.withdrawalTraceValueCallsTouchingDelegator;
+  e.matchingLifecycleLogs.pop();
+  e.anchors.pending.pendingRewards=word(250000000000000000n);
+  return packet;
+}

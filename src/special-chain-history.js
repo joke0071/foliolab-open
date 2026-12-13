@@ -29,20 +29,24 @@ export async function previewSpecialChainHistory(position, packet) {
   if (evidence.delegator !== owner ||
       (wallet.chain === 'sonic-stake' && wallet.contract !== evidence.validatorId)) return {status: 'wallet-mismatch'};
   const receipts = {};
-  for (const role of ['request', 'withdrawal']) {
+  const pending = Boolean(evidence.anchors?.pending);
+  if(pending && evidence.receipts?.withdrawal) return {status:'open'};
+  for (const role of pending ? ['request'] : ['request', 'withdrawal']) {
     const receipt = evidence.receipts?.[role];
     if (!receipt) return {status: 'missing-sonic-receipt'};
     const payer = typeof receipt.from === 'string' ? receipt.from.toLowerCase() : '';
-    if (!address.test(payer) || payer === owner || payer === '0x' + '0'.repeat(40)) {
+    if (!address.test(payer) || (!pending && payer === owner) || payer === '0x' + '0'.repeat(40)) {
       return {status: 'unproven-fee'};
     }
-    receipts[role] = {...receipt, payerIsDelegator: false};
+    receipts[role] = {...receipt, payerIsDelegator: payer===owner};
   }
   try {
-    const {replaySonicWithdrawal} = await import('./sonic-withdrawal-history.js');
+    const {replaySonicWithdrawal,inspectPendingSonic,sonicBalances} = await import('./sonic-withdrawal-history.js');
+    if(pending) return {status:'matched',kind,...inspectPendingSonic({...evidence,receipts})};
     const history = replaySonicWithdrawal({...evidence, receipts});
     const closing = history.checkpoints.at(-1);
     return {status: 'matched', kind, locator: history.locator, withdrawalTxid: receipts.withdrawal.transactionHash,
+      balances:sonicBalances(evidence,evidence.anchors.withdrawn),receiptFees:history.receiptFees,
       payment: closing.payment, date:closing.timestamp.slice(0,10), block: closing.blockHeight, gaps: history.coverage.unknownRanges};
   } catch (error) {
     return {status: 'open', detail: error.message.startsWith('Sonic-') ? error.message : null};

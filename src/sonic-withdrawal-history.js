@@ -67,13 +67,13 @@ function readAnchor(evidence, anchor) {
   return {block, request, balances, issuedHere: epoch === currentEpoch && time === String(block.time)};
 }
 
-function readReceipt(receipt, opening, closing) {
+function readReceipt(receipt, opening, closing, ownGas = false) {
   requireEvidence(closing.parentHash === opening.hash && closing.number === opening.number + 1n,
     'Blockanker sind keine kanonischen Nachbarn.');
   requireEvidence(receipt?.blockHash === closing.hash && hex(receipt.blockNumber) === closing.number &&
     isHash(receipt.transactionHash) && receipt.status === '0x1' && Array.isArray(receipt.logs),
     'Erfolgreicher Receipt am finalen Blockanker fehlt.');
-  requireEvidence(receipt.payerIsDelegator === false, 'Fremder Gaszahler nicht belegt.');
+  requireEvidence(receipt.payerIsDelegator === ownGas, 'Fremder Gaszahler nicht belegt.');
   hex(receipt.transactionIndex);
   const logs = new Set();
   for (const log of receipt.logs) {
@@ -93,15 +93,17 @@ function matchLifecycle(evidence, requestReceipt, paymentReceipt) {
   const lifecycleLogs = receipt => receipt.logs.filter(log => log.address === evidence.sfc &&
     [UNDELEGATED, WITHDRAWN].includes(log.topics[0]));
   const [request, ...otherRequests] = lifecycleLogs(requestReceipt);
-  const [payment, ...otherPayments] = lifecycleLogs(paymentReceipt);
-  requireEvidence(request?.topics[0] === UNDELEGATED && payment?.topics[0] === WITHDRAWN &&
-    otherRequests.length === 0 && otherPayments.length === 0 && request.transactionHash !== payment.transactionHash,
+  const pending = paymentReceipt === null;
+  const [payment, ...otherPayments] = pending ? [] : lifecycleLogs(paymentReceipt);
+  requireEvidence(request?.topics[0] === UNDELEGATED && otherRequests.length === 0 &&
+    (pending || (payment?.topics[0] === WITHDRAWN && otherPayments.length === 0 && request.transactionHash !== payment.transactionHash)),
     'Genau ein Antrags- und ein Auszahlungslog in getrennten Transaktionen erforderlich.');
+  const logs = pending ? [request] : [request, payment];
   const index = evidence.matchingLifecycleLogs;
-  requireEvidence(Array.isArray(index) && index.length === 2 && [request, payment].every((log, i) =>
+  requireEvidence(Array.isArray(index) && index.length === logs.length && logs.every((log, i) =>
     index[i]?.removed === false && ['blockHash', 'transactionHash', 'logIndex'].every(key => index[i][key] === log[key])),
     'Archivabdeckung der Antragshistorie fehlt oder widerspricht den Receipts.');
-  for (const log of [request, payment]) {
+  for (const log of logs) {
     requireEvidence(log.topics.length === 4 && wordAddress(log.topics[1]) === owner &&
       String(word(log.topics[2])) === validatorId && String(word(log.topics[3])) === requestId,
       'Owner, Validator oder Antrags-ID weicht ab.');
@@ -193,6 +195,46 @@ function checkpoint(anchor, assetIds, replay, payment = null) {
   };
 }
 
+// A request is observable independently of its eventual settlement. No synthetic
+// payment or inferred history between the request and the observation block.
+export function inspectPendingSonic(evidence) {
+  const {delegator:owner,validatorId,requestId,anchors,receipts} = evidence;
+  requireEvidence(ADDRESS.test(owner) && [validatorId,requestId].every(id=>typeof id==='string' && UINT.test(id)) &&
+    evidence.decimals===18 && !anchors.withdrawn && !anchors.beforeWithdrawal &&
+    !receipts.withdrawal && !evidence.withdrawalTraceValueCallsTouchingDelegator,
+    'Offener Antrag und Auszahlungsbelege widersprechen sich.');
+  const [start,waiting,current] = [anchors.beforeRequest,anchors.requested,anchors.pending].map(a=>readAnchor(evidence,a));
+  const blocks = [start.block,waiting.block,current.block,header(evidence.finalizedReference)];
+  const observedAt = new Date(evidence.observedAt).toISOString();
+  requireEvidence(new Set(blocks.map(b=>b.hash)).size===4 && observedAt>=blocks[3].timestamp &&
+    blocks.slice(1).every((b,i)=>b.number>blocks[i].number && b.time>=blocks[i].time) &&
+    start.request.status==='no-current-request' && waiting.issuedHere && waiting.request.status==='waiting' &&
+    anchors.pending.withdrawalRequest===anchors.requested.withdrawalRequest &&
+    current.balances[stake(validatorId)]===waiting.balances[stake(validatorId)],
+    'Antrag, Restbestand oder Beobachtungsblock widersprüchlich.');
+  const receipt=receipts.request, own=receipt.from.toLowerCase()===owner;
+  const gas=readReceipt(receipt,start.block,waiting.block,own);
+  const {request}=matchLifecycle(evidence,receipt,null);
+  const [amount]=words(request.data,1);
+  requireEvidence(amount>0n && amount===waiting.balances[OPEN], 'Antragsmenge widersprüchlich.');
+  // Reconcile the principal independently of any fee paid from the free balance.
+  if(own){
+    requireEvidence(start.balances[FREE]>=gas,'Gas nicht gedeckt.');
+    start.balances[FREE]-=gas;
+  }
+  replayWindow(owner,start,waiting,receipt,[[stake(validatorId),-amount,request],[OPEN,amount,request]],observedAt);
+  return {pending:current.request.status,payment:null,block:String(current.block.number),
+    locator:{owner,validatorId,requestId,birth:{txid:receipt.transactionHash}},
+    receiptFees:[{quantityBaseUnits:String(gas),payer:own?'owner':'external'}],
+    balances:sonicBalances(evidence,anchors.pending)};
+}
+
+export function sonicBalances(evidence,anchor){
+  const balances=readAnchor(evidence,anchor).balances;
+  return {active:String(balances[stake(evidence.validatorId)]),pending:String(balances[OPEN]),free:String(balances[FREE]),
+    rewards:anchor.pendingRewards===undefined?null:String(word(anchor.pendingRewards))};
+}
+
 /** Replay one SFC 4.0.5 request from projected archive responses.
  * The caller supplies provenance and the separately observed receipt payer classification.
  */
@@ -260,12 +302,17 @@ export function replaySonicWithdrawal(evidence) {
   };
 }
 
-/** Qualify the original, sponsored delegation immediately before the full
+/** Qualify the original, sponsored delegation immediately before the
  * undelegation. The two archive balances and exact receipt/trace are required. */
 export function verifySonicPrincipalFunding(evidence, funding, paid) {
   const before = readAnchor(evidence, funding?.before);
   const after = readAnchor(evidence, evidence.anchors.beforeRequest);
   const owner = evidence.delegator, validator = evidence.validatorId;
+  const total = after.balances[stake(validator)];
+  const remaining = total - paid;
+  requireEvidence(paid > 0n && remaining >= 0n &&
+    readAnchor(evidence,evidence.anchors.requested).balances[stake(validator)] === remaining,
+    'Delegationsrest widerspricht dem Antrag.');
   const {receipt, valueCalls} = funding;
   const payer = receipt?.from;
   requireEvidence(typeof payer === 'string' && ADDRESS.test(payer) && payer !== owner &&
@@ -275,16 +322,16 @@ export function verifySonicPrincipalFunding(evidence, funding, paid) {
   const [call] = Array.isArray(valueCalls) ? valueCalls : [];
   requireEvidence(receipt.logs.length === 1 && log.address === evidence.sfc && log.topics.length === 3 &&
     log.topics[0] === DELEGATED && wordAddress(log.topics[1]) === owner &&
-    String(word(log.topics[2])) === validator && words(log.data, 1)[0] === paid &&
+    String(word(log.topics[2])) === validator && words(log.data, 1)[0] === total &&
     valueCalls?.length === 1 && call?.callType === 'call' && call.from === owner && call.to === evidence.sfc &&
     /^0x9fa6dd35[0-9a-f]{64}$/.test(call.input) && String(word('0x' + call.input.slice(10))) === validator &&
-    hex(call.value) === paid, 'Delegations-Receipt oder Werttrace widerspricht dem Principal.');
+    hex(call.value) === total, 'Delegations-Receipt oder Werttrace widerspricht dem Principal.');
   requireEvidence(before.block.time <= after.block.time && before.request.status === 'no-current-request' &&
-    before.balances[stake(validator)] === 0n && after.balances[stake(validator)] === paid &&
-    before.balances[FREE] - after.balances[FREE] === paid, 'Ursprüngliche Delegation ist mengenmäßig nicht vollständig belegt.');
+    before.balances[stake(validator)] === 0n &&
+    before.balances[FREE] - after.balances[FREE] === total, 'Ursprüngliche Delegation ist mengenmäßig nicht vollständig belegt.');
   const liquid = readAnchor(evidence, evidence.anchors.beforeWithdrawal);
-  requireEvidence(liquid.balances[stake(validator)] === 0n &&
-    readAnchor(evidence, evidence.anchors.withdrawn).balances[stake(validator)] === 0n,
+  requireEvidence(liquid.balances[stake(validator)] === remaining &&
+    readAnchor(evidence, evidence.anchors.withdrawn).balances[stake(validator)] === remaining,
     'Weitere Delegationen beim Auszahlungsfenster bleiben offen.');
-  return {txid:receipt.transactionHash, date:after.block.timestamp.slice(0,10), liquidBefore:liquid.balances[FREE]};
+  return {total,txid:receipt.transactionHash, date:after.block.timestamp.slice(0,10), liquidBefore:liquid.balances[FREE]};
 }

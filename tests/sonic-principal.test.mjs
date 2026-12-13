@@ -5,7 +5,7 @@ import {portfolioExternalFlows,portfolioXirr} from '../src/performance.js';
 import {executeTransaction,replayJournalQuantities} from '../src/transactions.js';
 import {previewSpecialChainHistory} from '../src/special-chain-history.js';
 import {previewSonicPrincipal,stageSonicPrincipal,savedSonicPrincipalBookings} from '../src/sonic-principal-journal.js';
-import {principalPacket,principalPortfolio,pairedBuys,quantity} from './sonic-principal-fixture.mjs';
+import {principalPacket,principalPortfolio,pairedBuys,quantity,partialPacket,pendingPacket} from './sonic-principal-fixture.mjs';
 
 const selected = model=>model.positions.find(p=>p.id==='stake-watch');
 const roundtrip = model=>safeImport(JSON.parse(backup(model)));
@@ -170,4 +170,116 @@ test('saved Sonic links use only explicit representation and unique corroboratin
     change(model);
     assert.equal(savedSonicPrincipalBookings(model,selected(model)).rows.length,0);
   }
+});
+
+test('full and partial unbonding stay separate from liquid funds and rewards even at maturity',async()=>{
+  for(const packet of [pendingPacket(),pendingPacket(partialPacket())]){
+    const model=principalPortfolio(packet,pairedBuys),before=structuredClone(model);
+    const result=await previewSpecialChainHistory(selected(model),packet);
+    assert.equal(result.status,'matched');
+    assert.equal(result.pending,'mature-pending');
+    assert.equal(result.payment,null);
+    assert.equal(result.balances.free,'34000000000000000001');
+    assert.equal(result.balances.rewards,'250000000000000000');
+    assert.equal(BigInt(result.balances.active)+BigInt(result.balances.pending),12000000000000000003n);
+    assert.throws(()=>previewSonicPrincipal(model,selected(model),packet,result),/Auszahlung/);
+    assert.deepEqual(model,before);
+  }
+});
+
+test('partial payout splits the second FIFO lot without changing total basis, provenance or external flows',async()=>{
+  const packet=partialPacket(),model=principalPortfolio(packet,pairedBuys);
+  const preview=await plan(model,packet);
+  assert.deepEqual(preview.lots.map(l=>[l.quantityExact,l.costBasisExact]),[['5','11'],['3','9']]);
+  const restored=roundtrip(stageSonicPrincipal(model,preview));
+  const costs=replayJournalQuantities(restored,{includeCosts:true}).costs;
+  assert.deepEqual(costs.get('free-ledger').lots.slice(0,2),preview.lots);
+  assert.deepEqual(costs.get('stake-ledger').lots,[{origin:'original-buy',date:'2025-12-29',
+    quantityExact:'4.000000000000000003',costBasisExact:'12.000000000000000009'}]);
+  assert.deepEqual(restored.externalCashFlows,model.externalCashFlows);
+  assert.equal((await plan(restored,packet)).status,'already');
+  for(const key of ['fundingLots','lots']){
+    const damaged=JSON.parse(backup(restored));
+    damaged.journalEntries.at(-1).sonicPrincipal[key][1].costBasisExact='10';
+    assert.throws(()=>safeImport(damaged),/Sonic-Principal/);
+  }
+});
+
+test('pending snapshot requires a unique request, matching amount and independently balanced own gas',async()=>{
+  const packet=pendingPacket(),e=packet.evidence;
+  const model=principalPortfolio(packet);
+  const read=()=>previewSpecialChainHistory(selected(model),packet);
+  e.receipts.request.from=e.delegator;
+  assert.equal((await read()).status,'open');
+  for(const a of [e.anchors.requested,e.anchors.pending])a.delegatorBalance='0x'+(BigInt(a.delegatorBalance)-1n).toString(16);
+  e.anchors.pending.currentEpoch=e.anchors.requested.currentEpoch;
+  delete e.anchors.pending.pendingRewards;
+  const result=await read();
+  assert.equal(result.pending,'waiting');
+  assert.equal(result.balances.active,'0');
+  assert.equal(result.balances.rewards,null);
+  assert.deepEqual(result.receiptFees,[{quantityBaseUnits:'1',payer:'owner'}]);
+  for(const change of [
+    e=>{e.requestId='99';},
+    e=>{e.anchors.pending.withdrawalRequest=e.anchors.beforeRequest.withdrawalRequest;},
+    e=>{e.matchingLifecycleLogs.push(e.matchingLifecycleLogs[0]);},
+    e=>{e.receipts.withdrawal=principalPacket().evidence.receipts.withdrawal;},
+    e=>{e.receipts.request.logs=[];},
+    e=>{delete e.anchors.pending;},
+    e=>{e.anchors.pending.stakeAtValidator=e.anchors.beforeRequest.stakeAtValidator;}
+  ]){
+    const copy=structuredClone(packet);
+    change(copy.evidence);
+    assert.notEqual((await previewSpecialChainHistory(selected(model),copy)).status,'matched');
+  }
+});
+
+test('partial payment cannot substitute another request, recipient, fee, funding or unknown basis',async()=>{
+  for(const change of [
+    e=>{e.receipts.withdrawal.logs[0].topics[3]=e.receipts.withdrawal.logs[0].topics[2];},
+    e=>{e.withdrawalTraceValueCallsTouchingDelegator[0].to=e.sfc;},
+    e=>{e.receipts.withdrawal.logs.push(e.receipts.withdrawal.logs[0]);},
+    e=>{delete e.receipts.withdrawal;},
+    e=>{e.receipts.withdrawal.from=e.delegator;},
+    e=>{e.anchors.withdrawn.stakeAtValidator=e.anchors.beforeRequest.stakeAtValidator;},
+    (_,p)=>{delete p.principal.funding;},
+    (_,p)=>{p.principal.funding.receipt.logs[0].data=p.evidence.receipts.request.logs[0].data;},
+    (_,p,m)=>{m.bookings.find(b=>b.id==='original-buy').costsVerified=false;}
+  ]){
+    const packet=partialPacket(),model=principalPortfolio(packet,pairedBuys);
+    change(packet.evidence,packet,model);
+    const before=structuredClone(model);
+    const result=await previewSpecialChainHistory(selected(model),packet);
+    if(result.status==='matched')assert.throws(()=>previewSonicPrincipal(model,selected(model),packet,result));
+    assert.deepEqual(model,before);
+  }
+});
+
+test('a partial first lot preserves proportional fees and the exact remainder down to one wei',async()=>{
+  for(const buys of [undefined,pairedBuys]){
+    const packet=partialPacket(2n*10n**18n),model=principalPortfolio(packet,buys);
+    const restored=roundtrip(stageSonicPrincipal(model,await plan(model,packet)));
+    const costs=replayJournalQuantities(restored,{includeCosts:true}).costs;
+    const [paid]=costs.get('free-ledger').lots, [rest]=costs.get('stake-ledger').lots;
+    assert.equal(paid.origin,rest.origin);
+    assert.equal(paid.quantityExact,'2');
+    assert.equal(paid.costBasisExact,buys?'4.4':'6');
+    assert.equal(rest.quantityExact,buys?'3':'10.000000000000000003');
+    assert.equal(rest.costBasisExact,buys?'6.6':'30.000000000000000009');
+    assert.equal((await plan(restored,packet)).status,'already');
+  }
+});
+
+test('a net payment with a penalty is visible separately and does not release a principal transfer',async()=>{
+  const packet=partialPacket(),model=principalPortfolio(packet,pairedBuys),before=structuredClone(model);
+  const e=packet.evidence,net=7n*10n**18n;
+  const abi=value=>value.toString(16).padStart(64,'0');
+  e.receipts.withdrawal.logs[0].data='0x'+abi(net)+abi(10n**18n);
+  e.withdrawalTraceValueCallsTouchingDelegator[0].value='0x'+net.toString(16);
+  e.anchors.withdrawn.delegatorBalance='0x'+(BigInt(e.anchors.beforeWithdrawal.delegatorBalance)+net).toString(16);
+  const result=await previewSpecialChainHistory(selected(model),packet);
+  assert.equal(result.payment.paidBaseUnits,String(net));
+  assert.equal(result.payment.penaltyBaseUnits,String(10n**18n));
+  assert.throws(()=>previewSonicPrincipal(model,selected(model),packet,result),/Abzug/);
+  assert.deepEqual(model,before);
 });
