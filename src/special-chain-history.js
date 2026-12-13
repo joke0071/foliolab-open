@@ -18,6 +18,10 @@ export async function previewSpecialChainHistory(position, packet) {
   const evidence = packet.evidence;
   if (kind === 'avalanche') {
     if (evidence.scope?.cOwnerId !== owner.slice(2)) return {status: 'wallet-mismatch'};
+    if(evidence.kind==='p-delegation'){
+      const {previewDelegation}=await import('./avalanche-delegation-evidence.js');
+      return previewDelegation(evidence);
+    }
     const {reconcileAvalancheAtomicTransfer} = await import('./avalanche-atomic-evidence.js');
     const result = await reconcileAvalancheAtomicTransfer(evidence);
     if (result.status !== 'matched') return {status: result.status};

@@ -22,7 +22,17 @@ const openReasons = {
 
 const amount = (quantity, decimals, unit) => esc(rawQuantity(quantity, decimals)) + ' ' + unit;
 
-function avalanchePreview({transfer, pAddress, blocks, balancesMatched}) {
+function avalanchePreview({transfer, pAddress, blocks, balancesMatched, delegation}) {
+  if(delegation){
+    const {txid,outputs,principalAtomic,reward,blockHeight}=delegation;
+    return '<h3>P-Chain · Rückgabe der Delegation</h3><p>Deklarierte P-Adresse <code>'+esc(pAddress)+'</code></p>'+
+      '<p>Delegation <code>'+esc(txid)+'</code></p><p>Kapital · '+amount(principalAtomic,9,'AVAX')+
+      ' · beobachtet an Block '+esc(blockHeight)+'</p><ul>'+outputs.map(o=>
+        '<li>Ausgabe '+o.outputIndex+' · '+amount(o.amountAtomic,9,'AVAX')+'</li>').join('')+'</ul>'+
+      (reward?'<p>Separater Reward-Ausgang '+reward.outputIndex+' · '+amount(reward.amountAtomic,9,'AVAX')+
+        ' · Empfängerrolle offen.</p>':'<p>Reward offen. Kein separater Nachweis.</p>')+
+      '<p>Nur lokaler Belegvergleich. Eigentum, Verbindung zur C-Adresse, Gebühren und Kostenbasis bleiben offen. Keine Buchung.</p>';
+  }
   const direction = transfer.direction === 'C-to-P' ? 'C-Chain → P-Chain' : 'P-Chain → C-Chain';
   return '<h3>Atomic-Transfer · interne Umbuchung</h3><p>' + direction +
     ' · ' + amount(transfer.amountAtomic, 9, 'AVAX') + '</p>' +

@@ -1,3 +1,4 @@
+import {delegationCase} from './card25-avax-delegation-fixture.mjs';
 import assert from 'node:assert/strict';
 import {openWalletEntry} from './browser-wallet-entry.mjs';
 import {clickDisclosed} from './browser-disclosures.mjs';
@@ -105,6 +106,22 @@ export async function checkSpecialChainWalletPreview(browser, base) {
 
     await close();
     await open('43114', '0x' + C_OWNER);
+    const delegation=delegationCase();
+    await read('avalanche',delegation,'Teilbeleg abgeglichen');
+    await output.getByText(/Kapital · 9007229.254740994 AVAX/).waitFor();
+    assert.match(await output.innerText(),/Separater Reward-Ausgang 3 · 0.000000017 AVAX/);
+    assert.equal(await output.locator('li').count(),2);
+    assert.equal(await dialog.locator('[data-principal-preview] button').count(),0);
+    assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    const incomplete=delegationCase();
+    incomplete.snapshot.utxos.pop();
+    await read('avalanche',incomplete,/Kapitalrückgabe offen/);
+    assert.equal(await output.textContent(),'');
+    delete delegation.reward;
+    await read('avalanche',delegation,'Teilbeleg abgeglichen');
+    await output.getByText(/Reward offen/).waitFor();
+    assert.equal(await output.locator('li').count(),2);
+    assert.deepEqual(await readAppState(page),before);
     const avalanche = atomicCase('P-to-C');
     avalanche.observations.push(structuredClone(avalanche.observations[1]));
     await read('avalanche', avalanche, 'Teilbeleg abgeglichen');
