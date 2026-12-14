@@ -49,6 +49,9 @@ export function addCard26EthereumPositions(model){
  return model;
 }
 export const ethereumLedgerRows={
+ outgoing:{'Currency Ticker':'ETH','Operation Date':expectedEvents[1][4],'Operation Type':'OUT',
+  'Operation Amount':'0.000000000000000017','Operation Fees':'0.000000000000000006',
+  'Operation Hash':`eip155:1:${H(77)}:native:${blocks[0].hash}`},
  native:{'Currency Ticker':'ETH','Operation Date':expectedEvents[1][4],'Operation Amount':'0.0000000000000002',
   'Operation Hash':`eip155:1:${H(1)}:native:${blocks[0].hash}`},
  withdrawal:{'Currency Ticker':'ETH','Operation Date':expectedEvents[3][4],'Operation Amount':'0.000000002',
@@ -76,13 +79,19 @@ export async function card26LedgerModel(){
  return acceptHistory(model,historyPreview(result,{id:'wallet-history:wallet',chain:'btc',walletKey:position.id,walletScopeDigest:bitcoinHistoryScope(wallet),acceptedAt:at}));
 }
 
-export function card26Provider({protocol=false,omitOutgoing=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
+export function card26Provider({nativeOut=false,protocol=false,omitOutgoing=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
+ const extra=transaction(77,{from:A,to:C,value:'17'});
+ extra.evidence.block=blocks[0];
+ extra.evidence.receipt.transactionIndex='0x1';
+ extra.evidence.transaction.transactionIndex='0x1';
+ const history=nativeOut?[transactions[0],extra,transactions[1]]:transactions;
+ const endWei=String((protocol?2000000209n:209n)-(nativeOut?23n:0n));
  const calls=[];
  async function fetcher(url,{method,body}={}){
   const {pathname,searchParams}=new URL(url);let data;
   if(method==='POST'){
    const {method,params}=JSON.parse(body);
-   const evidence=transactions.find(t=>t.tx.hash===params[0])?.evidence;
+   const evidence=history.find(t=>t.tx.hash===params[0])?.evidence;
    const tip=blocks.at(-1);
    switch(method){
     case 'eth_getLogs':{
@@ -112,7 +121,7 @@ export function card26Provider({protocol=false,omitOutgoing=false,wrongParent=fa
       {transactionHash:laterTransfer.transaction_hash,blockHash:laterBlock.hash,blockNumber:laterBlock.number}:evidence.receipt;
      break;
     case 'eth_getTransactionByHash':data=evidence.transaction;break;
-    case 'eth_getBalance':data=hex(protocol&&params[1]!=='0xc'?'2000000209':advance&&params[1]===laterBlock.number?laterBalance.eth:expectedDeltas.eth);break;
+    case 'eth_getBalance':data=hex(advance&&params[1]===laterBlock.number?laterBalance.eth:endWei);break;
     case 'eth_call':data=params[0].data==='0x313ce567'?hex(24):hex(advance&&params[1]===laterBlock.number?laterBalance.token:expectedDeltas.token);break;
     default:throw Error('Unexpected RPC '+method);
    }
@@ -128,7 +137,7 @@ export function card26Provider({protocol=false,omitOutgoing=false,wrongParent=fa
   calls.push(kind+(next?':next':''));
   if(protocol&&kind==='withdrawals')data={items:pathname.endsWith('/11/withdrawals')?[{index:81,validator_index:55,amount:'2000000000',receiver:{hash:A}}]:[],next_page_params:null};
   else if(pathname.endsWith('/tokens/'+T))data={address_hash:T,type:'ERC-20',decimals:'24'};
-  else if(kind==='transactions')data={items:transactions.map(t=>t.tx).reverse(),next_page_params:null};
+  else if(kind==='transactions')data={items:history.map(t=>t.tx).reverse(),next_page_params:null};
   else if(kind==='token-transfers'){
    if(expired&&next)return {ok:false,status:422,json:async()=>({})};
    const item=latePage&&!next?laterTransfer:tokenLogs[next?0:1].item;
@@ -141,7 +150,7 @@ export function card26Provider({protocol=false,omitOutgoing=false,wrongParent=fa
   }
   else if(kind==='internal-transactions')data={items:[trace],next_page_params:null};
   else if(kind==='token-balances')data=[{token:{address_hash:T,decimals:'24'},value:(advance?laterBalance:expectedDeltas).token}];
-  else if(pathname==='/api/v2/addresses/'+A)data={coin_balance:protocol&&!advance?'2000000209':(advance?laterBalance:expectedDeltas).eth};
+  else if(pathname==='/api/v2/addresses/'+A)data={coin_balance:advance?laterBalance.eth:endWei};
   else throw Error('Unexpected indexer request '+pathname);
   return {ok:true,status:200,json:async()=>structuredClone(data)};
  }

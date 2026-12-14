@@ -210,9 +210,9 @@ test('Card 26: incompatible Ledger identity, chain, locator, fee, quantity and c
 });
 
 const {log,trace}=ethereumLedgerRows;
-async function ethereumModel(protocol=false){
+async function ethereumModel(protocol=false,nativeOut=false){
  let model=addCard26EthereumPositions(ledgerModel());
- const result=await fetchHistory(card26Provider({protocol}),{compareRange:protocol,wallets:[{accountId:'own',address}]});
+ const result=await fetchHistory(card26Provider({protocol,nativeOut}),{compareRange:protocol,wallets:[{accountId:'own',address}]});
  // Add equal-valued events in the same transaction at different locators.
  for(const [kind,index] of [['log','3'],['instruction','2']]){
   const event=result.replay.events.find(e=>e.locator.kind===kind&&e.locator.index===index);
@@ -380,5 +380,57 @@ test('Card 26: local references never book a second ETH inflow through the finan
   const p=previewNativeWalletImport(m,{operations,receipts:[]},{partial:true});
   assert.equal(p.draft,m);assert.match(p.findings[0].reason,/Ethereum.*Vorschau/);
   assert.throws(()=>previewNativeWalletImport(m,{operations,receipts:[]}),/Ethereum.*Vorschau/);
+ }
+});
+
+test('Card 26: direct ETH outgoing ties one principal and its exact own receipt fee to one row',async()=>{
+ const {outgoing}=ethereumLedgerRows,model=await ethereumModel(true,true);
+ for(const m of [model,safeImport(JSON.parse(backup(model,{includeHistory:true})))]){
+  const before=JSON.stringify(m),preview=previewEthereum(m,[outgoing]);
+  const [row]=preview.operations;
+  assert.deepEqual(row.issues,[]);
+  assert.equal(row.overlap.kind,'subindex');
+  assert.deepEqual(row.walletReferences.map(e=>[e.id,e.type,e.quantityBaseUnits]),[
+   [row.overlap.eventId,'outgoing','-17'],[row.overlap.feeEventId,'fee','-6']]);
+  assert.equal(preview.writeEnabled,false);
+  assert.equal(row.movement,null);
+  assert.equal(JSON.stringify(m),before);
+ }
+});
+
+test('Card 26: own gas is never inferred, shared, already included or counted twice',async()=>{
+ const {outgoing}=ethereumLedgerRows,model=await ethereumModel(true,true);
+ const reject=(m,rows)=>{
+  const before=JSON.stringify(m),preview=previewEthereum(m,rows);
+  const [row]=preview.operations;
+  assert.equal(row.overlap,null);
+  assert.deepEqual(row.walletReferences,[]);
+  assert.ok(row.issues.length);
+  assert.equal(preview.writeEnabled,false);
+  assert.equal(JSON.stringify(m),before);
+ };
+ for(const patch of [
+  {'Operation Type':'IN'}, {'Operation Fees':''},{'Operation Fees':'0'},{'Operation Fees':'0.000000000000000005'},
+  {'Operation Amount':'0.000000000000000023'},{Status:'Failed'},{'Account xpub':B},
+  {'Operation Hash':H(77)},{'Operation Hash':outgoing['Operation Hash'].replace(H(10),H(11))}
+ ])reject(model,[{...outgoing,...patch}]);
+ for(const other of [outgoing, {...outgoing,'Operation Type':'FEES'},
+  {...outgoing,'Operation Hash':H(77),'Operation Type':'FEES'},
+  {...outgoing,'Operation Hash':outgoing['Operation Hash'].replace(H(10),H(11))}]){
+  reject(model,[outgoing,other]);
+ }
+ for(const change of [
+  (events,fee)=>events.splice(events.indexOf(fee),1),
+  (events,fee)=>events.push(structuredClone(fee)),
+  (events,fee,principal)=>{fee.includedInEventId=principal.id;},
+  (events,fee)=>{fee.txIndex='2';},(events,fee)=>{fee.blockHash=H(22);},
+  (events,fee)=>{fee.qualityCode='unknown';},(events,fee)=>{fee.status='failed';},
+  (events,fee)=>{fee.quantityBaseUnits='-7';},(events,fee)=>{fee.walletId='another';},
+  (events,fee,principal)=>{principal.type='internal_transfer';}
+ ]){
+  const m=structuredClone(model),events=m.walletHistory.sessions.find(s=>s.walletKey==='w02-eth').events;
+  const pair=events.filter(e=>e.txid===H(77));
+  change(events,pair.find(e=>e.type==='fee'),pair.find(e=>e.type==='outgoing'));
+  reject(m,[outgoing]);
  }
 });
