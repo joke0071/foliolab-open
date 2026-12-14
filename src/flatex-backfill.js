@@ -8,7 +8,7 @@ import {reviewNativeFlatexBindings} from './flatex-native-ui.js';
 import {bookingOwnership,inspectNativeFlatexSourceIdentities,sourceUnmodified} from './import-identity.js';
 import {assetKey} from './assets.js';
 import {prepareFlatexNetReconciliationPreview} from './flatex-net-reconciliation.js';
-import {nativeFlatexIsinChange} from './flatex-native.js';
+import {flatexMixedActionReason,nativeFlatexIsinChange} from './flatex-native.js';
 
 const cashKind={'cash-tax':'tax','cash-interest':'interest','cash-dividend':'dividend','cash-fee':'fee'};
 
@@ -162,6 +162,10 @@ function prepareFlatexCorporatePreview(model,documents,assignments,{mode,opening
 
 /** Strict native simulation over the existing CSV/backfill engines. No write API. */
 export function prepareNativeFlatexPreview(model,documents,assignments,options={}){
+ for(const document of documents)for(const row of document.rows){
+  const reason=flatexMixedActionReason(row);
+  if(reason)return {kind:'flatex-native-trade-preview',eligible:false,ready:false,writeEnabled:false,reason,preview:null,prepared:{issues:[reason]}};
+ }
  if(options?.mode==='cancellation'){
   if(Object.keys(options).some(key=>!['mode','stale'].includes(key)))throw Error('Unzulässige Stornooptionen.');
   return prepareFlatexCancellationPreview(model,documents,assignments,options);

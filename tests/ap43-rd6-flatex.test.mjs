@@ -8,7 +8,7 @@ import {inspectNativeFlatexOrderLinks} from '../src/flatex-settlements.js';
 import {backup,safeImport} from '../src/model.js';
 import {draftSharedImportIdentity,planBookingFileSelection} from '../src/shared-import.js';
 import {executeTransaction,ledgerQuantityAudit,replayJournalQuantities} from '../src/transactions.js';
-import {isin,order,otherIsin,otherOrder,rd6AccrualPairing,rd6Baseline,rd6Cases,rd6Documents,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
+import {filesForMixedFollowup,mixedActionFiles,isin,order,otherIsin,otherOrder,rd6AccrualPairing,rd6Baseline,rd6Cases,rd6Documents,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
 
 const files=name=>rd6Documents(rd6Cases[name]);
 const documents=name=>files(name).map(file=>{
@@ -300,4 +300,73 @@ test('a separately evidenced fee does not explain an equal order difference',()=
  assert.deepEqual([security(restored).quantityExact,cashPosition(restored).quantityExact],['3.625','69.5']);
  assert.deepEqual(flows(restored),flows(model));
  assert.equal(planBookingFileSelection(restored,inputs,{}).draft,restored);
+});
+
+test('mixed actions cannot become a standalone split or external cash, including separate files and reverse order',()=>{
+ const m=rd6Baseline(),before=JSON.stringify(m);
+ const [d,c]=mixedActionFiles(),[pure]=mixedActionFiles('Split 1:2');
+ for(const input of [[d],[c],[d,c],[c,d],[c,pure],[pure,c]]){
+  const docs=rd6Documents(input);
+  const p=planBookingFileSelection(m,docs,{});
+  assert.equal(p.count,0);assert.deepEqual(p.draft,m);
+  assert.ok(p.findings.some(f=>/Barausgleich/.test(f.reason)),JSON.stringify(p.findings));
+  assert.equal(planBookingFileSelection(m,docs).count,0);
+  assert.equal(JSON.stringify(m),before);
+ }
+ const clean=planBookingFileSelection(m,rd6Documents([pure]),{});
+ assert.equal(clean.count,1);assert.equal(security(clean.draft).quantityExact,'2.5');
+});
+
+test('open mixed security blocks later disposal and settlement but keeps independent cash available',()=>{
+ const m=rd6Baseline(),[d]=mixedActionFiles();
+ const [later,bank]=filesForMixedFollowup();
+ for(const input of [[d,later,bank],[bank,later,d]]){
+  const p=planBookingFileSelection(m,rd6Documents(input),{});
+  assert.deepEqual(added(m,p.draft).map(b=>b.type),['interest']);
+  assert.ok(p.findings.some(f=>/Stückbestand/.test(f.reason)));
+  const restored=safeImport(JSON.parse(backup(p.draft)));
+  assert.deepEqual(lots(restored),lots(m));assert.deepEqual(flows(restored),flows(m));
+  assert.equal(planBookingFileSelection(restored,rd6Documents(input),{}).count,0);
+ }
+});
+
+test('confirmed depot13 amounts of either sign cannot disappear from split or ISIN change preview',async()=>{
+ const {nativeFlatex13CSV,nativeFlatexCSV}=await import('./flatex-native-fixture.mjs');
+ const {fixture}=await import('./flatex-net-fixture.mjs');
+ const {parseFlatexNativeCSV,bindNativeFlatexSourceContext}=await import('../src/flatex-native.js');
+ const {prepareNativeFlatexPreview}=await import('../src/flatex-backfill.js');
+ const {model,assignments}=fixture();
+ Object.assign(model.positions[0],{quantity:10,quantityExact:'10',costBasisEUR:100,costBasisExact:'100'});
+ const before=JSON.stringify(model);
+ const options={openingDate:'1999-01-01',openingConfirmed:true,closingConfirmed:true};
+ for(const [mode,details,closing] of [['split','Split 1:2','20'],['isin-change','ISIN-Wechsel von IE00SYNTH001 auf IE00SYNTH002','10']]){
+  for(const amount of ['2,30','-1,75']){
+   const document=bindNativeFlatexSourceContext(parseFlatexNativeCSV(nativeFlatex13CSV([
+    {4:'10',6:amount,7:'USD',8:'0',9:'EUR',10:'1,12',12:details}
+   ])),{scope:'SYN-DEPOT',confirmed:true});
+   const p=prepareNativeFlatexPreview(model,[document],assignments,{...options,mode,expectedClosing:{etf:closing}});
+   assert.equal(p.eligible,false);assert.match(p.reason,/Barausgleich/);
+  }
+ }
+ const cash=parseFlatexNativeCSV(nativeFlatexCSV('account',[{4:'Dividende Barabfindung',6:'1,25'}]));
+ const p=prepareNativeFlatexPreview(model,[cash],assignments,{mode:'cash',openingDate:options.openingDate,openingConfirmed:true});
+ assert.equal(p.eligible,false);assert.match(p.reason,/Barausgleich/);
+ assert.equal(JSON.stringify(model),before);
+});
+
+test('merger with cash indication blocks destination disposal and a standalone source-account settlement',async()=>{
+ const {nativeFlatexCSV}=await import('./flatex-native-fixture.mjs');
+ const input=(type,rows)=>rd6Documents([{name:type+'.csv',buffer:Buffer.from(nativeFlatexCSV(type,rows))}])[0];
+ const m=rd6Baseline();
+ for(const hint of ['Barabfindung','Cash in lieu','Zuzahlung','KESt','Gebühren','Devisenkurs']){
+  const change=input('depot',[
+   {1:'04.02.2001',2:'04.02.2001',3:isin,5:'-1,25',7:'Fusion 1:1 '+hint,8:'F-1'},
+   {1:'04.02.2001',2:'04.02.2001',3:otherIsin,5:'1,25',7:'Fusion 1:1',8:'F-2'}
+  ]);
+  const settlement=input('account',[{0:'08.02.2001',1:'08.02.2001',4:'ORDER Verkauf '+otherIsin+' 700000199',5:'F-CASH',6:'4,25'}]);
+  const p=planBookingFileSelection(m,[change,settlement],{});
+  assert.deepEqual(p.draft,m);assert.equal(p.count,0);
+  assert.ok(p.findings.some(f=>/Barausgleich/.test(f.reason)));
+  assert.ok(p.findings.some(f=>/Stückbestand/.test(f.reason)));
+ }
 });

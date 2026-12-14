@@ -1,4 +1,4 @@
-import {canonicalFlatexDetails,nativeFlatexIsinChange,isFlatexDistributionLot} from './flatex-native.js';
+import {flatexMixedActionReason,canonicalFlatexDetails,nativeFlatexIsinChange,isFlatexDistributionLot} from './flatex-native.js';
 import {bookingOwnership,inspectNativeFlatexSourceIdentities,readRetainedFlatexDepot,nativeBankSourceKey,nativeFlatexSourceOwners,deletedImportFingerprint,flatexCashReimportProof,importWasDeleted,sourceDigest,sourceUnmodified} from './import-identity.js';
 import {applyJournalCostReplay,executeTransaction,previewTransferMatch,confirmTransferMatch,undoTransferMatch} from './transactions.js';
 import {exact,SCALE,units} from './decimal.js';
@@ -106,6 +106,55 @@ function reconcileOrders(draft){
  return evidenceUpdates;
 }
 
+// Do not match a separate settlement by date or value. With no unique link,
+// keep potential conversions pending and propagate only through affected holdings.
+function mixedActionHolds(items){
+ const holds=new Map(),affected=new Set();
+ let unassignedCash=false;
+ for(const {row,doc,group} of items){
+  const reason=flatexMixedActionReason(row);
+  if(!reason)continue;
+  holds.set(group,reason);
+  if(doc.type==='account')unassignedCash=true;
+ }
+ if(!holds.size)return holds;
+ const byDay=new Map(),affectedIsins=new Set();
+ for(const item of items){
+  if(item.doc.type!=='depot'&&!item.row.order)continue;
+  const day=item.row.dates.bookingDate;
+  if(!byDay.has(day))byDay.set(day,[]);
+  byDay.get(day).push(item);
+ }
+ const key=(item,isin=item.row.values.isin)=>JSON.stringify([item.source.sourceId,isin]);
+ const dependent='Stückbestand nach offener Kapitalmaßnahme ungeklärt. Umstellung und verbleibende Kauflose vor Folgebuchungen prüfen.';
+ for(const day of [...byDay.keys()].sort()){
+  const rows=byDay.get(day);
+  const actions=rows.filter(item=>item.doc.type==='depot'&&corporateKinds.has(item.row.kind));
+  // A held conversion also blocks its destination and same-day successors.
+  let changed;
+  do{
+   changed=false;
+   for(const item of actions){
+    if(unassignedCash&&!holds.has(item.group))
+     holds.set(item.group,'Barausgleich ohne eindeutige Zuordnung. Zugehörige Kapitalmaßnahme und Abrechnung klären.');
+    if(affected.has(key(item))&&!holds.has(item.group))holds.set(item.group,dependent);
+    if(!holds.has(item.group))continue;
+    const next=nativeFlatexIsinChange(item.row)?.newIsin;
+    affectedIsins.add(item.row.values.isin);
+    if(next)affectedIsins.add(next);
+    for(const id of [key(item),...(next?[key(item,next)]:[])]){
+     if(!affected.has(id)){affected.add(id);changed=true;}
+    }
+   }
+  }while(changed);
+  for(const item of rows){
+   const linked=item.doc.type==='depot'?affected.has(key(item)):affectedIsins.has(item.row.order.isin);
+   if(linked&&!holds.has(item.group)&&!isNeutral(item.doc,item.row))holds.set(item.group,dependent);
+  }
+ }
+ return holds;
+}
+
 export function previewFlatexJournalImport(model,documents,identity,{partial=false,transferChoices={}}={}){
  const draft=structuredClone(model);
  for(const field of ['providers','accounts','positions'])draft[field].push(...identity.proposed[field]);
@@ -127,6 +176,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   fingerprints.set(key,source.payloadDigest);
   return {source,doc,row,key,group};
  });
+ const mixed=mixedActionHolds(items);
  function hold(item,reason){
   if(!partial)throw Error(reason);
   held.add(item.group);
@@ -145,7 +195,9 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
    hold(item,'Flatex-Altbeleg wurde geändert.');continue;
   }
   if(decisionRows.has(JSON.stringify([source.sourceIndex,source.line]))){held.add(group);continue;}
-  if(old||isNeutral(doc,row))continue;
+  if(old)continue;
+  if(mixed.has(group)){hold(item,mixed.get(group));continue;}
+  if(isNeutral(doc,row))continue;
   const position=draft.positions.find(p=>p.id===assignment?.positionId);
   const reimportKey=deletedImportFingerprint(source),reimportProof=cashReimports.get(reimportKey);
   if(reimportProof&&(!position||doc.type!=='account'||!cashKinds[row.kind]||row.values.amountCurrency!=='EUR'||

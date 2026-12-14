@@ -15,7 +15,7 @@ import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.
 import {openingOverlap,openingOverlapText,journalOpeningIndex,KRAKEN_FIAT_EXCHANGE} from './transactions.js';
 import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,importWasDeleted,sourceUnmodified,inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
-import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
+import {flatexMixedActionReason,nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
 import {detectFlatexCSV} from './flatex-import.js';
 import {KRAKEN_LEDGER_CONFLICT,prepareKrakenSourcePlan} from './kraken-source-plan.js';
 import {KRAKEN_SOURCE} from './kraken-withdrawal-evidence.js';
@@ -852,6 +852,10 @@ function automaticFlatex(model,files,review){
   const identity=draftSharedImportIdentity(model,files,{accounts:review?.accounts});
   if(!review&&identity.decisions.length)throw Error('Flatex-Depot oder Verrechnungskonto ist mehrdeutig.');
   return {...previewFlatexJournalImport(model,supplied,identity,{partial:Boolean(review),transferChoices:review?.transfers}),decisions:identity.decisions};
+ }
+ for(const document of supplied)for(const row of document.rows){
+  const reason=flatexMixedActionReason(row);
+  if(reason)throw Error(reason);
  }
  const documents=withRetainedFlatexDepot(model,files.map(file=>file.document));
  const known=knownFlatexFollowup(model,documents);

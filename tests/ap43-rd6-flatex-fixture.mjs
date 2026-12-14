@@ -99,3 +99,14 @@ export const rd6HoldReasons={
  taxLotHold:'Steuerliche Depotumbuchung ist ohne mengenneutralen Gegenbeleg offen.',
  unpairedAccrualTax:'Steuerliche Depotumbuchung ist ohne mengenneutralen Gegenbeleg offen.',
 };
+
+export const mixedActionFiles=(details='Split 1:2 mit Barausgleich',movement='Einzahlung Spitzenausgleich')=>files([
+ depot('MIX-OUT',details,'-1,25','0'),
+ depot('MIX-IN','Split 1:2','2,5','0')
+],[cash('MIX-CASH',movement,'2,30')]);
+export const filesForMixedFollowup=()=>files([
+ depot('MIX-SELL',sell,'-1','8','09.02.2001','09.02.2001')
+],[
+ cash('MIX-SETTLE',sell,'8','09.02.2001','09.02.2001'),
+ cash('INDEPENDENT','Zinsgutschrift','1','10.02.2001','10.02.2001')
+]);

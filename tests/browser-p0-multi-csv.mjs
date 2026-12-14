@@ -33,7 +33,7 @@ import {swapOpeningRows,swapFeeRows,swapBalances,swapCSV} from './card16-kraken-
 import * as rd2Bitpanda from './ap43-rd2-fixture.mjs';
 import * as rd2Identity from './ap43-rd2-identity-fixture.mjs';
 import {pickerCancellationFixture} from './ap43-rd6-cancellation-fixture.mjs';
-import {rd6Baseline,rd6Cases,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
+import {mixedActionFiles,rd6Baseline,rd6Cases,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const groupsOnly=process.argv.includes('--rd3-groups');
@@ -663,6 +663,15 @@ async function run(name){
   const hold=rd6HoldReasons.cancellation;
   assert.deepEqual(beforeRD6.model.positions.map(p=>p.quantityExact).sort(),['1.25','90']);
   for(const [entry,select] of [['Picker',files=>picker(files,true)],['Drop',drop]]){
+   await select(mixedActionFiles());await preview();
+   await page.locator('#csvReviewStatus').filter({hasText:/0 neue Buchungen.*3 offen/}).waitFor();
+   const mixed=page.locator('#csvReview [data-import-case] > summary').filter({hasText:/Barausgleich.*Geldbeleg.*Wechselkurs.*Kauflose/});
+   assert.equal(await mixed.count(),3);
+   assert.ok(await page.locator('#saveDialog').isDisabled());
+   assert.ok(await page.locator('#saveDialog').isHidden());
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await readDisk(page),diskBeforeRD6);
+   assert.deepEqual(await writes(),writesBeforeRD6);
    for(const [scenario,reason] of Object.entries({explicitDeposit:null,...rd6HoldReasons,linked:hold,reversed:hold,repeated:hold})){
     await select(selections[scenario]);
     await preview();

@@ -117,6 +117,17 @@ function sourceKind({details,amountCurrency},type,dialect,amount){
  if(/(?:^|\W)ORDER\s+Verkauf(?:\W|$)/i.test(details))return 'order-sell';
  return 'unclassified';
 }
+// A monetary signal is a veto, never a pairing key or a valuation.
+export function flatexMixedActionReason(row){
+ const corporate=['split','merger','isin-change'].includes(row.kind);
+ const details=canonicalFlatexDetails(row.values.details);
+ if(/bar[ -]?(?:ausgleich|abfindung|zuzahlung)|spitzen[ -]?(?:ausgleich|regulierung|verkauf)|cash[ -]in[ -]lieu|bruchst(?:ü|ue)ck(?:s)?(?:verkauf|ausgleich|abrechnung)/i.test(details)||
+    corporate&&(row.numbers.amount!=null&&units(row.numbers.amount)!==0n||
+     /gebühr|spesen|steuer|\bKESt\b|zu[ -]?zahlung|wechselkurs|devisenkurs/i.test(details)))
+  return 'Möglicher Barausgleich zur Kapitalmaßnahme. Stückumstellung und Geldbeleg gemeinsam prüfen. Abzüge, gegebenenfalls Wechselkurs und verbleibende Kauflose belegen.';
+ return '';
+}
+
 export function nativeFlatexIsinChange(row){
  if(row?.kind!=='isin-change')return null;
  const match=/^ISIN-Wechsel\s+(?:von\s+)?([A-Z]{2}[A-Z0-9]{10})\s*(?:->|→|auf|zu)\s*([A-Z]{2}[A-Z0-9]{10})$/i.exec(row.values.details);
