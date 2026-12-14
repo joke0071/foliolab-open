@@ -20,7 +20,9 @@ try{
  for(const width of [320,390,430]){
   await page.setViewportSize({width,height:800});
   assert.equal(await page.locator('#positionSearch').isVisible(),false);
-  assert.ok((await page.locator('#positionList .holding-row').first().boundingBox()).y<800);
+  const firstRow=await page.locator('#positionList .holding-row').first().boundingBox();
+  const navTop=(await page.locator('#mobileNav').boundingBox()).y;
+  assert.ok(firstRow.y<Math.min(800,navTop),'First holding starts above bottom navigation at '+width);
   const widths=await page.locator('.position-count-bar i').evaluateAll(segments=>segments.map(el=>el.getBoundingClientRect().width));
   assert.equal(widths.length,2);assert.ok(Math.abs(widths[0]-2*widths[1])<1,'two ETFs and one cash position');
   const cash=page.locator('#mobileContext [data-kind=cash]');
