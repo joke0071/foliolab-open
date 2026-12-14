@@ -2,7 +2,7 @@ import {linkedObjectBookings} from './position-bookings.js';
 import {exact,units} from './decimal.js';
 import {FX_UNKNOWN} from './fx-state.js';
 import {sameSonicCheckpoint,sameSonicRange,connectsSonicPayments} from './sonic-principal-range.js';
-import {matchesPrincipalFunding,sonicReturnLots,directPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
+import {principalPurchaseQuantity,matchesPrincipalFunding,sonicReturnLots,directPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
 import {verifySonicPrincipalFunding} from './sonic-withdrawal-history.js';
 
 function requireProof(value,message) {
@@ -93,16 +93,25 @@ export function previewSonicPrincipal(model,selected,packet,result) {
     held.reduce((sum,lot)=>sum+units(lot.quantityExact),0n)===funding.available&&
     taken.reduce((sum,lot)=>sum+lot.quantity,0n)===funding.total,
     'Vollständige ursprüngliche Kauf-Lots müssen den gesamten Principal belegen.');
+  let residual;
   const lots = taken.map(lot=>{
     const buy = model.bookings.find(b=>b.id===lot.origin);
+    if(buy&&buy.quantityExact!==exact(lot.quantity)){
+      const free=before.costs.get(to.id)?.lots;
+      residual=free?.[0];
+      requireProof(!last&&paid===funding.total&&BigInt(link.start.free)===funding.liquidBefore&&
+        lot===taken.at(-1)&&residual?.origin===lot.origin&&residual.date===lot.date&&
+        residual.costBasisExact!=null&&free.filter(l=>l.origin===lot.origin).length===1,
+        'Ein geteiltes Kauf-Lot benötigt die vollständige Rückzahlung und einen eindeutigen freien Rest.');
+    }
     requireProof(lot.cost!==null && buy?.type==='buy' && buy.positionId===to.id && buy.date===lot.date &&
-      buy.date<funding.date && units(buy.quantityExact)===lot.quantity,
+      buy.date<funding.date && buy.quantityExact===principalPurchaseQuantity({origin:lot.origin,quantityExact:exact(lot.quantity)},residual),
       'Kauf und delegierter Bestand müssen Menge, Datum und Kostenbasis jedes vollständigen Lots belegen.');
     return {origin:lot.origin,date:lot.date,quantityExact:exact(lot.quantity),costBasisExact:exact(lot.cost)};
   });
   requireProof(new Set(lots.map(l=>l.origin)).size===lots.length&&lots.every((l,i)=>!i||lots[i-1].date<l.date),
     'Kauf-Lots benötigen unterschiedliche Kaufbelege und Kauftage.');
-  if (lots.length>1 || paid<funding.total) requireProof(directPurchaseHistory(model.journalEntries,to.id,lots[0].date,entry),
+  if (residual || lots.length>1 || paid<funding.total) requireProof(directPurchaseHistory(model.journalEntries,to.id,lots[0].date,entry),
     'Die freie Position enthält zwischen Kauf und Delegation weitere Bewegungen. Die Lot-Zuordnung bleibt offen.');
   if(!last)requireProof(held.length===lots.length&&lots.every((lot,i)=>
     Object.keys(lot).every(key=>lot[key]===held[i][key])),'Delegierte Lots stimmen nicht mit den Käufen überein.');
@@ -110,10 +119,13 @@ export function previewSonicPrincipal(model,selected,packet,result) {
   const continuous=BigInt(link.start.free)===funding.liquidBefore;
   requireProof(!last||continuous,'Freier Bestand zwischen Antrag und Auszahlung nicht durchgängig belegt.');
   const chain=continuous?{...link,previousId:last?.id??null}:undefined;
-  return {status:'ready',id,date,fromId:from.id,toId:to.id,from:from.name,to:to.name,
+  const plan={status:'ready',id,date,fromId:from.id,toId:to.id,from:from.name,to:to.name,
     quantity:exact(paid),fundingId:original.id,
     ...(paid<funding.total ? {fundingLots:lots,lots:sonicReturnLots(held,paid),chain} : {lots}),
-    evidenceIds};
+    evidenceIds,...(residual?{residual}:{})};
+  // Run the same purchase, fee and FIFO checks as backup restore before offering confirmation.
+  if(residual)stageSonicPrincipal(model,plan);
+  return plan;
 }
 
 export function stageSonicPrincipal(model,plan) {
@@ -124,6 +136,7 @@ export function stageSonicPrincipal(model,plan) {
   Object.assign(booking,{unitPrice:null,fxRate:null,amountEUR:null,amountExactEUR:null,costsVerified:false,reconciliationStatus:SONIC_PRINCIPAL});
   Object.assign(entry,{status:SONIC_PRINCIPAL,source:SONIC_PRINCIPAL,evidenceIds:plan.evidenceIds,
     sonicPrincipal:plan.fundingLots ? {fundingId:plan.fundingId,fundingLots:plan.fundingLots,lots:plan.lots,...(plan.chain?{chain:plan.chain}:{})} :
+      plan.residual ? {fundingId:plan.fundingId,lots:plan.lots,residual:plan.residual} :
       plan.lots.length===1 ? {fundingId:plan.fundingId,originId:plan.lots[0].origin} :
       {fundingId:plan.fundingId,lots:plan.lots}});
   for (const posting of entry.postings) posting.amountBookEURExact=FX_UNKNOWN;

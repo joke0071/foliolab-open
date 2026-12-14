@@ -1,6 +1,6 @@
-import {AVAX_RETURN,avaxDate,avaxDigest,fundingNote,avaxPurchaseQuantity} from './avax-principal-proof.js';
+import {AVAX_RETURN,avaxDate,avaxDigest,fundingNote} from './avax-principal-proof.js';
 import {previewSpecialChainHistory} from './special-chain-history.js';
-import {executeTransaction,replayJournalQuantities,matchesPrincipalFunding,directPurchaseHistory} from './transactions.js';
+import {executeTransaction,replayJournalQuantities,matchesPrincipalFunding,principalPurchaseQuantity,directPurchaseHistory} from './transactions.js';
 import {atomicDecimal} from './decimal.js';
 import {FX_UNKNOWN} from './fx-state.js';
 
@@ -75,7 +75,7 @@ export async function previewAvaxPrincipal(model,selected,packet){
  requireProof(before.ok&&lots?.length&&lots.every((lot,i)=>{
   const buy=model.bookings.find(b=>b.id===lot.origin);
   return buy?.type==='buy'&&buy.positionId===to.id&&buy.date===lot.date&&buy.date<funding.date&&
-   buy.quantityExact===avaxPurchaseQuantity(lot,residual)&&lot.costBasisExact!==null&&(!i||lots[i-1].date<lot.date);
+   buy.quantityExact===principalPurchaseQuantity(lot,residual)&&lot.costBasisExact!==null&&(!i||lots[i-1].date<lot.date);
  })&&directPurchaseHistory(model.journalEntries,to.id,lots[0].date,original),
  'Vollständige, eindeutig datierte Kauf-Lots mit belegter EUR-Kostenbasis fehlen.');
  const proof={...evidence,fundingId:funding.id,lots,...(residual?{residual}:{})};

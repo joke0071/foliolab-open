@@ -151,12 +151,13 @@ export function createSpecialChainHistoryUI(host, {getPosition,getModel,getRevis
         principal.textContent = avax?'Diese AVAX-Rückgabe ist bereits gebucht.':'Diese Sonic-Auszahlung ist bereits gebucht.';
         return;
       }
+      const residual=avax?plan.proof.residual:plan.residual;
       principal.innerHTML = '<h3>Journalvorschau</h3>' + (plan.fundingLots?'<p>Teilrückzahlung · FIFO-Anteile aus der Delegation</p>':'') + '<p>' + esc(plan.date) + ' · ' + esc(plan.from) + ' → ' + esc(plan.to) +
         ' · ' + esc(plan.quantity) + ' '+symbol+'</p>' + plan.lots.map(lot=>
           '<p>Kauf-Lot vom ' + esc(lot.date) + ' · ' + esc(lot.quantityExact) + ' '+symbol+' · Kostenbasis ' +
           esc(lot.costBasisExact) + ' EUR</p>').join('') + '<p>Auszahlungskurs offen.</p>' +
-        (avax&&plan.proof.residual?'<p>Bereits frei aus demselben Kauf vom '+esc(plan.proof.residual.date)+' · '+
-          esc(plan.proof.residual.quantityExact)+' AVAX · Kostenbasis '+esc(plan.proof.residual.costBasisExact)+' EUR. Dieser Rest wird nicht erneut gutgeschrieben.</p>':'') +
+        (residual?'<p>Bereits frei aus demselben Kauf vom '+esc(residual.date)+' · '+
+          esc(residual.quantityExact)+' '+symbol+' · Kostenbasis '+esc(residual.costBasisExact)+' EUR. Dieser Rest wird nicht erneut gutgeschrieben.</p>':'') +
         (avax?'<p>Nur P-Chain-Kapital. Rewards und C-Chain-Bestand bleiben unverändert.</p>':'') +
         (plan.chain?.range ? '<p>Die Belege für ' + plan.chain.range.blocks.length + ' Zwischenblöcke werden im Journal gespeichert.</p>' : '') +
         '<label class="field"><span><input type="checkbox"> Ich habe Herkunft, Kanonizität und Zuordnung der Archivbelege geprüft.' +

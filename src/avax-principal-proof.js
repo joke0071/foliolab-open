@@ -1,6 +1,6 @@
 import {decodePchainAddress} from './pchain-identity.js';
 // A P-chain return never credits the C-chain wallet used to open the file.
-import {atomicDecimal,exact,units} from './decimal.js';
+import {atomicDecimal,units} from './decimal.js';
 import {sourceDigest} from './import-identity.js';
 import {FX_UNKNOWN} from './fx-state.js';
 
@@ -13,11 +13,6 @@ export const avaxDigest=proof=>sourceDigest(JSON.stringify(proof,(_,value)=>
   Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value));
 const hash=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s)&&s!=='0'.repeat(64);
 const positive=s=>typeof s==='string'&&/^[1-9]\d{0,19}$/.test(s)&&BigInt(s)<2n**64n;
-
-// Only the final FIFO purchase may straddle the two P-chain positions.
-export function avaxPurchaseQuantity(lot,residual){
- return residual?.origin===lot.origin?exact(units(lot.quantityExact)+units(residual.quantityExact)):lot.quantityExact;
-}
 
 export function validateAvaxEntry(entry,validLots){
  const p=entry.avaxPrincipal,[out,into]=entry.postings;
