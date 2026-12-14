@@ -7,6 +7,13 @@ const base = process.env.UI_QUALITY_BASE || 'http://127.0.0.1:4173/';
 const engines = {chromium, firefox, webkit};
 const names = (process.env.UI_QUALITY_ENGINES || 'chromium').split(',');
 
+// Firefox returns fractional DOMRect coordinates separately. Adding y and height
+// can differ from the pinned bottom by 0.0000305 CSS px, well below a layout unit.
+const bottomAligned = (bottom,height) => Math.abs(bottom-height) <= 0.001;
+assert.ok(bottomAligned(820.0000305175781,820));
+assert.equal(bottomAligned(819,820),false,'one pixel gap');
+assert.equal(bottomAligned(821,820),false,'one pixel overflow');
+
 for (const name of names) {
  const browser = await engines[name].launch();
  try {
@@ -52,7 +59,7 @@ for (const name of names) {
    const modal = page.locator(target);
    await modal.waitFor();
    assert.equal(await page.locator('dialog[open]').count(),1,target);
-   const {geometry, ...layout} = await modal.evaluate(dialog => {
+   const {geometry, sheet, ...layout} = await modal.evaluate(dialog => {
     const box = dialog.getBoundingClientRect();
     const title = document.getElementById(dialog.getAttribute('aria-labelledby'));
     const close = dialog.querySelector('.dialog-head [data-dialog-close]').getBoundingClientRect();
@@ -66,7 +73,8 @@ for (const name of names) {
       widths: [dialog.clientWidth,dialog.scrollWidth], boxSizing: style.boxSizing,
       margin: style.margin, inset: style.inset, padding: style.padding
      },
-     within: sheet ? box.left===0 && box.right===innerWidth && box.top>=15 && box.bottom===innerHeight :
+     sheet,
+     within: sheet ? box.left===0 && box.right===innerWidth && box.top>=15 :
       box.left >= 12 && box.right <= innerWidth - 12 && box.top >= 15 && box.bottom <= innerHeight - 15,
      space: box.bottom - zone.bottom,
      title: title === document.activeElement && title.tagName === 'H2',
@@ -75,6 +83,7 @@ for (const name of names) {
      scrollbar: dialog.scrollWidth <= dialog.clientWidth + 1,
     };
    });
+   if (sheet) layout.within = layout.within && bottomAligned(geometry.rect.bottom,geometry.viewport[1]);
    if (!layout.within || target==='#marketInfo') console.log('MODAL_BOUNDS',name,target,JSON.stringify(geometry));
    if (target==='#marketInfo' && geometry.viewport[0]===390) {
     assert.equal(geometry.boxSizing,'border-box');
