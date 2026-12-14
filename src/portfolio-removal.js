@@ -270,6 +270,10 @@ export function preparePortfolioRemoval(model,request,scope=removalScope(model,r
  const remember=b=>{
   const source=b?.importSource;
   if(source)deleted.add(deletedImportFingerprint(source));
+  if(source?.sourceId==='ledger-live-csv-v1'&&b.type==='swap'){
+   const entry=model.journalEntries.find(e=>e.id===b.journalEntryId);
+   for(const fileId of entry?.evidenceIds?.slice(1)??[])deleted.add(deletedImportFingerprint({...source,fileId}));
+  }
   if(b?.importFingerprint)deleted.add(sourceDigest(JSON.stringify(['booking-fingerprint',b.importFingerprint])));
  };
  for(const b of selected)remember(b);

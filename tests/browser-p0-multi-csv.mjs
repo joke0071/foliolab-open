@@ -745,6 +745,28 @@ async function run(name){
   await undo(beforeDebit);
   console.log(name+' Ledger Live · gemeinsame Gebühr, Konflikt, Reload, Wiederimport und Undo');
   await reset();
+  const stakingOut={'Operation Date':'2025-01-02T02:00:00Z','Operation Type':'OUT','Currency Ticker':'ETH',
+   'Operation Hash':'a'.repeat(64),'Operation Amount':'2.01','Operation Fees':'0.01'};
+  const stakingIn={...stakingOut,'Operation Type':'IN','Currency Ticker':'stETH','Account xpub':'synthetic-staking-target',
+   'Operation Amount':'1.9','Operation Fees':'0'};
+  await picker(ledger('Start.csv',[{...ethIn,'Operation Amount':'4'}]));await preview();await save();
+  const beforeStaking=await read(),stakeFiles=[ledger('Ausgang.csv',[stakingOut]),ledger('Zugang.csv',[stakingIn])];
+  await picker(stakeFiles);await preview();await save();await open(page);
+  const stakeDisk=await readDisk(page),stakeModel=(await read()).model;
+  assert.equal(stakeModel.positions.find(p=>p.symbol==='STETH').quantityExact,'1.9');
+  assert.equal(stakeModel.positions.find(p=>p.symbol==='ETH').quantityExact,'1.99');
+  assert.equal(stakeModel.bookings.filter(b=>b.type==='swap').length,1);
+  await picker(stakeFiles[1]);await preview();
+  await page.locator('[data-import-case] summary').filter({hasText:/Tausch bereits gebunden/}).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),stakeDisk);
+  await drop(stakeFiles.reverse());await closed();
+  await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+  assert.deepEqual(await readDisk(page),stakeDisk);
+  await undo(beforeStaking);
+  console.log(name+' Ledger Liquid Staking · beide Seiten, Teilbeleg gesperrt, Wiederimport und Undo');
+  await reset();
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));

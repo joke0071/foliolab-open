@@ -7,6 +7,7 @@ import {LEDGER_FAILED_OPERATION} from './ledger-live.js';
 const digest=value=>sourceDigest(JSON.stringify(value));
 const ledgerSource='ledger-live-csv-v1',bittrSource='bittr-csv-v1';
 const feeOnly=new Set(['FEES','DELEGATE','UNDELEGATE','WITHDRAW_UNBONDED']);
+const liquidTransaction=(network,hash)=>digest(['ledger-liquid',network,hash]);
 const liquidPairs=new Set(['ETH:STETH','STETH:ETH','AVAX:SAVAX','SAVAX:AVAX']);
 
 function sourcePosition(model,providerKey,scope,asset,label,{requireBoundAsset=false}={}){
@@ -199,10 +200,76 @@ function reviewLedgerDebits(model,rows,partial,findings,hasBittr){
  return accepted;
 }
 
+// A swap's fileId belongs to OUT. Its second journal reference owns IN,
+// including swaps saved before the transaction-wide reference was added.
+function reviewLiquidStaking(model,rows,held,partial,findings){
+ const groups=new Map(),accepted=[],claims=new Map(),transfers=new Map();
+ const files=new Set(model.bookings.filter(b=>b.importSource?.sourceId===ledgerSource).map(b=>b.importSource.fileId));
+ const accounts=new Map(model.csvSourceState?.bindings.filter(b=>!b.positionId).map(b=>[b.key,b.accountId]));
+ const deleted=fileId=>importWasDeleted(model,{sourceId:ledgerSource,fileId});
+ for(const entry of model.journalEntries){
+  if(entry.source!==ledgerSource)continue;
+  if(entry.type==='swap'){
+   for(const id of entry.evidenceIds??[])claims.set(id,claims.has(id)?null:entry);
+  }
+  const leg=entry.importTransfer;
+  if(leg?.hash){
+   const key=liquidTransaction(leg.network,leg.hash);
+   const list=transfers.get(key)??[];
+   list.push({type:entry.type,asset:leg.asset});transfers.set(key,list);
+  }
+ }
+ for(const row of rows){
+  const [network]=nativeImportAsset(row.currency);
+  if(!['ethereum','avalanche'].includes(network)){accepted.push(row);continue;}
+  const id=liquidTransaction(network,importTransactionHash(row.txid)??row.txid);
+  const group=groups.get(id)??[];group.push(row);groups.set(id,group);
+ }
+ for(const [id,group] of groups){
+  const ins=group.filter(r=>r.type==='IN'),outs=group.filter(r=>r.type==='OUT');
+  const matches=(a,b)=>liquidPairs.has(a.toUpperCase()+':'+b.toUpperCase());
+  const paired=outs.some(o=>ins.some(i=>matches(o.currency,i.currency)));
+  const evidence=row=>{
+   const key=digest([ledgerSource,row.accountRef]);
+   return digest([ledgerSource,accounts.get(key)??'csv-a-'+key,ledgerEventKey(row)]);
+  };
+  const reason=(()=>{
+   if(!ins.length&&!outs.length)return;
+   if(deleted(id)||ins.some(i=>deleted(evidence(i))))return 'gelöschter Tauschbeleg. Wiederimport bleibt gesperrt.';
+   if(paired){
+    if(outs.length!==1||ins.length!==1)return 'Abgang und Zugang nicht eindeutig zugeordnet.';
+    const [out]=outs,[into]=ins;
+    if(!/^[a-f0-9]{64}$/.test(importTransactionHash(out.txid))||!out.timestamp||out.timestamp!==into.timestamp||
+     out.status!=='Confirmed'||into.status!=='Confirmed')return 'Transaktionsreferenz, Zeitpunkt oder Bestätigung der beiden Seiten ungeklärt.';
+    if(files.has(ledgerEventKey(into)))return 'Zugang bereits separat gebucht.';
+    if(!out.amountExact||units(out.amountExact)<=units(out.feeExact))return 'Abgang nach Gebühr nicht positiv belegt.';
+    if(!into.amountExact||units(into.amountExact)<=0n||(into.feeExact!==null&&into.feeExact!=='0'))
+     return 'Zugangsmenge oder Gebührenabgrenzung ungeklärt.';
+    if([out,into].some(r=>deleted(ledgerEventKey(r))||held.has(JSON.stringify([ledgerSource,ledgerEventKey(r)]))))
+     return 'eine Seite ist gesperrt oder zurückgestellt.';
+   }
+   const bound=[id,...ins.map(evidence)].filter(k=>claims.has(k));
+   if(bound.length&&(!paired||bound.some(k=>{
+    const entry=claims.get(k);
+    return !entry||entry.evidenceIds[0]!==evidence(outs[0])||entry.evidenceIds[1]!==evidence(ins[0]);
+   })))return 'Tausch bereits gebunden. Beide ursprünglichen Seiten gemeinsam prüfen.';
+   if(transfers.get(id)?.some(leg=>paired||
+    (leg.type==='deliver_in'?outs:ins).some(r=>matches(r.currency,leg.asset))))
+    return 'eine Seite ist bereits als einzelne Bewegung gebucht.';
+  })();
+  if(!reason){accepted.push(...group);continue;}
+  const message='Ledger Live · Liquid Staking: '+reason;
+  if(!partial)throw Error(message);
+  findings.push({id,reason:message});
+ }
+ return accepted;
+}
+
 function ledgerEvents(model,rows,held,partial,findings,hasBittr){
  const events=new Map(),ignored=[];
  const reviewed=reviewFailedSolanaFees(model,rows,partial,findings);
- for(const row of reviewLedgerDebits(model,reviewed,partial,findings,hasBittr)){
+ const debits=reviewLedgerDebits(model,reviewed,partial,findings,hasBittr);
+ for(const row of reviewLiquidStaking(model,debits,held,partial,findings)){
   // Local event locators are documentary annotations, never independent funding.
   if(/^\s*eip155:/i.test(row.txid)){
    const reason='Ledger Live: Lokale Ethereum-Ereignisreferenz nur in der Vorschau abgleichen.';
@@ -272,13 +339,13 @@ function ledgerOperations(model,operations,partial,findings){
     const symbol=into.currency.toUpperCase();
     if(model.positions.some(p=>p.wallet?.enabled&&p.wallet.address===into.accountIdentity&&p.symbol===symbol))
      throw Error('Ledger Live: dieser Bestand wird bereits per Wallet-Scan verwaltet.');
-    const target=sourcePosition(model,ledgerSource,into.accountRef,symbol,into.accountName||'Ledger Live');
+    const target=sourcePosition(model,ledgerSource,into.accountRef,symbol,into.accountName||'Ledger Live',{requireBoundAsset:true});
     affected.add(target.id);
     const fee=units(out.feeExact??'0'),quantity=units(out.amountExact)-fee;
     if(out.feeExact===null||quantity<=0n)throw Error('Ledger Live: Swap-Abgang und Gebühr nicht eindeutig.');
     const booking=post(model,{...a,slot:'swap',type:'swap',quantity,targetPositionId:target.id,targetQuantity:into.amountExact});
     const entry=model.journalEntries.find(j=>j.id===booking.journalEntryId);
-    entry.evidenceIds.push(digest([ledgerSource,target.accountId,ledgerEventKey(into)]));
+    entry.evidenceIds.push(digest([ledgerSource,target.accountId,ledgerEventKey(into)]),liquidTransaction(a.network,a.hash));
     booking.importSource.ownedSnapshot=bookingOwnership(model,booking);
     if(fee>0n)post(model,{...a,slot:'fee',type:'fee',quantity:fee});
    }

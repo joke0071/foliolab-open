@@ -774,3 +774,48 @@ for(const type of ['OUT','FEES']){
   assert.match(strict.reports[0].blocked,/Gebühr oder Nullgebühr nicht belegt/);
  });
 }
+
+for(const [base,token] of [['ETH','stETH'],['AVAX','sAVAX'],['stETH','ETH'],['sAVAX','AVAX']]){
+ test('Ledger liquid staking owns both legs across split reimports: '+base+' to '+token,()=>{
+  const opening={'Operation Date':date(1),'Currency Ticker':base,'Operation Amount':'4'};
+  const out={'Operation Date':date(2),'Currency Ticker':base,'Operation Type':'OUT','Operation Amount':'2','Operation Fees':'0','Operation Hash':hash('b')};
+  const into={...out,'Operation Type':'IN','Currency Ticker':token,'Account xpub':'synthetic-target','Operation Amount':'1.9'};
+  const start=restore(take(blankModel(),ledger([opening])).draft);
+  const review=(model,rows)=>planBookingFileSelection(model,[ledger(rows)],{});
+  const pair=restore(take(start,ledger([into],'a.csv'),ledger([out],'b.csv')).draft);
+  assert.equal(quantity(pair,base.toUpperCase()),'2');
+  assert.equal(quantity(pair,token.toUpperCase()),'1.9');
+  assert.equal(take(pair,ledger([out,into])).draft,pair);
+  const held=(model,rows)=>{
+   const plan=review(model,rows);
+   assert.equal(plan.count,0);
+   assert.equal(plan.draft,model);
+   assert.match(plan.findings[0].reason,/Liquid Staking/);
+  };
+  held(pair,[into]);
+  const old=structuredClone(pair),swap=old.bookings.find(b=>b.type==='swap');
+  const entry=old.journalEntries.find(j=>j.id===swap.journalEntryId);
+  assert.equal(entry.evidenceIds.length,3);
+  entry.evidenceIds.pop();
+  swap.importSource.ownedSnapshot=bookingOwnership(old,swap);
+  const legacy=restore(old);
+  held(legacy,[into]);
+  assert.equal(take(legacy,ledger([into,out])).draft,legacy);
+  const removed=restore(preparePortfolioRemoval(pair,{kind:'booking',ids:[swap.id]}));
+  held(removed,[into]);
+  held(removed,[{...into,'Operation Date':date(5)}]);
+  held(pair,[{...into,'Operation Date':date(3),'Operation Hash':hash('B')}]);
+  held(pair,[{...into,'Operation Amount':'3'}]);
+  const received=restore(take(start,ledger([into])).draft);
+  held(received,[out,into]);
+  held(start,[out,{...into,'Operation Date':date(3)}]);
+  held(start,[out,{...into,Status:'Failed'}]);
+  held(start,[out,{...into,'Operation Fees':'0.2'}]);
+  held(start,[out,into,{...into,'Account xpub':'other-target'}]);
+  const mixed=review(start,[out,into,{...into,'Operation Amount':'2'},
+   {...opening,'Operation Date':date(4),'Operation Hash':hash('c'),'Operation Type':'REWARD'}]);
+  assert.equal(mixed.count,1);
+  assert.equal(mixed.draft.bookings[0].type,'reward');
+  assert.equal(mixed.findings.length,1);
+ });
+}
