@@ -1,3 +1,5 @@
+import {snapshotBase} from './atomic-storage.js';
+import {mountSync,recoveryCopies,reviewSession} from './snapshot-sync.js';
 import {previewImportBatchUndo,hasUnidentifiedImports} from './import-batch-undo.js';
 import {cashMoveDraft} from './cash-transfer.js';
 import {krakenOrderDocument} from './kraken-trades.js';
@@ -171,7 +173,7 @@ const accountTypes={securities:'Wertpapierdepot',checking:'Giro- oder Verrechnun
 const providerPresets=providerDirectory.map(p=>p.name);
 function backupCounter(){try{return Number(localStorage.getItem('foliolab-open-unbacked-changes')||0);}catch{return 0;}}
 function backupDone({created=true}={}){try{if(created)localStorage.setItem('foliolab-open-last-backup-at',new Date().toISOString());localStorage.setItem('foliolab-open-unbacked-changes','0');}catch{}renderBackupStatus();}
-async function save(replacement,{resetFilter=true,csvImport,bookingOperation,undoBookingId,removal,importUndo,trackImportBatch,importBatchReversal}={}){
+async function save(replacement,{resetFilter=true,csvImport,bookingOperation,undoBookingId,removal,importUndo,trackImportBatch,importBatchReversal,syncChange}={}){
  if(saving)throw Error('Ein Speichervorgang läuft bereits.');
  let committed=false;
  const displayFailure=error=>{lastDisplayError='Daten gespeichert. Anzeige konnte nicht vollständig aktualisiert werden: '+String(error?.message||error)+'. Änderung nicht erneut ausführen.';try{notify(lastDisplayError,true);}catch{}};
@@ -186,7 +188,7 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
   }else if(removal) replacement=await portfolioStore.removeItems(removal,bookingOperation.id);
   else if(importBatchReversal)replacement=await portfolioStore.reverseImportBatch(importBatchReversal.id,importBatchReversal.revision,bookingOperation);
   else{
-   const stored=await portfolioStore.save(replacement??model,{csvImport,bookingOperation,importUndo,trackImportBatch});
+   const stored=await portfolioStore.save(replacement??model,{csvImport,bookingOperation,importUndo,trackImportBatch,syncChange});
    if(trackImportBatch)replacement=stored;
   }
   committed=true;
@@ -4433,6 +4435,20 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
       },
       onBackedUp(){backupDone({created:false});}
     };
+    if(reviewSession&&portfolioStore.isIndexedDB){
+      mountSync($('googleDriveBackupSetup'),reviewSession,{
+        ...driveBackend,
+        async snapshotData(){return (await readBackupData(true)).data;},
+        retain:copy=>recoveryCopies(portfolioStore.db,copy),
+        copies:()=>recoveryCopies(portfolioStore.db),
+        base:(scope,change)=>snapshotBase(portfolioStore.db,scope,change),
+        apply(data,syncChange){
+          const imported=safeImport(data,{migrate:true});
+          imported.settings={...model.settings,allocationPlan:imported.settings.allocationPlan};
+          return save(imported,{csvImport:null,importUndo:data.importUndo,syncChange});
+        }
+      });
+    }
     void window.FolioDriveBackup.init(driveBackend).catch(error=>notify('Google-Drive-Modul: '+String(error?.message||error),true));
   }
   $('deleteAll').addEventListener('click',async ()=>{

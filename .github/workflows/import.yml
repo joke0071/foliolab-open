@@ -154,6 +154,7 @@ jobs:
           node tests/browser-ui-textscale.mjs
           node tests/browser-price-csv-tools.mjs
           node tests/browser-pwa-update.mjs
+          node tests/browser-snapshot-sync.mjs
           node tests/browser-extended.mjs
           node tests/browser-ledger.mjs
           node tests/browser-phase2.mjs
@@ -358,6 +359,7 @@ jobs:
             HISTORY_ENGINES=firefox,webkit node tests/browser-wallet-history-core.mjs
             HISTORY_ENGINES=firefox,webkit node tests/browser-ethereum-history.mjs
             HISTORY_ENGINES=firefox,webkit node tests/browser-history-ui.mjs
+            SNAPSHOT_ENGINES=firefox,webkit node tests/browser-snapshot-sync.mjs
             HISTORY_ENGINES=firefox,webkit node tests/browser-card26-wallet.mjs
           elif [[ "${{ matrix.shard }}" == "2" ]]; then
             CASH_UX_ENGINES=firefox,webkit node tests/browser-cash-account-ux.mjs

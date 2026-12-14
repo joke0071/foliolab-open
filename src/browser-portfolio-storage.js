@@ -166,7 +166,8 @@ export class PortfolioStorage {
   await stageCSVImport(this.db,this.revision,attempt);
   this.csvImport={...attempt,state:'pending'};
  }
- async save(model,{csvImport,bookingOperation,importUndo,trackImportBatch}={}){
+ async save(model,{csvImport,bookingOperation,importUndo,trackImportBatch,syncChange}={}){
+  if(syncChange&&!this.isIndexedDB)throw Error('Sync benötigt IndexedDB.');
   if(!this.isIndexedDB){
    if(bookingOperation)throw Error('Diese Buchungsaktion benötigt den aktiven IndexedDB-Speicher.');
    validateBackupImportUndo(importUndo);
@@ -184,7 +185,7 @@ export class PortfolioStorage {
   const draft=clone(model);
   const current=await commitPortfolioRecord(this.db,{
    expectedRevision:this.revision,raw:backup(draft,{includeHistory:true}),settings:draft.settings,
-   confirmedActive:true,csvImport,bookingOperation,importUndo,trackImportBatch
+   confirmedActive:true,csvImport,bookingOperation,importUndo,trackImportBatch,syncChange
   });
   this.rememberRecord(current); // only after tx.oncomplete
   if(trackImportBatch)return restored(current);
