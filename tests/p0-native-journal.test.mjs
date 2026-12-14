@@ -1,4 +1,4 @@
-import {bookingOwnership} from '../src/import-identity.js';
+import {bookingOwnership,sourceDigest} from '../src/import-identity.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankModel,backup,safeImport,createAccount,createPosition,createProvider} from '../src/model.js';
@@ -681,3 +681,141 @@ test('Deleting a historical joint transfer gives the surviving movement its own 
  assert.equal(remaining.quantityExact,'1');
  assert.equal(lots(result).get('to').lots[0].costBasisExact,null);
 });
+
+test('Ledger: one native fee owner across debit roles, files, restore and conflicting reimports',()=>{
+ const opening={'Operation Date':date(1),'Operation Amount':'3'};
+ const out={'Operation Date':date(2),'Operation Type':'OUT','Operation Hash':hash('b'),'Operation Amount':'1.1','Operation Fees':'0.1'};
+ const fee={...out,'Operation Type':'FEES','Operation Amount':'0.1'};
+ const base=restore(take(blankModel(),ledger([opening])).draft);
+ const review=(m,rows)=>planBookingFileSelection(m,[ledger(rows)],{});
+ for(const type of ['OUT','DELEGATE','UNDELEGATE','WITHDRAW_UNBONDED']){
+  const owner={...out,'Operation Type':type};
+  for(const other of [fee,{...fee,'Operation Fees':''},{...fee,'Operation Amount':''}]){
+   const files=[ledger([other,other],'a.csv'),ledger([owner],'b.csv')];
+   const saved=restore(take(base,...files).draft);
+   assert.equal(quantity(saved,'BTC'),type==='OUT'?'1.9':'2.9');
+   assert.equal(saved.bookings.filter(b=>b.type==='fee').length,1);
+   assert.equal(take(saved,...files.reverse()).draft,saved);
+   assert.equal(take(saved,ledger([owner])).draft,saved);
+   for(const change of [fee,{...fee,'Operation Date':date(3)},{...fee,'Operation Hash':hash('B')}]){
+    assert.equal(review(saved,[change]).draft,saved);
+   }
+  }
+  for(const conflict of [{'Operation Amount':'0.2'},{'Operation Fees':'0.2'},{'Operation Date':date(3)},{Status:'Failed'}]){
+   const result=review(base,[owner,{...fee,...conflict}]);
+   assert.equal(result.draft,base);
+   assert.match(result.findings[0].reason,/Gebührenbeleg/);
+  }
+ }
+ const only=restore(take(base,ledger([fee])).draft);
+ assert.equal(review(only,[out]).draft,only);
+ assert.equal(review(base,[{...fee,'Operation Fees':''}]).draft,base);
+ const mixed=review(base,[out,{...fee,'Operation Amount':'0.2'},
+  {...opening,'Operation Date':date(3),'Operation Hash':hash('c'),'Operation Type':'REWARD'}]);
+ assert.deepEqual(mixed.draft.bookings.map(b=>b.type).sort(),['deliver_in','reward']);
+ assert.equal(mixed.findings.length,1);
+});
+
+test('Ledger fee ownership respects legacy IDs, removed accounts, binding, denomination and liquid swap atomicity',()=>{
+ const input={'Operation Date':date(1),'Operation Amount':'3'};
+ const out={'Operation Date':date(2),'Operation Type':'OUT','Operation Hash':hash('b'),'Operation Amount':'1.1','Operation Fees':'0.1'};
+ const fee={...out,'Operation Type':'FEES','Operation Amount':'0.1'};
+ const base=restore(take(blankModel(),ledger([input])).draft);
+ const review=(m,rows)=>planBookingFileSelection(m,[ledger(rows)],{});
+ const saved=restore(take(base,ledger([out])).draft);
+ const removed=restore(preparePortfolioRemoval(saved,{kind:'account',ids:[saved.positions[0].accountId]}));
+ assert.match(review(removed,[fee]).findings[0].reason,/Gelöschter Gebührenbeleg/);
+ const {scopeId,timestamp,type,txid}=ledger([out]).document.operations[0];
+ const oldId=sourceDigest(JSON.stringify([scopeId,timestamp,type,txid]));
+ for(const b of saved.bookings.filter(b=>b.type!=='deliver_in')){
+  const s=b.importSource;
+  s.externalId=s.externalId.replace(s.fileId,oldId);
+  s.fileId=oldId;
+ }
+ const legacy=restore(saved);
+ assert.equal(take(legacy,ledger([fee,out])).draft,legacy);
+ assert.match(review(legacy,[fee]).findings[0].reason,/anderen Operation/);
+ for(const row of [out,fee]){
+  const changed=review(legacy,[{...row,'Operation Date':date(4),'Operation Hash':hash('B')}]);
+  assert.equal(changed.draft,legacy);
+  assert.match(changed.findings[0].reason,/gespeicherten Abgang/);
+ }
+ const edited=structuredClone(base);
+ Object.assign(edited.positions[0],{symbol:'ETH',coinId:'ethereum'});
+ assert.match(review(edited,[out]).findings[0].reason,/gebundene BTC-Konto/);
+ for(const [rows,reason] of [
+  [[out,{...fee,'Account xpub':'different-owner'}],/Konto/],
+  [[{...fee,'Operation Fees':'0.000000001','Operation Amount':'0.000000001'}],/Netzwerkeinheit/],
+  [[{...out,'Currency Ticker':'LINK'}],/Gebührenwährung/],
+  [[{...out,'Currency Ticker':'ETH'},{...fee,'Currency Ticker':'ETH','Operation Fees':'0.2'},
+    {...input,'Currency Ticker':'stETH','Operation Date':date(2),'Operation Hash':hash('b')}],/widerspricht/],
+ ]){
+  const result=review(base,rows);
+  assert.equal(result.draft,base);
+  assert.match(result.findings[0].reason,reason);
+ }
+});
+
+for(const type of ['OUT','FEES']){
+ test('Ledger partial preview keeps independent income when '+type+' lacks a fee',()=>{
+  const model=blankModel();
+  const input=ledger([
+   {'Operation Date':date(1),'Operation Type':type,'Operation Amount':'0.1','Operation Fees':'','Operation Hash':hash('b')},
+   {'Operation Date':date(2),'Operation Type':'REWARD','Operation Amount':'0.3','Operation Fees':'0','Operation Hash':hash('c')},
+  ]);
+  const partial=planBookingFileSelection(model,[input],{});
+  assert.deepEqual(partial.draft.bookings.map(b=>b.type),['reward']);
+  assert.equal(quantity(partial.draft,'BTC'),'0.3');
+  assert.equal(partial.findings.length,1);
+  assert.match(partial.findings[0].reason,/Gebühr oder Nullgebühr nicht belegt/);
+  assert.equal(planBookingFileSelection(restore(partial.draft),[input],{}).count,0);
+  const strict=planBookingFileSelection(model,[input]);
+  assert.equal(strict.draft,model);
+  assert.match(strict.reports[0].blocked,/Gebühr oder Nullgebühr nicht belegt/);
+ });
+}
+
+for(const [base,token] of [['ETH','stETH'],['AVAX','sAVAX'],['stETH','ETH'],['sAVAX','AVAX']]){
+ test('Ledger liquid staking owns both legs across split reimports: '+base+' to '+token,()=>{
+  const opening={'Operation Date':date(1),'Currency Ticker':base,'Operation Amount':'4'};
+  const out={'Operation Date':date(2),'Currency Ticker':base,'Operation Type':'OUT','Operation Amount':'2','Operation Fees':'0','Operation Hash':hash('b')};
+  const into={...out,'Operation Type':'IN','Currency Ticker':token,'Account xpub':'synthetic-target','Operation Amount':'1.9'};
+  const start=restore(take(blankModel(),ledger([opening])).draft);
+  const review=(model,rows)=>planBookingFileSelection(model,[ledger(rows)],{});
+  const pair=restore(take(start,ledger([into],'a.csv'),ledger([out],'b.csv')).draft);
+  assert.equal(quantity(pair,base.toUpperCase()),'2');
+  assert.equal(quantity(pair,token.toUpperCase()),'1.9');
+  assert.equal(take(pair,ledger([out,into])).draft,pair);
+  const held=(model,rows)=>{
+   const plan=review(model,rows);
+   assert.equal(plan.count,0);
+   assert.equal(plan.draft,model);
+   assert.match(plan.findings[0].reason,/Liquid Staking/);
+  };
+  held(pair,[into]);
+  const old=structuredClone(pair),swap=old.bookings.find(b=>b.type==='swap');
+  const entry=old.journalEntries.find(j=>j.id===swap.journalEntryId);
+  assert.equal(entry.evidenceIds.length,3);
+  entry.evidenceIds.pop();
+  swap.importSource.ownedSnapshot=bookingOwnership(old,swap);
+  const legacy=restore(old);
+  held(legacy,[into]);
+  assert.equal(take(legacy,ledger([into,out])).draft,legacy);
+  const removed=restore(preparePortfolioRemoval(pair,{kind:'booking',ids:[swap.id]}));
+  held(removed,[into]);
+  held(removed,[{...into,'Operation Date':date(5)}]);
+  held(pair,[{...into,'Operation Date':date(3),'Operation Hash':hash('B')}]);
+  held(pair,[{...into,'Operation Amount':'3'}]);
+  const received=restore(take(start,ledger([into])).draft);
+  held(received,[out,into]);
+  held(start,[out,{...into,'Operation Date':date(3)}]);
+  held(start,[out,{...into,Status:'Failed'}]);
+  held(start,[out,{...into,'Operation Fees':'0.2'}]);
+  held(start,[out,into,{...into,'Account xpub':'other-target'}]);
+  const mixed=review(start,[out,into,{...into,'Operation Amount':'2'},
+   {...opening,'Operation Date':date(4),'Operation Hash':hash('c'),'Operation Type':'REWARD'}]);
+  assert.equal(mixed.count,1);
+  assert.equal(mixed.draft.bookings[0].type,'reward');
+  assert.equal(mixed.findings.length,1);
+ });
+}

@@ -4,7 +4,10 @@ import {fetchEthereumHistory} from '../src/ethereum-history.js';
 import {parseLedgerLiveCSV,previewLedgerLive} from '../src/ledger-live.js';
 import {historyEventId} from '../src/wallet-history-core.js';
 import {acceptHistory,ethereumHistoryWalletScope,ethereumHistoryScopeChanged,historyPreview} from '../src/wallet-history-state.js';
-import {backup,safeImport} from '../src/model.js';
+import {planBookingFileSelection} from '../src/shared-import.js';
+import {inspectCSVBytes} from '../src/csv-intake.js';
+import {previewNativeWalletImport} from '../src/native-wallet-import.js';
+import {blankModel,backup,safeImport} from '../src/model.js';
 import {ledgerCSV,ledgerModel} from './ledger-live-fixture.mjs';
 import {B,C,H} from './ethereum-history-fixtures.mjs';
 import {address,contract,card26Provider,expectedEvents,expectedDeltas,card26LedgerModel,ledgerXpub,
@@ -207,9 +210,9 @@ test('Card 26: incompatible Ledger identity, chain, locator, fee, quantity and c
 });
 
 const {log,trace}=ethereumLedgerRows;
-async function ethereumModel(){
+async function ethereumModel(protocol=false,nativeOut=false){
  let model=addCard26EthereumPositions(ledgerModel());
- const result=await fetchHistory(card26Provider(),{wallets:[{accountId:'own',address}]});
+ const result=await fetchHistory(card26Provider({protocol,nativeOut}),{compareRange:protocol,wallets:[{accountId:'own',address}]});
  // Add equal-valued events in the same transaction at different locators.
  for(const [kind,index] of [['log','3'],['instruction','2']]){
   const event=result.replay.events.find(e=>e.locator.kind===kind&&e.locator.index===index);
@@ -331,4 +334,193 @@ test('Card 26: an unobserved single raw unit on a second contract cannot cancel 
  assert.deepEqual(r.range.rows.map(x=>x.difference),['0','0','1']);
  assert.deepEqual(r.range.rows[2],{contract:second,start:String(initial),end:String(initial+1n),delta:'0',difference:'1'});
  assert.equal(r.coverage,'partial');
+});
+
+test('Card 26: exact native receipt and transactionless withdrawal link only to their own scanner event',async()=>{
+ const {native,withdrawal}=ethereumLedgerRows,model=await ethereumModel(true);
+ for(const m of [model,safeImport(JSON.parse(backup(model,{includeHistory:true})))]){
+  const before=JSON.stringify(m),p=previewEthereum(m,[native,withdrawal]);
+  assert.deepEqual(p.operations.map(r=>[r.overlap?.kind,r.walletReferences[0]?.quantityBaseUnits,r.issues]),[
+   ['subindex','200',[]],['withdrawal','2000000000',[]]
+  ]);
+  assert.equal(p.writeEnabled,false);
+  for(const row of [native,withdrawal]){
+   const ref=row['Operation Hash'];
+   for(const patch of [{'Operation Type':'OUT'},{'Operation Fees':''},{'Operation Fees':'0.000000000000000001'},
+    {'Operation Amount':'0.000000000000000201'},{'Operation Date':'2025-01-03T00:00:00Z'},
+    {'Account xpub':C},{'Operation Hash':ref.replace(/0x\w+$/,H(45))},{'Operation Hash':ref.replace('155:1:','155:5:')}]){
+    const [wrong]=previewEthereum(m,[{...row,...patch}]).operations;
+    assert.equal(wrong.overlap,null);assert.deepEqual(wrong.walletReferences,[]);
+   }
+   assert.equal(previewEthereum(m,[row],()=>true).operations[0].overlap,null);
+   const duplicate={...row,'Operation Hash':ref.replace(/0x\w+$/,H(45))};
+   assert.ok(previewEthereum(m,[row,duplicate]).operations.every(r=>!r.overlap));
+  }
+  for(const ref of [withdrawal['Operation Hash'].replace(':55:',':56:'),withdrawal['Operation Hash'].replace(':81:',':80:'),H(1)])
+   assert.equal(previewEthereum(m,[{...withdrawal,'Operation Hash':ref}]).operations[0].overlap,null);
+  assert.equal(JSON.stringify(m),before);
+ }
+ assert.equal(previewEthereum(await ethereumModel(),[withdrawal]).operations[0].overlap,null);
+ for(const mutate of [
+  (s,e)=>{e.source='provider';},(s,e)=>{e.recipient=C;},s=>s.issues.push('withdrawals-unavailable')
+ ]){
+  const copy=structuredClone(model),session=copy.walletHistory.sessions.find(s=>s.walletKey==='w02-eth');
+  mutate(session,session.events.find(e=>e.locator.kind==='withdrawal'));
+  assert.equal(previewEthereum(copy,[withdrawal]).operations[0].overlap,null);
+ }
+});
+
+test('Card 26: local references never book a second ETH inflow through the financial importer',()=>{
+ const model=blankModel(),rows=Object.values(ethereumLedgerRows);
+ const file=inspectCSVBytes(Buffer.from(ethereumLedgerCSV(rows)),{name:'synthetic-ledger.csv'});
+ const held=planBookingFileSelection(model,[file],{accounts:{},transfers:{}});
+ assert.equal(held.count,0);assert.equal(held.draft,model);assert.equal(held.findings.length,rows.length);
+ for(const row of rows){
+  const {operations}=parseLedgerLiveCSV(ethereumLedgerCSV([row])),m=blankModel();
+  const p=previewNativeWalletImport(m,{operations,receipts:[]},{partial:true});
+  assert.equal(p.draft,m);assert.match(p.findings[0].reason,/Ethereum.*Vorschau/);
+  assert.throws(()=>previewNativeWalletImport(m,{operations,receipts:[]}),/Ethereum.*Vorschau/);
+ }
+});
+
+test('Card 26: direct ETH outgoing ties one principal and its exact own receipt fee to one row',async()=>{
+ const {outgoing}=ethereumLedgerRows,model=await ethereumModel(true,true);
+ for(const m of [model,safeImport(JSON.parse(backup(model,{includeHistory:true})))]){
+  const before=JSON.stringify(m),preview=previewEthereum(m,[outgoing]);
+  const [row]=preview.operations;
+  assert.deepEqual(row.issues,[]);
+  assert.equal(row.overlap.kind,'subindex');
+  assert.deepEqual(row.walletReferences.map(e=>[e.id,e.type,e.quantityBaseUnits]),[
+   [row.overlap.eventId,'outgoing','-17'],[row.overlap.feeEventId,'fee','-6']]);
+  assert.equal(preview.writeEnabled,false);
+  assert.equal(row.movement,null);
+  assert.equal(JSON.stringify(m),before);
+ }
+});
+
+test('Card 26: own gas is never inferred, shared, already included or counted twice',async()=>{
+ const {outgoing}=ethereumLedgerRows,model=await ethereumModel(true,true);
+ const reject=(m,rows)=>{
+  const before=JSON.stringify(m),preview=previewEthereum(m,rows);
+  const [row]=preview.operations;
+  assert.equal(row.overlap,null);
+  assert.deepEqual(row.walletReferences,[]);
+  assert.ok(row.issues.length);
+  assert.equal(preview.writeEnabled,false);
+  assert.equal(JSON.stringify(m),before);
+ };
+ for(const patch of [
+  {'Operation Type':'IN'}, {'Operation Fees':''},{'Operation Fees':'0'},{'Operation Fees':'0.000000000000000005'},
+  {'Operation Amount':'0.000000000000000023'},{Status:'Failed'},{'Account xpub':B},
+  {'Operation Hash':H(77)},{'Operation Hash':outgoing['Operation Hash'].replace(H(10),H(11))}
+ ])reject(model,[{...outgoing,...patch}]);
+ for(const other of [outgoing, {...outgoing,'Operation Type':'FEES'},
+  {...outgoing,'Operation Hash':H(77),'Operation Type':'FEES'},
+  {...outgoing,'Operation Hash':outgoing['Operation Hash'].replace(H(10),H(11))}]){
+  reject(model,[outgoing,other]);
+ }
+ for(const change of [
+  (events,fee)=>events.splice(events.indexOf(fee),1),
+  (events,fee)=>events.push(structuredClone(fee)),
+  (events,fee,principal)=>{fee.includedInEventId=principal.id;},
+  (events,fee)=>{fee.txIndex='2';},(events,fee)=>{fee.blockHash=H(22);},
+  (events,fee)=>{fee.qualityCode='unknown';},(events,fee)=>{fee.status='failed';},
+  (events,fee)=>{fee.quantityBaseUnits='-7';},(events,fee)=>{fee.walletId='another';},
+  (events,fee,principal)=>{principal.type='internal_transfer';}
+ ]){
+  const m=structuredClone(model),events=m.walletHistory.sessions.find(s=>s.walletKey==='w02-eth').events;
+  const pair=events.filter(e=>e.txid===H(77));
+  change(events,pair.find(e=>e.type==='fee'),pair.find(e=>e.type==='outgoing'));
+  reject(m,[outgoing]);
+ }
+});
+
+async function nativeScan({edit=()=>{},omitBalanced=false,empty=false,...options}={}){
+ const provider=card26Provider({protocol:true,nativeOut:true,...options});
+ const fetcher=async(url,opts)=>{
+  const response=await provider.fetcher(url,opts),body=await response.json();
+  const {method,params}=opts.body?JSON.parse(opts.body):{};
+  if(empty&&method==='eth_getLogs')body.result=[];
+  if(empty&&/\/(transactions|token-transfers|internal-transactions)$/.test(new URL(url).pathname)){
+   body.items=[];body.next_page_params=null;
+  }
+  if(method==='eth_getBlockByNumber'&&params[1]===true){
+   if(empty)body.result.transactions=[];
+   if(omitBalanced&&params[0]==='0x9'){
+    const common={blockNumber:'0x9',blockHash:H(9),gasPrice:'0x2',input:'0x'};
+    body.result.transactions=[
+     {...common,hash:H(101),transactionIndex:'0x0',from:B,to:address,value:'0xc8'},
+     {...common,hash:H(102),transactionIndex:'0x1',from:address,to:C,value:'0xc2'}
+    ];
+   }
+   edit(body.result);
+  }
+  if(omitBalanced&&method==='eth_getBlockTransactionCountByHash'&&params[0]===H(9))body.result='0x2';
+  if(method==='eth_getBlockTransactionCountByHash'&&empty)body.result='0x0';
+  return {...response,json:async()=>body};
+ };
+ return fetchHistory({fetcher},{compareRange:true});
+}
+
+test('Card 26: finalized bodies count both self legs, gas once even on failure, excluding traces, logs and withdrawals',async()=>{
+ for(const [flags,legs] of [[{},2],[{self:true},3],[{failed:true},1]]){
+  const r=await nativeScan(flags);
+  assert.deepEqual(r.nativeWindow,{from:'8',to:'11',tipHash:H(11),status:'matched',legs,fees:2,feesWei:'12'});
+  assert.equal(r.coverage,'partial');
+  assert.equal(r.withdrawals.count,1);
+  assert.equal(r.tokenWindow.logs,2);
+ }
+});
+
+test('Card 26: missing bodies are unavailable, verified empty blocks have no direct effects',async()=>{
+ const empty=await nativeScan({empty:true});
+ assert.equal(empty.nativeWindow?.status,'empty',JSON.stringify(empty.issues));
+ assert.equal(empty.nativeWindow.feesWei,'0');
+ const missing=await nativeScan({empty:true,edit:block=>{if(block.number==='0x8')delete block.transactions;}});
+ assert.equal(missing.nativeWindow.status,'unavailable');
+ assert.equal(missing.nativeWindow.feesWei,undefined);
+ assert.equal(missing.coverage,'partial');
+});
+
+test('Card 26: net zero omissions, omitted debit, wrong index, amount, duplicate, short body and fork all block acceptance',async()=>{
+ for(const options of [
+  {omitBalanced:true}, // missing pair, even when 6 Wei of gas would cancel its net
+  {omitDebit:true},
+  ...[
+   txs=>{txs[1].to=address;},
+   txs=>{txs[1].transactionIndex='0x0';},
+   txs=>{txs[0].value='0xc9';},
+   txs=>{txs[1].hash=txs[0].hash;},
+   txs=>{txs.pop();},
+   (txs,block)=>{block.parentHash=H(44);},
+   txs=>{txs[1].type='0x3';}
+  ].map(change=>({edit:block=>{if(block.number==='0xa')change(block.transactions,block);}}))
+ ]){
+  const r=await nativeScan(options);
+  assert.deepEqual(r.issues,['native-window-conflict']);
+  assert.equal(r.replay,null);
+  assert.equal(r.restartRequired,true);
+ }
+});
+
+test('Card 26: known older receipts constrain the full list even when recent RPC logs are empty or unavailable',async()=>{
+ for(const unavailable of [false,true]){
+  const scan=hiddenSelf=>{
+   const p=card26Provider({finalHeight:140,protocol:true,hiddenSelf});
+   return fetchHistory(p,{compareRange:true,fetcher:async(url,opts)=>{
+    if(unavailable&&JSON.parse(opts.body||'{}').method==='eth_getLogs')
+     return {ok:true,json:async()=>({id:1,jsonrpc:'2.0',result:null})};
+    return p.fetcher(url,opts);
+   }});
+  };
+  const clean=await scan(false);
+  assert.equal(clean.tokenWindow?.from,'13',JSON.stringify(clean.issues));
+  assert.equal(clean.tokenWindow.status,unavailable?'unavailable':'empty');
+  assert.equal(clean.events.filter(e=>e.locator.kind==='log').length,2);
+  assert.equal(clean.coverage,'partial');
+  const conflict=await scan(true);
+  assert.equal(conflict.replay===null,true,JSON.stringify(conflict.tokenWindow));
+  assert.deepEqual(conflict.issues,['token-receipt-conflict']);
+  assert.equal(conflict.restartRequired,true);
+ }
 });

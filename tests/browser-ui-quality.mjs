@@ -14,6 +14,7 @@ const sharedCrossRun=process.env.GITHUB_JOB==='quality-cross'&&process.env.UI_QU
 const dedicatedCrossChecks=new Set(['./browser-flatex-native-ui.mjs','./browser-flatex-native-commit.mjs']);
 for(const check of [
  './browser-card29-cmc-private.mjs',
+ './browser-local-cmc.mjs',
  './browser-md3-empty-states.mjs',
  './browser-navigation-installation.mjs',
  './browser-modal-lifecycle.mjs',

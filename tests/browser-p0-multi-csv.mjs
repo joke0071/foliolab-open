@@ -33,7 +33,7 @@ import {swapOpeningRows,swapFeeRows,swapBalances,swapCSV} from './card16-kraken-
 import * as rd2Bitpanda from './ap43-rd2-fixture.mjs';
 import * as rd2Identity from './ap43-rd2-identity-fixture.mjs';
 import {pickerCancellationFixture} from './ap43-rd6-cancellation-fixture.mjs';
-import {rd6Baseline,rd6Cases,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
+import {mixedActionFiles,rd6Baseline,rd6Cases,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const groupsOnly=process.argv.includes('--rd3-groups');
@@ -75,6 +75,26 @@ async function run(name){
  await context.addInitScript(()=>{
   const put=IDBObjectStore.prototype.put,transactions=new WeakMap();
   window.importWrites=[];
+  if(location.search==='?page=more'&&location.hash==='#moreData'){
+   // Observe the app's own reads without opening an extra database connection.
+   const trace=window.exportStartup={reads:0,readErrors:0,controllerChanges:0};
+   navigator.serviceWorker?.addEventListener('controllerchange',()=>trace.controllerChanges++);
+   window.addEventListener('foliolab:ready',()=>trace.ready=true);
+   window.addEventListener('foliolab:startup-error',()=>trace.failed=true);
+   const get=IDBObjectStore.prototype.get;
+   IDBObjectStore.prototype.get=function(key){
+    const request=get.apply(this,arguments);
+    if(this.name==='records'&&key==='portfolio'){
+     trace.reads++;
+     request.addEventListener('success',()=>{
+      const revision=request.result?.revision;
+      trace.revision=Number.isSafeInteger(revision)?revision:null;
+     });
+     request.addEventListener('error',()=>trace.readErrors++);
+    }
+    return request;
+   };
+  }
   let next=0;
   IDBObjectStore.prototype.put=function(value,key){
    if(key==='portfolio'||String(key).startsWith('booking-undo/')){
@@ -144,9 +164,33 @@ async function run(name){
   assert.deepEqual(substantive(after.model),substantive(previous.model));
  };
  let passwordConfigured=false;
- const exportThroughUI=async({encrypted=false,full=false}={})=>{
-  await page.goto(app('?page=more#moreData'));
-  await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+ const exportState=(mark=false)=>page.evaluate(mark=>{
+  if(mark)window.exportSourceDocument=true;
+  const text=document.querySelector('#portfolioStorageState')?.textContent??'';
+  return {sourceDocument:!!window.exportSourceDocument,document:document.readyState,visibility:document.visibilityState,
+   destination:location.search==='?page=more'&&location.hash==='#moreData',
+   dialogOpen:!!document.querySelector('dialog[open]'),controlled:!!navigator.serviceWorker?.controller,
+   storage:!text?'absent':text.includes('IndexedDB aktiv')?'active':text.includes('wird geprüft')?'pending':
+    text.includes('veraltet')?'stale':text.includes('nicht verfügbar')?'unavailable':text.includes('Bisheriger')?'legacy':'other',
+   startup:window.exportStartup};
+ },mark).catch(()=>null);
+ const exportThroughUI=async({encrypted=false,full=false,expectedRevision}={})=>{
+  const before=await exportState(true);
+  let navigations=0,response;
+  const navigated=frame=>{if(frame===page.mainFrame())navigations++;};
+  const report=async outcome=>console.log(name+' CSV export readiness',JSON.stringify({
+   outcome,expectedRevision,before,navigations,http:response?.status(),viaWorker:response?.fromServiceWorker(),
+   after:await exportState(),pageErrors:jsErrors.length
+  }));
+  page.on('framenavigated',navigated);
+  try{
+   response=await page.goto(app('?page=more#moreData'));
+   await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+   if(expectedRevision!==undefined)await report('ready');
+  }catch(error){
+   await report('failed');
+   throw error;
+  }finally{page.off('framenavigated',navigated);}
   if(encrypted){
    await page.locator('#backupPasswordSetup > summary').click();
    if(!passwordConfigured){
@@ -463,6 +507,16 @@ async function run(name){
    assert.equal(replayJournalQuantities(after.model,{includeCosts:true}).costs.get(after.model.positions.find(p=>p.symbol==='BNB').id).costBasisExact,null);
    await undo(before);
   }
+  await reset();
+  const conflictDisk=await readDisk(page);
+  const splitReward={...rd4Reward,Asset:'ETH','Product ID':'RD4-ETH'};
+  await picker(csvFile('RD4-Konflikt.csv',rd4CSV([
+   {...custodyDeposit,'Transaction ID':rd4Stake['Transaction ID']},rd4Stake,splitReward
+  ])),true);await preview();
+  assert.match(await page.locator('#csvReview').innerText(),/Reward-Ziel im getrennten Spot-.*Earn-Bestand/);
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.keyboard.press('Escape');await closed();
+  assert.deepEqual(await readDisk(page),conflictDisk);
   await reset(manualEarn());
   const earnStake={...rd4Stake,'In/Out':'incoming'};
   const earnUnstake={...rd4Stake,'Transaction ID':'RD4-AUDIT-EARN-RETURN','Transaction Type':'transfer(unstake)',
@@ -663,6 +717,15 @@ async function run(name){
   const hold=rd6HoldReasons.cancellation;
   assert.deepEqual(beforeRD6.model.positions.map(p=>p.quantityExact).sort(),['1.25','90']);
   for(const [entry,select] of [['Picker',files=>picker(files,true)],['Drop',drop]]){
+   await select(mixedActionFiles());await preview();
+   await page.locator('#csvReviewStatus').filter({hasText:/0 neue Buchungen.*3 offen/}).waitFor();
+   const mixed=page.locator('#csvReview [data-import-case] > summary').filter({hasText:/Barausgleich.*Geldbeleg.*Wechselkurs.*Kauflose/});
+   assert.equal(await mixed.count(),3);
+   assert.ok(await page.locator('#saveDialog').isDisabled());
+   assert.ok(await page.locator('#saveDialog').isHidden());
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await readDisk(page),diskBeforeRD6);
+   assert.deepEqual(await writes(),writesBeforeRD6);
    for(const [scenario,reason] of Object.entries({explicitDeposit:null,...rd6HoldReasons,linked:hold,reversed:hold,repeated:hold})){
     await select(selections[scenario]);
     await preview();
@@ -713,6 +776,50 @@ async function run(name){
   assert.deepEqual(jsErrors,[]);
   console.log(name+' AP43.RD.6 · Gutschrift offen, Differenz ohne Gebührenannahme, vier Stornobelege, Picker/Drop, Abbruch, Wiederimport und Undo');
   if(rd6Only)return;
+  await reset();
+  const openingBTC={'Operation Date':'2025-01-01T01:00:00Z','Operation Amount':'3'};
+  const debitBTC={'Operation Date':'2025-01-01T02:00:00Z','Operation Type':'OUT','Operation Hash':'b'.repeat(64),
+   'Operation Amount':'1.1','Operation Fees':'0.1'};
+  const feeBTC={...debitBTC,'Operation Type':'FEES','Operation Amount':'0.1'};
+  await picker(ledger('Anfang.csv',[openingBTC]));await preview();await save();
+  const beforeDebit=await read(),beforeDebitDisk=await readDisk(page);
+  await picker(ledger('Konflikt.csv',[debitBTC,{...feeBTC,'Operation Amount':'0.2'}]));await preview();
+  await page.locator('[data-import-case] summary').filter({hasText:/Gebührenbeleg widerspricht/}).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),beforeDebitDisk);
+  const pairedBTC=[ledger('Abgang.csv',[debitBTC]),ledger('Gebühr.csv',[feeBTC])];
+  await picker(pairedBTC);await preview();await save();await open(page);
+  const afterDebit=(await read()).model,afterDebitDisk=await readDisk(page);
+  assert.equal(afterDebit.positions.find(p=>p.symbol==='BTC').quantityExact,'1.9');
+  assert.equal(afterDebit.bookings.filter(b=>b.type==='fee').length,1);
+  await drop(pairedBTC.reverse());await closed();
+  await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+  assert.deepEqual(await readDisk(page),afterDebitDisk);
+  await undo(beforeDebit);
+  console.log(name+' Ledger Live · gemeinsame Gebühr, Konflikt, Reload, Wiederimport und Undo');
+  await reset();
+  const stakingOut={'Operation Date':'2025-01-02T02:00:00Z','Operation Type':'OUT','Currency Ticker':'ETH',
+   'Operation Hash':'a'.repeat(64),'Operation Amount':'2.01','Operation Fees':'0.01'};
+  const stakingIn={...stakingOut,'Operation Type':'IN','Currency Ticker':'stETH','Account xpub':'synthetic-staking-target',
+   'Operation Amount':'1.9','Operation Fees':'0'};
+  await picker(ledger('Start.csv',[{...ethIn,'Operation Amount':'4'}]));await preview();await save();
+  const beforeStaking=await read(),stakeFiles=[ledger('Ausgang.csv',[stakingOut]),ledger('Zugang.csv',[stakingIn])];
+  await picker(stakeFiles);await preview();await save();await open(page);
+  const stakeDisk=await readDisk(page),stakeModel=(await read()).model;
+  assert.equal(stakeModel.positions.find(p=>p.symbol==='STETH').quantityExact,'1.9');
+  assert.equal(stakeModel.positions.find(p=>p.symbol==='ETH').quantityExact,'1.99');
+  assert.equal(stakeModel.bookings.filter(b=>b.type==='swap').length,1);
+  await picker(stakeFiles[1]);await preview();
+  await page.locator('[data-import-case] summary').filter({hasText:/Tausch bereits gebunden/}).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),stakeDisk);
+  await drop(stakeFiles.reverse());await closed();
+  await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+  assert.deepEqual(await readDisk(page),stakeDisk);
+  await undo(beforeStaking);
+  console.log(name+' Ledger Liquid Staking · beide Seiten, Teilbeleg gesperrt, Wiederimport und Undo');
   await reset();
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await open(page);
@@ -1617,7 +1724,7 @@ async function run(name){
    assert.equal(posted.revision,before.revision+1);
    assertKrakenCombination(posted.model);
    if(index===0){
-    const archive=await exportThroughUI();
+    const archive=await exportThroughUI({expectedRevision:posted.revision});
     await cleanProfile(async target=>{
      await restoreThroughUI(target,archive);
      const restored=await read(target);

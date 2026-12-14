@@ -130,3 +130,7 @@ export function rangedPayment(previous,amount){
   packet.principal.range=range;
   return packet;
 }
+
+// One S of the final purchase stays liquid throughout the delegation.
+export const splitBuys = [pairedBuys[0],{...pairedBuys[1],quantity:'8.000000000000000003'},
+  {...pairedBuys[2],quantity:'33.000000000000000001'}];

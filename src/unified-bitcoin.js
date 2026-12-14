@@ -1,7 +1,7 @@
 import {importWasDeleted} from './import-identity.js';
 /** UH02: economic backfill into the existing journal. Scanned quantities stay authoritative. */
 import {parseCSV} from './csv-import.js';
-import {parseBittrEvidence,validatePurchaseEvidence,emptyPurchaseEvidence,previewPurchaseEvidence,confirmPurchaseEvidence} from './purchase-evidence.js';
+import {activePurchaseLinks,parseBittrEvidence,validatePurchaseEvidence,emptyPurchaseEvidence,previewPurchaseEvidence,confirmPurchaseEvidence} from './purchase-evidence.js';
 import {looksLikeLedgerLiveCSV,parseLedgerLiveCSV} from './ledger-live.js';
 import {validateHistorySession,bitcoinHistoryScope} from './wallet-history-state.js';
 import {replayWalletHistory} from './wallet-history-core.js';
@@ -54,6 +54,25 @@ function scope(model,positionId){
  if(!ledgerQuantityAudit(model).ok)throw Error('Bestehendes Journal stimmt nicht mit den Beständen überein.');
  return {p,session};
 }
+// A documentary link may describe a subset or a manual candidate. Economic
+// backfill requires the entire verified output set of this exact transaction.
+function payoutHold(group,links,claimed){
+ if(!group.events.length||group.events.some(e=>e.txid!==group.txid))
+  return 'Keine bestätigten eigenen Ausgänge mit derselben TxID. Zeit und Betrag allein reichen nicht.';
+ const received=group.events.reduce((sum,e)=>sum+BigInt(e.quantityBaseUnits),0n);
+ if(received*10n**10n!==units(group.netBTC))
+  return 'Die Nettomenge aller Bittr-Belege stimmt nicht mit der Summe aller eigenen Ausgänge dieser TxID überein.';
+ if(group.status==='linked'){
+  const linked=links.get(group.receipts[0].id);
+  const ids=new Set(linked.events.map(ref=>ref.id));
+  if(ids.size!==group.events.length||group.events.some(e=>!ids.has(e.id)))
+   return 'Die bestätigte Zuordnung umfasst nicht genau die eigenen Ausgänge dieser TxID.';
+ }else if(group.status!=='exact'||group.events.some(e=>claimed.has(e.id)))
+  return 'Die eigenen Ausgänge sind bereits anders zugeordnet oder die gespeicherten Belege haben sich geändert.';
+ if(new Set(group.receipts.map(r=>r.timestamp.slice(0,10))).size!==1)
+  return 'Die Kaufbelege verteilen sich auf mehrere UTC-Tage. Keine gemeinsame Buchung mit vermutetem Kaufdatum.';
+ return null;
+}
 /** Pure preview: each group is all own verified vouts for a tx, never a txid-wide dedupe. */
 export function previewUnifiedBitcoin(model,input,positionId){
  const {p,session}=scope(model,positionId),state=validatePurchaseEvidence(model.purchaseEvidence??emptyPurchaseEvidence());
@@ -69,16 +88,19 @@ export function previewUnifiedBitcoin(model,input,positionId){
   observations.set(observation.id,observation);
  }
  for(const row of observations.values())if(row.events.some(ref=>!session.events.some(e=>e.id===ref.id&&fingerprint(e)===ref.fingerprint)))throw Error('Ledger-Nachweis nach Historienänderung erneut prüfen.');
+ const links=activePurchaseLinks(state),claimed=new Set();
+ for(const link of new Set(links.values()))for(const ref of link.events)claimed.add(ref.id);
  const groups=previewPurchaseEvidence(model,input.receipts||[],session,p.accountId).map(g=>{
   const id=key(p,g.txid),existing=model.bookings.find(b=>b.id===id),record=model.journalEntries.find(j=>j.id===id),f=facts(g);
   const references=[...observations.values()].filter(r=>r.txid===g.txid).map(r=>r.id).sort();
-  let status=(g.status==='exact'||g.status==='linked')&&new Set(g.receipts.map(r=>r.timestamp.slice(0,10))).size===1?'new':'blocked';
+  const reason=payoutHold(g,links,claimed);
+  let status=reason?'blocked':'new';
   if(record?.type==='uh02-undo'||importWasDeleted(model,{sourceId:'unified-bitcoin-v1',externalId:id}))status='removed';
   else if(existing){
    let payload;try{payload=JSON.parse(existing.importSource.sourcePayload);}catch{}
-   status=sourceUnmodified(model,existing)&&digest(payload?.facts)===digest(f)?'existing':'blocked';
+   status=!reason&&sourceUnmodified(model,existing)&&digest(payload?.facts)===digest(f)?'existing':'blocked';
   }else if(record)status='blocked';
-  return {...g,id,facts:f,ledgerRefs:references,status};
+  return {...g,id,facts:f,ledgerRefs:references,status,...(status==='blocked'?{reason:reason??'Die vorhandene Kaufbuchung stimmt nicht mit den aktuellen Belegen überein.'}:{})};
  });
  if(groups.length>1000)throw Error('Zu viele Kaufgruppen.');
  return {positionId,groups,excluded,ledgerCount:ledger.length,observations:[...observations.values()],unknownIncoming:session.events.filter(e=>e.type==='incoming'&&!groups.some(g=>g.events.some(x=>x.id===e.id))).length,
@@ -97,7 +119,7 @@ export function confirmUnifiedBitcoin(model,input,positionId,{baseline,confirmed
  if(!confirmed||!externalFunding)throw Error('Käufe und Finanzierung außerhalb aller erfassten Konten ausdrücklich bestätigen.');
  const plan=previewUnifiedBitcoin(model,input,positionId);
  if(plan.baseline!==baseline)throw Error('Datenstand geändert. Import erneut prüfen.');
- if(plan.blocked)throw Error('Ungeklärte Kaufgruppen verhindern die gemeinsame Übernahme.');
+ if(plan.blocked)throw Error('Ungeklärte Kaufgruppen verhindern die gemeinsame Übernahme. '+plan.groups.find(g=>g.status==='blocked').reason);
  if(plan.excluded&&!bitcoinOnly)throw Error('Nicht zugeordnete Ledger-Bereiche ausdrücklich ausschließen.');
  const {p,session}=scope(model,positionId);let draft=structuredClone(model);
  if(plan.observations.length){const state=validatePurchaseEvidence(draft.purchaseEvidence??emptyPurchaseEvidence()),all=new Map((state.bitcoinLedger||[]).map(r=>[r.id,r]));for(const r of plan.observations)all.set(r.id,r);draft.purchaseEvidence=validatePurchaseEvidence({...state,bitcoinLedger:[...all.values()]});}

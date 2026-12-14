@@ -140,7 +140,10 @@ test('independent indexed queries keep both self legs and charge a shared transa
  const run=async mode=>{
   const p=provider(),filters=[];
   const {tx,evidence}=transaction(1,{from:A,to:T,value:'0'});
-  evidence.receipt.logs=[own.log,extra.log];
+  evidence.receipt.logs=mode==='empty'?[]:[own.log,extra.log];
+  if(mode==='unrelated')evidence.receipt.logs.push(transfer(9,{from:B,to:B}).log);
+  if(mode==='hidden-self')evidence.receipt.logs.push(transfer(9,{from:A,to:A}).log);
+  if(mode==='duplicate-index')evidence.receipt.logs.push({...own.log});
   const fetcher=async(url,opts)=>{
    const {method,params}=JSON.parse(opts.body||'{}');
    const reply=data=>({ok:true,json:async()=>structuredClone(data)});
@@ -153,7 +156,10 @@ test('independent indexed queries keep both self legs and charge a shared transa
     const out=f.topics[1]!==null;
     const log={...own.log,blockNumber:'0xa'};
     if(mode==='unavailable')return rpc(null);
-    if(mode==='empty')return rpc([]);
+    if(['empty','false-empty'].includes(mode))return rpc([]);
+    if(mode==='partial-out')return rpc(out?[]:null);
+    if(mode==='partial-in')return rpc(out?null:[]);
+    if(mode==='unavailable-in'&&!out)return rpc(null);
     if(!out&&mode==='missing')return rpc([]);
     if(!out&&mode==='wrong')return rpc([{...log,data:extra.log.data}]);
     if(!out&&mode==='extra')return rpc([log,{...log,transactionHash:H(8)}]);
@@ -161,7 +167,7 @@ test('independent indexed queries keep both self legs and charge a shared transa
     return rpc(out?[log,{...extra.log,blockNumber:'0xa'},log]:[log]);
    }
    if(new URL(url).pathname.endsWith('/transactions'))return reply({items:[tx],next_page_params:null});
-   if(new URL(url).pathname.endsWith('/token-transfers'))return reply({items:mode==='empty'?[]:[extra.item,own.item],next_page_params:null});
+   if(new URL(url).pathname.endsWith('/token-transfers'))return reply({items:['empty','false-empty'].includes(mode)?[]:[extra.item,own.item],next_page_params:null});
    return p.fetcher(url,opts);
   };
   const result=await fetchEthereumHistory({...options,compareRange:true,fetcher});
@@ -174,9 +180,20 @@ test('independent indexed queries keep both self legs and charge a shared transa
  })));
  assert.deepEqual(result.tokenWindow,{from:'10',to:'137',tipHash:H(137),status:'matched',logs:2,legs:3,feesWei:'6'});
  assert.deepEqual(result.events.filter(e=>e.locator.index==='3').map(e=>e.quantityBaseUnits),['-900719925474099300000000001','900719925474099300000000001']);
- assert.equal((await run('unavailable')).result.tokenWindow.status,'unavailable');
+ const unavailable=(await run('unavailable')).result;
+ assert.equal(unavailable.tokenWindow.status,'unavailable');
+ assert.ok(unavailable.issues.includes('token-window-unavailable'));
+ assert.equal(unavailable.replay.balances.find(b=>b.contract===T).coverage,'partial');
  assert.equal((await run('empty')).result.tokenWindow.status,'empty');
- for(const mode of ['missing','wrong','extra','removed']){
+ assert.equal((await run('unrelated')).result.tokenWindow.status,'matched');
+ assert.equal((await run('unavailable-in')).result.tokenWindow.status,'unavailable');
+ for(const mode of ['false-empty','hidden-self','duplicate-index']){
+  const {result:r}=await run(mode);
+  assert.deepEqual(r.issues,['token-receipt-conflict'],mode);
+  assert.equal(r.replay,null);
+  assert.equal(r.restartRequired,true);
+ }
+ for(const mode of ['missing','wrong','extra','removed','partial-out','partial-in']){
   const {result:r}=await run(mode);
   assert.deepEqual(r.issues,['token-window-conflict'],mode);
   assert.equal(r.replay,null);

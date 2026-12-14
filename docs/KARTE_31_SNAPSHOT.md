@@ -1,6 +1,6 @@
 # Karte 31 · Verschlüsselte Momentaufnahmen
 
-**Status SW552 · isolierter Prüfpfad.** Der Release hat keine aktive Sitzung
+**Status SW573 · isolierter Prüfpfad.** Der Release hat keine aktive Sitzung
 (`reviewSession=null`), keinen Anmeldedialog und keinen Cloud-Schreibzugriff für Sync.
 Die bestehende Google-Drive-Sicherung legt einzelne Dateien an und bleibt unverändert.
 Ihr Zugriffstoken wird nicht für den neuen Speicher verwendet.

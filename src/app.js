@@ -4164,12 +4164,16 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
   event.preventDefault();
   if(benchmarkWriting)return;
   const file=$('localBenchmarkFile').files[0],status=$('localBenchmarkImportStatus'),button=event.submitter;
-  if(!file||file.size>1500000){status.textContent='Wähle eine Referenz-CSV bis 1,5 MB.';return;}
+  const control=$('localBenchmarkControl').files[0];
+  if(!file||file.size>1500000||control?.size>1500000){status.textContent='Wähle je Datei eine Referenz-CSV bis 1,5 MB.';return;}
   benchmarkWriting=true;
   status.textContent='';
   if(button)button.disabled=true;
   try{
-   const reference=parseLocalBenchmarkCSV(await file.text());
+   const [text,check]=await Promise.all([file.text(),control?.text()]);
+   if(file!==$('localBenchmarkFile').files[0]||control!==$('localBenchmarkControl').files[0])
+    throw Error('Dateiauswahl geändert. Bitte erneut importieren.');
+   const reference=parseLocalBenchmarkCSV(text,{control:check});
    const id=localBenchmarkId(reference),series=model.localBenchmarks??[];
    const existing=series.find(row=>localBenchmarkId(row)===id);
    if(existing&&JSON.stringify(existing)!==JSON.stringify(reference)){
@@ -4180,7 +4184,9 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
    benchmarkSelection=id;
    renderLocalBenchmark(selectedHistoryPeriod(wealthView().projection.days));
    event.target.reset();
-   status.textContent=existing?'Referenz bereits vorhanden.':'Referenz lokal gespeichert.';
+   status.textContent=(existing?'Referenz bereits vorhanden.':'Referenz lokal gespeichert.')+
+    (control?' VWCE-Abgleich: '+reference.points.length+' übereinstimmende Xetra-Handelstage vom '+
+     reference.points[0].date+' bis '+reference.points.at(-1).date+'. Herkunft nicht verifiziert.':'');
   }catch(error){status.textContent=error.message;}finally{
    benchmarkWriting=false;
    if(button)button.disabled=false;

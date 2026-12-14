@@ -62,7 +62,25 @@
 <div class="overview-mode-row"><div id="marketTitle" hidden><div class="market-heading-line"><strong id="marketHeading">Marktindikatoren</strong><button id="marketInfoToggle" type="button" aria-label="Marktklima: Teilweise" data-climate="gray" aria-haspopup="dialog" aria-controls="marketInfo" hidden><span class="climate-dot" aria-hidden="true"></span></button></div></div><div class="overview-switches"><div id="overviewMode" class="summary-units" role="group" aria-label="Übersichtsansicht"><button type="button" data-overview-mode="depot" aria-pressed="true">Depot</button><button type="button" data-overview-mode="market" aria-pressed="false">Markt</button></div><div class="allocation-units summary-units" role="group" aria-label="Einheit der Anlageklassen"><button type="button" data-allocation-unit="eur" aria-pressed="true">€</button><button type="button" data-allocation-unit="percent" aria-pressed="false">%</button></div></div></div>
 <div id="marketPanel" hidden><div id="marketGrid" role="group" aria-label="Marktindikatoren"></div><dialog id="marketInfo" class="app-dialog dialog-compact" role="dialog" aria-modal="true" aria-labelledby="marketClimateTitle" data-climate="gray"><div class="dialog-head"><h2 id="marketClimateTitle" tabindex="-1"><span class="climate-dot" aria-hidden="true"></span>Marktklima: <span id="marketClimateLabel">Teilweise</span></h2><button type="button" class="icon-close" data-dialog-close aria-label="Schließen">×</button></div><div class="dialog-body"><p id="marketClimateReason"></p><dl class="climate-values"><div><dt>Stimmung</dt><dd id="climateSentiment">–</dd></div><div><dt>Bewertung</dt><dd id="climateValuation">–</dd></div><div><dt>Makro-Druck</dt><dd id="climateMacro">–</dd></div></dl>
 <ul class="climate-legend" aria-label="Marktklima-Stufen"><li data-climate="blue">Abgekühlt</li><li data-climate="mint">Ausgewogen</li><li data-climate="orange">Angespannt</li><li data-climate="red">Extremphase</li></ul>
-<hr class="climate-divider"><strong class="climate-help">So liest du die Skalen</strong><p>Der Punkt zeigt den letzten Wert zwischen Tief und Hoch. Bei den beiden Stimmungsindizes reicht die Skala von 0 (Angst) bis 100 (Gier).</p><p>Tippe auf einen Indikator für Zeitraum, Datenstand und Quelle.</p><p class="climate-note">Reine Daten-Einordnung, keine Anlageberatung.</p></div><div class="dialog-footer"><button type="button" class="btn light" data-dialog-close>Verstanden</button></div></dialog><span id="marketStatus" role="status"></span></div>
+<hr class="climate-divider"><strong class="climate-help">So liest du die Skalen</strong><p>Der Punkt zeigt den letzten Wert zwischen Tief und Hoch. Bei den beiden Stimmungsindizes reicht die Skala von 0 (Angst) bis 100 (Gier).</p><p>Tippe auf einen Indikator für Zeitraum, Datenstand und Quelle.</p><details id="localIndex">
+<summary>CoinMarketCap · eigene Indexdatei vergleichen</summary>
+<p>Crypto Fear &amp; Greed · nur für diesen Dialog. Wähle eine zulässige Latest-JSON-Datei ohne Schlüssel (bis 16 KiB, Stand höchstens 48 Stunden alt). Die Herkunft wird nicht geprüft. Der Vergleich hat keinen Einfluss auf das Marktklima.</p>
+<label><input type="checkbox" autocomplete="off"> Ich darf diese Daten privat verwenden.</label>
+<input type="file" hidden accept=".json,application/json" aria-label="Lokale Indexdatei">
+<button type="button" class="btn light" disabled>JSON auswählen</button>
+<div role="status"></div>
+</details>
+<details id="localEquityIndex">
+<summary>CNN · eigene Aktienindex-Datei vergleichen</summary>
+<p>Nur für diesen Dialog. Die Herkunft wird nicht geprüft. Der Vergleich ändert weder die US-Aktienstimmung noch das Marktklima.</p>
+<p>Eigene JSON-Datei bis 16 KiB mit genau vier Feldern. Verwende den belegten UTC-Stand (unter 48 Stunden alt) und einen Wert von 0 bis 100. Beispiel mit Testdaten:</p>
+<code>{"source":"CNN", "indicator":"Fear &amp; Greed Index", "observedAt":"2040-01-01T12:00:00Z", "value":0}</code>
+<label><input type="checkbox" autocomplete="off"> Ich darf diese Aktienindexdaten privat verwenden.</label>
+<input type="file" hidden accept=".json,application/json" aria-label="Lokale Aktienindexdatei">
+<button type="button" class="btn light" disabled>Aktienindex-JSON auswählen</button>
+<div role="status"></div>
+</details>
+<p class="climate-note">Reine Daten-Einordnung, keine Anlageberatung.</p></div><div class="dialog-footer"><button type="button" class="btn light" data-dialog-close>Verstanden</button></div></dialog><span id="marketStatus" role="status"></span></div>
 </section>
 <div id="dashboardEntry" hidden><h2 class="main-header-title">Übersicht</h2><p class="main-header-subtitle">Dein Vermögen, deine Konten und Depots auf einen Blick.</p></div>
 <div class="dashboard-metrics" aria-label="Vermögen und Veränderung"><div class="dashboard-current"><span class="overview-wordmark">FolioLab</span><span class="dashboard-metric-label" id="dashboardValueLabel">Gesamtvermögen</span><strong id="totalValue" tabindex="0" aria-labelledby="dashboardValueLabel totalValue">–</strong><p class="small-help" id="totalHint"></p></div><div class="dashboard-change"><span class="dashboard-metric-label">Veränderung · gewählter Zeitraum</span><strong id="dashboardChange">–</strong><p class="small-help" id="dashboardChangeHint"></p></div></div><div id="allocationHead"></div><section id="historyValueMetric" aria-label="Zusammenfassung des Zeitraums">
@@ -197,6 +215,8 @@
     <form id="localBenchmarkImport">
      <p class="small-help" id="localBenchmarkCsvHelp">CSV-Spalten: Date, TotalReturn, Name, Ticker, MIC, ISIN, Currency. Date ist das lokale Handelsdatum, Currency die Handelswährung. VWCE auf Xetra (IE00BK5BQT80, XETR, EUR): 25.07.2019 bis 31.12.2028. Vanguard weist den Fonds-NAV in USD aus. Verwende für den Renditevergleich eine belegte Total-Return-Reihe oder ertragsbereinigte Xetra-Schlusskurse (AdjustedTotalReturn). Reine Kursreihen verwenden PriceReturn. Fremdwährungen benötigen EURPerUnit und FXDate. Weitere Referenzen für XETR, XFRA, XNYS und XNAS: 2021–2028, höchstens fünf Jahre je Referenz. Dateilimit: 1,5 MB und 2.500 Kurszeilen.</p>
      <label class="field"><span>Referenz-CSV</span><input id="localBenchmarkFile" type="file" accept=".csv,text/csv" required aria-describedby="localBenchmarkCsvHelp"></label>
+     <label class="field"><span>VWCE-Prüfdatei (optional)</span><input id="localBenchmarkControl" type="file" accept=".csv,text/csv" aria-describedby="localBenchmarkControlHelp"></label>
+     <p class="small-help" id="localBenchmarkControlHelp">Für den Tagesabgleich zwei unabhängig bezogene, zulässige Xetra-Reihen ab 25.07.2019 mit gleichem Enddatum wählen. In beiden Dateien AdjustedTotalReturn statt TotalReturn und unterschiedliche Quellen unter Name verwenden. Nur die erste Reihe wird bei Übereinstimmung gespeichert. Herkunft und Rechte selbst prüfen.</p>
      <button type="submit" class="btn outline">Referenz importieren</button>
      <button type="button" class="btn outline" id="localBenchmarkRemove" hidden>Gewählte Referenz entfernen</button>
      <p class="small-help" id="localBenchmarkImportStatus" role="status"></p>

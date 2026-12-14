@@ -1,4 +1,5 @@
 import {expectedSecurityTradingDays,localComparisonCalendar,securityTradingVenue,xetraWhitMonday2021} from './security-trading-calendar.js';
+import {units} from './decimal.js';
 import {historyIdentity} from './history-evidence-cache.js';
 /** Strict, offline historical closing-price CSV import; never reads or changes holdings. */
 const MAX_BYTES=1500000,MAX_POINTS=6500;
@@ -171,7 +172,28 @@ export function validateLocalBenchmark(series,{stored=false}={}){
  });
  return {name,symbol,mic,isin,currency,priceType,points:checked};
 }
-export function parseLocalBenchmarkCSV(text){
+// The second series is transient. Equal prices do not establish independent provenance.
+export function parseLocalBenchmarkCSV(text,{control}={}){
+ if(control===undefined)return parseBenchmark(text,false);
+ const primary=parseBenchmark(text,true),other=parseBenchmark(control,true);
+ const label=s=>s.name.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+ if(label(primary)===label(other))throw Error('Verwende unterschiedliche Quellennamen in der Spalte Name.');
+ const start=vwceReference.firstTradingDate;
+ const end=[primary,other].map(s=>s.points.at(-1).date).sort().at(-1);
+ const sessions=benchmarkTradingDays(primary,start,end);
+ let i=0;
+ for(const date of sessions){
+  const a=primary.points[i],b=other.points[i];
+  if(a?.date!==date||b?.date!==date){
+   const missing=a?.date===date?'der Prüfdatei':b?.date===date?'der Referenz':'beiden Dateien';
+   throw Error('VWCE-Abgleich am '+date+': Schlusskurs fehlt in '+missing+'.');
+  }
+  if(a.total!==b.total)throw Error('VWCE-Abgleich am '+date+': adjustierte Schlusskurse weichen ab.');
+  i++;
+ }
+ return primary;
+}
+function parseBenchmark(text,paired){
  const [first,...rows]=historyCSVRows(text);
  if(!first||rows.length<2)throw Error('Referenz-CSV benötigt eine Kopfzeile und mindestens zwei Kurstage.');
  if(rows.length>MAX_BENCHMARK_POINTS)throw Error('Die Referenz erlaubt höchstens '+MAX_BENCHMARK_POINTS+' Kurszeilen.');
@@ -184,6 +206,8 @@ export function parseLocalBenchmarkCSV(text){
     ['date','name','ticker','mic','currency'].some(key=>column(key)<0))
   throw Error('Referenz-CSV benötigt Date, Name, Ticker, MIC, Currency und genau eine Kursart: TotalReturn, AdjustedTotalReturn oder PriceReturn.');
  const [priceType]=priceTypes;
+ if(paired&&(priceType!=='adjustedTotalReturn'||columns.length!==7||column('isin')<0))
+  throw Error('VWCE-Abgleich benötigt Date, AdjustedTotalReturn, Name, Ticker, MIC, ISIN und Currency.');
  let listing;
  const points=rows.map((row,i)=>{
   if(row.length!==columns.length)throw Error('Abweichende Spaltenzahl in Zeile '+(i+2)+'.');
@@ -199,11 +223,18 @@ export function parseLocalBenchmarkCSV(text){
    throw Error('Währungssymbol widerspricht EUR. Currency enthält die Handelswährung (Zeile '+(i+2)+').');
   const date=parseDate(rawDate);
   const total=parseNumber(rawValue);
+  if(paired){
+   // Never accept distinct decimal inputs just because Number rounded them alike.
+   if(!/^\d{1,10}(?:[.,]\d{1,18})?$/.test(rawValue)||units(rawValue)!==units(total))
+    throw Error('VWCE-Abgleich am '+date+': Kurs nicht eindeutig und verlustfrei als Dezimalzahl lesbar.');
+  }
   const rate=get('eurperunit'),referenceDate=get('fxdate');
   return {date,total,...(rate||referenceDate?{rate:parseNumber(rate),referenceDate:parseDate(referenceDate)}:{})};
  });
  const listingIssue=benchmarkListingIssue(listing);
  if(listingIssue)throw Error(listingIssue);
+ if(paired&&['symbol','mic','isin','currency'].some(key=>listing[key]!==vwceReference[key]))
+  throw Error('VWCE-Abgleich nur für VWCE, XETR, IE00BK5BQT80 und EUR.');
  return validateLocalBenchmark({...listing,points:points.sort((a,b)=>a.date.localeCompare(b.date))});
 }
 export function validateLocalBenchmarks(series){

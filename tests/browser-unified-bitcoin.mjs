@@ -69,6 +69,13 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   assert.deepEqual(await read(),original,'preview must not write even a revision');
   assert.ok(!(await d.innerText()).includes('PRIVATE-IBAN'));
   const accept=d.locator('[data-unified="accept"]');assert.equal(await accept.isDisabled(),true);
+  await input.setInputFiles([csvFile('partial.csv',csv.replace('0.025,0.0002,0.0248','0.0125,0.0001,0.0124'))]);
+  await preview.getByText(/Nettomenge aller Bittr-Belege/).waitFor();
+  await d.locator('[data-unified="funding"]').check();
+  assert.ok(await accept.isDisabled());
+  assert.deepEqual(await read(),original);
+  await input.setInputFiles(files);
+  await preview.getByText(/Neuer Kauf/).waitFor();
   await d.locator('[data-unified="funding"]').check();await accept.click();
   await d.locator('[data-unified="status"]').filter({hasText:'atomar gespeichert'}).waitFor();
   const saved=await read();assert.equal(saved.revision,original.revision+1);assert.equal(saved.model.bookings.length,1);assert.equal(saved.model.bookings[0].feeEUR,9);assert.equal(saved.model.bookings[0].amountExactEUR,'491');assert.equal(saved.model.externalCashFlows[0].amountExactEUR,'500');assert.deepEqual(saved.model.positions,original.model.positions);

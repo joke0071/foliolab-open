@@ -15,7 +15,7 @@ const hashes = {
   'live-acceptance-chromium': '0724935fa1ed5da1f2ff3a88eedcc5a3197a654a40b0350167285b7629517ce4',
   'live-acceptance-cross': 'f4466f8bf21a16ccf26b57e4168a9f25befccd89d677b5ec551caab86e65dd7f',
 };
-const releaseJobs = ['live-acceptance-chromium', 'live-acceptance-cross'];
+const releaseJobs = ['live-acceptance-chromium', 'live-acceptance-firefox', 'live-acceptance-webkit'];
 const marketCacheGate = '          node tests/browser-market-cache.mjs\n';
 const cnnPreviewGate = '          node tests/browser-card30-cnn-zero.mjs\n';
 const annualReleaseGates = {
@@ -30,7 +30,10 @@ function jobBody(workflow, name) {
 }
 const originalUbuntuMirrorSetup = "          # Keep Ubuntu signatures/TLS verification; avoid the observed stalling Azure mirror.\n          if [[ -f /etc/apt/apt-mirrors.txt ]]; then\n            printf '%s\\n' 'https://archive.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null\n          fi\n          if [[ -f /etc/apt/apt-mirrors-security.txt ]]; then\n            printf '%s\\n' 'https://security.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null\n          fi\n";
 const boundedUbuntuMirrorSetup = "          # Probe bounded HTTPS Ubuntu alternatives before changing either mirror list.\n          archive_mirror=''\n          security_mirror=''\n          if [[ -f /etc/apt/apt-mirrors.txt ]]; then\n            archive_mirror=\"$(bash tools/select-ubuntu-mirror.sh archive noble)\"\n          fi\n          if [[ -f /etc/apt/apt-mirrors-security.txt ]]; then\n            security_mirror=\"$(bash tools/select-ubuntu-mirror.sh security noble)\"\n          fi\n          if [[ -f /etc/apt/apt-mirrors.txt ]]; then\n            printf '%s\\n' \"$archive_mirror\" | sudo tee /etc/apt/apt-mirrors.txt >/dev/null\n          fi\n          if [[ -f /etc/apt/apt-mirrors-security.txt ]]; then\n            printf '%s\\n' \"$security_mirror\" | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null\n          fi\n";
+const nobleSetup='          bash tools/playwright-noble-apt.sh\n';
 function normalizeUbuntuMirrorSetup(source) {
+ assert.equal(source.split(boundedUbuntuMirrorSetup+nobleSetup).length,3,'Both browser installs need the exact Noble preparation');
+ source=source.replaceAll(boundedUbuntuMirrorSetup+nobleSetup,boundedUbuntuMirrorSetup);
  assert.equal(source.split(boundedUbuntuMirrorSetup).length,3,'Both exact bounded mirror selections required');
  assert.equal(source.split(originalUbuntuMirrorSetup).length,1,'Old forced single mirror must be replaced in both paths');
  return source.split(boundedUbuntuMirrorSetup).join(originalUbuntuMirrorSetup);
@@ -172,7 +175,40 @@ function originalContractWithOnlyPinnedCaches(source) {
  assert.doesNotMatch(reduced,/uses: actions\/cache@v4/,'No other unreviewed cache steps');
  return reduced;
 }
+// Reconstruct the sealed two-engine baseline only after proving that both
+// independent jobs execute the same steps, with every selector bound to one engine.
+function combinedReleaseContract(workflow) {
+  const chromium = jobBody(workflow, releaseJobs[0]);
+  const header = chromium.slice(0, chromium.indexOf('    steps:\n'));
+  function engineHeader(engine, title) {
+    return header.replace('acceptance-chromium', 'acceptance-'+engine)
+      .replace('(Chromium)', '('+title+')').replace('env: &release-browser-env','env:')+
+      '      RELEASE_ENGINE: '+engine+'\n';
+  }
+  const firefox = jobBody(workflow, releaseJobs[1]);
+  const webkit = jobBody(workflow, releaseJobs[2]);
+  const prefix = engineHeader('firefox','Firefox')+'    steps: &release-engine-steps\n';
+  assert.ok(firefox.startsWith(prefix));
+  assert.equal(webkit,engineHeader('webkit','WebKit')+'    steps: *release-engine-steps\n\n');
+  assert.equal(workflow.split('&release-engine-steps').length,2);
+  const body = firefox.slice(prefix.length);
+  assert.equal(body.split('_ENGINES="$RELEASE_ENGINE"').length-1,21);
+  assert.equal(body.split('_ENGINES: ${{ env.RELEASE_ENGINE }}').length-1,2);
+  assert.doesNotMatch(body,/firefox,webkit|--with-deps firefox webkit/);
+  assert.ok(body.includes('          name: release-package-acceptance-${{ env.RELEASE_ENGINE }}-${{ github.sha }}-${{ github.run_attempt }}\n'));
+  const historical = header.replace('acceptance-chromium','acceptance-cross')
+    .replace('(Chromium)','(Firefox/WebKit)').split('    env:')[0]+
+    '    env: *release-browser-env\n    steps:\n'+body
+      .replace('Install the release browser','Install Firefox and WebKit for cross-engine regression')
+      .replace('--with-deps "$RELEASE_ENGINE"','--with-deps firefox webkit')
+      .replace('Verify release package UI in the selected browser','Verify release package UI in Firefox and WebKit')
+      .replaceAll('_ENGINES="$RELEASE_ENGINE"','_ENGINES=firefox,webkit')
+      .replaceAll('_ENGINES: ${{ env.RELEASE_ENGINE }}','_ENGINES: firefox,webkit')
+      .replace('release-package-acceptance-${{ env.RELEASE_ENGINE }}-', 'release-package-acceptance-cross-');
+  return workflow.replace(firefox,()=>historical).replace(webkit,'');
+}
 function validate(s) {
+  s=combinedReleaseContract(s);
   assert.ok(jobBody(s, 'test').includes(marketCacheGate), 'The market cache regression requires the checkout browser gate');
   assert.ok(jobBody(s, 'test').includes(cnnPreviewGate), 'The synthetic CNN preview requires the checkout browser gate');
   for(const [job,line] of Object.entries(annualReleaseGates))
@@ -199,7 +235,8 @@ function validateReleaseGate(workflow) {
   assert.match(gate, /^    if: always\(\) && github\.event_name != 'pull_request' && github\.ref == 'refs\/heads\/main'$/m);
   assert.ok(gate.includes('    needs: [' + releaseJobs.join(', ') + ']\n'));
   assert.ok(gate.includes('          CHROMIUM_RESULT: ${{ needs.live-acceptance-chromium.result }}\n'));
-  assert.ok(gate.includes('          CROSS_RESULT: ${{ needs.live-acceptance-cross.result }}\n'));
+  assert.ok(gate.includes('          FIREFOX_RESULT: ${{ needs.live-acceptance-firefox.result }}\n'));
+  assert.ok(gate.includes('          WEBKIT_RESULT: ${{ needs.live-acceptance-webkit.result }}\n'));
   const commands = gate.split('        run: |\n')[1];
   assert.ok(commands, 'Release gate must execute a result check');
   return commands.replace(/^ {10}/gm, '');
@@ -226,44 +263,59 @@ test('live UI suite runs both Flatex contracts exactly once per configured engin
   assert.throws(() => validateLiveFlatexImports(uiSuite.replace(entry, entry+','+entry)));
  }
 });
-test('worker observation is mandatory only in the two live steps and cannot change sealed commands',()=>{
+test('worker observation is mandatory in Chromium and both shared release steps and cannot change sealed commands',()=>{
  const block="          LIVE_WORKER_DIAGNOSTICS: '1'\n          NODE_OPTIONS: '--import ./tests/live-worker-diagnostics.mjs'\n";
  for(const changed of [source.replace(block,''),source.replace(block,block+block),source.replace("LIVE_WORKER_DIAGNOSTICS: '1'","LIVE_WORKER_DIAGNOSTICS: '0'"),source.replace('--import ./tests/live-worker-diagnostics.mjs','--import ./tests/other.mjs'),source.replace('node tests/browser-kraken-import.mjs 2>&1','echo skipped tests/browser-kraken-import.mjs 2>&1')])assert.throws(()=>validate(changed));
 });
 test('release browser jobs depend independently on Cloudflare and always publish distinct commit evidence', () => {
   for (const job of releaseJobs) {
     const body = jobBody(source, job);
-    const engine = job.slice('live-acceptance-'.length);
+    const engine = job===releaseJobs[0]?'chromium':'${{ env.RELEASE_ENGINE }}';
     assert.match(body, /^    needs: \[cloudflare-access\]$/m);
     assert.match(body, /^    timeout-minutes: 55$/m);
     assert.doesNotMatch(body, /continue-on-error/);
-    const upload = body.slice(body.indexOf('      - name: Preserve release package acceptance evidence'));
+    const steps=job===releaseJobs[2]?jobBody(source,releaseJobs[1]):body;
+    const upload = steps.slice(steps.indexOf('      - name: Preserve release package acceptance evidence'));
     assert.match(upload, /^        if: always\(\)$/m);
     assert.match(upload, /^        uses: actions\/upload-artifact@v4$/m);
     assert.ok(upload.includes('          name: release-package-acceptance-' + engine + '-${{ github.sha }}-${{ github.run_attempt }}\n'));
     assert.match(upload, /^          path: artifacts\/gates\/$/m);
     for (const changed of [
       body.replace('    needs: [cloudflare-access]', '    needs: [cloudflare-access, live-acceptance-chromium]'),
-      body.replace('        if: always()', '        if: success()'),
-      body.replace('-${{ github.sha }}-${{ github.run_attempt }}', ''),
+      ...(body===steps?[body.replace('        if: always()', '        if: success()'),
+        body.replace('-${{ github.sha }}-${{ github.run_attempt }}', '')]:[body.replace('*release-engine-steps','[]')]),
       body.replace('    timeout-minutes: 55', '    timeout-minutes: 25')
     ]) assert.throws(() => validate(source.replace(body, changed)));
   }
   assert.throws(() => validate(source.replace('node tests/browser-live-acceptance.mjs 2>&1', 'timeout 60 node tests/browser-live-acceptance.mjs 2>&1')));
 });
 
-test('release gate rejects failed, skipped or cancelled jobs even when the other engine group succeeds', () => {
+test('each packaged engine owns all selectors and a distinct artifact',()=>{
+  for(const [before,after] of [
+    ['RELEASE_ENGINE: webkit','RELEASE_ENGINE: firefox'],
+    ['--with-deps "$RELEASE_ENGINE"','--with-deps webkit'],
+    ['ANNUAL_ENGINES="$RELEASE_ENGINE"','ANNUAL_ENGINES=firefox'],
+    ['TRANSFER_STATE_ENGINES: ${{ env.RELEASE_ENGINE }}','TRANSFER_STATE_ENGINES: webkit'],
+    ['release-package-acceptance-${{ env.RELEASE_ENGINE }}-', 'release-package-acceptance-cross-']
+  ]){
+    const changed=source.replace(before,after);
+    assert.notEqual(changed,source);
+    assert.throws(()=>validate(changed));
+  }
+});
+
+test('release gate rejects failed, skipped or cancelled jobs even when the other engines succeed', () => {
   const commands = validateReleaseGate(source);
   const outcomes = ['success', 'failure', 'skipped', 'cancelled', ''];
   for (const chromium of outcomes) {
-    for (const cross of outcomes) {
+    for (const firefox of outcomes) for (const webkit of outcomes) {
       const result = spawnSync('bash', ['-c', commands], {
-        env: {...process.env, CHROMIUM_RESULT: chromium, CROSS_RESULT: cross},
+        env: {...process.env, CHROMIUM_RESULT: chromium, FIREFOX_RESULT: firefox, WEBKIT_RESULT: webkit},
         encoding: 'utf8'
       });
       assert.ifError(result.error);
-      assert.equal(result.stdout, 'Chromium: ' + chromium + '\nFirefox/WebKit: ' + cross + '\n');
-      assert.equal(result.status, chromium === 'success' && cross === 'success' ? 0 : 1);
+      assert.equal(result.stdout, 'Chromium: ' + chromium + '\nFirefox: ' + firefox + '\nWebKit: ' + webkit + '\n');
+      assert.equal(result.status, chromium === 'success' && firefox === 'success' && webkit === 'success' ? 0 : 1);
     }
   }
   const gate = jobBody(source, 'live-acceptance');
@@ -315,6 +367,8 @@ test('UH04 net economics is additive and mandatory in all four integration/produ
 
 test('Ubuntu mirror amendment rejects removed probes, non-HTTPS alternatives and skipped dependency installation',()=>{
  for(const changed of [
+  source.replace(nobleSetup,''),
+  source.replace(nobleSetup,nobleSetup+nobleSetup),
   source.replace('bash tools/select-ubuntu-mirror.sh archive noble','echo https://archive.ubuntu.com/ubuntu/'),
   source.replace('bash tools/select-ubuntu-mirror.sh security noble','echo http://security.ubuntu.com/ubuntu/'),
   source.replace('archive_mirror=\'\'','archive_mirror=\'https://unknown.invalid/\''),

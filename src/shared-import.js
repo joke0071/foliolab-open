@@ -15,7 +15,7 @@ import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.
 import {openingOverlap,openingOverlapText,journalOpeningIndex,KRAKEN_FIAT_EXCHANGE} from './transactions.js';
 import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,importWasDeleted,sourceUnmodified,inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
-import {nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
+import {flatexMixedActionReason,nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
 import {detectFlatexCSV} from './flatex-import.js';
 import {KRAKEN_LEDGER_CONFLICT,prepareKrakenSourcePlan} from './kraken-source-plan.js';
 import {KRAKEN_SOURCE} from './kraken-withdrawal-evidence.js';
@@ -853,6 +853,10 @@ function automaticFlatex(model,files,review){
   if(!review&&identity.decisions.length)throw Error('Flatex-Depot oder Verrechnungskonto ist mehrdeutig.');
   return {...previewFlatexJournalImport(model,supplied,identity,{partial:Boolean(review),transferChoices:review?.transfers}),decisions:identity.decisions};
  }
+ for(const document of supplied)for(const row of document.rows){
+  const reason=flatexMixedActionReason(row);
+  if(reason)throw Error(reason);
+ }
  const documents=withRetainedFlatexDepot(model,files.map(file=>file.document));
  const known=knownFlatexFollowup(model,documents);
  if(known)return outcome(known.preview);
@@ -1153,6 +1157,12 @@ function automaticPackage(model,kind,files,review){
   // A source product may have both available and staked custody. A ticker,
   // account selection for trades or earlier automated assignment cannot
   // identify the destination of an individual receipt in that case.
+  // A conflicting variant cannot authorize an assignment, but its staking
+  // leg still rules out assuming a single destination for this product.
+  const possibleSplit=new Set(stakingStreams);
+  for(const row of source.groups)if(row.conflict){
+   for(const leg of [row,...(row.alternatives??[])])if(leg.earnStreamId)possibleSplit.add(leg.streamId);
+  }
   const possibleCustodyAccounts=new Map();
   for(const position of model.positions){
    if(position.providerId!==providerId||position.kind!=='crypto')continue;
@@ -1162,7 +1172,7 @@ function automaticPackage(model,kind,files,review){
   }
   const unresolvedCreditDestinations=new Set(active.filter(row=>
    row.values['Asset class']==='Cryptocurrency'&&row.values['In/Out']==='incoming'&&['deposit','reward'].includes(row.kind)&&
-   (stakingStreams.has(row.streamId)||oldBindings.has(bitpandaEarnStream(row))||possibleCustodyAccounts.get(row.asset)?.size>1)
+   (possibleSplit.has(row.streamId)||oldBindings.has(bitpandaEarnStream(row))||possibleCustodyAccounts.get(row.asset)?.size>1)
   ).map(row=>row.id));
   const options={netConfirmed:true,nativeAccounting:true,feeModes,assignmentIssues,unresolvedCreditDestinations,
    ...(review?{fiatCredits:review.fiatCredits??{},fiatCreditModel:model}:{})};
@@ -1192,7 +1202,8 @@ function automaticPackage(model,kind,files,review){
   if(wallets.length===1&&wallets[0].wallet.enabled&&
    (input.receipts.length||input.operations.some(row=>row.type==='IN'&&row.currency==='BTC'))){
    const preview=previewUnifiedBitcoin(model,input,wallets[0].id);
-   if(preview.blocked||preview.newCount||preview.excluded||!preview.groups.length)
+   if(preview.blocked)throw Error('Wallet-Gegenbeleg und Finanzierung prüfen. '+preview.groups.find(g=>g.status==='blocked').reason);
+   if(preview.newCount||preview.excluded||!preview.groups.length)
     throw Error('Wallet-Gegenbeleg und Finanzierung müssen gemeinsam belegt werden. Bittr-/Ledger-Prüfung öffnen.');
    const duplicates=preview.groups.filter(group=>group.status==='existing').length;
    if(!review)return {draft:model,duplicates};

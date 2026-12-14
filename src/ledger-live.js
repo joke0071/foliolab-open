@@ -6,6 +6,7 @@ import {sourceDigest} from './import-identity.js';
 import {walletStreamMatches,positionWalletSession} from './historical-position-value.js';
 import {previewPurchaseEvidence} from './purchase-evidence.js';
 import {bitcoinHistoryScope,ethereumHistoryWalletScope} from './wallet-history-state.js';
+import {ETH_WITHDRAWAL_SOURCE,historyEventId} from './wallet-history-core.js';
 import {rawQuantity} from './wallet-history-days.js';
 export const LEDGER_LIVE_HEADERS=Object.freeze(['Operation Date','Status','Currency Ticker','Operation Type','Operation Amount','Operation Fees','Operation Hash','Account Name','Account xpub','Countervalue Ticker','Countervalue at Operation Date','Countervalue at CSV Export']);
 export const LEDGER_FAILED_OPERATION='Fehlgeschlagen: keine erfolgreiche Mengenbewegung ableiten; Gebühren separat belegen.';
@@ -15,6 +16,10 @@ const number=value=>{if(value==='')return null;if(!/^[+-]?\d+(?:\.\d+)?(?:e[+-]?
 const utc=value=>{if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString()!==value.replace(/Z$/,value.includes('.')?'Z':'.000Z'))throw Error('Ungültiger UTC-Zeitpunkt.');return new Date(value).toISOString();};
 // Explicit local annotations in Operation Hash. Plain native exports have no locator.
 function ethereumReference(value){
+ const native=/^eip155:1:(0x[a-f0-9]{64}):native:(0x[a-f0-9]{64})$/i.exec(value);
+ if(native)return {txid:native[1].toLowerCase(),kind:'subindex',index:'0',contract:null,blockHash:native[2].toLowerCase()};
+ const withdrawal=/^eip155:1:withdrawal:(0|[1-9]\d{0,19}):(0|[1-9]\d{0,19}):(0x[a-f0-9]{64})$/i.exec(value);
+ if(withdrawal)return {txid:null,kind:'withdrawal',index:withdrawal[1],validator:withdrawal[2],contract:null,blockHash:withdrawal[3].toLowerCase()};
  const log=/^eip155:1:(0x[a-f0-9]{64}):log:(0|[1-9]\d{0,15}):(0x[a-f0-9]{40})$/i.exec(value);
  if(log)return {txid:log[1].toLowerCase(),kind:'log',index:log[2],contract:log[3].toLowerCase()};
  const trace=/^eip155:1:(0x[a-f0-9]{64}):blockscout-trace:([1-9]\d{0,15}):(0x[a-f0-9]{64})$/i.exec(value);
@@ -111,7 +116,25 @@ function bitcoinIncomingOverlap(row,map,references,movement,transactionRows){
  return covered?{observationId:row.observationId,eventId:event.id,output:event.locator.index}:null;
 }
 
-function ethereumOverlap(row,map,reference,events,claims){
+// OUT means principal only in this local annotation. Require a second,
+// separately identified own gas event from the very same receipt.
+function nativeOutgoingFee(row,event,events){
+ if(events.length!==2||!row.feeExact||row.feeExact==='0')return null;
+ const fee=events.find(e=>e.locator.kind==='fee');
+ if(!fee||fee.includedInEventId!=null||fee.type!=='fee'||fee.locator.index!=='0'||fee.locator.subindex!=='0'||
+    fee.id===event.id)return null;
+ try{
+  if(fee.id!==historyEventId(fee)||event.id!==historyEventId(event)||
+    rawQuantity(fee.quantityBaseUnits,18)!=='-'+row.feeExact)return null;
+ }catch{return null;}
+ for(const key of ['accountId','walletId','assetId','network','chainId','contract','mint','decimals',
+  'txid','blockHash','blockHeight','txIndex','timestamp','status','finality','coverage','source','qualityCode']){
+  if(fee[key]!==event[key])return null;
+ }
+ return fee;
+}
+
+function ethereumOverlap(row,map,reference,events,claims,txClaims){
  if(!map.referenceEligible||!reference||claims!==1||row.issues.length||row.status!=='Confirmed'||
   !['IN','OUT'].includes(row.type)||!row.amountExact||row.amountExact==='0')return null;
  const {position}=map,w=position.wallet,contract=w.chain==='erc20'?w.contract?.toLowerCase():null;
@@ -122,12 +145,27 @@ function ethereumOverlap(row,map,reference,events,claims){
  if(event.accountId!==position.accountId||event.walletId!==position.accountId||event.contract!==contract||
   event.assetId!==(contract||'ethereum')||event.mint!==null||event.decimals!==(contract?Number(w.decimals):18)||
   event.status!=='confirmed'||!['confirmed','finalized'].includes(event.finality)||event.coverage!=='verified'||
-  event.source!=='eth.blockscout.com'||event.qualityCode!=='receipt-backed'||event.timestamp!==row.timestamp||
-  !/^0x[a-f0-9]{64}$/.test(event.blockHash)||event.blockHeight===null||event.txIndex===null||
+  event.network!=='ethereum'||event.chainId!=='1'||event.timestamp!==row.timestamp||
+  !/^0x[a-f0-9]{64}$/.test(event.blockHash)||event.blockHeight===null||
   (reference.blockHash&&event.blockHash!==reference.blockHash)||
-  event.type!==(incoming?'incoming':'outgoing')||event.locator.subindex!==(incoming?'1':'0')||
   rawQuantity(event.quantityBaseUnits,event.decimals)!==(incoming?'':'-')+row.amountExact)return null;
- return {observationId:row.observationId,eventId:event.id,kind:reference.kind,index:reference.index};
+ const nativeOut=reference.kind==='subindex'&&!incoming;
+ if(reference.kind==='subindex'&&incoming&&row.feeExact!=='0')return null;
+ if(reference.kind==='withdrawal'&&(!incoming||row.feeExact!=='0'))return null;
+ if(reference.kind==='withdrawal'){
+  if(map.session.issues.includes('withdrawals-unavailable')||event.txid!==null||event.txIndex!==null||event.type!=='protocol_withdrawal'||event.finality!=='finalized'||
+   event.source!==ETH_WITHDRAWAL_SOURCE||event.qualityCode!=='eip4895'||event.recipient!==w.address.toLowerCase()||
+   event.locator.subindex!==reference.validator)return null;
+ }else if(event.source!=='eth.blockscout.com'||event.qualityCode!=='receipt-backed'||event.txIndex===null||
+  event.type!==(incoming?'incoming':'outgoing')||event.locator.subindex!==(incoming?'1':'0'))return null;
+ const overlap={observationId:row.observationId,eventId:event.id,kind:reference.kind,index:reference.index};
+ if(nativeOut){
+  if(txClaims!==1||event.txid!==reference.txid)return null;
+  const fee=nativeOutgoingFee(row,event,events);
+  if(!fee)return null;
+  overlap.feeEventId=fee.id;
+ }
+ return overlap;
 }
 
 /** Explicit mapping is local preview state. A same hash is only a reference, never an economic event match. */
@@ -174,7 +212,7 @@ export function previewLedgerLive(model,document,assignments={},hasEthereumConfl
    const references=new Map();
    for(const event of currentSession.events||[]){
     if(!walletStreamMatches(event,position))continue;
-    const key=transactionKey(event.txid,position.wallet.chain);
+    const key=event.locator.kind==='withdrawal'?'withdrawal:'+event.locator.index:transactionKey(event.txid,position.wallet.chain);
     if(!references.has(key))references.set(key,[]);
     references.get(key).push(event);
    }
@@ -190,9 +228,16 @@ export function previewLedgerLive(model,document,assignments={},hasEthereumConfl
   group.count++;
   kinds.set(row.type,kinds.has(row.type)?null:row);
  }
- const claims=new Map(),ethereumReferences=new Map();
+ const claims=new Map(),ethereumReferences=new Map(),txClaims=new Map();
+ const txKey=(row,hash)=>JSON.stringify([row.accountIdentity?.toLowerCase(),hash]);
  const claimKey=(row,ref)=>JSON.stringify([row.accountIdentity?.toLowerCase(),ref.txid,ref.kind,ref.index]);
  for(const row of document.operations){
+  // A second fee row or an unannotated copy cannot also claim this debit.
+  const hash=/^(?:eip155:1:)?(0x[a-f0-9]{64})(?::|$)/i.exec(row.txid)?.[1].toLowerCase();
+  if(hash){
+   const key=txKey(row,hash);
+   txClaims.set(key,(txClaims.get(key)||0)+1);
+  }
   const ref=ethereumReference(row.txid);if(!ref)continue;
   ethereumReferences.set(row,ref);
   if(!['IN','OUT'].includes(row.type))continue;
@@ -200,7 +245,8 @@ export function previewLedgerLive(model,document,assignments={},hasEthereumConfl
  }
  const operations=document.operations.map(row=>{
   const map=mapped.get(row.scopeId);if(!map)throw Error('Ledger-Kontobezug fehlt.');
-  const ref=ethereumReferences.get(row),position=map.position,key=transactionKey(map.ethereum?ref?.txid:row.txid,position?.wallet.chain);
+  const ref=ethereumReferences.get(row),position=map.position,key=map.ethereum&&ref?.kind==='withdrawal'?'withdrawal:'+ref.index:
+   transactionKey(map.ethereum?ref?.txid:row.txid,position?.wallet.chain);
   const references=map.referenceEligible?referenceCache.get(position.id)?.get(key)||[]:[];
   const {count,kinds}=groups.get(keyOf(row));
   let movement=null;
@@ -210,13 +256,15 @@ export function previewLedgerLive(model,document,assignments={},hasEthereumConfl
    const out=kinds.get('OUT');
    movement=bitcoinMovement(row,references,row.type==='FEES'&&out?bitcoinMovement(out,references):null);
   }
-  const overlap=map.ethereum?ethereumOverlap(row,map,ref,references,ref?claims.get(claimKey(row,ref)):0):bitcoinIncomingOverlap(row,map,references,movement,count);
+  const overlap=map.ethereum?ethereumOverlap(row,map,ref,references,ref?claims.get(claimKey(row,ref)):0,txClaims.get(txKey(row,ref?.txid))):bitcoinIncomingOverlap(row,map,references,movement,count);
   const issues=[...row.issues,...map.issues];
-  if(map.ethereum&&!overlap)issues.push(ref?'Quellenkonflikt: Kein eindeutiger Ethereum-Abgleich für diese Belegzeile.':
+  if(map.ethereum&&!overlap)issues.push(ref?.kind==='subindex'&&row.type==='OUT'?
+   'Quellenkonflikt: Direkter ETH-Ausgang und eigene Gebühr müssen separat und eindeutig zum selben Receipt passen.':
+   ref?'Quellenkonflikt: Kein eindeutiger Ethereum-Abgleich für diese Belegzeile.':
    position.wallet.chain==='erc20'?'Ethereum-Überschneidung ungeklärt: Belegte Token-Referenz mit Contract und Log-Index fehlt.':
-   'Ethereum-Überschneidung ungeklärt: Belegter Trace-Locator fehlt.');
+   'Ethereum-Überschneidung ungeklärt: Belegte Referenz für direkten ETH-Transfer, internen Transfer oder Protokollauszahlung fehlt.');
   if(!map.ethereum&&position&&row.type==='IN'&&!overlap&&(references.length||issues.length))issues.push('Quellenkonflikt: Kein eindeutiger Abgleich von Wallet, Transaktionsausgang, Menge und Gebühr.');
-  const walletReferences=(map.ethereum?references.filter(e=>e.id===overlap?.eventId):references).map(({id,type,status,quantityBaseUnits})=>({id,type,status,quantityBaseUnits}));
+  const walletReferences=(map.ethereum?references.filter(e=>overlap&&(e.id===overlap.eventId||e.id===overlap.feeEventId)).sort((a,b)=>Number(a.type==='fee')-Number(b.type==='fee')):references).map(({id,type,status,quantityBaseUnits})=>({id,type,status,quantityBaseUnits}));
   return {...row,positionId:position?.id||null,network:position?.wallet.chain||null,chainId:position?.wallet.chainId??null,
    issues,walletReferences,movement,overlap,
    purchaseEvidence:row.type==='IN'&&row.status==='Confirmed'?map.proof.get(key)||null:null};

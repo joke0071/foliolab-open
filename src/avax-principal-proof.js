@@ -1,6 +1,6 @@
 import {decodePchainAddress} from './pchain-identity.js';
 // A P-chain return never credits the C-chain wallet used to open the file.
-import {atomicDecimal} from './decimal.js';
+import {atomicDecimal,units} from './decimal.js';
 import {sourceDigest} from './import-identity.js';
 import {FX_UNKNOWN} from './fx-state.js';
 
@@ -17,7 +17,12 @@ const positive=s=>typeof s==='string'&&/^[1-9]\d{0,19}$/.test(s)&&BigInt(s)<2n**
 export function validateAvaxEntry(entry,validLots){
  const p=entry.avaxPrincipal,[out,into]=entry.postings;
  const fail=()=>{throw Error('AVAX-Rückgabe: Journal oder Auszahlungsbeleg widersprüchlich.');};
- if(!p||Object.keys(p).sort().join(',')!=='cOwnerId,feeAtomic,fundingId,lots,outputs,pAddress,returnHash,returnHeight,returnTime,stakeHash,stakeHeight,stakeTime,txid'||
+ if(p&&Object.hasOwn(p,'residual')){
+  const r=p.residual,last=Array.isArray(p.lots)&&p.lots.at(-1);
+  if(!validLots([r])||r.origin!==last?.origin||r.date!==last.date||
+     units(r.quantityExact)%1000000000n||units(last.quantityExact)%1000000000n)fail();
+ }
+ if(!p||Object.keys(p).filter(key=>key!=='residual').sort().join(',')!=='cOwnerId,feeAtomic,fundingId,lots,outputs,pAddress,returnHash,returnHeight,returnTime,stakeHash,stakeHeight,stakeTime,txid'||
     entry.type!=='transfer'||entry.status!==AVAX_RETURN||entry.source!==AVAX_RETURN||
     entry.sonicPrincipal!==undefined||entry.nativeCurrency!==undefined||entry.cashPositionId!==null||
     !hash(p.txid)||entry.id!=='avax-p:'+p.txid||!hash(p.stakeHash)||!hash(p.returnHash)||

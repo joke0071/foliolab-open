@@ -290,3 +290,36 @@ test('later reference start preserves the dated portfolio gap and proven partial
  assert.match(result.reason,/2026-11-30:.*Historischer Schlusskurs fehlt/);
  assert.equal(JSON.stringify(model),before);
 });
+
+test('VWCE paired local import checks every Xetra session and keeps only the primary series',()=>{
+ const {csv,dates}=historicalBenchmarkFixture();
+ const [head,...rows]=csv.replaceAll('Synthetic historical VWCE','Independent fixture').split('\n');
+ const control=[head,...rows.reverse()].join('\n').replace(';180;',';180,00;');
+ const series=parseLocalBenchmarkCSV(csv,{control});
+ assert.equal(series.points.length,1533);
+ assert.deepEqual(series.points.map(p=>p.date),dates);
+ assert.deepEqual(series,parseLocalBenchmarkCSV(csv));
+ assert.deepEqual(safeImport(JSON.parse(backup({...benchmarkPortfolio(),localBenchmarks:[series]}))).localBenchmarks,[series]);
+});
+
+test('VWCE paired import refuses common gaps, different boundaries, rounded collisions and mismatched listing or basis',()=>{
+ const {csv,csvWithGap}=historicalBenchmarkFixture();
+ const other=s=>s.replaceAll('Synthetic historical VWCE','Second source');
+ const paired=(a,b)=>parseLocalBenchmarkCSV(a,{control:b});
+ const truncate=s=>s.split('\n').slice(0,-1).join('\n');
+ for(const [a,b,reason] of [
+  [csv,csv,/Quellennamen/],[csv,'',/CSV/],
+  [csv,other(csvWithGap),/2020-06-02/],[csvWithGap,other(csvWithGap),/2020-06-02/],
+  [csv,other(truncate(csv)),/2025-08-01/],[truncate(csv),other(csv),/2025-08-01/],
+  [csv,other(csv).replace(';80;',';80.001;'),/2019-07-25/],
+  [csv,other(csv).replace(';80;',';80.000000000000000001;'),/2019-07-25/],
+  [csv,other(csv).replace(';80;',';8 0;'),/2019-07-25/],
+  [csv,other(csv).replace('AdjustedTotalReturn','TotalReturn'),/AdjustedTotalReturn/],
+  [csv,other(csv).replaceAll('IE00BK5BQT80','IE00BK5BQT81'),/ISIN/],
+  [csv,other(csv).replaceAll('XETR','XFRA'),/VWCE|Zeitraum/],
+  [csv,other(csv).replaceAll(';EUR',';USD'),/EUR/],
+  [csv,other(csv)+'\n'+other(csv).split('\n')[1],/doppelt/],
+  [benchmarkCsv({type:'AdjustedTotalReturn'}),benchmarkCsv({name:'Second',type:'AdjustedTotalReturn'}),/2019-07-25/]
+ ])assert.throws(()=>paired(a,b),reason);
+ assert.equal(parseLocalBenchmarkCSV(csvWithGap).points.length,1532);
+});

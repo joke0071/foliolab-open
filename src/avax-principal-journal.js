@@ -1,6 +1,6 @@
 import {AVAX_RETURN,avaxDate,avaxDigest,fundingNote} from './avax-principal-proof.js';
 import {previewSpecialChainHistory} from './special-chain-history.js';
-import {executeTransaction,replayJournalQuantities,matchesPrincipalFunding,directPurchaseHistory} from './transactions.js';
+import {executeTransaction,replayJournalQuantities,matchesPrincipalFunding,principalPurchaseQuantity,directPurchaseHistory} from './transactions.js';
 import {atomicDecimal} from './decimal.js';
 import {FX_UNKNOWN} from './fx-state.js';
 
@@ -57,7 +57,7 @@ export async function previewAvaxPrincipal(model,selected,packet){
  const existing=model.journalEntries.find(e=>e.id===id);
  if(existing){
   requireProof(existing.source===AVAX_RETURN&&existing.avaxPrincipal.fundingId===funding.id&&
-   existing.evidenceIds[3]===avaxDigest({...evidence,fundingId:funding.id,lots:existing.avaxPrincipal.lots})&&
+   existing.evidenceIds[3]===avaxDigest({...evidence,fundingId:funding.id,lots:existing.avaxPrincipal.lots,residual:existing.avaxPrincipal.residual})&&
    replayJournalQuantities(model).ok,'Diese Delegation ist bereits mit anderen Belegen gebucht.');
   return {status:'already'};
  }
@@ -68,14 +68,17 @@ export async function previewAvaxPrincipal(model,selected,packet){
     p.positionId===from.id||p.positionId===to.id&&e.date>=date)),
   'Delegationsbestand, Belegbindung oder Buchungsfolge nicht eindeutig.');
  const before=replayJournalQuantities(model,{includeCosts:true});
- const lots=before.costs?.get(from.id)?.lots;
+ const lots=before.costs?.get(from.id)?.lots,last=lots?.at(-1);
+ const split=last&&model.bookings.find(b=>b.id===last.origin)?.quantityExact!==last.quantityExact;
+ const residual=split?before.costs?.get(to.id)?.lots.find(l=>l.origin===last.origin):null;
+ requireProof(!split||residual?.costBasisExact!=null,'Freier Rest des letzten AVAX-Kaufs nicht eindeutig belegt.');
  requireProof(before.ok&&lots?.length&&lots.every((lot,i)=>{
   const buy=model.bookings.find(b=>b.id===lot.origin);
   return buy?.type==='buy'&&buy.positionId===to.id&&buy.date===lot.date&&buy.date<funding.date&&
-   buy.quantityExact===lot.quantityExact&&lot.costBasisExact!==null&&(!i||lots[i-1].date<lot.date);
+   buy.quantityExact===principalPurchaseQuantity(lot,residual)&&lot.costBasisExact!==null&&(!i||lots[i-1].date<lot.date);
  })&&directPurchaseHistory(model.journalEntries,to.id,lots[0].date,original),
  'Vollständige, eindeutig datierte Kauf-Lots mit belegter EUR-Kostenbasis fehlen.');
- const proof={...evidence,fundingId:funding.id,lots};
+ const proof={...evidence,fundingId:funding.id,lots,...(residual?{residual}:{})};
  const plan={status:'ready',id,date,quantity,from:from.name,to:to.name,fromId:from.id,toId:to.id,lots,proof};
  // Use exactly the same ledger checks before offering confirmation.
  buildDraft(model,plan);

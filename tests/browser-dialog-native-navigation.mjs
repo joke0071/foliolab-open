@@ -15,7 +15,28 @@ for(const engine of (process.env.DIALOG_NATIVE_ENGINES||'chromium').split(',')){
  // when interception is enabled, even if only external URLs are routed.
  const p=await ctx.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
  const ready=()=>p.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
- const nav=async name=>p.locator((await p.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav')+' [data-page="'+name+'"]').click();
+ // The test controls the viewport. A temporarily hidden mobile bar during
+ // reload must never select the permanently hidden desktop sidebar.
+ const target=(page,name)=>page.locator((page.viewportSize().width<=720?'#mobileNav':'#sidebarNav')+' [data-page="'+name+'"]');
+ let documents=0;
+ p.on('framenavigated',frame=>{if(frame===p.mainFrame())documents++;});
+ const nav=async name=>{
+  const button=target(p,name);
+  try{
+   await button.click();
+   await p.locator('#mobileNav [data-page="'+name+'"]:visible,#sidebarNav [data-page="'+name+'"]:visible').waitFor();
+   assert.equal(await button.getAttribute('aria-current'),'page',name+' active in the expected navigation');
+  }catch(error){
+   const state=await p.evaluate(()=>({
+    width:innerWidth,ready:document.readyState,mobile:matchMedia('(max-width:720px)').matches,
+    indexedDB:document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'),
+    dialog:!!document.querySelector('dialog[open]')
+   })).catch(()=>null);
+   console.error('D/P2 navigation', {engine,name,documents,viewport:p.viewportSize(),state,
+    mobile:await p.locator('#mobileNav').isVisible(),sidebar:await p.locator('#sidebarNav').isVisible(),pageErrors:errors.length});
+   throw error;
+  }
+ };
  const record=()=>p.evaluate(async base=>{const {openPortfolioDB,readUnverifiedRecord}=await import(new URL('src/atomic-storage.js',base));const db=await openPortfolioDB();try{return await readUnverifiedRecord(db);}finally{db.close();}},base);
  const nativeReload=async accept=>{
   const previousDocument=await p.evaluate(()=>performance.timeOrigin);
@@ -42,6 +63,15 @@ for(const engine of (process.env.DIALOG_NATIVE_ENGINES||'chromium').split(',')){
   try{await p.reload();await ready();assert.deepEqual(unexpected,[],'clean/saved dialog must not request discard');}finally{p.off('dialog',handler);}
  };
  try{
+  // Exercise selection before either bar is visible, without changing the app document.
+  const probe=await ctx.newPage();
+  try{
+   await probe.setContent('<nav hidden id="sidebarNav"><button data-page="more">Desktop</button></nav><nav hidden id="mobileNav"><button data-page="more">Mobile</button></nav>');
+   const pending=target(probe,'more');
+   assert.equal(await pending.isVisible(),false);
+   await probe.locator('#mobileNav').evaluate(el=>{el.hidden=false;});
+   assert.equal(await pending.isVisible(),true,'390px keeps the mobile target across delayed visibility');
+  }finally{await probe.close();}
   await p.goto(base);await ready();
   await p.evaluate(async base=>{
    const {blankModel,createProvider,createPosition}=await import(new URL('src/model.js',base));
@@ -50,6 +80,8 @@ for(const engine of (process.env.DIALOG_NATIVE_ENGINES||'chromium').split(',')){
    m.positions.push(createPosition({id:'cash',providerId:'provider',name:'Synthetic cash',symbol:'D',kind:'cash',quantity:10,price:1},m));
    const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();
   },base);await cleanReload();const original=await record();
+  console.log(engine+' D/P2 after fixture reload', {documents,width:p.viewportSize().width,revision:original.revision,
+   mobile:await p.locator('#mobileNav').isVisible(),sidebar:await p.locator('#sidebarNav').isVisible(),pageErrors:errors.length});
   const cases=[
    {name:'provider',tab:'more',opener:'#addProvider',dialog:'#editDialog',field:'#providerName',open:async()=>{await p.locator('#addProvider').click();await p.locator('#providerName').fill('Synthetic unsaved provider');}},
    {name:'wizard',tab:'positions',opener:'#addWizard',dialog:'#wizardDialog',field:'#wizardName',open:async()=>{await p.locator('#addWizard').click();await p.locator('#wizardManual').click();await p.locator('#wizardName').fill('Synthetic unsaved asset');}},

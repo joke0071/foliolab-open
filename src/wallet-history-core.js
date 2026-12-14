@@ -7,10 +7,11 @@
  * included fee; otherwise the fee is an additional balance delta.
  * No network, storage, model, prices, current clock or implicit zero opening.
  */
+export const ETH_WITHDRAWAL_SOURCE='ethereum-rpc.publicnode.com + eth.blockscout.com';
 export const HISTORY_COVERAGE=Object.freeze(['verified','partial','missing','unsupported','unconfirmed','error']);
 const SEVERITY={verified:0,partial:1,missing:2,unconfirmed:3,unsupported:4,error:5};
-const TYPES=['incoming','outgoing','internal_transfer','fee','staking_reward','swap','unknown'];
-const LOCATORS=['log','vin','vout','instruction','subindex','fee'];
+const TYPES=['protocol_withdrawal','incoming','outgoing','internal_transfer','fee','staking_reward','swap','unknown'];
+const LOCATORS=['withdrawal','log','vin','vout','instruction','subindex','fee'];
 const fail=message=>{throw new Error('Wallet history: '+message);};
 const text=(value,name)=>{
  if(typeof value!=='string'||!value.trim()||value.length>1000||/[\u0000-\u001f]/.test(value))fail('invalid '+name);
@@ -37,7 +38,7 @@ function identity(value,withAccount=true){
 }
 const streamKey=value=>key(Object.values(identity(value)));
 const assetKey=value=>key(Object.values(identity(value,false)));
-const eventKey=e=>key([streamKey(e),e.txid,e.locator.kind,e.locator.index,e.locator.subindex]);
+const eventKey=e=>e.locator.kind==='withdrawal'?key([streamKey(e),'withdrawal',e.locator.index,e.locator.subindex,e.recipient,e.blockHeight,e.blockHash,e.quantityBaseUnits]):key([streamKey(e),e.txid,e.locator.kind,e.locator.index,e.locator.subindex]);
 /** Stable ID includes chain, canonical owner, asset identity and native event locator. */
 export function historyEventId(value){return eventKey(validateHistoryEvent(value));}
 /** Canonical projection prevents BigInt/undefined or arbitrary provider payload in JSON. */
@@ -58,11 +59,22 @@ export function validateHistoryEvent(value){
   const n=BigInt(amount);
   if((['outgoing','fee'].includes(value.type)&&n>0n)||(['incoming','staking_reward'].includes(value.type)&&n<0n))fail('invalid quantity sign');
  }
- const event={...i,walletId:text(value.walletId,'walletId'),txid:text(value.txid,'txid'),locator,
+ const event={...i,walletId:text(value.walletId,'walletId'),txid:loc.kind==='withdrawal'&&value.txid===null?null:text(value.txid,'txid'),locator,
   blockHeight:value.blockHeight===null?null:integer(value.blockHeight),blockHash:optionalText(value.blockHash,'blockHash'),
   txIndex:value.txIndex==null?null:integer(value.txIndex),timestamp:value.timestamp===null?null:utc(value.timestamp),
   decimals:decimals(value.decimals),quantityBaseUnits:amount,includedInEventId,type:value.type,source:optionalText(value.source,'source'),
   status:value.status,finality:value.finality,observedAt:utc(value.observedAt),coverage:coverage(value.coverage),qualityCode:text(value.qualityCode,'qualityCode')};
+ if((event.type==='protocol_withdrawal')!==(loc.kind==='withdrawal'))fail('invalid withdrawal locator');
+ if(loc.kind==='withdrawal'){
+  if(i.network!=='ethereum'||i.chainId!=='1'||i.assetId!=='ethereum'||i.contract||i.mint||
+     event.decimals!==18||event.txid!==null||event.txIndex!==null||!event.timestamp||
+     event.blockHeight===null||!/^0x[a-f0-9]{64}$/.test(event.blockHash)||event.status!=='confirmed'||
+     event.finality!=='finalized'||event.qualityCode!=='eip4895'||!event.source||
+     !/^0x[a-f0-9]{40}$/.test(value.recipient)||BigInt(amount)<=0n||BigInt(amount)%1000000000n||
+     [BigInt(locator.index),BigInt(locator.subindex),BigInt(amount)/1000000000n].some(n=>n>=2n**64n))
+   fail('invalid protocol withdrawal');
+  event.recipient=value.recipient;
+ }
  const id=eventKey(event);
  if(value.id!=null&&value.id!==id)fail('event ID does not match identity');
  return {id,...event};
@@ -73,7 +85,13 @@ const semantic=e=>{const {id,walletId,source,observedAt,...fact}=e;return JSON.s
 export function dedupeHistoryEvents(values){
  if(!Array.isArray(values))fail('events must be an array');
  const groups=new Map();
- for(const value of values){const e=validateHistoryEvent(value);if(!groups.has(e.id))groups.set(e.id,[]);groups.get(e.id).push(e);}
+ for(const value of values){
+  const e=validateHistoryEvent(value);
+  // The mainnet withdrawal index is global, even when providers disagree on the block or recipient.
+  const id=e.locator.kind==='withdrawal'?key(['eip4895',e.locator.index]):e.id;
+  if(!groups.has(id))groups.set(id,[]);
+  groups.get(id).push(e);
+ }
  const events=[],conflicts=[];
  for(const [id,group] of [...groups].sort(([a],[b])=>compare(a,b))){
   if(new Set(group.map(semantic)).size>1){conflicts.push({id,streamKey:streamKey(group[0]),code:'conflicting-event'});continue;}

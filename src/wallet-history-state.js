@@ -2,11 +2,11 @@ import {validateCosmosRewardSession,validateCosmosHistoryPositions} from './cosm
 import {sourceDigest} from './import-identity.js';
 import {validateHistoryQuotes} from './wallet-history-valuation.js';
 /** Accepted read-only history is part of the existing revisioned portfolio record. */
-import {validateHistoryEvent,replayWalletHistory,HISTORY_COVERAGE,dedupeHistoryEvents} from './wallet-history-core.js';
+import {ETH_WITHDRAWAL_SOURCE,validateHistoryEvent,replayWalletHistory,HISTORY_COVERAGE,dedupeHistoryEvents} from './wallet-history-core.js';
 const label=(v,n=200)=>{if(typeof v!=='string'||!v||v.length>n||/[\u0000-\u001f]/.test(v))throw Error('Ungültige Historienkennung.');return v;};
 const integer=v=>{if(typeof v!=='string'||! /^(0|-?[1-9]\d{0,99})$/.test(v))throw Error('Ungültige historische Rohmenge.');return v;};
 const utc=v=>{if(typeof v!=='string'||new Date(v).toISOString()!==v)throw Error('Ungültiger Historienzeitpunkt.');return v;};
-const source=v=>{v=label(v,1000);if(v.includes('://'))return new URL(v).hostname;return /^[a-zA-Z0-9 .:_-]{1,180}$/.test(v)?v:'provider';};
+const source=v=>{v=label(v,1000);if(v===ETH_WITHDRAWAL_SOURCE)return v;if(v.includes('://'))return new URL(v).hostname;return /^[a-zA-Z0-9 .:_-]{1,180}$/.test(v)?v:'provider';};
 function stream(v){
  if(!HISTORY_COVERAGE.includes(v.coverage?.status))throw Error('Ungültige historische Coverage.');
  return {network:label(v.network),chainId:label(v.chainId),accountId:label(v.accountId),assetId:label(v.assetId),contract:v.contract==null?null:label(v.contract),mint:v.mint==null?null:label(v.mint),decimals:v.decimals,throughBlock:integer(v.throughBlock),opening:v.opening?{quantityBaseUnits:integer(v.opening.quantityBaseUnits),beforeBlock:integer(v.opening.beforeBlock),source:source(v.opening.source)}:null,coverage:{status:v.coverage.status,fromBlock:integer(v.coverage.fromBlock),toBlock:integer(v.coverage.toBlock),tipHash:v.coverage.tipHash==null?null:label(v.coverage.tipHash),source:source(v.coverage.source)}};
@@ -27,14 +27,19 @@ export function ethereumHistoryWalletScope(position){
 /** Detect a changed configuration for an Ethereum scan with a saved wallet binding. */
 export function ethereumHistoryScopeChanged(session,position){
  return Boolean(session?.chain==='eth'&&session.walletScopeDigest!==undefined&&
-  session.walletScopeDigest!==ethereumHistoryWalletScope(position));
+  (session.walletScopeDigest!==ethereumHistoryWalletScope(position)||session.events?.some(e=>e.locator.kind==='withdrawal'&&
+   (e.recipient!==position?.wallet?.address?.toLowerCase()||e.accountId!==position?.accountId))));
 }
 export function validateHistorySession(v){
  if(!v||!['btc','eth','sol','cosmos'].includes(v.chain)||!Array.isArray(v.events)||v.events.length>50000||!Array.isArray(v.streams)||v.streams.length>1000)throw Error('Historie ist ungültig oder zu groß.');
+ if(v.events.some(e=>e?.locator?.kind==='withdrawal'&&!e.id))throw Error('ETH-Auszahlungsbeleg fehlt.');
  const projected=v.events.map(e=>validateHistoryEvent({...e,source:e.source?source(e.source):null})),streams=v.streams.map(stream);
  const canonical=dedupeHistoryEvents(projected);if(canonical.conflicts.length)throw Error('Widersprüchliche Ereignisse können nicht bestätigt werden.');
  const events=canonical.events,checked=replayWalletHistory({events,streams});
  for(let i=0;i<streams.length;i++){const s=streams[i],b=checked.balances.find(b=>b.network===s.network&&b.chainId===s.chainId&&b.accountId===s.accountId&&b.assetId===s.assetId&&b.contract===s.contract&&b.mint===s.mint);s.coverage.status=b.coverage;} // validates identity, duplicates, opening ranges and exact raw amounts
+ if(events.some(e=>e.locator.kind==='withdrawal'&&(v.chain!=='eth'||!v.walletScopeDigest||
+    !streams.some(s=>s.accountId===e.accountId&&s.assetId==='ethereum'&&s.coverage.status!=='verified'&&BigInt(s.throughBlock)>=BigInt(e.blockHeight)))))
+  throw Error('Ungebundene ETH-Protokollauszahlung.');
  const quotes=validateHistoryQuotes(v.quotes??[],streams);
  if(v.walletScopeDigest!==undefined&&(!['btc','eth','cosmos'].includes(v.chain)||typeof v.walletScopeDigest!=='string'||!/^[a-f0-9]{64}$/.test(v.walletScopeDigest)))throw Error('Ungültiger Historien-Walletbezug.');
  const record={...(v.walletScopeDigest===undefined?{}:{walletScopeDigest:v.walletScopeDigest}),quotes,id:label(v.id),chain:v.chain,walletKey:label(v.walletKey,300),acceptedAt:utc(v.acceptedAt),events,streams,issues:(v.issues||[]).slice(0,100).map(x=>label(x)),decision:'accepted',providerCache:'re-fetch-needed'};

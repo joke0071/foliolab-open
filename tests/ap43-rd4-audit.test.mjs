@@ -239,3 +239,20 @@ test('Bitpanda keeps late evidence open and records the chronological FIFO refer
  assert.equal(blocked.draft,manual);
  assert.deepEqual(blocked.draft.bookings.find(b=>b.id==='rd4-audit-manual'),protectedBooking);
 });
+
+test('conflicting staking evidence cannot resolve the destination of subsequent credits',()=>{
+ const reward={...independentReward,Asset:'ETH','Product ID':'RD4-ETH','Transaction ID':'RD4-CONFLICT-REWARD'};
+ const alternate={...custodyDeposit,'Transaction ID':stake['Transaction ID']};
+ for(const pair of [[stake,alternate],[alternate,stake],[stake,{...stake,'Amount Asset':'2'}]]){
+  const rows=[...pair,custodyDeposit,reward,independentReward];
+  const result=review(blankModel(),rows);
+  assert.deepEqual(report(result).causes,{'source-conflict':1,'deposit-destination-open':1,'reward-destination-open':1});
+  assert.equal(result.count,1);
+  assert.deepEqual(result.draft.positions.map(p=>p.symbol),['DOT']);
+  const restored=safeImport(JSON.parse(backup(result.draft)),{migrate:true});
+  const again=review(restored,rows);
+  assert.equal(again.count,0);
+  assert.deepEqual(report(again).causes,report(result).causes);
+  assert.deepEqual(again.draft.bookings,restored.bookings);
+ }
+});

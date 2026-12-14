@@ -39,8 +39,40 @@ for(const engine of (process.env.FLH03_ABCE_ENGINES||'chromium').split(',')){
   assert.deepEqual(await read(),original,'Read-only recovery does not rewrite original bytes');
   const download=p.waitForEvent('download');await p.locator('#downloadRaw').click();const saved=await download;
   const bytes=JSON.parse(readFileSync(await saved.path(),'utf8'));assert.equal(bytes.raw,'{damaged');
-  p.once('dialog',d=>d.accept());await p.locator('#backupFile').setInputFiles({name:'synthetic-restore.json',mimeType:'application/json',buffer:Buffer.from(recovery)});
-  await p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  // Preserve the full restore gate and capture only non-sensitive phase evidence.
+  const probe={engine,phase:'recovery',before:original.revision,dialog:null,mainFrameCommits:0};
+  report.recovery??=[];report.recovery.push(probe);
+  const navigation=frame=>{if(frame===p.mainFrame())probe.mainFrameCommits++;};
+  p.on('framenavigated',navigation);
+  try{
+   await p.evaluate(()=>{window.__flh03RecoveryDocument=true;});
+   p.once('dialog',async d=>{probe.dialog=d.type();await d.accept();probe.accepted=true;});
+   await p.locator('#backupFile').setInputFiles({name:'synthetic-restore.json',mimeType:'application/json',buffer:Buffer.from(recovery)});
+   await p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+   probe.phase='ready';
+  }catch(error){
+   probe.phase='failed';throw error;
+  }finally{
+   p.off('framenavigated',navigation);
+   probe.pageErrors=errors.length;
+   try{
+    Object.assign(probe,await p.evaluate(()=>({
+     originalDocument:window.__flh03RecoveryDocument===true,readyState:document.readyState,
+     controlled:Boolean(navigator.serviceWorker?.controller),recovery:Boolean(document.querySelector('#downloadRaw')),
+     restoring:Boolean(document.querySelector('#restoreProgress[open]')),
+     active:Boolean(document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'))
+    })));
+   }catch{probe.domUnreadable=true;}
+   try{
+    const record=await read();
+    probe.revision=record?.revision;probe.damaged=record?.raw==='{damaged';
+   }catch{probe.idbUnreadable=true;}
+   console.log('FLH03 restore',JSON.stringify(probe));
+  }
+  assert.equal(probe.dialog,'confirm');
+  assert.ok(probe.mainFrameCommits>0);
+  assert.equal(probe.originalDocument,false);
+  assert.equal(probe.revision,original.revision+1);
   assert.match(await p.locator('#localPortfolioStatus').textContent(),/lokal gespeichert/);await nav('more');assert.ok(await p.locator('#addProvider').isEnabled());
   assert.equal(JSON.parse((await read()).raw).providers[0].name,'Synthetic recovered');
   console.log(engine+': A recovery/empty distinction, safe actions, 7 geometries/full axe, unchanged original download and controlled restore PASS');

@@ -1,4 +1,5 @@
 import {legacyContext} from './legacy-browser-fixture.mjs';
+import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
@@ -28,11 +29,20 @@ try{
   });db.close();
  });
  await page.reload();
+ // The load event can precede IndexedDB initialization. showRecoveryNotice
+ // renders the warning and the original export action together.
+ await page.locator('#notice[role="alert"] #downloadRaw').waitFor({state:'visible'});
+ assert.ok(await page.locator('#addBooking').isDisabled());
  assert.match(await page.locator('#notice').innerText(),/beschädigt|nicht lesbar/);
  assert.match(await page.locator('#notice').innerText(),/API-Schlüssel/);
  const download=page.waitForEvent('download');
  await page.locator('#downloadRaw').click();
- assert.match((await download).suggestedFilename(),/idb-original/);
+ const original=await download;
+ assert.match(original.suggestedFilename(),/idb-original/);
+ const damaged=JSON.parse(await readFile(await original.path(),'utf8'));
+ assert.equal(damaged.revision,1);
+ assert.equal(damaged.raw,'{corrupt');
+ assert.equal(damaged.settings.alphaVantageKey,'SYNTHETIC_RECOVERY_SECRET');
  page.on('dialog',async d=>d.accept());
  await page.locator('#recoverBackup').click();
  const recoveredNavigation=page.waitForEvent('framenavigated',{timeout:15000});

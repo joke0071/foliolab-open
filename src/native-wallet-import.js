@@ -7,6 +7,7 @@ import {LEDGER_FAILED_OPERATION} from './ledger-live.js';
 const digest=value=>sourceDigest(JSON.stringify(value));
 const ledgerSource='ledger-live-csv-v1',bittrSource='bittr-csv-v1';
 const feeOnly=new Set(['FEES','DELEGATE','UNDELEGATE','WITHDRAW_UNBONDED']);
+const liquidTransaction=(network,hash)=>digest(['ledger-liquid',network,hash]);
 const liquidPairs=new Set(['ETH:STETH','STETH:ETH','AVAX:SAVAX','SAVAX:AVAX']);
 
 function sourcePosition(model,providerKey,scope,asset,label,{requireBoundAsset=false}={}){
@@ -19,7 +20,7 @@ function sourcePosition(model,providerKey,scope,asset,label,{requireBoundAsset=f
  if(existing){
   if(requireBoundAsset&&(existing.providerId!==providerId||existing.accountId!==accountId||existing.kind!=='crypto'||
    existing.symbol!==asset||existing.coinId!==nativeImportAsset(asset)[1]||existing.wallet?.enabled))
-   throw Error('Ledger Live: Das gebundene SOL-Konto und die Zielposition stimmen nicht mehr mit dem Beleg überein.');
+   throw Error('Ledger Live: Das gebundene '+asset+'-Konto und die Zielposition stimmen nicht mehr mit dem Beleg überein.');
   return existing;
  }
  if(!model.providers.some(p=>p.id===providerId))
@@ -72,7 +73,7 @@ export function isLedgerSpam(row){
 
 function ledgerEventKey(row){
  // Use the source account and operation roles, independent of display names and market quotes.
- return row.failedFeeId??digest([row.scopeId,row.timestamp,row.type,row.txid]);
+ return row.failedFeeId??row.debitId??digest([row.scopeId,row.timestamp,row.type,row.txid]);
 }
 
 const base58='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
@@ -108,10 +109,10 @@ function reviewFailedSolanaFees(model,rows,partial,findings){
   }
   const competing=members.some(row=>row!==failed&&(row.currency==='SOL'||row.status==='Confirmed'));
   const fee=units(failed?.feeExact??'0');
-  const legacyConflict=failed&&['IN','OUT','REWARD',...feeOnly].some(type=>{
+  const legacyConflict=failed&&(prior.has(debitKey(failed))||importWasDeleted(model,{sourceId:ledgerSource,fileId:debitKey(failed)})||['IN','OUT','REWARD',...feeOnly].some(type=>{
    const fileId=ledgerEventKey({...failed,type});
    return prior.has(fileId)||importWasDeleted(model,{sourceId:ledgerSource,fileId});
-  });
+  }));
   let reason;
   if(!failed||competing||legacyConflict){
    reason='Ledger Live: widersprüchliche Solana-Belege für dieselbe Transaktion.';
@@ -128,9 +129,153 @@ function reviewFailedSolanaFees(model,rows,partial,findings){
  return accepted;
 }
 
-function ledgerEvents(model,rows,held,partial,findings){
+// One confirmed native debit can carry its fee both inline and as FEES.
+// Never match by amount alone. A conflict also holds the other swap leg.
+const debitTypes=['OUT',...feeOnly];
+const debitKey=row=>digest(['ledger-debit',row.accountRef,row.currency?.toUpperCase(),importTransactionHash(row.txid)??row.txid]);
+function reviewLedgerDebits(model,rows,partial,findings,hasBittr){
+ const prior=new Set(model.bookings.filter(b=>b.importSource?.sourceId===ledgerSource).map(b=>b.importSource.fileId));
+ // Old OUT rows also retain the canonical transfer hash. A changed time
+ // or spelling must not give an existing debit a second identity.
+ const sent=new Map();
+ for(const entry of model.journalEntries){
+  const transfer=entry.importTransfer;
+  if(entry.source===ledgerSource&&entry.type==='deliver_out'&&transfer?.hash)
+   sent.set(entry.id,JSON.stringify([transfer.asset,transfer.hash]));
+ }
+ const priorTransfers=new Map();
+ for(const booking of model.bookings){
+  const key=sent.get(booking.journalEntryId);
+  if(key)priorTransfers.set(key,priorTransfers.has(key)?null:booking.importSource?.fileId);
+ }
+ const groups=new Map(),accepted=[];
+ for(const row of rows){
+  const asset=row.currency?.toUpperCase(),[network]=nativeImportAsset(asset);
+  const key=digest([network??asset,importTransactionHash(row.txid)??row.txid]);
+  const group=groups.get(key)??[];
+  group.push(row);groups.set(key,group);
+ }
+ for(const group of groups.values()){
+  const debits=group.filter(row=>debitTypes.includes(row.type)&&!row.failedFeeId);
+  if(!debits.some(row=>row.status==='Confirmed')){accepted.push(...group);continue;}
+  const owners=debits.filter(row=>row.type!=='FEES'),fees=debits.filter(row=>row.type==='FEES');
+  const owner=owners[0]??fees[0],id=debitKey(owner);
+  const companion=owners.length?fees[0]:null;
+  const amount=fees[0]?.amountExact,fee=owner.feeExact;
+  const reason=(()=>{
+   if(debits.some(row=>row.status!=='Confirmed'||row.scopeId!==owner.scopeId||row.timestamp!==owner.timestamp)||
+    owners.length>1||fees.length>1)return 'Gebührenbeleg nicht eindeutig nach Konto, Zeitpunkt, Status und Abgang.';
+   if(fee===null)return 'Gebühr oder Nullgebühr nicht belegt.';
+   const symbol=owner.currency?.toUpperCase();
+   if(fee!=='0'&&!['BTC','ETH','AVAX','SOL'].includes(symbol))
+    return 'Gebührenbeleg ohne eindeutig zugeordnete native Gebührenwährung.';
+   if((symbol==='BTC'&&units(fee)%10n**10n!==0n)||(symbol==='SOL'&&units(fee)%10n**9n!==0n))
+    return 'Gebührenbeleg enthält Bruchteile der kleinsten Netzwerkeinheit.';
+   const invalidCompanion=companion&&(
+    companion.issues.some(issue=>issue!=='Keine belegte Menge.'&&!issue.startsWith('Identische Exportzeilen'))||
+    (companion.feeExact===null?amount===null:companion.feeExact!==fee));
+   if(invalidCompanion||(fees.length&&amount!==null&&amount!==fee))return 'Gebührenbeleg widerspricht dem Abzug oder ist unvollständig.';
+   // Older backups use the exact operation key. Retain that identity on replay.
+   for(const type of debitTypes){
+    const legacy=ledgerEventKey({...owner,type});
+    if(importWasDeleted(model,{sourceId:ledgerSource,fileId:legacy}))return 'Gelöschter Gebührenbeleg. Wiederimport bleibt gesperrt.';
+    if(prior.has(legacy)&&type!==owner.type)return 'Gebührenbeleg bereits unter einer anderen Operation erfasst.';
+   }
+   const key=JSON.stringify([symbol,importTransactionHash(owner.txid)]);
+   if(priorTransfers.has(key)&&![id,ledgerEventKey(owner)].includes(priorTransfers.get(key)))
+    return 'Gebührenbeleg kollidiert mit einem gespeicherten Abgang derselben Transaktion.';
+   if(importWasDeleted(model,{sourceId:ledgerSource,fileId:id}))return 'Gelöschter Gebührenbeleg. Wiederimport bleibt gesperrt.';
+  })();
+  if(reason){
+   const message='Ledger Live: '+reason;
+   // Bittr purchase batches with an unresolved BTC debit stay read-only.
+   if(!partial||(hasBittr&&owner.currency?.toUpperCase()==='BTC'&&fee===null))throw Error(message);
+   findings.push({id,reason:message});continue;
+  }
+  for(const row of group){
+   if(row===companion)continue;
+   accepted.push(row===owner&&!prior.has(ledgerEventKey(row))?{...row,debitId:id}:row);
+  }
+ }
+ return accepted;
+}
+
+// A swap's fileId belongs to OUT. Its second journal reference owns IN,
+// including swaps saved before the transaction-wide reference was added.
+function reviewLiquidStaking(model,rows,held,partial,findings){
+ const groups=new Map(),accepted=[],claims=new Map(),transfers=new Map();
+ const files=new Set(model.bookings.filter(b=>b.importSource?.sourceId===ledgerSource).map(b=>b.importSource.fileId));
+ const accounts=new Map(model.csvSourceState?.bindings.filter(b=>!b.positionId).map(b=>[b.key,b.accountId]));
+ const deleted=fileId=>importWasDeleted(model,{sourceId:ledgerSource,fileId});
+ for(const entry of model.journalEntries){
+  if(entry.source!==ledgerSource)continue;
+  if(entry.type==='swap'){
+   for(const id of entry.evidenceIds??[])claims.set(id,claims.has(id)?null:entry);
+  }
+  const leg=entry.importTransfer;
+  if(leg?.hash){
+   const key=liquidTransaction(leg.network,leg.hash);
+   const list=transfers.get(key)??[];
+   list.push({type:entry.type,asset:leg.asset});transfers.set(key,list);
+  }
+ }
+ for(const row of rows){
+  const [network]=nativeImportAsset(row.currency);
+  if(!['ethereum','avalanche'].includes(network)){accepted.push(row);continue;}
+  const id=liquidTransaction(network,importTransactionHash(row.txid)??row.txid);
+  const group=groups.get(id)??[];group.push(row);groups.set(id,group);
+ }
+ for(const [id,group] of groups){
+  const ins=group.filter(r=>r.type==='IN'),outs=group.filter(r=>r.type==='OUT');
+  const matches=(a,b)=>liquidPairs.has(a.toUpperCase()+':'+b.toUpperCase());
+  const paired=outs.some(o=>ins.some(i=>matches(o.currency,i.currency)));
+  const evidence=row=>{
+   const key=digest([ledgerSource,row.accountRef]);
+   return digest([ledgerSource,accounts.get(key)??'csv-a-'+key,ledgerEventKey(row)]);
+  };
+  const reason=(()=>{
+   if(!ins.length&&!outs.length)return;
+   if(deleted(id)||ins.some(i=>deleted(evidence(i))))return 'gelöschter Tauschbeleg. Wiederimport bleibt gesperrt.';
+   if(paired){
+    if(outs.length!==1||ins.length!==1)return 'Abgang und Zugang nicht eindeutig zugeordnet.';
+    const [out]=outs,[into]=ins;
+    if(!/^[a-f0-9]{64}$/.test(importTransactionHash(out.txid))||!out.timestamp||out.timestamp!==into.timestamp||
+     out.status!=='Confirmed'||into.status!=='Confirmed')return 'Transaktionsreferenz, Zeitpunkt oder Bestätigung der beiden Seiten ungeklärt.';
+    if(files.has(ledgerEventKey(into)))return 'Zugang bereits separat gebucht.';
+    if(!out.amountExact||units(out.amountExact)<=units(out.feeExact))return 'Abgang nach Gebühr nicht positiv belegt.';
+    if(!into.amountExact||units(into.amountExact)<=0n||(into.feeExact!==null&&into.feeExact!=='0'))
+     return 'Zugangsmenge oder Gebührenabgrenzung ungeklärt.';
+    if([out,into].some(r=>deleted(ledgerEventKey(r))||held.has(JSON.stringify([ledgerSource,ledgerEventKey(r)]))))
+     return 'eine Seite ist gesperrt oder zurückgestellt.';
+   }
+   const bound=[id,...ins.map(evidence)].filter(k=>claims.has(k));
+   if(bound.length&&(!paired||bound.some(k=>{
+    const entry=claims.get(k);
+    return !entry||entry.evidenceIds[0]!==evidence(outs[0])||entry.evidenceIds[1]!==evidence(ins[0]);
+   })))return 'Tausch bereits gebunden. Beide ursprünglichen Seiten gemeinsam prüfen.';
+   if(transfers.get(id)?.some(leg=>paired||
+    (leg.type==='deliver_in'?outs:ins).some(r=>matches(r.currency,leg.asset))))
+    return 'eine Seite ist bereits als einzelne Bewegung gebucht.';
+  })();
+  if(!reason){accepted.push(...group);continue;}
+  const message='Ledger Live · Liquid Staking: '+reason;
+  if(!partial)throw Error(message);
+  findings.push({id,reason:message});
+ }
+ return accepted;
+}
+
+function ledgerEvents(model,rows,held,partial,findings,hasBittr){
  const events=new Map(),ignored=[];
- for(const row of reviewFailedSolanaFees(model,rows,partial,findings)){
+ const reviewed=reviewFailedSolanaFees(model,rows,partial,findings);
+ const debits=reviewLedgerDebits(model,reviewed,partial,findings,hasBittr);
+ for(const row of reviewLiquidStaking(model,debits,held,partial,findings)){
+  // Local event locators are documentary annotations, never independent funding.
+  if(/^\s*eip155:/i.test(row.txid)){
+   const reason='Ledger Live: Lokale Ethereum-Ereignisreferenz nur in der Vorschau abgleichen.';
+   if(!partial)throw Error(reason);
+   findings.push({id:ledgerEventKey(row),reason});continue;
+  }
   if(row.status!=='Confirmed'&&!row.failedFeeId||isLedgerSpam(row)||feeOnly.has(row.type)&&row.feeExact==='0'){
    ignored.push(row.status!=='Confirmed'?'Ledger Live: nicht bestätigte Operation.':'Ledger Live: Operation ohne belegte Bestandswirkung.');
    continue;
@@ -172,11 +317,12 @@ function ledgerOperations(model,operations,partial,findings){
    if(existingRow(model,ledgerSource,externalId,payload)){duplicates++;return null;}
   }catch(error){
    if(!partial)throw error;
-   findings.push({id:externalId,reason:error.message});return null;
+   const reason=row.debitId?'Ledger Live: Abgang oder Gebührenbeleg bereits abweichend gebunden.':error.message;
+   findings.push({id:externalId,reason});return null;
   }
   const symbol=row.currency.toUpperCase(),[network]=nativeImportAsset(symbol);
   const position=sourcePosition(model,ledgerSource,row.accountRef,symbol,row.accountName||'Ledger Live',
-   {requireBoundAsset:Boolean(row.failedFeeId)});
+   {requireBoundAsset:Boolean(row.failedFeeId||row.debitId)});
   if(model.positions.some(p=>p.wallet?.enabled&&p.wallet.address===row.accountIdentity&&p.symbol===symbol))
    throw Error('Ledger Live: dieser Bestand wird bereits per Wallet-Scan verwaltet.');
   affected.add(position.id);
@@ -193,13 +339,13 @@ function ledgerOperations(model,operations,partial,findings){
     const symbol=into.currency.toUpperCase();
     if(model.positions.some(p=>p.wallet?.enabled&&p.wallet.address===into.accountIdentity&&p.symbol===symbol))
      throw Error('Ledger Live: dieser Bestand wird bereits per Wallet-Scan verwaltet.');
-    const target=sourcePosition(model,ledgerSource,into.accountRef,symbol,into.accountName||'Ledger Live');
+    const target=sourcePosition(model,ledgerSource,into.accountRef,symbol,into.accountName||'Ledger Live',{requireBoundAsset:true});
     affected.add(target.id);
     const fee=units(out.feeExact??'0'),quantity=units(out.amountExact)-fee;
     if(out.feeExact===null||quantity<=0n)throw Error('Ledger Live: Swap-Abgang und Gebühr nicht eindeutig.');
     const booking=post(model,{...a,slot:'swap',type:'swap',quantity,targetPositionId:target.id,targetQuantity:into.amountExact});
     const entry=model.journalEntries.find(j=>j.id===booking.journalEntryId);
-    entry.evidenceIds.push(digest([ledgerSource,target.accountId,ledgerEventKey(into)]));
+    entry.evidenceIds.push(digest([ledgerSource,target.accountId,ledgerEventKey(into)]),liquidTransaction(a.network,a.hash));
     booking.importSource.ownedSnapshot=bookingOwnership(model,booking);
     if(fee>0n)post(model,{...a,slot:'fee',type:'fee',quantity:fee});
    }
@@ -243,7 +389,7 @@ export function previewNativeWalletImport(model,{operations,receipts},{held=new 
   post(draft,{...a,position:btc,slot:'delivery',type:'deliver_out',quantity,
    transfer:{asset:'BTC',network:'bitcoin',hash:receipt.txid}});
  }
- const ledger=ledgerEvents(draft,operations,held,partial,findings);
+ const ledger=ledgerEvents(draft,operations,held,partial,findings,receipts.length>0);
  duplicates+=ledgerOperations(draft,ledger.rows,partial,findings);
  return {draft:draft.bookings.length===model.bookings.length?model:draft,duplicates,findings,excluded:[...new Set(ledger.ignored)]};
 }
