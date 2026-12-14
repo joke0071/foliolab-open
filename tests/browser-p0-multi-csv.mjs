@@ -507,6 +507,16 @@ async function run(name){
    assert.equal(replayJournalQuantities(after.model,{includeCosts:true}).costs.get(after.model.positions.find(p=>p.symbol==='BNB').id).costBasisExact,null);
    await undo(before);
   }
+  await reset();
+  const conflictDisk=await readDisk(page);
+  const splitReward={...rd4Reward,Asset:'ETH','Product ID':'RD4-ETH'};
+  await picker(csvFile('RD4-Konflikt.csv',rd4CSV([
+   {...custodyDeposit,'Transaction ID':rd4Stake['Transaction ID']},rd4Stake,splitReward
+  ])),true);await preview();
+  assert.match(await page.locator('#csvReview').innerText(),/Reward-Ziel im getrennten Spot-.*Earn-Bestand/);
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.keyboard.press('Escape');await closed();
+  assert.deepEqual(await readDisk(page),conflictDisk);
   await reset(manualEarn());
   const earnStake={...rd4Stake,'In/Out':'incoming'};
   const earnUnstake={...rd4Stake,'Transaction ID':'RD4-AUDIT-EARN-RETURN','Transaction Type':'transfer(unstake)',

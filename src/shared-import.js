@@ -1157,6 +1157,12 @@ function automaticPackage(model,kind,files,review){
   // A source product may have both available and staked custody. A ticker,
   // account selection for trades or earlier automated assignment cannot
   // identify the destination of an individual receipt in that case.
+  // A conflicting variant cannot authorize an assignment, but its staking
+  // leg still rules out assuming a single destination for this product.
+  const possibleSplit=new Set(stakingStreams);
+  for(const row of source.groups)if(row.conflict){
+   for(const leg of [row,...(row.alternatives??[])])if(leg.earnStreamId)possibleSplit.add(leg.streamId);
+  }
   const possibleCustodyAccounts=new Map();
   for(const position of model.positions){
    if(position.providerId!==providerId||position.kind!=='crypto')continue;
@@ -1166,7 +1172,7 @@ function automaticPackage(model,kind,files,review){
   }
   const unresolvedCreditDestinations=new Set(active.filter(row=>
    row.values['Asset class']==='Cryptocurrency'&&row.values['In/Out']==='incoming'&&['deposit','reward'].includes(row.kind)&&
-   (stakingStreams.has(row.streamId)||oldBindings.has(bitpandaEarnStream(row))||possibleCustodyAccounts.get(row.asset)?.size>1)
+   (possibleSplit.has(row.streamId)||oldBindings.has(bitpandaEarnStream(row))||possibleCustodyAccounts.get(row.asset)?.size>1)
   ).map(row=>row.id));
   const options={netConfirmed:true,nativeAccounting:true,feeModes,assignmentIssues,unresolvedCreditDestinations,
    ...(review?{fiatCredits:review.fiatCredits??{},fiatCreditModel:model}:{})};
