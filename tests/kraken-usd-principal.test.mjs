@@ -4,7 +4,7 @@ import {planBookingFileSelection} from '../src/shared-import.js';
 import {bookingOwnership} from '../src/import-identity.js';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';import assert from 'node:assert/strict';
-import {usdPrincipalFixture,usdPrincipalRows,usdReturnRows} from './kraken-usd-principal-fixture.mjs';
+import {usdPrincipalFixture,usdPrincipalRows,usdReturnRows,usdAllocationRows} from './kraken-usd-principal-fixture.mjs';
 import {previewKrakenImport,confirmKrakenImport,previewKrakenWithdrawal,confirmKrakenWithdrawal} from '../src/kraken-import.js';
 import {backup,safeImport,totalExactEUR} from '../src/model.js';
 import {validateJournalEntry,validateUnpricedUSDTransfers,ledgerQuantityAudit,executeTransaction,UNPRICED_USD_PRINCIPAL} from '../src/transactions.js';
@@ -133,4 +133,70 @@ test('a reversed USD leg remains reserved even as a separate FEE credit after re
  const conflict=plan(funded,fxConversion.map(row=>row.asset==='FEE'?{...row,txid:usdPrincipalRows()[0].txid}:row));
  assert.equal(conflict.count,0);assert.match(conflict.findings[0].reason,/FEE-Ledger-ID oder Fiatbein gehört bereits/);
  assert.equal(JSON.stringify(funded),before);
+});
+
+test('explicit USD allocation binds both ledger IDs, exact Spot/Earn balances, reversal and subsequent return',()=>{
+ const f=usdPrincipalFixture(usdAllocationRows().reverse()),before=JSON.stringify(f.m);
+ const m=approve(f),j=m.journalEntries[0],b=m.bookings[0];
+ assert.match(b.notes,/Spot → Earn/);
+ assert.equal(j.status,UNPRICED_USD_PRINCIPAL);
+ assert.equal(new Set(j.evidenceIds).size,4);
+ assert.deepEqual(m.positions.map(p=>p.quantityExact),[oracle.sourceAfterExact,oracle.targetAfterExact]);
+ assert.deepEqual([b.fxRate,b.amountExactEUR,b.taxEUR,b.external,b.costsVerified,b.feeEUR],[null,null,null,false,false,0]);
+ assert.ok(m.positions.every(p=>p.costBasisExact===null));
+ assert.equal(m.externalCashFlows.length,0);
+ const restored=safeImport(JSON.parse(backup(m)));
+ const inputs=[f.text,usdPrincipalFixture(usdAllocationRows()).text];
+ for(const nativeAccounting of [false,true]){
+  const p=previewKrakenImport(restored,inputs,f.assignments,{...f.options,nativeAccounting});
+  assert.deepEqual([p.duplicates,p.ready,p.issues.length],[1,0,0]);
+ }
+ const returned=approve({...usdPrincipalFixture(usdReturnRows()),m:restored});
+ assert.deepEqual(returned.positions.map(p=>p.quantityExact),['7.000000000000000005','10.000000000000000005']);
+ const options={...f.options,selectedGroups:[b.importSource.fileId]};
+ const plan=previewKrakenWithdrawal(restored,[f.text],f.assignments,options);
+ const removed=confirmKrakenWithdrawal(restored,[f.text],f.assignments,{...options,baseline:plan.baseline,confirmed:true});
+ const renamed=usdPrincipalFixture(usdAllocationRows().map(r=>({...r,refid:'OTHER-REF'})));
+ assert.equal(previewKrakenImport(safeImport(JSON.parse(backup(removed))),[renamed.text],f.assignments,f.options).ready,0);
+ undoCSV(m,csvUndoReceipt(before,m));assert.equal(JSON.stringify(m),before);
+});
+
+test('explicit USD allocation cannot fall back to generic native transfers on contradictions',()=>{
+ for(const change of [
+  r=>r[0].amountusd='500',r=>r[1].balanceusd='1',r=>r[0].feeusd='1',
+  r=>r[0].fee='',r=>r[1].feecurrency='BTC',r=>r[0].fee='1',r=>r.pop(),
+  r=>r[1].txid=r[0].txid,r=>r[0].txid='',r=>r[1].refid='OTHER',
+  r=>r[1].time='1999-02-03 12:01:00',r=>r[1].subtype='autoallocation',
+  r=>r[1].wallet='earn / locked',r=>r[0].balance=r[0].balanceusd='1',
+  r=>r.push({...r[0],txid:'EXTRA',type:'trade',subtype:'',asset:'FEE',subclass:'internal'})
+ ]){
+  const rows=usdAllocationRows();change(rows);
+  const f=usdPrincipalFixture(rows),before=JSON.stringify(f.m);
+  for(const nativeAccounting of [true,false]){
+   const p=previewKrakenImport(f.m,[f.text],f.assignments,{...f.options,nativeAccounting});
+   assert.equal(p.ready,0,String(change));assert.ok(p.issues.length);
+   assert.deepEqual(p.simulated.bookings,[]);assert.equal(JSON.stringify(f.m),before);
+  }
+ }
+ const f=usdPrincipalFixture(usdAllocationRows());
+ assert.equal(previewKrakenImport(f.m,[f.text],f.assignments,{}).ready,0);
+});
+
+test('older native allocation with scoped IDs remains an exact duplicate without rewriting its source',()=>{
+ const f=usdPrincipalFixture(usdAllocationRows()),m=approve(f),b=m.bookings[0],j=m.journalEntries[0];
+ const origin=b.importSource,payload=JSON.parse(origin.sourcePayload);
+ b.notes=payload.action.notes='Kraken: internal-transfer. Kosten-/Steuerbewertung ungeprüft.';
+ origin.sourcePayload=JSON.stringify(payload);
+ const ids=previewKrakenImport(f.m,[f.text],f.assignments,f.options).source.observations.map(r=>r.identity);
+ j.evidenceIds=j.evidenceIds.filter(id=>!ids.includes(id));
+ assert.equal(j.evidenceIds.length,2);
+ origin.ownedSnapshot=bookingOwnership(m,b);
+ const restored=safeImport(JSON.parse(backup(m))),before=JSON.stringify(restored);
+ const options={nativeAccounting:true,openingConfirmed:true};
+ const repeat=previewKrakenImport(restored,[f.text],f.assignments,options);
+ assert.deepEqual([repeat.ready,repeat.duplicates,repeat.issues.length],[0,1,0]);
+ const changed=usdPrincipalFixture(usdAllocationRows().map(r=>({...r,txid:r.txid+'-CHANGED'})));
+ const conflict=previewKrakenImport(restored,[changed.text],f.assignments,options);
+ assert.deepEqual([conflict.ready,conflict.duplicates],[0,0]);
+ assert.equal(JSON.stringify(restored),before);
 });

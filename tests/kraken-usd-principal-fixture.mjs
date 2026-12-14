@@ -24,3 +24,6 @@ export function usdReturnRows(){
    wallet:i?'spot / main':'earn / liquid',amount,balance,amountusd:amount,balanceusd:balance};
  });
 }
+export const usdAllocationRows=()=>usdPrincipalRows().map((row,i)=>({
+ ...row,subtype:'allocation',txid:'INVENTED-ALLOC-'+i,refid:'INVENTED-ALLOC'
+}));

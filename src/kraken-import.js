@@ -192,11 +192,12 @@ function position(model,row,assignments){
  return p;
 }
 function nativeUSDPrincipal(group){
- const rows=group.rows,returning=rows[0]?.values.subtype==='deallocation';
- if(returning&&(group.members.length!==2||new Set(rows.map(r=>r.identity)).size!==2||
+ const rows=group.rows,subtype=rows[0]?.values.subtype,returning=subtype==='deallocation';
+ if(!['autoallocation','allocation','deallocation'].includes(subtype))return false;
+ if(subtype!=='autoallocation'&&(group.members.length!==2||new Set(rows.map(r=>r.identity)).size!==2||
   rows.some(r=>!r.values.txid||r.transferHash||r.values.feecurrency&&r.values.feecurrency!=='USD'||
    ['amount','balance','fee'].some(k=>r.numbers[k+'usd']!=null&&r.numbers[k+'usd']!==r.numbers[k]))))return false;
- if(group.kind!=='internal-transfer'||rows.length!==2||group.issues.length||new Set(rows.map(r=>r.values.refid)).size!==1||!rows[0].values.refid||new Set(rows.map(r=>r.values.time)).size!==1||rows.some(r=>r.issues.length||r.values.type!=='earn'||r.values.subtype!==(returning?'deallocation':'autoallocation')||r.values.aclass!=='currency'||r.values.subclass!=='fiat'||r.values.asset!=='USD'||r.feeExact!=='0'||!String(r.values.fee).trim()))return false;
+ if(group.kind!=='internal-transfer'||rows.length!==2||group.issues.length||new Set(rows.map(r=>r.values.refid)).size!==1||!rows[0].values.refid||new Set(rows.map(r=>r.values.time)).size!==1||rows.some(r=>r.issues.length||r.values.type!=='earn'||r.values.subtype!==subtype||r.values.aclass!=='currency'||r.values.subclass!=='fiat'||r.values.asset!=='USD'||r.feeExact!=='0'||!String(r.values.fee).trim()))return false;
  const out=rows.find(r=>units(r.amountExact)<0n),incoming=rows.find(r=>units(r.amountExact)>0n);
  return Boolean(out&&incoming&&out.values.wallet===(returning?'earn / liquid':'spot / main')&&incoming.values.wallet===(returning?'spot / main':'earn / liquid')&&units(out.amountExact)===-units(incoming.amountExact));
 }
@@ -227,10 +228,13 @@ function actionsFor(model,group,assignments,{externalReferences=[],openingConfir
  };
  const feeIncluded=new Set();
  const returning=rows.some(r=>r.values.asset==='USD'&&r.values.subtype==='deallocation');
+ const allocating=rows.some(r=>r.values.asset==='USD'&&r.values.subtype==='allocation');
  // Previously imported native transfers retain their exact generic action on replay.
- const legacy=returning&&reconstructExisting&&nativeAccounting&&model.bookings.some(b=>
+ const legacy=(returning||allocating)&&reconstructExisting&&nativeAccounting&&model.bookings.some(b=>
   b.importSource?.sourceId===KRAKEN_SOURCE&&b.importSource.fileId===group.id&&b.notes==='Kraken: internal-transfer. Kosten-/Steuerbewertung ungeprüft.');
  const usdPrincipal=!legacy&&nativeUSDPrincipal(group)&&rows.every(row=>p(row).kind==='cash'&&p(row).currency==='USD');
+ if(allocating&&!reconstructExisting&&!usdPrincipal)
+  unsupported('USD-Zuweisung benötigt zwei zeitgleiche USD-Belege von Spot nach Earn mit getrennten Ledger-IDs, passenden Salden und bestätigter Nullgebühr.');
  if(returning&&!reconstructExisting&&!usdPrincipal)
   unsupported('USD-Rückübertragung benötigt genau zwei zeitgleiche, gegenläufige Earn-/Spot-Belege mit eigener Ledger-ID und bestätigter Nullgebühr.');
  if(usdPrincipal&&(!openingConfirmed&&!reconstructExisting||externalReferences.includes(group.id)||bitcoinBridge||ethereumBridge||solanaBridge))unsupported('Vollständigen eigenen USD-Spot-/Earn-Hauptbetrag und Quellenanfänge ausdrücklich bestätigen.');
@@ -436,7 +440,8 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    if(group.rows.some(row=>ownedEvidence.has(row.identity)))
     unsupported(KRAKEN_LEDGER_CONFLICT);
    if(sourceConflicts.has(group.id))unsupported(KRAKEN_LEDGER_CONFLICT);
-   const blocked=group.mixedCandidate||principal&&group.rows[0].values.subtype==='deallocation'?blockedStreams:blockedMixedStreams;
+   const explicitPrincipal=principal&&group.rows[0].values.subtype!=='autoallocation';
+   const blocked=group.mixedCandidate||explicitPrincipal?blockedStreams:blockedMixedStreams;
    if(group.rows.some(row=>blocked.has(row.streamId)&&blocked.get(row.streamId)<=row.values.time))
     unsupported('Offener Kraken-Quellvorgänger im selben Bereich. Folgevorgang bleibt offen.');
    // Exact reimports were checked above. Older backups may retain only account-scoped journal evidence.
@@ -461,17 +466,18 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    // Exact source balances guard gaps, ordering and replay over already observed holdings.
    if(draft.journalEntries.some(j=>j.source===sourceId&&j.id.startsWith('uh03:'+group.id+':')))unsupported('Kraken-Journal ohne vollständige Quellbuchungen; keine Wiederbelebung.');
    const touched=new Set(actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId].filter(Boolean)));
-   if(principal&&group.rows[0].values.subtype==='deallocation'){
+   if(explicitPrincipal){
+    const operation=group.rows[0].values.subtype==='allocation'?'USD-Zuweisung':'USD-Rückübertragung';
     const time=new Date(group.rows[0].values.time.replace(' ','T')+'Z').toISOString();
     if(draft.journalEntries.some(j=>j.sourceTime>=time&&j.postings.some(post=>touched.has(post.positionId))))
-     unsupported('Zeitfolge der USD-Rückübertragung gegenüber gespeicherten Vorgängen nicht eindeutig.');
+     unsupported('Zeitfolge der '+operation+' gegenüber gespeicherten Vorgängen nicht eindeutig.');
     if(draft.journalEntries.some(j=>unproven.has(j.id)&&j.postings.some(post=>touched.has(post.positionId))))
      unsupported('Älterer USD-Hauptbetrag ohne einzelne Ledger-IDs. Ursprüngliches Paar im selben Import erneut belegen.');
     for(const b of draft.bookings){
      if(b.importSource?.sourceId!==sourceId)continue;
      for(const [stream,id] of JSON.parse(b.importSource.sourcePayload).bindings??[]){
       if(group.rows.some(row=>row.streamId===stream&&assignments[stream]!==id))
-       unsupported('Bisherige USD-Wallet-Zuordnung widerspricht der Rückübertragung.');
+       unsupported('Bisherige USD-Wallet-Zuordnung widerspricht der '+operation+'.');
      }
     }
    }
