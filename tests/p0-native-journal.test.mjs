@@ -755,3 +755,22 @@ test('Ledger fee ownership respects legacy IDs, removed accounts, binding, denom
   assert.match(result.findings[0].reason,reason);
  }
 });
+
+for(const type of ['OUT','FEES']){
+ test('Ledger partial preview keeps independent income when '+type+' lacks a fee',()=>{
+  const model=blankModel();
+  const input=ledger([
+   {'Operation Date':date(1),'Operation Type':type,'Operation Amount':'0.1','Operation Fees':'','Operation Hash':hash('b')},
+   {'Operation Date':date(2),'Operation Type':'REWARD','Operation Amount':'0.3','Operation Fees':'0','Operation Hash':hash('c')},
+  ]);
+  const partial=planBookingFileSelection(model,[input],{});
+  assert.deepEqual(partial.draft.bookings.map(b=>b.type),['reward']);
+  assert.equal(quantity(partial.draft,'BTC'),'0.3');
+  assert.equal(partial.findings.length,1);
+  assert.match(partial.findings[0].reason,/Gebühr oder Nullgebühr nicht belegt/);
+  assert.equal(planBookingFileSelection(restore(partial.draft),[input],{}).count,0);
+  const strict=planBookingFileSelection(model,[input]);
+  assert.equal(strict.draft,model);
+  assert.match(strict.reports[0].blocked,/Gebühr oder Nullgebühr nicht belegt/);
+ });
+}

@@ -132,7 +132,7 @@ function reviewFailedSolanaFees(model,rows,partial,findings){
 // Never match by amount alone. A conflict also holds the other swap leg.
 const debitTypes=['OUT',...feeOnly];
 const debitKey=row=>digest(['ledger-debit',row.accountRef,row.currency?.toUpperCase(),importTransactionHash(row.txid)??row.txid]);
-function reviewLedgerDebits(model,rows,partial,findings){
+function reviewLedgerDebits(model,rows,partial,findings,hasBittr){
  const prior=new Set(model.bookings.filter(b=>b.importSource?.sourceId===ledgerSource).map(b=>b.importSource.fileId));
  // Old OUT rows also retain the canonical transfer hash. A changed time
  // or spelling must not give an existing debit a second identity.
@@ -164,7 +164,7 @@ function reviewLedgerDebits(model,rows,partial,findings){
   const reason=(()=>{
    if(debits.some(row=>row.status!=='Confirmed'||row.scopeId!==owner.scopeId||row.timestamp!==owner.timestamp)||
     owners.length>1||fees.length>1)return 'Gebührenbeleg nicht eindeutig nach Konto, Zeitpunkt, Status und Abgang.';
-   if(fee===null)throw Error('Ledger Live: Gebühr oder Nullgebühr nicht belegt.');
+   if(fee===null)return 'Gebühr oder Nullgebühr nicht belegt.';
    const symbol=owner.currency?.toUpperCase();
    if(fee!=='0'&&!['BTC','ETH','AVAX','SOL'].includes(symbol))
     return 'Gebührenbeleg ohne eindeutig zugeordnete native Gebührenwährung.';
@@ -187,7 +187,8 @@ function reviewLedgerDebits(model,rows,partial,findings){
   })();
   if(reason){
    const message='Ledger Live: '+reason;
-   if(!partial)throw Error(message);
+   // Bittr purchase batches with an unresolved BTC debit stay read-only.
+   if(!partial||(hasBittr&&owner.currency?.toUpperCase()==='BTC'&&fee===null))throw Error(message);
    findings.push({id,reason:message});continue;
   }
   for(const row of group){
@@ -198,10 +199,10 @@ function reviewLedgerDebits(model,rows,partial,findings){
  return accepted;
 }
 
-function ledgerEvents(model,rows,held,partial,findings){
+function ledgerEvents(model,rows,held,partial,findings,hasBittr){
  const events=new Map(),ignored=[];
  const reviewed=reviewFailedSolanaFees(model,rows,partial,findings);
- for(const row of reviewLedgerDebits(model,reviewed,partial,findings)){
+ for(const row of reviewLedgerDebits(model,reviewed,partial,findings,hasBittr)){
   // Local event locators are documentary annotations, never independent funding.
   if(/^\s*eip155:/i.test(row.txid)){
    const reason='Ledger Live: Lokale Ethereum-Ereignisreferenz nur in der Vorschau abgleichen.';
@@ -321,7 +322,7 @@ export function previewNativeWalletImport(model,{operations,receipts},{held=new 
   post(draft,{...a,position:btc,slot:'delivery',type:'deliver_out',quantity,
    transfer:{asset:'BTC',network:'bitcoin',hash:receipt.txid}});
  }
- const ledger=ledgerEvents(draft,operations,held,partial,findings);
+ const ledger=ledgerEvents(draft,operations,held,partial,findings,receipts.length>0);
  duplicates+=ledgerOperations(draft,ledger.rows,partial,findings);
  return {draft:draft.bookings.length===model.bookings.length?model:draft,duplicates,findings,excluded:[...new Set(ledger.ignored)]};
 }
