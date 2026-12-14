@@ -1196,7 +1196,8 @@ function automaticPackage(model,kind,files,review){
   if(wallets.length===1&&wallets[0].wallet.enabled&&
    (input.receipts.length||input.operations.some(row=>row.type==='IN'&&row.currency==='BTC'))){
    const preview=previewUnifiedBitcoin(model,input,wallets[0].id);
-   if(preview.blocked||preview.newCount||preview.excluded||!preview.groups.length)
+   if(preview.blocked)throw Error('Wallet-Gegenbeleg und Finanzierung prüfen. '+preview.groups.find(g=>g.status==='blocked').reason);
+   if(preview.newCount||preview.excluded||!preview.groups.length)
     throw Error('Wallet-Gegenbeleg und Finanzierung müssen gemeinsam belegt werden. Bittr-/Ledger-Prüfung öffnen.');
    const duplicates=preview.groups.filter(group=>group.status==='existing').length;
    if(!review)return {draft:model,duplicates};

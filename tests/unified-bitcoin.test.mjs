@@ -1,3 +1,5 @@
+import {confirmPurchaseEvidence} from '../src/purchase-evidence.js';
+import {validateHistorySession} from '../src/wallet-history-state.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ledgerModel,ledgerEvidence,ledgerCSV,txid,at} from './ledger-live-fixture.mjs';
@@ -127,5 +129,44 @@ test('journal return resolves only persisted reciprocal receipts and a unique ow
  ]){
   const d=structuredClone(m);damage(d);
   assert.equal(bookingPurchaseEvidence(d,b.id),null);
+ }
+});
+
+test('UH02: a manual documentary link to one of two equal outputs cannot fund the whole payout',()=>{
+ const m=model(),s=m.walletHistory.sessions[0],e=s.events[0];
+ m.purchaseEvidence.receipts.pop();
+ const session=m.walletHistory.sessions[0]=validateHistorySession({...s,events:['0','1'].map(index=>({
+  ...e,id:undefined,locator:{...e.locator,index},quantityBaseUnits:'1240000'
+ }))});
+ const linked=confirmPurchaseEvidence(m,{receipts:[],receiptIds:[m.purchaseEvidence.receipts[0].id],
+  eventIds:[session.events[0].id],session,accountId:'own',confirmed:true,at});
+ for(const candidate of [linked,safeImport(linked)]){
+  const before=JSON.stringify(candidate),i=input(candidate),plan=previewUnifiedBitcoin(candidate,i,'wallet');
+  assert.equal(plan.newCount,0);
+  assert.equal(plan.blocked,1);
+  assert.match(plan.groups[0].reason,/Nettomenge/);
+  assert.throws(()=>confirm(candidate,i),/Nettomenge/);
+  assert.equal(JSON.stringify(candidate),before);
+ }
+});
+
+test('UH02: a different transaction cannot fund a purchase through a manual amount-only link',()=>{
+ for(const same of [false,true]){
+  const m=model(),s=m.walletHistory.sessions[0];
+  if(!same)m.walletHistory.sessions[0]=validateHistorySession({...s,events:[{...s.events[0],id:undefined,txid:'c'.repeat(64)}]});
+  const session=m.walletHistory.sessions[0];
+  const linked=confirmPurchaseEvidence(m,{receipts:[],receiptIds:m.purchaseEvidence.receipts.map(r=>r.id),
+   eventIds:[session.events[0].id],session,accountId:'own',confirmed:true,at});
+  const i={receipts:[],operations:[]},plan=previewUnifiedBitcoin(linked,i,'wallet');
+  if(same){
+   assert.equal(plan.newCount,1);
+   const booked=confirm(linked,i);
+   assert.equal(booked.bookings.length,1);
+   assert.deepEqual(confirm(booked,i),booked);
+  }else{
+   assert.equal(plan.newCount,0);
+   assert.match(plan.groups[0].reason,/TxID/);
+   assert.throws(()=>confirm(linked,i),/TxID/);
+  }
  }
 });
