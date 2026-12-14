@@ -1,3 +1,4 @@
+import {assertCompactHoldingsHeader} from './material-mobile-contract.mjs';
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 
@@ -60,6 +61,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo({top:0,behavior:'instant'});});
       const id=[state,width,tab].join('-');
       await capture(id);
+      if(state==='filled'&&tab==='positions'&&width<=430)await assertCompactHoldingsHeader(page);
       assert.equal(await page.locator('.mobile-brand:visible,.sidebar .logo>span:visible').innerText(),'FolioLab.');
       assert.ok(await nav.locator('button.active').evaluate(b=>b.offsetWidth>=48&&b.offsetHeight>=48),id);
       if(width<=720){

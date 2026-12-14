@@ -1,3 +1,4 @@
+import {assertCompactHoldingsHeader} from './material-mobile-contract.mjs';
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 
@@ -71,7 +72,8 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
      const header=page.locator('#mobileHeader');
      const box=await header.boundingBox();
      assert.equal(await header.locator('#systemHeader').isVisible(),tab==='more');
-     heights.push(box.height);
+     if(filled&&tab==='positions'&&width<=430)await assertCompactHoldingsHeader(page);
+     else heights.push(box.height);
      positions.push(await y(nav));
      if(!filled){
       assert.ok(Math.abs(box.height-120)<=1,JSON.stringify({engine,width,tab,height:box.height}));

@@ -61,3 +61,26 @@ export async function materialMobileContract(browser,base){
   }finally{await page.close();}
  }
 }
+
+// The populated holdings header filters the list directly. It fits the three
+// rows of controls instead of reserving the height of a monetary summary.
+export async function assertCompactHoldingsHeader(page){
+ const layout=await page.evaluate(()=>{
+  const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+  const head=rect('#mobileHeader'),css=getComputedStyle(document.querySelector('#mobileHeader'));
+  const top=rect('#mobileContext .summary-line'),bar=rect('#mobileContext .position-count-bar');
+  const legend=rect('#mobileContext .position-legend'),nav=rect('#mobileNav');
+  return {
+   insetTop:top.top-head.top-parseFloat(css.paddingTop),
+   insetBottom:head.bottom-legend.bottom-parseFloat(css.paddingBottom),
+   ordered:top.height>0&&top.bottom<=bar.top&&bar.height>0&&bar.bottom<=legend.top&&legend.height>0,
+   inside:[top,bar,legend].every(row=>row.left>=head.left-1&&row.right<=head.right+1),
+   clear:head.top>=0&&head.bottom<=rect('#mainContent').top+1&&head.bottom<nav.top,
+   fixed:getComputedStyle(document.querySelector('#mobileNav')).position==='fixed'&&
+    nav.height>=48&&Math.abs(nav.bottom-innerHeight)<=1,
+   overflow:document.documentElement.scrollWidth-innerWidth
+  };
+ });
+ assert.ok(Math.abs(layout.insetTop)<=1&&Math.abs(layout.insetBottom)<=1&&layout.ordered&&
+  layout.inside&&layout.clear&&layout.fixed&&layout.overflow<=1,JSON.stringify(layout));
+}
