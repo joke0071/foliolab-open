@@ -52,7 +52,7 @@ for(const engine of (process.env.UI_ENGINES||'chromium').split(',')){
     globalThis.__restoreHeaderFontScale=()=>{for(const [el,previous]of fonts)el.style.fontSize=previous;};
    });
    try{
-    await p.waitForFunction(()=>parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)>=document.querySelector('#mobileNav').getBoundingClientRect().height);
+    await p.waitForFunction(()=>parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom)>=document.querySelector('#mobileNav').getBoundingClientRect().height);
     const mobileBars=await p.evaluate(()=>{
      const links=[...document.querySelectorAll('#mobileNav button')];
      const labelsFit=links.every(button=>{

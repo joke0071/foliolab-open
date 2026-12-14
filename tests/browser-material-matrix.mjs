@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import {chromium,firefox,webkit} from 'playwright';
+
+const base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/';
+const out=process.env.MATERIAL_SCREENSHOTS||(process.env.UI_QUALITY_SCREENSHOTS?'artifacts/gates/material':null);
+for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
+ const browser=await ({chromium,firefox,webkit})[engine].launch();
+ try{
+  for(const colorScheme of ['dark','light']){
+   const context=await browser.newContext({colorScheme,reducedMotion:'reduce',serviceWorkers:'block'});
+   const page=await context.newPage();
+   await page.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
+   const ready=()=>page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+   const sizes=[[360,800],[412,915],[768,1024],[1440,900]];
+   const capture=async id=>{
+    if(out)await page.screenshot({path:out+'/'+engine+'-'+colorScheme+'-'+id+'.png',animations:'disabled'});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),id);
+   };
+   const entry='**/src/app.js';
+   let resume;
+   const gate=new Promise(resolve=>{resume=resolve;});
+   await page.route(entry,async route=>{await gate;await route.continue();},{times:1});
+   const opening=page.goto(base);
+   try{
+    await page.locator('#appStartup').waitFor();
+    for(const [width,height] of sizes){
+     await page.setViewportSize({width,height});
+     await capture('loading-'+width);
+    }
+   }finally{resume();await opening;}
+   await ready();
+   for(const state of ['empty','filled']){
+    if(state==='filled'){
+     await page.evaluate(async()=>{
+      const {blankModel,createProvider,createAccount,createPosition}=await import('./src/model.js');
+      const m=blankModel(),provider=createProvider({name:'Testbank'});
+      m.providers.push(provider);
+      const account=createAccount({name:'Depot Nord',providerId:provider.id},m);
+      m.accounts.push(account);
+      for(const [name,kind,quantity,price] of [['Global Index','etf',0,114],['Guthaben','cash',1,1500],['Bitcoin','crypto',0.06,70000]])
+       m.positions.push(createPosition({name,kind,quantity,price,providerId:provider.id,accountId:account.id},m));
+      const {executeTransaction}=await import('./src/transactions.js');
+      const {PortfolioStorage}=await import('./src/browser-portfolio-storage.js');
+      m.settings.autoRefresh=false;
+      executeTransaction(m,{positionId:m.positions[0].id,date:'2025-01-03',type:'buy',quantity:24,unitPrice:108});
+      const storage=new PortfolioStorage();
+      await storage.initialize();
+      try{await storage.save(m);}finally{storage.close();}
+     });
+     await page.goto(base);
+     await ready();
+     await page.locator('#allocationHead .summary-classes b').first().waitFor();
+    }
+    for(const [width,height] of sizes){
+     await page.setViewportSize({width,height});
+     const nav=page.locator(width<=720?'#mobileNav':'#sidebarNav');
+     for(const tab of ['dashboard','history','positions','bookings','more']){
+      await nav.locator('[data-page='+tab+']').click();
+      await page.locator('#'+tab+'Page').waitFor();
+      await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo({top:0,behavior:'instant'});});
+      const id=[state,width,tab].join('-');
+      await capture(id);
+      assert.equal(await page.locator('.mobile-brand:visible,.sidebar .logo>span:visible').innerText(),'FolioLab.');
+      assert.ok(await nav.locator('button.active').evaluate(b=>b.offsetWidth>=48&&b.offsetHeight>=48),id);
+      if(width<=720){
+       const small=await page.evaluate(()=>[...document.querySelectorAll('.workspace button,.workspace a[href],.workspace summary,.workspace select')]
+        .filter(e=>e.getClientRects().length&&e.offsetHeight&&e.offsetWidth&&(e.offsetHeight<48||e.offsetWidth<48))
+        .map(e=>[e.id||e.className||e.tagName,e.offsetWidth,e.offsetHeight]));
+       assert.deepEqual(small,[],id+' touch');
+      }
+      if(state==='filled'&&[360,1440].includes(width)){
+       const links=page.locator('#sectionNav a[data-section]:visible');
+       const keys=await links.evaluateAll(nodes=>nodes.map(node=>node.dataset.section));
+       for(const key of keys.slice(1)){
+        const link=page.locator('#sectionNav a[data-section="'+key+'"]');
+        await link.click();
+        await page.locator('#sectionNav a[aria-current=page][data-section="'+key+'"]').waitFor();
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await capture('section-'+width+'-'+key);
+       }
+      }
+     }
+     if(state==='empty'){
+      await page.locator('#addAccount').click();
+      await page.locator('#editDialog').waitFor();
+      await capture('dialog-'+width);
+      await page.locator('#providerName').fill('Beispielbank');
+      await page.evaluate(()=>{
+       const put=IDBObjectStore.prototype.put;
+       IDBObjectStore.prototype.put=function(...args){
+        if(this.name==='records'&&args[1]==='portfolio'){
+         IDBObjectStore.prototype.put=put;
+         throw new DOMException('Synthetic quota','QuotaExceededError');
+        }
+        return put.apply(this,args);
+       };
+      });
+      await page.locator('#saveDialog').click();
+      await page.locator('#dialogError:not(.hidden)').waitFor();
+      await capture('error-'+width);
+      page.once('dialog',dialog=>dialog.accept());
+      await page.keyboard.press('Escape');
+      await page.locator('#editDialog').waitFor({state:'hidden'});
+     }
+    }
+   }
+   await context.close();
+  }
+  console.log(engine,'material matrix PASS');
+ }finally{await browser.close();}
+}

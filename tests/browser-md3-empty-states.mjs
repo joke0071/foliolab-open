@@ -1,3 +1,4 @@
+import {materialMobileContract} from './material-mobile-contract.mjs';
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 
@@ -20,9 +21,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const assertMobileEntryCard=async selector=>{
    if(!await page.locator('#mobileNav').isVisible())return;
    const box=await page.locator(selector).boundingBox();
-   const menu=await page.locator('#mobileNav').boundingBox();
+   const menu=await page.locator('#mobileHeader').boundingBox();
+   assert.ok(await page.locator('#mobileNav').evaluate(el=>Math.abs(el.getBoundingClientRect().bottom-innerHeight)<=1));
    const gap=box.y-menu.y-menu.height;
-   assert.ok(Math.abs(gap-16)<1,`${selector} at ${page.viewportSize().width}px: expected 16px below menu, got ${gap}px`);
+   assert.ok(Math.abs(gap-16)<1,`${selector} at ${page.viewportSize().width}px: expected 16px below header, got ${gap}px`);
    return [box.x,box.width];
   };
   const assertMobileContentWidth=async selector=>{
@@ -195,7 +197,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await hidden('.booking-header-actions');
    assert.deepEqual(await page.locator('#bookingList .portfolio-start-card button .action-label').allInnerTexts(),['CSV importieren','Buchung']);
    assert.deepEqual(await page.locator('#bookingList .portfolio-start-card button,#positionList #addWizard').evaluateAll(nodes=>
-    nodes.map(node=>getComputedStyle(node).borderRadius)),['999px','999px','999px']);
+    nodes.map(node=>getComputedStyle(node).borderRadius)),width<=720?['18px','999px','18px']:['999px','999px','999px']);
 
    await go('more');
    await visible('#accountSetupTitle');
@@ -379,6 +381,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   }
   assert.equal(await installedPage.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');
   await installed.close();
+  await materialMobileContract(browser,base);
   console.log(engine+': MD3 empty and filled states · 5 tabs × 5 widths · 16px empty entry cards · reopen · allocation plan hidden/open/hidden · filtered journal, first asset and booking, Drive route and file pickers PASS');
  }finally{await browser.close();}
 }

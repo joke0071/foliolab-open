@@ -17,7 +17,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const boxes=await p.locator(selector).evaluateAll(es=>es.filter(e=>e.checkVisibility({checkVisibilityCSS:true})).map(e=>{const r=e.getBoundingClientRect();return {text:e.textContent.trim(),width:r.width,height:r.height,left:r.left,right:r.right,top:r.top,bottom:r.bottom};}));
   assert.ok(boxes.length,'targets exist: '+selector);
   assert.ok(boxes.every(r=>r.width>=44&&r.height>=44),'real44px targets '+JSON.stringify(boxes));
-  for(const [i,a]of boxes.entries())for(const b of boxes.slice(i+1))assert.ok(a.right<=b.left+.1||b.right<=a.left+.1||a.bottom<=b.top+.1||b.bottom<=a.top+.1,'distinct nonoverlapping targets');
+  for(const [i,a]of boxes.entries())for(const b of boxes.slice(i+1))assert.ok(a.right<=b.left+.1||b.right<=a.left+.1||a.bottom<=b.top+.1||b.bottom<=a.top+.1,'distinct nonoverlapping targets '+JSON.stringify({a,b,width:p.viewportSize().width}));
   return boxes;
  };
  const scan=async label=>{

@@ -57,11 +57,13 @@ for (const name of names) {
     const title = document.getElementById(dialog.getAttribute('aria-labelledby'));
     const close = dialog.querySelector('.dialog-head [data-dialog-close]').getBoundingClientRect();
     const zone = [...dialog.querySelectorAll('.dialog-body,.dialog-footer')].filter(el=>el.getClientRects().length).at(-1).getBoundingClientRect();
+    const sheet = innerWidth<=720 && !dialog.matches('.history-calendar-panel');
     return {
-     within: box.left >= 12 && box.right <= innerWidth - 12 && box.top >= 15 && box.bottom <= innerHeight - 15,
+     within: sheet ? box.left===0 && box.right===innerWidth && box.top>=15 && box.bottom===innerHeight :
+      box.left >= 12 && box.right <= innerWidth - 12 && box.top >= 15 && box.bottom <= innerHeight - 15,
      space: box.bottom - zone.bottom,
      title: title === document.activeElement && title.tagName === 'H2',
-     close: close.width >= 40 && close.height >= 40,
+     close: close.width >= (sheet?48:40) && close.height >= (sheet?48:40),
      lock: getComputedStyle(document.body).overflow === 'hidden',
      scrollbar: dialog.scrollWidth <= dialog.clientWidth + 1,
     };

@@ -15,7 +15,7 @@ function finish(session) {
  const target = visible(session.opener) ? session.opener : options.get(session.dialog).focusFallback?.(session.opener);
  if(!visible(target)) return;
  const {top,bottom}=target.getBoundingClientRect();
- if(top<0||bottom>innerHeight)target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+ if(top<0||bottom>(document.getElementById('mobileNav')?.getBoundingClientRect().top||innerHeight))target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
  focus(target);
 }
 
@@ -43,7 +43,23 @@ export function configureModal(dialog, handlers = {}) {
   const {left, top, right, bottom} = dialog.getBoundingClientRect();
   return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
  };
- dialog.addEventListener('pointerdown', event => {backdropPress = outside(event);});
+ let drag = null;
+ dialog.addEventListener('pointerdown', event => {
+  backdropPress = outside(event);
+  drag = null;
+  if(!event.isPrimary || event.button !== 0 || !matchMedia('(max-width:720px)').matches ||
+     !dialog.matches('.app-dialog:not([closedby=none],.history-calendar-panel)') ||
+     !event.target.closest('.dialog-head') || event.target.closest(focusable)) return;
+  drag = {id:event.pointerId, x:event.clientX, y:event.clientY};
+  dialog.setPointerCapture(event.pointerId);
+ });
+ dialog.addEventListener('pointercancel', () => {drag = null;});
+ dialog.addEventListener('pointerup', event => {
+  if(drag?.id !== event.pointerId) return;
+  const dy = event.clientY - drag.y, dx = event.clientX - drag.x;
+  drag = null;
+  if(dy >= 56 && dy > 1.5 * Math.abs(dx)) closeModal(dialog);
+ });
  dialog.addEventListener('click', event => {
   if(event.target.closest('[data-dialog-close]') || (backdropPress && outside(event))) closeModal(dialog);
   backdropPress = false;
@@ -67,7 +83,7 @@ export function configureModal(dialog, handlers = {}) {
   if(!edge || !dialog.contains(current) || !(current.compareDocumentPosition(edge) & direction)) {
    event.preventDefault();
    const target = (event.shiftKey ? last : first) ?? title(dialog);
-   if(target) focus(target);
+   if(target) target.focus();
   }
  });
 }

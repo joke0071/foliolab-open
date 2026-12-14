@@ -339,7 +339,7 @@ function placeListSummary(){
 
 }
 function mobileMenuPinned(){
- return phoneLayout.matches&&scrollY>0&&$('mobileNav').getBoundingClientRect().top<=1;
+ return phoneLayout.matches&&scrollY>0&&$('mobileHeader').getBoundingClientRect().bottom<=1;
 }
 function scrollToPageStart(compact){
  const top=compact?Math.max(0,$('mobileHeader').getBoundingClientRect().bottom+scrollY):0;
@@ -4620,8 +4620,8 @@ $('apiSettings').addEventListener('submit',async e=>{
    const target=document.activeElement;
    if((target!==$('positionValueFilter'))||!target?.getClientRects().length)return;
    if(!phoneLayout.matches)return;
-   const top=Math.max(0,$('mobileNav').getBoundingClientRect().bottom,$('sectionNav').getBoundingClientRect().bottom)+6;
-   const bottom=innerHeight-6;
+   const top=Math.max(0,$('sectionNav').getBoundingClientRect().bottom)+6;
+   const bottom=$('mobileNav').getBoundingClientRect().top-6;
    const r=target.getBoundingClientRect(),delta=r.top<top?r.top-top:r.bottom>bottom?r.bottom-bottom:0;
    if(delta)window.scrollBy({top:delta,left:0,behavior:'auto'});
   };

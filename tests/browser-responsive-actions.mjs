@@ -29,7 +29,7 @@ const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
    assert.equal(await group.locator('.responsive-action').count(),buttons.length);
    assert.ok(measured.within,name+' buttons exceed card at '+width+': '+JSON.stringify(measured));
    assert.ok(measured.scroll<=measured.viewport+1,name+' horizontal overflow at '+width+': '+JSON.stringify(measured));
-   assert.ok(measured.rects.every(x=>Math.abs(x.y-measured.rects[0].y)<=1),name+' buttons wrapped at '+width);
+   assert.ok(measured.rects.every(x=>Math.abs(x.y+x.h/2-measured.rects[0].y-measured.rects[0].h/2)<=1),name+' buttons wrapped at '+width);
    if(emptyBookings){
     assert.equal(await target.locator('.booking-header-actions').isVisible(),false);
     assert.equal(await target.locator('.booking-prompt').isVisible(),true);

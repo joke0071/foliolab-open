@@ -8,8 +8,8 @@ const context=await legacyContext(browser,{viewport:{width:390,height:820},hasTo
 const page=await context.newPage();let requests=0;
 const base=process.env.UI_BASE||'http://127.0.0.1:4173';
 const market=page.locator('[data-overview-mode=market]'),depot=page.locator('[data-overview-mode=depot]');
-const wordmark=page.locator('.overview-wordmark');
-const visibleBrand=page.locator('.overview-wordmark:visible,.sidebar .logo>span:visible');
+const wordmark=page.locator('.mobile-brand>span');
+const visibleBrand=page.locator('.mobile-brand>span:visible,.sidebar .logo>span:visible');
 const cells=page.locator('.market-cell'),sheet=page.locator('#marketSheet');
 const now=Date.now(),at=new Date(now).toISOString();
 let failBtc=false;
@@ -73,9 +73,9 @@ try{
   const modes=await page.locator('#overviewMode').boundingBox(),units=await page.locator('.allocation-units').boundingBox();
   assert.ok(Math.abs(modes.x-units.x)<1&&units.y>=modes.y+modes.height&&units.y-modes.y-modes.height<=4);
   const logo=await wordmark.boundingBox();
-  if(width<=720)assert.ok(logo && logo.x+logo.width<=modes.x && logo.y<=modes.y+modes.height);
+  if(width<=720)assert.ok(logo && logo.x+logo.width<=modes.x && logo.y<=modes.y+modes.height,JSON.stringify({logo,modes,width}));
   assert.equal(await visibleBrand.count(),1);
-  await market.tap();assert.equal(await visibleBrand.count(),0);await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
+  await market.tap();assert.equal(await visibleBrand.count(),1);await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
   assert.equal(await cells.count(),7);assert.equal(await page.locator('.allocation-units').isVisible(),false);
   const dimensions=await cells.evaluateAll(nodes=>nodes.map(el=>{
    const r=el.getBoundingClientRect(),n=el.querySelector('b');
@@ -151,7 +151,7 @@ try{
  assert.equal(await cells.nth(5).locator('b').textContent(),'104,3k');assert.match(await page.locator('#marketStatus').innerText(),/Offline/);assert.equal(requests,2);
  for(const tab of ['history','positions','bookings','more']){
   await page.locator('#mobileNav [data-page='+tab+']').tap();
-  assert.equal(await market.isVisible(),false);assert.equal(await wordmark.isVisible(),false);
+  assert.equal(await market.isVisible(),false);assert.equal(await wordmark.isVisible(),true);
  }
  await page.locator('#mobileNav [data-page=dashboard]').tap();assert.ok(await wordmark.isVisible());
  console.log('Position legend and market header 320/390/430/1024/1440 · seven targets, no clipping, units, detail touch, no cold requests, IndexedDB and partial/offline fallback PASS');

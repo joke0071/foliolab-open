@@ -52,9 +52,9 @@ try{
  }
  await page.setViewportSize({width:390,height:850});
  await page.evaluate(()=>window.scrollTo({top:500,behavior:'instant'}));
- await page.waitForFunction(()=>Math.abs(document.querySelector('#mobileNav').getBoundingClientRect().top)<=1&&document.querySelector('#mobilePortfolioHead').getBoundingClientRect().bottom<=1);
+ await page.waitForFunction(()=>Math.abs(document.querySelector('#mobileNav').getBoundingClientRect().bottom-innerHeight)<=1&&document.querySelector('#mobilePortfolioHead').getBoundingClientRect().bottom<=1);
  await page.locator('#mobileNav [data-page="history"]').click();
- assert.ok(await page.locator('#sectionNav').evaluate(el=>el.getBoundingClientRect().top>=document.getElementById('mobileNav').getBoundingClientRect().bottom-1));
+ assert.ok(await page.locator('#sectionNav').evaluate(el=>el.getBoundingClientRect().top>=-1&&el.getBoundingClientRect().bottom<=document.getElementById('mobileNav').getBoundingClientRect().top+1));
  await page.locator('#mobileNav [data-page="dashboard"]').click();
  const saved=await page.evaluate(()=>localStorage.getItem('foliolab-open-v1'));
  for(const width of [320,360,390,430,768,1024,1440]){

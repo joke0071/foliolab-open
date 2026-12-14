@@ -32,11 +32,12 @@ for(const engine of (process.env.UI_ENGINES||'chromium').split(',')){
    });
    const measure=await page.locator(target).evaluate(node=>({
     top:node.getBoundingClientRect().top,
-    header:document.querySelector(node.matches('summary')?'#sectionNav':'#mobileNav').getBoundingClientRect().bottom,
+    header:node.matches('summary')?document.querySelector('#sectionNav').getBoundingClientRect().bottom:0,
+    aboveNav:node.getBoundingClientRect().bottom<=(document.querySelector('#mobileNav').getBoundingClientRect().top||innerHeight),
     width:document.documentElement.clientWidth,
     scroll:document.documentElement.scrollWidth,
    }));
-   assert.ok(measure.top>=measure.header,label+' must clear the sticky header');
+   assert.ok(measure.aboveNav&&measure.top>=measure.header,label+' must clear the sticky header');
    assert.ok(measure.scroll<=measure.width+1,label+' must not overflow the page');
 
    if(child)assert.equal(await page.locator('#'+id).evaluate(node=>node.open),true);
