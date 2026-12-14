@@ -78,6 +78,7 @@ jobs:
           node-version: '22'
       - name: Install matching cross-engine acceptance tools
         run: |
+          bash tools/playwright-noble-apt.sh
           npm install --no-save playwright@1.64.1 axe-core@4.10.3
           npx playwright install --with-deps ${{ matrix.engine }}
       - name: Verify served worker identity

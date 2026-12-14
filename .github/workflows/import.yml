@@ -327,6 +327,7 @@ jobs:
           if [[ -f /etc/apt/apt-mirrors-security.txt ]]; then
             printf '%s\n' "$security_mirror" | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null
           fi
+          bash tools/playwright-noble-apt.sh
           npm install --no-save playwright@1.64.1 axe-core@4.10.3 2>&1 | tee artifacts/gates/flh03-browser-install.log
           DEBUG=pw:install npx playwright install --with-deps firefox webkit 2>&1 | tee -a artifacts/gates/flh03-browser-install.log
       - name: Test portfolio workflows on Firefox and WebKit
@@ -625,6 +626,7 @@ jobs:
           if [[ -f /etc/apt/apt-mirrors-security.txt ]]; then
             printf '%s\n' "$security_mirror" | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null
           fi
+          bash tools/playwright-noble-apt.sh
           npm install --no-save playwright@1.64.1 axe-core@4.10.3 2>&1 | tee artifacts/gates/flh03-browser-install.log
           DEBUG=pw:install npx playwright install --with-deps "$RELEASE_ENGINE" 2>&1 | tee -a artifacts/gates/flh03-browser-install.log
       - name: Verify release package UI in the selected browser

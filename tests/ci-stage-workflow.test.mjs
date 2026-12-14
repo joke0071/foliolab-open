@@ -30,7 +30,10 @@ function jobBody(workflow, name) {
 }
 const originalUbuntuMirrorSetup = "          # Keep Ubuntu signatures/TLS verification; avoid the observed stalling Azure mirror.\n          if [[ -f /etc/apt/apt-mirrors.txt ]]; then\n            printf '%s\\n' 'https://archive.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null\n          fi\n          if [[ -f /etc/apt/apt-mirrors-security.txt ]]; then\n            printf '%s\\n' 'https://security.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null\n          fi\n";
 const boundedUbuntuMirrorSetup = "          # Probe bounded HTTPS Ubuntu alternatives before changing either mirror list.\n          archive_mirror=''\n          security_mirror=''\n          if [[ -f /etc/apt/apt-mirrors.txt ]]; then\n            archive_mirror=\"$(bash tools/select-ubuntu-mirror.sh archive noble)\"\n          fi\n          if [[ -f /etc/apt/apt-mirrors-security.txt ]]; then\n            security_mirror=\"$(bash tools/select-ubuntu-mirror.sh security noble)\"\n          fi\n          if [[ -f /etc/apt/apt-mirrors.txt ]]; then\n            printf '%s\\n' \"$archive_mirror\" | sudo tee /etc/apt/apt-mirrors.txt >/dev/null\n          fi\n          if [[ -f /etc/apt/apt-mirrors-security.txt ]]; then\n            printf '%s\\n' \"$security_mirror\" | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null\n          fi\n";
+const nobleSetup='          bash tools/playwright-noble-apt.sh\n';
 function normalizeUbuntuMirrorSetup(source) {
+ assert.equal(source.split(boundedUbuntuMirrorSetup+nobleSetup).length,3,'Both browser installs need the exact Noble preparation');
+ source=source.replaceAll(boundedUbuntuMirrorSetup+nobleSetup,boundedUbuntuMirrorSetup);
  assert.equal(source.split(boundedUbuntuMirrorSetup).length,3,'Both exact bounded mirror selections required');
  assert.equal(source.split(originalUbuntuMirrorSetup).length,1,'Old forced single mirror must be replaced in both paths');
  return source.split(boundedUbuntuMirrorSetup).join(originalUbuntuMirrorSetup);
@@ -362,6 +365,8 @@ test('UH04 net economics is additive and mandatory in all four integration/produ
 
 test('Ubuntu mirror amendment rejects removed probes, non-HTTPS alternatives and skipped dependency installation',()=>{
  for(const changed of [
+  source.replace(nobleSetup,''),
+  source.replace(nobleSetup,nobleSetup+nobleSetup),
   source.replace('bash tools/select-ubuntu-mirror.sh archive noble','echo https://archive.ubuntu.com/ubuntu/'),
   source.replace('bash tools/select-ubuntu-mirror.sh security noble','echo http://security.ubuntu.com/ubuntu/'),
   source.replace('archive_mirror=\'\'','archive_mirror=\'https://unknown.invalid/\''),
