@@ -35,9 +35,11 @@ try{
   await page.setViewportSize({width,height});
   const box=await page.locator('#wizardDialog').evaluate(el=>{
    const d=el.getBoundingClientRect(),footer=el.querySelector('.dialog-footer').getBoundingClientRect();
-   return {left:d.left,right:d.right,top:d.top,bottom:d.bottom,footerBottom:footer.bottom,scroll:document.documentElement.scrollWidth};
+   const fields=el.querySelector('.dialog-body').getBoundingClientRect();
+   return {fieldHeight:fields.height,fieldBottom:fields.bottom,footerTop:footer.top,left:d.left,right:d.right,top:d.top,bottom:d.bottom,footerBottom:footer.bottom,scroll:document.documentElement.scrollWidth};
   });
   assert.ok(box.left>=-1&&box.right<=width+1&&box.top>=-1&&box.bottom<=height+1,'Wizard viewport '+width+'x'+height+': '+JSON.stringify(box));
+  assert.ok(box.fieldHeight>=48&&box.fieldBottom<=box.footerTop+1,'Wizard fields stay usable above actions '+width+'x'+height);
   assert.ok(box.footerBottom<=height+1&&box.scroll<=width+1,'Footer and page remain reachable '+width+'x'+height);
  }
  // axe runs against open native dialog and expanded content, including semantic error state.
