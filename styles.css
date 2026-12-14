@@ -3604,6 +3604,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 #historyPage :is(.history-calendar-weekdays,.history-calendar-grid){gap:2px}
 @media(max-width:389px){#historyPage :is(.history-calendar-weekdays,.history-calendar-grid){gap:0}}
 .history-options-popover{--dialog-width:380px}
+#chartPeriods #historyOptionsPanel .history-options-fields{max-width:328px;margin-inline:auto}
 .position-period-popover{--dialog-width:400px}
 
 .analysis-disclosure{margin-block:8px;min-width:0;color:var(--ink);border-block-start:var(--module-line)}
@@ -3914,7 +3915,6 @@ body{font-variant-numeric:tabular-nums}
 #sidebarNav button.active,#sidebarNav button.active:hover{
  background:var(--tonal);color:var(--on-tonal);box-shadow:none
 }
-#sidebarNav button.active span{text-decoration:none}
 #sidebarNav button,.sidebar .header-status-button{min-height:var(--touch);min-width:var(--touch)}
 .page .portfolio-start-card{
  border-radius:var(--module-radius);border-color:var(--line);background:var(--paper)
@@ -4000,4 +4000,12 @@ body{font-variant-numeric:tabular-nums}
 @media(max-width:347px){
  #positionOverview>.toolbar:has(#positionFilterPanel[open]){grid-template-columns:64px minmax(0,1fr) auto;column-gap:2px}
  #positionOverview #positionListHead .btn{padding-inline:2px}
+}
+
+@media(min-width:360px){
+ .selection-master,.selection-mark,#bookingList .booking-row-tools>.selection-check{min-width:var(--touch);min-height:var(--touch)}
+ .selection-mark{flex-basis:var(--touch)}
+}
+@media(min-width:360px) and (forced-colors:none){
+ #bookingList .selection-check input{width:var(--touch);height:var(--touch)}
 }

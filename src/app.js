@@ -4031,7 +4031,15 @@ function initEvents(){
   }catch(error){notify(error.message,true);}
  });
  // Long press = existing Verwalten mode plus the pressed row only; short tap keeps its normal action.
- const focusSelected=(root,attr,id)=>[...root.querySelectorAll('['+attr+']')].find(el=>el.getAttribute(attr)===id)?.focus({preventScroll:true});
+ const focusSelected=(root,attr,id)=>{
+  const target=[...root.querySelectorAll('['+attr+']')].find(el=>el.getAttribute(attr)===id);
+  if(!target)return;
+  target.focus({preventScroll:true});
+  // Selection tools inserted above the row can push it behind the fixed navigation.
+  const rect=target.getBoundingClientRect(),nav=$('mobileNav').getBoundingClientRect();
+  if(rect.bottom>(nav.height?nav.top:innerHeight)||rect.top<Math.max(0,$('mobileHeader').getBoundingClientRect().bottom))
+   target.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+ };
  attachRowLongPress($('positionList'),{rowSelector:'.position-entry',idOf:row=>row.dataset.positionId,enabled:()=>!positionSelecting&&page==='positions',onLongPress:id=>{
   positionSelecting=true;selectedPositionIds=[];renderPositions();
   try{selectedPositionIds=updatePositionSelection(model,[],{type:'toggle',id});}catch(error){notify(error.message,true);}

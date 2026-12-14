@@ -60,10 +60,10 @@ const selectionPresentation=async(p,name,c,engine)=>{
  await master.evaluate(e=>{e.disabled=true;e.click();});
  assert.equal(await master.isChecked(),checked,name+' disabled native master cannot toggle');
  await master.evaluate(e=>e.disabled=false);
- for(const width of [320,390,1440]){
+ for(const width of [320,360,390,412,1440]){
   await p.setViewportSize({width,height:900});
-  assert.equal(await box.locator('..').evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}),true,name+' checkbox44px '+width);
-  assert.equal(await master.locator('..').evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}),true,name+' master44px '+width);
+  assert.equal(await box.locator('..').evaluate(e=>{const r=e.getBoundingClientRect();const min=innerWidth>=360?48:44;return r.width>=min&&r.height>=min;}),true,name+' checkbox target '+width);
+  assert.equal(await master.locator('..').evaluate(e=>{const r=e.getBoundingClientRect();const min=innerWidth>=360?48:44;return r.width>=min&&r.height>=min;}),true,name+' master target '+width);
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' selection overflow '+width);
   await box.scrollIntoViewIfNeeded();
   await p.screenshot({path:'artifacts/gates/ui-alltag10/'+engine+'-'+name+'-selection-'+width+'.png'});
@@ -122,7 +122,7 @@ for(const engine of (process.env.UI_ENGINES||'chromium').split(',')){
   await ghostClick(p,c.row);assert.deepEqual(await checkedIds(),ids,name+' ghost click ignored');
   if(c.open)assert.equal(await p.locator(c.open).evaluate(e=>e.open),false,name+' ghost click did not open details');
   // touch target and focus
-  assert.equal(await p.locator(c.row+' '+c.box).evaluate(e=>{const r=(e.closest('label')||e).getBoundingClientRect();return r.width>=43.5&&r.height>=43.5;}),true,name+' 44px target');
+  assert.equal(await p.locator(c.row+' '+c.box).evaluate(e=>{const r=(e.closest('label')||e).getBoundingClientRect();return r.width>=48&&r.height>=48&&document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===e;}),true,name+' reachable 48px target');
   assert.equal(await p.evaluate(s=>document.activeElement?.matches(s),c.box),true,name+' focus on pressed checkbox');
   // keyboard: toggle second and first
   await p.locator(c.row+' '+c.box).focus();await p.keyboard.press('Space');assert.equal((await checkedIds()).length,0,name+' keyboard unselect');await p.keyboard.press('Space');assert.equal((await checkedIds()).length,1);
