@@ -169,6 +169,7 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await blocked(before);
   await resume();await status('Vorschau bereit');
   assert.deepEqual(await read(page),before);
+  assert.match(await control('native-window').innerText(),/Block 8–11 · 2 Bewegungen und 2 eigene Gebühren .*12 Wei/);
   assert.match(await control('withdrawals').innerText(),/Block 8–11 · 1 für diese Adresse/);
   assert.match(await control('token-window').innerText(),/Block 0–11 .*2 Transfer-Logs stimmen mit 2 Bewegungen überein.*6 Wei/);
   assert.match(await control('range-check').innerText(),/Block 10–11 · Nettobewegungen stimmen überein/);
@@ -203,6 +204,9 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await control('close').click();await checkEthereumPreview(page,full);
   await page.locator('#mobileNav [data-page="positions"]').click();await openHistory();await control('wallet').selectOption('w02-token');
 
+  provider=card26Provider({omitDebit:true});
+  await start();await status('ETH-Blockdaten und direkte Bewegungen oder Gebühren widersprechen sich.');
+  await blocked(full);
   provider=card26Provider({omitOutgoing:true});
   await start();await status('ERC-20-Logs und Explorer-Ereignisse widersprechen sich.');
   await blocked(full);

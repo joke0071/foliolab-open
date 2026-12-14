@@ -79,13 +79,13 @@ export async function card26LedgerModel(){
  return acceptHistory(model,historyPreview(result,{id:'wallet-history:wallet',chain:'btc',walletKey:position.id,walletScopeDigest:bitcoinHistoryScope(wallet),acceptedAt:at}));
 }
 
-export function card26Provider({nativeOut=false,protocol=false,omitOutgoing=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
- const extra=transaction(77,{from:A,to:C,value:'17'});
+export function card26Provider({nativeOut=false,omitDebit=false,self=false,failed=false,protocol=false,omitOutgoing=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
+ const extra=transaction(77,{from:A,to:self?A:C,value:'17',success:!failed});
  extra.evidence.block=blocks[0];
  extra.evidence.receipt.transactionIndex='0x1';
  extra.evidence.transaction.transactionIndex='0x1';
  const history=nativeOut?[transactions[0],extra,transactions[1]]:transactions;
- const endWei=String((protocol?2000000209n:209n)-(nativeOut?23n:0n));
+ const endWei=String((protocol?2000000209n:209n)-(nativeOut?(self||failed?6n:23n):0n));
  const calls=[];
  async function fetcher(url,{method,body}={}){
   const {pathname,searchParams}=new URL(url);let data;
@@ -101,6 +101,7 @@ export function card26Provider({nativeOut=false,protocol=false,omitOutgoing=fals
      break;
     }
     case 'eth_chainId':data='0x1';break;
+    case 'eth_getBlockTransactionCountByHash':data=hex(history.filter(t=>t.evidence.block.hash===params[0]).length);break;
     case 'eth_getBlockByNumber':data=blocks.find(b=>b.number===params[0])||tip;
      if(params[0]==='0x9')data={number:'0x9',hash:H(wrongParent?99:9)};
      if(protocol){
@@ -110,6 +111,8 @@ export function card26Provider({nativeOut=false,protocol=false,omitOutgoing=fals
       }
       data={...data,withdrawals:data.number==='0xb'?[{amount:'0x2',index:'0x51',validatorIndex:'0x37',address:A}]:[]};
      }
+     if(protocol&&params[1]===true)data={...data,transactions:history.filter(t=>t.evidence.block.hash===data.hash)
+      .map(({evidence:e})=>({...e.transaction,transactionIndex:e.receipt.transactionIndex}))};
      if(reorg&&params[0]==='finalized')data={...tip,hash:H(12)};
      if(advance&&['finalized','latest',laterBlock.number].includes(params[0]))data=laterBlock;
      if(wrongAnchorHeight&&params[0]===tip.number)data={...tip,number:laterBlock.number};
@@ -137,7 +140,7 @@ export function card26Provider({nativeOut=false,protocol=false,omitOutgoing=fals
   calls.push(kind+(next?':next':''));
   if(protocol&&kind==='withdrawals')data={items:pathname.endsWith('/11/withdrawals')?[{index:81,validator_index:55,amount:'2000000000',receiver:{hash:A}}]:[],next_page_params:null};
   else if(pathname.endsWith('/tokens/'+T))data={address_hash:T,type:'ERC-20',decimals:'24'};
-  else if(kind==='transactions')data={items:history.map(t=>t.tx).reverse(),next_page_params:null};
+  else if(kind==='transactions')data={items:history.filter(t=>!omitDebit||t!==extra).map(t=>t.tx).reverse(),next_page_params:null};
   else if(kind==='token-transfers'){
    if(expired&&next)return {ok:false,status:422,json:async()=>({})};
    const item=latePage&&!next?laterTransfer:tokenLogs[next?0:1].item;

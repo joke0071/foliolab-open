@@ -59,6 +59,7 @@ const link=(chain,id)=>chain==='btc'?'https://blockstream.info/tx/'+encodeURICom
 function issueLabel(code){
  if(code==='withdrawals-unavailable')return 'ETH-Protokollauszahlungen im aktuellen Blockfenster nicht prüfbar.';
  if(code==='withdrawal-conflict')return 'Widersprüchliche ETH-Protokollauszahlungen. Bitte erneut abrufen.';
+ if(code==='native-window-conflict')return 'ETH-Blockdaten und direkte Bewegungen oder Gebühren widersprechen sich.';
  if(code==='token-window-conflict')return 'ERC-20-Logs und Explorer-Ereignisse widersprechen sich.';
  const recovery={'page-outside-finalized-range':'Die Explorer-Seite reicht über den gespeicherten finalisierten Blockstand hinaus.','http-422':'Der Explorer hat den Seitenzeiger abgelehnt.','cursor-portfolio-changed':'Der Portfolio-Datenstand des Abrufs hat sich geändert.','checkpoint-replaced':'Der Abrufstand wurde in einem anderen Tab geändert.','checkpoint-write-failed':'Der lokale Abrufstand konnte nicht gespeichert werden.','checkpoint-capacity':'Die Grenze für einen fortsetzbaren Abruf ist erreicht.','provider-cursor-format-changed':'Der Explorer hat einen nicht unterstützten Seitenzeiger geliefert.','invalid-cursor':'Der temporäre Abrufstand ist nicht mehr verwendbar.','nonadvancing-cursor':'Der Explorer wiederholt denselben Seitenzeiger.','cursor-provider-changed':'Bereits gelesene Explorer-Seiten haben sich verändert.','cursor-scope-mismatch':'Die Wallet-Zuordnung des Abrufstands passt nicht mehr.','page-limit':'Das Abrufbudget für diesen Schritt ist erreicht.','network':'Die Datenquelle ist vorübergehend nicht erreichbar.','timeout':'Die Datenquelle hat nicht rechtzeitig geantwortet.','aborted':'Der Abruf wurde abgebrochen.'};
  if(recovery[code])return recovery[code];
@@ -162,6 +163,16 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
    note.textContent='ETH-Protokollauszahlungen · Block '+w.from+'–'+w.to+' · '+
     (w.status==='matched'?w.count+' für diese Adresse mit Blockscout abgeglichen.':'Abgleich nicht verfügbar.')+
     ' Frühere Blöcke sind nicht vollständig erfasst. Keine Zuordnung zu Kapital oder Ertrag.';
+   el('output').prepend(note);
+  }
+  if(isPreview&&ethereumPreview?.nativeWindow){
+   const w=ethereumPreview.nativeWindow;
+   const note=document.createElement('p');
+   note.dataset.history='native-window';
+   note.textContent='Direkte ETH-Bewegungen · Block '+w.from+'–'+w.to+' · '+(w.status==='matched'?
+    w.legs+' Bewegungen und '+w.fees+' eigene Gebühren ('+w.feesWei+' Wei) abgeglichen.':
+    w.status==='empty'?'Keine direkten Bewegungen oder eigenen Gebühren.':'Blockabgleich nicht verfügbar.')+
+    ' Interne Aufrufe und frühere Blöcke bleiben außerhalb dieses Abgleichs.';
    el('output').prepend(note);
   }
   if(isPreview&&ethereumPreview?.tokenWindow){
@@ -280,7 +291,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
     setStatus(status+(eth&&!ethereumPending?' Bitte neu abrufen.':' Fortsetzen ist möglich.'));return;
    }
    if(controller.signal.aborted)throw Error('Abruf abgebrochen.');
-   if(eth)ethereumPreview={identity:scope.identity,revision,baseline,raw,withdrawals:result.withdrawals,range:result.range,tokenWindow:result.tokenWindow};
+   if(eth)ethereumPreview={identity:scope.identity,revision,baseline,raw,nativeWindow:result.nativeWindow,withdrawals:result.withdrawals,range:result.range,tokenWindow:result.tokenWindow};
    const walletScopeDigest=eth?ethereumHistoryWalletScope(p):chain()==='btc'?bitcoinHistoryScope(w):undefined;
    preview=historyPreview(result,{id:key,chain:chain(),walletKey:p.id,walletScopeDigest});cache.delete(key);limit=100;if(await show(preview,true))setStatus('Vorschau bereit. Erst „Historie übernehmen“ speichert diese Daten dauerhaft.');else setStatus('Abgebrochen. Keine neue Historie gespeichert.');
   }catch(e){

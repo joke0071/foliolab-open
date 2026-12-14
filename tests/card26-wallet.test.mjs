@@ -434,3 +434,71 @@ test('Card 26: own gas is never inferred, shared, already included or counted tw
   reject(m,[outgoing]);
  }
 });
+
+async function nativeScan({edit=()=>{},omitBalanced=false,empty=false,...options}={}){
+ const provider=card26Provider({protocol:true,nativeOut:true,...options});
+ const fetcher=async(url,opts)=>{
+  const response=await provider.fetcher(url,opts),body=await response.json();
+  const {method,params}=opts.body?JSON.parse(opts.body):{};
+  if(empty&&method==='eth_getLogs')body.result=[];
+  if(empty&&/\/(transactions|token-transfers|internal-transactions)$/.test(new URL(url).pathname)){
+   body.items=[];body.next_page_params=null;
+  }
+  if(method==='eth_getBlockByNumber'&&params[1]===true){
+   if(empty)body.result.transactions=[];
+   if(omitBalanced&&params[0]==='0x9'){
+    const common={blockNumber:'0x9',blockHash:H(9),gasPrice:'0x2',input:'0x'};
+    body.result.transactions=[
+     {...common,hash:H(101),transactionIndex:'0x0',from:B,to:address,value:'0xc8'},
+     {...common,hash:H(102),transactionIndex:'0x1',from:address,to:C,value:'0xc2'}
+    ];
+   }
+   edit(body.result);
+  }
+  if(omitBalanced&&method==='eth_getBlockTransactionCountByHash'&&params[0]===H(9))body.result='0x2';
+  if(method==='eth_getBlockTransactionCountByHash'&&empty)body.result='0x0';
+  return {...response,json:async()=>body};
+ };
+ return fetchHistory({fetcher},{compareRange:true});
+}
+
+test('Card 26: finalized bodies count both self legs, gas once even on failure, excluding traces, logs and withdrawals',async()=>{
+ for(const [flags,legs] of [[{},2],[{self:true},3],[{failed:true},1]]){
+  const r=await nativeScan(flags);
+  assert.deepEqual(r.nativeWindow,{from:'8',to:'11',tipHash:H(11),status:'matched',legs,fees:2,feesWei:'12'});
+  assert.equal(r.coverage,'partial');
+  assert.equal(r.withdrawals.count,1);
+  assert.equal(r.tokenWindow.logs,2);
+ }
+});
+
+test('Card 26: missing bodies are unavailable, verified empty blocks have no direct effects',async()=>{
+ const empty=await nativeScan({empty:true});
+ assert.equal(empty.nativeWindow?.status,'empty',JSON.stringify(empty.issues));
+ assert.equal(empty.nativeWindow.feesWei,'0');
+ const missing=await nativeScan({empty:true,edit:block=>{if(block.number==='0x8')delete block.transactions;}});
+ assert.equal(missing.nativeWindow.status,'unavailable');
+ assert.equal(missing.nativeWindow.feesWei,undefined);
+ assert.equal(missing.coverage,'partial');
+});
+
+test('Card 26: net zero omissions, omitted debit, wrong index, amount, duplicate, short body and fork all block acceptance',async()=>{
+ for(const options of [
+  {omitBalanced:true}, // missing pair, even when 6 Wei of gas would cancel its net
+  {omitDebit:true},
+  ...[
+   txs=>{txs[1].to=address;},
+   txs=>{txs[1].transactionIndex='0x0';},
+   txs=>{txs[0].value='0xc9';},
+   txs=>{txs[1].hash=txs[0].hash;},
+   txs=>{txs.pop();},
+   (txs,block)=>{block.parentHash=H(44);},
+   txs=>{txs[1].type='0x3';}
+  ].map(change=>({edit:block=>{if(block.number==='0xa')change(block.transactions,block);}}))
+ ]){
+  const r=await nativeScan(options);
+  assert.deepEqual(r.issues,['native-window-conflict']);
+  assert.equal(r.replay,null);
+  assert.equal(r.restartRequired,true);
+ }
+});

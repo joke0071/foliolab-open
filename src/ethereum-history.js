@@ -271,6 +271,72 @@ async function compareObservedRange({events,evidence,observations,address,tip,rp
   return unavailable;
  }
 }
+// Enumerate from the finalized anchor, independently of the explorer address list.
+// The RPC supplies both block bodies and receipts. This is not a trace/export proof.
+async function compareNativeWindow({address,tip,rpc,signal,events,evidence}){
+ const end=hex(tip.number),start=end>3n?end-3n:0n,owner=addr(address);
+ const window={from:String(start),to:String(end),tipHash:hash(tip.hash)};
+ const unavailable={...window,status:'unavailable'};
+ const check=ok=>{if(!ok)throw Error('native-window-conflict');};
+ const pending=new Map(),seen=new Set();
+ for(const event of events){
+  const {kind,subindex}=event.locator;
+  if(!['subindex','fee'].includes(kind)||event.contract||BigInt(event.blockHeight)<start||BigInt(event.blockHeight)>end)continue;
+  const key=event.txid+':'+kind+':'+subindex;
+  check(!pending.has(key));
+  pending.set(key,event);
+ }
+ let expected=window.tipHash,later=null,legs=0,feesWei=0n,fees=0;
+ for(let height=end;height>=start;height--){
+  abort(signal);
+  let block,count;
+  try{
+   block=await rpc('eth_getBlockByNumber',['0x'+height.toString(16),true]);
+   if(!Array.isArray(block.transactions)||block.transactions.length>4096)return unavailable;
+   check(hash(block.hash)===expected&&hex(block.number)===height);
+   count=await rpc('eth_getBlockTransactionCountByHash',[expected]);
+  }catch(error){
+   abort(signal);
+   if(error.message==='native-window-conflict')throw error;
+   return unavailable;
+  }
+  const stamp=hex(block.timestamp);
+  check(hex(count)===BigInt(block.transactions.length)&&(later===null||stamp<later));
+  later=stamp;
+  const timestamp=new Date(Number(stamp)*1000).toISOString();
+  for(const [i,tx] of block.transactions.entries()){
+   if(!tx||typeof tx!=='object')return unavailable;
+   const id=hash(tx.hash),from=addr(tx.from),to=tx.to===null?null:addr(tx.to),value=hex(tx.value);
+   check(!seen.has(id)&&hash(tx.blockHash)===expected&&hex(tx.blockNumber)===height&&hex(tx.transactionIndex)===BigInt(i));
+   seen.add(id);
+   if(from!==owner&&!(to===owner&&value))continue;
+   const {transaction:t,receipt:r}=evidence[id]??{};
+   check(t&&r&&addr(t.from)===from&&(t.to===null?null:addr(t.to))===to&&hex(t.value)===value&&
+    hash(r.transactionHash)===id&&hash(r.blockHash)===expected&&hex(r.blockNumber)===height&&
+    hex(r.transactionIndex)===BigInt(i)&&['0x0','0x1'].includes(r.status));
+   const consume=(kind,side,amount)=>{
+    const key=id+':'+kind+':'+side,event=pending.get(key);
+    check(event&&event.blockHash===expected&&event.blockHeight===String(height)&&event.timestamp===timestamp&&
+     event.txIndex===String(i)&&event.quantityBaseUnits===String(amount)&&event.status===(r.status==='0x1'?'confirmed':'failed'));
+    pending.delete(key);
+   };
+   if(from===owner){
+    check((r.blobGasUsed==null)===(r.blobGasPrice==null));
+    if(tx.type!=null&&hex(tx.type)===3n)check(r.blobGasUsed!=null);
+    const fee=hex(r.gasUsed)*hex(r.effectiveGasPrice??tx.gasPrice)+(r.blobGasUsed==null?0n:hex(r.blobGasUsed)*hex(r.blobGasPrice));
+    consume('fee','0',-fee);feesWei+=fee;fees++;
+   }
+   if(r.status==='0x1'&&value){
+    if(from===owner){consume('subindex','0',-value);legs++;}
+    if(to===owner){consume('subindex','1',value);legs++;}
+   }
+  }
+  expected=hash(block.parentHash);
+ }
+ check(!pending.size);
+ return {...window,status:legs||fees?'matched':'empty',legs,fees,feesWei:String(feesWei)};
+}
+
 /** Bounded, uncached Blockscout v2 session, with receipt and pinned RPC evidence. */
 export async function fetchEthereumHistory({wallets,tokens=[],openings=[],previousSession=null,compareRange=false,chainId=1,fetcher=globalThis.fetch,signal,maxPages=1000,timeoutMs=15000,retries=1,retryDelayMs=250,resume=null,checkpoint=null,onVerifiedPage,onCheckpoint,observedAt=new Date().toISOString(),settings={}}={}){
  if(Number(chainId)!==1)throw Error('ethereum-mainnet-only');
@@ -509,6 +575,9 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],previo
    if(combined.conflicts.length)throw Error('withdrawal-conflict');
    normalized.events=combined.events;
   }
+  const nativeWindow=compareRange&&wallets.length===1?await compareNativeWindow({
+   address:wallets[0].address,tip,rpc,signal,events:normalized.events,evidence:state.evidence
+  }):null;
   const range=compareRange&&wallets.length===1?await compareObservedRange({
    events:normalized.events,evidence:state.evidence,observations,address:wallets[0].address,tip,rpc,signal,issues,validEnd
   }):null;
@@ -520,7 +589,7 @@ export async function fetchEthereumHistory({wallets,tokens=[],openings=[],previo
   let replay=replayWalletHistory({events:normalized.events,streams:candidates});const reconciliation=reconcileWalletHistory(replay,observations);
   for(const s of candidates)if(reconciliation.some(r=>r.accountId===s.accountId&&r.contract===s.contract&&r.status!=='verified'))s.coverage.status='partial';
   replay=replayWalletHistory({events:normalized.events,streams:candidates});
-  return {...normalized,...(withdrawals?{withdrawals}:{}),...(tokenWindow?{tokenWindow}:{}),...(range?{range}:{}),issues:[...issues].sort(),coverage:replay.balances.every(b=>b.coverage==='verified')?'verified':'partial',replay,reconciliation,observations,tip:{height:hex(tip.number).toString(),hash:hash(tip.hash),finality:'finalized'},oldestReached:true,resume:null};
+  return {...normalized,...(nativeWindow?{nativeWindow}:{}),...(withdrawals?{withdrawals}:{}),...(tokenWindow?{tokenWindow}:{}),...(range?{range}:{}),issues:[...issues].sort(),coverage:replay.balances.every(b=>b.coverage==='verified')?'verified':'partial',replay,reconciliation,observations,tip:{height:hex(tip.number).toString(),hash:hash(tip.hash),finality:'finalized'},oldestReached:true,resume:null};
  }catch(e){
   const code=e.name==='AbortError'?'aborted':e.network?'network':/^[a-z][a-z0-9-]{1,70}$/.test(e.message)?e.message:'provider-or-schema-error',restartRequired=ethereumHistoryRestartRequired(code);
   return {coverage:'partial',issues:[code],replay:null,oldestReached:false,resume:restartRequired?null:snapshot(),restartRequired,sourceSection:section,pagesRead:pages};
