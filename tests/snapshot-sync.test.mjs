@@ -4,7 +4,10 @@ import {cloudObject,compareSnapshots,reviewSession} from '../src/snapshot-sync.j
 import {BACKUP_V2} from '../src/backup-vault.js';
 
 const revision='18446744073709551614',bucket='test-snapshot';
-const text=JSON.stringify({format:BACKUP_V2,data:'synthetic'});
+const encoded=n=>btoa('x'.repeat(n));
+const text=JSON.stringify({format:BACKUP_V2,keyId:encoded(16),
+ wrap:{salt:encoded(16),iv:encoded(12),data:encoded(48)},iv:encoded(12),data:encoded(32),
+ createdAt:'2026-01-01T00:00:00.000Z'});
 function transport(reply){
  return cloudObject({bucket,authorize:async()=>'synthetic',request:async(url,options)=>{
   assert.equal(new URL(url).origin,'https://storage.googleapis.com');
@@ -114,7 +117,7 @@ test('only a shared generation permits normal upload, only two changed sides per
 });
 
 test('timeout after POST reconciles the attempted encrypted bytes once, never another writer',async()=>{
- for(const outcome of ['committed','other','missing']){
+ for(const outcome of ['committed','other','bom','missing']){
   const state=setup(),accepted=[];
   let sent=0,bytes;
   state.local.base=async(scope,change)=>{
@@ -125,7 +128,7 @@ test('timeout after POST reconciles the attempted encrypted bytes once, never an
    if(method==='POST'){
     assert.equal(url.searchParams.get('ifGenerationMatch'),'0');
     sent++;
-    bytes=outcome==='committed'?body:outcome==='other'?body+' ':null;
+    bytes=outcome==='committed'?body:outcome==='other'?body+' ':outcome==='bom'?'\uFEFF'+body:null;
     throw Error('timeout');
    }
    if(!bytes)return new Response('',{status:404});
@@ -137,4 +140,15 @@ test('timeout after POST reconciles the attempted encrypted bytes once, never an
   assert.equal(sent,1);
   assert.deepEqual(accepted,outcome==='committed'?[revision]:[]);
  }
+});
+
+test('snapshot upload rejects exposed fields before authorization, including inherited vault metadata',async()=>{
+ let calls=0;
+ const api=cloudObject({bucket,authorize:async()=>{calls++;throw Error('unexpected authorization');}});
+ const clean=JSON.parse(text);
+ for(const changed of [{...clean,extra:'synthetic'},{...clean,keyId:'synthetic'},
+  {...clean,wrap:{...clean.wrap,extra:'synthetic'}},{format:BACKUP_V2,data:'synthetic'}]){
+  await assert.rejects(api.write('0',JSON.stringify(changed)),/Verschlüsselte/);
+ }
+ assert.equal(calls,0);
 });

@@ -10,6 +10,23 @@ const generation=value=>{
  return value;
 };
 
+// Only transmit the exact v2 envelope produced by the local vault. A restored
+// vault can retain metadata outside the authenticated ciphertext.
+function assertUploadEnvelope(text){
+ const value=JSON.parse(text);
+ const fixed=(s,n)=>{
+  if(typeof s!=='string'||s.length!==4*Math.ceil(n/3))return false;
+  try{const raw=atob(s);return raw.length===n&&btoa(raw)===s;}catch{return false;}
+ };
+ const {keyId,wrap,iv,data,createdAt}=value??{};
+ if(!isPasswordBackup(value)||!fixed(keyId,16)||!fixed(wrap?.salt,16)||
+    !fixed(wrap.iv,12)||!fixed(wrap.data,48)||!fixed(iv,12)||
+    typeof data!=='string'||data.length<24||data.length%4||!/^[A-Za-z0-9+/]+={0,2}$/.test(data)||
+    typeof createdAt!=='string'||!Number.isFinite(Date.parse(createdAt))||new Date(createdAt).toISOString()!==createdAt||
+    Object.keys(value).length!==6||Object.keys(wrap).length!==3||JSON.stringify(value)!==text)
+  throw Error('Verschlüsselte Sicherung im lokalen V2-Format erforderlich.');
+}
+
 // The review build supplies an isolated session. No Drive token, proxy or stored OAuth credentials.
 export function cloudObject({bucket,authorize,request=fetch}){
  if(typeof bucket!=='string'||!/^[a-z][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket))throw Error('Ungültiger Speicher.');
@@ -42,7 +59,8 @@ export function cloudObject({bucket,authorize,request=fetch}){
    const revision=await current();
    if(revision==='0')return {revision,text:null};
    const response=await send(path+'/'+object+'?alt=media&ifGenerationMatch='+revision);
-   const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+   // Keep a leading BOM visible for the byte-exact upload readback.
+   const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
    let text='',bytes=0;
    for(;;){
     const {done,value}=await reader.read();
@@ -58,7 +76,7 @@ export function cloudObject({bucket,authorize,request=fetch}){
    if(base!=='0')generation(base);
    assertDriveBackupTextSize(text);
    if(new TextEncoder().encode(text).length>DRIVE_BACKUP_FILE_CHARS)throw Error("Cloud-Sicherung zu groß.");
-   if(!isPasswordBackup(JSON.parse(text)))throw Error('Verschlüsselte Sicherung erforderlich.');
+   assertUploadEnvelope(text);
    const response=await send('/upload'+path+'?uploadType=media&name='+object+'&ifGenerationMatch='+base,text);
    let revision;
    try{revision=generation((await response.json()).generation);}catch{throw new UncertainUpload();}
