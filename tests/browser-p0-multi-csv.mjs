@@ -75,6 +75,26 @@ async function run(name){
  await context.addInitScript(()=>{
   const put=IDBObjectStore.prototype.put,transactions=new WeakMap();
   window.importWrites=[];
+  if(location.search==='?page=more'&&location.hash==='#moreData'){
+   // Observe the app's own reads without opening an extra database connection.
+   const trace=window.exportStartup={reads:0,readErrors:0,controllerChanges:0};
+   navigator.serviceWorker?.addEventListener('controllerchange',()=>trace.controllerChanges++);
+   window.addEventListener('foliolab:ready',()=>trace.ready=true);
+   window.addEventListener('foliolab:startup-error',()=>trace.failed=true);
+   const get=IDBObjectStore.prototype.get;
+   IDBObjectStore.prototype.get=function(key){
+    const request=get.apply(this,arguments);
+    if(this.name==='records'&&key==='portfolio'){
+     trace.reads++;
+     request.addEventListener('success',()=>{
+      const revision=request.result?.revision;
+      trace.revision=Number.isSafeInteger(revision)?revision:null;
+     });
+     request.addEventListener('error',()=>trace.readErrors++);
+    }
+    return request;
+   };
+  }
   let next=0;
   IDBObjectStore.prototype.put=function(value,key){
    if(key==='portfolio'||String(key).startsWith('booking-undo/')){
@@ -144,9 +164,33 @@ async function run(name){
   assert.deepEqual(substantive(after.model),substantive(previous.model));
  };
  let passwordConfigured=false;
- const exportThroughUI=async({encrypted=false,full=false}={})=>{
-  await page.goto(app('?page=more#moreData'));
-  await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+ const exportState=(mark=false)=>page.evaluate(mark=>{
+  if(mark)window.exportSourceDocument=true;
+  const text=document.querySelector('#portfolioStorageState')?.textContent??'';
+  return {sourceDocument:!!window.exportSourceDocument,document:document.readyState,visibility:document.visibilityState,
+   destination:location.search==='?page=more'&&location.hash==='#moreData',
+   dialogOpen:!!document.querySelector('dialog[open]'),controlled:!!navigator.serviceWorker?.controller,
+   storage:!text?'absent':text.includes('IndexedDB aktiv')?'active':text.includes('wird geprüft')?'pending':
+    text.includes('veraltet')?'stale':text.includes('nicht verfügbar')?'unavailable':text.includes('Bisheriger')?'legacy':'other',
+   startup:window.exportStartup};
+ },mark).catch(()=>null);
+ const exportThroughUI=async({encrypted=false,full=false,expectedRevision}={})=>{
+  const before=await exportState(true);
+  let navigations=0,response;
+  const navigated=frame=>{if(frame===page.mainFrame())navigations++;};
+  const report=async outcome=>console.log(name+' CSV export readiness',JSON.stringify({
+   outcome,expectedRevision,before,navigations,http:response?.status(),viaWorker:response?.fromServiceWorker(),
+   after:await exportState(),pageErrors:jsErrors.length
+  }));
+  page.on('framenavigated',navigated);
+  try{
+   response=await page.goto(app('?page=more#moreData'));
+   await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+   if(expectedRevision!==undefined)await report('ready');
+  }catch(error){
+   await report('failed');
+   throw error;
+  }finally{page.off('framenavigated',navigated);}
   if(encrypted){
    await page.locator('#backupPasswordSetup > summary').click();
    if(!passwordConfigured){
@@ -1670,7 +1714,7 @@ async function run(name){
    assert.equal(posted.revision,before.revision+1);
    assertKrakenCombination(posted.model);
    if(index===0){
-    const archive=await exportThroughUI();
+    const archive=await exportThroughUI({expectedRevision:posted.revision});
     await cleanProfile(async target=>{
      await restoreThroughUI(target,archive);
      const restored=await read(target);
