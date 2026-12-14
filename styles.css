@@ -3058,18 +3058,18 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 
 #marketClimateTitle .climate-dot{margin:0 5px 1px 3px}
 .climate-values{display:flex;justify-content:space-between;gap:6px;margin:.65rem 0;font-variant-numeric:tabular-nums}
-.climate-values dt,.climate-note{color:var(--muted);font-size:.8rem}
+.climate-values dt,.climate-note{color:var(--muted);font-size:.8125rem}
 .climate-values dd{margin:0;font-weight:650}
-.climate-legend{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;margin:0;padding:0;list-style:none;font-size:.68rem}
+.climate-legend{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;margin:0;padding:0;list-style:none;font-size:.6875rem}
 .climate-legend li{display:inline-flex;align-items:center;gap:3px}
 .climate-legend li::before{content:"";width:.5rem;height:.5rem;border-radius:50%;background:var(--climate-color)}
-#marketInfo .climate-divider{height:0;border:0;border-top:1px solid #c8ced8;margin:.65rem 0}
+#marketInfo .climate-divider{height:0;border:0;border-top:1px solid #c8ced8;margin:.625rem 0}
 .climate-help{display:block}
 @media(max-width:359px){
  .climate-legend{gap:2px}
 }
 @media(forced-colors:active){.climate-dot,.climate-legend li::before{border:2px solid ButtonText}}
-#marketInfo p{margin:.4em 0 0;line-height:1.45}
+#marketInfo p{margin:.375rem 0 0;line-height:1.5}
 #marketStatus:not(:empty){display:block;margin:4px 3px 0;font-size:.75rem;color:var(--muted)}
 .overview-mode-row{justify-content:flex-start}
 @media(max-width:720px){
@@ -3921,7 +3921,7 @@ body{font-variant-numeric:tabular-nums}
 }
 .workspace .page .panel:not(.section-container){padding:var(--space-card)}
 .page .panel h2,.app-dialog .dialog-head h2,.cash-terms-overview.performance-details>summary>span{font-size:var(--type-section);line-height:1.26;letter-spacing:-.02em}
-.page :is(.small-help,.empty-state),.app-dialog .small-help{line-height:1.5}
+.page :is(.small-help,.empty-state),.app-dialog .small-help,.page .quality-review-card li span{line-height:1.5}
 .page :is(.empty-state,.small-help),.app-startup p{color:var(--muted)}
 #sectionNav a{font-size:var(--type-label)}
 @media(max-width:420px){
