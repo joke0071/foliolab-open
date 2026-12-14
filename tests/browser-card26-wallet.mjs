@@ -217,6 +217,10 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await start();await status('ERC-20-Belege im Receipt und in der Transferliste widersprechen sich.');
   await blocked(full);
   assert.equal(await control('token-window').count(),0);
+  // The omitted self-transfer is in block 10, outside the recent 13–140 query.
+  provider=card26Provider({hiddenSelf:true,finalHeight:140});
+  await start();await status('ERC-20-Belege im Receipt und in der Transferliste widersprechen sich.');
+  await blocked(full);
   provider=card26Provider({omitOutgoing:true});
   await start();await status('ERC-20-Logs und Explorer-Ereignisse widersprechen sich.');
   await blocked(full);

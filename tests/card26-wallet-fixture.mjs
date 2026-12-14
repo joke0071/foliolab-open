@@ -102,7 +102,7 @@ export function card26Provider({finalHeight=11,nativeOut=false,omitDebit=false,s
     case 'eth_getLogs':{
      const filter=params[0],side=filter.topics[1]===null?2:1;
      data=omitOutgoing&&side===1?[]:tokenLogs.map(({log},i)=>({...log,blockNumber:blocks[i].number}))
-      .filter(log=>filter.address.includes(log.address)&&log.topics[side]===filter.topics[side]);
+      .filter(log=>BigInt(log.blockNumber)>=BigInt(filter.fromBlock)&&BigInt(log.blockNumber)<=BigInt(filter.toBlock)&&filter.address.includes(log.address)&&log.topics[side]===filter.topics[side]);
      break;
     }
     case 'eth_chainId':data='0x1';break;

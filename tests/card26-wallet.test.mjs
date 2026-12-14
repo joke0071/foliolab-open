@@ -502,3 +502,25 @@ test('Card 26: net zero omissions, omitted debit, wrong index, amount, duplicate
   assert.equal(r.restartRequired,true);
  }
 });
+
+test('Card 26: known older receipts constrain the full list even when recent RPC logs are empty or unavailable',async()=>{
+ for(const unavailable of [false,true]){
+  const scan=hiddenSelf=>{
+   const p=card26Provider({finalHeight:140,protocol:true,hiddenSelf});
+   return fetchHistory(p,{compareRange:true,fetcher:async(url,opts)=>{
+    if(unavailable&&JSON.parse(opts.body||'{}').method==='eth_getLogs')
+     return {ok:true,json:async()=>({id:1,jsonrpc:'2.0',result:null})};
+    return p.fetcher(url,opts);
+   }});
+  };
+  const clean=await scan(false);
+  assert.equal(clean.tokenWindow?.from,'13',JSON.stringify(clean.issues));
+  assert.equal(clean.tokenWindow.status,unavailable?'unavailable':'empty');
+  assert.equal(clean.events.filter(e=>e.locator.kind==='log').length,2);
+  assert.equal(clean.coverage,'partial');
+  const conflict=await scan(true);
+  assert.equal(conflict.replay===null,true,JSON.stringify(conflict.tokenWindow));
+  assert.deepEqual(conflict.issues,['token-receipt-conflict']);
+  assert.equal(conflict.restartRequired,true);
+ }
+});

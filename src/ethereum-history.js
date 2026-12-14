@@ -137,10 +137,12 @@ async function compareTokenLogs({address,tokens,tip,rpc,signal,events,evidence})
  const check=ok=>{if(!ok)throw Error('token-window-conflict');};
  // Receipts for known transactions can expose omissions shared by both
  // listings, including self transfers that do not change the balance.
- const listed=events.filter(e=>e.locator.kind==='log'&&contracts.includes(e.contract)&&BigInt(e.blockHeight)>=start);
+ // Only eth_getLogs is windowed. Older finalized receipts already loaded
+ // for this scan are equally binding, but cannot enumerate unknown hashes.
+ const listed=events.filter(e=>e.locator.kind==='log'&&contracts.includes(e.contract));
  const legsById=new Set(listed.map(e=>e.txid+':'+e.locator.index+':'+e.locator.subindex));
  for(const [id,{receipt}] of Object.entries(evidence)){
-  if(hex(receipt.blockNumber)<start||hex(receipt.blockNumber)>end)continue;
+  if(hex(receipt.blockNumber)>end)continue;
   const seen=new Set();
   for(const log of receipt.logs){
    if(!contracts.includes(log.address?.toLowerCase())||log.topics?.[0]?.toLowerCase()!==TRANSFER)continue;
@@ -196,7 +198,7 @@ async function compareTokenLogs({address,tokens,tip,rpc,signal,events,evidence})
  }
  const legs=expected.size;
  for(const e of listed){
-  if(unavailable.has(e.locator.subindex))continue;
+  if(BigInt(e.blockHeight)<start||unavailable.has(e.locator.subindex))continue;
   const key=e.txid+':'+e.locator.index+':'+e.locator.subindex;
   check(canonical(expected.get(key))===canonical([e.contract,e.blockHeight,e.blockHash,e.quantityBaseUnits]));
   expected.delete(key);
