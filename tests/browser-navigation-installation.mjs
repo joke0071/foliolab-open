@@ -140,7 +140,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       const current=document.querySelector('.position-csv-import[data-id=nav-etf]');
       return {before,retainedAfterRender:{connected:retained.isConnected,height:retained.getBoundingClientRect().height},currentAfterRender:{connected:current.isConnected,open:current.closest('dialog').open,height:current.getBoundingClientRect().height}};
      });
-     assert.deepEqual(csvMeasurementLifecycle,{before:{connected:true,height:44},retainedAfterRender:{connected:false,height:0},currentAfterRender:{connected:true,open:true,height:44}});
+     const {before,retainedAfterRender,currentAfterRender}=csvMeasurementLifecycle;
+     assert.equal(before.connected,true);
+     assert.ok(before.height>=48,'mobile CSV action before renewal');
+     assert.deepEqual(retainedAfterRender,{connected:false,height:0});
+     assert.equal(currentAfterRender.connected,true);
+     assert.equal(currentAfterRender.open,true);
+     assert.ok(currentAfterRender.height>=48,'mobile CSV action after renewal');
     }
     try{
      assert.ok(await layout.evaluate(measureCsvImportTarget,id));
@@ -196,7 +202,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   csvMeasurementControls.missingAccepted=await negative.evaluate(measureCsvImportTarget);assert.equal(csvMeasurementControls.missingAccepted,false);
   assert.equal(await negative.evaluate(()=>window.__folioNavCsvHeightFailure.target),null,'missing target replaces prior diagnostic data');
   assert.deepEqual(await record(layout),stored,'measurement fault controls preserve the exact app IDB record');
-  checks.push('current-DOM CSV measurement after real detail renewal; stale reference0/current44; real43px,display:none,visibility:hidden,missing controls rejected; no wait/retry/threshold relaxation');
+  checks.push('current-DOM CSV measurement after real detail renewal; stale reference0/current at least 48; real43px,display:none,visibility:hidden,missing controls rejected; no wait/retry/threshold relaxation');
   await layout.evaluate(async()=>{
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{createProvider,createAccount,createPosition}=await import('/src/model.js');const s=new PortfolioStorage();const m=await s.initialize();
    for(let i=1;i<=11;i++){const providerId='nav-large-p'+i,accountId='nav-large-a'+i;m.providers.push(createProvider({id:providerId,name:'Synthetic large-list provider '+i}));m.accounts.push(createAccount({id:accountId,providerId,name:'Synthetic large-list account '+i,type:'securities'},m));for(let j=0;j<8;j++)m.positions.push(createPosition({id:'nav-large-'+i+'-'+j,providerId,accountId,name:'Synthetic readable holding '+i+' / '+j,kind:'etf',currency:'EUR',quantity:'1.23456789',price:'100'},m));}
