@@ -109,7 +109,7 @@ test('two whole Sonic purchase lots survive booking, backup and ordered FIFO sal
   assert.deepEqual(afterSale.lots[0],expected[1]);
 });
 
-test('partial payout on split funding, same-day, unknown-cost and ambiguous Sonic funding remain open',async()=>{
+test('unpriced split funding, same-day, unknown-cost and ambiguous Sonic funding remain open',async()=>{
   for (const scenario of ['partial','same-day','unknown-cost','split-sale']) {
     const packet=principalPacket(),buys=structuredClone(pairedBuys);
     if(scenario==='partial'){
@@ -123,6 +123,7 @@ test('partial payout on split funding, same-day, unknown-cost and ambiguous Soni
         {type:'sell',date:buys[0].date,quantity:'5',unitPrice:'2'});
     }
     const model=principalPortfolio(packet,buys);
+    if(scenario==='partial')model.bookings.find(b=>b.id==='original-buy').costsVerified=false;
     if(scenario==='unknown-cost')model.bookings.find(b=>b.id==='earlier-buy').costsVerified=false;
     const before=structuredClone(model);
     await assert.rejects(plan(model,scenario==='partial'?partialPacket():packet),/Lot/);
@@ -467,4 +468,70 @@ test('a single split purchase preserves fees, tax and rounding while unverifiabl
  const ambiguous=structuredClone(splitBuys);
  ambiguous[2].date=ambiguous[1].date;
  await assert.rejects(plan(principalPortfolio(packet,ambiguous),packet),/Lot/);
+});
+
+test('split funding returns across FIFO boundaries without adding the free fragment twice',async()=>{
+ const first=partialPacket(2n*10n**18n),second=nextPayment(first,6n*10n**18n);
+ const last=nextPayment(second,4000000000000000003n,2);
+ const source=principalPortfolio(first,splitBuys);
+ const settle=async(m,p)=>roundtrip(stageSonicPrincipal(m,await plan(m,p)));
+ const costs=m=>replayJournalQuantities(m,{includeCosts:true}).costs;
+ const liquid=m=>costs(m).get('free-ledger').lots;
+ const one=await settle(source,first);
+ assert.deepEqual(liquid(one).map(l=>l.quantityExact),['2','1','33.000000000000000001']);
+ await assert.rejects(plan(one,last));
+ const two=await settle(one,second);
+ assert.deepEqual(liquid(two).map(l=>l.quantityExact),['5','4','33.000000000000000001']);
+ const all=await settle(two,last);
+ const full=await settle(source,principalPacket());
+ assert.deepEqual(liquid(all),liquid(full));
+ const movements=[];
+ replayJournalQuantities(all,{costPeriod:{start:'2025-12-31',end:'2026-12-31',dates:[],
+  positionIds:new Set(['free-ledger']),record:(entry,post,fields)=>{
+   if(entry.sonicPrincipal)movements.push(fields.basis);
+  }}});
+ assert.deepEqual(movements,[units('4.4'),units('15.6'),units('12.000000000000000009')]);
+ assert.deepEqual(costs(all).get('stake-ledger').lots,[]);
+ for(const m of [one,two,all]){
+  const total=state=>[...costs(state).values()].flatMap(pos=>pos.lots).reduce((map,l)=>{
+   const prev=map.get(l.origin)??[0n,0n];
+   map.set(l.origin,[prev[0]+units(l.quantityExact),prev[1]+units(l.costBasisExact)]);
+   return map;
+  },new Map());
+  assert.deepEqual(total(m),total(source));
+  assert.deepEqual(m.externalCashFlows,source.externalCashFlows);
+ }
+ for(const p of [first,second,last])assert.equal((await plan(all,p)).status,'already');
+ for(const change of [p=>delete p.residual,p=>delete p.chain,p=>p.residual.costBasisExact='4',
+   p=>p.residual.quantityExact='2',p=>p.chain.previousId=null,p=>p.chain.requestId='9']){
+  const bad=JSON.parse(backup(all));
+  change(bad.journalEntries.at(-2).sonicPrincipal);
+  assert.throws(()=>safeImport(bad),/Sonic-Principal/);
+ }
+ for(const m of [all,full])executeTransaction(m,{type:'sell',positionId:'free-ledger',quantity:'6',unitPrice:'4',date:'2026-01-03'});
+ assert.deepEqual(costs(roundtrip(all)).get('free-ledger'),costs(roundtrip(full)).get('free-ledger'));
+});
+
+test('one wei then final payout on one split purchase conserves exact fees and rejects altered checkpoints',async()=>{
+ const packet=partialPacket(1n),end=nextPayment(packet,12000000000000000002n);
+ const buys=[{...splitBuys[1],quantity:'46.000000000000000004',feeEUR:'1',taxEUR:'2'}];
+ const base=principalPortfolio(packet,buys);
+ const one=roundtrip(stageSonicPrincipal(base,await plan(base,packet)));
+ const lots=(model,key)=>replayJournalQuantities(model,{includeCosts:true}).costs.get(key+'-ledger').lots;
+ assert.equal(lots(one,'free')[0].quantityExact,'34.000000000000000002');
+ assert.equal(lots(one,'stake')[0].quantityExact,'12.000000000000000002');
+ assert.equal(units(lots(one,'free')[0].costBasisExact)+units(lots(one,'stake')[0].costBasisExact),units('141.000000000000000012'));
+ const before=backup(one);
+ for(const change of [p=>{p.chain.start.free=String(BigInt(p.chain.start.free)+1n);p.chain.end.free=String(BigInt(p.chain.end.free)+1n);},
+   p=>p.residual.costBasisExact='3',p=>p.lots[0].costBasisExact='1']){
+  const damaged=JSON.parse(before);
+  change(damaged.journalEntries.at(-1).sonicPrincipal);
+  assert.throws(()=>safeImport(damaged),/Sonic-Principal/);
+ }
+ assert.throws(()=>executeTransaction(one,{type:'transfer',date:one.bookings[0].date,positionId:'stake-ledger',
+  targetPositionId:'free-ledger',quantity:'1',unitPrice:'0'}),/Sonic-Principal/);
+ assert.equal(backup(one),before);
+ const all=roundtrip(stageSonicPrincipal(one,await plan(one,end)));
+ assert.deepEqual(lots(all,'free'),[{origin:'original-buy',date:buys[0].date,quantityExact:buys[0].quantity,costBasisExact:'141.000000000000000012'}]);
+ assert.deepEqual(lots(all,'stake'),[]);
 });

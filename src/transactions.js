@@ -180,9 +180,11 @@ const validSonicId=value=>typeof value==="string"&&value.length>0&&value.length<
 function validSonicPrincipalProof(proof){
  if(!proof||!validSonicId(proof.fundingId))return false;
  const keys=Object.keys(proof).sort().join(',');
- if(keys==='fundingId,lots,residual'){
+ const splitPayment=keys==='chain,fundingId,fundingLots,lots,residual';
+ if(splitPayment&&(!validPaymentChain(proof.chain)||!validPrincipalLots(proof.fundingLots)))return false;
+ if(splitPayment||keys==='fundingId,lots,residual'){
   if(!validPrincipalLots(proof.lots)||!validPrincipalLots([proof.residual]))return false;
-  const last=proof.lots.at(-1);
+  const last=(splitPayment?proof.fundingLots:proof.lots).at(-1);
   return last.origin===proof.residual.origin&&last.date===proof.residual.date;
  }
  if(keys==='fundingId,originId')return validSonicId(proof.originId);
@@ -743,6 +745,7 @@ function validatePrincipalLinks(model){
   const original=fundingLots??expected;
   const total=original.reduce((sum,lot)=>sum+units(lot.quantityExact),0n);
   const chain=avax?null:proof.chain,prior=queues.get(fundingId);
+  const splitPayment=chain&&proof.residual;
   if(proof.residual){
     const buy=bookings.get(proof.residual.origin),purchase=journals.get(buy?.journalEntryId);
     const asset=purchase?.postings.find(p=>p.role==='asset'&&p.positionId===incoming.positionId);
@@ -755,9 +758,10 @@ function validatePrincipalLinks(model){
        })||
        !asset||asset.quantityDeltaExact!==buy.quantityExact||asset.amountBookEURExact!==buy.amountExactEUR||
        model.journalEntries.some(other=>other!==entry&&other!==fundingEntry&&
+        !(splitPayment&&other.source===SONIC_PRINCIPAL&&other.sonicPrincipal?.fundingId===fundingId&&other.sonicPrincipal.chain)&&
         (other!==purchase&&other.date===buy.date||other.date>=funding?.date&&other.date<=entry.date)&&
         other.postings.some(p=>
-         p.positionId===incoming.positionId&&p.quantityDeltaExact!=null)))
+         (p.positionId===incoming.positionId||splitPayment&&p.positionId===out.positionId)&&p.quantityDeltaExact!=null)))
      throw Error((avax?'AVAX-Rückgabe':'Sonic-Principal')+': Kaufbeleg oder unveränderter freier Lot-Rest fehlt.');
   }
   if(avax){
@@ -779,7 +783,9 @@ function validatePrincipalLinks(model){
    if((prior ? !old||chain.previousId!==last.id||last.sequence>=entry.sequence||last.date>entry.date||
      old.owner!==chain.owner||old.validatorId!==chain.validatorId||old.funded!==chain.funded||
      !connectsSonicPayments(old.end,chain,reserved)||prior.requests.has(chain.requestId)||
-     !sameSonicLots(prior.original,original) :
+     !sameSonicLots(prior.original,original)||
+     !!last.sonicPrincipal.residual!==!!proof.residual||
+     (proof.residual&&!sameSonicLots([last.sonicPrincipal.residual],[proof.residual])) :
      chain.range!==undefined||chain.previousId!==null||chain.start.hash!==chain.funded||BigInt(chain.start.stake)!==total)||
      BigInt(chain.start.stake)-BigInt(chain.end.stake)!==units(quantity)||
      BigInt(chain.end.free)-BigInt(chain.start.free)!==units(quantity)||
@@ -828,6 +834,34 @@ function validatePrincipalLinks(model){
   proofs.set(entry.id,expected);
  }
  return proofs;
+}
+
+// The first payment proves the original free fragment. Later ones come from
+// the same validated FIFO queue. Only combine identical purchase origins,
+// after recording the period movement at the value actually transferred.
+function rejoinSonicPayment(target,received,{chain,residual}){
+ const free=target.lots.slice(target.firstLot),first=free[0];
+ if(target.shortfall||free.reduce((sum,l)=>sum+l.quantity,0n)!==BigInt(chain.start.free)||
+    (chain.previousId===null&&(!first||first.origin!==residual.origin||first.date!==residual.date||
+      first.quantity!==units(residual.quantityExact)||first.cost!==units(residual.costBasisExact))))
+  throw Error('Sonic-Principal: freier FIFO-Rest widerspricht dem Ausgangsbestand.');
+ const byOrigin=new Map();
+ for(const lot of free){
+  if(byOrigin.has(lot.origin))throw Error('Sonic-Principal: mehrdeutige freie Kauf-Lots.');
+  byOrigin.set(lot.origin,lot);
+ }
+ if(!byOrigin.has(residual.origin))throw Error('Sonic-Principal: freier Kaufrest fehlt.');
+ for(const part of received){
+  const rest=byOrigin.get(part.origin);
+  if(!rest)continue;
+  if(rest.date!==part.date||rest.sequence!==part.sequence||rest.cost===null||part.cost===null)
+   throw Error('Sonic-Principal: Kauf oder Kostenbasis des freien Anteils unklar.');
+  part.quantity+=rest.quantity;
+  part.cost+=rest.cost;
+  byOrigin.delete(part.origin);
+ }
+ target.lots=[...byOrigin.values()];
+ target.firstLot=0;
 }
 
 function fifoProjection(model,ordered,period,onLotUse,principalProofs){
@@ -914,7 +948,9 @@ function fifoProjection(model,ordered,period,onLotUse,principalProofs){
    // Rejoin only the two original fragments. Keeping rounded fragments apart
    // would introduce a second proportional rounding on the next partial sale.
    const residual=entry.source===SONIC_PRINCIPAL?entry.sonicPrincipal.residual:entry.avaxPrincipal?.residual;
-   if(residual){
+   if(residual&&entry.sonicPrincipal?.chain){
+    rejoinSonicPayment(target,received,entry.sonicPrincipal);
+   }else if(residual){
     const part=received.at(-1),rest=target.lots[target.firstLot];
     if(target.shortfall||!rest||rest.origin!==residual.origin||rest.date!==residual.date||
        rest.sequence!==part.sequence||rest.quantity!==units(residual.quantityExact)||rest.cost!==units(residual.costBasisExact)||
@@ -1203,7 +1239,7 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
  * @param {object} input
  * @returns {Transaction}
  */
-export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false,sourceQualifiedKrakenMixedAllocation=false,sourceQualifiedKrakenFiatExchange=false}={}){
+export function executeTransaction(model,input,{sonicPayment=null,sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false,sourceQualifiedKrakenMixedAllocation=false,sourceQualifiedKrakenFiatExchange=false}={}){
  if(!TX_TYPES[input?.type]||input.type==='flatex_cancellation')throw Error('Buchungstyp wird nicht unterstützt.');
  if(!dateOk(input.date))throw Error('Ungültiges Datum.');
  // A form's FX text is never permission to bypass historical FX/fee evidence.
@@ -1359,6 +1395,15 @@ export function executeTransaction(model,input,{sourceQualifiedUSDPrincipal=fals
  entry.journalEntryId=journal.id;
  entry.cashPositionId=journal.cashPositionId;
  entry.reconciliationStatus=journal.status;
+ // Same-day follow-ups must already carry their chain proof during the first
+ // replay. A provisional ordinary transfer would invalidate the protected lot.
+ if(sonicPayment){
+  if(kind!=='transfer'||fee||tax||cash||linkedCash)throw Error('Sonic-Principal: ungültiger Transfer.');
+  Object.assign(entry,{unitPrice:null,fxRate:null,amountEUR:null,amountExactEUR:null,costsVerified:false,reconciliationStatus:SONIC_PRINCIPAL});
+  Object.assign(journal,{status:SONIC_PRINCIPAL,source:SONIC_PRINCIPAL,
+   evidenceIds:sonicPayment.evidenceIds,sonicPrincipal:sonicPayment.proof});
+  for(const posting of journal.postings)posting.amountBookEURExact=FX_UNKNOWN;
+ }
  if(linkedCash)delete linkedCash.lastCashDeltaExact;
  if(input.opening||['deposit','withdraw'].includes(kind)){
    copy.externalCashFlows??=[];

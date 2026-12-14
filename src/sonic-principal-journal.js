@@ -1,6 +1,5 @@
 import {linkedObjectBookings} from './position-bookings.js';
 import {exact,units} from './decimal.js';
-import {FX_UNKNOWN} from './fx-state.js';
 import {sameSonicCheckpoint,sameSonicRange,connectsSonicPayments} from './sonic-principal-range.js';
 import {principalPurchaseQuantity,matchesPrincipalFunding,sonicReturnLots,directPurchaseHistory,executeTransaction,replayJournalQuantities,SONIC_PRINCIPAL} from './transactions.js';
 import {verifySonicPrincipalFunding} from './sonic-withdrawal-history.js';
@@ -98,11 +97,12 @@ export function previewSonicPrincipal(model,selected,packet,result) {
     const buy = model.bookings.find(b=>b.id===lot.origin);
     if(buy&&buy.quantityExact!==exact(lot.quantity)){
       const free=before.costs.get(to.id)?.lots;
-      residual=free?.[0];
-      requireProof(!last&&paid===funding.total&&BigInt(link.start.free)===funding.liquidBefore&&
+      // Later payments already increased the liquid lot. Keep the original split immutable.
+      residual=last?history[0].sonicPrincipal.residual:free?.[0];
+      requireProof(BigInt(link.start.free)===funding.liquidBefore&&
         lot===taken.at(-1)&&residual?.origin===lot.origin&&residual.date===lot.date&&
         residual.costBasisExact!=null&&free.filter(l=>l.origin===lot.origin).length===1,
-        'Ein geteiltes Kauf-Lot benötigt die vollständige Rückzahlung und einen eindeutigen freien Rest.');
+        'Ein geteiltes Kauf-Lot benötigt eine lückenlose Auszahlungskette und einen eindeutigen freien Rest.');
     }
     requireProof(lot.cost!==null && buy?.type==='buy' && buy.positionId===to.id && buy.date===lot.date &&
       buy.date<funding.date && buy.quantityExact===principalPurchaseQuantity({origin:lot.origin,quantityExact:exact(lot.quantity)},residual),
@@ -130,16 +130,17 @@ export function previewSonicPrincipal(model,selected,packet,result) {
 
 export function stageSonicPrincipal(model,plan) {
   const draft = structuredClone(model);
-  const booking = executeTransaction(draft,{id:plan.id,type:'transfer',positionId:plan.fromId,targetPositionId:plan.toId,
-    date:plan.date,quantity:plan.quantity,unitPrice:'0',notes:'Sonic SFC · belegte Principal-Rückzahlung'});
-  const entry = draft.journalEntries.at(-1);
-  Object.assign(booking,{unitPrice:null,fxRate:null,amountEUR:null,amountExactEUR:null,costsVerified:false,reconciliationStatus:SONIC_PRINCIPAL});
-  Object.assign(entry,{status:SONIC_PRINCIPAL,source:SONIC_PRINCIPAL,evidenceIds:plan.evidenceIds,
-    sonicPrincipal:plan.fundingLots ? {fundingId:plan.fundingId,fundingLots:plan.fundingLots,lots:plan.lots,...(plan.chain?{chain:plan.chain}:{})} :
-      plan.residual ? {fundingId:plan.fundingId,lots:plan.lots,residual:plan.residual} :
-      plan.lots.length===1 ? {fundingId:plan.fundingId,originId:plan.lots[0].origin} :
-      {fundingId:plan.fundingId,lots:plan.lots}});
-  for (const posting of entry.postings) posting.amountBookEURExact=FX_UNKNOWN;
+  const proof={fundingId:plan.fundingId};
+  if(plan.fundingLots){
+    proof.fundingLots=plan.fundingLots;
+    if(plan.chain)proof.chain=plan.chain;
+  }
+  if(plan.residual)proof.residual=plan.residual;
+  if(plan.fundingLots||plan.residual||plan.lots.length>1)proof.lots=plan.lots;
+  else proof.originId=plan.lots[0].origin;
+  executeTransaction(draft,{id:plan.id,type:'transfer',positionId:plan.fromId,targetPositionId:plan.toId,
+    date:plan.date,quantity:plan.quantity,unitPrice:'0',notes:'Sonic SFC · belegte Principal-Rückzahlung'},
+    {sonicPayment:{proof,evidenceIds:plan.evidenceIds}});
   requireProof(replayJournalQuantities(draft).ok,'Journal und Bestände stimmen nicht überein.');
   return draft;
 }

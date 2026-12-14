@@ -9,6 +9,7 @@ const base = process.env.UI_QUALITY_BASE || 'http://127.0.0.1:4173/';
 export async function checkSonicPrincipalJournal(browser) {
   for (const buys of [undefined,pairedBuys,splitBuys]) await checkPrincipalPortfolio(browser,buys,principalPacket());
   await checkPrincipalPortfolio(browser,pairedBuys,partialPacket());
+  await checkPrincipalPortfolio(browser,splitBuys,partialPacket());
 }
 async function checkPrincipalPortfolio(browser,buys,packet) {
   const partial=packet.evidence.anchors.withdrawn.stakeAtValidator!==packet.principal.funding.before.stakeAtValidator;
@@ -86,6 +87,7 @@ async function checkPrincipalPortfolio(browser,buys,packet) {
     assert.equal(model.bookings.length,seed.bookings.length+1);
     assert.equal(model.bookings[0].amountExactEUR,null);
     const proof = model.journalEntries.at(-1).sonicPrincipal;
+    if(buys===splitBuys)assert.deepEqual(proof.residual,{origin:"original-buy",date:"2025-12-29",quantityExact:"1",costBasisExact:"3"});
     if(partial) {
       assert.equal(model.positions.find(p=>p.id==='stake-ledger').quantityExact,'4.000000000000000003');
       assert.equal(model.positions.find(p=>p.id==='free-ledger').quantityExact,'42.000000000000000001');
@@ -193,6 +195,7 @@ async function checkPrincipalPortfolio(browser,buys,packet) {
       await confirm();
       await principal.getByText('Principal-Rückzahlung als interner Transfer gebucht.').waitFor();
       const paid=await state();
+      if(buys===splitBuys)assert.deepEqual(JSON.parse(paid.raw).journalEntries.at(-1).sonicPrincipal.residual,proof.residual);
       assert.equal(paid.revision,reimported.revision+1);
       assert.equal(JSON.parse(paid.raw).positions.find(p=>p.id==='stake-ledger').quantityExact,'2.000000000000000003');
       await reloadApp(page);
