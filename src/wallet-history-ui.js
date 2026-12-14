@@ -57,6 +57,11 @@ function decodeEthereumCheckpoint(raw,revision,identity){
 }
 const link=(chain,id)=>chain==='btc'?'https://blockstream.info/tx/'+encodeURIComponent(id):chain==='eth'?'https://etherscan.io/tx/'+encodeURIComponent(id):'https://solscan.io/tx/'+encodeURIComponent(id);
 function issueLabel(code){
+ const gap=/^eth-window-gap:(\d+):(\d+)(?::0x[a-f0-9]{64})?$/.exec(code);
+ if(gap)return 'ETH · Block '+gap[1]+'–'+gap[2]+' noch nicht lückenlos auf direkte Bewegungen, Gebühren und Protokollauszahlungen geprüft. Erneut abrufen, um die Prüfung fortzusetzen. Keine Aussage über Nullbewegungen.';
+ if(code==='history-anchor-conflict')return 'Der finalisierte ETH-Stand liegt zurück oder der bisherige Blockanker fehlt. Gespeicherte Historie bleibt erhalten.';
+ if(code==='history-event-conflict')return 'Ein gespeichertes ETH- oder Token-Ereignis fehlt oder hat sich geändert. Historie bleibt erhalten.';
+ if(code==='token-window-unavailable')return 'ERC-20-Logs konnten nicht vollständig geprüft werden.';
  if(code==='withdrawals-unavailable')return 'ETH-Protokollauszahlungen im aktuellen Blockfenster nicht prüfbar.';
  if(code==='withdrawal-conflict')return 'Widersprüchliche ETH-Protokollauszahlungen. Bitte erneut abrufen.';
  if(code==='native-window-conflict')return 'ETH-Blockdaten und direkte Bewegungen oder Gebühren widersprechen sich.';
@@ -175,6 +180,20 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
     ' Interne Aufrufe und frühere Blöcke bleiben außerhalb dieses Abgleichs.';
    el('output').prepend(note);
   }
+  if(isPreview&&ethereumPreview?.backfill){
+   const step=ethereumPreview.backfill,note=document.createElement('p');
+   note.dataset.history='eth-backfill';
+   note.textContent='ETH-Nachprüfung · Block '+step.from+'–'+step.to+(step.checked?
+    ' · direkte Bewegungen, Gebühren und Protokollauszahlungen abgeglichen.':' · Abgleich unvollständig.');
+   el('output').prepend(note);
+  }
+  const gap=session.chain==='eth'&&session.issues.find(code=>code.startsWith('eth-window-gap:'));
+  if(gap){
+   const note=document.createElement('p');
+   note.dataset.history='eth-gap';
+   note.textContent=issueLabel(gap);
+   el('output').prepend(note);
+  }
   if(isPreview&&ethereumPreview?.tokenWindow){
    const w=ethereumPreview.tokenWindow;
    const note=document.createElement('p');
@@ -291,7 +310,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
     setStatus(status+(eth&&!ethereumPending?' Bitte neu abrufen.':' Fortsetzen ist möglich.'));return;
    }
    if(controller.signal.aborted)throw Error('Abruf abgebrochen.');
-   if(eth)ethereumPreview={identity:scope.identity,revision,baseline,raw,nativeWindow:result.nativeWindow,withdrawals:result.withdrawals,range:result.range,tokenWindow:result.tokenWindow};
+   if(eth)ethereumPreview={identity:scope.identity,revision,baseline,raw,backfill:result.backfill,nativeWindow:result.nativeWindow,withdrawals:result.withdrawals,range:result.range,tokenWindow:result.tokenWindow};
    const walletScopeDigest=eth?ethereumHistoryWalletScope(p):chain()==='btc'?bitcoinHistoryScope(w):undefined;
    preview=historyPreview(result,{id:key,chain:chain(),walletKey:p.id,walletScopeDigest});cache.delete(key);limit=100;if(await show(preview,true))setStatus('Vorschau bereit. Erst „Historie übernehmen“ speichert diese Daten dauerhaft.');else setStatus('Abgebrochen. Keine neue Historie gespeichert.');
   }catch(e){

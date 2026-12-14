@@ -79,7 +79,7 @@ export async function card26LedgerModel(){
  return acceptHistory(model,historyPreview(result,{id:'wallet-history:wallet',chain:'btc',walletKey:position.id,walletScopeDigest:bitcoinHistoryScope(wallet),acceptedAt:at}));
 }
 
-export function card26Provider({nativeOut=false,omitDebit=false,self=false,failed=false,protocol=false,omitOutgoing=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
+export function card26Provider({finalHeight=11,nativeOut=false,omitDebit=false,self=false,failed=false,protocol=false,omitOutgoing=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
  const extra=transaction(77,{from:A,to:self?A:C,value:'17',success:!failed});
  extra.evidence.block=blocks[0];
  extra.evidence.receipt.transactionIndex='0x1';
@@ -103,6 +103,9 @@ export function card26Provider({nativeOut=false,omitDebit=false,self=false,faile
     case 'eth_chainId':data='0x1';break;
     case 'eth_getBlockTransactionCountByHash':data=hex(history.filter(t=>t.evidence.block.hash===params[0]).length);break;
     case 'eth_getBlockByNumber':data=blocks.find(b=>b.number===params[0])||tip;
+     const height=['finalized','latest'].includes(params[0])?finalHeight:Number(params[0]);
+     if(height>11&&height<=finalHeight)data={number:hex(height),hash:H(height),parentHash:H(height-1),
+      timestamp:hex(BigInt(tip.timestamp)+BigInt(height-11))};
      if(params[0]==='0x9')data={number:'0x9',hash:H(wrongParent?99:9)};
      if(protocol){
       if(params[0]==='0x8'||params[0]==='0x9'){

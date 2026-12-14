@@ -204,6 +204,12 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await control('close').click();await checkEthereumPreview(page,full);
   await page.locator('#mobileNav [data-page="positions"]').click();await openHistory();await control('wallet').selectOption('w02-token');
 
+  provider=card26Provider({finalHeight:21});
+  await start();await status('Vorschau bereit');
+  assert.match(await control('eth-backfill').innerText(),/Block 12–15 .*abgeglichen/);
+  assert.match(await control('eth-gap').innerText(),/Block 16–17 noch nicht lückenlos/);
+  assert.match(await control('native-window').innerText(),/Block 18–21/);
+  assert.deepEqual(await read(page),full);
   provider=card26Provider({omitDebit:true});
   await start();await status('ETH-Blockdaten und direkte Bewegungen oder Gebühren widersprechen sich.');
   await blocked(full);
@@ -349,6 +355,25 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
    await restartTab();await status('Der Portfolio-Datenstand des Abrufs hat sich geändert.');
    await blocked(latest);assert.ok(await control('resume').isDisabled());
   }finally{await other.close();}
+  // Restore the original synthetic scope before confirming consecutive windows.
+  await control('close').click();
+  await page.locator('#backupFile').setInputFiles(file('synthetic-windows.json','application/json',Buffer.from(full.raw)));
+  await page.locator('#toast').filter({hasText:'Backup wiederhergestellt'}).waitFor();
+  await openHistory();await control('wallet').selectOption('w02-eth');
+  provider=card26Provider({finalHeight:21});
+  await control('one-page').uncheck();await start();await status('Vorschau bereit');
+  await control('eth-gap').waitFor();await accept();
+  await page.reload();await ready(page);await openHistory();await control('wallet').selectOption('w02-eth');
+  await control('eth-gap').waitFor();
+  assert.match(await control('eth-gap').innerText(),/Block 16–17 noch nicht lückenlos/);
+  await control('one-page').uncheck();await start();await status('Vorschau bereit');
+  assert.match(await control('eth-backfill').innerText(),/Block 16–17 .*abgeglichen/);
+  assert.equal(await control('eth-gap').count(),0);
+  await accept();
+  const recovered=await read(page);
+  for(const key of ['positions','bookings','journalEntries','openingPositions','externalCashFlows'])
+   assert.deepEqual(recovered.model[key],full.model[key]);
+  assert.equal(recovered.model.walletHistory.sessions.find(s=>s.walletKey==='w02-eth').events.length,8);
 
   assert.deepEqual(errors,[]);
   console.log('CARD 26 '+name+' '+browser.version()+': 4 one-page scanner steps and full fetch equal; 8 exact events including one protocol withdrawal, UTC/24 decimals, unknown balances; tab restarts, double clicks, abort, expiry, corruption, scope/revision/reorg/loop zero writes; Ledger BTC, ERC-20 log, direct ETH, withdrawal and internal ETH overlap/conflicts and encrypted UI restore PASS');

@@ -174,7 +174,10 @@ test('independent indexed queries keep both self legs and charge a shared transa
  })));
  assert.deepEqual(result.tokenWindow,{from:'10',to:'137',tipHash:H(137),status:'matched',logs:2,legs:3,feesWei:'6'});
  assert.deepEqual(result.events.filter(e=>e.locator.index==='3').map(e=>e.quantityBaseUnits),['-900719925474099300000000001','900719925474099300000000001']);
- assert.equal((await run('unavailable')).result.tokenWindow.status,'unavailable');
+ const unavailable=(await run('unavailable')).result;
+ assert.equal(unavailable.tokenWindow.status,'unavailable');
+ assert.ok(unavailable.issues.includes('token-window-unavailable'));
+ assert.equal(unavailable.replay.balances.find(b=>b.contract===T).coverage,'partial');
  assert.equal((await run('empty')).result.tokenWindow.status,'empty');
  for(const mode of ['missing','wrong','extra','removed']){
   const {result:r}=await run(mode);

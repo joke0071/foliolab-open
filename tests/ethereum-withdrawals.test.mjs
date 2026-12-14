@@ -6,8 +6,8 @@ import {historyPreview,validateHistorySession} from '../src/wallet-history-state
 import {address,contract,card26Provider} from './card26-wallet-fixture.mjs';
 import {C,H} from './ethereum-history-fixtures.mjs';
 
-async function scan({edit=()=>{},previousSession,protocol=true}={}){
- const provider=card26Provider({protocol});
+async function scan({edit=()=>{},previousSession,finalHeight,protocol=true}={}){
+ const provider=card26Provider({protocol,finalHeight});
  const fetcher=async(url,opts)=>{
   const response=await provider.fetcher(url,opts),body=await response.json();
   const request=opts.body?JSON.parse(opts.body):{};
@@ -108,4 +108,71 @@ test('large Gwei remain exact in Wei and two indices in a single block are separ
  assert.deepEqual(r.events.filter(e=>e.type==='protocol_withdrawal').map(e=>e.quantityBaseUnits),
   ['2000000000','9007199254740993000000000']);
  assert.equal(r.coverage,'partial');
+});
+
+test('consecutive accepted ETH scans also check the single skipped block in both sources',async()=>{
+ const previousSession=session(await scan()),seen=[];
+ const next=await scan({previousSession,finalHeight:16,edit:(block,page,n)=>{
+  if(page&&n==='12'){
+   seen.push('index');
+   page.items=[{index:82,validator_index:66,amount:'1000000000',receiver:{hash:address}}];
+  }
+  if(block?.number==='0xc'){
+   seen.push(block.transactions?'body':'header');
+   block.withdrawals=[{amount:'0x1',index:'0x52',validatorIndex:'0x42',address}];
+  }
+ }});
+ assert.deepEqual([...new Set(seen)].sort(),['body','header','index']);
+ assert.deepEqual(session(next).events.filter(e=>e.type==='protocol_withdrawal').map(e=>e.blockHeight),['11','12']);
+ assert.equal(next.coverage,'partial');
+});
+
+test('large gaps remain partial after restore and close only after both checks succeed',async()=>{
+ const previousSession=session(await scan()),heights=[];
+ const jumped=await scan({previousSession,finalHeight:21,edit:block=>{
+  if(block?.transactions)heights.push(Number(block.number));
+ }});
+ assert.deepEqual(heights,[21,20,19,18,15,14,13,12]);
+ assert.deepEqual(jumped.backfill,{from:'12',to:'15',checked:true});
+ const saved=validateHistorySession(JSON.parse(JSON.stringify(session(jumped))));
+ assert.ok(saved.issues.includes('eth-window-gap:16:17:'+H(15)));
+ for(const missing of ['body','index']){
+  const failed=await scan({previousSession:saved,finalHeight:21,edit:(block,page,n)=>{
+   if(missing==='body'&&block?.number==='0x10')delete block.transactions;
+   if(missing==='index'&&page&&n==='17')page.next_page_params={index:1};
+  }});
+  assert.equal(failed.backfill.checked,false);
+  assert.ok(session(failed).issues.includes('eth-window-gap:16:17:'+H(15)));
+  assert.equal(failed.coverage,'partial');
+ }
+ const fork=await scan({previousSession:saved,finalHeight:21,edit:block=>{
+  if(block?.number==='0x10')block.parentHash=H(90);
+ }});
+ assert.deepEqual(fork.issues,['reorg']);
+ assert.equal(fork.replay,null);
+ const next=await scan({previousSession:saved,finalHeight:21});
+ assert.deepEqual(next.backfill,{from:'16',to:'17',checked:true});
+ assert.ok(!session(next).issues.some(i=>i.startsWith('eth-window-gap:')));
+ assert.equal(next.coverage,'partial');
+ assert.equal(next.events.filter(e=>e.type==='protocol_withdrawal').length,1);
+});
+
+test('checked windows cannot bypass a broken join, a stale tip or a vanished trace',async()=>{
+ const previousSession=session(await scan());
+ const broken=await scan({previousSession,finalHeight:16,edit:block=>{
+  if(block?.number==='0xd')block.parentHash=H(90);
+ }});
+ assert.deepEqual(broken.issues,['reorg']);
+ assert.equal(broken.replay,null);
+ const newer=session(await scan({previousSession,finalHeight:16}));
+ assert.deepEqual((await scan({previousSession:newer})).issues,['history-anchor-conflict']);
+ const provider=card26Provider({protocol:true,finalHeight:16});
+ const fetcher=async(url,opts)=>{
+  const response=await provider.fetcher(url,opts);
+  return new URL(url).pathname.endsWith('/internal-transactions')?{...response,json:async()=>({items:[],next_page_params:null})}:response;
+ };
+ const missing=await fetchEthereumHistory({wallets:[{accountId:'own',address}],tokens:[{contract,decimals:24}],
+  compareRange:true,fetcher,previousSession});
+ assert.equal(missing.replay,null);
+ assert.deepEqual(missing.issues,['history-event-conflict']);
 });
