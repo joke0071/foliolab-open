@@ -19,7 +19,7 @@ function sourcePosition(model,providerKey,scope,asset,label,{requireBoundAsset=f
  if(existing){
   if(requireBoundAsset&&(existing.providerId!==providerId||existing.accountId!==accountId||existing.kind!=='crypto'||
    existing.symbol!==asset||existing.coinId!==nativeImportAsset(asset)[1]||existing.wallet?.enabled))
-   throw Error('Ledger Live: Das gebundene SOL-Konto und die Zielposition stimmen nicht mehr mit dem Beleg überein.');
+   throw Error('Ledger Live: Das gebundene '+asset+'-Konto und die Zielposition stimmen nicht mehr mit dem Beleg überein.');
   return existing;
  }
  if(!model.providers.some(p=>p.id===providerId))
@@ -72,7 +72,7 @@ export function isLedgerSpam(row){
 
 function ledgerEventKey(row){
  // Use the source account and operation roles, independent of display names and market quotes.
- return row.failedFeeId??digest([row.scopeId,row.timestamp,row.type,row.txid]);
+ return row.failedFeeId??row.debitId??digest([row.scopeId,row.timestamp,row.type,row.txid]);
 }
 
 const base58='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
@@ -108,10 +108,10 @@ function reviewFailedSolanaFees(model,rows,partial,findings){
   }
   const competing=members.some(row=>row!==failed&&(row.currency==='SOL'||row.status==='Confirmed'));
   const fee=units(failed?.feeExact??'0');
-  const legacyConflict=failed&&['IN','OUT','REWARD',...feeOnly].some(type=>{
+  const legacyConflict=failed&&(prior.has(debitKey(failed))||importWasDeleted(model,{sourceId:ledgerSource,fileId:debitKey(failed)})||['IN','OUT','REWARD',...feeOnly].some(type=>{
    const fileId=ledgerEventKey({...failed,type});
    return prior.has(fileId)||importWasDeleted(model,{sourceId:ledgerSource,fileId});
-  });
+  }));
   let reason;
   if(!failed||competing||legacyConflict){
    reason='Ledger Live: widersprüchliche Solana-Belege für dieselbe Transaktion.';
@@ -128,9 +128,80 @@ function reviewFailedSolanaFees(model,rows,partial,findings){
  return accepted;
 }
 
+// One confirmed native debit can carry its fee both inline and as FEES.
+// Never match by amount alone. A conflict also holds the other swap leg.
+const debitTypes=['OUT',...feeOnly];
+const debitKey=row=>digest(['ledger-debit',row.accountRef,row.currency?.toUpperCase(),importTransactionHash(row.txid)??row.txid]);
+function reviewLedgerDebits(model,rows,partial,findings){
+ const prior=new Set(model.bookings.filter(b=>b.importSource?.sourceId===ledgerSource).map(b=>b.importSource.fileId));
+ // Old OUT rows also retain the canonical transfer hash. A changed time
+ // or spelling must not give an existing debit a second identity.
+ const sent=new Map();
+ for(const entry of model.journalEntries){
+  const transfer=entry.importTransfer;
+  if(entry.source===ledgerSource&&entry.type==='deliver_out'&&transfer?.hash)
+   sent.set(entry.id,JSON.stringify([transfer.asset,transfer.hash]));
+ }
+ const priorTransfers=new Map();
+ for(const booking of model.bookings){
+  const key=sent.get(booking.journalEntryId);
+  if(key)priorTransfers.set(key,priorTransfers.has(key)?null:booking.importSource?.fileId);
+ }
+ const groups=new Map(),accepted=[];
+ for(const row of rows){
+  const asset=row.currency?.toUpperCase(),[network]=nativeImportAsset(asset);
+  const key=digest([network??asset,importTransactionHash(row.txid)??row.txid]);
+  const group=groups.get(key)??[];
+  group.push(row);groups.set(key,group);
+ }
+ for(const group of groups.values()){
+  const debits=group.filter(row=>debitTypes.includes(row.type)&&!row.failedFeeId);
+  if(!debits.some(row=>row.status==='Confirmed')){accepted.push(...group);continue;}
+  const owners=debits.filter(row=>row.type!=='FEES'),fees=debits.filter(row=>row.type==='FEES');
+  const owner=owners[0]??fees[0],id=debitKey(owner);
+  const companion=owners.length?fees[0]:null;
+  const amount=fees[0]?.amountExact,fee=owner.feeExact;
+  const reason=(()=>{
+   if(debits.some(row=>row.status!=='Confirmed'||row.scopeId!==owner.scopeId||row.timestamp!==owner.timestamp)||
+    owners.length>1||fees.length>1)return 'Gebührenbeleg nicht eindeutig nach Konto, Zeitpunkt, Status und Abgang.';
+   if(fee===null)throw Error('Ledger Live: Gebühr oder Nullgebühr nicht belegt.');
+   const symbol=owner.currency?.toUpperCase();
+   if(fee!=='0'&&!['BTC','ETH','AVAX','SOL'].includes(symbol))
+    return 'Gebührenbeleg ohne eindeutig zugeordnete native Gebührenwährung.';
+   if((symbol==='BTC'&&units(fee)%10n**10n!==0n)||(symbol==='SOL'&&units(fee)%10n**9n!==0n))
+    return 'Gebührenbeleg enthält Bruchteile der kleinsten Netzwerkeinheit.';
+   const invalidCompanion=companion&&(
+    companion.issues.some(issue=>issue!=='Keine belegte Menge.'&&!issue.startsWith('Identische Exportzeilen'))||
+    (companion.feeExact===null?amount===null:companion.feeExact!==fee));
+   if(invalidCompanion||(fees.length&&amount!==null&&amount!==fee))return 'Gebührenbeleg widerspricht dem Abzug oder ist unvollständig.';
+   // Older backups use the exact operation key. Retain that identity on replay.
+   for(const type of debitTypes){
+    const legacy=ledgerEventKey({...owner,type});
+    if(importWasDeleted(model,{sourceId:ledgerSource,fileId:legacy}))return 'Gelöschter Gebührenbeleg. Wiederimport bleibt gesperrt.';
+    if(prior.has(legacy)&&type!==owner.type)return 'Gebührenbeleg bereits unter einer anderen Operation erfasst.';
+   }
+   const key=JSON.stringify([symbol,importTransactionHash(owner.txid)]);
+   if(priorTransfers.has(key)&&![id,ledgerEventKey(owner)].includes(priorTransfers.get(key)))
+    return 'Gebührenbeleg kollidiert mit einem gespeicherten Abgang derselben Transaktion.';
+   if(importWasDeleted(model,{sourceId:ledgerSource,fileId:id}))return 'Gelöschter Gebührenbeleg. Wiederimport bleibt gesperrt.';
+  })();
+  if(reason){
+   const message='Ledger Live: '+reason;
+   if(!partial)throw Error(message);
+   findings.push({id,reason:message});continue;
+  }
+  for(const row of group){
+   if(row===companion)continue;
+   accepted.push(row===owner&&!prior.has(ledgerEventKey(row))?{...row,debitId:id}:row);
+  }
+ }
+ return accepted;
+}
+
 function ledgerEvents(model,rows,held,partial,findings){
  const events=new Map(),ignored=[];
- for(const row of reviewFailedSolanaFees(model,rows,partial,findings)){
+ const reviewed=reviewFailedSolanaFees(model,rows,partial,findings);
+ for(const row of reviewLedgerDebits(model,reviewed,partial,findings)){
   // Local event locators are documentary annotations, never independent funding.
   if(/^\s*eip155:/i.test(row.txid)){
    const reason='Ledger Live: Lokale Ethereum-Ereignisreferenz nur in der Vorschau abgleichen.';
@@ -178,11 +249,12 @@ function ledgerOperations(model,operations,partial,findings){
    if(existingRow(model,ledgerSource,externalId,payload)){duplicates++;return null;}
   }catch(error){
    if(!partial)throw error;
-   findings.push({id:externalId,reason:error.message});return null;
+   const reason=row.debitId?'Ledger Live: Abgang oder Gebührenbeleg bereits abweichend gebunden.':error.message;
+   findings.push({id:externalId,reason});return null;
   }
   const symbol=row.currency.toUpperCase(),[network]=nativeImportAsset(symbol);
   const position=sourcePosition(model,ledgerSource,row.accountRef,symbol,row.accountName||'Ledger Live',
-   {requireBoundAsset:Boolean(row.failedFeeId)});
+   {requireBoundAsset:Boolean(row.failedFeeId||row.debitId)});
   if(model.positions.some(p=>p.wallet?.enabled&&p.wallet.address===row.accountIdentity&&p.symbol===symbol))
    throw Error('Ledger Live: dieser Bestand wird bereits per Wallet-Scan verwaltet.');
   affected.add(position.id);

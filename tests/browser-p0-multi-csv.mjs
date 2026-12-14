@@ -723,6 +723,28 @@ async function run(name){
   console.log(name+' AP43.RD.6 · Gutschrift offen, Differenz ohne Gebührenannahme, vier Stornobelege, Picker/Drop, Abbruch, Wiederimport und Undo');
   if(rd6Only)return;
   await reset();
+  const openingBTC={'Operation Date':'2025-01-01T01:00:00Z','Operation Amount':'3'};
+  const debitBTC={'Operation Date':'2025-01-01T02:00:00Z','Operation Type':'OUT','Operation Hash':'b'.repeat(64),
+   'Operation Amount':'1.1','Operation Fees':'0.1'};
+  const feeBTC={...debitBTC,'Operation Type':'FEES','Operation Amount':'0.1'};
+  await picker(ledger('Anfang.csv',[openingBTC]));await preview();await save();
+  const beforeDebit=await read(),beforeDebitDisk=await readDisk(page);
+  await picker(ledger('Konflikt.csv',[debitBTC,{...feeBTC,'Operation Amount':'0.2'}]));await preview();
+  await page.locator('[data-import-case] summary').filter({hasText:/Gebührenbeleg widerspricht/}).waitFor();
+  assert.equal(await page.locator('#saveDialog').isVisible(),false);
+  await page.locator('#cancelDialog').click();await closed();
+  assert.deepEqual(await readDisk(page),beforeDebitDisk);
+  const pairedBTC=[ledger('Abgang.csv',[debitBTC]),ledger('Gebühr.csv',[feeBTC])];
+  await picker(pairedBTC);await preview();await save();await open(page);
+  const afterDebit=(await read()).model,afterDebitDisk=await readDisk(page);
+  assert.equal(afterDebit.positions.find(p=>p.symbol==='BTC').quantityExact,'1.9');
+  assert.equal(afterDebit.bookings.filter(b=>b.type==='fee').length,1);
+  await drop(pairedBTC.reverse());await closed();
+  await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+  assert.deepEqual(await readDisk(page),afterDebitDisk);
+  await undo(beforeDebit);
+  console.log(name+' Ledger Live · gemeinsame Gebühr, Konflikt, Reload, Wiederimport und Undo');
+  await reset();
   await page.evaluate(()=>navigator.serviceWorker.ready);
   await open(page);
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));
