@@ -52,13 +52,20 @@ for (const name of names) {
    const modal = page.locator(target);
    await modal.waitFor();
    assert.equal(await page.locator('dialog[open]').count(),1,target);
-   const layout = await modal.evaluate(dialog => {
+   const {geometry, ...layout} = await modal.evaluate(dialog => {
     const box = dialog.getBoundingClientRect();
     const title = document.getElementById(dialog.getAttribute('aria-labelledby'));
     const close = dialog.querySelector('.dialog-head [data-dialog-close]').getBoundingClientRect();
     const zone = [...dialog.querySelectorAll('.dialog-body,.dialog-footer')].filter(el=>el.getClientRects().length).at(-1).getBoundingClientRect();
     const sheet = innerWidth<=720 && !dialog.matches('.history-calendar-panel');
+    const style = getComputedStyle(dialog);
     return {
+     geometry: {
+      rect: box.toJSON(), viewport: [innerWidth,innerHeight],
+      client: [document.documentElement.clientWidth,document.documentElement.clientHeight],
+      widths: [dialog.clientWidth,dialog.scrollWidth], boxSizing: style.boxSizing,
+      margin: style.margin, inset: style.inset, padding: style.padding
+     },
      within: sheet ? box.left===0 && box.right===innerWidth && box.top>=15 && box.bottom===innerHeight :
       box.left >= 12 && box.right <= innerWidth - 12 && box.top >= 15 && box.bottom <= innerHeight - 15,
      space: box.bottom - zone.bottom,
@@ -68,6 +75,11 @@ for (const name of names) {
      scrollbar: dialog.scrollWidth <= dialog.clientWidth + 1,
     };
    });
+   if (!layout.within || target==='#marketInfo') console.log('MODAL_BOUNDS',name,target,JSON.stringify(geometry));
+   if (target==='#marketInfo' && geometry.viewport[0]===390) {
+    assert.equal(geometry.boxSizing,'border-box');
+    assert.equal(geometry.rect.width,geometry.client[0]);
+   }
    assert.deepEqual({...layout,space:Math.round(layout.space)},{within:true,space:await page.evaluate(()=>innerWidth<=720?21:25),title:true,close:true,lock:true,scrollbar:true},target);
    assert.equal(await modal.getAttribute('role'),'dialog');
    assert.equal(await modal.getAttribute('aria-modal'),'true');
