@@ -135,7 +135,27 @@ async function compareTokenLogs({address,tokens,tip,rpc,signal,events,evidence})
  const filter={address:contracts,fromBlock:'0x'+start.toString(16),toBlock:tip.number};
  const owner='0x'+address.slice(2).padStart(64,'0');
  const check=ok=>{if(!ok)throw Error('token-window-conflict');};
- const records=new Set(),expected=new Map(),paid=new Set();
+ // Receipts for known transactions can expose omissions shared by both
+ // listings, including self transfers that do not change the balance.
+ const listed=events.filter(e=>e.locator.kind==='log'&&contracts.includes(e.contract)&&BigInt(e.blockHeight)>=start);
+ const legsById=new Set(listed.map(e=>e.txid+':'+e.locator.index+':'+e.locator.subindex));
+ for(const [id,{receipt}] of Object.entries(evidence)){
+  if(hex(receipt.blockNumber)<start||hex(receipt.blockNumber)>end)continue;
+  const seen=new Set();
+  for(const log of receipt.logs){
+   if(!contracts.includes(log.address?.toLowerCase())||log.topics?.[0]?.toLowerCase()!==TRANSFER)continue;
+   const topics=log.topics.map(t=>t.toLowerCase());
+   if(!topics.slice(1,3).includes(owner))continue;
+   const index=String(hex(log.logIndex));
+   if(seen.has(index)||receipt.status!=='0x1'||log.removed!==false||topics.length!==3||
+    hash(log.transactionHash)!==id||hash(log.blockHash)!==hash(receipt.blockHash)||
+    (log.blockNumber!=null&&hex(log.blockNumber)!==hex(receipt.blockNumber))||
+    [1,2].some(side=>topics[side]===owner&&!legsById.has(id+':'+index+':'+(side-1))))
+    throw Error('token-receipt-conflict');
+   seen.add(index);
+  }
+ }
+ const records=new Set(),expected=new Map(),paid=new Set(),unavailable=new Set();
  const feeEvents=new Map(events.filter(e=>e.type==='fee').map(e=>[e.txid,e.quantityBaseUnits]));
  let fees=0n;
  for(const side of [1,2]){
@@ -144,7 +164,9 @@ async function compareTokenLogs({address,tokens,tip,rpc,signal,events,evidence})
    logs=await rpc('eth_getLogs',[{...filter,topics:side===1?[TRANSFER,owner]:[TRANSFER,null,owner]}]);
   }catch{
    abort(signal);
-   return {...window,status:'unavailable'};
+   // Still compare the other direction. Its contradiction takes priority.
+   unavailable.add(String(side-1));
+   continue;
   }
   check(Array.isArray(logs));
   for(const log of logs){
@@ -173,13 +195,14 @@ async function compareTokenLogs({address,tokens,tip,rpc,signal,events,evidence})
   }
  }
  const legs=expected.size;
- for(const e of events){
-  if(e.locator.kind!=='log'||!contracts.includes(e.contract)||BigInt(e.blockHeight)<start)continue;
+ for(const e of listed){
+  if(unavailable.has(e.locator.subindex))continue;
   const key=e.txid+':'+e.locator.index+':'+e.locator.subindex;
   check(canonical(expected.get(key))===canonical([e.contract,e.blockHeight,e.blockHash,e.quantityBaseUnits]));
   expected.delete(key);
  }
  check(!expected.size);
+ if(unavailable.size)return {...window,status:'unavailable'};
  return {...window,status:legs?'matched':'empty',logs:records.size,legs,feesWei:String(fees)};
 }
 // A bounded window independent of the address transaction list. Compare the

@@ -213,6 +213,10 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   provider=card26Provider({omitDebit:true});
   await start();await status('ETH-Blockdaten und direkte Bewegungen oder Gebühren widersprechen sich.');
   await blocked(full);
+  provider=card26Provider({hiddenSelf:true});
+  await start();await status('ERC-20-Belege im Receipt und in der Transferliste widersprechen sich.');
+  await blocked(full);
+  assert.equal(await control('token-window').count(),0);
   provider=card26Provider({omitOutgoing:true});
   await start();await status('ERC-20-Logs und Explorer-Ereignisse widersprechen sich.');
   await blocked(full);

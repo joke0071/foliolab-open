@@ -79,12 +79,17 @@ export async function card26LedgerModel(){
  return acceptHistory(model,historyPreview(result,{id:'wallet-history:wallet',chain:'btc',walletKey:position.id,walletScopeDigest:bitcoinHistoryScope(wallet),acceptedAt:at}));
 }
 
-export function card26Provider({finalHeight=11,nativeOut=false,omitDebit=false,self=false,failed=false,protocol=false,omitOutgoing=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
+export function card26Provider({finalHeight=11,nativeOut=false,omitDebit=false,self=false,failed=false,protocol=false,omitOutgoing=false,hiddenSelf=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
  const extra=transaction(77,{from:A,to:self?A:C,value:'17',success:!failed});
  extra.evidence.block=blocks[0];
  extra.evidence.receipt.transactionIndex='0x1';
  extra.evidence.transaction.transactionIndex='0x1';
- const history=nativeOut?[transactions[0],extra,transactions[1]]:transactions;
+ const history=nativeOut?[transactions[0],extra,transactions[1]]:[...transactions];
+ // The two listing endpoints both omit the same zero-net transfer.
+ if(hiddenSelf){
+  history[0]=structuredClone(history[0]);
+  history[0].evidence.receipt.logs.push(transfer(9,{from:A,to:A}).log);
+ }
  const endWei=String((protocol?2000000209n:209n)-(nativeOut?(self||failed?6n:23n):0n));
  const calls=[];
  async function fetcher(url,{method,body}={}){
