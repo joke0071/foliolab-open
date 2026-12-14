@@ -18,6 +18,7 @@ import {confirmUnifiedBitcoin,previewUnifiedBitcoin} from '../src/unified-bitcoi
 import {runReplayStorage} from './browser-ap43-rd10-replay.mjs';
 import {runImportBatchUndo} from './browser-import-batch-undo.mjs';
 import {runLinkedRemoval} from './browser-linked-removal.mjs';
+import {waitForAppServiceWorker} from './browser-gate-deadline.mjs';
 import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
@@ -710,7 +711,10 @@ async function run(name){
  });
  try{
   await open(page);
+  // IndexedDB can be ready before the first worker has claimed this origin.
+  await waitForAppServiceWorker(page);
   await reset(rd6Baseline());
+  assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.state),'activated');
   const beforeRD6=await read(), writesBeforeRD6=await writes(),diskBeforeRD6=await readDisk(page);
   const {files:storno}=pickerCancellationFixture();
   const selections={...rd6Cases,linked:storno,reversed:[...storno].reverse(),repeated:storno};
@@ -1068,6 +1072,11 @@ async function run(name){
   assert.deepEqual(m.journalEntries.find(j=>j.id===flatexBuy.journalEntryId).postings.map(p=>[p.role,p.amountBookEURExact]),
    [['asset','20'],['clearing','-21.75000001'],['clearing','1.75000001']]);
   const costs=replayJournalQuantities(m,{includeCosts:true}).costs;
+  // 3 ETH for EUR 60, of which 2 move and 0.01 pays the fee. The reward has no proven basis.
+  const exactLots=symbol=>m.positions.filter(p=>p.symbol===symbol).flatMap(p=>costs.get(p.id).lots)
+   .map(lot=>[lot.quantityExact,lot.costBasisExact]).sort();
+  assert.deepEqual(exactLots('ETH'),[['0.125',null],['0.99','19.8'],['2','40']]);
+  assert.deepEqual(exactLots('BTC'),[['0.0003',null],['0.0124','300'],['0.0124','500']]);
   const incoming=m.bookings.filter(b=>b.type==='deliver_in'&&b.transferGroupId);
   assert.equal(incoming.length,2);
   assert.deepEqual(incoming.map(b=>costs.get(b.positionId).lots.filter(lot=>lot.costBasisExact!==null)

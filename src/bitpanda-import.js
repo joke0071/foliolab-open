@@ -337,7 +337,11 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
    if(memberIds.some(id=>draft.journalEntries.some(j=>j.id===bitpandaWithdrawalId(id))))fail('Dieser Bitpanda-Vorgang wurde dauerhaft zurückgenommen. Kein automatischer Wiederimport.');
    if(row.conflict)fail('Dieselbe Bitpanda-ID enthält widersprüchliche Quellfelder.','source-conflict');
    if(row.ignoreReason){
-    const existing=priorByGroup.has(row.id);
+    // Exclusion suppresses new economic effects, never a conflict with a saved source.
+    const saved=priorByGroup.get(row.id);
+    if(saved?.some(booking=>JSON.parse(booking.importSource.sourcePayload).source!==row.payload||
+      !sourceUnmodified(draft,booking)))fail('Vorhandener Bitpanda-Vorgang ist geändert, unvollständig oder widersprüchlich.','source-conflict');
+    const existing=Boolean(saved);
     if(!existing&&draft.journalEntries.some(j=>j.source===BITPANDA_SOURCE&&j.id.startsWith('uh03bp:'+row.id+':')))fail('Quellbuchung fehlt zum vorhandenen Journal; keine Wiederbelebung.');
     if(!existing&&!archived.has(row.id))newEvidence.push({id:row.id,payload:row.payload,reason:row.ignoreReason,
      values:row.values,...(row.transferHash?{transferHash:row.transferHash}:{})});

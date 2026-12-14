@@ -8,18 +8,18 @@ export const quantity = '12.000000000000000003';
 export const liquid = '34.000000000000000001';
 const raw = 12000000000000000003n;
 
-export function principalPacket() {
-  const evidence = syntheticSonicWithdrawal({restake:false});
+export function principalPacket(principal=raw) {
+  const evidence = syntheticSonicWithdrawal({restake:false,principal});
   const funded = evidence.anchors.beforeRequest;
   const before = structuredClone(funded);
   before.block = {number:hex(99),hash:word(99),parentHash:word(98),timestamp:hex(1767225599)};
   before.stakeAtValidator = word(0);
-  before.delegatorBalance = hex(34000000000000000001n+raw);
+  before.delegatorBalance = hex(34000000000000000001n+principal);
   const receipt = {...evidence.receipts.request,blockHash:funded.block.hash,blockNumber:funded.block.number,transactionHash:word(900)};
   receipt.logs = [{...receipt.logs[0],blockHash:receipt.blockHash,blockNumber:receipt.blockNumber,transactionHash:receipt.transactionHash,
-    topics:['0x9a8f44850296624dadfd9c246d17e47171d35727a181bd090aa14bbbe00238bb',word(OWNER),word(1)],data:word(raw)}];
+    topics:['0x9a8f44850296624dadfd9c246d17e47171d35727a181bd090aa14bbbe00238bb',word(OWNER),word(1)],data:word(principal)}];
   return {version:1,kind:'sonic',evidence,principal:{funding:{before,receipt,valueCalls:[{
-    callType:'call',traceAddress:[0],from:OWNER,to:SFC,input:'0x9fa6dd35'+word(1).slice(2),value:hex(raw)
+    callType:'call',traceAddress:[0],from:OWNER,to:SFC,input:'0x9fa6dd35'+word(1).slice(2),value:hex(principal)
   }]}}};
 }
 
@@ -30,7 +30,7 @@ export const pairedBuys = [
   {...firstBuy,quantity:'7.000000000000000003'},otherBuy
 ];
 
-export function principalPortfolio(packet=principalPacket(),buys=[firstBuy,otherBuy]) {
+export function principalPortfolio(packet=principalPacket(),buys=[firstBuy,otherBuy],delegation=quantity) {
   const model = blankModel();
   model.settings.autoRefresh = false;
   const provider = createProvider({id:'synthetic-sonic-provider',name:'Synthetic Sonic',type:'wallet'});
@@ -50,15 +50,15 @@ export function principalPortfolio(packet=principalPacket(),buys=[firstBuy,other
   }
   for (const trade of buys) executeTransaction(model,{type:'buy',positionId:'free-ledger',...trade});
   executeTransaction(model,{id:'funding-transfer',type:'transfer',date:'2026-01-01',positionId:'free-ledger',
-    targetPositionId:'stake-ledger',quantity,unitPrice:'3',notes:packet.principal.funding.receipt.transactionHash});
+    targetPositionId:'stake-ledger',quantity:delegation,unitPrice:'3',notes:packet.principal.funding.receipt.transactionHash});
   return model;
 }
 
 // The original purchases and delegation stay fixed. Only the requested amount changes.
-export function partialPacket(amount=8n*10n**18n) {
-  const packet=principalPacket(), e=packet.evidence;
+export function partialPacket(amount=8n*10n**18n,principal=raw) {
+  const packet=principalPacket(principal), e=packet.evidence;
   const {requested,beforeWithdrawal,withdrawn}=e.anchors;
-  for(const anchor of [requested,beforeWithdrawal,withdrawn]) anchor.stakeAtValidator=word(raw-amount);
+  for(const anchor of [requested,beforeWithdrawal,withdrawn]) anchor.stakeAtValidator=word(principal-amount);
   requested.withdrawalRequest=beforeWithdrawal.withdrawalRequest=requested.withdrawalRequest.slice(0,-64)+word(amount).slice(2);
   withdrawn.delegatorBalance=hex(BigInt(beforeWithdrawal.delegatorBalance)+amount);
   e.receipts.request.logs[0].data=word(amount);

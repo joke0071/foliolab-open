@@ -2958,7 +2958,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 #mobileContext .booking-header-actions .btn{
  display:inline-flex;align-items:center;justify-content:center;gap:4px;
- flex:none;width:auto;height:auto;min-height:44px;min-width:44px;margin:0;
+ flex:none;width:auto;height:auto;min-height:var(--touch);min-width:var(--touch);margin:0;
  padding:4px clamp(6px,1.5vw,12px);border:0;border-radius:999px;box-shadow:none;
  color:#68401e;background:transparent;font-size:.8125rem;line-height:1.15
 }
@@ -4002,6 +4002,7 @@ body{font-variant-numeric:tabular-nums}
 @media(prefers-color-scheme:dark){
  #editDialog #dialogError{background:#512927;color:var(--danger)}
  #mobileHeader #openCSVImport.btn{background:var(--tonal);color:var(--on-tonal)}
+ #mobileHeader #addBooking.btn{background:var(--primary);color:var(--on-primary)}
 }
 @media(max-width:347px){
  #positionOverview>.toolbar:has(#positionFilterPanel[open]){grid-template-columns:64px minmax(0,1fr) auto;column-gap:2px}

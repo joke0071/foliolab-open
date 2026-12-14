@@ -535,3 +535,28 @@ test('one wei then final payout on one split purchase conserves exact fees and r
  assert.deepEqual(lots(all,'free'),[{origin:'original-buy',date:buys[0].date,quantityExact:buys[0].quantity,costBasisExact:'141.000000000000000012'}]);
  assert.deepEqual(lots(all,'stake'),[]);
 });
+
+test('7,900 S pending vs 3,000 S paid: exact FIFO split, residual and independent reward',async()=>{
+ const scale=10n**18n,total=7900n*scale;
+ const buys=[{...pairedBuys[0],quantity:'1000'},{...pairedBuys[1],quantity:'6900'},pairedBuys[2]];
+ const pending=pendingPacket(principalPacket(total)),model=principalPortfolio(pending,buys,'7900');
+ const open=await previewSpecialChainHistory(selected(model),pending);
+ assert.equal(open.balances.pending,total.toString());
+ assert.equal(open.balances.active,'0');
+ assert.equal(open.payment,null);
+ assert.throws(()=>previewSonicPrincipal(model,selected(model),pending,open),/Auszahlung/);
+ const paid=partialPacket(3000n*scale,total),proposal=await plan(model,paid);
+ const saved=roundtrip(stageSonicPrincipal(model,proposal));
+ assert.deepEqual(saved.externalCashFlows,model.externalCashFlows);
+ // First purchase 1,000 × 2 + 1 fee. Second purchase 6,900 × 3.
+ const lots=m=>replayJournalQuantities(m,{includeCosts:true}).costs;
+ const pairs=entries=>entries.map(l=>[l.quantityExact,l.costBasisExact]);
+ assert.deepEqual(pairs(lots(saved).get('free-ledger').lots.slice(0,2)),[['1000','2001'],['2000','6000']]);
+ assert.deepEqual(pairs(lots(saved).get('stake-ledger').lots),[['4900','14700']]);
+ assert.equal((await plan(saved,paid)).status,'already');
+ executeTransaction(saved,{id:'synthetic-reward',date:'2026-01-02',type:'reward',positionId:'free-ledger',quantity:'0.25',unitPrice:'2'});
+ const restored=roundtrip(saved);
+ assert.equal(restored.bookings.filter(b=>b.type==='reward').length,1);
+ assert.deepEqual(pairs(lots(restored).get('free-ledger').lots.slice(-1)),[['0.25',null]]);
+ assert.deepEqual(pairs(lots(restored).get('stake-ledger').lots),[['4900','14700']]);
+});

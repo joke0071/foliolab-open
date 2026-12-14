@@ -12,8 +12,8 @@ const padding = value => value.toString(16).padStart(64, '0');
 const word = value => '0x' + padding(value);
 const abi = (...values) => '0x' + values.map(padding).join('');
 
-export function syntheticSonicWithdrawal({restake = true} = {}) {
-  const time = 1767225600n, principal = 12n * wei + 3n, free = 34n * wei + 1n;
+export function syntheticSonicWithdrawal({restake = true, principal = 12n * wei + 3n} = {}) {
+  const time = 1767225600n, free = 34n * wei + 1n;
   const block = (number, minutes, parent = number - 1) => ({
     number: hex(number), hash: word(number), parentHash: word(parent), timestamp: hex(time + BigInt(minutes) * 60n)
   });
@@ -30,7 +30,7 @@ export function syntheticSonicWithdrawal({restake = true} = {}) {
     requested: anchor(block(101, 1), req, 20, free, 0),
     beforeWithdrawal: {...anchor(block(105, 5), req, 21, free, 0), destinationStakes: restake ? {2: word(2n * wei)} : {}},
     withdrawn: {...anchor(block(106, 6), emptyReq, 21, restake ? free : free + principal, 0),
-      destinationStakes: restake ? {2: word(14n * wei + 3n)} : {}}
+      destinationStakes: restake ? {2: word(2n * wei + principal)} : {}}
   };
   const receipt = ({hash, number}, ref) => ({
     blockHash: hash, blockNumber: number, transactionHash: word(ref), transactionIndex: '0x0',

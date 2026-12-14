@@ -43,6 +43,15 @@ test('series use separate inclusive windows by trade type, independent of source
  assert.equal(result.tail4,'series');
 });
 
+test('five distinct trades across coins count once per ID, without absorbing a reward or the other direction',()=>{
+ const coins=['ETH','BTC','ADA','DOT','SOL'].map((asset,i)=>trade('coin'+i,i*500,'buy',{Asset:asset,'Product ID':'SYN-'+asset}));
+ const control=[...coins.slice(0,4),coins[0],trade('sale',500,'sell'),trade('stake',1000,'reward',{'In/Out':'incoming'})];
+ assert.ok(Object.values(classify(control)).every(reason=>reason===null));
+ const result=classify([...control,coins[4]]);
+ assert.deepEqual([result.stake,result.sale],[null,null]);
+ for(const row of coins)assert.equal(result[row['Transaction ID']],'series');
+});
+
 test('only EUR cryptocurrency buys and sells use the inclusive amount rule',()=>{
  const rows=[
   trade('cent',0,'buy',{'Amount Fiat':'0.01'}),trade('edge',0,'sell',{'Amount Fiat':'0.10'}),
@@ -103,4 +112,27 @@ test('a later series does not change an already booked trade',()=>{
  assert.deepEqual(result.draft.positions,stored.positions);
  assert.equal(result.draft.csvSourceState.bitpandaIgnored.length,4);
  assert.match(result.findings.find(f=>/Vorhandene Buchung/.test(f.reason)).reason,/Ausgeklammert/);
+});
+
+test('an excluded trade cannot mask a changed source behind a booked reward or purchase after restore',()=>{
+ const model=bitpandaCreditWallet();
+ const deposit=trade('fund',0,'deposit',{'In/Out':'incoming','Asset class':'Fiat',Asset:'EUR',
+  'Amount Fiat':'100','Amount Asset':'100','Product ID':'-'});
+ const purchase=trade('ordinary',1000);
+ const reward=trade('earned',8000,'reward',{'In/Out':'incoming','Amount Asset':'0.02','Amount Fiat':'0.01'});
+ const original=planBookingFileSelection(model,[doc([deposit,purchase,reward])],{}).draft;
+ assert.equal(original.bookings.length,3);
+ const restored=safeImport(JSON.parse(backup(original))),before=structuredClone(restored);
+ for(const rows of [
+  [trade('earned',8000,'buy',{'Amount Fiat':'0.01'})],
+  [{...purchase,'Amount Fiat':'0.10'}],
+  [{...purchase,'Amount Asset':'2'},...series('other',4,1000,'buy')]
+ ]){
+  const result=planBookingFileSelection(restored,[doc(rows)],{});
+  assert.equal(result.count,0);
+  assert.ok(result.findings.some(f=>!f.ignored&&/widersprüchlich/.test(f.reason)),JSON.stringify(result.findings));
+  assert.deepEqual(result.draft.bookings,before.bookings);
+  assert.deepEqual(result.draft.journalEntries,before.journalEntries);
+  assert.equal(JSON.stringify(restored),JSON.stringify(before));
+ }
 });

@@ -61,6 +61,26 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo({top:0,behavior:'instant'});});
       const id=[state,width,tab].join('-');
       await capture(id);
+      if(state==='filled'&&tab==='bookings'){
+       const actions=await page.locator('.booking-header-actions button').evaluateAll(buttons=>buttons.map(button=>{
+        const css=getComputedStyle(button);
+        return {id:button.id,width:button.offsetWidth,height:button.offsetHeight,
+         text:getComputedStyle(button.querySelector('.booking-short-label')).color,background:css.backgroundColor};
+       }));
+       assert.equal(actions.length,2);
+       for(const action of actions){
+        assert.ok(action.width>=48&&action.height>=48,JSON.stringify({id,action}));
+        if(colorScheme==='dark'){
+         const luminance=color=>{
+          assert.match(color,/^rgb\(/,'The dark header needs an opaque button surface');
+          const linear=color.match(/\d+/g).map(n=>Number(n)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+          return linear[0]*0.2126+linear[1]*0.7152+linear[2]*0.0722;
+         };
+         const a=luminance(action.text),b=luminance(action.background);
+         assert.ok((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)>=4.5,JSON.stringify({id,action}));
+        }
+       }
+      }
       if(state==='filled'&&tab==='positions'&&width<=430)await assertCompactHoldingsHeader(page);
       assert.equal(await page.locator('.mobile-brand:visible,.sidebar .logo>span:visible').innerText(),'FolioLab.');
       assert.ok(await nav.locator('button.active').evaluate(b=>b.offsetWidth>=48&&b.offsetHeight>=48),id);
