@@ -79,7 +79,7 @@ export async function card26LedgerModel(){
  return acceptHistory(model,historyPreview(result,{id:'wallet-history:wallet',chain:'btc',walletKey:position.id,walletScopeDigest:bitcoinHistoryScope(wallet),acceptedAt:at}));
 }
 
-export function card26Provider({finalHeight=11,nativeOut=false,omitDebit=false,self=false,failed=false,protocol=false,omitOutgoing=false,hiddenSelf=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
+export function card26Provider({finalHeight=11,traceConflict=false,nativeOut=false,omitDebit=false,self=false,failed=false,protocol=false,omitOutgoing=false,hiddenSelf=false,wrongParent=false,startWei=0,missingArchive=false,loop=false,reorg=false,logConflict=false,expired=false,advance=false,latePage=false,lateCursor=false,batchCursor=false,wrongAnchorHeight=false,reorgOnTokenPage=false}={}){
  const extra=transaction(77,{from:A,to:self?A:C,value:'17',success:!failed});
  extra.evidence.block=blocks[0];
  extra.evidence.receipt.transactionIndex='0x1';
@@ -159,7 +159,9 @@ export function card26Provider({finalHeight=11,nativeOut=false,omitDebit=false,s
    }
    data={items:[logConflict?{...item,total:{...item.total,value:'3'}}:item],next_page_params:!next||loop?cursor:null};
   }
-  else if(kind==='internal-transactions')data={items:[trace],next_page_params:null};
+  else if(kind==='internal-transactions')data={
+   items:traceConflict?[trace,{...trace,from:trace.to,to:trace.from}]:[trace],next_page_params:null
+  };
   else if(kind==='token-balances')data=[{token:{address_hash:T,decimals:'24'},value:(advance?laterBalance:expectedDeltas).token}];
   else if(pathname==='/api/v2/addresses/'+A)data={coin_balance:advance?laterBalance.eth:endWei};
   else throw Error('Unexpected indexer request '+pathname);

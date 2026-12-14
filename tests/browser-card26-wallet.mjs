@@ -204,6 +204,27 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await control('close').click();await checkEthereumPreview(page,full);
   await page.locator('#mobileNav [data-page="positions"]').click();await openHistory();await control('wallet').selectOption('w02-token');
 
+  // During the scan only the temporary page checkpoint may change.
+  assert.equal(await checkpoint(page),null);
+  await page.evaluate(()=>{
+   const writes=[],restore=[];
+   for(const method of ['put','add','delete','clear']){
+    const original=IDBObjectStore.prototype[method];
+    restore.push(()=>{IDBObjectStore.prototype[method]=original;});
+    IDBObjectStore.prototype[method]=function(...args){
+     const key=args[method==='delete'?0:1];
+     if(this.name==='records'&&key!=='ethereum-scanner-checkpoint')writes.push(method);
+     return original.apply(this,args);
+    };
+   }
+   window.restoreTraceObserver=()=>{for(const reset of restore)reset();return writes;};
+  });
+  provider=card26Provider({traceConflict:true});
+  await start();await status('Widersprüchliche interne ETH-Ausführungen');
+  await blocked(full);
+  assert.equal(await checkpoint(page),null);
+  assert.deepEqual(await page.evaluate(()=>window.restoreTraceObserver()),[]);
+
   provider=card26Provider({finalHeight:21});
   await start();await status('Vorschau bereit');
   assert.match(await control('eth-backfill').innerText(),/Block 12–15 .*abgeglichen/);

@@ -72,6 +72,11 @@ test('unknown contract, mismatched decimals, receipt/log provenance and rebasing
 test('internal trace requires successful parent, stable index and matching provenance; root not doubled',()=>{
  const f=fixture(),base={transaction_hash:H(1),block_number:10,timestamp:'2023-11-14T22:13:20.000000Z',from:{hash:B},to:{hash:A},value:'100',success:true,error:null,type:'call'};
  f.internals=[{...base,index:0},{...base,index:1,value:'2'}];const r=ethereumHistoryEvents(f);assert.equal(r.events.filter(e=>e.locator.kind==='instruction').length,1);assert.deepEqual(r.issues,[]);
+ f.internals.push({...base,index:0},{...f.internals[1]},{...base,index:2,success:false},{...base,index:3,error:'reverted'});
+ const repeated=ethereumHistoryEvents(f);
+ assert.deepEqual(repeated.events,r.events);
+ assert.deepEqual(repeated.issues,[]);
+ f.internals.length=2;
  f.internals[1].timestamp='2023-11-13T22:13:20Z';assert.ok(ethereumHistoryEvents(f).issues.includes('internal-provenance-missing'));
 });
 test('actual gas fee conflict and reorg are never hidden',()=>{

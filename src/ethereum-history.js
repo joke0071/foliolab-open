@@ -110,7 +110,30 @@ export function ethereumHistoryEvents({wallets,tokens=[],transactions=[],transfe
    legs(base,from,to,raw(transfer.total.value),{kind:'log',index:logIndex},token);
   }catch(e){issues.add(e.message);}
  }
+ // One Blockscout execution may appear on several pages or for both
+ // endpoints. Check identity before suppressing failures or creating legs.
+ const traces=new Map();
  for(const internal of internals){
+  let key;
+  try{
+   key=hash(internal.transaction_hash)+':'+index(internal.index);
+   const fact=canonical([internal.type,internal.success,Boolean(internal.error),internal.value,
+    internal.from?.hash?.toLowerCase(),internal.to?.hash?.toLowerCase(),internal.created_contract?.hash?.toLowerCase(),
+    internal.block_number,time(internal.timestamp)]);
+   if(traces.has(key)&&traces.get(key).fact!==fact){
+    issues.add('trace-conflict');
+    traces.set(key,{fact:null});
+   }else traces.set(key,{fact,internal});
+  }catch{
+   if(key){
+    if(traces.has(key))issues.add('trace-conflict');
+    traces.set(key,{fact:null});
+   }
+   issues.add('internal-provenance-missing');
+  }
+ }
+ for(const {internal} of traces.values()){
+  if(!internal)continue;
   try{
    const id=hash(internal.transaction_hash),{p,successful,base}=provenance(id);
    if(!successful||internal.success===false||internal.error){if(!successful&&internal.success)issues.add('failed-internal-suppressed');continue;}

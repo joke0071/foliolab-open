@@ -524,3 +524,29 @@ test('Card 26: known older receipts constrain the full list even when recent RPC
   assert.equal(conflict.restartRequired,true);
  }
 });
+
+test('Card 26: a trace index identifies one execution before its wallet legs are expanded',async()=>{
+ const scan=change=>{
+  const provider=card26Provider({protocol:true});
+  return fetchHistory(provider,{compareRange:true,fetcher:async(url,opts)=>{
+   const response=await provider.fetcher(url,opts);
+   if(!new URL(url).pathname.endsWith('/internal-transactions'))return response;
+   const page=await response.json();
+   page.items=change(page.items[0]);
+   return {...response,json:async()=>page};
+  }});
+ };
+ const amounts=r=>r.events.filter(e=>e.locator.kind==='instruction').map(e=>e.quantityBaseUnits).sort();
+ assert.deepEqual(amounts(await scan(t=>[t,{...t}])),['15']);
+ assert.deepEqual(amounts(await scan(t=>[{...t,from:t.to}])),['-15','15']);
+ assert.deepEqual(amounts(await scan(t=>[t,{...t,index:3,from:t.to,to:t.from}])),['-15','15']);
+ for(const alter of [t=>({from:t.to,to:t.from}),()=>({success:false}),()=>({success:false,timestamp:null}),()=>({error:'reverted'}),
+  ()=>({value:'0'}),()=>({from:{hash:C}}),()=>({type:'create'})]){
+  for(const reverse of [false,true]){
+   const r=await scan(t=>{const rows=[t,{...t,...alter(t)}];return reverse?rows.reverse():rows;});
+   assert.deepEqual(r.issues,['trace-conflict']);
+   assert.equal(r.replay,null);
+   assert.equal(r.restartRequired,true);
+  }
+ }
+});
