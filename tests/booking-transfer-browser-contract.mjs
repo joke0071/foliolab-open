@@ -18,6 +18,23 @@ export async function bookingTransferBrowserContract({p,engine,record,scan,base}
   await openRow('out');assert.equal(await el('out').inputValue(),'out');assert.equal(await d.locator('[data-transfer-in]:checked').count(),0,'outgoing context never auto-pairs amount/date');assert.ok(await el('accept').isDisabled());
   await choose();await scan('booking direct outgoing '+width);await mkdir('artifacts/gates/booking-transfers',{recursive:true});await p.screenshot({path:'artifacts/gates/booking-transfers/'+engine+'-out-'+width+'.png'});await p.keyboard.press('Escape');assert.ok(await action('out').evaluate(e=>e===document.activeElement));
   await openRow('in');assert.equal(await el('out').inputValue(),'','incoming context still requires an explicit outgoing choice');await el('out').selectOption('out');assert.ok(await d.locator('[data-transfer-in][value=in]').isChecked(),'the chosen booking is visible and selected');assert.equal(await d.locator('[data-transfer-in][value=in2]').isChecked(),false);assert.ok(await el('accept').isDisabled());await scan('booking direct incoming '+width);await p.keyboard.press('Escape');assert.ok(await action('in').evaluate(e=>e===document.activeElement));
+  if(width<=430){
+   // Exercise the preceding row at the top edge after the ordinary expanded-row Axe scans.
+   const targets=await row('in2').evaluate(article=>{
+    const controls=[article.querySelector('.booking-meta>summary'),article.querySelector('.detail-edit')];
+    const top=Math.min(...controls.map(e=>e.getBoundingClientRect().top));
+    window.scrollBy({top:top-4,behavior:'instant'});
+    return controls.map(e=>{
+     const r=e.getBoundingClientRect();
+     return {x:r.x,y:r.y,width:r.width,height:r.height,hit:[2,r.height/2,r.height-2].every(dy=>
+      e.contains(document.elementFromPoint(r.x+r.width/2,r.y+dy)))};
+    });
+   });
+   console.log('BOOKING_TARGETS',engine,width,JSON.stringify(targets));
+   const min=width>=360?48:44;
+   assert.ok(targets.every(t=>t.hit&&t.width>=min&&t.height>=min&&t.x>=0&&t.x+t.width<=width),'unobscured summary and edit at '+width);
+   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'booking detail overflow '+width);
+  }
   assert.deepEqual(await record(),before,'row navigation and candidate previews never write');
  }
  await openRow('out');await choose();await el('accept').click();await p.waitForFunction(()=>document.querySelector('[data-transfer=status]').textContent.startsWith('Zuordnung gespeichert'));

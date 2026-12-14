@@ -4009,3 +4009,8 @@ body{font-variant-numeric:tabular-nums}
 @media(min-width:360px) and (forced-colors:none){
  #bookingList .selection-check input{width:var(--touch);height:var(--touch)}
 }
+@media(max-width:720px){
+ /* Expanded booking rows can span a screen. Keep the section links in flow
+    so they cannot cover the preceding row's summary and edit action. */
+ #mainContent:has(#bookingsPage.active #bookingList .booking-meta[open]) #sectionNav{position:relative}
+}
