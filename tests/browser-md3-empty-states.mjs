@@ -81,8 +81,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const fullscreen=page.locator('#deviceDisplay #toggleFullscreen');
    assert.equal(await fullscreen.isVisible(),fullscreenSupported);
    if(fullscreenSupported){
-    const size=await fullscreen.boundingBox();
-    assert.ok(size.width>=48&&size.height>=48);
+    // Read the rendered dimensions directly. Firefox boundingBox subtracts
+    // rounded quad endpoints, losing precision at fractional scroll offsets.
+    const size=await fullscreen.evaluate(el=>el.getBoundingClientRect().toJSON());
+    assert.ok(size.width>=48&&size.height>=48,JSON.stringify({engine,width,filled,size}));
     assert.equal(await fullscreen.getAttribute('aria-pressed'),'false');
     assert.equal(await fullscreen.locator('.fullscreen-enter').isVisible(),true);
     assert.equal(await fullscreen.locator('.fullscreen-exit').isVisible(),false);
