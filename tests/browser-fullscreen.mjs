@@ -35,7 +35,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   });
   if(await button.isVisible()){
    const before=await record();
-   assert.deepEqual(await button.evaluate(el=>[el.getBoundingClientRect().width,el.getBoundingClientRect().height]),[48,48]);
+   assert.equal(await button.innerText(),'Vollbild');
+   assert.ok(await button.evaluate(el=>el.offsetWidth>48&&el.offsetHeight>=48&&el.scrollWidth<=el.clientWidth));
    assert.equal(await button.getAttribute('aria-label'),'Vollbild umschalten');
    const corners=async active=>{
     assert.equal(await button.locator('.fullscreen-enter').isVisible(),!active);

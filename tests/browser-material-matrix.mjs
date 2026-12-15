@@ -3,6 +3,58 @@ import {assertCompactHoldingsHeader} from './material-mobile-contract.mjs';
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 
+const luminance=color=>{
+ assert.match(color,/^rgb\(/,'Controls need opaque colors');
+ const linear=color.match(/\d+/g).map(n=>Number(n)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+ return linear[0]*0.2126+linear[1]*0.7152+linear[2]*0.0722;
+};
+
+async function checkSegment(track){
+ const info=await track.evaluate(group=>{
+  const active=group.querySelector('[aria-pressed=true],input:checked+span');
+  const t=group.getBoundingClientRect(),r=active.getBoundingClientRect(),style=getComputedStyle(active);
+  const border=parseFloat(style.borderTopWidth);
+  return {top:r.top-t.top+border,bottom:t.bottom-r.bottom+border,
+   radius:parseFloat(getComputedStyle(group).borderRadius)-parseFloat(style.borderRadius)+border,
+   clip:style.backgroundClip,color:style.color,bg:style.backgroundColor};
+ });
+ assert.deepEqual([info.top,info.bottom,info.radius,info.clip],[4,4,4,'padding-box']);
+ const a=luminance(info.color),b=luminance(info.bg);
+ assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,JSON.stringify(info));
+}
+
+async function checkSettings(page,width,capture){
+ const section=name=>page.locator('#sectionNav [data-section=more'+name+']').click();
+ await section('Accounts');
+ await checkSegment(page.locator('.theme-options'));
+ await section('Data');
+ const summary=page.locator('#dataImportTools>summary');
+ await summary.click();
+ assert.ok(await page.locator('#dataImportTools[open]').evaluate(panel=>{
+  const previous=panel.previousElementSibling,next=panel.nextElementSibling;
+  const rect=e=>e.getBoundingClientRect();
+  const buttons=[...panel.querySelectorAll('.settings-actions .btn')];
+  return rect(panel).top-rect(previous).bottom===8&&rect(next).top-rect(panel).bottom===8&&
+   buttons.length===2&&rect(buttons[0]).top>=rect(panel.querySelector('summary')).bottom+4&&
+   buttons.every(b=>rect(b).height>=48&&getComputedStyle(b).borderTopWidth==='4px');
+ }));
+ await page.locator('#dataImportTools').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+ await capture('import-open-'+width);
+ await summary.click();
+ await section('Sources');
+ await capture('catalog-'+width);
+ const links=page.locator('#securityCatalog .wizard-source-inline a[href]');
+ assert.equal(await links.count(),3);
+ assert.ok(await links.evaluateAll((nodes,width)=>{
+  const boxes=nodes.map(n=>n.getBoundingClientRect()),last=boxes[2];
+  const button=document.getElementById('wizardDirectoryImport').getBoundingClientRect();
+  return (width>412||last.top>boxes[0].top)&&button.top>=last.bottom&&button.top-last.bottom<=1&&
+   boxes.every((r,i)=>r.height>=48&&(!i||Math.abs((r.top===boxes[i-1].top?
+    r.left-boxes[i-1].right:r.top-boxes[i-1].bottom)-6)<.1));
+ },width),String(width));
+ await section('Accounts');
+}
+
 const base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/';
 const out=process.env.MATERIAL_SCREENSHOTS||(process.env.UI_QUALITY_SCREENSHOTS?'artifacts/gates/material':null);
 for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
@@ -69,6 +121,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       if(state==='empty')assert.equal(await page.locator('#toast').isVisible(),false,id+' inherited a previous notice');
       await capture(id);
       if(tab==='dashboard'){
+       await checkSegment(page.locator('#overviewMode'));
        if(width>=768){
         const status=page.locator('.sidebar-footer [data-header-status]');
         assert.deepEqual(await status.locator('.sidebar-status-label').allTextContents(),['Lokal','Drive']);
@@ -79,6 +132,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
        }
        await page.locator('[data-overview-mode=market]').click();
        await page.locator('#marketPanel .market-cell').first().waitFor();
+       await checkSegment(page.locator('#overviewMode'));
        await capture(id+'-market');
        const bounds=await page.evaluate(()=>{
         const rect=id=>document.getElementById(id).getBoundingClientRect();
@@ -94,6 +148,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
        }
        await page.locator('[data-overview-mode=depot]').click();
       }
+      if(tab==='more'&&state==='empty')await checkSettings(page,width,capture);
       if(tab==='history'&&state==='empty'){
        await page.evaluate(()=>{window.historyEntryDocument=true;});
        await page.getByRole('link',{name:'Zu den Buchungen'}).click();
@@ -111,11 +166,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
        assert.equal(actions.length,2);
        for(const action of actions){
         assert.ok(action.width>=48&&action.height>=48,JSON.stringify({id,action}));
-        const luminance=color=>{
-         assert.match(color,/^rgb\(/,'Booking actions need opaque colors');
-         const linear=color.match(/\d+/g).map(n=>Number(n)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
-         return linear[0]*0.2126+linear[1]*0.7152+linear[2]*0.0722;
-        };
         const a=luminance(action.text),b=luminance(action.background);
         assert.ok((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)>=4.5,JSON.stringify({id,action}));
        }
