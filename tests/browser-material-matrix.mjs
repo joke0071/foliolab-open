@@ -74,24 +74,24 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
        await page.locator('#bookingsPage.active').waitFor();
        assert.ok(await page.evaluate(()=>window.historyEntryDocument));
       }
-      if(state==='filled'&&tab==='bookings'){
-       const actions=await page.locator('.booking-header-actions button').evaluateAll(buttons=>buttons.map(button=>{
+      if(tab==='bookings'){
+       const group=state==='filled'?'.booking-header-actions':'.booking-start-card .action-group';
+       const actions=await page.locator(group+' button').evaluateAll(buttons=>buttons.map(button=>{
         const css=getComputedStyle(button);
+        const label=[...button.querySelectorAll('.booking-short-label,.action-label')].find(el=>el.getClientRects().length);
         return {id:button.id,width:button.offsetWidth,height:button.offsetHeight,
-         text:getComputedStyle(button.querySelector('.booking-short-label')).color,background:css.backgroundColor};
+         text:getComputedStyle(label).color,background:css.backgroundColor};
        }));
        assert.equal(actions.length,2);
        for(const action of actions){
         assert.ok(action.width>=48&&action.height>=48,JSON.stringify({id,action}));
-        if(colorScheme==='dark'){
-         const luminance=color=>{
-          assert.match(color,/^rgb\(/,'The dark header needs an opaque button surface');
-          const linear=color.match(/\d+/g).map(n=>Number(n)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
-          return linear[0]*0.2126+linear[1]*0.7152+linear[2]*0.0722;
-         };
-         const a=luminance(action.text),b=luminance(action.background);
-         assert.ok((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)>=4.5,JSON.stringify({id,action}));
-        }
+        const luminance=color=>{
+         assert.match(color,/^rgb\(/,'Booking actions need opaque colors');
+         const linear=color.match(/\d+/g).map(n=>Number(n)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+         return linear[0]*0.2126+linear[1]*0.7152+linear[2]*0.0722;
+        };
+        const a=luminance(action.text),b=luminance(action.background);
+        assert.ok((Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)>=4.5,JSON.stringify({id,action}));
        }
       }
       if(state==='filled'&&tab==='positions'&&width<=430)await assertCompactHoldingsHeader(page);

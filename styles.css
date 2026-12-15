@@ -3800,7 +3800,6 @@ body{font-variant-numeric:tabular-nums}
   background:var(--primary);color:var(--on-primary);border:0;border-radius:18px;
   min-height:56px;min-width:56px;box-shadow:var(--lift);font-weight:650
  }
- #bookingList #openCSVImport.btn{background:var(--tonal);color:var(--on-tonal)}
  #toast{bottom:calc(var(--mobile-nav-height,76px) + 12px);max-height:calc(100dvh - var(--mobile-nav-height,76px) - 24px);overflow:auto}
  #transferMatchingDialog.transfer-is-empty,.app-dialog[open]:not(.history-calendar-panel){
   inset:auto 0 0;margin:0 auto;width:min(100%,640px);
@@ -4114,4 +4113,13 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
 @media(max-width:1024px),(pointer:coarse){
  .app-dialog .dialog-footer .btn:is(.primary,.tonal,.light,.danger){border-block-width:3px}
  #positionsPage .portfolio-start-card #addWizard{min-height:56px;border-block-width:6px}
+}
+
+/* The empty journal offers import first. The filled header reverses the roles. */
+#bookingsPage #bookingList .booking-start-card #openCSVImport.btn.primary{
+ background:var(--primary);color:var(--on-primary);min-height:48px
+}
+#bookingList .booking-start-card #addBooking.btn.outline{
+ background:var(--tonal);color:var(--on-tonal);min-height:48px;
+ border-block:3px solid transparent;background-clip:padding-box
 }
