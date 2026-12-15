@@ -49,7 +49,14 @@ export async function navigationFocusBrowserContract({p,nav,record,engine}){
     assert.ok(await fullscreen.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),'Fullscreen follows the theme when supported');
     await p.keyboard.press('Tab');
    }
-   assert.equal(await account.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab reaches the primary account action after device preferences');
+   // The account commands now follow the existing providers, in visual order.
+   const controls=p.locator('#providerSettings :is(summary,button:enabled):visible');
+   assert.ok(await controls.count()>0);
+   for(const control of await controls.all()){
+    assert.ok(await control.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),'Tab visits each visible provider control');
+    await p.keyboard.press('Tab');
+   }
+   assert.equal(await account.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab reaches the primary account action after the provider list');
    await p.keyboard.press('Tab');
    assert.equal(await provider.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab reaches the secondary provider action for this populated portfolio');
    await p.keyboard.press('Shift+Tab');

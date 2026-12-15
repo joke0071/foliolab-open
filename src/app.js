@@ -524,7 +524,7 @@ function initNav(){const build=(mobile=false)=>PAGES.map(([key,label,ico])=>`<bu
  }
  go(control.dataset.go,{focusTitle:control.matches('a.logo')});
 }));const initial=new URL(location.href).searchParams.get('page')||'dashboard';go(initial,{restore:true,section:routeHash(initial)});}
-function recoveryControlAllowed(control){return control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||['downloadRaw','reloadPortfolio','recoverBackup','backupFile','driveRestoreLocal','installButton','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id);}
+function recoveryControlAllowed(control){return control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||['downloadRaw','reloadPortfolio','recoverBackup','backupFile','driveRestoreLocal','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id);}
 function syncPortfolioState(){
  const unavailable=Boolean(loadFailure),conflict=otherTabChangedPortfolio;
  const readbackFailed=loadFailure instanceof RestoreReadbackError;
@@ -4876,7 +4876,7 @@ function updateInstallControls(){
   const manual=button.id==='installButtonMobile'&&!direct;
   button.hidden=!direct&&!manual;button.disabled=installPromptBusy;
   if(manual)button.setAttribute('aria-haspopup','dialog');else button.removeAttribute('aria-haspopup');
-  const name='FolioLab als App installieren';
+  const name=button.dataset.installLocation==='sidebar'?'FolioLab als App nutzen':'FolioLab als App installieren';
   button.setAttribute('aria-label',name);button.title=name;
  });
  syncBackupHeaderAction();

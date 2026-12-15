@@ -18,7 +18,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     const db=await openPortfolioDB();
     try{return await readUnverifiedRecord(db);}finally{db.close();}
    });
-   const sizes=[[360,800],[412,915],[768,1024],[1440,900]];
+   const sizes=[[360,800],[412,915],[768,1024],[1440,900],[1920,1080]];
    const capture=async id=>{
     if(out)await page.screenshot({path:out+'/'+engine+'-'+colorScheme+'-'+id+'.png',animations:'disabled'});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),id);
@@ -68,6 +68,32 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       const id=[state,width,tab].join('-');
       if(state==='empty')assert.equal(await page.locator('#toast').isVisible(),false,id+' inherited a previous notice');
       await capture(id);
+      if(tab==='dashboard'){
+       if(width>=768){
+        const status=page.locator('.sidebar-footer [data-header-status]');
+        assert.deepEqual(await status.locator('.sidebar-status-label').allTextContents(),['Lokal','Drive']);
+        assert.ok(await status.evaluateAll(nodes=>nodes.every(n=>{
+         const r=n.getBoundingClientRect(),t=n.querySelector('.sidebar-status-label').getBoundingClientRect();
+         return t.width>0&&r.left<=t.left&&t.right<=r.right&&r.height>=48;
+        })));
+       }
+       await page.locator('[data-overview-mode=market]').click();
+       await page.locator('#marketPanel .market-cell').first().waitFor();
+       await capture(id+'-market');
+       const bounds=await page.evaluate(()=>{
+        const rect=id=>document.getElementById(id).getBoundingClientRect();
+        const header=rect('mobileHeader'),card=rect('onboarding'),market=rect('marketPanel');
+        const workspace=document.querySelector('.workspace').getBoundingClientRect();
+        return {head:header.width,body:card.width,offset:card.left+card.right-workspace.left-workspace.right,
+         inside:market.width>0&&market.left>=header.left-1&&market.right<=header.right+1};
+       });
+       assert.ok(bounds.inside,JSON.stringify(bounds));
+       if(width>=1440){
+        assert.ok(Math.abs(bounds.offset)<=2&&Math.abs(bounds.head-bounds.body)<=1,JSON.stringify(bounds));
+        assert.ok(state==='empty'?Math.abs(bounds.body-1040)<=1:bounds.body>1040,JSON.stringify(bounds));
+       }
+       await page.locator('[data-overview-mode=depot]').click();
+      }
       if(tab==='history'&&state==='empty'){
        await page.evaluate(()=>{window.historyEntryDocument=true;});
        await page.getByRole('link',{name:'Zu den Buchungen'}).click();

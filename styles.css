@@ -1875,10 +1875,6 @@
 /* Donut centre: DOM order matches the accessible name (label, share, total); visual order unchanged. */
 .donut-inner.allocation-center>small{order:2}
 
-/* One install icon per layout: the page-header icon on desktop, the mobile-header icon on phones. */
-@media(max-width:720px){#installButton.install-icon{display:none}}
-@media(min-width:721px){#installButtonMobile.install-icon{display:none}}
-
 /* UI-VISUAL02: consistent action arrangement in "Mehr" on phones – single actions span the card, pairs share the row. */
 @media(max-width:720px){
  #morePage .button-row,#morePage .drive-backup-actions,#morePage .danger-zone,#morePage .drive-folder-options,#morePage .backup-password-form{display:grid;grid-template-columns:minmax(0,1fr)}
@@ -3471,9 +3467,6 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
  .system-heading-actions{max-width:100%}
 }
 @media(hover:hover){#systemHeader a:hover{text-decoration:underline;text-underline-offset:3px}}
-@media(min-width:721px){
- .layout:has(#morePage.active) #installButton{display:none}
-}
 @media(max-width:720px){
  #positionOverview #positionFilterPanel>summary{font-size:.8125rem;gap:2px}
 }
@@ -4147,4 +4140,20 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
 @media(max-width:720px){
  #accountSetupIntro #accountCommands{display:grid;grid-template-columns:minmax(0,1fr)}
  #accountSetupIntro #accountCommands #addAccount{width:100%}
+}
+
+@media(min-width:721px){
+ .sidebar-footer .desktop-status-actions{margin-inline:0;gap:4px}
+ .sidebar-footer .header-status-button{
+  flex:1 1 0;gap:5px;padding:4px;min-height:48px;border-radius:14px;
+  font-size:.8125rem;font-weight:550
+ }
+ .sidebar-footer .header-status-button svg{width:18px;height:18px}
+ .sidebar-footer .header-status-mark{position:static;background:transparent;color:inherit}
+ .sidebar-footer .header-status-button:is([data-state=error],[data-state=conflict]){color:var(--danger)}
+}
+@media(min-width:1141px){
+ .workspace:has(#dashboardPage.active):has(#dashboardEntry:not([hidden])){
+  --overview-width:1040px;--content-max:calc(var(--overview-width) + 2 * var(--content-gutter))
+ }
 }

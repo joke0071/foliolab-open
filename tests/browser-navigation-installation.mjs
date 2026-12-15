@@ -63,8 +63,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  try{
   const p=await fresh(),before=await record(p);
   assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false,'no sidebar offer without a direct prompt');
-  await nav(p,'more');assert.equal(await p.locator('#installButton').isVisible(),false,'no icon without a browser installation offer');
+  await nav(p,'more');assert.equal(await p.locator('.brand-actions [data-install-action]').count(),0,'no duplicate installation button beside the brand');
   assert.equal(await prompt(p),true);await p.locator('#sidebarInstallHint').waitFor({state:'visible'});await scan(p);await p.screenshot({path:`artifacts/gates/navigation-installation/${engine}-desktop-install-hint.png`});
+  const offer=p.getByRole('button',{name:'FolioLab als App nutzen',exact:true});
+  assert.equal(await p.locator('.sidebar [data-install-action]:visible').count(),1);
+  await offer.focus();
+  assert.ok(await offer.evaluate(e=>document.activeElement===e&&e.closest('#sidebarInstallHint')!==null));
   await p.setViewportSize({width:1440,height:360});
   // A resize command acknowledgement is not the native viewport/focus-scroll result.
   // Wait on the actual viewport and native focused-target geometry; never force scrolling.

@@ -56,7 +56,9 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
   const remote=drive(),storage=storagePresentation(readStorage()),cloud=drivePresentation(remote);
   for(const b of document.querySelectorAll('[data-header-status]')){
    const kind=b.dataset.headerStatus,p=kind==='storage'?storage:cloud;
-   b.disabled=false;b.dataset.state=p.state;b.setAttribute('aria-label',p.label);b.title=p.label;
+   const label=b.querySelector('.sidebar-status-label')?.textContent;
+   b.disabled=false;b.dataset.state=p.state;
+   b.setAttribute('aria-label',label&&!p.label.includes(label)?label+' · '+p.label:p.label);b.title=p.label;
    const caption=b.querySelector('.status-caption strong');
    if(caption)caption.textContent=statusCaptions[kind][p.state];
    b.querySelector('.header-status-mark').textContent=p.mark;
