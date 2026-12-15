@@ -4041,12 +4041,14 @@ body{font-variant-numeric:tabular-nums}
 }
 #mobileHeader #overviewMode{padding:0}
 #mobileHeader #overviewMode button{
- min-height:48px;padding:0 clamp(3px,25px - 1rem,9px);border:var(--segment-inset) solid transparent;
+ min-height:48px;padding:0 3px;border:var(--segment-inset) solid transparent;
  border-radius:var(--track-radius);color:var(--ink)
 }
 #mobileHeader #overviewMode [aria-pressed=true],.theme-options input:checked+span{
  background:var(--primary) padding-box;color:var(--on-primary);font-weight:600
 }
+/* Give long portfolio values priority at 320px and allow the labels to grow at 200% text. */
+@media(min-width:360px){#mobileHeader #overviewMode button{min-width:58px}}
 #mobileHeader #overviewMode button:focus-visible{outline-offset:2px}
 #dashboardPage #onboarding>.toolbar-buttons{
  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 8px;max-width:36rem
