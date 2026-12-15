@@ -36,12 +36,16 @@ try {
      await page.locator(nav+' [data-page="'+tab+'"]').click();
      const result=await page.locator(selector).evaluate(el=>{
        const title=el.querySelector('.panel-title, :scope.booking-summary > div:first-child').getBoundingClientRect();
-       const actions=el.querySelector('.panel-actions').getBoundingClientRect();
+       const group=el.matches('.booking-summary')?el.querySelector('.panel-actions'):el.parentElement.querySelector('#accountCommands');
+       const actions=group.getBoundingClientRect();
        const parent=el.parentElement.getBoundingClientRect();
-       const buttons=[...el.querySelectorAll('.btn')].map(x=>x.getBoundingClientRect());
+       const buttons=[...(el.matches('.booking-summary')?el:group).querySelectorAll('.btn')].map(x=>x.getBoundingClientRect());
+       const footer=group.id!=='accountCommands'||(actions.top>=el.parentElement.querySelector('#providerSettings').getBoundingClientRect().bottom-1&&
+        buttons.length===3&&buttons.every(r=>r.width>=44&&r.height>=(innerWidth<=720?48:44)));
        const overlap=title.left<actions.right&&title.right>actions.left&&title.top<actions.bottom&&title.bottom>actions.top;
-       return {overlap,within:buttons.every(x=>x.left>=parent.left-1&&x.right<=parent.right+1),width:innerWidth,scroll:document.documentElement.scrollWidth};
+       return {overlap,footer,within:buttons.every(x=>x.left>=parent.left-1&&x.right<=parent.right+1),width:innerWidth,scroll:document.documentElement.scrollWidth};
      });
+     assert.equal(result.footer,true,tab+' account commands must follow the provider list at '+width);
      assert.equal(result.overlap,false,tab+' title/button collision at '+width+' px');
      assert.equal(result.within,true,tab+' button escapes section at '+width+' px');
      assert.ok(result.scroll<=width+1,tab+' horizontal overflow at '+width+' px');
