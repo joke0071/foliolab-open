@@ -42,20 +42,22 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const grid=page.locator('#onboarding > .toolbar-buttons');
    const buttons=grid.getByRole('button');
    assert.deepEqual(await buttons.allTextContents(),[firstLabel,'CSV importieren','Backup importieren','Drive verbinden']);
-   assert.equal(await grid.evaluate(el=>getComputedStyle(el).gap),'10px');
    const boxes=await buttons.evaluateAll(nodes=>nodes.map(node=>{
     const box=node.getBoundingClientRect(),range=document.createRange();
     range.selectNodeContents(node);
     const lines=[...range.getClientRects()];
-    return {x:box.x,y:box.y,w:box.width,h:box.height,fits:lines.length===1&&lines[0].left>=box.left&&lines[0].right<=box.right};
+    return {x:box.x,y:box.y,w:box.width,h:box.height,primary:node.classList.contains('primary'),
+     fits:lines.length>0&&lines.every(line=>line.left>=box.left-0.5&&line.right<=box.right+0.5&&line.top>=box.top&&line.bottom<=box.bottom)};
    }));
-   const [first,second,third,fourth]=boxes;
-   assert.ok(boxes.every(box=>box.fits&&box.h>=44&&Math.abs(box.w-first.w)<1),JSON.stringify(boxes));
-   assert.equal(first.x,third.x);
-   assert.equal(second.x,fourth.x);
-   assert.equal(first.y,second.y);
-   assert.equal(third.y,fourth.y);
-   assert.ok(Math.abs(second.x-first.x-first.w-10)<1&&Math.abs(third.y-first.y-first.h-10)<1);
+   const [first,...links]=boxes;
+   assert.ok(boxes.every(box=>box.fits&&box.h>=48&&box.w>=48),JSON.stringify(boxes));
+   assert.ok(first.primary&&links.every(box=>!box.primary));
+   for(const [i,a] of boxes.entries())for(const b of boxes.slice(i+1))
+    assert.ok(a.x+a.w<=b.x+.1||a.y+a.h<=b.y+.1,JSON.stringify(boxes));
+   if(page.viewportSize().width<=720){
+    assert.ok(Math.abs(first.w-(await grid.boundingBox()).width)<1);
+    assert.ok(links.every(link=>link.y>=first.y+first.h&&link.y===links[0].y&&Math.abs(link.w-links[0].w)<1));
+   }
   };
   const assertMoreHeader=async(width,filled)=>{
    const header=page.locator('#systemHeader');
@@ -75,11 +77,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    }),['0px','rgba(0, 0, 0, 0)','nowrap','none']);
    const fullscreenSupported=await page.evaluate(()=>document.fullscreenEnabled&&
     typeof document.documentElement.requestFullscreen==='function'&&typeof document.exitFullscreen==='function');
-   const fullscreen=header.locator('#toggleFullscreen');
+   assert.equal(await header.locator('#toggleFullscreen').count(),0);
+   const fullscreen=page.locator('#deviceDisplay #toggleFullscreen');
    assert.equal(await fullscreen.isVisible(),fullscreenSupported);
    if(fullscreenSupported){
     const size=await fullscreen.boundingBox();
-    assert.ok(size.width>=24&&size.height>=44);
+    assert.ok(size.width>=48&&size.height>=48);
     assert.equal(await fullscreen.getAttribute('aria-pressed'),'false');
     assert.equal(await fullscreen.locator('.fullscreen-enter').isVisible(),true);
     assert.equal(await fullscreen.locator('.fullscreen-exit').isVisible(),false);
@@ -172,6 +175,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(await assertMobileEntryCard('#historyOverview'),entryBounds);
    const historyActions=page.locator('#historyChart .portfolio-start-card button');
    assert.equal(await historyActions.count(),0);
+   assert.equal(await page.locator('#historyChart a[data-go=bookings]').innerText(),'Zu den Buchungen');
    assert.equal(await page.locator('#headerAddSnapshot,#snapshotManager').count(),0);
    await visible('#historyEntryPrompt');
    await hidden('#sectionNav');

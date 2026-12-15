@@ -25,7 +25,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.deepEqual(manifest.display_override,['fullscreen','standalone']);
   assert.equal(manifest.start_url,'./');
   assert.equal(manifest.scope,'./');
-  assert.equal(await page.locator('#systemHeader .system-heading #toggleFullscreen').count(),1);
+  assert.equal(await page.locator('#systemHeader #toggleFullscreen').count(),0);
+  assert.equal(await page.locator('#deviceDisplay #toggleFullscreen').count(),1);
   assert.equal(await page.locator('#moreAccounts #toggleFullscreen').count(),0);
   const record=()=>page.evaluate(async()=>{
    const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
@@ -34,7 +35,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   });
   if(await button.isVisible()){
    const before=await record();
-   assert.deepEqual(await button.evaluate(el=>[el.getBoundingClientRect().width,el.getBoundingClientRect().height]),[32,44]);
+   assert.deepEqual(await button.evaluate(el=>[el.getBoundingClientRect().width,el.getBoundingClientRect().height]),[48,48]);
    assert.equal(await button.getAttribute('aria-label'),'Vollbild umschalten');
    const corners=async active=>{
     assert.equal(await button.locator('.fullscreen-enter').isVisible(),!active);

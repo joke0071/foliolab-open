@@ -1,3 +1,4 @@
+import {assertCompactHoldingsHeader} from './material-mobile-contract.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {chromium,firefox,webkit} from 'playwright';
@@ -95,10 +96,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     const style=getComputedStyle(el);
     return style.borderRadius==='9999px'&&style.borderWidth==='1px'&&style.backgroundImage.startsWith('linear-gradient(');
    }));
-   for(const value of ['135deg','rgb(227, 236, 250)','rgb(238, 243, 252)','rgb(248, 250, 253)']){
+   for(const value of ['135deg','rgb(237, 241, 247)','rgb(255, 255, 255)']){
     assert.ok((await layout()).gradient.includes(value));
    }
-   if(width<=720)assert.match(await page.locator('#mobileNav').evaluate(el=>getComputedStyle(el).backgroundImage),/rgb\(248, 250, 253\)/);
+   if(width<=720)assert.equal(await page.locator('#mobileNav').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
    const storage=await stations.evaluateAll(links=>links.map(link=>{
     const box=link.getBoundingClientRect(),badge=link.querySelector('.system-storage-icon'),style=getComputedStyle(badge);
     const glyphs=[...badge.children].filter(glyph=>glyph.getClientRects().length).map(glyph=>glyph.dataset.summaryIcon);
@@ -122,7 +123,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    }));
    assert.equal(connectors.length,2);
    assert.ok(connectors.every(connector=>connector.width>0&&connector.height===1));
-   assert.deepEqual(connectors.map(connector=>[connector.color,connector.line]),Array(2).fill(['rgb(220, 224, 232)','#dce0e8']));
+   assert.deepEqual(connectors.map(connector=>[connector.color,connector.line]),Array(2).fill(['rgb(216, 223, 236)','#d8dfec']));
    assert.ok(await page.locator('#headDriveStorage [data-summary-icon=cloud] svg').evaluate(svg=>{
     const {x,y,width,height}=svg.querySelector('path').getBBox();
     const view=svg.viewBox.baseVal;
@@ -137,7 +138,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const sourcesBeside=width>720&&strip.x+strip.width<=infoTarget.x+.5;
    assert.ok(sourcesBelow||sourcesBeside,'storage and source targets do not overlap');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-   assert.equal(await header.locator('input,select,textarea,form').count(),0);
+   // The separate, closed market dialog contains two local JSON file pickers and their consent controls.
+   assert.equal(await page.locator('#systemHeader :is(input,select,textarea,form)').count(),0);
+   assert.deepEqual(await header.locator('input,select,textarea,form').evaluateAll(nodes=>nodes.map(node=>
+    [node.closest('dialog')?.id,node.type,node.getClientRects().length])),
+    ['checkbox','file','checkbox','file'].map(type=>['marketInfo',type,0]));
    const headerHTML=await header.innerHTML();
    for(const value of secrets)assert.ok(!headerHTML.includes(value));
    if(heights.has(width))assert.equal((await layout()).height,heights.get(width));
@@ -172,13 +177,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     for(const tab of ['dashboard','history','positions','bookings','more']){
      await go(tab);
      layouts[tab]=await layout();
+     if(tab==='positions'&&width<=430)await assertCompactHoldingsHeader(page);
      assert.match(layouts[tab].gradient,/gradient/);
      assert.equal(layouts[tab].top,layouts.dashboard.top);
      await noFocusRing();
     }
     const {positions,bookings,more:system}=layouts;
     for(const key of ['height','top','bottom']){
-     assert.equal(system[key],positions[key],JSON.stringify({width,stage,layouts}));
+     if(key==='height'&&width<=430)assert.ok(positions.height<=system.height);
+     else assert.equal(system[key],positions[key],JSON.stringify({width,stage,layouts}));
      assert.equal(system[key],bookings[key],JSON.stringify({width,stage,layouts}));
     }
     heights.set(width,system.height);
@@ -326,9 +333,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(new URL(page.url()).hash,'#refreshPreference');
   assert.equal(await page.locator('#autoRefresh').inputValue(),'30m');
   const showDrive=async status=>page.evaluate(status=>{
-   window.FolioDriveBackup.getStatus=()=>({configured:true,vaultConfigured:true,connected:true,...status});
+   window.FolioDriveBackup.getStatus=()=>({configured:true,vaultConfigured:true,connected:true,ready:status.connected!==false,...status});
    window.dispatchEvent(new Event('foliolab-drive-status'));
   },status);
+  await showDrive({ready:false});
+  assert.deepEqual(await stationStates(),['ok','open','idle']);
   await showDrive({});
   assert.deepEqual(await stationStates(),['ok','open','ok']);
   assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'attention');

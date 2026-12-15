@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import {assertCompactHoldingsHeader} from './material-mobile-contract.mjs';
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
@@ -61,6 +62,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo({top:0,behavior:'instant'});});
       const id=[state,width,tab].join('-');
       await capture(id);
+      if(tab==='history'&&state==='empty'){
+       await page.evaluate(()=>{window.historyEntryDocument=true;});
+       await page.getByRole('link',{name:'Zu den Buchungen'}).click();
+       await page.locator('#bookingsPage.active').waitFor();
+       assert.ok(await page.evaluate(()=>window.historyEntryDocument));
+      }
       if(state==='filled'&&tab==='bookings'){
        const actions=await page.locator('.booking-header-actions button').evaluateAll(buttons=>buttons.map(button=>{
         const css=getComputedStyle(button);
@@ -125,6 +132,24 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       await page.locator('#editDialog').waitFor({state:'hidden'});
      }
     }
+   }
+   if(colorScheme==='light'){
+    // The portable backup must not transfer a device's explicit override.
+    const more=key=>page.locator('#sectionNav a[data-section=more'+key+']').click();
+    const select=value=>page.locator('#deviceDisplay input[value='+value+']').click();
+    await more('Accounts');await select('dark');await more('Data');
+    const [file]=await Promise.all([page.waitForEvent('download'),page.locator('#exportBackup').click()]);
+    const contents=await readFile(await file.path());
+    assert.doesNotMatch(contents.toString(),/foliolab-device-theme|deviceTheme/);
+    await more('Accounts');await select('light');await more('Data');
+    page.once('dialog',dialog=>dialog.accept());
+    await page.locator('#backupFile').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:contents});
+    await page.locator('#toast').getByText(/Backup wiederhergestellt/).waitFor();
+    await page.locator('#restoreProgress').waitFor({state:'hidden'});
+    await page.emulateMedia({colorScheme:'dark'});
+    await page.reload();await ready();
+    assert.ok(await page.locator('#deviceDisplay input[value=light]').isChecked());
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
    }
    await context.close();
   }

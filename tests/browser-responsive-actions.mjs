@@ -48,8 +48,9 @@ const assertActions=async(target,name,buttons,width,emptyBookings=false)=>{
     assert.equal(await target.locator('.booking-prompt').isVisible(),false);
     assert.equal(await target.locator('.booking-metrics').isVisible(),true);
     assert.equal(await group.locator('#openCSVImport svg').evaluate(svg=>getComputedStyle(svg).strokeWidth),'1.5px');
-    assert.equal(await group.locator('#openCSVImport .booking-short-label').evaluate(label=>getComputedStyle(label).color),'rgb(255, 255, 255)');
-    assert.match(await group.locator('#openCSVImport').evaluate(b=>getComputedStyle(b).backgroundImage),/linear-gradient/);
+    assert.equal(await group.locator('#openCSVImport .booking-short-label').evaluate(label=>getComputedStyle(label).color),'rgb(40, 52, 71)');
+    assert.equal(await group.locator('#openCSVImport').evaluate(b=>getComputedStyle(b).backgroundColor),'rgb(231, 235, 243)');
+    assert.equal(await group.locator('#addBooking').evaluate(b=>getComputedStyle(b).backgroundColor),'rgb(116, 76, 42)');
     assert.deepEqual(await group.locator('.booking-short-label').allTextContents(),['CSV','Buchung']);
     assert.ok(measured.rects.every(r=>r.w>=44&&r.h>=44));
     return;

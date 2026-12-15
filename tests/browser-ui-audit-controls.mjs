@@ -1,3 +1,4 @@
+import {deviceThemeContract} from './device-theme-contract.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import {chromium,firefox,webkit} from 'playwright';
@@ -120,6 +121,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.ok(await p.locator('#historyCalendarReset').evaluate(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),'short enlarged-text reset remains reachable');
   await scan('320x360 synthetic150percent calendar text');await p.keyboard.press('Escape');
   assert.ok(await shortMore.evaluate(e=>document.activeElement===e),'short enlarged calendar Escape returns to More');assert.deepEqual(errors,[]);
+  const stored=await record();
+  await deviceThemeContract(p,nav,ready,engine,out);
+  assert.deepEqual(await record(),stored,'display settings do not change the portfolio or its revision');
+  assert.deepEqual(errors,[]);
   report.engines.push({engine,result:'PASS',scans,checks:['50empty/filled views','real44px nonoverlapping scoped controls','seven-day320px calendar','balanced4+4 wealth presets','calendar4.5contrast','exact accessible donor amount and visible SVG focus','short height/enlarged text/reset/Escape focus','exact IndexedDB nonmutation']});
   console.log(engine+': UI audit precision/44px/calendar/periods/contrast/focus/60views/Axe/zero writes PASS');
  }finally{await browser.close();}

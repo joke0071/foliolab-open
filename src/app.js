@@ -1085,7 +1085,8 @@ function renderHistory(){
   '<li>'+svg('history',18)+'<div><strong>Tagesverlauf</strong><span>Sieh, wie sich dein Vermögen anhand historischer Kurse und Buchungen entwickelt hat.</span></div></li>'+
   '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Rendite</strong><span>Sieh die geldgewichtete und die zeitgewichtete Rendite für den gewählten Zeitraum.</span></div></li>'+
   '<li>'+svg('more',18)+'<div><strong>Simulation</strong><span>Spiele durch, wie sich Sparraten, Entnahmen und Renditeannahmen auf dein Vermögen auswirken könnten.</span></div></li>'+
-  '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Benchmark</strong><span>Vergleiche deine zeitgewichtete Portfoliorendite mit einer lokal importierten Referenz.</span></div></li></ul></article>';
+  '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Benchmark</strong><span>Vergleiche deine zeitgewichtete Portfoliorendite mit einer lokal importierten Referenz.</span></div></li></ul>'+
+  '<a class="btn primary" href="?page=bookings" data-go="bookings">Zu den Buchungen</a></article>';
  const historyIncomplete='<div class="history-empty-content"><p>Für den Verlauf fehlen historische Kurse oder Bestände.</p><button type="button" class="btn outline" data-action="history-positions">Positionen und Historie prüfen</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>';
  const focusStart=firstRun&&location.hash==='#localBenchmark'&&
   (document.activeElement===document.body||document.activeElement===$('historyStartTitle'));
@@ -4132,7 +4133,13 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
  $('historyBasis').addEventListener('change',e=>selectHistoryBasis(e.target.value));
  $('historyChartStyle').addEventListener('change',e=>{historyChartStyle=e.target.value;renderHistory();});
  $('historyEstimates').addEventListener('change',renderHistory);
- $('historyChart').addEventListener('click',e=>{if(e.target.closest('[data-history-show-model]')){selectHistoryBasis('model');$('historyChart').querySelector('.chart-plot')?.focus();}});
+ $('historyChart').addEventListener('click',e=>{
+  if(e.target.closest('a[data-go="bookings"]')&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&e.button===0){
+   e.preventDefault();go('bookings',{focusTitle:true});
+  }else if(e.target.closest('[data-history-show-model]')){
+   selectHistoryBasis('model');$('historyChart').querySelector('.chart-plot')?.focus();
+  }
+ });
  $('instrumentAllocation').addEventListener('toggle',event=>{
   if(event.target!==$('instrumentAllocation'))return;
   instrumentLimit=50;renderConcentration();
@@ -4626,7 +4633,7 @@ $('apiSettings').addEventListener('submit',async e=>{
   // Native focus scrolling does not consistently account for the mobile sticky bars.
   const revealMobileControlFocus=()=>{
    const target=document.activeElement;
-   if((target!==$('positionValueFilter'))||!target?.getClientRects().length)return;
+   if(!target?.getClientRects().length||target!==$('positionValueFilter')&&!target.closest('#morePage.active'))return;
    if(!phoneLayout.matches)return;
    const top=Math.max(0,$('sectionNav').getBoundingClientRect().bottom)+6;
    const bottom=$('mobileNav').getBoundingClientRect().top-6;
@@ -4643,6 +4650,7 @@ $('apiSettings').addEventListener('submit',async e=>{
   mobileBarObserver.observe($('mobileNav'));
   mobileBarObserver.observe($('sectionNav'));
   $('positionValueFilter').addEventListener('focusin',revealMobileControlFocus);
+  $('morePage').addEventListener('focusin',()=>requestAnimationFrame(revealMobileControlFocus));
   window.addEventListener('resize',revealMobileControlFocus);
   // Font enlargement can resize an already focused field without another focus event.
   new ResizeObserver(revealMobileControlFocus).observe($('positionValueFilter'));
