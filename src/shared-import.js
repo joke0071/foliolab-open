@@ -1247,18 +1247,81 @@ function automaticPackage(model,kind,files,review){
  throw Error('Dieses Dateiformat benötigt eine ausdrückliche Zuordnung.');
 }
 
+// Only the first selection in an empty portfolio can stage native providers
+// independently. Existing bindings, evidence, openings and historical lots
+// must always be consulted together. Keep this cache local to one preflight.
+function selectionPlanner(model,packages,review){
+ const separate=review&&packages.size>1&&!model.csvSourceState&&!model.purchaseEvidence&&
+  ['providers','accounts','positions','bookings','journalEntries','openingPositions','externalCashFlows','snapshots']
+   .every(key=>model[key]?.length===0)&&
+  [...packages.keys()].every(kind=>['bitcoin','bitpanda','flatex','kraken'].includes(kind))&&
+  !Object.keys(review.accounts??{}).length&&!Object.keys(review.fiatCredits??{}).length;
+ const cache=new Map();
+ return (draft,kind,files,options)=>{
+  if(!separate)return automaticPackage(draft,kind,files,options);
+  const sources={bitcoin:['ledger-live-csv-v1','bittr-csv-v1'],bitpanda:[BITPANDA_SOURCE],kraken:[KRAKEN_SOURCE],flatex:[]};
+  const held=new Set([...options.held].filter(key=>sources[kind].includes(JSON.parse(key)[0])));
+  let saved=cache.get(kind);
+  // During proposal resolution holds only grow. A changed provider must
+  // rerun its entire dependency chain including the exact balance checks.
+  if(!saved||saved.size!==held.size){
+   saved={size:held.size,result:automaticPackage(model,kind,files,{...options,held})};
+   cache.set(kind,saved);
+  }
+  const result=saved.result;
+  if(draft===model)return result;
+  if(result.draft===model)return {...result,draft};
+  const joined=appendIndependentPackage(draft,result.draft);
+  return joined?{...result,draft:joined}:automaticPackage(draft,kind,files,options);
+ };
+}
+
+function appendIndependentPackage(base,addition){
+ const fields=['providers','accounts','positions','journalEntries','openingPositions','externalCashFlows','bookings'];
+ const overlaps=(left,right,key)=>{
+  const ids=new Set(left.map(item=>item[key]));
+  return right.some(item=>ids.has(item[key]));
+ };
+ for(const key of fields)if(overlaps(base[key],addition[key],key==='openingPositions'?'positionId':'id'))return null;
+ const a=base.csvSourceState,b=addition.csvSourceState;
+ if(b&&Object.keys(b).some(k=>!['version','links','bindings','bitpandaIgnored'].includes(k)))return null;
+ if(a?.bitpandaIgnored&&b?.bitpandaIgnored)return null;
+ if(a&&b&&['bindings','links'].some(key=>overlaps(a[key],b[key],'key')))return null;
+ if(!addition.bookings.every(booking=>sourceUnmodified(addition,booking)))return null;
+ // Sequence belongs to the combined journal. Never rewrite a saved
+ // snapshot or mutate the cached provider on a subsequent pass.
+ const part=structuredClone(addition);
+ let sequence=nextJournalSequence(base);
+ for(const entry of part.journalEntries){
+  if(!Number.isSafeInteger(sequence))throw Error('Journalreihenfolge überschreitet das Prüflimit.');
+  entry.sequence=sequence++;
+ }
+ for(const booking of part.bookings)booking.importSource.ownedSnapshot=bookingOwnership(part,booking);
+ const draft={...base,version:Math.max(base.version,part.version)};
+ for(const key of fields)draft[key]=key==='bookings'?[...part[key],...base[key]]:[...base[key],...part[key]];
+ if(b)draft.csvSourceState={...a,...b,version:1,bindings:[...(a?.bindings??[]),...b.bindings],links:[...(a?.links??[]),...b.links]};
+ applyJournalCostReplay(draft,part.positions.map(p=>p.id));
+ return draft;
+}
+
 /** One dry run per coherent package. A blocked package contributes no state. */
 export function planBookingFileSelection(model,documents,review){
- const held=review?.held??new Set();
+ const held=new Set(review?.held);
  if(review)review={...review,held};
- const findings=[],decisions=[],bookingGroups=[];
- const packages=new Map(),reports=[];
+ const packages=new Map();
  for(const file of [...documents].sort((a,b)=>a.name.localeCompare(b.name))){
   const kind=['bittr','ledger'].includes(file.kind)?'bitcoin':['kraken-trades','kraken-fx'].includes(file.kind)?'kraken':file.kind;
   const key=kind==='generic'&&!file.failed?JSON.stringify([kind,[...file.document.headers].sort()]):kind;
   if(!packages.has(key))packages.set(key,{kind,files:[]});
   packages.get(key).files.push(file);
  }
+ const runPackage=selectionPlanner(model,packages,review);
+ return resolveSelection(model,packages,review,runPackage);
+}
+
+function resolveSelection(model,packages,review,runPackage){
+ const reports=[],findings=[],decisions=[],bookingGroups=[],deferred=[];
+ const held=review?.held;
  let draft=model;
  const ordered=[...packages.values()].sort((a,b)=>Number(b.kind==='foliolab')-Number(a.kind==='foliolab')||a.kind.localeCompare(b.kind));
  for(const {kind,files} of ordered){
@@ -1290,7 +1353,7 @@ export function planBookingFileSelection(model,documents,review){
   }
   try{
    if(!review&&blocked.length&&kind!=='generic')throw Error('Die zusammengehörige Gruppe enthält einen nicht lesbaren oder nicht eindeutig bewerteten Beleg.');
-   const result=automaticPackage(draft,kind,valid,review);
+   const result=runPackage(draft,kind,valid,review);
    const {draft:next,duplicates,evidenceUpdates=0,excluded}=result;
    if(review){
     decisions.push(...(result.decisions??[]).map(decision=>({...decision,files:[...new Set(decision.rows.map(({fileIndex})=>valid[fileIndex].name))]})));
@@ -1304,6 +1367,7 @@ export function planBookingFileSelection(model,documents,review){
    const accountIds=new Set(added.map(b=>b.accountId));
    const accounts=next.accounts.filter(a=>accountIds.has(a.id)).map(a=>a.name);
    if(next!==draft)safeImport(JSON.parse(backup(next,{includeHistory:true})));
+   deferred.push(...(result.deferred??[]));
    bookingGroups.push(...(result.bookingGroups??[]).map(group=>({...group,provider:'Kraken',members:group.members.map(member=>({...member,
     occurrences:member.occurrences.map(({file,line})=>({file:valid[file].name,line}))}))})));
    reports.push({...report,bookings:added.length,positions:next.positions.filter(p=>!positions.has(p.id)).length,
@@ -1316,21 +1380,26 @@ export function planBookingFileSelection(model,documents,review){
   }
  }
  const priorIds=new Set(model.journalEntries.map(entry=>entry.id));
- const matches=matchImportedTransfers(draft,{
+ const matches=matchImportedTransfers(draft,{deferred,
   newJournalIds:new Set(draft.journalEntries.filter(entry=>!priorIds.has(entry.id)).map(entry=>entry.id)),choices:review?.transfers});
  const priorBookings=new Set(model.bookings.map(b=>b.id));
  const sourceGroup=b=>JSON.stringify([b.importSource.sourceId,b.importSource.fileId]);
  const transfers=review?matches.proposals.filter(proposal=>[...proposal.outgoingIds,...proposal.incomingIds]
   .some(id=>!priorBookings.has(id))):matches.proposals;
- if(review&&transfers.length){
-  const pending=new Set(transfers.flatMap(proposal=>[...proposal.outgoingIds,...proposal.incomingIds]));
+ if(review&&(transfers.length||matches.heldIds.length)){
+  const pending=new Set([...matches.heldIds,...transfers.flatMap(proposal=>[...proposal.outgoingIds,...proposal.incomingIds])]);
   const before=held.size;
   for(const booking of draft.bookings){
    if(pending.has(booking.id)&&!priorBookings.has(booking.id))held.add(sourceGroup(booking));
   }
   if(held.size>before){
-   const rest=planBookingFileSelection(model,documents,{...review,held});
+   const rest=resolveSelection(model,packages,review,runPackage);
    const bookings=draft.bookings.filter(booking=>pending.has(booking.id));
+   for(const booking of bookings)if(matches.heldIds.includes(booking.id)){
+    const provider=booking.importSource.sourceId===KRAKEN_SOURCE?'kraken':'bitpanda';
+    rest.findings.push({id:booking.importSource.fileId,files:packages.get(provider).files.map(file=>file.name),
+     reason:'Transfer-Gegenbeleg im Ledger-Verlauf offen. Zuerst Reihenfolge und Bestand der Wallet prüfen.'});
+   }
    return {...rest,transferProposals:[...transfers,...rest.transferProposals],
     transferBookings:[...bookings,...(rest.transferBookings??[])],transferAccounts:[...draft.accounts,...(rest.transferAccounts??[])]};
   }

@@ -1257,7 +1257,7 @@ export function appendCSVTransaction(model,input,options){
  return appendTransaction(model,input,transactionAppendDraft,options);
 }
 
-function appendTransaction(model,input,copyDraft,{sonicPayment=null,sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false,sourceQualifiedKrakenMixedAllocation=false,sourceQualifiedKrakenFiatExchange=false}={}){
+function appendTransaction(model,input,copyDraft,{sonicPayment=null,sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false,ledgerSupplement=false,sourceQualifiedKrakenMixedAllocation=false,sourceQualifiedKrakenFiatExchange=false}={}){
  if(!TX_TYPES[input?.type]||input.type==='flatex_cancellation')throw Error('Buchungstyp wird nicht unterstützt.');
  if(!dateOk(input.date))throw Error('Ungültiges Datum.');
  // A form's FX text is never permission to bypass historical FX/fee evidence.
@@ -1274,9 +1274,13 @@ function appendTransaction(model,input,copyDraft,{sonicPayment=null,sourceQualif
  const affected=[p.id,input.targetPositionId,input.cashPositionId].filter(Boolean);
  const earlierCash=verifiedCashReimport&&p.kind==='cash'&&p.currency==='EUR'&&affected.length===1&&!input.opening&&
   ['deposit','withdraw','dividend','interest','fee','tax'].includes(kind);
+ // A scoped Ledger supplement has already proved the balance before
+ // its insertion. The full journal replay below still checks every debit.
+ const earlierLedger=ledgerSupplement&&copyDraft===transactionAppendDraft&&p.kind==='crypto'&&
+  affected.length===1&&!input.opening&&['deliver_in','deliver_out','fee'].includes(kind);
  for(const positionId of affected){
   const last=lastJournalDate(copy,positionId);
-  if(!earlierCash&&last&&input.date<last)throw Error('Rückdatierte Buchung vor einem bereits verbuchten Vorgang: bitte zuerst die Chronologie klären.');
+  if(!earlierCash&&!earlierLedger&&last&&input.date<last)throw Error('Rückdatierte Buchung vor einem bereits verbuchten Vorgang: bitte zuerst die Chronologie klären.');
  }
  const qty=amount(input.quantity??0),prev=q(p),fee=amount(input.feeEUR??0),tax=amount(input.taxEUR??0);
  // No mixed stock-and-cash corporate action ledger exists yet. Never silently

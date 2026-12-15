@@ -44,11 +44,11 @@ function existingRow(model,source,externalId,payload){
  return prior.length>0;
 }
 
-function post(model,{source,externalId,payload,time,position,slot,type,quantity,transfer,...input}){
+function post(model,{source,externalId,payload,time,position,slot,type,quantity,transfer,ledgerSupplement=false,...input}){
  const evidenceId=digest([source,position.accountId,externalId]);
  const id='csv-native:'+digest([evidenceId,slot]);
  const b=appendCSVTransaction(model,{id,type,date:time.slice(0,10),positionId:position.id,
-  quantity:exact(quantity),unitPrice:position.kind==='cash'?'1':'0',...input});
+  quantity:exact(quantity),unitPrice:position.kind==='cash'?'1':'0',...input},{ledgerSupplement});
  const entry=model.journalEntries.find(j=>j.id===b.journalEntryId);
  Object.assign(entry,{source,sourceTime:time,evidenceIds:[evidenceId]});
  if(transfer)entry.importTransfer=transfer;
@@ -286,12 +286,12 @@ function ledgerEvents(model,rows,held,partial,findings,hasBittr){
   if(issues.length)throw Error(issues.join(' '));
   if(model.purchaseEvidence?.bitcoinLedger?.some(e=>e.id===row.observationId))continue;
   const key=ledgerEventKey(row);
-  if(held.has(JSON.stringify([ledgerSource,key])))continue;
+  const pendingTransfer=held.has(JSON.stringify([ledgerSource,key]));
   if(importWasDeleted(model,{sourceId:ledgerSource,fileId:key})){
    findings.push({id:key,reason:'Dieser Ledger-Live-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.'});continue;
   }
   const group=events.get(key)??new Map();
-  group.set(row.observationId,row);events.set(key,group);
+  group.set(row.observationId,pendingTransfer?{...row,pendingTransfer}:row);events.set(key,group);
  }
  for(const [id,group] of events){
   if(group.size<=1)continue;
@@ -302,15 +302,42 @@ function ledgerEvents(model,rows,held,partial,findings,hasBittr){
  return {rows:[...events.values()].map(group=>[...group.values()][0]),ignored};
 }
 
+// For a late source leg, roll back only the affected position's later
+// credits in the balance calculation. Never reopen a dated closing,
+// protected lot, transfer, manual change or subsequent consumption.
+function laterLedgerCredits(model,position,time){
+ if(!position||position.wallet?.enabled||position.managementSource!=='transactions'||
+  [position.costBasisExact,position.costBasisEUR,position.realizedPnLExact,position.realizedPnLEUR].some(v=>v!=null))return null;
+ const id=position.id,day=time.slice(0,10);
+ const opening=model.openingPositions.find(o=>o.positionId===id);
+ if(!opening||opening.asOf||opening.quantityExact!=='0'||opening.costBasisExact!=null||opening.realizedPnLExact!=null||
+  model.snapshots.some(s=>s.date>=day&&(!s.byPosition||Object.hasOwn(s.byPosition,id))))return null;
+ const entries=new Map(model.journalEntries.filter(e=>e.postings.some(p=>p.positionId===id)).map(e=>[e.id,e]));
+ let later=0n;
+ for(const b of model.bookings){
+  if(![b.positionId,b.targetPositionId,b.cashPositionId].includes(id))continue;
+  const entry=entries.get(b.journalEntryId);
+  if(!entry||entry.source!==ledgerSource||!entry.sourceTime||entry.transferGroupId||b.transferMatch||
+   b.importSource?.sourceId!==ledgerSource||!sourceUnmodified(model,b)||!['deliver_in','reward'].includes(entry.type))return null;
+  entries.delete(entry.id);
+  if(entry.sourceTime<time)continue;
+  if(entry.date<=day)return null;
+  const delta=entry.postings.find(post=>post.positionId===id)?.quantityDeltaExact;
+  if(!delta||units(delta)<=0n)return null;
+  later+=units(delta);
+ }
+ return entries.size||!later?null:later;
+}
+
 // Resolve all debits against the position before that timestamp. A transaction
 // hash orders the rendering, but cannot decide which debit receives coverage.
-function* coveredLedgerGroups(model,groups,partial,findings){
+function* coveredLedgerGroups(model,groups,partial,findings,deferred){
  const bindings=new Map((model.csvSourceState?.bindings??[]).map(b=>[b.key,b.positionId]));
  const positionId=row=>{
   const key=digest([ledgerSource,row.accountRef,row.currency.toUpperCase()]);
   return bindings.get(key)??'csv-pos-'+key;
  };
- const latest=new Map(),blocked=new Set(),timeline=new Map();
+ const latest=new Map(),blocked=new Set(),timeline=new Map(),reserved=new Map();
  for(const entry of model.journalEntries){
   const time=entry.sourceTime??entry.date+'T23:59:59.999Z';
   for(const post of entry.postings)if(post.positionId&&time>(latest.get(post.positionId)??''))latest.set(post.positionId,time);
@@ -325,17 +352,22 @@ function* coveredLedgerGroups(model,groups,partial,findings){
   timeline.get(time).push(group);
  }
  for(const [time,batch] of timeline){
-  const required=new Map(),holds=new Map();
+  const required=new Map(),holds=new Map(),later=new Map();
   const available=new Map(model.positions.map(p=>[p.id,p]));
   for(const group of batch)for(const row of group.rows){
    const id=positionId(row);
    const amount=row.type==='OUT'?row.amountExact:feeOnly.has(row.type)?row.feeExact:null;
    if(amount)required.set(id,(required.get(id)??0n)+units(amount));
    if(blocked.has(id))holds.set(id,'Vorgänger offen. Zuerst den früheren Bestand belegen.');
-   else if(latest.get(id)>=time)holds.set(id,'Zeitpunkt liegt vor oder auf einem gespeicherten Vorgang. Reihenfolge und Anfangsbestand prüfen.');
+   else if(latest.get(id)>=time){
+    const credits=!group.swap&&['IN','OUT'].includes(row.type)?laterLedgerCredits(model,available.get(id),time):null;
+    if(credits===null)holds.set(id,'Zeitpunkt liegt vor oder auf einem gespeicherten Vorgang. Reihenfolge und Anfangsbestand prüfen.');
+    else{later.set(id,credits);group.supplement=true;}
+   }
   }
-  for(const [id,total] of required)if(!holds.has(id)&&total>units(available.get(id)?.quantityExact??available.get(id)?.quantity??0))
-   holds.set(id,'Abgang einschließlich Gebühr übersteigt den Bestand. Frühere Eingänge für dieses Konto ergänzen.');
+  for(const [id,total] of required)if(!holds.has(id)&&total+(later.get(id)??0n)+(reserved.get(id)??0n)>units(available.get(id)?.quantityExact??available.get(id)?.quantity??0))
+   holds.set(id,later.has(id)?'Bestand zum Zeitpunkt des Abgangs reicht nicht. Frühere Eingänge prüfen.':
+    'Abgang einschließlich Gebühr übersteigt den Bestand. Frühere Eingänge für dieses Konto ergänzen.');
   // Carry an unresolved swap to its counterpart and simultaneous dependents.
   let changed;
   do{
@@ -352,16 +384,33 @@ function* coveredLedgerGroups(model,groups,partial,findings){
   }while(changed);
   for(const group of batch){
    const issue=group.rows.find(row=>holds.has(positionId(row)));
+   if(group.rows.some(r=>r.pendingTransfer)){
+    for(const row of group.rows){
+     const id=positionId(row);
+     if(issue)blocked.add(id);
+     if(row.type==='OUT')reserved.set(id,(reserved.get(id)??0n)+units(row.amountExact));
+    }
+    continue;
+   }
    if(!issue){yield group;continue;}
    const reason='Ledger Live · '+issue.currency+' · '+holds.get(positionId(issue));
    if(!partial)throw Error(reason);
-   for(const row of group.rows)blocked.add(positionId(row));
+   for(const row of group.rows){
+    blocked.add(positionId(row));
+    // A later saved movement can prevent replaying an earlier pending
+    // transfer. Its source leg remains a veto, never a booking or a link.
+    if(group.swap||!['IN','OUT'].includes(row.type)||row.amountExact==null)continue;
+    const asset=row.currency.toUpperCase(),[network]=nativeImportAsset(asset);
+    const quantity=units(row.amountExact)-(row.type==='OUT'?units(row.feeExact):0n);
+    if(network&&quantity>0n)deferred.push({asset,network,quantity,time:Date.parse(row.timestamp),
+     hash:importTransactionHash(row.txid),out:row.type==='OUT'});
+   }
    findings.push({id:ledgerEventKey(issue),line:issue.line,reason});
   }
  }
 }
 
-function ledgerOperations(model,operations,partial,findings){
+function ledgerOperations(model,operations,partial,findings,deferred){
  const grouped=new Map();
  for(const row of operations){
   const symbol=row.currency.toUpperCase(),[network]=nativeImportAsset(symbol);
@@ -403,7 +452,7 @@ function ledgerOperations(model,operations,partial,findings){
   if(saved){duplicates+=saved;continue;}
   pending.push({rows,swap,outgoing,incoming,payload});
  }
- for(const {rows,swap,outgoing,incoming,payload} of coveredLedgerGroups(model,pending,partial,findings)){
+ for(const {rows,swap,outgoing,incoming,payload,supplement} of coveredLedgerGroups(model,pending,partial,findings,deferred)){
   if(swap){
    const [out]=outgoing,[into]=incoming;
    const a=prepare(out,payload);
@@ -423,6 +472,7 @@ function ledgerOperations(model,operations,partial,findings){
   for(const row of rows.sort((a,b)=>a.observationId.localeCompare(b.observationId))){
    if(swap&&(row===outgoing[0]||row===incoming[0]))continue;
    const a=prepare(row,row.observationId);
+   if(supplement)a.ledgerSupplement=true;
    const fee=units(row.feeExact??'0'),amount=units(row.amountExact??'0');
    const out=row.type==='OUT',isIncoming=row.type==='IN';
    if((out||feeOnly.has(row.type))&&row.feeExact===null)throw Error('Ledger Live: Gebühr oder Nullgebühr nicht belegt.');
@@ -458,7 +508,7 @@ export function previewNativeWalletImport(model,{operations,receipts},{held=new 
   post(draft,{...a,position:btc,slot:'delivery',type:'deliver_out',quantity,
    transfer:{asset:'BTC',network:'bitcoin',hash:receipt.txid}});
  }
- const ledger=ledgerEvents(draft,operations,held,partial,findings,receipts.length>0);
- duplicates+=ledgerOperations(draft,ledger.rows,partial,findings);
- return {draft:draft.bookings.length===model.bookings.length?model:draft,duplicates,findings,excluded:[...new Set(ledger.ignored)]};
+ const ledger=ledgerEvents(draft,operations,held,partial,findings,receipts.length>0),deferred=[];
+ duplicates+=ledgerOperations(draft,ledger.rows,partial,findings,deferred);
+ return {draft:draft.bookings.length===model.bookings.length?model:draft,duplicates,findings,deferred,excluded:[...new Set(ledger.ignored)]};
 }

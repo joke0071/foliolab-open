@@ -16,7 +16,11 @@ function transferLegs(model){
  });
 }
 
-export function matchImportedTransfers(model,{newJournalIds,choices={}}={}){
+const possibleTimeMatch=(out,into,fromLedger)=>out.network===into.network&&out.asset===into.asset&&
+ out.quantity===into.quantity&&(!out.hash||!into.hash)&&into.time>=out.time&&
+ into.time-out.time<=(fromLedger?24:6)*3600000;
+
+export function matchImportedTransfers(model,{newJournalIds,choices={},deferred=[]}={}){
  const legs=transferLegs(model);
  const outgoing=legs.filter(x=>x.entry.type==='deliver_out'),incoming=legs.filter(x=>x.entry.type==='deliver_in');
  const sum=items=>items.reduce((total,x)=>total+x.quantity,0n);
@@ -51,6 +55,18 @@ export function matchImportedTransfers(model,{newJournalIds,choices={}}={}){
   else proposals.push({reason:'Hash-Belege lassen sich nicht eindeutig zuordnen.',outgoingIds:outs.map(x=>x.booking.id),
    incomingIds:ins.map(x=>x.booking.id),candidateIds:options.map(x=>x.booking.id)});
  }
+ // If history now precludes staging a wallet leg, losing that leg must
+ // not turn the opposite side into an independent receipt or withdrawal.
+ // Strong matches above have priority. This test cannot create a match.
+ const heldIds=[];
+ if(deferred.length)for(const x of legs){
+  if(!newJournalIds?.has(x.entry.id)||x.entry.source===bittr||x.entry.source===ledger||
+   claimed.has(x.entry.id)||reserve.has(x.entry.id))continue;
+  if(!deferred.some(y=>y.out===(x.entry.type==='deliver_in')&&x.asset===y.asset&&x.network===y.network&&
+   (x.hash&&y.hash?x.hash===y.hash:y.out?possibleTimeMatch(y,x,true):possibleTimeMatch(x,y,false))))continue;
+  heldIds.push(x.booking.id);
+  reserve.add(x.entry.id);
+ }
  const eligible=x=>!claimed.has(x.entry.id)&&!reserve.has(x.entry.id)&&x.entry.source!==bittr;
  const candidates=new Map(),counts=new Map();
  const incomingByAmount=new Map();
@@ -60,8 +76,7 @@ export function matchImportedTransfers(model,{newJournalIds,choices={}}={}){
  }
  for(const source of outgoing.filter(eligible)){
   const items=(incomingByAmount.get(JSON.stringify([source.network,source.asset,exact(source.quantity)]))??[]).filter(target=>
-   comparable(source,target)&&(!source.hash||!target.hash)&&target.time>=source.time&&
-   target.time-source.time<=(source.entry.source===ledger?24:6)*3600000);
+   comparable(source,target)&&possibleTimeMatch(source,target,source.entry.source===ledger));
   candidates.set(source,items);
   for(const target of items)counts.set(target,(counts.get(target)??0)+1);
  }
@@ -88,7 +103,7 @@ export function matchImportedTransfers(model,{newJournalIds,choices={}}={}){
  }
  const changes=legs.filter(x=>(groups.get(x.entry.id)??null)!==(x.entry.transferGroupId??null));
  if(!changes.length||newJournalIds&&!changes.some(x=>newJournalIds.has(x.entry.id))&&!legs.some(x=>newJournalIds.has(x.entry.id)))
-  return {draft:model,linked:0,proposals};
+  return {draft:model,linked:0,proposals,heldIds};
  const draft=structuredClone(model),changed=new Map(changes.map(x=>[x.entry.id,x])),affected=new Set();
  const entries=new Map(draft.journalEntries.map(entry=>[entry.id,entry]));
  const balanceIds=new Set(draft.positions.filter(position=>position.kind==='crypto'&&!position.wallet?.enabled).map(position=>position.id));
@@ -115,5 +130,5 @@ export function matchImportedTransfers(model,{newJournalIds,choices={}}={}){
   }
  }
  applyJournalCostReplay(draft,[...affected]);
- return {draft,linked:new Set(changes.map(x=>groups.get(x.entry.id)).filter(Boolean)).size,proposals};
+ return {draft,linked:new Set(changes.map(x=>groups.get(x.entry.id)).filter(Boolean)).size,proposals,heldIds};
 }

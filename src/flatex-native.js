@@ -96,6 +96,10 @@ export const isFlatexDistributionLot=row=>/^Erträgnisausschüttung\b/i.test(can
 function sourceKind({details,amountCurrency},type,dialect,amount){
  details=canonicalFlatexDetails(details);
  if(/storno/i.test(details))return /fusion/i.test(details)?'fusion-cancellation':'cancellation';
+ // The account statement must name the tax itself. The fund event
+ // alone proves neither a cash amount nor the sign of a tax payment.
+ if(type==='account'&&!dialect&&amountCurrency==='EUR'&&amount?.startsWith('-')&&
+  /^(?:Kapitalertragsteuer|KESt)\s+(?:auf\s+)?Thesaurierung(?:\s+[A-Z]{2}[A-Z0-9]{10})?$/i.test(details))return 'cash-tax';
  if(/thesaurier/i.test(details))return 'accumulation';
  if(/lagerstellenwechsel/i.test(details))return 'custody-change';
  if(/^ISIN-Wechsel(?:\s|$)/i.test(details))return 'isin-change';

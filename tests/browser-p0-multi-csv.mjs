@@ -23,7 +23,7 @@ import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
 import {bitpanda,bitpandaCreditFile,bitpandaCreditRow,bitpandaCreditWallet,bitpandaDependentPurchase,bittr,csvFile,independentWalletFile,
- depot,ethIn,failedSolanaFee,flatexCash,kraken,ledger,reward,six,solanaOpening} from './p0-multi-csv-fixture.mjs';
+ depot,deferredPair,ethIn,failedSolanaFee,flatexCash,kraken,ledger,reward,six,solanaOpening} from './p0-multi-csv-fixture.mjs';
 import {fxConversion,fxFile,fxFunding,fxReuseFee} from './kraken-fiat-exchange-fixture.mjs';
 import {mixedFile,mixedFunding,mixedOut,mixedBack,expectedOut,expectedBack,byWallet} from './kraken-mixed-allocation-fixture.mjs';
 import {spendReceiveFunding,spendReceiveSwap,earnMigrationRows,krakenCSV} from './kraken-ledger-fixture.mjs';
@@ -727,6 +727,24 @@ async function run(name){
   await open(page);
   // IndexedDB can be ready before the first worker has claimed this origin.
   await waitForAppServiceWorker(page);
+  for(const out of [true,false]){
+   await reset();
+   const original=await read(),files=[...deferredPair(out),bitpanda,depot,flatexCash,bittr];
+   await picker(files);await preview(page,false);
+   assert.equal(await page.locator('[data-import-details]').evaluate(d=>d.open),false);
+   assert.deepEqual(await read(),original);
+   await save(labels.partial);
+   const committed=await read();
+   assert.equal(committed.revision,original.revision+1);
+   assert.equal(committed.model.bookings.length,out?12:13);
+   await open(page);await picker([...files].reverse());await preview(page,false);
+   assert.match(await page.locator('[data-csv-summary]').innerText(),/0 Buchungen neu/);
+   assert.ok(await page.locator('#saveDialog').isHidden());
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await read(),committed);
+   await undo(original);
+  }
+  console.log(name+' · Offener Transfer mit späterem Wallet-Eingang, Wiederimport und Undo in beiden Richtungen');
   for(const boundary of ['end','unknown','start']){
    await reset(boundaryPortfolio(boundary));
    const original=await read();
@@ -1071,7 +1089,7 @@ async function run(name){
   const solanaFee=ledger('Solana-Gebühr.csv',[failedSolanaFee]);
   const disputedFee=ledger('Solana-Konflikt.csv',[failedSolanaFee,{...failedSolanaFee,Status:'Confirmed'}]);
   await picker(disputedFee);await preview();
-  await page.getByText(/widersprüchliche Solana-Belege/).waitFor();
+  await page.locator('#csvReview [data-csv-reason]').filter({hasText:/widersprüchliche Solana-Belege/}).waitFor();
   assert.equal(await page.locator('#saveDialog').isVisible(),false);
   await page.locator('#cancelDialog').click();await closed();
   assert.deepEqual(await readDisk(page),feeDisk);
@@ -1448,7 +1466,7 @@ async function run(name){
   const beforeCredit=await read();
   const creditFields=()=>page.locator('[data-bitpanda-credit]');
   const openCreditFields=async()=>{
-   await page.getByText('EUR-Gutschrift mit Gebühr anhand eines separaten Bitpanda-Belegs prüfen.',{exact:true}).click();
+   await page.locator('[data-import-case]').getByText('EUR-Gutschrift mit Gebühr anhand eines separaten Bitpanda-Belegs prüfen.',{exact:true}).click();
    await creditFields().getByText('Bitpanda-Beleg · Synthetic EUR · EUR',{exact:true}).waitFor();
   };
   const checkCredit=async reference=>{
@@ -1471,7 +1489,7 @@ async function run(name){
 
   await picker(bitpandaCreditFile());await preview();await openCreditFields();
   await checkCredit(bitpandaCreditRow['Transaction ID']);
-  await page.getByText(/Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung/).waitFor();
+  await page.locator('[data-import-case]').getByText(/Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung/).waitFor();
   await page.getByText('+100.5 EUR',{exact:true}).waitFor();
   const confirmedCredit=page.locator('[data-confirmed-credit]');
   await confirmedCredit.getByText('100.75 EUR brutto − 0.25 EUR Gebühr = 100.5 EUR netto',{exact:true}).waitFor();
@@ -1497,7 +1515,7 @@ async function run(name){
 
   await open(page);
   await picker(bitpandaCreditFile());await preview();
-  await page.getByText(/Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung/).waitFor();
+  await page.locator('[data-import-case]').getByText(/Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung/).waitFor();
   assert.equal(await page.locator('#saveDialog').isVisible(),false);
   await page.locator('#cancelDialog').click();await closed();
   assert.deepEqual(await read(),postedCredit);
@@ -1506,7 +1524,7 @@ async function run(name){
    await restoreThroughUI(target,creditBackup);
    const restored=await read(target);
    await picker(bitpandaCreditFile([bitpandaDependentPurchase]),false,target);await preview(target);
-   await target.getByText(/Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung/).waitFor();
+   await target.locator('[data-import-case]').getByText(/Kauf benötigt eine gesondert belegte EUR-Wallet-Belastung/).waitFor();
    assert.equal(await target.locator('#saveDialog').isVisible(),false);
    assert.deepEqual(portfolioExternalFlows(restored.model),portfolioExternalFlows(postedCredit.model));
    assert.deepEqual(await read(target),restored);

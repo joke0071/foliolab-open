@@ -72,3 +72,18 @@ export function independentWalletFile(){
  return ledger('Independent.csv',[{},debit,{...debit,'Operation Type':'IN','Operation Fees':'0',
   'Operation Hash':hash('c'),'Operation Date':'2025-01-02T12:00:00.000Z'}]);
 }
+
+// Date-ordered movements around an unresolved transfer. The second receipt
+// must neither fund the earlier debit nor erase the missing counterparty.
+export function deferredPair(walletOut=false){
+ const later={...ethIn,'Operation Date':at(8),'Operation Hash':hash('9'),'Operation Amount':'0.5'};
+ if(!walletOut)return [ledger('ETH.csv',[later,ethIn]),kraken(false)];
+ const wallet=ledger('ETH.csv',[later,{...ethIn,'Operation Date':at(1),'Operation Amount':'3','Operation Hash':hash('3')},
+  {...ethIn,'Operation Date':at(2),'Operation Type':'OUT','Operation Amount':'2.01','Operation Fees':'0.01'}]);
+ const exchange=csvFile('Kraken.csv',krakenCSV([
+  {time:'2025-01-01 03:00:00',type:'deposit',subtype:'',asset:'ETH',amount:'2',fee:'0',balance:'2',feecurrency:'ETH'},
+  {time:'2025-01-01 05:00:00',refid:'convert',type:'trade',asset:'ETH',amount:'-1',fee:'0',balance:'1',feecurrency:'ETH'},
+  {time:'2025-01-01 05:00:00',refid:'convert',type:'trade',asset:'EUR',subclass:'fiat',amount:'12',fee:'0',balance:'12',feecurrency:'EUR'},
+ ]));
+ return [wallet,exchange];
+}

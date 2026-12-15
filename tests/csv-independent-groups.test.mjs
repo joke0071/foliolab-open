@@ -220,3 +220,76 @@ test('a uniquely covered flatex sale follows its only possible purchase regardle
   assert.equal(plan(other,files).count,0);
  }
 });
+
+import {deferredPair,depot,flatexCash} from './p0-multi-csv-fixture.mjs';
+test('a later saved wallet receipt cannot release a pending Kraken transfer, fee or sale on reverse reimport',()=>{
+ for(const out of [true,false]){
+  const files=[...deferredPair(out),bitpanda,depot,flatexCash,bittr];
+  const before=blankModel(),expected=plan(before,files);
+  assert.equal(expected.transferProposals.length,1);
+  assert.equal(expected.count,out?12:13,JSON.stringify(expected.reports));
+  const projection=m=>m.bookings.map(b=>[b.id,b.type,b.quantityExact,b.amountExactEUR,b.importSource.sourceId]);
+  const reversed=plan(before,[...files].reverse());
+  assert.deepEqual(projection(reversed.draft),projection(expected.draft));
+  assert.deepEqual(expected.draft.bookings.filter(b=>b.importSource.sourceId==='kraken-uh03-v1').map(b=>b.type).sort(),out?[]:['buy','deposit']);
+  const saved=safeImport(JSON.parse(backup(expected.draft))),original=backup(saved);
+  assert.ok(saved.bookings.every(b=>sourceUnmodified(saved,b)));
+  for(const docs of [files,[...files].reverse()]){
+   const again=plan(saved,docs);
+   assert.equal(again.count,0,JSON.stringify(again.reports));
+   assert.equal(again.evidenceUpdates,0);
+   assert.equal(again.draft,saved);
+   assert.ok(again.findings.some(f=>f.reason.includes('Transfer-Gegenbeleg')));
+   assert.equal(backup(saved),original);
+  }
+  const fresh=ledger('New.csv',[avax('2','10','IN','9')]);
+  assert.equal(plan(saved,[...files,fresh]).count,1);
+ }
+});
+
+test('a late transfer can be confirmed across independent later receipts, never over protected closures',()=>{
+ for(const out of [false,true]){
+  const [wallet,exchange]=deferredPair(out);
+  const later=csvFile(wallet.name,wallet.buffer.toString().replace('2025-01-01T08','2025-01-02T08'));
+  const files=[exchange,later];
+  const initial=plan(blankModel(),files),saved=safeImport(JSON.parse(backup(initial.draft)));
+  const before=backup(saved),retry=plan(saved,files);
+  assert.equal(retry.draft,saved);
+  assert.equal(retry.transferProposals.length,1);
+  const [choice]=retry.transferProposals;
+  const approve=m=>planBookingFileSelection(m,rd6Documents(files),{transfers:{[choice.outgoingIds[0]]:choice.candidateIds[0]}});
+  const result=approve(saved);
+  assert.equal(result.count,out?4:3);
+  assert.equal(result.linkedTransfers,1);
+  assert.deepEqual(result.draft.journalEntries.slice(0,saved.journalEntries.length),saved.journalEntries);
+  const restored=safeImport(JSON.parse(backup(result.draft)));
+  assert.ok(restored.bookings.every(b=>sourceUnmodified(restored,b)));
+  assert.equal(plan(restored,files).draft,restored);
+  assert.deepEqual(restored.positions.map(p=>p.quantityExact).sort(),out?['1','1.49','12']:['0.99','2.5','40']);
+  assert.equal(backup(saved),before);
+  const id=saved.bookings.find(b=>b.type==='deliver_in').positionId;
+  for(const guard of ['snapshot','lot','edited']){
+   const protectedModel=structuredClone(saved);
+   if(guard==='snapshot')protectedModel.snapshots.push({date:'2025-01-02',byPosition:{[id]:1}});
+   if(guard==='lot')protectedModel.positions.find(p=>p.id===id).costBasisExact='1';
+   if(guard==='edited')protectedModel.bookings.find(b=>b.positionId===id).notes='Manuelle Änderung';
+   const old=structuredClone(protectedModel);
+   const held=approve(protectedModel);
+   assert.equal(held.count,0,guard+JSON.stringify(held.reports));
+   assert.deepEqual(protectedModel,old);
+  }
+ }
+});
+
+test('only an explicit flatex tax debit proves a charge on accumulation, never a refund or bare fund event',()=>{
+ const input=statement('account',[movement('A','Einzahlung Testkonto','20'),
+  movement('B','KESt auf Thesaurierung '+isin,'-1','06.02.2001'),
+  movement('C','Thesaurierung '+isin,'-2','06.02.2001'),
+  movement('D','KESt auf Thesaurierung '+isin,'1','06.02.2001')]);
+ const result=plan(blankModel(),[input]);
+ assert.deepEqual(result.draft.bookings.map(b=>b.type),['tax','deposit']);
+ assert.equal(result.draft.positions[0].quantityExact,'19');
+ assert.equal(result.draft.externalCashFlows.length,1);
+ assert.equal(result.findings.length,2);
+ assert.equal(plan(safeImport(JSON.parse(backup(result.draft))),[input]).count,0);
+});
