@@ -40,7 +40,16 @@ export async function navigationFocusBrowserContract({p,nav,record,engine}){
    assert.equal(await menu.locator('[data-page=dashboard]').evaluate(e=>e===document.activeElement),true,'Status actions precede the primary navigation');
    const account=p.locator('#addAccount'),provider=p.locator('#addProvider');
    await p.locator('#sectionNav a').last().focus();await p.keyboard.press('Tab');
-   assert.equal(await account.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab reaches the primary account action after the sub-navigation');
+   const selected=p.locator('#deviceDisplay input:checked');
+   assert.ok(await selected.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')&&
+    getComputedStyle(e.nextElementSibling).outlineStyle==='solid'),'Tab reaches the selected theme with a visible ring');
+   await p.keyboard.press('Tab');
+   const fullscreen=p.locator('#toggleFullscreen');
+   if(await fullscreen.isVisible()){
+    assert.ok(await fullscreen.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),'Fullscreen follows the theme when supported');
+    await p.keyboard.press('Tab');
+   }
+   assert.equal(await account.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab reaches the primary account action after device preferences');
    await p.keyboard.press('Tab');
    assert.equal(await provider.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab reaches the secondary provider action for this populated portfolio');
    await p.keyboard.press('Shift+Tab');
