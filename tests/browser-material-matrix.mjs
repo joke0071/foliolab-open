@@ -26,8 +26,11 @@ async function checkSegment(track){
 async function checkSettings(page,width,capture){
  const section=name=>page.locator('#sectionNav [data-section=more'+name+']').click();
  await section('Accounts');
- await checkSegment(page.locator('.theme-options'));
+ assert.equal(await page.locator('#deviceDisplay').count(),1);
+ assert.ok(await page.locator('#deviceDisplay').isHidden());
  await section('Data');
+ await checkSegment(page.locator('.theme-options'));
+ await capture('display-'+width);
  const summary=page.locator('#dataImportTools>summary');
  await summary.click();
  assert.ok(await page.locator('#dataImportTools[open]').evaluate(panel=>{
@@ -130,23 +133,30 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
          return t.width>0&&r.left<=t.left&&t.right<=r.right&&r.height>=48;
         })));
        }
+       const onboarding=page.locator('#onboarding');
+       assert.ok(await onboarding.isVisible());
+       const depotBox=await onboarding.boundingBox();
        await page.locator('[data-overview-mode=market]').click();
+       assert.equal(await onboarding.isVisible(),state==='filled');
        await page.locator('#marketPanel .market-cell').first().waitFor();
        await checkSegment(page.locator('#overviewMode'));
        await capture(id+'-market');
        const bounds=await page.evaluate(()=>{
         const rect=id=>document.getElementById(id).getBoundingClientRect();
-        const header=rect('mobileHeader'),card=rect('onboarding'),market=rect('marketPanel');
+        const header=rect('mobileHeader'),card=document.querySelector('#dashboardPage .dashboard-overview').getBoundingClientRect(),market=rect('marketPanel');
         const workspace=document.querySelector('.workspace').getBoundingClientRect();
         return {head:header.width,body:card.width,offset:card.left+card.right-workspace.left-workspace.right,
          inside:market.width>0&&market.left>=header.left-1&&market.right<=header.right+1};
        });
        assert.ok(bounds.inside,JSON.stringify(bounds));
        if(width>=1440){
+        assert.ok(Math.abs(depotBox.width-bounds.body)<=1,JSON.stringify({depotBox,bounds}));
         assert.ok(Math.abs(bounds.offset)<=2&&Math.abs(bounds.head-bounds.body)<=1,JSON.stringify(bounds));
         assert.ok(state==='empty'?Math.abs(bounds.body-1040)<=1:bounds.body>1040,JSON.stringify(bounds));
        }
        await page.locator('[data-overview-mode=depot]').click();
+       assert.ok(await onboarding.isVisible());
+       assert.equal(await page.locator('#dashboardActionsIntro').isVisible(),state==='empty');
       }
       if(tab==='more'&&state==='empty')await checkSettings(page,width,capture);
       if(tab==='history'&&state==='empty'){
@@ -164,6 +174,18 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
          text:getComputedStyle(label).color,background:css.backgroundColor};
        }));
        assert.equal(actions.length,2);
+       if(state==='empty'){
+        assert.deepEqual(actions.map(a=>a.id),['openCSVImport','addBooking']);
+        assert.ok(await page.locator(group).evaluate(el=>{
+         const box=n=>n.getBoundingClientRect(),r=box(el);
+         const bottom=document.querySelector('#mobileNav').offsetHeight?box(document.querySelector('#mobileNav')).top:innerHeight;
+         return el.previousElementSibling.matches('p')&&el.nextElementSibling.matches('h3')&&
+          r.top>=box(el.previousElementSibling).bottom&&r.bottom<=box(el.nextElementSibling).top&&
+          r.top>=0&&r.bottom<=bottom;
+        }),id+' entry actions above fold');
+        const [red,,blue]=actions[1].background.match(/\d+/g).map(Number);
+        assert.ok(red>blue,id+' warm secondary action');
+       }
        for(const action of actions){
         assert.ok(action.width>=48&&action.height>=48,JSON.stringify({id,action}));
         const a=luminance(action.text),b=luminance(action.background);
@@ -224,11 +246,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     // The portable backup must not transfer a device's explicit override.
     const more=key=>page.locator('#sectionNav a[data-section=more'+key+']').click();
     const select=value=>page.locator('#deviceDisplay input[value='+value+']').click();
-    await more('Accounts');await select('dark');await more('Data');
+    await more('Data');await select('dark');
     const [file]=await Promise.all([page.waitForEvent('download'),page.locator('#exportBackup').click()]);
     const contents=await readFile(await file.path());
     assert.doesNotMatch(contents.toString(),/foliolab-device-theme|deviceTheme/);
-    await more('Accounts');await select('light');await more('Data');
+    await select('light');
     page.once('dialog',dialog=>dialog.accept());
     await page.locator('#backupFile').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:contents});
     await page.locator('#toast').getByText(/Backup wiederhergestellt/).waitFor();

@@ -321,6 +321,7 @@ function routeHash(destination){
 }
 function sectionHash(destination){
  if(destination==='more'&&['#localDataSafetyHelp','#dataPrivacyNotes'].includes(location.hash))return '#morePrivacy';
+ if(destination==='more'&&['#deviceDisplay','#toggleFullscreen'].includes(location.hash))return '#moreData';
  if(destination==='more'&&linkedDetailId('account'))return '#moreAccounts';
  if(destination==='bookings'&&linkedDetailId('booking'))return '#bookingPanel';
  return sectionViews.resolve(destination,location.hash.slice(1))?location.hash:'';
@@ -1557,7 +1558,7 @@ function renderBookings(){
  const missingLink=linkedId&&!visible.some(row=>row.id===linkedId)?
   '<p id="linkedBookingMissing" tabindex="-1">Die verlinkte Buchung ist im aktuellen Journal nicht verfügbar.</p>':'';
  bookingList.innerHTML=missingLink+startCard+rowsMarkup;
- if(emptyJournal)bookingList.querySelector('.booking-start-card').append(bookingActions);
+ if(emptyJournal)bookingList.querySelector('.booking-start-card>p').after(bookingActions);
 }
 function bookingWritable(){return !busy&&!saving&&!loadFailure&&!otherTabChangedPortfolio;}
 function assertBookingWritable(){if(!bookingWritable())throw Error('Datenstand nicht schreibbar. Abruf abwarten oder neu laden.');}

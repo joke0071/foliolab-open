@@ -77,6 +77,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     const style=getComputedStyle(el);
     return [style.borderWidth,style.backgroundColor,style.whiteSpace,getComputedStyle(el,'::before').content];
    }),['0px','rgba(0, 0, 0, 0)','nowrap','none']);
+   await hidden('#deviceDisplay');
+   await page.locator('#sectionNav [data-section=moreData]').click();
+   await visible('#deviceDisplay');
    const fullscreenSupported=await page.evaluate(()=>document.fullscreenEnabled&&
     typeof document.documentElement.requestFullscreen==='function'&&typeof document.exitFullscreen==='function');
    assert.equal(await header.locator('#toggleFullscreen').count(),0);
@@ -91,6 +94,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     assert.equal(await fullscreen.locator('.fullscreen-enter').isVisible(),true);
     assert.equal(await fullscreen.locator('.fullscreen-exit').isVisible(),false);
    }
+   await page.locator('#sectionNav [data-section=moreAccounts]').click();
    const geometry=await header.locator('.system-heading').evaluate(element=>{
     const line=element.getBoundingClientRect();
     const boxes=[...element.querySelectorAll('h2, a, button')]

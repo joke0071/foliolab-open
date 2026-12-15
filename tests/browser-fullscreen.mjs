@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 
 const base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/';
-const url=new URL('?page=more#moreAccounts',base).href;
+const url=new URL('?page=more#deviceDisplay',base).href;
 const fullscreenQuery='(display-mode: fullscreen)';
 
 for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
@@ -27,7 +27,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(manifest.scope,'./');
   assert.equal(await page.locator('#systemHeader #toggleFullscreen').count(),0);
   assert.equal(await page.locator('#deviceDisplay #toggleFullscreen').count(),1);
-  assert.equal(await page.locator('#moreAccounts #toggleFullscreen').count(),0);
+  assert.equal(await page.locator('.panel:has(#moreAccounts) #toggleFullscreen').count(),0);
+  assert.equal(await page.locator('#sectionNav [aria-current=page]').getAttribute('data-section'),'moreData');
   const record=()=>page.evaluate(async()=>{
    const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
    const db=await openPortfolioDB();

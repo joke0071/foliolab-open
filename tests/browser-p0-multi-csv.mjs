@@ -1418,7 +1418,7 @@ async function run(name){
   // Carry the entire five-provider import across profiles, including matched
   // transfers. The explicitly selected device theme must stay on each side.
   const chooseTheme=async(target,value)=>{
-   await target.goto(app('?page=more#moreAccounts'));
+   await target.goto(app('?page=more#moreData'));
    await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
    await target.locator('#deviceDisplay input[value='+value+']').click();
    assert.equal(await target.locator('html').getAttribute('data-theme'),value);
@@ -1458,7 +1458,7 @@ async function run(name){
    await target.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
    assert.deepEqual(await readDisk(target),disk);
   });
-  await page.locator('#sectionNav [data-section=moreAccounts]').click();
+  await page.locator('#sectionNav [data-section=moreData]').click();
   await page.locator('#deviceDisplay input[value=system]').click();
   console.log(name+' · Six files, encrypted full backup, opposite device themes and reversed reimport without a revision PASS');
 

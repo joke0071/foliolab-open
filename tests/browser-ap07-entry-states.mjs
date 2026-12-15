@@ -223,7 +223,9 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await go('bookings');
    await hidden('#sectionNav');
    assert.equal(await page.locator('.booking-scope').innerText(),'0 Buchungen');
-   await ordered(page.locator('#bookingList .portfolio-start-card'),'h2','.booking-csv-note','button');
+   const entry=page.locator('#bookingList .portfolio-start-card');
+   await ordered(entry,'h2','p:first-of-type','#openCSVImport');
+   await ordered(entry,'#addBooking','h3','.booking-csv-note');
    await go('positions');
    await hidden('#addWallet');
    assert.equal(await page.locator('#mobileContext .entry-title').innerText(),'0 Positionen');

@@ -2991,11 +2991,16 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #marketHeading{font-size:1rem}
 #marketGrid{display:grid;grid-template-columns:repeat(7,minmax(max(44px,2.75rem),1fr));overflow-x:auto;scroll-snap-type:x proximity;overscroll-behavior-x:contain}
 #marketGrid[data-more-right]{mask-image:linear-gradient(90deg,#000 calc(100% - 14px),transparent)}
-.market-cell{scroll-snap-align:start;display:grid;grid-template-rows:1.75rem auto minmax(.75rem,max-content) 48px minmax(.75rem,max-content);justify-items:center;align-content:start;align-items:center;gap:2px;background:transparent;color:inherit;padding:3px 0;border:none;border-radius:8px;font:inherit;min-width:0;min-height:44px;font-variant-numeric:tabular-nums}
+.market-cell{scroll-snap-align:start;display:grid;grid-template-rows:1.75rem auto minmax(.75rem,max-content) auto minmax(.75rem,max-content);justify-items:center;align-content:start;align-items:center;gap:2px;background:transparent;color:inherit;padding:3px 0;border:none;border-radius:8px;font:inherit;min-width:0;min-height:44px;font-variant-numeric:tabular-nums}
 .market-label{display:grid;text-align:center;font-size:.6875rem;font-weight:550;line-height:1.2}
 .market-label span,.market-cell b,.market-cell small{white-space:nowrap}
 .market-cell b{font-size:.8125rem;line-height:1.35}
-.market-cell small{min-height:.75rem;font-size:.625rem;color:var(--muted);line-height:1}
+.market-cell small{min-height:1.2em;font-size:.625rem;color:var(--muted);line-height:1.2}
+.market-cell .market-rail{margin-block:4px}
+@media(min-width:360px){
+ #marketGrid{grid-template-columns:repeat(7,minmax(max(48px,2.75rem),1fr))}
+ .market-cell small{font-size:.6875rem}
+}
 .market-cell.market-old b{text-decoration:underline dotted;text-underline-offset:3px}
 .market-rail{display:block;width:12px;height:48px;border:1px solid #91b0d1;border-radius:12px;background:linear-gradient(#e8f1fc,#f6f9fd);position:relative}
 .market-rail i{position:absolute;inset-inline-start:50%;transform:translate(-50%,50%);width:8px;height:8px;border-radius:50%;background:var(--market-blue)}
@@ -3211,6 +3216,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .entry-prompt{overflow-wrap:anywhere}
 :is(#positionList,#historyChart,#providerSettings,#miniChart,#providerOverview)>.portfolio-start-card ul{margin-top:14px}
 :is(#miniChart,#providerOverview)>.portfolio-start-card{overflow-wrap:anywhere}
+.overview-market #dashboardPage #onboarding:has(>#dashboardActionsIntro:not([hidden])){display:none}
 .overview-market :is(#miniChart,#providerOverview)>.portfolio-start-card{display:contents}
 .overview-market :is(#miniChart,#providerOverview)>.portfolio-start-card>ul{display:none}
 .overview-market :is(#miniChart,#providerOverview)>.portfolio-start-card>p{margin:0;padding-block:8px 12px;line-height:1.5}
@@ -4136,7 +4142,7 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
  background:var(--primary);color:var(--on-primary);min-height:48px
 }
 #bookingList .booking-start-card #addBooking.btn.outline{
- background:var(--tonal);color:var(--on-tonal);min-height:48px;
+ background:var(--pill);color:var(--ink);min-height:48px;box-shadow:none;
  border-block:3px solid transparent;background-clip:padding-box
 }
 

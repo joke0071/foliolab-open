@@ -18,7 +18,7 @@ await page.route('**/api/market',route=>{
  const values=[23.45,26.5,3.63,121,4026,104300,31];
  const rows=indicators.map(({id,primary:[provider,series]},i)=>({
   id,provider,series,value:values[i],observed:at.slice(0,10),fetched:at,expires:now+3600000,
-  range:{low:0,high:values[i]*2,lowDate:'2025-11-29',highDate:'2026-10-01',from:'2025-11-29'}
+  range:{low:id==='gold'?1157:id==='btc'?43028:0,high:values[i]*2,lowDate:'2025-11-29',highDate:'2026-10-01',from:'2025-11-29'}
  }));
  Object.assign(rows[0],{value:66,classification:'Optimistisch',momentum:.042,volatility:.118,range:{low:0,high:100}});
  rows[2]={id:'fed',provider:'fred',series:'DFF',state:'unavailable',retryAfter:now+3600000,upstreamNote:'FRED DFF · HTTP 503'};
@@ -49,7 +49,8 @@ try{
   persist(m);
  });
  await page.reload();await page.locator('[data-allocation-unit=percent]').tap();assert.equal(requests,0);
- for(const width of [320,390,430,1024,1440]){
+ for(const width of [320,360,390,412,430,1024,1440]){
+  await page.emulateMedia({colorScheme:width===412?'dark':'light'});
   await page.setViewportSize({width,height:820});
   const go=tab=>page.locator('[data-page="'+tab+'"]:visible').tap();
   await go('positions');
@@ -83,6 +84,18 @@ try{
     inside:[...el.querySelectorAll('.market-label span,b,small')].every(child=>{const text=document.createRange();text.selectNodeContents(child);const box=text.getBoundingClientRect();return !box.width||(box.left>=r.left-.5&&box.right<=r.right+.5);})};
   }));
   assert.ok(dimensions.every(r=>r.x>=0&&r.right<=width+.1&&r.w>=44&&r.h>=44&&r.inside&&r.tab.includes('tabular-nums')),width+' '+JSON.stringify(dimensions));
+  assert.deepEqual(await cells.locator('small:last-child').allTextContents(),['0','0','','0','1.157','43.028','0']);
+  for(const [i,low] of [[4,'1.157'],[5,'43.028']]){
+   assert.ok((await cells.nth(i).getAttribute('aria-description')).startsWith('Tief '+low+' · Hoch '));
+  }
+  assert.equal(await cells.nth(2).getAttribute('aria-description'),null);
+  const bounds=await cells.evaluateAll(nodes=>nodes.map(cell=>{
+   const rail=cell.querySelector('.market-rail').getBoundingClientRect();
+   const low=cell.lastElementChild.getBoundingClientRect();
+   return {gap:low.top-rail.bottom,left:low.left,right:low.right};
+  }));
+  assert.ok(bounds.every((r,i)=>r.gap>=5&&(!i||r.left-bounds[i-1].right>=4)),JSON.stringify(bounds));
+  if(width>=360)assert.ok(dimensions.every(r=>r.w>=48));
   const rails=await cells.locator('.market-rail').evaluateAll(ns=>ns.map(n=>n.getBoundingClientRect().top));
   assert.ok(rails.every(y=>Math.abs(y-rails[0])<1),'aligned even without bounds');
   assert.equal(await page.locator('#marketGrid').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
@@ -154,5 +167,5 @@ try{
   assert.equal(await market.isVisible(),false);assert.equal(await wordmark.isVisible(),true);
  }
  await page.locator('#mobileNav [data-page=dashboard]').tap();assert.ok(await wordmark.isVisible());
- console.log('Position legend and market header 320/390/430/1024/1440 · seven targets, no clipping, units, detail touch, no cold requests, IndexedDB and partial/offline fallback PASS');
+ console.log('Position legend and market header 320/360/390/412/430/1024/1440 · seven targets, no clipping, units, detail touch, no cold requests, IndexedDB and partial/offline fallback PASS');
 }finally{await browser.close();}

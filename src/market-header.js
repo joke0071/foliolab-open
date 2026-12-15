@@ -141,6 +141,8 @@ export function createMarketHeader(){
    b.setAttribute('aria-label',spec.name+' · '+(valid?displayValue(row.value,spec.id)+' '+(spec.unit||'')+' · '+dateLabel(row.observed,spec.monthly):value.textContent)+' · Details');
    top.textContent=range?displayValue(range.high,spec.id,true):'';
    base.textContent=range?displayValue(range.low,spec.id,true):'';
+   if(range)b.setAttribute('aria-description','Tief '+displayValue(range.low,spec.id)+' · Hoch '+displayValue(range.high,spec.id));
+   else b.removeAttribute('aria-description');
    dot.hidden=!range||range.high===range.low;
    if(!dot.hidden)dot.style.bottom=(100*(row.value-range.low)/(range.high-range.low))+'%';
    if(!valid)missing++;

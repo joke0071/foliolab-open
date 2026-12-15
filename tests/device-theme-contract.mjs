@@ -13,6 +13,8 @@ export async function deviceThemeContract(page,nav,ready,engine,out){
  await page.emulateMedia({colorScheme:'light'});
  await nav('more');
  await page.locator('#sectionNav [data-section=moreAccounts]').click();
+ assert.ok(await page.locator('#deviceDisplay').isHidden());
+ await page.locator('#sectionNav [data-section=moreData]').click();
  await expectTheme('system','light');
  await page.evaluate(()=>{window.themeDocument=true;});
  const boxes=await page.locator('#deviceDisplay input').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));
