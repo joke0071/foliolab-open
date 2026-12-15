@@ -63,7 +63,7 @@ export async function runImportBatchUndo(name,base){
  const importCSV=async(page,file,key=false)=>{
   await choose(page,file,key);
   await shown(page.getByRole('heading',{name:'Importvorschau',exact:true}));
-  await page.getByRole('button',{name:'Import übernehmen',exact:true}).click();
+  await page.getByRole('button',{name:'Importieren',exact:true}).click();
   await hidden(dialog(page));await shown(page.locator('#undoBookingAction'));
  };
  const confirm=page=>page.locator('#saveDialog');
@@ -191,6 +191,7 @@ export async function runImportBatchUndo(name,base){
   assert.deepEqual(await read(page),seven);
 
   await choose(page,alteredCash);await shown(page.getByRole('heading',{name:'Importvorschau',exact:true}));
+  await page.locator('[data-import-details] > summary').click();
   assert.match(await page.locator('#csvReview').innerText(),/widerspricht dem zurückgenommenen Import/);
   assert.ok(await confirm(page).isHidden());await close(page);
   assert.deepEqual(await read(page),seven);

@@ -102,7 +102,9 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
  const owners=new Map([...(plan.transferAccounts??[]),...draft.accounts].map(a=>[a.id,a]));
  const lookup=new Map([...draft.bookings,...(plan.transferBookings??[])].map(b=>[b.id,b]));
  const dismissed=finding=>retained.has(changeKey(finding))&&changedEvidence(finding.reason);
- const open=plan.decisions.length+plan.transferProposals.length+plan.findings.filter(f=>!f.ignored&&!dismissed(f)).length;
+ const documentary=f=>f.ignored||f.reason==='Stückneutrale Depotumbuchung.'||f.reason==='Ledger Live: Operation ohne belegte Bestandswirkung.';
+ const informational=plan.findings.filter(documentary);
+ const open=plan.decisions.length+plan.transferProposals.length+plan.findings.filter(f=>!documentary(f)&&!dismissed(f)).length;
  const impacts=new Map();
  for(const p of draft.positions){
   const previous=before.get(p.id)?.quantityExact??'0';
@@ -168,6 +170,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
   'dependent-group':'Zuerst die offenen Vorgänger im selben Quellbereich klären.',
  };
  for(const finding of plan.findings){
+  if(documentary(finding))continue;
   if(plan.findings.length<20||finding.bankKey||finding.fiatCredit||changedEvidence(finding.reason)){
    individual.push(finding);continue;
   }
@@ -203,9 +206,20 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
     '<option value="separate">Eigenständige Gutschrift buchen</option></select></label>':'')+
    (changedEvidence(finding.reason)?'<button type="button" class="btn outline" data-import-retain="'+esc(changeKey(finding))+'" aria-pressed="'+dismissed(finding)+'">Gespeicherten Beleg behalten</button>':'')+'</details>'),
  ];
+ const duplicates=plan.reports.reduce((n,r)=>n+(r.duplicates??0)+(r.repeated??0),0);
+ const profiles=[...new Set(documents.filter(d=>!d.failed).map(d=>CSV_PROFILE_NAMES[d.kind]))];
+ const status=[profiles.length?'Format erkannt · '+profiles.join(', '):'Format prüfen',
+  plan.count+' neu',duplicates+(duplicates===1?' Duplikat übersprungen':' Duplikate übersprungen'),open+' offen'];
+ if(evidence)status.push(summary[1]);
+ if(plan.linkedTransfers)status.push(summary[2]);
+ const profileChoices=documents.map((file,index)=>file.profiles?
+  '<label class="field"><span>'+esc(file.name)+' · Format wählen</span><select data-csv-profile-choice="'+index+'"><option value="">Nicht eindeutig</option>'+
+   file.profiles.map(kind=>'<option value="'+kind+'">'+esc(CSV_PROFILE_NAMES[kind])+'</option>').join('')+'</select></label>':'').join('');
  const impactRows=[...impacts].map(([id,assets])=>[id,[...assets].filter(([,delta])=>delta!==0n)]).filter(([,assets])=>assets.length);
  const markup='<section class="native-import-preview" aria-labelledby="csvReviewHeading">'+
-  '<h3 id="csvReviewHeading" tabindex="-1">Importvorschau</h3><ul class="native-import-summary">'+summary.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul>'+
+  '<h3 id="csvReviewHeading" tabindex="-1">Importvorschau</h3><p data-csv-summary>'+esc(status.join(' · '))+'</p>'+profileChoices+
+  (draft===model?'<p>'+esc(open?'Keine eindeutigen Vorgänge. Offene Belege in den Details prüfen.':'Keine neuen Buchungen oder Belege. Nichts gespeichert.')+'</p>':'')+
+  '<details data-import-details><summary>Details</summary><ul class="native-import-summary">'+summary.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul>'+
   (causes.size?'<ul>'+plan.reports.map(r=>'<li>'+esc(r.provider+' · '+(r.bookings??0)+' neue Buchungen'+(r.blocked?' · '+r.blocked:''))+'</li>').join('')+'</ul>':'')+
   (newAccounts.length?'<h4>Neue Konten</h4><ul>'+newAccounts.map(a=>'<li>'+esc(accountLabel(a))+'</li>').join('')+'</ul>':'')+
   '<h4>Saldoänderungen je Konto</h4>'+(impactRows.length?'<ul>'+impactRows.map(([id,assets])=>'<li><strong>'+esc(accountLabel(accounts.get(id)))+'</strong><span>'+
@@ -233,10 +247,12 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
    esc(c.gross+' EUR brutto − '+c.fee+' EUR Gebühr = '+c.net+' EUR netto')+'</p>'+
    '<button type="button" class="btn outline" data-remove-bitpanda-credit="'+esc(c.id)+'">Belegbestätigung entfernen</button></fieldset>').join('')+
   (rows.length?'<h4>Offene Vorgänge</h4>'+rows.join(''):'')+
+  (informational.length?'<details><summary>Hinweise ohne Buchungswirkung</summary><ul>'+informational.map(f=>
+   '<li>'+esc([f.files.join(', '),f.line?'Zeile '+f.line:null,f.reason].filter(Boolean).join(' · '))+'</li>').join('')+'</ul></details>':'')+
   bitpandaOperationMarkup(plan.reports)+
   krakenGroupMarkup(plan.bookingGroups??[])+
-  '<details><summary>Dateien und Formatdetails</summary>'+csvIntakeMarkup(documents)+'</details></section>';
- return {markup,open,summary:summary.join(' · ')};
+  '<details><summary>Dateien und Formatdetails</summary>'+csvIntakeMarkup(documents)+'</details></details></section>';
+ return {markup,open,duplicates,summary:summary.join(' · ')+' · '+status[2]};
 }
 
 export function onCSVFileDrop(target,read){

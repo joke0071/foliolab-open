@@ -2,7 +2,7 @@ import {importWasDeleted} from './import-identity.js';
 /** UH03: native source observations orchestrate the existing journal only. */
 import {parseBitpandaCSV,canonicalBitpandaType,bitpandaBookingIssues} from './bitpanda-preview.js';
 import {sourceDigest,importSourceKey,sourceUnmodified,bookingOwnership,validateImportSource,nativeImportAsset,importTransactionHash} from './import-identity.js';
-import {executeTransaction,ledgerQuantityAudit,validateJournalEntry,nextJournalSequence,openingOverlap,openingOverlapText,journalOpeningIndex,applyJournalCostReplay} from './transactions.js';
+import {appendCSVTransaction,transactionAppendDraft,ledgerQuantityAudit,validateJournalEntry,nextJournalSequence,openingOverlap,openingOverlapText,journalOpeningIndex,applyJournalCostReplay} from './transactions.js';
 import {BITPANDA_SOURCE,bitpandaWithdrawalId,bitpandaWithdrawalDigest,validateBitpandaWithdrawals} from './bitpanda-withdrawal-evidence.js';
 import {setArchivePresentation} from './booking-history.js';
 import {units,exact,div} from './decimal.js';
@@ -422,11 +422,11 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
     fail('EUR-Gutschrift überschneidet sich mit einer bereits gebuchten Bewegung. Reihenfolge zuerst abgleichen.','chronology-open');
    if(nativeAccounting&&draft.journalEntries.some(entry=>entry.source===BITPANDA_SOURCE&&entry.sourceTime>sourceTime&&
    entry.postings.some(post=>affected.has(post.positionId))))fail('Bitpanda-Vorgang liegt vor einer bereits gebuchten Bewegung im Quellbereich. Chronologie zuerst abgleichen.','chronology-open');
-   const candidate=structuredClone(draft);
+   const candidate=transactionAppendDraft(draft);
    for(const [i,{action,member}]of planned.entries()){
     occurrence=member.occurrences[0];
     executing=true;
-    const b=executeTransaction(candidate,{...action,id:'uh03bp:'+row.id+':'+i});
+    const b=appendCSVTransaction(candidate,{...action,id:'uh03bp:'+row.id+':'+i});
     executing=false;
     const journal=candidate.journalEntries.find(entry=>entry.id===b.journalEntryId);
     journal.source=BITPANDA_SOURCE;
@@ -447,7 +447,7 @@ export function previewBitpandaImport(model,inputs,assignments,options={}){
     origins[i].ownedSnapshot=bookingOwnership(candidate,b);b.importSource=validateImportSource(origins[i],b.accountId);
    }
    if(nativeAccounting)applyJournalCostReplay(candidate,[...affected]);
-   if(!ledgerQuantityAudit(candidate).ok)fail('Journal und Bestände widersprechen sich.');
+   else if(!ledgerQuantityAudit(candidate).ok)fail('Journal und Bestände widersprechen sich.');
    if(fiatCredit)reserve(fiatCredit.positionId,units(fiatCredit.net));
    Object.assign(draft,candidate);for(const id of affected)touched.add(id);ready++;groups.push({...group,status:'ready',actions,
     ...(fiatCredit?{confirmedCredit:{...fiatCredit,id:row.id,fileIndex:row.fileIndex,line:row.line}}:{})});

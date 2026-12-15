@@ -5,7 +5,7 @@ import {validateBitcoinBridgeProof,validateKrakenBitcoinBridges,krakenBridgeFor,
 /** UH03: orchestration over the existing transaction journal, never a second financial engine. */
 import {needsKrakenTrades} from './kraken-trades.js';
 import {KRAKEN_LEDGER_CONFLICT,prepareKrakenSourcePlan,krakenAutoallocationPairs} from './kraken-source-plan.js';
-import {executeTransaction,ledgerQuantityAudit,validateJournalEntry,nextJournalSequence,openingOverlap,openingOverlapText,journalOpeningIndex,applyJournalCostReplay} from './transactions.js';
+import {appendCSVTransaction,transactionAppendDraft,ledgerQuantityAudit,validateJournalEntry,nextJournalSequence,openingOverlap,openingOverlapText,journalOpeningIndex,applyJournalCostReplay} from './transactions.js';
 import {KRAKEN_SOURCE,krakenWithdrawalId,withdrawalDigest,validateKrakenWithdrawals} from './kraken-withdrawal-evidence.js';
 import {sourceDigest,sourceUnmodified,bookingOwnership,importSourceKey,validateImportSource,krakenAssetCode,nativeImportAsset,importTransactionHash} from './import-identity.js';
 import {units,exact,div} from './decimal.js';
@@ -532,9 +532,9 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    if(balanceFailures.length)unsupported(balanceFailures[0].reason);
    if(draft.bookings.some(b=>b.id!==openings.get(b.positionId)?.id&&b.importSource?.sourceId!==sourceId&&[b.positionId,b.targetPositionId,b.cashPositionId].some(id=>touched.has(id))))unsupported('Andere oder manuelle Buchungen benötigen einen ausdrücklichen Quellenabgleich.');
    for(const id of touched){const p=draft.positions.find(p=>p.id===id);if(!nativeAccounting&&p.kind==='crypto'&&(p.costBasisExact!=null||p.costBasisEUR!=null||p.realizedPnLExact!=null||p.realizedPnLEUR!=null))unsupported('Vorhandene bestätigte Kostenbasis oder realisierte Ergebnisse zuerst fachlich abgleichen.');}
-   const candidate=structuredClone(draft);
+   const candidate=transactionAppendDraft(draft);
    for(const [i,action] of actions.entries()){
-    const b=executeTransaction(candidate,{...action,id:'uh03:'+group.id+':'+i,
+    const b=appendCSVTransaction(candidate,{...action,id:'uh03:'+group.id+':'+i,
      ...(group.fiatExchange?{krakenFiatExchange:{...group.fiatExchange,predecessorFeeId}}:{})},{
      sourceQualifiedUSDPrincipal:action.fxRate===FX_UNKNOWN&&(mixed||nativeUSDPrincipal(group)),
      sourceQualifiedKrakenMixedAllocation:mixed,
@@ -568,7 +568,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    }
    for(const [id,n] of expected)if(qty(candidate.positions.find(p=>p.id===id))!==n)unsupported('Gebuchte Menge und exakter Kraken-Folgesaldo widersprechen sich.');
    if(nativeAccounting)applyJournalCostReplay(candidate,[...touched]);
-   if(!ledgerQuantityAudit(candidate).ok)unsupported('Journal stimmt nicht mit den Beständen überein.');
+   else if(!ledgerQuantityAudit(candidate).ok)unsupported('Journal stimmt nicht mit den Beständen überein.');
    if(bridge)candidate.version=Math.max(candidate.version,5);validateKrakenBitcoinBridges(candidate);validateKrakenEthereumBridges(candidate);validateKrakenSolanaBridges(candidate);
    if(mixedAllocation)for(const id of mixedAllocation.ledgerIds)usedMixedLedgerIds.add(id);
    if(group.fiatExchange)usedFiatFeeIds.add(group.fiatExchange.feeId);

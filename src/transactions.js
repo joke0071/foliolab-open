@@ -1232,6 +1232,16 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
    evidenceIds:[v.krakenFiatExchange.feeId],krakenFiatExchange:structuredClone(v.krakenFiatExchange)}:{})};
  return validateJournalEntry(entry);
 }
+// Append-only staging. Positions and opening snapshots can change. Prior
+// events are read by replay, never edited by an append. Keep their arrays
+// detached so a failed source group cannot leave a partial posting behind.
+export function transactionAppendDraft(model){
+ return {...model,positions:structuredClone(model.positions),
+  openingPositions:(model.openingPositions??[]).map(o=>({...o})),
+  bookings:[...model.bookings],journalEntries:[...(model.journalEntries??[])],
+  externalCashFlows:[...(model.externalCashFlows??[])]};
+}
+
 /**
  * Atomic journal operation. Chronological appends are the default. Exact flatex
  * EUR cash reimports may use the original date and still have to pass replay.
@@ -1239,14 +1249,22 @@ function postingsFor(copy,p,kind,v,qty,fee,tax,fx,cash,linkedCash,previousQuanti
  * @param {object} input
  * @returns {Transaction}
  */
-export function executeTransaction(model,input,{sonicPayment=null,sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false,sourceQualifiedKrakenMixedAllocation=false,sourceQualifiedKrakenFiatExchange=false}={}){
+export function executeTransaction(model,input,options){
+ return appendTransaction(model,input,structuredClone,options);
+}
+
+export function appendCSVTransaction(model,input,options){
+ return appendTransaction(model,input,transactionAppendDraft,options);
+}
+
+function appendTransaction(model,input,copyDraft,{sonicPayment=null,sourceQualifiedUSDPrincipal=false,sourceQualifiedKrakenBuy=false,sourceQualifiedKrakenCash=false,verifiedCashReimport=false,sourceQualifiedKrakenMixedAllocation=false,sourceQualifiedKrakenFiatExchange=false}={}){
  if(!TX_TYPES[input?.type]||input.type==='flatex_cancellation')throw Error('Buchungstyp wird nicht unterstützt.');
  if(!dateOk(input.date))throw Error('Ungültiges Datum.');
  // A form's FX text is never permission to bypass historical FX/fee evidence.
  // Only the complete native source orchestration may request this bounded mode.
  if(input.fxRate===FX_UNKNOWN&&sourceQualifiedUSDPrincipal!==true&&sourceQualifiedKrakenBuy!==true&&sourceQualifiedKrakenCash!==true)
   throw Error('Bitte eine gültige Zahl als historischen Wechselkurs eingeben.');
- const copy=structuredClone(model),p=pos(copy,input.positionId),kind=input.type,previousIsin=p.isin;
+ const copy=copyDraft(model),p=pos(copy,input.positionId),kind=input.type,previousIsin=p.isin;
  if(input.opening){
   if(!['deposit','deliver_in'].includes(kind)||(kind==='deposit')!==(p.kind==='cash')||q(p)!==0n||
    input.cashPositionId||input.targetPositionId||copy.journalEntries.some(e=>e.postings.some(post=>post.positionId===p.id)))

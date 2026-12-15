@@ -29,7 +29,7 @@ const dateLike=value=>/^(?:\d{4}-\d\d?-\d\d?|\d\d?\.\d\d?\.\d{4})/.test(value?.t
 const numberLike=value=>/^[+-]?\d[\d.,]*(?:e[+-]?\d+)?$/i.test(value?.trim());
 const widthLike=(cells,width,short)=>cells.length===width||short&&cells.length===width-1;
 
-function headerCandidates(raw){
+function headerCandidates(raw,profileChoice){
  const candidates=[];
  for(const delimiter of [';',',','\t']){
   const {records}=readCSVRecords(raw,{delimiter,maxRecords:24,scan:true});
@@ -64,11 +64,20 @@ function headerCandidates(raw){
  const ranked=(native.length?native:candidates).sort((a,b)=>
   Number(b.valid)-Number(a.valid)||b.score-a.score||
   Number(b.kind==='generic')-Number(a.kind==='generic')||a.index-b.index);
- const winner=ranked[0];
+ let winner=ranked[0];
  if(!winner)return null;
  const tied=ranked.find(c=>c!==winner&&(c.kind!==winner.kind||c.delimiter!==winner.delimiter)&&
   c.valid===winner.valid&&c.score===winner.score&&(native.length||c.kind===winner.kind&&c.index===winner.index));
- if(tied&&(native.length||winner.kind==='generic'))throw Object.assign(Error('CSV-Profil oder Trennzeichen ist mehrdeutig. Bitte das Originalformat prüfen.'),{line:Math.min(winner.record.line,tied.record.line)});
+ if(tied&&(native.length||winner.kind==='generic')){
+  const choices=ranked.filter(c=>c.valid&&winner.valid&&c.record.line===winner.record.line&&c.score===winner.score&&
+   ['flatex','ledger','bittr','kraken','bitpanda'].includes(c.kind));
+  const profiles=[...new Set(choices.map(c=>c.kind))].filter(kind=>
+   new Set(choices.filter(c=>c.kind===kind).map(c=>c.delimiter)).size===1);
+  if(profiles.length<2||!profiles.includes(profileChoice))
+   throw Object.assign(Error('CSV-Profil oder Trennzeichen ist mehrdeutig. Bitte das Originalformat prüfen.'),
+    {line:Math.min(winner.record.line,tied.record.line),profiles:profiles.length>1?profiles:null});
+  winner=choices.find(c=>c.kind===profileChoice);
+ }
  // Start at the first recognizable header of this profile to surface repeats.
  return ranked.filter(c=>c.kind===winner.kind&&c.delimiter===winner.delimiter&&c.valid===winner.valid).reduce((first,c)=>c.index<first.index?c:first,winner);
 }
@@ -137,7 +146,7 @@ function rowFindings(kind,document){
  return findings;
 }
 
-export function inspectCSVBytes(input,{name='CSV',category=null}={}){
+export function inspectCSVBytes(input,{name='CSV',category=null,profileChoice}={}){
  const bytes=input instanceof ArrayBuffer?new Uint8Array(input):input;
  let kind='unknown',header;
  try{
@@ -147,7 +156,7 @@ export function inspectCSVBytes(input,{name='CSV',category=null}={}){
   // A lossy probe can identify an ASCII native signature after a decoding error.
   // Only Flatex may then use its separate decoder on the original buffer.
   const probe=text??new TextDecoder('utf-8').decode(bytes);
-  if(probe.trim())header=headerCandidates(probe);
+  if(probe.trim())header=headerCandidates(probe,profileChoice);
   if(header)kind=header.kind;
   if(kind==='flatex'){
    const document=readFlatexNativeBytes(bytes,{header:{line:header.record.line,delimiter:header.delimiter}});
@@ -181,6 +190,6 @@ export function inspectCSVBytes(input,{name='CSV',category=null}={}){
  }catch(error){
   const prefix=kind==='unknown'?'':CSV_PROFILE_NAMES[kind]+': ';
   const message=error.message.startsWith(prefix)?error.message:prefix+error.message;
-  return {name,category,kind,rows:null,findings:[{line:error.line??header?.record.line??null,message}],failed:true};
+  return {name,category,kind,rows:null,...(error.profiles?{profiles:error.profiles}:{}),findings:[{line:error.line??header?.record.line??null,message}],failed:true};
  }
 }

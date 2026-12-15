@@ -3727,6 +3727,14 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
   max-width: 100%;
   min-width: 0;
 }
+#csvFileDropZone {
+  border: 2px dashed var(--outline, currentColor);
+  border-radius: 0.875rem;
+  padding: 0.875rem;
+  overflow-wrap: anywhere;
+}
+#csvFileDropZone:focus-within { border-color: var(--primary); }
+[data-csv-summary] { line-height: 1.5; overflow-wrap: anywhere; }
 #csvFile {
   max-width: 100%;
   min-width: 0;

@@ -71,7 +71,7 @@ try{
  const startState=await read(page);
  assert.equal(startState.m.bookings.length,0);
  await picker(page,input(history,'Januar.csv'));
- await ready(page,'Import übernehmen');
+ await ready(page,'Importieren');
  await save(page);await closed(page);
  const prior=await read(page);
  expectCash(prior,120,12);
@@ -79,9 +79,9 @@ try{
 
  await page.setViewportSize({width:320,height:844});
  await picker(page,followup);
- await ready(page,'Import übernehmen');
+ await ready(page,'Importieren');
  assert.ok(await page.locator('#csvReviewHeading').isVisible());
- assert.match(await page.locator('#csvReview').innerText(),/flatex/i);
+ assert.match(await page.locator('[data-csv-summary]').innerText(),/flatex.*1 neu · 12 Duplikate übersprungen/i);
  assert.ok(await noOverflow(page),'320 CSS pixels');
  assert.deepEqual(await read(page),prior);
  await page.setViewportSize({width:390,height:844});
@@ -100,14 +100,14 @@ try{
  console.log('Vollständiger Wiederimport: 1 App-Tipp plus Dateiauswahl, kein Schreibvorgang.');
 
  const delta=input([credit('NEXT',11),credit('NEXT-2',12)]);
- await picker(page,delta);await ready(page,'Import übernehmen');
+ await picker(page,delta);await ready(page,'Importieren');
  await armStop(page,'before');
  await save(page);await page.waitForFunction(()=>window.csvCommitPaused);
  await page.reload();await nav(page);
  const beforeAttempt=await read(page);
  assert.deepEqual(beforeAttempt,committed);
 
- await picker(page,delta);await ready(page,'Import übernehmen');
+ await picker(page,delta);await ready(page,'Importieren');
  await armStop(page,'after');await save(page);await page.waitForFunction(()=>window.csvCommitPaused);
  await page.reload();await nav(page);
  await page.locator('#undoBookingAction').waitFor();
@@ -120,7 +120,7 @@ try{
  const other=await context.newPage();await start(other);await nav(other);
  const concurrent=input([credit('CONCURRENT',7)]);
  await Promise.all([picker(page,concurrent),picker(other,concurrent)]);
- await Promise.all([ready(page,'Import übernehmen'),ready(other,'Import übernehmen')]);
+ await Promise.all([ready(page,'Importieren'),ready(other,'Importieren')]);
  await Promise.all([save(page),save(other)]);
  await Promise.race([closed(page),closed(other)]);
  const raced=await read(page);
@@ -130,7 +130,7 @@ try{
  await page.reload();await nav(page);
 
  const failing=input([credit('RETRY',5)]);
- await picker(page,failing);await ready(page,'Import übernehmen');
+ await picker(page,failing);await ready(page,'Importieren');
  await page.evaluate(()=>{
   const put=IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put=function(record,key){
@@ -142,7 +142,7 @@ try{
  const failed=await read(page);
  assert.equal(failed.revision,raced.revision);assert.deepEqual(failed.m,raced.m);
  await page.reload();await nav(page);
- await picker(page,failing);await ready(page,'Import übernehmen');
+ await picker(page,failing);await ready(page,'Importieren');
  await page.locator('#saveDialog').evaluate(button=>{button.click();button.click();});
  await closed(page);
  const retried=await read(page);
@@ -151,7 +151,7 @@ try{
  console.log('Konkurrierende Tabs und Doppeltipp: genau eine Revision je Stapel. Quota-Fehler: keine Buchung, erneuter Import vollständig.');
 
  const wrong=input([credit('UNDO',10)]);
- await picker(page,wrong);await ready(page,'Import übernehmen');await save(page);await closed(page);
+ await picker(page,wrong);await ready(page,'Importieren');await save(page);await closed(page);
  expectCash(await read(page),190,18);
  await page.locator('#undoBookingAction').tap();
  await page.getByText('Buchungsänderung rückgängig gemacht.',{exact:true}).first().waitFor();
@@ -186,7 +186,7 @@ try{
  try{
   const p=await extra.newPage();await start(p);await nav(p);
   const empty=await read(p);
-  await picker(p,input([credit('FIRST',50)]));await ready(p,'Import übernehmen');
+  await picker(p,input([credit('FIRST',50)]));await ready(p,'Importieren');
   assert.deepEqual(await read(p),empty);
   await save(p);await closed(p);
   expectCash(await read(p),50,1);

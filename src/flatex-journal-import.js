@@ -1,6 +1,6 @@
 import {flatexMixedActionReason,canonicalFlatexDetails,nativeFlatexIsinChange,isFlatexDistributionLot} from './flatex-native.js';
 import {bookingOwnership,inspectNativeFlatexSourceIdentities,readRetainedFlatexDepot,nativeBankSourceKey,nativeFlatexSourceOwners,deletedImportFingerprint,flatexCashReimportProof,importWasDeleted,sourceDigest,sourceUnmodified} from './import-identity.js';
-import {applyJournalCostReplay,executeTransaction,previewTransferMatch,confirmTransferMatch,undoTransferMatch} from './transactions.js';
+import {applyJournalCostReplay,appendCSVTransaction,previewTransferMatch,confirmTransferMatch,undoTransferMatch} from './transactions.js';
 import {exact,SCALE,units} from './decimal.js';
 
 const digest=value=>sourceDigest(JSON.stringify(value));
@@ -22,7 +22,7 @@ export function usesFlatexJournalImport(documents){
 function storeBooking(draft,items,position,type,input,payload={},options){
  const [first]=items,{sourceId,externalId,identity}=first.source;
  const id='flatex-journal:'+digest([sourceId,externalId]);
- const booking=executeTransaction(draft,{id,type,date:first.row.dates.bookingDate,positionId:position.id,
+ const booking=appendCSVTransaction(draft,{id,type,date:first.row.dates.bookingDate,positionId:position.id,
   unitPrice:position.kind==='cash'?'1':'0',notes:first.row.values.details,...input},options);
  const journal=draft.journalEntries.find(e=>e.id===booking.journalEntryId);
  const evidence=items.map(({source})=>digest([source.sourceId,position.accountId,source.externalId]));
@@ -170,8 +170,9 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
  const claimed=new Set(),creditLinks=new Map();
  const active=[],seen=new Set(),neutral=new Map(),findings=[],held=new Set(),fingerprints=new Map();
  const decisionRows=new Set(identity.decisions.flatMap(decision=>decision.rows.map(({fileIndex,line})=>JSON.stringify([fileIndex,line]))));
+ const byLine=documents.map(doc=>new Map(doc.rows.map(r=>[r.line,r])));
  const items=sources.map(source=>{
-  const doc=documents[source.sourceIndex],row=doc.rows.find(r=>r.line===source.line);
+  const doc=documents[source.sourceIndex],row=byLine[source.sourceIndex].get(source.line);
   const key=nativeBankSourceKey(source)??JSON.stringify([source.sourceId,source.externalId]);
   const group=row.order?'order:'+row.order.reference:corporateKinds.has(row.kind)?
    JSON.stringify([source.sourceId,row.kind,row.dates.bookingDate]):key;
@@ -181,6 +182,10 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   return {source,doc,row,key,group};
  });
  const mixed=mixedActionHolds(items);
+ const latest=new Map();
+ for(const entry of model.journalEntries)for(const post of entry.postings)
+  if(post.positionId&&entry.date>(latest.get(post.positionId)??''))latest.set(post.positionId,entry.date);
+ const reservations=[];
  function hold(item,reason){
   if(!partial)throw Error(reason);
   held.add(item.group);
@@ -194,6 +199,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
    hold(item,'Flatex-Quellkonflikt: Abrechnungsbeleg oder Kontozuordnung ist bereits anderweitig belegt.');continue;
   }
   const old=owners?.[0];
+  if(!old&&doc.type==='account')reservations.push({...item,position:draft.positions.find(p=>p.id===assignment?.positionId)});
   if(old&&(old.payloadDigest!==source.payloadDigest||(!sourceUnmodified(model,old.booking)&&
    old.booking.transferMatch?.matchedOwnership!==bookingOwnership(model,old.booking)))||fingerprints.get(key)!==source.payloadDigest){
    hold(item,'Flatex-Altbeleg wurde geändert.');continue;
@@ -265,35 +271,140 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
  const balancedLots=neutral.size-gaps.length;
  const affected=new Set();
  const consumed=new Set();
- const order=(a,b)=>a.row.dates.bookingDate.localeCompare(b.row.dates.bookingDate)||
+ const order=(a,b)=>(a.row.dates.bookingDate??'').localeCompare(b.row.dates.bookingDate??'')||
   Number(corporateKinds.has(a.row.kind))-Number(corporateKinds.has(b.row.kind))||
   Number(b.row.kind==='cash-deposit')-Number(a.row.kind==='cash-deposit')||
-  a.source.externalId.localeCompare(b.source.externalId);
+  (a.source.externalId??'').localeCompare(b.source.externalId??'');
  active.sort(order);
- // Reserve money chronologically before posting either side of an order.
- // Removing a settlement can expose a shortage earlier in the next pass.
+ function corporatePair(item,consumed,balance){
+   const {row,position}=item;
+   const before=balance(position),nominal=units(row.numbers.nominal??'');
+   const split=row.kind==='split',migration=nativeFlatexIsinChange(row);
+   if(migration&&before>0n&&(nominal===0n||nominal===before)&&
+    !draft.positions.some(p=>p.accountId===position.accountId&&p.isin===migration.newIsin)){
+    return {migration};
+   }
+   const other=active.filter(x=>!held.has(x.group)&&x!==item&&!consumed.has(x)&&x.position.accountId===position.accountId&&
+    x.row.dates.bookingDate===row.dates.bookingDate&&x.row.kind===row.kind&&
+    (x.row.values.isin===row.values.isin)===split&&units(x.row.numbers.nominal??'')*nominal<0n);
+   if(other.length!==1)throw Error('Kapitalmaßnahme benötigt eindeutige Aus- und Einbuchung.');
+   const [counter]=other,[out,incoming]=nominal<0n?[item,counter]:[counter,item];
+   const qOut=-units(out.row.numbers.nominal),qIn=units(incoming.row.numbers.nominal);
+   const ratioOut=ratioOf(out.row),ratioIn=ratioOf(incoming.row);
+   const ratios=[ratioOut,ratioIn].filter(Boolean).map(r=>[BigInt(r[1]),BigInt(r[2])]);
+   if(!ratios.length||ratios.some(([a,b])=>!(a&&b&&(qOut*b===qIn*a||qOut*a===qIn*b)||
+    !split&&a===1n&&b===0n&&qOut===qIn))||balance(out.position)!==qOut)
+    throw Error('Verhältnis und belegter Ausgangsbestand der Kapitalmaßnahme widersprechen sich.');
+   return {split,out,incoming,counter,qOut,qIn};
+ }
+
  if(partial){
+  // A purchase credit is neither a verified deposit nor a discount. Keep
+  // the linked order together, including competing cash claims. A similar
+  // amount can veto a claim but can never establish a match.
+  const creditReason='Flatex-Gutschrift mit Kaufreferenz: Herkunft und Gegenbuchung sind offen.';
+  const credits=active.filter(item=>item.row.kind==='order-credit-review');
+  for(const item of credits)hold(item,creditReason);
+  if(active.some(item=>item.row.kind==='cancellation'))
+   throw Error(credits.length?creditReason:'Flatex-Quellereignis benötigt einen gesonderten Abgleich.');
+  for(const item of active){
+   const {row,doc,position}=item;
+   if(held.has(item.group))continue;
+   if(row.dates.bookingDate<latest.get(position.id)&&!creditLinks.has(item.key)&&
+    !cashReimports.has(deletedImportFingerprint(item.source))){
+    hold(item,'Flatex · Rückdatierte Bewegung. Reihenfolge mit vorhandenen Buchungen abgleichen.');
+    continue;
+   }
+   if(tradeKinds.has(row.kind)){
+    try{orderFacts(row,doc.type,position);}
+    catch(error){hold(item,error.message);continue;}
+    if(doc.type==='account'&&row.kind==='order-buy'&&credits.some(c=>c.position.id===position.id&&
+     (c.row.order.isin===row.order.isin||units(c.row.numbers.amount)===-units(row.numbers.amount))&&
+     Math.abs(Date.parse(c.row.dates.bookingDate)-Date.parse(row.dates.bookingDate))<=7*86400000))
+     hold(item,creditReason);
+   }else if(doc.type==='account'){
+    const type=cashKinds[row.kind],amount=row.numbers.amount==null?null:units(row.numbers.amount);
+    if(!type||row.values.amountCurrency!=='EUR'||!amount||(['tax','fee','withdraw'].includes(type)!==(amount<0n)))
+     hold(item,row.kind==='accumulation'?'Flatex · Kontobewegung zur Thesaurierung. Abrechnung und Abzüge prüfen.':
+      'Flatex · Kontobewegung ungeklärt. Betrag und Buchungsart mit dem Kontoauszug abgleichen.');
+   }else if(!corporateKinds.has(row.kind))
+    hold(item,'Flatex · Depotvorgang ungeklärt. Originalabrechnung und Gegenbuchung prüfen.');
+  }
+  if(credits.length&&findings.every(f=>f.reason===creditReason)&&active.every(item=>held.has(item.group)))throw Error(creditReason);
+  // Same-day bank references carry no intraday sequence. Reserve all debits
+  // together, including pending settlements, without spending pending credits.
+  const days=new Map();
+  const reserved=new Set();
+  for(const item of reservations.sort(order)){
+   const {position,row}=item;
+   if(!position||creditLinks.has(item.key))continue;
+   const fingerprint=JSON.stringify([item.key,item.source.payloadDigest]);
+   if(reserved.has(fingerprint))continue;
+   reserved.add(fingerprint);
+   const key=JSON.stringify([position.id,row.dates.bookingDate]);
+   if(!days.has(key))days.set(key,[]);
+   days.get(key).push(item);
+  }
   let changed;
   do{
    changed=false;
-   const balances=new Map(),blockedCash=new Set(),blockedAssets=[];
-   for(const item of active){
-    const {position,row,group,doc}=item;
-    if(held.has(group)||doc.type!=='account'||creditLinks.has(item.key))continue;
-    if(!tradeKinds.has(row.kind)&&!cashKinds[row.kind])continue;
-    const balance=balances.get(position.id)??units(position.quantityExact);
-    const next=balance+units(row.numbers.amount);
-    if(next>=0n&&!blockedCash.has(position.id)){balances.set(position.id,next);continue;}
-    hold(item,blockedCash.has(position.id)?'Flatex · Frühere Kontobewegung offen. Zuerst den Saldo prüfen.':
-     'Flatex · Abgang übersteigt den belegten Kontostand. Frühere Kontoauszüge ergänzen.');
-    blockedCash.add(position.id);
-    changed=true;
+   const balances=new Map(),blockedCash=new Set();
+   for(const rows of days.values()){
+    const {position}=rows[0];
+    let balance=balances.get(position.id)??units(position.quantityExact);
+    let credits=0n;
+    for(const {row,group} of rows){
+     if(!row.dates.bookingDate||row.numbers.amount==null||row.values.amountCurrency!=='EUR'){
+      blockedCash.add(position.id);continue;
+     }
+     const amount=units(row.numbers.amount);
+     if(amount<0n)balance+=amount;
+     else if(!held.has(group)){
+      if(row.kind==='cash-deposit')balance+=amount;
+      else credits+=amount;
+     }
+    }
+    balances.set(position.id,balance+credits);
+    if(balance>=0n&&!blockedCash.has(position.id))continue;
+    for(const item of rows){
+     if(held.has(item.group)||units(item.row.numbers.amount??'0')>=0n)continue;
+     hold(item,blockedCash.has(position.id)?'Flatex · Frühere Kontobewegung offen. Zuerst den Saldo prüfen.':
+      'Flatex · Abgang übersteigt den belegten Kontostand. Frühere Kontoauszüge ergänzen.');
+     changed=true;
+    }
    }
-   for(const item of active)if(item.doc.type==='depot'&&held.has(item.group)&&item.row.order)blockedAssets.push(item);
+   // Test both sides against the same native quantity history before
+   // writing either leg. A failed conversion also blocks its destination.
+   const inventory=new Map(),paired=new Set();
+   const balance=p=>inventory.get(p.id)??units(p.quantityExact);
+   for(const item of active){
+    const {doc,row,group,position}=item;
+    if(doc.type!=='depot'||held.has(group)||paired.has(item))continue;
+    if(tradeKinds.has(row.kind)){
+     const after=balance(position)+units(row.numbers.nominal);
+     if(after<0n){
+      hold(item,'Flatex · Verkauf übersteigt den belegten Bestand. Frühere Depotumsätze prüfen.');
+      changed=true;
+     }else inventory.set(position.id,after);
+    }else if(corporateKinds.has(row.kind)){
+     try{
+      const pair=corporatePair(item,paired,balance);
+      if(pair.migration)continue;
+      const {counter,out,incoming,qIn}=pair;
+      paired.add(counter);
+      inventory.set(out.position.id,0n);
+      inventory.set(incoming.position.id,balance(incoming.position)+qIn);
+     }catch(error){
+      hold(item,'Flatex · '+error.message+' Depotabrechnung prüfen.');
+      changed=true;
+     }
+    }
+   }
+   const blockedAssets=items.filter(item=>item.doc.type==='depot'&&held.has(item.group)&&!isNeutral(item.doc,item.row));
    if(blockedAssets.length){
     const dependent=mixedActionHolds(items,blockedAssets);
     for(const item of active)if(!held.has(item.group)&&dependent.has(item.group)){
-     hold(item,'Flatex · Abrechnung einer früheren Order offen. Zuerst den Kontostand prüfen.');
+     hold(item,'Flatex · Früherer Depotvorgang offen. Zuerst Bestand und Abrechnung prüfen.');
      changed=true;
     }
    }
@@ -340,24 +451,11 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
    storeBooking(draft,[item],position,type,{quantity:exact(abs(amount))},{},{verifiedCashReimport:cashReimports.has(key)});
    cashReimports.delete(key);
   }else if(corporateKinds.has(row.kind)){
-   const before=units(position.quantityExact),nominal=units(row.numbers.nominal??'');
-   const split=row.kind==='split',migration=nativeFlatexIsinChange(row),ratio=ratioOf(row);
-   if(migration&&before>0n&&(nominal===0n||nominal===before)&&
-    !draft.positions.some(p=>p.accountId===position.accountId&&p.isin===migration.newIsin)){
+   const {migration,split,out,incoming,counter,qOut,qIn}=corporatePair(item,consumed,p=>units(p.quantityExact));
+   if(migration){
     storeBooking(draft,[item],position,'isin_change',{quantity:'0',newIsin:migration.newIsin});
     continue;
    }
-   const other=active.filter(x=>!held.has(x.group)&&x!==item&&!consumed.has(x)&&x.position.accountId===position.accountId&&
-    x.row.dates.bookingDate===row.dates.bookingDate&&x.row.kind===row.kind&&
-    (x.row.values.isin===row.values.isin)===split&&units(x.row.numbers.nominal??'')*nominal<0n);
-   if(other.length!==1)throw Error('Kapitalmaßnahme benötigt eindeutige Aus- und Einbuchung.');
-   const [counter]=other,[out,incoming]=nominal<0n?[item,counter]:[counter,item];
-   const qOut=-units(out.row.numbers.nominal),qIn=units(incoming.row.numbers.nominal);
-   const ratioOut=ratioOf(out.row),ratioIn=ratioOf(incoming.row);
-   const ratios=[ratioOut,ratioIn].filter(Boolean).map(r=>[BigInt(r[1]),BigInt(r[2])]);
-   if(!ratios.length||ratios.some(([a,b])=>!(a&&b&&(qOut*b===qIn*a||qOut*a===qIn*b)||
-    !split&&a===1n&&b===0n&&qOut===qIn))||units(out.position.quantityExact)!==qOut)
-    throw Error('Verhältnis und belegter Ausgangsbestand der Kapitalmaßnahme widersprechen sich.');
    if(split)storeBooking(draft,[out,incoming],out.position,'split',{quantity:'1',ratioNumerator:exact(qIn),ratioDenominator:exact(qOut)});
    else storeBooking(draft,[out,incoming],out.position,'merger',{quantity:exact(qOut),targetQuantity:exact(qIn),
     targetPositionId:incoming.position.id});

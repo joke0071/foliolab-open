@@ -31,7 +31,7 @@ for(const engine of (process.env.FLH03_ENGINES||'chromium').split(',')){
   const row=(id,amount)=>({4:'Einzahlung Girokonto',5:id,6:amount});
   const rows=[row('A','10'),row('B','20'),row('C','60,12')];
   const files=[rows.slice(0,2),rows.slice(1)].map((entries,i)=>({name:'flatex-'+i+'.csv',mimeType:'text/csv',buffer:Buffer.from(nativeFlatexCSV('account',entries))}));
-  const choose=async()=>{await p.locator('#openCSVImport').click();await p.locator('#csvFile').setInputFiles(files);await p.getByRole('button',{name:'Import übernehmen',exact:true}).waitFor();};
+  const choose=async()=>{await p.locator('#openCSVImport').click();await p.locator('#csvFile').setInputFiles(files);await p.getByRole('button',{name:'Importieren',exact:true}).waitFor();};
   await choose();
   assert.match(await p.locator('#csvReview').innerText(),/flatex/i);
   assert.deepEqual(await read(),before,'Preview never writes');

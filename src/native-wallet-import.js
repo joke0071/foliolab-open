@@ -1,7 +1,7 @@
 import {div,exact,units} from './decimal.js';
 import {createAccount,createPosition,createProvider} from './model.js';
 import {sourceDigest,bookingOwnership,importWasDeleted,sourceUnmodified,nativeImportAsset,importTransactionHash} from './import-identity.js';
-import {executeTransaction,applyJournalCostReplay} from './transactions.js';
+import {appendCSVTransaction,applyJournalCostReplay} from './transactions.js';
 import {LEDGER_FAILED_OPERATION} from './ledger-live.js';
 
 const digest=value=>sourceDigest(JSON.stringify(value));
@@ -47,7 +47,7 @@ function existingRow(model,source,externalId,payload){
 function post(model,{source,externalId,payload,time,position,slot,type,quantity,transfer,...input}){
  const evidenceId=digest([source,position.accountId,externalId]);
  const id='csv-native:'+digest([evidenceId,slot]);
- const b=executeTransaction(model,{id,type,date:time.slice(0,10),positionId:position.id,
+ const b=appendCSVTransaction(model,{id,type,date:time.slice(0,10),positionId:position.id,
   quantity:exact(quantity),unitPrice:position.kind==='cash'?'1':'0',...input});
  const entry=model.journalEntries.find(j=>j.id===b.journalEntryId);
  Object.assign(entry,{source,sourceTime:time,evidenceIds:[evidenceId]});
@@ -302,6 +302,65 @@ function ledgerEvents(model,rows,held,partial,findings,hasBittr){
  return {rows:[...events.values()].map(group=>[...group.values()][0]),ignored};
 }
 
+// Resolve all debits against the position before that timestamp. A transaction
+// hash orders the rendering, but cannot decide which debit receives coverage.
+function* coveredLedgerGroups(model,groups,partial,findings){
+ const bindings=new Map((model.csvSourceState?.bindings??[]).map(b=>[b.key,b.positionId]));
+ const positionId=row=>{
+  const key=digest([ledgerSource,row.accountRef,row.currency.toUpperCase()]);
+  return bindings.get(key)??'csv-pos-'+key;
+ };
+ const latest=new Map(),blocked=new Set(),timeline=new Map();
+ for(const entry of model.journalEntries){
+  const time=entry.sourceTime??entry.date+'T23:59:59.999Z';
+  for(const post of entry.postings)if(post.positionId&&time>(latest.get(post.positionId)??''))latest.set(post.positionId,time);
+ }
+ for(const opening of model.openingPositions)if(opening.asOf){
+  const time=opening.asOf+'T23:59:59.999Z';
+  if(time>(latest.get(opening.positionId)??''))latest.set(opening.positionId,time);
+ }
+ for(const group of groups){
+  const time=group.rows[0].timestamp;
+  if(!timeline.has(time))timeline.set(time,[]);
+  timeline.get(time).push(group);
+ }
+ for(const [time,batch] of timeline){
+  const required=new Map(),holds=new Map();
+  const available=new Map(model.positions.map(p=>[p.id,p]));
+  for(const group of batch)for(const row of group.rows){
+   const id=positionId(row);
+   const amount=row.type==='OUT'?row.amountExact:feeOnly.has(row.type)?row.feeExact:null;
+   if(amount)required.set(id,(required.get(id)??0n)+units(amount));
+   if(blocked.has(id))holds.set(id,'Vorgänger offen. Zuerst den früheren Bestand belegen.');
+   else if(latest.get(id)>=time)holds.set(id,'Zeitpunkt liegt vor oder auf einem gespeicherten Vorgang. Reihenfolge und Anfangsbestand prüfen.');
+  }
+  for(const [id,total] of required)if(!holds.has(id)&&total>units(available.get(id)?.quantityExact??available.get(id)?.quantity??0))
+   holds.set(id,'Abgang einschließlich Gebühr übersteigt den Bestand. Frühere Eingänge für dieses Konto ergänzen.');
+  // Carry an unresolved swap to its counterpart and simultaneous dependents.
+  let changed;
+  do{
+   changed=false;
+   for(const group of batch){
+    if(!group.rows.some(row=>holds.has(positionId(row))))continue;
+    for(const row of group.rows){
+     const id=positionId(row);
+     if(holds.has(id))continue;
+     holds.set(id,'Verbundener Vorgang offen. Zuerst den Gegenbestand prüfen.');
+     changed=true;
+    }
+   }
+  }while(changed);
+  for(const group of batch){
+   const issue=group.rows.find(row=>holds.has(positionId(row)));
+   if(!issue){yield group;continue;}
+   const reason='Ledger Live · '+issue.currency+' · '+holds.get(positionId(issue));
+   if(!partial)throw Error(reason);
+   for(const row of group.rows)blocked.add(positionId(row));
+   findings.push({id:ledgerEventKey(issue),line:issue.line,reason});
+  }
+ }
+}
+
 function ledgerOperations(model,operations,partial,findings){
  const grouped=new Map();
  for(const row of operations){
@@ -311,18 +370,8 @@ function ledgerOperations(model,operations,partial,findings){
  }
  let duplicates=0;
  const affected=new Set();
- const blocked=new Set();
- const scope=row=>digest([ledgerSource,row.accountRef,row.currency.toUpperCase()]);
- const imported=new Set(model.bookings.filter(b=>b.importSource?.sourceId===ledgerSource).map(b=>b.importSource.fileId));
  const prepare=(row,payload)=>{
   const externalId=ledgerEventKey(row);
-  try{
-   if(existingRow(model,ledgerSource,externalId,payload)){duplicates++;return null;}
-  }catch(error){
-   if(!partial)throw error;
-   const reason=row.debitId?'Ledger Live: Abgang oder Gebührenbeleg bereits abweichend gebunden.':error.message;
-   findings.push({id:externalId,reason});return null;
-  }
   const symbol=row.currency.toUpperCase(),[network]=nativeImportAsset(symbol);
   const position=sourcePosition(model,ledgerSource,row.accountRef,symbol,row.accountName||'Ledger Live',
    {requireBoundAsset:Boolean(row.failedFeeId||row.debitId)});
@@ -331,53 +380,49 @@ function ledgerOperations(model,operations,partial,findings){
   affected.add(position.id);
   return {source:ledgerSource,externalId,payload,time:row.timestamp,position,asset:symbol,network,hash:importTransactionHash(row.txid)};
  };
+ const pending=[];
  for(const rows of [...grouped.values()].sort((a,b)=>a[0].timestamp.localeCompare(b[0].timestamp)||a[0].txid.localeCompare(b[0].txid))){
   const outgoing=rows.filter(row=>row.type==='OUT'),incoming=rows.filter(row=>row.type==='IN');
   const swap=outgoing.length===1&&incoming.length===1&&liquidPairs.has(outgoing[0].currency.toUpperCase()+':'+incoming[0].currency.toUpperCase());
-  // Check the gross debit before creating an account or posting either side.
-  // A later receipt cannot supply an earlier missing opening balance.
-  if(partial){
-   const dependent=rows.find(row=>blocked.has(scope(row)));
-   const uncovered=rows.find(row=>{
-    if(imported.has(ledgerEventKey(row)))return false;
-    const debit=row.type==='OUT'?row.amountExact:feeOnly.has(row.type)?row.feeExact:null;
-    if(!debit)return false;
-    const key=scope(row);
-    const id=model.csvSourceState?.bindings.find(b=>b.key===key)?.positionId??'csv-pos-'+key;
-    return units(debit)>units(model.positions.find(p=>p.id===id)?.quantityExact??'0');
-   });
-   const issue=dependent??uncovered;
-   if(issue){
-    for(const row of rows)blocked.add(scope(row));
-    findings.push({id:ledgerEventKey(issue),line:issue.line,reason:'Ledger Live · '+issue.currency+
-     (dependent?' · Vorgänger offen. Zuerst den früheren Bestand belegen.':
-      ' · Abgang einschließlich Gebühr übersteigt den Bestand. Frühere Eingänge für dieses Konto ergänzen.')});
-    continue;
+  const payload=swap?digest([outgoing[0].observationId,incoming[0].observationId]):null;
+  const owners=swap?rows.filter(row=>row!==incoming[0]):rows;
+  let saved=0,conflict;
+  for(const row of owners){
+   try{
+    if(existingRow(model,ledgerSource,ledgerEventKey(row),swap&&row===outgoing[0]?payload:row.observationId))saved++;
+   }catch(error){
+    conflict=row.debitId?'Ledger Live: Abgang oder Gebührenbeleg bereits abweichend gebunden.':error.message;
+    break;
    }
   }
+  if(conflict||saved&&saved!==owners.length){
+   const reason=conflict??'Ledger Live: Transaktion ist nur teilweise gebunden. Vorhandene Belege prüfen.';
+   if(!partial)throw Error(reason);
+   findings.push({id:ledgerEventKey(rows[0]),reason});continue;
+  }
+  if(saved){duplicates+=saved;continue;}
+  pending.push({rows,swap,outgoing,incoming,payload});
+ }
+ for(const {rows,swap,outgoing,incoming,payload} of coveredLedgerGroups(model,pending,partial,findings)){
   if(swap){
    const [out]=outgoing,[into]=incoming;
-   const payload=digest([out.observationId,into.observationId]);
    const a=prepare(out,payload);
-   if(a){
-    const symbol=into.currency.toUpperCase();
-    if(model.positions.some(p=>p.wallet?.enabled&&p.wallet.address===into.accountIdentity&&p.symbol===symbol))
-     throw Error('Ledger Live: dieser Bestand wird bereits per Wallet-Scan verwaltet.');
-    const target=sourcePosition(model,ledgerSource,into.accountRef,symbol,into.accountName||'Ledger Live',{requireBoundAsset:true});
-    affected.add(target.id);
-    const fee=units(out.feeExact??'0'),quantity=units(out.amountExact)-fee;
-    if(out.feeExact===null||quantity<=0n)throw Error('Ledger Live: Swap-Abgang und Gebühr nicht eindeutig.');
-    const booking=post(model,{...a,slot:'swap',type:'swap',quantity,targetPositionId:target.id,targetQuantity:into.amountExact});
-    const entry=model.journalEntries.find(j=>j.id===booking.journalEntryId);
-    entry.evidenceIds.push(digest([ledgerSource,target.accountId,ledgerEventKey(into)]),liquidTransaction(a.network,a.hash));
-    booking.importSource.ownedSnapshot=bookingOwnership(model,booking);
-    if(fee>0n)post(model,{...a,slot:'fee',type:'fee',quantity:fee});
-   }
+   const symbol=into.currency.toUpperCase();
+   if(model.positions.some(p=>p.wallet?.enabled&&p.wallet.address===into.accountIdentity&&p.symbol===symbol))
+    throw Error('Ledger Live: dieser Bestand wird bereits per Wallet-Scan verwaltet.');
+   const target=sourcePosition(model,ledgerSource,into.accountRef,symbol,into.accountName||'Ledger Live',{requireBoundAsset:true});
+   affected.add(target.id);
+   const fee=units(out.feeExact??'0'),quantity=units(out.amountExact)-fee;
+   if(out.feeExact===null||quantity<=0n)throw Error('Ledger Live: Swap-Abgang und Gebühr nicht eindeutig.');
+   const booking=post(model,{...a,slot:'swap',type:'swap',quantity,targetPositionId:target.id,targetQuantity:into.amountExact});
+   const entry=model.journalEntries.find(j=>j.id===booking.journalEntryId);
+   entry.evidenceIds.push(digest([ledgerSource,target.accountId,ledgerEventKey(into)]),liquidTransaction(a.network,a.hash));
+   booking.importSource.ownedSnapshot=bookingOwnership(model,booking);
+   if(fee>0n)post(model,{...a,slot:'fee',type:'fee',quantity:fee});
   }
   for(const row of rows.sort((a,b)=>a.observationId.localeCompare(b.observationId))){
    if(swap&&(row===outgoing[0]||row===incoming[0]))continue;
    const a=prepare(row,row.observationId);
-   if(!a)continue;
    const fee=units(row.feeExact??'0'),amount=units(row.amountExact??'0');
    const out=row.type==='OUT',isIncoming=row.type==='IN';
    if((out||feeOnly.has(row.type))&&row.feeExact===null)throw Error('Ledger Live: Gebühr oder Nullgebühr nicht belegt.');

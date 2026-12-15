@@ -45,7 +45,7 @@ const engines={chromium,firefox,webkit};
 const backupPassword='Synthetisches P0-Backup-Passwort';
 const backupKey='synthetischer-backup-api-key';
 const labels={
- apply:'Import übernehmen',duplicate:'Alles bereits importiert · 0 Änderungen',partial:/Eindeutige Vorgänge übernehmen · \d+ offenlassen/,
+ apply:'Importieren',duplicate:'Alles bereits importiert · 0 Änderungen',partial:'Importieren',
 };
 const substantive=model=>({
  providers:model.providers,accounts:model.accounts,
@@ -128,8 +128,8 @@ async function run(name){
   assert.ok(chooser.isMultiple());
   await chooser.setFiles(files);
  };
- const drop=async files=>{
-  await page.locator('#bookingsPage').evaluate((target,files)=>{
+ const drop=async(files,selector='#bookingsPage')=>{
+  await page.locator(selector).evaluate((target,files)=>{
    const dataTransfer=new DataTransfer();
    for(const {name,mimeType,buffer} of files)dataTransfer.items.add(new File([new Uint8Array(buffer.data)],name,{type:mimeType}));
    target.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true}));
@@ -242,7 +242,15 @@ async function run(name){
    return await Promise.all([get(store.getAllKeys()),get(store.getAll())]);
   }finally{db.close();}
  });
- const preview=(target=page)=>target.getByRole('heading',{name:'Importvorschau',exact:true}).waitFor();
+ const preview=async(target=page,expand=true)=>{
+  const heading=target.getByRole('heading',{name:'Importvorschau',exact:true});
+  await heading.waitFor();
+  const details=target.locator('[data-import-details]');
+  if(expand&&!await details.evaluate(d=>d.open)){
+   await details.locator(':scope > summary').click();
+   await heading.focus();
+  }
+ };
  const deleteControl=async id=>{
   await page.goto(app('?page=more#moreAccounts'));
   await page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
@@ -272,12 +280,13 @@ async function run(name){
   const chooser=await pending;
   assert.ok(chooser.isMultiple());
   await chooser.setFiles(files);
-  await preview();
+  await preview(page,false);
   const heading=page.getByRole('heading',{name:'Importvorschau',exact:true});
   assert.ok(await focused(heading));
   assert.deepEqual(await read(),before);
   await page.keyboard.press('Tab');
   assert.ok(await focused(page.locator('#csvReview summary').first()),'Tab führt vom Vorschautitel zur ersten Vorschauaktion');
+  await page.keyboard.press('Enter');
   if(resolve){
    const conflict=page.locator('[data-import-case] > summary').filter({hasText:/Beleg wurde geändert|Altbeleg/});
    await tabTo(conflict);
@@ -489,7 +498,7 @@ async function run(name){
  const verifyBitpandaAudit=async()=>{
   const operationCounts=async expected=>{
    await page.getByText('Bitpanda-Vorgänge',{exact:true}).click();
-   assert.deepEqual(await page.locator('details').filter({has:page.getByText('Bitpanda-Vorgänge',{exact:true})})
+   assert.deepEqual(await page.locator('details:not([data-import-details])').filter({has:page.getByText('Bitpanda-Vorgänge',{exact:true})})
     .locator('ul li').allTextContents(),expected);
   };
   const file=csvFile('RD4-Audit-Gutschrift.csv',rd4CSV([unresolvedFiat,laterFiat,oneBuy,cryptoCredit,rd4Reward]));
@@ -532,7 +541,7 @@ async function run(name){
   await picker(movement,true);await preview();
   for(const [label,value] of [['Bitpanda · Spotkonto','rd4-audit-spot'],['Bitpanda · Earn-Konto','rd4-audit-earn']]){
    await page.getByText(label+' zuordnen',{exact:true}).click();
-   await page.locator('details').filter({has:page.getByText(label+' zuordnen',{exact:true})})
+   await page.locator('details:not([data-import-details])').filter({has:page.getByText(label+' zuordnen',{exact:true})})
     .locator('select[data-import-account]').selectOption(value);
   }
   assert.match(await page.locator('#csvReviewStatus').innerText(),/2 neue Buchungen.*0 offen/);
@@ -720,14 +729,37 @@ async function run(name){
   await waitForAppServiceWorker(page);
   await reset(rd6Baseline());
   assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.state),'activated');
+  const [walletHeader,receipt]=ledger('Wallet.csv',[{}]).buffer.toString().split(/\r?\n/);
+  const [buyerHeader,buyerRow]=bittr.buffer.toString().split(/\r?\n/);
+  const ambiguous=csvFile('Choose.csv',walletHeader+','+buyerHeader+'\n'+receipt+','+buyerRow);
+  const priorChoice=await read();
+  await picker(ambiguous);await preview(page,false);
+  const choose=page.locator('[data-csv-profile-choice]');
+  assert.deepEqual(await choose.locator('option').allTextContents(),['Nicht eindeutig','Ledger Live','Bittr']);
+  assert.ok(await page.locator('#saveDialog').isHidden());
+  await choose.selectOption('bittr');
+  await page.locator('[data-csv-summary]').filter({hasText:/Bittr · 3 neu/}).waitFor();
+  assert.equal(await choose.count(),0);
+  assert.deepEqual(await read(),priorChoice);
+  await page.keyboard.press('Escape');await closed();
+  assert.deepEqual(await read(),priorChoice);
   const five=[bittr,independentWalletFile(),...rd6Cases.unpairedAccrualTax,
    csvFile('References.csv',rd2Bitpanda.rd2CSV([rd2Bitpanda.transfer,rd2Bitpanda.funding]))];
   for(const files of [five,[...five,kraken()].reverse()]){
    const before=await read();
-   await picker(files,true);await preview();
+   if(files.length===5)await picker(files,true);
+   else{
+    const pending=page.waitForEvent('filechooser');
+    await page.locator('#openCSVImport').click();await pending;
+    await drop(files,'#csvFileDropZone');
+   }
+   await preview(page,false);
+   assert.equal(await page.locator('[data-import-details]').evaluate(d=>d.open),false);
+   assert.equal(await page.getByRole('button',{name:'Importieren',exact:true}).count(),1);
    const count=files.length===5?11:15;
    const status=page.locator('#csvReviewStatus');
    assert.ok((await status.innerText()).includes(count+' neue Buchungen'));
+   assert.match(await page.locator('[data-csv-summary]').innerText(),new RegExp('Format erkannt.*'+count+' neu · 0 Duplikate übersprungen · 4 offen'));
    assert.match(await status.innerText(),/1 verknüpfter Transfer.*4 offen/);
    assert.deepEqual(await read(),before);
    await save(labels.partial);

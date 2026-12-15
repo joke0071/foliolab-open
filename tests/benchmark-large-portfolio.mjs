@@ -243,7 +243,7 @@ async function seedCSV(page){
  await page.goto(new URL('?page=bookings',base).href);
  await storageReady(page);
  await pick(page,files);
- await page.getByRole('button',{name:'Import übernehmen',exact:true}).click();
+ await page.getByRole('button',{name:'Importieren',exact:true}).click();
  await closed(page);
  await page.locator('#bookingUndo').getByRole('button',{name:'Rückgängig'}).waitFor();
  return page.evaluate(async()=>{

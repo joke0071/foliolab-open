@@ -54,3 +54,135 @@ test('a long Kraken balance gap shows the cause and dependent groups without see
  assert.match(review.markup,/1 × Kraken · Frühere Kontobewegungen/);
  assert.equal((review.markup.match(/data-import-group/g)??[]).length,24);
 });
+
+const avax=(hash,hour,type,amount)=>({
+ 'Operation Date':'2025-01-01T'+hour+':00:00.000Z','Currency Ticker':'AVAX','Operation Type':type,
+ 'Operation Amount':amount,'Operation Fees':type==='OUT'?'0.1':'0','Operation Hash':hash.repeat(64),
+});
+
+test('Ledger reserves simultaneous gross debits together, never by hash or CSV order',()=>{
+ const opening=avax('a','08','IN','3');
+ const first=avax('b','09','OUT','2'),second=avax('c','09','OUT','1.1');
+ const start=plan(blankModel(),[bittr,ledger('Earlier.csv',[{},opening])]).draft;
+ const prior=safeImport(JSON.parse(backup(start))),before=JSON.stringify(prior);
+ assert.equal(new Set(prior.journalEntries.map(j=>j.transferGroupId).filter(Boolean)).size,1);
+ for(const rows of [[first,second],[second,first]]){
+  const insufficient=plan(prior,[ledger('Debits.csv',rows)]);
+  assert.equal(insufficient.draft,prior);
+  assert.equal(insufficient.findings.length,2);
+  const enough=plan(prior,[ledger('Debits.csv',rows.map(r=>r===first?{...first,'Operation Amount':'1.9'}:r))]);
+  assert.equal(enough.count,4);
+  assert.equal(enough.draft.positions.find(p=>p.symbol==='AVAX').quantityExact,'0');
+  assert.equal(enough.draft.bookings.filter(b=>b.type==='fee').length,2);
+  assert.ok(ledgerQuantityAudit(enough.draft).ok);
+  const restored=safeImport(JSON.parse(backup(enough.draft)));
+  assert.deepEqual(restored.journalEntries.filter(j=>j.transferGroupId),prior.journalEntries.filter(j=>j.transferGroupId));
+ }
+ const sequential=plan(prior,[ledger('Later.csv',[first,avax('c','10','OUT','1.1')])]);
+ assert.equal(sequential.count,2);
+ assert.equal(sequential.draft.positions.find(p=>p.symbol==='AVAX').quantityExact,'1');
+ assert.equal(JSON.stringify(prior),before);
+});
+
+test('a same-time or future credit cannot cover a Ledger debit, including after reload',()=>{
+ for(const [credit,debit] of [['a','b'],['b','a']]){
+  const opening=avax(credit,'10','IN','3'),out=avax(debit,'10','OUT','2');
+  const simultaneous=plan(blankModel(),[ledger('Simultaneous.csv',[opening,out])]);
+  assert.equal(simultaneous.count,0);
+  assert.equal(simultaneous.findings.length,2);
+  const previous=plan(blankModel(),[ledger('Opening.csv',[opening])]).draft;
+  for(const time of ['09','10']){
+   const earlier=plan(safeImport(JSON.parse(backup(previous))),[bittr,ledger('Earlier.csv',[{},avax(debit,time,'OUT','2')])]);
+   assert.equal(earlier.count,7);
+   assert.equal(earlier.linkedTransfers,1);
+   assert.equal(earlier.draft.positions.find(p=>p.symbol==='AVAX').quantityExact,'3');
+   assert.match(earlier.findings[0].reason,/Zeitpunkt/);
+  }
+ }
+});
+
+import {rd6Baseline,isin,otherIsin} from './ap43-rd6-flatex-fixture.mjs';
+import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
+import {bitpanda,kraken} from './p0-multi-csv-fixture.mjs';
+import {sourceUnmodified} from '../src/import-identity.js';
+
+const statement=(type,rows)=>csvFile(type+'.csv',nativeFlatexCSV(type,rows));
+const movement=(id,text,amount,date='05.02.2001')=>({0:date,1:date,4:text,5:id,6:amount,9:'RD6-TEST-KONTO'});
+const purchase=(ref,asset,date='06.02.2001')=>{
+ const order='ORDER Kauf '+asset+' '+ref;
+ return [{1:date,2:date,3:asset,4:'Testfonds '+asset,5:'6',7:order,8:'D'+ref,9:'10',12:'RD6-TEST-DEPOT'},
+  movement('C'+ref,order,'-60',date)];
+};
+const pairFiles=orders=>[statement('depot',orders.map(o=>o[0])),statement('account',orders.map(o=>o[1]))];
+
+test('flatex does not choose between simultaneous unfunded purchases by bank reference',()=>{
+ const first=purchase('770000001',isin),second=purchase('770000002',otherIsin);
+ for(const orders of [[first,second],[second,first]]){
+  const start=rd6Baseline(),preview=plan(start,pairFiles(orders));
+  assert.equal(preview.draft,start);
+  assert.equal(preview.findings.length,2);
+ }
+ const start=rd6Baseline(),later=purchase('770000002',otherIsin,'07.02.2001');
+ const preview=plan(start,pairFiles([later,first]));
+ assert.equal(preview.count,2);
+ assert.equal(preview.draft.positions.find(p=>p.kind==='cash').quantityExact,'30');
+ assert.ok(preview.draft.journalEntries.some(e=>e.flatexOrderCashBookingId&&e.date==='2001-02-06'));
+ assert.equal(preview.draft.positions.some(p=>p.isin===otherIsin),false);
+ assert.ok(ledgerQuantityAudit(safeImport(JSON.parse(backup(preview.draft)))).ok);
+});
+
+test('flatex reserves unsupported cash outflows, never spends uncertain credits and retains independent interest',()=>{
+ const [execution,settlement]=purchase('770000003',isin);
+ for(const text of ['Thesaurierung','Unbekannter Umsatz']){
+  for(const [amount,books,cash] of [['-31',1,'92'],['-29',3,'32'],['0',3,'32'],['18',3,'32']]){
+   const rows=[movement('U',text,amount),settlement,movement('I','Zinsgutschrift','2','08.02.2001')];
+   const docs=[statement('depot',[execution]),statement('account',rows)];
+   const start=rd6Baseline(),before=backup(start);
+   const result=plan(start,docs);
+   assert.equal(result.count,books,text+' '+amount+' '+JSON.stringify(result.findings));
+   assert.equal(result.draft.positions.find(p=>p.kind==='cash').quantityExact,cash);
+   assert.equal(result.draft.externalCashFlows.length,start.externalCashFlows.length);
+   assert.ok(result.draft.bookings.every(b=>b.importSource.externalId!=='U'&&sourceUnmodified(result.draft,b)));
+   assert.equal(backup(start),before);
+   const restored=safeImport(JSON.parse(backup(result.draft)));
+   assert.equal(plan(restored,[statement('account',rows.reverse()),docs[0]]).count,0);
+   assert.ok(ledgerQuantityAudit(restored).ok);
+  }
+  const files=[statement('depot',[execution]),statement('account',[movement('U',text,'100'),settlement,
+   movement('I','Zinsgutschrift','2','08.02.2001')])];
+  const result=plan(blankModel(),files);
+  assert.deepEqual(result.draft.bookings.map(b=>b.type),['interest']);
+  assert.equal(result.draft.positions[0].quantityExact,'2');
+ }
+});
+
+test('new Bitpanda positions preserve existing journal sequence, transfer proofs and ownership after restore',()=>{
+ const start=plan(blankModel(),[bittr,ledger('BTC.csv',[{}])]).draft;
+ const before=backup(start);
+ const result=plan(start,[bitpanda,kraken()]);
+ assert.equal(result.count,5);
+ const restored=safeImport(JSON.parse(backup(result.draft)));
+ assert.deepEqual(restored.journalEntries.slice(0,start.journalEntries.length),start.journalEntries);
+ assert.ok(restored.bookings.every(b=>sourceUnmodified(restored,b)));
+ assert.equal(new Set(restored.journalEntries.map(j=>j.sequence)).size,restored.journalEntries.length);
+ assert.equal(backup(start),before);
+ assert.equal(plan(restored,[kraken(),bitpanda]).draft,restored);
+});
+
+test('duplicate counters include overlapping identical source documents while conflicts remain open',()=>{
+ for(const [input,count,duplicates] of [[bitpanda,1,1],[bittr,6,2],[ledger('BTC.csv',[{}]),1,1],[kraken(),4,4]]){
+  const start=blankModel(),documents=rd6Documents([input,input]);
+  const preview=planBookingFileSelection(start,documents,{});
+  const ui=nativeImportPreview(start,preview,documents,{retained:new Set(),transfers:{}});
+  assert.equal(preview.count,count,input.name);
+  assert.equal(ui.duplicates,duplicates,input.name);
+  assert.equal(ui.open,0);
+ }
+ const btc=ledger('BTC.csv',[{}]),changed=ledger('Correction.csv',[{'Operation Amount':'0.123'}]);
+ const start=blankModel(),documents=rd6Documents([btc,changed]);
+ const preview=planBookingFileSelection(start,documents,{});
+ const ui=nativeImportPreview(start,preview,documents,{retained:new Set(),transfers:{}});
+ assert.equal(preview.draft,start);
+ assert.equal(ui.duplicates,0);
+ assert.ok(ui.open>0);
+});

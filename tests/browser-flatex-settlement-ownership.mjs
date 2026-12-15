@@ -13,7 +13,10 @@ const errors=[];
 const upload=files=>files.map(({name,text})=>({name,mimeType:'text/csv',buffer:Buffer.from(text)}));
 const ready=page=>page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
 const closed=page=>page.locator('#editDialog').waitFor({state:'hidden'});
-const preview=page=>page.getByRole('heading',{name:'Importvorschau',exact:true}).waitFor();
+const preview=async page=>{
+ await page.getByRole('heading',{name:'Importvorschau',exact:true}).waitFor();
+ if(!warm)await page.locator('[data-import-details] > summary').click();
+};
 const writes=page=>page.evaluate(()=>window.flOwnershipWrites);
 const shared=(page,key)=>page.locator('[data-shared="'+key+'"]');
 const flatex=(page,key)=>page.locator('[data-shared-flatex="'+key+'"]');

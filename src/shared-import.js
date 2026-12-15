@@ -13,7 +13,7 @@ import {BITPANDA_SOURCE,bitpandaEarnStream,bitpandaPositionCompatible,bitpandaTi
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.js';
 import {openingOverlap,openingOverlapText,journalOpeningIndex,KRAKEN_FIAT_EXCHANGE} from './transactions.js';
-import {sourceDigest,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,importWasDeleted,sourceUnmodified,inspectNativeFlatexSourceIdentities} from './import-identity.js';
+import {sourceDigest,bookingOwnership,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,importWasDeleted,sourceUnmodified,inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
 import {flatexMixedActionReason,nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
 import {detectFlatexCSV} from './flatex-import.js';
@@ -23,7 +23,7 @@ import {FX_UNKNOWN} from './fx-state.js';
 import {canonicalBitpandaType,isBitpandaAssetCode} from './bitpanda-preview.js';
 import {csvHeaderKey} from './csv-records.js';
 import {normalizeWalletIdentifier} from './wallet-identity.js';
-import {applyJournalCostReplay,ledgerQuantityAudit} from './transactions.js';
+import {applyJournalCostReplay,ledgerQuantityAudit,nextJournalSequence} from './transactions.js';
 import {units,exact} from './decimal.js';
 import {assetKey} from './assets.js';
 import {reviewNativeFlatexBindings} from './flatex-native-ui.js';
@@ -70,7 +70,7 @@ function freezeDocument(value){
 export function createCSVAnalysis(onProgress){
  let active;
  function cancel(){active?.finish();}
- function read(files){
+ function read(files,model=null){
   cancel();
   validateSelection(files,entry=>entry.file.size);
   return new Promise((resolve,reject)=>{
@@ -84,17 +84,22 @@ export function createCSVAnalysis(onProgress){
    active={worker,finish};
    worker.onmessage=({data})=>{
     if(active?.worker!==worker)return;
+    if(data.planned){
+     if(data.error)return finish(undefined,Error(data.error));
+     if(!data.changed)data.plan.draft=model;
+     return finish({documents,plan:data.plan});
+    }
     // The native Flatex evidence validators require their immutable parser result.
     // Structured clone loses that property.
     if(data.kind==='flatex'&&data.document)freezeDocument(data.document);
     documents.push(data);
     onProgress(documents.length,files.length);
-    if(documents.length===files.length)finish(documents);
+    if(!model&&documents.length===files.length)finish(documents);
    };
    worker.onerror=()=>finish(undefined,Error('Lokale CSV-Analyse konnte nicht gestartet oder abgeschlossen werden.'));
    worker.onmessageerror=()=>finish(undefined,Error('CSV-Analyse konnte das Ergebnis nicht übermitteln.'));
    onProgress(0,files.length);
-   worker.postMessage(files);
+   worker.postMessage(model?{files,model}:files);
   });
  }
  return {read,cancel};
@@ -802,7 +807,7 @@ function automaticKraken(model,files,review){
    (group?.dependentOn.length?'Folgebefund: Saldenpfad durch eine offene Gruppe im verbundenen Quellbereich gesperrt.':issue.reason)};
  });
  const excluded=review?[]:findings.map(issue=>issue.reason);
- if(!applied.length)return {draft:model,duplicates:plan.duplicates,excluded,findings,bookingGroups,decisions:identity.decisions};
+ if(!applied.length)return {draft:model,duplicates:plan.duplicates,repeated:plan.source.repeated,excluded,findings,bookingGroups,decisions:identity.decisions};
  const draft=plan.simulated, affected=new Set(applied.flatMap(g=>g.actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId])));
  const usedAccounts=new Set(draft.positions.filter(p=>affected.has(p.id)).map(p=>p.accountId));
  const usedProviders=new Set(draft.accounts.filter(a=>usedAccounts.has(a.id)).map(a=>a.providerId));
@@ -831,7 +836,7 @@ function automaticKraken(model,files,review){
   bindings:identity.sourceState.bindings.filter(b=>accountIds.has(b.accountId)&&(!b.positionId||positionIds.has(b.positionId))),
   links:identity.sourceState.links.filter(link=>stored.has(link.key)||linked.has(link.key)).map(link=>
    linked.has(link.key)?{...link,bookingId:linked.get(link.key)}:link)};
- return {draft,duplicates:plan.duplicates,excluded,findings,bookingGroups,decisions:identity.decisions};
+ return {draft,duplicates:plan.duplicates,repeated:plan.source.repeated,excluded,findings,bookingGroups,decisions:identity.decisions};
 }
 
 function importGroupFindings(plan){
@@ -1176,19 +1181,41 @@ function automaticPackage(model,kind,files,review){
   ).map(row=>row.id));
   const options={netConfirmed:true,nativeAccounting:true,feeModes,assignmentIssues,unresolvedCreditDestinations,
    ...(review?{fiatCredits:review.fiatCredits??{},fiatCreditModel:model}:{})};
-  let preview=previewBitpandaImport(base,inputs,assignments,{...options,selectedGroups});
+  // A first import into entirely new positions cannot consume existing
+  // lots. Keep the complete deletion registry and source checks, but replay
+  // only the new subledger per row. Always audit the combined history below.
+  const isolated=model.journalEntries.length>0&&generated.size>0&&Object.values(assignments).every(id=>generated.has(id))&&
+   !model.bookings.some(b=>b.importSource?.sourceId===BITPANDA_SOURCE||b.id.startsWith('uh03bp:'))&&
+   !model.journalEntries.some(j=>j.source===BITPANDA_SOURCE||j.id.startsWith('uh03bp:'));
+  const scope=isolated?{...base,positions:base.positions.filter(p=>generated.has(p.id)),
+   journalEntries:[],bookings:[],externalCashFlows:[],openingPositions:[]}:base;
+  let preview=previewBitpandaImport(scope,inputs,assignments,{...options,selectedGroups});
   const {accepted,findings,operations}=review?bitpandaReview(source,preview):{findings:importGroupFindings(preview)};
   if(review&&accepted.length<(selectedGroups??source.groups).length){
-   preview=previewBitpandaImport(base,inputs,assignments,{...options,selectedGroups:accepted});
+   preview=previewBitpandaImport(scope,inputs,assignments,{...options,selectedGroups:accepted});
    if(preview.issues.length)throw Error(preview.issues[0].message);
   }
   if(!review&&preview.issues.length)throw Error([...new Set(preview.issues.map(i=>i.message))].slice(0,4).join(' '));
   const confirmedCredits=preview.groups.flatMap(({confirmedCredit:c})=>c?[{...c,file:files[c.fileIndex].name}]:[]);
-  const outcome={confirmedCredits,evidenceUpdates:preview.evidenceUpdates,duplicates:preview.duplicates,findings:findings.filter(f=>f.code!=='position-decision'),operations,
+  const outcome={confirmedCredits,evidenceUpdates:preview.evidenceUpdates,duplicates:preview.duplicates,repeated:source.repeated,findings:findings.filter(f=>f.code!=='position-decision'),operations,
    decisions:[...decisions.values()]};
   if(!preview.ready&&!preview.evidenceUpdates)return {draft:model,...outcome,
    excluded:review?[]:preview.groups.map(group=>openingOverlapText[group.status]).filter(Boolean)};
   const draft=preview.simulated,used=new Set(draft.journalEntries.flatMap(j=>j.postings.map(p=>p.positionId)));
+  if(isolated){
+   let sequence=nextJournalSequence(base);
+   for(const entry of draft.journalEntries){
+    if(!Number.isSafeInteger(sequence))throw Error('Journalreihenfolge überschreitet das Prüflimit.');
+    entry.sequence=sequence++;
+   }
+   for(const booking of draft.bookings)booking.importSource.ownedSnapshot=bookingOwnership(draft,booking);
+   draft.positions.unshift(...base.positions.filter(p=>!generated.has(p.id)));
+   draft.openingPositions.unshift(...base.openingPositions);
+   draft.journalEntries.unshift(...base.journalEntries);
+   draft.bookings.push(...base.bookings);
+   draft.externalCashFlows.unshift(...base.externalCashFlows);
+   applyJournalCostReplay(draft,[...generated]);
+  }
   draft.positions=draft.positions.filter(p=>!generated.has(p.id)||used.has(p.id));
   const ids=new Set(draft.positions.map(p=>p.accountId));
   draft.accounts=draft.accounts.filter(a=>model.accounts.some(old=>old.id===a.id)||ids.has(a.id));
@@ -1214,7 +1241,8 @@ function automaticPackage(model,kind,files,review){
    const evidenceUpdates=preview.observations.filter(row=>!known.has(row.id)).length;
    return {draft,duplicates,evidenceUpdates};
   }
-  return previewNativeWalletImport(model,input,{held:review?.held,partial:Boolean(review)});
+  const repeated=input.duplicateReceipts+files.reduce((n,file)=>n+(file.document.operations?.length??0),0)-input.operations.length;
+  return {...previewNativeWalletImport(model,input,{held:review?.held,partial:Boolean(review)}),repeated};
  }
  throw Error('Dieses Dateiformat benötigt eine ausdrückliche Zuordnung.');
 }
@@ -1279,7 +1307,7 @@ export function planBookingFileSelection(model,documents,review){
    bookingGroups.push(...(result.bookingGroups??[]).map(group=>({...group,provider:'Kraken',members:group.members.map(member=>({...member,
     occurrences:member.occurrences.map(({file,line})=>({file:valid[file].name,line}))}))})));
    reports.push({...report,bookings:added.length,positions:next.positions.filter(p=>!positions.has(p.id)).length,
-    duplicates,accounts,from:days[0],to:days.at(-1),excluded,...(evidenceUpdates?{evidenceUpdates}:{}),...(result.operations?{operations:result.operations}:{}),
+    duplicates,...(result.repeated?{repeated:result.repeated}:{}),accounts,from:days[0],to:days.at(-1),excluded,...(evidenceUpdates?{evidenceUpdates}:{}),...(result.operations?{operations:result.operations}:{}),
     ...(result.confirmedCredits?.length?{confirmedCredits:result.confirmedCredits}:{})});
    draft=next;
   }catch(error){
