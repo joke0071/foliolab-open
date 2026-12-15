@@ -17,7 +17,27 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  };
  const ready=()=>page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const record=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js'),db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
- const scan=async label=>{await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));if(await page.locator('#bookingsPage.active').count())assert.ok(await page.locator('.booking-header-actions button').evaluateAll(buttons=>buttons.length===2&&buttons.every(button=>{const r=button.getBoundingClientRect();return r.width>=44&&r.height>=44&&r.top>=0&&r.bottom<=innerHeight;})),label+' primary actions visible in journal header');await page.evaluate(async()=>{await Promise.all(document.getAnimations().filter(a=>Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a=>a.finished.catch(()=>{})));});assert.deepEqual(await page.evaluate(async()=>(await axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)}))),[],label);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),label+' overflow');};
+ const scan=async(label,managing)=>{
+  // Selection focuses a replacement checkbox and can scroll the list. Measure
+  // from the top only after that interaction and the finite transitions settle.
+  const bookings=await page.locator('#bookingsPage.active').count();
+  if(bookings&&managing)await page.locator('#bookingSelectFiltered:focus').waitFor();
+  await page.evaluate(async()=>{
+   await Promise.all(document.getAnimations().filter(a=>Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a=>a.finished.catch(()=>{})));
+   window.scrollTo({top:0,behavior:'instant'});
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  });
+  if(bookings){
+   const state=await page.locator('.booking-header-actions button').evaluateAll(buttons=>({
+    scrollY,innerWidth,innerHeight,focus:document.activeElement.id,
+    actions:buttons.map(button=>({id:button.id,...button.getBoundingClientRect().toJSON()}))
+   }));
+   if(state.innerWidth===320)console.log(engine,label,JSON.stringify(state));
+   assert.ok(state.scrollY===0&&state.actions.length===2&&state.actions.every(r=>
+    r.width>=44&&r.height>=44&&r.top>=0&&r.bottom<=state.innerHeight),
+    label+' primary actions visible in journal header '+JSON.stringify(state));
+  }
+  assert.deepEqual(await page.evaluate(async()=>(await axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)}))),[],label);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),label+' overflow');};
  try{
   await page.goto(base);await ready();
   for(const category of categories)for(const count of [0,1,100,101]){
@@ -55,7 +75,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    if(count===101){
     await page.locator(category.view).selectOption('all');await manageList(page,category.name);await page.locator(category.master).click();assert.match(await page.locator(category.status).innerText(),/100 ausgewählt/);await page.locator(category.master).click();assert.match(await page.locator(category.status).innerText(),/101 ausgewählt/);assert.ok(await page.locator({positions:'[data-action=archive-selected]',bookings:'[data-booking-manage=archive]'}[category.name]).isDisabled(),'mixed statuses require a deliberate homogeneous archive selection');await page.locator(category.view).selectOption('archived');assert.match(await page.locator(category.status).innerText(),/101 ausgewählt/);assert.match(await page.locator(category.status).innerText(),/51 ausgeblendet/);await page.locator(category.clear).click();assert.match(await page.locator(category.status).innerText(),/0 ausgewählt/);await page.locator(category.view).selectOption('all');await page.locator(category.finish).click();
     for(const width of [320,360,390,412,430,768,1440])for(const managing of [false,true]){
-     await page.setViewportSize({width,height:900});if(managing)await manageList(page,category.name);await measure('responsiveChecks',async()=>{await scan(category.name+' '+width+' '+managing);if(category.name==='positions')assert.ok(await list.locator('.holding-row').evaluateAll(rows=>rows.every(row=>Math.abs(row.getBoundingClientRect().right-row.querySelector('.holding-money').getBoundingClientRect().right)<=1)),'position values use the same trailing alignment as bookings');for(const control of [page.locator(category.view),...(managing?[list.locator(category.edit).first(),list.locator(category.check).first().locator('..')]:[])])assert.ok(await control.evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}),'44px targets');});await measure('screenshots',async()=>{await page.locator(category.view).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/'+engine+'-'+category.name+'-'+width+'-'+(managing?'manage':'normal')+'.png'});await list.locator(category.row).first().evaluate(e=>window.scrollTo({top:Math.max(0,e.getBoundingClientRect().top+scrollY-80),behavior:'instant'}));await page.screenshot({path:out+'/'+engine+'-'+category.name+'-'+width+'-'+(managing?'manage':'normal')+'-rows.png'});});if(managing)await page.locator(category.finish).click();
+     await page.setViewportSize({width,height:900});if(managing)await manageList(page,category.name);await measure('responsiveChecks',async()=>{await scan(category.name+' '+width+' '+managing,managing);if(category.name==='positions')assert.ok(await list.locator('.holding-row').evaluateAll(rows=>rows.every(row=>Math.abs(row.getBoundingClientRect().right-row.querySelector('.holding-money').getBoundingClientRect().right)<=1)),'position values use the same trailing alignment as bookings');for(const control of [page.locator(category.view),...(managing?[list.locator(category.edit).first(),list.locator(category.check).first().locator('..')]:[])])assert.ok(await control.evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}),'44px targets');});await measure('screenshots',async()=>{await page.locator(category.view).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/'+engine+'-'+category.name+'-'+width+'-'+(managing?'manage':'normal')+'.png'});await list.locator(category.row).first().evaluate(e=>window.scrollTo({top:Math.max(0,e.getBoundingClientRect().top+scrollY-80),behavior:'instant'}));await page.screenshot({path:out+'/'+engine+'-'+category.name+'-'+width+'-'+(managing?'manage':'normal')+'-rows.png'});});if(managing)await page.locator(category.finish).click();
     }
     assert.deepEqual(await record(),before,'selection/filter/responsive matrix is read-only');await page.setViewportSize({width:390,height:900});
    }
