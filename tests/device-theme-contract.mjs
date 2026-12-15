@@ -92,8 +92,9 @@ export async function deviceThemeContract(page,nav,ready,engine,out){
    }
    const listings=page.locator('#securityCatalog .wizard-source-inline a');
    assert.ok(await listings.evaluateAll(links=>{
-    const [,nasdaq,other]=links.map(e=>e.getBoundingClientRect());
-    return nasdaq.height>=48&&other.height>=48&&other.top<=nasdaq.bottom+1;
+    const [xetra,nasdaq,other]=links.map(e=>e.getBoundingClientRect());
+    return xetra.height>=48&&nasdaq.height>=48&&other.height>=48&&other.top>xetra.top&&
+     (other.top===nasdaq.top||Math.abs(other.top-nasdaq.bottom-6)<.1);
    }));
    await page.locator('#marketSettings>summary').click();
    for(const name of ['alphaVantageKey','marketstackKey']){
