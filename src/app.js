@@ -332,7 +332,7 @@ const bookingActions=$('openCSVImport').parentElement;
 const bookingActionsHome=bookingActions.parentElement;
 const positionActions=$('addWizard').parentElement;
 const positionActionsHome=positionActions.parentElement;
-const accountActions=$('accountActions'),accountActionsHome=accountActions.parentElement;
+const accountCommands=$('accountCommands'),accountActionsHome=accountCommands.parentElement;
 function placeListSummary(){
  if(page!=='positions'&&positionActions.parentElement!==positionActionsHome)positionActionsHome.append(positionActions);
  if(page!=='bookings'&&bookingActions.parentElement.matches('.booking-header-actions'))bookingActionsHome.append(bookingActions);
@@ -1852,10 +1852,10 @@ function renderSettings(){
   '<li>'+svg('wallet',18)+'<div><strong>Krypto-Börsen &amp; Wallets</strong><span>Erfasse Bestände nach Börse oder Wallet getrennt.</span></div></li>'+
   '<li>'+svg('network',18)+'<div><strong>Getrennte Bestände &amp; Verrechnungskonten</strong><span>Führe Wertpapiere und verfügbares Guthaben auf eigenen Konten.</span></div></li></ul></article>';
  const accountStart=$('accountSetupIntro');
- (accountStart??accountActionsHome).append(accountActions);
+ (accountStart??accountActionsHome).append(accountCommands);
  $('addProvider').hidden=Boolean(accountStart);
  $('addAccount').textContent=accountStart?'+ Konto oder Depot einrichten':'+ Konto';
- accountActions.classList.toggle('toolbar-buttons',Boolean(accountStart));
+ $('accountActions').classList.toggle('toolbar-buttons',Boolean(accountStart));
  renderRefreshFrequency();
  if(document.activeElement!==$('solanaRpc'))$('solanaRpc').value=model.settings.solanaRpc||'';
  const reminder=$('backupReminder');let last=0;
@@ -3525,7 +3525,7 @@ function openBooking({type,positionId}={}){
     field('Datum','date',today,'date','required max="'+today+'"')+'</div>'+
   '<div id="bookingQuantityWrap" class="field-row">'+
     field('Stückzahl / Betrag','quantity','','text','required inputmode="decimal" placeholder="z. B. 10"')+
-    '<label class="field" id="bookingPriceWrap"><span id="bookingPriceLabel">Kauf-/Verkaufskurs je Stück</span><input name="unitPrice" type="text" inputmode="decimal" placeholder="Tatsächlicher Ausführungskurs"></label></div>'+
+    '<label class="field" id="bookingPriceWrap"><span id="bookingPriceLabel">Kauf-/Verkaufskurs je Stück</span><input name="unitPrice" type="text" inputmode="decimal" placeholder="Ausführungskurs"></label></div>'+
   '<div id="bookingCashWrap" class="hidden"><label class="field"><span>Bezahlung über dieses Konto (optional)</span><select name="cashPositionId" id="bookingCash"></select></label>'+
     '<p class="small-help">Nur auswählen, wenn der Kauf oder Verkauf wirklich über dieses Konto abgerechnet wurde. Sonst bleibt der Zahlungsweg offen.</p></div>'+
   '<details id="bookingFraction" class="advanced-apis hidden"><summary>Abrechnung für einen Aktienbruchteil</summary>'+

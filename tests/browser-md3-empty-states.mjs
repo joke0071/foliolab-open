@@ -1,3 +1,4 @@
+import {checkSticky} from './device-theme-contract.mjs';
 import {materialMobileContract} from './material-mobile-contract.mjs';
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
@@ -52,6 +53,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const [first,...links]=boxes;
    assert.ok(boxes.every(box=>box.fits&&box.h>=48&&box.w>=48),JSON.stringify(boxes));
    assert.ok(first.primary&&links.every(box=>!box.primary));
+   assert.ok(links.every(box=>box.y>=first.y+first.h&&box.h===links[0].h),JSON.stringify(boxes));
    for(const [i,a] of boxes.entries())for(const b of boxes.slice(i+1))
     assert.ok(a.x+a.w<=b.x+.1||a.y+a.h<=b.y+.1,JSON.stringify(boxes));
    if(page.viewportSize().width<=720){
@@ -104,6 +106,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      content.left>=box.left-.5&&content.right<=box.right+.5&&
      (!index||box.left>=boxes[index-1].box.right-.5)),
     engine+' width '+width+' More header fits one line '+JSON.stringify(geometry));
+   const cash=page.locator('#accountCommands [data-action=capture-cash]');
+   assert.ok(await cash.isVisible());
+   if(!filled)assert.ok(await cash.evaluate(e=>e.closest('#accountSetupIntro')?.querySelector('ul').getBoundingClientRect().bottom<=e.getBoundingClientRect().top));
    const actions=page.locator("#accountActions > button:visible");
    assert.deepEqual(await actions.allInnerTexts(),filled?['+ Konto','+ Anbieter']:['+ Konto oder Depot einrichten']);
    assert.equal(await page.locator('#addAccount.btn.primary').isVisible(),true);
@@ -331,6 +336,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await go('bookings');
    await visible('#bookingList [data-booking-id]');
    await assertMobileContentWidth('#bookingPanel');
+   if(width===390){
+    await page.setViewportSize({width,height:700});
+    await checkSticky(page);
+    await page.setViewportSize({width,height:900});
+   }
    const month=page.locator('#summaryMonth');
    await month.selectOption({index:1});
    await page.locator('#bookingSearch').fill('Kein passender Beleg');

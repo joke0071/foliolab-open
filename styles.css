@@ -400,7 +400,7 @@
 
 /* Password reveal controls use the same understated icon language as the settings UI. */
 .credential-control{position:relative;display:block;width:100%;min-width:0}
-.credential-control input{width:100%;padding-right:56px;min-width:0}
+.credential-control input{width:100%;padding-inline-end:64px;min-width:0}
 .credential-toggle{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:44px;height:44px;min-width:44px;min-height:44px;border:0;border-radius:8px;background:transparent;color:var(--muted);display:grid;place-items:center;padding:0}
 @media(hover:hover) and (pointer:fine){.credential-toggle:hover{background:var(--tonal);color:var(--primary)}}
 
@@ -2939,8 +2939,8 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .booking-metrics dd{margin:1px 0 0;font-size:clamp(1rem,3vw,1.25rem);font-weight:650;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .booking-summary [hidden]{display:none}
 #mobileContext .booking-header-actions .action-group{
- display:inline-flex;align-items:center;flex-wrap:nowrap;gap:2px;width:auto;
- margin:0;padding:3px
+ display:inline-flex;align-items:center;flex-wrap:nowrap;gap:6px;width:auto;
+ margin:0;padding:3px 1px
 }
 #mobileContext .booking-header-actions .btn{
  display:inline-flex;align-items:center;justify-content:center;gap:4px;
@@ -3189,7 +3189,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  width:17px;height:17px;padding:0;background:transparent;stroke:url(#accent-more)
 }
 #morePage .panel details>summary{column-gap:9px}
-#morePage .panel details:not([data-view-title])>summary .settings-glyph{
+#morePage .panel details:not([data-view-title],:where(#dataImportTools))>summary .settings-glyph{
  background:linear-gradient(125deg,#f0f2fa,#edf5f5)
 }
 #morePage .panel details>summary>span:not(.settings-glyph){min-width:0;overflow-wrap:anywhere}
@@ -3647,7 +3647,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 #accountNewProvider .onboarding-suggestions[hidden],
 #wizardCatalogLink[hidden]{display:none}
 #securityCatalog{margin-block:0 12px}
-#securityCatalog .wizard-source-inline{margin-block:8px;flex-wrap:wrap}
+#securityCatalog .wizard-source-inline{margin-block:4px;row-gap:0;flex-wrap:wrap}
 #wizardDialog .wizard-group .btn{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #wizardDialog .wizard-group .toolbar-buttons>span{min-width:0;overflow-wrap:anywhere}
 #wizardDialog .wizard-success p{color:var(--ink)}
@@ -3655,7 +3655,8 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 #wizardDialog .wizard-search-actions{justify-content:flex-start}
 #wizardDialog .wizard-search-actions .btn{margin:0;padding-inline:10px}
 #wizardCatalogManage{min-height:44px;text-decoration:underline;text-underline-offset:.2em;color:var(--on-tonal);white-space:normal}
-#securityCatalog .wizard-source-inline a{color:var(--on-tonal)}
+@media(max-width:480px){#securityCatalog [data-catalog-xetra]{flex-basis:100%}}
+#securityCatalog .wizard-source-inline a{display:inline-flex;align-items:center;min-height:48px;color:var(--on-tonal)}
 @media(min-width:721px) and (max-width:880px){
  #positionOverview>.toolbar>.action-group .responsive-action{flex:0 0 auto;min-width:44px;max-width:none}
  #positionOverview>.toolbar>.action-group #addWallet{max-width:105px}
@@ -3847,8 +3848,10 @@ body{font-variant-numeric:tabular-nums}
  body :is(.layout,.app-dialog) :is(input,textarea)::placeholder{color:var(--muted)}
  .app-dialog::backdrop{background:#0009}
  :is(#bookingList,#positionList)>.portfolio-start-card,
- #wizardDialog :is(.wizard-inline-new,#wizardAdvanced,#wizardEconomic),
+ #wizardDialog :is(.wizard-inline-new,#wizardAdvanced,#wizardEconomic,#wizardWalletAdvanced),
  .sidebar{background:var(--paper)}
+ #wizardDialog .wizard-extra[open]>summary{background:var(--surface);color:var(--ink);border-color:var(--line)}
+ #backupPasswordSetup .backup-password-state{color:var(--muted)}
  .app-dialog :is(h3,summary,.link-button),#wizardDialog .wizard-group h3{color:var(--ink)}
  #mobileNav button.active svg,.sidebar .nav button.active svg{color:var(--on-tonal)}
  #dashboardPage #onboarding>.toolbar-buttons>.btn.primary,
@@ -4045,12 +4048,14 @@ body{font-variant-numeric:tabular-nums}
 #mobileHeader #overviewMode [aria-pressed=true]{background:var(--ink);color:var(--paper)}
 #mobileHeader #overviewMode button:focus-visible{outline-offset:2px}
 #dashboardPage #onboarding>.toolbar-buttons{
- display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-start;gap:6px 12px
+ display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 8px;max-width:36rem
 }
 #dashboardPage #onboarding>.toolbar-buttons>.btn{
  width:auto;min-height:48px;min-width:48px;max-width:100%;padding:5px 8px;
- background:transparent;color:var(--on-tonal);font-size:.875rem;border:none;box-shadow:none
+ background:var(--tonal);color:var(--on-tonal);font-size:.875rem;box-shadow:none;
+ border:0;border-block:3px solid transparent;background-clip:padding-box;white-space:normal;text-wrap:balance;line-height:1.25
 }
+#dashboardPage #onboarding #dashboardAddAsset{grid-column:1/-1;justify-self:start}
 #dashboardPage #onboarding #dashboardAddAsset,#historyChart .portfolio-start-card a.btn{
  display:inline-flex;align-items:center;justify-content:center;min-height:48px;
  background:var(--primary);color:var(--on-primary);padding:6px 18px;text-decoration:none;box-shadow:none
@@ -4065,10 +4070,10 @@ body{font-variant-numeric:tabular-nums}
  --chart-series:var(--primary);--chart-area:var(--surface-high);--chart-grid:var(--line)
 }
 #deviceDisplay{
- display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px;
- border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:18px
+ display:grid;gap:4px;justify-items:start;
+ border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:12px
 }
-#deviceDisplay fieldset{border:0;margin:0;padding:0;min-width:0;flex:1 1 12rem;max-width:26rem}
+#deviceDisplay fieldset{border:0;margin:0;padding:0;min-width:0;width:100%;max-width:26rem}
 #deviceDisplay legend{padding:0;margin:0 0 6px;font-size:.875rem;font-weight:600;color:var(--muted)}
 .theme-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0 4px;background:var(--surface);border-radius:22px}
 #deviceDisplay .theme-options label{position:relative;display:grid;align-items:center;min-height:48px;margin:0;cursor:pointer}
@@ -4087,6 +4092,7 @@ body{font-variant-numeric:tabular-nums}
 #morePage .btn.danger,.app-dialog .btn.danger{color:var(--danger);background:#ffedea;border-color:transparent}
 html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger);background:#492926}
 @media(max-width:720px){
+ #mainContent #sectionNav{padding-bottom:8px;border-bottom:0;background:var(--canvas);margin-bottom:4px}
  #mainContent #sectionNav:has([data-section=moreAccounts]){
   display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;mask-image:none;
   padding-inline:0;scroll-padding-inline:0
@@ -4095,9 +4101,9 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
   min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.25;padding:6px 1px
  }
  #morePage :is([tabindex],button,a,input,select,summary,textarea){scroll-margin-block:12px}
- #dashboardPage #onboarding>.toolbar-buttons{gap:4px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
- #dashboardPage #onboarding #dashboardAddAsset{grid-column:1/-1}
- #dashboardPage #onboarding>.toolbar-buttons>.btn.tonal{font-size:.8125rem;padding-inline:1px;white-space:normal;text-wrap:balance}
+ #dashboardPage #onboarding>.toolbar-buttons{gap:4px;max-width:none}
+ #dashboardPage #onboarding #dashboardAddAsset{justify-self:stretch}
+ #dashboardPage #onboarding>.toolbar-buttons>.btn.tonal{font-size:.8125rem;padding-inline:clamp(1px,calc(15vw - 47px),10px);overflow-wrap:anywhere}
 }
 /* Keep the full hit rectangle. The transparent border only insets the painted surface. */
 .workspace .btn:is(.primary,.tonal,.light,.danger),
@@ -4122,4 +4128,23 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
 #bookingList .booking-start-card #addBooking.btn.outline{
  background:var(--tonal);color:var(--on-tonal);min-height:48px;
  border-block:3px solid transparent;background-clip:padding-box
+}
+
+#deviceDisplay #toggleFullscreen:not([hidden]){justify-self:end;background:transparent;color:var(--muted)}
+#accountCommands{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
+#accountCommands #accountActions{margin:0}
+#accountSetupIntro #accountCommands{margin-top:12px}
+#morePage .settings-actions:has(>#exportBackup){gap:2px 8px;margin-bottom:8px}
+#morePage .settings-actions:has(>#exportBackup) .btn{
+ min-height:48px;padding:4px 10px;font-size:.8125rem;white-space:normal;line-height:1.3;
+ border:0;border-block:4px solid transparent;background:var(--surface-high) padding-box;color:var(--ink)
+}
+#morePage :is(#backupPasswordSetup,#dataImportTools,#googleDriveBackupSetup):not(.section-current){
+ margin:0;border-top:1px solid var(--line);background:transparent
+}
+#morePage :is(#backupPasswordSetup,#dataImportTools,#googleDriveBackupSetup)>summary{min-height:56px}
+#morePage .credential-control input::placeholder{font-size:.8125rem}
+@media(max-width:720px){
+ #accountSetupIntro #accountCommands{display:grid;grid-template-columns:minmax(0,1fr)}
+ #accountSetupIntro #accountCommands #addAccount{width:100%}
 }
