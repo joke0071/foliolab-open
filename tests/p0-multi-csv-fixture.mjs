@@ -64,3 +64,11 @@ export function bitpandaCreditWallet(){
  return model;
 }
 export const six=[depot,flatexCash,kraken(),ledgerFull,bittr,bitpanda];
+
+// An unbacked gross debit must not consume the principal, its fee or the later receipt.
+export function independentWalletFile(){
+ const debit={'Currency Ticker':'AVAX','Operation Type':'OUT','Operation Hash':hash('b'),
+  'Operation Amount':'3','Operation Fees':'0.1'};
+ return ledger('Independent.csv',[{},debit,{...debit,'Operation Type':'IN','Operation Fees':'0',
+  'Operation Hash':hash('c'),'Operation Date':'2025-01-02T12:00:00.000Z'}]);
+}

@@ -46,8 +46,13 @@ test('RD.2 keeps every source record and distinguishes missing reference currenc
  assert.equal(withCurrency.findings.some(f=>/Betragswährung/.test(f.message)),false);
 });
 
-test('RD.2 keeps each file hold and blocks the fee before an unassigned staking row can be neutral',()=>{
- for(const [row,currency] of [[transfer,'Asset market price currency'],[fee,'Fee asset']]){
+test('Only a zero transfer reference can omit currency, keeping independent funding',()=>{
+ const partial=plan(blankModel(),rd2CSV([transfer,funding]));
+ assert.equal(partial.count,1);
+ assert.equal(partial.draft.bookings[0].quantityExact,'169.625');
+ assert.match(partial.findings[0].reason,/Gegenbereich/);
+ assert.equal(plan(partial.draft,rd2CSV([transfer,funding])).count,0);
+ for(const [row,currency] of [[{...transfer,'Asset market price':'1'},'Asset market price currency'],[fee,'Fee asset']]){
   const model=blankModel(),before=JSON.stringify(model),text=rd2CSV([row,funding]);
   const held=plan(model,text);
   assert.equal(held.count,0);

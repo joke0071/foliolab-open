@@ -123,7 +123,10 @@ function rowFindings(kind,document){
   const code=row.values[currency];
   if(row.numbers[amount]!==null&&!(amount.toLowerCase()==='fee'&&row.numbers[amount]==='0')&&!currencyCode.test(code??'')){
    const fieldFinding=row.fieldFindings?.find(f=>f.currencyField===currency);
-   // Keep the existing file hold for missing currencies, including zero reference prices.
+   if(fieldFinding?.code==='optional-reference-currency-missing'){
+    findings.push({...fieldFinding,message:'Optionaler Marktpreis 0 ohne Währung. Kein Kursbeleg.'});
+    continue;
+   }
    findings.push({...fieldFinding,line:row.line,message:currency+': Betragswährung nicht bestimmbar.'});
   }
  }

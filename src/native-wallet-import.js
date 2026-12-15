@@ -311,6 +311,9 @@ function ledgerOperations(model,operations,partial,findings){
  }
  let duplicates=0;
  const affected=new Set();
+ const blocked=new Set();
+ const scope=row=>digest([ledgerSource,row.accountRef,row.currency.toUpperCase()]);
+ const imported=new Set(model.bookings.filter(b=>b.importSource?.sourceId===ledgerSource).map(b=>b.importSource.fileId));
  const prepare=(row,payload)=>{
   const externalId=ledgerEventKey(row);
   try{
@@ -331,6 +334,27 @@ function ledgerOperations(model,operations,partial,findings){
  for(const rows of [...grouped.values()].sort((a,b)=>a[0].timestamp.localeCompare(b[0].timestamp)||a[0].txid.localeCompare(b[0].txid))){
   const outgoing=rows.filter(row=>row.type==='OUT'),incoming=rows.filter(row=>row.type==='IN');
   const swap=outgoing.length===1&&incoming.length===1&&liquidPairs.has(outgoing[0].currency.toUpperCase()+':'+incoming[0].currency.toUpperCase());
+  // Check the gross debit before creating an account or posting either side.
+  // A later receipt cannot supply an earlier missing opening balance.
+  if(partial){
+   const dependent=rows.find(row=>blocked.has(scope(row)));
+   const uncovered=rows.find(row=>{
+    if(imported.has(ledgerEventKey(row)))return false;
+    const debit=row.type==='OUT'?row.amountExact:feeOnly.has(row.type)?row.feeExact:null;
+    if(!debit)return false;
+    const key=scope(row);
+    const id=model.csvSourceState?.bindings.find(b=>b.key===key)?.positionId??'csv-pos-'+key;
+    return units(debit)>units(model.positions.find(p=>p.id===id)?.quantityExact??'0');
+   });
+   const issue=dependent??uncovered;
+   if(issue){
+    for(const row of rows)blocked.add(scope(row));
+    findings.push({id:ledgerEventKey(issue),line:issue.line,reason:'Ledger Live · '+issue.currency+
+     (dependent?' · Vorgänger offen. Zuerst den früheren Bestand belegen.':
+      ' · Abgang einschließlich Gebühr übersteigt den Bestand. Frühere Eingänge für dieses Konto ergänzen.')});
+    continue;
+   }
+  }
   if(swap){
    const [out]=outgoing,[into]=incoming;
    const payload=digest([out.observationId,into.observationId]);

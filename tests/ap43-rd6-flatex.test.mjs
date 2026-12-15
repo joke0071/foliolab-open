@@ -107,6 +107,17 @@ for(const [name,reason] of Object.entries(rd6HoldReasons))test(`Classic ${name}:
  assert.deepEqual([security(model).quantityExact,cashPosition(model).quantityExact,lots(model)],['1.25','90',[['1.25','10']]]);
  for(const selection of [inputs,[...inputs].reverse()]){
   const plan=planBookingFileSelection(model,selection,{});
+  if(name==='taxLotHold'||name==='unpairedAccrualTax'){
+   const unrelated=name==='unpairedAccrualTax';
+   assert.equal(plan.count,unrelated?3:0);
+   assert.equal(plan.findings.filter(f=>f.reason.startsWith(reason)).length,unrelated?1:2);
+   assert.equal(cashPosition(plan.draft).quantityExact,unrelated?'70.375':'90');
+   assert.equal(security(plan.draft).quantityExact,unrelated?'3.625':'1.25');
+   assert.equal(ledgerQuantityAudit(plan.draft).ok,true);
+   assert.equal(planBookingFileSelection(safeImport(JSON.parse(backup(plan.draft))),selection,{}).count,0);
+   assert.deepEqual(model,before);
+   continue;
+  }
   assert.equal(plan.draft,model);
   assert.deepEqual([plan.count,plan.evidenceUpdates,plan.decisions,plan.transferProposals],[0,0,[],[]]);
   assert.deepEqual(plan.reports.map(r=>r.blocked),[reason]);
@@ -218,9 +229,10 @@ test('confirmed accrual pairs close the quantity check while historic lots and s
  const quantityChange=rows=>rows.reduce((sum,row)=>sum+units(row.numbers.nominal),0n);
  assert.equal(quantityChange(depotRows(incomplete)),units('-1.25'));
  const held=planBookingFileSelection(model,incomplete,{});
- assert.equal(held.draft,model);
- assert.equal(held.count,0);
- assert.deepEqual(held.reports.map(report=>report.blocked),[rd6HoldReasons.unpairedAccrualTax]);
+ assert.equal(held.count,1);
+ assert.deepEqual(added(model,held.draft).map(b=>b.type),['tax']);
+ assert.deepEqual(assetLots(held.draft),assetLots(model));
+ assert.ok(held.findings[0].reason.startsWith(rd6HoldReasons.unpairedAccrualTax));
 
  const rows=depotRows(complete);
  assert.equal(quantityChange(rows),0n);

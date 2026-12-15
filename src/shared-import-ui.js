@@ -19,7 +19,7 @@ function bitpandaHeldRows(file){
   list.push(text+' '+finding.currencyField+' (Spalte '+finding.currencyColumn+').');
   reasons.set(finding.line,list);
  }
- if(!reasons.size)return '';
+ if(!file.findings.some(f=>/Betragswährung/.test(f.message))||!reasons.size)return '';
  return '<details><summary>Quellzeilen der gesperrten Datei</summary><ol>'+file.sourceRows.map(({line})=>
   '<li>'+esc('Zeile '+line+' · '+(reasons.get(line)?.join(' ')??'Durch die Dateisperre zurückgehalten.'))+'</li>').join('')+'</ol></details>';
 }
@@ -157,6 +157,27 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
    '<button type="button" class="btn outline" data-check-bitpanda-credit>Beleg prüfen</button></fieldset>';
  };
  const groupIds=new Set(plan.bookingGroups?.map(group=>group.id));
+ const causes=new Map(),individual=[];
+ const groups=new Map((plan.bookingGroups??[]).map(group=>[group.id,group]));
+ const advice={
+  chronology:'Reihenfolge anhand der Ausführungen und Salden prüfen.',
+  'ambiguous-order':'Ausführungsreihenfolge mit dem Handelsbeleg abgleichen.',
+  'balance-gap':'Frühere Kontobewegungen und Anfangsbestand prüfen.',
+  'source-group':'Vollständige Gegenbelege der Referenz prüfen.',
+  'booking-guard':'Buchungsbedingungen der einzelnen Gruppen prüfen.',
+  'dependent-group':'Zuerst die offenen Vorgänger im selben Quellbereich klären.',
+ };
+ for(const finding of plan.findings){
+  if(plan.findings.length<20||finding.bankKey||finding.fiatCredit||changedEvidence(finding.reason)){
+   individual.push(finding);continue;
+  }
+  const group=groups.get(finding.id);
+  const code=group?.primary?.code??(group?.dependentOn.length?'dependent-group':null);
+  const provider=plan.reports.find(report=>report.files.some(file=>finding.files.includes(file)))?.provider;
+  const label=group&&advice[code]?'Kraken · '+advice[code]:[provider,finding.reason].filter(Boolean).join(' · ');
+  const list=causes.get(label)??[];
+  list.push(finding);causes.set(label,list);
+ }
  const rows=[
   ...plan.decisions.map(decision=>{
    const label=CSV_PROFILE_NAMES[decision.provider]+' · '+({depot:'Depot',fiat:'Verrechnungskonto',spot:'Spotkonto',earn:'Earn-Konto',watch:'Wallet'})[decision.role]+
@@ -172,7 +193,9 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
      proposal.candidateIds.map(id=>'<option value="'+esc(id)+'"'+(transfers[outgoing]===id?' selected':'')+'>'+esc(idLabel(id,lookup,owners))+'</option>').join('')+'</select></label>':
      '<ul>'+proposal.incomingIds.map(id=>'<li>'+esc(idLabel(id,lookup,owners))+'</li>').join('')+'</ul>')+'</details>';
   }),
-  ...plan.findings.map(finding=>'<details data-import-case'+(finding.fiatCredit&&fiatCredits[finding.id]?' open':'')+'><summary>'+esc(dismissed(finding)?'Gespeicherter Beleg bleibt erhalten':finding.reason)+'</summary><p>'+
+  ...[...causes].map(([label,list])=>'<details data-import-case><summary>'+esc(list.length+' × '+label)+'</summary><ul>'+
+   list.map(f=>'<li>'+esc([f.files.join(', '),f.line?'Zeile '+f.line:null,f.reason].filter(Boolean).join(' · '))+'</li>').join('')+'</ul></details>'),
+  ...individual.map(finding=>'<details data-import-case'+(finding.fiatCredit&&fiatCredits[finding.id]?' open':'')+'><summary>'+esc(dismissed(finding)?'Gespeicherter Beleg bleibt erhalten':finding.reason)+'</summary><p>'+
    esc([...finding.files,finding.line?'Zeile '+finding.line:null,finding.fiatCredit||groupIds.has(finding.id)?null:finding.id].filter(Boolean).join(' · '))+'</p>'+
    creditFields(finding)+
    (finding.bankKey?'<label class="field"><span>Gutschrift zuordnen</span><select data-bank-credit="'+esc(finding.bankKey)+'"><option value="">Offenlassen</option>'+
@@ -183,6 +206,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
  const impactRows=[...impacts].map(([id,assets])=>[id,[...assets].filter(([,delta])=>delta!==0n)]).filter(([,assets])=>assets.length);
  const markup='<section class="native-import-preview" aria-labelledby="csvReviewHeading">'+
   '<h3 id="csvReviewHeading" tabindex="-1">Importvorschau</h3><ul class="native-import-summary">'+summary.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul>'+
+  (causes.size?'<ul>'+plan.reports.map(r=>'<li>'+esc(r.provider+' · '+(r.bookings??0)+' neue Buchungen'+(r.blocked?' · '+r.blocked:''))+'</li>').join('')+'</ul>':'')+
   (newAccounts.length?'<h4>Neue Konten</h4><ul>'+newAccounts.map(a=>'<li>'+esc(accountLabel(a))+'</li>').join('')+'</ul>':'')+
   '<h4>Saldoänderungen je Konto</h4>'+(impactRows.length?'<ul>'+impactRows.map(([id,assets])=>'<li><strong>'+esc(accountLabel(accounts.get(id)))+'</strong><span>'+
    esc(assets.map(([asset,delta])=>(delta>0n?'+':'')+exact(delta)+' '+asset).join(' · '))+'</span></li>').join('')+'</ul>':'<p>Keine Saldoänderung.</p>')+

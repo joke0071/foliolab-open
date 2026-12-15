@@ -13,8 +13,7 @@ const numeric=['Amount Fiat','Amount Asset','Asset market price','Fee','Fee perc
 const unknown=v=>v==null||v===''||v==='-';
 export const isBitpandaAssetCode=value=>/^[a-z0-9][a-z0-9._-]{0,19}$/i.test(value??'');
 
-// Keep currency holds, including for optional fields. Only a non-economic
-// number may remain a visible format finding without determining a booking.
+// A zero transfer reference is documentary only. Keep the raw observation intact.
 export function bitpandaBookingIssues(row){
  const fiat=row.values['Asset class']==='Fiat';
  const references=new Set(['Asset market price','Spread','Fee percent']);
@@ -22,6 +21,7 @@ export function bitpandaBookingIssues(row){
  else if(!['buy','sell'].includes(row.kind))references.add('Amount Fiat');
  return row.issues.filter(message=>!message.includes('Wert unbekannt')&&
   !message.startsWith('Tax Fiat fehlt')&&!message.startsWith('Identische ID-Wiederholung')&&
+  !row.fieldFindings?.some(f=>f.code==='optional-reference-currency-missing'&&f.message===message)&&
   !(message.startsWith('Fee asset:')&&row.numbers.Fee==='0')&&
   ![...references].some(field=>message===field+': Zahl nicht exakt lesbar.'));
 }

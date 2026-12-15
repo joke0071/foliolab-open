@@ -22,7 +22,7 @@ import {waitForAppServiceWorker} from './browser-gate-deadline.mjs';
 import {stoppableOrigin} from './browser-local-offline.mjs';
 import {manageList} from './browser-management-mode.mjs';
 import {portfolioExternalFlows} from '../src/performance.js';
-import {bitpanda,bitpandaCreditFile,bitpandaCreditRow,bitpandaCreditWallet,bitpandaDependentPurchase,bittr,csvFile,
+import {bitpanda,bitpandaCreditFile,bitpandaCreditRow,bitpandaCreditWallet,bitpandaDependentPurchase,bittr,csvFile,independentWalletFile,
  depot,ethIn,failedSolanaFee,flatexCash,kraken,ledger,reward,six,solanaOpening} from './p0-multi-csv-fixture.mjs';
 import {fxConversion,fxFile,fxFunding,fxReuseFee} from './kraken-fiat-exchange-fixture.mjs';
 import {mixedFile,mixedFunding,mixedOut,mixedBack,expectedOut,expectedBack,byWallet} from './kraken-mixed-allocation-fixture.mjs';
@@ -343,7 +343,7 @@ async function run(name){
   const {complete,conflictingLegacy,fee,funding,rd2CSV,transfer}=rd2Bitpanda;
   const blank=await read(),initialDisk=await readDisk(page),beforeWrites=await writes();
   const cases=[
-   [transfer,'RD2-Referenz.csv','Zeile 5 · Optionale Referenzwährung bei Marktpreis 0 fehlt. Kein Kursbeleg. Asset market price currency (Spalte 10).'],
+
    [fee,'RD2-Gebühr.csv','Zeile 5 · Positive Gebühr von 0.0625 ohne belegte Währung oder belegtes Asset. Fee asset (Spalte 14).'],
   ];
   for(const [row,name,expected] of cases){
@@ -364,6 +364,11 @@ async function run(name){
     assert.deepEqual(await writes(),beforeWrites);
    }
   }
+  await picker(csvFile('RD2-Referenz.csv',rd2CSV([transfer,funding])),true);await preview();
+  assert.match(await page.locator('#csvReviewStatus').textContent(),/1 neue Buchung.*1 offen/);
+  assert.ok(await page.locator('#saveDialog').isEnabled());
+  assert.deepEqual(await readDisk(page),initialDisk);
+  await page.keyboard.press('Escape');await closed();
   const valid=csvFile('RD2-Vollständig.csv',complete);
   await picker(valid,true);await preview();
   assert.match(await page.locator('#csvReviewStatus').textContent(),/3 neue Buchungen.*0 offen/);
@@ -715,6 +720,32 @@ async function run(name){
   await waitForAppServiceWorker(page);
   await reset(rd6Baseline());
   assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.state),'activated');
+  const five=[bittr,independentWalletFile(),...rd6Cases.unpairedAccrualTax,
+   csvFile('References.csv',rd2Bitpanda.rd2CSV([rd2Bitpanda.transfer,rd2Bitpanda.funding]))];
+  for(const files of [five,[...five,kraken()].reverse()]){
+   const before=await read();
+   await picker(files,true);await preview();
+   const count=files.length===5?11:15;
+   const status=page.locator('#csvReviewStatus');
+   assert.ok((await status.innerText()).includes(count+' neue Buchungen'));
+   assert.match(await status.innerText(),/1 verknüpfter Transfer.*4 offen/);
+   assert.deepEqual(await read(),before);
+   await save(labels.partial);
+   const posted=await read();
+   assert.equal(posted.revision,before.revision+1);
+   assert.equal(posted.model.positions.some(p=>p.symbol==='AVAX'),false);
+   assert.deepEqual(posted.model.positions.map(p=>p.quantityExact).sort(),
+    ['3.625','70.375','0','0','0.0248','169.625',...(files.length===6?['40','0.99']:[])].sort());
+   assert.ok(replayJournalQuantities(safeImport(JSON.parse(backup(posted.model))),{includeCosts:true}).ok);
+   await open(page);
+   await picker([...files].reverse());await preview();
+   assert.match(await status.innerText(),/0 neue Buchungen.*4 offen/);
+   assert.ok(await page.locator('#saveDialog').isHidden());
+   await page.keyboard.press('Escape');await closed();
+   assert.deepEqual(await read(),posted);
+   await undo(before);
+  }
+  console.log(name+' · Fünf und sechs Dateien mit unabhängigen Gruppen, BTC-Verknüpfung, Wiederwahl und Undo');
   const beforeRD6=await read(), writesBeforeRD6=await writes(),diskBeforeRD6=await readDisk(page);
   const {files:storno}=pickerCancellationFixture();
   const selections={...rd6Cases,linked:storno,reversed:[...storno].reverse(),repeated:storno};
@@ -735,7 +766,12 @@ async function run(name){
     await preview();
     const summary=page.locator('#csvReviewStatus');
     const apply=page.locator('#saveDialog');
-    if(reason){
+    if(scenario==='taxLotHold'||scenario==='unpairedAccrualTax'){
+     const independent=scenario==='unpairedAccrualTax';
+     await summary.filter({hasText:independent?/3 neue Buchungen.*1 offen/:/0 neue Buchungen.*4 offen/}).waitFor();
+     assert.ok((await page.locator('#csvReview').innerText()).includes(reason));
+     assert.equal(await apply.isVisible(),independent);
+    }else if(reason){
      await summary.filter({hasText:/0 neue Buchungen.*1 offen/}).waitFor();
      await page.locator('#csvReview [data-import-case] > summary').getByText(reason,{exact:true}).waitFor();
      assert.equal(await apply.isVisible(),false,entry+' '+scenario);

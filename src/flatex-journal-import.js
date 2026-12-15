@@ -108,7 +108,7 @@ function reconcileOrders(draft){
 
 // Do not match a separate settlement by date or value. With no unique link,
 // keep potential conversions pending and propagate only through affected holdings.
-function mixedActionHolds(items){
+function mixedActionHolds(items,gaps=[]){
  const holds=new Map(),affected=new Set();
  let unassignedCash=false;
  for(const {row,doc,group} of items){
@@ -117,7 +117,7 @@ function mixedActionHolds(items){
   holds.set(group,reason);
   if(doc.type==='account')unassignedCash=true;
  }
- if(!holds.size)return holds;
+ if(!holds.size&&!gaps.length)return holds;
  const byDay=new Map(),affectedIsins=new Set();
  for(const item of items){
   if(item.doc.type!=='depot'&&!item.row.order)continue;
@@ -129,6 +129,10 @@ function mixedActionHolds(items){
  const dependent='Stückbestand nach offener Kapitalmaßnahme ungeklärt. Umstellung und verbleibende Kauflose vor Folgebuchungen prüfen.';
  for(const day of [...byDay.keys()].sort()){
   const rows=byDay.get(day);
+  for(const gap of gaps)if(gap.row.dates.bookingDate===day){
+   affected.add(key(gap));
+   affectedIsins.add(gap.row.values.isin);
+  }
   const actions=rows.filter(item=>item.doc.type==='depot'&&corporateKinds.has(item.row.kind));
   // A held conversion also blocks its destination and same-day successors.
   let changed;
@@ -239,24 +243,66 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   if(isNeutral(doc,row)){
    if(!source.sourceId||row.numbers.nominal===null)throw Error('Steuerliche Lot-Umbuchung benötigt Mengen und Depotkennung.');
    const group=JSON.stringify([source.sourceId,isFlatexDistributionLot(row)?'distribution-lots':row.kind,row.values.isin,row.dates.bookingDate]);
-   neutral.set(group,(neutral.get(group)??0n)+units(row.numbers.nominal));continue;
+   const lot=neutral.get(group)??{source,row,total:0n};
+   lot.total+=units(row.numbers.nominal);
+   neutral.set(group,lot);continue;
   }
   const assignment=assigned.get(JSON.stringify([sourceIndex,line]));
   const position=draft.positions.find(p=>p.id===assignment?.positionId);
   const evidence={version:1,payloadDigest:source.payloadDigest};
-  active.push({doc,row,source:{...source,identity:{sourceEvidence:evidence}},position});
+  active.push({doc,row,group,key,source:{...source,identity:{sourceEvidence:evidence}},position});
  }
- if([...neutral.values()].some(total=>total!==0n))throw Error('Steuerliche Depotumbuchung ist ohne mengenneutralen Gegenbeleg offen.');
+ const gaps=[...neutral.values()].filter(lot=>lot.total!==0n);
+ if(gaps.length){
+  const reason='Steuerliche Depotumbuchung ist ohne mengenneutralen Gegenbeleg offen.';
+  if(!partial)throw Error(reason);
+  const dependencies=mixedActionHolds(items,gaps);
+  for(const gap of gaps)findings.push({fileIndex:gap.source.sourceIndex,line:gap.source.line,
+   reason:reason+' '+gap.row.values.isin+' · '+gap.row.dates.bookingDate+' · Gegenbuchung im Depotauszug prüfen.'});
+  for(const item of active)if(dependencies.has(item.group))
+   hold(item,'Flatex · Stückbestand nach offener Depotumbuchung ungeklärt. Zuerst die Gegenbuchung prüfen.');
+ }
+ const balancedLots=neutral.size-gaps.length;
  const affected=new Set();
  const consumed=new Set();
  const order=(a,b)=>a.row.dates.bookingDate.localeCompare(b.row.dates.bookingDate)||
   Number(corporateKinds.has(a.row.kind))-Number(corporateKinds.has(b.row.kind))||
   Number(b.row.kind==='cash-deposit')-Number(a.row.kind==='cash-deposit')||
   a.source.externalId.localeCompare(b.source.externalId);
- for(const item of active.sort(order)){
-  if(consumed.has(item))continue;
+ active.sort(order);
+ // Reserve money chronologically before posting either side of an order.
+ // Removing a settlement can expose a shortage earlier in the next pass.
+ if(partial){
+  let changed;
+  do{
+   changed=false;
+   const balances=new Map(),blockedCash=new Set(),blockedAssets=[];
+   for(const item of active){
+    const {position,row,group,doc}=item;
+    if(held.has(group)||doc.type!=='account'||creditLinks.has(item.key))continue;
+    if(!tradeKinds.has(row.kind)&&!cashKinds[row.kind])continue;
+    const balance=balances.get(position.id)??units(position.quantityExact);
+    const next=balance+units(row.numbers.amount);
+    if(next>=0n&&!blockedCash.has(position.id)){balances.set(position.id,next);continue;}
+    hold(item,blockedCash.has(position.id)?'Flatex · Frühere Kontobewegung offen. Zuerst den Saldo prüfen.':
+     'Flatex · Abgang übersteigt den belegten Kontostand. Frühere Kontoauszüge ergänzen.');
+    blockedCash.add(position.id);
+    changed=true;
+   }
+   for(const item of active)if(item.doc.type==='depot'&&held.has(item.group)&&item.row.order)blockedAssets.push(item);
+   if(blockedAssets.length){
+    const dependent=mixedActionHolds(items,blockedAssets);
+    for(const item of active)if(!held.has(item.group)&&dependent.has(item.group)){
+     hold(item,'Flatex · Abrechnung einer früheren Order offen. Zuerst den Kontostand prüfen.');
+     changed=true;
+    }
+   }
+  }while(changed);
+ }
+ for(const item of active){
+  if(consumed.has(item)||held.has(item.group))continue;
   const {doc,row,position}=item;
-  const targetId=creditLinks.get(item.key??JSON.stringify([item.source.sourceId,item.source.externalId]));
+  const targetId=creditLinks.get(item.key);
   if(targetId){
    const previous=draft.bookings.find(b=>b.id===targetId).transferMatch;
    undoTransferMatch(draft,previous.id);
@@ -301,7 +347,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
     storeBooking(draft,[item],position,'isin_change',{quantity:'0',newIsin:migration.newIsin});
     continue;
    }
-   const other=active.filter(x=>x!==item&&!consumed.has(x)&&x.position.accountId===position.accountId&&
+   const other=active.filter(x=>!held.has(x.group)&&x!==item&&!consumed.has(x)&&x.position.accountId===position.accountId&&
     x.row.dates.bookingDate===row.dates.bookingDate&&x.row.kind===row.kind&&
     (x.row.values.isin===row.values.isin)===split&&units(x.row.numbers.nominal??'')*nominal<0n);
    if(other.length!==1)throw Error('Kapitalmaßnahme benötigt eindeutige Aus- und Einbuchung.');
@@ -319,7 +365,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   }else throw Error('Flatex-Quellereignis benötigt einen gesonderten Abgleich.');
  }
  const evidenceUpdates=bankEvidenceUpdates+reconcileOrders(draft);
- if(!active.length&&!evidenceUpdates)return {draft:model,duplicates,evidenceUpdates,findings,excluded:neutral.size?['Stückneutrale Depotumbuchung.']:[]};
+ if(!active.some(item=>!held.has(item.group))&&!evidenceUpdates)return {draft:model,duplicates,evidenceUpdates,findings,excluded:balancedLots?['Stückneutrale Depotumbuchung.']:[]};
  const used=new Set(draft.journalEntries.flatMap(j=>j.postings.map(p=>p.positionId)));
  const proposed=new Set(identity.proposed.positions.map(p=>p.id));
  draft.positions=draft.positions.filter(p=>!proposed.has(p.id)||used.has(p.id));
@@ -337,5 +383,5 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   draft.version=6;
  }
  applyJournalCostReplay(draft,[...affected]);
- return {draft,duplicates,evidenceUpdates,findings,excluded:neutral.size?['Stückneutrale Depotumbuchung.']:[]};
+ return {draft,duplicates,evidenceUpdates,findings,excluded:balancedLots?['Stückneutrale Depotumbuchung.']:[]};
 }
