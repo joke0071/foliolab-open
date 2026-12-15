@@ -107,13 +107,13 @@ try{
  await page.locator('#chartPeriods .period-more>summary').click();
  await page.locator('#chartPeriods [data-open-history-calendar]').click();
  await page.locator('[data-calendar-day="2026-11-25"]').click();
- await page.locator('[data-calendar-day="2026-11-29"]').click();
+ await page.locator('[data-calendar-day="2026-11-30"]').click();
  assert.equal(await page.locator('#historyGainLabel').innerText(),'Seit 24.11.2026');
  assert.match(await page.locator('#historyNetFlow').innerText(),/1[.]000,00\s*€ Nettozufluss/);
  await page.locator('#compareCapital').check();
  assert.match(await page.locator('#historyChart path[stroke="#708c9a"]').getAttribute('d'),/ H120\.00 V/);
  await returns.click();
- assert.match(await page.locator('#performancePeriod').innerText(),/25\.11\.2026.+Schlusswerte: 24\.11\.2026.+29\.11\.2026/);
+ assert.match(await page.locator('#performancePeriod').innerText(),/25\.11\.2026.+Schlusswerte: 24\.11\.2026.+29\.11\.2026.+Vortagsschluss.+vor dem gewählten Ende/);
  assert.match(await page.locator('#performanceBridge').innerText(),/24\.11\.2026.+Ergebnis .1\.100,00/);
  assert.match(await page.locator('#performanceInfo').innerText(),/im Zeitraum[\s\S]*TTWROR[\s\S]*offen[\s\S]*Modified Dietz/);
  assert.doesNotMatch(await page.locator('#performanceInfo').innerText(),/pro Jahr/);

@@ -1015,13 +1015,13 @@ function renderLocalBenchmark(days){
 function historyCut(samples,selected=range){
  const days=selected==='calendar'?null:chartPeriodDays('wealth',selected);
  const from=selected==='calendar'?calendarSelection[0]:days?new Date(Date.now()-(days-1)*864e5).toISOString().slice(0,10):null;
- const to=selected==='calendar'?calendarSelection[1]:null;
+ const to=selected==='calendar'?calendarSelection[1]:days?new Date().toISOString().slice(0,10):null;
  const previous=from?new Date(Date.parse(from)-864e5).toISOString().slice(0,10):null;
  const data=historyCardSamples(samples.filter(s=>(!previous||s.date>=previous)&&(!to||s.date<=to)));
- return {data,previous};
+ return {data,previous,to};
 }
 const returnFormat=new Intl.NumberFormat('de-AT',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2});
-function renderPeriodReturns(period,previous,gain){
+function renderPeriodReturns(period,previous,to,gain){
  const start=period[0]?.date,end=period.at(-1)?.date;
  const valid=period.length>=2;
  const days=valid?(Date.parse(end)-Date.parse(start))/864e5:0;
@@ -1032,11 +1032,12 @@ function renderPeriodReturns(period,previous,gain){
  const percent=v=>returnFormat.format(v);
  const applied=valid?'Ausgewertete Schlusswerte: '+calendarDateLabel(start)+' – '+calendarDateLabel(end)+'.':'Zwei belegte Schlusswerte fehlen.';
  $('performancePeriod').textContent='Gewählter Zeitraum: '+historyPeriodLabel()+' · '+applied+
-  (valid&&previous&&previous!==start?' Der Vortagsschluss fehlt. Die Auswertung beginnt später.':'');
+  (valid&&previous?(previous===start?' Der Vortagsschluss schließt den ersten Tag vollständig ein.':' Der Vortagsschluss fehlt. Die Auswertung beginnt später.'):'')+
+  (valid&&to&&end<to?' Der letzte belegte Schlusswert liegt vor dem gewählten Ende.':'');
  const annual=rate==null||short?null:'IZF '+percent(rate)+' pro Jahr';
  const result=twr!=null?'TTWROR '+percent(twr):dietz!=null?'Modified Dietz ≈ '+percent(dietz):null;
  $('performanceSummary').textContent=[annual,result].filter(Boolean).join(' · ');
- const periodRate=rate==null?null:Math.expm1(Math.log1p(rate)*days/365);
+ const periodRate=rate==null||!short?null:Math.expm1(Math.log1p(rate)*days/365);
  const moneyWeighted=rate==null?'offen':short?percent(periodRate)+' im Zeitraum':percent(rate)+' pro Jahr';
  const issue=valid?gain.reason:'Start- oder Endbewertung fehlt.';
  $('performanceInfo').innerHTML='<dl class="performance-metrics"><div><dt title="Interner Zinsfuß">IZF · ACT/365</dt><dd>'+
@@ -1056,12 +1057,12 @@ function renderHistory(){
  const disclosure=$('historyCalendarDisclosure');disclosure.hidden=!samples.length;if(disclosure.hidden)historyCalendarDialog.close({restoreFocus:false});
 
  const personal=!modelHistorySelected&&wealth.basis==='reconstructed';
- const {data,previous}=personal?historyCut(samples):{data:historyCardSamples(selectedHistoryPeriod(samples))};
+ const {data,previous,to}=personal?historyCut(samples):{data:historyCardSamples(selectedHistoryPeriod(samples))};
  const days=selectedHistoryPeriod(wealth.projection.days);
  renderLocalBenchmark(days);
  const period=personal?data:[];
  const gain=renderHistoryCard(model,samples,data,modelHistorySelected?'model':wealth.basis);
- renderPeriodReturns(period,previous,gain);
+ renderPeriodReturns(period,previous,to,gain);
  $('performanceCashflows').hidden=!model.bookings.length;
  $('historySourceStatus').textContent=modelHistorySelected?'Modellverlauf · heutige Stückzahlen angenommen · keine persönliche Rendite':
   wealth.label+(days.some(day=>day.totalEURExact===null)?' · Bewertungslücken':'');

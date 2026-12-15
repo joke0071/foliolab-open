@@ -32,7 +32,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.locator('#addProvider').click();await p.locator('#providerName').fill('Synthetic independent provider');await p.locator('#saveDialog').click();await p.locator('#editDialog').waitFor({state:'hidden'});assert.equal(await p.locator('#accountProvider').count(),0,'Independent provider creation remains available');assert.equal(JSON.parse((await record(p)).raw).accounts.length,1);
   // A fresh confirmed submission commits the provider and account once.
   const q=await fresh();await nav(q,'more');const clean=await record(q);await q.locator('#addAccount').click();await q.locator('#providerName').fill('Synthetic direct account provider');await q.locator('#accountName').fill('Synthetic direct depot');await q.locator('#saveDialog').click();await q.locator('#editDialog').waitFor({state:'hidden'});const accountRecord=await record(q),accountModel=JSON.parse(accountRecord.raw);assert.equal(accountRecord.revision,clean.revision+1);assert.equal(accountModel.providers.length,1);assert.equal(accountModel.accounts.length,1);assert.equal(accountModel.accounts[0].providerId,accountModel.providers[0].id);assert.equal(accountModel.accounts[0].name,'Synthetic direct depot');assert.equal(accountModel.positions.length,0);
-  // Four priced journal points: day-7 is out, day-6/day-2/today are in.
+  // Seven full days include the close at day -7, but never the older day -8.
   const setup=async partial=>q.evaluate(async partial=>{
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
    const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js');
@@ -47,17 +47,19 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    else{
     m.positions.push(position('priced','etf',1,140));
     m.priceHistories.priced={source:'CSV (selbst geprüft)',currency:'EUR',
-     points:[[7,100],[6,110],[2,130],[0,140]].map(([ago,total])=>({date:date(ago),total}))};
+     points:[[8,90],[7,100],[6,110],[2,130],[0,140]].map(([ago,total])=>({date:date(ago),total}))};
    }
    captureOpenings(m);
-   for(const opening of m.openingPositions)opening.asOf=date(opening.positionId==='unknown'?0:7);
+   for(const opening of m.openingPositions)opening.asOf=date(partial?(opening.positionId==='unknown'?0:7):8);
    const storage=new PortfolioStorage();await storage.initialize();await storage.save(m);storage.close();
   },partial);
   const points=(p,id)=>p.locator('#'+id+' [data-chart-points]').evaluate(e=>JSON.parse(e.dataset.chartPoints).map(({date,value})=>({date,value})));
   await setup(false);await q.reload();await q.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));const chartBefore=await record(q);
   for(const width of [320,390,430,768,1440]){
-   await q.setViewportSize({width,height:900});await nav(q,'dashboard');const mini=await points(q,'miniChart');assert.equal(mini.length,4);for(const [i,value]of ['100','110','130','140'].entries())assert.match(mini[i].value,new RegExp(value+',00'));await scan(q,'#dashboardPage');await q.screenshot({path:'artifacts/gates/ui-small-rests/'+engine+'-week-dashboard-'+width+'.png'});
-   await nav(q,'history');await q.locator('[data-range="week"]').click();assert.equal(await q.locator('[data-range="week"]').getAttribute('aria-pressed'),'true');assert.deepEqual(await points(q,'historyChart'),mini.slice(1));await scan(q,'#historyPage');await periodTargets(q,'chartPeriods');await q.locator('#chartPeriods').scrollIntoViewIfNeeded();await q.screenshot({path:'artifacts/gates/ui-small-rests/'+engine+'-week-history-'+width+'.png'});
+   await q.setViewportSize({width,height:900});await nav(q,'dashboard');const mini=await points(q,'miniChart');assert.equal(mini.length,5);for(const [i,value]of ['90','100','110','130','140'].entries())assert.match(mini[i].value,new RegExp(value+',00'));await scan(q,'#dashboardPage');await q.screenshot({path:'artifacts/gates/ui-small-rests/'+engine+'-week-dashboard-'+width+'.png'});
+   await nav(q,'history');await q.locator('[data-range="week"]').click();assert.equal(await q.locator('[data-range="week"]').getAttribute('aria-pressed'),'true');assert.deepEqual(await points(q,'historyChart'),mini.slice(1));
+   assert.match(await q.locator('#historyValueChange').innerText(),/40,00\s*€/);
+   await scan(q,'#historyPage');await periodTargets(q,'chartPeriods');await q.locator('#chartPeriods').scrollIntoViewIfNeeded();await q.screenshot({path:'artifacts/gates/ui-small-rests/'+engine+'-week-history-'+width+'.png'});
   }
   assert.deepEqual(await record(q),chartBefore,'both view filters are transient and preserve all observations');
   await setup(true);await q.reload();await q.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));const partialBefore=await record(q);assert.equal(JSON.parse(partialBefore.raw).openingPositions.length,2,'partial fixture contains explicit dated synthetic openings');await nav(q,'history');await q.locator('#historyCoverage>summary').click();await q.locator('#chartPeriods .period-more>summary').click();await q.locator('#historyBasis').selectOption('partial');await q.keyboard.press('Escape');assert.match(await q.locator('#historySourceStatus').innerText(),/Bekannte Teilsumme/);await q.locator('[data-range="week"]').click();const partialPoints=await points(q,'historyChart');assert.equal(partialPoints.length,7);for(const p of partialPoints)assert.match(p.value,/100,00/);assert.match(await q.locator('#historySourceStatus').innerText(),/Bekannte Teilsumme/);await nav(q,'dashboard');assert.ok((await points(q,'miniChart')).length>=partialPoints.length);assert.deepEqual(await record(q),partialBefore);
