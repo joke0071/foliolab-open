@@ -1,3 +1,4 @@
+import {openingOverlapText} from './transactions.js';
 import {krakenOrderDocument} from './kraken-trades.js';
 import {escapeHTML as esc} from './model.js';
 import {canReviewSharedImport,createCSVAnalysis,sharedImportSources,previewSharedImport,confirmSharedImport,draftSharedImportIdentity} from './shared-import.js';
@@ -207,9 +208,14 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
    (changedEvidence(finding.reason)?'<button type="button" class="btn outline" data-import-retain="'+esc(changeKey(finding))+'" aria-pressed="'+dismissed(finding)+'">Gespeicherten Beleg behalten</button>':'')+'</details>'),
  ];
  const duplicates=plan.reports.reduce((n,r)=>n+(r.duplicates??0)+(r.repeated??0),0);
- const profiles=[...new Set(documents.filter(d=>!d.failed).map(d=>CSV_PROFILE_NAMES[d.kind]))];
+ const profiles=[...new Set(documents.filter(d=>!d.failed&&['flatex','ledger','bittr','kraken','bitpanda'].includes(d.kind)).map(d=>CSV_PROFILE_NAMES[d.kind]))];
+ const blocked=plan.reports.find(r=>r.blocked)?.blocked;
+ const firstIssue=plan.findings.find(f=>!documentary(f)&&!dismissed(f));
+ const noChanges=blocked??firstIssue?.reason??plan.transferProposals[0]?.reason??(open?'Zielkonto nicht eindeutig. Kontozuordnung in den Details prüfen.':
+  informational.some(f=>f.reason===openingOverlapText['opening-included'])?openingOverlapText['opening-included']+'. Keine neuen Buchungen.':
+   'Keine neuen Buchungen oder Belege. Nichts gespeichert.');
  const status=[profiles.length?'Format erkannt · '+profiles.join(', '):'Format prüfen',
-  plan.count+' neu',duplicates+(duplicates===1?' Duplikat übersprungen':' Duplikate übersprungen'),open+' offen'];
+  plan.count+(plan.count===1?' Buchung neu':' Buchungen neu'),duplicates+' bereits vorhanden',open+(open===1?' offener Fall':' offene Fälle')];
  if(evidence)status.push(summary[1]);
  if(plan.linkedTransfers)status.push(summary[2]);
  const profileChoices=documents.map((file,index)=>file.profiles?
@@ -218,7 +224,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
  const impactRows=[...impacts].map(([id,assets])=>[id,[...assets].filter(([,delta])=>delta!==0n)]).filter(([,assets])=>assets.length);
  const markup='<section class="native-import-preview" aria-labelledby="csvReviewHeading">'+
   '<h3 id="csvReviewHeading" tabindex="-1">Importvorschau</h3><p data-csv-summary>'+esc(status.join(' · '))+'</p>'+profileChoices+
-  (draft===model?'<p>'+esc(open?'Keine eindeutigen Vorgänge. Offene Belege in den Details prüfen.':'Keine neuen Buchungen oder Belege. Nichts gespeichert.')+'</p>':'')+
+  (draft===model?'<p>'+esc(noChanges)+'</p>':'')+
   '<details data-import-details><summary>Details</summary><ul class="native-import-summary">'+summary.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul>'+
   (causes.size?'<ul>'+plan.reports.map(r=>'<li>'+esc(r.provider+' · '+(r.bookings??0)+' neue Buchungen'+(r.blocked?' · '+r.blocked:''))+'</li>').join('')+'</ul>':'')+
   (newAccounts.length?'<h4>Neue Konten</h4><ul>'+newAccounts.map(a=>'<li>'+esc(accountLabel(a))+'</li>').join('')+'</ul>':'')+

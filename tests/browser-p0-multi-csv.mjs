@@ -34,7 +34,7 @@ import {swapOpeningRows,swapFeeRows,swapBalances,swapCSV} from './card16-kraken-
 import * as rd2Bitpanda from './ap43-rd2-fixture.mjs';
 import * as rd2Identity from './ap43-rd2-identity-fixture.mjs';
 import {pickerCancellationFixture} from './ap43-rd6-cancellation-fixture.mjs';
-import {mixedActionFiles,rd6Baseline,rd6Cases,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
+import {boundaryCash,boundaryPortfolio,sameDayOrders,mixedActionFiles,rd6Baseline,rd6Cases,rd6HoldReasons} from './ap43-rd6-flatex-fixture.mjs';
 
 const base=process.env.P0_CSV_BASE||'http://127.0.0.1:4173/';
 const groupsOnly=process.argv.includes('--rd3-groups');
@@ -727,6 +727,41 @@ async function run(name){
   await open(page);
   // IndexedDB can be ready before the first worker has claimed this origin.
   await waitForAppServiceWorker(page);
+  for(const boundary of ['end','unknown','start']){
+   await reset(boundaryPortfolio(boundary));
+   const original=await read();
+   await picker(boundaryCash);await preview(page,false);
+   assert.deepEqual(await read(),original);
+   if(boundary==='start'){
+    await save();
+    const after=await read();
+    assert.equal(after.model.positions[0].quantityExact,'200');
+    assert.equal(after.model.externalCashFlows.length,2);
+    await open(page);await picker(boundaryCash);await closed();
+    assert.deepEqual(await read(),after);
+    await undo(original);
+   }else{
+    assert.ok(await page.locator('#saveDialog').isHidden());
+    await page.locator('[data-import-details] > summary').click();
+    assert.match(await page.locator('#csvReview').textContent(),boundary==='end'?/Eröffnungsbestand enthalten/:/Überlappung/);
+    await page.keyboard.press('Escape');await closed();
+    assert.deepEqual(await read(),original);
+   }
+  }
+  for(const saleFirst of [false,true]){
+   await reset();
+   const original=await read();
+   await picker(sameDayOrders(saleFirst,saleFirst));await preview(page,false);
+   assert.match(await page.locator('[data-csv-summary]').innerText(),/5 Buchungen neu.*0 offene Fälle/);
+   await save();
+   const after=await read();
+   assert.deepEqual(after.model.positions.map(p=>p.quantityExact).sort(),['1','93']);
+   assert.equal(after.model.positions.find(p=>p.kind!=='cash').costBasisExact,null);
+   assert.equal(after.model.externalCashFlows.length,1);
+   assert.ok(replayJournalQuantities(safeImport(after.model),{includeCosts:true}).ok);
+   await undo(original);
+  }
+  console.log(name+' · flatex Eröffnungsgrenzen und tagesgleiche Orders über den Dateidialog');
   await reset(rd6Baseline());
   assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.state),'activated');
   const [walletHeader,receipt]=ledger('Wallet.csv',[{}]).buffer.toString().split(/\r?\n/);
@@ -738,7 +773,7 @@ async function run(name){
   assert.deepEqual(await choose.locator('option').allTextContents(),['Nicht eindeutig','Ledger Live','Bittr']);
   assert.ok(await page.locator('#saveDialog').isHidden());
   await choose.selectOption('bittr');
-  await page.locator('[data-csv-summary]').filter({hasText:/Bittr · 3 neu/}).waitFor();
+  await page.locator('[data-csv-summary]').filter({hasText:/Bittr · 3 Buchungen neu/}).waitFor();
   assert.equal(await choose.count(),0);
   assert.deepEqual(await read(),priorChoice);
   await page.keyboard.press('Escape');await closed();
@@ -759,7 +794,7 @@ async function run(name){
    const count=files.length===5?11:15;
    const status=page.locator('#csvReviewStatus');
    assert.ok((await status.innerText()).includes(count+' neue Buchungen'));
-   assert.match(await page.locator('[data-csv-summary]').innerText(),new RegExp('Format erkannt.*'+count+' neu · 0 Duplikate übersprungen · 4 offen'));
+   assert.match(await page.locator('[data-csv-summary]').innerText(),new RegExp('Format erkannt.*'+count+' Buchungen neu · 0 bereits vorhanden · 4 offene Fälle'));
    assert.match(await status.innerText(),/1 verknüpfter Transfer.*4 offen/);
    assert.deepEqual(await read(),before);
    await save(labels.partial);

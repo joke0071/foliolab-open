@@ -1,5 +1,6 @@
 import {inspectCSVBytes} from '../src/csv-intake.js';
-import {blankModel} from '../src/model.js';
+import {executeTransaction} from '../src/transactions.js';
+import {blankModel,createAccount,createPosition,createProvider} from '../src/model.js';
 import {planBookingFileSelection} from '../src/shared-import.js';
 import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 
@@ -110,3 +111,26 @@ export const filesForMixedFollowup=()=>files([
  cash('MIX-SETTLE',sell,'8','09.02.2001','09.02.2001'),
  cash('INDEPENDENT','Zinsgutschrift','1','10.02.2001','10.02.2001')
 ]);
+
+export const boundaryCash=files([],[
+ cash('BOUNDARY','Einzahlung Testkonto','100','05.02.2001','05.02.2001')
+])[1];
+export function boundaryPortfolio(boundary){
+ const model=blankModel();
+ model.providers.push(createProvider({id:'broker',name:'Flatex Synthetic'}));
+ model.accounts.push(createAccount({id:'account',providerId:'broker',name:'EUR',type:'checking',currency:'EUR'},model));
+ model.positions.push(createPosition({id:'money',providerId:'broker',accountId:'account',name:'EUR',kind:'cash',quantity:0,price:1},model));
+ executeTransaction(model,{type:'deposit',positionId:'money',date:'2001-02-05',quantity:'100',opening:{boundary}});
+ return model;
+}
+
+export function sameDayOrders(saleFirst,reverse=false,ambiguous=false){
+ const [buyId,sellId]=saleFirst?['00002','00001']:['00001','00002'];
+ const trades=[depot(buyId,buy,'2','10'),depot(sellId,sell,'-1','13')];
+ const funds=[cash('OPEN','Einzahlung Testkonto','100','05.02.2001','05.02.2001'),cash('C-BUY',buy,'-20'),cash('C-SELL',sell,'13')];
+ if(ambiguous){
+  trades.push(depot('00003',previousBuy,'2','15'));
+  funds.push(cash('C-OTHER',previousBuy,'-30'));
+ }
+ return reverse?files(trades.reverse(),funds.reverse()).reverse():files(trades,funds);
+}

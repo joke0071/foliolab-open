@@ -81,7 +81,7 @@ try{
  await picker(page,followup);
  await ready(page,'Importieren');
  assert.ok(await page.locator('#csvReviewHeading').isVisible());
- assert.match(await page.locator('[data-csv-summary]').innerText(),/flatex.*1 neu · 12 Duplikate übersprungen/i);
+ assert.match(await page.locator('[data-csv-summary]').innerText(),/flatex.*1 Buchung neu · 12 bereits vorhanden/i);
  assert.ok(await noOverflow(page),'320 CSS pixels');
  assert.deepEqual(await read(page),prior);
  await page.setViewportSize({width:390,height:844});

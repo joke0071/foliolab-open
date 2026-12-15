@@ -4,7 +4,7 @@ import {blankModel,backup,safeImport} from '../src/model.js';
 import {planBookingFileSelection} from '../src/shared-import.js';
 import {nativeImportPreview} from '../src/shared-import-ui.js';
 import {ledgerQuantityAudit} from '../src/transactions.js';
-import {rd6Cases,rd6Documents} from './ap43-rd6-flatex-fixture.mjs';
+import {rd6Cases,rd6Documents,boundaryCash,boundaryPortfolio,sameDayOrders} from './ap43-rd6-flatex-fixture.mjs';
 import {bittr,ledger,independentWalletFile,csvFile} from './p0-multi-csv-fixture.mjs';
 import {krakenCSV} from './kraken-ledger-fixture.mjs';
 import {rewards} from './ap43-rd5-kraken-diagnosis-fixture.mjs';
@@ -185,4 +185,38 @@ test('duplicate counters include overlapping identical source documents while co
  assert.equal(preview.draft,start);
  assert.equal(ui.duplicates,0);
  assert.ok(ui.open>0);
+});
+
+test('flatex cash is never replayed over a closing or ambiguous opening',()=>{
+ for(const boundary of ['start','end','unknown']){
+  const prior=boundaryPortfolio(boundary),before=backup(prior);
+  const result=plan(prior,[boundaryCash]);
+  assert.equal(backup(prior),before);
+  assert.equal(result.count,boundary==='start'?1:0,JSON.stringify(result.findings));
+  assert.equal(result.draft.positions[0].quantityExact,boundary==='start'?'200':'100');
+  if(boundary!=='start'){
+   assert.equal(result.draft,prior);
+   assert.match(result.findings[0].reason,boundary==='end'?/Eröffnungsbestand enthalten/:/Überlappung/);
+  }
+  assert.equal(plan(safeImport(JSON.parse(backup(result.draft))),[boundaryCash]).count,0);
+ }
+});
+
+test('a uniquely covered flatex sale follows its only possible purchase regardless of TA identifiers',()=>{
+ for(const saleFirst of [false,true])for(const reverse of [false,true]){
+  const files=sameDayOrders(saleFirst,reverse),preview=plan(blankModel(),files);
+  assert.equal(preview.count,5,JSON.stringify(preview.findings));
+  const restored=safeImport(JSON.parse(backup(preview.draft)));
+  const asset=restored.positions.find(p=>p.isin===isin);
+  assert.deepEqual([asset.quantityExact,asset.costBasisExact,asset.realizedPnLExact],['1',null,null]);
+  assert.equal(restored.positions.find(p=>p.kind==='cash').quantityExact,'93');
+  assert.equal(plan(restored,files).draft,restored);
+  const ambiguous=plan(blankModel(),sameDayOrders(saleFirst,reverse,true));
+  assert.equal(ambiguous.count,7);
+  const other=safeImport(JSON.parse(backup(ambiguous.draft)));
+  const stock=other.positions.find(p=>p.isin===isin);
+  assert.deepEqual([stock.quantityExact,stock.costBasisExact,stock.realizedPnLExact],['3',null,null]);
+  assert.equal(other.positions.find(p=>p.kind==='cash').quantityExact,'63');
+  assert.equal(plan(other,files).count,0);
+ }
 });
