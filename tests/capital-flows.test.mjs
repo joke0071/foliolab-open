@@ -13,8 +13,8 @@ test('reference adds only recorded external cashflow, never portfolio market gai
   externalCashFlows:[{id:'d1',date:'2026-01-15',amountEUR:2000},{id:'w1',date:'2026-02-15',amountEUR:-500}],
   bookings:[{id:'d1',date:'2026-01-15',type:'deposit'},{id:'w1',date:'2026-02-15',type:'withdraw'}]
  },snapshots);
- assert.deepEqual(result.map(x=>x.total),[10000,12000,11500]);
- assert.deepEqual(result.map(x=>x.netExternalFlow),[0,2000,1500]);
+ assert.deepEqual(result.map(x=>x.total),[10000,12000,12000,11500,11500]);
+ assert.deepEqual(result.map(x=>x.netExternalFlow),[0,2000,2000,1500,1500]);
 });
 test('reference requires total valuations and ignores the retired manual start marker',()=>{
  assert.deepEqual(capitalReferenceSeries({externalCashFlows:[],bookings:[]},snapshots).map(day=>day.total),[10000,10000,10000]);

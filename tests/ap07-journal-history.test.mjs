@@ -63,7 +63,8 @@ test('Two dated values at 120 EUR and a separate FIFO basis of 100 yield exactly
  assert.deepEqual(capitalReferenceSeries(draft,days).map(d=>d.total),[120,120]);
  draft.priceHistories[positionId].points=[{date:start,total:12},{date:'2026-01-07',total:12}];
  assert.equal(historicalWealthView(draft).samples.at(-1).breakBefore,true);
- assert.equal(portfolioTwr(draft,start,'2026-01-07'),null);
+ assert.equal(portfolioTwr(draft,start,'2026-01-07'),0,'No flow boundary needs an intervening quote');
+ assert.equal(portfolioXirr(draft,start,'2026-01-07'),0);
 });
 
 test('Cash-only journal carries idle days and counts interest separately from transfers',()=>{

@@ -1,5 +1,5 @@
 import {units,exact} from './decimal.js';
-import {performanceIssues,portfolioExternalFlows,portfolioTwrIndex} from './performance.js';
+import {verifiedClose,performanceIssues,portfolioExternalFlows,portfolioTwrIndex} from './performance.js';
 import {localComparisonCalendar,securityTradingVenue} from './security-trading-calendar.js';
 import {benchmarkListingIssue,benchmarkTradingDays,localBenchmarkId,vwceReference} from './historical-csv.js';
 
@@ -20,9 +20,12 @@ export function periodGain(model,samples,basis){
  if(basis!=='reconstructed')return unavailable('Für die persönliche Rendite werden bestätigte Vermögensstände benötigt.');
  if(samples.length<2)return unavailable('Für den Vergleich fehlt ein zweiter bestätigter Bewertungstag.');
  const first=samples[0],last=samples.at(-1);
- const issue=performanceIssues(model,first.date,last.date,samples)[0];
+ const issue=performanceIssues(model,first.date,last.date,[first,last])[0];
  if(issue)return unavailable(issue+'.');
  if(samples.some((s,i)=>i&&s.date<=samples[i-1].date))return unavailable('Die Reihenfolge der Bewertungen ist nicht eindeutig.');
+ // A missing intermediate quote cannot invalidate either closing value.
+ samples=samples.filter(verifiedClose);
+ const pathIssue=performanceIssues(model,first.date,last.date,samples)[0];
  const flows=portfolioExternalFlows(model).filter(f=>f.date>first.date&&f.date<=last.date).sort((a,b)=>a.date.localeCompare(b.date));
  const amount=s=>units(s.totalEURExact??s.total);
  const asNumber=v=>Number(exact(v));
@@ -31,13 +34,13 @@ export function periodGain(model,samples,basis){
  const points=[];
  for(let i=0;i<samples.length;i++){
   const sample=samples[i],end=amount(sample);
-  let interval=0n,weighted=0;
+  let interval=0n,weightedDays=0n;
   const prev=samples[i-1];
   while(cursor<flows.length&&flows[cursor].date<=sample.date){
    const flow=flows[cursor++],v=units(flow.amountExactEUR??flow.amountEUR);
    interval+=v;
    if(v!==0n){
-    weighted+=asNumber(v)*(Date.parse(sample.date)-Date.parse(flow.date))/(Date.parse(sample.date)-Date.parse(prev.date));
+    weightedDays+=v*BigInt((Date.parse(sample.date)-Date.parse(flow.date))/864e5);
     if(startDate)estimated=true;
    }
   }
@@ -48,9 +51,10 @@ export function periodGain(model,samples,basis){
    startDate=sample.date;rate=0;
   }else{
    const opening=amount(prev);
-   const capital=asNumber(opening)+weighted;
-   if(capital<=0||end<0n){broken=true;break;}
-   const change=asNumber(end-opening-interval)/capital;
+   const days=BigInt((Date.parse(sample.date)-Date.parse(prev.date))/864e5);
+   const capitalDays=opening*days+weightedDays;
+   if(capitalDays<=0n||end<0n){broken=true;break;}
+   const change=Number((end-opening-interval)*days)/Number(capitalDays);
    const factor=1+change;
    if(factor<0||!Number.isFinite(index*factor)){broken=true;break;}
    rate+=index*change;
@@ -64,10 +68,10 @@ export function periodGain(model,samples,basis){
   for(;cursor<flows.length;cursor++)net+=units(flows[cursor].amountExactEUR??flows[cursor].amountEUR);
   gain=asNumber(amount(last)-initial-net);
  }
- const comparable=!broken&&points.length>=2;
+ const comparable=!pathIssue&&!broken&&points.length>=2;
  const bridge={start:first.date,end:last.date,opening:exact(initial),net:exact(net),result:exact(amount(last)-initial-net),closing:exact(amount(last))};
  return {points:comparable?points:[],bridge,gain,net:asNumber(net),startDate,estimated,rate:comparable?rate:null,
-  drawdown:comparable?index/peak-1:null,reason:comparable?'':'Für die Rendite fehlen zwei vergleichbare Werte ab positiver Kapitalbasis.'};
+  drawdown:comparable?index/peak-1:null,reason:comparable?'':pathIssue||'Für die Rendite fehlen zwei vergleichbare Werte ab positiver Kapitalbasis.'};
 }
 
 /** Summarize observed peaks on the existing linked return index. Raw wealth has no index. */

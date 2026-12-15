@@ -174,19 +174,21 @@ function eurAxisLabels(values){
  return values.map(value=>formatter.format(value/divisor)+unit);
 }
 
-export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,comparisonLabel='Kapitalreferenz',comparisonNote='Lange Striche zeigen Startvermögen und erfasste Nettoeinzahlungen.',disjoint=false,display='auto',estimates=[],connectObservations=false,edgeDates=false,axisDateLabel=dateLabel,chartLabel="Interaktiver Vermögensverlauf. Pfeiltasten links und rechts zeigen Bewertungen.",preserveDates=null}){
+export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,comparisonLabel='Kapitalreferenz',comparisonNote='Startvermögen + Nettozuflüsse im Zeitraum. Seit Beginn netto eingezahltes Kapital und Einstandswerte sind eigene Größen.',disjoint=false,display='auto',estimates=[],connectObservations=false,edgeDates=false,axisDateLabel=dateLabel,chartLabel="Interaktiver Vermögensverlauf. Pfeiltasten links und rechts zeigen Bewertungen.",preserveDates=null}){
  if(!samples||samples.length<2) return '<p class="chart-zero">'+(samples?.length?'Ein weiterer belegter Zeitpunkt für den Verlauf fehlt.':'Für den Verlauf fehlen historische Kurse oder Bestandsnachweise.')+'</p>';
  const times=samples.map(s=>Date.parse(s.date));
  if(times.some((t,i)=>!Number.isFinite(t)||i>0&&t<times[i-1]))return '<p class="chart-zero">Datumsangaben für das Diagramm nicht verfügbar.</p>';
  const firstTime=times[0],timeSpan=times.at(-1)-firstTime;
  const step=Math.max(1,Math.ceil(samples.length/140));
- const sampled=samples.filter((s,i)=>i===0||i===samples.length-1||i%step===0||preserveDates?.has(s.date)||disjoint&&(s.breakBefore||samples[i+1]?.breakBefore));
+ const steps=comparison?.filter(point=>point.capitalStep)??[];
+ const pins=new Set(steps.map(s=>s.date));
+ const sampled=samples.filter((s,i)=>pins.has(s.date)||i===0||i===samples.length-1||i%step===0||preserveDates?.has(s.date)||disjoint&&(s.breakBefore||samples[i+1]?.breakBefore));
  const values=sampled.map(s=>Number(s.totalEURExact??s.total));
  if(values.some(x=>!Number.isFinite(x)))return '<p class="chart-zero">Diagrammwerte nicht verfügbar.</p>';
  const compared=comparison?new Map(comparison.map(x=>[x.date,Number(x.total)])):null;
  const second=compared&&sampled.every(s=>Number.isFinite(compared.get(s.date)))?
   sampled.map(s=>compared.get(s.date)):null;
- const bounds=second?[...values,...second]:values;
+ const bounds=second?[...values,...second,...steps.map(s=>s.total)]:values;
  const lo=Math.min(...bounds),hi=Math.max(...bounds);
  const magnitude=Math.max(Math.abs(hi),Math.abs(lo));
  const span=Math.max(hi-lo,magnitude*.055,magnitude?Number.MIN_VALUE:1);
@@ -207,7 +209,12 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
    links.push('M'+points[i-1].x+' '+points[i-1].y+' L'+points[i].x+' '+points[i].y);
   }
  }
- const comparePath=second?points.map((p,i)=>(i?'L':'M')+p.x.toFixed(2)+' '+(pad+(yMax-second[i])/range*(height-pad*2)).toFixed(2)).join(' '):'';
+ // Capital has its own timeline. Never synthesize a price on a flow day.
+ const capitalY=value=>(pad+(yMax-value)/range*(height-pad*2)).toFixed(2);
+ const capitalX=date=>(xPad+(Date.parse(date)-firstTime)/timeSpan*(width-xPad*2)).toFixed(2);
+ const comparePath=second&&comparison[0].capitalStep!==undefined&&timeSpan?
+  'M'+points[0].x.toFixed(2)+' '+capitalY(second[0])+steps.map(s=>' H'+capitalX(s.date)+' V'+capitalY(s.total)).join('')+
+  ' H'+points.at(-1).x.toFixed(2):second?points.map((p,i)=>(i?'L':'M')+p.x.toFixed(2)+' '+(pad+(yMax-second[i])/range*(height-pad*2)).toFixed(2)).join(' '):'';
  if(second)points.forEach((p,i)=>{p.compareValue=comparisonLabel+': '+money(second[i]);});
  const fill=path+' L'+points.at(-1).x.toFixed(2)+' '+height+' L'+points[0].x.toFixed(2)+' '+height+' Z';
  const originalPoints=estimates.length?new Map(sampled.map((sample,index)=>[sample.date,points[index]])):null;

@@ -67,7 +67,7 @@ import {createDialogDiscardGuard} from './dialog-discard.js';
 import {canOpenModal,closeModal,configureModal,modalOpener,openModal,trackModalOpeners} from './modal.js';
 import {economicFormGuidance} from './economic-form-ui.js';
 import {hasOverviewPortfolioData,wealthChangePresentation,renderProviderAccounts,drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
-import {CHART_PERIODS,groupExtraWealthPeriods,layoutPeriodMore,bindPeriodMore,renderChartPeriodButtons,filterChartPeriod,syncChartPeriodButtons} from './chart-periods.js';
+import {CHART_PERIODS,chartPeriodDays,groupExtraWealthPeriods,layoutPeriodMore,bindPeriodMore,renderChartPeriodButtons,filterChartPeriod,syncChartPeriodButtons} from './chart-periods.js';
 import {positionDetailMarkup,loadPositionDetail} from './position-detail-ui.js';
 import {confirmedCashTransferGroups,linkedObjectBookings} from './position-bookings.js';
 import {availablePositionPeriods} from './position-history.js';
@@ -90,7 +90,7 @@ import {PortfolioStorage,MODE_KEY,MODE_VALUE} from './browser-portfolio-storage.
 import {executeTransaction,TX_TYPES,OPENING_BOUNDARIES,bookingTypeLabel,validCalendarDate} from './transactions.js';
 import {bookedAnnualOverview} from './booking-insights.js';
 import {annualOverviewMarkup,compareAnnualInput} from './booking-insights-ui.js';
-import {portfolioXirr,portfolioTwr,performanceIssues,modifiedDietz} from './performance.js';
+import {portfolioXirr,portfolioTwr} from './performance.js';
 import {capitalReferenceSeries} from './capital-flows.js';
 import {bindPortfolioProjection} from './portfolio-projection-ui.js';
 import {NETWORKS,getAdapter} from './blockchain-adapters.js';
@@ -1010,6 +1010,42 @@ function renderLocalBenchmark(days){
  if(end)attachChartInteractions(chart);
 }
 
+// A selected calendar date includes that whole day. Its opening is the
+// preceding close, if documented. Never borrow a more distant earlier value.
+function historyCut(samples,selected=range){
+ const days=selected==='calendar'?null:chartPeriodDays('wealth',selected);
+ const from=selected==='calendar'?calendarSelection[0]:days?new Date(Date.now()-(days-1)*864e5).toISOString().slice(0,10):null;
+ const to=selected==='calendar'?calendarSelection[1]:null;
+ const previous=from?new Date(Date.parse(from)-864e5).toISOString().slice(0,10):null;
+ const data=historyCardSamples(samples.filter(s=>(!previous||s.date>=previous)&&(!to||s.date<=to)));
+ return {data,previous};
+}
+const returnFormat=new Intl.NumberFormat('de-AT',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2});
+function renderPeriodReturns(period,previous,gain){
+ const start=period[0]?.date,end=period.at(-1)?.date;
+ const valid=period.length>=2;
+ const days=valid?(Date.parse(end)-Date.parse(start))/864e5:0;
+ const short=days<90;
+ const rate=valid?portfolioXirr(model,start,end,period):null;
+ const twr=valid?portfolioTwr(model,start,end,period):null;
+ const dietz=twr==null&&!gain.raw&&gain.estimated?gain.rate:null;
+ const percent=v=>returnFormat.format(v);
+ const applied=valid?'Ausgewertete Schlusswerte: '+calendarDateLabel(start)+' – '+calendarDateLabel(end)+'.':'Zwei belegte Schlusswerte fehlen.';
+ $('performancePeriod').textContent='Gewählter Zeitraum: '+historyPeriodLabel()+' · '+applied+
+  (valid&&previous&&previous!==start?' Der Vortagsschluss fehlt. Die Auswertung beginnt später.':'');
+ const annual=rate==null||short?null:'IZF '+percent(rate)+' pro Jahr';
+ const result=twr!=null?'TTWROR '+percent(twr):dietz!=null?'Modified Dietz ≈ '+percent(dietz):null;
+ $('performanceSummary').textContent=[annual,result].filter(Boolean).join(' · ');
+ const periodRate=rate==null?null:Math.expm1(Math.log1p(rate)*days/365);
+ const moneyWeighted=rate==null?'offen':short?percent(periodRate)+' im Zeitraum':percent(rate)+' pro Jahr';
+ const issue=valid?gain.reason:'Start- oder Endbewertung fehlt.';
+ $('performanceInfo').innerHTML='<dl class="performance-metrics"><div><dt title="Interner Zinsfuß">IZF · ACT/365</dt><dd>'+
+  esc(moneyWeighted)+'</dd></div><div><dt title="Zeitgewichtete Rendite">TTWROR</dt><dd>'+
+  (twr==null?'offen':esc(percent(twr)))+'</dd></div></dl>'+
+  (dietz==null?'':'<p>Periodenrendite nach Modified Dietz: ≈ '+esc(percent(dietz))+' (verkettete Teilperioden).</p>')+
+  (rate==null||twr==null?'<p>'+esc(issue||(twr==null?'Für die zeitgewichtete Rendite fehlt eine Bewertung an einer Geldflussgrenze oder eine positive Kapitalbasis.':'Für den Zeitraum ist kein eindeutiger IZF berechenbar.'))+'</p>':'');
+}
+
 function renderHistory(){
  refreshPortfolioProjection();
  let wealth=wealthView();
@@ -1019,22 +1055,13 @@ function renderHistory(){
  const samples=modelHistorySelected?modelHistoryCached.samples:wealth.samples;
  const disclosure=$('historyCalendarDisclosure');disclosure.hidden=!samples.length;if(disclosure.hidden)historyCalendarDialog.close({restoreFocus:false});
 
- const data=historyCardSamples(selectedHistoryPeriod(samples));
+ const personal=!modelHistorySelected&&wealth.basis==='reconstructed';
+ const {data,previous}=personal?historyCut(samples):{data:historyCardSamples(selectedHistoryPeriod(samples))};
  const days=selectedHistoryPeriod(wealth.projection.days);
  renderLocalBenchmark(days);
- const complete=days.filter(day=>day.totalEURExact!==null);
- const start=complete[0]?.date,end=days.at(-1)?.date;
- const period=days.filter(day=>day.date>=start);
- const issues=start&&end?performanceIssues(model,start,end,period):['Start- oder Endbewertung fehlt'];
- const rate=start&&end?portfolioXirr(model,start,end,period):null;
- const twr=start&&end?portfolioTwr(model,start,end,period):null;
- const percent=v=>new Intl.NumberFormat('de-AT',{style:'percent',maximumFractionDigits:2}).format(v);
- $('performancePeriod').textContent='Gewählter Zeitraum: '+historyPeriodLabel();
- $('performanceSummary').textContent=[rate==null?null:'IZF '+percent(rate),twr==null?null:'TTWROR '+percent(twr)].filter(Boolean).join(' · ');
- $('performanceInfo').innerHTML='<dl class="performance-metrics"><div><dt title="Interner Zinsfuß">IZF</dt><dd>'+
-  (rate==null?'–':esc(percent(rate)+' pro Jahr'))+'</dd></div><div><dt title="Zeitgewichtete Rendite">TTWROR</dt><dd>'+
-  (twr==null?'–':esc(percent(twr)))+'</dd></div></dl>'+
-  (rate==null||twr==null?'<p>'+esc(issues[0]??(twr==null?'Für die zeitgewichtete Rendite fehlt eine Bewertung an einer Geldflussgrenze.':'Für den Zeitraum ist kein eindeutiger IZF berechenbar.'))+'</p>':'');
+ const period=personal?data:[];
+ const gain=renderHistoryCard(model,samples,data,modelHistorySelected?'model':wealth.basis);
+ renderPeriodReturns(period,previous,gain);
  $('performanceCashflows').hidden=!model.bookings.length;
  $('historySourceStatus').textContent=modelHistorySelected?'Modellverlauf · heutige Stückzahlen angenommen · keine persönliche Rendite':
   wealth.label+(days.some(day=>day.totalEURExact===null)?' · Bewertungslücken':'');
@@ -1064,7 +1091,6 @@ function renderHistory(){
   (priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':'')+
   (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><a class="history-action-link" href="?page=positions" data-history-holdings>Bestände prüfen →</a>':'')+
   (samples.length&&wealth.basis==='reconstructed'&&!missing.length?'<p>Die angezeigten Werte sind durch Bestände und Kurse belegt.</p>':'');
- const gain=renderHistoryCard(model,samples,data,modelHistorySelected?'model':wealth.basis);
  renderRiskAndBridge(gain,Boolean(model.positions.length),days.some(d=>d.totalEURExact===null));
  const relative=historyUnit==='percent';
  const estimateOption=$('historyEstimates'),eligibleForEstimates=!modelHistorySelected&&wealthBasis==='auto';
@@ -1094,7 +1120,7 @@ function renderHistory(){
  $('historyChart').innerHTML=firstRun?historyStart:emptyHistory?historyIncomplete:relative?drawRelativeHistory(gain,historyChartStyle,wealth.basis==='observed'&&!modelHistorySelected):drawChart(data,comparisonToggle.checked?reference:null,historyChartStyle,estimates,wealth.basis==='observed'&&!modelHistorySelected,true);
  comparisonToggle.closest('.history-capital-comparison').hidden=!$('historyChart').querySelector('.chart-plot')||relative||!reference;
  if(focusStart)$('historyStartTitle').focus({preventScroll:true});
- attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||filterChartPeriod(samples,'wealth',period).length>=2);renderHistoryCalendar();}
+ attachChartInteractions($('historyChart'));syncChartPeriodButtons($('chartPeriods'),'data-range',range,period=>period==='all'||(personal?historyCut(samples,period).data:filterChartPeriod(samples,'wealth',period)).length>=2);renderHistoryCalendar();}
 let concentration=null,instrumentLimit=50;
 function renderConcentration(){
  const target=$('instrumentAllocationBody');

@@ -13,28 +13,50 @@ export function xirr(flows){
      !Number.isFinite(Date.parse(flow.date+'T00:00:00Z'))||
      new Date(flow.date+'T00:00:00Z').toISOString().slice(0,10)!==flow.date||
      !['number','string'].includes(typeof flow.amount)||String(flow.amount).trim()===''||!Number.isFinite(Number(flow.amount)))return null;
-  daily.set(flow.date,(daily.get(flow.date)||0)+Number(flow.amount));
+  try{daily.set(flow.date,(daily.get(flow.date)??0n)+units(flow.amount));}
+  catch{return null;}
  }
- const ordered=[...daily].map(([date,amount])=>({date,amount})).filter(x=>x.amount!==0).sort((a,b)=>a.date.localeCompare(b.date));
- if(ordered.length<2||ordered.some(x=>!Number.isFinite(x.amount)))return null;
- // A single sign change proves at most one positive discount-factor root.
- // Non-conventional flows may have multiple roots; withhold the metric rather
- // than select an arbitrary root. This is deliberately conservative.
- let signChanges=0;
- for(let i=1;i<ordered.length;i++)if(Math.sign(ordered[i].amount)!==Math.sign(ordered[i-1].amount))signChanges++;
- if(signChanges!==1)return null;
- try{if(flows.reduce((sum,flow)=>sum+units(flow.amount),0n)===0n)return 0;}catch{/* Continue with the numeric solver. */}
- const t0=Date.parse(ordered[0].date+'T00:00:00Z');
- const terms=ordered.map(x=>({value:x.amount,years:(Date.parse(x.date+'T00:00:00Z')-t0)/86400000/365.25}));
- const npv=r=>terms.reduce((s,x)=>s+x.value/Math.pow(1+r,x.years),0);
- let lo=-0.999999,hi=1;
- let left=npv(lo),right=npv(hi);
- for(let j=0;j<40&&Number.isFinite(right)&&left*right>0;j++){hi=hi*2+1;right=npv(hi);}
- if(!Number.isFinite(left)||!Number.isFinite(right)||left*right>0)return null;
- for(let i=0;i<180;i++){const mid=(lo+hi)/2,m=npv(mid);if(!Number.isFinite(m))return null;if(Math.abs(m)<1e-8||hi-lo<1e-10)return mid;if(m*left>0){lo=mid;left=m;}else hi=mid;}
- return (lo+hi)/2;
+ const ordered=[...daily].filter(([,amount])=>amount!==0n).sort(([a],[b])=>a.localeCompare(b));
+ // One sign change proves uniqueness for a positive discount factor.
+ let changes=0;
+ for(let i=1;i<ordered.length;i++)if((ordered[i][1]<0n)!==(ordered[i-1][1]<0n))changes++;
+ if(changes!==1)return null;
+ if(ordered.reduce((sum,[,amount])=>sum+amount,0n)===0n)return 0;
+ // ACT/365. Bisect log(1+r), scaling all discounted terms by the largest
+ // magnitude at each trial. The residual is relative to total absolute PV.
+ const t0=Date.parse(ordered[0][0]);
+ const terms=ordered.map(([date,amount])=>({
+  sign:amount<0n?-1:1,log:Math.log(Math.abs(Number(amount))),years:(Date.parse(date)-t0)/864e5/365
+ }));
+ function residual(y){
+  let scale=-Infinity,sum=0,weight=0;
+  for(const t of terms)scale=Math.max(scale,t.log-t.years*y);
+  for(const t of terms){
+   const value=Math.exp(t.log-t.years*y-scale);
+   sum+=t.sign*value;weight+=value;
+  }
+  return sum/weight;
+ }
+ let lo=Math.log1p(-1+Number.EPSILON/2),hi=Math.log1p(Number.MAX_VALUE);
+ const left=residual(lo);
+ if(left*residual(hi)>0)return null;
+ for(let i=0;i<160;i++){
+  const mid=(lo+hi)/2;
+  if(hi-lo<=1e-13){
+   const rate=Math.expm1(mid);
+   if(Number.isFinite(rate)&&rate>-1&&Math.abs(residual(Math.log1p(rate)))<=1e-12)return rate;
+  }
+  if(mid===lo||mid===hi)break;
+  if(residual(mid)*left>0)lo=mid;else hi=mid;
+ }
+ return null;
 }
 const valueOf=sample=>sample.totalEURExact??sample.total;
+// Chart-only gap markers must never enter returns or observed drawdown.
+export function verifiedClose(day){
+ return day.coverage==='reconstructed'&&!day.estimated&&day.evidenceKind!=='estimated'&&
+  day.valuationStatus!=='estimated'&&!(day.before&&day.after)&&valueOf(day)!=null;
+}
 function periodSamples(model,start,end,samples){
  if(samples)return samples;
  try{return projectHistoricalPortfolio(model).days.filter(day=>day.date>=start&&day.date<=end);}
@@ -62,10 +84,18 @@ export function portfolioExternalFlows(model){
     }catch{/* An invalid or conflicting price leaves the opening unvalued. */}
    }
    result.push({id:booking.id,date:entry.date,amountExactEUR:amount});
-  }else if(['deposit','withdraw'].includes(booking.type)||['deliver_in','deliver_out'].includes(booking.type)){
-   const original=prior.get(booking.id),posting=entry?.postings.find(post=>post.role==='external-clearing');
-   const amount=posting&&posting.quantityDeltaExact===null&&posting.amountBookEURExact!=='UNKNOWN'?exact(-units(posting.amountBookEURExact)):
-    original?.amountExactEUR??original?.amountEUR??null;
+  }else if(['deposit','withdraw','deliver_in','deliver_out'].includes(booking.type)||
+    booking.type==='buy'&&entry?.source==='unified-bitcoin'&&entry.status==='scan-reflected-acquisition'){
+   const original=prior.get(booking.id),posting=entry?.postings?.find(post=>post.role==='external-clearing');
+   // A recorded UNKNOWN cannot be replaced by a display value or today's FX.
+   // The confirmed scan-reflected purchase clears the full gross amount once.
+   let amount=null;
+   if(posting){
+    if(posting.quantityDeltaExact===null&&posting.amountBookEURExact!=null&&posting.amountBookEURExact!=='UNKNOWN')
+     amount=exact(-units(posting.amountBookEURExact));
+   }else if(original&&(original.date==null||original.date===booking.date)){
+    amount=original.amountExactEUR??original.amountEUR??null;
+   }
    result.push({id:booking.id,date:booking.date,amountExactEUR:amount});
   }
  }
@@ -73,8 +103,9 @@ export function portfolioExternalFlows(model){
 }
 export function portfolioXirr(model,startDate,endDate,samples=null){
  const shots=periodSamples(model,startDate,endDate,samples);
- if(performanceIssues(model,startDate,endDate,shots).length)return null;
+ if(shots.length<2)return null;
  const first=shots[0],last=shots.at(-1);
+ if(performanceIssues(model,startDate,endDate,[first,last]).length)return null;
  const flows=portfolioExternalFlows(model).filter(x=>x.date>startDate&&x.date<=endDate);
  return xirr([{date:first.date,amount:exact(-units(valueOf(first)))},
   ...flows.map(flow=>({date:flow.date,amount:exact(-units(flow.amountExactEUR))})),
@@ -104,14 +135,16 @@ export function performanceIssues(model,startDate,endDate,samples=null){
  const problems=[];
  const shots=periodSamples(model,startDate,endDate,samples);
  const known=value=>value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value));
- if(shots.length<2||shots[0].date!==startDate||shots.at(-1).date!==endDate)problems.push('Start- oder Endbewertung fehlt');
- if(shots.some(day=>day.coverage!=='reconstructed'||!known(valueOf(day))))problems.push('Bewertung offen: '+(shots.flatMap(day=>day.missing??[])[0]?.reason??'Vollständiger Vermögenswert fehlt.'));
+ if(shots.length<2||startDate>=endDate||shots[0].date!==startDate||shots.at(-1).date!==endDate)problems.push('Start- oder Endbewertung fehlt');
+ if(shots.some(day=>!verifiedClose(day)||!known(valueOf(day))))problems.push('Bewertung offen: '+(shots.flatMap(day=>day.missing??[])[0]?.reason??'Vollständiger Vermögenswert fehlt.'));
+ const scope=day=>JSON.stringify(day.components?.map(c=>[c.accountId,c.positionId]).sort()??null);
+ if(shots.length&&scope(shots[0])!==scope(shots.at(-1)))problems.push('Wechselnder Portfolioumfang');
  const transferIssue=transferValuationIssue(model,shots);if(transferIssue)problems.push(transferIssue);
- if(portfolioExternalFlows(model).some(flow=>flow.date>=startDate&&flow.date<=endDate&&!known(flow.amountExactEUR)))
+ if(portfolioExternalFlows(model).some(flow=>flow.date>startDate&&flow.date<=endDate&&!known(flow.amountExactEUR)))
   problems.push('Bewertung eines externen Kapitalflusses fehlt');
- if((model.journalEntries??[]).some(e=>e.date>=startDate&&e.date<=endDate&&['unresolved-clearing','unresolved-net-settlement'].includes(e.status)))
-  problems.push('Kauf oder Verkauf mit ungeklärter Verrechnung oder unbekannter Kostenaufteilung');
- if((model.bookings??[]).some(b=>b.date>=startDate&&b.date<=endDate&&(['adjust','correction'].includes(b.type)||
+ if((model.journalEntries??[]).some(e=>e.date>startDate&&e.date<=endDate&&e.status==='unresolved-clearing'))
+  problems.push('Kauf oder Verkauf mit ungeklärter Verrechnung');
+ if((model.bookings??[]).some(b=>b.date>startDate&&b.date<=endDate&&(['adjust','correction'].includes(b.type)||
   ['buy','sell'].includes(b.type)&&!b.journalEntryId)))problems.push('Bestandsabgleich oder historische Buchung ohne vollständigen Beleg');
  return [...new Set(problems)];
 }
@@ -158,7 +191,7 @@ export function portfolioTwrIndex(model,samples){
 
 /** Time weighting needs a verified valuation at each side of an intervening flow. */
 export function portfolioTwr(model,startDate,endDate,samples=null){
- const shots=periodSamples(model,startDate,endDate,samples);
+ const shots=periodSamples(model,startDate,endDate,samples).filter(verifiedClose);
  if(performanceIssues(model,startDate,endDate,shots).length)return null;
  const flows=portfolioExternalFlows(model).filter(flow=>flow.date>startDate&&flow.date<=endDate&&units(flow.amountExactEUR)!==0n);
  const days=new Map(shots.map(day=>[day.date,day]));

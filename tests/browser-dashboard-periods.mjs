@@ -103,6 +103,46 @@ try{
   assert.ok(await page.locator('#historySecondary').isVisible());
   await page.locator('[data-range=week]').click();
  }
+ await page.locator('[data-history-unit=eur]').click();
+ await page.locator('#chartPeriods .period-more>summary').click();
+ await page.locator('#chartPeriods [data-open-history-calendar]').click();
+ await page.locator('[data-calendar-day="2026-11-25"]').click();
+ await page.locator('[data-calendar-day="2026-11-29"]').click();
+ assert.equal(await page.locator('#historyGainLabel').innerText(),'Seit 24.11.2026');
+ assert.match(await page.locator('#historyNetFlow').innerText(),/1[.]000,00\s*€ Nettozufluss/);
+ await page.locator('#compareCapital').check();
+ assert.match(await page.locator('#historyChart path[stroke="#708c9a"]').getAttribute('d'),/ H120\.00 V/);
+ await returns.click();
+ assert.match(await page.locator('#performancePeriod').innerText(),/25\.11\.2026.+Schlusswerte: 24\.11\.2026.+29\.11\.2026/);
+ assert.match(await page.locator('#performanceBridge').innerText(),/24\.11\.2026.+Ergebnis .1\.100,00/);
+ assert.match(await page.locator('#performanceInfo').innerText(),/im Zeitraum[\s\S]*TTWROR[\s\S]*offen[\s\S]*Modified Dietz/);
+ assert.doesNotMatch(await page.locator('#performanceInfo').innerText(),/pro Jahr/);
+ await page.evaluate(async()=>{
+  const {blankModel,persist,createProvider,createAccount,createPosition}=await import('/src/model.js');
+  const {executeTransaction}=await import('/src/transactions.js');
+  const m=blankModel();m.settings.autoRefresh=false;
+  m.providers.push(createProvider({id:'p',name:'Test'}));
+  for(const [id,type,kind] of [['stock','securities','stock'],['cash','checking','cash']]){
+   m.accounts.push(createAccount({id,providerId:'p',name:id,type},m));
+   m.positions.push(createPosition({id,name:id,kind,providerId:'p',accountId:id,quantity:id==='cash'?1000:0,price:id==='cash'?1:120},m));
+  }
+  const trade={positionId:'stock',cashPositionId:'cash'};
+  executeTransaction(m,{...trade,type:'buy',date:'2025-01-01',quantity:10,unitPrice:100});
+  executeTransaction(m,{...trade,type:'sell',date:'2026-01-02',quantity:4,unitPrice:130});
+  m.openingPositions.forEach(o=>o.asOf='2025-01-01');
+  m.priceHistories.stock={source:'CSV (selbst geprüft)',currency:'EUR',
+   points:[{date:'2025-01-01',total:100},{date:'2026-01-01',total:110}]};
+  persist(m);
+ });
+ await page.goto('http://127.0.0.1:4173/');
+ await page.locator('#providerOverview .provider-accordion>summary').first().click();
+ const stock=page.locator('#providerOverview [data-position-id="stock"]');
+ await stock.locator('summary.provider-holding').click();
+ assert.deepEqual((await stock.locator('.position-results dd').allTextContents()).map(t=>t.replace(/\s/g,'')),['120,00€','120,00€','100,00€']);
+ await page.locator('#mobileNav [data-page=history]').click();
+ await page.locator('[data-range=all]').click();
+ await returns.click();
+ assert.match(await page.locator('#performanceInfo').innerText(),/IZF · ACT\/365[\s\S]*10,00\s*% pro Jahr/);
  console.log('Returns navigation across 320–1440px PASS');
  console.log('DASHBOARD PERIODS: real journal and price filtering and no persisted mutations PASS');
 }finally{await browser.close();}

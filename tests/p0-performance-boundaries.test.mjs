@@ -14,7 +14,7 @@ test('XIRR rejects missing amounts and invalid calendar dates rather than coerci
 });
 test('Negative returns and same-day netting use independent endpoint arithmetic',()=>{
  const rows=[{date:'2025-01-01',amount:-100},{date:'2025-01-01',amount:-50},{date:'2025-01-01',amount:50},{date:'2026-01-01',amount:80}];
- assert.ok(Math.abs(xirr(rows)-(Math.pow(.8,365.25/365)-1))<1e-9);
+ assert.ok(Math.abs(xirr(rows)+0.2)<1e-9);
  assert.equal(xirr(flows([-100,-10])),null);
  assert.ok(Math.abs(twr([{start:100,end:80}])+.2)<1e-12);
 });

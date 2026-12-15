@@ -1,3 +1,6 @@
+import {exact,units,div} from './decimal.js';
+import {grossPositionValueExact} from './fx-state.js';
+import {replayJournalQuantities} from './transactions.js';
 import {calendarDateLabel,exactQuantityLabel,svg} from './format.js';
 import {projectHistoricalPosition} from './historical-position-value.js';
 import {marketHistoryCapability,fetchPositionMarketHistory,availablePositionPeriods,observedPositionPeriods,filterHistoryByDays} from './position-history.js';
@@ -47,6 +50,44 @@ function positionChartTools(p,model,esc){
   '<div class="dialog-footer"><button type="button" class="btn light" data-dialog-close>Schließen</button></div></dialog></details></div>';
 }
 
+// Use the same FIFO replay as the ledger. A carried opening P&L is not a sale.
+export function positionResults(p,model){
+ const result={realized:null,unitCost:null,bookGain:null};
+ const cancelled=new Set(model.bookings?.map(b=>b.flatexCancellation?.originalBookingId).filter(Boolean));
+ const sales=model.bookings?.filter(b=>b.positionId===p.id&&b.type==='sell'&&!cancelled.has(b.id))??[];
+ const pending=new Set(sales.map(b=>b.journalEntryId));
+ let realized=0n,known=sales.length>0&&pending.size===sales.length;
+ try{
+  const replay=replayJournalQuantities(model,{costPeriod:{
+   start:'',end:'9999-12-31',dates:[],positionIds:new Set([p.id]),
+   record(entry,post,{kind,basis,proceeds}){
+    if(kind!=='sell'||!pending.delete(entry.id))return;
+    if(basis==null||proceeds==null)known=false;
+    else realized+=proceeds-basis;
+   }
+  }});
+  if(!replay.ok)return result;
+  if(known&&!pending.size)result.realized=exact(realized);
+  const costs=replay.costs.get(p.id),qty=units(p.quantityExact??p.quantity);
+  if(!costs||qty<=0n||costs.costBasisExact==null||costs.lots.some(lot=>lot.costBasisExact==null)||
+     costs.lots.reduce((sum,lot)=>sum+units(lot.quantityExact),0n)!==qty)return result;
+  const basis=units(costs.costBasisExact);
+  result.unitCost=exact(div(basis,qty));
+  const market=displayQuotePrice(p)===null?null:grossPositionValueExact(p);
+  if(market!==null)result.bookGain=exact(units(market)-basis);
+ }catch{/* Incomplete legacy history is not evidence of zero profit. */}
+ return result;
+}
+function resultMarkup(p,model,esc,money){
+ if(!(securityKind(p)||p.kind==='crypto')||p.wallet?.enabled||['excluded','liability'].includes(p.valuationMode))return '';
+ const {realized,unitCost,bookGain}=positionResults(p,model);
+ const rows=[['Realisiert aus Verkäufen',realized],['Buchgewinn',bookGain]];
+ if(Number(p.quantityExact??p.quantity)>0)rows.push(['Einstand je Stück',unitCost]);
+ return '<dl class="position-detail-grid position-results">'+rows.map(([name,value])=>
+  '<div><dt>'+name+'</dt><dd><strong>'+esc(value===null?'offen':money(Number(value)))+'</strong></dd></div>').join('')+
+  '</dl><p class="position-detail-note">Journal-Auswertung nach FIFO · keine Steuerberechnung</p>';
+}
+
 export function positionDetailMarkup(p,model,{esc,money,quant}){
  // The compact summary already shows the valuation and account-allocation ring.
  // The expanded detail adds only the remaining facts.
@@ -88,7 +129,7 @@ export function positionDetailMarkup(p,model,{esc,money,quant}){
    '<p class="position-detail-note">Für diese Position sind noch keine zugeordneten Buchungen erfasst.</p>')+
   '<p class="position-detail-note">Nur dieser Position zugeordnete Buchungen. Ausführungskurse sind kein belegter Nettogewinn. Cash-Dividenden ohne eindeutige Anlagenzuordnung werden nicht hinzugefügt.</p>'+
   '</div></details>';
- return meta+economic+'<p class="position-detail-source">Kursquelle: '+quote+date+'</p>'+
+ return meta+resultMarkup(p,model,esc,money)+economic+'<p class="position-detail-source">Kursquelle: '+quote+date+'</p>'+
    valuationEvidenceLabels(p).map(label=>'<p class="position-detail-note">'+esc(label)+'</p>').join('')+
    quoteCredit+positionChartTools(p,model,esc)+(needsOwnChart?'<div class="position-history-plot" role="status">Historische Daten werden geprüft …</div>':noMarketChart)+bookingHistory;
 }

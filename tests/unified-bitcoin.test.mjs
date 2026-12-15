@@ -1,3 +1,4 @@
+import {portfolioExternalFlows} from '../src/performance.js';
 import {confirmPurchaseEvidence} from '../src/purchase-evidence.js';
 import {validateHistorySession} from '../src/wallet-history-state.js';
 import test from 'node:test';
@@ -16,6 +17,7 @@ const confirm=(m,i=input(m),options={})=>confirmUnifiedBitcoin(m,i,'wallet',{bas
 test('UH02 economic N:1 purchase backfill: independent amounts, zero quantity change, pure preview, idempotent sources',()=>{
  const m=model(),i=input(m),before=JSON.stringify(m),p=previewUnifiedBitcoin(m,i,'wallet');assert.equal(JSON.stringify(m),before);assert.equal(p.newCount,1);assert.equal(p.fiatEUR,'1000');
  const d=confirm(m,i);assert.equal(JSON.stringify(m),before);assert.deepEqual(d.positions,m.positions);assert.equal(d.bookings.length,1);assert.equal(d.bookings[0].quantityExact,'0.0248');assert.equal(d.bookings[0].amountExactEUR,'982');assert.equal(d.bookings[0].feeEUR,18);assert.equal(d.externalCashFlows[0].amountExactEUR,'1000');
+ assert.deepEqual(portfolioExternalFlows(d).map(f=>f.amountExactEUR),['1000']);
  assert.deepEqual(d.journalEntries[0].postings.map(p=>[p.role,p.amountBookEURExact,p.quantityDeltaExact]),[['asset','982',null],['fee','18',null],['external-clearing','-1000',null]]);assert.equal(ledgerQuantityAudit(d).ok,true);assert.equal(d.positions[0].costBasisEUR,null);
  assert.deepEqual(confirm(d,i),d);assert.equal(previewUnifiedBitcoin(d,i,'wallet').newCount,0);assert.deepEqual(safeImport(JSON.parse(backup(d,{includeHistory:true}))),safeImport(d));
  assert.throws(()=>addBooking(d,{positionId:'wallet',type:'buy',date:'2025-01-01',quantity:1,unitPrice:1}),/Wallet/);
