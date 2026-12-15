@@ -13,6 +13,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const page=await context.newPage();
    await page.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
    const ready=()=>page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+   const stored=()=>page.evaluate(async()=>{
+    const {openPortfolioDB,readUnverifiedRecord}=await import('/src/atomic-storage.js');
+    const db=await openPortfolioDB();
+    try{return await readUnverifiedRecord(db);}finally{db.close();}
+   });
    const sizes=[[360,800],[412,915],[768,1024],[1440,900]];
    const capture=async id=>{
     if(out)await page.screenshot({path:out+'/'+engine+'-'+colorScheme+'-'+id+'.png',animations:'disabled'});
@@ -61,6 +66,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       await page.locator('#'+tab+'Page').waitFor();
       await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo({top:0,behavior:'instant'});});
       const id=[state,width,tab].join('-');
+      if(state==='empty')assert.equal(await page.locator('#toast').isVisible(),false,id+' inherited a previous notice');
       await capture(id);
       if(tab==='history'&&state==='empty'){
        await page.evaluate(()=>{window.historyEntryDocument=true;});
@@ -110,6 +116,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       }
      }
      if(state==='empty'){
+      const before=await stored();
       await page.locator('#addAccount').click();
       await page.locator('#editDialog').waitFor();
       await capture('dialog-'+width);
@@ -130,6 +137,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       page.once('dialog',dialog=>dialog.accept());
       await page.keyboard.press('Escape');
       await page.locator('#editDialog').waitFor({state:'hidden'});
+      assert.deepEqual(await stored(),before,'failed save must leave the original record intact');
+      // Each empty viewport starts independently of the preceding quota error.
+      await page.reload();await ready();
+      assert.deepEqual(await stored(),before,'reopening after quota failure must preserve the original record');
      }
     }
    }

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {sourceUnmodified} from '../src/import-identity.js';
+import {parseBitpandaCSV} from '../src/bitpanda-preview.js';
 import {bitpandaCSV} from './bitpanda-fixture.mjs';
 import {fixture} from './bitpanda-import-fixture.mjs';
 import {bitpandaCreditWallet} from './p0-multi-csv-fixture.mjs';
@@ -87,6 +89,36 @@ test('the picker archives ignored rows, imports the independent ETH trade and re
  const changed=planBookingFileSelection(restored,[doc([{...ignored[0],'Amount Asset':'2'}])],{});
  assert.match(changed.findings[0].reason,/widersprüchliche/);
  assert.equal(changed.draft,restored);
+});
+
+test('mixed burst and dust retain each source field while leaving ordinary buys and rewards identical',()=>{
+ const model=bitpandaCreditWallet();
+ model.positions[0].quantity=100;model.positions[0].quantityExact='100';
+ const burst=['ETH','BTC','DOT','ADA','SOL'].map((Asset,i)=>trade('asset'+i,i*500,'sell',{Asset,'Product ID':'SYN-'+Asset}));
+ const ignored=[...burst,trade('dust',750,'buy',{'Amount Fiat':'0.10'})];
+ const ordinary=[trade('normal',250),trade('reward',800,'reward',{'In/Out':'incoming','Amount Fiat':'0.02','Amount Asset':'0.07'})];
+ const replay=rows=>safeImport(JSON.parse(backup(planBookingFileSelection(model,[doc(rows)],{}).draft)));
+ const control=replay(ordinary),mixed=replay([...ignored,...ordinary].reverse());
+ const archived=mixed.csvSourceState.bitpandaIgnored;
+ assert.equal(archived.length,6);
+ for(const {values} of parseBitpandaCSV(bitpandaCSV(ignored)).rows){
+  const entry=archived.find(r=>r.values['Transaction ID']===values['Transaction ID']);
+  assert.deepEqual(entry.values,values);
+  assert.equal(entry.reason,values['Transaction ID']==='dust'?'small':'series');
+ }
+ assert.equal(control.bookings.length,2);
+ // Independent imports have different recording times and posting UUIDs.
+ // Verify both ownership snapshots against their own journals before comparing economics.
+ const economics=m=>{
+  assert.ok(m.bookings.every(b=>sourceUnmodified(m,b)));
+  return {
+   bookings:m.bookings.map(({importSource:{ownedSnapshot,...source},...booking})=>({...booking,source})),
+   journal:m.journalEntries.map(({recordedAt,postings,...entry})=>({...entry,postings:postings.map(({id,...p})=>p)}))
+  };
+ };
+ assert.deepEqual(economics(mixed),economics(control));
+ const costs=m=>replayJournalQuantities(m,{includeCosts:true}).costs;
+ assert.deepEqual(costs(mixed),costs(control));
 });
 
 test('ignored EUR flows stay out of the regular end balance check',()=>{

@@ -560,3 +560,23 @@ test('7,900 S pending vs 3,000 S paid: exact FIFO split, residual and independen
  assert.deepEqual(pairs(lots(restored).get('free-ledger').lots.slice(-1)),[['0.25',null]]);
  assert.deepEqual(pairs(lots(restored).get('stake-ledger').lots),[['4900','14700']]);
 });
+
+test('funding transfer and partial payout conserve fractional purchase price and fee through restore',async()=>{
+ const scale=10n**18n,packet=partialPacket(3000n*scale,7900n*scale);
+ const buys=[{...pairedBuys[0],quantity:'1000'},
+  {...pairedBuys[1],quantity:'6900',unitPrice:'3.000000000000000001',feeEUR:'0.03'},pairedBuys[2]];
+ const funded=roundtrip(principalPortfolio(packet,buys,'7900'));
+ const lots=(m,key)=>replayJournalQuantities(m,{includeCosts:true}).costs.get(key+'-ledger').lots
+  .map(l=>[l.origin,l.quantityExact,l.costBasisExact]);
+ // Independent decimal reference (80 significant digits, round half up once at 18 places):
+ // C = 6900 * 3.000000000000000001 + 0.03, returned = C * 2000 / 6900, retained = C - returned.
+ const first=[buys[0].id,'1000','2001'];
+ const liquidLot=[buys[2].id,'34.000000000000000001','170.000000000000000005'];
+ assert.deepEqual(lots(funded,'free'),[liquidLot]);
+ assert.deepEqual(lots(funded,'stake'),[first,[buys[1].id,'6900','20700.0300000000000069']]);
+ const restored=roundtrip(stageSonicPrincipal(funded,await plan(funded,packet)));
+ assert.deepEqual(lots(restored,'free'),[first,[buys[1].id,'2000','6000.008695652173915043'],liquidLot]);
+ assert.deepEqual(lots(restored,'stake'),[[buys[1].id,'4900','14700.021304347826091857']]);
+ assert.deepEqual(restored.externalCashFlows,funded.externalCashFlows);
+ assert.equal((await plan(restored,packet)).status,'already');
+});

@@ -1294,6 +1294,53 @@ async function run(name){
   await undo(beforeC);
   console.log(name+' Backup · JSON und Vollbackup, exakter Vorzustand mit einem Klick, Wiederimport, Restore-CAS und Abbruch');
 
+  // Carry the entire five-provider import across profiles, including matched
+  // transfers. The explicitly selected device theme must stay on each side.
+  const chooseTheme=async(target,value)=>{
+   await target.goto(app('?page=more#moreAccounts'));
+   await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+   await target.locator('#deviceDisplay input[value='+value+']').click();
+   assert.equal(await target.locator('html').getAttribute('data-theme'),value);
+  };
+  const rejectMalformed=async target=>{
+   const initial=await readDisk(target);
+   const broken={name:'synthetic.csv',mimeType:'text/csv',
+    buffer:Buffer.from('txid,refid,time,type,subtype,aclass,asset,wallet,amount,fee,balance\n"missing,1')};
+   await picker(broken,false,target);await preview(target);
+   await target.locator('#csvReviewStatus').filter({hasText:/0 neue Buchungen.*1 offen/}).waitFor();
+   await target.locator('#dialogFields summary').filter({hasText:/^Kraken: CSV enthält ein nicht geschlossenes Anführungszeichen\.$/}).waitFor();
+   assert.equal(await target.locator('#saveDialog').isVisible(),false);
+   assert.deepEqual(await readDisk(target),initial);
+   await target.locator('#cancelDialog').click();await closed(target);
+   assert.deepEqual(await readDisk(target),initial);
+  };
+  await reset();await rejectMalformed(page);
+  await picker(six);await preview();await save();
+  const combined=await read();
+  assert.deepEqual(economics(combined.model),economics(all.model));
+  await chooseTheme(page,'dark');
+  const portable=await exportThroughUI({encrypted:true,full:true});
+  const contents=await decryptPasswordBackup(JSON.parse(portable.buffer),backupPassword);
+  assert.doesNotMatch(contents,/foliolab-device-theme|deviceTheme/);
+  await cleanProfile(async(target,empty)=>{
+   await target.emulateMedia({colorScheme:'dark'});
+   await chooseTheme(target,'light');
+   await restoreThroughUI(target,portable);
+   const restored=await read(target);
+   assert.equal(restored.revision,empty.revision+1);
+   assert.deepEqual(economics(restored.model),economics(combined.model));
+   assert.equal(await target.locator('html').getAttribute('data-theme'),'light');
+   assert.equal(await target.locator('meta[name=theme-color]').getAttribute('content'),'#f4f6fb');
+   await rejectMalformed(target);
+   const disk=await readDisk(target);
+   await picker([...six].reverse(),true,target);await closed(target);
+   await target.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
+   assert.deepEqual(await readDisk(target),disk);
+  });
+  await page.locator('#sectionNav [data-section=moreAccounts]').click();
+  await page.locator('#deviceDisplay input[value=system]').click();
+  console.log(name+' · Six files, encrypted full backup, opposite device themes and reversed reimport without a revision PASS');
+
   await reset(bitpandaCreditWallet());
   const beforeCredit=await read();
   const creditFields=()=>page.locator('[data-bitpanda-credit]');

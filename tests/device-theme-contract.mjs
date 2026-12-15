@@ -27,7 +27,19 @@ export async function deviceThemeContract(page,nav,ready,engine,out){
  await page.emulateMedia({colorScheme:'light'});
  await expectTheme('dark','dark');
  assert.ok(await page.evaluate(()=>window.themeDocument));
+ // Observe the actual parsed shell, before DOMContentLoaded or app readiness
+ // can mask a wrong initial theme on a device with the opposite OS preference.
+ await page.addInitScript(()=>{
+  const observer=new MutationObserver(()=>{
+   if(!document.getElementById('appStartup'))return;
+   observer.disconnect();
+   window.themeAtStartup=[document.documentElement.dataset.theme,
+    document.querySelector('meta[name=theme-color]')?.content,document.readyState];
+  });
+  observer.observe(document,{childList:true,subtree:true});
+ });
  await page.reload();await ready();
+ assert.deepEqual(await page.evaluate(()=>window.themeAtStartup),['dark','#101319','loading']);
  await expectTheme('dark','dark');
  await mode('system').click();
  await expectTheme('system','light');
