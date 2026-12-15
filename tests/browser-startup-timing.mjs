@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 
+// Speculative module requests can start before the parser reaches the loader.
+function startupAnimationReady(){
+ const loader=document.getElementById('appStartup');
+ return loader!==null&&getComputedStyle(loader).animationName==='startup-show';
+}
+
 // The 150ms CSS delay starts when the animation is ready, not when app.js
 // is requested. Keep the original 450ms observation window after that anchor.
 export async function waitForStartupRevealWindow(page){
- await page.waitForFunction(()=>getComputedStyle(document.getElementById('appStartup')).animationName==='startup-show');
+ await page.waitForFunction(startupAnimationReady);
  await page.locator('#appStartup').evaluate(async element=>{
   const animation=element.getAnimations().find(animation=>animation.animationName==='startup-show');
   await animation.ready;
@@ -37,7 +43,7 @@ export async function verifyStartupTiming(browser,base){
    await page.clock.install();await page.goto(base,{waitUntil:'commit'});await bounded(cssSeen,'stylesheet');
    const timerStart=Date.now();await page.waitForTimeout(450);const oldTimerElapsed=Date.now()-timerStart;
    releaseCSS();await bounded(appSeen,'held application');
-   await page.waitForFunction(()=>getComputedStyle(document.getElementById('appStartup')).animationName==='startup-show');
+   await page.waitForFunction(startupAnimationReady);
    await page.locator('#appStartup').evaluate(async element=>{const animation=element.getAnimations().find(a=>a.animationName==='startup-show');await animation.ready;animation.pause();animation.currentTime=0;});
    // Freeze only the diagnostic's early observation so runner scheduling cannot
    // turn the counterexample into a late successful observation.

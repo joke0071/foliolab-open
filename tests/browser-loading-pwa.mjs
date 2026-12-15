@@ -105,7 +105,17 @@ for(const engine of engines){
   for(const stopped of [failed,reduced])assert.equal(await innerStyle(stopped,'animationName'),'none');
   // Delay inside actual initialization, after all app modules loaded.
   const dbSlow=await fresh();await dbSlow.route('**/src/browser-portfolio-storage.js',async r=>{const response=await r.fetch();const body=(await response.text()).replace('async initialize(){','async initialize(){await new Promise(resolve=>setTimeout(resolve,1200));');await r.fulfill({response,body});});
-  await dbSlow.goto(base,{waitUntil:'commit'});await dbSlow.waitForFunction(()=>document.getElementById('appStartupText').textContent.includes('Lokale Daten'));assert.ok(await dbSlow.locator('.layout').evaluate(e=>e.inert));await dbSlow.waitForTimeout(350);assert.ok(await dbSlow.locator('#appStartup').isVisible());await interactive(dbSlow);
+  // Commit precedes body parsing while the pre-paint theme script is pending.
+  let releaseTheme;
+  const themeGate=new Promise(resolve=>{releaseTheme=resolve;});
+  await dbSlow.route('**/src/device-theme.js',async route=>{await themeGate;await route.continue();});
+  await dbSlow.goto(base,{waitUntil:'commit'});
+  const reading=()=>document.getElementById('appStartupText')?.textContent.includes('Lokale Daten');
+  try{
+   assert.equal(await dbSlow.evaluate(reading),undefined,'The startup message cannot precede the blocking head script');
+  }finally{releaseTheme();}
+  await dbSlow.waitForFunction(reading);
+  assert.ok(await dbSlow.locator('.layout').evaluate(e=>e.inert));await dbSlow.waitForTimeout(350);assert.ok(await dbSlow.locator('#appStartup').isVisible());await interactive(dbSlow);
   // Failed storage uses existing read-only recovery, never a blank writable model.
   const storage=await fresh();await storage.addInitScript(()=>{localStorage.setItem('foliolab-open-storage-mode','idb-v1');});await storage.goto(base);await interactive(storage);assert.match(await storage.locator('#notice').innerText(),/nicht lesbar/);assert.ok(await storage.locator('#addWizard').isDisabled());
   const timed=await fresh();await timed.goto(base);await interactive(timed);const coldMs=await timed.evaluate(()=>performance.getEntriesByName('foliolab-interactive')[0].startTime);await timed.reload();await interactive(timed);const warmMs=await timed.evaluate(()=>performance.getEntriesByName('foliolab-interactive')[0].startTime);await timed.evaluate(()=>{setTimeout(()=>{const d=document.createElement('details');d.id='loadingLateDisclosure';const s=document.createElement('summary');s.textContent='Synthetic late action';const b=document.createElement('button');b.dataset.loadingLate='true';b.textContent='Synthetic action';b.onclick=()=>b.dataset.clicked='true';d.append(s,b);document.getElementById('onboarding').append(d);},100);});await clickDisclosed(timed.locator('[data-loading-late]'));assert.equal(await timed.locator('[data-loading-late]').getAttribute('data-clicked'),'true');await timed.locator('#loadingLateDisclosure').evaluate(e=>e.remove());
