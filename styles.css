@@ -3014,7 +3014,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .market-detail :is(p,div){font-size:.875rem;margin:0}
 .market-detail a{display:inline-flex;align-items:center;min-height:44px}
 .market-detail-value{font-size:1.25rem;font-variant-numeric:tabular-nums}
-#overviewModes [hidden],.overview-market #mobilePortfolioHead .dashboard-metrics,.overview-market #mobileHeader[data-section=dashboard] #allocationHead,.overview-market .dashboard-history>.dashboard-metrics,.overview-market .dashboard-history>#allocationHead{display:none}
+#overviewModes [hidden],.overview-market #mobilePortfolioHead .dashboard-metrics,.overview-market .dashboard-history>.dashboard-metrics,.overview-market .dashboard-history>#allocationHead{display:none}
 @media(max-width:720px){
  #mobileHeader:not([data-section=dashboard]) #overviewModes{display:none}
  #mobileHeader[data-section=dashboard] #overviewModes{margin-top:0}
@@ -3031,7 +3031,8 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .overview-switches{display:grid;gap:2px;margin-inline-start:auto}
 .overview-switches .summary-units{display:grid;grid-template-columns:repeat(2,minmax(44px,1fr));width:100%;margin:0}
 .overview-switches button{padding-inline:6px}
-.overview-market #overviewModes .allocation-units{display:none}
+.overview-market #mobileHeader[data-section=dashboard] .allocation-units{grid-row:4}
+.overview-market #mobileHeader[data-section=dashboard] #allocationHead{grid-row:5}
 #marketInfoToggle{border:0;color:var(--muted);background:transparent;min-width:44px;min-height:44px;font:inherit}
 
 [data-climate=gray]{--climate-color:#64748b}
@@ -3216,7 +3217,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .entry-prompt{overflow-wrap:anywhere}
 :is(#positionList,#historyChart,#providerSettings,#miniChart,#providerOverview)>.portfolio-start-card ul{margin-top:14px}
 :is(#miniChart,#providerOverview)>.portfolio-start-card{overflow-wrap:anywhere}
-.overview-market #dashboardPage :is(#onboarding,.dashboard-overview){display:none}
+.overview-market #dashboardPage #onboarding{display:none}
 .empty-note,.history-empty-content{margin:0;padding:16px 0;text-align:center;color:var(--muted);font-size:.875rem;line-height:1.5}
 #dashboardPage #miniChart:has(>:is(.empty-note,.portfolio-start-card)){display:block;height:auto}
 #miniChart>.empty-note,.provider-empty-note{text-align:left;padding-block:8px 12px}
@@ -3374,7 +3375,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
   radial-gradient(ellipse at top left,rgb(169 194 231 / 12%),transparent 72%),
   linear-gradient(135deg,#e3ecfa,#eef3fc 58%,#f8fafd)
 }
-#systemHeader{container-type:inline-size;width:100%;min-width:0;color:var(--ink);display:grid;grid-template-rows:minmax(var(--header-title-row),auto) minmax(var(--header-subtitle-row),auto) minmax(var(--header-status-row),auto)}
+#systemHeader{container-type:inline-size;width:100%;min-width:0;color:var(--ink);display:grid;grid-template-rows:minmax(var(--header-title-row),auto) minmax(var(--header-subtitle-row),auto) auto minmax(var(--header-status-row),auto)}
 .system-heading{justify-content:space-between;gap:clamp(4px,calc(1.8vw - 2px),8px);flex-wrap:nowrap;white-space:nowrap}
 .system-description{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px}
 .system-account-link:not([hidden]){display:inline-flex;align-items:center;min-height:44px;min-width:44px;text-decoration:none}
@@ -4102,7 +4103,17 @@ body{font-variant-numeric:tabular-nums}
 #miniChart .chart-plot,#historyChart .chart-plot{
  --chart-series:var(--primary);--chart-area:var(--surface-high);--chart-grid:var(--line)
 }
-#deviceDisplay{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+#deviceDisplay{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:4px;margin-inline-start:auto}
+#systemHeader .system-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;white-space:normal;gap:4px}
+#systemTitle{min-width:0}
+#systemHeader .system-heading-actions{min-height:48px}
+@container (max-width:350px){
+ #mobileHeader #systemHeader #systemTitle{font-size:clamp(.875rem,calc(12cqi - 23px),1.25rem);line-height:1.25}
+ #deviceDisplay{gap:0}
+}
+@container (max-width:17em){
+ #systemHeader .system-heading{grid-template-columns:1fr}
+}
 #deviceDisplay fieldset{border:0;margin:0;padding:0;min-width:0;width:152px}
 #deviceDisplay #toggleFullscreen:not([hidden]){width:48px;justify-content:center}
 .theme-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0 var(--segment-inset)}
@@ -4114,7 +4125,7 @@ body{font-variant-numeric:tabular-nums}
 }
 .theme-options input:focus-visible+span{outline:3px solid var(--primary);outline-offset:1px}
 #deviceDisplayHint:empty{display:none}
-#deviceDisplayHint{flex-basis:100%;color:var(--muted)}
+#deviceDisplayHint{color:var(--muted)}
 @media(forced-colors:active){
  .theme-options input:checked+span{outline:2px solid Highlight;outline-offset:-4px}
 }
@@ -4261,6 +4272,17 @@ body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard]:has(#dash
  grid-area:3/1/4/-1;margin:12px 0 0;padding:10px 0 14px;
  background:var(--paper);border-radius:var(--module-radius);min-width:0
 }
+/* Align the market card with the opening card beneath the shared title. */
+@media(min-width:721px){
+ #mobileHeader[data-section=dashboard] #marketPanel{margin-inline:-20px;width:auto;justify-self:stretch}
+}
+body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard]:has(#dashboardEntry:not([data-filled])){
+ & #mobilePortfolioHead:has(#dashboardEntry){grid-template-rows:minmax(var(--header-title-row),auto) minmax(calc(92px - max(var(--header-title-row),1.25 * var(--header-title-size))),auto)}
+ & .main-header-subtitle{align-self:start}
+ & #marketPanel{margin-top:24px}
+ @media(min-width:721px){& #marketPanel{margin-top:28px}}
+}
+#mobileHeader[data-section=dashboard]:has(#dashboardEntry[data-filled]) #marketPanel{margin-top:10px}
 #marketPanel .market-heading-line,#marketPanel #marketStatus{padding-inline:14px}
 @media(max-width:720px){
  #mobileHeader[data-section=dashboard] #marketPanel{margin-inline:-10px}
@@ -4268,11 +4290,11 @@ body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard]:has(#dash
  html:not([data-scrolled]) #mainContent #sectionNav{background:var(--atmosphere) fixed no-repeat var(--canvas)}
 }
 @media(min-width:721px) and (max-width:899px){
- #mobileHeader[data-section=dashboard] #marketPanel{padding-inline:1px}
+ #mobileHeader[data-section=dashboard] #marketPanel{padding-inline:21px}
 }
 @media(min-width:900px){
  #mobileHeader[data-section=dashboard] #marketPanel{
-  width:100%;max-width:920px;justify-self:center;padding:clamp(6px,5vw - 39px,14px)
+  padding:clamp(6px,5vw - 39px,14px)
  }
  #marketPanel #marketGrid{grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(5px,4vw - 31px,12px)}
  #marketPanel .market-cell{

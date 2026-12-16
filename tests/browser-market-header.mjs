@@ -78,7 +78,7 @@ try{
   if(width<=720)assert.ok(logo && logo.x+logo.width<=modes.x && logo.y<=modes.y+modes.height,JSON.stringify({logo,modes,width}));
   assert.equal(await visibleBrand.count(),1);
   await market.tap();assert.equal(await visibleBrand.count(),1);await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
-  assert.equal(await cells.count(),7);assert.equal(await page.locator('.allocation-units').isVisible(),false);
+  assert.equal(await cells.count(),7);assert.ok(await page.locator('.allocation-units').isVisible());
   if(process.env.MATERIAL_SCREENSHOTS)await page.screenshot({path:process.env.MATERIAL_SCREENSHOTS+'/quotes-'+colorScheme+'-'+width+'.png',animations:'disabled'});
   assert.equal(await cells.nth(5).locator('small').first().textContent(),'987,7k');
   const layout=await page.locator('#marketGrid').evaluate(grid=>{

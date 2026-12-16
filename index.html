@@ -21,13 +21,23 @@
 <div class="workspace"><div class="mobile-brand"><img src="./icons/flask.svg" alt="" width="24" height="24"><span>FolioLab<span class="logo-dot">.</span></span></div><header class="mobile-header" id="mobileHeader"><span id="mobilePortfolioStatus" class="visually-hidden" role="status">Speicher wird geprüft</span><section id="systemHeader" aria-labelledby="systemTitle" data-backup="open" data-storage="checking">
  <div class="summary-line system-heading">
   <h2 class="main-header-title" id="systemTitle">System &amp; Daten</h2>
+<section id="deviceDisplay" aria-label="Darstellung auf diesem Gerät">
+ <fieldset aria-label="Darstellung">
+  <div class="theme-options">
+   <label title="System"><input aria-label="System" type="radio" name="deviceTheme" value="system" checked><span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 1 0 18Z"/></svg></span></label>
+   <label title="Hell"><input aria-label="Hell" type="radio" name="deviceTheme" value="light"><span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg></span></label>
+   <label title="Dunkel"><input aria-label="Dunkel" type="radio" name="deviceTheme" value="dark"><span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg></span></label>
+  </div>
+ </fieldset>
+   <button type="button" id="toggleFullscreen" title="Vollbild umschalten" aria-label="Vollbild umschalten" aria-pressed="false" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path class="fullscreen-enter" d="M9 3H3v6M15 3h6v6M21 15v6h-6M3 15v6h6"/><path class="fullscreen-exit" d="M3 9h6V3M21 9h-6V3M21 15h-6v6M3 15h6v6"/></svg></button>
+</section>
+ </div>
+ <div class="system-description"><p class="main-header-subtitle" id="systemDescription">Konten, Backups, Quellen und Datenschutz</p>
+  <a class="system-account-link" href="?page=more#moreAccounts" data-summary-route="moreAccounts" id="systemAccountCount" hidden>0 Anbieter · 0 Konten</a></div>
   <div class="system-heading-actions">
    <button type="button" class="brand-install" id="installButtonMobile" data-install-action data-install-location="header" aria-label="App installieren" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3M17 2v10m-4-4 4 4 4-4M9 17h4"/></svg><span>Installieren</span></button>
    <a class="summary-review system-backup-link" href="?page=more#moreData" data-summary-route="moreData" id="headBackup" hidden>⚠ Backup offen</a>
   </div>
- </div>
- <div class="system-description"><p class="main-header-subtitle" id="systemDescription">Konten, Backups, Quellen und Datenschutz</p>
-  <a class="system-account-link" href="?page=more#moreAccounts" data-summary-route="moreAccounts" id="systemAccountCount" hidden>0 Anbieter · 0 Konten</a></div>
  <div class="system-status-row">
  <nav class="system-backup-strip" id="systemBackupStrip" aria-label="Speicherstatus" data-tone="neutral" hidden>
   <a id="headLocalStorage" href="?page=more#morePrivacy" data-summary-route="morePrivacy" data-state="idle" aria-label="Lokal · Speicher wird geprüft">
@@ -50,17 +60,7 @@
   <a href="?page=more#refreshPreference" data-summary-route="refreshPreference"><span data-summary-icon="refresh" aria-hidden="true"></span><span id="headRefreshInterval">Täglich</span></a>
  </nav>
  </div>
-<section id="deviceDisplay" aria-label="Darstellung auf diesem Gerät">
- <fieldset aria-label="Darstellung">
-  <div class="theme-options">
-   <label title="System"><input aria-label="System" type="radio" name="deviceTheme" value="system" checked><span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 1 0 18Z"/></svg></span></label>
-   <label title="Hell"><input aria-label="Hell" type="radio" name="deviceTheme" value="light"><span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></svg></span></label>
-   <label title="Dunkel"><input aria-label="Dunkel" type="radio" name="deviceTheme" value="dark"><span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg></span></label>
-  </div>
- </fieldset>
-   <button type="button" id="toggleFullscreen" title="Vollbild umschalten" aria-label="Vollbild umschalten" aria-pressed="false" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path class="fullscreen-enter" d="M9 3H3v6M15 3h6v6M21 15v6h-6M3 15v6h6"/><path class="fullscreen-exit" d="M3 9h6V3M21 9h-6V3M21 15h-6v6M3 15h6v6"/></svg></button>
  <span id="deviceDisplayHint" role="status"></span>
-</section>
 <dialog id="sourceStatusInfo" class="app-dialog dialog-compact" role="dialog" aria-modal="true" aria-labelledby="sourceStatusInfoTitle"><div class="dialog-head"><h2 id="sourceStatusInfoTitle" tabindex="-1">Quellen &amp; Aktualisierung</h2><button type="button" class="icon-close" data-dialog-close aria-label="Schließen">×</button></div><div class="dialog-body">  <dl>
    <div><dt data-source-status-label="headSources"></dt><dd>CoinGecko liefert Kryptokurse ohne Schlüssel. Alpha Vantage, Marketstack und EODHD sind optional.</dd></div>
    <div><dt data-source-status-label="headChains"></dt><dd>Der öffentliche Solana-RPC ist eingebaut. Ein eigener RPC belegt denselben Platz. Etherscan und Binplorer sind optional.</dd></div>

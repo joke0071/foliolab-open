@@ -34,6 +34,10 @@ async function checkSettings(page,width,capture){
    return line.height==='2px'&&line.borderRadius==='2px 2px 0px 0px'&&line.backgroundColor===tab.color&&
     tab.color!=='rgb(0, 0, 0)'&&parseFloat(line.width)>0&&line.bottom==='0px';
   }),name+' indicator');
+  const title=await page.locator('#systemTitle').boundingBox(),tools=await page.locator('#deviceDisplay').boundingBox();
+  const subtitle=await page.locator('#systemDescription').boundingBox();
+  assert.ok(title.x+title.width<=tools.x&&Math.abs(title.y+title.height/2-tools.y-tools.height/2)<1&&
+   tools.y+tools.height<=subtitle.y+1&&tools.x+tools.width<=width,JSON.stringify({width,title,tools,subtitle}));
   const radios=page.locator('#systemHeader #deviceDisplay input');
   assert.deepEqual(await radios.evaluateAll(nodes=>nodes.map(e=>e.getAttribute('aria-label'))),['System','Hell','Dunkel']);
   assert.ok(await radios.evaluateAll(nodes=>nodes.every(e=>e.offsetWidth>=48&&e.offsetHeight>=48&&e.closest('label').title===e.getAttribute('aria-label'))));
@@ -54,6 +58,8 @@ async function checkSettings(page,width,capture){
  if([360,412,1440].includes(width)){
   const viewport=page.viewportSize();
   await page.setViewportSize({width,height:480});
+  // Let the resized viewport settle before probing single-pixel scroll thresholds.
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   const brand=page.locator(width<=720?'.mobile-brand':'.sidebar .brand-actions');
   for(const top of [0,8,9,0]){
    await page.evaluate(top=>scrollTo({top,behavior:'instant'}),top);
@@ -186,7 +192,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     for(const [width,height] of sizes){
      await page.setViewportSize({width,height});
      const nav=page.locator(width<=720?'#mobileNav':'#sidebarNav');
-     const extraMarketWidth=[900,960,1024,1280].includes(width);
+     const extraMarketWidth=[900,960].includes(width);
      for(const tab of extraMarketWidth?['dashboard']:['dashboard','history','positions','bookings','more']){
       await nav.locator('[data-page='+tab+']').click();
       await page.locator('#'+tab+'Page').waitFor();
@@ -243,19 +249,31 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
         assert.ok(Math.abs(depotBox.width-depotBody.width)<=1);
         assert.ok(state==='empty'?Math.abs(depotBody.width-1040)<=1:depotBody.width>1040);
        }
+       const below=page.locator('.dashboard-history,#allocationHead,.dashboard-providers,.allocation-units');
+       const shared=await below.elementHandles();
+       const visible=()=>Promise.all(shared.map(el=>el.isVisible()));
+       const expected=await visible();
+       assert.ok(await page.locator('.dashboard-history').isVisible()&&await page.locator('.dashboard-providers').isVisible());
+       const first=state==='empty'?depotBox:await page.locator('.dashboard-metrics').boundingBox();
        await page.locator('[data-overview-mode=market]').press('Enter');
        await page.locator('#marketPanel .market-cell').first().waitFor();
        assert.deepEqual(await shell(),baseline,id+' stable market header');
-       assert.equal(await page.locator('#marketPanel #overviewMode,#dashboardPage>*:visible,.dashboard-metrics:visible,#allocationHead:visible').count(),0,id);
+       assert.equal(await page.locator('#marketPanel #overviewMode,#onboarding:visible,.dashboard-metrics:visible').count(),0,id);
        await checkSegment(page.locator('#overviewMode'));
+       assert.deepEqual(await visible(),expected,id+' shared cards');
+       assert.equal(await below.count(),shared.length);
+       const marketBox=await page.locator('#marketPanel').boundingBox();
+       assert.ok(Math.abs(first.y-marketBox.y)<=1,JSON.stringify({id,first,marketBox}));
+       if(width>720)assert.ok(Math.abs(marketBox.x-depotBody.x)<=1&&Math.abs(marketBox.width-depotBody.width)<=1,id);
        await capture(id+'-market');
        assert.ok(await page.locator('#marketPanel').evaluate(panel=>{
         const r=panel.getBoundingClientRect(),header=document.getElementById('mobileHeader').getBoundingClientRect();
-        return r.width>0&&r.left>=header.left-1&&r.right<=header.right+1&&r.width<=920.01&&
+        return r.width>0&&r.left>=header.left-1&&r.right<=header.right+1&&
          Math.abs(r.left+r.right-header.left-header.right)<=2&&panel.querySelectorAll('.market-cell').length===7;
        }),id+' centered market');
        await page.locator('[data-overview-mode=depot]').press('Space');
        assert.deepEqual(await shell(),baseline,id+' stable depot header');
+       assert.deepEqual(await visible(),expected,id+' restored cards');
        assert.ok(await onboarding.isVisible());
        assert.equal(await page.locator('#dashboardActionsIntro').isVisible(),state==='empty');
       }

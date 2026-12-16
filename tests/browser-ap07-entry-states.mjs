@@ -102,7 +102,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     if(!filled)console.log('AP07_EMPTY_HEADER '+JSON.stringify({engine,width,measurements,copyPositions}));
     assert.equal(await page.locator('#systemTitle').innerText(),'System & Daten');
     assert.equal(await page.locator('#systemDescription').innerText(),'Konten, Backups, Quellen und Datenschutz');
-    const actions=page.locator('.system-heading-actions');
+    const actions=page.locator('#deviceDisplay');
     const box=await actions.boundingBox(),title=await page.locator('#systemTitle').boundingBox();
     assert.ok(box.x>=title.x+title.width-1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
@@ -150,8 +150,9 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await shown('#marketHeading');
    await shown(entryCopy.dashboard[0]);
    await hidden('#totalValue');
-   await hidden('#miniChart .portfolio-start-card ul');
-   await hidden('#providerOverview .portfolio-start-card ul');
+   await hidden('#onboarding');
+   await shown('#miniChart .portfolio-start-card ul');
+   await shown('#providerOverview .portfolio-start-card ul');
    await depotMode.click();
    assert.equal(await depotMode.getAttribute('aria-pressed'),'true');
    await shown(entryCopy.dashboard[0]);
