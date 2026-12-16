@@ -444,7 +444,13 @@ function enterSection(section,{focus=true}={}){
  if(!focus)scrollToPageStart(compact);
 }
 document.querySelector('.skip-to-content').addEventListener('click',event=>{
- if(sectionHash(page)){event.preventDefault();$('mainContent').focus();}
+ if(event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+ // Native fragment navigation can trigger popstate and focus the page title again.
+ event.preventDefault();
+ if(!routeHash(page)&&location.hash!=='#mainContent')history.pushState(null,'','#mainContent');
+ const main=$('mainContent');
+ main.focus({preventScroll:true});
+ main.scrollIntoView({block:'start',behavior:'instant'});
 });
 $('sectionNav').addEventListener('keydown',event=>{
  const links=[...event.currentTarget.children],index=links.indexOf(event.target);
