@@ -3,7 +3,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
-import {blankModel,createAccount,createPosition,createProvider} from '../src/model.js';
+import {backup,blankModel,createAccount,createPosition,createProvider} from '../src/model.js';
 import {executeTransaction} from '../src/transactions.js';
 import {writeBookingCSV} from '../src/booking-csv.js';
 import {A as address} from './bitcoin-history-fixtures.mjs';
@@ -106,7 +106,8 @@ export async function checkDurableBookingUndo(origin,executablePath){
     await page.locator('#undoBookingAction').waitFor();
    }
    const changed=await read(page),after=JSON.parse(changed.raw);
-   assert.equal(changed.revision,before.revision+1);
+   if(action==='import')assert.equal(before,null);
+   assert.equal(changed.revision,action==='import'?1:before.revision+1);
    if(action==='import')assert.deepEqual(balances(after),['85','1','30','15']);
    if(action==='edit')assert.deepEqual(dayValues(after),['100','102','104']);
    if(action==='delete'){
@@ -141,8 +142,8 @@ export async function checkDurableBookingUndo(origin,executablePath){
    await page.keyboard.press('Enter');
    await page.locator('#bookingUndo').waitFor({state:'hidden'});
    const restored=await read(page);
-   assert.equal(restored.raw,before.raw);
-   assert.deepEqual(restored.settings,before.settings);
+   assert.equal(restored.raw,action==='import'?backup(blankModel(),{includeHistory:true}):before.raw);
+   assert.deepEqual(restored.settings,action==='import'?blankModel().settings:before.settings);
    assert.equal(restored.revision,changed.revision+1);
    if(action==='edit')assert.deepEqual(dayValues(JSON.parse(restored.raw)),['100','103','105']);
    if(action==='import'&&mode==='reload'){

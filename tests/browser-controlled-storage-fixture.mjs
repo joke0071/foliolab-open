@@ -25,7 +25,7 @@ export async function controlledStorageFixture(page,ready,record){
  await ready();
  diagnostics.stages.push({stage:'initial-ready',state:await state()});
  const blank=await record();
- assert.ok(blank?.raw&&Number.isInteger(blank.revision),'canonical blank record exists before worker acquisition');
+ assert.equal(blank??null,null,'no portfolio before worker acquisition');
  const controlled=async stage=>{
   // waitForFunction treats a returned Promise as truthy before it resolves.
   // Observe real lifecycle events, then poll a synchronous boolean instead.
@@ -60,7 +60,7 @@ export async function controlledStorageFixture(page,ready,record){
  diagnostics.stages.push({stage:'assertions',state:await state(),verified});
  assert.equal(verified.controller,new URL('sw.js',page.url()).href);
  assert.equal(verified.active,'activated');assert.equal(verified.controlled,true);
- assert.deepEqual(await record(),blank,'worker acquisition/reload preserves exact blank raw/settings/revision');
+ assert.deepEqual(await record(),blank,'worker acquisition/reload does not create a portfolio');
  diagnostics.result='PASS';return verified;
  }catch(error){
   diagnostics.result='FAIL';diagnostics.error=String(error);diagnostics.stack=error.stack;

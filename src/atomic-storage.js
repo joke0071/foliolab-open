@@ -4,7 +4,7 @@ import {assertFlatexSettlementOwnershipTransition,sourceDigest} from './import-i
 import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
 import {withoutRetiredSettings,retiredSettingsPresent} from './retired-providers.js';
-import {backup, safeImport, migratePortfolio, STORE_KEY,defaultSettings} from './model.js';
+import {blankModel, backup, safeImport, migratePortfolio, STORE_KEY,defaultSettings} from './model.js';
 
 // Transactional canonical portfolio storage; legacy staging remains explicit.
 export const PORTFOLIO_DB = 'foliolab-open-portfolio';
@@ -217,10 +217,11 @@ function readRecord(db, withBackup = false) {
     const tx = db.transaction(STORE, 'readonly');
     const store = tx.objectStore(STORE);
     let record = null;
-    let operation, snapshot;
+    let operation, snapshot, unowned;
     const request = store.get(KEY);
     request.onsuccess = () => {
       record = request.result ?? null;
+      if(!record)unowned=store.count();
       if (!withBackup || !record?.raw) return;
       operation = activeBookingUndo(record);
       if (operation?.kind !== 'import') return;
@@ -229,6 +230,7 @@ function readRecord(db, withBackup = false) {
     };
     tx.oncomplete = () => {
       try {
+        if(unowned?.result)throw Error('Unvollständiger IndexedDB-Datenstand. Keine automatische Übernahme.');
         assertRecord(record);
         if (!withBackup) return resolve(record);
         if (!record) throw Error('Der aktive IndexedDB-Datensatz fehlt.');
@@ -303,7 +305,7 @@ export function stageCSVImport(db,expectedRevision,attempt){
  * raw=null removes the portfolio without resetting the conflict history.
  */
 export function commitPortfolioRecord(db, {
-  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation, removal, importUndo, trackImportBatch, reverseImportBatchId,
+  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation, removal, importUndo, trackImportBatch, reverseImportBatchId, firstImport = false,
 }) {
   if (expectedRevision !== null &&
       (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
@@ -331,10 +333,12 @@ export function commitPortfolioRecord(db, {
     let nextRecord = null;
     const tx = db.transaction(STORE, 'readwrite', bookingOperation || restoredUndo ? {durability:'strict'} : undefined);
     const store = tx.objectStore(STORE);
+    const initialKeys = expectedRevision === null ? store.count() : null;
     const request = store.get(KEY);
     request.onsuccess = () => {
       try {
-        const current = request.result ?? null;
+        let current = request.result ?? null;
+        if(!current&&initialKeys?.result)throw Error('Unvollständiger IndexedDB-Datenstand. Keine automatische Übernahme.');
         assertRecord(current);
         const revision = current?.revision ?? null;
         const undoEntries = bookingUndoEntries(current);
@@ -346,6 +350,13 @@ export function commitPortfolioRecord(db, {
         }
         if (revision !== expectedRevision) {
           throw new Error('Portfolio wurde in einem anderen Tab geändert. Bitte Daten neu laden.');
+        }
+        // Keep the CAS against the real revision above. Only a confirmed import
+        // can use an in-memory empty before-image for batch tracking and Undo.
+        // Never persist that image as a separate portfolio revision.
+        if (confirmedActive && bookingOperation?.kind === 'import' && csvImport === null &&
+            !removal && (current?.deleted || (firstImport && !current && expectedRevision === null))) {
+          current = {raw:backup(blankModel(),{includeHistory:true})};
         }
         if (removal) {
           if (!current?.raw) throw Error('Gespeichertes Portfolio fehlt.');

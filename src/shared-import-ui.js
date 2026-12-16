@@ -28,9 +28,17 @@ function bitpandaHeldRows(file){
 export function csvIntakeMarkup(documents){
  return '<ul>'+documents.map(f=>{
   const name=CSV_PROFILE_NAMES[f.kind]+(f.kind==='flatex'&&f.document?' · '+(f.document.type==='depot'?'Depot':'Konto'):'');
+  const extra=new Map();
+  for(const issue of f.findings.slice(8)){
+   if(!extra.has(issue.message))extra.set(issue.message,{count:0,lines:[]});
+   const bucket=extra.get(issue.message);bucket.count++;
+   if(issue.line&&bucket.lines.length<3)bucket.lines.push(issue.line);
+  }
   const findings=f.findings.slice(0,8).map(issue=>'<li>'+esc((issue.line?'Zeile '+issue.line+' · ':'')+issue.message)+'</li>').join('');
+  const remaining=[...extra].map(([message,{count,lines}])=>'<li>'+esc(count+' × '+message+
+   (lines.length?' · Beispielzeilen '+lines.join(', '):''))+'</li>').join('');
   return '<li data-csv-profile="'+f.kind+'" data-csv-rows="'+(f.rows??'')+'">'+esc(f.name+' · '+name+(f.failed?' · Formatprüfung fehlgeschlagen':' · '+f.rows+' Quellzeilen'))+
-   (findings?'<details '+(f.failed?'open':'')+'><summary>'+f.findings.length+' Formatbefunde</summary><ul>'+findings+'</ul>'+(f.findings.length>8?'<p>Erste 8 Befunde angezeigt.</p>':'')+'</details>':'')+
+   (findings?'<details '+(f.failed?'open':'')+'><summary>'+f.findings.length+' Formatbefunde</summary><ul>'+findings+'</ul>'+(remaining?'<p>Weitere Formatbefunde nach Ursache</p><ul>'+remaining+'</ul>':'')+'</details>':'')+
    (f.kind==='bitpanda'?bitpandaHeldRows(f):'')+'</li>';
  }).join('')+'</ul>';
 }
@@ -88,6 +96,82 @@ function krakenGroupMarkup(groups){
   (group.anchors.length?'<p>Lotursprung offen. Kostenbasis offen. EUR-Bewertung offen.</p>':'')+'</details></li>').join('')+'</ul></details>';
 }
 
+// Presentation only. Keep every finding, but count a blocked chain once when
+// its provider identifies the cause. Equal amounts, messages or dates never
+// establish that two independent source groups belong together.
+function reviewBreakdown(plan,documents,groups,dismissed,documentary){
+ const providers=new Map(),affected=new Map(),buckets=new Map();
+ function provider(name){
+  if(!providers.has(name))providers.set(name,{provider:name,groups:0,findings:0,followups:0,info:0,formats:0,duplicates:0,causes:[]});
+  return providers.get(name);
+ }
+ const owners=new Map();
+ for(const report of plan.reports){
+  const entry=provider(report.provider);
+  entry.duplicates+=(report.duplicates??0)+(report.repeated??0);
+  for(const file of report.files)owners.set(file,owners.has(file)&&owners.get(file)!==entry?null:entry);
+ }
+ for(const file of documents){
+  const name=['bittr','ledger'].includes(file.kind)?'Bittr / Ledger Live':CSV_PROFILE_NAMES[file.kind];
+  (owners.get(file.name)??provider(name??'CSV')).formats+=file.findings?.length??0;
+ }
+ function add(entry,key,issue,followup=false){
+  entry.findings++;
+  if(followup)entry.followups++;
+  const id=JSON.stringify([entry.provider,key]);
+  if(!affected.has(id))affected.set(id,{entry,issues:[]});
+  const item=affected.get(id);
+  item.issues.push(issue);
+  if(!followup&&!item.primary)item.primary=issue;
+ }
+ for(const [index,f] of plan.findings.entries()){
+  const entry=owners.get(f.files[0])??provider('CSV');
+  if(documentary(f)||dismissed(f)){entry.info++;continue;}
+  const group=entry.provider==='Kraken'?groups.get(f.id):null;
+  // A Bitpanda leg can have its own proof issue even when an earlier
+  // movement is also blocked. Bundle only purely downstream findings.
+  const downstream=f.dependsOn&&(!f.code||f.code==='upstream-movement');
+  const parents=group&&!group.primary?group.dependentOn:downstream?[f.dependsOn]:[];
+  // A shared dependency on several causes is one linked set, never one
+  // additional finding per predecessor. Keep all its references available.
+  const key=parents.length>1?['linked',[...parents].sort()]:
+   parents.length?['source',parents[0]]:f.reviewGroup?['group',f.reviewGroup]:
+    f.id?['source',f.id]:['finding',index];
+  add(entry,key,f,parents.length>0);
+ }
+ for(const [i,choice] of plan.decisions.entries())add(provider(CSV_PROFILE_NAMES[choice.provider]??'CSV'),['account',i],{reason:'Konto zuordnen'});
+ for(const [i,proposal] of plan.transferProposals.entries())add(provider('Interne Transfers'),['pair',i],proposal);
+ for(const {entry,primary,issues} of affected.values()){
+  entry.groups++;
+  const reason=(primary??issues[0]).reason;
+  const key=JSON.stringify([entry.provider,reason]);
+  if(!buckets.has(key)){
+   const bucket={reason,groups:0,findings:0,examples:[]};
+   buckets.set(key,bucket);entry.causes.push(bucket);
+  }
+  const bucket=buckets.get(key);
+  bucket.groups++;bucket.findings+=issues.length;
+  const source=primary??issues[0];
+  if(source.line&&bucket.examples.length<3)bucket.examples.push(source.files.join(', ')+' · Zeile '+source.line);
+ }
+ const rows=[...providers.values()];
+ const sum=field=>rows.reduce((total,row)=>total+row[field],0);
+ return {groups:affected.size,findings:sum('findings'),info:sum('info'),formats:sum('formats'),duplicates:sum('duplicates'),providers:rows};
+}
+
+const reviewCount=(n,one,many)=>n+' '+(n===1?one:many);
+function reviewMarkup(review){
+ const counts=(g,n)=>reviewCount(g,'Prüfgruppe','Prüfgruppen')+' · '+reviewCount(n,'Einzelbefund','Einzelbefunde');
+ return '<section data-review-breakdown><h4>Prüfbedarf nach Anbieter</h4>'+
+  '<p class="small-help">Zusammengehörige Belege und ihre Folgefälle zählen als eine Prüfgruppe. Formatbefunde beschreiben die Quelldatei und werden nicht hinzugezählt.</p>'+
+  review.providers.filter(p=>p.findings||p.info||p.formats||p.duplicates).map(p=>
+   '<details data-review-provider="'+esc(p.provider)+'" data-groups="'+p.groups+'" data-findings="'+p.findings+'" data-followups="'+p.followups+
+   '" data-info="'+p.info+'" data-formats="'+p.formats+'" data-duplicates="'+p.duplicates+'"><summary>'+esc(p.provider+' · '+counts(p.groups,p.findings))+'</summary>'+
+   (p.followups?'<p>'+esc(reviewCount(p.followups,'Folgebefund','Folgebefunde')+' bereits enthalten. Zuerst die Vorgänger prüfen.')+'</p>':'')+
+   (p.causes.length?'<ul>'+p.causes.map(c=>'<li>'+esc(counts(c.groups,c.findings)+' · '+c.reason)+(c.examples.length?'<span>'+esc('Beispiele · '+c.examples.join(' / '))+'</span>':'')+'</li>').join('')+'</ul>':'')+
+   '<p>'+esc(p.duplicates+' bereits vorhanden · '+reviewCount(p.info,'Hinweis ohne Buchung','Hinweise ohne Buchung')+' · '+reviewCount(p.formats,'Formatbefund','Formatbefunde'))+'</p></details>').join('')+'</section>';
+}
+
 export function nativeImportPreview(model,plan,documents,{retained,transfers,fiatCredits={}}){
  const {draft}=plan;
  const before=new Map(model.positions.map(p=>[p.id,p]));
@@ -103,9 +187,12 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
  const owners=new Map([...(plan.transferAccounts??[]),...draft.accounts].map(a=>[a.id,a]));
  const lookup=new Map([...draft.bookings,...(plan.transferBookings??[])].map(b=>[b.id,b]));
  const dismissed=finding=>retained.has(changeKey(finding))&&changedEvidence(finding.reason);
- const documentary=f=>f.ignored||f.reason==='Stückneutrale Depotumbuchung.'||f.reason==='Ledger Live: Operation ohne belegte Bestandswirkung.';
+ const documentary=f=>f.ignored||f.reason===openingOverlapText['opening-included']||f.reason==='Stückneutrale Depotumbuchung.'||f.reason==='Ledger Live: Operation ohne belegte Bestandswirkung.';
  const informational=plan.findings.filter(documentary);
- const open=plan.decisions.length+plan.transferProposals.length+plan.findings.filter(f=>!documentary(f)&&!dismissed(f)).length;
+ const groups=new Map((plan.bookingGroups??[]).map(group=>[group.id,group]));
+ const review=reviewBreakdown(plan,documents,groups,dismissed,documentary);
+ const {findings:open,duplicates}=review;
+ const groupCount=reviewCount(review.groups,'offene Prüfgruppe','offene Prüfgruppen');
  const impacts=new Map();
  for(const p of draft.positions){
   const previous=before.get(p.id)?.quantityExact??'0';
@@ -137,11 +224,12 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
  }
  const conversions=draft.journalEntries.filter(entry=>entry.krakenFiatExchange&&!priorEntries.has(entry.id));
  const newAccounts=[...accounts.values()].filter(a=>!knownAccounts.has(a.id));
+ const findingCount=reviewCount(open,'offener Einzelbefund','offene Einzelbefunde');
  const summary=[
   plan.count+' neue Buchung'+(plan.count===1?'':'en'),
   evidence+(evidence===1?' ergänzter Gegenbeleg':' ergänzte Gegenbelege'),
   plan.linkedTransfers+(plan.linkedTransfers===1?' verknüpfter Transfer':' verknüpfte Transfers'),
-  open+' offen',
+  groupCount,findingCount,
  ];
  const filesByBooking=id=>{
   const source=lookup.get(id)?.importSource?.sourceId;
@@ -161,7 +249,6 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
  };
  const groupIds=new Set(plan.bookingGroups?.map(group=>group.id));
  const causes=new Map(),individual=[];
- const groups=new Map((plan.bookingGroups??[]).map(group=>[group.id,group]));
  const advice={
   chronology:'Reihenfolge anhand der Ausführungen und Salden prüfen.',
   'ambiguous-order':'Ausführungsreihenfolge mit dem Handelsbeleg abgleichen.',
@@ -207,7 +294,6 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
     '<option value="separate">Eigenständige Gutschrift buchen</option></select></label>':'')+
    (changedEvidence(finding.reason)?'<button type="button" class="btn outline" data-import-retain="'+esc(changeKey(finding))+'" aria-pressed="'+dismissed(finding)+'">Gespeicherten Beleg behalten</button>':'')+'</details>'),
  ];
- const duplicates=plan.reports.reduce((n,r)=>n+(r.duplicates??0)+(r.repeated??0),0);
  const profiles=[...new Set(documents.filter(d=>!d.failed&&['flatex','ledger','bittr','kraken','bitpanda'].includes(d.kind)).map(d=>CSV_PROFILE_NAMES[d.kind]))];
  const blocked=plan.reports.find(r=>r.blocked)?.blocked;
  const firstIssue=plan.findings.find(f=>!documentary(f)&&!dismissed(f));
@@ -215,7 +301,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
   informational.some(f=>f.reason===openingOverlapText['opening-included'])?openingOverlapText['opening-included']+'. Keine neuen Buchungen.':
    'Keine neuen Buchungen oder Belege. Nichts gespeichert.');
  const status=[profiles.length?'Format erkannt · '+profiles.join(', '):'Format prüfen',
-  plan.count+(plan.count===1?' Buchung neu':' Buchungen neu'),duplicates+' bereits vorhanden',open+(open===1?' offener Fall':' offene Fälle')];
+  plan.count+(plan.count===1?' Buchung neu':' Buchungen neu'),duplicates+' bereits vorhanden',groupCount,findingCount];
  if(evidence)status.push(summary[1]);
  if(plan.linkedTransfers)status.push(summary[2]);
  const profileChoices=documents.map((file,index)=>file.profiles?
@@ -226,6 +312,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
   '<h3 id="csvReviewHeading" tabindex="-1">Importvorschau</h3><p data-csv-summary>'+esc(status.join(' · '))+'</p>'+profileChoices+
   (draft===model?'<p data-csv-reason>'+esc(noChanges)+'</p>':'')+
   '<details data-import-details><summary>Details</summary><ul class="native-import-summary">'+summary.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul>'+
+  (open||review.info||duplicates||review.formats?reviewMarkup(review):'')+
   (causes.size?'<ul>'+plan.reports.map(r=>'<li>'+esc(r.provider+' · '+(r.bookings??0)+' neue Buchungen'+(r.blocked?' · '+r.blocked:''))+'</li>').join('')+'</ul>':'')+
   (newAccounts.length?'<h4>Neue Konten</h4><ul>'+newAccounts.map(a=>'<li>'+esc(accountLabel(a))+'</li>').join('')+'</ul>':'')+
   '<h4>Saldoänderungen je Konto</h4>'+(impactRows.length?'<ul>'+impactRows.map(([id,assets])=>'<li><strong>'+esc(accountLabel(accounts.get(id)))+'</strong><span>'+
@@ -258,7 +345,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
   bitpandaOperationMarkup(plan.reports)+
   krakenGroupMarkup(plan.bookingGroups??[])+
   '<details><summary>Dateien und Formatdetails</summary>'+csvIntakeMarkup(documents)+'</details></details></section>';
- return {markup,open,duplicates,summary:summary.join(' · ')+' · '+status[2]};
+ return {markup,open,duplicates,review,summary:summary.join(' · ')+' · '+status[2]};
 }
 
 export function onCSVFileDrop(target,read){

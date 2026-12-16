@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {blankModel,backup} from '../src/model.js';
+import {blankModel} from '../src/model.js';
 
 const navigationBackoffMs=[10000,30000,65000];
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -89,8 +89,8 @@ export function assertRestored(reopened,before,expected,label){
  const finance=JSON.parse(reopened.portfolio.raw);
  delete finance.settings;
  assert.deepEqual(finance,expected,label);
- assert.equal(reopened.portfolio.revision,before.portfolio.revision+1,label);
- assert.deepEqual(reopened.portfolio.settings,before.portfolio.settings,label);
+ assert.equal(reopened.portfolio.revision,before.portfolio===null?1:before.portfolio.revision+1,label);
+ assert.deepEqual(reopened.portfolio.settings,before.portfolio===null?blankModel().settings:before.portfolio.settings,label);
  assert.equal(reopened.portfolio.confirmedActive,true,label);
 }
 
@@ -98,7 +98,7 @@ export async function restoreDownload({browserType,target,origin,file,password,e
  let context=await browserType.launchPersistentContext(target);
  try{
   const page=await openApp(context,origin),before=await readAppState(page);
-  assert.deepEqual(JSON.parse(before.portfolio.raw),JSON.parse(backup(blankModel(),{includeHistory:true})),label);
+  assert.equal(before.portfolio,null,label);
   if(initialPassword!==undefined){
    await openBackupControls(page);
    await page.locator('#backupPassword').fill(initialPassword);

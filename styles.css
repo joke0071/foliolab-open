@@ -4199,3 +4199,15 @@ html[data-theme=dark] #historyOverview{--gap-stroke:#ffd39c}
 #historyEstimateLegend.points i{width:9px;height:9px;box-sizing:border-box;border-radius:50%;background:var(--primary)}
 #historyEstimateLegend.points span+span i{border:2px solid var(--gap-stroke);background:transparent}
 @media(forced-colors:active){#historyChart .series-estimate{stroke:CanvasText}}
+
+/* CSV review and save errors share one scroll area between fixed controls. */
+#editDialog:has(#csvReviewStatus + #csvReview){
+ max-height:calc(100dvh - 24px);overflow:hidden;
+}
+#editDialog:has(#csvReviewStatus + #csvReview) #editorForm{
+ min-height:0;min-width:0;flex:1 1 auto;overflow:hidden;
+}
+#editDialog:has(#csvReviewStatus + #csvReview) #dialogFields{
+ flex:1 1 auto;min-height:0;overflow:auto;scroll-padding-block:10px;
+}
+#editDialog #dialogFields #dialogError{max-height:none;overflow:visible;overflow-wrap:anywhere}
