@@ -155,3 +155,22 @@ test('local rights-confirmed series remains usable offline under its original id
  assert.equal(historicalWealthView(result.view).samples.at(-1).totalEURExact,'125');
  assert.equal(local.positions[0].price,0);
 });
+
+test('local provider cache verifies identity and age before restoring a price without a network request',async()=>{
+ const files=[depot,flatexCash].map(f=>({...f,buffer:Buffer.from(f.buffer.toString().replaceAll('IE00SYNTH001','IE00BK5BQT80'))}));
+ const m=plan(files).draft;
+ m.settings.alphaVantageKey='synthetic';
+ const date=offset=>new Date(Date.now()-offset*864e5).toISOString().slice(0,10);
+ let requests=0;
+ for(const [symbol,age,currency,accepted] of [['VWCE.DEX',0,'EUR',true],['XDEM.DEX',0,'EUR',false],['VWCE.DEX',3,'EUR',false],['VWCE.DEX',0,'USD',false]]){
+  const store={async read(key){
+   if(key!=='daily:VWCE.DEX')return null;
+   return {day:date(age),data:{'Meta Data':{'2. Symbol':symbol,'3. Last Refreshed':date(0),currency},
+    'Time Series (Daily)':{[date(1)]:{'4. close':'130'},[date(0)]:{'4. close':'140'}}}};
+  }};
+  const r=await loadCSVValuations(m,{directories:[],online:false,store,fetcher:()=>{requests++;throw Error();}});
+  assert.equal(r.histories,accepted?1:0);
+  assert.equal(r.view.positions.find(p=>p.isin).price,accepted?140:0);
+ }
+ assert.equal(requests,0);
+});

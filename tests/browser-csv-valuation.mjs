@@ -77,6 +77,13 @@ export async function csvValuationBrowser(browser,base){
     assert.match(await p.locator('#totalValue').textContent(),/358,25/);
     assert.equal(JSON.parse(saved.raw).positions.find(p=>p.isin).priceExact,'0');
     assert.deepEqual(await read(p),saved);
+    // The previous try consumed the automatic budget. Reload must use only
+    // the existing verified local EOD cache, including the original series.
+    await p.reload();await ready(p);
+    await p.locator('#csvValuationStatus').filter({hasText:'Automatischer Abruf pausiert'}).waitFor();
+    assert.match(await p.locator('#totalValue').textContent(),/358,25/);
+    assert.match(await p.locator('#csvValuationStatus').textContent(),/1 Kursreihe/);
+    assert.equal(requests.length,1);assert.deepEqual(await read(p),saved);
     await p.locator('#mobileNav [data-page=bookings]').click();
    }else if(mode==='cash'){
     assert.match(await p.locator('#totalHint').textContent(),/Kontostand offen/);

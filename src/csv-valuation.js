@@ -6,9 +6,10 @@ import {registryCoin,registryCoins} from './asset-registry.js';
 import {referenceSearch} from './reference-listings.js';
 import {directoryAge,loadSecurityDirectories,searchSecurityDirectories} from './security-catalog.js';
 import {cryptoPrices,coinQuoteFreshness,exchangeRateQuote,historicalExchangeRates} from './market.js';
-import {alphaCache} from './alpha-vantage.js';
+import {alphaCache,alphaListing,parseAlphaDaily} from './alpha-vantage.js';
+import {marketstackListing,parseMarketstackDaily,expectedMarketstackDate} from './marketstack.js';
 import {refreshScope,REFRESH_INTERVALS,refreshFrequency} from './refresh-frequency.js';
-import {fetchSecurityQuote} from './security-sources.js';
+import {fetchSecurityQuote,marketSourceOptions} from './security-sources.js';
 import {marketHistoryCapability,fetchPositionMarketHistory} from './position-history.js';
 import {positionFX} from './fx-state.js';
 import {historyIdentity} from './history-evidence-cache.js';
@@ -88,7 +89,28 @@ function compatibleHistory(history,p){
  });
 }
 
-export async function loadCSVValuations(model,{directories,enabled=true,online=true,fetcher=globalThis.fetch,
+// Reuse the same validated public bars after reload. Never call a remote
+// provider, reserve quota, or persist a new series from this read path.
+async function cachedBars(p,settings,today,store){
+ for(const provider of marketSourceOptions(p,settings)){
+  try{
+   if(provider==='alpha'){
+    const symbol=alphaListing(p),record=await store.read('daily:'+symbol);
+    if(record?.day===today)return parseAlphaDaily(record.data,symbol);
+   }else if(provider==='marketstack'){
+    const {symbol}=marketstackListing(p);
+    const record=await store.read('daily:marketstack:'+symbol);
+    if(!record?.data)continue;
+    const bars=parseMarketstackDaily(record.data,p);
+    const expected=expectedMarketstackDate(Date.now());
+    if(record.target===expected||bars.points.at(-1).date>=expected)return bars;
+   }
+  }catch{/* a missing or mismatched local series is not a price */}
+ }
+ return null;
+}
+
+export async function loadCSVValuations(model,{directories,enabled=true,online=true,fetcher=globalThis.fetch,store=alphaCache(),
  isCurrent=()=>true,progress=()=>{}}={}){
  if(!isCurrent())return null;
  const eligible=importedPositions(model).filter(p=>p.valuationMode!=='excluded'&&p.quantityExact!=null&&units(p.quantityExact)>=0n);
@@ -166,7 +188,28 @@ export async function loadCSVValuations(model,{directories,enabled=true,online=t
   if(q&&!local.some(p=>p.quoteAsOf===q.quoteAsOf&&p.priceExact!==q.priceExact))
    update(group,{price:q.price,asOf:q.quoteAsOf,source:q.quoteSource,quality:q.quoteQuality});
  }
- if(!enabled||!online)return result();
+ function addHistory(h,p,targets){
+  if(!compatibleHistory(h,p))return;
+  const observations=h.points.filter(pt=>pt.valuationDate!==null);
+  for(const item of targets){
+   const days=held(item,observations.map(pt=>pt.valuationDate??pt.date));
+   const points=observations.filter(pt=>days.has(pt.valuationDate??pt.date));
+   if(points.length)histories[item.id]={...h,points,priceType:p.kind==='crypto'?'crypto-daily':'close'};
+  }
+ }
+ if(!enabled||!online){
+  for(const group of groups){
+   if(!isCurrent())return null;
+   const [p]=group;
+   if(p.kind==='crypto'||!marketHistoryCapability(p,model.settings))continue;
+   const bars=await cachedBars(p,model.settings,today,store);
+   if(!bars||!isCurrent())continue;
+   const last=bars.points.at(-1);
+   update(group,{price:last.total,asOf:last.date,source:bars.source,quality:bars.quality});
+   addHistory({...bars,currency:p.currency,kind:'market'},p,group.filter(x=>!model.priceHistories?.[x.id]&&withinWindow(x)));
+  }
+  return isCurrent()?result():null;
+ }
  await progress(result(true));
  if(!isCurrent())return null;
  const live=groups.filter(g=>g.some(active));
@@ -228,13 +271,7 @@ export async function loadCSVValuations(model,{directories,enabled=true,online=t
   try{
    const h=await fetchPositionMarketHistory(p,model.settings,365,fetcher,{allowFallback:false});
    if(!isCurrent())return null;
-   if(!compatibleHistory(h,p))continue;
-   const observations=h.points.filter(pt=>pt.valuationDate!==null);
-   for(const item of targets){
-    const days=held(item,observations.map(pt=>pt.valuationDate??pt.date));
-    const points=observations.filter(pt=>days.has(pt.valuationDate??pt.date));
-    if(points.length)histories[item.id]={...h,points,priceType:p.kind==='crypto'?'crypto-daily':'close'};
-   }
+   addHistory(h,p,targets);
   }catch(error){
    if(p.kind==='crypto'&&/429|40[13]|rate limit|Ratenlimit|CORS|Netzwerk|Zeitüberschreitung/i.test(error.message))cryptoBlocked=true;
   }
