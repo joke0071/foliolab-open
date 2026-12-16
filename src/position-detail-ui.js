@@ -149,7 +149,7 @@ export function positionDetailMarkup(p,model,{esc,money,quant,precise=false}){
    valuationEvidenceLabels(p).map(label=>'<p class="position-detail-note">'+esc(label)+'</p>').join('')+
    quoteCredit+positionChartTools(p,model,esc)+(needsOwnChart?'<div class="position-history-plot" role="status">Historische Daten werden geprüft …</div>':noMarketChart)+bookingHistory;
 }
-export async function loadPositionDetail(position,model,mount,{days=30,reuse=false,fetcher=globalThis.fetch,esc,money,dateLabel}){
+export async function loadPositionDetail(position,model,mount,{days=30,reuse=false,requestChart=false,fetcher=globalThis.fetch,esc,money,dateLabel}){
  const target=mount.querySelector('.position-history-plot');
  if(!target)return;
  const token=String(Number(mount.dataset.loadSequence||0)+1);
@@ -235,6 +235,11 @@ export async function loadPositionDetail(position,model,mount,{days=30,reuse=fal
   const requestedWindow=days==='max'?30:days;
   if(marketHistoryCapability(position,model.settings)&&
      (!local||filterHistoryByDays(local.points,requestedWindow).length<2)){
+   // Opening a local wallet proof must never initiate a quote request.
+   if(position.wallet?.enabled&&!requestChart&&!reuse){
+    target.innerHTML='<button type="button" class="btn outline" data-action="retry-price-chart" data-id="'+esc(position.id)+'">Kursverlauf abrufen</button>';
+    return;
+   }
    const nativePeriods=availablePositionPeriods(position,{settings:model.settings});
    const widest=nativePeriods.includes(1826)?1826:365;
    try{

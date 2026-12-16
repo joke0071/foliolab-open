@@ -350,7 +350,9 @@ export function attachChartInteractions(container) {
    if(point.compareValue){
     const comparison=document.createElement('span');
     comparison.dataset.chartComparisonValue='';
-    comparison.textContent=point.compareValue;value.append(' · ',comparison);
+    comparison.textContent=point.compareValue;
+    const pair=document.createElement('span');
+    pair.append(value,' · ',comparison);tip.append(pair);
    }
    const details=document.createElement('div');details.className='chart-tooltip-detail';
    if(point.detail&&point.detail!=='Erfasster Kontrollpunkt, keine interpolierte Tagesbewertung'){

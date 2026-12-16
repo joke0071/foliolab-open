@@ -4412,7 +4412,7 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 }
 #positionList .position-entry,#bookingList .booking-management-row{border:0;background:var(--surface-container);border-radius:16px;margin-block-end:12px}
 #positionList .position-detail-actions{display:block;grid-column:1/-1;min-width:0}
-#positionList details.holding-expand{margin:0;padding:0 12px;min-width:0;width:100%}
+#positionList details.holding-expand{margin:0;padding:0;min-width:0;width:100%}
 #positionList .holding-expand>summary{display:flex;align-items:center;min-height:48px}
 #positionList .holding-expand>summary::after{content:'＋';margin-inline-start:auto}
 #positionList .holding-expand[open]>summary::after{content:'−'}
@@ -4443,7 +4443,8 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 #positionList .holding-facts dd,#bookingList .holding-facts dd{color:var(--ink)}
 #positionList .position-history-compact>summary{color:var(--muted)}
 #positionList .position-history-compact{background:transparent;border:0}
-#positionList .position-entry>.holding-row{padding-inline:10px}
+#positionList .position-entry{padding-inline:10px}
+#positionList .position-entry>.holding-row{padding-inline:0}
 #positionList .provider-position-detail>.link-button,#historyPage #localBenchmark :is(button,select){min-height:44px;min-width:44px}
 #positionList .position-direct-remove{color:var(--danger);border:none;background:transparent;cursor:pointer;font:inherit}
 #positionList .position-detail-note,#positionList .position-detail-source{font-size:12px;line-height:1.5}
