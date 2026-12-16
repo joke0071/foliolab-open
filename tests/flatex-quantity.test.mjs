@@ -109,3 +109,58 @@ test('no false ETF, unmatched or conflicting collection, oversale or deposit fro
  assert.deepEqual(bad.draft.bookings.map(b=>b.type),['buy']);
  assert.deepEqual(bad.reports[0].audit.totals[0].orders,{ready:1,existing:0,open:1});
 });
+
+import {earlySale} from './flatex-quantity-fixture.mjs';
+import {projectHistoricalPosition} from '../src/historical-position-value.js';
+import {valueEUR} from '../src/model.js';
+
+const withStatement=(model,files,date,rows,overrides={})=>{
+ const first=plan(model,files);
+ const {scope}=first.reports.find(r=>r.statementOffer).statementOffer;
+ return planBookingFileSelection(model,rd6Documents(files),{flatexStatement:{scope,date,confirmed:true,rows,...overrides}});
+};
+const mark='IE00BK5BQT80;5;11,25';
+
+test('prior disposal leaves later independent units visible but unvalued until a confirmed custody statement',()=>{
+ const m=blankModel(),files=earlySale();
+ const incomplete=restore(plan(m,files).draft);
+ const [fund]=incomplete.positions;
+ assert.equal(fund.quantityExact,'2.375');
+ assert.equal(fund.inventoryOpen,true);
+ assert.equal(valueEUR({...fund,price:100,priceExact:'100'}),null);
+ assert.equal(projectHistoricalPosition(incomplete,fund.id,{dates:['2003-03-10']}).rows[0].quantityExact,null);
+ assert.equal(plan(incomplete,files).count,0);
+ for(const bad of [{scope:'changed'},{confirmed:false},{date:'invalid'},{rows:mark+'\n'+mark},{rows:'ZZ00NOTKNOWN;14;2'}])
+  assert.throws(()=>withStatement(m,files,'2003-03-03',mark,bad),/Depotauszug/);
+ const result=withStatement(m,files,'2003-03-03',mark);
+ const saved=restore(result.draft);
+ const p=saved.positions.find(p=>p.isin);
+ assert.equal(p.quantityExact,'4.375');
+ assert.equal(p.costBasisExact,null);
+ assert.equal(saved.bookings.filter(b=>b.type==='sell').length,1);
+ assert.deepEqual(portfolioExternalFlows(saved),[]);
+ const hist=projectHistoricalPosition(saved,p.id,{dates:['2003-03-02','2003-03-03','2003-03-04']}).rows;
+ assert.deepEqual(hist.map(d=>[d.quantityExact,d.valueEURExact]),[[null,null],['5','56.25'],['2',null]]);
+ assert.equal(hist[1].priceType,'statement');
+ assert.equal(plan(saved,earlySale(true).toReversed()).count,0);
+ const tampered=structuredClone(saved);
+ tampered.positions.find(p=>p.isin).depotStatement.quantity='10';
+ assert.throws(()=>restore(tampered),/Depotauszug/);
+});
+
+test('a covered execution does not cover a later cash settlement or another provider',()=>{
+ const files=classicOrderFiles({execution:{1:'31.12.2002',2:'01.01.2003'},debit:{0:'01.01.2003',1:'01.01.2003'},credit:null,
+  otherCash:[interest]});
+ const input=[...files,...six.slice(2)];
+ const first=withStatement(blankModel(),input,'2002-12-31',mark);
+ const report=first.reports.find(r=>r.provider==='Flatex AT');
+ assert.deepEqual(report.audit.totals[0].orders,{ready:0,existing:0,open:0,covered:1});
+ assert.ok(first.findings.some(f=>f.reason.includes('Verrechnungskonto separat')));
+ const saved=restore(first.draft);
+ const p=saved.positions.find(p=>p.isin);
+ assert.equal(p.quantityExact,'5');
+ assert.equal(saved.positions.find(x=>x.providerId===p.providerId&&x.kind==='cash').quantityExact,'1');
+ assert.equal(saved.bookings.filter(b=>b.positionId===p.id).length,0);
+ assert.equal(first.count,15);
+ assert.equal(plan(saved,input.toReversed()).count,0);
+});

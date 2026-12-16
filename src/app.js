@@ -1334,7 +1334,7 @@ function renderPositions(){
    (p.wallet?.enabled?'<span class="tag">Wallet verbunden</span>':p.managementSource==='transactions'?'<span class="tag neutral">Transaktionsbasiert</span>':'')+
    (quality.state==='ignored'||regularClose?'':'<span class="tag '+(quality.state==='confirmed'?'neutral':'warn')+'">'+esc(quality.label)+'</span>');
   const facts=[
-   [p.cashOpenFrom?'Journalteilbetrag':'Bestand',exactQuantityLabel(p.quantityExact??p.quantity)],
+   [p.inventoryOpen?'Teilmenge im Journal':p.cashOpenFrom?'Journalteilbetrag':'Bestand',exactQuantityLabel(p.quantityExact??p.quantity)],
    ['Kurs je Einheit',displayQuotePrice(p)===null?'Nicht verfügbar':exactQuantityLabel(p.priceExact??p.price)+' '+p.currency],
    ...(p.currency!=='EUR'?[['EUR je Einheit Kurswährung',p.fxRate===null?'Nicht verfügbar':exactQuantityLabel(p.fxRateExact??p.fxRate)]]:[]),
    ['Wallet-Saldo bei Erfassung',p.balanceObservedAt?new Date(p.balanceObservedAt).toLocaleString('de-AT'):''],
@@ -2475,7 +2475,7 @@ function refreshPosForm(){const kind=$('positionKind').value,crypto=kind==='cryp
 function openPosition(p){if(!p){notify('Diese Position ist nicht mehr verfügbar.',true);return;}++lookupSequence;securityCache.clear();selectedEditorListing=null;showDialog('Position bearbeiten','DEIN PORTFOLIO',posForm(p),async (v)=>{const wallet=v.walletEnabled?{enabled:true,chain:v.walletChain,address:v.walletAddress,contract:v.walletContract,decimals:v.walletDecimals,chainId:v.walletChainId,addressType:v.walletHdType}:null;if(p?.managementSource==='transactions'){v.quantity=p.quantityExact??p.quantity;v.costBasisEUR=p.costBasisEUR;}const listingChanged=Boolean(p&&['kind','symbol','currency','exchange','mic','isin'].some(k=>String(p[k]||'').toUpperCase()!==String(v[k]||'').toUpperCase()));const pos=createPosition({...v,archived:p?.archived,id:p?.id,wallet,managementSource:p?.managementSource,updatedAt:p?.updatedAt,realizedPnLEUR:p?.realizedPnLEUR,
    // Hidden legacy field must survive a normal edit even though TradingView is no longer offered.
    tradingViewSymbol:p?.tradingViewSymbol||'',
-   cashOpenFrom:p?.cashOpenFrom,
+   depotStatement:p?.depotStatement,inventoryOpen:p?.inventoryOpen,cashOpenFrom:p?.cashOpenFrom,
    listingSource:selectedEditorListing&&['symbol','currency','exchange','mic','isin'].every(key=>String(v[key]||'').trim().toUpperCase()===selectedEditorListing[key])?selectedEditorListing.source:listingChanged?null:p?.listingSource,
    costBasisExact:p&&String(v.costBasisEUR)===String(p.costBasisEUR)?p.costBasisExact:undefined,
    realizedPnLExact:p?.realizedPnLExact,
@@ -2828,7 +2828,7 @@ function openSharedCSVImport(files){
 }
 function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
  assertBookingWritable();
- let standardDocuments=null,bookingCSV=null,generation=0;
+ let standardDocuments=null,bookingCSV=null,generation=0,flatexStatement;
  const retained=new Set(),accountChoices=Object.create(null),transferChoices=Object.create(null),fiatCredits=Object.create(null);
  const description=exchange?'FolioLab-Buchungs-CSV mit Buchungen und Referenzen auswählen.':
   'CSV-Dateien hier ablegen oder auswählen · bis zu 6 Dateien von flatex, Bittr, Kraken (Hauptbuch), Bitpanda oder Ledger Live.';
@@ -2880,7 +2880,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   $('csvAnalysisStatus').textContent=done===total?'Buchungen und Salden werden lokal abgeglichen …':'Dateien werden lokal geprüft · '+done+' von '+total;
  });
  function reset(){
-  generation++;analysis.cancel();standardDocuments=null;bookingCSV=null;
+  generation++;analysis.cancel();standardDocuments=null;bookingCSV=null;flatexStatement=undefined;
   importEditor.submitBlocked=true;
   $('saveDialog').hidden=true;$('saveDialog').disabled=true;
   $('dialogError').classList.add('hidden');$('dialogError').textContent='';
@@ -2899,7 +2899,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
    importEditor.submitBlocked=!bookingCSV;$('saveDialog').hidden=!bookingCSV;$('saveDialog').disabled=!bookingCSV;
    $('saveDialog').textContent='Import übernehmen';return;
   }
-  const plan=prepared??planBookingFileSelection(model,standardDocuments,{accounts:accountChoices,transfers:transferChoices,fiatCredits});
+  const plan=prepared??planBookingFileSelection(model,standardDocuments,{accounts:accountChoices,transfers:transferChoices,fiatCredits,flatexStatement});
   assertCSVPlan(model,plan);
   const result=nativeImportPreview(model,plan,standardDocuments,{retained,transfers:transferChoices,fiatCredits});
   const changed=plan.draft!==model;
@@ -2943,6 +2943,19 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
  }
  $('csvReview').addEventListener('change',reviseNativePreview);
  $('csvReview').addEventListener('click',event=>{
+  if(event.target.matches('[data-check-statement],[data-remove-statement]')&&!saving&&!editorSubmitting){
+   const box=event.target.closest('[data-depot-statement]');
+   flatexStatement=event.target.hasAttribute('data-remove-statement')?undefined:{
+    scope:box.dataset.depotStatement,date:box.querySelector('input[type=date]').value,
+    rows:box.querySelector('textarea').value,confirmed:box.querySelector('input[type=checkbox]').checked};
+   try{showNativePreview();}
+   catch(error){
+    flatexStatement=undefined;
+    bookingCSV=null;importEditor.submitBlocked=true;$('saveDialog').disabled=true;
+    box.querySelector('[role=alert]').textContent=error.message;
+   }
+   return;
+  }
   if(event.target.dataset.importRetain)reviseNativePreview(event);
   const remove=event.target.dataset.removeBitpandaCredit;
   if(remove&&standardDocuments&&!saving&&!editorSubmitting){
@@ -2957,6 +2970,10 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   for(const input of fieldset.querySelectorAll('[data-credit-field]'))
    fiatCredits[bitpandaCredit][input.dataset.creditField]=input.type==='checkbox'?input.checked:input.value;
   showNativePreview();
+ });
+ $('csvReview').addEventListener('input',event=>{
+  if(!event.target.closest('[data-depot-statement]'))return;
+  bookingCSV=null;importEditor.submitBlocked=true;$('saveDialog').disabled=true;
  });
  $('csvReview').addEventListener('keydown',event=>{
   if(event.key==='Enter'&&event.target.matches('[data-credit-field]'))event.preventDefault();

@@ -43,6 +43,8 @@ export function historicalQuantityRows(model,positionId,dates,replay=historicalJ
  return ordered.map(date=>{
   if(!validDate(date))throw Error('Ungültiger Bewertungstag.');
   while(index<days.length&&days[index].date<=date)quantityExact=days[index++].quantityExact;
+  if(p?.inventoryOpen&&p.depotStatement?.date!==date)return {date,positionId,accountId:p.accountId,quantityExact:null,coverage:'unknown',
+   reason:'Depotbestand offen – Eröffnungsbestand fehlt.',quantitySource:'journal-trade-day-EOD'};
   if(p?.cashOpenFrom&&(p.cashOpenFrom==='unknown'||date>=p.cashOpenFrom))
    return {date,positionId,accountId:p.accountId,quantityExact:null,coverage:'unknown',reason:'Kontostand offen – Geldbewegungen mit dem Kontoauszug abgleichen.',quantitySource:'journal-trade-day-EOD'};
   const valid=known&&date>=start&&quantityExact!==null&&!quantityExact.startsWith('-');
@@ -143,15 +145,16 @@ export function historicalEURValue(quantity,price,fx,wallet=null){
 export function projectHistoricalPosition(model,positionId,{marketHistory=null,fxPoints=null,dates=null,expectedDates=[],walletDaysCache=new Map(),quantityReplay,fxIndex=null}={}){
  const p=model.positions.find(p=>p.id===positionId);if(!p)return {rows:[],segments:[],reason:'Positionsidentität fehlt.'};
  const {history,session,valuationCurrency,quotes,fx,fxDates,conflicts}=historicalPositionMarket(model,p,{marketHistory,fxPoints,fxIndex});
- const calendar=[...new Set(dates??[...expectedDates,...quotes.keys(),...(p.kind==='cash'?[...fx.keys(),...conflicts]:[]),...(model.journalEntries||[]).filter(e=>e.postings.some(x=>x.positionId===positionId)).map(e=>e.date),...(session?.events||[]).filter(e=>e.timestamp).map(e=>e.timestamp.slice(0,10))].filter(Boolean))].sort();
+ const calendar=[...new Set(dates??[...expectedDates,p.depotStatement?.date,...quotes.keys(),...(p.kind==='cash'?[...fx.keys(),...conflicts]:[]),...(model.journalEntries||[]).filter(e=>e.postings.some(x=>x.positionId===positionId)).map(e=>e.date),...(session?.events||[]).filter(e=>e.timestamp).map(e=>e.timestamp.slice(0,10))].filter(Boolean))].sort();
  const quantities=p.wallet?.enabled?walletQuantities(model,p,calendar,walletDaysCache):historicalQuantityRows(model,positionId,calendar,quantityReplay);
  const rows=quantities.map(row=>{
-  const price=p.kind==='cash'?'1':quotes.get(row.date)??null,fxExact=valuationCurrency==='EUR'?'1':fx.get(row.date)??null;
+  const mark=p.depotStatement?.date===row.date&&p.depotStatement.quantity===row.quantityExact?p.depotStatement:null;
+  const price=mark?mark.price:p.kind==='cash'?'1':quotes.get(row.date)??null,fxExact=valuationCurrency==='EUR'?'1':fx.get(row.date)??null;
   let reason=row.reason;if(row.quantityExact!==null&&row.quantityExact!=='0'&&price===null)reason='Historischer Schlusskurs fehlt – Kurs-CSV importieren oder bestätigte API-Quelle laden.';
   if(row.quantityExact!==null&&row.quantityExact!=='0'&&price!==null&&fxExact===null)reason='Historischer EUR-Wechselkurs fehlt – datierten FX-Nachweis laden.';
   if(valuationCurrency!=='EUR'&&row.quantityExact!==null&&row.quantityExact!=='0'&&conflicts.has(row.date))reason='Widersprüchliche historische EUR-Wechselkurse am Bewertungstag.';
   let valueEURExact=null;try{valueEURExact=historicalEURValue(row.quantityExact,price,fxExact,p.wallet);}catch{reason='Menge oder Bewertung überschreitet die sichere Dezimalpräzision. Rohmenge bleibt erhalten; kein gerundeter Gesamtwert.';}
-  return {...row,...(history?.mixedSources?{mixedSources:true}:{}),currency:valuationCurrency,priceExact:price,priceDate:price===null?null:row.date,fxExact,fxDate:valuationCurrency==='EUR'?row.date:fxDates.get(row.date)??null,valueEURExact,source:history?.source??(p.kind==='cash'?'Journal':'Keine Kursquelle'),priceType:history?.priceType??'close',coverage:valueEURExact===null?'unknown':'verified',reason};
+  return {...row,...(history?.mixedSources?{mixedSources:true}:{}),currency:valuationCurrency,priceExact:price,priceDate:price===null?null:row.date,fxExact,fxDate:valuationCurrency==='EUR'?row.date:fxDates.get(row.date)??null,valueEURExact,source:mark?'Flatex · bestätigter Depotauszug':history?.source??(p.kind==='cash'?'Journal':'Keine Kursquelle'),priceType:mark?'statement':history?.priceType??'close',coverage:valueEURExact===null?'unknown':'verified',reason};
  });
  const segments=[];let segment=[];for(const row of rows){
   if(row.valueEURExact===null){if(segment.length)segments.push(segment);segment=[];continue;}

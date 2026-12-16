@@ -27,6 +27,7 @@ function compatibleAfter(model){
 }
 
 function currentHoldings(model){
+ if(model.positions.some(p=>p.inventoryOpen&&valueSign(p)!==0))throw Error('Depotbestand offen. Anfangsbestand prüfen.');
  if(model.positions.some(p=>p.cashOpenFrom&&valueSign(p)!==0))throw Error('Kontostand offen. Kontoauszug prüfen.');
  const positions=model.positions.filter(p=>quantityMath(p.wallet).units(p.quantityExact??p.quantity)>0n);
  const byId=new Map(positions.map(p=>[p.id,p]));

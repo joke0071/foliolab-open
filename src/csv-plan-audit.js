@@ -11,10 +11,10 @@ export function packageAudit(before,after,groups){
  for(const {provider,status,order} of groups){
   if(!totals.has(provider))totals.set(provider,{provider,recognized:0,ready:0,existing:0,open:0,info:0,orders:{ready:0,existing:0,open:0}});
   const row=totals.get(provider);
-  if(!['ready','existing','open','info'].includes(status))fail();
-  row[status]++;
+  if(!['ready','existing','open','info','covered'].includes(status))fail();
+  row[status]=(row[status]??0)+1;
   if(status!=='info')row.recognized++;
-  if(order&&status!=='info')row.orders[status]++;
+  if(order&&status!=='info')row.orders[status]=(row.orders[status]??0)+1;
  }
  return {entries,totals:[...totals.values()]};
 }
@@ -23,14 +23,26 @@ export function assertCSVPlan(model,plan){
  const previous=new Set(model.bookings.map(b=>b.id));
  const ids=new Set(),journals=new Set(plan.draft.journalEntries.map(j=>j.id));
  const wanted=new Map();
+ const positions=new Map(plan.draft.positions.map(p=>[p.id,p]));
+ const openings=new Map(plan.draft.openingPositions.map(o=>[o.positionId,o]));
  for(const report of plan.reports){
   if(!report.audit){
    if(report.bookings)fail();
    continue;
   }
+  const statement=report.statementOffer;
+  if(statement?.marks.length){
+   const marks=new Map([...positions.values()].filter(p=>p.depotStatement?.sourceId===statement.scope).map(p=>[p.isin,p]));
+   if(marks.size!==statement.marks.length)fail();
+   for(const {isin,date,quantity,price} of statement.marks){
+    const p=marks.get(isin),o=openings.get(p?.id);
+    if(!p||p.depotStatement.date!==date||p.depotStatement.price!==price||
+     p.depotStatement.quantity!==quantity||o?.asOf!==date||o.quantityExact!==quantity)fail();
+   }
+  }
   const {entries,totals}=report.audit;
   if(entries.length!==report.bookings)fail();
-  for(const row of totals)if(row.recognized!==row.ready+row.existing+row.open)fail();
+  for(const row of totals)if(row.recognized!==row.ready+row.existing+row.open+(row.covered??0))fail();
   for(const entry of entries){
    if(wanted.has(entry[0]))fail();
    wanted.set(entry[0],JSON.stringify(entry));

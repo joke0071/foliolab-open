@@ -8,13 +8,13 @@ export function importedPositions(model){
   if(!nativeSources.has(source)&&!source?.startsWith('flatex-native-v1:'))continue;
   for(const id of [b.positionId,b.targetPositionId,b.cashPositionId])if(id)ids.add(id);
  }
- return model.positions.filter(p=>ids.has(p.id)&&p.managementSource==='transactions'&&!p.wallet?.enabled);
+ return model.positions.filter(p=>(ids.has(p.id)||p.depotStatement)&&p.managementSource==='transactions'&&!p.wallet?.enabled);
 }
 
 // A zero display amount is insufficient. Require the same successful journal
 // replay used by the history view, including a recorded movement to zero.
 export function closedCSVPositions(model){
- const possible=importedPositions(model).filter(p=>p.quantityExact==='0'&&!p.cashOpenFrom&&
+ const possible=importedPositions(model).filter(p=>p.quantityExact==='0'&&!p.cashOpenFrom&&!p.inventoryOpen&&
   p.valuationMode!=='excluded'&&!p.representedByPositionId);
  const closed=new Set();
  if(!possible.length)return closed;

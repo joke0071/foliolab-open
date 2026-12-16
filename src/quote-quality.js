@@ -29,6 +29,7 @@ export function priceQuality(p,now=Date.now()){
 }
 /** Current automatic portfolio valuations need both price and FX provenance. */
 export function automaticValuationConfirmed(p,now=Date.now()){
+ if(p.inventoryOpen)return false;
  if(p.valuationMode==='excluded'||Number(p.quantityExact??p.quantity??0)===0)return true;
  const quality=priceQuality(p,now).state;
  if(!['confirmed','ignored'].includes(quality))return false;
@@ -77,13 +78,14 @@ export function quoteQualitySummary(positions,now=Date.now()){
 /** Display-only: an absent quote is not evidence of a zero position value.
  * Keep genuine zero holdings, sourced zero quotes and excluded contributions. */
 export function positionValueLabel(position,value,formatMoney){
+ if(position.inventoryOpen)return 'Depotbestand offen';
  if(position.cashOpenFrom)return 'Kontostand offen';
  return hasMissingPositionValue(position)?'Nicht bewertet':formatMoney(value);
 }
 
 /** Same missing-value rule for individual and aggregate presentation. No valuation math. */
 export function hasMissingPositionValue(position){
- if(position.cashOpenFrom&&position.valuationMode!=='excluded')return true;
+ if((position.cashOpenFrom||position.inventoryOpen)&&position.valuationMode!=='excluded')return true;
  return (displayQuotePrice(position)===null||positionFX(position).state!=='known')&&Number(position.quantityExact??position.quantity)!==0&&position.valuationMode!=='excluded';
 }
 export function aggregateValuePresentation(positions,value,formatMoney){
@@ -92,11 +94,12 @@ export function aggregateValuePresentation(positions,value,formatMoney){
  const allUnknown=missing>0&&included.every(p=>hasMissingPositionValue(p)||Number(p.quantityExact??p.quantity)===0);
  const fxMissing=included.some(p=>Number(p.quantityExact??p.quantity)!==0&&positionFX(p).state!=='known');
  const cashOpen=included.filter(p=>p.cashOpenFrom).length;
- if(cashOpen){
+ const inventoryOpen=included.filter(p=>p.inventoryOpen).length;
+ if(cashOpen||inventoryOpen){
   const knownTotalEUR=Number(positionValuation(included).knownTotalExactEUR);
-  const rest=missing-cashOpen;
+  const rest=missing-cashOpen-inventoryOpen;
   return {missing,allUnknown,knownTotalEUR,value:allUnknown?'Nicht bewertet':formatMoney(knownTotalEUR),
-   note:(allUnknown?'':'Bekannte Teilsumme · ')+'Kontostand offen · Kontoauszug prüfen'+
+   note:(allUnknown?'':'Bekannte Teilsumme · ')+[cashOpen?'Kontostand offen · Kontoauszug prüfen':'',inventoryOpen?'Depotbestand offen · Anfangsbestand prüfen':''].filter(Boolean).join(' · ')+
     (rest?' · '+rest+' Position'+(rest===1?'':'en')+(fxMissing?' ohne belegte EUR-Bewertung':' ohne Kurs'):'')};
  }
  const knownTotalEUR=fxMissing?Number(positionValuation(included).knownTotalExactEUR):value;

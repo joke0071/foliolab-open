@@ -54,6 +54,7 @@ function positionChartTools(p,model,esc){
 // Use the same FIFO replay as the ledger. A carried opening P&L is not a sale.
 export function positionResults(p,model,{includeBasis=false}={}){
  const result={realized:null,unitCost:null,bookGain:null};
+ if(p.inventoryOpen)return result;
  const cancelled=new Set(model.bookings?.map(b=>b.flatexCancellation?.originalBookingId).filter(Boolean));
  const sales=model.bookings?.filter(b=>b.positionId===p.id&&b.type==='sell'&&!cancelled.has(b.id))??[];
  const pending=new Set(sales.map(b=>b.journalEntryId));
@@ -109,7 +110,7 @@ export function positionDetailMarkup(p,model,{esc,money,quant}){
  const quote=String(p.quoteSource||'').trim()?esc(p.quoteSource):'Unbekannt',date=p.quoteAsOf?' · '+esc(p.quoteAsOf):'';
  const quoteCredit=p.quoteSource==='CoinPaprika'?'<a class="position-history-external" href="https://coinpaprika.com/" target="_blank" rel="noopener noreferrer">Powered by CoinPaprika</a>':'';
  const meta='<div class="position-detail-grid">'+
-   [['Bestand',(p.wallet?.chain==='near'||p.wallet?.chain==='near-locked'?exactQuantityLabel(p.quantityExact):quant(Number(p.quantityExact??p.quantity)))+' '+(p.symbol||'Stk.')],
+   [[p.inventoryOpen?'Teilmenge im Journal':'Bestand',(p.wallet?.chain==='near'||p.wallet?.chain==='near-locked'?exactQuantityLabel(p.quantityExact):quant(Number(p.quantityExact??p.quantity)))+' '+(p.symbol||'Stk.')],
     ['Kurs je Einheit',price],['Einstandswert',cost]]
    .map(([name,value])=>'<div class="position-detail-stat"><span>'+esc(name)+'</span><strong>'+esc(value)+'</strong></div>').join('')+'</div>';
  const economic=p.valuationMode==='excluded'?'<p class="position-detail-note">Nicht doppelt mitgezählt: Diese Position wird bereits durch eine andere Position repräsentiert.</p>':p.valuationMode==='liability'?'<p class="position-detail-note">Verbindlichkeit: Dieser Betrag wird vom Gesamtvermögen abgezogen.</p>':'';
@@ -141,7 +142,9 @@ export function positionDetailMarkup(p,model,{esc,money,quant}){
    '<p class="position-detail-note">Für diese Position sind noch keine zugeordneten Buchungen erfasst.</p>')+
   '<p class="position-detail-note">Nur dieser Position zugeordnete Buchungen. Ausführungskurse sind kein belegter Nettogewinn. Cash-Dividenden ohne eindeutige Anlagenzuordnung werden nicht hinzugefügt.</p>'+
   '</div></details>';
- return meta+resultMarkup(p,model,esc,money)+economic+'<p class="position-detail-source">Kursquelle: '+quote+date+'</p>'+
+ const statement=p.depotStatement;
+ const opening=statement?'<p class="position-detail-note">'+esc('Flatex · bestätigter Depotauszug vom '+statement.date+' · '+statement.quantity+' Stück · Bewertungskurs '+statement.price+' EUR')+'</p>':'';
+ return meta+opening+resultMarkup(p,model,esc,money)+economic+'<p class="position-detail-source">Kursquelle: '+quote+date+'</p>'+
    valuationEvidenceLabels(p).map(label=>'<p class="position-detail-note">'+esc(label)+'</p>').join('')+
    quoteCredit+positionChartTools(p,model,esc)+(needsOwnChart?'<div class="position-history-plot" role="status">Historische Daten werden geprüft …</div>':noMarketChart)+bookingHistory;
 }

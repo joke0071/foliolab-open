@@ -870,7 +870,7 @@ function automaticFlatex(model,files,review){
  if(usesFlatexJournalImport(supplied)){
   const identity=draftSharedImportIdentity(model,files,{accounts:review?.accounts});
   if(!review&&identity.decisions.length)throw Error('Flatex-Depot oder Verrechnungskonto ist mehrdeutig.');
-  return {...previewFlatexJournalImport(model,supplied,identity,{partial:Boolean(review),transferChoices:review?.transfers}),decisions:identity.decisions};
+  return {...previewFlatexJournalImport(model,supplied,identity,{partial:Boolean(review),transferChoices:review?.transfers,statement:review?.flatexStatement}),decisions:identity.decisions};
  }
  for(const document of supplied)for(const row of document.rows){
   const reason=flatexMixedActionReason(row);
@@ -1433,10 +1433,11 @@ function resolveSelection(model,packages,review,runPackage){
    const audit=review?packageAudit(draft,next,result.sourceGroups??[]):null;
    reports.push({...report,...(audit?{audit}:{}),bookings:added.length,positions:next.positions.filter(p=>!positions.has(p.id)).length,
     duplicates,...(result.repeated?{repeated:result.repeated}:{}),accounts,from:days[0],to:days.at(-1),excluded,...(evidenceUpdates?{evidenceUpdates}:{}),...(result.operations?{operations:result.operations}:{}),
+    ...(result.statementOffer?{statementOffer:result.statementOffer}:{}),...(result.inventoryGaps?.length?{inventoryGaps:result.inventoryGaps}:{}),
     ...(result.cashReview?{cashReview:result.cashReview}:{}),...(result.confirmedCredits?.length?{confirmedCredits:result.confirmedCredits}:{})});
    draft=next;
   }catch(error){
-   if(error instanceof CSVPlanError)throw error;
+   if(error instanceof CSVPlanError||kind==='flatex'&&review?.flatexStatement)throw error;
    reports.push({...report,blocked:error.message});
    findings.push({files:report.files,reason:error.message});
   }

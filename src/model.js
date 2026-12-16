@@ -128,6 +128,15 @@ export function createPosition(v,model,{legacyFX=false,allowUncovered=false}={})
   const exactPriceInput=typeof priceInput==='string'&&priceInput.trim()?priceInput.replace(/\s/g,'').replace(',','.').replace(/^([+-]?)\./,(_,sign)=>sign+'0.').replace(/\.(?=e|$)/i,'.0'):price;
   const priceExact=v.priceExact==null?exact(units(exactPriceInput)):exact(units(v.priceExact));
   const identity=normalizeLegacyCoinId({kind,name,symbol:v.symbol,coinId:v.coinId,coinIdMigration:v.coinIdMigration});
+  const statement=v.depotStatement;
+  if(statement!==undefined&&(!statement||!['etf','stock','fund'].includes(kind)||currency!=='EUR'||managementSource!=='transactions'||
+    statement.accountId!==account.id||statement.isin!==v.isin||!validCalendarDate(statement.date)||
+    !/^flatex-native-v1:depot:[a-f0-9]{64}$/.test(statement.sourceId)||
+    Object.keys(statement).sort().join(',')!=='accountId,date,isin,price,quantity,sourceId'||
+    [statement.quantity,statement.price].some(n=>typeof n!=='string'||units(n)<=0n||exact(units(n))!==n)))
+   throw Error('Ungültiger Stichtagsbestand.');
+  if(v.inventoryOpen!==undefined&&(v.inventoryOpen!==true||!['etf','stock','fund'].includes(kind)||managementSource!=='transactions'))
+   throw Error('Ungültige offene Depotmenge.');
   if(v.cashOpenFrom!==undefined&&(kind!=='cash'||v.cashOpenFrom!=='unknown'&&!validCalendarDate(v.cashOpenFrom)))
    throw Error('Ungültiger Beginn einer offenen Kontoprüfung.');
   return {...(typeof v.archived==='boolean'?{archived:v.archived}:{}),id:v.id||uid(),providerId:v.providerId,accountId:account.id,managementSource,costBasisEUR,costBasisExact,realizedPnLEUR,realizedPnLExact,priceExact,priceStatus:cleanString(normalizeLegacyQuoteText(v.priceStatus),120)||null,fxUpdatedAt:cleanString(v.fxUpdatedAt,40)||null,assetId:cleanString(v.assetId,220)||null,kind,name,mic,listingId:cleanString(v.listingId,400)||null,
@@ -138,7 +147,7 @@ export function createPosition(v,model,{legacyFX=false,allowUncovered=false}={})
     fxSource:cleanString(v.fxSource,70)||null,fxRateDate:cleanString(v.fxRateDate,20)||null,
     fxRateExact:fx.fxRateExact,
     eodhdSymbol:cleanString(v.eodhdSymbol,45).toUpperCase(),fmpSymbol:cleanString(v.fmpSymbol,45).toUpperCase(),tradingViewSymbol:cleanString(v.tradingViewSymbol,48).toUpperCase(),
-    exchange:cleanString(v.exchange,60),symbol:cleanString(v.symbol,32).toUpperCase(),isin:cleanString(v.isin,20).toUpperCase(),coinId:cleanString(identity.id,110),coinIdMigration:identity.migration,quantity,quantityExact,price,currency,fxRate,wallet,updatedAt:cleanString(v.updatedAt,40)||null,...(wallet?.enabled&&typeof v.balanceObservedAt==='string'&&Number.isFinite(Date.parse(v.balanceObservedAt))?{balanceObservedAt:new Date(v.balanceObservedAt).toISOString()}:{}),notes:cleanString(v.notes,300),...(v.cashOpenFrom?{cashOpenFrom:v.cashOpenFrom}:{})};
+    exchange:cleanString(v.exchange,60),symbol:cleanString(v.symbol,32).toUpperCase(),isin:cleanString(v.isin,20).toUpperCase(),coinId:cleanString(identity.id,110),coinIdMigration:identity.migration,quantity,quantityExact,price,currency,fxRate,wallet,updatedAt:cleanString(v.updatedAt,40)||null,...(wallet?.enabled&&typeof v.balanceObservedAt==='string'&&Number.isFinite(Date.parse(v.balanceObservedAt))?{balanceObservedAt:new Date(v.balanceObservedAt).toISOString()}:{}),notes:cleanString(v.notes,300),...(statement?{depotStatement:{...statement}}:{}),...(v.inventoryOpen?{inventoryOpen:true}:{}),...(v.cashOpenFrom?{cashOpenFrom:v.cashOpenFrom}:{})};
 }
 export function grossValueEUR(p){const v=grossPositionValueExact(p);return v===null?null:Number(v);}
 export function valueEUR(p){const v=signedPositionValueExact(p);return v===null?null:Number(v);}
@@ -280,6 +289,12 @@ export function safeImport(raw,{migrate=false,report=null}={}){
   for(const entry of m.journalEntries)for(const posting of entry.postings){
     if(posting.positionId!=null&&!knownPositionIds.has(posting.positionId))
       throw Error('Backup: Journal referenziert eine nicht vorhandene Position.');
+  }
+  for(const p of m.positions)if(p.depotStatement){
+   const o=m.openingPositions.find(o=>o.positionId===p.id);
+   if(!o||o.asOf!==p.depotStatement.date||o.quantityExact!==p.depotStatement.quantity||
+     m.journalEntries.some(e=>e.date<=o.asOf&&e.postings.some(t=>t.positionId===p.id)))
+    throw Error('Depotauszug und Journal widersprechen sich.');
   }
   uniqueIds(m.openingPositions.map(x=>({id:x.positionId})),'Eröffnungsbeständen');
   m.bookings=(raw.bookings||[]).map(x=>{

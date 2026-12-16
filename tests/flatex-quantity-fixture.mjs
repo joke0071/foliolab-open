@@ -25,3 +25,11 @@ export function distributionFiles(reverse=false){
  const previous=classicOrderFiles({otherCash:distributions})[1];
  return {files,previous};
 }
+
+export function earlySale(reverse=false){
+ const sale='ORDER Verkauf '+isin+' 701234561 Ausführung';
+ return classicOrderFiles({reverse,
+  otherDepot:[{1:'04.03.2003',2:'05.03.2003',3:isin,4:'Synthetischer Testfonds',5:'-3',7:sale,8:'DEP-4',9:'10'}],
+  otherCash:[{0:'04.03.2003',1:'05.03.2003',4:sale,5:'BANK-4',6:'30'}],
+ });
+}
