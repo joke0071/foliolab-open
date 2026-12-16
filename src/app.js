@@ -561,7 +561,11 @@ async function refreshCSVView({manual=false}={}){
   await portfolioStore.assertCurrent();
   if(!isCurrent())return;
   csvPrices={...result,owner,revision,enabled,online,due};
-  if(!document.querySelector('dialog[open]')&&!positionSelecting)render();
+  // Rendering the booking list here would replace its one-shot accessible
+  // confirmation (and could move focus away from the import button).
+  if(document.querySelector('dialog[open]')||positionSelecting)return;
+  if(['dashboard','history','positions'].includes(page))render();
+  else syncPortfolioState();
  }
  try{
   if(!hasCSVMarketPositions(owner))return;
