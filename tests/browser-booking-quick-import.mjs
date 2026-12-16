@@ -22,7 +22,9 @@ const read=p=>p.evaluate(async()=>{
  const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
  const db=await openPortfolioDB();
  try{
-  const {raw,revision,csvImport}=await readPortfolioRecord(db);
+  const record=await readPortfolioRecord(db);
+  if(!record)return null;
+  const {raw,revision,csvImport}=record;
   return {m:JSON.parse(raw),revision,csvImport};
  }finally{db.close();}
 });
@@ -69,13 +71,13 @@ try{
  await page.reload();await nav(page);
 
  const startState=await read(page);
- assert.equal(startState.m.bookings.length,0);
+ assert.equal(startState,null);
  await picker(page,input(history,'Januar.csv'));
  await ready(page,'Importieren');
  await save(page);await closed(page);
  const prior=await read(page);
  expectCash(prior,120,12);
- assert.equal(prior.revision,startState.revision+1);
+ assert.equal(prior.revision,1);
 
  await page.setViewportSize({width:320,height:844});
  await picker(page,followup);

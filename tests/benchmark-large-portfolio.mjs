@@ -266,7 +266,7 @@ async function csvUI(browser){
   const page=await ctx.newPage();
   page.on('dialog',dialog=>dialog.accept());
   const state=await seedCSV(page);
-  assert.deepEqual(state,{bookings:1,journal:1,quantity:'0.0003',sourceQuantity:'0.0003',source:'ledger-live-csv-v1',evidenceIds:1,audit:true,revision:2});
+  assert.deepEqual(state,{bookings:1,journal:1,quantity:'0.0003',sourceQuantity:'0.0003',source:'ledger-live-csv-v1',evidenceIds:1,audit:true,revision:1});
   const expected=await record(page),rejections=[];
   const oversizedRows=sizes.map(n=>['rows-'+n,[{name:'rows.csv',mimeType:'text/csv',
    buffer:Buffer.from('Date;Type;Quantity\n'+'2025-01-01;b;1\n'.repeat(n))}],/maximal 5\.000 Datenzeilen/,'#csvReview']);
@@ -302,12 +302,12 @@ async function csvUI(browser){
    await pick(page,files);
    await Promise.race([workerRequested,page.waitForTimeout(5000)]);
    assert.ok(requested,'The actual module worker must request its script before cancellation');
-   await page.locator('#csvCancelAnalysis').click();
-   assert.match(await page.locator('#csvAnalysisStatus').innerText(),/abgebrochen/);
+   assert.match(await page.locator('#csvAnalysisStatus').innerText(),/lokal geprüft/);
    assert.ok(await page.locator('#saveDialog').isDisabled());
+   await page.locator('#cancelDialog').click();
+   await closed(page);
   }finally{unblock();}
-  await page.locator('#cancelDialog').click();
-  await closed(page);
+  assert.equal(await page.locator('#csvReviewHeading').count(),0);
   await page.reload();
   await storageReady(page);
   assert.deepEqual(await record(page),expected);

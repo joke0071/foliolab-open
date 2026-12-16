@@ -29,6 +29,11 @@ async function checkSettings(page,width,capture){
  assert.equal(await page.locator('#deviceDisplay').count(),1);
  for(const name of ['Accounts','Privacy','Sources','Data']){
   await section(name);
+  assert.ok(await page.locator('#sectionNav [aria-current=page]').evaluate(e=>{
+   const line=getComputedStyle(e,'::after'),tab=getComputedStyle(e);
+   return line.height==='2px'&&line.borderRadius==='2px 2px 0px 0px'&&line.backgroundColor===tab.color&&
+    tab.color!=='rgb(0, 0, 0)'&&parseFloat(line.width)>0&&line.bottom==='0px';
+  }),name+' indicator');
   const radios=page.locator('#systemHeader #deviceDisplay input');
   assert.deepEqual(await radios.evaluateAll(nodes=>nodes.map(e=>e.getAttribute('aria-label'))),['System','Hell','Dunkel']);
   assert.ok(await radios.evaluateAll(nodes=>nodes.every(e=>e.offsetWidth>=48&&e.offsetHeight>=48&&e.closest('label').title===e.getAttribute('aria-label'))));
@@ -94,15 +99,34 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    let resume;
    const gate=new Promise(resolve=>{resume=resolve;});
    await page.route(entry,async route=>{await gate;await route.continue();},{times:1});
+   // A persisted override must win even while the app module is still blocked.
+   await page.emulateMedia({colorScheme:colorScheme==='light'?'dark':'light'});
+   await page.addInitScript(mode=>{
+    if(!sessionStorage.getItem('syntheticBoot')){
+     localStorage.setItem('foliolab-device-theme',mode);sessionStorage.setItem('syntheticBoot','1');
+    }
+   },colorScheme);
    const opening=page.goto(base);
    try{
     await page.locator('#appStartup').waitFor();
+    assert.equal(await page.locator('html').getAttribute('data-theme'),colorScheme);
+    assert.ok(await page.evaluate(async()=>{
+     const img=document.querySelector('#appStartup .loader-brand');
+     await img.decode();
+     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+     ctx.drawImage(img,0,0,64,64);
+     const style=getComputedStyle(document.getElementById('appStartup'));
+     return ctx.getImageData(9,9,1,1).data[3]===0&&getComputedStyle(img.closest('.startup-card')).backgroundColor==='rgba(0, 0, 0, 0)'&&
+      style.backgroundImage.includes('320px')&&style.background===getComputedStyle(document.body).background;
+    }),'transparent splash on shared canvas');
     for(const [width,height] of sizes){
      await page.setViewportSize({width,height});
      await capture('loading-'+width);
     }
    }finally{resume();await opening;}
    await ready();
+   assert.equal((await stored())??null,null,'no canonical portfolio before first save');
+   await page.emulateMedia({colorScheme});
    for(const state of ['empty','filled']){
     if(state==='filled'){
      await page.evaluate(async()=>{
@@ -135,6 +159,18 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       const id=[state,width,tab].join('-');
       if(state==='empty')assert.equal(await page.locator('#toast').isVisible(),false,id+' inherited a previous notice');
       await capture(id);
+      const current=nav.locator('button[aria-current=page]');
+      assert.equal(await current.count(),1);
+      assert.ok(await current.evaluate(button=>{
+       const label=button.querySelector('span'),icon=button.querySelector('svg');
+       const pill=getComputedStyle(innerWidth<=720?icon:button);
+       return pill.backgroundColor!=='rgba(0, 0, 0, 0)'&&getComputedStyle(label).color===getComputedStyle(icon).color&&
+        [button,label].every(e=>{
+         const s=getComputedStyle(e);
+         return s.fontWeight==='600'&&s.textDecorationLine==='none'&&s.borderBottomWidth==='0px'&&
+          ['::before','::after'].every(part=>getComputedStyle(e,part).content==='none');
+        });
+      }),id+' selected pill');
       assert.equal(await page.locator('#deviceDisplay').isVisible(),tab==='more');
       if(state==='empty'){
        const card=page.locator(tab==='dashboard'?'#onboarding':'.page.active .portfolio-start-card:visible').first();
@@ -161,25 +197,30 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
        const onboarding=page.locator('#onboarding');
        assert.ok(await onboarding.isVisible());
        const depotBox=await onboarding.boundingBox();
-       await page.locator('[data-overview-mode=market]').click();
-       assert.equal(await onboarding.isVisible(),state==='filled');
+       const shell=()=>page.evaluate(()=>['#dashboardEntry h2','#dashboardEntry p','#overviewMode'].map(selector=>{
+        const r=document.querySelector(selector).getBoundingClientRect();
+        return [r.x,r.y,r.width,r.height];
+       }));
+       const baseline=await shell();
+       assert.ok(baseline.every(r=>r[2]>0&&r[3]>0));
+       const depotBody=await page.locator('.dashboard-overview').boundingBox();
+       if(width>=1440){
+        assert.ok(Math.abs(depotBox.width-depotBody.width)<=1);
+        assert.ok(state==='empty'?Math.abs(depotBody.width-1040)<=1:depotBody.width>1040);
+       }
+       await page.locator('[data-overview-mode=market]').press('Enter');
        await page.locator('#marketPanel .market-cell').first().waitFor();
+       assert.deepEqual(await shell(),baseline,id+' stable market header');
+       assert.equal(await page.locator('#marketPanel #overviewMode,#dashboardPage>*:visible,.dashboard-metrics:visible,#allocationHead:visible').count(),0,id);
        await checkSegment(page.locator('#overviewMode'));
        await capture(id+'-market');
-       const bounds=await page.evaluate(()=>{
-        const rect=id=>document.getElementById(id).getBoundingClientRect();
-        const header=rect('mobileHeader'),card=document.querySelector('#dashboardPage .dashboard-overview').getBoundingClientRect(),market=rect('marketPanel');
-        const workspace=document.querySelector('.workspace').getBoundingClientRect();
-        return {head:header.width,body:card.width,offset:card.left+card.right-workspace.left-workspace.right,
-         inside:market.width>0&&market.left>=header.left-1&&market.right<=header.right+1};
-       });
-       assert.ok(bounds.inside,JSON.stringify(bounds));
-       if(width>=1440){
-        assert.ok(Math.abs(depotBox.width-bounds.body)<=1,JSON.stringify({depotBox,bounds}));
-        assert.ok(Math.abs(bounds.offset)<=2&&Math.abs(bounds.head-bounds.body)<=1,JSON.stringify(bounds));
-        assert.ok(state==='empty'?Math.abs(bounds.body-1040)<=1:bounds.body>1040,JSON.stringify(bounds));
-       }
-       await page.locator('[data-overview-mode=depot]').click();
+       assert.ok(await page.locator('#marketPanel').evaluate(panel=>{
+        const r=panel.getBoundingClientRect(),header=document.getElementById('mobileHeader').getBoundingClientRect();
+        return r.width>0&&r.left>=header.left-1&&r.right<=header.right+1&&r.width<=784.01&&
+         Math.abs(r.left+r.right-header.left-header.right)<=2&&panel.querySelectorAll('.market-cell').length===7;
+       }),id+' centered market');
+       await page.locator('[data-overview-mode=depot]').press('Space');
+       assert.deepEqual(await shell(),baseline,id+' stable depot header');
        assert.ok(await onboarding.isVisible());
        assert.equal(await page.locator('#dashboardActionsIntro').isVisible(),state==='empty');
       }

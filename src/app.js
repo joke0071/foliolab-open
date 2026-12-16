@@ -120,7 +120,7 @@ let installPromptBusy=false,relatedInstallState='unknown',installCheckSequence=0
 const positionDetailRanges=new Map();
 const portfolioStore=new PortfolioStorage();
 
-let model,loadFailure=null;try{model=await portfolioStore.initialize();}catch(e){loadFailure=e;model=blankModel();}
+let model,loadFailure=null;try{model=await portfolioStore.initialize({deferNew:true});}catch(e){loadFailure=e;model=blankModel();}
 const restoreReadbackHint='Import gespeichert. Um den aktuellen Stand zu prüfen, diesen Tab neu laden.';
 class RestoreReadbackError extends Error{
  constructor(cause,warning){
@@ -409,6 +409,7 @@ function showRoute({focus=false}={}){
  historyCalendarDialog.close({restoreFocus:false});
  placeListSummary();
  $('mobileHeader').dataset.section=page;
+ document.documentElement.dataset.tab=page;
  const id=sectionHash(page).slice(1);
  if(page!=='more'||id!=='moreSources')catalogSheet.close({restoreFocus:false});
  if(page==='history'&&location.hash==='#snapshotManager')history.replaceState(null,'',location.pathname+location.search);
@@ -761,7 +762,7 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   $('dashboardReviewLabel').textContent=review.groups.length+' Position'+(review.groups.length===1?'':'en')+' prüfen';
   chip.setAttribute('aria-label',$('dashboardReviewLabel').textContent+' · Prüfbereich öffnen');
   const hasPortfolioData=hasOverviewPortfolioData(model);
-  $('dashboardEntry').hidden=hasPortfolioData;
+  $('dashboardEntry').toggleAttribute('data-filled',hasPortfolioData);
   $('onboarding').classList.remove('hidden');
   $('dashboardActionsTitle').textContent=hasPortfolioData?'Schnellaktionen':'Willkommen bei FolioLab';
   $('dashboardActionsIntro').hidden=hasPortfolioData;
@@ -1995,7 +1996,7 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  const storageLabel={saved:hasLocalData?'Lokale Daten aktiv':'Noch keine lokalen Portfoliodaten',saving:'Speichert lokal',warning:'Speicher prüfen',error:'Speicherfehler',conflict:'Speicherkonflikt'}[storageState]||'Speicher wird geprüft';
  const storageTone=storageState==='saved'&&hasLocalData?'ok':['error','warning','conflict'].includes(storageState)?'open':'idle';
  const localBackupLabel=!hasLocalData?'Keine lokalen Portfoliodaten':localBackupAt?'Lokales Backup erstellt am '+date.toLocaleDateString('de-AT'):'Noch kein lokales Backup erstellt';
- const connected=remote.ready&&remote.vaultConfigured&&!remote.error&&!remote.offline;
+ const connected=remote.connected&&remote.ready&&remote.vaultConfigured&&!remote.error&&!remote.offline;
  const driveSaved=connected&&driveBackupAt>0&&driveBackupAt===latest&&!remote.due&&state==='saved';
  const driveLabel=driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):remote.error?'Drive-Status prüfen':remote.offline?'Offline':remote.connected?'Ordner oder Backup-Passwort prüfen':'Nicht verbunden';
  const stations=[
@@ -2058,6 +2059,7 @@ function showDialog(title,kicker,html,onSave,{readOnly=false}={}){
  }
  editor={onSave,dirty:false,readOnly};
  $('dialogTitle').textContent=title;
+ if($('dialogFields').contains($('dialogError')))$('editorForm').insertBefore($('dialogError'),$('editorForm').querySelector('.dialog-footer'));
  $('dialogFields').innerHTML=html;
  $('dialogError').textContent='';
  $('dialogError').classList.add('hidden');
@@ -2729,7 +2731,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   'CSV-Dateien hier ablegen oder auswählen · bis zu 6 Dateien von flatex, Bittr, Kraken (Hauptbuch), Bitpanda oder Ledger Live.';
  showDialog(exchange?'FolioLab-Buchungen übernehmen':'CSV importieren','BUCHUNGEN',
   '<div id="csvFileDropZone"><label class="field"><span>'+description+'</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label></div>'+
-  '<p id="csvAnalysisStatus" role="status"></p><button id="csvCancelAnalysis" type="button" class="btn outline" hidden>Analyse abbrechen</button>'+
+  '<p id="csvAnalysisStatus" role="status"></p>'+
   '<p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite"></p><div id="csvReview"></div>',async()=>{
     const approved=bookingCSV;
     if(!approved)throw Error('Keine eindeutigen Vorgänge zur Übernahme.');
@@ -2766,21 +2768,22 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
  });
  const importEditor=editor;
  importEditor.nativeCSVPreview=true;
+ $('dialogFields').append($('dialogError'));
  const analysis=createCSVAnalysis((done,total)=>{
-  $('csvCancelAnalysis').hidden=false;
+  if(editor!==importEditor||!$('editDialog').open)return;
   $('csvAnalysisStatus').textContent=done===total?'Buchungen und Salden werden lokal abgeglichen …':'Dateien werden lokal geprüft · '+done+' von '+total;
  });
  function reset(){
   generation++;analysis.cancel();standardDocuments=null;bookingCSV=null;
   importEditor.submitBlocked=true;
   $('saveDialog').hidden=true;$('saveDialog').disabled=true;
-  $('csvCancelAnalysis').hidden=true;$('csvReview').replaceChildren();$('csvReviewStatus').textContent='';
+  $('dialogError').classList.add('hidden');$('dialogError').textContent='';
+  $('csvAnalysisStatus').textContent='';$('csvReview').replaceChildren();$('csvReviewStatus').textContent='';
   retained.clear();
   for(const choices of [accountChoices,transferChoices,fiatCredits])for(const key of Object.keys(choices))delete choices[key];
  }
  importEditor.cancelCSVAnalysis=()=>{generation++;analysis.cancel();};
  reset();
- $('csvCancelAnalysis').onclick=()=>{reset();$('csvFile').value='';$('csvFile').focus();$('csvAnalysisStatus').textContent='CSV-Analyse abgebrochen.';};
  function showNativePreview(message='',prepared=null){
   if(exchange){
    const result=previewBookingCSV(model,standardDocuments[0].document);
@@ -2802,11 +2805,11 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
    if(page!=='bookings')notify(status.textContent);
    return;
   }
-  $('csvAnalysisStatus').textContent='';
+  $('csvAnalysisStatus').textContent=message;
   const expanded=$('csvReview').querySelector('[data-import-details]')?.open;
   $('csvReview').innerHTML=result.markup;
   if(expanded)$('csvReview').querySelector('[data-import-details]').open=true;
-  $('csvReviewStatus').textContent=[message,result.summary].filter(Boolean).join(' ');
+  $('csvReviewStatus').textContent=result.summary;
   bookingCSV=changed?{...plan,revision:portfolioStore.revision}:null;
   importEditor.submitBlocked=!changed;
   $('saveDialog').hidden=!changed;
@@ -2867,7 +2870,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
    if(files.length>6)throw Error('Wähle höchstens sechs CSV-Dateien zugleich.');
    const input=selectedFiles.map((file,i)=>({file,profileChoice:profiles[i]}));
    const result=await analysis.read(input,exchange?null:model);
-   if(version!==generation||editor!==importEditor||!result)return;
+   if(version!==generation||editor!==importEditor||!$('editDialog').open||!result)return;
    const documents=exchange?result:result.documents;
    if(exchange){
     if(documents.length!==1||documents[0].failed||documents[0].kind!=='foliolab')throw Error('Bitte eine exportierte FolioLab-Buchungs-CSV auswählen.');
@@ -2877,10 +2880,10 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
    else if(result.plan.baseline!==JSON.stringify(model))showNativePreview('Datenstand aktualisiert. Vorschau erneut prüfen.');
    else showNativePreview('',result.plan);
   }catch(error){
-   if(version!==generation||editor!==importEditor)return;
+   if(version!==generation||editor!==importEditor||!$('editDialog').open)return;
    $('csvReview').textContent=error.message;$('csvReviewStatus').textContent=error.message;
    $('csvAnalysisStatus').textContent='';
-  }finally{if(version===generation&&editor===importEditor)$('csvCancelAnalysis').hidden=true;}
+  }
  }
  $('csvFile').onchange=event=>void read(event.target.files);
  onCSVFileDrop($('csvFileDropZone'),files=>void read(files));
@@ -4779,6 +4782,13 @@ function openDriveSettings(){
  $('pageTitle').tabIndex=-1;
  $('pageTitle').focus({preventScroll:true});
 }
+function reflectTopScroll(){
+ const root=document.documentElement,scrolled=window.scrollY>8;
+ if(root.hasAttribute('data-scrolled')!==scrolled)root.toggleAttribute('data-scrolled',scrolled);
+}
+window.addEventListener('scroll',reflectTopScroll,{passive:true});
+window.addEventListener('pageshow',reflectTopScroll);
+reflectTopScroll();
 installDashboardAmountSizing();
 initNav();initEvents();installCredentialVisibility();
 headerStatus=installHeaderStatus({
@@ -4786,6 +4796,7 @@ headerStatus=installHeaderStatus({
  onStorageStatus:state=>renderBackupStatus(state,{summaryOnly:true}),
  readStorage:()=>({saving,conflict:otherTabChangedPortfolio,error:loadFailure instanceof RestoreReadbackError?restoreReadbackHint:loadFailure?'Gespeicherter Datenstand nicht lesbar. Originaldaten zuerst sichern.':lastStorageError,displayError:lastDisplayError,indexedDB:portfolioStore.isIndexedDB}),
  onStorageHelp:()=>{if(!loadFailure){go('more',{section:'#moreData'});$('exportBackup').focus();return;}const target=$('notice');target.tabIndex=-1;target.scrollIntoView({block:'center'});target.focus();},
+ onDataSettings:()=>go('more',{section:'#moreData',focusTitle:true}),
  onDriveSettings:openDriveSettings
 });
 $('portfolioStorageState').textContent=loadFailure?'Speicher nicht verfügbar. Keine Änderungen gespeichert.':portfolioStore.isIndexedDB?'Transaktionale IndexedDB aktiv':'Bisheriger Browser-Speicher aktiv';
@@ -4932,16 +4943,15 @@ function isAppInstalled(){
 function updateInstallControls(){
  const installed=isAppInstalled(),direct=Boolean(installPrompt)&&!installed;
  const hint=$('sidebarInstallHint'),active=document.activeElement;
+ hint.hidden=installed||!direct||installPromptBusy||!installDesktopMedia.matches||installHintPreference.dismissed;
  document.querySelectorAll('[data-install-action]').forEach(button=>{
   const manual=button.id==='installButtonMobile'&&!direct;
-  button.hidden=!direct&&!manual;button.disabled=installPromptBusy;
+  button.hidden=button.id==='installButtonMobile'?!hint.hidden:!direct;button.disabled=installPromptBusy;
   if(manual)button.setAttribute('aria-haspopup','dialog');else button.removeAttribute('aria-haspopup');
   const name=button.dataset.installLocation==='sidebar'?'FolioLab als App nutzen':'FolioLab als App installieren';
   button.setAttribute('aria-label',name);button.title=name;
  });
  syncBackupHeaderAction();
-
- hint.hidden=installed||!direct||installPromptBusy||!installDesktopMedia.matches||installHintPreference.dismissed;
  if((hint.hidden&&hint.contains(active))||(active?.matches('[data-install-action][hidden]')))restoreInstallFocus(null);
 }
 void checkMobileInstallation();

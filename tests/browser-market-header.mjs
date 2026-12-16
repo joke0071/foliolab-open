@@ -49,7 +49,7 @@ try{
   persist(m);
  });
  await page.reload();await page.locator('[data-allocation-unit=percent]').tap();assert.equal(requests,0);
- for(const width of [320,360,390,412,430,1024,1440]){
+ for(const width of [320,360,390,412,430,768,900,960,1024,1280,1440]){
   await page.emulateMedia({colorScheme:width===412?'dark':'light'});
   await page.setViewportSize({width,height:820});
   const go=tab=>page.locator('[data-page="'+tab+'"]:visible').tap();
@@ -72,7 +72,7 @@ try{
    assert.equal(await firstDate.textContent(),'07.11.2026');
   }
   const modes=await page.locator('#overviewMode').boundingBox(),units=await page.locator('.allocation-units').boundingBox();
-  assert.ok(Math.abs(modes.x-units.x)<1&&units.y>=modes.y+modes.height&&units.y-modes.y-modes.height<=4);
+  assert.ok(Math.abs(modes.x-units.x)<1&&units.y>=modes.y+modes.height&&units.y>=(await page.locator("#dashboardEntry p").boundingBox()).y);
   const logo=await wordmark.boundingBox();
   if(width<=720)assert.ok(logo && logo.x+logo.width<=modes.x && logo.y<=modes.y+modes.height,JSON.stringify({logo,modes,width}));
   assert.equal(await visibleBrand.count(),1);

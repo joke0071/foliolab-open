@@ -28,7 +28,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.locator('[data-overview-mode=market]').click();
   await open();
   const before=await record(),now=Date.now();
-  assert.ok(before);
+  assert.equal(before,null,'Opening the local index must not create a portfolio');
   const upload=buffer=>file.setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer});
   const sample=value=>Buffer.from(JSON.stringify({
    data:{value,value_classification:'Synthetic',update_time:new Date(now-60000).toISOString()},

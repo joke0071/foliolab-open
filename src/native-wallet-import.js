@@ -338,6 +338,7 @@ function* coveredLedgerGroups(model,groups,partial,findings,deferred){
   return bindings.get(key)??'csv-pos-'+key;
  };
  const latest=new Map(),blocked=new Set(),timeline=new Map(),reserved=new Map();
+ const reviewRoots=new Map();
  for(const entry of model.journalEntries){
   const time=entry.sourceTime??entry.date+'T23:59:59.999Z';
   for(const post of entry.postings)if(post.positionId&&time>(latest.get(post.positionId)??''))latest.set(post.positionId,time);
@@ -353,6 +354,7 @@ function* coveredLedgerGroups(model,groups,partial,findings,deferred){
  }
  for(const [time,batch] of timeline){
   const required=new Map(),holds=new Map(),later=new Map();
+  const newRoots=new Map();
   const available=new Map(model.positions.map(p=>[p.id,p]));
   for(const group of batch)for(const row of group.rows){
    const id=positionId(row);
@@ -405,8 +407,16 @@ function* coveredLedgerGroups(model,groups,partial,findings,deferred){
     if(network&&quantity>0n)deferred.push({asset,network,quantity,time:Date.parse(row.timestamp),
      hash:importTransactionHash(row.txid),out:row.type==='OUT'});
    }
-   findings.push({id:ledgerEventKey(issue),line:issue.line,reason});
+   // Only prior timestamps can explain a downstream hold. Do not use
+   // the order of hashes within a simultaneous batch to infer a cause.
+   const id=ledgerEventKey(issue),dependsOn=reviewRoots.get(positionId(issue));
+   for(const row of group.rows){
+    const key=positionId(row),root=dependsOn??id;
+    if(!reviewRoots.has(key))newRoots.set(key,newRoots.has(key)&&newRoots.get(key)!==root?null:root);
+   }
+   findings.push({id,line:issue.line,reason,...(dependsOn?{dependsOn}:{})});
   }
+  for(const [key,root] of newRoots)reviewRoots.set(key,root);
  }
 }
 

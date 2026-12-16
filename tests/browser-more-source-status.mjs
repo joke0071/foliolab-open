@@ -60,7 +60,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const waitForBadge=(id,expected)=>page.waitForFunction(([id,text])=>document.getElementById(id).textContent===text,[id,expected]);
   const layout=()=>header.evaluate(el=>{
    const css=getComputedStyle(el);
-   return {height:el.getBoundingClientRect().height,top:css.paddingTop,bottom:css.paddingBottom,gradient:css.backgroundImage};
+   return {height:el.getBoundingClientRect().height,top:css.paddingTop,bottom:css.paddingBottom,gradient:getComputedStyle(document.body).backgroundImage};
   });
   const noFocusRing=async()=>assert.equal(await page.locator('#sectionNav a:focus-visible,#pageTitle:focus-visible').count(),0);
   const assertGeometry=async width=>{
@@ -96,9 +96,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     const style=getComputedStyle(el);
     return style.borderRadius==='9999px'&&style.borderWidth==='1px'&&style.backgroundImage.startsWith('linear-gradient(');
    }));
-   for(const value of ['135deg','rgb(237, 241, 247)','rgb(255, 255, 255)']){
-    assert.ok((await layout()).gradient.includes(value));
-   }
+   assert.match((await layout()).gradient,/linear-gradient.*320px/);
+   assert.equal(await header.evaluate(el=>getComputedStyle(el).backgroundImage),'none');
    if(width<=720)assert.equal(await page.locator('#mobileNav').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
    const storage=await stations.evaluateAll(links=>links.map(link=>{
     const box=link.getBoundingClientRect(),badge=link.querySelector('.system-storage-icon'),style=getComputedStyle(badge);
@@ -199,7 +198,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     for(const native of [true,false]){
      await setNativeInstall(native);
      const install=page.locator('#installButtonMobile');
-     assert.equal(await install.isVisible(),true);
+     assert.equal(await install.isVisible(),!(native&&width>720));
+     assert.equal(await page.locator('#sidebarInstallHint').isVisible(),native&&width>720);
      assert.equal(await install.getAttribute('aria-haspopup'),native?null:'dialog');
      await assertGeometry(width);
      await checkFocus();

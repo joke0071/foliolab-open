@@ -383,6 +383,7 @@ function memoryDB(){
   const next=new Map(records);
   let pending=0,aborted=false;
   const tx={abort(){aborted=true;queueMicrotask(()=>tx.onabort());},objectStore(){return {
+   count(){return {result:next.size};},
    get(key){
     const request={};pending++;
     queueMicrotask(()=>{

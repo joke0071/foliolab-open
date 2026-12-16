@@ -60,7 +60,7 @@ for(const engine of engines){
    return e.closest('#systemHeader')!==null&&box.width>=44&&box.height>=44;
   }));assert.equal(await install.getAttribute('aria-label'),'FolioLab als App installieren');
   await install.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-320.png`});
-  await p.setViewportSize({width:1440,height:900});const desktopInstall=p.locator('#systemHeader #installButtonMobile');await desktopInstall.waitFor({state:'visible'});await p.locator('#sidebarInstallHint').waitFor({state:'visible'});assert.equal(await p.locator('[data-install-action]:visible').count(),2,'More action and conditional desktop hint share the existing prompt');assert.ok(await desktopInstall.evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}));await desktopInstall.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-1440.png`});await p.setViewportSize({width:320,height:740});
+  await p.setViewportSize({width:1440,height:900});const desktopInstall=p.locator('#systemHeader #installButtonMobile');await desktopInstall.waitFor({state:'hidden'});await p.locator('#sidebarInstallHint').waitFor({state:'visible'});assert.equal(await p.locator('[data-install-action]:visible').count(),1,'desktop offers one installation action');await p.locator('#dismissInstallHint').click();await desktopInstall.waitFor();assert.ok(await desktopInstall.evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}));await desktopInstall.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-1440.png`});await p.setViewportSize({width:320,height:740});
   await install.click();assert.equal(await p.evaluate(()=>window.__prompts),1);assert.ok(await install.isVisible(),'mobile help remains available after dismissal');
   await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));assert.equal(await p.locator('[data-install-action]:visible').count(),1,'appinstalled leaves only the manual help entry');
   await p.evaluate(()=>{delete document.documentElement.dataset.appInstalled;window.dispatchEvent(new Event('visibilitychange'));});
@@ -104,7 +104,14 @@ for(const engine of engines){
   const reduced=await fresh({reducedMotion:'reduce'});await reduced.route('**/src/app.js',r=>r.fulfill({contentType:'text/javascript',body:'await new Promise(()=>{});'}));await reduced.goto(base,{waitUntil:'commit'});await reduced.locator('#appStartup').waitFor();assert.equal(await reduced.locator('.portfolio-loader-orbit').first().evaluate(e=>getComputedStyle(e).animationName),'none');
   for(const stopped of [failed,reduced])assert.equal(await innerStyle(stopped,'animationName'),'none');
   // Delay inside actual initialization, after all app modules loaded.
-  const dbSlow=await fresh();await dbSlow.route('**/src/browser-portfolio-storage.js',async r=>{const response=await r.fetch();const body=(await response.text()).replace('async initialize(){','async initialize(){await new Promise(resolve=>setTimeout(resolve,1200));');await r.fulfill({response,body});});
+  const dbSlow=await fresh();
+  await dbSlow.route('**/src/browser-portfolio-storage.js',async route=>{
+   const response=await route.fetch(),source=await response.text();
+   const initialize=/async initialize\([^)]*\)\s*\{/;
+   assert.match(source,initialize,'The storage delay must target the actual initializer');
+   const body=source.replace(initialize,'$&performance.mark("test-storage-delay");await new Promise(resolve=>setTimeout(resolve,1200));');
+   await route.fulfill({response,body});
+  });
   // Commit precedes body parsing while the pre-paint theme script is pending.
   let releaseTheme;
   const themeGate=new Promise(resolve=>{releaseTheme=resolve;});
@@ -116,6 +123,7 @@ for(const engine of engines){
   }finally{releaseTheme();}
   await dbSlow.waitForFunction(reading);
   assert.ok(await dbSlow.locator('.layout').evaluate(e=>e.inert));await dbSlow.waitForTimeout(350);assert.ok(await dbSlow.locator('#appStartup').isVisible());await interactive(dbSlow);
+  assert.ok(await dbSlow.evaluate(()=>performance.getEntriesByName('test-storage-delay').length>0),'The delayed initializer ran');
   // Failed storage uses existing read-only recovery, never a blank writable model.
   const storage=await fresh();await storage.addInitScript(()=>{localStorage.setItem('foliolab-open-storage-mode','idb-v1');});await storage.goto(base);await interactive(storage);assert.match(await storage.locator('#notice').innerText(),/nicht lesbar/);assert.ok(await storage.locator('#addWizard').isDisabled());
   const timed=await fresh();await timed.goto(base);await interactive(timed);const coldMs=await timed.evaluate(()=>performance.getEntriesByName('foliolab-interactive')[0].startTime);await timed.reload();await interactive(timed);const warmMs=await timed.evaluate(()=>performance.getEntriesByName('foliolab-interactive')[0].startTime);await timed.evaluate(()=>{setTimeout(()=>{const d=document.createElement('details');d.id='loadingLateDisclosure';const s=document.createElement('summary');s.textContent='Synthetic late action';const b=document.createElement('button');b.dataset.loadingLate='true';b.textContent='Synthetic action';b.onclick=()=>b.dataset.clicked='true';d.append(s,b);document.getElementById('onboarding').append(d);},100);});await clickDisclosed(timed.locator('[data-loading-late]'));assert.equal(await timed.locator('[data-loading-late]').getAttribute('data-clicked'),'true');await timed.locator('#loadingLateDisclosure').evaluate(e=>e.remove());

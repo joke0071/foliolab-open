@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blankModel,backup,safeImport} from '../src/model.js';
 import {planBookingFileSelection} from '../src/shared-import.js';
-import {nativeImportPreview} from '../src/shared-import-ui.js';
+import {csvIntakeMarkup,nativeImportPreview} from '../src/shared-import-ui.js';
 import {ledgerQuantityAudit} from '../src/transactions.js';
 import {rd6Cases,rd6Documents,boundaryCash,boundaryPortfolio,sameDayOrders} from './ap43-rd6-flatex-fixture.mjs';
 import {bittr,ledger,independentWalletFile,csvFile} from './p0-multi-csv-fixture.mjs';
@@ -20,6 +20,7 @@ test('an unbacked Ledger gross debit cannot strand a fee or prevent an independe
   assert.equal(preview.count,7);
   assert.equal(preview.linkedTransfers,1);
   assert.equal(preview.findings.length,2);
+  assert.equal(preview.findings[1].dependsOn,preview.findings[0].id);
   assert.equal(preview.draft.positions.some(p=>p.symbol==='AVAX'),false);
   assert.ok(ledgerQuantityAudit(preview.draft).ok);
   const restored=safeImport(JSON.parse(backup(preview.draft)));
@@ -50,6 +51,7 @@ test('a long Kraken balance gap shows the cause and dependent groups without see
  assert.equal(preview.findings.length,24);
  const review=nativeImportPreview(model,preview,docs,{retained:new Set(),transfers:{}});
  assert.equal(review.open,24);
+ assert.deepEqual([review.review.groups,review.review.findings,review.review.providers[0].followups],[1,24,23]);
  assert.match(review.markup,/23 × Kraken · Zuerst die offenen Vorgänger/);
  assert.match(review.markup,/1 × Kraken · Frühere Kontobewegungen/);
  assert.equal((review.markup.match(/data-import-group/g)??[]).length,24);
@@ -292,4 +294,32 @@ test('only an explicit flatex tax debit proves a charge on accumulation, never a
  assert.equal(result.draft.externalCashFlows.length,1);
  assert.equal(result.findings.length,2);
  assert.equal(plan(safeImport(JSON.parse(backup(result.draft))),[input]).count,0);
+});
+
+test('review counts source groups once and keeps documentary, format and duplicate units separate',()=>{
+ const model=blankModel();
+ const documents=[{name:'a.csv',kind:'bitpanda',rows:7,findings:[{line:2,message:'Formatfrage'}]},
+  {name:'b.csv',kind:'flatex',rows:3,findings:[]}];
+ const preview={draft:model,count:0,linkedTransfers:0,evidenceUpdates:0,decisions:[],bookingGroups:[],transferProposals:[],
+  reports:[{provider:'Bitpanda',files:['a.csv'],duplicates:1,repeated:1},{provider:'Flatex AT',files:['b.csv']}],
+  findings:[
+   {files:['a.csv'],id:'one',reason:'Beleg fehlt',line:2},{files:['a.csv'],id:'two',reason:'Beleg fehlt',line:3},
+   {files:['a.csv'],id:'three',dependsOn:'one',reason:'Vorgänger offen',line:4},
+   {files:['a.csv'],id:'four',ignored:true,reason:'Ausgeschlossene Position',line:5},
+   {files:['b.csv'],reviewGroup:'order',reason:'Beleg fehlt',line:2},{files:['b.csv'],reviewGroup:'order',reason:'Saldo offen',line:3},
+   {files:['b.csv'],reason:'Stückneutrale Depotumbuchung.'},
+  ]};
+ const result=nativeImportPreview(model,preview,documents,{retained:new Set(),transfers:{}});
+ assert.deepEqual([result.review.groups,result.review.findings,result.review.info,result.review.formats,result.duplicates],[3,5,2,1,2]);
+ assert.deepEqual(result.review.providers.map(p=>[p.provider,p.groups,p.findings,p.followups]),[['Bitpanda',2,3,1],['Flatex AT',1,2,0]]);
+ assert.match(result.markup,/3 offene Prüfgruppen/);
+ for(const item of preview.findings)assert.ok(result.markup.includes(item.reason));
+});
+
+test('format details retain distinct reasons after the first eight examples',()=>{
+ const findings=Array.from({length:12},(_,i)=>({message:i===11?'Andere Währung <prüfen>':'Hinweis',line:i+2}));
+ const markup=csvIntakeMarkup([{name:'sample.csv',kind:'ledger',rows:12,findings}]);
+ assert.match(markup,/12 Formatbefunde/);
+ assert.match(markup,/3 × Hinweis · Beispielzeilen 10, 11, 12/);
+ assert.match(markup,/1 × Andere Währung &lt;prüfen&gt; · Beispielzeilen 13/);
 });

@@ -27,7 +27,7 @@ const statusCaptions={
  drive:{setup:'Einrichten',busy:'Vorgang läuft',connecting:'Verbindet …',error:'Fehler',offline:'Offline',auth:'Verbinden',target:'Ordner wählen',due:'Verbunden · Sicherung fällig',connected:'Verbunden'}
 };
 
-export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{},onStorageHelp,onDriveSettings,onStorageStatus}){
+export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{},onStorageHelp,onDataSettings,onDriveSettings,onStorageStatus}){
  const dialog=document.getElementById('headerStatusDialog'),title=document.getElementById('headerStatusTitle'),body=document.getElementById('headerStatusBody'),actions=document.getElementById('headerStatusActions'),feedback=document.getElementById('headerStatusFeedback');
  let opened='',openingStorage=false;
  const drive=()=>window.FolioDriveBackup?.getStatus?.()||{};
@@ -47,6 +47,10 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
    feedback.querySelector('p').textContent=s.message||'';
    const local=readStorage(),blocked=Boolean(local.error||local.conflict||local.saving||local.checking);
    if(blocked)body.textContent+='\nZuerst den lokalen Speicherstatus prüfen. Aktuell ist keine neue Sicherung freigegeben.';
+   // The sidebar never requests a token. Connecting needs an explicit action.
+   if(!s.connected&&!s.busy&&!s.connecting&&!s.offline&&!blocked){
+    action('Mit Google Drive verbinden',()=>void window.FolioDriveBackup.connect().then(()=>connectionResult(),error=>connectionResult(error)));
+   }
    action('Jetzt sichern',()=>void window.FolioDriveBackup?.saveNow?.(),blocked||!s.canSave);
    action('Drive-Einstellungen',()=>{closeModal(dialog,{restoreFocus:false});onDriveSettings();});
   }
@@ -58,7 +62,9 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
    const kind=b.dataset.headerStatus,p=kind==='storage'?storage:cloud;
    const label=b.querySelector('.sidebar-status-label')?.textContent;
    b.disabled=false;b.dataset.state=p.state;
-   b.setAttribute('aria-label',label&&!p.label.includes(label)?label+' · '+p.label:p.label);b.title=p.label;
+   const linked=kind==='drive'&&remote.configured&&remote.connected&&!remote.error&&!remote.offline;
+   b.toggleAttribute('data-linked',Boolean(linked));
+   b.setAttribute('aria-label',label&&!p.label.includes(label)?label+' · '+p.label:p.label);b.title=p.label+' · '+(kind==='storage'?'Lokales Portfolio':'Google Drive Backup');
    const caption=b.querySelector('.status-caption strong');
    if(caption)caption.textContent=statusCaptions[kind][p.state];
    b.querySelector('.header-status-mark').textContent=p.mark;
@@ -69,24 +75,24 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
   last.textContent=remote.lastBackupAt?'Letzte Drive-Sicherung am '+new Date(remote.lastBackupAt).toLocaleString('de-AT',{dateStyle:'short',timeStyle:'short'}):'';
   if(dialog.open)contents();
  }
- function connectionResult(button,error=null){
-  if(!canOpenModal(dialog)||(dialog.open&&opened!=='drive'))return;
+ function connectionResult(error=null){
+  if(!dialog.open||opened!=='drive')return;
   opened='drive';contents();
   if(error)body.textContent='Google-Drive-Verbindung fehlgeschlagen. '+String(error?.message||error);
-  if(!dialog.open)openModal(dialog,button);
+
  }
  for(const b of document.querySelectorAll('[data-header-status]'))b.addEventListener('click',async()=>{
   if(openingStorage||!canOpenModal(dialog))return;
   opened=b.dataset.headerStatus;
   if(opened==='drive'){
    const s=drive();
-   if(!s.configured){onDriveSettings();return;}
-   // Call the one existing OAuth entry point directly from this user gesture.
-   const local=readStorage();
-   if(!s.connected&&!s.busy&&!s.connecting&&!s.offline&&!local.error&&!local.conflict&&!local.saving&&!local.checking){void window.FolioDriveBackup.connect().then(()=>connectionResult(b),error=>connectionResult(b,error));return;}
+   if(!s.configured||!document.getElementById('googleDriveBackupSetup').open){onDriveSettings();return;}
   }
   if(opened==='storage'){openingStorage=true;try{await checkStorageCurrent();}finally{openingStorage=false;}}
   if(!canOpenModal(dialog))return;
+  if(opened==='storage'&&storagePresentation(readStorage()).state==='saved'&&location.hash!=='#moreData'){
+   onDataSettings();return;
+  }
   contents();openModal(dialog,b);
  });
  configureModal(dialog,{

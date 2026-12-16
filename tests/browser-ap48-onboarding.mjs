@@ -107,7 +107,7 @@ for(const engine of (process.env.AP48_ENGINES||'chromium').split(',')){
   await ui('wizardNext').evaluate(button=>{button.click();button.click();});
   await ui('wizardPortfolio').waitFor();
   const committed=await read(page),saved=JSON.parse(committed.raw);
-  assert.equal(committed.revision,initial.revision+1);
+  assert.equal(initial,null);assert.equal(committed.revision,1);
   assert.deepEqual([saved.providers.length,saved.accounts.length,saved.positions.length,saved.bookings.length,saved.journalEntries.length],[1,1,1,1,1]);
   assert.equal(saved.bookings[0].type,'buy');
   assert.ok(!saved.journalEntries[0].opening);

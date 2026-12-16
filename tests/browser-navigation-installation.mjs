@@ -67,6 +67,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(await prompt(p),true);await p.locator('#sidebarInstallHint').waitFor({state:'visible'});await scan(p);await p.screenshot({path:`artifacts/gates/navigation-installation/${engine}-desktop-install-hint.png`});
   const offer=p.getByRole('button',{name:'FolioLab als App nutzen',exact:true});
   assert.equal(await p.locator('.sidebar [data-install-action]:visible').count(),1);
+  assert.ok(await p.locator('#installButtonMobile').isHidden());
   await offer.focus();
   assert.ok(await offer.evaluate(e=>document.activeElement===e&&e.closest('#sidebarInstallHint')!==null));
   await p.setViewportSize({width:1440,height:360});
@@ -104,7 +105,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   }
   checks.push('local preference storage failure/session fallback and both stores failing/memory; portfolio bytes unchanged');
   const standalone=await fresh('none',true),standaloneBefore=await record(standalone);await nav(standalone,'more');await prompt(standalone);assert.equal(await standalone.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');assert.equal(await standalone.locator('#sidebarInstallHint').isVisible(),false);
-  await standalone.evaluate(()=>window.__setSyntheticStandalone(false));await standalone.locator('#sidebarInstallHint').waitFor({state:'visible'});await standalone.locator('#installButtonMobile').focus();await standalone.evaluate(()=>window.__setSyntheticStandalone(true));assert.equal(await standalone.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');assert.equal(await standalone.evaluate(()=>document.activeElement.id),'installButtonMobile','manual help keeps the installation control available');
+  await standalone.evaluate(()=>window.__setSyntheticStandalone(false));await standalone.locator('#sidebarInstallHint').waitFor({state:'visible'});await standalone.locator('#sidebarInstallHint [data-install-action]').focus();await standalone.evaluate(()=>window.__setSyntheticStandalone(true));assert.equal(await standalone.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');assert.equal(await standalone.evaluate(()=>document.activeElement.dataset.page),'more','focus returns to visible navigation when the offer disappears');
   assert.deepEqual(await record(standalone),standaloneBefore);checks.push('synthetic initial standalone and media change retain manual help without a native offer; exact IDB record unchanged; no hardware claim');
   const layout=await fresh();
   for(const width of [320,390,430,768,1440]){await layout.setViewportSize({width,height:900});await nav(layout,'dashboard');await scan(layout);assert.equal(await layout.locator('.summary-classes>b,.summary-classes>span').count(),0);}
@@ -127,7 +128,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await layout.setViewportSize({width,height:900});await nav(layout,'dashboard');
    assert.equal(await layout.locator('#providerOverview').count(),1);assert.equal(await layout.locator('#allocationHead').count(),1);
    assert.ok(await layout.locator('#allocationHead .summary-bar').isVisible());
-   if(width===1440){assert.ok(await layout.locator('.dashboard-overview').evaluate(e=>{const history=e.querySelector('.dashboard-history').getBoundingClientRect(),side=e.querySelector('.dashboard-side').getBoundingClientRect();return history.bottom<=side.top&&Math.abs(history.left-side.left)<2;}));assert.equal(await layout.locator('#sidebarNav button.active').evaluate(e=>getComputedStyle(e).boxShadow),'none');assert.equal(await layout.locator('#sidebarNav button.active span').evaluate(e=>getComputedStyle(e).textDecorationLine),'underline');}
+   if(width===1440){assert.ok(await layout.locator('.dashboard-overview').evaluate(e=>{const history=e.querySelector('.dashboard-history').getBoundingClientRect(),side=e.querySelector('.dashboard-side').getBoundingClientRect();return history.bottom<=side.top&&Math.abs(history.left-side.left)<2;}));assert.equal(await layout.locator('#sidebarNav button.active').evaluate(e=>getComputedStyle(e).boxShadow),'none');assert.equal(await layout.locator('#sidebarNav button.active span').evaluate(e=>getComputedStyle(e).textDecorationLine),'none');}
    await layout.locator('#providerOverview details').evaluateAll(es=>es.forEach(e=>e.open=true));
    assert.deepEqual((await layout.locator('[data-position-id=nav-unknown]>summary').innerText()).split(/\n+/).map(line=>line.trim()).filter(Boolean),['Synthetic USD with unknown FX','Nicht bewertet','–'],'compact summary retains unknown valuation and explicitly unavailable allocation');
    const measured={};

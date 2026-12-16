@@ -141,6 +141,11 @@ for (const name of names) {
     await check('#editDialog',opener,{method:'footer'});
    }
    const storage = page.locator('[data-header-status=storage]');
+   if(width===390)await page.locator('#sectionNav [data-section=moreData]').click();
+   else{
+    await storage.click();
+    await page.locator('#sectionNav [data-section=moreData][aria-current]').waitFor();
+   }
    if(width===390)await storage.evaluate(button=>button.click());else await storage.click();
    await check('#headerStatusDialog',width===390?page.locator('#headLocalStorage'):storage,{method:'footer'});
 

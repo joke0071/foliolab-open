@@ -38,22 +38,23 @@ export class PortfolioStorage {
  get isIndexedDB(){return this.mode==='idb';}
  get bookingUndo(){return activeBookingUndo({revision:this.revision,bookingUndo:this.bookingUndoIndex});}
  rememberRecord(record){
+  this.pristine=false;
   this.revision=record.revision;
   this.csvImport=record.csvImport??null;
   this.bookingUndoIndex=record.bookingUndo??null;
   this.lastBookingUndo=record.lastBookingUndo??null;
  }
- async initialize(){
+ async initialize({deferNew=false}={}){
+  this.pristine=false;this.revision=null;
   if(this.storage.getItem(MODE_KEY)!==MODE_VALUE){
    if(this.storage.getItem(MODE_KEY)!==null)throw Error('Unbekannter Speichermodus. Keine Daten automatisch übernommen.');
-   if(this.storage.getItem(STORE_KEY)===null)return this.initializeNew();
+   if(this.storage.getItem(STORE_KEY)===null)return this.initializeNew(deferNew);
    return this.withLocalLock(()=>{retireLegacyProviderCredentials(this.storage);const m=load(this.storage);this.legacyRaw=this.storage.getItem(STORE_KEY);return m;});
   }
   this.mode='idb'; // marker decides canonical store, even if opening IndexedDB fails
   this.db=await openPortfolioDB(); // never fall back to stale localStorage on error
   const record=await readPortfolioRecord(this.db); // fail closed
   if(!record)throw Error('Aktiver IndexedDB-Speicher nicht gefunden. Bitte eine Sicherung wiederherstellen.');
-  this.revision=record.revision;
   // A rollback can be interrupted AFTER the IDB tombstone has committed but
   // BEFORE the storage-mode marker is cleared. Recover only its exact intent.
   if(record.deleted&&record.raw===null){
@@ -77,12 +78,13 @@ export class PortfolioStorage {
   }
   const upgraded=await upgradePortfolioHistory(this.db,record.revision);
   const clean=await retirePortfolioCredentials(this.db,upgraded.revision);
+  const model=restored(clean);
   this.rememberRecord(clean);
-  return restored(clean);
+  return model;
  }
  /** New installations never write a portfolio to localStorage. The marker is
   * last; an interrupted identical blank commit can be resumed, not overwritten. */
- async initializeNew(){
+ async initializeNew(deferNew){
   this.mode='idb'; // unavailable/quota/marker failures must never permit local saves
   return this.withLocalLock(async()=>{
    // Another tab may have initialized or created a legacy portfolio while waiting.
@@ -94,6 +96,15 @@ export class PortfolioStorage {
    try{
     const model=blankModel(),raw=backup(model,{includeHistory:true}),settings=portableSettings(model.settings);
     const existing=await readPortfolioRecord(db);
+    // The app can remain read-only through onboarding and CSV analysis. Only a
+    // verified absence in BOTH stores can enter this state. An active IDB marker
+    // with a missing record still fails in initialize() above.
+    if(deferNew&&!existing){
+     if(this.storage.getItem(MODE_KEY)!==null||this.storage.getItem(STORE_KEY)!==null||
+        this.storage.getItem(REVERT_INTENT_KEY)!==null)throw Error('Speichermodus wurde geändert. Bitte neu laden.');
+     this.db=db;this.revision=null;this.pristine=true;
+     return model;
+    }
     // Only a save from an already active IDB writer sets this field, in the
     // same transaction as the portfolio. Staging and rollback never set it.
     if (existing?.confirmedActive === true && !existing.deleted) {
@@ -123,18 +134,33 @@ export class PortfolioStorage {
    }catch(error){db.close();throw error;}
   });
  }
+ assertPristineMode(){
+  if(!this.pristine||!this.db||this.revision!==null||this.storage.getItem(MODE_KEY)!==null||
+     this.storage.getItem(STORE_KEY)!==null||this.storage.getItem(REVERT_INTENT_KEY)!==null)
+   throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
+ }
  async reload(){
   if(!this.isIndexedDB)return this.withLocalLock(()=>{retireLegacyProviderCredentials(this.storage);const m=load(this.storage);this.legacyRaw=this.storage.getItem(STORE_KEY);return m;});
   const current=await readPortfolioRecord(this.db);
+  if(this.pristine){
+   if(!current){this.assertPristineMode();return blankModel();}
+   if(this.storage.getItem(MODE_KEY)!==MODE_VALUE)throw Error('Speichermodus wurde geändert. Bitte neu laden.');
+  }
   if(!current)throw Error('Der aktive IndexedDB-Datensatz fehlt.');
   const upgraded=await upgradePortfolioHistory(this.db,current.revision);
   const clean=await retirePortfolioCredentials(this.db,upgraded.revision);
+  const model=restored(clean);
   this.rememberRecord(clean);
-  return restored(clean);
+  return model;
  }
  /** Read-only freshness check; never adopts a newer revision for stale writes. */
  async assertCurrent(){
   const mode=this.storage.getItem(MODE_KEY);
+  if(this.pristine){
+   this.assertPristineMode();
+   if(await readPortfolioRecord(this.db))throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
+   return;
+  }
   if(this.isIndexedDB){
    if(mode!==MODE_VALUE||!this.db)throw Error('Speichermodus wurde geändert. Bitte neu laden.');
    const current=await readPortfolioRecord(this.db);
@@ -155,6 +181,7 @@ export class PortfolioStorage {
  }
  /** Read the committed export snapshot without advancing this tab's write revision. */
  async readForBackup(){
+  if(this.pristine){await this.assertCurrent();return {model:blankModel()};}
   if(this.storage.getItem(MODE_KEY)!==MODE_VALUE||!this.db)
    throw Error('Speichermodus wurde geändert. Bitte neu laden.');
   const {record,importUndo}=await readPortfolioBackupRecord(this.db);
@@ -180,14 +207,22 @@ export class PortfolioStorage {
    });
   }
   if(!this.db)throw Error('IndexedDB-Verbindung geschlossen. Seite neu laden.');
-  if(this.storage.getItem(MODE_KEY)!==MODE_VALUE)throw Error('Speichermodus wurde geändert. Bitte neu laden.');
   const draft=clone(model);
-  const current=await commitPortfolioRecord(this.db,{
-   expectedRevision:this.revision,raw:backup(draft,{includeHistory:true}),settings:draft.settings,
-   confirmedActive:true,csvImport,bookingOperation,importUndo,trackImportBatch
-  });
-  this.rememberRecord(current); // only after tx.oncomplete
-  if(trackImportBatch)return restored(current);
+  const first=this.pristine;
+  const commit=async()=>{
+   if(first)this.assertPristineMode();
+   else if(this.storage.getItem(MODE_KEY)!==MODE_VALUE||this.revision===null)throw Error('Speichermodus wurde geändert. Bitte neu laden.');
+   const current=await commitPortfolioRecord(this.db,{
+    expectedRevision:this.revision,raw:backup(draft,{includeHistory:true}),settings:draft.settings,
+    confirmedActive:true,csvImport,bookingOperation,importUndo,trackImportBatch,firstImport:first&&bookingOperation?.kind==='import'
+   });
+   this.rememberRecord(current); // only after tx.oncomplete
+   // A marker interruption must never turn a completed write into a retry.
+   // initializeNew recovers this exact confirmedActive record on next startup.
+   if(first){try{this.storage.setItem(MODE_KEY,MODE_VALUE);}catch{/* IDB is authoritative */}}
+   if(trackImportBatch)return restored(current);
+  };
+  return first?this.withLocalLock(commit):commit();
  }
  async reverseImportBatch(batchId,expectedRevision,bookingOperation){
   if(!this.isIndexedDB||!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)
@@ -292,6 +327,8 @@ export class PortfolioStorage {
  async removeAll(){return this.withLocalLock(()=>this.removeAllLocked());}
  async removeAllLocked(){
   if(this.isIndexedDB){
+   if(this.pristine)this.assertPristineMode();
+   else if(this.revision===null||this.storage.getItem(MODE_KEY)!==MODE_VALUE)throw Error('Speichermodus wurde geändert. Bitte neu laden.');
    // A failed older rollback may have left a recovery intent. Never allow an
    // intentional delete-all tombstone to accidentally match that old intent.
    if(this.storage.getItem(REVERT_INTENT_KEY)!==null)
@@ -299,6 +336,7 @@ export class PortfolioStorage {
    if(this.storage.getItem(REVERT_INTENT_KEY)!==null)
     throw Error('Alter Rückwechsel-Marker konnte nicht entfernt werden. Löschung abgebrochen.');
    const record=await commitPortfolioRecord(this.db,{expectedRevision:this.revision,raw:null,settings:null});
+   if(this.pristine)this.storage.setItem(MODE_KEY,MODE_VALUE);
    this.rememberRecord(record);
   }else{
    if(this.storage.getItem(MODE_KEY)===MODE_VALUE||this.storage.getItem(STORE_KEY)!==this.legacyRaw)

@@ -20,7 +20,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await p.keyboard.press('Escape');
   await p.waitForFunction(()=>document.getElementById('headerStatusDialog').dataset.closeObserved==='true',null,{timeout:2000});
  };
- const openStorage=async()=>{await button('storage').click();await p.locator('#headerStatusDialog[open]').waitFor();};
+ const openStorage=async()=>{
+  if(new URL(p.url()).hash!=='#moreData'){
+   await button('storage').click();
+   await p.waitForFunction(()=>location.hash==='#moreData'||document.getElementById('headerStatusDialog').open);
+   if(await p.locator('#headerStatusDialog').isVisible())return;
+  }
+  await button('storage').click();await p.locator('#headerStatusDialog[open]').waitFor();};
  const record=()=>p.evaluate(async()=>{const {openPortfolioDB,readUnverifiedRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readUnverifiedRecord(db);}finally{db.close();}});
  const scan=async()=>{assert.deepEqual(await p.evaluate(async()=>(await axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)}))),[]);};
  const uploads=()=>p.evaluate(()=>window.__syntheticDrive.uploads);
@@ -75,16 +81,29 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    };
   });
   await p.reload();await ready();await readyDriveAuth();await p.locator('#headLocalBackup').click();assert.equal(await button('drive').getAttribute('data-state'),'auth');
-  await p.evaluate(()=>{window.__syntheticOAuthResult='cancel';});await button('drive').click();await p.locator('#headerStatusDialog[open]').waitFor();assert.match(await p.locator('#headerStatusBody').innerText(),/Anmeldefenster geschlossen/);assert.equal(await uploads(),0);assert.equal(await p.evaluate(()=>window.FolioDriveBackup.getStatus().lastBackupAt),'');await scan();await p.screenshot({path:out+'/'+engine+'-1024-oauth-cancel.png'});await closeStatus();
+  const connectViaStatus=async()=>{
+   const attempts=await p.evaluate(()=>window.__syntheticOAuthRequests);
+   if(!await p.locator('#googleDriveBackupSetup').evaluate(e=>e.open)){
+    await button('drive').click();
+    await p.locator('#googleDriveBackupSetup[open]').waitFor();
+   }
+   assert.equal(await button('drive').getAttribute('data-linked'),null);
+   await button('drive').click();
+   assert.equal(await p.evaluate(()=>window.__syntheticOAuthRequests),attempts,'status navigation cannot start OAuth');
+   await p.locator('#headerStatusActions').getByText('Mit Google Drive verbinden',{exact:true}).click();
+   await p.waitForFunction(()=>!window.FolioDriveBackup.getStatus().connecting);
+  };
+  await p.evaluate(()=>{window.__syntheticOAuthResult='cancel';});await connectViaStatus();await p.locator('#headerStatusDialog[open]').waitFor();assert.match(await p.locator('#headerStatusBody').innerText(),/Anmeldefenster geschlossen/);assert.equal(await uploads(),0);assert.equal(await p.evaluate(()=>window.FolioDriveBackup.getStatus().lastBackupAt),'');await scan();await p.screenshot({path:out+'/'+engine+'-1024-oauth-cancel.png'});await closeStatus();
   // A real competing canonical revision without any visibility/storage event.
   // The backup itself must check freshness; a status click is not a prerequisite.
   await p.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage(),m=await s.initialize();m.providers[0].name='SYNTHETIC concurrent revision';await s.save(m);s.close();});
-  const concurrentRecord=await record();await p.evaluate(()=>{window.__syntheticOAuthResult='success';});await button('drive').click();await p.locator('#headerStatusDialog[open]').waitFor();
+  const concurrentRecord=await record();await p.evaluate(()=>{window.__syntheticOAuthResult='success';});await connectViaStatus();await p.locator('#headerStatusDialog[open]').waitFor();
   assert.match(await p.locator('#headerStatusBody').innerText(),/anderen Tab|Datenkonflikt|Datenstand/);assert.equal(await uploads(),0,'stale canonical data never reaches Drive');assert.equal(await p.evaluate(()=>window.FolioDriveBackup.getStatus().lastBackupAt),'');assert.deepEqual(await record(),concurrentRecord,'a failed stale backup never rewrites the winning canonical record');assert.equal(await p.evaluate(()=>window.__syntheticOAuthRequests),2,'cancel and stale-state authorization were separate explicit requests');await closeStatus();
   await p.reload();await ready();await readyDriveAuth();before=await record();assert.deepEqual(before,concurrentRecord);
-  await button('drive').click();await p.waitForFunction(()=>{const s=window.FolioDriveBackup.getStatus();return !s.connecting&&Boolean(s.lastBackupAt||s.error);});const connectedState=await p.evaluate(()=>window.FolioDriveBackup.getStatus());assert.equal(connectedState.error,false,JSON.stringify(connectedState));assert.ok(connectedState.lastBackupAt,'upload is explicitly confirmed');
+  await connectViaStatus();await p.waitForFunction(()=>{const s=window.FolioDriveBackup.getStatus();return !s.connecting&&Boolean(s.lastBackupAt||s.error);});const connectedState=await p.evaluate(()=>window.FolioDriveBackup.getStatus());assert.equal(connectedState.error,false,JSON.stringify(connectedState));assert.ok(connectedState.lastBackupAt,'upload is explicitly confirmed');
   await p.locator('#headerStatusDialog[open]').waitFor();assert.match(await p.locator('#headerStatusBody').innerText(),/Letzte erfolgreiche Sicherung/);assert.equal(await p.evaluate(()=>window.__syntheticOAuthRequests),1,'one explicit successful request in the refreshed document');await closeStatus();assert.equal(await uploads(),1);const postBody=await p.evaluate(()=>window.__syntheticDrive.postBody);assert.match(postBody,/foliolab-open-encrypted-v2/);assert.ok(!postBody.includes('SYNTHETIC header provider')&&!postBody.includes('SYNTHETIC concurrent revision'),'Drive receives encrypted data');
   assert.match(await button('drive').getAttribute('aria-label'),/verbunden/i);
+  assert.equal(await button('drive').getAttribute('data-linked'),'');
   assert.equal(await p.locator('#headLocalBackup').getAttribute('data-state'),'open','Drive upload leaves the local backup indicator open');
   assert.equal(await p.evaluate(()=>localStorage.getItem('foliolab-open-last-backup-at')),null);
   assert.ok(await p.locator('#mobileBackupTime').isHidden());

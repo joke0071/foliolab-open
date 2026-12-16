@@ -15,6 +15,7 @@ import {event,stream,NOW} from './wallet-history-fixtures.mjs';
 import {executeTransaction,replayJournalQuantities} from '../src/transactions.js';
 import {ledgerModel,ledgerEvidence} from './ledger-live-fixture.mjs';
 import {confirmUnifiedBitcoin,previewUnifiedBitcoin} from '../src/unified-bitcoin.js';
+import {firstCSV} from './browser-first-csv.mjs';
 import {runReplayStorage} from './browser-ap43-rd10-replay.mjs';
 import {runImportBatchUndo} from './browser-import-batch-undo.mjs';
 import {runLinkedRemoval} from './browser-linked-removal.mjs';
@@ -224,11 +225,8 @@ async function run(name){
   try{
    const target=await clean.newPage();target.setDefaultTimeout(9000);
    await open(target);
-   const empty=await read(target);
-   assert.equal(empty.revision,1);
-   assert.deepEqual(empty.model.accounts,[]);
-   assert.equal(empty.bookingUndo,undefined);
-   await action(target,empty);
+   assert.deepEqual(await readDisk(target),[[],[]]);
+   await action(target,{revision:null,model:blankModel()});
   }finally{await clean.close();}
  };
  const readDisk=target=>target.evaluate(async()=>{
@@ -724,6 +722,10 @@ async function run(name){
   if(dialog.type()==='confirm')await dialog.accept();else await dialog.dismiss();
  });
  try{
+  if(!rd6Only&&!identityOnly&&!groupsOnly){
+   await firstCSV(browser,origin.url);
+   console.log(name+' · Onboarding ohne Datensatz und nach Löschung, Abbruch, Wiederimport, Undo und mobile Details');
+  }
   await open(page);
   // IndexedDB can be ready before the first worker has claimed this origin.
   await waitForAppServiceWorker(page);
@@ -770,7 +772,7 @@ async function run(name){
    await reset();
    const original=await read();
    await picker(sameDayOrders(saleFirst,saleFirst));await preview(page,false);
-   assert.match(await page.locator('[data-csv-summary]').innerText(),/5 Buchungen neu.*0 offene Fälle/);
+   assert.match(await page.locator('[data-csv-summary]').innerText(),/5 Buchungen neu.*0 offene Prüfgruppen/);
    await save();
    const after=await read();
    assert.deepEqual(after.model.positions.map(p=>p.quantityExact).sort(),['1','93']);
@@ -812,7 +814,7 @@ async function run(name){
    const count=files.length===5?11:15;
    const status=page.locator('#csvReviewStatus');
    assert.ok((await status.innerText()).includes(count+' neue Buchungen'));
-   assert.match(await page.locator('[data-csv-summary]').innerText(),new RegExp('Format erkannt.*'+count+' Buchungen neu · 0 bereits vorhanden · 4 offene Fälle'));
+   assert.match(await page.locator('[data-csv-summary]').innerText(),new RegExp('Format erkannt.*'+count+' Buchungen neu · 0 bereits vorhanden · 3 offene Prüfgruppen · 4 offene Einzelbefunde'));
    assert.match(await status.innerText(),/1 verknüpfter Transfer.*4 offen/);
    assert.deepEqual(await read(),before);
    await save(labels.partial);
@@ -1308,7 +1310,7 @@ async function run(name){
   await page.getByLabel('Flatex AT · Depot').selectOption({label:'Flatex AT · Depot Nord'});
   await page.getByText('Mehrere mögliche Transferpartner.',{exact:true}).click();
   await page.getByLabel('Transfer-Gegenbuchung wählen').selectOption({index:1});
-  await page.getByText(/Beleg wurde geändert|Altbeleg/).first().click();
+  await page.locator('[data-import-case] > summary').filter({hasText:/Beleg wurde geändert|Altbeleg/}).click();
   await page.getByRole('button',{name:'Gespeicherten Beleg behalten'}).click();
   await save();
   const resolved=await read();
@@ -1371,7 +1373,7 @@ async function run(name){
     try{
      const m=blankModel();m.providers.push(createProvider({name:'Zweittab gewinnt',type:'bank'}));
      const winner=commitPortfolioRecord(db,{expectedRevision,raw:backup(m),settings:m.settings,
-      bookingOperation:{kind:'import',id:'local-winner'},csvImport:null});
+      bookingOperation:{kind:'import',id:'local-winner'},csvImport:null,confirmedActive:true,firstImport:true});
      const restore=commitPortfolioRecord(db,{expectedRevision,raw,settings:m.settings,csvImport:null,importUndo});
      const [committed,rejected]=await Promise.allSettled([winner,restore]);
      return [committed.status,rejected.status,rejected.reason?.message];
@@ -1482,7 +1484,7 @@ async function run(name){
   await creditFields().getByLabel('Transaktionsreferenz').press('Enter');
   await page.locator('#editDialog').waitFor({state:'visible'});
   await checkCredit('SYN-WRONG');
-  await page.getByText(/müssen zum Beleg passen/).waitFor();
+  await page.locator('[data-import-case]').getByText(/müssen zum Beleg passen/).waitFor();
   assert.deepEqual(await read(),beforeCredit);
   await page.locator('#cancelDialog').click();await closed();
   assert.deepEqual(await read(),beforeCredit);

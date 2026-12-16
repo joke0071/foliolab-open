@@ -1,5 +1,8 @@
 // Apply before the stylesheet paints. This browser preference never enters a portfolio.
 (()=>{
+ // Resolve a direct tab URL before the first frame, including offline launches.
+ const initial=new URLSearchParams(location.search).get('page');
+ document.documentElement.dataset.tab=['history','positions','bookings','more'].includes(initial)?initial:'dashboard';
  const key='foliolab-device-theme',media=matchMedia('(prefers-color-scheme: dark)');
  const meta=document.querySelector('meta[name="theme-color"]');
  const valid=value=>['light','dark'].includes(value)?value:'system';

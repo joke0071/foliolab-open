@@ -219,7 +219,7 @@ async function checkBookingCSV(browser,source,base,expected){
   await page.locator('#saveDialog').click();
   await page.locator('#editDialog').waitFor({state:'hidden'});
   const saved=await read();
-  assert.equal(saved.revision,before.revision+1);
+  assert.equal(before,null);assert.equal(saved.revision,1);
   const restored=JSON.parse(saved.raw);
   assert.deepEqual(economic(restored),economic(expected));
   for(const position of expected.positions){

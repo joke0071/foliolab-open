@@ -73,6 +73,39 @@ for(const name of (process.env.IDB_ENGINES||'chromium').split(',')){
    console.log(name+': new-store '+fault+' fail-closed/retry PASS');
   }finally{await ctx.close();}
  }
+ // Negative controls are isolated from the unseeded onboarding picker gate.
+ for(const fault of ['lost-active','null-record','damaged','edit','delete']){
+  const ctx=await browser.newContext(),p=await ctx.newPage();
+  try{
+   await p.goto(origin);
+   const result=await p.evaluate(async fault=>{
+    const {PortfolioStorage,MODE_KEY,MODE_VALUE}=await import('/src/browser-portfolio-storage.js');
+    const {openPortfolioDB}=await import('/src/atomic-storage.js');
+    const {blankModel}=await import('/src/model.js');
+    const db=await openPortfolioDB(),service=new PortfolioStorage();
+    const read=()=>new Promise((resolve,reject)=>{
+     const tx=db.transaction('records'),all=tx.objectStore('records').getAll();
+     tx.oncomplete=()=>resolve(all.result);tx.onabort=()=>reject(tx.error);
+    });
+    if(fault==='lost-active')localStorage.setItem(MODE_KEY,MODE_VALUE);
+    if(fault==='null-record'||fault==='damaged')await new Promise((resolve,reject)=>{
+     const tx=db.transaction('records','readwrite');
+     tx.objectStore('records').put(fault==='null-record'?null:{schemaVersion:1,revision:7,raw:'{bad',deleted:false},'portfolio');
+     tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+    });
+    const before=await read(),marker=localStorage.getItem(MODE_KEY);
+    const kind=['edit','delete'].includes(fault)?fault:'import';
+    const [init]=await Promise.allSettled([service.initialize({deferNew:true})]);
+    const [write]=await Promise.allSettled([service.save(blankModel(),{
+     bookingOperation:{id:'never',kind},csvImport:null,trackImportBatch:kind==='import',
+    })]);
+    const after=await read();
+    service.close();db.close();
+    return [init.status,write.status,JSON.stringify(before)===JSON.stringify(after),marker===localStorage.getItem(MODE_KEY)];
+   },fault);
+   assert.deepEqual(result,[['edit','delete'].includes(fault)?'fulfilled':'rejected','rejected',true,true],fault);
+  }finally{await ctx.close();}
+ }
  // The real app (not only the controller) starts in IDB and awaits UI commits.
  const uiContext=await browser.newContext({viewport:{width:390,height:844}}),ui=await uiContext.newPage();
  try{

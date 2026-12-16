@@ -201,7 +201,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
  function hold(item,reason){
   if(!partial)throw Error(reason);
   held.add(item.group);
-  findings.push({fileIndex:item.source.sourceIndex,line:item.source.line,id:item.source.externalId,reason});
+  findings.push({fileIndex:item.source.sourceIndex,line:item.source.line,id:item.source.externalId,reviewGroup:item.group,reason});
  }
  for(const item of items){
   const {source,doc,row,key,group}=item,owners=known.get(key);

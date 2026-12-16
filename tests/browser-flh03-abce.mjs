@@ -23,6 +23,9 @@ for(const engine of (process.env.FLH03_ABCE_ENGINES||'chromium').split(',')){
   const recovery=await p.evaluate(async base=>{
    const {openPortfolioDB}=await import(new URL('src/atomic-storage.js',base)),{blankModel,createProvider,backup}=await import(new URL('src/model.js',base));
    const m=blankModel();m.providers.push(createProvider({name:'Synthetic recovered'}));m.settings.autoRefresh=false;
+   // This fixture models an existing installation, including its canonical storage marker.
+   const {MODE_KEY,MODE_VALUE}=await import(new URL('src/browser-portfolio-storage.js',base));
+   localStorage.setItem(MODE_KEY,MODE_VALUE);
    const db=await openPortfolioDB();await new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite');tx.objectStore('records').put({schemaVersion:1,revision:7,raw:'{damaged',settings:{},deleted:false,updatedAt:'2026-10-25'},'portfolio');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);});db.close();return backup(m);
   },base);
   const original=await read();await p.reload();await p.locator('#downloadRaw').waitFor();

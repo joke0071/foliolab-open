@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict';
+import {krakenCSV} from './kraken-ledger-fixture.mjs';
+import {rewards} from './ap43-rd5-kraken-diagnosis-fixture.mjs';
+import {six,bittr,csvFile} from './p0-multi-csv-fixture.mjs';
+import {waitForAppServiceWorker} from './browser-gate-deadline.mjs';
+
+const disk=page=>page.evaluate(async()=>{
+ const {openPortfolioDB}=await import('/src/atomic-storage.js');
+ const db=await openPortfolioDB();
+ try{
+  const store=db.transaction('records').objectStore('records');
+  const get=request=>new Promise((resolve,reject)=>{
+   request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+  });
+  const [keys,values]=await Promise.all([get(store.getAllKeys()),get(store.getAll())]);
+  return Object.fromEntries(keys.map((key,i)=>[key,values[i]]));
+ }finally{db.close();}
+});
+const ready=page=>page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+const closed=page=>page.locator('#editDialog').waitFor({state:'hidden'});
+async function pick(page,files=six){
+ const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator('#onboarding [data-action=start-csv-import]').click()]);
+ await chooser.setFiles(files);
+}
+async function preview(page){
+ await pick(page);
+ await page.locator('[data-csv-summary]').filter({hasText:'17 Buchungen neu'}).waitFor();
+ await page.locator('[data-import-details]>summary').click();
+}
+async function layout(page,error){
+ const checks=await page.evaluate(async error=>{
+  const el=s=>document.querySelector('#editDialog '+s),body=el('#dialogFields');
+  const rect=s=>el(s).getBoundingClientRect();
+  const header=rect('.dialog-head'),footer=rect('.dialog-footer');
+  body.scrollTop=body.scrollHeight;
+  await new Promise(resolve=>requestAnimationFrame(resolve));
+  const bounds=rect('#dialogFields'),last=rect(error?'#dialogError':'[data-import-details] > details:last-child');
+  const exposed=s=>{
+   const r=rect(s);
+   return el(s).contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+  };
+  return {
+   contained:bounds.top>=header.bottom-1&&bounds.bottom<=footer.top+1&&header.top>=0&&footer.bottom<=innerHeight+1,
+   stable:header.top===rect('.dialog-head').top&&footer.bottom===rect('.dialog-footer').bottom,
+   controls:['#closeDialog','#cancelDialog','#saveDialog'].every(exposed),
+   scroll:body.scrollTop>0&&last.bottom<=bounds.bottom+1&&last.top>=bounds.top-1,
+   width:body.scrollWidth<=body.clientWidth+1,feedback:!error||exposed('#dialogError')&&rect('[data-import-details]').bottom<=last.top+1,
+  };
+ },error);
+ assert.deepEqual(checks,{contained:true,stable:true,controls:true,scroll:true,width:true,feedback:true});
+}
+
+export async function firstCSV(browser,base){
+ for(const [width,height,colorScheme] of [[360,800,'light'],[412,915,'dark']]){
+  const context=await browser.newContext({viewport:{width,height},colorScheme,hasTouch:true});
+  // Observe only. No controller initialization, fixture portfolio or backup probe.
+  await context.addInitScript(()=>{
+   const put=IDBObjectStore.prototype.put,transactions=new Set();
+   window.csvTrace={keys:[],transactions:0,workers:0,terminated:0};
+   IDBObjectStore.prototype.put=function(value,key){
+    if(this.name==='records'){
+     transactions.add(this.transaction);csvTrace.keys.push(key);csvTrace.transactions=transactions.size;
+     const request=put.apply(this,arguments);
+     if(window.abortCSV&&key==='portfolio')this.transaction.abort();
+     return request;
+    }
+    return put.apply(this,arguments);
+   };
+   const BrowserWorker=Worker;
+   window.Worker=class extends BrowserWorker{
+    constructor(...args){super(...args);if(String(args[0]).includes('csv-intake-worker.js')){this.csv=true;csvTrace.workers++;
+      this.addEventListener('message',event=>{if(window.holdCSV)event.stopImmediatePropagation();});}}
+    terminate(){if(this.csv)csvTrace.terminated++;return super.terminate();}
+   };
+  });
+  try{
+   const p=await context.newPage();
+   p.setDefaultTimeout(15000);
+   await p.goto(base);await ready(p);await waitForAppServiceWorker(p);
+   assert.equal(await p.locator('html').getAttribute('data-theme'),colorScheme);
+   assert.deepEqual(await disk(p),{});
+   assert.deepEqual(await p.evaluate(()=>csvTrace.keys),[]);
+   assert.equal(await p.evaluate(()=>localStorage.getItem('foliolab-open-storage-mode')),null);
+   for(const action of ['#cancelDialog','#closeDialog','Escape']){
+    // Keep the real worker's results pending until the user closes the sheet.
+    const prior=await p.evaluate(()=>{window.holdCSV=true;return csvTrace.workers;});
+    await pick(p);
+    await p.locator('#csvAnalysisStatus').filter({hasText:'lokal geprüft'}).waitFor();
+    assert.deepEqual(await p.locator('#editDialog button:visible:not(#closeDialog)').allTextContents(),['Abbrechen']);
+    if(action==='Escape')await p.keyboard.press('Escape');
+    else await p.locator(action).click();
+    await closed(p);
+    await p.waitForFunction(expected=>csvTrace.terminated===expected,prior+1);
+    await p.evaluate(()=>{window.holdCSV=false;});
+    assert.equal(await p.locator('#csvReviewHeading').count(),0);
+    assert.deepEqual(await disk(p),{});
+   }
+   const chain=Array.from({length:48},(_,i)=>({...rewards[0],txid:'SYN-'+i,refid:'SYN-'+i,
+    time:'1999-02-03 11:12:'+String(i).padStart(2,'0'),amount:'1',fee:'0',balance:String(i+11)}));
+   await pick(p,[bittr,csvFile('K.csv',krakenCSV(chain))]);
+   await p.locator('[data-csv-summary]').filter({hasText:'1 offene Prüfgruppe · 48 offene Einzelbefunde'}).waitFor();
+   await p.locator('[data-import-details]>summary').click();
+   const issues=p.locator('[data-review-provider="Kraken"]');
+   assert.equal(await issues.getAttribute('data-followups'),'47');
+   await issues.locator('summary').click();
+   await p.locator('[data-import-case]>summary').filter({hasText:'47 × Kraken'}).click();
+   assert.equal(await p.locator('[data-import-case][open] li').count(),47);
+   await layout(p,false);
+   await p.locator('#cancelDialog').click();await closed(p);
+   assert.deepEqual(await disk(p),{});
+   await preview(p);await layout(p,false);
+   assert.deepEqual(await disk(p),{});
+   await p.evaluate(()=>{window.abortCSV=true;});
+   await p.locator('#saveDialog').click();
+   await p.locator('#dialogError').filter({hasText:'nicht gespeichert'}).waitFor();
+   await layout(p,true);assert.deepEqual(await disk(p),{});
+   assert.deepEqual(await p.evaluate(()=>csvTrace.keys.map(key=>key.split('/')[0])),['booking-undo','portfolio']);
+   assert.equal(await p.evaluate(()=>csvTrace.transactions),1);
+   await p.evaluate(()=>{window.abortCSV=false;});
+   await p.locator('#saveDialog').click();await closed(p);
+   const first=await disk(p),record=first.portfolio,model=JSON.parse(record.raw);
+   assert.equal(record.revision,1);assert.equal(record.bookingUndo.revision,1);
+   assert.equal(model.bookings.length,17);assert.equal(model.accounts.length,7);
+   assert.deepEqual(model.providers.map(p=>p.name).sort(),['Bitpanda','Bittr','Flatex AT','Kraken','Ledger Live']);
+   const snapshot=first['booking-undo/'+record.bookingUndo.entries[0].id];
+   for(const field of ['accounts','providers','bookings','positions','journalEntries'])assert.deepEqual(JSON.parse(snapshot.raw)[field],[]);
+   assert.equal(await p.evaluate(()=>csvTrace.transactions),2);
+   await p.goto(new URL('?page=bookings',base).href);await ready(p);
+   const [chooser]=await Promise.all([p.waitForEvent('filechooser'),p.locator('#openCSVImport').click()]);
+   await chooser.setFiles([...six].reverse());
+   await p.waitForFunction(()=>document.querySelector('#bookingImportResult').textContent.includes('0 Änderungen')||
+    document.querySelector('[data-csv-summary]')?.textContent.includes('0 Buchungen neu'));
+   if(await p.locator('#editDialog').isVisible()){
+    assert.ok(await p.locator('#saveDialog').isHidden());await p.keyboard.press('Escape');await closed(p);
+   }
+   assert.deepEqual(await disk(p),first);assert.deepEqual(await p.evaluate(()=>csvTrace.keys),[]);
+   await p.reload();await ready(p);await p.locator('#undoBookingAction').click();
+   await p.locator('#undoBookingAction').waitFor({state:'hidden'});
+   const undone=await disk(p);
+   assert.deepEqual(Object.keys(undone),['portfolio']);assert.equal(undone.portfolio.revision,2);
+   assert.deepEqual(JSON.parse(undone.portfolio.raw),JSON.parse(snapshot.raw));
+   await p.goto(new URL('?page=more#moreData',base).href);await ready(p);
+   p.once('dialog',d=>d.accept());await p.locator('#deleteAll').click();
+   await p.locator('#toast').filter({hasText:'gelöscht'}).waitFor();
+   await p.goto(base);await ready(p);const deleted=await disk(p);
+   assert.equal(deleted.portfolio.revision,3);assert.equal(deleted.portfolio.raw,null);
+   const stale=await context.newPage();
+   await stale.goto(base);await ready(stale);await preview(stale);
+   await preview(p);assert.deepEqual(await disk(p),deleted);
+   await p.locator('#saveDialog').click();await closed(p);
+   const saved=await disk(p);
+   await stale.locator('#saveDialog').click();
+   await stale.waitForFunction(()=>!document.querySelector('#editDialog').open||document.querySelector('#csvAnalysisStatus').textContent.includes('anderen Tab'));
+   assert.deepEqual(await disk(stale),saved);
+   assert.equal(saved.portfolio.revision,4);assert.equal(JSON.parse(saved.portfolio.raw).bookings.length,17);
+   assert.deepEqual(JSON.parse(saved['booking-undo/'+saved.portfolio.bookingUndo.entries[0].id].raw).bookings,[]);
+  }finally{await context.close();}
+ }
+
+ const context=await browser.newContext();
+ try{
+  const p=await context.newPage();await p.goto(base);await ready(p);
+  const outcome=await p.evaluate(async()=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const {createProvider}=await import('/src/model.js');
+   const stores=[new PortfolioStorage(),new PortfolioStorage()];
+   const drafts=await Promise.all(stores.map(s=>s.initialize({deferNew:true})));
+   const results=await Promise.allSettled(stores.map((s,i)=>{
+    drafts[i].providers.push(createProvider({name:'Synthetic '+i}));
+    return s.save(drafts[i],{bookingOperation:{id:'race-'+i,kind:'import'},csvImport:null,trackImportBatch:true});
+   }));
+   const winner=results.findIndex(r=>r.status==='fulfilled');
+   const later=new PortfolioStorage(),model=await later.initialize({deferNew:true});
+   model.providers.push(createProvider({name:'Later write'}));
+   await later.save(model);
+   const [undo]=await Promise.allSettled([stores[winner].undoBooking('race-'+winner)]);
+   for(const s of [...stores,later])s.close();
+   return {results:results.map(r=>r.status).sort(),winner,undo:undo.reason?.message};
+  });
+  assert.deepEqual(outcome.results,['fulfilled','rejected']);assert.match(outcome.undo,/anderen Tab/);
+  const state=await disk(p);
+  assert.deepEqual(Object.keys(state),['portfolio']);assert.equal(state.portfolio.revision,2);
+  assert.deepEqual(JSON.parse(state.portfolio.raw).providers.map(provider=>provider.name),['Synthetic '+outcome.winner,'Later write']);
+ }finally{await context.close();}
+}

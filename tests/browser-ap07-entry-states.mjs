@@ -72,7 +72,8 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
      const header=page.locator('#mobileHeader');
      const box=await header.boundingBox();
      assert.equal(await header.locator('#systemHeader').isVisible(),tab==='more');
-     if(filled&&tab==='positions'&&width<=430)await assertCompactHoldingsHeader(page);
+     if(filled&&tab==='dashboard')assert.ok(box.height>=120&&await header.locator('#totalValue').isVisible());
+     else if(filled&&tab==='positions'&&width<=430)await assertCompactHoldingsHeader(page);
      else heights.push(box.height-(tab==='more'?(filled?48:52):0));
      positions.push(await y(nav));
      if(!filled){
@@ -89,7 +90,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
       copyPositions.push([title.x-box.x,title.y-box.y,description.x-box.x,description.y-box.y]);
       measurements.push({tab,copy,height:box.height,navY:positions.at(-1)});
      }
-     assert.equal(await header.locator(entryCopy.dashboard[0]).isVisible(),tab==='dashboard'&&!filled);
+     assert.equal(await header.locator(entryCopy.dashboard[0]).isVisible(),tab==='dashboard');
     }
     assert.ok(Math.max(...heights)-Math.min(...heights)<=1,JSON.stringify({engine,width,filled,heights}));
     assert.ok(Math.max(...positions)-Math.min(...positions)<=1,JSON.stringify({engine,width,filled,positions}));
@@ -147,7 +148,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await marketMode.click();
    assert.equal(await marketMode.getAttribute('aria-pressed'),'true');
    await shown('#marketHeading');
-   await hidden(entryCopy.dashboard[0]);
+   await shown(entryCopy.dashboard[0]);
    await hidden('#totalValue');
    await hidden('#miniChart .portfolio-start-card ul');
    await hidden('#providerOverview .portfolio-start-card ul');
