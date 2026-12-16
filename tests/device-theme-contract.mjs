@@ -102,7 +102,7 @@ export async function deviceThemeContract(page,nav,ready,engine,out){
     return xetra.height>=48&&nasdaq.height>=48&&other.height>=48&&other.top>xetra.top&&
      (other.top===nasdaq.top||Math.abs(other.top-nasdaq.bottom-6)<.1);
    }));
-   await page.locator('#catalogSheet [data-dialog-close]').click();
+   await page.locator('#sectionParent').click();
    await page.locator('#marketSettings>summary').click();
    for(const name of ['alphaVantageKey','marketstackKey']){
     const input=page.locator('#marketSettings input[name='+name+']');

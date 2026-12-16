@@ -77,10 +77,10 @@ async function checkSettings(page,width,capture){
  await summary.click();
  await section('Sources');
  const trigger=page.locator('#catalogEntry>summary');
- assert.ok(await page.locator('#catalogSheet').isHidden());
+ assert.ok(await page.locator('#securityCatalog').isHidden());
  await capture('sources-'+width);
  await trigger.press('Enter');
- await page.locator('#catalogSheet[open]').waitFor();
+ await page.locator('#catalogEntry.section-current[open]').waitFor();
  await capture('catalog-'+width);
  const links=page.locator('#securityCatalog .wizard-source-inline a[href]');
  assert.equal(await links.count(),3);
@@ -99,7 +99,7 @@ async function checkSettings(page,width,capture){
    boxes.every((r,i)=>r.height>=48&&(!i||Math.abs((r.top===boxes[i-1].top?
     r.left-boxes[i-1].right:r.top-boxes[i-1].bottom)-6)<.1));
  },width),String(width));
- await page.keyboard.press('Escape');
+ await page.locator('#sectionParent').press('Enter');
  await page.waitForFunction(()=>document.activeElement===document.querySelector('#catalogEntry>summary'));
  await section('Accounts');
 }

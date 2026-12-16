@@ -34,8 +34,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const ready=()=>page.waitForFunction(()=>document.getElementById('portfolioStorageState').textContent.includes('IndexedDB aktiv'));
   const badge=id=>page.locator(`.system-source-status a[data-summary-route="${id}"]`);
   const badges=page.locator('.system-source-status a');
-  const infoToggle=page.getByRole('button',{name:'Quellenstatus erklären'});
-  const info=page.getByRole('dialog',{name:'Quellen & Aktualisierung'});
   const header=page.locator('#mobileHeader');
   const go=async tab=>{
    await page.locator(`[data-page=${tab}]:visible`).tap();
@@ -150,17 +148,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   };
   const checkSourceInfo=async(expected,width)=>{
    await page.locator('#sectionNav [data-section=moreSources]').click();
-   await infoToggle.focus();
-   await infoToggle.press('Enter');
-   await info.waitFor();
-   assert.deepEqual(await info.locator('dt').allTextContents(),expected);
+   assert.equal(await page.locator('#sourceOverview #systemSourceStatus').count(),1);
+   assert.equal(await page.locator('#sourceStatusInfoToggle,#sourceStatusInfo,#systemHeader #systemSourceStatus').count(),0);
+   assert.deepEqual(await badges.allTextContents(),expected);
+   assert.ok(await badges.evaluateAll(nodes=>nodes.every(e=>e.getBoundingClientRect().height>=48)));
    if(width===320||width===1440)await axe();
-   assert.equal(await info.locator('dd').count(),4);
-   const bounds=await info.boundingBox();
-   assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width&&bounds.y>=0&&bounds.y+bounds.height<=850);
-   await page.keyboard.press('Escape');
-   await info.waitFor({state:'hidden'});
-   assert.ok(await infoToggle.evaluate(button=>button===document.activeElement));
+   await page.locator('#sectionNav [data-section=moreAccounts]').click();
   };
   const checkWidths=async(expected,stage,storage,tone)=>{
    for(const width of widths){
@@ -283,15 +276,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.deepEqual(await page.locator('#systemTitle').evaluate(typography),positionTitle);
   assert.equal(await page.locator('#systemAccountCount').innerText(),'3 Anbieter · 6 Konten');
   await page.locator('#sectionNav [data-section=moreSources]').click();
-  await infoToggle.tap();
-  await info.waitFor();
-  await info.getByRole('button',{name:'Schließen',exact:true}).tap();
-  await info.waitFor({state:'hidden'});
-  await page.locator('#sectionNav [data-section=moreSources]').click();
-  await infoToggle.tap();
-  await info.waitFor();
-  await page.touchscreen.tap(2,2);
-  await info.waitFor({state:'hidden'});
   await badge('optionalConnections').focus();await badge('optionalConnections').press('Enter');
   assert.equal(new URL(page.url()).hash,'#optionalConnections');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'pageTitle');

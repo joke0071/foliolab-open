@@ -132,11 +132,6 @@ for (const name of names) {
    await install.click();
    await check('#installHelpDialog',install,{method:'button'});
 
-   await page.locator('#sectionNav [data-section=moreSources]').click();
-   const source = page.locator('#sourceStatusInfoToggle');
-   await source.click();
-   await check('#sourceStatusInfo',source,{method:'backdrop'});
-   await page.locator('#sectionNav [data-section=moreAccounts]').click();
    for (const id of ['addProvider','addAccount']) {
     const opener = page.locator('#'+id);
     await opener.click();
@@ -251,7 +246,82 @@ for (const name of names) {
    console.log(name+' '+width+'px: modal geometry, scroll lock, focus loop, dismissal and exact focus return PASS');
   }
   assert.deepEqual(errors,[]);
+  await checkSourcesAndBackdrop(browser,name);
  } finally {
   await browser.close();
  }
+}
+
+async function checkSourcesAndBackdrop(browser,name){
+ const page=await browser.newPage({reducedMotion:'reduce',serviceWorkers:'block'});
+ await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
+ await page.goto(new URL('?page=more#moreSources',base).href);
+ await page.waitForFunction(()=>!document.querySelector('.layout').inert);
+ await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+ const shot=async id=>{
+  if(process.env.UI_MORE_SCREENSHOTS)await page.screenshot({path:process.env.UI_MORE_SCREENSHOTS+'/'+name+'-'+id+'.png'});
+ };
+ const modes=page.locator('#deviceDisplay');
+ const nav=key=>page.locator('[data-page='+key+']:visible').click();
+ for(const [width,height] of [[360,800],[412,915],[1440,900]]){
+  await page.setViewportSize({width,height});
+  for(const mode of ['light','dark']){
+   const key=width+'-'+mode;
+   await modes.locator('input[value='+mode+']').click();
+   await page.locator('[data-section=moreSources]').press('Enter');
+   const links=page.locator('#sourceOverview #systemSourceStatus a');
+   assert.deepEqual(await links.allInnerTexts(),['Kurse 1/4','Chains 1/3','Worker 0/2','Täglich']);
+   assert.equal(await page.locator('#systemSourceStatus').count(),1);
+   assert.ok(await links.evaluateAll(nodes=>nodes.every(el=>{
+    const r=el.getBoundingClientRect();
+    return r.width>=48&&r.height>=48&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;
+   })),key);
+   assert.match(await page.locator('#headChains').locator('..').getAttribute('title'),/BscScan/);
+   await shot(key+'-sources');
+   for(const id of ['catalogEntry','marketSettings','blockchainSettings','optionalConnections']){
+    const item=page.locator('#'+id+'>summary');
+    await item.press('Enter');
+    assert.equal(new URL(page.url()).hash,'#'+id);
+    assert.equal(await page.locator('dialog[open]').count(),0);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'pageTitle');
+    assert.equal(await page.locator('#pageTitle').innerText(),await page.locator('#'+id).getAttribute('data-view-title'));
+    assert.equal(await page.locator('#sectionParent').innerText(),'‹ Quellen');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),key+id);
+    if(id==='catalogEntry'){
+     assert.equal(await page.locator('#securityCatalog a[href]:visible').count(),3);
+     await page.locator('#wizardDirectoryStatus').getByText(/Noch kein Wertpapierkatalog/).waitFor();
+     await shot(key+'-catalog');
+    }
+    await page.locator('#sectionParent').press('Enter');
+    assert.equal(new URL(page.url()).hash,'#moreSources');
+    assert.ok(await item.evaluate(el=>document.activeElement===el));
+   }
+   for(const [opener,id] of [['installButtonMobile','installHelpDialog'],['openCSVImport','editDialog']]){
+    if(id==='editDialog')await nav('bookings');
+    const button=page.locator('#'+opener),dialog=page.locator('#'+id);
+    await button.press('Enter');
+    await dialog.waitFor();
+    for(const h of [height,390,height]){
+     await page.setViewportSize({width,height:h});
+     const evidence=await dialog.evaluate(async el=>{
+      await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      const s=getComputedStyle(el,'::backdrop'),body=el.querySelector('.dialog-body');
+      body.scrollTop=body.scrollHeight;
+      const points=[[2,2],[innerWidth-2,2],[2,innerHeight-2],[innerWidth-2,innerHeight-2]];
+      return {modal:el.matches(':modal'),locked:getComputedStyle(document.body).overflow==='hidden',
+       fits:el.getBoundingClientRect().bottom<=innerHeight+.001,scroll:body.scrollHeight<=body.clientHeight+1||body.scrollTop>0,
+       corners:points.every(([x,y])=>el.contains(document.elementFromPoint(x,y))),
+       fixed:s.position==='fixed',paint:s.backgroundColor!=='rgba(0, 0, 0, 0)'};
+     });
+     assert.ok(Object.values(evidence).every(Boolean),JSON.stringify({name,key,id,h,evidence}));
+     if(h===390)await shot(key+'-'+id);
+    }
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    assert.ok(await button.evaluate(el=>el===document.activeElement&&!document.documentElement.classList.contains('dialog-open')));
+   }
+   await nav('more');
+  }
+ }
+ await page.close();
 }

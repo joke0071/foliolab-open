@@ -449,7 +449,7 @@ async function checkProviders(context,engine){
     },connected);
     assert.equal(await page.locator('#headDriveStorage').getAttribute('data-state'),connected?'ok':'idle');
     assert.equal(await page.locator('#headBackup').innerText(),'Backup offen');
-    assert.ok(await page.locator('.system-status-row').evaluate(row=>{
+    assert.ok(await page.locator('#systemHeader .system-status-row').evaluate(row=>{
      const [a,b]=[...row.children].map(n=>n.getBoundingClientRect());
      return (innerWidth<=720?b.top>=a.bottom+8:b.left>=a.right+8)&&
       [...row.querySelectorAll('a')].every(el=>el.offsetHeight===48&&el.scrollWidth<=el.clientWidth+1);

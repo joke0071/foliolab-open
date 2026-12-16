@@ -143,7 +143,7 @@ for(const engine of (process.env.AP48_ENGINES||'chromium').split(',')){
   assert.equal(await ui('wizardName').inputValue(),'SYNTHETIC retained');
   page.once('dialog',dialog=>dialog.accept());
   await ui('wizardCatalogManage').click();
-  await ui('securityCatalogHeading').waitFor();
+  await ui('securityCatalog').waitFor();
   await ui('wizardDirectoryFile').setInputFiles({name:'nasdaqlisted.txt',mimeType:'text/plain',buffer:Buffer.from(
    'Symbol|Security Name|Market Category|Test Issue|Financial Status|Round Lot Size|ETF|NextShares\nAPC|Synthetic AP48 Catalog|Q|N|N|100|N|N\n')});
   await ui('wizardDirectoryStatus').getByText(/1 Wertpapiernotierungen/).waitFor();

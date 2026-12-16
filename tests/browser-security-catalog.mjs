@@ -12,7 +12,7 @@ try{
  assert.equal(await page.locator('#wizardMatches [data-wizard-pick]').count(),0);
  assert.match(await page.locator('#wizardMatches').innerText(),/Kein lokaler Katalog vorhanden/);
  await page.locator('#wizardCatalogManage').click();
- await page.locator('#securityCatalogHeading').waitFor();
+ await page.locator('#securityCatalog').waitFor();
  assert.equal(await page.locator('#wizardDirectoryImport').isVisible(),true);
 
  // Mirror the actual T7 CSV layout (two-field metadata rows and 153 columns)
@@ -28,11 +28,11 @@ try{
  const rows=['Market:;XETR','Date Last Update:;22.10.2026',headers.join(';')];
  rows.push(record('Vanguard FTSE All-World UCITS ETF','IE00BK5BQT80','VWCE','ETF'));
  for(let i=0;i<6000;i++)rows.push(record('Example European Stock '+String(i).padStart(5,'0'),'DE'+String(1000000000+i),'ST'+i,'CS'));
- assert.equal(await page.locator('dialog[open]').count(),1);
+ assert.equal(await page.locator('dialog[open]').count(),0);assert.equal(await page.locator('#pageTitle').innerText(),'Wertpapierkatalog');
  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator('#wizardDirectoryImport').click()]);
  await chooser.setFiles({name:'t7-xetr-allTradableInstruments.csv',mimeType:'text/csv',buffer:Buffer.from(rows.join('\n'))});
  await page.waitForFunction(()=>document.querySelector('#wizardDirectoryStatus')?.textContent.includes('6'));
- await page.locator('#catalogSheet [data-dialog-close]').click();
+ await page.locator('#sectionParent').click();
  await page.locator('#mobileNav [data-page="positions"]').click();
  await page.locator('#addWizard').click();
  await page.locator('#wizardQuery').fill('Wor');
@@ -64,7 +64,7 @@ try{
  buffer:Buffer.from('Symbol|Security Name|Market Category|Test Issue|Financial Status|Round Lot Size|ETF|NextShares\n'+
   'AAPL|Apple Inc. Common Stock|Q|N|N|100|N|N\nQQQM|Invesco Nasdaq 100 ETF|Q|N|N|100|Y|N\n')});
  await page.locator('#wizardDirectoryStatus').getByText(/nasdaq/i).waitFor();
- await page.keyboard.press('Escape');
+ await page.locator('#sectionParent').click();
  await page.locator('#mobileNav [data-page="positions"]').click();
  await page.locator('#addWizard').click();
  await page.locator('#wizardQuery').fill('AAPL');
@@ -97,12 +97,12 @@ try{
   assert.ok(over<=1,'Horizontal page overflow at '+width+': '+over);
  }
  await page.goto('http://127.0.0.1:4173/?page=more#securityCatalogHeading');
- await page.locator('#catalogSheet[open]').waitFor();
- assert.equal(await page.locator('#sectionNav [aria-current=page]').getAttribute('data-section'),'moreSources');
- assert.equal(await page.evaluate(()=>document.activeElement.id),'securityCatalogHeading');
+ await page.locator('#catalogEntry.section-current[open]').waitFor();
+ assert.equal(await page.locator('#sectionNav [aria-current=location]').getAttribute('data-section'),'moreSources');
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'pageTitle');
  await page.locator('#wizardDirectoryFile').setInputFiles({name:'invalid.txt',mimeType:'text/plain',buffer:Buffer.from('invalid')});
  await page.locator('#wizardDirectoryStatus').getByText(/Katalogimport:/).waitFor();
- await page.keyboard.press('Escape');
+ await page.locator('#sectionParent').press('Enter');
  await page.waitForFunction(()=>document.activeElement===document.querySelector('#catalogEntry>summary'));
  console.log('SECURITY CATALOG: 6001 Xetra rows, Nasdaq TXT, currency provenance, persistence and 320-1440px PASS');
 }finally{await browser.close();}

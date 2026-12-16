@@ -329,7 +329,7 @@ function catalogRoute(){
  return ['#securityCatalog','#securityCatalogHeading','#wizardDirectoryImport','#catalogSheet'].includes(location.hash);
 }
 function sectionHash(destination){
- if(destination==='more'&&catalogRoute())return '#moreSources';
+ if(destination==='more'&&catalogRoute())return '#catalogEntry';
  if(destination==='more'&&['#localDataSafetyHelp','#dataPrivacyNotes'].includes(location.hash))return '#morePrivacy';
  if(destination==='more'&&['#deviceDisplay','#toggleFullscreen'].includes(location.hash))return '#moreData';
  if(destination==='more'&&linkedDetailId('account'))return '#moreAccounts';
@@ -363,16 +363,10 @@ historyMetric.addEventListener('click',event=>{
 trackModalOpeners();
 document.querySelectorAll('[data-summary-icon]').forEach(node=>{node.innerHTML=svg(node.dataset.summaryIcon,17);});
 bindInfoDialog($('historyInfoToggle'),$('historyCardInfo'));
-const sourceStatusInfo=$('sourceStatusInfo');
-bindInfoDialog($('sourceStatusInfoToggle'),sourceStatusInfo,()=>{
- for(const label of sourceStatusInfo.querySelectorAll('[data-source-status-label]')){
-  label.textContent=$(label.dataset.sourceStatusLabel).textContent;
- }
-});
 // Firefox can dispatch link activation by Enter with a nonzero click count.
 const isNonPointerActivation=event=>event.pointerType===''||event.detail===0;
 document.addEventListener('click',event=>{
- if(!event.target.closest('#mobileHeader'))return;
+ if(!event.target.closest('#mobileHeader,#sourceOverview'))return;
  const button=event.target.closest('button,a[data-summary-route]');if(!button)return;
  const {allocationUnit:unit,kind,summaryRoute}=button.dataset;
  if(summaryRoute){
@@ -399,6 +393,11 @@ $('summaryMonth').addEventListener('change',event=>{
 });
 function hasJournalBookings(){return Boolean(model.bookings.length||model.journalEntries.some(entry=>['adjust','correction'].includes(entry.type)));}
 function syncSectionViews(id=sectionHash(page).slice(1)){
+ const badges=$('systemSourceStatus');
+ const sources=page==='more'&&id==='moreSources';
+ const slot=sources?$('sourceOverview'):$('systemBackupStrip').parentElement;
+ if(badges.parentElement!==slot)slot.append(badges);
+ badges.hidden=!sources&&$('systemBackupStrip').hidden;
  const hasBookings=hasJournalBookings();
  const empty=page==='history'?!model.positions.length&&!hasBookings:page==='bookings'&&!hasBookings;
  sectionViews.show(page,empty?'':id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'',{empty});
@@ -406,7 +405,6 @@ function syncSectionViews(id=sectionHash(page).slice(1)){
 function showRoute({focus=false}={}){
  const compact=mobileMenuPinned();
  if(page!=='dashboard')marketHeader.leave();
- if(page!=='more')closeModal(sourceStatusInfo,{restoreFocus:false});
  if(page!=='history'||sectionHash(page)==='#localBenchmark'){
   closeModal($('historyCardInfo'),{restoreFocus:false});
   historyOptionsDialog.close({restoreFocus:false});
@@ -416,18 +414,16 @@ function showRoute({focus=false}={}){
  $('mobileHeader').dataset.section=page;
  document.documentElement.dataset.tab=page;
  const id=sectionHash(page).slice(1);
- if(page!=='more'||id!=='moreSources')catalogSheet.close({restoreFocus:false});
  if(page==='history'&&location.hash==='#snapshotManager')history.replaceState(null,'',location.pathname+location.search);
  syncSectionViews(id);
- if(page==='more'&&catalogRoute()&&!document.querySelector('.layout').inert){
-  history.replaceState(null,'',location.pathname+location.search+'#moreSources');
-  catalogSheet.show();
-  return;
+ if(page==='more'&&id==='catalogEntry'){
+  if(catalogRoute())history.replaceState(null,'',location.pathname+location.search+'#catalogEntry');
+  securityCatalog.refresh();
  }
  if(page==='history'&&id==='localBenchmark'&&!loadFailure){
   renderLocalBenchmark(selectedHistoryPeriod(wealthView().projection.days));
  }
- for(const badge of document.querySelectorAll('#systemHeader [data-summary-route]')){
+ for(const badge of document.querySelectorAll('#systemHeader [data-summary-route],#sourceOverview [data-summary-route]')){
   if(page==='more'&&badge.dataset.summaryRoute===id)badge.setAttribute('aria-current','location');
   else badge.removeAttribute('aria-current');
  }
@@ -803,7 +799,7 @@ function updateConnectionTiles(){
  const chains=[
   [publicSolanaRpc?'Solana-RPC (öffentlich)':'Solana-RPC (eigener Zugang)',true],
   ['Etherscan',Boolean(s.etherscanKey)],
-  ['Binplorer',Boolean(s.binplorerKey)]
+  ['BNB Smart Chain (Explorer: BscScan) · BEP-20-Zugang',Boolean(s.binplorerKey)]
  ];
  const chainCount=chains.filter(([,on])=>on).length;
  const workerBadge=$('headWorkers'),chainBadge=$('headChains');
@@ -1963,7 +1959,6 @@ function providerTypeLabel(provider){
  }
 }
 function renderSettings(){
- if(sectionHash('more')==='#moreSources')securityCatalog.refresh();
  updateConnectionTiles();
  renderHistoricalPriceCSVTools();
  renderMarketSupply();
@@ -2105,7 +2100,9 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  $('headBackup').textContent=state==='saved'?'Backup gesichert':state==='empty'?'':'Backup offen';
  const backupStrip=$('systemBackupStrip');
  backupStrip.dataset.tone=!hasLocalData?'neutral':storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
- backupStrip.hidden=$('systemAccountCount').hidden=$('systemSourceStatus').hidden=!hasPortfolioEntries;
+ backupStrip.hidden=$('systemAccountCount').hidden=!hasPortfolioEntries;
+ const feeds=$('systemSourceStatus');
+ feeds.hidden=feeds.parentElement?.id!=='sourceOverview'&&!hasPortfolioEntries;
  syncBackupHeaderAction();
  if(summaryOnly||element.classList.contains('lab-loading'))return;
  element.textContent=value&&Number.isFinite(date.getTime())
@@ -4818,12 +4815,11 @@ $('apiSettings').addEventListener('submit',async e=>{
   });
 }
 const securityCatalog=bindSecurityCatalog($('securityCatalog'),{notify});
-const catalogSheet=bindDialogDisclosure($('catalogEntry'),$('catalogSheet'),{prepare:securityCatalog.refresh});
 const assetWizard=createAssetWizard($('wizardDialog'),{
  getModel:()=>model,
  onWalletImport:openWalletImport,
  onExistingPosition:positionId=>openBooking({positionId}),
- onCatalog:()=>{go('more',{section:'#moreSources'});catalogSheet.show();},
+ onCatalog:()=>go('more',{section:'#catalogEntry',focusTitle:true}),
  onCommit:async ({draft})=>{
   if(busy)throw Error('Kurs- oder Wallet-Abruf läuft. Bitte nach dem Abschluss erneut speichern.');
   await save(draft,{resetFilter:false});
