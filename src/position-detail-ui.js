@@ -1,5 +1,6 @@
 import {exact,units,div} from './decimal.js';
-import {grossPositionValueExact} from './fx-state.js';
+import {importedPositions} from './csv-holdings.js';
+import {positionValuation,grossPositionValueExact} from './fx-state.js';
 import {replayJournalQuantities} from './transactions.js';
 import {calendarDateLabel,exactQuantityLabel,svg} from './format.js';
 import {projectHistoricalPosition} from './historical-position-value.js';
@@ -8,7 +9,7 @@ import {renderChartPeriodButtons,syncChartPeriodButtons} from './chart-periods.j
 import {drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
 import {importedHistoryForPeriod} from './historical-csv.js';
 import {positionBookingTimeline} from './position-bookings.js';
-import {displayQuotePrice,valuationEvidenceLabels} from './quote-quality.js';
+import {hasMissingPositionValue,displayQuotePrice,valuationEvidenceLabels} from './quote-quality.js';
 
 /** Browser exceptions cannot distinguish a CORS rejection from a network blocker.
  * Always display a complete, credential-safe explanation rather than a raw
@@ -51,7 +52,7 @@ function positionChartTools(p,model,esc){
 }
 
 // Use the same FIFO replay as the ledger. A carried opening P&L is not a sale.
-export function positionResults(p,model){
+export function positionResults(p,model,{includeBasis=false}={}){
  const result={realized:null,unitCost:null,bookGain:null};
  const cancelled=new Set(model.bookings?.map(b=>b.flatexCancellation?.originalBookingId).filter(Boolean));
  const sales=model.bookings?.filter(b=>b.positionId===p.id&&b.type==='sell'&&!cancelled.has(b.id))??[];
@@ -72,6 +73,7 @@ export function positionResults(p,model){
   if(!costs||qty<=0n||costs.costBasisExact==null||costs.lots.some(lot=>lot.costBasisExact==null)||
      costs.lots.reduce((sum,lot)=>sum+units(lot.quantityExact),0n)!==qty)return result;
   const basis=units(costs.costBasisExact);
+  if(includeBasis)result.basisExact=exact(basis);
   result.unitCost=exact(div(basis,qty));
   const market=displayQuotePrice(p)===null?null:grossPositionValueExact(p);
   if(market!==null)result.bookGain=exact(units(market)-basis);
@@ -80,12 +82,22 @@ export function positionResults(p,model){
 }
 function resultMarkup(p,model,esc,money){
  if(!(securityKind(p)||p.kind==='crypto')||p.wallet?.enabled||['excluded','liability'].includes(p.valuationMode))return '';
- const {realized,unitCost,bookGain}=positionResults(p,model);
+ const {realized,unitCost,bookGain,basisExact}=positionResults(p,model,{includeBasis:true});
+ let ratios='';
+ if(Number(p.quantityExact)>0&&model.bookings?.length&&importedPositions(model).some(row=>row.id===p.id)){
+  const percent=new Intl.NumberFormat('de-AT',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2});
+  const label=(amount,total)=>amount!=null&&total!=null&&units(total)>0n?
+   esc(percent.format(Number(exact(div(units(amount),units(total)))))):'offen';
+  const incomplete=model.positions.some(hasMissingPositionValue)||model.journalEntries.some(e=>e.status==='unresolved-clearing');
+  const total=incomplete?null:positionValuation(model.positions).totalExactEUR;
+  ratios='<p class="position-detail-note" data-csv-ratios>Buchgewinn in % · '+label(bookGain,basisExact)+
+   ' · Depotgewicht · '+label(incomplete?null:grossPositionValueExact(p),total)+'</p>';
+ }
  const rows=[['Realisiert aus Verkäufen',realized],['Buchgewinn',bookGain]];
  if(Number(p.quantityExact??p.quantity)>0)rows.push(['Einstand je Stück',unitCost]);
  return '<dl class="position-detail-grid position-results">'+rows.map(([name,value])=>
   '<div><dt>'+name+'</dt><dd><strong>'+esc(value===null?'offen':money(Number(value)))+'</strong></dd></div>').join('')+
-  '</dl><p class="position-detail-note">Journal-Auswertung nach FIFO · keine Steuerberechnung</p>';
+  '</dl>'+ratios+'<p class="position-detail-note">Journal-Auswertung nach FIFO · keine Steuerberechnung</p>';
 }
 
 export function positionDetailMarkup(p,model,{esc,money,quant}){

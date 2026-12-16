@@ -139,7 +139,7 @@ export async function loadCSVValuations(model,{directories,enabled=true,online=t
   try{catalog=await loadAllCrypto({key:model.settings.coinGeckoKey,fetcher});}catch{/* keep explicit assignment available */}
  }
  if(!isCurrent())return null;
- const fx=Object.create(null),fxCash=new Map();
+ const fx=Object.create(null),converted=new Map(),fxPositions=[...cash];
  const mapped=new Map(),pending=new Map(),histories=Object.create(null);
  for(const original of selected){
   const p=resolveCSVInstrument(original,directories,catalog);
@@ -151,6 +151,9 @@ export async function loadCSVValuations(model,{directories,enabled=true,online=t
     const h=localHistoricalPrices(model,original);
     const point=h.points.filter(q=>q.valuationDate!==null).at(-1);
     if(point&&h.currency===original.currency){
+     // A confirmed local listing may be denominated differently from the
+     // execution. Its currency needs evidence even without a cash account.
+     if(securities.includes(original.kind)&&h.currency!=='EUR')fxPositions.push(local);
      update([local],{price:point.total,asOf:point.valuationDate??point.date,source:h.source,
       quality:h.provenance?'provider-timestamp':'local-csv'});
     }
@@ -175,10 +178,10 @@ export async function loadCSVValuations(model,{directories,enabled=true,online=t
   }
  }
  function result(loading=false){
-  const view={...model,positions:model.positions.map(p=>mapped.has(p.id)?{...mapped.get(p.id)}:fxCash.get(p.id)??p),csvSessionHistories:{...histories},csvSessionFX:{...fx}};
+  const view={...model,positions:model.positions.map(p=>converted.get(p.id)??(mapped.has(p.id)?{...mapped.get(p.id)}:p)),csvSessionHistories:{...histories},csvSessionFX:{...fx}};
   const current=selected.filter(active).filter(p=>priceQuality(mapped.get(p.id)??p).state==='confirmed').length;
   const missingIds=selected.filter(p=>active(p)&&!mapped.has(p.id)&&priceQuality(p).state!=='confirmed').map(p=>p.id);
-  const fxOpen=cash.filter(p=>active(p)&&positionFX(fxCash.get(p.id)??p).state!=='known').length;
+  const fxOpen=fxPositions.filter(p=>active(p)&&positionFX(converted.get(p.id)??p).state!=='known').length;
   return {view,loading,current,missingIds,fxOpen,total:selected.filter(active).length,
    mapped:[...mapped.values()].filter(active).length,histories:Object.keys(histories).length};
  }
@@ -237,9 +240,9 @@ export async function loadCSVValuations(model,{directories,enabled=true,online=t
  }
  if(!isCurrent())return null;
  // Request fixed public windows. Do not encode trade dates or balances in URLs.
- for(const currency of new Set(cash.map(p=>p.currency))){
+ for(const currency of new Set(fxPositions.map(p=>p.currency))){
   if(!isCurrent())return null;
-  const rows=cash.filter(p=>p.currency===currency);
+  const rows=fxPositions.filter(p=>p.currency===currency);
   if(rows.some(withinWindow))try{
    const points=await historicalExchangeRates(currency,first,today,fetcher,{attempts:1});
    fx[currency]=points.filter(r=>r.date===r.referenceDate);
@@ -251,11 +254,11 @@ export async function loadCSVValuations(model,{directories,enabled=true,online=t
    const index=historicalFxIndex(model,{fxByCurrency:fx}).get(currency);
    if(index?.conflicts.has(q.date)||index?.fx.has(q.date)&&Number(index.fx.get(q.date))!==q.rate)continue;
    for(const p of rows)if(active(p)&&positionFX(p).state==='unknown')
-    fxCash.set(p.id,{...p,fxRate:q.rate,fxRateExact:String(q.rate),fxSource:q.source,fxRateDate:q.date});
+    converted.set(p.id,{...p,fxRate:q.rate,fxRateExact:String(q.rate),fxSource:q.source,fxRateDate:q.date});
   }catch{/* Never substitute a current rate for a dated journal rate. */}
  }
  if(!isCurrent())return null;
- if(crypto.length<live.length||cash.length)await progress(result(true));
+ if(crypto.length<live.length||fxPositions.length)await progress(result(true));
  // Existing cache and provider coordinator pace requests. No automatic
  // retention of provider data or replacement of an imported local series.
  let lastReport=Date.now();

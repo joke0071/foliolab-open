@@ -199,3 +199,34 @@ test('Xetra IS3N and 5MVL cannot borrow each other’s quote identity, even with
   assert.equal(JSON.stringify(m),before);
  }
 });
+
+test('USD ETF with its own local closes needs dated FX without a USD account or a USD trade',async()=>{
+ // The execution is in EUR. The subsequent local listing and its price series
+ // are in USD. The current reference is deliberately different from both days.
+ const settled={...flatexCash,buffer:Buffer.from(flatexCash.buffer.toString().replace(';100;EUR',';21,75000001;EUR'))};
+ const m=plan([depot,settled]).draft,p=m.positions.find(p=>p.isin);
+ assert.deepEqual(m.positions.filter(p=>p.kind==='cash').map(p=>[p.currency,p.quantityExact]),[['EUR','0']]);
+ Object.assign(p,{kind:'etf',currency:'USD',fxRate:null,fxRateExact:'UNKNOWN'});
+ const date=n=>new Date(Date.now()-864e5*n).toISOString().slice(0,10);
+ const points=[3,2,1].map((n,i)=>({date:date(n),total:100+10*i}));
+ m.priceHistories[p.id]={source:'CSV (selbst geprüft)',currency:'USD',points};
+ const before=JSON.stringify(m),requests=[];
+ const fetcher=async input=>{
+  const url=new URL(input);requests.push(url);
+  return Response.json({base:'USD',date:date(0),rates:url.pathname.endsWith('/latest')?
+   {EUR:0.95}:{[date(3)]:{EUR:0.8},[date(1)]:{EUR:0.9}}});
+ };
+ const values=result=>historicalWealthView(result.view,'auto',{today:date(0)}).projection.days.slice(-4).map(d=>d.totalEURExact);
+ const off=await loadCSVValuations(m,{directories:[],enabled:false,fetcher});
+ assert.deepEqual(values(off),[null,null,null,null]);
+ assert.equal(off.fxOpen,1);
+ assert.equal(requests.length,0);
+ const result=await loadCSVValuations(m,{directories:[],fetcher});
+ assert.deepEqual(values(result),['160',null,'216',null]);
+ assert.equal(result.fxOpen,0);
+ assert.equal(requests.length,2);
+ assert.ok(requests.every(u=>u.hostname==='api.frankfurter.dev'&&u.search==='?base=USD&symbols=EUR'));
+ assert.equal(result.view.positions[0].fxRate,0.95);
+ assert.equal(result.view.positions[0].fxRateDate,date(0));
+ assert.equal(JSON.stringify(m),before);
+});

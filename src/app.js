@@ -596,7 +596,7 @@ function syncPortfolioState(){
    state.current<state.total?'Kursquelle unter Mehr prüfen oder lokale Kurse importieren.':'';
   const current=state.total?state.current+' von '+state.total+' Positionen mit bestätigtem Kurs · ':'';
   csvStatus.textContent='CSV · '+current+state.histories+(state.histories===1?' Kursreihe':' Kursreihen')+
-   ' in dieser Sitzung. '+(state.fxOpen?'EUR-Umrechnung für '+state.fxOpen+' Konten offen. ':'')+reason;
+   ' in dieser Sitzung. '+(state.fxOpen?state.fxOpen+(state.fxOpen===1?' EUR-Umrechnung offen. ':' EUR-Umrechnungen offen. '):'')+reason;
   if(!state.loading&&state.enabled&&state.online){
    const retry=document.createElement('button');
    retry.className='link-button';retry.type='button';retry.textContent='CSV-Kurse prüfen';
@@ -895,7 +895,7 @@ function dateLabel(date){const d=new Date(date+'T12:00:00Z');return Number.isNaN
 let wealthBasis='auto',wealthKey='',wealthCached;
 function wealthView(){
  const model=valuationView();
- const key=JSON.stringify([wealthBasis,model.positions,model.accounts,model.openingPositions,model.journalEntries,model.bookings,model.walletHistory,model.priceHistories,model.csvSessionHistories,model.csvSessionFX,model.snapshots,model.externalCashFlows]);if(key!==wealthKey){wealthCached=historicalWealthView(model,wealthBasis);wealthKey=key;}return wealthCached;}
+ const key=JSON.stringify([new Date().toISOString().slice(0,10),wealthBasis,model.positions,model.accounts,model.openingPositions,model.journalEntries,model.bookings,model.walletHistory,model.priceHistories,model.csvSessionHistories,model.csvSessionFX,model.snapshots,model.externalCashFlows]);if(key!==wealthKey){wealthCached=historicalWealthView(model,wealthBasis);wealthKey=key;}return wealthCached;}
 const historyBasisPreference='foliolab-open-history-basis';
 let modelHistorySelected=false,modelHistoryKey='',modelHistoryCached;
 let historyChartStyle='auto';
@@ -1177,6 +1177,16 @@ function renderHistory(){
   (priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':'')+
   (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><a class="history-action-link" href="?page=positions" data-history-holdings>Bestände prüfen →</a>':'')+
   (samples.length&&wealth.basis==='reconstructed'&&!missing.length?'<p>Die angezeigten Werte sind durch Bestände und Kurse belegt.</p>':'');
+ const closing=days.at(-1);
+ if(!modelHistorySelected&&closing&&Object.hasOwn(closing,'capitalEURExact')){
+  const amount=v=>v===null?'offen':money(Number(v));
+  const detail=document.createElement('p');
+  detail.dataset.dailyJournal='';
+  detail.textContent='Journal bis '+calendarDateLabel(closing.date)+' · Gebuchte Nettozuflüsse seit Beginn '+
+   amount(closing.capitalEURExact)+' · FIFO-Einstand der Anlagen '+amount(closing.investmentCostEURExact)+
+   ' · Buchgewinn '+amount(closing.bookGainEURExact);
+  $('coverageEvidence').append(detail);
+ }
  renderRiskAndBridge(gain,Boolean(model.positions.length),days.some(d=>d.totalEURExact===null));
  const relative=historyUnit==='percent';
  const estimateOption=$('historyEstimates'),eligibleForEstimates=!modelHistorySelected&&wealthBasis==='auto';

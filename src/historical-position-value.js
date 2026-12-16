@@ -19,8 +19,8 @@ export function historicalProviderCapability({provider,currency,listingConfirmed
  }
  return {canFetchSymbol:!reasons.length,canFetchRange:!reasons.length,hasBrowserTransportOrUserWorker:provider==='csv'||browserTransport,currency,coverage:reasons.length?'unconfirmed':'available',licenseState,quotaStatus,reasons};
 }
-export function historicalJournalReplay(model){
- try{return replayJournalQuantities(model,{includeTimeline:true});}
+export function historicalJournalReplay(model,costPeriod=null){
+ try{return replayJournalQuantities(model,{includeTimeline:true,costPeriod});}
  catch{return null;}
 }
 
