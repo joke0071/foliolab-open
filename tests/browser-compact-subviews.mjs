@@ -167,8 +167,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await fits('Datenschutz');
    await section('moreSources');
    assert.equal(await p.locator('#catalogEntry').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
-   assert.equal(await p.locator('#marketSettings').evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
-   assert.equal(await p.locator('#dataSourcesPanel').evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
+   assert.equal(await p.locator('#marketSettings').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+   assert.equal(await p.locator('#dataSourcesPanel').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
    const hintGap=await p.locator('#autoRefreshHelp').evaluate(el=>el.getBoundingClientRect().top-document.getElementById('autoRefresh').getBoundingClientRect().bottom);
    assert.ok(hintGap>=0&&hintGap<=8,'interval explanation gap '+hintGap);
    await section('moreAccounts');
@@ -203,7 +203,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const quotes=p.locator('#marketQuoteEvidence');
    assert.equal(await quotes.evaluate(el=>el.open),false);
    assert.deepEqual(await quotes.evaluate(el=>[getComputedStyle(el).borderTopWidth,getComputedStyle(el).borderBottomWidth]),['1px','0px']);
-   assert.equal(await p.locator('#dataSourcesPanel').evaluate(el=>getComputedStyle(el).borderBottomWidth),'1px');
+   assert.equal(await p.locator('#dataSourcesPanel').evaluate(el=>getComputedStyle(el).borderBottomWidth),'0px');
    await p.locator('#marketQuoteEvidence > summary').click();
    assert.match(await p.locator('#marketQuoteEvidence').innerText(),/27\.11\.2026/);
    await p.locator('#marketQuoteEvidence > summary').click();

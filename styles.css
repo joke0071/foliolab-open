@@ -2044,7 +2044,10 @@
 /* Eight desktop period targets need 386px before card padding. Keep accounts
    full width below 1180px, and reserve 430px for their card in the wide grid. */
 @media(min-width:1180px){#dashboardPage .dashboard-overview{grid-template-columns:minmax(0,1.55fr) minmax(430px,1fr)}}
-@media(max-width:720px){#dashboardPage .dashboard-overview,#dashboardPage .dashboard-side{gap:12px}}
+@media(max-width:720px){
+ #dashboardPage .dashboard-overview,#dashboardPage .dashboard-side{gap:12px}
+ #dashboardPage .dashboard-overview{margin-top:12px}
+}
 @media(max-width:420px){#dashboardPage .dashboard-allocation .donut{width:12.8em;height:12.8em;flex-basis:12.8em}#dashboardPage .dashboard-allocation .donut-inner{width:8.8em;height:8.8em}}
 @media(max-width:360px){#dashboardPage .dashboard-allocation .alloc-legend{flex:1 1 auto}}
 

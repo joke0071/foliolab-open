@@ -249,6 +249,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
         assert.ok(Math.abs(depotBox.width-depotBody.width)<=1);
         assert.ok(state==='empty'?Math.abs(depotBody.width-1040)<=1:depotBody.width>1040);
        }
+       if(width<=720){
+        const chart=await page.locator('.dashboard-history').boundingBox();
+        assert.ok(Math.abs(chart.y-depotBox.y-depotBox.height-12)<1,id+' mobile card gutter');
+       }
        const below=page.locator('.dashboard-history,#allocationHead,.dashboard-providers,.allocation-units');
        const shared=await below.elementHandles();
        const visible=()=>Promise.all(shared.map(el=>el.isVisible()));
