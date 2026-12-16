@@ -18,6 +18,9 @@ for(const engine of engines){
    const {blankModel,backup,createProvider,createAccount,createPosition}=await import('/src/model.js'),{openPortfolioDB,retirePortfolioCredentials,readPortfolioRecord}=await import('/src/atomic-storage.js');
    const m=blankModel();m.providers.push(createProvider({id:'p',name:'Synthetic retirement broker'}));m.accounts.push(createAccount({id:'a',providerId:'p',name:'Synthetic depot',type:'securities'},m));m.positions.push(createPosition({id:'asset',providerId:'p',accountId:'a',kind:'etf',name:'Vanguard FTSE All-World',symbol:'VWCE',isin:'IE00BK5BQT80',mic:'XETR',exchange:'Xetra',quantity:'1.123456789012345678',price:100,quoteSource:'FMP',quoteAsOf:'2026-10-30',fmpSymbol:'VWCE.DE',eodhdSymbol:'VWCE.XETRA'},m));
    const settings={...m.settings,autoRefresh:false,securitySource:'twelve',fmpKey:'SYNTHETIC_REMOVED_FMP',twelveKey:'SYNTHETIC_REMOVED_TWELVE',eodhdKey:'SYNTHETIC_REMOVED_EODHD',alphaVantageKey:'SYNTHETIC_ACTIVE_ALPHA',marketstackKey:'SYNTHETIC_ACTIVE_MARKETSTACK',coinGeckoKey:'SYNTHETIC_ACTIVE_CG',eodhdWorkerEndpoint:'https://own.workers.dev',eodhdWorkerAccessToken:'SYNTHETIC_ACTIVE_WORKER_TOKEN_12345'};
+   // This fixture models an existing installation, including its canonical storage marker.
+   const {MODE_KEY,MODE_VALUE}=await import('/src/browser-portfolio-storage.js');
+   localStorage.setItem(MODE_KEY,MODE_VALUE);
    const db=await openPortfolioDB(),original={schemaVersion:1,revision:7,raw:backup(m),settings,deleted:false,updatedAt:'2026-10-30T12:00:00Z'};
    await new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite');tx.objectStore('records').put(original,'portfolio');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);});
    const put=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(){throw new DOMException('synthetic quota','QuotaExceededError');};
