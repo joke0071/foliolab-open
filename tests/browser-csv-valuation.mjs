@@ -24,9 +24,16 @@ export async function csvValuationBrowser(browser,base){
    await ctx.route('**/*',async route=>{
     const url=new URL(route.request().url());
     if(url.origin===new URL(site).origin){
-     const path=url.pathname+url.search;
+     // A WebKit file read can expose a blob: URL with the page's origin.
+     // Its pathname is an absolute URL. Only the browser can read that blob.
+     if(url.protocol==='blob:')return route.continue();
+     assert.equal(url.protocol,'https:');
+     const target=new URL(base);
+     target.pathname=url.pathname;
+     target.search=url.search;
+     const path=target.href;
      if(!files.has(path)){
-      const response=await fetch(new URL(path,base));
+      const response=await fetch(target,{redirect:'error'});
       files.set(path,{status:response.status,contentType:response.headers.get('content-type'),body:Buffer.from(await response.arrayBuffer())});
      }
      return route.fulfill(files.get(path));
