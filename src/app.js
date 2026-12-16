@@ -28,7 +28,7 @@ import {blockedReasonsMarkup} from './blocked-reasons-ui.js';
 import {flatexNativeMarkup,reviewNativeFlatexBindings,flatexNativeSimulationMarkup} from './flatex-native-ui.js';
 import {inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {inspectNativeFlatexOrderLinks} from './flatex-settlements.js';
-import {createCSVAnalysis,planBookingFileSelection} from './shared-import.js';
+import {createCSVAnalysis,planBookingFileSelection,displayProviderKey} from './shared-import.js';
 import {bookingPurchaseEvidence,purchaseReceiptBookings,combineUnifiedBitcoinDocuments} from './unified-bitcoin.js';
 import {bitpandaMarkup} from './bitpanda-preview-ui.js';
 import {createBitpandaImportUI} from './bitpanda-import-ui.js';
@@ -449,7 +449,13 @@ function enterSection(section,{focus=true}={}){
  if(!focus)scrollToPageStart(compact);
 }
 document.querySelector('.skip-to-content').addEventListener('click',event=>{
- if(sectionHash(page)){event.preventDefault();$('mainContent').focus();}
+ if(event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+ // Native fragment navigation can trigger popstate and focus the page title again.
+ event.preventDefault();
+ if(!routeHash(page)&&location.hash!=='#mainContent')history.pushState(null,'','#mainContent');
+ const main=$('mainContent');
+ main.focus({preventScroll:true});
+ main.scrollIntoView({block:'start',behavior:'instant'});
 });
 $('sectionNav').addEventListener('keydown',event=>{
  const links=[...event.currentTarget.children],index=links.indexOf(event.target);
@@ -1956,6 +1962,16 @@ function renderAccountEvidence(row,account,expanded){
  const facts=['Positionen: '+row.positions+' (davon '+row.archived+' archiviert)','Geldpositionen: '+row.cash,'Positionen mit Kursprüfbedarf: '+row.quoteReview,'Positionen mit gemeldetem Historienprüfbedarf: '+row.historyReview,'Positionen ohne gespeicherte Eröffnung: '+row.openingAbsent,'Eröffnungen ohne eigenes Datum: '+row.openingUndated,'Käufe/Verkäufe mit unbekannten Nebenkosten: '+row.tradeCostsUnknown,'Buchungen mit Importherkunft: '+row.imported,'Ein-/Auszahlungen ohne interne Transferzuordnung: '+row.unmatchedCashMovements];
  return '<section class="account-evidence-body"><h3>Datenstand</h3><ul>'+facts.map(text=>'<li>'+esc(text)+'</li>').join('')+'</ul><p class="small-help">Kein vollständiger Bank- oder Walletabgleich bestätigt. Eröffnungsdatum, historische Kurse, Wechselkurse und Anschaffungswerte müssen für den jeweiligen Zeitraum belegt sein. Importherkunft allein belegt keine vollständige Historie. Nicht zugeordnete Ein-/Auszahlungen können externe Geldflüsse sein.</p><div class="settings-actions"><button type="button" class="btn outline" data-action="view-account" data-id="'+esc(account.id)+'">Positionen prüfen</button>'+linkedBookingsButton('account',account.id)+(row.unmatchedCashMovements?'<button type="button" class="btn outline" data-action="account-transfer-review">Transferzuordnung prüfen</button>':'')+'</div></section>';
 }
+function providerTypeLabel(provider){
+ const key=displayProviderKey(provider);
+ if(provider.type==='bank'||provider.type==='wallet')return types[provider.type];
+ switch(key){
+  case 'flatex':return types.broker;
+  case 'ledger':return provider.type==='broker'?types.broker:types.wallet;
+  case 'bittr':case 'kraken':case 'bitpanda':return 'Krypto-Börse';
+  default:return types[provider.type]||types.other;
+ }
+}
 function renderSettings(){
  if(sectionHash('more')==='#moreSources')securityCatalog.refresh();
  updateConnectionTiles();
@@ -1968,14 +1984,14 @@ function renderSettings(){
  const expanded=new Set([...settings.querySelectorAll('details[open][data-provider-settings]')].map(x=>x.dataset.providerSettings));
  settings.innerHTML=model.providers.length?model.providers.map(p=>{
   const accounts=model.accounts.filter(a=>a.providerId===p.id);
-  const children=accounts.map(a=>'<details class="account-entry account-evidence advanced-apis" data-account-evidence="'+esc(a.id)+'"'+(expandedAccounts.has(a.id)?' open':'')+'><summary><span class="settings-glyph" aria-hidden="true">'+svg(a.type==='wallet'?'wallet':a.type==='securities'?'asset-etf':'bank',17)+'</span><span><strong>'+esc(a.name)+'</strong> <small>· '+esc(accountTypes[a.type]||accountTypes.other)+'</small>'+cashTermsAccountHint(a,esc)+'</span></summary>'+
+  const children=accounts.map(a=>'<details class="account-entry account-evidence advanced-apis" data-account-evidence="'+esc(a.id)+'"'+(expandedAccounts.has(a.id)?' open':'')+'><summary><span class="settings-glyph" aria-hidden="true">'+svg(a.type==='wallet'?'wallet':a.type==='securities'?'asset-etf':'bank',17)+'</span><span><strong>'+esc(a.name)+'</strong> <small>'+esc([accountTypes[a.type],['checking','savings'].includes(a.type)?a.currency:null].map(v=>v?.trim()).filter(Boolean).join(' · '))+'</small>'+cashTermsAccountHint(a,esc)+'</span></summary>'+
    '<div class="settings-actions account-own-actions"><button type="button" class="row-btn" data-action="edit-account" data-id="'+esc(a.id)+'" aria-label="Konto bearbeiten">'+svg('pencil',15)+'</button>'+
    '<button type="button" class="row-btn" data-action="delete-account" data-id="'+esc(a.id)+'" aria-label="Konto löschen">'+svg('trash',15)+'</button></div>'+renderAccountEvidence(evidence.get(a.id),a,true)+'</details>').join('');
   return '<div class="setting-provider provider-settings-row">'+
    '<details class="provider-settings-group" data-provider-settings="'+esc(p.id)+'"'+(expanded.has(p.id)?' open':'')+'>'+
-   '<summary><span class="settings-glyph" aria-hidden="true">'+svg(p.type==='wallet'?'wallet':p.type==='broker'?'asset-etf':'bank',17)+'</span><strong>'+esc(p.name)+'</strong><small>'+esc(types[p.type]||types.other)+' · '+accounts.length+(accounts.length===1?' Konto':' Konten')+'</small></summary>'+
+   '<summary><span class="settings-glyph" aria-hidden="true">'+svg(p.type==='wallet'?'wallet':p.type==='broker'?'asset-etf':'bank',17)+'</span><strong>'+esc(p.name)+'</strong><small>'+esc(providerTypeLabel(p))+' · '+accounts.length+(accounts.length===1?' Konto':' Konten')+'</small></summary>'+
    '<div class="provider-settings-accounts">'+(children||'<p class="small-help">Noch keine Konten.</p>')+'</div>'+
-   '<button type="button" class="btn outline selection-danger provider-delete-action" data-action="delete-provider" data-id="'+esc(p.id)+'">Anbieter löschen</button></details>'+
+   '<div class="provider-footer"><button type="button" class="btn outline selection-danger provider-delete-action" data-action="delete-provider" data-id="'+esc(p.id)+'">Anbieter löschen</button></div></details>'+
    '<div class="settings-provider-actions"><button class="row-btn" data-action="edit-provider" data-id="'+esc(p.id)+'" title="Anbieter bearbeiten" aria-label="Anbieter bearbeiten">'+svg('pencil',15)+'</button></div></div>';
  }).join(''):'<article id="accountSetupIntro" class="portfolio-start-card" aria-labelledby="accountSetupTitle">'+
   '<h2 id="accountSetupTitle">Mit Konten &amp; Anbietern starten</h2>'+
@@ -2059,7 +2075,7 @@ async function confirmLegacyQuoteRepair(positionId,field,button){
  finally{button.disabled=false;}
 }
 function syncBackupHeaderAction(){
- $('headBackup').hidden=$('systemBackupStrip').hidden||!$('installButtonMobile').hidden;
+ $('headBackup').hidden=$('systemBackupStrip').hidden;
 }
 function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summaryOnly=false}={}){
  const element=$('backupStatus');
@@ -2087,7 +2103,7 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  const driveLabel=driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):remote.error?'Drive-Status prüfen':remote.offline?'Offline':remote.connected?'Ordner oder Backup-Passwort prüfen':'Nicht verbunden';
  const stations=[
   ['headLocalStorage','Lokal',storageLabel,storageTone],
-  ['headLocalBackup','Backup',localBackupLabel,localBackupAt?'ok':'open'],
+  ['headLocalBackup',state==='saved'?'Backup gesichert':'Backup offen',localBackupLabel,localBackupAt?'ok':'open'],
   ['headDriveStorage','Drive',driveLabel,connected?'ok':'idle']
  ];
  for(const [id,label,description,tone] of stations){
@@ -2096,7 +2112,7 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
   station.title=description;
   station.setAttribute('aria-label',label+' · '+description);
  }
- $('headBackup').textContent=state==='saved'?'✓ Gesichert':state==='empty'?'':'⚠ Backup offen';
+ $('headBackup').textContent=state==='saved'?'Backup gesichert':state==='empty'?'':'Backup offen';
  const backupStrip=$('systemBackupStrip');
  backupStrip.dataset.tone=!hasLocalData?'neutral':storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
  backupStrip.hidden=$('systemAccountCount').hidden=$('systemSourceStatus').hidden=!hasPortfolioEntries;

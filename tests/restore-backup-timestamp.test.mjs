@@ -46,7 +46,7 @@ test('Drive restore rejects a destination revision that changes while making the
  assert.equal(h.ctx.model.positions[0].quantityExact,'123.45');
 });
 test('Actual backup creation keeps the existing timestamp and counter behavior',()=>{
- const h=setup({existing:true,previous:old});vm.runInContext('backupDone()',h.ctx);assert.equal(h.storage.get(marker),now);assert.equal(h.storage.get(counter),'0');assert.equal(h.legend.textContent,'✓ Gesichert');assert.equal(h.stations.headLocalBackup.dataset.state,'ok');assert.match(h.label.textContent,/Zuletzt für einen Download erstellt/);
+ const h=setup({existing:true,previous:old});vm.runInContext('backupDone()',h.ctx);assert.equal(h.storage.get(marker),now);assert.equal(h.storage.get(counter),'0');assert.equal(h.legend.textContent,'Backup gesichert');assert.equal(h.stations.headLocalBackup.dataset.state,'ok');assert.match(h.label.textContent,/Zuletzt für einen Download erstellt/);
 });
 test('Refreshing backup indicators leaves an active restore message in place',()=>{
  const h=setup();

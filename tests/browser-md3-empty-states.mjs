@@ -67,7 +67,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    for(const selector of ['#systemAccountCount','#systemBackupStrip','#systemSourceStatus']){
     assert.equal(await page.locator(selector).isVisible(),filled,selector);
    }
-   await hidden('#headBackup');
+   assert.equal(await page.locator('#headLocalBackup #headBackup').isVisible(),filled);
    const install=header.locator('#installButtonMobile');
    assert.equal(await install.innerText(),'Installieren');
    await install.waitFor({state:'visible'});
@@ -124,19 +124,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    if(filled){
     assert.equal(await page.locator('#systemAccountCount').innerText(),'1 Anbieter · 1 Konto');
     const strip=header.locator('#systemBackupStrip');
-    assert.deepEqual(await strip.locator('a').allInnerTexts(),['Lokal','Backup','Drive']);
-    const css=await strip.evaluate(el=>{
-     const style=getComputedStyle(el);
-     return {radius:style.borderRadius,border:style.borderWidth,background:style.backgroundImage,
-      stations:[...el.querySelectorAll('a')].map(link=>{
-       const station=getComputedStyle(link);
-       return [station.borderWidth,station.backgroundColor];
-      })};
-    });
-    assert.equal(css.radius,'9999px');
-    assert.equal(css.border,'1px');
-    assert.match(css.background,/^linear-gradient/);
-    assert.deepEqual(css.stations,Array(3).fill(['0px','rgba(0, 0, 0, 0)']));
+    assert.deepEqual(await strip.locator('a').allInnerTexts(),['Lokal','Backup offen','Drive']);
+    assert.ok(await strip.evaluate(el=>getComputedStyle(el).gap==='8px'&&[...el.querySelectorAll('a')].every(link=>{
+     const station=getComputedStyle(link);
+     return station.borderRadius==='9999px'&&station.backgroundColor!=='rgba(0, 0, 0, 0)'&&link.offsetHeight-2*parseFloat(station.borderTopWidth)===32;
+    })));
    }
    assert.equal(await header.locator('#systemDescription').innerText(),'Konten, Backups, Quellen und Datenschutz');
    if(process.env.UI_MORE_SCREENSHOTS){
@@ -401,7 +393,80 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   }
   assert.equal(await installedPage.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');
   await installed.close();
+  // A separate synthetic portfolio must not inherit the previous download marker.
+  const fresh=await browser.newContext({reducedMotion:'reduce',serviceWorkers:'block',hasTouch:true});
+  await fresh.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
+  await checkProviders(fresh,engine);
+  await fresh.close();
   await materialMobileContract(browser,base);
   console.log(engine+': MD3 empty and filled states · 5 tabs × 5 widths · 16px empty entry cards · reopen · allocation plan hidden/open/hidden · filtered journal, first asset and booking, Drive route and file pickers PASS');
  }finally{await browser.close();}
+}
+
+async function checkProviders(context,engine){
+ const page=await context.newPage();
+ await page.goto(base);
+ await page.waitForFunction(()=>!document.querySelector('.layout').inert);
+ await page.evaluate(async()=>{
+  const {blankModel,createProvider,createAccount}=await import('/src/model.js');
+  const {sharedSourceKey}=await import('/src/shared-import.js');
+  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+  const m=blankModel();
+  for(const [key,name] of [['bittr','Bittr'],['kraken','Import umbenannt'],['ledger','Ledger Live'],['flatex','Flatex AT'],['bitpanda','Bitpanda'],['custom','Kein Kraken']]){
+   const id=key==='kraken'?'csv-p-'+sharedSourceKey(key):key;
+   m.providers.push(createProvider({id,name,type:key==='bitpanda'?'broker':'other'}));
+   if(key==='bittr')for(const [name,type] of [['Bittr','exchange'],['Spot','exchange'],['Fiatkonto EUR','checking'],['Earn','exchange']]){
+    m.accounts.push(createAccount({providerId:id,name,type},m));
+   }
+  }
+  const storage=new PortfolioStorage();await storage.initialize();
+  try{await storage.save(m);}finally{storage.close();}
+ });
+ await page.goto(new URL('?page=more',base).href);
+ await page.locator('#providerSettings summary').first().waitFor();
+ await page.waitForFunction(()=>!document.querySelector('.layout').inert&&document.getElementById('portfolioStorageState').textContent.includes('IndexedDB aktiv'));
+ const skip=page.locator('.skip-to-content');
+ await page.keyboard.press('Tab');
+ assert.ok(await skip.evaluate(e=>e.matches(':focus-visible')&&getComputedStyle(e).outlineStyle!=='none'&&e.getBoundingClientRect().top>=0));
+ await page.keyboard.press('Enter');
+ assert.ok(await page.locator('#mainContent').evaluate(e=>e===document.activeElement&&getComputedStyle(e).outlineStyle!=='none'));
+ const providers=page.locator('[data-provider-settings]');
+ assert.deepEqual(await providers.locator(':scope>summary small').evaluateAll(ns=>ns.map(e=>e.textContent.split(' · ')[0])),
+  ['Krypto-Börse','Krypto-Börse','Wallet-Anbieter','Broker','Krypto-Börse','Sonstiges']);
+ const group=providers.first();
+ await group.locator(':scope>summary').press('Enter');
+ const children=group.locator('[data-account-evidence]>summary');
+ assert.equal(await children.count(),4);
+ assert.deepEqual(await children.locator('small').allTextContents(),['Kryptobörsenkonto','Kryptobörsenkonto','Giro- oder Verrechnungskonto · EUR','Kryptobörsenkonto']);
+ for(const color of ['dark','light']){
+  await page.locator('#deviceDisplay input[value='+color+']').click();
+  for(const width of [360,412,1440]){
+   await page.setViewportSize({width,height:900});
+   for(const connected of [false,true]){
+    await page.evaluate(connected=>{
+     window.FolioDriveBackup.getStatus=()=>({configured:true,vaultConfigured:true,ready:connected,connected});
+     window.dispatchEvent(new Event('foliolab-drive-status'));
+    },connected);
+    assert.equal(await page.locator('#headDriveStorage').getAttribute('data-state'),connected?'ok':'idle');
+    assert.equal(await page.locator('#headBackup').innerText(),'Backup offen');
+    assert.ok(await page.locator('.system-status-row').evaluate(row=>{
+     const [a,b]=[...row.children].map(n=>n.getBoundingClientRect());
+     return (innerWidth<=720?b.top>=a.bottom+8:b.left>=a.right+8)&&
+      [...row.querySelectorAll('a')].every(el=>el.offsetHeight===48&&el.scrollWidth<=el.clientWidth+1);
+    }));
+   }
+   await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
+   assert.ok(await children.evaluateAll(nodes=>nodes.every(el=>{
+    const rect=el.getBoundingClientRect(),icon=el.querySelector('.settings-glyph').getBoundingClientRect();
+    return rect.left>=el.closest('[data-provider-settings]').getBoundingClientRect().left+28&&
+     icon.width===28&&icon.height===28&&rect.height>=48&&el.scrollWidth<=el.clientWidth+1;
+   })));
+   assert.ok(await group.locator('.provider-footer').evaluate(e=>getComputedStyle(e).borderTopWidth==='1px'&&getComputedStyle(e).justifyContent==='flex-end'));
+   assert.equal(await page.locator('#accountCommands').evaluate(e=>getComputedStyle(e).marginTop),'16px');
+   assert.ok(await skip.evaluate(e=>getComputedStyle(e).clipPath!=='none'&&!e.matches(':focus-visible')));
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(process.env.UI_MORE_SCREENSHOTS)await page.screenshot({path:process.env.UI_MORE_SCREENSHOTS+'/'+engine+'-'+color+'-'+width+'-providers.png'});
+  }
+ }
+ await page.close();
 }

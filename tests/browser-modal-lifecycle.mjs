@@ -132,9 +132,11 @@ for (const name of names) {
    await install.click();
    await check('#installHelpDialog',install,{method:'button'});
 
+   await page.locator('#sectionNav [data-section=moreSources]').click();
    const source = page.locator('#sourceStatusInfoToggle');
    await source.click();
    await check('#sourceStatusInfo',source,{method:'backdrop'});
+   await page.locator('#sectionNav [data-section=moreAccounts]').click();
    for (const id of ['addProvider','addAccount']) {
     const opener = page.locator('#'+id);
     await opener.click();
