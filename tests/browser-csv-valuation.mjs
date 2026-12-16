@@ -81,18 +81,26 @@ export async function csvValuationBrowser(browser,base){
     assert.equal(requests.length,1);
     assert.equal(requests[0].searchParams.get('symbol'),'VWCE.DEX');
     assert.deepEqual([...requests[0].searchParams.keys()].sort(),['apikey','function','outputsize','symbol']);
+    assert.match(await p.locator('#totalValue').textContent(),/280,00/);
+    await p.locator('#dashboardSettlements').check();
     assert.match(await p.locator('#totalValue').textContent(),/358,25/);
+    await p.locator('#dashboardSettlements').uncheck();
     assert.equal(JSON.parse(saved.raw).positions.find(p=>p.isin).priceExact,'0');
     assert.deepEqual(await read(p),saved);
     // The previous try consumed the automatic budget. Reload must use only
     // the existing verified local EOD cache, including the original series.
     await p.reload();await ready(p);
     await p.locator('#csvValuationStatus').filter({hasText:'Automatischer Abruf pausiert'}).waitFor();
+    assert.match(await p.locator('#totalValue').textContent(),/280,00/);
+    await p.locator('#dashboardSettlements').check();
     assert.match(await p.locator('#totalValue').textContent(),/358,25/);
+    await p.locator('#dashboardSettlements').uncheck();
     assert.match(await p.locator('#csvValuationStatus').textContent(),/1 Kursreihe/);
     assert.equal(requests.length,1);assert.deepEqual(await read(p),saved);
     await p.locator('#mobileNav [data-page=bookings]').click();
    }else if(mode==='cash'){
+    assert.doesNotMatch(await p.locator('#totalHint').textContent(),/Kontostand offen/);
+    await p.locator('#dashboardSettlements').check();
     assert.match(await p.locator('#totalHint').textContent(),/Kontostand offen/);
     assert.doesNotMatch(await p.locator('#totalValue').textContent(),/200/);
     assert.equal(requests.length,0);

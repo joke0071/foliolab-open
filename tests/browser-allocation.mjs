@@ -32,8 +32,15 @@ try{
  for(const width of [320,360,390,430,720]){
   await page.setViewportSize({width,height:850});
   const bounds=el=>{const rect=el.getBoundingClientRect(),style=getComputedStyle(el);return [rect.left,rect.right,style.borderInlineStartWidth,style.borderRadius];};
-  const card=await page.locator('.dashboard-providers').evaluate(bounds);
-  assert.deepEqual(await page.locator('.dashboard-history').evaluate(bounds),card,'overview chart frame at '+width);
+  const card=await page.locator('.dashboard-history').evaluate(bounds);
+  assert.deepEqual(card.slice(2),['1px','24px'],'overview chart frame at '+width);
+  assert.deepEqual((await page.locator('.dashboard-providers').evaluate(bounds)).slice(0,3),
+   [...card.slice(0,2),'0px'],'unframed provider list aligns with the chart at '+width);
+  const providers=await page.locator('#providerOverview>.provider-accordion').evaluateAll(nodes=>nodes.map(el=>{
+   const rect=el.getBoundingClientRect();return [rect.left,rect.right,getComputedStyle(el).borderRadius];
+  }));
+  assert.ok(providers.length);
+  for(const provider of providers)assert.deepEqual(provider,[...card.slice(0,2),'16px']);
   assert.ok(await page.locator('#allocationHead .summary-bar').isVisible());
   for(const [route,label] of [['history',/Bewertung.*offen|keine Bewertung|Keine Bewertung/],['positions',/4 Positionen/]]){
    await page.locator('#mobileNav [data-page='+route+']').click();

@@ -396,9 +396,59 @@ function laterLedgerCredits(model,position,time,debit=false){
  return entries.size||!later?null:later;
 }
 
+// A missing redemption classification must not silently cancel a later
+// independently funded token payment. Cross-check the native ETH export
+// from zero, including unbooked debits. This proof never credits the
+// journal, unlocks the redemption, or supplies any cost or EUR value.
+function coveredTokenFees(rows){
+ const scopes=new Map(),redemptions=new Map(),covered=new Set();
+ for(const row of rows){
+  if(row.currency==='ETH'){
+   if(!scopes.has(row.accountRef))scopes.set(row.accountRef,[]);
+   scopes.get(row.accountRef).push(row);
+  }else if(row.currency?.toUpperCase()==='STETH'&&row.type==='OUT'){
+   const hash=importTransactionHash(row.txid);
+   redemptions.set(hash,redemptions.has(hash)?null:row);
+  }
+ }
+ for(const group of scopes.values()){
+  const roles=new Map();
+  let available=0n,credit=0n,last='',redemption=null;
+  for(const row of group.sort((a,b)=>(a.timestamp??'').localeCompare(b.timestamp??''))){
+   const hash=importTransactionHash(row.txid);
+   if(!row.timestamp||!row.accountIdentity||row.status!=='Confirmed'||!/^[0-9a-f]{64}$/.test(hash)||
+      row.issues.length||!['IN','OUT','FEES'].includes(row.type))break;
+   if(last!==row.timestamp){available+=credit;credit=0n;last=row.timestamp;}
+   const previous=roles.get(hash);
+   // A single receive plus a distinct gas line may share one transaction.
+   if(previous&&(previous.complete||previous.timestamp!==row.timestamp||previous.type===row.type||
+      previous.type==='OUT'||row.type==='OUT'))break;
+   roles.set(hash,previous?{complete:true}:row);
+   const amount=units(row.amountExact??'0'),fee=units(row.feeExact??'0');
+   if(amount<=0n||fee<0n)break;
+   if(row.type==='IN'){
+    const token=redemptions.get(hash);
+    if(redemptions.has(hash)){
+     if(!token||token.accountRef!==row.accountRef||token.timestamp!==row.timestamp||token.status!=='Confirmed'||
+        token.issues.length||token.feeExact!==null||units(token.amountExact??'0')<=0n||fee>amount)break;
+     // Even reserving the displayed fee must leave all later debits covered.
+     redemption=row.timestamp;
+     credit+=amount-fee;
+    }else credit+=amount;
+   }else{
+    if(row.feeExact===null||fee>amount||row.type==='FEES'&&amount!==fee)break;
+    available-=amount;
+    if(available<0n)break;
+    if(row.type==='FEES'&&redemption&&redemption<last)covered.add(row.observationId);
+   }
+  }
+ }
+ return covered;
+}
+
 // Resolve all debits against the position before that timestamp. A transaction
 // hash orders the rendering, but cannot decide which debit receives coverage.
-function* coveredLedgerGroups(model,groups,partial,findings,deferred){
+function* coveredLedgerGroups(model,groups,partial,findings,deferred,tokenFees){
  const bindings=new Map((model.csvSourceState?.bindings??[]).map(b=>[b.key,b.positionId]));
  const positionId=row=>{
   const key=digest([ledgerSource,row.accountRef,row.currency.toUpperCase()]);
@@ -427,7 +477,12 @@ function* coveredLedgerGroups(model,groups,partial,findings,deferred){
    const id=positionId(row);
    const amount=row.type==='OUT'?row.amountExact:feeOnly.has(row.type)?row.feeExact:null;
    if(amount)required.set(id,(required.get(id)??0n)+units(amount));
-   if(blocked.has(id))holds.set(id,'Vorgänger offen. Zuerst den früheren Bestand belegen.');
+   // The fee needs BOTH native source coverage and independent journal
+   // coverage. A prior ETH hold remains active for every other operation.
+   const gas=row.gasProof&&row.currency==='ETH'&&row.type==='FEES'&&tokenFees.has(row.observationId)&&
+    !latest.has(id)&&available.has(id)&&available.get(id).costBasisExact==null&&
+    !batch.some(other=>other!==group&&other.rows.some(r=>positionId(r)===id));
+   if(blocked.has(id)&&!gas)holds.set(id,'Vorgänger offen. Zuerst den früheren Bestand belegen.');
    else if(latest.get(id)>=time){
     const debit=Boolean(row.gasProof)||row.type==='OUT'&&['BTC','XRP'].includes(row.currency)&&
      /^[a-f0-9]{64}$/i.test(row.txid);
@@ -489,7 +544,7 @@ function* coveredLedgerGroups(model,groups,partial,findings,deferred){
  }
 }
 
-function ledgerOperations(model,operations,partial,findings,deferred,sourceGroups){
+function ledgerOperations(model,operations,partial,findings,deferred,sourceGroups,tokenFees){
  const grouped=new Map();
  for(const row of operations){
   const symbol=row.currency.toUpperCase(),[network]=nativeImportAsset(symbol);
@@ -533,7 +588,7 @@ function ledgerOperations(model,operations,partial,findings,deferred,sourceGroup
   if(saved){decision.status='existing';duplicates+=saved;continue;}
   pending.push({decision,rows,swap,outgoing,incoming,payload});
  }
- for(const {decision,rows,swap,outgoing,incoming,payload,supplement} of coveredLedgerGroups(model,pending,partial,findings,deferred)){
+ for(const {decision,rows,swap,outgoing,incoming,payload,supplement} of coveredLedgerGroups(model,pending,partial,findings,deferred,tokenFees)){
   const before=model.bookings.length;
   if(swap){
    const [out]=outgoing,[into]=incoming;
@@ -604,6 +659,6 @@ export function previewNativeWalletImport(model,{operations,receipts},{held=new 
  const ledger=ledgerEvents(draft,operations,held,partial,findings,receipts.length>0),deferred=[];
  for(const issue of findings.slice(prior))sourceGroups.push({provider:'Ledger Live',status:'open'});
  for(const reason of ledger.ignored)sourceGroups.push({provider:'Ledger Live',status:'info'});
- duplicates+=ledgerOperations(draft,ledger.rows,partial,findings,deferred,sourceGroups);
+ duplicates+=ledgerOperations(draft,ledger.rows,partial,findings,deferred,sourceGroups,coveredTokenFees(operations));
  return {draft:draft.bookings.length===model.bookings.length?model:draft,duplicates,findings,deferred,sourceGroups,excluded:[...new Set(ledger.ignored)]};
 }

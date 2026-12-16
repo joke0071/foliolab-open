@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {blankModel,createProvider,createAccount,createPosition,backup,safeImport,defaultSettings,totalEUR,money} from '../src/model.js';
+import {settlementView} from '../src/csv-holdings.js';
 import {storagePresentation} from '../src/header-status.js';
 import {aggregateValuePresentation} from '../src/quote-quality.js';
 const app=await readFile(new URL('../src/app.js',import.meta.url),'utf8');
@@ -50,9 +51,9 @@ test('Persistent header warning describes committed data while real storage fail
 });
 test('Actual shared desktop and mobile status keep the saved boundary visible after a display failure',()=>{
  const src=app.slice(app.indexOf('function valuationView(){'),app.indexOf('function render(){'));
- const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,{textContent:'',hidden:false});return nodes.get(id);};
+ const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,{textContent:'',hidden:false,closest:()=>({hidden:false})});return nodes.get(id);};
  let refreshes=0;
- const ctx=vm.createContext({csvGeneration:0,csvPrices:null,model:candidate(),$,loadFailure:null,otherTabChangedPortfolio:false,saving:false,lastStorageError:'',lastDisplayError:'Daten gespeichert. Anzeige prüfen.',headerStatus:{refresh(){refreshes++;}},portfolioStore:{isIndexedDB:true},document:{body:{classList:{toggle(){}}},querySelectorAll:()=>[]},aggregateValuePresentation,totalEUR,money});
+ const ctx=vm.createContext({csvGeneration:0,csvPrices:null,model:candidate(),$,settlementView,loadFailure:null,otherTabChangedPortfolio:false,saving:false,lastStorageError:'',lastDisplayError:'Daten gespeichert. Anzeige prüfen.',headerStatus:{refresh(){refreshes++;}},portfolioStore:{isIndexedDB:true},document:{body:{classList:{toggle(){}}},querySelectorAll:()=>[]},aggregateValuePresentation,totalEUR,money});
  vm.runInContext(app.slice(app.indexOf('const restoreReadbackHint='),app.indexOf('let headerStatus=')),ctx);
  vm.runInContext(src+'\nsyncPortfolioState()',ctx);
  for(const id of ['localPortfolioStatus','mobilePortfolioStatus']){assert.equal($(id).textContent,'Daten gespeichert · Anzeige prüfen');assert.doesNotMatch($(id).textContent,/nicht gespeichert/);}

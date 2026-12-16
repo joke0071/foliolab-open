@@ -30,9 +30,9 @@ async function checkSettings(page,width,capture){
  for(const name of ['Accounts','Privacy','Sources','Data']){
   await section(name);
   assert.ok(await page.locator('#sectionNav [aria-current=page]').evaluate(e=>{
-   const line=getComputedStyle(e,'::after'),tab=getComputedStyle(e);
+   const block=e.querySelector('span'),line=getComputedStyle(block,'::after'),tab=getComputedStyle(e);
    return line.height==='2px'&&line.borderRadius==='2px 2px 0px 0px'&&line.backgroundColor===tab.color&&
-    tab.color!=='rgb(0, 0, 0)'&&parseFloat(line.width)>0&&line.bottom==='0px';
+    tab.color!=='rgb(0, 0, 0)'&&parseFloat(line.width)>0&&Math.abs(parseFloat(line.width)-block.getBoundingClientRect().width)<1&&line.bottom==='0px';
   }),name+' indicator');
   const title=await page.locator('#systemTitle').boundingBox(),tools=await page.locator('#deviceDisplay').boundingBox();
   const subtitle=await page.locator('#systemDescription').boundingBox();

@@ -87,7 +87,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    throw error;
   }
   assert.ok(await p.locator('#cashTermsOverview').evaluate(e=>e.parentElement.previousElementSibling?.id==='providerOverview'),'liquidity follows the accounts inside their panel');
-  assert.ok(await p.locator('.dashboard-providers').evaluate(panel=>parseFloat(getComputedStyle(panel).borderLeftWidth)>0&&['h2','#providerOverview','#cashTermsOverview'].every(selector=>panel.querySelector(selector).closest('.panel')===panel)),'one outline around the heading, providers and liquidity');assert.equal(await p.locator('#cashTermsOverview').getAttribute('open'),null);
+  assert.ok(await p.locator('.dashboard-providers').evaluate(panel=>{
+   const list=panel.querySelector('#providerOverview'),cards=[...list.querySelectorAll(':scope>.provider-accordion')];
+   return getComputedStyle(panel).borderLeftWidth==='0px'&&getComputedStyle(panel).boxShadow==='none'&&
+    ['h2','#providerOverview','#cashTermsOverview'].every(selector=>panel.querySelector(selector).closest('.panel')===panel)&&
+    getComputedStyle(list).rowGap==='12px'&&cards.length>0&&cards.every(card=>{
+     const style=getComputedStyle(card);
+     return style.borderRadius==='16px'&&style.backgroundColor!=='rgba(0, 0, 0, 0)';
+    });
+  }),'heading, distinct tonal provider cards and liquidity share one unframed section');
   for(const width of (sharedCrossRun?[320,1440]:[320,390,430,768,1440])){
    await p.setViewportSize({width,height:560});assert.equal(await p.locator(width<=720?'#mobileNav .nav-overview-icon:visible':'a.logo:visible').count(),1);
    await nav('bookings');

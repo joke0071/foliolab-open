@@ -1,3 +1,4 @@
+import {mixedSettlementView} from './browser-first-csv.mjs';
 import {activeMinimumBrowser} from './browser-active-minimum.mjs';
 import {ledgerDebitPicker} from './browser-ledger-debit-roles.mjs';
 import {flatexQuantityBrowser} from './browser-flatex-quantity.mjs';
@@ -729,6 +730,7 @@ async function run(name){
   if(!rd6Only&&!identityOnly&&!groupsOnly){
    await firstCSV(browser,origin.url);
    await csvCashCoverage(browser,origin.url);
+   await mixedSettlementView(browser,origin.url);
    await csvValuationBrowser(browser,origin.url);
    await flatexQuantityBrowser(browser,origin.url);
    await ledgerDebitPicker(browser,origin.url);

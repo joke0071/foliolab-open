@@ -201,3 +201,47 @@ test('independent LINK withdrawal and receipt preserve each balance without a gu
  assert.equal(ambiguous.transferProposals[0].candidateIds.length,2);
  assert.equal(ambiguous.count,1);
 });
+
+import {linkChain,linkedExchange} from './ledger-debit-roles-fixture.mjs';
+test('unresolved ETH redemption cannot displace an independently covered LINK payment and following receipts',()=>{
+ for(const reverse of [false,true]){
+  const rows=linkChain();
+  const files=[source(reverse?rows.toReversed():rows),linkedExchange()];
+  const p=plan(reverse?files.toReversed():files);
+  const m=restore(p.draft);
+  assert.deepEqual(m.positions.filter(x=>x.symbol==='LINK').map(x=>x.quantityExact).sort(),['0','24.1']);
+  assert.equal(qty(m,'ETH'),'1.994');
+  assert.equal(m.bookings.filter(b=>b.type==='fee').length,2);
+  assert.equal(m.bookings.filter(b=>b.type==='swap').length,0);
+  assert.equal(m.bookings.filter(b=>b.type==='deliver_out').length,6);
+  assert.ok(p.findings.some(f=>f.reason.includes('ETH')));
+  assert.ok(!p.findings.some(f=>f.reason.includes('LINK')));
+  assert.deepEqual(m.externalCashFlows,[]);
+  assert.ok(ledgerQuantityAudit(m).ok);
+  assert.equal(p.linkedTransfers,0);
+  const retry=plan(files.toReversed(),m);
+  assert.equal(retry.count,0);
+  assert.equal(retry.draft,m);
+ }
+});
+
+test('ETH must cover isolated token gas in both the source chain and current journal, without later credit',()=>{
+ for(const [index,change] of [
+  [4,{'Operation Amount':'4.012'}], // Native gas would exceed the conservative residual.
+  [5,{'Account xpub':'different'}],
+  [5,{Status:'Failed'}],
+  [4,{'Operation Date':'2008-03-02T04:00:00.000Z'}],
+  [1,{'Operation Amount':'0.003'}], // no journal headroom even with a large native receipt
+  [6,{'Operation Amount':'9'}],
+  [8,{'Operation Fees':'0.005'}]
+ ]){
+  const rows=linkChain();
+  Object.assign(rows[index],change);
+  if(index===1)rows[4]['Operation Amount']='12';
+  const p=plan([source(rows)]);
+  assert.ok(p.findings.length);
+  assert.equal(p.draft.bookings.some(b=>b.quantityExact==='2.5'&&b.type==='deliver_out'),false);
+  assert.equal(p.draft.bookings.some(b=>b.type==='fee'&&b.quantityExact==='0.004'),false);
+  assert.ok(ledgerQuantityAudit(p.draft).ok);
+ }
+});

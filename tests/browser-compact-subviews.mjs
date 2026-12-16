@@ -63,7 +63,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    for(const [selector,sectionId] of [['#headLocalBackup','moreData'],['#systemAccountCount','moreAccounts']]){
     await p.locator(selector).click();assert.equal(new URL(p.url()).hash,'#'+sectionId);
    }
-   await p.locator('#headSources').click();assert.equal(new URL(p.url()).hash,'#marketSettings');
+   await p.locator('#sectionNav [data-section=moreSources]').click();await p.locator('#headSources').click();assert.equal(new URL(p.url()).hash,'#marketSettings');
    assert.equal(await p.locator('#morePage [data-header-status]').count(),0);
    await fits('System & Daten '+width);
    if(width<=720)continue;
@@ -94,7 +94,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(await badge.getAttribute('data-asset-kind'),'cash');
    const cashPalette=await badge.evaluate(palette);
    if(!(await card.evaluate(el=>el.open)))await cardSummary.click();
-   assert.equal(await cardSummary.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+   assert.equal(await cardSummary.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(227, 233, 244)');
    const equityPalette=await card.locator('.provider-account-head .provider-mark[data-asset-kind=etf]').evaluate(palette);
    await navigate('positions');
    assert.deepEqual(await p.locator('#positionList [data-asset-kind=cash] .holding-mark').first().evaluate(palette),cashPalette);
@@ -150,9 +150,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await fits('Leere Buchungen');
    await navigate('more');await section('moreAccounts');
    assert.deepEqual(await tabs(),['Konten','Daten','Quellen','Datenschutz']);
-   assert.equal(await p.locator('#sectionNav a > svg[aria-hidden=true]').count(),4);
+   assert.equal(await p.locator('#sectionNav a > span > svg[aria-hidden=true]').count(),4);
    assert.ok(await p.locator('#morePage details > summary').evaluateAll(rows=>rows.every(row=>row.querySelector(':scope > .settings-glyph svg[aria-hidden=true]'))),'each menu row has a decorative icon');
-   await p.locator('#headSources').click();
+   await p.locator('#sectionNav [data-section=moreSources]').click();await p.locator('#headSources').click();
    assert.equal(new URL(p.url()).hash,'#marketSettings');
    await section('moreData');
    for(const id of ['googleDriveBackupSetup','backupPasswordSetup']){

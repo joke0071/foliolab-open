@@ -20,3 +20,22 @@ export const incoming=csvFile('exchange.csv',krakenCSV([
 ]));
 export const source=rows=>ledger('wallet.csv',rows);
 export const combined=()=>[source([btcIn,linkIn,ethIn,xrpIn,gas,xrpOut,xrpFailed,linkOut,btcOut]),incoming];
+
+// A held redemption prevents the next ETH debit. Its gas and the LINK
+// movements have their own verifiable amounts and separate source roles.
+export function linkChain(){
+ const receipt=row('ETH',3,'9','IN','5','0.01');
+ const token={...receipt,'Currency Ticker':'stETH','Operation Type':'OUT','Operation Amount':'4','Operation Fees':''};
+ const debit=row('ETH',4,'a','OUT','6','0.002');
+ const transfer=row('LINK',5,'b','OUT','2.5');
+ const network=row('ETH',5,'b','FEES','0.004','0.004');
+ const credits=[row('LINK',6,'c','IN','1'),row('LINK',7,'d','IN','3','0'),
+  row('LINK',8,'e','IN','4'),row('LINK',9,'f','IN','2','0')];
+ return [linkIn,ethIn,linkOut,gas,receipt,token,debit,transfer,network,...credits];
+}
+export function linkedExchange(){
+ const move=(type,time,amount,balance)=>({type,time:'2008-03-02 '+time+':00',refid:'chain-'+time,subtype:'',
+  asset:'LINK',amount,fee:'0',balance,feecurrency:'LINK'});
+ return csvFile('trades.csv',krakenCSV([move('deposit','04:01','10','10'),move('withdrawal','05:30','-1','9'),
+  move('withdrawal','06:30','-3','6'),move('withdrawal','07:30','-4','2'),move('withdrawal','08:30','-2','0')]));
+}

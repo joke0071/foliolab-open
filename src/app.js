@@ -1,5 +1,5 @@
 import {assertCSVPlan} from './csv-plan-audit.js';
-import {closedCSVPositions} from './csv-holdings.js';
+import {closedCSVPositions,settlementView} from './csv-holdings.js';
 import {hasCSVMarketPositions,loadCSVValuations,csvRefreshDue} from './csv-valuation.js';
 import {previewImportBatchUndo,hasUnidentifiedImports} from './import-batch-undo.js';
 import {cashMoveDraft} from './cash-transfer.js';
@@ -147,7 +147,7 @@ let positionValueFilterRaw='',positionValueFilterExact='0',positionValueFilterEr
 let legacyAuditPerformed=false;let page='dashboard',filter='all',range='all',catalog=POPULAR_COINS.slice(),fullCatalog=false,editor=null,toastTimer=null,installPrompt=null,busy=false,positionLimit=100,bookingLimit=100,listingReviewOpen=false,listingReviewLimit=50;
 const $=id=>document.getElementById(id), esc=escapeHTML;
 const refreshPortfolioProjection=bindPortfolioProjection($('portfolioProjection'),()=>model);
-const allocationPlanUI=bindAllocationPlan($('allocationPlan'),{getModel:()=>model,types:TYPES,
+const allocationPlanUI=bindAllocationPlan($('allocationPlan'),{getModel:()=>currentHoldings(),types:TYPES,
  canSave:()=>!saving&&!loadFailure&&!otherTabChangedPortfolio,
  commit:plan=>save({...model,settings:{...model.settings,allocationPlan:plan}},{resetFilter:false})});
 const transferMatchingUI=createTransferMatchingUI({focusFallback:bookingTransferFocusFallback,getModel:()=>model,assertCurrent:async()=>{assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();},commit:async draft=>{assertBookingWritable();model=draft;await save();},onCreate:kind=>kind==='cash'?assetWizard.open({kind:'cash'}):openBooking(),canCreate:kind=>!$(kind==='cash'?'addWizard':'addBooking').disabled});
@@ -381,7 +381,7 @@ document.addEventListener('click',event=>{
   }
   return;
  }
- if(unit){allocationUnit=unit;renderAllocationHead(allocationBreakdown(model,valueEUR,TYPES),aggregateValuePresentation(model.positions,totalEUR(model),money));renderOverviewChart();}
+ if(unit){const model=currentHoldings();allocationUnit=unit;renderAllocationHead(allocationBreakdown(model,valueEUR,TYPES),aggregateValuePresentation(model.positions,totalEUR(model),money));renderOverviewChart();}
  else if(kind){positionKind=positionKind===kind?'':kind;qualityReviewOpen=false;positionLimit=100;renderPositions();}
  else return;
  const attr=unit?'allocation-unit':'kind';
@@ -394,11 +394,6 @@ $('summaryMonth').addEventListener('change',event=>{
 });
 function hasJournalBookings(){return Boolean(model.bookings.length||model.journalEntries.some(entry=>['adjust','correction'].includes(entry.type)));}
 function syncSectionViews(id=sectionHash(page).slice(1)){
- const badges=$('systemSourceStatus');
- const sources=page==='more'&&id==='moreSources';
- const slot=sources?$('sourceOverview'):$('systemBackupStrip').parentElement;
- if(badges.parentElement!==slot)slot.append(badges);
- badges.hidden=!sources&&$('systemBackupStrip').hidden;
  const hasBookings=hasJournalBookings();
  const empty=page==='history'?!model.positions.length&&!hasBookings:page==='bookings'&&!hasBookings;
  sectionViews.show(page,empty?'':id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'',{empty});
@@ -584,6 +579,28 @@ async function refreshCSVView({manual=false}={}){
   }
  }
 }
+// This display preference contains no account data and never writes a
+// portfolio revision. History and all journal operations keep the full scope.
+const settlementKey='foliolab.showCSVSettlements';
+let showSettlements=false;
+try{showSettlements=sessionStorage.getItem(settlementKey)==='1';}catch{/* tab memory only */}
+const settlementToggles=[$('dashboardSettlements'),$('positionsSettlements')];
+function currentHoldings(){
+ return settlementView(valuationView(),showSettlements);
+}
+function showDashboardValue(aggregate,onlySettlements=false){
+ if(onlySettlements){
+  $('dashboardValueLabel').textContent='Aktueller Wert';
+  $('totalValue').textContent='–';
+  $('totalHint').textContent='Keine eingeblendeten Positionen.';
+  return;
+ }
+ const label=aggregate.allUnknown?'Vermögen nicht bewertet':aggregate.missing?'Bekannte Teilsumme':'Gesamtvermögen';
+ $('dashboardValueLabel').textContent=label;
+ $('totalValue').textContent=aggregate.value;
+ const note=aggregate.note||'',prefix=label+' · ';
+ $('totalHint').textContent=note.startsWith(prefix)?note.slice(prefix.length):note;
+}
 function syncPortfolioState(){
  const model=valuationView();
  const csvStatus=$('csvValuationStatus');
@@ -632,10 +649,13 @@ function syncPortfolioState(){
    if(!recoveryControlAllowed(control)&&!control.disabled){control.dataset.recoveryDisabled='true';control.disabled=true;}
   });
  }else{
-  const aggregate=aggregateValuePresentation(model.positions,totalEUR(model),money);
-  $('totalValue').textContent=aggregate.value;
-  $('totalHint').textContent=aggregate.note||'';
-  $('dashboardValueLabel').textContent=(aggregate.allUnknown?'Vermögen nicht bewertet':aggregate.missing?'Bekannte Teilsumme':'Gesamtvermögen');
+  const scoped=settlementView(model),available=scoped!==model;
+  for(const toggle of settlementToggles){
+   toggle.closest('.csv-settlements').hidden=!available;
+   toggle.checked=showSettlements;
+  }
+  const view=showSettlements?model:scoped;
+  showDashboardValue(aggregateValuePresentation(view.positions,totalEUR(view),money),available&&!view.positions.length);
   document.querySelectorAll('.portfolio-unavailable-message').forEach(node=>node.remove());
   document.querySelectorAll('[data-recovery-disabled]').forEach(control=>{control.disabled=false;delete control.dataset.recoveryDisabled;});
  }
@@ -645,7 +665,7 @@ function render(){syncPortfolioState();if(loadFailure)return;
  if(page!=='bookings')renderBookingUndo();
  switch(page){case 'dashboard':renderDashboard();break;case 'history':renderHistory();break;case 'positions':renderPositions();break;case 'bookings':renderBookings();break;case 'more':renderSettings();break;}syncPortfolioState();}
 function openQualityReview(){
- if(!qualityReviewOpen){qualityReviewOrigin=page;qualityReviewInitialIds=new Set(valuationIssues(model).map(i=>i.id));reviewKind='all';reviewAccount='';qualityReviewLimit=50;}
+ if(!qualityReviewOpen){qualityReviewOrigin=page;qualityReviewInitialIds=new Set(valuationIssues(currentHoldings()).map(i=>i.id));reviewKind='all';reviewAccount='';qualityReviewLimit=50;}
  go('positions',{review:true});
  $('qualityReviewHeading').focus({preventScroll:true});
 }
@@ -708,7 +728,7 @@ function renderAllocationHead(alloc,aggregate){
   bars[index].style.backgroundColor=dots[index].style.backgroundColor=colors[slice.key];
  });
 }
-function renderPositionHead(scope,review){
+function renderPositionHead(scope,review,model){
  $('addWallet').hidden=model.positions.length===0;
  const context=$('mobileContext');
  if(!model.positions.length){
@@ -822,9 +842,8 @@ function renderPeriodChange(wealth,visible){
   $('dashboardChange').textContent=change.value;$('dashboardChangeHint').textContent=change.note;
 }
 function renderDashboard(){
- const model=valuationView();
- const total=totalEUR(model);const aggregate=aggregateValuePresentation(model.positions,total,money);$('totalValue').textContent=aggregate.value;
-  $('totalHint').textContent=aggregate.note||'';
+ const model=currentHoldings();
+ const total=totalEUR(model);const aggregate=aggregateValuePresentation(model.positions,total,money);showDashboardValue(aggregate,!model.positions.length&&valuationView().positions.length>0);
   const review=structuredQualityReview(model),chip=$('dashboardReview');
   chip.hidden=!review.groups.length;
   $('dashboardReviewLabel').textContent=review.groups.length+' Position'+(review.groups.length===1?'':'en')+' prüfen';
@@ -1227,11 +1246,11 @@ let concentration=null,instrumentLimit=50;
 function renderConcentration(){
  const target=$('instrumentAllocationBody');
  if(!$('instrumentAllocation').open){target.replaceChildren();concentration=null;return;}
- concentration=instrumentAllocation(model.positions);
+ concentration=instrumentAllocation(currentHoldings().positions);
  target.innerHTML=instrumentAllocationMarkup(concentration,{esc,money,limit:instrumentLimit});
 }
 function renderPositions(){
- const model=valuationView();
+ const model=currentHoldings();
  const emptyPositions=!model.positions.length,addAsset=$('addWizard');
  $('instrumentAllocation').hidden=emptyPositions||qualityReviewOpen;
  $('allocationPlan').hidden=emptyPositions;
@@ -1288,7 +1307,7 @@ function renderPositions(){
  const providers=model.providers.map(p=>[p.id,p.name]);const accountFilter=filter.startsWith('account:')?model.accounts.find(a=>a.id===filter.slice(8)):null;
  $('positionFilters').innerHTML=[['all','Alle'],...(accountFilter?[[filter,'Konto: '+accountFilter.name]]:[]),...providers]
   .map(([id,label])=>'<button class="filter '+(filter===id?'active':'')+'" data-filter="'+esc(id)+'" aria-pressed="'+(filter===id)+'">'+esc(label)+'</button>').join('');
- const closed=closedCSVPositions(model);
+ const closed=closedCSVPositions(valuationView());
  const small=positionArchiveView==='active'?model.positions.filter(p=>!p.archived&&belowActiveMinimum(p)).length:0;
  if(small)$('positionArchiveHint').textContent+=' Kleine Bestände unter 1,00 € bei Wertpapieren und Krypto oder unter 0,01 € bei Guthaben siehst du in „Alle Positionen“. Summen und Verlauf enthalten sie weiterhin.';
  const scoped=positionListScope(model.positions,{view:positionArchiveView})
@@ -1302,7 +1321,7 @@ function renderPositions(){
  const linkedPosition=page==='positions'&&model.positions.find(p=>p.id===linkedDetailId('position'));
  renderedPositionDetail=linkedPosition?.id??'';
  if(linkedPosition&&!pagePositions.includes(linkedPosition))pagePositions.unshift(linkedPosition);
- if(page==='positions')renderPositionHead(scoped,allReview);
+ if(page==='positions')renderPositionHead(scoped,allReview,model);
  const activeFilters=[$('positionSearch').value.trim(),$('positionSort').value!=='kind',positionArchiveView!=='active',positionValueFilterRaw].filter(Boolean).length;
  $('positionFilterCount').textContent=activeFilters?' · '+activeFilters:'';
  $('positionValueFilter').value=positionValueFilterRaw;
@@ -1989,7 +2008,7 @@ function renderSettings(){
    '<details class="provider-settings-group" data-provider-settings="'+esc(p.id)+'"'+(expanded.has(p.id)?' open':'')+'>'+
    '<summary><span class="settings-glyph" aria-hidden="true">'+svg(p.type==='wallet'?'wallet':p.type==='broker'?'asset-etf':'bank',17)+'</span><strong>'+esc(p.name)+'</strong><small>'+esc(providerTypeLabel(p))+' · '+accounts.length+(accounts.length===1?' Konto':' Konten')+'</small></summary>'+
    '<div class="provider-settings-accounts">'+(children||'<p class="small-help">Noch keine Konten.</p>')+'</div>'+
-   '<div class="provider-footer"><button type="button" class="btn outline selection-danger provider-delete-action" data-action="delete-provider" data-id="'+esc(p.id)+'">Anbieter löschen</button></div></details>'+
+   '<div class="provider-footer"><button type="button" class="btn outline selection-danger provider-delete-action" data-action="delete-provider" data-id="'+esc(p.id)+'">'+svg('trash',16)+' Anbieter löschen</button></div></details>'+
    '<div class="settings-provider-actions"><button class="row-btn" data-action="edit-provider" data-id="'+esc(p.id)+'" title="Anbieter bearbeiten" aria-label="Anbieter bearbeiten">'+svg('pencil',15)+'</button></div></div>';
  }).join(''):'<article id="accountSetupIntro" class="portfolio-start-card" aria-labelledby="accountSetupTitle">'+
   '<h2 id="accountSetupTitle">Mit Konten &amp; Anbietern starten</h2>'+
@@ -2114,8 +2133,7 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  const backupStrip=$('systemBackupStrip');
  backupStrip.dataset.tone=!hasLocalData?'neutral':storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
  backupStrip.hidden=$('systemAccountCount').hidden=!hasPortfolioEntries;
- const feeds=$('systemSourceStatus');
- feeds.hidden=feeds.parentElement?.id!=='sourceOverview'&&!hasPortfolioEntries;
+
  syncBackupHeaderAction();
  if(summaryOnly||element.classList.contains('lab-loading'))return;
  element.textContent=value&&Number.isFinite(date.getTime())
@@ -4307,7 +4325,21 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
    feedback.scrollIntoView({block:'nearest'});
   }
   finally{editorSubmitting=false;button.disabled=Boolean(loadFailure||editor?.submitBlocked);}
- });document.addEventListener('click',e=>{void handleActions(e).catch(err=>notify(String(err.message||err),true));});$('positionFilters').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;reviewKind='all';reviewAccount='';positionLimit=100;renderPositions();}});$('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;qualityReviewLimit=50;renderPositions();});$('qualityReviewAccount').addEventListener('change',e=>{reviewAccount=e.target.value;qualityReviewLimit=50;renderPositions();$('qualityReviewAccount').focus({preventScroll:true});});$('positionSearch').addEventListener('input',()=>{positionLimit=100;renderPositions();});$('positionValueFilter').addEventListener('input',e=>{positionValueFilterRaw=e.target.value;try{positionValueFilterExact=positionValueThreshold(positionValueFilterRaw);positionValueFilterError='';}catch(error){positionValueFilterError=error.message+' Die bisherige Anzeigegrenze bleibt aktiv.';}positionLimit=100;renderPositions();});$('positionSort').addEventListener('change',()=>{positionLimit=100;renderPositions();});$('positionArchiveFilter').addEventListener('change',e=>{positionArchiveView=e.target.value;positionLimit=100;renderPositions();});$('bookingIncome').addEventListener('change',e=>{const id=e.target.id;if(id==='incomeYear'||id==='incomeAccount'){if(id==='incomeYear')incomeYear=e.target.value;else incomeAccount=e.target.value;incomeLimit=100;renderBookings();$(id).focus({preventScroll:true});}});$('bookingSearch').addEventListener('input',()=>{bookingLimit=100;renderBookings();});$('bookingFilterType').addEventListener('change',()=>{bookingLimit=100;renderBookings();});$('chartPeriods').addEventListener('click',e=>{
+ });document.addEventListener('click',e=>{void handleActions(e).catch(err=>notify(String(err.message||err),true));});
+$('positionFilters').addEventListener('click',e=>{
+ const b=e.target.closest('[data-filter]');
+ if(!b)return;
+ filter=b.dataset.filter;reviewKind='all';reviewAccount='';positionLimit=100;renderPositions();
+ if(isNonPointerActivation(e))$('positionFilters').querySelector('[aria-pressed=true]')?.focus();
+});
+for(const toggle of settlementToggles)toggle.addEventListener('change',()=>{
+ showSettlements=toggle.checked;
+ try{sessionStorage.setItem(settlementKey,showSettlements?'1':'0');}catch{/* tab memory only */}
+ filter='all';positionKind='';positionLimit=100;
+ positionSelecting=false;selectedPositionIds=[];
+ render();
+});
+$('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;qualityReviewLimit=50;renderPositions();});$('qualityReviewAccount').addEventListener('change',e=>{reviewAccount=e.target.value;qualityReviewLimit=50;renderPositions();$('qualityReviewAccount').focus({preventScroll:true});});$('positionSearch').addEventListener('input',()=>{positionLimit=100;renderPositions();});$('positionValueFilter').addEventListener('input',e=>{positionValueFilterRaw=e.target.value;try{positionValueFilterExact=positionValueThreshold(positionValueFilterRaw);positionValueFilterError='';}catch(error){positionValueFilterError=error.message+' Die bisherige Anzeigegrenze bleibt aktiv.';}positionLimit=100;renderPositions();});$('positionSort').addEventListener('change',()=>{positionLimit=100;renderPositions();});$('positionArchiveFilter').addEventListener('change',e=>{positionArchiveView=e.target.value;positionLimit=100;renderPositions();});$('bookingIncome').addEventListener('change',e=>{const id=e.target.id;if(id==='incomeYear'||id==='incomeAccount'){if(id==='incomeYear')incomeYear=e.target.value;else incomeAccount=e.target.value;incomeLimit=100;renderBookings();$(id).focus({preventScroll:true});}});$('bookingSearch').addEventListener('input',()=>{bookingLimit=100;renderBookings();});$('bookingFilterType').addEventListener('change',()=>{bookingLimit=100;renderBookings();});$('chartPeriods').addEventListener('click',e=>{
   const calendar=e.target.closest('[data-open-history-calendar]');
   if(calendar){
    historyOptionsDialog.close({restoreFocus:false});

@@ -23,8 +23,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await p.screenshot({path:`${out}/${engine}-${width}-positions.png`,fullPage:true});
    await nav('dashboard');
    assert.match(await p.locator('#dashboardValueLabel').innerText(),/Bekannte Teilsumme/);assert.equal(await p.locator('#totalValue').innerText(),money(3));
-   assert.match(await p.locator('#totalHint').innerText(),/Bekannte Teilsumme · 2 Positionen ohne Kurs/);assert.match(await p.locator('#allocationHead').innerText(),/Anteile der bekannten Werte/);
-   assert.match(await p.locator('#totalHint').innerText(),/Bekannte Teilsumme · 2 Positionen ohne Kurs/);if(width<=720)await nav('positions');await p.locator(width<=720?'[data-filter=__review]':'#dashboardReview').click();assert.ok(await p.locator('#qualityReviewPanel').isVisible());await p.locator('[data-action=close-quality-review]').click();await nav('dashboard');
+   assert.equal(await p.locator('#totalHint').innerText(),'2 Positionen ohne Kurs');assert.match(await p.locator('#allocationHead').innerText(),/Anteile der bekannten Werte/);
+   assert.equal(await p.locator('#totalValue').getAttribute('aria-describedby'),'totalHint');if(width<=720)await nav('positions');await p.locator(width<=720?'[data-filter=__review]':'#dashboardReview').click();assert.ok(await p.locator('#qualityReviewPanel').isVisible());await p.locator('[data-action=close-quality-review]').click();await nav('dashboard');
    await p.locator('[data-provider-id="p"]>summary').click();
    for(const id of ['missing-etf','missing-crypto','zero-holding','sourced-zero','positive'])assert.equal(await p.locator('[data-position-id="'+id+'"] .provider-holding-right strong').innerText(),id.startsWith('missing-')?'Nicht bewertet':money(id==='positive'?3:0));
    assert.match(await p.locator('.aggregate-provider-note').innerText(),/Bekannte Teilsumme · 2 Positionen ohne Kurs/);
@@ -71,6 +71,51 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.equal(await p.locator('#allocationHead .summary-classes b').count(),2);
   }
   assert.deepEqual(await state(),unchangedMultiple,'switching units preserves all financial bytes and revision');
+  const sample=structuredClone(m);
+  sample.positions.push(createPosition({id:'pending',providerId:'p',accountId:'a',name:'Offen',kind:'cash',quantity:0,price:1,cashOpenFrom:'unknown'},sample));
+  for(let i=0;i<6;i++){
+   const providerId='test'+i,accountId='depot'+i;
+   sample.providers.push(createProvider({id:providerId,name:'Testanbieter '+i}));
+   sample.accounts.push(createAccount({id:accountId,providerId,name:'Testdepot '+i,type:'securities'},sample));
+   sample.positions.push(createPosition({id:'cash'+i,accountId,providerId,name:'Testbetrag '+i,kind:'cash',quantity:1,price:1},sample));
+  }
+  for(const partial of [true,false]){
+   if(!partial)sample.positions=sample.positions.filter(row=>row.id!=='pending'&&!row.id.startsWith('missing-'));
+   await p.evaluate(async fixture=>{
+    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+    const s=new PortfolioStorage();await s.initialize();await s.save(fixture);s.close();
+   },sample);
+   await p.reload();await ready();const snapshot=await state();
+   for(const colorScheme of ['light','dark'])for(const width of [360,412,1440]){
+    await p.emulateMedia({colorScheme});await p.setViewportSize({width,height:850});await nav('dashboard');
+    const label=partial?'Bekannte Teilsumme':'Gesamtvermögen';
+    assert.equal(await p.locator('#dashboardValueLabel').innerText(),label);
+    assert.equal(await p.locator('#totalValue').getAttribute('aria-labelledby'),'dashboardValueLabel totalValue');
+    assert.equal(await p.locator('#totalHint').textContent(),partial?'Kontostand offen · Kontoauszug prüfen · 2 Positionen ohne Kurs':'');
+    assert.equal(await p.locator('#totalValue').innerText(),money(9));
+    if(partial)await p.screenshot({path:out+'/'+engine+'-'+width+'-'+colorScheme+'-partial.png'});
+    await nav('positions');
+    const strip=p.locator('#positionFilters'),all=strip.locator('[data-filter="all"]'),last=strip.locator('[data-filter="test5"]');
+    await all.focus();
+    for(let i=0;i<7;i++)await p.keyboard.press('Tab');
+    assert.ok(await last.evaluate(el=>el===document.activeElement));
+    await p.keyboard.press('Enter');
+    assert.equal(await last.getAttribute('aria-pressed'),'true');
+    assert.equal(await all.getAttribute('aria-pressed'),'false');
+    assert.equal(await p.locator('.position-entry[data-position-id]').count(),1);
+    await p.waitForFunction(()=>{const el=document.querySelector('#positionFilters .active'),r=el.getBoundingClientRect(),box=el.parentElement.getBoundingClientRect();return r.left>=box.left-1&&r.right<=box.right+1;});
+    assert.ok(await strip.evaluate(el=>{
+     const items=[...el.children];
+     return document.documentElement.scrollWidth<=innerWidth+1&&items.every(b=>b.offsetTop===items[0].offsetTop)&&
+      (innerWidth>720||el.scrollWidth>el.clientWidth&&el.scrollLeft>0&&items.every(b=>b.offsetHeight>=48));
+    }),engine+' '+width);
+    assert.ok(await last.evaluate(el=>el===document.activeElement));
+    if(partial)await p.screenshot({path:out+'/'+engine+'-'+width+'-'+colorScheme+'-row.png'});
+    await all.click();assert.equal(await all.getAttribute('aria-pressed'),'true');
+    assert.equal(await last.getAttribute('aria-pressed'),'false');
+   }
+   assert.deepEqual(await state(),snapshot);
+  }
   report.engines.push({engine,status:'PASS'});
  }catch(error){report.engines.push({engine,status:'FAIL',error:String(error)});throw error;}finally{writeFileSync(out+'/report.json',JSON.stringify(report,null,2));await context.close();await browser.close();}
 }

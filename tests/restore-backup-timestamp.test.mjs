@@ -11,11 +11,11 @@ const begin=app.indexOf('      async restoreData(data,configuration=null){'),end
 function data(){const m=blankModel();m.settings.autoRefresh='off';m.providers.push(createProvider({id:'p',name:'Synthetic'}));m.accounts.push(createAccount({id:'a',providerId:'p',name:'Synthetic cash'},m));m.positions.push(createPosition({id:'cash',providerId:'p',accountId:'a',kind:'cash',name:'Cash',quantity:123.45,price:1},m));return m;}
 function setup({existing=false,previous=null,fail=false,duringBackup=false}={}){
  const model=existing?data():blankModel(),storage=new Map([[counter,'7']]);if(previous)storage.set(marker,previous);
- const label={textContent:'',classList:{contains:()=>false}},system={dataset:{storage:'saved'}},link={dataset:{}},legend={},count={},sources={},install={hidden:true},stations=Object.fromEntries(['headLocalStorage','headLocalBackup','headDriveStorage'].map(id=>[id,{dataset:{},setAttribute(){}}])),messages=[];let saves=0,offers=0,revision=2,stored=backup(model,{includeHistory:true});
+ const label={textContent:'',classList:{contains:()=>false}},system={dataset:{storage:'saved'}},link={dataset:{}},legend={},count={},install={hidden:true},stations=Object.fromEntries(['headLocalStorage','headLocalBackup','headDriveStorage'].map(id=>[id,{dataset:{},setAttribute(){}}])),messages=[];let saves=0,offers=0,revision=2,stored=backup(model,{includeHistory:true});
  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return Date.parse(now);}}
  const ctx=vm.createContext({window:{},model,saving:false,otherTabChangedPortfolio:false,loadFailure:null,recoveryDownloaded:false,Date:Clock,safeImport,defaultSettings,
   localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))},$:id=>({
-   systemHeader:system,headBackup:legend,systemBackupStrip:link,systemAccountCount:count,systemSourceStatus:sources,installButtonMobile:install,...stations
+   systemHeader:system,headBackup:legend,systemBackupStrip:link,systemAccountCount:count,installButtonMobile:install,...stations
   })[id]??label,
   decideImportedConfiguration:()=>null,hasBackupPassword:async()=>false,confirm:()=>true,
   portfolioStore:{get revision(){return revision;}},
@@ -23,7 +23,7 @@ function setup({existing=false,previous=null,fail=false,duringBackup=false}={}){
   save:async()=>{if(fail)throw Error('SYNTHETIC_PRECOMMIT_FAILURE');saves++;revision++;stored=backup(ctx.model,{includeHistory:true});},notify:(text,error)=>messages.push({text,error})});
  const readCounter=app.split('\n').find(line=>line.startsWith('function backupCounter('));
  vm.runInContext(readCounter+'\n'+done+'\n'+status,ctx);const restore=vm.runInContext('({'+app.slice(begin,end)+'}).restoreData',ctx);
- return {ctx,storage,label,system,legend,link,stations,count,sources,install,messages,restore,saves:()=>saves,offers:()=>offers,revision:()=>revision,stored:()=>stored};
+ return {ctx,storage,label,system,legend,link,stations,count,install,messages,restore,saves:()=>saves,offers:()=>offers,revision:()=>revision,stored:()=>stored};
 }
 test('Fresh Drive restore does not manufacture a local backup creation timestamp',async()=>{
  const h=setup();await h.restore(data());assert.equal(h.storage.get(marker),undefined);assert.match(h.label.textContent,/Noch kein Backup erstellt/);assert.equal(h.stations.headLocalBackup.dataset.state,'open');assert.equal(h.storage.get(counter),'0');assert.equal(h.offers(),0);assert.equal(h.saves(),1);assert.equal(h.revision(),3);assert.equal(JSON.parse(h.stored()).positions[0].quantityExact,'123.45');assert.equal(h.messages.at(-1).text,'Portfoliodaten aus Google Drive übernommen.');
@@ -63,19 +63,19 @@ test('An empty portfolio keeps all three header stations neutral regardless of a
  const h=setup({previous:old});vm.runInContext("renderBackupStatus('saved')",h.ctx);
  assert.equal(h.system.dataset.backup,'empty');assert.equal(h.link.dataset.tone,'neutral');
  assert.ok(Object.values(h.stations).every(station=>station.dataset.state==='idle'));
- assert.ok([h.legend,h.link,h.count,h.sources].every(element=>element.hidden));
+ assert.ok([h.legend,h.link,h.count].every(element=>element.hidden));
  h.install.hidden=false;vm.runInContext('syncBackupHeaderAction()',h.ctx);
- assert.ok([h.legend,h.link,h.count,h.sources].every(element=>element.hidden));
+ assert.ok([h.legend,h.link,h.count].every(element=>element.hidden));
 });
 test('Any provider, account, position or booking reveals all header details',()=>{
  const h=setup();
  for(const field of ['providers','accounts','positions','bookings','journalEntries']){
   h.ctx.model[field].push({});
   vm.runInContext("renderBackupStatus('saved')",h.ctx);
-  assert.ok([h.legend,h.link,h.count,h.sources].every(element=>!element.hidden),field);
+  assert.ok([h.legend,h.link,h.count].every(element=>!element.hidden),field);
   h.ctx.model[field].pop();
   vm.runInContext("renderBackupStatus('saved')",h.ctx);
-  assert.ok([h.legend,h.link,h.count,h.sources].every(element=>element.hidden),field);
+  assert.ok([h.legend,h.link,h.count].every(element=>element.hidden),field);
  }
 });
 test('Drive restore help scopes the rollback offer to existing local data',async()=>{

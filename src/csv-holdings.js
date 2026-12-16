@@ -57,3 +57,36 @@ export function markCashGap(wallet,day){
  if(!wallet.cashOpenFrom||day==='unknown'||wallet.cashOpenFrom!=='unknown'&&day<wallet.cashOpenFrom)
   wallet.cashOpenFrom=day;
 }
+
+// Only for current display. Never pass a filtered view to journal replay,
+// history, settlement, mutation or storage. A shared account can also hold
+// real manual balances, so provenance is checked per position.
+export function settlementView(model,show=false){
+ if(show)return model;
+ const candidates=new Map(model.positions.filter(p=>p.kind==='cash'&&p.managementSource==='transactions'&&
+  /^csv-pos-[0-9a-f]{64}$/.test(p.id)&&!p.wallet?.enabled).map(p=>[p.id,p]));
+ if(!candidates.size)return model;
+ const touched=new Set(),explicit=new Set(model.accounts.filter(a=>a.cashTerms||a.interestTerms).map(a=>a.id));
+ for(const o of model.openingPositions){
+  if(o.asOf||o.quantityExact!=='0')candidates.delete(o.positionId);
+ }
+ for(const b of model.bookings){
+  const source=b.importSource?.sourceId;
+  const derived=(nativeSources.has(source)||source?.startsWith('flatex-native-v1:'))&&!b.opening;
+  for(const id of [b.positionId,b.cashPositionId,b.targetPositionId]){
+   if(!candidates.has(id))continue;
+   if(!derived)candidates.delete(id);
+   else touched.add(id);
+  }
+ }
+ const hidden=[...candidates.values()].filter(p=>touched.has(p.id)&&!explicit.has(p.accountId));
+ if(!hidden.length)return model;
+ const ids=new Set(hidden.map(p=>p.id)),accountsToHide=new Set(hidden.map(p=>p.accountId));
+ const positions=model.positions.filter(p=>!ids.has(p.id));
+ for(const p of positions)accountsToHide.delete(p.accountId);
+ const accounts=model.accounts.filter(a=>!accountsToHide.has(a.id));
+ const providersToHide=new Set(hidden.map(p=>p.providerId));
+ for(const a of accounts)providersToHide.delete(a.providerId);
+ const providers=model.providers.filter(p=>!providersToHide.has(p.id));
+ return {...model,positions,accounts,providers};
+}

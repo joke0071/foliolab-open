@@ -18,7 +18,7 @@ const expectedCopy={
  history:['Verlauf','Dein Vermögensverlauf entsteht automatisch aus deinen Positionen und Buchungen.'],
  positions:['0 Positionen','Bereit für deine ersten Positionen'],
  bookings:['0 Buchungen','Bereit für CSV-Import oder Eintrag'],
- more:['System & Daten','Konten, Backups, Quellen und Datenschutz']
+ more:['System & Daten','Konten, Backups und Quellen']
 };
 
 for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
@@ -74,10 +74,11 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
      assert.equal(await header.locator('#systemHeader').isVisible(),tab==='more');
      if(filled&&tab==='dashboard')assert.ok(box.height>=120&&await header.locator('#totalValue').isVisible());
      else if(filled&&tab==='positions'&&width<=430)await assertCompactHoldingsHeader(page);
-     else heights.push(box.height-(tab==='more'?(filled?48:52):0));
+     else if(tab==='more')assert.ok(box.height<=(filled?204:148)&&box.height>=90,JSON.stringify({width,filled,box}));
+     else heights.push(box.height);
      positions.push(await y(nav));
      if(!filled){
-      assert.ok(Math.abs(box.height-(tab==='more'?172:120))<=1,JSON.stringify({engine,width,tab,height:box.height}));
+      if(tab!=='more')assert.ok(Math.abs(box.height-120)<=1,JSON.stringify({engine,width,tab,height:box.height}));
       const [title,description]=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).boundingBox()));
       assert.ok(title&&description,JSON.stringify({engine,width,tab}));
       assert.ok(title.y+title.height<=description.y+1,JSON.stringify({engine,width,tab,title,description}));
@@ -101,7 +102,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     for(const style of copyStyles)assert.deepEqual(style,copyStyles[0]);
     if(!filled)console.log('AP07_EMPTY_HEADER '+JSON.stringify({engine,width,measurements,copyPositions}));
     assert.equal(await page.locator('#systemTitle').innerText(),'System & Daten');
-    assert.equal(await page.locator('#systemDescription').innerText(),'Konten, Backups, Quellen und Datenschutz');
+    assert.equal(await page.locator('#systemDescription').innerText(),'Konten, Backups und Quellen');
     const actions=page.locator('#deviceDisplay');
     const box=await actions.boundingBox(),title=await page.locator('#systemTitle').boundingBox();
     assert.ok(box.x>=title.x+title.width-1);
@@ -176,13 +177,19 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
       assert.ok(switches&&title.x+title.width<=switches.x&&switches.y+switches.height<=description.y+1);
       if(width===320)assert.ok(box.height>120);
      }
-     expandedHeights.push(box.height-(tab==='more'?52:0));
+     // More uses the actual metadata row, with no reserved space for a second status group.
+     if(tab==='more'){
+      const actions=await page.locator('#systemHeader .system-heading-actions').boundingBox();
+      assert.ok(!actions||actions.y>=description.y+description.height-1&&actions.y+actions.height<=box.y+box.height+1);
+      assert.ok(box.height<=expandedHeights[0]+52,JSON.stringify({width,box,actions}));
+     }
+     expandedHeights.push(box.height);
      expandedNav.push(await y(nav));
      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),engine+' '+tab+' at 200% text size');
     }
     const compareOtherTabs=values=>{
      // The complete history introduction may take one more line at 200%.
-     const otherTabs=values.filter((_,index)=>tabs[index]!=='history');
+     const otherTabs=values.filter((_,index)=>tabs[index]!=='history'&&(values===expandedNav||tabs[index]!=='more'));
      return Math.max(...otherTabs)-Math.min(...otherTabs)<=1;
     };
     assert.ok(compareOtherTabs(expandedHeights),JSON.stringify({engine,width,expandedHeights}));

@@ -64,7 +64,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const assertMoreHeader=async(width,filled)=>{
    const header=page.locator('#systemHeader');
    await visible('#systemTitle');
-   for(const selector of ['#systemAccountCount','#systemBackupStrip','#systemSourceStatus']){
+   assert.ok(await page.locator('#systemSourceStatus').isHidden());
+   for(const selector of ['#systemAccountCount','#systemBackupStrip']){
     assert.equal(await page.locator(selector).isVisible(),filled,selector);
    }
    assert.equal(await page.locator('#headLocalBackup #headBackup').isVisible(),filled);
@@ -75,8 +76,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.ok(targetWidth>=43.99&&targetHeight>=43.99,JSON.stringify({engine,width,filled,targetWidth,targetHeight}));
    assert.deepEqual(await install.evaluate(el=>{
     const style=getComputedStyle(el);
-    return [style.borderWidth,style.backgroundColor,style.whiteSpace,getComputedStyle(el,'::before').content];
-   }),['0px','rgba(0, 0, 0, 0)','nowrap','none']);
+    return [style.borderTopWidth,style.borderRadius,style.backgroundColor!=='rgba(0, 0, 0, 0)',style.whiteSpace,getComputedStyle(el,'::before').content];
+   }),['8px','9999px',true,'nowrap','none']);
    await visible('#deviceDisplay');
    await page.locator('#sectionNav [data-section=moreData]').click();
    await visible('#deviceDisplay');
@@ -123,6 +124,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    }
    if(filled){
     assert.equal(await page.locator('#systemAccountCount').innerText(),'1 Anbieter · 1 Konto');
+    const count=await header.locator('#systemAccountCount').boundingBox(),action=await install.boundingBox();
+    assert.ok(Math.abs(count.y+count.height/2-action.y-action.height/2)<1&&action.x>=count.x+count.width&&action.x-count.x-count.width<=13);
     const strip=header.locator('#systemBackupStrip');
     assert.deepEqual(await strip.locator('a').allInnerTexts(),['Lokal','Backup offen','Drive']);
     assert.ok(await strip.evaluate(el=>getComputedStyle(el).gap==='8px'&&[...el.querySelectorAll('a')].every(link=>{
@@ -130,7 +133,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      return station.borderRadius==='9999px'&&station.backgroundColor!=='rgba(0, 0, 0, 0)'&&link.offsetHeight-2*parseFloat(station.borderTopWidth)===32;
     })));
    }
-   assert.equal(await header.locator('#systemDescription').innerText(),'Konten, Backups, Quellen und Datenschutz');
+   assert.equal(await header.locator('#systemDescription').innerText(),'Konten, Backups und Quellen');
    if(process.env.UI_MORE_SCREENSHOTS){
     await page.locator('#mobileHeader').screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${engine}-${filled?'filled':'empty'}-${width}.png`});
    }
@@ -408,7 +411,7 @@ async function checkProviders(context,engine){
  await page.goto(base);
  await page.waitForFunction(()=>!document.querySelector('.layout').inert);
  await page.evaluate(async()=>{
-  const {blankModel,createProvider,createAccount}=await import('/src/model.js');
+  const {blankModel,createProvider,createAccount,createPosition}=await import('/src/model.js');
   const {sharedSourceKey}=await import('/src/shared-import.js');
   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
   const m=blankModel();
@@ -416,7 +419,9 @@ async function checkProviders(context,engine){
    const id=key==='kraken'?'csv-p-'+sharedSourceKey(key):key;
    m.providers.push(createProvider({id,name,type:key==='bitpanda'?'broker':'other'}));
    if(key==='bittr')for(const [name,type] of [['Bittr','exchange'],['Spot','exchange'],['Fiatkonto EUR','checking'],['Earn','exchange']]){
-    m.accounts.push(createAccount({providerId:id,name,type},m));
+    const account=createAccount({providerId:id,name,type},m);
+    m.accounts.push(account);
+    if(type==='checking')m.positions.push(createPosition({accountId:account.id,providerId:id,name:'Test',kind:'cash',currency:'EUR',quantity:10,price:1},m));
    }
   }
   const storage=new PortfolioStorage();await storage.initialize();
@@ -450,8 +455,7 @@ async function checkProviders(context,engine){
     assert.equal(await page.locator('#headDriveStorage').getAttribute('data-state'),connected?'ok':'idle');
     assert.equal(await page.locator('#headBackup').innerText(),'Backup offen');
     assert.ok(await page.locator('#systemHeader .system-status-row').evaluate(row=>{
-     const [a,b]=[...row.children].map(n=>n.getBoundingClientRect());
-     return (innerWidth<=720?b.top>=a.bottom+8:b.left>=a.right+8)&&
+     return row.childElementCount===1&&row.querySelector('nav').offsetHeight===48&&
       [...row.querySelectorAll('a')].every(el=>el.offsetHeight===48&&el.scrollWidth<=el.clientWidth+1);
     }));
    }
@@ -466,6 +470,72 @@ async function checkProviders(context,engine){
    assert.ok(await skip.evaluate(e=>getComputedStyle(e).clipPath!=='none'&&!e.matches(':focus-visible')));
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    if(process.env.UI_MORE_SCREENSHOTS)await page.screenshot({path:process.env.UI_MORE_SCREENSHOTS+'/'+engine+'-'+color+'-'+width+'-providers.png'});
+   const nav=tab=>page.locator('[data-page='+tab+']:visible').click();
+   for(const tab of ['Data','Privacy','Sources','Accounts']){
+    await page.locator('[data-section=more'+tab+']').press('Enter');
+    assert.equal(await page.locator('#systemSourceStatus').isVisible(),tab==='Sources');
+    const active=page.locator('#sectionNav a[aria-current] span');
+    assert.ok(await active.evaluate(el=>{
+     const box=el.getBoundingClientRect(),a=el.parentElement.getBoundingClientRect(),line=getComputedStyle(el,'::after');
+     return Math.abs(box.left+box.right-a.left-a.right)<2&&line.height==='2px'&&
+      Math.abs(parseFloat(line.width)-box.width)<1&&line.borderRadius==='2px 2px 0px 0px';
+    }),tab+' centered indicator '+width);
+   }
+   const edit=page.locator('[data-action=edit-provider]').first();
+   assert.ok(await edit.evaluate(el=>el.offsetHeight>=48&&el.offsetWidth>=48&&getComputedStyle(el).borderRadius==='50%'));
+   await edit.press('Enter');await page.locator('#editDialog').waitFor();await page.keyboard.press('Escape');
+   await page.locator('#editDialog').waitFor({state:'hidden'});
+   for(const provider of await providers.all()){
+    const trigger=provider.locator(':scope > summary');
+    if(await provider.evaluate(el=>el.open))await trigger.press('Enter');
+    await trigger.press('Enter');assert.ok(await provider.evaluate(el=>el.open));
+    if(await provider.getAttribute('data-provider-settings')==='custom'){
+     const confirm=page.waitForEvent('dialog').then(async d=>{const message=d.message();await d.dismiss();return message;});
+     await provider.locator('[data-action=delete-provider]').click();
+     assert.equal(await confirm,'Anbieter wirklich löschen?');
+    }
+    await trigger.press('Enter');assert.ok(await provider.evaluate(el=>!el.open));
+   }
+   await nav('dashboard');
+   const cards=page.locator('#providerOverview .provider-accordion');
+   assert.equal(await cards.count(),6);
+   for(const card of await cards.all()){
+    const trigger=card.locator(':scope > summary');
+    await trigger.hover();await trigger.focus();
+    const checkColor=async()=>assert.ok(await trigger.evaluate(el=>{
+     const css=getComputedStyle(el),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+     const lum=color=>{
+      ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
+      const [r,g,b]=[...ctx.getImageData(0,0,1,1).data].map(c=>c/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+      return .2126*r+.7152*g+.0722*b;
+     };
+     const bg=lum(css.backgroundColor),fg=lum(getComputedStyle(el.querySelector('.provider-name')).color);
+     const contrast=(Math.max(bg,fg)+.05)/(Math.min(bg,fg)+.05);
+     return contrast>=4.5&&bg===lum(css.getPropertyValue('--surface-high').trim())&&
+      (document.documentElement.dataset.theme!=='dark'||lum(getComputedStyle(el.querySelector('.provider-mark')).backgroundColor)<.4);
+    }),engine+' '+color+' provider contrast '+width);
+    await checkColor();
+    await trigger.press('Enter');assert.ok(await card.evaluate(el=>el.open));
+    await page.mouse.move(1,1);await checkColor();
+    if(await card.getAttribute('data-provider-id')==='bittr'){
+     const badge=card.locator('.liquidity-unknown');
+     await badge.waitFor();
+     assert.ok(await badge.evaluate(el=>{
+      const css=getComputedStyle(el);
+      if(document.documentElement.dataset.theme!=='dark')return css.backgroundColor!=='rgba(0, 0, 0, 0)';
+      const probe=document.createElement('span');
+      probe.style.color='var(--on-surface-variant)';probe.style.backgroundColor='var(--surface-container-highest)';
+      el.append(probe);
+      const matches=css.color===getComputedStyle(probe).color&&css.backgroundColor===getComputedStyle(probe).backgroundColor;
+      probe.remove();return matches;
+     }));
+     await trigger.evaluate(el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+     if(process.env.UI_MORE_SCREENSHOTS)await page.screenshot({path:process.env.UI_MORE_SCREENSHOTS+'/'+engine+'-'+color+'-'+width+'-dashboard.png'});
+    }
+    await trigger.press('Enter');assert.ok(await card.evaluate(el=>!el.open));
+   }
+   await nav('more');await page.locator('[data-section=moreAccounts]').click();
+   await group.locator(':scope>summary').press('Enter');
   }
  }
  await page.close();
