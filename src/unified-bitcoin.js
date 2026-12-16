@@ -33,7 +33,13 @@ export function combineUnifiedBitcoinDocuments(documents){
   if(document.receipts){
    duplicateReceipts+=document.duplicates;
    for(const receipt of document.receipts){if(receipts.has(receipt.id))duplicateReceipts++;receipts.set(receipt.id,receipt);}
-  }else for(const row of document.operations)operations.set(row.observationId,row);
+  }else for(const row of document.operations){
+   // An overlapping clean file cannot resolve identical token logs
+   // within one export. Preserve the ambiguous observation in either order.
+   const previous=operations.get(row.observationId);
+   if(row.currency==='LINK'&&previous?.issues.some(issue=>issue.startsWith('Identische Exportzeilen')))continue;
+   operations.set(row.observationId,row);
+  }
  }
  return {receipts:[...receipts.values()],operations:[...operations.values()],duplicateReceipts};
 }

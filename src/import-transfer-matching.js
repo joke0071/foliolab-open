@@ -20,7 +20,7 @@ const possibleTimeMatch=(out,into,fromLedger)=>out.network===into.network&&out.a
  out.quantity===into.quantity&&(!out.hash||!into.hash)&&into.time>=out.time&&
  into.time-out.time<=(fromLedger?24:6)*3600000;
 
-export function matchImportedTransfers(model,{newJournalIds,choices={},deferred=[]}={}){
+export function matchImportedTransfers(model,{newJournalIds,choices={},deferred=[],linkSources=new Set()}={}){
  const legs=transferLegs(model);
  const outgoing=legs.filter(x=>x.entry.type==='deliver_out'),incoming=legs.filter(x=>x.entry.type==='deliver_in');
  const sum=items=>items.reduce((total,x)=>total+x.quantity,0n);
@@ -80,6 +80,14 @@ export function matchImportedTransfers(model,{newJournalIds,choices={},deferred=
   candidates.set(source,items);
   for(const target of items)counts.set(target,(counts.get(target)??0)+1);
  }
+ // The two physical LINK movements are independently attested by their
+ // respective account journals. This is not evidence of common ownership.
+ // Retain both or neither, and require an explicit choice to carry FIFO.
+ const independent=(source,target)=>target&&candidates.get(source).length===1&&counts.get(target)===1&&
+  linkSources.has(source.entry.source)&&!source.hash&&target.entry.source===ledger&&
+  target.asset==='LINK'&&target.network==='ethereum'&&/^[a-f0-9]{64}$/.test(target.hash)&&
+  [source,target].every(x=>!x.entry.transferGroupId&&x.booking.external===false&&x.booking.amountExactEUR===null);
+ const approvedPrior=new Set();
  // Keep an existing legacy pairing on replay, even when a later file adds another candidate.
  for(const [source,items] of candidates){
   const group=source.entry.transferGroupId;
@@ -90,7 +98,12 @@ export function matchImportedTransfers(model,{newJournalIds,choices={},deferred=
  for(const [source,items] of candidates){
   if(claimed.has(source.entry.id))continue;
   const selected=items.find(x=>x.booking.id===choices[source.booking.id]&&!claimed.has(x.entry.id));
-  if(selected)add([source],[selected],true);
+  if(selected){
+   if(independent(source,selected)){
+    approvedPrior.add(source.entry.id);approvedPrior.add(selected.entry.id);
+   }
+   add([source],[selected],true);
+  }
  }
  for(const [source,items] of candidates){
   if(claimed.has(source.entry.id))continue;
@@ -98,11 +111,15 @@ export function matchImportedTransfers(model,{newJournalIds,choices={},deferred=
   if(!remaining.length)continue;
   const reason=remaining.length===1&&counts.get(remaining[0])===1?
    'Kein gemeinsamer Transaktionshash. Gegenbuchung bestätigen.':'Mehrere mögliche Transferpartner.';
-  proposals.push({reason,outgoingIds:[source.booking.id],
+  const separate=independent(source,remaining[0]);
+  proposals.push({...(separate?{independent:true}:{}),
+   reason:separate?'LINK-Abgang und Eingang sind einzeln belegt. Ohne Bestätigung bleiben Zuordnung und Einstand offen.':reason,
+   outgoingIds:[source.booking.id],
    incomingIds:remaining.map(x=>x.booking.id),candidateIds:remaining.map(x=>x.booking.id)});
  }
  const changes=legs.filter(x=>(groups.get(x.entry.id)??null)!==(x.entry.transferGroupId??null));
- if(!changes.length||newJournalIds&&!changes.some(x=>newJournalIds.has(x.entry.id))&&!legs.some(x=>newJournalIds.has(x.entry.id)))
+ if(!changes.length||newJournalIds&&!changes.some(x=>newJournalIds.has(x.entry.id))&&!legs.some(x=>newJournalIds.has(x.entry.id))&&
+    !changes.every(x=>approvedPrior.has(x.entry.id)))
   return {draft:model,linked:0,proposals,heldIds};
  const draft=structuredClone(model),changed=new Map(changes.map(x=>[x.entry.id,x])),affected=new Set();
  const entries=new Map(draft.journalEntries.map(entry=>[entry.id,entry]));

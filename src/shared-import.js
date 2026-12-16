@@ -1485,14 +1485,46 @@ function resolveSelection(model,packages,review,runPackage){
   }
  }
  const priorIds=new Set(model.journalEntries.map(entry=>entry.id));
- const matches=matchImportedTransfers(draft,{deferred,
+ const linkSources=new Set();
+ if(review&&packages.get('bitcoin')?.files.some(f=>f.kind==='ledger'&&!f.failed)){
+  if(packages.has('kraken'))linkSources.add(KRAKEN_SOURCE);
+  if(packages.has('bitpanda'))linkSources.add(BITPANDA_SOURCE);
+ }
+ const matches=matchImportedTransfers(draft,{deferred,linkSources,
   newJournalIds:new Set(draft.journalEntries.filter(entry=>!priorIds.has(entry.id)).map(entry=>entry.id)),choices:review?.transfers});
  const priorBookings=new Set(model.bookings.map(b=>b.id));
  const sourceGroup=b=>JSON.stringify([b.importSource.sourceId,b.importSource.fileId]);
- const transfers=review?matches.proposals.filter(proposal=>[...proposal.outgoingIds,...proposal.incomingIds]
+ const transfers=review?matches.proposals.filter(proposal=>proposal.independent||[...proposal.outgoingIds,...proposal.incomingIds]
   .some(id=>!priorBookings.has(id))):matches.proposals;
  if(review&&(transfers.length||matches.heldIds.length)){
-  const pending=new Set([...matches.heldIds,...transfers.flatMap(proposal=>[...proposal.outgoingIds,...proposal.incomingIds])]);
+  const pending=new Set([...matches.heldIds,...transfers.filter(p=>!p.independent).flatMap(proposal=>[...proposal.outgoingIds,...proposal.incomingIds])]);
+  // An exchange receipt without a matching hash cannot establish a
+  // transfer. It also cannot cancel a covered, confirmed wallet debit.
+  // Keep the candidate selectable while holding the unproved exchange side.
+  const entries=new Map(draft.journalEntries.map(e=>[e.id,e]));
+  for(const proposal of transfers){
+   if(proposal.outgoingIds.length!==1||!proposal.incomingIds.every(id=>!priorBookings.has(id)))continue;
+   const [id]=proposal.outgoingIds;
+   const debit=draft.bookings.find(b=>b.id===id);
+   const entry=entries.get(debit?.journalEntryId);
+   const leg=entry?.importTransfer;
+   if(entry?.source!=='ledger-live-csv-v1'||entry.type!=='deliver_out'||!/^[a-f0-9]{64}$/.test(leg?.hash)||
+      !sourceUnmodified(draft,debit))continue;
+   const btc=leg.network==='bitcoin'&&leg.asset==='BTC'&&units(debit.quantityExact)%10n**10n===0n;
+   const token=leg.network==='ethereum'&&leg.asset==='LINK'&&draft.bookings.some(b=>
+    b.type==='fee'&&b.accountId===debit.accountId&&b.importSource?.sourceId===entry.source&&
+    sourceGroup(b)===sourceGroup(debit)&&draft.positions.some(p=>p.id===b.positionId&&p.symbol==='ETH')&&
+    sourceUnmodified(draft,b));
+   if(!btc&&!token)continue;
+   if(proposal.incomingIds.every(key=>{
+    const candidate=draft.bookings.find(b=>b.id===key);
+    const target=entries.get(candidate?.journalEntryId);
+    return target?.type==='deliver_in'&&target.source!==entry.source&&target.importTransfer?.hash===null;
+   })){
+    pending.delete(id);
+    proposal.reason+=' '+leg.asset+'-Abgang und Gebühr sind im Wallet berücksichtigt. Die Börsenzuordnung bleibt offen.';
+   }
+  }
   const before=held.size;
   for(const booking of draft.bookings){
    if(pending.has(booking.id)&&!priorBookings.has(booking.id))held.add(sourceGroup(booking));
@@ -1505,7 +1537,7 @@ function resolveSelection(model,packages,review,runPackage){
     rest.findings.push({id:booking.importSource.fileId,files:packages.get(provider).files.map(file=>file.name),
      reason:'Transfer-Gegenbeleg im Ledger-Verlauf offen. Zuerst Reihenfolge und Bestand der Wallet prüfen.'});
    }
-   return {...rest,transferProposals:[...transfers,...rest.transferProposals],
+   return {...rest,transferProposals:[...transfers.filter(p=>!p.independent),...rest.transferProposals],
     transferBookings:[...bookings,...(rest.transferBookings??[])],transferAccounts:[...draft.accounts,...(rest.transferAccounts??[])]};
   }
  }
