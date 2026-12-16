@@ -33,6 +33,27 @@ for(const engine of (process.env.FLH03_ABCE_ENGINES||'chromium').split(',')){
    await p.setViewportSize({width,height});await nav('dashboard');
    assert.equal(await p.locator('#onboarding').isVisible(),false);assert.equal(await p.locator('#summaryStats').count(),0);assert.equal(await p.locator('#dashboardChange').innerText(),'–');
    assert.equal(await p.locator('#totalValue').textContent(),'–');
+   if(width<=720){
+    const rects=()=>p.evaluate(()=>['#dashboardEntry h2','#dashboardEntry p','#overviewMode'].map(selector=>{
+     const r=document.querySelector(selector).getBoundingClientRect();
+     const header=document.querySelector('#mobileHeader').getBoundingClientRect();
+     return [r.x-header.x,r.y-header.y,r.width,r.height];
+    }));
+    const initial=await rects();
+    assert.ok(initial.every(r=>r[2]>0&&r[3]>0));
+    // Recovery blocks ordinary commands in capture phase, including a switch to Market.
+    for(const colorScheme of ['dark','light']){
+     await p.emulateMedia({colorScheme});
+     await p.waitForFunction(scheme=>document.documentElement.dataset.theme===scheme,colorScheme);
+     await p.locator('#overviewMode').evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished)));
+     for(const mode of ['market','depot']){
+      await p.locator('[data-overview-mode='+mode+']').press('Enter');
+      assert.equal(await p.locator('#marketPanel').isVisible(),false);
+      assert.deepEqual(await rects(),initial,'stable recovery header '+width);
+     }
+    }
+    assert.ok(await p.locator('#totalHint').isVisible());
+   }
    for(const id of ['localPortfolioStatus','mobilePortfolioStatus'])assert.match(await p.locator('#'+id).textContent(),/nicht verfügbar/);assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),null,'unavailable storage status is retained');
    await scan('recovery '+width+'x'+height);
   }

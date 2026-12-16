@@ -3299,8 +3299,8 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  padding-block:calc(8px + env(safe-area-inset-top)) 10px
 }
 /* Reuse each tab's empty-state signal so filters and populated headers keep their layout. */
+body #mobileHeader[data-section=dashboard]:has(#dashboardEntry),
 body:not(.portfolio-unavailable) #mobileHeader:is(
- [data-section=dashboard]:has(#dashboardEntry),
  [data-section=history]:has(#historyEntryPrompt:not([hidden])),
  [data-section=positions]:has(#mobileContext .position-start),
  [data-section=bookings]:has(#mobileContext .booking-prompt:not([hidden])),
@@ -3357,7 +3357,6 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
  &[data-section=dashboard] #dashboardEntry{display:contents}
  &[data-section=dashboard] #dashboardEntry .main-header-title{grid-area:1/1}
  &[data-section=dashboard] #dashboardEntry .main-header-subtitle{grid-area:2/1/3/-1}
- &[data-section=dashboard]:has(#dashboardEntry:not([data-filled])) .dashboard-metrics{display:none}
  &[data-section=dashboard] #overviewModes{
   display:contents;
  }
@@ -4247,8 +4246,17 @@ html[data-theme][data-scrolled] :is(.mobile-brand,.sidebar .brand-actions){
 #mobileHeader[data-section=dashboard] #overviewModes :is(.overview-mode-row,.overview-switches){display:contents}
 #mobileHeader[data-section=dashboard] #overviewMode{grid-area:1/2}
 #mobileHeader[data-section=dashboard] .dashboard-metrics{grid-area:3/1;margin-top:10px}
+body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard]:has(#dashboardEntry:not([data-filled])) .dashboard-metrics{display:none}
 #mobileHeader[data-section=dashboard] .allocation-units{grid-area:3/2}
+.portfolio-unavailable #mobileHeader[data-section=dashboard] .allocation-units{display:none}
+.portfolio-unavailable #mobileHeader[data-section=dashboard] .dashboard-metrics{grid-column:1/-1}
 #mobileHeader[data-section=dashboard] #allocationHead{grid-area:4/1/5/-1}
+@media(max-width:359px){
+ /* Give the full monetary value its own row without changing the title tracks. */
+ #mobileHeader[data-section=dashboard] .dashboard-metrics{grid-column:1/-1}
+ #mobileHeader[data-section=dashboard] .allocation-units{grid-row:4}
+ #mobileHeader[data-section=dashboard] #allocationHead{grid-row:5}
+}
 #mobileHeader[data-section=dashboard] #marketPanel{
  grid-area:3/1/4/-1;margin:12px 0 0;padding:10px 0 14px;
  background:var(--paper);border-radius:var(--module-radius);min-width:0
