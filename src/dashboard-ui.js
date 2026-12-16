@@ -3,7 +3,7 @@ import {cashTermsAccountHint,isCashAccount,simpleCashHolding} from './cash-terms
 import {historicalWealthView} from './historical-portfolio-value.js';
 import {signedPositionValueExact} from './fx-state.js';
 import {units,exact} from './decimal.js';
-import {compactMoney as compactAmount,euroFormatter,svg} from './format.js';
+import {calendarDateLabel,compactMoney as compactAmount,euroFormatter,svg} from './format.js';
 import {accountAllocation,renderAccountAllocation} from './allocation-ui.js';
 /** Presentation-only dashboard helpers. Never imply performance when only wealth history exists. */
 export {compactAmount};
@@ -175,20 +175,41 @@ function eurAxisLabels(values){
 }
 
 export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,comparisonLabel='Kapitalreferenz',comparisonNote='Startvermögen + Nettozuflüsse im Zeitraum. Seit Beginn netto eingezahltes Kapital und Einstandswerte sind eigene Größen.',disjoint=false,display='auto',estimates=[],connectObservations=false,edgeDates=false,axisDateLabel=dateLabel,chartLabel="Interaktiver Vermögensverlauf. Pfeiltasten links und rechts zeigen Bewertungen.",preserveDates=null}){
- if(!samples||samples.length<2) return '<p class="chart-zero">'+(samples?.length?'Ein weiterer belegter Zeitpunkt für den Verlauf fehlt.':'Für den Verlauf fehlen historische Kurse oder Bestandsnachweise.')+'</p>';
+ if(!samples?.length)return '<p class="chart-zero">Für den Verlauf fehlen historische Kurse oder Bestandsnachweise.</p>';
+ if(estimates.length){
+  // Merge only into this local drawing copy. Include extrema in the axes and
+  // place each estimate by its actual date, never by a pixel midpoint.
+  const extra=estimates.map(e=>{
+   const anchors=(e.anchors??[e]).map(a=>calendarDateLabel(a.before)+' – '+calendarDateLabel(a.after));
+   return {...e,estimated:true,detail:'Grafisch geschätzt · Stückpreise zwischen '+anchors.join(' · ')};
+  });
+  samples=[...samples,...extra].sort((a,b)=>a.date.localeCompare(b.date));
+  disjoint=true;
+ }
+ const single=samples.length===1;
+ const checkpoint=s=>s.evidenceKind==='checkpoint';
  const times=samples.map(s=>Date.parse(s.date));
  if(times.some((t,i)=>!Number.isFinite(t)||i>0&&t<times[i-1]))return '<p class="chart-zero">Datumsangaben für das Diagramm nicht verfügbar.</p>';
  const firstTime=times[0],timeSpan=times.at(-1)-firstTime;
  const step=Math.max(1,Math.ceil(samples.length/140));
  const steps=comparison?.filter(point=>point.capitalStep)??[];
  const pins=new Set(steps.map(s=>s.date));
- const sampled=samples.filter((s,i)=>pins.has(s.date)||i===0||i===samples.length-1||i%step===0||preserveDates?.has(s.date)||disjoint&&(s.breakBefore||samples[i+1]?.breakBefore));
- const values=sampled.map(s=>Number(s.totalEURExact??s.total));
+ const sampled=samples.filter((s,i)=>s.estimated||checkpoint(s)||samples[i-1]?.estimated||samples[i+1]?.estimated||
+  pins.has(s.date)||i===0||i===samples.length-1||i%step===0||preserveDates?.has(s.date)||disjoint&&(s.breakBefore||samples[i+1]?.breakBefore));
+ const values=sampled.map(s=>Number(s.totalEURExact??s.total??NaN));
  if(values.some(x=>!Number.isFinite(x)))return '<p class="chart-zero">Diagrammwerte nicht verfügbar.</p>';
  const compared=comparison?new Map(comparison.map(x=>[x.date,Number(x.total)])):null;
- const second=compared&&sampled.every(s=>Number.isFinite(compared.get(s.date)))?
+ const capital=comparison?.[0]?.capitalStep!==undefined;
+ if(capital){
+  let index=0;
+  for(const sample of sampled){
+   while(index+1<comparison.length&&comparison[index+1].date<=sample.date)index++;
+   if(sample.date>=comparison[0].date&&sample.date<=comparison.at(-1).date)compared.set(sample.date,comparison[index].total);
+  }
+ }
+ const second=compared&&(capital||sampled.every(s=>Number.isFinite(compared.get(s.date))))?
   sampled.map(s=>compared.get(s.date)):null;
- const bounds=second?[...values,...second,...steps.map(s=>s.total)]:values;
+ const bounds=second?[...values,...second.filter(Number.isFinite),...steps.map(s=>s.total)]:values;
  const lo=Math.min(...bounds),hi=Math.max(...bounds);
  const magnitude=Math.max(Math.abs(hi),Math.abs(lo));
  const span=Math.max(hi-lo,magnitude*.055,magnitude?Number.MIN_VALUE:1);
@@ -198,9 +219,24 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  const points=sampled.map((s,i)=>({
    x:timeSpan?xPad+(Date.parse(s.date)-firstTime)/timeSpan*(width-xPad*2):width/2,
    y:pad+(yMax-values[i])/range*(height-pad*2),
-   value:money(values[i]),date:dateLabel(s.date),...(s.detail?{detail:String(s.detail)}:{})
+   value:(s.estimated?'≈ ':'')+money(values[i]),date:dateLabel(s.date),...(s.detail?{detail:String(s.detail)}:{})
  }));
- const path=points.map((p,i)=>(i&&!(disjoint&&sampled[i].breakBefore)?'L':'M')+p.x.toFixed(2)+' '+p.y.toFixed(2)).join(' ');
+ const coords=p=>p.x.toFixed(2)+' '+p.y.toFixed(2);
+ const solid=[],dashed=[];
+ let lastDashed=-1;
+ for(let i=0;i<sampled.length;i++){
+  const row=sampled[i],previous=sampled[i-1];
+  if(!row.estimated){
+   const connected=previous&&!previous.estimated&&!checkpoint(previous)&&!checkpoint(row)&&!(disjoint&&row.breakBefore);
+   solid.push((connected?'L':'M')+coords(points[i]));
+  }
+  if(previous&&(row.estimated||previous.estimated)&&!checkpoint(row)&&!checkpoint(previous)&&
+     Date.parse(row.date)-Date.parse(previous.date)===864e5){
+   if(lastDashed!==i-1)dashed.push('M'+coords(points[i-1]));
+   dashed.push('L'+coords(points[i]));lastDashed=i;
+  }
+ }
+ const path=solid.join(' ');
  const links=[];
  if(display!=='points'&&(connectObservations||sampled.length<=8)){
   for(let i=1;i<sampled.length;i++){
@@ -212,19 +248,13 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  // Capital has its own timeline. Never synthesize a price on a flow day.
  const capitalY=value=>(pad+(yMax-value)/range*(height-pad*2)).toFixed(2);
  const capitalX=date=>(xPad+(Date.parse(date)-firstTime)/timeSpan*(width-xPad*2)).toFixed(2);
- const comparePath=second&&comparison[0].capitalStep!==undefined&&timeSpan?
-  'M'+points[0].x.toFixed(2)+' '+capitalY(second[0])+steps.map(s=>' H'+capitalX(s.date)+' V'+capitalY(s.total)).join('')+
-  ' H'+points.at(-1).x.toFixed(2):second?points.map((p,i)=>(i?'L':'M')+p.x.toFixed(2)+' '+(pad+(yMax-second[i])/range*(height-pad*2)).toFixed(2)).join(' '):'';
- if(second)points.forEach((p,i)=>{p.compareValue=comparisonLabel+': '+money(second[i]);});
+ const comparePath=second&&capital&&timeSpan?
+  'M'+capitalX(comparison[0].date)+' '+capitalY(comparison[0].total)+steps.map(s=>' H'+capitalX(s.date)+' V'+capitalY(s.total)).join('')+
+  ' H'+capitalX(comparison.at(-1).date):second?points.map((p,i)=>(i?'L':'M')+p.x.toFixed(2)+' '+(pad+(yMax-second[i])/range*(height-pad*2)).toFixed(2)).join(' '):'';
+ if(second)points.forEach((p,i)=>{if(Number.isFinite(second[i]))p.compareValue=comparisonLabel+': '+money(second[i]);});
  const fill=path+' L'+points.at(-1).x.toFixed(2)+' '+height+' L'+points[0].x.toFixed(2)+' '+height+' Z';
- const originalPoints=estimates.length?new Map(sampled.map((sample,index)=>[sample.date,points[index]])):null;
- const estimatedPoints=estimates.flatMap(estimate=>{
-  const before=originalPoints.get(estimate.before),after=originalPoints.get(estimate.after);
-  if(!before||!after)return [];
-  const x=(before.x+after.x)/2,y=pad+(yMax-Number(estimate.totalEURExact))/range*(height-pad*2);
-  return [{point:{x,y,value:'≈ '+money(Number(estimate.totalEURExact)),date:dateLabel(estimate.date),detail:'Grafisch geschätzt · lineares Mittel zweier belegter Tageswerte'},path:`M${before.x} ${before.y} L${x} ${y} L${after.x} ${after.y}`}];
- });
- const series=esc(JSON.stringify(estimatedPoints.length?[...points,...estimatedPoints.map(e=>e.point)].sort((a,b)=>a.x-b.x):points));
+ const series=esc(JSON.stringify(points));
+ const estimatedPoints=points.filter((_,i)=>sampled[i].estimated);
  const ticks=[yMax,(yMax+yMin)/2,yMin];
  // Labels only: bounds, tick positions, exact point values and custom currency
  // or unit formatters retain their existing calculations and contracts.
@@ -235,12 +265,13 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  '<div class="chart-plot" role="group" tabindex="0" aria-label="'+esc(chartLabel)+'" data-chart-points="'+series+'">'+
  '<svg viewBox="0 0 '+width+' '+height+'" preserveAspectRatio="none" aria-hidden="true" focusable="false">'+
  [5,90,175].map(y=>'<line x1="0" x2="'+width+'" y1="'+y+'" y2="'+y+'" stroke="#e5eee6" class="series-grid" stroke-dasharray="4 6"/>').join('')+
- (disjoint||display!=='auto'?'':'<path d="'+fill+'" fill="#e8f2ea" class="series-area"/>')+(display==='points'?'':'<path d="'+path+'" fill="none" stroke="#3b8659" class="series-line" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>')+
+ (single||disjoint||display!=='auto'?'':'<path d="'+fill+'" fill="#e8f2ea" class="series-area"/>')+(single||!path||display==='points'?'':'<path d="'+path+'" fill="none" stroke="#3b8659" class="series-line" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>')+
  (links.length?'<path class="series-observation-link" d="'+links.join(' ')+'" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>':'')+
- (disjoint||display==='points'?points.map(p=>'<path d="M'+p.x+' '+p.y+'h0" class="series-dot series-observation" stroke-linecap="round" stroke-width="6" vector-effect="non-scaling-stroke"/>').join(''):'')+
- estimatedPoints.map(({point,path})=>(display==='points'?'':'<path d="'+path+'" fill="none" stroke="#637089" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>')+'<circle cx="'+point.x+'" cy="'+point.y+'" r="3" fill="white" stroke="#637089" stroke-width="2" vector-effect="non-scaling-stroke"/>').join('')+
+ (disjoint||display==='points'?points.map((p,i)=>sampled[i].estimated||i===points.length-1?'':'<path d="M'+p.x+' '+p.y+'h0" class="series-dot series-observation" stroke-linecap="round" stroke-width="6" vector-effect="non-scaling-stroke"/>').join(''):'')+
+ (display==='points'||!dashed.length?'':'<path d="'+dashed.join(' ')+'" fill="none" stroke="#637089" class="series-estimate" stroke-width="2.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>')+
+ estimatedPoints.map(p=>'<circle cx="'+p.x+'" cy="'+p.y+'" r="3" class="series-estimate" fill="white" stroke="#637089" stroke-width="2" vector-effect="non-scaling-stroke"/>').join('')+
  (comparePath?'<path d="'+comparePath+'" fill="none" stroke="#708c9a" stroke-dasharray="7 5" stroke-width="2.5" vector-effect="non-scaling-stroke"/>':'')+
- '<path d="M'+points.at(-1).x+' '+points.at(-1).y+'h0" class="series-dot" stroke-linecap="round" stroke-width="8" vector-effect="non-scaling-stroke"/></svg>'+
+ (sampled.at(-1).estimated?'':'<path d="M'+points.at(-1).x+' '+points.at(-1).y+'h0" class="series-dot'+(!single&&(display==='points'||disjoint)?' series-observation':'')+'" stroke-linecap="round" stroke-width="8" vector-effect="non-scaling-stroke"/>')+'</svg>'+
  '<span class="chart-cursor hidden" aria-hidden="true"></span><div class="chart-tooltip hidden" role="status"></div></div>'+axis+
  (comparePath&&comparisonNote?'<p class="small-help">'+esc(comparisonNote)+'</p>':'')+'</div>';
 }

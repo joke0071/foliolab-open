@@ -4186,3 +4186,16 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
   --overview-width:1040px;--content-max:calc(var(--overview-width) + 2 * var(--content-gutter))
  }
 }
+
+/* Price gaps use shape and line style as well as a theme-specific colour. */
+#historyOverview{--gap-stroke:#854508}
+html[data-theme=dark] #historyOverview{--gap-stroke:#ffd39c}
+#historyChart .series-estimate{stroke:var(--gap-stroke)}
+#historyChart circle.series-estimate{fill:var(--surface)}
+#historyEstimateLegend:not([hidden]){display:flex;flex-wrap:wrap;gap:6px 16px;margin-block:6px}
+#historyEstimateLegend span{display:inline-flex;align-items:center;gap:6px;background:var(--surface);color:var(--ink);font-size:12px;padding:3px 6px;border-radius:5px}
+#historyEstimateLegend i{width:22px;border-top:3px solid var(--primary)}
+#historyEstimateLegend span+span i{border-color:var(--gap-stroke);border-top-style:dashed}
+#historyEstimateLegend.points i{width:9px;height:9px;box-sizing:border-box;border-radius:50%;background:var(--primary)}
+#historyEstimateLegend.points span+span i{border:2px solid var(--gap-stroke);background:transparent}
+@media(forced-colors:active){#historyChart .series-estimate{stroke:CanvasText}}

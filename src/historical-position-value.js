@@ -73,11 +73,49 @@ function walletQuantities(model,p,dates,cache){
 export function localHistoricalPrices(model,p){
  const h=model.priceHistories?.[p.id];return h?{...validateImportedPriceHistory(h,p),priceType:h.priceType??'close'}:null;
 }
+// One local observation per (currency, valuation day). A disagreement in
+// either rate or reference date poisons that day, even if a third row agrees.
+export function historicalFxIndex(model,{histories={},fxByCurrency={}}={}){
+ const index=new Map();
+ function add(currency,points){
+  if(!points?.length)return;
+  const record=index.get(currency)??{fx:new Map(),fxDates:new Map(),conflicts:new Set()};
+  index.set(currency,record);
+  const {fx,fxDates,conflicts}=record;
+  for(const point of points){
+   const date=point.date,reference=point.referenceDate??date;
+   if(!validDate(date)||!validDate(reference)||reference>date||daysBetween(reference,date)>7||
+      point.currency!==currency||point.source!=='Frankfurter'||units(point.rate)<=0n)
+    throw Error('Historischer FX-Nachweis ungültig.');
+   if(conflicts.has(date))continue;
+   const rate=exact(units(point.rate));
+   if(fx.has(date)&&(fx.get(date)!==rate||fxDates.get(date)!==reference)){
+    fx.delete(date);fxDates.delete(date);conflicts.add(date);continue;
+   }
+   fx.set(date,rate);fxDates.set(date,reference);
+  }
+ }
+ for(const position of model.positions){
+  if(model.priceHistories?.[position.id]?.fxPoints?.length){
+   const history=localHistoricalPrices(model,position);
+   add(history.currency,history.fxPoints);
+  }
+  const supplied=histories[position.id];
+  if(supplied&&supplied.currency===position.currency)add(position.currency,supplied.fxPoints);
+ }
+ for(const [currency,points] of Object.entries(fxByCurrency))add(currency,points);
+ return index;
+}
+
 /** marketHistory must describe one compatible series; no automatic provider fusion. */
-export function historicalPositionMarket(model,p,{marketHistory=null,fxPoints=null}={}){
+export function historicalPositionMarket(model,p,{marketHistory=null,fxPoints=null,fxIndex=null}={}){
  let history=marketHistory??localHistoricalPrices(model,p);
  const session=p.wallet?.enabled?positionWalletSession(model,p):null;
- if(!history&&session){const qs=session.quotes.filter(q=>walletStreamMatches({...q,accountId:p.accountId},p));if(qs.length)history={source:qs[0].source,currency:'EUR',priceType:'crypto-daily',points:qs.map(q=>({date:q.date,total:q.priceExact}))};}
+ if(!history&&session){
+  const qs=session.quotes.filter(q=>walletStreamMatches({...q,accountId:p.accountId},p));
+  if(qs.length)history={source:qs[0].source,currency:'EUR',priceType:'crypto-daily',
+   mixedSources:qs.some(q=>q.source!==qs[0].source),points:qs.map(q=>({date:q.date,total:q.priceExact}))};
+ }
  const valuationCurrency=history?.currency??p.currency;
  const quotes=new Map();
  if(history){
@@ -89,25 +127,29 @@ export function historicalPositionMarket(model,p,{marketHistory=null,fxPoints=nu
    if(quotes.has(valuationDate)&&quotes.get(valuationDate)!==exact(units(point.total)))throw Error('Widersprüchliche Tageskurse.');quotes.set(valuationDate,exact(units(point.total)));
   }
  }
- const fxDates=new Map(),fx=new Map();for(const point of fxPoints??history?.fxPoints??[]){if(!validDate(point.date)||point.currency!==p.currency||point.source!=='Frankfurter'||units(point.rate)<=0n)throw Error('Historischer FX-Nachweis ungültig.');if(fx.has(point.date)&&fx.get(point.date)!==exact(units(point.rate)))throw Error('Widersprüchlicher FX.');fx.set(point.date,exact(units(point.rate)));fxDates.set(point.date,point.referenceDate??point.date);}
- return {history,session,valuationCurrency,quotes,fx,fxDates};
+ const index=fxIndex??(valuationCurrency==='EUR'&&!fxPoints?null:historicalFxIndex(model,{
+  histories:{[p.id]:marketHistory},fxByCurrency:{[p.currency]:fxPoints}
+ }));
+ const {fx,fxDates,conflicts}=index?.get(valuationCurrency)??{fx:new Map(),fxDates:new Map(),conflicts:new Set()};
+ return {history,session,valuationCurrency,quotes,fx,fxDates,conflicts};
 }
 
 export function historicalEURValue(quantity,price,fx,wallet=null){
  return quantity==='0'?'0':quantity!==null&&price!==null&&fx!==null?preciseValue(quantity,price,fx,wallet):null;
 }
 
-export function projectHistoricalPosition(model,positionId,{marketHistory=null,fxPoints=null,dates=null,expectedDates=[],walletDaysCache=new Map(),quantityReplay}={}){
+export function projectHistoricalPosition(model,positionId,{marketHistory=null,fxPoints=null,dates=null,expectedDates=[],walletDaysCache=new Map(),quantityReplay,fxIndex=null}={}){
  const p=model.positions.find(p=>p.id===positionId);if(!p)return {rows:[],segments:[],reason:'Positionsidentität fehlt.'};
- const {history,session,valuationCurrency,quotes,fx,fxDates}=historicalPositionMarket(model,p,{marketHistory,fxPoints});
- const calendar=[...new Set(dates??[...expectedDates,...quotes.keys(),...(model.journalEntries||[]).filter(e=>e.postings.some(x=>x.positionId===positionId)).map(e=>e.date),...(session?.events||[]).filter(e=>e.timestamp).map(e=>e.timestamp.slice(0,10))].filter(Boolean))].sort();
+ const {history,session,valuationCurrency,quotes,fx,fxDates,conflicts}=historicalPositionMarket(model,p,{marketHistory,fxPoints,fxIndex});
+ const calendar=[...new Set(dates??[...expectedDates,...quotes.keys(),...(p.kind==='cash'?[...fx.keys(),...conflicts]:[]),...(model.journalEntries||[]).filter(e=>e.postings.some(x=>x.positionId===positionId)).map(e=>e.date),...(session?.events||[]).filter(e=>e.timestamp).map(e=>e.timestamp.slice(0,10))].filter(Boolean))].sort();
  const quantities=p.wallet?.enabled?walletQuantities(model,p,calendar,walletDaysCache):historicalQuantityRows(model,positionId,calendar,quantityReplay);
  const rows=quantities.map(row=>{
   const price=p.kind==='cash'?'1':quotes.get(row.date)??null,fxExact=valuationCurrency==='EUR'?'1':fx.get(row.date)??null;
   let reason=row.reason;if(row.quantityExact!==null&&row.quantityExact!=='0'&&price===null)reason='Historischer Schlusskurs fehlt – Kurs-CSV importieren oder bestätigte API-Quelle laden.';
   if(row.quantityExact!==null&&row.quantityExact!=='0'&&price!==null&&fxExact===null)reason='Historischer EUR-Wechselkurs fehlt – datierten FX-Nachweis laden.';
+  if(valuationCurrency!=='EUR'&&row.quantityExact!==null&&row.quantityExact!=='0'&&conflicts.has(row.date))reason='Widersprüchliche historische EUR-Wechselkurse am Bewertungstag.';
   let valueEURExact=null;try{valueEURExact=historicalEURValue(row.quantityExact,price,fxExact,p.wallet);}catch{reason='Menge oder Bewertung überschreitet die sichere Dezimalpräzision. Rohmenge bleibt erhalten; kein gerundeter Gesamtwert.';}
-  return {...row,priceExact:price,priceDate:price===null?null:row.date,fxExact,fxDate:valuationCurrency==='EUR'?row.date:fxDates.get(row.date)??null,valueEURExact,source:history?.source??(p.kind==='cash'?'Journal':'Keine Kursquelle'),priceType:history?.priceType??'close',coverage:valueEURExact===null?'unknown':'verified',reason};
+  return {...row,...(history?.mixedSources?{mixedSources:true}:{}),currency:valuationCurrency,priceExact:price,priceDate:price===null?null:row.date,fxExact,fxDate:valuationCurrency==='EUR'?row.date:fxDates.get(row.date)??null,valueEURExact,source:history?.source??(p.kind==='cash'?'Journal':'Keine Kursquelle'),priceType:history?.priceType??'close',coverage:valueEURExact===null?'unknown':'verified',reason};
  });
  const segments=[];let segment=[];for(const row of rows){
   if(row.valueEURExact===null){if(segment.length)segments.push(segment);segment=[];continue;}

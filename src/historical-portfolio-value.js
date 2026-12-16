@@ -1,5 +1,5 @@
 /** Read-only aggregation of journal quantities and dated price evidence. */
-import {historicalJournalReplay,projectHistoricalPosition} from './historical-position-value.js';
+import {historicalFxIndex,historicalJournalReplay,projectHistoricalPosition} from './historical-position-value.js';
 import {units,exact} from './decimal.js';
 import {valueSign} from './defi.js';
 export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCurrency={}}={}){
@@ -33,10 +33,10 @@ export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCu
   const overlap=Boolean(p.wallet?.enabled&&model.positions.some(other=>other.id!==p.id&&other.valuationMode!=='excluded'&&other.accountId===p.accountId&&other.wallet?.enabled&&walletSignatures.get(other)===walletSignatures.get(p)));
   return [p,{target,alias,overlap}];
  }));
- const walletDaysCache=new Map();
+ const walletDaysCache=new Map(),fxIndex=historicalFxIndex(model,{histories,fxByCurrency});
  const quantityReplay=model.positions.some(p=>!p.wallet?.enabled)?historicalJournalReplay(model):null;
  const projections=new Map(model.positions.map(p=>[p.id,projectHistoricalPosition(model,p.id,{
-  dates:calendar,marketHistory:histories[p.id]??null,fxPoints:fxByCurrency[p.currency]??null,walletDaysCache,quantityReplay,
+  dates:calendar,marketHistory:histories[p.id]??null,fxIndex,walletDaysCache,quantityReplay,
  }).rows]));
  // This index belongs to this pure projection only; dated eligibility and all journal validation remain unchanged.
  const unresolvedClearing=(model.journalEntries||[]).filter(e=>e.status==='unresolved-clearing');
@@ -51,7 +51,7 @@ export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCu
    if(p.valuationMode==='excluded'){const rule=walletRules.get(p),other=rule.target&&projections.get(rule.target.id)?.[index];const alias=rule.alias&&row.quantityExact!==null&&row.quantityExact===other?.quantityExact;if(alias||row?.quantityExact==='0')continue;missing.push({positionId:p.id,reason:'Historischer Umfang der wirtschaftlichen Repräsentation nicht belegt. Keine doppelte oder rückwirkende Anrechnung.'});continue;}
    if(walletRules.get(p).overlap){missing.push({positionId:p.id,reason:'Überlappende Wallet-Positionen: Eigentümer-/Assetzuordnung prüfen.'});continue;}
 
-   if(row?.valueEURExact===null||!row){missing.push({positionId:p.id,reason:row?.reason||'Historische Bewertung fehlt.'});continue;}
+   if(row?.valueEURExact===null||!row){missing.push({positionId:p.id,reason:row?.reason||'Historische Bewertung fehlt.',valuation:row});continue;}
    const signed=units(row.valueEURExact)*BigInt(valueSign(p));sum+=signed;components.push({...row,valueEURExact:exact(signed)});
   }
   if(unresolvedClearing.some(e=>e.date<=date)&&!missing.some(x=>x.reason==='Historisches Verrechnungskonto fehlt.'))missing.push({reason:'Historisches Verrechnungskonto fehlt.'});
