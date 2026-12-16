@@ -179,7 +179,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      layouts[tab]=await layout();
      if(tab==='positions'&&width<=430)await assertCompactHoldingsHeader(page);
      assert.match(layouts[tab].gradient,/gradient/);
-     assert.equal(layouts[tab].top,layouts.dashboard.top);
+     assert.equal(layouts[tab].top,layouts.dashboard.top,JSON.stringify({width,layouts,filled:await page.locator("#dashboardEntry").getAttribute("data-filled")}));
      await noFocusRing();
     }
     const {positions,bookings,more:system}=layouts;

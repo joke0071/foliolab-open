@@ -188,7 +188,16 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     assert.ok(compareOtherTabs(expandedNav),JSON.stringify({engine,width,expandedNav}));
     await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
    }
+   const offer=page.locator('[data-install-action]:visible');
+   assert.equal(await offer.count(),1);
+   if(width>720){
+    await shown('#sidebarInstallHint [data-install-action]');
+    assert.ok(await page.locator('#installButtonMobile').isHidden());
+    await page.locator('#dismissInstallHint').click();
+    assert.ok(await page.locator('#sidebarInstallHint').isHidden());
+   }
    await shown('#installButtonMobile');
+   assert.equal(await offer.count(),1);
    await ordered(page.locator('#accountSetupIntro'),'h2','p','#accountActions button');
    const accountButtons=page.locator('#accountActions button:visible');
    assert.deepEqual(await accountButtons.allInnerTexts(),['+ Konto oder Depot einrichten']);

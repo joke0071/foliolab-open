@@ -18,7 +18,7 @@ await page.route('**/api/market',route=>{
  const values=[23.45,26.5,3.63,121,4026,104300,31];
  const rows=indicators.map(({id,primary:[provider,series]},i)=>({
   id,provider,series,value:values[i],observed:at.slice(0,10),fetched:at,expires:now+3600000,
-  range:{low:id==='gold'?1157:id==='btc'?43028:0,high:values[i]*2,lowDate:'2025-11-29',highDate:'2026-10-01',from:'2025-11-29'}
+  range:{low:id==='gold'?1157:id==='btc'?43028:0,high:id==='btc'?987654:values[i]*2,lowDate:'2025-11-29',highDate:'2026-10-01',from:'2025-11-29'}
  }));
  Object.assign(rows[0],{value:66,classification:'Optimistisch',momentum:.042,volatility:.118,range:{low:0,high:100}});
  rows[2]={id:'fed',provider:'fred',series:'DFF',state:'unavailable',retryAfter:now+3600000,upstreamNote:'FRED DFF · HTTP 503'};
@@ -49,8 +49,8 @@ try{
   persist(m);
  });
  await page.reload();await page.locator('[data-allocation-unit=percent]').tap();assert.equal(requests,0);
- for(const width of [320,360,390,412,430,768,900,960,1024,1280,1440]){
-  await page.emulateMedia({colorScheme:width===412?'dark':'light'});
+ for(const colorScheme of ['light','dark'])for(const width of [320,360,390,412,430,768,899,900,960,1024,1280,1440]){
+  await page.emulateMedia({colorScheme});
   await page.setViewportSize({width,height:820});
   const go=tab=>page.locator('[data-page="'+tab+'"]:visible').tap();
   await go('positions');
@@ -72,17 +72,37 @@ try{
    assert.equal(await firstDate.textContent(),'07.11.2026');
   }
   const modes=await page.locator('#overviewMode').boundingBox(),units=await page.locator('.allocation-units').boundingBox();
-  assert.ok(Math.abs(modes.x-units.x)<1&&units.y>=modes.y+modes.height&&units.y>=(await page.locator("#dashboardEntry p").boundingBox()).y);
+  const subtitle=await page.locator('#dashboardEntry p').boundingBox();
+  assert.ok(Math.abs(modes.x-units.x)<1&&units.y>=modes.y+modes.height&&units.y>=subtitle.y+subtitle.height);
   const logo=await wordmark.boundingBox();
   if(width<=720)assert.ok(logo && logo.x+logo.width<=modes.x && logo.y<=modes.y+modes.height,JSON.stringify({logo,modes,width}));
   assert.equal(await visibleBrand.count(),1);
   await market.tap();assert.equal(await visibleBrand.count(),1);await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
   assert.equal(await cells.count(),7);assert.equal(await page.locator('.allocation-units').isVisible(),false);
+  if(process.env.MATERIAL_SCREENSHOTS)await page.screenshot({path:process.env.MATERIAL_SCREENSHOTS+'/quotes-'+colorScheme+'-'+width+'.png',animations:'disabled'});
+  assert.equal(await cells.nth(5).locator('small').first().textContent(),'987,7k');
+  const layout=await page.locator('#marketGrid').evaluate(grid=>{
+   const rect=grid.getBoundingClientRect(),tile=grid.firstElementChild;
+   return {x:rect.x,width:rect.width,gap:getComputedStyle(grid).columnGap,radius:getComputedStyle(tile).borderRadius,
+    rail:tile.querySelector('.market-rail').offsetWidth,
+    sizes:['.market-label','b','small'].map(sel=>getComputedStyle(tile.querySelector(sel)).fontSize)};
+  });
+  assert.equal(layout.rail,12);
+  if(width<900){
+   assert.equal(layout.gap,'normal');
+   assert.deepEqual(layout.sizes,['11px','13px',width>=360?'11px':'10px']);
+   if(width<=720)assert.deepEqual([layout.x,layout.width],[6,width-12]);
+  }else{
+   assert.equal(layout.radius,'16px');
+   assert.ok(parseFloat(layout.gap)>=5&&parseFloat(layout.gap)<=12);
+   assert.deepEqual(layout.sizes,['13px','16px','12px']);
+  }
   const dimensions=await cells.evaluateAll(nodes=>nodes.map(el=>{
    const r=el.getBoundingClientRect(),n=el.querySelector('b');
    return {x:r.left,right:r.right,w:r.width,h:r.height,tab:getComputedStyle(n).fontVariantNumeric,
     inside:[...el.querySelectorAll('.market-label span,b,small')].every(child=>{const text=document.createRange();text.selectNodeContents(child);const box=text.getBoundingClientRect();return !box.width||(box.left>=r.left-.5&&box.right<=r.right+.5);})};
   }));
+  assert.ok(dimensions.every(r=>Math.abs(r.w-dimensions[0].w)<.1));
   assert.ok(dimensions.every(r=>r.x>=0&&r.right<=width+.1&&r.w>=44&&r.h>=44&&r.inside&&r.tab.includes('tabular-nums')),width+' '+JSON.stringify(dimensions));
   assert.deepEqual(await cells.locator('small:last-child').allTextContents(),['0','0','','0','1.157','43.028','0']);
   for(const [i,low] of [[4,'1.157'],[5,'43.028']]){
@@ -167,5 +187,5 @@ try{
   assert.equal(await market.isVisible(),false);assert.equal(await wordmark.isVisible(),true);
  }
  await page.locator('#mobileNav [data-page=dashboard]').tap();assert.ok(await wordmark.isVisible());
- console.log('Position legend and market header 320/360/390/412/430/1024/1440 · seven targets, no clipping, units, detail touch, no cold requests, IndexedDB and partial/offline fallback PASS');
+ console.log('Position legend and market header 320–1440 light/dark · seven targets, no clipping, units, detail touch, no cold requests, IndexedDB and partial/offline fallback PASS');
 }finally{await browser.close();}

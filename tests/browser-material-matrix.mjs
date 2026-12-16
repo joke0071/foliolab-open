@@ -51,6 +51,21 @@ async function checkSettings(page,width,capture){
    buttons.length===2&&rect(buttons[0]).top>=rect(panel.querySelector('summary')).bottom+4&&
    buttons.every(b=>rect(b).height>=48&&getComputedStyle(b).borderTopWidth==='4px');
  }));
+ if([360,412,1440].includes(width)){
+  const viewport=page.viewportSize();
+  await page.setViewportSize({width,height:480});
+  const brand=page.locator(width<=720?'.mobile-brand':'.sidebar .brand-actions');
+  for(const top of [0,8,9,0]){
+   await page.evaluate(top=>scrollTo({top,behavior:'instant'}),top);
+   await page.waitForFunction(top=>scrollY===top&&document.documentElement.hasAttribute('data-scrolled')===(top>8),top);
+   assert.ok(await brand.evaluate((el,scrolled)=>{
+    const style=getComputedStyle(el);
+    return scrolled?style.backdropFilter==='blur(12px)'&&style.backgroundColor!=='rgba(0, 0, 0, 0)':
+     style.backgroundColor==='rgba(0, 0, 0, 0)'&&style.borderBottomWidth==='0px';
+   },top>8),'brand canvas at '+top);
+  }
+  await page.setViewportSize(viewport);
+ }
  await page.locator('#dataImportTools').evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}));
  await capture('import-open-'+width);
  await summary.click();
@@ -90,7 +105,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     const db=await openPortfolioDB();
     try{return await readUnverifiedRecord(db);}finally{db.close();}
    });
-   const sizes=[[320,640],[360,800],[412,915],[768,1024],[1440,900],[1920,1080]];
+   const sizes=[[320,640],[360,800],[412,915],[768,1024],[900,900],[960,900],[1024,900],[1280,900],[1440,900],[1920,1080]];
    const capture=async id=>{
     if(out)await page.screenshot({path:out+'/'+engine+'-'+colorScheme+'-'+id+'.png',animations:'disabled'});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),id);
@@ -126,6 +141,17 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    }finally{resume();await opening;}
    await ready();
    assert.equal((await stored())??null,null,'no canonical portfolio before first save');
+   let release;
+   const reloadGate=new Promise(resolve=>{release=resolve;});
+   await page.route(entry,async route=>{await reloadGate;await route.continue();},{times:1});
+   const reload=page.reload();
+   try{
+    await page.locator('#appStartup').waitFor();
+    assert.equal(await page.locator('html').getAttribute('data-theme'),colorScheme);
+    assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'),colorScheme==='dark'?'#101319':'#f4f6fb');
+    assert.ok(await page.locator('#appStartup').evaluate(el=>getComputedStyle(el).backgroundImage.includes('320px')));
+   }finally{release();await reload;}
+   await ready();
    await page.emulateMedia({colorScheme});
    for(const state of ['empty','filled']){
     if(state==='filled'){
@@ -152,7 +178,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     for(const [width,height] of sizes){
      await page.setViewportSize({width,height});
      const nav=page.locator(width<=720?'#mobileNav':'#sidebarNav');
-     for(const tab of ['dashboard','history','positions','bookings','more']){
+     const extraMarketWidth=[900,960,1024,1280].includes(width);
+     for(const tab of extraMarketWidth?['dashboard']:['dashboard','history','positions','bookings','more']){
       await nav.locator('[data-page='+tab+']').click();
       await page.locator('#'+tab+'Page').waitFor();
       await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo({top:0,behavior:'instant'});});
@@ -216,7 +243,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
        await capture(id+'-market');
        assert.ok(await page.locator('#marketPanel').evaluate(panel=>{
         const r=panel.getBoundingClientRect(),header=document.getElementById('mobileHeader').getBoundingClientRect();
-        return r.width>0&&r.left>=header.left-1&&r.right<=header.right+1&&r.width<=784.01&&
+        return r.width>0&&r.left>=header.left-1&&r.right<=header.right+1&&r.width<=920.01&&
          Math.abs(r.left+r.right-header.left-header.right)<=2&&panel.querySelectorAll('.market-cell').length===7;
        }),id+' centered market');
        await page.locator('[data-overview-mode=depot]').press('Space');
@@ -279,6 +306,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
        }
       }
      }
+     if(extraMarketWidth)continue;
      if(state==='empty'){
       const before=await stored();
       await page.locator('#addAccount').click();
