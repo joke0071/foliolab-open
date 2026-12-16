@@ -3800,8 +3800,8 @@ body{font-variant-numeric:tabular-nums}
   min-height:48px;min-width:48px
  }
  .app-dialog .icon-close{width:48px;height:48px}
- #positionOverview>.toolbar>#positionFilters{flex-wrap:wrap;gap:6px;overflow:visible}
- #positionFilters>.filter{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ #positionOverview>.toolbar>#positionFilters{gap:6px;overscroll-behavior-x:contain}
+ #positionFilters>.filter:focus-visible{outline-offset:-3px}
  /* Keep the raised extended actions in the action row so they never obscure a list item. */
  :is(#positionsPage,#bookingsPage,#dashboardPage) :is(#addBooking,#addWizard,#dashboardAddAsset).btn{
   background:var(--primary);color:var(--on-primary);border:0;border-radius:18px;

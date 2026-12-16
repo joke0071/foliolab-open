@@ -583,6 +583,13 @@ async function refreshCSVView({manual=false}={}){
   }
  }
 }
+function showDashboardValue(aggregate){
+ const label=aggregate.allUnknown?'Vermögen nicht bewertet':aggregate.missing?'Bekannte Teilsumme':'Gesamtvermögen';
+ $('dashboardValueLabel').textContent=label;
+ $('totalValue').textContent=aggregate.value;
+ const note=aggregate.note||'',prefix=label+' · ';
+ $('totalHint').textContent=note.startsWith(prefix)?note.slice(prefix.length):note;
+}
 function syncPortfolioState(){
  const model=valuationView();
  const csvStatus=$('csvValuationStatus');
@@ -632,9 +639,7 @@ function syncPortfolioState(){
   });
  }else{
   const aggregate=aggregateValuePresentation(model.positions,totalEUR(model),money);
-  $('totalValue').textContent=aggregate.value;
-  $('totalHint').textContent=aggregate.note||'';
-  $('dashboardValueLabel').textContent=(aggregate.allUnknown?'Vermögen nicht bewertet':aggregate.missing?'Bekannte Teilsumme':'Gesamtvermögen');
+  showDashboardValue(aggregate);
   document.querySelectorAll('.portfolio-unavailable-message').forEach(node=>node.remove());
   document.querySelectorAll('[data-recovery-disabled]').forEach(control=>{control.disabled=false;delete control.dataset.recoveryDisabled;});
  }
@@ -822,8 +827,7 @@ function renderPeriodChange(wealth,visible){
 }
 function renderDashboard(){
  const model=valuationView();
- const total=totalEUR(model);const aggregate=aggregateValuePresentation(model.positions,total,money);$('totalValue').textContent=aggregate.value;
-  $('totalHint').textContent=aggregate.note||'';
+ const total=totalEUR(model);const aggregate=aggregateValuePresentation(model.positions,total,money);showDashboardValue(aggregate);
   const review=structuredQualityReview(model),chip=$('dashboardReview');
   chip.hidden=!review.groups.length;
   $('dashboardReviewLabel').textContent=review.groups.length+' Position'+(review.groups.length===1?'':'en')+' prüfen';
@@ -4277,7 +4281,14 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
    feedback.scrollIntoView({block:'nearest'});
   }
   finally{editorSubmitting=false;button.disabled=Boolean(loadFailure||editor?.submitBlocked);}
- });document.addEventListener('click',e=>{void handleActions(e).catch(err=>notify(String(err.message||err),true));});$('positionFilters').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;reviewKind='all';reviewAccount='';positionLimit=100;renderPositions();}});$('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;qualityReviewLimit=50;renderPositions();});$('qualityReviewAccount').addEventListener('change',e=>{reviewAccount=e.target.value;qualityReviewLimit=50;renderPositions();$('qualityReviewAccount').focus({preventScroll:true});});$('positionSearch').addEventListener('input',()=>{positionLimit=100;renderPositions();});$('positionValueFilter').addEventListener('input',e=>{positionValueFilterRaw=e.target.value;try{positionValueFilterExact=positionValueThreshold(positionValueFilterRaw);positionValueFilterError='';}catch(error){positionValueFilterError=error.message+' Die bisherige Anzeigegrenze bleibt aktiv.';}positionLimit=100;renderPositions();});$('positionSort').addEventListener('change',()=>{positionLimit=100;renderPositions();});$('positionArchiveFilter').addEventListener('change',e=>{positionArchiveView=e.target.value;positionLimit=100;renderPositions();});$('bookingIncome').addEventListener('change',e=>{const id=e.target.id;if(id==='incomeYear'||id==='incomeAccount'){if(id==='incomeYear')incomeYear=e.target.value;else incomeAccount=e.target.value;incomeLimit=100;renderBookings();$(id).focus({preventScroll:true});}});$('bookingSearch').addEventListener('input',()=>{bookingLimit=100;renderBookings();});$('bookingFilterType').addEventListener('change',()=>{bookingLimit=100;renderBookings();});$('chartPeriods').addEventListener('click',e=>{
+ });document.addEventListener('click',e=>{void handleActions(e).catch(err=>notify(String(err.message||err),true));});
+$('positionFilters').addEventListener('click',e=>{
+ const b=e.target.closest('[data-filter]');
+ if(!b)return;
+ filter=b.dataset.filter;reviewKind='all';reviewAccount='';positionLimit=100;renderPositions();
+ if(isNonPointerActivation(e))$('positionFilters').querySelector('[aria-pressed=true]')?.focus();
+});
+$('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;qualityReviewLimit=50;renderPositions();});$('qualityReviewAccount').addEventListener('change',e=>{reviewAccount=e.target.value;qualityReviewLimit=50;renderPositions();$('qualityReviewAccount').focus({preventScroll:true});});$('positionSearch').addEventListener('input',()=>{positionLimit=100;renderPositions();});$('positionValueFilter').addEventListener('input',e=>{positionValueFilterRaw=e.target.value;try{positionValueFilterExact=positionValueThreshold(positionValueFilterRaw);positionValueFilterError='';}catch(error){positionValueFilterError=error.message+' Die bisherige Anzeigegrenze bleibt aktiv.';}positionLimit=100;renderPositions();});$('positionSort').addEventListener('change',()=>{positionLimit=100;renderPositions();});$('positionArchiveFilter').addEventListener('change',e=>{positionArchiveView=e.target.value;positionLimit=100;renderPositions();});$('bookingIncome').addEventListener('change',e=>{const id=e.target.id;if(id==='incomeYear'||id==='incomeAccount'){if(id==='incomeYear')incomeYear=e.target.value;else incomeAccount=e.target.value;incomeLimit=100;renderBookings();$(id).focus({preventScroll:true});}});$('bookingSearch').addEventListener('input',()=>{bookingLimit=100;renderBookings();});$('bookingFilterType').addEventListener('change',()=>{bookingLimit=100;renderBookings();});$('chartPeriods').addEventListener('click',e=>{
   const calendar=e.target.closest('[data-open-history-calendar]');
   if(calendar){
    historyOptionsDialog.close({restoreFocus:false});

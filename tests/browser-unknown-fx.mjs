@@ -28,7 +28,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.evaluate(async model=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(model);s.close();},m);
   console.log("FX_STAGE",engine,"reload");
   await page.reload();await ready();const before=await read();assert.equal(JSON.parse(before.raw).positions[0].fxRateExact,'UNKNOWN');
-  assert.match(await page.locator('#totalHint').innerText(),/Teilsumme/);assert.match(await page.locator('#totalValue').innerText(),/7,00/);
+  assert.equal(await page.locator('#dashboardValueLabel').innerText(),'Bekannte Teilsumme');
+  assert.equal(await page.locator('#totalHint').innerText(),'1 Position ohne belegte EUR-Bewertung');assert.match(await page.locator('#totalValue').innerText(),/7,00/);
   assert.match(await page.locator('#allocationHead').innerText(),/Anteile der bekannten Werte/);
   const proof=await page.evaluate(async()=>{
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{totalExactEUR,snapshot}=await import('/src/model.js'),{executeTransaction}=await import('/src/transactions.js');
@@ -75,7 +76,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await rp.locator('#backupFile').setInputFiles({name:'synthetic-unknown-fx-v5.json',mimeType:'application/json',buffer:Buffer.from(encrypted)});await rp.locator('#toast').filter({hasText:'Backup wiederhergestellt'}).waitFor();
    const restored=await rp.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage(),v=await s.initialize();s.close();return v;});
    assert.equal(restored.version,5);assert.equal(restored.positions[0].fxRateExact,'UNKNOWN');assert.equal(restored.positions[0].fxRate,null);assert.equal(restored.positions[0].quantityExact,'17.000000000000000005');assert.deepEqual(restored.journalEntries,[]);assert.deepEqual(restored.externalCashFlows,[]);assert.deepEqual(restored.snapshots,[]);
-   assert.match(await rp.locator('#totalHint').innerText(),/Teilsumme/);
+   assert.equal(await rp.locator('#dashboardValueLabel').innerText(),'Bekannte Teilsumme');
+   assert.equal(await rp.locator('#totalHint').innerText(),'1 Position ohne belegte EUR-Bewertung');
   }finally{await fresh.close();}
   assert.deepEqual(errors,[]);
   writeFileSync(dir+'/report-'+engine+'.json',JSON.stringify({engine,result:'PASS',base,checks:['exact USD native quantity and UNKNOWN on save/reload','honest UI partial subtotal and no numeric full EUR total','missing FX is visible in the journal history and blocks returns without canonical writes','historical transaction missing FX rejected without canonical write','quota and post-put preserve exact bytes/revision','real second-tab CAS rejects stale writer','offline reload stable','encrypted v5 actual UI restore in fresh browser context','four widths and full Axe tags'],newUSDPrincipalAdmission:false},null,2));
