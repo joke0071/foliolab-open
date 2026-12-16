@@ -11,7 +11,7 @@ const a=app.indexOf('      async restoreData(data,configuration=null){'),b=app.i
 function candidate(){const m=blankModel();m.providers.push(createProvider({id:'p',name:'Synthetic'}));m.accounts.push(createAccount({id:'a',providerId:'p',name:'Cash'},m));m.positions.push(createPosition({id:'cash',providerId:'p',accountId:'a',kind:'cash',name:'Cash',quantity:123.45,price:1},m));return m;}
 function harness({renderFailures=0,syncFailureAt=0,storeFailure=false,notifyFailure=false,page='more',managementFailure=false}={}){
  const initial=blankModel(),initialRaw=backup(initial),messages=[];let raw=initialRaw,revision=2,commits=0,reloads=0,renders=0,syncs=0;
- const ctx=vm.createContext({model:initial,saving:false,otherTabChangedPortfolio:false,loadFailure:null,lastStorageError:'',lastDisplayError:'',page,filter:'all',safeImport,defaultSettings,
+ const ctx=vm.createContext({csvGeneration:0,csvPrices:null,model:initial,saving:false,otherTabChangedPortfolio:false,loadFailure:null,lastStorageError:'',lastDisplayError:'',page,filter:'all',safeImport,defaultSettings,
   syncPortfolioState(){if(++syncs===syncFailureAt)throw Error('SYNTHETIC_FINAL_STATUS_DISPLAY');},
   portfolioStore:{save:async m=>{if(storeFailure){const e=Error('SYNTHETIC_PRECOMMIT_QUOTA');e.name='QuotaExceededError';throw e;}raw=backup(m);revision++;commits++;},reload:async()=>{reloads++;return safeImport(JSON.parse(raw));}},
   render(){if(++renders<=renderFailures)throw Error('SYNTHETIC_POSTCOMMIT_RENDER');},renderReferences(){},renderBookingManagement(){if(managementFailure)throw Error('SYNTHETIC_MANAGEMENT_DISPLAY');},
@@ -49,10 +49,10 @@ test('Persistent header warning describes committed data while real storage fail
  assert.equal(storagePresentation({displayError:warning,saving:true}).state,'saving');
 });
 test('Actual shared desktop and mobile status keep the saved boundary visible after a display failure',()=>{
- const src=app.slice(app.indexOf('function syncPortfolioState(){'),app.indexOf('function render(){'));
+ const src=app.slice(app.indexOf('function valuationView(){'),app.indexOf('function render(){'));
  const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,{textContent:'',hidden:false});return nodes.get(id);};
  let refreshes=0;
- const ctx=vm.createContext({model:candidate(),$,loadFailure:null,otherTabChangedPortfolio:false,saving:false,lastStorageError:'',lastDisplayError:'Daten gespeichert. Anzeige prüfen.',headerStatus:{refresh(){refreshes++;}},portfolioStore:{isIndexedDB:true},document:{body:{classList:{toggle(){}}},querySelectorAll:()=>[]},aggregateValuePresentation,totalEUR,money});
+ const ctx=vm.createContext({csvGeneration:0,csvPrices:null,model:candidate(),$,loadFailure:null,otherTabChangedPortfolio:false,saving:false,lastStorageError:'',lastDisplayError:'Daten gespeichert. Anzeige prüfen.',headerStatus:{refresh(){refreshes++;}},portfolioStore:{isIndexedDB:true},document:{body:{classList:{toggle(){}}},querySelectorAll:()=>[]},aggregateValuePresentation,totalEUR,money});
  vm.runInContext(app.slice(app.indexOf('const restoreReadbackHint='),app.indexOf('let headerStatus=')),ctx);
  vm.runInContext(src+'\nsyncPortfolioState()',ctx);
  for(const id of ['localPortfolioStatus','mobilePortfolioStatus']){assert.equal($(id).textContent,'Daten gespeichert · Anzeige prüfen');assert.doesNotMatch($(id).textContent,/nicht gespeichert/);}

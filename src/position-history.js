@@ -119,7 +119,7 @@ export function marketHistoryCapability(p,settings={}){
   return marketSourceOptions(p,settings).length?{kind:'security',symbol:p.symbol,currency:p.currency}:null;
  }catch{return null;}
 }
-export async function fetchPositionMarketHistory(p,settings={},days=30,fetcher=globalThis.fetch){
+export async function fetchPositionMarketHistory(p,settings={},days=30,fetcher=globalThis.fetch,{allowFallback=true}={}){
  if(!allowed.has(days))throw Error('Ungültiger Kurszeitraum.');
  if(days==='max')throw Error('Max wird nur für lokal importierte CSV-Kurshistorien unterstützt.');
  const capability=marketHistoryCapability(p,settings);
@@ -137,6 +137,7 @@ export async function fetchPositionMarketHistory(p,settings={},days=30,fetcher=g
     throw Error('CoinGecko-Historie enthält nicht genügend gültige Kurse.');
    source='CoinGecko';currency='EUR';
   }catch(e){primaryError=e;}
+  if(primaryError&&!allowFallback)throw primaryError;
   if(primaryError){
    try{
     const pap=await coinPaprikaHistoricalQuote(p,fetcher);
@@ -161,6 +162,11 @@ export async function fetchPositionMarketHistory(p,settings={},days=30,fetcher=g
   if(!Number.isFinite(row.timestamp)||!finitePositive(row.price))continue;
   const date=isoFromMs(row.timestamp);
   if(date<from||date>today)continue;
+  if(capability.kind==='crypto'&&row.timestamp%864e5===0&&byDay.get(date)?.valuationDate&&byDay.get(date).price!==row.price)
+   throw Error('Widersprüchliche Tageskurse.');
+  // The trailing live point shares the UTC date of the midnight sample.
+  // Keep the evidenced previous close, never promote an intraday trade.
+  if(capability.kind==='crypto'&&row.timestamp%864e5!==0&&byDay.get(date)?.valuationDate)continue;
   byDay.set(date,capability.kind==='crypto'?{price:row.price,valuationDate:row.timestamp%864e5===0?isoFromMs(row.timestamp-1):null}:row.price);
  }
  const points=[...byDay].sort(([a],[b])=>a.localeCompare(b)).map(([date,value])=>typeof value==='object'?{date,total:value.price,valuationDate:value.valuationDate}:{date,total:value});

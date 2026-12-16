@@ -63,7 +63,7 @@ export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCu
 
 export function historicalWealthView(model,basis='auto'){
  let projection;
- try{projection=projectHistoricalPortfolio(model);}
+ try{projection=projectHistoricalPortfolio(model,{histories:model.csvSessionHistories,fxByCurrency:model.csvSessionFX});}
  catch(error){return {samples:[],label:'Bewertung offen',basis:'unavailable',projection:{days:[]},reason:error.message};}
  const complete=projection.days.filter(day=>day.totalEURExact!==null);
  const partial=projection.days.filter(day=>day.partialEURExact!==null);

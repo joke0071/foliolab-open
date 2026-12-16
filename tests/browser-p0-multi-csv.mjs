@@ -1,3 +1,4 @@
+import {csvValuationBrowser} from './browser-csv-valuation.mjs';
 import {allocationRows,krakenDiagnosisFile,rewards} from './ap43-rd5-kraken-diagnosis-fixture.mjs';
 import {assertClosing,completeRows,csv as rd4CSV,partialRows,stake as rd4Stake,independentReward as rd4Reward} from './ap43-rd4-fixture.mjs';
 import {cryptoCredit,custodyDeposit,earlyCash,lateBuy,laterFiat,manualEarn,manualPositions,oneBuy,
@@ -725,6 +726,7 @@ async function run(name){
   if(!rd6Only&&!identityOnly&&!groupsOnly){
    await firstCSV(browser,origin.url);
    await csvCashCoverage(browser,origin.url);
+   await csvValuationBrowser(browser,origin.url);
    console.log(name+' · Onboarding ohne Datensatz und nach Löschung, Abbruch, Wiederimport, Undo und mobile Details');
   }
   await open(page);

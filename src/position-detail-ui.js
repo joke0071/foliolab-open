@@ -212,6 +212,8 @@ export async function loadPositionDetail(position,model,mount,{days=30,reuse=fal
   if(reuse&&positionCharts.has(mount)){render(positionCharts.get(mount));return;}
   positionCharts.delete(mount);
   const periods=availablePositionPeriods(position,model);
+  const session=model.csvSessionHistories?.[position.id];
+  if(session){render({...session,periods});return;}
   const imported=importedHistoryForPeriod(model,position,'max');
   const local=imported?.points.length>=2?{...imported,periods}:null;
   const requestedWindow=days==='max'?30:days;

@@ -1,4 +1,5 @@
 import {closedCSVPositions} from './csv-holdings.js';
+import {hasCSVMarketPositions,loadCSVValuations,csvRefreshDue} from './csv-valuation.js';
 import {previewImportBatchUndo,hasUnidentifiedImports} from './import-batch-undo.js';
 import {cashMoveDraft} from './cash-transfer.js';
 import {krakenOrderDocument} from './kraken-trades.js';
@@ -121,6 +122,7 @@ let installPromptBusy=false,relatedInstallState='unknown',installCheckSequence=0
 const positionDetailRanges=new Map();
 const portfolioStore=new PortfolioStorage();
 
+let csvPrices=null,csvGeneration=0;
 let model,loadFailure=null;try{model=await portfolioStore.initialize({deferNew:true});}catch(e){loadFailure=e;model=blankModel();}
 const restoreReadbackHint='Import gespeichert. Um den aktuellen Stand zu prüfen, diesen Tab neu laden.';
 class RestoreReadbackError extends Error{
@@ -191,6 +193,7 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
    if(trackImportBatch)replacement=stored;
   }
   committed=true;
+  csvPrices=null;csvGeneration++;
   if(csvImport===null)legacyBookingUndo=null;
   if(replacement){model=replacement;if(resetFilter)filter='all';}
   lastStorageError='';lastDisplayError='';
@@ -208,6 +211,7 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
  }finally{saving=false;try{syncPortfolioState();if(page==='bookings'&&!loadFailure)renderBookingManagement();}catch(error){if(committed)displayFailure(error);else throw error;}}
 }
 function renderMarketSupply(){
+ const model=valuationView();
  const {status,evidence}=marketSupplyReport(model.settings,model.positions);
  $('marketSupplyStatus').textContent=status;
  const details=$('marketQuoteEvidence'),list=details.querySelector('ul');
@@ -539,7 +543,61 @@ function initNav(){const build=(mobile=false)=>PAGES.map(([key,label,ico])=>`<bu
  go(control.dataset.go,{focusTitle:control.matches('a.logo')});
 }));const initial=new URL(location.href).searchParams.get('page')||'dashboard';go(initial,{restore:true,section:routeHash(initial)});}
 function recoveryControlAllowed(control){return control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||['downloadRaw','reloadPortfolio','recoverBackup','backupFile','driveRestoreLocal','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id);}
+// Only display calculations see temporary provider data. All edits, CAS,
+// backups, matching and Undo continue to use the canonical model.
+function valuationView(){
+ return csvPrices?.owner===model&&csvPrices.revision===portfolioStore.revision&&!otherTabChangedPortfolio?
+  csvPrices.view:model;
+}
+async function refreshCSVView({manual=false}={}){
+ const owner=model,revision=portfolioStore.revision,generation=++csvGeneration;
+ const enabled=refreshFrequency(model.settings.autoRefresh)!=='off';
+ const online=navigator.onLine&&location.protocol==='https:';
+ const isCurrent=()=>owner===model&&revision===portfolioStore.revision&&generation===csvGeneration&&
+  !saving&&!loadFailure&&!otherTabChangedPortfolio&&enabled===(refreshFrequency(model.settings.autoRefresh)!=='off');
+ let due=false;
+ async function publish(result){
+  if(!result||!isCurrent())return;
+  await portfolioStore.assertCurrent();
+  if(!isCurrent())return;
+  csvPrices={...result,owner,revision,enabled,online,due};
+  if(!document.querySelector('dialog[open]')&&!positionSelecting)render();
+ }
+ try{
+  if(!hasCSVMarketPositions(owner))return;
+  if(enabled&&online){
+   try{due=manual||await csvRefreshDue(owner);}catch{/* a failed local quota check cannot authorize requests */}
+  }
+  const result=await loadCSVValuations(owner,{enabled,online:online&&due,isCurrent,progress:publish});
+  await publish(result);
+ }catch{
+  if(isCurrent()){
+   const status=$('csvValuationStatus');
+   status.hidden=false;status.textContent='Kursprüfung nicht verfügbar. Buchungen bleiben gespeichert.';
+  }
+ }
+}
 function syncPortfolioState(){
+ const model=valuationView();
+ const csvStatus=$('csvValuationStatus');
+ const state=csvPrices?.view===model?csvPrices:null;
+ csvStatus.hidden=!state||Boolean(loadFailure);
+ if(state){
+  const reason=!state.enabled?'Automatische Kurse sind aus. Unter Mehr → Quellen aktivieren.':
+   !state.online?'Offline oder keine sichere Verbindung. Lokale Kurse bleiben verfügbar.':
+   !state.due?'Automatischer Abruf pausiert.':state.loading?'Kursabfrage läuft …':
+   state.missingIds.length?state.missingIds.length+' Zuordnungen unter Positionen prüfen.':
+   state.current<state.total?'Kursquelle unter Mehr prüfen oder lokale Kurse importieren.':'';
+  const current=state.total?state.current+' von '+state.total+' Positionen mit bestätigtem Kurs · ':'';
+  csvStatus.textContent='CSV · '+current+state.histories+(state.histories===1?' Kursreihe':' Kursreihen')+
+   ' in dieser Sitzung. '+(state.fxOpen?'EUR-Umrechnung für '+state.fxOpen+' Konten offen. ':'')+reason;
+  if(!state.loading&&state.enabled&&state.online){
+   const retry=document.createElement('button');
+   retry.className='link-button';retry.type='button';retry.textContent='CSV-Kurse prüfen';
+   retry.addEventListener('click',()=>{retry.disabled=true;void refreshCSVView({manual:true});});
+   csvStatus.append(' ',retry);
+  }
+ }
  const unavailable=Boolean(loadFailure),conflict=otherTabChangedPortfolio;
  const readbackFailed=loadFailure instanceof RestoreReadbackError;
  document.body.classList.toggle('restore-readback-failed',readbackFailed);
@@ -756,7 +814,9 @@ function renderPeriodChange(wealth,visible){
   $('dashboardChange').dataset.direction=change.delta===null?'unknown':change.delta.startsWith('-')?'down':change.delta==='0'?'flat':'up';
   $('dashboardChange').textContent=change.value;$('dashboardChangeHint').textContent=change.note;
 }
-function renderDashboard(){const total=totalEUR(model);const aggregate=aggregateValuePresentation(model.positions,total,money);$('totalValue').textContent=aggregate.value;
+function renderDashboard(){
+ const model=valuationView();
+ const total=totalEUR(model);const aggregate=aggregateValuePresentation(model.positions,total,money);$('totalValue').textContent=aggregate.value;
   $('totalHint').textContent=aggregate.note||'';
   const review=structuredQualityReview(model),chip=$('dashboardReview');
   chip.hidden=!review.groups.length;
@@ -784,6 +844,7 @@ function renderDashboard(){const total=totalEUR(model);const aggregate=aggregate
   renderOverviewChart(wealth);
 }
 function renderOverviewChart(wealth=wealthView()){
+ const model=valuationView();
  const auto=wealthBasis==='auto'?wealth:historicalWealthView(model,'auto');
  const view=overviewChartView(auto);
  const data=historyCardSamples(view.samples);
@@ -806,6 +867,7 @@ function renderOverviewChart(wealth=wealthView()){
  attachChartInteractions(chart);
 }
 function showPositionDetail(id){
+ const model=valuationView();
   const p=model.positions.find(x=>x.id===id);
   const mount=[...$('providerOverview').querySelectorAll('[data-position-detail]')].find(el=>el.dataset.positionDetail===id);
   if(!p||!mount||!mount.closest('details[data-position-id]')?.open)return;
@@ -825,7 +887,9 @@ function showPositionDetail(id){
 const dateLabelFormatter=new Intl.DateTimeFormat('de-AT',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'});
 function dateLabel(date){const d=new Date(date+'T12:00:00Z');return Number.isNaN(d.getTime())?date:dateLabelFormatter.format(d);}
 let wealthBasis='auto',wealthKey='',wealthCached;
-function wealthView(){const key=JSON.stringify([wealthBasis,model.positions,model.accounts,model.openingPositions,model.journalEntries,model.bookings,model.walletHistory,model.priceHistories,model.snapshots,model.externalCashFlows]);if(key!==wealthKey){wealthCached=historicalWealthView(model,wealthBasis);wealthKey=key;}return wealthCached;}
+function wealthView(){
+ const model=valuationView();
+ const key=JSON.stringify([wealthBasis,model.positions,model.accounts,model.openingPositions,model.journalEntries,model.bookings,model.walletHistory,model.priceHistories,model.csvSessionHistories,model.csvSessionFX,model.snapshots,model.externalCashFlows]);if(key!==wealthKey){wealthCached=historicalWealthView(model,wealthBasis);wealthKey=key;}return wealthCached;}
 const historyBasisPreference='foliolab-open-history-basis';
 let modelHistorySelected=false,modelHistoryKey='',modelHistoryCached;
 let historyChartStyle='auto';
@@ -1061,6 +1125,7 @@ function renderPeriodReturns(period,previous,to,gain){
 }
 
 function renderHistory(){
+ const model=valuationView();
  refreshPortfolioProjection();
  let wealth=wealthView();
  if(modelHistoryKey!==wealthKey){modelHistoryCached=modeledWealthSeries(model);modelHistoryKey=wealthKey;}
@@ -1149,6 +1214,7 @@ function renderConcentration(){
  target.innerHTML=instrumentAllocationMarkup(concentration,{esc,money,limit:instrumentLimit});
 }
 function renderPositions(){
+ const model=valuationView();
  const emptyPositions=!model.positions.length,addAsset=$('addWizard');
  $('instrumentAllocation').hidden=emptyPositions||qualityReviewOpen;
  $('allocationPlan').hidden=emptyPositions;
@@ -1277,6 +1343,8 @@ function renderPositions(){
    '<div class="holding-l">'+(positionSelecting?'<label class="holding-mark selection-check selection-mark"><input type="checkbox" data-position-select="'+esc(p.id)+'" '+(selectedPositionIds.includes(p.id)?'checked ':'')+'aria-label="'+esc(p.name+' · '+(account?.name||'Konto')+' auswählen')+'"><span class="selection-glyph" aria-hidden="true">'+svg(positionIconName(p,account),21)+'</span></label>':'<div class="holding-mark">'+svg(positionIconName(p,account),21)+'</div>')+
    '<div class="holding-info"><div class="holding-name" title="'+esc(p.name)+'">'+esc(p.name)+'</div>'+
    '<div class="holding-note">'+caption+'</div><div>'+tags+'</div>'+
+   (csvPrices?.view===model&&csvPrices.missingIds.includes(p.id)&&!positionSelecting?
+    '<button class="link-button" type="button" data-action="edit-position" data-id="'+esc(p.id)+'">Kurszuordnung prüfen</button>':'')+
    '</div></div>'+
    '<div class="holding-r"><strong class="holding-money">'+esc(positionValueLabel(p,valueEUR(p),money))+'</strong>'+
    '</div></div>'+
@@ -2475,7 +2543,7 @@ function listingReviewGaps(p){
  return {relevant,optional};
 }
 function unresolvedListings(){
- return model.positions.filter(p=>{
+ return valuationView().positions.filter(p=>{
   const gap=listingReviewGaps(p);
   return gap.relevant.length||gap.optional.length;
  });
@@ -2760,6 +2828,8 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
       status.textContent='Import übernommen. Du kannst den Import rückgängig machen.';
      }
      else showOperationUndo(operation);
+     // Never wait for a provider to dismiss the dialog or commit the journal.
+     void refreshCSVView();
      return false;
     }catch(error){
      if(!/anderen Tab/.test(String(error.message)))throw error;
@@ -4996,9 +5066,20 @@ showRoute({focus:Boolean(sectionHash(page))});
 if(page==='bookings'&&linkedDetailId('booking'))focusLinkedDetail();
 performance.mark('foliolab-interactive');
 window.dispatchEvent(new Event('foliolab:ready'));
-if(!loadFailure&&location.protocol==='https:'&&refreshFrequency(model.settings.autoRefresh)!=='off'){
+if(!loadFailure&&hasCSVMarketPositions(model)&&(currentBookingUndo()?.kind==='import'||
+ refreshFrequency(model.settings.autoRefresh)==='off'||location.protocol!=='https:')){
+ // A conventional refresh would write a new revision over the import Undo.
+ void refreshCSVView();
+}else if(!loadFailure&&location.protocol==='https:'&&refreshFrequency(model.settings.autoRefresh)!=='off'){
   const candidates=model.positions.some(p=>p.wallet?.enabled||(p.kind==='crypto'&&p.coinId)||((model.settings.alphaVantageKey||model.settings.marketstackKey||(model.settings.eodhdWorkerEndpoint&&model.settings.eodhdWorkerAccessToken))&&['etf','stock','fund'].includes(p.kind)&&p.symbol));
-  if(candidates)setTimeout(()=>refreshAll({automatic:true}),1000);
+  if(candidates){
+   const startup=model,revision=portfolioStore.revision;
+   setTimeout(async()=>{
+    if(model!==startup||revision!==portfolioStore.revision)return;
+    await refreshAll({automatic:true});
+    if(!loadFailure&&!saving&&!otherTabChangedPortfolio&&hasCSVMarketPositions(model))void refreshCSVView();
+   },1000);
+  }else if(hasCSVMarketPositions(model))void refreshCSVView();
 }
 
 
