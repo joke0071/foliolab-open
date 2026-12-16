@@ -4449,5 +4449,5 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 #positionList .position-direct-remove{color:var(--danger);border:none;background:transparent;cursor:pointer;font:inherit}
 #positionList .position-detail-note,#positionList .position-detail-source{font-size:12px;line-height:1.5}
 #positionList .position-detail-actions{margin-inline:0}
-#bookingList .booking-management-row{padding-inline:10px}
+#bookingList .booking-management-row>:is(.booking-compact,.booking-row-tools){padding-inline:10px}
 #bookingList .booking-direct-actions{padding:0}
