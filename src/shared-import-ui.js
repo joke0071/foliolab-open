@@ -314,7 +314,10 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
  const opening=statement?'<details data-depot-statement="'+esc(statement.scope)+'"'+(statement.marks.length?' open':'')+'><summary>Flatex · Depotauszug zum Stichtag'+
   (statement.marks.length?' bestätigt':' ergänzen')+'</summary>'+
   (statement.marks.length?'<ul>'+statement.marks.map(m=>'<li>'+esc(m.date+' · '+m.isin+' · '+m.quantity+' Stück zu '+m.price+' EUR')+'</li>').join('')+
-   '</ul><p>Nur spätere Depotbewegungen ändern den Bestand. Geldkonto und Anschaffungskosten werden separat geprüft.</p>':
+   '</ul><p>Nur spätere Depotbewegungen ändern den Bestand. Geldkonto und Anschaffungskosten werden separat geprüft.</p>'+
+   statement.rebookings.map(r=>'<label class="field"><input type="checkbox" data-confirm-rebooking="'+esc(r.id)+'"'+(r.confirmed?' checked':'')+'>'+
+    esc(r.isin+' · Thesaurierung vom '+r.date+'. Ich bestätige die im Export fehlende technische Wiedereinbuchung von '+r.missing+
+     ' Stück und den vollständigen Verkauf von '+r.saleQuantity+' Stück am '+r.saleDate+'. Restbestand 0. Der Einstand bleibt offen.')+'</label>').join(''):
    '<p>Optional für ein neues Depot. Nur einen vollständigen Auszug für dasselbe Depot verwenden. Frühere Depotbewegungen bis einschließlich Stichtag sind darin enthalten. Das Verrechnungskonto bleibt getrennt.</p>'+
    '<label class="field"><span>Stichtag des Depotauszugs (Tagesende)</span><input type="date" data-statement-date></label>'+
    '<label class="field"><span>Je Zeile ISIN, Stück und Bewertungskurs in EUR mit Semikolon trennen. Ohne Tausendertrennzeichen.</span>'+
@@ -322,11 +325,15 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
    '<label><input type="checkbox" data-statement-confirm> Ich bestätige den vollständigen Auszug dieses Depots und die EUR-Kurse. Fehlende ISINs hatten am Stichtag keinen Bestand.</label>'+
    '<p role="alert"></p><button type="button" class="btn outline" data-check-statement>Auszug prüfen</button>')+
   '<button type="button" class="btn outline" data-remove-statement>Ohne Auszug fortfahren</button></details>':'';
+ const cashReview=plan.reports.filter(r=>r.cashReview?.length).map(r=>{
+  const currencies=[...new Set(r.cashReview.map(([id])=>positions.get(id)?.currency).filter(Boolean))].sort();
+  return r.provider+' · '+(currencies.length?currencies.join('/')+'-':'')+'Kontostand offen';
+ });
  const tally=g=>g.ready+' zur Übernahme · '+g.existing+' bereits vorhanden · '+g.open+' offen'+(g.covered?' · '+g.covered+' im Stichtagsbestand enthalten':'');
  const markup='<section class="native-import-preview" aria-labelledby="csvReviewHeading">'+
   '<h3 id="csvReviewHeading" tabindex="-1">Importvorschau</h3><p data-csv-summary>'+esc(status.join(' · '))+'</p>'+profileChoices+
   (gaps.length?'<p data-inventory-review>'+esc('Flatex · Depotbestand offen für '+gaps.join(', ')+'. Anfangsbestand oder Depotbewegungen prüfen. Teilmengen bleiben unbewertet.')+'</p>':'')+opening+
-  (plan.reports.some(r=>r.cashReview?.length)?'<p data-cash-review>'+esc(plan.reports.filter(r=>r.cashReview?.length).map(r=>r.provider).join(', '))+' · EUR-Kontostand offen. Nicht alle Geldbewegungen sind zugeordnet. Journal mit dem Kontoauszug abgleichen.</p>':'')+
+  (cashReview.length?'<p data-cash-review>'+esc(cashReview.join('. '))+'. Nicht alle Geldbewegungen sind zugeordnet. Journal mit dem Kontoauszug abgleichen.</p>':'')+
   (draft===model?'<p data-csv-reason>'+esc(noChanges)+'</p>':'')+
   '<details data-import-details><summary>Details</summary><ul class="native-import-summary">'+summary.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul>'+
   (coverage.length?'<h4>Quellvorgänge je Anbieter</h4><p>Ein Vorgang kann mehrere Buchungen oder Belege umfassen. Offene Vorgänge mit gemeinsamer Ursache sind unten gebündelt.</p><ul>'+

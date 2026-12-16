@@ -326,3 +326,40 @@ test('format details retain distinct reasons after the first eight examples',()=
  assert.match(markup,/3 × Hinweis · Beispielzeilen 10, 11, 12/);
  assert.match(markup,/1 × Andere Währung &lt;prüfen&gt; · Beispielzeilen 13/);
 });
+
+import {valueEUR} from '../src/model.js';
+test('Kraken held fiat legs flag only the affected settled wallet, including an earlier partial import',()=>{
+ for(const coin of ['EUR','USD']){
+  const cash={asset:coin,subclass:'fiat',subtype:'',fee:'0',feecurrency:coin};
+  const deposit={...cash,type:'deposit',refid:'cash',time:'2005-01-02 02:00:00',amount:'23',balance:'23'};
+  const debit={...cash,type:'withdrawal',refid:'minus',time:'2005-01-03 01:00:00',amount:'-12',balance:'8'};
+  const other=coin==='EUR'?'USD':'EUR';
+  const independent={...deposit,refid:'other',asset:other,feecurrency:other};
+  const files=[csvFile('K.csv',krakenCSV([deposit,debit,independent]))];
+  const empty=blankModel();
+  const prior=plan(empty,[csvFile('K.csv',krakenCSV([deposit]))]).draft;
+  assert.equal(prior.positions[0].cashOpenFrom,undefined);
+  for(const base of [empty,prior]){
+   const before=backup(base),result=plan(base,files);
+   assert.equal(backup(base),before);
+   const saved=safeImport(JSON.parse(backup(result.draft)));
+   const p=saved.positions.find(p=>p.currency===coin);
+   assert.equal(p.quantityExact,'23');
+   assert.equal(p.cashOpenFrom,'2005-01-03');
+   assert.equal(valueEUR(p),null);
+   assert.equal(saved.positions.find(p=>p.currency===other).cashOpenFrom,undefined);
+   assert.equal(saved.bookings.length,2);
+   const {markup}=nativeImportPreview(base,result,rd6Documents(files),{retained:new Set(),transfers:{}});
+   assert.ok(markup.includes('Kraken · '+coin+'-Kontostand offen'));
+   const bytes=backup(saved);
+   assert.equal(plan(saved,files).count,0);
+   assert.equal(backup(saved),bytes);
+  }
+  const alone=[csvFile('K.csv',krakenCSV([deposit,debit]))];
+  const preview=plan(prior,alone);
+  assert.equal(preview.draft,prior);
+  assert.equal(preview.evidenceUpdates,0);
+  assert.equal(preview.reports[0].cashReview.length,1);
+  assert.equal(prior.positions[0].cashOpenFrom,undefined);
+ }
+});

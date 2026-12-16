@@ -775,6 +775,31 @@ function automaticGeneric(model, files) {
   excluded:preview.rows.map(row=>openingOverlapText[row.status]).filter(Boolean)};
 }
 
+// A balance anchor diagnoses a gap. It cannot supply a missing journal leg.
+// Scope the warning to an assigned fiat stream already owned by this import.
+function krakenCashReview(model,groups){
+ const owned=new Set();
+ for(const b of model.bookings)if(b.importSource?.sourceId===KRAKEN_SOURCE){
+  owned.add(b.positionId);owned.add(b.targetPositionId);owned.add(b.cashPositionId);
+ }
+ const cash=new Map(model.positions.filter(p=>owned.has(p.id)&&p.kind==='cash'&&
+  p.managementSource==='transactions'&&!p.wallet?.enabled).map(p=>[p.id,p]));
+ const gaps=new Map(),openings=journalOpeningIndex(model);
+ for(const group of groups){
+  if(['ready','existing','documented','opening-included'].includes(group.status))continue;
+  const day=group.time?.slice(0,10);
+  for(const row of group.members){
+   const p=cash.get(row.positionId);
+   if(!p||row.subclass!=='fiat'||p.currency!==krakenAssetCode(row.asset)||row.deltaExact==='0')continue;
+   const dated=knownDate(day);
+   if(dated&&openingOverlap(model,day,[p.id],{openings,time:group.time.replace(' ','T')+'Z'})!=='new')continue;
+   const gap=gaps.get(p.id)??{};
+   markCashGap(gap,dated?day:'unknown');gaps.set(p.id,gap);
+  }
+ }
+ return [...gaps].map(([id,gap])=>[id,gap.cashOpenFrom]);
+}
+
 function automaticKraken(model,files,review){
  const identity=draftSharedImportIdentity(model,files,{accounts:review?.accounts}), assignments={};
  const sourceRows=files.map(file=>new Map(importSourceRows(file).map(row=>[row.line,row])));
@@ -1375,7 +1400,24 @@ export function planBookingFileSelection(model,documents,review){
  }
  const runPackage=selectionPlanner(model,packages,review);
  const plan=resolveSelection(model,packages,review,runPackage);
- if(review)assertCSVPlan(model,plan);
+ if(review){
+  assertCSVPlan(model,plan);
+  const report=plan.reports.find(r=>r.provider===CSV_PROFILE_NAMES.kraken&&r.audit);
+  if(report&&plan.bookingGroups.length){
+   const gaps=krakenCashReview(plan.draft,plan.bookingGroups);
+   if(gaps.length){
+    report.cashReview=gaps;
+    // Read-only repeats show the finding without turning it into a write.
+    if(plan.count||plan.evidenceUpdates){
+     const byId=new Map(gaps);
+     plan.draft={...plan.draft,positions:plan.draft.positions.map(p=>{
+      if(!byId.has(p.id))return p;
+      const next={...p};markCashGap(next,byId.get(p.id));return next;
+     })};
+    }
+   }
+  }
+ }
  return plan;
 }
 

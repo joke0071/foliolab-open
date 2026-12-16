@@ -33,3 +33,36 @@ export function earlySale(reverse=false){
   otherCash:[{0:'04.03.2003',1:'05.03.2003',4:sale,5:'BANK-4',6:'30'}],
  });
 }
+
+export function closingFiles({reverse=false,nominal='1',sale='7,375',reference='TECH-PLUS',scope='SYN-DEPOT'}={}){
+ const sell='ORDER Verkauf '+isin+' 701234569 Ausführung';
+ const lot=(ref,amount)=>({1:'05.03.2003',2:'05.03.2003',3:isin,5:amount,7:'Thesaurierung '+isin,8:ref,9:'',10:'',11:scope});
+ return classicOrderFiles({reverse,execution:{11:scope},otherDepot:[lot('TECH-MINUS','-5'),lot(reference,nominal),
+  {1:'15.03.2003',2:'15.03.2003',3:isin,5:'-'+sale,7:sell,8:'CLOSE',9:'8',11:scope}],
+  otherCash:[{0:'15.03.2003',1:'15.03.2003',4:sell,5:'CLOSE-CASH',6:'59'}]});
+}
+
+export function splitTranches({reverse=false,details='Split 1:3',amount='6',extra=[]}={}){
+ const sale='ORDER Verkauf '+isin+' 701234568 Ausführung';
+ const move=(id,n,info='Split 1:3')=>({1:'07.03.2003',2:'08.03.2003',3:isin,5:n,7:info,8:id,9:'',10:''});
+ const rows=[move('OLD-A','-3',details),move('OLD-B','-2'),move('NEW-B',amount),move('NEW-A','9'),...extra,
+  {1:'13.03.2003',2:'14.03.2003',3:isin,5:'-15',7:sale,8:'END',9:'9'}];
+ return [{name:'split.csv',mimeType:'text/csv',buffer:Buffer.from(syntheticCP1252(nativeFlatexCSV('depot',reverse?rows.reverse():rows)))}];
+}
+
+export function mergerCorrections({reverse=false,extra=[],partial=false,change='',count=2}={}){
+ const target='IE00SYNTH002',qty=Array.from({length:count},(_,i)=>String(i+1));
+ const value='08.03.2003';
+ const movement=(day,asset,amount,description,id)=>({1:day,2:value,3:asset,4:'Synthetisches Wertpapier',5:amount,7:description,8:id,9:'',10:''});
+ const rows=[];
+ for(const n of qty){
+  for(const [asset,label,k] of [[isin,'Fusion im Verhältnis 1:0','OUT'],[target,'Fusion im Verhältnis 1:1','IN']]){
+   const old=k==='OUT'?'-'+n:n,inverse=k==='OUT'?n:'-'+n;
+   rows.push(movement('07.03.2003',asset,old,label,'A-'+k+n));
+   if(!partial||n!=='1'||k!=='IN')rows.push(movement('09.03.2003',asset,inverse,'Storno '+label,'B-'+k+n));
+   rows.push(movement('09.03.2003',asset,old,label+(k==='OUT'?change:''),'C-'+k+n));
+  }
+ }
+ rows.push(...extra);
+ return [{name:'merge.csv',mimeType:'text/csv',buffer:Buffer.from(syntheticCP1252(nativeFlatexCSV('depot',reverse?rows.reverse():rows)))}];
+}

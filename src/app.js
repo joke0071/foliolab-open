@@ -2925,6 +2925,14 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   $('csvReviewHeading').focus();
  }
  function reviseNativePreview(event){
+  if(event.target.dataset.confirmRebooking&&flatexStatement&&standardDocuments&&!saving&&!editorSubmitting){
+   const previous=flatexStatement;
+   const rebookings=[...$('csvReview').querySelectorAll('[data-confirm-rebooking]:checked')].map(el=>el.dataset.confirmRebooking);
+   flatexStatement={...previous,rebookings};
+   try{showNativePreview();}
+   catch(error){flatexStatement=previous;showNativePreview(error.message);}
+   return;
+  }
   const {importAccount,importTransfer,importRetain}=event.target.dataset;
   const bankKey=event.target.dataset.bankCredit;
   if(!standardDocuments||saving||editorSubmitting||![bankKey,importAccount,importTransfer,importRetain].some(Boolean))return;

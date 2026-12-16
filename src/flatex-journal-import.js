@@ -212,6 +212,133 @@ function mixedActionHolds(items,gaps=[]){
  return holds;
 }
 
+// A corrected 1:1 merger can be proved tranche by tranche. The exact
+// inverse and identical reissue on one day have no additional stock effect.
+// Never net nominal totals across instruments or infer cash consideration.
+function mergerCorrections(active,current,hold){
+ const key=t=>JSON.stringify([t.source.sourceId,t.row.dates.valueDate]);
+ const groups=new Map();
+ for(const t of current){
+  if(t.doc.type!=='depot'||!['merger','fusion-cancellation'].includes(t.row.kind))continue;
+  const k=key(t);
+  if(!groups.has(k))groups.set(k,new Map());
+  groups.get(k).set(t.key,t);
+ }
+ for(const [k,all] of groups){
+  if(![...all.values()].some(t=>t.row.kind==='fusion-cancellation'))continue;
+  const items=active.filter(t=>all.has(t.key));
+  if(!items.length)continue;
+  const fail=()=>{for(const item of items)hold(item,'Flatex · Fusion, Storno und erneute Umbuchung je Tranche und Wertpapier prüfen.');};
+  if(items.length!==all.size||items.some(t=>key(t)!==k||t.doc.dialect||!validCalendarDate(t.row.dates.valueDate)||
+     !['Stk.','Stk','Stück'].includes(t.row.values.unit)||t.position.isin!==t.row.values.isin||
+     !units(t.row.numbers.nominal??'0')||flatexMixedActionReason({...t.row,kind:'merger'}))){
+   fail();continue;
+  }
+  const days=[...new Set(items.map(t=>t.row.dates.bookingDate))].sort();
+  const ids=new Set(items.map(t=>t.position.id));
+  const scope=items[0].source.sourceId;
+  const assets=new Set(items.map(t=>t.position.isin));
+  if(days.length!==2||ids.size!==2||assets.size!==2||new Set(items.map(t=>t.position.accountId)).size!==1||
+     current.some(t=>t.source.sourceId===scope&&!all.has(t.key)&&assets.has(t.row.values.isin)&&
+      t.row.dates.bookingDate>=days[0]&&t.row.dates.bookingDate<=days[1])){
+   fail();continue;
+  }
+  const original=items.filter(t=>t.row.dates.bookingDate===days[0]);
+  const reissued=items.filter(t=>t.row.dates.bookingDate===days[1]&&t.row.kind==='merger');
+  const reversals=items.filter(t=>t.row.kind==='fusion-cancellation');
+  const amount=t=>units(t.row.numbers.nominal);
+  const labels=t=>canonicalFlatexDetails(t.row.values.details).trim().replace(/^Storno\s+/i,'').replace(/\s+/g,' ').toLowerCase();
+  const outgoing=original.filter(t=>amount(t)<0n),incoming=original.filter(t=>amount(t)>0n);
+  const pairs=[];
+  if(original.length===reversals.length&&reissued.length===original.length&&
+     original.every(t=>t.row.kind==='merger')&&outgoing.length===incoming.length&&
+     new Set(outgoing.map(t=>t.position.id)).size===1&&new Set(incoming.map(t=>t.position.id)).size===1){
+   for(const out of outgoing){
+    const matches=incoming.filter(t=>amount(t)===-amount(out));
+    if(matches.length!==1||outgoing.some(t=>t!==out&&amount(t)===amount(out)))break;
+    const [into]=matches;
+    if(!/^fusion(?: im verhältnis)? 1\s*:\s*[01]$/.test(labels(out))||
+       !/^fusion(?: im verhältnis)? 1\s*:\s*1$/.test(labels(into)))break;
+    const legs=[out,into];
+    for(const t of [out,into]){
+     const same=x=>x.position.id===t.position.id&&labels(x)===labels(t);
+     const undo=reversals.filter(x=>same(x)&&amount(x)===-amount(t));
+     const redo=reissued.filter(x=>same(x)&&amount(x)===amount(t));
+     if(undo.length===1&&redo.length===1)legs.push(undo[0],redo[0]);
+    }
+    if(legs.length===6)pairs.push(legs);
+   }
+  }
+  if(!pairs.length||new Set(pairs.flat()).size!==items.length){fail();continue;}
+  const qOut=outgoing.reduce((n,t)=>n-amount(t),0n);
+  const action={items,pairs,out:outgoing[0],incoming:incoming[0],qOut,qIn:qOut};
+  for(const t of items)t.correction=action;
+ }
+}
+
+// A missing positive tax-lot leg can be attested only against a confirmed
+// opening and an independently sourced sale closing exactly the same units.
+// No journal transaction, price, tax or FIFO cost is invented for that leg.
+const invalidRebooking=()=>{throw new CSVPlanError('Flatex · Wiedereinbuchung und vollständigen Verkauf für diesen Depotauszug erneut prüfen.');};
+function reviewRebookings(model,draft,lots,active,offer,statement,findings){
+ const choices=statement?.rebookings??[];
+ if(!Array.isArray(choices)||new Set(choices).size!==choices.length)invalidRebooking();
+ const selected=new Set(choices),pending=[],open=[];
+ if(offer)offer.rebookings=[];
+ for(const lot of lots){
+  if(!lot.total)continue;
+  const {row,source,legs}=lot,isin=row.values.isin,date=row.dates.bookingDate;
+  const mark=draft.positions.find(p=>p.isin===isin&&p.depotStatement?.sourceId===source.sourceId);
+  const opening=mark?.depotStatement;
+  if(!opening||row.kind!=='accumulation'||lot.total>=0n||date<=opening.date||
+   !legs.some(l=>units(l.row.numbers.nominal)>0n)||legs.some(l=>!l.source.externalId||l.doc.dialect||
+    !['Stk.','Stk','Stück'].includes(l.row.values.unit)||!validCalendarDate(l.row.dates.valueDate)||
+    flatexMixedActionReason(l.row)||l.source.reasons.some(r=>!/^(?:rate|priceCurrency): .*unbekannt|^Mehrere Vorkommen|^Identische Bankreferenz/.test(r)))){
+   open.push(lot);continue;
+  }
+  const missing=exact(-lot.total);
+  const event=digest(['technical-rebooking-v1',source.sourceId,isin,opening.date,opening.quantity,date,missing,
+   legs.map(l=>[l.source.externalId,l.source.payloadDigest]).sort()]);
+  const proofId=(ref,hash)=>digest([event,ref,hash]);
+  const prior=model.bookings.find(b=>{
+   if(b.positionId!==mark.id||b.type!=='sell'||b.date<=date||b.importSource?.sourceId!==source.sourceId)return false;
+   const data=JSON.parse(b.importSource.sourcePayload),proof=data.confirmedRebooking;
+   return proof?.id===proofId(b.importSource.externalId,data.sourceEvidence.payloadDigest)&&
+    proof.event===event&&proof.missing===missing&&proof.saleQuantity===b.quantityExact&&proof.saleDate===b.date&&sourceUnmodified(model,b);
+  });
+  const note={fileIndex:source.sourceIndex,line:source.line,ignored:true,
+   reason:'Flatex · '+isin+' · '+date+' · Technische Wiedereinbuchung von '+missing+' Stück persönlich bestätigt. Einstand offen.'};
+  if(prior){findings.push(note);continue;}
+  const orders=active.filter(i=>i.position.id===mark.id&&i.doc.type==='depot');
+  const sales=orders.filter(i=>i.row.kind==='order-sell'),[sale]=sales;
+  if(!offer?.marks.some(m=>m.isin===isin)||sales.length!==1||!nineDigitOrder(sale.row)||sale.row.dates.bookingDate<=date||
+    orders.some(i=>!tradeKinds.has(i.row.kind)||i.source.sourceId!==source.sourceId||
+     i!==sale&&i.row.dates.bookingDate>=sale.row.dates.bookingDate)||
+    lots.some(other=>other!==lot&&other.total&&other.source.sourceId===source.sourceId&&other.row.values.isin===isin)){
+   open.push(lot);continue;
+  }
+  try{
+   for(const i of orders)orderFacts(i.row,'depot',mark);
+  }catch{open.push(lot);continue;}
+  const total=orders.reduce((sum,i)=>sum+units(i.row.numbers.nominal),units(opening.quantity));
+  const before=orders.reduce((n,i)=>i.row.dates.bookingDate<date?n+units(i.row.numbers.nominal):n,units(opening.quantity));
+  const debits=legs.reduce((n,t)=>{
+   const amount=units(t.row.numbers.nominal);
+   return amount<0n?n-amount:n;
+  },0n);
+  if(total!==0n||debits>before){open.push(lot);continue;}
+  const id=proofId(sale.source.externalId,sale.source.payloadDigest);
+  const proof={id,event,isin,date,missing,saleDate:sale.row.dates.bookingDate,saleQuantity:exact(-units(sale.row.numbers.nominal))};
+  const confirmed=selected.delete(id);
+  offer.rebookings.push({...proof,confirmed});
+  if(!confirmed){open.push(lot);continue;}
+  sale.confirmedRebooking=proof;
+  pending.push({mark,sale});findings.push(note);
+ }
+ if(selected.size)invalidRebooking();
+ return {open,pending};
+}
+
 // One independently confirmed, complete custody statement. Never infer a
 // closing quantity from tax-lot subtotals, trade netting or a later sale.
 function statementOpenings(draft,items,assigned,proposed,statement){
@@ -379,7 +506,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
     }
    }
   }
-  const optional=corporateKinds.has(row.kind)?/^(?:rate|priceCurrency|amount|amountCurrency|fxRate): .*unbekannt/:null;
+  const optional=corporateKinds.has(row.kind)||row.kind==='fusion-cancellation'?/^(?:rate|priceCurrency|amount|amountCurrency|fxRate): .*unbekannt/:null;
   const blocking=source.reasons.filter(reason=>!reason.startsWith('Mehrere Vorkommen derselben Quelle')&&
    !reason.startsWith('Identische Bankreferenz-Zeilen')&&!optional?.test(reason));
   if(!source.sourceId||!source.externalId||blocking.length||!position)
@@ -394,7 +521,8 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   if(isNeutral(doc,row)){
    if(!source.sourceId||row.numbers.nominal===null)throw Error('Steuerliche Lot-Umbuchung benötigt Mengen und Depotkennung.');
    const group=JSON.stringify([source.sourceId,isFlatexDistributionLot(row)?'distribution-lots':row.kind,row.values.isin,row.dates.bookingDate]);
-   const lot=neutral.get(group)??{source,row,total:0n};
+   const lot=neutral.get(group)??{source,row,total:0n,legs:[]};
+   lot.legs.push({source,doc,row});
    lot.total+=units(row.numbers.nominal);
    neutral.set(group,lot);continue;
   }
@@ -403,7 +531,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   const evidence={version:1,payloadDigest:source.payloadDigest};
   active.push({doc,row,group,key,source:{...source,identity:{sourceEvidence:evidence}},position});
  }
- const gaps=[...neutral.values()].filter(lot=>lot.total!==0n);
+ const {open:gaps,pending:confirmations}=reviewRebookings(model,draft,[...neutral.values()],active,offer,statement,findings);
  if(gaps.length){
   const reason='Steuerliche Depotumbuchung ist ohne mengenneutralen Gegenbeleg offen.';
   if(!partial)throw Error(reason);
@@ -413,7 +541,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   for(const item of active)if(dependencies.has(item.group))
    hold(item,'Flatex · Stückbestand nach offener Depotumbuchung ungeklärt. Zuerst die Gegenbuchung prüfen.');
  }
- const balancedLots=neutral.size-gaps.length;
+ const balancedLots=[...neutral.values()].filter(lot=>!lot.total).length;
  const affected=new Set();
  const consumed=new Set();
  const forcedBuys=new Set();
@@ -423,13 +551,42 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   Number(forcedBuys.has(b))-Number(forcedBuys.has(a))||
   (a.source.externalId??'').localeCompare(b.source.externalId??'');
  active.sort(order);
+ if(partial)mergerCorrections(active,current,hold);
  function corporatePair(item,consumed,balance){
    const {row,position}=item;
+   if(item.correction){
+    const action=item.correction;
+    if(action.items.some(t=>held.has(t.group))||balance(action.out.position)!==action.qOut)
+     throw Error('Storno und Fusion benötigen den vollständigen Ausgangsbestand.');
+    return action;
+   }
    const before=balance(position),nominal=units(row.numbers.nominal??'');
    const split=row.kind==='split',migration=nativeFlatexIsinChange(row);
    if(migration&&before>0n&&(nominal===0n||nominal===before)&&
     !draft.positions.some(p=>p.accountId===position.accountId&&p.isin===migration.newIsin)){
     return {migration};
+   }
+   if(split){
+    const tranches=active.filter(x=>x.group===item.group&&x.position.id===position.id);
+    if(tranches.length>2){
+     const label=t=>canonicalFlatexDetails(t.row.values.details).replace(/\s+/g,' ').trim().toUpperCase();
+     const ratio=ratioOf(row);
+     const invalid=()=>{throw Error('Split-Tranchen, Verhältnis und vollständigen Ausgangsbestand prüfen.');};
+     if(!ratio||!Number(ratio[1])||!Number(ratio[2])||tranches.length>16||
+       tranches.some(x=>x.doc.dialect||!['Stk.','Stk','Stück'].includes(x.row.values.unit)||
+        !units(x.row.numbers.nominal??'0')||x.row.dates.valueDate!==row.dates.valueDate||
+        label(x)!==label(item)||x.row.values.isin!==position.isin||flatexMixedActionReason(x.row)))invalid();
+     const outs=tranches.filter(x=>units(x.row.numbers.nominal)<0n);
+     const ins=tranches.filter(x=>units(x.row.numbers.nominal)>0n);
+     const scaled=(rows,k)=>rows.map(x=>abs(units(x.row.numbers.nominal))*BigInt(k)).sort().join(',');
+     const total=rows=>rows.reduce((n,x)=>n+abs(units(x.row.numbers.nominal)),0n);
+     const qOut=total(outs),qIn=total(ins);
+     if(qOut!==before||qOut===qIn||scaled(outs,ratio[2])!==scaled(ins,ratio[1]))invalid();
+     const items=[...outs,...ins];
+     const evidence=items.slice(1).map(({source})=>[source.sourceId,source.externalId,source.payloadDigest]);
+     if(JSON.stringify(evidence).length>3700)invalid();
+     return {split,out:outs[0],incoming:ins[0],items,qOut,qIn};
+    }
    }
    const other=active.filter(x=>!held.has(x.group)&&x!==item&&!consumed.has(x)&&x.position.accountId===position.accountId&&
     x.row.dates.bookingDate===row.dates.bookingDate&&x.row.kind===row.kind&&
@@ -538,7 +695,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
     if(!type||row.values.amountCurrency!=='EUR'||!amount||(['tax','fee','withdraw'].includes(type)!==(amount<0n)))
      hold(item,row.kind==='accumulation'?'Flatex · Kontobewegung zur Thesaurierung. Abrechnung und Abzüge prüfen.':
       'Flatex · Kontobewegung ungeklärt. Betrag und Buchungsart mit dem Kontoauszug abgleichen.');
-   }else if(!corporateKinds.has(row.kind))
+   }else if(!corporateKinds.has(row.kind)&&!item.correction)
     hold(item,'Flatex · Depotvorgang ungeklärt. Originalabrechnung und Gegenbuchung prüfen.');
   }
   // Repeating an unresolved pair must never release a debit using an
@@ -647,13 +804,18 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
       const pair=corporatePair(item,paired,balance);
       if(pair.migration)continue;
       const {counter,out,incoming,qIn}=pair;
-      paired.add(counter);
+      for(const leg of pair.items??[counter])paired.add(leg);
       inventory.set(out.position.id,0n);
       inventory.set(incoming.position.id,balance(incoming.position)+qIn);
      }catch(error){
       hold(item,'Flatex · '+error.message+' Depotabrechnung prüfen.');
       changed=true;
      }
+    }
+   }
+   for(const item of active)if(item.correction&&held.has(item.group)){
+    for(const t of item.correction.items)if(!held.has(t.group)){
+     hold(t,'Flatex · Zusammengehörige Fusion und Storno prüfen.');changed=true;
     }
    }
    const blockedAssets=current.filter(item=>item.doc.type==='depot'&&!shortSales.has(item.group)&&held.has(item.group)&&boundaries.get(item.group)!=='opening-included'&&!isNeutral(item.doc,item.row));
@@ -690,7 +852,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
    const facts=orderFacts(row,doc.type,position);
    if(doc.type==='depot'){
     const {booking}=storeBooking(draft,[item],position,facts.type,{quantity:facts.quantity,unitPrice:facts.rate,
-     tradeAmountEURExact:facts.gross},{order:facts,pendingSettlement:item.pendingSettlement});
+     tradeAmountEURExact:facts.gross},{order:facts,pendingSettlement:item.pendingSettlement,confirmedRebooking:item.confirmedRebooking});
     booking.feeEUR=null;booking.taxEUR=null;booking.costsVerified=false;
     booking.importSource.ownedSnapshot=bookingOwnership(draft,booking);
    }else{
@@ -708,16 +870,28 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
    storeBooking(draft,[item],position,type,{quantity:exact(abs(amount))},{},{verifiedCashReimport:cashReimports.has(key)});
    cashReimports.delete(key);
   }else if(corporateKinds.has(row.kind)){
-   const {migration,split,out,incoming,counter,qOut,qIn}=corporatePair(item,consumed,p=>units(p.quantityExact));
+   const {migration,split,out,incoming,counter,qOut,qIn,items:legs}=corporatePair(item,consumed,p=>units(p.quantityExact));
    if(migration){
     storeBooking(draft,[item],position,'isin_change',{quantity:'0',newIsin:migration.newIsin});
     continue;
    }
-   if(split)storeBooking(draft,[out,incoming],out.position,'split',{quantity:'1',ratioNumerator:exact(qIn),ratioDenominator:exact(qOut)});
+   if(item.correction){
+    findings.push({fileIndex:item.source.sourceIndex,line:item.source.line,ignored:true,
+     reason:'Flatex · '+item.correction.pairs.length+' Fusionstranchen mit je vollständigem Storno und identischer Neueinbuchung. Jede Tranche wirkt nur einmal.'});
+    for(const pair of item.correction.pairs){
+     const quantity=exact(-units(pair[0].row.numbers.nominal));
+     storeBooking(draft,pair,out.position,'merger',{quantity,targetQuantity:quantity,targetPositionId:incoming.position.id});
+    }
+   }else if(split)storeBooking(draft,legs??[out,incoming],out.position,'split',{quantity:'1',ratioNumerator:exact(qIn),ratioDenominator:exact(qOut)});
    else storeBooking(draft,[out,incoming],out.position,'merger',{quantity:exact(qOut),targetQuantity:exact(qIn),
     targetPositionId:incoming.position.id});
-   consumed.add(counter);affected.add(out.position.id);affected.add(incoming.position.id);
+   for(const leg of legs??[counter])consumed.add(leg);
+   affected.add(out.position.id);affected.add(incoming.position.id);
   }else throw Error('Flatex-Quellereignis benötigt einen gesonderten Abgleich.');
+ }
+ for(const {mark,sale} of confirmations){
+  if(mark.quantityExact!=='0'||held.has(sale.group)||!draft.bookings.some(b=>b.type==='sell'&&b.positionId===mark.id&&
+    b.importSource?.externalId===sale.source.externalId))invalidRebooking();
  }
  const evidenceUpdates=opened.size+bankEvidenceUpdates+reconcileOrders(draft);
  // Only fresh, uncovered cash legs actually held by the planner. Deposits
@@ -739,7 +913,8 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   const group=activeByKey.get(key)?.group??item.group;
   const neutralLot=isNeutral(doc,row);
   const groupKey=neutralLot?JSON.stringify([item.source.sourceId,row.values.isin,row.dates.bookingDate,row.kind]):
-   order?key:JSON.stringify([doc.type,group]);
+   order?key:savedOwners.get(key)?.[0]?.booking.type==='merger'?
+    JSON.stringify([doc.type,'merger',savedOwners.get(key)[0].booking.id]):JSON.stringify([doc.type,group]);
   const status=item.included?'covered':boundaries.get(group)==='opening-included'?'info':held.has(group)?'open':
    known.has(key)?'existing':savedOwners.has(key)?'ready':neutralLot?(
     gaps.some(lot=>lot.source.sourceId===item.source.sourceId&&lot.row.values.isin===row.values.isin&&

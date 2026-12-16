@@ -164,3 +164,80 @@ test('a covered execution does not cover a later cash settlement or another prov
  assert.equal(first.count,15);
  assert.equal(plan(saved,input.toReversed()).count,0);
 });
+
+import {closingFiles} from './flatex-quantity-fixture.mjs';
+test('one attested technical rebooking requires the exact depot, event, opening and final sale',()=>{
+ const m=blankModel(),date='2003-03-03',files=closingFiles();
+ const run=(files,keys=[],rows=mark)=>withStatement(m,files,date,rows,{rebookings:keys});
+ const first=run(files);
+ assert.equal(first.draft.bookings.filter(b=>b.type==='sell').length,0);
+ const [review]=first.reports[0].statementOffer.rebookings;
+ assert.equal(review.missing,'4');
+ assert.equal(review.saleQuantity,'7.375');
+ const keys=[review.id];
+ for(const changed of [{nominal:'2'},{reference:'OTHER'},{sale:'7'},{scope:'OTHER'}])
+  assert.throws(()=>run(closingFiles(changed),keys),/Depotauszug|Wiedereinbuchung/);
+ assert.throws(()=>run(files,keys,mark.replace(';5;',';6;')),/Wiedereinbuchung/);
+ const selected=run(closingFiles({reverse:true}).toReversed(),keys);
+ const state=restore(selected.draft),p=state.positions.find(p=>p.isin);
+ assert.equal(p.quantityExact,'0');
+ assert.ok(!p.inventoryOpen);
+ assert.equal(state.bookings.filter(b=>b.type==='sell').length,1);
+ assert.equal(p.realizedPnLExact,null);
+ assert.deepEqual(portfolioExternalFlows(state),[]);
+ assert.deepEqual(selected.reports[0].audit.totals[0].orders,{ready:2,existing:0,open:0});
+ for(const repeated of [files,[...files,...files]]){
+  const again=plan(state,repeated);
+  assert.equal(again.count,0);
+  assert.equal(again.evidenceUpdates,0);
+  assert.ok(!again.findings.some(f=>!f.ignored&&/mengenneutral/.test(f.reason)));
+  assert.ok(again.findings.some(f=>f.ignored&&/Wiedereinbuchung/.test(f.reason)));
+ }
+ assert.ok(plan(state,closingFiles({nominal:'2'})).findings.some(f=>!f.ignored&&/mengenneutral/.test(f.reason)));
+});
+
+import {splitTranches} from './flatex-quantity-fixture.mjs';
+test('multiple split tranches require one exact ratio, all units and no cash signal before a closing sale',()=>{
+ const start=blankModel();
+ for(const reverse of [true,false]){
+  const first=withStatement(start,splitTranches({reverse}),'2003-03-03',mark);
+  const saved=restore(first.draft);
+  assert.deepEqual(saved.bookings.toSorted((a,b)=>a.date.localeCompare(b.date)).map(b=>b.type),['split','sell']);
+  assert.equal(saved.positions[0].quantityExact,'0');
+  assert.equal(saved.positions[0].realizedPnLExact,null);
+  assert.equal(saved.journalEntries.find(j=>j.type==='split').evidenceIds.length,4);
+  assert.deepEqual(portfolioExternalFlows(saved),[]);
+  assert.equal(plan(saved,splitTranches({reverse:!reverse})).count,0);
+ }
+ for(const invalid of [{amount:'5'},{details:'Split 1:2'},{details:'Split 1:3 mit Barausgleich'}]){
+  const held=withStatement(start,splitTranches(invalid),'2003-03-03',mark);
+  assert.equal(held.draft.bookings.length,0);
+  assert.equal(held.draft.positions[0].inventoryOpen,true);
+ }
+});
+
+import {mergerCorrections} from './flatex-quantity-fixture.mjs';
+test('a complete technical reversal and reissue on the same value date consumes each source exactly once',()=>{
+ const initial=blankModel(),day='2003-03-03',rows=mark.replace(';5;',';3;');
+ for(const reverse of [false,true]){
+  const first=withStatement(initial,mergerCorrections({reverse}),day,rows);
+  const saved=restore(first.draft);
+  assert.equal(saved.positions.find(p=>p.isin==='IE00BK5BQT80').quantityExact,'0');
+  assert.equal(saved.positions.find(p=>p.isin==='IE00SYNTH002').quantityExact,'3');
+  assert.ok(saved.positions.every(p=>!p.inventoryOpen&&p.costBasisExact==null));
+  assert.deepEqual(portfolioExternalFlows(saved),[]);
+  assert.ok(saved.bookings.every(b=>b.type==='merger'));
+  assert.equal(new Set(saved.journalEntries.flatMap(e=>e.evidenceIds)).size,12);
+  const again=plan(saved,mergerCorrections({reverse:!reverse}));
+  assert.equal(again.count,0);
+  assert.equal(again.reports[0].duplicates,12);
+  assert.equal(first.reports[0].audit.totals[0].ready,2);
+  assert.equal(again.reports[0].audit.totals[0].existing,2);
+ }
+ for(const bad of [{partial:true},{change:' mit Barausgleich'},{extra:[{1:'08.03.2003',2:'08.03.2003',3:'IE00BK5BQT80',5:'-1',7:'Storno Fusion',8:'EXTRA'}]}]){
+  const partial=withStatement(initial,mergerCorrections(bad),day,rows);
+  assert.equal(partial.draft.bookings.length,0);
+  assert.equal(partial.draft.positions[0].quantityExact,'3');
+  assert.equal(partial.draft.positions[0].inventoryOpen,true);
+ }
+});

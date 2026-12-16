@@ -34,6 +34,13 @@ export function assertCSVPlan(model,plan){
   if(statement?.marks.length){
    const marks=new Map([...positions.values()].filter(p=>p.depotStatement?.sourceId===statement.scope).map(p=>[p.isin,p]));
    if(marks.size!==statement.marks.length)fail();
+   for(const proof of statement.rebookings??[]){
+    if(!proof.confirmed)continue;
+    const p=marks.get(proof.isin);
+    if(p?.quantityExact!=='0'||!plan.draft.bookings.some(b=>b.type==='sell'&&b.positionId===p.id&&
+      b.importSource?.sourceId===statement.scope&&b.date===proof.saleDate&&b.quantityExact===proof.saleQuantity&&
+      JSON.parse(b.importSource.sourcePayload).confirmedRebooking?.id===proof.id))fail();
+   }
    for(const {isin,date,quantity,price} of statement.marks){
     const p=marks.get(isin),o=openings.get(p?.id);
     if(!p||p.depotStatement.date!==date||p.depotStatement.price!==price||
