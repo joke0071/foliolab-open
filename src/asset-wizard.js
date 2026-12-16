@@ -1,3 +1,4 @@
+import {belowActiveMinimum} from './position-search.js';
 import {canOpenModal,modalOpener,openModal} from './modal.js';
 import {escapeHTML,safeNumber,POSITION_CURRENCIES as currencies} from './model.js';
 import {cryptoChoices,loadTopCrypto,loadAllCrypto,loadFundCatalog,loadFundCatalogPersistent,searchFundCatalog} from './instrument-catalog.js';
@@ -488,7 +489,10 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
    state.saved=true;state.busy=false;dirty=false;
    const objects=[state.providerId==='__new__'?'Anbieter':'',state.accountId==='__new__'?'Konto':'','Position',
     output.draft.bookings.some(tx=>tx.positionId===output.positionId||tx.targetPositionId===output.positionId)?'Buchung':''].filter(Boolean);
+   const position=output.draft.positions.find(p=>p.id===output.positionId);
    state.savedObjects='Gespeichert: '+objects.join(' · ')+'.';
+   if(belowActiveMinimum(position))state.savedObjects+=' Unter der Anzeigegrenze von '+
+    (position.kind==='cash'?'0,01':'1,00')+' €. In „Alle Positionen“ sichtbar und im Gesamtwert enthalten.';
    renderSuccess();
   }catch(ex){state.busy=false;if(!state.saved)$('wizardFields').inert=false;error(ex.name==='QuotaExceededError'?'Browserspeicher voll. Letzte Änderung nicht gespeichert.':ex.message||String(ex));if(!state.saved){$('wizardNext').disabled=false;$('wizardNext').textContent=saveLabel();}}
  };

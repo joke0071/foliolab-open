@@ -82,7 +82,7 @@ import {discoverSecurityListings,rankListings,listingCompatibility} from './secu
 import {scanBitcoinAccount} from './bitcoin-hd.js';
 import {oldProviderQuote,valuationWarnings,valuationHeadline,valuationIssues} from './valuation-status.js';
 import {formatAllocationShare,allocationBreakdown,instrumentAllocation,instrumentAllocationMarkup,instrumentValueLabel} from './allocation-ui.js';
-import {searchAndSortPositions,positionListScope,positionValueThreshold,filterSmallPositionValues} from './position-search.js';
+import {belowActiveMinimum,searchAndSortPositions,positionListScope,positionValueThreshold,filterSmallPositionValues} from './position-search.js';
 import {createAssetWizard} from './asset-wizard.js';
 import {queryPublicInstruments,validatedPublicEndpoint} from './public-instruments-client.js';
 import {refreshFrequency,refreshSettings,beginAutoRefresh,refreshScope,REFRESH_LOCK} from './refresh-frequency.js';
@@ -1289,6 +1289,8 @@ function renderPositions(){
  $('positionFilters').innerHTML=[['all','Alle'],...(accountFilter?[[filter,'Konto: '+accountFilter.name]]:[]),...providers]
   .map(([id,label])=>'<button class="filter '+(filter===id?'active':'')+'" data-filter="'+esc(id)+'" aria-pressed="'+(filter===id)+'">'+esc(label)+'</button>').join('');
  const closed=closedCSVPositions(model);
+ const small=positionArchiveView==='active'?model.positions.filter(p=>!p.archived&&belowActiveMinimum(p)).length:0;
+ if(small)$('positionArchiveHint').textContent+=' Kleine Bestände unter 1,00 € bei Wertpapieren und Krypto oder unter 0,01 € bei Guthaben siehst du in „Alle Positionen“. Summen und Verlauf enthalten sie weiterhin.';
  const scoped=positionListScope(model.positions,{view:positionArchiveView})
   .filter(p=>(positionArchiveView!=='active'||!closed.has(p.id))&&
    (filter==='all'||(accountFilter?p.accountId===accountFilter.id:p.providerId===filter)));

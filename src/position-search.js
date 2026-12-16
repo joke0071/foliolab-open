@@ -1,7 +1,7 @@
 /** Deterministic UI-only search/sort: never mutate persisted positions. */
-import {units,exact} from './decimal.js';
+import {units,exact,quantityMath} from './decimal.js';
 import {signedPositionValueExact} from './fx-state.js';
-import {hasMissingPositionValue} from './quote-quality.js';
+import {automaticValuationConfirmed,hasMissingPositionValue} from './quote-quality.js';
 export function searchAndSortPositions(positions,model,query='',order='value',valueEUR){
  const q=String(query).trim().toLocaleLowerCase('de');
  const providers=new Map((model.providers||[]).map(x=>[x.id,x.name]));
@@ -29,10 +29,27 @@ export function searchAndSortPositions(positions,model,query='',order='value',va
  return matched.slice().sort(compare);
 }
 
+// A visibility decision only. Unknown valuation, opening gaps, liabilities,
+// stale prices and unexplained differences always remain inspectable.
+export function belowActiveMinimum(p,now=Date.now()){
+ if(!['etf','stock','fund','crypto','cash'].includes(p.kind)||!p.currency||
+    p.valuationMode==='excluded'||p.valuationMode==='liability'||p.representedByPositionId||p.cashOpenFrom)return false;
+ try{
+  if(quantityMath(p.wallet).units(p.quantityExact??p.quantity)<=0n||units(p.priceExact??p.price)<=0n)return false;
+  if(p.priceExact!=null&&p.price!=null&&Number(p.priceExact)!==Number(p.price))return false;
+  if(p.kind==='cash'&&units(p.priceExact??p.price)!==units('1'))return false;
+  const manual=p.quoteSource==='Manuelle Eingabe'&&p.priceStatus==='Manuell angegebener Kurs'&&
+   p.kind!=='cash'&&p.currency==='EUR'&&Date.parse(p.quoteAsOf)<=now&&now-Date.parse(p.quoteAsOf)<=7*864e5;
+  if(!manual&&!automaticValuationConfirmed(p,now))return false;
+  const value=signedPositionValueExact(p);
+  return value!==null&&units(value)>=0n&&units(value)<units(p.kind==='cash'?'0.01':'1');
+ }catch{return false;}
+}
+
 /** Only the primary list is scoped. Never use this for valuation or import identity. */
-export function positionListScope(positions,{includeArchived=false,view=includeArchived?'all':'active'}={}){
+export function positionListScope(positions,{includeArchived=false,view=includeArchived?'all':'active',now=Date.now()}={}){
  if(!['active','archived','all'].includes(view))throw Error('Ungültige Positionsansicht.');
- return positions.filter(p=>view==='all'||(view==='archived'?p.archived===true:p.archived!==true));
+ return positions.filter(p=>view==='all'||(view==='archived'?p.archived===true:p.archived!==true&&!belowActiveMinimum(p,now)));
 }
 
 /** Session-only list filter. Never use its output for totals or economic actions. */

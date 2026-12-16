@@ -1,3 +1,4 @@
+import {activeMinimumBrowser} from './browser-active-minimum.mjs';
 import {flatexQuantityBrowser} from './browser-flatex-quantity.mjs';
 import {csvValuationBrowser} from './browser-csv-valuation.mjs';
 import {allocationRows,krakenDiagnosisFile,rewards} from './ap43-rd5-kraken-diagnosis-fixture.mjs';
@@ -729,6 +730,7 @@ async function run(name){
    await csvCashCoverage(browser,origin.url);
    await csvValuationBrowser(browser,origin.url);
    await flatexQuantityBrowser(browser,origin.url);
+   await activeMinimumBrowser(browser,origin.url);
    console.log(name+' · Onboarding ohne Datensatz und nach Löschung, Abbruch, Wiederimport, Undo und mobile Details');
   }
   await open(page);

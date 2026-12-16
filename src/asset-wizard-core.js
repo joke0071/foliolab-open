@@ -107,6 +107,7 @@ export function buildAssetWizardDraft(source,input){
   economicRole:role,valuationMode,representedByPositionId:related,
   costBasisEUR:wallet?.enabled?rawBasis||null:null,
   notes:String(input.notes||'').trim().slice(0,300)||(mode==='opening'?'Anfangsbestand zum '+date:'Kaufhistorie ab '+date),
+  ...(kind!=='cash'&&price>0?{quoteSource:'Manuelle Eingabe',quoteAsOf:new Date().toISOString()}:{}),
   priceStatus:kind==='cash'?null:price>0?'Manuell angegebener Kurs':'Aktueller Kurs fehlt – Bewertung offen',
   },draft);
  draft.positions.push(position);
