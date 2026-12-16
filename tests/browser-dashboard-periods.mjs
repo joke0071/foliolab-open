@@ -138,6 +138,8 @@ try{
  await page.locator('#providerOverview .provider-accordion>summary').first().click();
  const stock=page.locator('#providerOverview [data-position-id="stock"]');
  await stock.locator('summary.provider-holding').click();
+ // Native details dispatches toggle after click. allTextContents takes an immediate snapshot.
+ await stock.locator('.position-results dd').nth(2).waitFor({state:'visible'});
  assert.deepEqual((await stock.locator('.position-results dd').allTextContents()).map(t=>t.replace(/\s/g,'')),['120,00€','120,00€','100,00€']);
  await page.locator('#mobileNav [data-page=history]').click();
  await page.locator('[data-range=all]').click();
