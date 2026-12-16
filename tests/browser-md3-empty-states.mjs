@@ -67,7 +67,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    for(const selector of ['#systemAccountCount','#systemBackupStrip','#systemSourceStatus']){
     assert.equal(await page.locator(selector).isVisible(),filled,selector);
    }
-   await hidden('#headBackup');
+   assert.equal(await page.locator('#headLocalBackup #headBackup').isVisible(),filled);
    const install=header.locator('#installButtonMobile');
    assert.equal(await install.innerText(),'Installieren');
    await install.waitFor({state:'visible'});
@@ -124,19 +124,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    if(filled){
     assert.equal(await page.locator('#systemAccountCount').innerText(),'1 Anbieter · 1 Konto');
     const strip=header.locator('#systemBackupStrip');
-    assert.deepEqual(await strip.locator('a').allInnerTexts(),['Lokal','Backup','Drive']);
-    const css=await strip.evaluate(el=>{
-     const style=getComputedStyle(el);
-     return {radius:style.borderRadius,border:style.borderWidth,background:style.backgroundImage,
-      stations:[...el.querySelectorAll('a')].map(link=>{
-       const station=getComputedStyle(link);
-       return [station.borderWidth,station.backgroundColor];
-      })};
-    });
-    assert.equal(css.radius,'9999px');
-    assert.equal(css.border,'1px');
-    assert.match(css.background,/^linear-gradient/);
-    assert.deepEqual(css.stations,Array(3).fill(['0px','rgba(0, 0, 0, 0)']));
+    assert.deepEqual(await strip.locator('a').allInnerTexts(),['Lokal','Backup offen','Drive']);
+    assert.ok(await strip.evaluate(el=>getComputedStyle(el).gap==='8px'&&[...el.querySelectorAll('a')].every(link=>{
+     const station=getComputedStyle(link);
+     return station.borderRadius==='9999px'&&station.backgroundColor!=='rgba(0, 0, 0, 0)'&&link.offsetHeight-2*parseFloat(station.borderTopWidth)===32;
+    })));
    }
    assert.equal(await header.locator('#systemDescription').innerText(),'Konten, Backups, Quellen und Datenschutz');
    if(process.env.UI_MORE_SCREENSHOTS){

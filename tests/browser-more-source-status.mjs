@@ -67,22 +67,19 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const geometry=await badges.evaluateAll(links=>links.map(link=>{
     const box=link.getBoundingClientRect(),label=link.lastElementChild,css=getComputedStyle(link);
     const icon=link.querySelector('svg'),symbol=icon.getBoundingClientRect(),text=label.getBoundingClientRect();
-    return {left:box.left,right:box.right,top:box.top,width:box.width,height:box.height,
+    return {left:box.left,right:box.right,top:box.top,width:box.width,height:box.height-2*parseFloat(css.borderTopWidth),
      fits:text.left>=box.left-.5&&text.right<=box.right+.5&&(!symbol.width||symbol.right<=text.left),
      symbol:[symbol.width,symbol.height],icon:icon.parentElement.dataset.summaryIcon,
      monochrome:getComputedStyle(icon).stroke===css.color&&parseFloat(getComputedStyle(icon).strokeWidth)===1.6,
      color:css.color,weight:css.fontWeight,state:link.dataset.state,
-     plain:css.backgroundImage==='none'&&css.backgroundColor==='rgba(0, 0, 0, 0)'&&css.textDecorationLine==='none'};
+     pill:css.borderRadius==='9999px'&&css.backgroundColor!=='rgba(0, 0, 0, 0)'&&css.textDecorationLine==='none'};
    }));
-   assert.ok(geometry.every((r,i)=>r.width>=44&&r.height>=24&&r.left>=0&&r.right<=width&&r.fits&&r.plain&&r.weight==='500'&&
-    Math.abs(r.top-geometry[0].top)<1&&(!i||r.left>=geometry[i-1].right-.5)),JSON.stringify({width,geometry}));
-   assert.ok(geometry.every(r=>Math.abs(r.width-geometry[0].width)<.5),'source targets share the row evenly');
+   assert.ok(geometry.every((r,i)=>r.width>=44&&r.height===32&&r.left>=0&&r.right<=width&&r.fits&&r.pill&&r.weight==='500'&&
+    (!i||r.top>=geometry[i-1].top+40||Math.abs(r.left-geometry[i-1].right-8)<1)),JSON.stringify({width,geometry}));
    assert.ok(geometry.every(item=>item.monochrome));
    assert.deepEqual(geometry.map(item=>item.icon),['history','network','plug','refresh']);
-   assert.deepEqual(geometry.map(item=>item.symbol),width<=350?[[0,0],[0,0],[0,0],[13,13]]:Array(4).fill([13,13]));
-   const infoTarget=await infoToggle.boundingBox();
-   assert.ok(infoTarget.x>=0&&infoTarget.width>=24&&infoTarget.height>=24&&
-    infoTarget.x+infoTarget.width<=geometry[0].left&&Math.abs(infoTarget.y-geometry[0].top)<1);
+   assert.deepEqual(geometry.map(item=>item.symbol),Array(4).fill(width<=430?[0,0]:[13,13]));
+   assert.equal(await page.locator('.system-source-status button').count(),0);
    const heading=await page.locator('.system-heading').evaluate(el=>[...el.children].filter(node=>!node.hidden).map(node=>{
     const range=document.createRange();range.selectNodeContents(node);
     const box=node.getBoundingClientRect(),content=range.getBoundingClientRect();
@@ -94,7 +91,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     (!i||r.height>=44&&r.width>=44&&r.left>=heading[i-1].right-.5)),JSON.stringify({width,heading,strip}));
    assert.ok(await page.locator('#systemBackupStrip').evaluate(el=>{
     const style=getComputedStyle(el);
-    return style.borderRadius==='9999px'&&style.borderWidth==='1px'&&style.backgroundImage.startsWith('linear-gradient(');
+    return [...el.parentElement.querySelectorAll('a')].every(a=>getComputedStyle(a).backgroundClip==='padding-box'&&getComputedStyle(a).borderTopWidth==='8px')&&style.gap==='8px'&&[...el.children].every(a=>getComputedStyle(a).borderRadius==='9999px');
    }));
    assert.match((await layout()).gradient,/linear-gradient.*320px/);
    assert.equal(await header.evaluate(el=>getComputedStyle(el).backgroundImage),'none');
@@ -107,22 +104,16 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      background:style.backgroundColor,opacity:getComputedStyle(badge.querySelector('svg')).opacity,weight:getComputedStyle(link).fontWeight,
      fits:link.scrollWidth<=link.clientWidth+1};
    }));
-   assert.ok(storage.every((box,i)=>box.left>=strip.x-.5&&box.right<=strip.x+strip.width+.5&&box.height>=24&&box.width>=44&&box.fits&&
-    Math.abs(box.top-storage[0].top)<1&&(!i||box.left>storage[i-1].right)),JSON.stringify({width,storage}));
+   assert.ok(storage.every((box,i)=>box.left>=strip.x-.5&&box.right<=strip.x+strip.width+.5&&box.height===48&&box.width>=44&&box.fits&&
+    (!i||box.top>=storage[i-1].top+40||Math.abs(box.left-storage[i-1].right-8)<1)),JSON.stringify({width,storage}));
    const states=await stationStates();
    const expected=states.map((state,i)=>{
     const glyphs=i===1?[state==='open'?'shield-alert':'shield']:[i===0?'database':'cloud'];
-    return {glyphs,background:'rgba(0, 0, 0, 0)',opacity:state==='idle'?'0.6':'1',weight:state==='idle'?'400':'600'};
+    return {glyphs,background:'rgba(0, 0, 0, 0)',opacity:state==='idle'?'0.6':'1',weight:'500'};
    });
    assert.deepEqual(storage.map(({glyphs,background,opacity,weight})=>({glyphs,background,opacity,weight})),expected);
-   assert.deepEqual(storage.map(item=>item.badge),Array(3).fill([26,26,'0px']));
-   const connectors=await page.locator('.system-storage-connector').evaluateAll(nodes=>nodes.map(node=>{
-    const {width,height}=node.getBoundingClientRect(),style=getComputedStyle(node);
-    return {width,height,color:style.backgroundColor,line:style.getPropertyValue('--line').trim()};
-   }));
-   assert.equal(connectors.length,2);
-   assert.ok(connectors.every(connector=>connector.width>0&&connector.height===1));
-   assert.deepEqual(connectors.map(connector=>[connector.color,connector.line]),Array(2).fill(['rgb(216, 223, 236)','#d8dfec']));
+   assert.deepEqual(storage.map(item=>item.badge),Array(3).fill([17,17,'0px']));
+   assert.equal(await page.locator('.system-storage-connector').count(),0);
    assert.ok(await page.locator('#headDriveStorage [data-summary-icon=cloud] svg').evaluate(svg=>{
     const {x,y,width,height}=svg.querySelector('path').getBBox();
     const view=svg.viewBox.baseVal;
@@ -134,7 +125,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const [ink,muted]=await page.locator('#systemHeader,#systemAccountCount').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).color));
    assert.ok(geometry.every(item=>item.color===(item.state==='default'?muted:ink)));
    const sourcesBelow=strip.y+strip.height<=geometry[0].top+.5;
-   const sourcesBeside=width>720&&strip.x+strip.width<=infoTarget.x+.5;
+   const sourcesBeside=width>720&&strip.x+strip.width<=geometry[0].left+.5;
    assert.ok(sourcesBelow||sourcesBeside,'storage and source targets do not overlap');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    // The separate, closed market dialog contains two local JSON file pickers and their consent controls.
@@ -158,6 +149,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    }
   };
   const checkSourceInfo=async(expected,width)=>{
+   await page.locator('#sectionNav [data-section=moreSources]').click();
    await infoToggle.focus();
    await infoToggle.press('Enter');
    await info.waitFor();
@@ -290,10 +282,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await more();
   assert.deepEqual(await page.locator('#systemTitle').evaluate(typography),positionTitle);
   assert.equal(await page.locator('#systemAccountCount').innerText(),'3 Anbieter · 6 Konten');
+  await page.locator('#sectionNav [data-section=moreSources]').click();
   await infoToggle.tap();
   await info.waitFor();
   await info.getByRole('button',{name:'Schließen',exact:true}).tap();
   await info.waitFor({state:'hidden'});
+  await page.locator('#sectionNav [data-section=moreSources]').click();
   await infoToggle.tap();
   await info.waitFor();
   await page.touchscreen.tap(2,2);
@@ -345,7 +339,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'attention');
   assert.equal(await page.locator('#systemHeader').getAttribute('data-backup'),'open','Drive alone does not prove a backup');
   await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
-  assert.equal(await page.locator('#headBackup').innerText(),'⚠ Backup offen');
+  assert.equal(await page.locator('#headBackup').innerText(),'Backup offen');
   for(const width of widths){
    await page.setViewportSize({width,height:850});
    await assertGeometry(width);
@@ -357,7 +351,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.match(download.suggestedFilename(),/^foliolab-backup-/);
   await download.delete();
   await showDrive({connected:false});
-  assert.equal(await page.locator('#headBackup').innerText(),'✓ Gesichert');
+  assert.equal(await page.locator('#headBackup').innerText(),'Backup gesichert');
   const configured=['Kurse 4/4','Chains 2/3','Worker 2/2','30 Min.'];
   await checkWidths(configured,'lokal',['ok','ok','idle'],'attention');
   // Each scenario gets a new document so rapid synthetic navigation stays
@@ -384,5 +378,77 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(new URL(page.url()).hash,'#moreSources');
   assert.ok(await page.locator('#marketSettings > summary').isVisible());
   await context.close();
+  // A separate synthetic portfolio must not inherit the previous download marker.
+  const fresh=await browser.newContext({reducedMotion:'reduce',serviceWorkers:'block',hasTouch:true});
+  await fresh.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
+  await checkProviders(fresh,engine);
+  await fresh.close();
  }finally{await browser.close();}
+}
+async function checkProviders(context,engine){
+ const page=await context.newPage();
+ await page.goto(base);
+ await page.waitForFunction(()=>!document.querySelector('.layout').inert);
+ await page.evaluate(async()=>{
+  const {blankModel,createProvider,createAccount}=await import('/src/model.js');
+  const {sharedSourceKey}=await import('/src/shared-import.js');
+  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+  const m=blankModel();
+  for(const [key,name] of [['bittr','Bittr'],['kraken','Import umbenannt'],['ledger','Ledger Live'],['flatex','Flatex AT'],['bitpanda','Bitpanda'],['custom','Kein Kraken']]){
+   const id=key==='kraken'?'csv-p-'+sharedSourceKey(key):key;
+   m.providers.push(createProvider({id,name,type:key==='bitpanda'?'broker':'other'}));
+   if(key==='bittr')for(const [name,type] of [['Bittr','exchange'],['Spot','exchange'],['Fiatkonto EUR','checking'],['Earn','exchange']]){
+    m.accounts.push(createAccount({providerId:id,name,type},m));
+   }
+  }
+  const storage=new PortfolioStorage();await storage.initialize();
+  try{await storage.save(m);}finally{storage.close();}
+ });
+ await page.goto(new URL('?page=more',base).href);
+ await page.locator('#providerSettings summary').first().waitFor();
+ await page.waitForFunction(()=>!document.querySelector('.layout').inert&&document.getElementById('portfolioStorageState').textContent.includes('IndexedDB aktiv'));
+ const skip=page.locator('.skip-to-content');
+ await page.keyboard.press('Tab');
+ assert.ok(await skip.evaluate(e=>e.matches(':focus-visible')&&getComputedStyle(e).outlineStyle!=='none'&&e.getBoundingClientRect().top>=0));
+ await page.keyboard.press('Enter');
+ assert.ok(await page.locator('#mainContent').evaluate(e=>e===document.activeElement&&getComputedStyle(e).outlineStyle!=='none'));
+ const providers=page.locator('[data-provider-settings]');
+ assert.deepEqual(await providers.locator(':scope>summary small').evaluateAll(ns=>ns.map(e=>e.textContent.split(' · ')[0])),
+  ['Krypto-Börse','Krypto-Börse','Wallet-Anbieter','Broker','Krypto-Börse','Sonstiges']);
+ const group=providers.first();
+ await group.locator(':scope>summary').press('Enter');
+ const children=group.locator('[data-account-evidence]>summary');
+ assert.equal(await children.count(),4);
+ assert.deepEqual(await children.locator('small').allTextContents(),['Kryptobörsenkonto','Kryptobörsenkonto','Giro- oder Verrechnungskonto · EUR','Kryptobörsenkonto']);
+ for(const color of ['dark','light']){
+  await page.locator('#deviceDisplay input[value='+color+']').click();
+  for(const width of [360,412,1440]){
+   await page.setViewportSize({width,height:900});
+   for(const connected of [false,true]){
+    await page.evaluate(connected=>{
+     window.FolioDriveBackup.getStatus=()=>({configured:true,vaultConfigured:true,ready:connected,connected});
+     window.dispatchEvent(new Event('foliolab-drive-status'));
+    },connected);
+    assert.equal(await page.locator('#headDriveStorage').getAttribute('data-state'),connected?'ok':'idle');
+    assert.equal(await page.locator('#headBackup').innerText(),'Backup offen');
+    assert.ok(await page.locator('.system-status-row').evaluate(row=>{
+     const [a,b]=[...row.children].map(n=>n.getBoundingClientRect());
+     return (innerWidth<=720?b.top>=a.bottom+8:b.left>=a.right+8)&&
+      [...row.querySelectorAll('a')].every(el=>el.offsetHeight===48&&el.scrollWidth<=el.clientWidth+1);
+    }));
+   }
+   await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
+   assert.ok(await children.evaluateAll(nodes=>nodes.every(el=>{
+    const rect=el.getBoundingClientRect(),icon=el.querySelector('.settings-glyph').getBoundingClientRect();
+    return rect.left>=el.closest('[data-provider-settings]').getBoundingClientRect().left+28&&
+     icon.width===28&&icon.height===28&&rect.height>=48&&el.scrollWidth<=el.clientWidth+1;
+   })));
+   assert.ok(await group.locator('.provider-footer').evaluate(e=>getComputedStyle(e).borderTopWidth==='1px'&&getComputedStyle(e).justifyContent==='flex-end'));
+   assert.equal(await page.locator('#accountCommands').evaluate(e=>getComputedStyle(e).marginTop),'16px');
+   assert.ok(await skip.evaluate(e=>getComputedStyle(e).clipPath!=='none'&&!e.matches(':focus-visible')));
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(process.env.UI_MORE_SCREENSHOTS)await page.screenshot({path:process.env.UI_MORE_SCREENSHOTS+'/'+engine+'-'+color+'-'+width+'-providers.png'});
+  }
+ }
+ await page.close();
 }

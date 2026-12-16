@@ -109,6 +109,12 @@ export function sharedSourceKey(sources){return digest(sources);}
 const accountTypes={depot:['securities'],fiat:['checking','savings'],spot:['exchange'],earn:['exchange'],watch:['wallet']};
 const accountTitles={depot:'Depot',fiat:'Fiatkonto',spot:'Spot',earn:'Earn',watch:'Watch-only'};
 const providers={flatex:'Flatex AT',kraken:'Kraken',bitpanda:'Bitpanda',ledger:'Ledger Live',bittr:'Bittr',generic:'CSV-Import'};
+// Display only. Never use this name fallback to bind an import or a portfolio account.
+export function displayProviderKey(provider){
+ const keys=Object.keys(providers);
+ return keys.find(key=>provider.id==='csv-p-'+digest(key))??
+  keys.find(key=>providers[key].toLowerCase()===value(provider.name).toLowerCase());
+}
 const nativeCoins={BTC:['bitcoin','btc'],ETH:['ethereum','evm:1'],SOL:['solana','solana']};
 const dayPattern=/^\d{4}-\d\d-\d\d$/;
 const value=v=>String(v??'').trim().normalize('NFC');
