@@ -2587,10 +2587,10 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .page .section-container{display:block;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;padding:0!important;margin:0!important}
 .page details.section-current{display:block;margin:0;border:0;background:transparent;padding:0}
 #historyPage .history-insights details[data-view-title]>summary::after,
-#bookingsPage #bookingIncomeDetails>summary::after,#morePage .panel details[data-view-title]>summary::after{
+#bookingsPage #bookingIncomeDetails>summary::after,#morePage .panel :is(details[data-view-title],#catalogEntry)>summary::after{
  content:"";width:8px;height:8px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(-45deg)
 }
-#morePage .panel details[data-view-title]>summary::after{transform:translateY(-50%) rotate(-45deg)}
+#morePage .panel :is(details[data-view-title],#catalogEntry)>summary::after{transform:translateY(-50%) rotate(-45deg)}
 
 #bookingIncome #incomeRecords{border-color:var(--line)}
 #bookingIncome #incomeRecords>summary{color:var(--ink);font-size:var(--type-body);font-weight:600}
@@ -2643,7 +2643,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .list-frame{padding-block:0}
 .list-frame>:last-child{border-bottom:0}
 #morePage .settings-grid>.panel:not(.section-container) .advanced-apis{box-shadow:none;border:0;border-block-start:var(--module-line);border-radius:0}
-#morePage #dataSourcesPanel:not(.section-container) #marketSettings:first-child{border-block-start:0}
+#morePage #dataSourcesPanel:not(.section-container) .source-detail:first-child{border-block-start:0}
 #morePage .refresh-preference .small-help{margin:6px 0 0}
 #morePage .more-privacy-notes h2{margin:0;font-size:1.125rem}
 #morePage .more-privacy-notes h3{margin:1.25rem 0 .35rem;font-size:1rem}
@@ -3301,7 +3301,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  --header-subtitle-row:34px;
  --header-status-row:108px;
  --header-title-size:clamp(1.25rem,4.8vw,1.65rem);
- min-height:calc(var(--header-title-row) + var(--header-subtitle-row) + var(--header-status-row) + 50px + env(safe-area-inset-top));
+ min-height:calc(var(--header-title-row) + var(--header-subtitle-row) + var(--header-status-row) + 50px + var(--display-row,0px) + env(safe-area-inset-top));
  align-content:center;
  padding-block:calc(8px + env(safe-area-inset-top)) 10px
 }
@@ -3313,16 +3313,17 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
  [data-section=bookings]:has(#mobileContext .booking-prompt:not([hidden])),
  [data-section=more]:has(#systemHeader[data-backup=empty])
 ){
- min-height:calc(120px + env(safe-area-inset-top));
+ min-height:calc(120px + var(--display-row,0px) + env(safe-area-inset-top));
+ &[data-section=more]{--display-row:52px}
  align-content:start;
  padding-block:calc(12px + env(safe-area-inset-top)) 12px;
  @media(max-width:720px){
   /* Keep the navigation row stable when enlarged text wraps differently by tab. */
-  min-height:calc(max(120px, 5.5rem + 32px) + env(safe-area-inset-top));
+  min-height:calc(max(120px, 5.5rem + 32px) + var(--display-row,0px) + env(safe-area-inset-top));
   padding-inline:max(16px,env(safe-area-inset-left)) max(16px,env(safe-area-inset-right));
  }
  @media(max-width:374px){
-  min-height:calc(max(120px, 8.5rem - 16px) + env(safe-area-inset-top));
+  min-height:calc(max(120px, 8.5rem - 16px) + var(--display-row,0px) + env(safe-area-inset-top));
  }
  & :is(#historyEntry,.position-start>div:first-child,.booking-summary-copy){
   display:grid;
@@ -3376,6 +3377,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 #historyValueMetric:has(#historyEntryPrompt:not([hidden]))>:is(.summary-line,.history-summary-values){display:none}
 #addWallet[hidden]{display:none!important}
 #mobileHeader[data-section=more]{
+ --display-row:48px;
  background:linear-gradient(0deg,#f8fafd,transparent 38%),
   radial-gradient(ellipse at top left,rgb(169 194 231 / 12%),transparent 72%),
   linear-gradient(135deg,#e3ecfa,#eef3fc 58%,#f8fafd)
@@ -3646,7 +3648,8 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 #editorForm .field[hidden],
 #accountNewProvider .onboarding-suggestions[hidden],
 #wizardCatalogLink[hidden]{display:none}
-#securityCatalog{margin-block:0 12px}
+#catalogSheet #securityCatalog{display:block}
+#securityCatalog .small-help{margin-block:0 8px}
 #securityCatalog .wizard-source-inline{margin:0;gap:6px}
 #wizardDialog .wizard-group .btn{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #wizardDialog .wizard-group .toolbar-buttons>span{min-width:0;overflow-wrap:anywhere}
@@ -4089,12 +4092,9 @@ body{font-variant-numeric:tabular-nums}
 #miniChart .chart-plot,#historyChart .chart-plot{
  --chart-series:var(--primary);--chart-area:var(--surface-high);--chart-grid:var(--line)
 }
-#deviceDisplay{
- display:grid;gap:4px;justify-items:start;
- border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:12px
-}
-#deviceDisplay fieldset{border:0;margin:0;padding:0;min-width:0;width:100%;max-width:26rem}
-#deviceDisplay legend{padding:0;margin:0 0 6px;font-size:.875rem;font-weight:600;color:var(--muted)}
+#deviceDisplay{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+#deviceDisplay fieldset{border:0;margin:0;padding:0;min-width:0;width:152px}
+#deviceDisplay #toggleFullscreen:not([hidden]){width:48px;justify-content:center}
 .theme-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0 var(--segment-inset)}
 #deviceDisplay .theme-options label{position:relative;display:grid;align-items:center;min-height:48px;margin:0;cursor:pointer}
 #deviceDisplay .theme-options input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
@@ -4121,7 +4121,6 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
  }
  #morePage :is([tabindex],button,a,input,select,summary,textarea){scroll-margin-block:12px}
  #dashboardPage #onboarding>.toolbar-buttons{gap:4px;max-width:none}
- #dashboardPage #onboarding #dashboardAddAsset{justify-self:stretch}
  #dashboardPage #onboarding>.toolbar-buttons>.btn.tonal{font-size:.8125rem;padding-inline:clamp(1px,calc(15vw - 47px),10px);overflow-wrap:anywhere}
 }
 /* Keep the full hit rectangle. The transparent border only insets the painted surface. */
@@ -4137,7 +4136,6 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
 }
 @media(max-width:1024px),(pointer:coarse){
  .app-dialog .dialog-footer .btn:is(.primary,.tonal,.light,.danger){border-block-width:3px}
- #positionsPage .portfolio-start-card #addWizard{min-height:56px;border-block-width:6px}
 }
 
 /* The empty journal offers import first. The filled header reverses the roles. */
@@ -4167,8 +4165,7 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
 #morePage #dataImportTools[open]>.settings-actions{padding:4px 10px 10px;margin:0;gap:2px 8px}
 #morePage .credential-control input::placeholder{font-size:.8125rem}
 @media(max-width:720px){
- #accountSetupIntro #accountCommands{display:grid;grid-template-columns:minmax(0,1fr)}
- #accountSetupIntro #accountCommands #addAccount{width:100%}
+ #accountSetupIntro #accountCommands #addAccount{max-width:100%}
 }
 
 @media(min-width:721px){
@@ -4186,6 +4183,16 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
   --overview-width:1040px;--content-max:calc(var(--overview-width) + 2 * var(--content-gutter))
  }
 }
+
+/* First-run actions retain the 56px position target with a 44px painted pill. */
+#mainContent :is(#dashboardPage #onboarding:has(#dashboardActionsIntro:not([hidden])),#historyChart,#positionList,#bookingList,#accountSetupIntro) :is(.portfolio-start-card .btn,#onboarding>.toolbar-buttons>.btn):not([hidden]){
+ display:inline-flex;align-items:center;justify-content:center;
+ min-height:56px;height:auto;padding:4px clamp(7px,calc(15vw - 45px),12px);font-size:.8125rem;line-height:1.25;
+ border:0;border-block:6px solid transparent;border-radius:9999px;background-clip:padding-box;
+ white-space:normal;box-shadow:none
+}
+#mainContent .portfolio-start-card :is(.toolbar-buttons,#accountCommands){display:flex;flex-wrap:wrap;justify-content:flex-start;gap:4px 8px;margin:8px 0 0}
+#mainContent .portfolio-start-card>ul{margin-top:12px}
 
 /* Price gaps use shape and line style as well as a theme-specific colour. */
 #historyOverview{--gap-stroke:#854508}

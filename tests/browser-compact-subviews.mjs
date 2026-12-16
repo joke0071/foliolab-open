@@ -166,7 +166,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await section('morePrivacy');assert.ok(await p.getByRole('heading',{name:'Lokale Daten und Backups'}).isVisible());
    await fits('Datenschutz');
    await section('moreSources');
-   assert.equal(await p.locator('#marketSettings').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+   assert.equal(await p.locator('#catalogEntry').evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+   assert.equal(await p.locator('#marketSettings').evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
    assert.equal(await p.locator('#dataSourcesPanel').evaluate(el=>getComputedStyle(el).borderTopWidth),'1px');
    const hintGap=await p.locator('#autoRefreshHelp').evaluate(el=>el.getBoundingClientRect().top-document.getElementById('autoRefresh').getBoundingClientRect().bottom);
    assert.ok(hintGap>=0&&hintGap<=8,'interval explanation gap '+hintGap);

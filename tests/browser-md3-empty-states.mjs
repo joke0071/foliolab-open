@@ -57,7 +57,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    for(const [i,a] of boxes.entries())for(const b of boxes.slice(i+1))
     assert.ok(a.x+a.w<=b.x+.1||a.y+a.h<=b.y+.1,JSON.stringify(boxes));
    if(page.viewportSize().width<=720){
-    assert.ok(Math.abs(first.w-(await grid.boundingBox()).width)<1);
+    assert.ok(Math.abs(first.x-(await grid.boundingBox()).x)<1);
     assert.ok(links.every(link=>link.y>=first.y+first.h&&link.y===links[0].y&&Math.abs(link.w-links[0].w)<1));
    }
   };
@@ -77,12 +77,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     const style=getComputedStyle(el);
     return [style.borderWidth,style.backgroundColor,style.whiteSpace,getComputedStyle(el,'::before').content];
    }),['0px','rgba(0, 0, 0, 0)','nowrap','none']);
-   await hidden('#deviceDisplay');
+   await visible('#deviceDisplay');
    await page.locator('#sectionNav [data-section=moreData]').click();
    await visible('#deviceDisplay');
    const fullscreenSupported=await page.evaluate(()=>document.fullscreenEnabled&&
     typeof document.documentElement.requestFullscreen==='function'&&typeof document.exitFullscreen==='function');
-   assert.equal(await header.locator('#toggleFullscreen').count(),0);
+   assert.equal(await header.locator('#toggleFullscreen').count(),1);
    const fullscreen=page.locator('#deviceDisplay #toggleFullscreen');
    assert.equal(await fullscreen.isVisible(),fullscreenSupported);
    if(fullscreenSupported){
@@ -112,7 +112,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     engine+' width '+width+' More header fits one line '+JSON.stringify(geometry));
    const cash=page.locator('#accountCommands [data-action=capture-cash]');
    assert.ok(await cash.isVisible());
-   if(!filled)assert.ok(await cash.evaluate(e=>e.closest('#accountSetupIntro')?.querySelector('ul').getBoundingClientRect().bottom<=e.getBoundingClientRect().top));
+   if(!filled)assert.ok(await cash.evaluate(e=>e.closest('#accountSetupIntro')?.querySelector('ul').getBoundingClientRect().top>=e.getBoundingClientRect().bottom));
    const actions=page.locator("#accountActions > button:visible");
    assert.deepEqual(await actions.allInnerTexts(),filled?['+ Konto','+ Anbieter']:['+ Konto oder Depot einrichten']);
    assert.equal(await page.locator('#addAccount.btn.primary').isVisible(),true);
@@ -212,7 +212,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await hidden('.booking-header-actions');
    assert.deepEqual(await page.locator('#bookingList .portfolio-start-card button .action-label').allInnerTexts(),['CSV importieren','Buchung']);
    assert.deepEqual(await page.locator('#bookingList .portfolio-start-card button,#positionList #addWizard').evaluateAll(nodes=>
-    nodes.map(node=>getComputedStyle(node).borderRadius)),width<=720?['18px','999px','18px']:['999px','999px','999px']);
+    nodes.map(node=>getComputedStyle(node).borderRadius)),Array(3).fill('9999px'));
 
    await go('more');
    await visible('#accountSetupTitle');

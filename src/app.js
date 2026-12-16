@@ -317,9 +317,14 @@ function linkedDetailId(kind,hash=location.hash){
  try{return decodeURIComponent(hash.slice(prefix.length));}catch{return '';}
 }
 function routeHash(destination){
+ if(destination==='more'&&catalogRoute())return location.hash;
  return Object.keys(linkedDetailPages).some(kind=>linkedDetailPages[kind]===destination&&linkedDetailId(kind))?location.hash:sectionHash(destination);
 }
+function catalogRoute(){
+ return ['#securityCatalog','#securityCatalogHeading','#wizardDirectoryImport','#catalogSheet'].includes(location.hash);
+}
 function sectionHash(destination){
+ if(destination==='more'&&catalogRoute())return '#moreSources';
  if(destination==='more'&&['#localDataSafetyHelp','#dataPrivacyNotes'].includes(location.hash))return '#morePrivacy';
  if(destination==='more'&&['#deviceDisplay','#toggleFullscreen'].includes(location.hash))return '#moreData';
  if(destination==='more'&&linkedDetailId('account'))return '#moreAccounts';
@@ -405,8 +410,14 @@ function showRoute({focus=false}={}){
  placeListSummary();
  $('mobileHeader').dataset.section=page;
  const id=sectionHash(page).slice(1);
+ if(page!=='more'||id!=='moreSources')catalogSheet.close({restoreFocus:false});
  if(page==='history'&&location.hash==='#snapshotManager')history.replaceState(null,'',location.pathname+location.search);
  syncSectionViews(id);
+ if(page==='more'&&catalogRoute()&&!document.querySelector('.layout').inert){
+  history.replaceState(null,'',location.pathname+location.search+'#moreSources');
+  catalogSheet.show();
+  return;
+ }
  if(page==='history'&&id==='localBenchmark'&&!loadFailure){
   renderLocalBenchmark(selectedHistoryPeriod(wealthView().projection.days));
  }
@@ -1115,12 +1126,12 @@ function renderHistory(){
  $('coverageCapital').hidden=Boolean(reference)||modelHistorySelected;
  $('coverageCapitalNote').hidden=Boolean(model.externalCashFlows?.length);
  const firstRun=!model.positions.length&&!hasJournalBookings();
- const historyStart='<article class="portfolio-start-card" aria-labelledby="historyStartTitle"><h2 id="historyStartTitle" tabindex="-1">Mit dem Verlauf starten</h2><ul>'+
+ const historyStart='<article class="portfolio-start-card" aria-labelledby="historyStartTitle"><h2 id="historyStartTitle" tabindex="-1">Mit dem Verlauf starten</h2><p>Erfasse Buchungen, um die Entwicklung deines Vermögens zu verfolgen.</p><a class="btn primary" href="?page=bookings" data-go="bookings">Zu den Buchungen</a><ul>'+
   '<li>'+svg('history',18)+'<div><strong>Tagesverlauf</strong><span>Sieh, wie sich dein Vermögen anhand historischer Kurse und Buchungen entwickelt hat.</span></div></li>'+
   '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Rendite</strong><span>Sieh die geldgewichtete und die zeitgewichtete Rendite für den gewählten Zeitraum.</span></div></li>'+
   '<li>'+svg('more',18)+'<div><strong>Simulation</strong><span>Spiele durch, wie sich Sparraten, Entnahmen und Renditeannahmen auf dein Vermögen auswirken könnten.</span></div></li>'+
   '<li>'+svg('chart-no-axes-combined',18)+'<div><strong>Benchmark</strong><span>Vergleiche deine zeitgewichtete Portfoliorendite mit einer lokal importierten Referenz.</span></div></li></ul>'+
-  '<a class="btn primary" href="?page=bookings" data-go="bookings">Zu den Buchungen</a></article>';
+  '</article>';
  const historyIncomplete='<div class="history-empty-content"><p>Für den Verlauf fehlen historische Kurse oder Bestände.</p><button type="button" class="btn outline" data-action="history-positions">Positionen und Historie prüfen</button>'+(modelAvailable?'<button type="button" class="btn outline" data-history-show-model>Heutigen Bestand als Modellverlauf anzeigen</button>':'')+'</div>';
  const focusStart=firstRun&&location.hash==='#localBenchmark'&&
   (document.activeElement===document.body||document.activeElement===$('historyStartTitle'));
@@ -1272,11 +1283,11 @@ function renderPositions(){
  if(emptyPositions){
   if($('positionList').contains(addAsset))return;
   $('positionList').innerHTML='<article class="portfolio-start-card" aria-labelledby="positionStartTitle"><h2 id="positionStartTitle">Mit Positionen starten</h2>'+
-   '<p>Erfasse deine erste Position, um dein Vermögen im Überblick zu sehen.</p><ul>'+
+   '<p>Erfasse deine erste Position, um dein Vermögen im Überblick zu sehen.</p><div class="toolbar-buttons action-group"></div><ul>'+
    '<li>'+svg('asset-etf',18)+'<div><strong>ETFs und Aktien</strong><span>Trage deine Wertpapiere mit Stückzahl und Kurs ein.</span></div></li>'+
    '<li>'+svg('wallet',18)+'<div><strong>Krypto-Wallets</strong><span>Verbinde eine unterstützte Wallet über ihre öffentliche Adresse.</span></div></li>'+
    '<li>'+svg('bank',18)+'<div><strong>Guthaben</strong><span>Erfasse den Kontostand deines Giro-, Tagesgeld- oder Festgeldkontos.</span></div></li></ul>'+
-   '<div class="toolbar-buttons action-group"></div></article>';
+   '</article>';
   $('positionList').querySelector('.toolbar-buttons').append(addAsset);
   return;
  }
@@ -1886,7 +1897,8 @@ function renderSettings(){
   '<li>'+svg('wallet',18)+'<div><strong>Krypto-Börsen &amp; Wallets</strong><span>Erfasse Bestände nach Börse oder Wallet getrennt.</span></div></li>'+
   '<li>'+svg('network',18)+'<div><strong>Getrennte Bestände &amp; Verrechnungskonten</strong><span>Führe Wertpapiere und verfügbares Guthaben auf eigenen Konten.</span></div></li></ul></article>';
  const accountStart=$('accountSetupIntro');
- (accountStart??accountActionsHome).append(accountCommands);
+ if(accountStart)accountStart.querySelector('p').after(accountCommands);
+ else accountActionsHome.append(accountCommands);
  $('addProvider').hidden=Boolean(accountStart);
  $('addAccount').textContent=accountStart?'+ Konto oder Depot einrichten':'+ Konto';
  $('accountActions').classList.toggle('toolbar-buttons',Boolean(accountStart));
@@ -4708,11 +4720,12 @@ $('apiSettings').addEventListener('submit',async e=>{
   });
 }
 const securityCatalog=bindSecurityCatalog($('securityCatalog'),{notify});
+const catalogSheet=bindDialogDisclosure($('catalogEntry'),$('catalogSheet'),{prepare:securityCatalog.refresh});
 const assetWizard=createAssetWizard($('wizardDialog'),{
  getModel:()=>model,
  onWalletImport:openWalletImport,
  onExistingPosition:positionId=>openBooking({positionId}),
- onCatalog:()=>{go('more',{section:'#moreSources'});$('securityCatalogHeading').focus();},
+ onCatalog:()=>{go('more',{section:'#moreSources'});catalogSheet.show();},
  onCommit:async ({draft})=>{
   if(busy)throw Error('Kurs- oder Wallet-Abruf läuft. Bitte nach dem Abschluss erneut speichern.');
   await save(draft,{resetFilter:false});

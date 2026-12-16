@@ -25,7 +25,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.deepEqual(manifest.display_override,['fullscreen','standalone']);
   assert.equal(manifest.start_url,'./');
   assert.equal(manifest.scope,'./');
-  assert.equal(await page.locator('#systemHeader #toggleFullscreen').count(),0);
+  assert.equal(await page.locator('#systemHeader #toggleFullscreen').count(),1);
   assert.equal(await page.locator('#deviceDisplay #toggleFullscreen').count(),1);
   assert.equal(await page.locator('.panel:has(#moreAccounts) #toggleFullscreen').count(),0);
   assert.equal(await page.locator('#sectionNav [aria-current=page]').getAttribute('data-section'),'moreData');
@@ -36,8 +36,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   });
   if(await button.isVisible()){
    const before=await record();
-   assert.equal(await button.innerText(),'Vollbild');
-   assert.ok(await button.evaluate(el=>el.offsetWidth>48&&el.offsetHeight>=48&&el.scrollWidth<=el.clientWidth));
+   assert.equal(await button.innerText(),'');
+   assert.equal(await button.getAttribute('title'),'Vollbild umschalten');
+   assert.ok(await button.evaluate(el=>el.offsetWidth>=48&&el.offsetHeight>=48&&el.scrollWidth<=el.clientWidth));
    assert.equal(await button.getAttribute('aria-label'),'Vollbild umschalten');
    const corners=async active=>{
     assert.equal(await button.locator('.fullscreen-enter').isVisible(),!active);

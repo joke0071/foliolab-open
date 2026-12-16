@@ -27,7 +27,12 @@ async function checkSettings(page,width,capture){
  const section=name=>page.locator('#sectionNav [data-section=more'+name+']').click();
  await section('Accounts');
  assert.equal(await page.locator('#deviceDisplay').count(),1);
- assert.ok(await page.locator('#deviceDisplay').isHidden());
+ for(const name of ['Accounts','Privacy','Sources','Data']){
+  await section(name);
+  const radios=page.locator('#systemHeader #deviceDisplay input');
+  assert.deepEqual(await radios.evaluateAll(nodes=>nodes.map(e=>e.getAttribute('aria-label'))),['System','Hell','Dunkel']);
+  assert.ok(await radios.evaluateAll(nodes=>nodes.every(e=>e.offsetWidth>=48&&e.offsetHeight>=48&&e.closest('label').title===e.getAttribute('aria-label'))));
+ }
  await section('Data');
  await checkSegment(page.locator('.theme-options'));
  await capture('display-'+width);
@@ -45,6 +50,11 @@ async function checkSettings(page,width,capture){
  await capture('import-open-'+width);
  await summary.click();
  await section('Sources');
+ const trigger=page.locator('#catalogEntry>summary');
+ assert.ok(await page.locator('#catalogSheet').isHidden());
+ await capture('sources-'+width);
+ await trigger.press('Enter');
+ await page.locator('#catalogSheet[open]').waitFor();
  await capture('catalog-'+width);
  const links=page.locator('#securityCatalog .wizard-source-inline a[href]');
  assert.equal(await links.count(),3);
@@ -55,6 +65,8 @@ async function checkSettings(page,width,capture){
    boxes.every((r,i)=>r.height>=48&&(!i||Math.abs((r.top===boxes[i-1].top?
     r.left-boxes[i-1].right:r.top-boxes[i-1].bottom)-6)<.1));
  },width),String(width));
+ await page.keyboard.press('Escape');
+ await page.waitForFunction(()=>document.activeElement===document.querySelector('#catalogEntry>summary'));
  await section('Accounts');
 }
 
@@ -73,7 +85,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     const db=await openPortfolioDB();
     try{return await readUnverifiedRecord(db);}finally{db.close();}
    });
-   const sizes=[[360,800],[412,915],[768,1024],[1440,900],[1920,1080]];
+   const sizes=[[320,640],[360,800],[412,915],[768,1024],[1440,900],[1920,1080]];
    const capture=async id=>{
     if(out)await page.screenshot({path:out+'/'+engine+'-'+colorScheme+'-'+id+'.png',animations:'disabled'});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),id);
@@ -123,6 +135,19 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       const id=[state,width,tab].join('-');
       if(state==='empty')assert.equal(await page.locator('#toast').isVisible(),false,id+' inherited a previous notice');
       await capture(id);
+      assert.equal(await page.locator('#deviceDisplay').isVisible(),tab==='more');
+      if(state==='empty'){
+       const card=page.locator(tab==='dashboard'?'#onboarding':'.page.active .portfolio-start-card:visible').first();
+       const actions=card.locator('.btn:visible');
+       assert.ok(await actions.count()>0,id);
+       assert.ok(await actions.evaluateAll(nodes=>nodes.every(e=>{
+        const r=e.getBoundingClientRect(),card=e.closest('.portfolio-start-card,#onboarding');
+        const list=card.querySelector('ul'),nav=document.querySelector('#mobileNav');
+        return r.height===56&&r.top>=card.querySelector('p').getBoundingClientRect().bottom-1&&
+         (!list||r.bottom<=list.getBoundingClientRect().top+1)&&r.bottom<=(nav.offsetHeight?nav.getBoundingClientRect().top:innerHeight)&&
+         getComputedStyle(e).borderRadius==='9999px';
+       })),id);
+      }
       if(tab==='dashboard'){
        await checkSegment(page.locator('#overviewMode'));
        if(width>=768){

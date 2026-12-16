@@ -13,7 +13,7 @@ export async function deviceThemeContract(page,nav,ready,engine,out){
  await page.emulateMedia({colorScheme:'light'});
  await nav('more');
  await page.locator('#sectionNav [data-section=moreAccounts]').click();
- assert.ok(await page.locator('#deviceDisplay').isHidden());
+ assert.ok(await page.locator('#deviceDisplay').isVisible());
  await page.locator('#sectionNav [data-section=moreData]').click();
  await expectTheme('system','light');
  await page.evaluate(()=>{window.themeDocument=true;});
@@ -21,7 +21,10 @@ export async function deviceThemeContract(page,nav,ready,engine,out){
  assert.equal(boxes.length,3);
  assert.ok(boxes.every((r,i)=>r.width>=48&&r.height>=48&&(!i||boxes[i-1].right<=r.left+.01)),JSON.stringify(boxes));
  const fullscreen=page.locator('#toggleFullscreen');
- if(await fullscreen.isVisible())assert.ok((await fullscreen.boundingBox()).y>=boxes[0].bottom);
+ if(await fullscreen.isVisible()){
+  const button=await fullscreen.boundingBox();
+  assert.ok(button.x>=boxes[2].right&&Math.abs(button.y-boxes[0].top)<1);
+ }
  await mode('system').focus();
  await page.keyboard.press('ArrowRight');
  await expectTheme('light','light');
@@ -92,12 +95,14 @@ export async function deviceThemeContract(page,nav,ready,engine,out){
     if(section==='moreSources')await page.locator('#sectionNav [data-section=moreSources]').click();
     await checkSticky(page);
    }
+   await page.locator('#catalogEntry>summary').click();
    const listings=page.locator('#securityCatalog .wizard-source-inline a');
    assert.ok(await listings.evaluateAll(links=>{
     const [xetra,nasdaq,other]=links.map(e=>e.getBoundingClientRect());
     return xetra.height>=48&&nasdaq.height>=48&&other.height>=48&&other.top>xetra.top&&
      (other.top===nasdaq.top||Math.abs(other.top-nasdaq.bottom-6)<.1);
    }));
+   await page.locator('#catalogSheet [data-dialog-close]').click();
    await page.locator('#marketSettings>summary').click();
    for(const name of ['alphaVantageKey','marketstackKey']){
     const input=page.locator('#marketSettings input[name='+name+']');
@@ -132,7 +137,10 @@ async function checkPlaceholder(input){
 }
 
 export async function checkSticky(page){
-  await page.evaluate(()=>window.scrollTo({top:320,behavior:'instant'}));
+  await page.evaluate(()=>{
+   const nav=document.getElementById('sectionNav');
+   window.scrollTo({top:Math.ceil(scrollY+nav.getBoundingClientRect().top)+1,behavior:'instant'});
+  });
   await page.waitForFunction(()=>{
    const nav=document.getElementById('sectionNav'),r=nav.getBoundingClientRect();
    return scrollY>0&&Math.abs(r.top)<1&&document.elementFromPoint(innerWidth/2,r.bottom-2)===nav;

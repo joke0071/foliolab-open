@@ -30,11 +30,12 @@ export async function navigationFocusBrowserContract({p,nav,record,engine}){
    assert.equal(await firstControl.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab from the final mobile navigation button reaches a visible keyboard focus in Mehr');
    await p.keyboard.press('Shift+Tab');
    assert.equal(await more.evaluate(e=>e===document.activeElement),true,'Shift+Tab from the first control returns to Mehr');
-   await p.locator('#systemHeader :is(button:enabled,a):visible').first().focus();
-   const actions=p.locator('#systemHeader :is(button:enabled,a):visible');
+   await p.locator('#systemHeader :is(button:enabled,a,input:checked):visible').first().focus();
+   const actions=p.locator('#systemHeader :is(button:enabled,a,input:checked):visible');
    assert.ok(await actions.count()>0,'Mehr exposes its status actions on mobile');
    for(const action of await actions.all()){
     assert.equal(await action.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Tab follows the visible order of the status actions');
+    if(await action.evaluate(e=>e.matches('input')))assert.equal(await action.evaluate(e=>getComputedStyle(e.nextElementSibling).outlineStyle),'solid');
     await p.keyboard.press('Tab');
    }
    assert.equal(await menu.locator('[data-page=dashboard]').evaluate(e=>e===document.activeElement),true,'Status actions precede the primary navigation');
@@ -54,16 +55,7 @@ export async function navigationFocusBrowserContract({p,nav,record,engine}){
    assert.equal(await account.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),true,'Shift+Tab from the provider action returns to the account action');
    await p.locator('#sectionNav [data-section=moreData]').press('Enter');
    await p.locator('#sectionNav a').last().focus();await p.keyboard.press('Tab');
-   const selected=p.locator('#deviceDisplay input:checked');
-   assert.ok(await selected.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')&&
-    getComputedStyle(e.nextElementSibling).outlineStyle==='solid'),'Tab reaches the selected theme with a visible ring');
-   await p.keyboard.press('Tab');
-   const fullscreen=p.locator('#toggleFullscreen');
-   if(await fullscreen.isVisible()){
-    assert.ok(await fullscreen.evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),'Fullscreen follows the theme when supported');
-    await p.keyboard.press('Tab');
-   }
-   assert.ok(await p.locator('#exportBackup').evaluate(e=>e===document.activeElement),'Backup follows display controls');
+   assert.ok(await p.locator('#exportBackup').evaluate(e=>e===document.activeElement),'Backup starts the data section');
   }
   assert.deepEqual(await record(),before,'navigation does not change canonical data or revision');
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no horizontal overflow');

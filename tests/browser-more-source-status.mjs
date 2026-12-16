@@ -139,8 +139,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.ok(sourcesBelow||sourcesBeside,'storage and source targets do not overlap');
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
    // The separate, closed market dialog contains two local JSON file pickers and their consent controls.
-   assert.equal(await page.locator('#systemHeader :is(input,select,textarea,form)').count(),0);
-   assert.deepEqual(await header.locator('input,select,textarea,form').evaluateAll(nodes=>nodes.map(node=>
+   assert.equal(await page.locator('#systemHeader #deviceDisplay input[type=radio]').count(),3);
+   assert.equal(await page.locator('#systemHeader :is(input,select,textarea,form):not(#deviceDisplay input)').count(),0);
+   assert.deepEqual(await header.locator('input:not(#deviceDisplay input),select,textarea,form').evaluateAll(nodes=>nodes.map(node=>
     [node.closest('dialog')?.id,node.type,node.getClientRects().length])),
     ['checkbox','file','checkbox','file'].map(type=>['marketInfo',type,0]));
    const headerHTML=await header.innerHTML();
@@ -148,12 +149,12 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    if(heights.has(width))assert.equal((await layout()).height,heights.get(width));
   };
   const checkFocus=async()=>{
-   const actions=await page.locator('#systemHeader :is(button:enabled,a):visible').all();
+   const actions=await page.locator('#systemHeader :is(button:enabled,a,input:checked):visible').all();
    await actions[1].focus();
    await page.keyboard.press('Shift+Tab');
    for(const action of actions){
-    assert.ok(await action.evaluate(el=>el===document.activeElement&&el.matches(':focus-visible')&&getComputedStyle(el).outlineStyle!=='none'),
-     'visible focus follows the three rows: '+await action.innerText());
+    assert.ok(await action.evaluate(el=>el===document.activeElement&&el.matches(':focus-visible')&&getComputedStyle(el.matches('input')?el.nextElementSibling:el).outlineStyle!=='none'),
+     'visible focus follows the four rows: '+await action.innerText());
     await page.keyboard.press('Tab');
    }
   };
@@ -184,9 +185,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     }
     const {positions,bookings,more:system}=layouts;
     for(const key of ['height','top','bottom']){
-     if(key==='height'&&width<=430)assert.ok(positions.height<=system.height);
-     else assert.equal(system[key],positions[key],JSON.stringify({width,stage,layouts}));
-     assert.equal(system[key],bookings[key],JSON.stringify({width,stage,layouts}));
+     const aligned=key==='height'?system.height-48:system[key];
+     if(key==='height'&&width<=430)assert.ok(positions.height<=aligned);
+     else assert.equal(aligned,positions[key],JSON.stringify({width,stage,layouts}));
+     assert.equal(aligned,bookings[key],JSON.stringify({width,stage,layouts}));
     }
     heights.set(width,system.height);
     assert.deepEqual(await badges.allTextContents(),expected);
@@ -202,7 +204,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      await assertGeometry(width);
      await checkFocus();
      if(process.env.UI_MORE_SCREENSHOTS&&engine==='chromium')await header.screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${stage}-${width}-${native?'install':'installed'}.png`});
-     console.log(`${engine} · ${width} px · ${stage} · Installieren ${native?'nativ':'mit Hilfe'} · 3 Zeilen`);
+     console.log(`${engine} · ${width} px · ${stage} · Installieren ${native?'nativ':'mit Hilfe'} · 4 Zeilen`);
     }
     for(const [selector,id,section] of statusLinks){
      await page.locator(selector).tap();
@@ -223,7 +225,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     }
     await page.locator('#sectionNav [data-section=moreData]').tap();
     await noFocusRing();
-    console.log(`${engine} · ${width} px · ${stage} · ${system.height} px · 9 Ziele · 5 Tabs`);
+    console.log(`${engine} · ${width} px · ${stage} · ${system.height} px · Status und Darstellung · 5 Tabs`);
    }
   };
   await page.goto(base);await ready();

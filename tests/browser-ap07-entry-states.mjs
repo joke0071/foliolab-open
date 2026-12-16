@@ -73,10 +73,10 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
      const box=await header.boundingBox();
      assert.equal(await header.locator('#systemHeader').isVisible(),tab==='more');
      if(filled&&tab==='positions'&&width<=430)await assertCompactHoldingsHeader(page);
-     else heights.push(box.height);
+     else heights.push(box.height-(tab==='more'?(filled?48:52):0));
      positions.push(await y(nav));
      if(!filled){
-      assert.ok(Math.abs(box.height-120)<=1,JSON.stringify({engine,width,tab,height:box.height}));
+      assert.ok(Math.abs(box.height-(tab==='more'?172:120))<=1,JSON.stringify({engine,width,tab,height:box.height}));
       const [title,description]=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).boundingBox()));
       assert.ok(title&&description,JSON.stringify({engine,width,tab}));
       assert.ok(title.y+title.height<=description.y+1,JSON.stringify({engine,width,tab,title,description}));
@@ -174,7 +174,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
       assert.ok(switches&&title.x+title.width<=switches.x&&switches.y+switches.height<=description.y+1);
       if(width===320)assert.ok(box.height>120);
      }
-     expandedHeights.push(box.height);
+     expandedHeights.push(box.height-(tab==='more'?52:0));
      expandedNav.push(await y(nav));
      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),engine+' '+tab+' at 200% text size');
     }
@@ -188,7 +188,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
    }
    await shown('#installButtonMobile');
-   await ordered(page.locator('#accountSetupIntro'),'h2','ul li:last-child','#accountActions button');
+   await ordered(page.locator('#accountSetupIntro'),'h2','p','#accountActions button');
    const accountButtons=page.locator('#accountActions button:visible');
    assert.deepEqual(await accountButtons.allInnerTexts(),['+ Konto oder Depot einrichten']);
    assert.ok(await accountButtons.first().boundingBox());
@@ -218,7 +218,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await go('history');
    await hidden('#sectionNav');
    await shown('#historyEntryPrompt');
-   await ordered(page.locator('#historyChart .portfolio-start-card'),'h2','ul li:last-child');
+   await ordered(page.locator('#historyChart .portfolio-start-card'),'h2','p','a.btn');
    assert.equal(await page.locator('#historyChart .portfolio-start-card button').count(),0);
    await go('bookings');
    await hidden('#sectionNav');
@@ -231,7 +231,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    assert.equal(await page.locator('#mobileContext .entry-title').innerText(),'0 Positionen');
    assert.equal(await page.getByRole('button',{name:'Wallet scannen',exact:true}).count(),0);
    assert.equal(await page.locator('#addWallet').evaluate(el=>{el.focus();return document.activeElement===el;}),false);
-   await ordered(page.locator('#positionList .portfolio-start-card'),'h2','ul li:last-child','#addWizard');
+   await ordered(page.locator('#positionList .portfolio-start-card'),'h2','p','#addWizard');
 
    await page.locator('#addWizard').click();
    await page.locator('#wizardCategory').selectOption('crypto');
