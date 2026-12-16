@@ -600,7 +600,7 @@ function syncPortfolioState(){
    state.current<state.total?'Kursquelle unter Mehr prüfen oder lokale Kurse importieren.':'';
   const current=state.total?state.current+' von '+state.total+' Positionen mit bestätigtem Kurs · ':'';
   csvStatus.textContent='CSV · '+current+state.histories+(state.histories===1?' Kursreihe':' Kursreihen')+
-   ' in dieser Sitzung. '+(state.fxOpen?'EUR-Umrechnung für '+state.fxOpen+' Konten offen. ':'')+reason;
+   ' in dieser Sitzung. '+(state.fxOpen?state.fxOpen+(state.fxOpen===1?' EUR-Umrechnung offen. ':' EUR-Umrechnungen offen. '):'')+reason;
   if(!state.loading&&state.enabled&&state.online){
    const retry=document.createElement('button');
    retry.className='link-button';retry.type='button';retry.textContent='CSV-Kurse prüfen';
