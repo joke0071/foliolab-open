@@ -1,3 +1,4 @@
+import {CSVPlanError} from './csv-plan-audit.js';
 import {referenceSearch} from './reference-listings.js';
 import {markCashGap} from './csv-holdings.js';
 import {flatexMixedActionReason,canonicalFlatexDetails,nativeFlatexIsinChange,isFlatexDistributionLot} from './flatex-native.js';
@@ -398,7 +399,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
    const group=orders.get(item.group)??[];
    group.push(item);orders.set(item.group,group);
   }
-  const proofs=new Map(),reservedByKey=new Map();
+  const proofs=new Map(),reservedByKey=new Map(),supplements=[];
   for(const item of reservations){
    if(!reservedByKey.has(item.key))reservedByKey.set(item.key,[]);
    reservedByKey.get(item.key).push(item);
@@ -422,10 +423,11 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
     const [bank]=saved.legs;
     for(const item of members){
      if(item.doc.type!=='account'){hold(item,'Flatex · Ausführung bereits vorhanden. Weitere Depotbelege prüfen.');continue;}
+     const position=model.positions.find(p=>p.id===saved.booking.positionId);
      if(item.key!==nativeBankSourceKey(bank)||item.source.payloadDigest!==bank.payloadDigest||
-        !sourceUnmodified(model,saved.booking)||saved.booking.reconciliationStatus!=='unresolved-clearing'||
-        !active.some(x=>x.row.kind==='cash-deposit'&&x.position.id===item.position.id&&
-         x.row.dates.bookingDate<=bank.date&&!held.has(x.group)))defer(item,pendingReason);
+        item.position.providerId!==position?.providerId||!sourceUnmodified(model,saved.booking)||
+        saved.booking.reconciliationStatus!=='unresolved-clearing'||item.row.dates.bookingDate<latest.get(item.position.id))defer(item,pendingReason);
+     else supplements.push(item);
     }
     continue;
    }
@@ -464,6 +466,11 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
    }else if(!corporateKinds.has(row.kind))
     hold(item,'Flatex · Depotvorgang ungeklärt. Originalabrechnung und Gegenbuchung prüfen.');
   }
+  // Repeating an unresolved pair must never release a debit using an
+  // unrelated closing balance. Require a fresh, verified prior deposit.
+  for(const item of supplements)if(!held.has(item.group)&&!active.some(x=>x.row.kind==='cash-deposit'&&
+    x.position.id===item.position.id&&x.row.dates.bookingDate<=item.row.dates.bookingDate&&
+    !held.has(x.group)&&!creditLinks.has(x.key)))defer(item,pendingReason);
   if(credits.length&&findings.every(f=>f.reason===creditReason)&&active.every(item=>held.has(item.group)))throw Error(creditReason);
   // Same-day bank references carry no intraday sequence. Reserve all debits
   // together, including pending settlements, without spending pending credits.
@@ -628,7 +635,28 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   const gap=cashGaps.get(position.id)??{};
   markCashGap(gap,row.dates.bookingDate||'unknown');cashGaps.set(position.id,gap);
  }
- const review=cashGaps.size?{cashReview:[...cashGaps].map(([id,gap])=>[id,gap.cashOpenFrom])}:{};
+ // Reconcile with the original source set, including rows held before
+ // assignment. Trade units and their cash review are distinct operations.
+ const savedOwners=nativeFlatexSourceOwners(draft),groups=new Map();
+ const activeByKey=new Map(active.map(item=>[item.key,item]));
+ for(const item of items){
+  const {row,doc,key}=item;
+  const order=doc.type==='depot'&&tradeKinds.has(row.kind);
+  const group=activeByKey.get(key)?.group??item.group;
+  const neutralLot=isNeutral(doc,row);
+  const groupKey=neutralLot?JSON.stringify([item.source.sourceId,row.values.isin,row.dates.bookingDate,row.kind]):
+   order?key:JSON.stringify([doc.type,group]);
+  const status=boundaries.get(group)==='opening-included'?'info':held.has(group)?'open':
+   known.has(key)?'existing':savedOwners.has(key)?'ready':neutralLot?(
+    gaps.some(lot=>lot.source.sourceId===item.source.sourceId&&lot.row.values.isin===row.values.isin&&
+      lot.row.dates.bookingDate===row.dates.bookingDate&&lot.row.kind===row.kind)?'open':'info'):null;
+  if(!status)throw new CSVPlanError('Flatex · Quellvorgang fehlt im Buchungsplan.');
+  const prior=groups.get(groupKey);
+  if(!prior||status==='open'||status==='ready'&&prior.status!=='open')
+   groups.set(groupKey,{provider:'Flatex AT',status,order});
+ }
+ const review={sourceGroups:[...groups.values()]};
+ if(cashGaps.size)review.cashReview=[...cashGaps].map(([id,gap])=>[id,gap.cashOpenFrom]);
  if(!active.some(item=>!held.has(item.group))&&!evidenceUpdates)return {draft:model,...review,duplicates,evidenceUpdates,findings,excluded:balancedLots?['Stückneutrale Depotumbuchung.']:[]};
  const used=new Set(draft.journalEntries.flatMap(j=>j.postings.map(p=>p.positionId)));
  const proposed=new Set(identity.proposed.positions.map(p=>p.id));

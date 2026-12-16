@@ -1,3 +1,4 @@
+import {assertCSVPlan} from './csv-plan-audit.js';
 import {closedCSVPositions} from './csv-holdings.js';
 import {hasCSVMarketPositions,loadCSVValuations,csvRefreshDue} from './csv-valuation.js';
 import {previewImportBatchUndo,hasUnidentifiedImports} from './import-batch-undo.js';
@@ -2843,6 +2844,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
       return false;
      }
      assertBookingWritable();
+     if(!exchange)assertCSVPlan(model,approved);
      $('dialogFields').inert=true;
      let operation;
      try{operation=await saveBookingOperation(approved.draft,'import',approved.count,'Import übernommen',undefined,{trackImportBatch:!exchange});}
@@ -2896,6 +2898,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
    $('saveDialog').textContent='Import übernehmen';return;
   }
   const plan=prepared??planBookingFileSelection(model,standardDocuments,{accounts:accountChoices,transfers:transferChoices,fiatCredits});
+  assertCSVPlan(model,plan);
   const result=nativeImportPreview(model,plan,standardDocuments,{retained,transfers:transferChoices,fiatCredits});
   const changed=plan.draft!==model;
   if(!changed&&!result.open&&!plan.findings.length&&!plan.reports.some(report=>report.operations?.openingIncluded||report.operations?.neutral)&&

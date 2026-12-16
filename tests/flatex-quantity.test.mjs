@@ -46,3 +46,66 @@ test('Classic executed units survive unresolved cash, fresh and after a cash-onl
   }
  }
 });
+
+import {assertCSVPlan} from '../src/csv-plan-audit.js';
+import {distributionFiles} from './flatex-quantity-fixture.mjs';
+import {six} from './p0-multi-csv-fixture.mjs';
+
+test('source groups reconcile with all five planners, joined entries and transfer links before saving',()=>{
+ const m=blankModel(),files=[...distributionFiles().files,...six.slice(2)];
+ const result=plan(m,files);
+ const coverage=result.reports.flatMap(r=>r.audit?.totals??[]);
+ assert.deepEqual(coverage.map(r=>r.provider).sort(),['Bitpanda','Bittr','Flatex AT','Kraken','Ledger Live']);
+ assert.deepEqual(coverage.find(r=>r.provider==='Flatex AT').orders,{ready:2,existing:0,open:0});
+ assert.equal(coverage.find(r=>r.provider==='Bittr').ready,2);
+ assert.equal(coverage.find(r=>r.provider==='Kraken').ready,3);
+ assert.equal(result.count,23);
+ assert.equal(result.linkedTransfers,2);
+ assertCSVPlan(m,result);
+ for(const source of new Set(result.draft.bookings.map(b=>b.importSource.sourceId))){
+  const missing=structuredClone(result);
+  const i=missing.draft.bookings.findIndex(b=>b.importSource.sourceId===source);
+  const [b]=missing.draft.bookings.splice(i,1);
+  missing.draft.journalEntries=missing.draft.journalEntries.filter(j=>j.id!==b.journalEntryId);
+  missing.count--;
+  assert.throws(()=>assertCSVPlan(m,missing),/CSV-Abgleich/);
+ }
+ const repeated=plan(result.draft,files.toReversed());
+ assert.equal(repeated.count,0);
+ assert.deepEqual(repeated.reports.find(r=>r.provider==='Flatex AT').audit.totals[0].orders,{ready:0,existing:2,open:0});
+});
+
+test('a separately documented deposit can cover only the original debit, never the purchase credit',()=>{
+ const first=restore(plan(blankModel(),classicOrderFiles()).draft);
+ const fund={0:'02.03.2003',1:'02.03.2003',4:'Einzahlung Test',5:'BANK-NEW',6:'19'};
+ const files=classicOrderFiles({otherCash:[fund]});
+ const confirmed=plan(first,files);
+ assert.equal(confirmed.count,2);
+ const saved=restore(confirmed.draft);
+ assert.equal(saved.bookings.filter(b=>b.type==='buy').length,1);
+ assert.equal(saved.bookings.find(b=>b.type==='buy').reconciliationStatus,'recorded');
+ assert.equal(saved.positions.find(p=>p.kind==='cash').quantityExact,'0');
+ assert.equal(portfolioExternalFlows(saved).length,1);
+ assert.equal(plan(saved,files).count,0);
+ const other=plan(first,classicOrderFiles({otherCash:[fund],debit:{5:'BANK-OTHER'}}));
+ assert.deepEqual(other.draft.bookings.map(b=>b.type).sort(),['buy','deposit']);
+ assert.equal(other.draft.bookings.find(b=>b.type==='buy').reconciliationStatus,'unresolved-clearing');
+});
+
+test('no false ETF, unmatched or conflicting collection, oversale or deposit from the execution alone',()=>{
+ for(const security of ['ZZ00SYNTH001','IE00BK5BQT80']){
+  const result=plan(blankModel(),classicOrderFiles({security}));
+  assert.equal(result.draft.positions[0].kind,security.startsWith('ZZ')?'stock':'etf');
+  assert.equal(result.draft.bookings[0].reconciliationStatus,'unresolved-clearing');
+  assert.equal(result.draft.externalCashFlows.length,0);
+ }
+ for(const credit of [{6:'18'},{9:'SECOND'},{4:'Kauf ZZ00SYNTH001 701234567'},{0:'20.03.2003'}])
+  assert.equal(plan(blankModel(),classicOrderFiles({credit})).count,0);
+ const sale='ORDER Verkauf IE00BK5BQT80 701234569 Ausführung';
+ const bad=plan(blankModel(),classicOrderFiles({
+  otherDepot:[{1:'13.03.2003',2:'14.03.2003',3:'IE00BK5BQT80',5:'-3',7:sale,8:'DEP-3',9:'10'}],
+  otherCash:[{0:'13.03.2003',1:'14.03.2003',4:sale,5:'BANK-4',6:'30'}],
+ }));
+ assert.deepEqual(bad.draft.bookings.map(b=>b.type),['buy']);
+ assert.deepEqual(bad.reports[0].audit.totals[0].orders,{ready:1,existing:0,open:1});
+});

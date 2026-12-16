@@ -1,3 +1,4 @@
+import {CSVPlanError} from './csv-plan-audit.js';
 import {div,exact,units} from './decimal.js';
 import {createAccount,createPosition,createProvider} from './model.js';
 import {sourceDigest,bookingOwnership,importWasDeleted,sourceUnmodified,nativeImportAsset,importTransactionHash} from './import-identity.js';
@@ -420,7 +421,7 @@ function* coveredLedgerGroups(model,groups,partial,findings,deferred){
  }
 }
 
-function ledgerOperations(model,operations,partial,findings,deferred){
+function ledgerOperations(model,operations,partial,findings,deferred,sourceGroups){
  const grouped=new Map();
  for(const row of operations){
   const symbol=row.currency.toUpperCase(),[network]=nativeImportAsset(symbol);
@@ -441,6 +442,8 @@ function ledgerOperations(model,operations,partial,findings,deferred){
  };
  const pending=[];
  for(const rows of [...grouped.values()].sort((a,b)=>a[0].timestamp.localeCompare(b[0].timestamp)||a[0].txid.localeCompare(b[0].txid))){
+  const decision={provider:'Ledger Live',status:'open'};
+  sourceGroups.push(decision);
   const outgoing=rows.filter(row=>row.type==='OUT'),incoming=rows.filter(row=>row.type==='IN');
   const swap=outgoing.length===1&&incoming.length===1&&liquidPairs.has(outgoing[0].currency.toUpperCase()+':'+incoming[0].currency.toUpperCase());
   const payload=swap?digest([outgoing[0].observationId,incoming[0].observationId]):null;
@@ -459,10 +462,11 @@ function ledgerOperations(model,operations,partial,findings,deferred){
    if(!partial)throw Error(reason);
    findings.push({id:ledgerEventKey(rows[0]),reason});continue;
   }
-  if(saved){duplicates+=saved;continue;}
-  pending.push({rows,swap,outgoing,incoming,payload});
+  if(saved){decision.status='existing';duplicates+=saved;continue;}
+  pending.push({decision,rows,swap,outgoing,incoming,payload});
  }
- for(const {rows,swap,outgoing,incoming,payload,supplement} of coveredLedgerGroups(model,pending,partial,findings,deferred)){
+ for(const {decision,rows,swap,outgoing,incoming,payload,supplement} of coveredLedgerGroups(model,pending,partial,findings,deferred)){
+  const before=model.bookings.length;
   if(swap){
    const [out]=outgoing,[into]=incoming;
    const a=prepare(out,payload);
@@ -494,31 +498,44 @@ function ledgerOperations(model,operations,partial,findings,deferred){
    }else if(row.type==='REWARD'&&amount>0n)post(model,{...a,slot:'reward',type:'reward',quantity:amount});
    if((out||feeOnly.has(row.type))&&fee>0n)post(model,{...a,slot:'fee',type:'fee',quantity:fee});
   }
+  if(before===model.bookings.length){
+   const reason='Ledger Live · Bestandswirkung des Vorgangs ungeklärt.';
+   if(!partial)throw Error(reason);
+   findings.push({id:ledgerEventKey(rows[0]),reason});
+  }else decision.status='ready';
  }
  applyJournalCostReplay(model,[...affected]);
  return duplicates;
 }
 
 export function previewNativeWalletImport(model,{operations,receipts},{held=new Set(),partial=false}={}){
- const draft=structuredClone(model),findings=[];
+ const draft=structuredClone(model),findings=[],sourceGroups=[];
  let duplicates=0;
  for(const receipt of [...new Map(receipts.map(r=>[r.id,r])).values()].sort((a,b)=>a.timestamp.localeCompare(b.timestamp)||a.id.localeCompare(b.id))){
+  const decision={provider:'Bittr',status:'open'};
+  sourceGroups.push(decision);
   if(held.has(JSON.stringify([bittrSource,receipt.id])))continue;
   if(importWasDeleted(model,{sourceId:bittrSource,fileId:receipt.id})){
    findings.push({id:receipt.id,reason:'Dieser Bittr-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.'});continue;
   }
-  if(model.purchaseEvidence?.receipts?.some(r=>r.id===receipt.id)){duplicates++;continue;}
-  if(existingRow(draft,bittrSource,receipt.id,receipt.id)){duplicates++;continue;}
+  if(model.purchaseEvidence?.receipts?.some(r=>r.id===receipt.id)){decision.status='existing';duplicates++;continue;}
+  if(existingRow(draft,bittrSource,receipt.id,receipt.id)){decision.status='existing';duplicates++;continue;}
   const cash=sourcePosition(draft,bittrSource,'bittr','EUR','Bittr'),btc=sourcePosition(draft,bittrSource,'bittr','BTC','Bittr');
   const cost=units(receipt.fiatEUR),quantity=units(receipt.netBTC);
+  const before=draft.bookings.length;
   const a={source:bittrSource,externalId:receipt.id,payload:receipt.id,time:receipt.timestamp};
   post(draft,{...a,position:cash,slot:'funding',type:'deposit',quantity:cost});
   post(draft,{...a,position:btc,slot:'buy',type:'buy',quantity,cashPositionId:cash.id,
    unitPrice:exact(div(cost,quantity)),tradeAmountEURExact:receipt.fiatEUR});
   post(draft,{...a,position:btc,slot:'delivery',type:'deliver_out',quantity,
    transfer:{asset:'BTC',network:'bitcoin',hash:receipt.txid}});
+  if(draft.bookings.length!==before+3)throw new CSVPlanError('Bittr · Kaufgruppe unvollständig.');
+  decision.status='ready';
  }
+ const prior=findings.length;
  const ledger=ledgerEvents(draft,operations,held,partial,findings,receipts.length>0),deferred=[];
- duplicates+=ledgerOperations(draft,ledger.rows,partial,findings,deferred);
- return {draft:draft.bookings.length===model.bookings.length?model:draft,duplicates,findings,deferred,excluded:[...new Set(ledger.ignored)]};
+ for(const issue of findings.slice(prior))sourceGroups.push({provider:'Ledger Live',status:'open'});
+ for(const reason of ledger.ignored)sourceGroups.push({provider:'Ledger Live',status:'info'});
+ duplicates+=ledgerOperations(draft,ledger.rows,partial,findings,deferred,sourceGroups);
+ return {draft:draft.bookings.length===model.bookings.length?model:draft,duplicates,findings,deferred,sourceGroups,excluded:[...new Set(ledger.ignored)]};
 }

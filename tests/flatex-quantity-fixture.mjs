@@ -11,3 +11,17 @@ export function classicOrderFiles({security=isin,execution={},debit={},credit={}
  return files.map(([type,rows])=>({name:type+'.csv',mimeType:'text/csv',
   buffer:Buffer.from(syntheticCP1252(nativeFlatexCSV(type,reverse?rows.reverse():rows)))}));
 }
+
+export function distributionFiles(reverse=false){
+ const sale='ORDER Verkauf '+isin+' 701234568 Ausführung';
+ const distributions=Array.from({length:6},(_,i)=>({
+  0:'0'+(i+1)+'.04.2003',1:'0'+(i+1)+'.04.2003',4:'Dividende '+isin,5:'DIV-'+i,6:'1',
+ }));
+ const files=classicOrderFiles({reverse,otherDepot:[
+  {1:'13.03.2003',2:'14.03.2003',3:isin,4:'Synthetischer Testfonds',5:'-1',7:sale,8:'DEP-2',9:'9'},
+ ],otherCash:[
+  {0:'13.03.2003',1:'14.03.2003',4:sale,5:'BANK-3',6:'9'},...distributions,
+ ]});
+ const previous=classicOrderFiles({otherCash:distributions})[1];
+ return {files,previous};
+}

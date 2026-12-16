@@ -1,3 +1,4 @@
+import {CSVPlanError,assertCSVPlan,packageAudit,verifyActions} from './csv-plan-audit.js';
 import {krakenGroupReview} from './kraken-group-review.js';
 import {previewFlatexJournalImport,usesFlatexJournalImport} from './flatex-journal-import.js';
 import {previewNativeWalletImport} from './native-wallet-import.js';
@@ -803,6 +804,12 @@ function automaticKraken(model,files,review){
  const applied=plan.groups.filter(g=>g.status==='ready');
  if(!review&&!applied.length&&plan.issues.length)throw Error([...new Set(plan.issues.map(i=>i.message))].slice(0,4).join(' '));
  const bookingGroups=review?krakenGroupReview(plan,assignments):[];
+ const sourceGroups=bookingGroups.map(g=>({provider:'Kraken',status:
+  ['ready','existing'].includes(g.status)?g.status:['documented','opening-included'].includes(g.status)?'info':'open'}));
+ if(review){
+  const old=new Set(model.bookings.map(b=>b.id));
+  verifyActions(applied,KRAKEN_SOURCE,plan.simulated.bookings.filter(b=>!old.has(b.id)));
+ }
  const byGroup=new Map(bookingGroups.map(group=>[group.id,group]));
  const locations=new Map(plan.source.groups.map(g=>[g.id,conflicts.get(g.id)??
   (g.rows.find(r=>r.issues.includes(KRAKEN_LEDGER_CONFLICT))??g.rows[0]).occurrences[0]]));
@@ -814,7 +821,7 @@ function automaticKraken(model,files,review){
    (group?.dependentOn.length?'Folgebefund: Saldenpfad durch eine offene Gruppe im verbundenen Quellbereich gesperrt.':issue.reason)};
  });
  const excluded=review?[]:findings.map(issue=>issue.reason);
- if(!applied.length)return {draft:model,duplicates:plan.duplicates,repeated:plan.source.repeated,excluded,findings,bookingGroups,decisions:identity.decisions};
+ if(!applied.length)return {draft:model,duplicates:plan.duplicates,repeated:plan.source.repeated,excluded,findings,bookingGroups,sourceGroups,decisions:identity.decisions};
  const draft=plan.simulated, affected=new Set(applied.flatMap(g=>g.actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId])));
  const usedAccounts=new Set(draft.positions.filter(p=>affected.has(p.id)).map(p=>p.accountId));
  const usedProviders=new Set(draft.accounts.filter(a=>usedAccounts.has(a.id)).map(a=>a.providerId));
@@ -843,7 +850,7 @@ function automaticKraken(model,files,review){
   bindings:identity.sourceState.bindings.filter(b=>accountIds.has(b.accountId)&&(!b.positionId||positionIds.has(b.positionId))),
   links:identity.sourceState.links.filter(link=>stored.has(link.key)||linked.has(link.key)).map(link=>
    linked.has(link.key)?{...link,bookingId:linked.get(link.key)}:link)};
- return {draft,duplicates:plan.duplicates,repeated:plan.source.repeated,excluded,findings,bookingGroups,decisions:identity.decisions};
+ return {draft,duplicates:plan.duplicates,repeated:plan.source.repeated,excluded,findings,bookingGroups,sourceGroups,decisions:identity.decisions};
 }
 
 function importGroupFindings(plan){
@@ -1197,6 +1204,7 @@ function automaticPackage(model,kind,files,review){
   const scope=isolated?{...base,positions:base.positions.filter(p=>generated.has(p.id)),
    journalEntries:[],bookings:[],externalCashFlows:[],openingPositions:[]}:base;
   let preview=previewBitpandaImport(scope,inputs,assignments,{...options,selectedGroups});
+  const examined=preview.groups;
   const {accepted,findings,operations}=review?bitpandaReview(source,preview):{findings:importGroupFindings(preview)};
   if(review&&accepted.length<(selectedGroups??source.groups).length){
    preview=previewBitpandaImport(scope,inputs,assignments,{...options,selectedGroups:accepted});
@@ -1221,7 +1229,26 @@ function automaticPackage(model,kind,files,review){
    }
   }
   const confirmedCredits=preview.groups.flatMap(({confirmedCredit:c})=>c?[{...c,file:files[c.fileIndex].name}]:[]);
-  const outcome={confirmedCredits,...(affectedCash.size?{cashReview:[...affectedCash]}:{}),evidenceUpdates:preview.evidenceUpdates,duplicates:preview.duplicates,repeated:source.repeated,findings:findings.filter(f=>f.code!=='position-decision'),operations,
+  const sourceGroups=[];
+  if(review){
+   const old=new Set(model.bookings.map(b=>b.id));
+   const ready=preview.groups.filter(g=>g.status==='ready');
+   verifyActions(ready,BITPANDA_SOURCE,preview.simulated.bookings.filter(b=>!old.has(b.id)));
+   const statuses=new Map(preview.groups.map(g=>[g.id,g.status]));
+   const members=new Set();
+   for(const group of examined){
+    for(const id of group.memberIds??[group.id])members.add(id);
+    const status=statuses.get(group.id);
+    sourceGroups.push({provider:'Bitpanda',status:['ready','existing'].includes(status)?status:
+     ['neutral','ignored','opening-included'].includes(status)?'info':'open'});
+   }
+   for(const row of source.groups)if(!members.has(row.id)){
+    if(![row.id,row.swapPartner].some(id=>review.held.has(JSON.stringify([BITPANDA_SOURCE,id]))))
+     throw new CSVPlanError('Bitpanda · Quellvorgang fehlt im Buchungsplan.');
+    sourceGroups.push({provider:'Bitpanda',status:'open'});
+   }
+  }
+  const outcome={confirmedCredits,sourceGroups,...(affectedCash.size?{cashReview:[...affectedCash]}:{}),evidenceUpdates:preview.evidenceUpdates,duplicates:preview.duplicates,repeated:source.repeated,findings:findings.filter(f=>f.code!=='position-decision'),operations,
    decisions:[...decisions.values()]};
   if(!preview.ready&&!preview.evidenceUpdates)return {draft:model,...outcome,
    excluded:review?[]:preview.groups.map(group=>openingOverlapText[group.status]).filter(Boolean)};
@@ -1347,7 +1374,9 @@ export function planBookingFileSelection(model,documents,review){
   packages.get(key).files.push(file);
  }
  const runPackage=selectionPlanner(model,packages,review);
- return resolveSelection(model,packages,review,runPackage);
+ const plan=resolveSelection(model,packages,review,runPackage);
+ if(review)assertCSVPlan(model,plan);
+ return plan;
 }
 
 function resolveSelection(model,packages,review,runPackage){
@@ -1401,11 +1430,13 @@ function resolveSelection(model,packages,review,runPackage){
    deferred.push(...(result.deferred??[]));
    bookingGroups.push(...(result.bookingGroups??[]).map(group=>({...group,provider:'Kraken',members:group.members.map(member=>({...member,
     occurrences:member.occurrences.map(({file,line})=>({file:valid[file].name,line}))}))})));
-   reports.push({...report,bookings:added.length,positions:next.positions.filter(p=>!positions.has(p.id)).length,
+   const audit=review?packageAudit(draft,next,result.sourceGroups??[]):null;
+   reports.push({...report,...(audit?{audit}:{}),bookings:added.length,positions:next.positions.filter(p=>!positions.has(p.id)).length,
     duplicates,...(result.repeated?{repeated:result.repeated}:{}),accounts,from:days[0],to:days.at(-1),excluded,...(evidenceUpdates?{evidenceUpdates}:{}),...(result.operations?{operations:result.operations}:{}),
     ...(result.cashReview?{cashReview:result.cashReview}:{}),...(result.confirmedCredits?.length?{confirmedCredits:result.confirmedCredits}:{})});
    draft=next;
   }catch(error){
+   if(error instanceof CSVPlanError)throw error;
    reports.push({...report,blocked:error.message});
    findings.push({files:report.files,reason:error.message});
   }

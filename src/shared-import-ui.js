@@ -308,11 +308,17 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
   '<label class="field"><span>'+esc(file.name)+' · Format wählen</span><select data-csv-profile-choice="'+index+'"><option value="">Nicht eindeutig</option>'+
    file.profiles.map(kind=>'<option value="'+kind+'">'+esc(CSV_PROFILE_NAMES[kind])+'</option>').join('')+'</select></label>':'').join('');
  const impactRows=[...impacts].map(([id,assets])=>[id,[...assets].filter(([,delta])=>delta!==0n)]).filter(([,assets])=>assets.length);
+ const coverage=plan.reports.flatMap(r=>r.audit?.totals??[]);
+ const tally=g=>g.ready+' zur Übernahme · '+g.existing+' bereits vorhanden · '+g.open+' offen';
  const markup='<section class="native-import-preview" aria-labelledby="csvReviewHeading">'+
   '<h3 id="csvReviewHeading" tabindex="-1">Importvorschau</h3><p data-csv-summary>'+esc(status.join(' · '))+'</p>'+profileChoices+
   (plan.reports.some(r=>r.cashReview?.length)?'<p data-cash-review>'+esc(plan.reports.filter(r=>r.cashReview?.length).map(r=>r.provider).join(', '))+' · EUR-Kontostand offen. Nicht alle Geldbewegungen sind zugeordnet. Journal mit dem Kontoauszug abgleichen.</p>':'')+
   (draft===model?'<p data-csv-reason>'+esc(noChanges)+'</p>':'')+
   '<details data-import-details><summary>Details</summary><ul class="native-import-summary">'+summary.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul>'+
+  (coverage.length?'<h4>Quellvorgänge je Anbieter</h4><p>Ein Vorgang kann mehrere Buchungen oder Belege umfassen. Offene Vorgänge mit gemeinsamer Ursache sind unten gebündelt.</p><ul>'+
+   coverage.map(row=>'<li data-source-audit>'+esc(row.provider+' · '+row.recognized+' erkannt · '+tally(row)+
+    (row.info?' · '+row.info+' nur dokumentiert':''))+
+    (Object.values(row.orders).some(Boolean)?'<br>'+esc('Davon Depotorders · '+tally(row.orders)):'')+'</li>').join('')+'</ul>':'')+
   (open||review.info||duplicates||review.formats?reviewMarkup(review):'')+
   (causes.size?'<ul>'+plan.reports.map(r=>'<li>'+esc(r.provider+' · '+(r.bookings??0)+' neue Buchungen'+(r.blocked?' · '+r.blocked:''))+'</li>').join('')+'</ul>':'')+
   (newAccounts.length?'<h4>Neue Konten</h4><ul>'+newAccounts.map(a=>'<li>'+esc(accountLabel(a))+'</li>').join('')+'</ul>':'')+
