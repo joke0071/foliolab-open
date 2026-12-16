@@ -1,8 +1,10 @@
+import {dailyJournalMetrics} from './csv-daily.js';
+import {importedPositions} from './csv-holdings.js';
 /** Read-only aggregation of journal quantities and dated price evidence. */
 import {historicalFxIndex,historicalJournalReplay,projectHistoricalPosition} from './historical-position-value.js';
 import {units,exact} from './decimal.js';
 import {valueSign} from './defi.js';
-export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCurrency={}}={}){
+export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCurrency={},dailyThrough=null}={}){
  const sources=[...Object.values(model.priceHistories??{}),...Object.values(histories)];
  const evidenceDays=[
   ...sources.flatMap(h=>[...(h.points??[]).map(p=>Object.hasOwn(p,'valuationDate')?p.valuationDate:p.date),
@@ -15,7 +17,7 @@ export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCu
  ].filter(Boolean).sort();
  const calendar=dates?[...new Set(dates)].sort():[];
  if(!dates&&evidenceDays.length){
-  const first=Date.parse(evidenceDays[0]),last=Date.parse(evidenceDays.at(-1));
+  const first=Date.parse(evidenceDays[0]),last=Date.parse(dailyThrough??evidenceDays.at(-1));
   if((last-first)/86400000>=15000)throw Error('Bewertungszeitraum zu groß.');
   for(let day=first;day<=last;day+=86400000)calendar.push(new Date(day).toISOString().slice(0,10));
  }
@@ -34,7 +36,8 @@ export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCu
   return [p,{target,alias,overlap}];
  }));
  const walletDaysCache=new Map(),fxIndex=historicalFxIndex(model,{histories,fxByCurrency});
- const quantityReplay=model.positions.some(p=>!p.wallet?.enabled)?historicalJournalReplay(model):null;
+ const metrics=dailyThrough&&calendar.length?dailyJournalMetrics(model,calendar):null;
+ const quantityReplay=metrics?metrics.replay:model.positions.some(p=>!p.wallet?.enabled)?historicalJournalReplay(model):null;
  const projections=new Map(model.positions.map(p=>[p.id,projectHistoricalPosition(model,p.id,{
   dates:calendar,marketHistory:histories[p.id]??null,fxIndex,walletDaysCache,quantityReplay,
  }).rows]));
@@ -56,14 +59,22 @@ export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCu
   }
   if(unresolvedClearing.some(e=>e.date<=date)&&!missing.some(x=>x.reason==='Historisches Verrechnungskonto fehlt.'))missing.push({reason:'Historisches Verrechnungskonto fehlt.'});
   const complete=model.positions.length>0&&missing.length===0;
-  return {date,totalEURExact:complete?exact(sum):null,partialEURExact:components.length?exact(sum):null,coverage:complete?'reconstructed':'partial',components,missing};
+  // A collection of closed positions is not a zero valuation of the
+  // remaining holdings when every real exposure is unpriced.
+  const known=components.length&&(!metrics||complete||components.some(c=>c.quantityExact!=='0'));
+  return {date,...metrics?.at(date,complete,components),totalEURExact:complete?exact(sum):null,
+   partialEURExact:known?exact(sum):null,coverage:complete?'reconstructed':'partial',components,missing};
  });
  return {days};
 }
 
-export function historicalWealthView(model,basis='auto'){
+export function historicalWealthView(model,basis='auto',{today=new Date().toISOString().slice(0,10)}={}){
  let projection;
- try{projection=projectHistoricalPortfolio(model,{histories:model.csvSessionHistories,fxByCurrency:model.csvSessionFX});}
+ try{
+  const native=model.bookings?.length&&importedPositions(model).length>0;
+  projection=projectHistoricalPortfolio(model,{histories:model.csvSessionHistories,fxByCurrency:model.csvSessionFX,
+   dailyThrough:native?today:null});
+ }
  catch(error){return {samples:[],label:'Bewertung offen',basis:'unavailable',projection:{days:[]},reason:error.message};}
  const complete=projection.days.filter(day=>day.totalEURExact!==null);
  const partial=projection.days.filter(day=>day.partialEURExact!==null);

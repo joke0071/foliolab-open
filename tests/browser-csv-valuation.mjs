@@ -100,6 +100,17 @@ export async function csvValuationBrowser(browser,base){
     assert.equal(requests[1].pathname,'/api/v3/coins/ethereum/market_chart');
     assert.equal(JSON.parse(saved.raw).positions[0].coinId,'');
     assert.deepEqual(await read(p),saved);
+    await p.locator('#providerOverview .provider-accordion>summary').first().click();
+    const asset=p.locator('#providerOverview details[data-asset-kind="crypto"]');
+    await asset.locator('summary.provider-holding').click();
+    await asset.locator('[data-csv-ratios]').waitFor();
+    assert.match((await asset.locator('[data-csv-ratios]').textContent()).replace(/\s/g,''),/Buchgewinnin%.*offen.*Depotgewicht.*100,00%/);
+    await p.locator('#mobileNav [data-page=history]').click();
+    await p.locator('#historyCoverage > summary').click();
+    const journal=p.locator('#coverageEvidence [data-daily-journal]');
+    await journal.waitFor();
+    assert.match(await journal.textContent(),/Nettozuflüsse seit Beginn 0,00.*FIFO-Einstand der Anlagen offen.*Buchgewinn offen/);
+    assert.deepEqual(await read(p),saved);
     await p.goto(site+'?page=bookings');await ready(p);
     await pick('#openCSVImport');
     await p.waitForFunction(()=>document.querySelector('#bookingImportResult').textContent.includes('0 Änderungen')||
