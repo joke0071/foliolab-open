@@ -30,7 +30,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.reload();await ready();const before=await read();assert.equal(JSON.parse(before.raw).positions[0].fxRateExact,'UNKNOWN');
   assert.equal(await page.locator('#dashboardValueLabel').innerText(),'Bekannte Teilsumme');
   assert.equal(await page.locator('#totalHint').innerText(),'1 Position ohne belegte EUR-Bewertung');assert.match(await page.locator('#totalValue').innerText(),/7,00/);
-  assert.match(await page.locator('#allocationHead').innerText(),/Anteile der bekannten Werte/);
+  assert.doesNotMatch(await page.locator('#allocationHead').innerText(),/Anteile der bekannten Werte/);
   const proof=await page.evaluate(async()=>{
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{totalExactEUR,snapshot}=await import('/src/model.js'),{executeTransaction}=await import('/src/transactions.js');
    const s=new PortfolioStorage(),model=await s.initialize();s.close();const raw=JSON.stringify(model);let rejected=false;

@@ -37,6 +37,10 @@ function assertHistoricalLiveContract(source){
  // AP07 replaces the removed reference destination with the retained return
  // tab and verifies that a legacy aggregate does not supply a history source.
  const journalHistoryDeltas=[
+  // Follow the flat account link to the same asset and scope the existing
+  // accessibility scan to its position. Preserve the original sealed digest.
+  [" const row=p.locator('#positionList [data-position-id=\"'+shortHistoryId+'\"] .holding-expand');\n const jump=p.locator('.asset-jump[data-position-id=\"'+shortHistoryId+'\"]');\n await p.locator('.provider-accordion').filter({has:jump}).locator(':scope > summary').click();\n await jump.click();", " const row=p.locator('[data-position-id=\"'+shortHistoryId+'\"]');\n await p.locator('.provider-accordion').filter({has:row}).locator(':scope > summary').click();\n await row.locator(':scope > summary').click();"],
+  [" await scan(p,'#positionList [data-position-id=\"'+shortHistoryId+'\"]','controlled offline position periods and CSV menu');", " await scan(p,'[data-position-id=\"'+shortHistoryId+'\"]','controlled offline position periods and CSV menu');"],
   ["await restore(p,synthetic.json);assert.equal((await state(p)).bookings.length,m.bookings.length);\n assert.match(await p.locator('#toast').innerText(),/frühere Gesamtwerte wurden übersprungen|früherer Gesamtwert wurde übersprungen/);\n assert.deepEqual((await state(p)).snapshots,[]);","await restore(p,synthetic.json);assert.equal((await state(p)).bookings.length,m.bookings.length);"],
   ["await p.waitForFunction(()=>/Backup wiederhergestellt|Import abgeschlossen/.test(document.getElementById('toast').textContent));","await p.waitForFunction(()=>document.getElementById('toast').textContent.includes('Backup wiederhergestellt'));"],
   ["assert.doesNotMatch(await historySource.innerText(),/erfasste Stichtage/);","assert.equal(await historySource.innerText(),'2 erfasste Stichtage');"],
@@ -147,6 +151,7 @@ function assertHistoricalLiveContract(source){
 test('pre-existing live assertions and deadlines remain byte-identical after sealed additive deltas',()=>assertHistoricalLiveContract(liveSource));
 test('asset observation contract rejects missing or duplicated diagnostics and unrelated assertion changes',()=>{
  for(const changed of [
+  liveSource.replace("await jump.click();",""),
   liveSource.replace("await projection.locator('[name=\"start\"]').fill('1000');","await projection.locator('[name=\"start\"]').fill('0');"),
   liveSource.replace("document.getElementById('performanceDetails').open&&document.activeElement===node","document.activeElement===node"),
   liveSource.replace(" await returnFromSection(p);",""),

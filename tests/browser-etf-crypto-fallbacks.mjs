@@ -16,8 +16,8 @@ try{
  });
  await page.reload();
  await page.locator('#providerOverview .provider-accordion>summary').click();
- const detail=page.locator('#providerOverview [data-position-id="etf-demo"]');
- await detail.locator(':scope > summary').click();
+ const detail=page.locator('#positionList [data-position-id="etf-demo"] .holding-expand');
+ await page.locator('#providerOverview .asset-jump[data-position-id="etf-demo"]').click();
  await detail.locator('.position-period-more > summary').click();
  await detail.locator('[data-action="import-price-history"]').waitFor({state:'visible'});
  assert.equal(await detail.locator('[data-action="load-tradingview"]').count(),0,'No external chart button');
@@ -38,7 +38,7 @@ try{
  for(const width of [320,360,390,430,768,1024,1440]){
   await page.setViewportSize({width,height:850});
   const dims=await page.evaluate(()=>{
-   const view=document.documentElement,root=document.querySelector('#providerOverview [data-position-id="etf-demo"]');
+   const view=document.documentElement,root=document.querySelector('#positionList [data-position-id="etf-demo"] .holding-expand');
    const rect=root.getBoundingClientRect();
    return {scrollWidth:view.scrollWidth,left:rect.left,right:rect.right,viewport:innerWidth};
   });

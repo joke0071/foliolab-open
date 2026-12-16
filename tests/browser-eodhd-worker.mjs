@@ -66,8 +66,8 @@ try{
  await page.locator('#mobileNav [data-page="dashboard"]').click();
  const provider=page.locator('#providerOverview .provider-accordion').first();
  await provider.locator(':scope > summary').click();
- const position=page.locator('#providerOverview [data-position-id="market-worker-test"]');
- await position.locator(':scope > summary').click();
+ const position=page.locator('#positionList [data-position-id="market-worker-test"] .holding-expand');
+ await page.locator('#providerOverview .asset-jump[data-position-id="market-worker-test"]').click();
  await position.locator('.position-history-chart .chart-plot').waitFor();
  assert.match(await position.innerText(),/eigener Worker/);
  assert.ok(workerCalls>=2,'Worker fetched both current quote and historical chart');

@@ -21,11 +21,14 @@ const quantityGroup=quantityLocaleParts.find(p=>p.type==='group')?.value||'',qua
 export function exactQuantityLabel(value){
  if(value==null||value===''||typeof value==='boolean'||(typeof value==='number'&&!Number.isFinite(value)))return '–';
  const raw=String(value),m=/^([+-]?)(\d+)(?:\.(\d+))?$/.exec(raw);
- if(!m){const e=/^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(raw);return e?(e[1]==='-'?'-':'')+e[2]+(e[3]?quantityDecimal+e[3]:'')+'E'+e[4]:'–';}
+ if(!m){
+  const e=/^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(raw);
+  if(!e||Math.abs(Number(e[4]))>324)return '–';
+  const digits=e[2]+(e[3]||''),point=e[2].length+Number(e[4]);
+  return exactQuantityLabel(e[1]+(point<=0?'0.'+'0'.repeat(-point)+digits:point>=digits.length?digits.padEnd(point,'0'):digits.slice(0,point)+'.'+digits.slice(point)));
+ }
  const sign=m[1]==='-'?'-':'',whole=m[2].replace(/^0+(?=\d)/,''),fraction=m[3]||'';
  if(!/[1-9]/.test(whole+fraction))return '0';
- const first=fraction.search(/[1-9]/);
- if(whole==='0'&&first>=6){const digits=fraction.slice(first).replace(/0+$/,'');return sign+digits[0]+(digits.length>1?quantityDecimal+digits.slice(1):'')+'E-'+(first+1);}
  return sign+whole.replace(/\B(?=(\d{3})+(?!\d))/g,quantityGroup)+(fraction?quantityDecimal+fraction:'');
 }
 const shieldOutline='<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />';
@@ -75,4 +78,12 @@ export function overviewNavIcon(location) {
  return '<svg class="nav-overview-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">'+
   '<defs>'+gradients+'</defs>'+tiles.map((tile,index)=>
    tile.replace('<rect','<rect fill="url(#'+id(index)+')"')).join('')+'</svg>';
+}
+
+export function quoteDateLabel(value){
+ const raw=String(value??'');
+ if(!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))?$/.test(raw))return '';
+ const date=new Date(raw);
+ if(!Number.isFinite(+date)||new Date(raw.slice(0,10)).toISOString().slice(0,10)!==raw.slice(0,10))return '';
+ return raw.length===10?calendarDateLabel(raw):new Intl.DateTimeFormat('de-AT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(date);
 }

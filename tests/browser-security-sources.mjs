@@ -19,8 +19,8 @@ try{
  });
  await page.reload();
  await page.locator('#providerOverview .provider-accordion > summary').click();
- const row=page.locator('#providerOverview [data-position-id="etf-test"]');
- await row.locator(':scope > summary').click();
+ const row=page.locator('#positionList [data-position-id="etf-test"] .holding-expand');
+ await page.locator('#providerOverview .asset-jump[data-position-id="etf-test"]').click();
  await row.locator('.position-period-more > summary').click();
  await row.locator('[data-action="import-price-history"]').waitFor({state:'visible'});
  assert.equal(await row.locator('[data-action="load-tradingview"]').count(),0,'Deprecated external widget button must not exist');
@@ -48,8 +48,8 @@ try{
  await page.locator('#mobileNav [data-page="dashboard"]').click();
  const providerRow=page.locator('#providerOverview .provider-accordion').first();
  if(!(await providerRow.getAttribute('open')!==null))await providerRow.locator(':scope > summary').click();
- const refreshed=page.locator('#providerOverview [data-position-id="etf-test"]');
- if(await refreshed.getAttribute('open')===null)await refreshed.locator(':scope > summary').click();
+ const refreshed=page.locator('#positionList [data-position-id="etf-test"] .holding-expand');
+ await page.locator('#providerOverview .asset-jump[data-position-id="etf-test"]').click();
  await refreshed.locator('.position-history-chart .chart-plot').waitFor();
  assert.match(await refreshed.innerText(),/EODHD/);
  for(const width of [320,360,390,430,768,1024,1440]){

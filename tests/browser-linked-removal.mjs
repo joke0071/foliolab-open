@@ -58,7 +58,7 @@ export async function runLinkedRemoval(name,base){
   const manager=page.locator('#positionListHead');
   await key(page,manager.getByRole('button',{name:'Verwalten'}));
   const cashDetail=position('cash').locator('.holding-expand');
-  await key(page,cashDetail.locator('summary'));
+  await key(page,cashDetail.locator(':scope>summary'));
   const cashLinks=cashDetail.getByRole('button',{name:'Buchungen und Belege'});
   await key(page,cashLinks);await shown(dialog);
   assert.equal(await dialog.locator('#linkedObjectBookingRows details').count(),6);
@@ -76,6 +76,7 @@ export async function runLinkedRemoval(name,base){
   assert.ok(await active(done),'The queued close event preserves the newer keyboard focus');
   await key(page,manager.getByRole('button',{name:'Fertig'}));
   assert.deepEqual(await read(page),initial);
+  await key(page,position('empty').locator('.holding-expand>summary'));
   await key(page,direct);await shown(dialog);assert.ok(await active(cancel));await noOverflow();
   await page.keyboard.press('Escape');await hidden(dialog);assert.ok(await active(direct));
   assert.deepEqual(await read(page),initial);
@@ -98,7 +99,7 @@ export async function runLinkedRemoval(name,base){
   await page.locator('#positionSearch').fill('Test-Token');
   assert.equal(await position('defi:second').count(),0);
   await key(page,page.locator('#positionListHead').getByRole('button',{name:'Verwalten'}));
-  await key(page,baseDetail.locator('summary'));
+  await key(page,baseDetail.locator(':scope>summary'));
   const dependents=baseDetail.getByRole('link');
   assert.deepEqual(await dependents.allTextContents(),['Gebundener Test-Token ansehen','Zweiter <Synthetik-Token> ansehen']);
   await key(page,dependents.first());
@@ -108,7 +109,7 @@ export async function runLinkedRemoval(name,base){
   await shown(representative);
   await page.goBack();
   await position('defi-child').waitFor({state:'detached'});
-  await key(page,baseDetail.locator('summary'));
+  await key(page,baseDetail.locator(':scope>summary'));
   await key(page,dependents.first());
   await key(page,representative);
   await page.waitForFunction(()=>document.activeElement?.closest('[data-position-id]')?.dataset.positionId==='defi-base');
@@ -120,6 +121,7 @@ export async function runLinkedRemoval(name,base){
   assert.ok(await baseDetail.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await page.locator('#positionSearch').fill('');
   await key(page,page.locator('#positionListHead').getByRole('button',{name:'Fertig'}));
+  if(!await position('defi-base').locator('.holding-expand').evaluate(e=>e.open))await key(page,position('defi-base').locator('.holding-expand>summary'));
   await key(page,position('defi-base').getByRole('button',{name:'Test-Token löschen'}));await shown(dialog);await hidden(save);
   await key(page,dialog.getByRole('link',{name:'Gebundener Test-Token ansehen'}));await hidden(dialog);
   await shown(defiDetail);await page.waitForFunction(()=>document.activeElement?.closest('[data-position-id]')?.dataset.positionId==='defi-child');
@@ -195,9 +197,9 @@ export async function runLinkedRemoval(name,base){
   await open('');
   const provider=page.locator('#providerOverview details[data-provider-id=bank]');
   await key(page,provider.locator(':scope > summary'));
-  const detail=provider.locator('details[data-position-id=asset]');
-  await key(page,detail.locator(':scope > summary'));
-  await key(page,detail.getByRole('button',{name:'Position löschen'}));await shown(dialog);await noOverflow();
+  const detail=position('asset').locator('.holding-expand');
+  await key(page,provider.locator('.asset-jump[data-position-id=asset]'));
+  await key(page,detail.getByRole('button',{name:'Test-ETF löschen'}));await shown(dialog);await noOverflow();
   assert.match(await dialog.locator('#linkedRemovalBalances').innerText(),/Verrechnungskonto.*212 → 196 EUR \(-16 EUR\)/);
   assert.match(await dialog.innerText(),/Eröffnungen.*\(1\)/);
   const before=await read(page);
@@ -220,6 +222,7 @@ export async function runLinkedRemoval(name,base){
   assert.deepEqual(after.bookings,prior.bookings.filter(b=>b.positionId!=='asset'));
   assert.deepEqual(fifo(removed).get('retained'),fifo(before).get('retained'));
   await open('?page=positions');await shown(positionUndo);
+  if(!await position('empty').locator('.holding-expand').evaluate(e=>e.open))await key(page,position('empty').locator('.holding-expand>summary'));
   await key(page,position('empty').getByRole('button',{name:'Leere Position löschen'}));await shown(dialog);
   await key(page,save);await hidden(dialog);
   await key(page,positionUndo);await shown(position('empty'));
@@ -231,6 +234,7 @@ export async function runLinkedRemoval(name,base){
   assert.equal(record(undone).raw,record(before).raw);
   assert.deepEqual(fifo(undone),fifo(before));
 
+  if(!await position('asset').locator('.holding-expand').evaluate(e=>e.open))await key(page,position('asset').locator('.holding-expand>summary'));
   await key(page,position('asset').getByRole('button',{name:'Test-ETF löschen'}));await shown(dialog);
   const second=await context.newPage();await second.goto(url('?page=positions'));await ready(second);
   await key(second,second.locator('#positionListHead').getByRole('button',{name:'Verwalten'}));

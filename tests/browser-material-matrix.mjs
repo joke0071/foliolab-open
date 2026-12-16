@@ -236,8 +236,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
         })));
        }
        const onboarding=page.locator('#onboarding');
-       assert.ok(await onboarding.isVisible());
-       const depotBox=await onboarding.boundingBox();
+       assert.equal(await onboarding.isVisible(),state==='empty');
+       const depotBox=await (state==='empty'?onboarding:page.locator('#mobileHeader')).boundingBox();
        const shell=()=>page.evaluate(()=>['#dashboardEntry h2','#dashboardEntry p','#overviewMode'].map(selector=>{
         const r=document.querySelector(selector).getBoundingClientRect();
         return [r.x,r.y,r.width,r.height];
@@ -278,7 +278,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
        await page.locator('[data-overview-mode=depot]').press('Space');
        assert.deepEqual(await shell(),baseline,id+' stable depot header');
        assert.deepEqual(await visible(),expected,id+' restored cards');
-       assert.ok(await onboarding.isVisible());
+       assert.equal(await onboarding.isVisible(),state==='empty');
        assert.equal(await page.locator('#dashboardActionsIntro').isVisible(),state==='empty');
       }
       if(tab==='more'&&state==='empty')await checkSettings(page,width,capture);

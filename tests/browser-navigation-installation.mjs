@@ -130,10 +130,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.ok(await layout.locator('#allocationHead .summary-bar').isVisible());
    if(width===1440){assert.ok(await layout.locator('.dashboard-overview').evaluate(e=>{const history=e.querySelector('.dashboard-history').getBoundingClientRect(),side=e.querySelector('.dashboard-side').getBoundingClientRect();return history.bottom<=side.top&&Math.abs(history.left-side.left)<2;}));assert.equal(await layout.locator('#sidebarNav button.active').evaluate(e=>getComputedStyle(e).boxShadow),'none');assert.equal(await layout.locator('#sidebarNav button.active span').evaluate(e=>getComputedStyle(e).textDecorationLine),'none');}
    await layout.locator('#providerOverview details').evaluateAll(es=>es.forEach(e=>e.open=true));
-   assert.deepEqual((await layout.locator('[data-position-id=nav-unknown]>summary').innerText()).split(/\n+/).map(line=>line.trim()).filter(Boolean),['Synthetic USD with unknown FX','Nicht bewertet','–'],'compact summary retains unknown valuation and explicitly unavailable allocation');
+   const unknown=layout.locator('.asset-jump[data-position-id=nav-unknown]');
+   assert.match(await unknown.innerText(),/Synthetic USD with unknown FX[\s\S]*Nicht bewertet/);
+   assert.equal(await unknown.locator('.account-allocation').count(),0,'unknown share has no placeholder');
    const measured={};
    for(const id of ['nav-etf','nav-unknown']){
-    await layout.locator('#providerOverview [data-position-id='+id+'] .position-period-more > summary').click();
+    await layout.locator('.asset-jump[data-position-id='+id+']').click();
+    await layout.locator('#positionList [data-position-id='+id+'] .position-period-more > summary').click();
     await layout.locator('[data-action=import-price-history][data-id='+id+']').waitFor({state:'visible',timeout:5000});
     assert.equal(await layout.locator('dialog[open]').count(),1);
     if(width===430&&id==='nav-etf'){
@@ -141,7 +144,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      csvMeasurementLifecycle=await layout.evaluate(()=>{
       const retained=document.querySelector('.position-csv-import[data-id=nav-etf]');
       const before={connected:retained.isConnected,height:retained.getBoundingClientRect().height};
-      document.querySelector('details[data-position-id="nav-etf"]').dispatchEvent(new Event('toggle'));
+      document.querySelector('[data-position-id="nav-etf"] .holding-expand').dispatchEvent(new Event('toggle'));
       const current=document.querySelector('.position-csv-import[data-id=nav-etf]');
       return {before,retainedAfterRender:{connected:retained.isConnected,height:retained.getBoundingClientRect().height},currentAfterRender:{connected:current.isConnected,open:current.closest('dialog').open,height:current.getBoundingClientRect().height}};
      });
@@ -162,6 +165,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      await layout.screenshot({path:`artifacts/gates/navigation-installation/${engine}-csv-height-failure.png`,fullPage:true});throw error;
     }
     await layout.keyboard.press('Escape');
+    await layout.goBack();await unknown.waitFor();
    }
    writeFileSync(`artifacts/gates/navigation-installation/${engine}-csv-height-${iteration}-${width}.json`,JSON.stringify({engine,iteration,width,result:'PASS',measured},null,2));
    if(width<=430){
@@ -214,9 +218,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await s.save(m);s.close();
   });await layout.reload();await ready(layout);await nav(layout,'dashboard');const large=await record(layout);
   assert.equal(await layout.locator('#providerOverview>.provider-accordion').count(),12);assert.equal(await layout.locator('#providerOverview [data-position-id]').count(),90,'large list retains every position');
-  await layout.setViewportSize({width:320,height:740});const last=layout.locator('#providerOverview>.provider-accordion').last();await last.locator(':scope>summary').click();await last.locator('[data-position-id=nav-large-11-7]>summary').click();await last.locator('[data-position-id=nav-large-11-7] .position-period-more>summary').click();const lastCsv=last.locator('[data-action=import-price-history][data-id=nav-large-11-7]');await lastCsv.waitFor({state:'visible',timeout:5000});await lastCsv.evaluate(button=>button.scrollIntoView({block:'center'}));
+  await layout.setViewportSize({width:320,height:740});const last=layout.locator('#providerOverview>.provider-accordion').last();await last.locator(':scope>summary').click();await last.locator('.asset-jump[data-position-id=nav-large-11-7]').click();await layout.locator('#positionList [data-position-id=nav-large-11-7] .position-period-more>summary').click();const lastCsv=layout.locator('[data-action=import-price-history][data-id=nav-large-11-7]');await lastCsv.waitFor({state:'visible',timeout:5000});await lastCsv.evaluate(button=>button.scrollIntoView({block:'center'}));
   assert.ok(await lastCsv.evaluate(button=>{const r=button.getBoundingClientRect();return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),'CSV action in the last expanded holding is tappable');
   await scan(layout);
+  await layout.keyboard.press('Escape');await layout.goBack();await last.waitFor();
   await layout.locator('#mainContent,#mobileHeader').evaluateAll(roots=>{const sizes=[...new Set(roots.flatMap(root=>[...root.querySelectorAll('#dashboardPage *,#mobilePortfolioHead *')]))].map(e=>[e,parseFloat(getComputedStyle(e).fontSize)]);for(const[e,size]of sizes)e.style.fontSize=size*1.5+'px';});await scan(layout);assert.ok(await layout.locator('#totalValue').evaluate(e=>e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1),'large amount remains inside the scaled header');assert.deepEqual(await record(layout),large,'large list, actual disclosures and synthetic text scale preserve canonical record');
   checks.push('12 providers/90 positions retained; last provider/position reachable; native summary clicks; 320px synthetic 150% text; exact IDB record unchanged');
   if(published){

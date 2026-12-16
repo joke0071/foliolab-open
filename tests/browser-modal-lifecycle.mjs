@@ -172,10 +172,10 @@ for (const name of names) {
    }else await calendarTrigger.click();
    await check('#historyCalendarPanel',width===390?historyOptions:calendarTrigger,{method:'backdrop'});
    await nav('dashboard');
-   const holding = page.locator('details[data-position-id=modal-etf]');
-   const provider = page.locator('#providerOverview .provider-accordion').filter({has:holding});
+   const holding = page.locator('#positionList [data-position-id=modal-etf] .holding-expand');
+   const provider = page.locator('#providerOverview .provider-accordion').filter({has:page.locator('.asset-jump[data-position-id=modal-etf]')});
    if(!await provider.evaluate(el=>el.open))await provider.locator(':scope > summary').click();
-   if(!await holding.evaluate(el=>el.open))await holding.locator(':scope > summary').click();
+   await page.locator('#providerOverview .asset-jump[data-position-id=modal-etf]').click();
    const positionTools = holding.locator('.position-period-more > summary');
    await positionTools.click();
    await check('#positionTools-modal-etf',positionTools,{method:'button'});

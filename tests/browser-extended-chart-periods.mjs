@@ -28,8 +28,8 @@ try{
  await page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const provider=page.locator('#providerOverview .provider-accordion').first();
  await provider.locator(':scope > summary').click();
- const holding=page.locator('#providerOverview [data-position-id="long-price"]');
- await holding.locator(':scope > summary').click();
+ const holding=page.locator('#positionList [data-position-id="long-price"] .holding-expand');
+ await page.locator('#providerOverview .asset-jump[data-position-id="long-price"]').click();
  await holding.locator('.position-history-chart .chart-plot').waitFor();
  const before=await record();
  assert.ok(before?.raw&&Number.isInteger(before.revision),'the fixture must have an actual canonical IndexedDB record');

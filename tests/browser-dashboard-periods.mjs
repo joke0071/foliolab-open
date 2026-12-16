@@ -136,8 +136,8 @@ try{
  });
  await page.goto('http://127.0.0.1:4173/');
  await page.locator('#providerOverview .provider-accordion>summary').first().click();
- const stock=page.locator('#providerOverview [data-position-id="stock"]');
- await stock.locator('summary.provider-holding').click();
+ const stock=page.locator('#positionList [data-position-id="stock"] .holding-expand');
+ await page.locator('#providerOverview .asset-jump[data-position-id="stock"]').click();
  // Native details dispatches toggle after click. allTextContents takes an immediate snapshot.
  await stock.locator('.position-results dd').nth(2).waitFor({state:'visible'});
  assert.deepEqual((await stock.locator('.position-results dd').allTextContents()).map(t=>t.replace(/\s/g,'')),['120,00€','120,00€','100,00€']);

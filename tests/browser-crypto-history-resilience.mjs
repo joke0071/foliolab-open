@@ -15,8 +15,8 @@ try{
  await page.reload();
  await page.route('https://api.coingecko.com/api/v3/coins/sonic-3/market_chart**',route=>route.abort('failed'));
  await page.locator('#providerOverview .provider-accordion>summary').click();
- const row=page.locator('[data-position-id="sonic-test"]');
- await row.locator('summary').click();
+ const row=page.locator('#positionList [data-position-id="sonic-test"] .holding-expand');
+ await page.locator('#providerOverview .asset-jump[data-position-id="sonic-test"]').click();
  await row.locator('.position-history-compact').waitFor({state:'attached'});
  assert.equal(await row.locator('.position-history-compact').getAttribute('open'),null,'Failed chart starts collapsed');
  assert.equal(await row.locator('[data-position-range="30"]').isVisible(),false,'Failed chart hides empty period selector');

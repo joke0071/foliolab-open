@@ -142,8 +142,8 @@ test('Static markup escapes labels and adds no button, focus stop, listener or a
  assert.match(html,/&lt;img&gt;/);
  const {m,provider,add}=fixture();const p=add('ETF <img>',100);
  const view=renderProviderAccounts(m,money,valueEUR,escapeHTML,new Set([provider.id]),new Set([p.id]));
- assert.match(view,/data-position-id="[^"]+" open/);
- assert.match(view,/Details einklappen · Anteil am Depot/);assert.doesNotMatch(view,/<img>/);
+ assert.match(view,/asset-jump" data-position-id="[^"]+"/);
+ assert.match(view,/Anteil am Depot/);assert.doesNotMatch(view,/<img>/);
 });
 test('1000 positions are read-only and a rounded display never changes the underlying shares',()=>{
  const {m,add}=fixture();for(let i=0;i<1000;i++)add('Position '+i,1);

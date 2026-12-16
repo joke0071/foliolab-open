@@ -44,8 +44,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.reload();await ready();
   const root=page.locator('#providerOverview');
   for(const summary of await root.locator('.provider-accordion > summary').all())await summary.click();
-  const position=kind=>root.locator(`[data-position-id="${kind}"]`);
-  for(const kind of kinds)await position(kind).locator(':scope > summary').click();
+  const position=kind=>page.locator('#positionList [data-position-id="'+kind+'"] .holding-expand');
+  await root.locator('.asset-jump[data-position-id=etf]').click();
+  for(const kind of kinds)if(kind!=='etf')await position(kind).locator(':scope > summary').click();
   for(const kind of ['etf','crypto'])await position(kind).locator('.chart-plot').waitFor();
 
   for(const width of [320,390,430,1024,1440]){
@@ -53,10 +54,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    for(const kind of kinds){
     const holding=position(kind),detail=holding.locator('.provider-position-detail'),stats=detail.locator('.position-detail-grid');
     assert.equal(await holding.getAttribute('open'),'');
-    assert.deepEqual(await stats.locator('.position-detail-stat span').allTextContents(),['Bestand','Kurs je Einheit','Einstandswert']);
+    assert.deepEqual(await stats.locator('.position-detail-stat span').allTextContents(),kind==='cash'?['Bestand','Kurs je Einheit']:['Bestand','Kurs je Einheit','Einstandswert']);
     const style=await holding.evaluate(el=>{
-     const css=getComputedStyle(el),grid=getComputedStyle(el.querySelector('.position-detail-grid'));
-     const probe=document.createElement('span');probe.style.backgroundColor='color-mix(in srgb,var(--asset) 2.5%,var(--canvas))';el.append(probe);
+     const css=getComputedStyle(el.closest('.position-entry')),grid=getComputedStyle(el.querySelector('.position-detail-grid'));
+     const probe=document.createElement('span');probe.style.backgroundColor='var(--surface-container)';el.append(probe);
      const tone=getComputedStyle(probe).backgroundColor;probe.remove();
      return {background:css.backgroundColor,tone,hairline:grid.borderBlockStartWidth,statRadius:grid.borderRadius,
       inner:[...el.querySelectorAll(':scope > summary,.provider-position-detail,.position-detail-grid,.position-booking-history>summary')]
@@ -70,7 +71,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     }else{
      const chart=await detail.locator('.chart-plot').evaluate(el=>{
       const line=getComputedStyle(el.querySelector('.series-line')),area=getComputedStyle(el.querySelector('.series-area'));
-      const ring=getComputedStyle(el.closest('.provider-position-accordion').querySelector('.account-allocation svg'));
+      const ring=getComputedStyle(document.querySelector('.asset-jump[data-position-id="'+el.closest('.position-entry').dataset.positionId+'"] .account-allocation svg'));
       return {opacity:Number(area.opacity),mask:area.maskImage,line:line.stroke,ring:ring.color};
      });
      assert.ok(chart.opacity>=.06&&chart.opacity<=.08&&chart.mask.startsWith('linear-gradient('));

@@ -1,3 +1,4 @@
+import {settlements} from './browser-first-csv.mjs';
 import assert from 'node:assert/strict';
 import {depot,flatexCash,bitpanda,bitpandaCreditFile,bitpandaCreditRow,bitpandaDependentPurchase} from './p0-multi-csv-fixture.mjs';
 
@@ -77,38 +78,50 @@ export async function csvValuationBrowser(browser,base){
    assert.equal(saved.revision,(before?.revision??0)+1);
    assert.equal(JSON.parse(saved.raw).bookings.length,mode==='fund'?3:1);
    if(mode==='fund'){
+    await p.locator('#mobileNav [data-page=more]').click();
+    await p.locator('#sectionNav [data-section=moreSources]').click();
     await p.locator('#csvValuationStatus').filter({hasText:'1 Kursreihe'}).waitFor();
+    await p.locator('#mobileNav [data-page=dashboard]').click();
     assert.equal(requests.length,1);
     assert.equal(requests[0].searchParams.get('symbol'),'VWCE.DEX');
     assert.deepEqual([...requests[0].searchParams.keys()].sort(),['apikey','function','outputsize','symbol']);
     assert.match(await p.locator('#totalValue').textContent(),/280,00/);
-    await p.locator('#dashboardSettlements').check();
+    await settlements(p,true);
     assert.match(await p.locator('#totalValue').textContent(),/358,25/);
-    await p.locator('#dashboardSettlements').uncheck();
+    await settlements(p,false);
     assert.equal(JSON.parse(saved.raw).positions.find(p=>p.isin).priceExact,'0');
     assert.deepEqual(await read(p),saved);
     // The previous try consumed the automatic budget. Reload must use only
     // the existing verified local EOD cache, including the original series.
     await p.reload();await ready(p);
+    await p.locator('#mobileNav [data-page=more]').click();
+    await p.locator('#sectionNav [data-section=moreSources]').click();
     await p.locator('#csvValuationStatus').filter({hasText:'Automatischer Abruf pausiert'}).waitFor();
+    await p.locator('#mobileNav [data-page=dashboard]').click();
     assert.match(await p.locator('#totalValue').textContent(),/280,00/);
-    await p.locator('#dashboardSettlements').check();
+    await settlements(p,true);
     assert.match(await p.locator('#totalValue').textContent(),/358,25/);
-    await p.locator('#dashboardSettlements').uncheck();
+    await settlements(p,false);
     assert.match(await p.locator('#csvValuationStatus').textContent(),/1 Kursreihe/);
     assert.equal(requests.length,1);assert.deepEqual(await read(p),saved);
     await p.locator('#mobileNav [data-page=bookings]').click();
    }else if(mode==='cash'){
     assert.doesNotMatch(await p.locator('#totalHint').textContent(),/Kontostand offen/);
-    await p.locator('#dashboardSettlements').check();
+    await settlements(p,true);
     assert.match(await p.locator('#totalHint').textContent(),/Kontostand offen/);
     assert.doesNotMatch(await p.locator('#totalValue').textContent(),/200/);
     assert.equal(requests.length,0);
    }else if(mode==='off'){
+    await p.locator('#mobileNav [data-page=more]').click();
+    await p.locator('#sectionNav [data-section=moreSources]').click();
     await p.locator('#csvValuationStatus').filter({hasText:'Automatische Kurse sind aus'}).waitFor();
+    await p.locator('#mobileNav [data-page=dashboard]').click();
     assert.equal(requests.length,0);assert.match(await p.locator('#totalValue').textContent(),/Nicht bewertet/);
    }else if(mode==='quote'){
+    await p.locator('#mobileNav [data-page=more]').click();
+    await p.locator('#sectionNav [data-section=moreSources]').click();
     await p.locator('#csvValuationStatus').filter({hasText:'1 Kursreihe'}).waitFor();
+    await p.locator('#mobileNav [data-page=dashboard]').click();
     assert.match(await p.locator('#totalValue').textContent(),/150,00/);
     assert.equal(requests.length,2);
     assert.equal(requests[0].searchParams.get('ids'),'ethereum');
@@ -116,10 +129,11 @@ export async function csvValuationBrowser(browser,base){
     assert.equal(JSON.parse(saved.raw).positions[0].coinId,'');
     assert.deepEqual(await read(p),saved);
     await p.locator('#providerOverview .provider-accordion>summary').first().click();
-    const asset=p.locator('#providerOverview details[data-asset-kind="crypto"]');
-    await asset.locator('summary.provider-holding').click();
-    await asset.locator('[data-csv-ratios]').waitFor();
-    assert.match((await asset.locator('[data-csv-ratios]').textContent()).replace(/\s/g,''),/Buchgewinnin%.*offen.*Depotgewicht.*100,00%/);
+    const asset=p.locator('#providerOverview button.asset-jump[data-asset-kind="crypto"]');
+    await asset.click();
+    await p.locator('#positionList [data-csv-ratios]').waitFor();
+    assert.match(await p.locator('.holding-expand[open]').textContent(),/Einstandswert nicht hinterlegt – Renditekennzahlen offen/);
+    assert.match((await p.locator('#positionList [data-csv-ratios]').textContent()).replace(/\s/g,''),/Depotgewicht.*100,00%/);
     await p.locator('#mobileNav [data-page=history]').click();
     await p.locator('#historyCoverage > summary').click();
     const journal=p.locator('#coverageEvidence [data-daily-journal]');
@@ -136,7 +150,10 @@ export async function csvValuationBrowser(browser,base){
     }
     assert.deepEqual(await read(p),saved);
    }else{
+    await p.locator('#mobileNav [data-page=more]').click();
+    await p.locator('#sectionNav [data-section=moreSources]').click();
     await p.locator('#csvValuationStatus').filter({hasText:'Kursabfrage läuft'}).waitFor();
+    await p.locator('#mobileNav [data-page=dashboard]').click();
     await p.locator('#mobileNav [data-page=bookings]').click();
    }
    if(mode==='quote'||mode==='undo'||mode==='fund'){

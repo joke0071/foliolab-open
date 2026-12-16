@@ -67,12 +67,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   async function verifyDetails(target){
    await target.locator('#sidebarNav [data-page=dashboard]').click();
    for(const [i,p] of saved.positions.entries()){
-    const position=target.locator('details[data-position-id="'+p.id+'"]');
-    const provider=target.locator('details[data-provider-id]').filter({has:position});
+    const position=target.locator('#positionList [data-position-id="'+p.id+'"] .holding-expand');
+    const provider=target.locator('details[data-provider-id]').filter({has:target.locator('.asset-jump[data-position-id="'+p.id+'"]')});
     if(!await provider.evaluate(node=>node.open))await provider.locator(':scope > summary').click();
-    await position.locator(':scope > summary').click();
+    await target.locator('#providerOverview .asset-jump[data-position-id="'+p.id+'"]').click();
     const balance=position.locator('.position-detail-stat').filter({hasText:'Bestand'});
-    assert.match(await balance.innerText(),i===0?/34\s*S/:/12\s*S/);
+    assert.equal((await balance.innerText()).replace(/\s/g,''),'Bestand'+(i===0?free:bonded).replace('.',',')+'S');
+    await target.goBack();await provider.waitFor();
    }
   }
   await verifyDetails(page);

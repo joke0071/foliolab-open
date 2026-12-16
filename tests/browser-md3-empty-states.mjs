@@ -349,10 +349,10 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await go('more');
    await assertMoreHeader(width,true);
    await go('dashboard');
-   await assertQuickActions('+ Position');
-   await assertMobileContentWidth('#onboarding');
+   await hidden('#onboarding');
+   await assertMobileContentWidth('.dashboard-history');
   }
-  await page.getByRole('button',{name:'+ Position',exact:true}).click();
+  await go('positions');await page.locator('#addWizard').click();
   await visible('#wizardDialog');
   await page.keyboard.press('Escape');
   await hidden('#wizardDialog');
@@ -360,6 +360,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.setViewportSize({width:390,height:900});
   await go('positions');
   await visible('#allocationPlan[open] #editAllocationPlan');
+  await page.locator('#positionList .holding-expand>summary').click();
   await page.locator('#positionList [data-action="delete-position"]').click();
   await visible('#positionRemovalItems');
   await page.locator('#saveDialog').click();

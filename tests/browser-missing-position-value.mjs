@@ -23,7 +23,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await p.screenshot({path:`${out}/${engine}-${width}-positions.png`,fullPage:true});
    await nav('dashboard');
    assert.match(await p.locator('#dashboardValueLabel').innerText(),/Bekannte Teilsumme/);assert.equal(await p.locator('#totalValue').innerText(),money(3));
-   assert.equal(await p.locator('#totalHint').innerText(),'2 Positionen ohne Kurs');assert.match(await p.locator('#allocationHead').innerText(),/Anteile der bekannten Werte/);
+   assert.equal(await p.locator('#totalHint').innerText(),'2 Positionen ohne Kurs');assert.doesNotMatch(await p.locator('#allocationHead').innerText(),/Anteile der bekannten Werte/);
    assert.equal(await p.locator('#totalValue').getAttribute('aria-describedby'),'totalHint');if(width<=720)await nav('positions');await p.locator(width<=720?'[data-filter=__review]':'#dashboardReview').click();assert.ok(await p.locator('#qualityReviewPanel').isVisible());await p.locator('[data-action=close-quality-review]').click();await nav('dashboard');
    await p.locator('[data-provider-id="p"]>summary').click();
    for(const id of ['missing-etf','missing-crypto','zero-holding','sourced-zero','positive'])assert.equal(await p.locator('[data-position-id="'+id+'"] .provider-holding-right strong').innerText(),id.startsWith('missing-')?'Nicht bewertet':money(id==='positive'?3:0));
@@ -67,7 +67,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   for(const width of [320,390,1440]){
    await p.setViewportSize({width,height:900});
    await p.locator('[data-allocation-unit=percent]').click();
-   assert.match(await p.locator('#allocationHead').innerText(),/Anteile der bekannten Werte/);
+   assert.doesNotMatch(await p.locator('#allocationHead').innerText(),/Anteile der bekannten Werte/);
    assert.equal(await p.locator('#allocationHead .summary-classes b').count(),2);
   }
   assert.deepEqual(await state(),unchangedMultiple,'switching units preserves all financial bytes and revision');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderSummaryTiles,renderProviderAccounts,drawInteractiveChart,compactAmount} from '../src/dashboard-ui.js';
+import {balanceChartView,renderSummaryTiles,renderProviderAccounts,drawInteractiveChart,compactAmount} from '../src/dashboard-ui.js';
 import {blankModel,createProvider,createAccount,createPosition,valueEUR,money,escapeHTML} from '../src/model.js';
 const labels=d=>d;
 const chartPoints=html=>JSON.parse(html.match(/data-chart-points="([^"]+)"/)[1].replaceAll('&quot;','"'));
@@ -111,4 +111,43 @@ test('sparse confirmed observations connect visually without creating daily data
  assert.equal(chartPoints(html).length,4);
  assert.doesNotMatch(draw('points'),/series-observation-link/);
  assert.equal(money(185827.6).replace(/\s/g,' '),'185.827,60 €');
+});
+
+test('Balance display selects settlement components only after replay and keeps manual cash in the same account',()=>{
+ const csv='csv-pos-'+'a'.repeat(64);
+ const model={positions:[csv,'manual'].map(id=>({id,accountId:'a',kind:'cash',managementSource:'transactions'})),
+  accounts:[{id:'a'}],providers:[],openingPositions:[],bookings:[{positionId:csv,importSource:{sourceId:'bitpanda-uh03-v1'}}]};
+ const manual={positionId:'manual',quantityExact:'1',valueEURExact:'1.000000000000000001'};
+ const settlement={positionId:csv,quantityExact:'2',valueEURExact:'2'};
+ const source={projection:{days:[
+  {date:'2026-01-01',components:[manual,settlement],missing:[]},
+  {date:'2026-01-02',components:[manual],missing:[{positionId:csv}]},
+  {date:'2026-01-03',components:[settlement],missing:[{positionId:'manual'}]},
+  {date:'2026-01-04',components:[{...manual,quantityExact:'0',valueEURExact:'0'}],missing:[]}
+ ]}};
+ const before=structuredClone({source,model});
+ const curve=balanceChartView(source,model,false);
+ assert.deepEqual(curve.samples.map(s=>[s.date,s.totalEURExact,s.breakBefore]),[
+  ['2026-01-01',manual.valueEURExact,false],['2026-01-02',manual.valueEURExact,false],['2026-01-04','0',true]
+ ]);
+ assert.equal(curve.projection.days[2].totalEURExact,null);
+ assert.equal(balanceChartView(source,model,true),source);
+ assert.deepEqual({source,model},before);
+ model.bookings.push({positionId:csv});
+ assert.equal(balanceChartView(source,model,false),source,'mixed provenance remains visible');
+});
+
+test('EUR line distinguishes a known zero, gaps and estimates without repeating evidence in the tooltip',()=>{
+ const draw=(rows,estimates=[])=>drawInteractiveChart(rows,{money,esc:escapeHTML,dateLabel:labels,edgeDates:true,estimates});
+ const zero={date:'2026-02-01',total:0},next={date:'2026-02-03',total:1};
+ assert.doesNotMatch(draw([]),/series-dot/);
+ assert.equal(chartPoints(draw([zero]))[0].value,money(0));
+ const partial={date:'2026-02-04',total:1,coverage:'partial',missing:[{reason:'Kurs fehlt'}],detail:'Kurs fehlt · Kurs fehlt'};
+ const html=draw([zero,next,partial]);
+ assert.equal(chartPoints(html)[2].detail,'Bekannte Teilsumme · historische Kurse unvollständig');
+ assert.equal((html.match(/class="series-dot/g)||[]).length,3);
+ assert.doesNotMatch(html,/series-observation-link|series-estimate|<path d="M[^"]+ L[^"]+"[^>]+class="series-line"/);
+ const estimated=draw([zero,next],[{date:'2026-02-02',before:zero.date,after:next.date,totalEURExact:'0.5'}]);
+ assert.match(estimated,/class="series-estimate"[^>]*stroke-dasharray/);
+ assert.equal(chartPoints(estimated)[1].detail,'Stückpreise interpoliert');
 });

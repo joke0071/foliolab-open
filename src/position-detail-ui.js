@@ -2,7 +2,7 @@ import {exact,units,div} from './decimal.js';
 import {importedPositions} from './csv-holdings.js';
 import {positionValuation,grossPositionValueExact} from './fx-state.js';
 import {replayJournalQuantities} from './transactions.js';
-import {calendarDateLabel,exactQuantityLabel,svg} from './format.js';
+import {quoteDateLabel,calendarDateLabel,exactQuantityLabel,svg} from './format.js';
 import {projectHistoricalPosition} from './historical-position-value.js';
 import {marketHistoryCapability,fetchPositionMarketHistory,availablePositionPeriods,observedPositionPeriods,filterHistoryByDays} from './position-history.js';
 import {renderChartPeriodButtons,syncChartPeriodButtons} from './chart-periods.js';
@@ -84,6 +84,7 @@ export function positionResults(p,model,{includeBasis=false}={}){
 function resultMarkup(p,model,esc,money){
  if(!(securityKind(p)||p.kind==='crypto')||p.wallet?.enabled||['excluded','liability'].includes(p.valuationMode))return '';
  const {realized,unitCost,bookGain,basisExact}=positionResults(p,model,{includeBasis:true});
+ const missingBasis=!p.inventoryOpen&&p.costBasisEUR==null&&basisExact==null&&Number(p.quantityExact??p.quantity)>0;
  let ratios='';
  if(Number(p.quantityExact)>0&&model.bookings?.length&&importedPositions(model).some(row=>row.id===p.id)){
   const percent=new Intl.NumberFormat('de-AT',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2});
@@ -91,27 +92,27 @@ function resultMarkup(p,model,esc,money){
    esc(percent.format(Number(exact(div(units(amount),units(total)))))):'offen';
   const incomplete=model.positions.some(hasMissingPositionValue)||model.journalEntries.some(e=>e.status==='unresolved-clearing');
   const total=incomplete?null:positionValuation(model.positions).totalExactEUR;
-  ratios='<p class="position-detail-note" data-csv-ratios>Buchgewinn in % · '+label(bookGain,basisExact)+
-   ' · Depotgewicht · '+label(incomplete?null:grossPositionValueExact(p),total)+'</p>';
+  ratios='<p class="position-detail-note" data-csv-ratios>'+(missingBasis?'':'Buchgewinn in % · '+label(bookGain,basisExact)+' · ')+
+   'Depotgewicht · '+label(incomplete?null:grossPositionValueExact(p),total)+'</p>';
  }
  const rows=[['Realisiert aus Verkäufen',realized],['Buchgewinn',bookGain]];
  if(Number(p.quantityExact??p.quantity)>0)rows.push(['Einstand je Stück',unitCost]);
- return '<dl class="position-detail-grid position-results">'+rows.map(([name,value])=>
+ return (missingBasis?'<p class="position-detail-note">Einstandswert nicht hinterlegt – Renditekennzahlen offen</p>':'')+'<dl class="position-detail-grid position-results">'+rows.filter(([label,value])=>!missingBasis||value!=null||label.startsWith('Realisiert')).map(([name,value])=>
   '<div><dt>'+name+'</dt><dd><strong>'+esc(value===null?'offen':money(Number(value)))+'</strong></dd></div>').join('')+
   '</dl>'+ratios+'<p class="position-detail-note">Journal-Auswertung nach FIFO · keine Steuerberechnung</p>';
 }
 
-export function positionDetailMarkup(p,model,{esc,money,quant}){
+export function positionDetailMarkup(p,model,{esc,money,quant,precise=false}){
  // The compact summary already shows the valuation and account-allocation ring.
  // The expanded detail adds only the remaining facts.
  const cost=p.costBasisEUR==null?'–':money(p.costBasisEUR);
  const quotePrice=displayQuotePrice(p);
- const price=quotePrice===null?'Nicht verfügbar':quoteCurrency(quotePrice,p.currency||'EUR');
- const quote=String(p.quoteSource||'').trim()?esc(p.quoteSource):'Unbekannt',date=p.quoteAsOf?' · '+esc(p.quoteAsOf):'';
+ const price=quotePrice===null?'Nicht verfügbar':precise?exactQuantityLabel(p.priceExact??quotePrice)+' '+p.currency:quoteCurrency(quotePrice,p.currency||'EUR');
+ const quote=String(p.quoteSource||'').trim()?esc(p.quoteSource):'Unbekannt',date=quoteDateLabel(p.quoteAsOf)?' · <time datetime="'+esc(p.quoteAsOf)+'">'+esc(quoteDateLabel(p.quoteAsOf))+'</time>':'';
  const quoteCredit=p.quoteSource==='CoinPaprika'?'<a class="position-history-external" href="https://coinpaprika.com/" target="_blank" rel="noopener noreferrer">Powered by CoinPaprika</a>':'';
  const meta='<div class="position-detail-grid">'+
-   [[p.inventoryOpen?'Teilmenge im Journal':'Bestand',(p.wallet?.chain==='near'||p.wallet?.chain==='near-locked'?exactQuantityLabel(p.quantityExact):quant(Number(p.quantityExact??p.quantity)))+' '+(p.symbol||'Stk.')],
-    ['Kurs je Einheit',price],['Einstandswert',cost]]
+   [[p.inventoryOpen?'Teilmenge im Journal':p.cashOpenFrom?'Journalteilbetrag':'Bestand',exactQuantityLabel(p.quantityExact??p.quantity)+' '+(p.symbol||(p.kind==='cash'?p.currency:'Stk.'))],
+    ['Kurs je Einheit',price],...(p.costBasisEUR==null?[]:[['Einstandswert',cost]])]
    .map(([name,value])=>'<div class="position-detail-stat"><span>'+esc(name)+'</span><strong>'+esc(value)+'</strong></div>').join('')+'</div>';
  const economic=p.valuationMode==='excluded'?'<p class="position-detail-note">Nicht doppelt mitgezählt: Diese Position wird bereits durch eine andere Position repräsentiert.</p>':p.valuationMode==='liability'?'<p class="position-detail-note">Verbindlichkeit: Dieser Betrag wird vom Gesamtvermögen abgezogen.</p>':'';
  const isSecurity=securityKind(p);
@@ -130,7 +131,7 @@ export function positionDetailMarkup(p,model,{esc,money,quant}){
   transfer:'Transfer',adjust:'Bestandszugang',correction:'Korrektur',fee:'Gebühr',tax:'Steuer'};
  const events=timeline.events.map(e=>{
   const date=/^\d{4}-\d{2}-\d{2}$/.test(e.date)?calendarDateLabel(e.date):'Unbekanntes Datum';
-  const qty=e.quantityExact!=null?' · '+esc(exactQuantityLabel(e.quantityExact))+' '+esc(p.symbol||'Stk.'):'';
+  const qty=e.quantityExact!=null?' · '+esc(exactQuantityLabel(e.quantityExact))+' '+esc(p.symbol||(p.kind==='cash'?p.currency:'Stk.')):'';
   const source=e.source==='csv'?' · CSV-Import':'';
   const role=e.isTarget?' · Zielposition':'';
   return '<div class="history-row"><div><strong>'+esc(date)+' · '+esc(eventLabels[e.type]||e.type)+'</strong>'+
@@ -143,7 +144,7 @@ export function positionDetailMarkup(p,model,{esc,money,quant}){
   '<p class="position-detail-note">Nur dieser Position zugeordnete Buchungen. Ausführungskurse sind kein belegter Nettogewinn. Cash-Dividenden ohne eindeutige Anlagenzuordnung werden nicht hinzugefügt.</p>'+
   '</div></details>';
  const statement=p.depotStatement;
- const opening=statement?'<p class="position-detail-note">'+esc('Flatex · bestätigter Depotauszug vom '+statement.date+' · '+statement.quantity+' Stück · Bewertungskurs '+statement.price+' EUR')+'</p>':'';
+ const opening=statement?'<p class="position-detail-note">'+esc('Flatex · bestätigter Depotauszug vom '+calendarDateLabel(statement.date)+' · '+exactQuantityLabel(statement.quantity)+' Stück · Bewertungskurs '+exactQuantityLabel(statement.price)+' EUR')+'</p>':'';
  return meta+opening+resultMarkup(p,model,esc,money)+economic+'<p class="position-detail-source">Kursquelle: '+quote+date+'</p>'+
    valuationEvidenceLabels(p).map(label=>'<p class="position-detail-note">'+esc(label)+'</p>').join('')+
    quoteCredit+positionChartTools(p,model,esc)+(needsOwnChart?'<div class="position-history-plot" role="status">Historische Daten werden geprüft …</div>':noMarketChart)+bookingHistory;

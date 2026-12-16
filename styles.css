@@ -2024,7 +2024,7 @@
 .dashboard-providers :is(.provider-position-accordion>summary,.provider-empty-cash-card){min-height:44px;padding:8px 4px;margin-inline:-4px}
 .dashboard-providers .provider-empty-cash-status{min-width:0;max-width:48%;text-align:right;overflow-wrap:anywhere;font-size:inherit}
 .dashboard-providers .provider-position-detail{padding:8px 0 10px}
-#providerOverview .position-detail-grid{
+#positionList .position-detail-grid{
  grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;padding-block-start:10px;
  background:transparent;border-block-start:1px solid color-mix(in srgb,var(--ink) 12%,transparent)
 }
@@ -2367,8 +2367,8 @@ dialog .icon-close {
 #positionList .selection-mark>input:not(:checked)+.selection-glyph::after {border-color:var(--muted)}
 .dashboard-providers .account-allocation svg {color:var(--asset-ink)}
 .dashboard-providers .account-allocation {color:var(--muted)}
-#providerOverview .provider-position-detail .chart-plot {--chart-series:var(--asset-ink);--chart-area:var(--asset)}
-#providerOverview .provider-position-detail .series-area {opacity:.07;mask-image:linear-gradient(#000,transparent)}
+#positionList .provider-position-detail .chart-plot {--chart-series:var(--asset-ink);--chart-area:var(--asset)}
+#positionList .provider-position-detail .series-area {opacity:.07;mask-image:linear-gradient(#000,transparent)}
 .dashboard-providers :is(.provider-holding-name,.provider-holding-right strong,.position-detail-grid strong) {color:var(--ink)}
 #providerOverview .provider-holdings {--account-card-color:var(--asset)}
 #providerOverview .provider-holdings>.provider-position-accordion {
@@ -2387,13 +2387,13 @@ dialog .icon-close {
 #providerOverview :is(.provider-position-accordion>summary,.provider-position-detail,.position-booking-history>summary) {
  background:transparent;
 }
-#providerOverview .provider-position-detail {padding-inline:8px}
+#positionList .provider-position-detail {padding-inline:8px}
 #providerOverview .provider-holdings .position-history-label {color:var(--muted)}
-#dashboardPage #providerOverview .position-period {
+#positionsPage #positionList .position-period {
  --tonal:color-mix(in srgb,var(--asset) 12%,var(--canvas));--on-tonal:var(--asset-ink);
  background:transparent;
 }
-#dashboardPage #providerOverview .position-period-more:not(:has(button[aria-pressed=true]))>summary {
+#positionsPage #positionList .position-period-more:not(:has(button[aria-pressed=true]))>summary {
  background:transparent;color:var(--muted)
 }
 .page :is(.holding-expand,.position-booking-history)>summary {color:var(--primary)}
@@ -4393,3 +4393,60 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 #morePage #dataSourcesPanel:not(.section-container) .source-detail>summary{background:transparent;border:0}
 #morePage #dataSourcesPanel:not(.section-container) #refreshPreference{padding-block:12px}
 #morePage #providerSettings .account-evidence>summary .wallet-glyph svg{width:14px;height:14px}
+
+/* The account list links into the single position detail surface. */
+#providerOverview .provider-account-head{gap:4px;padding-block:4px}
+#providerOverview button.provider-holding.asset-jump{
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;
+ width:100%;padding:8px 6px;min-height:48px;gap:8px;text-align:left;
+ background:transparent;color:var(--ink);border:0;border-radius:12px;font:inherit;cursor:pointer
+}
+#providerOverview .asset-jump:is(:hover,:focus-visible){background:var(--surface-container-high)}
+#providerOverview .asset-jump .provider-holding-name{display:grid;min-width:0;overflow-wrap:anywhere;white-space:normal}
+#providerOverview .asset-jump small{color:var(--muted);font-weight:500}
+#providerOverview .asset-jump .provider-holding-right{display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;max-width:none}
+#providerOverview .asset-jump strong{white-space:normal;overflow-wrap:anywhere;min-width:0}
+#mainContent :is(#positionList,#bookingList) .list-frame,
+#mainContent :is(#positionOverview:has(.position-entry),#bookingPanel:has(.booking-management-row)){
+ background:transparent;border:0;box-shadow:none;padding-inline:0
+}
+#positionList .position-entry,#bookingList .booking-management-row{border:0;background:var(--surface-container);border-radius:16px;margin-block-end:12px}
+#positionList .position-detail-actions{display:block;grid-column:1/-1;min-width:0}
+#positionList details.holding-expand{margin:0;padding:0 12px;min-width:0;width:100%}
+#positionList .holding-expand>summary{display:flex;align-items:center;min-height:48px}
+#positionList .holding-expand>summary::after{content:'＋';margin-inline-start:auto}
+#positionList .holding-expand[open]>summary::after{content:'−'}
+#positionList .provider-position-detail{min-width:0;overflow-wrap:anywhere}
+#positionList .holding-quantity,#bookingList .quantity-display{white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#positionList .holding-quantity{display:block;color:var(--ink);font-weight:600}
+#positionList .position-actions{padding-block:4px;display:flex;flex-wrap:wrap;gap:6px}
+#positionList .position-actions button{min-height:48px}
+#bookingsPage .booking-filter-tools{gap:8px;margin-bottom:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr))}
+#bookingsPage :is(#savedBookingFilter,#importBatchManagement){margin:4px 0;padding:0 8px;border:0;box-shadow:none;background:transparent}
+#bookingsPage :is(#savedBookingFilter,#importBatchManagement)>summary{min-height:48px;padding-block:8px}
+#bookingList .booking-direct-actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap;padding:0 12px}
+#bookingList .booking-direct-actions button{padding:4px 8px;min-height:48px}
+.history-span{display:flex;align-items:flex-start;max-width:100%;min-width:0;flex:1}
+.history-span #historyInfoToggle{margin-top:-12px}
+#historyChart .chart-plot{border:none;box-shadow:none}
+@media(max-width:600px){
+ #bookingsPage .booking-filter-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #bookingsPage .booking-filter-tools>.field:first-child{grid-column:1/-1}
+ #bookingsPage .booking-filter-tools :is(input,select){min-width:0;width:100%;min-height:48px}
+}
+#positionList .position-detail-grid{border-radius:0}
+#positionList .position-detail-stat strong{color:var(--ink)}
+#positionList :is(.provider-position-detail,.holding-expand>summary,.position-booking-history>summary){background:transparent}
+@media(max-width:720px){
+ #mainContent:has(#dashboardPage.active #onboarding.hidden){padding-block-start:12px}
+}
+#positionList .holding-facts dd,#bookingList .holding-facts dd{color:var(--ink)}
+#positionList .position-history-compact>summary{color:var(--muted)}
+#positionList .position-history-compact{background:transparent;border:0}
+#positionList .position-entry>.holding-row{padding-inline:10px}
+#positionList .provider-position-detail>.link-button,#historyPage #localBenchmark :is(button,select){min-height:44px;min-width:44px}
+#positionList .position-direct-remove{color:var(--danger);border:none;background:transparent;cursor:pointer;font:inherit}
+#positionList .position-detail-note,#positionList .position-detail-source{font-size:12px;line-height:1.5}
+#positionList .position-detail-actions{margin-inline:0}
+#bookingList .booking-management-row{padding-inline:10px}
+#bookingList .booking-direct-actions{padding:0}

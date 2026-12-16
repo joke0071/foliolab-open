@@ -18,8 +18,8 @@ const disk=page=>page.evaluate(async()=>{
 });
 const ready=page=>page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
 const closed=page=>page.locator('#editDialog').waitFor({state:'hidden'});
-async function pick(page,files=six){
- const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator('#onboarding [data-action=start-csv-import]').click()]);
+async function pick(page,files=six,trigger='#onboarding [data-action=start-csv-import]'){
+ const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator(trigger).click()]);
  await chooser.setFiles(files);
 }
 async function preview(page){
@@ -48,6 +48,15 @@ async function layout(page,error){
   };
  },error);
  assert.deepEqual(checks,{contained:true,stable:true,controls:true,scroll:true,width:true,feedback:true});
+}
+
+export async function settlements(p,show){
+ const nav=tab=>p.locator('#mobileNav [data-page='+tab+']:visible,#sidebarNav [data-page='+tab+']:visible').click();
+ const previous=await p.locator('#mobileNav [aria-current=page]').getAttribute('data-page');
+ await nav('more');
+ await p.locator('#sectionNav [data-section=moreAccounts]').click();
+ await p.locator('#accountSettlements').setChecked(show);
+ await nav(previous);
 }
 
 export async function firstCSV(browser,base){
@@ -202,20 +211,20 @@ export async function csvCashCoverage(browser,base){
   assert.equal(saved.positions.find(p=>p.cashOpenFrom).quantityExact,'200');
   const leak=/Kontostand offen|Kontoauszug prüfen|Verfügbarkeit nicht hinterlegt/;
   assert.doesNotMatch(await p.locator('body').innerText(),leak);
-  assert.equal(await p.locator('#dashboardSettlements').isChecked(),false);
-  await p.locator('#dashboardSettlements').check();
+  assert.equal(await p.locator('#accountSettlements').isChecked(),false);
+  await settlements(p,true);
   assert.match(await p.locator('#totalHint').textContent(),/Kontostand offen/);
   assert.doesNotMatch(await p.locator('#totalValue').textContent(),/200/);
   await p.goto(new URL('?page=positions',base).href);await ready(p);
   await p.locator('.position-entry').first().waitFor();
-  assert.ok(await p.locator('#positionsSettlements').isChecked());
+  assert.ok(await p.locator('#accountSettlements').isChecked());
   assert.equal(await p.locator('.position-entry').count(),2);
-  await p.locator('#positionsSettlements').uncheck();
+  await settlements(p,false);
   assert.equal(await p.locator('.position-entry').count(),1);
   assert.doesNotMatch(await p.locator('body').innerText(),leak);
   await p.reload();await ready(p);
-  assert.equal(await p.locator('#positionsSettlements').isChecked(),false);
-  await p.locator('#positionsSettlements').check();
+  assert.equal(await p.locator('#accountSettlements').isChecked(),false);
+  await settlements(p,true);
   await p.locator('#positionFilterPanel>summary').click();
   await p.selectOption('#positionArchiveFilter','all');
   assert.equal(await p.locator('.position-entry').count(),4);
@@ -253,7 +262,10 @@ export async function mixedSettlementView(browser,base){
   const initial=await disk(p);
   const deposit={...bitpandaCreditRow,'Amount Fiat':'200','Amount Asset':'200',Fee:'0','Tax Fiat':'0'};
   const {depot,flatexCash}=await import('./p0-multi-csv-fixture.mjs');
-  await pick(p,[depot,flatexCash,bitpandaCreditFile([deposit,{...bitpandaDependentPurchase,'Tax Fiat':'2'}])]);
+  assert.ok(await p.locator('#onboarding').isHidden());
+  await p.locator('#mobileNav [data-page=bookings]').click();
+  await pick(p,[depot,flatexCash,bitpandaCreditFile([deposit,{...bitpandaDependentPurchase,'Tax Fiat':'2'}])],'#openCSVImport');
+
   await p.locator('[data-cash-review]').waitFor();
   await p.locator('#saveDialog').click();await closed(p);
   const saved=await disk(p);
@@ -263,19 +275,20 @@ export async function mixedSettlementView(browser,base){
   assert.equal(m.positions.find(x=>x.id===before.id).quantityExact,'43');
   const hidden=m.positions.filter(x=>x.id!==before.id&&x.kind==='cash');
   assert.equal(hidden.length,2);
+  await p.locator('#mobileNav [data-page=dashboard]').click();
   const visible=async(show)=>{
    await p.reload();await ready(p);
-   assert.equal(await p.locator('#dashboardSettlements').isChecked(),show);
+   assert.equal(await p.locator('#accountSettlements').isChecked(),show);
    assert.match(await p.locator('#totalValue').innerText(),show?/121,25/:/43,00/);
    assert.match(await p.locator('#totalHint').innerText(),/ohne Kurs/);
    assert.equal((await p.locator('#totalHint').innerText()).includes('Kontostand offen'),show);
    assert.match(await p.locator('#providerOverview').textContent(),/Synthetic Reserve/);
    for(const x of hidden)assert.equal(await p.locator('#providerOverview [data-position-id="'+x.id+'"]').count(),show?1:0);
    await p.locator('#mobileNav [data-page=positions]').click();
-   assert.equal(await p.locator('#positionsSettlements').isChecked(),show);
+   assert.equal(await p.locator('#accountSettlements').isChecked(),show);
    assert.equal(await p.locator('.position-entry').count(),show?4:2);
    assert.equal(await p.locator('.position-entry[data-position-id="'+before.id+'"]').count(),1);
-   await p.locator('#positionsSettlements').setChecked(!show);
+   await settlements(p,!show);
    await p.locator('#mobileNav [data-page=dashboard]').click();
    assert.deepEqual(await disk(p),saved);
   };

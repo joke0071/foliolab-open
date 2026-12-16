@@ -108,7 +108,7 @@ export async function accountAllocationBrowserContract({p,record,engine,touch=fa
  const rows=p.locator('#providerOverview .has-account-allocation');
  await setup('known');const before=await record();
  assert.equal(await rows.count(),4);
- const separators=p.locator('#providerOverview :is(.provider-accordion,.provider-row,.provider-account,.provider-position-accordion,.cash-terms-overview)');
+ const separators=p.locator('#providerOverview :is(.provider-accordion,.provider-row,.provider-account,.asset-jump,.cash-terms-overview)');
  assert.ok(await separators.evaluateAll(nodes=>nodes.every(node=>{
   const style=getComputedStyle(node);
   return style.borderTopWidth==='0px'&&style.borderBottomWidth==='0px';
@@ -129,21 +129,26 @@ export async function accountAllocationBrowserContract({p,record,engine,touch=fa
   assert.deepEqual(await p.evaluate(async()=>(await axe.run('#providerOverview',{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)}))),[]);
   await rows.first().scrollIntoViewIfNeeded();await p.screenshot({path:dir+'/'+engine+'-'+width+'.png'});scans.push({width,result:'PASS'});
  }
- stage('keyboard-touch-text');const first=rows.first();await first.focus();await p.keyboard.press('Enter');assert.equal(await first.locator('..').getAttribute('open'),'');
- await p.keyboard.press('Enter');assert.equal(await first.locator('..').getAttribute('open'),null);
- await (touch?first.tap():first.click());assert.equal(await first.locator('..').getAttribute('open'),'');await (touch?first.tap():first.click());
+ stage('keyboard-touch-text');const first=rows.first();
+ for(const keyboard of [true,false]){
+  if(keyboard){await first.focus();await p.keyboard.press('Enter');}else await (touch?first.tap():first.click());
+  await p.locator('#positionList .holding-expand[open] .provider-position-detail').waitFor();
+  assert.ok(await p.locator('.holding-expand[open]>summary').evaluate(e=>e===document.activeElement));
+  await p.goBack();await first.waitFor();
+  assert.ok(await first.evaluate(e=>e===document.activeElement));
+ }
  assert.equal(await first.locator('.account-allocation button,.account-allocation [tabindex]').count(),0);
  await p.setViewportSize({width:320,height:850});
  await p.evaluate(()=>document.documentElement.style.fontSize='200%');
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'200% CSS system-text approximation overflow');
  assert.deepEqual(await record(),before,'all quantities/journals/raw/revision/settings unchanged');
  await setup('unknown');const unknownBefore=await record();
- assert.deepEqual(await rows.locator('.account-allocation>span').allTextContents(),['–','–','–','–']);
+ assert.deepEqual(await rows.locator('.account-allocation>span').allTextContents(),[]);
  assert.match(await p.locator('.account-allocation-note').innerText(),/Gewichtung unvollständig/);
  assert.match(await rows.first().getAttribute('aria-label'),/nicht verfügbar/);
  await p.screenshot({path:dir+'/'+engine+'-unknown.png'});assert.deepEqual(await record(),unknownBefore);
  await setup('separate');const separateBefore=await record();
- assert.deepEqual(await rows.locator('.account-allocation>span').allTextContents(),['40 %','30 %','20 %','10 %','–','–']);
+ assert.deepEqual(await rows.locator('.account-allocation>span').allTextContents(),['40 %','30 %','20 %','10 %']);
  assert.equal(await p.locator('#providerOverview .account-allocation-note').count(),0);
  assert.match(await rows.last().getAttribute('aria-label'),/Verbindlichkeit/);
  assert.deepEqual(await record(),separateBefore);

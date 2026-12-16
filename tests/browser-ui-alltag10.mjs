@@ -100,10 +100,12 @@ for(const engine of (process.env.UI_ENGINES||'chromium').split(',')){
   // mouse never long-presses
   await p.evaluate(async s=>{const el=document.querySelector(s),r=el.getBoundingClientRect();el.dispatchEvent(new PointerEvent('pointerdown',{pointerId:9,pointerType:'mouse',bubbles:true,clientX:r.left+20,clientY:r.top+10,button:0}));await new Promise(r=>setTimeout(r,650));el.dispatchEvent(new PointerEvent('pointerup',{pointerId:9,pointerType:'mouse',bubbles:true}));},c.row);assert.equal(await selecting(),0,name+' mouse does not long press');
   // interactive child: no competing gesture
-  if(c.open)assert.equal(await p.locator(c.open).isVisible(),false,name+' normal details are hidden');
+  if(name==='positions')assert.equal(await p.locator(c.open).evaluate(e=>e.open),false,'normal position details stay closed');
+  else if(c.open)assert.equal(await p.locator(c.open).isVisible(),false,name+' normal details are hidden');
   // An independent action works immediately even if the browser emits no ghost click.
   await press(p,c.row);await p.locator(c.done).first().click();assert.equal(await selecting(),0,name+' immediate first Fertig works');
-  if(c.open)assert.equal(await p.locator(c.open).isVisible(),false,name+' Fertig hides details');
+  if(name==='positions')assert.equal(await p.locator(c.open).evaluate(e=>e.open),false,'normal position details stay closed');
+  else if(c.open)assert.equal(await p.locator(c.open).isVisible(),false,name+' Fertig hides details');
   assert.equal(await p.locator(c.manage).evaluate(e=>document.activeElement===e),true,name+' Fertig focus');
   // A layout change may put another row under the same lifting finger.
   await press(p,c.row);

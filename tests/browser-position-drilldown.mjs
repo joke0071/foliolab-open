@@ -21,11 +21,13 @@ try{
   snapshot(m,date);persist(m);
  }),today);
  await page.reload();
- assert.equal(await page.locator('#providerOverview .provider-position-accordion').first().isVisible(),false);
+ assert.equal(await page.locator('#providerOverview .asset-jump').first().isVisible(),false);
  await page.locator('#providerOverview .provider-accordion>summary').first().click();
- assert.equal(await page.locator('#providerOverview .provider-position-accordion').count(),3);
+ assert.equal(await page.locator('#providerOverview .asset-jump').count(),3);
  assert.equal(await page.evaluate(()=>window.__bad),undefined);
- const btc=page.locator('#providerOverview [data-position-id="btc-test"]');
+ const jump=id=>page.locator('#providerOverview .asset-jump[data-position-id="'+id+'"]');
+ const details=id=>page.locator('#positionList [data-position-id="'+id+'"] .holding-expand');
+ const btc=details('btc-test');
  let calls=0;
  await page.route('https://api.coingecko.com/api/v3/coins/bitcoin/market_chart**',route=>{
   calls++;
@@ -33,12 +35,12 @@ try{
   const prices=Array.from({length:365},(_,index)=>[now-(364-index)*864e5,index===364?73000:70000]);
   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({prices})});
  });
- await btc.locator('summary.provider-holding').click();
+ assert.equal(await jump('btc-test').locator('.account-allocation').count(),1);
+ assert.match(await jump('btc-test').innerText(),/35\.000/);
+ await jump('btc-test').click();
  assert.equal(await btc.getAttribute('open'),'');
  await btc.locator('.position-history-chart .chart-plot').waitFor();
- assert.equal(await btc.locator('summary .account-allocation').count(),1,'Allocation ring is retained in the summary');
- assert.match(await btc.locator('summary.provider-holding').innerText(),/35\.000/,'The current EUR value remains visible');
- assert.deepEqual(await btc.locator('.provider-position-detail .position-detail-stat span').allTextContents(),['Bestand','Kurs je Einheit','Einstandswert']);
+ assert.deepEqual(await btc.locator('.provider-position-detail .position-detail-stat span').allTextContents(),['Bestand','Kurs je Einheit']);
  assert.equal(await btc.locator('.provider-position-detail .position-share').count(),0,'No duplicate share bar');
  assert.match(await btc.innerText(),/Kurs je Einheit/);
  assert.match(await btc.innerText(),/Marktkurs je Einheit/);
@@ -58,16 +60,14 @@ try{
  await page.keyboard.press('End');
  assert.match(await btc.locator('.chart-tooltip').innerText(),/73.000/);
  assert.equal(calls,1,'Only one annual history request should serve all chart ranges');
- await btc.locator('summary.provider-holding').click();
+ await btc.locator(':scope>summary').click();
  assert.equal(await btc.getAttribute('open'),null);
- await btc.locator('summary.provider-holding').click();
+ await btc.locator(':scope>summary').click();
  await btc.locator('.position-history-chart .chart-plot').waitFor();
- // A redraw triggered by switching to another tab should retain expansion.
- await page.locator('#mobileNav [data-page="history"]').click();
- await page.locator('#mobileNav [data-page="dashboard"]').click();
- assert.equal(await page.locator('[data-position-id="btc-test"]').getAttribute('open'),'');
- const etf=page.locator('#providerOverview [data-position-id="etf-test"]');
- await etf.locator('summary.provider-holding').focus();await page.keyboard.press('Enter');
+ await page.goBack();await jump('btc-test').waitFor();
+ assert.ok(await jump('btc-test').evaluate(e=>e===document.activeElement));
+ const etf=details('etf-test');
+ await jump('etf-test').press('Enter');
  assert.equal(await etf.getAttribute('open'),'');
  assert.equal(await etf.locator('.position-history-compact').getAttribute('open'),null,'Missing ETF chart stays collapsed');
  await etf.locator('.position-history-compact>summary').click();
@@ -77,8 +77,10 @@ try{
  assert.equal(await etf.locator('[data-action="import-price-history"]').isVisible(),true,'Local CSV action remains reachable in the chart tools');
  await page.keyboard.press('Escape');
  assert.equal(await etf.locator('.position-chart-options').count(),0,'Single CSV action no longer needs nested disclosure');
- const cash=page.locator('#providerOverview [data-position-id="cash-test"]');
- await cash.locator('summary.provider-holding').click();
+ await page.goBack();
+ const cash=details('cash-test');
+ await jump('cash-test').click();
+ for(const item of [btc,etf])if(!await item.evaluate(e=>e.open))await item.locator(':scope>summary').click();
  assert.equal(await cash.locator('.position-history-plot').count(),0,'Cash has no meaningless market-price chart');
  const values=await page.evaluate(async()=>{
   const {grossPositionValueExact}=await import('/src/fx-state.js');
@@ -91,14 +93,14 @@ try{
    await page.setViewportSize({width,height:850});
    const r=await page.evaluate(()=>{
     const outer=document.documentElement.scrollWidth,w=innerWidth;
-    const p=[...document.querySelectorAll('#providerOverview [data-position-id][open] .provider-position-detail')].map(el=>{
+    const p=[...document.querySelectorAll('#positionList .holding-expand[open] .provider-position-detail')].map(el=>{
      const b=el.getBoundingClientRect(),card=el.closest('.panel').getBoundingClientRect();
      return {left:b.left,right:b.right,cardLeft:card.left,cardRight:card.right};
     });
     return {outer,w,p};
    });
    assert.ok(r.outer<=width+1,'horizontal overflow '+width+': '+JSON.stringify(r));
-   assert.ok(r.p.every(v=>v.left>=v.cardLeft-1&&v.right<=v.cardRight+1),'drilldown escapes card '+width+': '+JSON.stringify(r));
+   assert.equal(r.p.length,3);assert.ok(r.p.every(v=>v.left>=v.cardLeft-1&&v.right<=v.cardRight+1),'drilldown escapes card '+width+': '+JSON.stringify(r));
  }
  // Reuse the real renderer and canonical missing-price reproduction. This
  // isolated view must not write a portfolio or trigger a quote request.

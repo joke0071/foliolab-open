@@ -120,9 +120,10 @@ try{
  await p.reload();
  await p.setViewportSize({width:390,height:900});
  await nav(p,'dashboard');
- const row=p.locator('[data-position-id="'+shortHistoryId+'"]');
- await p.locator('.provider-accordion').filter({has:row}).locator(':scope > summary').click();
- await row.locator(':scope > summary').click();
+ const row=p.locator('#positionList [data-position-id="'+shortHistoryId+'"] .holding-expand');
+ const jump=p.locator('.asset-jump[data-position-id="'+shortHistoryId+'"]');
+ await p.locator('.provider-accordion').filter({has:jump}).locator(':scope > summary').click();
+ await jump.click();
  await row.locator('.position-history-chart .chart-plot').waitFor();
  assert.deepEqual(await row.locator('.position-period-presets button').allTextContents(),['7 T']);
  assert.equal(await row.locator('[data-position-range="365"]').count(),0);
@@ -131,7 +132,7 @@ try{
  assert.equal(await replaceHistory.isVisible(),false);
  await csvTools.press('Enter');
  assert.equal(await replaceHistory.isVisible(),true);
- await scan(p,'[data-position-id="'+shortHistoryId+'"]','controlled offline position periods and CSV menu');
+ await scan(p,'#positionList [data-position-id="'+shortHistoryId+'"]','controlled offline position periods and CSV menu');
  await replaceHistory.press('Escape');
  assert.equal(await csvTools.evaluate(el=>document.activeElement===el),true);
  assert.deepEqual(await readRecord(),beforeChartTools,'opening chart tools must not persist financial data');

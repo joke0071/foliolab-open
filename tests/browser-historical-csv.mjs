@@ -6,7 +6,7 @@ const page=await legacyPage(browser,{viewport:{width:390,height:850}});
 const day=n=>new Date(Date.now()-n*86400000).toISOString().slice(0,10);
 const getModel=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('foliolab-open-v1')));
 async function chooseCSV(csv,accept=true){
- const position=page.locator('[data-position-id="etf-csv"]');
+ const position=page.locator('#positionList [data-position-id="etf-csv"] .holding-expand');
  const button=position.locator('[data-action="import-price-history"]');
  if(!await button.isVisible())await position.locator('.position-period-more > summary').click();
  await button.waitFor({state:'visible'});
@@ -30,7 +30,7 @@ try{
  }));
  await page.reload();
  await page.locator('#providerOverview .provider-accordion>summary').click();
- await page.locator('[data-position-id="etf-csv"]>summary').click();
+ await page.locator('#providerOverview .asset-jump[data-position-id="etf-csv"]').click();
  assert.equal(await page.locator('.position-history-compact').getAttribute('open'),null);
  await page.locator('.position-history-compact>summary').click();
  assert.match(await page.locator('.position-history-unavailable').innerText(),/Kein nativer Kursverlauf/);
@@ -42,7 +42,7 @@ try{
  assert.equal(after.priceHistories['etf-csv'].points.length,3);
  assert.equal(after.positions[0].quantityExact,before.positions[0].quantityExact);
  assert.equal(after.positions[0].price,before.positions[0].price);
- assert.match(await page.locator('[data-position-id="etf-csv"]').innerText(),/nicht unabhängig verifiziert/);
+ assert.match(await page.locator('#positionList [data-position-id="etf-csv"] .holding-expand').innerText(),/nicht unabhängig verifiziert/);
  await page.locator('.position-history-chart .chart-plot').focus();
  await page.keyboard.press('End');
  assert.match(await page.locator('.position-history-chart .chart-tooltip').innerText(),/86,20/);
@@ -55,7 +55,8 @@ try{
  await page.locator('#positionTools-etf-csv').waitFor({state:'hidden'});
  await page.locator('#mobileNav [data-page="history"]').click();
  await page.locator('#mobileNav [data-page="dashboard"]').click();
- const row=page.locator('[data-position-id="etf-csv"]');
+ await page.locator('#providerOverview .asset-jump[data-position-id="etf-csv"]').click();
+ const row=page.locator('#positionList [data-position-id="etf-csv"] .holding-expand');
  assert.equal(await row.getAttribute('open'),'');
  await row.locator('.position-history-chart .chart-plot').waitFor();
  assert.match(await row.innerText(),/CSV-Daten/);

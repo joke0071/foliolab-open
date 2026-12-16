@@ -100,6 +100,7 @@ export function instrumentAllocationMarkup(report,{esc,money,limit}){
 
 /** Static graphic and readable text; the enclosing summary remains the only control. */
 export function renderAccountAllocation(share,esc){
+ if(!Number.isFinite(share?.percent))return '';
  const arc=share.percent===null?'':'<circle cx="20" cy="20" r="16" pathLength="100" fill="none" stroke="currentColor" stroke-width="4" transform="rotate(-90 20 20)" stroke-dasharray="'+share.percent.toFixed(8)+' '+(100-share.percent).toFixed(8)+'"/>';
  return '<span class="account-allocation" role="img" aria-label="'+esc(share.name)+'"><svg viewBox="0 0 40 40" aria-hidden="true" focusable="false"><circle cx="20" cy="20" r="16" fill="none" stroke="currentColor" stroke-width="4" class="account-allocation-track"/>'+arc+'</svg><span aria-hidden="true">'+esc(share.label)+'</span></span>';
 }

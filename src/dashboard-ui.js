@@ -1,9 +1,10 @@
+import {settlementView} from './csv-holdings.js';
 import {positionValueLabel,aggregateValuePresentation} from './quote-quality.js';
 import {cashTermsAccountHint,isCashAccount,simpleCashHolding} from './cash-terms-ui.js';
 import {historicalWealthView} from './historical-portfolio-value.js';
 import {signedPositionValueExact} from './fx-state.js';
 import {units,exact} from './decimal.js';
-import {calendarDateLabel,compactMoney as compactAmount,euroFormatter,svg} from './format.js';
+import {exactQuantityLabel,calendarDateLabel,compactMoney as compactAmount,euroFormatter,svg} from './format.js';
 import {accountAllocation,renderAccountAllocation} from './allocation-ui.js';
 /** Presentation-only dashboard helpers. Never imply performance when only wealth history exists. */
 export {compactAmount};
@@ -118,17 +119,18 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
           (account.type==='savings'?'<button type="button" class="btn outline" data-action="cash-interest" data-id="'+id+'">Zinsen buchen</button>':'')+
           (cash.currency==='EUR'?'<button type="button" class="btn outline" data-action="cash-move" data-id="'+id+'">Umbuchen</button>':'')+
           '<button type="button" class="btn outline" data-action="edit-account" data-id="'+esc(account.id)+'">Konditionen bearbeiten</button></div>'+
-          '<div class="provider-position-detail" data-position-detail="'+id+'"></div></details>';
+          '<button type="button" class="link-button asset-jump">Position ansehen</button></details>';
       }
       const palette=accountPalette(positions);
       const allocation=accountAllocation(positions,valueEUR,{depot:account.type==='securities'});
       const holdings=positions.map(p=>{
-        const id=esc(p.id),opened=expandedPositions.has(p.id);
         const share=allocation.shares.get(p);
-        return '<details class="provider-position-accordion" data-asset-kind="'+esc(p.kind)+'" data-position-id="'+id+'"'+(opened?' open':'')+'>'+
-          '<summary class="provider-holding has-account-allocation" aria-label="'+esc(p.name)+': Details '+(opened?'einklappen':'aufklappen')+' · '+esc(share.name)+'"><span class="provider-holding-name">'+esc(p.name)+'</span>'+
-          '<span class="provider-holding-right"><strong>'+esc(positionValueLabel(p,valueEUR(p),money))+'</strong>'+renderAccountAllocation(share,esc)+'<span class="provider-position-chevron" aria-hidden="true"></span></span></summary>'+
-          '<div class="provider-position-detail" data-position-detail="'+id+'"></div></details>';
+        const quantity=exactQuantityLabel(p.quantityExact??p.quantity)+' '+(p.symbol||(p.kind==='cash'?p.currency:'Stk.'));
+        const value=positionValueLabel(p,valueEUR(p),money);
+        const label=[p.name,quantity,value,share.name,'Position ansehen'].join(' · ');
+        return '<button type="button" class="provider-holding has-account-allocation asset-jump" data-position-id="'+esc(p.id)+'" data-asset-kind="'+esc(p.kind)+'" aria-label="'+esc(label)+'">'+
+         '<span class="provider-holding-name">'+esc(p.name)+'<small>'+esc(quantity)+'</small></span>'+
+         '<span class="provider-holding-right"><strong>'+esc(value)+'</strong>'+renderAccountAllocation(share,esc)+'</span></button>';
       }).join('');
       let head='';
       if(account!==summaryAccount){
@@ -175,8 +177,55 @@ function eurAxisLabels(values){
  return values.map(value=>formatter.format(value/divisor)+unit);
 }
 
+// Project the already replayed journal for the EUR line only. Never feed
+// this display series into performance, flows or the journal itself.
+export function balanceChartView(wealth,model,show,basis='auto'){
+ const visible=settlementView(model,show);
+ if(visible===model)return wealth;
+ const ids=new Set(visible.positions.map(p=>p.id));
+ const hidden=new Set(model.positions.filter(p=>!ids.has(p.id)).map(p=>p.id));
+ const days=wealth.projection.days.map(day=>{
+  const components=day.components.filter(c=>!hidden.has(c.positionId));
+  const missing=day.missing.filter(c=>!hidden.has(c.positionId));
+  const complete=components.length>0&&!missing.length;
+  const known=complete||components.some(c=>c.quantityExact!=='0');
+  const sum=known?exact(components.reduce((n,c)=>n+units(c.valueEURExact),0n)):null;
+  return {date:day.date,components,missing,totalEURExact:complete?sum:null,partialEURExact:sum,coverage:complete?'reconstructed':'partial'};
+ });
+ const partial=basis==='partial'||!days.some(d=>d.totalEURExact!==null);
+ const samples=[];
+ for(const day of days){
+  const totalEURExact=partial?day.partialEURExact:day.totalEURExact;
+  if(totalEURExact===null)continue;
+  const prev=samples.at(-1);
+  const breakBefore=!!prev&&(Date.parse(day.date)-Date.parse(prev.date)!==864e5||day.missing.length>0||prev.missing.length>0);
+  samples.push({...day,totalEURExact,breakBefore,detail:day.missing.length?'Bekannte Teilsumme':''});
+ }
+ return {samples,projection:{days},basis:partial?'partial':'reconstructed'};
+}
+
+function coverageLabel(s){
+ if(s.estimated)return 'Stückpreise interpoliert';
+ if(s.coverage==='partial'||s.detail?.startsWith('Bekannte Teilsumme')){
+  const price=s.missing?.some(item=>/kurs|bewertung fehlt/i.test(item.reason));
+  return 'Bekannte Teilsumme · '+(price?'historische Kurse unvollständig':'Daten unvollständig');
+ }
+ if(s.evidenceKind==='checkpoint')return 'Einzelner Kontrollpunkt';
+ if(s.coverage==='reconstructed')return '';
+ return [...new Set(String(s.detail||'').split(' · ').map(v=>v.trim().replace(/\s+/g,' ')).filter(Boolean))].slice(0,1).join('');
+}
+
 export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=compactAmount,comparison=null,comparisonLabel='Kapitalreferenz',comparisonNote='Startvermögen + Nettozuflüsse im Zeitraum. Seit Beginn netto eingezahltes Kapital und Einstandswerte sind eigene Größen.',disjoint=false,display='auto',estimates=[],connectObservations=false,edgeDates=false,axisDateLabel=dateLabel,chartLabel="Interaktiver Vermögensverlauf. Pfeiltasten links und rechts zeigen Bewertungen.",preserveDates=null}){
  if(!samples?.length)return '<p class="chart-zero">Für den Verlauf fehlen historische Kurse oder Bestandsnachweise.</p>';
+ // Inspect consecutive calendar days before decimation, not sampled pixels.
+ if(edgeDates){
+  samples=samples.map((row,i)=>{
+   const prev=samples[i-1];
+   if(!prev||Date.parse(row.date)-Date.parse(prev.date)===864e5&&![row,prev].some(x=>x.coverage==='partial'))return row;
+   disjoint=true;
+   return {...row,breakBefore:true};
+  });
+ }
  if(estimates.length){
   // Merge only into this local drawing copy. Include extrema in the axes and
   // place each estimate by its actual date, never by a pixel midpoint.
@@ -220,7 +269,7 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  const points=sampled.map((s,i)=>({
    x:timeSpan?xPad+(Date.parse(s.date)-firstTime)/timeSpan*(width-xPad*2):width/2,
    y:pad+(yMax-values[i])/range*(height-pad*2),
-   value:(s.estimated?'≈ ':'')+money(values[i]),date:dateLabel(s.date),...(s.detail?{detail:String(s.detail)}:{})
+   value:(s.estimated?'≈ ':'')+money(values[i]),date:dateLabel(s.date),...(s.detail?{detail:edgeDates?coverageLabel(s):String(s.detail)}:{})
  }));
  const coords=p=>p.x.toFixed(2)+' '+p.y.toFixed(2);
  const solid=[],dashed=[];
@@ -242,7 +291,7 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
  if(display!=='points'&&(connectObservations||sampled.length<=8)){
   for(let i=1;i<sampled.length;i++){
    const pair=[sampled[i-1],sampled[i]];
-   if(pair[0].date===pair[1].date||!pair.every(s=>s.evidenceKind==='observed'&&(connectObservations||['observed','manual'].includes(s.valuationStatus))))continue;
+   if(edgeDates||Date.parse(pair[1].date)-Date.parse(pair[0].date)!==864e5||!pair.every(s=>s.evidenceKind==='observed'&&(connectObservations||['observed','manual'].includes(s.valuationStatus))))continue;
    links.push('M'+points[i-1].x+' '+points[i-1].y+' L'+points[i].x+' '+points[i].y);
   }
  }
@@ -301,7 +350,7 @@ export function attachChartInteractions(container) {
    if(point.compareValue){
     const comparison=document.createElement('span');
     comparison.dataset.chartComparisonValue='';
-    comparison.textContent=point.compareValue;tip.append(comparison);
+    comparison.textContent=point.compareValue;value.append(' · ',comparison);
    }
    const details=document.createElement('div');details.className='chart-tooltip-detail';
    if(point.detail&&point.detail!=='Erfasster Kontrollpunkt, keine interpolierte Tagesbewertung'){
