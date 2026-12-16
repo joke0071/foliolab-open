@@ -3188,10 +3188,10 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
    navigation from an inline disclosure independently of the leading icon. */
 #morePage .settings-glyph{
  display:inline-grid;place-items:center;flex:0 0 auto;width:28px;height:28px;
- border-radius:9px;background:linear-gradient(125deg,#e5eaf9,#e0f1f1);color:#375675
+ border-radius:9px;background:var(--tonal);color:var(--on-tonal)
 }
 #morePage .settings-glyph svg{
- width:17px;height:17px;padding:0;background:transparent;stroke:url(#accent-more)
+ width:17px;height:17px;padding:0;background:transparent;stroke:currentColor
 }
 #morePage .panel details>summary{column-gap:9px}
 #morePage .panel details:not([data-view-title],:where(#dataImportTools))>summary .settings-glyph{
@@ -3386,11 +3386,6 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 @media(max-width:720px){.system-status-row{flex-direction:column;align-items:flex-start;align-content:flex-start;justify-content:center}}
 .system-account-link{color:var(--muted);font-size:clamp(.625rem,3.15vw,.8125rem)}
 .system-heading-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-#toggleFullscreen:not([hidden]){
- display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 12px;
- border:0;border-radius:16px;background:transparent;color:var(--primary);font-size:.875rem;font-weight:600;cursor:pointer
-}
-#toggleFullscreen[aria-pressed=false] .fullscreen-exit,#toggleFullscreen[aria-pressed=true] .fullscreen-enter{display:none}
 #systemHeader #installButtonMobile:not([hidden]){
  display:inline-flex;align-items:center;justify-content:center;gap:4px;flex-shrink:0;width:auto;height:auto;
  min-height:44px;min-width:44px;margin:0;padding:0;border:0;background:transparent;
@@ -4114,7 +4109,6 @@ body{font-variant-numeric:tabular-nums}
  #systemHeader .system-heading{grid-template-columns:1fr}
 }
 #deviceDisplay fieldset{border:0;margin:0;padding:0;min-width:0;width:152px}
-#deviceDisplay #toggleFullscreen:not([hidden]){width:48px;justify-content:center}
 .theme-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0 var(--segment-inset)}
 #deviceDisplay .theme-options label{position:relative;display:grid;align-items:center;min-height:48px;margin:0;cursor:pointer}
 #deviceDisplay .theme-options input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
@@ -4167,7 +4161,6 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
  border-block:3px solid transparent;background-clip:padding-box
 }
 
-#toggleFullscreen:not([hidden]):is(:hover,[aria-pressed=true]){background:var(--surface-high)}
 #accountCommands{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
 #accountCommands #accountActions{margin:0}
 #accountSetupIntro #accountCommands{margin-top:12px}
@@ -4383,3 +4376,17 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 .csv-settlements label { display: flex; align-items: center; gap: .6rem; min-height: 44px; cursor: pointer; font-size: .93rem; }
 .csv-settlements input { width: 1.15rem; height: 1.15rem; flex: none; margin: 0; }
 .csv-settlements small { display: block; line-height: 1.45; }
+
+/* Keep the gutter in the scrolling panel, separate from the sticky bar. */
+#mainContent #sectionNav:has([data-section=moreAccounts]){margin-bottom:0}
+#mainContent #morePage.active{padding-block-start:12px}
+#morePage #dataSourcesPanel:not(.section-container){
+ padding:0;border:0;background:transparent;box-shadow:none;border-radius:0
+}
+#morePage #dataSourcesPanel:not(.section-container) .data-source-groups{gap:12px}
+#morePage #dataSourcesPanel:not(.section-container) .data-source-groups>[data-view-title]{
+ margin:0;padding:0 12px;border:0;border-radius:16px;background:var(--surface);box-shadow:none
+}
+#morePage #dataSourcesPanel:not(.section-container) .source-detail>summary{background:transparent;border:0}
+#morePage #dataSourcesPanel:not(.section-container) #refreshPreference{padding-block:12px}
+#morePage #providerSettings .account-evidence>summary .wallet-glyph svg{width:14px;height:14px}

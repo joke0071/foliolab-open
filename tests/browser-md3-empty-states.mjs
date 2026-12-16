@@ -81,20 +81,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await visible('#deviceDisplay');
    await page.locator('#sectionNav [data-section=moreData]').click();
    await visible('#deviceDisplay');
-   const fullscreenSupported=await page.evaluate(()=>document.fullscreenEnabled&&
-    typeof document.documentElement.requestFullscreen==='function'&&typeof document.exitFullscreen==='function');
-   assert.equal(await header.locator('#toggleFullscreen').count(),1);
-   const fullscreen=page.locator('#deviceDisplay #toggleFullscreen');
-   assert.equal(await fullscreen.isVisible(),fullscreenSupported);
-   if(fullscreenSupported){
-    // Read the rendered dimensions directly. Firefox boundingBox subtracts
-    // rounded quad endpoints, losing precision at fractional scroll offsets.
-    const size=await fullscreen.evaluate(el=>el.getBoundingClientRect().toJSON());
-    assert.ok(size.width>=48&&size.height>=48,JSON.stringify({engine,width,filled,size}));
-    assert.equal(await fullscreen.getAttribute('aria-pressed'),'false');
-    assert.equal(await fullscreen.locator('.fullscreen-enter').isVisible(),true);
-    assert.equal(await fullscreen.locator('.fullscreen-exit').isVisible(),false);
-   }
+   assert.equal(await page.locator('#toggleFullscreen').count(),0);
    await page.locator('#sectionNav [data-section=moreAccounts]').click();
    const geometry=await header.locator('.system-heading').evaluate(element=>{
     const line=element.getBoundingClientRect();
@@ -418,6 +405,7 @@ async function checkProviders(context,engine){
   for(const [key,name] of [['bittr','Bittr'],['kraken','Import umbenannt'],['ledger','Ledger Live'],['flatex','Flatex AT'],['bitpanda','Bitpanda'],['custom','Kein Kraken']]){
    const id=key==='kraken'?'csv-p-'+sharedSourceKey(key):key;
    m.providers.push(createProvider({id,name,type:key==='bitpanda'?'broker':'other'}));
+   if(key==='ledger')m.accounts.push(createAccount({providerId:id,name:'Wallet',type:'wallet'},m));
    if(key==='bittr')for(const [name,type] of [['Bittr','exchange'],['Spot','exchange'],['Fiatkonto EUR','checking'],['Earn','exchange']]){
     const account=createAccount({providerId:id,name,type},m);
     m.accounts.push(account);
@@ -474,6 +462,25 @@ async function checkProviders(context,engine){
    for(const tab of ['Data','Privacy','Sources','Accounts']){
     await page.locator('[data-section=more'+tab+']').press('Enter');
     assert.equal(await page.locator('#systemSourceStatus').isVisible(),tab==='Sources');
+    assert.ok(await page.evaluate(()=>{
+     const title=document.querySelector('#systemTitle').getBoundingClientRect();
+     const line=document.querySelector('.system-heading').getBoundingClientRect();
+     const theme=document.querySelector('#deviceDisplay fieldset').getBoundingClientRect();
+     return !document.querySelector('#toggleFullscreen')&&Math.abs(theme.right-line.right)<1&&
+      title.right<=theme.left&&title.bottom>theme.top&&title.top<theme.bottom&&
+      getComputedStyle(document.querySelector('#morePage')).paddingTop==='12px'&&document.documentElement.scrollWidth<=innerWidth;
+    }),tab+' theme alignment and content gutter '+width);
+    if(tab==='Sources'){
+     assert.ok(await page.locator('#dataSourcesPanel').evaluate(el=>{
+      const cards=[...el.querySelectorAll('.data-source-groups>[data-view-title]')];
+      return getComputedStyle(el).borderTopWidth==='0px'&&cards.length===5&&cards.every((card,i)=>{
+       const s=getComputedStyle(card),box=card.getBoundingClientRect(),icon=card.querySelector(':scope>summary .settings-glyph');
+       return s.borderRadius==='16px'&&s.backgroundColor!=='rgba(0, 0, 0, 0)'&&
+        (!i||Math.abs(box.top-cards[i-1].getBoundingClientRect().bottom-12)<1)&&
+        (!icon||getComputedStyle(icon).backgroundImage==='none');
+      });
+     }),'five source cards '+width);
+    }
     const active=page.locator('#sectionNav a[aria-current] span');
     assert.ok(await active.evaluate(el=>{
      const box=el.getBoundingClientRect(),a=el.parentElement.getBoundingClientRect(),line=getComputedStyle(el,'::after');
@@ -489,6 +496,9 @@ async function checkProviders(context,engine){
     const trigger=provider.locator(':scope > summary');
     if(await provider.evaluate(el=>el.open))await trigger.press('Enter');
     await trigger.press('Enter');assert.ok(await provider.evaluate(el=>el.open));
+    if(await provider.getAttribute('data-provider-settings')==='ledger'){
+     assert.ok(await provider.locator('.wallet-glyph').evaluate(el=>getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'&&el.querySelector('svg').getBoundingClientRect().width===14));
+    }
     if(await provider.getAttribute('data-provider-settings')==='custom'){
      const confirm=page.waitForEvent('dialog').then(async d=>{const message=d.message();await d.dismiss();return message;});
      await provider.locator('[data-action=delete-provider]').click();

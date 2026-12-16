@@ -25,45 +25,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.deepEqual(manifest.display_override,['fullscreen','standalone']);
   assert.equal(manifest.start_url,'./');
   assert.equal(manifest.scope,'./');
-  assert.equal(await page.locator('#systemHeader #toggleFullscreen').count(),1);
-  assert.equal(await page.locator('#deviceDisplay #toggleFullscreen').count(),1);
-  assert.equal(await page.locator('.panel:has(#moreAccounts) #toggleFullscreen').count(),0);
-  assert.equal(await page.locator('#sectionNav [aria-current=page]').getAttribute('data-section'),'moreData');
-  const record=()=>page.evaluate(async()=>{
-   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
-   const db=await openPortfolioDB();
-   try{return await readPortfolioRecord(db);}finally{db.close();}
-  });
-  if(await button.isVisible()){
-   const before=await record();
-   assert.equal(await button.innerText(),'');
-   assert.equal(await button.getAttribute('title'),'Vollbild umschalten');
-   assert.ok(await button.evaluate(el=>el.offsetWidth>=48&&el.offsetHeight>=48&&el.scrollWidth<=el.clientWidth));
-   assert.equal(await button.getAttribute('aria-label'),'Vollbild umschalten');
-   const corners=async active=>{
-    assert.equal(await button.locator('.fullscreen-enter').isVisible(),!active);
-    assert.equal(await button.locator('.fullscreen-exit').isVisible(),active);
-   };
-   await corners(false);
-   await button.tap();
-   await page.waitForFunction(()=>document.fullscreenElement===document.documentElement);
-   await page.locator('#toggleFullscreen[aria-pressed=true]').waitFor();
-   await corners(true);
-   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-   await button.press('Enter');
-   await page.waitForFunction(()=>document.fullscreenElement===null);
-   await page.locator('#toggleFullscreen[aria-pressed=false]').waitFor();
-   await corners(false);
-   await button.press('Enter');
-   await page.waitForFunction(()=>document.fullscreenElement===document.documentElement);
-   await page.evaluate(()=>document.exitFullscreen());
-   await page.locator('#toggleFullscreen[aria-pressed=false]').waitFor();
-   assert.deepEqual(await record(),before);
-   console.log(engine+' · echte Fullscreen-API · Tap, Enter, externer Ausstieg · IndexedDB unverändert');
-  }else{
-   assert.ok(await page.evaluate(()=>!document.fullscreenEnabled||typeof document.documentElement.requestFullscreen!=='function'||typeof document.exitFullscreen!=='function'));
-   console.log(engine+' · Fullscreen-API in dieser Browserumgebung nicht verfügbar');
-  }
+  assert.equal(await button.count(),0);
+  assert.equal(await page.locator('#deviceDisplay input').count(),3);
   await session.context.close();
 
   const native=await setup(query=>{

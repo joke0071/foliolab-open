@@ -20,11 +20,7 @@ export async function deviceThemeContract(page,nav,ready,engine,out){
  const boxes=await page.locator('#deviceDisplay input').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()));
  assert.equal(boxes.length,3);
  assert.ok(boxes.every((r,i)=>r.width>=48&&r.height>=48&&(!i||boxes[i-1].right<=r.left+.01)),JSON.stringify(boxes));
- const fullscreen=page.locator('#toggleFullscreen');
- if(await fullscreen.isVisible()){
-  const button=await fullscreen.boundingBox();
-  assert.ok(button.x>=boxes[2].right&&Math.abs(button.y-boxes[0].top)<1);
- }
+ assert.equal(await page.locator('#toggleFullscreen').count(),0);
  await mode('system').focus();
  await page.keyboard.press('ArrowRight');
  await expectTheme('light','light');
