@@ -53,6 +53,14 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
  const settled=async success=>{await page.waitForFunction(({key,success})=>{const s=JSON.parse(localStorage.getItem(key));return !!s&&(success?s.lastSuccessAt!==null:s.failures>0)&&!document.getElementById('refreshAll').disabled;},{key:stateKey,success},{timeout:45000});};
  try{
   await page.goto(origin+'/');await ready(page);
+  assert.equal(await record(page),null,'Cold boot must not create a portfolio');
+  // Create the existing canonical installation required by the legacy cases.
+  await page.evaluate(async()=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const store=new PortfolioStorage();
+   try{await store.initialize();}finally{store.close();}
+  });
+  assert.equal((await record(page)).revision,1);
   // Real old IDB records: normalization must not create a revision or rewrite bytes.
   for(const [legacy,want] of [[false,'off'],[true,'daily'],[null,'daily']]){
    await page.evaluate(async legacy=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB(),r=await readPortfolioRecord(db);if(legacy===null)delete r.settings.autoRefresh;else r.settings.autoRefresh=legacy;await new Promise((resolve,reject)=>{const tx=db.transaction('records','readwrite');tx.objectStore('records').put(r,'portfolio');tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);});db.close();},legacy);
