@@ -2918,8 +2918,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .income-filters .field,.income-filters select{width:100%;min-width:0}
 .provider-footer{display:flex;justify-content:flex-end;margin-top:12px;padding:12px;border-top:1px solid var(--line)}
 #providerSettings .provider-footer .provider-delete-action{background:transparent;border-color:transparent;color:var(--danger);min-height:48px}
-#providerSettings .provider-settings-accounts{margin-inline-start:28px;padding-inline-start:6px;border-inline-start:1px solid var(--line)}
-#providerSettings .provider-settings-accounts .account-evidence>summary{padding:10px 36px 10px 12px;gap:6px}
+#providerSettings .provider-settings-accounts .account-evidence>summary{margin-inline-start:28px;border-inline-start:1px solid var(--line);padding:10px 36px 10px 12px;gap:6px}
 #providerSettings .account-evidence>summary .settings-glyph{width:28px;height:28px;min-width:28px;flex:0 0 28px}
 #providerSettings .account-evidence>summary span+span{min-width:0;overflow-wrap:anywhere}
 #providerSettings .account-evidence>summary strong{font-size:.875rem;font-weight:550}
