@@ -43,6 +43,8 @@ export function historicalQuantityRows(model,positionId,dates,replay=historicalJ
  return ordered.map(date=>{
   if(!validDate(date))throw Error('Ungültiger Bewertungstag.');
   while(index<days.length&&days[index].date<=date)quantityExact=days[index++].quantityExact;
+  if(p?.cashOpenFrom&&(p.cashOpenFrom==='unknown'||date>=p.cashOpenFrom))
+   return {date,positionId,accountId:p.accountId,quantityExact:null,coverage:'unknown',reason:'Kontostand offen – Geldbewegungen mit dem Kontoauszug abgleichen.',quantitySource:'journal-trade-day-EOD'};
   const valid=known&&date>=start&&quantityExact!==null&&!quantityExact.startsWith('-');
   return {date,positionId,accountId:p?.accountId??null,quantityExact:valid?quantityExact:null,coverage:valid?'verified':'unknown',reason:valid?'':reason,quantitySource:'journal-trade-day-EOD'};
  });

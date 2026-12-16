@@ -1,3 +1,4 @@
+import {closedCSVPositions} from './csv-holdings.js';
 import {previewImportBatchUndo,hasUnidentifiedImports} from './import-batch-undo.js';
 import {cashMoveDraft} from './cash-transfer.js';
 import {krakenOrderDocument} from './kraken-trades.js';
@@ -1204,7 +1205,10 @@ function renderPositions(){
  const providers=model.providers.map(p=>[p.id,p.name]);const accountFilter=filter.startsWith('account:')?model.accounts.find(a=>a.id===filter.slice(8)):null;
  $('positionFilters').innerHTML=[['all','Alle'],...(accountFilter?[[filter,'Konto: '+accountFilter.name]]:[]),...providers]
   .map(([id,label])=>'<button class="filter '+(filter===id?'active':'')+'" data-filter="'+esc(id)+'" aria-pressed="'+(filter===id)+'">'+esc(label)+'</button>').join('');
- const scoped=positionListScope(model.positions,{view:positionArchiveView}).filter(p=>filter==='all'||(accountFilter?p.accountId===accountFilter.id:p.providerId===filter));
+ const closed=closedCSVPositions(model);
+ const scoped=positionListScope(model.positions,{view:positionArchiveView})
+  .filter(p=>(positionArchiveView!=='active'||!closed.has(p.id))&&
+   (filter==='all'||(accountFilter?p.accountId===accountFilter.id:p.providerId===filter)));
  if(positionKind&&!scoped.some(p=>p.kind===positionKind))positionKind='';
  const filtered=positionKind?scoped.filter(p=>p.kind===positionKind):scoped;
  const matching=searchAndSortPositions(filtered,model,$('positionSearch').value,$('positionSort').value,valueEUR);
@@ -1238,14 +1242,14 @@ function renderPositions(){
   const accountType={securities:'Depot',wallet:'Wallet',exchange:'Kryptobörse',savings:account?.cashTerms?.fixedTerm?'Festgeld':'Sparkonto',checking:'Girokonto'}[account?.type]||account?.name;
   const regularClose=quality.state==='confirmed'&&['etf','stock','fund'].includes(p.kind)&&/\bEOD(?:HD)?\b|Schlusskurs/i.test(source);
   const caption=[provider?.name||'Unbekannt',accountType,quoteDate].filter(Boolean).map(esc).join(' · ');
-  const tags=(p.archived?'<span class="tag neutral">Archiviert · Bewertung unverändert</span>':'')+'<span class="tag asset-kind">'+esc(p.kind==='cash'&&account?.cashTerms?.fixedTerm===true?'Festgeld':TYPES[p.kind])+'</span>'+
+  const tags=(closed.has(p.id)?'<span class="tag neutral">Geschlossen</span>':'')+(p.archived?'<span class="tag neutral">Archiviert · Bewertung unverändert</span>':'')+'<span class="tag asset-kind">'+esc(p.kind==='cash'&&account?.cashTerms?.fixedTerm===true?'Festgeld':TYPES[p.kind])+'</span>'+
    (p.symbol?'<span class="tag neutral">'+esc(p.symbol)+'</span>':'')+
    (undated.has(p.id)?'<button type="button" class="link-button" data-action="date-legacy-opening" data-id="'+esc(p.id)+'">Datum offen</button>':'')+
    (p.valuationMode==='excluded'?'<span class="tag warn">Nicht doppelt summiert</span>':p.valuationMode==='liability'?'<span class="tag warn">Verbindlichkeit</span>':'')+
    (p.wallet?.enabled?'<span class="tag">Wallet verbunden</span>':p.managementSource==='transactions'?'<span class="tag neutral">Transaktionsbasiert</span>':'')+
    (quality.state==='ignored'||regularClose?'':'<span class="tag '+(quality.state==='confirmed'?'neutral':'warn')+'">'+esc(quality.label)+'</span>');
   const facts=[
-   ['Bestand',exactQuantityLabel(p.quantityExact??p.quantity)],
+   [p.cashOpenFrom?'Journalteilbetrag':'Bestand',exactQuantityLabel(p.quantityExact??p.quantity)],
    ['Kurs je Einheit',displayQuotePrice(p)===null?'Nicht verfügbar':exactQuantityLabel(p.priceExact??p.price)+' '+p.currency],
    ...(p.currency!=='EUR'?[['EUR je Einheit Kurswährung',p.fxRate===null?'Nicht verfügbar':exactQuantityLabel(p.fxRateExact??p.fxRate)]]:[]),
    ['Wallet-Saldo bei Erfassung',p.balanceObservedAt?new Date(p.balanceObservedAt).toLocaleString('de-AT'):''],
@@ -2373,6 +2377,7 @@ function refreshPosForm(){const kind=$('positionKind').value,crypto=kind==='cryp
 function openPosition(p){if(!p){notify('Diese Position ist nicht mehr verfügbar.',true);return;}++lookupSequence;securityCache.clear();selectedEditorListing=null;showDialog('Position bearbeiten','DEIN PORTFOLIO',posForm(p),async (v)=>{const wallet=v.walletEnabled?{enabled:true,chain:v.walletChain,address:v.walletAddress,contract:v.walletContract,decimals:v.walletDecimals,chainId:v.walletChainId,addressType:v.walletHdType}:null;if(p?.managementSource==='transactions'){v.quantity=p.quantityExact??p.quantity;v.costBasisEUR=p.costBasisEUR;}const listingChanged=Boolean(p&&['kind','symbol','currency','exchange','mic','isin'].some(k=>String(p[k]||'').toUpperCase()!==String(v[k]||'').toUpperCase()));const pos=createPosition({...v,archived:p?.archived,id:p?.id,wallet,managementSource:p?.managementSource,updatedAt:p?.updatedAt,realizedPnLEUR:p?.realizedPnLEUR,
    // Hidden legacy field must survive a normal edit even though TradingView is no longer offered.
    tradingViewSymbol:p?.tradingViewSymbol||'',
+   cashOpenFrom:p?.cashOpenFrom,
    listingSource:selectedEditorListing&&['symbol','currency','exchange','mic','isin'].every(key=>String(v[key]||'').trim().toUpperCase()===selectedEditorListing[key])?selectedEditorListing.source:listingChanged?null:p?.listingSource,
    costBasisExact:p&&String(v.costBasisEUR)===String(p.costBasisEUR)?p.costBasisExact:undefined,
    realizedPnLExact:p?.realizedPnLExact,

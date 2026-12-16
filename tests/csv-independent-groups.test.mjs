@@ -143,6 +143,9 @@ test('flatex reserves unsupported cash outflows, never spends uncertain credits 
    const result=plan(start,docs);
    assert.equal(result.count,books,text+' '+amount+' '+JSON.stringify(result.findings));
    assert.equal(result.draft.positions.find(p=>p.kind==='cash').quantityExact,cash);
+   const wallet=result.draft.positions.find(p=>p.kind==='cash');
+   assert.equal(wallet.cashOpenFrom,amount==='0'?undefined:'2001-02-05');
+   assert.equal(result.reports.some(r=>r.cashReview?.length),amount!=='0');
    assert.equal(result.draft.externalCashFlows.length,start.externalCashFlows.length);
    assert.ok(result.draft.bookings.every(b=>b.importSource.externalId!=='U'&&sourceUnmodified(result.draft,b)));
    assert.equal(backup(start),before);

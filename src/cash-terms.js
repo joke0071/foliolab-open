@@ -49,7 +49,7 @@ export function accountLiquidity(account,asOf=localToday()){
 export function accountCashNominal(model,account){
  const positions=model.positions.filter(p=>p.accountId===account.id&&p.kind==='cash'&&p.valuationMode!=='excluded');
  if(!positions.length)return null;
- if(positions.some(p=>p.currency!==account.currency||(p.economicRole&&p.economicRole!=='standard')))return null;
+ if(positions.some(p=>p.cashOpenFrom||p.currency!==account.currency||(p.economicRole&&p.economicRole!=='standard')))return null;
  try{return exact(positions.reduce((sum,p)=>sum+units(p.quantityExact??p.quantity),0n));}catch{return null;}
 }
 export function cashTermsFromForm(values,previous=null,asOf=localToday()){

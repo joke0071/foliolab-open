@@ -183,3 +183,42 @@ export async function firstCSV(browser,base){
   assert.deepEqual(JSON.parse(state.portfolio.raw).providers.map(provider=>provider.name),['Synthetic '+outcome.winner,'Later write']);
  }finally{await context.close();}
 }
+
+import {bitpandaCreditFile,bitpandaCreditRow,bitpandaDependentPurchase,independentWalletFile} from './p0-multi-csv-fixture.mjs';
+export async function csvCashCoverage(browser,base){
+ const ctx=await browser.newContext({viewport:{width:360,height:800},serviceWorkers:'block'});
+ try{
+  const p=await ctx.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+  await ctx.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
+  await p.goto(base);await ready(p);
+  const deposit={...bitpandaCreditRow,'Amount Fiat':'200','Amount Asset':'200',Fee:'0','Tax Fiat':'0'};
+  const files=[bitpandaCreditFile([deposit,{...bitpandaDependentPurchase,'Tax Fiat':'2'}]),bittr,independentWalletFile()];
+  await pick(p,files);await p.locator('[data-cash-review]').waitFor();
+  assert.deepEqual(await disk(p),{});
+  await p.locator('#saveDialog').click();await closed(p);
+  const first=await disk(p),saved=JSON.parse(first.portfolio.raw);
+  assert.equal(first.portfolio.revision,1);
+  assert.equal(saved.bookings.length,8);
+  assert.equal(saved.positions.find(p=>p.cashOpenFrom).quantityExact,'200');
+  assert.match(await p.locator('#totalHint').textContent(),/Kontostand offen/);
+  assert.doesNotMatch(await p.locator('#totalValue').textContent(),/200/);
+  await p.goto(new URL('?page=positions',base).href);await ready(p);
+  await p.locator('.position-entry').first().waitFor();
+  assert.equal(await p.locator('.position-entry').count(),2);
+  await p.locator('#positionFilterPanel>summary').click();
+  await p.selectOption('#positionArchiveFilter','all');
+  assert.equal(await p.locator('.position-entry').count(),4);
+  assert.equal(await p.locator('.position-entry .tag').filter({hasText:'Geschlossen'}).count(),2);
+  await p.goto(new URL('?page=bookings',base).href);await ready(p);
+  const [chooser]=await Promise.all([p.waitForEvent('filechooser'),p.locator('#openCSVImport').click()]);
+  await chooser.setFiles(files.toReversed());
+  await p.locator('[data-csv-summary]').filter({hasText:'0 Buchungen neu'}).waitFor();
+  assert.ok(await p.locator('#saveDialog').isHidden());
+  await p.locator('#cancelDialog').click();await closed(p);
+  assert.deepEqual(await disk(p),first);
+  await p.reload();await ready(p);await p.locator('#undoBookingAction').click();
+  await p.locator('#undoBookingAction').waitFor({state:'hidden'});
+  assert.equal(JSON.parse((await disk(p)).portfolio.raw).positions.length,0);
+  assert.deepEqual(errors,[]);
+ }finally{await ctx.close();}
+}

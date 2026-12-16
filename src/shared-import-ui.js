@@ -310,6 +310,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
  const impactRows=[...impacts].map(([id,assets])=>[id,[...assets].filter(([,delta])=>delta!==0n)]).filter(([,assets])=>assets.length);
  const markup='<section class="native-import-preview" aria-labelledby="csvReviewHeading">'+
   '<h3 id="csvReviewHeading" tabindex="-1">Importvorschau</h3><p data-csv-summary>'+esc(status.join(' · '))+'</p>'+profileChoices+
+  (plan.reports.some(r=>r.cashReview?.length)?'<p data-cash-review>'+esc(plan.reports.filter(r=>r.cashReview?.length).map(r=>r.provider).join(', '))+' · EUR-Kontostand offen. Nicht alle Geldbewegungen sind zugeordnet. Journal mit dem Kontoauszug abgleichen.</p>':'')+
   (draft===model?'<p data-csv-reason>'+esc(noChanges)+'</p>':'')+
   '<details data-import-details><summary>Details</summary><ul class="native-import-summary">'+summary.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul>'+
   (open||review.info||duplicates||review.formats?reviewMarkup(review):'')+

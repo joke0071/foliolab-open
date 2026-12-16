@@ -9,6 +9,7 @@ import {cashCSVTarget,prepareCSVBatch} from './csv-batch.js';
 import {previewBookingCSV} from './booking-csv.js';
 import {combineUnifiedBitcoinDocuments,previewUnifiedBitcoin,confirmUnifiedBitcoin} from './unified-bitcoin.js';
 import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
+import {markCashGap} from './csv-holdings.js';
 import {BITPANDA_SOURCE,bitpandaEarnStream,bitpandaPositionCompatible,bitpandaTime,previewBitpandaImport,confirmBitpandaImport,prepareBitpandaSourcePlan} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.js';
@@ -1196,12 +1197,36 @@ function automaticPackage(model,kind,files,review){
    if(preview.issues.length)throw Error(preview.issues[0].message);
   }
   if(!review&&preview.issues.length)throw Error([...new Set(preview.issues.map(i=>i.message))].slice(0,4).join(' '));
+  // Incoming credits may be independently bookable even when the associated
+  // EUR expenditure is held. Keep its journal quantity, never assert a balance.
+  const alreadyBooked=new Set(model.bookings.filter(b=>b.importSource?.sourceId===BITPANDA_SOURCE).map(b=>b.importSource.fileId));
+  const openIds=new Set(findings.filter(f=>!f.ignored||!alreadyBooked.has(f.id)).map(f=>f.id));
+  const affectedCash=new Map();
+  if(review)for(const row of source.groups){
+   if(!openIds.has(row.id))continue;
+   for(const leg of [row,...(row.alternatives??[])]){
+    if(leg.values.Fiat!=='EUR'||(!leg.cashStreamId&&leg.values['Asset class']!=='Fiat'))continue;
+    const id=assignments[leg.cashStreamId||leg.streamId];
+    if(!id||leg.numbers['Amount Fiat']==='0'&&leg.numbers.Fee==='0'&&leg.numbers['Tax Fiat']==='0')continue;
+    const t=bitpandaTime(leg);
+    const day=Number.isFinite(t)?new Date(t).toISOString().slice(0,10):'unknown';
+    const prior=affectedCash.get(id);
+    if(!prior||day==='unknown'||prior!=='unknown'&&day<prior)affectedCash.set(id,day);
+   }
+  }
   const confirmedCredits=preview.groups.flatMap(({confirmedCredit:c})=>c?[{...c,file:files[c.fileIndex].name}]:[]);
-  const outcome={confirmedCredits,evidenceUpdates:preview.evidenceUpdates,duplicates:preview.duplicates,repeated:source.repeated,findings:findings.filter(f=>f.code!=='position-decision'),operations,
+  const outcome={confirmedCredits,...(affectedCash.size?{cashReview:[...affectedCash]}:{}),evidenceUpdates:preview.evidenceUpdates,duplicates:preview.duplicates,repeated:source.repeated,findings:findings.filter(f=>f.code!=='position-decision'),operations,
    decisions:[...decisions.values()]};
   if(!preview.ready&&!preview.evidenceUpdates)return {draft:model,...outcome,
    excluded:review?[]:preview.groups.map(group=>openingOverlapText[group.status]).filter(Boolean)};
-  const draft=preview.simulated,used=new Set(draft.journalEntries.flatMap(j=>j.postings.map(p=>p.positionId)));
+  const draft=preview.simulated;
+  for(const p of draft.positions){
+   const day=affectedCash.get(p.id);
+   if(!day||p.kind!=='cash'||p.currency!=='EUR'||p.managementSource!=='transactions')continue;
+   // A later partial export is not proof that an earlier gap was closed.
+   markCashGap(p,day);
+  }
+  const used=new Set(draft.journalEntries.flatMap(j=>j.postings.map(p=>p.positionId)));
   if(isolated){
    let sequence=nextJournalSequence(base);
    for(const entry of draft.journalEntries){
@@ -1372,7 +1397,7 @@ function resolveSelection(model,packages,review,runPackage){
     occurrences:member.occurrences.map(({file,line})=>({file:valid[file].name,line}))}))})));
    reports.push({...report,bookings:added.length,positions:next.positions.filter(p=>!positions.has(p.id)).length,
     duplicates,...(result.repeated?{repeated:result.repeated}:{}),accounts,from:days[0],to:days.at(-1),excluded,...(evidenceUpdates?{evidenceUpdates}:{}),...(result.operations?{operations:result.operations}:{}),
-    ...(result.confirmedCredits?.length?{confirmedCredits:result.confirmedCredits}:{})});
+    ...(result.cashReview?{cashReview:result.cashReview}:{}),...(result.confirmedCredits?.length?{confirmedCredits:result.confirmedCredits}:{})});
    draft=next;
   }catch(error){
    reports.push({...report,blocked:error.message});
