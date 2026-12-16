@@ -2,7 +2,7 @@
 // always refer to the canonical portfolio, never to this short-lived view.
 import {csvAssetIdentity} from './import-identity.js';
 import {loadAllCrypto} from './instrument-catalog.js';
-import {registryCoin,registryCoins} from './asset-registry.js';
+import {registryCoin,registryCoins,compatibleReference} from './asset-registry.js';
 import {referenceSearch} from './reference-listings.js';
 import {directoryAge,loadSecurityDirectories,searchSecurityDirectories} from './security-catalog.js';
 import {cryptoPrices,coinQuoteFreshness,exchangeRateQuote,historicalExchangeRates} from './market.js';
@@ -65,6 +65,7 @@ export function resolveCSVInstrument(p,directories=[],catalog=[]){
     symbol&&symbol!==isin&&symbol!==row.symbol||p.mic&&row.mic!==p.mic||
     p.exchange&&![row.exchange,row.mic].some(v=>v?.toUpperCase()===p.exchange.toUpperCase())||
     p.eodhdSymbol&&p.eodhdSymbol!==row.eodhdSymbol)continue;
+  if(!compatibleReference(row))return null;
   listings.set([row.symbol,row.mic,row.currency].join('|'),row);
  }
  if(listings.size!==1)return null;

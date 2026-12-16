@@ -19,6 +19,8 @@
 | [XDEQ](https://live.deutsche-boerse.com/en/etf/xtrackers-msci-world-quality-ucits-etf-1c) | A1103D | IE00BL25JL35 |
 | [5MVL](https://live.deutsche-boerse.com/en/etf/ishares-edge-msci-em-value-factor-ucits-etf-usd-acc/price-history/price-history-bid-ask) | A2JJAQ | IE00BG0SKF03 |
 
+[IS3N](https://live.deutsche-boerse.com/en/etf/ishares-core-msci-em-imi-ucits-etf-usd-acc?mic=XETR) gehört zu IE00BKM4GZ66 und A111X9. Die Zuordnung zu 5MVL bleibt auch bei einem fehlerhaften lokalen Verzeichnis gesperrt. Die Identitätsprüfung schaltet keine zusätzliche Kursquelle frei.
+
 Die Krypto-Referenz nutzt den bestehenden Katalog und eigenständige IDs für [Lido Staked Ether](https://www.coingecko.com/en/coins/lido-staked-ether), [BENQI Liquid Staked AVAX](https://www.coingecko.com/en/coins/benqi-liquid-staked-avax) und [Sonic](https://www.coingecko.com/en/coins/sonic). Bei Sonic genügt ein einzelnes S ohne bestätigten Namen oder ID nicht. Zusätzliche öffentliche Einträge sind [Algorand](https://www.coingecko.com/en/coins/algorand) und [VeChain](https://www.coingecko.com/en/coins/vechain). Die App leitet keinen Preis durch Gleichsetzen mit einem anderen Token ab. Bei einer unbekannten Kennung kommt nur ein eindeutiger Katalogtreffer mit passendem Namen oder bereits gewählter ID infrage. Die App ruft dafür den öffentlichen Katalog ab und sucht lokal.
 
 ## Abdeckung und Grenzen

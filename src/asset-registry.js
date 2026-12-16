@@ -19,6 +19,18 @@ export const registryCoins=Object.freeze([...POPULAR_COINS,...extra.map(([symbol
 }))].map(c=>Object.freeze({...c,chain:nativeImportAsset(c.symbol)[0]??(c.symbol==='S'?'sonic':null),
  contract:tokens[c.symbol]??null})));
 
+// A directory cannot overrule the independently documented identifiers of a
+// listing. This check does not activate another price-feed entitlement.
+const xetra=[...referenceSearch('IE'),{isin:'IE00BKM4GZ66',symbol:'IS3N',wkn:'A111X9'}];
+export function compatibleReference(row){
+ if(row.mic!=='XETR')return true;
+ const symbol=row.symbol?.toUpperCase(),wkn=row.wkn?.toUpperCase();
+ return xetra.every(known=>{
+  if(known.symbol!==symbol&&known.isin!==row.isin&&(!wkn||known.wkn!==wkn))return true;
+  return known.symbol===symbol&&known.isin===row.isin&&(!wkn||known.wkn===wkn);
+ });
+}
+
 // A short ticker is insufficient for Sonic, and an explicit network or token
 // address always has to agree. No exchange rate between staking tokens and
 // their principal is implied by membership in the same network.
