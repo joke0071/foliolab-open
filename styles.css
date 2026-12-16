@@ -1659,7 +1659,7 @@
 .detail-action-row>details>summary{width:calc(100% - 100px);min-height:44px;box-sizing:border-box;line-height:1.4}
 .detail-action-row>.detail-edit{position:absolute;right:0;top:0;min-width:88px;min-height:44px;padding:8px 4px;box-sizing:border-box}
 .position-direct-remove{justify-self:end;margin:0 12px 6px;min-width:76px;min-height:44px;padding:8px 4px}
-#providerOverview .danger-link{min-height:44px}
+#providerOverview .danger-link{min-height:44px;color:var(--danger)}
 .detail-action-row>.reference-protection{display:block;font-size:11px;margin:0 0 6px}
 #positionList .position-entry>.position-card-tools:empty{display:none}
 #positionList .position-entry>.holding-row{grid-column:1/-1}
@@ -4373,7 +4373,7 @@ html[data-theme]{
 #providerOverview .provider-accordion{padding:0}
 #providerOverview .provider-detail{padding:0 12px 8px 20px}
 #providerOverview :is(.provider-empty-account,.provider-account){
- border:0;border-top:1px solid var(--line);background:transparent;border-radius:0;box-shadow:none
+ border:0;background:transparent;border-radius:0;box-shadow:none
 }
 
 html[data-theme=dark] #providerOverview .provider-mark[data-asset-kind]{background:var(--tonal);color:var(--on-tonal)}
