@@ -174,3 +174,28 @@ test('local provider cache verifies identity and age before restoring a price wi
  }
  assert.equal(requests,0);
 });
+
+// Public listing references, no account data.
+// https://live.deutsche-boerse.com/en/etf/ishares-core-msci-em-imi-ucits-etf-usd-acc?mic=XETR
+// https://live.deutsche-boerse.com/en/etf/ishares-edge-msci-em-value-factor-ucits-etf-usd-acc?mic=XETR
+test('Xetra IS3N and 5MVL cannot borrow each other’s quote identity, even with a mislabeled directory',async()=>{
+ const listing={kind:'etf',currency:'EUR',exchange:'Xetra',mic:'XETR'};
+ const core={...listing,symbol:'IS3N',name:'iShares Core MSCI EM IMI',isin:'IE00BKM4GZ66',wkn:'A111X9'};
+ const value={...listing,symbol:'5MVL',name:'iShares Edge MSCI EM Value Factor',isin:'IE00BG0SKF03',wkn:'A2JJAQ'};
+ const directory=entries=>[{importedAt:new Date().toISOString(),entries}];
+ const both=directory([core,value]);
+ assert.equal(resolveCSVInstrument(core,both).symbol,'IS3N');
+ assert.equal(resolveCSVInstrument(value,both).symbol,'5MVL');
+ assert.equal(resolveCSVInstrument({...value,symbol:core.symbol},both),null);
+ const conflict={...core,symbol:value.symbol};
+ for(const directories of [[],both,directory([conflict])]){
+  assert.equal(resolveCSVInstrument(conflict,directories),null);
+  const m=plan([depot,flatexCash]).draft;
+  Object.assign(m.positions.find(p=>p.isin),conflict);
+  const before=JSON.stringify(m),requests=[];
+  const result=await loadCSVValuations(m,{directories,fetcher:async url=>{requests.push(url);throw Error('unexpected lookup');}});
+  assert.equal(result.mapped,0);assert.equal(result.current,0);assert.equal(result.histories,0);
+  assert.deepEqual(requests,[]);
+  assert.equal(JSON.stringify(m),before);
+ }
+});
