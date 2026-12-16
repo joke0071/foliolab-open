@@ -77,18 +77,28 @@ export function quoteQualitySummary(positions,now=Date.now()){
 /** Display-only: an absent quote is not evidence of a zero position value.
  * Keep genuine zero holdings, sourced zero quotes and excluded contributions. */
 export function positionValueLabel(position,value,formatMoney){
+ if(position.cashOpenFrom)return 'Kontostand offen';
  return hasMissingPositionValue(position)?'Nicht bewertet':formatMoney(value);
 }
 
 /** Same missing-value rule for individual and aggregate presentation. No valuation math. */
 export function hasMissingPositionValue(position){
+ if(position.cashOpenFrom&&position.valuationMode!=='excluded')return true;
  return (displayQuotePrice(position)===null||positionFX(position).state!=='known')&&Number(position.quantityExact??position.quantity)!==0&&position.valuationMode!=='excluded';
 }
 export function aggregateValuePresentation(positions,value,formatMoney){
  const included=positions.filter(p=>p.valuationMode!=='excluded');
  const missing=included.filter(hasMissingPositionValue).length;
- const allUnknown=missing>0&&missing===included.length;
+ const allUnknown=missing>0&&included.every(p=>hasMissingPositionValue(p)||Number(p.quantityExact??p.quantity)===0);
  const fxMissing=included.some(p=>Number(p.quantityExact??p.quantity)!==0&&positionFX(p).state!=='known');
+ const cashOpen=included.filter(p=>p.cashOpenFrom).length;
+ if(cashOpen){
+  const knownTotalEUR=Number(positionValuation(included).knownTotalExactEUR);
+  const rest=missing-cashOpen;
+  return {missing,allUnknown,knownTotalEUR,value:allUnknown?'Nicht bewertet':formatMoney(knownTotalEUR),
+   note:(allUnknown?'':'Bekannte Teilsumme · ')+'Kontostand offen · Kontoauszug prüfen'+
+    (rest?' · '+rest+' Position'+(rest===1?'':'en')+(fxMissing?' ohne belegte EUR-Bewertung':' ohne Kurs'):'')};
+ }
  const knownTotalEUR=fxMissing?Number(positionValuation(included).knownTotalExactEUR):value;
  return {missing,allUnknown,...(fxMissing?{knownTotalEUR}:{}),value:allUnknown?'Nicht bewertet':formatMoney(knownTotalEUR),
   note:missing?(allUnknown?'':'Bekannte Teilsumme · ')+missing+' Position'+(missing===1?'':'en')+(fxMissing?' ohne belegte EUR-Bewertung':' ohne Kurs'):''};

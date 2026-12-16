@@ -37,6 +37,7 @@ export function normalizePositionFX(p,{legacy=false}={}){
 }
 /** Same fixed-point valuation as the existing core; UNKNOWN is never arithmetic. */
 export function grossPositionValueExact(p){
+ if(p.kind==='cash'&&p.cashOpenFrom)return null;
  if(quantityMath(p.wallet).units(p.quantityExact??p.quantity)===0n)return '0';
  const fx=positionFX(p);if(fx.state!=='known')return null;
  return preciseValue(p.quantityExact??p.quantity,p.priceExact??p.price,fx.rateExact,p.wallet);

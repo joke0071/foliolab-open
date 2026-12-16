@@ -1,3 +1,4 @@
+import {applyRetainedCashEvidence} from './csv-holdings.js';
 import {validateCSVTemplates} from './csv-template.js';
 import {validateAllocationPlan} from './allocation-plan.js';
 import {JOURNAL_HISTORY_VERSION,omitLegacyPortfolioTotals,removeLegacyPortfolioTotals,migrateOpeningBalances,skippedTotalMessage,normalizeLegacyQuoteText} from './journal-migration.js';
@@ -127,6 +128,8 @@ export function createPosition(v,model,{legacyFX=false,allowUncovered=false}={})
   const exactPriceInput=typeof priceInput==='string'&&priceInput.trim()?priceInput.replace(/\s/g,'').replace(',','.').replace(/^([+-]?)\./,(_,sign)=>sign+'0.').replace(/\.(?=e|$)/i,'.0'):price;
   const priceExact=v.priceExact==null?exact(units(exactPriceInput)):exact(units(v.priceExact));
   const identity=normalizeLegacyCoinId({kind,name,symbol:v.symbol,coinId:v.coinId,coinIdMigration:v.coinIdMigration});
+  if(v.cashOpenFrom!==undefined&&(kind!=='cash'||v.cashOpenFrom!=='unknown'&&!validCalendarDate(v.cashOpenFrom)))
+   throw Error('Ungültiger Beginn einer offenen Kontoprüfung.');
   return {...(typeof v.archived==='boolean'?{archived:v.archived}:{}),id:v.id||uid(),providerId:v.providerId,accountId:account.id,managementSource,costBasisEUR,costBasisExact,realizedPnLEUR,realizedPnLExact,priceExact,priceStatus:cleanString(normalizeLegacyQuoteText(v.priceStatus),120)||null,fxUpdatedAt:cleanString(v.fxUpdatedAt,40)||null,assetId:cleanString(v.assetId,220)||null,kind,name,mic,listingId:cleanString(v.listingId,400)||null,
     ...(cleanString(v.listingSource,120)?{listingSource:cleanString(v.listingSource,120)}:{}),
     economicRole:cleanString(v.economicRole,30)||'standard',valuationMode:cleanString(v.valuationMode,20)||'included',representedByPositionId:cleanString(v.representedByPositionId,120)||null,
@@ -135,7 +138,7 @@ export function createPosition(v,model,{legacyFX=false,allowUncovered=false}={})
     fxSource:cleanString(v.fxSource,70)||null,fxRateDate:cleanString(v.fxRateDate,20)||null,
     fxRateExact:fx.fxRateExact,
     eodhdSymbol:cleanString(v.eodhdSymbol,45).toUpperCase(),fmpSymbol:cleanString(v.fmpSymbol,45).toUpperCase(),tradingViewSymbol:cleanString(v.tradingViewSymbol,48).toUpperCase(),
-    exchange:cleanString(v.exchange,60),symbol:cleanString(v.symbol,32).toUpperCase(),isin:cleanString(v.isin,20).toUpperCase(),coinId:cleanString(identity.id,110),coinIdMigration:identity.migration,quantity,quantityExact,price,currency,fxRate,wallet,updatedAt:cleanString(v.updatedAt,40)||null,...(wallet?.enabled&&typeof v.balanceObservedAt==='string'&&Number.isFinite(Date.parse(v.balanceObservedAt))?{balanceObservedAt:new Date(v.balanceObservedAt).toISOString()}:{}),notes:cleanString(v.notes,300)};
+    exchange:cleanString(v.exchange,60),symbol:cleanString(v.symbol,32).toUpperCase(),isin:cleanString(v.isin,20).toUpperCase(),coinId:cleanString(identity.id,110),coinIdMigration:identity.migration,quantity,quantityExact,price,currency,fxRate,wallet,updatedAt:cleanString(v.updatedAt,40)||null,...(wallet?.enabled&&typeof v.balanceObservedAt==='string'&&Number.isFinite(Date.parse(v.balanceObservedAt))?{balanceObservedAt:new Date(v.balanceObservedAt).toISOString()}:{}),notes:cleanString(v.notes,300),...(v.cashOpenFrom?{cashOpenFrom:v.cashOpenFrom}:{})};
 }
 export function grossValueEUR(p){const v=grossPositionValueExact(p);return v===null?null:Number(v);}
 export function valueEUR(p){const v=signedPositionValueExact(p);return v===null?null:Number(v);}
@@ -372,6 +375,7 @@ export function safeImport(raw,{migrate=false,report=null}={}){
   assertDataVersion(m);
   if(raw.csvTemplates!==undefined)m.csvTemplates=validateCSVTemplates(raw.csvTemplates,m);
   if(sourceFormat)m.csvSourceState=structuredClone(m.csvSourceState);
+  applyRetainedCashEvidence(m);
   return m;
 }
 export function migratePortfolio(raw){

@@ -107,11 +107,12 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
     const rows=populated.map(({account,positions})=>{
       const cash=simpleCashHolding(account,positions);
       if(cash){
-        const id=esc(cash.id),opened=expandedPositions.has(cash.id),balance=money(Number(cash.quantityExact??cash.quantity),cash.currency);
+        const id=esc(cash.id),opened=expandedPositions.has(cash.id),balance=cash.cashOpenFrom?'Kontostand offen':money(Number(cash.quantityExact??cash.quantity),cash.currency);
         return '<details class="provider-account provider-position-accordion simple-cash-account" data-asset-kind="cash" data-position-id="'+id+'"'+(opened?' open':'')+'>'+
           '<summary class="provider-holding" aria-label="'+esc(account.name)+': Kontodetails '+(opened?'einklappen':'aufklappen')+'"><span class="simple-cash-label"><strong>'+accountMark(account.name,accountPalette(positions),esc)+esc(account.name)+'</strong>'+
           '<small>'+esc(cash.currency)+(cash.archived?' · Archiviert':'')+'</small>'+(cashTermsAccountHint(account,esc)||'<span class="liquidity-status liquidity-unknown">Verfügbarkeit nicht hinterlegt</span>')+'</span>'+
           '<span class="provider-holding-right"><strong>'+esc(balance)+'</strong><span class="provider-position-chevron" aria-hidden="true"></span></span></summary>'+
+          (cash.cashOpenFrom?'<p class="small-help">Journalteilbetrag '+esc(money(Number(cash.quantityExact),cash.currency))+'. Offene Geldbewegungen mit dem Kontoauszug abgleichen.</p>':'')+
           (cash.currency!=='EUR'?'<p class="small-help">Bewertung: '+esc(aggregateValuePresentation(positions,valueEUR(cash),money).value)+'</p>':'')+
           '<div class="simple-cash-actions settings-actions"><button type="button" class="btn outline" data-action="check-cash-balance" data-id="'+id+'">Kontostand prüfen</button>'+
           (account.type==='savings'?'<button type="button" class="btn outline" data-action="cash-interest" data-id="'+id+'">Zinsen buchen</button>':'')+

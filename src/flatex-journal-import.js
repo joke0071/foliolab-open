@@ -1,3 +1,4 @@
+import {markCashGap} from './csv-holdings.js';
 import {flatexMixedActionReason,canonicalFlatexDetails,nativeFlatexIsinChange,isFlatexDistributionLot} from './flatex-native.js';
 import {bookingOwnership,inspectNativeFlatexSourceIdentities,readRetainedFlatexDepot,nativeBankSourceKey,nativeFlatexSourceOwners,deletedImportFingerprint,flatexCashReimportProof,importWasDeleted,sourceDigest,sourceUnmodified} from './import-identity.js';
 import {applyJournalCostReplay,appendCSVTransaction,journalOpeningIndex,openingOverlap,openingOverlapText,previewTransferMatch,confirmTransferMatch,undoTransferMatch} from './transactions.js';
@@ -503,7 +504,17 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   }else throw Error('Flatex-Quellereignis benötigt einen gesonderten Abgleich.');
  }
  const evidenceUpdates=bankEvidenceUpdates+reconcileOrders(draft);
- if(!active.some(item=>!held.has(item.group))&&!evidenceUpdates)return {draft:model,duplicates,evidenceUpdates,findings,excluded:balancedLots?['Stückneutrale Depotumbuchung.']:[]};
+ // Only fresh, uncovered cash legs actually held by the planner. Deposits
+ // already represented by external evidence and opening overlaps are excluded.
+ const cashGaps=new Map();
+ for(const {position,group,row,key} of reservations){
+  if(!position||!held.has(group)||creditLinks.has(key)||position.kind!=='cash'||position.currency!=='EUR'||
+    position.managementSource!=='transactions'||row.numbers.amount!=null&&units(row.numbers.amount)===0n)continue;
+  const gap=cashGaps.get(position.id)??{};
+  markCashGap(gap,row.dates.bookingDate||'unknown');cashGaps.set(position.id,gap);
+ }
+ const review=cashGaps.size?{cashReview:[...cashGaps].map(([id,gap])=>[id,gap.cashOpenFrom])}:{};
+ if(!active.some(item=>!held.has(item.group))&&!evidenceUpdates)return {draft:model,...review,duplicates,evidenceUpdates,findings,excluded:balancedLots?['Stückneutrale Depotumbuchung.']:[]};
  const used=new Set(draft.journalEntries.flatMap(j=>j.postings.map(p=>p.positionId)));
  const proposed=new Set(identity.proposed.positions.map(p=>p.id));
  draft.positions=draft.positions.filter(p=>!proposed.has(p.id)||used.has(p.id));
@@ -521,5 +532,6 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
   draft.version=6;
  }
  applyJournalCostReplay(draft,[...affected]);
- return {draft,duplicates,evidenceUpdates,findings,excluded:balancedLots?['Stückneutrale Depotumbuchung.']:[]};
+ for(const p of draft.positions)if(cashGaps.has(p.id))markCashGap(p,cashGaps.get(p.id).cashOpenFrom);
+ return {draft,...review,duplicates,evidenceUpdates,findings,excluded:balancedLots?['Stückneutrale Depotumbuchung.']:[]};
 }

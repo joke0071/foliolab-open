@@ -15,7 +15,7 @@ import {event,stream,NOW} from './wallet-history-fixtures.mjs';
 import {executeTransaction,replayJournalQuantities} from '../src/transactions.js';
 import {ledgerModel,ledgerEvidence} from './ledger-live-fixture.mjs';
 import {confirmUnifiedBitcoin,previewUnifiedBitcoin} from '../src/unified-bitcoin.js';
-import {firstCSV} from './browser-first-csv.mjs';
+import {firstCSV,csvCashCoverage} from './browser-first-csv.mjs';
 import {runReplayStorage} from './browser-ap43-rd10-replay.mjs';
 import {runImportBatchUndo} from './browser-import-batch-undo.mjs';
 import {runLinkedRemoval} from './browser-linked-removal.mjs';
@@ -724,6 +724,7 @@ async function run(name){
  try{
   if(!rd6Only&&!identityOnly&&!groupsOnly){
    await firstCSV(browser,origin.url);
+   await csvCashCoverage(browser,origin.url);
    console.log(name+' · Onboarding ohne Datensatz und nach Löschung, Abbruch, Wiederimport, Undo und mobile Details');
   }
   await open(page);
