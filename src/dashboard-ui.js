@@ -205,7 +205,7 @@ export function balanceChartView(wealth,model,show,basis='auto'){
 }
 
 function coverageLabel(s){
- if(s.estimated)return 'Stückpreise interpoliert';
+ if(s.estimated)return s.detail;
  if(s.coverage==='partial'||s.detail?.startsWith('Bekannte Teilsumme')){
   const price=s.missing?.some(item=>/kurs|bewertung fehlt/i.test(item.reason));
   return 'Bekannte Teilsumme · '+(price?'historische Kurse unvollständig':'Daten unvollständig');
@@ -230,8 +230,9 @@ export function drawInteractiveChart(samples,{money,esc,dateLabel,axisFormat=com
   // Merge only into this local drawing copy. Include extrema in the axes and
   // place each estimate by its actual date, never by a pixel midpoint.
   const extra=estimates.map(e=>{
-   const anchors=(e.anchors??[e]).map(a=>calendarDateLabel(a.before)+' – '+calendarDateLabel(a.after));
-   return {...e,estimated:true,detail:'Grafisch geschätzt · Stückpreise zwischen '+anchors.join(' · ')};
+   const anchors=new Set((e.anchors??[e]).map(a=>calendarDateLabel(a.before)+'–'+calendarDateLabel(a.after)));
+   const interval=anchors.size===1?[...anchors][0]:'mehrere Kursintervalle';
+   return {...e,estimated:true,detail:'Grafisch geschätzt · '+interval};
   });
   samples=[...samples,...extra].sort((a,b)=>a.date.localeCompare(b.date));
   disjoint=true;

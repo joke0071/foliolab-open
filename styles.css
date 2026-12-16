@@ -1912,7 +1912,7 @@
 .detail-action-row>.detail-edit{min-width:44px;width:var(--edit-width);white-space:normal;overflow-wrap:anywhere}
 @container detail-actions (max-width:20em){
  .detail-action-row:has(>.detail-edit)>details>summary{width:100%}
- .detail-action-row>.detail-edit{position:static;display:block;margin-left:auto}
+ .detail-action-row>.detail-edit{position:static;display:block;margin:4px 0 0 auto}
 }
 
 .flatex-net-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.flatex-net-actions .btn{max-width:100%;white-space:normal;min-height:44px}

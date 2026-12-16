@@ -149,5 +149,5 @@ test('EUR line distinguishes a known zero, gaps and estimates without repeating 
  assert.doesNotMatch(html,/series-observation-link|series-estimate|<path d="M[^"]+ L[^"]+"[^>]+class="series-line"/);
  const estimated=draw([zero,next],[{date:'2026-02-02',before:zero.date,after:next.date,totalEURExact:'0.5'}]);
  assert.match(estimated,/class="series-estimate"[^>]*stroke-dasharray/);
- assert.equal(chartPoints(estimated)[1].detail,'Stückpreise interpoliert');
+ assert.equal(chartPoints(estimated)[1].detail,'Grafisch geschätzt · 01.02.2026–03.02.2026');
 });
