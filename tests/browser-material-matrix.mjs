@@ -78,6 +78,14 @@ async function checkSettings(page,width,capture){
  await capture('catalog-'+width);
  const links=page.locator('#securityCatalog .wizard-source-inline a[href]');
  assert.equal(await links.count(),3);
+ if(width===412){
+  // Compact system font metrics must not collapse the final link into row one.
+  assert.ok(await links.evaluateAll(nodes=>{
+   nodes.forEach(n=>n.style.fontSize='9px');
+   try{return nodes[2].offsetTop>nodes[0].offsetTop;}
+   finally{nodes.forEach(n=>n.style.removeProperty('font-size'));}
+  }),'compact catalog links');
+ }
  assert.ok(await links.evaluateAll((nodes,width)=>{
   const boxes=nodes.map(n=>n.getBoundingClientRect()),last=boxes[2];
   const button=document.getElementById('wizardDirectoryImport').getBoundingClientRect();

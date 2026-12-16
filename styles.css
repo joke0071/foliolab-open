@@ -3644,6 +3644,9 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 #catalogSheet #securityCatalog{display:block}
 #securityCatalog .small-help{margin-block:0 8px}
 #securityCatalog .wizard-source-inline{margin:0;gap:6px}
+@media(max-width:412px){
+ #securityCatalog .wizard-source-inline a:last-child{flex-basis:100%}
+}
 #wizardDialog .wizard-group .btn{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #wizardDialog .wizard-group .toolbar-buttons>span{min-width:0;overflow-wrap:anywhere}
 #wizardDialog .wizard-success p{color:var(--ink)}
@@ -4253,7 +4256,8 @@ html[data-theme][data-scrolled] :is(.mobile-brand,.sidebar .brand-actions){
 #marketPanel .market-heading-line,#marketPanel #marketStatus{padding-inline:14px}
 @media(max-width:720px){
  #mobileHeader[data-section=dashboard] #marketPanel{margin-inline:-10px}
- html:not([data-scrolled]) #mainContent #sectionNav{background:transparent}
+ /* Match the top canvas without ever exposing moving text underneath. */
+ html:not([data-scrolled]) #mainContent #sectionNav{background:var(--atmosphere) fixed no-repeat var(--canvas)}
 }
 @media(min-width:721px) and (max-width:899px){
  #mobileHeader[data-section=dashboard] #marketPanel{padding-inline:1px}

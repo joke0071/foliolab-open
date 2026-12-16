@@ -137,10 +137,13 @@ async function checkPlaceholder(input){
 }
 
 export async function checkSticky(page){
-  await page.evaluate(()=>{
+  const immediate=await page.evaluate(()=>{
    const nav=document.getElementById('sectionNav');
    window.scrollTo({top:Math.ceil(scrollY+nav.getBoundingClientRect().top)+1,behavior:'instant'});
+   // The sticky edge can paint before the passive scroll handler runs.
+   return getComputedStyle(nav).backgroundColor;
   });
+  assert.match(immediate,/^rgb\(/,'opaque even on the first scroll frame');
   await page.waitForFunction(()=>{
    const nav=document.getElementById('sectionNav'),r=nav.getBoundingClientRect();
    return scrollY>0&&Math.abs(r.top)<1&&document.elementFromPoint(innerWidth/2,r.bottom-2)===nav;
