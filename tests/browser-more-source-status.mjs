@@ -10,7 +10,7 @@ const destinations=[
  ['blockchainSettings','Blockchain-Verbindungen','[name=etherscanKey]'],
  ['refreshPreference','Aktualisierungsintervall','#autoRefresh']
 ];
-const widths=[320,360,390,430,1024,1440];
+const widths=[320,360,390,412,430,1024,1440];
 const axeSource=readFileSync(new URL('../node_modules/axe-core/axe.min.js',import.meta.url),'utf8');
 const searchEndpoint='https://suche.example.invalid';
 const quoteEndpoint='https://kurse.example.invalid';
@@ -61,7 +61,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    return {height:el.getBoundingClientRect().height,top:css.paddingTop,bottom:css.paddingBottom,gradient:getComputedStyle(document.body).backgroundImage};
   });
   const noFocusRing=async()=>assert.equal(await page.locator('#sectionNav a:focus-visible,#pageTitle:focus-visible').count(),0);
+  const sources=()=>page.locator('#sectionNav [data-section=moreSources]').click();
   const assertGeometry=async width=>{
+   await sources();
    const geometry=await badges.evaluateAll(links=>links.map(link=>{
     const box=link.getBoundingClientRect(),label=link.lastElementChild,css=getComputedStyle(link);
     const icon=link.querySelector('svg'),symbol=icon.getBoundingClientRect(),text=label.getBoundingClientRect();
@@ -132,7 +134,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    assert.deepEqual(await header.locator('input:not(#deviceDisplay input),select,textarea,form').evaluateAll(nodes=>nodes.map(node=>
     [node.closest('dialog')?.id,node.type,node.getClientRects().length])),
     ['checkbox','file','checkbox','file'].map(type=>['marketInfo',type,0]));
-   const headerHTML=await header.innerHTML();
+   const headerHTML=await header.innerHTML()+await page.locator('#sourceOverview').innerHTML();
    for(const value of secrets)assert.ok(!headerHTML.includes(value));
    if(heights.has(width))assert.equal((await layout()).height,heights.get(width));
   };
@@ -168,10 +170,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      await noFocusRing();
     }
     const {positions,bookings,more:system}=layouts;
-    for(const key of ['height','top','bottom']){
-     const aligned=key==='height'?system.height-48:system[key];
-     if(key==='height'&&width<=430)assert.ok(positions.height<=aligned);
-     else assert.equal(aligned,positions[key],JSON.stringify({width,stage,layouts}));
+    assert.ok(await page.locator('#systemSourceStatus').isHidden());
+    assert.ok(system.height<=204,JSON.stringify(layouts));
+    for(const key of ['top','bottom']){
+     const aligned=system[key];
+     assert.equal(aligned,positions[key],JSON.stringify({width,stage,layouts}));
      assert.equal(aligned,bookings[key],JSON.stringify({width,stage,layouts}));
     }
     heights.set(width,system.height);
@@ -200,7 +203,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      await noFocusRing();
     }
     for(const [id,title,field] of destinations){
-     await badge(id).tap();
+     await sources();await badge(id).tap();
      assert.equal(new URL(page.url()).hash,'#'+id);
      assert.equal(await badge(id).getAttribute('aria-current'),'location');
      assert.equal(await page.locator('#sectionNav [aria-current]').getAttribute('data-section'),'moreSources');
@@ -289,7 +292,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await waitForBadge('headWorkers','Worker 2/2');
   await waitForBadge('headSources','Kurse 4/4');
   assert.equal(await badge('marketSettings').getAttribute('data-state'),'configured');
-  await badge('blockchainSettings').click();
+  await sources();await badge('blockchainSettings').click();
   await page.locator('[name=etherscanKey]').fill(chainKey);
   await page.getByRole('button',{name:'Blockchain-Zugänge speichern',exact:true}).click();
   await waitForBadge('headChains','Chains 2/3');
@@ -303,11 +306,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.locator('#solanaRpc').press('Tab');
   await page.waitForFunction(()=>document.querySelector('[data-summary-route=blockchainSettings]').getAttribute('aria-label').includes('Solana-RPC (eigener Zugang)'));
   await waitForBadge('headChains','Chains 2/3');
-  await badge('refreshPreference').click();
+  await sources();await badge('refreshPreference').click();
   for(const [frequency,label] of [['off','Manuell'],['6h','6 Std.'],['30m','30 Min.']]){
    await page.locator('#autoRefresh').selectOption(frequency);
    await waitForBadge('headRefreshInterval',label);
-   await assertGeometry(1440);
+   await assertGeometry(1440);await badge('refreshPreference').click();
   }
   await page.reload();await ready();
   assert.equal(new URL(page.url()).hash,'#refreshPreference');
@@ -354,8 +357,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await page.goBack();
   assert.equal(new URL(page.url()).hash,'#refreshPreference');
   await page.goBack();
-  assert.equal(new URL(page.url()).hash,'#blockchainSettings');
-  await page.locator('#blockchainSettings [name=etherscanKey]').waitFor();
+  assert.equal(new URL(page.url()).hash,'#moreSources');
+  await page.locator('#headChains').waitFor();
   await page.goForward();
   assert.equal(new URL(page.url()).hash,'#refreshPreference');
   await page.locator('#sectionParent').click();

@@ -98,7 +98,11 @@ export function createSectionViews({nav,title,description}){
    nav.replaceChildren(...(empty?[]:items||[]).map(([key,text])=>{
     const link=document.createElement('a');
     link.href='?page='+page+'#'+key;link.dataset.section=key;link.textContent=text;
-    if(page==='more')link.insertAdjacentHTML('afterbegin',svg(moreTabIcons[key],17));
+    if(page==='more'){
+     const label=document.createElement('span');
+     label.textContent=text;label.insertAdjacentHTML('afterbegin',svg(moreTabIcons[key],17));
+     link.replaceChildren(label);
+    }
     return link;
    }));
   }

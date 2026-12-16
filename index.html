@@ -32,9 +32,9 @@
    <button type="button" id="toggleFullscreen" title="Vollbild umschalten" aria-label="Vollbild umschalten" aria-pressed="false" hidden><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path class="fullscreen-enter" d="M9 3H3v6M15 3h6v6M21 15v6h-6M3 15v6h6"/><path class="fullscreen-exit" d="M3 9h6V3M21 9h-6V3M21 15h-6v6M3 15h6v6"/></svg></button>
 </section>
  </div>
- <div class="system-description"><p class="main-header-subtitle" id="systemDescription">Konten, Backups, Quellen und Datenschutz</p>
-  <a class="system-account-link" href="?page=more#moreAccounts" data-summary-route="moreAccounts" id="systemAccountCount" hidden>0 Anbieter · 0 Konten</a></div>
+ <div class="system-description"><p class="main-header-subtitle" id="systemDescription">Konten, Backups und Quellen</p></div>
   <div class="system-heading-actions">
+  <a class="system-account-link" href="?page=more#moreAccounts" data-summary-route="moreAccounts" id="systemAccountCount" hidden>0 Anbieter · 0 Konten</a>
    <button type="button" class="brand-install" id="installButtonMobile" data-install-action data-install-location="header" aria-label="App installieren" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3M17 2v10m-4-4 4 4 4-4M9 17h4"/></svg><span>Installieren</span></button>
   </div>
  <div class="system-status-row">
@@ -49,12 +49,7 @@
    <span class="system-storage-icon" aria-hidden="true"><span data-summary-icon="cloud"></span></span><span>Drive</span>
   </a>
  </nav>
- <nav class="system-source-status" id="systemSourceStatus" aria-label="Quellenstatus" hidden>
-  <a href="?page=more#marketSettings" data-summary-route="marketSettings" data-state="partial"><span data-summary-icon="history" aria-hidden="true"></span><span id="headSources">Kurse 1/4</span></a>
-  <a href="?page=more#blockchainSettings" data-summary-route="blockchainSettings" data-state="partial"><span data-summary-icon="network" aria-hidden="true"></span><span id="headChains">Chains 1/3</span></a>
-  <a href="?page=more#optionalConnections" data-summary-route="optionalConnections" data-state="default"><span data-summary-icon="plug" aria-hidden="true"></span><span id="headWorkers">Worker 0/2</span></a>
-  <a href="?page=more#refreshPreference" data-summary-route="refreshPreference"><span data-summary-icon="refresh" aria-hidden="true"></span><span id="headRefreshInterval">Täglich</span></a>
- </nav>
+
  </div>
  <span id="deviceDisplayHint" role="status"></span>
 </section>
@@ -410,7 +405,12 @@
 <p class="small-help">Drive zeigt nur Dateien, die deine OAuth-App sehen darf. Fehlt eine verschlüsselte Sicherung, lade sie aus Drive herunter und wähle sie als Datei. Dafür genügt dein Backup-Passwort.</p>
 <button class="btn light" type="button" id="driveRestoreLocal">Backup-Datei auswählen</button>
 </details><section class="danger-zone" id="deleteDataSection"><h3 class="more-subheading">Lokale Daten endgültig löschen</h3><p class="small-help">Entfernt Portfolio, Bewertungen und API-Schlüssel nur auf diesem Gerät. Bereits erstellte Backups bleiben unberührt. Vorher ein Backup sichern.</p><button class="btn danger" id="deleteAll" type="button">Alle lokalen Daten löschen</button></section><p class="small-help hidden" id="backupReminder">Seit der letzten Sicherung wurden mehrere Änderungen vorgenommen. Ein neues lokales Backup ist empfehlenswert.</p></div>
-<div class="panel data-source-panel" id="dataSourcesPanel"><div class="panel-head compact-panel-head"><div><h2 id="moreSources" tabindex="-1">Quellen</h2></div><span id="settingsGear"></span></div><div class="system-status-row" id="sourceOverview"></div><div class="data-source-groups">
+<div class="panel data-source-panel" id="dataSourcesPanel"><div class="panel-head compact-panel-head"><div><h2 id="moreSources" tabindex="-1">Quellen</h2></div><span id="settingsGear"></span></div><div class="system-status-row" id="sourceOverview"> <nav class="system-source-status" id="systemSourceStatus" aria-label="Quellenstatus">
+  <a href="?page=more#marketSettings" data-summary-route="marketSettings" data-state="partial"><span data-summary-icon="history" aria-hidden="true"></span><span id="headSources">Kurse 1/4</span></a>
+  <a href="?page=more#blockchainSettings" data-summary-route="blockchainSettings" data-state="partial"><span data-summary-icon="network" aria-hidden="true"></span><span id="headChains">Chains 1/3</span></a>
+  <a href="?page=more#optionalConnections" data-summary-route="optionalConnections" data-state="default"><span data-summary-icon="plug" aria-hidden="true"></span><span id="headWorkers">Worker 0/2</span></a>
+  <a href="?page=more#refreshPreference" data-summary-route="refreshPreference"><span data-summary-icon="refresh" aria-hidden="true"></span><span id="headRefreshInterval">Täglich</span></a>
+ </nav></div><div class="data-source-groups">
 <details id="catalogEntry" data-view-title="Wertpapierkatalog" class="advanced-apis source-detail"><summary><span class="settings-glyph" data-summary-icon="folder" aria-hidden="true"></span><span class="settings-summary"><strong>Wertpapierkatalog</strong><small>Lokale Wertpapiersuche ergänzen · CSV/TXT</small></span></summary>
  <div id="securityCatalog">
  <p class="small-help">Ergänzt die lokale Wertpapiersuche. Quelle und Ausgabedatum prüfen. Eine Abwicklungswährung ist nicht automatisch die Kurswährung.</p>

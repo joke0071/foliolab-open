@@ -393,11 +393,6 @@ $('summaryMonth').addEventListener('change',event=>{
 });
 function hasJournalBookings(){return Boolean(model.bookings.length||model.journalEntries.some(entry=>['adjust','correction'].includes(entry.type)));}
 function syncSectionViews(id=sectionHash(page).slice(1)){
- const badges=$('systemSourceStatus');
- const sources=page==='more'&&id==='moreSources';
- const slot=sources?$('sourceOverview'):$('systemBackupStrip').parentElement;
- if(badges.parentElement!==slot)slot.append(badges);
- badges.hidden=!sources&&$('systemBackupStrip').hidden;
  const hasBookings=hasJournalBookings();
  const empty=page==='history'?!model.positions.length&&!hasBookings:page==='bookings'&&!hasBookings;
  sectionViews.show(page,empty?'':id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'',{empty});
@@ -1990,7 +1985,7 @@ function renderSettings(){
    '<details class="provider-settings-group" data-provider-settings="'+esc(p.id)+'"'+(expanded.has(p.id)?' open':'')+'>'+
    '<summary><span class="settings-glyph" aria-hidden="true">'+svg(p.type==='wallet'?'wallet':p.type==='broker'?'asset-etf':'bank',17)+'</span><strong>'+esc(p.name)+'</strong><small>'+esc(providerTypeLabel(p))+' · '+accounts.length+(accounts.length===1?' Konto':' Konten')+'</small></summary>'+
    '<div class="provider-settings-accounts">'+(children||'<p class="small-help">Noch keine Konten.</p>')+'</div>'+
-   '<div class="provider-footer"><button type="button" class="btn outline selection-danger provider-delete-action" data-action="delete-provider" data-id="'+esc(p.id)+'">Anbieter löschen</button></div></details>'+
+   '<div class="provider-footer"><button type="button" class="btn outline selection-danger provider-delete-action" data-action="delete-provider" data-id="'+esc(p.id)+'">'+svg('trash',16)+' Anbieter löschen</button></div></details>'+
    '<div class="settings-provider-actions"><button class="row-btn" data-action="edit-provider" data-id="'+esc(p.id)+'" title="Anbieter bearbeiten" aria-label="Anbieter bearbeiten">'+svg('pencil',15)+'</button></div></div>';
  }).join(''):'<article id="accountSetupIntro" class="portfolio-start-card" aria-labelledby="accountSetupTitle">'+
   '<h2 id="accountSetupTitle">Mit Konten &amp; Anbietern starten</h2>'+
@@ -2115,8 +2110,7 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  const backupStrip=$('systemBackupStrip');
  backupStrip.dataset.tone=!hasLocalData?'neutral':storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
  backupStrip.hidden=$('systemAccountCount').hidden=!hasPortfolioEntries;
- const feeds=$('systemSourceStatus');
- feeds.hidden=feeds.parentElement?.id!=='sourceOverview'&&!hasPortfolioEntries;
+
  syncBackupHeaderAction();
  if(summaryOnly||element.classList.contains('lab-loading'))return;
  element.textContent=value&&Number.isFinite(date.getTime())
