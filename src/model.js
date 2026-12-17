@@ -149,6 +149,11 @@ export function createPosition(v,model,{legacyFX=false,allowUncovered=false}={})
     eodhdSymbol:cleanString(v.eodhdSymbol,45).toUpperCase(),fmpSymbol:cleanString(v.fmpSymbol,45).toUpperCase(),tradingViewSymbol:cleanString(v.tradingViewSymbol,48).toUpperCase(),
     exchange:cleanString(v.exchange,60),symbol:cleanString(v.symbol,32).toUpperCase(),isin:cleanString(v.isin,20).toUpperCase(),coinId:cleanString(identity.id,110),coinIdMigration:identity.migration,quantity,quantityExact,price,currency,fxRate,wallet,updatedAt:cleanString(v.updatedAt,40)||null,...(wallet?.enabled&&typeof v.balanceObservedAt==='string'&&Number.isFinite(Date.parse(v.balanceObservedAt))?{balanceObservedAt:new Date(v.balanceObservedAt).toISOString()}:{}),notes:cleanString(v.notes,300),...(statement?{depotStatement:{...statement}}:{}),...(v.inventoryOpen?{inventoryOpen:true}:{}),...(v.cashOpenFrom?{cashOpenFrom:v.cashOpenFrom}:{})};
 }
+// New native import positions only. rebuildAssets derives the listing from the symbol.
+export function createImportedEURCash({id,providerId,accountId,name='EUR'},model){
+  return createPosition({id,providerId,accountId,name,kind:'cash',currency:'EUR',symbol:'EUR',
+    price:1,managementSource:'transactions'},model);
+}
 export function grossValueEUR(p){const v=grossPositionValueExact(p);return v===null?null:Number(v);}
 export function valueEUR(p){const v=signedPositionValueExact(p);return v===null?null:Number(v);}
 export function totalExactEUR(model){return positionValuation(model.positions).totalExactEUR;}

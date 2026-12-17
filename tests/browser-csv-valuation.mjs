@@ -126,7 +126,7 @@ export async function csvValuationBrowser(browser,base){
     assert.equal(requests.length,2);
     assert.equal(requests[0].searchParams.get('ids'),'ethereum');
     assert.equal(requests[1].pathname,'/api/v3/coins/ethereum/market_chart');
-    assert.equal(JSON.parse(saved.raw).positions[0].coinId,'');
+    assert.equal(JSON.parse(saved.raw).positions[0].coinId,'ethereum');
     assert.deepEqual(await read(p),saved);
     await p.locator('#providerOverview .provider-accordion>summary').first().click();
     const asset=p.locator('#providerOverview button.asset-jump[data-asset-kind="crypto"]');

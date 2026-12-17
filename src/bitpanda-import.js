@@ -14,6 +14,7 @@ const fail=(message,code)=>{throw Object.assign(Error(message),{code});};
 const qty=p=>units(p.quantityExact??p.quantity);
 const stakingKinds=new Set(['transfer (stake)','transfer (unstake)']);
 const bitpandaStreams=row=>[row.streamId,row.cashStreamId,row.earnStreamId].filter(Boolean);
+export const bitpandaProductStream=v=>digest(['bitpanda-product-v1',v['Asset class'],v['Product ID'],v.Asset]);
 export const bitpandaEarnStream=row=>digest(['bitpanda-earn-v1',row.values['Asset class'],row.values['Product ID'],row.asset]);
 const swapRow=row=>row.values['Transaction Type']==='swap';
 export const bitpandaTime=row=>row.issues.some(issue=>issue.startsWith('Timestamp:'))?-Infinity:Date.parse(row.values.Timestamp);
@@ -90,7 +91,7 @@ export function prepareBitpandaSourcePlan(inputs,model,{withdrawal=false}={}){
    const occurrence={fileIndex,line:row.line};
    const kind=canonicalBitpandaType(v['Transaction Type']),asset=v['Asset class']==='Fiat'?v.Fiat:v.Asset;
    const leg={...row,id,payload,kind,asset,fileIndex,conflict:false,occurrences:[occurrence],stakingPerspectiveConflict:stakingPerspectives.size>1,
-    streamId:v['Asset class']==='Fiat'?digest(['bitpanda-fiat-v1',asset]):digest(['bitpanda-product-v1',v['Asset class'],v['Product ID'],asset]),
+    streamId:v['Asset class']==='Fiat'?digest(['bitpanda-fiat-v1',asset]):bitpandaProductStream(v),
     cashStreamId:['buy','sell'].includes(kind)?digest(['bitpanda-fiat-v1',v.Fiat]):null,
     earnStreamId:null};
    if(stakingKinds.has(kind))leg.earnStreamId=bitpandaEarnStream(leg);

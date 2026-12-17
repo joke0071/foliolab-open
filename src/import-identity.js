@@ -1,3 +1,4 @@
+import {registryCoin} from './asset-registry.js';
 import {BITPANDA_HEADERS} from './bitpanda-preview.js';
 /** Versioned provenance, not a second journal. Legacy bookings remain untouched. */
 import {units,mul} from './decimal.js';
@@ -482,14 +483,9 @@ function validSourceDay(value){
 }
 
 
-const nativeAssets={
- BTC:['bitcoin','bitcoin'], ETH:['ethereum','ethereum'], STETH:['ethereum','staked-ether'],
- AVAX:['avalanche','avalanche-2'], SAVAX:['avalanche','benqi-liquid-staked-avax'],
- SOL:['solana','solana'], LINK:['ethereum','chainlink'],
-};
-
 export function nativeImportAsset(symbol){
- return nativeAssets[String(symbol).toUpperCase()]??[null,null];
+ const coin=registryCoin({symbol});
+ return [coin?.chain??null,coin?.id??null];
 }
 
 export function importTransactionHash(value){
