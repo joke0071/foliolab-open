@@ -1,3 +1,4 @@
+import {registryCoin,registryCoins} from './asset-registry.js';
 import {CSVPlanError,assertCSVPlan,packageAudit,verifyActions} from './csv-plan-audit.js';
 import {krakenGroupReview} from './kraken-group-review.js';
 import {previewFlatexJournalImport,usesFlatexJournalImport} from './flatex-journal-import.js';
@@ -11,12 +12,12 @@ import {previewBookingCSV} from './booking-csv.js';
 import {combineUnifiedBitcoinDocuments,previewUnifiedBitcoin,confirmUnifiedBitcoin} from './unified-bitcoin.js';
 import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
 import {markCashGap} from './csv-holdings.js';
-import {BITPANDA_SOURCE,bitpandaEarnStream,bitpandaPositionCompatible,bitpandaTime,previewBitpandaImport,confirmBitpandaImport,prepareBitpandaSourcePlan} from './bitpanda-import.js';
+import {BITPANDA_SOURCE,bitpandaProductStream,bitpandaEarnStream,bitpandaPositionCompatible,bitpandaTime,previewBitpandaImport,confirmBitpandaImport,prepareBitpandaSourcePlan} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.js';
 import {openingOverlap,openingOverlapText,journalOpeningIndex,KRAKEN_FIAT_EXCHANGE} from './transactions.js';
 import {sourceDigest,bookingOwnership,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,importWasDeleted,sourceUnmodified,inspectNativeFlatexSourceIdentities} from './import-identity.js';
-import {backup,safeImport,createProvider,createAccount,createPosition,validateWallet} from './model.js';
+import {backup,safeImport,createProvider,createAccount,createPosition,createImportedEURCash,validateWallet} from './model.js';
 import {flatexMixedActionReason,nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
 import {detectFlatexCSV} from './flatex-import.js';
 import {KRAKEN_LEDGER_CONFLICT,prepareKrakenSourcePlan} from './kraken-source-plan.js';
@@ -117,7 +118,26 @@ export function displayProviderKey(provider){
  return keys.find(key=>provider.id==='csv-p-'+digest(key))??
   keys.find(key=>providers[key].toLowerCase()===value(provider.name).toLowerCase());
 }
-const nativeCoins={BTC:['bitcoin','btc'],ETH:['ethereum','evm:1'],SOL:['solana','solana']};
+// Bitpanda product IDs are opaque. Two IDs for one symbol disprove a unique
+// match even when the transactions came from different files in this selection.
+function ambiguousBitpandaSymbols(files){
+ const products=new Map(),ambiguous=new Set();
+ for(const file of files){
+  if(file.failed||file.kind!=='bitpanda')continue;
+  for(const {values:v} of file.document.rows){
+   if(v['Asset class']!=='Cryptocurrency')continue;
+   const symbol=upper(v.Asset),product=reference(v['Product ID']);
+   if(!product)continue;
+   if(products.has(symbol)&&products.get(symbol)!==product)ambiguous.add(symbol);
+   products.set(symbol,product);
+  }
+ }
+ return ambiguous;
+}
+function csvCoinScope(symbol){
+ const chain=registryCoin({symbol})?.csvChain;
+ return {chain,native:!!chain};
+}
 const dayPattern=/^\d{4}-\d\d-\d\d$/;
 const value=v=>String(v??'').trim().normalize('NFC');
 const reference=v=>v&&v!=='-'?value(v):null;
@@ -180,8 +200,8 @@ function importSourceRows(file){
  case 'kraken':return d.rows.map(row=>{
   const v=row.values,n=row.numbers,assetCode=krakenAssetCode(v.asset),fiat=v.subclass==='fiat',
    role=fiat?'fiat':/^earn\b/i.test(v.wallet)?'earn':'spot';
-  const asset=fiat?{kind:'cash',currency:assetCode}:{kind:'crypto',symbol:assetCode,market:'kraken',chain:nativeCoins[assetCode]?.[1],native:!!nativeCoins[assetCode]};
-  return {line:row.line,day:v.time.slice(0,10),time:timestamp(v.time.replace(' ','T')+'Z'),role,asset,stream:v.wallet,
+  const asset=fiat?{kind:'cash',currency:assetCode}:{kind:'crypto',symbol:assetCode,market:'kraken',...csvCoinScope(assetCode)};
+  return {line:row.line,day:v.time.slice(0,10),time:timestamp(v.time.replace(' ','T')+'Z'),role,asset,stream:v.wallet,krakenSubclass:v.subclass,
    nativeId:reference(v.txid),namespace:'kraken-ledger',group:reference(v.refid),
    legacyKey:['kraken-uh03-v1',digest(['kraken-ref-v1',v.refid])],
    legacyStream:digest(['kraken-stream-v1',JSON.stringify([v.asset,v.wallet,v.subclass])]),
@@ -195,14 +215,14 @@ function importSourceRows(file){
   const asset=fiat?{kind:'cash',currency:v.Fiat}:{kind:'crypto',symbol:upper(v.Asset),product:reference(v['Product ID'])};
   const id=reference(v['Transaction ID']);
   return {line:row.line,day:time?.slice(0,10),time,role:fiat?'fiat':earn?'earn':'spot',asset,
-   nativeId:id,namespace:'bitpanda-transaction',group:id,
+   nativeId:id,namespace:'bitpanda-transaction',group:id,assetClass:v['Asset class'],productStream:fiat?null:bitpandaProductStream(v),
    legacyKey:['bitpanda-uh03-v1',digest(['bitpanda-transaction-v1',id])],legacyPayload:digest(v),
    economic:[kind,v['In/Out'],n['Amount Fiat'],n['Amount Asset'],v.Fiat],
    payload:[kind,v['In/Out'],v['Asset class'],v['Product ID'],v.Asset,v.Fiat,n,v['Fee asset'],v['Spread Currency'],v['Asset market price currency']]};
  });
  case 'ledger':return d.operations.map((row)=>({
   line:row.line,day:row.timestamp?.slice(0,10),time:row.timestamp,role:'watch',reference:row.accountRef,walletIdentity:row.accountIdentity,
-  asset:{kind:'crypto',symbol:upper(row.currency),chain:nativeCoins[upper(row.currency)]?.[1],native:!!nativeCoins[upper(row.currency)]},
+  asset:{kind:'crypto',symbol:upper(row.currency),...csvCoinScope(upper(row.currency))},
   namespace:'ledger-live',nativeId:null,group:reference(row.txid),observationId:row.observationId,
   economic:[row.type,row.txid,row.amountExact,row.feeExact],payload:[row.type,row.status,row.txid,row.amountExact,row.feeExact],
   invalid:!row.accountIdentity||!row.txid||row.amountExact===null
@@ -245,7 +265,32 @@ export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[
  const byProvider=new Map(),byAccount=new Map(),byPosition=new Map(),legacy=new Map(),views=new Map(),receipts=new Set(model.purchaseEvidence?.receipts?.map(r=>r.id));
  const ledgerEvidence=new Map((model.purchaseEvidence?.bitcoinLedger??[]).map(row=>[row.id,row]));
  const positionIndex=new Map(draft.positions.map(p=>[p.id,p]));
+ const boundProducts=new Map();
+ // Account keys identify wallets. The historical Kraken stream also includes
+ // the original asset code and subclass. Neither a ticker nor a quote ID does.
+ const accountKeys=new Map(),streamPositions=new Map(),positionStreams=new Map(),proposalClasses=new Map(),historicAccounts=new Set();
+ const remember=(map,key,value)=>{
+  if(!map.has(key))map.set(key,new Set());
+  map.get(key).add(value);
+ };
+ for(const b of persisted.bindings){
+  if(!b.positionId)remember(accountKeys,b.accountId,b.key);
+  else historicAccounts.add(b.accountId);
+ }
  const addLegacy=(key,booking,positionId,source,removed)=>{
+  if(!removed&&key[0]===KRAKEN_SOURCE)for(const [stream,id] of source.bindings??[]){
+   const p=positionIndex.get(id);
+   if(!p)continue;
+   historicAccounts.add(p.accountId);
+   remember(streamPositions,stream,id);
+   remember(positionStreams,id,stream);
+  }
+  if(!removed&&key[0]===BITPANDA_SOURCE)for(const [stream,id] of source.bindings??[]){
+   const p=positionIndex.get(id);
+   if(p?.kind!=='crypto')continue;
+   if(!boundProducts.has(p.symbol))boundProducts.set(p.symbol,new Set());
+   boundProducts.get(p.symbol).add(stream);
+  }
   const indexKey=JSON.stringify(key),list=legacy.get(indexKey)??[];
   list.push({booking,positionId,removed,source});legacy.set(indexKey,list);
  };
@@ -265,6 +310,7 @@ export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[
  const krakenGroups=krakenDocuments.length&&krakenDocuments.reduce((n,d)=>n+d.rows.length,0)<=5000?
   new Map(prepareKrakenSourcePlan(krakenDocuments).groups.map(g=>[g.id,g])):new Map();
  const observations=[];
+ const ambiguousProducts=ambiguousBitpandaSymbols(documents);
  for(const [fileIndex,file] of documents.entries()){
   if(file.failed)continue;
   const providerKey=file.kind==='flatex-beta'?'flatex':file.kind,rows=importSourceRows(file);
@@ -277,6 +323,12 @@ export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[
    const at={fileIndex,line:row.line};
    if(row.invalid||row.time===null||!knownDate(row.day)){issues.push({...at,status:'source-open'});continue;}
    const {role,asset}=row,currency=upper(asset.currency);
+   if(row.productStream){
+    const bound=boundProducts.get(asset.symbol);
+    if(!bound?.has(row.productStream)&&(bound||ambiguousProducts.has(asset.symbol))){
+     issues.push({...at,status:'position-open'});continue;
+    }
+   }
    const wallet=role==='watch'?ledgerWallet(row):null;
    let assetKey=csvAssetIdentity(asset,catalog);
    if(!assetKey&&asset.kind!=='cash'&&(asset.symbol||asset.wkn)&&!asset.isin&&!asset.mic&&
@@ -289,18 +341,36 @@ export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[
    const oldBindings=legacy.get(JSON.stringify(row.legacyKey??['generic-csv',row.nativeId]))??[];
    const legacyPositions=[...new Set(oldBindings.map(entry=>entry.source.bindings?.find(pair=>pair[0]===row.legacyStream)?.[1]??
     (row.legacyStream?null:entry.positionId)).filter(id=>findPosition(id)))];
-   const nativePositionId=row.nativeId&&legacyPositions.length===1?legacyPositions[0]:legacyPositions.find(id=>providerKey==='generic'&&upper(id)===asset.symbol);
+   const kraken=providerKey==='kraken';
+   // Internal FEE belongs to the trade evidence, never to a deposit or reward.
+   if(kraken&&row.krakenSubclass==='internal'&&asset.symbol==='FEE'&&row.economic[0]!=='trade'){
+    issues.push({...at,status:'source-open'});continue;
+   }
+   const history=kraken&&streamPositions.get(row.legacyStream);
+   if(history?.size>1){issues.push({...at,status:'position-open'});continue;}
+   const nativePositionId=history?[...history][0]:
+    row.nativeId&&legacyPositions.length===1?legacyPositions[0]:legacyPositions.find(id=>providerKey==='generic'&&upper(id)===asset.symbol);
    const legacyAccount=findPosition(nativePositionId)?.accountId;
    const sourceKey=legacyAccount&&providerKey==='kraken'&&!declared.has(defaultKey)?digest([...sourceParts,legacyAccount]):defaultKey;
+   const acceptsWallet=id=>{
+    if(!kraken)return true;
+    const keys=accountKeys.get(id);
+    return (!legacyAccount||legacyAccount===id)&&(keys?keys.size===1&&keys.has(sourceKey):
+     !historicAccounts.has(id)||legacyAccount===id);
+   };
    let account=byAccount.get(sourceKey);
+   if(account&&!acceptsWallet(account.id)){issues.push({...at,status:'position-open'});continue;}
    if(!account){
     const bound=declared.get(sourceKey),preferred=bound?.accountId??(accounts[sourceKey]||findPosition(nativePositionId)?.accountId);
     const matchingProviders=draft.providers.filter(p=>sourceMatch(providerKey,p.name));
     const walletAccounts=role==='watch'?new Set(draft.positions.filter(p=>matchesWallet(p,row.walletIdentity)).map(p=>p.accountId)):null;
-    const all=draft.accounts.filter(a=>compatibleAccount(a,role,currency)&&(walletAccounts?.has(a.id)||
+    const all=draft.accounts.filter(a=>acceptsWallet(a.id)&&compatibleAccount(a,role,currency)&&(walletAccounts?.has(a.id)||
      role!=='watch'&&(providerKey==='generic'||matchingProviders.some(p=>p.id===a.providerId))));
-    const candidates=all.filter(a=>!proposed.accounts.includes(a)&&(![...byAccount].some(([key,selected])=>selected.id===a.id&&key!==sourceKey)||a.id===preferred));
-    account=preferred?draft.accounts.find(a=>a.id===preferred&&(bound||all.includes(a)||findPosition(nativePositionId)?.accountId===a.id)):candidates.length===1?candidates[0]:null;
+    // Do not create a second indistinguishable asset next to a manual holding.
+    const candidates=all.filter(a=>(!kraken||preferred||!model.positions.some(p=>
+     p.accountId===a.id&&p.kind===asset.kind&&(p.kind==='cash'?p.currency===currency:p.symbol===asset.symbol)))&&
+     !proposed.accounts.includes(a)&&(![...byAccount].some(([key,selected])=>selected.id===a.id&&key!==sourceKey)||a.id===preferred));
+    account=preferred?draft.accounts.find(a=>a.id===preferred&&acceptsWallet(a.id)&&(bound||all.includes(a)||findPosition(nativePositionId)?.accountId===a.id)):candidates.length===1?candidates[0]:null;
     if(!account&&(preferred||candidates.length>1||matchingProviders.length>1||role==='watch'&&!wallet)){
      const decision=decisions.get(sourceKey)??{key:sourceKey,provider:providerKey,role,currency,
       accounts:candidates.map(({id,name,providerId})=>({id,name,providerId})),rows:[]};
@@ -308,6 +378,7 @@ export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[
      continue;
     }
     if(!account){
+     if(kraken&&draft.accounts.some(a=>a.id==='csv-a-'+sourceKey)){issues.push({...at,status:'position-open'});continue;}
      let provider=byProvider.get(providerKey)??matchingProviders[0];
      if(!provider){
       provider=createProvider({id:'csv-p-'+digest(providerKey),name:providers[providerKey],type:role==='depot'?'broker':role==='watch'?'wallet':'other'});
@@ -323,25 +394,45 @@ export function draftSharedImportIdentity(model,documents,{accounts={},catalog=[
    }
    const positionKey=digest(['csv-position',1,sourceKey,account.id,assetKey]);
    let position=byPosition.get(positionKey);
+   const existingBinding=declared.get(positionKey);
+   if(kraken){
+    const id=position?.id??existingBinding?.positionId??nativePositionId;
+    const streams=id&&positionStreams.get(id);
+    if((!id&&findPosition('csv-pos-'+positionKey))||
+       (proposalClasses.has(positionKey)&&proposalClasses.get(positionKey)!==row.krakenSubclass)||
+       (id&&findPosition(id)?.accountId!==account.id)||(nativePositionId&&nativePositionId!==id)||
+       (streams&&(streams.size!==1||!streams.has(row.legacyStream)))){
+     issues.push({...at,status:'position-open'});continue;
+    }
+   }
    if(!position){
-    const existingBinding=declared.get(positionKey);
+    // Product IDs and CSV chain keys are source metadata, not coin names or registry networks.
+    const coin=asset.kind==='crypto'&&(providerKey==='kraken'||wallet||
+     providerKey==='bitpanda'&&row.assetClass==='Cryptocurrency')
+     ?registryCoin({symbol:asset.symbol,name:asset.name}):null;
     const candidates=draft.positions.filter(p=>p.accountId===account.id&&
      (p.id===existingBinding?.positionId||p.id===nativePositionId||
       digest(csvAssetIdentity(positionalAsset(p),catalog))===digest(assetKey)||
       row.walletIdentity&&matchesWallet(p,row.walletIdentity)&&p.symbol===asset.symbol||
-      providerKey==='kraken'&&role!=='watch'&&p.kind==='crypto'&&nativeCoins[asset.symbol]?.[0]===p.coinId));
+      providerKey==='kraken'&&role!=='watch'&&p.kind==='crypto'&&coin?.csvChain&&coin.id===p.coinId));
     if(candidates.length>1){issues.push({...at,status:'position-open'});continue;}
-    position=candidates[0];
+    // Price matches count for ambiguity, but cannot authorize a Kraken binding.
+    position=kraken?candidates.find(p=>p.id===existingBinding?.positionId||p.id===nativePositionId):candidates[0];
     if(!position){
      if(role==='watch'&&!wallet){issues.push({...at,status:'position-open'});continue;}
      const name=asset.product?asset.symbol+' · '+asset.product:asset.name||asset.symbol||asset.isin||asset.wkn||asset.currency;
-     position=createPosition({id:'csv-pos-'+positionKey,providerId:account.providerId,accountId:account.id,name,
+     const identity={id:'csv-pos-'+positionKey,providerId:account.providerId,accountId:account.id,name};
+     // Generic CSV uses the original position symbol for matching subsequent rows.
+     if(providerKey!=='generic'&&asset.kind==='cash'&&currency==='EUR'){
+      position=createImportedEURCash(identity,draft);
+     }else position=createPosition({...identity,
       kind:assetKey[0]==='isin'&&asset.kind==='other'?'stock':asset.kind,isin:assetKey[0]==='isin'?assetKey[1]:undefined,
       price:asset.kind==='cash'&&asset.currency==='EUR'?1:undefined,
       symbol:asset.symbol,mic:asset.mic,currency:asset.currency||'EUR',
-      coinId:providerKey==='kraken'||wallet?nativeCoins[asset.symbol]?.[0]:undefined,wallet,managementSource:'transactions'},draft);
+      coinId:coin?.id,wallet,managementSource:'transactions'},draft);
      draft.positions.push(position);proposed.positions.push(position);positionIndex.set(position.id,position);
     }
+    if(kraken)proposalClasses.set(positionKey,row.krakenSubclass);
     byPosition.set(positionKey,position);
     if(!existingBinding)bindings.set(positionKey,{key:positionKey,accountId:account.id,positionId:position.id});
    }
@@ -1128,14 +1219,10 @@ function automaticPackage(model,kind,files,review){
   const active=source.groups.filter(row=>!row.ignoreReason&&!row.conflict);
   const assigned=new Set(),retainedPositions=new Map(),assignmentIssues=new Map(),decisions=new Map();
   for(const ids of oldBindings.values())for(const id of ids)retainedPositions.set(id,(retainedPositions.get(id)??0)+1);
-  const sourceProducts=new Map();
+  const ambiguousProducts=ambiguousBitpandaSymbols(files);
   const earnStreams=new Set(active.map(row=>row.earnStreamId).filter(Boolean));
   const stakingStreams=new Set(active.filter(row=>row.earnStreamId).map(row=>row.streamId));
   const reservedEarn=new Set([...earnStreams].flatMap(key=>[...(oldBindings.get(key)??[])]));
-  for(const row of active){
-   const streams=sourceProducts.get(row.asset)??new Set();
-   streams.add(row.streamId);sourceProducts.set(row.asset,streams);
-  }
   const assign=(stream,symbol,kind,row,spot=null)=>{
    if(!stream||assignments[stream])return;
    if(decisions.has(stream)){
@@ -1148,21 +1235,31 @@ function automaticPackage(model,kind,files,review){
    const role=kind==='cash'?'Fiatkonto':spot?'Earn':'Spot';
    const accountId='csv-a-'+digest(['bitpanda',providerId,role,kind==='cash'?symbol:null]);
    const generatedId='csv-pos-'+digest(['bitpanda',accountId,stream]);
+   const ticker=upper(symbol);
    const related=model.positions.filter(p=>p.providerId===providerId&&p.kind===kind&&
-    (kind==='cash'?p.currency===symbol:p.symbol===symbol)&&(!spot||p.accountId!==spot.accountId));
+    (kind==='cash'?p.currency===symbol:p.symbol===ticker)&&(!spot||p.accountId!==spot.accountId));
+   const known=kind==='crypto'&&row.values['Asset class']==='Cryptocurrency'?registryCoin({symbol}):null;
+   // An unlisted manual ID is eligible only for explicit account selection.
+   // Guard both directions, including registered but ambiguous tickers such as S.
+   const compatibleId=coinId=>coinId===known?.id||(!known&&row.values['Asset class']==='Cryptocurrency'&&
+    !registryCoins.some(c=>c.symbol===ticker||c.id===coinId.toLowerCase()));
    const matches=related.filter(p=>bitpandaPositionCompatible(p,symbol,kind)&&!retainedPositions.has(p.id)&&!assigned.has(p.id)&&
+    (kind!=='crypto'||!p.coinId||compatibleId(p.coinId))&&
     (spot?assetKey(p)===assetKey(spot):!reservedEarn.has(p.id)&&model.accounts.find(a=>a.id===p.accountId)?.name!=='Earn'));
    const preferred=review?.accounts?.[stream];
-   const exact=matches.find(p=>p.id===generatedId);
+   const exact=matches.find(p=>p.id===generatedId&&(!p.coinId||p.coinId===known?.id));
    let id=retained?[...retained][0]:exact?.id;
    if(id&&(!bitpandaPositionCompatible(model.positions.find(p=>p.id===id),symbol,kind)||
     assigned.has(id)||retainedPositions.get(id)>1)){
     return unresolved('position-incompatible','Gespeicherte Bitpanda-Zielposition ist belegt, fehlt oder passt nicht zum EUR-Quellbereich.');
    }
-   if(!id&&kind==='crypto'&&!spot&&matches.length&&sourceProducts.get(symbol).size>1){
+   // Existing bindings can replay. Never infer a second product from the ticker.
+   if(!retained&&kind==='crypto'&&!spot&&(ambiguousProducts.has(ticker)||
+    related.some(p=>retainedPositions.has(p.id)))){
     return unresolved('position-ambiguous','Mehrere Bitpanda-Quellprodukte teilen dasselbe Kürzel. Eine eindeutige Produktbindung fehlt.');
    }
-   if(!id&&(preferred||matches.length>1||matches.length&&(spot||stakingStreams.has(stream)))){
+   if(!id&&(preferred||matches.length>1||matches.length&&(spot||stakingStreams.has(stream)||
+    kind==='crypto'&&!registryCoin(matches[0])))){
     const candidates=matches.filter(p=>matches.filter(other=>other.accountId===p.accountId).length===1);
     id=candidates.find(p=>p.accountId===preferred)?.id;
     if(!id){
@@ -1174,15 +1271,33 @@ function automaticPackage(model,kind,files,review){
    }
    id??=matches[0]?.id;
    if(!id){
-    if(related.some(p=>!retainedPositions.has(p.id)))return unresolved('position-incompatible',
+    // A lone unbound Earn account is not a Spot candidate. Ask before using
+    // its original manual identity for a newly created Spot counterpart.
+    const earn=stakingStreams.has(stream)&&!spot&&related.length===1?related[0]:null;
+    const earnAccount=earn&&model.accounts.find(a=>a.id===earn.accountId);
+    const compatibleEarn=earnAccount?.name==='Earn'&&(earn.coinId?compatibleId(earn.coinId):earn.name===symbol)&&
+     bitpandaPositionCompatible(earn,symbol,kind)&&!retainedPositions.has(earn.id);
+    if(compatibleEarn){
+     const key=bitpandaEarnStream(row);
+     if(review?.accounts?.[key]!==earn.accountId){
+      if(!review)return unresolved('position-ambiguous','Bitpanda-Earn-Konto ausdrücklich zuordnen.');
+      if(!decisions.has(key))decisions.set(key,{key,provider:'bitpanda',role:'earn',currency:symbol,accounts:[earnAccount],rows:[]});
+      decisions.get(key).rows.push(...row.occurrences);
+      return unresolved('position-decision','Bitpanda-Earn-Konto ausdrücklich zuordnen.');
+     }
+    }else if(related.some(p=>!retainedPositions.has(p.id)))return unresolved('position-incompatible',
      'Vorgefundene Bitpanda-Position passt nicht eindeutig zum EUR-Quellbereich.');
     if(base.positions.some(p=>p.id===generatedId))return;
     const type=kind==='cash'?'checking':'exchange';
     if(!base.accounts.some(a=>a.id===accountId))base.accounts.push(createAccount({id:accountId,providerId,name:role,type,
      currency:'EUR'},base));
     id=generatedId;
-    base.positions.push(createPosition({id,providerId,accountId,name:spot?.name??symbol,symbol,coinId:spot?.coinId,kind,currency:'EUR',
-     price:kind==='cash'?1:0,managementSource:'transactions'},base));
+    const identity={id,providerId,accountId,name:spot?.name??symbol};
+    // Earn inherits the actual spot identity, including a manual binding from an old backup.
+    const coinId=spot?spot.coinId:compatibleEarn?earn.coinId:known?.id;
+    base.positions.push(kind==='cash'&&symbol==='EUR'?createImportedEURCash(identity,base):
+     createPosition({...identity,symbol,coinId,kind,currency:'EUR',
+      price:kind==='cash'?1:0,managementSource:'transactions'},base));
     generated.add(id);
    }
    assignments[stream]=id;assigned.add(id);
@@ -1325,7 +1440,8 @@ function automaticPackage(model,kind,files,review){
    return {draft,duplicates,evidenceUpdates};
   }
   const repeated=input.duplicateReceipts+files.reduce((n,file)=>n+(file.document.operations?.length??0),0)-input.operations.length;
-  return {...previewNativeWalletImport(model,input,{held:review?.held,partial:Boolean(review)}),repeated};
+  const ledgerObservations=files.flatMap(file=>file.document.operations??[]);
+  return {...previewNativeWalletImport(model,input,{held:review?.held,partial:Boolean(review),ledgerObservations}),repeated};
  }
  throw Error('Dieses Dateiformat benötigt eine ausdrückliche Zuordnung.');
 }

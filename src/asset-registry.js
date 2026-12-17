@@ -1,7 +1,6 @@
 // Public reference metadata only. The position wizard and the importer share
 // these directories. No portfolio list or vendor price data belongs here.
 import {POPULAR_COINS} from './market.js';
-import {nativeImportAsset} from './import-identity.js';
 import {ETH_LST_CONTRACTS} from './ethereum-fallback.js';
 import {SAVAX_CONTRACT} from './staking-discovery.js';
 import {referenceSearch} from './reference-listings.js';
@@ -10,13 +9,20 @@ const tokens={
  STETH:ETH_LST_CONTRACTS.find(c=>c.symbol==='stETH').contract,
  SAVAX:SAVAX_CONTRACT
 };
+// Transfer networks and versioned CSV chain keys use different namespaces.
+// A shared token network does not make the token a native CSV coin.
+const networks={
+ BTC:{chain:'bitcoin',csvChain:'btc'}, ETH:{chain:'ethereum',csvChain:'evm:1'},
+ SOL:{chain:'solana',csvChain:'solana'}, AVAX:{chain:'avalanche'},
+ STETH:{chain:'ethereum'}, SAVAX:{chain:'avalanche'}, LINK:{chain:'ethereum'}, S:{chain:'sonic'}
+};
 const extra=[
- ['STETH','Lido Staked Ether'],['SAVAX','BENQI Liquid Staked AVAX'],
+ ['STETH','Lido Staked Ether','staked-ether'],['SAVAX','BENQI Liquid Staked AVAX','benqi-liquid-staked-avax'],
  ['S','Sonic','sonic-3'],['ALGO','Algorand','algorand'],['VET','VeChain','vechain']
 ];
 export const registryCoins=Object.freeze([...POPULAR_COINS,...extra.map(([symbol,name,id])=>({
- symbol,name,id:id??nativeImportAsset(symbol)[1]
-}))].map(c=>Object.freeze({...c,chain:nativeImportAsset(c.symbol)[0]??(c.symbol==='S'?'sonic':null),
+ symbol,name,id
+}))].map(c=>Object.freeze({...c,chain:null,...networks[c.symbol],
  contract:tokens[c.symbol]??null})));
 
 // A directory cannot overrule the independently documented identifiers of a

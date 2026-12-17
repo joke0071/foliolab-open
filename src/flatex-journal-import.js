@@ -7,6 +7,8 @@ import {validCalendarDate,applyJournalCostReplay,appendCSVTransaction,journalOpe
 import {exact,SCALE,units} from './decimal.js';
 
 const digest=value=>sourceDigest(JSON.stringify(value));
+// Fund type only, including the historical Lyxor ISIN. No listing or successor mapping.
+const flatexETFIsins=new Set(['IE00BL25JM42','IE00BKM4GZ66','IE00BF4RFH31','LU0489337690','LU0635178014']);
 const tradeKinds=new Set(['order-buy','order-sell']);
 const neutralKinds=new Set(['accumulation','distribution-lots','custody-change']);
 const isNeutral=(doc,row)=>doc.type==='depot'&&(neutralKinds.has(row.kind)||isFlatexDistributionLot(row));
@@ -401,7 +403,7 @@ export function previewFlatexJournalImport(model,documents,identity,{partial=fal
  for(const p of draft.positions.slice(model.positions.length)){
   if(p.kind!=='stock'||!p.isin||p.currency!=='EUR'||p.symbol!==p.isin)continue;
   const hits=referenceSearch(p.isin).filter(row=>row.isin===p.isin&&row.currency===p.currency);
-  if(hits.length===1&&hits[0].kind==='etf')p.kind='etf';
+  if(flatexETFIsins.has(p.isin)||(hits.length===1&&hits[0].kind==='etf'))p.kind='etf';
  }
  const assigned=new Map(identity.rows.map(row=>[JSON.stringify([row.fileIndex,row.line]),row]));
  const sources=inspectNativeFlatexSourceIdentities(documents).rows;

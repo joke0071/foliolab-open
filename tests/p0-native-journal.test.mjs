@@ -198,6 +198,116 @@ test('Bittr fingerprints each buy, matches exact batch output and moves both FIF
  }
 });
 
+// Synthetic independent receipts. The BTC sent to Ledger is already net of mining fees.
+function bittr2x2({reverse=false,copy=false,short=false}={}){
+ const receipts=[
+  ['110,1,0.0111,0.0001,0.011',hash('a'),7],
+  ['240,2,0.0122,0.0002,0.012',hash('a'),8],
+  ['390,3,0.0133,0.0003,0.013',hash('b'),10],
+  ['560,4,0.0144,0.0004,0.014',hash('b'),11]
+ ];
+ const incoming=[
+  {'Operation Hash':hash('a'),'Operation Date':date(9),'Operation Amount':short?'0.02299999':'0.023'},
+  {'Operation Hash':hash('b'),'Operation Date':date(12),'Operation Amount':'0.027'}
+ ];
+ if(copy)receipts.push(receipts[0]);
+ if(reverse){receipts.reverse();incoming.reverse();}
+ const statement=file('bittr.csv','Currency,Fiat Amount,Bittr Fee,Bitcoin Purchased,Mining Fee,Bitcoin Amount,Bitcoin Transaction ID,Timestamp\n'+
+  receipts.map(([fields,id,h])=>'EUR,'+fields+','+id+','+date(h).replace('T',' ').replace('.000Z','Z')).join('\n'));
+ return [statement,ledger(incoming)];
+}
+
+function bittrProjection(m){
+ const byType=type=>m.bookings.filter(b=>b.type===type);
+ const purchases=byType('buy').sort((a,b)=>a.quantityExact.localeCompare(b.quantityExact));
+ const incoming=byType('deliver_in');
+ const wallet=incoming[0].positionId;
+ const replay=replayJournalQuantities(m,{includeCosts:true});
+ assert.equal(replay.ok,true);
+ return {
+  receipts:purchases.map(b=>b.importSource.fileId),
+  flows:portfolioExternalFlows(m).map(f=>f.amountExactEUR).sort(),
+  balances:m.positions.map(p=>[p.id,p.quantityExact,p.costBasisExact]).sort(),
+  groups:m.bookings.filter(b=>b.transferGroupId).map(b=>[b.transferGroupId,b.type,b.quantityExact]).sort(),
+  lots:replay.costs.get(wallet).lots.map(l=>[l.origin,l.quantityExact,l.costBasisExact])
+ };
+}
+
+test('BITTR-2X2-A: four receipts fund two exact BTC batches and retain four independent FIFO lots',()=>{
+ const files=bittr2x2(),p=take(blankModel(),...files);
+ assert.equal(p.count,14);
+ assert.equal(p.linkedTransfers,2);
+ const m=restore(p.draft),projection=bittrProjection(m);
+ assert.equal(new Set(projection.receipts).size,4);
+ assert.deepEqual(projection.receipts,files[0].document.receipts.map(r=>r.id));
+ assert.deepEqual(projection.flows,['110','240','390','560']);
+ const expected=[['0.011','110'],['0.012','240'],['0.013','390'],['0.014','560']];
+ const buys=[];
+ for(const [i,id] of projection.receipts.entries()){
+  const [net,cost]=expected[i];
+  const receipt=m.bookings.filter(b=>b.importSource.fileId===id);
+  assert.deepEqual(receipt.map(b=>[b.type,b.quantityExact]).sort(),[['buy',net],['deliver_out',net],['deposit',cost]]);
+  buys.push(receipt.find(b=>b.type==='buy').id);
+ }
+ assert.deepEqual(projection.lots,expected.map((lot,i)=>[buys[i],...lot]));
+ const incoming=m.bookings.filter(b=>b.type==='deliver_in');
+ assert.equal(incoming.length,2);
+ assert.equal(new Set(incoming.map(b=>b.positionId)).size,1);
+ assert.equal(new Set(incoming.map(b=>b.transferGroupId)).size,2);
+ for(const [tx,total,legs] of [[hash('a'),'0.023',['0.011','0.012']],[hash('b'),'0.027',['0.013','0.014']]]){
+  const group=incoming.find(b=>b.quantityExact===total)?.transferGroupId;
+  assert.ok(group);
+  const members=m.bookings.filter(b=>b.transferGroupId===group);
+  assert.equal(members.length,3);
+  assert.deepEqual(members.filter(b=>b.type==='deliver_out').map(b=>b.quantityExact).sort(),legs);
+  for(const b of members){
+   const transfer=m.journalEntries.find(e=>e.id===b.journalEntryId).importTransfer;
+   assert.deepEqual([transfer.asset,transfer.network,transfer.hash],['BTC','bitcoin',tx]);
+  }
+ }
+ const wallet=m.positions.find(p=>p.id===incoming[0].positionId);
+ assert.deepEqual([wallet.quantityExact,wallet.costBasisExact],['0.05','1300']);
+ assert.deepEqual(m.positions.filter(p=>p!==wallet).map(p=>[p.symbol,p.quantityExact]).sort(),[['BTC','0'],['EUR','0']]);
+});
+
+test('BITTR-2X2-B: reversed rows, both file orders and split arrivals survive restore and no-op reimport',()=>{
+ const expected=bittrProjection(restore(take(blankModel(),...bittr2x2()).draft));
+ for(const reverse of [false,true]){
+  const [statement,wallet]=bittr2x2({reverse});
+  for(const files of [[statement,wallet],[wallet,statement]]){
+   const together=take(blankModel(),...files);
+   const first=restore(take(blankModel(),files[0]).draft);
+   const later=take(first,files[1]);
+   for(const plan of [together,later]){
+    assert.equal(plan.linkedTransfers,2);
+    const saved=restore(plan.draft),before=backup(saved,{includeHistory:true});
+    assert.deepEqual(bittrProjection(saved),expected);
+    const repeat=take(saved,files[1],files[0]);
+    assert.equal(repeat.count,0);
+    assert.equal(repeat.linkedTransfers,0);
+    assert.deepEqual(repeat.findings,[]);
+    assert.equal(repeat.draft,saved);
+    assert.equal(backup(saved,{includeHistory:true}),before);
+   }
+  }
+ }
+});
+
+test('BITTR-2X2-C: skip a repeated receipt and isolate a one-satoshi mismatch to its own hash',()=>{
+ const original=bittrProjection(restore(take(blankModel(),...bittr2x2()).draft));
+ const copy=take(blankModel(),...bittr2x2({copy:true}));
+ assert.equal(copy.reports.find(r=>r.provider==='Bittr / Ledger Live').repeated,1);
+ assert.equal(copy.count,14);
+ assert.deepEqual(bittrProjection(restore(copy.draft)),original);
+ const p=take(blankModel(),...bittr2x2({short:true}));
+ assert.equal(p.linkedTransfers,1);
+ const m=restore(p.draft),projection=bittrProjection(m);
+ assert.deepEqual(projection.receipts,original.receipts);
+ assert.deepEqual(projection.groups,original.groups.filter(([,type,q])=>
+  type==='deliver_in'?q==='0.027':['0.013','0.014'].includes(q)));
+ assert.deepEqual(projection.lots.map(([,q,c])=>[q,c]),[['0.02299999',null],['0.013','390'],['0.014','560']]);
+});
+
 const kraken=(rows,withHash=false)=>file('kraken.csv',krakenCSV(rows,withHash?[...krakenHeaders,'txhash']:krakenHeaders));
 const event=(refid,time,fields)=>({refid,time:'2025-01-01 '+time+':00:00',subtype:'',fee:'0',...fields});
 

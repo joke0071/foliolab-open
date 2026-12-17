@@ -1,6 +1,6 @@
 import {CSVPlanError} from './csv-plan-audit.js';
 import {div,exact,units} from './decimal.js';
-import {createAccount,createPosition,createProvider} from './model.js';
+import {createAccount,createPosition,createImportedEURCash,createProvider} from './model.js';
 import {sourceDigest,bookingOwnership,importWasDeleted,sourceUnmodified,nativeImportAsset,importTransactionHash} from './import-identity.js';
 import {appendCSVTransaction,applyJournalCostReplay} from './transactions.js';
 import {LEDGER_FAILED_OPERATION} from './ledger-live.js';
@@ -11,16 +11,114 @@ const feeOnly=new Set(['FEES','DELEGATE','UNDELEGATE','WITHDRAW_UNBONDED']);
 const liquidTransaction=(network,hash)=>digest(['ledger-liquid',network,hash]);
 const liquidPairs=new Set(['ETH:STETH','STETH:ETH','AVAX:SAVAX','SAVAX:AVAX']);
 
-function sourcePosition(model,providerKey,scope,asset,label,{requireBoundAsset=false}={}){
+// Partition destinations only. An EVM address alone cannot identify a chain.
+// S gets its own Ledger bucket, without granting a price ID or a transfer alias.
+function ledgerNetwork(asset){
+ const [network]=nativeImportAsset(asset);
+ return asset==='S'?'sonic':['ethereum','avalanche'].includes(network)?network:null;
+}
+
+// Exact Ledger account labels only partition destinations. Never infer a token
+// contract, transfer network, price ID or source identity from a display name.
+const ledgerLabels=new Map([
+ ['Ethereum 1','ethereum'],['Avalanche C-Chain 1','avalanche'],['Sonic 1','sonic']
+]);
+const evmAddress=row=>/^0x[0-9a-f]{40}$/i.test(row.accountIdentity);
+const scopedLedgerKey=(scope,network)=>digest([ledgerSource,scope,'network',network]);
+const ledgerPositionKey=row=>digest([ledgerSource,row.accountRef,row.currency?.toUpperCase()??'']);
+
+function ledgerTargetResolver(model,observations){
+ const bindings=new Map((model.csvSourceState?.bindings??[]).map(b=>[b.key,b]));
+ const positions=new Map(model.positions.map(p=>[p.id,p])),accounts=new Map(model.accounts.map(a=>[a.id,a]));
+ const networks=new Map(),claims=new Map(),owners=new Map();
+ function remember(map,key,value){
+  if(!map.has(key))map.set(key,new Set());
+  map.get(key).add(value);
+ }
+ for(const b of bindings.values())remember(owners,b.positionId??b.accountId,b.key);
+ for(const p of model.positions){
+  if(!networks.has(p.accountId))networks.set(p.accountId,new Set());
+  const network=ledgerNetwork(p.symbol);
+  if(network)remember(networks,p.accountId,network);
+ }
+ // Account names deliberately do not enter observationId. Check the original
+ // rows before overlapping files collapse to a single observation.
+ for(const row of observations){
+  if(row.status!=='Confirmed'||!evmAddress(row))continue;
+  const key=ledgerPositionKey(row),asset=row.currency?.toUpperCase()??'';
+  const hint=ledgerLabels.get(row.accountName),network=ledgerNetwork(asset);
+  remember(claims,key,hint??network);
+  if(hint){
+   const registered=nativeImportAsset(asset)[0]??network;
+   if(registered)remember(claims,key,registered);
+  }
+ }
+ // The same legacy address-only account may own multiple unregistered tokens.
+ // Compare their unambiguous evidence together, before accepting any of them.
+ for(const [key,scopes] of claims){
+  const binding=bindings.get(key);
+  if(binding?.positionId&&scopes.size===1){
+   const [network]=scopes;
+   if(network)networks.get(binding.accountId)?.add(network);
+  }
+ }
+ const providerId='csv-p-'+digest(ledgerSource);
+ const provider=model.providers.find(p=>p.id===providerId);
+ return row=>{
+  const asset=row.currency?.toUpperCase()??'',scope=row.accountRef;
+  const positionKey=ledgerPositionKey(row),binding=bindings.get(positionKey);
+  const positionId=binding?.positionId??'csv-pos-'+positionKey;
+  const oldKey=digest([ledgerSource,scope]),old=bindings.get(oldKey);
+  let accountKey=oldKey,accountId=old?.accountId??'csv-a-'+oldKey;
+  if(!evmAddress(row))return {accountKey,accountId,positionKey,positionId};
+
+  let network=ledgerLabels.get(row.accountName)??ledgerNetwork(asset);
+  // A renamed export retains an existing position's exact account binding.
+  if(!network&&binding){
+   network=[...ledgerLabels.values()].find(n=>bindings.get(scopedLedgerKey(scope,n))?.accountId===binding.accountId);
+  }
+  const prior=networks.get(accountId),priorHint=ledgerLabels.get(accounts.get(accountId)?.name);
+  const scopedKey=network&&scopedLedgerKey(scope,network);
+  const scoped=scopedKey&&bindings.get(scopedKey);
+  // Preserve unambiguous address-only holdings. Never move a position to
+  // another account to repair a previously split or mixed portfolio.
+  const keep=prior?.has(network)||old&&!prior?.size&&priorHint===network;
+  if(network&&!keep){
+   accountKey=scopedKey;
+   accountId=scoped?.accountId??'csv-a-'+scopedKey;
+  }
+  const present=networks.get(accountId),account=accounts.get(accountId),position=positions.get(positionId);
+  const accountBinding=bindings.get(accountKey);
+  const legacyConflict=old&&(old.positionId||!accounts.has(old.accountId)||!prior||prior.size>1||
+   priorHint&&prior.size&&!prior.has(priorHint)||
+   accountKey===oldKey&&network&&priorHint&&priorHint!==network);
+  const sameUnscoped=!network&&old&&binding?.accountId===old.accountId;
+  const scopeConflict=claims.get(positionKey)?.size>1||
+   scoped&&(scoped.positionId||scoped.accountId!==accountId)||
+   present&&(present.size>1||present.size&&!present.has(network)&&!sameUnscoped);
+  const accountConflict=provider&&provider.type!=='wallet'||
+   accountBinding&&(!account||!present||accountBinding.positionId||owners.get(accountId)?.size!==1)||
+   account&&(!accountBinding||!provider||account.providerId!==providerId||account.type!=='wallet'||
+    account.id.startsWith('csv-a-')&&account.id!=='csv-a-'+accountKey&&account.id!=='csv-a-'+scopedKey);
+  const positionConflict=binding&&(!position||binding.positionId!==positionId||
+   binding.accountId!==accountId||owners.get(positionId)?.size!==1)||
+   position&&(!binding||position.accountId!==accountId||position.symbol!==asset||position.providerId!==providerId||
+    position.kind!=='crypto'||position.wallet?.enabled||position.id.startsWith('csv-pos-')&&position.id!=='csv-pos-'+positionKey);
+  const conflict=Boolean(legacyConflict||scopeConflict||accountConflict||positionConflict);
+  return {accountKey,accountId,positionKey,positionId,conflict};
+ };
+}
+
+function sourcePosition(model,providerKey,scope,asset,label,{requireBoundAsset=false,target}={}){
  const ledger=providerKey===ledgerSource,providerId='csv-p-'+digest(providerKey);
- const accountKey=digest([providerKey,scope]),positionKey=digest([providerKey,scope,asset]);
+ const accountKey=target?.accountKey??digest([providerKey,scope]),positionKey=target?.positionKey??digest([providerKey,scope,asset]);
  const state=model.csvSourceState??={version:1,bindings:[],links:[]};
- const accountId=state.bindings.find(b=>b.key===accountKey)?.accountId??'csv-a-'+accountKey;
- const positionId=state.bindings.find(b=>b.key===positionKey)?.positionId??'csv-pos-'+positionKey;
+ const accountId=target?.accountId??state.bindings.find(b=>b.key===accountKey)?.accountId??'csv-a-'+accountKey;
+ const positionId=target?.positionId??state.bindings.find(b=>b.key===positionKey)?.positionId??'csv-pos-'+positionKey;
  const existing=model.positions.find(p=>p.id===positionId);
  if(existing){
   if(requireBoundAsset&&(existing.providerId!==providerId||existing.accountId!==accountId||existing.kind!=='crypto'||
-   existing.symbol!==asset||(existing.coinId!==nativeImportAsset(asset)[1]&&!(asset==='XRP'&&!existing.coinId))||existing.wallet?.enabled))
+   existing.symbol!==asset||((existing.coinId||null)!==nativeImportAsset(asset)[1]&&!(asset==='XRP'&&!existing.coinId))||existing.wallet?.enabled))
    throw Error('Ledger Live: Das gebundene '+asset+'-Konto und die Zielposition stimmen nicht mehr mit dem Beleg überein.');
   return existing;
  }
@@ -30,8 +128,10 @@ function sourcePosition(model,providerKey,scope,asset,label,{requireBoundAsset=f
   model.accounts.push(createAccount({id:accountId,providerId,type:ledger?'wallet':'exchange',name:label},model));
   state.bindings.push({key:accountKey,accountId,positionId:null});
  }
- const position=createPosition({id:positionId,providerId,accountId,name:asset,symbol:asset,kind:asset==='EUR'?'cash':'crypto',
-  currency:'EUR',price:asset==='EUR'?1:0,coinId:nativeImportAsset(asset)[1],managementSource:'transactions'},model);
+ const identity={id:positionId,providerId,accountId,name:asset};
+ const position=asset==='EUR'?createImportedEURCash(identity,model):
+  createPosition({...identity,symbol:asset,kind:'crypto',currency:'EUR',price:0,
+   coinId:nativeImportAsset(asset)[1],managementSource:'transactions'},model);
  model.positions.push(position);
  state.bindings.push({key:positionKey,accountId,positionId});
  model.version=6;
@@ -259,7 +359,6 @@ function reviewLedgerDebits(model,rows,partial,findings,hasBittr){
 function reviewLiquidStaking(model,rows,held,partial,findings){
  const groups=new Map(),accepted=[],claims=new Map(),transfers=new Map();
  const files=new Set(model.bookings.filter(b=>b.importSource?.sourceId===ledgerSource).map(b=>b.importSource.fileId));
- const accounts=new Map(model.csvSourceState?.bindings.filter(b=>!b.positionId).map(b=>[b.key,b.accountId]));
  const deleted=fileId=>importWasDeleted(model,{sourceId:ledgerSource,fileId});
  for(const entry of model.journalEntries){
   if(entry.source!==ledgerSource)continue;
@@ -283,10 +382,7 @@ function reviewLiquidStaking(model,rows,held,partial,findings){
   const ins=group.filter(r=>r.type==='IN'),outs=group.filter(r=>r.type==='OUT');
   const matches=(a,b)=>liquidPairs.has(a.toUpperCase()+':'+b.toUpperCase());
   const paired=outs.some(o=>ins.some(i=>matches(o.currency,i.currency)));
-  const evidence=row=>{
-   const key=digest([ledgerSource,row.accountRef]);
-   return digest([ledgerSource,accounts.get(key)??'csv-a-'+key,ledgerEventKey(row)]);
-  };
+  const evidence=row=>digest([ledgerSource,row.target.accountId,ledgerEventKey(row)]);
   const reason=(()=>{
    if(!ins.length&&!outs.length)return;
    if(deleted(id)||ins.some(i=>deleted(evidence(i))))return 'gelöschter Tauschbeleg. Wiederimport bleibt gesperrt.';
@@ -319,10 +415,14 @@ function reviewLiquidStaking(model,rows,held,partial,findings){
  return accepted;
 }
 
-function ledgerEvents(model,rows,held,partial,findings,hasBittr){
+function ledgerEvents(model,rows,held,partial,findings,hasBittr,observations){
  const events=new Map(),ignored=[];
+ const incoming=new Map(),overlaps=new Set();
  const reviewed=reviewFailedSolanaFees(model,rows,partial,findings);
- const debits=reviewLedgerDebits(model,reviewed,partial,findings,hasBittr);
+ const checked=reviewLedgerDebits(model,reviewed,partial,findings,hasBittr);
+ // Resolve once against the pre-import bindings, independently of file order.
+ const resolve=checked.length&&ledgerTargetResolver(model,observations);
+ const debits=checked.map(row=>({...row,target:resolve(row)}));
  for(const row of reviewLiquidStaking(model,debits,held,partial,findings)){
   // Local event locators are documentary annotations, never independent funding.
   if(/^\s*eip155:/i.test(row.txid)){
@@ -342,8 +442,16 @@ function ledgerEvents(model,rows,held,partial,findings,hasBittr){
    !(row.failedFeeId&&issue===LEDGER_FAILED_OPERATION)&&
    !(feeOnly.has(row.type)&&row.feeExact!==null&&issue==='Keine belegte Menge.'));
   if(issues.length)throw Error(issues.join(' '));
-  if(model.purchaseEvidence?.bitcoinLedger?.some(e=>e.id===row.observationId))continue;
   const key=ledgerEventKey(row);
+  // Compare only within this selection. Keep raw evidence IDs, including excluded receipts.
+  if(row.type==='IN'&&/^(BTC|ETH|ADA|MATIC)$/i.test(row.currency)&&/^(?:0x)?[0-9a-f]{64}$/i.test(row.txid)){
+   const receipt=JSON.stringify([row.accountRef,row.currency.toUpperCase(),row.timestamp,importTransactionHash(row.txid)]);
+   const first=incoming.get(receipt);
+   if(first&&first!==key){
+    overlaps.add(first);overlaps.add(key);
+   }else incoming.set(receipt,key);
+  }
+  if(model.purchaseEvidence?.bitcoinLedger?.some(e=>e.id===row.observationId))continue;
   const pendingTransfer=held.has(JSON.stringify([ledgerSource,key]));
   if(importWasDeleted(model,{sourceId:ledgerSource,fileId:key})){
    findings.push({id:key,reason:'Dieser Ledger-Live-Beleg wurde gelöscht. Wiederimport bleibt gesperrt.'});continue;
@@ -353,7 +461,7 @@ function ledgerEvents(model,rows,held,partial,findings,hasBittr){
   group.set(row.observationId,pendingTransfer?{...row,pendingTransfer}:row);events.set(event,group);
  }
  for(const [id,group] of events){
-  if(group.size<=1)continue;
+  if(group.size<=1&&!overlaps.has(id))continue;
   const reason='Ledger Live: widersprüchliche Belege für dieselbe Operation.';
   if(!partial)throw Error(reason);
   findings.push({id,reason});events.delete(id);
@@ -449,11 +557,7 @@ function coveredTokenFees(rows){
 // Resolve all debits against the position before that timestamp. A transaction
 // hash orders the rendering, but cannot decide which debit receives coverage.
 function* coveredLedgerGroups(model,groups,partial,findings,deferred,tokenFees){
- const bindings=new Map((model.csvSourceState?.bindings??[]).map(b=>[b.key,b.positionId]));
- const positionId=row=>{
-  const key=digest([ledgerSource,row.accountRef,row.currency.toUpperCase()]);
-  return bindings.get(key)??'csv-pos-'+key;
- };
+ const positionId=row=>row.target.positionId;
  const latest=new Map(),blocked=new Set(),timeline=new Map(),reserved=new Map();
  const reviewRoots=new Map();
  for(const entry of model.journalEntries){
@@ -557,7 +661,7 @@ function ledgerOperations(model,operations,partial,findings,deferred,sourceGroup
   const externalId=ledgerEventKey(row);
   const symbol=row.currency.toUpperCase(),[network]=nativeImportAsset(symbol);
   const position=sourcePosition(model,ledgerSource,row.accountRef,symbol,row.accountName||'Ledger Live',
-   {requireBoundAsset:Boolean(row.failedFeeId||row.debitId)});
+   {target:row.target,requireBoundAsset:Boolean(row.failedFeeId||row.debitId)});
   if(model.positions.some(p=>p.wallet?.enabled&&p.wallet.address===row.accountIdentity&&p.symbol===symbol))
    throw Error('Ledger Live: dieser Bestand wird bereits per Wallet-Scan verwaltet.');
   affected.add(position.id);
@@ -580,6 +684,8 @@ function ledgerOperations(model,operations,partial,findings,deferred,sourceGroup
     break;
    }
   }
+  if(!conflict&&rows.some(row=>row.target.conflict))
+   conflict='Ledger Live: Netzwerke oder bestehende Konto- und Positionsbindungen widersprechen sich. Zuordnung prüfen.';
   if(conflict||saved&&saved!==owners.length){
    const reason=conflict??'Ledger Live: Transaktion ist nur teilweise gebunden. Vorhandene Belege prüfen.';
    if(!partial)throw Error(reason);
@@ -596,7 +702,7 @@ function ledgerOperations(model,operations,partial,findings,deferred,sourceGroup
    const symbol=into.currency.toUpperCase();
    if(model.positions.some(p=>p.wallet?.enabled&&p.wallet.address===into.accountIdentity&&p.symbol===symbol))
     throw Error('Ledger Live: dieser Bestand wird bereits per Wallet-Scan verwaltet.');
-   const target=sourcePosition(model,ledgerSource,into.accountRef,symbol,into.accountName||'Ledger Live',{requireBoundAsset:true});
+   const target=sourcePosition(model,ledgerSource,into.accountRef,symbol,into.accountName||'Ledger Live',{target:into.target,requireBoundAsset:true});
    affected.add(target.id);
    const fee=units(out.feeExact??'0'),quantity=units(out.amountExact)-fee;
    if(out.feeExact===null||quantity<=0n)throw Error('Ledger Live: Swap-Abgang und Gebühr nicht eindeutig.');
@@ -631,7 +737,7 @@ function ledgerOperations(model,operations,partial,findings,deferred,sourceGroup
  return duplicates;
 }
 
-export function previewNativeWalletImport(model,{operations,receipts},{held=new Set(),partial=false}={}){
+export function previewNativeWalletImport(model,{operations,receipts},{held=new Set(),partial=false,ledgerObservations=operations}={}){
  const draft=structuredClone(model),findings=[],sourceGroups=[];
  let duplicates=0;
  for(const receipt of [...new Map(receipts.map(r=>[r.id,r])).values()].sort((a,b)=>a.timestamp.localeCompare(b.timestamp)||a.id.localeCompare(b.id))){
@@ -656,7 +762,7 @@ export function previewNativeWalletImport(model,{operations,receipts},{held=new 
   decision.status='ready';
  }
  const prior=findings.length;
- const ledger=ledgerEvents(draft,operations,held,partial,findings,receipts.length>0),deferred=[];
+ const ledger=ledgerEvents(draft,operations,held,partial,findings,receipts.length>0,ledgerObservations),deferred=[];
  for(const issue of findings.slice(prior))sourceGroups.push({provider:'Ledger Live',status:'open'});
  for(const reason of ledger.ignored)sourceGroups.push({provider:'Ledger Live',status:'info'});
  duplicates+=ledgerOperations(draft,ledger.rows,partial,findings,deferred,sourceGroups,coveredTokenFees(operations));
