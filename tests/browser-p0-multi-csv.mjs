@@ -740,6 +740,23 @@ async function run(name){
   await open(page);
   // IndexedDB can be ready before the first worker has claimed this origin.
   await waitForAppServiceWorker(page);
+  if(!rd6Only&&!identityOnly&&!groupsOnly){
+   await reset();
+   await picker([ledger('Ledger-Eingang.csv',[ethIn])]);await preview();await save();
+   const before=await read();
+   await page.getByRole('button',{name:'Externe Einlage bewerten',exact:true}).click();
+   await page.getByText('Kein Kauf- oder Steuernachweis.',{exact:false}).waitFor();
+   await page.locator('[name=externalIncoming]').check();
+   await page.locator('[name=incomingPrice]').fill('50');
+   await page.locator('#saveDialog').click();await closed();
+   const after=await read();
+   assert.deepEqual(after.model.journalEntries,before.model.journalEntries);
+   assert.deepEqual(after.model.positions,before.model.positions);
+   assert.deepEqual(after.model.bookings[0].incomingValuation,{status:'estimated',basis:'manual',coinId:'ethereum',unitPriceEURExact:'50'});
+   await open(page);
+   await page.getByRole('button',{name:'~ Manuell geschätzter Eingang',exact:true}).waitFor();
+   await reset();
+  }
   for(const out of [true,false]){
    await reset();
    const original=await read(),files=[...deferredPair(out),bitpanda,depot,flatexCash,bittr];

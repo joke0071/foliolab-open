@@ -304,6 +304,15 @@ export function safeImport(raw,{migrate=false,report=null}={}){
   uniqueIds(m.openingPositions.map(x=>({id:x.positionId})),'Eröffnungsbeständen');
   m.bookings=(raw.bookings||[]).map(x=>{
     if(!x||typeof x!=='object'||!x.id||!x.positionId||!validCalendarDate(x.date)||!Number.isFinite(number(x.quantity))||!exactMatchesDisplay(x.quantity,x.quantityExact))throw Error('Ungültige Buchung oder widersprüchliche Menge im Backup.');
+    const v=x.incomingValuation;
+    if(v!==undefined&&(!v||x.type!=='deliver_in'||x.importSource?.sourceId!=='ledger-live-csv-v1'||
+       Object.keys(v).sort().join(',')!=='basis,coinId,status,unitPriceEURExact'||
+       !['estimated','unvalued'].includes(v.status)||!['daily','manual'].includes(v.basis)||
+       typeof v.coinId!=='string'||!/^[a-z0-9-]{0,100}$/.test(v.coinId)||
+       (v.status==='unvalued'?v.unitPriceEURExact!==null:
+        !v.coinId||typeof v.unitPriceEURExact!=='string'||v.unitPriceEURExact.length>44||
+        units(v.unitPriceEURExact)<=0n||exact(units(v.unitPriceEURExact))!==v.unitPriceEURExact)))
+       throw Error('Ungültige Bewertung eines externen Ledger-Zugangs.');
     return {...x,notes:cleanString(x.notes,180),...(x.importSource==null?{}:{importSource:validateImportSource(x.importSource,x.accountId)})};
   });uniqueIds(m.bookings,'Buchungen');
   const journalById=new Map(m.journalEntries.map(x=>[x.id,x]));

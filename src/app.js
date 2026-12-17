@@ -93,7 +93,7 @@ import {PortfolioStorage,MODE_KEY,MODE_VALUE} from './browser-portfolio-storage.
 import {executeTransaction,TX_TYPES,OPENING_BOUNDARIES,bookingTypeLabel,validCalendarDate} from './transactions.js';
 import {bookedAnnualOverview} from './booking-insights.js';
 import {annualOverviewMarkup,compareAnnualInput} from './booking-insights-ui.js';
-import {portfolioXirr,portfolioTwr} from './performance.js';
+import {portfolioXirr,portfolioTwr,ledgerIncomingCandidate,ledgerIncomingDayQuote,ledgerIncomingCoinId} from './performance.js';
 import {capitalReferenceSeries} from './capital-flows.js';
 import {bindPortfolioProjection} from './portfolio-projection-ui.js';
 import {NETWORKS,getAdapter} from './blockchain-adapters.js';
@@ -973,7 +973,7 @@ function shiftHistoryCalendar(months){
 function renderHistoryCard(model,samples,data,basis){
  const relative=historyUnit==='percent';
  const usable=historyCardSamples(data);
- const gain=historyPeriodSummary(model,usable,basis);
+ const gain=historyPeriodSummary(model,usable,basis,{incomingEstimates:true});
  const last=usable.at(-1),first=usable[0];
  const hasPeriod=usable.length>=2;
  const firstRun=!model.positions.length&&!hasJournalBookings();
@@ -995,7 +995,7 @@ function renderHistoryCard(model,samples,data,basis){
   left=money(Number(last.totalEURExact??last.total));
   if(hasPeriod){
    rightLabel='Seit '+calendarDateLabel(first.date);
-   right=relative?rateText(gain):signed(gain.raw?gain.change:gain.gain,money);
+   right=relative?rateText(gain):(gain.incomingEstimated&&gain.gain!=null?'≈ ':'')+signed(gain.raw?gain.change:gain.gain,money);
    if(relative&&!gain.raw&&gain.rate!==null&&gain.startDate!==first.date)notes.push('Renditeberechnung ab '+calendarDateLabel(gain.startDate)+'.');
    if(relative&&!gain.raw&&gain.rate!==null)notes.push(gain.estimated?'Näherung nach Modified Dietz, je Teilperiode verkettet.':'Zeitgewichtete Rendite für den Zeitraum.');
    if(!gain.raw)net='Nach Geldflüssen';
@@ -1008,6 +1008,10 @@ function renderHistoryCard(model,samples,data,basis){
  }
  if(hasPeriod&&!gain.raw&&(relative?gain.rate:gain.gain)===null)notes.unshift(gain.reason);
  if(gain.raw&&gain.rate===null)notes.push('Eine prozentuale Wertänderung benötigt einen positiven Startwert.');
+ if(gain.incomingEstimated){
+  notes.push('Externe Ledger-Zugänge enthalten geschätzte Eingangswerte. Kein Kauf- oder Steuernachweis.');
+  net=(net?net+' · ':'')+'~ Eingangswerte geschätzt';
+ }
  const sameScope=basis!=='partial'||new Set(usable.map(sample=>(sample.components||[]).map(c=>c.positionId).sort().join('|'))).size<=1;
  if(!sameScope)notes.push('Die bewerteten Positionen wechseln im Zeitraum. Eine gemeinsame Vermögensspanne ist nicht vergleichbar.');
  if(usable.length&&usable.length!==data.length)notes.push('Tage ohne vollständige Bewertung bleiben offen.');
@@ -1705,7 +1709,7 @@ function renderBookings(){
   const list=sales.get(booking.positionId)||[];
   list.push(booking);sales.set(booking.positionId,list);
  }
- const lookups={rowReasons,sales,sequences,purchaseLinks:purchaseReceiptBookings(model),archived,transferGroups:confirmedCashTransferGroups(model,visible),bookings:new Map(model.bookings.map(b=>[b.id,b])),positions,accounts:new Map(model.accounts.map(a=>[a.id,a]))};
+ const lookups={rowReasons,sales,sequences,journals:new Map(model.journalEntries.map(e=>[e.id,e])),purchaseLinks:purchaseReceiptBookings(model),archived,transferGroups:confirmedCashTransferGroups(model,visible),bookings:new Map(model.bookings.map(b=>[b.id,b])),positions,accounts:new Map(model.accounts.map(a=>[a.id,a]))};
  bookingMatchingIds=list.map(b=>b.id);renderBookingManagement(historyRows);
  const bookingList=$('bookingList'),csvButton=$('openCSVImport');
  if(bookingList.contains(bookingActions))bookingActionsHome.append(bookingActions);
@@ -1743,7 +1747,13 @@ function bookingManagementRow(row,archived,lookups){
  const evidence=bookingPurchaseEvidence(model,row.id,lookups.purchaseLinks);
  const evidenceAction=evidence?'<button type="button" class="btn outline" data-action="booking-purchase-evidence" data-id="'+esc(row.id)+'">Gespeicherte Kaufbelege ansehen</button>':'';
  const bankCredit=eligible&&!match&&original.type==='deposit'&&original.importSource?.sourceId?.startsWith('flatex-native-v1:account:');
+ const incoming=ledgerIncomingCandidate(model,original,lookups.journals.get(original?.journalEntryId),position);
+ const estimate=original?.incomingValuation;
+ const incomingAction=incoming?'<button type="button" class="btn outline" data-action="ledger-incoming-valuation" data-id="'+esc(row.id)+'" '+(!bookingWritable()?'disabled':'')+'>'+
+  (estimate?.status==='estimated'?(estimate.basis==='daily'?'~ Tageskurs bei Eingang':'~ Manuell geschätzter Eingang'):'Externe Einlage bewerten')+'</button>'+
+  (estimate?.status==='unvalued'?'<p class="small-help">Externe Einlage · unbewertet</p>':''):'';
  const direct=!bookingSelecting&&original?[
+  incomingAction,
   bankCredit?'<button type="button" class="btn outline" data-action="cash-credit-transfer" data-id="'+esc(original.id)+'">Als eigene Umbuchung verknüpfen</button>':'',
   !checks.edit?.length?bookingDirectButton(row.id,'edit-direct','Bearbeiten',label):'',
   bookingDirectButton(row.id,'remove-direct','Löschen',label),
@@ -1832,6 +1842,35 @@ function bookingDirectButton(id,action,label,bookingLabel){
 }
 function bookingRowAction(id,action){
  return [...$('bookingList').querySelectorAll('[data-booking-row-action]')].find(b=>b.dataset.id===id&&b.dataset.bookingRowAction===action);
+}
+function openLedgerIncomingValuation(id){
+ assertBookingWritable();
+ const owner=model,b=owner.bookings.find(x=>x.id===id);
+ const entry=owner.journalEntries.find(x=>x.id===b?.journalEntryId),p=owner.positions.find(x=>x.id===b?.positionId);
+ if(!ledgerIncomingCandidate(owner,b,entry,p))throw Error('Dieser Zugang kann nicht als externe Einlage bewertet werden.');
+ const revision=portfolioStore.revision,view=valuationView(),quote=ledgerIncomingDayQuote(view,p,b.date);
+ const current=b.incomingValuation;
+ const known=Boolean(p.coinId&&ledgerIncomingCoinId(p));
+ const proposed=current?.basis==='manual'?current.unitPriceEURExact:quote?.price??(current?.coinId===p.coinId?current.unitPriceEURExact:null);
+ showDialog('Externe Krypto-Einlage bewerten','BUCHUNGEN',
+  '<p>Nur bestätigen, wenn der Zugang von außerhalb deines Portfolios stammt. Eigene Umbuchungen und Swaps nicht bewerten.</p>'+
+  '<p class="small-help">'+(quote?'~ Tageskurs bei Eingang: '+esc(quote.price.replace('.',','))+' EUR je Stück · '+esc(quote.source):
+   'Kein sicherer Tageskurs für den Eingangstag verfügbar.')+' Kein Kauf- oder Steuernachweis.</p>'+
+  '<label class="selection-check"><input type="checkbox" name="externalIncoming" '+(current?'checked':'')+'>Das ist eine externe Einlage.</label>'+
+  (known?field('EUR je Stück (optional überschreiben)','incomingPrice',(proposed??'').replace('.',','),'text','inputmode="decimal"'):''),
+ async values=>{
+  assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();
+  if(model!==owner||portfolioStore.revision!==revision)throw Error('Datenstand geändert. Bitte erneut öffnen.');
+  const draft=structuredClone(model),next=draft.bookings.find(x=>x.id===id);
+  if(values.externalIncoming!=='on')delete next.incomingValuation;
+  else{
+   const input=values.incomingPrice?.trim(),price=input?exactDecimal(units(normalizeCSVNumber(input))):null;
+   if(price!==null&&(units(price)<=0n||price.length>44))throw Error('Bitte einen positiven EUR-Kurs eingeben.');
+   const basis=price&&(current?.basis==='manual'||price!==quote?.price&&price!==current?.unitPriceEURExact)?'manual':'daily';
+   next.incomingValuation={status:price?'estimated':'unvalued',basis,coinId:known?p.coinId:'',unitPriceEURExact:price};
+  }
+  await saveBookingOperation(draft,'edit',1,'Bewertung des Zugangs gespeichert',id);
+ });
 }
 function openDirectBookingEdit(id){
  assertBookingWritable();
@@ -4231,6 +4270,7 @@ async function handleActions(e){const button=e.target.closest('[data-action]');i
  case 'cash-interest':openBooking({positionId:id,type:'interest'});break;
  case 'cash-move':openCashMove(id);break;
  case 'cash-credit-transfer':openCashMove(model.bookings.find(b=>b.id===id)?.positionId,id);break;
+ case 'ledger-incoming-valuation':openLedgerIncomingValuation(id);break;
  case 'archive-position':openPositionArchive(id);break;case 'select-positions':positionSelecting=true;renderPositions();focusPositionSelection();break;case 'archive-selected':openSelectedPositionArchive();break;case 'clear-position-selection':selectedPositionIds=[];renderPositions();focusPositionSelection();break;case 'cancel-selection':selectedPositionIds=[];positionSelecting=false;renderPositions();focusPositionSelection();break;case 'preview-removal':openPositionRemoval();break;case 'refresh-quality-sources':{const pending=refreshAll();renderPositions();await pending;if(page==='positions'&&qualityReviewOpen){renderPositions();$('qualityReviewSourceActions').querySelector('button')?.focus({preventScroll:true});}break;}case 'toggle-quality-review':if(qualityReviewOpen)closeQualityReview();else openQualityReview();break;case 'open-quality-review':openQualityReview();break;case 'close-quality-review':closeQualityReview();break;case 'more-quality-review':{const previous=qualityReviewLimit;qualityReviewLimit+=50;renderPositions();const next=$('qualityReviewList').children[previous];(next?.querySelector('button')||$('qualityReviewHeading')).focus({preventScroll:true});next?.scrollIntoView({block:'nearest'});break;}case 'review-legacy-quote':if(!qualityReviewOpen)openQualityReview();$('legacyQuoteAudit').open=true;legacyAuditPerformed=true;renderLegacyQuoteAudit();$('runLegacyQuoteAudit').focus();break;case 'reset-quality-review':reviewKind='all';reviewAccount='';qualityReviewLimit=50;renderPositions();$('qualityReviewKind').focus();break;case 'reset-booking-month':bookingMonth='';$('bookingSearch').value='';bookingLimit=100;renderBookings();$('summaryMonth').focus();break;case 'reset-booking-filters':bookingAccount='';bookingMonth='';$('bookingSearch').value='';$('bookingFilterType').value='';$('bookingArchiveFilter').value='all';bookingLimit=100;renderBookings();$('bookingSearch').focus();break;case 'reset-income-filters':incomeYear='';incomeAccount='';incomeLimit=100;renderBookings();$('incomeYear').focus();break;case 'more-income-lines':incomeLimit+=100;renderBookings();$('incomeRecords').open=true;break;case 'more-annual-positions':incomeLimit+=100;renderBookings();$('annualAttribution').open=true;$('annualPositions').open=true;$('annualPositions').querySelector('summary').focus();break;case 'more-fifo-lines':{const previous=incomeLimit;incomeLimit+=100;renderBookings();$('annualAttribution').open=true;const details=$('annualFifoRecords');details.open=true;details.querySelectorAll('.annual-record summary')[previous]?.focus();break;}case 'booking-purchase-evidence':{
  await portfolioStore.assertCurrent();
  if(!button.isConnected||otherTabChangedPortfolio||loadFailure)return;

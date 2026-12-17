@@ -619,6 +619,11 @@ function* coveredLedgerGroups(model,groups,partial,findings,deferred,tokenFees){
      const id=positionId(row);
      if(issue)blocked.add(id);
      if(row.type==='OUT')reserved.set(id,(reserved.get(id)??0n)+units(row.amountExact));
+     if(partial&&row.pendingTransfer&&row.type==='OUT'&&row.currency==='SOL'){
+      const cause=holds.get(id)??'Möglicher interner Transfer: Zuordnung zum Gegenkonto nicht bestätigt.';
+      findings.push({id:ledgerEventKey(row),line:row.line,
+       reason:'Ledger Live · SOL · Abgang über '+row.amountExact.replace('.',',')+' SOL nicht übernommen. '+cause});
+     }
     }
     continue;
    }
