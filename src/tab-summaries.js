@@ -15,18 +15,18 @@ export function overviewChartView(view){return view;}
 
 // The starting valuation already includes that day's flows. Link adjacent returns
 // for drawdown so an external withdrawal alone cannot create a new loss.
-export function periodGain(model,samples,basis){
+export function periodGain(model,samples,basis,flowOptions){
  const unavailable=reason=>({points:[],gain:null,net:null,rate:null,drawdown:null,reason});
  if(basis!=='reconstructed')return unavailable('Für die persönliche Rendite werden bestätigte Vermögensstände benötigt.');
  if(samples.length<2)return unavailable('Für den Vergleich fehlt ein zweiter bestätigter Bewertungstag.');
  const first=samples[0],last=samples.at(-1);
- const issue=performanceIssues(model,first.date,last.date,[first,last])[0];
+ const issue=performanceIssues(model,first.date,last.date,[first,last],flowOptions)[0];
  if(issue)return unavailable(issue+'.');
  if(samples.some((s,i)=>i&&s.date<=samples[i-1].date))return unavailable('Die Reihenfolge der Bewertungen ist nicht eindeutig.');
  // A missing intermediate quote cannot invalidate either closing value.
  samples=samples.filter(verifiedClose);
- const pathIssue=performanceIssues(model,first.date,last.date,samples)[0];
- const flows=portfolioExternalFlows(model).filter(f=>f.date>first.date&&f.date<=last.date).sort((a,b)=>a.date.localeCompare(b.date));
+ const pathIssue=performanceIssues(model,first.date,last.date,samples,flowOptions)[0];
+ const flows=portfolioExternalFlows(model,flowOptions).filter(f=>f.date>first.date&&f.date<=last.date).sort((a,b)=>a.date.localeCompare(b.date));
  const amount=s=>units(s.totalEURExact??s.total);
  const asNumber=v=>Number(exact(v));
  const initial=amount(first);
@@ -69,9 +69,10 @@ export function periodGain(model,samples,basis){
   gain=asNumber(amount(last)-initial-net);
  }
  const comparable=!pathIssue&&!broken&&points.length>=2;
+ const incomingEstimated=flows.some(f=>f.status==='estimated');
  const bridge={start:first.date,end:last.date,opening:exact(initial),net:exact(net),result:exact(amount(last)-initial-net),closing:exact(amount(last))};
- return {points:comparable?points:[],bridge,gain,net:asNumber(net),startDate,estimated,rate:comparable?rate:null,
-  drawdown:comparable?index/peak-1:null,reason:comparable?'':pathIssue||'Für die Rendite fehlen zwei vergleichbare Werte ab positiver Kapitalbasis.'};
+ return {points:comparable?points:[],bridge,gain,net:asNumber(net),startDate,estimated:estimated||incomingEstimated,rate:comparable?rate:null,
+  ...(incomingEstimated?{incomingEstimated}:{}),drawdown:comparable?index/peak-1:null,reason:comparable?'':pathIssue||'Für die Rendite fehlen zwei vergleichbare Werte ab positiver Kapitalbasis.'};
 }
 
 /** Summarize observed peaks on the existing linked return index. Raw wealth has no index. */
@@ -97,8 +98,8 @@ export function drawdownHistory(gain){
 }
 
 // Keep the measured change distinct from investment performance and its cash flows.
-export function historyPeriodSummary(model,samples,basis){
- const result=periodGain(model,samples,basis);
+export function historyPeriodSummary(model,samples,basis,flowOptions){
+ const result=periodGain(model,samples,basis,flowOptions);
  if(result.gain!==null||samples.length<2||basis!=='reconstructed')return result;
  const first=samples[0],last=samples.at(-1);
  if(first.date===last.date)return result;
@@ -107,7 +108,7 @@ export function historyPeriodSummary(model,samples,basis){
  const ratio=n=>difference(n)/Number(exact(opening));
  const points=opening>0n?samples.map(s=>({date:s.date,total:100*ratio(value(s)),breakBefore:s.breakBefore,evidenceKind:s.evidenceKind})):[];
  const peak=samples.reduce((high,s)=>{const n=value(s);return n>high?n:high;},opening);
- const issues=performanceIssues(model,first.date,last.date,samples);
+ const issues=performanceIssues(model,first.date,last.date,samples,flowOptions);
  const flowsOpen=issues.length>0;
  return {...result,raw:true,flowsOpen,change:difference(end),rate:points.length?ratio(end):null,points,
   drawdown:peak>0n?Number(exact(end-peak))/Number(exact(peak)):null,startDate:first.date};

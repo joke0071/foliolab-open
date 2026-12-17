@@ -1,5 +1,6 @@
 import {transferValuationIssue} from './transactions.js';
 import {units,exact} from './decimal.js';
+import {registryCoin} from './asset-registry.js';
 import {historicalEURValue,historicalPositionMarket} from './historical-position-value.js';
 import {projectHistoricalPortfolio} from './historical-portfolio-value.js';
 import {bitpandaSwapLegIds} from './bitpanda-withdrawal-evidence.js';
@@ -62,7 +63,26 @@ function periodSamples(model,start,end,samples){
  try{return projectHistoricalPortfolio(model).days.filter(day=>day.date>=start&&day.date<=end);}
  catch{return [];}
 }
-export function portfolioExternalFlows(model){
+/** An import without a counterpart is not by itself proof of an external contribution. */
+export function ledgerIncomingCandidate(model,booking,entry,position){
+ if(booking?.type!=='deliver_in'||booking.opening||booking.transferMatch||booking.transferGroupId||
+    booking.importSource?.sourceId!=='ledger-live-csv-v1'||entry?.source!=='ledger-live-csv-v1'||
+    entry.type!=='deliver_in'||entry.transferGroupId||!entry.importTransfer?.hash||position?.kind!=='crypto'||
+    entry.postings.length!==1||entry.postings[0].role!=='nonmonetary'||entry.postings[0].positionId!==position.id||
+    entry.date!==booking.date||booking.amountExactEUR!=null||booking.amountEUR!=null||booking.unitPrice!=null)return false;
+ return !model.externalCashFlows?.some(f=>f.id===booking.id)&&
+  !model.journalEntries.some(e=>e.id!==entry.id&&e.importTransfer?.hash===entry.importTransfer.hash&&e.type==='deliver_out');
+}
+export const ledgerIncomingCoinId=p=>p?.coinId&&p.symbol!=='S'&&registryCoin(p)?.id===p.coinId?p.coinId:null;
+export function ledgerIncomingDayQuote(model,position,date){
+ if(!ledgerIncomingCoinId(position))return null;
+ try{
+  const {history,quotes,valuationCurrency}=historicalPositionMarket(model,position,{marketHistory:model.csvSessionHistories?.[position.id]??null});
+  const price=quotes.get(date);
+  return history&&!history.mixedSources&&valuationCurrency==='EUR'&&price?{price,source:history.source||'Tageskurs'}:null;
+ }catch{return null;}
+}
+export function portfolioExternalFlows(model,{incomingEstimates=false}={}){
  const journals=new Map((model.journalEntries??[]).map(entry=>[entry.id,entry]));
  const prior=new Map((model.externalCashFlows??[]).map(flow=>[flow.id,flow]));
  const positions=new Map((model.positions??[]).map(position=>[position.id,position]));
@@ -96,7 +116,13 @@ export function portfolioExternalFlows(model){
    }else if(original&&(original.date==null||original.date===booking.date)){
     amount=original.amountExactEUR??original.amountEUR??null;
    }
-   result.push({id:booking.id,date:booking.date,amountExactEUR:amount});
+   const estimate=booking.incomingValuation;
+   const position=positions.get(booking.positionId);
+   if(incomingEstimates&&amount===null&&!original&&!posting&&estimate?.status==='estimated'&&
+       estimate.coinId===position?.coinId&&ledgerIncomingCoinId(position)&&ledgerIncomingCandidate(model,booking,entry,position)){
+     const value=historicalEURValue(booking.quantityExact,estimate.unitPriceEURExact,'1');
+     result.push({id:booking.id,date:booking.date,amountExactEUR:value,status:'estimated'});
+   }else result.push({id:booking.id,date:booking.date,amountExactEUR:amount});
   }
  }
  return result;
@@ -131,7 +157,7 @@ export function modifiedDietz({start,end,netFlowEUR,weightedFlowEUR}){
 }
 
 /** Common valuation and cash-flow requirements for personal returns. */
-export function performanceIssues(model,startDate,endDate,samples=null){
+export function performanceIssues(model,startDate,endDate,samples=null,flowOptions){
  const problems=[];
  const shots=periodSamples(model,startDate,endDate,samples);
  const known=value=>value!==null&&value!==undefined&&String(value).trim()!==''&&Number.isFinite(Number(value));
@@ -140,7 +166,7 @@ export function performanceIssues(model,startDate,endDate,samples=null){
  const scope=day=>JSON.stringify(day.components?.map(c=>[c.accountId,c.positionId]).sort()??null);
  if(shots.length&&scope(shots[0])!==scope(shots.at(-1)))problems.push('Wechselnder Portfolioumfang');
  const transferIssue=transferValuationIssue(model,shots);if(transferIssue)problems.push(transferIssue);
- if(portfolioExternalFlows(model).some(flow=>flow.date>startDate&&flow.date<=endDate&&!known(flow.amountExactEUR)))
+ if(portfolioExternalFlows(model,flowOptions).some(flow=>flow.date>startDate&&flow.date<=endDate&&!known(flow.amountExactEUR)))
   problems.push('Bewertung eines externen Kapitalflusses fehlt');
  if((model.journalEntries??[]).some(e=>e.date>startDate&&e.date<=endDate&&e.status==='unresolved-clearing'))
   problems.push('Kauf oder Verkauf mit ungeklärter Verrechnung');

@@ -245,3 +245,25 @@ test('ETH must cover isolated token gas in both the source chain and current jou
   assert.ok(ledgerQuantityAudit(p.draft).ok);
  }
 });
+
+test('a pending SOL transfer reports its exact Ledger debit and leaves both bookings unconfirmed',()=>{
+ const incomingSol={...btcIn,'Currency Ticker':'SOL','Account Name':'Solana 1',
+  'Account xpub':'synthetic-sol','Operation Amount':'3'};
+ const outgoingSol={...btcOut,'Currency Ticker':'SOL','Account Name':'Solana 1',
+  'Account xpub':'synthetic-sol','Operation Amount':'2.000005','Operation Fees':'0.000005'};
+ const wallet=source([incomingSol,outgoingSol]);
+ const exchange=csvFile('sol-transfer-candidate.csv',krakenCSV([{
+  time:'2008-03-02 02:05:00',type:'deposit',subtype:'',asset:'SOL',amount:'2',fee:'0',balance:'2',feecurrency:'SOL'
+ }]));
+ const pending=plan([wallet,exchange]);
+ assert.equal(pending.transferProposals.length,1);
+ assert.equal(pending.linkedTransfers,0);
+ assert.equal(qty(pending.draft,'SOL'),'3');
+ assert.ok(pending.draft.bookings.every(b=>b.type!=='deliver_out'&&b.type!=='fee'));
+ assert.ok(pending.findings.some(f=>f.line===3&&
+  /Abgang über 2,000005 SOL nicht übernommen.*Zuordnung zum Gegenkonto nicht bestätigt/.test(f.reason)));
+ const walletOnly=plan([wallet]);
+ assert.equal(qty(walletOnly.draft,'SOL'),'0.999995');
+ assert.ok(walletOnly.draft.bookings.some(b=>b.type==='deliver_out'&&b.quantityExact==='2'));
+ assert.ok(!walletOnly.findings.some(f=>/Abgang über 2,000005 SOL nicht übernommen/.test(f.reason)));
+});
