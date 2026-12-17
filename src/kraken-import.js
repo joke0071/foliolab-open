@@ -191,6 +191,27 @@ function position(model,row,assignments){
  if(p.kind==='cash'?row.values.asset!==p.currency:p.symbol!==krakenAssetCode(row.values.asset))unsupported('Assetcode und Position widersprechen sich; keine Ticker- oder Netzwerkanahme.');
  return p;
 }
+// A transfer/swap credits the target position, even though booking.positionId
+// points to the debit. Allow only a fully owned, zero-origin credit chain.
+function fundedTarget(draft,p,row,opening){
+ if(p.kind!=='crypto'||opening?.asOf||opening?.quantityExact!=='0')return false;
+ const time=new Date(row.values.time.replace(' ','T')+'Z').toISOString();
+ let total=0n;
+ for(const j of draft.journalEntries){
+  const posts=j.postings.filter(post=>post.positionId===p.id);
+  if(!posts.length)continue;
+  const b=draft.bookings.find(item=>item.journalEntryId===j.id);
+  if(j.source!==KRAKEN_SOURCE||!j.sourceTime||j.sourceTime>time||j.transferGroupId||
+   !['transfer','swap'].includes(j.type)||j.evidenceIds?.length!==(j.type==='transfer'?4:2)||
+   b?.importSource?.sourceId!==KRAKEN_SOURCE||b.type!==j.type||b.targetPositionId!==p.id||
+   b.transferMatch||b.external||!sourceUnmodified(draft,b)||posts.length!==1||
+   !JSON.parse(b.importSource.sourcePayload).bindings?.some(([stream,id])=>stream===row.streamId&&id===p.id))return false;
+  const amount=units(posts[0].quantityDeltaExact);
+  if(amount<=0n)return false;
+  total+=amount;
+ }
+ return total>0n&&total===qty(p);
+}
 function nativeUSDPrincipal(group){
  const rows=group.rows,subtype=rows[0]?.values.subtype,returning=subtype==='deallocation';
  if(!['autoallocation','allocation','deallocation'].includes(subtype))return false;
@@ -287,6 +308,11 @@ function actionsFor(model,group,assignments,{externalReferences=[],openingConfir
   return actions;
  }else if(group.kind==='internal-transfer'){
   if(p(negative[0]).id===p(positive[0]).id)unsupported('Staking-/Spotbereiche müssen getrennt zugeordnet sein; Hauptbetrag nicht als Ertrag zählen.');
+  if(group.cryptoSweep){
+   add('transfer',negative[0],-units(negative[0].amountExact),{targetPositionId:p(positive[0]).id,
+    notes:'Kraken: interne Zuweisung von Spot nach Earn. Kein Ertrag oder externer Zufluss.'});
+   return actions;
+  }
   if(usdPrincipal&&p(negative[0]).accountId===p(positive[0]).accountId)unsupported('USD Spot und Earn benötigen getrennte eigene Konten.');
   add('transfer',negative[0],-units(negative[0].amountExact),{targetPositionId:p(positive[0]).id,...(usdPrincipal?{fxRate:FX_UNKNOWN,notes:`Kraken: nativer USD-Hauptbetrag ${returning?'Earn → Spot':'Spot → Earn'}. EUR-Wert unbekannt; kein Ertrag, externer Fluss oder neue Kostenbasis.`}:{})});
  }else if(['internal-transfer-batch','mixed-usd-allocation'].includes(group.kind)){
@@ -441,7 +467,7 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
     unsupported(KRAKEN_LEDGER_CONFLICT);
    if(sourceConflicts.has(group.id))unsupported(KRAKEN_LEDGER_CONFLICT);
    const explicitPrincipal=principal&&group.rows[0].values.subtype!=='autoallocation';
-   const blocked=group.mixedCandidate||explicitPrincipal?blockedStreams:blockedMixedStreams;
+   const blocked=group.cryptoSweep||group.mixedCandidate||explicitPrincipal?blockedStreams:blockedMixedStreams;
    if(group.rows.some(row=>blocked.has(row.streamId)&&blocked.get(row.streamId)<=row.values.time))
     unsupported('Offener Kraken-Quellvorgänger im selben Bereich. Folgevorgang bleibt offen.');
    // Exact reimports were checked above. Older backups may retain only account-scoped journal evidence.
@@ -466,6 +492,21 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
    // Exact source balances guard gaps, ordering and replay over already observed holdings.
    if(draft.journalEntries.some(j=>j.source===sourceId&&j.id.startsWith('uh03:'+group.id+':')))unsupported('Kraken-Journal ohne vollständige Quellbuchungen; keine Wiederbelebung.');
    const touched=new Set(actions.flatMap(a=>[a.positionId,a.targetPositionId,a.cashPositionId].filter(Boolean)));
+   if(group.cryptoSweep){
+    const [move]=actions,spot=group.rows.find(r=>r.values.wallet==='spot / main');
+    const from=position(draft,spot,assignments);
+    const to=position(draft,group.rows.find(r=>r.values.wallet==='earn / liquid'),assignments);
+    const time=new Date(group.rows[0].values.time.replace(' ','T')+'Z').toISOString();
+    const history=draft.journalEntries.filter(j=>j.postings.some(p=>touched.has(p.positionId)));
+    const [entry]=history,funding=draft.bookings.find(b=>b.journalEntryId===entry?.id);
+    if(!nativeAccounting||externalReferences.includes(group.id)||from.accountId===to.accountId||
+     from.kind!=='crypto'||to.kind!=='crypto'||from.coinId!==to.coinId||
+     history.length!==1||entry.source!==sourceId||entry.type!=='deliver_in'||!entry.sourceTime||entry.sourceTime>time||
+     funding?.importSource?.sourceId!==sourceId||funding.external||funding.type!=='deliver_in'||funding.positionId!==from.id||funding.quantityExact!==move.quantity||
+     funding.transferMatch||entry.transferGroupId||!sourceUnmodified(draft,funding)||
+     !JSON.parse(funding.importSource.sourcePayload).bindings?.some(([stream,id])=>stream===spot.streamId&&id===from.id))
+     unsupported('Spot-/Earn-Zuweisung benötigt einen eindeutigen, unveränderten Kraken-Zugang und ein leeres Earn-Ziel.');
+   }
    if(explicitPrincipal){
     const operation=group.rows[0].values.subtype==='allocation'?'USD-Zuweisung':'USD-Rückübertragung';
     const time=new Date(group.rows[0].values.time.replace(' ','T')+'Z').toISOString();
@@ -513,7 +554,8 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
     const before=qty(p);
     if(!openingConfirmed&&before!==0n&&!openings.has(p.id)&&
      !draft.bookings.some(b=>b.importSource?.sourceId===sourceId&&(b.positionId===p.id||b.reconciliationStatus===KRAKEN_FIAT_EXCHANGE&&b.targetPositionId===p.id))&&
-     !draft.journalEntries.some(j=>j.krakenMixedAllocation&&j.postings[1].positionId===p.id))
+     !draft.journalEntries.some(j=>j.krakenMixedAllocation&&j.postings[1].positionId===p.id)&&
+     !(nativeAccounting&&fundedTarget(draft,p,row,opening)))
      unsupported('Bestehenden Anfangsbestand und seinen zeitlichen Bezug ausdrücklich bestätigen.');
     if(!streams.has(p.id))streams.set(p.id,[]);
     streams.get(p.id).push(row);
@@ -551,7 +593,10 @@ export function previewKrakenImport(model,inputs,assignments,{selectedGroups=nul
     const knownTrade=nativeAccounting&&['buy','sell'].includes(action.type)&&Boolean(action.cashPositionId)&&
      !group.fill&&!action.nativeLedgerUSD&&actions.every(x=>x.type!=='fee');
     if(!knownTrade){b.costsVerified=false;b.taxEUR=null;}
-    if(principal)j.evidenceIds=principalIds;
+    if(group.cryptoSweep){
+     j.evidenceIds=[...evidenceIds,...group.rows.map(row=>row.identity)].sort();
+     b.amountEUR=null;b.amountExactEUR=null;b.unitPrice=null;
+    }else if(principal)j.evidenceIds=principalIds;
     else if(nativeAccounting){
      j.evidenceIds=[...evidenceIds,...(group.fiatExchange?[group.fiatExchange.feeId]:[])].sort();
      if(['deliver_in','deliver_out'].includes(action.type)){

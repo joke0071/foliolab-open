@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {combined,linkChain,linkedExchange,source,opening,out,exchange,tokenRows} from './ledger-debit-roles-fixture.mjs';
+import {events} from './kraken-spot-allocation-fixture.mjs';
+import {mixedFile} from './kraken-mixed-allocation-fixture.mjs';
+import {combined,linkChain,linkedExchange,source,opening,out,receipt,tokenRows} from './ledger-debit-roles-fixture.mjs';
 
 export async function ledgerDebitPicker(browser,base){
  await checkIndependentDebits(browser,base);
@@ -17,7 +19,8 @@ async function checkIndependentDebits(browser,base){
    const api=await import('/src/atomic-storage.js'),db=await api.openPortfolioDB();
    try{return await api.readPortfolioRecord(db);}finally{db.close();}
   });
-  const files=[source([opening,out,...tokenRows()]),exchange];
+  const exchange=mixedFile([{...receipt,txid:'SYN-SOL',wallet:'spot / main'}],'spot.csv');
+  const files=[source([opening,out,...tokenRows()]),exchange,mixedFile(events('ATOM','2003-01-02 01:02:04'))];
   for(const first of [true,false]){
    await page.goto(new URL(first?'':'?page=bookings',base).href);await ready();
    const before=await read();
@@ -25,7 +28,7 @@ async function checkIndependentDebits(browser,base){
    const [picker]=await Promise.all([page.waitForEvent('filechooser'),
     page.locator(first?'#onboarding [data-action=start-csv-import]':'#openCSVImport').click()]);
    await picker.setFiles(first?files:files.toReversed());
-   await page.locator('[data-csv-summary]').filter({hasText:(first?7:0)+' Buchungen neu'}).waitFor();
+   await page.locator('[data-csv-summary]').filter({hasText:(first?9:0)+' Buchungen neu'}).waitFor();
    assert.deepEqual(await read(),before);
    assert.equal(await page.locator('[data-import-transfer]').inputValue(),'');
    await page.locator('[data-import-details] > summary').click();
@@ -33,13 +36,17 @@ async function checkIndependentDebits(browser,base){
    const balances=page.locator('[data-kraken-balances]');
    await balances.waitFor();
    assert.match(await balances.innerText(),/SOL .*UTC · 2 · Keine eindeutige Journalposition · Buchungen offen/);
+   assert.match(await balances.innerText(),/spot .*ATOM .*UTC · 0 · Journal 0/);
+   assert.match(await balances.innerText(),/earn .*ATOM .*UTC · 7.125 · Journal 7.125/);
    if(!first)assert.ok(await page.locator('#saveDialog').isHidden());
    await page.locator(first?'#saveDialog':'#cancelDialog').click();
    await page.locator('#editDialog').waitFor({state:'hidden'});
    const saved=await read(),model=JSON.parse(saved.raw);
    if(!first)assert.deepEqual(saved,before);
-   assert.deepEqual(Object.fromEntries(model.positions.map(p=>[p.symbol,p.quantityExact])),{SOL:'6.99999',UNI:'0',ETH:'1.998'});
+   assert.deepEqual(Object.fromEntries(model.positions.filter(p=>p.symbol!=='ATOM').map(p=>[p.symbol,p.quantityExact])),{SOL:'6.99999',UNI:'0',ETH:'1.998'});
    assert.equal(model.bookings.filter(b=>b.type==='fee').length,2);
+   assert.equal(model.bookings.filter(b=>b.type==='transfer').length,1);
+   assert.deepEqual(model.positions.filter(p=>p.symbol==='ATOM').map(p=>p.quantityExact).sort(),['0','7.125']);
    assert.ok(model.bookings.every(b=>!b.transferGroupId&&!b.external));
   }
   await page.reload();await ready();await page.locator('#undoBookingAction').click();

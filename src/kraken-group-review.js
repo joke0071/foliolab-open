@@ -102,7 +102,8 @@ export function krakenExportBalances(groups,positions){
   streams.set(streamId,stream);
   if(positionId)owners.set(positionId,owners.has(positionId)&&owners.get(positionId)!==streamId?null:streamId);
   if(positionId!==stream.positionId)stream.positionId=null;
-  if(!['ready','existing','opening-included','documented'].includes(group.status))stream.unresolved=true;
+  if(!['ready','existing','opening-included','documented'].includes(group.status)||
+     member.exclusion==='autoallocation')stream.unresolved=true;
   if(!observedAt||issues.some(s=>s.startsWith('Zeitpunkt')||s===KRAKEN_LEDGER_CONFLICT))stream.uncertain=true;
   if(!stream.latest||stream.latest.observedAt<observedAt){
    stream.latest=member;stream.tied=false;

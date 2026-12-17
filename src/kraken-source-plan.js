@@ -56,6 +56,18 @@ function autoallocationPairs(rows,mixedUSD){
  }
  return directions.size===1?pairs:null;
 }
+// Only a complete, single-asset sweep into an empty Earn wallet. Multi-asset
+// references, migration, fiat, partial legs and ambiguous fees stay separate.
+function cryptoSweep(members){
+ if(members.length!==2||members.some(r=>r.exclusion!=='autoallocation'||r.issues.length||!r.identity||
+  !r.values.refid||r.transferHash||r.values.subtype!=='autoallocation'||r.values.subclass!=='crypto'||
+  r.values.aclass!=='currency'||r.feeExact!=='0'||r.values.feecurrency&&r.values.feecurrency!==r.values.asset||
+  r.amountExact===null||r.balanceExact===null))return false;
+ const debit=members.find(r=>r.values.wallet==='spot / main'),credit=members.find(r=>r.values.wallet==='earn / liquid');
+ return debit&&credit&&debit.identity!==credit.identity&&debit.values.time===credit.values.time&&
+  debit.values.asset===credit.values.asset&&debit.balanceExact==='0'&&credit.beforeExact==='0'&&
+  units(credit.amountExact)>0n&&units(debit.amountExact)===-units(credit.amountExact);
+}
 /** Each Ledger ID owns its complete payload; refid groups never replace leg identities. */
 export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
  if(!Array.isArray(inputs)||!inputs.length||inputs.length>20)throw Error('Kraken: 1 bis 20 Originaldateien erforderlich.');
@@ -131,12 +143,22 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
   // The documented Kraken balance equation is in the row's asset. Never convert fee currency.
   if(thirdAsset&&!nativeAccounting)row.issues.push('Gebührenasset widerspricht dem Asset der Kraken-Saldobewegung.');
  }
+ const sweeps=new Set(),sweepIds=new Set();
+ if(nativeAccounting)for(const [id,members] of references){
+  if(!cryptoSweep(members))continue;
+  sweeps.add(id);
+  for(const row of members){
+   row.exclusion=null;rows.push(row);sweepIds.add(row.identity);
+   repeated+=row.occurrences.length-1;
+  }
+ }
  const groups=new Map();
  for(const row of rows){
   const groupKey=referenceOf(row);
   if(!groups.has(groupKey))groups.set(groupKey,{id:groupKey,rows:[]});groups.get(groupKey).rows.push(row);
  }
- const omittedIds=new Set(unprojectedAllocations.map(row=>row.identity));
+ const omitted=unprojectedAllocations.filter(r=>!sweepIds.has(r.identity));
+ const omittedIds=new Set(omitted.map(row=>row.identity));
  const result=[...groups.values()].map(g=>{
   const issues=g.rows.flatMap(r=>r.issues),nonzero=g.rows.filter(r=>r.amountExact!==null&&units(r.amountExact)!==0n);
   const positive=nonzero.filter(r=>units(r.amountExact)>0n),negative=nonzero.filter(r=>units(r.amountExact)<0n);
@@ -173,7 +195,7 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
    const m=movements.get(r.streamId);
    if(r.amountExact===null||r.feeExact===null)m.known=false;else{m.amount+=units(r.amountExact);m.fee+=units(r.amountExact)-units(r.deltaExact);}
   }
-  return {id:g.id,kind,issues:[...new Set(issues)],rows:g.rows,members:references.get(g.id),...(mixedCandidate?{mixedCandidate,mixedPairs}:{}),
+  return {id:g.id,kind,...(sweeps.has(g.id)?{cryptoSweep:true}:{}),issues:[...new Set(issues)],rows:g.rows,members:references.get(g.id),...(mixedCandidate?{mixedCandidate,mixedPairs}:{}),
    outgoing:negative.map(r=>({identity:r.identity,streamId:r.streamId,quantityExact:exact(abs(units(r.amountExact)))})),
    incoming:positive.map(r=>({identity:r.identity,streamId:r.streamId,quantityExact:r.amountExact})),
    movements:[...movements.values()].map(m=>({streamId:m.streamId,asset:m.asset,wallet:m.wallet,subclass:m.subclass,amountExact:m.known?exact(m.amount):null,feeExact:m.known?exact(m.fee):null,deltaExact:m.known?exact(m.amount-m.fee):null})),
@@ -201,6 +223,6 @@ export function prepareKrakenSourcePlan(inputs,{nativeAccounting=false}={}){
  const feeProofs=new Set(result.flatMap(g=>g.fiatExchange?[g.fiatExchange.feeId]:[]));
  return {kind:'kraken-source-plan',version:1,writeEnabled:false,ready:false,groups:result,sourceGroups,observations:rows,repeated,conflicts:conflicts.size,
   ledgerRecords:ledgerRecords.map(({excluded,...record})=>({
-   ...record,status:conflicts.has(record.identity)?'conflict':excluded&&!feeProofs.has(record.identity)?'excluded':record.status
-  })),unprojectedAllocations};
+   ...record,status:conflicts.has(record.identity)?'conflict':excluded&&!feeProofs.has(record.identity)&&!sweepIds.has(record.identity)?'excluded':record.status
+  })),unprojectedAllocations:omitted};
 }

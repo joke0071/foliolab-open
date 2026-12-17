@@ -4,7 +4,7 @@ import {blankModel,backup,safeImport} from '../src/model.js';
 import {planBookingFileSelection} from '../src/shared-import.js';
 import {ledgerQuantityAudit} from '../src/transactions.js';
 import {portfolioExternalFlows} from '../src/performance.js';
-import {sourceUnmodified} from '../src/import-identity.js';
+import {sourceDigest,sourceUnmodified} from '../src/import-identity.js';
 import {rd6Documents} from './ap43-rd6-flatex-fixture.mjs';
 import {csvFile} from './p0-multi-csv-fixture.mjs';
 import {krakenCSV} from './kraken-ledger-fixture.mjs';
@@ -218,4 +218,40 @@ test('distinct SOL staking fees and outgoing gross stay separate even on reverse
  const conflict=plan([source([opening,out,{...out,'Operation Fees':'0.00002'}])]);
  assert.equal(conflict.count,1);assert.ok(conflict.findings.length);
  assert.equal(qty(conflict.draft,'SOL'),'9');
+});
+
+test('a shared EVM address does not assign AVAX or unidentified S to Ethereum or activate a price source',()=>{
+ const row=(symbol,n,label)=>({...tokenRows()[1],'Currency Ticker':symbol,'Account Name':label,'Operation Hash':n.repeat(64)});
+ const rows=[row('ETH','1','One'),row('AVAX','2','Two'),row('S','3','Three'),row('sAVAX','4','Two')];
+ for(const series of [rows,rows.toReversed()]){
+  const model=restore(plan([source(series)]).draft);
+  const asset=s=>model.positions.find(p=>p.symbol===s);
+  assert.equal(model.accounts.length,3);
+  assert.equal(asset('AVAX').accountId,asset('SAVAX').accountId);
+  assert.equal(new Set(['ETH','AVAX','S'].map(s=>asset(s).accountId)).size,3);
+  assert.ok(!asset('S').coinId&&!asset('S').wallet?.enabled);
+  assert.equal(plan([source(rows.map(r=>({...r,'Account Name':'Renamed'})))],model).count,0);
+  const unknown={...rows[2],'Operation Date':'2008-03-03T01:00:00.000Z','Operation Type':'OUT',
+    'Operation Hash':'5'.repeat(64),'Operation Amount':'1','Operation Fees':'0.1'};
+  const hold=plan([source([unknown])],model);
+  assert.equal(hold.count,0);assert.match(hold.findings[0].reason,/Gebührenwährung/);
+ }
+});
+
+test('existing unpartitioned Ledger bindings still identify the original position across restore',()=>{
+ const row={...tokenRows()[1],'Currency Ticker':'AVAX'};
+ const files=[source([row])],saved=restore(plan(files).draft);
+ const digest=value=>sourceDigest(JSON.stringify(value));
+ const previous=digest(['ledger-live-csv-v1',digest(row['Account xpub'])]);
+ saved.csvSourceState.bindings.find(b=>!b.positionId).key=previous;
+ const legacy=restore(saved),before=backup(legacy);
+ const next={...row,'Operation Date':'2008-03-03T01:00:00.000Z','Operation Type':'OUT',
+  'Operation Hash':'6'.repeat(64),'Operation Amount':'1','Operation Fees':'0.1'};
+ const proposal=plan([source([row,next])],legacy);
+ assert.equal(proposal.count,2);
+ const m=restore(proposal.draft);
+ assert.equal(m.accounts.length,1);
+ assert.ok(m.bookings.every(b=>b.positionId===legacy.positions[0].id&&b.accountId===legacy.accounts[0].id));
+ assert.equal(backup(legacy),before);
+ assert.equal(plan([source([next,row])],m).count,0);
 });

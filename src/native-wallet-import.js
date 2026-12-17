@@ -11,10 +11,25 @@ const feeOnly=new Set(['FEES','DELEGATE','UNDELEGATE','WITHDRAW_UNBONDED']);
 const liquidTransaction=(network,hash)=>digest(['ledger-liquid',network,hash]);
 const liquidPairs=new Set(['ETH:STETH','STETH:ETH','AVAX:SAVAX','SAVAX:AVAX']);
 
+// Ledger can export the same address for different chains. Keep the original
+// operation/position keys and any existing account binding. The ticker S alone
+// can isolate a source bucket, but cannot identify a chain, fee or price feed.
+function sourceAccountKey(bindings,provider,scope,asset){
+ const original=digest([provider,scope]);
+ if(provider!==ledgerSource)return original;
+ const partition=nativeImportAsset(asset)[0]==='avalanche'?'avalanche':asset==='S'?'unverified-S':null;
+ if(!partition)return original;
+ const legacy=bindings.find(b=>b.key===original);
+ const positionKey=digest([provider,scope,asset]);
+ if(legacy&&bindings.some(b=>b.key===positionKey&&b.accountId===legacy.accountId))return original;
+ return digest([provider,scope,'ledger-account',partition]);
+}
+
 function sourcePosition(model,providerKey,scope,asset,label,{requireBoundAsset=false,pairedToken=false}={}){
  const ledger=providerKey===ledgerSource,providerId='csv-p-'+digest(providerKey);
- const accountKey=digest([providerKey,scope]),positionKey=digest([providerKey,scope,asset]);
+ const positionKey=digest([providerKey,scope,asset]);
  const state=model.csvSourceState??={version:1,bindings:[],links:[]};
+ const accountKey=sourceAccountKey(state.bindings,providerKey,scope,asset);
  const accountId=state.bindings.find(b=>b.key===accountKey)?.accountId??'csv-a-'+accountKey;
  const positionId=state.bindings.find(b=>b.key===positionKey)?.positionId??'csv-pos-'+positionKey;
  const existing=model.positions.find(p=>p.id===positionId);
@@ -318,7 +333,7 @@ function reviewLiquidStaking(model,rows,held,partial,findings){
   const matches=(a,b)=>liquidPairs.has(a.toUpperCase()+':'+b.toUpperCase());
   const paired=outs.some(o=>ins.some(i=>matches(o.currency,i.currency)));
   const evidence=row=>{
-   const key=digest([ledgerSource,row.accountRef]);
+   const key=sourceAccountKey(model.csvSourceState?.bindings??[],ledgerSource,row.accountRef,row.currency.toUpperCase());
    return digest([ledgerSource,accounts.get(key)??'csv-a-'+key,ledgerEventKey(row)]);
   };
   const reason=(()=>{

@@ -857,9 +857,11 @@ function automaticKraken(model,files,review){
  const persisted=model.csvSourceState??{version:1,bindings:[],links:[]}, stored=new Set(persisted.links.map(link=>link.key));
  const appliedGroups=new Set(applied.map(g=>g.id)), addedByGroup=new Map();
  const mixedJournals=new Set(draft.journalEntries.filter(entry=>entry.krakenMixedAllocation).map(entry=>entry.id));
+ const sweepGroups=new Set(plan.source.groups.filter(group=>group.cryptoSweep).map(group=>group.id));
  for(const booking of draft.bookings)if(appliedGroups.has(booking.importSource?.fileId)){
   addedByGroup.set(JSON.stringify([booking.importSource.fileId,booking.positionId]),booking.id);
-  if(mixedJournals.has(booking.journalEntryId)||booking.reconciliationStatus===KRAKEN_FIAT_EXCHANGE)
+  if(mixedJournals.has(booking.journalEntryId)||booking.reconciliationStatus===KRAKEN_FIAT_EXCHANGE||
+   booking.type==='transfer'&&sweepGroups.has(booking.importSource.fileId))
    addedByGroup.set(JSON.stringify([booking.importSource.fileId,booking.targetPositionId]),booking.id);
  }
  const linked=new Map();
