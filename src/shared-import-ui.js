@@ -1,3 +1,4 @@
+import {krakenExportBalances} from './kraken-group-review.js';
 import {openingOverlapText} from './transactions.js';
 import {krakenOrderDocument} from './kraken-trades.js';
 import {escapeHTML as esc} from './model.js';
@@ -67,13 +68,20 @@ function bitpandaOperationMarkup(reports){
   '</ul></details>';
 }
 
-function krakenGroupMarkup(groups){
+function krakenGroupMarkup(groups,positions){
  if(!groups.length)return '';
  const location=({file,line})=>file+' · Zeile '+line;
  const labels=new Map(groups.map(group=>[group.id,location(group.members[0].occurrences[0])]));
  const status={ready:'Buchbar',existing:'Bereits vorhanden',blocked:'Zurückgehalten',held:'Offene Zuordnung','opening-included':'Im Eröffnungsbestand enthalten',documented:'Nur im Quellenplan'};
  const lists=(title,items)=>items.length?'<p>'+esc(title)+'</p><ul>'+items.map(item=>'<li>'+esc(item)+'</li>').join('')+'</ul>':'';
- return '<details><summary>Kraken-Buchungsgruppen und Quellsalden</summary><ul>'+groups.map(group=>'<li><details data-import-group><summary>'+
+ const totals=krakenExportBalances(groups,positions);
+ return '<details><summary>Kraken-Buchungsgruppen und Quellsalden</summary>'+
+  (totals.length?'<p>Letzte Einzelbelege je Wallet im Export und Journalmenge nach der Vorschau. Unterschiedliche Stichtage sind möglich. Ein Quellsaldo belegt weder die vollständige Historie noch den Einstand und wird nicht eingebucht.</p>'+
+   '<ul data-kraken-balances>'+totals.map(row=>'<li>'+esc([row.wallet,row.asset,
+    row.balance===null?'Letzter Quellsaldo nicht eindeutig':'Export '+row.time+' UTC · '+row.balance,
+    row.journal===null?'Keine eindeutige Journalposition':'Journal '+row.journal,
+    row.unresolved?'Buchungen offen':null].filter(Boolean).join(' · '))+'</li>').join('')+'</ul>':'')+
+  '<ul>'+groups.map(group=>'<li><details data-import-group><summary>'+
   esc([status[group.status]??'Zurückgehalten',group.time,labels.get(group.id)].filter(Boolean).join(' · '))+'</summary>'+
   lists('Gruppenmitglieder',group.members.map(member=>[
    member.occurrences.map(location).join(' / '),[member.role,member.subtype].filter(Boolean).join(' / '),member.asset,member.wallet,member.subclass,
@@ -371,7 +379,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
   (informational.length?'<details><summary>Hinweise ohne Buchungswirkung</summary><ul>'+informational.map(f=>
    '<li>'+esc([f.files.join(', '),f.line?'Zeile '+f.line:null,f.reason].filter(Boolean).join(' · '))+'</li>').join('')+'</ul></details>':'')+
   bitpandaOperationMarkup(plan.reports)+
-  krakenGroupMarkup(plan.bookingGroups??[])+
+  krakenGroupMarkup(plan.bookingGroups??[],positions)+
   '<details><summary>Dateien und Formatdetails</summary>'+csvIntakeMarkup(documents)+'</details></details></section>';
  return {markup,open,duplicates,review,summary:summary.join(' · ')+' · '+status[2]};
 }

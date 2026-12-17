@@ -1,3 +1,4 @@
+import {KRAKEN_LEDGER_CONFLICT} from './kraken-source-plan.js';
 /** Review facts for the regular booking picker. The register never seeds the journal. */
 export function krakenGroupReview(plan,assignments){
  const results=new Map(plan.groups.map(group=>[group.id,group]));
@@ -8,7 +9,7 @@ export function krakenGroupReview(plan,assignments){
   const message=result?.reason??result?.message;
   return {id,time:dated?time:null,kind,
    status:result?.status??(status==='documentary'?'documented':'held'),
-   members:members.map(row=>({identity:row.identity,occurrences:row.occurrences,streamId:row.streamId,
+   members:members.map(row=>({identity:row.identity,observedAt:row.values.time,occurrences:row.occurrences,streamId:row.streamId,
     asset:row.values.asset,wallet:row.values.wallet,subclass:row.values.subclass,
     role:row.values.type,subtype:row.values.subtype,exclusion:row.exclusion,issues:row.issues,
     amountExact:row.amountExact,feeExact:row.feeExact,feeAsset:row.values.feecurrency,
@@ -88,4 +89,29 @@ function simpleBalance(group){
  return group.members.length===1&&!member.exclusion&&!member.issues.length&&
   (['ready','existing'].includes(group.status)||group.balanceFailures.length===1&&group.balanceFailures[0].code==='balance-gap')&&
   member.beforeExact!==null&&member.balanceExact!==null&&(member.feeExact==='0'||member.feeAsset===member.asset);
+}
+
+// A documentary comparison only. Neither a later journal balance nor a
+// matching number supplies a missing predecessor. Never break a tie by file order.
+export function krakenExportBalances(groups,positions){
+ const streams=new Map(),owners=new Map();
+ for(const group of groups)for(const member of group.members){
+  const {asset,wallet,streamId,positionId,observedAt,issues}=member;
+  if(!asset||!wallet||asset==='FEE')continue;
+  const stream=streams.get(streamId)??{asset,wallet,positionId,latest:null};
+  streams.set(streamId,stream);
+  if(positionId)owners.set(positionId,owners.has(positionId)&&owners.get(positionId)!==streamId?null:streamId);
+  if(positionId!==stream.positionId)stream.positionId=null;
+  if(!['ready','existing','opening-included','documented'].includes(group.status))stream.unresolved=true;
+  if(!observedAt||issues.some(s=>s.startsWith('Zeitpunkt')||s===KRAKEN_LEDGER_CONFLICT))stream.uncertain=true;
+  if(!stream.latest||stream.latest.observedAt<observedAt){
+   stream.latest=member;stream.tied=false;
+  }else if(stream.latest.observedAt===observedAt)stream.tied=true;
+ }
+ return [...streams].map(([id,s])=>{
+  const latest=s.latest,readable=!s.uncertain&&!s.tied&&!latest.issues.length;
+  const position=owners.get(s.positionId)===id?positions.get(s.positionId):null;
+  return {asset:s.asset,wallet:s.wallet,time:readable?latest.observedAt:null,
+   balance:readable?latest.balanceExact:null,journal:position?.quantityExact??null,unresolved:Boolean(s.unresolved)};
+ }).sort((a,b)=>a.wallet.localeCompare(b.wallet)||a.asset.localeCompare(b.asset));
 }

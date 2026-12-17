@@ -1,6 +1,11 @@
 import {historicalJournalReplay} from './historical-position-value.js';
 
 const nativeSources=new Set(['bitpanda-uh03-v1','kraken-uh03-v1','ledger-live-csv-v1','bittr-csv-v1']);
+export function quantityEvidenceLabel(p){
+ if(p.inventoryOpen)return 'Teilmenge im Journal';
+ if(p.cashOpenFrom)return 'Journalteilbetrag';
+ return p.kind==='crypto'&&p.managementSource==='transactions'&&!p.wallet?.enabled?'Journalmenge':'Bestand';
+}
 export function importedPositions(model){
  const ids=new Set();
  for(const b of model.bookings){

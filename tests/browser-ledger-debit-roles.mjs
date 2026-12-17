@@ -1,9 +1,55 @@
 import assert from 'node:assert/strict';
-import {combined,linkChain,linkedExchange,source} from './ledger-debit-roles-fixture.mjs';
+import {combined,linkChain,linkedExchange,source,opening,out,exchange,tokenRows} from './ledger-debit-roles-fixture.mjs';
 
 export async function ledgerDebitPicker(browser,base){
+ await checkIndependentDebits(browser,base);
  await checkWallet(browser,base,combined(),10,1);
  await checkWallet(browser,base,[source(linkChain()),linkedExchange()],15,4);
+}
+
+async function checkIndependentDebits(browser,base){
+ const ctx=await browser.newContext({viewport:{width:360,height:800}});
+ try{
+  const page=await ctx.newPage();
+  const ready=()=>page.waitForFunction(()=>!document.querySelector('.layout').inert&&
+   document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+  const read=()=>page.evaluate(async()=>{
+   const api=await import('/src/atomic-storage.js'),db=await api.openPortfolioDB();
+   try{return await api.readPortfolioRecord(db);}finally{db.close();}
+  });
+  const files=[source([opening,out,...tokenRows()]),exchange];
+  for(const first of [true,false]){
+   await page.goto(new URL(first?'':'?page=bookings',base).href);await ready();
+   const before=await read();
+   if(first)assert.ok(!before);
+   const [picker]=await Promise.all([page.waitForEvent('filechooser'),
+    page.locator(first?'#onboarding [data-action=start-csv-import]':'#openCSVImport').click()]);
+   await picker.setFiles(first?files:files.toReversed());
+   await page.locator('[data-csv-summary]').filter({hasText:(first?7:0)+' Buchungen neu'}).waitFor();
+   assert.deepEqual(await read(),before);
+   assert.equal(await page.locator('[data-import-transfer]').inputValue(),'');
+   await page.locator('[data-import-details] > summary').click();
+   await page.getByText('Kraken-Buchungsgruppen und Quellsalden',{exact:true}).click();
+   const balances=page.locator('[data-kraken-balances]');
+   await balances.waitFor();
+   assert.match(await balances.innerText(),/SOL .*UTC · 2 · Keine eindeutige Journalposition · Buchungen offen/);
+   if(!first)assert.ok(await page.locator('#saveDialog').isHidden());
+   await page.locator(first?'#saveDialog':'#cancelDialog').click();
+   await page.locator('#editDialog').waitFor({state:'hidden'});
+   const saved=await read(),model=JSON.parse(saved.raw);
+   if(!first)assert.deepEqual(saved,before);
+   assert.deepEqual(Object.fromEntries(model.positions.map(p=>[p.symbol,p.quantityExact])),{SOL:'6.99999',UNI:'0',ETH:'1.998'});
+   assert.equal(model.bookings.filter(b=>b.type==='fee').length,2);
+   assert.ok(model.bookings.every(b=>!b.transferGroupId&&!b.external));
+  }
+  await page.reload();await ready();await page.locator('#undoBookingAction').click();
+  await page.waitForFunction(async()=>{
+   const api=await import('/src/atomic-storage.js'),db=await api.openPortfolioDB();
+   try{return (await api.readPortfolioRecord(db)).revision===2;}finally{db.close();}
+  });
+  const empty=JSON.parse((await read()).raw);
+  for(const k of ['positions','bookings','journalEntries','accounts','providers'])assert.deepEqual(empty[k],[]);
+ }finally{await ctx.close();}
 }
 
 async function checkWallet(browser,base,files,count,choices){
