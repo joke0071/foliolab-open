@@ -141,7 +141,7 @@ test('old SOL batch: same-day later receipts cannot fund an omitted debit and ev
 
 import {krakenExportBalances} from '../src/kraken-group-review.js';
 import {nativeImportPreview} from '../src/shared-import-ui.js';
-import {quantityEvidenceLabel} from '../src/csv-holdings.js';
+import {holdingQuantityFormatter,quantityEvidenceLabel} from '../src/csv-holdings.js';
 
 test('export observations and journal quantities remain separate across Spot/Earn, a missing predecessor and a real zero',()=>{
  const rows=[receipt,{...receipt,time:'2025-01-03 02:00:00',refid:'later',amount:'1',balance:'8'},
@@ -161,6 +161,12 @@ test('export observations and journal quantities remain separate across Spot/Ear
   assert.match(markup,/data-kraken-balances/);assert.match(markup,/UTC · 8 · Journal 2 · Buchungen offen/);
   assert.equal(backup(p.draft),before);
   assert.equal(quantityEvidenceLabel(positions.values().next().value),'Journalmenge');
+  const restored=restore(p.draft),label=holdingQuantityFormatter(restored);
+  const position=restored.positions.find(a=>a.quantityExact==='2'&&a.symbol==='SOL');
+  assert.equal(label(position),'Journalmenge · 2 SOL');
+  assert.equal(label({...position,wallet:{enabled:true}}),'2 SOL');
+  assert.equal(label({...position,inventoryOpen:true}),'Teilmenge im Journal · 2 SOL');
+  assert.equal(label({...position,id:'unrelated'}),'2 SOL');
  }
  const review=entries=>krakenExportBalances(plan([csvFile('review.csv',krakenCSV(entries))]).bookingGroups,new Map())[0];
  assert.equal(review([receipt,{...receipt,refid:'second',balance:'4'}]).balance,null);

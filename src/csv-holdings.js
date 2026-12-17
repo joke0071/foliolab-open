@@ -1,11 +1,29 @@
+import {exactQuantityLabel} from './format.js';
 import {historicalJournalReplay} from './historical-position-value.js';
 
-const nativeSources=new Set(['bitpanda-uh03-v1','kraken-uh03-v1','ledger-live-csv-v1','bittr-csv-v1']);
+const krakenSource='kraken-uh03-v1';
+const nativeSources=new Set(['bitpanda-uh03-v1',krakenSource,'ledger-live-csv-v1','bittr-csv-v1']);
 export function quantityEvidenceLabel(p){
  if(p.inventoryOpen)return 'Teilmenge im Journal';
  if(p.cashOpenFrom)return 'Journalteilbetrag';
  return p.kind==='crypto'&&p.managementSource==='transactions'&&!p.wallet?.enabled?'Journalmenge':'Bestand';
 }
+// Export balances and unresolved rows are preview evidence. After reload the
+// journal still identifies the source, but cannot certify a current balance.
+export function holdingQuantityFormatter(model){
+ const krakenIds=new Set();
+ for(const b of model.bookings??[]){
+  if(b.importSource?.sourceId!==krakenSource)continue;
+  krakenIds.add(b.positionId);
+  if(b.targetPositionId)krakenIds.add(b.targetPositionId);
+ }
+ return p=>{
+  const amount=exactQuantityLabel(p.quantityExact??p.quantity)+' '+(p.symbol||(p.kind==='cash'?p.currency:'Stk.'));
+  if(p.kind!=='crypto'||p.managementSource!=='transactions'||p.wallet?.enabled||!krakenIds.has(p.id))return amount;
+  return quantityEvidenceLabel(p)+' · '+amount;
+ };
+}
+
 export function importedPositions(model){
  const ids=new Set();
  for(const b of model.bookings){
