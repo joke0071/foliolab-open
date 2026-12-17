@@ -1,10 +1,10 @@
-import {settlementView} from './csv-holdings.js';
+import {holdingQuantityFormatter,settlementView} from './csv-holdings.js';
 import {positionValueLabel,aggregateValuePresentation} from './quote-quality.js';
 import {cashTermsAccountHint,isCashAccount,simpleCashHolding} from './cash-terms-ui.js';
 import {historicalWealthView} from './historical-portfolio-value.js';
 import {signedPositionValueExact} from './fx-state.js';
 import {units,exact} from './decimal.js';
-import {exactQuantityLabel,calendarDateLabel,compactMoney as compactAmount,euroFormatter,svg} from './format.js';
+import {calendarDateLabel,compactMoney as compactAmount,euroFormatter,svg} from './format.js';
 import {accountAllocation,renderAccountAllocation} from './allocation-ui.js';
 /** Presentation-only dashboard helpers. Never imply performance when only wealth history exists. */
 export {compactAmount};
@@ -83,6 +83,7 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
       '<li>'+svg('asset-stock',18)+'<div><strong>Aktuelle Bewertung</strong><span>Werte und Entwicklung deiner Positionen im Überblick.</span></div></li>'+
       '</ul></div>';
   }
+  const holdingQuantity=holdingQuantityFormatter(model);
   const positionsByAccount=new Map();
   for(const position of model.positions){
     if(!positionsByAccount.has(position.accountId))positionsByAccount.set(position.accountId,[]);
@@ -125,7 +126,7 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
       const allocation=accountAllocation(positions,valueEUR,{depot:account.type==='securities'});
       const holdings=positions.map(p=>{
         const share=allocation.shares.get(p);
-        const quantity=exactQuantityLabel(p.quantityExact??p.quantity)+' '+(p.symbol||(p.kind==='cash'?p.currency:'Stk.'));
+        const quantity=holdingQuantity(p);
         const value=positionValueLabel(p,valueEUR(p),money);
         const label=[p.name,quantity,value,share.name,'Position ansehen'].join(' · ');
         return '<button type="button" class="provider-holding has-account-allocation asset-jump" data-position-id="'+esc(p.id)+'" data-asset-kind="'+esc(p.kind)+'" aria-label="'+esc(label)+'">'+

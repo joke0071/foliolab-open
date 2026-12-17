@@ -80,13 +80,18 @@ export function matchImportedTransfers(model,{newJournalIds,choices={},deferred=
   candidates.set(source,items);
   for(const target of items)counts.set(target,(counts.get(target)??0)+1);
  }
- // The two physical LINK movements are independently attested by their
- // respective account journals. This is not evidence of common ownership.
- // Retain both or neither, and require an explicit choice to carry FIFO.
- const independent=(source,target)=>target&&candidates.get(source).length===1&&counts.get(target)===1&&
-  linkSources.has(source.entry.source)&&!source.hash&&target.entry.source===ledger&&
-  target.asset==='LINK'&&target.network==='ethereum'&&/^[a-f0-9]{64}$/.test(target.hash)&&
-  [source,target].every(x=>!x.entry.transferGroupId&&x.booking.external===false&&x.booking.amountExactEUR===null);
+ // A pre-existing exchange receipt remains independently owned. Never
+ // create a new SOL recipient from a time/amount guess. A later explicit
+ // pairing of two saved sides requires both sources in the picker.
+ const independent=(source,target)=>{
+  if(!target||candidates.get(source).length!==1||counts.get(target)!==1||
+   ![source,target].every(x=>!x.entry.transferGroupId&&x.booking.external===false&&x.booking.amountExactEUR===null))return false;
+  if(source.asset==='SOL')return source.network==='solana'&&source.entry.source===ledger&&source.hash&&
+   !target.hash&&target.entry.source==='kraken-uh03-v1'&&newJournalIds&&!newJournalIds.has(target.entry.id)&&
+   (newJournalIds.has(source.entry.id)||linkSources.has(target.entry.source));
+  return linkSources.has(source.entry.source)&&!source.hash&&target.entry.source===ledger&&
+   target.asset==='LINK'&&target.network==='ethereum'&&/^[a-f0-9]{64}$/.test(target.hash);
+ };
  const approvedPrior=new Set();
  // Keep an existing legacy pairing on replay, even when a later file adds another candidate.
  for(const [source,items] of candidates){
@@ -113,7 +118,7 @@ export function matchImportedTransfers(model,{newJournalIds,choices={},deferred=
    'Kein gemeinsamer Transaktionshash. Gegenbuchung bestätigen.':'Mehrere mögliche Transferpartner.';
   const separate=independent(source,remaining[0]);
   proposals.push({...(separate?{independent:true}:{}),
-   reason:separate?'LINK-Abgang und Eingang sind einzeln belegt. Ohne Bestätigung bleiben Zuordnung und Einstand offen.':reason,
+   reason:separate?source.asset+'-Abgang und Eingang sind einzeln belegt. Ohne Bestätigung bleiben Zuordnung und Einstand offen.':reason,
    outgoingIds:[source.booking.id],
    incomingIds:remaining.map(x=>x.booking.id),candidateIds:remaining.map(x=>x.booking.id)});
  }

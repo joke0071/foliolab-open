@@ -857,9 +857,11 @@ function automaticKraken(model,files,review){
  const persisted=model.csvSourceState??{version:1,bindings:[],links:[]}, stored=new Set(persisted.links.map(link=>link.key));
  const appliedGroups=new Set(applied.map(g=>g.id)), addedByGroup=new Map();
  const mixedJournals=new Set(draft.journalEntries.filter(entry=>entry.krakenMixedAllocation).map(entry=>entry.id));
+ const sweepGroups=new Set(plan.source.groups.filter(group=>group.cryptoSweep).map(group=>group.id));
  for(const booking of draft.bookings)if(appliedGroups.has(booking.importSource?.fileId)){
   addedByGroup.set(JSON.stringify([booking.importSource.fileId,booking.positionId]),booking.id);
-  if(mixedJournals.has(booking.journalEntryId)||booking.reconciliationStatus===KRAKEN_FIAT_EXCHANGE)
+  if(mixedJournals.has(booking.journalEntryId)||booking.reconciliationStatus===KRAKEN_FIAT_EXCHANGE||
+   booking.type==='transfer'&&sweepGroups.has(booking.importSource.fileId))
    addedByGroup.set(JSON.stringify([booking.importSource.fileId,booking.targetPositionId]),booking.id);
  }
  const linked=new Map();
@@ -1508,14 +1510,18 @@ function resolveSelection(model,packages,review,runPackage){
    const debit=draft.bookings.find(b=>b.id===id);
    const entry=entries.get(debit?.journalEntryId);
    const leg=entry?.importTransfer;
-   if(entry?.source!=='ledger-live-csv-v1'||entry.type!=='deliver_out'||!/^[a-f0-9]{64}$/.test(leg?.hash)||
+   if(entry?.source!=='ledger-live-csv-v1'||entry.type!=='deliver_out'||!leg?.hash||
       !sourceUnmodified(draft,debit))continue;
+   // Native SOL debits have already proved a 64-byte signature, fee and
+   // source balance. A time/amount candidate cannot identify the recipient.
+   const sol=leg.network==='solana'&&leg.asset==='SOL'&&units(debit.quantityExact)%10n**9n===0n;
+   if(!sol&&!/^[a-f0-9]{64}$/.test(leg.hash))continue;
    const btc=leg.network==='bitcoin'&&leg.asset==='BTC'&&units(debit.quantityExact)%10n**10n===0n;
    const token=leg.network==='ethereum'&&leg.asset==='LINK'&&draft.bookings.some(b=>
     b.type==='fee'&&b.accountId===debit.accountId&&b.importSource?.sourceId===entry.source&&
     sourceGroup(b)===sourceGroup(debit)&&draft.positions.some(p=>p.id===b.positionId&&p.symbol==='ETH')&&
     sourceUnmodified(draft,b));
-   if(!btc&&!token)continue;
+   if(!btc&&!token&&!sol)continue;
    if(proposal.incomingIds.every(key=>{
     const candidate=draft.bookings.find(b=>b.id===key);
     const target=entries.get(candidate?.journalEntryId);

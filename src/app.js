@@ -1,5 +1,5 @@
 import {assertCSVPlan} from './csv-plan-audit.js';
-import {closedCSVPositions,settlementView} from './csv-holdings.js';
+import {closedCSVPositions,holdingQuantityFormatter,settlementView,quantityEvidenceLabel} from './csv-holdings.js';
 import {hasCSVMarketPositions,loadCSVValuations,csvRefreshDue} from './csv-valuation.js';
 import {previewImportBatchUndo,hasUnidentifiedImports} from './import-batch-undo.js';
 import {cashMoveDraft} from './cash-transfer.js';
@@ -1348,6 +1348,7 @@ function renderPositions(){
   representedPositions.get(representativeId).push(position);
  }
  const expandedRows=new Set([...$('positionList').querySelectorAll('.holding-expand[open]')].map(el=>el.closest('.position-entry').dataset.positionId));
+ const holdingQuantity=holdingQuantityFormatter(model);
  const list=pagePositions.map(p=>{
   const provider=model.providers.find(x=>x.id===p.providerId),account=model.accounts.find(a=>a.id===p.accountId),stale=oldProviderQuote(p),quality=priceQuality(p);
   const quoteDate=quoteDateLabel(p.quoteAsOf);
@@ -1356,13 +1357,13 @@ function renderPositions(){
   const accountType={securities:'Depot',wallet:'Wallet',exchange:'Kryptobörse',savings:account?.cashTerms?.fixedTerm?'Festgeld':'Sparkonto',checking:'Girokonto'}[account?.type]||account?.name;
   const regularClose=quality.state==='confirmed'&&['etf','stock','fund'].includes(p.kind)&&/\bEOD(?:HD)?\b|Schlusskurs/i.test(source);
   const caption=[provider?.name||'Unbekannt',accountType,quoteDate].filter(Boolean).map(esc).join(' · ');
-  const tags=(closed.has(p.id)?'<span class="tag neutral">Geschlossen</span>':'')+(p.archived?'<span class="tag neutral">Archiviert · Bewertung unverändert</span>':'')+'<span class="holding-quantity">'+esc(exactQuantityLabel(p.quantityExact??p.quantity)+' '+(p.symbol||(p.kind==='cash'?p.currency:'Stk.')))+'</span>'+
+  const tags=(closed.has(p.id)?'<span class="tag neutral">Geschlossen</span>':'')+(p.archived?'<span class="tag neutral">Archiviert · Bewertung unverändert</span>':'')+'<span class="holding-quantity">'+esc(holdingQuantity(p))+'</span>'+
    (undated.has(p.id)?'<button type="button" class="link-button" data-action="date-legacy-opening" data-id="'+esc(p.id)+'">Datum offen</button>':'')+
    (p.valuationMode==='excluded'?'<span class="tag warn">Nicht doppelt summiert</span>':p.valuationMode==='liability'?'<span class="tag warn">Verbindlichkeit</span>':'')+
    (p.wallet?.enabled?'<span class="tag">Wallet verbunden</span>':p.managementSource==='transactions'?'<span class="tag neutral">Transaktionsbasiert</span>':'')+
    (quality.state==='ignored'||regularClose?'':'<span class="tag '+(quality.state==='confirmed'?'neutral':'warn')+'">'+esc(quality.label)+'</span>');
   const facts=[
-   [p.inventoryOpen?'Teilmenge im Journal':p.cashOpenFrom?'Journalteilbetrag':'Bestand',exactQuantityLabel(p.quantityExact??p.quantity)],
+   [quantityEvidenceLabel(p),exactQuantityLabel(p.quantityExact??p.quantity)],
    ['Kurs je Einheit',displayQuotePrice(p)===null?'Nicht verfügbar':exactQuantityLabel(p.priceExact??p.price)+' '+p.currency],
    ...(p.currency!=='EUR'?[['EUR je Einheit Kurswährung',p.fxRate===null?'Nicht verfügbar':exactQuantityLabel(p.fxRateExact??p.fxRate)]]:[]),
    ['Wallet-Saldo bei Erfassung',p.balanceObservedAt?new Date(p.balanceObservedAt).toLocaleString('de-AT'):''],

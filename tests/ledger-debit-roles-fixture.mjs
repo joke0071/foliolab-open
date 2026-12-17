@@ -1,5 +1,5 @@
 // Synthetic draws on three independent account scopes, without any chain lookup.
-import {ledger,csvFile} from './p0-multi-csv-fixture.mjs';
+import {ledger,csvFile,solanaOpening} from './p0-multi-csv-fixture.mjs';
 import {krakenCSV} from './kraken-ledger-fixture.mjs';
 const row=(currency,hour,hash,type,amount,fee='')=>({
  'Currency Ticker':currency,'Account xpub':'synthetic-'+(currency==='LINK'?'ETH':currency),
@@ -39,3 +39,16 @@ export function linkedExchange(){
  return csvFile('trades.csv',krakenCSV([move('deposit','04:01','10','10'),move('withdrawal','05:30','-1','9'),
   move('withdrawal','06:30','-3','6'),move('withdrawal','07:30','-4','2'),move('withdrawal','08:30','-2','0')]));
 }
+
+export const opening={...solanaOpening,'Operation Amount':'9'};
+export const out={...opening,'Operation Type':'OUT','Operation Hash':'1'.repeat(63)+'7',
+ 'Operation Date':'2025-01-02T01:00:00.000Z','Operation Amount':'2.00001','Operation Fees':'0.00001'};
+export const wallet=source([opening,out]);
+export const receipt={refid:'synthetic-sol',time:'2025-01-02 01:10:00',subtype:'',type:'deposit',
+ asset:'SOL',amount:'2',balance:'2',fee:'0',feecurrency:'SOL'};
+export const exchange=csvFile('exchange.csv',krakenCSV([receipt]));
+
+const address='0x'+'a'.repeat(40);
+export const tokenRows=(symbol='UNI')=>[linkIn,ethIn,linkOut,gas].map(r=>({...r,
+ 'Currency Ticker':r['Currency Ticker']==='LINK'?symbol:'ETH','Account xpub':address,
+ ...(r===linkOut?{'Operation Amount':'20'}:{})}));
