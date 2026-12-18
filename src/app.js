@@ -1,3 +1,4 @@
+import {openDepotPreview} from './flatex-depot-ui.js';
 import {assertCSVPlan} from './csv-plan-audit.js';
 import {closedCSVPositions,settlementView} from './csv-holdings.js';
 import {hasCSVMarketPositions,loadCSVValuations,csvRefreshDue} from './csv-valuation.js';
@@ -2876,6 +2877,11 @@ function flatexWouldDoubleCount(current,prepared,accountId){
  return prepared.parsed.rows.some(row=>current.positions.some(p=>p.accountId===accountId&&String(p.isin||'').toUpperCase()===row.position&&Number(p.quantityExact??p.quantity)>0&&!(current.journalEntries||[]).some(entry=>entry.postings?.some(post=>post.positionId===p.id))));
 }
 // Imported broker files stay entirely in the browser. A verified dry-run precedes any write.
+$('openDepotPreview').addEventListener('click',()=>{
+ const dispose=openDepotPreview({showDialog,esc});
+ if(dispose)editor.cancelCSVAnalysis=dispose;
+});
+
 function openSharedCSVImport(files){
  let controller;
  showDialog('Gemeinsamer Import','BUCHUNGEN','<div id="sharedImportHost"></div>',async()=>{
