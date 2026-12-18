@@ -112,13 +112,21 @@
 <section class="page active" id="dashboardPage">
 <section id="onboarding" class="panel onboarding hidden" aria-labelledby="dashboardActionsTitle">
  <h2 id="dashboardActionsTitle">Willkommen bei FolioLab</h2>
- <p id="dashboardActionsIntro">Erfasse deine erste Position oder importiere vorhandene Daten.</p>
+ <p id="dashboardActionsIntro">Erfasse deinen Bestand per Screenshot oder von Hand. Dein Depot ist sofort nutzbar, auch ohne Anmeldung.</p>
  <div class="toolbar-buttons">
-  <button type="button" class="btn primary" id="dashboardAddAsset" data-action="start-wizard">+ Erste Position</button>
-  <button type="button" class="btn tonal" data-action="start-csv-import">CSV importieren</button>
-  <button type="button" class="btn tonal" data-action="start-import">Backup importieren</button>
-  <button type="button" class="btn tonal" data-action="start-drive">Drive verbinden</button>
+  <button type="button" class="btn primary" id="dashboardAddAsset" aria-haspopup="dialog">Portfolio einrichten</button>
+  <button type="button" class="btn tonal" id="dashboardRestore" aria-haspopup="dialog">Backup wiederherstellen</button>
  </div>
+ <div class="setup-art" aria-hidden="true">
+  <svg viewBox="0 0 260 142" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+   <path d="M28 74Q46 9 118 36T226 57Q254 119 150 120T28 74Z" fill="currentColor" opacity=".08"/>
+   <path d="M52 61L130 103L208 61" stroke-dasharray="4 5"/>
+   <g fill="var(--paper)"><circle cx="52" cy="61" r="30"/><circle cx="208" cy="61" r="30"/><circle cx="130" cy="96" r="35"/></g>
+   <path d="M37 74V49M37 74H67M40 65L49 55L55 59L67 46M58 46H67V55M190 51L208 40L226 51ZM193 72H223M196 55V68M204 55V68M212 55V68M220 55V68"/>
+   <rect x="108" y="81" width="44" height="32" rx="5"/><path d="M152 91H139A6 6 0 0 0 139 103H152M139 97H143"/>
+  </svg>
+ </div>
+ <div id="setupMarket"><h3>Marktindikatoren</h3></div>
 </section>
 
 <div class="dashboard-overview"><div class="panel dashboard-history"><div class="panel-head compact-panel-head"><div><h2>Vermögensverlauf</h2></div><button class="link-button" data-go="history">Details →</button></div>
@@ -484,6 +492,7 @@
 </section></div></section>
 </main></div></div>
 <dialog class="app-dialog edit-dialog" id="editDialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"><form class="dialog-shell" id="editorForm" method="dialog"><div class="dialog-head"><div><h2 id="dialogTitle" tabindex="-1">Bearbeiten</h2></div><button type="button" class="icon-close" id="closeDialog" data-dialog-close aria-label="Schließen">×</button></div><div id="dialogFields" class="dialog-body"></div><p id="dialogError" class="dialog-error hidden" role="alert" aria-live="assertive"></p><div class="dialog-footer"><button type="button" class="btn light" id="cancelDialog" data-dialog-close>Abbrechen</button><button type="submit" class="btn primary" id="saveDialog">Speichern</button></div></form></dialog>
+<dialog class="app-dialog" id="setupDialog" aria-labelledby="setupTitle" aria-modal="true"></dialog>
 <dialog class="app-dialog edit-dialog asset-wizard-dialog" id="wizardDialog" role="dialog" aria-modal="true" aria-labelledby="wizardTitle"></dialog>
 <dialog id="restoreProgress" class="app-dialog dialog-compact" role="dialog" aria-modal="true" aria-labelledby="restoreProgressTitle" closedby="none"><div class="dialog-head"><h2 id="restoreProgressTitle" tabindex="-1">Sicherung wiederherstellen</h2></div><div class="dialog-body"><p id="restoreProgressText" role="status">Sicherung wird wiederhergestellt …</p></div></dialog>
 <div id="toast" class="toast hidden" role="status"></div>

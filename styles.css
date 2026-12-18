@@ -4505,3 +4505,46 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 #depotStatus:not(:empty){margin-block:16px;padding:12px;border-inline-start:3px solid var(--primary);line-height:1.5}
 #depotResult .chart-y-labels,#depotResult .chart-x-labels{color:var(--ink)}
 #openDepotPreview,#depotCheck{max-width:100%;height:auto;min-height:44px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+
+/* Initial portfolio setup. The same indicator controls move back to Markt. */
+#dashboardPage #onboarding:not(.hidden){
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,27%);align-items:center;column-gap:18px
+}
+.overview-market #dashboardPage #onboarding:not(.hidden){display:none}
+#dashboardPage #onboarding>h2{margin:0;font-size:1.35rem}
+#dashboardPage #onboarding>p{font-size:.9375rem;grid-column:1}
+#dashboardPage #onboarding>.toolbar-buttons{display:flex;flex-wrap:wrap;gap:8px;grid-column:1;max-width:none}
+#dashboardPage #onboarding>.toolbar-buttons>.btn{padding-inline:16px;min-height:50px;justify-content:center}
+.setup-art{grid-column:2;grid-row:1 / span 3;color:var(--primary)}
+.setup-art svg{width:100%;display:block}
+#setupMarket{grid-column:1/-1;min-width:0;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+#setupMarket h3{margin:0 0 10px;font-size:.9375rem}
+#setupMarket #marketGrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,4.4rem),1fr));gap:4px;mask-image:none}
+#setupMarket .market-cell{--market-blue:var(--primary);background:var(--tonal);color:var(--on-tonal);padding-block:8px}
+#setupMarket .market-rail{height:30px}
+#setupMarket .market-cell [hidden]{display:none}
+#setupDialog{--dialog-width:700px;overflow:auto;overflow-wrap:anywhere}
+#setupDialog .setup-body{display:grid;gap:16px;flex:none;min-width:0}
+#setupDialog p,#setupDialog h3,#setupDialog ul{margin:0}
+#setupDialog .setup-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#setupDialog .setup-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#setupDialog .setup-actions .btn{white-space:normal;max-width:100%;min-height:48px;height:auto}
+#setupDialog .setup-box{min-width:0;margin:0;display:grid;gap:12px;padding:14px;border:1px solid var(--line);border-radius:16px}
+#setupDialog .field{min-width:0;margin:0;overflow-wrap:anywhere}
+#setupDialog .field input,#setupDialog .field select{min-width:0;width:100%;max-width:100%;min-height:46px}
+#setupDialog .setup-check{display:flex;align-items:center;gap:10px;min-height:44px}
+#setupDialog .setup-check input{width:20px;height:20px;flex:none}
+#setupDialog .setup-step{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:.875rem;color:var(--muted)}
+#setupDialog .setup-step strong{color:var(--primary)}
+#setupDialog .setup-warning{padding:10px;border-left:3px solid var(--primary);background:var(--tonal);color:var(--on-tonal)}
+#setupDialog [role=alert]:empty,#setupDialog [hidden]{display:none}
+#setupDialog figure{margin:0;min-width:0}
+#setupDialog canvas{display:block;max-width:100%;max-height:42vh;object-fit:contain;margin:8px auto}
+#setupDialog :focus-visible,#dashboardPage #onboarding :focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+@media(max-width:720px){
+ #dashboardPage #onboarding:not(.hidden){grid-template-columns:minmax(0,1fr)}
+ #dashboardPage #onboarding>.toolbar-buttons,#setupDialog .setup-actions{flex-direction:column;align-items:stretch}
+ #dashboardPage #onboarding .setup-art{display:none}
+ #setupDialog .setup-grid{grid-template-columns:minmax(0,1fr)}
+ #setupDialog .setup-box{padding:10px}
+}

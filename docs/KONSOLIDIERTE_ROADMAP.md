@@ -160,6 +160,16 @@ Depot und Markt zeigen Beträge und Anteile zusammen. In der Marktansicht stehen
 
 Je Paket vorhandene Funktionen zuerst gegen die Kriterien prüfen. Nur offene Teile umsetzen. Automatische Tests, Sichtprüfung und persönliche Abnahme getrennt im zugehörigen Issue festhalten.
 
+### #690 · Prüfung von W01–W03
+
+Auf der leeren Übersicht führt „Portfolio einrichten“ zur manuellen Erfassung oder zur lokalen Auswertung mehrerer Bilder. Erst die Bestätigung speichert die Positionen mit ihrem Stichtag. „Weiter zu Quellen“ öffnet die vorhandene Ansicht unter Mehr. W04–W07 bleiben separat. Die [lokalen OCR-Dateien](../src/ocr/README.md) werden bei der ersten Bildauswahl geladen. Ohne sie bleibt die manuelle Eingabe verfügbar.
+
+Für den Live-Test zwei Ansichten prüfen. Auf der leeren Übersicht müssen die sieben Indikatoren, Einrichtung und Wiederherstellung erreichbar sein. In „Bestand prüfen“ zwei gleich hohe Festgelder mit unterschiedlichen optionalen Terminen, einen unvollständigen Ledger-Bestand und eine abweichende Flatex-Summe prüfen. Erst abbrechen, dann erneut erfassen, bestätigen und neu öffnen. Buchungen und Zahlungsflüsse bleiben leer. Synthetische Prüfungen mit [Modelltest](../tests/setup-holdings.test.mjs), [Bedienablauf](../tests/browser-setup-holdings.mjs) und [Bilderkennung](../tests/browser-setup-images.mjs).
+
+Der Bestandsnachweis belegt keine Reihenfolge innerhalb des Stichtags. Buchungen bis einschließlich dieses Tages bleiben zur Klärung offen. Dasselbe gilt für nachträgliche Änderungen, betroffene Gegenkonten und überlappende Quelldaten. Mehrdeutige Bildangaben einzeln auflösen und eine doppelte Position entfernen oder einem anderen belegten Depot zuordnen.
+
+Nur Portfolios mit markierten Bestandsnachweisen verwenden beim Speichern Datenversion 7. Sie hält die bisherige Datenversion in `setupBaseVersion` fest. SW625 würde die Markierung beim Wiedereinlesen älterer Formate verlieren und lehnt Version 7 ab. Zum Wiederherstellen ist deshalb eine Version mit Unterstützung für diese Nachweise erforderlich. Die [Gegenprobe mit SW625](../tests/setup-sw625-reader.mjs) lässt sich in einem Checkout mit Commit `8ffced33` über `node tests/setup-sw625-reader.mjs` ausführen.
+
 ### Verbindlicher Arbeitsplan ab 13. Dezember 2026
 
 Dieser Plan hat Vorrang vor historischen Rückstellungen. Die folgenden Ziele sind keine pauschalen Fertigmeldungen. Produktstand, synthetische Prüfungen und externe Abnahme werden getrennt geführt. Eine Dokumentationsänderung reduziert den Restumfang nicht.

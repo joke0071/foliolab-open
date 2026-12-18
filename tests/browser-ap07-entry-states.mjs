@@ -238,7 +238,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    await go('dashboard');
    await ordered(page.locator('#onboarding'),'h2','p','#dashboardAddAsset');
    assert.deepEqual(await page.locator('#onboarding .toolbar-buttons button').allInnerTexts(),
-    ['+ Erste Position','CSV importieren','Backup importieren','Drive verbinden']);
+    ['Portfolio einrichten','Backup wiederherstellen']);
    await go('history');
    await hidden('#sectionNav');
    await shown('#historyEntryPrompt');

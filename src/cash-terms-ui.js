@@ -66,6 +66,14 @@ export function bindCashTermsForm(root){
   status.querySelector('[value="bound"]').disabled=fixed&&outcome==='paid-out';
   if(status.selectedOptions[0]?.disabled)status.value='unknown';
  };
+ // WebKit can retain a stale :invalid state after a complete date is
+ // cleared. Reapply the empty date only if every validity flag is clear.
+ for(const id of ['termStartDate','termMaturityDate']){
+  const field=get(id);
+  field.addEventListener('input',()=>{
+   if(!field.value&&field.validity.valid&&field.matches(':invalid'))field.value='';
+  });
+ }
  for(const id of ['cashTermsEnabled','fixedTerm','termOutcome'])get(id).addEventListener('change',sync);
  sync();
 }

@@ -20,7 +20,8 @@ export async function flatexQuantityBrowser(browser,base){
    assert.ok(!await read(p));
    const pick=async(input,n,onboarding=false)=>{
     const before=await read(p);
-    const [chooser]=await Promise.all([p.waitForEvent('filechooser'),p.locator(onboarding?'#onboarding [data-action=start-csv-import]':'#openCSVImport').click()]);
+    if(onboarding)await p.locator('#dashboardAddAsset').click();
+    const [chooser]=await Promise.all([p.waitForEvent('filechooser'),p.locator(onboarding?'#setupDialog [data-setup=csv]':'#openCSVImport').click()]);
     await chooser.setFiles(input);
     await p.locator('[data-csv-summary]').filter({hasText:n+' Buchungen neu'}).waitFor();
     assert.deepEqual(await read(p),before);

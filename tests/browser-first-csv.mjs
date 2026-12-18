@@ -18,7 +18,8 @@ const disk=page=>page.evaluate(async()=>{
 });
 const ready=page=>page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
 const closed=page=>page.locator('#editDialog').waitFor({state:'hidden'});
-async function pick(page,files=six,trigger='#onboarding [data-action=start-csv-import]'){
+async function pick(page,files=six,trigger='#setupDialog [data-setup=csv]'){
+ if(trigger==='#setupDialog [data-setup=csv]')await page.locator('#dashboardAddAsset').click();
  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator(trigger).click()]);
  await chooser.setFiles(files);
 }

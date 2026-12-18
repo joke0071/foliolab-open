@@ -1,3 +1,4 @@
+import {bindHoldingsSetup} from './setup-ui.js';
 import {openDepotPreview} from './flatex-depot-ui.js';
 import {assertCSVPlan} from './csv-plan-audit.js';
 import {closedCSVPositions,settlementView} from './csv-holdings.js';
@@ -885,6 +886,7 @@ function renderDashboard(){
   const hasPortfolioData=hasOverviewPortfolioData(valuationView())||hasJournalBookings();
   $('dashboardEntry').toggleAttribute('data-filled',hasPortfolioData);
   $('onboarding').classList.toggle('hidden',hasPortfolioData);
+  marketHeader.welcome();
 
   $('dashboardPage').querySelector('.dashboard-history [data-go="history"]').hidden=!hasPortfolioData;
   $('dashboardPage').querySelector('.dashboard-providers [data-go="positions"]').hidden=!model.positions.length;
@@ -1925,8 +1927,7 @@ function openDirectBookingEdit(id){
  if(bookingChangePermissions(model,id).edit.length)throw Error('Diese Buchung benötigt eine gesonderte Prüfung.');
  const position=model.positions.find(p=>p.id===booking.positionId);
  const trade=position?.kind!=='cash'&&!booking.opening?tradeReplayDestinations(model):null;
- const optionLabel=p=>[model.providers.find(provider=>provider.id===p.providerId)?.name,
-  model.accounts.find(account=>account.id===p.accountId)?.name,p.name].filter(Boolean).join(' · ');
+ const optionLabel=bookingPositionLabel;
  const select=(label,key,values,current)=>'<label class="field"><span>'+label+'</span><select name="'+key+'">'+options(values,current)+'</select></label>';
  const cashAccounts=model.positions.filter(p=>p.kind==='cash'&&p.currency==='EUR'&&!p.wallet?.enabled&&
   !p.representedByPositionId&&(!booking.importSource||p.accountId===booking.accountId));
@@ -2240,6 +2241,8 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  element.textContent=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
   :hasLocalData?'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.':'Noch kein Backup erstellt.';
+ if(model.openingPositions.some(o=>o.setupObservation))
+  element.textContent+=' Diese Sicherung enthält Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 7. Ältere Versionen können sie nicht öffnen.';
 }
 let dialogOpener=null,editorSubmitting=false;
 const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{
@@ -3329,7 +3332,7 @@ function openDetailedCSVImport(){
     const fxMissing=/Historischer Wechselkurs fehlt/.test(x.message);
     const fxField=fxMissing?'<label class="field"><span>Abgerechneter EUR-Wechselkurs (Handelswährung × Kurs)</span><input type="text" inputmode="decimal" aria-label="'+esc(sourceLineLabel(x.line))+': historischer Wechselkurs" data-csv-fx="'+x.line+'" value="'+esc(fxRateOverrides[x.line]||'')+'" placeholder="z. B. 0,92"></label>':'';
     const select=unmatched?'<label class="field"><span>Passende Anlage</span><select aria-label="'+esc(sourceLineLabel(x.line))+': passende Anlage" data-csv-assign="'+x.line+'">'+
-      options([['','Bitte auswählen'],...positions.filter(p=>!brokerImport||p.accountId===selectedBrokerAccount()).map(p=>[p.id,p.name+(p.isin?' · '+p.isin:p.symbol?' · '+p.symbol:'')])],positionOverrides[x.line]||'')+
+      options([['','Bitte auswählen'],...positions.filter(p=>!brokerImport||p.accountId===selectedBrokerAccount()).map(p=>[p.id,(p.kind==='cash'?bookingPositionLabel(p):p.name)+(p.isin?' · '+p.isin:p.symbol?' · '+p.symbol:'')])],positionOverrides[x.line]||'')+
       '</select></label>':'';
     return '<div class="csv-review-row"><strong>'+esc(sourceLineLabel(x.line))+'</strong><p>'+esc(x.message)+'</p>'+select+fxField+
       '<label class="csv-skip"><input type="checkbox" aria-label="'+esc(sourceLineLabel(x.line))+' überspringen" data-csv-skip="'+x.line+'"'+(skippedLines.includes(x.line)?' checked':'')+'> Diese Buchung überspringen</label></div>';
@@ -3826,6 +3829,10 @@ function openCashMove(positionId,incomingId){
   });
  $('saveDialog').textContent='Umbuchung bestätigen';
 }
+function bookingPositionLabel(p){
+ return [model.providers.find(provider=>provider.id===p.providerId)?.name,
+  model.accounts.find(account=>account.id===p.accountId)?.name,p.name].filter(Boolean).join(' · ');
+}
 function openBooking({type,positionId}={}){
  const list=model.positions.filter(p=>!p.wallet?.enabled);
  if(!list.length)return assetWizard.open({booking:true,type,kind:type==='deposit'?'cash':undefined});
@@ -3838,7 +3845,7 @@ function openBooking({type,positionId}={}){
    '<optgroup label="Weitere Vorgänge & Kapitalmaßnahmen">'+options(Object.entries(TX_TYPES).filter(([k])=>k!=='flatex_cancellation'&&!commonTypes.includes(k)),null)+'</optgroup>';
  showDialog('Buchung hinzufügen','BUCHUNGEN',
   '<p class="dialog-intro">Wähle die Position und den Vorgang. FolioLab zeigt nur die dafür benötigten Angaben.</p>'+
-  '<label class="field"><span>Position oder Konto</span><select name="positionId" id="bookingPosition" required>'+(preferred?'':'<option value="">Position oder Konto auswählen</option>')+options(list.map(p=>[p.id,p.name]),preferred?.id)+'</select></label>'+
+  '<label class="field"><span>Position oder Konto</span><select name="positionId" id="bookingPosition" required>'+(preferred?'':'<option value="">Position oder Konto auswählen</option>')+options(list.map(p=>[p.id,list.length===1?p.name:bookingPositionLabel(p)]),preferred?.id)+'</select></label>'+
   '<div class="field-row"><label class="field"><span>Was ist passiert?</span><select name="type" id="bookingType">'+typeOptions+'</select></label>'+
     field('Datum','date',today,'date','required max="'+today+'"')+'</div>'+
   '<div id="bookingQuantityWrap" class="field-row">'+
@@ -3852,7 +3859,7 @@ function openBooking({type,positionId}={}){
     field('Kurswert vor Abzügen in USD','fractionGrossUSD','','text','inputmode="decimal"')+
     field('Abrechnungskurs in USD je EUR','fractionUSDPerEUR','','text','inputmode="decimal"')+
     field('Nettogutschrift in EUR','fractionNetEUR','','text','inputmode="decimal"')+'</div></details>'+
-  '<div id="bookingTargetWrap" class="hidden"><label class="field"><span>Zielposition</span><select name="targetPositionId" id="bookingTarget"><option value="">Zielposition auswählen</option>'+options(list.map(p=>[p.id,p.name]),'')+'</select></label>'+
+  '<div id="bookingTargetWrap" class="hidden"><label class="field"><span>Zielposition</span><select name="targetPositionId" id="bookingTarget"><option value="">Zielposition auswählen</option>'+options(list.map(p=>[p.id,bookingPositionLabel(p)]),'')+'</select></label>'+
     field('Erhaltene Menge bei Umtausch','targetQuantity','1','text','inputmode="decimal"')+
     '<p class="small-help">Ein Barausgleich oder eine Barabfindung wird nicht automatisch verbucht. Bitte mit der Brokerabrechnung abgleichen.</p></div>'+
   '<div id="bookingRatioWrap" class="hidden"><div class="field-row">'+field('Neue Anteile','ratioNumerator','2','text','inputmode="decimal"')+
@@ -3944,7 +3951,7 @@ function openBooking({type,positionId}={}){
   if(trade){
    const available=list.filter(p=>p.kind==='cash'&&p.id!==position?.id&&['EUR',position?.currency].includes(p.currency));
    const selected=$('bookingCash').value;
-   $('bookingCash').innerHTML=options([['','Kein Konto zuordnen'],...available.map(p=>[p.id,p.name+' · '+p.currency])],available.some(p=>p.id===selected)?selected:'');
+   $('bookingCash').innerHTML=options([['','Kein Konto zuordnen'],...available.map(p=>[p.id,bookingPositionLabel(p)+' · '+p.currency])],available.some(p=>p.id===selected)?selected:'');
   }
   const advanced=$('bookingAdvanced');
   advanced.classList.toggle('hidden',!trade);
@@ -5001,6 +5008,23 @@ $('apiSettings').addEventListener('submit',async e=>{
   });
 }
 const securityCatalog=bindSecurityCatalog($('securityCatalog'),{notify});
+bindHoldingsSetup($('setupDialog'),{
+ getModel:()=>model,getRevision:()=>portfolioStore.revision,
+ onCSV:()=>$('openCSVImport').click(),onLocal:()=>$('backupFile').click(),onDrive:openDriveSettings,
+ async commit(draft,baseline,revision){
+  await portfolioStore.assertCurrent();
+  if(busy||saving||loadFailure||revision!==portfolioStore.revision||baseline!==JSON.stringify(model))
+   throw Error('Datenstand geändert oder gerade in Bearbeitung. Bitte die Einrichtung erneut öffnen.');
+  await save(draft);
+ },
+ finish(sources){
+  go(sources?'more':'dashboard',{section:sources?'#moreSources':''});
+  const target=sources?$('sectionNav').querySelector('[data-section="moreSources"]'):$('totalValue');
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:'center',behavior:'instant'});
+  notify('Bestand gespeichert. '+(sources?'Quellen kannst du einzeln ergänzen.':'Dein Depot ist eingerichtet.'));
+ }
+});
 const assetWizard=createAssetWizard($('wizardDialog'),{
  getModel:()=>model,
  onWalletImport:openWalletImport,

@@ -211,8 +211,23 @@ export function createMarketHeader(onSelect=()=>{}){
    if(activeRequest===controller){activeRequest=null;if(selected)paint();}
   }
  }
+ // Reuse the seven controls and cached observations on first launch.
+ // The public refresh still belongs to the explicit Markt action.
+ function welcome(){
+  const show=!selected&&!byId('onboarding').classList.contains('hidden');
+  const host=byId('setupMarket');
+  if(show&&grid.parentElement!==host){
+   host.append(grid);paint();
+   // Avoid creating or upgrading a database merely to show a first-run card.
+   if(!read)void Promise.resolve().then(()=>indexedDB.databases?.()).then(async databases=>{
+    if(!databases?.some(db=>db.name===cacheName&&db.version===2))return;
+    read??=readRows().then(restore).catch(()=>{});
+    await read;paint();
+   }).catch(()=>{});
+  }else if(!show&&grid.parentElement===host)marketTitle.after(grid);
+ }
  function select(market){
-  selected=market;panel.hidden=!market;onSelect();
+  selected=market;panel.hidden=!market;welcome();onSelect();
   document.documentElement.classList.toggle('overview-market',market);
   marketTitle.hidden=!market;
   byId('marketInfoToggle').hidden=!market;
@@ -231,5 +246,5 @@ export function createMarketHeader(onSelect=()=>{}){
  });
  window.addEventListener('offline',()=>{if(selected)paint();});
  window.addEventListener('online',()=>{if(selected){nextAttempt=0;void load();}});
- return {leave(){if(selected)select(false);}};
+ return {welcome,leave(){if(selected)select(false);}};
 }

@@ -54,7 +54,18 @@ export function journalOpeningIndex(model){
   const positionId=entry.postings[0].positionId;
   if(!result.has(positionId))result.set(positionId,{date:entry.date,journalEntryId:entry.id,opening:{boundary:'unknown'}});
  }
+ // The setup records a day, with no evidence of an intraday sequence.
+ // Expose that boundary to existing previews without creating a booking.
+ for(const row of model.openingPositions??[]){
+  if(row.setupObservation===true)result.set(row.positionId,{date:row.asOf,opening:{boundary:'unknown'},setupObservation:true});
+ }
  return result;
+}
+function overlapsSetup(date,asOf){
+ return !validCalendarDate(date)||!validCalendarDate(asOf)||date<=asOf;
+}
+function assertAfterSetup(date,asOf){
+ if(overlapsSetup(date,asOf))throw Error('Bestandsnachweis vom '+asOf+' · Nur spätere Buchungen sind eindeutig. Bitte die Überschneidung mit dem Stichtag prüfen.');
 }
 /**
  * Determine whether a complete source movement is covered by the evidenced
@@ -65,6 +76,7 @@ export function openingOverlap(model,date,positionIds,{complete=true,openings=nu
  const positions=[...new Set(positionIds)];
  const states=positions.map(id=>{
   const opening=byPosition.get(id);
+  if(opening?.setupObservation)return overlapsSetup(date,opening.date)?'open':'new';
   if(opening?.date===null)return 'open';
   if(!opening||date>opening.date)return 'new';
   if(date<opening.date)return 'open';
@@ -143,7 +155,7 @@ export function captureOpenings(model,{positionIds=null,preserveExisting=false}=
   const opening=model.openingPositions.find(x=>x.positionId===p.id);
   const baseline={positionId:p.id,quantityExact:String(p.quantityExact??p.quantity),costBasisExact:p.costBasisExact??(p.costBasisEUR==null?null:String(p.costBasisEUR)),realizedPnLExact:p.realizedPnLExact??(p.realizedPnLEUR==null?null:String(p.realizedPnLEUR)),source:'observed-opening',asOf:null};
   if(!opening)model.openingPositions.push(baseline);
-  else if(!preserveExisting&&!(model.journalEntries||[]).some(e=>e.postings.some(post=>post.positionId===p.id)))
+  else if(!opening.setupObservation&&!preserveExisting&&!(model.journalEntries||[]).some(e=>e.postings.some(post=>post.positionId===p.id)))
     Object.assign(opening,{...baseline,asOf:opening.asOf??null}); // Manual or wallet position not yet journal-managed.
  }
 }
@@ -1062,6 +1074,8 @@ export function replayJournalQuantities(model,{pendingUSDJournalId=null,includeT
  const precisionByPosition=new Map(model.positions.map(p=>[p.id,quantityMath(p.wallet)]));
  const mathFor=id=>precisionByPosition.get(id)??quantityMath(null);
  const openings=model.openingPositions??[];
+ // Recheck actual postings, including edits, transfers and settlement legs.
+ const setupDays=new Map(openings.filter(o=>o.setupObservation===true).map(o=>[o.positionId,o.asOf]));
  const balances=new Map(openings.map(opening=>[opening.positionId,mathFor(opening.positionId).units(opening.quantityExact)]));
  const timeline=includeTimeline?new Map(openings.map(opening=>[opening.positionId,{
   opening,days:[],journalIds:new Set(),missingBookingJournal:false,undatedOpening:false,
@@ -1074,6 +1088,7 @@ export function replayJournalQuantities(model,{pendingUSDJournalId=null,includeT
   validateJournalEntry(entry);
   const touched=timeline?new Set():null;
   for(const posting of entry.postings){
+   if(setupDays.has(posting.positionId))assertAfterSetup(entry.date,setupDays.get(posting.positionId));
    if(posting.quantityDeltaExact===null||posting.quantityDeltaExact===undefined)continue;
    if(!balances.has(posting.positionId))throw Error('Journal ohne dokumentierten Eröffnungsbestand.');
    const delta=mathFor(posting.positionId).units(posting.quantityDeltaExact);
@@ -1272,6 +1287,9 @@ function appendTransaction(model,input,copyDraft,{sonicPayment=null,sourceQualif
  }
  captureOpenings(copy,{preserveExisting:Boolean(input.opening)});
  const affected=[p.id,input.targetPositionId,input.cashPositionId].filter(Boolean);
+ for(const row of copy.openingPositions){
+  if(row.setupObservation===true&&affected.includes(row.positionId))assertAfterSetup(input.date,row.asOf);
+ }
  const earlierCash=verifiedCashReimport&&p.kind==='cash'&&p.currency==='EUR'&&affected.length===1&&!input.opening&&
   ['deposit','withdraw','dividend','interest','fee','tax'].includes(kind);
  // A scoped Ledger supplement has already proved the balance before
