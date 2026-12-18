@@ -208,19 +208,41 @@ const exactMatchesDisplay=(display,precise)=>{
  }catch{return false;}
 };
 const uniqueIds=(array,label)=>{const ids=new Set();for(const x of array){if(!x.id||ids.has(x.id))throw Error('Doppelte oder leere ID bei '+label+'.');ids.add(x.id);}};
-/** Importiert v1/v2-Backups ohne erfundene Transaktionen als dokumentierte v3-Eröffnungsbestände. */
+// SW625 discards unknown opening fields but rejects unknown data versions.
+// Protect only serialized setup observations. In memory the archive, source
+// and journal contracts retain their own versions and validation rules.
+export const SETUP_DATA_VERSION=7;
+const hasSetup=data=>Array.isArray(data?.openingPositions)&&data.openingPositions.some(o=>o?.setupObservation===true);
+export function storedPortfolio(data){
+ if(!hasSetup(data)||data.version===SETUP_DATA_VERSION)return data;
+ return {...data,version:SETUP_DATA_VERSION,setupBaseVersion:data.version};
+}
+function decodedPortfolio(data){
+ if(data?.version!==SETUP_DATA_VERSION){
+  if(data?.setupBaseVersion!==undefined)throw Error('Widersprüchliche Datenversion des Bestandsnachweises.');
+  return data;
+ }
+ const {setupBaseVersion,...rest}=data;
+ if(![3,4,5,6].includes(setupBaseVersion)||!hasSetup(data)||data.journalHistoryVersion!==JOURNAL_HISTORY_VERSION)
+  throw Error('Bestandsnachweis unvollständig. Bitte eine unveränderte Sicherung verwenden.');
+ return {...rest,version:setupBaseVersion};
+}
+
 /** Opt into a future-rejecting format before introducing economic/source contracts older clients would drop. */
 export function assertDataVersion(model){
+ model=decodedPortfolio(model);
  if(model?.version===6){validateCSVSourceState(model.csvSourceState,model);return;}
  if(model?.csvSourceState!==undefined)throw Error('CSV-Quellenbindungen benötigen Datenversion 6.');
  if(![3,4,5].includes(model?.version)||(model.version!==5&&(model.version===4)!==(model.bookingPresentation!==undefined))||(hasUnifiedBitcoinState(model)||hasBitpandaWithdrawals(model)||hasKrakenEthereumState(model)||hasKrakenSolanaState(model)||hasFlatexNetState(model))!==(model.version===5))throw Error('Datenversion und geschützte Import-/Archivmetadaten widersprechen sich.');
 }
+/** Importiert v1/v2-Backups ohne erfundene Transaktionen als dokumentierte v3-Eröffnungsbestände. */
 export function safeImport(raw,{migrate=false,report=null}={}){
   if(migrate){
    const {model,message}=migratePortfolio(raw);
    if(report)report.message=message;
    return model;
   }
+  raw=decodedPortfolio(raw);
   if(raw?.journalHistoryVersion===JOURNAL_HISTORY_VERSION&&!Object.hasOwn(raw,'snapshots'))raw={...raw,snapshots:[]};
   // Archive-capable portfolios opt into v4 only on explicit archive commit.
   // v190 and older reject this marker before ignoring unknown display metadata.
@@ -271,12 +293,22 @@ export function safeImport(raw,{migrate=false,report=null}={}){
   });
   uniqueIds(m.externalCashFlows,'externen Geldflüssen');
   const positionById=new Map(m.positions.map(p=>[p.id,p]));
+  const setupPositions=hasSetup(raw)?new Map(raw.positions.map(p=>[p.id,p])):null;
+  if(setupPositions&&raw.version!==3)throw Error('Bestandsnachweis benötigt ein unterstütztes Datenformat.');
+  let setupDate;
   m.openingPositions=raw.version===3&&Array.isArray(raw.openingPositions)?raw.openingPositions.map(x=>{
     const position=positionById.get(x?.positionId);
     if(!position)throw Error('Ungültiger Eröffnungsbestand.');
     const math=quantityMath(position.wallet);
-    if(x.setupObservation!==undefined&&(x.setupObservation!==true||!validCalendarDate(x.asOf)))
-     throw Error('Ungültiger Stichtag des Bestandsnachweises.');
+    if(x.setupObservation!==undefined){
+     const recorded=setupPositions?.get(x.positionId);
+     if(x.setupObservation!==true||!recorded||!exactMatchesDisplay(recorded.quantity,recorded.quantityExact)||!validCalendarDate(x.asOf)||setupDate&&setupDate!==x.asOf||
+        x.source!=='observed-opening'||position.managementSource!=='transactions'||math.units(x.quantityExact)<=0n||
+        x.costBasisExact!=null||x.realizedPnLExact!=null||
+        raw.journalHistoryVersion!==JOURNAL_HISTORY_VERSION)
+      throw Error('Ungültiger Bestandsnachweis. Stichtag, Position und Menge prüfen.');
+     setupDate=x.asOf;
+    }
     return {...(x.setupObservation===true?{setupObservation:true}:{}),
      positionId:cleanString(x.positionId,120),quantityExact:math.exact(math.units(x.quantityExact)),costBasisExact:x.costBasisExact==null?null:exact(units(x.costBasisExact)),realizedPnLExact:x.realizedPnLExact==null?null:exact(units(x.realizedPnLExact)),source:'observed-opening',asOf:x.asOf==null?null:(validCalendarDate(x.asOf)?x.asOf:(()=>{throw Error('Ungültiges Eröffnungsdatum.');})())};
   }):[];
@@ -389,6 +421,8 @@ export function safeImport(raw,{migrate=false,report=null}={}){
   if(raw.version===3&&!m.journalEntries.length){
    for(const opening of m.openingPositions){
     const p=positionById.get(opening.positionId);
+    if(opening.setupObservation&&opening.quantityExact!==p.quantityExact)
+     throw Error('Bestandsnachweis und aktuelle Positionsmenge widersprechen sich.');
     if(quantityMath(p.wallet).scale>SCALE&&opening.quantityExact!==p.quantityExact&&
        [opening.quantityExact,p.quantityExact].some(value=>(value.split('.')[1]?.length??0)>18))
      throw Error('Backup: NEAR-Eröffnungsbestand und aktuelle Positionsmenge stimmen nicht überein.');
@@ -411,7 +445,7 @@ export function safeImport(raw,{migrate=false,report=null}={}){
   return m;
 }
 export function migratePortfolio(raw){
- const {data,skipped}=removeLegacyPortfolioTotals(raw);
+ const {data,skipped}=removeLegacyPortfolioTotals(decodedPortfolio(raw));
  const candidate=safeImport(data);
  const model=candidate.journalHistoryVersion===JOURNAL_HISTORY_VERSION?candidate:safeImport(migrateOpeningBalances(candidate));
  // Earlier native imports created nominal EUR balances using the default quote of zero.
@@ -430,7 +464,7 @@ export function migratePortfolio(raw){
  }
  return {model,message:skippedTotalMessage(skipped,{empty:!model.positions.length&&!model.bookings.length})};
 }
-export function backup(model,{includeHistory=false,omitRetiredTotals=false}={}){assertDataVersion(model);if(model.csvTemplates!==undefined)validateCSVTemplates(model.csvTemplates,model);validateUnpricedUSDTransfers(model);validateKrakenMixedAllocations(model);validateKrakenFiatExchanges(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings={...defaultSettings(),allocationPlan:validateAllocationPlan(model.settings?.allocationPlan)};if(omitRetiredTotals)omitLegacyPortfolioTotals(copy);return JSON.stringify(copy,null,2);}
+export function backup(model,{includeHistory=false,omitRetiredTotals=false}={}){assertDataVersion(model);if(model.csvTemplates!==undefined)validateCSVTemplates(model.csvTemplates,model);validateUnpricedUSDTransfers(model);validateKrakenMixedAllocations(model);validateKrakenFiatExchanges(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings={...defaultSettings(),allocationPlan:validateAllocationPlan(model.settings?.allocationPlan)};if(omitRetiredTotals)omitLegacyPortfolioTotals(copy);return JSON.stringify(storedPortfolio(copy),null,2);}
 /** Daten niemals stillschweigend durch ein leeres Portfolio ersetzen, wenn der Speicher fehlerhaft ist. */
 const observedStorage=new WeakMap();
 export function load(storage=globalThis.localStorage){
@@ -463,7 +497,7 @@ export function persist(model,storage=globalThis.localStorage){
  rebuildAssets(model);
  validateAllocationPlan(model.settings?.allocationPlan);
  validateCosmosHistoryPositions(model.walletHistory,model.positions);
- const serialized=JSON.stringify({...model,positions:model.positions.map(p=>({...p,...normalizePositionFX(p,{legacy:true})})),settings:withoutRetiredSettings(refreshSettings(model.settings)),...(model.walletHistory?{walletHistory:validateWalletHistory(model.walletHistory)}:{})});
+ const serialized=JSON.stringify({...storedPortfolio(model),positions:model.positions.map(p=>({...p,...normalizePositionFX(p,{legacy:true})})),settings:withoutRetiredSettings(refreshSettings(model.settings)),...(model.walletHistory?{walletHistory:validateWalletHistory(model.walletHistory)}:{})});
  storage.setItem(STORE_KEY,serialized);
  observedStorage.set(storage,serialized);
 }

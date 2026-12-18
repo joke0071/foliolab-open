@@ -1,6 +1,6 @@
 import {CSV_MAX_BYTES,CSV_MAX_ROWS,FOLIOLAB_BOOKING_HEADERS} from './csv-intake.js';
 import {sourceDigest} from './import-identity.js';
-import {backup,migratePortfolio} from './model.js';
+import {backup,migratePortfolio,storedPortfolio,SETUP_DATA_VERSION} from './model.js';
 
 const format='foliolab-bookings';
 const version='1';
@@ -35,8 +35,10 @@ function recordsFor(model){
 }
 
 function payloadFor(model){
+ const data=storedPortfolio(model);
  return {
-  dataVersion:model.version,
+  dataVersion:data.version,
+  ...(data.version===SETUP_DATA_VERSION?{setupBaseVersion:data.setupBaseVersion}:{}),
   flowTrackingSince:model.performanceFlowTrackingSince,
   journalHistoryVersion:model.journalHistoryVersion,
  };
@@ -76,11 +78,15 @@ export function readBookingCSV(document){
  }
  const [manifest,...entries]=rows;
  const metadata=parsePayload(manifest);
- if(manifest.recordKind!=='manifest'||manifest.parentId!==''||!metadata||
-  ![3,4,5,6].includes(metadata.dataVersion)||!['dataVersion,flowTrackingSince','dataVersion,flowTrackingSince,journalHistoryVersion'].includes(Object.keys(metadata).sort().join(','))){
+ const setup=metadata?.dataVersion===SETUP_DATA_VERSION;
+ const keys=Object.keys(metadata??{}).sort().join(',');
+ const valid=setup?keys==='dataVersion,flowTrackingSince,journalHistoryVersion,setupBaseVersion':
+  [3,4,5,6].includes(metadata?.dataVersion)&&['dataVersion,flowTrackingSince','dataVersion,flowTrackingSince,journalHistoryVersion'].includes(keys);
+ if(manifest.recordKind!=='manifest'||manifest.parentId!==''||!valid){
   throw Error('Buchungs-CSV enthält einen ungültigen Kopfdatensatz.');
  }
  const model={version:metadata.dataVersion,journalHistoryVersion:metadata.journalHistoryVersion,performanceFlowTrackingSince:metadata.flowTrackingSince,snapshots:[]};
+ if(setup)model.setupBaseVersion=metadata.setupBaseVersion;
  for(const [field] of Object.values(collections))model[field]=[];
  const seen=new Set();
  const records=entries.map(row=>{

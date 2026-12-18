@@ -4,7 +4,7 @@ import {portableSettings} from './complete-backup.js';
  * No background legacy migration. Storage switching retains local credentials.
  * Encrypted complete backups may optionally include user-approved credentials.
  */
-import {blankModel,defaultSettings,load,persist,backup,safeImport,migratePortfolio,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
+import {blankModel,defaultSettings,load,persist,backup,storedPortfolio,safeImport,migratePortfolio,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
 import {openPortfolioDB,readPortfolioRecord,readPortfolioBackupRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,ethereumCheckpointRecord,activeBookingUndo,undoPortfolioBooking,removePortfolioItems,validateBackupImportUndo} from './atomic-storage.js';
 export const MODE_KEY='foliolab-open-storage-mode';
 export const MODE_VALUE='idb-v1';
@@ -351,7 +351,7 @@ export class PortfolioStorage {
   const current=await readPortfolioRecord(this.db);
   if(current?.revision!==this.revision)throw Error('Ein anderer Tab hat den IndexedDB-Datensatz geändert. Zuerst neu laden.');
   const before=this.storage.getItem(STORE_KEY);
-  const raw=JSON.stringify(clone(model));
+  const raw=JSON.stringify(storedPortfolio(clone(model)));
   const priorIntent=this.storage.getItem(REVERT_INTENT_KEY);
   this.storage.setItem(STORE_KEY,raw); // failure leaves IndexedDB canonical
   try{

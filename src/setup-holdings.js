@@ -24,6 +24,28 @@ export function setupNumber(input){
  return exact(units(value));
 }
 
+// Include every loaded image, even if its positions were already covered
+// by another screenshot. Never compare one account's total with another's.
+export function depotEvidence(images,date){
+ const groups=new Map(),conflicts=[];
+ for(const {id,result} of images){
+  if(!result?.totals?.length||date&&result.date&&result.date!==date)continue;
+  const key=JSON.stringify([norm(result.account),result.date]);
+  if(!groups.has(key))groups.set(key,[]);
+  const entries=groups.get(key);
+  for(const raw of result.totals){
+   let amount=null;
+   try{if(!ambiguousNumber(raw))amount=setupNumber(raw);}catch{}
+   entries.push({id,raw,amount});
+  }
+ }
+ for(const entries of groups.values()){
+  if(entries.some(x=>!x.amount||x.amount!==entries[0].amount))conflicts.push(...entries);
+ }
+ const single=groups.size===1&&!conflicts.length;
+ return {conflicts,suggested:single?[...groups.values()][0][0].raw:''};
+}
+
 // Missing identifiers are not evidence for two different holdings.
 function sameFund(a,b){
  const id=row=>norm(row.isin);
@@ -50,13 +72,14 @@ export const reportedValue=row=>row.reportedCurrency?row.reported+' '+row.report
 
 // Only the empty portfolio entry point can create these observations.
 // The existing journal, cash flows, imported statements and prior history are never rewritten.
-export function prepareHoldings(source,{date,rows,depotTotal='',partial=false}){
+export function prepareHoldings(source,{date,rows,depotTotal='',partial=false,images=[]}){
  if(source.positions.length||source.bookings.length||source.journalEntries.length||
     source.openingPositions.length||source.externalCashFlows.length||source.snapshots.length)
   throw Error('Es gibt bereits Bestände oder eine Historie. Vorhandene Daten bleiben erhalten.');
  if(!validCalendarDate(date)||date>localToday())throw Error('Bitte den belegten Stichtag bis heute angeben.');
  if(!rows.length)throw Error('Bitte mindestens eine Position ergänzen.');
  const draft=structuredClone(source),groups=new Map(),seen=new Set();
+ const {conflicts}=depotEvidence(images,date);
  for(const [index,row] of rows.entries()){
   try{
    if(!Object.hasOwn(setupTypes,row.type))throw Error('Anlageart auswählen.');
@@ -71,7 +94,7 @@ export function prepareHoldings(source,{date,rows,depotTotal='',partial=false}){
     if(!value||ambiguousNumber(value))throw Error('Bildwert '+row.unclear[key]+' ohne Tausendertrennzeichen neu eingeben.');
     setupNumber(value);
    }
-   if(row.totalChoices&&(!depotTotal.trim()||ambiguousNumber(depotTotal.trim())))
+   if(row.type==='etf'&&(row.totalChoices||conflicts.length)&&(!depotTotal.trim()||ambiguousNumber(depotTotal.trim())))
     throw Error('Depotsumme ohne Tausendertrennzeichen neu eingeben.');
    if(!accountName||accountName.length>100)throw Error('Kontonamen prüfen.');
    if(!POSITION_CURRENCIES.includes(currency))throw Error('Kurswährung prüfen.');

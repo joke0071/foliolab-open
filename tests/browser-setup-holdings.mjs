@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 import {clickDisclosed} from './browser-disclosures.mjs';
@@ -108,6 +109,7 @@ for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
   }),'visible focus on totalValue');
   const record=await read(),model=JSON.parse(record.raw);
   assert.equal(record.revision,1);
+  assert.equal(model.version,7);
   assert.equal(new Set(model.accounts.map(a=>a.id)).size,3);
   assert.deepEqual(model.openingPositions.map(o=>[o.quantityExact,o.asOf]),['1000','1000','100'].map(q=>[q,'2025-04-10']));
   for(const name of ['bookings','externalCashFlows','journalEntries'])assert.deepEqual(model[name],[]);
@@ -152,6 +154,32 @@ for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
    assert.equal(after.accounts[0].cashTerms.maturityDate,end||null);
    for(const key of ['positions','openingPositions','bookings','journalEntries','externalCashFlows'])assert.deepEqual(after[key],model[key]);
   }
+  await el('[data-section="moreData"]').click();
+  assert.match(await el('#backupStatus').innerText(),/Datenversion 7/);
+  const download=p.waitForEvent('download');
+  await el('#exportBackup').click();
+  const bytes=readFileSync(await (await download).path());
+  assert.equal(JSON.parse(bytes).version,7);
+  const restored=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:850}});
+  restored.setDefaultTimeout(12000);
+  await restored.goto(base);
+  await restored.locator('#dashboardRestore').click();
+  const chooser=restored.waitForEvent('filechooser');
+  await restored.locator('#setupDialog [data-setup=local]').click();
+  restored.once('dialog',d=>d.accept());
+  await (await chooser).setFiles({name:'synthetic.json',mimeType:'application/json',buffer:bytes});
+  await restored.locator('#onboarding').waitFor({state:'hidden'});
+  await restored.reload();
+  await restored.locator('#mobileNav [data-page=bookings]').click();
+  await restored.locator('#addBooking').click();
+  await restored.locator('#bookingPosition').selectOption({label:labels[0]});
+  await restored.locator('#bookingType').selectOption('deposit');
+  await restored.locator('#editorForm [name=quantity]').fill('7');
+  await restored.locator('#editorForm [name=date]').fill('2025-04-10');
+  await restored.locator('#saveDialog').click();
+  await restored.locator('#dialogError').waitFor();
+  assert.match(await restored.locator('#dialogError').innerText(),/Bestandsnachweis/);
+  await restored.close();
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 
   // A second tab committing while the review is open must win unchanged.
@@ -174,6 +202,6 @@ for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
   await b.reload();await b.locator('#totalValue').waitFor();
   assert.match(await b.locator('#totalValue').innerText(),/20,00/);
   await other.close();
-  console.log(engine+' · setup, cancellation, explicit confirmation, reload and contract edits passed');
+  console.log(engine+' · setup, cancellation, explicit confirmation, reload, contract edits and protected JSON restore passed');
  }finally{await browser.close();}
 }

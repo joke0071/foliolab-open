@@ -2241,6 +2241,8 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  element.textContent=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
   :hasLocalData?'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.':'Noch kein Backup erstellt.';
+ if(model.openingPositions.some(o=>o.setupObservation))
+  element.textContent+=' Diese Sicherung enthält Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 7. Ältere Versionen können sie nicht öffnen.';
 }
 let dialogOpener=null,editorSubmitting=false;
 const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{

@@ -2,7 +2,7 @@ import {escapeHTML as e,POSITION_CURRENCIES} from './model.js';
 import {openModal} from './modal.js';
 import {createDialogDiscardGuard} from './dialog-discard.js';
 import {localToday,normalizeCashTerms} from './cash-terms.js';
-import {prepareHoldings,setupTypes,possibleOverlap,reportedValue} from './setup-holdings.js';
+import {prepareHoldings,setupTypes,possibleOverlap,reportedValue,depotEvidence} from './setup-holdings.js';
 import {readScreenshot,rasterImage} from './setup-images.js';
 
 const money=new Intl.NumberFormat('de-AT',{style:'currency',currency:'EUR'});
@@ -77,6 +77,18 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,onCSV,onLocal,onD
  document.getElementById('dashboardAddAsset').addEventListener('click',()=>open(false));
  document.getElementById('dashboardRestore').addEventListener('click',()=>open(true));
 
+ function totalField(){
+  const {conflicts,suggested}=depotEvidence(state.images,state.date);
+  const funds=state.rows.filter(r=>r.type==='etf');
+  const signature=JSON.stringify([Boolean(funds.length),conflicts,suggested]);
+  if(state.totalSignature!==signature){
+   state.totalSignature=signature;
+   state.depotTotal=funds.length?suggested:'';
+  }
+  const message=conflicts.length?warning('Depotsumme klären · '+conflicts.map(x=>'Bild '+x.id+' · '+x.raw+' EUR').join(' / ')):'';
+  const required=conflicts.length||funds.some(r=>r.totalChoices);
+  return message+(funds.length?input('depotTotal',required?'Flatex · Depotsumme in EUR ohne Tausendertrennzeichen':'Flatex · Depotsumme in EUR (optional)',state.depotTotal,decimal):'');
+ }
  function entry(){
   const {rows,images}=state;
   return '<p>Erfasse Positionen von Hand oder wähle mehrere Screenshots. Die Bilder bleiben auf diesem Gerät und werden nach dem Schließen verworfen.</p>'+
@@ -86,7 +98,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,onCSV,onLocal,onD
    input('date','Stichtag des Bestands',state.date,'type="date" max="'+localToday()+'"')+
    rows.map(editRow).join('')+
    '<h3>Manuell ergänzen</h3>'+actions(Object.entries(setupTypes).map(([type,[provider,,,label]])=>action('add-'+type,provider+' · '+label)).join(''))+
-   (rows.some(r=>r.type==='etf')?input('depotTotal',rows.some(r=>r.totalChoices)?'Flatex · Depotsumme in EUR ohne Tausendertrennzeichen':'Flatex · Depotsumme in EUR (optional)',state.depotTotal,decimal):'')+
+   '<div id="setupDepotTotal">'+totalField()+'</div>'+
    (rows.some(r=>r.type==='crypto')?check('partial','Ledger · Liste ist unvollständig',state.partial):'')+
    (rows.length?'':actions(action('csv','Direkt zum CSV-Import')))+
    actions(action('cancel','Abbrechen')+(rows.length?action('review','Bestand prüfen',true):''));
@@ -95,6 +107,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,onCSV,onLocal,onD
  function review(){
   return '<p>Stand '+e(state.date)+' · Nur der Bestand wird erfasst. Käufe und Zahlungsflüsse bleiben unverändert.</p>'+
    state.plan.groups.map(group=>'<section class="setup-box"><h3>'+group.name+' · '+value(group.total)+'</h3>'+
+    (group.name==='Flatex'&&state.depotTotal?'<p>Geprüfte Depotsumme · '+e(state.depotTotal)+' EUR</p>':'')+
     group.items.map(({p,account,network,index,value:n})=>{
      const r=state.rows[index];
      return '<div class="setup-box" data-row="'+index+'"><strong>'+e(account.name)+' · '+e(p.name)+'</strong>'+
@@ -159,6 +172,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,onCSV,onLocal,onD
    const refresh=()=>{
     if(s!==state||s.plan)return;
     find('#setupImages').innerHTML=imageCards(s.images,s.rows);previews();
+    find('#setupDepotTotal').innerHTML=totalField();
    };
    refresh();
    try{image.result=await readScreenshot(bitmap,s.abort.signal);}
@@ -173,6 +187,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,onCSV,onLocal,onD
   const group=el.closest('[data-row]');
   const target=group?state.rows[Number(group.dataset.row)]:state;
   target[key]=el.type==='checkbox'?el.checked:el.value;
+  if(key==='date')find('#setupDepotTotal').innerHTML=totalField();
   if(key==='currency')group.querySelector('[name=fx]').closest('div').hidden=!el.value||el.value==='EUR';
   if(state.plan)find('[name=approved]').checked=false;
   state.dirty=true;
@@ -215,8 +230,6 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,onCSV,onLocal,onD
     const result=image.result,row=result.rows[Number(key.slice(8))];
     if(result.date&&state.date&&result.date!==state.date)throw Error('Abweichender Stichtag. Nur Belege desselben Tages verwenden.');
     state.date||=result.date;
-    if(row.totalChoices)state.depotTotal='';
-    else if(!state.rows.some(r=>r.totalChoices))state.depotTotal||=result.depotTotal;
     if(row.type==='crypto')state.partial=true;
     return add(row.type,{...row,image:image.id,sourceDate:result.date});
    }

@@ -9,7 +9,7 @@ import {normalizeSavedBookingFilter} from './saved-booking-filter.js';
  * OAuth access/refresh tokens, device vault keys and transient runtime state
  * are NEVER part of this format.
  */
-import {defaultSettings,assertDataVersion} from './model.js';
+import {defaultSettings,assertDataVersion,storedPortfolio} from './model.js';
 import {normalizePositionFX} from './fx-state.js';
 import {validateUnpricedUSDTransfers} from './transactions.js';
 import {JOURNAL_HISTORY_VERSION} from './journal-migration.js';
@@ -57,7 +57,7 @@ export function createCompleteBackup(data,configuration=null,history=null){
   (Object.hasOwn(data,'snapshots')||data.journalHistoryVersion!==JOURNAL_HISTORY_VERSION)))throw Error('Ungültige Portfoliodaten.');
  assertDataVersion(data);
  validateUnpricedUSDTransfers(data);
- const copy={kind:COMPLETE_BACKUP_KIND,backupVersion:COMPLETE_BACKUP_VERSION,createdAt:new Date().toISOString(),data:{...data,positions:data.positions.map(p=>({...p,...normalizePositionFX(p,{legacy:true})})),settings:{...defaultSettings(),allocationPlan:validateAllocationPlan(data.settings?.allocationPlan)}}};
+ const copy={kind:COMPLETE_BACKUP_KIND,backupVersion:COMPLETE_BACKUP_VERSION,createdAt:new Date().toISOString(),data:{...storedPortfolio(data),positions:data.positions.map(p=>({...p,...normalizePositionFX(p,{legacy:true})})),settings:{...defaultSettings(),allocationPlan:validateAllocationPlan(data.settings?.allocationPlan)}}};
  if(configuration!==null){
   if(!plain(configuration))throw Error('Backup-Konfiguration ungültig.');
   copy.configuration={

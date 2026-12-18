@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareHoldings,setupNumber,possibleOverlap} from '../src/setup-holdings.js';
+import {prepareHoldings,setupNumber,possibleOverlap,depotEvidence} from '../src/setup-holdings.js';
 import {imageSuggestions} from '../src/setup-images.js';
 import {blankModel,backup,migratePortfolio,totalExactEUR} from '../src/model.js';
 import {encryptBackup,decryptBackup} from '../src/crypto-backup.js';
@@ -189,4 +189,34 @@ test('audited trade edits use the cutoff on both the investment and its cash acc
  delete draft.openingPositions[0].setupObservation;
  assert.match(edit(date).blocks[0].reason,/Bestandsnachweis/);
  assert.equal(draft.bookings[0].date,'2025-05-06');
+});
+
+test('one OCR line containing two positions never joins a quantity with the other price or ISIN',()=>{
+ for(const text of [
+  'Flatex\nTest ETF 2 Stück 50 EUR Zweiter ETF LU1681043599 4 Stück 100 EUR',
+  'Flatex\nTest ETF 2 Stk. 50 EUR LU1681043599 4 Anteile 100 EUR',
+  'Ledger\n2 BTC 50 EUR 4 ETH 100 EUR',
+  'Klarna\nFestgeld 100 EUR Flexkonto 50 EUR'
+ ]){
+  const result=scan(text);
+  assert.deepEqual(result.rows,[]);
+  assert.match(result.warnings.join(),/Zeile 2 · Mehrere Positionen/);
+ }
+ const result=scan('Flatex\nTest ETF 2 Stück 50 EUR Zweiter ETF 4 Stück 100 EUR\nEinzel ETF 5 Stück 20 EUR 100 EUR');
+ assert.deepEqual(result.rows.map(x=>[x.line,x.name,x.price]),[[3,'Einzel ETF','20']]);
+});
+
+test('depot totals consider all images of the same account and date, independent of selection and order',()=>{
+ const image=(id,total,account='Nord',day='04.05.2025')=>({id,result:scan('Flatex\nStand '+day+'\nDepot: '+account+'\nDepotwert '+total+' EUR')});
+ const a=image(1,'100'),b=image(2,'125');
+ for(const images of [[a,b],[b,a]]){
+  const {suggested,conflicts}=depotEvidence(images,date);
+  assert.equal(suggested,'');assert.equal(conflicts.length,2);
+  assert.throws(()=>plan([etf],{images}),/Depotsumme/);
+  const {groups}=plan([{...etf,quantity:'2',account:'Nord'}],{images,depotTotal:'100'});
+  assert.deepEqual(groups[0].warnings,[]);
+ }
+ assert.equal(depotEvidence([a,image(2,'100,00')],date).conflicts.length,0);
+ assert.equal(depotEvidence([a,image(2,'125','Nord','03.05.2025')],date).suggested,'100');
+ assert.deepEqual(depotEvidence([a,image(2,'125','Süd')],date),{conflicts:[],suggested:''});
 });

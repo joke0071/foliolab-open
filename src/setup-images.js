@@ -34,6 +34,16 @@ export function imageSuggestions({text,confidence}){
    continue;
   }
   if(/[-−]\s*\d/.test(line))continue;
+  // Quantities on the same OCR line cannot safely be paired with prices,
+  // identifiers or networks by their order alone.
+  const shares=[...line.matchAll(/(\d+(?:[.,]\d+)*)\s*(?:Stück|Stk\.?|St\.|Anteile)/gi)];
+  const tokens=[...line.matchAll(/(\d+(?:[.,]\d+)*)\s+(BTC|ETH|stETH|SOL|LINK|AVAX|S)\b/gi)];
+  if(provider==='Flatex'&&(shares.length>1||(line.match(/\bETF\b/gi)||[]).length>1)||
+     provider==='Ledger'&&tokens.length>1||
+     provider==='Klarna'&&(line.match(/\b(?:festgeld|flexkonto)\b/gi)||[]).length>1){
+   warnings.push('Zeile '+(i+1)+' · Mehrere Positionen. Bitte einzeln prüfen und von Hand eingeben.');
+   continue;
+  }
   const evidence={line:i+1,account,sourceDate:date,
    ...(accounts.length>1?{accountChoices:accounts}:{}),...(dates.length>1?{dateChoices:dates}:{})};
   if(provider==='Klarna'){
@@ -41,7 +51,7 @@ export function imageSuggestions({text,confidence}){
    if((!fixed&&!/\bflexkonto\b/i.test(line))||values.length!==1||currency(values[0][2])!=='EUR')continue;
    rows.push({...evidence,type:fixed?'fixed':'flex',quantity:values[0][1],rate:line.match(/(\d+(?:[.,]\d+)?)\s*%/)?.[1]||''});
   }else if(provider==='Flatex'){
-   const qty=line.match(/(\d+(?:[.,]\d+)*)\s*(?:Stück|Stk\.?|St\.|Anteile)/i);
+   const [qty]=shares;
    if(!qty||!/\bETF\b/i.test(line))continue;
    const code=/\b[A-Z]{2}[A-Z0-9]{9}[0-9]\b/gi;
    const codes=distinct((line.match(code)||[]).map(x=>x.toUpperCase()));
@@ -53,7 +63,7 @@ export function imageSuggestions({text,confidence}){
    rows.push({...evidence,type:'etf',name,isin,quantity:qty[1],price:quote?.[1]||'',
     currency:quote?currency(quote[2]):'',reported:values.length===2?values[1][0]:!quote&&values.length===1?values[0][0]:''});
   }else if(provider==='Ledger'){
-   const token=line.match(/(\d+(?:[.,]\d+)*)\s+(BTC|ETH|stETH|SOL|LINK|AVAX|S)\b/i);
+   const [token]=tokens;
    if(!token)continue;
    const network=line.match(/(?:Netzwerk|Network|Chain)\s*:?\s*([A-Za-z0-9-]+)/i)?.[1]||'';
    rows.push({...evidence,type:'crypto',name:token[2],symbol:token[2],network,quantity:token[1],
@@ -80,7 +90,7 @@ export function imageSuggestions({text,confidence}){
  }
  if(askTotal)warnings.push('Depotsumme nicht eindeutig. Summe ohne Tausendertrennzeichen eintragen.');
  if(provider&&!rows.length)warnings.push('Keine eindeutige Positionszeile. Bitte die sichtbaren Werte von Hand ergänzen.');
- return {provider,date,depotTotal,rows,warnings};
+ return {provider,date,account,depotTotal,totals:totalsFound,rows,warnings};
 }
 
 export async function rasterImage(file){

@@ -133,6 +133,9 @@ async function checkAssignments(browser,file,observe){
  await page.addInitScript(()=>{
   const NativeWorker=window.Worker;
   const results=[
+   'Flatex\nStand 10.04.2025\nDepot: Nord\nTest ETF 2 Stück 50 EUR Zweiter ETF LU1681043599 4 Stück 100 EUR',
+   'Flatex\nStand 10.04.2025\nDepot: Nord\nTest ETF 2 Stück 50 EUR 100 EUR\nDepotwert 100 EUR',
+   'Flatex\nStand 10.04.2025\nDepot: Nord\nDepotwert 125 EUR',
    'Flatex\nStand 10.04.2025\nDepot: Nord\nTest ETF 2 Stück 50 EUR 100 EUR',
    'Flatex\nStand 10.04.2025\nDepot: Nord\nTest ETF IE00BK5BQT80 2,00 Stück 50 EUR 100 EUR',
    'Flatex\nStand 10.04.2025\nStand 09.04.2025\nDepot: Nord\nDepot: Süd\nZweiter ETF IE00BK5BQT80 LU1681043599 5 Stück 1.000 EUR 5.000 EUR'
@@ -148,10 +151,29 @@ async function checkAssignments(browser,file,observe){
  await page.goto(base);
  await page.locator('#dashboardAddAsset').click();
  const dialog=page.locator('#setupDialog');
- await dialog.locator('[name=images]').setInputFiles([file,file,file]);
+ const picker=dialog.locator('[name=images]');
  const pick=i=>dialog.locator('figure').nth(i).locator('[data-setup=suggest-0]').click();
  const field=(i,key)=>dialog.locator('[data-row="'+i+'"] [name='+key+']');
  const review=()=>dialog.locator('[data-setup=review]').click();
+ await picker.setInputFiles([file,file]);
+ await pick(1);
+ const first=dialog.locator('figure').first();
+ assert.match(await first.innerText(),/Mehrere Positionen/);
+ assert.equal(await first.locator('[data-setup^=suggest-]').count(),0);
+ const total=dialog.locator('[name=depotTotal]');
+ assert.equal(await total.inputValue(),'100');
+ // A later image with no position row still invalidates the earlier suggestion.
+ await picker.setInputFiles(file);
+ await dialog.getByText(/Depotsumme klären/).waitFor();
+ assert.match(await dialog.locator('#setupDepotTotal').innerText(),/Bild 2 · 100 EUR.*Bild 3 · 125 EUR/);
+ assert.equal(await total.inputValue(),'');
+ await review();
+ assert.match(await dialog.locator('[role=alert]').innerText(),/Depotsumme/);
+ await total.fill('100');await review();
+ assert.match(await dialog.innerText(),/Geprüfte Depotsumme · 100 EUR/);
+ page.once('dialog',d=>d.accept());await dialog.locator('[data-setup=cancel]').click();
+ await page.locator('#dashboardAddAsset').click();
+ await picker.setInputFiles([file,file,file]);
  await pick(0);await pick(1);
  assert.equal(await field(1,'account').inputValue(),'');
  await field(1,'account').fill('Nord');await review();
