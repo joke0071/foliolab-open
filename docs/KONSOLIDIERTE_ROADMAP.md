@@ -130,13 +130,15 @@ Die verlinkten Issues führen den jeweiligen PR und den aktuellen Freigabestand.
 
 ### Alltagstauglichkeit · UX01 bis UX09
 
-**UX01–UX09 · geplant.** Zuerst #689 und #690 berücksichtigen. Die folgende Reihenfolge richtet sich nach Abhängigkeiten. Sie ergänzt den bestehenden Arbeitsplan. Die Freigaben für dauerhafte Depotübernahme (#686) und Wallet-Bewertung (#687) bleiben separat. Unabhängige Ansichten lassen sich mit synthetischen Daten prüfen.
+**UX01–UX09 · geplant.** Zuerst #689 und #690 berücksichtigen. Die folgende Reihenfolge richtet sich nach Abhängigkeiten. Sie ergänzt den bestehenden Arbeitsplan. Die Freigaben für dauerhafte Depotübernahme (#686) und Wallet-Bewertung (#687) hängen jeweils gesondert vom fachlichen Feedback ab. Unabhängige Ansichten lassen sich mit synthetischen Daten prüfen.
 
 **[#689 · Übersicht und fünf Reiter](https://github.com/joke0071/foliolab-open/issues/689) · SW625 bereitgestellt, Abnahme offen.** [PR #701](https://github.com/joke0071/foliolab-open/pull/701) wurde mit [`8ffced33`](https://github.com/joke0071/foliolab-open/commit/8ffced33cd80e00658fe83f1d18c861f63a12133) in `main` integriert. Cloudflare hat SW625 bereitgestellt. Im [Hauptlauf 50351295824](https://github.com/joke0071/foliolab-open/actions/runs/50351295824) bestanden alle 2.432 Tests und die Prüfungen des Auslieferungspakets in Chromium, Firefox und WebKit.
 
 Depot und Markt zeigen Beträge und Anteile zusammen. In der Marktansicht stehen sieben Skalen neben dem Verlauf oder mobil vor der Aufteilung. Bei fehlenden Bewertungen führt „Prüfen“ zur vorhandenen Diagnose. Der [Browsercheck](../tests/browser-overview.mjs) deckt die fünf Reiter mit synthetischen Daten ab. Für die visuelle Abnahme liegen [Beispiele für Mobilgerät und Desktop](release-evidence/overview-689/) vor. Die direkte Sichtprüfung nach der Anmeldung in der Produktionsumgebung und die persönliche Abnahme stehen noch aus.
 
-**[#690 · Einrichtung in zwei Schritten](https://github.com/joke0071/foliolab-open/issues/690) · W01–W03 in Umsetzung.** W01–W07 bezeichnen die Teile von #690. Für W01–W03 gibt es keine Releasezusage.
+**[#690 · Einrichtung in zwei Schritten](https://github.com/joke0071/foliolab-open/issues/690) · W01–W03 mit SW629 bereitgestellt, Abnahme offen.** PR #703 wurde mit `a0d4b3317a9ec22e3a156a46623d5d4dfb1b07f3` in `main` integriert. Cloudflare Pages hat SW629 in Produktion bereitgestellt (Check `155469242173`). Im Release-Lauf `50391127361` auf `main` bestanden alle 2.448 Tests und die Prüfungen des Auslieferungspakets in Chromium, Firefox und WebKit.
+
+Die Sichtprüfung in der Produktionsumgebung nach der Anmeldung und die persönliche Abnahme stehen noch aus.
 
 **Ziel für den Alltag.** Auf der Übersicht sind Wert, Datenstand und höchstens eine dringende Aktion sichtbar. Die Details liegen in den vorhandenen fünf Reitern. Ein Nutzer kann Bestände ohne Historie führen und später nur geänderte Quellen ergänzen. Keine zusätzliche Pflichtverbindung und keine zweite Finanzberechnung.
 
@@ -162,13 +164,13 @@ Je Paket vorhandene Funktionen zuerst gegen die Kriterien prüfen. Nur offene Te
 
 ### #690 · Prüfung von W01–W03
 
-Auf der leeren Übersicht führt „Portfolio einrichten“ zur manuellen Erfassung oder zur lokalen Auswertung mehrerer Bilder. Erst die Bestätigung speichert die Positionen mit ihrem Stichtag. „Weiter zu Quellen“ öffnet die vorhandene Ansicht unter Mehr. W04–W07 bleiben separat. Die [lokalen OCR-Dateien](../src/ocr/README.md) werden bei der ersten Bildauswahl geladen. Ohne sie bleibt die manuelle Eingabe verfügbar.
+Auf der leeren Übersicht führt „Portfolio einrichten“ zur manuellen Erfassung oder zur lokalen Auswertung mehrerer Bilder. Erst die Bestätigung speichert die Positionen mit ihrem Stichtag. „Weiter zu Quellen“ öffnet die vorhandene Ansicht unter Mehr. W04–W07 bleiben offen. Die [lokalen OCR-Dateien](../src/ocr/README.md) werden bei der ersten Bildauswahl geladen. Ohne sie bleibt die manuelle Eingabe verfügbar.
 
 Für den Live-Test zwei Ansichten prüfen. Auf der leeren Übersicht müssen die sieben Indikatoren, Einrichtung und Wiederherstellung erreichbar sein. In „Bestand prüfen“ zwei gleich hohe Festgelder mit unterschiedlichen optionalen Terminen, einen unvollständigen Ledger-Bestand und eine abweichende Flatex-Summe prüfen. Erst abbrechen, dann erneut erfassen, bestätigen und neu öffnen. Buchungen und Zahlungsflüsse bleiben leer. Synthetische Prüfungen mit [Modelltest](../tests/setup-holdings.test.mjs), [Bedienablauf](../tests/browser-setup-holdings.mjs) und [Bilderkennung](../tests/browser-setup-images.mjs).
 
 Der Bestandsnachweis belegt keine Reihenfolge innerhalb des Stichtags. Buchungen bis einschließlich dieses Tages bleiben zur Klärung offen. Dasselbe gilt für nachträgliche Änderungen, betroffene Gegenkonten und überlappende Quelldaten. Mehrdeutige Bildangaben einzeln auflösen und eine doppelte Position entfernen oder einem anderen belegten Depot zuordnen.
 
-Nur Portfolios mit markierten Bestandsnachweisen verwenden beim Speichern Datenversion 7. Sie hält die bisherige Datenversion in `setupBaseVersion` fest. SW625 würde die Markierung beim Wiedereinlesen älterer Formate verlieren und lehnt Version 7 ab. Zum Wiederherstellen ist deshalb eine Version mit Unterstützung für diese Nachweise erforderlich. Die [Gegenprobe mit SW625](../tests/setup-sw625-reader.mjs) lässt sich in einem Checkout mit Commit `8ffced33` über `node tests/setup-sw625-reader.mjs` ausführen.
+Nur Portfolios mit markierten Bestandsnachweisen verwenden beim Speichern Datenversion 7. Sie hält die bisherige Datenversion in `setupBaseVersion` fest. SW625 würde die Markierung beim Wiedereinlesen älterer Formate verlieren und lehnt Version 7 ab. Für die Sicherung und Wiederherstellung neuer Bestandsnachweise aus dem Wizard ist deshalb die aktuelle Version (SW629) erforderlich. Die [Gegenprobe mit SW625](../tests/setup-sw625-reader.mjs) lässt sich in einem Checkout mit Commit `8ffced33` über `node tests/setup-sw625-reader.mjs` ausführen.
 
 ### Verbindlicher Arbeitsplan ab 13. Dezember 2026
 
