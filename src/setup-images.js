@@ -1,32 +1,41 @@
 // OCR yields suggestions only. Do not keep the full OCR transcript or file names.
 const money=/(\d+(?:[.,]\d+)*)\s*(EUR|USD|CHF|GBP|€)(?!\w)/gi;
 const currency=value=>value==='€'?'EUR':value.toUpperCase();
-const day=text=>{
- const m=text.match(/(?:Stand|Stichtag|per|vom|Datum)\s*:?\s*(\d\d?)\.(\d\d?)\.(\d{4})/i);
- return m?[m[3],m[2].padStart(2,'0'),m[1].padStart(2,'0')].join('-'):'';
-};
+const distinct=values=>[...new Set(values.filter(Boolean))];
+// A single separator followed by three digits has two plausible readings.
+// Withhold it from numeric fields until the user supplies an explicit value.
+export const ambiguousNumber=value=>/^[1-9]\d{0,2}[.,]\d{3}$/.test(value);
+const days=text=>distinct(text.split('\n').flatMap(line=>{
+ if(!/\b(?:Stand|Stichtag|per|vom|Datum|Bestandsstand)\b/i.test(line))return [];
+ return [...line.matchAll(/\b(?:(\d\d?)\.(\d\d?)\.(\d{4})|\d{4}-\d\d-\d\d)\b/g)]
+  .map(m=>m[3]?[m[3],m[2].padStart(2,'0'),m[1].padStart(2,'0')].join('-'):m[0]);
+}));
 export function imageSuggestions({text,confidence}){
  const lines=text.split(/\n/);
  const providers=['Flatex','Ledger','Klarna'].filter(x=>text.toLowerCase().includes(x.toLowerCase()));
  const provider=providers.length===1?providers[0]:'';
- const date=day(text),rows=[];
- let depotTotal='';
+ const dates=days(text),date=dates.length===1?dates[0]:'',rows=[],totals=[];
+ const accounts=distinct(lines.flatMap(line=>
+  line.split(/\b(?:Konto|Depot|Wallet|Depotkonto)[ \t]*:[ \t]*/i).slice(1)
+   .map(value=>value.split(/[|;]/,1)[0].trim())));
+ const account=accounts.length===1?accounts[0]:'';
  const warnings=['Erkennung prüfen, besonders Dezimalstellen, Konten und überlappende Bilder.'];
  if(!provider)warnings.push('Anbieter unklar. Positionen von Hand erfassen.');
  if(confidence<85)warnings.push('Text schwer lesbar.');
- if(!date)warnings.push('Stichtag im Bild unklar.');
+ if(!date)warnings.push(dates.length?'Mehrere Stichtage. Datum je Zeile zuordnen.':'Stichtag im Bild unklar.');
+ if(accounts.length>1)warnings.push('Mehrere Konten. Jede Zeile einem Konto zuordnen.');
  if(provider==='Ledger')warnings.push('Nur sichtbare Token übernehmen. Bei abgeschnittener Liste Screenshot ergänzen.');
- const account=text.match(/^(?:Konto|Depot|Wallet)\s*:\s*([^\n]{1,70})$/im)?.[1]?.trim();
  for(const [i,raw] of lines.entries()){
   const line=raw.trim().replace(/(\d)[\u00a0\u202f ](?=\d{3}(?:[.,]\d+)?\s*(?:€|EUR|USD|GBP|CHF|Stück|Stk))/gi,'$1');
   if(!line||/angebot|werbung|eröffnen|bis zu|jetzt|anlegen|aktionen|sichern|bonus|ab \d|prognose|zinsgutschrift/i.test(line))continue;
   const values=[...line.matchAll(money)];
   if(/gesamt|summe|depotwert|saldo|portfolio|total/i.test(line)){
-   if(provider==='Flatex'&&values.length===1&&currency(values[0][2])==='EUR')depotTotal=values[0][1];
+   if(provider==='Flatex'&&values.length===1&&currency(values[0][2])==='EUR')totals.push(values[0][1]);
    continue;
   }
   if(/[-−]\s*\d/.test(line))continue;
-  const evidence={line:i+1,account};
+  const evidence={line:i+1,account,sourceDate:date,
+   ...(accounts.length>1?{accountChoices:accounts}:{}),...(dates.length>1?{dateChoices:dates}:{})};
   if(provider==='Klarna'){
    const fixed=/\bfestgeld\b/i.test(line);
    if((!fixed&&!/\bflexkonto\b/i.test(line))||values.length!==1||currency(values[0][2])!=='EUR')continue;
@@ -34,8 +43,11 @@ export function imageSuggestions({text,confidence}){
   }else if(provider==='Flatex'){
    const qty=line.match(/(\d+(?:[.,]\d+)*)\s*(?:Stück|Stk\.?|St\.|Anteile)/i);
    if(!qty||!/\bETF\b/i.test(line))continue;
-   const isin=line.match(/\b[A-Z]{2}[A-Z0-9]{9}[0-9]\b/)?.[0]||'';
-   const name=line.slice(0,qty.index).replace(isin,'').trim();
+   const code=/\b[A-Z]{2}[A-Z0-9]{9}[0-9]\b/gi;
+   const codes=distinct((line.match(code)||[]).map(x=>x.toUpperCase()));
+   const isin=codes.length===1?codes[0]:'';
+   if(codes.length>1)evidence.isinChoices=codes;
+   const name=line.slice(0,qty.index).replace(code,'').replace(/\s+/g,' ').trim();
    if(!name)continue;
    const quote=values.length===2||/kurs/i.test(line)?values[0]:null;
    rows.push({...evidence,type:'etf',name,isin,quantity:qty[1],price:quote?.[1]||'',
@@ -49,8 +61,24 @@ export function imageSuggestions({text,confidence}){
   }
   if(rows.length>=100){warnings.push('Weitere Zeilen bitte manuell prüfen.');break;}
  }
- for(const row of rows)row.rounded=/[≈~…]/.test(lines[row.line-1])||
-  /^\d{1,3}[.,]\d{3}$/.test(row.quantity);
+ const totalsFound=distinct(totals);
+ const askTotal=totalsFound.length>1||totalsFound.some(ambiguousNumber);
+ const depotTotal=askTotal?'':totalsFound[0]||'';
+ for(const row of rows){
+  row.rounded=/[≈~…]/.test(lines[row.line-1]);
+  if(askTotal)row.totalChoices=totalsFound;
+  for(const key of ['quantity','price','rate','reported']){
+   const raw=row[key]?.match(/^([\d.,]+)\s*(EUR|USD|CHF|GBP|€)?$/i);
+   if(!raw||!ambiguousNumber(raw[1]))continue;
+   row.unclear??={};
+   row.unclear[key]=raw[1];
+   if(key==='reported')row.reportedCurrency=currency(raw[2]);
+   row[key]='';
+  }
+  if(row.unclear||row.isinChoices)warnings.push('Zeile '+row.line+' · '+[
+   row.isinChoices?'Mehrere ISIN':'',row.unclear?'Zahlenschreibweise prüfen':''].filter(Boolean).join(' · '));
+ }
+ if(askTotal)warnings.push('Depotsumme nicht eindeutig. Summe ohne Tausendertrennzeichen eintragen.');
  if(provider&&!rows.length)warnings.push('Keine eindeutige Positionszeile. Bitte die sichtbaren Werte von Hand ergänzen.');
  return {provider,date,depotTotal,rows,warnings};
 }

@@ -147,6 +147,8 @@ jobs:
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ >/dev/null && break || sleep 1; done
           node tests/browser-cash-account-ux.mjs
           node tests/browser-ap48-onboarding.mjs
+          node tests/browser-setup-holdings.mjs
+          node tests/browser-setup-images.mjs
           node tests/browser-etf-source-recovery.mjs
           node tests/browser-smoke.mjs
           node tests/browser-loading-pwa.mjs
@@ -362,6 +364,8 @@ jobs:
           elif [[ "${{ matrix.shard }}" == "2" ]]; then
             CASH_UX_ENGINES=firefox,webkit node tests/browser-cash-account-ux.mjs
             AP48_ENGINES=firefox,webkit node tests/browser-ap48-onboarding.mjs
+            SETUP_ENGINES=firefox,webkit node tests/browser-setup-holdings.mjs
+            SETUP_ENGINES=firefox,webkit node tests/browser-setup-images.mjs
             ETF_SOURCE_ENGINES=firefox,webkit node tests/browser-etf-source-recovery.mjs
             MARKET_REPORT_ENGINES=firefox,webkit node tests/browser-market-diagnostic-export.mjs
             LOADING_ENGINES=firefox,webkit node tests/browser-loading-pwa.mjs

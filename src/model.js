@@ -275,7 +275,10 @@ export function safeImport(raw,{migrate=false,report=null}={}){
     const position=positionById.get(x?.positionId);
     if(!position)throw Error('Ungültiger Eröffnungsbestand.');
     const math=quantityMath(position.wallet);
-    return {positionId:cleanString(x.positionId,120),quantityExact:math.exact(math.units(x.quantityExact)),costBasisExact:x.costBasisExact==null?null:exact(units(x.costBasisExact)),realizedPnLExact:x.realizedPnLExact==null?null:exact(units(x.realizedPnLExact)),source:'observed-opening',asOf:x.asOf==null?null:(validCalendarDate(x.asOf)?x.asOf:(()=>{throw Error('Ungültiges Eröffnungsdatum.');})())};
+    if(x.setupObservation!==undefined&&(x.setupObservation!==true||!validCalendarDate(x.asOf)))
+     throw Error('Ungültiger Stichtag des Bestandsnachweises.');
+    return {...(x.setupObservation===true?{setupObservation:true}:{}),
+     positionId:cleanString(x.positionId,120),quantityExact:math.exact(math.units(x.quantityExact)),costBasisExact:x.costBasisExact==null?null:exact(units(x.costBasisExact)),realizedPnLExact:x.realizedPnLExact==null?null:exact(units(x.realizedPnLExact)),source:'observed-opening',asOf:x.asOf==null?null:(validCalendarDate(x.asOf)?x.asOf:(()=>{throw Error('Ungültiges Eröffnungsdatum.');})())};
   }):[];
   if(raw.version<3)captureOpenings(m);
   if(raw.version===3){

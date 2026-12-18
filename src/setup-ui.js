@@ -2,7 +2,7 @@ import {escapeHTML as e,POSITION_CURRENCIES} from './model.js';
 import {openModal} from './modal.js';
 import {createDialogDiscardGuard} from './dialog-discard.js';
 import {localToday,normalizeCashTerms} from './cash-terms.js';
-import {prepareHoldings,setupTypes} from './setup-holdings.js';
+import {prepareHoldings,setupTypes,possibleOverlap,reportedValue} from './setup-holdings.js';
 import {readScreenshot,rasterImage} from './setup-images.js';
 
 const money=new Intl.NumberFormat('de-AT',{style:'currency',currency:'EUR'});
@@ -17,17 +17,26 @@ const source=row=>row.image?'Bild '+row.image+' · Zeile '+row.line:'Manuelle Ei
 const termFields=row=>'<div class="setup-grid">'+input('startDate','Anlagebeginn (optional)',row.startDate,'type="date"')+
  input('maturityDate','Fälligkeit (optional)',row.maturityDate,'type="date"')+'</div>';
 
+const choices=(label,values)=>values?warning(label+' · '+values.join(' / ')+' · Bitte zuordnen.'):'';
 function editRow(row,i){
  const [provider,,,label]=setupTypes[row.type],crypto=row.type==='crypto',cash=provider==='Klarna';
+ const amount=(key,label)=>input(key,row.unclear?.[key]?
+  label.replace(' (optional)','')+' · Bildwert '+row.unclear[key]+' ohne Tausendertrennzeichen eingeben':label,row[key],decimal);
  return '<fieldset class="setup-box" data-row="'+i+'"><legend>'+(i+1)+' · '+provider+' · '+label+'</legend>'+
-  '<small>'+source(row)+'</small><div class="setup-grid">'+
+  '<small>'+source(row)+'</small>'+
+  choices('Konto',row.accountChoices)+choices('Stichtag',row.dateChoices)+choices('ISIN',row.isinChoices)+
+  choices('Depotsumme in EUR',row.totalChoices)+
+  (row.overlap?warning('Ähnliche Bildzeile vorhanden. Doppelte Zeile entfernen oder das zugehörige Konto angeben.'):'')+
+  '<div class="setup-grid">'+
+  (row.dateChoices?input('sourceDate','Stichtag dieser Zeile',row.sourceDate,'type="date"'):'')+
   input('account',row.type==='fixed'?'Vertragsname':'Konto oder Depot',row.account,'maxlength="100"')+
   (cash?'':input('name','Bezeichnung',row.name,'maxlength="110"')+
    (crypto?input('symbol','Token',row.symbol,'maxlength="32"')+input('network','Netzwerk',row.network,'maxlength="60"'):
-    input('isin','ISIN (optional)',row.isin,'maxlength="12"')))+
-  input('quantity',cash?'Betrag (EUR)':crypto?'Menge':'Stückzahl',row.quantity,decimal)+
-  (cash?input('rate','Zinssatz am Stichtag in % (optional)',row.rate,decimal):
-   input('price','Kurs (optional)',row.price,decimal)+
+    input('isin',row.isinChoices?'ISIN':'ISIN (optional)',row.isin,'maxlength="12"')))+
+  amount('quantity',cash?'Betrag (EUR)':crypto?'Menge':'Stückzahl')+
+  (row.reportedCurrency?amount('reported','Gegenwert in '+row.reportedCurrency):'')+
+  (cash?amount('rate','Zinssatz am Stichtag in % (optional)'):
+   amount('price','Kurs (optional)')+
    '<label class="field"><span>Kurswährung</span><select name="currency"><option value="">Bitte wählen</option>'+
    POSITION_CURRENCIES.map(c=>'<option'+(row.currency===c?' selected':'')+'>'+c+'</option>').join('')+'</select></label>'+
    '<div '+(!row.currency||row.currency==='EUR'?'hidden':'')+'>'+input('fx','EUR je Währungseinheit (optional)',row.fx,decimal)+'</div>')+
@@ -42,8 +51,8 @@ function imageCards(images,rows){
   (error?warning(error):!result?'<p role="status">Lokale Erkennung läuft …</p>':
    result.warnings.map(warning).join('')+result.rows.map((row,i)=>{
     const used=rows.some(r=>r.image===id&&r.line===row.line);
-    const duplicate=rows.some(r=>r.image&&r.type===row.type&&r.name===row.name&&r.quantity===row.quantity);
-    return '<div><p>Zeile '+row.line+' · '+e([row.name||setupTypes[row.type][3],row.quantity,row.reported].filter(Boolean).join(' · '))+'</p>'+
+    const duplicate=rows.some(r=>r.image&&possibleOverlap(r,row));
+    return '<div><p>Zeile '+row.line+' · '+e([row.name||setupTypes[row.type][3],row.quantity||row.unclear?.quantity,row.reported||row.unclear?.reported].filter(Boolean).join(' · '))+'</p>'+
      (used?'Im Entwurf':(duplicate?warning('Ähnliche Zeile vorhanden. Überschneidung oder eigener Vertrag?'):'')+
       action('suggest-'+i,'Vorschlag prüfen'))+'</div>';
    }).join(''))+actions(action('drop','Bild entfernen'))+'</figure>').join('');
@@ -77,7 +86,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,onCSV,onLocal,onD
    input('date','Stichtag des Bestands',state.date,'type="date" max="'+localToday()+'"')+
    rows.map(editRow).join('')+
    '<h3>Manuell ergänzen</h3>'+actions(Object.entries(setupTypes).map(([type,[provider,,,label]])=>action('add-'+type,provider+' · '+label)).join(''))+
-   (rows.some(r=>r.type==='etf')?input('depotTotal','Flatex · Depotsumme in EUR (optional)',state.depotTotal,decimal):'')+
+   (rows.some(r=>r.type==='etf')?input('depotTotal',rows.some(r=>r.totalChoices)?'Flatex · Depotsumme in EUR ohne Tausendertrennzeichen':'Flatex · Depotsumme in EUR (optional)',state.depotTotal,decimal):'')+
    (rows.some(r=>r.type==='crypto')?check('partial','Ledger · Liste ist unvollständig',state.partial):'')+
    (rows.length?'':actions(action('csv','Direkt zum CSV-Import')))+
    actions(action('cancel','Abbrechen')+(rows.length?action('review','Bestand prüfen',true):''));
@@ -91,7 +100,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,onCSV,onLocal,onD
      return '<div class="setup-box" data-row="'+index+'"><strong>'+e(account.name)+' · '+e(p.name)+'</strong>'+
       '<small>'+source(r)+'</small><p>'+e([p.isin,p.symbol,network].filter(Boolean).join(' · '))+'</p>'+
       '<p>'+e(p.quantityExact)+(p.kind==='cash'?' EUR':' × '+(r.price?e(p.priceExact)+' '+p.currency:'Kurs offen'))+' · '+value(n)+'</p>'+
-      (r.reported?'<p>Gegenwert im Bild · '+e(r.reported)+'</p>':'')+
+      (r.reported?'<p>Gegenwert im Bild · '+e(reportedValue(r))+'</p>':'')+
       (r.rate?'<p>Zinssatz am Stichtag · '+e(r.rate)+' %</p>':'')+
       (r.type==='fixed'?termFields(r):'')+actions(action('edit','Position bearbeiten'))+'</div>';
     }).join('')+group.warnings.map(warning).join('')+'</section>').join('')+
@@ -124,7 +133,9 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,onCSV,onLocal,onD
   let number=1;
   while(rows.some(r=>r.account==='Festgeld '+number))number++;
   const account={fixed:'Festgeld '+number,flex:'Flexkonto',crypto:'Wallet',etf:'Depot'}[type];
-  rows.push({currency:'EUR',...values,type,account:type==='fixed'?account:values.account||account});
+  const overlap=values.image&&type!=='fixed'&&rows.some(r=>r.image&&possibleOverlap(r,values));
+  const assign=values.accountChoices||overlap;
+  rows.push({currency:'EUR',...values,type,overlap,account:assign?'':type==='fixed'?account:values.account||account});
   state.dirty=true;
   render('[data-row="'+(rows.length-1)+'"] input');
  }
@@ -197,14 +208,15 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,onCSV,onLocal,onD
    if(key==='drop'){
     image.canvas.width=0;
     state.images=state.images.filter(x=>x!==image);
-    for(const row of state.rows)if(row.image===image.id){delete row.image;delete row.reported;}
+    for(const row of state.rows)if(row.image===image.id){delete row.image;}
     return render();
    }
    if(key.startsWith('suggest-')){
     const result=image.result,row=result.rows[Number(key.slice(8))];
     if(result.date&&state.date&&result.date!==state.date)throw Error('Abweichender Stichtag. Nur Belege desselben Tages verwenden.');
     state.date||=result.date;
-    state.depotTotal||=result.depotTotal;
+    if(row.totalChoices)state.depotTotal='';
+    else if(!state.rows.some(r=>r.totalChoices))state.depotTotal||=result.depotTotal;
     if(row.type==='crypto')state.partial=true;
     return add(row.type,{...row,image:image.id,sourceDate:result.date});
    }
@@ -213,8 +225,6 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,onCSV,onLocal,onD
     return render(key==='edit'?'[data-row="'+index+'"] input':'');
    }
    if(key==='review'){
-    if(state.rows.some(r=>r.image&&r.sourceDate&&r.sourceDate!==state.date))
-     throw Error('Stichtag und Bilddatum weichen ab. Bitte das Bild oder den Stichtag korrigieren.');
     if(state.reading)throw Error('Die lokale Erkennung läuft noch.');
     // The two optional dates are supplied in the review itself.
     const rows=state.rows.map(row=>({...row,startDate:null,maturityDate:null}));

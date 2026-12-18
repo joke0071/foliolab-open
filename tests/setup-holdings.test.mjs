@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareHoldings,setupNumber} from '../src/setup-holdings.js';
+import {prepareHoldings,setupNumber,possibleOverlap} from '../src/setup-holdings.js';
 import {imageSuggestions} from '../src/setup-images.js';
 import {blankModel,backup,migratePortfolio,totalExactEUR} from '../src/model.js';
 import {encryptBackup,decryptBackup} from '../src/crypto-backup.js';
 import {historicalQuantityRows} from '../src/historical-position-value.js';
-import {executeTransaction} from '../src/transactions.js';
+import {executeTransaction,appendCSVTransaction,openingOverlap,ledgerQuantityAudit} from '../src/transactions.js';
+import {inferMapping,parseCSV,previewCSV} from '../src/csv-import.js';
+import {previewAuditedBookingChange} from '../src/booking-management.js';
 
 const date='2025-05-04';
 const fixed={type:'fixed',account:'Festgeld 1',quantity:'1.000,00',rate:'2,5'};
@@ -78,4 +80,113 @@ test('local suggestions keep equal contracts and ignore advertisements and total
  assert.deepEqual(tokens.rows.map(r=>r.network),['Ethereum','']);
  assert.equal(tokens.rows[1].price,'');
  assert.equal(parse('Klarna Flatex\nFestgeld 100 EUR').rows.length,0);
+});
+
+test('setup cutoff survives restore and protects manual, CSV, transfer and settlement legs',()=>{
+ const {draft}=plan([etf,fixed,{...fixed,account:'Festgeld 2'}]);
+ const model=migratePortfolio(JSON.parse(backup(draft))).model;
+ const [asset,cash,target]=model.positions.map(p=>p.id);
+ const before=JSON.stringify(model);
+ const buy={type:'buy',positionId:asset,quantity:'2',unitPrice:'20'};
+ for(const day of ['2025-05-03',date]){
+  for(const append of [executeTransaction,appendCSVTransaction]){
+   assert.throws(()=>append(model,{...buy,date:day}),/Bestandsnachweis/);
+   assert.equal(JSON.stringify(model),before);
+  }
+  const csv=parseCSV('Datum;Typ;Symbol;Menge;Preis;Gebühr;Steuer;ID\n'+day+';Kauf;Test ETF;2;20;0;0;synthetic');
+  const preview=previewCSV(model,csv,inferMapping(csv.headers),{cashPositionId:cash});
+  assert.equal(preview.rows[0].status,'overlap-open');
+  assert.deepEqual(preview.simulated.positions,model.positions);
+  assert.deepEqual(preview.simulated.bookings,[]);
+ }
+ for(const day of [null,undefined,'','unknown','2025-02-30',date]){
+  assert.equal(openingOverlap(model,day,[cash],{time:'2025-05-04T23:59:00Z'}),'overlap-open');
+ }
+ assert.equal(openingOverlap(model,'2025-05-05',[asset,cash]),'new');
+ // A normal, unmarked observation is not evidence that the wizard created it.
+ delete model.openingPositions[0].setupObservation;
+ delete model.openingPositions[1].setupObservation;
+ assert.throws(()=>executeTransaction(model,{...buy,date,cashPositionId:target}),/Bestandsnachweis/);
+ assert.throws(()=>executeTransaction(model,{type:'transfer',date,quantity:'1',positionId:cash,targetPositionId:target}),/Bestandsnachweis/);
+ assert.equal(model.bookings.length,0);
+ executeTransaction(model,{...buy,date,cashPositionId:cash});
+ assert.equal(model.positions[0].quantityExact,'3.25');
+});
+
+test('a later cash booking cannot be moved onto the setup observation in an edit or replay',()=>{
+ const {draft}=plan([fixed]);
+ const [position]=draft.positions;
+ const b=executeTransaction(draft,{positionId:position.id,type:'deposit',quantity:'5',date:'2025-05-06'});
+ const before=JSON.stringify(draft);
+ const edit=day=>previewAuditedBookingChange(draft,{ids:[b.id],action:'edit',changes:{date:day},reason:'Synthetic correction'});
+ assert.equal(edit('2025-05-05').ready,true);
+ assert.throws(()=>edit(date),/Bestandsnachweis/);
+ assert.throws(()=>edit('2025-05-03'),/Anfangsbestand|Bestandsnachweis/);
+ assert.equal(JSON.stringify(draft),before);
+ const invalid=structuredClone(draft);
+ invalid.journalEntries[0].date=date;
+ assert.throws(()=>ledgerQuantityAudit(invalid),/Bestandsnachweis/);
+});
+
+const scan=text=>imageSuggestions({text,confidence:99});
+test('overlapping images need a distinct account or two different confirmed ISIN',()=>{
+ const read=line=>scan('Flatex\nDepot: Nord\nTest ETF '+line+' Stück 50 EUR 100 EUR').rows[0];
+ const a=read('2'),b=read('IE00BK5BQT80 2,00');
+ assert.equal(possibleOverlap(a,b),true);
+ for(const rows of [[a,b],[b,a],[a,{...b,name:'TEST  ETF'}]]){
+  assert.throws(()=>plan(rows),/Überschneidung/);
+ }
+ assert.equal(plan([a,{...b,account:'Süd'}]).draft.positions.length,2);
+ assert.equal(plan([{...a,isin:'LU1681043599'},b]).draft.positions.length,2);
+});
+
+test('each account, day and ISIN conflict stays unresolved until assigned per line',()=>{
+ const {date:day,rows:[r,s]}=scan('Flatex\nDepot: Nord\nStand 04.05.2025\nTest ETF IE00BK5BQT80 LU1681043599 2 Stück 50 EUR 100 EUR\nDepot: Süd\nStand 03.05.2025\nZweiter ETF 1 Stück 20 EUR 20 EUR');
+ assert.equal(day,'');
+ assert.equal(r.isin,'');
+ assert.deepEqual(r.isinChoices,['IE00BK5BQT80','LU1681043599']);
+ for(const row of [r,s]){
+  assert.equal(row.account,'');assert.equal(row.sourceDate,'');
+  assert.deepEqual(row.accountChoices,['Nord','Süd']);
+  assert.deepEqual(row.dateChoices,[date,'2025-05-03']);
+ }
+ assert.throws(()=>plan([r]),/Stichtag/);
+ assert.throws(()=>plan([{...r,sourceDate:date}]),/ISIN/);
+ const resolved={...r,sourceDate:date,isin:r.isinChoices[1]};
+ assert.throws(()=>plan([resolved]),/Konto/);
+ const assigned={...resolved,account:'Süd'};
+ assert.throws(()=>plan([assigned,{...s,account:'Nord',sourceDate:'2025-05-03'}]),/Bilddatum/);
+ assert.equal(plan([assigned,{...s,sourceDate:date,account:'Nord'}]).draft.positions[0].isin,'LU1681043599');
+});
+
+test('ambiguous OCR separators require explicit values for principal, price, countervalue and depot total',()=>{
+ const cash=scan('Klarna\nFestgeld 1.000 EUR\nFestgeld 5.000 EUR').rows.map((r,i)=>({...r,account:'Festgeld '+i}));
+ assert.deepEqual(cash.map(r=>r.quantity),['','']);
+ assert.deepEqual(cash.map(r=>r.unclear.quantity),['1.000','5.000']);
+ assert.throws(()=>plan(cash),/Bildwert/);
+ assert.throws(()=>plan([{...cash[0],quantity:'1.000'}]),/Bildwert/);
+ assert.equal(totalExactEUR(plan(cash.map((r,i)=>({...r,quantity:i?'5000':'1000'}))).draft),'6000');
+ const result=scan('Flatex\nDepot: Nord\nTest ETF 5 Stück 1.000 EUR 5.000 EUR\nDepotwert 5.000 EUR');
+ const [row]=result.rows;
+ assert.deepEqual([row.price,row.reported,result.depotTotal],['','','']);
+ assert.throws(()=>plan([{...row,price:'1000'}]),/Bildwert/);
+ const priced={...row,price:'1000',reported:'5000'};
+ assert.throws(()=>plan([priced]),/Depotsumme/);
+ assert.equal(totalExactEUR(plan([priced],{depotTotal:'5000'}).draft),'5000');
+});
+
+test('audited trade edits use the cutoff on both the investment and its cash account',()=>{
+ const {draft}=plan([etf,fixed]);
+ const [asset,cash]=draft.positions;
+ const b=executeTransaction(draft,{type:'buy',positionId:asset.id,cashPositionId:cash.id,quantity:'1',unitPrice:'50',date:'2025-05-06'});
+ const edit=day=>previewAuditedBookingChange(draft,{ids:[b.id],action:'edit',changes:{date:day},reason:'Synthetic correction'});
+ assert.equal(edit('2025-05-05').ready,true);
+ for(const day of ['2025-05-03',date]){
+  const result=edit(day);
+  assert.equal(result.ready,false);assert.equal(result.candidate,null);
+  assert.match(result.blocks[0].reason,/Bestandsnachweis|Anfangsbestand/);
+ }
+ delete draft.openingPositions[0].setupObservation;
+ assert.match(edit(date).blocks[0].reason,/Bestandsnachweis/);
+ assert.equal(draft.bookings[0].date,'2025-05-06');
 });

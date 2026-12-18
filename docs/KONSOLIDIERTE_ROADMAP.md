@@ -132,11 +132,7 @@ Die verlinkten Issues führen den jeweiligen PR und den aktuellen Freigabestand.
 
 **Status · geplant.** Zuerst [#689 · Übersicht und fünf Reiter](https://github.com/joke0071/foliolab-open/issues/689) und [#690 · Einrichtung in zwei Schritten](https://github.com/joke0071/foliolab-open/issues/690) berücksichtigen. W01–W07 bezeichnen die Teile von #690. Die folgende Reihenfolge richtet sich nach Abhängigkeiten. Sie ergänzt den bestehenden Arbeitsplan. Die Freigaben für dauerhafte Depotübernahme (#686) und Wallet-Bewertung (#687) bleiben separat. Unabhängige Ansichten lassen sich mit synthetischen Daten prüfen.
 
-**#689 · Zur Prüfung.** Depot und Markt zeigen Beträge und Anteile zusammen. In der Marktansicht stehen sieben Skalen neben dem Verlauf oder mobil vor der Aufteilung. Bei fehlenden Bewertungen führt „Prüfen“ zur vorhandenen Diagnose. Der [Browsercheck](../tests/browser-overview.mjs) deckt die fünf Reiter mit synthetischen Daten ab. Für die visuelle Abnahme liegen [Beispiele für Mobilgerät und Desktop](release-evidence/overview-689/) vor. UX01–UX09 bleiben geplant.
-
-**#690 · W01–W03 in Arbeit.** Auf der leeren Übersicht führt „Portfolio einrichten“ zur manuellen Erfassung oder zur lokalen Auswertung mehrerer Bilder. Erst die Bestätigung speichert die Positionen mit ihrem Stichtag. „Weiter zu Quellen“ öffnet die vorhandene Ansicht unter Mehr. W04–W07 bleiben separat. Die [lokalen OCR-Dateien](../src/ocr/README.md) werden bei der ersten Bildauswahl geladen. Ohne sie bleibt die manuelle Eingabe verfügbar.
-
-Für den Live-Test zwei Ansichten prüfen. Auf der leeren Übersicht müssen die sieben Indikatoren, Einrichtung und Wiederherstellung erreichbar sein. In „Bestand prüfen“ zwei gleich hohe Festgelder mit unterschiedlichen optionalen Terminen, einen unvollständigen Ledger-Bestand und eine abweichende Flatex-Summe prüfen. Erst abbrechen, dann erneut erfassen, bestätigen und neu öffnen. Buchungen und Zahlungsflüsse bleiben leer. Synthetische Prüfungen mit [Modelltest](../tests/setup-holdings.test.mjs), [Bedienablauf](../tests/browser-setup-holdings.mjs) und [Bilderkennung](../tests/browser-setup-images.mjs).
+**#689 · Zur Prüfung.** Depot und Markt zeigen Beträge und Anteile zusammen. In der Marktansicht stehen sieben Skalen neben dem Verlauf oder mobil vor der Aufteilung. Bei fehlenden Bewertungen führt „Prüfen“ zur vorhandenen Diagnose. Der [Browsercheck](../tests/browser-overview.mjs) deckt die fünf Reiter mit synthetischen Daten ab. Für die visuelle Abnahme liegen [Beispiele für Mobilgerät und Desktop](release-evidence/overview-689/) vor. #690 und UX01–UX09 bleiben geplant.
 
 **Ziel für den Alltag.** Auf der Übersicht sind Wert, Datenstand und höchstens eine dringende Aktion sichtbar. Die Details liegen in den vorhandenen fünf Reitern. Ein Nutzer kann Bestände ohne Historie führen und später nur geänderte Quellen ergänzen. Keine zusätzliche Pflichtverbindung und keine zweite Finanzberechnung.
 
@@ -159,6 +155,14 @@ Für den Live-Test zwei Ansichten prüfen. Auf der leeren Übersicht müssen die
 - **Bei Änderungen** · Eine fällige Anlage prüfen, eine Korrektur zurücknehmen und den Stand nach Neustart verifizieren. Geldflüsse, Bestände und Ergebnis bleiben nachvollziehbar. Kein automatischer Zugriff auf private Konten für die Abnahme.
 
 Je Paket vorhandene Funktionen zuerst gegen die Kriterien prüfen. Nur offene Teile umsetzen. Automatische Tests, Sichtprüfung und persönliche Abnahme getrennt im zugehörigen Issue festhalten.
+
+### #690 · Prüfung von W01–W03
+
+Auf der leeren Übersicht führt „Portfolio einrichten“ zur manuellen Erfassung oder zur lokalen Auswertung mehrerer Bilder. Erst die Bestätigung speichert die Positionen mit ihrem Stichtag. „Weiter zu Quellen“ öffnet die vorhandene Ansicht unter Mehr. W04–W07 bleiben separat. Die [lokalen OCR-Dateien](../src/ocr/README.md) werden bei der ersten Bildauswahl geladen. Ohne sie bleibt die manuelle Eingabe verfügbar.
+
+Für den Live-Test zwei Ansichten prüfen. Auf der leeren Übersicht müssen die sieben Indikatoren, Einrichtung und Wiederherstellung erreichbar sein. In „Bestand prüfen“ zwei gleich hohe Festgelder mit unterschiedlichen optionalen Terminen, einen unvollständigen Ledger-Bestand und eine abweichende Flatex-Summe prüfen. Erst abbrechen, dann erneut erfassen, bestätigen und neu öffnen. Buchungen und Zahlungsflüsse bleiben leer. Synthetische Prüfungen mit [Modelltest](../tests/setup-holdings.test.mjs), [Bedienablauf](../tests/browser-setup-holdings.mjs) und [Bilderkennung](../tests/browser-setup-images.mjs).
+
+Der Bestandsnachweis belegt keine Reihenfolge innerhalb des Stichtags. Buchungen bis einschließlich dieses Tages bleiben zur Klärung offen. Dasselbe gilt für nachträgliche Änderungen, betroffene Gegenkonten und überlappende Quelldaten. Mehrdeutige Bildangaben einzeln auflösen und eine doppelte Position entfernen oder einem anderen belegten Depot zuordnen.
 
 ### Verbindlicher Arbeitsplan ab 13. Dezember 2026
 

@@ -1,3 +1,4 @@
+import {ambiguousNumber} from './setup-images.js';
 import {createPosition,safeImport,POSITION_CURRENCIES} from './model.js';
 import {appendOnboardingAccount} from './asset-wizard-core.js';
 import {providerExact} from './onboarding-suggestions.js';
@@ -23,6 +24,19 @@ export function setupNumber(input){
  return exact(units(value));
 }
 
+// Missing identifiers are not evidence for two different holdings.
+function sameFund(a,b){
+ const id=row=>norm(row.isin);
+ const name=row=>norm(row.name).replace(/\bisin\b/g,'').replace(/[^\p{L}\p{N}]/gu,'');
+ return id(a)&&id(b)?id(a)===id(b):name(a)===name(b);
+}
+export function possibleOverlap(a,b){
+ if(a.type!==b.type)return false;
+ if(a.type==='etf'&&!sameFund(a,b))return false;
+ if(a.type==='crypto'&&norm(a.symbol)!==norm(b.symbol))return false;
+ try{return setupNumber(a.quantity)===setupNumber(b.quantity);}catch{return false;}
+}
+
 function checkISIN(code){
  if(!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(code))return false;
  const digits=code.replace(/[A-Z]/g,c=>String(parseInt(c,36)));
@@ -31,6 +45,8 @@ function checkISIN(code){
   return sum+n-(n>9?9:0);
  },0)%10===0;
 }
+
+export const reportedValue=row=>row.reportedCurrency?row.reported+' '+row.reportedCurrency:row.reported;
 
 // Only the empty portfolio entry point can create these observations.
 // The existing journal, cash flows, imported statements and prior history are never rewritten.
@@ -47,6 +63,16 @@ export function prepareHoldings(source,{date,rows,depotTotal='',partial=false}){
    const [providerName,providerType,accountType,label]=setupTypes[row.type];
    const cash=accountType==='savings',fixed=row.type==='fixed',crypto=row.type==='crypto';
    const accountName=(row.account||'').trim(),currency=cash?'EUR':row.currency;
+   if(row.dateChoices&&!row.sourceDate)throw Error('Stichtag der Bildzeile zuordnen.');
+   if(row.sourceDate&&row.sourceDate!==date)throw Error('Stichtag und Bilddatum weichen ab. Nur Belege desselben Tages verwenden.');
+   if(row.isinChoices&&!row.isin?.trim())throw Error('Mehrere ISIN im Bild. Bitte die ISIN der Position angeben.');
+   for(const key of Object.keys(row.unclear||{})){
+    const value=String(row[key]??'').trim();
+    if(!value||ambiguousNumber(value))throw Error('Bildwert '+row.unclear[key]+' ohne Tausendertrennzeichen neu eingeben.');
+    setupNumber(value);
+   }
+   if(row.totalChoices&&(!depotTotal.trim()||ambiguousNumber(depotTotal.trim())))
+    throw Error('Depotsumme ohne Tausendertrennzeichen neu eingeben.');
    if(!accountName||accountName.length>100)throw Error('Kontonamen prüfen.');
    if(!POSITION_CURRENCIES.includes(currency))throw Error('Kurswährung prüfen.');
    const provider=draft.providers.find(p=>norm(p.name)===norm(providerName)||
@@ -67,7 +93,9 @@ export function prepareHoldings(source,{date,rows,depotTotal='',partial=false}){
    if(!name||name.length>110||symbol.length>32||network.length>60)throw Error('Bezeichnung, Kürzel oder Netzwerk prüfen.');
    const quantity=setupNumber(row.quantity),price=cash?'1':(row.price?.trim()?setupNumber(row.price):null);
    const key=JSON.stringify([account.id,crypto?symbol:isin||norm(name),norm(network)]);
-   if(seen.has(key))throw Error('Mögliche Überschneidung im selben Konto. Menge und Zuordnung prüfen.');
+   if(seen.has(key)||row.type==='etf'&&rows.slice(0,index).some(other=>
+    other.type==='etf'&&norm(other.account)===norm(accountName)&&sameFund(row,other)))
+    throw Error('Mögliche Überschneidung im selben Konto. Doppelte Zeile entfernen oder unterschiedliche Depots bzw. ISIN zuordnen.');
    seen.add(key);
    // The editor already routes quantity changes for managed positions through
    // the explicit correction dialog, preserving the original dated observation.
@@ -86,7 +114,7 @@ export function prepareHoldings(source,{date,rows,depotTotal='',partial=false}){
    if(!price||p.fxRate==null)group.warnings.push(name+' · Kurs oder EUR-Wechselkurs fehlt.');
    if(row.type==='etf'&&!isin)group.warnings.push(name+' · ISIN offen.');
    if(row.reported&&price&&p.fxRate!=null){
-    const reported=row.reported.match(/^([0-9.,]+)\s*(?:EUR|€)$/i);
+    const reported=reportedValue(row).match(/^([0-9.,]+)\s*(?:EUR|€)$/i);
     if(reported&&units(setupNumber(reported[1]))!==units(signedPositionValueExact(p)))
      group.warnings.push(name+' · Berechneter Gegenwert weicht vom Bild ab.');
    }
@@ -96,7 +124,10 @@ export function prepareHoldings(source,{date,rows,depotTotal='',partial=false}){
   }catch(error){throw Error('Position '+(index+1)+' · '+error.message);}
  }
  captureOpenings(draft,{positionIds:new Set(draft.positions.map(p=>p.id)),preserveExisting:true});
- for(const opening of draft.openingPositions)opening.asOf=date;
+ for(const opening of draft.openingPositions){
+  opening.asOf=date;
+  opening.setupObservation=true;
+ }
  rebuildAssets(draft);
  if(!ledgerQuantityAudit(draft).ok)throw Error('Bestand und Nachweise widersprechen sich.');
  safeImport(draft);

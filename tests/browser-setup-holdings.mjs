@@ -4,7 +4,7 @@ import {clickDisclosed} from './browser-disclosures.mjs';
 
 const base='http://127.0.0.1:4173/';
 for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
- const browser=await ({chromium,firefox,webkit})[engine].launch({executablePath:process.env.SETUP_BINARY||undefined});
+ const browser=await ({chromium,firefox,webkit})[engine].launch({executablePath:engine==='chromium'?process.env.SETUP_BINARY:undefined});
  try{
   const p=await browser.newPage({hasTouch:true,viewport:{width:390,height:850},serviceWorkers:'block'});
   const errors=[],unexpected=[];
@@ -101,6 +101,11 @@ for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
   assert.equal(await read(),null);
   await action('depot').dblclick();
   await el('#setupDialog').waitFor({state:'hidden'});
+  await el('#totalValue').waitFor({state:'visible'});
+  assert.ok(await el('#totalValue').evaluate(x=>{
+   const rect=x.getBoundingClientRect();
+   return x===document.activeElement&&rect.top>=0&&rect.bottom<=innerHeight&&rect.width>1&&rect.height>1;
+  }),'visible focus on totalValue');
   const record=await read(),model=JSON.parse(record.raw);
   assert.equal(record.revision,1);
   assert.equal(new Set(model.accounts.map(a=>a.id)).size,3);
@@ -109,6 +114,24 @@ for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
   assert.equal(model.accounts[2].cashTerms,undefined);
   assert.equal(model.accounts[0].cashTerms.maturityDate,null);
   assert.equal(model.accounts[1].cashTerms.startDate,null);
+  await el('#mobileNav [data-page=bookings]').click();
+  await el('#addBooking').click();
+  const labels=['Klarna · Festgeld 1 · Festgeld','Klarna · Festgeld 2 · Festgeld'];
+  for(const select of ['bookingPosition','bookingTarget']){
+   assert.deepEqual((await el('#'+select+' option[value]:not([value=""])').allTextContents()).slice(0,2),labels);
+  }
+  await el('#bookingPosition').selectOption({label:labels[1]});
+  await el('#bookingType').selectOption('deposit');
+  await el('#editorForm [name=quantity]').fill('7');
+  for(const day of ['2025-04-09','2025-04-10']){
+   await el('#editorForm [name=date]').fill(day);
+   await el('#saveDialog').click();
+   await el('#dialogError').waitFor();
+   assert.match(await el('#dialogError').innerText(),/Bestandsnachweis/);
+   assert.equal((await read()).raw,record.raw);
+  }
+  p.once('dialog',d=>d.accept());await el('#cancelDialog').click();
+  await el('#mobileNav [data-page=dashboard]').click();
   await p.reload();await el('#totalValue').waitFor();
   assert.equal(await read().then(r=>r.raw),record.raw);
   assert.ok(await el('#onboarding').isHidden());
