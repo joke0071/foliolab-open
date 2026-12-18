@@ -130,9 +130,13 @@ Die verlinkten Issues führen den jeweiligen PR und den aktuellen Freigabestand.
 
 ### Alltagstauglichkeit · UX01 bis UX09
 
-**Status · geplant.** Zuerst [#689 · Übersicht und fünf Reiter](https://github.com/joke0071/foliolab-open/issues/689) und [#690 · Einrichtung in zwei Schritten](https://github.com/joke0071/foliolab-open/issues/690) berücksichtigen. W01–W07 bezeichnen die Teile von #690. Die folgende Reihenfolge richtet sich nach Abhängigkeiten. Sie ergänzt den bestehenden Arbeitsplan. Die Freigaben für dauerhafte Depotübernahme (#686) und Wallet-Bewertung (#687) bleiben separat. Unabhängige Ansichten lassen sich mit synthetischen Daten prüfen.
+**UX01–UX09 · geplant.** Zuerst #689 und #690 berücksichtigen. Die folgende Reihenfolge richtet sich nach Abhängigkeiten. Sie ergänzt den bestehenden Arbeitsplan. Die Freigaben für dauerhafte Depotübernahme (#686) und Wallet-Bewertung (#687) bleiben separat. Unabhängige Ansichten lassen sich mit synthetischen Daten prüfen.
 
-**#689 · Zur Prüfung.** Depot und Markt zeigen Beträge und Anteile zusammen. In der Marktansicht stehen sieben Skalen neben dem Verlauf oder mobil vor der Aufteilung. Bei fehlenden Bewertungen führt „Prüfen“ zur vorhandenen Diagnose. Der [Browsercheck](../tests/browser-overview.mjs) deckt die fünf Reiter mit synthetischen Daten ab. Für die visuelle Abnahme liegen [Beispiele für Mobilgerät und Desktop](release-evidence/overview-689/) vor. #690 und UX01–UX09 bleiben geplant.
+**[#689 · Übersicht und fünf Reiter](https://github.com/joke0071/foliolab-open/issues/689) · SW625 bereitgestellt, Abnahme offen.** [PR #701](https://github.com/joke0071/foliolab-open/pull/701) wurde mit [`8ffced33`](https://github.com/joke0071/foliolab-open/commit/8ffced33cd80e00658fe83f1d18c861f63a12133) in `main` integriert. Cloudflare hat SW625 bereitgestellt. Im [Hauptlauf 50351295824](https://github.com/joke0071/foliolab-open/actions/runs/50351295824) bestanden alle 2.432 Tests und die Prüfungen des Auslieferungspakets in Chromium, Firefox und WebKit.
+
+Depot und Markt zeigen Beträge und Anteile zusammen. In der Marktansicht stehen sieben Skalen neben dem Verlauf oder mobil vor der Aufteilung. Bei fehlenden Bewertungen führt „Prüfen“ zur vorhandenen Diagnose. Der [Browsercheck](../tests/browser-overview.mjs) deckt die fünf Reiter mit synthetischen Daten ab. Für die visuelle Abnahme liegen [Beispiele für Mobilgerät und Desktop](release-evidence/overview-689/) vor. Die direkte Sichtprüfung nach der Anmeldung in der Produktionsumgebung und die persönliche Abnahme stehen noch aus.
+
+**[#690 · Einrichtung in zwei Schritten](https://github.com/joke0071/foliolab-open/issues/690) · W01–W03 in Umsetzung.** W01–W07 bezeichnen die Teile von #690. Für W01–W03 gibt es keine Releasezusage.
 
 **Ziel für den Alltag.** Auf der Übersicht sind Wert, Datenstand und höchstens eine dringende Aktion sichtbar. Die Details liegen in den vorhandenen fünf Reitern. Ein Nutzer kann Bestände ohne Historie führen und später nur geänderte Quellen ergänzen. Keine zusätzliche Pflichtverbindung und keine zweite Finanzberechnung.
 
