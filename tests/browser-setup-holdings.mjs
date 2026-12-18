@@ -145,8 +145,21 @@ for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
   for(const [start,end] of [['2025-03-01','2026-03-01'],['2025-02-01','2026-02-01'],['','2026-02-01'],['','']]){
    await clickDisclosed(edit);
    await el('#cashTermsDisclosure').evaluate(e=>e.open=true);
-   await el('#termStartDate').fill(start);await el('#termMaturityDate').fill(end);
-   await el('#saveDialog').click();await el('#editDialog').waitFor({state:'hidden'});
+   for(const [id,value] of [['termStartDate',start],['termMaturityDate',end]]){
+    const input=el('#'+id);
+    await input.fill(value);
+    const actual=await input.evaluate(x=>({value:x.value,valid:x.checkValidity(),message:x.validationMessage}));
+    assert.deepEqual(actual,{value,valid:true,message:''},engine+' · '+id+' · '+(value||'remove date'));
+   }
+   await el('#saveDialog').click();
+   try{await el('#editDialog').waitFor({state:'hidden'});}
+   catch(error){
+    const detail=await el('#editorForm').evaluate(form=>({
+     message:form.querySelector('#dialogError')?.textContent,
+     invalid:[...form.querySelectorAll('input:invalid')].map(x=>[x.id,x.validationMessage])
+    }));
+    throw Error(engine+' · contract edit '+start+' / '+end+' · '+JSON.stringify(detail),{cause:error});
+   }
    const after=JSON.parse((await read()).raw);
    assert.deepEqual(after.accounts.map(a=>a.id),model.accounts.map(a=>a.id));
    assert.deepEqual(after.accounts.slice(1),model.accounts.slice(1));
