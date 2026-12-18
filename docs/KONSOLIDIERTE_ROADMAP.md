@@ -128,6 +128,32 @@ Die verlinkten Issues führen den jeweiligen PR und den aktuellen Freigabestand.
 **Optionen nach Feedback.** Begründeter Importstatus hat hohen Nutzen bei geringem Aufwand. Eine Ergebnisaufschlüsselung hilft bei Umschichtungen und kostet mittleren Aufwand. Kopierte Depotzeilen erfordern zusätzliche Format- und Herkunftsprüfungen bei begrenztem Nutzen. Die letzte Übernahme rückgängig zu machen hat hohen Nutzen und erfordert die Prüfung aller Folgeänderungen. Regelmäßige Wallet-Schnappschüsse erleichtern den Abgleich bei mittlerem Aufwand, lassen aber die Herkunft einzelner Bewegungen offen.
 
 
+### Alltagstauglichkeit · UX01 bis UX09
+
+**Status · geplant.** Zuerst [#689 · Übersicht und fünf Reiter](https://github.com/joke0071/foliolab-open/issues/689) und [#690 · Einrichtung in zwei Schritten](https://github.com/joke0071/foliolab-open/issues/690) berücksichtigen. W01–W07 bezeichnen die Teile von #690. Die folgende Reihenfolge richtet sich nach Abhängigkeiten. Sie ergänzt den bestehenden Arbeitsplan. Die Freigaben für dauerhafte Depotübernahme (#686) und Wallet-Bewertung (#687) bleiben separat. Unabhängige Ansichten lassen sich mit synthetischen Daten prüfen.
+
+**Ziel für den Alltag.** Auf der Übersicht sind Wert, Datenstand und höchstens eine dringende Aktion sichtbar. Die Details liegen in den vorhandenen fünf Reitern. Ein Nutzer kann Bestände ohne Historie führen und später nur geänderte Quellen ergänzen. Keine zusätzliche Pflichtverbindung und keine zweite Finanzberechnung.
+
+| Paket | Ziel und Abnahme | Grundlage |
+|---|---|---|
+| [UX02 · Datenstand](https://github.com/joke0071/foliolab-open/issues/693) · P1 | Kursdatum, bestätigten Bestand, Historie und letzte Sicherung einzeln zeigen. Bei aktuellen Kursen und altem Bestand bleibt der Hinweis erhalten. | #689, W06 |
+| [UX03 · Fehler beheben](https://github.com/joke0071/foliolab-open/issues/692) · P1 | Vom Hinweis zur Ursache und zurück. Nur die betroffene Quelle neu prüfen. Filter, Zeitraum und gültige Werte erhalten. | UX02, #257 |
+| [UX04 · Sicher zurücknehmen](https://github.com/joke0071/foliolab-open/issues/694) · P1 | Vor Sammeländerungen Ausgangsrevision absichern, Abbruch und Rücknahme mit Folgeänderungen prüfen. Bestehende Sicherungswege nutzen. | #165, #254, #255, #686 |
+| [UX01 · Monatsabgleich](https://github.com/joke0071/foliolab-open/issues/691) · P1 | W07 um eine gemeinsame Änderungsliste ergänzen. Mehrere Ausführungen bündeln, technische Buchungen erklären und nur bestätigte Änderungen übernehmen. | UX02–04, W03/W07, #686, #687 |
+| [UX05 · Sparen und Ergebnis](https://github.com/joke0071/foliolab-open/issues/695) · P1 | Die vorhandene Periodenrechnung und Kapitallinie für den gewählten Umfang erklären. Depotkäufe erlauben für sich keinen Rückschluss auf externe Einzahlungen. | SW448, W06, #255 |
+| [UX06 · Beträge verbergen](https://github.com/joke0071/foliolab-open/issues/696) · P2 | Geräteoption für alle fünf Reiter einschließlich Diagrammen, Details und Hintergrundwechsel. Keine verdeckten Werte im zugänglichen Text. | #689, #298 |
+| [UX07 · Termine](https://github.com/joke0071/foliolab-open/issues/698) · P2 | Unter Mehr nur bestätigte Fälligkeiten und gewählte Erinnerungen zeigen. Fehlende Termine bleiben optional. Keine Buchung aus einer Erwartung erzeugen. | UX02, W02, #126, #687 |
+| [UX08 · Strategievergleich](https://github.com/joke0071/foliolab-open/issues/699) · P2 | Lokalen ETF-Vergleich um nachvollziehbaren Umfang, gemeinsame Datenabdeckung und Differenz in Prozentpunkten ergänzen. | UX05, AP46/E09.T, #124 |
+| [UX09 · Einzahlungsplanung](https://github.com/joke0071/foliolab-open/issues/697) · P3 | Vorhandene Zielgewichte und Vorschau leichter auffindbar machen. Budget und Centrest erklären, ohne Verkäufe, Orders oder Buchungen auszulösen. | UX01, AP48/Q04.Z und Q04.S |
+
+**Abnahme im Zusammenhang.** Auf Mobilgerät und Desktop mit synthetischen Daten messen. Die Zeitwerte sind Ziele für die Bedienung und keine bereits erzielten Testergebnisse.
+
+- **Täglich** · In zehn Sekunden erkennen, ob eine Aktion nötig ist. Einen veralteten Bestand bei frischem Kurs und ein Wochenende ohne neuen Börsenkurs getrennt testen.
+- **Monatlich** · Bei bereitliegenden Quellen in zwei Minuten mehrere Ausführungstage, eine unveränderte Wallet und ein geändertes Guthaben prüfen. Wartezeit externer Dienste getrennt ausweisen. Ein erneuter Import ändert nach bestätigter Übernahme nichts.
+- **Bei Änderungen** · Eine fällige Anlage prüfen, eine Korrektur zurücknehmen und den Stand nach Neustart verifizieren. Geldflüsse, Bestände und Ergebnis bleiben nachvollziehbar. Kein automatischer Zugriff auf private Konten für die Abnahme.
+
+Je Paket vorhandene Funktionen zuerst gegen die Kriterien prüfen. Nur offene Teile umsetzen. Automatische Tests, Sichtprüfung und persönliche Abnahme getrennt im zugehörigen Issue festhalten.
+
 ### Verbindlicher Arbeitsplan ab 13. Dezember 2026
 
 Dieser Plan hat Vorrang vor historischen Rückstellungen. Die folgenden Ziele sind keine pauschalen Fertigmeldungen. Produktstand, synthetische Prüfungen und externe Abnahme werden getrennt geführt. Eine Dokumentationsänderung reduziert den Restumfang nicht.
