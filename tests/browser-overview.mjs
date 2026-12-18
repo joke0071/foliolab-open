@@ -19,11 +19,20 @@ for(const name of (process.env.OVERVIEW_ENGINES||process.env.UI_QUALITY_ENGINES|
   }));
   Object.assign(rows[0],{momentum:.05,volatility:.2});
   const base='http://127.0.0.1:4173/';
-  await page.route('**/*',route=>{
-   const url=route.request().url();
-   if(url===base+'api/market'){requests.push(url);return route.fulfill({json:{version:1,rows}});}
-   if(!url.startsWith(base)){errors.push('unexpected external request');return route.abort();}
-   return route.continue();
+  // WebKit can bypass Playwright routing on a worker-controlled reload.
+  // Mock only the market GET at the app's fetch boundary, retaining the real worker and cache.
+  await page.exposeFunction('overviewMarketReport',url=>{requests.push(url);return {version:1,rows};});
+  await page.addInitScript(()=>{
+   const fetch=window.fetch.bind(window);
+   window.fetch=async(input,init)=>{
+    const url=new URL(input instanceof Request?input.url:input,location.href);
+    if(url.href===location.origin+'/api/market'&&new Request(input,init).method==='GET')
+     return new Response(JSON.stringify(await window.overviewMarketReport(url.href)),{headers:{'Content-Type':'application/json'}});
+    return fetch(input,init);
+   };
+  });
+  await page.route(url=>url.origin!==new URL(base).origin||url.pathname==='/api/market',route=>{
+   errors.push('unexpected external or unmocked market request');return route.abort();
   });
   const el=selector=>page.locator(selector);
   const ready=()=>page.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
@@ -200,7 +209,7 @@ for(const name of (process.env.OVERVIEW_ENGINES||process.env.UI_QUALITY_ENGINES|
    await fits('more');await capture(width+'-more');
    await nav('dashboard');assert.deepEqual(await state(),before);
   }
-  assert.equal(requests.length,1);
+  assert.deepEqual(requests,[base+'api/market']);
   assert.deepEqual(errors,[]);
   console.log(name,'overview and five tabs PASS');
  }finally{await browser.close();}
