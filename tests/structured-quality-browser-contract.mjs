@@ -23,10 +23,10 @@ export async function structuredQualityBrowserContract({p,nav,record,scan,engine
    assert.equal(await p.locator('.dashboard-providers>#dashboardReview').count(),1,'review is available beside accounts and depots');
    const box=await entry.boundingBox();
    if(width<=720){
-    assert.equal(box,null,'mobile overview gives this space to the allocation switch');
+    assert.equal(box,null,'mobile retains the review in Positions');
     assert.deepEqual(await p.locator('#mobilePortfolioHead #overviewMode:visible button').allTextContents(),['Depot','Markt']);
-    const buttons=p.locator('#mobilePortfolioHead .allocation-units:visible button');
-    assert.deepEqual(await buttons.allTextContents(),['€','%']);
+    assert.equal(await p.locator('[data-allocation-unit]').count(),0);
+    assert.match(await p.locator('#allocationHead').innerText(),/€[\s\S]*(?:%|–)/);
     assert.equal(await p.locator('#mobileHeader').getByText(/^Gewinn/).filter({visible:true}).count(),0);
    }else if(!count){assert.equal(box,null,'zero warnings occupy no layout space');assert.ok(await entry.evaluate(el=>el.hidden));}
    else{
@@ -49,7 +49,7 @@ export async function structuredQualityBrowserContract({p,nav,record,scan,engine
   await p.setViewportSize({width:320,height:800});
   await p.evaluate(()=>{const nodes=[...document.querySelectorAll('#dashboardPage, #dashboardPage *, #mobilePortfolioHead, #mobilePortfolioHead *')],sizes=nodes.map(el=>parseFloat(getComputedStyle(el).fontSize));nodes.forEach((el,i)=>el.style.fontSize=sizes[i]*2+'px');});
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'200% computed text reflows without horizontal overflow');
-  assert.ok(await p.locator('#mobilePortfolioHead .allocation-units').evaluate(el=>[...el.querySelectorAll('button,summary')].filter(n=>n.getBoundingClientRect().width&&n.getBoundingClientRect().height).every(n=>{const b=n.getBoundingClientRect(),r=document.createRange();r.selectNodeContents(n);return [...r.getClientRects()].every(t=>t.width===0||t.left>=b.left-1&&t.right<=b.right+1);})), '200% period labels stay inside their own targets');
+  assert.ok(await p.locator('#overviewMode').evaluate(el=>[...el.querySelectorAll('button,summary')].filter(n=>n.getBoundingClientRect().width&&n.getBoundingClientRect().height).every(n=>{const b=n.getBoundingClientRect(),r=document.createRange();r.selectNodeContents(n);return [...r.getClientRects()].every(t=>t.width===0||t.left>=b.left-1&&t.right<=b.right+1);})), '200% overview labels stay inside their own targets');
   await scan('UI-R3 200% review '+count);await p.screenshot({path:`${out}/${engine}-r3-${count}-200pct.png`,fullPage:true});
   assert.deepEqual(await record(),untouched,'review navigation and visual stress preserve exact portfolio bytes/revision');
  }

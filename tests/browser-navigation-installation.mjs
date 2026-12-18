@@ -128,7 +128,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await layout.setViewportSize({width,height:900});await nav(layout,'dashboard');
    assert.equal(await layout.locator('#providerOverview').count(),1);assert.equal(await layout.locator('#allocationHead').count(),1);
    assert.ok(await layout.locator('#allocationHead .summary-bar').isVisible());
-   if(width===1440){assert.ok(await layout.locator('.dashboard-overview').evaluate(e=>{const history=e.querySelector('.dashboard-history').getBoundingClientRect(),side=e.querySelector('.dashboard-side').getBoundingClientRect();return history.bottom<=side.top&&Math.abs(history.left-side.left)<2;}));assert.equal(await layout.locator('#sidebarNav button.active').evaluate(e=>getComputedStyle(e).boxShadow),'none');assert.equal(await layout.locator('#sidebarNav button.active span').evaluate(e=>getComputedStyle(e).textDecorationLine),'none');}
+   if(width===1440){assert.ok(await layout.locator('.dashboard-overview').evaluate(e=>{const history=e.querySelector('.dashboard-history:not([hidden]),#miniReview:not([hidden])').getBoundingClientRect(),side=e.querySelector('.dashboard-side').getBoundingClientRect();return (history.height&&history.bottom<=side.top+1||history.top===side.top)&&Math.abs(history.left-side.left)<2;}));assert.equal(await layout.locator('#sidebarNav button.active').evaluate(e=>getComputedStyle(e).boxShadow),'none');assert.equal(await layout.locator('#sidebarNav button.active span').evaluate(e=>getComputedStyle(e).textDecorationLine),'none');}
    await layout.locator('#providerOverview details').evaluateAll(es=>es.forEach(e=>e.open=true));
    const unknown=layout.locator('.asset-jump[data-position-id=nav-unknown]');
    assert.match(await unknown.innerText(),/Synthetic USD with unknown FX[\s\S]*Nicht bewertet/);
@@ -187,7 +187,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   checks.push('five widths; long provider/account/position names and large amounts; graph/allocation/accounts arrangement; compact disclosures/CSV retained; axe/overflow; exact IDB record unchanged');
   for(const width of [980,1180]){
    await layout.setViewportSize({width,height:900});await nav(layout,'dashboard');
-   assert.ok(await layout.locator('.dashboard-overview').evaluate(root=>{const chart=root.querySelector('.dashboard-history').getBoundingClientRect(),accounts=root.querySelector('.dashboard-providers').getBoundingClientRect();return chart.bottom<=accounts.top&&Math.abs(chart.left-accounts.left)<2;}),'chart and accounts share the content gutter');await scan(layout);assert.deepEqual(await record(layout),stored);
+   assert.ok(await layout.locator('.dashboard-overview').evaluate(root=>{const chart=root.querySelector('.dashboard-history:not([hidden]),#miniReview:not([hidden])').getBoundingClientRect(),accounts=root.querySelector('.dashboard-providers').getBoundingClientRect();return chart.bottom<=accounts.top&&Math.abs(chart.left-accounts.left)<2;}),'chart and accounts share the content gutter');await scan(layout);assert.deepEqual(await record(layout),stored);
   }
   checks.push('980/1180 grid breakpoint edges; natural card alignment; no overflow or portfolio writes');
   // Isolated DOM controls use the very same measurement function. No app data

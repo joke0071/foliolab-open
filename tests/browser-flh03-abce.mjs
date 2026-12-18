@@ -45,7 +45,10 @@ for(const engine of (process.env.FLH03_ABCE_ENGINES||'chromium').split(',')){
     for(const colorScheme of ['dark','light']){
      await p.emulateMedia({colorScheme});
      await p.waitForFunction(scheme=>document.documentElement.dataset.theme===scheme,colorScheme);
-     await p.locator('#overviewMode').evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished)));
+     // The overview switch now changes colours instantly. The recovery controls
+     // and navigation still transition independently when the theme changes.
+     await p.locator('#overviewMode,#mobileNav,#downloadRaw,#recoverBackup').evaluateAll(controls=>
+      Promise.all(controls.flatMap(el=>el.getAnimations({subtree:true})).map(a=>a.finished)));
      for(const mode of ['market','depot']){
       await p.locator('[data-overview-mode='+mode+']').press('Enter');
       assert.equal(await p.locator('#marketPanel').isVisible(),false);
@@ -108,10 +111,22 @@ for(const engine of (process.env.FLH03_ABCE_ENGINES||'chromium').split(',')){
    executeTransaction(m,{positionId:'etf',cashPositionId:'cash',date:'2023-01-02',type:'buy',quantity:6,unitPrice:100,feeEUR:1,taxEUR:0});m.openingPositions.find(p=>p.positionId==='cash').asOf='2023-01-01';m.priceHistories.etf={currency:'EUR',source:'CSV (selbst geprüft)',points:[{date:'2023-01-02',total:100},{date:'2023-01-03',total:110}]};
    const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();
   },base);
+  const setCashStart=asOf=>p.evaluate(async ({base,asOf})=>{
+   const {PortfolioStorage}=await import(new URL('src/browser-portfolio-storage.js',base));
+   const s=new PortfolioStorage(),m=await s.initialize();
+   m.openingPositions.find(p=>p.positionId==='cash').asOf=asOf;await s.save(m);s.close();
+  },{base,asOf});
+  // The ETF's zero opening is evidenced only from its first movement on Jan 2.
+  await p.reload();await nav('dashboard');const incomplete=await read();
+  assert.equal(await p.locator('#dashboardChange').innerText(),'–');
+  assert.match(await p.locator('#dashboardChangeHint').innerText(),/Beginn des Zeitraums/);
+  assert.ok(await p.locator('#miniReview').isVisible());assert.deepEqual(await read(),incomplete);
+  await setCashStart('2023-01-02');
   await p.reload();await nav('dashboard');const proven=await read();
-  assert.match(await p.locator('.dashboard-change').last().innerText(),/60,00/);assert.match(await p.locator('.dashboard-change').last().innerText(),/inkl. Geldflüsse · keine Rendite/);
+  assert.deepEqual(await p.locator('#miniChart .chart-plot').evaluate(el=>JSON.parse(el.dataset.chartPoints).map(p=>p.value.replace(/\s/g,''))),['999,00€','1.059,00€']);
+  assert.match(await p.locator('#dashboardChange').innerText(),/^\+60,00\s*€$/);assert.match(await p.locator('.dashboard-change').last().innerText(),/inkl. Geldflüsse · keine Rendite/);
   assert.ok(!(await p.locator('.dashboard-change').innerText()).includes('Stichtage nötig'));assert.deepEqual(await read(),proven);
-  await p.evaluate(async base=>{const {PortfolioStorage}=await import(new URL('src/browser-portfolio-storage.js',base));const s=new PortfolioStorage(),m=await s.initialize();m.openingPositions.find(p=>p.positionId==='cash').asOf=null;await s.save(m);s.close();},base);
+  await setCashStart(null);
   await p.reload();await nav('dashboard');assert.match(await p.locator('.dashboard-change').last().innerText(),/Teilportfolio/);assert.equal(await p.locator('#dashboardChange').innerText(),'–');
   await p.evaluate(async ({base,record})=>{const {PortfolioStorage}=await import(new URL('src/browser-portfolio-storage.js',base)),{safeImport}=await import(new URL('src/model.js',base));const s=new PortfolioStorage();await s.initialize();const m=safeImport(JSON.parse(record.raw));m.settings=record.settings;await s.save(m);s.close();},{base,record:proven});
   await p.reload();await nav('dashboard');const provenRestored=await read();

@@ -14,6 +14,8 @@ const sharedCrossRun=process.env.GITHUB_JOB==='quality-cross'&&process.env.UI_QU
 const dedicatedCrossChecks=new Set(['./browser-flatex-native-ui.mjs','./browser-flatex-native-commit.mjs']);
 for(const check of [
  ...(process.env.UI_QUALITY_SCREENSHOTS==='1'?['./browser-material-matrix.mjs']:[]),
+ // The overview matrix uses only synthetic local responses, including market data.
+ ...(!process.env.UI_QUALITY_BASE?['./browser-overview.mjs']:[]),
  './browser-card29-cmc-private.mjs',
  './browser-local-cmc.mjs',
  './browser-md3-empty-states.mjs',

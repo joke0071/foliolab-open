@@ -350,7 +350,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await assertMoreHeader(width,true);
    await go('dashboard');
    await hidden('#onboarding');
-   await assertMobileContentWidth('.dashboard-history');
+   await assertMobileContentWidth('.dashboard-overview');
+   await visible('#miniReview');
   }
   await go('positions');await page.locator('#addWizard').click();
   await visible('#wizardDialog');

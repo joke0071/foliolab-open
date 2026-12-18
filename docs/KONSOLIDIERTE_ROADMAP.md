@@ -132,6 +132,8 @@ Die verlinkten Issues führen den jeweiligen PR und den aktuellen Freigabestand.
 
 **Status · geplant.** Zuerst [#689 · Übersicht und fünf Reiter](https://github.com/joke0071/foliolab-open/issues/689) und [#690 · Einrichtung in zwei Schritten](https://github.com/joke0071/foliolab-open/issues/690) berücksichtigen. W01–W07 bezeichnen die Teile von #690. Die folgende Reihenfolge richtet sich nach Abhängigkeiten. Sie ergänzt den bestehenden Arbeitsplan. Die Freigaben für dauerhafte Depotübernahme (#686) und Wallet-Bewertung (#687) bleiben separat. Unabhängige Ansichten lassen sich mit synthetischen Daten prüfen.
 
+**#689 · Zur Prüfung.** Depot und Markt zeigen Beträge und Anteile zusammen. In der Marktansicht stehen sieben Skalen neben dem Verlauf oder mobil vor der Aufteilung. Bei fehlenden Bewertungen führt „Prüfen“ zur vorhandenen Diagnose. Der [Browsercheck](../tests/browser-overview.mjs) deckt die fünf Reiter mit synthetischen Daten ab. Für die visuelle Abnahme liegen [Beispiele für Mobilgerät und Desktop](release-evidence/overview-689/) vor. #690 und UX01–UX09 bleiben geplant.
+
 **Ziel für den Alltag.** Auf der Übersicht sind Wert, Datenstand und höchstens eine dringende Aktion sichtbar. Die Details liegen in den vorhandenen fünf Reitern. Ein Nutzer kann Bestände ohne Historie führen und später nur geänderte Quellen ergänzen. Keine zusätzliche Pflichtverbindung und keine zweite Finanzberechnung.
 
 | Paket | Ziel und Abnahme | Grundlage |

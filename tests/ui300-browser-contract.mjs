@@ -23,7 +23,7 @@ export async function ui300BrowserContract({p,nav,record,scan,engine,scans}){
  assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'','healthy sidebar has no permanent success card');
  assert.equal(await p.locator('.sidebar-bottom:visible').count(),0,'no visible success replacement');
  assert.equal(await p.getByText('Unabhängig · Ohne Benutzerkonto',{exact:true}).count(),0,'redundant account subtitle removed');
- const compactTitles=['Vermögensverlauf','Meine Konten und Depots'];
+ const compactTitles=['Vermögensverlauf','Konten & Depots'];
  const out='artifacts/gates/ui300';await mkdir(out,{recursive:true});
  for(const width of [320,360,390,412,430,768,1440]){
   await p.setViewportSize({width,height:800});await nav('dashboard');
@@ -77,7 +77,7 @@ export async function ui300BrowserContract({p,nav,record,scan,engine,scans}){
   }
   assert.equal(await p.locator('#dashboardReview').isVisible(),false,'zero review groups means no chip');
   assert.equal(await p.locator('#pageKicker').isVisible(),false);
-  assert.equal(await p.locator('[data-mini-range]').count(),0);
+  assert.equal(await p.locator('[data-mini-range]').count(),8);
   assert.match(await p.locator('#totalValue').innerText(),/130,00/);
   assert.match(await p.locator('#dashboardChange').innerText(),/\+.*30,00/,'whole selected period, not last two observations');
   const label=day=>new Intl.DateTimeFormat('de-AT',{day:'2-digit',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z'));

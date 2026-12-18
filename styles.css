@@ -2004,7 +2004,7 @@
 .dashboard-providers .provider-l>div{min-width:0}
 .dashboard-providers .provider-mark{width:30px;height:30px;border-radius:8px;font-size:13px}
 .dashboard-providers .provider-name{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;font-size:12px;line-height:1.35}
-.dashboard-providers .provider-note{font-size:10px;line-height:1.4;overflow-wrap:anywhere}
+.dashboard-providers :is(.provider-caption,.provider-note){color:var(--muted);font-size:.75rem;line-height:1.4;overflow-wrap:anywhere}
 #dashboardPage .dashboard-providers .provider-total{font-size:13px;line-height:1.35;max-width:none;overflow-wrap:anywhere}
 .dashboard-providers .aggregate-provider-note{grid-column:1/-1}
 #dashboardPage .dashboard-providers .aggregate-account-value{min-width:0;max-width:50%;flex-shrink:1}
@@ -2337,7 +2337,6 @@ dialog .icon-close {
  :is(button[aria-pressed="true"],details.has-active>summary,details[open]>summary) {
  background:var(--tonal);color:var(--on-tonal);font-weight:720
 }
-#miniChartPeriods {--tonal:#d3e2ff}
 #miniChartPeriods button:disabled {opacity:.55}
 
 .chart-plot {--chart-series:var(--primary);--chart-area:var(--tonal);--chart-grid:var(--line)}
@@ -2727,7 +2726,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .summary-line{justify-content:space-between}
 .summary-line small,#historyGainNote,.summary-label,.summary-classes small{color:var(--muted);font-size:.8125rem}
 .summary-units{display:inline-flex;gap:0;padding:2px;border-radius:12px;background:var(--surface)}
-.dashboard-current .allocation-units{display:none}
 .summary-units button,.summary-chips button,.summary-review{border:0;background:transparent;color:var(--ink);font:inherit;min-height:44px;min-width:44px;padding:4px 8px;border-radius:10px}
 .summary-units button[aria-pressed=true],.summary-chips button[aria-pressed=true]{color:var(--on-tonal);background:var(--tonal);font-weight:700}
 #historyValueMetric:not([hidden]){display:block}
@@ -2753,7 +2751,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #mobilePortfolioHead #totalHint{order:1}
  #mobilePortfolioHead #totalValue{max-width:100%}
  #mobilePortfolioHead #dashboardReview{display:none}
- #mobilePortfolioHead .allocation-units{display:inline-flex;margin-inline-start:auto}
  #mobilePortfolioHead #totalHint:empty{display:none}
  #mobileHeader .dashboard-change,#dashboardPage .dashboard-allocation{display:none}
  #mobileHeader #historyValueMetric{margin:0}
@@ -2761,7 +2758,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #allocationHead .summary-bar{margin:6px 0 2px}
  #allocationHead .summary-classes{display:flex;flex-wrap:wrap;align-items:start;gap:4px 10px}
  #allocationHead .summary-classes>span{flex:1 0 auto;max-width:100%}
- #allocationHead .summary-classes b{white-space:nowrap;max-width:100%;overflow-x:auto}
+ #allocationHead .summary-classes b{max-width:100%;overflow-wrap:anywhere}
  .summary-bar{display:flex;gap:1px;height:8px;overflow:hidden;border-radius:8px;margin-block:10px 7px}
  .summary-classes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(83px,100%),1fr));align-items:start}
  .summary-classes small,.summary-classes b{display:block}
@@ -2988,7 +2985,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #appStartup:not([hidden])+.layout[inert]{visibility:hidden}
 
 /* The width budget at 320px is seven 44px touch targets plus two 6px margins. */
-#overviewModes{min-width:0;color:var(--ink);--market-blue:#2d5f9c}
+#overviewModes,#marketPanel{min-width:0;color:var(--ink);--market-blue:#2d5f9c}
 .overview-mode-row,.market-footer{display:flex;align-items:center;justify-content:space-between;gap:6px}
 #marketTitle{min-width:0}
 .market-heading-line{display:flex;align-items:center;min-width:0}
@@ -2998,19 +2995,18 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #marketHeading{font-size:1rem}
 #marketGrid{display:grid;grid-template-columns:repeat(7,minmax(max(44px,2.75rem),1fr));overflow-x:auto;scroll-snap-type:x proximity;overscroll-behavior-x:contain}
 #marketGrid[data-more-right]{mask-image:linear-gradient(90deg,#000 calc(100% - 14px),transparent)}
-.market-cell{scroll-snap-align:start;display:grid;grid-template-rows:1.75rem auto minmax(.75rem,max-content) auto minmax(.75rem,max-content);justify-items:center;align-content:start;align-items:center;gap:2px;background:transparent;color:inherit;padding:3px 0;border:none;border-radius:8px;font:inherit;min-width:0;min-height:44px;font-variant-numeric:tabular-nums}
+.market-cell{scroll-snap-align:start;display:grid;grid-template-rows:1.75rem auto auto;justify-items:center;align-content:start;align-items:center;gap:2px;background:transparent;color:inherit;padding:3px 0;border:none;border-radius:8px;font:inherit;min-width:0;min-height:44px;font-variant-numeric:tabular-nums}
 .market-label{display:grid;text-align:center;font-size:.6875rem;font-weight:550;line-height:1.2}
 .market-label span,.market-cell b,.market-cell small{white-space:nowrap}
 .market-cell b{font-size:.8125rem;line-height:1.35}
-.market-cell small{min-height:1.2em;font-size:.625rem;color:var(--muted);line-height:1.2}
+.market-cell small{display:none;min-height:1.2em;color:var(--muted);line-height:1.2}
 .market-cell .market-rail{margin-block:4px}
 @media(min-width:360px){
  #marketGrid{grid-template-columns:repeat(7,minmax(max(48px,2.75rem),1fr))}
- .market-cell small{font-size:.6875rem}
 }
 .market-cell.market-old b{text-decoration:underline dotted;text-underline-offset:3px}
 .market-rail{display:block;width:12px;height:48px;border:1px solid #91b0d1;border-radius:12px;background:linear-gradient(#e8f1fc,#f6f9fd);position:relative}
-.market-rail i{position:absolute;inset-inline-start:50%;transform:translate(-50%,50%);width:8px;height:8px;border-radius:50%;background:var(--market-blue)}
+.market-rail i{position:absolute;inset-inline-start:50%;bottom:var(--level);transform:translate(-50%,50%);width:8px;height:8px;border-radius:50%;background:var(--market-blue)}
 .market-footer{align-items:baseline;font-size:.6875rem;color:var(--muted);padding-top:3px;flex-wrap:wrap}
 .market-detail a{color:var(--primary)}
 
@@ -3028,7 +3024,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 @media(min-width:721px){
  #overviewModes{padding:4px 10px;border-radius:12px;background:linear-gradient(110deg,#eaf1ff,#f6f9fd)}
- .dashboard-history .dashboard-current .allocation-units{display:inline-flex;float:right}
  .dashboard-history>#allocationHead .summary-classes{flex-wrap:wrap}
 
 }
@@ -3037,7 +3032,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 .overview-switches{display:grid;gap:2px;margin-inline-start:auto}
 .overview-switches .summary-units{display:grid;grid-template-columns:repeat(2,minmax(44px,1fr));width:100%;margin:0}
 .overview-switches button{padding-inline:6px}
-.overview-market #mobileHeader[data-section=dashboard] .allocation-units{grid-row:4}
 .overview-market #mobileHeader[data-section=dashboard] #allocationHead{grid-row:5}
 #marketInfoToggle{border:0;color:var(--muted);background:transparent;min-width:44px;min-height:44px;font:inherit}
 
@@ -3211,7 +3205,7 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #morePage .settings-glyph svg,#sectionNav a[data-section^=more][aria-current] svg{stroke:currentColor}
 }
 
-#positionOverview>.toolbar[hidden],#overviewModes .allocation-units[hidden],#historyValueMetric .summary-units[hidden],#historyCoverage[hidden]{display:none}
+#positionOverview>.toolbar[hidden],#historyValueMetric .summary-units[hidden],#historyCoverage[hidden]{display:none}
 #mobileContext .position-start-pill{justify-self:end;padding:3px}
 #mobileContext .position-start-pill .action-group{display:flex;align-items:center;flex-wrap:nowrap;gap:2px;margin:0}
 #mobileContext .position-start-pill .responsive-action{display:inline-flex;align-items:center;justify-content:center;gap:3px;width:auto;height:auto;min-height:44px;min-width:44px;margin:0;padding:4px clamp(5px,1.5vw,12px);border:0;border-radius:999px;background:transparent;box-shadow:none;color:var(--on-tonal)}
@@ -3435,7 +3429,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 }
 @media(max-width:400px){
  .system-heading,.system-heading-actions{gap:2px}
- #mobileHeader[data-section] #allocationHead .summary-classes,#mobileHeader[data-section] .position-legend{
+ #mobileHeader[data-section] .position-legend{
   flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin
  }
 
@@ -3508,7 +3502,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
  outline:none;stroke:var(--focus-ring);stroke-width:2px;vector-effect:non-scaling-stroke
 }
 @media(prefers-reduced-motion:no-preference){
- :is(a[href],input,select,textarea,summary,[tabindex],.selection-glyph),#mobileNav button>:is(svg,img){
+ :is(a[href],input,select,textarea,summary,[tabindex],.selection-glyph),#mobileNav button>:is(svg,img),#overviewMode button{
   transition:box-shadow var(--focus-duration) ease
  }
  button{
@@ -4251,17 +4245,53 @@ html[data-theme][data-scrolled] :is(.mobile-brand,.sidebar .brand-actions){
 /* Mode and title share a fixed first row. Only the content beneath changes. */
 #mobileHeader[data-section=dashboard] #overviewModes :is(.overview-mode-row,.overview-switches){display:contents}
 #mobileHeader[data-section=dashboard] #overviewMode{grid-area:1/2}
-#mobileHeader[data-section=dashboard] .dashboard-metrics{grid-area:3/1;margin-top:10px}
+#mobileHeader[data-section=dashboard] .dashboard-metrics{grid-area:3/1/4/-1;margin-top:10px}
 body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard]:has(#dashboardEntry:not([data-filled])) .dashboard-metrics{display:none}
-#mobileHeader[data-section=dashboard] .allocation-units{grid-area:3/2}
-.portfolio-unavailable #mobileHeader[data-section=dashboard] .allocation-units{display:none}
-.portfolio-unavailable #mobileHeader[data-section=dashboard] .dashboard-metrics{grid-column:1/-1}
 #mobileHeader[data-section=dashboard] #allocationHead{grid-area:4/1/5/-1}
-@media(max-width:359px){
- /* Give the full monetary value its own row without changing the title tracks. */
- #mobileHeader[data-section=dashboard] .dashboard-metrics{grid-column:1/-1}
- #mobileHeader[data-section=dashboard] .allocation-units{grid-row:4}
- #mobileHeader[data-section=dashboard] #allocationHead{grid-row:5}
+#allocationHead .summary-classes>span{min-width:0;overflow-wrap:anywhere}
+#allocationHead .summary-classes small{font-variant-numeric:tabular-nums}
+#marketHint{display:block;color:var(--muted);padding:4px 14px 0;font-size:.8125rem}
+#marketPanel [hidden],#dashboardPage :is(.dashboard-history,.dashboard-change,#miniReview)[hidden],
+#dashboardPage #miniChartPeriods:empty{display:none}
+.market-mood .market-rail{background:linear-gradient(to top,#db6457,#f3ce58,#3ca87d);border-color:transparent}
+.market-rail i{box-shadow:0 0 0 2px white}
+.market-cell:focus-visible{outline-offset:-2px}
+#dashboardPage #miniChartPeriods{
+ display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;
+ width:100%;margin:0 0 10px;padding:3px;background:var(--surface-high);border-radius:16px
+}
+#dashboardPage #miniChartPeriods button{
+ min-width:0;min-height:48px;width:100%;height:auto;padding:2px;white-space:normal;
+ font-size:.875rem;overflow-wrap:anywhere;border-radius:13px
+}
+#dashboardPage #miniChartPeriods button.selected[aria-pressed=true]{background:var(--primary);color:var(--on-primary);font-weight:700}
+@container wealth-card (min-width:25rem){
+ #dashboardPage #miniChartPeriods{grid-template-columns:repeat(8,minmax(0,1fr))}
+}
+#dashboardPage #miniReview{justify-self:start;min-height:48px;padding:0;white-space:normal;text-align:left}
+#dashboardPage .dashboard-change{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-bottom:12px;overflow-wrap:anywhere}
+#dashboardPage #dashboardChangeHint{margin:0}
+#dashboardPage .dashboard-providers .compact-panel-head{align-items:center;flex-wrap:wrap}
+#dashboardPage .dashboard-providers .compact-panel-head .link-button{margin-inline-start:auto}
+#dashboardPage .dashboard-providers .provider-row{grid-template-columns:minmax(0,1fr) fit-content(52%) 14px;padding:6px 10px}
+#dashboardPage .dashboard-providers .provider-total{grid-area:1/2;text-align:right;justify-self:end}
+#dashboardPage .dashboard-providers .provider-chevron{grid-area:1/3}
+@media(max-width:430px){
+ #dashboardPage .dashboard-providers .provider-row{grid-template-columns:minmax(0,1fr) 14px;row-gap:2px}
+ #dashboardPage .dashboard-providers .provider-total{grid-area:2/1}
+ #dashboardPage .dashboard-providers .provider-chevron{grid-area:1/2/3/3}
+}
+@media(max-width:720px){
+ body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard] #dashboardEntry .main-header-subtitle{display:none}
+ #mobileHeader[data-section=dashboard] #mobilePortfolioHead{container:overview-head / inline-size}
+ @container overview-head (max-width:14rem){
+  body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard] #dashboardEntry .main-header-title{grid-column:1/-1}
+  body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard] #overviewMode{grid-area:2/1/3/-1;margin:0}
+  #marketHeading{font-size:.875rem}
+ }
+ #mobileHeader[data-section=dashboard] #allocationHead .summary-classes{gap:6px 10px}
+ #mobileHeader[data-section=dashboard] #allocationHead .summary-classes>span{flex:1 1 max-content;max-width:100%}
+ #dashboardPage :is(.dashboard-providers .compact-panel-head h2,.cash-terms-overview.performance-details>summary>span){font-size:1rem}
 }
 #mobileHeader[data-section=dashboard] #marketPanel{
  grid-area:3/1/4/-1;margin:12px 0 0;padding:10px 0 14px;
@@ -4274,7 +4304,10 @@ body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard]:has(#dash
 body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard]:has(#dashboardEntry:not([data-filled])){
  & #mobilePortfolioHead:has(#dashboardEntry){grid-template-rows:minmax(var(--header-title-row),auto) minmax(calc(92px - max(var(--header-title-row),1.25 * var(--header-title-size))),auto)}
  & .main-header-subtitle{align-self:start}
- & #marketPanel{margin-top:24px}
+ @media(max-width:720px){
+  & #mobilePortfolioHead:has(#dashboardEntry){grid-template-rows:minmax(var(--header-title-row),auto) auto}
+  & #marketPanel{margin-top:10px}
+ }
  @media(min-width:721px){& #marketPanel{margin-top:28px}}
 }
 #mobileHeader[data-section=dashboard]:has(#dashboardEntry[data-filled]) #marketPanel{margin-top:10px}
@@ -4287,19 +4320,33 @@ body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard]:has(#dash
 @media(min-width:721px) and (max-width:899px){
  #mobileHeader[data-section=dashboard] #marketPanel{padding-inline:21px}
 }
-@media(min-width:900px){
- #mobileHeader[data-section=dashboard] #marketPanel{
-  padding:clamp(6px,5vw - 39px,14px)
+@media(min-width:1100px){
+ .overview-market #mobileHeader[data-section=dashboard]:has(#dashboardEntry[data-filled]){min-height:0;padding-bottom:0}
+ .overview-market #mainContent:has(#dashboardPage.active #onboarding.hidden){padding-top:12px}
+ .overview-market #dashboardPage .dashboard-overview{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)}
+ .overview-market #dashboardPage .dashboard-side{grid-column:1/-1}
+ .overview-market #dashboardPage .dashboard-history[hidden]~.dashboard-side{grid-area:1/1}
+ .overview-market #dashboardPage .dashboard-history{align-self:stretch}
+ #dashboardPage #miniChart:has(.chart-interactive){height:clamp(240px,21vw,330px)}
+ #dashboardPage #marketPanel{
+  grid-area:1/2;align-self:stretch;padding:10px 16px 14px;
+  background:var(--paper);border-radius:var(--module-radius)
  }
- #marketPanel #marketGrid{grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(5px,4vw - 31px,12px)}
+ #marketPanel .market-heading-line,#marketPanel #marketStatus{padding-inline:0}
+ #marketPanel #marketGrid{grid-template-columns:minmax(0,1fr);gap:4px;overflow:visible}
+ #marketHint{display:none}
  #marketPanel .market-cell{
-  background:color-mix(in srgb,var(--surface) 70%,var(--paper));border-radius:16px;padding-block:10px;
-  grid-template-rows:2rem auto minmax(.9rem,max-content) auto minmax(.9rem,max-content)
+  grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto auto;
+  align-content:center;gap:4px 10px;padding:6px 2px;min-height:54px
  }
- #marketPanel .market-label{font-size:.8125rem}
- #marketPanel .market-cell small{font-size:.75rem}
- #marketPanel .market-cell b{font-size:1rem}
- #marketPanel .market-rail{height:68px;width:12px}
+ #marketPanel .market-label{grid-area:1/1/2/-1;display:flex;flex-wrap:wrap;gap:.3em;justify-self:stretch;font-size:.875rem;padding-right:42%}
+ #marketPanel .market-cell b{grid-area:1/1/2/-1;justify-self:end;font-size:.9375rem;max-width:42%}
+ #marketPanel .market-cell small{display:block;grid-area:2/3;font-size:.75rem}
+ #marketPanel .market-cell small:last-child{grid-area:2/1}
+ #marketPanel .market-cell :is(b,small){white-space:normal;overflow-wrap:anywhere}
+ #marketPanel .market-rail{grid-area:2/2;width:100%;height:10px;margin:0}
+ #marketPanel .market-mood .market-rail{background:linear-gradient(to right,#db6457,#f3ce58,#3ca87d)}
+ #marketPanel .market-rail i{bottom:50%;inset-inline-start:var(--level)}
 }
 
 /* Price gaps use shape and line style as well as a theme-specific colour. */
