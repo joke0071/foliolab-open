@@ -80,6 +80,11 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
      if(!filled){
       if(tab!=='more')assert.ok(Math.abs(box.height-120)<=1,JSON.stringify({engine,width,tab,height:box.height}));
       const [title,description]=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).boundingBox()));
+      if(tab==='dashboard'&&width<=720){
+       assert.ok(title&&!description);
+       assert.equal(await header.locator(entryCopy.dashboard[0]).innerText(),'Übersicht');
+       continue;
+      }
       assert.ok(title&&description,JSON.stringify({engine,width,tab}));
       assert.ok(title.y+title.height<=description.y+1,JSON.stringify({engine,width,tab,title,description}));
       const copy=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).innerText()));
@@ -170,11 +175,12 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
      const header=page.locator('#mobileHeader');
      const box=await header.boundingBox();
      const [title,description]=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).boundingBox()));
-     assert.ok(title&&description&&title.y+title.height<=description.y+1&&description.y+description.height<=box.y+box.height,
+     if(tab==='dashboard'&&width<=720)assert.ok(title&&!description);
+     else assert.ok(title&&description&&title.y+title.height<=description.y+1&&description.y+description.height<=box.y+box.height,
       JSON.stringify({engine,tab,box,title,description}));
      if(tab==='dashboard'){
       const switches=await page.locator('#overviewMode').boundingBox();
-      assert.ok(switches&&title.x+title.width<=switches.x&&switches.y+switches.height<=description.y+1);
+      assert.ok(switches&&(title.x+title.width<=switches.x||title.y+title.height<=switches.y)&&switches.y+switches.height<=(description?.y??box.y+box.height)+1);
       if(width===320)assert.ok(box.height>120);
      }
      // More uses the actual metadata row, with no reserved space for a second status group.

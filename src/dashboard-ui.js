@@ -100,6 +100,9 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
     const items=populated.flatMap(row=>row.positions);
     const providerTotal=items.reduce((sum,p)=>sum+valueEUR(p),0);
     const providerView=aggregateValuePresentation(items,providerTotal,money);
+    const updates=items.flatMap(p=>[p.updatedAt,p.quoteFetchedAt,p.balanceObservedAt]).filter(value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)).map(Date.parse).filter(Number.isFinite);
+    const latest=updates.length?new Intl.DateTimeFormat('de-AT',{dateStyle:'medium',timeStyle:'short'}).format(Math.max(...updates)):'';
+    const status=providerView.missing?'Bewertung offen':items.some(p=>p.priceStatus)?'Kurse prüfen':latest?'Aktualisiert':'Stand unbekannt';
     const positionCount=count=>count+(count===1?' Position':' Positionen');
     const accountPositionsAction=account=>'<button class="link-button" type="button" data-action="view-account" data-id="'+esc(account.id)+'" aria-label="Positionen von '+esc(account.name)+' anzeigen">Positionen →</button>';
     let providerNote=accounts.length+(accounts.length===1?' Konto':' Konten');
@@ -152,9 +155,9 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
     const open=expanded.has(provider.id)?' open':'';
     return '<details class="provider-accordion" data-provider-id="'+esc(provider.id)+'"'+open+'>'+
       '<summary class="provider-row"><div class="provider-l">'+accountMark(provider.name,accountPalette(items),esc)+
-      '<div><div class="provider-name">'+esc(provider.name)+'</div><div class="provider-note">'+esc(providerNote)+'</div></div></div>'+
+      '<div><div class="provider-name">'+esc(provider.name)+'</div><div class="provider-caption"><span class="provider-note">'+esc(providerNote)+'</span>'+(items.length?' · '+status:'')+'</div></div></div>'+
       '<span class="provider-total">'+esc(providerView.value)+'</span><span class="provider-chevron" aria-hidden="true"></span>'+(providerView.note?'<span class="aggregate-provider-note">'+esc(providerView.note)+'</span>':'')+'</summary>'+
-      '<div class="provider-detail">'+((rows+emptyRows)||'<p class="small-help">Noch keine Konten angelegt.</p>')+'</div></details>';
+      '<div class="provider-detail">'+(latest?'<p class="small-help">Letzte Aktualisierung einer Position · '+esc(latest)+'</p>':'')+((rows+emptyRows)||'<p class="small-help">Noch keine Konten angelegt.</p>')+'</div></details>';
   }).join('');
 }
 

@@ -61,7 +61,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
       }else{
        await geometry('#dashboardPage .link-button');
        assert.equal(await p.locator('#onboarding').isVisible(),false);
-        const unit=p.locator('[data-allocation-unit=eur]');await unit.click();
+        const unit=p.locator('[data-overview-mode=depot]');await unit.click();
         assert.match(await p.locator('.summary-classes').innerText(),/1[.\s]010,00/);
         await p.keyboard.press('Tab');await unit.focus();assert.ok(await unit.evaluate(el=>el.matches(':focus-visible')));
        await p.screenshot({path:out+'/'+engine+'-focus-'+width+'.png'});

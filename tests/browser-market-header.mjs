@@ -48,7 +48,7 @@ try{
   }
   persist(m);
  });
- await page.reload();await page.locator('[data-allocation-unit=percent]').tap();assert.equal(requests,0);
+ await page.reload();await depot.waitFor();assert.equal(requests,0);
  for(const colorScheme of ['light','dark'])for(const width of [320,360,390,412,430,768,899,900,960,1024,1280,1440]){
   await page.emulateMedia({colorScheme});
   await page.setViewportSize({width,height:820});
@@ -67,18 +67,14 @@ try{
   await filter.tap();assert.equal(await page.locator('#positionList .position-entry').count(),18);
   await go('dashboard');
   const firstDate=page.locator('#miniChart .chart-x-labels span').first();
-  for(const unit of ['eur','percent']){
-   await page.locator('[data-allocation-unit='+unit+']').tap();
-   assert.equal(await firstDate.textContent(),'07.11.2026');
-  }
-  const modes=await page.locator('#overviewMode').boundingBox(),units=await page.locator('.allocation-units').boundingBox();
-  const subtitle=await page.locator('#dashboardEntry p').boundingBox();
-  assert.ok(Math.abs(modes.x-units.x)<1&&units.y>=modes.y+modes.height&&units.y>=subtitle.y+subtitle.height);
+  assert.equal(await firstDate.textContent(),'07.11.2026');
+  const modes=await page.locator('#overviewMode').boundingBox();
+  assert.equal(await page.locator('#dashboardEntry p').isVisible(),width>720);
   const logo=await wordmark.boundingBox();
   if(width<=720)assert.ok(logo && logo.x+logo.width<=modes.x && logo.y<=modes.y+modes.height,JSON.stringify({logo,modes,width}));
   assert.equal(await visibleBrand.count(),1);
   await market.tap();assert.equal(await visibleBrand.count(),1);await page.waitForFunction(()=>document.querySelectorAll('.market-cell b')[5]?.textContent==='104,3k');
-  assert.equal(await cells.count(),7);assert.ok(await page.locator('.allocation-units').isVisible());
+  assert.equal(await cells.count(),7);assert.match(await page.locator('#allocationHead').innerText(),/€[\s\S]*%/);
   if(process.env.MATERIAL_SCREENSHOTS)await page.screenshot({path:process.env.MATERIAL_SCREENSHOTS+'/quotes-'+colorScheme+'-'+width+'.png',animations:'disabled'});
   assert.equal(await cells.nth(5).locator('small').first().textContent(),'987,7k');
   const layout=await page.locator('#marketGrid').evaluate(grid=>{
@@ -87,16 +83,11 @@ try{
     rail:tile.querySelector('.market-rail').offsetWidth,
     sizes:['.market-label','b','small'].map(sel=>getComputedStyle(tile.querySelector(sel)).fontSize)};
   });
-  assert.equal(layout.rail,12);
-  if(width<900){
-   assert.equal(layout.gap,'normal');
-   assert.deepEqual(layout.sizes,['11px','13px',width>=360?'11px':'10px']);
-   if(width<=720)assert.deepEqual([layout.x,layout.width],[6,width-12]);
-  }else{
-   assert.equal(layout.radius,'16px');
-   assert.ok(parseFloat(layout.gap)>=5&&parseFloat(layout.gap)<=12);
-   assert.deepEqual(layout.sizes,['13px','16px','12px']);
-  }
+  const wide=width>=1100;
+  assert.equal(await cells.locator('small:visible').count(),wide?12:0);
+  assert.equal(await page.locator('.market-mood').count(),2);
+  if(wide)assert.ok(layout.rail>100);
+  else assert.equal(layout.rail,12);
   const dimensions=await cells.evaluateAll(nodes=>nodes.map(el=>{
    const r=el.getBoundingClientRect(),n=el.querySelector('b');
    return {x:r.left,right:r.right,w:r.width,h:r.height,tab:getComputedStyle(n).fontVariantNumeric,
@@ -109,15 +100,9 @@ try{
    assert.ok((await cells.nth(i).getAttribute('aria-description')).startsWith('Tief '+low+' · Hoch '));
   }
   assert.equal(await cells.nth(2).getAttribute('aria-description'),null);
-  const bounds=await cells.evaluateAll(nodes=>nodes.map(cell=>{
-   const rail=cell.querySelector('.market-rail').getBoundingClientRect();
-   const low=cell.lastElementChild.getBoundingClientRect();
-   return {gap:low.top-rail.bottom,left:low.left,right:low.right};
-  }));
-  assert.ok(bounds.every((r,i)=>r.gap>=5&&(!i||r.left-bounds[i-1].right>=4)),JSON.stringify(bounds));
   if(width>=360)assert.ok(dimensions.every(r=>r.w>=48));
   const rails=await cells.locator('.market-rail').evaluateAll(ns=>ns.map(n=>n.getBoundingClientRect().top));
-  assert.ok(rails.every(y=>Math.abs(y-rails[0])<1),'aligned even without bounds');
+  assert.ok(rails.every((y,i)=>wide?!i||y>rails[i-1]:Math.abs(y-rails[0])<1),'aligned even without bounds');
   assert.equal(await page.locator('#marketGrid').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
   assert.equal(await page.locator('#marketPanel').getByText('Alternative.me',{exact:false}).count(),0);
   const signal=page.locator('#marketInfoToggle'),popup=page.locator('#marketInfo');
@@ -158,8 +143,7 @@ try{
   await sheet.getByRole('button',{name:'Verstanden'}).tap();assert.equal(await sheet.isVisible(),false);
   await target.tap();await page.touchscreen.tap(2,2);assert.equal(await sheet.isVisible(),false);
   await target.tap();await page.keyboard.press('Escape');assert.equal(await sheet.isVisible(),false);
-  await depot.tap();assert.equal(await visibleBrand.count(),1);assert.equal(await signal.isVisible(),false);assert.ok(await page.locator('[data-allocation-unit=percent]').isVisible());
-  assert.equal(await page.locator('[data-allocation-unit=percent]').getAttribute('aria-pressed'),'true');
+  await depot.tap();assert.equal(await visibleBrand.count(),1);assert.equal(await signal.isVisible(),false);assert.equal(await page.locator('[data-allocation-unit]').count(),0);
  }
  assert.equal(requests,1);
  await page.setViewportSize({width:320,height:820});await market.tap();

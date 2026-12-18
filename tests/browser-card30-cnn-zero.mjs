@@ -93,7 +93,7 @@ try {
   assert.deepEqual(baseline.allocation.slices.map(({value, percent}) => [value, percent]), [[75, 75], [25, 25]]);
   await page.getByRole('button', {name: 'Markt', exact: true}).press('Enter');
   const cnn = page.getByRole('button', {name: 'CNN Fear & Greed · Testvorschau · 0 · 03.12.2026 · Details'});
-  const us = page.getByRole('button', {name: 'US-Aktienstimmung · 66 · 04.12.2026 · Details'});
+  const us = page.getByRole('button', {name: 'US-Aktienstimmung · Fear & Greed (FolioLab) · 66 · 04.12.2026 · Details'});
   const crypto = page.getByRole('button', {name: 'Krypto Fear & Greed · 31 · 05.12.2026 · Details'});
   await cnn.waitFor();
   assert.equal(reports, 1);
@@ -101,7 +101,7 @@ try {
 
   const dialog = page.locator('#marketSheet');
   for (const [trigger, label, value, provider] of [
-    [us, 'US-Aktienstimmung', '66', 'S&P Dow Jones Indices · FRED SP500 ↗'],
+    [us, 'US-Aktienstimmung · Fear & Greed (FolioLab)', '66', 'S&P Dow Jones Indices · FRED SP500 ↗'],
     [crypto, 'Krypto Fear & Greed', '31', 'Alternative.me ↗'],
   ]) {
     await trigger.press('Enter');

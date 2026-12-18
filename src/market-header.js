@@ -60,9 +60,12 @@ function isOld(row,spec){
  return validObservation(row,spec)&&(row.state==='cached'||Date.now()-Date.parse(row.observed)>spec.age*86400000);
 }
 
-export function createMarketHeader(){
+const hintPreference='foliolab-open-market-details-seen';
+const fixedScale=id=>id==='usMood'||id==='fng';
+export function createMarketHeader(onSelect=()=>{}){
  const mode=byId('overviewMode'),panel=byId('marketPanel'),grid=byId('marketGrid'),sheet=byId('marketSheet'),status=byId('marketStatus');
- const marketTitle=byId('marketTitle');
+ const marketTitle=byId('marketTitle'),hint=byId('marketHint');
+ try{hint.hidden=localStorage.getItem(hintPreference)==='1';}catch{}
  const data=new Map(),buttons=new Map();
  function updateFade(){grid.toggleAttribute('data-more-right',grid.scrollWidth-grid.clientWidth-grid.scrollLeft>1);}
  grid.addEventListener('scroll',updateFade,{passive:true});
@@ -82,14 +85,20 @@ export function createMarketHeader(){
    content.push(node('div','Abstand zum 125-Tage-Schnitt: '+(row.momentum>0?'+':'')+percent.format(row.momentum)),
     node('div','30-Tage-Volatilität (annualisiert): '+percent.format(row.volatility)));
   }
-  if(valid&&row.range){
+  if(fixedScale(id)){
+   content.push(node('p','Feste Indexgrenzen · Minimum 0 · Maximum 100 · '+spec.period));
+  }else if(valid&&row.range){
    const range=row.range;
-   if(range.lowDate&&range.highDate){
+   content.push(node('p','Historische Bandbreite'));
+   if(range.lowDate&&range.highDate&&(!range.short||range.from)){
     content.push(node('p',range.short?'Verfügbare Spanne seit '+dateLabel(range.from,spec.monthly):spec.period+(id==='btc'?' · UTC-Tageswerte':'')));
     for(const [caption,n,d] of [['Tief',range.low,range.lowDate],['Hoch',range.high,range.highDate]]){
      content.push(node('div',caption+'  '+displayValue(n,id)+(spec.unit?' '+spec.unit:'')+' · '+dateLabel(d,spec.monthly)));
     }
-   }else content.push(node('p',spec.period));
+   }else{
+    if(!range.short)content.push(node('p',spec.period));
+    content.push(node('div','Tief '+displayValue(range.low,id)+' · Hoch '+displayValue(range.high,id)));
+   }
   }else if(valid)content.push(node('p','Für die Spanne fehlen Vergleichswerte.'));
   if(isOld(row,spec))content.push(node('p','Letzter verfügbarer Datenstand.'));
   if(row?.upstreamNote)content.push(node('p',row.upstreamNote));
@@ -102,6 +111,7 @@ export function createMarketHeader(){
  for(const spec of indicators){
   const b=node('button',null,'market-cell');b.type='button';
   b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-controls','marketSheet');b.setAttribute('aria-expanded','false');
+  b.classList.toggle('market-mood',fixedScale(spec.id));
   const label=node('span',null,'market-label');
   for(const line of spec.label)label.append(node('span',line));
   const value=node('b','–'),top=node('small',''),base=node('small','');
@@ -110,7 +120,11 @@ export function createMarketHeader(){
   buttons.set(spec.id,{b,value,top,base,dot});
   b.addEventListener('click',()=>{
    detail=spec.id;drawSheet(detail);
-   if(openModal(sheet,b))b.setAttribute('aria-expanded','true');
+   if(openModal(sheet,b)){
+    b.setAttribute('aria-expanded','true');
+    hint.hidden=true;
+    try{localStorage.setItem(hintPreference,'1');}catch{}
+   }
   });
  }
  configureModal(sheet,{onClose:()=>{
@@ -134,17 +148,17 @@ export function createMarketHeader(){
   paintClimate();
   let missing=0;
   for(const spec of indicators){
-   const row=data.get(spec.id),valid=validObservation(row,spec),range=valid?row.range:null;
+   const row=data.get(spec.id),valid=validObservation(row,spec),range=valid?(fixedScale(spec.id)?{low:0,high:100}:row.range):null;
    const {b,value,top,base,dot}=buttons.get(spec.id);
    value.textContent=valid?displayValue(row.value,spec.id,true)+(spec.id==='fed'?'%':''):'–';
    b.classList.toggle('market-old',isOld(row,spec));
-   b.setAttribute('aria-label',spec.name+' · '+(valid?displayValue(row.value,spec.id)+' '+(spec.unit||'')+' · '+dateLabel(row.observed,spec.monthly):value.textContent)+' · Details');
+   b.setAttribute('aria-label',spec.name+' · '+(valid?displayValue(row.value,spec.id)+' '+(spec.unit||'')+' · '+dateLabel(row.observed,spec.monthly):'Wert fehlt')+' · Details');
    top.textContent=range?displayValue(range.high,spec.id,true):'';
    base.textContent=range?displayValue(range.low,spec.id,true):'';
    if(range)b.setAttribute('aria-description','Tief '+displayValue(range.low,spec.id)+' · Hoch '+displayValue(range.high,spec.id));
    else b.removeAttribute('aria-description');
    dot.hidden=!range||range.high===range.low;
-   if(!dot.hidden)dot.style.bottom=(100*(row.value-range.low)/(range.high-range.low))+'%';
+   if(!dot.hidden)dot.style.setProperty('--level',(100*(row.value-range.low)/(range.high-range.low))+'%');
    if(!valid)missing++;
   }
   const dated=indicators.filter(spec=>isOld(data.get(spec.id),spec)).map(spec=>spec.label.join(' '));
@@ -198,7 +212,7 @@ export function createMarketHeader(){
   }
  }
  function select(market){
-  selected=market;panel.hidden=!market;
+  selected=market;panel.hidden=!market;onSelect();
   document.documentElement.classList.toggle('overview-market',market);
   marketTitle.hidden=!market;
   byId('marketInfoToggle').hidden=!market;

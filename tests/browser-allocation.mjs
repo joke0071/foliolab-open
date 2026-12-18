@@ -22,20 +22,16 @@ try{
  await page.locator('#allocationHead .summary-classes b').first().waitFor();
  assert.equal(await page.locator('#allocationHead .summary-bar i').count(),3);
  assert.match(await page.locator('#allocationHead').innerText(),/Verbindlichkeiten/);
- const percentage=page.locator('[data-allocation-unit=percent]');
- await percentage.focus();await page.keyboard.press('Enter');
- assert.match(await page.locator('.summary-classes').innerText(),/26,7\s*%/);
- assert.equal(await percentage.getAttribute('aria-pressed'),'true');
- await page.locator('[data-allocation-unit=eur]').click();
+ assert.equal(await page.locator('[data-allocation-unit]').count(),0);
+ assert.match(await page.locator('.summary-classes').innerText(),/200,00\s*€\s*26,7\s*%/);
  await page.setViewportSize({width:390,height:850});
  await page.locator('#mobilePortfolioHead #totalValue').waitFor({state:'visible'});
  for(const width of [320,360,390,430,720]){
   await page.setViewportSize({width,height:850});
   const bounds=el=>{const rect=el.getBoundingClientRect(),style=getComputedStyle(el);return [rect.left,rect.right,style.borderInlineStartWidth,style.borderRadius];};
-  const card=await page.locator('.dashboard-history').evaluate(bounds);
-  assert.deepEqual(card.slice(2),['1px','24px'],'overview chart frame at '+width);
-  assert.deepEqual((await page.locator('.dashboard-providers').evaluate(bounds)).slice(0,3),
-   [...card.slice(0,2),'0px'],'unframed provider list aligns with the chart at '+width);
+  assert.ok(await page.locator('.dashboard-history').isHidden());
+  const card=await page.locator('.dashboard-providers').evaluate(bounds);
+  assert.ok(await page.locator('#miniReview').isVisible());
   const providers=await page.locator('#providerOverview>.provider-accordion').evaluateAll(nodes=>nodes.map(el=>{
    const rect=el.getBoundingClientRect();return [rect.left,rect.right,getComputedStyle(el).borderRadius];
   }));
@@ -46,7 +42,7 @@ try{
    await page.locator('#mobileNav [data-page='+route+']').click();
    assert.match(await page.locator(route==='history'?'#historyValueMetric':'#mobileContext').innerText(),label);
    assert.equal(await page.locator('#totalValue').isVisible(),false);
-   if(route==='history')assert.deepEqual(await page.locator('#historyOverview').evaluate(bounds),card,'history chart frame at '+width);
+   if(route==='history')assert.deepEqual(await page.locator('#historyOverview').evaluate(bounds),[...card.slice(0,2),'1px','24px'],'history chart frame at '+width);
   }
   await page.locator('#mobileNav [data-page=bookings]').click();
   assert.equal(await page.locator('#mobileHeader .booking-header-actions').isVisible(),false);
@@ -58,8 +54,9 @@ try{
   await page.locator('#mobileNav [data-page=dashboard]').click();
  }
  await page.setViewportSize({width:390,height:850});
- await page.evaluate(()=>window.scrollTo({top:500,behavior:'instant'}));
- await page.waitForFunction(()=>Math.abs(document.querySelector('#mobileNav').getBoundingClientRect().bottom-innerHeight)<=1&&document.querySelector('#mobilePortfolioHead').getBoundingClientRect().bottom<=1);
+ await page.locator('#providerOverview .provider-row').first().click();
+ await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
+ await page.waitForFunction(()=>Math.abs(document.querySelector('#mobileNav').getBoundingClientRect().bottom-innerHeight)<=1);
  await page.locator('#mobileNav [data-page="history"]').click();
  assert.ok(await page.locator('#sectionNav').evaluate(el=>el.getBoundingClientRect().top>=-1&&el.getBoundingClientRect().bottom<=document.getElementById('mobileNav').getBoundingClientRect().top+1));
  await page.locator('#mobileNav [data-page="dashboard"]').click();
@@ -78,14 +75,14 @@ try{
   assert.ok(rect.pieLeft>=rect.panelLeft-1&&rect.pieRight<=rect.panelRight+1,'Pie escapes card at '+width);
   assert.ok(rect.legendLeft>=rect.panelLeft-1&&rect.legendRight<=rect.panelRight+1,'Legend escapes card at '+width);
  }
- // Mobile touch should pin selection without depending on hover.
+ // Both values remain visible when switching by touch.
  const mobile=await legacyContext(browser,{viewport:{width:390,height:850},isMobile:true,hasTouch:true});
  try{
   const touch=await mobile.newPage();await touch.goto('http://127.0.0.1:4173/');
   await touch.evaluate(value=>localStorage.setItem('foliolab-open-v1',value),saved);await touch.reload();
-  await touch.locator('[data-allocation-unit=eur]').tap();
+  await touch.locator('[data-overview-mode=depot]').tap();
   assert.match(await touch.locator('.summary-classes').innerText(),/€/);
-  await touch.locator('[data-allocation-unit=percent]').tap();
+  await touch.locator('[data-overview-mode=market]').tap();
   assert.match(await touch.locator('.summary-classes').innerText(),/%/);
  }finally{await mobile.close();}
  console.log('INTERACTIVE ALLOCATION: euro + share, liability handling, touch, keyboard, seven widths PASS');

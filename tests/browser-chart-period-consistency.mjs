@@ -97,7 +97,7 @@ try{
  await page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const before=await record();
  assert.ok(before?.raw&&Number.isInteger(before.revision),'the fixture must have an actual canonical IndexedDB record');
- assert.equal(await page.locator('[data-mini-range]').count(),0);
+ assert.equal(await page.locator('[data-mini-range]').count(),8);
  assert.equal(JSON.parse(await page.locator('#miniChart [data-chart-points]').getAttribute('data-chart-points')).length,5);
  for(const width of [320,360,375,390,430,767,768,1024,1440]){
   await page.setViewportSize({width,height:850});

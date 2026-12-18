@@ -243,22 +243,21 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
         return [r.x,r.y,r.width,r.height];
        }));
        const baseline=await shell();
-       assert.ok(baseline.every(r=>r[2]>0&&r[3]>0));
+       assert.ok(baseline.every((r,i)=>i===1&&width<=720?r[2]===0:r[2]>0&&r[3]>0));
        const depotBody=await page.locator('.dashboard-overview').boundingBox();
        if(width>=1440){
         assert.ok(Math.abs(depotBox.width-depotBody.width)<=1);
         assert.ok(state==='empty'?Math.abs(depotBody.width-1040)<=1:depotBody.width>1040);
        }
        if(width<=720){
-        const chart=await page.locator('.dashboard-history').boundingBox();
+        const chart=await page.locator('.dashboard-overview').boundingBox();
         assert.ok(Math.abs(chart.y-depotBox.y-depotBox.height-12)<1,id+' mobile card gutter');
        }
-       const below=page.locator('.dashboard-history,#allocationHead,.dashboard-providers,.allocation-units');
+       const below=page.locator('.dashboard-history,#allocationHead,.dashboard-providers,#miniReview');
        const shared=await below.elementHandles();
        const visible=()=>Promise.all(shared.map(el=>el.isVisible()));
        const expected=await visible();
-       assert.ok(await page.locator('.dashboard-history').isVisible()&&await page.locator('.dashboard-providers').isVisible());
-       const first=state==='empty'?depotBox:await page.locator('.dashboard-metrics').boundingBox();
+       assert.ok(await page.locator(state==='empty'?'.dashboard-history':'#miniReview').isVisible()&&await page.locator('.dashboard-providers').isVisible());
        await page.locator('[data-overview-mode=market]').press('Enter');
        await page.locator('#marketPanel .market-cell').first().waitFor();
        assert.deepEqual(await shell(),baseline,id+' stable market header');
@@ -267,13 +266,15 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
        assert.deepEqual(await visible(),expected,id+' shared cards');
        assert.equal(await below.count(),shared.length);
        const marketBox=await page.locator('#marketPanel').boundingBox();
-       assert.ok(Math.abs(first.y-marketBox.y)<=1,JSON.stringify({id,first,marketBox}));
-       if(width>720)assert.ok(Math.abs(marketBox.x-depotBody.x)<=1&&Math.abs(marketBox.width-depotBody.width)<=1,id);
+       if(width>=1100){
+        const left=await page.locator(state==='empty'?'.dashboard-history':'.dashboard-side').boundingBox();
+        assert.ok(left.x+left.width<=marketBox.x&&Math.abs(left.y-marketBox.y)<=1,id);
+       }else if(width>720)assert.ok(Math.abs(marketBox.x-depotBody.x)<=1&&Math.abs(marketBox.width-depotBody.width)<=1,id);
        await capture(id+'-market');
        assert.ok(await page.locator('#marketPanel').evaluate(panel=>{
         const r=panel.getBoundingClientRect(),header=document.getElementById('mobileHeader').getBoundingClientRect();
         return r.width>0&&r.left>=header.left-1&&r.right<=header.right+1&&
-         Math.abs(r.left+r.right-header.left-header.right)<=2&&panel.querySelectorAll('.market-cell').length===7;
+         (innerWidth>=1100||Math.abs(r.left+r.right-header.left-header.right)<=2)&&panel.querySelectorAll('.market-cell').length===7;
        }),id+' centered market');
        await page.locator('[data-overview-mode=depot]').press('Space');
        assert.deepEqual(await shell(),baseline,id+' stable depot header');
