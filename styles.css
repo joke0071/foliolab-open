@@ -3502,7 +3502,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
  outline:none;stroke:var(--focus-ring);stroke-width:2px;vector-effect:non-scaling-stroke
 }
 @media(prefers-reduced-motion:no-preference){
- :is(a[href],input,select,textarea,summary,[tabindex],.selection-glyph),#mobileNav button>:is(svg,img){
+ :is(a[href],input,select,textarea,summary,[tabindex],.selection-glyph),#mobileNav button>:is(svg,img),#overviewMode button{
   transition:box-shadow var(--focus-duration) ease
  }
  button{
