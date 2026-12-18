@@ -3845,7 +3845,7 @@ function openBooking({type,positionId}={}){
    '<optgroup label="Weitere Vorgänge & Kapitalmaßnahmen">'+options(Object.entries(TX_TYPES).filter(([k])=>k!=='flatex_cancellation'&&!commonTypes.includes(k)),null)+'</optgroup>';
  showDialog('Buchung hinzufügen','BUCHUNGEN',
   '<p class="dialog-intro">Wähle die Position und den Vorgang. FolioLab zeigt nur die dafür benötigten Angaben.</p>'+
-  '<label class="field"><span>Position oder Konto</span><select name="positionId" id="bookingPosition" required>'+(preferred?'':'<option value="">Position oder Konto auswählen</option>')+options(list.map(p=>[p.id,bookingPositionLabel(p)]),preferred?.id)+'</select></label>'+
+  '<label class="field"><span>Position oder Konto</span><select name="positionId" id="bookingPosition" required>'+(preferred?'':'<option value="">Position oder Konto auswählen</option>')+options(list.map(p=>[p.id,list.length===1?p.name:bookingPositionLabel(p)]),preferred?.id)+'</select></label>'+
   '<div class="field-row"><label class="field"><span>Was ist passiert?</span><select name="type" id="bookingType">'+typeOptions+'</select></label>'+
     field('Datum','date',today,'date','required max="'+today+'"')+'</div>'+
   '<div id="bookingQuantityWrap" class="field-row">'+
