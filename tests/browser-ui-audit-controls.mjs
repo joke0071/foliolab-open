@@ -53,8 +53,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      await nav(page);await scan((filled?'filled':'empty')+' '+page+' '+width);
      if(page==='dashboard'){
       const quickActions=filled?await p.locator('#onboarding .btn:visible').all():await geometry('#onboarding .btn');
-      assert.equal(quickActions.length,filled?0:4);
-      assert.deepEqual(await p.locator('#onboarding [data-action]').evaluateAll(xs=>xs.map(x=>x.dataset.action)),['start-wizard','start-csv-import','start-import','start-drive']);
+      assert.equal(quickActions.length,filled?0:2);
+      assert.deepEqual(await p.locator('#onboarding .btn').evaluateAll(xs=>xs.map(x=>x.id)),['dashboardAddAsset','dashboardRestore']);
       if(!filled){
        assert.equal(await p.locator('#dashboardActionsTitle').innerText(),'Willkommen bei FolioLab');
        assert.equal(await p.locator('#dashboardPage .compact-panel-head .link-button:visible').count(),0,'Empty sections hide jump links');

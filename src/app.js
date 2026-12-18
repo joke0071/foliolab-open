@@ -1,3 +1,4 @@
+import {bindHoldingsSetup} from './setup-ui.js';
 import {openDepotPreview} from './flatex-depot-ui.js';
 import {assertCSVPlan} from './csv-plan-audit.js';
 import {closedCSVPositions,settlementView} from './csv-holdings.js';
@@ -885,6 +886,7 @@ function renderDashboard(){
   const hasPortfolioData=hasOverviewPortfolioData(valuationView())||hasJournalBookings();
   $('dashboardEntry').toggleAttribute('data-filled',hasPortfolioData);
   $('onboarding').classList.toggle('hidden',hasPortfolioData);
+  marketHeader.welcome();
 
   $('dashboardPage').querySelector('.dashboard-history [data-go="history"]').hidden=!hasPortfolioData;
   $('dashboardPage').querySelector('.dashboard-providers [data-go="positions"]').hidden=!model.positions.length;
@@ -5001,6 +5003,20 @@ $('apiSettings').addEventListener('submit',async e=>{
   });
 }
 const securityCatalog=bindSecurityCatalog($('securityCatalog'),{notify});
+bindHoldingsSetup($('setupDialog'),{
+ getModel:()=>model,getRevision:()=>portfolioStore.revision,
+ onCSV:()=>$('openCSVImport').click(),onLocal:()=>$('backupFile').click(),onDrive:openDriveSettings,
+ async commit(draft,baseline,revision){
+  await portfolioStore.assertCurrent();
+  if(busy||saving||loadFailure||revision!==portfolioStore.revision||baseline!==JSON.stringify(model))
+   throw Error('Datenstand geändert oder gerade in Bearbeitung. Bitte die Einrichtung erneut öffnen.');
+  await save(draft);
+ },
+ finish(sources){
+  go(sources?'more':'dashboard',{section:sources?'#moreSources':'',focusTitle:true});
+  notify('Bestand gespeichert. '+(sources?'Quellen kannst du einzeln ergänzen.':'Dein Depot ist eingerichtet.'));
+ }
+});
 const assetWizard=createAssetWizard($('wizardDialog'),{
  getModel:()=>model,
  onWalletImport:openWalletImport,

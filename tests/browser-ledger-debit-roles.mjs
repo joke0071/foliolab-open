@@ -19,9 +19,9 @@ async function checkWallet(browser,base,files,count,choices){
   for(const first of [true,false]){
    await p.goto(new URL(first?'':'?page=bookings',base).href);await ready();
    const before=await read();
-   if(first)assert.ok(!before);
+   if(first){assert.ok(!before);await p.locator('#dashboardAddAsset').click();}
    const [picker]=await Promise.all([p.waitForEvent('filechooser'),
-    p.locator(first?'#onboarding [data-action=start-csv-import]':'#openCSVImport').click()]);
+    p.locator(first?'#setupDialog [data-setup=csv]':'#openCSVImport').click()]);
    await picker.setFiles(first?files:files.toReversed());
    await p.locator('[data-csv-summary]').filter({hasText:(first?count:0)+' Buchungen neu'}).waitFor();
    assert.deepEqual(await read(),before);

@@ -69,7 +69,8 @@ export async function csvValuationBrowser(browser,base){
     await chooser.setFiles(mode==='fund'?fund:[mode==='cash'?gap:bitpanda]);
     if(selector!=='#openCSVImport')await p.locator('[data-csv-summary]').waitFor();
    };
-   await pick('#onboarding [data-action=start-csv-import]');
+   await p.locator('#dashboardAddAsset').click();
+   await pick('#setupDialog [data-setup=csv]');
    assert.deepEqual(await read(p),before);assert.equal(requests.length,0);
    if(mode==='cash')await p.locator('[data-cash-review]').waitFor();
    await p.locator('#saveDialog').click();

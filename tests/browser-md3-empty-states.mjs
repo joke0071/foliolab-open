@@ -42,7 +42,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const assertQuickActions=async firstLabel=>{
    const grid=page.locator('#onboarding > .toolbar-buttons');
    const buttons=grid.getByRole('button');
-   assert.deepEqual(await buttons.allTextContents(),[firstLabel,'CSV importieren','Backup importieren','Drive verbinden']);
+   assert.deepEqual(await buttons.allTextContents(),[firstLabel,'Backup wiederherstellen']);
    const boxes=await buttons.evaluateAll(nodes=>nodes.map(node=>{
     const box=node.getBoundingClientRect(),range=document.createRange();
     range.selectNodeContents(node);
@@ -53,7 +53,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    const [first,...links]=boxes;
    assert.ok(boxes.every(box=>box.fits&&box.h>=48&&box.w>=48),JSON.stringify(boxes));
    assert.ok(first.primary&&links.every(box=>!box.primary));
-   assert.ok(links.every(box=>box.y>=first.y+first.h&&box.h===links[0].h),JSON.stringify(boxes));
+   assert.ok(links.every(box=>box.y>=first.y+first.h||box.x>=first.x+first.w),JSON.stringify(boxes));
    for(const [i,a] of boxes.entries())for(const b of boxes.slice(i+1))
     assert.ok(a.x+a.w<=b.x+.1||a.y+a.h<=b.y+.1,JSON.stringify(boxes));
    if(page.viewportSize().width<=720){
@@ -132,7 +132,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await go('dashboard');
    await visible('#dashboardEntry h2');
    await hidden('#totalValue');
-   await assertQuickActions('+ Erste Position');
+   await assertQuickActions('Portfolio einrichten');
    const entryBounds=await assertMobileEntryCard('#onboarding');
    await hidden('.dashboard-history [data-go="history"]');
    await hidden('.dashboard-providers [data-go="positions"]');
@@ -204,7 +204,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   }
   for(const [tab,selector] of [['dashboard','#onboarding']]){
    await go(tab);
-   const input=await chooser(selector+' [data-action=start-csv-import]');
+   await page.locator(selector+' #dashboardAddAsset').click();
+   const input=await chooser('#setupDialog [data-setup=csv]');
    assert.equal(await input.getAttribute('id'),'csvFile');
    await page.locator('#cancelDialog').click();
   }
@@ -219,9 +220,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await hidden('#sectionNav');
   assert.equal(await page.locator('#headerAddSnapshot').count(),0);
   await go('dashboard');
-  assert.equal(await (await chooser('#onboarding [data-action=start-import]')).getAttribute('id'),'backupFile');
+  await page.locator('#dashboardRestore').click();
+  assert.equal(await (await chooser('#setupDialog [data-setup=local]')).getAttribute('id'),'backupFile');
   await go('dashboard');
-  await page.getByRole('button',{name:'Drive verbinden',exact:true}).click();
+  await page.locator('#dashboardRestore').click();
+  await page.locator('#setupDialog [data-setup=drive]').click();
   assert.equal(new URL(page.url()).hash,'#googleDriveBackupSetup');
   assert.equal(await page.evaluate(()=>document.activeElement.id),'pageTitle');
   await visible('#googleDriveBackupSetup #driveConnect');

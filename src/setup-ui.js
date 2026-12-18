@@ -1,0 +1,245 @@
+import {escapeHTML as e,POSITION_CURRENCIES} from './model.js';
+import {openModal} from './modal.js';
+import {createDialogDiscardGuard} from './dialog-discard.js';
+import {localToday,normalizeCashTerms} from './cash-terms.js';
+import {prepareHoldings,setupTypes} from './setup-holdings.js';
+import {readScreenshot,rasterImage} from './setup-images.js';
+
+const money=new Intl.NumberFormat('de-AT',{style:'currency',currency:'EUR'});
+const value=n=>n===null?'Bewertung offen':money.format(Number(n));
+const action=(key,label,primary=false)=>'<button type="button" class="btn '+(primary?'primary':'tonal')+'" data-setup="'+key+'">'+e(label)+'</button>';
+const input=(key,label,v='',attrs='')=>'<label class="field"><span>'+e(label)+'</span><input name="'+key+'" value="'+e(v)+'" '+attrs+'></label>';
+const check=(key,label,checked=false)=>'<label class="setup-check"><input type="checkbox" name="'+key+'" '+(checked?'checked':'')+'><span>'+e(label)+'</span></label>';
+const decimal='inputmode="decimal" maxlength="46"';
+const warning=s=>'<p class="setup-warning">'+e(s)+'</p>';
+const actions=buttons=>'<div class="setup-actions">'+buttons+'</div>';
+const source=row=>row.image?'Bild '+row.image+' · Zeile '+row.line:'Manuelle Eingabe';
+const termFields=row=>'<div class="setup-grid">'+input('startDate','Anlagebeginn (optional)',row.startDate,'type="date"')+
+ input('maturityDate','Fälligkeit (optional)',row.maturityDate,'type="date"')+'</div>';
+
+function editRow(row,i){
+ const [provider,,,label]=setupTypes[row.type],crypto=row.type==='crypto',cash=provider==='Klarna';
+ return '<fieldset class="setup-box" data-row="'+i+'"><legend>'+(i+1)+' · '+provider+' · '+label+'</legend>'+
+  '<small>'+source(row)+'</small><div class="setup-grid">'+
+  input('account',row.type==='fixed'?'Vertragsname':'Konto oder Depot',row.account,'maxlength="100"')+
+  (cash?'':input('name','Bezeichnung',row.name,'maxlength="110"')+
+   (crypto?input('symbol','Token',row.symbol,'maxlength="32"')+input('network','Netzwerk',row.network,'maxlength="60"'):
+    input('isin','ISIN (optional)',row.isin,'maxlength="12"')))+
+  input('quantity',cash?'Betrag (EUR)':crypto?'Menge':'Stückzahl',row.quantity,decimal)+
+  (cash?input('rate','Zinssatz am Stichtag in % (optional)',row.rate,decimal):
+   input('price','Kurs (optional)',row.price,decimal)+
+   '<label class="field"><span>Kurswährung</span><select name="currency"><option value="">Bitte wählen</option>'+
+   POSITION_CURRENCIES.map(c=>'<option'+(row.currency===c?' selected':'')+'>'+c+'</option>').join('')+'</select></label>'+
+   '<div '+(!row.currency||row.currency==='EUR'?'hidden':'')+'>'+input('fx','EUR je Währungseinheit (optional)',row.fx,decimal)+'</div>')+
+  '</div>'+(cash?'':check('rounded','Menge gerundet oder unsicher',row.rounded))+
+  actions(action('remove','Position entfernen'))+'</fieldset>';
+}
+
+function imageCards(images,rows){
+ return images.map(({id,result,error})=>'<figure class="setup-box" data-image="'+id+'"><figcaption>Bild '+id+
+  (result?' · '+e(result.provider||'Anbieter offen')+(result.date?' · '+e(result.date):''):'')+'</figcaption>'+
+  '<div data-thumbnail></div>'+
+  (error?warning(error):!result?'<p role="status">Lokale Erkennung läuft …</p>':
+   result.warnings.map(warning).join('')+result.rows.map((row,i)=>{
+    const used=rows.some(r=>r.image===id&&r.line===row.line);
+    const duplicate=rows.some(r=>r.image&&r.type===row.type&&r.name===row.name&&r.quantity===row.quantity);
+    return '<div><p>Zeile '+row.line+' · '+e([row.name||setupTypes[row.type][3],row.quantity,row.reported].filter(Boolean).join(' · '))+'</p>'+
+     (used?'Im Entwurf':(duplicate?warning('Ähnliche Zeile vorhanden. Überschneidung oder eigener Vertrag?'):'')+
+      action('suggest-'+i,'Vorschlag prüfen'))+'</div>';
+   }).join(''))+actions(action('drop','Bild entfernen'))+'</figure>').join('');
+}
+
+export function bindHoldingsSetup(dialog,{getModel,getRevision,onCSV,onLocal,onDrive,commit,finish}){
+ let state=null,saving=false;
+ const find=selector=>dialog.querySelector(selector);
+ const guard=createDialogDiscardGuard(dialog,{isDirty:()=>Boolean(state?.dirty),isBusy:()=>saving,onClose:clear});
+ function clear(){
+  if(!state)return;
+  state.abort.abort();
+  for(const image of state.images)image.canvas.width=0;
+  state=null;dialog.replaceChildren();
+ }
+ function open(restore){
+  clear();
+  state={restore,dirty:false,rows:[],images:[],serial:0,date:'',depotTotal:'',partial:false,
+   abort:new AbortController(),revision:getRevision(),baseline:JSON.stringify(getModel())};
+  render();if(!openModal(dialog))clear();
+ }
+ document.getElementById('dashboardAddAsset').addEventListener('click',()=>open(false));
+ document.getElementById('dashboardRestore').addEventListener('click',()=>open(true));
+
+ function entry(){
+  const {rows,images}=state;
+  return '<p>Erfasse Positionen von Hand oder wähle mehrere Screenshots. Die Bilder bleiben auf diesem Gerät und werden nach dem Schließen verworfen.</p>'+
+   '<label class="field"><span>'+ (images.length?'Screenshot ergänzen':'Screenshots auswählen')+
+   '</span><input name="images" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>'+
+   '<div id="setupImages">'+imageCards(images,rows)+'</div>'+
+   input('date','Stichtag des Bestands',state.date,'type="date" max="'+localToday()+'"')+
+   rows.map(editRow).join('')+
+   '<h3>Manuell ergänzen</h3>'+actions(Object.entries(setupTypes).map(([type,[provider,,,label]])=>action('add-'+type,provider+' · '+label)).join(''))+
+   (rows.some(r=>r.type==='etf')?input('depotTotal','Flatex · Depotsumme in EUR (optional)',state.depotTotal,decimal):'')+
+   (rows.some(r=>r.type==='crypto')?check('partial','Ledger · Liste ist unvollständig',state.partial):'')+
+   (rows.length?'':actions(action('csv','Direkt zum CSV-Import')))+
+   actions(action('cancel','Abbrechen')+(rows.length?action('review','Bestand prüfen',true):''));
+ }
+
+ function review(){
+  return '<p>Stand '+e(state.date)+' · Nur der Bestand wird erfasst. Käufe und Zahlungsflüsse bleiben unverändert.</p>'+
+   state.plan.groups.map(group=>'<section class="setup-box"><h3>'+group.name+' · '+value(group.total)+'</h3>'+
+    group.items.map(({p,account,network,index,value:n})=>{
+     const r=state.rows[index];
+     return '<div class="setup-box" data-row="'+index+'"><strong>'+e(account.name)+' · '+e(p.name)+'</strong>'+
+      '<small>'+source(r)+'</small><p>'+e([p.isin,p.symbol,network].filter(Boolean).join(' · '))+'</p>'+
+      '<p>'+e(p.quantityExact)+(p.kind==='cash'?' EUR':' × '+(r.price?e(p.priceExact)+' '+p.currency:'Kurs offen'))+' · '+value(n)+'</p>'+
+      (r.reported?'<p>Gegenwert im Bild · '+e(r.reported)+'</p>':'')+
+      (r.rate?'<p>Zinssatz am Stichtag · '+e(r.rate)+' %</p>':'')+
+      (r.type==='fixed'?termFields(r):'')+actions(action('edit','Position bearbeiten'))+'</div>';
+    }).join('')+group.warnings.map(warning).join('')+'</section>').join('')+
+   check('approved','Ich bestätige den Stichtag, die erfassten Positionen und die geprüften Hinweise.')+
+   actions(action('back','Zurück')+action('cancel','Abbrechen'))+
+   actions(action('depot','Direkt zum Depot',true)+action('sources','Weiter zu Quellen'));
+ }
+
+ function previews(){
+  for(const image of state.images)find('[data-image="'+image.id+'"] [data-thumbnail]')?.append(image.canvas);
+ }
+ function render(focus){
+  const title=state.restore?'Backup wiederherstellen':state.plan?'Bestand prüfen':'Portfolio einrichten';
+  const body=state.restore?'<p>Wähle die Quelle deiner Sicherung.</p>'+actions(action('local','Lokale Datei',true)+
+   action('drive','Google Drive')+action('cancel','Abbrechen')):
+   '<div class="setup-step"><strong aria-current="step">1 Bestand</strong><span>2 Quellen (optional)</span></div>'+
+   (state.plan?review():entry());
+  dialog.innerHTML='<div class="dialog-head"><h2 tabindex="-1" id="setupTitle">'+title+'</h2>'+
+   '<button type="button" class="icon-close" data-dialog-close aria-label="Schließen">×</button></div>'+
+   '<div class="setup-body">'+body+'<p tabindex="-1" class="setup-warning" role="alert"></p></div>';
+  previews();dialog.scrollTop=0;
+  if(state.reading&&find('[name=images]'))find('[name=images]').disabled=true;
+  (find(focus||'#setupTitle')||find('#setupTitle')).focus();
+ }
+ function error(message){
+  const alert=find('[role=alert]');alert.textContent=message;alert.focus();
+ }
+ function add(type,values={}){
+  const rows=state.rows;
+  let number=1;
+  while(rows.some(r=>r.account==='Festgeld '+number))number++;
+  const account={fixed:'Festgeld '+number,flex:'Flexkonto',crypto:'Wallet',etf:'Depot'}[type];
+  rows.push({currency:'EUR',...values,type,account:type==='fixed'?account:values.account||account});
+  state.dirty=true;
+  render('[data-row="'+(rows.length-1)+'"] input');
+ }
+ async function collect(files){
+  const s=state;
+  if(s.images.length+files.length>8)return error('Bis zu acht Bilder gleichzeitig auswählen.');
+  for(const file of files){
+   const valid=await rasterImage(file);
+   if(s!==state||s.abort.signal.aborted)return;
+   if(!valid){error('Bitte PNG, JPEG oder WebP bis 12 MB auswählen.');continue;}
+   let bitmap;
+   try{bitmap=await createImageBitmap(file);}catch{error('Bild konnte nicht geöffnet werden.');continue;}
+   if(s!==state){bitmap.close();return;}
+   if(bitmap.width*bitmap.height>16000000){bitmap.close();error('Bitte den Bildausschnitt verkleinern.');continue;}
+   const canvas=document.createElement('canvas'),scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
+   canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+   canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+   const image={id:++s.serial,canvas};
+   canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Lokale Vorlage '+image.id);
+   s.images.push(image);
+   const refresh=()=>{
+    if(s!==state||s.plan)return;
+    find('#setupImages').innerHTML=imageCards(s.images,s.rows);previews();
+   };
+   refresh();
+   try{image.result=await readScreenshot(bitmap,s.abort.signal);}
+   catch{image.error='Lokale Erkennung nicht verfügbar. Werte von Hand ergänzen.';}
+   finally{bitmap.close();}
+   refresh();
+  }
+ }
+ dialog.addEventListener('input',event=>{
+  const el=event.target,key=el.name;
+  if(!key||key==='approved'||key==='images')return;
+  const group=el.closest('[data-row]');
+  const target=group?state.rows[Number(group.dataset.row)]:state;
+  target[key]=el.type==='checkbox'?el.checked:el.value;
+  if(key==='currency')group.querySelector('[name=fx]').closest('div').hidden=!el.value||el.value==='EUR';
+  if(state.plan)find('[name=approved]').checked=false;
+  state.dirty=true;
+ });
+ dialog.addEventListener('change',async event=>{
+  if(event.target.name!=='images')return;
+  const s=state,files=[...event.target.files];
+  event.target.value='';
+  if(!files.length)return;
+  s.dirty=true;s.reading=true;event.target.disabled=true;
+  try{await collect(files);}
+  catch{if(s===state)error('Bilder konnten nicht gelesen werden.');}
+  finally{if(s===state){s.reading=false;find('[name=images]').disabled=false;}}
+ });
+ dialog.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-setup]');
+  if(!button||saving||!state)return;
+  const key=button.dataset.setup,index=Number(button.closest('[data-row]')?.dataset.row);
+  const image=state.images.find(x=>x.id===Number(button.closest('figure')?.dataset.image));
+  try{
+   if(key==='cancel')return guard.requestClose();
+   if(['local','drive','csv'].includes(key)){
+    if(guard.requestClose())({local:onLocal,drive:onDrive,csv:onCSV})[key]();
+    return;
+   }
+   if(key.startsWith('add-'))return add(key.slice(4));
+   if(key==='remove'){
+    state.rows.splice(index,1);
+    if(!state.rows.some(r=>r.type==='etf'))state.depotTotal='';
+    if(!state.rows.some(r=>r.type==='crypto'))state.partial=false;
+    return render();
+   }
+   if(key==='drop'){
+    image.canvas.width=0;
+    state.images=state.images.filter(x=>x!==image);
+    for(const row of state.rows)if(row.image===image.id){delete row.image;delete row.reported;}
+    return render();
+   }
+   if(key.startsWith('suggest-')){
+    const result=image.result,row=result.rows[Number(key.slice(8))];
+    if(result.date&&state.date&&result.date!==state.date)throw Error('Abweichender Stichtag. Nur Belege desselben Tages verwenden.');
+    state.date||=result.date;
+    state.depotTotal||=result.depotTotal;
+    if(row.type==='crypto')state.partial=true;
+    return add(row.type,{...row,image:image.id,sourceDate:result.date});
+   }
+   if(key==='back'||key==='edit'){
+    state.plan=null;
+    return render(key==='edit'?'[data-row="'+index+'"] input':'');
+   }
+   if(key==='review'){
+    if(state.rows.some(r=>r.image&&r.sourceDate&&r.sourceDate!==state.date))
+     throw Error('Stichtag und Bilddatum weichen ab. Bitte das Bild oder den Stichtag korrigieren.');
+    if(state.reading)throw Error('Die lokale Erkennung läuft noch.');
+    // The two optional dates are supplied in the review itself.
+    const rows=state.rows.map(row=>({...row,startDate:null,maturityDate:null}));
+    state.plan=prepareHoldings(getModel(),{...state,rows});return render();
+   }
+   if(!['depot','sources'].includes(key)||!state.plan)return;
+   if(!find('[name=approved]').checked)throw Error('Bitte den geprüften Bestand ausdrücklich bestätigen.');
+   const {draft,groups}=state.plan;
+   for(const group of groups)for(const {index,account} of group.items){
+    const row=state.rows[index];
+    if(row.type==='fixed'){
+     try{account.cashTerms=normalizeCashTerms({...account.cashTerms,startDate:row.startDate||null,maturityDate:row.maturityDate||null});}
+     catch(err){throw Error(account.name+' · '+err.message);}
+    }
+   }
+   saving=true;dialog.setAttribute('aria-busy','true');
+   for(const control of dialog.querySelectorAll('button,input'))control.disabled=true;
+   await commit(draft,state.baseline,state.revision);
+   state.dirty=false;guard.requestClose({force:true});
+   finish(key==='sources');
+  }catch(err){
+   if(dialog.open){
+    if(saving)for(const control of dialog.querySelectorAll('button,input'))control.disabled=false;
+    error(err.message);
+   }
+  }finally{saving=false;dialog.removeAttribute('aria-busy');}
+ });
+}
