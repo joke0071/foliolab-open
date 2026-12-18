@@ -112,6 +112,22 @@ Der Cloudflare-Check meldet für `89cac46c` das Deployment `35e307e0` um 18:26:5
 
 ## 4. Aktiver Folgeumfang
 
+### [Meilenstein 1 · Depotvorschau und Bestandsabgleich](https://github.com/joke0071/foliolab-open/milestone/1)
+
+Die verlinkten Issues führen den jeweiligen PR und den aktuellen Freigabestand. Die Vorschau ergänzt den bestehenden Import unter **Buchungen → Flatex-Depot importieren**. Für die spätere Übernahme bleibt das Buchungsjournal maßgeblich.
+
+| Paket und Status | Abhängigkeit | Ziel und Abnahme |
+|---|---|---|
+| [AP 0 · geprüft](https://github.com/joke0071/foliolab-open/issues/684) | #174, #255 | Stückzahlen vorwärts und rückwärts sowie Tageswerte unabhängig prüfen. Entscheidung für eine lokale Berechnung ohne Verrechnungskonto. |
+| [AP 1 · zum Live-Test nach Releaseprüfung](https://github.com/joke0071/foliolab-open/issues/685) | AP 0, #254 | Klassische Depotdateien mit überlappenden Zeilen und separaten Stichtagen prüfen. Bei Konflikten, einseitigen technischen Buchungen oder Kurslücken stoppen. Bei Übereinstimmung Tageskurve, Ergebnis und angenäherte Rendite anzeigen. Schließen und Neustart erhalten den vorherigen Datenstand. |
+| [AP 2 · geplant](https://github.com/joke0071/foliolab-open/issues/686) | Rückmeldung zu AP 1, #165, #174 | Übernahme, Ergänzung, Stichtagskorrektur und Navigation entscheiden. Vor einer Freigabe müssen Wiederholung, Korrektur, Rücknahme und Restore auch bei Teilfüllungen belegt sein. |
+| [AP 3 · geplant](https://github.com/joke0071/foliolab-open/issues/687) | Rückmeldung, #624, #119 | Wallet-Bestände gesondert bewerten. Freie, gebundene und angeforderte Mengen einmal zählen. Externe und interne Flüsse trennen und offene Belege sichtbar lassen. |
+
+**Abnahme von AP 1.** Die Datei `config.json` enthält `method` mit dem Wert `securities`, `start` und `end` als ISO-Datum, `opening` als Stückzahlen je ISIN, `closing` mit `quantity` und `price` je offener ISIN sowie `prices` als Paare aus Tag und EUR-Kurs je ISIN bis zum Vortag. Der Anfangstag ist ein belegter Bestand ohne Order. Für den letzten Tag gilt der vorläufige Schlusskurs aus `closing`. Die Bestandskontrolle kann fehlende, einander aufhebende Vorgänge allein nicht erkennen. Synthetische Prüfungen mit `node --test tests/flatex-depot-preview.test.mjs` und bei lokal laufender App mit `node tests/browser-flatex-depot-preview.mjs` (Playwright, Port 4173).
+
+**Optionen nach Feedback.** Begründeter Importstatus hat hohen Nutzen bei geringem Aufwand. Eine Ergebnisaufschlüsselung hilft bei Umschichtungen und kostet mittleren Aufwand. Kopierte Depotzeilen erfordern zusätzliche Format- und Herkunftsprüfungen bei begrenztem Nutzen. Die letzte Übernahme rückgängig zu machen hat hohen Nutzen und erfordert die Prüfung aller Folgeänderungen. Regelmäßige Wallet-Schnappschüsse erleichtern den Abgleich bei mittlerem Aufwand, lassen aber die Herkunft einzelner Bewegungen offen.
+
+
 ### Verbindlicher Arbeitsplan ab 13. Dezember 2026
 
 Dieser Plan hat Vorrang vor historischen Rückstellungen. Die folgenden Ziele sind keine pauschalen Fertigmeldungen. Produktstand, synthetische Prüfungen und externe Abnahme werden getrennt geführt. Eine Dokumentationsänderung reduziert den Restumfang nicht.

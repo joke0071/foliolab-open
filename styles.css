@@ -4451,3 +4451,9 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 #positionList .position-detail-actions{margin-inline:0}
 #bookingList .booking-management-row>:is(.booking-compact,.booking-row-tools){padding-inline:10px}
 #bookingList .booking-direct-actions{padding:0}
+
+/* Keep the end marker and its focus ring inside the preview dialog. */
+#depotResult .chart-area{padding-inline:8px}
+#depotPreview .field input{min-width:0;max-width:100%}
+#depotStatus:not(:empty){margin-block:16px;padding:12px;border-inline-start:3px solid var(--primary);line-height:1.5}
+#depotResult .chart-y-labels,#depotResult .chart-x-labels{color:var(--ink)}
