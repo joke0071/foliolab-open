@@ -4457,3 +4457,4 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 #depotPreview .field input{min-width:0;max-width:100%}
 #depotStatus:not(:empty){margin-block:16px;padding:12px;border-inline-start:3px solid var(--primary);line-height:1.5}
 #depotResult .chart-y-labels,#depotResult .chart-x-labels{color:var(--ink)}
+#openDepotPreview,#depotCheck{max-width:100%;height:auto;min-height:44px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
