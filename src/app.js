@@ -426,6 +426,10 @@ function showRoute({focus=false}={}){
  const id=sectionHash(page).slice(1);
  if(page==='history'&&location.hash==='#snapshotManager')history.replaceState(null,'',location.pathname+location.search);
  syncSectionViews(id);
+ const returnToCoverage=$('returnToCoverage');
+ if(returnToCoverage&&!history.state?.coveragePosition){
+  renderHistoricalPriceCSVTools(returnToCoverage.dataset.previousPosition);
+ }
  if(page==='more'&&id==='catalogEntry'){
   if(catalogRoute())history.replaceState(null,'',location.pathname+location.search+'#catalogEntry');
   securityCatalog.refresh();
@@ -494,6 +498,13 @@ $('historyCoverageBody').addEventListener('click',event=>{
  event.preventDefault();
  if(link.id==='capitalCompareHelp'){enterSection($('performanceDetails'));return;}
  if(link.hasAttribute('data-history-holdings')){go('positions',{focusTitle:true});return;}
+ if(link.dataset.coveragePosition){
+  // A manually opened disclosure may not have a fragment yet. Keep one Back step.
+  history.replaceState(history.state,'',location.pathname+location.search+'#historyCoverage');
+  go('more',{section:'#marketSettings',coveragePosition:link.dataset.coveragePosition});
+  $('priceCSVPosition').focus();
+  return;
+ }
  go('more');enterSection($('marketSettings'));
  const prices=$('historicalPriceTools');prices.open=true;
  const summary=prices.querySelector('summary');summary.focus();
@@ -527,7 +538,7 @@ window.addEventListener('hashchange',()=>{
  }
  restoredUrl='';
 });
-function go(next,{review=false,section='',restore=false,focusTitle=false,asset=''}={}){
+function go(next,{review=false,section='',restore=false,focusTitle=false,asset='',coveragePosition=''}={}){
  const compact=mobileMenuPinned();
  const previousPage=page,originPage=document.activeElement?.closest('.page');
  qualityReviewOpen=next==='positions'&&review;
@@ -537,7 +548,7 @@ function go(next,{review=false,section='',restore=false,focusTitle=false,asset='
  document.querySelectorAll('[data-page]').forEach(x=>{const active=x.dataset.page===next;x.classList.toggle('active',active);x.setAttribute('aria-current',active?'page':'false');});
  const url=location.pathname+(next==='dashboard'?'':`?page=${next}`)+section;
  if(url!==location.pathname+location.search+location.hash){
-  if(restore)history.replaceState(null,'',url);else history.pushState(asset?{asset}:null,'',url);
+  if(restore)history.replaceState(null,'',url);else history.pushState(asset?{asset}:coveragePosition?{coveragePosition}:null,'',url);
  }
  showRoute();
  render();
@@ -1206,6 +1217,17 @@ function renderPeriodReturns(period,previous,to,gain){
   (rate==null||twr==null?'<p>'+esc(issue||(twr==null?'Für die zeitgewichtete Rendite fehlt eine Bewertung an einer Geldflussgrenze oder eine positive Kapitalbasis.':'Für den Zeitraum ist kein eindeutiger IZF berechenbar.'))+'</p>':'');
 }
 
+function coveragePricePosition(days,model){
+ let id;
+ // Only a missing close on a known, nonzero holding with a known FX rate is unambiguous.
+ for(const day of days)for(const {positionId,valuation} of day.missing){
+  if(!positionId||(id&&id!==positionId)||valuation?.priceType!=='close'||valuation.priceExact!==null||
+     !valuation.fxExact||!valuation.quantityExact||valuation.quantityExact==='0')return null;
+  id=positionId;
+ }
+ if(!id||model.csvSessionHistories?.[id])return null;
+ return model.positions.find(p=>p.id===id&&['etf','stock','fund'].includes(p.kind));
+}
 function renderHistory(){
  const model=valuationView();
  refreshPortfolioProjection();
@@ -1247,10 +1269,13 @@ function renderHistory(){
  const missingCourses=missing.some(item=>/kurs|wechselkurs|bewertung fehlt/i.test(item.reason));
  const missingHoldings=missing.some(item=>!/kurs|wechselkurs|bewertung fehlt/i.test(item.reason));
  const priceHint=model.positions.length>0&&(missingCourses||!samples.length);
+ const pricePosition=priceHint&&!modelHistorySelected&&coveragePricePosition(days,model);
  const hintCount=Number(priceHint)+Number(missingHoldings);
  $('coverageHintCount').textContent=' · '+countLabel(hintCount,'Hinweis','Hinweise');
  $('coverageEvidence').innerHTML=
-  (priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':'')+
+  (pricePosition?'<p>Im gewählten Zeitraum fehlen Schlusskurse.</p>'+
+   '<a class="history-action-link" data-history-prices data-coverage-position="'+esc(pricePosition.id)+'" href="?page=more#marketSettings">Kurs-CSV für „'+esc(pricePosition.name)+'“ prüfen →</a>':
+   priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':'')+
   (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><a class="history-action-link" href="?page=positions" data-history-holdings>Bestände prüfen →</a>':'')+
   (samples.length&&wealth.basis==='reconstructed'&&!missing.length?'<p>Die angezeigten Werte sind durch Bestände und Kurse belegt.</p>':'');
  const closing=days.at(-1);
@@ -4286,14 +4311,27 @@ $('positionList').addEventListener('click',event=>{
  if(popup)closeModal(popup);
  void loadPositionDetail(position,model,mount,{days,reuse:true,esc,money,dateLabel});
 });
-function renderHistoricalPriceCSVTools(){
+function renderHistoricalPriceCSVTools(chosen=$('priceCSVPosition')?.value||''){
  const root=$('historicalPriceCSVTools');if(!root)return;
- const chosen=$('priceCSVPosition')?.value||'';
+ const fromCoverage=window.history.state?.coveragePosition;
+ const back=$('returnToCoverage'),previous=back?.dataset.previousPosition??chosen;
+ if(fromCoverage&&!back){
+  chosen=fromCoverage;
+  $('historicalPriceTools').open=true;
+ }
  const positions=model.positions.filter(p=>['etf','stock','fund'].includes(p.kind));
  const p=positions.find(p=>p.id===chosen),history=p&&model.priceHistories?.[p.id];
  root.innerHTML='<label class="field"><span>Position für Kurs-CSV</span><select id="priceCSVPosition"><option value="">Position ausdrücklich wählen</option>'+positions.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===chosen?' selected':'')+'>'+esc(p.name+(p.archived?' · archiviert':''))+'</option>').join('')+'</select></label>'+
   '<p class="small-help" id="priceCSVSource" role="status">'+(p?esc((p.isin||p.symbol||'Kennung nicht zugeordnet')+' · '+(p.currency||'Währung nicht bestätigt'))+'<br>'+esc(history?'Quelle: '+history.source+' · '+history.points.length+' Kurse · '+history.currency:'Noch keine lokale Kursquelle für diese Position.'):positions.length?'Wähle die konkrete Position und prüfe Notierung und Handelswährung.':'Noch keine Wertpapierposition vorhanden.')+'</p>'+
   '<div class="button-row"><button type="button" class="btn outline" data-action="import-price-history" data-id="'+esc(p?.id||'')+'"'+(!p?' disabled':'')+'>'+(history?'Lokale Quelle durch Kurs-CSV ersetzen':'Kurs-CSV importieren')+'</button>'+(history?'<button type="button" class="btn outline" data-action="remove-price-history" data-id="'+esc(p.id)+'">Lokale Kursquelle entfernen</button>':'')+'</div>';
+ if(fromCoverage){
+  const button=document.createElement('button');
+  button.id='returnToCoverage';button.type='button';button.className='btn light';
+  button.textContent='← Zurück zur Datenabdeckung';
+  button.dataset.previousPosition=previous;
+  button.addEventListener('click',()=>window.history.back());
+  root.append(button);
+ }
  $('priceCSVPosition').addEventListener('change',()=>{renderHistoricalPriceCSVTools();$('priceCSVPosition').focus({preventScroll:true});});
 }
 function openHistoricalPriceCSV(positionId){
