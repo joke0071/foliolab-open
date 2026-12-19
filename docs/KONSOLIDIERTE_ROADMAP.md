@@ -136,9 +136,9 @@ Die verlinkten Issues führen den jeweiligen PR und den aktuellen Freigabestand.
 
 Depot und Markt zeigen Beträge und Anteile zusammen. In der Marktansicht stehen sieben Skalen neben dem Verlauf oder mobil vor der Aufteilung. Bei fehlenden Bewertungen führt „Prüfen“ zur vorhandenen Diagnose. Der [Browsercheck](../tests/browser-overview.mjs) deckt die fünf Reiter mit synthetischen Daten ab. Für die visuelle Abnahme liegen [Beispiele für Mobilgerät und Desktop](release-evidence/overview-689/) vor. Die direkte Sichtprüfung nach der Anmeldung in der Produktionsumgebung und die persönliche Abnahme stehen noch aus.
 
-**[#690 · Einrichtung in zwei Schritten](https://github.com/joke0071/foliolab-open/issues/690) · W01–W03 mit SW629 bereitgestellt, Abnahme offen.** PR #703 wurde mit `a0d4b3317a9ec22e3a156a46623d5d4dfb1b07f3` in `main` integriert. Cloudflare Pages hat SW629 in Produktion bereitgestellt (Check `155469242173`). Im Release-Lauf `50391127361` auf `main` bestanden alle 2.448 Tests und die Prüfungen des Auslieferungspakets in Chromium, Firefox und WebKit.
+**[#690 · Einrichtung in zwei Schritten](https://github.com/joke0071/foliolab-open/issues/690) · W01–W03 mit SW629 bereitgestellt, Abnahme offen.** [PR #703](https://github.com/joke0071/foliolab-open/pull/703) wurde mit [`a0d4b331`](https://github.com/joke0071/foliolab-open/commit/a0d4b3317a9ec22e3a156a46623d5d4dfb1b07f3) in `main` integriert. Cloudflare Pages hat SW629 in Produktion bereitgestellt (Check `155469242173`). Im [Release-Lauf 50391127361](https://github.com/joke0071/foliolab-open/actions/runs/50391127361) auf `main` bestanden alle 2.448 Tests und die Prüfungen des Auslieferungspakets in Chromium, Firefox und WebKit.
 
-Die Sichtprüfung in der Produktionsumgebung nach der Anmeldung und die persönliche Abnahme stehen noch aus.
+[PR #704](https://github.com/joke0071/foliolab-open/pull/704) änderte nur die Roadmap. Der [Cloudflare-Check für `899fa595`](https://github.com/joke0071/foliolab-open/actions/runs/50410022720/job/155548555236) bestätigte die Anmeldeweiterleitungen für Haupt- und Deployment-Adresse bei unverändertem SW629. Die Sichtprüfung in der Produktionsumgebung nach der Anmeldung und die persönliche Abnahme stehen noch aus.
 
 **Ziel für den Alltag.** Auf der Übersicht sind Wert, Datenstand und höchstens eine dringende Aktion sichtbar. Die Details liegen in den vorhandenen fünf Reitern. Ein Nutzer kann Bestände ohne Historie führen und später nur geänderte Quellen ergänzen. Keine zusätzliche Pflichtverbindung und keine zweite Finanzberechnung.
 
@@ -147,7 +147,7 @@ Die Sichtprüfung in der Produktionsumgebung nach der Anmeldung und die persönl
 | [UX02 · Datenstand](https://github.com/joke0071/foliolab-open/issues/693) · P1 | Kursdatum, bestätigten Bestand, Historie und letzte Sicherung einzeln zeigen. Bei aktuellen Kursen und altem Bestand bleibt der Hinweis erhalten. | #689, W06 |
 | [UX03 · Fehler beheben](https://github.com/joke0071/foliolab-open/issues/692) · P1 | Vom Hinweis zur Ursache und zurück. Nur die betroffene Quelle neu prüfen. Filter, Zeitraum und gültige Werte erhalten. | UX02, #257 |
 | [UX04 · Sicher zurücknehmen](https://github.com/joke0071/foliolab-open/issues/694) · P1 | Vor Sammeländerungen Ausgangsrevision absichern, Abbruch und Rücknahme mit Folgeänderungen prüfen. Bestehende Sicherungswege nutzen. | #165, #254, #255, #686 |
-| [UX01 · Monatsabgleich](https://github.com/joke0071/foliolab-open/issues/691) · P1 | W07 um eine gemeinsame Änderungsliste ergänzen. Mehrere Ausführungen bündeln, technische Buchungen erklären und nur bestätigte Änderungen übernehmen. | UX02–04, W03/W07, #686, #687 |
+| [UX01 · Positionen aktualisieren](https://github.com/joke0071/foliolab-open/issues/691) · P1 | Neue Screenshots bei Bedarf auswählen und lokal mit dem letzten bestätigten Stand je Quelle vergleichen. Änderungen mit „Bisher → Neu“ und Differenz zeigen. Fehlende Zeilen lassen den Bestand unverändert. | W07, #706, #707, #686, #687 |
 | [UX05 · Sparen und Ergebnis](https://github.com/joke0071/foliolab-open/issues/695) · P1 | Die vorhandene Periodenrechnung und Kapitallinie für den gewählten Umfang erklären. Depotkäufe erlauben für sich keinen Rückschluss auf externe Einzahlungen. | SW448, W06, #255 |
 | [UX06 · Beträge verbergen](https://github.com/joke0071/foliolab-open/issues/696) · P2 | Geräteoption für alle fünf Reiter einschließlich Diagrammen, Details und Hintergrundwechsel. Keine verdeckten Werte im zugänglichen Text. | #689, #298 |
 | [UX07 · Termine](https://github.com/joke0071/foliolab-open/issues/698) · P2 | Unter Mehr nur bestätigte Fälligkeiten und gewählte Erinnerungen zeigen. Fehlende Termine bleiben optional. Keine Buchung aus einer Erwartung erzeugen. | UX02, W02, #126, #687 |
@@ -171,6 +171,19 @@ Für den Live-Test zwei Ansichten prüfen. Auf der leeren Übersicht müssen die
 Der Bestandsnachweis belegt keine Reihenfolge innerhalb des Stichtags. Buchungen bis einschließlich dieses Tages bleiben zur Klärung offen. Dasselbe gilt für nachträgliche Änderungen, betroffene Gegenkonten und überlappende Quelldaten. Mehrdeutige Bildangaben einzeln auflösen und eine doppelte Position entfernen oder einem anderen belegten Depot zuordnen.
 
 Nur Portfolios mit markierten Bestandsnachweisen verwenden beim Speichern Datenversion 7. Sie hält die bisherige Datenversion in `setupBaseVersion` fest. SW625 würde die Markierung beim Wiedereinlesen älterer Formate verlieren und lehnt Version 7 ab. Für die Sicherung und Wiederherstellung neuer Bestandsnachweise aus dem Wizard ist deshalb die aktuelle Version (SW629) erforderlich. Die [Gegenprobe mit SW625](../tests/setup-sw625-reader.mjs) lässt sich in einem Checkout mit Commit `8ffced33` über `node tests/setup-sw625-reader.mjs` ausführen.
+
+### Geplante Bildanalyse
+
+**Ziel für W02/W03 und W07, in SW629 noch nicht verfügbar.** [#706](https://github.com/joke0071/foliolab-open/issues/706) sieht einen gemeinsamen Ablauf für die Ersteinrichtung und spätere [Aktualisierungen](https://github.com/joke0071/foliolab-open/issues/691) vor. Die OpenAI API soll die lokale OCR vollständig ersetzen. FolioLab soll die Vorschläge lokal prüfen und je nach Bestand einen ersten Entwurf oder einen Vergleich zeigen. Erst eine gemeinsame Bestätigung soll die gewählten Änderungen gegen die geprüfte Ausgangsrevision speichern. Ein Anstieg von 10 auf 12 Anteilen belegt einen neuen Bestand, keinen Kauf. Die separaten Freigaben für #686 und #687 bleiben offen.
+
+**Geplanter Bildversand nach [#707](https://github.com/joke0071/foliolab-open/issues/707).** Nach dem [Hinweis zum Bildversand](../README.md#screenshots-bei-der-einrichtung) soll erst „Mit OpenAI auslesen“ die ausgewählten Bilder ohne Dateinamen und Metadaten über einen eigenen geschützten Cloudflare Worker an OpenAI senden. Der Schlüssel soll nur auf dem Server liegen. Der Worker soll ausschließlich Vorschläge liefern und keinen Schreibzugriff auf das Portfolio erhalten. Beim Wechsel dürfen früher lokal ausgewählte Bilder nicht automatisch versendet werden.
+
+**Testideen aus dem abgelösten [PR #705](https://github.com/joke0071/foliolab-open/pull/705) ([Stand `e582742f`](https://github.com/joke0071/foliolab-open/commit/e582742ff70b9a86a9c5c0142ad9ae0efcac9ffa)).** Der OCR-Fix entfällt. Für die spätere API-Umstellung mit synthetischen Bildern und simulierten Antworten prüfen:
+
+- Bei 320, 360, 390 und 412 CSS-Pixeln mit vergrößerter Schrift und Fokus im Datumsfeld auf seitlichen Überlauf prüfen.
+- Als drittes Bild einen hohen Screenshot (1080 × 2400 Pixel) mit langem Dateinamen auswählen und die Zuordnung der Vorschläge prüfen.
+- Bei Auswahl, Teilen und Abbruch vor dem Versand darf keine Bildanfrage entstehen. Nach der Aktion dürfen weder bestehendes Portfolio noch Backups mitgesendet werden.
+- Offline oder bei Dienstausfall müssen manuelle Eingabe, CSV und Wiederherstellung verfügbar bleiben. Nach dem Neustart darf kein automatischer Versand erfolgen.
 
 ### Verbindlicher Arbeitsplan ab 13. Dezember 2026
 

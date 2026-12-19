@@ -113,10 +113,15 @@ Eigene API-Schlüssel werden lokal unverschlüsselt gespeichert und bei Nutzung 
 
 Die bisherige private Foliolab-App wird **nicht** eingebunden und dieses Repository enthält keinerlei Bestand, Konto-, persönliche oder Anbieter-Voreinstellungen.
 
+### Screenshots bei der Einrichtung
+
+**Ausgeliefert mit SW629.** Auf der leeren Übersicht kannst du unter „Portfolio einrichten“ bis zu acht Screenshots auswählen. FolioLab lädt dafür Dateien zur Texterkennung und wertet die Bilder im Browser aus. Die Bilder bleiben auf dem Gerät und werden beim Schließen des Dialogs verworfen. Es erfolgt kein Aufruf an OpenAI. Prüfe die Vorschläge und den Stichtag vor dem Speichern. Falls die Erkennung scheitert, kannst du die Positionen von Hand erfassen.
+
+**Geplant für Einrichtung und Aktualisierung.** Die [geplante Bildanalyse](docs/KONSOLIDIERTE_ROADMAP.md#geplante-bildanalyse) soll die lokale Texterkennung ersetzen. Erst „Mit OpenAI auslesen“ soll die ausgewählten Bilder über einen geschützten Cloudflare Worker an OpenAI senden. Vorher soll FolioLab die Bildanzahl, den Empfänger, mögliche Kosten und eine mögliche Aufbewahrung beim Anbieter erklären. Du sollst sensible Inhalte prüfen und einzelne Bilder entfernen können. Die Auswahl allein soll keinen Versand auslösen.
+
 ## Nicht unterstützt / bewusst anders
 
 - Kein Broker-, Depot- oder Bankenlogin; keine automatisierten Handelsaktionen.
-- Kein KI-/Screenshotimport oder OpenAI-Aufruf.
 - Kein zentral von FolioLab verwaltetes Cloudkonto und kein serverseitiges Hosting von Portfoliodaten. Google-Drive-Backups sind freiwillig und erfordern eine eigene OAuth-Client-ID jedes Nutzers.
 - Bitcoin-HD-Watch-only ist auf **öffentliche Account-xpub/ypub/zpub** (BIP44/49/84) begrenzt; keine Seed-Phrases oder privaten Schlüssel. Keine Wallet-Erkennung für alle Blockchains. Der Import umfasst nur die angeführten Netze; unklare, seltene oder wertlose Token werden möglicherweise ohne Kurs übernommen. Solana-RPC liefert bei SPL-Token die Mint-Adresse, nicht zuverlässig die lesbare Coin-Bezeichnung. Token aus unbekannten Contracts müssen vom Nutzer geprüft werden.
 - Kurse sind ohne eigene Anbieter-Schlüssel insbesondere für CoinGecko (im Rahmen des öffentlichen Kontingents) und unterstützte Wallets abrufbar. Der öffentliche Blockchain-Import kann durch Ratenlimits, CORS oder veränderte APIs scheitern; im Browser-Livebetrieb ist das je nach Dienst zu prüfen. Nicht unterstützte oder fehlerhafte API-Antworten werden angezeigt, ohne Bestände auf null zu überschreiben.
