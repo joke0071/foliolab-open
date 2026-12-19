@@ -38,7 +38,8 @@ for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
   await p.goto(base);await el('#dashboardAddAsset').waitFor();
   for(const width of [320,390,768,1440]){
    await p.setViewportSize({width,height:850});
-   assert.equal(await el('#setupMarket .market-cell:visible').count(),7);await fits();
+   assert.equal(await el('#setupMarket').isVisible(),width>720);
+   assert.equal(await el('#setupMarket .market-cell:visible').count(),width>720?7:0);await fits();
    if(width===320)await audit('#onboarding');
    await el('#dashboardAddAsset').focus();await p.keyboard.press('Enter');
    assert.ok(await el('#setupTitle').evaluate(x=>x===document.activeElement));

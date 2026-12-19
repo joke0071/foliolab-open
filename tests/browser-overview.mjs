@@ -82,6 +82,21 @@ for(const name of (process.env.OVERVIEW_ENGINES||process.env.UI_QUALITY_ENGINES|
   await page.goto(base);await ready();
   assert.ok(await el('#dashboardAddAsset').isVisible());
   const market=el('[data-overview-mode=market]'),depot=el('[data-overview-mode=depot]');
+  assert.deepEqual(requests,[]);
+  for(const width of [320,360,390,412]){
+   await page.setViewportSize({width,height:850});
+   assert.ok(await el('#setupMarket').isHidden());
+   await market.press('Enter');
+   await page.waitForFunction(()=>document.querySelector('#marketPanel .market-cell b')?.textContent==='54');
+   assert.equal(await el('#marketPanel .market-cell:visible').count(),7);
+   assert.equal(await el('#marketHeading:visible,#setupMarket h3:visible').count(),1);
+   await fits('empty market '+width);
+   await depot.press('Enter');
+   assert.ok(await depot.evaluate(button=>button===document.activeElement));
+   assert.ok(await el('#setupMarket').isHidden());
+   assert.equal(await el('.market-cell:visible').count(),0);
+   assert.ok(await el('#dashboardRestore').isVisible());
+  }
   for(const mode of ['missing','gap','full']){
    await setup(mode);
    const before=await state(),total=await el('#totalValue').innerText();
@@ -95,7 +110,7 @@ for(const name of (process.env.OVERVIEW_ENGINES||process.env.UI_QUALITY_ENGINES|
     assert.equal(await el('#miniChart .chart-plot').evaluate(e=>JSON.parse(e.dataset.chartPoints).length),13);
    }
    if(mode==='full')assert.match(await el('#dashboardChange').innerText(),/96.140,00/);
-   for(const width of [320,360,390,768,1280,1440]){
+   for(const width of [320,360,390,412,768,1280,1440]){
     await page.setViewportSize({width,height:900});
     for(const theme of ['light','dark']){
      await page.emulateMedia({colorScheme:theme});
