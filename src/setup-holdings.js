@@ -59,7 +59,7 @@ export function possibleOverlap(a,b){
  try{return setupNumber(a.quantity)===setupNumber(b.quantity);}catch{return false;}
 }
 
-export function checkISIN(code){
+function checkISIN(code){
  if(!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(code))return false;
  const digits=code.replace(/[A-Z]/g,c=>String(parseInt(c,36)));
  return [...digits].reverse().reduce((sum,x,i)=>{

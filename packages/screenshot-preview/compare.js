@@ -1,4 +1,4 @@
-import {checkISIN,prepareHoldings,setupNumber,setupTypes} from '../../src/setup-holdings.js';
+import {prepareHoldings,setupNumber,setupTypes} from '../../src/setup-holdings.js';
 import {POSITION_CURRENCIES,safeNumber} from '../../src/model.js';
 import {localToday,normalizeCashTerms} from '../../src/cash-terms.js';
 import {normalizeInterestTerms} from '../../src/interest-scenario.js';
@@ -40,6 +40,19 @@ function inventory(model){
 function review(item,message){
  item.status='review';
  if(!item.issues.includes(message))item.issues.push(message);
+}
+
+// SW629's ISIN check is private to prepareHoldings. Keep the update path independent
+// of that first-import operation and check parity until the shared export can ship.
+function checkISIN(code){
+ if(!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(code))return false;
+ const digits=code.replace(/[A-Z]/g,c=>String(parseInt(c,36)));
+ let sum=0;
+ for(let i=0;i<digits.length;i++){
+  const n=Number(digits[digits.length-1-i])*(i%2+1);
+  sum+=n>9?n-9:n;
+ }
+ return sum%10===0;
 }
 
 function inspect(item,day,today){

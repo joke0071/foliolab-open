@@ -19,8 +19,9 @@ Die Fixture liegt bytegleich unter `tests/fixtures/screenshot-v1.json` (Git-Blob
   `pick` liefert eine neue synthetische Auswahl. Der Rückgabewert bietet `share(requests)` und `close()`.
   Es gibt keine automatische Übernahme früherer Auswahlen. Die Oberfläche ist weder in die Übersicht
   noch in den Service Worker eingebunden.
-- Die lokale Prüfung verwendet `setupTypes`, `setupNumber`, `checkISIN`, Festkommaarithmetik und im
-  leeren Portfolio `prepareHoldings`. Die erzeugte Modellkopie wird verworfen. `validated` zählt nur
+- Die lokale Prüfung verwendet `setupTypes`, `setupNumber`, Festkommaarithmetik und im
+  leeren Portfolio `prepareHoldings`. Die Modellkopie wird verworfen. Die in SW629 private ISIN-Prüfung
+  wird im Abgleich separat ausgeführt und gegen den Erstimport getestet. `validated` zählt nur
   gemeinsam geprüfte Erstpositionen. Teilbilder und nicht bewertbare Positionen bilden keine Gesamtsumme.
   Bei Bestand oder Historie erfolgt ausschließlich ein Vergleich. Die bisherigen Stichtage stammen aus
   markierten Eröffnungsnachweisen bzw. Depotbelegen. Der Kurszeitpunkt ist kein Mengennachweis.

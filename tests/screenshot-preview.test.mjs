@@ -297,3 +297,22 @@ test('bounded numbers and identifiers are checked without trusting the proposal 
  snapshot.positions[0].quoteAsOf=march;
  assert.equal((await preview(newBalance,snapshot)).items[0].status,'review');
 });
+
+test('update ISIN check agrees with the private setup validator across all possible check digits',async()=>{
+ const model=confirmed(january,'10','50');
+ for(const prefix of ['XX000000001','IE00BK5BQT8','LU168104359']){
+  let count=0;
+  for(let digit=0;digit<=9;digit++){
+   const isin=prefix+digit;
+   const proposal=one({isin});
+   const row={...proposal.response.rows[0],quantity:'12',price:'51'};
+   let accepted=true;
+   try{prepareHoldings(blankModel(),{date:march,rows:[row]});}
+   catch(error){assert.match(error.message,/ISIN/);accepted=false;}
+   const result=await preview(proposal,model);
+   assert.equal(result.items[0].status!=='review',accepted);
+   if(accepted)count++;
+  }
+  assert.equal(count,1);
+ }
+});
