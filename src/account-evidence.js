@@ -1,4 +1,18 @@
 import {positionQualityReview} from './position-quality-review.js';
+import {validCalendarDate} from './transactions.js';
+import {priceQuality} from './quote-quality.js';
+import {calendarDateLabel,quoteDateLabel} from './format.js';
+
+// A confirmed opening dates just this position, even when later quotes arrive.
+function setupFact(p,opening,now){
+ if(opening?.setupObservation!==true||!validCalendarDate(opening.asOf))return '';
+ const holding=p.name+' · Bestandsstichtag bei Einrichtung '+calendarDateLabel(opening.asOf);
+ const quality=priceQuality(p,now);
+ if(quality.state==='ignored')return holding;
+ const date=quality.state==='missing'?'':quoteDateLabel(p.quoteAsOf);
+ const hint=date||['missing','derived','review'].includes(quality.state)?' · '+quality.label:'';
+ return holding+' · Kursstand '+(date||'unbekannt')+hint;
+}
 /** Read-only inventory of evidence, never a completeness score or a bank balance.
  * Existing quality rules remain the sole source of price/history findings.
  */
@@ -14,6 +28,7 @@ export function accountEvidenceRows(model,now=Date.now()){
   const entries=owned.flatMap(p=>bookings.get(p.id)||[]);
   const findings=owned.map(p=>quality.get(p.id)).filter(Boolean);
   return {accountId:account.id,providerId:account.providerId,positions:owned.length,
+   setupFacts:owned.map(p=>setupFact(p,openings.get(p.id),now)).filter(Boolean),
    archived:owned.filter(p=>p.archived===true).length,cash:owned.filter(p=>p.kind==='cash').length,
    quoteReview:findings.filter(r=>r.issues.some(i=>i.category==='quote')).length,
    historyReview:findings.filter(r=>r.issues.some(i=>i.category==='history')).length,
