@@ -106,12 +106,33 @@ export function mountScreenshotPreview(root,{pick,...options}){
  button,input,textarea,summary,label{font:inherit;white-space:normal;overflow-wrap:anywhere}
  button,summary,label{display:block;min-height:44px;cursor:pointer;margin-block:.4rem}
  button{background:#124f53;color:white;border:none;border-radius:.5rem;padding:.5rem .8rem}
+ [hidden]{display:none}
+ button:disabled{background:#50626a;cursor:default}
  input:not([type=checkbox]),textarea{display:block;width:100%;padding:.2rem}
  input[type=date]{height:2.8rem;font-size:min(1rem,6vw)}
  textarea{resize:vertical;white-space:pre-wrap;word-break:break-all}
  :focus-visible{outline:3px solid #bf5100;outline-offset:2px} [aria-invalid]{border:2px solid #a43c00}
  p{margin:.4rem 0} h1,h2{font-size:1.22rem}`);
  const main=add(shadow,'main');
+ // Keep both action targets above all variable-height progress and result rows.
+ // The completed action keeps its footprint, including the exact cost notice.
+ const header=add(main,'div');
+ const picker=pick && button(main,'Bilder auswählen',async()=>{
+  const current=session;
+  const batch=await pick();
+  if(batch?.length)current.select(batch);
+ });
+ const cancel=button(main,'Abbrechen',()=>session.close());
+ const controls=add(main,'div');
+ const notice=add(controls,'p');
+ notice.id='cost-notice';
+ const send=button(controls,'Mit OpenAI auslesen',event=>{
+  focusResult={preventScroll:event.detail!==0};
+  session.read(consent);
+ });
+ send.setAttribute('aria-describedby',notice.id);
+ const content=add(main,'div');
+ let consent=null;
  function open(){
   focusImage=null;
   focusResult=null;
@@ -119,27 +140,33 @@ export function mountScreenshotPreview(root,{pick,...options}){
   render();
  }
  function render(){
-  main.replaceChildren();
   const state=session.view();
+  header.replaceChildren();
+  content.replaceChildren();
+  if(picker){
+   picker.hidden=state.closed;
+   picker.disabled=state.locked;
+  }
+  cancel.hidden=state.closed;
+  consent=state.notice||null;
+  if(consent)notice.textContent=consent.text;
+  controls.hidden=!consent&&!state.locked;
+  send.disabled=!consent;
   if(state.closed){
-   if(state.stale)add(main,'p','Daten geändert. Bitte neu beginnen.').role='alert';
-   button(main,'Neue Vorschau',open);
+   notice.textContent='';
+   if(state.stale)add(content,'p','Daten geändert. Bitte neu beginnen.').role='alert';
+   button(content,'Neue Vorschau',open);
    return;
   }
-  add(main,'h1',state.title);
-  add(main,'p','Nur Vorschau mit Testbildern. Keine Übernahme und kein Versand.');
+  add(header,'h1',state.title);
+  add(header,'p','Nur Vorschau mit Testbildern. Keine Übernahme und kein Versand.');
   if(state.sources.length){
-   const list=add(main,'details');
+   const list=add(content,'details');
    add(list,'summary','Letzter bestätigter Stichtag je Quelle');
    for(const x of state.sources)add(list,'p',[x.provider,x.account,x.date||'offen'].join(' · '));
   }
-  if(!state.busy && !state.locked && pick)button(main,'Bilder auswählen',async()=>{
-   const current=session;
-   const batch=await pick();
-   if(batch?.length)current.select(batch);
-  });
-  if(state.hint)add(main,'p',state.hint+' Manuelle Eingabe, CSV und Wiederherstellung bleiben verfügbar.').role='status';
-  const progressList=add(main,'div');
+  if(state.hint)add(content,'p',state.hint+' Manuelle Eingabe, CSV und Wiederherstellung bleiben verfügbar.').role='status';
+  const progressList=add(content,'div');
   progressList.role='status';
   const retry=!state.busy && state.locked && state.images.some(i=>i.status!=='done');
   if(retry)add(progressList,'strong','Für einen neuen Versuch bitte die gewünschten Bilder erneut auswählen.');
@@ -153,21 +180,12 @@ export function mountScreenshotPreview(root,{pick,...options}){
     });
     if(focusImage===i.image){
      focusImage=null;
-     box.focus({preventScroll:true});
+     box.focus();
     }
    }else add(progressList,'p',label);
    if(!state.locked)button(progressList,'Bild '+i.image+' entfernen',()=>session.remove(i.image));
   }
-  if(state.busy)add(main,'p','Abbruch stoppt weitere Bilder. Bereits gestartete Aufrufe können Kosten verursachen.');
-  if(state.notice){
-   const notice=add(main,'p',state.notice.text);
-   notice.id='cost-notice';
-   const send=button(main,'Mit OpenAI auslesen',event=>{
-    focusResult={preventScroll:event.detail!==0};
-    session.read(state.notice);
-   });
-   send.setAttribute('aria-describedby',notice.id);
-  }
+  if(state.busy)add(content,'p','Abbruch stoppt weitere Bilder. Bereits gestartete Aufrufe können Kosten verursachen.');
   // Land on a non-actionable status. A held Enter must never trigger a new
   // attempt or close the preview. Tab moves on to the first retry checkbox.
   if(focusResult && !state.busy){
@@ -175,23 +193,22 @@ export function mountScreenshotPreview(root,{pick,...options}){
    progressList.focus(focusResult);
    focusResult=null;
   }
-  button(main,'Abbrechen',()=>session.close());
   if(!state.items.length&&!state.totals.length){
-   if(state.images.some(i=>i.status==='done'))add(main,'p','Keine Positionen erkannt. Bestand unverändert.');
+   if(state.images.some(i=>i.status==='done'))add(content,'p','Keine Positionen erkannt. Bestand unverändert.');
    return;
   }
   if(!state.busy){
-   const date=field(main,'date',state.date);
-   const error=add(main,'p');
+   const date=field(content,'date',state.date);
+   const error=add(content,'p');
    error.role='alert';
-   button(main,'Stichtag prüfen',()=>{
+   button(content,'Stichtag prüfen',()=>{
     try{session.setDate(date.value);}catch{error.textContent='Bitte einen gültigen Stichtag bis heute wählen.';}
    });
   }
-  for(const warning of state.warnings)add(main,'p',warning);
+  for(const warning of state.warnings)add(content,'p',warning);
   const providers=new Set([...state.items,...state.totals].map(x=>x.row.provider));
   for(const name of providers){
-   const section=add(main,'section');
+   const section=add(content,'section');
    const items=state.items.filter(i=>i.row.provider===name);
    add(section,'h2',(name||'Anbieter offen')+' · '+items.filter(i=>i.status!=='duplicate').length+' Positionen');
    if(!state.busy && items.length)toggle(section,'Anbieter berücksichtigen',items.some(i=>i.selected),v=>session.chooseProvider(name,v));
@@ -211,7 +228,7 @@ export function mountScreenshotPreview(root,{pick,...options}){
    }
   }
   if(state.missing.length){
-   const list=add(main,'details');
+   const list=add(content,'details');
    add(list,'summary','Nicht zugeordnet · unverändert lassen ('+state.missing.length+')');
    for(const x of state.missing)add(list,'p',[x.provider,x.account,x.name,x.quantity].join(' · '));
   }

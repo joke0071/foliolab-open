@@ -37,10 +37,14 @@ try{
    window.ids=[];
    const session=mountScreenshotPreview(document.querySelector('#root'),{
     getRevision:()=>1,getModel:()=>model,pick:async()=>requests,
-    simulate:async({image},{attempt})=>{
+    simulate:async({image},{attempt,signal})=>{
      window.ids.push(attempt);
      const data=window.refuse && image===2?cases[1]:batch[window.attempts.length]??cases[3];
      window.attempts.push(image);
+     if(window.pause)await new Promise(resolve=>signal.addEventListener('abort',()=>{
+      window.aborted=true;
+      resolve();
+     },{once:true}));
      return {status:data.http,text:JSON.stringify(data.response)};
     }
    });
@@ -62,30 +66,39 @@ try{
  const send=button('Mit OpenAI auslesen');
  const failed=page.getByRole('checkbox',{name:/Bild 2 · fehlgeschlagen/});
  // Click the same physical point, including after Chromium has dispatched a response
- // and the view has replaced its DOM. Locator retries alone miss layout shifts.
+ // and re-rendered the results. Locator retries alone miss layout shifts.
  async function burst(){
   await send.scrollIntoViewIfNeeded();
-  const {x,y,width,height}=await send.boundingBox();
+  const before=await send.boundingBox();
+  const {x,y,width,height}=before;
+  const cancel=button('Abbrechen');
+  const abortBefore=await cancel.boundingBox();
   for(let click=0;click<3;click++){
    if(click)await page.waitForTimeout(35);
    await page.mouse.click(x+width/2,y+height/2);
   }
+  assert.deepEqual(await send.boundingBox(),before);
+  assert.deepEqual(await cancel.boundingBox(),abortBefore);
+  assert.ok(await send.evaluate((node,point)=>node.disabled &&
+   node.getRootNode().elementFromPoint(point.x,point.y)===node,{x:x+width/2,y:y+height/2}));
  }
- for(const width of [320,390,1440]){
+ for(const [width,scale] of [[768,200],[320,200],[360,200],[320,100],[390,100],[1440,100]]){
   await page.setViewportSize({width,height:800});
   await mount();
-  await page.evaluate(()=>{window.refuse=true;});
+  await page.evaluate(scale=>{window.refuse=true;document.documentElement.style.fontSize=scale+'%';},scale);
   await button('Bilder auswählen').click();
   await burst();
   assert.deepEqual(await calls(),[1,2,3]);
-  assert.equal(await send.count(),0);
+  assert.ok(await send.isDisabled());
+  assert.equal(await failed.count(),1);
   assert.equal(await failed.isChecked(),false);
   await failed.click();
   assert.match(await text(),/1 Bild .*0,05 USD.*erneut/);
   await burst();
   assert.deepEqual(await calls(),[1,2,3,2]);
   assert.equal(await page.evaluate(()=>new Set(window.ids).size),4);
-  assert.equal(await send.count(),0);
+  assert.ok(await send.isDisabled());
+  assert.equal(await failed.count(),1);
   assert.equal(await failed.isChecked(),false);
   assert.match(await text(),/Kontrollsumme · 500 \/ 501/);
   // Select again and hold Enter through a second immediate failure. The next
@@ -93,7 +106,7 @@ try{
   await failed.focus();
   await page.keyboard.press('Space');
   assert.ok(await failed.evaluate(node=>node.matches(':focus')));
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
   assert.ok(await send.evaluate(node=>node.matches(':focus')));
   await page.keyboard.down('Enter');
   await page.keyboard.down('Enter');
@@ -104,15 +117,30 @@ try{
   await page.keyboard.press('Tab');
   assert.ok(await failed.evaluate(node=>node.matches(':focus')));
   await page.keyboard.press('Space');
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Enter');
   assert.deepEqual(await calls(),[1,2,3,2,2,2]);
   assert.equal(await page.evaluate(()=>new Set(window.ids).size),6);
   assert.equal(await failed.count(),0);
-  assert.equal(await send.count(),0);
+  assert.ok(await send.isDisabled());
   assert.match(await text(),/Bild 2 · ausgewertet/);
-  console.log('Chromium · '+width+' px · immediate 502, 35 ms triple clicks and held Enter OK');
+  await button('Abbrechen').click();
+  assert.ok(await button('Neue Vorschau').isVisible());
+  assert.doesNotMatch(await text(),/Testtoken|Kontrollsumme/);
+  console.log('Chromium · '+width+' px · '+scale+'% · immediate 502, 35 ms triple clicks and held Enter OK');
  }
+ // A deliberate keyboard cancellation must also work while the mock is in flight.
+ await page.setViewportSize({width:768,height:800});
+ await mount();
+ await page.evaluate(()=>{window.pause=true;document.documentElement.style.fontSize='200%';});
+ await button('Bilder auswählen').click();
+ await burst();
+ assert.deepEqual(await calls(),[1]);
+ await button('Abbrechen').focus();
+ await page.keyboard.press('Enter');
+ assert.ok(await page.evaluate(()=>window.aborted));
+ assert.ok(await button('Neue Vorschau').isVisible());
+ assert.deepEqual(await calls(),[1]);
  for(const width of [320,360,390,412,768,1440]){
   await page.setViewportSize({width,height:800});
   await mount();
