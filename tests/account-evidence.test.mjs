@@ -15,6 +15,28 @@ test('existing quote rules retain missing and stale evidence, with no warning fo
  const m=model();m.positions.push(position('missing','a','p',{priceExact:'0'}),position('old','a','p',{quoteAsOf:'2026-01-01'}),position('zero','a','p',{quantityExact:'0',priceExact:'0'}));
  assert.equal(accountEvidenceRows(m,now)[0].quoteReview,2);assert.equal(accountEvidenceRows(m,now)[1].quoteReview,0);
 });
+test('setup dates belong to the confirmed position only and never follow a quote or edit',()=>{
+ const m=model(),p=m.positions[0];
+ Object.assign(p,{name:'Fonds A',quoteAsOf:'2026-10-26',quoteQuality:'verified-listing',updatedAt:'2026-10-27',quoteFetchedAt:'2026-10-27'});
+ m.positions.push(position('other'),position('wrong','a','q'));
+ m.openingPositions=[{positionId:'x',asOf:'2025-04-10',setupObservation:true},
+  {positionId:'other',asOf:'2026-01-01'},{positionId:'wrong',asOf:'2025-04-10',setupObservation:true}];
+ const facts=()=>accountEvidenceRows(m,now)[0].setupFacts,before=JSON.stringify(m);
+ assert.deepEqual(facts(),['Fonds A · Bestandsstichtag bei Einrichtung 10.04.2025 · Kursstand 26.10.2026 · Datierter Anbieterkurs']);
+ assert.equal(JSON.stringify(m),before);
+ for(const date of [null,'2026-02-30','2026-10-26junk']){
+  p.quoteAsOf=date;
+  assert.match(facts()[0],/10\.04\.2025 · Kursstand unbekannt$/);
+ }
+ p.priceStatus='Aus Bewertungstag abgeleitet';
+ assert.match(facts()[0],/Kursstand unbekannt · Aus Bewertungstag abgeleitet$/);
+ p.kind='cash';
+ assert.doesNotMatch(facts()[0],/Kurs/);
+ for(const date of [null,'2025-02-29']){
+  m.openingPositions[0].asOf=date;
+  assert.deepEqual(facts(),[]);
+ }
+});
 test('opening dates and missing trade costs remain distinct from invented historical valuations',()=>{
  const m=model();m.openingPositions=[{positionId:'x',quantityExact:'1',asOf:null},{positionId:'y',quantityExact:'1',asOf:'2026-01-01'}];
  m.bookings=[{id:'b1',positionId:'x',type:'buy',feeEUR:null,taxEUR:0},{id:'b2',positionId:'x',type:'sell',feeEUR:0,taxEUR:0},{id:'b3',positionId:'y',type:'buy',feeEUR:0,taxEUR:0,costsVerified:false}];

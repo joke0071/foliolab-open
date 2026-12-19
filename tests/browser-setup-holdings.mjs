@@ -194,6 +194,40 @@ for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
   await restored.locator('#dialogError').waitFor();
   assert.match(await restored.locator('#dialogError').innerText(),/Bestandsnachweis/);
   await restored.close();
+
+  // More → Accounts: an older setup observation, a missing quote and an undated opening share a depot.
+  await p.evaluate(async()=>{
+   const {prepareHoldings}=await import('/src/setup-holdings.js');
+   const {blankModel}=await import('/src/model.js');
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const rows=['ETF <A>','ETF B','ETF C'].map((name,i)=>({type:'etf',account:'Testdepot',name,
+    quantity:'1',currency:'EUR',price:i===1?'':'50'}));
+   const {draft}=prepareHoldings(blankModel(),{date:'2025-04-10',rows});
+   draft.settings.autoRefresh='off';
+   Object.assign(draft.positions[0],{quoteAsOf:'2026-01-15',quoteSource:'Test',quoteQuality:'verified-listing'});
+   delete draft.openingPositions[2].setupObservation;
+   draft.openingPositions[2].asOf=null;
+   const store=new PortfolioStorage();
+   try{await store.initialize();await store.save(draft);}finally{store.close();}
+   history.replaceState(null,'','/');
+  });
+  await p.setViewportSize({width:320,height:850});await p.reload();
+  await el('#totalValue').waitFor();
+  const baseline=await read();
+  await el('#mobileNav [data-page=more]').click();
+  await el('#providerSettings [data-provider-settings]>summary').click();
+  await el('#providerSettings [data-account-evidence]>summary').click();
+  const details=el('.account-evidence-body');
+  const dates=details.locator('li').filter({hasText:'Bestandsstichtag'});
+  assert.equal(await dates.count(),2);
+  assert.match(await dates.first().innerText(),/^ETF <A> · Bestandsstichtag bei Einrichtung 10\.04\.2025 · Kursstand 15\.01\.2026/);
+  assert.match(await dates.last().innerText(),/^ETF B · Bestandsstichtag bei Einrichtung 10\.04\.2025 · Kursstand unbekannt · Kein Kurs$/);
+  assert.match(await details.innerText(),/Eröffnungen ohne eigenes Datum: 1/);
+  for(const width of [320,390,1280]){
+   await p.setViewportSize({width,height:850});
+   assert.ok(await details.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth+1));
+  }
+  assert.deepEqual(await read(),baseline);
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
 
   // A second tab committing while the review is open must win unchanged.
