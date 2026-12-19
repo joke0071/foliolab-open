@@ -3,8 +3,21 @@ import {waitForAppServiceWorker} from './browser-gate-deadline.mjs';
 import assert from 'node:assert/strict';
 
 const base='http://127.0.0.1:4173/';
+async function fits(page){
+ const widths=await page.locator('#setupDialog').evaluate(d=>{
+  const fields=d.querySelectorAll('.setup-body,.field,.field span,input,canvas,.setup-grid,.setup-box');
+  return {viewport:innerWidth,document:document.documentElement.scrollWidth,dialog:d.clientWidth,
+   content:d.scrollWidth,outside:[...fields].filter(el=>{
+    const rect=el.getBoundingClientRect();
+    return rect.left<0||rect.right>innerWidth+1;
+   }).map(el=>el.name||el.tagName)};
+ });
+ assert.ok(widths.document<=widths.viewport+1&&widths.content<=widths.dialog+1&&!widths.outside.length,JSON.stringify(widths));
+}
+
 async function checkImages(engine,browser){
- const context=await browser.newContext({viewport:{width:390,height:844}});
+ const mobile=engine==='chromium'?{isMobile:true,hasTouch:true,viewport:{width:360,height:800}}:{viewport:{width:390,height:844}};
+ const context=await browser.newContext(mobile);
  const page=await context.newPage();
  const requests=[],errors=[],earlyOCR=[];
  let selected=false;
@@ -24,14 +37,14 @@ async function checkImages(engine,browser){
   const db=await openPortfolioDB();
   try{return (await readPortfolioRecord(db))||null;}finally{db.close();}
  });
- const image=async lines=>{
-  const png=await page.evaluate(lines=>{
-   const c=document.createElement('canvas');c.width=1060;c.height=48+lines.length*52;
+ const image=async (lines,portrait=false)=>{
+  const png=await page.evaluate(({lines,portrait})=>{
+   const c=document.createElement('canvas');c.width=portrait?1080:1060;c.height=portrait?2400:48+lines.length*52;
    const ctx=c.getContext('2d');
    ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#111';ctx.font='32px Arial';
-   lines.forEach((line,i)=>ctx.fillText(line,24,52+52*i));
+   lines.forEach((line,i)=>ctx.fillText(line,24,52+(portrait?146:52)*i));
    return c.toDataURL('image/png').split(',')[1];
-  },lines);
+  },{lines,portrait});
   return {buffer:Buffer.from(png,'base64'),name:'synthetic-source.png',mimeType:'image/png'};
  };
  page.setDefaultTimeout(15000);
@@ -52,15 +65,20 @@ async function checkImages(engine,browser){
  const klarna=await image(['Klarna','Stand 10.04.2025','Festgeld 1000,00 EUR 2,5 %','Festgeld 1000,00 EUR 2,5 %','Flexkonto 150 EUR']);
  const flatex=await image(['Flatex','Stand 10.04.2025','Test ETF 20 Stück 50 EUR 1000 EUR','Depotwert 1000 EUR']);
  const ledger=await image(['Ledger','Stand 10.04.2025','2,50 LINK Network Ethereum 50 EUR']);
+ const list=await image(['FolioLab','Positionen',...Array.from({length:13},(_,i)=>'Test ETF '+(i+1)+'     100 EUR')],true);
+ list.name='synthetic-'+ 'x'.repeat(140)+'.png';
+ if(engine==='chromium')await checkMobileImages(browser,image,klarna,list,observe,mobile);
  // Without an OCR engine the user can inspect the image and finish by hand.
- const fallback=await browser.newPage({serviceWorkers:'block'});
+ const fallback=await browser.newPage({...mobile,serviceWorkers:'block'});
  fallback.context().on('request',observe);
  fallback.setDefaultTimeout(20000);
  await fallback.context().route('**/ocr/*.wasm',route=>route.abort());
  await fallback.goto(base);await fallback.locator('#dashboardAddAsset').click();
- await fallback.locator('#setupDialog [name=images]').setInputFiles(klarna);
+ await fits(fallback);
+ await fallback.locator('#setupDialog [name=images]').setInputFiles(list);
  await fallback.getByText(/Lokale Erkennung nicht verfügbar/).waitFor();
  assert.ok(await fallback.locator('#setupDialog canvas').isVisible());
+ await fits(fallback);
  await fallback.locator('[data-setup=add-flex]').click();
  await fallback.locator('#setupDialog [name=date]').fill('2025-04-10');
  await fallback.locator('#setupDialog [name=quantity]').fill('150');
@@ -76,14 +94,20 @@ async function checkImages(engine,browser){
  await el('#dashboardAddAsset').click();
  assert.deepEqual(earlyOCR,[]);
  selected=true;
- await picker.setInputFiles([klarna,flatex,ledger]);
- await el('#setupImages figure:nth-child(3) [data-setup=suggest-0]').waitFor({timeout:45000});
+ const verifyList=async files=>{
+  await fits(page);
+  await picker.setInputFiles(files);
+  await el('#setupImages [data-image="3"]').getByText(/Anbieter unklar/).waitFor({timeout:45000});
+  await fits(page);
+ };
+ await verifyList([klarna,flatex,list,ledger]);
+ await el('#setupImages figure:nth-child(4) [data-setup=suggest-0]').waitFor({timeout:45000});
  assert.deepEqual(await cachedOCR(),[
   '/src/ocr/deu.traineddata','/src/ocr/read-image.js','/src/ocr/tesseract-core-lstm.js','/src/ocr/tesseract-core-lstm.wasm'
  ]);
  console.log(engine+' · four local OCR assets cached on demand');
- assert.equal(await el('#setupImages figure').count(),3);
- assert.equal(await el('#setupImages canvas:visible').count(),3);
+ assert.equal(await el('#setupImages figure').count(),4);
+ assert.equal(await el('#setupImages canvas:visible').count(),4);
  assert.equal(await el('#setupImages [data-setup^=suggest-]').count(),5);
  assert.equal(await read(),null);
  await el('#setupImages [data-setup=suggest-0]').first().click();
@@ -92,7 +116,7 @@ async function checkImages(engine,browser){
  page.once('dialog',d=>d.accept());await action('cancel').click();
  await el('#setupDialog').waitFor({state:'hidden'});assert.equal(await read(),null);
  await context.setOffline(true);await page.reload();await el('#dashboardAddAsset').click();
- await picker.setInputFiles([flatex,ledger]);
+ await verifyList([flatex,ledger,list]);
  await el('#setupImages figure:nth-child(2) [data-setup=suggest-0]').waitFor({timeout:40000});
  await el('#setupImages [data-setup=suggest-0]').first().click();
  await el('#setupImages [data-setup=suggest-0]').first().click();
@@ -123,6 +147,48 @@ async function checkImages(engine,browser){
  await checkAssignments(browser,flatex,observe);
  assert.deepEqual(requests,[]);
  console.log(engine+' · separate assignment checks passed with synthetic OCR text');
+}
+
+// Exercise the real worker behind a synthetic cookie gate. Without the SW,
+// Playwright can observe the credentials on each individual worker fetch.
+async function checkMobileImages(browser,image,klarna,list,observe,mobile){
+ const page=await browser.newPage({...mobile,serviceWorkers:'block'});
+ const context=page.context(),dialog=page.locator('#setupDialog');
+ context.on('request',observe);
+ await context.addCookies([{url:base,name:'fixture',value:'active',httpOnly:true}]);
+ const denied=[],seen=new Set();
+ await context.route(base+'src/ocr/*',async route=>{
+  const request=route.request();
+  seen.add(new URL(request.url()).pathname);
+  if(await request.headerValue('cookie')==='fixture=active')return route.continue();
+  denied.push(new URL(request.url()).pathname);
+  return route.fulfill({status:302,headers:{location:'/login'}});
+ });
+ await page.goto(base);
+ await page.locator('#dashboardAddAsset').tap();
+ await fits(page);
+ await dialog.locator('[name=images]').setInputFiles([klarna,await image(['Ledger','Positionen']),list,await image([])]);
+ const card=n=>dialog.locator('[data-image="'+n+'"]');
+ await card(4).getByText('Bild entfernen').waitFor({timeout:45000});
+ await dialog.locator('[role=status]').waitFor({state:'hidden',timeout:45000});
+ assert.deepEqual(denied,[]);
+ assert.equal(seen.size,4);
+ assert.match(await card(1).innerText(),/Vorschlag prüfen/);
+ assert.match(await card(2).innerText(),/Keine eindeutige Positionszeile/);
+ assert.match(await card(3).innerText(),/Anbieter unklar/);
+ assert.match(await card(4).innerText(),/Kein Text erkannt/);
+ assert.doesNotMatch(await dialog.innerText(),/Erkennung nicht verfügbar/);
+ for(const width of [412,390,360,320]){
+  await page.setViewportSize({width,height:800});
+  await dialog.locator('[name=date]').focus();
+  await fits(page);
+ }
+ await card(1).locator('[data-setup=suggest-0]').tap();
+ await fits(page);
+ await dialog.locator('[data-setup=review]').tap();
+ await dialog.locator('[name=maturityDate]').waitFor();
+ await fits(page);
+ await page.close();
 }
 
 // Keep recognition quality separate from deterministic ambiguity checks.

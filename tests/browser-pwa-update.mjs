@@ -14,7 +14,11 @@ const current=new Map(await Promise.all(assets.map(async asset=>{
  const path=asset==='./'?'index.html':asset.slice(2);
  return ['/'+path,await readFile(path)];
 })));
+const ocrWorker='/src/ocr/read-image.js',ocrModel='/src/ocr/deu.traineddata';
+const modelBytes=await readFile('src/ocr/deu.traineddata'),login='<title>SYNTHETIC login</title>';
+current.set(ocrWorker,await readFile('src/ocr/read-image.js'));
 const previous=new Map(current);
+previous.set(ocrWorker,Buffer.from('/* SYNTHETIC previous OCR worker */'));
 previous.set('/src/app.js',Buffer.concat([current.get('/src/app.js'),Buffer.from('\n/* SYNTHETIC previous release app bytes */\n')]));
 previous.set('/styles.css',Buffer.concat([current.get('/styles.css'),Buffer.from('\n:root{--synthetic-previous-release:1}\n')]));
 // Deliberately retain the old installation behavior for the previous release.
@@ -31,6 +35,13 @@ const server=createServer((req,res)=>{
  const key=path==='/'?'/index.html':path;
  if(generation==='failed'&&key==='/styles.css'){
   failedAssetRequest?.();res.writeHead(503,{'Cache-Control':'no-store'});res.end('SYNTHETIC unavailable release asset');return;
+ }
+ if(key===ocrModel){
+  if(req.headers.cookie!=='fixture=active'){
+   res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'private, no-store'});
+   res.end(login);return;
+  }
+  res.writeHead(200,{'Content-Type':'application/octet-stream'});res.end(modelBytes);return;
  }
  const body=key==='/sw.js'?Buffer.from(generation==='previous'?oldSW:sw):(generation==='previous'?previous:current).get(key);
  if(!body){res.writeHead(404);res.end();return;}
@@ -96,6 +107,7 @@ try{
    });
    await page.reload({waitUntil:'networkidle'});await ready();const before=await record();
    assert.match(await page.evaluate(async()=>await(await fetch('/src/app.js')).text()),/SYNTHETIC previous release app bytes/);
+   assert.match(await page.evaluate(async path=>await(await fetch(path)).text(),ocrWorker),/SYNTHETIC previous OCR worker/);
    result.checks.push('previous worker controls actual synthetic IndexedDB portfolio with warm HTTP app/CSS cache');
    // A failed update must leave the old complete worker usable, including offline.
    generation='failed';const rejectedAsset=new Promise(resolve=>{failedAssetRequest=resolve;});
@@ -154,11 +166,23 @@ try{
    await wait('post-reload-current-cache',async expected=>(await caches.keys()).filter(k=>k.startsWith('foliolab-open-')).join()===expected,cache);
    const hashes=await cachedHashes();assert.equal(hashes.length,assets.length,'complete matching precache');
    for(const row of hashes)assert.equal(row.sha256,hash(current.get(row.path==='/'?'/index.html':row.path)),'fresh cached bytes '+row.path);
-   for(const path of ['/src/app.js','/styles.css']){
-    assert.ok(requests.some(r=>r.generation==='current'&&r.path===path),'new release requested '+path+' despite fresh old HTTP cache');
+   // The OCR worker is optional. Only its first request should populate the new cache.
+   assert.ok(!requests.some(r=>r.generation==='current'&&r.path===ocrWorker));
+   for(const path of ['/src/app.js','/styles.css',ocrWorker]){
     const actual=await page.evaluate(async path=>await(await fetch(path)).text(),path);
+    assert.ok(requests.some(r=>r.generation==='current'&&r.path===path),'new release requested '+path+' despite fresh old HTTP cache');
     assert.equal(hash(actual),hash(current.get(path)),'active worker serves current '+path);
    }
+   // A direct 200 login page must not poison the model cache across sign-in.
+   const fetchModel=()=>page.evaluate(async path=>{
+    const response=await fetch(path,{mode:'same-origin',redirect:'error'});
+    const cached=await caches.match(path);
+    return [response.status,response.headers.get('content-type'),(await response.arrayBuffer()).byteLength,
+     cached?(await cached.arrayBuffer()).byteLength:null];
+   },ocrModel);
+   assert.deepEqual(await fetchModel(),[200,'text/html; charset=utf-8',login.length,null]);
+   await context.addCookies([{url:base,name:'fixture',value:'active',httpOnly:true}]);
+   assert.deepEqual(await fetchModel(),[200,'application/octet-stream',modelBytes.length,modelBytes.length]);
    assert.deepEqual(await record(),before,'update preserves exact raw/settings/revision');
    result.checks.push('new active controller, old cache removed, every cached asset hash and active app/CSS bytes match new release');
    await page.screenshot({path:'artifacts/gates/pwa-update/'+engine+'-updated-390.png'});

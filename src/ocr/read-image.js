@@ -9,7 +9,7 @@ self.onmessage=async({data:image})=>{
   context.drawImage(image,0,0);image.close();
   const pixels=context.getImageData(0,0,width,height).data;
   const read=async name=>{
-   const response=await fetch(new URL(name,self.location.href),{mode:'same-origin',redirect:'error',credentials:'omit'});
+   const response=await fetch(new URL(name,self.location.href),{mode:'same-origin',redirect:'error',credentials:'same-origin'});
    if(!response.ok)throw Error();
    return new Uint8Array(await response.arrayBuffer());
   };
