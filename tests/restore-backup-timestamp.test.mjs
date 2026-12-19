@@ -46,7 +46,28 @@ test('Drive restore rejects a destination revision that changes while making the
  assert.equal(h.ctx.model.positions[0].quantityExact,'123.45');
 });
 test('Actual backup creation keeps the existing timestamp and counter behavior',()=>{
- const h=setup({existing:true,previous:old});vm.runInContext('backupDone()',h.ctx);assert.equal(h.storage.get(marker),now);assert.equal(h.storage.get(counter),'0');assert.equal(h.legend.textContent,'Backup gesichert');assert.equal(h.stations.headLocalBackup.dataset.state,'ok');assert.match(h.label.textContent,/Zuletzt für einen Download erstellt/);
+ const h=setup({existing:true,previous:old});vm.runInContext('backupDone()',h.ctx);assert.equal(h.storage.get(marker),now);assert.equal(h.storage.get(counter),'0');assert.equal(h.legend.textContent,'Backup erstellt');assert.equal(h.stations.headLocalBackup.dataset.state,'ok');assert.match(h.label.textContent,/Zuletzt für einen Download erstellt/);
+});
+test('local downloads only establish creation, while a matching or newer Drive upload keeps precedence',()=>{
+ const h=setup({existing:true,previous:now}),before=JSON.stringify(h.ctx.model);
+ h.storage.set(counter,'0');
+ const check=(remote,text,state)=>{
+  h.ctx.window.FolioDriveBackup={getStatus:()=>remote};
+  vm.runInContext('renderBackupStatus()',h.ctx);
+  assert.equal(h.legend.textContent,text);
+  assert.equal(h.system.dataset.backup,state);
+  assert.equal(JSON.stringify(h.ctx.model),before);
+ };
+ check({configured:false},'Backup erstellt','saved');
+ check({error:true,lastBackupAt:old},'Backup erstellt','saved');
+ const drive={connected:true,ready:true,vaultConfigured:true,lastBackupAt:now};
+ check(drive,'Backup gesichert','saved');
+ h.storage.set(marker,old);
+ check(drive,'Backup gesichert','saved');
+ h.storage.set(counter,'1');
+ check(drive,'Backup offen','due');
+ assert.equal(h.storage.get(marker),old);
+ assert.equal(h.storage.get(counter),'1');
 });
 test('Refreshing backup indicators leaves an active restore message in place',()=>{
  const h=setup();
