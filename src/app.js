@@ -2216,13 +2216,14 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  system.dataset.backup=state;
  const storageLabel={saved:hasLocalData?'Lokale Daten aktiv':'Noch keine lokalen Portfoliodaten',saving:'Speichert lokal',warning:'Speicher prüfen',error:'Speicherfehler',conflict:'Speicherkonflikt'}[storageState]||'Speicher wird geprüft';
  const storageTone=storageState==='saved'&&hasLocalData?'ok':['error','warning','conflict'].includes(storageState)?'open':'idle';
- const localBackupLabel=!hasLocalData?'Keine lokalen Portfoliodaten':localBackupAt?'Lokales Backup erstellt am '+date.toLocaleDateString('de-AT'):'Noch kein lokales Backup erstellt';
+ const backupLabel=state!=='saved'?'Backup offen':driveBackupAt===latest?'Backup gesichert':'Backup erstellt';
+ const localBackupLabel=!hasLocalData?'Keine lokalen Portfoliodaten':localBackupAt?'Zum Download erstellt am '+date.toLocaleDateString('de-AT'):'Noch kein lokales Backup erstellt';
  const connected=remote.connected&&remote.ready&&remote.vaultConfigured&&!remote.error&&!remote.offline;
  const driveSaved=connected&&driveBackupAt>0&&driveBackupAt===latest&&!remote.due&&state==='saved';
  const driveLabel=driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):remote.error?'Drive-Status prüfen':remote.offline?'Offline':remote.connected?'Ordner oder Backup-Passwort prüfen':'Nicht verbunden';
  const stations=[
   ['headLocalStorage','Lokal',storageLabel,storageTone],
-  ['headLocalBackup',state==='saved'?'Backup gesichert':'Backup offen',localBackupLabel,localBackupAt?'ok':'open'],
+  ['headLocalBackup',backupLabel,localBackupLabel,localBackupAt?'ok':'open'],
   ['headDriveStorage','Drive',driveLabel,connected?'ok':'idle']
  ];
  for(const [id,label,description,tone] of stations){
@@ -2231,7 +2232,7 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
   station.title=description;
   station.setAttribute('aria-label',label+' · '+description);
  }
- $('headBackup').textContent=state==='saved'?'Backup gesichert':state==='empty'?'':'Backup offen';
+ $('headBackup').textContent=state==='empty'?'':backupLabel;
  const backupStrip=$('systemBackupStrip');
  backupStrip.dataset.tone=!hasLocalData?'neutral':storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
  backupStrip.hidden=$('systemAccountCount').hidden=!hasPortfolioEntries;
