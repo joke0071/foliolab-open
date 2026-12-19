@@ -61,13 +61,14 @@ try{
   const before=await record();
   // Chromium rechecks the favicon on pushState. Serve only that browser request
   // from disk and fail the test on any application request, even to this origin.
-  await page.route('**/*',route=>{
+  const blockRequests=route=>{
    const request=route.request();
    if(request.resourceType()==='other'&&request.url()===new URL('icons/flask.svg',base).href)
     return route.fulfill({path:'icons/flask.svg'});
    requests.push(request.url());
    return route.abort();
-  });
+  };
+  await page.route('**/*',blockRequests);
   for(const [from,to] of [[6,8],[2,5],[10,10],[9,10],[10,11]]){
    await period(from,to);
    assert.equal(await direct.count(),0,'outside, multiple or FX '+from+'–'+to);
@@ -101,7 +102,39 @@ try{
    assert.deepEqual(requests,[]);
    assert.deepEqual(errors,[]);
   }
-  console.log('PASS history coverage CSV '+width+'px · scoped gaps, selection, cancel, return, no writes or requests');
+  for(const withETF of [false,true]){
+   await page.unroute('**/*',blockRequests);
+   await page.evaluate(async withETF=>{
+    const {blankModel,createPosition,createProvider}=await import('/src/model.js');
+    const {captureOpenings}=await import('/src/transactions.js');
+    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+    const m=blankModel();m.settings.autoRefresh=false;
+    m.providers.push(createProvider({id:'p',name:'Synthetic broker',type:'broker'}));
+    for(const kind of withETF?['crypto','etf']:['crypto']){
+     m.positions.push(createPosition({id:kind,name:'Synthetic '+kind,kind,providerId:'p',quantity:1,price:100},m));
+    }
+    captureOpenings(m);
+    for(const opening of m.openingPositions)opening.asOf='2026-11-02';
+    const store=new PortfolioStorage();await store.initialize();
+    try{await store.save(m);}finally{store.close();}
+   },withETF);
+   await page.goto(new URL('?page=history',base).href);await ready();
+   const saved=await record();
+   await page.route('**/*',blockRequests);
+   await coverage.locator('summary').first().click();
+   const evidence=coverage.locator('#coverageEvidence');
+   assert.match(await evidence.innerText(),/Für manche Tage fehlen Kurse oder Wechselkurse/);
+   assert.equal(await direct.count(),0);
+   if(withETF)assert.equal(await price.innerText(),'Fehlende Kurse ergänzen →');
+   else{
+    assert.match(await evidence.innerText(),/keine Wertpapierposition verfügbar/);
+    assert.equal(await evidence.locator('a,button').count(),0);
+   }
+   assert.deepEqual(await record(),saved);
+   assert.deepEqual(requests,[]);
+   assert.deepEqual(errors,[]);
+  }
+  console.log('PASS history coverage CSV '+width+'px · crypto-only, mixed, scoped gaps, selection, cancel, return, no writes or requests');
   await page.close();
  }
 }finally{await browser.close();}

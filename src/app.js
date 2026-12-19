@@ -1217,7 +1217,7 @@ function renderPeriodReturns(period,previous,to,gain){
   (rate==null||twr==null?'<p>'+esc(issue||(twr==null?'Für die zeitgewichtete Rendite fehlt eine Bewertung an einer Geldflussgrenze oder eine positive Kapitalbasis.':'Für den Zeitraum ist kein eindeutiger IZF berechenbar.'))+'</p>':'');
 }
 
-function coveragePricePosition(days,model){
+function coveragePricePosition(days,model,positions){
  let id;
  // Only a missing close on a known, nonzero holding with a known FX rate is unambiguous.
  for(const day of days)for(const {positionId,valuation} of day.missing){
@@ -1226,7 +1226,7 @@ function coveragePricePosition(days,model){
   id=positionId;
  }
  if(!id||model.csvSessionHistories?.[id])return null;
- return model.positions.find(p=>p.id===id&&['etf','stock','fund'].includes(p.kind));
+ return positions.find(p=>p.id===id);
 }
 function renderHistory(){
  const model=valuationView();
@@ -1269,13 +1269,15 @@ function renderHistory(){
  const missingCourses=missing.some(item=>/kurs|wechselkurs|bewertung fehlt/i.test(item.reason));
  const missingHoldings=missing.some(item=>!/kurs|wechselkurs|bewertung fehlt/i.test(item.reason));
  const priceHint=model.positions.length>0&&(missingCourses||!samples.length);
- const pricePosition=priceHint&&!modelHistorySelected&&coveragePricePosition(days,model);
+ const csvPositions=priceHint?priceCSVPositions():[];
+ const pricePosition=csvPositions.length&&!modelHistorySelected&&coveragePricePosition(days,model,csvPositions);
  const hintCount=Number(priceHint)+Number(missingHoldings);
  $('coverageHintCount').textContent=' · '+countLabel(hintCount,'Hinweis','Hinweise');
  $('coverageEvidence').innerHTML=
   (pricePosition?'<p>Im gewählten Zeitraum fehlen Schlusskurse.</p>'+
    '<a class="history-action-link" data-history-prices data-coverage-position="'+esc(pricePosition.id)+'" href="?page=more#marketSettings">Kurs-CSV für „'+esc(pricePosition.name)+'“ prüfen →</a>':
-   priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':'')+
+   csvPositions.length?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':
+   priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse. Für den Kurs-CSV-Import ist keine Wertpapierposition verfügbar.</p>':'')+
   (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><a class="history-action-link" href="?page=positions" data-history-holdings>Bestände prüfen →</a>':'')+
   (samples.length&&wealth.basis==='reconstructed'&&!missing.length?'<p>Die angezeigten Werte sind durch Bestände und Kurse belegt.</p>':'');
  const closing=days.at(-1);
@@ -4311,6 +4313,9 @@ $('positionList').addEventListener('click',event=>{
  if(popup)closeModal(popup);
  void loadPositionDetail(position,model,mount,{days,reuse:true,esc,money,dateLabel});
 });
+function priceCSVPositions(){
+ return model.positions.filter(p=>['etf','stock','fund'].includes(p.kind));
+}
 function renderHistoricalPriceCSVTools(chosen=$('priceCSVPosition')?.value||''){
  const root=$('historicalPriceCSVTools');if(!root)return;
  const fromCoverage=window.history.state?.coveragePosition;
@@ -4319,7 +4324,7 @@ function renderHistoricalPriceCSVTools(chosen=$('priceCSVPosition')?.value||''){
   chosen=fromCoverage;
   $('historicalPriceTools').open=true;
  }
- const positions=model.positions.filter(p=>['etf','stock','fund'].includes(p.kind));
+ const positions=priceCSVPositions();
  const p=positions.find(p=>p.id===chosen),history=p&&model.priceHistories?.[p.id];
  root.innerHTML='<label class="field"><span>Position für Kurs-CSV</span><select id="priceCSVPosition"><option value="">Position ausdrücklich wählen</option>'+positions.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===chosen?' selected':'')+'>'+esc(p.name+(p.archived?' · archiviert':''))+'</option>').join('')+'</select></label>'+
   '<p class="small-help" id="priceCSVSource" role="status">'+(p?esc((p.isin||p.symbol||'Kennung nicht zugeordnet')+' · '+(p.currency||'Währung nicht bestätigt'))+'<br>'+esc(history?'Quelle: '+history.source+' · '+history.points.length+' Kurse · '+history.currency:'Noch keine lokale Kursquelle für diese Position.'):positions.length?'Wähle die konkrete Position und prüfe Notierung und Handelswährung.':'Noch keine Wertpapierposition vorhanden.')+'</p>'+
