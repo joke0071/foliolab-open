@@ -19,8 +19,10 @@ export function imageSuggestions({text,confidence}){
   line.split(/\b(?:Konto|Depot|Wallet|Depotkonto)[ \t]*:[ \t]*/i).slice(1)
    .map(value=>value.split(/[|;]/,1)[0].trim())));
  const account=accounts.length===1?accounts[0]:'';
+ if(!text.trim())return {provider,date,account,depotTotal:'',totals,rows,
+  warnings:['Kein Text erkannt. Deutlicheres Bild wählen oder Werte von Hand ergänzen.']};
  const warnings=['Erkennung prüfen, besonders Dezimalstellen, Konten und überlappende Bilder.'];
- if(!provider)warnings.push('Anbieter unklar. Positionen von Hand erfassen.');
+ if(!provider)warnings.push('Anbieter unklar. Screenshot von Flatex, Ledger oder Klarna wählen oder Positionen von Hand erfassen.');
  if(confidence<85)warnings.push('Text schwer lesbar.');
  if(!date)warnings.push(dates.length?'Mehrere Stichtage. Datum je Zeile zuordnen.':'Stichtag im Bild unklar.');
  if(accounts.length>1)warnings.push('Mehrere Konten. Jede Zeile einem Konto zuordnen.');
@@ -107,7 +109,7 @@ export function readScreenshot(bitmap,signal){
   const stop=()=>finish(null);
   function finish(data){
    clearTimeout(timeout);signal.removeEventListener('abort',stop);worker.terminate();
-   if(data?.text)resolve(imageSuggestions(data));else reject(Error('Bild nicht lesbar. Bitte Werte von Hand ergänzen.'));
+   if(typeof data?.text==='string')resolve(imageSuggestions(data));else reject(Error('Bild nicht lesbar. Bitte Werte von Hand ergänzen.'));
   }
   const timeout=setTimeout(stop,30000);
   signal.addEventListener('abort',stop,{once:true});

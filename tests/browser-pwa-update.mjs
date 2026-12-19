@@ -14,7 +14,10 @@ const current=new Map(await Promise.all(assets.map(async asset=>{
  const path=asset==='./'?'index.html':asset.slice(2);
  return ['/'+path,await readFile(path)];
 })));
+const ocrWorker='/src/ocr/read-image.js';
+current.set(ocrWorker,await readFile('src/ocr/read-image.js'));
 const previous=new Map(current);
+previous.set(ocrWorker,Buffer.from('/* SYNTHETIC previous OCR worker */'));
 previous.set('/src/app.js',Buffer.concat([current.get('/src/app.js'),Buffer.from('\n/* SYNTHETIC previous release app bytes */\n')]));
 previous.set('/styles.css',Buffer.concat([current.get('/styles.css'),Buffer.from('\n:root{--synthetic-previous-release:1}\n')]));
 // Deliberately retain the old installation behavior for the previous release.
@@ -96,6 +99,7 @@ try{
    });
    await page.reload({waitUntil:'networkidle'});await ready();const before=await record();
    assert.match(await page.evaluate(async()=>await(await fetch('/src/app.js')).text()),/SYNTHETIC previous release app bytes/);
+   assert.match(await page.evaluate(async path=>await(await fetch(path)).text(),ocrWorker),/SYNTHETIC previous OCR worker/);
    result.checks.push('previous worker controls actual synthetic IndexedDB portfolio with warm HTTP app/CSS cache');
    // A failed update must leave the old complete worker usable, including offline.
    generation='failed';const rejectedAsset=new Promise(resolve=>{failedAssetRequest=resolve;});
@@ -154,9 +158,11 @@ try{
    await wait('post-reload-current-cache',async expected=>(await caches.keys()).filter(k=>k.startsWith('foliolab-open-')).join()===expected,cache);
    const hashes=await cachedHashes();assert.equal(hashes.length,assets.length,'complete matching precache');
    for(const row of hashes)assert.equal(row.sha256,hash(current.get(row.path==='/'?'/index.html':row.path)),'fresh cached bytes '+row.path);
-   for(const path of ['/src/app.js','/styles.css']){
-    assert.ok(requests.some(r=>r.generation==='current'&&r.path===path),'new release requested '+path+' despite fresh old HTTP cache');
+   // The OCR worker is optional. Only its first request should populate the new cache.
+   assert.ok(!requests.some(r=>r.generation==='current'&&r.path===ocrWorker));
+   for(const path of ['/src/app.js','/styles.css',ocrWorker]){
     const actual=await page.evaluate(async path=>await(await fetch(path)).text(),path);
+    assert.ok(requests.some(r=>r.generation==='current'&&r.path===path),'new release requested '+path+' despite fresh old HTTP cache');
     assert.equal(hash(actual),hash(current.get(path)),'active worker serves current '+path);
    }
    assert.deepEqual(await record(),before,'update preserves exact raw/settings/revision');
