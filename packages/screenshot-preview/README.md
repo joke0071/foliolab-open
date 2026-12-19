@@ -13,7 +13,10 @@ Die Fixture liegt bytegleich unter `tests/fixtures/screenshot-v1.json` (Git-Blob
   Ein-Pixel-PNGs der Fixture. Nach Auswahl oder Entfernen gilt ein neuer Hinweis mit Anzahl, Empfänger
   und Kostenobergrenze. Nur `read(view().notice)` startet einen Durchlauf. Jeder Versuch hat eine eigene UUID.
   `simulate(request, {attempt, signal})` liefert `{status, text}` mit serialisiertem JSON.
-  Bei Teilfehlern bleiben erfolgreiche Zeilen und bestätigte lokale Korrekturen im Entwurf.
+  Jeder Start verbraucht die Auswahl vor dem ersten Aufruf. Fehlgeschlagene oder noch ausstehende
+  Bilder müssen per `toggleImage` für einen weiteren Versuch neu ausgewählt werden. Erst dann
+  erscheint „Mit OpenAI auslesen“ mit aktualisiertem Kostenhinweis wieder. Bei Teilfehlern bleiben
+  erfolgreiche Zeilen und bestätigte lokale Korrekturen im Entwurf.
   `close()` verwirft ihn. Eine neue Sitzung beginnt leer.
 - `mountScreenshotPreview` aus `view.js` stellt den gemeinsamen Einstieg für das Testfenster bereit.
   `pick` liefert eine neue synthetische Auswahl. Der Rückgabewert bietet `share(requests)` und `close()`.

@@ -75,8 +75,12 @@ export function createScreenshotPreview({getModel,getRevision,simulate,online=()
   running=controller;
   locked=true;
   notice=null;
+  // Consume the entire selection before the first callback. Even an immediate failure
+  // or a stop before the next image must not arm a second action on re-render.
+  const batch=pending();
+  for(const item of batch)item.selected=false;
   try{
-   for(const item of pending()){
+   for(const item of batch){
     if(signal.aborted||stale()||!online())break;
     const {image,png}=item;
     item.status='reading';
@@ -95,7 +99,6 @@ export function createScreenshotPreview({getModel,getRevision,simulate,online=()
       continue;
      }
      item.status='done';
-     item.selected=false;
      item.png=null;
      item.coverage=body.coverage;
      body.rows.forEach((row,i)=>observations.push({

@@ -53,8 +53,11 @@ test('one action, serial #709 sequence, no old selection or automatic retry, man
  assert.deepEqual(calls.map(c=>c.request),cases.slice(0,3).map(c=>c.request));
  assert.deepEqual(view.images.map(i=>i.status),['done','failed','done']);
  assert.equal(view.images[1].error,'refused');
- assert.equal(view.notice.count,1);
- assert.match(view.notice.text,/0,05 USD.*erneut/);
+ assert.equal(view.notice,null);
+ assert.ok(view.images.every(i=>!i.selected));
+ session.toggleImage(2,true);
+ assert.equal(session.view().notice.count,1);
+ assert.match(session.view().notice.text,/0,05 USD.*erneut/);
  assert.equal(view.validated,3);
  assert.equal(view.totals[0].calculated,'500');
  assert.equal(view.totals[0].status,'review');
@@ -193,7 +196,10 @@ test('13 status codes, mismatched status and network failure stop/continue accor
   const state=await read();
   assert.equal(calls.length,more?2:1,error);
   assert.equal(state.images[1].status,more?'done':'waiting');
-  assert.equal(state.notice.count,more?1:2);
+  assert.equal(state.notice,null);
+  assert.ok(state.images.every(i=>!i.selected));
+  for(const image of state.images)session.toggleImage(image.image,true);
+  assert.equal(session.view().notice.count,more?1:2);
  }
  const {session,read}=start([],blankModel(),{simulate:()=>{throw Error('PRIVATE');}});
  session.select([mixed.request,refusal.request]);
@@ -315,4 +321,29 @@ test('update ISIN check agrees with the private setup validator across all possi
   }
   assert.equal(count,1);
  }
+});
+
+test('immediate failure consumes each selection and requires fresh consent for just the chosen image',async()=>{
+ const {session,calls,read}=start([mixed,refusal,partial,refusal,retry]);
+ session.select([mixed.request,refusal.request,partial.request]);
+ await read();
+ session.toggleImage(1,true);
+ session.toggleImage(3,true);
+ assert.equal(session.view().notice,null);
+ session.toggleImage(2,true);
+ const retryNotice=session.view().notice;
+ await session.read(retryNotice);
+ await session.read(retryNotice);
+ await read();
+ assert.equal(session.view().notice,null);
+ assert.deepEqual(calls.map(c=>c.request.image),[1,2,3,2]);
+ session.toggleImage(2,true);
+ assert.notEqual(session.view().notice,retryNotice);
+ await session.read(retryNotice);
+ assert.equal(calls.length,4);
+ const final=await read();
+ assert.deepEqual(calls.map(c=>c.request.image),[1,2,3,2,2]);
+ assert.equal(new Set(calls.map(c=>c.attempt)).size,5);
+ assert.ok(final.images.every(i=>i.status==='done'));
+ assert.equal(final.items.length,8);
 });

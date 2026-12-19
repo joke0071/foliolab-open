@@ -34,10 +34,12 @@ try{
    const batch=update?[cases[5]]:cases.slice(0,4);
    const requests=batch.slice(0,3).map(x=>x.request);
    window.attempts=[];
+   window.ids=[];
    const session=mountScreenshotPreview(document.querySelector('#root'),{
     getRevision:()=>1,getModel:()=>model,pick:async()=>requests,
-    simulate:async({image})=>{
-     const data=batch[window.attempts.length];
+    simulate:async({image},{attempt})=>{
+     window.ids.push(attempt);
+     const data=window.refuse && image===2?cases[1]:batch[window.attempts.length]??cases[3];
      window.attempts.push(image);
      return {status:data.http,text:JSON.stringify(data.response)};
     }
@@ -57,6 +59,60 @@ try{
   });
   assert.deepEqual(overflow,[]);
  };
+ const send=button('Mit OpenAI auslesen');
+ const failed=page.getByRole('checkbox',{name:/Bild 2 · fehlgeschlagen/});
+ // Click the same physical point, including after Chromium has dispatched a response
+ // and the view has replaced its DOM. Locator retries alone miss layout shifts.
+ async function burst(){
+  await send.scrollIntoViewIfNeeded();
+  const {x,y,width,height}=await send.boundingBox();
+  for(let click=0;click<3;click++){
+   if(click)await page.waitForTimeout(35);
+   await page.mouse.click(x+width/2,y+height/2);
+  }
+ }
+ for(const width of [320,390,1440]){
+  await page.setViewportSize({width,height:800});
+  await mount();
+  await page.evaluate(()=>{window.refuse=true;});
+  await button('Bilder auswählen').click();
+  await burst();
+  assert.deepEqual(await calls(),[1,2,3]);
+  assert.equal(await send.count(),0);
+  assert.equal(await failed.isChecked(),false);
+  await failed.click();
+  assert.match(await text(),/1 Bild .*0,05 USD.*erneut/);
+  await burst();
+  assert.deepEqual(await calls(),[1,2,3,2]);
+  assert.equal(await page.evaluate(()=>new Set(window.ids).size),4);
+  assert.equal(await send.count(),0);
+  assert.equal(await failed.isChecked(),false);
+  assert.match(await text(),/Kontrollsumme · 500 \/ 501/);
+  // Select again and hold Enter through a second immediate failure. The next
+  // deliberate attempt succeeds, and only the failed image is sent again.
+  await failed.focus();
+  await page.keyboard.press('Space');
+  assert.ok(await failed.evaluate(node=>node.matches(':focus')));
+  await page.keyboard.press('Tab');
+  assert.ok(await send.evaluate(node=>node.matches(':focus')));
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  assert.deepEqual(await calls(),[1,2,3,2,2]);
+  assert.ok(await page.getByRole('status').evaluate(node=>node.matches(':focus')));
+  await page.evaluate(()=>{window.refuse=false;});
+  await page.keyboard.press('Tab');
+  assert.ok(await failed.evaluate(node=>node.matches(':focus')));
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await calls(),[1,2,3,2,2,2]);
+  assert.equal(await page.evaluate(()=>new Set(window.ids).size),6);
+  assert.equal(await failed.count(),0);
+  assert.equal(await send.count(),0);
+  assert.match(await text(),/Bild 2 · ausgewertet/);
+  console.log('Chromium · '+width+' px · immediate 502, 35 ms triple clicks and held Enter OK');
+ }
  for(const width of [320,360,390,412,768,1440]){
   await page.setViewportSize({width,height:800});
   await mount();
@@ -80,7 +136,8 @@ try{
   await wallet.locator('[name=currency]').fill('EUR');
   await wallet.getByRole('button',{name:'Korrektur prüfen'}).tap();
   assert.deepEqual(await calls(),[1,2,3]);
-  await button('Mit OpenAI auslesen').tap();
+  await failed.tap();
+  await send.tap();
   assert.deepEqual(await calls(),[1,2,3,2]);
   await wallet.locator('summary').tap();
   assert.equal(await wallet.locator('[name=currency]').inputValue(),'EUR');

@@ -34,6 +34,7 @@ function toggle(parent,label,checked,run){
  box.checked=checked;
  box.onchange=()=>run(box.checked);
  node.append(' '+label);
+ return box;
 }
 function field(parent,key,value){
  const label=add(parent,'label',labels[key]);
@@ -96,7 +97,7 @@ function showItem(parent,item,session,busy){
 
 // Mount only in the isolated test harness. Both pick and share supply fresh synthetic requests.
 export function mountScreenshotPreview(root,{pick,...options}){
- let session=null;
+ let session=null,focusImage=null,focusResult=null;
  const shadow=root.attachShadow({mode:'open'});
  add(shadow,'style',`
  :host{display:block;min-width:0;overflow-wrap:anywhere;color:#17243a;background:white;font:1rem/1.45 system-ui}
@@ -112,6 +113,8 @@ export function mountScreenshotPreview(root,{pick,...options}){
  p{margin:.4rem 0} h1,h2{font-size:1.22rem}`);
  const main=add(shadow,'main');
  function open(){
+  focusImage=null;
+  focusResult=null;
   session=createScreenshotPreview({...options,onChange:render});
   render();
  }
@@ -138,17 +141,39 @@ export function mountScreenshotPreview(root,{pick,...options}){
   if(state.hint)add(main,'p',state.hint+' Manuelle Eingabe, CSV und Wiederherstellung bleiben verfügbar.').role='status';
   const progressList=add(main,'div');
   progressList.role='status';
+  const retry=!state.busy && state.locked && state.images.some(i=>i.status!=='done');
+  if(retry)add(progressList,'strong','Für einen neuen Versuch bitte die gewünschten Bilder erneut auswählen.');
   for(const i of state.images){
    const label='Bild '+i.image+' · '+(i.issue||progress[i.status])+(i.coverage==='partial'?' · Teilbild':'')+
     (i.error?' · '+failureMessage(i.error):'');
-   if(!state.busy && state.locked && i.status!=='done')toggle(progressList,label+' · erneut versuchen',i.selected,v=>session.toggleImage(i.image,v));
-   else add(progressList,'p',label);
+   if(retry && i.status!=='done'){
+    const box=toggle(progressList,label+' · für neuen Versuch auswählen',i.selected,v=>{
+     focusImage=i.image;
+     session.toggleImage(i.image,v);
+    });
+    if(focusImage===i.image){
+     focusImage=null;
+     box.focus({preventScroll:true});
+    }
+   }else add(progressList,'p',label);
    if(!state.locked)button(progressList,'Bild '+i.image+' entfernen',()=>session.remove(i.image));
   }
   if(state.busy)add(main,'p','Abbruch stoppt weitere Bilder. Bereits gestartete Aufrufe können Kosten verursachen.');
   if(state.notice){
-   add(main,'p',state.notice.text);
-   button(main,'Mit OpenAI auslesen',()=>session.read(state.notice));
+   const notice=add(main,'p',state.notice.text);
+   notice.id='cost-notice';
+   const send=button(main,'Mit OpenAI auslesen',event=>{
+    focusResult={preventScroll:event.detail!==0};
+    session.read(state.notice);
+   });
+   send.setAttribute('aria-describedby',notice.id);
+  }
+  // Land on a non-actionable status. A held Enter must never trigger a new
+  // attempt or close the preview. Tab moves on to the first retry checkbox.
+  if(focusResult && !state.busy){
+   progressList.tabIndex=-1;
+   progressList.focus(focusResult);
+   focusResult=null;
   }
   button(main,'Abbrechen',()=>session.close());
   if(!state.items.length&&!state.totals.length){
