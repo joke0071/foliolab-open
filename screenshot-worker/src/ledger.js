@@ -9,7 +9,8 @@ export class Ledger {
     this.now = now;
     storage.sql.exec(`CREATE TABLE IF NOT EXISTS attempts (
       subject TEXT NOT NULL, attempt TEXT NOT NULL, at INTEGER NOT NULL,
-      cost INTEGER NOT NULL, active INTEGER NOT NULL, PRIMARY KEY(subject, attempt)
+      cost INTEGER NOT NULL, active INTEGER NOT NULL, finished INTEGER,
+      PRIMARY KEY(subject, attempt)
     )`);
   }
 
@@ -35,15 +36,18 @@ export class Ledger {
       if (sql.exec('SELECT 1 FROM attempts WHERE subject=? AND attempt=?', subject, attempt).toArray().length) {
         return { error: 'duplicate' };
       }
-      const totals = sql.exec(`SELECT max(at) AS latest, max(active) AS busy,
-        count(*) FILTER (WHERE at > ?) AS starts,
+      // While active, the single slot excludes any other start. Once finished,
+      // count from completion, an upper bound on dispatch even if the receipt
+      // was delayed. Reservation time alone would let a start age out early.
+      const totals = sql.exec(`SELECT max(coalesce(finished, at)) AS latest, max(active) AS busy,
+        count(*) FILTER (WHERE finished > ?) AS starts,
         coalesce(sum(cost) FILTER (WHERE at >= ?), 0) AS spent FROM attempts`,
         now - 60_000, midnight).one();
       if (totals.latest > now) throw new Error();
       if (totals.busy || totals.starts >= 16 || totals.spent + micros > 1_000_000) {
         return { error: 'limited' };
       }
-      return sql.exec(`INSERT INTO attempts VALUES (?, ?, ?, ?, 1)
+      return sql.exec(`INSERT INTO attempts (subject, attempt, at, cost, active) VALUES (?, ?, ?, ?, 1)
         RETURNING subject, attempt, at, cost, active`, subject, attempt, now, micros).one();
     });
     if (!receipt.error) await this.scheduleExpiry();
@@ -51,10 +55,14 @@ export class Ledger {
     return receipt;
   }
 
-  async finish({ subject, attempt, at }) {
-    // Fenced completion never deletes the lock or refunds the daily cost.
-    this.storage.sql.exec('UPDATE attempts SET active=0 WHERE subject=? AND attempt=? AND at=?',
-      subject, attempt, at);
+  async finish({ subject, attempt, at }, outcome) {
+    const finished = this.now();
+    if (!Number.isSafeInteger(finished) || finished < at) throw new Error();
+    // A missing/unknown outcome retains the full debit. Only the first
+    // completion of this exact reservation can change it. Keep the 24h lock.
+    this.storage.sql.exec(`UPDATE attempts SET active=0, finished=?, cost=?
+      WHERE subject=? AND attempt=? AND at=? AND active=1`,
+      finished, outcome === 'not_sent' ? 0 : micros, subject, attempt, at);
     await this.storage.sync();
   }
 }

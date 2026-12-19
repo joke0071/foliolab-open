@@ -40,16 +40,23 @@ async function handle(request, services, signal, deadline) {
     && receipt.subject === identity.subject && receipt.attempt === attempt
     && receipt.cost === micros && receipt.active === 1 && Number.isSafeInteger(receipt.at)
     && receipt.at >= before && receipt.at <= services.now());
+  let outcome = 'not_sent';
+  function dispatch(url, options) {
+    // Last synchronous boundary, after serialization. Even a synchronous
+    // transport exception can no longer prove the request was never sent.
+    checkTime();
+    const now = services.now();
+    requireThat(now < identity.exp * 1000, 'unauthorized');
+    requireThat(Math.floor(receipt.at / 86_400_000) === Math.floor(now / 86_400_000));
+    outcome = 'attempted';
+    return services.send(url, options);
+  }
   try {
     checkTime();
-    requireThat(services.now() < identity.exp * 1000, 'unauthorized');
-    requireThat(Math.floor(receipt.at / 86_400_000) === Math.floor(services.now() / 86_400_000));
-    return await analyze(services.send, body, input.image, signal);
+    return await analyze(dispatch, body, input.image, signal);
   } finally {
-    // Even an ambiguous completion keeps the debit. Missing acknowledgement
-    // of finish can only block subsequent starts, never authorize a retry.
     try {
-      await services.ledger.finish(receipt);
+      await services.ledger.finish(receipt, outcome);
     } catch {
       // A paid attempt must never be reported as a preflight failure.
       // No automatic repeat. An uncommitted finish keeps the slot occupied.

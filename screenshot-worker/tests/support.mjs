@@ -62,8 +62,8 @@ export function sandbox(t) {
     rows: () => db.prepare('SELECT * FROM attempts').all()
   };
   const now = () => state.time;
-  const verdict = extra => ({ verified: true, subject: 'owner', iat: now() / 1000,
-    exp: now() / 1000 + 900, ...extra });
+  const verdict = extra => ({ verified: true, subject: 'owner', iat: Math.floor(now() / 1000),
+    exp: Math.floor(now() / 1000) + 900, ...extra });
   state.services = {
     now, secretReady: true,
     verifyAccess: async token => token === 'session-test' && verdict(state.web),

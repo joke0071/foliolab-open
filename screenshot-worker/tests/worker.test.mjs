@@ -193,6 +193,8 @@ test('missing secret, partial/expensive estimates, unavailable storage and false
   const id = randomUUID();
   await s.run({ id }, 'unavailable');
   ledger.storage.sync = async () => {};
+  assert.equal(s.rows()[0].cost, 50_000);
+  assert.equal(s.rows()[0].active, 1);
   await s.run({ id }, 'duplicate');
   assert.equal(s.calls, 0);
 });
@@ -233,6 +235,9 @@ test('30 seconds include authorization and reservation, even when dependencies s
   t.mock.timers.tick(30_000);
   await result;
   gate.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(s.rows()[0].cost, 0);
+  assert.equal(s.rows()[0].active, 0);
   await s.run({ id }, 'duplicate');
   assert.equal(s.calls, 0);
 });
@@ -295,4 +300,69 @@ test('only a receipt for this attempt, subject, time, full cost and active slot 
     await s.run({}, 'unavailable');
   }
   assert.equal(s.calls, 0);
+});
+
+test('a delayed confirmation cannot allow 17 actual starts in a rolling minute', async t => {
+  const s = exercise(t);
+  const { ledger } = s.services;
+  const reserve = ledger.reserve.bind(ledger);
+  const starts = [];
+  const respond = s.respond;
+  s.respond = () => { starts.push(s.time); return respond(); };
+  ledger.reserve = async (...args) => {
+    const receipt = await reserve(...args);
+    s.time += 29_000;
+    return receipt;
+  };
+  await s.run();
+  ledger.reserve = reserve;
+  s.time += 31_000; // First reservation is one minute old, but its start is not.
+  for (let i = 0; i < 15; i++) await s.run();
+  await s.run({ auth: native }, 'limited');
+  s.time = starts[0] + 59_999;
+  await s.run({}, 'limited');
+  assert.equal(starts.length, 16);
+  s.time += 1;
+  await s.run({ auth: native });
+  assert.equal(starts.length, 17);
+  for (const end of starts) assert.ok(starts.filter(at => at > end - 60_000 && at <= end).length <= 16);
+});
+
+test('proven expiry before dispatch frees only the cost and keeps the duplicate lock', async t => {
+  const s = exercise(t);
+  const { ledger } = s.services;
+  const reserve = ledger.reserve.bind(ledger);
+  const id = randomUUID();
+  s.web.exp = s.time / 1000 + 1;
+  ledger.reserve = async (...args) => {
+    const receipt = await reserve(...args);
+    assert.equal(s.rows()[0].cost, 50_000);
+    s.time += 1000;
+    return receipt;
+  };
+  await s.run({ id }, 'unauthorized');
+  ledger.reserve = reserve;
+  assert.equal(s.calls, 0);
+  assert.equal(s.rows()[0].cost, 0);
+  assert.equal(s.rows()[0].active, 0);
+  await s.run({ auth: native, id }, 'duplicate');
+  for (let i = 0; i < 20; i++) {
+    if (i % 10 === 0) s.time += 60_000;
+    await s.run({ auth: native });
+  }
+  await s.run({ auth: native }, 'limited');
+  assert.equal(s.calls, 20);
+});
+
+test('a synchronous dispatch failure is an attempt and a late release cannot refund it', async t => {
+  const s = exercise(t);
+  const id = randomUUID();
+  s.services.send = () => { s.calls++; throw new Error('ambiguous'); };
+  await s.run({ id }, 'upstream');
+  const [row] = s.rows();
+  assert.equal(row.cost, 50_000);
+  await s.services.ledger.finish(row, 'not_sent');
+  assert.equal(s.rows()[0].cost, 50_000);
+  await s.run({ id }, 'duplicate');
+  assert.equal(s.calls, 1);
 });

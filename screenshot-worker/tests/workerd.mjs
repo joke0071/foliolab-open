@@ -18,7 +18,7 @@ export class Gate extends DurableObject {
     this.ledger = new Ledger(ctx.storage);
   }
   reserve(...args) { return this.ledger.reserve(...args); }
-  finish(receipt) { return this.ledger.finish(receipt); }
+  finish(receipt, outcome) { return this.ledger.finish(receipt, outcome); }
   alarm() { return this.ledger.alarm(); }
 }
 

@@ -47,7 +47,12 @@ Alternativhosts nachgewiesen sein. Keine Zugriffs-Ausnahme, kein APK-Service-Sec
   vor den Limits und reserviert immer 50 000 Mikro-USD. Erst ein synchronisierter Beleg für Nutzer,
   Versuch, Zeitpunkt, aktiven Platz und vollen Betrag erlaubt den simulierten Aufruf.
   Höchstens ein laufender Versuch, 16 Starts je gleitenden 60 Sekunden und 1 USD pro UTC-Tag.
-  Der volle Betrag zählt auch bei Fehler oder Abbruch. Die 24-Stunden-Sperre bleibt erhalten.
+  Solange der Platz belegt ist, kann kein weiterer Aufruf starten. Die Minutenfrist zählt konservativ
+  ab Abschluss, auch wenn die Bestätigung der Reservierung verzögert eintrifft. Dadurch kann die
+  Begrenzung länger greifen und auch vor Versand abgebrochene Versuche mitzählen.
+  Nur bei bestätigter Reservierung und nachweislichem Stopp vor Aufruf des Transports wird der Betrag
+  freigegeben. Ab dem Aufruf und bei ungewissem Ausgang bleibt er voll angerechnet, auch bei einem
+  synchronen Fehler oder Abbruch. Eine spätere Freigabe ist ausgeschlossen. Die 24-Stunden-Sperre bleibt erhalten.
   Ein unbestätigter Abschluss kann den Platz bis zum Ablauf blockieren. Bereinigung per
   [Alarm](https://developers.cloudflare.com/durable-objects/api/alarms/) und beim nächsten Versuch.
   Neue IDs können erneut Kosten auslösen. Keine Wiederholung oder Ergebnisablage.
@@ -59,8 +64,14 @@ Alternativhosts nachgewiesen sein. Keine Zugriffs-Ausnahme, kein APK-Service-Sec
 - Das simulierte [Responses-Format](https://developers.openai.com/api/docs/guides/images-vision)
   enthält nur bereinigte Pixel als Data-URL, feste Instruktion und [striktes Schema](https://developers.openai.com/api/docs/guides/structured-outputs).
   Keine Tools, Dateien oder Weiterleitungen. Die Prüfung verwirft fehlerhafte Ausgaben vollständig.
-  Sie kann weder Bildtreue noch alle denkbaren personenbezogenen Texte erkennen. Lokale Sichtprüfung und
-  Bestätigung bleiben nötig. Die Ein-Pixel-Fixtures belegen ausschließlich Transport und Verarbeitung.
+  Ungenutzte Antwortstreams werden bei frühen Fehlern abgebrochen.
+  Für Konten sind nur die sichtbaren Kurzbezeichnungen Depot, Wallet, Konto, Flex, Festgeld oder Vertrag
+  mit optionalem Einzelbuchstaben zugelassen. Andere Kontonamen sowie sensible oder unklare Bezeichnungen
+  soll der Anbieter als `null` liefern. Unsichere Freitexte und ISIN mit eingetragenem Wert führen zur Ablehnung.
+  Muster für Kontaktangaben, längere Nummern und vertrauliche Kennungen können legitime Texte ausschließen
+  und sensible Inhalte übersehen. Der Worker kann weder die Herkunft aus dem Bild noch die Vertraulichkeit
+  der übrigen Texte verifizieren. Sensible Angaben vorab ausschneiden und Vorschläge lokal prüfen und bestätigen.
+  Die Ein-Pixel-Fixtures belegen ausschließlich Transport und Verarbeitung.
 - Nur Sperrdaten und Zähler im Ledger. Kein Bild, Text, Inhaltsabdruck, Ergebnis oder Zugangsdaten im Speicher
   des Durable Objects. Keine Protokollierung, alle Antworten mit `Cache-Control: no-store`.
   [Anbieteraufbewahrung](https://developers.openai.com/api/docs/guides/your-data) ist auch bei `store: false` möglich.

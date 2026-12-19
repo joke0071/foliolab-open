@@ -65,6 +65,22 @@ function calendar(day) {
     && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day);
 }
 
+// Reject the whole proposal rather than rewriting a possibly sensitive value.
+// These are conservative filters, not evidence that a label appears in the image.
+const account = /^(?:Depot|Wallet|Konto|Flex|Festgeld|Vertrag)(?: [A-Z])?$/i;
+const contact = /[<>@]|:\/\/|www\.|(?:straße|strasse|str\.|street|road|avenue|weg|platz)\s*\d/iu;
+const identifier = /(?:\p{Nd}[\p{Z}\p{P}]*){6}|[a-z0-9]{24,}|0x[a-f0-9]{8,}/iu;
+const confidential = /\b(?:iban|bic|pin|passwort|password|seed|private[ _-]?key|api[ _-]?key|bearer)\b/i;
+
+function checkLabel(key, value, max, uncertain) {
+  if (value === null) return;
+  check(!uncertain.includes(key) && typeof value === 'string' && value.trim()
+    && [...value].length <= max && !/[\p{C}\p{Zl}\p{Zp}]/u.test(value));
+  if (key === 'account') return check(account.test(value));
+  const normalized = value.normalize('NFKC');
+  check(!contact.test(normalized) && !identifier.test(normalized) && !confidential.test(normalized));
+}
+
 function validateRow(r) {
   check(only(r, row.required) && types.includes(r.type));
   const { box, uncertain, type } = r;
@@ -73,11 +89,7 @@ function validateRow(r) {
   check(Array.isArray(uncertain) && uncertain.length <= Object.keys(fields).length
     && new Set(uncertain).size === uncertain.length && uncertain.every(k => typeof k === 'string' && Object.hasOwn(fields, k)));
   for (const [k, max] of Object.entries({ provider: 60, account: 100, name: 110, symbol: 32, network: 60 })) {
-    const s = r[k];
-    if (s === null) continue;
-    check(typeof s === 'string' && s.trim() && [...s].length <= max
-      && !/[\p{C}\p{Zl}\p{Zp}<>@]|:\/\/|www\.|0x[0-9a-f]{40}|(?:\d[ -]?){8}/iu.test(s));
-    if (k === 'account') check(!/^\s*\d[\d -]*$/.test(s));
+    checkLabel(k, r[k], max, uncertain);
   }
   for (const k of ['quantity', 'price', 'reported', 'rate']) {
     if (r[k] !== null) decimal(r[k], uncertain.includes(k));
@@ -86,7 +98,7 @@ function validateRow(r) {
     check(r[k] === null || (typeof r[k] === 'string' && /^[A-Z]{3}$/.test(r[k])));
   }
   for (const k of ['date', 'startDate', 'maturityDate']) calendar(r[k]);
-  check(r.isin === null || (type === 'etf' && typeof r.isin === 'string' && /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(r.isin)));
+  check(r.isin === null || (type === 'etf' && !uncertain.includes('isin') && typeof r.isin === 'string' && /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(r.isin)));
   check(type === 'crypto' || r.network === null);
   check(type === 'crypto' || type === 'etf' || r.symbol === null);
   check(type === 'fixed' || type === 'flex' || r.rate === null);

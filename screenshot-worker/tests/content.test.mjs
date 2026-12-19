@@ -91,10 +91,10 @@ test('one sanitized inline PNG, static instructions, no tools, logs, storage of 
   const bytes = Buffer.from(image.image_url.split(',')[1], 'base64');
   assert.deepEqual(inflateSync(bytes.subarray(41,-16)), Buffer.from([1,0,0,0,0]));
   for (const row of s.rows()) {
-    assert.deepEqual(Object.keys(row).sort(), ['active','at','attempt','cost','subject']);
+    assert.deepEqual(Object.keys(row).sort(), ['active','at','attempt','cost','finished','subject']);
     assert.equal(row.subject, 'owner');
     assert.match(row.attempt, /^[0-9a-f-]{36}$/);
-    assert.deepEqual([row.at, row.active, row.cost], [s.time, 0, 50000]);
+    assert.deepEqual([row.at, row.finished, row.active, row.cost], [s.time, s.time, 0, 50000]);
   }
 });
 
@@ -186,4 +186,51 @@ test('decode every filter and accept exactly four million pixels', async t => {
     assert.equal(response.status, 200);
   }
   assert.equal(s.calls, 2);
+});
+
+test('early provider rejections cancel unconsumed streams without waiting for cleanup', async t => {
+  const s = sandbox(t);
+  for (const [status, headers, code] of [
+    [429, {}, 'upstream'], [302, { location: 'https://example.invalid' }, 'upstream'],
+    [200, { 'content-type': 'text/html' }, 'invalid_output'],
+    [200, { 'content-encoding': 'gzip' }, 'invalid_output'],
+    [200, { 'content-length': 'invalid' }, 'invalid_output'],
+    [200, { 'content-length': '160001' }, 'invalid_output']
+  ]) {
+    let cancelled = 0, reads = 0;
+    const body = new ReadableStream({
+      pull() { reads++; },
+      cancel() { cancelled++; return Promise.reject(new Error('cleanup')); }
+    }, { highWaterMark: 0 });
+    s.respond = () => new Response(body, {
+      status, headers: { 'content-type': 'application/json', ...headers }
+    });
+    await fail(s, code);
+    assert.equal(cancelled, 1);
+    assert.equal(reads, 0);
+    assert.equal(s.rows().at(-1).cost, 50_000);
+  }
+});
+
+test('reject sensitive and uncertain labels instead of echoing or repairing them', async t => {
+  const s = sandbox(t);
+  for (const diff of [
+    { account: 'Depot 1234' }, { account: 'Erika Beispiel' }, { account: 'DE12 3456' },
+    { name: 'DE12.3456.7890' }, { name: '０１２３４５６７８９' }, { provider: 'Teststraße 9' },
+    { symbol: 'bc1qsynth0000sample0000sample0000sample' },
+    { name: 'Kontakt＠example.invalid' }, { provider: 'PRIVATE KEY' },
+    { symbol: 'TEST', uncertain: ['symbol'] },
+    ...['provider','account','name','isin'].map(key => ({ uncertain: [key] }))
+  ]) {
+    const value = structuredClone(cases[0].response);
+    Object.assign(value.rows[0], diff);
+    s.respond = () => Response.json(message(JSON.stringify(value)));
+    await fail(s, 'invalid_output');
+  }
+  const value = structuredClone(cases[0].response);
+  Object.assign(value.rows[0], { account: null, uncertain: ['account'] });
+  s.respond = () => Response.json(message(JSON.stringify(value)));
+  const res = await createWorker(s.services).fetch(post());
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), value);
 });
