@@ -4536,6 +4536,13 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 #setupDialog .setup-check input{width:20px;height:20px;flex:none}
 #setupDialog .setup-step{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:.875rem;color:var(--muted)}
 #setupDialog .setup-step strong{color:var(--primary)}
+#setupImages:empty,#setupDepotTotal:empty{display:none}
+#setupManual>summary{cursor:pointer;min-height:44px;padding-block:12px;font-weight:650;color:var(--primary)}
+#setupManual .setup-manual-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#setupDialog [data-setup=csv],#setupManual :is([data-setup=edit],[data-setup=remove]){
+ justify-self:start;min-height:44px;padding:0;border:0;background:transparent;color:var(--primary);
+ font:inherit;font-size:.875rem;text-align:start;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere;cursor:pointer
+}
 #setupDialog .setup-warning{padding:10px;border-left:3px solid var(--primary);background:var(--tonal);color:var(--on-tonal)}
 #setupDialog [role=alert]:empty,#setupDialog [hidden]{display:none}
 #setupDialog figure{margin:0;min-width:0}

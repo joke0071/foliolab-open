@@ -61,7 +61,8 @@ async function checkImages(engine,browser){
  await fallback.locator('#setupDialog [name=images]').setInputFiles(klarna);
  await fallback.getByText(/Lokale Erkennung nicht verfügbar/).waitFor();
  assert.ok(await fallback.locator('#setupDialog canvas').isVisible());
- await fallback.locator('[data-setup=add-flex]').click();
+ await fallback.locator('#setupManual summary').click();
+ await fallback.getByRole('combobox',{name:'Positionsart'}).selectOption('flex');
  await fallback.locator('#setupDialog [name=date]').fill('2025-04-10');
  await fallback.locator('#setupDialog [name=quantity]').fill('150');
  await fallback.locator('[data-setup=review]').click();
