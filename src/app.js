@@ -60,7 +60,7 @@ import {forecastAccountInterest} from './interest-account.js';
 import {interestFormMarkup,interestTermsFromForm,bindInterestForm} from './interest-ui.js';
 import {compareCurrentCashBalance} from './cash-reconciliation.js';
 import {cashTermsFromForm,localToday} from './cash-terms.js';
-import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview} from './cash-terms-ui.js';
+import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview,renderMaturityDates} from './cash-terms-ui.js';
 import {specialChainHistory} from './special-chain-history.js';
 import {createWalletHistoryUI} from './wallet-history-ui.js';
 import {blankModel,load,persist,createProvider,createPosition,totalEUR,valueEUR,addBooking,gainSummary,backup,safeImport,defaultSettings,purgeLocalAppData,purgeLegacySnapshots,createAccount,suggestedAccountType,money,quant,escapeHTML,TYPES,uid,safeNumber} from './model.js';
@@ -408,6 +408,7 @@ $('summaryMonth').addEventListener('change',event=>{
 });
 function hasJournalBookings(){return Boolean(model.bookings.length||model.journalEntries.some(entry=>['adjust','correction'].includes(entry.type)));}
 function syncSectionViews(id=sectionHash(page).slice(1)){
+ if(page==='more')syncMaturityDates(id==='moreDates');
  const hasBookings=hasJournalBookings();
  const empty=page==='history'?!model.positions.length&&!hasBookings:page==='bookings'&&!hasBookings;
  sectionViews.show(page,empty?'':id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'',{empty});
@@ -669,6 +670,7 @@ function syncPortfolioState(){
   $('totalValue').textContent='–';$('totalHint').textContent='Portfolio derzeit nicht lesbar.';$('dashboardChange').textContent='–';$('dashboardChangeHint').textContent='Portfolio derzeit nicht lesbar.';$('dashboardReview').hidden=true;
   $('onboarding').classList.add('hidden');
   $('providerSettings').textContent='Anbieter und Konten derzeit nicht verfügbar.';
+  syncMaturityDates($('moreDates').open);
   for(const id of ['dashboardPage','historyPage','positionsPage','bookingsPage']){
    const pageNode=$(id);if(!pageNode.querySelector('.portfolio-unavailable-message')){
     const message=document.createElement('p');message.className='empty portfolio-unavailable-message';
@@ -2118,6 +2120,11 @@ function providerTypeLabel(provider){
   case 'bittr':case 'kraken':case 'bitpanda':return 'Krypto-Börse';
   default:return types[provider.type]||types.other;
  }
+}
+function syncMaturityDates(open){
+ const dates=loadFailure?'':renderMaturityDates(model,esc);
+ $('moreDates').hidden=!dates&&!open;
+ $('maturityDates').innerHTML=dates||empty(loadFailure?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.');
 }
 function renderSettings(){
  updateConnectionTiles();
