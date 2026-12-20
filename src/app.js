@@ -896,6 +896,11 @@ function renderPeriodChange(wealth,visible){
   $('dashboardChange').dataset.direction=change.delta===null?'unknown':change.delta.startsWith('-')?'down':change.delta==='0'?'flat':'up';
   $('dashboardChange').textContent=change.value;$('dashboardChangeHint').textContent=change.note;
 }
+function manualHoldingsAction(account){
+ if(!manualHoldings(account))return '';
+ return '<button type="button" class="link-button" data-action="add-holdings"'+
+  (account?' data-id="'+esc(account.id)+'" aria-label="Bestand ergänzen · '+esc(account.name)+'"':'')+'>Bestand ergänzen</button>';
+}
 function renderDashboard(){
  const model=currentHoldings();
  const total=totalEUR(model);const aggregate=aggregateValuePresentation(model.positions,total,money);showDashboardValue(aggregate,!model.positions.length&&valuationView().positions.length>0);
@@ -916,7 +921,7 @@ function renderDashboard(){
   const expanded=new Set([...$('providerOverview').querySelectorAll('details[open][data-provider-id]')].map(x=>x.dataset.providerId));
   const expandedPositions=new Set([...$('providerOverview').querySelectorAll('details[open][data-position-id]')].map(x=>x.dataset.positionId));
   const cashOverviewOpen=Boolean($('cashTermsOverview')?.open);
-  $('providerOverview').innerHTML=renderProviderAccounts(model,money,valueEUR,esc,expanded,expandedPositions);
+  $('providerOverview').innerHTML=renderProviderAccounts(model,money,valueEUR,esc,expanded,expandedPositions,manualHoldingsAction);
   $('liquidityOverview').innerHTML=renderCashTermsOverview(model,esc,{open:cashOverviewOpen});
 
   renderOverviewChart(wealth);
@@ -2141,7 +2146,7 @@ function renderSettings(){
   const accounts=model.accounts.filter(a=>a.providerId===p.id);
   const children=accounts.map(a=>'<details class="account-entry account-evidence advanced-apis" data-account-evidence="'+esc(a.id)+'"'+(expandedAccounts.has(a.id)?' open':'')+'><summary><span class="settings-glyph'+(a.type==='wallet'?' wallet-glyph':'')+'" aria-hidden="true">'+svg(a.type==='wallet'?'wallet':a.type==='securities'?'asset-etf':'bank',17)+'</span><span><strong>'+esc(a.name)+'</strong> <small>'+esc([accountTypes[a.type],['checking','savings'].includes(a.type)?a.currency:null].map(v=>v?.trim()).filter(Boolean).join(' · '))+'</small>'+cashTermsAccountHint(a,esc)+'</span></summary>'+
    '<div class="settings-actions account-own-actions"><button type="button" class="row-btn" data-action="edit-account" data-id="'+esc(a.id)+'" aria-label="Konto bearbeiten">'+svg('pencil',15)+'</button>'+
-   '<button type="button" class="row-btn" data-action="delete-account" data-id="'+esc(a.id)+'" aria-label="Konto löschen">'+svg('trash',15)+'</button></div>'+renderAccountEvidence(evidence.get(a.id),a,true)+'</details>').join('');
+   '<button type="button" class="row-btn" data-action="delete-account" data-id="'+esc(a.id)+'" aria-label="Konto löschen">'+svg('trash',15)+'</button>'+manualHoldingsAction(a)+'</div>'+renderAccountEvidence(evidence.get(a.id),a,true)+'</details>').join('');
   return '<div class="setting-provider provider-settings-row">'+
    '<details class="provider-settings-group" data-provider-settings="'+esc(p.id)+'"'+(expanded.has(p.id)?' open':'')+'>'+
    '<summary><span class="settings-glyph" aria-hidden="true">'+svg(p.type==='wallet'?'wallet':p.type==='broker'?'asset-etf':'bank',17)+'</span><strong>'+esc(p.name)+'</strong><small>'+esc(providerTypeLabel(p))+' · '+accounts.length+(accounts.length===1?' Konto':' Konten')+'</small></summary>'+
@@ -2150,7 +2155,7 @@ function renderSettings(){
    '<div class="settings-provider-actions"><button class="row-btn" data-action="edit-provider" data-id="'+esc(p.id)+'" title="Anbieter bearbeiten" aria-label="Anbieter bearbeiten">'+svg('pencil',15)+'</button></div></div>';
  }).join(''):'<article id="accountSetupIntro" class="portfolio-start-card" aria-labelledby="accountSetupTitle">'+
   '<h2 id="accountSetupTitle">Mit Konten &amp; Anbietern starten</h2>'+
-  '<p>Beim Erfassen einer Position oder beim Import erkannter CSV-Dateien kann FolioLab die passenden Anbieter und Konten automatisch anlegen.</p><ul>'+
+  '<p>Beim Erfassen einer Position oder beim Import erkannter CSV-Dateien kann FolioLab die passenden Anbieter und Konten automatisch anlegen.</p>'+manualHoldingsAction()+'<ul>'+
   '<li>'+svg('bank',18)+'<div><strong>Broker &amp; Banken</strong><span>Ordne Depots, Giro- und Sparkonten deinem Anbieter zu.</span></div></li>'+
   '<li>'+svg('wallet',18)+'<div><strong>Krypto-Börsen &amp; Wallets</strong><span>Erfasse Bestände nach Börse oder Wallet getrennt.</span></div></li>'+
   '<li>'+svg('network',18)+'<div><strong>Getrennte Bestände &amp; Verrechnungskonten</strong><span>Führe Wertpapiere und verfügbares Guthaben auf eigenen Konten.</span></div></li></ul></article>';
@@ -4580,6 +4585,11 @@ function openHistoricalPriceCSV(positionId){
 }
 async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){
  case 'linked-object-bookings':await openLinkedObjectBookings(button);break;
+ case 'add-holdings':{
+  const account=model.accounts.find(a=>a.id===id);
+  if(!id||account)manualHoldings(account)?.open();
+  break;
+ }
  case 'capture-cash':assetWizard.open({kind:'cash',manualHoldings});break;
  case 'cash-interest':openBooking({positionId:id,type:'interest'});break;
  case 'cash-move':openCashMove(id);break;

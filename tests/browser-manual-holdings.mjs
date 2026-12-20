@@ -19,7 +19,7 @@ const effects=m=>m.positions.map(p=>[m.providers.find(x=>x.id===p.providerId).na
  m.accounts.find(x=>x.id===p.accountId).name,p.kind,p.name,p.quantityExact,p.priceExact,p.costBasisExact,
  m.openingPositions.find(x=>x.positionId===p.id)?.asOf]);
 let reference;
-const savings=new Map();
+const savings=new Map(),isin='XX0000000002';
 async function run(width,entry){
  const context=await browser.newContext({viewport:{width,height:820},hasTouch:true,serviceWorkers:'block'});
  const errors=[];
@@ -43,7 +43,9 @@ async function run(width,entry){
  p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(8000);
  const fit=async()=>assert.ok(await el('dialog[open]').evaluate(d=>d.scrollWidth<=d.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth+1));
  const open=async()=>{
-  if(entry==='setup'){
+  if(entry==='more'){
+   await el('#mobileNav [data-page=more]').tap();await el('#accountSetupIntro [data-action=add-holdings]').tap();
+  }else if(entry==='setup'||entry==='dashboard'){
    await el('#dashboardAddAsset').tap();await el('#setupManual summary').tap();
   }else{
    await el('#addWizard').tap();await fit();
@@ -56,6 +58,9 @@ async function run(width,entry){
   await el('#setupType').selectOption('etf');
   if(account)await field('account').fill(account);
   await field('name').fill(name);await field('price').fill('25');await field('quantity').fill('1,25');
+ };
+ const sample=async()=>{
+  await field('isin').fill(isin);await field('quantity').fill('10');await field('price').fill('50');
  };
  const approve=async()=>{
   await action('review').tap();await field('approved').waitFor();await fit();await field('approved').check();
@@ -158,6 +163,7 @@ async function run(width,entry){
    }
    await wizard();await el('#wizardAccount').selectOption('Savings B');
    await el('#wizardQuantity').fill('33');discard=false;
+   assert.equal(await el('#wizardNext').innerText(),'Einzahlung buchen');
    const previousPrompts=prompts.length;
    await el('#wizardHoldings').tap();
    assert.equal(prompts.length,previousPrompts+1);assert.equal(await el('#wizardQuantity').inputValue(),'33');
@@ -173,6 +179,33 @@ async function run(width,entry){
    await action('depot').tap();await el('#setupDialog [role=alert]').filter({hasText:/Tab|Datenstand/}).waitFor();
    assert.deepEqual(await read(p),winner);assert.deepEqual(await writes(),[]);
    assert.deepEqual(errors,[]);console.log('PASS',width,entry,'empty, fixed + flex, account ID, cancel, CAS, duplicate, reload, undo');return;
+  }
+  if(entry==='delivery'||entry==='deposit'){
+   const cash=entry==='deposit';
+   if(cash){
+    await el('#mobileNav [data-page=more]').tap();await el('[data-action=capture-cash]').tap();
+    await el('#wizardProviderName').fill('Synthetic bank');await el('#wizardAccountName').fill('Savings');
+    await el('#wizardQuantity').fill('500');await el('#wizardDate').fill(date);
+   }else{
+    await el('#mobileNav [data-page=positions]').tap();await el('#addWizard').tap();
+    assert.ok(await el('#wizardHoldings').isVisible());
+    assert.doesNotMatch(await el('#wizardFields').innerText(),/Anfangsbestand erfassen/);
+    await el('#wizardManual').tap();await el('#wizardName').fill('ETF A');await el('#wizardIsin').fill(isin);
+    await el('#wizardProviderName').fill('Flatex');await el('#wizardAccountName').fill('Depot A');
+    await el('[name=wizardMode][value=buy]').check();assert.equal(await el('#wizardNext').innerText(),'Kauf buchen');
+    await p.getByRole('radio',{name:'Einlieferung'}).check();
+    await el('#wizardQuantity').fill('10');await el('#wizardCurrentPrice').fill('50');await el('#wizardDate').fill(date);
+    await el('#wizardAdvanced > summary').tap();await el('#wizardOpeningMarket').fill('500');
+   }
+   assert.equal(await el('#wizardNext').innerText(),cash?'Einzahlung buchen':'Einlieferung buchen');await fit();
+   assert.deepEqual(await read(p),{});assert.deepEqual(await writes(),[]);
+   await el('#wizardNext').evaluate(b=>{b.click();b.click();});await el('#wizardPortfolio').waitFor();
+   const stored=await read(p),m=JSON.parse(stored.portfolio.raw);
+   assert.equal(stored.portfolio.revision,1);assert.deepEqual(m.bookings.map(b=>b.type),[cash?'deposit':'deliver_in']);
+   assert.equal(m.journalEntries.length,1);assert.deepEqual(m.externalCashFlows,[{id:m.bookings[0].id,date,amountExactEUR:'500',amountEUR:500}]);
+   if(!cash){assert.equal(m.positions[0].isin,isin);assert.equal(m.positions[0].costBasisEUR,null);}
+   assert.ok(!m.openingPositions.some(o=>o.setupObservation));await reload();assert.deepEqual(await read(p),stored);
+   assert.deepEqual(errors,[]);console.log('PASS',width,entry,'explicit booking, evidenced external flow, reload');return;
   }
   if(entry==='booking'){
    await el('#mobileNav [data-page=positions]').tap();await open();
@@ -216,7 +249,7 @@ async function run(width,entry){
    p.once('dialog',d=>d.accept());await el('#wizardHoldings').tap();
    await el('#setupType').waitFor();await action('cancel').tap();
   }
-  await open();await field('date').fill(date);await etf('ETF A','Depot A');
+  await open();await field('date').fill(date);await etf('ETF A','Depot A');await sample();
   await action('another').tap();await etf('ETF B','Depot B');
   await action('another').tap();await el('#setupType').selectOption('fixed');await field('quantity').fill('500');
   await approve();await field('maturityDate').fill('2026-04-10');
@@ -230,26 +263,59 @@ async function run(width,entry){
   assert.equal(m.accounts[2].cashTerms.startDate,null);
   assert.deepEqual([m.bookings,m.journalEntries,m.externalCashFlows],[[],[],[]]);
   assert.ok(m.openingPositions.every(o=>o.setupObservation&&o.asOf===date));
+  assert.equal(m.positions[0].isin,isin);assert.equal(m.positions[0].costBasisEUR,null);
+  assert.deepEqual(effects(m)[0].slice(1,6),['Depot A','etf','ETF A','10','50']);
   const result={review,positions:effects(m)};
   if(!reference)reference=result;
   assert.deepEqual(result,reference);
   await reload();assert.deepEqual(await read(p),first);
-  if(entry==='positions'){
-   await el('#providerOverview summary.provider-row').first().tap();
-   await el('#providerOverview [data-action=view-account][data-id="'+m.accounts[1].id+'"]').tap();
-   await open();await etf('ETF B');
+  if(entry!=='setup'){
+   const depot=m.accounts[1],button='[data-action=add-holdings][data-id="'+depot.id+'"]';
+   const enter=async()=>{
+    if(entry==='positions')return open();
+    await el(button+':visible').tap();await el('#setupType').waitFor();await fit();
+   };
+   if(entry==='more'){
+    await el('#mobileNav [data-page=more]').tap();
+    await el('[data-provider-settings="'+depot.providerId+'"] > summary').tap();
+    await el('[data-account-evidence="'+depot.id+'"] > summary').tap();
+   }else{
+    await el('#providerOverview summary.provider-row').first().tap();
+    if(entry==='positions')await el('#providerOverview [data-action=view-account][data-id="'+depot.id+'"]').tap();
+   }
+   await enter();await etf('ETF B');
    assert.equal(await field('account').inputValue(),'Depot B');assert.equal(await field('date').inputValue(),date);
    assert.ok(!await field('account').isEditable()&&!await field('date').isEditable());
    await action('review').tap();await el('#setupDialog [role=alert]').filter({hasText:'Überschneidung'}).waitFor();
-   await field('name').fill('ETF C');await approve();
+   await field('name').fill('ETF A');await sample();await approve();
    p.once('dialog',d=>d.dismiss());await p.keyboard.press('Escape');assert.ok(await field('approved').isChecked());
    p.once('dialog',d=>d.accept());await p.keyboard.press('Escape');await el('#editDialog').waitFor({state:'hidden'});
    assert.deepEqual(await read(p),first);assert.deepEqual(await writes(),[]);
-   await open();await etf('ETF C');await approve();
+   if(entry!=='positions')assert.ok(await el(button+':visible').evaluate(b=>document.activeElement===b));
+   await enter();await etf('ETF A');await sample();await approve();
    assert.deepEqual(await read(p),first);assert.deepEqual(await writes(),[]);
+   // Keep the same depot draft open in a second tab across the actual commit.
+   let stale;
+   if(entry==='dashboard'){
+    stale=await context.newPage();stale.setDefaultTimeout(8000);stale.on('pageerror',e=>errors.push(e.message));
+    await stale.goto(base);await ready(stale);
+    await stale.locator('#providerOverview summary.provider-row').first().tap();
+    await stale.locator(button+':visible').tap();await stale.locator('#setupType').selectOption('etf');
+    await stale.locator('#setupDialog [name=name]').fill('Stale ETF');await stale.locator('#setupDialog [name=quantity]').fill('1');
+    await stale.locator('[data-setup=review]').tap();await stale.locator('#setupDialog [name=approved]').check();
+   }
    const second=await commit(),next=JSON.parse(second.portfolio.raw);
+   if(stale){
+    await stale.locator('[data-setup=depot]').tap();
+    await stale.locator('#setupDialog [role=alert]').filter({hasText:/Tab|Datenstand/}).waitFor();
+    assert.deepEqual(await read(stale),second);assert.deepEqual(await stale.evaluate(()=>window.writes),[]);await stale.close();
+   }
    assert.equal(second.portfolio.revision,2);assert.equal(second.portfolio.bookingUndo.entries.length,2);
    assert.equal(next.positions[3].accountId,m.accounts[1].id);
+   assert.deepEqual(effects(next)[3],[effects(m)[0][0],'Depot B',...effects(m)[0].slice(2)]);
+   assert.equal(next.positions[3].isin,isin);assert.equal(next.positions[3].costBasisEUR,null);
+   assert.equal(next.openingPositions[3].setupObservation,true);
+   assert.equal((await writes()).filter(k=>k==='portfolio').length,1);
    assert.deepEqual(next.positions.slice(0,3),m.positions);
    assert.deepEqual(next.openingPositions.slice(0,3),m.openingPositions);
    for(const k of ['providers','accounts','bookings','journalEntries','externalCashFlows'])assert.deepEqual(next[k],m[k]);
@@ -268,5 +334,5 @@ async function run(width,entry){
  }finally{await context.close();}
 }
 try{
- for(const width of [320,390])for(const entry of ['cashPositions','cashMore','booking','setup','positions'])await run(width,entry);
+ for(const width of [320,390])for(const entry of ['deposit','delivery','setup','dashboard','more','positions','cashPositions','cashMore','booking'])await run(width,entry);
 }finally{await browser.close();}

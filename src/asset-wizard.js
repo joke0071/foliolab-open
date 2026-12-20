@@ -1,6 +1,6 @@
 import {belowActiveMinimum} from './position-search.js';
 import {canOpenModal,modalOpener,openModal} from './modal.js';
-import {escapeHTML,safeNumber,POSITION_CURRENCIES as currencies} from './model.js';
+import {escapeHTML,number,safeNumber,POSITION_CURRENCIES as currencies} from './model.js';
 import {cryptoChoices,loadTopCrypto,loadAllCrypto,loadFundCatalog,loadFundCatalogPersistent,searchFundCatalog} from './instrument-catalog.js';
 import {loadSecurityDirectories,searchSecurityDirectories} from './security-catalog.js';
 import {buildAssetWizardDraft,onboardingAccountFits,resolveOnboardingAccount} from './asset-wizard-core.js';
@@ -53,7 +53,16 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
  dialog.addEventListener('input',markDirty);
  dialog.addEventListener('change',markDirty);
  const $=id=>dialog.querySelector('#'+id);
- const saveLabel=()=>state.booking?'Position & Buchung speichern':'Position speichern';
+ const saveLabel=()=>{
+  if(state.booking)return 'Position & Buchung speichern';
+  if(state.category!=='securities'&&state.kind!=='cash')return 'Position speichern';
+  if(state.mode==='buy')return 'Kauf buchen';
+  if(number(state.quantity)>0){
+   if(state.kind==='cash')return state.sourceCashPositionId?'Umbuchung buchen':'Einzahlung buchen';
+   return 'Einlieferung buchen';
+  }
+  return 'Position speichern';
+ };
  const chosenAccount=()=>getModel().accounts.find(a=>a.id===state.accountId&&a.providerId===state.providerId);
  const fits=account=>onboardingAccountFits(account,state.category==='securities'?'etf':state.kind,
   state.kind==='crypto'&&state.walletEnabled,state.kind==='cash'&&state.cashCurrencyEdited?state.currency:'');
@@ -170,19 +179,22 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   const invalidCashSource=state.sourceCashPositionId&&!fundingChoices.some(([id])=>id===state.sourceCashPositionId);
   if(invalidCashSource)fundingChoices.unshift([state.sourceCashPositionId,'Bisherige Quelle passt nicht zur Währung']);
   const modes=state.booking?(cash?[['deposit','Einzahlung']]:[['buy','Kauf'],['deliver_in','Eröffnungsbestand (Einlieferung)']]):
-   (cash?[['opening','Anfangsbestand erfassen']]:[['opening','Anfangsbestand erfassen'],['buy','Kauf erfassen']]);
-  const holdings='<section class="wizard-group"><h3>Bestand erfassen</h3>'+
+   security?[['opening','Einlieferung'],['buy','Kauf']]:[['opening','Anfangsbestand erfassen'],['buy','Kauf erfassen']];
+  const holdings='<section class="wizard-group"><h3>'+(security||cash?'Buchung':'Bestand erfassen')+'</h3>'+
     (!state.booking&&!cash?'<fieldset class="wizard-mode"><legend>Art der Erfassung</legend>'+
      modes.map(([value,label])=>'<label><input type="radio" name="wizardMode" value="'+value+'"'+(state.mode===value?' checked':'')+'> '+label+'</label>').join('')+'</fieldset>':'')+
-    '<div class="field-row">'+input('wizardQuantity',cash?'Kontostand':'Stückzahl / Menge',state.quantity,'inputmode="decimal" required')+
-    input('wizardDate',buy?'Kaufdatum':'Stichtag',state.date,'type="date" required max="'+today()+'"')+'</div>'+
+    '<div class="field-row">'+input('wizardQuantity',cash?'Betrag':'Stückzahl / Menge',state.quantity,'inputmode="decimal" required')+
+    input('wizardDate',buy?'Kaufdatum':security||cash?'Buchungsdatum':'Stichtag',state.date,'type="date" required max="'+today()+'"')+'</div>'+
     (buy?'<div class="field-row">'+input('wizardUnitPrice','Kaufpreis je Stück'+(crypto?' (EUR)':state.currency?' ('+state.currency+')':''),state.unitPrice,'inputmode="decimal" required')+
       input('wizardFee','Gebühren in EUR (optional)',state.feeEUR,'inputmode="decimal"')+'</div>':'')+
     (buy&&cashChoices.length?'<label class="field"><span>Verrechnungskonto</span><select id="wizardPurchaseCash">'+opts(cashChoices,state.cashPositionId,'Verrechnung offen')+'</select></label>':'')+
-    (cash&&state.mode!=='deposit'&&fundingChoices.length?'<label class="field"><span>Startguthaben stammt aus</span><select id="wizardSourceCash">'+opts(fundingChoices,state.sourceCashPositionId,'Externe Einzahlung')+'</select></label>':'')+
+    (cash&&state.mode!=='deposit'&&fundingChoices.length?'<label class="field"><span>Herkunft des Betrags</span><select id="wizardSourceCash">'+opts(fundingChoices,state.sourceCashPositionId,'Externe Einzahlung')+'</select></label>':'')+
     (!cash?input('wizardCurrentPrice',crypto?'Aktueller Kurs in EUR (optional)':'Aktueller Kurs (optional)',state.currentPrice,'inputmode="decimal"'):'')+
     (state.currency&&state.currency!=='EUR'&&!crypto?input('wizardFX','EUR je Einheit '+state.currency,state.fxRate,'inputmode="decimal"'+(buy||cash?' required':'')):'')+
-    '<p class="small-help">'+(buy?'Kaufpreis und aktueller Marktpreis werden getrennt erfasst.':'Der Anfangsbestand ist keine historische Kaufbuchung. Unbekannte Kaufpreise bleiben unbekannt.')+'</p></section>';
+    '<p class="small-help">'+(buy?'Kaufpreis und aktueller Marktpreis werden getrennt erfasst.':
+     security?'Eine positive Menge wird als externe Einlieferung gebucht. Der Kurs ist kein Einstandspreis.':
+     cash?(state.mode!=='deposit'&&fundingChoices.length?'Wähle eine externe Einzahlung oder ein Konto für die Umbuchung.':'Ein positiver Betrag wird als externe Einzahlung gebucht.'):
+     'Der Anfangsbestand ist keine historische Kaufbuchung. Unbekannte Kaufpreise bleiben unbekannt.')+'</p></section>';
   const openingEvidence=buy||state.mode==='deposit'?'':'<section class="wizard-group"><h3>Eröffnungsnachweise</h3>'+
    '<label class="field"><span>Eröffnungsgrenze</span><select id="wizardOpeningBoundary">'+opts(OPENING_BOUNDARIES,state.openingBoundary).replace('<option value="">Bitte wählen</option>','')+'</select></label>'+
    (state.openingBoundary==='instant'?input('wizardOpeningTime','Belegter Zeitpunkt mit Zeitzone',state.openingTime,'required placeholder="2026-01-05T13:00+01:00"'):'')+
@@ -371,7 +383,10 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   $('wizardAccountType')?.addEventListener('change',()=>render());
   dialog.querySelectorAll('[name=wizardMode]').forEach(el=>el.addEventListener('change',()=>{state.mode=el.value;render();}));
   for(const [id,key] of Object.entries({wizardQuantity:'quantity',wizardDate:'date',wizardUnitPrice:'unitPrice',wizardFee:'feeEUR',wizardCurrentPrice:'currentPrice',wizardFX:'fxRate',wizardOpeningBoundary:'openingBoundary',wizardOpeningTime:'openingTime',wizardOpeningMarket:'openingMarketValueEUR',wizardPurchaseCash:'cashPositionId',wizardSourceCash:'sourceCashPositionId'})){
-   $(id)?.addEventListener('input',event=>state[key]=event.target.value);
+   $(id)?.addEventListener('input',event=>{
+    state[key]=event.target.value;
+    if(key==='quantity'||key==='sourceCashPositionId')$('wizardNext').textContent=saveLabel();
+   });
   }
 
   $('wizardOpeningBoundary')?.addEventListener('change',()=>render());
