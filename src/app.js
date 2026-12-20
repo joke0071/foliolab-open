@@ -60,7 +60,7 @@ import {forecastAccountInterest} from './interest-account.js';
 import {interestFormMarkup,interestTermsFromForm,bindInterestForm} from './interest-ui.js';
 import {compareCurrentCashBalance} from './cash-reconciliation.js';
 import {cashTermsFromForm,localToday} from './cash-terms.js';
-import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview,renderMaturityDates} from './cash-terms-ui.js';
+import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview,renderMaturityDates,bindMaturityDayChange} from './cash-terms-ui.js';
 import {specialChainHistory} from './special-chain-history.js';
 import {createWalletHistoryUI} from './wallet-history-ui.js';
 import {blankModel,load,persist,createProvider,createPosition,totalEUR,valueEUR,addBooking,gainSummary,backup,safeImport,defaultSettings,purgeLocalAppData,purgeLegacySnapshots,createAccount,suggestedAccountType,money,quant,escapeHTML,TYPES,uid,safeNumber} from './model.js';
@@ -2121,6 +2121,7 @@ function providerTypeLabel(provider){
   default:return types[provider.type]||types.other;
  }
 }
+bindMaturityDayChange($('moreDates'),()=>syncMaturityDates(true));
 function syncMaturityDates(open){
  const dates=loadFailure?'':renderMaturityDates(model,esc);
  $('moreDates').hidden=!dates&&!open;

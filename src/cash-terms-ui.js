@@ -35,6 +35,31 @@ export function renderCashTermsOverview(model,esc,{asOf=localToday(),open=false}
   '<p class="small-help">'+counts.free+' frei verfügbar · '+counts.bound+' gebunden · '+counts.unknown+' nicht bestätigt. Guthaben in Kontowährung; keine zusätzlichen Vermögenswerte.</p>'+
   markup.slice(0,5).join('')+(markup.length>5?'<details class="advanced-apis"><summary>Weitere '+(markup.length-5)+' Konten</summary>'+markup.slice(5).join('')+'</details>':'')+'</details>';
 }
+export function bindMaturityDayChange(section,refresh){
+ let timer,listeners,displayedDay;
+ const stop=()=>clearTimeout(timer);
+ const update=()=>{
+  stop();
+  if(!section.open||section.hidden||document.visibilityState!=='visible')return;
+  // The next local midnight can be less or more than 24 hours away.
+  const midnight=new Date(),today=localToday();
+  midnight.setHours(24,0,0,0);
+  if(displayedDay!==today){refresh();displayedDay=today;}
+  timer=setTimeout(update,Math.max(1,midnight.getTime()-Date.now()));
+ };
+ section.addEventListener('toggle',()=>{
+  stop();
+  listeners?.abort();
+  if(!section.open)return;
+  listeners=new AbortController();
+  const {signal}=listeners;
+  document.addEventListener('visibilitychange',update,{signal});
+  window.addEventListener('focus',update,{signal});
+  window.addEventListener('pageshow',update,{signal});
+  window.addEventListener('pagehide',stop,{signal});
+  update();
+ });
+}
 export function renderMaturityDates(model,esc,asOf=localToday()){
  const rows=[],names=new Map();
  for(const account of model.accounts){
