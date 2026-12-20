@@ -5,11 +5,11 @@ import {drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
 const fields=`
  <section id="depotPreview">
   <p>Nur Vorschau auf diesem Gerät. Die Daten bleiben außerhalb des Portfolios und werden beim Schließen verworfen.</p>
-  <label class="field"><span>Stichtage, Bestände und EUR-Kurse (config.json)</span>
-   <input type="file" id="depotConfig" accept=".json,application/json"></label>
-  <label class="field"><span>Flatex-Depotexporte (CSV) · alle Dateien gemeinsam wählen</span>
+  <label class="field"><span>Flatex-Depot-CSV · alle Dateien gemeinsam wählen</span>
    <input type="file" id="depotFiles" accept=".csv,text/csv,text/plain" multiple></label>
-  <p class="small-help">Klassisches Format mit Nummer und Depot. Keine Konto-CSV. Eine neue Auswahl ersetzt die vorige.</p>
+  <p class="small-help">Nur Depot-CSV im klassischen Format mit Nummer und Depot auswählen. Diese Vorschau verarbeitet keine Konto-CSV. Eine neue Auswahl ersetzt die vorige.</p>
+  <label class="field"><span>Stichtage, Anfangs- und Schlussbestand sowie EUR-Tageskurse (config.json)</span>
+   <input type="file" id="depotConfig" accept=".json,application/json"></label>
   <button class="btn primary" type="button" id="depotCheck">Vorschau prüfen</button>
   <div id="depotStatus" role="status" tabindex="-1"></div>
   <div id="depotResult"></div>
@@ -40,7 +40,7 @@ function render(target,report,esc){
 }
 
 export function openDepotPreview({showDialog,esc}){
- showDialog('Flatex-Depot importieren · Vorschau','BUCHUNGEN',fields,()=>false,{readOnly:true});
+ showDialog('Flatex-Depot · Lokale Vorschau','BUCHUNGEN',fields,()=>false,{readOnly:true});
  const root=document.getElementById('depotPreview');
  if(!root)return;
  const config=root.querySelector('#depotConfig'),files=root.querySelector('#depotFiles');
