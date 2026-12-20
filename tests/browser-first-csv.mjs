@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {krakenCSV} from './kraken-ledger-fixture.mjs';
 import {rewards} from './ap43-rd5-kraken-diagnosis-fixture.mjs';
 import {six,bittr,csvFile} from './p0-multi-csv-fixture.mjs';
+import {cashA,cashB} from './import-batch-undo-fixture.mjs';
 import {waitForAppServiceWorker} from './browser-gate-deadline.mjs';
 
 const disk=page=>page.evaluate(async()=>{
@@ -191,6 +192,55 @@ export async function firstCSV(browser,base){
   const state=await disk(p);
   assert.deepEqual(Object.keys(state),['portfolio']);assert.equal(state.portfolio.revision,2);
   assert.deepEqual(JSON.parse(state.portfolio.raw).providers.map(provider=>provider.name),['Synthetic '+outcome.winner,'Later write']);
+ }finally{await context.close();}
+ await concurrentCSVUndo(browser,base);
+}
+
+export async function concurrentCSVUndo(browser,base){
+ const context=await browser.newContext();
+ const bookings=new URL('?page=bookings',base).href;
+ const importFile=async(page,file)=>{
+  await page.goto(bookings);await ready(page);
+  await pick(page,file,'#openCSVImport');
+  await page.getByRole('button',{name:'Importieren',exact:true}).click();await closed(page);
+  await page.locator('#undoBookingAction').waitFor();
+ };
+ const undo=async(page,message)=>{
+  await page.locator('#undoBookingAction').click();
+  await page.locator('#toast').filter({hasText:message}).waitFor();
+ };
+ try{
+  const first=await context.newPage();
+  await first.setViewportSize({width:390,height:844});
+  await importFile(first,cashA);
+  const {portfolio:before,...receipts}=await disk(first);
+  assert.deepEqual(Object.keys(receipts),['booking-undo/'+before.bookingUndo.entries[0].id]);
+  assert.equal(JSON.parse(before.raw).positions.find(p=>p.kind==='cash').quantityExact,'80');
+  const second=await context.newPage();
+  await importFile(second,cashB);
+  const winner=await disk(second),model=JSON.parse(winner.portfolio.raw);
+  assert.equal(winner.portfolio.revision,before.revision+1);
+  assert.equal(winner.portfolio.bookingUndo.entries.length,2);
+  assert.deepEqual(model.bookings.map(b=>b.importSource.externalId).sort(),['A-IN','A-OUT','B-IN']);
+  assert.equal(model.positions.find(p=>p.kind==='cash').quantityExact,'87');
+
+  // The old A action must neither undo B nor consume either receipt.
+  await undo(first,/anderen Tab/);
+  assert.deepEqual(await disk(first),winner);
+  await first.reload();await ready(first);
+  await first.locator('#undoBookingAction').waitFor();
+  assert.deepEqual(await disk(first),winner);
+
+  // Both tabs now offer B. Replaying its undo must leave A intact.
+  await undo(second,/rückgängig gemacht/);
+  const restored=await disk(second),{portfolio,...remaining}=restored;
+  assert.equal(portfolio.revision,winner.portfolio.revision+1);
+  assert.equal(portfolio.raw,before.raw);
+  assert.deepEqual(portfolio.settings,before.settings);
+  assert.deepEqual(portfolio.bookingUndo,{revision:portfolio.revision,entries:before.bookingUndo.entries});
+  assert.deepEqual(remaining,receipts);
+  await undo(first,/rückgängig gemacht/);
+  assert.deepEqual(await disk(first),restored);
  }finally{await context.close();}
 }
 
