@@ -18,6 +18,7 @@ const hashes = {
 const releaseJobs = ['live-acceptance-chromium', 'live-acceptance-firefox', 'live-acceptance-webkit'];
 const marketCacheGate = '          node tests/browser-market-cache.mjs\n';
 const cnnPreviewGate = '          node tests/browser-card30-cnn-zero.mjs\n';
+const ux06StartGate = '            LOADING_ENGINES=firefox,webkit node tests/browser-ux06-start.mjs\n';
 const annualReleaseGates = {
   'live-acceptance-chromium': '          ANNUAL_BASE="$ACCEPTANCE_BASE" node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-chromium.log\n',
   'live-acceptance-cross': '          ANNUAL_BASE="$ACCEPTANCE_BASE" ANNUAL_ENGINES=firefox,webkit node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-cross.log\n',
@@ -121,6 +122,7 @@ function originalContractWithOnlyPinnedCaches(source) {
   '          LOADING_BASE="$ACCEPTANCE_BASE" LOADING_ENGINES=firefox,webkit node tests/browser-loading-pwa.mjs 2>&1 | tee artifacts/gates/production-loading-cross.log\n',
   '          node tests/browser-loading-pwa.mjs\n',
   '            LOADING_ENGINES=firefox,webkit node tests/browser-loading-pwa.mjs\n',
+  ux06StartGate,
   '          node tests/browser-unified-bitcoin.mjs\n',
   '            HISTORY_ENGINES=firefox,webkit node tests/browser-unified-bitcoin.mjs\n',
   '          UH02_BASE="$ACCEPTANCE_BASE" node tests/browser-unified-bitcoin.mjs 2>&1 | tee artifacts/gates/production-uh02-chromium.log\n',
@@ -210,6 +212,10 @@ function combinedReleaseContract(workflow) {
   return workflow.replace(firefox,()=>historical).replace(webkit,'');
 }
 function validate(s) {
+  const shard2 = jobBody(s,'cross-engine').split('          elif [[ "${{ matrix.shard }}" == "2" ]]; then\n')[1]?.split('          else\n')[0];
+  assert.equal(s.split('tests/browser-ux06-start.mjs').length,2,'UX06 must be checkout-only and unique');
+  assert.ok(shard2?.includes('            LOADING_ENGINES=firefox,webkit node tests/browser-loading-pwa.mjs\n'+
+    ux06StartGate+'            PWA_UPDATE_ENGINES=firefox,webkit node tests/browser-pwa-update.mjs\n'),'UX06 startup order in shard 2');
   s=combinedReleaseContract(s);
   assert.ok(jobBody(s, 'test').includes(marketCacheGate), 'The market cache regression requires the checkout browser gate');
   assert.ok(jobBody(s, 'test').includes(cnnPreviewGate), 'The synthetic CNN preview requires the checkout browser gate');
@@ -245,6 +251,15 @@ function validateReleaseGate(workflow) {
 }
 
 test('stage workflow preserves the full regression, Cloudflare and release browser bodies', () => validate(source));
+test('UX06 is additive in checkout shard 2 and cannot move into release checks',()=>{
+ const live='          LOADING_BASE="$ACCEPTANCE_BASE" node tests/browser-loading-pwa.mjs';
+ assert.ok(source.includes(live));
+ const missing=source.replace(ux06StartGate,'');
+ for(const changed of [missing,missing.replace(live,ux06StartGate+live),source.replace(live,ux06StartGate+live),
+  source.replace(ux06StartGate,ux06StartGate.replace('firefox,webkit','webkit'))]){
+  assert.throws(()=>validate(changed),/UX06/);
+ }
+});
 test('Portfolioanalyse läuft im regulären Browser-Gate zusätzlich zu den versiegelten Prüfungen',()=>{
  const command='          node tests/browser-portfolio-analysis.mjs\n';
  assert.ok(jobBody(source,'test').includes(command));

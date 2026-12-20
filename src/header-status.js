@@ -28,8 +28,11 @@ const statusCaptions={
 };
 
 export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{},onStorageHelp,onDataSettings,onDriveSettings,onStorageStatus}){
+ const last=document.getElementById('mobileBackupTime');
  const dialog=document.getElementById('headerStatusDialog'),title=document.getElementById('headerStatusTitle'),body=document.getElementById('headerStatusBody'),actions=document.getElementById('headerStatusActions'),feedback=document.getElementById('headerStatusFeedback');
- let opened='',openingStorage=false;
+ // Keep the same controls up to date even while the preview parks them off-document.
+ const controls=document.querySelectorAll('[data-header-status]');
+ let opened='',openingStorage=null;
  const drive=()=>window.FolioDriveBackup?.getStatus?.()||{};
  function action(label,fn,disabled=false){const b=document.createElement('button');b.type='button';b.className='btn outline';b.textContent=label;b.disabled=disabled;b.onclick=fn;actions.append(b);}
  function contents(){
@@ -58,7 +61,7 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
  }
  function refresh(){
   const remote=drive(),storage=storagePresentation(readStorage()),cloud=drivePresentation(remote);
-  for(const b of document.querySelectorAll('[data-header-status]')){
+  for(const b of controls){
    const kind=b.dataset.headerStatus,p=kind==='storage'?storage:cloud;
    const label=b.querySelector('.sidebar-status-label')?.textContent;
    b.disabled=false;b.dataset.state=p.state;
@@ -70,7 +73,6 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
    b.querySelector('.header-status-mark').textContent=p.mark;
   }
   onStorageStatus(storage.state);
-  const last=document.getElementById('mobileBackupTime');
   last.hidden=!remote.lastBackupAt;
   last.textContent=remote.lastBackupAt?'Letzte Drive-Sicherung am '+new Date(remote.lastBackupAt).toLocaleString('de-AT',{dateStyle:'short',timeStyle:'short'}):'';
   if(dialog.open)contents();
@@ -81,14 +83,22 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
   if(error)body.textContent='Google-Drive-Verbindung fehlgeschlagen. '+String(error?.message||error);
 
  }
- for(const b of document.querySelectorAll('[data-header-status]'))b.addEventListener('click',async()=>{
-  if(openingStorage||!canOpenModal(dialog))return;
+ for(const b of controls)b.addEventListener('click',async()=>{
+  if(openingStorage||!b.isConnected||!dialog.isConnected||!canOpenModal(dialog))return;
   opened=b.dataset.headerStatus;
   if(opened==='drive'){
    const s=drive();
    if(!s.configured||!document.getElementById('googleDriveBackupSetup').open){onDriveSettings();return;}
   }
-  if(opened==='storage'){openingStorage=true;try{await checkStorageCurrent();}finally{openingStorage=false;}}
+  if(opened==='storage'){
+   const request=Symbol();
+   openingStorage=request;
+   try{
+    await checkStorageCurrent();
+    // Masking cancels the intent to open, never the revision check or its warnings.
+    if(openingStorage!==request||!b.isConnected||!dialog.isConnected)return;
+   }finally{if(openingStorage===request)openingStorage=null;}
+  }
   if(!canOpenModal(dialog))return;
   if(opened==='storage'&&storagePresentation(readStorage()).state==='saved'&&location.hash!=='#moreData'){
    onDataSettings();return;
@@ -106,5 +116,5 @@ export function installHeaderStatus({readStorage,checkStorageCurrent=async()=>{}
  window.addEventListener('foliolab-drive-status',refresh);
  window.addEventListener('online',refresh);window.addEventListener('offline',refresh);
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void checkStorageCurrent().then(refresh);});
- refresh();return {refresh};
+ refresh();return {refresh,invalidatePendingStorage(){openingStorage=null;}};
 }

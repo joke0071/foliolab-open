@@ -369,6 +369,7 @@ jobs:
             ETF_SOURCE_ENGINES=firefox,webkit node tests/browser-etf-source-recovery.mjs
             MARKET_REPORT_ENGINES=firefox,webkit node tests/browser-market-diagnostic-export.mjs
             LOADING_ENGINES=firefox,webkit node tests/browser-loading-pwa.mjs
+            LOADING_ENGINES=firefox,webkit node tests/browser-ux06-start.mjs
             PWA_UPDATE_ENGINES=firefox,webkit node tests/browser-pwa-update.mjs
             FLH_ENGINES=firefox,webkit node tests/browser-booking-history.mjs
             SAVED_FILTER_ENGINES=firefox,webkit node tests/browser-saved-booking-filter.mjs

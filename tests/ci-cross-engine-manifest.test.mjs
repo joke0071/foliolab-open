@@ -17,6 +17,8 @@ assert.ok(split>0);
 const expectedShards={'1':manifest.shards['1'].flatMap(c=>c==='node tests/browser-atomic-storage-cross-engine.mjs'?[c,...periodCommands]:[c]),'2':oldSecond.slice(0,split),'3':oldSecond.slice(split)};
 const uiCommands=[...['setup-holdings','setup-images'].map(name=>'SETUP_ENGINES=firefox,webkit node tests/browser-'+name+'.mjs'),'MARKET_REPORT_ENGINES=firefox,webkit node tests/browser-market-diagnostic-export.mjs','SAVED_FILTER_ENGINES=firefox,webkit node tests/browser-saved-booking-filter.mjs','P0_CSV_ENGINES=firefox,webkit node tests/browser-p0-multi-csv.mjs','KRAKEN_ORDER_ENGINES=firefox,webkit node tests/browser-kraken-order.mjs','CSV_TEMPLATE_ENGINES=firefox,webkit node tests/browser-csv-template.mjs','AP48_ENGINES=firefox,webkit node tests/browser-ap48-onboarding.mjs','RESTORE_ENGINES=firefox,webkit node tests/browser-restore-deposits.mjs','DIALOG_NATIVE_ENGINES=firefox,webkit node tests/browser-dialog-native-navigation.mjs',...['ui-alltag10','ui-textscale','price-csv-tools'].map(name=>'UI_ENGINES=firefox,webkit node tests/browser-'+name+'.mjs'),...['flatex-native-ui','flatex-native-commit','flatex-net-settlement','card25-sonic'].map(name=>'UI_QUALITY_ENGINES=firefox,webkit node tests/browser-'+name+'.mjs')];
 const loadingCommand='LOADING_ENGINES=firefox,webkit node tests/browser-loading-pwa.mjs';
+const ux06Command='LOADING_ENGINES=firefox,webkit node tests/browser-ux06-start.mjs';
+uiCommands.push(ux06Command);
 const bitpandaCommand='HISTORY_ENGINES=firefox,webkit node tests/browser-bitpanda-import.mjs';
 const uh03Command='HISTORY_ENGINES=firefox,webkit node tests/browser-kraken-import.mjs';
 const uh02Command='HISTORY_ENGINES=firefox,webkit node tests/browser-unified-bitcoin.mjs';
@@ -38,6 +40,7 @@ function validate(source){
  assert.equal(all.filter(c=>c===uh03Command).length,1,'UH03 Kraken mandatory exactly once in both engines');
  assert.equal(all.filter(c=>c===uh02Command).length,1,'UH02 mandatory exactly once in both engines');
  assert.equal(all.filter(c=>c===loadingCommand).length,1,'Loader/PWA mandatory exactly once in both engines');
+ assert.equal(source.split('tests/browser-ux06-start.mjs').length,2,'UX06 runs only once across the entire workflow');
  assert.equal(all.filter(c=>c===bitpandaCommand).length,1,'Bitpanda mandatory exactly once in both engines');
  assert.equal(all.filter(c=>c===walletCommand).length,1,'Card 26 scanner mandatory exactly once in both engines');
  for(const command of uiCommands)assert.equal(all.filter(c=>c===command).length,1,'Additional UI gate mandatory exactly once in both engines');
@@ -47,6 +50,8 @@ function validate(source){
  assert.match(cross,/fail-fast: false/);assert.match(cross,/shard: \[1, 2, 3\]/);
  const branches=cross.match(/if \[\[ [^\n]+matrix\.shard[^\n]+ \]\]; then\n([\s\S]+?)\n {10}elif \[\[ [^\n]+matrix\.shard[^\n]+ \]\]; then\n([\s\S]+?)\n {10}else\n([\s\S]+?)\n {10}fi/);
  assert.ok(branches);for(const key of ['1','2','3']){assert.ok(expectedShards[key].length>0);assert.deepEqual(commands(branches[Number(key)]).filter(c=>!uiCommands.includes(c)&&c!==bitpandaCommand&&c!==uh03Command&&c!==loadingCommand&&c!==uh02Command&&c!==recoveryCommand&&c!==financeCommand&&c!==etfCommand&&c!==cashCommand&&c!==walletCommand),expectedShards[key]);}
+ const startupBlock=[loadingCommand,ux06Command,pwaCommand].map(c=>'            '+c).join('\n');
+ assert.ok(branches[2].includes('\n'+startupBlock+'\n'),'UX06 must follow the loader and precede the PWA update in shard 2');
  assert.deepEqual(v221.shards,expectedShards);
  assert.deepEqual(v221.commands,[...expectedShards['1'],...expectedShards['2'],...expectedShards['3']]);
  assert.match(cross,/name: cross-engine-gates-.*matrix\.shard/);
@@ -98,6 +103,14 @@ test('CI requires UH02 in both engines without replacing any historical command'
 test('CI requires loader/PWA checks without reducing either browser',()=>{
  const line='            '+loadingCommand+'\n';
  for(const broken of [workflow.replace(line,''),workflow.replace(line,line+line),workflow.replace(loadingCommand,'LOADING_ENGINES=firefox node tests/browser-loading-pwa.mjs')])assert.throws(()=>validate(broken));
+});
+
+test('UX06 checkout requires both engines once between the two startup suites',()=>{
+ const line='            '+ux06Command+'\n',loader='            '+loadingCommand+'\n';
+ for(const replacement of ['',line+line,line.replace('firefox,webkit','firefox'),line.replace('firefox,webkit','webkit')]){
+  assert.throws(()=>validate(workflow.replace(line,replacement)));
+ }
+ assert.throws(()=>validate(workflow.replace(loader+line,line+loader)));
 });
 
 test('CI requires UH03 Kraken in both engines in addition to all sealed suites',()=>{
