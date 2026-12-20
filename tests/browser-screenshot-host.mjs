@@ -1,0 +1,214 @@
+// Requires the #727 commit locally (git fetch origin refs/pull/727/head).
+// SETUP_BINARY=/usr/bin/chromium node tests/browser-screenshot-host.mjs
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {chromium} from 'playwright';
+
+const origin='https://preview.invalid';
+const offline='b501f29603e94b528c68098346bc3935bc31db06';
+const fromDraft=path=>execFileSync('git',['show',offline+':'+path],{encoding:'utf8'});
+const {cases}=JSON.parse(fromDraft('tests/fixtures/screenshot-v1.json'));
+const fixture=id=>cases.find(c=>c.id===id).response;
+const types={html:'text/html',js:'text/javascript',css:'text/css',woff2:'font/woff2',
+ svg:'image/svg+xml',png:'image/png',webmanifest:'application/manifest+json'};
+// Observe the validated #711 view used by #727. No second controller or parser.
+const observe=`
+ import {createScreenshotPreview as controller} from './index.js?original';
+ export function createScreenshotPreview(options){
+  const session=controller(options),observe=window.probe.review;
+  return {...session,view(){
+   const view=session.view();
+   observe(view);
+   return view;
+  }};
+ }
+`;
+const images=`
+ export * from './setup-images.js?original';
+ export async function readScreenshot(bitmap,signal){
+  const result=window.probe.suggestion;
+  delete window.probe.suggestion;
+  if(signal.aborted||!result)throw Error('Unexpected image');
+  return result;
+ }
+`;
+const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking']});
+try{
+ for(const width of [320,390])for(const filled of [false,true]){
+  const page=await browser.newPage({viewport:{width,height:820},isMobile:true,hasTouch:true,offline:true,serviceWorkers:'block'});
+  page.setDefaultTimeout(7000);
+  const errors=[],unexpected=[],prompts=[];
+  let discard=false;
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('dialog',d=>{prompts.push(d.message());return discard?d.accept():d.dismiss();});
+  await page.route('**/*',route=>{
+   const r=route.request(),u=new URL(r.url()),path=u.pathname.slice(1)||'index.html';
+   if(u.origin===origin&&r.method()==='GET'&&!r.postData()){
+    const js={contentType:types.js};
+    if(path==='packages/screenshot-preview/index.js'&&(!u.search||u.search==='?original'))
+     return route.fulfill({...js,body:u.search==='?original'?fromDraft(path):observe});
+    if(!u.search){
+     if(path==='seed')return route.fulfill({contentType:types.html,body:'<!doctype html><title>Fixture</title>'});
+     if(path==='src/setup-ui.js')return route.fulfill({...js,path:'tests/screenshot-host-fixture.mjs'});
+     if(path==='src/setup-images.js')return route.fulfill({...js,body:images});
+     // Expose the existing private row projection only in this offline page.
+     if(/^packages\/screenshot-preview\/(transport|web-selection|normalize|contract|compare)\.js$/.test(path))
+      return route.fulfill({...js,body:fromDraft(path)+(path.endsWith('/compare.js')?'\nexport {setupRow};':'')});
+    }
+    if((!u.search||u.search==='?original'&&/^src\/setup-(ui|images)\.js$/.test(path))&&
+       /^(index\.html|styles\.css|manifest\.webmanifest|src\/[\w-]+\.js|src\/fonts\/[\w-]+\.woff2|icons\/[\w.-]+)$/.test(path))
+     return route.fulfill({path,contentType:types[path.split('.').at(-1)]});
+   }
+   unexpected.push(r.method()+' '+u.pathname);
+   return route.abort();
+  });
+  if(filled){
+   await page.goto(origin+'/seed');
+   await page.evaluate(async row=>{
+    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+    const {prepareHoldings}=await import('/src/setup-holdings.js');
+    const s=new PortfolioStorage(),blank=await s.initialize({deferNew:true});
+    const {draft}=prepareHoldings(blank,{date:row.date,rows:[{...row,quantity:'10',price:'50',reported:'500'}]});
+    draft.settings.autoRefresh='off';
+    await s.save(draft);s.close();
+   },fixture('mixed').rows[0]);
+  }
+  await page.addInitScript(answer=>{
+   window.probe={answer,revision:0,calls:[],events:[],commits:0,replies:0,writes:[]};
+   for(const key of ['add','put','delete','clear']){
+    const original=IDBObjectStore.prototype[key];
+    IDBObjectStore.prototype[key]=function(...args){
+     if(this.name==='records'){window.probe.writes.push(key);throw Error('Read-only');}
+     return original.apply(this,args);
+    };
+   }
+  },fixture('newBalance'));
+  await page.goto(origin+'/');
+  await page.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length>0);
+  const read=()=>page.evaluate(async()=>{
+   const {openPortfolioDB}=await import('/src/atomic-storage.js'),db=await openPortfolioDB();
+   try{
+    const req=db.transaction('records').objectStore('records').getAll();
+    const records=await new Promise((ok,fail)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>fail(req.error);});
+    return {records,local:{...localStorage}};
+   }finally{db.close();}
+  });
+  const before=await read();
+  assert.equal(Boolean(before.records.length),filled);
+  const make=async w=>({name:'fixture.jpg',mimeType:'image/jpeg',buffer:Buffer.from(await page.evaluate(async width=>{
+   const canvas=new OffscreenCanvas(width,24);
+   canvas.getContext('2d').fillRect(0,0,width,24);
+   return [...new Uint8Array(await (await canvas.convertToBlob({type:'image/jpeg'})).arrayBuffer())];
+  },w))});
+  const excluded=await make(64),selected=await make(4096);
+  const el=s=>page.locator(s),dialog=el('#editDialog[open] #setupDialog');
+  const panel=dialog.locator('[data-offline-selection]');
+  const button=name=>panel.getByRole('button',{name,exact:true});
+  const send=button('Mit OpenAI auslesen');
+  const field=name=>dialog.locator('[name='+name+']');
+  const action=key=>dialog.locator('[data-setup='+key+']');
+  const calls=()=>page.evaluate(()=>window.probe.calls);
+  const fits=async()=>{
+   assert.equal(await el('dialog[open]').count(),1);
+   assert.ok(await dialog.evaluate(d=>[document.documentElement,d.closest('dialog'),d].every(x=>x.scrollWidth<=x.clientWidth+1)));
+  };
+  if(filled)await el('#mobileNav [data-page=positions]').tap();
+  async function open(){
+   if(filled){
+    await el('#addWizard').tap();
+    await el('#wizardHoldings').tap();
+   }else await el('#dashboardAddAsset').tap();
+   await panel.waitFor();await fits();
+   assert.equal(await send.count(),0);
+  }
+  async function pick(files){
+   const chooser=page.waitForEvent('filechooser');
+   if(filled)await button('Bilder auswählen').press('Enter');
+   else await field('images').tap();
+   await (await chooser).setFiles(files);
+  }
+  async function close(){
+   discard=true;
+   await action('cancel').tap();await dialog.waitFor({state:'hidden'});
+   discard=false;
+  }
+  await open();
+  await pick([excluded,selected]);await button('Bild 1 entfernen').tap();
+  await panel.locator('#notice').filter({hasText:/Simulation ohne Versand.*1 Bild .*OpenAI.*0,05 USD/}).waitFor();
+  const retained=await panel.locator('#selection').innerText();
+  await pick([]); // empty FileList, then the native cancel event
+  await (filled?panel.locator('input[type=file]'):field('images')).dispatchEvent('cancel');
+  assert.equal(await panel.locator('#selection').innerText(),retained);
+  await pick([excluded]);assert.match(prompts.at(-1),/Bildauswahl verwerfen/);
+  assert.equal(await panel.locator('#selection').innerText(),retained);
+  if(!filled){
+   await dialog.locator('summary').tap();await el('#setupType').selectOption('flex');
+   await field('quantity').fill('33');
+   await action('csv').tap();
+   assert.equal(await field('quantity').inputValue(),'33');
+  }
+  await button('Abbrechen').press('Enter');
+  assert.match(prompts.at(-1),/Bildauswahl verwerfen/);
+  assert.equal(await panel.locator('#selection').innerText(),retained);
+  const count=prompts.length;
+  await page.keyboard.press('Escape');
+  assert.equal(prompts.length,count+1);assert.match(prompts.at(-1),/verwerfen/);
+  assert.equal(await panel.locator('#selection').innerText(),retained);
+  assert.deepEqual(await calls(),[]);await fits();
+  // Tap the same screen position twice, including after DOM replacement.
+  await send.scrollIntoViewIfNeeded();
+  const box=await send.boundingBox();
+  for(let i=0;i<2;i++)await page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);
+  if(filled){
+   await panel.getByText(/Bisher → Neu · 10 → 12 · Differenz \+2/).waitFor();
+   assert.equal(await action('review').count(),0);
+  }else{
+   await action('suggest-0').tap();
+   assert.equal(await field('quantity').first().inputValue(),'12');
+   assert.equal(await field('quantity').last().inputValue(),'33');
+   await action('review').tap();await field('approved').waitFor();
+   assert.match(await dialog.innerText(),/Testfonds.*Bild 1 · Zeile 1.*12 × 51/s);
+   assert.match(await dialog.innerText(),/Flexkonto.*Manuelle Eingabe.*33 EUR/s);
+   assert.ok(await action('depot').isDisabled()&&await action('sources').isDisabled());
+  }
+  const accepted=[1,1,[],2048,12,'omit'];
+  assert.deepEqual(await calls(),[accepted]);await fits();await close();
+
+  // A replacement invalidates the old consent. The mock ignores cancellation
+  // on purpose, so even a late successful reply must not affect a new step.
+  await open();await pick([excluded]);await send.waitFor();
+  const old=await send.elementHandle();
+  discard=true;await pick([selected]);await send.waitFor();
+  // Re-select the same file. Replacement must not append another image.
+  await pick([selected]);discard=false;await send.waitFor();
+  assert.match(await panel.locator('#selection').innerText(),/1 ausgewählt · 1 in der Vorschau/);
+  await old.evaluate(b=>b.click());assert.equal((await calls()).length,1);
+  await page.evaluate(()=>{window.probe.delay=true;});
+  await send.tap();await page.waitForFunction(()=>!!window.probe.resume);
+  await close();await open();
+  await page.evaluate(()=>{window.probe.resume();delete window.probe.resume;});
+  await page.waitForFunction(()=>window.probe.replies===2);
+  assert.equal(await send.count(),0);assert.equal(await action('suggest-0').count(),0);
+  assert.ok(await page.evaluate(()=>window.probe.events.includes('aborted')));
+
+  await pick([selected]);await send.tap();await page.waitForFunction(()=>!!window.probe.resume);
+  await page.evaluate(()=>{window.probe.revision++;window.probe.resume();});
+  await page.waitForFunction(()=>window.probe.events.includes('stale'));
+  await panel.getByText(/Daten geändert/).waitFor();
+  assert.equal(await action('suggest-0').count(),0);
+  assert.deepEqual(await calls(),[accepted,accepted,accepted]);
+  await close();
+  // A stale notice must also fail before the first simulated attempt.
+  await open();await pick([selected]);await send.waitFor();
+  await page.evaluate(()=>window.probe.revision++);
+  await send.tap();await panel.getByText(/Daten geändert/).waitFor();
+  assert.deepEqual(await calls(),[accepted,accepted,accepted]);
+  assert.deepEqual(await page.evaluate(()=>window.probe.events),['ok','aborted','stale']);
+  await close();
+  assert.deepEqual(await read(),before);
+  assert.deepEqual(await page.evaluate(()=>[window.probe.writes,window.probe.commits]),[[],0]);
+  assert.deepEqual({errors,unexpected},{errors:[],unexpected:[]});
+  console.log('PASS',width,filled?'Positions comparison':'setup + manual','consent, cancel, replacement, double tap, late reply, revision, no writes or external requests');
+  await page.close();
+ }
+}finally{await browser.close();}
