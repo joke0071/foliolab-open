@@ -1054,8 +1054,12 @@ function renderHistoryCard(model,samples,data,basis){
   leftLabel=(kind[basis]||'Gesamtvermögen')+' am '+calendarDateLabel(last.date);
   left=money(Number(last.totalEURExact??last.total));
   if(hasPeriod){
-   rightLabel='Seit '+calendarDateLabel(first.date);
+   const explainResult=!relative&&gain.bridge?.opening!=null&&!gain.incomingEstimated;
+   rightLabel=(explainResult?'Anlageergebnis seit ':'Seit ')+calendarDateLabel(first.date);
    right=relative?rateText(gain):(gain.incomingEstimated&&gain.gain!=null?'≈ ':'')+signed(gain.raw?gain.change:gain.gain,money);
+   if(explainResult)notes.push('Das Startvermögen am '+calendarDateLabel(gain.bridge.start)+' betrug '+money(Number(gain.bridge.opening))+'. '+
+    'Zuflüsse ins Portfolio minus Abflüsse ergeben die Nettozuflüsse ('+signed(gain.net,money)+'). '+
+    'Die übrige Wertänderung ist das Anlageergebnis ('+right+').');
    if(relative&&!gain.raw&&gain.rate!==null&&gain.startDate!==first.date)notes.push('Renditeberechnung ab '+calendarDateLabel(gain.startDate)+'.');
    if(relative&&!gain.raw&&gain.rate!==null)notes.push(gain.estimated?'Näherung nach Modified Dietz, je Teilperiode verkettet.':'Zeitgewichtete Rendite für den Zeitraum.');
    if(!gain.raw)net='Nach Geldflüssen';
