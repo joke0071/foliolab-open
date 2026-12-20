@@ -103,12 +103,16 @@ export function initialDepositReview(model,documents){
     new Set(kr.observations.map(r=>r.streamId)).size!==1||new Set(bp.groups.map(r=>r.streamId)).size!==1)return;
  if(bp.groups.some(r=>r.conflict||r.ignoreReason||bitpandaBookingIssues(r).length))return;
  const identity=draftSharedImportIdentity(model,documents);
- if(model.csvSourceState?.links?.length){
-  const keys=new Set(model.csvSourceState.links.map(link=>link.key));
-  const linked=identity.rows.filter(r=>documents[r.fileIndex].kind==='kraken'&&keys.has(r.key));
-  if(linked.some(r=>r.status==='source-conflict'))return 'conflict';
-  if(documents.length<=6&&linked.length&&identity.rows.every(r=>r.status==='duplicate'))return 'repeat';
- }
+ const keys=new Set(model.csvSourceState?.links?.map(link=>link.key));
+ const linked=identity.rows.filter(r=>documents[r.fileIndex].kind==='kraken'&&keys.has(r.key));
+ if(linked.some(r=>r.status==='source-conflict'))return 'conflict';
+ // Keep the stored ledger conflict check above even when cost evidence is
+ // incomplete. Only explicit zeroes and the matching currencies qualify.
+ if(documents.some(d=>d.document.rows.some(({values:v,numbers:n})=>d.kind==='kraken'
+  ?n.feeusd!=='0'||v.feecurrency!=='EUR'
+  :n['Fee percent']!=='0'||n.Spread!=='0'||v['Fee asset']!=='EUR'||
+   v['Spread Currency']!=='EUR'||v['Asset market price currency']!=='EUR')))return;
+ if(documents.length<=6&&linked.length&&identity.rows.every(r=>r.status==='duplicate'))return 'repeat';
  if(model.bookings.length||model.journalEntries.length||model.openingPositions.length||model.csvSourceState||
     identity.decisions.length||identity.rows.some(r=>!['new','duplicate'].includes(r.status)))return;
  const positions=[...model.positions,...identity.proposed.positions];
@@ -140,6 +144,10 @@ export function previewInitialDeposits(model,documents){
  const draft=journal.draft;
  const sourceKey=sharedSourceKey(sharedImportSources(documents));
  if(mode==='repeat')return {journal,sourceKey};
+ return {journal,balances:initialDepositBalances(draft),sourceKey,key:digest(draft)};
+}
+
+function initialDepositBalances(draft){
  const balances={};
  for(const source of [KRAKEN_SOURCE,BITPANDA_SOURCE]){
   const bookings=draft.bookings.filter(b=>b.importSource?.sourceId===source);
@@ -148,16 +156,20 @@ export function previewInitialDeposits(model,documents){
   const p=draft.positions.find(p=>ids.has(p.id));
   balances[source===KRAKEN_SOURCE?'kraken':'bitpanda']=p.quantityExact;
  }
- return {journal,balances,sourceKey,key:digest(draft)};
+ return balances;
+}
+
+function checkDepositReceipt(draft,choices){
+ if(!choices.external||!choices.opening)throw Error('Externe Einzahlungen und Anfangsbestände ausdrücklich bestätigen.');
+ if(!choices.closing||units(choices.closing)!==units(initialDepositBalances(draft).bitpanda))throw Error('Belegten Bitpanda-Endbestand abgleichen.');
 }
 
 export function approveInitialDeposits(model,sources,review,choices){
- const {journal,balances,key}=review;
+ const {journal,key}=review;
  if(journal.baseline!==JSON.stringify(model)||review.sourceKey!==sharedSourceKey(sources)||key!==digest(journal.draft))throw Error('Vorschau geändert. Erneut prüfen.');
  assertCSVPlan(model,journal);
- if(!choices.external||!choices.opening)throw Error('Externe Einzahlungen und Anfangsbestände ausdrücklich bestätigen.');
- if(!choices.closing||units(choices.closing)!==units(balances.bitpanda))throw Error('Belegten Bitpanda-Endbestand abgleichen.');
- return {baseline:journal.baseline,sourceKey:review.sourceKey,choiceKey:digest(choices),simulated:journal.draft,draftKey:key,changed:journal.count>0};
+ checkDepositReceipt(journal.draft,choices);
+ return {initialDeposits:true,baseline:journal.baseline,sourceKey:review.sourceKey,choiceKey:digest(choices),simulated:journal.draft,draftKey:key,changed:journal.count>0};
 }
 
 export function mixedReviewTargets(model,documents){
@@ -980,6 +992,7 @@ export function confirmSharedImport(model,sources,choices,plan,{confirmed=false,
  if(!confirmed||!backupConfirmed||!plan||plan.baseline!==JSON.stringify(model)||plan.sourceKey!==sharedSourceKey(sources)||plan.choiceKey!==digest(choices))throw Error('Gemeinsame Vorschau, Backup und Zustimmung erneut bestätigen.');
  if(digest(plan.simulated)!==plan.draftKey||!plan.changed)throw Error('Gemeinsamer Entwurf geändert oder keine neuen Wirkungen. Erneut prüfen.');
  const draft=structuredClone(plan.simulated);
+ if(plan.initialDeposits||Object.hasOwn(choices,'closing'))checkDepositReceipt(draft,choices);
  safeImport(JSON.parse(backup(draft,{includeHistory:true})));
  if(!ledgerQuantityAudit(draft).ok)throw Error('Gemeinsamer Journalabgleich fehlgeschlagen.');
  return draft;

@@ -35,9 +35,10 @@ function depositFixture(profile){
  }
  const files=[1,2,3].flatMap(n=>[
   {name:'kraken-'+n+'.csv',text:krakenCSV([{txid:'K-'+n,refid:'deposit-'+n,time:'2025-01-0'+n+' 01:00:00',
-   type:'deposit',subtype:'',subclass:'fiat',asset:'EUR',wallet:'spot',amount:'100',fee:'0',balance:String(n*100),feecurrency:'EUR'}])},
+   type:'deposit',subtype:'',subclass:'fiat',asset:'EUR',wallet:'spot',amount:'100',fee:'0',feeusd:'0',balance:String(n*100),feecurrency:'EUR'}])},
   {name:'bitpanda-'+n+'.csv',text:bitpandaCreditFile([{...bitpandaCreditRow,'Transaction ID':'BP-'+n,Timestamp:'2025-01-0'+n+'T02:00:00.000Z',
-   'Amount Fiat':'50','Amount Asset':'50',Fee:'0','Fee percent':'0',Spread:'0','Tax Fiat':'0'}]).buffer.toString()}
+   'Amount Fiat':'50','Amount Asset':'50',Fee:'0','Fee asset':'EUR','Fee percent':'0',Spread:'0','Spread Currency':'EUR',
+   'Asset market price currency':'EUR','Tax Fiat':'0'}]).buffer.toString()}
  ]);
  return {m,files};
 }
@@ -140,6 +141,10 @@ async function run(width,entry,scenario='FX'){
     return preview;
    }
    await shared('external').check();await shared('opening').check();
+   assert.match(preview,/300 EUR bei Kraken und 150 EUR bei Bitpanda/);
+   await shared('closing').fill('123');await shared('simulate').tap();
+   await shared('status').filter({hasText:'Endbestand'}).waitFor();
+   assert.ok(await shared('backup').isDisabled()&&await el('#saveDialog').isDisabled());
    await shared('closing').fill('150');await shared('simulate').tap();
    await shared('status').filter({hasText:'Gesamter Import geprüft'}).waitFor();
    assert.ok(await el('#editDialog').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
@@ -245,6 +250,13 @@ async function run(width,entry,scenario='FX'){
    assert.equal(await shared('proposals').isVisible(),scenario!=='prepared');
    assert.deepEqual(await read(p),initial);assert.deepEqual(await writes(),[]);
    await approve();
+   if(scenario!=='prepared'){
+    // Bypass the input listener to exercise the final receipt check.
+    await shared('closing').evaluate(input=>input.value='123');
+    await el('#editorForm').evaluate(form=>form.requestSubmit());
+    await el('#dialogError:not(.hidden)').waitFor();assert.ok(await el('#saveDialog').isDisabled());
+    assert.deepEqual(await read(p),initial);assert.deepEqual(await writes(),[]);
+   }
    const copies=Array.from({length:21},(_,i)=>({...f.files[i%6],name:'copy-'+i+'.csv'}));
    for(const n of [7,20]){
     await drop(copies.slice(0,n));await shared('sources').locator('[data-csv-profile]').nth(n-1).waitFor();

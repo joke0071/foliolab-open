@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,economic} from './shared-import-fixture.mjs';
-import {mixedReviewTargets,selectedSourceConflict,readSharedImportFiles,previewSharedImport,confirmSharedImport,draftSharedImportIdentity,planBookingFileSelection} from '../src/shared-import.js';
+import {bitpandaCreditFile,bitpandaCreditRow,bitpandaCreditWallet} from './p0-multi-csv-fixture.mjs';
+import {initialDepositReview,previewInitialDeposits,approveInitialDeposits,sharedImportSources,sharedSourceKey,
+ mixedReviewTargets,selectedSourceConflict,readSharedImportFiles,previewSharedImport,confirmSharedImport,draftSharedImportIdentity,planBookingFileSelection} from '../src/shared-import.js';
 import {inspectCSVBytes} from "../src/csv-intake.js";
 import {ap02SmallFiles,ap02LargeFiles,ap02Defects} from "./ap02-intake-fixture.mjs";
 import {krakenCSV} from "./kraken-ledger-fixture.mjs";
@@ -88,6 +90,62 @@ test('missing targets cannot turn contradictory selected receipts into a partial
   assert.equal(planBookingFileSelection(model,inputs,{}).count,count);
  }
  assert.equal(JSON.stringify(model),before);
+});
+function depositDocuments(kraken={},bitpanda={}){
+ const rows=[1,2,3].map(n=>({...bitpandaCreditRow,'Transaction ID':'BP-'+n,Timestamp:'2025-01-0'+n+'T02:00:00.000Z',
+  'Amount Fiat':'50','Amount Asset':'50',Fee:'0','Fee asset':'EUR','Fee percent':'0',Spread:'0','Spread Currency':'EUR',
+  'Asset market price currency':'EUR','Tax Fiat':'0',...(n===2?bitpanda:{})}));
+ const text=krakenCSV([{txid:'K-1',refid:'deposit-1',type:'deposit',subtype:'',subclass:'fiat',asset:'EUR',wallet:'spot',
+  amount:'100',balance:'100',fee:'0',feeusd:'0',feecurrency:'EUR',...kraken}]);
+ return readSharedImportFiles([{name:'k.csv',text},{name:'bp.csv',bytes:bitpandaCreditFile(rows).buffer}]).documents;
+}
+test('first deposits require explicit zero costs and consistent currencies on every row',()=>{
+ const good=depositDocuments({feeusd:'0.00'},{'Fee percent':'0.0'});
+ for(const model of [blankModel(),bitpandaCreditWallet()]){
+  assert.equal(initialDepositReview(model,good),'first');
+  const exclude=docs=>{
+   assert.equal(initialDepositReview(model,docs),undefined);
+   assert.equal(previewInitialDeposits(model,docs),undefined);
+  };
+  for(const docs of [depositDocuments({},{'Fee percent':'1'}),depositDocuments({feeusd:'0.5'})]){
+   assert.equal(mixedReviewTargets(model,docs),false);
+   assert.equal(planBookingFileSelection(model,docs,{}).baseline,JSON.stringify(model));
+  }
+  for(const key of ['Fee percent','Fee','Spread','Tax Fiat'])for(const value of ['1','','-','?'])exclude(depositDocuments({},{[key]:value}));
+  for(const key of ['Fee asset','Spread Currency','Asset market price currency'])for(const value of ['USD','','-'])exclude(depositDocuments({},{[key]:value}));
+  for(const key of ['feeusd','fee'])for(const value of ['0.5','','-','?'])exclude(depositDocuments({[key]:value}));
+  for(const feecurrency of ['USD','','-'])exclude(depositDocuments({feecurrency}));
+  for(const type of ['buy','reward'])exclude(depositDocuments({},{'Transaction Type':type}));
+  for(const type of ['trade','earn'])exclude(depositDocuments({type}));
+ }
+});
+test('initial approval and confirmation compare the receipt with the verified journal, never display balances',()=>{
+ const m=blankModel(),docs=depositDocuments(),sources=sharedImportSources(docs);
+ const review=previewInitialDeposits(m,docs),before=JSON.stringify(m);
+ const choices={external:true,opening:true,closing:'150'},wrong={...choices,closing:'123'};
+ const consent={confirmed:true,backupConfirmed:true};
+ assert.deepEqual(review.balances,{kraken:'100',bitpanda:'150'});
+ review.balances.bitpanda='123';
+ assert.throws(()=>approveInitialDeposits(m,sources,review,wrong),/Endbestand/);
+ const plan=approveInitialDeposits(m,sources,review,choices);
+ review.balances.bitpanda='124';
+ assert.throws(()=>confirmSharedImport(m,sources,wrong,plan,consent),/erneut bestätigen/);
+ assert.throws(()=>confirmSharedImport(m,sources,wrong,{...plan,choiceKey:sharedSourceKey(wrong)},consent),/Endbestand/);
+ const modified=structuredClone(plan);
+ modified.simulated.positions.find(p=>p.quantityExact==='150').quantityExact='123';
+ assert.throws(()=>confirmSharedImport(m,sources,choices,modified,consent),/Entwurf geändert/);
+ const result=confirmSharedImport(m,sources,choices,plan,consent);
+ assert.deepEqual(result.positions.map(p=>p.quantityExact).sort(),['100','150']);
+ assert.equal(result.bookings.length,4);assert.equal(JSON.stringify(m),before);
+ const restored=safeImport(JSON.parse(backup(result,{includeHistory:true})));
+ assert.equal(previewInitialDeposits(restored,docs).journal.count,0);
+ for(const change of [{refid:'other'},{amount:'110',balance:'110'}]){
+  for(const feeusd of ['0','0.5','']){
+   const disputed=depositDocuments({...change,feeusd});
+   assert.equal(initialDepositReview(restored,disputed),'conflict');
+   assert.throws(()=>previewInitialDeposits(restored,disputed),/Ledger-ID/);
+  }
+ }
 });
 test('picker plan offers a documented Flatex occurrence without another financial event',async()=>{
  const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
