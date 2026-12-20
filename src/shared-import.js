@@ -49,6 +49,34 @@ export function canReviewSharedImport(documents){
  return documents.length>0&&documents.every(file=>!file.failed&&['flatex','bitpanda','kraken','kraken-trades','kraken-fx','bittr','ledger'].includes(file.kind))&&
   documents.reduce((n,file)=>n+file.rows,0)<=CSV_MAX_ROWS;
 }
+const packageKind=kind=>['bittr','ledger'].includes(kind)?'bitcoin':['kraken-trades','kraken-fx'].includes(kind)?'kraken':kind;
+
+// Only an existing assignment context can use the joint review. A first import
+// still needs the journal planner to create positions and match transfers.
+export function mixedReviewTargets(model,documents){
+ const providers=new Set(documents.map(file=>packageKind(file.kind)).filter(k=>['bitcoin','kraken','bitpanda','flatex'].includes(k)));
+ if(providers.size<2)return false;
+ if(providers.has('bitcoin')){
+  const wallets=model.positions.filter(p=>p.wallet?.enabled&&['btc','btc-hd'].includes(p.wallet.chain));
+  if(wallets.length!==1||!model.walletHistory?.sessions?.some(s=>s.walletKey===wallets[0].id&&s.chain==='btc'))return false;
+  if(!documents.some(d=>d.kind==='bittr'||d.kind==='ledger'&&d.document?.operations.some(row=>row.currency==='BTC'&&row.type==='IN')))return false;
+ }
+ if(providers.has('flatex')){
+  const files=documents.filter(d=>d.kind==='flatex'&&!d.failed);
+  if(files.length){
+   const identities=inspectNativeFlatexSourceIdentities(files.map(f=>f.document));
+   if(reviewNativeFlatexBindings(model,identities).contexts.some(c=>!c.options.length))return false;
+  }
+ }
+ // A confirmed exchange import changes manual holdings to journal-managed
+ // ones. Both remain valid targets on replay. Never infer an assignment.
+ const holdings=model.positions.filter(p=>!p.wallet?.enabled&&p.managementSource!=='wallet');
+ const matches=(kind,test)=>documents.some(d=>d.kind===kind&&!d.failed&&d.document.rows.some(({values})=>test(values)));
+ if(providers.has('kraken')&&!matches('kraken',v=>holdings.some(p=>p.kind==='cash'?p.currency===v.asset:
+  p.kind==='crypto'&&p.currency==='EUR'&&p.symbol===krakenAssetCode(v.asset))))return false;
+ if(providers.has('bitpanda')&&!matches('bitpanda',v=>holdings.some(p=>bitpandaPositionCompatible(p,v.Asset,v['Asset class']==='Fiat'?'cash':'crypto'))))return false;
+ return true;
+}
 export function sharedImportSources(documents){
  const byKind=kind=>documents.filter(file=>!file.failed&&file.kind===kind);
  const bitcoin=byKind('bittr').concat(byKind('ledger'));
@@ -89,6 +117,7 @@ export function createCSVAnalysis(onProgress){
     if(active?.worker!==worker)return;
     if(data.planned){
      if(data.error)return finish(undefined,Error(data.error));
+     if(data.shared)return finish({documents,shared:true});
      if(!data.changed)data.plan.draft=model;
      return finish({documents,plan:data.plan});
     }
@@ -1509,7 +1538,7 @@ export function planBookingFileSelection(model,documents,review){
  if(review)review={...review,held};
  const packages=new Map();
  for(const file of [...documents].sort((a,b)=>a.name.localeCompare(b.name))){
-  const kind=['bittr','ledger'].includes(file.kind)?'bitcoin':['kraken-trades','kraken-fx'].includes(file.kind)?'kraken':file.kind;
+  const kind=packageKind(file.kind);
   const key=kind==='generic'&&!file.failed?JSON.stringify([kind,[...file.document.headers].sort()]):kind;
   if(!packages.has(key))packages.set(key,{kind,files:[]});
   packages.get(key).files.push(file);

@@ -1,4 +1,4 @@
-// Local Kraken orders or mixed original exports (--mixed). Observe actual worker submissions and IndexedDB writes.
+// Local Kraken orders, mixed original exports (--mixed) or cross-entry parity (--entries). Observe actual worker submissions and IndexedDB writes.
 import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
 import {chromium} from 'playwright';
@@ -23,7 +23,8 @@ const read=p=>p.evaluate(async()=>{
 });
 const references=new Map();
 async function run(width,entry,scenario='FX'){
- const mixed=scenario==='five providers',fx=scenario==='FX';
+ const across=scenario==='six originals',mixed=across||scenario==='five providers',fx=scenario==='FX';
+ const trigger={bookings:'#openCSVImport',sources:'#csvHistory'}[entry];
  const ctx=await browser.newContext({viewport:{width,height:width===320?568:844},hasTouch:true,serviceWorkers:'block'});
  const errors=[];
  await ctx.route('**/*',route=>{
@@ -57,15 +58,21 @@ async function run(width,entry,scenario='FX'){
  let pickers=0;p.on('filechooser',()=>pickers++);
  const writes=()=>p.evaluate(()=>window.writes);
  const closed=()=>el('#editDialog').waitFor({state:'hidden'});
+ let picker;
+ const six=mixed?[0,2,4,6,8,9].map(i=>f.files[i]):[];
  const open=async()=>{
-  await el('#detailedCSVReview').tap();
+  if(trigger){
+   [picker]=await Promise.all([p.waitForEvent('filechooser'),el(trigger).tap()]);
+   assert.equal(await picker.element().getAttribute('id'),'csvFile');
+  }else await el('#detailedCSVReview').tap();
   await p.evaluate(()=>{
    window.batches=[];
    window.nodes=['editDialog','csvFile','csvAnalysisResults','sharedImportHost','csvReview','saveDialog'].map(id=>document.getElementById(id));
    window.closedEarly=false;window.nodes[0].addEventListener('close',()=>window.closedEarly=true,{once:true});
   });
   assert.equal(await el('#csvSource option[value=shared]').count(),0);
-  assert.match(await el('#csvFileLabel').innerText(),/20 Dateien, je 2 MB/);
+  if(trigger)assert.match(await el('#csvFileDropZone').innerText(),/6 CSV-Dateien.*bis zu 20/);
+  else assert.match(await el('#csvFileLabel').innerText(),/20 Dateien, je 2 MB/);
  };
  const pick=async(input,files)=>{
   const [chooser]=await Promise.all([p.waitForEvent('filechooser'),input.tap()]);
@@ -76,9 +83,11 @@ async function run(width,entry,scenario='FX'){
   for(const {name,text} of files)dt.items.add(new File([text],name,{type:'text/csv'}));
   if(node.dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true})))throw Error('Drop ignored');
  },files);
- const load=async(files=f.files)=>{
+ const load=async(files=across?six:f.files)=>{
   const before=pickers;
-  if(entry==='pick')await pick(el('#csvFile'),files);
+  if(trigger){
+   await picker.setFiles(files.map(({name,text})=>({name,mimeType:'text/csv',buffer:Buffer.from(text)})));picker=null;
+  }else if(entry==='pick'||entry==='data')await pick(el('#csvFile'),files);
   else if(entry==='add'){
    await pick(el('#csvFile'),files.slice(0,1));
    await shared('files-status').filter({hasText:'Ledger-Export ergänzen'}).waitFor();
@@ -90,11 +99,12 @@ async function run(width,entry,scenario='FX'){
    await drop(files,'#sharedImportHost');
   }else await drop(files);
   await shared('sources').locator('[data-csv-profile]').nth(files.length-1).waitFor();
-  assert.equal(pickers-before,entry==='pick'?1:entry==='add'?2:0);
+  assert.equal(pickers-before,entry==='pick'||entry==='data'?1:entry==='add'?2:0);
   const names=files.map(x=>x.name);
   assert.deepEqual(await p.evaluate(()=>window.batches),entry==='add'?[names.slice(0,1),names.slice(1)]:entry==='shared'?[names.slice(0,1),names]:[names]);
   assert.equal(await el('dialog[open]').count(),1);
-  assert.equal(await el('#csvSource').inputValue(),'preview');
+  if(trigger)assert.equal(await el('#csvSource').count(),0);
+  else assert.equal(await el('#csvSource').inputValue(),'preview');
   assert.ok(await p.evaluate(()=>!window.closedEarly&&window.nodes.every(n=>n===document.getElementById(n.id))&&
    document.querySelector('[data-shared=files]')===window.nodes[1]));
   assert.equal(await el('.csv-identity-review').count(),1);
@@ -159,7 +169,9 @@ async function run(width,entry,scenario='FX'){
    const s=new PortfolioStorage();await s.initialize();await s.save(m);s.close();
   },f.m);
   const start=async()=>{
-   await p.goto(base+'?page=more#moreData');await ready(p);await el('#dataImportTools > summary').tap();
+   const path=entry==='bookings'?'?page=bookings':entry==='sources'?'?page=more#moreSources':'?page=more#moreData';
+   await p.goto(base+path);await ready(p);
+   if(!trigger)await el('#dataImportTools > summary').tap();
    await p.evaluate(()=>window.writes=[]);
   };
   await start();
@@ -181,8 +193,25 @@ async function run(width,entry,scenario='FX'){
    for(const name of ['Bittr / Ledger Live','Kraken','Bitpanda','Flatex'])assert.ok(preview.includes(name));
   }else assert.match(preview,fx?/0\.8 EUR je USD/:/EUR-Wechselkurs unbekannt/);
   assert.deepEqual(await read(p),initial);assert.deepEqual(await writes(),[]);
-  if(entry==='pick'&&(mixed||fx)){
-   if(mixed){
+  if(across||entry==='pick'&&(mixed||fx)){
+   if(across){
+    await approve();
+    await drop([...six,{name:'conflict.csv',text:six[2].text.replace('spot,-100','spot,-101')}],'#sharedImportHost');
+    await el('#csvReview').filter({hasText:'Quell-ID mit abweichenden Angaben'}).waitFor();
+    await el('#editorForm').evaluate(form=>form.requestSubmit());await el('#dialogError:not(.hidden)').waitFor();
+    assert.ok(await el('#saveDialog').isDisabled()&&await el('#sharedImportHost').isHidden());
+    await drop([...six,{name:'generic.csv',text:'date,type,quantity\n1999-01-01,buy,1'}]);
+    await el('#csvReview').filter({hasText:'generic.csv'}).waitFor();
+    assert.ok(await el('#saveDialog').isDisabled()&&await el('#sharedImportHost').isHidden());
+    const seven=[...six,f.files[1]];
+    await drop(seven);await shared('sources').locator('[data-csv-profile]').nth(6).waitFor();
+    assert.ok(await shared('simulate').isVisible()&&await el('#saveDialog').isDisabled());
+    await drop([...f.files,...f.files,...six.slice(0,1)]);
+    await el('#csvReview').filter({hasText:'1 bis 20 CSV-Dateien'}).waitFor();
+    assert.ok(await el('#saveDialog').isDisabled()&&await el('#sharedImportHost').isHidden());
+    assert.deepEqual(await read(p),initial);assert.deepEqual(await writes(),[]);
+    await el('#cancelDialog').tap();await closed();await open();await load();assert.equal(await review(),preview);
+   }else if(mixed){
     await approve();await limits(initial);await open();await load();assert.equal(await review(),preview);
    }
    await approve();await p.keyboard.press('Escape');await closed();
@@ -196,6 +225,8 @@ async function run(width,entry,scenario='FX'){
   assert.equal(rec.revision,prior.revision+1);assert.equal(rec.bookingUndo.entries.length,1);
   assert.equal(saved.records['booking-undo/'+rec.bookingUndo.entries[0].id].raw,prior.raw);
   if(mixed){
+   assert.equal(m.csvSourceState.batches.length,1);
+   assert.deepEqual(m.csvSourceState.batches.map(b=>[b.count,b.blocked]),[[6,'shared']]);
    assert.equal(m.bookings.length,6);assert.equal(m.externalCashFlows[0].amountExactEUR,'1000');
    assert.deepEqual(Object.fromEntries(m.positions.map(x=>[x.id,x.quantityExact])),
     {wallet:'0.0248',p0:'100',p1:'3',p2:'0.00000083',bp0:'3.1',bp1:'99',etf:'2',cash:'78.25'});
@@ -216,6 +247,20 @@ async function run(width,entry,scenario='FX'){
   await undoFromBookings(p);await el('#toast').filter({hasText:'Buchungsänderung rückgängig gemacht.'}).waitFor();
   const undone=(await read(p)).records.portfolio;
   assert.equal(undone.revision,prior.revision+2);assert.equal(undone.raw,prior.raw);
+  if(across){
+   // Restore just the portable backup, without the local undo snapshot.
+   await p.evaluate(async raw=>{
+    const {backup,safeImport}=await import('/src/model.js');
+    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+    const s=new PortfolioStorage();await s.initialize();
+    await s.save(safeImport(JSON.parse(backup(JSON.parse(raw),{includeHistory:true}))));s.close();
+   },rec.raw);
+   await start();const restored=await read(p);
+   assert.deepEqual(economic(JSON.parse(restored.records.portfolio.raw)),economic(m));
+   await open();await load();await review();await shared('status').filter({hasText:'Keine neue Wirkung'}).waitFor();
+   assert.ok(await el('#saveDialog').isDisabled());await el('#cancelDialog').tap();await closed();
+   assert.deepEqual(await read(p),restored);assert.deepEqual(await writes(),[]);
+  }
   if(entry==='shared'||mixed&&entry==='drop'){
    await start();const before=await read(p);
    await open();await load();await review();await approve();
@@ -247,14 +292,15 @@ async function run(width,entry,scenario='FX'){
    assert.deepEqual(await writes(),[]);
   }
   if(mixed&&entry==='pick'){
-   const six=[0,2,4,6,8,9].map(i=>f.files[i]);
    await p.evaluate(()=>{window.batches=[];window.writes=[];});
-   await drop(six,'#bookingsPage');
-   await el('#csvReview .native-import-preview').waitFor();
+   const single=Array.from({length:7},(_,i)=>({...f.files[4],name:'ledger-'+i+'.csv'}));
+   const seven=[...six,f.files[1]];
+   await drop(six,'#bookingsPage');await shared('simulate').waitFor();
    assert.match(await el('#csvFileDropZone').innerText(),/Bis zu 6 CSV-Dateien/);
-   await drop([...six,f.files[1]]);
-   await el('#csvReview').filter({hasText:'höchstens sechs'}).waitFor();
-   assert.deepEqual(await p.evaluate(()=>window.batches),[six.map(file=>file.name)]);
+   await drop(seven);await shared('sources').locator('[data-csv-profile]').nth(6).waitFor();
+   await drop(single.slice(0,6));await el('#csvReview .native-import-preview').waitFor();
+   await drop(single);await el('#csvReview').filter({hasText:'höchstens sechs'}).waitFor();
+   assert.deepEqual(await p.evaluate(()=>window.batches),[six,seven,single.slice(0,6),single].map(list=>list.map(file=>file.name)));
    assert.ok(await el('#saveDialog').isDisabled());assert.deepEqual(await writes(),[]);
    await el('#cancelDialog').tap();await closed();
    await start();const before=await read(p);
@@ -279,6 +325,10 @@ async function run(width,entry,scenario='FX'){
 }
 try{
  for(const width of [320,390]){
+  if(process.argv.includes('--entries')){
+   for(const entry of ['bookings','sources','data'])await run(width,entry,'six originals');
+   continue;
+  }
   if(process.argv.includes('--mixed')){
    for(const entry of ['pick','drop'])await run(width,entry,'five providers');
    continue;

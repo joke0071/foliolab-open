@@ -49,9 +49,10 @@ async function checkIntake(page,setOffline,read){
  const originals=small.slice(0,6);
  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
  await drop(booking,[...originals].reverse());
- const standard=page.locator('#csvReview .native-import-preview > details').last();
- await standard.locator(':scope > summary').click();
- assert.deepEqual(await inspect(standard),expected(originals));
+ await page.locator('#sharedImportHost').waitFor();
+ assert.deepEqual(await inspect(results),expected(originals));
+ assert.ok(await page.locator('#saveDialog').isDisabled());
+ assert.deepEqual(await read(),baseline);
  await selectCSVFormat(page,'preview');
 
  await drop(page.locator('#csvFileDropZone'),defects);await finished(status,1);

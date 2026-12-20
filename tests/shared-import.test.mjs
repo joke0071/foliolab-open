@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,economic} from './shared-import-fixture.mjs';
-import {readSharedImportFiles,previewSharedImport,confirmSharedImport,draftSharedImportIdentity,planBookingFileSelection} from '../src/shared-import.js';
+import {mixedReviewTargets,readSharedImportFiles,previewSharedImport,confirmSharedImport,draftSharedImportIdentity,planBookingFileSelection} from '../src/shared-import.js';
 import {inspectCSVBytes} from "../src/csv-intake.js";
 import {ap02SmallFiles,ap02LargeFiles,ap02Defects} from "./ap02-intake-fixture.mjs";
 import {krakenCSV} from "./kraken-ledger-fixture.mjs";
@@ -12,6 +12,25 @@ import {csvUndoReceipt,undoCSV} from '../src/csv-batch.js';
 import {importCSV} from '../src/csv-import.js';
 const expected={wallet:'0.0248',p0:'100',p1:'3',p2:'0.00000083',bp0:'3.1',bp1:'99',etf:'2',cash:'78.25'};
 const perms=a=>a.length?a.flatMap((v,i)=>perms(a.filter((_,j)=>i!==j)).map(p=>[v,...p])):[[]];
+test('joint review requires distinct provider groups and matching targets, including on portable replay',()=>{
+ const {m,files,choices}=fixture(),initial=JSON.stringify(m);
+ const sources=readSharedImportFiles([0,2,4,6,8,9].map(i=>files[i]));
+ const docs=sources.documents;
+ assert.equal(planBookingFileSelection(m,docs,{}).count,2);
+ assert.equal(mixedReviewTargets(m,docs),true);
+ assert.equal(mixedReviewTargets(blankModel(),docs),false);
+ assert.equal(mixedReviewTargets({...m,walletHistory:undefined},docs),false);
+ assert.equal(mixedReviewTargets(m,docs.slice(0,2)),false); // Bittr and Ledger share a single ownership check.
+ assert.equal(mixedReviewTargets(m,docs.slice(-2)),false); // Depot and cash are one provider.
+ assert.equal(mixedReviewTargets(m,docs.slice(2,4)),true);
+ assert.equal(mixedReviewTargets({...m,positions:m.positions.filter(p=>p.kind==='etf')},docs.slice(2,4)),false);
+ const plan=previewSharedImport(m,sources,choices);
+ const draft=confirmSharedImport(m,sources,choices,plan,{confirmed:true,backupConfirmed:true});
+ const restored=safeImport(JSON.parse(backup(draft,{includeHistory:true})));
+ assert.equal(mixedReviewTargets(restored,[...docs].reverse()),true);
+ assert.equal(previewSharedImport(restored,sources,choices).changed,false);
+ assert.equal(JSON.stringify(m),initial);
+});
 test('picker plan offers a documented Flatex occurrence without another financial event',async()=>{
  const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
  const {prepareFlatexNetPreview}=await import('../src/flatex-net-settlement.js');

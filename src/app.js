@@ -32,7 +32,7 @@ import {blockedReasonsMarkup} from './blocked-reasons-ui.js';
 import {flatexNativeMarkup,priorFlatexBindings,reviewNativeFlatexBindings,flatexNativeSimulationMarkup} from './flatex-native-ui.js';
 import {inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {inspectNativeFlatexOrderLinks} from './flatex-settlements.js';
-import {canReviewSharedImport,createCSVAnalysis,draftSharedImportIdentity,planBookingFileSelection,displayProviderKey} from './shared-import.js';
+import {canReviewSharedImport,mixedReviewTargets,createCSVAnalysis,draftSharedImportIdentity,planBookingFileSelection,displayProviderKey} from './shared-import.js';
 import {bookingPurchaseEvidence,purchaseReceiptBookings,combineUnifiedBitcoinDocuments} from './unified-bitcoin.js';
 import {bitpandaMarkup} from './bitpanda-preview-ui.js';
 import {createBitpandaImportUI} from './bitpanda-import-ui.js';
@@ -2997,6 +2997,64 @@ function flatexWouldDoubleCount(current,prepared,accountId){
  if(!accountId)return true;
  return prepared.parsed.rows.some(row=>current.positions.some(p=>p.accountId===accountId&&String(p.isin||'').toUpperCase()===row.position&&Number(p.quantityExact??p.quantity)>0&&!(current.journalEntries||[]).some(entry=>entry.postings?.some(post=>post.positionId===p.id))));
 }
+function showCSVAnalysis(inputs,total=inputs.reduce((n,f)=>n+(f.rows??0),0)){
+ const recognized=inputs.filter(file=>!file.failed).length;
+ $('csvAnalysisStatus').textContent=recognized+' von '+inputs.length+' Dateien erkannt · '+total+' Quellzeilen.';
+ $('csvAnalysisResults').innerHTML=csvIntakeMarkup(inputs);
+ showCSVIdentityReview($('csvAnalysisResults'),inputs,()=>model,()=>portfolioStore.revision);
+}
+function showCSVDepotReview(panel,inputs){
+ panel.replaceChildren();
+ try{mountDepotReview(panel,inputs,model,esc);}
+ catch{panel.textContent='Optionale Depotbewertung nicht verfügbar. Buchungen separat prüfen.';}
+}
+// Both editors use this adapter for the entire lifetime of one selection.
+// The provider controls never own a second file reader, dialog or submit handler.
+function bindSharedCSVReview(importEditor,onAdd){
+ const host=$('sharedImportHost'),current=()=>active&&editor===importEditor&&$('editDialog').open;
+ let shared,active=false,generation=0,trackImportBatch=false;
+ function toggle(enabled){
+  active=enabled;host.hidden=!enabled;
+  for(const [id,key] of [['csvFile','files'],['csvAnalysisStatus','files-status'],['csvCancelAnalysis','cancel-analysis'],['csvAnalysisResults','sources']]){
+   const node=$(id);if(!node)continue;
+   if(enabled)node.dataset.shared=key;else delete node.dataset.shared;
+  }
+ }
+ function reset(){generation++;shared?.reset();toggle(false);$('csvDepotReview').replaceChildren();}
+ function review(inputs,track){
+  importEditor.submitBlocked=true;$('saveDialog').disabled=true;
+  if(inputs.length>1){
+   // Compare supplied IDs only. Provider validators own stored grouped executions.
+   const conflict=draftSharedImportIdentity(blankModel(),inputs).rows.find(row=>row.status==='source-conflict');
+   if(conflict){
+    $('csvReview').textContent='Keine Übernahme. '+inputs[conflict.fileIndex].name+', Zeile '+conflict.line+': Quell-ID mit abweichenden Angaben. Originalbelege abgleichen.';
+    return;
+   }
+  }
+  trackImportBatch=track;toggle(true);
+  shared??=createSharedImportUI({host,filesStatus:$('csvAnalysisStatus'),onAdd,
+   getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),isActive:current,
+   onReady:ready=>{if(current()){importEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;}},downloadBackup:()=>{
+    const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true,omitRetiredTotals:true}))),link=document.createElement('a');link.href=href;link.download='foliolab-vor-gemeinsamem-import.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
+   }});
+  $('saveDialog').hidden=false;$('saveDialog').textContent='Gesamten Import übernehmen';
+  $('csvAnalysisStatus').textContent+=' Noch nichts gespeichert.';
+  shared.review(inputs);
+  if(track)showCSVDepotReview($('csvDepotReview'),inputs);
+ }
+ async function submit(){
+  const token=generation,revision=portfolioStore.revision;
+  try{
+   const draft=await shared.candidate();
+   if(!current()||token!==generation||revision!==portfolioStore.revision)throw Error('Importdialog geändert.');
+   assertBookingWritable();
+   $('dialogFields').inert=true;
+   try{await saveBookingOperation(draft,'import',draft.bookings.length-model.bookings.length,'Gemeinsamen Import einmal atomar gespeichert. Offene Bereiche bleiben ungeklärt.',undefined,{trackImportBatch});}
+   finally{$('dialogFields').inert=false;}
+  }catch(error){if(token===generation&&current())shared.invalidate();throw error;}
+ }
+ return {get active(){return active;},review,submit,reset,invalidate:()=>shared?.invalidate()};
+}
 function openCSVImport({openPicker=false,files:initialFiles,exchange:exchangeOnly=false}={}){
  assertBookingWritable();
  if(!canOpenModal($('editDialog'))||($('editDialog').open&&editor))return;
@@ -3004,11 +3062,12 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange:exchangeOnl
  let standardDocuments=null,bookingCSV=null,generation=0,flatexStatement;
  const retained=new Set(),accountChoices=Object.create(null),transferChoices=Object.create(null),fiatCredits=Object.create(null);
  const description=exchange?'FolioLab-Buchungs-CSV mit Buchungen und Referenzen auswählen.':
-  'Bis zu 6 CSV-Dateien von Flatex, Bittr, Kraken (Hauptbuch), Bitpanda oder Ledger Live ablegen oder auswählen (je 2 MB). Alternativ eine FolioLab-Buchungs-CSV auswählen.';
+  'Bis zu 6 CSV-Dateien, bei gemeinsam zuordenbaren Originalexporten verschiedener Anbieter bis zu '+CSV_MAX_FILES+' (je 2 MB, zusammen höchstens 5.000 Quellzeilen). Flatex, Bittr, Kraken, Bitpanda oder Ledger Live ablegen oder auswählen. Alternativ eine FolioLab-Buchungs-CSV auswählen.';
  showDialog(exchange?'FolioLab-Buchungen übernehmen':'CSV importieren','BUCHUNGEN',
   '<div id="csvFileDropZone"><label class="field"><span>'+description+'</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label></div>'+
-  '<p id="csvAnalysisStatus" role="status"></p>'+
+  '<p id="csvAnalysisStatus" role="status"></p><div id="csvAnalysisResults"></div><div id="sharedImportHost" hidden></div>'+
   '<p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite"></p><div id="csvReview"></div><div id="csvDepotReview"></div>',async()=>{
+    if(shared.active)return shared.submit();
     const approved=bookingCSV;
     if(!approved)throw Error('Keine eindeutigen Vorgänge zur Übernahme.');
     try{
@@ -3046,6 +3105,9 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange:exchangeOnl
     }
  });
  const importEditor=editor;
+ let jointDocuments=[];
+ const shared=bindSharedCSVReview(importEditor,extra=>read(extra,[],jointDocuments));
+ importEditor.invalidateNativeSimulation=()=>shared.invalidate();
  importEditor.nativeCSVPreview=true;
  $('dialogFields').append($('dialogError'));
  const analysis=createCSVAnalysis((done,total)=>{
@@ -3054,7 +3116,9 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange:exchangeOnl
  });
  function reset(){
   generation++;analysis.cancel();exchange=exchangeOnly;
-  depotBaseline=null;$('csvDepotReview').replaceChildren();
+  shared.reset();jointDocuments=[];$('csvAnalysisResults').replaceChildren();
+  importEditor.nativeCSVPreview=true;
+  depotBaseline=null;
   standardDocuments=null;bookingCSV=null;flatexStatement=undefined;
   importEditor.submitBlocked=true;
   $('saveDialog').hidden=true;$('saveDialog').disabled=true;
@@ -3064,7 +3128,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange:exchangeOnl
   for(const choices of [accountChoices,transferChoices,fiatCredits])for(const key of Object.keys(choices))delete choices[key];
  }
  importEditor.cancelCSVAnalysis=()=>{
-  generation++;analysis.cancel();
+  generation++;analysis.cancel();shared.reset();jointDocuments=[];
   // Release File objects, handlers, account data and optional evidence on exit.
   if($('dialogFields').contains($('dialogError')))$('editorForm').insertBefore($('dialogError'),$('editorForm').querySelector('.dialog-footer'));
   $('dialogFields').replaceChildren();
@@ -3087,9 +3151,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange:exchangeOnl
   const changed=plan.draft!==model;
   const panel=$('csvDepotReview');
   if(depotBaseline!==model){
-   panel.replaceChildren();
-   try{mountDepotReview(panel,standardDocuments,model,esc);}
-   catch{panel.textContent='Optionale Depotbewertung nicht verfügbar. Buchungen separat prüfen.';}
+   showCSVDepotReview(panel,standardDocuments);
    depotBaseline=model;
   }
   if(!changed&&!result.open&&!plan.findings.length&&!plan.reports.some(report=>report.operations?.openingIncluded||report.operations?.neutral)&&
@@ -3186,16 +3248,28 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange:exchangeOnl
   profiles[event.target.dataset.csvProfileChoice]=event.target.value;
   void read(selectedFiles,profiles);
  });
- async function read(files,choices=[]){
+ async function read(files,choices=[],previous=[]){
   reset();
   selectedFiles=Array.from(files);profiles=choices;
   const version=generation;
   try{
    if(!files.length)return;
-   if(files.length>6)throw Error('Wähle höchstens sechs CSV-Dateien zugleich.');
+   if(exchangeOnly&&files.length!==1)throw Error('Bitte eine exportierte FolioLab-Buchungs-CSV auswählen.');
+   if(previous.length+files.length>CSV_MAX_FILES)throw Error('Bitte 1 bis 20 CSV-Dateien auswählen.');
    const input=selectedFiles.map((file,i)=>({file,profileChoice:profiles[i]}));
-   const result=await analysis.read(input,exchangeOnly?null:model);
+   const result=await analysis.read(input,exchangeOnly||previous.length?null:model);
    if(version!==generation||editor!==importEditor||!$('editDialog').open||!result)return;
+   if(previous.length||result.shared){
+    const inputs=previous.length?previous.concat(result):result.documents;
+    showCSVAnalysis(inputs);
+    if(!canReviewSharedImport(inputs)){
+     const failed=inputs.find(d=>d.failed),other=inputs.find(d=>!canReviewSharedImport([d]));
+     if(failed)throw Error(failed.name+': '+failed.findings[0].message);
+     throw Error(other?other.name+': Nur unterstützte Originalexporte gemeinsam auswählen.':'Insgesamt höchstens 5.000 Quellzeilen auswählen.');
+    }
+    jointDocuments=inputs;importEditor.nativeCSVPreview=false;
+    shared.review(inputs,true);return;
+   }
    const documents=exchangeOnly?result:result.documents;
    // The exchange adapter is valid only for a single, positively identified file.
    exchange=exchangeOnly||(documents.length===1&&documents[0].kind==='foliolab'&&!documents[0].failed);
@@ -3214,11 +3288,12 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange:exchangeOnl
  }
  $('csvFile').onchange=event=>void read(event.target.files);
  onCSVFileDrop($('csvFileDropZone'),files=>void read(files));
+ onCSVFileDrop($('sharedImportHost'),files=>void read(files));
  if(initialFiles)void read(initialFiles);else if(openPicker)$('csvFile').click();
 }
 function openDetailedCSVImport(){
  assertBookingWritable();
- let shared=null,sharedActive=false,detailDocuments=[];
+ let detailDocuments=[];
  const positions=model.positions.filter(p=>!p.wallet?.enabled);
  let ledgerDocument=null,ledgerAssignments={},ledgerLimit=50,ledgerMode=false;
  let krakenDocument=null,krakenLimit=50,krakenMode=false,krakenInputs=[],krakenEconomics=null;
@@ -3274,21 +3349,11 @@ function openDetailedCSVImport(){
    '<div id="krakenApiTradesFiles" hidden><label class="field"><span>TradesHistory-JSON oder Trades-CSV zum Abgleich (optional, max. 2 MB)</span><input id="krakenApiTradesFile" type="file" accept=".json,.csv,application/json,text/csv"></label>'+
    '<p class="small-help">JSON: eine gespeicherte Antwort oder eine geordnete Liste aus <code>cursor</code> und <code>response</code> je Seite. Der erste Cursor ist <code>null</code>. Beide Dateien werden nur lokal gelesen. Für die Übernahme aus einem lokalen Ledgers-Abruf mit <code>tools/kraken-ledgers.mjs</code> die vorbereitete kraken-local.csv unter „Kraken Ledger – Vorschau“ prüfen. Hier keine API-Schlüssel eingeben.</p></div>'+
    '<p id="csvAnalysisStatus" role="status"></p><button type="button" id="csvCancelAnalysis" class="btn outline" hidden>Analyse abbrechen</button><div id="csvAnalysisResults"></div>'+
-   '<div id="sharedImportHost" hidden></div><div id="csvBrokerStatus" role="status"></div>'+
+   '<div id="sharedImportHost" hidden></div><div id="csvDepotReview"></div><div id="csvBrokerStatus" role="status"></div>'+
    '<button type="button" id="csvDownloadAudit" class="btn outline hidden">Flatex-Prüfbericht als CSV</button>'+
   '<div id="csvMapping"></div><p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite">Nach der Dateiauswahl werden die Buchungen geprüft.</p><div id="csvReview"><p class="small-help">Nach der Dateiauswahl werden die Buchungen geprüft.</p></div>',
   async ()=>{
-   if(sharedActive){
-    const generation=selectionGeneration,revision=portfolioStore.revision;
-    try{
-     const draft=await shared.candidate();
-     if(editor!==importEditor||!$('editDialog').open||generation!==selectionGeneration||revision!==portfolioStore.revision)throw Error('Importdialog geändert.');
-     $('dialogFields').inert=true;
-     try{await saveBookingOperation(draft,'import',draft.bookings.length-model.bookings.length,'Gemeinsamen Import einmal atomar gespeichert. Offene Bereiche bleiben ungeklärt.');}
-     finally{$('dialogFields').inert=false;}
-     return;
-    }catch(error){if(generation===selectionGeneration)shared.invalidate();throw error;}
-   }
+   if(shared.active)return shared.submit();
    if($('csvSource').value==='kraken-api')throw Error(krakenDocument?.kind==='kraken-ledger-preview'?'Der CSV-Abgleich bleibt eine lokale Vorschau ohne Übernahme.':'Kraken-API-Antworten bleiben eine lokale Vorschau ohne Übernahme.');
    if(flatexNativeMode){
     if(!nativeCommitReady())throw Error('Flatex-Originalformat bleibt ohne aktuelle Simulation, Backup und ausdrückliche Übernahmebestätigung eine lokale Vorschau.');
@@ -3355,23 +3420,7 @@ function openDetailedCSVImport(){
   });
  const importEditor=editor;
  $('saveDialog').disabled=true;$('saveDialog').textContent='Buchungen importieren';
- // Shared providers use this editor's current selection and its only submit handler.
- function setShared(active){
-  sharedActive=active;
-  const host=$('sharedImportHost');
-  host.hidden=!active;
-  for(const [id,key] of [['csvFile','files'],['csvAnalysisStatus','files-status'],['csvCancelAnalysis','cancel-analysis'],['csvAnalysisResults','sources']]){
-   if(active)$(id).dataset.shared=key;else delete $(id).dataset.shared;
-  }
-  if(!active)return;
-  const current=()=>sharedActive&&editor===importEditor&&$('editDialog').open;
-  shared??=createSharedImportUI({host,filesStatus:$('csvAnalysisStatus'),onAdd:extra=>chooseCSV(extra,detailDocuments),
-   getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),isActive:current,
-   onReady:ready=>{if(current()){importEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;}},downloadBackup:()=>{
-    const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true,omitRetiredTotals:true}))),link=document.createElement('a');link.href=href;link.download='foliolab-vor-gemeinsamem-import.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
-   }});
-  importEditor.submitBlocked=true;$('saveDialog').disabled=true;$('saveDialog').textContent='Gesamten Import übernehmen';
- }
+ const shared=bindSharedCSVReview(importEditor,extra=>chooseCSV(extra,detailDocuments));
  const syncFileInputs=()=>{
   const native=$('csvSource').value==='flatex-native';
   const api=$('csvSource').value==='kraken-api',file=$('csvFile');
@@ -3738,7 +3787,7 @@ function openDetailedCSVImport(){
  };
  importEditor.invalidateNativeSimulation=()=>{
   if(editor!==importEditor||!$('editDialog').open)return;
-  if(sharedActive){shared.invalidate();return;}
+  if(shared.active){shared.invalidate();return;}
   if(!flatexNativeDocuments)return;
   flatexBindingAction++;flatexSimulation=null;flatexSimulationBusy=false;clearNativeApproval();flatexBindings={};flatexBindingStale=true;renderFlatexNative();
  };
@@ -3747,7 +3796,7 @@ function openDetailedCSVImport(){
   $('csvAnalysisStatus').textContent='Dateien werden lokal geprüft · '+done+' von '+total;
  });
  function cancelAnalysis(){
-  selectionGeneration++;analysis.cancel();detailDocuments=[];shared?.reset();
+  selectionGeneration++;analysis.cancel();detailDocuments=[];shared.reset();
   $('csvCancelAnalysis')?.setAttribute('hidden','');
  }
  importEditor.cancelCSVAnalysis=cancelAnalysis;
@@ -3783,7 +3832,6 @@ function openDetailedCSVImport(){
   parsed=null;brokerImport=null;brokerAccepted=false;brokerBackupDownloaded=false;backfillRequested=false;bankEURConfirmed=false;positionOverrides={};fxRateOverrides={};skippedLines=[];
   $('csvDownloadAudit').classList.add('hidden');
   $('saveDialog').disabled=true;$('saveDialog').textContent=api?'Nur Vorschau':'Buchungen importieren';$('csvBrokerStatus').innerHTML='';
-  setShared(false);
   if(!selected.length&&!retained.length){
    const prompt=api?'Bitte ein Kraken-Hauptbuch als CSV oder eine Ledgers-Antwort als JSON auswählen.':'Bitte CSV-Datei auswählen.';
    $('csvMapping').innerHTML='';$('csvReview').textContent=prompt;$('csvReviewStatus').textContent=prompt;return;
@@ -3811,12 +3859,9 @@ function openDetailedCSVImport(){
    const inputs=retained.concat(added);
    if(source!=='flatex-native')detailDocuments=inputs;
    const total=inputs.reduce((n,file)=>n+(file.rows??0),0),kinds=new Set(inputs.map(file=>file.kind));
-   const recognized=inputs.filter(file=>!file.failed).length;
-   $('csvAnalysisStatus').textContent=recognized+' von '+inputs.length+' Dateien erkannt · '+total+' Quellzeilen.';
+   showCSVAnalysis(inputs,total);
    const group=k=>k==='unknown'?'generic':k==='ledger'&&kinds.has('bittr')?'bittr':k;
    const mixed=new Set(inputs.map(file=>group(file.kind))).size>1;
-   $('csvAnalysisResults').innerHTML=csvIntakeMarkup(inputs);
-   showCSVIdentityReview($('csvAnalysisResults'),inputs,()=>model,()=>portfolioStore.revision);
    const failed=inputs.find(file=>file.failed);
    if(failed)throw Error(failed.name+': '+failed.findings[0].message);
    const supported=canReviewSharedImport(inputs);
@@ -3825,19 +3870,7 @@ function openDetailedCSVImport(){
     // Multiple original profiles and order evidence need the joint validator.
     const bundle=kinds.size>1||(inputs.length>1&&!kinds.has('flatex'));
     if(bundle||inputs.some(krakenOrderDocument)||kinds.has('bittr')||reconcile){
-     if(bundle){
-      // Compare the supplied exports with each other. Only the provider validators
-      // can compare stored grouped executions with the individual source rows.
-      const conflict=draftSharedImportIdentity(blankModel(),inputs).rows.find(row=>row.status==='source-conflict');
-      if(conflict){
-       importEditor.submitBlocked=true;
-       $('csvReview').textContent='Keine Übernahme. '+inputs[conflict.fileIndex].name+', Zeile '+conflict.line+': Quell-ID mit abweichenden Angaben. Originalbelege abgleichen.';
-       return;
-      }
-     }
-     setShared(true);
-     $('csvAnalysisStatus').textContent+=' Noch nichts gespeichert.';
-     shared.review(inputs);return;
+     shared.review(inputs,mixedReviewTargets(model,inputs));return;
     }
     const task={flatex:'Flatex – Nettoabrechnungen, Geldbewegungen und Kapitalmaßnahmen prüfen',
      kraken:'Kraken – Anfangsbestand und Buchungen abgleichen',bitpanda:'Bitpanda – Anfangs- und Endbestände abgleichen',
