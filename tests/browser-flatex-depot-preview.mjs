@@ -13,7 +13,7 @@ const other={...buy,7:'Ausführung ORDER Kauf '+isin+' 124',8:'B'};
 const csv=(name,rows)=>({name,mimeType:'text/csv',buffer:Buffer.from(nativeFlatexCSV('depot',rows))});
 const a=csv('a.csv',Array(500).fill(buy)),b=csv('b.csv',[buy,other]);
 try{
- for(const width of [320,1280]){
+ for(const width of [320,390,1280]){
   const page=await browser.newPage({viewport:{width,height:850}});
   const ready=()=>page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
   const storage=()=>page.evaluate(async()=>{
@@ -21,11 +21,6 @@ try{
    const db=await openPortfolioDB();
    try{return [await readPortfolioRecord(db),{...localStorage}];}finally{db.close();}
   });
-  const bookingPreview=page.locator('#bookingsPage').getByRole('button',{name:'Flatex-Depot importieren',exact:true});
-  const open=async()=>{
-   await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
-   await bookingPreview.click();
-  };
   const run=async(files,options=config)=>{
    await page.setInputFiles('#depotConfig',{name:'config.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(options))});
    await page.setInputFiles('#depotFiles',files);
@@ -42,12 +37,24 @@ try{
    const s=new PortfolioStorage();await s.initialize();await s.save(model);s.close();
   },twoFixture().model);
   await page.reload();await ready();
-  await page.locator('#mobileNav [data-page=more]:visible,#sidebarNav [data-page=more]:visible').click();
-  await page.locator('#sectionNav [data-section=moreSources]').click();
   const before=await storage();
   assert.ok(before[0]);
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
+  assert.equal(await page.locator('#bookingsPage #openDepotPreview').count(),0);
+  assert.equal(await page.getByRole('button',{name:'Flatex-Depot importieren',includeHidden:true}).count(),0);
+  const csvImport=page.getByRole('button',{name:'CSV importieren',exact:true});
+  const chooser=page.waitForEvent('filechooser');
+  await csvImport.click();
+  assert.equal(await page.innerText('#dialogTitle'),'CSV importieren');
+  await (await chooser).setFiles(b);
+  assert.match(await page.locator('[data-csv-summary]').innerText(),/Format erkannt · flatex/i);
+  await page.click('#cancelDialog');
+  assert.ok(await page.locator('#editDialog').isHidden());
+  assert.deepEqual(await storage(),before);
+  await page.locator('#mobileNav [data-page=more]:visible,#sidebarNav [data-page=more]:visible').click();
+  await page.locator('#sectionNav [data-section=moreSources]').click();
   const requests=[];
-  const track=r=>requests.push(r.method());
+  const track=r=>requests.push([r.method(),r.url()]);
   const entry=page.locator('#csvHistory > summary');
   const skip=page.locator('#csvHistory').getByRole('button',{name:'Überspringen',exact:true});
   const focused=locator=>locator.evaluate(el=>el===document.activeElement&&el.getClientRects().length>0);
@@ -74,7 +81,14 @@ try{
   assert.equal(await page.locator('#editDialog').isVisible(),false);
   assert.deepEqual(await storage(),before);
   await entry.press('Enter');
-  const preview=page.locator('#csvHistory').getByRole('button',{name:'Flatex-Vorschau öffnen'});
+  const preview=page.locator('#csvHistory').getByRole('button',{name:'Flatex-Vorschau öffnen',exact:true});
+  assert.equal(await page.locator('#openDepotPreview').count(),1);
+  const open=async()=>{
+   await entry.click();
+   await preview.click();
+  };
+  // Let the new view render (including its favicon) before measuring dialog requests.
+  await preview.scrollIntoViewIfNeeded();
   await preview.press('Enter');
   page.on('request',track);
   assert.ok(await focused(page.locator('#dialogTitle')));
@@ -111,11 +125,11 @@ try{
   assert.equal(await page.locator('#depotResult .chart-plot').count(),0);
   await page.click('#cancelDialog');
   await page.waitForSelector('#depotPreview',{state:'detached'});
-  assert.ok(await focused(bookingPreview));
+  assert.ok(await focused(preview));
   page.off('request',track);
   assert.deepEqual(requests,[]);
   assert.deepEqual(await storage(),before);
-  await page.click('#openDepotPreview');await run([a,b]);
+  await preview.click();await run([a,b]);
   await page.reload();await ready();
   assert.deepEqual(await storage(),before);
   await page.close();
