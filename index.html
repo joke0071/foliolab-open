@@ -465,8 +465,8 @@
  <p class="small-help more-panel-intro">Bestehenden eigenen Kursdienst für EODHD-Schlusskurse verwenden.</p>
  <label class="field"><span>Worker-Adresse</span><input name="eodhdWorkerEndpoint" form="apiSettings" type="url" autocomplete="off" spellcheck="false" placeholder="https://mein-worker.workers.dev"></label>
  <p class="small-help more-field-hint">HTTPS-Basisadresse ohne /api, Token oder weitere Pfade.</p>
- <label class="field"><span>Worker-Zugriffsschlüssel</span><input name="eodhdWorkerAccessToken" form="apiSettings" type="password" autocomplete="off" spellcheck="false" placeholder="Worker-Zugriffsschlüssel"></label>
- <p class="small-help more-field-hint">Eigener <code>MARKET_ACCESS_TOKEN</code> – nicht der EODHD-API-Schlüssel.</p>
+ <label class="field"><span>Worker-Zugriffsschlüssel</span><input name="eodhdWorkerAccessToken" form="apiSettings" type="password" aria-describedby="eodhdWorkerTokenHint" autocomplete="off" spellcheck="false" placeholder="Worker-Zugriffsschlüssel"></label>
+ <p class="small-help more-field-hint" id="eodhdWorkerTokenHint">Verwende den <code>MARKET_ACCESS_TOKEN</code> deines Workers (24 bis 128 Zeichen aus A–Z, a–z, 0–9, _ oder -). Der EODHD-API-Schlüssel bleibt im Worker.</p>
 
 
 </details><button class="btn outline" type="submit" form="apiSettings">Verbindungen speichern</button><details class="more-panel-help"><summary><span class="settings-glyph" data-summary-icon="shield" aria-hidden="true"></span><span>Technische Einrichtung &amp; Datenschutz</span></summary>
