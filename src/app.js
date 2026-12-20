@@ -28,10 +28,10 @@ import {validateBackupImportUndo} from './atomic-storage.js';
 import {portableWalletHistory} from './wallet-history-state.js';
 import {installHeaderStatus} from './header-status.js';
 import {blockedReasonsMarkup} from './blocked-reasons-ui.js';
-import {flatexNativeMarkup,reviewNativeFlatexBindings,flatexNativeSimulationMarkup} from './flatex-native-ui.js';
+import {flatexNativeMarkup,priorFlatexBindings,reviewNativeFlatexBindings,flatexNativeSimulationMarkup} from './flatex-native-ui.js';
 import {inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {inspectNativeFlatexOrderLinks} from './flatex-settlements.js';
-import {createCSVAnalysis,planBookingFileSelection,displayProviderKey} from './shared-import.js';
+import {createCSVAnalysis,draftSharedImportIdentity,planBookingFileSelection,displayProviderKey} from './shared-import.js';
 import {bookingPurchaseEvidence,purchaseReceiptBookings,combineUnifiedBitcoinDocuments} from './unified-bitcoin.js';
 import {bitpandaMarkup} from './bitpanda-preview-ui.js';
 import {createBitpandaImportUI} from './bitpanda-import-ui.js';
@@ -3254,7 +3254,22 @@ function openDetailedCSVImport(){
  let flatexNetSelected=[],flatexNetOpeningDate='',flatexNetOpeningConfirmed=false,flatexNetLimit=20;
  const nativePreviewOptions=mode=>mode==='net-backfill'?{mode,selectedIds:[...flatexNetSelected],openingDate:flatexNetOpeningDate,openingConfirmed:flatexNetOpeningConfirmed,openingQuantities:{...flatexNetOpeningQuantities},expectedClosing:{...flatexNetExpectedClosing},closingConfirmed:flatexNetClosingConfirmed}:['net','net-remove','net-augment'].includes(mode)?{mode,selectedIds:[...flatexNetSelected],openingDate:flatexNetOpeningDate,openingConfirmed:flatexNetOpeningConfirmed}:{mode};
  const clearNativeApproval=()=>{flatexNativeAccepted=false;flatexNativeBackupBaseline=null;$('dialogError').textContent='';$('dialogError').classList.add('hidden');};
- const nativeCommitReady=()=>Boolean(flatexSimulation?.eligible&&(flatexSimulation.preview.ready>0||flatexSimulation.preview.evidenceUpdates>0)&&!flatexSimulationBusy&&!flatexBindingStale&&!loadFailure&&!otherTabChangedPortfolio&&!saving&&!busy&&flatexNativeAccepted&&flatexNativeBackupBaseline===flatexSimulation.preview.baseline&&flatexSimulation.preview.baseline===JSON.stringify(model));
+ // The storage baseline and the local input to the native simulation are distinct.
+ let flatexProposal=null,flatexSimulationRevision;
+ const nativeModel=()=>flatexProposal?.draft??model;
+ const proposalCurrent=()=>!flatexProposal||flatexProposal.revision===portfolioStore.revision&&flatexProposal.baseline===JSON.stringify(model);
+ const simulationCurrent=result=>proposalCurrent()&&flatexSimulationRevision===portfolioStore.revision&&result.preview.baseline===JSON.stringify(nativeModel());
+ const simulateNative=mode=>{
+  const result=prepareNativeFlatexPreview(nativeModel(),flatexNativeDocuments.map(f=>f.document),flatexBindings,nativePreviewOptions(mode));
+  if(!flatexProposal||!result.eligible)return result;
+  // Never attach an unused proposal to a different booking, withdrawal or backfill.
+  const prior=new Set(model.bookings.map(b=>b.id));
+  const used=new Set(result.preview.simulated.bookings.filter(b=>!prior.has(b.id)).flatMap(b=>[b.positionId,b.cashPositionId]));
+  if(!['append','net'].includes(mode)||flatexProposal.draft.positions.slice(model.positions.length).some(p=>!used.has(p.id)))
+   return {...result,eligible:false,preview:null,reason:'Nur neue, tatsächlich gebuchte Positionen dürfen zusammen mit einem Kontovorschlag übernommen werden. Bitte die Dateiauswahl prüfen.'};
+  return result;
+ };
+ const nativeCommitReady=()=>Boolean(flatexSimulation?.eligible&&(flatexSimulation.preview.ready>0||flatexSimulation.preview.evidenceUpdates>0)&&!flatexSimulationBusy&&!flatexBindingStale&&!loadFailure&&!otherTabChangedPortfolio&&!saving&&!busy&&flatexNativeAccepted&&flatexNativeBackupBaseline===flatexSimulation.preview.baseline&&simulationCurrent(flatexSimulation));
  let selectionGeneration=0,parsed=null,positionOverrides={},fxRateOverrides={},skippedLines=[],brokerImport=null,brokerAccepted=false,brokerBackupDownloaded=false,backfillRequested=false,bankEURConfirmed=false;
  const sourceLineLabel=line=>{const row=brokerImport?.sourceRows?.[line-2];return row?row.file+', Zeile '+row.line:'Zeile '+(row?.line??line);};
  const selectedBrokerAccount=()=>brokerImport?($('csvBrokerAccount')?.value||''):'';
@@ -3290,9 +3305,9 @@ function openDetailedCSVImport(){
     try{
      await portfolioStore.assertCurrent();
      if(editor!==importEditor||!$('editDialog').open||generation!==selectionGeneration||action!==flatexBindingAction||approved!==flatexSimulation||!nativeCommitReady())throw Error('Datenstand oder Übernahmebestätigung geändert. Bitte erneut simulieren.');
-     const fresh=prepareNativeFlatexPreview(model,flatexNativeDocuments.map(f=>f.document),flatexBindings,nativePreviewOptions(mode));
-     if(!fresh.eligible||fresh.preview.ready!==approved.preview.ready||fresh.preview.duplicates!==approved.preview.duplicates||JSON.stringify(fresh.preview.rows)!==JSON.stringify(approved.preview.rows))throw Error('Stückhistorie stimmt nicht mehr zur bestätigten Simulation.');
-     const draft=fresh.withdrawal?structuredClone(fresh.preview.simulated):structuredClone(model),imported=fresh.withdrawal?{imported:fresh.preview.ready}:importCSV(draft,fresh.preview);
+     const fresh=simulateNative(mode);
+     if(!fresh.eligible||fresh.preview.baseline!==approved.preview.baseline||fresh.preview.ready!==approved.preview.ready||fresh.preview.duplicates!==approved.preview.duplicates||JSON.stringify(fresh.preview.rows)!==JSON.stringify(approved.preview.rows))throw Error('Stückhistorie stimmt nicht mehr zur bestätigten Simulation.');
+     const draft=fresh.withdrawal?structuredClone(fresh.preview.simulated):structuredClone(nativeModel()),imported=fresh.withdrawal?{imported:fresh.preview.ready}:importCSV(draft,fresh.preview);
      $('dialogFields').inert=true;
      try{await saveBookingOperation(draft,fresh.withdrawal?'delete':'import',imported.imported,
       fresh.withdrawal?'Wirtschaftsgruppen zurückgenommen; Quellen und Wiederimportsperre erhalten.':imported.augmented?'Nettocash ergänzt · Stückzahl unverändert · Kosten bleiben unbekannt.':imported.imported+' Buchungen übernommen · Kosten bleiben ungeprüft.');}
@@ -3511,52 +3526,68 @@ function openDetailedCSVImport(){
   importEditor.submitBlocked=true;
   const opened=[...$('csvReview').querySelectorAll('details[id][open]')].map(e=>e.id);
   const count=flatexNativeDocuments.reduce((n,f)=>n+f.document.rows.length,0);
-  const staging=reviewNativeFlatexBindings(model,flatexSourceIdentities,flatexBindings,{stale:flatexBindingStale||Boolean(loadFailure)||otherTabChangedPortfolio});
+  const reviewModel=nativeModel();
+  const staging=reviewNativeFlatexBindings(reviewModel,flatexSourceIdentities,flatexBindings,{stale:flatexBindingStale||Boolean(loadFailure)||otherTabChangedPortfolio||!proposalCurrent()});
   if(staging.stale){flatexSimulation=null;clearNativeApproval();flatexSimulationStatus='Datenstand geändert – neu laden.';}
   $('csvBrokerStatus').textContent='Flatex-Originalformat erkannt. Stückhistorie vor jeder Übernahme vollständig prüfen.';
   $('csvMapping').innerHTML='';$('csvReview').innerHTML=flatexNativeMarkup(flatexNativeDocuments,{limit:flatexNativeLimit,orderLinks:flatexNativeLinks,orderLimit:flatexOrderLimit,legLimits:flatexLegLimits,staging,bindingLimit:flatexBindingLimit,amountAudit:flatexNativeAmounts});
   $('flatexNativeBindings').insertAdjacentHTML('beforebegin',flatexNativeSourceContextMarkup(flatexNativeDocuments,{disabled:staging.stale}));
+  if(flatexProposal&&!staging.stale){
+   const names=reviewModel.accounts.slice(model.accounts.length).map(a=>esc(a.name)).join(', ');
+   $('flatexNativeBindings').insertAdjacentHTML('beforebegin','<p role="status" id="flatexProposedAccounts">Vorgeschlagen: '+names+'. Anfangsmenge der neuen Positionen: 0. Erst mit den geprüften Buchungen gespeichert.</p>');
+  }
   if(!staging.stale){
    const noAccount=context=>!context.options.some(option=>context.sourceType==='depot'||
-    model.accounts.some(account=>account.id===option.id&&account.type!=='securities')||
-    model.positions.some(position=>position.accountId===option.id&&position.kind==='cash'));
+    reviewModel.accounts.some(account=>account.id===option.id&&account.type!=='securities')||
+    reviewModel.positions.some(position=>position.accountId===option.id&&position.kind==='cash'));
    const missing=new Map(staging.contexts.filter(context=>context.sourceId&&noAccount(context)).map(context=>[context.sourceType,context]));
    if(missing.size){
-    const providers=model.providers.filter(p=>/flatex/i.test(p.name)),generation=selectionGeneration;
+    const providers=reviewModel.providers.filter(p=>/flatex/i.test(p.name)),generation=selectionGeneration;
     $('flatexNativeBindings').insertAdjacentHTML('beforebegin','<div class="csv-targets">'+[...missing.keys()].map(type=>{
      const title=type==='depot'?'Flatex-Depot':'Flatex-Verrechnungskonto';
      return '<div class="dialog-group" data-csv-new-account="'+type+'">'+
       (providers.length>1?'<label class="field"><span>Anbieter</span><select>'+options([['','Anbieter wählen'],...providers.map(p=>[p.id,p.name])],'')+'</select></label>':'')+
       field('Name für das '+(type==='depot'?'Depot':'Verrechnungskonto'),'new-flatex-'+type,type==='depot'?'Depot':'Verrechnungskonto','text','maxlength="100"')+
-      '<button type="button" class="btn outline" data-csv-create-flatex="'+type+'">'+title+' anlegen</button></div>';
+      '<button type="button" class="btn outline" data-csv-create-flatex="'+type+'">'+title+' vorschlagen</button></div>';
     }).join('')+'</div>');
-    $('csvReview').querySelectorAll('[data-csv-create-flatex]').forEach(button=>button.onclick=async()=>{
+    $('csvReview').querySelectorAll('[data-csv-create-flatex]').forEach(button=>button.onclick=()=>{
      const type=button.dataset.csvCreateFlatex,form=button.closest('[data-csv-new-account]');
-     button.disabled=true;
+     if(!button.isConnected||generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open||editorSubmitting||flatexSimulationBusy)return;
      try{
-      assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();
-      if(!button.isConnected||generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
-      const draft=structuredClone(model),providerId=form.querySelector('select')?.value||providers[0]?.id;
+      assertBookingWritable();
+      if(!proposalCurrent())throw Error('Datenstand geändert. Bitte Dateien erneut auswählen.');
+      const contexts=staging.contexts.filter(c=>c.sourceType===type);
+      if(contexts.length!==1)throw Error('Mehrere Bankkennungen. Bitte die Belege für das neue Konto einzeln auswählen.');
+      const [{sourceId,index}]=contexts;
+      const draft=structuredClone(reviewModel),providerId=form.querySelector('select')?.value||providers[0]?.id;
       if(providers.length>1&&!form.querySelector('select').value)throw Error('Bitte den zugehörigen Flatex-Anbieter auswählen.');
-      const provider=draft.providers.find(p=>p.id===providerId)||createProvider({name:'Flatex',type:'broker'});
-      if(!providerId)draft.providers.push(provider);
+      const provider=providers.length?providers.find(p=>p.id===providerId):createProvider({name:'Flatex',type:'broker'});
+      if(!provider)throw Error('Flatex-Anbieter nicht eindeutig.');
+      if(!providers.length)draft.providers.push(provider);
       const account=createAccount({providerId:provider.id,name:form.querySelector('input').value,type:type==='depot'?'securities':'checking',currency:'EUR'},draft);
       draft.accounts.push(account);
-      await save(draft,{resetFilter:false});
-      if(generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
-      flatexBindingAction++;flatexSimulation=null;clearNativeApproval();
-      const sameType=staging.contexts.filter(context=>context.sourceType===type);
-      if(sameType.length===1){
-       const [{sourceId}]=sameType,bindings={...flatexBindings,[sourceId]:{accountId:account.id}};
-       const saved=reviewNativeFlatexBindings(model,flatexSourceIdentities,bindings).contexts.find(context=>context.sourceId===sourceId);
-       if(saved?.accountSnapshot)flatexBindings={...bindings,[sourceId]:{accountId:account.id,confirmed:true,accountSnapshot:saved.accountSnapshot}};
-      }
+      // Reuse the standard CSV identity planner for empty positions only.
+      // No journal, bindings or source history are taken from that plan.
+      const files=flatexNativeDocuments.filter(f=>f.document.type===type).map(f=>({...f,kind:'flatex'}));
+      const identity=draftSharedImportIdentity(draft,files);
+      const positions=identity.proposed.positions;
+      if(identity.decisions.length||!positions.length||positions.some(p=>p.accountId!==account.id||p.quantityExact!=='0'||p.currency!=='EUR')||
+         identity.rows.some(row=>row.accountId!==account.id||row.status!=='new'))
+       throw Error('Keine eindeutige neue EUR-Zuordnung. Vorhandene Konten und Quellbelege prüfen.');
+      draft.positions.push(...positions);
+      const bindings={...flatexBindings,[sourceId]:{accountId:account.id}};
+      const context=reviewNativeFlatexBindings(draft,flatexSourceIdentities,bindings).contexts[index];
+      if(!context?.accountSnapshot)throw Error('Kontozuordnung nicht eindeutig.');
+      flatexProposal={draft,baseline:JSON.stringify(model),revision:portfolioStore.revision};
+      flatexBindings={...bindings,[sourceId]:{accountId:account.id,confirmed:true,accountSnapshot:context.accountSnapshot}};
+      flatexBindingAction++;flatexSimulation=null;flatexSimulationStatus='';clearNativeApproval();
+      flatexNetOpeningConfirmed=false;flatexNetClosingConfirmed=false;
       renderFlatexNative();$('flatexNativeBindings').open=true;
-      ($('flatexBindingAccount-'+missing.get(type).index)||$('flatexNativeBindings').querySelector('summary'))?.focus({preventScroll:true});
+      ($('flatexBindingAccount-'+index)||$('flatexNativeBindings').querySelector('summary'))?.focus({preventScroll:true});
      }catch(error){
       $('dialogError').textContent=error.message;$('dialogError').classList.remove('hidden');
       $('dialogError').tabIndex=-1;$('dialogError').focus({preventScroll:true});
-     }finally{button.disabled=false;}
+     }
     });
    }
   }
@@ -3568,7 +3599,7 @@ function openDetailedCSVImport(){
     const documents=flatexNativeDocuments.map((v,j)=>j===i?{...v,document}:v),docs=documents.map(f=>f.document);
     const identities=inspectNativeFlatexSourceIdentities(docs),links=inspectNativeFlatexOrderLinks(docs),amounts=auditNativeFlatexSettlementAmounts(docs);
     flatexNativeDocuments=documents;flatexSourceIdentities=identities;flatexNativeLinks=links;flatexNativeAmounts=amounts;
-    flatexBindings={};flatexBindingAction++;flatexNetSelected=[];flatexNetOpeningQuantities={};flatexNetExpectedClosing={};flatexNetClosingConfirmed=false;flatexNetOpeningConfirmed=false;flatexSimulation=null;clearNativeApproval();
+    flatexProposal=null;flatexBindings={};flatexBindingAction++;flatexNetSelected=[];flatexNetOpeningQuantities={};flatexNetExpectedClosing={};flatexNetClosingConfirmed=false;flatexNetOpeningConfirmed=false;flatexSimulation=null;clearNativeApproval();
     renderFlatexNative();$('csvReview').querySelector('[data-flatex-scope-edit="'+i+'"]').focus();
    }catch(error){$('flatexScopeStatus-'+i).textContent=error.message;}
   }));
@@ -3578,9 +3609,9 @@ function openDetailedCSVImport(){
    flatexNativeDocuments=flatexNativeDocuments.map((f,j)=>j===i?{...f,document:Object.freeze(raw)}:f);
    const docs=flatexNativeDocuments.map(f=>f.document);
    flatexSourceIdentities=inspectNativeFlatexSourceIdentities(docs);flatexNativeLinks=inspectNativeFlatexOrderLinks(docs);flatexNativeAmounts=auditNativeFlatexSettlementAmounts(docs);
-   flatexBindings={};flatexBindingAction++;flatexNetSelected=[];flatexNetOpeningQuantities={};flatexNetExpectedClosing={};flatexNetClosingConfirmed=false;flatexNetOpeningConfirmed=false;flatexSimulation=null;clearNativeApproval();renderFlatexNative();$('flatexScope-'+i).focus();
+   flatexProposal=null;flatexBindings={};flatexBindingAction++;flatexNetSelected=[];flatexNetOpeningQuantities={};flatexNetExpectedClosing={};flatexNetClosingConfirmed=false;flatexNetOpeningConfirmed=false;flatexSimulation=null;clearNativeApproval();renderFlatexNative();$('flatexScope-'+i).focus();
   }));
-  $('flatexNativeBindings').insertAdjacentHTML('afterend',flatexNativeSimulationMarkup(flatexSimulation,{mode:flatexSimulationMode,disabled:staging.stale,model}));
+  $('flatexNativeBindings').insertAdjacentHTML('afterend',flatexNativeSimulationMarkup(flatexSimulation,{mode:flatexSimulationMode,disabled:staging.stale,model:reviewModel}));
   if(['net','net-remove','net-augment','net-backfill'].includes(flatexSimulationMode)){
    const pairs=inspectFlatexNetPairs(flatexNativeDocuments.map(f=>f.document));
    const available=flatexSimulationMode==='net-remove'?pairs.pairs.filter(p=>model.bookings.some(b=>b.netSettlement?.id===p.id)):pairs.pairs;
@@ -3621,7 +3652,7 @@ function openDetailedCSVImport(){
     try{
      if(saving||busy||loadFailure||otherTabChangedPortfolio||flatexBindingStale)throw Error('Datenstand nicht aktuell.');
      await portfolioStore.assertCurrent();if(!current())return;
-     if(saving||busy||loadFailure||otherTabChangedPortfolio||result.preview.baseline!==JSON.stringify(model))throw Error('Datenstand geändert.');
+     if(saving||busy||loadFailure||otherTabChangedPortfolio||!simulationCurrent(result))throw Error('Datenstand geändert.');
      const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true,omitRetiredTotals:true}))),link=document.createElement('a');
      link.href=href;link.download='FolioLab-Backup-vor-Flatex-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),500);
      flatexNativeBackupBaseline=result.preview.baseline;
@@ -3644,18 +3675,18 @@ function openDetailedCSVImport(){
    renderFlatexNative();$('flatexSimulationMode').focus();
   });
   $('flatexSimulationRun').addEventListener('click',async()=>{
-   const generation=selectionGeneration,action=++flatexBindingAction,mode=flatexSimulationMode,baseline=JSON.stringify(model);
+   const generation=selectionGeneration,action=++flatexBindingAction,mode=flatexSimulationMode,baseline=JSON.stringify(model),revision=portfolioStore.revision;
    const current=()=>generation===selectionGeneration&&action===flatexBindingAction&&editor===importEditor&&$('editDialog').open;
    flatexSimulation=null;flatexSimulationBusy=true;flatexSimulationStatus='Stückhistorie wird geprüft.';renderFlatexNative();
    clearNativeApproval();
    try{
     if(!mode||saving||busy||loadFailure||otherTabChangedPortfolio||flatexBindingStale)throw Error('Datenstand oder Modus nicht prüfbar.');
     await portfolioStore.assertCurrent();if(!current())return;
-    if(baseline!==JSON.stringify(model)||saving||busy||loadFailure||otherTabChangedPortfolio)throw Error('Datenstand geändert.');
-    const result=prepareNativeFlatexPreview(model,flatexNativeDocuments.map(f=>f.document),flatexBindings,nativePreviewOptions(mode));
+    if(!proposalCurrent()||revision!==portfolioStore.revision||baseline!==JSON.stringify(model)||saving||busy||loadFailure||otherTabChangedPortfolio)throw Error('Datenstand geändert.');
+    const result=simulateNative(mode);
     await portfolioStore.assertCurrent();if(!current())return;
-    if(baseline!==JSON.stringify(model)||saving||busy||loadFailure||otherTabChangedPortfolio)throw Error('Datenstand geändert.');
-    flatexSimulation=result;flatexSimulationStatus=result.eligible?'Stückhistorie simuliert. Keine Übernahme.':'Simulation gesperrt: '+result.reason;
+    if(!proposalCurrent()||revision!==portfolioStore.revision||baseline!==JSON.stringify(model)||saving||busy||loadFailure||otherTabChangedPortfolio)throw Error('Datenstand geändert.');
+    flatexSimulationRevision=revision;flatexSimulation=result;flatexSimulationStatus=result.eligible?'Stückhistorie simuliert. Keine Übernahme.':'Simulation gesperrt: '+result.reason;
    }catch{
     if(!current())return;
     flatexSimulation=null;flatexBindings={};flatexBindingStale=true;flatexSimulationStatus='Datenstand nicht aktuell prüfbar – neu laden.';
@@ -3686,7 +3717,7 @@ function openDetailedCSVImport(){
     if(loadFailure||otherTabChangedPortfolio||flatexBindingStale)throw Error('Datenstand geändert.');
     await portfolioStore.assertCurrent();
     if(generation!==selectionGeneration||action!==flatexBindingAction||editor!==importEditor||!$('editDialog').open)return;
-    const current=reviewNativeFlatexBindings(model,flatexSourceIdentities,flatexBindings).contexts[i];
+    const current=reviewNativeFlatexBindings(nativeModel(),flatexSourceIdentities,flatexBindings).contexts[i];
     if(desired&&current?.sourceId===context.sourceId&&current.accountId===accountId&&!current.disabled)flatexBindings[context.sourceId]={accountId,confirmed:true,accountSnapshot:current.accountSnapshot};
     renderFlatexNative();$(control.id)?.focus();
    }catch{
@@ -3737,7 +3768,7 @@ function openDetailedCSVImport(){
   bitpandaDocument=null;bitpandaLimit=50;bitpandaMode=false;bitpandaInputs=[];bitpandaEconomics=null;
   flatexNativeDocuments=null;flatexNativeLimit=50;flatexNativeMode=source==='flatex-native';if(flatexNativeMode)importEditor.submitBlocked=true;
   flatexNativeLinks=null;flatexNativeAmounts=null;flatexOrderLimit=20;flatexLegLimits={};
-  flatexSourceIdentities=null;flatexBindings={};flatexBindingLimit=20;flatexBindingStale=false;flatexBindingAction++;
+  flatexProposal=null;flatexSourceIdentities=null;flatexBindings={};flatexBindingLimit=20;flatexBindingStale=false;flatexBindingAction++;
   flatexSimulationMode='';flatexSimulation=null;flatexSimulationBusy=false;flatexSimulationStatus='';
   clearNativeApproval();
   parsed=null;brokerImport=null;brokerAccepted=false;brokerBackupDownloaded=false;backfillRequested=false;bankEURConfirmed=false;positionOverrides={};fxRateOverrides={};skippedLines=[];
@@ -3805,6 +3836,7 @@ function openDetailedCSVImport(){
     const links=inspectNativeFlatexOrderLinks(nativeDocuments),identities=inspectNativeFlatexSourceIdentities(nativeDocuments),amounts=auditNativeFlatexSettlementAmounts(nativeDocuments);
     let stale=Boolean(loadFailure)||otherTabChangedPortfolio;try{await portfolioStore.assertCurrent();}catch{stale=true;}
     if(generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
+    if(!stale)flatexBindings=priorFlatexBindings(model,identities);
     flatexNativeLinks=links;flatexNativeAmounts=amounts;flatexSourceIdentities=identities;flatexBindingStale=stale;flatexNativeDocuments=documents;
     renderFlatexNative();return;
    }
