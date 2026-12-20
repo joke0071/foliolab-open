@@ -81,7 +81,7 @@ function details(parent,item,session,busy){
  });
 }
 
-function showItem(parent,item,session,busy){
+function showItem(parent,item,session,busy,batch){
  const {row:r,before,delta}=item;
  const card=add(parent,'article');
  add(card,'strong',statuses[item.status]+' · '+(r.name||r.symbol||r.account||'Ohne Bezeichnung'));
@@ -91,12 +91,16 @@ function showItem(parent,item,session,busy){
  if(item.previousDate)add(card,'p',item.previousDate+' → '+(r.date||'offen'));
  if(r.price)add(card,'p','Kurs · '+(item.previousPrice??'–')+' → '+(r.price.exact??'offen')+' '+(r.currency||''));
  for(const message of [...item.issues,...item.notes])add(card,'p',message);
- if(!busy && ['new','changed','price'].includes(item.status))toggle(card,'In der Vorschau berücksichtigen',item.selected,v=>session.choose(item.id,v));
+ if(!busy && ['new','changed','price'].includes(item.status)){
+  if(batch && !batch.items.includes(item))add(card,'p','Nur Vorschau · keine Übernahme');
+  else toggle(card,batch?r.account+' übernehmen':'In der Vorschau berücksichtigen',item.selected,v=>session.choose(item.id,v));
+ }
  details(card,item,session,busy);
 }
 
 // Mount only in the isolated test harness. Both pick and share supply fresh synthetic requests.
-export function mountScreenshotPreview(root,{pick,...options}){
+export function mountScreenshotPreview(root,{pick,review,...options}){
+ let saving=false,feedback=null;
  let session=null,focusImage=null,focusResult=null;
  const shadow=root.attachShadow({mode:'open'});
  add(shadow,'style',`
@@ -120,7 +124,7 @@ export function mountScreenshotPreview(root,{pick,...options}){
  const picker=pick && button(main,'Bilder auswählen',async()=>{
   const current=session;
   const batch=await pick();
-  if(batch?.length)current.select(batch);
+  if(!saving && batch?.length)current.select(batch);
  });
  const cancel=button(main,'Abbrechen',()=>session.close());
  const controls=add(main,'div');
@@ -131,7 +135,34 @@ export function mountScreenshotPreview(root,{pick,...options}){
   session.read(consent);
  });
  send.setAttribute('aria-describedby',notice.id);
+ const feedbackNode=add(main,'p');
+ feedbackNode.role='status';
+ feedbackNode.hidden=true;
  const content=add(main,'div');
+ // A detached button captures an older selection. Refuse it before any async work.
+ function action(parent,label,run,success){
+  const control=button(parent,label,async()=>{
+   if(saving || !control.isConnected || control.disabled)return;
+   saving=true;
+   main.inert=true;
+   control.disabled=true;
+   try{
+    await run();
+    feedback=success;
+    session.close();
+    open();
+   }catch{
+    // An uncertain result must be read back before any further save or undo.
+    session.close();
+    content.replaceChildren();
+    add(content,'p','Speicherfehler oder geänderter Stand. Bitte neu laden und den Bestand prüfen.').role='alert';
+   }finally{
+    main.inert=false;
+    saving=false;
+   }
+  });
+  return control;
+ }
  let consent=null;
  function open(){
   focusImage=null;
@@ -143,6 +174,7 @@ export function mountScreenshotPreview(root,{pick,...options}){
   const state=session.view();
   header.replaceChildren();
   content.replaceChildren();
+  content.oninput=null;
   if(picker){
    picker.hidden=state.closed;
    picker.disabled=state.locked;
@@ -153,13 +185,26 @@ export function mountScreenshotPreview(root,{pick,...options}){
   controls.hidden=!consent&&!state.locked;
   send.disabled=!consent;
   if(state.closed){
+   feedbackNode.hidden=true;
    notice.textContent='';
    if(state.stale)add(content,'p','Daten geändert. Bitte neu beginnen.').role='alert';
    button(content,'Neue Vorschau',open);
    return;
   }
   add(header,'h1',state.title);
-  add(header,'p','Nur Vorschau mit Testbildern. Keine Übernahme und kein Versand.');
+  add(header,'p',review?'Isolierter Testbestand · kein Versand. Depot und Wallet bleiben in der Vorschau.':
+   'Nur Vorschau mit Testbildern. Keine Übernahme und kein Versand.');
+  const batch=review?.(state);
+  if(state.images.length)feedback=null;
+  feedbackNode.hidden=!feedback;
+  feedbackNode.textContent=feedback||'';
+  if(batch?.undo){
+   const {count,createdAt,run}=batch.undo;
+   const details=add(content,'details');
+   add(details,'summary','Letzte Sammeländerung · Klarna · '+new Date(createdAt).toLocaleString('de-DE'));
+   add(details,'p',count+' Guthaben auf den Stand vor der Bestätigung zurücksetzen.');
+   action(details,'Sammeländerung rückgängig machen',run,'Letzte Sammeländerung zurückgenommen.');
+  }
   if(state.sources.length){
    const list=add(content,'details');
    add(list,'summary','Letzter bestätigter Stichtag je Quelle');
@@ -211,7 +256,8 @@ export function mountScreenshotPreview(root,{pick,...options}){
    const section=add(content,'section');
    const items=state.items.filter(i=>i.row.provider===name);
    add(section,'h2',(name||'Anbieter offen')+' · '+items.filter(i=>i.status!=='duplicate').length+' Positionen');
-   if(!state.busy && items.length)toggle(section,'Anbieter berücksichtigen',items.some(i=>i.selected),v=>session.chooseProvider(name,v));
+   const selectable=batch?items.filter(i=>batch.items.includes(i)):items;
+   if(!state.busy && selectable.length)toggle(section,'Anbieter berücksichtigen',selectable.some(i=>i.selected),v=>session.chooseProvider(name,v));
    for(const sum of state.sums.filter(i=>i.provider===name))
     add(section,'p','Bewertete Auswahl · '+sum.count+' Position(en) · '+sum.value+' '+sum.currency+' · '+sum.date);
    for(const total of state.totals.filter(i=>i.row.provider===name)){
@@ -219,13 +265,31 @@ export function mountScreenshotPreview(root,{pick,...options}){
      ' '+(total.row.reportedCurrency||'')+' '+total.issues.join(' · '));
     details(section,total,session,state.busy);
    }
-   for(const item of items.filter(i=>i.status!=='same'))showItem(section,item,session,state.busy);
+   for(const item of items.filter(i=>i.status!=='same'))showItem(section,item,session,state.busy,batch);
    const same=items.filter(i=>i.status==='same');
    if(same.length){
     const list=add(section,'details');
     add(list,'summary','Unverändert · '+same.length);
     same.forEach(i=>showItem(list,i,session,state.busy));
    }
+  }
+  if(batch && !state.busy){
+   if(state.images.some(i=>i.status!=='done'))add(content,'p','Vor der Bestätigung bitte alle Bilder klären.');
+   else if(batch.confirm){
+    const panel=add(content,'section');
+    add(panel,'h2','Auswahl am '+state.date+' · Klarna');
+    for(const {row,before} of batch.selected)
+     add(panel,'p',row.account+' · '+(before??'Neu')+' → '+row.quantity.exact+' EUR');
+    add(panel,'p','Nur diese Guthaben werden zusammen gespeichert. Rücknahme der letzten Änderung bis zu 24 Stunden möglich.');
+    const confirm=action(panel,batch.selected.length+' Guthaben bestätigen',batch.confirm,'Ausgewählte Guthaben gespeichert.');
+    const warning=add(panel,'p');
+    warning.role='alert';
+    content.oninput=event=>{
+     if(event.target.type==='checkbox')return;
+     confirm.disabled=true;
+     warning.textContent='Geänderte Eingaben zuerst prüfen.';
+    };
+   }else add(content,'p',batch.issue||'Keine ausgewählten Guthaben zur Übernahme.');
   }
   if(state.missing.length){
    const list=add(content,'details');
@@ -234,5 +298,5 @@ export function mountScreenshotPreview(root,{pick,...options}){
   }
  }
  open();
- return {share:requests=>session.share(requests),close:()=>session.close()};
+ return {share:requests=>{if(!saving)session.share(requests);},close:()=>{if(!saving)session.close();}};
 }
