@@ -12,18 +12,18 @@ import {previewBookingCSV} from './booking-csv.js';
 import {combineUnifiedBitcoinDocuments,previewUnifiedBitcoin,confirmUnifiedBitcoin} from './unified-bitcoin.js';
 import {previewKrakenImport,confirmKrakenImport} from './kraken-import.js';
 import {markCashGap} from './csv-holdings.js';
-import {BITPANDA_SOURCE,bitpandaProductStream,bitpandaEarnStream,bitpandaPositionCompatible,bitpandaTime,previewBitpandaImport,confirmBitpandaImport,prepareBitpandaSourcePlan} from './bitpanda-import.js';
+import {BITPANDA_SOURCE,requiresFiatCreditProof,bitpandaProductStream,bitpandaEarnStream,bitpandaPositionCompatible,bitpandaTime,previewBitpandaImport,confirmBitpandaImport,prepareBitpandaSourcePlan} from './bitpanda-import.js';
 import {inspectFlatexNetPairs,inspectFlatexFundingGroups,withRetainedFlatexDepot} from './flatex-net-settlement.js';
 import {knownFlatexFollowup,prepareNativeFlatexPreview} from './flatex-backfill.js';
 import {openingOverlap,openingOverlapText,journalOpeningIndex,KRAKEN_FIAT_EXCHANGE} from './transactions.js';
 import {sourceDigest,bookingOwnership,csvAssetIdentity,krakenAssetCode,planCSVSourceIdentities,importWasDeleted,sourceUnmodified,inspectNativeFlatexSourceIdentities} from './import-identity.js';
-import {backup,safeImport,createProvider,createAccount,createPosition,createImportedEURCash,validateWallet} from './model.js';
+import {backup,safeImport,blankModel,createProvider,createAccount,createPosition,createImportedEURCash,validateWallet} from './model.js';
 import {flatexMixedActionReason,nativeFlatexColumns,nativeFlatexScope} from './flatex-native.js';
 import {detectFlatexCSV} from './flatex-import.js';
 import {KRAKEN_LEDGER_CONFLICT,prepareKrakenSourcePlan} from './kraken-source-plan.js';
 import {KRAKEN_SOURCE} from './kraken-withdrawal-evidence.js';
 import {FX_UNKNOWN} from './fx-state.js';
-import {canonicalBitpandaType,isBitpandaAssetCode} from './bitpanda-preview.js';
+import {bitpandaBookingIssues,canonicalBitpandaType,isBitpandaAssetCode} from './bitpanda-preview.js';
 import {csvHeaderKey} from './csv-records.js';
 import {normalizeWalletIdentifier} from './wallet-identity.js';
 import {applyJournalCostReplay,ledgerQuantityAudit,nextJournalSequence} from './transactions.js';
@@ -51,6 +51,31 @@ export function canReviewSharedImport(documents){
 }
 const packageKind=kind=>['bittr','ledger'].includes(kind)?'bitcoin':['kraken-trades','kraken-fx'].includes(kind)?'kraken':kind;
 
+// One provider must have a distinct position for every required stream.
+// This checks capacity only. The user must still choose and confirm the bindings.
+function coversExchangeStreams(model,provider,source,streams){
+ if(!streams.size)return false;
+ const owners=new Set(model.bookings.filter(b=>b.importSource?.sourceId===source).map(b=>b.positionId));
+ const known=new Set(model.positions.filter(p=>owners.has(p.id)).map(p=>p.providerId));
+ const accounts=new Map(model.accounts.map(a=>[a.id,a]));
+ const capacity=new Map();
+ for(const p of model.positions){
+  const account=accounts.get(p.accountId);
+  if(account?.providerId!==p.providerId||p.wallet?.enabled||p.managementSource==='wallet'||p.representedByPositionId)continue;
+  if(p.kind==='cash'&&account.currency!==p.currency)continue;
+  if(!['cash','crypto'].includes(p.kind)||p.currency!=='EUR'&&
+     !(provider==='kraken'&&p.kind==='cash'&&p.currency==='USD'))continue;
+  const role=p.kind==='cash'?'cash:'+p.currency:'crypto:'+p.symbol;
+  if(!capacity.has(p.providerId))capacity.set(p.providerId,new Map());
+  const available=capacity.get(p.providerId);
+  available.set(role,(available.get(role)??0)+1);
+ }
+ const needed=new Map();
+ for(const role of streams.values())needed.set(role,(needed.get(role)??0)+1);
+ return model.providers.some(p=>(known.size?known.has(p.id):sourceMatch(provider,p.name))&&
+  [...needed].every(([role,n])=>(capacity.get(p.id)?.get(role)??0)>=n));
+}
+
 // Only an existing assignment context can use the joint review. A first import
 // still needs the journal planner to create positions and match transfers.
 export function mixedReviewTargets(model,documents){
@@ -75,6 +100,34 @@ export function mixedReviewTargets(model,documents){
  if(providers.has('kraken')&&!matches('kraken',v=>holdings.some(p=>p.kind==='cash'?p.currency===v.asset:
   p.kind==='crypto'&&p.currency==='EUR'&&p.symbol===krakenAssetCode(v.asset))))return false;
  if(providers.has('bitpanda')&&!matches('bitpanda',v=>holdings.some(p=>bitpandaPositionCompatible(p,v.Asset,v['Asset class']==='Fiat'?'cash':'crypto'))))return false;
+ // Keep malformed selections in the existing rejection path. Never retry a
+ // rejected shared plan through the journal's independent-group planner.
+ if(!canReviewSharedImport(documents))return true;
+ const inputs=kind=>documents.filter(d=>packageKind(d.kind)===kind).map(d=>d.document);
+ const kraken=providers.has('kraken')?prepareKrakenSourcePlan(inputs('kraken')):null;
+ const bitpanda=providers.has('bitpanda')?prepareBitpandaSourcePlan(inputs('bitpanda'),model):null;
+ if(kraken?.conflicts||kraken?.groups.some(g=>g.issues.length)||
+    bitpanda?.groups.some(r=>r.conflict||bitpandaBookingIssues(r).length))return true;
+ // A missing target must not bypass the same cross-file conflict guard as
+ // the shared editor, including conflicts from other providers in the batch.
+ const retainConflict=()=>draftSharedImportIdentity(blankModel(),documents).rows.some(r=>r.status==='source-conflict');
+ if(bitpanda){
+  // Only the journal review can collect the separate gross/fee/net receipt.
+  if(bitpanda.groups.some(requiresFiatCreditProof))return retainConflict();
+  const streams=new Map();
+  for(const r of bitpanda.groups){
+   if(r.ignoreReason)continue;
+   streams.set(r.streamId,(r.values['Asset class']==='Fiat'?'cash:':'crypto:')+r.asset);
+   if(r.cashStreamId)streams.set(r.cashStreamId,'cash:'+r.values.Fiat);
+   if(r.earnStreamId)streams.set(r.earnStreamId,'crypto:'+r.asset);
+  }
+  if(!coversExchangeStreams(model,'bitpanda',BITPANDA_SOURCE,streams))return retainConflict();
+ }
+ if(kraken){
+  const streams=new Map(kraken.observations.map(({streamId,values:v})=>
+   [streamId,(v.subclass==='fiat'?'cash:':'crypto:')+v.asset]));
+  if(!coversExchangeStreams(model,'kraken',KRAKEN_SOURCE,streams))return retainConflict();
+ }
  return true;
 }
 export function sharedImportSources(documents){

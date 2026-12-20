@@ -31,6 +31,33 @@ test('joint review requires distinct provider groups and matching targets, inclu
  assert.equal(previewSharedImport(restored,sources,choices).changed,false);
  assert.equal(JSON.stringify(m),initial);
 });
+test('mixed dispatch preserves the journal credit proof and requires all provider streams',async()=>{
+ const {bitpandaCreditWallet,bitpandaCreditFile,bitpandaDependentPurchase,kraken}=await import('./p0-multi-csv-fixture.mjs');
+ const docs=files=>readSharedImportFiles(files.map(({name,buffer})=>({name,bytes:buffer}))).documents;
+ const credit=docs([bitpandaCreditFile(),kraken(false)]);
+ const trade=docs([bitpandaCreditFile([bitpandaDependentPurchase]),kraken(false)]);
+ const {m,files}=fixture();
+ for(const model of [bitpandaCreditWallet(),m]){
+  const before=JSON.stringify(model);
+  assert.equal(mixedReviewTargets(model,credit),false);
+  const offer=planBookingFileSelection(model,credit,{}).findings.find(f=>f.fiatCredit).fiatCredit;
+  assert.deepEqual([offer.gross,offer.fee,offer.net],['100.75','0.25','100.5']);
+  assert.equal(JSON.stringify(model),before);
+ }
+ assert.equal(mixedReviewTargets(m,trade),true);
+ assert.equal(mixedReviewTargets(bitpandaCreditWallet(),trade),false);
+ for(const id of ['p0','p1','bp0','bp1']){
+  // The other exchange still has both ETH and EUR. Neither can fill this gap.
+  const model={...m,positions:m.positions.filter(p=>p.id!==id)};
+  assert.equal(mixedReviewTargets(model,trade),false);
+ }
+ const earn={name:'earn.csv',buffer:Buffer.from(krakenCSV([{txid:'SYN-EARN',refid:'SYN-REWARD',type:'earn',subtype:'reward',
+  asset:'ETH',wallet:'earn',amount:'1',fee:'0',balance:'1',feecurrency:'ETH'}]))};
+ const dual=docs([bitpandaCreditFile([bitpandaDependentPurchase]),kraken(false),earn]);
+ assert.equal(mixedReviewTargets(m,dual),false);
+ const conflicting=readSharedImportFiles([files[4],{name:'changed.csv',text:files[4].text.replace('spot,-100','spot,-101')}]).documents;
+ assert.equal(mixedReviewTargets(m,[credit[0],...conflicting]),true,'conflicting sources stay in the shared rejection path');
+});
 test('picker plan offers a documented Flatex occurrence without another financial event',async()=>{
  const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
  const {prepareFlatexNetPreview}=await import('../src/flatex-net-settlement.js');
