@@ -49,23 +49,14 @@ const tabs={
 const byId=id=>document.getElementById(id);
 function bindCSVHistory(){
  byId('catalogEntry').insertAdjacentHTML('beforebegin',`
-  <details id="csvHistory" class="advanced-apis source-detail" data-view-title="CSV-Historie (optional)">
-   <summary><span class="settings-glyph" data-summary-icon="history" aria-hidden="true"></span>
-    <span class="settings-summary"><strong>CSV-Historie (optional)</strong><small>Flatex-Depot lokal prüfen</small></span></summary>
-   <p>Für die Wertpapierumsätze bei <strong>Flatex</strong> genügt die Depot-CSV. Die Konto-CSV ist optional und dient nur dem separaten Cash-Abgleich. Diese Vorschau verarbeitet keine Konto-CSV.</p>
-   <p>Für die lokale Vorschau brauchst du zusätzlich eine <code>config.json</code> mit Anfangs- und Schlussbestand, Stichtagen und EUR-Tageskursen. Für die Historie ab 01.01.2025 belege den Anfangsbestand zum 31.12.2024. Es wird nichts gespeichert.</p>
-   <div class="button-row">
-    <button type="button" class="btn tonal" id="openDepotPreview">Flatex-Vorschau öffnen</button>
-    <button type="button" class="btn outline" id="skipCSVHistory">Überspringen</button>
-   </div>
-   <p class="small-help">Ledger Live dient zum Vergleich mit der Wallet-Historie. Bittr kann BTC-Käufe belegen. Beide Quellen sind optional. Du brauchst keine Exporte von Kraken oder Bitpanda.</p>
-  </details>`);
- byId('skipCSVHistory').onclick=()=>byId('sectionParent').click();
- return byId('csvHistory');
+  <button id="csvHistory" type="button" data-view-title="CSV-Historie" aria-haspopup="dialog" aria-controls="editDialog">
+   <span class="settings-glyph" data-summary-icon="history" aria-hidden="true"></span>
+   <span class="settings-summary"><strong>CSV importieren</strong><small>Optionale Historie prüfen</small></span>
+  </button>`);
 }
 export function createSectionViews({nav,title,description}){
- const csvHistory=bindCSVHistory();
- const entries=[...document.querySelectorAll('[data-view-title]')];
+ bindCSVHistory();
+ const entries=[...document.querySelectorAll('[data-view-title]:not(button)')];
  const roots=new Map();
  for(const [page,items] of Object.entries(tabs)){
   for(const [id] of items)roots.set(id,page==='more'?byId(id).closest('.panel'):id==='historyDiagram'?byId('historyOverview'):byId(id));
@@ -88,11 +79,6 @@ export function createSectionViews({nav,title,description}){
  }
  function show(page,id,parentTitle,parentDescription,{empty=false}={}){
   const items=tabs[page],target=resolve(page,id);
-  if(current===csvHistory&&target!==current){
-   // Discard only this preview when leaving its view. The destination owns focus.
-   const dialog=byId('depotPreview')?.closest('dialog[open]');
-   if(dialog)closeModal(dialog,{restoreFocus:false});
-  }
   if(current&&current!==target&&current instanceof HTMLDetailsElement)current.open=false;
   current?.classList.remove('section-current');
   for(const el of obscured.splice(0))el.classList.remove('section-obscured');

@@ -1,137 +1,287 @@
-// Run against the local app on port 4173 with Playwright.
+// Only synthetic local inputs. Fulfil static files in memory, deny other requests.
 import assert from 'node:assert/strict';
+import {existsSync} from 'node:fs';
 import {chromium} from 'playwright';
 import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import {twoFixture} from './flatex-two-fill-fixture.mjs';
+import {depot,flatexCash} from './p0-multi-csv-fixture.mjs';
+import {writeBookingCSV} from '../src/booking-csv.js';
 
-const browser=await chromium.launch();
+const base='http://127.0.0.1:4173/';
+const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
 const isin='IE00SYNTH001',start='1999-01-01',end='1999-01-03';
-const config={method:'securities',start,end,opening:{[isin]:'1'},closing:{[isin]:{quantity:'3',price:'12'}},
- prices:{[isin]:[[start,10],['1999-01-02',11]]}};
 const buy={5:'1',7:'Ausführung ORDER Kauf '+isin+' 123',8:'A',9:'10'};
 const other={...buy,7:'Ausführung ORDER Kauf '+isin+' 124',8:'B'};
 const csv=(name,rows)=>({name,mimeType:'text/csv',buffer:Buffer.from(nativeFlatexCSV('depot',rows))});
 const a=csv('a.csv',Array(500).fill(buy)),b=csv('b.csv',[buy,other]);
+const issues=[];
+const results=new Map();
+const read=p=>p.evaluate(async()=>{
+ const {openPortfolioDB}=await import('/src/atomic-storage.js');
+ const db=await openPortfolioDB();
+ try{
+  const store=db.transaction('records').objectStore('records');
+  const get=req=>new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error);});
+  const [keys,values]=await Promise.all([get(store.getAllKeys()),get(store.getAll())]);
+  return {records:Object.fromEntries(keys.map((key,i)=>[key,values[i]])),local:{...localStorage}};
+ }finally{db.close();}
+});
+const ready=p=>p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+const transactions=p=>p.evaluate(()=>window.trace);
+const economic=m=>({
+ positions:m.positions.map(p=>[p.accountId,p.isin,p.quantityExact,p.costBasisExact]).sort(),
+ bookings:m.bookings.map(b=>[b.importSource?.externalId,b.date,b.type,b.quantityExact,b.amountExactEUR,b.feeEUR,b.importSource?.sourceId]).sort(),
+ journal:m.journalEntries.map(e=>[e.postings.map(({id,...posting})=>posting),e.evidenceIds]).sort(),
+ bindings:m.csvSourceState?.bindings,links:m.csvSourceState?.links
+});
+async function scenario(width,entry,seeded=false){
+ const ctx=await browser.newContext({viewport:{width,height:width===320?568:844},hasTouch:true,serviceWorkers:'block'});
+ const requests=[];
+ await ctx.route('**/*',route=>{
+  const req=route.request(),url=new URL(req.url()),path=url.pathname==='/'?'index.html':url.pathname.slice(1);
+  if(url.origin!==new URL(base).origin||req.method()!=='GET'||! /^(src\/|icons\/|index\.html$|styles\.css$|manifest\.webmanifest$)/.test(path)||!existsSync(path)){
+   issues.push(['blocked',url.origin,path]);return route.abort();
+  }
+  requests.push(path);return route.fulfill({path});
+ });
+ await ctx.addInitScript(()=>{
+  window.trace=[];
+  const put=IDBObjectStore.prototype.put,txs=new Map();
+  IDBObjectStore.prototype.put=function(value,key){
+   if(this.name==='records'){
+    if(!txs.has(this.transaction))txs.set(this.transaction,txs.size+1);
+    window.trace.push([txs.get(this.transaction),key.split('/')[0]]);
+    if(key==='portfolio'&&window.failOnce){window.failOnce=false;this.transaction.abort();throw new DOMException('Test voll','QuotaExceededError');}
+   }
+   return put.apply(this,arguments);
+  };
+ });
+ const p=await ctx.newPage(),el=s=>p.locator(s);
+ p.setDefaultTimeout(6000);
+ const choosers=[];
+ p.on('filechooser',f=>choosers.push(f));
+ p.on('pageerror',err=>issues.push(err.message));
+ p.on('download',()=>issues.push('unexpected download'));
+ const focus=selector=>p.evaluate(s=>document.activeElement===document.querySelector(s)&&document.activeElement.getClientRects().length>0,selector);
+ const closed=()=>el('#editDialog').waitFor({state:'hidden'});
+ const fit=async()=>assert.ok(await p.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],#dialogFields,#setupDialog:not([hidden])')].every(x=>x.scrollWidth<=x.clientWidth+1)));
+ const pick=async(trigger,files)=>{
+  const before=choosers.length;
+  const [chooser]=await Promise.all([p.waitForEvent('filechooser'),el(trigger).tap()]);
+  assert.equal(choosers.length,before+1);assert.equal(await chooser.element().getAttribute('id'),'csvFile');
+  assert.equal(await el('dialog[open]').count(),1);assert.ok(await focus('#dialogTitle'));
+  assert.equal(await el('#editDialog input[type=file]').count(),1);
+  await chooser.setFiles(files);
+ };
+ const summary=async()=>{await el('[data-csv-summary]').filter({hasText:/Format erkannt · flatex/i}).waitFor();await fit();};
+ async function check(files,expected,prices=start+' 10\n1999-01-02 11\n'+end+' 12'){
+  if(files)await el('#csvFile').setInputFiles(files);
+  await el('#depotPreview > summary').click();
+  assert.equal(await el('#depotResult .chart-plot').count(),0);
+  assert.match(await el('#depotPreview').innerText(),/Depot-CSV.*Konto-CSV ist optional.*Cash-Abgleich/s);
+  assert.match(await el('#depotPreview').innerText(),/keine Exporte von Kraken oder Bitpanda/);
+  assert.doesNotMatch(await el('#editDialog').innerText(),/config\.json/i);
+  assert.equal(await el('#depotStart').evaluate(node=>node.form),null);
+  const before=requests.length;
+  await el('#depotCheck').click();assert.match(await el('#depotStatus').innerText(),/Stichtage/);
+  await el('#depotStart').fill(start);await el('#depotEnd').fill(end);
+  await el('[data-opening]').fill('1');await el('[data-closing]').fill('3');
+  await el('[data-prices]').fill(prices);await el('#depotCheck').click();
+  assert.match(await el('#depotStatus').innerText(),expected);
+  assert.deepEqual(requests.slice(before),[]);
+  await fit();
+ }
+ const source='#csvHistory',booking='#openCSVImport';
+ try{
+  await p.goto(base);await ready(p);
+  if(seeded){
+   await p.evaluate(async model=>{
+    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+    const s=new PortfolioStorage();await s.initialize();await s.save(model);s.close();
+   },twoFixture().model);
+   await p.reload();await ready(p);
+  }
+  const before=await read(p);
+  assert.equal(await el('#openDepotPreview,#depotConfig,#depotFiles').count(),0);
+  const at=async name=>{
+   if(name==='setup'){
+    await el('#dashboardAddAsset').tap();assert.ok(await focus('#setupTitle'));await fit();
+    await p.evaluate(()=>{window.host=document.querySelector('dialog[open]');window.host.addEventListener('close',()=>window.hostClosed=true);});
+    await el('#setupManual summary').tap();await el('#setupType').selectOption('fixed');
+    await el('#setupDialog [name=quantity]').fill('2000');await fit();
+    const alt='#setupDialog [data-setup=csv]';
+    p.once('dialog',d=>d.dismiss());await el(alt).tap();
+    assert.equal(await el('#setupDialog [name=quantity]').inputValue(),'2000');assert.equal(choosers.length,0);
+    p.once('dialog',d=>d.accept());return alt;
+   }
+   const target=name==='source'?'more':'bookings';
+   await el('#mobileNav [data-page='+target+']:visible,#sidebarNav [data-page='+target+']:visible').tap();
+   if(name==='source')await el('#sectionNav [data-section=moreSources]').click();
+   return name==='source'?source:booking;
+  };
+  if(entry==='manual'){
+   await el('#dashboardRestore').tap();
+   const [backup]=await Promise.all([p.waitForEvent('filechooser'),el('#setupDialog [data-setup=local]').tap()]);
+   assert.equal(await backup.element().getAttribute('id'),'backupFile');
+   await closed();
+   await el('#dashboardAddAsset').tap();await el('#setupManual summary').tap();
+   await el('#setupType').selectOption('fixed');
+   const action=k=>el('#setupDialog [data-setup='+k+']');
+   await el('#setupDialog [name=date]').fill('2025-04-10');
+   await el('#setupDialog [name=quantity]').fill('2000');
+   await action('review').tap();await fit();await action('depot').tap();
+   assert.match(await el('#setupDialog [role=alert]').innerText(),/bestätigen/);
+   await action('back').tap();assert.equal(await el('#setupDialog [name=quantity]').inputValue(),'2000');
+   await action('review').tap();await el('#setupDialog [name=approved]').check();
+   assert.deepEqual(await read(p),before);assert.deepEqual(await transactions(p),[]);
+   await action('depot').tap();await closed();
+   await p.waitForFunction(()=>document.activeElement.id==='totalValue');
+   const stored=await read(p),m=JSON.parse(stored.records.portfolio.raw);
+   assert.deepEqual(await transactions(p),[[1,'portfolio']]);
+   assert.equal(m.positions[0].quantityExact,'2000');assert.equal(m.openingPositions[0].setupObservation,true);
+   assert.deepEqual(m.bookings,[]);assert.deepEqual(m.externalCashFlows,[]);
+   await p.reload();await ready(p);assert.deepEqual((await read(p)).records,stored.records);
+   assert.deepEqual(issues,[]);
+   console.log('PASS',width,entry,'backup picker isolated, back, approval required, one observation, no order, reload');
+   return;
+  }
+  const trigger=await at(entry);
+  if(entry==='drop'){
+   await el('#bookingsPage').evaluate((target,bytes)=>{
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([Uint8Array.from(bytes)],'b.csv',{type:'text/csv'}));
+    target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+   },Array.from(b.buffer));
+   assert.equal(choosers.length,0);
+  }else await pick(trigger,b);
+  await summary();
+  if(entry==='setup')assert.ok(await p.evaluate(()=>window.host===document.querySelector('dialog[open]')&&!window.hostClosed));
+  if(entry==='source'&&seeded){
+   await check(null,/3 Kalendertage/);
+   await p.keyboard.press('Escape');await closed();
+   await p.waitForFunction(()=>document.activeElement.id==='csvHistory');
+   assert.deepEqual(await read(p),before);
+   await pick(source,b);await summary();await p.goBack();await closed();
+   await p.waitForFunction(()=>{
+    const el=document.activeElement,r=el.getBoundingClientRect();
+    return el.matches('#sectionNav [aria-current=page]')&&r.top>=0&&r.bottom<=innerHeight&&
+     el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+   });
+   assert.equal(await el('#depotPreview').count(),0);
+   assert.deepEqual(await read(p),before);
+   await el('#sectionNav [data-section=moreSources]').click();
+   await pick(source,b);await summary();
+   assert.equal(await el('#depotResult .chart-plot').count(),0);
+   await check([a],/500 Zeilen.*gestoppt.*Bestandsabweichung/);
+   for(const files of [[a,b],[b,a],[a,b,b]]){
+    await check(files,/3 Kalendertage/);
+    assert.match(await el('#depotResult').innerText(),/36,00/);
+    const plot=el('#depotResult .chart-plot');await plot.press('ArrowLeft');
+    assert.ok(await plot.locator('.chart-tooltip').isVisible());
+   }
+   await check([b,csv('c.csv',[{...buy,9:'9'}])],/TA-Nr/);
+   await check([b],/Kurs fehlt/,end+' 12');
+   assert.equal(await el('#depotResult .chart-plot').count(),0);
+   assert.ok(await el('#saveDialog').isEnabled());
+   await el('#cancelDialog').click();await closed();
+   assert.ok(await focus(source));assert.deepEqual(await read(p),before);
+   await pick(source,b);await summary();await check(null,/3 Kalendertage/);
+   await p.reload();await ready(p);assert.deepEqual(await read(p),before);
+   await pick(source,b);await summary();
+  }
+  if(entry==='bookings'&&!seeded){
+   await el('#cancelDialog').click();await closed();assert.ok(await focus(booking));
+   await pick(booking,[depot,flatexCash]);await summary();
+   assert.equal(await el('#depotPreview').count(),1);
+   await el('#cancelDialog').click();await closed();assert.deepEqual(await read(p),before);
+   await pick(booking,b);await summary();
+  }
+  assert.deepEqual(await read(p),before);assert.deepEqual(await transactions(p),[]);
+  if(entry==='setup'&&width===320){
+   await p.evaluate(()=>window.failOnce=true);await el('#saveDialog').click();await el('#dialogError').waitFor();
+   assert.deepEqual(await read(p),before);
+   assert.deepEqual(await transactions(p),[[1,'booking-undo'],[1,'portfolio']]);
+   await p.evaluate(()=>window.trace=[]);
+  }
+  if(entry==='drop'&&width===390){
+   const competitor=await ctx.newPage();await competitor.goto(base+'?page=bookings');await ready(competitor);
+   const [chooser]=await Promise.all([competitor.waitForEvent('filechooser'),competitor.locator(booking).click()]);
+   await chooser.setFiles(csv('first.csv',[buy]));
+   await competitor.locator('#saveDialog:enabled').click();
+   await competitor.locator('#editDialog').waitFor({state:'hidden'});
+   const other=await read(p);assert.equal(JSON.parse(other.records.portfolio.raw).bookings.length,1);
+   await competitor.close();await el('#saveDialog').tap();
+   await el('#csvAnalysisStatus').filter({hasText:/anderen Tab/}).waitFor();
+   assert.deepEqual(await read(p),other);assert.deepEqual(await transactions(p),[]);
+   // The first fill is now a protected position. An incremental backfill is
+   // not approved by this test. The old two-fill plan must be unreachable.
+   assert.match(await el('[data-csv-summary]').innerText(),/0 Buchungen neu.*offene Prüfgruppe/);
+   assert.ok(await el('#saveDialog').isHidden());
+   await el('#cancelDialog').click();await closed();
+   assert.deepEqual(await read(p),other);
+   await p.reload();await ready(p);await el('#undoBookingAction').tap();
+   await el('#undoBookingAction').waitFor({state:'hidden'});
+   assert.equal(JSON.parse((await read(p)).records.portfolio.raw).bookings.length,0);
+   assert.deepEqual(issues,[]);
+   console.log('PASS',width,entry,'other tab committed one fill, stale plan blocked, winner undo intact');
+   return;
+  }
+  if(entry==='source'&&!seeded&&width===390){
+   const competitor=await ctx.newPage();await competitor.goto(base);await ready(competitor);
+   await competitor.evaluate(async()=>{
+    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+    const s=new PortfolioStorage();const model=await s.initialize();
+    await s.save(model);s.close();
+   });
+   await competitor.close();
+   const other=await read(p);
+   await el('#saveDialog').tap();
+   await el('#csvAnalysisStatus').filter({hasText:/anderen Tab/}).waitFor();
+   assert.deepEqual(await read(p),other);assert.deepEqual(await transactions(p),[]);
+  }
+  const initial=await read(p);
+  if(entry==='setup'){
+   // A second submit in the same turn cannot consume the approval twice.
+   await el('#editorForm').evaluate(f=>{f.requestSubmit();f.requestSubmit();});
+  }else await el('#saveDialog').tap();
+  await closed();
+  const saved=await read(p),r=saved.records.portfolio,m=JSON.parse(r.raw);
+  assert.equal(r.revision,(initial.records.portfolio?.revision??0)+1);
+  const writes=await transactions(p);assert.equal(new Set(writes.map(w=>w[0])).size,1);
+  assert.deepEqual(writes.map(w=>w[1]).sort(),['booking-undo','portfolio']);
+  assert.deepEqual(m.bookings.map(x=>[x.type,x.quantityExact,x.amountExactEUR]),[['buy','1','10'],['buy','1','10']]);
+  const reference=results.get(seeded);if(reference)assert.deepEqual(economic(m),reference);else results.set(seeded,economic(m));
+  const snapshot=saved.records['booking-undo/'+r.bookingUndo.entries[0].id];
+  assert.ok(snapshot);
+  await p.goto(base+'?page=bookings');await ready(p);await p.reload();await ready(p);
+  assert.deepEqual((await read(p)).records,saved.records);
+  await pick(booking,b);await closed();assert.match(await el('#bookingImportResult').innerText(),/0 Änderungen/);
+  assert.deepEqual((await read(p)).records,saved.records);assert.deepEqual(await transactions(p),[]);
+  await el('#undoBookingAction').tap();await el('#undoBookingAction').waitFor({state:'hidden'});
+  const undone=await read(p);assert.equal(undone.records.portfolio.revision,r.revision+1);
+  assert.deepEqual(JSON.parse(undone.records.portfolio.raw),JSON.parse(snapshot.raw));
+  if(!seeded&&entry==='bookings'){
+   const exchange={name:'exchange.csv',mimeType:'text/csv',buffer:Buffer.from(writeBookingCSV(m))};
+   await pick(booking,exchange);
+   await el('#csvReview').filter({hasText:'2 Buchungen mit Referenzen'}).waitFor();
+   assert.deepEqual(await read(p),undone);
+   await el('#saveDialog').click();await closed();
+   const exchanged=await read(p);assert.deepEqual(economic(JSON.parse(exchanged.records.portfolio.raw)),economic(m));
+   await pick(booking,exchange);
+   await el('#csvReview').filter({hasText:'0 Änderungen'}).waitFor();
+   assert.ok(await el('#saveDialog').isHidden());await el('#cancelDialog').click();
+   assert.deepEqual(await read(p),exchanged);
+   console.log('PASS',width,'exchange auto-recognized, restored economics and repeat without write');
+  }
+  assert.deepEqual(issues,[]);
+  console.log('PASS',width,entry,seeded?'existing':'empty','atomic revision',r.revision,'reload, 0 new, undo',undone.records.portfolio.revision);
+ }catch(err){
+  console.error(width,entry,seeded,issues,p.url(),(await el('dialog[open]').allInnerTexts()).join(' ').slice(0,650),await transactions(p));throw err;
+ }finally{await ctx.close();}
+}
 try{
  for(const width of [320,390,1280]){
-  const page=await browser.newPage({viewport:{width,height:850}});
-  const ready=()=>page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
-  const storage=()=>page.evaluate(async()=>{
-   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
-   const db=await openPortfolioDB();
-   try{return [await readPortfolioRecord(db),{...localStorage}];}finally{db.close();}
-  });
-  const run=async(files,options=config)=>{
-   await page.setInputFiles('#depotConfig',{name:'config.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(options))});
-   await page.setInputFiles('#depotFiles',files);
-   assert.equal(await page.locator('#depotResult .chart-plot').count(),0);
-   await page.click('#depotCheck');
-   await page.locator('#depotStatus').filter({hasText:/gestoppt|Kalendertage/}).waitFor();
-   return page.innerText('#depotStatus');
-  };
-  await page.goto('http://127.0.0.1:4173/');
-  await ready();
-  await page.evaluate(async model=>{
-   await navigator.serviceWorker.ready;
-   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
-   const s=new PortfolioStorage();await s.initialize();await s.save(model);s.close();
-  },twoFixture().model);
-  await page.reload();await ready();
-  const before=await storage();
-  assert.ok(before[0]);
-  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
-  assert.equal(await page.locator('#bookingsPage #openDepotPreview').count(),0);
-  assert.equal(await page.getByRole('button',{name:'Flatex-Depot importieren',includeHidden:true}).count(),0);
-  const csvImport=page.getByRole('button',{name:'CSV importieren',exact:true});
-  const chooser=page.waitForEvent('filechooser');
-  await csvImport.click();
-  assert.equal(await page.innerText('#dialogTitle'),'CSV importieren');
-  await (await chooser).setFiles(b);
-  assert.match(await page.locator('[data-csv-summary]').innerText(),/Format erkannt · flatex/i);
-  await page.click('#cancelDialog');
-  assert.ok(await page.locator('#editDialog').isHidden());
-  assert.deepEqual(await storage(),before);
-  await page.locator('#mobileNav [data-page=more]:visible,#sidebarNav [data-page=more]:visible').click();
-  await page.locator('#sectionNav [data-section=moreSources]').click();
-  const requests=[];
-  const track=r=>requests.push([r.method(),r.url()]);
-  const entry=page.locator('#csvHistory > summary');
-  const skip=page.locator('#csvHistory').getByRole('button',{name:'Überspringen',exact:true});
-  const focused=locator=>locator.evaluate(el=>el===document.activeElement&&el.getClientRects().length>0);
-  const backToSources=async()=>{
-   await page.setInputFiles('#depotFiles',b);
-   assert.equal(await page.locator('#depotFiles').evaluate(el=>el.files.length),1);
-   await page.goBack();
-   await page.waitForSelector('#depotPreview',{state:'detached',timeout:5000});
-   assert.equal(new URL(page.url()).hash,'#moreSources');
-   assert.ok(await page.locator('#editDialog').isHidden());
-   const sources=page.locator('#sectionNav [data-section=moreSources][aria-current=page]');
-   assert.ok(await sources.evaluate(el=>{
-    const rect=el.getBoundingClientRect();
-    const center=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
-    return el===document.activeElement&&rect.top>=0&&rect.bottom<=innerHeight&&el.contains(center);
-   }),'Browser Back should focus the visible Quellen tab at '+width);
-   assert.deepEqual(await storage(),before);
-  };
-  await entry.press('Enter');
-  assert.match(await page.innerText('#csvHistory'),/Depot-CSV.*Konto-CSV ist optional.*Cash-Abgleich.*verarbeitet keine Konto-CSV/s);
-  assert.match(await page.innerText('#csvHistory'),/keine Exporte von Kraken oder Bitpanda/);
-  await skip.press('Enter');
-  assert.ok(await focused(entry));
-  assert.equal(await page.locator('#editDialog').isVisible(),false);
-  assert.deepEqual(await storage(),before);
-  await entry.press('Enter');
-  const preview=page.locator('#csvHistory').getByRole('button',{name:'Flatex-Vorschau öffnen',exact:true});
-  assert.equal(await page.locator('#openDepotPreview').count(),1);
-  const open=async()=>{
-   await entry.click();
-   await preview.click();
-  };
-  // Let the new view render (including its favicon) before measuring dialog requests.
-  await preview.scrollIntoViewIfNeeded();
-  await preview.press('Enter');
-  page.on('request',track);
-  assert.ok(await focused(page.locator('#dialogTitle')));
-  assert.match(await page.innerText('#depotPreview'),/verarbeitet keine Konto-CSV/);
-  assert.ok(await page.locator('#saveDialog').isHidden());
-  assert.deepEqual(await page.locator('#depotPreview input').evaluateAll(fields=>fields.map(f=>f.id)),['depotFiles','depotConfig']);
-  await page.click('#depotCheck');
-  assert.match(await page.innerText('#depotStatus'),/config.json/);
-  assert.match(await run([a,b]),/3 Kalendertage/);
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('#depotPreview',{state:'detached'});
-  assert.ok(await focused(preview));
-  page.off('request',track);
-  assert.deepEqual(await storage(),before);
-  assert.deepEqual(requests,[]);
-  await preview.press('Enter');
-  await backToSources();
-  await open();
-  assert.equal(await page.locator('#depotFiles').evaluate(el=>el.files.length),0);
-  await backToSources();
-  await open();
-  page.on('request',track);
-  assert.match(await run([a]),/500 Zeilen.*gestoppt.*Bestandsabweichung/);
-  for(const files of [[a,b],[b,a],[a,b,b]]){
-   assert.match(await run(files),/3 Kalendertage/);
-   assert.match(await page.innerText('#depotResult'),/36,00/);
-   const plot=page.locator('#depotResult .chart-plot');
-   await plot.press('ArrowLeft');
-   assert.ok(await plot.locator('.chart-tooltip').isVisible());
-   assert.ok(await page.locator('#editDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
-  }
-  assert.match(await run([b,csv('c.csv',[{...buy,9:'9'}])]),/TA-Nr/);
-  assert.match(await run([b],{...config,prices:{}}),/Kurs fehlt/);
-  assert.equal(await page.locator('#depotResult .chart-plot').count(),0);
-  await page.click('#cancelDialog');
-  await page.waitForSelector('#depotPreview',{state:'detached'});
-  assert.ok(await focused(preview));
-  page.off('request',track);
-  assert.deepEqual(requests,[]);
-  assert.deepEqual(await storage(),before);
-  await preview.click();await run([a,b]);
-  await page.reload();await ready();
-  assert.deepEqual(await storage(),before);
-  await page.close();
+  for(const entry of ['manual','drop','setup','bookings','source'])if(width!==1280)await scenario(width,entry);
+  for(const entry of ['bookings','source'])await scenario(width,entry,true);
  }
 }finally{await browser.close();}

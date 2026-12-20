@@ -4504,7 +4504,7 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 #depotPreview .field input{min-width:0;max-width:100%}
 #depotStatus:not(:empty){margin-block:16px;padding:12px;border-inline-start:3px solid var(--primary);line-height:1.5}
 #depotResult .chart-y-labels,#depotResult .chart-x-labels{color:var(--ink)}
-#openDepotPreview,#depotCheck{max-width:100%;height:auto;min-height:44px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#depotCheck{max-width:100%;height:auto;min-height:44px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 
 /* Initial portfolio setup. The same indicator controls move back to Markt. */
 #dashboardPage #onboarding:not(.hidden){
@@ -4536,6 +4536,13 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 #setupDialog .setup-check input{width:20px;height:20px;flex:none}
 #setupDialog .setup-step{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:.875rem;color:var(--muted)}
 #setupDialog .setup-step strong{color:var(--primary)}
+#setupImages:empty,#setupDepotTotal:empty{display:none}
+#setupManual>summary{cursor:pointer;min-height:44px;padding-block:12px;font-weight:650;color:var(--primary)}
+#setupManual .setup-manual-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#setupDialog [data-setup=csv],#setupManual :is([data-setup=edit],[data-setup=remove]){
+ justify-self:start;min-height:44px;padding:0;border:0;background:transparent;color:var(--primary);
+ font:inherit;font-size:.875rem;text-align:start;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere;cursor:pointer
+}
 #setupDialog .setup-warning{padding:10px;border-left:3px solid var(--primary);background:var(--tonal);color:var(--on-tonal)}
 #setupDialog [role=alert]:empty,#setupDialog [hidden]{display:none}
 #setupDialog figure{margin:0;min-width:0}
@@ -4548,3 +4555,14 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
  #setupDialog .setup-grid{grid-template-columns:minmax(0,1fr)}
  #setupDialog .setup-box{padding:10px}
 }
+
+#editDialog> :is(#editorForm,#setupDialog)[hidden]{display:none}
+#editDialog:has(>#setupDialog:not([hidden])){--dialog-width:700px;overflow:auto}
+#setupDialog:not([hidden]){display:flex;flex-direction:column;gap:16px;min-height:0}
+#csvHistory{display:flex;align-items:center;gap:12px;text-align:start;min-height:64px;font:inherit;color:inherit;cursor:pointer}
+#csvHistory .settings-summary{display:grid;gap:3px}
+#csvHistory small{color:var(--muted)}
+#depotPreview{min-width:0;overflow-wrap:anywhere}
+#depotPreview :is(fieldset,textarea){min-width:0;width:100%;max-width:100%}
+#depotPreview fieldset{margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:12px}
+#depotPreview textarea{min-height:80px}
