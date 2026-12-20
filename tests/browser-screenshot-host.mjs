@@ -1,12 +1,40 @@
-// Requires the #727 commit locally (git fetch origin refs/pull/727/head).
-// SETUP_BINARY=/usr/bin/chromium node tests/browser-screenshot-host.mjs
+// From the repository root with Playwright and Chromium available:
+// 1. Explicit online preparation, once per checkout (origin = FolioLab Open):
+// git fetch --no-tags --no-recurse-submodules --depth=1 origin refs/pull/727/head:refs/foliolab/tests/screenshot-727
+// 2. Offline run. The test verifies the pinned commit and all inputs before launch:
+// SETUP_BINARY="$(command -v chromium)" node tests/browser-screenshot-host.mjs
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {chromium} from 'playwright';
 
 const origin='https://preview.invalid';
 const offline='b501f29603e94b528c68098346bc3935bc31db06';
-const fromDraft=path=>execFileSync('git',['show',offline+':'+path],{encoding:'utf8'});
+const ref='refs/foliolab/tests/screenshot-727';
+// Partial clones must not fetch missing blobs implicitly.
+const localGit=(...args)=>execFileSync('git',args,{
+ encoding:'utf8',stdio:['ignore','pipe','pipe'],
+ env:{...process.env,GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:'',GIT_NO_REPLACE_OBJECTS:'1'}
+});
+const inputs=new Map();
+let problem='Lokaler Test-Ref '+ref+' fehlt oder ist nicht lesbar.';
+try{
+ const actual=localGit('rev-parse','--verify',ref+'^{commit}').trim();
+ if(actual!==offline){
+  console.error('Falscher Stand für #727. Erwartet '+offline+', gefunden '+actual+'. Test abgebrochen.');
+  process.exit(1);
+ }
+ const modules=['index','transport','web-selection','normalize','contract','compare'];
+ for(const path of ['tests/fixtures/screenshot-v1.json',...modules.map(name=>'packages/screenshot-preview/'+name+'.js')]){
+  problem='Testdatei '+path+' fehlt oder ist nicht lesbar.';
+  inputs.set(path,localGit('cat-file','blob',offline+':'+path));
+ }
+}catch{
+ console.error(problem+' Benötigt wird #727 bei '+offline+'.');
+ console.error('Vorbereitung im Repository-Stamm mit folgendem Befehl');
+ console.error('git fetch --no-tags --no-recurse-submodules --depth=1 origin refs/pull/727/head:'+ref);
+ process.exit(1);
+}
+const {chromium}=await import('playwright');
+const fromDraft=path=>inputs.get(path);
 const {cases}=JSON.parse(fromDraft('tests/fixtures/screenshot-v1.json'));
 const fixture=id=>cases.find(c=>c.id===id).response;
 const types={html:'text/html',js:'text/javascript',css:'text/css',woff2:'font/woff2',
