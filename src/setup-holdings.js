@@ -73,10 +73,28 @@ export const reportedValue=row=>row.reportedCurrency?row.reported+' '+row.report
 export const hasHoldingsHistory=m=>Boolean(m.positions.length||m.bookings.length||m.journalEntries.length||
  m.openingPositions.length||m.externalCashFlows.length||m.snapshots.length);
 
+// Restored accounts and providers can have identical display names. Keep
+// the local order for presentation only. A selection always binds the ID.
+export function holdingMatches(model,providerName,accountName){
+ const known=providerExact(providerName);
+ const providers=model.providers.filter(p=>norm(p.name)===norm(providerName)||known&&known===providerExact(p.name));
+ const accounts=model.accounts.filter(a=>norm(a.name)===norm(accountName)&&providers.some(p=>p.id===a.providerId));
+ return {providers,accounts,ambiguous:providers.length>1||accounts.length>1};
+}
+export function depotQualifier(model,account){
+ if(account?.type!=='securities')return '';
+ const provider=model.providers.find(p=>p.id===account.providerId);
+ if(!provider)return '';
+ const {providers,accounts}=holdingMatches(model,provider.name,account.name);
+ const peers=accounts.filter(a=>a.providerId===provider.id&&a.type==='securities');
+ const ordinal=(list,id,label)=>list.length>1?' · '+label+' '+(list.findIndex(x=>x.id===id)+1)+' von '+list.length:'';
+ return ordinal(providers,provider.id,'Anbieter')+ordinal(peers,account.id,'Depot');
+}
+
 // The existing journal, cash flows, imported statements and prior history are never rewritten.
-export function prepareHoldings(source,input){
+export function prepareHoldings(source,input,selectedAccounts=[]){
  if(hasHoldingsHistory(source))throw Error('Es gibt bereits Bestände oder eine Historie. Vorhandene Daten bleiben erhalten.');
- return planHoldings(source,input);
+ return planHoldings(source,input,null,selectedAccounts);
 }
 
 // A single existing EUR savings account can receive its first observation.
@@ -125,7 +143,7 @@ export function prepareDepotAddition(source,{date,rows,images=[]},accountId){
  return planHoldings(source,{date,rows},{account,provider});
 }
 
-function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},target){
+function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},target,selectedAccounts=[]){
  if(!validCalendarDate(date)||date>localToday())throw Error('Bitte den belegten Stichtag bis heute angeben.');
  if(target&&source.openingPositions.some(o=>o.setupObservation&&o.asOf!==date))
   throw Error('Weitere Bestandsnachweise benötigen denselben Stichtag wie bei der Einrichtung.');
@@ -151,9 +169,19 @@ function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},t
     throw Error('Depotsumme ohne Tausendertrennzeichen neu eingeben.');
    if(!accountName||accountName.length>100)throw Error('Kontonamen prüfen.');
    if(!POSITION_CURRENCIES.includes(currency))throw Error('Kurswährung prüfen.');
-   const provider=target?.provider??draft.providers.find(p=>norm(p.name)===norm(providerName)||
-    (providerExact(providerName)&&providerExact(providerName)===providerExact(p.name)));
-   const prior=target?.account??(provider&&draft.accounts.find(a=>a.providerId===provider.id&&norm(a.name)===norm(accountName)));
+   let provider=target?.provider,prior=target?.account;
+   if(!target){
+    const {providers,accounts,ambiguous}=holdingMatches(draft,providerName,accountName);
+    const id=selectedAccounts[index];
+    if(ambiguous||id){
+     prior=accounts.find(a=>a.id===id&&a.type==='securities');
+     if(!id||!ambiguous||row.type!=='etf'||row.image||!prior)
+      throw Error('Anbieter oder Konto nicht eindeutig. Bitte das passende Depot auswählen oder die Namen unter „Mehr“ prüfen.');
+     provider=providers.find(p=>p.id===prior.providerId);
+    }else{
+     [provider]=providers;[prior]=accounts;
+    }
+   }
    if(prior&&(cash&&!target||prior.type!==accountType))throw Error('Dieser Kontoname ist vergeben. Jeden Vertrag einzeln benennen.');
    const cashTerms=fixed?{version:1,fixedTerm:true,status:'unknown',outcome:'unconfirmed',
     startDate:row.startDate||null,maturityDate:row.maturityDate||null}:null;

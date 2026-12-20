@@ -4,6 +4,7 @@ import {escapeHTML,number,safeNumber,POSITION_CURRENCIES as currencies} from './
 import {cryptoChoices,loadTopCrypto,loadAllCrypto,loadFundCatalog,loadFundCatalogPersistent,searchFundCatalog} from './instrument-catalog.js';
 import {loadSecurityDirectories,searchSecurityDirectories} from './security-catalog.js';
 import {buildAssetWizardDraft,onboardingAccountFits,resolveOnboardingAccount} from './asset-wizard-core.js';
+import {depotQualifier} from './setup-holdings.js';
 import {OPENING_BOUNDARIES} from './transactions.js';
 import {createDialogDiscardGuard} from './dialog-discard.js';
 import {economicFormGuidance} from './economic-form-ui.js';
@@ -144,10 +145,11 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   const m=getModel(),provider=m.providers.find(p=>p.id===state.providerId),account=chosenAccount();
   const compatible=account&&fits(account),unresolved=state.contextInvalid||account&&!compatible;
   const providerChoices=[...m.providers.map(x=>[x.id,x.name]),['__new__','+ Neuen Anbieter anlegen']];
+  const accountLabel=a=>a.name+(security?depotQualifier(m,a):'');
   const accountChoices=m.accounts.filter(a=>fits(a)||a.id===state.accountId)
    .sort((a,b)=>Number(b.providerId===state.providerId)-Number(a.providerId===state.providerId))
-   .map(a=>[a.id,[m.providers.find(p=>p.id===a.providerId)?.name,a.name,a.currency].filter(Boolean).join(' · ')]);
-  const accountSummary=compatible?[provider?.name,account.name,account.currency].filter(Boolean).join(' · '):'Konto oder Depot auswählen';
+   .map(a=>[a.id,[m.providers.find(p=>p.id===a.providerId)?.name,accountLabel(a),a.currency].filter(Boolean).join(' · ')]);
+  const accountSummary=compatible?[provider?.name,accountLabel(account),account.currency].filter(Boolean).join(' · '):'Konto oder Depot auswählen';
   const newAccount=state.accountId==='__new__',newProvider=state.providerId==='__new__';
   const showStorage=state.accountOpen||!compatible;
   const existingCash=cash&&compatible?m.positions.find(p=>p.kind==='cash'&&p.accountId===account.id&&p.currency===state.currency&&!p.wallet?.enabled):null;
@@ -556,7 +558,8 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
    state.kind=kind||(['wallet','exchange'].includes(explicit?.type)?'crypto':['checking','savings'].includes(explicit?.type)?'cash':'etf');
    state.category=categoryFor(state.kind);state.booking=booking;state.mode=booking?type||'':'opening';
    [state.accountName,state.accountType]=defaultAcc(state.kind);state.providerType=defaultProviderType(state.kind);
-   const preferred=resolveOnboardingAccount(m,{accountId,kind:state.kind});
+   let preferred=resolveOnboardingAccount(m,{accountId,kind:state.kind});
+   if(!explicit&&offer&&state.category==='securities'&&depotQualifier(m,preferred))preferred=null;
    state.contextInvalid=accountId!==undefined&&!preferred;
    state.providerId=preferred?.providerId||(!m.providers.length&&!state.contextInvalid?'__new__':'');
    state.accountId=preferred?.id||(state.providerId==='__new__'?'__new__':'');

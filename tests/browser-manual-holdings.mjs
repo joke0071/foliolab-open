@@ -69,9 +69,91 @@ async function run(width,entry){
   await action('depot').evaluate(b=>{b.click();b.click();});await el('#editDialog').waitFor({state:'hidden'});
   return read(p);
  };
+ // Keep the same depot draft open in a second tab across the actual commit.
+ const staleDraft=async button=>{
+  const stale=await context.newPage();stale.setDefaultTimeout(8000);stale.on('pageerror',e=>errors.push(e.message));
+  await stale.goto(base);await ready(stale);
+  await stale.locator('#providerOverview summary.provider-row').first().tap();
+  await stale.locator(button+':visible').tap();await stale.locator('#setupType').selectOption('etf');
+  const cutoff=stale.locator('#setupDialog [name=date]');
+  if(await cutoff.isEditable())await cutoff.fill(date);
+  await stale.locator('#setupDialog [name=name]').fill('Stale ETF');await stale.locator('#setupDialog [name=quantity]').fill('1');
+  await stale.locator('[data-setup=review]').tap();await stale.locator('#setupDialog [name=approved]').check();
+  return async winner=>{
+   await stale.locator('[data-setup=depot]').evaluate(b=>{b.click();b.click();});
+   await stale.locator('#setupDialog [role=alert]').filter({hasText:/Tab|Datenstand/}).waitFor();
+   assert.deepEqual(await read(stale),winner);assert.deepEqual(await stale.evaluate(()=>window.writes),[]);await stale.close();
+  };
+ };
  const reload=async()=>{await p.reload();await ready(p);await p.evaluate(()=>window.writes=[]);};
  try{
   await p.goto(base);await ready(p);assert.deepEqual(await read(p),{});
+  if(['twins','providers','populated'].includes(entry)){
+   const filled=entry==='populated',providers=entry==='providers',kind=providers?'Anbieter':'Depot';
+   await p.evaluate(async({filled,providers,date})=>{
+    const {createProvider,createAccount,backup,safeImport}=await import('/src/model.js');
+    const {buildAssetWizardDraft}=await import('/src/asset-wizard-core.js');
+    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+    const s=new PortfolioStorage(),m=await s.initialize({deferNew:true});
+    for(let i=0;i<2;i++){
+     if(!i||providers)m.providers.push(createProvider({name:'Flatex',type:'broker'}));
+     m.accounts.push(createAccount({name:'Depot',providerId:m.providers.at(-1).id,type:'securities'},m));
+    }
+    const first=m.accounts[0];
+    const seed=filled?buildAssetWizardDraft(m,{providerId:first.providerId,accountId:first.id,kind:'etf',
+     name:'Earlier fund',symbol:'SYN',quantity:'2',currentPrice:'7',currency:'EUR',mode:'opening',date}).draft:m;
+    seed.settings.lastAccountId=first.id;
+    await s.save(safeImport(JSON.parse(backup(seed,{includeHistory:true}))));s.close();
+   },{filled,providers,date});
+   await reload();const before=await read(p),m=JSON.parse(before.portfolio.raw),second=m.accounts[1];
+   const choice=el('[data-depot-choice] select'),suffix=kind+' 2 von 2';
+   if(filled){
+    assert.equal(m.bookings[0].type,'deliver_in');assert.equal(m.externalCashFlows[0].amountEUR,null);
+    await el('#mobileNav [data-page=positions]').tap();await el('#addWizard').tap();
+    assert.equal(await el('#wizardHoldings').count(),0);
+    assert.match(await el('#wizardAccount').innerText(),/Depot 1 von 2.*Depot 2 von 2/s);
+    await el('#wizardAccount').selectOption(second.id);await el('#wizardHoldings').tap();await el('#setupType').waitFor();
+    assert.ok((await el('#setupDialog').innerText()).includes(suffix));await action('cancel').tap();
+    await el('#mobileNav [data-page=dashboard]').tap();await el('#providerOverview summary.provider-row').tap();
+    const buttons=el('#providerOverview [data-action=add-holdings]');
+    assert.deepEqual(await buttons.allTextContents(),['Bestand ergänzen · Depot 1 von 2','Bestand ergänzen · Depot 2 von 2']);
+    await buttons.nth(1).tap();await etf('New fund');await field('date').fill(date);
+    assert.equal(await choice.count(),0);assert.ok(!await field('account').isEditable());
+    p.once('dialog',d=>d.accept());await p.keyboard.press('Escape');await el('#editDialog').waitFor({state:'hidden'});
+    assert.ok(await buttons.nth(1).evaluate(b=>document.activeElement===b));
+    await buttons.nth(1).tap();await etf('New fund');await field('date').fill(date);
+   }else{
+    await el('#dashboardAddAsset').tap();await el('#setupManual summary').tap();
+    await field('date').fill(date);await etf('New fund');
+    assert.equal(await choice.inputValue(),'');await fit();
+    await action('review').tap();await el('#setupDialog [role=alert]').filter({hasText:'nicht eindeutig'}).waitFor();
+    assert.equal(await field('approved').count(),0);
+    await choice.selectOption({index:1});await field('account').fill('Other');assert.equal(await choice.count(),0);
+    await field('account').fill('Depot');assert.equal(await choice.inputValue(),'');
+    await choice.evaluate(s=>{
+     s.add(s.options[2].cloneNode(true));s.selectedIndex=3;s.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    await action('review').tap();assert.equal(await field('approved').count(),0);
+    await choice.selectOption({index:2});
+   }
+   await action('review').tap();await field('approved').waitFor();await fit();
+   const preview=await el('#setupDialog .setup-body').innerText();
+   assert.ok(preview.includes('Depot · '+suffix));assert.ok(!m.accounts.some(a=>preview.includes(a.id)));
+   await action('depot').evaluate(b=>b.click());assert.deepEqual(await read(p),before);assert.deepEqual(await writes(),[]);
+   await field('approved').check();
+   const checkStale=filled?await staleDraft('[data-action=add-holdings][data-id="'+second.id+'"]'):null;
+   const stored=await commit(),after=JSON.parse(stored.portfolio.raw);
+   if(checkStale)await checkStale(stored);
+   assert.equal(stored.portfolio.revision,before.portfolio.revision+1);
+   assert.equal((await writes()).filter(k=>k==='portfolio').length,1);
+   assert.equal(after.positions.at(-1).accountId,second.id);assert.equal(after.positions.at(-1).providerId,second.providerId);
+   assert.deepEqual(after.positions.slice(0,-1),m.positions);
+   for(const key of ['accounts','providers','bookings','journalEntries','externalCashFlows'])assert.deepEqual(after[key],m[key]);
+   await reload();assert.deepEqual(await read(p),stored);await undoFromBookings(p);
+   await p.waitForFunction(()=>document.getElementById('toast').textContent.includes('rückgängig gemacht'));
+   assert.equal((await read(p)).portfolio.raw,before.portfolio.raw);
+   assert.deepEqual(errors,[]);console.log('PASS',width,entry,'restore, unambiguous review, second depot, reload, undo');return;
+  }
   if(entry==='cashPositions'||entry==='cashMore'){
    const prompts=[];
    let discard=false;
@@ -294,22 +376,9 @@ async function run(width,entry){
    if(entry!=='positions')assert.ok(await el(button+':visible').evaluate(b=>document.activeElement===b));
    await enter();await etf('ETF A');await sample();await approve();
    assert.deepEqual(await read(p),first);assert.deepEqual(await writes(),[]);
-   // Keep the same depot draft open in a second tab across the actual commit.
-   let stale;
-   if(entry==='dashboard'){
-    stale=await context.newPage();stale.setDefaultTimeout(8000);stale.on('pageerror',e=>errors.push(e.message));
-    await stale.goto(base);await ready(stale);
-    await stale.locator('#providerOverview summary.provider-row').first().tap();
-    await stale.locator(button+':visible').tap();await stale.locator('#setupType').selectOption('etf');
-    await stale.locator('#setupDialog [name=name]').fill('Stale ETF');await stale.locator('#setupDialog [name=quantity]').fill('1');
-    await stale.locator('[data-setup=review]').tap();await stale.locator('#setupDialog [name=approved]').check();
-   }
+   const checkStale=entry==='dashboard'?await staleDraft(button):null;
    const second=await commit(),next=JSON.parse(second.portfolio.raw);
-   if(stale){
-    await stale.locator('[data-setup=depot]').tap();
-    await stale.locator('#setupDialog [role=alert]').filter({hasText:/Tab|Datenstand/}).waitFor();
-    assert.deepEqual(await read(stale),second);assert.deepEqual(await stale.evaluate(()=>window.writes),[]);await stale.close();
-   }
+   if(checkStale)await checkStale(second);
    assert.equal(second.portfolio.revision,2);assert.equal(second.portfolio.bookingUndo.entries.length,2);
    assert.equal(next.positions[3].accountId,m.accounts[1].id);
    assert.deepEqual(effects(next)[3],[effects(m)[0][0],'Depot B',...effects(m)[0].slice(2)]);
@@ -334,5 +403,5 @@ async function run(width,entry){
  }finally{await context.close();}
 }
 try{
- for(const width of [320,390])for(const entry of ['deposit','delivery','setup','dashboard','more','positions','cashPositions','cashMore','booking'])await run(width,entry);
+ for(const width of [320,390])for(const entry of ['twins','providers','populated','deposit','delivery','setup','dashboard','more','positions','cashPositions','cashMore','booking'])await run(width,entry);
 }finally{await browser.close();}

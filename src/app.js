@@ -897,9 +897,10 @@ function renderPeriodChange(wealth,visible){
   $('dashboardChange').textContent=change.value;$('dashboardChangeHint').textContent=change.note;
 }
 function manualHoldingsAction(account){
- if(!manualHoldings(account))return '';
+ const offer=manualHoldings(account);
+ if(!offer)return '';
  return '<button type="button" class="link-button" data-action="add-holdings"'+
-  (account?' data-id="'+esc(account.id)+'" aria-label="Bestand ergänzen · '+esc(account.name)+'"':'')+'>Bestand ergänzen</button>';
+  (account?' data-id="'+esc(account.id)+'" aria-label="Bestand ergänzen · '+esc(account.name+offer.qualifier)+'"':'')+'>Bestand ergänzen'+esc(offer.qualifier||'')+'</button>';
 }
 function renderDashboard(){
  const model=currentHoldings();

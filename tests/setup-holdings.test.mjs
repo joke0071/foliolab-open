@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {prepareHoldings,prepareDepotAddition,prepareSavingsAddition,setupNumber,possibleOverlap,depotEvidence} from '../src/setup-holdings.js';
 import {imageSuggestions} from '../src/setup-images.js';
-import {blankModel,createAccount,backup,migratePortfolio,totalExactEUR} from '../src/model.js';
+import {blankModel,createProvider,createAccount,backup,migratePortfolio,totalExactEUR} from '../src/model.js';
 import {encryptBackup,decryptBackup} from '../src/crypto-backup.js';
 import {historicalQuantityRows} from '../src/historical-position-value.js';
 import {executeTransaction,appendCSVTransaction,openingOverlap,ledgerQuantityAudit} from '../src/transactions.js';
@@ -219,6 +219,22 @@ test('depot totals consider all images of the same account and date, independent
  assert.equal(depotEvidence([a,image(2,'100,00')],date).conflicts.length,0);
  assert.equal(depotEvidence([a,image(2,'125','Nord','03.05.2025')],date).suggested,'100');
  assert.deepEqual(depotEvidence([a,image(2,'125','Süd')],date),{conflicts:[],suggested:''});
+});
+
+test('ambiguous providers never create or select a depot by name, even with only one matching account',()=>{
+ const m=blankModel();
+ for(const name of ['Flatex','flatex.at'])m.providers.push(createProvider({name,type:'broker'}));
+ const second=createAccount({name:etf.account,type:'securities',providerId:m.providers[1].id},m);
+ m.accounts.push(second);
+ const before=JSON.stringify(m),plan=(row,id)=>prepareHoldings(m,{date,rows:[row]},[id]);
+ for(const row of [etf,{...etf,accountId:second.id},{...etf,account:'Another depot'}])
+  assert.throws(()=>plan(row),/nicht eindeutig/);
+ assert.throws(()=>plan(etf,m.providers[0].id),/nicht eindeutig/);
+ assert.throws(()=>plan({...etf,image:1},second.id),/nicht eindeutig/);
+ const {draft}=plan(etf,second.id);
+ assert.equal(draft.positions[0].accountId,second.id);
+ assert.deepEqual(draft.accounts,m.accounts);
+ assert.equal(JSON.stringify(m),before);
 });
 
 test('manual depot additions keep the original cutoff, account and journal and reject overlap',()=>{

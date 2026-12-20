@@ -1,7 +1,7 @@
 import {escapeHTML as e,POSITION_CURRENCIES} from './model.js';
 import {localToday,normalizeCashTerms} from './cash-terms.js';
 import {prepareHoldings,prepareDepotAddition,prepareSavingsAddition,savingsObservationType,supplementTermDates,
- hasHoldingsHistory,setupTypes,possibleOverlap,reportedValue,depotEvidence} from './setup-holdings.js';
+ hasHoldingsHistory,holdingMatches,depotQualifier,setupTypes,possibleOverlap,reportedValue,depotEvidence} from './setup-holdings.js';
 import {validCalendarDate} from './transactions.js';
 import {readScreenshot,rasterImage} from './setup-images.js';
 
@@ -31,6 +31,7 @@ function editRow(row,i,target){
   '<div class="setup-grid">'+
   (row.dateChoices?input('sourceDate','Stichtag dieser Zeile',row.sourceDate,'type="date"'):'')+
   input('account',row.type==='fixed'?'Vertragsname':'Konto oder Depot',row.account,target?'readonly':'maxlength="100"')+
+  (!target&&!row.image&&row.type==='etf'?'<label class="field" data-depot-choice hidden></label>':'')+
   (cash?'':input('name','Bezeichnung',row.name,'maxlength="110"')+
    (crypto?input('symbol','Token',row.symbol,'maxlength="32"')+input('network','Netzwerk',row.network,'maxlength="60"'):
     input('isin',row.isinChoices?'ISIN':'ISIN (optional)',row.isin,'maxlength="12"')))+
@@ -108,6 +109,29 @@ function depotComparison(view,target,binding,model){
 
 export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDrive,commit,finish},mountPreview){
  let state=null,saving=false;
+ const selectedDepots=new WeakMap();
+ function depotChoice(row){
+  const slot=find('[data-depot-choice]');
+  if(!slot)return;
+  slot.replaceChildren();slot.hidden=true;
+  const model=getModel(),{accounts,ambiguous}=holdingMatches(model,setupTypes.etf[0],row.account);
+  const depots=accounts.filter(a=>a.type==='securities');
+  if(!ambiguous||!depots.length)return;
+  const select=document.createElement('select');
+  select.add(new Option('Bitte wählen',''));
+  const choices=new Map();
+  for(const a of depots){
+   const option=new Option(a.name+depotQualifier(model,a),String(choices.size+1));
+   choices.set(option,a.id);
+   select.add(option);option.selected=selectedDepots.get(row)===a.id;
+  }
+  select.addEventListener('change',()=>{
+   if(!dialog.contains(select)||state.plan||state.manual!==row)return;
+   selectedDepots.set(row,choices.get(select.selectedOptions[0]));
+   state.dirty=true;
+  });
+  slot.append('Zuordnung nicht eindeutig · Depot auswählen',select);slot.hidden=false;
+ }
  const find=selector=>dialog.querySelector(selector);
  const step={isDirty:()=>Boolean(state?.dirty||state?.pendingProposal),isBusy:()=>saving,clear};
  function clear(){
@@ -206,7 +230,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
  }
  function entry(){
   const {rows,images,target}=state;
-  return (state.manualOnly?'<p>'+(target?'Bestand für '+e(target.provider)+' · '+e(target.account)+'. Bereits erfasste Positionen bleiben unverändert.':
+  return (state.manualOnly?'<p>'+(target?'Bestand für '+e(target.provider)+' · '+e(target.account+target.qualifier)+'. Bereits erfasste Positionen bleiben unverändert.':
    'Erfasse den belegten Bestand ohne Käufe oder Zahlungsflüsse.')+'</p>':'<p>Erfasse Positionen von Hand oder wähle mehrere Screenshots. Die Bilder bleiben auf diesem Gerät und werden nach dem Schließen verworfen.</p>'+
    '<label class="field"><span>'+ (images.length?'Screenshot ergänzen':'Screenshots auswählen')+
    '</span><input name="images" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>'+
@@ -226,7 +250,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
     (group.name==='Flatex'&&state.depotTotal?'<p>Geprüfte Depotsumme · '+e(state.depotTotal)+' EUR</p>':'')+
     group.items.map(({p,account,network,index,value:n})=>{
      const r=state.rows[index];
-     return '<div class="setup-box" data-row="'+index+'"><strong>'+e(account.name)+' · '+e(p.name)+'</strong>'+
+     return '<div class="setup-box" data-row="'+index+'"><strong>'+e(account.name+depotQualifier(state.plan.draft,account))+' · '+e(p.name)+'</strong>'+
       '<small>'+source(r)+'</small><p>'+e([p.isin,p.symbol,network].filter(Boolean).join(' · '))+'</p>'+
       '<p>'+e(p.quantityExact)+(p.kind==='cash'?' EUR':' × '+(r.price?e(p.priceExact)+' '+p.currency:'Kurs offen'))+' · '+value(n)+'</p>'+
       (r.reported?'<p>Gegenwert im Bild · '+e(reportedValue(r))+'</p>':'')+
@@ -253,6 +277,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   if(mountPreview&&state.plan){
    for(const el of dialog.querySelectorAll('[name=approved],[data-setup=depot],[data-setup=sources]'))el.disabled=true;
   }
+  if(!state.plan&&state.manual)depotChoice(state.manual);
   previews();dialog.scrollTop=0;dialog.closest('dialog').scrollTop=0;
   if(state.reading&&find('[name=images]'))find('[name=images]').disabled=true;
   (find(focus||'#setupTitle')||find('#setupTitle')).focus();
@@ -323,8 +348,14 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   const el=event.target,key=el.name;
   if(!key||key==='approved'||key==='images')return;
   const group=el.closest('[data-row]');
+  if(!group&&!['date','partial','depotTotal'].includes(key))return;
+  if(state.plan&&!['startDate','maturityDate'].includes(key))return;
   const target=group?state.rows[Number(group.dataset.row)]:state;
   target[key]=el.type==='checkbox'?el.checked:el.value;
+  if(key==='account'&&group){
+   selectedDepots.delete(target);
+   if(target===state.manual)depotChoice(target);
+  }
   if(key==='date')find('#setupDepotTotal').innerHTML=totalField();
   if(key==='currency')group.querySelector('[name=fx]').closest('div').hidden=!el.value||el.value==='EUR';
   if(state.plan)find('[name=approved]').checked=false;
@@ -411,15 +442,18 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
     const rows=state.rows.map(row=>({...row,startDate:null,maturityDate:null}));
     const input={...state,rows};
     const prepare=state.cashOnly?prepareSavingsAddition:prepareDepotAddition;
-    state.plan=state.target?prepare(getModel(),input,state.target.id):prepareHoldings(getModel(),input);
+    state.plan=state.target?prepare(getModel(),input,state.target.id):prepareHoldings(getModel(),input,state.rows.map(r=>selectedDepots.get(r)));
     return render();
    }
    if(!['depot','sources'].includes(key)||!state.plan)return;
    if(mountPreview)throw Error('Nur Vorschau. Der Bestand bleibt unverändert.');
    if(!find('[name=approved]').checked)throw Error('Bitte den geprüften Bestand ausdrücklich bestätigen.');
    const {draft,groups}=state.plan;
-   for(const group of groups)for(const {index,account} of group.items){
-    const row=state.rows[index];
+   for(const group of groups)for(const {index,account,p} of group.items){
+    const row=state.rows[index],bound=state.target?.id??selectedDepots.get(row);
+    if(bound&&(account.id!==bound||p.accountId!==bound||!getModel().accounts.some(a=>
+     a.id===bound&&a.providerId===p.providerId&&a.name===account.name)))
+     throw Error('Depotzuordnung geändert. Bitte erneut prüfen.');
     if(row.type==='fixed'){
      try{account.cashTerms=state.target?supplementTermDates(state.target.terms,row,state.date):
       normalizeCashTerms({...account.cashTerms,startDate:row.startDate||null,maturityDate:row.maturityDate||null});}
@@ -450,8 +484,9 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   if(!type)return;
   const provider=model.providers.find(p=>p.id===account.providerId);
   if(!provider)return;
-  const target={type,id:account.id,account:account.name,provider:provider.name,terms:account.cashTerms,
+  const qualifier=depotQualifier(model,account);
+  const target={type,id:account.id,account:account.name,provider:provider.name,qualifier,terms:account.cashTerms,
    date:model.openingPositions.find(o=>o.setupObservation)?.asOf};
-  return {hint:setupTypes[type][3]+' · '+provider.name+' · '+account.name,open:()=>open(false,{manualOnly:true,target,cashOnly})};
+  return {qualifier,hint:setupTypes[type][3]+' · '+provider.name+' · '+account.name+qualifier,open:()=>open(false,{manualOnly:true,target,cashOnly})};
  };
 }
