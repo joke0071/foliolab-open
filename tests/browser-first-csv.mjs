@@ -198,16 +198,21 @@ export async function firstCSV(browser,base){
 
 export async function concurrentCSVUndo(browser,base){
  const context=await browser.newContext();
+ const errors=[];
  const bookings=new URL('?page=bookings',base).href;
  const importFile=async(page,file)=>{
+  page.on('pageerror',error=>errors.push(file.name+' pageerror: '+error.message));
+  page.on('console',message=>{
+   if(message.type()==='error')errors.push(file.name+' console: '+message.text());
+  });
   await page.goto(bookings);await ready(page);
   await pick(page,file,'#openCSVImport');
   await page.getByRole('button',{name:'Importieren',exact:true}).click();await closed(page);
   await page.locator('#undoBookingAction').waitFor();
  };
- const undo=async(page,message)=>{
+ const undo=async page=>{
   await page.locator('#undoBookingAction').click();
-  await page.locator('#toast').filter({hasText:message}).waitFor();
+  await page.locator('#toast:not(.toast-error)').filter({hasText:/^Buchungsänderung rückgängig gemacht\.$/}).waitFor();
  };
  try{
   const first=await context.newPage();
@@ -225,23 +230,25 @@ export async function concurrentCSVUndo(browser,base){
   assert.equal(model.positions.find(p=>p.kind==='cash').quantityExact,'87');
 
   // The old A action must neither undo B nor consume either receipt.
-  await undo(first,/anderen Tab/);
+  await first.locator('#undoBookingAction').click();
+  await first.locator('#toast.toast-error').filter({hasText:/anderen Tab/}).waitFor();
   assert.deepEqual(await disk(first),winner);
   await first.reload();await ready(first);
   await first.locator('#undoBookingAction').waitFor();
   assert.deepEqual(await disk(first),winner);
 
   // Both tabs now offer B. Replaying its undo must leave A intact.
-  await undo(second,/rückgängig gemacht/);
+  await undo(second);
   const restored=await disk(second),{portfolio,...remaining}=restored;
   assert.equal(portfolio.revision,winner.portfolio.revision+1);
   assert.equal(portfolio.raw,before.raw);
   assert.deepEqual(portfolio.settings,before.settings);
   assert.deepEqual(portfolio.bookingUndo,{revision:portfolio.revision,entries:before.bookingUndo.entries});
   assert.deepEqual(remaining,receipts);
-  await undo(first,/rückgängig gemacht/);
+  await undo(first);
   assert.deepEqual(await disk(first),restored);
  }finally{await context.close();}
+ assert.deepEqual(errors,[]);
 }
 
 import {bitpandaCreditFile,bitpandaCreditRow,bitpandaDependentPurchase,independentWalletFile} from './p0-multi-csv-fixture.mjs';
