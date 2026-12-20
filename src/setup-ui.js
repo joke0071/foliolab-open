@@ -75,6 +75,28 @@ function previewImage(view){
  return {id:item.image,result:{provider:r.provider,date:r.date,rows:[row],warnings:[...item.notes]}};
 }
 
+// #727 owns matching, chronology and exact deltas. The handoff is scoped
+// to the selected depot and deliberately never creates a setup row or plan.
+function depotComparison(view,target){
+ if(target?.type!=='etf'||view.items?.length!==1||view.totals?.length)return '';
+ const [item]=view.items,{row,before,previousDate,previousPrice,delta,status}=item;
+ if(item.image!==1||!item.selected||row.type!=='etf')return '';
+ const source=e([row.provider,row.account,row.name,row.isin].join(' · '));
+ const caption='<p>Bild 1 · '+source+' · '+e(row.date||'Stichtag offen')+'</p>';
+ const wrongSource=row.provider!==target.provider||row.account!==target.account;
+ const issues=wrongSource?['Bildquelle passt nicht zum ausgewählten Depot.']:item.issues;
+ if(issues.length||!['changed','price','same'].includes(status)||!previousDate||before==null||delta==null)
+  return caption+warning(issues.join(' ')||'Keine eindeutige bestehende Position. Zuordnung prüfen.');
+ const title={changed:'Bestandsänderung prüfen',price:'Nur Kursänderung',same:'Unverändert'}[status];
+ return '<details class="setup-box"'+(status==='same'?'':' open')+'><summary>'+e(target.provider)+' · '+e(target.account)+' · '+title+'</summary>'+
+  caption+'<p>Bisheriger Stichtag · '+e(previousDate)+'</p>'+
+  '<p>Bisher → Neu · '+e(before)+' → '+e(row.quantity.exact)+' · Differenz '+(delta==='0'||delta.startsWith('-')?'':'+')+e(delta)+'</p>'+
+  '<p>Kurs · '+e(previousPrice||'offen')+' → '+e(row.price?.exact||'offen')+' '+e(row.currency)+'</p>'+
+  item.notes.map(warning).join('')+
+  (view.missing.length?'<p>Nicht im Bild · '+view.missing.length+' unverändert</p>':'')+
+  '<p>Nur Vergleich. Der Bestand bleibt unverändert.</p></details>';
+}
+
 export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDrive,commit,finish},mountPreview){
  let state=null,saving=false;
  const find=selector=>dialog.querySelector(selector);
@@ -103,6 +125,10 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    discard(){pending=null;s.pendingProposal=false;},
    select(){
     pending=null;
+    if(state===s&&s.comparison){
+     s.comparison='';
+     find('#setupComparison')?.replaceChildren();
+    }
     if(!live())return;
     const deliver=view=>{
      if(pending!==deliver)return false;
@@ -114,8 +140,17 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
      try{
       if(JSON.stringify(structuredClone(view))!==issued.snapshot)return false;
      }catch{return false;}
-     if(!live()||s.manualOnly||s.images.length||hasHoldingsHistory(getModel()))return false;
-     const image=previewImage(JSON.parse(issued.snapshot));
+     if(!live()||s.images.length)return false;
+     const checked=JSON.parse(issued.snapshot);
+     if(s.manualOnly){
+      const comparison=depotComparison(checked,s.target);
+      if(!comparison)return false;
+      s.comparison=comparison;
+      find('#setupComparison').innerHTML=comparison;
+      return true;
+     }
+     if(hasHoldingsHistory(getModel()))return false;
+     const image=previewImage(checked);
      if(!image)return false;
      s.images.push(image);
      s.dirty=true;
@@ -167,6 +202,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    '<label class="field"><span>'+ (images.length?'Screenshot ergänzen':'Screenshots auswählen')+
    '</span><input name="images" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>'+
    '<div id="setupImages">'+imageCards(images,rows)+'</div>')+
+   (mountPreview&&target?.type==='etf'?'<div id="setupComparison" role="status">'+(state.comparison||'')+'</div>':'')+
    input('date','Stichtag des Bestands',state.date,'type="date" max="'+localToday()+'"'+(target?.date?' readonly':''))+
    rows.map((row,i)=>row.image?editRow(row,i):'').join('')+manualEntry()+
    '<div id="setupDepotTotal">'+totalField()+'</div>'+

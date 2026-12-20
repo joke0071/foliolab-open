@@ -37,12 +37,18 @@ const {chromium}=await import('playwright');
 const fromDraft=path=>inputs.get(path);
 const {cases}=JSON.parse(fromDraft('tests/fixtures/screenshot-v1.json'));
 const fixture=id=>cases.find(c=>c.id===id).response;
+// Independent, already established January and February baselines. The
+// February proposal is never committed to produce the March test.
+const february=structuredClone(fixture('newBalance'));
+february.rows[0].date=fixture('priceOnly').rows[0].date;
+february.rows[0].price=fixture('mixed').rows[0].price;
 const types={html:'text/html',js:'text/javascript',css:'text/css',woff2:'font/woff2',
  svg:'image/svg+xml',png:'image/png',webmanifest:'application/manifest+json'};
 const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking']});
 try{
- for(const width of [320,390])for(const filled of [null,false,true]){
-  const injected=filled!==null;
+ for(const width of [320,390])for(const scenario of ['default','positions','empty','balance','quote']){
+  const injected=!['default','positions'].includes(scenario);
+  const quote=scenario==='quote',filled=quote||scenario==='balance'||scenario==='positions';
   const page=await browser.newPage({viewport:{width,height:820},isMobile:true,hasTouch:true,offline:true,serviceWorkers:'block'});
   page.setDefaultTimeout(7000);
   const errors=[],unexpected=[],prompts=[];
@@ -72,10 +78,13 @@ try{
     const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
     const {prepareHoldings}=await import('/src/setup-holdings.js');
     const s=new PortfolioStorage(),blank=await s.initialize({deferNew:true});
-    const {draft}=prepareHoldings(blank,{date:row.date,rows:[{...row,quantity:'10',price:'50',reported:'500'}]});
+    const {draft}=prepareHoldings(blank,{date:row.date,rows:[
+     {...row,quantity:row.quantity.exact,price:row.price.exact,reported:row.reported?.exact||''},
+     {type:'etf',account:row.account,name:'Zweitfonds',currency:'EUR',quantity:'5',price:'7'}
+    ]});
     draft.settings.autoRefresh='off';
     await s.save(draft);s.close();
-   },fixture('mixed').rows[0]);
+   },quote?february.rows[0]:fixture('mixed').rows[0]);
   }
   await page.addInitScript(answer=>{
    window.probe={answer,revision:0,calls:[],events:[],attempts:[],commits:0,replies:0,writes:[]};
@@ -86,7 +95,7 @@ try{
      return original.apply(this,args);
     };
    }
-  },fixture('newBalance'));
+  },scenario==='balance'?february:fixture('newBalance'));
   await page.goto(origin+'/');
   await page.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length>0);
   const read=()=>page.evaluate(async()=>{
@@ -98,6 +107,11 @@ try{
    }finally{db.close();}
   });
   const before=await read();
+  if(filled){
+   const model=JSON.parse(before.records.find(r=>r?.raw)?.raw);
+   assert.deepEqual(model.positions.map(p=>[p.name,p.quantityExact,p.priceExact]),
+    [['Testfonds',quote?'12':'10','50'],['Zweitfonds','5','7']]);
+  }
   assert.equal(Boolean(before.records.length),Boolean(filled));
   const make=async w=>({name:'fixture.jpg',mimeType:'image/jpeg',buffer:Buffer.from(await page.evaluate(async width=>{
    const canvas=new OffscreenCanvas(width,24);
@@ -106,6 +120,7 @@ try{
   },w))});
   const excluded=await make(64),selected=await make(4096);
   const el=s=>page.locator(s),dialog=el('#editDialog[open] #setupDialog');
+  const comparison=dialog.locator('#setupComparison');
   const panel=dialog.locator('[data-offline-selection]');
   const button=name=>panel.getByRole('button',{name,exact:true});
   const send=button('Mit OpenAI auslesen');
@@ -116,10 +131,17 @@ try{
    assert.equal(await el('dialog[open]').count(),1);
    assert.ok(await dialog.evaluate(d=>[document.documentElement,d.closest('dialog'),d].every(x=>x.scrollWidth<=x.clientWidth+1)));
   };
-  if(!injected){
+  if(filled)await el('#mobileNav [data-page=positions]').tap();
+  if(!injected&&filled){
+   await open();
+   assert.equal(await dialog.locator('input[type=file],#setupComparison,[data-offline-selection]').count(),0);
+   assert.equal(await el('#setupType').count(),1);
+   await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
+  }
+  if(!injected&&!filled){
    await el('#dashboardAddAsset').tap();await fits();
    assert.deepEqual(await dialog.locator('button:visible').evaluateAll(bs=>bs.map(b=>b.dataset.setup)),['cancel','csv']);
-   assert.equal(await panel.count(),0);
+   assert.equal(await panel.count(),0);assert.equal(await comparison.count(),0);
    assert.equal(await field('images').count(),1);
    await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
    assert.ok(await el('#dashboardAddAsset').evaluate(n=>n===document.activeElement));
@@ -127,19 +149,21 @@ try{
    const [csv]=await Promise.all([page.waitForEvent('filechooser'),action('csv').tap()]);
    assert.equal(await csv.element().getAttribute('id'),'csvFile');
    await el('#cancelDialog').tap();
+  }
+  if(!injected){
    assert.deepEqual(await read(),before);
    assert.deepEqual(await page.evaluate(()=>[window.probe.writes,window.probe.calls]),[[],[]]);
    assert.deepEqual({errors,unexpected},{errors:[],unexpected:[]});
-   console.log('PASS',width,'normal startup, unchanged setup, no preview, writes or external requests');
+   console.log('PASS',width,scenario,'normal startup, unchanged setup, no preview, writes or external requests');
    await page.close();continue;
   }
-  if(filled)await el('#mobileNav [data-page=positions]').tap();
   async function open(){
    if(filled){
     await el('#addWizard').tap();
     await el('#wizardHoldings').tap();
    }else await el('#dashboardAddAsset').tap();
-   await panel.waitFor();await fits();
+   await (injected?panel:dialog).waitFor();
+   await fits();
    assert.equal(await send.count(),0);
   }
   async function pick(files){
@@ -153,8 +177,42 @@ try{
    await action('cancel').tap();await dialog.waitFor({state:'hidden'});
    discard=false;
   }
+  const changeSummary=text=>panel.locator('#selection').evaluate((summary,text)=>{
+   const change=()=>{const strong=summary.querySelector('strong');if(strong)strong.textContent=text;};
+   new MutationObserver(change).observe(summary,{childList:true});
+   change();
+  },text);
   const replay=index=>page.evaluate(i=>window.probe.attempts.at(i)(window.probe.lastView),index);
   const alert=dialog.locator('[role=alert]');
+  if(quote){
+   await open();
+   await el('#setupType').selectOption('etf');
+   await field('name').fill('Manuell');await field('quantity').fill('13');await field('price').fill('42');
+   await pick([selected]);await send.tap();
+   await comparison.getByText(/Nur Kursänderung/).waitFor();
+   assert.match(await comparison.innerText(),/2025-03-31.*2025-02-28.*12 → 12 · Differenz 0.*Kurs · 50 → 51 EUR/s);
+   assert.match(await comparison.innerText(),/Nicht im Bild · 1 unverändert/);
+   assert.equal(await field('date').inputValue(),'2025-02-28');
+   assert.equal(await field('quantity').inputValue(),'13');
+   assert.equal(await field('price').inputValue(),'42');
+   assert.equal(await action('suggest-0').count(),0);
+   await fits();await action('review').tap();await field('approved').waitFor();
+   assert.match(await dialog.innerText(),/Manuell.*13 × 42 EUR/s);
+   assert.doesNotMatch(await dialog.innerText(),/12 × 51 EUR/);
+   await field('approved').evaluate(b=>{b.disabled=false;b.checked=true;});
+   for(const key of ['depot','sources']){
+    await action(key).evaluate(b=>{b.disabled=false;b.click();});
+    assert.match(await alert.innerText(),/Nur Vorschau/);
+   }
+   await action('back').tap();
+   assert.match(await comparison.innerText(),/Nur Kursänderung/);
+   await close();
+   assert.deepEqual(await read(),before);
+   assert.deepEqual(await page.evaluate(()=>[window.probe.writes,window.probe.commits]),[[],0]);
+   assert.deepEqual({errors,unexpected},{errors:[],unexpected:[]});
+   console.log('PASS',width,'Positions quote only, independent February baseline, manual edits, forced submit blocked');
+   await page.close();continue;
+  }
   await open();
   await pick([excluded,selected]);await button('Bild 1 entfernen').tap();
   await panel.locator('#notice').filter({hasText:/Simulation ohne Versand.*1 Bild .*OpenAI.*0,05 USD/}).waitFor();
@@ -178,12 +236,18 @@ try{
   assert.equal(prompts.length,count+1);assert.match(prompts.at(-1),/verwerfen/);
   assert.equal(await panel.locator('#selection').innerText(),retained);
   assert.deepEqual(await calls(),[]);await fits();
+  // Display strings cannot grant or deny a handoff.
+  await changeSummary('Auswahl');
   // Tap the same screen position twice, including after DOM replacement.
   await send.scrollIntoViewIfNeeded();
   const box=await send.boundingBox();
   for(let i=0;i<2;i++)await page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);
   if(filled){
-   await panel.getByText(/Bisher → Neu · 10 → 12 · Differenz \+2/).waitFor();
+   await comparison.getByText(/Bisher → Neu · 10 → 12 · Differenz \+2/).waitFor();
+   assert.match(await comparison.innerText(),/Flatex · Depot A.*2025-02-28.*2025-01-31.*Teilbild.*Nicht im Bild · 1 unverändert/s);
+   assert.equal(await comparison.locator('details').count(),1);
+   assert.equal(await field('date').inputValue(),'2025-01-31');
+   assert.equal(await action('suggest-0').count(),0);
    assert.equal(await action('review').count(),0);
   }else{
    await action('suggest-0').waitFor();
@@ -238,11 +302,13 @@ try{
   assert.equal(await replay(-1),false);
   assert.equal(await send.count(),0);assert.equal(await action('suggest-0').count(),0);
   assert.ok(await page.evaluate(()=>window.probe.events.includes('aborted')));
+  if(filled)assert.equal(await comparison.innerText(),'');
 
   await pick([selected]);await send.tap();await page.waitForFunction(()=>!!window.probe.resume);
   await page.evaluate(()=>{window.probe.revision++;window.probe.resume();});
   await page.waitForFunction(()=>window.probe.events.includes('stale'));
   await panel.getByText(/Daten geändert/).waitFor();
+  if(filled)assert.equal(await comparison.innerText(),'');
   assert.equal(await replay(-1),false);
   assert.equal(await action('suggest-0').count(),0);
   assert.deepEqual(await calls(),[accepted,accepted,accepted]);
@@ -267,6 +333,7 @@ try{
   assert.equal(await replay(-2),false);
   assert.equal(await action('suggest-0').count(),0);
   assert.ok(await send.isEnabled());
+  if(filled)assert.equal(await comparison.innerText(),'');
   assert.deepEqual((await calls()).slice(3),[[1,1,[],64,24,'omit']]);
   await close();
 
@@ -343,9 +410,34 @@ try{
 
   await open();
   if(filled){
+   // Without a confirmed change, the March comparison still starts at
+   // January's ten units, never at the previous proposed twelve.
+   await pick([selected]);await send.press('Enter');
+   await comparison.getByText(/10 → 12 · Differenz \+2/).waitFor();
+   await comparison.locator('summary').tap();
+   assert.ok(!await comparison.locator('details').evaluate(d=>d.open));
+   await pick([excluded]);assert.match(prompts.at(-1),/Bildauswahl verwerfen/);
+   await comparison.locator('summary').press('Enter');
+   assert.match(await comparison.innerText(),/2025-02-28/);
+   await page.evaluate(answer=>{window.probe.answer=answer;},fixture('newBalance'));
+   discard=true;await pick([selected]);discard=false;
+   await send.press('Enter');await comparison.getByText(/10 → 12 · Differenz \+2/).waitFor();
+   assert.match(await comparison.innerText(),/2025-03-31.*2025-01-31.*50 → 51 EUR/s);
+   assert.deepEqual(await read(),before);
    await page.evaluate(()=>{window.probe.answer.rows[0].date='2024-12-31';});
-   await pick([selected]);await send.tap();
-   await panel.getByText(/Älter als der bestätigte Stand/).waitFor();
+   discard=true;await pick([selected]);discard=false;await send.press('Enter');
+   await comparison.getByText(/Älter als der bestätigte Stand/).waitFor();
+   assert.equal(await comparison.locator('details').count(),0);
+   for(const [date,account,message] of [
+    ['2025-01-31','Depot A',/Widerspruch am selben Stichtag/],
+    ['2025-02-28','Depot B',/Bildquelle passt nicht/]
+   ]){
+    await page.evaluate(({date,account})=>Object.assign(window.probe.answer.rows[0],{date,account}),{date,account});
+    discard=true;await pick([selected]);discard=false;await send.waitFor();
+    assert.equal(await comparison.innerText(),'');
+    await send.press('Enter');await comparison.getByText(message).waitFor();
+    assert.equal(await comparison.locator('details').count(),0);
+   }
    assert.equal(await action('suggest-0').count(),0);
    assert.equal(await action('review').count(),0);
   }else{
@@ -364,8 +456,11 @@ try{
    for(const [key,val] of Object.entries(manual))assert.equal(await field(key).inputValue(),val);
   }
   await fits();await close();
-  await open();await pick([excluded,selected]);await send.tap();
+  await open();await pick([excluded,selected]);await send.waitFor();
+  await changeSummary('1 ausgewählt · 1 in der Vorschau · 0 verworfen');
+  await send.tap();
   await panel.getByText(/Bild 2 .*ausgewertet/).waitFor();
+  if(filled)assert.equal(await comparison.innerText(),'');
   assert.equal(await action('suggest-0').count(),0);
   await close();
   await page.evaluate(()=>{window.probe.answer.version=99;});
