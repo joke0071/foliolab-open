@@ -39,6 +39,7 @@ const fresh=()=>({searchMode:'local',category:'securities',kind:'etf',manual:fal
  * atomic model validation and one onCommit call.
  */
 export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,lookupPublic,onWalletImport,onCatalog,onExistingPosition}){
+ let manualHoldings;
  let state=fresh(),sequence=0,leaders=[],allCoins=[],funds=loadFundCatalog(),directories=[],cryptoLoading=false,coinFullLoading=false,dirty=false,categoryDrafts=new Map();
  const guard=createDialogDiscardGuard(dialog,{
   isDirty:()=>dirty&&!state.saved,
@@ -214,11 +215,17 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   const results=security||crypto?'<div id="wizardMatches" role="region" aria-label="Suchergebnisse">'+resultsMarkup()+'</div>'+
    (security?'<div id="wizardCatalogLink"'+(state.results?.length?' hidden':'')+'><button type="button" class="link-button" id="wizardCatalogManage">Wertpapierkatalog verwalten</button></div>':''):'';
   const manual=state.manual||cash||state.category==='other';
-  const fields=(state.booking?'<section class="wizard-group"><p class="small-help">Für diese Buchung wird zuerst eine Position benötigt. Position und Buchung werden gemeinsam gespeichert.</p><label class="field"><span>Buchungstyp</span><select id="wizardBookingType">'+opts(modes,state.mode,'Buchungstyp auswählen')+'</select></label></section>':'')+
-   '<section class="wizard-group"><h3>Position</h3>'+
+  const observation=security&&state.mode==='opening'&&!state.booking&&!state.contextInvalid&&
+   manualHoldings?.(account);
+  const chooseDepot=manualHoldings&&security&&!account&&state.mode==='opening'&&m.accounts.some(a=>a.type==='securities');
+  const fields=(observation?'<section class="wizard-group"><button type="button" class="btn tonal" id="wizardHoldings">Bestand manuell ergänzen</button>'+
+   '<p class="small-help">'+e(observation.hint)+' · Zum Stichtag, ohne Kauf oder Einlieferung.</p></section>':
+   chooseDepot?'<p class="small-help">Für einen ETF-Bestand ohne Buchung unten das vorhandene Wertpapierdepot auswählen.</p>':'')+
+   (state.booking?'<section class="wizard-group"><p class="small-help">Für diese Buchung wird zuerst eine Position benötigt. Position und Buchung werden gemeinsam gespeichert.</p><label class="field"><span>Buchungstyp</span><select id="wizardBookingType">'+opts(modes,state.mode,'Buchungstyp auswählen')+'</select></label></section>':'')+
+   '<section class="wizard-group"><h3>'+(observation?'Einlieferung oder Kauf':'Position')+'</h3>'+
    '<label class="field"><span>Kategorie</span><select id="wizardCategory">'+opts(categories,state.category).replace('<option value="">Bitte wählen</option>','')+'</select></label>'+search+
    (security||crypto?'<div class="toolbar-buttons wizard-search-actions">'+actions+
-    '<button type="button" class="btn outline" id="wizardManual" aria-expanded="'+manual+'">'+(state.picked?'Bearbeiten':'Manuell erfassen')+'</button></div>'+
+    '<button type="button" class="btn outline" id="wizardManual" aria-expanded="'+manual+'">'+(state.picked?'Bearbeiten':observation?'Stammdaten eingeben':'Manuell erfassen')+'</button></div>'+
     (state.picked?'<p class="wizard-picked-instrument">'+e([state.name,state.isin||state.symbol,state.currency].filter(Boolean).join(' · '))+'</p>':'')+results:'')+
    (manual?'<div class="wizard-manual">'+(security?'<label class="field"><span>Anlageklasse</span><select id="wizardKind">'+opts(kinds.filter(([kind])=>securities.includes(kind)),state.kind,'Anlageklasse wählen')+'</select></label>':'')+
    (!singleName&&!cash?'<div class="field-row">'+input('wizardName','Bezeichnung',state.name,'required maxlength="110"')+input('wizardSymbol','Ticker / Symbol',state.symbol,'maxlength="32"')+'</div>':'')+
@@ -233,6 +240,7 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
      state.mic&&state.currency?'Handelsplatz '+e(state.mic)+'.':'Kursversorgung und Notierung bitte prüfen.')+'</p>':'')+
    '</section>'+storage+holdings+advanced;
   shell(fields,state.booking?'Position für Buchung hinzufügen':'Position hinzufügen');
+  $('wizardHoldings')?.addEventListener('click',()=>beforeTransition(observation.open));
   $('wizardScanWallet')?.addEventListener('click',()=>{
    const accountId=chosenAccount()?.id||(state.contextInvalid?'':undefined);
    beforeTransition(()=>onWalletImport({accountId}));
@@ -517,8 +525,9 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   if(target&&focusId)target.scrollIntoView({block:'nearest'});
  };
  const close=()=>guard.requestClose();
- return {open({accountId,kind,booking=false,type}={}){if(!canOpenModal(dialog)||dialog.open)return;
+ return {open({accountId,kind,booking=false,type,manualHoldings:offer}={}){if(!canOpenModal(dialog)||dialog.open)return;
    const opener=modalOpener(),m=getModel(),explicit=m.accounts.find(a=>a.id===accountId);
+   manualHoldings=offer;
    state=fresh();categoryDrafts=new Map();dirty=false;dialog.replaceChildren();funds=loadFundCatalog();sequence++;
    state.kind=kind||(['wallet','exchange'].includes(explicit?.type)?'crypto':['checking','savings'].includes(explicit?.type)?'cash':'etf');
    state.category=categoryFor(state.kind);state.booking=booking;state.mode=booking?type||'':'opening';

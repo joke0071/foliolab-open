@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareHoldings,setupNumber,possibleOverlap,depotEvidence} from '../src/setup-holdings.js';
+import {prepareHoldings,prepareDepotAddition,setupNumber,possibleOverlap,depotEvidence} from '../src/setup-holdings.js';
 import {imageSuggestions} from '../src/setup-images.js';
 import {blankModel,backup,migratePortfolio,totalExactEUR} from '../src/model.js';
 import {encryptBackup,decryptBackup} from '../src/crypto-backup.js';
@@ -219,4 +219,25 @@ test('depot totals consider all images of the same account and date, independent
  assert.equal(depotEvidence([a,image(2,'100,00')],date).conflicts.length,0);
  assert.equal(depotEvidence([a,image(2,'125','Nord','03.05.2025')],date).suggested,'100');
  assert.deepEqual(depotEvidence([a,image(2,'125','Süd')],date),{conflicts:[],suggested:''});
+});
+
+test('manual depot additions keep the original cutoff, account and journal and reject overlap',()=>{
+ const source=plan([etf,fixed]).draft,[depot,cash]=source.accounts;
+ executeTransaction(source,{positionId:source.positions[0].id,type:'buy',date:'2025-05-05',quantity:'1',unitPrice:'50'});
+ const before=JSON.stringify(source);
+ const second={...etf,isin:'',name:'Another ETF'};
+ const add=(row,options={},id=depot.id)=>prepareDepotAddition(source,{date,rows:[row],...options},id);
+ assert.throws(()=>add(second,{date:'2025-05-05'}),/Stichtag/);
+ assert.throws(()=>add({...etf,name:'Different name'}),/Überschneidung/);
+ assert.throws(()=>add({...etf,isin:''}),/Überschneidung/);
+ for(const row of [fixed,coin,{...second,account:'Other'},{...second,image:1}])assert.throws(()=>add(row),/Depot|Wertpapierdepot/);
+ for(const id of [cash.id,'missing'])assert.throws(()=>add(second,{},id),/Wertpapierdepot/);
+ assert.throws(()=>add(second,{images:[{}]}),/Wertpapierdepot/);
+ const {draft}=add(second);
+ assert.equal(draft.positions.at(-1).accountId,depot.id);
+ assert.equal(draft.openingPositions.at(-1).asOf,date);
+ assert.equal(draft.openingPositions.at(-1).setupObservation,true);
+ for(const key of ['accounts','providers','journalEntries','bookings','externalCashFlows','snapshots'])assert.deepEqual(draft[key],source[key]);
+ assert.deepEqual(draft.openingPositions.slice(0,-1),source.openingPositions);
+ assert.equal(JSON.stringify(source),before);assert.ok(ledgerQuantityAudit(draft).ok);
 });

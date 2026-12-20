@@ -1,6 +1,6 @@
 import {escapeHTML as e,POSITION_CURRENCIES} from './model.js';
 import {localToday,normalizeCashTerms} from './cash-terms.js';
-import {prepareHoldings,setupTypes,possibleOverlap,reportedValue,depotEvidence} from './setup-holdings.js';
+import {prepareHoldings,prepareDepotAddition,hasHoldingsHistory,setupTypes,possibleOverlap,reportedValue,depotEvidence} from './setup-holdings.js';
 import {readScreenshot,rasterImage} from './setup-images.js';
 
 const money=new Intl.NumberFormat('de-AT',{style:'currency',currency:'EUR'});
@@ -16,18 +16,18 @@ const termFields=row=>'<div class="setup-grid">'+input('startDate','Anlagebeginn
  input('maturityDate','Fälligkeit (optional)',row.maturityDate,'type="date"')+'</div>';
 
 const choices=(label,values)=>values?warning(label+' · '+values.join(' / ')+' · Bitte zuordnen.'):'';
-function editRow(row,i){
+function editRow(row,i,target){
  const [provider,,,label]=setupTypes[row.type],crypto=row.type==='crypto',cash=provider==='Klarna';
  const amount=(key,label)=>input(key,row.unclear?.[key]?
   label.replace(' (optional)','')+' · Bildwert '+row.unclear[key]+' ohne Tausendertrennzeichen eingeben':label,row[key],decimal);
- return '<fieldset class="setup-box" data-row="'+i+'"><legend>'+(i+1)+' · '+provider+' · '+label+'</legend>'+
+ return '<fieldset class="setup-box" data-row="'+i+'"><legend>'+(i+1)+' · '+e(target?.provider||provider)+' · '+label+'</legend>'+
   (row.image?'<small>'+source(row)+'</small>':'')+
   choices('Konto',row.accountChoices)+choices('Stichtag',row.dateChoices)+choices('ISIN',row.isinChoices)+
   choices('Depotsumme in EUR',row.totalChoices)+
   (row.overlap?warning('Ähnliche Bildzeile vorhanden. Doppelte Zeile entfernen oder das zugehörige Konto angeben.'):'')+
   '<div class="setup-grid">'+
   (row.dateChoices?input('sourceDate','Stichtag dieser Zeile',row.sourceDate,'type="date"'):'')+
-  input('account',row.type==='fixed'?'Vertragsname':'Konto oder Depot',row.account,'maxlength="100"')+
+  input('account',row.type==='fixed'?'Vertragsname':'Konto oder Depot',row.account,target?'readonly':'maxlength="100"')+
   (cash?'':input('name','Bezeichnung',row.name,'maxlength="110"')+
    (crypto?input('symbol','Token',row.symbol,'maxlength="32"')+input('network','Netzwerk',row.network,'maxlength="60"'):
     input('isin',row.isinChoices?'ISIN':'ISIN (optional)',row.isin,'maxlength="12"')))+
@@ -66,9 +66,9 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   for(const image of state.images)image.canvas.width=0;
   state=null;dialog.replaceChildren();
  }
- function open(restore){
+ function open(restore,{manualOnly=false,target=null}={}){
   if(!host.begin(step,restore))return;
-  state={restore,dirty:false,rows:[],images:[],serial:0,date:'',depotTotal:'',partial:false,
+  state={restore,manualOnly,manualOpen:manualOnly,target,dirty:false,rows:[],images:[],serial:0,date:target?.date||'',depotTotal:'',partial:false,
    abort:new AbortController(),revision:getRevision(),baseline:JSON.stringify(getModel())};
   render();host.show();
  }
@@ -77,6 +77,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
 
  function totalField(){
   const {conflicts,suggested}=depotEvidence(state.images,state.date);
+  if(state.target)return '';
   const funds=state.rows.filter(r=>r.type==='etf');
   const signature=JSON.stringify([Boolean(funds.length),conflicts,suggested]);
   if(state.totalSignature!==signature){
@@ -89,8 +90,8 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
  }
  function manualEntry(){
   const {rows,manual}=state;
-  const options=Object.entries(setupTypes).map(([type,[provider,,,label]])=>
-   '<option value="'+type+'" '+(manual?.type===type?'selected':'')+'>'+label+' · '+provider+'</option>');
+  const options=Object.entries(setupTypes).filter(([type])=>!state.target||type==='etf').map(([type,[provider,,,label]])=>
+   '<option value="'+type+'" '+(manual?.type===type?'selected':'')+'>'+label+' · '+e(state.target?.provider||provider)+'</option>');
   const others=rows.map((row,i)=>row.image||row===manual?'':
    '<button type="button" data-row="'+i+'" data-setup="edit">'+(i+1)+' · '+e(row.account)+' · '+
    e(row.name||setupTypes[row.type][3])+' bearbeiten</button>');
@@ -98,26 +99,27 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    '<div class="setup-manual-fields">'+others.join('')+
    '<label class="field"><span>Positionsart</span><select id="setupType"><option value="" disabled '+(manual?'':'selected')+'>Bitte wählen</option>'+
    options.join('')+'</select></label>'+
-   (manual?editRow(manual,rows.indexOf(manual))+actions(action('another','Weitere Position')):'')+
+   (manual?editRow(manual,rows.indexOf(manual),state.target)+actions(action('another','Weitere Position')):'')+
    '</div></details>';
  }
  function entry(){
-  const {rows,images}=state;
-  return '<p>Erfasse Positionen von Hand oder wähle mehrere Screenshots. Die Bilder bleiben auf diesem Gerät und werden nach dem Schließen verworfen.</p>'+
+  const {rows,images,target}=state;
+  return (state.manualOnly?'<p>'+(target?'Neue ETF-Positionen für '+e(target.provider)+' · '+e(target.account)+'. Bereits erfasste Positionen bleiben unverändert.':
+   'Erfasse den belegten Bestand ohne Käufe oder Zahlungsflüsse.')+'</p>':'<p>Erfasse Positionen von Hand oder wähle mehrere Screenshots. Die Bilder bleiben auf diesem Gerät und werden nach dem Schließen verworfen.</p>'+
    '<label class="field"><span>'+ (images.length?'Screenshot ergänzen':'Screenshots auswählen')+
    '</span><input name="images" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>'+
-   '<div id="setupImages">'+imageCards(images,rows)+'</div>'+
-   input('date','Stichtag des Bestands',state.date,'type="date" max="'+localToday()+'"')+
+   '<div id="setupImages">'+imageCards(images,rows)+'</div>')+
+   input('date','Stichtag des Bestands',state.date,'type="date" max="'+localToday()+'"'+(target?.date?' readonly':''))+
    rows.map((row,i)=>row.image?editRow(row,i):'').join('')+manualEntry()+
    '<div id="setupDepotTotal">'+totalField()+'</div>'+
    (rows.some(r=>r.type==='crypto')?check('partial','Ledger · Liste ist unvollständig',state.partial):'')+
    (rows.length?actions(action('review','Bestand prüfen',true)):'')+
-   '<button type="button" data-setup="csv">Alternativ CSV importieren</button>';
+   (state.manualOnly?'':'<button type="button" data-setup="csv">Alternativ CSV importieren</button>');
  }
 
  function review(){
   return '<p>Stand '+e(state.date)+' · Nur der Bestand wird erfasst. Käufe und Zahlungsflüsse bleiben unverändert.</p>'+
-   state.plan.groups.map(group=>'<section class="setup-box"><h3>'+group.name+' · '+value(group.total)+'</h3>'+
+   state.plan.groups.map(group=>'<section class="setup-box"><h3>'+e(group.name)+(state.target?' · Ergänzung':'')+' · '+value(group.total)+'</h3>'+
     (group.name==='Flatex'&&state.depotTotal?'<p>Geprüfte Depotsumme · '+e(state.depotTotal)+' EUR</p>':'')+
     group.items.map(({p,account,network,index,value:n})=>{
      const r=state.rows[index];
@@ -137,7 +139,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   for(const image of state.images)find('[data-image="'+image.id+'"] [data-thumbnail]')?.append(image.canvas);
  }
  function render(focus){
-  const title=state.restore?'Backup wiederherstellen':state.plan?'Bestand prüfen':'Portfolio einrichten';
+  const title=state.restore?'Backup wiederherstellen':state.plan?'Bestand prüfen':state.manualOnly?'Bestand ergänzen':'Portfolio einrichten';
   const body=state.restore?'<p>Wähle die Quelle deiner Sicherung.</p>'+actions(action('local','Lokale Datei',true)+
    action('drive','Google Drive')+action('cancel','Abbrechen')):
    '<div class="setup-step"><strong aria-current="step">1 Bestand</strong><span>2 Quellen (optional)</span></div>'+
@@ -162,7 +164,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   const rows=state.rows;
   let number=1;
   while(rows.some(r=>r.account==='Festgeld '+number))number++;
-  const account={fixed:'Festgeld '+number,flex:'Flexkonto',crypto:'Wallet',etf:'Depot'}[type];
+  const account=state.target?.account??{fixed:'Festgeld '+number,flex:'Flexkonto',crypto:'Wallet',etf:'Depot'}[type];
   const overlap=values.image&&type!=='fixed'&&rows.some(r=>r.image&&possibleOverlap(r,values));
   const assign=values.accountChoices||overlap;
   const row={currency:'EUR',...values,type,overlap,account:assign?'':type==='fixed'?account:values.account||account};
@@ -283,7 +285,9 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
     if(state.reading)throw Error('Die lokale Erkennung läuft noch.');
     // The two optional dates are supplied in the review itself.
     const rows=state.rows.map(row=>({...row,startDate:null,maturityDate:null}));
-    state.plan=prepareHoldings(getModel(),{...state,rows});return render();
+    const input={...state,rows};
+    state.plan=state.target?prepareDepotAddition(getModel(),input,state.target.id):prepareHoldings(getModel(),input);
+    return render();
    }
    if(!['depot','sources'].includes(key)||!state.plan)return;
    if(!find('[name=approved]').checked)throw Error('Bitte den geprüften Bestand ausdrücklich bestätigen.');
@@ -297,9 +301,9 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    }
    saving=true;dialog.setAttribute('aria-busy','true');
    for(const control of dialog.querySelectorAll('button,input'))control.disabled=true;
-   await commit(draft,state.baseline,state.revision);
+   const undo=await commit(draft,state.baseline,state.revision,!state.serial);
    state.dirty=false;host.close({force:true});
-   finish(key==='sources');
+   finish(key==='sources',undo);
   }catch(err){
    if(host.active(step)){
     if(saving)for(const control of dialog.querySelectorAll('button,input'))control.disabled=false;
@@ -307,4 +311,19 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    }
   }finally{saving=false;dialog.removeAttribute('aria-busy');}
  });
+ // The positions wizard hands off only a real account. No inferred transfer,
+ // purchase, catalog pricing or wallet data becomes a dated observation.
+ return account=>{
+  const model=getModel();
+  if(!account){
+   if(hasHoldingsHistory(model)||model.accounts.length)return;
+   return {hint:'Flatex, Ledger oder Klarna',open:()=>open(false,{manualOnly:true})};
+  }
+  if(account.type!=='securities')return;
+  const provider=model.providers.find(p=>p.id===account.providerId);
+  if(!provider)return;
+  const target={id:account.id,account:account.name,provider:provider.name,
+   date:model.openingPositions.find(o=>o.setupObservation)?.asOf};
+  return {hint:'ETF · '+provider.name+' · '+account.name,open:()=>open(false,{manualOnly:true,target})};
+ };
 }

@@ -4637,7 +4637,7 @@ function initEvents(){
   const input=event.target.closest('[data-position-select]');if(!input||!positionSelecting)return;
   try{selectedPositionIds=updatePositionSelection(model,selectedPositionIds,{type:'toggle',id:input.dataset.positionSelect});renderPositionSelection();}catch(error){input.checked=false;notify(error.message,true);}
  });
-$('resolveListings').addEventListener('click',openListingReview);$('addProvider').addEventListener('click',()=>{if(model.providers.length)openProvider();});$('addAccount').addEventListener('click',()=>openAccount());$('addWizard').addEventListener('click',()=>assetWizard.open({accountId:positionAccountContext()}));$('addWallet').addEventListener('click',()=>openWalletImport({accountId:positionAccountContext()}));$('addBooking').addEventListener('click',()=>openBooking());onCSVFileDrop($('bookingsPage'),files=>{
+$('resolveListings').addEventListener('click',openListingReview);$('addProvider').addEventListener('click',()=>{if(model.providers.length)openProvider();});$('addAccount').addEventListener('click',()=>openAccount());$('addWizard').addEventListener('click',()=>assetWizard.open({accountId:positionAccountContext(),manualHoldings}));$('addWallet').addEventListener('click',()=>openWalletImport({accountId:positionAccountContext()}));$('addBooking').addEventListener('click',()=>openBooking());onCSVFileDrop($('bookingsPage'),files=>{
  if($('editDialog').open)return;
  try{$('openCSVImport').focus({preventScroll:true});openCSVImport({files});}catch(error){notify(error.message,true);}
 });$('openCSVImport').addEventListener('click',()=>{try{openCSVImport({openPicker:true});}catch(error){notify(error.message,true);}});$('refreshAll').addEventListener('click',refreshAll);
@@ -5224,21 +5224,23 @@ $('apiSettings').addEventListener('submit',async e=>{
   });
 }
 const securityCatalog=bindSecurityCatalog($('securityCatalog'),{notify});
-bindHoldingsSetup($('setupDialog'),{
+const manualHoldings=bindHoldingsSetup($('setupDialog'),{
  getModel:()=>model,getRevision:()=>portfolioStore.revision,
  host:holdingsHost,onLocal:()=>$('backupFile').click(),onDrive:openDriveSettings,
- async commit(draft,baseline,revision){
+ async commit(draft,baseline,revision,manual){
   await portfolioStore.assertCurrent();
   if(busy||saving||loadFailure||revision!==portfolioStore.revision||baseline!==JSON.stringify(model))
    throw Error('Datenstand geändert oder gerade in Bearbeitung. Bitte die Einrichtung erneut öffnen.');
+  // Reuse the existing zero-booking evidence undo, including the pristine before-image.
+  if(manual)return saveBookingOperation(draft,'import',0,'Bestand gespeichert');
   await save(draft);
  },
- finish(sources){
+ finish(sources,undo){
   go(sources?'more':'dashboard',{section:sources?'#moreSources':''});
   const target=sources?$('sectionNav').querySelector('[data-section="moreSources"]'):$('totalValue');
   target.focus({preventScroll:true});
   target.scrollIntoView({block:'center',behavior:'instant'});
-  notify('Bestand gespeichert. '+(sources?'Quellen kannst du einzeln ergänzen.':'Dein Depot ist eingerichtet.'));
+  if(!undo)notify('Bestand gespeichert. '+(sources?'Quellen kannst du einzeln ergänzen.':'Dein Depot ist eingerichtet.'));
  }
 });
 const assetWizard=createAssetWizard($('wizardDialog'),{

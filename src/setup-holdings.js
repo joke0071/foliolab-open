@@ -70,12 +70,31 @@ function checkISIN(code){
 
 export const reportedValue=row=>row.reportedCurrency?row.reported+' '+row.reportedCurrency:row.reported;
 
-// Only the empty portfolio entry point can create these observations.
+export const hasHoldingsHistory=m=>Boolean(m.positions.length||m.bookings.length||m.journalEntries.length||
+ m.openingPositions.length||m.externalCashFlows.length||m.snapshots.length);
+
 // The existing journal, cash flows, imported statements and prior history are never rewritten.
-export function prepareHoldings(source,{date,rows,depotTotal='',partial=false,images=[]}){
- if(source.positions.length||source.bookings.length||source.journalEntries.length||
-    source.openingPositions.length||source.externalCashFlows.length||source.snapshots.length)
-  throw Error('Es gibt bereits Bestände oder eine Historie. Vorhandene Daten bleiben erhalten.');
+export function prepareHoldings(source,input){
+ if(hasHoldingsHistory(source))throw Error('Es gibt bereits Bestände oder eine Historie. Vorhandene Daten bleiben erhalten.');
+ return planHoldings(source,input);
+}
+
+// Only an explicitly identified securities account can receive additional
+// manual ETF observations. Never extend this permission to image suggestions.
+export function prepareDepotAddition(source,{date,rows,images=[]},accountId){
+ const account=source.accounts.find(a=>a.id===accountId&&a.type==='securities');
+ const provider=account&&source.providers.find(p=>p.id===account.providerId);
+ if(!provider||images.length||rows.some(r=>r.type!=='etf'||r.image||r.account!==account.name))
+  throw Error('Bitte das Wertpapierdepot erneut auswählen.');
+ if(source.openingPositions.some(o=>o.setupObservation&&o.asOf!==date))
+  throw Error('Weitere Bestandsnachweise benötigen denselben Stichtag wie bei der Einrichtung.');
+ const existing=source.positions.filter(p=>p.accountId===account.id);
+ if(rows.some(row=>existing.some(p=>sameFund(p,row))))
+  throw Error('Mögliche Überschneidung im selben Depot. Bitte die vorhandene Position prüfen.');
+ return planHoldings(source,{date,rows},{account,provider});
+}
+
+function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},target){
  if(!validCalendarDate(date)||date>localToday())throw Error('Bitte den belegten Stichtag bis heute angeben.');
  if(!rows.length)throw Error('Bitte mindestens eine Position ergänzen.');
  const draft=structuredClone(source),groups=new Map(),seen=new Set();
@@ -83,7 +102,8 @@ export function prepareHoldings(source,{date,rows,depotTotal='',partial=false,im
  for(const [index,row] of rows.entries()){
   try{
    if(!Object.hasOwn(setupTypes,row.type))throw Error('Anlageart auswählen.');
-   const [providerName,providerType,accountType,label]=setupTypes[row.type];
+   const [defaultProvider,providerType,accountType,label]=setupTypes[row.type];
+   const providerName=target?.provider.name??defaultProvider;
    const cash=accountType==='savings',fixed=row.type==='fixed',crypto=row.type==='crypto';
    const accountName=(row.account||'').trim(),currency=cash?'EUR':row.currency;
    if(row.dateChoices&&!row.sourceDate)throw Error('Stichtag der Bildzeile zuordnen.');
@@ -98,9 +118,9 @@ export function prepareHoldings(source,{date,rows,depotTotal='',partial=false,im
     throw Error('Depotsumme ohne Tausendertrennzeichen neu eingeben.');
    if(!accountName||accountName.length>100)throw Error('Kontonamen prüfen.');
    if(!POSITION_CURRENCIES.includes(currency))throw Error('Kurswährung prüfen.');
-   const provider=draft.providers.find(p=>norm(p.name)===norm(providerName)||
+   const provider=target?.provider??draft.providers.find(p=>norm(p.name)===norm(providerName)||
     (providerExact(providerName)&&providerExact(providerName)===providerExact(p.name)));
-   const prior=provider&&draft.accounts.find(a=>a.providerId===provider.id&&norm(a.name)===norm(accountName));
+   const prior=target?.account??(provider&&draft.accounts.find(a=>a.providerId===provider.id&&norm(a.name)===norm(accountName)));
    if(prior&&(cash||prior.type!==accountType))throw Error('Dieser Kontoname ist vergeben. Jeden Vertrag einzeln benennen.');
    const cashTerms=fixed?{version:1,fixedTerm:true,status:'unknown',outcome:'unconfirmed',
     startDate:row.startDate||null,maturityDate:row.maturityDate||null}:null;
@@ -146,8 +166,10 @@ export function prepareHoldings(source,{date,rows,depotTotal='',partial=false,im
    if(row.rounded)group.warnings.push(name+' · Gerundete Menge anhand der Quelle prüfen.');
   }catch(error){throw Error('Position '+(index+1)+' · '+error.message);}
  }
- captureOpenings(draft,{positionIds:new Set(draft.positions.map(p=>p.id)),preserveExisting:true});
+ const added=new Set(draft.positions.slice(source.positions.length).map(p=>p.id));
+ captureOpenings(draft,{positionIds:added,preserveExisting:true});
  for(const opening of draft.openingPositions){
+  if(!added.has(opening.positionId))continue;
   opening.asOf=date;
   opening.setupObservation=true;
  }
