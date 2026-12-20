@@ -3,6 +3,8 @@
 // git fetch --no-tags --no-recurse-submodules --depth=1 origin b501f29603e94b528c68098346bc3935bc31db06:refs/foliolab/tests/screenshot-727
 // 2. Offline run. The test verifies the pinned commit and all inputs before launch:
 // SETUP_BINARY="$(command -v chromium)" node tests/browser-screenshot-host.mjs
+// Next W07 gate: one explicitly confirmed, source-bound observation must
+// survive reload and undo atomically, rejecting stale revisions and replay.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 
@@ -240,6 +242,57 @@ try{
    assert.equal(await action('suggest-0').count(),0);
    assert.deepEqual(await calls(),[]);
    await close();
+  }
+  if(scenario==='twins'||scenario==='restored'){
+   // Let #727 itself start a real two-image simulation. Hold the first
+   // response across replacement, or the second across a depot/revision
+   // change. Both old files and the replacement share the same filename.
+   const reopen=scenario==='restored';
+   assert.equal(excluded.name,selected.name);
+   await open(reopen?'different-depot':source.accountId);
+   await page.evaluate(answer=>{window.probe.answer=answer;window.probe.delay=true;},fixture('priceOnly'));
+   const resume=()=>page.evaluate(()=>{window.probe.resume();delete window.probe.resume;});
+   await pick([excluded,selected]);await send.press('Enter');
+   await page.waitForFunction(()=>!!window.probe.resume);
+   if(reopen){
+    await resume();
+    await page.waitForFunction(()=>window.probe.replies===1&&!!window.probe.resume);
+    await close();
+    await page.evaluate(()=>window.probe.revision++);
+    await open(source.accountId);
+   }
+   await el('#setupType').selectOption('etf');
+   await field('name').fill('Manuell');await field('quantity').fill('13');await field('price').fill('42');
+   await page.evaluate(answer=>{window.probe.answer=answer;window.probe.delay=false;},fixture('newBalance'));
+   discard=true;await pick([selected]);discard=false;
+   await send.waitFor();
+   if(!reopen)assert.match(prompts.at(-1),/Bildauswahl verwerfen/);
+   await page.waitForFunction(()=>window.probe.events.includes('aborted'));
+   assert.equal(await comparison.innerText(),'');
+   await send.press('Enter');
+   const result=comparison.getByText(/10 → 12 · Differenz \+2/);
+   await result.waitFor();
+   const accepted=await comparison.innerText();
+   assert.match(accepted,/2025-03-31.*2025-01-31.*50 → 51 EUR/s);
+   const visible=await comparison.locator('details').elementHandle();
+   const trace=()=>page.evaluate(()=>{const {events,selections,calls,replies}=window.probe;
+    return [events,selections,calls.map(c=>c[1]),replies];});
+   const expected=reopen?[['ok','aborted','ok'],[[1,2],[1,2],[1]],[1,2,1]]:[['aborted','ok'],[[1,2],[1]],[1,1]];
+   const replies=reopen?2:1;
+   assert.deepEqual(await trace(),[...expected,replies]);
+   await resume(); // Old mock completes only after the new comparison is visible.
+   await page.waitForFunction(n=>window.probe.replies===n,replies+1);
+   await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+   assert.deepEqual(await trace(),[...expected,replies+1]);
+   assert.ok(await visible.evaluate(d=>d.isConnected&&d.open));
+   assert.ok(await result.isVisible()&&await button('Bilder auswählen').isVisible());
+   assert.equal(await comparison.innerText(),accepted);
+   assert.equal(await panel.getByText(/Zuordnung offen|Bisher → Neu/).count(),0);
+   assert.equal(await field('quantity').inputValue(),'13');
+   assert.equal(await field('price').inputValue(),'42');
+   assert.deepEqual(await read(),before);
+   await fits();await close();
+   console.log('PASS',width,'late batch after accepted single',reopen?'changed depot and revision':'same draft');
   }
   if(twins){
    // Both cases used to leak the other depot's delta inside the shadow
