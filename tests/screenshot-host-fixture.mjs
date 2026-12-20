@@ -2,6 +2,7 @@
 import {bindHoldingsSetup as original} from './setup-ui.js?original';
 import {mountSyntheticTransport} from '/packages/screenshot-preview/transport.js';
 import {compare} from '/packages/screenshot-preview/compare.js';
+import confirmedSource from '/fixture-source.js';
 import {readAnswer} from '/packages/screenshot-preview/contract.js';
 
 export function bindHoldingsSetup(dialog,options){
@@ -20,15 +21,20 @@ export function bindHoldingsSetup(dialog,options){
   const observer=new MutationObserver(place);
   observer.observe(dialog,{childList:true});
   const comparison=!!dialog.querySelector('#setupComparison');
-  let receive,reply,issued,selection,compared=false;
+  let receive,reply,issued,compared=false;
   const transport=mountSyntheticTransport(root,{
    getModel,getRevision:revision,
    async fetchMock(path,init){
     if(path!=='/api/v1/screenshots'||init.method!=='POST'||init.cache!=='no-store')throw Error('Unexpected mock request');
     const {version,image,png,...other}=JSON.parse(init.body);
+    const selection=transport.selection?.();
+    const active=selection?.images[image-1];
+    if(!active||active.image!==image||active.status!=='reading'||!active.source)
+     throw Error('Bildauswahl nicht bestätigt.');
     const bytes=Uint8Array.fromBase64(png);
     const view=new DataView(bytes.buffer);
     probe.calls.push([version,image,Object.keys(other),view.getUint32(16),view.getUint32(20),init.credentials]);
+    probe.selections.push(selection.images.map(item=>item.source));
     const attempt={receive,selection,text:JSON.stringify({...probe.answer,image})};
     if(probe.delay)await new Promise(resolve=>{probe.resume=resolve;});
     if(!init.signal.aborted)reply=attempt;
@@ -40,7 +46,11 @@ export function bindHoldingsSetup(dialog,options){
     if(code!=='ok'||!receive||reply?.receive!==receive||signal.aborted)return;
     // A single reply cannot represent a batch. Never forward its first
     // partial result, even when the other responses are still pending.
-    if(reply.selection!==selection||selection.length!==1||image!==1)return;
+    const started=reply.selection,current=transport.selection?.();
+    if(!current||!started||started.generation!==current.generation||current.generation.aborted||
+       started.images.length!==1||current.images.length!==1||image!==1)return;
+    const [active]=current.images;
+    if(active.image!==image||active.status!=='reading'||active.source!==started.images[0].source)return;
     // #727 exposes validated status, not its private controller. Use the
     // pinned public contract and comparison on the very same fixture reply.
     const {rows,coverage}=readAnswer({status:200,text:reply.text},image);
@@ -49,15 +59,15 @@ export function bindHoldingsSetup(dialog,options){
     })));
     // Capture the authoritative comparison before any UI or test observer
     // can see it. Never issue from a callback argument or a rendered row.
-    issued={receive,view,snapshot:JSON.stringify(view)};
+    issued={receive,view,snapshot:JSON.stringify(view),confirmedSource};
     probe.lastView=view;
     if(probe.holdDelivery)return;
     if(receive(view)){
      receive=null;
      compared=comparison;
-     const chosen=selection;
+     const chosen=issued;
      queueMicrotask(()=>{
-      if(signal.aborted||selection!==chosen||receive)return;
+      if(signal.aborted||issued!==chosen||receive)return;
       cancel.click();root.hidden=!comparison;
       summary.hidden=comparison;
      });
@@ -74,30 +84,15 @@ export function bindHoldingsSetup(dialog,options){
   cancel.addEventListener('click',event=>{
    if(receive&&!confirm('Bildauswahl verwerfen?'))return event.stopImmediatePropagation();
    if(receive)discard();
-   issued=null;receive=null;selection=null;
+   issued=null;receive=null;
   },true);
   files.addEventListener('change',event=>{
    if(!files.files.length||(receive||compared)&&!confirm('Bisherige Bildauswahl verwerfen?')){
     files.value='';event.stopImmediatePropagation();return;
    }
    root.hidden=summary.hidden=false;
-   selection=Array.from(files.files,({type},i)=>({id:i+1,type}));
    compared=false;issued=null;receive=select();
    probe.attempts.push(receive);
-  },true);
-  // The pinned chooser has one remove control per normalized file before
-  // consent. Track a real removal only when the full original order is known.
-  // Rejections or ambiguous controls leave the batch in comparison only.
-  const rows=summary.nextElementSibling;
-  rows.addEventListener('click',event=>{
-   if(!selection||!receive||!event.isTrusted||event.detail>=2)return;
-   const buttons=[...rows.querySelectorAll('button')],index=buttons.indexOf(event.target);
-   if(index<0||buttons.length!==selection.length)return;
-   const chosen=selection;
-   rows.addEventListener('click',()=>{
-    if(chosen===selection&&!event.target.isConnected&&rows.querySelectorAll('button').length===chosen.length-1)
-     selection=chosen.filter(file=>file.id!==chosen[index].id);
-   },{once:true});
   },true);
   if(dialog.querySelector('[name=images]')){
    picker.hidden=true;

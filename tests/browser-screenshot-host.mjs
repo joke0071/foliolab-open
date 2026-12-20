@@ -33,6 +33,26 @@ try{
  console.error('git fetch --no-tags --no-recurse-submodules --depth=1 origin '+offline+':'+ref);
  process.exit(1);
 }
+// #727 exposes only close(). Add a read-only test port to the pinned
+// in-memory module. The selection belongs to the real busy controller,
+// including post-normalization removals. Expose only an abort signal and IDs/status.
+const chooserPath='packages/screenshot-preview/web-selection.js';
+const closePort=" return {close(){\n  discard('');";
+const chooser=inputs.get(chooserPath);
+assert.equal(chooser.split(closePort).length,2,'Expected the pinned #727 chooser');
+inputs.set(chooserPath,chooser.replace(closePort,` return {
+  selection(){
+   const batch=current;
+   if(!batch?.session||!live(batch))return;
+   const {busy,locked,images}=batch.session.view();
+   if(!busy||!locked||images.length!==batch.images.length)return;
+   return {generation:batch.controller.signal,images:images.map(({image,status})=>({
+    image,status,source:batch.images[image-1].image
+   }))};
+  },
+  close(){
+  discard('');`));
+
 const {chromium}=await import('playwright');
 const fromDraft=path=>inputs.get(path);
 const {cases}=JSON.parse(fromDraft('tests/fixtures/screenshot-v1.json'));
@@ -46,13 +66,14 @@ const types={html:'text/html',js:'text/javascript',css:'text/css',woff2:'font/wo
  svg:'image/svg+xml',png:'image/png',webmanifest:'application/manifest+json'};
 const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking']});
 try{
- for(const width of [320,390])for(const scenario of ['default','positions','empty','balance','quote']){
+ for(const width of [320,390])for(const scenario of ['default','positions','empty','balance','quote','twins','restored','unbound','no-port']){
   const injected=!['default','positions'].includes(scenario);
-  const quote=scenario==='quote',filled=quote||scenario==='balance'||scenario==='positions';
+  const twins=['twins','restored','unbound'].includes(scenario);
+  const quote=scenario==='quote',filled=twins||quote||scenario==='balance'||scenario==='positions';
   const page=await browser.newPage({viewport:{width,height:820},isMobile:true,hasTouch:true,offline:true,serviceWorkers:'block'});
   page.setDefaultTimeout(7000);
   const errors=[],unexpected=[],prompts=[];
-  let discard=false;
+  let discard=false,source=null;
   page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',d=>{prompts.push(d.message());return discard?d.accept():d.dismiss();});
   await page.route('**/*',route=>{
@@ -61,9 +82,15 @@ try{
     const js={contentType:types.js};
     if(!u.search){
      if(path==='seed')return route.fulfill({contentType:types.html,body:'<!doctype html><title>Fixture</title>'});
+     // Synthetic local evidence, fixed before startup and independent of
+     // the selected target, the image response and all page controls.
+     if(injected&&path==='fixture-source.js'){
+      const binding=scenario==='unbound'?null:source;
+      return route.fulfill({...js,body:'export default Object.freeze('+JSON.stringify(binding)+');'});
+     }
      if(injected&&path==='src/setup-ui.js')return route.fulfill({...js,path:'tests/screenshot-host-fixture.mjs'});
      if(injected&&path.startsWith('packages/screenshot-preview/')&&inputs.has(path))
-      return route.fulfill({...js,body:fromDraft(path)});
+      return route.fulfill({...js,body:scenario==='no-port'&&path===chooserPath?chooser:fromDraft(path)});
     }
     if((!u.search||injected&&u.search==='?original'&&path==='src/setup-ui.js')&&
        /^(index\.html|styles\.css|manifest\.webmanifest|src\/[\w-]+\.js|src\/fonts\/[\w-]+\.woff2|icons\/[\w.-]+)$/.test(path))
@@ -74,7 +101,8 @@ try{
   });
   if(filled){
    await page.goto(origin+'/seed');
-   await page.evaluate(async row=>{
+   source=await page.evaluate(async({row,twins,restore})=>{
+    const {backup,safeImport,createAccount}=await import('/src/model.js');
     const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
     const {prepareHoldings}=await import('/src/setup-holdings.js');
     const s=new PortfolioStorage(),blank=await s.initialize({deferNew:true});
@@ -83,11 +111,15 @@ try{
      {type:'etf',account:row.account,name:'Zweitfonds',currency:'EUR',quantity:'5',price:'7'}
     ]});
     draft.settings.autoRefresh='off';
-    await s.save(draft);s.close();
-   },quote?february.rows[0]:fixture('mixed').rows[0]);
+    const {id:positionId,accountId,providerId,isin}=draft.positions[0];
+    if(twins)draft.accounts.push(createAccount({...draft.accounts[0],id:'different-depot'},draft));
+    const seed=restore?safeImport(JSON.parse(backup(draft,{includeHistory:true}))):draft;
+    await s.save(seed);s.close();
+    return {positionId,accountId,providerId,isin};
+   },{row:quote?february.rows[0]:fixture('mixed').rows[0],twins,restore:scenario==='restored'});
   }
   await page.addInitScript(answer=>{
-   window.probe={answer,revision:0,calls:[],events:[],attempts:[],commits:0,replies:0,writes:[]};
+   window.probe={answer,revision:0,calls:[],selections:[],events:[],attempts:[],commits:0,replies:0,writes:[]};
    for(const key of ['add','put','delete','clear']){
     const original=IDBObjectStore.prototype[key];
     IDBObjectStore.prototype[key]=function(...args){
@@ -109,6 +141,10 @@ try{
   const before=await read();
   if(filled){
    const model=JSON.parse(before.records.find(r=>r?.raw)?.raw);
+   if(twins){
+    assert.deepEqual(model.accounts.map(a=>[a.id,a.name]),[[source.accountId,'Depot A'],['different-depot','Depot A']]);
+    assert.ok(model.positions.every(p=>p.accountId===source.accountId));
+   }
    assert.deepEqual(model.positions.map(p=>[p.name,p.quantityExact,p.priceExact]),
     [['Testfonds',quote?'12':'10','50'],['Zweitfonds','5','7']]);
   }
@@ -157,9 +193,13 @@ try{
    console.log('PASS',width,scenario,'normal startup, unchanged setup, no preview, writes or external requests');
    await page.close();continue;
   }
-  async function open(){
+  async function open(accountId){
    if(filled){
     await el('#addWizard').tap();
+    if(accountId){
+     if(!await el('#wizardAccount').count())await el('#wizardStorageEdit').tap();
+     await el('#wizardAccount').selectOption(accountId);
+    }
     await el('#wizardHoldings').tap();
    }else await el('#dashboardAddAsset').tap();
    await (injected?panel:dialog).waitFor();
@@ -184,6 +224,37 @@ try{
   },text);
   const replay=index=>page.evaluate(i=>window.probe.attempts.at(i)(window.probe.lastView),index);
   const alert=dialog.locator('[role=alert]');
+  if(scenario==='no-port'){
+   // Unmodified #727 lacks the getter. Neither file count nor a plausible
+   // single-image notice can substitute for controller evidence.
+   await open();await pick([selected]);await send.press('Enter');
+   await panel.getByText(/fehlgeschlagen/).waitFor();
+   assert.equal(await action('suggest-0').count(),0);
+   assert.deepEqual(await calls(),[]);
+   await close();
+  }
+  if(twins||scenario==='no-port'){
+   for(const id of twins?['different-depot',source.accountId]:[]){
+    await open(id);await pick([selected]);await send.press('Enter');
+    if(id!==source.accountId||scenario==='unbound'){
+     await comparison.getByText(/Depotzuordnung offen/).waitFor();
+     assert.equal(await comparison.locator('details').count(),0);
+     assert.doesNotMatch(await dialog.innerText(),/10 → 12|Differenz|Bestandsänderung|612/);
+     assert.equal(await panel.getByText(/Bisher → Neu/).count(),0);
+    }else{
+     await comparison.getByText(/10 → 12 · Differenz \+2/).waitFor();
+     assert.equal(await comparison.locator('details').count(),1);
+    }
+    assert.equal(await action('suggest-0').count(),0);
+    assert.equal(await action('review').count(),0);
+    await fits();await close();
+   }
+   assert.deepEqual(await read(),before);
+   assert.deepEqual(await page.evaluate(()=>[window.probe.writes,window.probe.commits]),[[],0]);
+   assert.deepEqual({errors,unexpected},{errors:[],unexpected:[]});
+   console.log('PASS',width,scenario,twins?'same labels, selected depot ID and independent source binding':'no controller proof, no handoff');
+   await page.close();continue;
+  }
   if(quote){
    await open();
    await el('#setupType').selectOption('etf');
@@ -281,7 +352,9 @@ try{
    }
   }
   const accepted=[1,1,[],2048,12,'omit'];
-  assert.deepEqual(await calls(),[accepted]);await fits();await close();
+  assert.deepEqual(await calls(),[accepted]);
+  assert.deepEqual(await page.evaluate(()=>window.probe.selections),[[2]]);
+  await fits();await close();
 
   // A replacement invalidates the old consent. The mock ignores cancellation
   // on purpose, so even a late successful reply must not affect a new step.
@@ -457,9 +530,19 @@ try{
   }
   await fits();await close();
   await open();await pick([excluded,selected]);await send.waitFor();
+  // The fake button disappears on a trusted click but never calls #727.
+  // Both normalized images must remain in the controller's active set.
+  await button('Bild 1 entfernen').evaluate(b=>{
+   const fake=b.cloneNode(true);
+   fake.onclick=()=>fake.remove();
+   b.replaceWith(fake);
+  });
+  await button('Bild 1 entfernen').tap();
+  assert.equal(await button('Bild 1 entfernen').count(),0);
   await changeSummary('1 ausgewählt · 1 in der Vorschau · 0 verworfen');
   await send.tap();
   await panel.getByText(/Bild 2 .*ausgewertet/).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.probe.selections.slice(-2)),[[1,2],[1,2]]);
   if(filled)assert.equal(await comparison.innerText(),'');
   assert.equal(await action('suggest-0').count(),0);
   await close();

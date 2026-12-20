@@ -77,12 +77,21 @@ function previewImage(view){
 
 // #727 owns matching, chronology and exact deltas. The handoff is scoped
 // to the selected depot and deliberately never creates a setup row or plan.
-function depotComparison(view,target){
+function depotComparison(view,target,binding,model){
  if(target?.type!=='etf'||view.items?.length!==1||view.totals?.length)return '';
  const [item]=view.items,{row,before,previousDate,previousPrice,delta,status}=item;
  if(item.image!==1||!item.selected||row.type!=='etf')return '';
  const source=e([row.provider,row.account,row.name,row.isin].join(' · '));
  const caption='<p>Bild 1 · '+source+' · '+e(row.date||'Stichtag offen')+'</p>';
+ // A response label or an empty depot with the same name proves no
+ // relationship to the source. Require the local binding at this revision.
+ const account=model.accounts.find(a=>a.id===target.id);
+ const position=binding&&model.positions.find(p=>p.id===binding.positionId);
+ if(!account||!position||binding.accountId!==account.id||position.accountId!==account.id||
+    binding.providerId!==account.providerId||position.providerId!==account.providerId||
+    position.kind!=='etf'||!position.isin||position.isin!==row.isin||binding.isin!==position.isin||
+    before!=null&&before!==position.quantityExact)
+  return warning('Depotzuordnung offen. Quelle und Position prüfen.');
  const wrongSource=row.provider!==target.provider||row.account!==target.account;
  const issues=wrongSource?['Bildquelle passt nicht zum ausgewählten Depot.']:item.issues;
  if(issues.length||!['changed','price','same'].includes(status)||!previousDate||before==null||delta==null)
@@ -143,7 +152,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
      if(!live()||s.images.length)return false;
      const checked=JSON.parse(issued.snapshot);
      if(s.manualOnly){
-      const comparison=depotComparison(checked,s.target);
+      const comparison=depotComparison(checked,s.target,issued.confirmedSource,getModel());
       if(!comparison)return false;
       s.comparison=comparison;
       find('#setupComparison').innerHTML=comparison;
