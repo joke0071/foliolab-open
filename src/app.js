@@ -424,6 +424,7 @@ function showRoute({focus=false}={}){
  $('mobileHeader').dataset.section=page;
  document.documentElement.dataset.tab=page;
  const id=sectionHash(page).slice(1);
+ if(id!=='moreData')$('historyRecoveryOptions').open=false;
  if(page==='history'&&location.hash==='#snapshotManager')history.replaceState(null,'',location.pathname+location.search);
  syncSectionViews(id);
  const returnToCoverage=$('returnToCoverage');
@@ -2157,7 +2158,11 @@ function renderSettings(){
  try{last=Date.parse(localStorage.getItem('foliolab-open-last-backup-at')||'')||0;}catch{}
  reminder.classList.toggle('hidden',!(backupCounter()>=15&&Date.now()-last>30*864e5));
  renderBackupStatus();
- void portfolioStore.historyOriginal().then(data=>{$('exportHistoryOriginal').hidden=!data;}).catch(()=>{});
+ void portfolioStore.historyOriginal().catch(()=>null).then(data=>{
+  const options=$('historyRecoveryOptions');
+  options.hidden=typeof data!=='string'||!data.length;
+  if(options.hidden)options.open=false;
+ });
 }
 function renderLegacyQuoteAudit(){
  const status=$('legacyQuoteAuditStatus'),results=$('legacyQuoteAuditResults');
