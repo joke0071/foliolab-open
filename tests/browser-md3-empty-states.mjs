@@ -476,15 +476,17 @@ async function checkProviders(context,engine){
       getComputedStyle(document.querySelector('#morePage')).paddingTop==='12px'&&document.documentElement.scrollWidth<=innerWidth;
     }),tab+' theme alignment and content gutter '+width);
     if(tab==='Sources'){
+     assert.deepEqual(await page.locator('#dataSourcesPanel .data-source-groups>[data-view-title]').evaluateAll(cards=>cards.map(card=>card.id)),
+      ['csvHistory','catalogEntry','marketSettings','blockchainSettings','refreshPreference','optionalConnections'],'source card IDs '+width);
      assert.ok(await page.locator('#dataSourcesPanel').evaluate(el=>{
       const cards=[...el.querySelectorAll('.data-source-groups>[data-view-title]')];
-      return getComputedStyle(el).borderTopWidth==='0px'&&cards.length===5&&cards.every((card,i)=>{
+      return getComputedStyle(el).borderTopWidth==='0px'&&cards.length===6&&cards.every((card,i)=>{
        const s=getComputedStyle(card),box=card.getBoundingClientRect(),icon=card.querySelector(':scope>summary .settings-glyph');
        return s.borderRadius==='16px'&&s.backgroundColor!=='rgba(0, 0, 0, 0)'&&
         (!i||Math.abs(box.top-cards[i-1].getBoundingClientRect().bottom-12)<1)&&
         (!icon||getComputedStyle(icon).backgroundImage==='none');
       });
-     }),'five source cards '+width);
+     }),'six source cards '+width);
     }
     const active=page.locator('#sectionNav a[aria-current] span');
     assert.ok(await active.evaluate(el=>{
