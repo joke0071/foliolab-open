@@ -58,7 +58,7 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await openBenchmark();
   await upload('offset',price);
   await show('Gemeinsam belegt vom 30.11.2026 bis 01.12.2026.');
-  assert.match(await identity.innerText(),/IE00BK5BQT80.*XETR.*Handelswährung EUR.*Price Return.*CSV 30\.11\.2026 bis 02\.12\.2026/);
+  assert.match(await identity.innerText(),/IE00BK5BQT80.*XETR.*Handelswährung EUR.*Price Return.*Dateizeitraum 30\.11\.2026 bis 02\.12\.2026/);
   await assertNoSpread();
 
   for(const [name,reason] of [
@@ -98,7 +98,7 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await openBenchmark();
   assert.equal(await selection.inputValue(),priceId);
   await show('Gemeinsam belegt vom 27.11.2026 bis 30.11.2026.');
-  assert.match(await identity.innerText(),/CSV 27\.11\.2026 bis 30\.11\.2026/);
+  assert.match(await identity.innerText(),/Dateizeitraum 27\.11\.2026 bis 30\.11\.2026/);
   await assertNoSpread();
   await selection.selectOption(localBenchmarkId(series('restored',adjusted)));
   await assertIndex(/27\.11\.2026.*30\.11\.2026.*Portfolio 110 · Referenz 104/, 'Portfolio minus Referenz +6 Prozentpunkte.',
