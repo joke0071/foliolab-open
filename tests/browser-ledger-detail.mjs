@@ -34,7 +34,7 @@ function fixture(){
 }
 const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
 let reference;
-async function run(width,embedded,direct=false){
+async function run(width,embedded,direct=false,switchTo=null){
  const ctx=await browser.newContext({viewport:{width,height:820},hasTouch:true,serviceWorkers:'block',offline:true});
  const {model,files}=fixture();
  let pickers=0,workerReads=0,errors=0,prompts=0,discard=false;
@@ -164,6 +164,33 @@ async function run(width,embedded,direct=false){
   };
   await start();await check(1,0);
   assert.match(await u('preview').innerText(),/2 neue Käufe/);
+  if(switchTo){
+   const source=el('#csvSource'),file=el('#csvFile'),old=await u('accept').elementHandle();
+   await u('funding').check();await u('scope').check();
+   const original=await file.evaluateHandle(input=>[...input.files]);
+   const promptCount=prompts;
+   await source.focus();await source.selectOption(switchTo);
+   assert.equal(prompts,promptCount+1);
+   assert.equal(await source.inputValue(),'ledger');
+   assert.ok(await source.evaluate(s=>document.activeElement===s));
+   assert.equal(await file.evaluate(input=>input.files.length),2);
+   assert.ok(await file.evaluate((input,prior)=>prior.every((f,i)=>f===input.files[i]),original));
+   assert.ok(await u('funding').isChecked()&&await u('scope').isChecked());
+   assert.ok(await old.evaluate(b=>b.isConnected&&!b.disabled));
+   await check(1,0);
+   discard=true;await source.selectOption(switchTo);
+   assert.equal(prompts,promptCount+2);
+   assert.equal(await source.inputValue(),switchTo);
+   assert.ok(await el(switchTo==='flatex-native'?'#csvFlatexDepot':'#krakenApiTradesFile').isVisible());
+   assert.ok(await p.evaluate(()=>!window.wasClosed&&window.savedNodes.every(n=>n===document.getElementById(n.id))));
+   assert.ok(await el('#editDialog input[type=file]').evaluateAll(inputs=>inputs.every(input=>!input.files.length)));
+   assert.equal(await u('accept').count(),0);
+   await old.evaluate(b=>{b.disabled=false;b.click();});
+   assert.ok(JSON.stringify(await state())===JSON.stringify(before));
+   await check(1,0);
+   console.log('PASS',width,'decline then confirm',switchTo,'same files and focus, no reread or write');
+   return;
+  }
   if(embedded){
    const startPrompts=prompts;
    await u('funding').check();
@@ -282,6 +309,7 @@ async function run(width,embedded,direct=false){
 }
 try{
  for(const width of [320,390]){
+  for(const target of ['flatex-native','kraken-api'])await run(width,true,true,target);
   await run(width,false);
   await run(width,true);
   await run(width,true,true);

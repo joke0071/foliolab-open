@@ -3428,6 +3428,7 @@ function openDetailedCSVImport(){
  $('sharedImportHost').addEventListener('input',()=>{sharedEdited=true;});
  const syncFileInputs=()=>{
   const native=$('csvSource').value==='flatex-native';
+  if(native!==nativeFileMode){$('csvFile').value='';$('csvFlatexDepot').value='';$('csvFlatexAccount').value='';nativeFileMode=native;}
   const api=$('csvSource').value==='kraken-api',file=$('csvFile');
   if(file.multiple===api){file.value='';$('krakenApiTradesFile').value='';droppedKrakenFiles=[];}
   file.multiple=!api;
@@ -3820,9 +3821,9 @@ function openDetailedCSVImport(){
   const changingBitcoin=sharedEdited&&detailDocuments.some(d=>d.kind==='bittr')&&
    detailDocuments.every(d=>d.kind==='bittr'||d.kind==='ledger');
   if((bitcoinReview||changingBitcoin)&&!editorDiscardGuard.mayClose()){
+   // Only a replacement file selection has already changed the FileList.
+   if(dropped?.target===$('csvFile'))$('csvFile').value='';
    $('csvSource').value=bitcoinReview?'ledger':'preview';
-   nativeFileMode=false;
-   if(!retained.length)$('csvFile').value='';
    return;
   }
   cancelAnalysis();
@@ -4028,14 +4029,12 @@ function openDetailedCSVImport(){
  };
  onCSVFileDrop($('csvFileDropZone'),dropFiles);
  onCSVFileDrop($('sharedImportHost'),dropFiles);
- $('csvFile').addEventListener('change',()=>{droppedKrakenFiles=[];void chooseCSV();});
+ $('csvFile').addEventListener('change',event=>{droppedKrakenFiles=[];void chooseCSV(event);});
  $('krakenApiTradesFile').addEventListener('change',chooseCSV);
  $('csvFlatexDepot').addEventListener('change',chooseCSV);
  $('csvFlatexAccount').addEventListener('change',chooseCSV);
  $('csvSource').addEventListener('change',()=>{
   if(detailDocuments.length&&!['flatex-native','kraken-api'].includes($('csvSource').value)){void chooseCSV([],detailDocuments);return;}
-  const native=$('csvSource').value==='flatex-native';
-  if(native!==nativeFileMode){$('csvFile').value='';$('csvFlatexDepot').value='';$('csvFlatexAccount').value='';nativeFileMode=native;}
   chooseCSV();
  });
  $('csvDownloadAudit').addEventListener('click',()=>{
