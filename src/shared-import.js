@@ -88,11 +88,82 @@ export function selectedSourceConflict(documents,{betweenFilesOnly=false}={}){
  }
 }
 
-// Only an existing assignment context can use the joint review. A first import
-// still needs the journal planner to create positions and match transfers.
+// The journal owns the source links and per-entry evidence for an initial
+// deposit. Only route two unambiguous EUR streams through this adapter.
+export function initialDepositReview(model,documents){
+ if(!canReviewSharedImport(documents)||documents.length>CSV_MAX_FILES||
+    !documents.every(d=>['kraken','bitpanda'].includes(d.kind))||new Set(documents.map(d=>d.kind)).size!==2)return;
+ if(documents.some(d=>!d.rows||d.document.rows.some(({values:v,numbers:n,issues})=>issues.length||
+    (d.kind==='kraken'?v.type!=='deposit'||v.asset!=='EUR'||v.subclass!=='fiat'||!v.txid||!v.refid||n.fee!=='0':
+     v['Transaction Type']!=='deposit'||v['In/Out']!=='incoming'||v['Asset class']!=='Fiat'||v.Asset!=='EUR'||
+     v.Fiat!=='EUR'||!v['Transaction ID']||n.Fee!=='0'||n['Tax Fiat']!=='0'||n['Amount Fiat']!==n['Amount Asset']))))return;
+ const sources=sharedImportSources(documents);
+ const kr=prepareKrakenSourcePlan(sources.kraken),bp=prepareBitpandaSourcePlan(sources.bitpanda,model);
+ if(!kr.groups.length||!bp.groups.length||kr.conflicts||kr.groups.some(g=>g.kind!=='deposit-review'||g.issues.length)||
+    new Set(kr.observations.map(r=>r.streamId)).size!==1||new Set(bp.groups.map(r=>r.streamId)).size!==1)return;
+ if(bp.groups.some(r=>r.conflict||r.ignoreReason||bitpandaBookingIssues(r).length))return;
+ const identity=draftSharedImportIdentity(model,documents);
+ if(model.csvSourceState?.links?.length){
+  const keys=new Set(model.csvSourceState.links.map(link=>link.key));
+  const linked=identity.rows.filter(r=>documents[r.fileIndex].kind==='kraken'&&keys.has(r.key));
+  if(linked.some(r=>r.status==='source-conflict'))return 'conflict';
+  if(documents.length<=6&&linked.length&&identity.rows.every(r=>r.status==='duplicate'))return 'repeat';
+ }
+ if(model.bookings.length||model.journalEntries.length||model.openingPositions.length||model.csvSourceState||
+    identity.decisions.length||identity.rows.some(r=>!['new','duplicate'].includes(r.status)))return;
+ const positions=[...model.positions,...identity.proposed.positions];
+ if(!identity.proposed.positions.length)return;
+ for(const kind of ['kraken','bitpanda']){
+  const providers=[...model.providers,...identity.proposed.providers].filter(p=>sourceMatch(kind,p.name));
+  if(providers.length!==1||providers[0].name.toLowerCase()!==kind)return;
+  const accounts=[...model.accounts,...identity.proposed.accounts].filter(a=>a.providerId===providers[0].id&&compatibleAccount(a,'fiat','EUR'));
+  const cash=positions.filter(p=>p.providerId===providers[0].id&&p.kind==='cash'&&p.currency==='EUR');
+  const [p]=cash;
+  if(accounts.length!==1||cash.length!==1||p.accountId!==accounts[0].id||
+     p.quantityExact!=='0'||p.wallet?.enabled||p.managementSource==='wallet'||p.representedByPositionId)return;
+  // An existing unbound account alone does not prove the journal's target.
+  if(model.accounts.some(a=>a.id===p.accountId)&&identity.proposed.positions.includes(p))return;
+ }
+ return 'first';
+}
+
+// Keep the journal's exact draft and source evidence through shared confirmation.
+export function previewInitialDeposits(model,documents){
+ const mode=initialDepositReview(model,documents);
+ if(!mode)return;
+ if(mode==='conflict')throw Error('Kraken: Bereits gespeicherte Ledger-ID mit abweichenden Angaben. Originalbelege abgleichen.');
+ if(documents.length>6)throw Error('Für die Journalprüfung neuer EUR-Konten höchstens sechs CSV-Dateien gemeinsam auswählen.');
+ const journal=planBookingFileSelection(model,documents,{});
+ if(journal.findings.length||journal.decisions.length||journal.transferProposals.length||
+    journal.reports.some(r=>r.blocked)||mode==='repeat'&&journal.count)
+  throw Error(journal.findings[0]?.reason||'Belege stimmen nicht vollständig überein. Neue und bereits erfasste Einzahlungen getrennt prüfen.');
+ const draft=journal.draft;
+ const sourceKey=sharedSourceKey(sharedImportSources(documents));
+ if(mode==='repeat')return {journal,sourceKey};
+ const balances={};
+ for(const source of [KRAKEN_SOURCE,BITPANDA_SOURCE]){
+  const bookings=draft.bookings.filter(b=>b.importSource?.sourceId===source);
+  const ids=new Set(bookings.map(b=>b.positionId));
+  if(ids.size!==1||bookings.some(b=>b.type!=='deposit'||!b.external))throw Error('EUR-Konto oder Einzahlung nicht eindeutig.');
+  const p=draft.positions.find(p=>ids.has(p.id));
+  balances[source===KRAKEN_SOURCE?'kraken':'bitpanda']=p.quantityExact;
+ }
+ return {journal,balances,sourceKey,key:digest(draft)};
+}
+
+export function approveInitialDeposits(model,sources,review,choices){
+ const {journal,balances,key}=review;
+ if(journal.baseline!==JSON.stringify(model)||review.sourceKey!==sharedSourceKey(sources)||key!==digest(journal.draft))throw Error('Vorschau geändert. Erneut prüfen.');
+ assertCSVPlan(model,journal);
+ if(!choices.external||!choices.opening)throw Error('Externe Einzahlungen und Anfangsbestände ausdrücklich bestätigen.');
+ if(!choices.closing||units(choices.closing)!==units(balances.bitpanda))throw Error('Belegten Bitpanda-Endbestand abgleichen.');
+ return {baseline:journal.baseline,sourceKey:review.sourceKey,choiceKey:digest(choices),simulated:journal.draft,draftKey:key,changed:journal.count>0};
+}
+
 export function mixedReviewTargets(model,documents){
  const providers=new Set(documents.map(file=>packageKind(file.kind)).filter(k=>['bitcoin','kraken','bitpanda','flatex'].includes(k)));
  if(providers.size<2)return false;
+ if(initialDepositReview(model,documents))return true;
  // With one file per provider there is no shared source ID across files.
  const retainCrossFileConflict=()=>documents.length>providers.size&&
   Boolean(selectedSourceConflict(documents,{betweenFilesOnly:true}));
