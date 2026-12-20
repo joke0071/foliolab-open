@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+
 export async function openCSVFromBookings(page){
  const open=page.locator('#openCSVImport');
  if(!await open.isVisible())await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
@@ -22,4 +24,13 @@ export async function selectCSVFormat(page,format){
  const advanced=page.locator('#csvFormatControls');
  if(await advanced.getAttribute('open')===null)await advanced.locator(':scope > summary').click();
  await page.locator('#csvSource').selectOption(format);
+}
+
+export async function dismissDuplicateDepotReview(page){
+ await page.locator('#csvDepotReview #depotPreview > summary').waitFor();
+ assert.match(await page.locator('#csvAnalysisStatus').innerText(),/Alles bereits importiert · 0 Änderungen/);
+ assert.match(await page.locator('[data-csv-summary]').innerText(),/0 Buchungen neu/);
+ assert.ok(await page.locator('#saveDialog').isHidden()&&await page.locator('#saveDialog').isDisabled());
+ await page.keyboard.press('Escape');
+ await page.locator('#editDialog').waitFor({state:'hidden'});
 }

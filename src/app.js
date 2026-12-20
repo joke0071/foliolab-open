@@ -3107,25 +3107,29 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange:exchangeOnl
   assertCSVPlan(model,plan);
   const result=nativeImportPreview(model,plan,standardDocuments,{retained,transfers:transferChoices,fiatCredits});
   const changed=plan.draft!==model;
-  if(!changed&&!result.open&&!plan.findings.length&&!plan.reports.some(report=>report.operations?.openingIncluded||report.operations?.neutral)&&
-     plan.bookingGroups.every(group=>group.status==='existing')&&plan.reports.some(report=>report.duplicates>0)){
-   const status=$('bookingImportResult');
-   status.classList.remove('visually-hidden');
-   status.textContent='Alles bereits importiert · 0 Änderungen';
-   closeDialog({force:true});
-   if(page!=='bookings')notify(status.textContent);
-   return;
-  }
-  $('csvAnalysisStatus').textContent=message;
-  const expanded=$('csvReview').querySelector('[data-import-details]')?.open;
-  $('csvReview').innerHTML=result.markup;
+  const panel=$('csvDepotReview');
   if(depotBaseline!==model){
-   const panel=$('csvDepotReview');
    panel.replaceChildren();
    try{mountDepotReview(panel,standardDocuments,model,esc);}
    catch{panel.textContent='Optionale Depotbewertung nicht verfügbar. Buchungen separat prüfen.';}
    depotBaseline=model;
   }
+  if(!changed&&!result.open&&!plan.findings.length&&!plan.reports.some(report=>report.operations?.openingIncluded||report.operations?.neutral)&&
+     plan.bookingGroups.every(group=>group.status==='existing')&&plan.reports.some(report=>report.duplicates>0)){
+   const status=$('bookingImportResult');
+   status.classList.remove('visually-hidden');
+   status.textContent='Alles bereits importiert · 0 Änderungen';
+   // A known depot export can still be valued independently of the journal.
+   if(!panel.querySelector('#depotPreview')){
+    closeDialog({force:true});
+    if(page!=='bookings')notify(status.textContent);
+    return;
+   }
+   message=[message,status.textContent].filter(Boolean).join(' ');
+  }
+  $('csvAnalysisStatus').textContent=message;
+  const expanded=$('csvReview').querySelector('[data-import-details]')?.open;
+  $('csvReview').innerHTML=result.markup;
   if(expanded)$('csvReview').querySelector('[data-import-details]').open=true;
   $('csvReviewStatus').textContent=result.summary;
   bookingCSV=changed?{...plan,revision:portfolioStore.revision}:null;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {cash,debits,incoming,oldDuplicate,pair,peer,portfolio,regular,settlement} from './flatex-settlement-ownership-fixture.mjs';
 import {flatexSettlementWarmOrigin} from './flatex-settlement-warm-origin.mjs';
-import {openCSVFromBookings,selectCSVFormat,undoFromBookings} from './csv-format-browser-fixture.mjs';
+import {dismissDuplicateDepotReview,openCSVFromBookings,selectCSVFormat,undoFromBookings} from './csv-format-browser-fixture.mjs';
 
 const warm=process.argv.includes('--warm-sw478')?await flatexSettlementWarmOrigin():null;
 const base=warm?.base??new URL(process.env.P0_CSV_BASE||'http://127.0.0.1:4173/');
@@ -216,7 +216,7 @@ async function verifyWarmUpdate(){
    await picker(page,[renamed[0]]);
    await waitDuplicate(page);
    await drop(page,renamed);
-   await waitDuplicate(page);
+   await dismissDuplicateDepotReview(page);
    const confirmed=await read(page);
    assertDebits(confirmed,['-19']);
    assert.deepEqual(confirmed,oldPortfolio);
@@ -254,7 +254,7 @@ async function verifyOwnership(){
   await picker(page,[{...pair[1],name:'renamed-02.csv'}]);
   await waitDuplicate(page);
   await drop(page,[...pair].reverse());
-  await waitDuplicate(page);
+  await dismissDuplicateDepotReview(page);
   const confirmed=await read(page);
   assert.deepEqual(confirmed,committed);
   assert.deepEqual(await writes(page),beforeRetryWrites);

@@ -1,3 +1,4 @@
+import {dismissDuplicateDepotReview} from './csv-format-browser-fixture.mjs';
 import {mixedSettlementView} from './browser-first-csv.mjs';
 import {activeMinimumBrowser} from './browser-active-minimum.mjs';
 import {ledgerDebitPicker} from './browser-ledger-debit-roles.mjs';
@@ -924,7 +925,7 @@ async function run(name){
   assert.deepEqual([purchase.feeEUR,purchase.taxEUR,purchase.costsVerified],[null,null,false]);
   await open(page);
   const rd6Saved=await readDisk(page);
-  await picker([...difference].reverse());
+  await picker([...difference].reverse());await dismissDuplicateDepotReview(page);
   await page.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();await closed();
   assert.deepEqual(await readDisk(page),rd6Saved);
   await undo(beforeRD6);
@@ -1234,7 +1235,7 @@ async function run(name){
    .map(lot=>lot.costBasisExact)).sort(),[['40'],['500','300']]);
   assert.deepEqual(portfolioExternalFlows(m).map(flow=>flow.amountExactEUR).sort(),['100','100','300','500']);
   assert.equal(m.journalEntries.filter(entry=>entry.source==='ledger-live-csv-v1'&&entry.postings.some(p=>p.role==='income')).length,1);
-  await drop(six);await closed();
+  await drop(six);await dismissDuplicateDepotReview(page);
   await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
   assert.deepEqual(await read(),all);
   assert.deepEqual((await writes()).slice(initialWrites.length),commitWrites);
@@ -1263,7 +1264,9 @@ async function run(name){
      assert.match(await target.locator('#csvReviewStatus').textContent(),/[1-9] ergänzte[r]? Gegenbeleg/);
      await save(labels.apply,false,target);
      const second=await read(target);assert.deepEqual(economics(second.model),together);
-     await picker(order,false,target);await closed(target);
+     await picker(order,false,target);
+     if(order.includes(depot))await dismissDuplicateDepotReview(target);
+     else await closed(target);
      await target.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
      assert.deepEqual(await read(target),second);
      await target.locator('#undoBookingAction').click();
@@ -1484,7 +1487,7 @@ async function run(name){
    assert.equal(await target.locator('meta[name=theme-color]').getAttribute('content'),'#f4f6fb');
    await rejectMalformed(target);
    const disk=await readDisk(target);
-   await picker([...six].reverse(),true,target);await closed(target);
+   await picker([...six].reverse(),true,target);await dismissDuplicateDepotReview(target);
    await target.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
    assert.deepEqual(await readDisk(target),disk);
   });

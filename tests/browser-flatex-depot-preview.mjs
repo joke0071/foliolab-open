@@ -4,7 +4,7 @@ import {existsSync} from 'node:fs';
 import {chromium} from 'playwright';
 import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import {twoFixture} from './flatex-two-fill-fixture.mjs';
-import {depot,flatexCash} from './p0-multi-csv-fixture.mjs';
+import {bitpanda,depot,flatexCash} from './p0-multi-csv-fixture.mjs';
 import {writeBookingCSV} from '../src/booking-csv.js';
 
 const base='http://127.0.0.1:4173/';
@@ -13,7 +13,7 @@ const isin='IE00SYNTH001',start='1999-01-01',end='1999-01-03';
 const buy={5:'1',7:'Ausführung ORDER Kauf '+isin+' 123',8:'A',9:'10'};
 const other={...buy,7:'Ausführung ORDER Kauf '+isin+' 124',8:'B'};
 const csv=(name,rows)=>({name,mimeType:'text/csv',buffer:Buffer.from(nativeFlatexCSV('depot',rows))});
-const a=csv('a.csv',Array(500).fill(buy)),b=csv('b.csv',[buy,other]);
+const a=csv('a.csv',Array(500).fill(buy));
 const issues=[];
 const results=new Map();
 const read=p=>p.evaluate(async()=>{
@@ -34,7 +34,9 @@ const economic=m=>({
  journal:m.journalEntries.map(e=>[e.postings.map(({id,...posting})=>posting),e.evidenceIds]).sort(),
  bindings:m.csvSourceState?.bindings,links:m.csvSourceState?.links
 });
-async function scenario(width,entry,seeded=false){
+async function scenario(width,entry,seeded=false,variant='normal'){
+ const split=variant==='split';
+ const b=csv('b.csv',[buy,split?{...buy,8:'B'}:other]);
  const ctx=await browser.newContext({viewport:{width,height:width===320?568:844},hasTouch:true,serviceWorkers:'block'});
  const requests=[];
  await ctx.route('**/*',route=>{
@@ -189,7 +191,11 @@ async function scenario(width,entry,seeded=false){
    await p.reload();await ready(p);assert.deepEqual(await read(p),before);
    await pick(source,b);await summary();
   }
-  if(entry==='bookings'&&!seeded){
+  if(split){
+   await check(null,/Teilfüllungen/);
+   assert.equal(await el('#depotResult .chart-plot').count(),0);
+   assert.ok(await el('#saveDialog').isEnabled());
+  }else if(entry==='bookings'&&!seeded){
    await el('#cancelDialog').click();await closed();assert.ok(await focus(booking));
    await pick(booking,[depot,flatexCash]);await summary();
    assert.equal(await el('#depotPreview').count(),1);
@@ -226,7 +232,7 @@ async function scenario(width,entry,seeded=false){
    console.log('PASS',width,entry,'other tab committed one fill, stale plan blocked, winner undo intact');
    return;
   }
-  if(entry==='source'&&!seeded&&width===390){
+  if(variant==='conflict'){
    const competitor=await ctx.newPage();await competitor.goto(base);await ready(competitor);
    await competitor.evaluate(async()=>{
     const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
@@ -250,17 +256,40 @@ async function scenario(width,entry,seeded=false){
   const writes=await transactions(p);assert.equal(new Set(writes.map(w=>w[0])).size,1);
   assert.deepEqual(writes.map(w=>w[1]).sort(),['booking-undo','portfolio']);
   assert.deepEqual(m.bookings.map(x=>[x.type,x.quantityExact,x.amountExactEUR]),[['buy','1','10'],['buy','1','10']]);
-  const reference=results.get(seeded);if(reference)assert.deepEqual(economic(m),reference);else results.set(seeded,economic(m));
+  assert.deepEqual(m.bookings.map(x=>x.importSource.externalId).sort(),['A','B']);
+  const key=split?'split':seeded;
+  const reference=results.get(key);if(reference)assert.deepEqual(economic(m),reference);else results.set(key,economic(m));
   const snapshot=saved.records['booking-undo/'+r.bookingUndo.entries[0].id];
   assert.ok(snapshot);
-  await p.goto(base+'?page=bookings');await ready(p);await p.reload();await ready(p);
-  assert.deepEqual((await read(p)).records,saved.records);
-  await pick(booking,b);await closed();assert.match(await el('#bookingImportResult').innerText(),/0 Änderungen/);
-  assert.deepEqual((await read(p)).records,saved.records);assert.deepEqual(await transactions(p),[]);
+  const fromSource=entry==='source';
+  await p.goto(base+(fromSource?'?page=more#moreSources':'?page=bookings'));await ready(p);
+  await p.reload();await ready(p);
+  const reloaded=await read(p);assert.deepEqual(reloaded.records,saved.records);
+  await p.evaluate(()=>{
+   const transaction=IDBDatabase.prototype.transaction;
+   IDBDatabase.prototype.transaction=function(stores,mode){
+    if(mode==='readwrite')window.trace.push(['readwrite',stores]);
+    return transaction.apply(this,arguments);
+   };
+  });
+  await pick(fromSource?source:booking,b);await summary();
+  assert.match(await el('#csvAnalysisStatus').innerText(),/Alles bereits importiert · 0 Änderungen/);
+  assert.match(await el('[data-csv-summary]').innerText(),/0 Buchungen neu · 2 bereits vorhanden/);
+  assert.ok(await el('#saveDialog').isHidden()&&await el('#saveDialog').isDisabled());
+  await check(null,split?/Teilfüllungen/:/3 Kalendertage/);
+  if(split)assert.equal(await el('#depotResult .chart-plot').count(),0);
+  else assert.match(await el('#depotResult').innerText(),/36,00/);
+  await el('#editorForm').evaluate(f=>f.requestSubmit());
+  assert.ok(await el('#saveDialog').isHidden()&&await el('#saveDialog').isDisabled());
+  assert.equal(await el('dialog[open]').count(),1);
+  assert.deepEqual(await read(p),reloaded);assert.deepEqual(await transactions(p),[]);
+  await el('#cancelDialog').click();await closed();
+  assert.deepEqual(await read(p),reloaded);assert.deepEqual(await transactions(p),[]);
+  if(fromSource)await at('bookings');
   await el('#undoBookingAction').tap();await el('#undoBookingAction').waitFor({state:'hidden'});
   const undone=await read(p);assert.equal(undone.records.portfolio.revision,r.revision+1);
   assert.deepEqual(JSON.parse(undone.records.portfolio.raw),JSON.parse(snapshot.raw));
-  if(!seeded&&entry==='bookings'){
+  if(!seeded&&!split&&entry==='bookings'){
    const exchange={name:'exchange.csv',mimeType:'text/csv',buffer:Buffer.from(writeBookingCSV(m))};
    await pick(booking,exchange);
    await el('#csvReview').filter({hasText:'2 Buchungen mit Referenzen'}).waitFor();
@@ -272,9 +301,15 @@ async function scenario(width,entry,seeded=false){
    assert.ok(await el('#saveDialog').isHidden());await el('#cancelDialog').click();
    assert.deepEqual(await read(p),exchanged);
    console.log('PASS',width,'exchange auto-recognized, restored economics and repeat without write');
+   await pick(booking,bitpanda);await el('#saveDialog:enabled').click();await closed();
+   const reward=await read(p),priorWrites=await transactions(p);
+   await pick(booking,bitpanda);await closed();
+   assert.match(await el('#bookingImportResult').innerText(),/0 Änderungen/);
+   assert.deepEqual(await read(p),reward);assert.deepEqual(await transactions(p),priorWrites);
+   console.log('PASS',width,'Bitpanda duplicate closes without write');
   }
   assert.deepEqual(issues,[]);
-  console.log('PASS',width,entry,seeded?'existing':'empty','atomic revision',r.revision,'reload, 0 new, undo',undone.records.portfolio.revision);
+  console.log('PASS',width,entry,variant,seeded?'existing':'empty','atomic revision',r.revision,'reload, 0 new, read-only AP1, undo',undone.records.portfolio.revision);
  }catch(err){
   console.error(width,entry,seeded,issues,p.url(),(await el('dialog[open]').allInnerTexts()).join(' ').slice(0,650),await transactions(p));throw err;
  }finally{await ctx.close();}
@@ -282,6 +317,8 @@ async function scenario(width,entry,seeded=false){
 try{
  for(const width of [320,390,1280]){
   for(const entry of ['manual','drop','setup','bookings','source'])if(width!==1280)await scenario(width,entry);
+  if(width===390)await scenario(width,'source',false,'conflict');
+  if(width!==1280)for(const entry of ['bookings','source'])await scenario(width,entry,false,'split');
   for(const entry of ['bookings','source'])await scenario(width,entry,true);
  }
 }finally{await browser.close();}
