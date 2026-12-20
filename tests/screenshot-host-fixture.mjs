@@ -19,7 +19,7 @@ export function bindHoldingsSetup(dialog,options){
   // Preserve the same selection when the manual form re-renders.
   const observer=new MutationObserver(place);
   observer.observe(dialog,{childList:true});
-  let receive,reply;
+  let receive,reply,issued;
   const transport=mountSyntheticTransport(root,{
    getModel,getRevision:revision,
    async fetchMock(path,init){
@@ -46,7 +46,11 @@ export function bindHoldingsSetup(dialog,options){
     const view=compare(getModel(),rows.map((row,i)=>({
      id:image+'-'+i,image,coverage,original:row,row,selected:true
     })));
+    // Capture the authoritative comparison before any UI or test observer
+    // can see it. Never issue from a callback argument or a rendered row.
+    issued={receive,view,snapshot:JSON.stringify(view)};
     probe.lastView=view;
+    if(probe.holdDelivery)return;
     if(receive(view)){
      receive=null;
      queueMicrotask(()=>{if(!signal.aborted){cancel.click();root.hidden=true;}});
@@ -61,14 +65,14 @@ export function bindHoldingsSetup(dialog,options){
   for(const type of ['click','cancel'])files.addEventListener(type,e=>e.stopImmediatePropagation(),true);
   cancel.addEventListener('click',event=>{
    if(receive&&!confirm('Bildauswahl verwerfen?'))return event.stopImmediatePropagation();
-   receive=null;discard();
+   issued=null;receive=null;discard();
   },true);
   files.addEventListener('change',event=>{
    if(!files.files.length||receive&&!confirm('Bisherige Bildauswahl verwerfen?')){
     files.value='';event.stopImmediatePropagation();return;
    }
    root.hidden=false;
-   receive=select();
+   issued=null;receive=select();
    probe.attempts.push(receive);
   },true);
   if(dialog.querySelector('[name=images]')){
@@ -82,8 +86,9 @@ export function bindHoldingsSetup(dialog,options){
    },{capture:true,signal});
   }
   signal.addEventListener('abort',()=>{
-   observer.disconnect();transport.close();root.remove();
+   issued=null;observer.disconnect();transport.close();root.remove();
   },{once:true});
+  return ()=>issued;
  }
  return original(dialog,{...options,getRevision:revision,commit:()=>{probe.commits++;throw Error('Read-only');}},mount);
 }

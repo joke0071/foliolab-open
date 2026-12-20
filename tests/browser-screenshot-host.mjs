@@ -270,6 +270,77 @@ try{
   assert.deepEqual((await calls()).slice(3),[[1,1,[],64,24,'omit']]);
   await close();
 
+  if(!filled){
+   // Reuse the last valid comparison on another selection before consent.
+   await open();await pick([selected]);await send.waitFor();
+   const count=(await calls()).length;
+   assert.equal(await page.evaluate(()=>{
+    const copy=structuredClone(window.probe.lastView);
+    copy.items[0].row.quantity.exact='99';
+    return window.probe.attempts.at(-1)(copy);
+   }),false);
+   assert.equal(await replay(-1),false);
+   assert.equal((await calls()).length,count);
+   assert.equal(await action('suggest-0').count(),0);
+
+   // Deliver directly while the adapter holds this selection's genuine
+   // validated comparison. Matching flags, totals or identity alone fail.
+   await page.evaluate(()=>{window.probe.holdDelivery=true;window.probe.lastView=null;});
+   await send.tap();await page.waitForFunction(()=>!!window.probe.lastView);
+   assert.deepEqual(await page.evaluate(()=>{
+    const view=window.probe.lastView,deliver=window.probe.attempts.at(-1);
+    const copy=structuredClone(view);
+    const identical=deliver(copy);
+    copy.items[0].row.quantity.exact='99';
+    return [identical,deliver(copy)];
+   }),[false,false]);
+   assert.equal(await action('suggest-0').count(),0);
+   assert.equal(await replay(-1),true);
+   assert.equal(await replay(-1),false);
+   await action('suggest-0').tap();
+   assert.equal(await field('quantity').inputValue(),'12');
+   await close();
+
+   // On an independent selection mutate the genuine object before its
+   // very first delivery. A spent callback cannot mask this assertion.
+   await page.evaluate(()=>{window.probe.lastView=null;});
+   await open();await pick([selected]);await send.tap();
+   await page.waitForFunction(()=>!!window.probe.lastView);
+   assert.deepEqual(await page.evaluate(()=>{
+    const view=window.probe.lastView,deliver=window.probe.attempts.at(-1);
+    const [item]=view.items;
+    item.row.quantity.exact='99';
+    return [deliver(view),view.validated,item.row.quantity.raw,
+     item.row.quantity.exact,item.row.price.exact,item.value,view.sums[0].value];
+   }),[false,1,'12','99','51','612','612']);
+   assert.equal(await action('suggest-0').count(),0);
+   assert.equal(await action('review').count(),0);
+   assert.equal(await field('date').inputValue(),'');
+   await close();
+
+   // A fresh, unchanged result is still usable. Later selections cannot
+   // replace explicit corrections or the separate manual position.
+   await page.evaluate(()=>{window.probe.holdDelivery=false;});
+   await open();await pick([selected]);await send.tap();
+   await action('suggest-0').tap();await action('review').tap();
+   assert.match(await dialog.innerText(),/Bild 1 · Zeile 1 · 2025-03-31.*12 × 51 EUR.*612/s);
+   await action('back').tap();
+   await field('quantity').fill('13');await field('price').fill('42');
+   await dialog.locator('summary').tap();await el('#setupType').selectOption('flex');
+   await field('quantity').last().fill('42');
+   await pick([excluded]);await send.tap();
+   await panel.getByText(/Bild 1 .*ausgewertet/).waitFor();
+   assert.equal(await action('suggest-0').count(),0);
+   assert.equal(await field('quantity').first().inputValue(),'13');
+   assert.equal(await field('price').inputValue(),'42');
+   assert.equal(await field('quantity').last().inputValue(),'42');
+   await action('review').tap();
+   assert.match(await dialog.innerText(),/13 × 42 EUR.*546/s);
+   assert.match(await dialog.innerText(),/Manuelle Eingabe.*42 EUR/s);
+   assert.ok(await action('depot').isDisabled()&&await action('sources').isDisabled());
+   await fits();await close();
+  }
+
   await open();
   if(filled){
    await page.evaluate(()=>{window.probe.answer.rows[0].date='2024-12-31';});
@@ -307,7 +378,7 @@ try{
   assert.deepEqual(await read(),before);
   assert.deepEqual(await page.evaluate(()=>[window.probe.writes,window.probe.commits]),[[],0]);
   assert.deepEqual({errors,unexpected},{errors:[],unexpected:[]});
-  console.log('PASS',width,filled?'Positions comparison':'setup + manual','consent, cancel, replacement, double tap, late reply, revision, date, batch, invalid response, no writes or external requests');
+  console.log('PASS',width,filled?'Positions comparison':'setup + manual, forged copy, mutated original, corrections','consent, cancel, replacement, double tap, late reply, revision, date, batch, invalid response, no writes or external requests');
   await page.close();
  }
 }finally{await browser.close();}

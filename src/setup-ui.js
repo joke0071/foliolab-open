@@ -95,10 +95,10 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
  // Optional read-only binding. Each selection gets one delivery, valid only
  // in this step and at its original revision. No files or transport here.
  function connectPreview(s){
-  let pending;
+  let pending,issuedComparison;
   const live=()=>state===s&&host.active(step)&&!s.abort.signal.aborted&&!s.plan&&
    s.revision===getRevision()&&s.baseline===JSON.stringify(getModel());
-  mountPreview({
+  issuedComparison=mountPreview({
    signal:s.abort.signal,
    discard(){pending=null;s.pendingProposal=false;},
    select(){
@@ -106,9 +106,16 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
     if(!live())return;
     const deliver=view=>{
      if(pending!==deliver)return false;
+     // Only the adapter can attest the exact comparison for this selection.
+     // A UI copy or a previous selection must not consume the real reply.
+     const issued=issuedComparison?.();
+     if(issued?.receive!==deliver||issued.view!==view)return false;
      pending=null;
+     try{
+      if(JSON.stringify(structuredClone(view))!==issued.snapshot)return false;
+     }catch{return false;}
      if(!live()||s.manualOnly||s.images.length||hasHoldingsHistory(getModel()))return false;
-     const image=previewImage(view);
+     const image=previewImage(JSON.parse(issued.snapshot));
      if(!image)return false;
      s.images.push(image);
      s.dirty=true;
