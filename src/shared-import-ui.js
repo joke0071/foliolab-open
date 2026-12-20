@@ -1,7 +1,7 @@
 import {openingOverlapText} from './transactions.js';
 import {krakenOrderDocument} from './kraken-trades.js';
 import {escapeHTML as esc} from './model.js';
-import {canReviewSharedImport,createCSVAnalysis,sharedImportSources,previewSharedImport,confirmSharedImport,draftSharedImportIdentity} from './shared-import.js';
+import {canReviewSharedImport,sharedImportSources,previewSharedImport,confirmSharedImport,draftSharedImportIdentity} from './shared-import.js';
 import {createKrakenImportUI} from './kraken-import-ui.js';
 import {createBitpandaImportUI} from './bitpanda-import-ui.js';
 import {createSharedFlatexUI} from './shared-flatex-ui.js';
@@ -433,21 +433,10 @@ export function showCSVIdentityReview(host,documents,getModel,getRevision=()=>nu
  };
 }
 /** Entire session is disposable; the caller alone owns the one canonical save. */
-export function createSharedImportUI({host,getModel,getRevision,assertCurrent,downloadBackup,onReady,isActive=()=>host.isConnected}){
- let sources=null,kraken=null,bitpanda=null,flatex=null,plan=null,backupKey=null,generation=0,checking=false,detailLimit=50,loadedFiles=[];
- host.innerHTML='<p class="dialog-intro">Originalexporte von Flatex AT, Bittr, Bitpanda, Kraken und Ledger Live gemeinsam prüfen. Noch nichts wird gespeichert. Konten, Anfangsbestände und Gegenbelege ausdrücklich zuordnen; danach den gesamten Entwurf einmal übernehmen.</p><label class="field"><span>CSV-Dateien auswählen oder hier ablegen (höchstens 20, je 2 MB)</span><input type="file" multiple accept=".csv,text/csv,text/plain" data-shared="files"></label><label class="field" data-shared="add-row" hidden><span>Kraken-Gegenbeleg ergänzen</span><input type="file" multiple accept=".csv,text/csv,text/plain" data-shared="add-files"></label><p data-shared="files-status" role="status" aria-live="polite"></p><button type="button" class="btn outline" data-shared="cancel-analysis" hidden>Analyse abbrechen</button><div data-shared="sources"></div><section data-shared="bitcoin" hidden></section><section data-shared="kraken" hidden></section><section data-shared="bitpanda" hidden></section><section data-shared="flatex" hidden></section><div data-shared="final" hidden><button type="button" class="btn outline" data-shared="simulate">Gesamten Import prüfen</button><p data-shared="status" role="status" aria-live="polite">Quellen zuordnen und prüfen.</p><div data-shared="preview"></div><button type="button" class="btn outline" data-shared="backup" disabled>Backup vor dem gesamten Import herunterladen</button><label class="selection-check"><input type="checkbox" data-shared="approve" disabled> Backup sicher abgelegt. Den gesamten gezeigten Import einschließlich Mengen, Geldbewegungen, Gebühren und ausdrücklich offener Restbereiche einmal übernehmen.</label></div>';
+export function createSharedImportUI({host,filesStatus,onAdd,getModel,getRevision,assertCurrent,downloadBackup,onReady,isActive=()=>host.isConnected}){
+ let sources=null,kraken=null,bitpanda=null,flatex=null,plan=null,backupKey=null,revision,generation=0,checking=false,detailLimit=50;
+ host.innerHTML='<p class="dialog-intro">Originalexporte von Flatex AT, Bittr, Bitpanda, Kraken und Ledger Live gemeinsam prüfen. Noch nichts wird gespeichert. Konten, Anfangsbestände und Gegenbelege ausdrücklich zuordnen; danach den gesamten Entwurf einmal übernehmen.</p><label class="field" data-shared="add-row" hidden><span>Kraken-Gegenbeleg ergänzen</span><input type="file" multiple accept=".csv,text/csv,text/plain" data-shared="add-files"></label><section data-shared="bitcoin" hidden></section><section data-shared="kraken" hidden></section><section data-shared="bitpanda" hidden></section><section data-shared="flatex" hidden></section><div data-shared="final" hidden><button type="button" class="btn outline" data-shared="simulate">Gesamten Import prüfen</button><p data-shared="status" role="status" aria-live="polite">Quellen zuordnen und prüfen.</p><div data-shared="preview"></div><button type="button" class="btn outline" data-shared="backup" disabled>Backup vor dem gesamten Import herunterladen</button><label class="selection-check"><input type="checkbox" data-shared="approve" disabled> Backup sicher abgelegt. Den gesamten gezeigten Import einschließlich Mengen, Geldbewegungen, Gebühren und ausdrücklich offener Restbereiche einmal übernehmen.</label></div>';
  const el=k=>host.querySelector('[data-shared="'+k+'"]');
- const analysis=createCSVAnalysis((done,total)=>{
-  el('cancel-analysis').hidden=false;
-  el('files-status').textContent='Dateien werden lokal geprüft · '+done+' von '+total;
- });
- function cancel(){
-  generation++;analysis.cancel();el('cancel-analysis').hidden=true;
- }
- el('cancel-analysis').onclick=()=>{
-  cancel();loadedFiles=[];el('add-row').hidden=true;el('files').value='';el('files').focus();el('files-status').textContent='CSV-Analyse abgebrochen.';
- };
-
  function invalidate(){plan=null;backupKey=null;el('approve').checked=false;el('approve').disabled=true;el('backup').disabled=true;el('preview').innerHTML='';el('status').textContent='Auswahl geändert. Gesamten Import erneut prüfen.';onReady(false);}
  function revokeOthers(provider){if(provider!=='kraken')kraken?.revokeApproval();if(provider!=='bitpanda')bitpanda?.revokeApproval();}
  function choices(){
@@ -458,21 +447,15 @@ export function createSharedImportUI({host,getModel,getRevision,assertCurrent,do
   if(flatex)c.flatex=flatex.choices();
   return c;
  }
- async function load(files){
-  cancel();
-  loadedFiles=[];el('add-row').hidden=true;
-  const token=generation;invalidate();sources=null;kraken=null;bitpanda=null;flatex=null;el('sources').innerHTML='';el('final').hidden=true;
+ // The detail editor owns the picker, worker and selection lifetime.
+ function reset(){
+  generation++;invalidate();sources=null;kraken=null;bitpanda=null;flatex=null;detailLimit=50;
+  el('add-row').hidden=true;el('final').hidden=true;
   for(const k of ['bitcoin','kraken','bitpanda','flatex']){el(k).innerHTML='';el(k).hidden=true;}
+ }
+ function review(documents){
   try{
-   if(!files.length){el('files-status').textContent='CSV-Dateien auswählen.';return;}
-   const documents=await analysis.read(files.map(file=>({file})));
-   if(!documents||token!==generation||!isActive())return;
-   el('sources').innerHTML=csvIntakeMarkup(documents);
-   showCSVIdentityReview(el('sources'),documents,getModel,getRevision);
-   const total=documents.reduce((n,file)=>n+(file.rows??0),0),recognized=documents.filter(file=>!file.failed).length;
-   el('files-status').textContent=recognized+' von '+documents.length+' Dateien erkannt · '+total+' Quellzeilen. Noch nichts gespeichert.';
-   const krakenEvidence=documents.some(krakenOrderDocument);
-   if(krakenEvidence){loadedFiles=files;el('add-row').hidden=false;}
+   el('add-row').hidden=!documents.some(krakenOrderDocument);
    if(!canReviewSharedImport(documents))return;
    sources=sharedImportSources(documents);
    if(sources.files.some(f=>['bittr','ledger'].includes(f.kind))){
@@ -484,30 +467,34 @@ export function createSharedImportUI({host,getModel,getRevision,assertCurrent,do
    // Selective economic withdrawals keep their existing dedicated review flow.
    for(const k of ['kraken','bitpanda'])if(el(k).querySelector('[data-'+k+'="operation"]'))for(const option of el(k).querySelectorAll('[data-'+k+'="operation"] option[value="withdraw"]'))option.remove();
    el('final').hidden=false;
-  }catch(error){if(token===generation&&isActive()){sources=null;el('files-status').textContent='Keine Übernahme: '+error.message;}}
-  finally{if(token===generation)el('cancel-analysis').hidden=true;}
+  }catch(error){sources=null;filesStatus.textContent='Keine Übernahme: '+error.message;}
  }
  function renderPreview(){
   el('preview').innerHTML='<h3>Gesamter geprüfter Entwurf</h3>'+plan.reports.map(r=>'<details open><summary>'+esc(r.provider)+' · '+r.ready+' neu · '+r.duplicates+' bereits vorhanden · '+r.excluded+' ausdrücklich offen</summary><p class="small-help">'+esc(r.note)+'</p><ul>'+r.details.slice(0,detailLimit).map(d=>'<li>'+esc(({new:'Neuer Kauf',ready:'Neue Buchung',existing:'Bereits vorhanden',duplicate:'Bereits vorhanden',removed:'Zurückgenommen',blocked:'Gesperrt'}[d.status]||d.status)+' · '+d.text)+'</li>').join('')+'</ul>'+(r.details.length>detailLimit?'<p>'+r.details.length+' Gruppen insgesamt; '+detailLimit+' angezeigt.</p>':'')+'</details>').join('')+'<h3>Gemeinsame Bestandswirkung</h3>'+(plan.impacts.length?plan.impacts.map(p=>'<p>'+esc(p.name+' · '+p.before+' → '+p.after+' '+p.symbol+' · Änderung '+p.delta)+'</p>').join(''):'<p>Beobachtete Bestände unverändert. Neue Quellen- und Journalbelege siehe oben.</p>')+'<p class="small-help">Keine erfundenen Einstandswerte und keine Ausgleichsbuchungen. Unbekannte Kosten, fehlende Wallets und Staking bleiben ungeklärt. Quelle, Beobachtung, Kauf, Transfer und Gebühr werden getrennt erhalten.</p>'+(plan.reports.some(r=>r.details.length>detailLimit)?'<button type="button" class="btn outline" data-shared="more">Weitere Gruppen anzeigen</button>':'');
   if(el('more'))el('more').onclick=()=>{detailLimit+=50;renderPreview();};
  }
- el('add-files').onchange=()=>{const extra=[...el('add-files').files];el('add-files').value='';if(extra.length)void load([...loadedFiles,...extra]);};
- el('files').onchange=()=>load([...el('files').files]);
- onCSVFileDrop(host,files=>{el('files').value='';void load(files);});
+ el('add-files').onchange=()=>{const extra=[...el('add-files').files];el('add-files').value='';if(extra.length&&isActive())onAdd(extra);};
  host.addEventListener('input',event=>{if(event.target.matches('[data-shared-start],[data-shared-end]')||event.target.closest('[data-shared="kraken"],[data-shared="bitpanda"],[data-shared="bitcoin"]'))invalidate();});
  host.addEventListener('change',event=>{const k=event.target.closest('[data-shared="kraken"],[data-shared="bitpanda"],[data-shared="bitcoin"]')?.dataset.shared;if(k&&!event.target.matches('[data-kraken="approve"],[data-bitpanda="approve"]')){invalidate();revokeOthers(k);}});
  el('simulate').onclick=async()=>{
   if(checking||!sources)return;checking=true;invalidate();const token=generation;
-  try{await assertCurrent();if(token!==generation||!isActive())return;plan=previewSharedImport(getModel(),sources,choices());renderPreview();el('status').textContent=plan.changed?'Gesamter Import geprüft. Noch nichts gespeichert. Backup herunterladen und ausdrücklich bestätigen.':'Alle gewählten Quellen bereits vorhanden. Keine neue Wirkung und kein Speicher-Commit.';el('backup').disabled=!plan.changed;}
-  catch(error){invalidate();el('status').textContent='Keine Übernahme: '+error.message;}
+  try{await assertCurrent();if(token!==generation||!isActive())return;revision=getRevision();plan=previewSharedImport(getModel(),sources,choices());renderPreview();el('status').textContent=plan.changed?'Gesamter Import geprüft. Noch nichts gespeichert. Backup herunterladen und ausdrücklich bestätigen.':'Alle gewählten Quellen bereits vorhanden. Keine neue Wirkung und kein Speicher-Commit.';el('backup').disabled=!plan.changed;}
+  catch(error){if(token===generation&&isActive()){invalidate();el('status').textContent='Keine Übernahme: '+error.message;}}
   finally{checking=false;}
  };
  el('backup').onclick=async()=>{
   const shown=plan,token=generation;backupKey=null;el('approve').checked=false;el('approve').disabled=true;onReady(false);
-  try{await assertCurrent();if(!shown||shown!==plan||token!==generation||!isActive()||shown.baseline!==JSON.stringify(getModel()))throw Error('Vorschau geändert. Erneut prüfen.');await downloadBackup();if(shown!==plan||token!==generation||!isActive()||shown.baseline!==JSON.stringify(getModel()))throw Error('Auswahl oder Datenstand geändert.');backupKey=shown.draftKey;el('approve').disabled=false;el('status').textContent='Backup-Download gestartet. Sicher ablegen und gesamten Import bestätigen.';}
-  catch(error){invalidate();el('status').textContent=error.message;}
+  try{await assertCurrent();if(!shown||shown!==plan||token!==generation||!isActive()||revision!==getRevision()||shown.baseline!==JSON.stringify(getModel()))throw Error('Vorschau geändert. Erneut prüfen.');await downloadBackup();if(shown!==plan||token!==generation||!isActive()||revision!==getRevision()||shown.baseline!==JSON.stringify(getModel()))throw Error('Auswahl oder Datenstand geändert.');backupKey=shown.draftKey;el('approve').disabled=false;el('status').textContent='Backup-Download gestartet. Sicher ablegen und gesamten Import bestätigen.';}
+  catch(error){if(token===generation&&isActive()){invalidate();el('status').textContent=error.message;}}
  };
- el('approve').onchange=()=>onReady(Boolean(el('approve').checked&&plan?.changed&&backupKey===plan.draftKey&&plan.baseline===JSON.stringify(getModel())));
+ el('approve').onchange=()=>onReady(Boolean(el('approve').checked&&plan?.changed&&backupKey===plan.draftKey&&revision===getRevision()&&plan.baseline===JSON.stringify(getModel())));
  onReady(false);
- return {invalidate,cancel,load,async candidate(){const shown=plan,token=generation,c=choices();if(!el('approve').checked||!shown||backupKey!==shown.draftKey)throw Error('Gesamten Import und Backup zuerst ausdrücklich bestätigen.');await assertCurrent();if(shown!==plan||token!==generation||!isActive())throw Error('Auswahl geändert. Erneut prüfen.');return confirmSharedImport(getModel(),sources,c,shown,{confirmed:el('approve').checked,backupConfirmed:backupKey===shown.draftKey});}};
+ return {invalidate,reset,review,async candidate(){
+  const shown=plan,token=generation;
+  if(!el('approve').checked||!shown||backupKey!==shown.draftKey)throw Error('Gesamten Import und Backup zuerst ausdrücklich bestätigen.');
+  const c=choices();
+  await assertCurrent();
+  if(shown!==plan||token!==generation||!isActive()||revision!==getRevision())throw Error('Auswahl geändert. Erneut prüfen.');
+  return confirmSharedImport(getModel(),sources,c,shown,{confirmed:el('approve').checked,backupConfirmed:backupKey===shown.draftKey});
+ }};
 }
