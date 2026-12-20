@@ -4541,7 +4541,7 @@ function openHistoricalPriceCSV(positionId){
 }
 async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){
  case 'linked-object-bookings':await openLinkedObjectBookings(button);break;
- case 'capture-cash':assetWizard.open({kind:'cash'});break;
+ case 'capture-cash':assetWizard.open({kind:'cash',manualHoldings});break;
  case 'cash-interest':openBooking({positionId:id,type:'interest'});break;
  case 'cash-move':openCashMove(id);break;
  case 'cash-credit-transfer':openCashMove(model.bookings.find(b=>b.id===id)?.positionId,id);break;

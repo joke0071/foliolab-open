@@ -4,7 +4,7 @@ import {chromium} from 'playwright';
 import {undoFromBookings} from './csv-format-browser-fixture.mjs';
 
 const base='http://127.0.0.1:4173/',date='2025-04-10';
-const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking']});
+const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
 const ready=p=>p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
 const read=p=>p.evaluate(async()=>{
  const {openPortfolioDB}=await import('/src/atomic-storage.js'),db=await openPortfolioDB();
@@ -19,6 +19,7 @@ const effects=m=>m.positions.map(p=>[m.providers.find(x=>x.id===p.providerId).na
  m.accounts.find(x=>x.id===p.accountId).name,p.kind,p.name,p.quantityExact,p.priceExact,p.costBasisExact,
  m.openingPositions.find(x=>x.positionId===p.id)?.asOf]);
 let reference;
+const savings=new Map();
 async function run(width,entry){
  const context=await browser.newContext({viewport:{width,height:820},hasTouch:true,serviceWorkers:'block'});
  const errors=[];
@@ -66,6 +67,113 @@ async function run(width,entry){
  const reload=async()=>{await p.reload();await ready(p);await p.evaluate(()=>window.writes=[]);};
  try{
   await p.goto(base);await ready(p);assert.deepEqual(await read(p),{});
+  if(entry==='cashPositions'||entry==='cashMore'){
+   const prompts=[];
+   let discard=false;
+   p.on('dialog',d=>{prompts.push(d.message());return discard?d.accept():d.dismiss();});
+   const wizard=async()=>{
+    if(entry==='cashMore'){
+     await el('#mobileNav [data-page=more]').tap();await el('[data-action=capture-cash]').tap();
+    }else{
+     await el('#mobileNav [data-page=positions]').tap();await el('#addWizard').tap();
+     await el('#wizardCategory').selectOption('cash');
+    }
+    await fit();
+   };
+   const enter=async(type,accountId)=>{
+    await wizard();
+    if(accountId){
+     if(await el('#wizardStorageEdit').isVisible())await el('#wizardStorageEdit').tap();
+     await el('#wizardAccount').selectOption(accountId);
+    }
+    const count=prompts.length;
+    await el('#wizardHoldings').tap();await el('#setupType').waitFor();
+    assert.equal(prompts.length,count,'choosing the account alone transfers it without discarding input');
+    await el('#setupType').selectOption(type);await fit();
+    if(accountId){
+     assert.equal(await field('account').inputValue(),accountId);
+     assert.ok(!await field('account').isEditable()&&!await field('date').isEditable());
+     assert.equal(await field('date').inputValue(),date);
+     assert.equal(await field('rate').count(),0);assert.equal(await action('another').count(),0);
+    }else await field('date').fill(date);
+    await field('quantity').fill('500');
+   };
+   const saveBalance=async(key,before)=>{
+    const preview=await el('#setupDialog .setup-body').innerText();
+    assert.deepEqual(await read(p),before);assert.deepEqual(await writes(),[]);
+    const stored=await commit(),model=JSON.parse(stored.portfolio.raw);
+    assert.equal(stored.portfolio.revision,(before.portfolio?.revision||0)+1);
+    assert.equal((await writes()).filter(k=>k==='portfolio').length,1);
+    assert.equal(stored.portfolio.bookingUndo.entries.at(-1).count,0);
+    assert.deepEqual([model.bookings,model.journalEntries,model.externalCashFlows,model.snapshots],[[],[],[],[]]);
+    assert.ok(model.openingPositions.every(o=>o.setupObservation&&o.asOf===date));
+    const result={preview,positions:effects(model),terms:model.accounts.map(a=>a.cashTerms)};
+    if(!savings.has(key))savings.set(key,result);assert.deepEqual(result,savings.get(key));
+    await reload();assert.deepEqual(await read(p),stored);
+    return model;
+   };
+   await enter('fixed');
+   await action('another').tap();await el('#setupType').selectOption('flex');await field('quantity').fill('20');
+   await approve();
+   const first=await saveBalance('empty',{});
+   assert.equal(first.accounts[0].cashTerms.startDate,null);assert.equal(first.accounts[0].cashTerms.maturityDate,null);
+   // Keep the two real observations and add empty contract records without funding them.
+   await p.evaluate(async()=>{
+    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{createAccount,createProvider}=await import('/src/model.js');
+    const s=new PortfolioStorage(),m=await s.initialize(),providerId=m.accounts[0].providerId;
+    const terms={...m.accounts[0].cashTerms,startDate:'2025-01-01'};
+    m.providers.push(createProvider({id:'other',name:'Other bank',type:'bank'}));
+    for(const [id,name,bank,cashTerms] of [['other-fixed','Contract B','other',terms],['Contract B','Contract B',providerId,terms],['Savings B','Savings B',providerId,null]])
+     m.accounts.push(createAccount({id,name,providerId:bank,type:'savings',currency:'EUR',cashTerms},m));
+    await s.save(m);s.close();
+   });
+   await reload();const baseline=await read(p),prior=JSON.parse(baseline.portfolio.raw);
+   await enter('fixed','Contract B');await approve();
+   assert.equal(await field('startDate').inputValue(),'2025-01-01');assert.ok(!await field('startDate').isEditable());
+   await field('maturityDate').fill('2026-04-10');assert.ok(!await field('approved').isChecked());
+   await field('maturityDate').focus();await p.keyboard.press('Escape');
+   assert.equal(prompts.length,1);assert.match(prompts[0],/verwerfen/);
+   assert.equal(await field('maturityDate').inputValue(),'2026-04-10');
+   discard=true;
+   await p.keyboard.press('Escape');await el('#editDialog').waitFor({state:'hidden'});
+   assert.deepEqual(await read(p),baseline);assert.deepEqual(await writes(),[]);
+   for(const [type,id] of [['fixed','Contract B'],['flex','Savings B']]){
+    await enter(type,id);await approve();
+    if(type==='fixed'){
+     await field('maturityDate').fill('2026-04-10');await field('approved').check();
+    }
+    const before=await read(p),after=await saveBalance(type,before);
+    assert.deepEqual(after.positions.slice(0,2),prior.positions);
+    assert.deepEqual(after.openingPositions.slice(0,2),prior.openingPositions);
+    assert.equal(after.positions.at(-1).accountId,id);assert.equal(after.positions.at(-1).providerId,prior.accounts[0].providerId);
+    assert.deepEqual(after.accounts.filter(a=>a.id!==id),prior.accounts.filter(a=>a.id!==id));
+    if(type==='fixed')assert.deepEqual(after.accounts[3].cashTerms,{...prior.accounts[3].cashTerms,maturityDate:'2026-04-10'});
+    else assert.deepEqual(after.accounts,prior.accounts);
+    await wizard();await el('#wizardAccount').selectOption(id);
+    assert.equal(await el('#wizardHoldings').count(),0);assert.ok(await el('#wizardExistingCash').isVisible());
+    await p.keyboard.press('Escape');await el('#wizardDialog').waitFor({state:'hidden'});
+    assert.deepEqual(await writes(),[]);
+    await undoFromBookings(p);await p.waitForFunction(()=>document.getElementById('toast').textContent.includes('rückgängig gemacht'));
+    await reload();assert.equal((await read(p)).portfolio.raw,baseline.portfolio.raw);
+   }
+   await wizard();await el('#wizardAccount').selectOption('Savings B');
+   await el('#wizardQuantity').fill('33');discard=false;
+   const previousPrompts=prompts.length;
+   await el('#wizardHoldings').tap();
+   assert.equal(prompts.length,previousPrompts+1);assert.equal(await el('#wizardQuantity').inputValue(),'33');
+   discard=true;await p.keyboard.press('Escape');await el('#wizardDialog').waitFor({state:'hidden'});
+   await enter('flex','Savings B');await approve();
+   assert.deepEqual(await writes(),[]);
+   const tab=await context.newPage();await tab.goto(base);await ready(tab);
+   await tab.evaluate(async()=>{
+    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+    const s=new PortfolioStorage(),m=await s.initialize();m.settings.showSmall=!m.settings.showSmall;await s.save(m);s.close();
+   });
+   const winner=await read(tab);await tab.close();
+   await action('depot').tap();await el('#setupDialog [role=alert]').filter({hasText:/Tab|Datenstand/}).waitFor();
+   assert.deepEqual(await read(p),winner);assert.deepEqual(await writes(),[]);
+   assert.deepEqual(errors,[]);console.log('PASS',width,entry,'empty, fixed + flex, account ID, cancel, CAS, duplicate, reload, undo');return;
+  }
   if(entry==='booking'){
    await el('#mobileNav [data-page=positions]').tap();await open();
    await field('date').fill(date);await etf('Losing ETF','Depot');await approve();
@@ -160,5 +268,5 @@ async function run(width,entry){
  }finally{await context.close();}
 }
 try{
- for(const width of [320,390])for(const entry of ['booking','setup','positions'])await run(width,entry);
+ for(const width of [320,390])for(const entry of ['cashPositions','cashMore','booking','setup','positions'])await run(width,entry);
 }finally{await browser.close();}

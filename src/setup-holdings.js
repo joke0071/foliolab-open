@@ -3,7 +3,7 @@ import {createPosition,safeImport,POSITION_CURRENCIES} from './model.js';
 import {appendOnboardingAccount} from './asset-wizard-core.js';
 import {providerExact} from './onboarding-suggestions.js';
 import {captureOpenings,validCalendarDate,ledgerQuantityAudit} from './transactions.js';
-import {localToday} from './cash-terms.js';
+import {localToday,normalizeCashTerms} from './cash-terms.js';
 import {units,exact} from './decimal.js';
 import {positionValuation,signedPositionValueExact} from './fx-state.js';
 import {rebuildAssets} from './assets.js';
@@ -79,6 +79,39 @@ export function prepareHoldings(source,input){
  return planHoldings(source,input);
 }
 
+// A single existing EUR savings account can receive its first observation.
+// Never infer a fixed term from an account name, a date or a matching amount.
+export function savingsObservationType(model,account){
+ if(account?.type!=='savings'||account.currency!=='EUR'||model.positions.some(p=>p.accountId===account.id)||
+    model.journalEntries.some(j=>j.postings.some(p=>p.accountId===account.id)))return;
+ const provider=model.providers.find(p=>p.id===account.providerId);
+ if(!provider||model.accounts.some(a=>a.id!==account.id&&norm(a.name)===norm(account.name)&&
+    model.providers.some(p=>p.id===a.providerId&&norm(p.name)===norm(provider.name))))return;
+ const terms=account.cashTerms;
+ if(terms?.fixedTerm)return terms.outcome==='unconfirmed'?'fixed':undefined;
+ if(terms?.status!=='bound')return 'flex';
+}
+
+export function supplementTermDates(terms,row,date){
+ const result={...terms};
+ for(const field of ['startDate','maturityDate']){
+  if(terms[field]&&row[field]&&row[field]!==terms[field])throw Error('Vorhandene Vertragsdaten dürfen nicht geändert werden.');
+  result[field]=terms[field]||row[field]||null;
+ }
+ if(result.startDate&&result.startDate>date)throw Error('Anlagebeginn liegt nach dem Stichtag.');
+ return normalizeCashTerms(result);
+}
+
+export function prepareSavingsAddition(source,{date,rows,images=[]},accountId){
+ const account=source.accounts.find(a=>a.id===accountId);
+ const type=savingsObservationType(source,account),[row]=rows;
+ if(!type||images.length||rows.length!==1||row.image||row.type!==type||row.account!==account.name||
+    row.rate||row.currency&&row.currency!=='EUR'||type==='flex'&&(row.startDate||row.maturityDate))
+  throw Error('Bitte ein leeres EUR-Sparkonto und die passende Vertragsart auswählen.');
+ const provider=source.providers.find(p=>p.id===account.providerId);
+ return planHoldings(source,{date,rows},{account,provider});
+}
+
 // Only an explicitly identified securities account can receive additional
 // manual ETF observations. Never extend this permission to image suggestions.
 export function prepareDepotAddition(source,{date,rows,images=[]},accountId){
@@ -86,8 +119,6 @@ export function prepareDepotAddition(source,{date,rows,images=[]},accountId){
  const provider=account&&source.providers.find(p=>p.id===account.providerId);
  if(!provider||images.length||rows.some(r=>r.type!=='etf'||r.image||r.account!==account.name))
   throw Error('Bitte das Wertpapierdepot erneut auswählen.');
- if(source.openingPositions.some(o=>o.setupObservation&&o.asOf!==date))
-  throw Error('Weitere Bestandsnachweise benötigen denselben Stichtag wie bei der Einrichtung.');
  const existing=source.positions.filter(p=>p.accountId===account.id);
  if(rows.some(row=>existing.some(p=>sameFund(p,row))))
   throw Error('Mögliche Überschneidung im selben Depot. Bitte die vorhandene Position prüfen.');
@@ -96,6 +127,8 @@ export function prepareDepotAddition(source,{date,rows,images=[]},accountId){
 
 function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},target){
  if(!validCalendarDate(date)||date>localToday())throw Error('Bitte den belegten Stichtag bis heute angeben.');
+ if(target&&source.openingPositions.some(o=>o.setupObservation&&o.asOf!==date))
+  throw Error('Weitere Bestandsnachweise benötigen denselben Stichtag wie bei der Einrichtung.');
  if(!rows.length)throw Error('Bitte mindestens eine Position ergänzen.');
  const draft=structuredClone(source),groups=new Map(),seen=new Set();
  const {conflicts}=depotEvidence(images,date);
@@ -121,7 +154,7 @@ function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},t
    const provider=target?.provider??draft.providers.find(p=>norm(p.name)===norm(providerName)||
     (providerExact(providerName)&&providerExact(providerName)===providerExact(p.name)));
    const prior=target?.account??(provider&&draft.accounts.find(a=>a.providerId===provider.id&&norm(a.name)===norm(accountName)));
-   if(prior&&(cash||prior.type!==accountType))throw Error('Dieser Kontoname ist vergeben. Jeden Vertrag einzeln benennen.');
+   if(prior&&(cash&&!target||prior.type!==accountType))throw Error('Dieser Kontoname ist vergeben. Jeden Vertrag einzeln benennen.');
    const cashTerms=fixed?{version:1,fixedTerm:true,status:'unknown',outcome:'unconfirmed',
     startDate:row.startDate||null,maturityDate:row.maturityDate||null}:null;
    // A stated rate is evidence for that day only. It does not date the contract.
@@ -129,6 +162,7 @@ function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},t
     rates:[{fromDate:date,knownThrough:date,annualRateExact:row.rate.trim()}]}:null;
    const {account}=appendOnboardingAccount(draft,{providerId:provider?.id||'__new__',providerName,providerType,
     accountId:prior?.id||'__new__',accountName,accountType,accountCurrency:'EUR',cashTerms,interestTerms});
+   if(target&&fixed)account.cashTerms=supplementTermDates(account.cashTerms,row,date);
    const name=cash?label:(row.name||'').trim(),symbol=cash?'EUR':(row.symbol||'').trim().toUpperCase();
    const network=crypto?(row.network||'').trim():'',isin=row.type==='etf'?(row.isin||'').trim().toUpperCase():'';
    if(isin&&!checkISIN(isin))throw Error('ISIN prüfen oder bei unklarer Zuordnung leer lassen.');

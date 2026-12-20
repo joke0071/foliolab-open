@@ -1,6 +1,7 @@
 import {escapeHTML as e,POSITION_CURRENCIES} from './model.js';
 import {localToday,normalizeCashTerms} from './cash-terms.js';
-import {prepareHoldings,prepareDepotAddition,hasHoldingsHistory,setupTypes,possibleOverlap,reportedValue,depotEvidence} from './setup-holdings.js';
+import {prepareHoldings,prepareDepotAddition,prepareSavingsAddition,savingsObservationType,supplementTermDates,
+ hasHoldingsHistory,setupTypes,possibleOverlap,reportedValue,depotEvidence} from './setup-holdings.js';
 import {readScreenshot,rasterImage} from './setup-images.js';
 
 const money=new Intl.NumberFormat('de-AT',{style:'currency',currency:'EUR'});
@@ -12,12 +13,13 @@ const decimal='inputmode="decimal" maxlength="46"';
 const warning=s=>'<p class="setup-warning">'+e(s)+'</p>';
 const actions=buttons=>'<div class="setup-actions">'+buttons+'</div>';
 const source=row=>row.image?'Bild '+row.image+' · Zeile '+row.line:'Manuelle Eingabe';
-const termFields=row=>'<div class="setup-grid">'+input('startDate','Anlagebeginn (optional)',row.startDate,'type="date"')+
- input('maturityDate','Fälligkeit (optional)',row.maturityDate,'type="date"')+'</div>';
+const termFields=(row,known)=>'<div class="setup-grid">'+
+ input('startDate','Anlagebeginn (optional)',row.startDate,'type="date"'+(known?.startDate?' readonly':''))+
+ input('maturityDate','Fälligkeit (optional)',row.maturityDate,'type="date"'+(known?.maturityDate?' readonly':''))+'</div>';
 
 const choices=(label,values)=>values?warning(label+' · '+values.join(' / ')+' · Bitte zuordnen.'):'';
 function editRow(row,i,target){
- const [provider,,,label]=setupTypes[row.type],crypto=row.type==='crypto',cash=provider==='Klarna';
+ const [provider,,accountType,label]=setupTypes[row.type],crypto=row.type==='crypto',cash=accountType==='savings';
  const amount=(key,label)=>input(key,row.unclear?.[key]?
   label.replace(' (optional)','')+' · Bildwert '+row.unclear[key]+' ohne Tausendertrennzeichen eingeben':label,row[key],decimal);
  return '<fieldset class="setup-box" data-row="'+i+'"><legend>'+(i+1)+' · '+e(target?.provider||provider)+' · '+label+'</legend>'+
@@ -33,7 +35,7 @@ function editRow(row,i,target){
     input('isin',row.isinChoices?'ISIN':'ISIN (optional)',row.isin,'maxlength="12"')))+
   amount('quantity',cash?'Betrag (EUR)':crypto?'Menge':'Stückzahl')+
   (row.reportedCurrency?amount('reported','Gegenwert in '+row.reportedCurrency):'')+
-  (cash?amount('rate','Zinssatz am Stichtag in % (optional)'):
+  (cash?(target?'':amount('rate','Zinssatz am Stichtag in % (optional)')):
    amount('price','Kurs (optional)')+
    '<label class="field"><span>Kurswährung</span><select name="currency"><option value="">Bitte wählen</option>'+
    POSITION_CURRENCIES.map(c=>'<option'+(row.currency===c?' selected':'')+'>'+c+'</option>').join('')+'</select></label>'+
@@ -66,9 +68,9 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   for(const image of state.images)image.canvas.width=0;
   state=null;dialog.replaceChildren();
  }
- function open(restore,{manualOnly=false,target=null}={}){
+ function open(restore,{manualOnly=false,target=null,cashOnly=false}={}){
   if(!host.begin(step,restore))return;
-  state={restore,manualOnly,manualOpen:manualOnly,target,dirty:false,rows:[],images:[],serial:0,date:target?.date||'',depotTotal:'',partial:false,
+  state={restore,manualOnly,cashOnly,manualOpen:manualOnly,target,dirty:false,rows:[],images:[],serial:0,date:target?.date||'',depotTotal:'',partial:false,
    abort:new AbortController(),revision:getRevision(),baseline:JSON.stringify(getModel())};
   render();host.show();
  }
@@ -90,7 +92,9 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
  }
  function manualEntry(){
   const {rows,manual}=state;
-  const options=Object.entries(setupTypes).filter(([type])=>!state.target||type==='etf').map(([type,[provider,,,label]])=>
+  const options=Object.entries(setupTypes)
+   .filter(([type,[,,kind]])=>state.target?type===state.target.type:!state.cashOnly||kind==='savings')
+   .map(([type,[provider,,,label]])=>
    '<option value="'+type+'" '+(manual?.type===type?'selected':'')+'>'+label+' · '+e(state.target?.provider||provider)+'</option>');
   const others=rows.map((row,i)=>row.image||row===manual?'':
    '<button type="button" data-row="'+i+'" data-setup="edit">'+(i+1)+' · '+e(row.account)+' · '+
@@ -99,12 +103,12 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    '<div class="setup-manual-fields">'+others.join('')+
    '<label class="field"><span>Positionsart</span><select id="setupType"><option value="" disabled '+(manual?'':'selected')+'>Bitte wählen</option>'+
    options.join('')+'</select></label>'+
-   (manual?editRow(manual,rows.indexOf(manual),state.target)+actions(action('another','Weitere Position')):'')+
+   (manual?editRow(manual,rows.indexOf(manual),state.target)+(state.target&&state.cashOnly?'':actions(action('another','Weitere Position'))):'')+
    '</div></details>';
  }
  function entry(){
   const {rows,images,target}=state;
-  return (state.manualOnly?'<p>'+(target?'Neue ETF-Positionen für '+e(target.provider)+' · '+e(target.account)+'. Bereits erfasste Positionen bleiben unverändert.':
+  return (state.manualOnly?'<p>'+(target?'Bestand für '+e(target.provider)+' · '+e(target.account)+'. Bereits erfasste Positionen bleiben unverändert.':
    'Erfasse den belegten Bestand ohne Käufe oder Zahlungsflüsse.')+'</p>':'<p>Erfasse Positionen von Hand oder wähle mehrere Screenshots. Die Bilder bleiben auf diesem Gerät und werden nach dem Schließen verworfen.</p>'+
    '<label class="field"><span>'+ (images.length?'Screenshot ergänzen':'Screenshots auswählen')+
    '</span><input name="images" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>'+
@@ -128,7 +132,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
       '<p>'+e(p.quantityExact)+(p.kind==='cash'?' EUR':' × '+(r.price?e(p.priceExact)+' '+p.currency:'Kurs offen'))+' · '+value(n)+'</p>'+
       (r.reported?'<p>Gegenwert im Bild · '+e(reportedValue(r))+'</p>':'')+
       (r.rate?'<p>Zinssatz am Stichtag · '+e(r.rate)+' %</p>':'')+
-      (r.type==='fixed'?termFields(r):'')+actions(action('edit','Position bearbeiten'))+'</div>';
+      (r.type==='fixed'?termFields(r,state.target?.terms):'')+actions(action('edit','Position bearbeiten'))+'</div>';
     }).join('')+group.warnings.map(warning).join('')+'</section>').join('')+
    check('approved','Ich bestätige den Stichtag, die erfassten Positionen und die geprüften Hinweise.')+
    actions(action('back','Zurück'))+
@@ -168,6 +172,10 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   const overlap=values.image&&type!=='fixed'&&rows.some(r=>r.image&&possibleOverlap(r,values));
   const assign=values.accountChoices||overlap;
   const row={currency:'EUR',...values,type,overlap,account:assign?'':type==='fixed'?account:values.account||account};
+  if(type==='fixed'&&state.target?.terms){
+   row.startDate=state.target.terms.startDate||'';
+   row.maturityDate=state.target.terms.maturityDate||'';
+  }
   rows.splice(index,0,row);
   if(!values.image)state.manual=row;
   state.dirty=true;
@@ -202,6 +210,13 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    refresh();
   }
  }
+ // Chromium can dispatch two native dialog cancels from a focused date field.
+ // Route this key through the same discard guard exactly once.
+ dialog.addEventListener('keydown',event=>{
+  if(!state||state.serial||event.key!=='Escape'||event.defaultPrevented||!event.target.matches('input[type=date]'))return;
+  event.preventDefault();
+  if(!event.repeat)host.close();
+ });
  dialog.addEventListener('input',event=>{
   const el=event.target,key=el.name;
   if(!key||key==='approved'||key==='images')return;
@@ -286,7 +301,8 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
     // The two optional dates are supplied in the review itself.
     const rows=state.rows.map(row=>({...row,startDate:null,maturityDate:null}));
     const input={...state,rows};
-    state.plan=state.target?prepareDepotAddition(getModel(),input,state.target.id):prepareHoldings(getModel(),input);
+    const prepare=state.cashOnly?prepareSavingsAddition:prepareDepotAddition;
+    state.plan=state.target?prepare(getModel(),input,state.target.id):prepareHoldings(getModel(),input);
     return render();
    }
    if(!['depot','sources'].includes(key)||!state.plan)return;
@@ -295,7 +311,8 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    for(const group of groups)for(const {index,account} of group.items){
     const row=state.rows[index];
     if(row.type==='fixed'){
-     try{account.cashTerms=normalizeCashTerms({...account.cashTerms,startDate:row.startDate||null,maturityDate:row.maturityDate||null});}
+     try{account.cashTerms=state.target?supplementTermDates(state.target.terms,row,state.date):
+      normalizeCashTerms({...account.cashTerms,startDate:row.startDate||null,maturityDate:row.maturityDate||null});}
      catch(err){throw Error(account.name+' · '+err.message);}
     }
    }
@@ -313,17 +330,18 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
  });
  // The positions wizard hands off only a real account. No inferred transfer,
  // purchase, catalog pricing or wallet data becomes a dated observation.
- return account=>{
+ return (account,cashOnly)=>{
   const model=getModel();
   if(!account){
    if(hasHoldingsHistory(model)||model.accounts.length)return;
-   return {hint:'Flatex, Ledger oder Klarna',open:()=>open(false,{manualOnly:true})};
+   return {hint:cashOnly?'Klarna · Flexkonto oder Festgeld':'Flatex, Ledger oder Klarna',open:()=>open(false,{manualOnly:true,cashOnly})};
   }
-  if(account.type!=='securities')return;
+  const type=cashOnly?savingsObservationType(model,account):account.type==='securities'?'etf':null;
+  if(!type)return;
   const provider=model.providers.find(p=>p.id===account.providerId);
   if(!provider)return;
-  const target={id:account.id,account:account.name,provider:provider.name,
+  const target={type,id:account.id,account:account.name,provider:provider.name,terms:account.cashTerms,
    date:model.openingPositions.find(o=>o.setupObservation)?.asOf};
-  return {hint:'ETF · '+provider.name+' · '+account.name,open:()=>open(false,{manualOnly:true,target})};
+  return {hint:setupTypes[type][3]+' · '+provider.name+' · '+account.name,open:()=>open(false,{manualOnly:true,target,cashOnly})};
  };
 }
