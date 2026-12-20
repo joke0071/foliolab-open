@@ -200,12 +200,39 @@ export async function concurrentCSVUndo(browser,base){
  const context=await browser.newContext();
  const errors=[];
  const bookings=new URL('?page=bookings',base).href;
+ const phases=[],samples={csp:[],console:[]};
+ let completed=false;
+ const phase=step=>phases.push({step,counts:{}});
+ const localPath=value=>{
+  if(!value||['inline','eval','wasm-eval'].includes(value))return value||null;
+  try{
+   const url=new URL(value);
+   return url.origin===new URL(base).origin&&/^https?:$/.test(url.protocol)?url.pathname:url.protocol;
+  }catch{return 'unknown';}
+ };
+ const record=(tab,kind,detail)=>{
+  const {step,counts}=phases.at(-1),key=[tab,kind,detail?.category||detail?.effectiveDirective].filter(Boolean).join(' ');
+  counts[key]=(counts[key]||0)+1;
+  if(kind!=='csp')errors.push(key);
+  if(detail&&samples[kind].length<3&&!samples[kind].some(s=>s.step===step&&s.tab===tab&&s.category===detail.category))
+   samples[kind].push({step,tab,...detail});
+ };
  const importFile=async(page,file)=>{
-  page.on('pageerror',error=>errors.push(file.name+' pageerror: '+error.message));
+  phase(file.name+' entry');
+  page.on('pageerror',()=>record(file.name,'pageerror'));
   page.on('console',message=>{
-   if(message.type()==='error')errors.push(file.name+' console: '+message.text());
+   if(message.type()!=='error')return;
+   const {url,lineNumber,columnNumber}=message.location();
+   const category=message.text().match(/style-src|interactive-widget/i)?.[0]||'other';
+   record(file.name,'console',{category,location:{url:localPath(url),lineNumber,columnNumber}});
   });
+  await page.exposeFunction('reportCSVViolation',(effectiveDirective,blockedURI,sourceFile,lineNumber,columnNumber,disposition)=>
+   record(file.name,'csp',{effectiveDirective,blockedURI:localPath(blockedURI),sourceFile:localPath(sourceFile),lineNumber,columnNumber,disposition}));
+  await page.addInitScript(()=>document.addEventListener('securitypolicyviolation',event=>{
+   window.reportCSVViolation(event.effectiveDirective,event.blockedURI,event.sourceFile,event.lineNumber,event.columnNumber,event.disposition);
+  },{passive:true}));
   await page.goto(bookings);await ready(page);
+  phase(file.name+' import');
   await pick(page,file,'#openCSVImport');
   await page.getByRole('button',{name:'Importieren',exact:true}).click();await closed(page);
   await page.locator('#undoBookingAction').waitFor();
@@ -230,14 +257,17 @@ export async function concurrentCSVUndo(browser,base){
   assert.equal(model.positions.find(p=>p.kind==='cash').quantityExact,'87');
 
   // The old A action must neither undo B nor consume either receipt.
+  phase('stale undo A');
   await first.locator('#undoBookingAction').click();
   await first.locator('#toast.toast-error').filter({hasText:/anderen Tab/}).waitFor();
   assert.deepEqual(await disk(first),winner);
+  phase('reload A');
   await first.reload();await ready(first);
   await first.locator('#undoBookingAction').waitFor();
   assert.deepEqual(await disk(first),winner);
 
   // Both tabs now offer B. Replaying its undo must leave A intact.
+  phase('undo B');
   await undo(second);
   const restored=await disk(second),{portfolio,...remaining}=restored;
   assert.equal(portfolio.revision,winner.portfolio.revision+1);
@@ -245,9 +275,14 @@ export async function concurrentCSVUndo(browser,base){
   assert.deepEqual(portfolio.settings,before.settings);
   assert.deepEqual(portfolio.bookingUndo,{revision:portfolio.revision,entries:before.bookingUndo.entries});
   assert.deepEqual(remaining,receipts);
+  phase('replay B in A');
   await undo(first);
   assert.deepEqual(await disk(first),restored);
- }finally{await context.close();}
+  completed=true;
+ }finally{
+  await context.close();
+  if(!completed||errors.length)console.error('CSV undo diagnostics',JSON.stringify({phases,samples}));
+ }
  assert.deepEqual(errors,[]);
 }
 
