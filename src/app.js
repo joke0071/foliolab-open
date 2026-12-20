@@ -32,7 +32,7 @@ import {blockedReasonsMarkup} from './blocked-reasons-ui.js';
 import {flatexNativeMarkup,priorFlatexBindings,reviewNativeFlatexBindings,flatexNativeSimulationMarkup} from './flatex-native-ui.js';
 import {inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {inspectNativeFlatexOrderLinks} from './flatex-settlements.js';
-import {canReviewSharedImport,mixedReviewTargets,createCSVAnalysis,draftSharedImportIdentity,planBookingFileSelection,displayProviderKey} from './shared-import.js';
+import {canReviewSharedImport,mixedReviewTargets,selectedSourceConflict,createCSVAnalysis,draftSharedImportIdentity,planBookingFileSelection,displayProviderKey} from './shared-import.js';
 import {bookingPurchaseEvidence,purchaseReceiptBookings,combineUnifiedBitcoinDocuments} from './unified-bitcoin.js';
 import {bitpandaMarkup} from './bitpanda-preview-ui.js';
 import {createBitpandaImportUI} from './bitpanda-import-ui.js';
@@ -3025,7 +3025,7 @@ function bindSharedCSVReview(importEditor,onAdd){
   importEditor.submitBlocked=true;$('saveDialog').disabled=true;
   if(inputs.length>1){
    // Compare supplied IDs only. Provider validators own stored grouped executions.
-   const conflict=draftSharedImportIdentity(blankModel(),inputs).rows.find(row=>row.status==='source-conflict');
+   const conflict=selectedSourceConflict(inputs);
    if(conflict){
     $('csvReview').textContent='Keine Übernahme. '+inputs[conflict.fileIndex].name+', Zeile '+conflict.line+': Quell-ID mit abweichenden Angaben. Originalbelege abgleichen.';
     return;

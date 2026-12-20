@@ -76,21 +76,36 @@ function coversExchangeStreams(model,provider,source,streams){
   [...needed].every(([role,n])=>(capacity.get(p.id)?.get(role)??0)>=n));
 }
 
+// Compare the selected originals only. Stored group identities belong to the
+// provider validators. A conflict within one file alone must not displace an
+// independent journal group when the joint review lacks targets.
+export function selectedSourceConflict(documents,{betweenFilesOnly=false}={}){
+ const firstFile=new Map();
+ for(const row of draftSharedImportIdentity(blankModel(),documents).rows){
+  if(row.status!=='source-conflict')continue;
+  if(!betweenFilesOnly||firstFile.has(row.key)&&firstFile.get(row.key)!==row.fileIndex)return row;
+  firstFile.set(row.key,row.fileIndex);
+ }
+}
+
 // Only an existing assignment context can use the joint review. A first import
 // still needs the journal planner to create positions and match transfers.
 export function mixedReviewTargets(model,documents){
  const providers=new Set(documents.map(file=>packageKind(file.kind)).filter(k=>['bitcoin','kraken','bitpanda','flatex'].includes(k)));
  if(providers.size<2)return false;
+ // With one file per provider there is no shared source ID across files.
+ const retainCrossFileConflict=()=>documents.length>providers.size&&
+  Boolean(selectedSourceConflict(documents,{betweenFilesOnly:true}));
  if(providers.has('bitcoin')){
   const wallets=model.positions.filter(p=>p.wallet?.enabled&&['btc','btc-hd'].includes(p.wallet.chain));
-  if(wallets.length!==1||!model.walletHistory?.sessions?.some(s=>s.walletKey===wallets[0].id&&s.chain==='btc'))return false;
-  if(!documents.some(d=>d.kind==='bittr'||d.kind==='ledger'&&d.document?.operations.some(row=>row.currency==='BTC'&&row.type==='IN')))return false;
+  if(wallets.length!==1||!model.walletHistory?.sessions?.some(s=>s.walletKey===wallets[0].id&&s.chain==='btc'))return retainCrossFileConflict();
+  if(!documents.some(d=>d.kind==='bittr'||d.kind==='ledger'&&d.document?.operations.some(row=>row.currency==='BTC'&&row.type==='IN')))return retainCrossFileConflict();
  }
  if(providers.has('flatex')){
   const files=documents.filter(d=>d.kind==='flatex'&&!d.failed);
   if(files.length){
    const identities=inspectNativeFlatexSourceIdentities(files.map(f=>f.document));
-   if(reviewNativeFlatexBindings(model,identities).contexts.some(c=>!c.options.length))return false;
+   if(reviewNativeFlatexBindings(model,identities).contexts.some(c=>!c.options.length))return retainCrossFileConflict();
   }
  }
  // A confirmed exchange import changes manual holdings to journal-managed
@@ -98,8 +113,8 @@ export function mixedReviewTargets(model,documents){
  const holdings=model.positions.filter(p=>!p.wallet?.enabled&&p.managementSource!=='wallet');
  const matches=(kind,test)=>documents.some(d=>d.kind===kind&&!d.failed&&d.document.rows.some(({values})=>test(values)));
  if(providers.has('kraken')&&!matches('kraken',v=>holdings.some(p=>p.kind==='cash'?p.currency===v.asset:
-  p.kind==='crypto'&&p.currency==='EUR'&&p.symbol===krakenAssetCode(v.asset))))return false;
- if(providers.has('bitpanda')&&!matches('bitpanda',v=>holdings.some(p=>bitpandaPositionCompatible(p,v.Asset,v['Asset class']==='Fiat'?'cash':'crypto'))))return false;
+  p.kind==='crypto'&&p.currency==='EUR'&&p.symbol===krakenAssetCode(v.asset))))return retainCrossFileConflict();
+ if(providers.has('bitpanda')&&!matches('bitpanda',v=>holdings.some(p=>bitpandaPositionCompatible(p,v.Asset,v['Asset class']==='Fiat'?'cash':'crypto'))))return retainCrossFileConflict();
  // Keep malformed selections in the existing rejection path. Never retry a
  // rejected shared plan through the journal's independent-group planner.
  if(!canReviewSharedImport(documents))return true;
@@ -110,7 +125,7 @@ export function mixedReviewTargets(model,documents){
     bitpanda?.groups.some(r=>r.conflict||bitpandaBookingIssues(r).length))return true;
  // A missing target must not bypass the same cross-file conflict guard as
  // the shared editor, including conflicts from other providers in the batch.
- const retainConflict=()=>draftSharedImportIdentity(blankModel(),documents).rows.some(r=>r.status==='source-conflict');
+ const retainConflict=()=>Boolean(selectedSourceConflict(documents));
  if(bitpanda){
   // Only the journal review can collect the separate gross/fee/net receipt.
   if(bitpanda.groups.some(requiresFiatCreditProof))return retainConflict();

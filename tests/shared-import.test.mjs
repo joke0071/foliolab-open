@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,economic} from './shared-import-fixture.mjs';
-import {mixedReviewTargets,readSharedImportFiles,previewSharedImport,confirmSharedImport,draftSharedImportIdentity,planBookingFileSelection} from '../src/shared-import.js';
+import {mixedReviewTargets,selectedSourceConflict,readSharedImportFiles,previewSharedImport,confirmSharedImport,draftSharedImportIdentity,planBookingFileSelection} from '../src/shared-import.js';
 import {inspectCSVBytes} from "../src/csv-intake.js";
 import {ap02SmallFiles,ap02LargeFiles,ap02Defects} from "./ap02-intake-fixture.mjs";
 import {krakenCSV} from "./kraken-ledger-fixture.mjs";
@@ -57,6 +57,37 @@ test('mixed dispatch preserves the journal credit proof and requires all provide
  assert.equal(mixedReviewTargets(m,dual),false);
  const conflicting=readSharedImportFiles([files[4],{name:'changed.csv',text:files[4].text.replace('spot,-100','spot,-101')}]).documents;
  assert.equal(mixedReviewTargets(m,[credit[0],...conflicting]),true,'conflicting sources stay in the shared rejection path');
+});
+test('missing targets cannot turn contradictory selected receipts into a partial journal import',async()=>{
+ const {bitpandaCreditWallet,bitpandaCreditFile,bitpandaCreditRow,kraken,depot,csvFile}=await import('./p0-multi-csv-fixture.mjs');
+ const {original,duplicate,foreign,otherBranch}=await import('./ap43-rd2-identity-fixture.mjs');
+ const docs=files=>files.map(({name,buffer})=>inspectCSVBytes(buffer,{name}));
+ const model=bitpandaCreditWallet(),before=JSON.stringify(model);
+ const credit=bitpandaCreditFile(),edit={...bitpandaCreditRow,'Amount Fiat':'101.75','Amount Asset':'101.5'};
+ const changed={...bitpandaCreditFile([edit]),name:'changed.csv'};
+ for(const [other,count] of [[[kraken(false),depot],5],[[kraken(false,'USD')],4]]){
+  const valid=docs([credit,...other]);
+  assert.equal(mixedReviewTargets(model,valid),false);
+  const journal=planBookingFileSelection(model,valid,{});
+  assert.equal(journal.count,count);
+  assert.ok(journal.findings.some(f=>f.fiatCredit));
+  for(const files of [[credit,changed,...other],[...other,changed,credit]]){
+   const inputs=docs(files);
+   assert.equal(mixedReviewTargets(model,inputs),true);
+   const conflict=selectedSourceConflict(inputs);
+   assert.equal(conflict.nativeId,bitpandaCreditRow['Transaction ID']);
+   assert.equal(conflict.line,4);
+  }
+ }
+ // Keep existing explicit partial reviews, provider namespaces and separate fills.
+ const fill=id=>csvFile(id+'.csv',nativeFlatexCSV('depot',[{5:'1',8:id}]));
+ for(const [files,count] of [[[original,otherBranch],1],[[original,duplicate,foreign],3],
+  [[fill('A'),fill('B'),kraken(false)],6],[[bitpandaCreditFile([bitpandaCreditRow,edit]),kraken(false,'USD'),depot],5]]){
+  const inputs=docs(files);
+  assert.equal(mixedReviewTargets(model,inputs),false);
+  assert.equal(planBookingFileSelection(model,inputs,{}).count,count);
+ }
+ assert.equal(JSON.stringify(model),before);
 });
 test('picker plan offers a documented Flatex occurrence without another financial event',async()=>{
  const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
