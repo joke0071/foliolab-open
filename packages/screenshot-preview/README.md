@@ -30,13 +30,35 @@ Die Fixture liegt bytegleich unter `tests/fixtures/screenshot-v1.json` (Git-Blob
   markierten Eröffnungsnachweisen bzw. Depotbelegen. Der Kurszeitpunkt ist kein Mengennachweis.
   Für SW629-Token ist die im Eröffnungsweg dokumentierte Netzwerkangabe ein Hinweis für die Vorschau.
   Unbelegte Wallet-Zuordnungen erfordern Klärung.
-- Keine Speicherung, Kaufbuchung, Ertragsrechnung oder Wiederherstellung. Erst nach #686, #687 und
+- Der Standardeinstieg speichert nichts und erzeugt keine Käufe oder Erträge. Erst nach #686, #687 und
   Absicherung über #694 darf die spätere Integration die vorhandene revisionsgebundene Übernahme verwenden.
   Der Test mit später eingelesener CSV prüft die bestehende Sperre für Überschneidungen. Der vollständige
   Historienabgleich W04 und die Quellen- und Abschlussansichten W05/W06 bleiben getrennte Arbeitspakete.
 - Vor Aktivierung fehlen unter anderem echte Medienvorbereitung und -grenzen, Autorisierung, geschützter
   Dienst #707, separate Integration in beide Clients, Cachewechsel und Gesamtprüfung. Die simulierten
   Antworten erlauben keine Aussage zur Erkennungsqualität.
+
+## W07 P1 im isolierten Testfenster
+
+`mountSyntheticW07` aus `w07.js` verbindet die Vorschau aus #711 (`242ce920`) mit dem
+Speicher- und Rücknahmekern von SW634 (`b2a6235`). Nur das Testfenster auf
+`https://preview.invalid` kann die separate IndexedDB `w07-synthetic-v1` öffnen.
+Der Test fängt sämtliche Anfragen ab. Es gibt keinen Einstieg in Web oder APK.
+
+- Die Bestätigung nennt die ausgewählten Klarna-Guthaben in EUR samt Stichtag und Zielwert.
+  Die erste Auswahl durchläuft `prepareHoldings`. Spätere Änderungen bestehender Guthaben
+  verwenden absolute Bestandskorrekturen ohne Kauf oder externen Zahlungsfluss.
+  Jede Auswahl bindet den geprüften Entwurf an eine Revision. Die Speicherung einschließlich
+  Rücknahme erfolgt in einer Transaktion. Bei Fehler oder veraltetem Stand ist Neuladen nötig.
+- Nicht abgebildete, unveränderte und unklare Positionen bleiben unangetastet. Flatex und
+  Wallets bleiben in der Vorschau (#686, #687). Auch neue Konten im späteren Abgleich bleiben
+  dort, weil der Kern einen gemeinsamen Eröffnungsstichtag verlangt. Die Testdatenbank enthält
+  nur den bestätigten Bestand mit den üblichen Nachweisen und Rücknahmedaten, keine Bilder.
+- `previewFollowingCSV` ruft die bestehende CSV-Vorschau lesend auf. Der Kern schützt den
+  Eröffnungsstichtag, kennt aber keine Tagesgrenze für spätere Bestandskorrekturen. Der
+  Testeinstieg sperrt deshalb Entwürfe mit neu gebuchten Bewegungen bis einschließlich des
+  jeweiligen Korrekturtags. Vor Produktivbetrieb muss diese Grenze im gemeinsamen CSV-Abgleich
+  abgesichert werden. Die produktive CSV-Verarbeitung bleibt unverändert.
 
 ## Offline testen
 
@@ -46,6 +68,7 @@ Vom Repository-Stamm aus mit Node und dem vorhandenen Playwright ausführen.
 ```sh
 node --test tests/screenshot-preview.test.mjs tests/setup-holdings.test.mjs tests/flatex-depot-preview.test.mjs
 SETUP_BINARY=/usr/bin/chromium node tests/browser-screenshot-preview.mjs
+SETUP_BINARY=/usr/bin/chromium node tests/browser-screenshot-w07.mjs
 ```
 
 Der Browsertest lädt die Module direkt aus dem Checkout, sperrt fremde Requests und prüft Einrichtung

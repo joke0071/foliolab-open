@@ -13,24 +13,43 @@ const cash = type=>type==='fixed'||type==='flex';
 const latest = days=>days.filter(validCalendarDate).sort().at(-1)||null;
 const sameProvider = (a,b)=>norm(a)===norm(b)||Boolean(providerExact(a)&&providerExact(a)===providerExact(b));
 
+export function isSetup(model){
+ return ['positions','bookings','journalEntries','openingPositions','externalCashFlows','snapshots'].every(k=>!model[k].length);
+}
+
 export function entryTitle(model){
- return ['positions','bookings','journalEntries','openingPositions','externalCashFlows','snapshots'].some(k=>model[k].length)
-  ? 'Positionen aktualisieren' : 'Portfolio einrichten';
+ return isSetup(model)?'Portfolio einrichten':'Positionen aktualisieren';
 }
 
 // Only dated evidence of quantities counts. Quote times and snapshot dates are never evidence.
+export function journalDates(model){
+ const history=new Map(),corrections=new Map();
+ for(const booking of model.bookings){
+  if(booking.type==='correction' && booking.id?.startsWith('w07-') && booking.journalEntryId)
+   corrections.set(booking.journalEntryId,booking);
+ }
+ const confirmed=new Map();
+ for(const entry of model.journalEntries){
+  const correction=corrections.get(entry.id);
+  for(const post of entry.postings||[]){
+   if(entry.type==='correction' && correction && correction.positionId===post.positionId && correction.date===entry.date)
+    confirmed.set(post.positionId,latest([confirmed.get(post.positionId),entry.date]));
+   else history.set(post.positionId,latest([history.get(post.positionId),entry.date]));
+  }
+ }
+ return {confirmed,history};
+}
+
 function inventory(model){
  const openings=new Map(model.openingPositions.map(o=>[o.positionId,o]));
  const providers=new Map(model.providers.map(p=>[p.id,p.name]));
  const accounts=new Map(model.accounts.map(a=>[a.id,a]));
- const history=new Map();
- for(const entry of model.journalEntries){
-  for(const post of entry.postings||[])history.set(post.positionId,latest([history.get(post.positionId),entry.date]));
- }
+ const {confirmed,history}=journalDates(model);
  return model.positions.map(p=>{
   const opening=openings.get(p.id);
   const account=accounts.get(p.accountId);
-  const date=latest([opening?.setupObservation && opening.asOf,p.depotStatement?.date]);
+  const date=latest([opening?.setupObservation && opening.asOf,p.depotStatement?.date,
+   p.kind==='cash' && opening?.setupObservation && confirmed.get(p.id)]);
   // SW629 records a setup token's network in the first segment of its notes.
   const network=opening?.setupObservation && !p.wallet?.enabled ? p.notes?.match(/^Netzwerk: ([^·]+)/)?.[1].trim() : null;
   return {p,account,provider:providers.get(p.providerId),date,network,history:history.get(p.id)};
@@ -111,6 +130,7 @@ function match(item,inventory,seen){
   cash(r.type)&&Boolean(a.cashTerms?.fixedTerm)!==(r.type==='fixed') || p.valuationMode==='excluded')
   return review(item,'Zuordnung zum bisherigen Bestand prüfen');
  seen.add(p.id);
+ item.positionId=p.id;
  item.before=p.quantityExact;
  item.previousDate=date;
  item.previousPrice=!cash(r.type)&&p.priceExact!=='0'?p.priceExact:null;
@@ -170,13 +190,13 @@ function checkTotals(items,totals){
  }
 }
 
-function setupRow({row:r}){
+export function setupRow({row:r}){
  return {...r,sourceDate:r.date,...Object.fromEntries(amounts.map(k=>[k,r[k]?.exact||'']))};
 }
 
 export function compare(model,observations,day){
  const existing=inventory(model),seen=new Set(),today=localToday();
- const first=entryTitle(model)==='Portfolio einrichten';
+ const first=isSetup(model);
  const dates=new Set(observations.map(o=>o.row.date).filter(Boolean));
  const date=day || (dates.size===1?[...dates][0]:null);
  const items=[],totals=[],warnings=[];
