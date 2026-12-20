@@ -1,5 +1,6 @@
 // Served as /src/setup-ui.js only by browser-screenshot-host.mjs.
 import {bindHoldingsSetup as original} from './setup-ui.js?original';
+import {blankModel} from './model.js';
 import {mountSyntheticTransport} from '/packages/screenshot-preview/transport.js';
 import {compare} from '/packages/screenshot-preview/compare.js';
 import confirmedSource from '/fixture-source.js';
@@ -23,7 +24,9 @@ export function bindHoldingsSetup(dialog,options){
   const comparison=!!dialog.querySelector('#setupComparison');
   let receive,reply,issued,compared=false;
   const transport=mountSyntheticTransport(root,{
-   getModel,getRevision:revision,
+   // The embedded chooser has no authority to match against the portfolio.
+   // Only the bound single-row handoff below can request a real comparison.
+   getModel:blankModel,getRevision:revision,
    async fetchMock(path,init){
     if(path!=='/api/v1/screenshots'||init.method!=='POST'||init.cache!=='no-store')throw Error('Unexpected mock request');
     const {version,image,png,...other}=JSON.parse(init.body);
@@ -54,6 +57,7 @@ export function bindHoldingsSetup(dialog,options){
     // #727 exposes validated status, not its private controller. Use the
     // pinned public contract and comparison on the very same fixture reply.
     const {rows,coverage}=readAnswer({status:200,text:reply.text},image);
+    if(rows.length!==1)return;
     const view=compare(getModel(),rows.map((row,i)=>({
      id:image+'-'+i,image,coverage,original:row,row,selected:true
     })));

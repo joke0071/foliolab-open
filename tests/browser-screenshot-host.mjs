@@ -40,7 +40,15 @@ const chooserPath='packages/screenshot-preview/web-selection.js';
 const closePort=" return {close(){\n  discard('');";
 const chooser=inputs.get(chooserPath);
 assert.equal(chooser.split(closePort).length,2,'Expected the pinned #727 chooser');
-inputs.set(chooserPath,chooser.replace(closePort,` return {
+// In this host #727 owns selection and progress only. Replace its standalone
+// proposal renderer in memory, before it can emit even a transient result.
+const resultsStart=chooser.indexOf('  if(state.items.length)add(rows,');
+const resultsEnd=chooser.indexOf('\n }',resultsStart);
+assert.ok(resultsStart>0&&resultsEnd>resultsStart&&resultsEnd<chooser.indexOf(closePort));
+const selectionOnly=chooser.slice(0,resultsStart)+`
+  if(state.images.some(item=>item.status==='done'))
+   add(rows,'p','Zuordnung offen. Für diese Auswahl gibt es keinen Bestandsvergleich.');`+chooser.slice(resultsEnd);
+inputs.set(chooserPath,selectionOnly.replace(closePort,` return {
   selection(){
    const batch=current;
    if(!batch?.session||!live(batch))return;
@@ -232,6 +240,34 @@ try{
    assert.equal(await action('suggest-0').count(),0);
    assert.deepEqual(await calls(),[]);
    await close();
+  }
+  if(twins){
+   // Both cases used to leak the other depot's delta inside the shadow
+   // root even though the setup comparison itself remained empty.
+   for(const multi of ['two images','two rows']){
+    const answer=structuredClone(fixture('newBalance'));
+    if(multi==='two rows')answer.rows.push({...answer.rows[0],
+     box:[10,300,980,450],name:'Anderer Fonds',isin:'XX0000000028'});
+    await page.evaluate(answer=>{window.probe.answer=answer;window.probe.lastView=null;},answer);
+    await open(scenario==='unbound'?source.accountId:'different-depot');
+    await el('#setupType').selectOption('etf');
+    await field('name').fill('Manuell');await field('quantity').fill('13');await field('price').fill('42');
+    const files=multi==='two images'?[excluded,selected]:[selected];
+    await pick(files);await send.press('Enter');
+    await panel.getByText(new RegExp('Bild '+files.length+' .*ausgewertet')).waitFor();
+    await panel.getByText(/Zuordnung offen/).waitFor();
+    assert.doesNotMatch(await panel.evaluate(root=>root.shadowRoot.textContent),
+     /Bisher → Neu|Differenz|Menge laut Bild|10 → 12|Testfonds|Anderer Fonds|612/);
+    assert.equal(await comparison.innerText(),'');
+    assert.equal(await page.evaluate(()=>window.probe.lastView),null);
+    assert.equal(await action('suggest-0').count(),0);
+    assert.equal(await field('name').inputValue(),'Manuell');
+    assert.equal(await field('quantity').inputValue(),'13');
+    assert.equal(await field('price').inputValue(),'42');
+    await fits();await close();
+    console.log('PASS',width,scenario,multi,'neutral chooser, manual input retained');
+   }
+   await page.evaluate(answer=>{window.probe.answer=answer;},fixture('newBalance'));
   }
   if(twins||scenario==='no-port'){
    for(const id of twins?['different-depot',source.accountId]:[]){
