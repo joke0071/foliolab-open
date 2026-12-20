@@ -1,7 +1,7 @@
 import {openingOverlapText} from './transactions.js';
 import {krakenOrderDocument} from './kraken-trades.js';
 import {escapeHTML as esc} from './model.js';
-import {canReviewSharedImport,previewInitialDeposits,approveInitialDeposits,sharedImportSources,previewSharedImport,confirmSharedImport,draftSharedImportIdentity} from './shared-import.js';
+import {canReviewSharedImport,reviewFundedSpot,previewInitialDeposits,approveInitialDeposits,sharedImportSources,previewSharedImport,confirmSharedImport,draftSharedImportIdentity} from './shared-import.js';
 import {createKrakenImportUI} from './kraken-import-ui.js';
 import {createBitpandaImportUI} from './bitpanda-import-ui.js';
 import {createSharedFlatexUI} from './shared-flatex-ui.js';
@@ -434,7 +434,7 @@ export function showCSVIdentityReview(host,documents,getModel,getRevision=()=>nu
 }
 /** Entire session is disposable; the caller alone owns the one canonical save. */
 export function createSharedImportUI({host,filesStatus,onAdd,getModel,getRevision,assertCurrent,downloadBackup,onReady,isActive=()=>host.isConnected}){
- let deposits=null;
+ let deposits=null,spot=null;
  let sources=null,kraken=null,bitpanda=null,flatex=null,plan=null,backupKey=null,revision,generation=0,checking=false,detailLimit=50;
  host.innerHTML='<p class="dialog-intro">Originalexporte von Flatex AT, Bittr, Bitpanda, Kraken und Ledger Live gemeinsam prüfen. Noch nichts wird gespeichert. Konten, Anfangsbestände und Gegenbelege ausdrücklich zuordnen; danach den gesamten Entwurf einmal übernehmen.</p><label class="field" data-shared="add-row" hidden><span>Kraken-Gegenbeleg ergänzen</span><input type="file" multiple accept=".csv,text/csv,text/plain" data-shared="add-files"></label><section data-shared="bitcoin" hidden></section><section data-shared="kraken" hidden></section><section data-shared="bitpanda" hidden></section><section data-shared="flatex" hidden></section><div data-shared="final" hidden><button type="button" class="btn outline" data-shared="simulate">Gesamten Import prüfen</button><p data-shared="status" role="status" aria-live="polite">Quellen zuordnen und prüfen.</p><div data-shared="preview"></div><button type="button" class="btn outline" data-shared="backup" disabled>Backup vor dem gesamten Import herunterladen</button><label class="selection-check"><input type="checkbox" data-shared="approve" disabled> Backup sicher abgelegt. Den gesamten gezeigten Import einschließlich Mengen, Geldbewegungen, Gebühren und ausdrücklich offener Restbereiche einmal übernehmen.</label></div>';
  const el=k=>host.querySelector('[data-shared="'+k+'"]');
@@ -444,6 +444,8 @@ export function createSharedImportUI({host,filesStatus,onAdd,getModel,getRevisio
  function invalidate(){plan=null;backupKey=null;el('approve').checked=false;el('approve').disabled=true;el('backup').disabled=true;el('preview').innerHTML='';el('status').textContent='Auswahl geändert. Gesamten Import erneut prüfen.';onReady(false);}
  function revokeOthers(provider){if(provider!=='kraken')kraken?.revokeApproval();if(provider!=='bitpanda')bitpanda?.revokeApproval();}
  function choices(){
+  if(spot)return {targets:el('targets').checked,opening:el('opening').checked,krakenExternal:el('kraken-external').checked,
+   bitpandaExternal:el('bitpanda-external').checked,pandaEnd:el('closing').value.trim().replace(',','.')};
   if(deposits)return {external:el('external').checked,opening:el('opening').checked,closing:el('closing').value.trim().replace(',','.')};
   const c={};
   if(sources.files.some(f=>['bittr','ledger'].includes(f.kind)))c.bitcoin={positionId:el('bitcoin').querySelector('[data-shared-btc="wallet"]').value,externalFunding:el('bitcoin').querySelector('[data-shared-btc="funding"]').checked,bitcoinOnly:el('bitcoin').querySelector('[data-shared-btc="partial"]').checked,confirmed:true};
@@ -454,7 +456,7 @@ export function createSharedImportUI({host,filesStatus,onAdd,getModel,getRevisio
  }
  // The detail editor owns the picker, worker and selection lifetime.
  function reset(){
-  deposits=null;proposals.hidden=true;proposals.replaceChildren();
+  deposits=null;spot=null;proposals.hidden=true;proposals.replaceChildren();
   generation++;invalidate();sources=null;kraken=null;bitpanda=null;flatex=null;detailLimit=50;
   el('add-row').hidden=true;el('final').hidden=true;
   for(const k of ['bitcoin','kraken','bitpanda','flatex']){el(k).innerHTML='';el(k).hidden=true;}
@@ -464,6 +466,26 @@ export function createSharedImportUI({host,filesStatus,onAdd,getModel,getRevisio
    el('add-row').hidden=!documents.some(krakenOrderDocument);
    if(!canReviewSharedImport(documents))return;
    sources=sharedImportSources(documents);
+   const funded=reviewFundedSpot(getModel(),documents);
+   if(funded){
+    proposals.hidden=false;
+    if(funded.repeat){
+     sources=null;
+     filesStatus.textContent='Drei Buchungen bereits vorhanden. Keine neue Wirkung und kein Speicher-Commit.';
+     proposals.innerHTML=nativeImportPreview(getModel(),funded.journal,documents,{retained:new Set(),transfers:{}}).markup;
+     return;
+    }
+    spot={...funded,revision:getRevision(),documents};
+    proposals.innerHTML='<h3>Einzahlungen und ETH-Kauf</h3>'+
+     '<p>Kraken · '+esc(spot.kraken)+' · '+esc(spot.funding)+' EUR Eingang, davon '+esc(spot.spend)+' EUR für '+esc(spot.quantity)+' ETH auf '+esc(spot.spot)+'. Rest '+esc(spot.balance)+' EUR.</p>'+
+     '<p>Bitpanda · '+esc(spot.bitpanda)+' · '+esc(spot.amount)+' EUR netto.</p>'+
+     '<label class="selection-check"><input type="checkbox" data-shared="targets"> Die drei Konten wie angezeigt zuordnen. Neue Konten erst mit den Buchungen anlegen.</label>'+
+     '<label class="selection-check"><input type="checkbox" data-shared="opening"> Belegter Anfangsbestand jeweils 0 EUR und 0 ETH.</label>'+
+     '<label class="selection-check"><input type="checkbox" data-shared="kraken-external"> Kraken-Einzahlung von außerhalb der erfassten Konten und Wallets.</label>'+
+     '<label class="selection-check"><input type="checkbox" data-shared="bitpanda-external"> Bitpanda-Nettoeingang von außerhalb der erfassten Konten und Wallets.</label>'+
+     '<label class="field"><span>Unabhängig belegter Bitpanda-Endbestand in EUR</span><input inputmode="decimal" data-shared="closing" autocomplete="off"></label>';
+    el('final').hidden=false;return;
+   }
    deposits=previewInitialDeposits(getModel(),documents);
    if(deposits){
     deposits.revision=getRevision();
@@ -498,7 +520,14 @@ export function createSharedImportUI({host,filesStatus,onAdd,getModel,getRevisio
  el('simulate').onclick=async()=>{
   if(checking||!sources)return;checking=true;invalidate();const token=generation;
   try{await assertCurrent();if(token!==generation||!isActive())return;revision=getRevision();
-   if(deposits){
+   if(spot){
+    if(revision!==spot.revision)throw Error('Datenstand geändert. Dateien erneut auswählen.');
+    const reviewed=spot.simulate(getModel(),choices());
+    el('preview').innerHTML=nativeImportPreview(getModel(),reviewed.journal,spot.documents,{retained:new Set(),transfers:{}}).markup+
+     '<p>Einstand für '+esc(spot.quantity)+' ETH laut Kaufbeleg beträgt '+esc(spot.spend)+' EUR. Gebühren 0 EUR.</p>';
+    plan=reviewed.plan;
+   }
+   else if(deposits){
     if(revision!==deposits.revision)throw Error('Datenstand geändert. Dateien erneut auswählen.');
     plan=approveInitialDeposits(getModel(),sources,deposits,choices());
    }
