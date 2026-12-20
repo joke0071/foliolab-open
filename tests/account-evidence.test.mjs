@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {annualSourceCoverageFixture} from './annual-source-coverage-fixture.mjs';
 import {accountEvidenceRows} from '../src/account-evidence.js';
 import {fixture,csv,preview} from './p0-import-fixture.mjs';
 import {importCSV} from '../src/csv-import.js';
@@ -53,4 +54,38 @@ test('real canonical CSV imports use importSource rather than a guessed alternat
 test('multiple history symptoms count a position once and do not leak raw provider errors',()=>{
  const m=model();m.positions[0].wallet={enabled:true,chain:'evm',chainId:1};m.walletHistory={sessions:[{id:'wallet-history:x',walletKey:'x',streams:[{coverage:{status:'partial'}}],issues:['archive-gap https://rpc.test/SECRET']}],pending:[{id:'wallet-history:x',walletKey:'x',updatedAt:'2026-10-26'}]};
  const rows=accountEvidenceRows(m,now);assert.equal(rows[0].historyReview,1);assert.equal(rows[1].historyReview,0);assert.ok(!JSON.stringify(rows).includes('SECRET'));
+});
+
+test('CSV periods belong to the confirmed source view only, without filling gaps or inferring coverage from bookings',()=>{
+ const m=annualSourceCoverageFixture(),[link]=m.csvSourceState.links;
+ const facts=()=>accountEvidenceRows(m,now).map(row=>row.csvFacts);
+ const first='Beim Import bestätigter CSV-Exportzeitraum · 15.12.2024 bis 30.09.2025';
+ const later='Beim Import bestätigter CSV-Exportzeitraum · 01.11.2025 bis 05.11.2025';
+ assert.deepEqual(facts(),[[first],[]],'two records from one export give one period');
+ m.csvSourceState.links.push(
+  {...link,day:'2025-11-02',coverage:{from:'2025-11-01',to:'2025-11-05'}},
+  {...link,view:'c'.repeat(64),complete:false},
+  {...link,view:'d'.repeat(64),coverage:undefined},
+  {...link,view:'e'.repeat(64),coverage:{from:'2025-02-29',to:'2025-09-30'}});
+ const before=JSON.stringify(m);
+ assert.deepEqual(facts(),[[first,later],[]],'one source keeps separate periods without a number');
+ assert.equal(JSON.stringify(m),before);
+ delete m.csvSourceState;
+ assert.deepEqual(facts(),[[],[]]);
+});
+
+test('account-local source numbers distinguish equal periods and ignore import order and shared ID prefixes',()=>{
+ const m=annualSourceCoverageFixture(),[link]=m.csvSourceState.links;
+ const one={...link,view:'a'.repeat(64)},two={...link,view:'a'.repeat(63)+'b'};
+ const later={...one,day:'2025-11-02',coverage:{from:'2025-11-01',to:'2025-11-05'}};
+ const other={...two,accountId:m.accounts[1].id,positionId:null};
+ m.csvSourceState.links=[two,later,other,one];
+ const first='Beim Import bestätigter CSV-Exportzeitraum · 15.12.2024 bis 30.09.2025';
+ const expected=[[first+' · Quelle 1',
+  'Beim Import bestätigter CSV-Exportzeitraum · 01.11.2025 bis 05.11.2025 · Quelle 1',
+  first+' · Quelle 2'],[first]];
+ const facts=()=>accountEvidenceRows(m,now).map(row=>row.csvFacts);
+ assert.deepEqual(facts(),expected);
+ m.csvSourceState.links.reverse();
+ assert.deepEqual(facts(),expected);
 });
