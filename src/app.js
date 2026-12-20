@@ -5400,6 +5400,7 @@ function showRecoveryNotice(){
  });
 }
 function apiSettingsHasDraft(){
+ if(rpcDraftPending)return true;
  const form=$('apiSettings');
  if(!form)return false;
  for(const key of ['securitySource','alphaVantageKey','marketstackKey','coinGeckoKey','etherscanKey','binplorerKey','publicInstrumentEndpoint','eodhdWorkerEndpoint','eodhdWorkerAccessToken']){
