@@ -164,12 +164,21 @@ function checkDepositReceipt(draft,choices){
  if(!choices.closing||units(choices.closing)!==units(initialDepositBalances(draft).bitpanda))throw Error('Belegten Bitpanda-Endbestand abgleichen.');
 }
 
+// Both producers issue session-local plans. Never decide whether to require
+// the original preview from the source or a type flag supplied at confirmation.
+const sharedPreviews=new WeakMap();
+const reviewKey=({reports,impacts,events})=>digest([reports,impacts,events]);
+function bindSharedPlan(plan){
+ sharedPreviews.set(plan,{issued:{...plan},details:reviewKey(plan)});
+ return plan;
+}
+
 export function approveInitialDeposits(model,sources,review,choices){
  const {journal,key}=review;
  if(journal.baseline!==JSON.stringify(model)||review.sourceKey!==sharedSourceKey(sources)||key!==digest(journal.draft))throw Error('Vorschau geändert. Erneut prüfen.');
  assertCSVPlan(model,journal);
  checkDepositReceipt(journal.draft,choices);
- return {initialDeposits:true,baseline:journal.baseline,sourceKey:review.sourceKey,choiceKey:digest(choices),simulated:journal.draft,draftKey:key,changed:journal.count>0};
+ return bindSharedPlan({initialDeposits:true,baseline:journal.baseline,sourceKey:review.sourceKey,choiceKey:digest(choices),simulated:journal.draft,draftKey:key,changed:journal.count>0});
 }
 
 export function mixedReviewTargets(model,documents){
@@ -899,10 +908,61 @@ function projectProviderEvents(model,source,plan){
  return events;
 }
 
+// This only identifies the bounded input. The provider plan still has to
+// prove the reference, assignments, chronology and both exact balance trails.
+function zeroFeeKrakenBuy(files,inputs){
+ if(files.length>6||files.length!==inputs.length||files.some(f=>f.kind!=='kraken')||
+    inputs.some(d=>d.kind!=='kraken-ledger-preview'))return false;
+ const rows=inputs.flatMap(d=>d.rows);
+ if(new Set(rows.map(r=>r.values.txid)).size!==2||rows.some(({values:v,numbers:n,transferHash})=>
+    v.type!=='trade'||!['spot','spot / main'].includes(v.wallet)||transferHash||
+    n.fee!=='0'||n.feeusd!=='0'||v.feecurrency!==v.asset))return false;
+ const cash=rows.find(r=>r.values.subclass==='fiat'),asset=rows.find(r=>r.values.subclass==='crypto');
+ return cash?.values.asset==='EUR'&&asset!=null&&cash.values.wallet===asset.values.wallet&&
+  cash.numbers.amount!=null&&units(cash.numbers.amount)<0n&&asset.numbers.amount===asset.numbers.balance;
+}
+
+function checkedKrakenBuy(model,plan){
+ const {source,groups,ready}=plan,[group]=source.groups;
+ if(ready!==1||source.groups.length!==1||source.sourceGroups.length!==1||group.kind!=='exchange'||
+    group.members.length!==2||group.rows.length!==2||groups[0].actions.length!==1||groups[0].actions[0].type!=='buy')return;
+ const validId=id=>typeof id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/.test(id);
+ if(group.rows.some(r=>!r.identity||!validId(r.values.txid)||!validId(r.values.refid))||
+    group.rows[0].identity===group.rows[1].identity)
+  throw Error('Kraken: Zwei eindeutige Ledger-IDs und eine gemeinsame Referenz erforderlich.');
+ const [action]=groups[0].actions;
+ const asset=model.positions.find(p=>p.id===action.positionId),cash=model.positions.find(p=>p.id===action.cashPositionId);
+ if(asset.accountId===cash.accountId||asset.representedByPositionId||cash.representedByPositionId)
+  throw Error('Kraken: Kauf benötigt zwei eindeutig zugeordnete Konten.');
+ if([asset.costBasisExact,asset.costBasisEUR,asset.realizedPnLExact,asset.realizedPnLEUR].some(v=>v!=null))
+  throw Error('Vorhandene bestätigte Kostenbasis oder realisierte Ergebnisse zuerst fachlich abgleichen.');
+ return plan.simulated.bookings.find(b=>b.importSource?.sourceId===KRAKEN_SOURCE&&b.importSource.fileId===group.id);
+}
+
+// Keep the exact journal draft through shared consent. The explicit review
+// and the journal must independently agree on the complete bound source.
+function reviewedKrakenBuy(model,sources,approval,plan){
+ if(approval.externalReferences?.length)return;
+ const checked=checkedKrakenBuy(model,plan);
+ if(!checked)return;
+ if(approval.nativeAccounting||approval.baseline!==undefined&&approval.baseline!==plan.baseline)
+  throw Error('Aktuellen Kraken-Prüfplan erneut bestätigen.');
+ const documents=sources.files.map((file,i)=>({...file,document:sources.kraken[i]}));
+ const journal=planBookingFileSelection(model,documents,{}),{draft}=journal;
+ const booking=draft.bookings.find(b=>b.id===checked.id);
+ const entry=draft.journalEntries.find(j=>j.id===booking?.journalEntryId);
+ const links=draft.csvSourceState?.links.filter(link=>link.bookingId===checked.id);
+ if(journal.count!==1||journal.findings.length||journal.decisions.length||journal.transferProposals.length||journal.linkedTransfers||
+    booking?.importSource?.sourcePayload!==checked.importSource.sourcePayload||entry?.evidenceIds?.length!==2||
+    links?.length!==1||links[0].positionId!==checked.positionId)
+  throw Error(journal.findings[0]?.reason||'Kraken: Kontozuordnung oder Kaufbelege stimmen nicht mit der Journalprüfung überein.');
+ return draft;
+}
+
 export function previewSharedImport(model,sources,choices,{at=new Date().toISOString()}={}){
  if(!canReviewSharedImport(sources.files))throw Error('Diese Auswahl steht zur Formatanalyse bereit. Der bestehende Buchungsabgleich benötigt unterstützte Originalformate innerhalb seines Prüfumfangs.');
  const baseline=JSON.stringify(model),sourceKey=sharedSourceKey(sources),choiceKey=digest(choices),reports=[];
- const events=[];
+ const events=[],buyInput=zeroFeeKrakenBuy(sources.files,sources.kraken);
  let draft=structuredClone(model);
  const bitcoin=sources.files.some(f=>['bittr','ledger'].includes(f.kind));
  if(bitcoin){
@@ -916,7 +976,8 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
   const c=choices.kraken;if(!c?.confirmed||c.operation==='withdraw')throw Error('Kraken: Importauswahl ausdrücklich prüfen.');
   const p=previewKrakenImport(draft,sources.kraken,c.assignments,c);
   if(p.issues.length)throw Error('Kraken: '+p.issues.map(i=>i.message).join(' '));
-  draft=confirmKrakenImport(draft,sources.kraken,c.assignments,{...c,baseline:p.baseline});
+  const reviewed=buyInput?reviewedKrakenBuy(draft,sources,c,p):null;
+  draft=reviewed??confirmKrakenImport(draft,sources.kraken,c.assignments,{...c,baseline:p.baseline});
   events.push(...projectProviderEvents(draft,KRAKEN_SOURCE,p));
   reports.push({provider:'Kraken',ready:p.ready,duplicates:p.duplicates,excluded:p.excluded,details:p.groups.map(g=>({id:g.id,status:g.status,text:g.message||g.actions?.map(a=>a.type+' · '+(a.quantityExact??a.quantity??'')+' · '+(a.notes||'')).join('; ')||'Bereits vorhanden'})),note:'Interne Transfers brauchen passende Gegenbelege. Gebühren und Hauptbetrag bleiben getrennt; keine automatische externe Finanzierung.'});
  }
@@ -986,13 +1047,17 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
  if(JSON.stringify(model)!==baseline)throw Error('Vorschau hat den Ausgangsstand verändert.');
  const impacts=draft.positions.flatMap(p=>{const old=model.positions.find(o=>o.id===p.id);if(!old)return [];const before=String(old.quantityExact??old.quantity),after=String(p.quantityExact??p.quantity);return before===after?[]:[{id:p.id,name:p.name,symbol:p.symbol||p.currency,before,after,delta:exact(units(after)-units(before))}];});
  events.sort((a,b)=>a.day.localeCompare(b.day)||a.eventId.localeCompare(b.eventId));
- return {baseline,sourceKey,choiceKey,at,reports,impacts,events,simulated:draft,draftKey:digest(draft),changed:JSON.stringify(draft)!==baseline};
+ return bindSharedPlan({baseline,sourceKey,choiceKey,at,reports,impacts,events,simulated:draft,draftKey:digest(draft),changed:JSON.stringify(draft)!==baseline});
 }
 export function confirmSharedImport(model,sources,choices,plan,{confirmed=false,backupConfirmed=false}={}){
- if(!confirmed||!backupConfirmed||!plan||plan.baseline!==JSON.stringify(model)||plan.sourceKey!==sharedSourceKey(sources)||plan.choiceKey!==digest(choices))throw Error('Gemeinsame Vorschau, Backup und Zustimmung erneut bestätigen.');
- if(digest(plan.simulated)!==plan.draftKey||!plan.changed)throw Error('Gemeinsamer Entwurf geändert oder keine neuen Wirkungen. Erneut prüfen.');
- const draft=structuredClone(plan.simulated);
- if(plan.initialDeposits||Object.hasOwn(choices,'closing'))checkDepositReceipt(draft,choices);
+ const {issued,details}=sharedPreviews.get(plan)??{};
+ if(!issued||Object.keys(issued).length!==Object.keys(plan).length||
+    Object.keys(issued).some(key=>plan[key]!==issued[key])||reviewKey(issued)!==details)
+  throw Error('Gemeinsamer Entwurf geändert. Kaufbelege und Endbestand erneut prüfen.');
+ if(!confirmed||!backupConfirmed||issued.baseline!==JSON.stringify(model)||issued.sourceKey!==sharedSourceKey(sources)||issued.choiceKey!==digest(choices))throw Error('Gemeinsame Vorschau, Backup und Zustimmung erneut bestätigen.');
+ const draft=structuredClone(issued.simulated);
+ if(!issued.changed||digest(draft)!==issued.draftKey)throw Error('Gemeinsamer Entwurf geändert oder keine neuen Wirkungen. Erneut prüfen.');
+ if(issued.initialDeposits||Object.hasOwn(choices,'closing'))checkDepositReceipt(draft,choices);
  safeImport(JSON.parse(backup(draft,{includeHistory:true})));
  if(!ledgerQuantityAudit(draft).ok)throw Error('Gemeinsamer Journalabgleich fehlgeschlagen.');
  return draft;
@@ -1098,6 +1163,9 @@ function automaticKraken(model,files,review){
  const selectedGroups=review?.held.size?prepareKrakenSourcePlan(inputs,{nativeAccounting:true}).groups
   .filter(g=>!review.held.has(JSON.stringify([KRAKEN_SOURCE,g.id]))).map(g=>g.id):null;
  const plan=previewKrakenImport(base,inputs,assignments,{nativeAccounting:true,selectedGroups,sourceReview:Boolean(review),existingPositions:new Set(model.positions.map(p=>p.id)),sourceConflicts:new Set(conflicts.keys())});
+ if(zeroFeeKrakenBuy(files,inputs)&&checkedKrakenBuy(base,plan)&&
+    identity.rows.filter(r=>r.status==='new'&&r.nativeId).length!==2)
+  throw Error('Kraken: Beide Ledger-IDs müssen als neue, eindeutige Belege vorliegen.');
  const applied=plan.groups.filter(g=>g.status==='ready');
  if(!review&&!applied.length&&plan.issues.length)throw Error([...new Set(plan.issues.map(i=>i.message))].slice(0,4).join(' '));
  const bookingGroups=review?krakenGroupReview(plan,assignments):[];
