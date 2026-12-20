@@ -21,9 +21,10 @@ try{
    const db=await openPortfolioDB();
    try{return [await readPortfolioRecord(db),{...localStorage}];}finally{db.close();}
   });
+  const bookingPreview=page.locator('#bookingsPage').getByRole('button',{name:'Flatex-Depot importieren',exact:true});
   const open=async()=>{
    await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
-   await page.locator('#openDepotPreview').click();
+   await bookingPreview.click();
   };
   const run=async(files,options=config)=>{
    await page.setInputFiles('#depotConfig',{name:'config.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(options))});
@@ -40,11 +41,41 @@ try{
    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
    const s=new PortfolioStorage();await s.initialize();await s.save(model);s.close();
   },twoFixture().model);
-  await page.reload();await ready();await open();
+  await page.reload();await ready();
+  await page.locator('#mobileNav [data-page=more]:visible,#sidebarNav [data-page=more]:visible').click();
+  await page.locator('#sectionNav [data-section=moreSources]').click();
   const before=await storage();
   assert.ok(before[0]);
   const requests=[];
   const track=r=>requests.push(r.method());
+  const entry=page.locator('#csvHistory > summary');
+  const skip=page.locator('#csvHistory').getByRole('button',{name:'Überspringen',exact:true});
+  const focused=locator=>locator.evaluate(el=>el===document.activeElement&&el.getClientRects().length>0);
+  await entry.press('Enter');
+  assert.match(await page.innerText('#csvHistory'),/Depot-CSV.*Konto-CSV ist optional.*Cash-Abgleich.*verarbeitet keine Konto-CSV/s);
+  assert.match(await page.innerText('#csvHistory'),/keine Exporte von Kraken oder Bitpanda/);
+  await skip.press('Enter');
+  assert.ok(await focused(entry));
+  assert.equal(await page.locator('#editDialog').isVisible(),false);
+  assert.deepEqual(await storage(),before);
+  await entry.press('Enter');
+  const preview=page.locator('#csvHistory').getByRole('button',{name:'Flatex-Vorschau öffnen'});
+  await preview.press('Enter');
+  page.on('request',track);
+  assert.ok(await focused(page.locator('#dialogTitle')));
+  assert.match(await page.innerText('#depotPreview'),/verarbeitet keine Konto-CSV/);
+  assert.ok(await page.locator('#saveDialog').isHidden());
+  assert.deepEqual(await page.locator('#depotPreview input').evaluateAll(fields=>fields.map(f=>f.id)),['depotFiles','depotConfig']);
+  await page.click('#depotCheck');
+  assert.match(await page.innerText('#depotStatus'),/config.json/);
+  assert.match(await run([a,b]),/3 Kalendertage/);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#depotPreview',{state:'detached'});
+  assert.ok(await focused(preview));
+  page.off('request',track);
+  assert.deepEqual(await storage(),before);
+  assert.deepEqual(requests,[]);
+  await open();
   page.on('request',track);
   assert.match(await run([a]),/500 Zeilen.*gestoppt.*Bestandsabweichung/);
   for(const files of [[a,b],[b,a],[a,b,b]]){
@@ -60,6 +91,7 @@ try{
   assert.equal(await page.locator('#depotResult .chart-plot').count(),0);
   await page.click('#cancelDialog');
   await page.waitForSelector('#depotPreview',{state:'detached'});
+  assert.ok(await focused(bookingPreview));
   page.off('request',track);
   assert.deepEqual(requests,[]);
   assert.deepEqual(await storage(),before);

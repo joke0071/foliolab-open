@@ -47,7 +47,32 @@ const tabs={
  more:[['moreAccounts','Konten'],['moreData','Daten'],['moreSources','Quellen'],['morePrivacy','Datenschutz']]
 };
 const byId=id=>document.getElementById(id);
+function bindCSVHistory(){
+ byId('catalogEntry').insertAdjacentHTML('beforebegin',`
+  <details id="csvHistory" class="advanced-apis source-detail" data-view-title="CSV-Historie (optional)">
+   <summary><span class="settings-glyph" data-summary-icon="history" aria-hidden="true"></span>
+    <span class="settings-summary"><strong>CSV-Historie (optional)</strong><small>Flatex-Depot lokal prüfen</small></span></summary>
+   <p>Für die Wertpapierumsätze bei <strong>Flatex</strong> genügt die Depot-CSV. Die Konto-CSV ist optional und dient nur dem separaten Cash-Abgleich. Diese Vorschau verarbeitet keine Konto-CSV.</p>
+   <p>Für die lokale Vorschau brauchst du zusätzlich eine <code>config.json</code> mit Anfangs- und Schlussbestand, Stichtagen und EUR-Tageskursen. Für die Historie ab 01.01.2025 belege den Anfangsbestand zum 31.12.2024. Es wird nichts gespeichert.</p>
+   <div class="button-row"><button type="button" class="btn outline">Überspringen</button></div>
+   <p class="small-help">Ledger Live dient zum Vergleich mit der Wallet-Historie. Bittr kann BTC-Käufe belegen. Beide Quellen sind optional. Du brauchst keine Exporte von Kraken oder Bitpanda.</p>
+  </details>`);
+ const section=byId('csvHistory'),actions=section.querySelector('.button-row');
+ actions.querySelector('button').onclick=()=>byId('sectionParent').click();
+ // Keep the existing read-only dialog, including focus restoration to its real opener.
+ const preview=byId('openDepotPreview'),label=preview.textContent;
+ const home=document.createComment('Flatex preview');
+ preview.before(home);
+ return target=>{
+  const active=target===section;
+  if(active===actions.contains(preview))return;
+  preview.textContent=active?'Flatex-Vorschau öffnen':label;
+  if(active)actions.prepend(preview);
+  else home.after(preview);
+ };
+}
 export function createSectionViews({nav,title,description}){
+ const placeCSVPreview=bindCSVHistory();
  const entries=[...document.querySelectorAll('[data-view-title]')];
  const roots=new Map();
  for(const [page,items] of Object.entries(tabs)){
@@ -71,6 +96,7 @@ export function createSectionViews({nav,title,description}){
  }
  function show(page,id,parentTitle,parentDescription,{empty=false}={}){
   const items=tabs[page],target=resolve(page,id);
+  placeCSVPreview(target);
   if(current&&current!==target&&current instanceof HTMLDetailsElement)current.open=false;
   current?.classList.remove('section-current');
   for(const el of obscured.splice(0))el.classList.remove('section-obscured');
