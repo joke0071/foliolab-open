@@ -28,10 +28,13 @@ export function mountWebSelection(root,{getModel,getRevision,simulate}){
  if(location.origin!=='https://preview.invalid' || root.ownerDocument!==document || typeof simulate!=='function')
   throw Error('Nur für die lokale Testvorschau.');
  const panel=root.attachShadow({mode:'open'});
- add(panel,'style',`
+ // The application shell disallows inline style elements.
+ const sheet=new CSSStyleSheet();
+ sheet.replaceSync(`
  :host{display:block;max-width:44rem;margin:auto;overflow-wrap:anywhere;font:1rem/1.5 system-ui}
  button{min-height:44px;max-width:100%;padding:.4rem .7rem;font:inherit;margin:.3rem .3rem .3rem 0}
  p{margin:.45rem 0} :focus-visible{outline:3px solid #bf5100}`);
+ panel.adoptedStyleSheets=[sheet];
  add(panel,'h2','Lokale Testvorschau');
  add(panel,'p','Nur synthetische Bilder. Kein Versand. Eine neue Auswahl verwirft die bisherige.');
  const input=add(panel,'input');
@@ -122,9 +125,13 @@ export function mountWebSelection(root,{getModel,getRevision,simulate}){
   }
   if(state.items.length)add(rows,'h3',state.title+' · '+state.items.length+' Vorschläge');
   for(const item of state.items){
-   const {row}=item;
+   const {row,before,delta}=item;
    add(rows,'p','Bild '+item.image+' · '+(row.provider||'Anbieter offen')+' · '+
     (row.name||row.symbol||row.account||'Zuordnung prüfen'));
+   const amount=row.quantity?.exact??'offen';
+   const change=delta==null?'':' · Differenz '+(delta==='0'||delta.startsWith('-')?'':'+')+delta;
+   add(rows,'p',before==null?'Menge laut Bild · '+amount:'Bisher → Neu · '+before+' → '+amount+change);
+   for(const message of [...item.issues,...item.notes])add(rows,'p',message);
   }
  }
  // Invalidate the previous notice even if the file dialog is dismissed.
