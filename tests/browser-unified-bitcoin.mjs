@@ -1,4 +1,3 @@
-import {openCSVFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {chromium,firefox,webkit} from 'playwright';
@@ -60,10 +59,17 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await page.evaluate(async m=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();await s.initialize();await s.save(m);},portfolioFixture());
   const read=()=>page.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{readPortfolioRecord}=await import('/src/atomic-storage.js');const s=new PortfolioStorage(),m=await s.initialize();return {model:m,revision:(await readPortfolioRecord(s.db)).revision};});
   const original=await read();
-  await page.goto(base+'?page=bookings');await page.locator('#addBooking').waitFor();
-  await openCSVFromBookings(page);
-  await selectCSVFormat(page,'ledger');await page.locator('#csvFile').setInputFiles(files);
-  const d=page.locator('#walletHistoryDialog');await d.waitFor({state:'visible'});await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
+  // Standalone wallet maintenance keeps its own picker and read cancellation.
+  // The CSV detail entry is exercised separately in browser-ledger-detail.mjs.
+  const d=page.locator('#walletHistoryDialog');
+  const openWallet=async()=>{
+   await page.goto(base+'?page=positions');
+   await clickDisclosed(page.locator('[data-action="wallet-history"][data-id="wallet"]'));
+   await d.locator('[data-unified="files"]').locator('xpath=ancestor::details[1]/summary').click();
+   await d.locator('[data-unified="files"]').setInputFiles(files);
+   await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
+  };
+  await openWallet();
   const input=d.locator('[data-unified="files"]:enabled'),status=d.locator('[data-unified="status"]'),preview=d.locator('[data-unified="preview"]');
   const discard=d.locator('[data-unified="discard"]'),checked=status.filter({hasText:'lokal geprüft'});
   assert.deepEqual(await read(),original,'preview must not write even a revision');
@@ -82,12 +88,12 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   for(const width of [320,360,390,412,430,768,1440]){await page.setViewportSize({width,height:900});assert.equal(await d.evaluate(e=>e.scrollWidth>e.clientWidth+1),false,'overflow '+width);}
   await page.addScriptTag({url:base+'__uh02-axe.js'});assert.deepEqual(await page.evaluate(async()=> (await axe.run(document.querySelector('#walletHistoryDialog'),{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa']}})).violations.map(v=>v.id)),[]);
   await page.setViewportSize({width:390,height:900});await fs.mkdir('artifacts/gates/unified-bitcoin',{recursive:true});await d.screenshot({path:'artifacts/gates/unified-bitcoin/'+name+'-390.png'});
-  await d.locator('[data-history="close"]').click();await page.goto(base+'?page=bookings');await openCSVFromBookings(page);await selectCSVFormat(page,'ledger');await page.locator('#csvFile').setInputFiles(files);await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
+  await d.locator('[data-history="close"]').click();await openWallet();
   await discard.click();await input.setInputFiles(files);await checked.waitFor();
-  await d.locator('[data-unified="funding"]').check();await accept.click();await status.filter({hasText:'atomar gespeichert'}).waitFor();
+  await d.locator('[data-unified="funding"]').check();await accept.click();await status.filter({hasText:'Nichts gespeichert'}).waitFor();
   assert.equal((await read()).model.bookings.length,1);assert.equal((await read()).model.externalCashFlows.length,1);
   const restored=await page.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),{backup,safeImport}=await import('/src/model.js'),{createCompleteBackup,unpackCompleteBackup}=await import('/src/complete-backup.js'),{encryptBackup,decryptBackup}=await import('/src/crypto-backup.js');const s=new PortfolioStorage(),m=await s.initialize(),full=createCompleteBackup(JSON.parse(backup(m)),null,m.walletHistory),r=safeImport(unpackCompleteBackup(JSON.parse(await decryptBackup(JSON.parse(await encryptBackup(JSON.stringify(full),'synthetic-passphrase')),'synthetic-passphrase'))).data);await s.save(r);return r;});assert.equal(restored.bookings.length,1);
-  await d.locator('[data-history="close"]').click();await page.goto(base+'?page=bookings');await openCSVFromBookings(page);await selectCSVFormat(page,'ledger');await page.locator('#csvFile').setInputFiles(files);await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
+  await d.locator('[data-history="close"]').click();await openWallet();
   const beforeUndo=await read();
   assert.deepEqual(beforeUndo.model.journalEntries.at(-1).postings.map(p=>[p.role,p.amountBookEURExact,p.quantityDeltaExact]),[['asset','491',null],['fee','9',null],['external-clearing','-500',null]]);
   const source=JSON.parse(beforeUndo.model.bookings[0].importSource.sourcePayload);
@@ -124,7 +130,7 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   assert.equal(await accept.isDisabled(),true);
   assert.deepEqual(await read(),undone,'late CSV must not change the model or revision');
   await input.setInputFiles(files);await checked.waitFor();assert.ok((await preview.innerText()).includes('Wiederimport gesperrt'));
-  await d.locator('[data-unified="funding"]').check();await accept.click();await status.filter({hasText:'atomar gespeichert'}).waitFor();
+  await d.locator('[data-unified="funding"]').check();await accept.click();await status.filter({hasText:'Nichts gespeichert'}).waitFor();
   assert.deepEqual(await read(),undone,'reimport of the removed purchase must not book or write again');
 
   await delayBittrRead(input,{fail:true});
@@ -161,6 +167,6 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
   await offlinePage.locator('#bookingList').filter({hasText:'Bittr'}).waitFor();
   const offlineState=await offlinePage.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const m=await new PortfolioStorage().initialize();return {version:m.version,bookings:m.bookings.length,flows:m.externalCashFlows.length,scope:m.walletHistory.sessions[0].walletScopeDigest,ledger:m.purchaseEvidence.bitcoinLedger.length};});
   assert.deepEqual(offlineState,{version:5,bookings:1,flows:1,scope:saved.model.walletHistory.sessions[0].walletScopeDigest,ledger:1});await offlineContext.close();
-  console.log('UH02 '+name+': actual shared CSV entry, single CAS commit, no quantity double effect, reload/reimport, source proof, seven widths/axe, offline, encrypted restore, undo/tombstone with late CSV and complete financial state, discard, new purchase, quota rollback, stale CAS and actual offline PWA reload of protected v5 data PASS');
+  console.log('UH02 '+name+': wallet maintenance entry, single CAS commit, no quantity double effect, reload/reimport, source proof, seven widths/axe, offline, encrypted restore, undo/tombstone with late CSV and complete financial state, discard, new purchase, quota rollback, stale CAS and actual offline PWA reload of protected v5 data PASS');
  }finally{await browser.close();}
 }

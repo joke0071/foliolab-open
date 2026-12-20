@@ -455,7 +455,9 @@ async function run(width,entry,scenario='FX'){
    await open();await load([f.files[0],f.files[2]]);
    await shared('bitcoin').waitFor();assert.ok(await el('#walletHistoryDialog').isHidden());
    await el('#csvFormatControls > summary').tap();await el('#csvSource').selectOption('ledger');
-   await el('#walletHistoryDialog').waitFor();
+   await el('#csvReview [data-unified=accept]').waitFor();
+   assert.ok(await el('#walletHistoryDialog').isHidden()&&await p.evaluate(()=>!window.closedEarly));
+   assert.equal(await el('[data-unified=files]').count(),0);
    assert.deepEqual(await p.evaluate(()=>window.batches),[[f.files[0].name,f.files[2].name]]);
    assert.deepEqual(await read(p),before);assert.deepEqual(await writes(),[]);
   }

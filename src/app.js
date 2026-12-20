@@ -63,6 +63,7 @@ import {compareCurrentCashBalance} from './cash-reconciliation.js';
 import {cashTermsFromForm,localToday} from './cash-terms.js';
 import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview} from './cash-terms-ui.js';
 import {specialChainHistory} from './special-chain-history.js';
+import {createUnifiedBitcoinUI} from './unified-bitcoin-ui.js';
 import {createWalletHistoryUI} from './wallet-history-ui.js';
 import {blankModel,load,persist,createProvider,createPosition,totalEUR,valueEUR,addBooking,gainSummary,backup,safeImport,defaultSettings,purgeLocalAppData,purgeLegacySnapshots,createAccount,suggestedAccountType,money,quant,escapeHTML,TYPES,uid,safeNumber} from './model.js';
 import {POPULAR_COINS,coinCatalog,searchCatalog,cryptoPrices,exchangeRateQuote,historicalExchangeRate,walletBalance,discoverWallet,PUBLIC_EVM_NETWORKS,evmContractPrices,walletBalanceExact,coinQuoteFreshness} from './market.js';
@@ -155,6 +156,11 @@ const allocationPlanUI=bindAllocationPlan($('allocationPlan'),{getModel:()=>curr
  commit:plan=>save({...model,settings:{...model.settings,allocationPlan:plan}},{resetFilter:false})});
 const transferMatchingUI=createTransferMatchingUI({focusFallback:bookingTransferFocusFallback,getModel:()=>model,assertCurrent:async()=>{assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();},commit:async draft=>{assertBookingWritable();model=draft;await save();},onCreate:kind=>kind==='cash'?assetWizard.open({kind:'cash'}):openBooking(),canCreate:kind=>!$(kind==='cash'?'addWizard':'addBooking').disabled});
 const bookingHistoryUI=createBookingHistoryUI({getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),commit:draft=>save(draft,{resetFilter:false})});
+async function commitWalletBookings(draft){
+ const count=draft.bookings.length-model.bookings.length,revision=portfolioStore.revision;
+ await saveBookingOperation(draft,count<0?'delete':'import',Math.abs(count));
+ return !portfolioStore.isIndexedDB||portfolioStore.revision!==revision;
+}
 const walletHistoryUI=createWalletHistoryUI({getModel:()=>model,
  getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),
  readEthereumCheckpoint:()=>portfolioStore.readEthereumCheckpoint(),
@@ -166,10 +172,7 @@ const walletHistoryUI=createWalletHistoryUI({getModel:()=>model,
   if(!portfolioStore.isIndexedDB||model!==baseline||portfolioStore.revision!==revision)throw Error('Datenstand geändert. Bitte erneut prüfen.');
   await saveBookingOperation(draft,'import',1);
  },
- commit:draft=>save(draft,{resetFilter:false}),commitBooking:draft=>{
- const count=draft.bookings.length-model.bookings.length;
- return saveBookingOperation(draft,count<0?'delete':'import',Math.abs(count));
-}});
+ commit:draft=>save(draft,{resetFilter:false}),commitBooking:commitWalletBookings});
 const PAGES=[['dashboard','Übersicht','dashboard'],['history','Verlauf','history'],['positions','Positionen','positions'],['bookings','Buchungen','bookings'],['more','Mehr','more']];
 const PAGE_DESCRIPTIONS={history:'Historische Werte und ihre Datenabdeckung ansehen.',positions:'Anlagen erfassen, Kurse aktualisieren und Wallets ergänzen.',bookings:'Käufe, Verkäufe, Einzahlungen und Rewards erfassen.',more:'Verwalte Konten, Datenquellen und Backups an einem Ort.'};
 const colors=Object.fromEntries(Object.keys(TYPES).map(kind=>[kind,'var(--asset-'+kind+')']));
@@ -3293,7 +3296,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange:exchangeOnl
 }
 function openDetailedCSVImport(){
  assertBookingWritable();
- let detailDocuments=[];
+ let detailDocuments=[],bitcoinReview=false,sharedEdited=false;
  const positions=model.positions.filter(p=>!p.wallet?.enabled);
  let ledgerDocument=null,ledgerAssignments={},ledgerLimit=50,ledgerMode=false;
  let krakenDocument=null,krakenLimit=50,krakenMode=false,krakenInputs=[],krakenEconomics=null;
@@ -3354,6 +3357,7 @@ function openDetailedCSVImport(){
   '<div id="csvMapping"></div><p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite">Nach der Dateiauswahl werden die Buchungen geprüft.</p><div id="csvReview"><p class="small-help">Nach der Dateiauswahl werden die Buchungen geprüft.</p></div>',
   async ()=>{
    if(shared.active)return shared.submit();
+   if(bitcoinReview)throw Error('Bitte den Kauf direkt im Wallet-Abgleich prüfen.');
    if($('csvSource').value==='kraken-api')throw Error(krakenDocument?.kind==='kraken-ledger-preview'?'Der CSV-Abgleich bleibt eine lokale Vorschau ohne Übernahme.':'Kraken-API-Antworten bleiben eine lokale Vorschau ohne Übernahme.');
    if(flatexNativeMode){
     if(!nativeCommitReady())throw Error('Flatex-Originalformat bleibt ohne aktuelle Simulation, Backup und ausdrückliche Übernahmebestätigung eine lokale Vorschau.');
@@ -3421,6 +3425,7 @@ function openDetailedCSVImport(){
  const importEditor=editor;
  $('saveDialog').disabled=true;$('saveDialog').textContent='Buchungen importieren';
  const shared=bindSharedCSVReview(importEditor,extra=>chooseCSV(extra,detailDocuments));
+ $('sharedImportHost').addEventListener('input',()=>{sharedEdited=true;});
  const syncFileInputs=()=>{
   const native=$('csvSource').value==='flatex-native';
   const api=$('csvSource').value==='kraken-api',file=$('csvFile');
@@ -3796,11 +3801,11 @@ function openDetailedCSVImport(){
   $('csvAnalysisStatus').textContent='Dateien werden lokal geprüft · '+done+' von '+total;
  });
  function cancelAnalysis(){
-  selectionGeneration++;analysis.cancel();detailDocuments=[];shared.reset();
+  selectionGeneration++;analysis.cancel();detailDocuments=[];shared.reset();bitcoinReview=sharedEdited=false;
   $('csvCancelAnalysis')?.setAttribute('hidden','');
  }
  importEditor.cancelCSVAnalysis=cancelAnalysis;
- $('csvCancelAnalysis').onclick=()=>{
+ function discardSelection(){
   cancelAnalysis();
   for(const id of ['csvFile','csvFlatexDepot','csvFlatexAccount','krakenApiTradesFile'])$(id).value='';
   droppedKrakenFiles=[];
@@ -3808,8 +3813,18 @@ function openDetailedCSVImport(){
   $('csvAnalysisStatus').textContent='CSV-Analyse abgebrochen.';
   $('csvReview').textContent='';
   $('csvReviewStatus').textContent='';
- };
+ }
+ $('csvCancelAnalysis').onclick=discardSelection;
  async function chooseCSV(dropped,retained=[],reconcile=false){
+  if(editor!==importEditor||!$('editDialog').open)return;
+  const changingBitcoin=sharedEdited&&detailDocuments.some(d=>d.kind==='bittr')&&
+   detailDocuments.every(d=>d.kind==='bittr'||d.kind==='ledger');
+  if((bitcoinReview||changingBitcoin)&&!editorDiscardGuard.mayClose()){
+   $('csvSource').value=bitcoinReview?'ledger':'preview';
+   nativeFileMode=false;
+   if(!retained.length)$('csvFile').value='';
+   return;
+  }
   cancelAnalysis();
   flatexNetSelected=[];flatexNetOpeningDate='';flatexNetOpeningConfirmed=false;flatexNetOpeningQuantities={};flatexNetExpectedClosing={};flatexNetClosingConfirmed=false;
   const generation=selectionGeneration;
@@ -3894,10 +3909,35 @@ function openDetailedCSVImport(){
    }
    if(kinds.has('bittr')){
     if(source!=='ledger')throw Error('Bittr-/Ledger-Dateien über die automatische Erkennung gemeinsam prüfen.');
-    if(model.positions.filter(p=>p.wallet?.enabled&&p.wallet.chain.startsWith('btc')).length!==1)throw Error('Genau eine Bitcoin-Wallet erforderlich. Wallet-Zuordnung zuerst klären.');
+    const wallets=model.positions.filter(p=>p.wallet?.enabled&&p.wallet.chain.startsWith('btc'));
+    if(wallets.length!==1)throw Error('Genau eine Bitcoin-Wallet erforderlich. Wallet-Zuordnung zuerst klären.');
     const bitcoin=combineUnifiedBitcoinDocuments(inputs.map(file=>file.document));
     if(bitcoin.receipts.length>1000){$('csvReview').textContent='Formatanalyse abgeschlossen. Noch nichts gespeichert.';return;}
-    closeModal($('editDialog'),{force:true});walletHistoryUI.openBitcoinDocuments(bitcoin,$('addBooking'));return;
+    // One intake and one guarded editor. The wallet controller owns only
+    // the selected purchase groups, including their individual reversal.
+    const slot=document.createElement('section'),positionId=wallets[0].id;
+    $('csvReview').replaceChildren(slot);
+    bitcoinReview=true;importEditor.submitBlocked=true;importEditor.dirty=true;
+    $('saveDialog').hidden=true;
+    let revision=portfolioStore.revision;
+    const live=()=>generation===selectionGeneration&&editor===importEditor&&$('editDialog').open&&
+     slot.isConnected&&slot.parentNode===$('csvReview');
+    const wallet=createUnifiedBitcoinUI({host:slot,embedded:true,getModel:()=>model,
+     getContext:()=>({positionId,bitcoin:true}),isBusy:()=>!live()||saving||editorSubmitting,
+     onBusy:busy=>{editorSubmitting=busy;$('dialogFields').inert=busy;},
+     onDiscard(){
+      discardSelection();importEditor.dirty=false;
+      $('csvAnalysisResults').replaceChildren();$('csvAnalysisStatus').textContent='Vorschau verworfen.';
+     },
+     async commit(draft){
+      await portfolioStore.assertCurrent();
+      if(!live()||revision!==portfolioStore.revision)throw Error('Auswahl oder Datenstand geändert.');
+      assertBookingWritable();
+      const written=await commitWalletBookings(draft);
+      revision=portfolioStore.revision;importEditor.dirty=false;
+      return written;
+     }});
+    wallet.loadDocuments(bitcoin);return;
    }
    if(source==='flatex-native'||kinds.has('flatex')){
     flatexNativeMode=true;importEditor.submitBlocked=true;
