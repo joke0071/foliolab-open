@@ -9,7 +9,7 @@ try{
  const page=await browser.newPage({serviceWorkers:'block',offline:true});
  const requests=[];
  await page.route('**/*',route=>{requests.push(route.request().method());return route.abort();});
- await page.evaluate(async code=>{
+ const evidence=await page.evaluate(async code=>{
   const {normalizeScreenshots}=await import('data:text/javascript;base64,'+code);
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const image=async(width,height,type='image/png')=>{
@@ -22,10 +22,11 @@ try{
    return blob;
   };
   const decode=createImageBitmap.bind(window);
+  const fromBase64=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
   const verify=async(item,index,width,height)=>{
    check(Object.keys(item).join()==='image,png' && item.image===index,'unexpected result fields');
-   const bytes=Uint8Array.fromBase64(item.png);
-   check(bytes.length<=2_097_152 && bytes.toBase64()===item.png,'PNG budget / canonical base64');
+   const bytes=fromBase64(item.png);
+   check(bytes.length<=2_097_152 && btoa(atob(item.png))===item.png,'PNG budget / canonical base64');
    const data=new DataView(bytes.buffer);
    for(let i=8;i<bytes.length;i+=12+data.getUint32(i)){
     const kind=String.fromCharCode(...bytes.slice(i+4,i+8));
@@ -44,7 +45,7 @@ try{
    1,0,18,1,3,0,1,0,0,0,6,0,0,0,0,0,0,0);
   const rotated=new File([jpeg.slice(0,2),exif,jpeg.slice(2)],'private.jpg',{type:jpeg.type});
   // Synthetic 2x1 solid colours: lossless WebP and two-frame APNG/WebP.
-  const fixture=(type,base64)=>new Blob([Uint8Array.fromBase64(base64)],{type});
+  const fixture=(type,base64)=>new Blob([fromBase64(base64)],{type});
   const lossless=fixture(webp.type,'UklGRhwAAABXRUJQVlA4TA8AAAAvAQAAAAcQ/Y/+ByKi/wEA');
   const animatedPng=fixture(png.type,'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAACAAAAAQAAAAAAAAAAAAEACgAA+Sm2eQAAAA9JREFUeJxj/M/AwMDAAAAGCAEBy0d2dQAAABpmY1RMAAAAAQAAAAIAAAABAAAAAAAAAAAAAQAKAABiWlytAAAAE2ZkQVQAAAACeJxjZGhgYGBgAAACjgCCESvdYQAAAABJRU5ErkJggg==');
   const animatedWebp=fixture(webp.type,'UklGRsYAAABXRUJQVlA4WAoAAAACAAAAAQAAAAAAQU5JTQYAAAAAAAAAAABBTk1GSgAAAAAAAAAAAAEAAAAAAGQAAAJWUDggMgAAADABAJ0BKgIAAQABQCYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAAQU5NRkgAAAAAAAAAAAABAAAAAABkAAAAVlA4IDAAAAA0AQCdASoCAAEAAAAmJaAAA3AA/vNpl//5sD/yD/5B9/v//00j/+mkf/00j5TQAAA=');
@@ -104,8 +105,32 @@ try{
   const pixels=ctx.createImageData(1024,1024);
   for(let i=0;i<pixels.data.length;i+=65536)crypto.getRandomValues(pixels.data.subarray(i,i+65536));
   ctx.putImageData(pixels,0,0);
-  const [big]=await normalizeScreenshots([await noise.convertToBlob()]);
-  check(big.error==='too_large' && !big.png,'output byte budget');
+  const tooBig=await noise.convertToBlob();
+  noise.height=508;
+  ctx.putImageData(pixels,0,0);
+  const nearLimit=await noise.convertToBlob();
+  const [reference]=await normalizeScreenshots([nearLimit]);
+  const length=atob(reference.png).length;
+  check(length>2_000_000 && length<=2_097_152,'near-limit fixture');
+
+  // Exercise the original module with both modern methods absent, including
+  // on engines where they were never installed.
+  delete Uint8Array.prototype.toBase64;
+  delete Uint8Array.fromBase64;
+  const standard=window.btoa.bind(window), blocks=[];
+  window.btoa=binary=>{blocks.push(binary.length);return standard(binary);};
+  const [big]=await normalizeScreenshots([tooBig]);
+  check(big.error==='too_large' && !big.png && !blocks.length,'budget before base64');
+  const [legacy]=await normalizeScreenshots([nearLimit]);
+  check(blocks.length===Math.ceil(length/12_288) &&
+   blocks.every((n,i)=>n===Math.min(12_288,length-i*12_288)),'fallback block boundaries');
+  check(legacy.png===reference.png && legacy.png===standard(atob(legacy.png)),'canonical fallback padding');
+  window.btoa=undefined;
+  const [missing]=await normalizeScreenshots([png]);
+  check(missing.error==='media' && !('png' in missing),'missing encoders must fail closed');
+  window.btoa=standard;
+  const [small]=await normalizeScreenshots([png]);
+  check(small.png===valid[0].png,'single-block fallback');
 
   // A decoder failure, excessive size or geometry mismatch must not leak pixels or raw errors.
   let calls=0;
@@ -158,7 +183,9 @@ try{
   };
   await verify((await normalizeScreenshots([png]))[0],1,5,3);
   check(!document.body.children.length && !performance.getEntriesByType('resource').length,'DOM or resource use');
+  return {bytes:length,blocks:blocks.length,missingEncoders:missing.error};
  },source.toString('base64'));
  assert.deepEqual(requests,[]);
  console.log('Chromium '+browser.version()+' · synthetic normalization, limits, rejection, cleanup and abort OK');
+ console.log('Canonical btoa fallback OK',evidence);
 }finally{await browser.close();}

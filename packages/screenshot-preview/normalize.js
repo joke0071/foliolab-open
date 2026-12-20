@@ -132,6 +132,21 @@ async function decode(file,signal){
  }finally{bitmap.close();}
 }
 
+function pngBase64(bytes){
+ if(typeof bytes.toBase64==='function')return bytes.toBase64();
+ requireMedia(typeof btoa==='function');
+ // Full blocks are multiples of three, so only the last can need padding.
+ const block=12_288;
+ let encoded='';
+ for(let i=0;i<bytes.length;i+=block){
+  const end=Math.min(i+block,bytes.length);
+  let binary='';
+  for(let j=i;j<end;j++)binary+=String.fromCharCode(bytes[j]);
+  encoded+=btoa(binary);
+ }
+ return encoded;
+}
+
 async function encode(canvas,signal){
  try{
   checkAbort(signal);
@@ -143,7 +158,7 @@ async function encode(canvas,signal){
   checkAbort(signal);
   requireMedia(output.getUint32(16)===canvas.width && output.getUint32(20)===canvas.height &&
    [2,6].includes(output.getUint8(25)));
-  return inspectPng(output,true).toBase64();
+  return pngBase64(inspectPng(output,true));
  }finally{canvas.width=canvas.height=0;}
 }
 
