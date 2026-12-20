@@ -27,7 +27,12 @@ function harness({accept=true,fail=false,cacheFail=false,configuration=true,vaul
   async hasBackupPassword(){return false;},downloadBackup(){},backupDone(){},applyImportedConfiguration(){if(preferencesFail)throw Error('SYNTHETIC_PREFERENCES_FAILURE');},
   window:{FolioDriveBackup:{}},location:{reload(){throw Error('unexpected reload');}}
  });
- const run=(a,b)=>vm.runInContext(source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a))),context);
+ const run=(a,b)=>{
+  const start=source.indexOf(a),end=source.indexOf(b,start);
+  assert.ok(start>=0&&end>start,'complete source between '+a+' and '+b);
+  return vm.runInContext(source.slice(start,end),context);
+ };
+ if(source.includes('rpcDraftPending'))run('let rpcDraftPending=','function guardDashboardActions(');
  run('const restoreReadbackHint=', 'let headerStatus=');
  run('async function save(','function notify(');
  run('function decideImportedConfiguration(','function applyImportedConfiguration(');
@@ -41,17 +46,21 @@ function harness({accept=true,fail=false,cacheFail=false,configuration=true,vaul
   drive:()=>context.drive.restoreData(imported,config)};
 }
 test('confirmed reset clears every API field and the update draft flag',async()=>{
- const h=harness();await h.reset();assert.equal(h.removed(),true);assert.equal(h.elements.coinGeckoKey.value,'');assert.equal(h.dirty(),false);
+ const h=harness();await h.reset();assert.match(h.context.notice.message,/Lokale FolioLab-Daten .* gelöscht/);assert.ok(!h.context.notice.error);
+ assert.equal(h.removed(),true);assert.equal(h.elements.coinGeckoKey.value,'');assert.equal(h.dirty(),false);
 });
 test('reset cancellation and failed deletion preserve the draft and canonical model',async()=>{
  for(const options of [{accept:false},{fail:true}]){const h=harness(options),before=JSON.stringify(h.context.model);h.elements.coinGeckoKey.value='SYNTHETIC_DRAFT';await h.reset();assert.equal(h.removed(),false);assert.equal(h.elements.coinGeckoKey.value,'SYNTHETIC_DRAFT');assert.equal(JSON.stringify(h.context.model),before);}
 });
 test('successful deletion still clears the form if quote-cache cleanup fails',async()=>{
- const h=harness({cacheFail:true});await h.reset();assert.equal(h.removed(),true);assert.equal(h.elements.coinGeckoKey.value,'');assert.equal(h.dirty(),false);
+ const h=harness({cacheFail:true});await h.reset();assert.match(h.context.notice.message,/Kurscache konnte nicht entfernt werden/);assert.equal(h.context.notice.error,true);
+ assert.equal(h.removed(),true);assert.equal(h.elements.coinGeckoKey.value,'');assert.equal(h.dirty(),false);
 });
 for(const path of ['file','drive']){
  test(path+' accepted settings follow committed model and are masked',async()=>{
-  const h=harness();h.elements.coinGeckoKey.value='SYNTHETIC_DRAFT';await h[path]();assert.equal(h.committed().settings.coinGeckoKey,'SYNTHETIC_NEW');assert.equal(h.elements.coinGeckoKey.value,'SYNTHETIC_NEW');assert.equal(h.elements.coinGeckoKey.type,'password');assert.equal(h.dirty(),false);
+  const h=harness();h.elements.coinGeckoKey.value='SYNTHETIC_DRAFT';await h[path]();
+  assert.ok(h.context.notice&&!h.context.notice.error,h.context.notice?.message);
+  assert.equal(h.committed().settings.coinGeckoKey,'SYNTHETIC_NEW');assert.equal(h.elements.coinGeckoKey.value,'SYNTHETIC_NEW');assert.equal(h.elements.coinGeckoKey.type,'password');assert.equal(h.dirty(),false);
  });
  test(path+' missing configuration preserves the draft',async()=>{
   const h=harness({configuration:false});h.elements.coinGeckoKey.value='SYNTHETIC_DRAFT';await h[path]();assert.equal(h.committed().settings.coinGeckoKey,'SYNTHETIC_STORED');assert.equal(h.elements.coinGeckoKey.value,'SYNTHETIC_DRAFT');assert.equal(h.dirty(),true);
