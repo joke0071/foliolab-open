@@ -1,8 +1,9 @@
 // Synthetic original exports. Use the actual historical planners as independent controls.
 import {blankModel,backup,safeImport,createAccount,createPosition,createProvider} from '../src/model.js';
-import {reviewFundedSpot,readSharedImportFiles,sharedImportSources,planBookingFileSelection,previewSharedImport,confirmSharedImport} from '../src/shared-import.js';
+import {reviewFundedSpot,readSharedImportFiles,sharedImportSources,planBookingFileSelection} from '../src/shared-import.js';
 import {prepareKrakenSourcePlan} from '../src/kraken-source-plan.js';
-import {prepareBitpandaSourcePlan} from '../src/bitpanda-import.js';
+import {confirmKrakenImport} from '../src/kraken-import.js';
+import {confirmBitpandaImport,prepareBitpandaSourcePlan} from '../src/bitpanda-import.js';
 import {bitpandaCreditRow,bitpandaCreditFile,bitpandaCreditWallet,csvFile} from './p0-multi-csv-fixture.mjs';
 import {buyRows} from './kraken-shared-buy-fixture.mjs';
 import {krakenCSV} from './kraken-ledger-fixture.mjs';
@@ -34,16 +35,23 @@ export function portfolio(profile){
  return model;
 }
 export const oldJournal=planBookingFileSelection(blankModel(),docs,{}).draft;
-export function oldShared(){
- const model=portfolio('prepared'),sources=sharedImportSources(docs);
+export function boundChoices(model,sources){
  const kr=prepareKrakenSourcePlan(sources.kraken),bp=prepareBitpandaSourcePlan(sources.bitpanda,model);
- const selection={
+ return {
   kraken:{assignments:Object.fromEntries(kr.observations.map(r=>[r.streamId,'position-'+r.values.asset])),
    confirmed:true,openingConfirmed:true,externalReferences:[kr.groups.find(g=>g.kind==='deposit-review').id]},
   bitpanda:{assignments:{[bp.groups[0].streamId]:'synthetic-cash'},confirmed:true,openingConfirmed:true,
    netConfirmed:true,externalReferences:[bp.groups[0].id],expectedClosing:{'synthetic-cash':'50'}}
  };
- return confirmSharedImport(model,sources,selection,previewSharedImport(model,sources,selection),consent);
+}
+
+// Reproduce the two historical provider confirmations in their original order.
+// No call through the current joint review, no fabricated ownership snapshots.
+export function oldShared(){
+ const model=portfolio('prepared'),sources=sharedImportSources(docs);
+ const {kraken,bitpanda}=boundChoices(model,sources);
+ const first=confirmKrakenImport(model,sources.kraken,kraken.assignments,{...kraken,baseline:JSON.stringify(model)});
+ return confirmBitpandaImport(first,sources.bitpanda,bitpanda.assignments,{...bitpanda,baseline:JSON.stringify(first)});
 }
 
 // Keep the real journal intact. Replace only one of the two persisted links.

@@ -41,7 +41,7 @@ export function readSharedImportFiles(files){
   {name:String(file.name||'CSV'),category:file.category}));
  const rejected=documents.find(file=>file.failed||file.kind==='unknown');
  if(rejected)throw Error(rejected.name+': '+(rejected.findings[0]?.message??'Nicht unterstütztes CSV-Format.'));
- return {...sharedImportSources(documents),documents};
+ return collectSharedSources(documents,{documents});
 }
 
 /** The existing confirmed writer uses its own limits and supports native providers. */
@@ -168,8 +168,8 @@ function checkDepositReceipt(draft,choices){
 // the original preview from the source or a type flag supplied at confirmation.
 const sharedPreviews=new WeakMap();
 const reviewKey=({reports,impacts,events})=>digest([reports,impacts,events]);
-function bindSharedPlan(plan){
- sharedPreviews.set(plan,{issued:{...plan},details:reviewKey(plan)});
+function bindSharedPlan(plan,authority){
+ sharedPreviews.set(plan,{issued:{...plan},details:reviewKey(plan),authority});
  return plan;
 }
 
@@ -276,11 +276,60 @@ function fundedSpotLinksMatch(draft,documents,funding,eth,deposit,buy){
  });
 }
 
+// Bind the public API’s provider assignments and explicit funding decisions.
+// Accept only the complete selection bound to the three actual positions.
+function checkFundedSpotApproval(model,choices,targets,{deposit,trade,funding,eth,credit}){
+ const fail=()=>{throw Error('Zuordnung offen. Beide externen Einzahlungen, Konten, Anfangsbestände und Bitpanda-Endbestand vollständig bestätigen.');};
+ const k=choices?.kraken,b=choices?.bitpanda;
+ const matches=(selection,groups,external,bindings)=>{
+  const selected=selection?.selectedGroups,refs=selection?.externalReferences;
+  return selection?.confirmed===true&&selection.openingConfirmed===true&&
+   (selection.operation===undefined||selection.operation==='import')&&
+   (selection.baseline===undefined||selection.baseline===JSON.stringify(model))&&
+   (selected==null||Array.isArray(selected)&&selected.length===groups.length&&groups.every(g=>selected.includes(g.id)))&&
+   Array.isArray(refs)&&refs.length===1&&refs[0]===external.id&&
+   Object.keys(selection.assignments??{}).length===bindings.length&&
+   bindings.every(([stream,p])=>p&&Object.hasOwn(selection.assignments,stream)&&selection.assignments[stream]===p.id);
+ };
+ if(!matches(k,[deposit,trade],deposit,[[funding.streamId,targets.kraken],[eth.streamId,targets.eth]])||
+    !matches(b,[credit],credit,[[credit.streamId,targets.bitpanda]])||b.netConfirmed!==true||
+    k.bitcoinBridge||k.ethereumBridge||k.solanaBridge||k.nativeAccounting||b.nativeAccounting||
+    Object.keys(b.feeModes??{}).length||b.fiatCredits||Object.keys(b.expectedClosing??{}).length!==1||
+    !Object.hasOwn(b.expectedClosing,targets.bitpanda.id))fail();
+ const closing=b.expectedClosing[targets.bitpanda.id];
+ if(!['number','string'].includes(typeof closing)||units(closing)!==units(credit.numbers['Amount Fiat']))fail();
+}
+
+// Project only the events already accepted by the single native journal.
+function fundedSpotPreview(model,journal,proof,external,{sourceKey,choiceKey,at}){
+ const draft=journal.count?journal.draft:structuredClone(model),reports=[],events=[];
+ for(const [source,groups] of [[KRAKEN_SOURCE,[proof.deposit,proof.trade]],[BITPANDA_SOURCE,[proof.credit]]]){
+  const provider=source===KRAKEN_SOURCE?'Kraken':'Bitpanda';
+  const report=journal.reports.find(r=>r.provider===provider);
+  const status=journal.count?'ready':'existing';
+  const details=groups.map(({id})=>{
+   const booking=draft.bookings.find(b=>b.importSource.sourceId===source&&b.importSource.fileId===id);
+   const label=booking.type==='buy'?'Kauf · '+booking.quantityExact+' ETH':'Einzahlung';
+   return {id,status,text:label+' · '+booking.amountExactEUR+' EUR'};
+  });
+  const projected=projectProviderEvents(draft,source,{source:{groups},groups:details});
+  for(const event of projected)if(external&&event.kind==='CashTransfer')event.terms.flow='external';
+  events.push(...projected);
+  reports.push({provider,ready:report.bookings,duplicates:report.duplicates,excluded:0,details,
+   note:journal.count?'Konten, externe Einzahlungen und Endbestände geprüft.':'Bereits vorhanden. Keine Neubewertung.'});
+ }
+ return finishSharedPlan(model,draft,{baseline:journal.baseline,sourceKey,choiceKey,at,reports,events},fundedSpot);
+}
+
 export function reviewFundedSpot(model,documents){
+ return prepareFundedSpot(model,documents);
+}
+function prepareFundedSpot(model,documents,direct){
  if(!fundedSpotSelection(documents))return;
  const sources=sharedImportSources(documents),sourceKey=sharedSourceKey(sources),baseline=JSON.stringify(model);
- const {deposit,trade,funding,cash,eth,credit}=fundedSpotEvidence(model,sources);
+ const proof=fundedSpotEvidence(model,sources),{deposit,trade,funding,cash,eth,credit}=proof;
  const repeat=model.bookings.length>0,targets=fundedSpotTargets(model,repeat);
+ if(direct)checkFundedSpotApproval(model,direct.choices,targets,proof);
  const conflict=()=>{throw Error('Einzahlungen, Kauf und gespeicherte Belege stimmen nicht vollständig überein. Keine Teilübernahme.');};
  const amount=credit.numbers['Amount Fiat'],spend=cash.amountExact.slice(1);
  function journalFor(external){
@@ -331,8 +380,10 @@ export function reviewFundedSpot(model,documents){
   // their original convention once, never retry a mismatch in another mode.
   const {external}=JSON.parse(bp[0].importSource.sourcePayload);
   if(typeof external!=='boolean')conflict();
-  return {repeat:true,journal:journalFor(external)};
+  const journal=journalFor(external);
+  return direct?fundedSpotPreview(model,journal,proof,external,direct):{repeat:true,journal};
  }
+ if(direct)return fundedSpotPreview(model,journalFor(true),proof,true,direct);
  const label=(key,name)=>targets[key]?.name??name+' (neu)';
  return {kraken:label('kraken','Fiatkonto EUR'),spot:label('eth','Spot'),bitpanda:label('bitpanda','Fiatkonto'),
   funding:funding.amountExact,spend,balance:cash.balanceExact,quantity:eth.amountExact,amount,
@@ -343,7 +394,7 @@ export function reviewFundedSpot(model,documents){
     throw Error('Zuordnung, Anfangsbestände und beide externen Einzahlungen ausdrücklich bestätigen.');
    if(!choices.pandaEnd||units(choices.pandaEnd)!==units(amount))throw Error('Unabhängig belegten Bitpanda-Endbestand abgleichen.');
    const journal=journalFor(true);
-   const plan=bindSharedPlan({baseline,sourceKey,choiceKey:digest(choices),simulated:journal.draft,draftKey:digest(journal.draft),changed:true});
+   const plan=bindSharedPlan({baseline,sourceKey,choiceKey:digest(choices),simulated:journal.draft,draftKey:digest(journal.draft),changed:true},fundedSpot);
    return {journal,plan};
   }};
 }
@@ -405,16 +456,41 @@ export function mixedReviewTargets(model,documents){
  }
  return true;
 }
+// Retain the original typed selection for this family only. A changed
+// manifest cannot turn it into a generic import, even before simulation.
+const spotSelections=new WeakMap();
+function fundedSpotInputs(sources){
+ const saved=spotSelections.get(sources);
+ if(saved){
+  if(saved.key!==sharedSourceKey(sources)||saved.proof!==digest(saved.documents))
+   throw Error('Originalauswahl geändert. Kraken und Bitpanda erneut prüfen.');
+  return saved.documents;
+ }
+ // A copied envelope cannot supply its own authority via file labels.
+ if(sources.kraken.length&&sources.bitpanda.length&&
+    (sources.files.length===2||sources.kraken.length===1&&sources.bitpanda.length===1&&
+     !sources.flatex.length&&!sources.files.some(f=>['bittr','ledger'].includes(f.kind)))){
+  const pair=['kraken','bitpanda'].map(kind=>({kind,document:sources[kind][0],rows:sources[kind][0].rows.length}));
+  if(fundedSpotSelection(pair))throw Error('Originalauswahl für Kraken und Bitpanda erneut einlesen und prüfen.');
+ }
+}
+
 export function sharedImportSources(documents){
+ return collectSharedSources(documents);
+}
+function collectSharedSources(documents,extra){
  const byKind=kind=>documents.filter(file=>!file.failed&&file.kind===kind);
  const bitcoin=byKind('bittr').concat(byKind('ledger'));
- return {
+ const sources={
   files:documents.map(({name,kind,rows})=>({name,kind,rows})),
   flatex:byKind('flatex').map(({name,document})=>({name,document})),
   kraken:byKind('kraken').concat(byKind('kraken-trades'),byKind('kraken-fx')).map(file=>file.document),
   bitpanda:byKind('bitpanda').map(file=>file.document),
-  bitcoin:canReviewSharedImport(documents)?combineUnifiedBitcoinDocuments(bitcoin.map(file=>file.document)):{receipts:[],operations:[]}
+  bitcoin:canReviewSharedImport(documents)?combineUnifiedBitcoinDocuments(bitcoin.map(file=>file.document)):{receipts:[],operations:[]},
+  ...extra
  };
+ if(fundedSpotSelection(documents))spotSelections.set(sources,{documents,key:sharedSourceKey(sources),proof:digest(documents)});
+ return sources;
 }
 
 function freezeDocument(value){
@@ -1130,6 +1206,8 @@ function reviewedKrakenBuy(model,sources,approval,plan){
 export function previewSharedImport(model,sources,choices,{at=new Date().toISOString()}={}){
  if(!canReviewSharedImport(sources.files))throw Error('Diese Auswahl steht zur Formatanalyse bereit. Der bestehende Buchungsabgleich benötigt unterstützte Originalformate innerhalb seines Prüfumfangs.');
  const baseline=JSON.stringify(model),sourceKey=sharedSourceKey(sources),choiceKey=digest(choices),reports=[];
+ const documents=fundedSpotInputs(sources);
+ if(documents)return prepareFundedSpot(model,documents,{choices,sourceKey,choiceKey,at});
  const events=[],buyInput=zeroFeeKrakenBuy(sources.files,sources.kraken);
  let draft=structuredClone(model);
  const bitcoin=sources.files.some(f=>['bittr','ledger'].includes(f.kind));
@@ -1210,19 +1288,23 @@ export function previewSharedImport(model,sources,choices,{at=new Date().toISOSt
   }
  }
  applyJournalCostReplay(draft,[...affected]);
+ return finishSharedPlan(model,draft,{baseline,sourceKey,choiceKey,at,reports,events});
+}
+function finishSharedPlan(model,draft,{baseline,sourceKey,choiceKey,at,reports,events},authority){
  if(!ledgerQuantityAudit(draft).ok)throw Error('Gemeinsamer Journalabgleich fehlgeschlagen.');
  safeImport(JSON.parse(backup(draft,{includeHistory:true})));
  if(JSON.stringify(model)!==baseline)throw Error('Vorschau hat den Ausgangsstand verändert.');
  const impacts=draft.positions.flatMap(p=>{const old=model.positions.find(o=>o.id===p.id);if(!old)return [];const before=String(old.quantityExact??old.quantity),after=String(p.quantityExact??p.quantity);return before===after?[]:[{id:p.id,name:p.name,symbol:p.symbol||p.currency,before,after,delta:exact(units(after)-units(before))}];});
  events.sort((a,b)=>a.day.localeCompare(b.day)||a.eventId.localeCompare(b.eventId));
- return bindSharedPlan({baseline,sourceKey,choiceKey,at,reports,impacts,events,simulated:draft,draftKey:digest(draft),changed:JSON.stringify(draft)!==baseline});
+ return bindSharedPlan({baseline,sourceKey,choiceKey,at,reports,impacts,events,simulated:draft,draftKey:digest(draft),changed:JSON.stringify(draft)!==baseline},authority);
 }
 export function confirmSharedImport(model,sources,choices,plan,{confirmed=false,backupConfirmed=false}={}){
- const {issued,details}=sharedPreviews.get(plan)??{};
+ const {issued,details,authority}=sharedPreviews.get(plan)??{};
  if(!issued||Object.keys(issued).length!==Object.keys(plan).length||
     Object.keys(issued).some(key=>plan[key]!==issued[key])||reviewKey(issued)!==details)
   throw Error('Gemeinsamer Entwurf geändert. Kaufbelege und Endbestand erneut prüfen.');
  if(!confirmed||!backupConfirmed||issued.baseline!==JSON.stringify(model)||issued.sourceKey!==sharedSourceKey(sources)||issued.choiceKey!==digest(choices))throw Error('Gemeinsame Vorschau, Backup und Zustimmung erneut bestätigen.');
+ if(Boolean(fundedSpotInputs(sources))!==(authority===fundedSpot))throw Error('Ursprüngliche gemeinsame Journalprüfung erforderlich.');
  const draft=structuredClone(issued.simulated);
  if(!issued.changed||digest(draft)!==issued.draftKey)throw Error('Gemeinsamer Entwurf geändert oder keine neuen Wirkungen. Erneut prüfen.');
  if(issued.initialDeposits||Object.hasOwn(choices,'closing'))checkDepositReceipt(draft,choices);
