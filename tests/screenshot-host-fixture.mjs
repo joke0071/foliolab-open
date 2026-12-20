@@ -1,5 +1,6 @@
 // Served as /src/setup-ui.js only by browser-screenshot-host.mjs.
-import {bindHoldingsSetup as original} from './setup-ui.js?original';
+import {watchObservation} from '/w07-etf-proof.js';
+import {bindHoldingsSetup as original,takeMatch} from './setup-ui.js?original';
 import {blankModel} from './model.js';
 import {mountSyntheticTransport} from '/packages/screenshot-preview/transport.js';
 import {compare} from '/packages/screenshot-preview/compare.js';
@@ -10,6 +11,7 @@ export function bindHoldingsSetup(dialog,options){
  const {getModel,getRevision}=options;
  const probe=window.probe;
  const revision=()=>getRevision()+':'+probe.revision;
+ const review=watchObservation(probe,confirmedSource,getModel,revision);
  function mount({signal,select,discard}){
   const root=document.createElement('div');
   root.dataset.offlineSelection='';
@@ -22,7 +24,7 @@ export function bindHoldingsSetup(dialog,options){
   const observer=new MutationObserver(place);
   observer.observe(dialog,{childList:true});
   const comparison=!!dialog.querySelector('#setupComparison');
-  let receive,reply,issued,compared=false;
+  let receive,reply,issued,compared=false,selection;
   const transport=mountSyntheticTransport(root,{
    // The embedded chooser has no authority to match against the portfolio.
    // Only the bound single-row handoff below can request a real comparison.
@@ -66,10 +68,14 @@ export function bindHoldingsSetup(dialog,options){
     issued={receive,view,snapshot:JSON.stringify(view),confirmedSource};
     probe.lastView=view;
     if(probe.holdDelivery)return;
+    takeMatch();
     if(receive(view)){
      receive=null;
      compared=comparison;
      const chosen=issued;
+     // #727 clears the picker after delivery. The host selection lasts
+     // until a real replacement or the end of this dialog step.
+     if(comparison)review(takeMatch(),chosen,()=>!signal.aborted&&chosen.receive===selection);
      queueMicrotask(()=>{
       if(signal.aborted||issued!==chosen||receive)return;
       cancel.click();root.hidden=!comparison;
@@ -95,7 +101,7 @@ export function bindHoldingsSetup(dialog,options){
     files.value='';event.stopImmediatePropagation();return;
    }
    root.hidden=summary.hidden=false;
-   compared=false;issued=null;receive=select();
+   compared=false;issued=null;selection=receive=select();
    probe.attempts.push(receive);
   },true);
   if(dialog.querySelector('[name=images]')){

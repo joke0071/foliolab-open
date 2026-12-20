@@ -6,6 +6,12 @@
 // Next W07 gate: one explicitly confirmed, source-bound observation must
 // survive reload and undo atomically, rejecting stale revisions and replay.
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {replayJournalQuantities} from '../src/transactions.js';
+import {parseFlatexNativeCSV} from '../src/flatex-native.js';
+import {inspectNativeFlatexSourceIdentities} from '../src/import-identity.js';
+import {priorFlatexBindings,reviewNativeFlatexBindings} from '../src/flatex-native-ui.js';
+import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import {execFileSync} from 'node:child_process';
 
 const origin='https://preview.invalid';
@@ -63,6 +69,16 @@ inputs.set(chooserPath,selectionOnly.replace(closePort,` return {
   close(){
   discard('');`));
 
+// Observe only the host's successful binding branch in the in-memory test
+// copy. receive() also returns true for warnings. Never infer a match from HTML.
+const setup=readFileSync('src/setup-ui.js','utf8');
+const success=' const title={changed:';
+assert.equal(setup.split(success).length,2);
+const observedSetup=setup.replace(success,' matched=view;\n'+success)+`
+let matched;
+export function takeMatch(){const result=matched;matched=null;return result;}
+`;
+
 const {chromium}=await import('playwright');
 const fromDraft=path=>inputs.get(path);
 const {cases}=JSON.parse(fromDraft('tests/fixtures/screenshot-v1.json'));
@@ -90,7 +106,9 @@ try{
    const r=route.request(),u=new URL(r.url()),path=u.pathname.slice(1)||'index.html';
    if(u.origin===origin&&r.method()==='GET'&&!r.postData()){
     const js={contentType:types.js};
+    if(injected&&path==='src/setup-ui.js'&&u.search==='?original')return route.fulfill({...js,body:observedSetup});
     if(!u.search){
+     if(injected&&path==='w07-etf-proof.js')return route.fulfill({...js,path:'tests/w07-etf-proof.mjs'});
      if(path==='seed')return route.fulfill({contentType:types.html,body:'<!doctype html><title>Fixture</title>'});
      // Synthetic local evidence, fixed before startup and independent of
      // the selected target, the image response and all page controls.
@@ -102,7 +120,7 @@ try{
      if(injected&&path.startsWith('packages/screenshot-preview/')&&inputs.has(path))
       return route.fulfill({...js,body:scenario==='no-port'&&path===chooserPath?chooser:fromDraft(path)});
     }
-    if((!u.search||injected&&u.search==='?original'&&path==='src/setup-ui.js')&&
+    if(!u.search&&
        /^(index\.html|styles\.css|manifest\.webmanifest|src\/[\w-]+\.js|src\/fonts\/[\w-]+\.woff2|icons\/[\w.-]+)$/.test(path))
      return route.fulfill({path,contentType:types[path.split('.').at(-1)]});
    }
@@ -233,6 +251,11 @@ try{
    change();
   },text);
   const replay=index=>page.evaluate(i=>window.probe.attempts.at(i)(window.probe.lastView),index);
+  const choose=()=>page.evaluate(()=>{
+   const {choose,lastView}=window.probe;
+   return choose(lastView,true,lastView.items[0].row.date);
+  });
+  const observation=()=>page.evaluate(()=>window.probe.observation());
   const alert=dialog.locator('[role=alert]');
   if(scenario==='no-port'){
    // Unmodified #727 lacks the getter. Neither file count nor a plausible
@@ -291,7 +314,12 @@ try{
    assert.equal(await field('quantity').inputValue(),'13');
    assert.equal(await field('price').inputValue(),'42');
    assert.deepEqual(await read(),before);
+   // The late batch cannot reissue its old date, even if selected now.
+   assert.equal(await page.evaluate(()=>window.probe.choose(window.probe.lastView,true,'2025-02-28')),'open');
+   assert.equal(await choose(),'observed');
+   assert.deepEqual(await observation(),[1,'2025-03-31','12','51']);
    await fits();await close();
+   assert.equal(await choose(),'open'); // closed step
    console.log('PASS',width,'late batch after accepted single',reopen?'changed depot and revision':'same draft');
   }
   if(twins){
@@ -327,6 +355,7 @@ try{
     await open(id);await pick([selected]);await send.press('Enter');
     if(id!==source.accountId||scenario==='unbound'){
      await comparison.getByText(/Depotzuordnung offen/).waitFor();
+     assert.equal(await choose(),'open');
      assert.equal(await comparison.locator('details').count(),0);
      assert.doesNotMatch(await dialog.innerText(),/10 → 12|Differenz|Bestandsänderung|612/);
      assert.equal(await panel.getByText(/Bisher → Neu/).count(),0);
@@ -589,6 +618,7 @@ try{
    await page.evaluate(()=>{window.probe.answer.rows[0].date='2024-12-31';});
    discard=true;await pick([selected]);discard=false;await send.press('Enter');
    await comparison.getByText(/Älter als der bestätigte Stand/).waitFor();
+   assert.equal(await choose(),'open');
    assert.equal(await comparison.locator('details').count(),0);
    for(const [date,account,message] of [
     ['2025-01-31','Depot A',/Widerspruch am selben Stichtag/],
@@ -598,6 +628,7 @@ try{
     discard=true;await pick([selected]);discard=false;await send.waitFor();
     assert.equal(await comparison.innerText(),'');
     await send.press('Enter');await comparison.getByText(message).waitFor();
+    assert.equal(await choose(),'open');
     assert.equal(await comparison.locator('details').count(),0);
    }
    assert.equal(await action('suggest-0').count(),0);
@@ -635,6 +666,109 @@ try{
   if(filled)assert.equal(await comparison.innerText(),'');
   assert.equal(await action('suggest-0').count(),0);
   await close();
+  if(filled){
+   const ledger=records=>{
+    const model=JSON.parse(records.find(r=>r?.raw)?.raw);
+    const audit=replayJournalQuantities(model,{includeCosts:true});
+    assert.ok(audit.ok);
+    const {costBasisExact,lots}=audit.costs.get(source.positionId);
+    assert.deepEqual([costBasisExact,lots.map(l=>[l.date,l.quantityExact,l.costBasisExact])],
+     [null,[['2025-01-31','10',null]]]);
+    assert.deepEqual([model.bookings,model.journalEntries,model.externalCashFlows],[[],[],[]]);
+    return model;
+   };
+   const original=ledger(before.records);
+   const january=structuredClone(fixture('mixed'));
+   january.rows=january.rows.slice(0,1);
+   const march=fixture('newBalance');
+   const present=async(answer,files=[selected],remove)=>{
+    await page.evaluate(answer=>{window.probe.answer=answer;},answer);
+    discard=true;await pick(files);discard=false;
+    if(remove)await button('Bild '+remove+' entfernen').tap();
+    await send.press('Enter');
+    await comparison.locator('details,.setup-warning').first().waitFor();
+   };
+   await open(source.accountId);
+   await present(january);
+   assert.equal(await choose(),'same');
+   await present(february);
+   assert.deepEqual(await page.evaluate(()=>{
+    const {choose,lastView:view}=window.probe;
+    const copy=structuredClone(view);
+    const day='2025-02-28';
+    const results=[choose(view,false,day),choose(copy,true,day),choose(view,true,'2025-03-01')];
+    view.items[0].row.quantity.exact='99';
+    return [...results,choose(view,true,day)];
+   }),['open','open','open','open']);
+   assert.deepEqual(await observation(),[0,null,null,null]);
+   await present(february,[excluded,selected],1);
+   assert.deepEqual(await page.evaluate(()=>{
+    const {choose,lastView:view}=window.probe;
+    return [choose(view,true,'2025-02-28'),choose(view,true,'2025-02-28')];
+   }),['observed','open']);
+   const feb=[1,'2025-02-28','12','50'];
+   assert.deepEqual(await observation(),feb);
+   // Reverse the original retained image's slot, rename it and change the
+   // decimal spelling. None of these belongs to the economic evidence.
+   const repeat=structuredClone(february);
+   repeat.rows[0].quantity.raw='12,00';
+   await present(repeat,[{...selected,name:'renamed.jpg'},excluded],2);
+   assert.deepEqual(await page.evaluate(()=>window.probe.selections.slice(-2)),[[2],[1]]);
+   assert.equal(await choose(),'same');
+   await present(fixture('priceOnly')); // conflicting February observation
+   assert.equal(await choose(),'open');
+   await present(january);
+   assert.equal(await choose(),'open');
+   for(const change of [{uncertain:['quantity']},{date:null},{date:'2099-12-31'}]){
+    const answer=structuredClone(march);
+    Object.assign(answer.rows[0],change);
+    await present(answer);
+    assert.equal(await choose(),'open');
+   }
+   assert.deepEqual(await observation(),feb);
+   await present(march);
+   await page.evaluate(()=>{window.probe.revision++;});
+   assert.equal(await choose(),'open');
+   assert.equal(await page.evaluate(()=>window.probe.undo()),false);
+   await close();
+   await open(source.accountId);
+   await present(march);
+   // The real wizard still compares against the journal. Only the two
+   // isolated observations have equal quantities and different quotes.
+   assert.match(await comparison.innerText(),/10 → 12.*Nicht im Bild · 1 unverändert/s);
+   assert.equal(await choose(),'observed');
+   assert.deepEqual(await observation(),[2,'2025-03-31','12','51']);
+   await present(march);
+   assert.equal(await choose(),'same');
+   assert.deepEqual(await page.evaluate(()=>[window.probe.undo(),window.probe.undo()]),[true,false]);
+   assert.deepEqual(await observation(),[3,...feb.slice(1)]);
+   assert.equal(await choose(),'open'); // stale review after undo
+   await present(march);
+   assert.equal(await choose(),'open'); // even a fresh re-read is spent
+   const changed=structuredClone(march);
+   changed.rows[0].price=january.rows[0].price;
+   await present(changed);
+   assert.equal(await choose(),'open');
+   assert.deepEqual(await observation(),[3,...feb.slice(1)]);
+   await close();
+   // Matching ISIN and bank reference alone never authorize a CSV leg.
+   // Even an explicit account assignment only confirms the source.
+   for(const day of ['27.02.2025','28.02.2025','01.03.2025']){
+    const csv=nativeFlatexCSV('depot',[{1:day,2:day,3:source.isin,7:'ABR ORDER Kauf '+source.isin+' 0009007199254740993'}]);
+    const ids=inspectNativeFlatexSourceIdentities([parseFlatexNativeCSV(csv)]);
+    const [{sourceId,status}]=ids.rows;
+    assert.equal(status,'candidate-source');
+    const review=assignment=>reviewNativeFlatexBindings(original,ids,assignment);
+    assert.equal(review(priorFlatexBindings(original,ids)).rows[0].status,'unassigned');
+    const link={accountId:source.accountId};
+    const proposed=review({[sourceId]:link});
+    assert.equal(proposed.rows[0].status,'unconfirmed');
+    const bound=review({[sourceId]:{...link,confirmed:true,accountSnapshot:proposed.contexts[0].accountSnapshot}});
+    assert.deepEqual([bound.rows[0].status,bound.ready,bound.writeEnabled],['source-only',false,false]);
+   }
+   assert.deepEqual(ledger((await read()).records),original);
+   console.log('PASS',width,'volatile ETF evidence, equal/replay, CAS/undo, unchanged FIFO, unbound CSV before/on/after');
+  }
   await page.evaluate(()=>{window.probe.answer.version=99;});
   await open();await pick([selected]);await send.tap();
   await panel.getByText(/fehlgeschlagen/).waitFor();
