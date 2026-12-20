@@ -2,6 +2,7 @@ import {escapeHTML as e,POSITION_CURRENCIES} from './model.js';
 import {localToday,normalizeCashTerms} from './cash-terms.js';
 import {prepareHoldings,prepareDepotAddition,prepareSavingsAddition,savingsObservationType,supplementTermDates,
  hasHoldingsHistory,setupTypes,possibleOverlap,reportedValue,depotEvidence} from './setup-holdings.js';
+import {validCalendarDate} from './transactions.js';
 import {readScreenshot,rasterImage} from './setup-images.js';
 
 const money=new Intl.NumberFormat('de-AT',{style:'currency',currency:'EUR'});
@@ -12,7 +13,7 @@ const check=(key,label,checked=false)=>'<label class="setup-check"><input type="
 const decimal='inputmode="decimal" maxlength="46"';
 const warning=s=>'<p class="setup-warning">'+e(s)+'</p>';
 const actions=buttons=>'<div class="setup-actions">'+buttons+'</div>';
-const source=row=>row.image?'Bild '+row.image+' · Zeile '+row.line:'Manuelle Eingabe';
+const source=row=>row.image?'Bild '+row.image+' · Zeile '+row.line+(row.previewDate?' · '+e(row.previewDate):''):'Manuelle Eingabe';
 const termFields=(row,known)=>'<div class="setup-grid">'+
  input('startDate','Anlagebeginn (optional)',row.startDate,'type="date"'+(known?.startDate?' readonly':''))+
  input('maturityDate','Fälligkeit (optional)',row.maturityDate,'type="date"'+(known?.maturityDate?' readonly':''))+'</div>';
@@ -58,14 +59,30 @@ function imageCards(images,rows){
    }).join(''))+actions(action('drop','Bild entfernen'))+'</figure>').join('');
 }
 
-export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDrive,commit,finish}){
+// Project only the unambiguous first-setup ETF from a validated comparison.
+// Other rows and multi-image batches stay in the read-only comparison.
+function previewImage(view){
+ if(view?.validated!==1||view.busy||view.closed||!Array.isArray(view.items)||view.items.length!==1||
+    !Array.isArray(view.totals)||view.totals.length)return;
+ const [item]=view.items,r=item?.row;
+ if(item?.selected!==true||item.status!=='new'||item.issues?.length!==0||item.image!==1||
+    !Array.isArray(item.notes)||!item.notes.every(note=>typeof note==='string')||
+    r?.type!=='etf'||r.provider!==setupTypes.etf[0]||!validCalendarDate(r.date)||r.date>localToday()||
+    r.date!==view.date||r.reported||!POSITION_CURRENCIES.includes(r.currency)||
+    ![r.isin,r.account,r.name,r.quantity?.exact,r.price?.exact].every(v=>typeof v==='string'&&v.trim()))return;
+ const row={type:r.type,account:r.account,name:r.name,isin:r.isin,currency:r.currency,
+  quantity:r.quantity.exact,price:r.price.exact,line:1,previewDate:r.date};
+ return {id:item.image,result:{provider:r.provider,date:r.date,rows:[row],warnings:[...item.notes]}};
+}
+
+export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDrive,commit,finish},mountPreview){
  let state=null,saving=false;
  const find=selector=>dialog.querySelector(selector);
- const step={isDirty:()=>Boolean(state?.dirty),isBusy:()=>saving,clear};
+ const step={isDirty:()=>Boolean(state?.dirty||state?.pendingProposal),isBusy:()=>saving,clear};
  function clear(){
   if(!state)return;
   state.abort.abort();
-  for(const image of state.images)image.canvas.width=0;
+  for(const image of state.images)if(image.canvas)image.canvas.width=0;
   state=null;dialog.replaceChildren();
  }
  function open(restore,{manualOnly=false,target=null,cashOnly=false}={}){
@@ -73,6 +90,36 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   state={restore,manualOnly,cashOnly,manualOpen:manualOnly,target,dirty:false,rows:[],images:[],serial:0,date:target?.date||'',depotTotal:'',partial:false,
    abort:new AbortController(),revision:getRevision(),baseline:JSON.stringify(getModel())};
   render();host.show();
+  if(mountPreview&&!restore)connectPreview(state);
+ }
+ // Optional read-only binding. Each selection gets one delivery, valid only
+ // in this step and at its original revision. No files or transport here.
+ function connectPreview(s){
+  let pending;
+  const live=()=>state===s&&host.active(step)&&!s.abort.signal.aborted&&!s.plan&&
+   s.revision===getRevision()&&s.baseline===JSON.stringify(getModel());
+  mountPreview({
+   signal:s.abort.signal,
+   discard(){pending=null;s.pendingProposal=false;},
+   select(){
+    pending=null;
+    if(!live())return;
+    const deliver=view=>{
+     if(pending!==deliver)return false;
+     pending=null;
+     if(!live()||s.manualOnly||s.images.length||hasHoldingsHistory(getModel()))return false;
+     const image=previewImage(view);
+     if(!image)return false;
+     s.images.push(image);
+     s.dirty=true;
+     find('#setupImages').innerHTML=imageCards(s.images,s.rows);
+     return true;
+    };
+    s.pendingProposal=true;
+    pending=deliver;
+    return deliver;
+   }
+  });
  }
  document.getElementById('dashboardAddAsset').addEventListener('click',()=>open(false));
  document.getElementById('dashboardRestore').addEventListener('click',()=>open(true));
@@ -140,7 +187,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
  }
 
  function previews(){
-  for(const image of state.images)find('[data-image="'+image.id+'"] [data-thumbnail]')?.append(image.canvas);
+  for(const image of state.images)if(image.canvas)find('[data-image="'+image.id+'"] [data-thumbnail]')?.append(image.canvas);
  }
  function render(focus){
   const title=state.restore?'Backup wiederherstellen':state.plan?'Bestand prüfen':state.manualOnly?'Bestand ergänzen':'Portfolio einrichten';
@@ -151,6 +198,9 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   dialog.innerHTML='<div class="dialog-head"><h2 tabindex="-1" id="setupTitle">'+title+'</h2>'+
    '<button type="button" class="icon-close" '+(state.restore?'data-dialog-close aria-label="Schließen"':'data-setup="cancel" aria-label="Abbrechen"')+'>×</button></div>'+
    '<div class="setup-body">'+body+'<p tabindex="-1" class="setup-warning" role="alert"></p></div>';
+  if(mountPreview&&state.plan){
+   for(const el of dialog.querySelectorAll('[name=approved],[data-setup=depot],[data-setup=sources]'))el.disabled=true;
+  }
   previews();dialog.scrollTop=0;dialog.closest('dialog').scrollTop=0;
   if(state.reading&&find('[name=images]'))find('[name=images]').disabled=true;
   (find(focus||'#setupTitle')||find('#setupTitle')).focus();
@@ -248,7 +298,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   if(event.target.name!=='images')return;
   const s=state,files=[...event.target.files];
   event.target.value='';
-  if(!files.length)return;
+  if(mountPreview||!files.length)return;
   s.dirty=true;s.reading=true;event.target.disabled=true;
   try{await collect(files);}
   catch{if(s===state)error('Bilder konnten nicht gelesen werden.');}
@@ -277,13 +327,20 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
     return render(manual?'#setupType':'');
    }
    if(key==='drop'){
-    image.canvas.width=0;
+    if(image.canvas)image.canvas.width=0;
+    else if(state.rows.some(r=>r.image===image.id))throw Error('Bitte zuerst die zugehörige Position entfernen.');
     state.images=state.images.filter(x=>x!==image);
     for(const row of state.rows)if(row.image===image.id){delete row.image;}
     return render();
    }
    if(key.startsWith('suggest-')){
     const result=image.result,row=result.rows[Number(key.slice(8))];
+    if(mountPreview){
+     if(state.revision!==getRevision()||state.baseline!==JSON.stringify(getModel()))throw Error('Datenstand geändert. Bitte erneut öffnen.');
+     if(state.rows.some(r=>r.image===image.id||r.type==='etf'&&
+        (r.isin?.trim().toUpperCase()===row.isin||possibleOverlap(r,row))))
+      throw Error('Mögliche Überschneidung. Bitte die vorhandene Position prüfen.');
+    }
     if(result.date&&state.date&&result.date!==state.date)throw Error('Abweichender Stichtag. Nur Belege desselben Tages verwenden.');
     state.date||=result.date;
     if(row.type==='crypto')state.partial=true;
@@ -306,6 +363,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
     return render();
    }
    if(!['depot','sources'].includes(key)||!state.plan)return;
+   if(mountPreview)throw Error('Nur Vorschau. Der Bestand bleibt unverändert.');
    if(!find('[name=approved]').checked)throw Error('Bitte den geprüften Bestand ausdrücklich bestätigen.');
    const {draft,groups}=state.plan;
    for(const group of groups)for(const {index,account} of group.items){

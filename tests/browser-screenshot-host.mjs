@@ -1,6 +1,6 @@
 // From the repository root with Playwright and Chromium available:
 // 1. Explicit online preparation, once per checkout (origin = FolioLab Open):
-// git fetch --no-tags --no-recurse-submodules --depth=1 origin refs/pull/727/head:refs/foliolab/tests/screenshot-727
+// git fetch --no-tags --no-recurse-submodules --depth=1 origin b501f29603e94b528c68098346bc3935bc31db06:refs/foliolab/tests/screenshot-727
 // 2. Offline run. The test verifies the pinned commit and all inputs before launch:
 // SETUP_BINARY="$(command -v chromium)" node tests/browser-screenshot-host.mjs
 import assert from 'node:assert/strict';
@@ -30,7 +30,7 @@ try{
 }catch{
  console.error(problem+' Benötigt wird #727 bei '+offline+'.');
  console.error('Vorbereitung im Repository-Stamm mit folgendem Befehl');
- console.error('git fetch --no-tags --no-recurse-submodules --depth=1 origin refs/pull/727/head:'+ref);
+ console.error('git fetch --no-tags --no-recurse-submodules --depth=1 origin '+offline+':'+ref);
  process.exit(1);
 }
 const {chromium}=await import('playwright');
@@ -39,30 +39,10 @@ const {cases}=JSON.parse(fromDraft('tests/fixtures/screenshot-v1.json'));
 const fixture=id=>cases.find(c=>c.id===id).response;
 const types={html:'text/html',js:'text/javascript',css:'text/css',woff2:'font/woff2',
  svg:'image/svg+xml',png:'image/png',webmanifest:'application/manifest+json'};
-// Observe the validated #711 view used by #727. No second controller or parser.
-const observe=`
- import {createScreenshotPreview as controller} from './index.js?original';
- export function createScreenshotPreview(options){
-  const session=controller(options),observe=window.probe.review;
-  return {...session,view(){
-   const view=session.view();
-   observe(view);
-   return view;
-  }};
- }
-`;
-const images=`
- export * from './setup-images.js?original';
- export async function readScreenshot(bitmap,signal){
-  const result=window.probe.suggestion;
-  delete window.probe.suggestion;
-  if(signal.aborted||!result)throw Error('Unexpected image');
-  return result;
- }
-`;
 const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking']});
 try{
- for(const width of [320,390])for(const filled of [false,true]){
+ for(const width of [320,390])for(const filled of [null,false,true]){
+  const injected=filled!==null;
   const page=await browser.newPage({viewport:{width,height:820},isMobile:true,hasTouch:true,offline:true,serviceWorkers:'block'});
   page.setDefaultTimeout(7000);
   const errors=[],unexpected=[],prompts=[];
@@ -73,17 +53,13 @@ try{
    const r=route.request(),u=new URL(r.url()),path=u.pathname.slice(1)||'index.html';
    if(u.origin===origin&&r.method()==='GET'&&!r.postData()){
     const js={contentType:types.js};
-    if(path==='packages/screenshot-preview/index.js'&&(!u.search||u.search==='?original'))
-     return route.fulfill({...js,body:u.search==='?original'?fromDraft(path):observe});
     if(!u.search){
      if(path==='seed')return route.fulfill({contentType:types.html,body:'<!doctype html><title>Fixture</title>'});
-     if(path==='src/setup-ui.js')return route.fulfill({...js,path:'tests/screenshot-host-fixture.mjs'});
-     if(path==='src/setup-images.js')return route.fulfill({...js,body:images});
-     // Expose the existing private row projection only in this offline page.
-     if(/^packages\/screenshot-preview\/(transport|web-selection|normalize|contract|compare)\.js$/.test(path))
-      return route.fulfill({...js,body:fromDraft(path)+(path.endsWith('/compare.js')?'\nexport {setupRow};':'')});
+     if(injected&&path==='src/setup-ui.js')return route.fulfill({...js,path:'tests/screenshot-host-fixture.mjs'});
+     if(injected&&path.startsWith('packages/screenshot-preview/')&&inputs.has(path))
+      return route.fulfill({...js,body:fromDraft(path)});
     }
-    if((!u.search||u.search==='?original'&&/^src\/setup-(ui|images)\.js$/.test(path))&&
+    if((!u.search||injected&&u.search==='?original'&&path==='src/setup-ui.js')&&
        /^(index\.html|styles\.css|manifest\.webmanifest|src\/[\w-]+\.js|src\/fonts\/[\w-]+\.woff2|icons\/[\w.-]+)$/.test(path))
      return route.fulfill({path,contentType:types[path.split('.').at(-1)]});
    }
@@ -102,7 +78,7 @@ try{
    },fixture('mixed').rows[0]);
   }
   await page.addInitScript(answer=>{
-   window.probe={answer,revision:0,calls:[],events:[],commits:0,replies:0,writes:[]};
+   window.probe={answer,revision:0,calls:[],events:[],attempts:[],commits:0,replies:0,writes:[]};
    for(const key of ['add','put','delete','clear']){
     const original=IDBObjectStore.prototype[key];
     IDBObjectStore.prototype[key]=function(...args){
@@ -122,7 +98,7 @@ try{
    }finally{db.close();}
   });
   const before=await read();
-  assert.equal(Boolean(before.records.length),filled);
+  assert.equal(Boolean(before.records.length),Boolean(filled));
   const make=async w=>({name:'fixture.jpg',mimeType:'image/jpeg',buffer:Buffer.from(await page.evaluate(async width=>{
    const canvas=new OffscreenCanvas(width,24);
    canvas.getContext('2d').fillRect(0,0,width,24);
@@ -140,6 +116,23 @@ try{
    assert.equal(await el('dialog[open]').count(),1);
    assert.ok(await dialog.evaluate(d=>[document.documentElement,d.closest('dialog'),d].every(x=>x.scrollWidth<=x.clientWidth+1)));
   };
+  if(!injected){
+   await el('#dashboardAddAsset').tap();await fits();
+   assert.deepEqual(await dialog.locator('button:visible').evaluateAll(bs=>bs.map(b=>b.dataset.setup)),['cancel','csv']);
+   assert.equal(await panel.count(),0);
+   assert.equal(await field('images').count(),1);
+   await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
+   assert.ok(await el('#dashboardAddAsset').evaluate(n=>n===document.activeElement));
+   await el('#dashboardAddAsset').tap();
+   const [csv]=await Promise.all([page.waitForEvent('filechooser'),action('csv').tap()]);
+   assert.equal(await csv.element().getAttribute('id'),'csvFile');
+   await el('#cancelDialog').tap();
+   assert.deepEqual(await read(),before);
+   assert.deepEqual(await page.evaluate(()=>[window.probe.writes,window.probe.calls]),[[],[]]);
+   assert.deepEqual({errors,unexpected},{errors:[],unexpected:[]});
+   console.log('PASS',width,'normal startup, unchanged setup, no preview, writes or external requests');
+   await page.close();continue;
+  }
   if(filled)await el('#mobileNav [data-page=positions]').tap();
   async function open(){
    if(filled){
@@ -160,6 +153,8 @@ try{
    await action('cancel').tap();await dialog.waitFor({state:'hidden'});
    discard=false;
   }
+  const replay=index=>page.evaluate(i=>window.probe.attempts.at(i)(window.probe.lastView),index);
+  const alert=dialog.locator('[role=alert]');
   await open();
   await pick([excluded,selected]);await button('Bild 1 entfernen').tap();
   await panel.locator('#notice').filter({hasText:/Simulation ohne Versand.*1 Bild .*OpenAI.*0,05 USD/}).waitFor();
@@ -191,13 +186,35 @@ try{
    await panel.getByText(/Bisher → Neu · 10 → 12 · Differenz \+2/).waitFor();
    assert.equal(await action('review').count(),0);
   }else{
+   await action('suggest-0').waitFor();
+   assert.equal(await replay(-1),false);
+   assert.equal(await field('quantity').count(),1);
+   assert.equal(await field('date').inputValue(),'');
+   assert.equal(await dialog.locator('figcaption').innerText(),'Bild 1 · Flatex · 2025-03-31');
    await action('suggest-0').tap();
+   assert.equal(await field('date').inputValue(),'2025-03-31');
+   assert.equal(await dialog.locator('[data-row="0"] [name=quantity]').inputValue(),'33');
+   assert.equal(await dialog.locator('[data-row="1"] [name=quantity]').inputValue(),'12');
    assert.equal(await field('quantity').first().inputValue(),'12');
    assert.equal(await field('quantity').last().inputValue(),'33');
+   await action('drop').tap();
+   assert.match(await alert.innerText(),/zuerst die zugehörige Position entfernen/);
+   await field('date').fill('2025-04-10');
+   await action('review').tap();
+   assert.match(await alert.innerText(),/Stichtag und Bilddatum weichen ab/);
+   assert.equal(await field('quantity').last().inputValue(),'33');
+   await field('date').fill('2025-03-31');
    await action('review').tap();await field('approved').waitFor();
    assert.match(await dialog.innerText(),/Testfonds.*Bild 1 · Zeile 1.*12 × 51/s);
+   assert.match(await dialog.innerText(),/Bild 1 · Zeile 1 · 2025-03-31/);
    assert.match(await dialog.innerText(),/Flexkonto.*Manuelle Eingabe.*33 EUR/s);
    assert.ok(await action('depot').isDisabled()&&await action('sources').isDisabled());
+   assert.ok(await field('approved').isDisabled());
+   await field('approved').evaluate(b=>{b.disabled=false;b.checked=true;});
+   for(const key of ['depot','sources']){
+    await action(key).evaluate(b=>{b.disabled=false;b.click();});
+    assert.match(await alert.innerText(),/Nur Vorschau/);
+   }
   }
   const accepted=[1,1,[],2048,12,'omit'];
   assert.deepEqual(await calls(),[accepted]);await fits();await close();
@@ -210,12 +227,15 @@ try{
   // Re-select the same file. Replacement must not append another image.
   await pick([selected]);discard=false;await send.waitFor();
   assert.match(await panel.locator('#selection').innerText(),/1 ausgewählt · 1 in der Vorschau/);
+  assert.equal(await replay(-2),false);
+  assert.equal(await action('suggest-0').count(),0);
   await old.evaluate(b=>b.click());assert.equal((await calls()).length,1);
   await page.evaluate(()=>{window.probe.delay=true;});
   await send.tap();await page.waitForFunction(()=>!!window.probe.resume);
   await close();await open();
   await page.evaluate(()=>{window.probe.resume();delete window.probe.resume;});
   await page.waitForFunction(()=>window.probe.replies===2);
+  assert.equal(await replay(-1),false);
   assert.equal(await send.count(),0);assert.equal(await action('suggest-0').count(),0);
   assert.ok(await page.evaluate(()=>window.probe.events.includes('aborted')));
 
@@ -223,6 +243,7 @@ try{
   await page.evaluate(()=>{window.probe.revision++;window.probe.resume();});
   await page.waitForFunction(()=>window.probe.events.includes('stale'));
   await panel.getByText(/Daten geändert/).waitFor();
+  assert.equal(await replay(-1),false);
   assert.equal(await action('suggest-0').count(),0);
   assert.deepEqual(await calls(),[accepted,accepted,accepted]);
   await close();
@@ -233,10 +254,60 @@ try{
   assert.deepEqual(await calls(),[accepted,accepted,accepted]);
   assert.deepEqual(await page.evaluate(()=>window.probe.events),['ok','aborted','stale']);
   await close();
+
+  // Replace an in-flight selection. A late reply must not grant consent
+  // for the new selection or populate the host.
+  await page.evaluate(()=>{delete window.probe.resume;});
+  await open();await pick([excluded]);await send.tap();
+  await page.waitForFunction(()=>!!window.probe.resume);
+  discard=true;await pick([selected]);discard=false;
+  await send.waitFor();
+  await page.evaluate(()=>{window.probe.resume();window.probe.delay=false;});
+  await page.waitForFunction(()=>window.probe.replies===4);
+  assert.equal(await replay(-2),false);
+  assert.equal(await action('suggest-0').count(),0);
+  assert.ok(await send.isEnabled());
+  assert.deepEqual((await calls()).slice(3),[[1,1,[],64,24,'omit']]);
+  await close();
+
+  await open();
+  if(filled){
+   await page.evaluate(()=>{window.probe.answer.rows[0].date='2024-12-31';});
+   await pick([selected]);await send.tap();
+   await panel.getByText(/Älter als der bestätigte Stand/).waitFor();
+   assert.equal(await action('suggest-0').count(),0);
+   assert.equal(await action('review').count(),0);
+  }else{
+   await field('date').fill('2025-04-10');
+   await pick([selected]);await send.tap();
+   await action('suggest-0').tap();
+   assert.match(await alert.innerText(),/Abweichender Stichtag/);
+   assert.equal(await field('date').inputValue(),'2025-04-10');
+   assert.equal(await field('quantity').count(),0);
+   await field('date').fill('2025-03-31');
+   await dialog.locator('summary').tap();await el('#setupType').selectOption('etf');
+   const manual={isin:'XX0000000010',quantity:'77',name:'Manuell',account:'Mein Depot',price:'49',depotTotal:'3773'};
+   for(const [key,val] of Object.entries(manual))await field(key).fill(val);
+   await action('suggest-0').tap();
+   assert.match(await alert.innerText(),/Überschneidung/);
+   for(const [key,val] of Object.entries(manual))assert.equal(await field(key).inputValue(),val);
+  }
+  await fits();await close();
+  await open();await pick([excluded,selected]);await send.tap();
+  await panel.getByText(/Bild 2 .*ausgewertet/).waitFor();
+  assert.equal(await action('suggest-0').count(),0);
+  await close();
+  await page.evaluate(()=>{window.probe.answer.version=99;});
+  await open();await pick([selected]);await send.tap();
+  await panel.getByText(/fehlgeschlagen/).waitFor();
+  assert.equal(await action('suggest-0').count(),0);
+  assert.equal(await action('review').count(),0);
+  assert.ok(await page.evaluate(()=>window.probe.events.includes('invalid_response')));
+  await close();
   assert.deepEqual(await read(),before);
   assert.deepEqual(await page.evaluate(()=>[window.probe.writes,window.probe.commits]),[[],0]);
   assert.deepEqual({errors,unexpected},{errors:[],unexpected:[]});
-  console.log('PASS',width,filled?'Positions comparison':'setup + manual','consent, cancel, replacement, double tap, late reply, revision, no writes or external requests');
+  console.log('PASS',width,filled?'Positions comparison':'setup + manual','consent, cancel, replacement, double tap, late reply, revision, date, batch, invalid response, no writes or external requests');
   await page.close();
  }
 }finally{await browser.close();}
