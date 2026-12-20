@@ -5,7 +5,7 @@ import {chromium} from 'playwright';
 import {undoFromBookings} from './csv-format-browser-fixture.mjs';
 import {blankModel,backup} from '../src/model.js';
 import {bitpandaCreditFile,bitpandaCreditRow} from './p0-multi-csv-fixture.mjs';
-import {filesFor,portfolio,oldJournal,oldShared,asset,restore,rows} from './funded-spot-fixture.mjs';
+import {conflictingLinks,filesFor,portfolio,oldJournal,oldShared,asset,restore,rows} from './funded-spot-fixture.mjs';
 
 const receipt=m=>({
  accounts:m.accounts,providers:m.providers,positions:m.positions.map(p=>[p.id,p.accountId,p.quantityExact,p.costBasisExact]),
@@ -98,9 +98,9 @@ async function run(width,profile,entry){
   await el('[data-shared=approve]').check();assert.ok(await el('#saveDialog').isEnabled());
   assert.deepEqual(await writes(),[]);assert.equal(reads.length,2);assert.equal(await p.evaluate(()=>window.batches),1);
  };
- const repeat=async()=>{
+ const repeat=async(files=filesFor([...rows].reverse()).reverse())=>{
   const before=await read(p);
-  await pick(filesFor([...rows].reverse()).reverse());
+  await pick(files);
   assert.match(await el('#csvAnalysisStatus').innerText(),/Drei Buchungen bereits vorhanden/);
   assert.ok(await el('[data-shared=simulate]').isHidden());
   await force();await close();
@@ -133,7 +133,26 @@ async function run(width,profile,entry){
   await undoFromBookings(p);await el('#toast').filter({hasText:/rückgängig gemacht/}).waitFor();
   const undo=await read(p);assert.equal(undo.revision,saved.revision+1);
   assert.equal(undo.raw,before?.raw??backup(blankModel(),{includeHistory:true}));
-  await seed(restore(model));await start();await repeat();
+  await seed(restore(model));await start();await repeat(filesFor());
+  if(entry==='sources'&&profile==='empty'){
+   for(const [why,changed] of conflictingLinks(model)){
+    await seed(restore(changed));await start();const prior=await read(p);
+    for(const files of [filesFor(),filesFor([...rows].reverse()).reverse()]){
+     await pick(files);
+     const status=el('#csvAnalysisStatus');
+     assert.ok(await status.isVisible());
+     assert.match(await status.innerText(),/Keine Übernahme: Kraken-Belegzuordnung offen/,why);
+     assert.doesNotMatch(await el('#editDialog').innerText(),/Drei Buchungen bereits vorhanden|0 offene Prüfgruppen/);
+     assert.ok(await el('[data-shared=simulate]').isHidden());
+     await el('[data-shared=simulate]').evaluate(button=>button.click());
+     await el('[data-shared=approve]').evaluate(box=>{box.disabled=false;box.checked=true;box.dispatchEvent(new Event('change'));});
+     assert.ok(await el('#saveDialog').isDisabled());
+     await force();await close();
+     assert.deepEqual(await writes(),[]);assert.deepEqual(await read(p),prior);
+    }
+   }
+   console.log(width,entry,'restored foreign amount, foreign ETH, removed and manual links stay open in both orders, forced submit inert');
+  }
   if(profile==='empty'){
    for(const legacy of [oldJournal,oldShared()]){await seed(restore(legacy));await start();await repeat();}
    await seed(blankModel());await start();

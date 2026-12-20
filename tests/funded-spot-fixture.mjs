@@ -1,6 +1,6 @@
 // Synthetic original exports. Use the actual historical planners as independent controls.
 import {blankModel,backup,safeImport,createAccount,createPosition,createProvider} from '../src/model.js';
-import {readSharedImportFiles,sharedImportSources,planBookingFileSelection,previewSharedImport,confirmSharedImport} from '../src/shared-import.js';
+import {reviewFundedSpot,readSharedImportFiles,sharedImportSources,planBookingFileSelection,previewSharedImport,confirmSharedImport} from '../src/shared-import.js';
 import {prepareKrakenSourcePlan} from '../src/kraken-source-plan.js';
 import {prepareBitpandaSourcePlan} from '../src/bitpanda-import.js';
 import {bitpandaCreditRow,bitpandaCreditFile,bitpandaCreditWallet,csvFile} from './p0-multi-csv-fixture.mjs';
@@ -44,4 +44,22 @@ export function oldShared(){
    netConfirmed:true,externalReferences:[bp.groups[0].id],expectedClosing:{'synthetic-cash':'50'}}
  };
  return confirmSharedImport(model,sources,selection,previewSharedImport(model,sources,selection),consent);
+}
+
+// Keep the real journal intact. Replace only one of the two persisted links.
+export function conflictingLinks(saved){
+ const generate=ledger=>{
+  const model=blankModel();
+  return reviewFundedSpot(model,documentsFor(filesFor(ledger))).simulate(model,choices).journal.draft;
+ };
+ const otherAmount=generate([{...funding,amount:'101',balance:'101'},{...rows[1],balance:'41'},rows[2]]);
+ const otherLeg=generate([funding,rows[1],{...rows[2],txid:'SYN-OTHER-ETH'}]);
+ const link=(model,kind)=>model.csvSourceState.links.find(l=>l.bookingId===model.bookings.find(b=>
+  b.type===kind&&b.importSource.sourceId.startsWith('kraken')).id);
+ return [
+  ['amount',m=>Object.assign(link(m,'deposit'),link(otherAmount,'deposit'))],
+  ['foreign ETH',m=>Object.assign(link(m,'buy'),link(otherLeg,'buy'))],
+  ['removed',m=>link(m,'deposit').removed=true],
+  ['manual',m=>link(m,'buy').manual=true]
+ ].map(([reason,change])=>{const model=structuredClone(saved);change(model);return [reason,model];});
 }

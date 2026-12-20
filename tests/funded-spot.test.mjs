@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {confirmSharedImport,initialDepositReview,mixedReviewTargets,reviewFundedSpot,sharedImportSources} from '../src/shared-import.js';
-import {sourceUnmodified,importSourceKey} from '../src/import-identity.js';
+import {sourceDigest,sourceUnmodified,importSourceKey} from '../src/import-identity.js';
 import {assertCSVPlan} from '../src/csv-plan-audit.js';
 import {blankModel} from '../src/model.js';
 import {bitpandaCreditFile,bitpandaCreditRow} from './p0-multi-csv-fixture.mjs';
-import {portfolio,filesFor,documentsFor,oldShared,oldJournal,docs,restore,rows,credit,choices,consent,buy,asset,bpDeposit,proof} from './funded-spot-fixture.mjs';
+import {conflictingLinks,portfolio,filesFor,documentsFor,oldShared,oldJournal,docs,restore,rows,credit,choices,consent,buy,asset,bpDeposit,proof} from './funded-spot-fixture.mjs';
 
 const sources=sharedImportSources(docs);
 const run=(m,files=docs)=>reviewFundedSpot(m,files).simulate(m,choices);
@@ -134,4 +134,62 @@ test('isolated buys, later multi-group histories and independent Bitpanda credit
    filesFor([...rows,{...rows[0],txid:'additional',refid:'later',time:'1999-01-04 12:00:00',amount:'10',balance:'50'}])]){
   assert.equal(reviewFundedSpot(blankModel(),documentsFor(files)),undefined);
  }
+});
+
+test('a matching journal cannot stand in for either native Kraken link after restore',()=>{
+ const original=run(blankModel()).journal.draft;
+ for(const saved of [original,oldJournal]){
+  const cases=conflictingLinks(saved);
+  for(const [label,m] of cases){
+   for(const current of [m,restore(m)])for(const selection of [docs,reversed]){
+    const before=JSON.stringify(current);
+    assert.equal(mixedReviewTargets(current,selection),true);
+    assert.throws(()=>reviewFundedSpot(current,selection),/offen/,label);
+    assert.equal(JSON.stringify(current),before);
+   }
+  }
+  const valid=restore(saved);
+  valid.csvSourceState.links.reverse();valid.csvSourceState.bindings.reverse();
+  for(const files of [docs,reversed])assert.equal(reviewFundedSpot(valid,files).repeat,true);
+ }
+});
+
+test('check both source keys, original fields and transaction assignments even with valid link counts',()=>{
+ const original=run(blankModel()).journal.draft;
+ const [[,other],[,foreign]]=conflictingLinks(original);
+ const links=original.csvSourceState.links;
+ const altered=other.csvSourceState.links.find(l=>l.bookingId!==buy(other).id);
+ const foreignETH=foreign.csvSourceState.links.find(l=>l.bookingId===buy(foreign).id);
+ const changes=[
+  // Keep key, view, and booking intact while changing one normalized
+  // reference, amount, fee or balance with a valid portable payload digest.
+  ...[0,7,8,9].map(index=>state=>{
+   const link=state.links.find(l=>l.bookingId!==buy(original).id);
+   const payload=JSON.parse(link.payload);payload[3][index]=index===0?'SYN-OTHER':'1';
+   link.payload=JSON.stringify(payload);link.payloadDigest=sourceDigest(link.payload);
+  }),
+  state=>state.links.find(l=>l.bookingId===buy(original).id).key=foreignETH.key,
+  state=>state.links.find(l=>l.bookingId!==buy(original).id).view=altered.view,
+  state=>state.links[0].scope=altered.view,
+  state=>state.links[0].day='1999-01-07',
+  state=>state.links[0].bookingId=links[1].bookingId,
+  state=>Object.assign(state.links[0],{accountId:links[1].accountId,positionId:links[1].positionId}),
+  state=>state.bindings.find(a=>a.positionId).key=foreignETH.key,
+  state=>state.links.push(foreignETH),
+  state=>state.links.pop(),state=>state.links=[]
+ ];
+ for(const change of changes){
+  const m=structuredClone(original);change(m.csvSourceState);
+  for(const variant of [m,restore(m)])assert.throws(()=>reviewFundedSpot(variant,docs));
+ }
+ const duplicate=structuredClone(original);
+ duplicate.csvSourceState.links[1]=duplicate.csvSourceState.links[0];
+ assert.throws(()=>reviewFundedSpot(duplicate,docs));assert.throws(()=>restore(duplicate));
+ const wrongBooking=structuredClone(original);
+ const b=buy(wrongBooking),link=wrongBooking.csvSourceState.links.find(l=>l.bookingId===b.id);
+ b.id=link.bookingId='unrelated';
+ assert.throws(()=>reviewFundedSpot(wrongBooking,docs));
+ const legacy=restore(oldShared());
+ legacy.csvSourceState={version:1,bindings:[],links:[links[0]]};
+ assert.throws(()=>reviewFundedSpot(legacy,docs));
 });

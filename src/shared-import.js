@@ -253,6 +253,29 @@ function fundedSpotTargets(model,repeat){
  return targets;
 }
 
+// Reconstruct the source records from the selected original and the two
+// authorized accounts. Neither stored links nor legacy journal matches may
+// supply the records we are checking. This projection never plans a booking.
+function fundedSpotLinksMatch(draft,documents,funding,eth,deposit,buy){
+ const {providers,accounts,positions,csvSourceState:{links,bindings}}=draft;
+ const accountKeys=bindings.filter(a=>a.positionId===null);
+ if(links.length!==2||bindings.length!==4||accountKeys.length!==2)return false;
+ const scope={...blankModel(),providers,accounts,positions,csvSourceState:{version:1,bindings:accountKeys,links:[]}};
+ const authorized={[funding.streamId]:deposit.positionId,[eth.streamId]:buy.positionId};
+ const {rows,sourceState,decisions}=draftSharedImportIdentity(scope,documents.filter(d=>d.kind==='kraken'),{[fundedSpot]:authorized});
+ if(decisions.length||rows.length!==3||rows.some(r=>r.status!=='new')||sourceState.bindings.length!==4||
+    sourceState.bindings.some(a=>!bindings.some(b=>b.key===a.key&&b.accountId===a.accountId&&b.positionId===a.positionId)))return false;
+ // The EUR debit is the cash leg of the buy, not a third linked booking.
+ return [[funding,deposit],[eth,buy]].every(([leg,booking])=>{
+  const row=rows.find(r=>r.nativeId===leg.values.txid);
+  const expected=sourceState.links.find(l=>l.key===row?.key);
+  const stored=links.find(l=>l.bookingId===booking.id);
+  return expected&&stored&&!stored.removed&&!stored.manual&&!stored.coverage&&
+   expected.accountId===booking.accountId&&expected.positionId===booking.positionId&&
+   Object.entries(expected).every(([key,value])=>stored[key]===value);
+ });
+}
+
 export function reviewFundedSpot(model,documents){
  if(!fundedSpotSelection(documents))return;
  const sources=sharedImportSources(documents),sourceKey=sharedSourceKey(sources),baseline=JSON.stringify(model);
@@ -286,6 +309,13 @@ export function reviewFundedSpot(model,documents){
   // damaged native receipt as that historical variant.
   const {links=[],bindings=[]}=draft.csvSourceState??{};
   const evidence=b=>draft.journalEntries.find(e=>e.id===b.journalEntryId)?.evidenceIds;
+  if(repeat){
+   const legacy=external&&!links.length&&!bindings.length&&![k,bp,buy].some(evidence)&&
+    buy.costsVerified===false&&draft.positions.find(p=>p.id===buy.positionId).costBasisExact===null;
+   if([k,buy].some(b=>b.id!=='uh03:'+b.importSource.externalId||b.journalEntryId!==b.id)||
+      !legacy&&(!links.length||!fundedSpotLinksMatch(draft,documents,funding,eth,k,buy)))
+    throw Error('Kraken-Belegzuordnung offen. Gespeicherte CSV-Verknüpfungen und Originalexport abgleichen.');
+  }
   if(!repeat||links.length||[k,bp,buy].some(evidence)){
    if(links.length!==2||bindings.length!==4||[k,bp,buy].some(b=>evidence(b)?.length!==(b===buy?2:1))||
       [k,buy].some(b=>!links.some(l=>l.bookingId===b.id&&l.positionId===b.positionId&&l.accountId===b.accountId)||
