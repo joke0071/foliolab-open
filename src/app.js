@@ -6,7 +6,7 @@ import {hasCSVMarketPositions,loadCSVValuations,csvRefreshDue} from './csv-valua
 import {previewImportBatchUndo,hasUnidentifiedImports} from './import-batch-undo.js';
 import {cashMoveDraft} from './cash-transfer.js';
 import {krakenOrderDocument} from './kraken-trades.js';
-import {CSV_MAX_FILES} from './csv-intake.js';
+import {CSV_MAX_FILES,CSV_MAX_ROWS} from './csv-intake.js';
 import {previewPortfolioRemoval} from './portfolio-removal.js';
 import {bindAllocationPlan} from './allocation-plan-ui.js';
 import {appendOnboardingAccount} from './asset-wizard-core.js';
@@ -32,7 +32,7 @@ import {blockedReasonsMarkup} from './blocked-reasons-ui.js';
 import {flatexNativeMarkup,priorFlatexBindings,reviewNativeFlatexBindings,flatexNativeSimulationMarkup} from './flatex-native-ui.js';
 import {inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {inspectNativeFlatexOrderLinks} from './flatex-settlements.js';
-import {createCSVAnalysis,draftSharedImportIdentity,planBookingFileSelection,displayProviderKey} from './shared-import.js';
+import {canReviewSharedImport,createCSVAnalysis,draftSharedImportIdentity,planBookingFileSelection,displayProviderKey} from './shared-import.js';
 import {bookingPurchaseEvidence,purchaseReceiptBookings,combineUnifiedBitcoinDocuments} from './unified-bitcoin.js';
 import {bitpandaMarkup} from './bitpanda-preview-ui.js';
 import {createBitpandaImportUI} from './bitpanda-import-ui.js';
@@ -3004,7 +3004,7 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange:exchangeOnl
  let standardDocuments=null,bookingCSV=null,generation=0,flatexStatement;
  const retained=new Set(),accountChoices=Object.create(null),transferChoices=Object.create(null),fiatCredits=Object.create(null);
  const description=exchange?'FolioLab-Buchungs-CSV mit Buchungen und Referenzen auswählen.':
-  'Bis zu 6 CSV-Dateien von Flatex, Bittr, Kraken (Hauptbuch), Bitpanda oder Ledger Live ablegen oder auswählen. Alternativ eine FolioLab-Buchungs-CSV auswählen.';
+  'Bis zu 6 CSV-Dateien von Flatex, Bittr, Kraken (Hauptbuch), Bitpanda oder Ledger Live ablegen oder auswählen (je 2 MB). Alternativ eine FolioLab-Buchungs-CSV auswählen.';
  showDialog(exchange?'FolioLab-Buchungen übernehmen':'CSV importieren','BUCHUNGEN',
   '<div id="csvFileDropZone"><label class="field"><span>'+description+'</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label></div>'+
   '<p id="csvAnalysisStatus" role="status"></p>'+
@@ -3264,10 +3264,11 @@ function openDetailedCSVImport(){
   if(!checked?.eligible)throw Error('Historische Rekonstruktion nicht zulässig: '+(checked?.reason||'Bestandsvergleich fehlt.'));
   return checked.preview;
  };
+ const detailLabel='CSV-Dateien auswählen oder hier ablegen (bis zu '+CSV_MAX_FILES+' Dateien, je 2 MB). Für die gemeinsame Übernahme höchstens 5.000 Quellzeilen insgesamt.';
  showDialog('Anbieterbelege prüfen','DATEN',
   '<details id="csvFormatControls" class="advanced-apis"><summary>Art der Detailprüfung</summary>'+
-  '<label class="field"><span>Importformat</span><select id="csvSource"><option value="preview">Originalexport im Detail prüfen</option><option value="shared">Mehrere Anbieter gemeinsam prüfen</option><option value="flatex">Flatex Österreich – Beta</option><option value="flatex-native">Flatex Originalformat – prüfen und übernehmen</option><option value="ledger">Ledger Live – Vorschau</option><option value="kraken">Kraken Ledger – Vorschau</option><option value="kraken-api">Kraken Ledger und Trades – lokaler CSV-/JSON-Abgleich</option><option value="bitpanda">Bitpanda – Buchungen prüfen</option></select></label></details>'+
-   '<div id="csvFileDropZone"><div id="csvGeneralFiles"><label class="field"><span id="csvFileLabel">CSV-Dateien auswählen oder hier ablegen (bis zu sechs Dateien, je 2 MB)</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label>'+
+  '<label class="field"><span>Importformat</span><select id="csvSource"><option value="preview">Originalexporte automatisch erkennen</option><option value="flatex">Flatex Österreich – Beta</option><option value="flatex-native">Flatex Originalformat – prüfen und übernehmen</option><option value="ledger">Ledger Live – Vorschau oder Wallet-Abgleich mit Bittr</option><option value="kraken">Kraken Ledger – Vorschau</option><option value="kraken-api">Kraken Ledger und Trades – lokaler CSV-/JSON-Abgleich</option><option value="bitpanda">Bitpanda – Buchungen prüfen</option></select></label></details>'+
+   '<div id="csvFileDropZone"><div id="csvGeneralFiles"><label class="field"><span id="csvFileLabel">'+detailLabel+'</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label>'+
    '</div>'+
    '<div id="csvFlatexNativeFiles" class="hidden"><label class="field"><span>Depotumsätze</span><input id="csvFlatexDepot" type="file" accept=".csv,text/csv,text/plain" multiple></label><label class="field"><span>Kontoumsätze</span><input id="csvFlatexAccount" type="file" accept=".csv,text/csv,text/plain" multiple></label><p class="small-help">Einzeln oder gemeinsam, auch mehrere Teil-Dateien. Je Datei maximal 2 MB und 5.000 Datenzeilen, insgesamt 20 Dateien. Ausgewählte EUR-Depot-/Kontopaare sind nach Prüfung übernehmbar.</p></div></div>'+
    '<div id="krakenApiTradesFiles" hidden><label class="field"><span>TradesHistory-JSON oder Trades-CSV zum Abgleich (optional, max. 2 MB)</span><input id="krakenApiTradesFile" type="file" accept=".json,.csv,application/json,text/csv"></label>'+
@@ -3363,7 +3364,6 @@ function openDetailedCSVImport(){
    if(active)$(id).dataset.shared=key;else delete $(id).dataset.shared;
   }
   if(!active)return;
-  $('csvFileLabel').textContent='CSV-Dateien auswählen oder hier ablegen (höchstens 20, je 2 MB)';
   const current=()=>sharedActive&&editor===importEditor&&$('editDialog').open;
   shared??=createSharedImportUI({host,filesStatus:$('csvAnalysisStatus'),onAdd:extra=>chooseCSV(extra,detailDocuments),
    getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),isActive:current,
@@ -3379,7 +3379,7 @@ function openDetailedCSVImport(){
   file.multiple=!api;
   file.accept=api?'.csv,.json,text/csv,application/json':'.csv,text/csv,text/plain';
   $('csvFileLabel').textContent=api?'Kraken-Hauptbuch als CSV oder Ledgers-Antwort als JSON auswählen oder hier ablegen (max. 2 MB)':
-   'CSV-Dateien auswählen oder hier ablegen (bis zu sechs Dateien, je 2 MB)';
+   detailLabel;
   $('krakenApiTradesFiles').hidden=!api;
   $('csvGeneralFiles').classList.toggle('hidden',native);
   $('csvFlatexNativeFiles').classList.toggle('hidden',!native);
@@ -3760,7 +3760,7 @@ function openDetailedCSVImport(){
   $('csvReview').textContent='';
   $('csvReviewStatus').textContent='';
  };
- async function chooseCSV(dropped,retained=[]){
+ async function chooseCSV(dropped,retained=[],reconcile=false){
   cancelAnalysis();
   flatexNetSelected=[];flatexNetOpeningDate='';flatexNetOpeningConfirmed=false;flatexNetOpeningQuantities={};flatexNetExpectedClosing={};flatexNetClosingConfirmed=false;
   const generation=selectionGeneration;
@@ -3783,7 +3783,7 @@ function openDetailedCSVImport(){
   parsed=null;brokerImport=null;brokerAccepted=false;brokerBackupDownloaded=false;backfillRequested=false;bankEURConfirmed=false;positionOverrides={};fxRateOverrides={};skippedLines=[];
   $('csvDownloadAudit').classList.add('hidden');
   $('saveDialog').disabled=true;$('saveDialog').textContent=api?'Nur Vorschau':'Buchungen importieren';$('csvBrokerStatus').innerHTML='';
-  setShared(source==='shared'||source==='auto'&&retained.some(krakenOrderDocument));
+  setShared(false);
   if(!selected.length&&!retained.length){
    const prompt=api?'Bitte ein Kraken-Hauptbuch als CSV oder eine Ledgers-Antwort als JSON auswählen.':'Bitte CSV-Datei auswählen.';
    $('csvMapping').innerHTML='';$('csvReview').textContent=prompt;$('csvReviewStatus').textContent=prompt;return;
@@ -3809,7 +3809,7 @@ function openDetailedCSVImport(){
    const added=selected.length?await analysis.read(selected):[];
    if(!added||generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
    const inputs=retained.concat(added);
-   if(source==='auto'||source==='shared')detailDocuments=inputs;
+   if(source!=='flatex-native')detailDocuments=inputs;
    const total=inputs.reduce((n,file)=>n+(file.rows??0),0),kinds=new Set(inputs.map(file=>file.kind));
    const recognized=inputs.filter(file=>!file.failed).length;
    $('csvAnalysisStatus').textContent=recognized+' von '+inputs.length+' Dateien erkannt · '+total+' Quellzeilen.';
@@ -3817,23 +3817,50 @@ function openDetailedCSVImport(){
    const mixed=new Set(inputs.map(file=>group(file.kind))).size>1;
    $('csvAnalysisResults').innerHTML=csvIntakeMarkup(inputs);
    showCSVIdentityReview($('csvAnalysisResults'),inputs,()=>model,()=>portfolioStore.revision);
-   if(source==='shared'||source==='auto'&&inputs.some(krakenOrderDocument)){
-    if(!sharedActive)setShared(true);
-    $('csvAnalysisStatus').textContent+=' Noch nichts gespeichert.';
-    shared.review(inputs);return;
+   const failed=inputs.find(file=>file.failed);
+   if(failed)throw Error(failed.name+': '+failed.findings[0].message);
+   const supported=canReviewSharedImport(inputs);
+   if(source==='auto'&&supported){
+    // A single broker still has its own detailed operations (e.g. withdrawals).
+    // Multiple original profiles and order evidence need the joint validator.
+    const bundle=kinds.size>1||(inputs.length>1&&!kinds.has('flatex'));
+    if(bundle||inputs.some(krakenOrderDocument)||kinds.has('bittr')||reconcile){
+     if(bundle){
+      // Compare the supplied exports with each other. Only the provider validators
+      // can compare stored grouped executions with the individual source rows.
+      const conflict=draftSharedImportIdentity(blankModel(),inputs).rows.find(row=>row.status==='source-conflict');
+      if(conflict){
+       importEditor.submitBlocked=true;
+       $('csvReview').textContent='Keine Übernahme. '+inputs[conflict.fileIndex].name+', Zeile '+conflict.line+': Quell-ID mit abweichenden Angaben. Originalbelege abgleichen.';
+       return;
+      }
+     }
+     setShared(true);
+     $('csvAnalysisStatus').textContent+=' Noch nichts gespeichert.';
+     shared.review(inputs);return;
+    }
+    const task={flatex:'Flatex – Nettoabrechnungen, Geldbewegungen und Kapitalmaßnahmen prüfen',
+     kraken:'Kraken – Anfangsbestand und Buchungen abgleichen',bitpanda:'Bitpanda – Anfangs- und Endbestände abgleichen',
+     ledger:'Ledger Live – BTC-Belege mit verifizierter Wallet verknüpfen'}[inputs[0].kind];
+    if(task){
+     const action=document.createElement('button');
+     action.type='button';action.className='btn outline';action.id='csvReconcile';action.textContent=task;
+     action.onclick=()=>{if(generation===selectionGeneration)void chooseCSV([],inputs,true);};
+     $('csvAnalysisResults').append(action);
+    }
    }
-   if(inputs.some(file=>file.failed)){
-    const failed=inputs.find(file=>file.failed);
-    throw Error(failed.name+': '+failed.findings[0].message);
-   }
-   if(mixed||total>5000||inputs.some(file=>file.kind==='generic'&&file.findings.length)||kinds.has('foliolab')||kinds.has('flatex-report')||
+   if(mixed||total>CSV_MAX_ROWS||inputs.some(file=>file.kind==='generic'&&file.findings.length)||kinds.has('foliolab')||kinds.has('flatex-report')||
     (inputs.length>1&&['ledger','kraken','bitpanda'].some(kind=>kinds.has(kind))&&!kinds.has('bittr'))){
     importEditor.submitBlocked=true;
-    $('csvReview').textContent='Formatanalyse abgeschlossen. Noch nichts gespeichert.';
+    const unsupported=inputs.find(file=>!canReviewSharedImport([file]));
+    const reason=total>CSV_MAX_ROWS?'Insgesamt höchstens 5.000 Quellzeilen auswählen.':
+     unsupported?unsupported.name+' getrennt prüfen. Nur Originalexporte von Flatex AT, Bittr, Ledger Live, Kraken oder Bitpanda gemeinsam auswählen.':
+     'Für mehrere Originalexporte die automatische Erkennung verwenden.';
+    $('csvReview').textContent='Formatanalyse abgeschlossen. Keine Übernahme. '+reason;
     return;
    }
    if(kinds.has('bittr')){
-    if(!['auto','ledger'].includes(source))throw Error('Bittr-/Ledger-Dateien über die automatische Erkennung gemeinsam prüfen.');
+    if(source!=='ledger')throw Error('Bittr-/Ledger-Dateien über die automatische Erkennung gemeinsam prüfen.');
     if(model.positions.filter(p=>p.wallet?.enabled&&p.wallet.chain.startsWith('btc')).length!==1)throw Error('Genau eine Bitcoin-Wallet erforderlich. Wallet-Zuordnung zuerst klären.');
     const bitcoin=combineUnifiedBitcoinDocuments(inputs.map(file=>file.document));
     if(bitcoin.receipts.length>1000){$('csvReview').textContent='Formatanalyse abgeschlossen. Noch nichts gespeichert.';return;}
@@ -3915,7 +3942,7 @@ function openDetailedCSVImport(){
    review();
   }catch(error){
    if(generation!==selectionGeneration||editor!==importEditor)return;
-   parsed=null;brokerImport=null;$('csvBrokerStatus').innerHTML='';$('csvMapping').innerHTML='';
+   importEditor.submitBlocked=true;parsed=null;brokerImport=null;$('csvBrokerStatus').innerHTML='';$('csvMapping').innerHTML='';
    const failure=(api?'Kraken-JSON':'CSV')+' konnte nicht gelesen werden';
    $('csvReview').textContent=failure+': '+error.message;
    if(!$('csvAnalysisResults').childElementCount)$('csvAnalysisStatus').textContent='';
@@ -3933,7 +3960,7 @@ function openDetailedCSVImport(){
  $('csvFlatexDepot').addEventListener('change',chooseCSV);
  $('csvFlatexAccount').addEventListener('change',chooseCSV);
  $('csvSource').addEventListener('change',()=>{
-  if(detailDocuments.length&&['shared','preview'].includes($('csvSource').value)){void chooseCSV([],detailDocuments);return;}
+  if(detailDocuments.length&&!['flatex-native','kraken-api'].includes($('csvSource').value)){void chooseCSV([],detailDocuments);return;}
   const native=$('csvSource').value==='flatex-native';
   if(native!==nativeFileMode){$('csvFile').value='';$('csvFlatexDepot').value='';$('csvFlatexAccount').value='';nativeFileMode=native;}
   chooseCSV();

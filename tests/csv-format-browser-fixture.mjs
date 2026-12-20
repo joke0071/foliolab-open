@@ -26,6 +26,15 @@ export async function selectCSVFormat(page,format){
  await page.locator('#csvSource').selectOption(format);
 }
 
+export async function reconcileOriginals(page,files){
+ await selectCSVFormat(page,'preview');
+ await page.locator('#csvFile').setInputFiles(files);
+ const action=page.locator('#csvReconcile'),host=page.locator('#sharedImportHost:visible');
+ await action.or(host).waitFor();
+ if(await action.isVisible())await action.click();
+ await host.waitFor();
+}
+
 export async function dismissDuplicateDepotReview(page){
  await page.locator('#csvDepotReview #depotPreview > summary').waitFor();
  assert.match(await page.locator('#csvAnalysisStatus').innerText(),/Alles bereits importiert · 0 Änderungen/);
