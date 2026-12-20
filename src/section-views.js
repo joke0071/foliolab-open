@@ -64,8 +64,11 @@ function bindCSVHistory(){
  const home=document.createComment('Flatex preview');
  preview.before(home);
  return target=>{
-  const active=target===section;
-  if(active===actions.contains(preview))return;
+  const active=target===section,moving=active!==actions.contains(preview);
+  // Discard only this preview when leaving its view. The destination owns focus.
+  const dialog=byId('depotPreview')?.closest('dialog[open]');
+  if(dialog&&(moving||!preview.closest('.page.active')))closeModal(dialog,{restoreFocus:false});
+  if(!moving)return;
   preview.textContent=active?'Flatex-Vorschau öffnen':label;
   if(active)actions.prepend(preview);
   else home.after(preview);

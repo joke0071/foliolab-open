@@ -51,6 +51,21 @@ try{
   const entry=page.locator('#csvHistory > summary');
   const skip=page.locator('#csvHistory').getByRole('button',{name:'Überspringen',exact:true});
   const focused=locator=>locator.evaluate(el=>el===document.activeElement&&el.getClientRects().length>0);
+  const backToSources=async()=>{
+   await page.setInputFiles('#depotFiles',b);
+   assert.equal(await page.locator('#depotFiles').evaluate(el=>el.files.length),1);
+   await page.goBack();
+   await page.waitForSelector('#depotPreview',{state:'detached',timeout:5000});
+   assert.equal(new URL(page.url()).hash,'#moreSources');
+   assert.ok(await page.locator('#editDialog').isHidden());
+   const sources=page.locator('#sectionNav [data-section=moreSources][aria-current=page]');
+   assert.ok(await sources.evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    const center=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+    return el===document.activeElement&&rect.top>=0&&rect.bottom<=innerHeight&&el.contains(center);
+   }),'Browser Back should focus the visible Quellen tab at '+width);
+   assert.deepEqual(await storage(),before);
+  };
   await entry.press('Enter');
   assert.match(await page.innerText('#csvHistory'),/Depot-CSV.*Konto-CSV ist optional.*Cash-Abgleich.*verarbeitet keine Konto-CSV/s);
   assert.match(await page.innerText('#csvHistory'),/keine Exporte von Kraken oder Bitpanda/);
@@ -75,6 +90,11 @@ try{
   page.off('request',track);
   assert.deepEqual(await storage(),before);
   assert.deepEqual(requests,[]);
+  await preview.press('Enter');
+  await backToSources();
+  await open();
+  assert.equal(await page.locator('#depotFiles').evaluate(el=>el.files.length),0);
+  await backToSources();
   await open();
   page.on('request',track);
   assert.match(await run([a]),/500 Zeilen.*gestoppt.*Bestandsabweichung/);
