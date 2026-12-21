@@ -1232,6 +1232,12 @@ function coveragePricePosition(days,model,positions){
  if(!id||model.csvSessionHistories?.[id])return null;
  return positions.find(p=>p.id===id);
 }
+function coveragePendingWallet(missing){
+ const id=missing[0]?.positionId;
+ if(!id||!missing.every(item=>item.positionId===id&&item.valuation?.quantitySource==='blockchain-UTC-EOD'&&
+    item.valuation.quantityExact===null))return null;
+ return walletHistoryUI.pendingPosition(id);
+}
 function renderHistory(){
  const model=valuationView();
  refreshPortfolioProjection();
@@ -1275,6 +1281,7 @@ function renderHistory(){
  const priceHint=model.positions.length>0&&(missingCourses||!samples.length);
  const csvPositions=priceHint?priceCSVPositions():[];
  const pricePosition=csvPositions.length&&!modelHistorySelected&&coveragePricePosition(days,model,csvPositions);
+ const pendingWallet=!modelHistorySelected&&model.walletHistory?.pending.length&&days.some(day=>day.missing.length)&&coveragePendingWallet(missing);
  const hintCount=Number(priceHint)+Number(missingHoldings);
  $('coverageHintCount').textContent=' · '+countLabel(hintCount,'Hinweis','Hinweise');
  $('coverageEvidence').innerHTML=
@@ -1282,7 +1289,9 @@ function renderHistory(){
    '<a class="history-action-link" data-history-prices data-coverage-position="'+esc(pricePosition.id)+'" href="?page=more#marketSettings">Kurs-CSV für „'+esc(pricePosition.name)+'“ prüfen →</a>':
    csvPositions.length?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':
    priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse. Für den Kurs-CSV-Import ist keine Wertpapierposition verfügbar.</p>':'')+
-  (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><a class="history-action-link" href="?page=positions" data-history-holdings>Bestände prüfen →</a>':'')+
+  (pendingWallet?'<p>Der Abruf der Wallet-Historie ist noch offen. Im gewählten Zeitraum fehlt der Bestandsnachweis.</p>'+
+   '<button type="button" class="link-button history-action-link" data-action="wallet-history" data-id="'+esc(pendingWallet.id)+'" aria-haspopup="dialog">Wallet-Historie prüfen →</button>':
+   missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><a class="history-action-link" href="?page=positions" data-history-holdings>Bestände prüfen →</a>':'')+
   (samples.length&&wealth.basis==='reconstructed'&&!missing.length?'<p>Die angezeigten Werte sind durch Bestände und Kurse belegt.</p>':'');
  const closing=days.at(-1);
  if(!modelHistorySelected&&closing&&Object.hasOwn(closing,'capitalEURExact')){
