@@ -1054,8 +1054,12 @@ function renderHistoryCard(model,samples,data,basis){
   leftLabel=(kind[basis]||'Gesamtvermögen')+' am '+calendarDateLabel(last.date);
   left=money(Number(last.totalEURExact??last.total));
   if(hasPeriod){
-   rightLabel='Seit '+calendarDateLabel(first.date);
+   const explainResult=!relative&&gain.bridge?.opening!=null&&!gain.incomingEstimated;
+   rightLabel=(explainResult?'Anlageergebnis seit ':'Seit ')+calendarDateLabel(first.date);
    right=relative?rateText(gain):(gain.incomingEstimated&&gain.gain!=null?'≈ ':'')+signed(gain.raw?gain.change:gain.gain,money);
+   if(explainResult)notes.push('Das Startvermögen am '+calendarDateLabel(gain.bridge.start)+' betrug '+money(Number(gain.bridge.opening))+'. '+
+    'Zuflüsse ins Portfolio minus Abflüsse ergeben die Nettozuflüsse ('+signed(gain.net,money)+'). '+
+    'Die übrige Wertänderung ist das Anlageergebnis ('+right+').');
    if(relative&&!gain.raw&&gain.rate!==null&&gain.startDate!==first.date)notes.push('Renditeberechnung ab '+calendarDateLabel(gain.startDate)+'.');
    if(relative&&!gain.raw&&gain.rate!==null)notes.push(gain.estimated?'Näherung nach Modified Dietz, je Teilperiode verkettet.':'Zeitgewichtete Rendite für den Zeitraum.');
    if(!gain.raw)net='Nach Geldflüssen';
@@ -2115,7 +2119,7 @@ async function openLinkedObjectBookings(button){
 }
 function renderAccountEvidence(row,account,expanded){
  if(!row)return '';
- const facts=['Positionen: '+row.positions+' (davon '+row.archived+' archiviert)',...row.setupFacts,'Geldpositionen: '+row.cash,'Positionen mit Kursprüfbedarf: '+row.quoteReview,'Positionen mit gemeldetem Historienprüfbedarf: '+row.historyReview,'Positionen ohne gespeicherte Eröffnung: '+row.openingAbsent,'Eröffnungen ohne eigenes Datum: '+row.openingUndated,'Käufe/Verkäufe mit unbekannten Nebenkosten: '+row.tradeCostsUnknown,'Buchungen mit Importherkunft: '+row.imported,'Ein-/Auszahlungen ohne interne Transferzuordnung: '+row.unmatchedCashMovements];
+ const facts=['Positionen: '+row.positions+' (davon '+row.archived+' archiviert)',...row.setupFacts,...row.csvFacts,'Geldpositionen: '+row.cash,'Positionen mit Kursprüfbedarf: '+row.quoteReview,'Positionen mit gemeldetem Historienprüfbedarf: '+row.historyReview,'Positionen ohne gespeicherte Eröffnung: '+row.openingAbsent,'Eröffnungen ohne eigenes Datum: '+row.openingUndated,'Käufe/Verkäufe mit unbekannten Nebenkosten: '+row.tradeCostsUnknown,'Buchungen mit Importherkunft: '+row.imported,'Ein-/Auszahlungen ohne interne Transferzuordnung: '+row.unmatchedCashMovements];
  return '<section class="account-evidence-body"><h3>Datenstand</h3><ul>'+facts.map(text=>'<li>'+esc(text)+'</li>').join('')+'</ul><p class="small-help">Kein vollständiger Bank- oder Walletabgleich bestätigt. Eröffnungsdatum, historische Kurse, Wechselkurse und Anschaffungswerte müssen für den jeweiligen Zeitraum belegt sein. Importherkunft allein belegt keine vollständige Historie. Nicht zugeordnete Ein-/Auszahlungen können externe Geldflüsse sein.</p><div class="settings-actions"><button type="button" class="btn outline" data-action="view-account" data-id="'+esc(account.id)+'">Positionen prüfen</button>'+linkedBookingsButton('account',account.id)+(row.unmatchedCashMovements?'<button type="button" class="btn outline" data-action="account-transfer-review">Transferzuordnung prüfen</button>':'')+'</div></section>';
 }
 function providerTypeLabel(provider){
