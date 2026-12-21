@@ -1142,7 +1142,8 @@ function renderLocalBenchmark(days){
  syncChartPeriodButtons($('benchmarkPeriods'),'data-benchmark-range',range);
  $('benchmarkPeriodLabel').textContent='Gewählt: '+historyPeriodLabel();
  const series=model.localBenchmarks??[], select=$('localBenchmarkSelect');
- const entries=series.map(reference=>[localBenchmarkId(reference),reference.name+' · '+reference.symbol+' / '+reference.mic+' / '+reference.currency+' · '+benchmarkPriceTypes[reference.priceType]]);
+ const priceLabel=reference=>benchmarkPriceTypes[reference.priceType]+' laut CSV';
+ const entries=series.map(reference=>[localBenchmarkId(reference),reference.name+' · '+reference.symbol+' / '+reference.mic+' / '+reference.currency+' · '+priceLabel(reference)]);
  const options=[['','Referenz auswählen'],...entries];
  if(options.length!==select.options.length||options.some(([value,label],i)=>select.options[i].value!==value||select.options[i].text!==label))
   select.replaceChildren(...options.map(([value,label])=>new Option(label,value)));
@@ -1154,8 +1155,8 @@ function renderLocalBenchmark(days){
  title.textContent=selected?[
   selected.name,selected.symbol,selected.isin,selected.mic,'Handelswährung '+selected.currency,
   selected.isin===vwceReference.isin?'Fondsbasiswährung '+vwceReference.fundBaseCurrency:'',
-  benchmarkPriceTypes[selected.priceType],
-  'CSV '+calendarDateLabel(selected.points[0].date)+' bis '+calendarDateLabel(selected.points.at(-1).date)
+  priceLabel(selected),
+  'Dateizeitraum '+calendarDateLabel(selected.points[0].date)+' bis '+calendarDateLabel(selected.points.at(-1).date)
  ].filter(Boolean).join(' · '):'';
  const compared=selected?localBenchmarkComparison(model,days,selected):null;
  chart.hidden=!compared?.portfolio.length;
