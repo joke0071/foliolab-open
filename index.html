@@ -318,6 +318,10 @@
 </div></section>
 <section class="page" id="morePage"><div class="settings-grid"><div class="panel">
 <div class="panel-head panel-head-actions"><div class="panel-title panel-title-icon"><div><h2 id="moreAccounts" tabindex="-1">Konten</h2></div><span id="accountsIcon" aria-hidden="true"></span></div></div>
+<details id="moreDates" data-view-title="Termine" class="advanced-apis" hidden>
+ <summary><span class="settings-glyph" data-summary-icon="history" aria-hidden="true"></span><span class="settings-summary"><strong>Termine</strong><small>Festgeld-Fälligkeiten</small></span></summary>
+ <div id="maturityDates"></div>
+</details>
 <div id="accountCommands"><div class="panel-actions" id="accountActions"><button class="btn primary" id="addAccount">+ Konto oder Depot einrichten</button><button class="btn outline" id="addProvider" hidden>+ Anbieter</button></div><button type="button" class="btn tonal" data-action="capture-cash">Guthaben erfassen</button></div><div id="accountUndo" class="settings-actions booking-undo" hidden><button type="button" class="btn outline">Kontolöschung rückgängig</button></div><div class="csv-settlements" hidden><label><input type="checkbox" id="accountSettlements" aria-describedby="settlementHelp"> CSV-Verrechnungskonten anzeigen</label><small id="settlementHelp">Aktuelle Werte, Aufteilung und historische Bestandskurve in diesem Tab. Rendite und Journal bleiben vollständig.</small></div><div id="providerSettings"></div></div><div class="panel"><div class="panel-head"><div><h2 id="moreData" tabindex="-1">Daten</h2></div><span id="securityIcon" aria-hidden="true"></span></div>
 
 <div class="setting-illustration"><span id="folderIcon"></span><div><h3 id="localPortfolioTitle">Lokales Portfolio</h3><span>Dein Portfolio bleibt lokal. Kurs- und Wallet-Abfragen senden nur die nötigen Kennungen an den jeweiligen Dienst.</span></div></div><p class="small-help" id="plainBackupHint">Der unverschlüsselte JSON-Export enthält Portfolio, Buchungen und Bewertungen. Wallet-Historien und Einstellungen lassen sich verschlüsselt sichern, und eine Wiederherstellung ersetzt die lokalen Daten.</p><p class="small-help" id="backupStatus" role="status">Noch kein Backup erstellt.</p><div class="settings-actions"><button class="btn outline" id="exportBackup">Portfolio als JSON exportieren</button><button class="btn light" id="importBackup">Backup wiederherstellen</button><button type="button" class="btn outline" id="exportHistoryOriginal" hidden>Portfolio vor Verlaufsumstellung exportieren</button><input type="file" id="backupFile" accept="application/json,.json" class="hidden"></div><details class="advanced-apis backup-password-panel" id="backupPasswordSetup" data-view-title="Backup-Passwort">
@@ -465,8 +469,8 @@
  <p class="small-help more-panel-intro">Bestehenden eigenen Kursdienst für EODHD-Schlusskurse verwenden.</p>
  <label class="field"><span>Worker-Adresse</span><input name="eodhdWorkerEndpoint" form="apiSettings" type="url" autocomplete="off" spellcheck="false" placeholder="https://mein-worker.workers.dev"></label>
  <p class="small-help more-field-hint">HTTPS-Basisadresse ohne /api, Token oder weitere Pfade.</p>
- <label class="field"><span>Worker-Zugriffsschlüssel</span><input name="eodhdWorkerAccessToken" form="apiSettings" type="password" autocomplete="off" spellcheck="false" placeholder="Worker-Zugriffsschlüssel"></label>
- <p class="small-help more-field-hint">Eigener <code>MARKET_ACCESS_TOKEN</code> – nicht der EODHD-API-Schlüssel.</p>
+ <label class="field"><span>Worker-Zugriffsschlüssel</span><input name="eodhdWorkerAccessToken" form="apiSettings" type="password" aria-describedby="eodhdWorkerTokenHint" autocomplete="off" spellcheck="false" placeholder="Worker-Zugriffsschlüssel"></label>
+ <p class="small-help more-field-hint" id="eodhdWorkerTokenHint">Verwende den <code>MARKET_ACCESS_TOKEN</code> deines Workers (24 bis 128 Zeichen aus A–Z, a–z, 0–9, _ oder -). Der EODHD-API-Schlüssel bleibt im Worker.</p>
 
 
 </details><button class="btn outline" type="submit" form="apiSettings">Verbindungen speichern</button><details class="more-panel-help"><summary><span class="settings-glyph" data-summary-icon="shield" aria-hidden="true"></span><span>Technische Einrichtung &amp; Datenschutz</span></summary>
