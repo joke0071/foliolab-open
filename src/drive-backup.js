@@ -19,6 +19,7 @@ let checkedFolder=null,listedBackups=null,choice=null,creating=false;
 let statusMessage='',statusError=false;
 const offline=()=>window.navigator?.onLine===false;
 const hasToken=()=>Boolean(accessToken)&&Date.now()<tokenExpires;
+const canConnect=()=>!busy&&!connecting&&!offline()&&Boolean(prefs.clientId)&&get('driveClientId').value.trim()===prefs.clientId;
 const canSave=()=>hasToken()&&Boolean(checkedFolder)&&vaultConfigured&&!busy&&!connecting&&!offline()&&!choice;
 const asDate=value=>Number.isFinite(Date.parse(value||''))?new Date(value):null;
 const day=value=>value.toLocaleDateString('sv-SE');
@@ -59,7 +60,7 @@ function updateUi(){
  get('driveSetup').hidden=connected;
  get('driveTarget').hidden=!connected;
  get('driveReady').hidden=!ready;
- get('driveConnect').disabled=blocked||!prefs.clientId||get('driveClientId').value.trim()!==prefs.clientId;
+ get('driveConnect').disabled=!canConnect();
  get('driveClientId').disabled=busy||connecting;
  const disconnect=get('driveDisconnect');
  disconnect.hidden=!connected;disconnect.disabled=busy||connecting;
@@ -129,7 +130,7 @@ function disconnect(){
  get('driveConnect').focus?.();
 }
 async function connect(){
- if(!backend||busy||connecting||hasToken()||offline()||!prefs.clientId||get('driveClientId').value.trim()!==prefs.clientId)return;
+ if(!backend||hasToken()||!canConnect())return;
  connecting=true;status('Google-Kontofreigabe wird angefragt …');
  try{
   await loadGoogle();
@@ -428,14 +429,19 @@ async function init(app){
  try{vaultConfigured=await backend.hasPasswordVault();}catch{vaultConfigured=false;}
  const idInput=get('driveClientId');
  idInput.value=prefs.clientId;
+ idInput.oninput=()=>{
+  if(statusMessage)status(connectionHint());
+  else get('driveConnect').disabled=!canConnect();
+ };
  idInput.onchange=()=>{
   const id=idInput.value.trim();
-  if(id&&!validClientId(id))return status('Ungültige Client-ID. Kopiere die vollständige OAuth-Client-ID.',true);
+  if(id&&!validClientId(id))return status('Ungültige Client-ID. Füge die vollständige OAuth-Client-ID mit der Endung .apps.googleusercontent.com ein.',true);
   try{
    if(id!==prefs.clientId)savePrefs({...prefs,clientId:id});
-   idInput.value=prefs.clientId;status(connectionHint());
+   idInput.value=prefs.clientId;
+   status(connectionHint()||(id?'Das Format der Client-ID stimmt. Die Anmeldung bei Google steht noch aus.':''));
    if(id)void loadGoogle().catch(()=>{});
-  }catch(error){idInput.value=prefs.clientId;status('Client-ID konnte nicht gespeichert werden: '+error.message,true);}
+  }catch{idInput.value=prefs.clientId;status('Client-ID konnte nicht gespeichert werden. Prüfe den lokalen Browserspeicher.',true);}
  };
  get('driveAutoMode').value=prefs.mode;
  get('driveAutoMode').onchange=async()=>{
