@@ -64,8 +64,9 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await upload(benchmarkCsv());
   await result.filter({hasText:'Portfolio '+Math.round(benchmarkOracle.portfolio)+' · Referenz '+benchmarkOracle.reference}).waitFor();
   assert.match(await result.innerText(),/Portfolio minus Referenz 0 Prozentpunkte/);
-  assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/VWCE.*IE00BK5BQT80.*XETR.*Handelswährung EUR.*Fondsbasiswährung USD.*Total Return/);
-  assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/CSV 27\.11\.2026 bis 01\.12\.2026/);
+  assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/VWCE.*IE00BK5BQT80.*XETR.*Handelswährung EUR.*Fondsbasiswährung USD.*Total Return \(reinvestierte Erträge\) laut CSV/);
+  assert.match(await page.locator('#localBenchmarkSelect option:checked').innerText(),/Total Return \(reinvestierte Erträge\) laut CSV/);
+  assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/Dateizeitraum 27\.11\.2026 bis 01\.12\.2026/);
   assert.match(await result.innerText(),/27\.11\.2026.*01\.12\.2026/);
   assert.deepEqual((await indexPoints()).map(point=>point.value),['100','110','121']);
   assert.deepEqual((await read()).priceHistories,seeded.priceHistories);
@@ -136,6 +137,7 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
 
   await upload(benchmarkCsv({type:'PriceReturn',name:'Kursreihe',symbol:'PRC',isin:'IE0000000003'}));
   await result.filter({hasText:'Price-Return-Reihe'}).waitFor();
+  assert.match(await page.locator('#localBenchmarkIdentity').innerText(),/Price Return \(ohne reinvestierte Erträge\) laut CSV/);
   assert.equal(await plot.count(),0);
   await page.locator('#localBenchmarkRemove').press('Enter');
   await page.locator('#localBenchmarkImportStatus').filter({hasText:'Referenz entfernt.'}).waitFor();
@@ -217,7 +219,7 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   await context.setOffline(false);
   await assertHistoricalComparison(/26\.07\.2019.*31\.07\.2025/,full);
   const identity=page.locator('#localBenchmarkIdentity');
-  assert.match(await identity.innerText(),/Adjustierter Schlusskurs.*CSV 25\.07\.2019 bis 01\.08\.2025/);
+  assert.match(await identity.innerText(),/Adjustierter Schlusskurs \(reinvestierte Erträge\) laut CSV.*Dateizeitraum 25\.07\.2019 bis 01\.08\.2025/);
   assert.deepEqual(portfolioOnly(await read()),historicalBaseline);
 
   await page.goto(new URL('?page=history',base).href);
