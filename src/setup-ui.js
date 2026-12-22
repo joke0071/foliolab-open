@@ -1,6 +1,6 @@
 import {escapeHTML as e,POSITION_CURRENCIES} from './model.js';
 import {localToday,normalizeCashTerms} from './cash-terms.js';
-import {prepareHoldings,prepareDepotAddition,prepareSavingsAddition,savingsObservationType,supplementTermDates,
+import {compareHoldingUpdates,prepareHoldingUpdates,prepareHoldings,prepareDepotAddition,prepareSavingsAddition,savingsObservationType,supplementTermDates,
  hasHoldingsHistory,holdingMatches,depotQualifier,setupTypes,possibleOverlap,reportedValue,depotEvidence} from './setup-holdings.js';
 import {validCalendarDate} from './transactions.js';
 import {readScreenshot,rasterImage} from './setup-images.js';
@@ -163,25 +163,28 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   if(!host.begin(step,restore))return;
   state={restore,manualOnly,fromPositions,cashOnly,manualOpen:manualOnly,target,dirty:false,rows:[],images:[],serial:0,date:target?.date||'',depotTotal:'',partial:false,
    abort:new AbortController(),revision:getRevision(),baseline:JSON.stringify(getModel())};
+  state.updating=Boolean(mountPreview&&!restore&&!manualOnly&&hasHoldingsHistory(getModel()));
   render();host.show();
   if(mountPreview&&!restore)connectPreview(state);
  }
- // Optional read-only binding. Each selection gets one delivery, valid only
+ // One attested selection gets one delivery, valid only
  // in this step and at its original revision. No files or transport here.
  function connectPreview(s){
   let pending,issuedComparison;
+  function reset(){
+   pending=null;s.pendingProposal=false;
+   if(state!==s||s.plan)return;
+   s.comparison='';s.update=null;
+   find('#setupComparison')?.replaceChildren();
+  }
   const live=()=>state===s&&host.active(step)&&!s.abort.signal.aborted&&!s.plan&&
    s.revision===getRevision()&&s.baseline===JSON.stringify(getModel());
   issuedComparison=mountPreview({
    signal:s.abort.signal,
-   discard(){pending=null;s.pendingProposal=false;},
+   discard:reset,
    select(){
-    pending=null;
-    if(state===s&&s.comparison){
-     s.comparison='';
-     find('#setupComparison')?.replaceChildren();
-    }
     if(!live())return;
+    reset();
     const deliver=view=>{
      if(pending!==deliver)return false;
      // Only the adapter can attest the exact comparison for this selection.
@@ -194,6 +197,20 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
      }catch{return false;}
      if(!live()||s.images.length)return false;
      const checked=JSON.parse(issued.snapshot);
+     if(issued.confirmedSources&&hasHoldingsHistory(getModel())&&find('#setupComparison')){
+      // Snapshot the local bindings separately from the transport response.
+      // No DOM attribute, caller-supplied selection or late reply can rebind them.
+      const sources=JSON.stringify(issued.confirmedSources);
+      try{
+       const comparison=compareHoldingUpdates(getModel(),checked,JSON.parse(sources),s.target?.id);
+       const snapshot=issued.snapshot;
+       s.update={comparison,current:()=>issuedComparison()===issued&&issued.receive===deliver&&
+        issued.view===view&&issued.snapshot===snapshot&&JSON.stringify(view)===snapshot&&
+        JSON.stringify(issued.confirmedSources)===sources};
+       find('#setupComparison').innerHTML=updateRows(comparison);
+       return true;
+      }catch(err){error(err.message);return false;}
+     }
      if(s.manualOnly){
       const comparison=depotComparison(checked,s.target,issued.confirmedSource,getModel());
       if(!comparison)return false;
@@ -215,7 +232,8 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    }
   });
  }
- document.getElementById('dashboardAddAsset').addEventListener('click',()=>open(false));
+ const entryButton=document.getElementById('dashboardAddAsset');
+ entryButton.addEventListener('click',()=>open(false));
  document.getElementById('dashboardRestore').addEventListener('click',()=>open(true));
 
  function totalField(){
@@ -253,14 +271,34 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   const hint=state.fromPositions?'<small id="setupCSVHint">Ein Positionsfilter legt das Importziel nicht fest. Prüfe die Zuordnung in der CSV-Vorschau.</small>':'';
   return hint+'<button type="button" data-setup="csv"'+(hint?' aria-describedby="setupCSVHint"':'')+'>Alternativ CSV importieren</button>';
  }
+ function updateRows({date,rows,missing},review=false){
+  const cards=rows.map((r,i)=>{
+   const label=[r.provider,r.account,r.name].filter(Boolean).join(' · ');
+   const detail='<p>Bild '+e(r.image)+(r.partial?' · Teilbild · Nur sichtbare Positionen':'')+'</p>'+
+    (r.prior?'<p>Bisheriger Stichtag · '+e(r.prior)+'</p>':'')+
+    (r.before?'<p>Bisher → Neu · '+e(r.before)+' → '+e(r.quantity)+' · Differenz '+
+      (r.delta==='0'||r.delta.startsWith('-')?'':'+')+e(r.delta)+'</p>':r.quantity?'<p>Neu · '+e(r.quantity)+'</p>':'')+
+    (r.price?'<p>Kurs · '+e(r.previousPrice||'offen')+' → '+e(r.price)+' '+e(r.currency)+'</p>':'');
+   const type={new:'Neue Position',changed:'Bestandsänderung',price:'Nur Kursänderung',same:'Unverändert'}[r.status];
+   return '<details class="setup-box"'+(r.status==='same'&&!r.reason?'':' open')+'><summary>'+e(label)+
+    (r.reason?'':' · '+type)+'</summary>'+detail+(r.reason?warning(r.reason):review?'':
+     check('update-'+i,['same','price'].includes(r.status)?'Nur den Stichtag bestätigen':'Bestand übernehmen',r.selected))+'</details>';
+  }).join('');
+  return '<p>Stand '+e(date)+' · Nur gewählte Bestände werden bestätigt. Bestehende Kurse und Buchungen bleiben unverändert.</p>'+
+   cards+(missing?'<p>Nicht im Bild oder nicht zugeordnet · '+missing+' unverändert</p>':'')+
+   '<p>Bei Abweichungen bleiben Historie und Einstand offen. Keine Käufe, Zinsen oder Zahlungsflüsse.</p>'+
+   (!review&&rows.some(r=>!r.reason)?actions(action('review','Auswahl prüfen',true)):'');
+ }
  function entry(){
+  if(state.updating)return '<div id="setupComparison" role="status">'+
+   (state.update?updateRows(state.update.comparison):'')+'</div><div id="setupManual"></div>';
   const {rows,images,target}=state;
   return (state.manualOnly?'<p>'+(target?'Bestand für '+e(target.provider)+' · '+e(target.account+target.qualifier)+'. Bereits erfasste Positionen bleiben unverändert.':
    'Erfasse den belegten Bestand ohne Käufe oder Zahlungsflüsse.')+'</p>':'<p>Erfasse Positionen von Hand oder wähle mehrere Screenshots. Die Bilder bleiben auf diesem Gerät und werden nach dem Schließen verworfen.</p>'+
    '<label class="field"><span>'+ (images.length?'Screenshot ergänzen':'Screenshots auswählen')+
    '</span><input name="images" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>'+
    '<div id="setupImages">'+imageCards(images,rows)+'</div>')+
-   (mountPreview&&target?.type==='etf'?'<div id="setupComparison" role="status">'+(state.comparison||'')+'</div>':'')+
+   (mountPreview&&target?.type==='etf'?'<div id="setupComparison" role="status">'+(state.update?updateRows(state.update.comparison):state.comparison||'')+'</div>':'')+
    input('date','Stichtag des Bestands',state.date,'type="date" max="'+localToday()+'"'+(target?.date?' readonly':''))+
    rows.map((row,i)=>row.image?editRow(row,i):'').join('')+manualEntry()+
    '<div id="setupDepotTotal">'+totalField()+'</div>'+
@@ -270,6 +308,10 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
  }
 
  function review(){
+  if(state.plan.updates)return updateRows({date:state.update.comparison.date,rows:state.plan.updates},true)+
+   '<p>Rückgängig über die letzte Änderung. Sicherungen benötigen FolioLab mit Datenversion 8.</p>'+
+   check('approved','Ich bestätige den Stichtag und die ausgewählten Bestände.')+
+   actions(action('back','Zurück')+action('depot','Auswahl übernehmen',true));
   return '<p>Stand '+e(state.date)+' · Nur der Bestand wird erfasst. Käufe und Zahlungsflüsse bleiben unverändert.</p>'+
    state.plan.groups.map(group=>'<section class="setup-box"><h3>'+e(group.name)+(state.target?' · Ergänzung':'')+' · '+value(group.total)+'</h3>'+
     (group.name==='Flatex'&&state.depotTotal?'<p>Geprüfte Depotsumme · '+e(state.depotTotal)+' EUR</p>':'')+
@@ -291,15 +333,15 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   for(const image of state.images)if(image.canvas)find('[data-image="'+image.id+'"] [data-thumbnail]')?.append(image.canvas);
  }
  function render(focus){
-  const title=state.restore?'Backup wiederherstellen':state.plan?'Bestand prüfen':state.manualOnly?'Bestand ergänzen':'Portfolio einrichten';
+  const title=state.restore?'Backup wiederherstellen':state.plan?'Bestand prüfen':state.updating?'Positionen aktualisieren':state.manualOnly?'Bestand ergänzen':'Portfolio einrichten';
   const body=state.restore?'<p>Wähle die Quelle deiner Sicherung.</p>'+actions(action('local','Lokale Datei',true)+
    action('drive','Google Drive')+action('cancel','Abbrechen')):
-   '<div class="setup-step"><strong aria-current="step">1 Bestand</strong><span>2 Quellen (optional)</span></div>'+
+   (state.updating||state.plan?.updates?'':'<div class="setup-step"><strong aria-current="step">1 Bestand</strong><span>2 Quellen (optional)</span></div>')+
    (state.plan?review():entry());
   dialog.innerHTML='<div class="dialog-head"><h2 tabindex="-1" id="setupTitle">'+title+'</h2>'+
    '<button type="button" class="icon-close" '+(state.restore?'data-dialog-close aria-label="Schließen"':'data-setup="cancel" aria-label="Abbrechen"')+'>×</button></div>'+
    '<div class="setup-body">'+body+'<p tabindex="-1" class="setup-warning" role="alert"></p></div>';
-  if(mountPreview&&state.plan){
+  if(mountPreview&&state.plan&&!state.plan.updates){
    for(const el of dialog.querySelectorAll('[name=approved],[data-setup=depot],[data-setup=sources]'))el.disabled=true;
   }
   if(!state.plan&&state.manual)depotChoice(state.manual);
@@ -372,6 +414,11 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
  dialog.addEventListener('input',event=>{
   const el=event.target,key=el.name;
   if(!key||key==='approved'||key==='images')return;
+  if(state.update&&!state.plan&&key.startsWith('update-')){
+   const row=state.update.comparison.rows[Number(key.slice(7))];
+   if(row&&!row.reason)row.selected=el.checked;
+   return;
+  }
   const group=el.closest('[data-row]');
   if(!group&&!['date','partial','depotTotal'].includes(key))return;
   if(state.plan&&!['startDate','maturityDate'].includes(key))return;
@@ -462,6 +509,13 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
     return render(key==='edit'?'[data-row="'+index+'"] input':'');
    }
    if(key==='review'){
+    if(state.update){
+     if(state.rows.length)throw Error('Bitte die manuelle Eingabe zuerst abschließen oder entfernen.');
+     if(!state.update.current()||state.revision!==getRevision()||state.baseline!==JSON.stringify(getModel()))
+      throw Error('Bildauswahl oder Datenstand geändert. Bitte erneut prüfen.');
+     state.plan=prepareHoldingUpdates(getModel(),state.update.comparison);
+     return render();
+    }
     if(state.reading)throw Error('Die lokale Erkennung läuft noch.');
     // The two optional dates are supplied in the review itself.
     const rows=state.rows.map(row=>({...row,startDate:null,maturityDate:null}));
@@ -471,9 +525,10 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
     return render();
    }
    if(!['depot','sources'].includes(key)||!state.plan)return;
-   if(mountPreview)throw Error('Nur Vorschau. Der Bestand bleibt unverändert.');
+   if(mountPreview&&(!state.plan.updates||key!=='depot'||!state.update?.current()))
+    throw Error('Nur Vorschau. Der Bestand bleibt unverändert.');
    if(!find('[name=approved]').checked)throw Error('Bitte den geprüften Bestand ausdrücklich bestätigen.');
-   const {draft,groups}=state.plan;
+   const {draft,groups=[]}=state.plan;
    for(const group of groups)for(const {index,account,p} of group.items){
     const row=state.rows[index],bound=state.target?.id??selectedDepots.get(row);
     if(bound&&(account.id!==bound||p.accountId!==bound||!getModel().accounts.some(a=>
@@ -499,7 +554,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
  });
  // The positions wizard hands off only a real account. No inferred transfer,
  // purchase, catalog pricing or wallet data becomes a dated observation.
- return (account,cashOnly,{fromPositions=false}={})=>{
+ function manualHoldings(account,cashOnly,{fromPositions=false}={}){
   const model=getModel();
   if(!account){
    if(hasHoldingsHistory(model)||model.accounts.length)return;
@@ -513,5 +568,14 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   const target={type,id:account.id,account:account.name,provider:provider.name,qualifier,terms:account.cashTerms,
    date:model.openingPositions.find(o=>o.setupObservation)?.asOf};
   return {qualifier,hint:setupTypes[type][3]+' · '+provider.name+' · '+account.name+qualifier,open:()=>open(false,{manualOnly:true,fromPositions,target,cashOnly})};
+ }
+ // Reuse the setup action once the shared chooser is connected. Without
+ // an adapter there is no image update route or fallback to local OCR.
+ manualHoldings.syncEntry=filled=>{
+  if(!mountPreview)return;
+  entryButton.textContent=filled?'Positionen aktualisieren':'Portfolio einrichten';
+  const next=document.getElementById(filled?'dashboardReview':'dashboardRestore');
+  if(entryButton.nextElementSibling!==next)next.before(entryButton);
  };
+ return manualHoldings;
 }

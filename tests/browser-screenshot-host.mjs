@@ -3,8 +3,8 @@
 // git fetch --no-tags --no-recurse-submodules --depth=1 origin b501f29603e94b528c68098346bc3935bc31db06:refs/foliolab/tests/screenshot-727
 // 2. Offline run. The test verifies the pinned commit and all inputs before launch:
 // SETUP_BINARY="$(command -v chromium)" node tests/browser-screenshot-host.mjs
-// Next W07 gate: one explicitly confirmed, source-bound observation must
-// survive reload and undo atomically, rejecting stale revisions and replay.
+// The pinned adapter is synthetic. W07 uses the real wizard, storage and restore.
+import {verifyW07} from './w07-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {replayJournalQuantities} from '../src/transactions.js';
@@ -92,6 +92,7 @@ const types={html:'text/html',js:'text/javascript',css:'text/css',woff2:'font/wo
  svg:'image/svg+xml',png:'image/png',webmanifest:'application/manifest+json'};
 const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking']});
 try{
+ await verifyW07(browser,{inputs,origin,types,fixture,observedSetup});
  for(const width of [320,390])for(const scenario of ['default','positions','empty','balance','quote','twins','restored','unbound','no-port']){
   const injected=!['default','positions'].includes(scenario);
   const twins=['twins','restored','unbound'].includes(scenario);

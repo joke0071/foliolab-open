@@ -1,3 +1,4 @@
+import {observedHoldings,retainsObservations} from './holding-observations.js';
 import {bindHoldingsSetup} from './setup-ui.js';
 import {mountDepotReview} from './flatex-depot-ui.js';
 import {assertCSVPlan} from './csv-plan-audit.js';
@@ -628,7 +629,7 @@ let showSettlements=false;
 try{showSettlements=sessionStorage.getItem(settlementKey)==='1';}catch{/* tab memory only */}
 const settlementToggle=$('accountSettlements');
 function currentHoldings(){
- return settlementView(valuationView(),showSettlements);
+ return observedHoldings(settlementView(valuationView(),showSettlements));
 }
 function showDashboardValue(aggregate,onlySettlements=false){
  if(onlySettlements){
@@ -695,7 +696,7 @@ function syncPortfolioState(){
   const scoped=settlementView(model),available=scoped!==model;
   settlementToggle.closest('.csv-settlements').hidden=!available;
   settlementToggle.checked=showSettlements;
-  const view=showSettlements?model:scoped;
+  const view=observedHoldings(showSettlements?model:scoped);
   showDashboardValue(aggregateValuePresentation(view.positions,totalEUR(view),money),available&&!view.positions.length);
   document.querySelectorAll('.portfolio-unavailable-message').forEach(node=>node.remove());
   document.querySelectorAll('[data-recovery-disabled]').forEach(control=>{control.disabled=false;delete control.dataset.recoveryDisabled;});
@@ -915,6 +916,7 @@ function renderDashboard(){
   const hasPortfolioData=hasOverviewPortfolioData(valuationView())||hasJournalBookings();
   $('dashboardEntry').toggleAttribute('data-filled',hasPortfolioData);
   $('onboarding').classList.toggle('hidden',hasPortfolioData);
+  manualHoldings.syncEntry(hasPortfolioData);
   marketHeader.welcome();
 
   $('dashboardPage').querySelector('.dashboard-history [data-go="history"]').hidden=!hasPortfolioData;
@@ -949,7 +951,7 @@ function renderOverviewChart(wealth=wealthView()){
  if(available&&!periods.childElementCount)periods.innerHTML=renderChartPeriodButtons('wealth','data-mini-range',miniRange);
  if(!available)periods.replaceChildren();
  syncChartPeriodButtons(periods,'data-mini-range',miniRange);
- const scope=[partial?'Bekannte Teilsumme · kein Gesamtwert':'',curve!==view?'Bestandskurve ohne CSV-Verrechnungskonten':''].filter(Boolean).join(' · ');
+ const scope=[partial?'Bekannte Teilsumme · kein Gesamtwert':view.samples[0]?.scopeLabel,curve!==view?'Bestandskurve ohne CSV-Verrechnungskonten':''].filter(Boolean).join(' · ');
  $('miniScope').hidden=!scope;
  $('miniScope').textContent=scope;
  card.querySelector('.dashboard-change').hidden=!available||data.length<2;
@@ -980,7 +982,8 @@ function showPositionDetail(id,requestChart=false){
   const days=positionDetailRanges.get(id)||30;
   const previous=mount.querySelector('.position-period-popover[open]');
   if(previous)closeModal(previous,{restoreFocus:false});
-  mount.innerHTML=positionDetailMarkup(p,model,{esc,money,quant,precise:true})+
+  const display=observedHoldings(model).positions.find(x=>x.id===id);
+  mount.innerHTML=positionDetailMarkup(display,model,{esc,money,quant,precise:true})+
    '<button type="button" class="link-button" data-action="edit-position" data-id="'+esc(p.id)+'">Bearbeiten</button>'+
    '<button type="button" class="danger-link position-direct-remove" aria-label="'+esc(p.name+' löschen')+'" data-action="delete-position" data-id="'+esc(p.id)+'">Position löschen</button>';
   const tools=mount.querySelector('.position-period-more');
@@ -996,7 +999,7 @@ function dateLabel(date){const d=new Date(date+'T12:00:00Z');return Number.isNaN
 let wealthBasis='auto',wealthKey='',wealthCached;
 function wealthView(){
  const model=valuationView();
- const key=JSON.stringify([new Date().toISOString().slice(0,10),wealthBasis,model.positions,model.accounts,model.openingPositions,model.journalEntries,model.bookings,model.walletHistory,model.priceHistories,model.csvSessionHistories,model.csvSessionFX,model.snapshots,model.externalCashFlows]);if(key!==wealthKey){wealthCached=historicalWealthView(model,wealthBasis);wealthKey=key;}return wealthCached;}
+ const key=JSON.stringify([new Date().toISOString().slice(0,10),wealthBasis,model.positions,model.accounts,model.holdingObservations,model.openingPositions,model.journalEntries,model.bookings,model.walletHistory,model.priceHistories,model.csvSessionHistories,model.csvSessionFX,model.snapshots,model.externalCashFlows]);if(key!==wealthKey){wealthCached=historicalWealthView(model,wealthBasis);wealthKey=key;}return wealthCached;}
 const historyBasisPreference='foliolab-open-history-basis';
 let modelHistorySelected=false,modelHistoryKey='',modelHistoryCached;
 let historyChartStyle='auto';
@@ -1069,7 +1072,7 @@ function renderHistoryCard(model,samples,data,basis){
   if(data.length)notes.push('Für die vorhandenen Tage fehlt eine bestätigte Gesamtbewertung.');
  }else{
   const kind={partial:'Teilvermögen',model:'Modellwert'};
-  leftLabel=(kind[basis]||'Gesamtvermögen')+' am '+calendarDateLabel(last.date);
+  leftLabel=(kind[basis]||(last.scopeLabel?'Teilbestand':'Gesamtvermögen'))+' am '+calendarDateLabel(last.date);
   left=money(Number(last.totalEURExact??last.total));
   if(hasPeriod){
    const explainResult=!relative&&gain.bridge?.opening!=null&&!gain.incomingEstimated;
@@ -1224,12 +1227,12 @@ function renderPeriodReturns(period,previous,to,gain){
  const dietz=twr==null&&!gain.raw&&gain.estimated?gain.rate:null;
  const percent=v=>returnFormat.format(v);
  const applied=valid?'Ausgewertete Schlusswerte: '+calendarDateLabel(start)+' – '+calendarDateLabel(end)+'.':'Zwei belegte Schlusswerte fehlen.';
- $('performancePeriod').textContent='Gewählter Zeitraum: '+historyPeriodLabel()+' · '+applied+
+ $('performancePeriod').textContent='Gewählter Zeitraum: '+historyPeriodLabel()+' · '+applied+(period[0]?.scopeLabel?' '+period[0].scopeLabel+'.':'')+
   (valid&&previous?(previous===start?' Der Vortagsschluss schließt den ersten Tag vollständig ein.':' Der Vortagsschluss fehlt. Die Auswertung beginnt später.'):'')+
   (valid&&to&&end<to?' Der letzte belegte Schlusswert liegt vor dem gewählten Ende.':'');
  const annual=rate==null||short?null:'IZF '+percent(rate)+' pro Jahr';
  const result=twr!=null?'TTWROR '+percent(twr):dietz!=null?'Modified Dietz ≈ '+percent(dietz):null;
- $('performanceSummary').textContent=[annual,result].filter(Boolean).join(' · ');
+ $('performanceSummary').textContent=[period[0]?.scopeLabel?'Teilbestand':'',annual,result].filter(Boolean).join(' · ');
  const periodRate=rate==null||!short?null:Math.expm1(Math.log1p(rate)*days/365);
  const moneyWeighted=rate==null?'offen':short?percent(periodRate)+' im Zeitraum':percent(rate)+' pro Jahr';
  const issue=valid?gain.reason:'Start- oder Endbewertung fehlt.';
@@ -1429,6 +1432,7 @@ function renderPositions(){
  $('positionFilters').innerHTML=[['all','Alle'],...(accountFilter?[[filter,'Konto: '+accountFilter.name]]:[]),...providers]
   .map(([id,label])=>'<button class="filter '+(filter===id?'active':'')+'" data-filter="'+esc(id)+'" aria-pressed="'+(filter===id)+'">'+esc(label)+'</button>').join('');
  const closed=closedCSVPositions(valuationView());
+ for(const p of model.positions)if(p.observation&&p.quantityExact!=='0')closed.delete(p.id);
  const small=positionArchiveView==='active'?model.positions.filter(p=>!p.archived&&belowActiveMinimum(p)).length:0;
  if(small)$('positionArchiveHint').textContent+=' Kleine Bestände unter 1,00 € bei Wertpapieren und Krypto oder unter 0,01 € bei Guthaben siehst du in „Alle Positionen“. Summen und Verlauf enthalten sie weiterhin.';
  const scoped=positionListScope(model.positions,{view:positionArchiveView})
@@ -1469,6 +1473,8 @@ function renderPositions(){
   const regularClose=quality.state==='confirmed'&&['etf','stock','fund'].includes(p.kind)&&/\bEOD(?:HD)?\b|Schlusskurs/i.test(source);
   const caption=[provider?.name||'Unbekannt',accountType,quoteDate].filter(Boolean).map(esc).join(' · ');
   const tags=(closed.has(p.id)?'<span class="tag neutral">Geschlossen</span>':'')+(p.archived?'<span class="tag neutral">Archiviert · Bewertung unverändert</span>':'')+'<span class="holding-quantity">'+esc(exactQuantityLabel(p.quantityExact??p.quantity)+' '+(p.symbol||(p.kind==='cash'?p.currency:'Stk.')))+'</span>'+
+   (p.observation?'<span class="tag '+(p.journalQuantity?'warn':'neutral')+'">Stand '+esc(dateLabel(p.observation.asOf))+
+    (p.journalQuantity?' · Historie offen':'')+'</span>':'')+
    (undated.has(p.id)?'<button type="button" class="link-button" data-action="date-legacy-opening" data-id="'+esc(p.id)+'">Datum offen</button>':'')+
    (p.valuationMode==='excluded'?'<span class="tag warn">Nicht doppelt summiert</span>':p.valuationMode==='liability'?'<span class="tag warn">Verbindlichkeit</span>':'')+
    (p.wallet?.enabled?'<span class="tag">Wallet verbunden</span>':p.managementSource==='transactions'?'<span class="tag neutral">Transaktionsbasiert</span>':'')+
@@ -2311,7 +2317,9 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  element.textContent=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
   :hasLocalData?'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.':'Noch kein Backup erstellt.';
- if(model.openingPositions.some(o=>o.setupObservation))
+ if(model.holdingObservations)
+  element.textContent+=' Diese Sicherung enthält Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 8. Ältere Versionen können sie nicht öffnen.';
+ else if(model.openingPositions.some(o=>o.setupObservation))
   element.textContent+=' Diese Sicherung enthält Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 7. Ältere Versionen können sie nicht öffnen.';
 }
 let dialogOpener=null,editorSubmitting=false;
@@ -4950,7 +4958,8 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
     ?unpackCompleteBackup(parsed):{data:parsed,configuration:null};
   const importReport={};
   const imported=safeImport(unpacked.data,{migrate:true,report:importReport});
-  if(!confirm('Backup mit '+imported.positions.length+' Positionen und '+imported.providers.length+' Anbietern wiederherstellen? Der aktuelle Datenbestand wird ersetzt.'))return;
+  const loss=model?.holdingObservations&&!retainsObservations(model,imported)?' Auch bestätigte Bestandsnachweise gehen dabei verloren.':'';
+  if(!confirm('Backup mit '+imported.positions.length+' Positionen und '+imported.providers.length+' Anbietern wiederherstellen? Der aktuelle Datenbestand wird ersetzt.'+loss))return;
   const configuration=decideImportedConfiguration(unpacked.configuration);
   openModal($('restoreProgress'));
   if(loadFailure&&portfolioStore.isIndexedDB){
@@ -5057,6 +5066,8 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
           if(accepted)applyImportedConfiguration(accepted);
           location.reload();return;
         }
+        if(model.holdingObservations&&!retainsObservations(model,imported)&&!confirm('Dieses Backup ersetzt auch bestätigte Bestandsnachweise. Trotzdem wiederherstellen?'))
+          throw Error('Wiederherstellung abgebrochen.');
         // Before overwriting meaningful local data, offer a rollback backup.
         // On a fresh device with no holdings yet, no rollback is required.
         if(model.providers.length||model.positions.length||model.snapshots.length){
@@ -5315,6 +5326,8 @@ const manualHoldings=bindHoldingsSetup($('setupDialog'),{
   if(busy||saving||loadFailure||revision!==portfolioStore.revision||baseline!==JSON.stringify(model))
    throw Error('Datenstand geändert oder gerade in Bearbeitung. Bitte die Einrichtung erneut öffnen.');
   // Reuse the existing zero-booking evidence undo, including the pristine before-image.
+  if(draft.holdingObservations?.length>(model.holdingObservations?.length||0)&&!portfolioStore.isIndexedDB)
+   throw Error('Für die gemeinsame Rücknahme bitte zuerst unter „Mehr“ den transaktionalen Speicher aktivieren.');
   if(manual)return saveBookingOperation(draft,'import',0,'Bestand gespeichert');
   await save(draft);
  },

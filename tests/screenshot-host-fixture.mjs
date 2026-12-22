@@ -10,6 +10,7 @@ import {readAnswer} from '/packages/screenshot-preview/contract.js';
 export function bindHoldingsSetup(dialog,options){
  const {getModel,getRevision}=options;
  const probe=window.probe;
+ const bindings=confirmedSource?.bindings;
  const revision=()=>getRevision()+':'+probe.revision;
  const review=watchObservation(probe,confirmedSource,getModel,revision);
  function mount({signal,select,discard}){
@@ -54,11 +55,11 @@ export function bindHoldingsSetup(dialog,options){
     // Collect only validated replies from this live selection. Never deliver a partial batch.
     const started=reply.selection,current=transport.selection?.();
     if(!current||!started||started.generation!==current.generation||current.generation.aborted||
-       current.images.length!==started.images.length||!setup&&current.images.length!==1)return;
+       current.images.length!==started.images.length||!bindings&&!setup&&current.images.length!==1)return;
     const active=current.images[image-1];
     if(active?.image!==image||active.status!=='reading'||active.source!==started.images[image-1].source)return;
     const {rows,coverage}=readAnswer({status:200,text:reply.text},image);
-    if(!setup&&rows.length!==1)return;
+    if(!bindings&&!setup&&rows.length!==1)return;
     const batch=batches.get(current.generation)??new Map();
     batches.set(current.generation,batch);
     batch.set(image,{source:active.source,items:rows.map((row,i)=>({
@@ -69,7 +70,7 @@ export function bindHoldingsSetup(dialog,options){
     const view=compare(getModel(),current.images.flatMap(item=>batch.get(item.image).items));
     // Capture the authoritative comparison before any UI or test observer
     // can see it. Never issue from a callback argument or a rendered row.
-    issued={receive,view,snapshot:JSON.stringify(view),confirmedSource};
+    issued={receive,view,snapshot:JSON.stringify(view),confirmedSource,confirmedSources:bindings};
     probe.lastView=view;
     if(probe.holdDelivery)return;
     takeMatch();
@@ -79,10 +80,11 @@ export function bindHoldingsSetup(dialog,options){
      const chosen=issued;
      // #727 clears the picker after delivery. The host selection lasts
      // until a real replacement or the end of this dialog step.
-     if(comparison)review(takeMatch(),chosen,()=>!signal.aborted&&chosen.receive===selection);
+     if(!bindings&&comparison)review(takeMatch(),chosen,()=>!signal.aborted&&chosen.receive===selection);
      queueMicrotask(()=>{
       if(signal.aborted||issued!==chosen||receive)return;
-      cancel.click();root.hidden=!comparison;
+      if(!bindings)cancel.click();
+      root.hidden=!comparison;
       summary.hidden=comparison;
      });
     }
@@ -123,5 +125,6 @@ export function bindHoldingsSetup(dialog,options){
   },{once:true});
   return ()=>issued;
  }
+ if(bindings)return original(dialog,options,mount);
  return original(dialog,{...options,getRevision:revision,commit:()=>{probe.commits++;throw Error('Read-only');}},mount);
 }

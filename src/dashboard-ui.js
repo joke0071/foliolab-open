@@ -108,13 +108,15 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
     let providerNote=accounts.length+(accounts.length===1?' Konto':' Konten');
     if(summaryAccount)providerNote=summaryAccount.name+' · '+positionCount(items.length);
     else if(items.length&&!accounts.every(({account,positions})=>simpleCashHolding(account,positions)))providerNote+=' · '+positionCount(items.length);
+    const evidence=p=>p.observation?'<small>'+esc('Stand '+calendarDateLabel(p.observation.asOf)+
+     (p.observationConflict?' · Journalbestand prüfen':p.journalQuantity?' · Historie und Einstand offen':''))+'</small>':'';
     const rows=populated.map(({account,positions})=>{
       const cash=simpleCashHolding(account,positions);
       if(cash){
         const id=esc(cash.id),opened=expandedPositions.has(cash.id),balance=cash.cashOpenFrom?'Kontostand offen':money(Number(cash.quantityExact??cash.quantity),cash.currency);
         return '<details class="provider-account provider-position-accordion simple-cash-account" data-asset-kind="cash" data-position-id="'+id+'"'+(opened?' open':'')+'>'+
           '<summary class="provider-holding" aria-label="'+esc(account.name)+': Kontodetails '+(opened?'einklappen':'aufklappen')+'"><span class="simple-cash-label"><strong>'+accountMark(account.name,accountPalette(positions),esc)+esc(account.name)+'</strong>'+
-          '<small>'+esc(cash.currency)+(cash.archived?' · Archiviert':'')+'</small>'+(cashTermsAccountHint(account,esc)||'<span class="liquidity-status liquidity-unknown">Verfügbarkeit nicht hinterlegt</span>')+'</span>'+
+          '<small>'+esc(cash.currency)+(cash.archived?' · Archiviert':'')+'</small>'+evidence(cash)+(cashTermsAccountHint(account,esc)||'<span class="liquidity-status liquidity-unknown">Verfügbarkeit nicht hinterlegt</span>')+'</span>'+
           '<span class="provider-holding-right"><strong>'+esc(balance)+'</strong><span class="provider-position-chevron" aria-hidden="true"></span></span></summary>'+
           (cash.cashOpenFrom?'<p class="small-help">Journalteilbetrag '+esc(money(Number(cash.quantityExact),cash.currency))+'. Offene Geldbewegungen mit dem Kontoauszug abgleichen.</p>':'')+
           (cash.currency!=='EUR'?'<p class="small-help">Bewertung: '+esc(aggregateValuePresentation(positions,valueEUR(cash),money).value)+'</p>':'')+
@@ -132,7 +134,7 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
         const value=positionValueLabel(p,valueEUR(p),money);
         const label=[p.name,quantity,value,share.name,'Position ansehen'].join(' · ');
         return '<button type="button" class="provider-holding has-account-allocation asset-jump" data-position-id="'+esc(p.id)+'" data-asset-kind="'+esc(p.kind)+'" aria-label="'+esc(label)+'">'+
-         '<span class="provider-holding-name">'+esc(p.name)+'<small>'+esc(quantity)+'</small></span>'+
+         '<span class="provider-holding-name">'+esc(p.name)+'<small>'+esc(quantity)+'</small>'+evidence(p)+'</span>'+
          '<span class="provider-holding-right"><strong>'+esc(value)+'</strong>'+renderAccountAllocation(share,esc)+'</span></button>';
       }).join('');
       let head='';
@@ -214,7 +216,7 @@ function coverageLabel(s){
   return 'Bekannte Teilsumme · '+(price?'historische Kurse unvollständig':'Daten unvollständig');
  }
  if(s.evidenceKind==='checkpoint')return 'Einzelner Kontrollpunkt';
- if(s.coverage==='reconstructed')return '';
+ if(s.coverage==='reconstructed')return s.scopeLabel||'';
  return [...new Set(String(s.detail||'').split(' · ').map(v=>v.trim().replace(/\s+/g,' ')).filter(Boolean))].slice(0,1).join('');
 }
 

@@ -1,10 +1,12 @@
+import {checkISIN,holdingInstrument,observedHoldings,validateHoldingObservations} from './holding-observations.js';
 import {ambiguousNumber} from './setup-images.js';
 import {createPosition,safeImport,POSITION_CURRENCIES} from './model.js';
 import {appendOnboardingAccount} from './asset-wizard-core.js';
 import {providerExact} from './onboarding-suggestions.js';
 import {captureOpenings,validCalendarDate,ledgerQuantityAudit} from './transactions.js';
 import {localToday,normalizeCashTerms} from './cash-terms.js';
-import {units,exact} from './decimal.js';
+import {units,exact,SCALE} from './decimal.js';
+import {historicalJournalReplay,historicalQuantityRows} from './historical-position-value.js';
 import {positionValuation,signedPositionValueExact} from './fx-state.js';
 import {rebuildAssets} from './assets.js';
 
@@ -57,15 +59,6 @@ export function possibleOverlap(a,b){
  if(a.type==='etf'&&!sameFund(a,b))return false;
  if(a.type==='crypto'&&norm(a.symbol)!==norm(b.symbol))return false;
  try{return setupNumber(a.quantity)===setupNumber(b.quantity);}catch{return false;}
-}
-
-function checkISIN(code){
- if(!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(code))return false;
- const digits=code.replace(/[A-Z]/g,c=>String(parseInt(c,36)));
- return [...digits].reverse().reduce((sum,x,i)=>{
-  const n=Number(x)*(i%2+1);
-  return sum+n-(n>9?9:0);
- },0)%10===0;
 }
 
 export const reportedValue=row=>row.reportedCurrency?row.reported+' '+row.reportedCurrency:row.reported;
@@ -143,7 +136,7 @@ export function prepareDepotAddition(source,{date,rows,images=[]},accountId){
  return planHoldings(source,{date,rows},{account,provider});
 }
 
-function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},target,selectedAccounts=[]){
+function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},target,selectedAccounts=[],observation=false){
  if(!validCalendarDate(date)||date>localToday())throw Error('Bitte den belegten Stichtag bis heute angeben.');
  if(target&&source.openingPositions.some(o=>o.setupObservation&&o.asOf!==date))
   throw Error('Weitere Bestandsnachweise benötigen denselben Stichtag wie bei der Einrichtung.');
@@ -182,7 +175,7 @@ function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},t
      [provider]=providers;[prior]=accounts;
     }
    }
-   if(prior&&(cash&&!target||prior.type!==accountType))throw Error('Dieser Kontoname ist vergeben. Jeden Vertrag einzeln benennen.');
+   if(prior&&(cash&&!target&&(!observation||savingsObservationType(draft,prior)!==row.type)||prior.type!==accountType))throw Error('Dieser Kontoname ist vergeben. Jeden Vertrag einzeln benennen.');
    const cashTerms=fixed?{version:1,fixedTerm:true,status:'unknown',outcome:'unconfirmed',
     startDate:row.startDate||null,maturityDate:row.maturityDate||null}:null;
    // A stated rate is evidence for that day only. It does not date the contract.
@@ -206,13 +199,16 @@ function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},t
    // the explicit correction dialog, preserving the original dated observation.
    const p=createPosition({providerId:account.providerId,accountId:account.id,kind:cash?'cash':row.type,
     managementSource:'transactions',
-    name,symbol,isin,currency,quantity,price:price??'0',
+    name,symbol,isin,currency,quantity:observation?'0':quantity,price:price??'0',
     fxRate:currency!=='EUR'&&row.fx?.trim()?setupNumber(row.fx):null,
     quoteSource:!cash&&price?'Bestandsnachweis':null,quoteAsOf:!cash&&price?date:null,
     priceStatus:price?null:'Kurs fehlt – Bewertung offen',
     notes:[network?'Netzwerk: '+network:'',crypto&&partial?'Teilbestand am '+date:'',
      row.rounded?'Gerundete Menge am '+date:''].filter(Boolean).join(' · ')},draft);
    draft.positions.push(p);
+   // The new position is only an identity for a later CSV. No observed
+   // quantity becomes an opening lot, not even temporarily in the journal.
+   if(observation)continue;
    if(!groups.has(providerName))groups.set(providerName,{name:providerName,items:[],warnings:[]});
    const group=groups.get(providerName);
    group.items.push({p,account,network,index,value:price?signedPositionValueExact(p):null});
@@ -231,7 +227,7 @@ function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},t
  const added=new Set(draft.positions.slice(source.positions.length).map(p=>p.id));
  captureOpenings(draft,{positionIds:added,preserveExisting:true});
  for(const opening of draft.openingPositions){
-  if(!added.has(opening.positionId))continue;
+  if(observation||!added.has(opening.positionId))continue;
   opening.asOf=date;
   opening.setupObservation=true;
  }
@@ -248,4 +244,182 @@ function planHoldings(source,{date,rows,depotTotal='',partial=false,images=[]},t
   }
  }
  return {draft,groups:[...groups.values()]};
+}
+
+const historyIssue='Stichtag mit Historie abgleichen',sumIssue='Kontrollsumme prüfen';
+const tokenIssue='Zuordnung zum bisherigen Bestand prüfen',multipleIssue='Mehrere mögliche Zuordnungen';
+
+// #727 only knows the network of setup tokens. Resolve that specific ambiguity
+// before comparing a later quantity. All previously opaque peers of the same
+// ticker must have a bound W07 identity, even when their notes name a chain.
+function tokenContext(model,current){
+ const setup=new Set(model.openingPositions.filter(o=>o.setupObservation).map(o=>o.positionId));
+ const latest=new Map(model.holdingObservations?.map(o=>[o.positionId,o.instrument]));
+ return (account,symbol,instrument,issue)=>{
+  const peers=current.positions.filter(p=>p.accountId===account.id&&norm(p.symbol)===norm(symbol));
+  const opaque=peers.filter(p=>!setup.has(p.id));
+  if(!opaque.length||opaque.some(p=>!latest.has(p.id)))return false;
+  const known=peers.filter(p=>setup.has(p.id)).map(p=>holdingInstrument(p,account));
+  if(known.some(id=>!id))return false;
+  const confirmed=opaque.map(p=>latest.get(p.id));
+  if([...known,...confirmed].filter(id=>id===instrument).length!==1)return false;
+  const count=opaque.length+known.filter(id=>id===instrument).length;
+  return issue===(count===1?tokenIssue:multipleIssue);
+ };
+}
+
+function sameTotalAccount(a,b){
+ return norm(a.account)===norm(b.account)&&(norm(a.provider)===norm(b.provider)||
+  providerExact(a.provider)&&providerExact(a.provider)===providerExact(b.provider));
+}
+
+// Recheck only the dependent #727 checksum warning. Every contributing
+// ETF row must have passed the independent binding and date checks first.
+function recheckTotal(total,lines,date){
+ const {row:r,issues}=total;
+ if(total.status!=='review'||total.coverage!=='complete'||r.type!=='total'||r.date!==date||
+    issues?.length!==1||issues[0]!=='Summe nicht prüfbar'||r.uncertain?.length!==0||
+    r.reported?.state!=='exact'||!lines.some(({item})=>item.issues?.includes(historyIssue)))return false;
+ let sum=0n;
+ try{
+  for(const {item,row} of lines){
+   if(row.reason||!row.status||row.type!=='etf'||row.currency!==r.reportedCurrency||
+      item.coverage!=='complete'||!row.price||setupNumber(row.price)!==row.price||
+      item.issues.at(-1)!==sumIssue||row.accountId!==lines[0].row.accountId)return false;
+   const product=units(row.quantity)*units(row.price);
+   if(product%SCALE||exact(product/SCALE)!==item.value||
+      item.row.reported&&(item.row.reportedCurrency!==row.currency||item.row.reported.exact!==item.value))return false;
+   sum+=product/SCALE;
+  }
+  return exact(sum)===r.reported.exact;
+ }catch{return false;}
+}
+
+// The adapter supplies the verified #727 comparison and, separately, local
+// account/position bindings by item ID. Never accept IDs from an image row.
+// A null position is an explicit proposal for a new identity in that account.
+export function compareHoldingUpdates(model,view,bindings,targetId){
+ const {date,items,totals}=view;
+ if(view.busy||view.closed||!Array.isArray(items)||!items.length||items.length>8*32||
+    !Array.isArray(totals)||!validCalendarDate(date)||date>localToday()||
+    new Set(items.map(item=>item.id)).size!==items.length)
+  throw Error('Bitte Bildauswahl und gemeinsamen Stichtag prüfen.');
+ validateHoldingObservations(model);
+ const current=observedHoldings(model),resolveToken=tokenContext(model,current);
+ let replay;
+ const previous=new Map(model.openingPositions.map(o=>[o.positionId,o.asOf]));
+ const lastBooking=new Map(),laterPostings=new Set(),seen=new Set(),groups=new Map(),accountDays=new Map();
+ for(const p of current.positions){
+  const day=p.observation?.asOf||previous.get(p.id);
+  if(day>(accountDays.get(p.accountId)||''))accountDays.set(p.accountId,day);
+ }
+ for(const entry of model.journalEntries)for(const {positionId,quantityDeltaExact} of entry.postings){
+  if(entry.date>=date)laterPostings.add(positionId);
+  if(quantityDeltaExact!=null&&entry.date>(lastBooking.get(positionId)||''))lastBooking.set(positionId,entry.date);
+ }
+ const rows=items.map(item=>{
+  const {row:r,image,id,issues,status}=item;
+  const row={image,name:r.name||r.account,account:r.account,provider:r.provider,partial:item.coverage!=='complete'};
+  const skip=reason=>Object.assign(row,{reason});
+  const binding=Object.hasOwn(bindings,id)&&bindings[id];
+  const type=Object.hasOwn(setupTypes,r.type)&&setupTypes[r.type];
+  if(!type||!binding||!Number.isInteger(image)||image<1||image>8||r.date!==date||
+     !r.account?.trim()||!Array.isArray(issues)||!Array.isArray(r.uncertain)||r.uncertain.length||
+     !POSITION_CURRENCIES.includes(r.currency)||!r.quantity||
+     [r.quantity,r.price,r.reported,r.rate].some(v=>v!=null&&v.state!=='exact'))
+   return skip('Angaben oder Zuordnung prüfen.');
+  if(status==='duplicate')return skip('Überschneidung · nur einmal gezählt.');
+  const checkSum=status==='review'&&r.type==='etf'&&issues.at(-1)===sumIssue&&
+   totals.some(t=>t.status==='review'&&sameTotalAccount(t.row,r));
+  const findings=checkSum?issues.slice(0,-1):issues;
+  const historyOnly=status==='review'&&findings.length===1&&findings[0]===historyIssue;
+  const tokenReview=status==='review'&&r.type==='crypto'&&findings.length===1&&[tokenIssue,multipleIssue].includes(findings[0]);
+  if(!historyOnly&&!tokenReview&&(findings.length||!checkSum&&!['changed','same','price','new'].includes(status)))
+   return skip(issues.join(' ')||'Angaben prüfen.');
+  const {providerId,accountId,positionId}=binding;
+  const {accounts,providers,ambiguous}=holdingMatches(model,r.provider,r.account);
+  const a=accounts.find(a=>a.id===accountId&&a.providerId===providerId);
+  const provider=providerExact(r.provider);
+  if(norm(r.provider)!==norm(type[0])&&(!provider||provider!==providerExact(type[0]))||targetId&&accountId!==targetId||
+     !providers.some(p=>p.id===providerId)||!a||a.type!==type[2])
+   return skip('Konto oder Anbieter nicht eindeutig zugeordnet.');
+  if(date<accountDays.get(accountId)){
+   row.prior=accountDays.get(accountId);
+   return skip('Älter als der bestätigte Stand dieses Kontos.');
+  }
+  const cash=type[2]==='savings',crypto=r.type==='crypto';
+  const instrument=cash?r.type:crypto?JSON.stringify([r.symbol?.toUpperCase(),norm(r.network)]):r.isin;
+  if(cash&&(r.currency!=='EUR'||a.currency!=='EUR'||Boolean(a.cashTerms?.fixedTerm)!==(r.type==='fixed')||
+      ['startDate','maturityDate'].some(k=>r[k]&&r[k]!==a.cashTerms?.[k])||
+      r.rate&&r.rate.exact!==a.interestTerms?.rates.at(-1)?.annualRateExact)||
+     crypto&&(!r.symbol||!r.network)||r.type==='etf'&&(!checkISIN(r.isin)||binding.isin!==r.isin))
+   return skip('Kennung, Netzwerk oder Vertrag prüfen.');
+  if(tokenReview&&(ambiguous||!resolveToken(a,r.symbol,instrument,findings[0])))return skip(findings[0]);
+  const candidates=current.positions.filter(p=>p.accountId===accountId&&(cash||
+   (crypto?norm(p.symbol)===norm(r.symbol)&&(!holdingInstrument(p,a)||holdingInstrument(p,a)===instrument):sameFund(p,r))));
+  const p=candidates[0];
+  const isNew=positionId===null;
+  if(isNew?(ambiguous||status!=='new'||candidates.length||cash&&savingsObservationType(model,a)!==r.type):
+     candidates.length!==1||p.id!==positionId||p.currency!==r.currency||p.archived||
+     holdingInstrument(p,a)!==instrument||p.observationConflict&&date<=lastBooking.get(p.id))
+   return skip('Position nicht eindeutig zugeordnet.');
+  let quantity;
+  try{quantity=setupNumber(r.quantity.exact);}catch{return skip('Menge prüfen.');}
+  if(quantity!==r.quantity.exact)return skip('Menge prüfen.');
+  const key=JSON.stringify([accountId,instrument]);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(row);
+  Object.assign(row,{providerId,accountId,positionId,instrument,quantity,price:r.price?.exact,
+   currency:r.currency,isin:r.isin,symbol:r.symbol,network:r.network,type:r.type});
+  if(isNew)return Object.assign(row,{status:'new',selected:item.selected===true});
+  seen.add(p.id);
+  const history=lastBooking.get(p.id);
+  const prior=[p.observation?.asOf,previous.get(p.id),p.depotStatement?.date,history].filter(Boolean).sort().at(-1);
+  if(!prior||laterPostings.has(p.id)||historyOnly&&!history&&!p.observation)
+   return skip('Stichtag mit Historie abgleichen.');
+  if(historyOnly&&!p.observation){
+   replay??=historicalJournalReplay(model);
+   const [basis]=historicalQuantityRows(model,p.id,[history],replay);
+   if(basis.quantityExact!==p.quantityExact)return skip(historyIssue);
+  }
+  const before=p.quantityExact,delta=exact(units(quantity)-units(before));
+  const price=p.priceExact;
+  Object.assign(row,{prior,before,delta,previousPrice:price,name:p.name});
+  if(date<prior)return skip('Älter als der bestätigte Stand.');
+  if(date===prior)return skip(delta==='0'?'Bereits bestätigt.':'Widerspruch am selben Stichtag.');
+  const change=delta!=='0'?'changed':row.price&&row.price!==price?'price':'same';
+  return Object.assign(row,{status:change,selected:item.selected===true&&change==='changed'});
+ });
+ for(const group of groups.values())if(group.length>1)for(const row of group){
+  row.reason='Überlappende Angaben klären.';row.selected=false;
+ }
+ for(const total of totals){
+  if(total.status==='total')continue;
+  const lines=items.map((item,i)=>({item,row:rows[i]})).filter(({item})=>
+   item.status!=='duplicate'&&sameTotalAccount(total.row,item.row));
+  if(recheckTotal(total,lines,date))continue;
+  for(const {row} of lines){
+   row.reason||=sumIssue;row.selected=false;seen.delete(row.positionId);
+  }
+ }
+ return {date,rows,missing:model.positions.filter(p=>!seen.has(p.id)&&(!targetId||p.accountId===targetId)).length};
+}
+
+export function prepareHoldingUpdates(model,comparison){
+ const {date}=comparison;
+ const rows=comparison.rows.filter(r=>r.selected===true&&!r.reason);
+ if(!rows.length)throw Error('Bitte mindestens eine Änderung oder einen neueren Stichtag auswählen.');
+ const additions=rows.filter(r=>r.status==='new');
+ const draft=additions.length?planHoldings(model,{date,rows:additions},null,[],true).draft:structuredClone(model);
+ let index=model.positions.length;
+ for(const row of rows){
+  const p=row.status==='new'?draft.positions[index++]:draft.positions.find(p=>p.id===row.positionId);
+  const account=draft.accounts.find(a=>a.id===row.accountId);
+  if(!p||p.providerId!==row.providerId||holdingInstrument(p,account)!==row.instrument)
+   throw Error('Zuordnung geändert. Bitte erneut prüfen.');
+  (draft.holdingObservations??=[]).push({positionId:p.id,providerId:p.providerId,accountId:p.accountId,
+   instrument:row.instrument,asOf:date,quantityExact:row.quantity});
+ }
+ safeImport(draft);
+ return {draft,updates:rows};
 }
