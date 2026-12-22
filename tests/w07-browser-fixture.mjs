@@ -1,8 +1,6 @@
-// Used by browser-screenshot-host.mjs with the same offline #727 chooser.
-// Only synthetic screenshots and a fixed, independent local source mapping.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {journal,csv,proposal,isin,date,amount,start,end,next,fund,token,newIsin,withPrices} from './w07-fixture.mjs';
+import {journal,csv,isin,date,amount,start,end,next,fund,token,newIsin,withPrices} from './w07-fixture.mjs';
 import {blankModel} from '../src/model.js';
 import {prepareHoldings} from '../src/setup-holdings.js';
 import {replayJournalQuantities} from '../src/transactions.js';
@@ -18,35 +16,31 @@ function mixedSelection(fixture){
   {...fixed,rate:'2.5'},{...fixed,account:'Vertrag B',maturityDate:'2025-12-31'},token,{...token,symbol:'XYZ'}
  ]}).draft;
  model.settings.autoRefresh='off';
- const {bindings}=proposal(model,[{},{index:1},{index:2},{index:3}]);
- bindings['2-1']=bindings['1-3'];delete bindings['1-3'];
  const first=structuredClone(fixture('newBalance')),second=structuredClone(first);
  first.rows.push(...fixture('mixed').rows.slice(2,4).map(row=>({...row,date})));
  second.rows.push({...second.rows[0],...token,provider:'Ledger',box:[10,300,900,450],isin:null,quantity:amount('2')});
- return {model,bindings,answers:[first,second]};
+ return {model,answers:[first,second]};
 }
 
 function reviewSelection(fixture,entry){
  const model=entry==='mixedSum'?withPrices(journal({settled:true})):
   entry==='sum'?journal():prepareHoldings(blankModel(),{date:start,rows:[entry==='token'?token:fund]}).draft;
  model.settings.autoRefresh='off';
- const {bindings}=proposal(model),answer=structuredClone(fixture('newBalance')),row=answer.rows[0];
+ const answer=structuredClone(fixture('newBalance')),row=answer.rows[0];
  answer.coverage='complete';
  if(entry==='sum'||entry==='mixedSum'){
   if(entry==='mixedSum'){
-   bindings['1-1']={...bindings['1-0'],positionId:null,isin:newIsin};
    answer.rows.push({...row,box:[10,245,980,450],isin:newIsin,name:'Zweiter Fonds',quantity:amount('2'),price:amount('51')});
   }
   row.price=amount('50');
   answer.rows.push({...fixture('mixed').rows[1],box:[10,455,980,530],date,reported:amount(entry==='sum'?'601':'703')});
  }else{
-  bindings['1-0'].positionId=null;
   row.quantity=amount('2');
   if(entry==='scope'){
-   withPrices(model);row.isin=bindings['1-0'].isin=newIsin;row.name='Zweiter Fonds';
+   withPrices(model);row.isin=newIsin;row.name='Zweiter Fonds';
   }else Object.assign(row,{type:'crypto',provider:'Ledger',account:token.account,name:'Token B',isin:null,symbol:'BBB',network:'Ethereum'});
  }
- return {model,bindings,answers:[answer]};
+ return {model,answers:[answer]};
 }
 
 function checkMixedSum(before,after){
@@ -69,24 +63,20 @@ function checkMixedSum(before,after){
  assert.deepEqual([portfolioTwr(after,start,date),portfolioXirr(after,start,date)],[null,null]);
 }
 
-export async function verifyW07(browser,{inputs,origin,types,fixture,observedSetup}){
+export async function verifyW07(browser,{origin,types,fixture}){
  for(const [width,entry] of [[390,'scope'],[390,'token'],[390,'sum'],[390,'mixedSum'],[768,'mixed'],[1280,'more'],[390,'positions'],[320,'dashboard']]){
   const context=await browser.newContext({viewport:{width,height:840},hasTouch:true,offline:true,serviceWorkers:'block'});
   const mixed=entry==='mixed',seed=journal();
   const reviewCase=['scope','token','sum','mixedSum'].includes(entry);
-  const {model,bindings,answers}=reviewCase?reviewSelection(fixture,entry):mixed?mixedSelection(fixture):{model:seed,...proposal(seed)};
-  if(!reviewCase)bindings['2-0']=bindings['1-0'];
+  const {model,answers}=reviewCase?reviewSelection(fixture,entry):mixed?mixedSelection(fixture):{model:seed};
   const errors=[],password='synthetic-w07-password';
   await context.route('**/*',route=>{
    const request=route.request(),u=new URL(request.url()),path=u.pathname.slice(1)||'index.html';
    if(u.origin===origin&&request.method()==='GET'&&!request.postData()){
     const js={contentType:types.js};
     if(path==='seed')return route.fulfill({contentType:types.html,body:'<!doctype html>'});
-    if(path==='src/setup-ui.js')return route.fulfill(u.search==='?original'?{...js,body:observedSetup}:{...js,path:'tests/screenshot-host-fixture.mjs'});
-    if(path==='w07-etf-proof.js')return route.fulfill({...js,path:'tests/w07-etf-proof.mjs'});
-    if(path==='fixture-source.js')return route.fulfill({...js,body:'export default '+JSON.stringify({bindings})});
-    if(inputs.has(path))return route.fulfill({...js,body:inputs.get(path)});
-    if(/^(index\.html|styles\.css|manifest\.webmanifest|src\/[\w-]+\.js|src\/fonts\/[\w-]+\.woff2|icons\/[\w.-]+)$/.test(path))
+    if(path==='src/screenshot-preview/service.js')return route.fulfill({...js,path:'tests/screenshot-synthetic.mjs'});
+    if(/^(index\.html|styles\.css|manifest\.webmanifest|src\/(?:screenshot-preview\/)?[\w-]+\.js|src\/fonts\/[\w-]+\.woff2|icons\/[\w.-]+)$/.test(path))
      return route.fulfill({path,contentType:types[path.split('.').at(-1)]});
    }
    errors.push(request.method()+' '+u.pathname);return route.abort();
@@ -137,7 +127,7 @@ export async function verifyW07(browser,{inputs,origin,types,fixture,observedSet
    },w))});
    const files=[await picture(200),await picture(180)];
    async function choose(p,selected){
-    const panel=p.locator('[data-offline-selection]');
+    const panel=p.locator('[data-screenshot-selection]');
     const button=name=>panel.getByRole('button',{name,exact:true});
     const [chooser]=await Promise.all([p.waitForEvent('filechooser'),button('Bilder auswählen').tap()]);
     const count=()=>p.evaluate(()=>probe.calls.length),initial=await count();
@@ -190,6 +180,20 @@ export async function verifyW07(browser,{inputs,origin,types,fixture,observedSet
       await cancel(p);return;
      }
      assert.match(await summary.innerText(),pattern);
+     if(entry==='mixedSum'){
+      for(const index of [1,0]){
+       const choice=summary.locator('[name=update-'+index+']');
+       assert.equal(await summary.locator('input:checked').count(),2);
+       await choice.uncheck();
+       await action(p,'review').tap();
+       assert.equal(await el('[name=approved],[data-setup=depot]').count(),0);
+       assert.match(await el('#setupDialog > .setup-body > [role=alert]').innerText(),/Kontrollsumme/);
+       assert.equal(await choice.isChecked(),false);
+       assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+       assert.deepEqual(await read(),before);
+       await choice.check();
+      }
+     }
      await action(p,'review').tap();
      if(entry==='mixedSum')assert.deepEqual(await read(),before);
      await el('[name=approved]').check();
@@ -223,8 +227,6 @@ export async function verifyW07(browser,{inputs,origin,types,fixture,observedSet
      p.once('dialog',d=>d.accept());await open.setFiles(file);
      await p.waitForFunction(()=>document.getElementById('toast').textContent.includes('wiederhergestellt'));
      assert.deepEqual((await read()).data,saved.data);
-     // Bind to the restored local ID, independently of the mocked picture.
-     if(entry!=='mixedSum')bindings['1-0'].positionId=saved.data.positions[1].id;
      await start(p);
      if(entry==='scope'||entry==='mixedSum'){
       assert.match(await el('#miniScope').innerText(),/Teilbestand.*Gesamtportfolio offen/);
@@ -237,7 +239,7 @@ export async function verifyW07(browser,{inputs,origin,types,fixture,observedSet
       assert.match(await el('#performanceSummary').textContent(),entry==='scope'?/Teilbestand.*TTWROR 10,00/:/Teilbestand.*TTWROR 5,00/);
       assert.match(await el('#performancePeriod').textContent(),/08.01.2025.*01.03.2025.*Teilbestand/);
       console.log(entry==='scope'?'PASS W07 #727 new ETF, export, undo, restore, dashboard + history scoped, TTWROR 10.00%':
-       'PASS W07 #727 mixed ETF 702 accepted, 703 blocked, journal + FIFO + flows unchanged, export, undo, restore, scoped TTWROR 5.00%');
+       'PASS W07 #727 mixed ETF 702 both subsets blocked without writes, full selection accepted, 703 blocked, journal + FIFO + flows unchanged, export, undo, restore, scoped TTWROR 5.00%');
      }else{
       await p.evaluate(values=>Object.assign(probe.answers[0].rows[0],values),{date:next,quantity:amount('3'),network:'Solana'});
       await submit(null);assert.deepEqual((await read()).data,saved.data);
@@ -263,7 +265,7 @@ export async function verifyW07(browser,{inputs,origin,types,fixture,observedSet
     await action(p,'review').tap();await action(p,'back').tap();
     await el('#setupManual summary').tap();
     p.once('dialog',d=>d.accept());await select();
-    assert.equal(await el('[data-offline-selection],#setupComparison').count(),0);
+    assert.equal(await el('[data-screenshot-selection],#setupComparison').count(),0);
     await el('#setupDialog [name=date]').fill(date);
     await el('#setupDialog [name=name]').fill('Ergänzung');
     await el('#setupDialog [name=quantity]').fill('3');

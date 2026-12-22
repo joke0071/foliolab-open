@@ -8,11 +8,36 @@ Vergleich `issued.confirmedSources[item.id]` mit lokal bestätigten
 `providerId`, `accountId`, `positionId` und bei ETF `isin`. Eine explizite
 `positionId: null` ist nur bei einer eindeutig neuen Position in einem bereits
 zugeordneten Konto zulässig. Die Zuordnung darf nicht aus der Bildantwort
-stammen. Die ältere Einzelvorschau bleibt schreibgeschützt. Im Stand von #735
-kommt der Adapter aus dem Offline-Test von #727. Die Anbindung des produktiven
-Bilddienstes bleibt offen. Die Abnahme der manuellen Eingabe und der CSV
-auf dem Dashboard folgt getrennt in #690. Die Freigabebedingungen von
-#686 und #687 bleiben unverändert.
+stammen. Im Wizard erzeugt `src/screenshot-preview/adapter.js` die Zuordnung
+aus dem aktuellen Modell. Bei fehlendem Kontonamen muss ein passendes
+lokales Konto ausdrücklich gewählt werden. Gleichnamige Depots haben
+getrennte Optionen. Die Auswahl bleibt an die ursprüngliche Revision gebunden.
+Die Freigabebedingungen von #686 und #687 bleiben unverändert.
+
+## Lokale Integration ohne Dienst
+
+Der Wizard lädt die optionalen Module beim Öffnen. `service.js` liefert
+standardmäßig `null`. Ohne Transport gibt es weder Dateiauswahl noch Versand.
+Manuell, CSV und Wiederherstellung bleiben unabhängig verfügbar. Nur der
+Offline-Test stellt für dieses Modul einen synthetischen Transport bereit.
+Der Test gibt keine Zuordnungen oder lokalen IDs vor.
+
+Der Auswahl- und Transportcode basiert auf #724–#727 (`b501f296`), die
+Bildnormalisierung auf #723 (`8fa77135`) und die Prüfung auf #711
+(`242ce920`) mit den Testfällen zum Vertrag #709 (`1661d452`). Pro Aktion
+sind bis zu 16 Bilder möglich, je Bild bis zu 32 Vorschläge. Der erste
+Bestand verwendet `prepareHoldings`, spätere Nachweise verwenden W07.
+Ein Staking-Bestand ist nur als belegte Tokenmenge mit eigenem Netzwerk
+und eindeutigem Konto darstellbar. Es entstehen keine Staking-Ereignisse,
+Erträge oder automatischen Wallet-Verbindungen.
+
+Der Worker aus #710 bleibt unverändert und gesperrt. Vor Betrieb fehlen
+die gemeinsame geschützte Route, Web-Sitzung und CSRF-Prüfung, die
+Gerätekopplung mit Widerruf, ein verbindliches Kostenlimit mit atomarer
+Reservierung sowie die getrennte Betriebsfreigabe. Der Testtransport
+akzeptiert ausschließlich eine synthetische Response ohne Netzwerk-URL.
+Auch das native Teilen und die Offline-Bereitstellung der optionalen Module
+sind hier nicht aktiviert.
 
 Eine Auswahl hat einen gemeinsamen Kalendertag. Pro Konto darf der Stand
 nicht zurückgehen, pro Position muss er fortschreiten. Ein am selben Tag
@@ -46,7 +71,7 @@ Verlauf für das Gesamtportfolio ohne weitere Belege offen. Die bisherige
 Berechnung von TWR und IZF verwendet nur belegte Schlusswerte desselben
 Umfangs. Eine zweite Bestätigung verschiebt die Grenze nicht.
 
-Der unveränderte Vergleich von #727 kennt bei Token nur das Netzwerk aus
+Der Vergleich aus #727 kennt bei Token nur das Netzwerk aus
 der Einrichtung. W07 prüft vor dem Mengenvergleich die gespeicherten
 Nachweise, Konto, Anbieter, Position, Kürzel und Netzwerk. Haben mehrere
 Token dasselbe Kürzel, müssen alle betreffenden Netzwerke eindeutig belegt
@@ -100,10 +125,25 @@ die unveränderten Leser von `e29702d36f0b17ae857188e66f32f9b8dad41ddd` mit
 Version 8 und unveränderten Exporten der Versionen 3 und 7.
 
 `SETUP_BINARY=/usr/bin/chromium node tests/browser-screenshot-host.mjs`
-benötigt den im Testkopf genannten lokalen #727-Teststand und Playwright.
+benötigt Playwright und Chromium. Die synthetische Ersteinrichtung prüft
+bei 320, 390 und 1280 Pixeln Mischbilder, Teilfehler und Wiederholung,
+drei Stichtage, Quellenauswahl und Bild 16 mit Überhang.
 Der Offline-Test nutzt synthetische Antworten und die Bedienelemente der
 Übersicht, der Positionen und der Konten. Er prüft Abbruch, Doppeltipp,
 konkurrierende Tabs, Speicherabbruch, ältere Sicherung, beide lokalen
 Sicherungsarten, Neuladen und die Rücknahme. Drei Fälle prüfen zusätzlich
 den früheren Teilbestand, die Netzwerkauswahl nach Wiederherstellung und
 den Abgleich von 12 × 50 EUR mit 600 bzw. 601 EUR.
+
+
+Weitere gezielte Prüfungen
+
+```sh
+node --test tests/{screenshot-adapter,screenshot-preview,setup-holdings}.test.mjs
+export SETUP_BINARY=/usr/bin/chromium
+node tests/browser-screenshot-normalize.mjs
+node tests/browser-screenshot-transport.mjs
+node tests/browser-positions-csv.mjs
+# Mit lokalem Server auf 127.0.0.1:4173
+node tests/browser-setup-images.mjs
+```

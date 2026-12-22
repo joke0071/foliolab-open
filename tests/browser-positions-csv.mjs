@@ -21,6 +21,8 @@ async function test(width,scenario,flatex=false){
  const errors=[],prompts=[],pickers=[];
  await c.route('**/*',route=>{
   const req=route.request(),u=new URL(req.url()),path=u.pathname==='/'?'index.html':u.pathname.slice(1);
+  if(dashboard&&u.origin===base&&req.method()==='GET'&&path==='src/screenshot-preview/service.js')
+   return route.fulfill({contentType:'text/javascript',path:'tests/screenshot-synthetic.mjs'});
   if(u.origin===base&&req.method()==='GET'&&/^(src\/|icons\/|index\.html$|styles\.css$|manifest\.webmanifest$)/.test(path)&&existsSync(path))return route.fulfill({path});
   errors.push(path);return route.abort();
  });
@@ -95,6 +97,7 @@ async function test(width,scenario,flatex=false){
     await tap('#dashboardAddAsset');await focus('#setupTitle');await fit();
     assert.equal(await el('dialog[open]').count(),1);
     assert.ok(await el(csv).isVisible());
+    await el('[data-screenshot-selection]').getByText('Bilder auswählen').waitFor();
     await tap('#setupManual summary');
     await el('#setupAccount').selectOption(m.accounts[1].id);await focus('#setupType');
     assert.equal(await field('account').inputValue(),'Depot B');
@@ -194,7 +197,9 @@ async function test(width,scenario,flatex=false){
    await tap('#mobileNav [data-page=bookings]');assert.deepEqual(await preview('#openCSVImport'),fromPositions);
    if(empty){
     await tap('#mobileNav [data-page=dashboard]');await tap('#dashboardAddAsset');
-    assert.ok(await el(csv).isVisible()&&await field('images').isVisible());assert.equal(await el('#setupCSVHint').count(),0);
+    assert.ok(await el(csv).isVisible());
+    assert.match(await el('[data-screenshot-selection]').innerText(),/nicht freigeschaltet/);
+    assert.equal(await field('images').count(),0);assert.equal(await el('#setupCSVHint').count(),0);
     await tap(cancel);await tap('#mobileNav [data-page=more]');await tap('#accountSetupIntro [data-action=add-holdings]');
    }else if(savings){
     await tap('#mobileNav [data-page=more]');await tap('[data-action=capture-cash]');

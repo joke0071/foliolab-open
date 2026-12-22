@@ -5319,18 +5319,28 @@ $('apiSettings').addEventListener('submit',async e=>{
   });
 }
 const securityCatalog=bindSecurityCatalog($('securityCatalog'),{notify});
+// Keep the ordinary editor available even without the optional modules
+// (including a previously cached offline app).
+function mountPreview(options){
+ let receipt;
+ options.root.textContent='Bilderkennung nicht freigeschaltet.';
+ Promise.all([import('./screenshot-preview/adapter.js'),import('./screenshot-preview/service.js')])
+  .then(([adapter,service])=>{
+   if(!options.signal.aborted)receipt=adapter.mountPreview(options,service.default);
+  }).catch(()=>{options.root.textContent='Bilderkennung nicht verfügbar.';});
+ return ()=>receipt?.();
+}
 const manualHoldings=bindHoldingsSetup($('setupDialog'),{
  getModel:()=>model,getRevision:()=>portfolioStore.revision,
  host:holdingsHost,onLocal:()=>$('backupFile').click(),onDrive:openDriveSettings,
- async commit(draft,baseline,revision,manual){
+ async commit(draft,baseline,revision){
   await portfolioStore.assertCurrent();
   if(busy||saving||loadFailure||revision!==portfolioStore.revision||baseline!==JSON.stringify(model))
    throw Error('Datenstand geändert oder gerade in Bearbeitung. Bitte die Einrichtung erneut öffnen.');
   // Reuse the existing zero-booking evidence undo, including the pristine before-image.
   if(draft.holdingObservations?.length>(model.holdingObservations?.length||0)&&!portfolioStore.isIndexedDB)
    throw Error('Für die gemeinsame Rücknahme bitte zuerst unter „Mehr“ den transaktionalen Speicher aktivieren.');
-  if(manual)return saveBookingOperation(draft,'import',0,'Bestand gespeichert');
-  await save(draft);
+  return saveBookingOperation(draft,'import',0,'Bestand gespeichert');
  },
  finish(sources,undo){
   go(sources?'more':'dashboard',{section:sources?'#moreSources':''});
@@ -5339,7 +5349,7 @@ const manualHoldings=bindHoldingsSetup($('setupDialog'),{
   target.scrollIntoView({block:'center',behavior:'instant'});
   if(!undo)notify('Bestand gespeichert. '+(sources?'Quellen kannst du einzeln ergänzen.':'Dein Depot ist eingerichtet.'));
  }
-});
+},mountPreview);
 const assetWizard=createAssetWizard($('wizardDialog'),{
  getModel:()=>model,
  onWalletImport:openWalletImport,

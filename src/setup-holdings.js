@@ -304,7 +304,7 @@ function recheckTotal(total,lines,date,journalRows){
 // A null position is an explicit proposal for a new identity in that account.
 export function compareHoldingUpdates(model,view,bindings,targetId){
  const {date,items,totals}=view;
- if(view.busy||view.closed||!Array.isArray(items)||!items.length||items.length>8*32||
+ if(view.busy||view.closed||!Array.isArray(items)||!items.length||items.length>16*32||
     !Array.isArray(totals)||!validCalendarDate(date)||date>localToday()||
     new Set(items.map(item=>item.id)).size!==items.length)
   throw Error('Bitte Bildauswahl und gemeinsamen Stichtag prüfen.');
@@ -328,7 +328,7 @@ export function compareHoldingUpdates(model,view,bindings,targetId){
   const skip=reason=>Object.assign(row,{reason});
   const binding=Object.hasOwn(bindings,id)&&bindings[id];
   const type=Object.hasOwn(setupTypes,r.type)&&setupTypes[r.type];
-  if(!type||!binding||!Number.isInteger(image)||image<1||image>8||r.date!==date||
+  if(!type||!binding||!Number.isInteger(image)||image<1||image>16||r.date!==date||
      !r.account?.trim()||!Array.isArray(issues)||!Array.isArray(r.uncertain)||r.uncertain.length||
      !POSITION_CURRENCIES.includes(r.currency)||!r.quantity||
      [r.quantity,r.price,r.reported,r.rate].some(v=>v!=null&&v.state!=='exact'))
