@@ -98,7 +98,7 @@ import {PortfolioStorage,MODE_KEY,MODE_VALUE} from './browser-portfolio-storage.
 import {executeTransaction,TX_TYPES,OPENING_BOUNDARIES,bookingTypeLabel,validCalendarDate} from './transactions.js';
 import {bookedAnnualOverview} from './booking-insights.js';
 import {annualOverviewMarkup,compareAnnualInput} from './booking-insights-ui.js';
-import {portfolioXirr,portfolioTwr,ledgerIncomingCandidate,ledgerIncomingDayQuote,ledgerIncomingCoinId} from './performance.js';
+import {portfolioXirr,portfolioTwr,portfolioExternalFlows,ledgerIncomingCandidate,ledgerIncomingDayQuote,ledgerIncomingCoinId} from './performance.js';
 import {capitalReferenceSeries} from './capital-flows.js';
 import {bindPortfolioProjection} from './portfolio-projection-ui.js';
 import {NETWORKS,getAdapter} from './blockchain-adapters.js';
@@ -1078,9 +1078,19 @@ function renderHistoryCard(model,samples,data,basis){
    const explainResult=!relative&&gain.bridge?.opening!=null&&!gain.incomingEstimated;
    rightLabel=(explainResult?'Anlageergebnis seit ':'Seit ')+calendarDateLabel(first.date);
    right=relative?rateText(gain):(gain.incomingEstimated&&gain.gain!=null?'≈ ':'')+signed(gain.raw?gain.change:gain.gain,money);
-   if(explainResult)notes.push('Das Startvermögen am '+calendarDateLabel(gain.bridge.start)+' betrug '+money(Number(gain.bridge.opening))+'. '+
-    'Zuflüsse ins Portfolio minus Abflüsse ergeben die Nettozuflüsse ('+signed(gain.net,money)+'). '+
-    'Die übrige Wertänderung ist das Anlageergebnis ('+right+').');
+   if(explainResult){
+    // The verified bridge includes transfers of assets as well as cash.
+    const {start,end,opening,closing}=gain.bridge;
+    let incoming=0n,outgoing=0n;
+    for(const flow of portfolioExternalFlows(model)){
+     if(flow.date<=start||flow.date>end)continue;
+     const amount=units(flow.amountExactEUR);
+     if(amount>0n)incoming+=amount;else outgoing-=amount;
+    }
+    notes.push('Das Startvermögen am '+calendarDateLabel(start)+' betrug '+money(Number(opening))+'. '+
+     'Zuflüsse ('+money(Number(exactDecimal(incoming)))+') minus Abflüsse ('+money(Number(exactDecimal(outgoing)))+') ergeben die Nettozuflüsse ('+signed(gain.net,money)+'). '+
+     'Die übrige Wertänderung ist das Anlageergebnis ('+right+'). Das Endvermögen am '+calendarDateLabel(end)+' betrug '+money(Number(closing))+'.');
+   }
    if(relative&&!gain.raw&&gain.rate!==null&&gain.startDate!==first.date)notes.push('Renditeberechnung ab '+calendarDateLabel(gain.startDate)+'.');
    if(relative&&!gain.raw&&gain.rate!==null)notes.push(gain.estimated?'Näherung nach Modified Dietz, je Teilperiode verkettet.':'Zeitgewichtete Rendite für den Zeitraum.');
    if(!gain.raw)net='Nach Geldflüssen';
