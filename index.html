@@ -110,6 +110,7 @@
 <main class="content" id="mainContent" tabindex="-1"><details class="advanced-apis hidden" id="storageMigrationSetup"><summary>Einmalige Datenübernahme</summary><p class="small-help" id="portfolioStorageState" role="status">Browser-Speicher wird geprüft.</p><p class="small-help">Übernimm dein bisheriges Portfolio in die aktuelle lokale Speicherung. Zuerst erhältst du eine Sicherungsdatei mit allen Portfoliodaten und Wallet-Historien. Speichere sie sicher und bestätige danach die Übernahme. Einstellungen und API-Schlüssel werden im Download nur nach deiner freiwilligen Auswahl im verschlüsselten Vollbackup mitgesichert. Schließe vorher andere FolioLab-Tabs. Bei Abbruch bleiben deine bisherigen Daten erhalten.</p><div class="button-row"><button type="button" class="btn outline" id="migrateToIDB">Daten sicher übernehmen</button></div></details><nav id="sectionNav" aria-label="Unterseiten" tabindex="-1" hidden></nav><div class="heading-row"><div><a id="sectionParent" hidden></a><h1 id="pageTitle">Übersicht</h1><p class="page-description" id="pageDescription"></p></div></div>
 <div class="notice hidden" id="notice" role="status"></div>
 <section class="page active" id="dashboardPage">
+<button type="button" class="dashboard-review-row" id="maturityReminder" hidden><span data-summary-icon="history" aria-hidden="true"></span><span id="maturityReminderLabel"></span><span aria-hidden="true">→</span></button>
 <section id="onboarding" class="panel onboarding hidden" aria-labelledby="dashboardActionsTitle">
  <h2 id="dashboardActionsTitle">Willkommen bei FolioLab</h2>
  <p id="dashboardActionsIntro">Erfasse deinen Bestand per Screenshot oder von Hand. Dein Depot ist sofort nutzbar, auch ohne Anmeldung.</p>
@@ -322,6 +323,12 @@
 <div class="panel-head panel-head-actions"><div class="panel-title panel-title-icon"><div><h2 id="moreAccounts" tabindex="-1">Konten</h2></div><span id="accountsIcon" aria-hidden="true"></span></div></div>
 <details id="moreDates" data-view-title="Termine" class="advanced-apis" hidden>
  <summary><span class="settings-glyph" data-summary-icon="history" aria-hidden="true"></span><span class="settings-summary"><strong>Termine</strong><small>Festgeld-Fälligkeiten</small></span></summary>
+ <label class="field" id="maturityPreference"><span>Auf der Übersicht an Festgeld erinnern</span>
+  <select id="maturityLead" autocomplete="off" aria-describedby="maturityHelp">
+   <option value="">Aus</option><option value="0">Am Fälligkeitstag</option><option value="7">7 Tage vorher</option><option value="14">14 Tage vorher</option><option value="30">30 Tage vorher</option>
+  </select>
+ </label>
+ <p id="maturityHelp" class="small-help">Nur in diesem Browser. Beim Öffnen siehst du einen Hinweis, auch nach Ablauf der Frist. „Aus“ löscht die Markierungen.</p>
  <div id="maturityDates"></div>
 </details>
 <div id="accountCommands"><div class="panel-actions" id="accountActions"><button class="btn primary" id="addAccount">+ Konto oder Depot einrichten</button><button class="btn outline" id="addProvider" hidden>+ Anbieter</button></div><button type="button" class="btn tonal" data-action="capture-cash">Guthaben erfassen</button></div><div id="accountUndo" class="settings-actions booking-undo" hidden><button type="button" class="btn outline">Kontolöschung rückgängig</button></div><div class="csv-settlements" hidden><label><input type="checkbox" id="accountSettlements" aria-describedby="settlementHelp"> CSV-Verrechnungskonten anzeigen</label><small id="settlementHelp">Aktuelle Werte, Aufteilung und historische Bestandskurve in diesem Tab. Rendite und Journal bleiben vollständig.</small></div><div id="providerSettings"></div></div><div class="panel"><div class="panel-head"><div><h2 id="moreData" tabindex="-1">Daten</h2></div><span id="securityIcon" aria-hidden="true"></span></div>

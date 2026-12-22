@@ -35,22 +35,28 @@ export function renderCashTermsOverview(model,esc,{asOf=localToday(),open=false}
   '<p class="small-help">'+counts.free+' frei verfügbar · '+counts.bound+' gebunden · '+counts.unknown+' nicht bestätigt. Guthaben in Kontowährung; keine zusätzlichen Vermögenswerte.</p>'+
   markup.slice(0,5).join('')+(markup.length>5?'<details class="advanced-apis"><summary>Weitere '+(markup.length-5)+' Konten</summary>'+markup.slice(5).join('')+'</details>':'')+'</details>';
 }
-export function bindMaturityDayChange(section,refresh){
+export function bindMaturityDayChange(refresh){
  let timer,listeners,displayedDay;
  const stop=()=>clearTimeout(timer);
  const update=()=>{
   stop();
-  if(!section.open||section.hidden||document.visibilityState!=='visible')return;
+  if(document.visibilityState!=='visible')return;
   // The next local midnight can be less or more than 24 hours away.
   const midnight=new Date(),today=localToday();
   midnight.setHours(24,0,0,0);
-  if(displayedDay!==today){refresh();displayedDay=today;}
-  timer=setTimeout(update,Math.max(1,midnight.getTime()-Date.now()));
+  if(displayedDay!==today){displayedDay=today;refresh();}
+  if(listeners)timer=setTimeout(update,Math.max(1,midnight.getTime()-Date.now()));
  };
- section.addEventListener('toggle',()=>{
-  stop();
-  listeners?.abort();
-  if(!section.open)return;
+ // Both the dates view and the opt-in dashboard use the same local-day clock.
+ return enabled=>{
+  if(Boolean(listeners)===Boolean(enabled))return;
+  if(!enabled){
+   stop();
+   listeners.abort();
+   listeners=null;
+   return;
+  }
+  displayedDay=localToday();
   listeners=new AbortController();
   const {signal}=listeners;
   document.addEventListener('visibilitychange',update,{signal});
@@ -58,9 +64,35 @@ export function bindMaturityDayChange(section,refresh){
   window.addEventListener('pageshow',update,{signal});
   window.addEventListener('pagehide',stop,{signal});
   update();
- });
+ };
 }
-export function renderMaturityDates(model,esc,asOf=localToday()){
+
+export const MATURITY_REMINDER_KEY='foliolab-open-maturity-reminder-v1';
+export function readMaturityPreference(){
+ try{
+  const value=JSON.parse(localStorage.getItem(MATURITY_REMINDER_KEY));
+  if([0,7,14,30].includes(value?.lead)&&value.marks&&typeof value.marks==='object'&&!Array.isArray(value.marks))return value;
+ }catch{}
+ return {lead:null,marks:{}};
+}
+
+// Keep only local display choices for current contracts. Never persist a second schedule.
+export function saveMaturityPreference(model,lead,key,action,asOf=localToday()){
+ if(lead===null){localStorage.removeItem(MATURITY_REMINDER_KEY);return;}
+ const previous=readMaturityPreference(),marks={};
+ if(key&&previous.lead!==lead)return; // A stale row cannot re-enable another tab’s disabled reminders.
+ for(const row of maturityRows(model,asOf,previous)){
+  if(key===row.key&&row.due){
+   if(action==='done')marks[key]='done';
+   if(action==='later')marks[key]=asOf;
+  }else if(row.mark)marks[row.key]=row.mark;
+ }
+ localStorage.setItem(MATURITY_REMINDER_KEY,JSON.stringify({lead,marks}));
+}
+
+function maturityRows(model,asOf,{lead=null,marks={}}={}){
+ // UTC day numbers compare local calendar labels without a DST offset.
+ const limit=Date.parse(asOf)+lead*86400000;
  const rows=[],names=new Map();
  for(const account of model.accounts){
   if(!account.cashTerms?.fixedTerm)continue;
@@ -70,18 +102,44 @@ export function renderMaturityDates(model,esc,asOf=localToday()){
   const label=provider+' · '+account.name;
   const number=(names.get(label)||0)+1;
   names.set(label,number);
-  rows.push({account,provider,number,date:maturityDate,past:maturityDate<asOf});
+  const key=JSON.stringify([account.id,maturityDate]),mark=marks[key];
+  rows.push({account,provider,number,date:maturityDate,past:maturityDate<asOf,key,
+   due:lead!==null&&Date.parse(maturityDate)<=limit,mark:mark==='done'||mark===asOf?mark:null});
  }
- if(!rows.length)return '';
  // Nearest active dates first, then the most recently elapsed dates.
- rows.sort((a,b)=>a.past!==b.past?Number(a.past)-Number(b.past):
+ return rows.sort((a,b)=>a.past!==b.past?Number(a.past)-Number(b.past):
   a.past?b.date.localeCompare(a.date):a.date.localeCompare(b.date));
+}
+
+const maturityName=({account,number})=>account.name+(number>1?' ('+number+')':'');
+export function nextMaturityReminder(model,preference,asOf=localToday()){
+ if(preference.lead===null)return '';
+ const rows=maturityRows(model,asOf,preference).filter(row=>row.due&&!row.mark);
+ const row=rows.find(r=>r.date===asOf)||rows.find(r=>r.past)||rows[0];
+ if(!row)return '';
+ const when=row.past?'Fälligkeit verstrichen am ':row.date===asOf?'Heute fällig · ':'Fällig am ';
+ return 'Festgeld · '+row.provider+' · '+maturityName(row)+' · '+when+dateLabel(row.date)+' · Termine öffnen';
+}
+
+function reminderActions(row,esc){
+ if(!row.due)return '';
+ const button=(action,label)=>'<button type="button" class="btn outline" data-remind="'+action+'">'+label+'</button>';
+ const actions=row.mark?button('reset',row.mark==='done'?'Wieder aktivieren':'Heute anzeigen'):
+  button('later','Morgen erinnern')+button('done','Erledigt');
+ return '<div class="button-row" role="group" aria-label="Erinnerung für '+esc(maturityName(row)+' · '+row.provider+' · '+dateLabel(row.date))+'" data-reminder-key="'+esc(row.key)+'">'+actions+'</div>';
+}
+
+export function renderMaturityDates(model,esc,asOf=localToday(),preference){
+ const rows=maturityRows(model,asOf,preference);
+ if(!rows.length)return '';
  return '<h2>Festgeld-Fälligkeiten</h2><p class="small-help">Eine Fälligkeit bestätigt weder die Auszahlung noch die Verfügbarkeit des Guthabens.</p>'+
-  rows.map(({account,provider,number,date,past})=>{
+  rows.map(row=>{
+   const {account,provider,date,past,mark}=row;
+   const note=mark==='done'?'Erinnerung erledigt':mark?'Bis morgen verschoben':'';
    const status=past?'Verstrichen':date===asOf?'Heute fällig':'Bevorstehend';
    return '<div class="cash-term-row" data-maturity-account="'+esc(account.id)+'">'+
-    '<div><strong>'+esc(account.name)+(number>1?' ('+number+')':'')+'</strong><small>'+esc(provider)+'</small></div>'+
-    '<div><time datetime="'+date+'">'+dateLabel(date)+'</time><small>'+status+'</small></div></div>';
+    '<div><strong>'+esc(maturityName(row))+'</strong><small>'+esc(provider)+'</small></div>'+
+    '<div><time datetime="'+date+'">'+dateLabel(date)+'</time><small>'+status+'</small>'+(note?'<small>'+note+'</small>':'')+'</div>'+reminderActions(row,esc)+'</div>';
   }).join('');
 }
 export function cashTermsFormMarkup(terms,esc,options){
