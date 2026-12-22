@@ -3375,8 +3375,9 @@ function openDetailedCSVImport(){
   if(!checked?.eligible)throw Error('Historische Rekonstruktion nicht zulässig: '+(checked?.reason||'Bestandsvergleich fehlt.'));
   return checked.preview;
  };
- const detailLabel='CSV-Dateien auswählen oder hier ablegen (bis zu '+CSV_MAX_FILES+' Dateien, je 2 MB). Für die gemeinsame Übernahme höchstens 5.000 Quellzeilen insgesamt.';
- showDialog('Anbieterbelege prüfen','DATEN',
+ const detailLabel='CSV-Dateien auswählen oder hier ablegen (bis zu '+CSV_MAX_FILES+' Dateien, je 2 MB). Insgesamt höchstens 5.000 Quellzeilen.';
+ showDialog('Belege zuordnen','DATEN',
+  '<p class="dialog-intro">Hier prüfst du Belege für bestehende Konten und Depots. Für den Bitcoin-Abgleich brauchst du eine eigene verifizierte Wallet. Zum Erstimport wähle „Buchungen → CSV importieren“.</p>'+
   '<details id="csvFormatControls" class="advanced-apis"><summary>Art der Detailprüfung</summary>'+
   '<label class="field"><span>Importformat</span><select id="csvSource"><option value="preview">Originalexporte automatisch erkennen</option><option value="flatex">Flatex Österreich – Beta</option><option value="flatex-native">Flatex Originalformat – prüfen und übernehmen</option><option value="ledger">Ledger Live – Vorschau oder Wallet-Abgleich mit Bittr</option><option value="kraken">Kraken Ledger – Vorschau</option><option value="kraken-api">Kraken Ledger und Trades – lokaler CSV-/JSON-Abgleich</option><option value="bitpanda">Bitpanda – Buchungen prüfen</option></select></label></details>'+
    '<div id="csvFileDropZone"><div id="csvGeneralFiles"><label class="field"><span id="csvFileLabel">'+detailLabel+'</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label>'+
@@ -3387,7 +3388,7 @@ function openDetailedCSVImport(){
    '<p id="csvAnalysisStatus" role="status"></p><button type="button" id="csvCancelAnalysis" class="btn outline" hidden>Analyse abbrechen</button><div id="csvAnalysisResults"></div>'+
    '<div id="sharedImportHost" hidden></div><div id="csvDepotReview"></div><div id="csvBrokerStatus" role="status"></div>'+
    '<button type="button" id="csvDownloadAudit" class="btn outline hidden">Flatex-Prüfbericht als CSV</button>'+
-  '<div id="csvMapping"></div><p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite">Nach der Dateiauswahl werden die Buchungen geprüft.</p><div id="csvReview"><p class="small-help">Nach der Dateiauswahl werden die Buchungen geprüft.</p></div>',
+  '<div id="csvMapping"></div><p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite"></p><div id="csvReview"></div>',
   async ()=>{
    if(shared.active)return shared.submit();
    if(bitcoinReview)throw Error('Bitte den Kauf direkt im Wallet-Abgleich prüfen.');
@@ -3456,7 +3457,7 @@ function openDetailedCSVImport(){
     imported.imported+' Buchungen importiert · '+imported.duplicates+' Dubletten übersprungen'+(result.skipped?' · '+result.skipped+' bewusst ausgelassen':'')+'.');
   });
  const importEditor=editor;
- $('saveDialog').disabled=true;$('saveDialog').textContent='Buchungen importieren';
+ $('saveDialog').disabled=true;$('saveDialog').textContent='Übernehmen';
  const shared=bindSharedCSVReview(importEditor,extra=>chooseCSV(extra,detailDocuments));
  $('sharedImportHost').addEventListener('input',()=>{sharedEdited=true;});
  const syncFileInputs=()=>{

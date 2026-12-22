@@ -4375,6 +4375,7 @@ html[data-theme=dark] #historyOverview{--gap-stroke:#ffd39c}
 #editDialog:has(#csvReviewStatus + #csvReview) #dialogFields{
  flex:1 1 auto;min-height:0;overflow:auto;scroll-padding-block:10px;
 }
+#sharedImportHost [data-shared="backup"]{max-width:100%;white-space:normal;height:auto}
 #editDialog #dialogFields #dialogError{max-height:none;overflow:visible;overflow-wrap:anywhere}
 
 /* Keep account metadata and installation together, independently of the source panel. */
