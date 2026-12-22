@@ -3377,8 +3377,8 @@ function openDetailedCSVImport(){
  };
  const detailLabel='CSV-Dateien auswählen oder hier ablegen (bis zu '+CSV_MAX_FILES+' Dateien, je 2 MB). Insgesamt höchstens 5.000 Quellzeilen.';
  showDialog('Belege zuordnen','DATEN',
-  '<p class="dialog-intro">Hier prüfst du Belege für bestehende Konten und Depots. Für den Bitcoin-Abgleich brauchst du eine eigene verifizierte Wallet. Zum Erstimport wähle „Buchungen → CSV importieren“.</p>'+
-  '<details id="csvFormatControls" class="advanced-apis"><summary>Art der Detailprüfung</summary>'+
+  '<p class="dialog-intro">Originalexporte werden automatisch erkannt. Hier prüfst du Belege für bestehende Konten und Depots. Für den Bitcoin-Abgleich brauchst du eine eigene verifizierte Wallet. Zum Erstimport wähle „Buchungen → CSV importieren“.</p>'+
+  '<details id="csvFormatControls" class="advanced-apis"><summary>Bestimmte Prüfung wählen (optional)</summary>'+
   '<label class="field"><span>Importformat</span><select id="csvSource"><option value="preview">Originalexporte automatisch erkennen</option><option value="flatex">Flatex Österreich – Beta</option><option value="flatex-native">Flatex Originalformat – prüfen und übernehmen</option><option value="ledger">Ledger Live – Vorschau oder Wallet-Abgleich mit Bittr</option><option value="kraken">Kraken Ledger – Vorschau</option><option value="kraken-api">Kraken Ledger und Trades – lokaler CSV-/JSON-Abgleich</option><option value="bitpanda">Bitpanda – Buchungen prüfen</option></select></label></details>'+
    '<div id="csvFileDropZone"><div id="csvGeneralFiles"><label class="field"><span id="csvFileLabel">'+detailLabel+'</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label>'+
    '</div>'+
