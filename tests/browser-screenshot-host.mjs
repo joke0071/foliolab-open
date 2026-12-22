@@ -597,6 +597,59 @@ try{
    assert.match(await dialog.innerText(),/Manuelle Eingabe.*42 EUR/s);
    assert.ok(await action('depot').isDisabled()&&await action('sources').isDisabled());
    await fits();await close();
+
+   // Two files with the same filename, a gap in the first file and an overlap across files.
+   const answer=fixture('newBalance'),[fund]=answer.rows;
+   const second={...fund,box:[10,500,980,650],name:'Zweitfonds',isin:'XX0000000028'};
+   const uncertain={...fund,box:[10,260,980,420],name:'Offen',isin:'XX0000000036',uncertain:['quantity']};
+   const duplicate={...fund,box:[10,700,980,900],name:'Doppelt',isin:'XX0000000044'};
+   const third={...fund,name:'Drittfonds',isin:'XX0000000051'};
+   await open();
+   await dialog.locator('summary').tap();await el('#setupType').selectOption('flex');
+   await field('quantity').fill('33');
+   const start=(await calls()).length;
+   await page.evaluate(answers=>Object.assign(window.probe,{answers,delay:true,resume:null}),[
+    {...answer,rows:[fund,uncertain,second,duplicate]},{...answer,rows:[third,duplicate]}
+   ]);
+   await pick([excluded,selected]);await send.waitFor();
+   assert.equal((await calls()).length,start);
+   await send.tap();await page.waitForFunction(()=>!!window.probe.resume);
+   const release=()=>page.evaluate(()=>{window.probe.resume();window.probe.resume=null;});
+   await release();await page.waitForFunction(()=>!!window.probe.resume);
+   assert.equal(await dialog.locator('figure').count(),0);
+   assert.equal(await replay(-1),false);
+   await release();
+   const cards=dialog.locator('#setupImages'),suggestions=cards.locator('[data-setup^="suggest-"]');
+   await suggestions.first().waitFor();await fits();
+   assert.equal(await suggestions.count(),3);
+   assert.match(await cards.innerText(),/Zeile 2 · Angaben prüfen/);
+   assert.equal((await cards.innerText()).match(/Überschneidung klären/g)?.length,2);
+   assert.equal(await field('quantity').inputValue(),'33');
+   assert.equal(await replay(-1),false);
+   for(let i=3;i>0;i--){
+    await suggestions.first().tap();
+    assert.equal(await suggestions.count(),i-1);
+   }
+   const checkReview=async quantity=>{
+    await action('review').tap();await field('approved').waitFor();await fits();
+    assert.equal(await dialog.locator('[data-row]').count(),4);
+    const text=await dialog.innerText();
+    assert.match(text,/Testfonds.*Bild 1 · Zeile 1.*12 × 51 EUR/s);
+    assert.match(text,new RegExp('Zweitfonds.*Bild 1 · Zeile 3.*'+quantity+' × 51 EUR','s'));
+    assert.match(text,/Drittfonds.*Bild 2 · Zeile 1.*12 × 51 EUR/s);
+    assert.match(text,/Manuelle Eingabe.*33 EUR/s);
+    assert.doesNotMatch(text,/Doppelt|XX0000000036|XX0000000044/);
+    assert.ok(await field('approved').isDisabled()&&await action('depot').isDisabled()&&await action('sources').isDisabled());
+   };
+   await checkReview('12');await action('back').tap();
+   assert.equal(await suggestions.count(),0);
+   const row=dialog.locator('fieldset').filter({hasText:'Bild 1 · Zeile 3'});
+   await row.locator('[name=quantity]').fill('17');
+   await checkReview('17');await close();
+   assert.deepEqual((await calls()).slice(start).map(c=>c[1]),[1,2]);
+   assert.deepEqual(await read(),before);
+   await page.evaluate(()=>{delete window.probe.answers;window.probe.delay=false;});
+   console.log('PASS',width,'one complete batch, three distinct ETF proposals, manual row, correction, repeat review and cancel');
   }
 
   await open();

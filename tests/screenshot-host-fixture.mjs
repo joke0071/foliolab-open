@@ -24,10 +24,12 @@ export function bindHoldingsSetup(dialog,options){
   const observer=new MutationObserver(place);
   observer.observe(dialog,{childList:true});
   const comparison=!!dialog.querySelector('#setupComparison');
+  const setup=!!dialog.querySelector('[name=images]');
+  const batches=new WeakMap();
   let receive,reply,issued,compared=false,selection;
   const transport=mountSyntheticTransport(root,{
    // The embedded chooser has no authority to match against the portfolio.
-   // Only the bound single-row handoff below can request a real comparison.
+   // Existing holdings still require the bound single-row handoff.
    getModel:blankModel,getRevision:revision,
    async fetchMock(path,init){
     if(path!=='/api/v1/screenshots'||init.method!=='POST'||init.cache!=='no-store')throw Error('Unexpected mock request');
@@ -40,7 +42,7 @@ export function bindHoldingsSetup(dialog,options){
     const view=new DataView(bytes.buffer);
     probe.calls.push([version,image,Object.keys(other),view.getUint32(16),view.getUint32(20),init.credentials]);
     probe.selections.push(selection.images.map(item=>item.source));
-    const attempt={receive,selection,text:JSON.stringify({...probe.answer,image})};
+    const attempt={receive,selection,text:JSON.stringify({...(probe.answers?.[image-1]??probe.answer),image})};
     if(probe.delay)await new Promise(resolve=>{probe.resume=resolve;});
     if(!init.signal.aborted)reply=attempt;
     probe.replies++;
@@ -49,20 +51,22 @@ export function bindHoldingsSetup(dialog,options){
    onStatus({code,image}){
     probe.events.push(code);
     if(code!=='ok'||!receive||reply?.receive!==receive||signal.aborted)return;
-    // A single reply cannot represent a batch. Never forward its first
-    // partial result, even when the other responses are still pending.
+    // Collect only validated replies from this live selection. Never deliver a partial batch.
     const started=reply.selection,current=transport.selection?.();
     if(!current||!started||started.generation!==current.generation||current.generation.aborted||
-       started.images.length!==1||current.images.length!==1||image!==1)return;
-    const [active]=current.images;
-    if(active.image!==image||active.status!=='reading'||active.source!==started.images[0].source)return;
-    // #727 exposes validated status, not its private controller. Use the
-    // pinned public contract and comparison on the very same fixture reply.
+       current.images.length!==started.images.length||!setup&&current.images.length!==1)return;
+    const active=current.images[image-1];
+    if(active?.image!==image||active.status!=='reading'||active.source!==started.images[image-1].source)return;
     const {rows,coverage}=readAnswer({status:200,text:reply.text},image);
-    if(rows.length!==1)return;
-    const view=compare(getModel(),rows.map((row,i)=>({
+    if(!setup&&rows.length!==1)return;
+    const batch=batches.get(current.generation)??new Map();
+    batches.set(current.generation,batch);
+    batch.set(image,{source:active.source,items:rows.map((row,i)=>({
      id:image+'-'+i,image,coverage,original:row,row,selected:true
-    })));
+    }))});
+    if(!current.images.every(item=>(item===active||item.status==='done')&&
+       batch.get(item.image)?.source===item.source))return;
+    const view=compare(getModel(),current.images.flatMap(item=>batch.get(item.image).items));
     // Capture the authoritative comparison before any UI or test observer
     // can see it. Never issue from a callback argument or a rendered row.
     issued={receive,view,snapshot:JSON.stringify(view),confirmedSource};
@@ -104,7 +108,7 @@ export function bindHoldingsSetup(dialog,options){
    compared=false;issued=null;selection=receive=select();
    probe.attempts.push(receive);
   },true);
-  if(dialog.querySelector('[name=images]')){
+  if(setup){
    picker.hidden=true;
    dialog.addEventListener('change',event=>{
     if(event.target.name!=='images')return;

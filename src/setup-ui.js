@@ -60,20 +60,39 @@ function imageCards(images,rows){
    }).join(''))+actions(action('drop','Bild entfernen'))+'</figure>').join('');
 }
 
-// Project only the unambiguous first-setup ETF from a validated comparison.
-// Other rows and multi-image batches stay in the read-only comparison.
-function previewImage(view){
- if(view?.validated!==1||view.busy||view.closed||!Array.isArray(view.items)||view.items.length!==1||
-    !Array.isArray(view.totals)||view.totals.length)return;
- const [item]=view.items,r=item?.row;
- if(item?.selected!==true||item.status!=='new'||item.issues?.length!==0||item.image!==1||
-    !Array.isArray(item.notes)||!item.notes.every(note=>typeof note==='string')||
-    r?.type!=='etf'||r.provider!==setupTypes.etf[0]||!validCalendarDate(r.date)||r.date>localToday()||
-    r.date!==view.date||r.reported||!POSITION_CURRENCIES.includes(r.currency)||
-    ![r.isin,r.account,r.name,r.quantity?.exact,r.price?.exact].every(v=>typeof v==='string'&&v.trim()))return;
- const row={type:r.type,account:r.account,name:r.name,isin:r.isin,currency:r.currency,
-  quantity:r.quantity.exact,price:r.price.exact,line:1,previewDate:r.date};
- return {id:item.image,result:{provider:r.provider,date:r.date,rows:[row],warnings:[...item.notes]}};
+// One complete comparison for the empty setup. Keep the original image/line
+// even when neighbouring rows cannot be offered. Never choose a duplicate's winner.
+function previewImages(view){
+ if(view?.busy||view?.closed||!Array.isArray(view?.items)||!Array.isArray(view.totals)||view.totals.length||
+    !view.validated||view.validated!==view.items.filter(item=>item.status==='new').length||
+    !validCalendarDate(view.date)||view.date>localToday())return;
+ const images=new Map(),seen=new Set(),overlaps=new Set();
+ const lines=new Map();
+ for(const {row} of view.items){
+  if(seen.has(row.isin))overlaps.add(row.isin);
+  seen.add(row.isin);
+ }
+ for(const item of view.items){
+  const {row:r,image}=item;
+  if(!Number.isInteger(image)||image<1)return;
+  if(!images.has(image))images.set(image,{id:image,result:{date:view.date,rows:[],warnings:[]}});
+  const {result}=images.get(image);
+  const line=(lines.get(image)||0)+1;
+  lines.set(image,line);
+  if(item.selected!==true||item.status!=='new'||item.issues?.length!==0||overlaps.has(r.isin)||
+     !Array.isArray(item.notes)||!item.notes.every(note=>typeof note==='string')||
+     r.type!=='etf'||r.provider!==setupTypes.etf[0]||r.date!==view.date||r.reported||!POSITION_CURRENCIES.includes(r.currency)||
+     ![r.isin,r.account,r.name,r.quantity?.exact,r.price?.exact].every(v=>typeof v==='string'&&v.trim())){
+   result.warnings.push('Zeile '+line+(overlaps.has(r.isin)?' · Überschneidung klären.':' · Angaben prüfen.'));
+   continue;
+  }
+  result.provider=r.provider;
+  result.rows.push({type:r.type,account:r.account,name:r.name,isin:r.isin,currency:r.currency,
+   quantity:r.quantity.exact,price:r.price.exact,line,previewDate:r.date});
+  for(const note of item.notes)if(!result.warnings.includes(note))result.warnings.push(note);
+ }
+ const cards=[...images.values()];
+ if(cards.some(image=>image.result.rows.length))return cards;
 }
 
 // #727 owns matching, chronology and exact deltas. The handoff is scoped
@@ -183,9 +202,9 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
       return true;
      }
      if(hasHoldingsHistory(getModel()))return false;
-     const image=previewImage(checked);
-     if(!image)return false;
-     s.images.push(image);
+     const images=previewImages(checked);
+     if(!images)return false;
+     s.images.push(...images);
      s.dirty=true;
      find('#setupImages').innerHTML=imageCards(s.images,s.rows);
      return true;
@@ -426,7 +445,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
     const result=image.result,row=result.rows[Number(key.slice(8))];
     if(mountPreview){
      if(state.revision!==getRevision()||state.baseline!==JSON.stringify(getModel()))throw Error('Datenstand geändert. Bitte erneut öffnen.');
-     if(state.rows.some(r=>r.image===image.id||r.type==='etf'&&
+     if(state.rows.some(r=>r.image===image.id&&r.line===row.line||r.type==='etf'&&
         (r.isin?.trim().toUpperCase()===row.isin||possibleOverlap(r,row))))
       throw Error('Mögliche Überschneidung. Bitte die vorhandene Position prüfen.');
     }
