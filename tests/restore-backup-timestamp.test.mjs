@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
+import {retainsObservations} from '../src/holding-observations.js';
+import {compareHoldingUpdates,prepareHoldingUpdates} from '../src/setup-holdings.js';
+import {journal,proposal} from './w07-fixture.mjs';
 import {blankModel,createProvider,createAccount,createPosition,backup,safeImport,defaultSettings} from '../src/model.js';
 const app=await readFile(new URL('../src/app.js',import.meta.url),'utf8');
 const marker='foliolab-open-last-backup-at',counter='foliolab-open-unbacked-changes',old='2026-01-02T12:00:00.000Z',now='2026-11-14T06:00:00.000Z';
@@ -13,7 +16,7 @@ function setup({existing=false,previous=null,fail=false,duringBackup=false}={}){
  const model=existing?data():blankModel(),storage=new Map([[counter,'7']]);if(previous)storage.set(marker,previous);
  const label={textContent:'',classList:{contains:()=>false}},system={dataset:{storage:'saved'}},link={dataset:{}},legend={},count={},install={hidden:true},stations=Object.fromEntries(['headLocalStorage','headLocalBackup','headDriveStorage'].map(id=>[id,{dataset:{},setAttribute(){}}])),messages=[];let saves=0,offers=0,revision=2,stored=backup(model,{includeHistory:true});
  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return Date.parse(now);}}
- const ctx=vm.createContext({window:{},model,saving:false,otherTabChangedPortfolio:false,loadFailure:null,recoveryDownloaded:false,Date:Clock,safeImport,defaultSettings,
+ const ctx=vm.createContext({window:{},model,retainsObservations,saving:false,otherTabChangedPortfolio:false,loadFailure:null,recoveryDownloaded:false,Date:Clock,safeImport,defaultSettings,
   localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))},$:id=>({
    systemHeader:system,headBackup:legend,systemBackupStrip:link,systemAccountCount:count,installButtonMobile:install,...stations
   })[id]??label,
@@ -25,6 +28,16 @@ function setup({existing=false,previous=null,fail=false,duringBackup=false}={}){
  vm.runInContext(readCounter+'\n'+done+'\n'+status,ctx);const restore=vm.runInContext('({'+app.slice(begin,end)+'}).restoreData',ctx);
  return {ctx,storage,label,system,legend,link,stations,count,install,messages,restore,saves:()=>saves,offers:()=>offers,revision:()=>revision,stored:()=>stored};
 }
+test('Drive restore warns before dropping confirmed quantities and cancellation preserves the revision',async()=>{
+ const h=setup(),m=journal(),{view,bindings}=proposal(m);
+ h.ctx.model=prepareHoldingUpdates(m,compareHoldingUpdates(m,view,bindings)).draft;
+ const before=JSON.stringify(h.ctx.model),prompts=[];
+ h.ctx.confirm=message=>{prompts.push(message);return false;};
+ await assert.rejects(()=>h.restore(m),/abgebrochen/);
+ assert.equal(prompts.length,1);assert.match(prompts[0],/Bestandsnachweise/);
+ assert.equal(h.saves(),0);assert.equal(h.offers(),0);assert.equal(h.revision(),2);
+ assert.equal(JSON.stringify(h.ctx.model),before);
+});
 test('Fresh Drive restore does not manufacture a local backup creation timestamp',async()=>{
  const h=setup();await h.restore(data());assert.equal(h.storage.get(marker),undefined);assert.match(h.label.textContent,/Noch kein Backup erstellt/);assert.equal(h.stations.headLocalBackup.dataset.state,'open');assert.equal(h.storage.get(counter),'0');assert.equal(h.offers(),0);assert.equal(h.saves(),1);assert.equal(h.revision(),3);assert.equal(JSON.parse(h.stored()).positions[0].quantityExact,'123.45');assert.equal(h.messages.at(-1).text,'Portfoliodaten aus Google Drive übernommen.');
 });

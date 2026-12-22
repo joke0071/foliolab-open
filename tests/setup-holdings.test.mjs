@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareHoldings,setupNumber,possibleOverlap,depotEvidence} from '../src/setup-holdings.js';
+import {prepareHoldings,prepareDepotAddition,prepareSavingsAddition,setupNumber,possibleOverlap,depotEvidence} from '../src/setup-holdings.js';
 import {imageSuggestions} from '../src/setup-images.js';
-import {blankModel,backup,migratePortfolio,totalExactEUR} from '../src/model.js';
+import {blankModel,createProvider,createAccount,backup,migratePortfolio,totalExactEUR} from '../src/model.js';
 import {encryptBackup,decryptBackup} from '../src/crypto-backup.js';
 import {historicalQuantityRows} from '../src/historical-position-value.js';
 import {executeTransaction,appendCSVTransaction,openingOverlap,ledgerQuantityAudit} from '../src/transactions.js';
@@ -219,4 +219,79 @@ test('depot totals consider all images of the same account and date, independent
  assert.equal(depotEvidence([a,image(2,'100,00')],date).conflicts.length,0);
  assert.equal(depotEvidence([a,image(2,'125','Nord','03.05.2025')],date).suggested,'100');
  assert.deepEqual(depotEvidence([a,image(2,'125','Süd')],date),{conflicts:[],suggested:''});
+});
+
+test('ambiguous providers never create or select a depot by name, even with only one matching account',()=>{
+ const m=blankModel();
+ for(const name of ['Flatex','flatex.at'])m.providers.push(createProvider({name,type:'broker'}));
+ const second=createAccount({name:etf.account,type:'securities',providerId:m.providers[1].id},m);
+ m.accounts.push(second);
+ const before=JSON.stringify(m),plan=(row,id)=>prepareHoldings(m,{date,rows:[row]},[id]);
+ for(const row of [etf,{...etf,accountId:second.id},{...etf,account:'Another depot'}])
+  assert.throws(()=>plan(row),/nicht eindeutig/);
+ assert.throws(()=>plan(etf,m.providers[0].id),/nicht eindeutig/);
+ assert.throws(()=>plan({...etf,image:1},second.id),/nicht eindeutig/);
+ const {draft}=plan(etf,second.id);
+ assert.equal(draft.positions[0].accountId,second.id);
+ assert.deepEqual(draft.accounts,m.accounts);
+ assert.equal(JSON.stringify(m),before);
+});
+
+test('manual depot additions keep the original cutoff, account and journal and reject overlap',()=>{
+ const source=plan([etf,fixed]).draft,[depot,cash]=source.accounts;
+ executeTransaction(source,{positionId:source.positions[0].id,type:'buy',date:'2025-05-05',quantity:'1',unitPrice:'50'});
+ const before=JSON.stringify(source);
+ const second={...etf,isin:'',name:'Another ETF'};
+ const add=(row,options={},id=depot.id)=>prepareDepotAddition(source,{date,rows:[row],...options},id);
+ assert.throws(()=>add(second,{date:'2025-05-05'}),/Stichtag/);
+ assert.throws(()=>add({...etf,name:'Different name'}),/Überschneidung/);
+ assert.throws(()=>add({...etf,isin:''}),/Überschneidung/);
+ for(const row of [fixed,coin,{...second,account:'Other'},{...second,image:1}])assert.throws(()=>add(row),/Depot|Wertpapierdepot/);
+ for(const id of [cash.id,'missing'])assert.throws(()=>add(second,{},id),/Wertpapierdepot/);
+ assert.throws(()=>add(second,{images:[{}]}),/Wertpapierdepot/);
+ const {draft}=add(second);
+ assert.equal(draft.positions.at(-1).accountId,depot.id);
+ assert.equal(draft.openingPositions.at(-1).asOf,date);
+ assert.equal(draft.openingPositions.at(-1).setupObservation,true);
+ for(const key of ['accounts','providers','journalEntries','bookings','externalCashFlows','snapshots'])assert.deepEqual(draft[key],source[key]);
+ assert.deepEqual(draft.openingPositions.slice(0,-1),source.openingPositions);
+ assert.equal(JSON.stringify(source),before);assert.ok(ledgerQuantityAudit(draft).ok);
+});
+
+test('one observed EUR balance per selected empty savings account, never an interest or funding event',()=>{
+ const m=plan([fixed]).draft,[original]=m.accounts;
+ const append=(id,name,cashTerms)=>m.accounts.push(createAccount({id,name,cashTerms,providerId:original.providerId,
+  type:'savings',currency:'EUR',interestTerms:original.interestTerms},m));
+ append('flex','Daily',null);
+ append('fixed','Second',{...original.cashTerms,maturityDate:'2026-06-30'});
+ const row={type:'fixed',account:'Second',quantity:'1000',currency:'EUR'};
+ const add=(source=m,change={},options={},id='fixed')=>prepareSavingsAddition(source,{date,rows:[{...row,...change}],...options},id).draft;
+ const before=JSON.stringify(m);
+ const next=add(m,{startDate:'2025-01-01'});
+ assert.equal(JSON.stringify(m),before);
+ assert.equal(next.accounts[2].cashTerms.maturityDate,'2026-06-30');
+ assert.equal(next.accounts[2].cashTerms.startDate,'2025-01-01');
+ assert.deepEqual(next.accounts[2].interestTerms,original.interestTerms);
+ assert.deepEqual(next.accounts[0],original);
+ assert.deepEqual(next.positions.map(p=>[p.accountId,p.quantityExact]),[[original.id,'1000'],['fixed','1000']]);
+ assert.throws(()=>add(next),/Sparkonto/);
+ const both=add(next,{type:'flex',account:'Daily'}, {},'flex');
+ assert.deepEqual(both.accounts,next.accounts);
+ assert.deepEqual(both.openingPositions.map(o=>[o.asOf,o.setupObservation]),Array(3).fill([date,true]));
+ assert.deepEqual(both.positions.map(p=>p.accountId),[original.id,'fixed','flex']);
+ for(const key of ['journalEntries','bookings','externalCashFlows','snapshots'])assert.deepEqual(both[key],[]);
+ assert.ok(ledgerQuantityAudit(both).ok);
+ const restored=migratePortfolio(JSON.parse(backup(both))).model;
+ assert.deepEqual(restored.accounts,both.accounts);assert.deepEqual(restored.openingPositions,both.openingPositions);
+ for(const invalid of [{rate:'2'},{type:'flex'},{currency:'USD'},{image:1},{account:'Daily'}])assert.throws(()=>add(m,invalid),/Sparkonto/);
+ for(const options of [{rows:[row,row]},{images:[{}]},{date:''},{date:'2025-05-05'}])assert.throws(()=>add(m,{},options),/Sparkonto|Stichtag/);
+ assert.throws(()=>add(m,{maturityDate:'2026-01-01'}),/Vertragsdaten/);
+ assert.throws(()=>add(m,{startDate:'2025-06-01'}),/Stichtag/);
+ for(const patch of [{currency:'USD'},{type:'checking'},{cashTerms:{...original.cashTerms,outcome:'paid-out'}},
+  {cashTerms:{...original.cashTerms,outcome:'renewed'}}]){
+  const changed=structuredClone(m);Object.assign(changed.accounts[2],patch);
+  assert.throws(()=>add(changed),/Sparkonto/);
+ }
+ append('ambiguous','Second',original.cashTerms);
+ assert.throws(()=>add(),/Sparkonto/);
 });

@@ -1,0 +1,151 @@
+{
+  "cases": [
+    {
+      "id": "mixed", "action": 1,
+      "request": {"version":1,"image":1,"png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgZGAAAAAHAALpEtlMAAAAAElFTkSuQmCC"},
+      "http": 200,
+      "response": {
+        "version":1, "image":1, "coverage":"complete",
+        "rows":[
+          {
+            "box":[10,20,980,240], "provider":"Flatex", "account":"Depot A", "type":"etf",
+            "name":"Testfonds", "isin":"XX0000000010", "symbol":null, "network":null,
+            "quantity":{"raw":"10,00","exact":"10","state":"exact"},
+            "price":{"raw":"50,00","exact":"50","state":"exact"}, "currency":"EUR",
+            "reported":{"raw":"500,00","exact":"500","state":"exact"}, "reportedCurrency":"EUR",
+            "date":"2025-01-31", "rate":null, "startDate":null, "maturityDate":null, "uncertain":[]
+          },
+          {
+            "box":[10,245,980,310], "provider":"Flatex", "account":"Depot A", "type":"total",
+            "name":null, "isin":null, "symbol":null, "network":null,
+            "quantity":null, "price":null, "currency":null,
+            "reported":{"raw":"501,00","exact":"501","state":"exact"}, "reportedCurrency":"EUR",
+            "date":"2025-01-31", "rate":null, "startDate":null, "maturityDate":null, "uncertain":[]
+          },
+          {
+            "box":[10,320,980,550], "provider":"Klarna", "account":"Vertrag A", "type":"fixed",
+            "name":"Festgeld", "isin":null, "symbol":null, "network":null,
+            "quantity":{"raw":"1.250,00","exact":"1250","state":"exact"}, "price":null, "currency":"EUR",
+            "reported":null, "reportedCurrency":null, "date":"2025-01-31",
+            "rate":{"raw":"2,50","exact":"2.5","state":"exact"}, "startDate":null, "maturityDate":null, "uncertain":[]
+          },
+          {
+            "box":[10,560,980,780], "provider":"Klarna", "account":"Vertrag B", "type":"fixed",
+            "name":"Festgeld", "isin":null, "symbol":null, "network":null,
+            "quantity":{"raw":"1.250,00","exact":"1250","state":"exact"}, "price":null, "currency":"EUR",
+            "reported":null, "reportedCurrency":null, "date":"2025-01-31",
+            "rate":null, "startDate":null, "maturityDate":"2025-12-31", "uncertain":[]
+          },
+          {
+            "box":[10,790,980,970], "provider":"Klarna", "account":"Flex A", "type":"flex",
+            "name":"Flexkonto", "isin":null, "symbol":null, "network":null,
+            "quantity":{"raw":"20","exact":"20","state":"exact"}, "price":null, "currency":"EUR",
+            "reported":null, "reportedCurrency":null, "date":"2025-01-31",
+            "rate":null, "startDate":null, "maturityDate":null, "uncertain":[]
+          }
+        ]
+      },
+      "expect":"Vier Positionen, zwei getrennte Verträge. 500 statt 501 EUR im Depot prüfen, Summe nie als Position."
+    },
+    {
+      "id":"refusal", "action":1,
+      "request":{"version":1,"image":2,"png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYmAAAAAKAANQonMOAAAAAElFTkSuQmCC"},
+      "http":502, "response":{"version":1,"error":"refused"},
+      "expect":"Bild 1 behalten, mit Bild 3 fortfahren. Keine automatische Wiederholung."
+    },
+    {
+      "id":"partial", "action":1,
+      "request":{"version":1,"image":3,"png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgZmAAAAANAARPw/7SAAAAAElFTkSuQmCC"},
+      "http":200,
+      "response":{
+        "version":1, "image":3, "coverage":"partial",
+        "rows":[
+          {
+            "box":[10,10,960,180], "provider":"Flatex", "account":"Depot A", "type":"etf",
+            "name":"Testfonds", "isin":"XX0000000010", "symbol":null, "network":null,
+            "quantity":{"raw":"10","exact":"10","state":"exact"},
+            "price":{"raw":"50","exact":"50","state":"exact"}, "currency":"EUR",
+            "reported":null, "reportedCurrency":null, "date":"2025-01-31",
+            "rate":null, "startDate":null, "maturityDate":null, "uncertain":[]
+          },
+          {
+            "box":[10,200,960,460], "provider":"Ledger", "account":"Wallet A", "type":"crypto",
+            "name":"Testtoken", "isin":null, "symbol":"TEST", "network":"Ethereum",
+            "quantity":{"raw":"0,000000000000000001","exact":"0.000000000000000001","state":"exact"},
+            "price":null, "currency":null, "reported":null, "reportedCurrency":null, "date":"2025-01-31",
+            "rate":null, "startDate":null, "maturityDate":null, "uncertain":[]
+          },
+          {
+            "box":[10,480,960,700], "provider":"Ledger", "account":"Wallet A", "type":"crypto",
+            "name":"Testtoken B", "isin":null, "symbol":"DEMO", "network":null,
+            "quantity":{"raw":"0,25","exact":"0.25","state":"rounded"},
+            "price":null, "currency":null, "reported":null, "reportedCurrency":null, "date":null,
+            "rate":null, "startDate":null, "maturityDate":null, "uncertain":["network","quantity"]
+          },
+          {
+            "box":[10,750,960,1000], "provider":"Testbank", "account":null, "type":null,
+            "name":null, "isin":null, "symbol":null, "network":null,
+            "quantity":{"raw":"1.234","exact":null,"state":"unclear"},
+            "price":null, "currency":"EUR", "reported":null, "reportedCurrency":null, "date":null,
+            "rate":null, "startDate":null, "maturityDate":null, "uncertain":["type","quantity"]
+          }
+        ]
+      },
+      "expect":"Überlappung mit Bild 1 markieren. Teilbestand, Kurslücke, Rundung, Netzwerk und unbekannte Zeile offen zeigen. Nur Bild 2 erneut anbieten."
+    },
+    {
+      "id":"manualRetry", "action":2,
+      "request":{"version":1,"image":2,"png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYmAAAAAKAANQonMOAAAAAElFTkSuQmCC"},
+      "http":200, "response":{"version":1,"image":2,"coverage":"unknown","rows":[]},
+      "expect":"Erst nach erneuter Aktion mit neuer Versuch-ID. Nur Werbung erkannt, keine neue Position."
+    },
+    {
+      "id":"priceOnly", "action":3,
+      "request":{"version":1,"image":1,"png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgZGAAAAAHAALpEtlMAAAAAElFTkSuQmCC"},
+      "http":200,
+      "response":{
+        "version":1, "image":1, "coverage":"partial",
+        "rows":[{
+          "box":[10,20,980,240], "provider":"Flatex", "account":"Depot A", "type":"etf",
+          "name":"Testfonds", "isin":"XX0000000010", "symbol":null, "network":null,
+          "quantity":{"raw":"10","exact":"10","state":"exact"},
+          "price":{"raw":"51","exact":"51","state":"exact"}, "currency":"EUR",
+          "reported":null, "reportedCurrency":null, "date":"2025-02-28",
+          "rate":null, "startDate":null, "maturityDate":null, "uncertain":[]
+        }]
+      },
+      "expect":"Simulierter bestätigter Januarstand 10. Kurs 50 → 51 ändert die Menge nicht."
+    },
+    {
+      "id":"newBalance", "action":4,
+      "request":{"version":1,"image":1,"png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgZGAAAAAHAALpEtlMAAAAAElFTkSuQmCC"},
+      "http":200,
+      "response":{
+        "version":1, "image":1, "coverage":"partial",
+        "rows":[{
+          "box":[10,20,980,240], "provider":"Flatex", "account":"Depot A", "type":"etf",
+          "name":"Testfonds", "isin":"XX0000000010", "symbol":null, "network":null,
+          "quantity":{"raw":"12","exact":"12","state":"exact"},
+          "price":{"raw":"51","exact":"51","state":"exact"}, "currency":"EUR",
+          "reported":null, "reportedCurrency":null, "date":"2025-03-31",
+          "rate":null, "startDate":null, "maturityDate":null, "uncertain":[]
+        }]
+      },
+      "expect":"Vorschau 10 → 12 (+2), kein Kauf. Mit simuliertem Märzstand nach Neustart unverändert, Februar als älter markieren. Spätere CSV nicht addieren."
+    }
+  ],
+  "reject":[
+    {"id":"mixed","body":"request","path":"/filename","value":"demo.png","check":"schema"},
+    {"id":"mixed","body":"request","path":"/portfolio","value":{},"check":"schema"},
+    {"id":"mixed","body":"request","path":"/png","value":"AAAA","check":"semantic"},
+    {"id":"mixed","body":"response","path":"/version","value":2,"check":"schema"},
+    {"id":"mixed","body":"response","path":"/image","value":2,"check":"semantic"},
+    {"id":"mixed","body":"response","path":"/rows/0/box","value":[400,20,300,50],"check":"semantic"},
+    {"id":"mixed","body":"response","path":"/rows/0/execute","value":true,"check":"schema"},
+    {"id":"mixed","body":"response","path":"/rows/0/quantity/exact","value":10,"check":"schema"},
+    {"id":"mixed","body":"response","path":"/rows/0/quantity/exact","value":"1e1","check":"schema"},
+    {"id":"mixed","body":"response","path":"/rows/0/quantity/exact","value":"11","check":"semantic"},
+    {"id":"partial","body":"response","path":"/rows/1/quantity/exact","value":"0.0000000000000000001","check":"schema"},
+    {"id":"partial","body":"response","path":"/rows/3/quantity/exact","value":"1234","check":"schema"}
+  ]
+}
