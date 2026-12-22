@@ -1034,6 +1034,7 @@
 #positionSelectionTools .btn{white-space:normal;min-width:44px;min-height:44px}
 
 .position-removal-dialog .dialog-footer{flex-wrap:wrap}
+#positionRemovalItems li{overflow-wrap:anywhere}
 .position-removal-dialog .dialog-footer .btn{flex:1 1 140px;min-width:0;white-space:normal}
 
 /* Local hierarchy and spacing corrections; preserve the existing palette/layout. */

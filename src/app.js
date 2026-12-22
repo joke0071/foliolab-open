@@ -1658,10 +1658,18 @@ function openPortfolioRemoval(request,preview=request.linked?previewLinkedPortfo
   (preview.detached-preview.incoming===1?' wird':'en werden')+' gelöst. Die Gegenbuchung bleibt erhalten.');
  if(preview.unknownSales)hints.push(preview.unknownSales+' spätere'+(preview.unknownSales===1?'r Verkauf behält':' Verkäufe behalten')+
   ' Menge und Erlös. Einstand und realisierter Gewinn werden als UNKNOWN ausgewiesen, soweit die Basis fehlt.');
- const descriptions=preview.items.map(item=>item.name||[item.date,TX_TYPES[item.type],item.positionName].filter(Boolean).join(' · '));
- const names=descriptions.map(name=>'<li>'+esc(name)+'</li>').join('');
- const items=descriptions.length>8?'<details id="positionRemovalItems"><summary>'+descriptions.length+
-  ' ausgewählte Einträge</summary><ul>'+names+'</ul></details>':'<ul id="positionRemovalItems">'+names+'</ul>';
+ const matching=request.kind==='position'&&positionSelecting?new Set(positionMatchingIds):
+  request.kind==='booking'&&bookingSelecting?new Set(bookingMatchingIds):null;
+ const hidden=matching?preview.items.filter(item=>!matching.has(item.id)).length:0;
+ const accounts=hidden?new Map(model.accounts.map(a=>[a.id,a.name])):null;
+ const names=preview.items.map(item=>{
+  const name=item.name||[item.date,TX_TYPES[item.type],item.positionName].filter(Boolean).join(' · ');
+  const detail=hidden?[accounts.get(item.accountId),!matching.has(item.id)&&'ausgeblendet','ID '+item.id].filter(Boolean).join(' · '):'';
+  return '<li>'+esc(name)+(detail?' · '+esc(detail):'')+'</li>';
+ }).join('');
+ const items=(hidden?'<p><strong>'+preview.items.length+' ausgewählt · '+hidden+' außerhalb des aktuellen Filters</strong></p>':'')+
+  (preview.items.length>8?'<details id="positionRemovalItems"><summary>'+preview.items.length+
+  ' ausgewählte Einträge</summary><ul>'+names+'</ul></details>':'<ul id="positionRemovalItems">'+names+'</ul>');
  if(preview.blocks?.length){
   showDialog(title,'LÖSCHEN',items+'<p>Löschen gesperrt. Prüfe die betroffenen Verknüpfungen.</p><ul id="linkedRemovalConflicts">'+
    preview.blocks.map(removalConflictMarkup).join('')+'</ul>',null,{readOnly:true});
