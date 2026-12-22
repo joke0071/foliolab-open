@@ -12,6 +12,7 @@ import {ambiguousComponents,inlineFeeComponent,linkedComponents,missingEvidence,
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import {setTimeout as delay} from 'node:timers/promises';
 import {chromium,firefox,webkit} from 'playwright';
 import {backup,blankModel,createAccount,createPosition,createProvider,safeImport} from '../src/model.js';
 import {decryptPasswordBackup} from '../src/backup-vault.js';
@@ -727,15 +728,14 @@ async function run(name){
  context.on('dialog',async dialog=>{
   if(dialog.type()==='confirm')await dialog.accept();else await dialog.dismiss();
  });
+ let phase='multi-csv',failed=false;
  try{
   if(!rd6Only&&!identityOnly&&!groupsOnly){
-   await firstCSV(browser,origin.url);
-   await csvCashCoverage(browser,origin.url);
-   await mixedSettlementView(browser,origin.url);
-   await csvValuationBrowser(browser,origin.url);
-   await flatexQuantityBrowser(browser,origin.url);
-   await ledgerDebitPicker(browser,origin.url);
-   await activeMinimumBrowser(browser,origin.url);
+   for(const check of [firstCSV,csvCashCoverage,mixedSettlementView,csvValuationBrowser,flatexQuantityBrowser,ledgerDebitPicker,activeMinimumBrowser]){
+    phase=check.name;
+    await check(browser,origin.url);
+   }
+   phase='multi-csv';
    console.log(name+' · Onboarding ohne Datensatz und nach Löschung, Abbruch, Wiederimport, Undo und mobile Details');
   }
   await open(page);
@@ -1961,9 +1961,25 @@ async function run(name){
   if(['127.0.0.1','localhost'].includes(new URL(base).hostname))await runReplayStorage(browser,base);
   assert.deepEqual(jsErrors,[]);
  }catch(error){
-  console.error(name,await page.locator('#editDialog').innerText(),await page.locator('#toast').innerText(),jsErrors);
+  failed=true;
+  try{
+   // Onboarding uses separate contexts. The runner page may still be about:blank.
+   const runnerPage=await Promise.race([
+    page.evaluate(()=>({
+     blank:location.href==='about:blank',
+     dialog:document.querySelector('#editDialog')?.innerText??null,
+     toast:document.querySelector('#toast')?.innerText??null,
+    })).catch(()=>null),
+    delay(250,null,{ref:false}),
+   ]);
+   console.error(name,'CSV failure',{phase,runnerPage,jsErrors});
+  }catch{} // Diagnostics must never replace the original exception.
   throw error;
- }finally{await browser.close();await origin.stop();}
+ }finally{
+  try{
+   try{await browser.close();}finally{await origin.stop();}
+  }catch(cleanupError){if(!failed)throw cleanupError;}
+ }
 }
 
 for(const engine of (process.env.P0_CSV_ENGINES||'chromium,firefox,webkit').split(',')){

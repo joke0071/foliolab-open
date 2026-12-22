@@ -60,6 +60,30 @@ test('mixed dispatch preserves the journal credit proof and requires all provide
  const conflicting=readSharedImportFiles([files[4],{name:'changed.csv',text:files[4].text.replace('spot,-100','spot,-101')}]).documents;
  assert.equal(mixedReviewTargets(m,[credit[0],...conflicting]),true,'conflicting sources stay in the shared rejection path');
 });
+test('mixed EUR credit proof stays in the journal only with a verified Kraken FX fee leg',async()=>{
+ const {fxFile,fxFunding,fxConversion}=await import('./kraken-fiat-exchange-fixture.mjs');
+ const inspect=({name,buffer})=>inspectCSVBytes(buffer,{name});
+ const model=planBookingFileSelection(bitpandaCreditWallet(),[inspect(fxFile(fxFunding))],{}).draft;
+ const before=JSON.stringify(model),credit=inspect(bitpandaCreditFile([bitpandaCreditRow])),fx=inspect(fxFile());
+ for(const docs of [[credit,fx],[fx,credit]]){
+  assert.equal(mixedReviewTargets(model,docs),false);
+  const plan=planBookingFileSelection(model,docs,{});
+  assert.equal(plan.count,1);
+  assert.equal(plan.draft.journalEntries.find(j=>j.krakenFiatExchange).krakenFiatExchange.fee,'0.025');
+  assert.equal(plan.findings.length,1);
+  const {gross,fee,net}=plan.findings[0].fiatCredit;
+  assert.deepEqual([gross,fee,net],['100.75','0.25','100.5']);
+ }
+ const [eur,usd,fee]=fxConversion;
+ for(const rows of [[eur,usd],[eur,usd,{...fee,amount:'-0.026'}],[eur,usd,{...fee,txid:eur.txid}]]){
+  assert.equal(mixedReviewTargets(model,[credit,inspect(fxFile(rows))]),true);
+ }
+ assert.equal(mixedReviewTargets(model,[inspect(bitpandaCreditFile()),fx]),true);
+ assert.equal(mixedReviewTargets(model,[credit,inspect(fxFile([...fxFunding,...fxConversion]))]),true);
+ const changed=inspect(bitpandaCreditFile([{...bitpandaCreditRow,'Amount Fiat':'101.75','Amount Asset':'101.5'}]));
+ assert.equal(mixedReviewTargets(model,[credit,fx,changed]),true);
+ assert.equal(JSON.stringify(model),before);
+});
 test('missing targets cannot turn contradictory selected receipts into a partial journal import',async()=>{
  const {bitpandaCreditWallet,bitpandaCreditFile,bitpandaCreditRow,kraken,depot,csvFile}=await import('./p0-multi-csv-fixture.mjs');
  const {original,duplicate,foreign,otherBranch}=await import('./ap43-rd2-identity-fixture.mjs');

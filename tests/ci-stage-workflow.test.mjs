@@ -59,7 +59,7 @@ const pinnedCacheSteps = [
   "        uses: actions/cache@v4",
   "        with:",
   "          path: ~/.cache/ms-playwright",
-  "          key: foliolab-pw1.64.1-firefox-webkit-v1-${{ runner.os }}-${{ runner.arch }}"
+  "          key: foliolab-pw1.66.1-firefox-webkit-v1-${{ runner.os }}-${{ runner.arch }}"
  ]
 ].map(lines=>lines.join('\n')+'\n');
 
@@ -74,6 +74,10 @@ function originalContractWithOnlyPinnedCaches(source) {
   assert.equal(source.split(observed).length,2,'Exact worker observation required once in each live engine path');
   source=source.replace(observed,original);
  }
+ // WebKit 2413 includes WebKit 324283@main. Verify both pins before reconstructing the sealed jobs.
+ const install='          npm install --no-save playwright@1.66.1 axe-core@4.10.3 2>&1 | tee artifacts/gates/flh03-browser-install.log\n';
+ assert.equal(source.split(install).length,3,'Require both cross-engine installs at the exact reviewed version');
+ source=source.replaceAll(install,install.replace('1.66.1','1.64.1'));
  let reduced=normalizeUbuntuMirrorSetup(source);
  const additions=[
   '          node tests/browser-portfolio-analysis.mjs\n',
@@ -326,7 +330,7 @@ test('release gate rejects failed, skipped or cancelled jobs even when the other
 });
 
 test('stage policy rejects missing review event, unsafe gate, reduced deploy dependency or dropped FAST audit', () => {
-  for (const broken of [source.replace('ready_for_review, ', ''), source.replace("if: needs.plan.outputs.full == 'true'", "if: always()"), source.replace('needs: [test, cross-engine]', 'needs: [test]'), source.replace('node tests/browser-ui07-audit.mjs 2>&1 | tee artifacts/fast/', 'echo removed '), source.replace('foliolab-pw1.64.1-firefox-webkit-v1-', 'unversioned-unsafe-'), source.replace('DEBUG=pw:install npx playwright install --with-deps firefox webkit', 'echo skipped-browser-install')]) {
+  for (const broken of [source.replace('ready_for_review, ', ''), source.replace("if: needs.plan.outputs.full == 'true'", "if: always()"), source.replace('needs: [test, cross-engine]', 'needs: [test]'), source.replace('node tests/browser-ui07-audit.mjs 2>&1 | tee artifacts/fast/', 'echo removed '), source.replace('playwright@1.66.1', 'playwright@1.64.1'), source.replace('foliolab-pw1.66.1-firefox-webkit-v1-', 'unversioned-unsafe-'), source.replace('DEBUG=pw:install npx playwright install --with-deps firefox webkit', 'echo skipped-browser-install')]) {
     assert.notEqual(broken, source); assert.throws(() => validate(broken));
   }
 });
