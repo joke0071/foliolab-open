@@ -9,11 +9,9 @@ test('service worker precaches every first-party JS module for offline startup',
  assert.match(sw,/const CACHE='foliolab-open-v\d+';/);
  const assets=JSON.parse(sw.match(/const ASSETS=(\[[^\n]+\]);/)[1].replaceAll("'",'"'));
  const cached=assets.filter(path=>path.startsWith('./src/')&&path.endsWith('.js'));
- // Only the two legacy OCR scripts are optional, on-demand worker resources.
- const optional=new Set(['ocr/read-image.js','ocr/tesseract-core-lstm.js']);
  const modules=readdirSync(new URL('../src/',import.meta.url),{recursive:true})
   .map(name=>name.replaceAll('\\','/'))
-  .filter(name=>name.endsWith('.js')&&!optional.has(name))
+  .filter(name=>name.endsWith('.js'))
   .map(name=>'./src/'+name);
  assert.deepEqual(cached.sort(),modules.sort(),'Offline JS inventory must match src exactly');
  for(const required of ['index.html','styles.css','manifest.webmanifest']){
