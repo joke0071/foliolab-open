@@ -3,11 +3,12 @@ import {existsSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {blankModel,createAccount,backup} from '../src/model.js';
 import {prepareHoldings} from '../src/setup-holdings.js';
+import {depot,flatexCash} from './p0-multi-csv-fixture.mjs';
 import {krakenCSV} from './kraken-ledger-fixture.mjs';
 const file={name:'Test-EUR.csv',mimeType:'text/csv',buffer:Buffer.from(krakenCSV([{type:'deposit',subtype:'',time:'2025-05-01 01:00:00',asset:'EUR',subclass:'fiat',amount:'100',fee:'0',feecurrency:'EUR',balance:'100',amountusd:'',feeusd:'0',balanceusd:''}]))};
 
 const base='http://127.0.0.1:4173',b=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
-async function test(width,scenario){
+async function test(width,scenario,flatex=false){
  const empty=scenario==='empty', twins=scenario==='twins', savings=scenario==='savings',checking=scenario==='checking',filtered=!empty&&!twins;
  const {draft:m}=prepareHoldings(blankModel(),{date:'2025-04-10',rows:['A','B'].map(x=>({type:'etf',account:'Depot '+x,name:'Fund '+x,quantity:'1',price:'10',currency:'EUR'}))});
  if(twins)m.accounts.forEach(a=>a.name='Depot');
@@ -50,16 +51,34 @@ async function test(width,scenario){
   'dialog[open],dialog[open] #setupDialog,dialog[open] #dialogFields,#setupCSVHint,#addWizard,#addWizard .action-label')]
   .every(n=>n.scrollWidth<=n.clientWidth+1)));
  const open=async()=>{await tap('#addWizard');await focus('#wizardTitle');await fit();};
+ const checkDepot=async()=>{
+  assert.match(await el('#csvReviewStatus').textContent(),/1 offene Prüfgruppe · 1 offener Einzelbefund/);
+  await tap('[data-import-details]>summary');
+  await tap('[data-import-case]:has([data-import-account])>summary');
+  const select=el('select[data-import-account]');
+  const labels=twins?['Flatex · Depot · Depot 1 von 2','Flatex · Depot · Depot 2 von 2']:['Flatex · Depot A','Flatex · Depot B'];
+  assert.deepEqual(await select.evaluate(s=>Array.from(s.options,o=>[o.value,o.text,o.selected])),
+   [['','Offenlassen',true],...m.accounts.map((a,i)=>[a.id,labels[i],false])]);
+  await fit();
+  const index=width===320?1:0;
+  assert.deepEqual(await select.selectOption({label:labels[index]}),[m.accounts[index].id]);
+  await focus('#csvReviewHeading');await fit();
+  assert.equal(await select.count(),0);
+  const impact=el('#csvReview li').filter({hasText:'+2 IE00SYNTH001 (Stück)'}).locator('strong');
+  assert.equal(await impact.innerText(),labels[index]);
+  assert.match(await el('#csvReviewStatus').textContent(),/3 neue Buchungen .*0 offene Prüfgruppen · 0 offene Einzelbefunde/);
+ };
  const preview=async trigger=>{
   const count=pickers.length;
   const [picker]=await Promise.all([p.waitForEvent('filechooser'),tap(trigger)]);
   assert.equal(await picker.element().getAttribute('id'),'csvFile');
   assert.equal(await el('dialog[open] input[type=file]').count(),1);
-  await picker.setFiles(file);await focus('#csvReviewHeading');await fit();
+  await picker.setFiles(flatex?[depot,flatexCash]:file);await focus('#csvReviewHeading');await fit();
   assert.equal(pickers.length,count+1);assert.equal(await el('dialog[open]').count(),1);
   assert.equal(await el('[data-csv-summary]').count(),1);assert.equal(await el('#setupDialog').innerHTML(),'');
+  if(flatex)await checkDepot();
   const status=await el('#csvReviewStatus').textContent();
-  assert.match(status,/1 neue Buchung .*0 offene Prüfgruppen · 0 offene Einzelbefunde/);
+  if(!flatex)assert.match(status,/1 neue Buchung .*0 offene Prüfgruppen · 0 offene Einzelbefunde/);
   const result=[status,await el('#csvReview').textContent(),await el('#saveDialog').isEnabled()];
   await tap('#cancelDialog');await focus(trigger===csv?'#addWizard':trigger);
   return result;
@@ -81,6 +100,8 @@ async function test(width,scenario){
   await open();
   if(twins){
    assert.equal(await el('#wizardHoldings').count(),0);assert.match(await el('#wizardAccount').innerText(),/Depot 1 von 2.*Depot 2 von 2/s);
+   if(flatex)assert.deepEqual(await el('#wizardAccount option').evaluateAll((opts,ids)=>opts.filter(o=>ids.includes(o.value)).map(o=>o.text),m.accounts.map(a=>a.id)),
+    ['Flatex · Depot · Depot 1 von 2 · EUR','Flatex · Depot · Depot 2 von 2 · EUR']);
    await el('#wizardAccount').selectOption(m.accounts[1].id);
   }
   if(checking){
@@ -150,8 +171,13 @@ async function test(width,scenario){
   assert.equal(pickers.length,checking?0:2);assert.equal(await p.evaluate(()=>window.writes),0);
   assert.equal(await p.evaluate(()=>window.writeTransactions),startup);
   assert.deepEqual(await disk(),before);assert.deepEqual(errors,[]);
-  console.log('PASS',width,scenario);
+  console.log('PASS',width,scenario,flatex?'Flatex':'Standard');
  }finally{await c.close();}
 }
-try{for(const width of [320,390])for(const s of ['empty','depot','twins','savings','checking'])await test(width,s);}
+try{
+ for(const width of [320,390]){
+  for(const s of ['empty','depot','twins','savings','checking'])await test(width,s);
+  for(const s of ['depot','twins'])await test(width,s,true);
+ }
+}
 finally{await b.close();}

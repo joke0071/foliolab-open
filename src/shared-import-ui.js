@@ -1,3 +1,4 @@
+import {depotQualifier} from './setup-holdings.js';
 import {openingOverlapText} from './transactions.js';
 import {krakenOrderDocument} from './kraken-trades.js';
 import {escapeHTML as esc} from './model.js';
@@ -176,10 +177,17 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
  const {draft}=plan;
  const before=new Map(model.positions.map(p=>[p.id,p]));
  const positions=new Map(draft.positions.map(p=>[p.id,p]));
- const knownAccounts=new Set(model.accounts.map(a=>a.id));
+ const knownAccounts=new Map(model.accounts.map(a=>[a.id,a]));
  const accounts=new Map(draft.accounts.map(a=>[a.id,a]));
  const providers=new Map(draft.providers.map(p=>[p.id,p.name]));
  const accountLabel=a=>[providers.get(a?.providerId)??model.providers.find(p=>p.id===a?.providerId)?.name,a?.name].filter(Boolean).join(' · ');
+ // Candidates carry only display fields and ID. Use the wizard's original depot order even after a choice.
+ const targetLabel=(a,choices=model.accounts)=>{
+  const label=accountLabel(a),depot=knownAccounts.get(a?.id);
+  if(depot?.type!=='securities')return label;
+  const duplicate=choices.some(b=>b.id!==a.id&&knownAccounts.get(b.id)?.type==='securities'&&accountLabel(b)===label);
+  return duplicate?label+depotQualifier(model,depot):label;
+ };
  const idLabel=(id,lookup,owners)=>{
   const b=lookup.get(id),p=positions.get(b?.positionId);
   return b?[accountLabel(owners.get(b.accountId)),b.date,b.quantityExact,p?.symbol??b.positionName,id].filter(Boolean).join(' · '):id;
@@ -275,7 +283,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
     (decision.role==='fiat'&&decision.currency?' '+decision.currency:'');
    return '<details data-import-case><summary>'+esc(label+' zuordnen')+'</summary><p>'+esc(decision.files.join(', '))+'</p>'+
     (decision.accounts.length?'<label class="field"><span>'+esc(label)+'</span><select data-import-account="'+esc(decision.key)+'"><option value="">Offenlassen</option>'+
-     decision.accounts.map(a=>'<option value="'+esc(a.id)+'">'+esc(accountLabel(a))+'</option>').join('')+'</select></label>':'<p>Kontokennung nicht eindeutig.</p>')+'</details>';
+     decision.accounts.map(a=>'<option value="'+esc(a.id)+'">'+esc(targetLabel(a,decision.accounts))+'</option>').join('')+'</select></label>':'<p>Kontokennung nicht eindeutig.</p>')+'</details>';
   }),
   ...plan.transferProposals.map(proposal=>{
    const outgoing=proposal.outgoingIds[0],fileNames=[...new Set([...proposal.outgoingIds,...proposal.incomingIds].flatMap(filesByBooking))];
@@ -343,7 +351,7 @@ export function nativeImportPreview(model,plan,documents,{retained,transfers,fia
   (open||review.info||duplicates||review.formats?reviewMarkup(review):'')+
   (causes.size?'<ul>'+plan.reports.map(r=>'<li>'+esc(r.provider+' · '+(r.bookings??0)+' neue Buchungen'+(r.blocked?' · '+r.blocked:''))+'</li>').join('')+'</ul>':'')+
   (newAccounts.length?'<h4>Neue Konten</h4><ul>'+newAccounts.map(a=>'<li>'+esc(accountLabel(a))+'</li>').join('')+'</ul>':'')+
-  '<h4>Saldoänderungen je Konto</h4>'+(impactRows.length?'<ul>'+impactRows.map(([id,assets])=>'<li><strong>'+esc(accountLabel(accounts.get(id)))+'</strong><span>'+
+  '<h4>Saldoänderungen je Konto</h4>'+(impactRows.length?'<ul>'+impactRows.map(([id,assets])=>'<li><strong>'+esc(targetLabel(accounts.get(id)))+'</strong><span>'+
    esc(assets.map(([asset,delta])=>(delta>0n?'+':'')+exact(delta)+' '+asset).join(' · '))+'</span></li>').join('')+'</ul>':'<p>Keine Saldoänderung.</p>')+
   (mixedAllocations.size?'<h4>Interne Kraken-Umbuchungen</h4><ul>'+[...mixedAllocations.values()].map(({fromWallet,amounts})=>
    '<li>'+esc((fromWallet==='spot / main'?'Spot → Earn':'Earn → Spot')+' · '+amounts.join(' · '))+'</li>').join('')+'</ul>':'')+
