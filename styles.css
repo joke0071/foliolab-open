@@ -4166,6 +4166,7 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
 #accountCommands{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
 #accountCommands #accountActions{margin:0}
 #accountSetupIntro #accountCommands{margin-top:12px}
+#accountSetupIntro>[data-action="add-holdings"]{min-height:var(--touch);margin-block-start:8px}
 #morePage .settings-actions:has(>#exportBackup){gap:2px 8px;margin-bottom:8px}
 #morePage .settings-actions:has(>#exportBackup,>#readBookingCSV) .btn{
  min-height:48px;padding:4px 10px;font-size:.8125rem;white-space:normal;line-height:1.3;
