@@ -192,8 +192,32 @@ export async function firstCSV(browser,base){
   const state=await disk(p);
   assert.deepEqual(Object.keys(state),['portfolio']);assert.equal(state.portfolio.revision,2);
   assert.deepEqual(JSON.parse(state.portfolio.raw).providers.map(provider=>provider.name),['Synthetic '+outcome.winner,'Later write']);
+  if(browser.browserType().name()==='webkit')await webkitSelectCSP(browser,p);
  }finally{await context.close();}
  await concurrentCSVUndo(browser,base);
+}
+
+// Keep the intentional violation out of every app context.
+async function webkitSelectCSP(browser,app){
+ const meta=await app.locator('meta[http-equiv="Content-Security-Policy"]').evaluate(el=>el.outerHTML);
+ const page=await browser.newPage({serviceWorkers:'block'});
+ try{
+  await page.addInitScript(()=>{
+   window.selectCSP=[];
+   document.addEventListener('securitypolicyviolation',e=>{
+    window.selectCSP.push([e.target.nodeName,e.effectiveDirective,e.disposition,e.isTrusted]);
+   });
+  });
+  const body='<!doctype html>'+meta+'<select><option>One</option></select><div>Control</div>';
+  await page.route('**/*',route=>route.fulfill({contentType:'text/html',body}));
+  await page.goto(app.url());
+  await page.locator('select').waitFor({state:'visible'});
+  assert.deepEqual(await page.evaluate(()=>window.selectCSP),[]);
+  await page.locator('div').evaluate(el=>el.setAttribute('style','display:none'));
+  await page.waitForFunction(()=>window.selectCSP.length>0,null,{timeout:5000});
+  assert.deepEqual(await page.evaluate(()=>window.selectCSP),[['DIV','style-src-attr','enforce',true]]);
+  assert.ok(await page.locator('div').isVisible());
+ }finally{await page.close();}
 }
 
 export async function concurrentCSVUndo(browser,base){
@@ -201,7 +225,15 @@ export async function concurrentCSVUndo(browser,base){
  const errors=[];
  const bookings=new URL('?page=bookings',base).href;
  context.on('weberror',error=>errors.push(error.error().message));
- context.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
+ const viewportReports=[];
+ context.on('console',message=>{
+  if(message.type()!=='error')return;
+  // WebKit reports an unsupported viewport key as a rendering error without JS arguments.
+  if(browser.browserType().name()==='webkit'&&message.page()&&!message.worker()&&!message.args().length&&
+     message.text()==='Viewport argument key "interactive-widget" not recognized and ignored.'){
+   viewportReports.push(message.page());
+  }else errors.push(message.text());
+ });
  await context.addInitScript(()=>document.addEventListener('securitypolicyviolation',event=>{
   console.error('CSV undo CSP: '+event.effectiveDirective);
  }));
@@ -281,9 +313,13 @@ export async function concurrentCSVUndo(browser,base){
   await first.reload();await ready(first);
   await first.locator('#undoBookingAction').waitFor();
   assert.deepEqual(await disk(first),restored);
+  if(viewportReports.length){
+   console.warn('CSV undo WebKit unsupported interactive-widget: '+viewportReports.length);
+   assert.deepEqual(viewportReports.map(p=>p===first?'A':p===second?'B':'?'),['A','B','A','A']);
+  }
  }finally{await context.close();}
- if(errors.length){
-  const interactiveWidgetErrors=errors.filter(text=>text==='Viewport argument key "interactive-widget" not recognized and ignored.').length;
+ if(errors.length||violations.size){
+  const interactiveWidgetErrors=viewportReports.length;
   // Wrapping DOM methods would move the reported callsite into the test.
   for(const sample of violations.values()){
    if(!/^\/src\/[\w/-]+\.js$/.test(sample.sourceFile)||!sample.lineNumber)continue;
@@ -297,6 +333,7 @@ export async function concurrentCSVUndo(browser,base){
   console.error('CSV undo diagnostics '+JSON.stringify({interactiveWidgetErrors,violations:[...violations.values()]}));
  }
  assert.deepEqual(errors,[]);
+ assert.equal(violations.size,0);
 }
 
 import {bitpandaCreditFile,bitpandaCreditRow,bitpandaDependentPurchase,independentWalletFile} from './p0-multi-csv-fixture.mjs';
