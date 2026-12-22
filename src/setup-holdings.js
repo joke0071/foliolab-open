@@ -275,11 +275,15 @@ function sameTotalAccount(a,b){
 
 // Recheck only the dependent #727 checksum warning. Every contributing
 // ETF row must have passed the independent binding and date checks first.
-function recheckTotal(total,lines,date){
+function recheckTotal(total,lines,date,journalRows){
  const {row:r,issues}=total;
  if(total.status!=='review'||total.coverage!=='complete'||r.type!=='total'||r.date!==date||
     issues?.length!==1||issues[0]!=='Summe nicht prüfbar'||r.uncertain?.length!==0||
     r.reported?.state!=='exact'||!lines.some(({item})=>item.issues?.includes(historyIssue)))return false;
+ if(lines.some(({row})=>row.status==='new')){
+  if(lines.length!==2||r.reportedCurrency!=='EUR'||!lines.some(({row})=>journalRows.has(row))||
+     lines.some(({item})=>item.selected!==true))return false;
+ }
  let sum=0n;
  try{
   for(const {item,row} of lines){
@@ -306,6 +310,7 @@ export function compareHoldingUpdates(model,view,bindings,targetId){
   throw Error('Bitte Bildauswahl und gemeinsamen Stichtag prüfen.');
  validateHoldingObservations(model);
  const current=observedHoldings(model),resolveToken=tokenContext(model,current);
+ const journalRows=new Set();
  let replay;
  const previous=new Map(model.openingPositions.map(o=>[o.positionId,o.asOf]));
  const lastBooking=new Map(),laterPostings=new Set(),seen=new Set(),groups=new Map(),accountDays=new Map();
@@ -359,7 +364,10 @@ export function compareHoldingUpdates(model,view,bindings,targetId){
    (crypto?norm(p.symbol)===norm(r.symbol)&&(!holdingInstrument(p,a)||holdingInstrument(p,a)===instrument):sameFund(p,r))));
   const p=candidates[0];
   const isNew=positionId===null;
-  if(isNew?(ambiguous||status!=='new'||candidates.length||cash&&savingsObservationType(model,a)!==r.type):
+  // #727 also changes unmatched rows to review when a peer prevents the sum.
+  // Keep the new identity provisional until recheckTotal verifies both rows.
+  const pendingNew=checkSum&&!findings.length&&!Object.hasOwn(item,'before');
+  if(isNew?(ambiguous||status!=='new'&&!pendingNew||candidates.length||cash&&savingsObservationType(model,a)!==r.type):
      candidates.length!==1||p.id!==positionId||p.currency!==r.currency||p.archived||
      holdingInstrument(p,a)!==instrument||p.observationConflict&&date<=lastBooking.get(p.id))
    return skip('Position nicht eindeutig zugeordnet.');
@@ -381,6 +389,7 @@ export function compareHoldingUpdates(model,view,bindings,targetId){
    replay??=historicalJournalReplay(model);
    const [basis]=historicalQuantityRows(model,p.id,[history],replay);
    if(basis.quantityExact!==p.quantityExact)return skip(historyIssue);
+   if(!Object.hasOwn(item,'before')||item.before===basis.quantityExact)journalRows.add(row);
   }
   const before=p.quantityExact,delta=exact(units(quantity)-units(before));
   const price=p.priceExact;
@@ -397,7 +406,7 @@ export function compareHoldingUpdates(model,view,bindings,targetId){
   if(total.status==='total')continue;
   const lines=items.map((item,i)=>({item,row:rows[i]})).filter(({item})=>
    item.status!=='duplicate'&&sameTotalAccount(total.row,item.row));
-  if(recheckTotal(total,lines,date))continue;
+  if(recheckTotal(total,lines,date,journalRows))continue;
   for(const {row} of lines){
    row.reason||=sumIssue;row.selected=false;seen.delete(row.positionId);
   }

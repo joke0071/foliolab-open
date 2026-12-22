@@ -2348,10 +2348,11 @@ const holdingsHost={
  show:()=>openModal($('editDialog'),dialogOpener),
  active:step=>editor?.setup===step&&$('editDialog').open,
  close:closeDialog,
+ mayReplace:()=>editorDiscardGuard.mayClose(),
  csv(step){
   if(!this.active(step)||editor.restore||step.isBusy())return;
   assertBookingWritable();
-  if(step.isDirty()&&!confirm('Eingaben verwerfen? Nicht gespeicherte Änderungen gehen verloren.'))return;
+  if(!this.mayReplace())return;
   releaseSetup();
   openCSVImport({openPicker:true});
  }

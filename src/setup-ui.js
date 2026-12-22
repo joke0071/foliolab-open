@@ -163,9 +163,10 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   if(!host.begin(step,restore))return;
   state={restore,manualOnly,fromPositions,cashOnly,manualOpen:manualOnly,target,dirty:false,rows:[],images:[],serial:0,date:target?.date||'',depotTotal:'',partial:false,
    abort:new AbortController(),revision:getRevision(),baseline:JSON.stringify(getModel())};
-  state.updating=Boolean(mountPreview&&!restore&&!manualOnly&&hasHoldingsHistory(getModel()));
+  state.updating=!restore&&!manualOnly&&hasHoldingsHistory(getModel());
+  state.previewMounted=Boolean(mountPreview&&!restore);
   render();host.show();
-  if(mountPreview&&!restore)connectPreview(state);
+  if(state.previewMounted)connectPreview(state);
  }
  // One attested selection gets one delivery, valid only
  // in this step and at its original revision. No files or transport here.
@@ -251,6 +252,16 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
  }
  function manualEntry(){
   const {rows,manual}=state;
+  if(state.updating&&!state.target){
+   const options=getModel().accounts.map(account=>{
+    const offer=manualHoldings(account,account.type==='savings');
+    return offer?'<option value="'+e(account.id)+'">'+e(offer.hint)+'</option>':'';
+   }).join('');
+   return '<details id="setupManual"><summary>Manuell ergänzen</summary>'+
+    (options?'<label class="field"><span>Positionsart und Konto</span><select id="setupAccount">'+
+     '<option value="" disabled selected>Bitte wählen</option>'+options+'</select></label>':
+     '<p>Für eine Ergänzung brauchst du ein Wertpapierdepot oder ein leeres EUR-Sparkonto.</p>')+'</details>';
+  }
   const options=Object.entries(setupTypes)
    .filter(([type,[,,kind]])=>state.target?type===state.target.type:!state.cashOnly||kind==='savings')
    .map(([type,[provider,,,label]])=>
@@ -290,15 +301,15 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    (!review&&rows.some(r=>!r.reason)?actions(action('review','Auswahl prüfen',true)):'');
  }
  function entry(){
-  if(state.updating)return '<div id="setupComparison" role="status">'+
-   (state.update?updateRows(state.update.comparison):'')+'</div><div id="setupManual"></div>';
+  if(state.updating&&!state.target)return '<div id="setupComparison" role="status">'+
+   (state.update?updateRows(state.update.comparison):'')+'</div>'+manualEntry()+csvAlternative();
   const {rows,images,target}=state;
-  return (state.manualOnly?'<p>'+(target?'Bestand für '+e(target.provider)+' · '+e(target.account+target.qualifier)+'. Bereits erfasste Positionen bleiben unverändert.':
+  return (state.manualOnly||state.updating?'<p>'+(target?'Bestand für '+e(target.provider)+' · '+e(target.account+target.qualifier)+'. Bereits erfasste Positionen bleiben unverändert.':
    'Erfasse den belegten Bestand ohne Käufe oder Zahlungsflüsse.')+'</p>':'<p>Erfasse Positionen von Hand oder wähle mehrere Screenshots. Die Bilder bleiben auf diesem Gerät und werden nach dem Schließen verworfen.</p>'+
    '<label class="field"><span>'+ (images.length?'Screenshot ergänzen':'Screenshots auswählen')+
    '</span><input name="images" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>'+
    '<div id="setupImages">'+imageCards(images,rows)+'</div>')+
-   (mountPreview&&target?.type==='etf'?'<div id="setupComparison" role="status">'+(state.update?updateRows(state.update.comparison):state.comparison||'')+'</div>':'')+
+   (state.previewMounted&&target?.type==='etf'?'<div id="setupComparison" role="status">'+(state.update?updateRows(state.update.comparison):state.comparison||'')+'</div>':'')+
    input('date','Stichtag des Bestands',state.date,'type="date" max="'+localToday()+'"'+(target?.date?' readonly':''))+
    rows.map((row,i)=>row.image?editRow(row,i):'').join('')+manualEntry()+
    '<div id="setupDepotTotal">'+totalField()+'</div>'+
@@ -326,7 +337,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
     }).join('')+group.warnings.map(warning).join('')+'</section>').join('')+
    check('approved','Ich bestätige den Stichtag, die erfassten Positionen und die geprüften Hinweise.')+
    actions(action('back','Zurück'))+
-   actions(action('depot','Direkt zum Depot',true)+action('sources','Weiter zu Quellen'));
+   actions(action('depot','Direkt zum Depot',true)+(state.updating?'':action('sources','Weiter zu Quellen')));
  }
 
  function previews(){
@@ -341,7 +352,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   dialog.innerHTML='<div class="dialog-head"><h2 tabindex="-1" id="setupTitle">'+title+'</h2>'+
    '<button type="button" class="icon-close" '+(state.restore?'data-dialog-close aria-label="Schließen"':'data-setup="cancel" aria-label="Abbrechen"')+'>×</button></div>'+
    '<div class="setup-body">'+body+'<p tabindex="-1" class="setup-warning" role="alert"></p></div>';
-  if(mountPreview&&state.plan&&!state.plan.updates){
+  if(state.previewMounted&&state.plan&&!state.plan.updates){
    for(const el of dialog.querySelectorAll('[name=approved],[data-setup=depot],[data-setup=sources]'))el.disabled=true;
   }
   if(!state.plan&&state.manual)depotChoice(state.manual);
@@ -437,6 +448,17 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   if(state&&event.target===find('#setupManual'))state.manualOpen=event.target.open;
  },true);
  dialog.addEventListener('change',async event=>{
+  if(event.target.id==='setupAccount'){
+   if(!state.updating||state.target||state.plan||event.target!==find('#setupAccount'))return;
+   const account=getModel().accounts.find(a=>a.id===event.target.value);
+   const cashOnly=account?.type==='savings';
+   const target=account&&manualHoldings(account,cashOnly)?.target;
+   if(!target||!host.mayReplace()){event.target.value='';return;}
+   // Retire the selection before handing the same step to the manual form.
+   state.abort.abort();
+   Object.assign(state,{target,cashOnly,date:target.date||'',manualOpen:true,previewMounted:false,update:null,pendingProposal:false});
+   return add(target.type);
+  }
   if(event.target.id==='setupType'){
    const {manual,rows}=state,type=event.target.value;
    if(!Object.hasOwn(setupTypes,type)||type===manual?.type)return;
@@ -525,7 +547,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
     return render();
    }
    if(!['depot','sources'].includes(key)||!state.plan)return;
-   if(mountPreview&&(!state.plan.updates||key!=='depot'||!state.update?.current()))
+   if(state.previewMounted&&(!state.plan.updates||key!=='depot'||!state.update?.current()))
     throw Error('Nur Vorschau. Der Bestand bleibt unverändert.');
    if(!find('[name=approved]').checked)throw Error('Bitte den geprüften Bestand ausdrücklich bestätigen.');
    const {draft,groups=[]}=state.plan;
@@ -567,12 +589,9 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   const qualifier=depotQualifier(model,account);
   const target={type,id:account.id,account:account.name,provider:provider.name,qualifier,terms:account.cashTerms,
    date:model.openingPositions.find(o=>o.setupObservation)?.asOf};
-  return {qualifier,hint:setupTypes[type][3]+' · '+provider.name+' · '+account.name+qualifier,open:()=>open(false,{manualOnly:true,fromPositions,target,cashOnly})};
+  return {target,qualifier,hint:setupTypes[type][3]+' · '+provider.name+' · '+account.name+qualifier,open:()=>open(false,{manualOnly:true,fromPositions,target,cashOnly})};
  }
- // Reuse the setup action once the shared chooser is connected. Without
- // an adapter there is no image update route or fallback to local OCR.
  manualHoldings.syncEntry=filled=>{
-  if(!mountPreview)return;
   entryButton.textContent=filled?'Positionen aktualisieren':'Portfolio einrichten';
   const next=document.getElementById(filled?'dashboardReview':'dashboardRestore');
   if(entryButton.nextElementSibling!==next)next.before(entryButton);

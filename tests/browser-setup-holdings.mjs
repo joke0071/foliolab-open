@@ -211,7 +211,9 @@ for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
   await p.reload();await el('#totalValue').waitFor();
   assert.equal(await read().then(r=>r.raw),record.raw);
   assert.ok(await el('#onboarding').isHidden());
-  assert.ok(await el('#dashboardAddAsset').isHidden());
+  await p.getByRole('button',{name:'Positionen aktualisieren',exact:true}).tap();await manual.tap();
+  assert.match(await el('#setupManual').innerText(),/leeres EUR-Sparkonto/);
+  assert.ok(await action('csv').isVisible());await cancel.tap();
   assert.equal(await p.evaluate(()=>window.portfolioWrites),0);
   assert.equal(await el('.market-cell:visible').count(),0);
   await el('#mobileNav [data-page=positions]').click();

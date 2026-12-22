@@ -3,7 +3,7 @@ import {executeTransaction} from '../src/transactions.js';
 import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 
 export const isin='XX0000000010',date='2025-03-31';
-export function journal(){
+export function journal({settled=false}={}){
  const m=blankModel();
  const provider=createProvider({name:'Flatex',type:'broker'});
  m.providers.push(provider);
@@ -13,6 +13,14 @@ export function journal(){
   isin,quantity:'0',currency:'EUR',price:'50',managementSource:'transactions'},m);
  m.positions.push(p);
  const trade={positionId:p.id,unitPrice:'30',feeEUR:'1',taxEUR:'2'};
+ if(settled){
+  const cash=createAccount({name:'Verrechnung',providerId:provider.id,type:'checking'},m);
+  m.accounts.push(cash);
+  const balance=createPosition({providerId:provider.id,accountId:cash.id,name:cash.name,kind:'cash',quantity:'0',currency:'EUR',price:'1'},m);
+  m.positions.push(balance);
+  executeTransaction(m,{positionId:balance.id,type:'deposit',date:'2025-01-02',quantity:'794'});
+  trade.cashPositionId=balance.id;
+ }
  executeTransaction(m,{...trade,date:'2025-01-03',quantity:'11',type:'buy'});
  executeTransaction(m,{...trade,date:'2025-01-07',quantity:'1',unitPrice:'42',type:'sell'});
  m.settings.autoRefresh='off';

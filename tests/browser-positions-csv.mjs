@@ -9,6 +9,7 @@ const file={name:'Test-EUR.csv',mimeType:'text/csv',buffer:Buffer.from(krakenCSV
 
 const base='http://127.0.0.1:4173',b=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
 async function test(width,scenario,flatex=false){
+ const dashboard=scenario==='dashboard';
  const empty=scenario==='empty', twins=scenario==='twins', savings=scenario==='savings',checking=scenario==='checking',filtered=!empty&&!twins;
  const {draft:m}=prepareHoldings(blankModel(),{date:'2025-04-10',rows:['A','B'].map(x=>({type:'etf',account:'Depot '+x,name:'Fund '+x,quantity:'1',price:'10',currency:'EUR'}))});
  if(twins)m.accounts.forEach(a=>a.name='Depot');
@@ -16,14 +17,14 @@ async function test(width,scenario,flatex=false){
  if(savings||checking)m.accounts.push(createAccount({id:'testbank',name:savings?'Test Tagesgeld':'Test Giro',providerId:m.providers[0].id,type:scenario,currency:'EUR'},m));
  const fixture={schemaVersion:1,revision:7,raw:backup(m),settings:m.settings,deleted:false,confirmedActive:true};
  const storageState={cookies:[],origins:[{origin:base,localStorage:[{name:'foliolab-open-storage-mode',value:'idb-v1'}],indexedDB:[{name:'foliolab-open-portfolio',version:1,stores:[{name:'records',autoIncrement:false,indexes:[],records:[{key:'portfolio',value:fixture}]}]}]}]};
- const c=await b.newContext({viewport:{width,height:width===320?568:844},hasTouch:true,isMobile:true,locale:'de-AT',serviceWorkers:'block',...(!empty?{storageState}:{})});
+ const c=await b.newContext({viewport:{width,height:width===320?568:844},hasTouch:width<720,isMobile:width<720,locale:'de-AT',serviceWorkers:'block',...(!empty?{storageState}:{})});
  const errors=[],prompts=[],pickers=[];
  await c.route('**/*',route=>{
   const req=route.request(),u=new URL(req.url()),path=u.pathname==='/'?'index.html':u.pathname.slice(1);
   if(u.origin===base&&req.method()==='GET'&&/^(src\/|icons\/|index\.html$|styles\.css$|manifest\.webmanifest$)/.test(path)&&existsSync(path))return route.fulfill({path});
   errors.push(path);return route.abort();
  });
- const p=await c.newPage(),el=s=>p.locator(s),tap=s=>el(s).tap(),field=n=>el('#setupDialog [name='+n+']');
+ const p=await c.newPage(),el=s=>p.locator(s),tap=s=>width<720?el(s).tap():el(s).click(),field=n=>el('#setupDialog [name='+n+']');
  const csv='#setupDialog [data-setup=csv]',cancel='#setupDialog [data-setup=cancel]';
  const focus=s=>p.waitForFunction(selector=>document.activeElement===document.querySelector(selector),s);
  let discard=false;
@@ -80,7 +81,7 @@ async function test(width,scenario,flatex=false){
   const status=await el('#csvReviewStatus').textContent();
   if(!flatex)assert.match(status,/1 neue Buchung .*0 offene Prüfgruppen · 0 offene Einzelbefunde/);
   const result=[status,await el('#csvReview').textContent(),await el('#saveDialog').isEnabled()];
-  await tap('#cancelDialog');await focus(trigger===csv?'#addWizard':trigger);
+  await tap('#cancelDialog');await focus(trigger===csv?(dashboard?'#dashboardAddAsset':'#addWizard'):trigger);
   return result;
  };
  try{
@@ -88,6 +89,46 @@ async function test(width,scenario,flatex=false){
   // Existing portfolio startup checks can open readwrite transactions without editing a record.
   const startup=await p.evaluate(()=>window.writeTransactions);
   const before=await disk();assert.equal(before?.revision??null,empty?null:7);
+  if(dashboard){
+   const update=p.getByRole('button',{name:'Positionen aktualisieren',exact:true});
+   const manual=async()=>{
+    await tap('#dashboardAddAsset');await focus('#setupTitle');await fit();
+    assert.equal(await el('dialog[open]').count(),1);
+    assert.ok(await el(csv).isVisible());
+    await tap('#setupManual summary');
+    await el('#setupAccount').selectOption(m.accounts[1].id);await focus('#setupType');
+    assert.equal(await field('account').inputValue(),'Depot B');
+    assert.equal(await field('date').inputValue(),'2025-04-10');
+    assert.ok(!await field('account').isEditable()&&!await field('date').isEditable());
+    await field('name').fill('Neuer Fonds');await field('quantity').fill('8');await fit();
+   };
+   const review=async()=>{
+    await tap('[data-setup=review]');await focus('#setupTitle');await fit();
+    assert.match(await el('#setupDialog').innerText(),/Depot B · Neuer Fonds.*Manuelle Eingabe.*8 ×/s);
+    assert.equal(await el('[data-setup=sources]').count(),0);
+   };
+   assert.ok(await update.isVisible());
+   await manual();discard=true;await tap(cancel);discard=false;await focus('#dashboardAddAsset');
+   assert.equal(prompts.length,1);assert.deepEqual(await disk(),before);
+   await manual();await review();
+   await tap('[data-setup=depot]');assert.match(await el('#setupDialog [role=alert]').innerText(),/ausdrücklich bestätigen/);
+   await tap('[data-setup=back]');await p.keyboard.press('Escape');
+   await tap(csv);await focus(csv);assert.equal(pickers.length,0);
+   assert.equal(await field('quantity').inputValue(),'8');
+   discard=true;const fromDashboard=await preview(csv);discard=false;
+   assert.equal(prompts.length,4);assert.ok(prompts.every(msg=>/Eingaben verwerfen/.test(msg)));
+   const nav=page=>tap('#'+(width<720?'mobileNav':'sidebarNav')+' [data-page='+page+']');
+   await nav('bookings');assert.deepEqual(await preview('#openCSVImport'),fromDashboard);
+   await nav('dashboard');await manual();await review();
+   assert.deepEqual(await disk(),before);assert.equal(await p.evaluate(()=>window.writes),0);
+   await field('approved').check();await tap('[data-setup=depot]');await focus('#totalValue');
+   assert.equal(await el('dialog[open]').count(),0);assert.ok(await update.isVisible());
+   const saved=await disk(),data=JSON.parse(saved.raw);
+   assert.equal(saved.revision,before.revision+1);assert.equal(data.positions.length,3);
+   assert.equal(data.positions[2].accountId,m.accounts[1].id);assert.equal(data.positions[2].quantityExact,'8');
+   for(const k of ['journalEntries','bookings','externalCashFlows'])assert.deepEqual(data[k],JSON.parse(before.raw)[k]);
+   assert.deepEqual(errors,[]);console.log('PASS',width,'dashboard manual, CSV, discard and focus');return;
+  }
   if(filtered){
    await tap('#providerOverview summary.provider-row');
    await tap('#providerOverview [data-action=view-account][data-id="'+m.accounts.at(-1).id+'"]');
@@ -175,6 +216,7 @@ async function test(width,scenario,flatex=false){
  }finally{await c.close();}
 }
 try{
+ for(const width of [320,390,1280])await test(width,'dashboard');
  for(const width of [320,390]){
   for(const s of ['empty','depot','twins','savings','checking'])await test(width,s);
   for(const s of ['depot','twins'])await test(width,s,true);

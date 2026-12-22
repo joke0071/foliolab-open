@@ -143,3 +143,26 @@ test('W07 rechecks the exact #727 sum against the journal-backed 10 → 12 compa
  const noDate=structuredClone(m);noDate.journalEntries=[];
  blocked(noDate,summed(noDate,'600'));
 });
+
+test('W07 mixed checksum requires a verified journal row and an independently bound new ETF',()=>{
+ const m=journal(),input=summed(m,'702'),[known]=input.view.items;
+ input.view.items.push({...known,id:'1-1',issues:[checksum],value:'102',row:{
+  ...known.row,...extra,quantity:amount('2'),price:amount('51')}});
+ known.before='10';
+ input.bindings['1-1']={...input.bindings['1-0'],positionId:null,isin:newIsin};
+ assert.deepEqual(compare(m,input).rows.map(r=>[r.status,r.selected]),[['changed',true],['new',true]]);
+ for(const change of [
+  line=>line.row.price=null,line=>line.row.quantity.state='rounded',line=>line.value=null,line=>line.value='103',
+  line=>line.row.reported=amount('103'),line=>line.coverage='partial',line=>line.selected=false,
+  line=>line.row.date=next,line=>line.issues.unshift(missingDate),line=>line.before='2',
+  (line,b)=>delete b['1-1'],(line,b)=>b['1-1'].isin=known.row.isin,(line,b)=>b['1-1'].accountId='other',
+  (line,b)=>b['1-1'].positionId=b['1-0'].positionId,(line,b)=>b['1-0'].positionId=null,
+  (line,b,v)=>v.items[0].before='9',(line,b,v)=>v.totals=[],(line,b,v)=>v.totals[0].row.reported=null
+ ]){
+  const bad=structuredClone(input);
+  change(bad.view.items[1],bad.bindings,bad.view);
+  assert.ok(compare(m,bad).rows.every(r=>r.reason&&!r.selected),change.toString());
+ }
+ const twins=structuredClone(m);twins.accounts.push({...m.accounts[0],id:'twin'});
+ blocked(twins,input);
+});

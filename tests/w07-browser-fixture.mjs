@@ -2,9 +2,12 @@
 // Only synthetic screenshots and a fixed, independent local source mapping.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {journal,csv,proposal,isin,date,amount,start,next,fund,token,newIsin,withPrices} from './w07-fixture.mjs';
+import {journal,csv,proposal,isin,date,amount,start,end,next,fund,token,newIsin,withPrices} from './w07-fixture.mjs';
 import {blankModel} from '../src/model.js';
 import {prepareHoldings} from '../src/setup-holdings.js';
+import {replayJournalQuantities} from '../src/transactions.js';
+import {portfolioTwr,portfolioXirr,portfolioExternalFlows} from '../src/performance.js';
+import {historicalQuantityRows} from '../src/historical-position-value.js';
 import {undoFromBookings} from './csv-format-browser-fixture.mjs';
 
 function mixedSelection(fixture){
@@ -24,13 +27,18 @@ function mixedSelection(fixture){
 }
 
 function reviewSelection(fixture,entry){
- const model=entry==='sum'?journal():prepareHoldings(blankModel(),{date:start,rows:[entry==='token'?token:fund]}).draft;
+ const model=entry==='mixedSum'?withPrices(journal({settled:true})):
+  entry==='sum'?journal():prepareHoldings(blankModel(),{date:start,rows:[entry==='token'?token:fund]}).draft;
  model.settings.autoRefresh='off';
  const {bindings}=proposal(model),answer=structuredClone(fixture('newBalance')),row=answer.rows[0];
  answer.coverage='complete';
- if(entry==='sum'){
+ if(entry==='sum'||entry==='mixedSum'){
+  if(entry==='mixedSum'){
+   bindings['1-1']={...bindings['1-0'],positionId:null,isin:newIsin};
+   answer.rows.push({...row,box:[10,245,980,450],isin:newIsin,name:'Zweiter Fonds',quantity:amount('2'),price:amount('51')});
+  }
   row.price=amount('50');
-  answer.rows.push({...fixture('mixed').rows[1],date,reported:amount('601')});
+  answer.rows.push({...fixture('mixed').rows[1],box:[10,455,980,530],date,reported:amount(entry==='sum'?'601':'703')});
  }else{
   bindings['1-0'].positionId=null;
   row.quantity=amount('2');
@@ -41,11 +49,31 @@ function reviewSelection(fixture,entry){
  return {model,bindings,answers:[answer]};
 }
 
+function checkMixedSum(before,after){
+ const [fund,,added]=after.positions;
+ assert.deepEqual(after.holdingObservations.map(r=>[r.positionId,r.instrument,r.asOf,r.quantityExact]),
+  [[fund.id,isin,date,'12'],[added.id,newIsin,date,'2']]);
+ for(const key of ['bookings','journalEntries','externalCashFlows','snapshots','priceHistories'])assert.deepEqual(after[key],before[key]);
+ assert.deepEqual(after.positions.slice(0,-1),before.positions);
+ assert.deepEqual([added.quantityExact,added.costBasisExact,added.priceExact,added.quoteAsOf],['0',null,'51',date]);
+ assert.deepEqual(after.openingPositions.slice(0,-1),before.openingPositions);
+ const opening=after.openingPositions.at(-1);
+ assert.deepEqual([opening.positionId,opening.quantityExact,opening.asOf,opening.setupObservation],[added.id,'0',null,undefined]);
+ assert.ok(historicalQuantityRows(after,added.id,[start,end,date,next]).every(r=>r.quantityExact===null));
+ const {costs}=replayJournalQuantities(after,{includeCosts:true});
+ assert.deepEqual(costs.get(fund.id),replayJournalQuantities(before,{includeCosts:true}).costs.get(fund.id));
+ assert.deepEqual(costs.get(added.id).lots,[]);
+ assert.deepEqual(portfolioExternalFlows(after),portfolioExternalFlows(before));
+ const returns=m=>[portfolioTwr(m,start,end),portfolioXirr(m,start,end)];
+ assert.deepEqual(returns(after),returns(before));
+ assert.deepEqual([portfolioTwr(after,start,date),portfolioXirr(after,start,date)],[null,null]);
+}
+
 export async function verifyW07(browser,{inputs,origin,types,fixture,observedSetup}){
- for(const [width,entry] of [[390,'scope'],[390,'token'],[390,'sum'],[768,'mixed'],[1280,'more'],[390,'positions'],[320,'dashboard']]){
+ for(const [width,entry] of [[390,'scope'],[390,'token'],[390,'sum'],[390,'mixedSum'],[768,'mixed'],[1280,'more'],[390,'positions'],[320,'dashboard']]){
   const context=await browser.newContext({viewport:{width,height:840},hasTouch:true,offline:true,serviceWorkers:'block'});
   const mixed=entry==='mixed',seed=journal();
-  const reviewCase=['scope','token','sum'].includes(entry);
+  const reviewCase=['scope','token','sum','mixedSum'].includes(entry);
   const {model,bindings,answers}=reviewCase?reviewSelection(fixture,entry):mixed?mixedSelection(fixture):{model:seed,...proposal(seed)};
   if(!reviewCase)bindings['2-0']=bindings['1-0'];
   const errors=[],password='synthetic-w07-password';
@@ -162,19 +190,29 @@ export async function verifyW07(browser,{inputs,origin,types,fixture,observedSet
       await cancel(p);return;
      }
      assert.match(await summary.innerText(),pattern);
-     await action(p,'review').tap();await el('[name=approved]').check();
+     await action(p,'review').tap();
+     if(entry==='mixedSum')assert.deepEqual(await read(),before);
+     await el('[name=approved]').check();
      await action(p,'depot').click();await closed(p);
     }
-    if(entry==='sum'){
+    if(entry==='sum'||entry==='mixedSum'){
      await submit(null);assert.deepEqual(await read(),before);
-     await p.evaluate(value=>{probe.answers[0].rows[1].reported=value;},amount('600'));
+     await p.evaluate(value=>{probe.answers[0].rows.at(-1).reported=value;},amount(entry==='sum'?'600':'702'));
+    }
+    if(entry==='sum'){
      await submit(/10 → 12/);
      assert.equal((await read()).data.holdingObservations[0].quantityExact,'12');
      assert.deepEqual((await read()).data.journalEntries,before.data.journalEntries);
      console.log('PASS W07 #727 exact 600 accepted, 601 blocked, journal unchanged');
     }else{
-     await submit(/Neue Position/);
+     await submit(entry==='mixedSum'?/10 → 12.*Neue Position.*Neu · 2/s:/Neue Position/);
      const saved=await read();
+     if(entry==='mixedSum'){
+      assert.equal(saved.revision,before.revision+1);
+      const writes=await p.evaluate(()=>window.writes);
+      assert.deepEqual(writes.filter(([,key])=>['portfolio','booking-undo'].includes(key)).sort(),[[1,'booking-undo'],[1,'portfolio']]);
+      checkMixedSum(before.data,saved.data);
+     }
      await nav(p,'more');await el('#sectionNav [data-section=moreData]').click();
      const [d]=await Promise.all([p.waitForEvent('download'),el('#exportBackup').click()]);
      const file={name:d.suggestedFilename(),mimeType:'application/json',buffer:await readFile(await d.path())};
@@ -186,9 +224,9 @@ export async function verifyW07(browser,{inputs,origin,types,fixture,observedSet
      await p.waitForFunction(()=>document.getElementById('toast').textContent.includes('wiederhergestellt'));
      assert.deepEqual((await read()).data,saved.data);
      // Bind to the restored local ID, independently of the mocked picture.
-     bindings['1-0'].positionId=saved.data.positions[1].id;
+     if(entry!=='mixedSum')bindings['1-0'].positionId=saved.data.positions[1].id;
      await start(p);
-     if(entry==='scope'){
+     if(entry==='scope'||entry==='mixedSum'){
       assert.match(await el('#miniScope').innerText(),/Teilbestand.*Gesamtportfolio offen/);
       await nav(p,'history');
       await el('#historyValueLabel').waitFor();
@@ -196,9 +234,10 @@ export async function verifyW07(browser,{inputs,origin,types,fixture,observedSet
       await el('#historySourceStatus').waitFor();
       assert.match(await el('#historySourceStatus').innerText(),/Teilbestand.*Gesamtportfolio offen/);
       assert.match(await el('#historyValueLabel').innerText(),/Teilbestand/);
-      assert.match(await el('#performanceSummary').textContent(),/Teilbestand.*TTWROR 10,00/);
+      assert.match(await el('#performanceSummary').textContent(),entry==='scope'?/Teilbestand.*TTWROR 10,00/:/Teilbestand.*TTWROR 5,00/);
       assert.match(await el('#performancePeriod').textContent(),/08.01.2025.*01.03.2025.*Teilbestand/);
-      console.log('PASS W07 #727 new ETF, export, undo, restore, dashboard + history scoped, TTWROR 10.00%');
+      console.log(entry==='scope'?'PASS W07 #727 new ETF, export, undo, restore, dashboard + history scoped, TTWROR 10.00%':
+       'PASS W07 #727 mixed ETF 702 accepted, 703 blocked, journal + FIFO + flows unchanged, export, undo, restore, scoped TTWROR 5.00%');
      }else{
       await p.evaluate(values=>Object.assign(probe.answers[0].rows[0],values),{date:next,quantity:amount('3'),network:'Solana'});
       await submit(null);assert.deepEqual((await read()).data,saved.data);
@@ -212,6 +251,27 @@ export async function verifyW07(browser,{inputs,origin,types,fixture,observedSet
    }
    await review(p,entry);
    await action(p,'back').tap();assert.ok(await el('[name=update-0]').isChecked());
+   if(entry==='dashboard'){
+    await el('#setupManual summary').tap();
+    const select=()=>el('#setupAccount').selectOption(model.positions[0].accountId);
+    for(const trigger of [select,()=>action(p,'csv').tap()]){
+     const prompt=p.waitForEvent('dialog').then(async d=>{await d.dismiss();return d.message();});
+     await trigger();assert.match(await prompt,/Eingaben verwerfen/);
+     assert.equal(await el('#setupAccount').inputValue(),'');
+     assert.ok(await el('[name=update-0]').isChecked());
+    }
+    await action(p,'review').tap();await action(p,'back').tap();
+    await el('#setupManual summary').tap();
+    p.once('dialog',d=>d.accept());await select();
+    assert.equal(await el('[data-offline-selection],#setupComparison').count(),0);
+    await el('#setupDialog [name=date]').fill(date);
+    await el('#setupDialog [name=name]').fill('Ergänzung');
+    await el('#setupDialog [name=quantity]').fill('3');
+    await action(p,'review').tap();
+    assert.ok(await el('[name=approved]').isEnabled());
+    assert.equal(await el('dialog[open]').count(),1);
+    assert.deepEqual(await p.evaluate(()=>window.writes),[]);
+   }
    await cancel(p);assert.deepEqual(await read(),before);
    const stale=entry==='dashboard'?await page():null;
    if(stale){
