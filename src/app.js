@@ -4715,7 +4715,12 @@ function initEvents(){
   const input=event.target.closest('[data-position-select]');if(!input||!positionSelecting)return;
   try{selectedPositionIds=updatePositionSelection(model,selectedPositionIds,{type:'toggle',id:input.dataset.positionSelect});renderPositionSelection();}catch(error){input.checked=false;notify(error.message,true);}
  });
-$('resolveListings').addEventListener('click',openListingReview);$('addProvider').addEventListener('click',()=>{if(model.providers.length)openProvider();});$('addAccount').addEventListener('click',()=>openAccount());$('addWizard').addEventListener('click',()=>assetWizard.open({accountId:positionAccountContext(),manualHoldings}));$('addWallet').addEventListener('click',()=>openWalletImport({accountId:positionAccountContext()}));$('addBooking').addEventListener('click',()=>openBooking());onCSVFileDrop($('bookingsPage'),files=>{
+$('resolveListings').addEventListener('click',openListingReview);$('addProvider').addEventListener('click',()=>{if(model.providers.length)openProvider();});$('addAccount').addEventListener('click',()=>openAccount());
+$('addWizard').addEventListener('click',()=>assetWizard.open({
+ accountId:positionAccountContext(),
+ manualHoldings:(account,cashOnly)=>manualHoldings(account,cashOnly,{fromPositions:true})
+}));
+$('addWallet').addEventListener('click',()=>openWalletImport({accountId:positionAccountContext()}));$('addBooking').addEventListener('click',()=>openBooking());onCSVFileDrop($('bookingsPage'),files=>{
  if($('editDialog').open)return;
  try{$('openCSVImport').focus({preventScroll:true});openCSVImport({files});}catch(error){notify(error.message,true);}
 });$('openCSVImport').addEventListener('click',()=>{try{openCSVImport({openPicker:true});}catch(error){notify(error.message,true);}});$('refreshAll').addEventListener('click',refreshAll);

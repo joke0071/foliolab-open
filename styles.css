@@ -576,6 +576,8 @@
   height:40px;min-height:40px;padding:0;white-space:nowrap;line-height:1;
   border:1px solid #dae6dd;border-radius:10px;background:#fff;color:#50785d;box-shadow:none
  }
+ #positionsPage #addWizard.responsive-action{display:inline-flex;flex:0 0 auto;width:auto;max-width:none;padding-inline:12px;gap:6px}
+ #positionsPage #addWizard .action-label{display:inline}
  #positionsPage .action-group .responsive-action:hover,
  #bookingsPage .panel-head-actions .panel-actions.action-group .responsive-action:hover{background:#f0f6f1;border-color:#bcd4c3}
  #bookingsPage .panel-head-actions .panel-actions.action-group{

@@ -140,9 +140,9 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   for(const image of state.images)if(image.canvas)image.canvas.width=0;
   state=null;dialog.replaceChildren();
  }
- function open(restore,{manualOnly=false,target=null,cashOnly=false}={}){
+ function open(restore,{manualOnly=false,fromPositions=false,target=null,cashOnly=false}={}){
   if(!host.begin(step,restore))return;
-  state={restore,manualOnly,cashOnly,manualOpen:manualOnly,target,dirty:false,rows:[],images:[],serial:0,date:target?.date||'',depotTotal:'',partial:false,
+  state={restore,manualOnly,fromPositions,cashOnly,manualOpen:manualOnly,target,dirty:false,rows:[],images:[],serial:0,date:target?.date||'',depotTotal:'',partial:false,
    abort:new AbortController(),revision:getRevision(),baseline:JSON.stringify(getModel())};
   render();host.show();
   if(mountPreview&&!restore)connectPreview(state);
@@ -228,6 +228,12 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    (manual?editRow(manual,rows.indexOf(manual),state.target)+(state.target&&state.cashOnly?'':actions(action('another','Weitere Position'))):'')+
    '</div></details>';
  }
+ function csvAvailable(){return !state.manualOnly||state.fromPositions;}
+ function csvAlternative(){
+  if(!csvAvailable())return '';
+  const hint=state.fromPositions?'<small id="setupCSVHint">Ein Positionsfilter legt das Importziel nicht fest. Prüfe die Zuordnung in der CSV-Vorschau.</small>':'';
+  return hint+'<button type="button" data-setup="csv"'+(hint?' aria-describedby="setupCSVHint"':'')+'>Alternativ CSV importieren</button>';
+ }
  function entry(){
   const {rows,images,target}=state;
   return (state.manualOnly?'<p>'+(target?'Bestand für '+e(target.provider)+' · '+e(target.account+target.qualifier)+'. Bereits erfasste Positionen bleiben unverändert.':
@@ -241,7 +247,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    '<div id="setupDepotTotal">'+totalField()+'</div>'+
    (rows.some(r=>r.type==='crypto')?check('partial','Ledger · Liste ist unvollständig',state.partial):'')+
    (rows.length?actions(action('review','Bestand prüfen',true)):'')+
-   (state.manualOnly?'':'<button type="button" data-setup="csv">Alternativ CSV importieren</button>');
+   csvAlternative();
  }
 
  function review(){
@@ -394,7 +400,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   const image=state.images.find(x=>x.id===Number(button.closest('figure')?.dataset.image));
   try{
    if(key==='cancel')return host.close();
-   if(key==='csv')return host.csv(step);
+   if(key==='csv')return csvAvailable()&&host.csv(step);
    if(state.restore&&['local','drive'].includes(key)){
     if(host.close())({local:onLocal,drive:onDrive})[key]();
     return;
@@ -474,11 +480,11 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
  });
  // The positions wizard hands off only a real account. No inferred transfer,
  // purchase, catalog pricing or wallet data becomes a dated observation.
- return (account,cashOnly)=>{
+ return (account,cashOnly,{fromPositions=false}={})=>{
   const model=getModel();
   if(!account){
    if(hasHoldingsHistory(model)||model.accounts.length)return;
-   return {hint:cashOnly?'Klarna · Flexkonto oder Festgeld':'Flatex, Ledger oder Klarna',open:()=>open(false,{manualOnly:true,cashOnly})};
+   return {hint:cashOnly?'Klarna · Flexkonto oder Festgeld':'Flatex, Ledger oder Klarna',open:()=>open(false,{manualOnly:true,fromPositions,cashOnly})};
   }
   const type=cashOnly?savingsObservationType(model,account):account.type==='securities'?'etf':null;
   if(!type)return;
@@ -487,6 +493,6 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   const qualifier=depotQualifier(model,account);
   const target={type,id:account.id,account:account.name,provider:provider.name,qualifier,terms:account.cashTerms,
    date:model.openingPositions.find(o=>o.setupObservation)?.asOf};
-  return {qualifier,hint:setupTypes[type][3]+' · '+provider.name+' · '+account.name+qualifier,open:()=>open(false,{manualOnly:true,target,cashOnly})};
+  return {qualifier,hint:setupTypes[type][3]+' · '+provider.name+' · '+account.name+qualifier,open:()=>open(false,{manualOnly:true,fromPositions,target,cashOnly})};
  };
 }
