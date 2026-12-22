@@ -432,14 +432,21 @@ export function mixedReviewTargets(model,documents){
  const inputs=kind=>documents.filter(d=>packageKind(d.kind)===kind).map(d=>d.document);
  const kraken=providers.has('kraken')?prepareKrakenSourcePlan(inputs('kraken')):null;
  const bitpanda=providers.has('bitpanda')?prepareBitpandaSourcePlan(inputs('bitpanda'),model):null;
- if(kraken?.conflicts||kraken?.groups.some(g=>g.issues.length)||
-    bitpanda?.groups.some(r=>r.conflict||bitpandaBookingIssues(r).length))return true;
+ if(kraken?.conflicts||bitpanda?.groups.some(r=>r.conflict||bitpandaBookingIssues(r).length))return true;
+ const creditProof=bitpanda?.groups.some(requiresFiatCreditProof);
+ if(kraken?.groups.some(g=>g.issues.length)){
+  // The shared review cannot account for a separate FEE leg. Only the
+  // journal's verified EUR/USD group may accompany the credit receipt here.
+  if(!creditProof||documents.length!==2||bitpanda.groups.length!==1||kraken.sourceGroups.length!==1)return true;
+  const [fx]=prepareKrakenSourcePlan(inputs('kraken'),{nativeAccounting:true}).groups;
+  if(fx?.kind!=='fiat-exchange'||fx.issues.length||fx.members.length!==3)return true;
+ }
  // A missing target must not bypass the same cross-file conflict guard as
  // the shared editor, including conflicts from other providers in the batch.
  const retainConflict=()=>Boolean(selectedSourceConflict(documents));
  if(bitpanda){
   // Only the journal review can collect the separate gross/fee/net receipt.
-  if(bitpanda.groups.some(requiresFiatCreditProof))return retainConflict();
+  if(creditProof)return retainConflict();
   const streams=new Map();
   for(const r of bitpanda.groups){
    if(r.ignoreReason)continue;

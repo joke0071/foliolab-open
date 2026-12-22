@@ -4278,6 +4278,7 @@ body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard]:has(#dash
 #dashboardPage #dashboardChangeHint{margin:0}
 #dashboardPage .dashboard-providers .compact-panel-head{align-items:center;flex-wrap:wrap}
 #dashboardPage .dashboard-providers .compact-panel-head .link-button{margin-inline-start:auto}
+.dashboard-providers>#dashboardAddAsset{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #dashboardPage .dashboard-providers .provider-row{grid-template-columns:minmax(0,1fr) fit-content(52%) 14px;padding:6px 10px}
 #dashboardPage .dashboard-providers .provider-total{grid-area:1/2;text-align:right;justify-self:end}
 #dashboardPage .dashboard-providers .provider-chevron{grid-area:1/3}
