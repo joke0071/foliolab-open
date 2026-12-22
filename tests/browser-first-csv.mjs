@@ -205,6 +205,31 @@ export async function concurrentCSVUndo(browser,base){
  await context.addInitScript(()=>document.addEventListener('securitypolicyviolation',event=>{
   console.error('CSV undo CSP: '+event.effectiveDirective);
  }));
+ // Retain the first eight distinct native events across both tabs and reloads.
+ const violations=new Map();
+ await context.exposeBinding('__csvUndoViolation',(_,sample)=>{
+  if(violations.size<8)violations.set(JSON.stringify(sample),sample);
+ });
+ await context.addInitScript(()=>{
+  const safeURI=value=>{
+   if(!value||/^(inline|eval|wasm-eval|data|blob)$/.test(value))return value||null;
+   if(!value.startsWith(location.origin+'/'))return '[redacted]';
+   const path=value.slice(location.origin.length).split(/[?#]/,1)[0];
+   return /^\/(?:index\.html|sw\.js|src\/[\w/-]+\.js)?$/.test(path)?path:'[redacted]';
+  };
+  const seen=new Set();
+  document.addEventListener('securitypolicyviolation',event=>{
+   if(!event.isTrusted||seen.size>=8)return;
+   const {sourceFile,lineNumber,columnNumber,target,effectiveDirective,disposition,blockedURI}=event;
+   const sample={sourceFile:safeURI(sourceFile),lineNumber,columnNumber,targetTag:target.nodeName,
+    targetId:/^[a-zA-Z][\w-]{0,47}$/.test(target.id||'')?target.id:null,
+    effectiveDirective,disposition,blockedURI:safeURI(blockedURI)};
+   const key=JSON.stringify(sample);
+   if(seen.has(key))return;
+   seen.add(key);
+   window.__csvUndoViolation(sample).catch(()=>console.warn('CSV undo CSP sample unavailable'));
+  });
+ });
  const importFile=async(page,file)=>{
   await page.goto(bookings);await ready(page);
   await pick(page,file,'#openCSVImport');
@@ -257,6 +282,20 @@ export async function concurrentCSVUndo(browser,base){
   await first.locator('#undoBookingAction').waitFor();
   assert.deepEqual(await disk(first),restored);
  }finally{await context.close();}
+ if(errors.length){
+  const interactiveWidgetErrors=errors.filter(text=>text==='Viewport argument key "interactive-widget" not recognized and ignored.').length;
+  // Wrapping DOM methods would move the reported callsite into the test.
+  for(const sample of violations.values()){
+   if(!/^\/src\/[\w/-]+\.js$/.test(sample.sourceFile)||!sample.lineNumber)continue;
+   try{
+    const {readFile}=await import('node:fs/promises');
+    const source=await readFile(new URL('..'+sample.sourceFile,import.meta.url),'utf8');
+    const line=source.split('\n')[sample.lineNumber-1];
+    sample.operationOnLine=line?.match(/\b(?:setAttribute|style\.\w+)\b/)?.[0]??null;
+   }catch{/* Keep the native location even without local source. */}
+  }
+  console.error('CSV undo diagnostics '+JSON.stringify({interactiveWidgetErrors,violations:[...violations.values()]}));
+ }
  assert.deepEqual(errors,[]);
 }
 
