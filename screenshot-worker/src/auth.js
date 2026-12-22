@@ -1,20 +1,27 @@
 import { requireThat } from './http.js';
 
-// Fictional, single-owner instance. No deployment configuration is accepted.
+// The unbound handler and the original offline harness use only this test policy.
 export const host = 'folio.example.invalid';
-const origin = 'https://' + host;
-const tenant = 'https://team.example.invalid';
-const audience = 'screenshot-test';
+const testPolicy = {
+  host, issuer: 'https://team.example.invalid', audience: 'screenshot-test', owner: 'owner'
+};
 
-export function route(request) {
+const dns = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const identifier = value => typeof value === 'string' && /^[!-~]{1,512}$/.test(value);
+
+export function route(request, { host, issuer, audience, owner } = testPolicy) {
+  requireThat(typeof host === 'string' && host.length <= 253 && dns.test(host)
+    && typeof issuer === 'string' && issuer.startsWith('https://') && issuer.length <= 261
+    && dns.test(issuer.slice(8)) && identifier(audience) && identifier(owner));
   const { headers } = request;
-  requireThat(request.url === origin + '/api/v1/screenshots'
+  requireThat(request.url === 'https://' + host + '/api/v1/screenshots'
     && (!headers.has('host') || headers.get('host') === host)
     && !headers.has('x-forwarded-host') && !headers.has('forwarded'), 'forbidden');
   requireThat(request.method === 'POST', 'invalid');
 }
 
 export async function authorize({ headers }, services, signal) {
+  const { host, issuer, audience, owner } = services.policy ?? testPolicy;
   const assertion = 'cf-access-jwt-assertion';
   const csrf = 'x-foliolab-csrf';
   const native = headers.has('authorization');
@@ -27,7 +34,7 @@ export async function authorize({ headers }, services, signal) {
     result = await services.verifyDevice(match[1], signal);
   } else {
     requireThat(headers.get(assertion) && !headers.get(assertion).includes(','), 'unauthorized');
-    requireThat(headers.get('origin') === origin && headers.get(csrf) === '1', 'forbidden');
+    requireThat(headers.get('origin') === 'https://' + host && headers.get(csrf) === '1', 'forbidden');
     result = await services.verifyAccess(headers.get(assertion), signal);
   }
 
@@ -38,12 +45,13 @@ export async function authorize({ headers }, services, signal) {
     && (result.nbf === undefined || (Number.isSafeInteger(result.nbf) && result.nbf <= now)), 'unauthorized');
   if (native) {
     requireThat(result.exp - result.iat <= 900, 'unauthorized');
+    const { device, pairedDevice } = result;
     requireThat(result.instance === host && result.scope === 'screenshots:read'
-      && typeof result.device === 'string' && result.device.length > 0
-      && result.pairedDevice === result.device && result.revoked === false, 'forbidden');
+      && identifier(device) && pairedDevice === device && result.revoked === false, 'forbidden');
   } else {
-    requireThat(result.iss === tenant && result.aud === audience, 'unauthorized');
+    requireThat(result.iss === issuer && result.aud === audience, 'unauthorized');
   }
-  requireThat(result.subject === 'owner', 'forbidden');
-  return result;
+  requireThat(result.subject === owner, 'forbidden');
+  // Keep the verified identifier out of the single-owner ledger.
+  return { subject: 'owner', exp: result.exp };
 }

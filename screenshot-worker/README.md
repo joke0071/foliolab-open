@@ -7,10 +7,30 @@ und [synthetische Fixtures](https://github.com/joke0071/foliolab-open/blob/1661d
 am Commit `1661d4523333c36d61b34983b0bb7b10735ccc44`. Die lokale Kopie hat die Git-Blob-ID
 `38b5b587d37194d52d911c9d5bbb3813b24d8ab2`.
 
-Der Standardexport prüft die Route und sperrt die Verarbeitung. Er ignoriert sämtliche Bindings.
-Es gibt keinen Schalter zur Aktivierung, keine Route, Vorschau, Migration, Credentials, Netzwerkimplementierung
-oder Verbindung zur App. Nur die Tests versorgen denselben Handler über `createWorker` mit simulierten Diensten.
-Die einzige akzeptierte Testadresse ist `https://folio.example.invalid/api/v1/screenshots`.
+Der Standardexport prüft die Testadresse `https://folio.example.invalid/api/v1/screenshots`
+und sperrt die Verarbeitung. Er ignoriert sämtliche Bindings. Es gibt keinen Schalter zur Aktivierung,
+keine eingerichtete Route, Vorschau, Migration, Zugangsdaten oder Verbindung zur App.
+
+## Serverseitige Bindungen für denselben Handler
+
+`bindServer` in `src/index.js` setzt ausschließlich `createWorker` zusammen. Ein späterer privater
+Einstieg müsste im Request-Kontext nach Freigabe folgende Abhängigkeiten übergeben. Weder der
+Standardexport noch Umgebungsvariablen allein verdrahten sie. Offline prüfbar mit
+`node --test tests/bindings.test.mjs` im Paketverzeichnis.
+
+- `host` als einzelner DNS-Name, `issuer` als HTTPS-Origin ohne abschließenden Schrägstrich,
+  `audience` und `owner` als feste private Kennungen. Keine Ableitung aus der Anfrage.
+- `verifyAccess(token, signal)` und `verifyDevice(token, signal)` müssen die unten genannten
+  Prüfungen tatsächlich durchführen und die geprüften Werte gemäß `src/auth.js` liefern.
+  Beide liefern dieselbe stabile `subject`-Kennung. Nur der Platzhalter `owner` gelangt ins Ledger.
+- `gate` als gemeinsamer SQLite-Durable-Object-Namensraum dieser Instanz mit
+  `getByName('instance')`. Die Klasse muss `reserve`, `finish` und `alarm` an `Ledger` delegieren
+  (Testbeispiel in `tests/workerd.mjs`). Klasse, Binding und Migration sind produktiv offen.
+- `upperBound(signal)` liefert ohne Bilddaten eine aktuell abgesicherte Obergrenze für **jede**
+  zulässige Eingabe nach `checkPrice`. Bei fehlender Preisgarantie muss der Aufruf scheitern.
+  `apiKey` stammt ausschließlich aus einem Worker-Secret. `transport` ist ein ausdrücklich injizierter
+  Fetch ohne Wiederholung, Weiterleitung oder Inhaltsprotokollierung. Nur der feste Responses-Aufruf
+  erhält den Schlüssel. Die Tests simulieren alle externen Abhängigkeiten.
 
 ## Offene Plattformentscheidung
 
