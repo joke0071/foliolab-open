@@ -112,9 +112,40 @@ Der Cloudflare-Check meldet für `89cac46c` das Deployment `35e307e0` um 18:26:5
 
 ## 4. Aktiver Folgeumfang
 
+### Ein Wizard und eine Importstrecke
+
+**Verbindliches Ziel für [#690](https://github.com/joke0071/foliolab-open/issues/690) · 20.12.2026 · Umsetzung und Abnahme offen.** Diese Entscheidung ersetzt die frühere Vorgabe, die Flatex-Vorschau nur zu verschieben. Sie gilt für Web und Android. Ein Einstieg darf den passenden Schritt vorwählen. Auswahl, Entwurf, Prüfung, Bestätigung und Rückkehr gehören immer zum selben Ablauf.
+
+**Bedienung**
+
+1. Ohne Bestand öffnet „Portfolio einrichten“ den Wizard. Mit Bestand öffnet „Positionen aktualisieren“ direkt den Vergleich. Bilder gemeinsam auswählen, CSV laden oder „Manuell ergänzen“ aufklappen. Kein Pflichtbild, kein vorgeschalteter Modusdialog. Bei manueller Eingabe steuert ein Feld „Positionsart“ die benötigten Felder. Bereits bekannte Konten und Quellen weiterverwenden.
+2. „CSV importieren“ in Buchungen, Dateiablage, „+ Ergänzen“, Quellen und Android-Teilen führen mit ihren Dateien und ihrem Kontext in denselben Entwurf. Keine erneute Dateiauswahl, kein zweiter Assistent. Anbieter und Dateityp soweit eindeutig erkennen. Details nur für betroffene Zeilen oder auf Wunsch öffnen. Bei einem Wechsel den Entwurf erhalten oder vor dem Verwerfen nachfragen.
+3. Eine Vorschau zeigt je Quelle Neu, Bekannt, Geändert und Konflikte, bei Beständen „Bisher → Neu“. Eindeutige zusammengehörige Änderungen einmal gesammelt übernehmen. Danach direkt zur Übersicht bzw. zum Ausgangspunkt. Nur bei der Ersteinrichtung anschließend passende Verbindungen, Historie und Drive freiwillig anbieten. Der bestätigte Bestand bleibt auch beim Überspringen nutzbar.
+
+**Bestandsaufnahme im Code · [SW636](https://github.com/joke0071/foliolab-open/commit/3d756a3d6842c0789dcad20b7d348eb547a7cbc7) und offene Entwürfe**
+
+| Einstieg | Befund | Verbindliche Änderung |
+|---|---|---|
+| Übersicht und Positionen | [setup-ui.js](../src/setup-ui.js) schließt beim CSV-Wechsel den Dialog. [app.js](../src/app.js) bindet daneben [createAssetWizard](../src/asset-wizard.js) mit eigenem Abschluss ein. | [#737](https://github.com/joke0071/foliolab-open/pull/737) als Formular übernehmen. Die Positionsanlage in den gemeinsamen Entwurf einbinden. Kontokontext, bestehende Buchungs-, Wallet- und Katalogfunktionen erhalten. |
+| Buchungen und Mehr → Daten | Auswahl und Drop verwenden `openCSVImport`. Die FolioLab-Buchungs-CSV nutzt dessen Austauschmodus. `openDetailedCSVImport` kann einen weiteren Dialog `openSharedCSVImport` mit eigener Übernahme starten. | Eine Dateiauswahl und eine Bestätigung. Austauschformat sicher erkennen, Anbieterprüfung und Abgleich als Details derselben Vorschau einbinden. Bestehende Parser, Spezialfälle und Schutzprüfungen erhalten. Keine Auswahl zwischen Importverfahren. |
+| Flatex | [bindCSVHistory](../src/section-views.js) verschiebt den Auslöser von [openDepotPreview](../src/flatex-depot-ui.js). [#735](https://github.com/joke0071/foliolab-open/pull/735) lässt den separaten Dialog samt Pflichtdatei unter Quellen bestehen. | **#735 vor Freigabe überarbeiten.** Separate Flatex-Seite, Dialog, doppelte Navigation und `config.json` aus der Bedienung entfernen. Die AP-1-Prüfung in die gemeinsame Vorschau integrieren. Die normale Flatex-Verarbeitung erhalten. |
+| Screenshots | [#725](https://github.com/joke0071/foliolab-open/pull/725) erzeugt im isolierten Test einen zusätzlichen Dialog. [#727](https://github.com/joke0071/foliolab-open/pull/727) simuliert den Transport, [#719](https://github.com/joke0071/foliolab-open/pull/719) prüft eine Teilmenge der Übernahme. | Nur die geprüften Bausteine im gemeinsamen Wizard nutzen. Keine zweite Startkarte oder eigene Übernahme aus dem Testaufbau ausliefern. Galerie und Dateiauswahl übergeben dieselbe Auswahl. |
+
+**Fachliche Grenzen**
+
+- Flatex-Depotumsätze aus der Depot-CSV lesen. Konto-CSV für den optionalen Geldabgleich. Vorhandene Stichtage, belegte Bestände und passende EUR-Kurse nutzen. Nur tatsächlich fehlende Angaben konkret erfragen. Ist eine historische Bewertung nicht möglich, die Lücke angeben und unabhängig prüfbare Umsätze weiter anzeigen. Keine erfundenen Kurse, Anfangsbestände oder Buchungen. Die zusätzlichen Übernahmen nach [#686](https://github.com/joke0071/foliolab-open/issues/686) und [#687](https://github.com/joke0071/foliolab-open/issues/687) bleiben separat freigabepflichtig.
+- Screenshots liefern Stichtagsbestände, CSV-Belege können Buchungen belegen. Einen Bestand und die zugehörigen Buchungen nie doppelt zählen. Fehlende Bildzeilen löschen nichts. Nur „Mit OpenAI auslesen“ darf nach Empfänger-, Anzahl- und Kostenhinweis die gewählten Bilder über [#707](https://github.com/joke0071/foliolab-open/issues/707) senden. Diese Einwilligung ist vom Speichern getrennt. Kein automatischer Versand, keine lokale OCR im Zielzustand.
+- Einmal auf der geprüften Revision atomar speichern. Bei veränderter Ausgangslage neu prüfen und geänderte Wirkung erneut bestätigen lassen. Abbruch, Speicherfehler und identischer Wiederimport dürfen weder Teilstände noch verlorene Rücknahmen verursachen. Vollständiges Backup wiederherstellen bleibt eine getrennte, ausdrücklich bestätigte Ersetzung. Normale Einzelbuchungen und reine Kurskorrekturen behalten ihren jeweiligen Zweck.
+
+**Abnahme vor Freigabe**
+
+- [ ] Je Einstieg den tatsächlichen Codepfad bis zum Speichern nachweisen. Auf leerem und befülltem Portfolio ergeben dieselben Eingaben unabhängig vom Startpunkt dieselben fachlichen Ergebnisse. Je Vorgang höchstens ein aktiver Wizard, ein Entwurf, eine wirksame Bestätigung und ein Schreibvorgang. Kein Wechsel in einen zweiten Importdialog.
+- [ ] Flatex allein und mit Konto-CSV ohne Konfigurationsdatei, gemischte Anbieterdateien, FolioLab-Buchungs-CSV, Teilfüllungen, fehlende Kurse, Dubletten und spätere Ergänzung testen. Alte AP-1-Rechenfälle als Tests behalten. [Browserprüfung](../tests/browser-flatex-depot-preview.mjs) auf den gemeinsamen Einstieg umstellen.
+- [ ] Manuelle Ergänzung, Bildstapel mit Überlappung, anschließende CSV, Abbruch, Zurück, Fokus, konkurrierende Änderung, Wiederholung, Rücknahme und Neustart prüfen. Bei 320, 390, 768 und 1440 CSS-Pixeln mit Tastatur und Touch testen. Den Android-Rückweg aus Dateiauswahl und Galerie am Gerät separat belegen. Simulation, Integration, Auslieferung und persönliche Abnahme getrennt in #690 dokumentieren.
+
 ### [Meilenstein 1 · Depotvorschau und Bestandsabgleich](https://github.com/joke0071/foliolab-open/milestone/1)
 
-Die verlinkten Issues führen den jeweiligen PR und den aktuellen Freigabestand. Die Vorschau ergänzt den bestehenden Import unter **Buchungen → Flatex-Depot importieren**. Für die spätere Übernahme bleibt das Buchungsjournal maßgeblich.
+AP 1 dokumentiert die eigenständige Rechenprüfung. Für die Produktoberfläche gilt [Ein Wizard und eine Importstrecke](#ein-wizard-und-eine-importstrecke). Das Buchungsjournal bleibt für die Übernahme maßgeblich.
 
 | Paket und Status | Abhängigkeit | Ziel und Abnahme |
 |---|---|---|
@@ -123,7 +154,7 @@ Die verlinkten Issues führen den jeweiligen PR und den aktuellen Freigabestand.
 | [AP 2 · geplant](https://github.com/joke0071/foliolab-open/issues/686) | Rückmeldung zu AP 1, #165, #174 | Übernahme, Ergänzung, Stichtagskorrektur und Navigation entscheiden. Vor einer Freigabe müssen Wiederholung, Korrektur, Rücknahme und Restore auch bei Teilfüllungen belegt sein. |
 | [AP 3 · geplant](https://github.com/joke0071/foliolab-open/issues/687) | Rückmeldung, #624, #119 | Wallet-Bestände gesondert bewerten. Freie, gebundene und angeforderte Mengen einmal zählen. Externe und interne Flüsse trennen und offene Belege sichtbar lassen. |
 
-**Abnahme von AP 1.** Die Datei `config.json` enthält `method` mit dem Wert `securities`, `start` und `end` als ISO-Datum, `opening` als Stückzahlen je ISIN, `closing` mit `quantity` und `price` je offener ISIN sowie `prices` als Paare aus Tag und EUR-Kurs je ISIN bis zum Vortag. Der Anfangstag ist ein belegter Bestand ohne Order. Für den letzten Tag gilt der vorläufige Schlusskurs aus `closing`. Die Bestandskontrolle kann fehlende, einander aufhebende Vorgänge allein nicht erkennen. Synthetische Prüfungen mit `node --test tests/flatex-depot-preview.test.mjs` und bei lokal laufender App mit `node tests/browser-flatex-depot-preview.mjs` (Playwright, Port 4173).
+**AP 1 · Technischer Testaufbau.** Nur für die bisherige isolierte Prüfung dient eine Konfigurationsdatei als Testeingabe. Die Datei `config.json` enthält `method` mit dem Wert `securities`, `start` und `end` als ISO-Datum, `opening` als Stückzahlen je ISIN, `closing` mit `quantity` und `price` je offener ISIN sowie `prices` als Paare aus Tag und EUR-Kurs je ISIN bis zum Vortag. Der Anfangstag ist ein belegter Bestand ohne Order. Für den letzten Tag gilt der vorläufige Schlusskurs aus `closing`. Die Bestandskontrolle kann fehlende, einander aufhebende Vorgänge allein nicht erkennen. Synthetische Prüfungen mit `node --test tests/flatex-depot-preview.test.mjs` und im bisherigen Stand bei lokal laufender App mit `node tests/browser-flatex-depot-preview.mjs` (Playwright, Port 4173).
 
 **Optionen nach Feedback.** Begründeter Importstatus hat hohen Nutzen bei geringem Aufwand. Eine Ergebnisaufschlüsselung hilft bei Umschichtungen und kostet mittleren Aufwand. Kopierte Depotzeilen erfordern zusätzliche Format- und Herkunftsprüfungen bei begrenztem Nutzen. Die letzte Übernahme rückgängig zu machen hat hohen Nutzen und erfordert die Prüfung aller Folgeänderungen. Regelmäßige Wallet-Schnappschüsse erleichtern den Abgleich bei mittlerem Aufwand, lassen aber die Herkunft einzelner Bewegungen offen.
 
@@ -164,9 +195,20 @@ Depot und Markt zeigen Beträge und Anteile zusammen. In der Marktansicht stehen
 
 Je Paket vorhandene Funktionen zuerst gegen die Kriterien prüfen. Nur offene Teile umsetzen. Automatische Tests, Sichtprüfung und persönliche Abnahme getrennt im zugehörigen Issue festhalten.
 
+**Ergänzende Bedienänderungen · mobile Abnahme offen.** Die lokale W04-Vorschau ([#720](https://github.com/joke0071/foliolab-open/pull/720), SW635) ist Ausgangsstand. Der W05-Teil zur Drive-Client-ID ([#721](https://github.com/joke0071/foliolab-open/pull/721), SW636) ist in `main`. Die [Releaseprüfung](https://github.com/joke0071/foliolab-open/actions/runs/50648498641) war erfolgreich.
+
+- **Einrichtung · [#690](https://github.com/joke0071/foliolab-open/issues/690), W01–W03 ([#703](https://github.com/joke0071/foliolab-open/pull/703)).** Die vier Anbieterbuttons durch ein einklappbares Formular ersetzen. Erst die Positionsart wählen (ETF, Token, Flexkonto oder Festgeld), dann die passenden Felder zeigen. CSV dezent erreichbar lassen, „Abbrechen“ in den Kopf setzen. Beim Einklappen, beim Wechsel der Positionsart und bei abgebrochener Rückfrage bleiben alle Eingaben erhalten. Der Entwurf darf nur nach ausdrücklicher Bestätigung von „Eingaben verwerfen“ gelöscht werden. Unabhängig von der Bildanalyse ([#706](https://github.com/joke0071/foliolab-open/issues/706)/[#707](https://github.com/joke0071/foliolab-open/issues/707)).
+- **Mehr → Daten · AP07 ([#500](https://github.com/joke0071/foliolab-open/pull/500)), UX02/UX04 ([#693](https://github.com/joke0071/foliolab-open/issues/693)/[#694](https://github.com/joke0071/foliolab-open/issues/694), [#254](https://github.com/joke0071/foliolab-open/issues/254)).** „Portfolio vor Verlaufsumstellung exportieren“ aus den Hauptaktionen nehmen. Nur bei vorhandenem Original laut `historyOriginal()` unter „Erweiterte Wiederherstellungsoptionen“ als „Alten Stand vor der Verlaufsumstellung herunterladen“ anbieten. Sicherungen, Wiederherstellung und gespeicherte Originale unverändert lassen.
+- **Buchungen und Quellen · [#735](https://github.com/joke0071/foliolab-open/pull/735).** Die separate Flatex-Vorschau in beiden Ansichten ablösen. Die gemeinsame Importstrecke nutzt die fachlichen Prüfungen aus [#685](https://github.com/joke0071/foliolab-open/issues/685) und [#174](https://github.com/joke0071/foliolab-open/issues/174).
+
+**Weitere mobile Prüfung · [#689](https://github.com/joke0071/foliolab-open/issues/689).** Die [Mobilbilder](release-evidence/overview-689/) zeigen nur die Übersicht. Auch die Unterseiten und Rückwege am Gerät prüfen.
+
+1. **Quellen.** Keine Zwischenansicht mit gleichwirkendem „Überspringen“ und „Zurück“. Optionale Historie direkt im Wizard überspringen können. Fokus nach Abbruch an den tatsächlichen Auslöser zurückgeben.
+2. **Mehr → Quellen.** Die [Statuslinks](../index.html) für Kurse, Chains und Worker öffnen dieselben Unterseiten wie die drei zugehörigen Einträge darunter. Prüfen, ob „Chains“ eindeutig „Blockchain-Verbindungen“ zugeordnet werden kann. Statuswerte, direkte Bedienung und [Tastaturwege](../tests/browser-more-source-status.mjs) erhalten.
+
 ### #690 · Prüfung von W01–W03
 
-Auf der leeren Übersicht führt „Portfolio einrichten“ zur manuellen Erfassung oder zur lokalen Auswertung mehrerer Bilder. Erst die Bestätigung speichert die Positionen mit ihrem Stichtag. „Weiter zu Quellen“ öffnet die vorhandene Ansicht unter Mehr. W04–W07 bleiben offen. Die [lokalen OCR-Dateien](../src/ocr/README.md) werden bei der ersten Bildauswahl geladen. Ohne sie bleibt die manuelle Eingabe verfügbar.
+Auf der leeren Übersicht führt „Portfolio einrichten“ zur manuellen Erfassung oder zur lokalen Auswertung mehrerer Bilder. Erst die Bestätigung speichert die Positionen mit ihrem Stichtag. „Weiter zu Quellen“ öffnet die vorhandene Ansicht unter Mehr. W04 und W05 haben die oben genannten Teilstände, W06 und W07 bleiben offen. Die [lokalen OCR-Dateien](../src/ocr/README.md) werden bei der ersten Bildauswahl geladen. Ohne sie bleibt die manuelle Eingabe verfügbar.
 
 Für den Live-Test zwei Ansichten prüfen. Auf der leeren Übersicht Einrichtung und Wiederherstellung prüfen. Mobil sind die sieben Indikatoren nur über „Markt“ erreichbar. Die Willkommenskarte zeigt sie bis 720 px kein zweites Mal ([#712](https://github.com/joke0071/foliolab-open/pull/712) · SW631). In „Bestand prüfen“ zwei gleich hohe Festgelder mit unterschiedlichen optionalen Terminen, einen unvollständigen Ledger-Bestand und eine abweichende Flatex-Summe prüfen. Erst abbrechen, dann erneut erfassen, bestätigen und neu öffnen. Buchungen und Zahlungsflüsse bleiben leer. Synthetische Prüfungen mit [Modelltest](../tests/setup-holdings.test.mjs), [Bedienablauf](../tests/browser-setup-holdings.mjs) und [Bilderkennung](../tests/browser-setup-images.mjs).
 
