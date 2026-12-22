@@ -621,6 +621,18 @@ const settlementToggle=$('accountSettlements');
 function currentHoldings(){
  return settlementView(valuationView(),showSettlements);
 }
+function offlineValueHint(positions){
+ const hint='Offline · lokale Daten';
+ let commonDate;
+ for(const p of positions){
+  const {state}=priceQuality(p);
+  if(state==='ignored')continue;
+  const date=state==='missing'?'':quoteDateLabel(p.quoteAsOf);
+  if(commonDate!==undefined&&date!==commonDate)return hint+' · Kursstände je Position';
+  commonDate=date;
+ }
+ return commonDate===undefined?hint:hint+' · Kursstand '+(commonDate||'unbekannt');
+}
 function showDashboardValue(aggregate,onlySettlements=false){
  if(onlySettlements){
   $('dashboardValueLabel').textContent='Aktueller Wert';
@@ -632,7 +644,8 @@ function showDashboardValue(aggregate,onlySettlements=false){
  $('dashboardValueLabel').textContent=label;
  $('totalValue').textContent=aggregate.value;
  const note=aggregate.note||'',prefix=label+' · ';
- $('totalHint').textContent=note.startsWith(prefix)?note.slice(prefix.length):note;
+ const offline=globalThis.navigator?.onLine===false?offlineValueHint(currentHoldings().positions):'';
+ $('totalHint').textContent=[offline,note.startsWith(prefix)?note.slice(prefix.length):note].filter(Boolean).join(' · ');
 }
 function syncPortfolioState(){
  const model=valuationView();
@@ -2264,21 +2277,25 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  const hasPortfolioEntries=Boolean(model.providers.length||model.accounts.length||model.positions.length||
   model.bookings.length||model.journalEntries.length);
  const hasLocalData=hasPortfolioEntries;
- const state=hasLocalData?(latest?(changes?'due':'saved'):'open'):'empty';
+ const failedUpload=remote.configured&&remote.lastBackupFailed;
+ const due=changes||(failedUpload&&driveBackupAt===latest);
+ const state=hasLocalData?(latest?(due?'due':'saved'):'open'):'empty';
  const system=$('systemHeader');
  system.dataset.storage=storageState;
  system.dataset.backup=state;
  const storageLabel={saved:hasLocalData?'Lokale Daten aktiv':'Noch keine lokalen Portfoliodaten',saving:'Speichert lokal',warning:'Speicher prüfen',error:'Speicherfehler',conflict:'Speicherkonflikt'}[storageState]||'Speicher wird geprüft';
  const storageTone=storageState==='saved'&&hasLocalData?'ok':['error','warning','conflict'].includes(storageState)?'open':'idle';
- const backupLabel=state!=='saved'?'Backup offen':driveBackupAt===latest?'Backup gesichert':'Backup erstellt';
+ const backupLabel=state!=='saved'?(failedUpload?'Backup-Fehler':'Backup offen'):driveBackupAt===latest?'Backup gesichert':'Backup erstellt';
  const localBackupLabel=!hasLocalData?'Keine lokalen Portfoliodaten':localBackupAt?'Zum Download erstellt am '+date.toLocaleDateString('de-AT'):'Noch kein lokales Backup erstellt';
  const connected=remote.connected&&remote.ready&&remote.vaultConfigured&&!remote.error&&!remote.offline;
  const driveSaved=connected&&driveBackupAt>0&&driveBackupAt===latest&&!remote.due&&state==='saved';
- const driveLabel=driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):remote.error?'Drive-Status prüfen':remote.offline?'Offline':remote.connected?'Ordner oder Backup-Passwort prüfen':'Nicht verbunden';
+ const driveLabel=remote.configured===false?'Nicht eingerichtet':failedUpload?'Sicherung fehlgeschlagen':
+  driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):
+  remote.error?'Drive-Status prüfen':remote.offline?'Offline':remote.connected?'Ordner oder Backup-Passwort prüfen':'Nicht verbunden';
  const stations=[
   ['headLocalStorage','Lokal',storageLabel,storageTone],
   ['headLocalBackup',backupLabel,localBackupLabel,localBackupAt?'ok':'open'],
-  ['headDriveStorage','Drive',driveLabel,connected?'ok':'idle']
+  ['headDriveStorage','Drive',driveLabel,failedUpload?'open':connected?'ok':'idle']
  ];
  for(const [id,label,description,tone] of stations){
   const station=$(id);
@@ -2293,11 +2310,15 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
 
  syncBackupHeaderAction();
  if(summaryOnly||element.classList.contains('lab-loading'))return;
- element.textContent=value&&Number.isFinite(date.getTime())
+ const localStatus=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
+  :driveBackupAt?'Noch kein lokales Backup erstellt.'
   :hasLocalData?'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.':'Noch kein Backup erstellt.';
- if(model.openingPositions.some(o=>o.setupObservation))
-  element.textContent+=' Diese Sicherung enthält Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 7. Ältere Versionen können sie nicht öffnen.';
+ const lastDrive=driveBackupAt?'Letzte erfolgreiche Drive-Sicherung: '+new Date(driveBackupAt).toLocaleString('de-AT')+'.':'';
+ const setupHint=model.openingPositions.some(o=>o.setupObservation)
+  ?'Neue Sicherungen enthalten Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 7. Ältere Versionen können sie nicht öffnen.':'';
+ const text=[failedUpload?'Drive-Sicherung fehlgeschlagen.':'',lastDrive,localStatus,setupHint].filter(Boolean).join(' ');
+ if(element.textContent!==text)element.textContent=text;
 }
 let dialogOpener=null,editorSubmitting=false;
 const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{
@@ -4425,6 +4446,8 @@ function syncApiSettingsForm(){
  if(rpc?.type==='text')rpc.closest('.credential-control')?.querySelector('.credential-toggle')?.click();
 }
 function initEvents(){
+ window.addEventListener('online',syncPortfolioState);
+ window.addEventListener('offline',syncPortfolioState);
  $('exportHistoryOriginal').addEventListener('click',async()=>{
   try{
    const data=await portfolioStore.historyOriginal();
@@ -5165,7 +5188,7 @@ installDashboardAmountSizing();
 initNav();initEvents();installCredentialVisibility();
 headerStatus=installHeaderStatus({
  checkStorageCurrent:async()=>{if(loadFailure||saving)return;try{await portfolioStore.assertCurrent();}catch(error){if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;else lastStorageError=String(error?.message||error);syncPortfolioState();}},
- onStorageStatus:state=>renderBackupStatus(state,{summaryOnly:true}),
+ onStorageStatus:state=>renderBackupStatus(state,{summaryOnly:location.hash!=='#moreData'}),
  readStorage:()=>({saving,conflict:otherTabChangedPortfolio,error:loadFailure instanceof RestoreReadbackError?restoreReadbackHint:loadFailure?'Gespeicherter Datenstand nicht lesbar. Originaldaten zuerst sichern.':lastStorageError,displayError:lastDisplayError,indexedDB:portfolioStore.isIndexedDB}),
  onStorageHelp:()=>{if(!loadFailure){go('more',{section:'#moreData'});$('exportBackup').focus();return;}const target=$('notice');target.tabIndex=-1;target.scrollIntoView({block:'center'});target.focus();},
  onDataSettings:()=>go('more',{section:'#moreData',focusTitle:true}),

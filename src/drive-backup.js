@@ -20,6 +20,9 @@ let prefs={...DEFAULT},accessToken='',tokenExpires=0,tokenTimer,scriptPromise;
 let backend,busy=false,connecting=false,vaultConfigured=false,initialAutoDone=false;
 let checkedFolder=null,listedBackups=null,choice=null,creating=false;
 let statusMessage='',statusError=false;
+// Connection notices and list refreshes do not change the last backup outcome.
+const FAILED_BACKUP='Letzter Sicherungsversuch fehlgeschlagen.';
+let lastBackupFailed=false;
 const offline=()=>window.navigator?.onLine===false;
 const hasToken=()=>Boolean(accessToken)&&Date.now()<tokenExpires;
 const canConnect=()=>!busy&&!connecting&&!offline()&&Boolean(prefs.clientId)&&get('driveClientId').value.trim()===prefs.clientId;
@@ -30,9 +33,10 @@ const day=value=>value.toLocaleDateString('sv-SE');
 function getStatus(){
  return {configured:Boolean(prefs.clientId),connected:hasToken(),ready:hasToken()&&Boolean(checkedFolder),canSave:canSave(),
   connecting,busy,due:due(),vaultConfigured,lastBackupAt:asDate(prefs.lastBackupAt)?prefs.lastBackupAt:'',
-  offline:offline(),message:statusMessage,error:statusError};
+  offline:offline(),message:statusMessage,error:statusError,lastBackupFailed};
 }
 function status(message='',error=false){
+ if(!message&&lastBackupFailed){message=FAILED_BACKUP;error=true;}
  statusMessage=message;statusError=error;
  const el=get('driveBackupStatus');
  el.textContent=message;el.hidden=!message;el.classList.toggle('backup-error',error);
@@ -110,6 +114,8 @@ function showExpiry(){
 function networkNotice(){
  if(!hasToken()&&(statusMessage.endsWith(EXPIRED)||statusMessage===EXPIRED_OFFLINE)){
   showExpiry();
+ }else if(offline()&&lastBackupFailed){
+  status(FAILED_BACKUP+' '+connectionHint(),true);
  }else status(connectionHint());
 }
 function clearSession(){
@@ -329,7 +335,7 @@ async function bindFolder(input,create=false){
   const next={...prefs,folderId:folder.id,folderName:folder.name};
   if(changed)Object.assign(next,{mode:'off',lastBackupAt:'',cleanupPending:false});
   savePrefs(next);
-  if(changed){initialAutoDone=false;get('driveRecoveryInput').value='';}
+  if(changed){initialAutoDone=false;lastBackupFailed=false;get('driveRecoveryInput').value='';}
   get('driveAutoMode').value=prefs.mode;
   checkedFolder=folder;renderList(files);closeFolderChoice();status(connectionHint());
  }catch(error){
@@ -376,6 +382,7 @@ async function backup(automatic=false){
   catch(error){checkedFolder=null;renderList(null,'Backup-Ordner muss erneut geprüft werden.');throw error;}
   await verify();
   await createFile(target.id,encrypted);confirmedUpload=true;
+  lastBackupFailed=false;
   if(prefs.mode==='start')initialAutoDone=true;
   prefs.lastBackupAt=new Date().toISOString();
   prefs.cleanupPending=false;
@@ -392,8 +399,10 @@ async function backup(automatic=false){
    if(error.message===EXPIRED)message+=' · '+EXPIRED;
   }
   status(message);
- }catch(error){status((confirmedUpload?'Backup hochgeladen. Abschlussprüfung fehlgeschlagen: ':'Backup fehlgeschlagen: ')+error.message,true);}
- finally{busy=false;updateUi();}
+ }catch(error){
+  lastBackupFailed=!confirmedUpload;
+  status((confirmedUpload?'Backup hochgeladen. Abschlussprüfung fehlgeschlagen: ':'Backup fehlgeschlagen: ')+error.message,true);
+ }finally{busy=false;updateUi();}
 }
 async function maybeAuto(){
  if(!backend||!due()||!listedBackups)return;
@@ -458,7 +467,7 @@ async function init(app){
   const id=idInput.value.trim();
   if(id&&!validClientId(id))return status('Ungültige Client-ID. Füge die vollständige OAuth-Client-ID mit der Endung .apps.googleusercontent.com ein.',true);
   try{
-   if(id!==prefs.clientId)savePrefs({...prefs,clientId:id});
+   if(id!==prefs.clientId){savePrefs({...prefs,clientId:id});lastBackupFailed=false;}
    idInput.value=prefs.clientId;
    status(connectionHint()||(id?'Das Format der Client-ID stimmt. Die Anmeldung bei Google steht noch aus.':''));
    if(id)void loadGoogle().catch(()=>{});
@@ -503,6 +512,7 @@ async function init(app){
 function reloadRestoredConfiguration(){
  const oldId=prefs.clientId,oldFolder=prefs.folderId;
  loadPrefs();
+ if(oldId!==prefs.clientId||oldFolder!==prefs.folderId)lastBackupFailed=false;
  if(oldId!==prefs.clientId)clearSession();
  else if(oldFolder!==prefs.folderId){
   checkedFolder=null;choice=null;get('driveRecoveryInput').value='';
