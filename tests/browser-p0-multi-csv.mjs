@@ -1958,7 +1958,12 @@ async function run(name){
   if(['127.0.0.1','localhost'].includes(new URL(base).hostname))await runReplayStorage(browser,base);
   assert.deepEqual(jsErrors,[]);
  }catch(error){
-  console.error(name,await page.locator('#editDialog').innerText(),await page.locator('#toast').innerText(),jsErrors);
+  // An earlier test can fail while this page is still blank or already closed.
+  const snapshot=await page.evaluate(()=>({
+   dialog:document.querySelector('#editDialog')?.innerText,
+   toast:document.querySelector('#toast')?.innerText,
+  })).catch(()=>null);
+  console.error(name,snapshot,jsErrors);
   throw error;
  }finally{await browser.close();await origin.stop();}
 }
