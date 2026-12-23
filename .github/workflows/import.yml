@@ -226,6 +226,7 @@ jobs:
           node tests/browser-corrupt-backup-restore.mjs
           node tests/browser-recovery-backup-limits.mjs
           node tests/browser-fin-e2e.mjs
+          node tests/browser-fin-wizard.mjs
           node tests/browser-multitab-integrity.mjs
           node tests/browser-p0-storage.mjs
           node tests/browser-atomic-storage.mjs

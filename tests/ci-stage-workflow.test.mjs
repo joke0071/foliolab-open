@@ -18,6 +18,7 @@ const hashes = {
 const releaseJobs = ['live-acceptance-chromium', 'live-acceptance-firefox', 'live-acceptance-webkit'];
 const marketCacheGate = '          node tests/browser-market-cache.mjs\n';
 const cnnPreviewGate = '          node tests/browser-card30-cnn-zero.mjs\n';
+const finWizardGate = '          node tests/browser-fin-wizard.mjs\n';
 const annualReleaseGates = {
   'live-acceptance-chromium': '          ANNUAL_BASE="$ACCEPTANCE_BASE" node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-chromium.log\n',
   'live-acceptance-cross': '          ANNUAL_BASE="$ACCEPTANCE_BASE" ANNUAL_ENGINES=firefox,webkit node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-cross.log\n',
@@ -148,6 +149,7 @@ function originalContractWithOnlyPinnedCaches(source) {
   '          ETF_SOURCE_BASE="$ACCEPTANCE_BASE" node tests/browser-etf-source-recovery.mjs 2>&1 | tee artifacts/gates/production-etf-source-chromium.log\n',
   '          ETF_SOURCE_BASE="$ACCEPTANCE_BASE" ETF_SOURCE_ENGINES=firefox,webkit node tests/browser-etf-source-recovery.mjs 2>&1 | tee artifacts/gates/production-etf-source-cross.log\n',
   '          node tests/browser-fin-e2e.mjs\n',
+  finWizardGate,
   '            FIN_E2E_ENGINES=firefox,webkit node tests/browser-fin-e2e.mjs\n',
   '          FIN_E2E_BASE="$ACCEPTANCE_BASE" node tests/browser-fin-e2e.mjs 2>&1 | tee artifacts/gates/production-fin-e2e-chromium.log\n',
   '          FIN_E2E_BASE="$ACCEPTANCE_BASE" FIN_E2E_ENGINES=firefox,webkit node tests/browser-fin-e2e.mjs 2>&1 | tee artifacts/gates/production-fin-e2e-cross.log\n',
@@ -220,6 +222,7 @@ function validate(s) {
   for(const [job,line] of Object.entries(annualReleaseGates))
     assert.ok(jobBody(s,job).includes(line),'The annual portfolio gate is required in '+job);
   const sealed=originalContractWithOnlyPinnedCaches(historicalCrossEngineLayout(s));
+  assert.ok(jobBody(s,'test').includes('          node tests/browser-fin-e2e.mjs\n'+finWizardGate), 'FIN wizard must follow FIN E2E in Chromium');
   assert.match(s, /types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft, edited\]/);
   assert.ok(jobBody(s,'test').includes("    if: needs.plan.outputs.full == 'true'\n"));
   assert.ok(jobBody(s,'cross-engine').includes("    if: needs.plan.outputs.full == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.body, '[ci:compatibility]'))\n"));
@@ -249,6 +252,11 @@ function validateReleaseGate(workflow) {
 }
 
 test('stage workflow preserves the full regression, Cloudflare and release browser bodies', () => validate(source));
+test('FIN-E2E01 requires exactly one executable offline wizard gate in Chromium',()=>{
+ for(const replacement of ['',finWizardGate+finWizardGate,finWizardGate.replace('node ','echo node ')]){
+  assert.throws(()=>validate(source.replace(finWizardGate,replacement)),/mandatory exactly once/);
+ }
+});
 test('Portfolioanalyse läuft im regulären Browser-Gate zusätzlich zu den versiegelten Prüfungen',()=>{
  const command='          node tests/browser-portfolio-analysis.mjs\n';
  assert.ok(jobBody(source,'test').includes(command));
