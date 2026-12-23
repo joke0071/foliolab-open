@@ -2377,11 +2377,13 @@ const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{
   editor=null;
   const opener=dialogOpener;dialogOpener=null;
   if(routeChanged)return;
-  if(opener?.dataset.action==='linked-object-bookings'){
+  if(['linked-object-bookings','edit-provider'].includes(opener?.dataset.action)){
    // The modal restores focus when it closes. Its queued close event must
    // preserve a subsequent move to another control.
    const focused=document.activeElement;
    if(focused&&focused!==document.body&&focused!==opener&&!$('editDialog').contains(focused))return;
+  }
+  if(opener?.dataset.action==='linked-object-bookings'){
    if(!opener.isConnected&&page==='positions'){
     const row=$('positionList').querySelector('[data-position-id="'+CSS.escape(opener.dataset.id)+'"]');
     const detail=row?.querySelector('.position-detail-actions:not([hidden]) .holding-expand');
