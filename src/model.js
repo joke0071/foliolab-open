@@ -489,6 +489,14 @@ export function migratePortfolio(raw){
  return {model,message:skippedTotalMessage(skipped,{empty:!model.positions.length&&!model.bookings.length})};
 }
 export function backup(model,{includeHistory=false,omitRetiredTotals=false}={}){assertDataVersion(model);if(model.csvTemplates!==undefined)validateCSVTemplates(model.csvTemplates,model);validateUnpricedUSDTransfers(model);validateKrakenMixedAllocations(model);validateKrakenFiatExchanges(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings={...defaultSettings(),allocationPlan:validateAllocationPlan(model.settings?.allocationPlan)};if(omitRetiredTotals)omitLegacyPortfolioTotals(copy);return JSON.stringify(storedPortfolio(copy),null,2);}
+export function storedPortfolioError(data,cause){
+ // Only classify rejected records. A newer revision alone says nothing about the format.
+ if(Number.isSafeInteger(data?.version)&&data.version>OBSERVATION_DATA_VERSION){
+  const error=Error(`Datenversion ${data.version} benötigt eine neuere FolioLab-Version. Bitte FolioLab aktualisieren und diesen Tab neu laden.`);
+  return Object.assign(error,{code:'newer-portfolio-version'});
+ }
+ return cause;
+}
 /** Daten niemals stillschweigend durch ein leeres Portfolio ersetzen, wenn der Speicher fehlerhaft ist. */
 const observedStorage=new WeakMap();
 export function load(storage=globalThis.localStorage){
@@ -497,7 +505,9 @@ export function load(storage=globalThis.localStorage){
   const parsed=JSON.parse(raw);
   // Before a v1 -> v2 migration preserve exactly the original bytes for local recovery.
   if(parsed?.version===1||parsed?.version===2){const key=STORE_KEY+'-premigration-v'+parsed.version;if(!storage.getItem(key))storage.setItem(key,raw);}
-  const result=migratePortfolio(parsed).model;
+  let result;
+  try{result=migratePortfolio(parsed).model;}
+  catch(error){throw storedPortfolioError(parsed,error);}
   if(parsed.journalHistoryVersion!==JOURNAL_HISTORY_VERSION){
    const key=STORE_KEY+'-pre-journal-history';
    if(storage.getItem(key)===null)storage.setItem(key,raw);
@@ -535,7 +545,9 @@ export function escapeHTML(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'
 export function retireLegacyProviderCredentials(storage=globalThis.localStorage){
  const raw=storage.getItem(STORE_KEY);if(raw===null)return false;
  const parsed=JSON.parse(raw);
- if(!retiredSettingsPresent(parsed.settings))return false;safeImport(parsed);
+ if(!retiredSettingsPresent(parsed.settings))return false;
+ try{safeImport(parsed);}
+ catch(error){throw storedPortfolioError(parsed,error);}
  const cleaned=JSON.stringify({...parsed,settings:withoutRetiredSettings(parsed.settings)});
  if(storage.getItem(STORE_KEY)!==raw)throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
  storage.setItem(STORE_KEY,cleaned);observedStorage.set(storage,cleaned);return true;
