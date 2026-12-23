@@ -305,3 +305,149 @@ test('direct CAS rejects an encrypted target as rollback and accepts the encrypt
  assert.deepEqual([good.error,good.revision,good.portfolio,good.rollback,good.exact],[null,revision+1,[0,0,0],[1,2,2],true]);
  assert.deepEqual(good.basis,{generation:'7',revision:revision+1});
 });
+
+// The dialog exists only in this offline route. Each case gets fresh browser storage.
+const keep='Lokalen Stand behalten',take='Cloud-Stand übernehmen';
+async function review(t,setup,connected=true){
+ const p=await fixture(t);
+ await p.route(origin+'/tests/snapshot-review.js',r=>r.fulfill({path:'tests/snapshot-review.js',contentType:'text/javascript'}));
+ if(setup)await p.evaluate(setup,journal({settled:true}));
+ await p.evaluate(async connected=>{
+  const {showSnapshotReview}=await import('/tests/snapshot-review.js');
+  const {reviewSession}=await import('/src/snapshot-sync.js');
+  window.state=async()=>JSON.stringify([await record(),await base(),await copies(),remote,localStorage,sessionStorage]);
+  window.beforeReview=await state();
+  window.decisions=[];
+  window.writes=[];
+  const transaction=IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction=function(stores,mode){
+   if(mode==='readwrite')writes.push(this.name);
+   return transaction.apply(this,arguments);
+  };
+  const preview=connected?await compare():reviewSession;
+  if(preview){
+   const decide=preview.decide;
+   preview.decide=action=>{decisions.push(action);return decide(action);};
+  }
+  if(!showSnapshotReview(preview)||showSnapshotReview(preview))throw Error('Expected one modal');
+ },connected);
+ const dialog=p.getByRole('dialog',{name:'Stände vergleichen'});
+ const button=name=>dialog.getByRole('button',{name,exact:true});
+ const unchanged=async()=>assert.deepEqual(await p.evaluate(async()=>[beforeReview===await state(),writes,decisions]),[true,[],[]]);
+ await unchanged();
+ async function capture(size,colorScheme){
+  const viewport=size==='mobile'?{width:360,height:740}:{width:1280,height:800};
+  await p.setViewportSize(viewport);
+  await p.emulateMedia({colorScheme,reducedMotion:'reduce'});
+  await p.waitForFunction(theme=>document.documentElement.dataset.theme===theme,colorScheme);
+  assert.ok(await dialog.evaluate(d=>[d,d.querySelector('.dialog-body')].every(e=>
+   e.scrollWidth<=e.clientWidth&&e.scrollHeight<=e.clientHeight)));
+  await p.screenshot({path:'artifacts/snapshot-review/'+size+'-'+colorScheme+'.png'});
+ }
+ return {p,dialog,button,unchanged,capture};
+}
+
+for(const blocked of ['take','save','replace'])test('review blocks '+blocked+' and cancel is read-only',async t=>{
+ const local=blocked==='take';
+ const {p,dialog,button,unchanged,capture}=await review(t,local?async()=>{
+  await (await compare()).decide('create');await evidence();
+ }:blocked==='save'?async()=>{
+  await evidence();await (await compare()).decide('create');await manual();
+ }:async()=>{
+  await evidence();await (await compare()).decide('create');await manual();advance();
+ });
+ const disabled=button(local?take:keep);
+ assert.ok(await disabled.isDisabled());
+ assert.ok(await button(local?keep:take).isEnabled());
+ const reason=await disabled.evaluate(b=>document.getElementById(b.getAttribute('aria-describedby')).textContent);
+ assert.match(reason,local?/lokalen Stands.*Bestandsnachweise.*Rücknahme/:/Cloud-Stands.*Bestandsnachweise.*Rücknahme/);
+ await disabled.dispatchEvent('click');
+ if(local)await capture('mobile','light');
+ if(blocked==='replace')await capture('desktop','dark');
+ if(blocked==='save')await p.keyboard.press('Escape');
+ else await button('Abbrechen').click();
+ await dialog.waitFor({state:'detached'});
+ await unchanged();
+});
+
+for(const action of ['save','replace','take'])test('review offers both directions and accepts only one '+action,async t=>{
+ const {p,dialog,button,capture}=await review(t,action==='replace'?async other=>{
+  await (await compare()).decide('create');await manual(other);advance();
+ }:async other=>{
+  await (await compare()).decide('create');await manual(other);
+ });
+ assert.ok(await button(keep).isEnabled()&&await button(take).isEnabled());
+ const text=await dialog.innerText();
+ assert.match(text,/2 Positionen.*1 Position\b/s);
+ assert.ok(text.includes(await p.evaluate(()=>remote.revision)));
+ if(action==='replace'){
+  assert.match(text,/Beide Stände/);
+  await capture('mobile','dark');await capture('desktop','light');
+ }
+ await button(action==='take'?take:keep).evaluate(b=>{
+  b.click();b.dispatchEvent(new MouseEvent('click'));
+ });
+ const result=await dialog.getByRole('status').filter({hasText:/übernommen|gespeichert/}).innerText({timeout:5000});
+ assert.match(result,action==='take'?/übernommen/:/gespeichert/);
+ assert.deepEqual(await p.evaluate(async()=>[decisions,remote.posts.length,(await copies()).length,(await data()).positions.length]),
+  action==='take'?[[action],1,1,1]:[[action],2,0,2]);
+});
+
+test('review without account cannot decide',async t=>{
+ const {dialog,button,unchanged}=await review(t,null,false);
+ assert.match(await dialog.innerText(),/Kein Cloud-Konto/);
+ assert.equal(await button(keep).count()+await button(take).count(),0);
+ await button('Abbrechen').click();await unchanged();
+});
+
+test('review distinguishes first upload from a missing shared basis',async t=>{
+ const empty=await review(t);
+ assert.ok(await empty.button(keep).isEnabled()&&await empty.button(take).isDisabled());
+ await empty.button(keep).click();
+ await empty.dialog.getByText(/Cloud gespeichert/).waitFor({timeout:5000});
+ assert.deepEqual(await empty.p.evaluate(()=>decisions),['create']);
+ const unlinked=await review(t,async()=>publish(await data()));
+ assert.ok(await unlinked.button(keep).isDisabled()&&await unlinked.button(take).isEnabled());
+ await unlinked.button('Abbrechen').click();await unlinked.unchanged();
+});
+
+for(const stale of ['local','cloud'])test('review rejects stale '+stale+' without retry',async t=>{
+ const {p,dialog,button}=await review(t,async()=>{await (await compare()).decide('create');});
+ await p.evaluate(async stale=>{
+  if(stale==='cloud')advance();else await manual();
+  window.changed=await state();
+ },stale);
+ await button(stale==='cloud'?take:keep).click();
+ const status=await dialog.getByRole('status').filter({hasText:/neu vergleichen/i}).innerText({timeout:5000});
+ assert.match(status,stale==='cloud'?/Cloud-Stand geändert/:/Lokaler Datenstand/);
+ assert.equal(await button(keep).count()+await button(take).count(),0);
+ await p.keyboard.press('Escape');
+ await dialog.waitFor({state:'detached'});
+ assert.deepEqual(await p.evaluate(async()=>[changed===await state(),decisions]),[true,[stale==='cloud'?'take':'save']]);
+});
+
+test('review can block both directions with distinct reasons',async t=>{
+ const {button,dialog,unchanged}=await review(t,async()=>{
+  await evidence();await (await compare()).decide('create');await manual(one);
+  await save(one,{bookingOperation:{id:'local-edit',kind:'edit',count:0}});
+ });
+ assert.ok(await button(keep).isDisabled()&&await button(take).isDisabled());
+ assert.match(await dialog.locator('#snapshotLocal').innerText(),/Cloud-Stands.*Bestandsnachweise.*Rücknahme/);
+ const local=await dialog.locator('#snapshotCloud').innerText();
+ assert.match(local,/lokalen Stands.*Rücknahme/);assert.doesNotMatch(local,/Bestandsnachweise/);
+ await button('Abbrechen').click();await unchanged();
+});
+
+test('review sends the displayed generation only once on simulated 412',async t=>{
+ const {p,dialog,button}=await review(t,async other=>{
+  await (await compare()).decide('create');await manual(other);advance();
+ });
+ const expected=await p.evaluate(async()=>{
+  const displayed=remote.revision;advance();
+  return [[...remote.posts,displayed],remote.text,await base(),await record()];
+ });
+ await button(keep).click();
+ await dialog.getByRole('status').filter({hasText:/Cloud-Stand geändert/}).waitFor({timeout:5000});
+ assert.deepEqual(await p.evaluate(async()=>[remote.posts,remote.text,await base(),await record()]),expected);
+ assert.equal(await button(keep).count()+await button(take).count(),0);
+});
