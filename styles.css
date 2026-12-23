@@ -3089,19 +3089,23 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #historyPage #chartPeriods.history-chart-period>.period-more:is(.has-active,[open])>summary::before{
  content:"";position:absolute;inset:8px 1px;background:var(--tonal);border-radius:999px;z-index:-1
 }
-#positionOverview>.toolbar{display:grid;grid-template-columns:max-content minmax(0,1fr) auto;align-items:start;gap:4px}
-#positionOverview>.toolbar>#positionFilters{grid-column:1/-1;display:flex;flex-wrap:nowrap;overflow-x:auto;min-width:0}
+#positionOverview>.toolbar{flex-flow:row wrap;justify-content:flex-start;align-items:start;gap:4px}
+#positionOverview>.toolbar>#positionFilters{flex-basis:100%;display:flex;flex-wrap:nowrap;overflow-x:auto;min-width:0}
 #positionFilters>.filter{flex:none;white-space:nowrap}
-#positionOverview>.toolbar>#positionFilterPanel{grid-column:1;grid-row:2;min-width:0}
-#positionOverview>.toolbar>#positionFilterPanel[open]{grid-column:1/-1}
-#positionOverview>.toolbar:has(#positionFilterPanel[open]){grid-template-columns:max(64px,4.6em) minmax(0,1fr) auto}
-#positionOverview>.toolbar>#positionListHead{grid-column:2;grid-row:2;z-index:1;justify-self:start;margin:0}
+#positionOverview>.toolbar>#positionFilterPanel[open]{width:100%}
+@supports selector(::details-content){
+ #positionFilterPanel[open]{display:contents}
+ #positionFilterPanel[open]::details-content{order:1;width:100%}
+}
+#positionOverview>.toolbar>#positionListHead{margin:0}
 #positionListHead .btn{min-height:44px;padding:4px 7px;font-size:.8rem}
 #positionList .holding-note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #positionList .holding-info{min-width:0}
-@media(max-width:374px){#positionOverview>.toolbar>.action-group{gap:2px}}
-
-#positionOverview>.toolbar>.action-group{grid-column:3;grid-row:2;align-self:start;width:auto;justify-self:end}
+#positionOverview>.toolbar>.action-group{flex-wrap:wrap;width:auto;max-width:100%;margin-left:auto}
+@media(max-width:400px){
+ #positionOverview>.toolbar,#positionOverview>.toolbar>.action-group{column-gap:2px}
+ #positionsPage .toolbar #addWizard.responsive-action{padding-inline:4px;gap:2px}
+}
 #positionFilterPanel>summary{max-width:100%}
 #positionListHead{justify-content:flex-end}
 #positionListHead:empty{display:none}
@@ -3284,9 +3288,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #dashboardPage #onboarding.hidden+.dashboard-overview{margin-top:0}
  #dashboardPage #dashboardReview:not([hidden]){display:inline-flex;min-height:44px;width:auto;margin:0 0 4px;padding:4px 0;gap:6px;background:none;border:0;color:var(--on-tonal);font:inherit}
  .sidebar-footer .desktop-status-actions{justify-content:flex-start;margin:0;gap:4px}
- #positionOverview>.toolbar{grid-template-columns:max-content minmax(0,1fr) auto;align-items:start}
- #positionOverview>.toolbar:has(#positionFilterPanel[open]){grid-template-columns:7em minmax(0,1fr) auto}
- #positionOverview>.toolbar>.action-group{display:flex;flex-wrap:wrap}
  #positionOverview>.toolbar>.action-group .responsive-action{display:inline-flex;align-items:center;gap:6px;width:auto;height:auto;min-height:44px;padding:6px 12px}
  #positionOverview>.toolbar>.action-group .action-label{display:inline}
 }
@@ -3600,9 +3601,6 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 @media(max-width:420px){.instrument-summary,.income-periods>li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.analysis-instrument strong,.income-periods strong{text-align:end}}
 @media(min-width:721px){
  #positionOverview{container-type:inline-size}
- @container (max-width:31rem){
-  #positionOverview>.toolbar>.action-group{grid-column:1/-1;grid-row:3;max-width:100%;justify-self:start}
- }
 }
 #riskAnalysis{container-type:inline-size}
 #riskAnalysis .chart-interactive{height:13rem}
@@ -3650,7 +3648,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 #securityCatalog .wizard-source-inline a{display:inline-flex;align-items:center;min-height:48px;color:var(--on-tonal)}
 @media(min-width:721px) and (max-width:880px){
  #positionOverview>.toolbar>.action-group .responsive-action{flex:0 0 auto;min-width:44px;max-width:none}
- #positionOverview>.toolbar>.action-group #addWallet{max-width:105px}
+ #positionOverview>.toolbar>.action-group #addWallet{max-width:9.5em}
  #positionOverview #addWallet .action-label{white-space:normal}
 }
 
@@ -3971,7 +3969,8 @@ body{font-variant-numeric:tabular-nums}
  #mobileHeader #addBooking.btn{background:var(--primary);color:var(--on-primary)}
 }
 @media(max-width:347px){
- #positionOverview>.toolbar:has(#positionFilterPanel[open]){grid-template-columns:64px minmax(0,1fr) auto;column-gap:2px}
+ #positionOverview>.toolbar{margin-inline:-7px}
+ #positionsPage .toolbar #addWizard.responsive-action{flex-direction:column}
  #positionOverview #positionListHead .btn{padding-inline:2px}
 }
 
@@ -4166,6 +4165,7 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
 #accountCommands{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
 #accountCommands #accountActions{margin:0}
 #accountSetupIntro #accountCommands{margin-top:12px}
+#accountSetupIntro>[data-action="add-holdings"]{min-height:var(--touch);margin-block-start:8px}
 #morePage .settings-actions:has(>#exportBackup){gap:2px 8px;margin-bottom:8px}
 #morePage .settings-actions:has(>#exportBackup,>#readBookingCSV) .btn{
  min-height:48px;padding:4px 10px;font-size:.8125rem;white-space:normal;line-height:1.3;
@@ -4278,6 +4278,7 @@ body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard]:has(#dash
 #dashboardPage #dashboardChangeHint{margin:0}
 #dashboardPage .dashboard-providers .compact-panel-head{align-items:center;flex-wrap:wrap}
 #dashboardPage .dashboard-providers .compact-panel-head .link-button{margin-inline-start:auto}
+.dashboard-providers>#dashboardAddAsset{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #dashboardPage .dashboard-providers .provider-row{grid-template-columns:minmax(0,1fr) fit-content(52%) 14px;padding:6px 10px}
 #dashboardPage .dashboard-providers .provider-total{grid-area:1/2;text-align:right;justify-self:end}
 #dashboardPage .dashboard-providers .provider-chevron{grid-area:1/3}
