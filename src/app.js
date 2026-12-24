@@ -2202,7 +2202,52 @@ function syncMaturityDates(open){
  $('moreDates').hidden=!dates&&!open;
  $('maturityDates').innerHTML=dates||empty(loadFailure?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.');
 }
+const walletNativeCoins=new Map([['btc','bitcoin'],['sol','solana'],['xrp','ripple'],['1','ethereum']]);
+function walletSourceIdentity(p){
+ const wallet=p.wallet;
+ if(wallet?.enabled){
+  const chain=wallet.chain;
+  const network=NETWORKS.find(n=>n.id===String(wallet.chainId??chain))?.name;
+  return {chain,network:wallet.chainId?(network||'EVM')+' · '+chain+' '+wallet.chainId:network||chain};
+ }
+ // A network alone cannot distinguish native SOL from an SPL token, for example.
+ const network=p.notes?.match(/^Netzwerk: ([^·]+)/)?.[1].trim()||'';
+ const native=NETWORKS.find(n=>n.name.toLowerCase()===network.toLowerCase());
+ const confirmed=native&&p.coinId&&walletNativeCoins.get(native.id)===p.coinId;
+ const chain=confirmed?(native.id==='1'?'evm':native.id):'';
+ return {network,chain};
+}
+function walletSourceChoices(){
+ // W05 OPEN: linking immediately after first setup still needs a way to retain
+ // confirmed snapshots. The current model requires these positions to stay journal-managed.
+ const bound=new Set((model.holdingObservations||[]).map(row=>row.positionId));
+ for(const row of model.openingPositions)if(row.setupObservation)bound.add(row.positionId);
+ for(const entry of model.journalEntries){
+  if(entry.opening||entry.transferGroupId||entry.sonicPrincipal||entry.avaxPrincipal||
+     entry.krakenBitcoinBridge||entry.krakenSolanaBridge||entry.krakenEthereumBridge||entry.krakenWithdrawal)
+   for(const post of entry.postings)bound.add(post.positionId);
+ }
+ const unique=new Map();
+ for(const p of model.positions){
+  if(p.kind!=='crypto'||p.archived||p.quantity<0)continue;
+  const {network,chain}=walletSourceIdentity(p);
+  const label=[bookingPositionLabel(p),p.symbol,network].filter(Boolean).join(' · ');
+  const key=label.normalize().replace(/\s+/g,' ').toLowerCase();
+  unique.set(key,unique.has(key)||bound.has(p.id)?null:{p,label,chain});
+ }
+ return [...unique.values()].filter(Boolean);
+}
+function focusWalletSource(id){
+ const button=[...$('walletSourceActions').children].find(el=>el.dataset.walletPosition===id);
+ if(button)button.focus({preventScroll:true});
+}
 function renderSettings(){
+ const focused=document.activeElement?.dataset.walletPosition;
+ const coins=walletSourceChoices();
+ $('walletSources').hidden=!coins.length;
+ $('walletSourceActions').innerHTML=coins.map(({p,label})=>'<button type="button" class="btn outline" aria-haspopup="dialog" aria-controls="editDialog" data-wallet-position="'+esc(p.id)+'">'+
+  esc(label)+(p.wallet?.enabled?' · verknüpft':' · nicht verknüpft')+'</button>').join('');
+ if(focused)focusWalletSource(focused);
  updateConnectionTiles();
  renderHistoricalPriceCSVTools();
  renderMarketSupply();
@@ -2416,6 +2461,12 @@ const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{
   editor=null;
   const opener=dialogOpener;dialogOpener=null;
   if(routeChanged)return;
+  if(opener?.dataset.walletPosition&&page==='more'){
+   const focused=document.activeElement;
+   if(!focused||focused===document.body||focused===opener||$('editDialog').contains(focused))
+    focusWalletSource(opener.dataset.walletPosition);
+   return;
+  }
   if(['linked-object-bookings','edit-provider'].includes(opener?.dataset.action)){
    // The modal restores focus when it closes. Its queued close event must
    // preserve a subsequent move to another control.
@@ -4707,6 +4758,22 @@ function syncApiSettingsForm(){
  if(rpc?.type==='text')rpc.closest('.credential-control')?.querySelector('.credential-toggle')?.click();
 }
 function initEvents(){
+ $('walletSourceActions').addEventListener('click',event=>{
+  const button=event.target.closest('[data-wallet-position]');
+  if(!button)return;
+  const choice=walletSourceChoices().find(({p})=>p.id===button.dataset.walletPosition);
+  if(!choice||loadFailure||otherTabChangedPortfolio||$('editDialog').open||!canOpenModal($('editDialog')))return;
+  openPosition(choice.p);
+  if(!choice.p.wallet?.enabled){
+   const select=$('walletChain');
+   select.prepend(new Option('Netzwerk auswählen',''));
+   select.value=choice.chain;
+   $('chainIdField').querySelector('input').value=choice.chain==='evm'?'1':'';
+   refreshPosForm();
+  }
+  $('positionWalletMore').open=true;
+  $('walletEnabled').focus();
+ });
  window.addEventListener('online',syncPortfolioState);
  window.addEventListener('offline',syncPortfolioState);
  $('exportHistoryOriginal').addEventListener('click',async()=>{
