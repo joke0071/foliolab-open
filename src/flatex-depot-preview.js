@@ -20,11 +20,11 @@ function productText(n){
  return (n/productScale)+'.'+String(n%productScale).padStart(36,'0');
 }
 
-function collect(files,{start,end},audit){
+function collect(files,{start,end},audit,parse){
  const seen=new Map(),conflicts=new Set(),dates=[];
  let scope;
  for(const [index,file] of files.entries()){
-  const doc=readFlatexNativeBytes(file);
+  const doc=parse(file);
   check(doc.type==='depot'&&!doc.dialect,'Nur klassische Flatex-Depotexporte mit Nummer und Depot auswählen. Konto-CSV entfernen.');
   audit.rows+=doc.rows.length;
   if(doc.rows.length===500)audit.warnings.push('Datei '+(index+1)+' enthält genau 500 Zeilen. Exportgrenze möglich. Zeitraum prüfen und ggf. Anschlussdatei gemeinsam auswählen.');
@@ -152,6 +152,19 @@ function valueDays(byDay,{start,end,prices,closing},audit){
 }
 
 export function previewDepot(files,config){
+ return compute(files,config,readFlatexNativeBytes);
+}
+
+// Only the read-only report accepts the immutable parser output from CSV intake.
+// The original byte entry point and the journal planner retain their own guards.
+export function previewParsedDepot(documents,config){
+ return compute(documents,config,doc=>{
+  check(doc&&Object.isFrozen(doc)&&Object.isFrozen(doc.rows)&&Array.isArray(doc.rows),'Depotexport erneut einlesen.');
+  return doc;
+ });
+}
+
+function compute(files,config,parse){
  const audit={rows:0,outside:0,duplicates:0,conflicts:0,warnings:[],groups:[],balances:[]};
  try{
   const {start,end,opening,closing,prices,method}=config??{};
@@ -159,7 +172,7 @@ export function previewDepot(files,config){
    'config.json mit Methode securities und gültigem Zeitraum bis 10.001 Tage wählen.');
   check(record(opening)&&Object.keys(opening).length&&record(closing)&&record(prices),'Anfangsbestand, Schlussbestand und EUR-Kursreihen in config.json ergänzen.');
   audit.start=start;audit.end=end;
-  const events=reconcile(collect(files,config,audit),config,audit);
+  const events=reconcile(collect(files,config,audit,parse),config,audit);
   return {audit,...valueDays(events,config,audit)};
  }catch(error){return {audit,error:error.message};}
 }
