@@ -335,4 +335,5 @@ for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
   await other.close();
   console.log(engine+' · setup, cancellation, explicit confirmation, reload, contract edits and protected JSON restore passed');
  }finally{await browser.close();}
+ if(engine==='chromium')await import('./browser-holdings-reminder.mjs');
 }

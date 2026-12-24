@@ -63,6 +63,7 @@ import {interestFormMarkup,interestTermsFromForm,bindInterestForm} from './inter
 import {compareCurrentCashBalance} from './cash-reconciliation.js';
 import {cashTermsFromForm,localToday} from './cash-terms.js';
 import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview,renderMaturityDates,bindMaturityDayChange,
+ HOLDINGS_REMINDER_KEY,HOLDINGS_SKIP_KEY,holdingsReminder,saveHoldingsReminder,
  MATURITY_REMINDER_KEY,readMaturityPreference,saveMaturityPreference,nextMaturityReminder} from './cash-terms-ui.js';
 import {specialChainHistory} from './special-chain-history.js';
 import {createUnifiedBitcoinUI} from './unified-bitcoin-ui.js';
@@ -2206,24 +2207,44 @@ function syncMaturityDates(open){
  }
  const preference=readMaturityPreference(),enabled=preference.lead!==null;
  const today=localToday(),available=!loadFailure&&!otherTabChangedPortfolio;
- watchMaturityDay(available&&(page==='dashboard'&&enabled||page==='more'&&open));
- const hint=available&&page==='dashboard'?nextMaturityReminder(model,preference,today):'';
+ const review=available?holdingsReminder(model,today):{enabled:false,due:false};
+ watchMaturityDay(available&&(page==='dashboard'&&(enabled||review.enabled)||page==='more'&&open));
+ // Keep the single dashboard slot. Contract deadlines take precedence.
+ const hint=available&&page==='dashboard'?(nextMaturityReminder(model,preference,today)||
+  (review.due?'Freiwilliger Bestandsabgleich · Termine öffnen':'')):'';
  $('maturityReminderLabel').textContent=hint;
  $('maturityReminder').hidden=!hint;
  if(page!=='more')return;
  const dates=available?renderMaturityDates(model,esc,today,preference):'';
  const showPreference=available&&(Boolean(dates)||enabled);
- $('moreDates').hidden=!showPreference&&!open;
+ const showReview=available&&(model.positions.length>0||review.enabled);
+ $('moreDates').hidden=!showPreference&&!showReview&&!open;
+ $('holdingsPreference').hidden=!showReview;
+ $('holdingsFrequency').value=review.enabled?'monthly':'';
+ $('holdingsActions').hidden=!review.due;
+ const evidence=review.latest?'Jüngster bestätigter Bestandsnachweis vom '+calendarDateLabel(review.latest)+'.':
+  'Kein datierter Bestandsnachweis. Die Frist beginnt beim Einschalten.';
+ $('holdingsStatus').textContent=review.next?evidence+' '+(review.due?'Du kannst jetzt abgleichen.':'Nächster Hinweis ab '+calendarDateLabel(review.next)+'.'):'';
+
  $('maturityHelp').hidden=$('maturityPreference').hidden=!showPreference;
  $('maturityLead').value=preference.lead??'';
  const focused=document.activeElement?.closest('[data-reminder-key]')?.dataset.reminderKey;
- $('maturityDates').innerHTML=dates||empty(!available?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.');
+ $('maturityDates').innerHTML=dates||(showReview&&!enabled?'':empty(!available?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.'));
  if(focused){
   const group=[...$('maturityDates').querySelectorAll('[data-reminder-key]')].find(el=>el.dataset.reminderKey===focused);
   (group?.querySelector('button')||$('maturityLead')).focus({preventScroll:true});
  }
 }
 $('maturityReminder').addEventListener('click',()=>go('more',{section:'#moreDates'}));
+function updateHoldingsReminder(action){
+ try{
+  if(!loadFailure&&!otherTabChangedPortfolio)saveHoldingsReminder(action);
+ }catch{notify('Erinnerung konnte in diesem Browser nicht gespeichert werden.',true);}
+ syncMaturityDates(true);
+ if(action==='skip'&&$('holdingsActions').hidden)$('holdingsFrequency').focus({preventScroll:true});
+}
+$('holdingsFrequency').addEventListener('change',event=>updateHoldingsReminder(event.target.value==='monthly'?'on':'off'));
+$('holdingsSkip').addEventListener('click',()=>updateHoldingsReminder('skip'));
 function updateMaturityPreference(button){
  const lead=$('maturityLead').value;
  try{
@@ -5589,7 +5610,7 @@ $('storageMigrationSetup').classList.toggle('hidden',portfolioStore.isIndexedDB|
 // Keep a user's draft visible, but block stale writes until an explicit reload.
 // localStorage compare-before-set alone is not an atomic multi-tab lock.
 window.addEventListener('storage',event=>{
- if(event.storageArea===localStorage&&event.key===MATURITY_REMINDER_KEY){
+ if(event.storageArea===localStorage&&[MATURITY_REMINDER_KEY,HOLDINGS_REMINDER_KEY,HOLDINGS_SKIP_KEY,null].includes(event.key)){
   syncMaturityDates($('moreDates').open);
   return;
  }

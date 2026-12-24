@@ -190,7 +190,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   });
  }
  const entryButton=document.getElementById('dashboardAddAsset');
- entryButton.addEventListener('click',()=>open(false));
+ for(const button of [entryButton,document.getElementById('holdingsReview')])button.addEventListener('click',()=>open(false));
  document.getElementById('dashboardRestore').addEventListener('click',()=>open(true));
 
  function totalField(){
