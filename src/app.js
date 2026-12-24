@@ -189,6 +189,7 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
  saving=true;
  try{
   syncPortfolioState();
+  if(isNewerPortfolioVersion())throw loadFailure;
   if(loadFailure)throw Error('Der gespeicherte Datenstand konnte nicht geladen werden. Bitte eine Sicherung wiederherstellen.');
   if(otherTabChangedPortfolio)throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte diesen Tab neu laden, bevor du weitere Änderungen speicherst.');
   if(undoBookingId){
@@ -212,12 +213,14 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
   if(committed){displayFailure(error);return;}
   if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;
   lastStorageError=error?.name==='QuotaExceededError'?'Browserspeicher voll. Letzte Änderung nicht gespeichert.':String(error?.message||error);
+  if(isNewerPortfolioVersion(error))loadFailure=error;
   if(!loadFailure&&!importBatchReversal){try{model=await portfolioStore.reload();}catch(recoveryError){loadFailure=recoveryError;}}
   render();
   notify('Änderung nicht gespeichert: '+(error?.name==='QuotaExceededError'?'Browserspeicher voll. Bitte Backup erstellen.':String(error?.message||error)),true);
   throw error;
  }finally{saving=false;try{syncPortfolioState();if(page==='bookings'&&!loadFailure)renderBookingManagement();}catch(error){if(committed)displayFailure(error);else throw error;}}
 }
+function isNewerPortfolioVersion(error=loadFailure){return error?.code==='newer-portfolio-version';}
 function renderMarketSupply(){
  const model=valuationView();
  const {status,evidence}=marketSupplyReport(model.settings,model.positions);
@@ -583,7 +586,12 @@ function initNav(){const build=(mobile=false)=>PAGES.map(([key,label,ico])=>`<bu
  }
  go(control.dataset.go,{focusTitle:control.matches('a.logo')});
 }));const initial=new URL(location.href).searchParams.get('page')||'dashboard';go(initial,{restore:true,section:routeHash(initial)});}
-function recoveryControlAllowed(control){return control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||['downloadRaw','reloadPortfolio','recoverBackup','backupFile','driveRestoreLocal','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id);}
+function recoveryControlAllowed(control){
+ if(control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||
+    ['reloadPortfolio','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id))return true;
+ if(isNewerPortfolioVersion())return control.matches('#pwaUpdateNotice > button');
+ return ['downloadRaw','recoverBackup','backupFile','driveRestoreLocal'].includes(control.id);
+}
 // Only display calculations see temporary provider data. All edits, CAS,
 // backups, matching and Undo continue to use the canonical model.
 function valuationView(){
@@ -685,7 +693,7 @@ function syncPortfolioState(){
   for(const id of ['dashboardPage','historyPage','positionsPage','bookingsPage']){
    const pageNode=$(id);if(!pageNode.querySelector('.portfolio-unavailable-message')){
     const message=document.createElement('p');message.className='empty portfolio-unavailable-message';
-    message.textContent=readbackFailed?restoreReadbackHint:'Portfolio derzeit nicht lesbar. Sichere zuerst die Originaldaten und verwende dann die kontrollierte Wiederherstellung oben.';pageNode.prepend(message);
+    message.textContent=isNewerPortfolioVersion()?loadFailure.message:readbackFailed?restoreReadbackHint:'Portfolio derzeit nicht lesbar. Sichere zuerst die Originaldaten und verwende dann die kontrollierte Wiederherstellung oben.';pageNode.prepend(message);
    }
   }
   showRecoveryNotice();
@@ -2377,11 +2385,13 @@ const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{
   editor=null;
   const opener=dialogOpener;dialogOpener=null;
   if(routeChanged)return;
-  if(opener?.dataset.action==='linked-object-bookings'){
+  if(['linked-object-bookings','edit-provider'].includes(opener?.dataset.action)){
    // The modal restores focus when it closes. Its queued close event must
    // preserve a subsequent move to another control.
    const focused=document.activeElement;
    if(focused&&focused!==document.body&&focused!==opener&&!$('editDialog').contains(focused))return;
+  }
+  if(opener?.dataset.action==='linked-object-bookings'){
    if(!opener.isConnected&&page==='positions'){
     const row=$('positionList').querySelector('[data-position-id="'+CSS.escape(opener.dataset.id)+'"]');
     const detail=row?.querySelector('.position-detail-actions:not([hidden]) .holding-expand');
@@ -2398,7 +2408,7 @@ const dialogSaveLabel=title=>title.startsWith('Anbieter')?'Anbieter speichern'
  :title.startsWith('Wallet')?'Coins hinzufügen'
  :title.startsWith('CSV')?'Buchungen importieren':'Speichern';
 function showDialog(title,kicker,html,onSave,{readOnly=false}={}){
- if(loadFailure&&!readOnly){notify('Portfolio nicht lesbar. Bitte zuerst Originaldaten sichern und wiederherstellen.',true);return;}
+ if(loadFailure&&!readOnly){notify(isNewerPortfolioVersion()?loadFailure.message:'Portfolio nicht lesbar. Bitte zuerst Originaldaten sichern und wiederherstellen.',true);return;}
  if(!canOpenModal($('editDialog'))||($('editDialog').open&&editor?.setup))return;
  releaseSetup();
  editor?.cancelCSVAnalysis?.();
@@ -4441,6 +4451,7 @@ function readDriveConfig(){
  return portableDrivePreferences({clientId:prefs.clientId??'',mode:prefs.mode??'off',retention:prefs.retention??3});
 }
 async function readBackupData(includeHistory=false){
+ if(isNewerPortfolioVersion())throw loadFailure;
  if(loadFailure)throw Error('Lokaler Speicher beschädigt. Zuerst die Originaldaten sichern.');
  if(saving)throw Error('Ein Speichervorgang läuft bereits. Bitte Vorgang abschließen.');
  const scope={includeHistory,omitRetiredTotals:true};
@@ -5026,6 +5037,7 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
     const driveBackend={
       async backupGuard(){
         const current=async()=>{
+          if(isNewerPortfolioVersion())throw loadFailure;
           if(loadFailure)throw Error('Lokaler Speicher nicht lesbar. Zuerst Originaldaten sichern.');
           if(busy||saving||otherTabChangedPortfolio)throw Error('Lokaler Vorgang oder Datenkonflikt: zuerst abschließen beziehungsweise neu laden.');
           try{await portfolioStore.assertCurrent();}catch(error){
@@ -5426,9 +5438,9 @@ reflectTopScroll();
 installDashboardAmountSizing();
 initNav();initEvents();installCredentialVisibility();
 headerStatus=installHeaderStatus({
- checkStorageCurrent:async()=>{if(loadFailure||saving)return;try{await portfolioStore.assertCurrent();}catch(error){if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;else lastStorageError=String(error?.message||error);syncPortfolioState();}},
+ checkStorageCurrent:async()=>{if(loadFailure||saving)return;try{await portfolioStore.assertCurrent();}catch(error){if(isNewerPortfolioVersion(error))loadFailure=error;else if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;else lastStorageError=String(error?.message||error);syncPortfolioState();}},
  onStorageStatus:state=>renderBackupStatus(state,{summaryOnly:true}),
- readStorage:()=>({saving,conflict:otherTabChangedPortfolio,error:loadFailure instanceof RestoreReadbackError?restoreReadbackHint:loadFailure?'Gespeicherter Datenstand nicht lesbar. Originaldaten zuerst sichern.':lastStorageError,displayError:lastDisplayError,indexedDB:portfolioStore.isIndexedDB}),
+ readStorage:()=>({saving,conflict:otherTabChangedPortfolio,error:isNewerPortfolioVersion()?loadFailure.message:loadFailure instanceof RestoreReadbackError?restoreReadbackHint:loadFailure?'Gespeicherter Datenstand nicht lesbar. Originaldaten zuerst sichern.':lastStorageError,displayError:lastDisplayError,indexedDB:portfolioStore.isIndexedDB}),
  onStorageHelp:()=>{if(!loadFailure){go('more',{section:'#moreData'});$('exportBackup').focus();return;}const target=$('notice');target.tabIndex=-1;target.scrollIntoView({block:'center'});target.focus();},
  onDataSettings:()=>go('more',{section:'#moreData',focusTitle:true}),
  onDriveSettings:openDriveSettings
@@ -5458,8 +5470,16 @@ window.addEventListener('storage',event=>{
  notice.classList.remove('hidden');
 });
 function showRecoveryNotice(){
- if($('downloadRaw'))return;
+ if($('downloadRaw')||$('reloadPortfolio'))return;
  const notice=$('notice');notice.setAttribute('role','alert');notice.classList.remove('hidden');
+ if(isNewerPortfolioVersion()){
+  notice.textContent=loadFailure.message+' Änderungen sind gesperrt. Ungespeicherte Eingaben vor dem Neuladen sichern. ';
+  const reload=document.createElement('button');
+  reload.id='reloadPortfolio';reload.className='btn outline';reload.type='button';reload.textContent='Neu laden';
+  reload.addEventListener('click',reloadForUpdate);
+  notice.append(reload);
+  return;
+ }
  const readbackFailed=loadFailure instanceof RestoreReadbackError;
  const help=readbackFailed?'<strong>'+restoreReadbackHint+'</strong> <button class="btn outline" type="button" id="reloadPortfolio">Neu laden</button> ':
   '<strong>Gespeicherter Datenstand nicht lesbar.</strong> Änderungen sind gesperrt. Zuerst Originaldaten sichern, dann ein geprüftes Backup wiederherstellen. ';
@@ -5505,6 +5525,13 @@ function pwaUpdateShouldDefer(){
   Boolean(active&&active.matches('input, textarea, select, [contenteditable="true"]'))||
   Boolean(document.querySelector('#allocationPlanEditor:not([hidden]), #allocationSimulation:not([hidden])'))||apiSettingsHasDraft();
 }
+function reloadForUpdate(){
+ if(saving||busy||editor||document.querySelector('dialog[open]')){
+  notify('Bitte den laufenden Vorgang zuerst abschließen.',true);return;
+ }
+ if(apiSettingsHasDraft()&&!confirm('Datenquellen-Eingaben sind noch nicht gespeichert. Eingaben verwerfen und FolioLab jetzt aktualisieren?'))return;
+ location.reload();
+}
 function showPwaUpdateNotice(){
  let banner=$('pwaUpdateNotice');
  if(banner)return;
@@ -5517,13 +5544,7 @@ function showPwaUpdateNotice(){
  const button=document.createElement('button');
  button.type='button';
  button.textContent='Jetzt aktualisieren';
- button.addEventListener('click',()=>{
-  if(saving||busy||editor||document.querySelector('dialog[open]')){
-   notify('Bitte den laufenden Vorgang zuerst abschließen.',true);return;
-  }
-  if(apiSettingsHasDraft()&&!confirm('Datenquellen-Eingaben sind noch nicht gespeichert. Eingaben verwerfen und FolioLab jetzt aktualisieren?'))return;
-  location.reload();
- });
+ button.addEventListener('click',reloadForUpdate);
  banner.append(message,button);
  document.body.appendChild(banner);
 }
