@@ -2871,6 +2871,10 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 }
 .booking-direct-actions {padding:0 12px}
 .booking-direct-actions button,.csv-targets button,.booking-undo button,.toast-undo {min-height:44px;min-width:44px}
+.booking-undo {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) max-content;max-width:fit-content;gap:4px 12px}
+#bookingUndoHint {grid-column:1/-1}
+#bookingUndoLabel {overflow-wrap:anywhere;text-wrap:balance}
+#bookingUndoDetails {display:inline-block;max-width:100%}
 #bookingImportResult {margin:0;overflow-wrap:anywhere}
 #bookingUndoActions[hidden],#bookingImportResult[hidden],.booking-undo[hidden] {display:none}
 .toast-undo {border:0;background:transparent;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;pointer-events:auto}

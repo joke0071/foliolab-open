@@ -306,7 +306,11 @@
   </div>
 </details>
 <div class="settings-actions" id="bookingUndoActions"><p id="bookingImportResult" role="status" aria-atomic="true"></p></div>
-<div class="settings-actions booking-undo" id="bookingUndo" hidden><span id="bookingUndoLabel"></span><button type="button" class="btn outline" id="undoBookingAction" aria-describedby="bookingUndoLabel">Rückgängig</button></div>
+<div class="settings-actions booking-undo" id="bookingUndo" hidden>
+  <span id="bookingUndoLabel"><strong>Letzte Änderung</strong><span id="bookingUndoTime"></span><br><span id="bookingUndoKind"></span><span id="bookingUndoDetails"></span></span>
+  <button type="button" class="btn outline" id="undoBookingAction" aria-describedby="bookingUndoLabel bookingUndoHint">Rückgängig</button>
+  <span class="small-help" id="bookingUndoHint">Nur dieser Schritt wird rückgängig gemacht. „Backup wiederherstellen“ ersetzt das gesamte Portfolio.</span>
+</div>
 <div id="bookingManagementTools"></div>
 <details id="importBatchManagement" class="advanced-apis" hidden>
   <summary>Importstapel zurücknehmen</summary>
