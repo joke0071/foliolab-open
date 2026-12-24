@@ -286,13 +286,14 @@ for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
     quantity:'1',currency:'EUR',price:i===1?'':'50'}));
    const {draft}=prepareHoldings(blankModel(),{date:'2025-04-10',rows});
    draft.settings.autoRefresh='off';
-   Object.assign(draft.positions[0],{quoteAsOf:'2026-01-15',quoteSource:'Test',quoteQuality:'verified-listing'});
+   for(const i of [0,2])Object.assign(draft.positions[i],{quoteAsOf:'2026-01-15',quoteSource:'Test',quoteQuality:'verified-listing'});
    delete draft.openingPositions[2].setupObservation;
    draft.openingPositions[2].asOf=null;
    const store=new PortfolioStorage();
    try{await store.initialize();await store.save(draft);}finally{store.close();}
    history.replaceState(null,'','/');
   });
+  await p.clock.setFixedTime(new Date('2026-01-16T12:00:00Z'));
   await p.setViewportSize({width:320,height:850});await p.reload();
   await el('#totalValue').waitFor();
   const baseline=await read();
@@ -304,6 +305,8 @@ for(const engine of (process.env.SETUP_ENGINES||'chromium').split(',')){
   assert.equal(await dates.count(),2);
   assert.match(await dates.first().innerText(),/^ETF <A> · Bestandsstichtag bei Einrichtung 10\.04\.2025 · Kursstand 15\.01\.2026/);
   assert.match(await dates.last().innerText(),/^ETF B · Bestandsstichtag bei Einrichtung 10\.04\.2025 · Kursstand unbekannt · Kein Kurs$/);
+  assert.match(await dates.first().innerText(),/ · Anbieterkurs neuer als Bestandsnachweis$/);
+  assert.equal(await details.locator('li').filter({hasText:'ETF C'}).innerText(),'ETF C · Bestandsbestätigung unbekannt · Kursstand 15.01.2026 · Datierter Anbieterkurs');
   assert.match(await details.innerText(),/Eröffnungen ohne eigenes Datum: 1/);
   for(const width of [320,390,1280]){
    await p.setViewportSize({width,height:850});
