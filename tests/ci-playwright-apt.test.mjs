@@ -37,6 +37,6 @@ test('all pinned Linux dependency installs retain the exact setup, versions and 
   const workflow=readFileSync(new URL('../.github/workflows/'+name+'.yml',import.meta.url),'utf8');
   const installs=workflow.split('\n').filter(line=>line.includes('playwright install --with-deps'));
   assert.equal(installs.length,count);
-  assert.equal(workflow.match(/^          bash tools\/playwright-noble-apt\.sh\n          npm install --no-save playwright@1\.64\.1 axe-core@4\.10\.3.*\n          (?:DEBUG=pw:install )?npx playwright install --with-deps /gm)?.length,count);
+  assert.equal(workflow.match(/^          bash tools\/playwright-noble-apt\.sh\n          npm install --no-save playwright@1\.66\.1 axe-core@4\.10\.3.*\n          (?:DEBUG=pw:install )?npx playwright install --with-deps /gm)?.length,count);
  }
 });

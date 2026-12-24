@@ -576,6 +576,8 @@
   height:40px;min-height:40px;padding:0;white-space:nowrap;line-height:1;
   border:1px solid #dae6dd;border-radius:10px;background:#fff;color:#50785d;box-shadow:none
  }
+ #positionsPage #addWizard.responsive-action{display:inline-flex;flex:0 0 auto;width:auto;max-width:none;padding-inline:12px;gap:6px}
+ #positionsPage #addWizard .action-label{display:inline}
  #positionsPage .action-group .responsive-action:hover,
  #bookingsPage .panel-head-actions .panel-actions.action-group .responsive-action:hover{background:#f0f6f1;border-color:#bcd4c3}
  #bookingsPage .panel-head-actions .panel-actions.action-group{
@@ -1035,6 +1037,7 @@
 #positionSelectionTools .btn{white-space:normal;min-width:44px;min-height:44px}
 
 .position-removal-dialog .dialog-footer{flex-wrap:wrap}
+#positionRemovalItems li{overflow-wrap:anywhere}
 .position-removal-dialog .dialog-footer .btn{flex:1 1 140px;min-width:0;white-space:normal}
 
 /* Local hierarchy and spacing corrections; preserve the existing palette/layout. */
@@ -3090,19 +3093,23 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
 #historyPage #chartPeriods.history-chart-period>.period-more:is(.has-active,[open])>summary::before{
  content:"";position:absolute;inset:8px 1px;background:var(--tonal);border-radius:999px;z-index:-1
 }
-#positionOverview>.toolbar{display:grid;grid-template-columns:max-content minmax(0,1fr) auto;align-items:start;gap:4px}
-#positionOverview>.toolbar>#positionFilters{grid-column:1/-1;display:flex;flex-wrap:nowrap;overflow-x:auto;min-width:0}
+#positionOverview>.toolbar{flex-flow:row wrap;justify-content:flex-start;align-items:start;gap:4px}
+#positionOverview>.toolbar>#positionFilters{flex-basis:100%;display:flex;flex-wrap:nowrap;overflow-x:auto;min-width:0}
 #positionFilters>.filter{flex:none;white-space:nowrap}
-#positionOverview>.toolbar>#positionFilterPanel{grid-column:1;grid-row:2;min-width:0}
-#positionOverview>.toolbar>#positionFilterPanel[open]{grid-column:1/-1}
-#positionOverview>.toolbar:has(#positionFilterPanel[open]){grid-template-columns:max(64px,4.6em) minmax(0,1fr) auto}
-#positionOverview>.toolbar>#positionListHead{grid-column:2;grid-row:2;z-index:1;justify-self:start;margin:0}
+#positionOverview>.toolbar>#positionFilterPanel[open]{width:100%}
+@supports selector(::details-content){
+ #positionFilterPanel[open]{display:contents}
+ #positionFilterPanel[open]::details-content{order:1;width:100%}
+}
+#positionOverview>.toolbar>#positionListHead{margin:0}
 #positionListHead .btn{min-height:44px;padding:4px 7px;font-size:.8rem}
 #positionList .holding-note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #positionList .holding-info{min-width:0}
-@media(max-width:374px){#positionOverview>.toolbar>.action-group{gap:2px}}
-
-#positionOverview>.toolbar>.action-group{grid-column:3;grid-row:2;align-self:start;width:auto;justify-self:end}
+#positionOverview>.toolbar>.action-group{flex-wrap:wrap;width:auto;max-width:100%;margin-left:auto}
+@media(max-width:400px){
+ #positionOverview>.toolbar,#positionOverview>.toolbar>.action-group{column-gap:2px}
+ #positionsPage .toolbar #addWizard.responsive-action{padding-inline:4px;gap:2px}
+}
 #positionFilterPanel>summary{max-width:100%}
 #positionListHead{justify-content:flex-end}
 #positionListHead:empty{display:none}
@@ -3285,9 +3292,6 @@ details:not([open])>:not(summary),details:not([open])>:not(summary) * {transitio
  #dashboardPage #onboarding.hidden+.dashboard-overview{margin-top:0}
  #dashboardPage #dashboardReview:not([hidden]){display:inline-flex;min-height:44px;width:auto;margin:0 0 4px;padding:4px 0;gap:6px;background:none;border:0;color:var(--on-tonal);font:inherit}
  .sidebar-footer .desktop-status-actions{justify-content:flex-start;margin:0;gap:4px}
- #positionOverview>.toolbar{grid-template-columns:max-content minmax(0,1fr) auto;align-items:start}
- #positionOverview>.toolbar:has(#positionFilterPanel[open]){grid-template-columns:7em minmax(0,1fr) auto}
- #positionOverview>.toolbar>.action-group{display:flex;flex-wrap:wrap}
  #positionOverview>.toolbar>.action-group .responsive-action{display:inline-flex;align-items:center;gap:6px;width:auto;height:auto;min-height:44px;padding:6px 12px}
  #positionOverview>.toolbar>.action-group .action-label{display:inline}
 }
@@ -3601,9 +3605,6 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 @media(max-width:420px){.instrument-summary,.income-periods>li{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.analysis-instrument strong,.income-periods strong{text-align:end}}
 @media(min-width:721px){
  #positionOverview{container-type:inline-size}
- @container (max-width:31rem){
-  #positionOverview>.toolbar>.action-group{grid-column:1/-1;grid-row:3;max-width:100%;justify-self:start}
- }
 }
 #riskAnalysis{container-type:inline-size}
 #riskAnalysis .chart-interactive{height:13rem}
@@ -3651,7 +3652,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 #securityCatalog .wizard-source-inline a{display:inline-flex;align-items:center;min-height:48px;color:var(--on-tonal)}
 @media(min-width:721px) and (max-width:880px){
  #positionOverview>.toolbar>.action-group .responsive-action{flex:0 0 auto;min-width:44px;max-width:none}
- #positionOverview>.toolbar>.action-group #addWallet{max-width:105px}
+ #positionOverview>.toolbar>.action-group #addWallet{max-width:9.5em}
  #positionOverview #addWallet .action-label{white-space:normal}
 }
 
@@ -3972,7 +3973,8 @@ body{font-variant-numeric:tabular-nums}
  #mobileHeader #addBooking.btn{background:var(--primary);color:var(--on-primary)}
 }
 @media(max-width:347px){
- #positionOverview>.toolbar:has(#positionFilterPanel[open]){grid-template-columns:64px minmax(0,1fr) auto;column-gap:2px}
+ #positionOverview>.toolbar{margin-inline:-7px}
+ #positionsPage .toolbar #addWizard.responsive-action{flex-direction:column}
  #positionOverview #positionListHead .btn{padding-inline:2px}
 }
 
@@ -4167,6 +4169,7 @@ html[data-theme=dark] :is(#morePage,.app-dialog) .btn.danger{color:var(--danger)
 #accountCommands{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
 #accountCommands #accountActions{margin:0}
 #accountSetupIntro #accountCommands{margin-top:12px}
+#accountSetupIntro>[data-action="add-holdings"]{min-height:var(--touch);margin-block-start:8px}
 #morePage .settings-actions:has(>#exportBackup){gap:2px 8px;margin-bottom:8px}
 #morePage .settings-actions:has(>#exportBackup,>#readBookingCSV) .btn{
  min-height:48px;padding:4px 10px;font-size:.8125rem;white-space:normal;line-height:1.3;
@@ -4279,6 +4282,7 @@ body:not(.portfolio-unavailable) #mobileHeader[data-section=dashboard]:has(#dash
 #dashboardPage #dashboardChangeHint{margin:0}
 #dashboardPage .dashboard-providers .compact-panel-head{align-items:center;flex-wrap:wrap}
 #dashboardPage .dashboard-providers .compact-panel-head .link-button{margin-inline-start:auto}
+.dashboard-providers>#dashboardAddAsset{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #dashboardPage .dashboard-providers .provider-row{grid-template-columns:minmax(0,1fr) fit-content(52%) 14px;padding:6px 10px}
 #dashboardPage .dashboard-providers .provider-total{grid-area:1/2;text-align:right;justify-self:end}
 #dashboardPage .dashboard-providers .provider-chevron{grid-area:1/3}
@@ -4378,6 +4382,7 @@ html[data-theme=dark] #historyOverview{--gap-stroke:#ffd39c}
 #editDialog:has(#csvReviewStatus + #csvReview) #dialogFields{
  flex:1 1 auto;min-height:0;overflow:auto;scroll-padding-block:10px;
 }
+#sharedImportHost [data-shared="backup"]{max-width:100%;white-space:normal;height:auto}
 #editDialog #dialogFields #dialogError{max-height:none;overflow:visible;overflow-wrap:anywhere}
 
 /* Keep account metadata and installation together, independently of the source panel. */
@@ -4510,7 +4515,7 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 #depotPreview .field input{min-width:0;max-width:100%}
 #depotStatus:not(:empty){margin-block:16px;padding:12px;border-inline-start:3px solid var(--primary);line-height:1.5}
 #depotResult .chart-y-labels,#depotResult .chart-x-labels{color:var(--ink)}
-#openDepotPreview,#depotCheck{max-width:100%;height:auto;min-height:44px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#depotCheck{max-width:100%;height:auto;min-height:44px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 
 /* Initial portfolio setup. The same indicator controls move back to Markt. */
 #dashboardPage #onboarding:not(.hidden){
@@ -4542,6 +4547,13 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 #setupDialog .setup-check input{width:20px;height:20px;flex:none}
 #setupDialog .setup-step{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:.875rem;color:var(--muted)}
 #setupDialog .setup-step strong{color:var(--primary)}
+#setupImages:empty,#setupDepotTotal:empty{display:none}
+#setupManual>summary{cursor:pointer;min-height:44px;padding-block:12px;font-weight:650;color:var(--primary)}
+#setupManual .setup-manual-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#setupDialog [data-setup=csv],#setupManual :is([data-setup=edit],[data-setup=remove]){
+ justify-self:start;min-height:44px;padding:0;border:0;background:transparent;color:var(--primary);
+ font:inherit;font-size:.875rem;text-align:start;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere;cursor:pointer
+}
 #setupDialog .setup-warning{padding:10px;border-left:3px solid var(--primary);background:var(--tonal);color:var(--on-tonal)}
 #setupDialog [role=alert]:empty,#setupDialog [hidden]{display:none}
 #setupDialog figure{margin:0;min-width:0}
@@ -4554,3 +4566,14 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
  #setupDialog .setup-grid{grid-template-columns:minmax(0,1fr)}
  #setupDialog .setup-box{padding:10px}
 }
+
+#editDialog> :is(#editorForm,#setupDialog)[hidden]{display:none}
+#editDialog:has(>#setupDialog:not([hidden])){--dialog-width:700px;overflow:auto}
+#setupDialog:not([hidden]){display:flex;flex-direction:column;gap:16px;min-height:0}
+#csvHistory{display:flex;align-items:center;gap:12px;text-align:start;min-height:64px;font:inherit;color:inherit;cursor:pointer}
+#csvHistory .settings-summary{display:grid;gap:3px}
+#csvHistory small{color:var(--muted)}
+#depotPreview{min-width:0;overflow-wrap:anywhere}
+#depotPreview :is(fieldset,textarea){min-width:0;width:100%;max-width:100%}
+#depotPreview fieldset{margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:12px}
+#depotPreview textarea{min-height:80px}

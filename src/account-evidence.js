@@ -40,6 +40,7 @@ function setupFact(p,opening,now){
  */
 export function accountEvidenceRows(model,now=Date.now()){
  const quality=new Map(positionQualityReview(model,now).map(row=>[row.id,row]));
+ const latest=new Map(model.holdingObservations?.map(row=>[row.positionId,row]));
  const positions=new Map(),bookings=new Map(),openings=new Map(),csvByAccount=new Map();
  for(const {accountId,scope,view,coverage} of confirmedCSVExportPeriods(model)){
   const sources=csvByAccount.get(accountId)||new Map(),key=JSON.stringify([view,scope]);
@@ -57,7 +58,8 @@ export function accountEvidenceRows(model,now=Date.now()){
   const entries=owned.flatMap(p=>bookings.get(p.id)||[]);
   const findings=owned.map(p=>quality.get(p.id)).filter(Boolean);
   return {accountId:account.id,providerId:account.providerId,positions:owned.length,
-   setupFacts:owned.map(p=>setupFact(p,openings.get(p.id),now)).filter(Boolean),
+   setupFacts:owned.flatMap(p=>[setupFact(p,openings.get(p.id),now),
+    latest.has(p.id)?p.name+' · Letzter bestätigter Bestand '+calendarDateLabel(latest.get(p.id).asOf)+' · '+latest.get(p.id).quantityExact:'']).filter(Boolean),
    csvFacts:csvFacts(csvByAccount.get(account.id)),
    archived:owned.filter(p=>p.archived===true).length,cash:owned.filter(p=>p.kind==='cash').length,
    quoteReview:findings.filter(r=>r.issues.some(i=>i.category==='quote')).length,

@@ -1,4 +1,5 @@
-import {openCSVFromBookings,undoFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {assignOriginals,simulateOriginals} from './shared-import-browser-fixture.mjs';
+import {openCSVFromBookings,undoFromBookings,selectCSVFormat,reconcileOriginals} from './csv-format-browser-fixture.mjs';
 /** Actual five-provider UI, canonical IDB commit and independent synthetic oracles. */
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
@@ -29,7 +30,6 @@ async function drop(target,files){
 async function checkIntake(page,setOffline,read){
  const button=page.locator('#openCSVImport'),main=page.locator('#csvFile'),booking=page.locator('#bookingsPage');
  const status=page.locator('#csvAnalysisStatus'),results=page.locator('#csvAnalysisResults');
- const sharedStatus=page.locator('[data-shared=files-status]'),sharedResults=page.locator('[data-shared=sources]');
  const cancel=page.locator('#csvCancelAnalysis'),close=()=>page.locator('#cancelDialog').click();
  const inspect=target=>target.locator('[data-csv-profile]').evaluateAll(nodes=>nodes.map(node=>[node.dataset.csvProfile,node.dataset.csvRows===''?null:Number(node.dataset.csvRows)]).sort());
  const finished=(target,count)=>target.filter({hasText:count+' Quellzeilen'}).waitFor();
@@ -49,9 +49,10 @@ async function checkIntake(page,setOffline,read){
  const originals=small.slice(0,6);
  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();
  await drop(booking,[...originals].reverse());
- const standard=page.locator('#csvReview .native-import-preview > details').last();
- await standard.locator(':scope > summary').click();
- assert.deepEqual(await inspect(standard),expected(originals));
+ await page.locator('#sharedImportHost').waitFor();
+ assert.deepEqual(await inspect(results),expected(originals));
+ assert.ok(await page.locator('#saveDialog').isDisabled());
+ assert.deepEqual(await read(),baseline);
  await selectCSVFormat(page,'preview');
 
  await drop(page.locator('#csvFileDropZone'),defects);await finished(status,1);
@@ -63,11 +64,14 @@ async function checkIntake(page,setOffline,read){
  assert.match(messages,/Zeile 2.*Betragswährung nicht bestimmbar/);
  assert.ok(await page.locator('#saveDialog').isDisabled());
 
- await selectCSVFormat(page,'shared');
- await page.locator('[data-shared=files]').setInputFiles(payload(small));await finished(sharedStatus,12);
- assert.deepEqual(await inspect(sharedResults),expected(small));
- await drop(page.locator('#sharedImportHost'),[...small].reverse());await finished(sharedStatus,12);
- assert.deepEqual(await inspect(sharedResults),expected(small));
+ await main.setInputFiles(payload(originals));await finished(status,9);
+ await page.locator('#sharedImportHost').waitFor();
+ await drop(page.locator('#sharedImportHost'),[...small].reverse());await finished(status,12);
+ assert.deepEqual(await inspect(results),expected(small));
+ assert.ok(await page.locator('#saveDialog').isDisabled()&&await page.locator('#sharedImportHost').isHidden());
+ await main.setInputFiles(payload(small));await finished(status,12);
+ assert.deepEqual(await inspect(results),expected(small));
+ assert.ok(await page.locator('#saveDialog').isDisabled());
  await close();
 
  await selector([small[8]]);await finished(status,1);
@@ -311,7 +315,6 @@ async function checkFlatexStatement(browser,base,mode){
   });
   const before=await read();
   await openCSVFromBookings(page);
-  await selectCSVFormat(page,'shared');
   const text=corporate?nativeFlatexCSV('depot',[
    {5:'10',7:split?'Split 1:2':'ISIN-Wechsel von IE00SYNTH001 auf IE00SYNTH002',8:'SYN-CORPORATE',9:'0'},
   ]):nativeFlatexCSV('account',[
@@ -327,7 +330,7 @@ async function checkFlatexStatement(browser,base,mode){
     {0:'05.01.1999',1:'07.01.1999',4:order,5:'SYN-STORNO-CASH',6:'21,75'},
    ]))},
   ]:{name:'synthetic-account.csv',mimeType:'text/csv',buffer:Buffer.from(text)};
-  await page.locator('[data-shared=files]').setInputFiles(input);
+  await reconcileOriginals(page,input);
   const ids=corporate?['d']:cancellation?['d','c']:['c'];
   for(const [i,id] of ids.entries()){
    await page.locator('#flatexBindingAccount-'+i).selectOption(id);
@@ -372,26 +375,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const ready=()=>page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const read=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
  const open=async(reverse=false)=>{
-  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await openCSVFromBookings(page);await selectCSVFormat(page,'shared');
-  await page.locator('[data-shared=files]').setInputFiles((reverse?[...f.files].reverse():f.files).map(file=>({name:file.name,mimeType:'text/csv',buffer:Buffer.from(file.text)})));
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await openCSVFromBookings(page);await selectCSVFormat(page,'preview');
+  await page.locator('#csvFile').setInputFiles((reverse?[...f.files].reverse():f.files).map(file=>({name:file.name,mimeType:'text/csv',buffer:Buffer.from(file.text)})));
   await page.locator('[data-shared=files-status]').filter({hasText:'Dateien erkannt'}).waitFor();
-  await page.locator('[data-shared-btc=wallet]').selectOption('wallet');await page.locator('[data-shared-btc=funding]').check();await page.locator('[data-shared-btc=partial]').check();
-  for(const k of ['kraken','bitpanda'])await page.locator('[data-shared='+k+'] details>summary').first().click();
-  for(const [key,id]of Object.entries(f.kr.assignments))await page.locator('[data-kraken-binding="'+key+'"]').selectOption(id);
-  await page.locator('[data-kraken=opening]').check();
-  for(const [key,id]of Object.entries(f.bp.assignments)){await page.locator('[data-bitpanda-binding="'+key+'"]').selectOption(id);await page.locator('[data-bitpanda-closing="'+key+'"]').fill(f.bp.options.expectedClosing[id]);}
-  for(const [id,mode]of Object.entries(f.bp.options.feeModes))await page.locator('[data-bitpanda-fee="'+id+'"]').selectOption(mode);
-  await page.locator('[data-bitpanda=net]').check();await page.locator('[data-bitpanda=opening]').check();
-  for(const c of await page.locator('[data-flatex-binding-account]').evaluateAll(es=>es.map(e=>({index:e.dataset.flatexBindingAccount,type:e.closest('fieldset').querySelector('legend').textContent})))){const id=c.type.startsWith('Depot')?'d':'c';await page.locator('#flatexBindingAccount-'+c.index).selectOption(id);await page.locator('#flatexBindingConfirm-'+c.index).check();}
-  await page.locator('[data-shared-flatex=mode]').selectOption('net-backfill');await page.locator('[data-shared-flatex=all]').click();await page.locator('[data-shared-flatex=date]').fill('1999-01-01');await page.locator('[data-shared-flatex=date]').dispatchEvent('change');await page.locator('[data-shared-flatex=opening]').check();
-  for(const [id,start,end]of [['etf','0','2'],['cash','100','78.25']]){await page.locator('[data-shared-start='+id+']').fill(start);await page.locator('[data-shared-end='+id+']').fill(end);}
-  await page.locator('[data-shared-flatex=closing]').check();
+  await assignOriginals(page,f);
   await simulate();
  };
- const simulate=async()=>{
-  await page.locator('[data-kraken=simulate]').click();await page.locator('[data-kraken=approve]').check();await page.locator('[data-bitpanda=simulate]').click();await page.locator('[data-bitpanda=approve]').check();
-  await page.locator('[data-shared=simulate]').click();await page.locator('[data-shared=status]').filter({hasText:/Gesamter Import geprüft|Alle gewählten Quellen bereits/}).waitFor().catch(async e=>{throw Error(e.message+' '+await page.locator('[data-shared=status]').innerText());});
- };
+ const simulate=()=>simulateOriginals(page);
  const approve=async()=>{const download=page.waitForEvent('download');await page.locator('[data-shared=backup]').click();await download;await page.locator('[data-shared=approve]').check();assert.ok(await page.locator('#saveDialog').isEnabled());};
  const commit=async()=>{await page.locator('#saveDialog').click();await page.locator('#editDialog').waitFor({state:'hidden'});};
  try{

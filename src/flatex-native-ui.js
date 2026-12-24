@@ -6,6 +6,19 @@ const labels={'order-credit-review':'Gutschrift mit Kaufreferenz prüfen','order
 const orderLabels={'possible-single':'Mögliche 1:1-Beziehung','multiple-cash-review':'Mehrere Kontobelege prüfen','multiple-depot-review':'Mehrere Depotausführungen prüfen','missing-depot':'Depotbeleg fehlt','missing-cash':'Kontobeleg fehlt',conflict:'Widerspruch prüfen','overlap-review':'Überlappung prüfen','cancelled-review':'Storno prüfen','scope-review':'Quellkontexte prüfen','source-review':'Quellangaben prüfen'};
 const show=v=>esc(v==null||v===''?'unbekannt':String(v).length>300?String(v).slice(0,300)+' (Anzeige gekürzt)':String(v));
 const stagingLabels={'source-only':'Zuordnung bestätigt – Buchungswirkung ungeprüft','existing-source':'Quellnachweis vorhanden – Buchungswirkung ungeprüft','manual-review':'Manuell geändert – geschützt','existing-conflict':'Vorhandenen Quellnachweis prüfen',conflict:'Geänderte Originalquelle prüfen','overlap-review':'Überlappung prüfen','source-review':'Quellangaben prüfen',unassigned:'Portfolio-Konto auswählen',unconfirmed:'Zuordnung noch bestätigen',stale:'Datenstand geändert – neu laden'};
+// A complete, unchanged repeat can suggest an account, never confirm it.
+export function priorFlatexBindings(model,identities){
+ const owners=nativeFlatexSourceOwners(model),accounts=new Map();
+ for(const row of identities.rows){
+  if(!row.sourceId)continue;
+  const matches=owners.get(nativeBankSourceKey(row.identity))??[];
+  const match=matches.length===1?matches[0]:null;
+  const id=match&&match.payloadDigest===row.payloadDigest&&sourceUnmodified(model,match.booking)?match.accountId:null;
+  if(!accounts.has(row.sourceId))accounts.set(row.sourceId,id);
+  else if(accounts.get(row.sourceId)!==id)accounts.set(row.sourceId,null);
+ }
+ return Object.fromEntries([...accounts].filter(([,id])=>id).map(([key,accountId])=>[key,{accountId}]));
+}
 /** Session-only account/source review. Never projects or commits transactions. */
 export function reviewNativeFlatexBindings(model,identities,assignments={}, {stale=false}={}){
  if(identities?.kind!=='flatex-native-source-identities'||identities.version!==1||identities.ready!==false||identities.writeEnabled!==false||!Object.isFrozen(identities)||!Array.isArray(identities.rows)||!identities.rows.length||identities.rows.length>5000||!assignments||typeof assignments!=='object'||Array.isArray(assignments))throw Error('Ungeprüfte native Kontozuordnung.');
@@ -18,7 +31,7 @@ export function reviewNativeFlatexBindings(model,identities,assignments={}, {sta
   const r=rows[0],options=choices[r.sourceType].map(a=>({id:a.id,label:a.name+' · '+providers.get(a.providerId).name+' · '+a.currency})),binding=r.sourceId?assignments[r.sourceId]:null;
   const account=choices[r.sourceType].find(a=>a.id===binding?.accountId),accountSnapshot=account?JSON.stringify([account,providers.get(account.providerId)]):'';
   const confirmed=Boolean(!stale&&r.sourceId&&account&&binding.confirmed===true&&binding.accountSnapshot===accountSnapshot);
-  return {index,sourceId:r.sourceId,sourceType:r.sourceType,sourceScope:r.sourceScope,rowCount:rows.length,options,accountId:account?.id||'',accountLabel:options.find(o=>o.id===account?.id)?.label||'',accountSnapshot,confirmed,disabled:stale||!r.sourceId||!options.length,legacyReview:confirmed&&legacyAccounts.has(account.id),reason:stale?'Datenstand geändert. Bitte neu laden.':!r.sourceId?'Quellkontext ungeklärt.':!options.length?'Passendes Flatex-Konto anlegen.':binding?.confirmed&&!confirmed?'Kontodaten geändert. Bitte erneut bestätigen.':''};
+  return {index,sourceId:r.sourceId,sourceType:r.sourceType,sourceScope:r.sourceScope,rowCount:rows.length,options,accountId:account?.id||'',accountLabel:options.find(o=>o.id===account?.id)?.label||'',accountSnapshot,confirmed,disabled:stale||!r.sourceId||!options.length,legacyReview:confirmed&&legacyAccounts.has(account.id),reason:stale?'Datenstand geändert. Bitte neu laden.':!r.sourceId?'Quellkontext ungeklärt.':!options.length?'Passendes Flatex-Konto vorschlagen.':binding?.confirmed&&!confirmed?'Kontodaten geändert. Bitte erneut bestätigen.':''};
  });
  const bySource=new Map(contexts.filter(c=>c.sourceId).map(c=>[c.sourceId,c]));
  const rows=identities.rows.map(r=>{

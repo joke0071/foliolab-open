@@ -141,7 +141,11 @@ try{
   assert.match(await page.locator('#historyValueChange').innerText(),gap?/^\+1\.400,00\s*€$/:/^\+400,00\s*€$/);
   assert.match(await page.locator('#historyNetFlow').innerText(),gap?/^Wertänderung \(Geldflüsse offen\)$/:/^\+1\.000,00\s*€ Nettozufluss$/);
   assert.equal(await page.locator('#compareCapital').isVisible(),!gap);
-  if(gap)assert.doesNotMatch(await page.locator('#historyCardInfoBody').textContent(),/Anlageergebnis|Nettozuflüsse/);
+  await page.locator('#historyInfoToggle').tap();
+  const info=await page.locator('#historyCardInfoBody').innerText();
+  if(gap)assert.doesNotMatch(info,/Anlageergebnis|[Zz]uflüsse|Abflüsse/);
+  else assert.match(info,/10\.000,00\s*€.+Zuflüsse \(1\.200,00\s*€\) minus Abflüsse \(200,00\s*€\).+Nettozuflüsse \(\+1\.000,00\s*€\).+Anlageergebnis \(\+400,00\s*€\).+29\.11\.2026.+11\.400,00\s*€/);
+  await page.keyboard.press('Escape');
  }
  await page.evaluate(async()=>{
   const {blankModel,persist,createProvider,createAccount,createPosition}=await import('/src/model.js');

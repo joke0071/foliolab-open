@@ -8,6 +8,9 @@ const PREF_KEY='foliolab-open-drive-backup-settings-v1';
 const FOLDER_MIME='application/vnd.google-apps.folder';
 const BACKUP_LABEL='foliolab-open-v3';
 const BACKUP_NAME=/^FolioLab-\d{4}-\d{2}-\d{2}T[\d-]+Z\.encrypted\.json$/;
+const RECONNECT='Neue Drive-Sicherungen sind nicht möglich. Bitte erneut verbinden.';
+const EXPIRED='Google-Anmeldung abgelaufen. '+RECONNECT;
+const EXPIRED_OFFLINE='Google-Anmeldung abgelaufen. Offline sind keine neuen Drive-Sicherungen möglich. Bitte online gehen und erneut verbinden.';
 const MODES=['off','start','daily','weekly','monthly'];
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{10,160}$/.test(id);
 const validClientId=id=>/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(id);
@@ -17,6 +20,9 @@ let prefs={...DEFAULT},accessToken='',tokenExpires=0,tokenTimer,scriptPromise;
 let backend,busy=false,connecting=false,vaultConfigured=false,initialAutoDone=false;
 let checkedFolder=null,listedBackups=null,choice=null,creating=false;
 let statusMessage='',statusError=false;
+// Connection notices and list refreshes do not change the last backup outcome.
+const FAILED_BACKUP='Letzter Sicherungsversuch fehlgeschlagen.';
+let lastBackupFailed=false;
 const offline=()=>window.navigator?.onLine===false;
 const hasToken=()=>Boolean(accessToken)&&Date.now()<tokenExpires;
 const canConnect=()=>!busy&&!connecting&&!offline()&&Boolean(prefs.clientId)&&get('driveClientId').value.trim()===prefs.clientId;
@@ -27,9 +33,10 @@ const day=value=>value.toLocaleDateString('sv-SE');
 function getStatus(){
  return {configured:Boolean(prefs.clientId),connected:hasToken(),ready:hasToken()&&Boolean(checkedFolder),canSave:canSave(),
   connecting,busy,due:due(),vaultConfigured,lastBackupAt:asDate(prefs.lastBackupAt)?prefs.lastBackupAt:'',
-  offline:offline(),message:statusMessage,error:statusError};
+  offline:offline(),message:statusMessage,error:statusError,lastBackupFailed};
 }
 function status(message='',error=false){
+ if(!message&&lastBackupFailed){message=FAILED_BACKUP;error=true;}
  statusMessage=message;statusError=error;
  const el=get('driveBackupStatus');
  el.textContent=message;el.hidden=!message;el.classList.toggle('backup-error',error);
@@ -93,11 +100,23 @@ function due(){
  return Date.now()-last.getTime()>=30*86400000;
 }
 function connectionHint(){
- if(offline())return 'Google Drive ist offline.';
+ if(offline())return 'Google Drive ist offline. Für neue Drive-Sicherungen bitte die Internetverbindung prüfen.';
  if(!hasToken())return prefs.clientId&&due()?'Für die fällige Sicherung erneut mit Drive verbinden.':'';
  if(!checkedFolder)return 'Wähle einen Backup-Ordner.';
  if(!vaultConfigured)return 'Richte unter „Backup-Verschlüsselung“ ein Backup-Passwort ein.';
  return '';
+}
+// Keep the reason visible when connectivity changes without starting a sign-in.
+function showExpiry(){
+ const isOffline=offline();
+ status(isOffline?EXPIRED_OFFLINE:EXPIRED,!isOffline);
+}
+function networkNotice(){
+ if(!hasToken()&&(statusMessage.endsWith(EXPIRED)||statusMessage===EXPIRED_OFFLINE)){
+  showExpiry();
+ }else if(offline()&&lastBackupFailed){
+  status(FAILED_BACKUP+' '+connectionHint(),true);
+ }else status(connectionHint());
 }
 function clearSession(){
  clearTimeout(tokenTimer);accessToken='';tokenExpires=0;checkedFolder=null;choice=null;
@@ -140,7 +159,7 @@ async function connect(){
    const client=window.google.accounts.oauth2.initTokenClient({
     client_id:prefs.clientId,scope:SCOPE,include_granted_scopes:false,
     callback:resp=>resp?.access_token?finish(null,resp):finish(Error('Google hat die Freigabe nicht erteilt.')),
-    error_callback:err=>finish(Error(err?.type==='popup_closed'?'Anmeldefenster geschlossen.':'Google-Anmeldung fehlgeschlagen. Browser-Popups prüfen.'))
+    error_callback:err=>finish(Error(err?.type==='popup_closed'?'Anmeldefenster geschlossen. '+RECONNECT:'Google-Anmeldung fehlgeschlagen. Browser-Popups prüfen.'))
    });
    try{client.requestAccessToken({prompt:prefs.folderId?'select_account':'consent select_account'});}catch(error){finish(error);}
   });
@@ -149,7 +168,7 @@ async function connect(){
   if(response.scope&&!response.scope.split(/\s+/).includes(SCOPE))throw Error('Die Drive-Dateifreigabe wurde nicht erteilt.');
   accessToken=response.access_token;
   tokenExpires=Date.now()+Math.max(seconds-90,seconds/2)*1000;
-  tokenTimer=setTimeout(()=>{clearSession();status('Google-Anmeldung abgelaufen. Bitte erneut verbinden.');},tokenExpires-Date.now());
+  tokenTimer=setTimeout(()=>{clearSession();showExpiry();},tokenExpires-Date.now());
   tokenTimer.unref?.();
   status(connectionHint());
   if(prefs.folderId)await loadCurrentFolder();
@@ -160,7 +179,7 @@ async function connect(){
 async function api(path,options={}){
  const token=accessToken,method=options.method||'GET';
  for(let attempt=0;attempt<(method==='GET'?3:1);attempt++){
-  if(!hasToken()||accessToken!==token)throw Error('Google-Anmeldung abgelaufen. Bitte erneut verbinden.');
+  if(!hasToken()||accessToken!==token)throw Error(EXPIRED);
   if(offline())throw Error('Google Drive ist offline.');
   let response;
   try{
@@ -168,8 +187,8 @@ async function api(path,options={}){
   }catch(error){
    if(method!=='GET'||attempt===2)throw Error('Netzwerkfehler beim Zugriff auf Google Drive.',{cause:error});
   }
-  if(accessToken!==token)throw Error('Google-Anmeldung abgelaufen. Bitte erneut verbinden.');
-  if(response?.status===401){clearSession();throw Error('Google-Anmeldung abgelaufen. Bitte erneut verbinden.');}
+  if(accessToken!==token)throw Error(EXPIRED);
+  if(response?.status===401){clearSession();throw Error(EXPIRED);}
   if(response?.ok)return response;
   if(method==='GET'&&attempt<2&&(!response||response.status===429||response.status>=500)){
    await new Promise(resolve=>setTimeout(resolve,400*(attempt+1)));
@@ -279,7 +298,10 @@ async function openFolderChoice(){
    .sort((a,b)=>a.name.localeCompare(b.name,'de'))
    .forEach(folder=>select.add(new Option(folder.name,folder.id)));
   hint.textContent=select.options.length>1?'Wähle einen sichtbaren Ordner oder füge seinen Drive-Link ein.':'Für diese OAuth-App sind keine Ordner sichtbar. Ein Drive-Link kann vorhandenen App-Zugriff prüfen.';
- }catch(error){if(choice===request)hint.textContent='Ordnerliste konnte nicht geladen werden: '+error.message;}
+ }catch(error){
+  if(error.message===EXPIRED)showExpiry();
+  else if(choice===request)hint.textContent='Ordnerliste konnte nicht geladen werden: '+error.message;
+ }
  finally{busy=false;updateUi();if(choice===request)(select.options.length>1?select:get('driveFolderLink')).focus?.();}
 }
 function closeFolderChoice(){
@@ -313,11 +335,12 @@ async function bindFolder(input,create=false){
   const next={...prefs,folderId:folder.id,folderName:folder.name};
   if(changed)Object.assign(next,{mode:'off',lastBackupAt:'',cleanupPending:false});
   savePrefs(next);
-  if(changed){initialAutoDone=false;get('driveRecoveryInput').value='';}
+  if(changed){initialAutoDone=false;lastBackupFailed=false;get('driveRecoveryInput').value='';}
   get('driveAutoMode').value=prefs.mode;
   checkedFolder=folder;renderList(files);closeFolderChoice();status(connectionHint());
  }catch(error){
-  if(choice===request){
+  if(error.message===EXPIRED)showExpiry();
+  else if(choice===request){
    hint.textContent=(create?'Ordner konnte nicht als Ziel eingerichtet werden. Prüfe vor einem erneuten Anlegen „Meine Ablage“. ':'Ordner konnte nicht gewählt werden: ')+error.message;
    get('driveFolderSelect').value='';
   }
@@ -359,6 +382,7 @@ async function backup(automatic=false){
   catch(error){checkedFolder=null;renderList(null,'Backup-Ordner muss erneut geprüft werden.');throw error;}
   await verify();
   await createFile(target.id,encrypted);confirmedUpload=true;
+  lastBackupFailed=false;
   if(prefs.mode==='start')initialAutoDone=true;
   prefs.lastBackupAt=new Date().toISOString();
   prefs.cleanupPending=false;
@@ -368,11 +392,17 @@ async function backup(automatic=false){
    return;
   }
   backend.onBackedUp?.();
+  let message=(automatic?'Automatische Sicherung':'Backup')+' erfolgreich · '+new Date(prefs.lastBackupAt).toLocaleString('de-AT');
   try{renderList(await filesInFolder(target));}
-  catch(error){renderList(null,'Drive-Liste konnte nicht geladen werden: '+error.message);}
-  status((automatic?'Automatische Sicherung':'Backup')+' erfolgreich · '+new Date(prefs.lastBackupAt).toLocaleString('de-AT'));
- }catch(error){status((confirmedUpload?'Backup hochgeladen. Abschlussprüfung fehlgeschlagen: ':'Backup fehlgeschlagen: ')+error.message,true);}
- finally{busy=false;updateUi();}
+  catch(error){
+   renderList(null,'Drive-Liste konnte nicht geladen werden: '+error.message);
+   if(error.message===EXPIRED)message+=' · '+EXPIRED;
+  }
+  status(message);
+ }catch(error){
+  lastBackupFailed=!confirmedUpload;
+  status((confirmedUpload?'Backup hochgeladen. Abschlussprüfung fehlgeschlagen: ':'Backup fehlgeschlagen: ')+error.message,true);
+ }finally{busy=false;updateUi();}
 }
 async function maybeAuto(){
  if(!backend||!due()||!listedBackups)return;
@@ -437,7 +467,7 @@ async function init(app){
   const id=idInput.value.trim();
   if(id&&!validClientId(id))return status('Ungültige Client-ID. Füge die vollständige OAuth-Client-ID mit der Endung .apps.googleusercontent.com ein.',true);
   try{
-   if(id!==prefs.clientId)savePrefs({...prefs,clientId:id});
+   if(id!==prefs.clientId){savePrefs({...prefs,clientId:id});lastBackupFailed=false;}
    idInput.value=prefs.clientId;
    status(connectionHint()||(id?'Das Format der Client-ID stimmt. Die Anmeldung bei Google steht noch aus.':''));
    if(id)void loadGoogle().catch(()=>{});
@@ -467,9 +497,9 @@ async function init(app){
  get('driveBackupSelect').onchange=()=>{get('driveRecoveryInput').value='';updateUi();};
  get('driveRestore').onclick=restore;
  get('driveRestoreLocal').onclick=()=>get('backupFile').click();
- window.addEventListener('offline',()=>status(connectionHint()));
+ window.addEventListener('offline',networkNotice);
  window.addEventListener('online',async()=>{
-  status(connectionHint());
+  networkNotice();
   if(hasToken()&&prefs.folderId)await refreshList();
   await maybeAuto();
  });
@@ -482,6 +512,7 @@ async function init(app){
 function reloadRestoredConfiguration(){
  const oldId=prefs.clientId,oldFolder=prefs.folderId;
  loadPrefs();
+ if(oldId!==prefs.clientId||oldFolder!==prefs.folderId)lastBackupFailed=false;
  if(oldId!==prefs.clientId)clearSession();
  else if(oldFolder!==prefs.folderId){
   checkedFolder=null;choice=null;get('driveRecoveryInput').value='';

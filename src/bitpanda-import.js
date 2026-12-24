@@ -18,7 +18,7 @@ export const bitpandaProductStream=v=>digest(['bitpanda-product-v1',v['Asset cla
 export const bitpandaEarnStream=row=>digest(['bitpanda-earn-v1',row.values['Asset class'],row.values['Product ID'],row.asset]);
 const swapRow=row=>row.values['Transaction Type']==='swap';
 export const bitpandaTime=row=>row.issues.some(issue=>issue.startsWith('Timestamp:'))?-Infinity:Date.parse(row.values.Timestamp);
-const requiresFiatCreditProof=row=>row.kind==='deposit'&&row.values['In/Out']==='incoming'&&
+export const requiresFiatCreditProof=row=>row.kind==='deposit'&&row.values['In/Out']==='incoming'&&
  row.values['Asset class']==='Fiat'&&row.asset==='EUR'&&units(row.numbers.Fee??'0')>0n;
 const creditProofMessage='EUR-Gutschrift mit Gebühr anhand eines separaten Bitpanda-Belegs prüfen.';
 
