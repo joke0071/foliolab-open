@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {krakenCSV} from './kraken-ledger-fixture.mjs';
 import {rewards} from './ap43-rd5-kraken-diagnosis-fixture.mjs';
 import {six,bittr,csvFile} from './p0-multi-csv-fixture.mjs';
+import {cashA,cashB} from './import-batch-undo-fixture.mjs';
 import {waitForAppServiceWorker} from './browser-gate-deadline.mjs';
 
 const disk=page=>page.evaluate(async()=>{
@@ -191,7 +192,148 @@ export async function firstCSV(browser,base){
   const state=await disk(p);
   assert.deepEqual(Object.keys(state),['portfolio']);assert.equal(state.portfolio.revision,2);
   assert.deepEqual(JSON.parse(state.portfolio.raw).providers.map(provider=>provider.name),['Synthetic '+outcome.winner,'Later write']);
+  if(browser.browserType().name()==='webkit')await webkitSelectCSP(browser,p);
  }finally{await context.close();}
+ await concurrentCSVUndo(browser,base);
+}
+
+// Keep the intentional violation out of every app context.
+async function webkitSelectCSP(browser,app){
+ const meta=await app.locator('meta[http-equiv="Content-Security-Policy"]').evaluate(el=>el.outerHTML);
+ const page=await browser.newPage({serviceWorkers:'block'});
+ try{
+  await page.addInitScript(()=>{
+   window.selectCSP=[];
+   document.addEventListener('securitypolicyviolation',e=>{
+    window.selectCSP.push([e.target.nodeName,e.effectiveDirective,e.disposition,e.isTrusted]);
+   });
+  });
+  const body='<!doctype html>'+meta+'<select><option>One</option></select><div>Control</div>';
+  await page.route('**/*',route=>route.fulfill({contentType:'text/html',body}));
+  await page.goto(app.url());
+  await page.locator('select').waitFor({state:'visible'});
+  assert.deepEqual(await page.evaluate(()=>window.selectCSP),[]);
+  await page.locator('div').evaluate(el=>el.setAttribute('style','display:none'));
+  await page.waitForFunction(()=>window.selectCSP.length>0,null,{timeout:5000});
+  assert.deepEqual(await page.evaluate(()=>window.selectCSP),[['DIV','style-src-attr','enforce',true]]);
+  assert.ok(await page.locator('div').isVisible());
+ }finally{await page.close();}
+}
+
+export async function concurrentCSVUndo(browser,base){
+ const context=await browser.newContext();
+ const errors=[];
+ const bookings=new URL('?page=bookings',base).href;
+ context.on('weberror',error=>errors.push(error.error().message));
+ const viewportReports=[];
+ context.on('console',message=>{
+  if(message.type()!=='error')return;
+  // WebKit reports an unsupported viewport key as a rendering error without JS arguments.
+  if(browser.browserType().name()==='webkit'&&message.page()&&!message.worker()&&!message.args().length&&
+     message.text()==='Viewport argument key "interactive-widget" not recognized and ignored.'){
+   viewportReports.push(message.page());
+  }else errors.push(message.text());
+ });
+ await context.addInitScript(()=>document.addEventListener('securitypolicyviolation',event=>{
+  console.error('CSV undo CSP: '+event.effectiveDirective);
+ }));
+ // Retain the first eight distinct native events across both tabs and reloads.
+ const violations=new Map();
+ await context.exposeBinding('__csvUndoViolation',(_,sample)=>{
+  if(violations.size<8)violations.set(JSON.stringify(sample),sample);
+ });
+ await context.addInitScript(()=>{
+  const safeURI=value=>{
+   if(!value||/^(inline|eval|wasm-eval|data|blob)$/.test(value))return value||null;
+   if(!value.startsWith(location.origin+'/'))return '[redacted]';
+   const path=value.slice(location.origin.length).split(/[?#]/,1)[0];
+   return /^\/(?:index\.html|sw\.js|src\/[\w/-]+\.js)?$/.test(path)?path:'[redacted]';
+  };
+  const seen=new Set();
+  document.addEventListener('securitypolicyviolation',event=>{
+   if(!event.isTrusted||seen.size>=8)return;
+   const {sourceFile,lineNumber,columnNumber,target,effectiveDirective,disposition,blockedURI}=event;
+   const sample={sourceFile:safeURI(sourceFile),lineNumber,columnNumber,targetTag:target.nodeName,
+    targetId:/^[a-zA-Z][\w-]{0,47}$/.test(target.id||'')?target.id:null,
+    effectiveDirective,disposition,blockedURI:safeURI(blockedURI)};
+   const key=JSON.stringify(sample);
+   if(seen.has(key))return;
+   seen.add(key);
+   window.__csvUndoViolation(sample).catch(()=>console.warn('CSV undo CSP sample unavailable'));
+  });
+ });
+ const importFile=async(page,file)=>{
+  await page.goto(bookings);await ready(page);
+  await pick(page,file,'#openCSVImport');
+  await page.getByRole('button',{name:'Importieren',exact:true}).click();await closed(page);
+  await page.locator('#undoBookingAction').waitFor();
+ };
+ const undo=async page=>{
+  await page.locator('#undoBookingAction').click();
+  await page.locator('#toast:not(.toast-error)').filter({hasText:/^Buchungsänderung rückgängig gemacht\.$/}).waitFor();
+ };
+ try{
+  const first=await context.newPage();
+  await first.setViewportSize({width:390,height:844});
+  await importFile(first,cashA);
+  const {portfolio:before,...receipts}=await disk(first);
+  assert.equal(before.revision,1);
+  assert.deepEqual(JSON.parse(before.raw).bookings.map(b=>b.importSource.externalId).sort(),['A-IN','A-OUT']);
+  assert.deepEqual(Object.keys(receipts),['booking-undo/'+before.bookingUndo.entries[0].id]);
+  assert.equal(JSON.parse(before.raw).positions.find(p=>p.kind==='cash').quantityExact,'80');
+  const second=await context.newPage();
+  await importFile(second,cashB);
+  const winner=await disk(second),model=JSON.parse(winner.portfolio.raw);
+  assert.equal(winner.portfolio.revision,before.revision+1);
+  const entries=winner.portfolio.bookingUndo.entries;
+  assert.equal(entries.length,2);
+  assert.deepEqual(Object.keys(winner).sort(),['portfolio',...entries.map(e=>'booking-undo/'+e.id)].sort());
+  for(const [key,value] of Object.entries(receipts))assert.deepEqual(winner[key],value);
+  assert.deepEqual(model.bookings.map(b=>b.importSource.externalId).sort(),['A-IN','A-OUT','B-IN']);
+  assert.equal(model.positions.find(p=>p.kind==='cash').quantityExact,'87');
+
+  // The old A action must neither undo B nor consume either receipt.
+  await first.locator('#undoBookingAction').click();
+  await first.locator('#toast.toast-error').filter({hasText:/anderen Tab/}).waitFor();
+  assert.deepEqual(await disk(first),winner);
+  await first.reload();await ready(first);
+  await first.locator('#undoBookingAction').waitFor();
+  assert.deepEqual(await disk(first),winner);
+
+  // Both tabs now offer B. Replaying its undo must leave A intact.
+  await undo(second);
+  const restored=await disk(second),{portfolio,...remaining}=restored;
+  assert.equal(portfolio.revision,winner.portfolio.revision+1);
+  assert.equal(portfolio.raw,before.raw);
+  assert.deepEqual(portfolio.settings,before.settings);
+  assert.deepEqual(portfolio.bookingUndo,{revision:portfolio.revision,entries:before.bookingUndo.entries});
+  assert.deepEqual(remaining,receipts);
+  await undo(first);
+  assert.deepEqual(await disk(first),restored);
+  await first.reload();await ready(first);
+  await first.locator('#undoBookingAction').waitFor();
+  assert.deepEqual(await disk(first),restored);
+  if(viewportReports.length){
+   console.warn('CSV undo WebKit unsupported interactive-widget: '+viewportReports.length);
+   assert.deepEqual(viewportReports.map(p=>p===first?'A':p===second?'B':'?'),['A','B','A','A']);
+  }
+ }finally{await context.close();}
+ if(errors.length||violations.size){
+  const interactiveWidgetErrors=viewportReports.length;
+  // Wrapping DOM methods would move the reported callsite into the test.
+  for(const sample of violations.values()){
+   if(!/^\/src\/[\w/-]+\.js$/.test(sample.sourceFile)||!sample.lineNumber)continue;
+   try{
+    const {readFile}=await import('node:fs/promises');
+    const source=await readFile(new URL('..'+sample.sourceFile,import.meta.url),'utf8');
+    const line=source.split('\n')[sample.lineNumber-1];
+    sample.operationOnLine=line?.match(/\b(?:setAttribute|style\.\w+)\b/)?.[0]??null;
+   }catch{/* Keep the native location even without local source. */}
+  }
+  console.error('CSV undo diagnostics '+JSON.stringify({interactiveWidgetErrors,violations:[...violations.values()]}));
+ }
+ assert.deepEqual(errors,[]);
+ assert.equal(violations.size,0);
 }
 
 import {bitpandaCreditFile,bitpandaCreditRow,bitpandaDependentPurchase,independentWalletFile} from './p0-multi-csv-fixture.mjs';
