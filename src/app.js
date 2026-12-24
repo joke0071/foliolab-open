@@ -1,11 +1,13 @@
+import {observedHoldings,retainsObservations} from './holding-observations.js';
 import {bindHoldingsSetup} from './setup-ui.js';
-import {openDepotPreview} from './flatex-depot-ui.js';
+import {mountDepotReview} from './flatex-depot-ui.js';
 import {assertCSVPlan} from './csv-plan-audit.js';
 import {closedCSVPositions,settlementView} from './csv-holdings.js';
 import {hasCSVMarketPositions,loadCSVValuations,csvRefreshDue} from './csv-valuation.js';
 import {previewImportBatchUndo,hasUnidentifiedImports} from './import-batch-undo.js';
 import {cashMoveDraft} from './cash-transfer.js';
 import {krakenOrderDocument} from './kraken-trades.js';
+import {CSV_MAX_FILES,CSV_MAX_ROWS} from './csv-intake.js';
 import {previewPortfolioRemoval} from './portfolio-removal.js';
 import {bindAllocationPlan} from './allocation-plan-ui.js';
 import {appendOnboardingAccount} from './asset-wizard-core.js';
@@ -28,10 +30,10 @@ import {validateBackupImportUndo} from './atomic-storage.js';
 import {portableWalletHistory} from './wallet-history-state.js';
 import {installHeaderStatus} from './header-status.js';
 import {blockedReasonsMarkup} from './blocked-reasons-ui.js';
-import {flatexNativeMarkup,reviewNativeFlatexBindings,flatexNativeSimulationMarkup} from './flatex-native-ui.js';
+import {flatexNativeMarkup,priorFlatexBindings,reviewNativeFlatexBindings,flatexNativeSimulationMarkup} from './flatex-native-ui.js';
 import {inspectNativeFlatexSourceIdentities} from './import-identity.js';
 import {inspectNativeFlatexOrderLinks} from './flatex-settlements.js';
-import {createCSVAnalysis,planBookingFileSelection,displayProviderKey} from './shared-import.js';
+import {canReviewSharedImport,mixedReviewTargets,selectedSourceConflict,createCSVAnalysis,draftSharedImportIdentity,planBookingFileSelection,displayProviderKey} from './shared-import.js';
 import {bookingPurchaseEvidence,purchaseReceiptBookings,combineUnifiedBitcoinDocuments} from './unified-bitcoin.js';
 import {bitpandaMarkup} from './bitpanda-preview-ui.js';
 import {createBitpandaImportUI} from './bitpanda-import-ui.js';
@@ -60,8 +62,10 @@ import {forecastAccountInterest} from './interest-account.js';
 import {interestFormMarkup,interestTermsFromForm,bindInterestForm} from './interest-ui.js';
 import {compareCurrentCashBalance} from './cash-reconciliation.js';
 import {cashTermsFromForm,localToday} from './cash-terms.js';
-import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview} from './cash-terms-ui.js';
+import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview,renderMaturityDates,bindMaturityDayChange,
+ MATURITY_REMINDER_KEY,readMaturityPreference,saveMaturityPreference,nextMaturityReminder} from './cash-terms-ui.js';
 import {specialChainHistory} from './special-chain-history.js';
+import {createUnifiedBitcoinUI} from './unified-bitcoin-ui.js';
 import {createWalletHistoryUI} from './wallet-history-ui.js';
 import {blankModel,load,persist,createProvider,createPosition,totalEUR,valueEUR,addBooking,gainSummary,backup,safeImport,defaultSettings,purgeLocalAppData,purgeLegacySnapshots,createAccount,suggestedAccountType,money,quant,escapeHTML,TYPES,uid,safeNumber} from './model.js';
 import {POPULAR_COINS,coinCatalog,searchCatalog,cryptoPrices,exchangeRateQuote,historicalExchangeRate,walletBalance,discoverWallet,PUBLIC_EVM_NETWORKS,evmContractPrices,walletBalanceExact,coinQuoteFreshness} from './market.js';
@@ -95,7 +99,7 @@ import {PortfolioStorage,MODE_KEY,MODE_VALUE} from './browser-portfolio-storage.
 import {executeTransaction,TX_TYPES,OPENING_BOUNDARIES,bookingTypeLabel,validCalendarDate} from './transactions.js';
 import {bookedAnnualOverview} from './booking-insights.js';
 import {annualOverviewMarkup,compareAnnualInput} from './booking-insights-ui.js';
-import {portfolioXirr,portfolioTwr,ledgerIncomingCandidate,ledgerIncomingDayQuote,ledgerIncomingCoinId} from './performance.js';
+import {portfolioXirr,portfolioTwr,portfolioExternalFlows,ledgerIncomingCandidate,ledgerIncomingDayQuote,ledgerIncomingCoinId} from './performance.js';
 import {capitalReferenceSeries} from './capital-flows.js';
 import {bindPortfolioProjection} from './portfolio-projection-ui.js';
 import {NETWORKS,getAdapter} from './blockchain-adapters.js';
@@ -155,6 +159,11 @@ const allocationPlanUI=bindAllocationPlan($('allocationPlan'),{getModel:()=>curr
  commit:plan=>save({...model,settings:{...model.settings,allocationPlan:plan}},{resetFilter:false})});
 const transferMatchingUI=createTransferMatchingUI({focusFallback:bookingTransferFocusFallback,getModel:()=>model,assertCurrent:async()=>{assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();},commit:async draft=>{assertBookingWritable();model=draft;await save();},onCreate:kind=>kind==='cash'?assetWizard.open({kind:'cash'}):openBooking(),canCreate:kind=>!$(kind==='cash'?'addWizard':'addBooking').disabled});
 const bookingHistoryUI=createBookingHistoryUI({getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),commit:draft=>save(draft,{resetFilter:false})});
+async function commitWalletBookings(draft){
+ const count=draft.bookings.length-model.bookings.length,revision=portfolioStore.revision;
+ await saveBookingOperation(draft,count<0?'delete':'import',Math.abs(count));
+ return !portfolioStore.isIndexedDB||portfolioStore.revision!==revision;
+}
 const walletHistoryUI=createWalletHistoryUI({getModel:()=>model,
  getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),
  readEthereumCheckpoint:()=>portfolioStore.readEthereumCheckpoint(),
@@ -166,10 +175,7 @@ const walletHistoryUI=createWalletHistoryUI({getModel:()=>model,
   if(!portfolioStore.isIndexedDB||model!==baseline||portfolioStore.revision!==revision)throw Error('Datenstand geändert. Bitte erneut prüfen.');
   await saveBookingOperation(draft,'import',1);
  },
- commit:draft=>save(draft,{resetFilter:false}),commitBooking:draft=>{
- const count=draft.bookings.length-model.bookings.length;
- return saveBookingOperation(draft,count<0?'delete':'import',Math.abs(count));
-}});
+ commit:draft=>save(draft,{resetFilter:false}),commitBooking:commitWalletBookings});
 const PAGES=[['dashboard','Übersicht','dashboard'],['history','Verlauf','history'],['positions','Positionen','positions'],['bookings','Buchungen','bookings'],['more','Mehr','more']];
 const PAGE_DESCRIPTIONS={history:'Historische Werte und ihre Datenabdeckung ansehen.',positions:'Anlagen erfassen, Kurse aktualisieren und Wallets ergänzen.',bookings:'Käufe, Verkäufe, Einzahlungen und Rewards erfassen.',more:'Verwalte Konten, Datenquellen und Backups an einem Ort.'};
 const colors=Object.fromEntries(Object.keys(TYPES).map(kind=>[kind,'var(--asset-'+kind+')']));
@@ -185,6 +191,7 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
  saving=true;
  try{
   syncPortfolioState();
+  if(isNewerPortfolioVersion())throw loadFailure;
   if(loadFailure)throw Error('Der gespeicherte Datenstand konnte nicht geladen werden. Bitte eine Sicherung wiederherstellen.');
   if(otherTabChangedPortfolio)throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte diesen Tab neu laden, bevor du weitere Änderungen speicherst.');
   if(undoBookingId){
@@ -208,12 +215,14 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
   if(committed){displayFailure(error);return;}
   if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;
   lastStorageError=error?.name==='QuotaExceededError'?'Browserspeicher voll. Letzte Änderung nicht gespeichert.':String(error?.message||error);
+  if(isNewerPortfolioVersion(error))loadFailure=error;
   if(!loadFailure&&!importBatchReversal){try{model=await portfolioStore.reload();}catch(recoveryError){loadFailure=recoveryError;}}
   render();
   notify('Änderung nicht gespeichert: '+(error?.name==='QuotaExceededError'?'Browserspeicher voll. Bitte Backup erstellen.':String(error?.message||error)),true);
   throw error;
  }finally{saving=false;try{syncPortfolioState();if(page==='bookings'&&!loadFailure)renderBookingManagement();}catch(error){if(committed)displayFailure(error);else throw error;}}
 }
+function isNewerPortfolioVersion(error=loadFailure){return error?.code==='newer-portfolio-version';}
 function renderMarketSupply(){
  const model=valuationView();
  const {status,evidence}=marketSupplyReport(model.settings,model.positions);
@@ -334,6 +343,7 @@ function catalogRoute(){
  return ['#securityCatalog','#securityCatalogHeading','#wizardDirectoryImport','#catalogSheet'].includes(location.hash);
 }
 function sectionHash(destination){
+ if(destination==='more'&&location.hash==='#csvHistory')return '#moreSources';
  if(destination==='more'&&catalogRoute())return '#catalogEntry';
  if(destination==='more'&&['#localDataSafetyHelp','#dataPrivacyNotes'].includes(location.hash))return '#morePrivacy';
  if(destination==='more'&&['#deviceDisplay','#toggleFullscreen'].includes(location.hash))return '#moreData';
@@ -410,6 +420,7 @@ $('summaryMonth').addEventListener('change',event=>{
 function hasJournalBookings(){return Boolean(model.bookings.length||model.journalEntries.some(entry=>['adjust','correction'].includes(entry.type)));}
 function syncSectionViews(id=sectionHash(page).slice(1)){
  if(dashboardMask)return;
+ syncMaturityDates(id==='moreDates');
  const hasBookings=hasJournalBookings();
  const empty=page==='history'?!model.positions.length&&!hasBookings:page==='bookings'&&!hasBookings;
  sectionViews.show(page,empty?'':id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'',{empty});
@@ -426,6 +437,7 @@ function showRoute({focus=false}={}){
  $('mobileHeader').dataset.section=page;
  document.documentElement.dataset.tab=page;
  const id=sectionHash(page).slice(1);
+ if(id!=='moreData')$('historyRecoveryOptions').open=false;
  if(page==='history'&&location.hash==='#snapshotManager')history.replaceState(null,'',location.pathname+location.search);
  syncSectionViews(id);
  const returnToCoverage=$('returnToCoverage');
@@ -519,6 +531,10 @@ document.addEventListener('click',event=>{
 let restoredUrl='';
 window.addEventListener('popstate',()=>{
  if(dashboardGuard)return dashboardGuard.followLocation();
+ if(editor?.nativeCSVPreview&&$('editDialog').open&&!editorSubmitting){
+  editor.routeChanged=true;
+  closeModal($('editDialog'),{restoreFocus:false});
+ }
  const restored=new URLSearchParams(location.search).get('page')||'dashboard';
  // Returning to the list also removes a deep-linked row outside its filters.
  if(restored!==page||routeHash(restored)!==sectionHash(restored)||restored==='positions'&&renderedPositionDetail)
@@ -575,7 +591,12 @@ function initNav(){const build=(mobile=false)=>PAGES.map(([key,label,ico])=>`<bu
  }
  go(control.dataset.go,{focusTitle:control.matches('a.logo')});
 }));return new URL(location.href).searchParams.get('page')||'dashboard';}
-function recoveryControlAllowed(control){return control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||['downloadRaw','reloadPortfolio','recoverBackup','backupFile','driveRestoreLocal','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id);}
+function recoveryControlAllowed(control){
+ if(control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||
+    ['reloadPortfolio','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id))return true;
+ if(isNewerPortfolioVersion())return control.matches('#pwaUpdateNotice > button');
+ return ['downloadRaw','recoverBackup','backupFile','driveRestoreLocal'].includes(control.id);
+}
 // Only display calculations see temporary provider data. All edits, CAS,
 // backups, matching and Undo continue to use the canonical model.
 function valuationView(){
@@ -621,7 +642,19 @@ let showSettlements=false;
 try{showSettlements=sessionStorage.getItem(settlementKey)==='1';}catch{/* tab memory only */}
 const settlementToggle=$('accountSettlements');
 function currentHoldings(){
- return settlementView(valuationView(),showSettlements);
+ return observedHoldings(settlementView(valuationView(),showSettlements));
+}
+function offlineValueHint(positions){
+ const hint='Offline · lokale Daten';
+ let commonDate;
+ for(const p of positions){
+  const {state}=priceQuality(p);
+  if(state==='ignored')continue;
+  const date=state==='missing'?'':quoteDateLabel(p.quoteAsOf);
+  if(commonDate!==undefined&&date!==commonDate)return hint+' · Kursstände je Position';
+  commonDate=date;
+ }
+ return commonDate===undefined?hint:hint+' · Kursstand '+(commonDate||'unbekannt');
 }
 // Local preview only. Keep private views detached until explicit reveal.
 const maskedPages=new Set(['dashboard','positions','history','bookings','more']);
@@ -629,7 +662,11 @@ let dashboardMask=null,dashboardGuard=null;
 function dashboardFocusTarget(){
  const heading=document.querySelector('[data-masked-panel]:not([hidden]) h2');
  if(heading?.getClientRects().length)return heading;
- if(!dashboardMask&&page!=='dashboard')return $('sectionNav').querySelector('[aria-current]')||$('pageTitle');
+ if(!dashboardMask&&page!=='dashboard'){
+  const target=$('sectionNav').querySelector('[aria-current]')||$('pageTitle');
+  if(target===$('pageTitle'))target.tabIndex=-1;
+  return target;
+ }
  return $('totalValue').getClientRects().length?$('totalValue'):$('overviewMode').querySelector('[aria-pressed=true]');
 }
 // Only the local browser test supplies a switch. Keep the RPC input focused
@@ -676,8 +713,9 @@ function maskedPanel(id,title,note,actions,content=''){
 let rpcDraftPending=false;
 function guardDashboardActions(trigger,firstView=null){
  headerStatus?.invalidatePendingStorage();
+ watchMaturityDay(false);
  const events=new AbortController(),options={capture:true,signal:events.signal};
- const focus=document.activeElement;
+ const focus=document.activeElement??document.body;
  // Removing the focused RPC input fires change in Chromium. Masking must
  // not commit the draft. The guard is removed before focus is restored.
  if(focus.id==='solanaRpc'){
@@ -694,7 +732,7 @@ function guardDashboardActions(trigger,firstView=null){
  parkedDashboardContent=document.createDocumentFragment();
  const anchor=document.createComment('panels');
  $('dashboardPage').after(anchor);
- const privateSurfaces=(firstView?'.page':'.page:not(#dashboardPage)')+',#mobileContext,#historyValueMetric > *,#sectionNav,#sectionParent,'+
+ const privateSurfaces=(firstView?'.page':'.page:not(#dashboardPage)')+',#maturityReminder,#mobileContext,#historyValueMetric > *,#sectionNav,#sectionParent,'+
   '#systemHeader,#sidebarPortfolioStatus,#mobileBackupTime,#mobileRefreshStatus,#mobilePortfolioStatus,#csvValuationStatus,#storageMigrationSetup,'+
   'body > dialog:not(#marketSheet),#toast,#notice,[data-header-status]';
  for(const node of document.querySelectorAll(privateSurfaces)){
@@ -704,6 +742,8 @@ function guardDashboardActions(trigger,firstView=null){
   parkedDashboardContent.append(node);
   places.push([place,node]);
  }
+ $('maturityReminder').hidden=true;
+ $('maturityReminderLabel').textContent='';
  const preview=document.createElement('dialog');
  preview.className='app-dialog dialog-compact';
  preview.setAttribute('aria-labelledby','dashboardPreviewTitle');
@@ -785,9 +825,11 @@ function guardDashboardActions(trigger,firstView=null){
    for(const id of ['marketSheet','marketInfo'])closeModal($(id),{restoreFocus:false});
    pending.removeAttribute('open');
    if(action&&position&&!dialogOpener?.isConnected)dialogOpener=$('providerOverview').querySelector('[data-position-id="'+CSS.escape(position)+'"] [data-action="'+CSS.escape(action)+'"]');
+   else if(action==='add-holdings'&&dialogOpener&&!dialogOpener.isConnected)dialogOpener=$('providerOverview').querySelector('[data-action="add-holdings"][data-id="'+CSS.escape(dialogOpener.dataset.id)+'"]');
    openModal(pending,dialogOpener||dashboardFocusTarget());
    if(pending.contains(focus))focus.focus({preventScroll:true});
   }else if(page!=='dashboard'&&focus.isConnected)focus.focus({preventScroll:true});
+  syncMaturityDates($('moreDates').open);
  }
  return {restore,cold:Boolean(firstView),followLocation:()=>navigate(new URLSearchParams(location.search).get('page')||'dashboard',false)};
 }
@@ -802,7 +844,8 @@ function showDashboardValue(aggregate,onlySettlements=false){
  $('dashboardValueLabel').textContent=label;
  $('totalValue').textContent=dashboardMask??aggregate.value;
  const note=aggregate.note||'',prefix=label+' · ';
- $('totalHint').textContent=note.startsWith(prefix)?note.slice(prefix.length):note;
+ const offline=globalThis.navigator?.onLine===false?(dashboardMask?'Offline · lokale Daten':offlineValueHint(currentHoldings().positions)):'';
+ $('totalHint').textContent=[offline,note.startsWith(prefix)?note.slice(prefix.length):note].filter(Boolean).join(' · ');
 }
 function syncPortfolioState(){
  const model=valuationView();
@@ -837,6 +880,7 @@ function syncPortfolioState(){
  $('mobilePortfolioStatus').textContent=unavailable?'Speicher nicht verfügbar':conflict?'Datenstand veraltet':saving?'Wird gespeichert …':lastStorageError?'Speicherfehler · letzte Änderung nicht gespeichert':lastDisplayError?'Daten gespeichert · Anzeige prüfen':'Lokal gespeichert';
  headerStatus?.refresh();
  $('portfolioStorageState').textContent=readbackFailed?restoreReadbackHint:unavailable?'Speicher nicht verfügbar. Keine Änderungen gespeichert.':conflict?'Datenstand veraltet. Bitte neu laden.':portfolioStore.isIndexedDB?'Transaktionale IndexedDB aktiv':'Bisheriger Browser-Speicher aktiv';
+ if(conflict||unavailable)syncMaturityDates($('moreDates').open);
  if(unavailable){
   $('totalValue').textContent='–';$('totalHint').textContent='Portfolio derzeit nicht lesbar.';$('dashboardChange').textContent='–';$('dashboardChangeHint').textContent='Portfolio derzeit nicht lesbar.';$('dashboardReview').hidden=true;
   $('onboarding').classList.add('hidden');
@@ -844,7 +888,7 @@ function syncPortfolioState(){
   for(const id of ['dashboardPage','historyPage','positionsPage','bookingsPage']){
    const pageNode=$(id);if(!pageNode.querySelector('.portfolio-unavailable-message')){
     const message=document.createElement('p');message.className='empty portfolio-unavailable-message';
-    message.textContent=readbackFailed?restoreReadbackHint:'Portfolio derzeit nicht lesbar. Sichere zuerst die Originaldaten und verwende dann die kontrollierte Wiederherstellung oben.';pageNode.prepend(message);
+    message.textContent=isNewerPortfolioVersion()?loadFailure.message:readbackFailed?restoreReadbackHint:'Portfolio derzeit nicht lesbar. Sichere zuerst die Originaldaten und verwende dann die kontrollierte Wiederherstellung oben.';pageNode.prepend(message);
    }
   }
   showRecoveryNotice();
@@ -855,7 +899,7 @@ function syncPortfolioState(){
   const scoped=settlementView(model),available=scoped!==model;
   settlementToggle.closest('.csv-settlements').hidden=!available;
   settlementToggle.checked=showSettlements;
-  const view=showSettlements?model:scoped;
+  const view=observedHoldings(showSettlements?model:scoped);
   showDashboardValue(aggregateValuePresentation(view.positions,totalEUR(view),money),available&&!view.positions.length);
   document.querySelectorAll('.portfolio-unavailable-message').forEach(node=>node.remove());
   document.querySelectorAll('[data-recovery-disabled]').forEach(control=>{control.disabled=false;delete control.dataset.recoveryDisabled;});
@@ -1063,6 +1107,12 @@ function renderPeriodChange(wealth,visible){
   $('dashboardChange').dataset.direction=change.delta===null?'unknown':change.delta.startsWith('-')?'down':change.delta==='0'?'flat':'up';
   $('dashboardChange').textContent=change.value;$('dashboardChangeHint').textContent=change.note;
 }
+function manualHoldingsAction(account){
+ const offer=manualHoldings(account);
+ if(!offer)return '';
+ return '<button type="button" class="link-button" data-action="add-holdings"'+
+  (account?' data-id="'+esc(account.id)+'" aria-label="Bestand ergänzen · '+esc(account.name+offer.qualifier)+'"':'')+'>Bestand ergänzen'+esc(offer.qualifier||'')+'</button>';
+}
 let dashboardKeys=null;
 function renderDashboard(){
  const model=currentHoldings();
@@ -1074,6 +1124,7 @@ function renderDashboard(){
   const hasPortfolioData=hasOverviewPortfolioData(valuationView())||hasJournalBookings();
   $('dashboardEntry').toggleAttribute('data-filled',hasPortfolioData);
   $('onboarding').classList.toggle('hidden',hasPortfolioData);
+  manualHoldings.syncEntry(hasPortfolioData);
   marketHeader.welcome();
 
   $('dashboardPage').querySelector('.dashboard-history [data-go="history"]').hidden=!hasPortfolioData;
@@ -1086,7 +1137,7 @@ function renderDashboard(){
   const expandedPositions=new Set([...$('providerOverview').querySelectorAll('details[open][data-position-id]')].map(x=>previousKey(x.dataset.positionId)));
   const cashOverviewOpen=Boolean($('cashTermsOverview')?.open);
   dashboardKeys=dashboardMask?[]:null;
-  $('providerOverview').innerHTML=renderProviderAccounts(model,money,valueEUR,esc,expanded,expandedPositions,dashboardMask,dashboardKeys);
+  $('providerOverview').innerHTML=renderProviderAccounts(model,money,valueEUR,esc,expanded,expandedPositions,manualHoldingsAction,dashboardMask,dashboardKeys);
   $('liquidityOverview').innerHTML=renderCashTermsOverview(model,esc,{open:cashOverviewOpen,mask:dashboardMask});
 
   renderOverviewChart(wealth);
@@ -1110,7 +1161,7 @@ function renderOverviewChart(wealth=wealthView()){
  if(available&&!periods.childElementCount)periods.innerHTML=renderChartPeriodButtons('wealth','data-mini-range',miniRange);
  if(!available)periods.replaceChildren();
  syncChartPeriodButtons(periods,'data-mini-range',miniRange);
- const scope=[partial?'Bekannte Teilsumme · kein Gesamtwert':'',curve!==view?'Bestandskurve ohne CSV-Verrechnungskonten':''].filter(Boolean).join(' · ');
+ const scope=dashboardMask?'':[partial?'Bekannte Teilsumme · kein Gesamtwert':view.samples[0]?.scopeLabel,curve!==view?'Bestandskurve ohne CSV-Verrechnungskonten':''].filter(Boolean).join(' · ');
  $('miniScope').hidden=!scope;
  $('miniScope').textContent=scope;
  card.querySelector('.dashboard-change').hidden=!available||data.length<2;
@@ -1149,7 +1200,8 @@ function showPositionDetail(id,requestChart=false){
   const days=positionDetailRanges.get(id)||30;
   const previous=mount.querySelector('.position-period-popover[open]');
   if(previous)closeModal(previous,{restoreFocus:false});
-  mount.innerHTML=positionDetailMarkup(p,model,{esc,money,quant,precise:true})+
+  const display=observedHoldings(model).positions.find(x=>x.id===id);
+  mount.innerHTML=positionDetailMarkup(display,model,{esc,money,quant,precise:true})+
    '<button type="button" class="link-button" data-action="edit-position" data-id="'+esc(p.id)+'">Bearbeiten</button>'+
    '<button type="button" class="danger-link position-direct-remove" aria-label="'+esc(p.name+' löschen')+'" data-action="delete-position" data-id="'+esc(p.id)+'">Position löschen</button>';
   const tools=mount.querySelector('.position-period-more');
@@ -1165,7 +1217,7 @@ function dateLabel(date){const d=new Date(date+'T12:00:00Z');return Number.isNaN
 let wealthBasis='auto',wealthKey='',wealthCached;
 function wealthView(){
  const model=valuationView();
- const key=JSON.stringify([new Date().toISOString().slice(0,10),wealthBasis,model.positions,model.accounts,model.openingPositions,model.journalEntries,model.bookings,model.walletHistory,model.priceHistories,model.csvSessionHistories,model.csvSessionFX,model.snapshots,model.externalCashFlows]);if(key!==wealthKey){wealthCached=historicalWealthView(model,wealthBasis);wealthKey=key;}return wealthCached;}
+ const key=JSON.stringify([new Date().toISOString().slice(0,10),wealthBasis,model.positions,model.accounts,model.holdingObservations,model.openingPositions,model.journalEntries,model.bookings,model.walletHistory,model.priceHistories,model.csvSessionHistories,model.csvSessionFX,model.snapshots,model.externalCashFlows]);if(key!==wealthKey){wealthCached=historicalWealthView(model,wealthBasis);wealthKey=key;}return wealthCached;}
 const historyBasisPreference='foliolab-open-history-basis';
 let modelHistorySelected=false,modelHistoryKey='',modelHistoryCached;
 let historyChartStyle='auto';
@@ -1238,11 +1290,25 @@ function renderHistoryCard(model,samples,data,basis){
   if(data.length)notes.push('Für die vorhandenen Tage fehlt eine bestätigte Gesamtbewertung.');
  }else{
   const kind={partial:'Teilvermögen',model:'Modellwert'};
-  leftLabel=(kind[basis]||'Gesamtvermögen')+' am '+calendarDateLabel(last.date);
+  leftLabel=(kind[basis]||(last.scopeLabel?'Teilbestand':'Gesamtvermögen'))+' am '+calendarDateLabel(last.date);
   left=money(Number(last.totalEURExact??last.total));
   if(hasPeriod){
-   rightLabel='Seit '+calendarDateLabel(first.date);
+   const explainResult=!relative&&gain.bridge?.opening!=null&&!gain.incomingEstimated;
+   rightLabel=(explainResult?'Anlageergebnis seit ':'Seit ')+calendarDateLabel(first.date);
    right=relative?rateText(gain):(gain.incomingEstimated&&gain.gain!=null?'≈ ':'')+signed(gain.raw?gain.change:gain.gain,money);
+   if(explainResult){
+    // The verified bridge includes transfers of assets as well as cash.
+    const {start,end,opening,closing}=gain.bridge;
+    let incoming=0n,outgoing=0n;
+    for(const flow of portfolioExternalFlows(model)){
+     if(flow.date<=start||flow.date>end)continue;
+     const amount=units(flow.amountExactEUR);
+     if(amount>0n)incoming+=amount;else outgoing-=amount;
+    }
+    notes.push('Das Startvermögen am '+calendarDateLabel(start)+' betrug '+money(Number(opening))+'. '+
+     'Zuflüsse ('+money(Number(exactDecimal(incoming)))+') minus Abflüsse ('+money(Number(exactDecimal(outgoing)))+') ergeben die Nettozuflüsse ('+signed(gain.net,money)+'). '+
+     'Die übrige Wertänderung ist das Anlageergebnis ('+right+'). Das Endvermögen am '+calendarDateLabel(end)+' betrug '+money(Number(closing))+'.');
+   }
    if(relative&&!gain.raw&&gain.rate!==null&&gain.startDate!==first.date)notes.push('Renditeberechnung ab '+calendarDateLabel(gain.startDate)+'.');
    if(relative&&!gain.raw&&gain.rate!==null)notes.push(gain.estimated?'Näherung nach Modified Dietz, je Teilperiode verkettet.':'Zeitgewichtete Rendite für den Zeitraum.');
    if(!gain.raw)net='Nach Geldflüssen';
@@ -1323,7 +1389,8 @@ function renderLocalBenchmark(days){
  syncChartPeriodButtons($('benchmarkPeriods'),'data-benchmark-range',range);
  $('benchmarkPeriodLabel').textContent='Gewählt: '+historyPeriodLabel();
  const series=model.localBenchmarks??[], select=$('localBenchmarkSelect');
- const entries=series.map(reference=>[localBenchmarkId(reference),reference.name+' · '+reference.symbol+' / '+reference.mic+' / '+reference.currency+' · '+benchmarkPriceTypes[reference.priceType]]);
+ const priceLabel=reference=>benchmarkPriceTypes[reference.priceType]+' laut CSV';
+ const entries=series.map(reference=>[localBenchmarkId(reference),reference.name+' · '+reference.symbol+' / '+reference.mic+' / '+reference.currency+' · '+priceLabel(reference)]);
  const options=[['','Referenz auswählen'],...entries];
  if(options.length!==select.options.length||options.some(([value,label],i)=>select.options[i].value!==value||select.options[i].text!==label))
   select.replaceChildren(...options.map(([value,label])=>new Option(label,value)));
@@ -1335,8 +1402,8 @@ function renderLocalBenchmark(days){
  title.textContent=selected?[
   selected.name,selected.symbol,selected.isin,selected.mic,'Handelswährung '+selected.currency,
   selected.isin===vwceReference.isin?'Fondsbasiswährung '+vwceReference.fundBaseCurrency:'',
-  benchmarkPriceTypes[selected.priceType],
-  'CSV '+calendarDateLabel(selected.points[0].date)+' bis '+calendarDateLabel(selected.points.at(-1).date)
+  priceLabel(selected),
+  'Dateizeitraum '+calendarDateLabel(selected.points[0].date)+' bis '+calendarDateLabel(selected.points.at(-1).date)
  ].filter(Boolean).join(' · '):'';
  const compared=selected?localBenchmarkComparison(model,days,selected):null;
  chart.hidden=!compared?.portfolio.length;
@@ -1388,12 +1455,12 @@ function renderPeriodReturns(period,previous,to,gain){
  const dietz=twr==null&&!gain.raw&&gain.estimated?gain.rate:null;
  const percent=v=>returnFormat.format(v);
  const applied=valid?'Ausgewertete Schlusswerte: '+calendarDateLabel(start)+' – '+calendarDateLabel(end)+'.':'Zwei belegte Schlusswerte fehlen.';
- $('performancePeriod').textContent='Gewählter Zeitraum: '+historyPeriodLabel()+' · '+applied+
+ $('performancePeriod').textContent='Gewählter Zeitraum: '+historyPeriodLabel()+' · '+applied+(period[0]?.scopeLabel?' '+period[0].scopeLabel+'.':'')+
   (valid&&previous?(previous===start?' Der Vortagsschluss schließt den ersten Tag vollständig ein.':' Der Vortagsschluss fehlt. Die Auswertung beginnt später.'):'')+
   (valid&&to&&end<to?' Der letzte belegte Schlusswert liegt vor dem gewählten Ende.':'');
  const annual=rate==null||short?null:'IZF '+percent(rate)+' pro Jahr';
  const result=twr!=null?'TTWROR '+percent(twr):dietz!=null?'Modified Dietz ≈ '+percent(dietz):null;
- $('performanceSummary').textContent=[annual,result].filter(Boolean).join(' · ');
+ $('performanceSummary').textContent=[period[0]?.scopeLabel?'Teilbestand':'',annual,result].filter(Boolean).join(' · ');
  const periodRate=rate==null||!short?null:Math.expm1(Math.log1p(rate)*days/365);
  const moneyWeighted=rate==null?'offen':short?percent(periodRate)+' im Zeitraum':percent(rate)+' pro Jahr';
  const issue=valid?gain.reason:'Start- oder Endbewertung fehlt.';
@@ -1414,6 +1481,12 @@ function coveragePricePosition(days,model,positions){
  }
  if(!id||model.csvSessionHistories?.[id])return null;
  return positions.find(p=>p.id===id);
+}
+function coveragePendingWallet(missing){
+ const id=missing[0]?.positionId;
+ if(!id||!missing.every(item=>item.positionId===id&&item.valuation?.quantitySource==='blockchain-UTC-EOD'&&
+    item.valuation.quantityExact===null))return null;
+ return walletHistoryUI.pendingPosition(id);
 }
 function renderHistory(){
  if(dashboardMask)return;
@@ -1459,6 +1532,7 @@ function renderHistory(){
  const priceHint=model.positions.length>0&&(missingCourses||!samples.length);
  const csvPositions=priceHint?priceCSVPositions():[];
  const pricePosition=csvPositions.length&&!modelHistorySelected&&coveragePricePosition(days,model,csvPositions);
+ const pendingWallet=!modelHistorySelected&&model.walletHistory?.pending.length&&days.some(day=>day.missing.length)&&coveragePendingWallet(missing);
  const hintCount=Number(priceHint)+Number(missingHoldings);
  $('coverageHintCount').textContent=' · '+countLabel(hintCount,'Hinweis','Hinweise');
  $('coverageEvidence').innerHTML=
@@ -1466,7 +1540,9 @@ function renderHistory(){
    '<a class="history-action-link" data-history-prices data-coverage-position="'+esc(pricePosition.id)+'" href="?page=more#marketSettings">Kurs-CSV für „'+esc(pricePosition.name)+'“ prüfen →</a>':
    csvPositions.length?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':
    priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse. Für den Kurs-CSV-Import ist keine Wertpapierposition verfügbar.</p>':'')+
-  (missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><a class="history-action-link" href="?page=positions" data-history-holdings>Bestände prüfen →</a>':'')+
+  (pendingWallet?'<p>Der Abruf der Wallet-Historie ist noch offen. Im gewählten Zeitraum fehlt der Bestandsnachweis.</p>'+
+   '<button type="button" class="link-button history-action-link" data-action="wallet-history" data-id="'+esc(pendingWallet.id)+'" aria-haspopup="dialog">Wallet-Historie prüfen →</button>':
+   missingHoldings?'<p>Für manche Tage fehlen Bestände oder Kontobelege.</p><a class="history-action-link" href="?page=positions" data-history-holdings>Bestände prüfen →</a>':'')+
   (samples.length&&wealth.basis==='reconstructed'&&!missing.length?'<p>Die angezeigten Werte sind durch Bestände und Kurse belegt.</p>':'');
  const closing=days.at(-1);
  if(!modelHistorySelected&&closing&&Object.hasOwn(closing,'capitalEURExact')){
@@ -1585,6 +1661,7 @@ function renderPositions(){
  $('positionFilters').innerHTML=[['all','Alle'],...(accountFilter?[[filter,'Konto: '+accountFilter.name]]:[]),...providers]
   .map(([id,label])=>'<button class="filter '+(filter===id?'active':'')+'" data-filter="'+esc(id)+'" aria-pressed="'+(filter===id)+'">'+esc(label)+'</button>').join('');
  const closed=closedCSVPositions(valuationView());
+ for(const p of model.positions)if(p.observation&&p.quantityExact!=='0')closed.delete(p.id);
  const small=positionArchiveView==='active'?model.positions.filter(p=>!p.archived&&belowActiveMinimum(p)).length:0;
  if(small)$('positionArchiveHint').textContent+=' Kleine Bestände unter 1,00 € bei Wertpapieren und Krypto oder unter 0,01 € bei Guthaben siehst du in „Alle Positionen“. Summen und Verlauf enthalten sie weiterhin.';
  const scoped=positionListScope(model.positions,{view:positionArchiveView})
@@ -1625,6 +1702,8 @@ function renderPositions(){
   const regularClose=quality.state==='confirmed'&&['etf','stock','fund'].includes(p.kind)&&/\bEOD(?:HD)?\b|Schlusskurs/i.test(source);
   const caption=[provider?.name||'Unbekannt',accountType,quoteDate].filter(Boolean).map(esc).join(' · ');
   const tags=(closed.has(p.id)?'<span class="tag neutral">Geschlossen</span>':'')+(p.archived?'<span class="tag neutral">Archiviert · Bewertung unverändert</span>':'')+'<span class="holding-quantity">'+esc(exactQuantityLabel(p.quantityExact??p.quantity)+' '+(p.symbol||(p.kind==='cash'?p.currency:'Stk.')))+'</span>'+
+   (p.observation?'<span class="tag '+(p.journalQuantity?'warn':'neutral')+'">Stand '+esc(dateLabel(p.observation.asOf))+
+    (p.journalQuantity?' · Historie offen':'')+'</span>':'')+
    (undated.has(p.id)?'<button type="button" class="link-button" data-action="date-legacy-opening" data-id="'+esc(p.id)+'">Datum offen</button>':'')+
    (p.valuationMode==='excluded'?'<span class="tag warn">Nicht doppelt summiert</span>':p.valuationMode==='liability'?'<span class="tag warn">Verbindlichkeit</span>':'')+
    (p.wallet?.enabled?'<span class="tag">Wallet verbunden</span>':p.managementSource==='transactions'?'<span class="tag neutral">Transaktionsbasiert</span>':'')+
@@ -1808,10 +1887,18 @@ function openPortfolioRemoval(request,preview=request.linked?previewLinkedPortfo
   (preview.detached-preview.incoming===1?' wird':'en werden')+' gelöst. Die Gegenbuchung bleibt erhalten.');
  if(preview.unknownSales)hints.push(preview.unknownSales+' spätere'+(preview.unknownSales===1?'r Verkauf behält':' Verkäufe behalten')+
   ' Menge und Erlös. Einstand und realisierter Gewinn werden als UNKNOWN ausgewiesen, soweit die Basis fehlt.');
- const descriptions=preview.items.map(item=>item.name||[item.date,TX_TYPES[item.type],item.positionName].filter(Boolean).join(' · '));
- const names=descriptions.map(name=>'<li>'+esc(name)+'</li>').join('');
- const items=descriptions.length>8?'<details id="positionRemovalItems"><summary>'+descriptions.length+
-  ' ausgewählte Einträge</summary><ul>'+names+'</ul></details>':'<ul id="positionRemovalItems">'+names+'</ul>';
+ const matching=request.kind==='position'&&positionSelecting?new Set(positionMatchingIds):
+  request.kind==='booking'&&bookingSelecting?new Set(bookingMatchingIds):null;
+ const hidden=matching?preview.items.filter(item=>!matching.has(item.id)).length:0;
+ const accounts=hidden?new Map(model.accounts.map(a=>[a.id,a.name])):null;
+ const names=preview.items.map(item=>{
+  const name=item.name||[item.date,TX_TYPES[item.type],item.positionName].filter(Boolean).join(' · ');
+  const detail=hidden?[accounts.get(item.accountId),!matching.has(item.id)&&'ausgeblendet','ID '+item.id].filter(Boolean).join(' · '):'';
+  return '<li>'+esc(name)+(detail?' · '+esc(detail):'')+'</li>';
+ }).join('');
+ const items=(hidden?'<p><strong>'+preview.items.length+' ausgewählt · '+hidden+' außerhalb des aktuellen Filters</strong></p>':'')+
+  (preview.items.length>8?'<details id="positionRemovalItems"><summary>'+preview.items.length+
+  ' ausgewählte Einträge</summary><ul>'+names+'</ul></details>':'<ul id="positionRemovalItems">'+names+'</ul>');
  if(preview.blocks?.length){
   showDialog(title,'LÖSCHEN',items+'<p>Löschen gesperrt. Prüfe die betroffenen Verknüpfungen.</p><ul id="linkedRemovalConflicts">'+
    preview.blocks.map(removalConflictMarkup).join('')+'</ul>',null,{readOnly:true});
@@ -2295,7 +2382,7 @@ async function openLinkedObjectBookings(button){
 }
 function renderAccountEvidence(row,account,expanded){
  if(!row)return '';
- const facts=['Positionen: '+row.positions+' (davon '+row.archived+' archiviert)',...row.setupFacts,'Geldpositionen: '+row.cash,'Positionen mit Kursprüfbedarf: '+row.quoteReview,'Positionen mit gemeldetem Historienprüfbedarf: '+row.historyReview,'Positionen ohne gespeicherte Eröffnung: '+row.openingAbsent,'Eröffnungen ohne eigenes Datum: '+row.openingUndated,'Käufe/Verkäufe mit unbekannten Nebenkosten: '+row.tradeCostsUnknown,'Buchungen mit Importherkunft: '+row.imported,'Ein-/Auszahlungen ohne interne Transferzuordnung: '+row.unmatchedCashMovements];
+ const facts=['Positionen: '+row.positions+' (davon '+row.archived+' archiviert)',...row.setupFacts,...row.csvFacts,'Geldpositionen: '+row.cash,'Positionen mit Kursprüfbedarf: '+row.quoteReview,'Positionen mit gemeldetem Historienprüfbedarf: '+row.historyReview,'Positionen ohne gespeicherte Eröffnung: '+row.openingAbsent,'Eröffnungen ohne eigenes Datum: '+row.openingUndated,'Käufe/Verkäufe mit unbekannten Nebenkosten: '+row.tradeCostsUnknown,'Buchungen mit Importherkunft: '+row.imported,'Ein-/Auszahlungen ohne interne Transferzuordnung: '+row.unmatchedCashMovements];
  return '<section class="account-evidence-body"><h3>Datenstand</h3><ul>'+facts.map(text=>'<li>'+esc(text)+'</li>').join('')+'</ul><p class="small-help">Kein vollständiger Bank- oder Walletabgleich bestätigt. Eröffnungsdatum, historische Kurse, Wechselkurse und Anschaffungswerte müssen für den jeweiligen Zeitraum belegt sein. Importherkunft allein belegt keine vollständige Historie. Nicht zugeordnete Ein-/Auszahlungen können externe Geldflüsse sein.</p><div class="settings-actions"><button type="button" class="btn outline" data-action="view-account" data-id="'+esc(account.id)+'">Positionen prüfen</button>'+linkedBookingsButton('account',account.id)+(row.unmatchedCashMovements?'<button type="button" class="btn outline" data-action="account-transfer-review">Transferzuordnung prüfen</button>':'')+'</div></section>';
 }
 function providerTypeLabel(provider){
@@ -2308,8 +2395,94 @@ function providerTypeLabel(provider){
   default:return types[provider.type]||types.other;
  }
 }
+const watchMaturityDay=bindMaturityDayChange(()=>syncMaturityDates($('moreDates').open));
+function syncMaturityDates(open){
+ if(dashboardMask||page!=='more'&&page!=='dashboard'){
+  watchMaturityDay(false);
+  return;
+ }
+ const preference=readMaturityPreference(),enabled=preference.lead!==null;
+ const today=localToday(),available=!loadFailure&&!otherTabChangedPortfolio;
+ watchMaturityDay(available&&(page==='dashboard'&&enabled||page==='more'&&open));
+ const hint=available&&page==='dashboard'?nextMaturityReminder(model,preference,today):'';
+ $('maturityReminderLabel').textContent=hint;
+ $('maturityReminder').hidden=!hint;
+ if(page!=='more')return;
+ const dates=available?renderMaturityDates(model,esc,today,preference):'';
+ const showPreference=available&&(Boolean(dates)||enabled);
+ $('moreDates').hidden=!showPreference&&!open;
+ $('maturityHelp').hidden=$('maturityPreference').hidden=!showPreference;
+ $('maturityLead').value=preference.lead??'';
+ const focused=document.activeElement?.closest('[data-reminder-key]')?.dataset.reminderKey,action=document.activeElement?.dataset.remind;
+ $('maturityDates').innerHTML=dates||empty(!available?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.');
+ if(focused){
+  const group=[...$('maturityDates').querySelectorAll('[data-reminder-key]')].find(el=>el.dataset.reminderKey===focused);
+  const same=action&&group?.querySelector('[data-remind="'+CSS.escape(action)+'"]');
+  (same||group?.querySelector('button')||$('maturityLead')).focus({preventScroll:true});
+ }
+}
+$('maturityReminder').addEventListener('click',()=>go('more',{section:'#moreDates'}));
+function updateMaturityPreference(button){
+ const lead=$('maturityLead').value;
+ try{
+  if(!loadFailure&&!otherTabChangedPortfolio){
+   saveMaturityPreference(model,lead===''?null:Number(lead),button?.closest('[data-reminder-key]').dataset.reminderKey,button?.dataset.remind);
+  }
+ }catch{notify('Erinnerung konnte in diesem Browser nicht gespeichert werden.',true);}
+ syncMaturityDates(true);
+}
+$('maturityLead').addEventListener('change',()=>updateMaturityPreference());
+$('maturityDates').addEventListener('click',event=>{
+ const button=event.target.closest('[data-remind]');
+ if(button)updateMaturityPreference(button);
+});
+const walletNativeCoins=new Map([['btc','bitcoin'],['sol','solana'],['xrp','ripple'],['1','ethereum']]);
+function walletSourceIdentity(p){
+ const wallet=p.wallet;
+ if(wallet?.enabled){
+  const chain=wallet.chain;
+  const network=NETWORKS.find(n=>n.id===String(wallet.chainId??chain))?.name;
+  return {chain,network:wallet.chainId?(network||'EVM')+' · '+chain+' '+wallet.chainId:network||chain};
+ }
+ // A network alone cannot distinguish native SOL from an SPL token, for example.
+ const network=p.notes?.match(/^Netzwerk: ([^·]+)/)?.[1].trim()||'';
+ const native=NETWORKS.find(n=>n.name.toLowerCase()===network.toLowerCase());
+ const confirmed=native&&p.coinId&&walletNativeCoins.get(native.id)===p.coinId;
+ const chain=confirmed?(native.id==='1'?'evm':native.id):'';
+ return {network,chain};
+}
+function walletSourceChoices(){
+ // W05 OPEN: linking immediately after first setup still needs a way to retain
+ // confirmed snapshots. The current model requires these positions to stay journal-managed.
+ const bound=new Set((model.holdingObservations||[]).map(row=>row.positionId));
+ for(const row of model.openingPositions)if(row.setupObservation)bound.add(row.positionId);
+ for(const entry of model.journalEntries){
+  if(entry.opening||entry.transferGroupId||entry.sonicPrincipal||entry.avaxPrincipal||
+     entry.krakenBitcoinBridge||entry.krakenSolanaBridge||entry.krakenEthereumBridge||entry.krakenWithdrawal)
+   for(const post of entry.postings)bound.add(post.positionId);
+ }
+ const unique=new Map();
+ for(const p of model.positions){
+  if(p.kind!=='crypto'||p.archived||p.quantity<0)continue;
+  const {network,chain}=walletSourceIdentity(p);
+  const label=[bookingPositionLabel(p),p.symbol,network].filter(Boolean).join(' · ');
+  const key=label.normalize().replace(/\s+/g,' ').toLowerCase();
+  unique.set(key,unique.has(key)||bound.has(p.id)?null:{p,label,chain});
+ }
+ return [...unique.values()].filter(Boolean);
+}
+function focusWalletSource(id){
+ const button=[...$('walletSourceActions').children].find(el=>el.dataset.walletPosition===id);
+ if(button)button.focus({preventScroll:true});
+}
 function renderSettings(){
  if(dashboardMask)return;
+ const focused=document.activeElement?.dataset.walletPosition;
+ const coins=walletSourceChoices();
+ $('walletSources').hidden=!coins.length;
+ $('walletSourceActions').innerHTML=coins.map(({p,label})=>'<button type="button" class="btn outline" aria-haspopup="dialog" aria-controls="editDialog" data-wallet-position="'+esc(p.id)+'">'+
+  esc(label)+(p.wallet?.enabled?' · verknüpft':' · nicht verknüpft')+'</button>').join('');
+ if(focused)focusWalletSource(focused);
  updateConnectionTiles();
  renderHistoricalPriceCSVTools();
  renderMarketSupply();
@@ -2322,7 +2495,7 @@ function renderSettings(){
   const accounts=model.accounts.filter(a=>a.providerId===p.id);
   const children=accounts.map(a=>'<details class="account-entry account-evidence advanced-apis" data-account-evidence="'+esc(a.id)+'"'+(expandedAccounts.has(a.id)?' open':'')+'><summary><span class="settings-glyph'+(a.type==='wallet'?' wallet-glyph':'')+'" aria-hidden="true">'+svg(a.type==='wallet'?'wallet':a.type==='securities'?'asset-etf':'bank',17)+'</span><span><strong>'+esc(a.name)+'</strong> <small>'+esc([accountTypes[a.type],['checking','savings'].includes(a.type)?a.currency:null].map(v=>v?.trim()).filter(Boolean).join(' · '))+'</small>'+cashTermsAccountHint(a,esc)+'</span></summary>'+
    '<div class="settings-actions account-own-actions"><button type="button" class="row-btn" data-action="edit-account" data-id="'+esc(a.id)+'" aria-label="Konto bearbeiten">'+svg('pencil',15)+'</button>'+
-   '<button type="button" class="row-btn" data-action="delete-account" data-id="'+esc(a.id)+'" aria-label="Konto löschen">'+svg('trash',15)+'</button></div>'+renderAccountEvidence(evidence.get(a.id),a,true)+'</details>').join('');
+   '<button type="button" class="row-btn" data-action="delete-account" data-id="'+esc(a.id)+'" aria-label="Konto löschen">'+svg('trash',15)+'</button>'+manualHoldingsAction(a)+'</div>'+renderAccountEvidence(evidence.get(a.id),a,true)+'</details>').join('');
   return '<div class="setting-provider provider-settings-row">'+
    '<details class="provider-settings-group" data-provider-settings="'+esc(p.id)+'"'+(expanded.has(p.id)?' open':'')+'>'+
    '<summary><span class="settings-glyph" aria-hidden="true">'+svg(p.type==='wallet'?'wallet':p.type==='broker'?'asset-etf':'bank',17)+'</span><strong>'+esc(p.name)+'</strong><small>'+esc(providerTypeLabel(p))+' · '+accounts.length+(accounts.length===1?' Konto':' Konten')+'</small></summary>'+
@@ -2331,7 +2504,7 @@ function renderSettings(){
    '<div class="settings-provider-actions"><button class="row-btn" data-action="edit-provider" data-id="'+esc(p.id)+'" title="Anbieter bearbeiten" aria-label="Anbieter bearbeiten">'+svg('pencil',15)+'</button></div></div>';
  }).join(''):'<article id="accountSetupIntro" class="portfolio-start-card" aria-labelledby="accountSetupTitle">'+
   '<h2 id="accountSetupTitle">Mit Konten &amp; Anbietern starten</h2>'+
-  '<p>Beim Erfassen einer Position oder beim Import erkannter CSV-Dateien kann FolioLab die passenden Anbieter und Konten automatisch anlegen.</p><ul>'+
+  '<p>Beim Erfassen einer Position oder beim Import erkannter CSV-Dateien kann FolioLab die passenden Anbieter und Konten automatisch anlegen.</p>'+manualHoldingsAction()+'<ul>'+
   '<li>'+svg('bank',18)+'<div><strong>Broker &amp; Banken</strong><span>Ordne Depots, Giro- und Sparkonten deinem Anbieter zu.</span></div></li>'+
   '<li>'+svg('wallet',18)+'<div><strong>Krypto-Börsen &amp; Wallets</strong><span>Erfasse Bestände nach Börse oder Wallet getrennt.</span></div></li>'+
   '<li>'+svg('network',18)+'<div><strong>Getrennte Bestände &amp; Verrechnungskonten</strong><span>Führe Wertpapiere und verfügbares Guthaben auf eigenen Konten.</span></div></li></ul></article>';
@@ -2347,7 +2520,11 @@ function renderSettings(){
  try{last=Date.parse(localStorage.getItem('foliolab-open-last-backup-at')||'')||0;}catch{}
  reminder.classList.toggle('hidden',!(backupCounter()>=15&&Date.now()-last>30*864e5));
  renderBackupStatus();
- void portfolioStore.historyOriginal().then(data=>{$('exportHistoryOriginal').hidden=!data;}).catch(()=>{});
+ void portfolioStore.historyOriginal().catch(()=>null).then(data=>{
+  const options=$('historyRecoveryOptions');
+  options.hidden=typeof data!=='string'||!data.length;
+  if(options.hidden)options.open=false;
+ });
 }
 function renderLegacyQuoteAudit(){
  const status=$('legacyQuoteAuditStatus'),results=$('legacyQuoteAuditResults');
@@ -2427,21 +2604,25 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  const hasPortfolioEntries=Boolean(model.providers.length||model.accounts.length||model.positions.length||
   model.bookings.length||model.journalEntries.length);
  const hasLocalData=hasPortfolioEntries;
- const state=hasLocalData?(latest?(changes?'due':'saved'):'open'):'empty';
+ const failedUpload=remote.configured&&remote.lastBackupFailed;
+ const due=changes||(failedUpload&&driveBackupAt===latest);
+ const state=hasLocalData?(latest?(due?'due':'saved'):'open'):'empty';
  const system=$('systemHeader');
  system.dataset.storage=storageState;
  system.dataset.backup=state;
  const storageLabel={saved:hasLocalData?'Lokale Daten aktiv':'Noch keine lokalen Portfoliodaten',saving:'Speichert lokal',warning:'Speicher prüfen',error:'Speicherfehler',conflict:'Speicherkonflikt'}[storageState]||'Speicher wird geprüft';
  const storageTone=storageState==='saved'&&hasLocalData?'ok':['error','warning','conflict'].includes(storageState)?'open':'idle';
- const backupLabel=state!=='saved'?'Backup offen':driveBackupAt===latest?'Backup gesichert':'Backup erstellt';
+ const backupLabel=state!=='saved'?(failedUpload?'Backup-Fehler':'Backup offen'):driveBackupAt===latest?'Backup gesichert':'Backup erstellt';
  const localBackupLabel=!hasLocalData?'Keine lokalen Portfoliodaten':localBackupAt?'Zum Download erstellt am '+date.toLocaleDateString('de-AT'):'Noch kein lokales Backup erstellt';
  const connected=remote.connected&&remote.ready&&remote.vaultConfigured&&!remote.error&&!remote.offline;
  const driveSaved=connected&&driveBackupAt>0&&driveBackupAt===latest&&!remote.due&&state==='saved';
- const driveLabel=driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):remote.error?'Drive-Status prüfen':remote.offline?'Offline':remote.connected?'Ordner oder Backup-Passwort prüfen':'Nicht verbunden';
+ const driveLabel=remote.configured===false?'Nicht eingerichtet':failedUpload?'Sicherung fehlgeschlagen':
+  driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):
+  remote.error?'Drive-Status prüfen':remote.offline?'Offline':remote.connected?'Ordner oder Backup-Passwort prüfen':'Nicht verbunden';
  const stations=[
   ['headLocalStorage','Lokal',storageLabel,storageTone],
   ['headLocalBackup',backupLabel,localBackupLabel,localBackupAt?'ok':'open'],
-  ['headDriveStorage','Drive',driveLabel,connected?'ok':'idle']
+  ['headDriveStorage','Drive',driveLabel,failedUpload?'open':connected?'ok':'idle']
  ];
  for(const [id,label,description,tone] of stations){
   const station=$(id);
@@ -2456,26 +2637,78 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
 
  syncBackupHeaderAction();
  if(summaryOnly||element.classList.contains('lab-loading'))return;
- element.textContent=value&&Number.isFinite(date.getTime())
+ const localStatus=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
+  :driveBackupAt?'Noch kein lokales Backup erstellt.'
   :hasLocalData?'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.':'Noch kein Backup erstellt.';
- if(model.openingPositions.some(o=>o.setupObservation))
-  element.textContent+=' Diese Sicherung enthält Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 7. Ältere Versionen können sie nicht öffnen.';
+ const lastDrive=driveBackupAt?'Letzte erfolgreiche Drive-Sicherung: '+new Date(driveBackupAt).toLocaleString('de-AT')+'.':'';
+ const setupHint=model.holdingObservations
+  ?'Diese Sicherung enthält Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 8. Ältere Versionen können sie nicht öffnen.'
+  :model.openingPositions.some(o=>o.setupObservation)
+  ?'Neue Sicherungen enthalten Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 7. Ältere Versionen können sie nicht öffnen.':'';
+ const text=[failedUpload?'Drive-Sicherung fehlgeschlagen.':'',lastDrive,localStatus,setupHint].filter(Boolean).join(' ');
+ if(element.textContent!==text)element.textContent=text;
 }
 let dialogOpener=null,editorSubmitting=false;
+// One modal and one discard guard. A step owns its transient data until
+// cancellation, successful commit or an explicitly accepted replacement.
+function releaseSetup(){
+ if(!editor?.setup)return;
+ editor.setup.clear();
+ $('setupDialog').hidden=true;
+ $('editorForm').hidden=false;
+ $('editDialog').setAttribute('aria-labelledby','dialogTitle');
+ editor=null;
+}
+const holdingsHost={
+ begin(step,restore){
+  if($('editDialog').open||!canOpenModal($('editDialog')))return false;
+  releaseSetup();
+  editor?.cancelCSVAnalysis?.();
+  dialogOpener=modalOpener();
+  editor={setup:step,restore,submitBlocked:true};
+  $('editorForm').hidden=true;
+  $('setupDialog').hidden=false;
+  $('editDialog').setAttribute('aria-labelledby','setupTitle');
+  return true;
+ },
+ show:()=>openModal($('editDialog'),dialogOpener),
+ active:step=>editor?.setup===step&&$('editDialog').open,
+ close:closeDialog,
+ mayReplace:()=>editorDiscardGuard.mayClose(),
+ csv(step){
+  if(!this.active(step)||editor.restore||step.isBusy())return;
+  assertBookingWritable();
+  if(!this.mayReplace())return;
+  releaseSetup();
+  openCSVImport({openPicker:true});
+ }
+};
 const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{
- isDirty:()=>Boolean(editor?.dirty),
- isBusy:()=>editorSubmitting,
+ isDirty:()=>Boolean(editor?.dirty||editor?.setup?.isDirty()),
+ isBusy:()=>editorSubmitting||editor?.setup?.isBusy(),
  onClose:()=>{
   if($('editDialog').open)return;
+  // Setup has already restored the opener or focused the committed result.
+  if(editor?.setup){releaseSetup();dialogOpener=null;return;}
   editor?.cancelCSVAnalysis?.();
+  const routeChanged=editor?.routeChanged;
   editor=null;
   const opener=dialogOpener;dialogOpener=null;
-  if(opener?.dataset.action==='linked-object-bookings'){
+  if(routeChanged)return;
+  if(opener?.dataset.walletPosition&&page==='more'){
+   const focused=document.activeElement;
+   if(!focused||focused===document.body||focused===opener||$('editDialog').contains(focused))
+    focusWalletSource(opener.dataset.walletPosition);
+   return;
+  }
+  if(['linked-object-bookings','edit-provider'].includes(opener?.dataset.action)){
    // The modal restores focus when it closes. Its queued close event must
    // preserve a subsequent move to another control.
    const focused=document.activeElement;
    if(focused&&focused!==document.body&&focused!==opener&&!$('editDialog').contains(focused))return;
+  }
+  if(opener?.dataset.action==='linked-object-bookings'){
    if(!opener.isConnected&&page==='positions'){
     const row=$('positionList').querySelector('[data-position-id="'+CSS.escape(opener.dataset.id)+'"]');
     const detail=row?.querySelector('.position-detail-actions:not([hidden]) .holding-expand');
@@ -2492,8 +2725,9 @@ const dialogSaveLabel=title=>title.startsWith('Anbieter')?'Anbieter speichern'
  :title.startsWith('Wallet')?'Coins hinzufügen'
  :title.startsWith('CSV')?'Buchungen importieren':'Speichern';
 function showDialog(title,kicker,html,onSave,{readOnly=false}={}){
- if(loadFailure&&!readOnly){notify('Portfolio nicht lesbar. Bitte zuerst Originaldaten sichern und wiederherstellen.',true);return;}
- if(!canOpenModal($('editDialog')))return;
+ if(loadFailure&&!readOnly){notify(isNewerPortfolioVersion()?loadFailure.message:'Portfolio nicht lesbar. Bitte zuerst Originaldaten sichern und wiederherstellen.',true);return;}
+ if(!canOpenModal($('editDialog'))||($('editDialog').open&&editor?.setup))return;
+ releaseSetup();
  editor?.cancelCSVAnalysis?.();
  if(!$('editDialog').open){
   const opener=modalOpener();
@@ -3143,44 +3377,77 @@ function flatexWouldDoubleCount(current,prepared,accountId){
  if(!accountId)return true;
  return prepared.parsed.rows.some(row=>current.positions.some(p=>p.accountId===accountId&&String(p.isin||'').toUpperCase()===row.position&&Number(p.quantityExact??p.quantity)>0&&!(current.journalEntries||[]).some(entry=>entry.postings?.some(post=>post.positionId===p.id))));
 }
-// Imported broker files stay entirely in the browser. A verified dry-run precedes any write.
-$('openDepotPreview').addEventListener('click',()=>{
- const dispose=openDepotPreview({showDialog,esc});
- if(dispose)editor.cancelCSVAnalysis=dispose;
-});
-
-function openSharedCSVImport(files){
- let controller;
- showDialog('Gemeinsamer Import','BUCHUNGEN','<div id="sharedImportHost"></div>',async()=>{
-  const active=editor;
-  try{
-   const draft=await controller.candidate();
-   if(editor!==active||!$('editDialog').open)throw Error('Importdialog geändert.');
-   // Dated reconciliation preserves every existing independent reference.
-
-   $('dialogFields').inert=true;
-   try{await saveBookingOperation(draft,'import',draft.bookings.length-model.bookings.length,'Gemeinsamen Import einmal atomar gespeichert. Offene Bereiche bleiben ungeklärt.');}
-   finally{$('dialogFields').inert=false;}
-  }catch(error){controller.invalidate();throw error;}
- });
- const sharedEditor=editor;
- controller=createSharedImportUI({host:$('sharedImportHost'),getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),isActive:()=>editor===sharedEditor&&$('editDialog').open,onReady:ready=>{sharedEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;$('saveDialog').textContent='Gesamten Import übernehmen';},downloadBackup:()=>{
-  const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true,omitRetiredTotals:true}))),link=document.createElement('a');link.href=href;link.download='foliolab-vor-gemeinsamem-import.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
- }});
- sharedEditor.invalidateNativeSimulation=()=>controller.invalidate();
- sharedEditor.cancelCSVAnalysis=controller.cancel;
- if(files)void controller.load(files);
+function showCSVAnalysis(inputs,total=inputs.reduce((n,f)=>n+(f.rows??0),0)){
+ const recognized=inputs.filter(file=>!file.failed).length;
+ $('csvAnalysisStatus').textContent=recognized+' von '+inputs.length+' Dateien erkannt · '+total+' Quellzeilen.';
+ $('csvAnalysisResults').innerHTML=csvIntakeMarkup(inputs);
+ showCSVIdentityReview($('csvAnalysisResults'),inputs,()=>model,()=>portfolioStore.revision);
 }
-function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
+function showCSVDepotReview(panel,inputs){
+ panel.replaceChildren();
+ try{mountDepotReview(panel,inputs,model,esc);}
+ catch{panel.textContent='Optionale Depotbewertung nicht verfügbar. Buchungen separat prüfen.';}
+}
+// Both editors use this adapter for the entire lifetime of one selection.
+// The provider controls never own a second file reader, dialog or submit handler.
+function bindSharedCSVReview(importEditor,onAdd){
+ const host=$('sharedImportHost'),current=()=>active&&editor===importEditor&&$('editDialog').open;
+ let shared,active=false,generation=0,trackImportBatch=false;
+ function toggle(enabled){
+  active=enabled;host.hidden=!enabled;
+  for(const [id,key] of [['csvFile','files'],['csvAnalysisStatus','files-status'],['csvCancelAnalysis','cancel-analysis'],['csvAnalysisResults','sources']]){
+   const node=$(id);if(!node)continue;
+   if(enabled)node.dataset.shared=key;else delete node.dataset.shared;
+  }
+ }
+ function reset(){generation++;shared?.reset();toggle(false);$('csvDepotReview').replaceChildren();}
+ function review(inputs,track){
+  importEditor.submitBlocked=true;$('saveDialog').disabled=true;
+  if(inputs.length>1){
+   // Compare supplied IDs only. Provider validators own stored grouped executions.
+   const conflict=selectedSourceConflict(inputs);
+   if(conflict){
+    $('csvReview').textContent='Keine Übernahme. '+inputs[conflict.fileIndex].name+', Zeile '+conflict.line+': Quell-ID mit abweichenden Angaben. Originalbelege abgleichen.';
+    return;
+   }
+  }
+  trackImportBatch=track;toggle(true);
+  shared??=createSharedImportUI({host,filesStatus:$('csvAnalysisStatus'),onAdd,
+   getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),isActive:current,
+   onReady:ready=>{if(current()){importEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;}},downloadBackup:()=>{
+    const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true,omitRetiredTotals:true}))),link=document.createElement('a');link.href=href;link.download='foliolab-vor-gemeinsamem-import.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
+   }});
+  $('saveDialog').hidden=false;$('saveDialog').textContent='Gesamten Import übernehmen';
+  $('csvAnalysisStatus').textContent+=' Noch nichts gespeichert.';
+  shared.review(inputs);
+  if(track)showCSVDepotReview($('csvDepotReview'),inputs);
+ }
+ async function submit(){
+  const token=generation,revision=portfolioStore.revision;
+  try{
+   const draft=await shared.candidate();
+   if(!current()||token!==generation||revision!==portfolioStore.revision)throw Error('Importdialog geändert.');
+   assertBookingWritable();
+   $('dialogFields').inert=true;
+   try{await saveBookingOperation(draft,'import',draft.bookings.length-model.bookings.length,'Gemeinsamen Import einmal atomar gespeichert. Offene Bereiche bleiben ungeklärt.',undefined,{trackImportBatch});}
+   finally{$('dialogFields').inert=false;}
+  }catch(error){if(token===generation&&current())shared.invalidate();throw error;}
+ }
+ return {get active(){return active;},review,submit,reset,invalidate:()=>shared?.invalidate()};
+}
+function openCSVImport({openPicker=false,files:initialFiles,exchange:exchangeOnly=false}={}){
  assertBookingWritable();
+ if(!canOpenModal($('editDialog'))||($('editDialog').open&&editor))return;
+ let exchange=exchangeOnly,depotBaseline;
  let standardDocuments=null,bookingCSV=null,generation=0,flatexStatement;
  const retained=new Set(),accountChoices=Object.create(null),transferChoices=Object.create(null),fiatCredits=Object.create(null);
  const description=exchange?'FolioLab-Buchungs-CSV mit Buchungen und Referenzen auswählen.':
-  'CSV-Dateien hier ablegen oder auswählen · bis zu 6 Dateien von flatex, Bittr, Kraken (Hauptbuch), Bitpanda oder Ledger Live.';
+  'Bis zu 6 CSV-Dateien, bei gemeinsam zuordenbaren Originalexporten verschiedener Anbieter bis zu '+CSV_MAX_FILES+' (je 2 MB, zusammen höchstens 5.000 Quellzeilen). Flatex, Bittr, Kraken, Bitpanda oder Ledger Live ablegen oder auswählen. Alternativ eine FolioLab-Buchungs-CSV auswählen.';
  showDialog(exchange?'FolioLab-Buchungen übernehmen':'CSV importieren','BUCHUNGEN',
   '<div id="csvFileDropZone"><label class="field"><span>'+description+'</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label></div>'+
-  '<p id="csvAnalysisStatus" role="status"></p>'+
-  '<p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite"></p><div id="csvReview"></div>',async()=>{
+  '<p id="csvAnalysisStatus" role="status"></p><div id="csvAnalysisResults"></div><div id="sharedImportHost" hidden></div>'+
+  '<p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite"></p><div id="csvReview"></div><div id="csvDepotReview"></div>',async()=>{
+    if(shared.active)return shared.submit();
     const approved=bookingCSV;
     if(!approved)throw Error('Keine eindeutigen Vorgänge zur Übernahme.');
     try{
@@ -3218,6 +3485,9 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
     }
  });
  const importEditor=editor;
+ let jointDocuments=[];
+ const shared=bindSharedCSVReview(importEditor,extra=>read(extra,[],jointDocuments));
+ importEditor.invalidateNativeSimulation=()=>shared.invalidate();
  importEditor.nativeCSVPreview=true;
  $('dialogFields').append($('dialogError'));
  const analysis=createCSVAnalysis((done,total)=>{
@@ -3225,7 +3495,11 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   $('csvAnalysisStatus').textContent=done===total?'Buchungen und Salden werden lokal abgeglichen …':'Dateien werden lokal geprüft · '+done+' von '+total;
  });
  function reset(){
-  generation++;analysis.cancel();standardDocuments=null;bookingCSV=null;flatexStatement=undefined;
+  generation++;analysis.cancel();exchange=exchangeOnly;
+  shared.reset();jointDocuments=[];$('csvAnalysisResults').replaceChildren();
+  importEditor.nativeCSVPreview=true;
+  depotBaseline=null;
+  standardDocuments=null;bookingCSV=null;flatexStatement=undefined;
   importEditor.submitBlocked=true;
   $('saveDialog').hidden=true;$('saveDialog').disabled=true;
   $('dialogError').classList.add('hidden');$('dialogError').textContent='';
@@ -3233,9 +3507,16 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   retained.clear();
   for(const choices of [accountChoices,transferChoices,fiatCredits])for(const key of Object.keys(choices))delete choices[key];
  }
- importEditor.cancelCSVAnalysis=()=>{generation++;analysis.cancel();};
+ importEditor.cancelCSVAnalysis=()=>{
+  generation++;analysis.cancel();shared.reset();jointDocuments=[];
+  // Release File objects, handlers, account data and optional evidence on exit.
+  if($('dialogFields').contains($('dialogError')))$('editorForm').insertBefore($('dialogError'),$('editorForm').querySelector('.dialog-footer'));
+  $('dialogFields').replaceChildren();
+ };
  reset();
  function showNativePreview(message='',prepared=null){
+  // Invalidate the old approval even if replanning fails.
+  bookingCSV=null;importEditor.submitBlocked=true;$('saveDialog').disabled=true;
   if(exchange){
    const result=previewBookingCSV(model,standardDocuments[0].document);
    bookingCSV=result.draft?{...result,count:result.bookings,revision:portfolioStore.revision,baseline:JSON.stringify(model)}:null;
@@ -3248,14 +3529,23 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   assertCSVPlan(model,plan);
   const result=nativeImportPreview(model,plan,standardDocuments,{retained,transfers:transferChoices,fiatCredits});
   const changed=plan.draft!==model;
+  const panel=$('csvDepotReview');
+  if(depotBaseline!==model){
+   showCSVDepotReview(panel,standardDocuments);
+   depotBaseline=model;
+  }
   if(!changed&&!result.open&&!plan.findings.length&&!plan.reports.some(report=>report.operations?.openingIncluded||report.operations?.neutral)&&
      plan.bookingGroups.every(group=>group.status==='existing')&&plan.reports.some(report=>report.duplicates>0)){
    const status=$('bookingImportResult');
    status.classList.remove('visually-hidden');
    status.textContent='Alles bereits importiert · 0 Änderungen';
-   closeDialog({force:true});
-   if(page!=='bookings')notify(status.textContent);
-   return;
+   // A known depot export can still be valued independently of the journal.
+   if(!panel.querySelector('#depotPreview')){
+    closeDialog({force:true});
+    if(page!=='bookings')notify(status.textContent);
+    return;
+   }
+   message=[message,status.textContent].filter(Boolean).join(' ');
   }
   $('csvAnalysisStatus').textContent=message;
   const expanded=$('csvReview').querySelector('[data-import-details]')?.open;
@@ -3338,17 +3628,31 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
   profiles[event.target.dataset.csvProfileChoice]=event.target.value;
   void read(selectedFiles,profiles);
  });
- async function read(files,choices=[]){
+ async function read(files,choices=[],previous=[]){
   reset();
   selectedFiles=Array.from(files);profiles=choices;
   const version=generation;
   try{
    if(!files.length)return;
-   if(files.length>6)throw Error('Wähle höchstens sechs CSV-Dateien zugleich.');
+   if(exchangeOnly&&files.length!==1)throw Error('Bitte eine exportierte FolioLab-Buchungs-CSV auswählen.');
+   if(previous.length+files.length>CSV_MAX_FILES)throw Error('Bitte 1 bis 20 CSV-Dateien auswählen.');
    const input=selectedFiles.map((file,i)=>({file,profileChoice:profiles[i]}));
-   const result=await analysis.read(input,exchange?null:model);
+   const result=await analysis.read(input,exchangeOnly||previous.length?null:model);
    if(version!==generation||editor!==importEditor||!$('editDialog').open||!result)return;
-   const documents=exchange?result:result.documents;
+   if(previous.length||result.shared){
+    const inputs=previous.length?previous.concat(result):result.documents;
+    showCSVAnalysis(inputs);
+    if(!canReviewSharedImport(inputs)){
+     const failed=inputs.find(d=>d.failed),other=inputs.find(d=>!canReviewSharedImport([d]));
+     if(failed)throw Error(failed.name+': '+failed.findings[0].message);
+     throw Error(other?other.name+': Nur unterstützte Originalexporte gemeinsam auswählen.':'Insgesamt höchstens 5.000 Quellzeilen auswählen.');
+    }
+    jointDocuments=inputs;importEditor.nativeCSVPreview=false;
+    shared.review(inputs,true);return;
+   }
+   const documents=exchangeOnly?result:result.documents;
+   // The exchange adapter is valid only for a single, positively identified file.
+   exchange=exchangeOnly||(documents.length===1&&documents[0].kind==='foliolab'&&!documents[0].failed);
    if(exchange){
     if(documents.length!==1||documents[0].failed||documents[0].kind!=='foliolab')throw Error('Bitte eine exportierte FolioLab-Buchungs-CSV auswählen.');
    }
@@ -3364,10 +3668,12 @@ function openCSVImport({openPicker=false,files:initialFiles,exchange=false}={}){
  }
  $('csvFile').onchange=event=>void read(event.target.files);
  onCSVFileDrop($('csvFileDropZone'),files=>void read(files));
+ onCSVFileDrop($('sharedImportHost'),files=>void read(files));
  if(initialFiles)void read(initialFiles);else if(openPicker)$('csvFile').click();
 }
 function openDetailedCSVImport(){
  assertBookingWritable();
+ let detailDocuments=[],bitcoinReview=false,sharedEdited=false;
  const positions=model.positions.filter(p=>!p.wallet?.enabled);
  let ledgerDocument=null,ledgerAssignments={},ledgerLimit=50,ledgerMode=false;
  let krakenDocument=null,krakenLimit=50,krakenMode=false,krakenInputs=[],krakenEconomics=null;
@@ -3382,7 +3688,22 @@ function openDetailedCSVImport(){
  let flatexNetSelected=[],flatexNetOpeningDate='',flatexNetOpeningConfirmed=false,flatexNetLimit=20;
  const nativePreviewOptions=mode=>mode==='net-backfill'?{mode,selectedIds:[...flatexNetSelected],openingDate:flatexNetOpeningDate,openingConfirmed:flatexNetOpeningConfirmed,openingQuantities:{...flatexNetOpeningQuantities},expectedClosing:{...flatexNetExpectedClosing},closingConfirmed:flatexNetClosingConfirmed}:['net','net-remove','net-augment'].includes(mode)?{mode,selectedIds:[...flatexNetSelected],openingDate:flatexNetOpeningDate,openingConfirmed:flatexNetOpeningConfirmed}:{mode};
  const clearNativeApproval=()=>{flatexNativeAccepted=false;flatexNativeBackupBaseline=null;$('dialogError').textContent='';$('dialogError').classList.add('hidden');};
- const nativeCommitReady=()=>Boolean(flatexSimulation?.eligible&&(flatexSimulation.preview.ready>0||flatexSimulation.preview.evidenceUpdates>0)&&!flatexSimulationBusy&&!flatexBindingStale&&!loadFailure&&!otherTabChangedPortfolio&&!saving&&!busy&&flatexNativeAccepted&&flatexNativeBackupBaseline===flatexSimulation.preview.baseline&&flatexSimulation.preview.baseline===JSON.stringify(model));
+ // The storage baseline and the local input to the native simulation are distinct.
+ let flatexProposal=null,flatexSimulationRevision;
+ const nativeModel=()=>flatexProposal?.draft??model;
+ const proposalCurrent=()=>!flatexProposal||flatexProposal.revision===portfolioStore.revision&&flatexProposal.baseline===JSON.stringify(model);
+ const simulationCurrent=result=>proposalCurrent()&&flatexSimulationRevision===portfolioStore.revision&&result.preview.baseline===JSON.stringify(nativeModel());
+ const simulateNative=mode=>{
+  const result=prepareNativeFlatexPreview(nativeModel(),flatexNativeDocuments.map(f=>f.document),flatexBindings,nativePreviewOptions(mode));
+  if(!flatexProposal||!result.eligible)return result;
+  // Never attach an unused proposal to a different booking, withdrawal or backfill.
+  const prior=new Set(model.bookings.map(b=>b.id));
+  const used=new Set(result.preview.simulated.bookings.filter(b=>!prior.has(b.id)).flatMap(b=>[b.positionId,b.cashPositionId]));
+  if(!['append','net'].includes(mode)||flatexProposal.draft.positions.slice(model.positions.length).some(p=>!used.has(p.id)))
+   return {...result,eligible:false,preview:null,reason:'Nur neue, tatsächlich gebuchte Positionen dürfen zusammen mit einem Kontovorschlag übernommen werden. Bitte die Dateiauswahl prüfen.'};
+  return result;
+ };
+ const nativeCommitReady=()=>Boolean(flatexSimulation?.eligible&&(flatexSimulation.preview.ready>0||flatexSimulation.preview.evidenceUpdates>0)&&!flatexSimulationBusy&&!flatexBindingStale&&!loadFailure&&!otherTabChangedPortfolio&&!saving&&!busy&&flatexNativeAccepted&&flatexNativeBackupBaseline===flatexSimulation.preview.baseline&&simulationCurrent(flatexSimulation));
  let selectionGeneration=0,parsed=null,positionOverrides={},fxRateOverrides={},skippedLines=[],brokerImport=null,brokerAccepted=false,brokerBackupDownloaded=false,backfillRequested=false,bankEURConfirmed=false;
  const sourceLineLabel=line=>{const row=brokerImport?.sourceRows?.[line-2];return row?row.file+', Zeile '+row.line:'Zeile '+(row?.line??line);};
  const selectedBrokerAccount=()=>brokerImport?($('csvBrokerAccount')?.value||''):'';
@@ -3398,19 +3719,23 @@ function openDetailedCSVImport(){
   if(!checked?.eligible)throw Error('Historische Rekonstruktion nicht zulässig: '+(checked?.reason||'Bestandsvergleich fehlt.'));
   return checked.preview;
  };
- showDialog('Anbieterbelege prüfen','DATEN',
-  '<details id="csvFormatControls" class="advanced-apis"><summary>Art der Detailprüfung</summary>'+
-  '<label class="field"><span>Importformat</span><select id="csvSource"><option value="preview">Originalexport im Detail prüfen</option><option value="shared">Mehrere Anbieter gemeinsam prüfen</option><option value="flatex">Flatex Österreich – Beta</option><option value="flatex-native">Flatex Originalformat – prüfen und übernehmen</option><option value="ledger">Ledger Live – Vorschau</option><option value="kraken">Kraken Ledger – Vorschau</option><option value="kraken-api">Kraken Ledger und Trades – lokaler CSV-/JSON-Abgleich</option><option value="bitpanda">Bitpanda – Buchungen prüfen</option></select></label></details>'+
-   '<div id="csvFileDropZone"><div id="csvGeneralFiles"><label class="field"><span id="csvFileLabel">CSV-Dateien auswählen oder hier ablegen (bis zu sechs Dateien, je 2 MB)</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label>'+
+ const detailLabel='CSV-Dateien auswählen oder hier ablegen (bis zu '+CSV_MAX_FILES+' Dateien, je 2 MB). Insgesamt höchstens 5.000 Quellzeilen.';
+ showDialog('Belege zuordnen','DATEN',
+  '<p class="dialog-intro">Originalexporte werden automatisch erkannt. Hier prüfst du Belege für bestehende Konten und Depots. Für den Bitcoin-Abgleich brauchst du eine eigene verifizierte Wallet. Zum Erstimport wähle „Buchungen → CSV importieren“.</p>'+
+  '<details id="csvFormatControls" class="advanced-apis"><summary>Bestimmte Prüfung wählen (optional)</summary>'+
+  '<label class="field"><span>Importformat</span><select id="csvSource"><option value="preview">Originalexporte automatisch erkennen</option><option value="flatex">Flatex Österreich – Beta</option><option value="flatex-native">Flatex Originalformat – prüfen und übernehmen</option><option value="ledger">Ledger Live – Vorschau oder Wallet-Abgleich mit Bittr</option><option value="kraken">Kraken Ledger – Vorschau</option><option value="kraken-api">Kraken Ledger und Trades – lokaler CSV-/JSON-Abgleich</option><option value="bitpanda">Bitpanda – Buchungen prüfen</option></select></label></details>'+
+   '<div id="csvFileDropZone"><div id="csvGeneralFiles"><label class="field"><span id="csvFileLabel">'+detailLabel+'</span><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" multiple></label>'+
    '</div>'+
    '<div id="csvFlatexNativeFiles" class="hidden"><label class="field"><span>Depotumsätze</span><input id="csvFlatexDepot" type="file" accept=".csv,text/csv,text/plain" multiple></label><label class="field"><span>Kontoumsätze</span><input id="csvFlatexAccount" type="file" accept=".csv,text/csv,text/plain" multiple></label><p class="small-help">Einzeln oder gemeinsam, auch mehrere Teil-Dateien. Je Datei maximal 2 MB und 5.000 Datenzeilen, insgesamt 20 Dateien. Ausgewählte EUR-Depot-/Kontopaare sind nach Prüfung übernehmbar.</p></div></div>'+
    '<div id="krakenApiTradesFiles" hidden><label class="field"><span>TradesHistory-JSON oder Trades-CSV zum Abgleich (optional, max. 2 MB)</span><input id="krakenApiTradesFile" type="file" accept=".json,.csv,application/json,text/csv"></label>'+
    '<p class="small-help">JSON: eine gespeicherte Antwort oder eine geordnete Liste aus <code>cursor</code> und <code>response</code> je Seite. Der erste Cursor ist <code>null</code>. Beide Dateien werden nur lokal gelesen. Für die Übernahme aus einem lokalen Ledgers-Abruf mit <code>tools/kraken-ledgers.mjs</code> die vorbereitete kraken-local.csv unter „Kraken Ledger – Vorschau“ prüfen. Hier keine API-Schlüssel eingeben.</p></div>'+
    '<p id="csvAnalysisStatus" role="status"></p><button type="button" id="csvCancelAnalysis" class="btn outline" hidden>Analyse abbrechen</button><div id="csvAnalysisResults"></div>'+
-   '<div id="csvBrokerStatus" role="status"></div>'+
+   '<div id="sharedImportHost" hidden></div><div id="csvDepotReview"></div><div id="csvBrokerStatus" role="status"></div>'+
    '<button type="button" id="csvDownloadAudit" class="btn outline hidden">Flatex-Prüfbericht als CSV</button>'+
-  '<div id="csvMapping"></div><p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite">Nach der Dateiauswahl werden die Buchungen geprüft.</p><div id="csvReview"><p class="small-help">Nach der Dateiauswahl werden die Buchungen geprüft.</p></div>',
+  '<div id="csvMapping"></div><p id="csvReviewStatus" class="visually-hidden" role="status" aria-live="polite"></p><div id="csvReview"></div>',
   async ()=>{
+   if(shared.active)return shared.submit();
+   if(bitcoinReview)throw Error('Bitte den Kauf direkt im Wallet-Abgleich prüfen.');
    if($('csvSource').value==='kraken-api')throw Error(krakenDocument?.kind==='kraken-ledger-preview'?'Der CSV-Abgleich bleibt eine lokale Vorschau ohne Übernahme.':'Kraken-API-Antworten bleiben eine lokale Vorschau ohne Übernahme.');
    if(flatexNativeMode){
     if(!nativeCommitReady())throw Error('Flatex-Originalformat bleibt ohne aktuelle Simulation, Backup und ausdrückliche Übernahmebestätigung eine lokale Vorschau.');
@@ -3418,9 +3743,9 @@ function openDetailedCSVImport(){
     try{
      await portfolioStore.assertCurrent();
      if(editor!==importEditor||!$('editDialog').open||generation!==selectionGeneration||action!==flatexBindingAction||approved!==flatexSimulation||!nativeCommitReady())throw Error('Datenstand oder Übernahmebestätigung geändert. Bitte erneut simulieren.');
-     const fresh=prepareNativeFlatexPreview(model,flatexNativeDocuments.map(f=>f.document),flatexBindings,nativePreviewOptions(mode));
-     if(!fresh.eligible||fresh.preview.ready!==approved.preview.ready||fresh.preview.duplicates!==approved.preview.duplicates||JSON.stringify(fresh.preview.rows)!==JSON.stringify(approved.preview.rows))throw Error('Stückhistorie stimmt nicht mehr zur bestätigten Simulation.');
-     const draft=fresh.withdrawal?structuredClone(fresh.preview.simulated):structuredClone(model),imported=fresh.withdrawal?{imported:fresh.preview.ready}:importCSV(draft,fresh.preview);
+     const fresh=simulateNative(mode);
+     if(!fresh.eligible||fresh.preview.baseline!==approved.preview.baseline||fresh.preview.ready!==approved.preview.ready||fresh.preview.duplicates!==approved.preview.duplicates||JSON.stringify(fresh.preview.rows)!==JSON.stringify(approved.preview.rows))throw Error('Stückhistorie stimmt nicht mehr zur bestätigten Simulation.');
+     const draft=fresh.withdrawal?structuredClone(fresh.preview.simulated):structuredClone(nativeModel()),imported=fresh.withdrawal?{imported:fresh.preview.ready}:importCSV(draft,fresh.preview);
      $('dialogFields').inert=true;
      try{await saveBookingOperation(draft,fresh.withdrawal?'delete':'import',imported.imported,
       fresh.withdrawal?'Wirtschaftsgruppen zurückgenommen; Quellen und Wiederimportsperre erhalten.':imported.augmented?'Nettocash ergänzt · Stückzahl unverändert · Kosten bleiben unbekannt.':imported.imported+' Buchungen übernommen · Kosten bleiben ungeprüft.');}
@@ -3476,15 +3801,18 @@ function openDetailedCSVImport(){
     imported.imported+' Buchungen importiert · '+imported.duplicates+' Dubletten übersprungen'+(result.skipped?' · '+result.skipped+' bewusst ausgelassen':'')+'.');
   });
  const importEditor=editor;
- $('saveDialog').disabled=true;$('saveDialog').textContent='Buchungen importieren';
+ $('saveDialog').disabled=true;$('saveDialog').textContent='Übernehmen';
+ const shared=bindSharedCSVReview(importEditor,extra=>chooseCSV(extra,detailDocuments));
+ $('sharedImportHost').addEventListener('input',()=>{sharedEdited=true;});
  const syncFileInputs=()=>{
   const native=$('csvSource').value==='flatex-native';
+  if(native!==nativeFileMode){$('csvFile').value='';$('csvFlatexDepot').value='';$('csvFlatexAccount').value='';nativeFileMode=native;}
   const api=$('csvSource').value==='kraken-api',file=$('csvFile');
   if(file.multiple===api){file.value='';$('krakenApiTradesFile').value='';droppedKrakenFiles=[];}
   file.multiple=!api;
   file.accept=api?'.csv,.json,text/csv,application/json':'.csv,text/csv,text/plain';
   $('csvFileLabel').textContent=api?'Kraken-Hauptbuch als CSV oder Ledgers-Antwort als JSON auswählen oder hier ablegen (max. 2 MB)':
-   'CSV-Dateien auswählen oder hier ablegen (bis zu sechs Dateien, je 2 MB)';
+   detailLabel;
   $('krakenApiTradesFiles').hidden=!api;
   $('csvGeneralFiles').classList.toggle('hidden',native);
   $('csvFlatexNativeFiles').classList.toggle('hidden',!native);
@@ -3639,52 +3967,68 @@ function openDetailedCSVImport(){
   importEditor.submitBlocked=true;
   const opened=[...$('csvReview').querySelectorAll('details[id][open]')].map(e=>e.id);
   const count=flatexNativeDocuments.reduce((n,f)=>n+f.document.rows.length,0);
-  const staging=reviewNativeFlatexBindings(model,flatexSourceIdentities,flatexBindings,{stale:flatexBindingStale||Boolean(loadFailure)||otherTabChangedPortfolio});
+  const reviewModel=nativeModel();
+  const staging=reviewNativeFlatexBindings(reviewModel,flatexSourceIdentities,flatexBindings,{stale:flatexBindingStale||Boolean(loadFailure)||otherTabChangedPortfolio||!proposalCurrent()});
   if(staging.stale){flatexSimulation=null;clearNativeApproval();flatexSimulationStatus='Datenstand geändert – neu laden.';}
   $('csvBrokerStatus').textContent='Flatex-Originalformat erkannt. Stückhistorie vor jeder Übernahme vollständig prüfen.';
   $('csvMapping').innerHTML='';$('csvReview').innerHTML=flatexNativeMarkup(flatexNativeDocuments,{limit:flatexNativeLimit,orderLinks:flatexNativeLinks,orderLimit:flatexOrderLimit,legLimits:flatexLegLimits,staging,bindingLimit:flatexBindingLimit,amountAudit:flatexNativeAmounts});
   $('flatexNativeBindings').insertAdjacentHTML('beforebegin',flatexNativeSourceContextMarkup(flatexNativeDocuments,{disabled:staging.stale}));
+  if(flatexProposal&&!staging.stale){
+   const names=reviewModel.accounts.slice(model.accounts.length).map(a=>esc(a.name)).join(', ');
+   $('flatexNativeBindings').insertAdjacentHTML('beforebegin','<p role="status" id="flatexProposedAccounts">Vorgeschlagen: '+names+'. Anfangsmenge der neuen Positionen: 0. Erst mit den geprüften Buchungen gespeichert.</p>');
+  }
   if(!staging.stale){
    const noAccount=context=>!context.options.some(option=>context.sourceType==='depot'||
-    model.accounts.some(account=>account.id===option.id&&account.type!=='securities')||
-    model.positions.some(position=>position.accountId===option.id&&position.kind==='cash'));
+    reviewModel.accounts.some(account=>account.id===option.id&&account.type!=='securities')||
+    reviewModel.positions.some(position=>position.accountId===option.id&&position.kind==='cash'));
    const missing=new Map(staging.contexts.filter(context=>context.sourceId&&noAccount(context)).map(context=>[context.sourceType,context]));
    if(missing.size){
-    const providers=model.providers.filter(p=>/flatex/i.test(p.name)),generation=selectionGeneration;
+    const providers=reviewModel.providers.filter(p=>/flatex/i.test(p.name)),generation=selectionGeneration;
     $('flatexNativeBindings').insertAdjacentHTML('beforebegin','<div class="csv-targets">'+[...missing.keys()].map(type=>{
      const title=type==='depot'?'Flatex-Depot':'Flatex-Verrechnungskonto';
      return '<div class="dialog-group" data-csv-new-account="'+type+'">'+
       (providers.length>1?'<label class="field"><span>Anbieter</span><select>'+options([['','Anbieter wählen'],...providers.map(p=>[p.id,p.name])],'')+'</select></label>':'')+
       field('Name für das '+(type==='depot'?'Depot':'Verrechnungskonto'),'new-flatex-'+type,type==='depot'?'Depot':'Verrechnungskonto','text','maxlength="100"')+
-      '<button type="button" class="btn outline" data-csv-create-flatex="'+type+'">'+title+' anlegen</button></div>';
+      '<button type="button" class="btn outline" data-csv-create-flatex="'+type+'">'+title+' vorschlagen</button></div>';
     }).join('')+'</div>');
-    $('csvReview').querySelectorAll('[data-csv-create-flatex]').forEach(button=>button.onclick=async()=>{
+    $('csvReview').querySelectorAll('[data-csv-create-flatex]').forEach(button=>button.onclick=()=>{
      const type=button.dataset.csvCreateFlatex,form=button.closest('[data-csv-new-account]');
-     button.disabled=true;
+     if(!button.isConnected||generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open||editorSubmitting||flatexSimulationBusy)return;
      try{
-      assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();
-      if(!button.isConnected||generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
-      const draft=structuredClone(model),providerId=form.querySelector('select')?.value||providers[0]?.id;
+      assertBookingWritable();
+      if(!proposalCurrent())throw Error('Datenstand geändert. Bitte Dateien erneut auswählen.');
+      const contexts=staging.contexts.filter(c=>c.sourceType===type);
+      if(contexts.length!==1)throw Error('Mehrere Bankkennungen. Bitte die Belege für das neue Konto einzeln auswählen.');
+      const [{sourceId,index}]=contexts;
+      const draft=structuredClone(reviewModel),providerId=form.querySelector('select')?.value||providers[0]?.id;
       if(providers.length>1&&!form.querySelector('select').value)throw Error('Bitte den zugehörigen Flatex-Anbieter auswählen.');
-      const provider=draft.providers.find(p=>p.id===providerId)||createProvider({name:'Flatex',type:'broker'});
-      if(!providerId)draft.providers.push(provider);
+      const provider=providers.length?providers.find(p=>p.id===providerId):createProvider({name:'Flatex',type:'broker'});
+      if(!provider)throw Error('Flatex-Anbieter nicht eindeutig.');
+      if(!providers.length)draft.providers.push(provider);
       const account=createAccount({providerId:provider.id,name:form.querySelector('input').value,type:type==='depot'?'securities':'checking',currency:'EUR'},draft);
       draft.accounts.push(account);
-      await save(draft,{resetFilter:false});
-      if(generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
-      flatexBindingAction++;flatexSimulation=null;clearNativeApproval();
-      const sameType=staging.contexts.filter(context=>context.sourceType===type);
-      if(sameType.length===1){
-       const [{sourceId}]=sameType,bindings={...flatexBindings,[sourceId]:{accountId:account.id}};
-       const saved=reviewNativeFlatexBindings(model,flatexSourceIdentities,bindings).contexts.find(context=>context.sourceId===sourceId);
-       if(saved?.accountSnapshot)flatexBindings={...bindings,[sourceId]:{accountId:account.id,confirmed:true,accountSnapshot:saved.accountSnapshot}};
-      }
+      // Reuse the standard CSV identity planner for empty positions only.
+      // No journal, bindings or source history are taken from that plan.
+      const files=flatexNativeDocuments.filter(f=>f.document.type===type).map(f=>({...f,kind:'flatex'}));
+      const identity=draftSharedImportIdentity(draft,files);
+      const positions=identity.proposed.positions;
+      if(identity.decisions.length||!positions.length||positions.some(p=>p.accountId!==account.id||p.quantityExact!=='0'||p.currency!=='EUR')||
+         identity.rows.some(row=>row.accountId!==account.id||row.status!=='new'))
+       throw Error('Keine eindeutige neue EUR-Zuordnung. Vorhandene Konten und Quellbelege prüfen.');
+      draft.positions.push(...positions);
+      const bindings={...flatexBindings,[sourceId]:{accountId:account.id}};
+      const context=reviewNativeFlatexBindings(draft,flatexSourceIdentities,bindings).contexts[index];
+      if(!context?.accountSnapshot)throw Error('Kontozuordnung nicht eindeutig.');
+      flatexProposal={draft,baseline:JSON.stringify(model),revision:portfolioStore.revision};
+      flatexBindings={...bindings,[sourceId]:{accountId:account.id,confirmed:true,accountSnapshot:context.accountSnapshot}};
+      flatexBindingAction++;flatexSimulation=null;flatexSimulationStatus='';clearNativeApproval();
+      flatexNetOpeningConfirmed=false;flatexNetClosingConfirmed=false;
       renderFlatexNative();$('flatexNativeBindings').open=true;
-      ($('flatexBindingAccount-'+missing.get(type).index)||$('flatexNativeBindings').querySelector('summary'))?.focus({preventScroll:true});
+      ($('flatexBindingAccount-'+index)||$('flatexNativeBindings').querySelector('summary'))?.focus({preventScroll:true});
      }catch(error){
       $('dialogError').textContent=error.message;$('dialogError').classList.remove('hidden');
       $('dialogError').tabIndex=-1;$('dialogError').focus({preventScroll:true});
-     }finally{button.disabled=false;}
+     }
     });
    }
   }
@@ -3696,7 +4040,7 @@ function openDetailedCSVImport(){
     const documents=flatexNativeDocuments.map((v,j)=>j===i?{...v,document}:v),docs=documents.map(f=>f.document);
     const identities=inspectNativeFlatexSourceIdentities(docs),links=inspectNativeFlatexOrderLinks(docs),amounts=auditNativeFlatexSettlementAmounts(docs);
     flatexNativeDocuments=documents;flatexSourceIdentities=identities;flatexNativeLinks=links;flatexNativeAmounts=amounts;
-    flatexBindings={};flatexBindingAction++;flatexNetSelected=[];flatexNetOpeningQuantities={};flatexNetExpectedClosing={};flatexNetClosingConfirmed=false;flatexNetOpeningConfirmed=false;flatexSimulation=null;clearNativeApproval();
+    flatexProposal=null;flatexBindings={};flatexBindingAction++;flatexNetSelected=[];flatexNetOpeningQuantities={};flatexNetExpectedClosing={};flatexNetClosingConfirmed=false;flatexNetOpeningConfirmed=false;flatexSimulation=null;clearNativeApproval();
     renderFlatexNative();$('csvReview').querySelector('[data-flatex-scope-edit="'+i+'"]').focus();
    }catch(error){$('flatexScopeStatus-'+i).textContent=error.message;}
   }));
@@ -3706,9 +4050,9 @@ function openDetailedCSVImport(){
    flatexNativeDocuments=flatexNativeDocuments.map((f,j)=>j===i?{...f,document:Object.freeze(raw)}:f);
    const docs=flatexNativeDocuments.map(f=>f.document);
    flatexSourceIdentities=inspectNativeFlatexSourceIdentities(docs);flatexNativeLinks=inspectNativeFlatexOrderLinks(docs);flatexNativeAmounts=auditNativeFlatexSettlementAmounts(docs);
-   flatexBindings={};flatexBindingAction++;flatexNetSelected=[];flatexNetOpeningQuantities={};flatexNetExpectedClosing={};flatexNetClosingConfirmed=false;flatexNetOpeningConfirmed=false;flatexSimulation=null;clearNativeApproval();renderFlatexNative();$('flatexScope-'+i).focus();
+   flatexProposal=null;flatexBindings={};flatexBindingAction++;flatexNetSelected=[];flatexNetOpeningQuantities={};flatexNetExpectedClosing={};flatexNetClosingConfirmed=false;flatexNetOpeningConfirmed=false;flatexSimulation=null;clearNativeApproval();renderFlatexNative();$('flatexScope-'+i).focus();
   }));
-  $('flatexNativeBindings').insertAdjacentHTML('afterend',flatexNativeSimulationMarkup(flatexSimulation,{mode:flatexSimulationMode,disabled:staging.stale,model}));
+  $('flatexNativeBindings').insertAdjacentHTML('afterend',flatexNativeSimulationMarkup(flatexSimulation,{mode:flatexSimulationMode,disabled:staging.stale,model:reviewModel}));
   if(['net','net-remove','net-augment','net-backfill'].includes(flatexSimulationMode)){
    const pairs=inspectFlatexNetPairs(flatexNativeDocuments.map(f=>f.document));
    const available=flatexSimulationMode==='net-remove'?pairs.pairs.filter(p=>model.bookings.some(b=>b.netSettlement?.id===p.id)):pairs.pairs;
@@ -3749,7 +4093,7 @@ function openDetailedCSVImport(){
     try{
      if(saving||busy||loadFailure||otherTabChangedPortfolio||flatexBindingStale)throw Error('Datenstand nicht aktuell.');
      await portfolioStore.assertCurrent();if(!current())return;
-     if(saving||busy||loadFailure||otherTabChangedPortfolio||result.preview.baseline!==JSON.stringify(model))throw Error('Datenstand geändert.');
+     if(saving||busy||loadFailure||otherTabChangedPortfolio||!simulationCurrent(result))throw Error('Datenstand geändert.');
      const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true,omitRetiredTotals:true}))),link=document.createElement('a');
      link.href=href;link.download='FolioLab-Backup-vor-Flatex-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),500);
      flatexNativeBackupBaseline=result.preview.baseline;
@@ -3772,18 +4116,18 @@ function openDetailedCSVImport(){
    renderFlatexNative();$('flatexSimulationMode').focus();
   });
   $('flatexSimulationRun').addEventListener('click',async()=>{
-   const generation=selectionGeneration,action=++flatexBindingAction,mode=flatexSimulationMode,baseline=JSON.stringify(model);
+   const generation=selectionGeneration,action=++flatexBindingAction,mode=flatexSimulationMode,baseline=JSON.stringify(model),revision=portfolioStore.revision;
    const current=()=>generation===selectionGeneration&&action===flatexBindingAction&&editor===importEditor&&$('editDialog').open;
    flatexSimulation=null;flatexSimulationBusy=true;flatexSimulationStatus='Stückhistorie wird geprüft.';renderFlatexNative();
    clearNativeApproval();
    try{
     if(!mode||saving||busy||loadFailure||otherTabChangedPortfolio||flatexBindingStale)throw Error('Datenstand oder Modus nicht prüfbar.');
     await portfolioStore.assertCurrent();if(!current())return;
-    if(baseline!==JSON.stringify(model)||saving||busy||loadFailure||otherTabChangedPortfolio)throw Error('Datenstand geändert.');
-    const result=prepareNativeFlatexPreview(model,flatexNativeDocuments.map(f=>f.document),flatexBindings,nativePreviewOptions(mode));
+    if(!proposalCurrent()||revision!==portfolioStore.revision||baseline!==JSON.stringify(model)||saving||busy||loadFailure||otherTabChangedPortfolio)throw Error('Datenstand geändert.');
+    const result=simulateNative(mode);
     await portfolioStore.assertCurrent();if(!current())return;
-    if(baseline!==JSON.stringify(model)||saving||busy||loadFailure||otherTabChangedPortfolio)throw Error('Datenstand geändert.');
-    flatexSimulation=result;flatexSimulationStatus=result.eligible?'Stückhistorie simuliert. Keine Übernahme.':'Simulation gesperrt: '+result.reason;
+    if(!proposalCurrent()||revision!==portfolioStore.revision||baseline!==JSON.stringify(model)||saving||busy||loadFailure||otherTabChangedPortfolio)throw Error('Datenstand geändert.');
+    flatexSimulationRevision=revision;flatexSimulation=result;flatexSimulationStatus=result.eligible?'Stückhistorie simuliert. Keine Übernahme.':'Simulation gesperrt: '+result.reason;
    }catch{
     if(!current())return;
     flatexSimulation=null;flatexBindings={};flatexBindingStale=true;flatexSimulationStatus='Datenstand nicht aktuell prüfbar – neu laden.';
@@ -3814,7 +4158,7 @@ function openDetailedCSVImport(){
     if(loadFailure||otherTabChangedPortfolio||flatexBindingStale)throw Error('Datenstand geändert.');
     await portfolioStore.assertCurrent();
     if(generation!==selectionGeneration||action!==flatexBindingAction||editor!==importEditor||!$('editDialog').open)return;
-    const current=reviewNativeFlatexBindings(model,flatexSourceIdentities,flatexBindings).contexts[i];
+    const current=reviewNativeFlatexBindings(nativeModel(),flatexSourceIdentities,flatexBindings).contexts[i];
     if(desired&&current?.sourceId===context.sourceId&&current.accountId===accountId&&!current.disabled)flatexBindings[context.sourceId]={accountId,confirmed:true,accountSnapshot:current.accountSnapshot};
     renderFlatexNative();$(control.id)?.focus();
    }catch{
@@ -3827,6 +4171,7 @@ function openDetailedCSVImport(){
  };
  importEditor.invalidateNativeSimulation=()=>{
   if(editor!==importEditor||!$('editDialog').open)return;
+  if(shared.active){shared.invalidate();return;}
   if(!flatexNativeDocuments)return;
   flatexBindingAction++;flatexSimulation=null;flatexSimulationBusy=false;clearNativeApproval();flatexBindings={};flatexBindingStale=true;renderFlatexNative();
  };
@@ -3835,11 +4180,11 @@ function openDetailedCSVImport(){
   $('csvAnalysisStatus').textContent='Dateien werden lokal geprüft · '+done+' von '+total;
  });
  function cancelAnalysis(){
-  selectionGeneration++;analysis.cancel();
+  selectionGeneration++;analysis.cancel();detailDocuments=[];shared.reset();bitcoinReview=sharedEdited=false;
   $('csvCancelAnalysis')?.setAttribute('hidden','');
  }
  importEditor.cancelCSVAnalysis=cancelAnalysis;
- $('csvCancelAnalysis').onclick=()=>{
+ function discardSelection(){
   cancelAnalysis();
   for(const id of ['csvFile','csvFlatexDepot','csvFlatexAccount','krakenApiTradesFile'])$(id).value='';
   droppedKrakenFiles=[];
@@ -3847,8 +4192,18 @@ function openDetailedCSVImport(){
   $('csvAnalysisStatus').textContent='CSV-Analyse abgebrochen.';
   $('csvReview').textContent='';
   $('csvReviewStatus').textContent='';
- };
- async function chooseCSV(dropped){
+ }
+ $('csvCancelAnalysis').onclick=discardSelection;
+ async function chooseCSV(dropped,retained=[],reconcile=false){
+  if(editor!==importEditor||!$('editDialog').open)return;
+  const changingBitcoin=sharedEdited&&detailDocuments.some(d=>d.kind==='bittr')&&
+   detailDocuments.every(d=>d.kind==='bittr'||d.kind==='ledger');
+  if((bitcoinReview||changingBitcoin)&&!editorDiscardGuard.mayClose()){
+   // Only a replacement file selection has already changed the FileList.
+   if(dropped?.target===$('csvFile'))$('csvFile').value='';
+   $('csvSource').value=bitcoinReview?'ledger':'preview';
+   return;
+  }
   cancelAnalysis();
   flatexNetSelected=[];flatexNetOpeningDate='';flatexNetOpeningConfirmed=false;flatexNetOpeningQuantities={};flatexNetExpectedClosing={};flatexNetClosingConfirmed=false;
   const generation=selectionGeneration;
@@ -3865,13 +4220,13 @@ function openDetailedCSVImport(){
   bitpandaDocument=null;bitpandaLimit=50;bitpandaMode=false;bitpandaInputs=[];bitpandaEconomics=null;
   flatexNativeDocuments=null;flatexNativeLimit=50;flatexNativeMode=source==='flatex-native';if(flatexNativeMode)importEditor.submitBlocked=true;
   flatexNativeLinks=null;flatexNativeAmounts=null;flatexOrderLimit=20;flatexLegLimits={};
-  flatexSourceIdentities=null;flatexBindings={};flatexBindingLimit=20;flatexBindingStale=false;flatexBindingAction++;
+  flatexProposal=null;flatexSourceIdentities=null;flatexBindings={};flatexBindingLimit=20;flatexBindingStale=false;flatexBindingAction++;
   flatexSimulationMode='';flatexSimulation=null;flatexSimulationBusy=false;flatexSimulationStatus='';
   clearNativeApproval();
   parsed=null;brokerImport=null;brokerAccepted=false;brokerBackupDownloaded=false;backfillRequested=false;bankEURConfirmed=false;positionOverrides={};fxRateOverrides={};skippedLines=[];
   $('csvDownloadAudit').classList.add('hidden');
   $('saveDialog').disabled=true;$('saveDialog').textContent=api?'Nur Vorschau':'Buchungen importieren';$('csvBrokerStatus').innerHTML='';
-  if(!selected.length){
+  if(!selected.length&&!retained.length){
    const prompt=api?'Bitte ein Kraken-Hauptbuch als CSV oder eine Ledgers-Antwort als JSON auswählen.':'Bitte CSV-Datei auswählen.';
    $('csvMapping').innerHTML='';$('csvReview').textContent=prompt;$('csvReviewStatus').textContent=prompt;return;
   }
@@ -3892,34 +4247,76 @@ function openDetailedCSVImport(){
      :reconcileKrakenTradesResponse(krakenDocument,decoder.decode(tradesBytes));
     renderKraken();return;
    }
-   const inputs=await analysis.read(selected);
-   if(!inputs||generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
+   if(retained.length+selected.length>CSV_MAX_FILES)throw Error('Bitte 1 bis 20 CSV-Dateien auswählen.');
+   const added=selected.length?await analysis.read(selected):[];
+   if(!added||generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
+   const inputs=retained.concat(added);
+   if(source!=='flatex-native')detailDocuments=inputs;
    const total=inputs.reduce((n,file)=>n+(file.rows??0),0),kinds=new Set(inputs.map(file=>file.kind));
-   const recognized=inputs.filter(file=>!file.failed).length;
-   $('csvAnalysisStatus').textContent=recognized+' von '+inputs.length+' Dateien erkannt · '+total+' Quellzeilen.';
+   showCSVAnalysis(inputs,total);
    const group=k=>k==='unknown'?'generic':k==='ledger'&&kinds.has('bittr')?'bittr':k;
    const mixed=new Set(inputs.map(file=>group(file.kind))).size>1;
-   $('csvAnalysisResults').innerHTML=csvIntakeMarkup(inputs);
-   showCSVIdentityReview($('csvAnalysisResults'),inputs,()=>model,()=>portfolioStore.revision);
-   if(source==='auto'&&(inputs.some(file=>['kraken-trades','kraken-fx'].includes(file.kind))||format==='preview'&&inputs.some(krakenOrderDocument))){
-    openSharedCSVImport(selected.map(({file})=>file));return;
+   const failed=inputs.find(file=>file.failed);
+   if(failed)throw Error(failed.name+': '+failed.findings[0].message);
+   const supported=canReviewSharedImport(inputs);
+   if(source==='auto'&&supported){
+    // A single broker still has its own detailed operations (e.g. withdrawals).
+    // Multiple original profiles and order evidence need the joint validator.
+    const bundle=kinds.size>1||(inputs.length>1&&!kinds.has('flatex'));
+    if(bundle||inputs.some(krakenOrderDocument)||kinds.has('bittr')||reconcile){
+     shared.review(inputs,mixedReviewTargets(model,inputs));return;
+    }
+    const task={flatex:'Flatex – Nettoabrechnungen, Geldbewegungen und Kapitalmaßnahmen prüfen',
+     kraken:'Kraken – Anfangsbestand und Buchungen abgleichen',bitpanda:'Bitpanda – Anfangs- und Endbestände abgleichen',
+     ledger:'Ledger Live – BTC-Belege mit verifizierter Wallet verknüpfen'}[inputs[0].kind];
+    if(task){
+     const action=document.createElement('button');
+     action.type='button';action.className='btn outline';action.id='csvReconcile';action.textContent=task;
+     action.onclick=()=>{if(generation===selectionGeneration)void chooseCSV([],inputs,true);};
+     $('csvAnalysisResults').append(action);
+    }
    }
-   if(inputs.some(file=>file.failed)){
-    const failed=inputs.find(file=>file.failed);
-    throw Error(failed.name+': '+failed.findings[0].message);
-   }
-   if(mixed||total>5000||inputs.some(file=>file.kind==='generic'&&file.findings.length)||kinds.has('foliolab')||kinds.has('flatex-report')||
+   if(mixed||total>CSV_MAX_ROWS||inputs.some(file=>file.kind==='generic'&&file.findings.length)||kinds.has('foliolab')||kinds.has('flatex-report')||
     (inputs.length>1&&['ledger','kraken','bitpanda'].some(kind=>kinds.has(kind))&&!kinds.has('bittr'))){
     importEditor.submitBlocked=true;
-    $('csvReview').textContent='Formatanalyse abgeschlossen. Noch nichts gespeichert.';
+    const unsupported=inputs.find(file=>!canReviewSharedImport([file]));
+    const reason=total>CSV_MAX_ROWS?'Insgesamt höchstens 5.000 Quellzeilen auswählen.':
+     unsupported?unsupported.name+' getrennt prüfen. Nur Originalexporte von Flatex AT, Bittr, Ledger Live, Kraken oder Bitpanda gemeinsam auswählen.':
+     'Für mehrere Originalexporte die automatische Erkennung verwenden.';
+    $('csvReview').textContent='Formatanalyse abgeschlossen. Keine Übernahme. '+reason;
     return;
    }
    if(kinds.has('bittr')){
-    if(!['auto','ledger'].includes(source))throw Error('Bittr-/Ledger-Dateien über die automatische Erkennung gemeinsam prüfen.');
-    if(model.positions.filter(p=>p.wallet?.enabled&&p.wallet.chain.startsWith('btc')).length!==1)throw Error('Genau eine Bitcoin-Wallet erforderlich. Wallet-Zuordnung zuerst klären.');
+    if(source!=='ledger')throw Error('Bittr-/Ledger-Dateien über die automatische Erkennung gemeinsam prüfen.');
+    const wallets=model.positions.filter(p=>p.wallet?.enabled&&p.wallet.chain.startsWith('btc'));
+    if(wallets.length!==1)throw Error('Genau eine Bitcoin-Wallet erforderlich. Wallet-Zuordnung zuerst klären.');
     const bitcoin=combineUnifiedBitcoinDocuments(inputs.map(file=>file.document));
     if(bitcoin.receipts.length>1000){$('csvReview').textContent='Formatanalyse abgeschlossen. Noch nichts gespeichert.';return;}
-    closeModal($('editDialog'),{force:true});walletHistoryUI.openBitcoinDocuments(bitcoin,$('addBooking'));return;
+    // One intake and one guarded editor. The wallet controller owns only
+    // the selected purchase groups, including their individual reversal.
+    const slot=document.createElement('section'),positionId=wallets[0].id;
+    $('csvReview').replaceChildren(slot);
+    bitcoinReview=true;importEditor.submitBlocked=true;importEditor.dirty=true;
+    $('saveDialog').hidden=true;
+    let revision=portfolioStore.revision;
+    const live=()=>generation===selectionGeneration&&editor===importEditor&&$('editDialog').open&&
+     slot.isConnected&&slot.parentNode===$('csvReview');
+    const wallet=createUnifiedBitcoinUI({host:slot,embedded:true,getModel:()=>model,
+     getContext:()=>({positionId,bitcoin:true}),isBusy:()=>!live()||saving||editorSubmitting,
+     onBusy:busy=>{editorSubmitting=busy;$('dialogFields').inert=busy;},
+     onDiscard(){
+      discardSelection();importEditor.dirty=false;
+      $('csvAnalysisResults').replaceChildren();$('csvAnalysisStatus').textContent='Vorschau verworfen.';
+     },
+     async commit(draft){
+      await portfolioStore.assertCurrent();
+      if(!live()||revision!==portfolioStore.revision)throw Error('Auswahl oder Datenstand geändert.');
+      assertBookingWritable();
+      const written=await commitWalletBookings(draft);
+      revision=portfolioStore.revision;importEditor.dirty=false;
+      return written;
+     }});
+    wallet.loadDocuments(bitcoin);return;
    }
    if(source==='flatex-native'||kinds.has('flatex')){
     flatexNativeMode=true;importEditor.submitBlocked=true;
@@ -3933,6 +4330,7 @@ function openDetailedCSVImport(){
     const links=inspectNativeFlatexOrderLinks(nativeDocuments),identities=inspectNativeFlatexSourceIdentities(nativeDocuments),amounts=auditNativeFlatexSettlementAmounts(nativeDocuments);
     let stale=Boolean(loadFailure)||otherTabChangedPortfolio;try{await portfolioStore.assertCurrent();}catch{stale=true;}
     if(generation!==selectionGeneration||editor!==importEditor||!$('editDialog').open)return;
+    if(!stale)flatexBindings=priorFlatexBindings(model,identities);
     flatexNativeLinks=links;flatexNativeAmounts=amounts;flatexSourceIdentities=identities;flatexBindingStale=stale;flatexNativeDocuments=documents;
     renderFlatexNative();return;
    }
@@ -3996,25 +4394,25 @@ function openDetailedCSVImport(){
    review();
   }catch(error){
    if(generation!==selectionGeneration||editor!==importEditor)return;
-   parsed=null;brokerImport=null;$('csvBrokerStatus').innerHTML='';$('csvMapping').innerHTML='';
+   importEditor.submitBlocked=true;parsed=null;brokerImport=null;$('csvBrokerStatus').innerHTML='';$('csvMapping').innerHTML='';
    const failure=(api?'Kraken-JSON':'CSV')+' konnte nicht gelesen werden';
    $('csvReview').textContent=failure+': '+error.message;
    if(!$('csvAnalysisResults').childElementCount)$('csvAnalysisStatus').textContent='';
    $('csvReviewStatus').textContent=failure+'.';
   }finally{if(generation===selectionGeneration&&editor===importEditor)$('csvCancelAnalysis').hidden=true;}
  }
- onCSVFileDrop($('csvFileDropZone'),files=>{
+ const dropFiles=files=>{
   for(const id of ['csvFile','csvFlatexDepot','csvFlatexAccount'])$(id).value='';
   void chooseCSV(files);
- });
- $('csvFile').addEventListener('change',()=>{droppedKrakenFiles=[];void chooseCSV();});
+ };
+ onCSVFileDrop($('csvFileDropZone'),dropFiles);
+ onCSVFileDrop($('sharedImportHost'),dropFiles);
+ $('csvFile').addEventListener('change',event=>{droppedKrakenFiles=[];void chooseCSV(event);});
  $('krakenApiTradesFile').addEventListener('change',chooseCSV);
  $('csvFlatexDepot').addEventListener('change',chooseCSV);
  $('csvFlatexAccount').addEventListener('change',chooseCSV);
  $('csvSource').addEventListener('change',()=>{
-  if($('csvSource').value==='shared'){openSharedCSVImport();return;}
-  const native=$('csvSource').value==='flatex-native';
-  if(native!==nativeFileMode){$('csvFile').value='';$('csvFlatexDepot').value='';$('csvFlatexAccount').value='';nativeFileMode=native;}
+  if(detailDocuments.length&&!['flatex-native','kraken-api'].includes($('csvSource').value)){void chooseCSV([],detailDocuments);return;}
   chooseCSV();
  });
  $('csvDownloadAudit').addEventListener('click',()=>{
@@ -4370,6 +4768,7 @@ function readDriveConfig(){
  return portableDrivePreferences({clientId:prefs.clientId??'',mode:prefs.mode??'off',retention:prefs.retention??3});
 }
 async function readBackupData(includeHistory=false){
+ if(isNewerPortfolioVersion())throw loadFailure;
  if(loadFailure)throw Error('Lokaler Speicher beschädigt. Zuerst die Originaldaten sichern.');
  if(saving)throw Error('Ein Speichervorgang läuft bereits. Bitte Vorgang abschließen.');
  const scope={includeHistory,omitRetiredTotals:true};
@@ -4426,6 +4825,7 @@ function downloadBookingCSV(){
  }catch(error){notify(error.message,true);}
 }
 $('readBookingCSV').onclick=()=>openCSVImport({exchange:true,openPicker:true});
+$('csvHistory').onclick=()=>{try{openCSVImport({openPicker:true});}catch(error){notify(error.message,true);}};
 $('detailedCSVReview').onclick=()=>openDetailedCSVImport();
 $('exportBookingCSV').addEventListener('click',downloadBookingCSV);
 
@@ -4565,7 +4965,12 @@ function openHistoricalPriceCSV(positionId){
 }
 async function handleActions(e){const button=e.target.closest('[data-action]');if(!button)return;const id=button.dataset.id;switch(button.dataset.action){
  case 'linked-object-bookings':await openLinkedObjectBookings(button);break;
- case 'capture-cash':assetWizard.open({kind:'cash'});break;
+ case 'add-holdings':{
+  const account=model.accounts.find(a=>a.id===id);
+  if(!id||account)manualHoldings(account)?.open();
+  break;
+ }
+ case 'capture-cash':assetWizard.open({kind:'cash',manualHoldings});break;
  case 'cash-interest':openBooking({positionId:id,type:'interest'});break;
  case 'cash-move':openCashMove(id);break;
  case 'cash-credit-transfer':openCashMove(model.bookings.find(b=>b.id===id)?.positionId,id);break;
@@ -4576,7 +4981,7 @@ async function handleActions(e){const button=e.target.closest('[data-action]');i
  const target=bookingPurchaseEvidence(model,id);
  if(!target)throw Error('Kaufbeleg nicht mehr eindeutig zugeordnet.');
  walletHistoryUI.openPurchaseEvidence(target,button);break;
- }case 'booking-transfer':transferMatchingUI.open(button,{bookingId:id});break;case 'account-transfer-review':case 'transfer-matching':transferMatchingUI.open(button);break;case 'check-cash-balance':openCashBalanceCheck(id);break;case 'booking-history':bookingHistoryUI.open(id,button);break;case 'wallet-history':walletHistoryUI.open(id,button);break;case 'retry-price-chart':showPositionDetail(id,true);break;case 'import-price-history':openHistoricalPriceCSV(id);break;case 'remove-price-history':{if(!model.priceHistories?.[id])break;if(confirm('Nur die für diese Position importierten CSV-Kurse entfernen? Bestand und Buchungen bleiben unverändert.')){const previous=model.priceHistories[id];delete model.priceHistories[id];try{await save();}catch(err){model.priceHistories[id]=previous;notify(err.message,true);break;}notify('Importierten Kursverlauf entfernt.');}break;}case 'more-listing-review':listingReviewLimit+=50;renderPositions();break;case 'more-positions':positionLimit+=100;renderPositions();break;case 'more-bookings':bookingLimit+=100;renderBookings();break;case 'start-booking':openBooking();break;case 'start-csv':openCSVImport({openPicker:true});break;case 'view-account':filter='account:'+id;go('positions');break;case 'history-positions':go('positions');break;case 'start-wizard':assetWizard.open({accountId:positionAccountContext()});break;case 'start-provider':go('more');openAccount();break;case 'start-wallet':openWalletImport();break;case 'start-csv-import':$('openCSVImport').click();break;case 'start-import':$('backupFile').click();break;case 'start-drive':openDriveSettings();break;case 'date-legacy-opening':openLegacyOpeningDate(id);break;case 'edit-position':openPosition(model.positions.find(x=>x.id===id));break;case 'delete-position':confirmObjectRemoval('position',id);break;case 'edit-provider':openProvider(model.providers.find(x=>x.id===id));break;case 'edit-account':openAccount(model.accounts.find(x=>x.id===id));break;case 'delete-account':confirmObjectRemoval('account',id);break;case 'delete-provider':{if(model.positions.some(p=>p.providerId===id)||model.accounts.some(a=>a.providerId===id))return notify('Dieser Anbieter besitzt noch Konten oder Positionen.',true);if(confirm('Anbieter wirklich löschen?')){model.providers=model.providers.filter(x=>x.id!==id);if(filter===id)filter='all';await save();}break;}
+ }case 'booking-transfer':transferMatchingUI.open(button,{bookingId:id});break;case 'account-transfer-review':case 'transfer-matching':transferMatchingUI.open(button);break;case 'check-cash-balance':openCashBalanceCheck(id);break;case 'booking-history':bookingHistoryUI.open(id,button);break;case 'wallet-history':walletHistoryUI.open(id,button);break;case 'retry-price-chart':showPositionDetail(id,true);break;case 'import-price-history':openHistoricalPriceCSV(id);break;case 'remove-price-history':{if(!model.priceHistories?.[id])break;if(confirm('Nur die für diese Position importierten CSV-Kurse entfernen? Bestand und Buchungen bleiben unverändert.')){const previous=model.priceHistories[id];delete model.priceHistories[id];try{await save();}catch(err){model.priceHistories[id]=previous;notify(err.message,true);break;}notify('Importierten Kursverlauf entfernt.');}break;}case 'more-listing-review':listingReviewLimit+=50;renderPositions();break;case 'more-positions':positionLimit+=100;renderPositions();break;case 'more-bookings':bookingLimit+=100;renderBookings();break;case 'start-booking':openBooking();break;case 'start-csv':openCSVImport({openPicker:true});break;case 'view-account':filter='account:'+id;go('positions');break;case 'history-positions':go('positions');break;case 'start-wizard':assetWizard.open({accountId:positionAccountContext()});break;case 'start-provider':go('more');openAccount();break;case 'start-wallet':openWalletImport();break;case 'start-csv-import':openCSVImport({openPicker:true});break;case 'start-import':$('backupFile').click();break;case 'start-drive':openDriveSettings();break;case 'date-legacy-opening':openLegacyOpeningDate(id);break;case 'edit-position':openPosition(model.positions.find(x=>x.id===id));break;case 'delete-position':confirmObjectRemoval('position',id);break;case 'edit-provider':openProvider(model.providers.find(x=>x.id===id));break;case 'edit-account':openAccount(model.accounts.find(x=>x.id===id));break;case 'delete-account':confirmObjectRemoval('account',id);break;case 'delete-provider':{if(model.positions.some(p=>p.providerId===id)||model.accounts.some(a=>a.providerId===id))return notify('Dieser Anbieter besitzt noch Konten oder Positionen.',true);if(confirm('Anbieter wirklich löschen?')){model.providers=model.providers.filter(x=>x.id!==id);if(filter===id)filter='all';await save();}break;}
 }}
 // Only explicit successful model replacements discard API drafts. Ordinary
 // render/save paths must keep the user's unfinished form values.
@@ -4595,6 +5000,24 @@ function syncApiSettingsForm(){
  if(rpc?.type==='text')rpc.closest('.credential-control')?.querySelector('.credential-toggle')?.click();
 }
 function initEvents(){
+ $('walletSourceActions').addEventListener('click',event=>{
+  const button=event.target.closest('[data-wallet-position]');
+  if(!button)return;
+  const choice=walletSourceChoices().find(({p})=>p.id===button.dataset.walletPosition);
+  if(!choice||loadFailure||otherTabChangedPortfolio||$('editDialog').open||!canOpenModal($('editDialog')))return;
+  openPosition(choice.p);
+  if(!choice.p.wallet?.enabled){
+   const select=$('walletChain');
+   select.prepend(new Option('Netzwerk auswählen',''));
+   select.value=choice.chain;
+   $('chainIdField').querySelector('input').value=choice.chain==='evm'?'1':'';
+   refreshPosForm();
+  }
+  $('positionWalletMore').open=true;
+  $('walletEnabled').focus();
+ });
+ window.addEventListener('online',syncPortfolioState);
+ window.addEventListener('offline',syncPortfolioState);
  $('exportHistoryOriginal').addEventListener('click',async()=>{
   try{
    const data=await portfolioStore.historyOriginal();
@@ -4662,9 +5085,14 @@ function initEvents(){
   const input=event.target.closest('[data-position-select]');if(!input||!positionSelecting)return;
   try{selectedPositionIds=updatePositionSelection(model,selectedPositionIds,{type:'toggle',id:input.dataset.positionSelect});renderPositionSelection();}catch(error){input.checked=false;notify(error.message,true);}
  });
-$('resolveListings').addEventListener('click',openListingReview);$('addProvider').addEventListener('click',()=>{if(model.providers.length)openProvider();});$('addAccount').addEventListener('click',()=>openAccount());$('addWizard').addEventListener('click',()=>assetWizard.open({accountId:positionAccountContext()}));$('addWallet').addEventListener('click',()=>openWalletImport({accountId:positionAccountContext()}));$('addBooking').addEventListener('click',()=>openBooking());onCSVFileDrop($('bookingsPage'),files=>{
+$('resolveListings').addEventListener('click',openListingReview);$('addProvider').addEventListener('click',()=>{if(model.providers.length)openProvider();});$('addAccount').addEventListener('click',()=>openAccount());
+$('addWizard').addEventListener('click',()=>assetWizard.open({
+ accountId:positionAccountContext(),
+ manualHoldings:(account,cashOnly)=>manualHoldings(account,cashOnly,{fromPositions:true})
+}));
+$('addWallet').addEventListener('click',()=>openWalletImport({accountId:positionAccountContext()}));$('addBooking').addEventListener('click',()=>openBooking());onCSVFileDrop($('bookingsPage'),files=>{
  if($('editDialog').open)return;
- try{openCSVImport({files,openPicker:true});}catch(error){notify(error.message,true);}
+ try{$('openCSVImport').focus({preventScroll:true});openCSVImport({files});}catch(error){notify(error.message,true);}
 });$('openCSVImport').addEventListener('click',()=>{try{openCSVImport({openPicker:true});}catch(error){notify(error.message,true);}});$('refreshAll').addEventListener('click',refreshAll);
  const markEditorDirty=event=>{
   if(editor&&!editor.readOnly&&!editor.nativeCSVPreview&&!event.target.closest('[data-interest-preview]')&&event.target.matches('input, select, textarea'))editor.dirty=true;
@@ -4672,7 +5100,7 @@ $('resolveListings').addEventListener('click',openListingReview);$('addProvider'
  $('dialogFields').addEventListener('input',markEditorDirty);
  $('dialogFields').addEventListener('change',markEditorDirty);
  $('editorForm').addEventListener('submit',async e=>{
-  e.preventDefault();if(!editor||saving||editorSubmitting)return;
+  e.preventDefault();if(!editor||editor.setup||saving||editorSubmitting)return;
   editorSubmitting=true;
   const button=$('saveDialog');button.disabled=true;
   const f=new FormData(e.currentTarget),v=Object.fromEntries(f.entries());
@@ -4892,7 +5320,8 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
     ?unpackCompleteBackup(parsed):{data:parsed,configuration:null};
   const importReport={};
   const imported=safeImport(unpacked.data,{migrate:true,report:importReport});
-  if(!confirm('Backup mit '+imported.positions.length+' Positionen und '+imported.providers.length+' Anbietern wiederherstellen? Der aktuelle Datenbestand wird ersetzt.'))return;
+  const loss=model?.holdingObservations&&!retainsObservations(model,imported)?' Auch bestätigte Bestandsnachweise gehen dabei verloren.':'';
+  if(!confirm('Backup mit '+imported.positions.length+' Positionen und '+imported.providers.length+' Anbietern wiederherstellen? Der aktuelle Datenbestand wird ersetzt.'+loss))return;
   const configuration=decideImportedConfiguration(unpacked.configuration);
   openModal($('restoreProgress'));
   if(loadFailure&&portfolioStore.isIndexedDB){
@@ -4948,8 +5377,10 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
   // that package exclusively when the user has enabled full backups.
   if(window.FolioDriveBackup){
     const driveBackend={
+      getElementById:$,
       async backupGuard(){
         const current=async()=>{
+          if(isNewerPortfolioVersion())throw loadFailure;
           if(loadFailure)throw Error('Lokaler Speicher nicht lesbar. Zuerst Originaldaten sichern.');
           if(busy||saving||otherTabChangedPortfolio)throw Error('Lokaler Vorgang oder Datenkonflikt: zuerst abschließen beziehungsweise neu laden.');
           try{await portfolioStore.assertCurrent();}catch(error){
@@ -4999,6 +5430,8 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
           if(accepted)applyImportedConfiguration(accepted);
           location.reload();return;
         }
+        if(model.holdingObservations&&!retainsObservations(model,imported)&&!confirm('Dieses Backup ersetzt auch bestätigte Bestandsnachweise. Trotzdem wiederherstellen?'))
+          throw Error('Wiederherstellung abgebrochen.');
         // Before overwriting meaningful local data, offer a rollback backup.
         // On a fresh device with no holdings yet, no rollback is required.
         if(model.providers.length||model.positions.length||model.snapshots.length){
@@ -5251,23 +5684,37 @@ $('apiSettings').addEventListener('submit',async e=>{
   });
 }
 const securityCatalog=bindSecurityCatalog($('securityCatalog'),{notify});
-bindHoldingsSetup($('setupDialog'),{
+// Keep the ordinary editor available even without the optional modules
+// (including a previously cached offline app).
+function mountPreview(options){
+ let receipt;
+ options.root.textContent='Bilderkennung nicht freigeschaltet.';
+ Promise.all([import('./screenshot-preview/adapter.js'),import('./screenshot-preview/service.js')])
+  .then(([adapter,service])=>{
+   if(!options.signal.aborted)receipt=adapter.mountPreview(options,service.default);
+  }).catch(()=>{options.root.textContent='Bilderkennung nicht verfügbar.';});
+ return ()=>receipt?.();
+}
+const manualHoldings=bindHoldingsSetup($('setupDialog'),{
  getModel:()=>model,getRevision:()=>portfolioStore.revision,
- onCSV:()=>$('openCSVImport').click(),onLocal:()=>$('backupFile').click(),onDrive:openDriveSettings,
+ host:holdingsHost,onLocal:()=>$('backupFile').click(),onDrive:openDriveSettings,
  async commit(draft,baseline,revision){
   await portfolioStore.assertCurrent();
   if(busy||saving||loadFailure||revision!==portfolioStore.revision||baseline!==JSON.stringify(model))
    throw Error('Datenstand geändert oder gerade in Bearbeitung. Bitte die Einrichtung erneut öffnen.');
-  await save(draft);
+  // Reuse the existing zero-booking evidence undo, including the pristine before-image.
+  if(draft.holdingObservations?.length>(model.holdingObservations?.length||0)&&!portfolioStore.isIndexedDB)
+   throw Error('Für die gemeinsame Rücknahme bitte zuerst unter „Mehr“ den transaktionalen Speicher aktivieren.');
+  return saveBookingOperation(draft,'import',0,'Bestand gespeichert');
  },
- finish(sources){
+ finish(sources,undo){
   go(sources?'more':'dashboard',{section:sources?'#moreSources':''});
   const target=sources?$('sectionNav').querySelector('[data-section="moreSources"]'):$('totalValue');
   target.focus({preventScroll:true});
   target.scrollIntoView({block:'center',behavior:'instant'});
-  notify('Bestand gespeichert. '+(sources?'Quellen kannst du einzeln ergänzen.':'Dein Depot ist eingerichtet.'));
+  if(!undo)notify('Bestand gespeichert. '+(sources?'Quellen kannst du einzeln ergänzen.':'Dein Depot ist eingerichtet.'));
  }
-});
+},mountPreview);
 const assetWizard=createAssetWizard($('wizardDialog'),{
  getModel:()=>model,
  onWalletImport:openWalletImport,
@@ -5340,9 +5787,9 @@ function openInitialView(initial){
 }
 function initializeHeader(onStorageStatus){
 headerStatus=installHeaderStatus({
- checkStorageCurrent:async()=>{if(loadFailure||saving)return;try{await portfolioStore.assertCurrent();}catch(error){if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;else lastStorageError=String(error?.message||error);syncPortfolioState();}},
+ checkStorageCurrent:async()=>{if(loadFailure||saving)return;try{await portfolioStore.assertCurrent();}catch(error){if(isNewerPortfolioVersion(error))loadFailure=error;else if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;else lastStorageError=String(error?.message||error);syncPortfolioState();}},
  onStorageStatus,
- readStorage:()=>({saving,conflict:otherTabChangedPortfolio,error:loadFailure instanceof RestoreReadbackError?restoreReadbackHint:loadFailure?'Gespeicherter Datenstand nicht lesbar. Originaldaten zuerst sichern.':lastStorageError,displayError:lastDisplayError,indexedDB:portfolioStore.isIndexedDB}),
+ readStorage:()=>({saving,conflict:otherTabChangedPortfolio,error:isNewerPortfolioVersion()?loadFailure.message:loadFailure instanceof RestoreReadbackError?restoreReadbackHint:loadFailure?'Gespeicherter Datenstand nicht lesbar. Originaldaten zuerst sichern.':lastStorageError,displayError:lastDisplayError,indexedDB:portfolioStore.isIndexedDB}),
  onStorageHelp:()=>{if(!loadFailure){go('more',{section:'#moreData'});$('exportBackup').focus();return;}const target=$('notice');target.tabIndex=-1;target.scrollIntoView({block:'center'});target.focus();},
  onDataSettings:()=>go('more',{section:'#moreData',focusTitle:true}),
  onDriveSettings:openDriveSettings
@@ -5356,6 +5803,10 @@ $('storageMigrationSetup').classList.toggle('hidden',portfolioStore.isIndexedDB|
 // Keep a user's draft visible, but block stale writes until an explicit reload.
 // localStorage compare-before-set alone is not an atomic multi-tab lock.
 window.addEventListener('storage',event=>{
+ if(event.storageArea===localStorage&&event.key===MATURITY_REMINDER_KEY){
+  syncMaturityDates($('moreDates').open);
+  return;
+ }
  if(event.storageArea===localStorage&&event.key===SAVED_BOOKING_FILTER_KEY){
   renderSavedBookingFilter(!hasJournalBookings());
   return;
@@ -5373,8 +5824,16 @@ window.addEventListener('storage',event=>{
  notice.classList.remove('hidden');
 });
 function showRecoveryNotice(){
- if($('downloadRaw'))return;
+ if($('downloadRaw')||$('reloadPortfolio'))return;
  const notice=$('notice');notice.setAttribute('role','alert');notice.classList.remove('hidden');
+ if(isNewerPortfolioVersion()){
+  notice.textContent=loadFailure.message+' Änderungen sind gesperrt. Ungespeicherte Eingaben vor dem Neuladen sichern. ';
+  const reload=document.createElement('button');
+  reload.id='reloadPortfolio';reload.className='btn outline';reload.type='button';reload.textContent='Neu laden';
+  reload.addEventListener('click',reloadForUpdate);
+  notice.append(reload);
+  return;
+ }
  const readbackFailed=loadFailure instanceof RestoreReadbackError;
  const help=readbackFailed?'<strong>'+restoreReadbackHint+'</strong> <button class="btn outline" type="button" id="reloadPortfolio">Neu laden</button> ':
   '<strong>Gespeicherter Datenstand nicht lesbar.</strong> Änderungen sind gesperrt. Zuerst Originaldaten sichern, dann ein geprüftes Backup wiederherstellen. ';
@@ -5421,6 +5880,13 @@ function pwaUpdateShouldDefer(){
   Boolean(active&&active.matches('input, textarea, select, [contenteditable="true"]'))||
   Boolean(document.querySelector('#allocationPlanEditor:not([hidden]), #allocationSimulation:not([hidden])'))||apiSettingsHasDraft();
 }
+function reloadForUpdate(){
+ if(saving||busy||editor||document.querySelector('dialog[open]')){
+  notify('Bitte den laufenden Vorgang zuerst abschließen.',true);return;
+ }
+ if(apiSettingsHasDraft()&&!confirm('Datenquellen-Eingaben sind noch nicht gespeichert. Eingaben verwerfen und FolioLab jetzt aktualisieren?'))return;
+ location.reload();
+}
 function showPwaUpdateNotice(){
  let banner=$('pwaUpdateNotice');
  if(banner)return;
@@ -5433,13 +5899,7 @@ function showPwaUpdateNotice(){
  const button=document.createElement('button');
  button.type='button';
  button.textContent='Jetzt aktualisieren';
- button.addEventListener('click',()=>{
-  if(saving||busy||editor||document.querySelector('dialog[open]')){
-   notify('Bitte den laufenden Vorgang zuerst abschließen.',true);return;
-  }
-  if(apiSettingsHasDraft()&&!confirm('Datenquellen-Eingaben sind noch nicht gespeichert. Eingaben verwerfen und FolioLab jetzt aktualisieren?'))return;
-  location.reload();
- });
+ button.addEventListener('click',reloadForUpdate);
  banner.append(message,button);
  document.body.appendChild(banner);
 }
@@ -5514,7 +5974,7 @@ export function startApplication({initiallyHidden=false,trigger=null}={}){
  let waitingForReveal=initiallyHidden&&!loadFailure;
  if(!waitingForReveal)openInitialView(initial);
  // Keep the revision checks active without populating the backup summary.
- initializeHeader(state=>{if(!waitingForReveal)renderBackupStatus(state,{summaryOnly:true});});
+ initializeHeader(state=>{if(!waitingForReveal)renderBackupStatus(state,{summaryOnly:location.hash!=='#moreData'});});
  registerWorker();
 void checkMobileInstallation();
 window.addEventListener('pageshow',checkMobileInstallation);
@@ -5540,7 +6000,7 @@ if(getComputedStyle(startupOverlay).visibility==='visible'&&!matchMedia('(prefer
  startupOverlay.animate([{opacity:1},{opacity:0}],{duration:180,easing:'ease-out',fill:'forwards'}).finished.then(hide,hide);
 }else startupOverlay.hidden=true;
 document.querySelector('.layout').inert=false;
-if(waitingForReveal)trigger?.focus({preventScroll:true});
+if(waitingForReveal)(trigger??dashboardFocusTarget()).focus({preventScroll:true});
 else{
  showRoute({focus:Boolean(sectionHash(page))});
  if(page==='bookings'&&linkedDetailId('booking'))focusLinkedDetail();

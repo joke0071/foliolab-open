@@ -12,7 +12,13 @@ self.onmessage=async({data})=>{
  }
  if(data.model){
   try{
-   const {planBookingFileSelection}=await import('./shared-import.js');
+   const {planBookingFileSelection,mixedReviewTargets}=await import('./shared-import.js');
+   // Dispatch before drafting any journal groups. Never pass a larger set to
+   // the six-file planner or silently book the readable subset of a joint set.
+   if(mixedReviewTargets(data.model,documents)){
+    self.postMessage({planned:true,shared:true});return;
+   }
+   if(documents.length>6)throw Error('Wähle höchstens sechs CSV-Dateien zugleich. Bis zu 20 sind nur für gemeinsam zuordenbare Originalexporte verschiedener Anbieter möglich.');
    const plan=planBookingFileSelection(data.model,documents,{});
    self.postMessage({planned:true,plan,changed:plan.draft!==data.model});
   }catch(error){self.postMessage({planned:true,error:error.message});}

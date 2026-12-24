@@ -1,9 +1,10 @@
 import {belowActiveMinimum} from './position-search.js';
 import {canOpenModal,modalOpener,openModal} from './modal.js';
-import {escapeHTML,safeNumber,POSITION_CURRENCIES as currencies} from './model.js';
+import {escapeHTML,number,safeNumber,POSITION_CURRENCIES as currencies} from './model.js';
 import {cryptoChoices,loadTopCrypto,loadAllCrypto,loadFundCatalog,loadFundCatalogPersistent,searchFundCatalog} from './instrument-catalog.js';
 import {loadSecurityDirectories,searchSecurityDirectories} from './security-catalog.js';
 import {buildAssetWizardDraft,onboardingAccountFits,resolveOnboardingAccount} from './asset-wizard-core.js';
+import {depotQualifier} from './setup-holdings.js';
 import {OPENING_BOUNDARIES} from './transactions.js';
 import {createDialogDiscardGuard} from './dialog-discard.js';
 import {economicFormGuidance} from './economic-form-ui.js';
@@ -39,17 +40,30 @@ const fresh=()=>({searchMode:'local',category:'securities',kind:'etf',manual:fal
  * atomic model validation and one onCommit call.
  */
 export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,lookupPublic,onWalletImport,onCatalog,onExistingPosition}){
+ let manualHoldings,accountChanged=false;
  let state=fresh(),sequence=0,leaders=[],allCoins=[],funds=loadFundCatalog(),directories=[],cryptoLoading=false,coinFullLoading=false,dirty=false,categoryDrafts=new Map();
  const guard=createDialogDiscardGuard(dialog,{
-  isDirty:()=>dirty&&!state.saved,
+  isDirty:()=>(dirty||accountChanged)&&!state.saved,
   isBusy:()=>state.busy&&!state.saved,
   onClose:()=>{sequence++;}
  });
- const markDirty=event=>{if(event.target.matches('input:not(#wizardQuery),select:not(#wizardCategory),textarea'))dirty=true;};
+ const markDirty=event=>{
+  if(event.target.id==='wizardAccount')accountChanged=true;
+  else if(event.target.matches('input:not(#wizardQuery),select:not(#wizardCategory),textarea'))dirty=true;
+ };
  dialog.addEventListener('input',markDirty);
  dialog.addEventListener('change',markDirty);
  const $=id=>dialog.querySelector('#'+id);
- const saveLabel=()=>state.booking?'Position & Buchung speichern':'Position speichern';
+ const saveLabel=()=>{
+  if(state.booking)return 'Position & Buchung speichern';
+  if(state.category!=='securities'&&state.kind!=='cash')return 'Position speichern';
+  if(state.mode==='buy')return 'Kauf buchen';
+  if(number(state.quantity)>0){
+   if(state.kind==='cash')return state.sourceCashPositionId?'Umbuchung buchen':'Einzahlung buchen';
+   return 'Einlieferung buchen';
+  }
+  return 'Position speichern';
+ };
  const chosenAccount=()=>getModel().accounts.find(a=>a.id===state.accountId&&a.providerId===state.providerId);
  const fits=account=>onboardingAccountFits(account,state.category==='securities'?'etf':state.kind,
   state.kind==='crypto'&&state.walletEnabled,state.kind==='cash'&&state.cashCurrencyEdited?state.currency:'');
@@ -131,10 +145,11 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   const m=getModel(),provider=m.providers.find(p=>p.id===state.providerId),account=chosenAccount();
   const compatible=account&&fits(account),unresolved=state.contextInvalid||account&&!compatible;
   const providerChoices=[...m.providers.map(x=>[x.id,x.name]),['__new__','+ Neuen Anbieter anlegen']];
+  const accountLabel=a=>a.name+(security?depotQualifier(m,a):'');
   const accountChoices=m.accounts.filter(a=>fits(a)||a.id===state.accountId)
    .sort((a,b)=>Number(b.providerId===state.providerId)-Number(a.providerId===state.providerId))
-   .map(a=>[a.id,[m.providers.find(p=>p.id===a.providerId)?.name,a.name,a.currency].filter(Boolean).join(' · ')]);
-  const accountSummary=compatible?[provider?.name,account.name,account.currency].filter(Boolean).join(' · '):'Konto oder Depot auswählen';
+   .map(a=>[a.id,[m.providers.find(p=>p.id===a.providerId)?.name,accountLabel(a),a.currency].filter(Boolean).join(' · ')]);
+  const accountSummary=compatible?[provider?.name,accountLabel(account),account.currency].filter(Boolean).join(' · '):'Konto oder Depot auswählen';
   const newAccount=state.accountId==='__new__',newProvider=state.providerId==='__new__';
   const showStorage=state.accountOpen||!compatible;
   const existingCash=cash&&compatible?m.positions.find(p=>p.kind==='cash'&&p.accountId===account.id&&p.currency===state.currency&&!p.wallet?.enabled):null;
@@ -166,19 +181,22 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   const invalidCashSource=state.sourceCashPositionId&&!fundingChoices.some(([id])=>id===state.sourceCashPositionId);
   if(invalidCashSource)fundingChoices.unshift([state.sourceCashPositionId,'Bisherige Quelle passt nicht zur Währung']);
   const modes=state.booking?(cash?[['deposit','Einzahlung']]:[['buy','Kauf'],['deliver_in','Eröffnungsbestand (Einlieferung)']]):
-   (cash?[['opening','Anfangsbestand erfassen']]:[['opening','Anfangsbestand erfassen'],['buy','Kauf erfassen']]);
-  const holdings='<section class="wizard-group"><h3>Bestand erfassen</h3>'+
+   security?[['opening','Einlieferung'],['buy','Kauf']]:[['opening','Anfangsbestand erfassen'],['buy','Kauf erfassen']];
+  const holdings='<section class="wizard-group"><h3>'+(security||cash?'Buchung':'Bestand erfassen')+'</h3>'+
     (!state.booking&&!cash?'<fieldset class="wizard-mode"><legend>Art der Erfassung</legend>'+
      modes.map(([value,label])=>'<label><input type="radio" name="wizardMode" value="'+value+'"'+(state.mode===value?' checked':'')+'> '+label+'</label>').join('')+'</fieldset>':'')+
-    '<div class="field-row">'+input('wizardQuantity',cash?'Kontostand':'Stückzahl / Menge',state.quantity,'inputmode="decimal" required')+
-    input('wizardDate',buy?'Kaufdatum':'Stichtag',state.date,'type="date" required max="'+today()+'"')+'</div>'+
+    '<div class="field-row">'+input('wizardQuantity',cash?'Betrag':'Stückzahl / Menge',state.quantity,'inputmode="decimal" required')+
+    input('wizardDate',buy?'Kaufdatum':security||cash?'Buchungsdatum':'Stichtag',state.date,'type="date" required max="'+today()+'"')+'</div>'+
     (buy?'<div class="field-row">'+input('wizardUnitPrice','Kaufpreis je Stück'+(crypto?' (EUR)':state.currency?' ('+state.currency+')':''),state.unitPrice,'inputmode="decimal" required')+
       input('wizardFee','Gebühren in EUR (optional)',state.feeEUR,'inputmode="decimal"')+'</div>':'')+
     (buy&&cashChoices.length?'<label class="field"><span>Verrechnungskonto</span><select id="wizardPurchaseCash">'+opts(cashChoices,state.cashPositionId,'Verrechnung offen')+'</select></label>':'')+
-    (cash&&state.mode!=='deposit'&&fundingChoices.length?'<label class="field"><span>Startguthaben stammt aus</span><select id="wizardSourceCash">'+opts(fundingChoices,state.sourceCashPositionId,'Externe Einzahlung')+'</select></label>':'')+
+    (cash&&state.mode!=='deposit'&&fundingChoices.length?'<label class="field"><span>Herkunft des Betrags</span><select id="wizardSourceCash">'+opts(fundingChoices,state.sourceCashPositionId,'Externe Einzahlung')+'</select></label>':'')+
     (!cash?input('wizardCurrentPrice',crypto?'Aktueller Kurs in EUR (optional)':'Aktueller Kurs (optional)',state.currentPrice,'inputmode="decimal"'):'')+
     (state.currency&&state.currency!=='EUR'&&!crypto?input('wizardFX','EUR je Einheit '+state.currency,state.fxRate,'inputmode="decimal"'+(buy||cash?' required':'')):'')+
-    '<p class="small-help">'+(buy?'Kaufpreis und aktueller Marktpreis werden getrennt erfasst.':'Der Anfangsbestand ist keine historische Kaufbuchung. Unbekannte Kaufpreise bleiben unbekannt.')+'</p></section>';
+    '<p class="small-help">'+(buy?'Kaufpreis und aktueller Marktpreis werden getrennt erfasst.':
+     security?'Eine positive Menge wird als externe Einlieferung gebucht. Der Kurs ist kein Einstandspreis.':
+     cash?(state.mode!=='deposit'&&fundingChoices.length?'Wähle eine externe Einzahlung oder ein Konto für die Umbuchung.':'Ein positiver Betrag wird als externe Einzahlung gebucht.'):
+     'Der Anfangsbestand ist keine historische Kaufbuchung. Unbekannte Kaufpreise bleiben unbekannt.')+'</p></section>';
   const openingEvidence=buy||state.mode==='deposit'?'':'<section class="wizard-group"><h3>Eröffnungsnachweise</h3>'+
    '<label class="field"><span>Eröffnungsgrenze</span><select id="wizardOpeningBoundary">'+opts(OPENING_BOUNDARIES,state.openingBoundary).replace('<option value="">Bitte wählen</option>','')+'</select></label>'+
    (state.openingBoundary==='instant'?input('wizardOpeningTime','Belegter Zeitpunkt mit Zeitzone',state.openingTime,'required placeholder="2026-01-05T13:00+01:00"'):'')+
@@ -214,11 +232,19 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   const results=security||crypto?'<div id="wizardMatches" role="region" aria-label="Suchergebnisse">'+resultsMarkup()+'</div>'+
    (security?'<div id="wizardCatalogLink"'+(state.results?.length?' hidden':'')+'><button type="button" class="link-button" id="wizardCatalogManage">Wertpapierkatalog verwalten</button></div>':''):'';
   const manual=state.manual||cash||state.category==='other';
-  const fields=(state.booking?'<section class="wizard-group"><p class="small-help">Für diese Buchung wird zuerst eine Position benötigt. Position und Buchung werden gemeinsam gespeichert.</p><label class="field"><span>Buchungstyp</span><select id="wizardBookingType">'+opts(modes,state.mode,'Buchungstyp auswählen')+'</select></label></section>':'')+
-   '<section class="wizard-group"><h3>Position</h3>'+
+  const observation=(security||cash)&&state.mode==='opening'&&!state.booking&&!state.contextInvalid&&
+   manualHoldings?.(account,cash);
+  const chooseDepot=manualHoldings&&security&&!account&&state.mode==='opening'&&m.accounts.some(a=>a.type==='securities');
+  const chooseSavings=manualHoldings&&cash&&!account&&m.accounts.some(a=>a.type==='savings'&&a.currency==='EUR');
+  const fields=(observation?'<section class="wizard-group"><button type="button" class="btn tonal" id="wizardHoldings">Bestand manuell ergänzen</button>'+
+   '<p class="small-help">'+e(observation.hint)+(cash?' · Zum Stichtag, ohne Einzahlung oder Zinsbuchung.':' · Zum Stichtag, ohne Kauf oder Einlieferung.')+'</p></section>':
+   chooseSavings?'<p class="small-help">Für einen Bestand ohne Buchung unten ein leeres EUR-Sparkonto auswählen.</p>':
+   chooseDepot?'<p class="small-help">Für einen ETF-Bestand ohne Buchung unten das vorhandene Wertpapierdepot auswählen.</p>':'')+
+   (state.booking?'<section class="wizard-group"><p class="small-help">Für diese Buchung wird zuerst eine Position benötigt. Position und Buchung werden gemeinsam gespeichert.</p><label class="field"><span>Buchungstyp</span><select id="wizardBookingType">'+opts(modes,state.mode,'Buchungstyp auswählen')+'</select></label></section>':'')+
+   '<section class="wizard-group"><h3>'+(observation?(cash?'Einzahlung oder Umbuchung':'Einlieferung oder Kauf'):'Position')+'</h3>'+
    '<label class="field"><span>Kategorie</span><select id="wizardCategory">'+opts(categories,state.category).replace('<option value="">Bitte wählen</option>','')+'</select></label>'+search+
    (security||crypto?'<div class="toolbar-buttons wizard-search-actions">'+actions+
-    '<button type="button" class="btn outline" id="wizardManual" aria-expanded="'+manual+'">'+(state.picked?'Bearbeiten':'Manuell erfassen')+'</button></div>'+
+    '<button type="button" class="btn outline" id="wizardManual" aria-expanded="'+manual+'">'+(state.picked?'Bearbeiten':observation?'Stammdaten eingeben':'Manuell erfassen')+'</button></div>'+
     (state.picked?'<p class="wizard-picked-instrument">'+e([state.name,state.isin||state.symbol,state.currency].filter(Boolean).join(' · '))+'</p>':'')+results:'')+
    (manual?'<div class="wizard-manual">'+(security?'<label class="field"><span>Anlageklasse</span><select id="wizardKind">'+opts(kinds.filter(([kind])=>securities.includes(kind)),state.kind,'Anlageklasse wählen')+'</select></label>':'')+
    (!singleName&&!cash?'<div class="field-row">'+input('wizardName','Bezeichnung',state.name,'required maxlength="110"')+input('wizardSymbol','Ticker / Symbol',state.symbol,'maxlength="32"')+'</div>':'')+
@@ -233,6 +259,11 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
      state.mic&&state.currency?'Handelsplatz '+e(state.mic)+'.':'Kursversorgung und Notierung bitte prüfen.')+'</p>':'')+
    '</section>'+storage+holdings+advanced;
   shell(fields,state.booking?'Position für Buchung hinzufügen':'Position hinzufügen');
+  $('wizardHoldings')?.addEventListener('click',()=>{
+   // The chosen account follows this transition. All other edits stay guarded.
+   if(account)accountChanged=false;
+   beforeTransition(observation.open);
+  });
   $('wizardScanWallet')?.addEventListener('click',()=>{
    const accountId=chosenAccount()?.id||(state.contextInvalid?'':undefined);
    beforeTransition(()=>onWalletImport({accountId}));
@@ -354,7 +385,10 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   $('wizardAccountType')?.addEventListener('change',()=>render());
   dialog.querySelectorAll('[name=wizardMode]').forEach(el=>el.addEventListener('change',()=>{state.mode=el.value;render();}));
   for(const [id,key] of Object.entries({wizardQuantity:'quantity',wizardDate:'date',wizardUnitPrice:'unitPrice',wizardFee:'feeEUR',wizardCurrentPrice:'currentPrice',wizardFX:'fxRate',wizardOpeningBoundary:'openingBoundary',wizardOpeningTime:'openingTime',wizardOpeningMarket:'openingMarketValueEUR',wizardPurchaseCash:'cashPositionId',wizardSourceCash:'sourceCashPositionId'})){
-   $(id)?.addEventListener('input',event=>state[key]=event.target.value);
+   $(id)?.addEventListener('input',event=>{
+    state[key]=event.target.value;
+    if(key==='quantity'||key==='sourceCashPositionId')$('wizardNext').textContent=saveLabel();
+   });
   }
 
   $('wizardOpeningBoundary')?.addEventListener('change',()=>render());
@@ -517,13 +551,15 @@ export function createAssetWizard(dialog,{getModel,onCommit,lookupListings,looku
   if(target&&focusId)target.scrollIntoView({block:'nearest'});
  };
  const close=()=>guard.requestClose();
- return {open({accountId,kind,booking=false,type}={}){if(!canOpenModal(dialog)||dialog.open)return;
+ return {open({accountId,kind,booking=false,type,manualHoldings:offer}={}){if(!canOpenModal(dialog)||dialog.open)return;
    const opener=modalOpener(),m=getModel(),explicit=m.accounts.find(a=>a.id===accountId);
+   manualHoldings=offer;accountChanged=false;
    state=fresh();categoryDrafts=new Map();dirty=false;dialog.replaceChildren();funds=loadFundCatalog();sequence++;
    state.kind=kind||(['wallet','exchange'].includes(explicit?.type)?'crypto':['checking','savings'].includes(explicit?.type)?'cash':'etf');
    state.category=categoryFor(state.kind);state.booking=booking;state.mode=booking?type||'':'opening';
    [state.accountName,state.accountType]=defaultAcc(state.kind);state.providerType=defaultProviderType(state.kind);
-   const preferred=resolveOnboardingAccount(m,{accountId,kind:state.kind});
+   let preferred=resolveOnboardingAccount(m,{accountId,kind:state.kind});
+   if(!explicit&&offer&&state.category==='securities'&&depotQualifier(m,preferred))preferred=null;
    state.contextInvalid=accountId!==undefined&&!preferred;
    state.providerId=preferred?.providerId||(!m.providers.length&&!state.contextInvalid?'__new__':'');
    state.accountId=preferred?.id||(state.providerId==='__new__'?'__new__':'');

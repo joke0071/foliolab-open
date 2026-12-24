@@ -226,6 +226,7 @@ jobs:
           node tests/browser-corrupt-backup-restore.mjs
           node tests/browser-recovery-backup-limits.mjs
           node tests/browser-fin-e2e.mjs
+          node tests/browser-fin-wizard.mjs
           node tests/browser-multitab-integrity.mjs
           node tests/browser-p0-storage.mjs
           node tests/browser-atomic-storage.mjs
@@ -307,7 +308,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: foliolab-pw1.64.1-firefox-webkit-v1-${{ runner.os }}-${{ runner.arch }}
+          key: foliolab-pw1.66.1-firefox-webkit-v1-${{ runner.os }}-${{ runner.arch }}
       - &quality-cross-install
         name: Install Firefox and WebKit for cross-engine regression
         timeout-minutes: 8
@@ -330,7 +331,7 @@ jobs:
             printf '%s\n' "$security_mirror" | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null
           fi
           bash tools/playwright-noble-apt.sh
-          npm install --no-save playwright@1.64.1 axe-core@4.10.3 2>&1 | tee artifacts/gates/flh03-browser-install.log
+          npm install --no-save playwright@1.66.1 axe-core@4.10.3 2>&1 | tee artifacts/gates/flh03-browser-install.log
           DEBUG=pw:install npx playwright install --with-deps firefox webkit 2>&1 | tee -a artifacts/gates/flh03-browser-install.log
       - name: Test portfolio workflows on Firefox and WebKit
         run: |
@@ -632,7 +633,7 @@ jobs:
             printf '%s\n' "$security_mirror" | sudo tee /etc/apt/apt-mirrors-security.txt >/dev/null
           fi
           bash tools/playwright-noble-apt.sh
-          npm install --no-save playwright@1.64.1 axe-core@4.10.3 2>&1 | tee artifacts/gates/flh03-browser-install.log
+          npm install --no-save playwright@1.66.1 axe-core@4.10.3 2>&1 | tee artifacts/gates/flh03-browser-install.log
           DEBUG=pw:install npx playwright install --with-deps "$RELEASE_ENGINE" 2>&1 | tee -a artifacts/gates/flh03-browser-install.log
       - name: Verify release package UI in the selected browser
         env:
