@@ -1,4 +1,5 @@
 import {accountLiquidity,accountCashNominal,LIQUIDITY_LABELS,localToday} from './cash-terms.js';
+import {validCalendarDate} from './transactions.js';
 const dateLabel=value=>value?value.split('-').reverse().join('.'):'Nicht hinterlegt';
 const reasonLabel={
  'not-recorded':'Verfügbarkeit noch nicht angegeben',
@@ -65,6 +66,49 @@ export function bindMaturityDayChange(refresh){
   window.addEventListener('pagehide',stop,{signal});
   update();
  };
+}
+
+// Browser preferences only. A stale skip must never turn an opt-out back on.
+export const HOLDINGS_REMINDER_KEY='foliolab-open-holdings-reminder';
+export const HOLDINGS_SKIP_KEY='foliolab-open-holdings-skip';
+export function saveHoldingsReminder(action,today=localToday()){
+ if(action==='off'){
+  localStorage.removeItem(HOLDINGS_REMINDER_KEY);
+  localStorage.removeItem(HOLDINGS_SKIP_KEY);
+ }else if(action==='on'){
+  localStorage.removeItem(HOLDINGS_SKIP_KEY);
+  localStorage.setItem(HOLDINGS_REMINDER_KEY,today);
+ }else if(action==='skip'&&localStorage.getItem(HOLDINGS_REMINDER_KEY)){
+  localStorage.setItem(HOLDINGS_SKIP_KEY,today);
+ }
+}
+
+export function holdingsReminder(model,today=localToday()){
+ const off={enabled:false,due:false};
+ let start,skip;
+ try{
+  start=localStorage.getItem(HOLDINGS_REMINDER_KEY);
+  skip=localStorage.getItem(HOLDINGS_SKIP_KEY);
+ }catch{return off;}
+ if(!validCalendarDate(start)||start>today||skip!==null&&(!validCalendarDate(skip)||skip<start||skip>today))return off;
+ if(!model.positions.length)return {enabled:true,due:false};
+ // A partial confirmation dates only the evidenced rows. Never infer a
+ // portfolio-wide review from a price refresh, journal event or snapshot.
+ let latest=null;
+ const consider=day=>{
+  if(validCalendarDate(day)&&day<=today&&(!latest||day>latest))latest=day;
+ };
+ for(const row of model.holdingObservations||[])consider(row.asOf);
+ for(const row of model.openingPositions)if(row.setupObservation===true)consider(row.asOf);
+ for(const p of model.positions)consider(p.depotStatement?.date);
+ // Use local calendar labels, clamping the day to the next month's end.
+ const anchor=latest||start;
+ const date=new Date((skip&&skip>anchor?skip:anchor)+'T00:00:00Z');
+ const day=date.getUTCDate();
+ date.setUTCMonth(date.getUTCMonth()+2,0);
+ date.setUTCDate(Math.min(day,date.getUTCDate()));
+ const next=date.toISOString().slice(0,10);
+ return {enabled:true,latest,next,due:next<=today};
 }
 
 export const MATURITY_REMINDER_KEY='foliolab-open-maturity-reminder-v1';
