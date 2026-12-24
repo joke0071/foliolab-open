@@ -62,7 +62,8 @@ import {forecastAccountInterest} from './interest-account.js';
 import {interestFormMarkup,interestTermsFromForm,bindInterestForm} from './interest-ui.js';
 import {compareCurrentCashBalance} from './cash-reconciliation.js';
 import {cashTermsFromForm,localToday} from './cash-terms.js';
-import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview,renderMaturityDates,bindMaturityDayChange} from './cash-terms-ui.js';
+import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview,renderMaturityDates,bindMaturityDayChange,
+ MATURITY_REMINDER_KEY,readMaturityPreference,saveMaturityPreference,nextMaturityReminder} from './cash-terms-ui.js';
 import {specialChainHistory} from './special-chain-history.js';
 import {createUnifiedBitcoinUI} from './unified-bitcoin-ui.js';
 import {createWalletHistoryUI} from './wallet-history-ui.js';
@@ -417,7 +418,7 @@ $('summaryMonth').addEventListener('change',event=>{
 });
 function hasJournalBookings(){return Boolean(model.bookings.length||model.journalEntries.some(entry=>['adjust','correction'].includes(entry.type)));}
 function syncSectionViews(id=sectionHash(page).slice(1)){
- if(page==='more')syncMaturityDates(id==='moreDates');
+ syncMaturityDates(id==='moreDates');
  const hasBookings=hasJournalBookings();
  const empty=page==='history'?!model.positions.length&&!hasBookings:page==='bookings'&&!hasBookings;
  sectionViews.show(page,empty?'':id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'',{empty});
@@ -698,11 +699,11 @@ function syncPortfolioState(){
  $('mobilePortfolioStatus').textContent=unavailable?'Speicher nicht verfügbar':conflict?'Datenstand veraltet':saving?'Wird gespeichert …':lastStorageError?'Speicherfehler · letzte Änderung nicht gespeichert':lastDisplayError?'Daten gespeichert · Anzeige prüfen':'Lokal gespeichert';
  headerStatus?.refresh();
  $('portfolioStorageState').textContent=readbackFailed?restoreReadbackHint:unavailable?'Speicher nicht verfügbar. Keine Änderungen gespeichert.':conflict?'Datenstand veraltet. Bitte neu laden.':portfolioStore.isIndexedDB?'Transaktionale IndexedDB aktiv':'Bisheriger Browser-Speicher aktiv';
+ if(conflict||unavailable)syncMaturityDates($('moreDates').open);
  if(unavailable){
   $('totalValue').textContent='–';$('totalHint').textContent='Portfolio derzeit nicht lesbar.';$('dashboardChange').textContent='–';$('dashboardChangeHint').textContent='Portfolio derzeit nicht lesbar.';$('dashboardReview').hidden=true;
   $('onboarding').classList.add('hidden');
   $('providerSettings').textContent='Anbieter und Konten derzeit nicht verfügbar.';
-  syncMaturityDates($('moreDates').open);
   for(const id of ['dashboardPage','historyPage','positionsPage','bookingsPage']){
    const pageNode=$(id);if(!pageNode.querySelector('.portfolio-unavailable-message')){
     const message=document.createElement('p');message.className='empty portfolio-unavailable-message';
@@ -2196,12 +2197,46 @@ function providerTypeLabel(provider){
   default:return types[provider.type]||types.other;
  }
 }
-bindMaturityDayChange($('moreDates'),()=>syncMaturityDates(true));
+const watchMaturityDay=bindMaturityDayChange(()=>syncMaturityDates($('moreDates').open));
 function syncMaturityDates(open){
- const dates=loadFailure?'':renderMaturityDates(model,esc);
- $('moreDates').hidden=!dates&&!open;
- $('maturityDates').innerHTML=dates||empty(loadFailure?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.');
+ if(page!=='more'&&page!=='dashboard'){
+  watchMaturityDay(false);
+  return;
+ }
+ const preference=readMaturityPreference(),enabled=preference.lead!==null;
+ const today=localToday(),available=!loadFailure&&!otherTabChangedPortfolio;
+ watchMaturityDay(available&&(page==='dashboard'&&enabled||page==='more'&&open));
+ const hint=available&&page==='dashboard'?nextMaturityReminder(model,preference,today):'';
+ $('maturityReminderLabel').textContent=hint;
+ $('maturityReminder').hidden=!hint;
+ if(page!=='more')return;
+ const dates=available?renderMaturityDates(model,esc,today,preference):'';
+ const showPreference=available&&(Boolean(dates)||enabled);
+ $('moreDates').hidden=!showPreference&&!open;
+ $('maturityHelp').hidden=$('maturityPreference').hidden=!showPreference;
+ $('maturityLead').value=preference.lead??'';
+ const focused=document.activeElement?.closest('[data-reminder-key]')?.dataset.reminderKey;
+ $('maturityDates').innerHTML=dates||empty(!available?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.');
+ if(focused){
+  const group=[...$('maturityDates').querySelectorAll('[data-reminder-key]')].find(el=>el.dataset.reminderKey===focused);
+  (group?.querySelector('button')||$('maturityLead')).focus({preventScroll:true});
+ }
 }
+$('maturityReminder').addEventListener('click',()=>go('more',{section:'#moreDates'}));
+function updateMaturityPreference(button){
+ const lead=$('maturityLead').value;
+ try{
+  if(!loadFailure&&!otherTabChangedPortfolio){
+   saveMaturityPreference(model,lead===''?null:Number(lead),button?.closest('[data-reminder-key]').dataset.reminderKey,button?.dataset.remind);
+  }
+ }catch{notify('Erinnerung konnte in diesem Browser nicht gespeichert werden.',true);}
+ syncMaturityDates(true);
+}
+$('maturityLead').addEventListener('change',()=>updateMaturityPreference());
+$('maturityDates').addEventListener('click',event=>{
+ const button=event.target.closest('[data-remind]');
+ if(button)updateMaturityPreference(button);
+});
 const walletNativeCoins=new Map([['btc','bitcoin'],['sol','solana'],['xrp','ripple'],['1','ethereum']]);
 function walletSourceIdentity(p){
  const wallet=p.wallet;
@@ -5553,6 +5588,10 @@ $('storageMigrationSetup').classList.toggle('hidden',portfolioStore.isIndexedDB|
 // Keep a user's draft visible, but block stale writes until an explicit reload.
 // localStorage compare-before-set alone is not an atomic multi-tab lock.
 window.addEventListener('storage',event=>{
+ if(event.storageArea===localStorage&&event.key===MATURITY_REMINDER_KEY){
+  syncMaturityDates($('moreDates').open);
+  return;
+ }
  if(event.storageArea===localStorage&&event.key===SAVED_BOOKING_FILTER_KEY){
   renderSavedBookingFilter(!hasJournalBookings());
   return;
