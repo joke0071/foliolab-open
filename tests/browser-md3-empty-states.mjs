@@ -436,6 +436,17 @@ async function checkProviders(context,engine){
  const children=group.locator('[data-account-evidence]>summary');
  assert.equal(await children.count(),4);
  assert.deepEqual(await children.locator('small').allTextContents(),['Kryptobörsenkonto','Kryptobörsenkonto','Giro- oder Verrechnungskonto · EUR','Kryptobörsenkonto']);
+ const edit=page.locator('[data-action=edit-provider]').first();
+ await edit.press('Enter');await page.locator('#editDialog').waitFor();
+ assert.ok(await group.locator(':scope>summary').evaluate(async summary=>{
+  const dialog=document.getElementById('editDialog');
+  const closed=new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+  // Move focus after cancellation, before the queued native close event.
+  document.getElementById('cancelDialog').click();
+  summary.focus();
+  await closed;
+  return document.activeElement===summary;
+ }),'Provider summary keeps focus after the queued close event');
  for(const color of ['dark','light']){
   await page.locator('#deviceDisplay input[value='+color+']').click();
   for(const width of [360,412,1440]){
@@ -495,10 +506,10 @@ async function checkProviders(context,engine){
       Math.abs(parseFloat(line.width)-box.width)<1&&line.borderRadius==='2px 2px 0px 0px';
     }),tab+' centered indicator '+width);
    }
-   const edit=page.locator('[data-action=edit-provider]').first();
    assert.ok(await edit.evaluate(el=>el.offsetHeight>=48&&el.offsetWidth>=48&&getComputedStyle(el).borderRadius==='50%'));
    await edit.press('Enter');await page.locator('#editDialog').waitFor();await page.keyboard.press('Escape');
    await page.locator('#editDialog').waitFor({state:'hidden'});
+   assert.ok(await edit.evaluate(el=>document.activeElement===el),'Escape restores provider edit focus');
    for(const provider of await providers.all()){
     const trigger=provider.locator(':scope > summary');
     if(await provider.evaluate(el=>el.open))await trigger.press('Enter');

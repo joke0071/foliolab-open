@@ -5,7 +5,7 @@ import {assertFlatexSettlementOwnershipTransition,sourceDigest} from './import-i
 import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
 import {withoutRetiredSettings,retiredSettingsPresent} from './retired-providers.js';
-import {blankModel, backup, safeImport, migratePortfolio, STORE_KEY,defaultSettings} from './model.js';
+import {blankModel, backup, safeImport, migratePortfolio, storedPortfolioError, STORE_KEY,defaultSettings} from './model.js';
 
 // Transactional canonical portfolio storage; legacy staging remains explicit.
 export const PORTFOLIO_DB = 'foliolab-open-portfolio';
@@ -208,12 +208,15 @@ function assertRecord(record) {
   // accepted or overwritten. Preserve its original IndexedDB bytes.
   if(record.settings!==undefined&&record.settings!==null)portableSettings(record.settings);
   if(record.raw !== null){
+    let data;
     try{
-      const data=JSON.parse(record.raw);
+      data=JSON.parse(record.raw);
       migratePortfolio(data);
       return data;
     }
-    catch{throw Error('Gespeicherte Portfolio-Daten sind beschädigt. Keine Änderungen vorgenommen.');}
+    catch{
+      throw storedPortfolioError(data,Error('Gespeicherte Portfolio-Daten sind beschädigt. Keine Änderungen vorgenommen.'));
+    }
   }
 }
 
