@@ -189,6 +189,7 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
  saving=true;
  try{
   syncPortfolioState();
+  if(isNewerPortfolioVersion())throw loadFailure;
   if(loadFailure)throw Error('Der gespeicherte Datenstand konnte nicht geladen werden. Bitte eine Sicherung wiederherstellen.');
   if(otherTabChangedPortfolio)throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte diesen Tab neu laden, bevor du weitere Änderungen speicherst.');
   if(undoBookingId){
@@ -212,12 +213,14 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
   if(committed){displayFailure(error);return;}
   if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;
   lastStorageError=error?.name==='QuotaExceededError'?'Browserspeicher voll. Letzte Änderung nicht gespeichert.':String(error?.message||error);
+  if(isNewerPortfolioVersion(error))loadFailure=error;
   if(!loadFailure&&!importBatchReversal){try{model=await portfolioStore.reload();}catch(recoveryError){loadFailure=recoveryError;}}
   render();
   notify('Änderung nicht gespeichert: '+(error?.name==='QuotaExceededError'?'Browserspeicher voll. Bitte Backup erstellen.':String(error?.message||error)),true);
   throw error;
  }finally{saving=false;try{syncPortfolioState();if(page==='bookings'&&!loadFailure)renderBookingManagement();}catch(error){if(committed)displayFailure(error);else throw error;}}
 }
+function isNewerPortfolioVersion(error=loadFailure){return error?.code==='newer-portfolio-version';}
 function renderMarketSupply(){
  const model=valuationView();
  const {status,evidence}=marketSupplyReport(model.settings,model.positions);
@@ -583,7 +586,12 @@ function initNav(){const build=(mobile=false)=>PAGES.map(([key,label,ico])=>`<bu
  }
  go(control.dataset.go,{focusTitle:control.matches('a.logo')});
 }));const initial=new URL(location.href).searchParams.get('page')||'dashboard';go(initial,{restore:true,section:routeHash(initial)});}
-function recoveryControlAllowed(control){return control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||['downloadRaw','reloadPortfolio','recoverBackup','backupFile','driveRestoreLocal','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id);}
+function recoveryControlAllowed(control){
+ if(control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||
+    ['reloadPortfolio','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id))return true;
+ if(isNewerPortfolioVersion())return control.matches('#pwaUpdateNotice > button');
+ return ['downloadRaw','recoverBackup','backupFile','driveRestoreLocal'].includes(control.id);
+}
 // Only display calculations see temporary provider data. All edits, CAS,
 // backups, matching and Undo continue to use the canonical model.
 function valuationView(){
@@ -631,6 +639,18 @@ const settlementToggle=$('accountSettlements');
 function currentHoldings(){
  return observedHoldings(settlementView(valuationView(),showSettlements));
 }
+function offlineValueHint(positions){
+ const hint='Offline · lokale Daten';
+ let commonDate;
+ for(const p of positions){
+  const {state}=priceQuality(p);
+  if(state==='ignored')continue;
+  const date=state==='missing'?'':quoteDateLabel(p.quoteAsOf);
+  if(commonDate!==undefined&&date!==commonDate)return hint+' · Kursstände je Position';
+  commonDate=date;
+ }
+ return commonDate===undefined?hint:hint+' · Kursstand '+(commonDate||'unbekannt');
+}
 function showDashboardValue(aggregate,onlySettlements=false){
  if(onlySettlements){
   $('dashboardValueLabel').textContent='Aktueller Wert';
@@ -642,7 +662,8 @@ function showDashboardValue(aggregate,onlySettlements=false){
  $('dashboardValueLabel').textContent=label;
  $('totalValue').textContent=aggregate.value;
  const note=aggregate.note||'',prefix=label+' · ';
- $('totalHint').textContent=note.startsWith(prefix)?note.slice(prefix.length):note;
+ const offline=globalThis.navigator?.onLine===false?offlineValueHint(currentHoldings().positions):'';
+ $('totalHint').textContent=[offline,note.startsWith(prefix)?note.slice(prefix.length):note].filter(Boolean).join(' · ');
 }
 function syncPortfolioState(){
  const model=valuationView();
@@ -685,7 +706,7 @@ function syncPortfolioState(){
   for(const id of ['dashboardPage','historyPage','positionsPage','bookingsPage']){
    const pageNode=$(id);if(!pageNode.querySelector('.portfolio-unavailable-message')){
     const message=document.createElement('p');message.className='empty portfolio-unavailable-message';
-    message.textContent=readbackFailed?restoreReadbackHint:'Portfolio derzeit nicht lesbar. Sichere zuerst die Originaldaten und verwende dann die kontrollierte Wiederherstellung oben.';pageNode.prepend(message);
+    message.textContent=isNewerPortfolioVersion()?loadFailure.message:readbackFailed?restoreReadbackHint:'Portfolio derzeit nicht lesbar. Sichere zuerst die Originaldaten und verwende dann die kontrollierte Wiederherstellung oben.';pageNode.prepend(message);
    }
   }
   showRecoveryNotice();
@@ -1668,10 +1689,18 @@ function openPortfolioRemoval(request,preview=request.linked?previewLinkedPortfo
   (preview.detached-preview.incoming===1?' wird':'en werden')+' gelöst. Die Gegenbuchung bleibt erhalten.');
  if(preview.unknownSales)hints.push(preview.unknownSales+' spätere'+(preview.unknownSales===1?'r Verkauf behält':' Verkäufe behalten')+
   ' Menge und Erlös. Einstand und realisierter Gewinn werden als UNKNOWN ausgewiesen, soweit die Basis fehlt.');
- const descriptions=preview.items.map(item=>item.name||[item.date,TX_TYPES[item.type],item.positionName].filter(Boolean).join(' · '));
- const names=descriptions.map(name=>'<li>'+esc(name)+'</li>').join('');
- const items=descriptions.length>8?'<details id="positionRemovalItems"><summary>'+descriptions.length+
-  ' ausgewählte Einträge</summary><ul>'+names+'</ul></details>':'<ul id="positionRemovalItems">'+names+'</ul>';
+ const matching=request.kind==='position'&&positionSelecting?new Set(positionMatchingIds):
+  request.kind==='booking'&&bookingSelecting?new Set(bookingMatchingIds):null;
+ const hidden=matching?preview.items.filter(item=>!matching.has(item.id)).length:0;
+ const accounts=hidden?new Map(model.accounts.map(a=>[a.id,a.name])):null;
+ const names=preview.items.map(item=>{
+  const name=item.name||[item.date,TX_TYPES[item.type],item.positionName].filter(Boolean).join(' · ');
+  const detail=hidden?[accounts.get(item.accountId),!matching.has(item.id)&&'ausgeblendet','ID '+item.id].filter(Boolean).join(' · '):'';
+  return '<li>'+esc(name)+(detail?' · '+esc(detail):'')+'</li>';
+ }).join('');
+ const items=(hidden?'<p><strong>'+preview.items.length+' ausgewählt · '+hidden+' außerhalb des aktuellen Filters</strong></p>':'')+
+  (preview.items.length>8?'<details id="positionRemovalItems"><summary>'+preview.items.length+
+  ' ausgewählte Einträge</summary><ul>'+names+'</ul></details>':'<ul id="positionRemovalItems">'+names+'</ul>');
  if(preview.blocks?.length){
   showDialog(title,'LÖSCHEN',items+'<p>Löschen gesperrt. Prüfe die betroffenen Verknüpfungen.</p><ul id="linkedRemovalConflicts">'+
    preview.blocks.map(removalConflictMarkup).join('')+'</ul>',null,{readOnly:true});
@@ -2295,21 +2324,25 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  const hasPortfolioEntries=Boolean(model.providers.length||model.accounts.length||model.positions.length||
   model.bookings.length||model.journalEntries.length);
  const hasLocalData=hasPortfolioEntries;
- const state=hasLocalData?(latest?(changes?'due':'saved'):'open'):'empty';
+ const failedUpload=remote.configured&&remote.lastBackupFailed;
+ const due=changes||(failedUpload&&driveBackupAt===latest);
+ const state=hasLocalData?(latest?(due?'due':'saved'):'open'):'empty';
  const system=$('systemHeader');
  system.dataset.storage=storageState;
  system.dataset.backup=state;
  const storageLabel={saved:hasLocalData?'Lokale Daten aktiv':'Noch keine lokalen Portfoliodaten',saving:'Speichert lokal',warning:'Speicher prüfen',error:'Speicherfehler',conflict:'Speicherkonflikt'}[storageState]||'Speicher wird geprüft';
  const storageTone=storageState==='saved'&&hasLocalData?'ok':['error','warning','conflict'].includes(storageState)?'open':'idle';
- const backupLabel=state!=='saved'?'Backup offen':driveBackupAt===latest?'Backup gesichert':'Backup erstellt';
+ const backupLabel=state!=='saved'?(failedUpload?'Backup-Fehler':'Backup offen'):driveBackupAt===latest?'Backup gesichert':'Backup erstellt';
  const localBackupLabel=!hasLocalData?'Keine lokalen Portfoliodaten':localBackupAt?'Zum Download erstellt am '+date.toLocaleDateString('de-AT'):'Noch kein lokales Backup erstellt';
  const connected=remote.connected&&remote.ready&&remote.vaultConfigured&&!remote.error&&!remote.offline;
  const driveSaved=connected&&driveBackupAt>0&&driveBackupAt===latest&&!remote.due&&state==='saved';
- const driveLabel=driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):remote.error?'Drive-Status prüfen':remote.offline?'Offline':remote.connected?'Ordner oder Backup-Passwort prüfen':'Nicht verbunden';
+ const driveLabel=remote.configured===false?'Nicht eingerichtet':failedUpload?'Sicherung fehlgeschlagen':
+  driveSaved?'Verbunden und aktuell gesichert':connected?'Verbunden · '+(driveBackupAt?'Sicherung prüfen':'Noch keine Drive-Sicherung'):
+  remote.error?'Drive-Status prüfen':remote.offline?'Offline':remote.connected?'Ordner oder Backup-Passwort prüfen':'Nicht verbunden';
  const stations=[
   ['headLocalStorage','Lokal',storageLabel,storageTone],
   ['headLocalBackup',backupLabel,localBackupLabel,localBackupAt?'ok':'open'],
-  ['headDriveStorage','Drive',driveLabel,connected?'ok':'idle']
+  ['headDriveStorage','Drive',driveLabel,failedUpload?'open':connected?'ok':'idle']
  ];
  for(const [id,label,description,tone] of stations){
   const station=$(id);
@@ -2324,13 +2357,17 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
 
  syncBackupHeaderAction();
  if(summaryOnly||element.classList.contains('lab-loading'))return;
- element.textContent=value&&Number.isFinite(date.getTime())
+ const localStatus=value&&Number.isFinite(date.getTime())
   ?'Zuletzt für einen Download erstellt: '+date.toLocaleDateString('de-AT')+' · '+date.toLocaleTimeString('de-AT',{hour:'2-digit',minute:'2-digit'})+'. Prüfe, ob du die Datei sicher abgelegt hast.'
+  :driveBackupAt?'Noch kein lokales Backup erstellt.'
   :hasLocalData?'Noch kein Backup erstellt. Sichere deine lokalen Daten regelmäßig.':'Noch kein Backup erstellt.';
- if(model.holdingObservations)
-  element.textContent+=' Diese Sicherung enthält Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 8. Ältere Versionen können sie nicht öffnen.';
- else if(model.openingPositions.some(o=>o.setupObservation))
-  element.textContent+=' Diese Sicherung enthält Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 7. Ältere Versionen können sie nicht öffnen.';
+ const lastDrive=driveBackupAt?'Letzte erfolgreiche Drive-Sicherung: '+new Date(driveBackupAt).toLocaleString('de-AT')+'.':'';
+ const setupHint=model.holdingObservations
+  ?'Diese Sicherung enthält Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 8. Ältere Versionen können sie nicht öffnen.'
+  :model.openingPositions.some(o=>o.setupObservation)
+  ?'Neue Sicherungen enthalten Bestandsnachweise. Zum Wiederherstellen benötigst du FolioLab mit Unterstützung für Datenversion 7. Ältere Versionen können sie nicht öffnen.':'';
+ const text=[failedUpload?'Drive-Sicherung fehlgeschlagen.':'',lastDrive,localStatus,setupHint].filter(Boolean).join(' ');
+ if(element.textContent!==text)element.textContent=text;
 }
 let dialogOpener=null,editorSubmitting=false;
 // One modal and one discard guard. A step owns its transient data until
@@ -2379,11 +2416,13 @@ const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{
   editor=null;
   const opener=dialogOpener;dialogOpener=null;
   if(routeChanged)return;
-  if(opener?.dataset.action==='linked-object-bookings'){
+  if(['linked-object-bookings','edit-provider'].includes(opener?.dataset.action)){
    // The modal restores focus when it closes. Its queued close event must
    // preserve a subsequent move to another control.
    const focused=document.activeElement;
    if(focused&&focused!==document.body&&focused!==opener&&!$('editDialog').contains(focused))return;
+  }
+  if(opener?.dataset.action==='linked-object-bookings'){
    if(!opener.isConnected&&page==='positions'){
     const row=$('positionList').querySelector('[data-position-id="'+CSS.escape(opener.dataset.id)+'"]');
     const detail=row?.querySelector('.position-detail-actions:not([hidden]) .holding-expand');
@@ -2400,7 +2439,7 @@ const dialogSaveLabel=title=>title.startsWith('Anbieter')?'Anbieter speichern'
  :title.startsWith('Wallet')?'Coins hinzufügen'
  :title.startsWith('CSV')?'Buchungen importieren':'Speichern';
 function showDialog(title,kicker,html,onSave,{readOnly=false}={}){
- if(loadFailure&&!readOnly){notify('Portfolio nicht lesbar. Bitte zuerst Originaldaten sichern und wiederherstellen.',true);return;}
+ if(loadFailure&&!readOnly){notify(isNewerPortfolioVersion()?loadFailure.message:'Portfolio nicht lesbar. Bitte zuerst Originaldaten sichern und wiederherstellen.',true);return;}
  if(!canOpenModal($('editDialog'))||($('editDialog').open&&editor?.setup))return;
  releaseSetup();
  editor?.cancelCSVAnalysis?.();
@@ -4443,6 +4482,7 @@ function readDriveConfig(){
  return portableDrivePreferences({clientId:prefs.clientId??'',mode:prefs.mode??'off',retention:prefs.retention??3});
 }
 async function readBackupData(includeHistory=false){
+ if(isNewerPortfolioVersion())throw loadFailure;
  if(loadFailure)throw Error('Lokaler Speicher beschädigt. Zuerst die Originaldaten sichern.');
  if(saving)throw Error('Ein Speichervorgang läuft bereits. Bitte Vorgang abschließen.');
  const scope={includeHistory,omitRetiredTotals:true};
@@ -4667,6 +4707,8 @@ function syncApiSettingsForm(){
  if(rpc?.type==='text')rpc.closest('.credential-control')?.querySelector('.credential-toggle')?.click();
 }
 function initEvents(){
+ window.addEventListener('online',syncPortfolioState);
+ window.addEventListener('offline',syncPortfolioState);
  $('exportHistoryOriginal').addEventListener('click',async()=>{
   try{
    const data=await portfolioStore.historyOriginal();
@@ -5028,6 +5070,7 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
     const driveBackend={
       async backupGuard(){
         const current=async()=>{
+          if(isNewerPortfolioVersion())throw loadFailure;
           if(loadFailure)throw Error('Lokaler Speicher nicht lesbar. Zuerst Originaldaten sichern.');
           if(busy||saving||otherTabChangedPortfolio)throw Error('Lokaler Vorgang oder Datenkonflikt: zuerst abschließen beziehungsweise neu laden.');
           try{await portfolioStore.assertCurrent();}catch(error){
@@ -5428,9 +5471,9 @@ reflectTopScroll();
 installDashboardAmountSizing();
 initNav();initEvents();installCredentialVisibility();
 headerStatus=installHeaderStatus({
- checkStorageCurrent:async()=>{if(loadFailure||saving)return;try{await portfolioStore.assertCurrent();}catch(error){if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;else lastStorageError=String(error?.message||error);syncPortfolioState();}},
- onStorageStatus:state=>renderBackupStatus(state,{summaryOnly:true}),
- readStorage:()=>({saving,conflict:otherTabChangedPortfolio,error:loadFailure instanceof RestoreReadbackError?restoreReadbackHint:loadFailure?'Gespeicherter Datenstand nicht lesbar. Originaldaten zuerst sichern.':lastStorageError,displayError:lastDisplayError,indexedDB:portfolioStore.isIndexedDB}),
+ checkStorageCurrent:async()=>{if(loadFailure||saving)return;try{await portfolioStore.assertCurrent();}catch(error){if(isNewerPortfolioVersion(error))loadFailure=error;else if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;else lastStorageError=String(error?.message||error);syncPortfolioState();}},
+ onStorageStatus:state=>renderBackupStatus(state,{summaryOnly:location.hash!=='#moreData'}),
+ readStorage:()=>({saving,conflict:otherTabChangedPortfolio,error:isNewerPortfolioVersion()?loadFailure.message:loadFailure instanceof RestoreReadbackError?restoreReadbackHint:loadFailure?'Gespeicherter Datenstand nicht lesbar. Originaldaten zuerst sichern.':lastStorageError,displayError:lastDisplayError,indexedDB:portfolioStore.isIndexedDB}),
  onStorageHelp:()=>{if(!loadFailure){go('more',{section:'#moreData'});$('exportBackup').focus();return;}const target=$('notice');target.tabIndex=-1;target.scrollIntoView({block:'center'});target.focus();},
  onDataSettings:()=>go('more',{section:'#moreData',focusTitle:true}),
  onDriveSettings:openDriveSettings
@@ -5460,8 +5503,16 @@ window.addEventListener('storage',event=>{
  notice.classList.remove('hidden');
 });
 function showRecoveryNotice(){
- if($('downloadRaw'))return;
+ if($('downloadRaw')||$('reloadPortfolio'))return;
  const notice=$('notice');notice.setAttribute('role','alert');notice.classList.remove('hidden');
+ if(isNewerPortfolioVersion()){
+  notice.textContent=loadFailure.message+' Änderungen sind gesperrt. Ungespeicherte Eingaben vor dem Neuladen sichern. ';
+  const reload=document.createElement('button');
+  reload.id='reloadPortfolio';reload.className='btn outline';reload.type='button';reload.textContent='Neu laden';
+  reload.addEventListener('click',reloadForUpdate);
+  notice.append(reload);
+  return;
+ }
  const readbackFailed=loadFailure instanceof RestoreReadbackError;
  const help=readbackFailed?'<strong>'+restoreReadbackHint+'</strong> <button class="btn outline" type="button" id="reloadPortfolio">Neu laden</button> ':
   '<strong>Gespeicherter Datenstand nicht lesbar.</strong> Änderungen sind gesperrt. Zuerst Originaldaten sichern, dann ein geprüftes Backup wiederherstellen. ';
@@ -5507,6 +5558,13 @@ function pwaUpdateShouldDefer(){
   Boolean(active&&active.matches('input, textarea, select, [contenteditable="true"]'))||
   Boolean(document.querySelector('#allocationPlanEditor:not([hidden]), #allocationSimulation:not([hidden])'))||apiSettingsHasDraft();
 }
+function reloadForUpdate(){
+ if(saving||busy||editor||document.querySelector('dialog[open]')){
+  notify('Bitte den laufenden Vorgang zuerst abschließen.',true);return;
+ }
+ if(apiSettingsHasDraft()&&!confirm('Datenquellen-Eingaben sind noch nicht gespeichert. Eingaben verwerfen und FolioLab jetzt aktualisieren?'))return;
+ location.reload();
+}
 function showPwaUpdateNotice(){
  let banner=$('pwaUpdateNotice');
  if(banner)return;
@@ -5519,13 +5577,7 @@ function showPwaUpdateNotice(){
  const button=document.createElement('button');
  button.type='button';
  button.textContent='Jetzt aktualisieren';
- button.addEventListener('click',()=>{
-  if(saving||busy||editor||document.querySelector('dialog[open]')){
-   notify('Bitte den laufenden Vorgang zuerst abschließen.',true);return;
-  }
-  if(apiSettingsHasDraft()&&!confirm('Datenquellen-Eingaben sind noch nicht gespeichert. Eingaben verwerfen und FolioLab jetzt aktualisieren?'))return;
-  location.reload();
- });
+ button.addEventListener('click',reloadForUpdate);
  banner.append(message,button);
  document.body.appendChild(banner);
 }
