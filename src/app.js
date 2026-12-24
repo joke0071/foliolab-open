@@ -1191,7 +1191,6 @@ function historyPeriodLabel(){
 function renderLocalBenchmark(days){
  if(page!=='history'||$('localBenchmark').classList.contains('section-obscured'))return;
  syncChartPeriodButtons($('benchmarkPeriods'),'data-benchmark-range',range);
- $('benchmarkPeriodLabel').textContent='Gewählt: '+historyPeriodLabel();
  const series=model.localBenchmarks??[], select=$('localBenchmarkSelect');
  const priceLabel=reference=>benchmarkPriceTypes[reference.priceType]+' laut CSV';
  const entries=series.map(reference=>[localBenchmarkId(reference),reference.name+' · '+reference.symbol+' / '+reference.mic+' / '+reference.currency+' · '+priceLabel(reference)]);
@@ -1211,6 +1210,8 @@ function renderLocalBenchmark(days){
  ].filter(Boolean).join(' · '):'';
  const compared=selected?localBenchmarkComparison(model,days,selected):null;
  chart.hidden=!compared?.portfolio.length;
+ $('benchmarkPeriodLabel').textContent='Gewählt: '+historyPeriodLabel()+
+  (chart.hidden?'':' · Start mit dem ersten gemeinsam belegten Schlusskurs');
  chart.innerHTML=chart.hidden?'':drawInteractiveChart(compared.portfolio,{
   money:value=>benchmarkNumber.format(value),esc,dateLabel,axisDateLabel:calendarDateLabel,
   axisFormat:value=>benchmarkNumber.format(value),comparison:compared.reference,comparisonLabel:selected.name,
