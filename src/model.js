@@ -1,3 +1,4 @@
+import {validateHoldingObservations} from './holding-observations.js';
 import {applyRetainedCashEvidence} from './csv-holdings.js';
 import {validateCSVTemplates} from './csv-template.js';
 import {validateAllocationPlan} from './allocation-plan.js';
@@ -212,12 +213,26 @@ const uniqueIds=(array,label)=>{const ids=new Set();for(const x of array){if(!x.
 // Protect only serialized setup observations. In memory the archive, source
 // and journal contracts retain their own versions and validation rules.
 export const SETUP_DATA_VERSION=7;
+export const OBSERVATION_DATA_VERSION=8;
 const hasSetup=data=>Array.isArray(data?.openingPositions)&&data.openingPositions.some(o=>o?.setupObservation===true);
 export function storedPortfolio(data){
- if(!hasSetup(data)||data.version===SETUP_DATA_VERSION)return data;
+ if(data.holdingObservations!==undefined&&data.version!==OBSERVATION_DATA_VERSION){
+  const base=decodedPortfolio(data);
+  return {...base,version:OBSERVATION_DATA_VERSION,observationBaseVersion:base.version};
+ }
+ if(!hasSetup(data)||data.version===SETUP_DATA_VERSION||data.version===OBSERVATION_DATA_VERSION)return data;
  return {...data,version:SETUP_DATA_VERSION,setupBaseVersion:data.version};
 }
 function decodedPortfolio(data){
+ if(data?.version===OBSERVATION_DATA_VERSION){
+  const {observationBaseVersion,...rest}=data;
+  if(![3,4,5,6].includes(observationBaseVersion)||!data.holdingObservations||
+     data.setupBaseVersion!==undefined||data.journalHistoryVersion!==JOURNAL_HISTORY_VERSION)
+   throw Error('Bestandsnachweise unvollständig. Bitte eine unveränderte Sicherung verwenden.');
+  return {...rest,version:observationBaseVersion};
+ }
+ if(data?.observationBaseVersion!==undefined||data?.version===SETUP_DATA_VERSION&&data.holdingObservations!==undefined)
+  throw Error('Widersprüchliche Datenversion der Bestandsnachweise.');
  if(data?.version!==SETUP_DATA_VERSION){
   if(data?.setupBaseVersion!==undefined)throw Error('Widersprüchliche Datenversion des Bestandsnachweises.');
   return data;
@@ -231,6 +246,11 @@ function decodedPortfolio(data){
 /** Opt into a future-rejecting format before introducing economic/source contracts older clients would drop. */
 export function assertDataVersion(model){
  model=decodedPortfolio(model);
+ if(model?.holdingObservations!==undefined){
+  if(model.journalHistoryVersion!==JOURNAL_HISTORY_VERSION||model.positions.some(p=>p.observation))
+   throw Error('Bestandsnachweis benötigt das unveränderte Journal.');
+  validateHoldingObservations(model);
+ }
  if(model?.version===6){validateCSVSourceState(model.csvSourceState,model);return;}
  if(model?.csvSourceState!==undefined)throw Error('CSV-Quellenbindungen benötigen Datenversion 6.');
  if(![3,4,5].includes(model?.version)||(model.version!==5&&(model.version===4)!==(model.bookingPresentation!==undefined))||(hasUnifiedBitcoinState(model)||hasBitpandaWithdrawals(model)||hasKrakenEthereumState(model)||hasKrakenSolanaState(model)||hasFlatexNetState(model))!==(model.version===5))throw Error('Datenversion und geschützte Import-/Archivmetadaten widersprechen sich.');
@@ -438,6 +458,10 @@ export function safeImport(raw,{migrate=false,report=null}={}){
   if(archiveFormat)m.version=4;
   if(unifiedFormat)m.version=5;
   if(sourceFormat){m.version=6;m.csvSourceState=raw.csvSourceState;}
+  if(raw.holdingObservations!==undefined){
+   if(raw.version!==3)throw Error('Bestandsnachweise benötigen ein unterstütztes Datenformat.');
+   m.holdingObservations=structuredClone(raw.holdingObservations);
+  }
   assertDataVersion(m);
   if(raw.csvTemplates!==undefined)m.csvTemplates=validateCSVTemplates(raw.csvTemplates,m);
   if(sourceFormat)m.csvSourceState=structuredClone(m.csvSourceState);
@@ -465,6 +489,14 @@ export function migratePortfolio(raw){
  return {model,message:skippedTotalMessage(skipped,{empty:!model.positions.length&&!model.bookings.length})};
 }
 export function backup(model,{includeHistory=false,omitRetiredTotals=false}={}){assertDataVersion(model);if(model.csvTemplates!==undefined)validateCSVTemplates(model.csvTemplates,model);validateUnpricedUSDTransfers(model);validateKrakenMixedAllocations(model);validateKrakenFiatExchanges(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings={...defaultSettings(),allocationPlan:validateAllocationPlan(model.settings?.allocationPlan)};if(omitRetiredTotals)omitLegacyPortfolioTotals(copy);return JSON.stringify(storedPortfolio(copy),null,2);}
+export function storedPortfolioError(data,cause){
+ // Only classify rejected records. A newer revision alone says nothing about the format.
+ if(Number.isSafeInteger(data?.version)&&data.version>OBSERVATION_DATA_VERSION){
+  const error=Error(`Datenversion ${data.version} benötigt eine neuere FolioLab-Version. Bitte FolioLab aktualisieren und diesen Tab neu laden.`);
+  return Object.assign(error,{code:'newer-portfolio-version'});
+ }
+ return cause;
+}
 /** Daten niemals stillschweigend durch ein leeres Portfolio ersetzen, wenn der Speicher fehlerhaft ist. */
 const observedStorage=new WeakMap();
 export function load(storage=globalThis.localStorage){
@@ -473,7 +505,9 @@ export function load(storage=globalThis.localStorage){
   const parsed=JSON.parse(raw);
   // Before a v1 -> v2 migration preserve exactly the original bytes for local recovery.
   if(parsed?.version===1||parsed?.version===2){const key=STORE_KEY+'-premigration-v'+parsed.version;if(!storage.getItem(key))storage.setItem(key,raw);}
-  const result=migratePortfolio(parsed).model;
+  let result;
+  try{result=migratePortfolio(parsed).model;}
+  catch(error){throw storedPortfolioError(parsed,error);}
   if(parsed.journalHistoryVersion!==JOURNAL_HISTORY_VERSION){
    const key=STORE_KEY+'-pre-journal-history';
    if(storage.getItem(key)===null)storage.setItem(key,raw);
@@ -511,7 +545,9 @@ export function escapeHTML(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'
 export function retireLegacyProviderCredentials(storage=globalThis.localStorage){
  const raw=storage.getItem(STORE_KEY);if(raw===null)return false;
  const parsed=JSON.parse(raw);
- if(!retiredSettingsPresent(parsed.settings))return false;safeImport(parsed);
+ if(!retiredSettingsPresent(parsed.settings))return false;
+ try{safeImport(parsed);}
+ catch(error){throw storedPortfolioError(parsed,error);}
  const cleaned=JSON.stringify({...parsed,settings:withoutRetiredSettings(parsed.settings)});
  if(storage.getItem(STORE_KEY)!==raw)throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
  storage.setItem(STORE_KEY,cleaned);observedStorage.set(storage,cleaned);return true;

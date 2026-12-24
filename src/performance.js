@@ -2,7 +2,7 @@ import {transferValuationIssue} from './transactions.js';
 import {units,exact} from './decimal.js';
 import {registryCoin} from './asset-registry.js';
 import {historicalEURValue,historicalPositionMarket} from './historical-position-value.js';
-import {projectHistoricalPortfolio} from './historical-portfolio-value.js';
+import {projectHistoricalPortfolio,evidencedClose} from './historical-portfolio-value.js';
 import {bitpandaSwapLegIds} from './bitpanda-withdrawal-evidence.js';
 /** Investor cashflow sign convention: deposits are negative, withdrawals positive. */
 export function xirr(flows){
@@ -60,7 +60,7 @@ export function verifiedClose(day){
 }
 function periodSamples(model,start,end,samples){
  if(samples)return samples;
- try{return projectHistoricalPortfolio(model).days.filter(day=>day.date>=start&&day.date<=end);}
+ try{return projectHistoricalPortfolio(model).days.filter(day=>day.date>=start&&day.date<=end).map(evidencedClose);}
  catch{return [];}
 }
 /** An import without a counterpart is not by itself proof of an external contribution. */

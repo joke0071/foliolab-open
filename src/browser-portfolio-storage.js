@@ -1,3 +1,4 @@
+import {retainsObservations} from './holding-observations.js';
 import {portableSettings} from './complete-backup.js';
 /**
  * Canonical IndexedDB for new installations; consented legacy migration.
@@ -202,6 +203,8 @@ export class PortfolioStorage {
     if(this.storage.getItem(MODE_KEY)===MODE_VALUE)throw Error('Speichermodus wurde in einem anderen Tab geändert. Bitte neu laden.');
     if(this.legacyRaw===undefined||this.storage.getItem(STORE_KEY)!==this.legacyRaw)
      throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte Daten neu laden.');
+    if(csvImport!==null&&this.legacyRaw&&!retainsObservations(JSON.parse(this.legacyRaw),draft))
+     throw Error('Vorhandene Bestandsnachweise würden verloren gehen.');
     persist(draft,this.storage);
     this.legacyRaw=this.storage.getItem(STORE_KEY);
    });

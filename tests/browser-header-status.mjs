@@ -73,8 +73,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     if(url.origin!=='https://www.googleapis.com')return originalFetch(input,options);
     const method=String(options.method||input.method||'GET').toUpperCase(),remote=window.__syntheticDrive,q=url.searchParams.get('q')||'';
     let data;
-    if(method==='POST'&&url.pathname==='/upload/drive/v3/files'){remote.uploads++;remote.postBody=await options.body.text();data={id:'syntheticBackup123456'};}
+    if(method==='POST'&&url.pathname==='/upload/drive/v3/files'){
+     remote.uploads++;remote.postBody=await options.body.text();
+     if(remote.rejectUpload)return new Response(null,{status:403});
+     data={id:'syntheticBackup123456'};
+    }
     else if(method==='GET'&&url.pathname==='/drive/v3/files/syntheticFolder123456')data={id:'syntheticFolder123456',name:'SYNTHETIC header backup',mimeType:'application/vnd.google-apps.folder',capabilities:{canAddChildren:true,canListChildren:true}};
+    else if(method==='GET'&&q.includes('in parents')&&remote.expireList)return new Response(null,{status:401});
     else if(method==='GET'&&q.includes('in parents'))data={files:remote.uploads?[{id:'syntheticBackup123456',name:'FolioLab-2026-10-31T08-00-00-000Z.encrypted.json',createdTime:'2026-10-31T08:00:00Z',capabilities:{canDownload:true}}]:[]};
     else throw Error('Unmodeled SYNTHETIC Google request '+method+' '+url.pathname);
     return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
@@ -122,6 +127,58 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await ctx.setOffline(true);await p.waitForFunction(()=>document.querySelector('[data-header-status=drive]')?.dataset.state==='offline');assert.equal(await button('drive').getAttribute('data-state'),'offline');await openStorage();assert.match(await p.locator('#headerStatusBody').innerText(),/IndexedDB gespeichert/);await closeStatus();await ctx.setOffline(false);
   assert.equal(await uploads(),1,'foreground/online does not repeat completed start backup');
   assert.equal(await p.locator('#sidebarPortfolioStatus').getAttribute('hidden'),'','offline local success remains compact');
+  // UX02 #693: retain the failure through offline and the subsequent list refresh.
+  for(const [width,dirty] of [[320,false],[390,true]]){
+   await p.setViewportSize({width,height:560});
+   if(dirty){
+    await p.locator('#systemAccountCount').click();
+    await p.locator('#addProvider').click();await p.locator('#editorForm [name=name]').fill('SYNTHETIC pending change');
+    await p.locator('#saveDialog').click();await p.locator('#editDialog').waitFor({state:'hidden'});await ready();
+    before=await record();
+   }
+   assert.equal(await p.locator('#headBackup').innerText(),dirty?'Backup offen':'Backup gesichert');
+   const previous=await p.evaluate(()=>window.FolioDriveBackup.getStatus().lastBackupAt),count=await uploads();
+   const date=await p.evaluate(at=>new Date(at).toLocaleString('de-AT'),previous);
+   await p.locator('#headDriveStorage').click();
+   await p.evaluate(()=>{window.__syntheticDrive.rejectUpload=true;});
+   await p.locator('#driveSaveNow').click();
+   await p.waitForFunction(()=>!window.FolioDriveBackup.getStatus().busy);
+   assert.match(await p.locator('#driveBackupStatus').innerText(),/Backup fehlgeschlagen: .*403/);
+   assert.equal(await p.locator('#headBackup').innerText(),'Backup-Fehler');
+   await p.locator('#headLocalBackup').click();
+   assert.equal(await uploads(),count+1);
+   for(const offline of [true,false]){
+    await ctx.setOffline(offline);
+    await p.waitForFunction(expected=>{
+     const s=window.FolioDriveBackup.getStatus();
+     const headerOffline=document.querySelector('[data-header-status=drive]').dataset.state==='offline';
+     return s.offline===expected&&headerOffline===expected&&!s.busy;
+    },offline);
+    assert.equal(await p.locator('#headBackup').innerText(),'Backup-Fehler');
+    assert.equal(await p.locator('#headLocalStorage').getAttribute('data-state'),'ok');
+    assert.match(await p.locator('#headDriveStorage').getAttribute('aria-label'),/Sicherung fehlgeschlagen/);
+    const detail=await p.locator('#backupStatus').innerText();
+    assert.match(detail,/Drive-Sicherung fehlgeschlagen/);
+    assert.ok(detail.includes('Letzte erfolgreiche Drive-Sicherung: '+date));
+    assert.equal(await p.evaluate(()=>window.FolioDriveBackup.getStatus().lastBackupAt),previous);
+    assert.deepEqual(await record(),before);
+    assert.equal(await uploads(),count+1,'status and network transitions never repeat the upload');
+   }
+   await p.locator('#headDriveStorage').click();
+   assert.match(await p.locator('#driveBackupStatus').innerText(),/fehlgeschlagen/);
+   // UX03 #692: in the second case the post-upload listing alone expires.
+   await p.evaluate(expireList=>{Object.assign(window.__syntheticDrive,{rejectUpload:false,expireList});},dirty);
+   await p.locator('#driveSaveNow').click();
+   await p.waitForFunction(()=>!window.FolioDriveBackup.getStatus().busy);
+   assert.equal(await uploads(),count+2);
+   assert.notEqual(await p.evaluate(()=>window.FolioDriveBackup.getStatus().lastBackupAt),previous);
+   assert.equal(await p.locator('#headBackup').innerText(),'Backup gesichert');
+   if(dirty)assert.match(await p.locator('#driveBackupStatus').innerText(),/Backup erfolgreich.*Google-Anmeldung abgelaufen/);
+   await p.locator('#headLocalBackup').click();
+   assert.doesNotMatch(await p.locator('#backupStatus').innerText(),/fehlgeschlagen/);
+   assert.deepEqual(await record(),before);
+   assert.equal(await p.evaluate(()=>window.__syntheticOAuthRequests),1);
+  }
   await p.setViewportSize({width:1440,height:900});
   // Actual failed IndexedDB write: no successful local status after rollback.
   await p.locator('#sidebarNav [data-page=more]:visible,#mobileNav [data-page=more]:visible').click();
