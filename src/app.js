@@ -62,7 +62,8 @@ import {forecastAccountInterest} from './interest-account.js';
 import {interestFormMarkup,interestTermsFromForm,bindInterestForm} from './interest-ui.js';
 import {compareCurrentCashBalance} from './cash-reconciliation.js';
 import {cashTermsFromForm,localToday} from './cash-terms.js';
-import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview,renderMaturityDates,bindMaturityDayChange} from './cash-terms-ui.js';
+import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview,renderMaturityDates,bindMaturityDayChange,
+ MATURITY_REMINDER_KEY,readMaturityPreference,saveMaturityPreference,nextMaturityReminder} from './cash-terms-ui.js';
 import {specialChainHistory} from './special-chain-history.js';
 import {createUnifiedBitcoinUI} from './unified-bitcoin-ui.js';
 import {createWalletHistoryUI} from './wallet-history-ui.js';
@@ -98,7 +99,7 @@ import {PortfolioStorage,MODE_KEY,MODE_VALUE} from './browser-portfolio-storage.
 import {executeTransaction,TX_TYPES,OPENING_BOUNDARIES,bookingTypeLabel,validCalendarDate} from './transactions.js';
 import {bookedAnnualOverview} from './booking-insights.js';
 import {annualOverviewMarkup,compareAnnualInput} from './booking-insights-ui.js';
-import {portfolioXirr,portfolioTwr,ledgerIncomingCandidate,ledgerIncomingDayQuote,ledgerIncomingCoinId} from './performance.js';
+import {portfolioXirr,portfolioTwr,portfolioExternalFlows,ledgerIncomingCandidate,ledgerIncomingDayQuote,ledgerIncomingCoinId} from './performance.js';
 import {capitalReferenceSeries} from './capital-flows.js';
 import {bindPortfolioProjection} from './portfolio-projection-ui.js';
 import {NETWORKS,getAdapter} from './blockchain-adapters.js';
@@ -417,7 +418,7 @@ $('summaryMonth').addEventListener('change',event=>{
 });
 function hasJournalBookings(){return Boolean(model.bookings.length||model.journalEntries.some(entry=>['adjust','correction'].includes(entry.type)));}
 function syncSectionViews(id=sectionHash(page).slice(1)){
- if(page==='more')syncMaturityDates(id==='moreDates');
+ syncMaturityDates(id==='moreDates');
  const hasBookings=hasJournalBookings();
  const empty=page==='history'?!model.positions.length&&!hasBookings:page==='bookings'&&!hasBookings;
  sectionViews.show(page,empty?'':id,PAGES.find(entry=>entry[0]===page)[1],PAGE_DESCRIPTIONS[page]||'',{empty});
@@ -698,11 +699,11 @@ function syncPortfolioState(){
  $('mobilePortfolioStatus').textContent=unavailable?'Speicher nicht verfügbar':conflict?'Datenstand veraltet':saving?'Wird gespeichert …':lastStorageError?'Speicherfehler · letzte Änderung nicht gespeichert':lastDisplayError?'Daten gespeichert · Anzeige prüfen':'Lokal gespeichert';
  headerStatus?.refresh();
  $('portfolioStorageState').textContent=readbackFailed?restoreReadbackHint:unavailable?'Speicher nicht verfügbar. Keine Änderungen gespeichert.':conflict?'Datenstand veraltet. Bitte neu laden.':portfolioStore.isIndexedDB?'Transaktionale IndexedDB aktiv':'Bisheriger Browser-Speicher aktiv';
+ if(conflict||unavailable)syncMaturityDates($('moreDates').open);
  if(unavailable){
   $('totalValue').textContent='–';$('totalHint').textContent='Portfolio derzeit nicht lesbar.';$('dashboardChange').textContent='–';$('dashboardChangeHint').textContent='Portfolio derzeit nicht lesbar.';$('dashboardReview').hidden=true;
   $('onboarding').classList.add('hidden');
   $('providerSettings').textContent='Anbieter und Konten derzeit nicht verfügbar.';
-  syncMaturityDates($('moreDates').open);
   for(const id of ['dashboardPage','historyPage','positionsPage','bookingsPage']){
    const pageNode=$(id);if(!pageNode.querySelector('.portfolio-unavailable-message')){
     const message=document.createElement('p');message.className='empty portfolio-unavailable-message';
@@ -1099,9 +1100,19 @@ function renderHistoryCard(model,samples,data,basis){
    const explainResult=!relative&&gain.bridge?.opening!=null&&!gain.incomingEstimated;
    rightLabel=(explainResult?'Anlageergebnis seit ':'Seit ')+calendarDateLabel(first.date);
    right=relative?rateText(gain):(gain.incomingEstimated&&gain.gain!=null?'≈ ':'')+signed(gain.raw?gain.change:gain.gain,money);
-   if(explainResult)notes.push('Das Startvermögen am '+calendarDateLabel(gain.bridge.start)+' betrug '+money(Number(gain.bridge.opening))+'. '+
-    'Zuflüsse ins Portfolio minus Abflüsse ergeben die Nettozuflüsse ('+signed(gain.net,money)+'). '+
-    'Die übrige Wertänderung ist das Anlageergebnis ('+right+').');
+   if(explainResult){
+    // The verified bridge includes transfers of assets as well as cash.
+    const {start,end,opening,closing}=gain.bridge;
+    let incoming=0n,outgoing=0n;
+    for(const flow of portfolioExternalFlows(model)){
+     if(flow.date<=start||flow.date>end)continue;
+     const amount=units(flow.amountExactEUR);
+     if(amount>0n)incoming+=amount;else outgoing-=amount;
+    }
+    notes.push('Das Startvermögen am '+calendarDateLabel(start)+' betrug '+money(Number(opening))+'. '+
+     'Zuflüsse ('+money(Number(exactDecimal(incoming)))+') minus Abflüsse ('+money(Number(exactDecimal(outgoing)))+') ergeben die Nettozuflüsse ('+signed(gain.net,money)+'). '+
+     'Die übrige Wertänderung ist das Anlageergebnis ('+right+'). Das Endvermögen am '+calendarDateLabel(end)+' betrug '+money(Number(closing))+'.');
+   }
    if(relative&&!gain.raw&&gain.rate!==null&&gain.startDate!==first.date)notes.push('Renditeberechnung ab '+calendarDateLabel(gain.startDate)+'.');
    if(relative&&!gain.raw&&gain.rate!==null)notes.push(gain.estimated?'Näherung nach Modified Dietz, je Teilperiode verkettet.':'Zeitgewichtete Rendite für den Zeitraum.');
    if(!gain.raw)net='Nach Geldflüssen';
@@ -1180,7 +1191,6 @@ function historyPeriodLabel(){
 function renderLocalBenchmark(days){
  if(page!=='history'||$('localBenchmark').classList.contains('section-obscured'))return;
  syncChartPeriodButtons($('benchmarkPeriods'),'data-benchmark-range',range);
- $('benchmarkPeriodLabel').textContent='Gewählt: '+historyPeriodLabel();
  const series=model.localBenchmarks??[], select=$('localBenchmarkSelect');
  const priceLabel=reference=>benchmarkPriceTypes[reference.priceType]+' laut CSV';
  const entries=series.map(reference=>[localBenchmarkId(reference),reference.name+' · '+reference.symbol+' / '+reference.mic+' / '+reference.currency+' · '+priceLabel(reference)]);
@@ -1200,6 +1210,8 @@ function renderLocalBenchmark(days){
  ].filter(Boolean).join(' · '):'';
  const compared=selected?localBenchmarkComparison(model,days,selected):null;
  chart.hidden=!compared?.portfolio.length;
+ $('benchmarkPeriodLabel').textContent='Gewählt: '+historyPeriodLabel()+
+  (chart.hidden?'':' · Start mit dem ersten gemeinsam belegten Schlusskurs');
  chart.innerHTML=chart.hidden?'':drawInteractiveChart(compared.portfolio,{
   money:value=>benchmarkNumber.format(value),esc,dateLabel,axisDateLabel:calendarDateLabel,
   axisFormat:value=>benchmarkNumber.format(value),comparison:compared.reference,comparisonLabel:selected.name,
@@ -2186,13 +2198,92 @@ function providerTypeLabel(provider){
   default:return types[provider.type]||types.other;
  }
 }
-bindMaturityDayChange($('moreDates'),()=>syncMaturityDates(true));
+const watchMaturityDay=bindMaturityDayChange(()=>syncMaturityDates($('moreDates').open));
 function syncMaturityDates(open){
- const dates=loadFailure?'':renderMaturityDates(model,esc);
- $('moreDates').hidden=!dates&&!open;
- $('maturityDates').innerHTML=dates||empty(loadFailure?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.');
+ if(page!=='more'&&page!=='dashboard'){
+  watchMaturityDay(false);
+  return;
+ }
+ const preference=readMaturityPreference(),enabled=preference.lead!==null;
+ const today=localToday(),available=!loadFailure&&!otherTabChangedPortfolio;
+ watchMaturityDay(available&&(page==='dashboard'&&enabled||page==='more'&&open));
+ const hint=available&&page==='dashboard'?nextMaturityReminder(model,preference,today):'';
+ $('maturityReminderLabel').textContent=hint;
+ $('maturityReminder').hidden=!hint;
+ if(page!=='more')return;
+ const dates=available?renderMaturityDates(model,esc,today,preference):'';
+ const showPreference=available&&(Boolean(dates)||enabled);
+ $('moreDates').hidden=!showPreference&&!open;
+ $('maturityHelp').hidden=$('maturityPreference').hidden=!showPreference;
+ $('maturityLead').value=preference.lead??'';
+ const focused=document.activeElement?.closest('[data-reminder-key]')?.dataset.reminderKey;
+ $('maturityDates').innerHTML=dates||empty(!available?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.');
+ if(focused){
+  const group=[...$('maturityDates').querySelectorAll('[data-reminder-key]')].find(el=>el.dataset.reminderKey===focused);
+  (group?.querySelector('button')||$('maturityLead')).focus({preventScroll:true});
+ }
+}
+$('maturityReminder').addEventListener('click',()=>go('more',{section:'#moreDates'}));
+function updateMaturityPreference(button){
+ const lead=$('maturityLead').value;
+ try{
+  if(!loadFailure&&!otherTabChangedPortfolio){
+   saveMaturityPreference(model,lead===''?null:Number(lead),button?.closest('[data-reminder-key]').dataset.reminderKey,button?.dataset.remind);
+  }
+ }catch{notify('Erinnerung konnte in diesem Browser nicht gespeichert werden.',true);}
+ syncMaturityDates(true);
+}
+$('maturityLead').addEventListener('change',()=>updateMaturityPreference());
+$('maturityDates').addEventListener('click',event=>{
+ const button=event.target.closest('[data-remind]');
+ if(button)updateMaturityPreference(button);
+});
+const walletNativeCoins=new Map([['btc','bitcoin'],['sol','solana'],['xrp','ripple'],['1','ethereum']]);
+function walletSourceIdentity(p){
+ const wallet=p.wallet;
+ if(wallet?.enabled){
+  const chain=wallet.chain;
+  const network=NETWORKS.find(n=>n.id===String(wallet.chainId??chain))?.name;
+  return {chain,network:wallet.chainId?(network||'EVM')+' · '+chain+' '+wallet.chainId:network||chain};
+ }
+ // A network alone cannot distinguish native SOL from an SPL token, for example.
+ const network=p.notes?.match(/^Netzwerk: ([^·]+)/)?.[1].trim()||'';
+ const native=NETWORKS.find(n=>n.name.toLowerCase()===network.toLowerCase());
+ const confirmed=native&&p.coinId&&walletNativeCoins.get(native.id)===p.coinId;
+ const chain=confirmed?(native.id==='1'?'evm':native.id):'';
+ return {network,chain};
+}
+function walletSourceChoices(){
+ // W05 OPEN: linking immediately after first setup still needs a way to retain
+ // confirmed snapshots. The current model requires these positions to stay journal-managed.
+ const bound=new Set((model.holdingObservations||[]).map(row=>row.positionId));
+ for(const row of model.openingPositions)if(row.setupObservation)bound.add(row.positionId);
+ for(const entry of model.journalEntries){
+  if(entry.opening||entry.transferGroupId||entry.sonicPrincipal||entry.avaxPrincipal||
+     entry.krakenBitcoinBridge||entry.krakenSolanaBridge||entry.krakenEthereumBridge||entry.krakenWithdrawal)
+   for(const post of entry.postings)bound.add(post.positionId);
+ }
+ const unique=new Map();
+ for(const p of model.positions){
+  if(p.kind!=='crypto'||p.archived||p.quantity<0)continue;
+  const {network,chain}=walletSourceIdentity(p);
+  const label=[bookingPositionLabel(p),p.symbol,network].filter(Boolean).join(' · ');
+  const key=label.normalize().replace(/\s+/g,' ').toLowerCase();
+  unique.set(key,unique.has(key)||bound.has(p.id)?null:{p,label,chain});
+ }
+ return [...unique.values()].filter(Boolean);
+}
+function focusWalletSource(id){
+ const button=[...$('walletSourceActions').children].find(el=>el.dataset.walletPosition===id);
+ if(button)button.focus({preventScroll:true});
 }
 function renderSettings(){
+ const focused=document.activeElement?.dataset.walletPosition;
+ const coins=walletSourceChoices();
+ $('walletSources').hidden=!coins.length;
+ $('walletSourceActions').innerHTML=coins.map(({p,label})=>'<button type="button" class="btn outline" aria-haspopup="dialog" aria-controls="editDialog" data-wallet-position="'+esc(p.id)+'">'+
+  esc(label)+(p.wallet?.enabled?' · verknüpft':' · nicht verknüpft')+'</button>').join('');
+ if(focused)focusWalletSource(focused);
  updateConnectionTiles();
  renderHistoricalPriceCSVTools();
  renderMarketSupply();
@@ -2406,6 +2497,12 @@ const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{
   editor=null;
   const opener=dialogOpener;dialogOpener=null;
   if(routeChanged)return;
+  if(opener?.dataset.walletPosition&&page==='more'){
+   const focused=document.activeElement;
+   if(!focused||focused===document.body||focused===opener||$('editDialog').contains(focused))
+    focusWalletSource(opener.dataset.walletPosition);
+   return;
+  }
   if(['linked-object-bookings','edit-provider'].includes(opener?.dataset.action)){
    // The modal restores focus when it closes. Its queued close event must
    // preserve a subsequent move to another control.
@@ -4697,6 +4794,22 @@ function syncApiSettingsForm(){
  if(rpc?.type==='text')rpc.closest('.credential-control')?.querySelector('.credential-toggle')?.click();
 }
 function initEvents(){
+ $('walletSourceActions').addEventListener('click',event=>{
+  const button=event.target.closest('[data-wallet-position]');
+  if(!button)return;
+  const choice=walletSourceChoices().find(({p})=>p.id===button.dataset.walletPosition);
+  if(!choice||loadFailure||otherTabChangedPortfolio||$('editDialog').open||!canOpenModal($('editDialog')))return;
+  openPosition(choice.p);
+  if(!choice.p.wallet?.enabled){
+   const select=$('walletChain');
+   select.prepend(new Option('Netzwerk auswählen',''));
+   select.value=choice.chain;
+   $('chainIdField').querySelector('input').value=choice.chain==='evm'?'1':'';
+   refreshPosForm();
+  }
+  $('positionWalletMore').open=true;
+  $('walletEnabled').focus();
+ });
  window.addEventListener('online',syncPortfolioState);
  window.addEventListener('offline',syncPortfolioState);
  $('exportHistoryOriginal').addEventListener('click',async()=>{
@@ -5476,6 +5589,10 @@ $('storageMigrationSetup').classList.toggle('hidden',portfolioStore.isIndexedDB|
 // Keep a user's draft visible, but block stale writes until an explicit reload.
 // localStorage compare-before-set alone is not an atomic multi-tab lock.
 window.addEventListener('storage',event=>{
+ if(event.storageArea===localStorage&&event.key===MATURITY_REMINDER_KEY){
+  syncMaturityDates($('moreDates').open);
+  return;
+ }
  if(event.storageArea===localStorage&&event.key===SAVED_BOOKING_FILTER_KEY){
   renderSavedBookingFilter(!hasJournalBookings());
   return;

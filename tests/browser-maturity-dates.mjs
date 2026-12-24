@@ -19,7 +19,12 @@ try{
  await p.locator('#dashboardAddAsset').click();
  const field=name=>p.locator('#setupDialog [name='+name+']'),action=name=>p.locator('[data-setup="'+name+'"]').click();
  await field('date').fill('2028-01-01');
- for(let i=0;i<2;i++){await action('add-fixed');await field('quantity').last().fill('1000');}
+ await p.locator('#setupManual summary').click();
+ for(let i=0;i<2;i++){
+  if(i)await action('another');
+  await p.getByRole('combobox',{name:'Positionsart'}).selectOption('fixed');
+  await field('quantity').last().fill('1000');
+ }
  await action('review');
  await field('maturityDate').first().fill('2028-02-29');
  await field('maturityDate').last().fill('2028-03-01');

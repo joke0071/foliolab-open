@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderCashTermsOverview,cashTermsAccountHint,renderMaturityDates} from '../src/cash-terms-ui.js';
+import {renderCashTermsOverview,cashTermsAccountHint,renderMaturityDates,
+ MATURITY_REMINDER_KEY,readMaturityPreference,saveMaturityPreference,nextMaturityReminder} from '../src/cash-terms-ui.js';
 import {escapeHTML} from '../src/model.js';
 const account=(id,extra={})=>({id,providerId:'bank',name:id,currency:'USD',cashTerms:{version:1,status:'bound',fixedTerm:true,startDate:'2024-02-29',maturityDate:'2026-10-25',outcome:'unconfirmed'},...extra});
 test('overview is absent for untouched old portfolios',()=>{
@@ -47,4 +48,52 @@ test('only the current recorded maturity appears, with no fallback after renewal
  renewed.cashTerms.renewalMaturityDate='2028-03-01';
  assert.match(render(),/01\.03\.2028/);assert.doesNotMatch(render(),/25\.10\.2027/);
  assert.equal((render().match(/<time /g)||[]).length,1);
+});
+
+const deposit=(id,maturityDate,extra={})=>account(id,{name:'Festgeld',cashTerms:{
+ ...account(id).cashTerms,startDate:null,maturityDate,...extra
+}});
+test('local reminders use the same confirmed dates and calendar labels as the dates page',()=>{
+ const m={providers:[],accounts:[
+  deposit('none',null),deposit('paid','2027-12-01',{status:'unknown',outcome:'paid-out',outcomeDate:'2027-12-01',evidence:'Test'}),
+  deposit('renewed','2027-12-01',{outcome:'renewed',outcomeDate:'2027-12-01',evidence:'Test'}),
+  deposit('pending','2027-12-01',{outcome:'renewed',outcomeDate:'2028-01-03',renewalMaturityDate:'2028-01-04',evidence:'Test'})
+ ]};
+ const preference={lead:14,marks:{}};
+ assert.equal(nextMaturityReminder(m,preference,'2027-12-31'),'');
+ m.accounts.push(deposit('one','2028-01-01'));
+ assert.equal(nextMaturityReminder(m,preference,'2027-12-17'),'');
+ assert.match(nextMaturityReminder(m,preference,'2027-12-18'),/01\.01\.2028/);
+ assert.match(nextMaturityReminder(m,preference,'2028-01-01'),/Heute fällig/);
+ assert.match(nextMaturityReminder(m,preference,'2028-01-02'),/verstrichen/);
+ m.accounts.push(deposit('today','2028-01-02'));
+ assert.match(nextMaturityReminder(m,preference,'2028-01-02'),/Heute fällig/);
+});
+test('local decisions survive rereads by ID and due date, independent of order, balance or name',t=>{
+ const original=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),data=new Map();
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+  getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)
+ }});
+ t.after(()=>{if(original)Object.defineProperty(globalThis,'localStorage',original);else delete globalThis.localStorage;});
+ const today='2028-02-29',one=deposit('a|"',today),two=deposit('b',today);
+ const m={providers:[],accounts:[one,two],positions:[one,two].map(a=>({accountId:a.id,kind:'cash',quantityExact:'1000'}))};
+ const before=structuredClone(m),hint=(day=today)=>nextMaturityReminder(m,readMaturityPreference(),day);
+ const act=(account,action)=>saveMaturityPreference(m,0,JSON.stringify([account.id,today]),action,today);
+ assert.equal(hint(),'');
+ for(const bad of ['{','{"lead":"0","marks":{}}','{"lead":999,"marks":{}}']){
+  data.set(MATURITY_REMINDER_KEY,bad);assert.equal(hint(),'');
+ }
+ saveMaturityPreference(m,0,null,null,today);assert.match(hint(),/Heute fällig/);
+ act(one,'done');assert.match(hint(),/Festgeld \(2\)/);
+ act(two,'later');assert.equal(hint(),'');
+ assert.deepEqual(m,before);
+ assert.doesNotMatch(data.get(MATURITY_REMINDER_KEY),/1000|Festgeld/);
+ m.accounts.reverse();one.name='Anderer Name';
+ assert.doesNotMatch(hint('2028-03-01'),/Anderer Name/);
+ assert.match(hint('2028-03-01'),/verstrichen/);
+ act(two,'reset');assert.match(hint(),/Heute fällig/);
+ act(two,'done');assert.equal(hint(),'');
+ one.cashTerms.maturityDate='2028-03-01';
+ assert.equal(hint(),'');assert.match(hint('2028-03-01'),/Anderer Name/);
+ saveMaturityPreference(m,null);assert.equal(data.size,0);assert.equal(hint('2028-03-01'),'');
 });

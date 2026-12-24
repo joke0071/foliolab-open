@@ -36,6 +36,9 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   const chart=page.locator('#localBenchmarkChart');
   const identity=page.locator('#localBenchmarkIdentity');
   const selection=page.locator('#localBenchmarkSelect');
+  const period=page.locator('#benchmarkPeriodLabel');
+  const startRule='Start mit dem ersten gemeinsam belegten Schlusskurs';
+  const scope=page.locator('#localBenchmark').getByText('Gesamtportfolio · Berichtswährung EUR',{exact:true});
   const show=message=>result.filter({hasText:message}).waitFor();
   async function upload(name,type){
    const csv=benchmarkPeriodCsv(name,type);
@@ -44,6 +47,8 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
    await page.locator('#localBenchmarkImportStatus').filter({hasText:'Referenz lokal gespeichert.'}).waitFor();
   }
   async function assertNoSpread(){
+   assert.equal(await scope.isVisible(),true);
+   assert.equal((await period.innerText()).includes(startRule),false);
    assert.equal(await chart.isVisible(),false);
    assert.equal(await chart.locator('.chart-plot').count(),0);
    assert.doesNotMatch(await result.innerText(),/Prozentpunkte|EUR-Index/);
@@ -51,6 +56,8 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   async function assertIndex(end,spread,values){
    await show(end);
    await show(spread);
+   assert.equal(await scope.isVisible(),true);
+   assert.ok((await period.innerText()).includes(startRule));
    const points=JSON.parse(await chart.locator('.chart-plot').getAttribute('data-chart-points'));
    assert.deepEqual(points.map(point=>[point.value,point.compareValue]),values);
   }
@@ -112,10 +119,23 @@ for(const engine of (process.env.ETF_SOURCE_ENGINES||'chromium').split(',')){
   },gapFixture.model);
   await page.reload();
   await openBenchmark();
-  await assertIndex(/01\.12\.2026.*02\.12\.2026.*Portfolio 110 · Referenz 120/,/−10 Prozentpunkte|-10 Prozentpunkte/,
+  const assertDecemberIndex=()=>assertIndex('EUR-Index ab 01.12.2026 (Basis 100) bis 02.12.2026 · Portfolio 110 · Referenz 120.',/−10 Prozentpunkte|-10 Prozentpunkte/,
    [['100','Synthetic start gap: 100'],['110','Synthetic start gap: 120']]);
+  await assertDecemberIndex();
   await show('Die lokale Referenzreihe beginnt am 2026-11-30.');
   assert.match(await result.innerText(),/2026-11-30:.*Historischer Schlusskurs fehlt/);
+  await page.context().setOffline(true);
+  await page.locator('#benchmarkCalendar').click();
+  await page.locator('[data-calendar-day="2026-12-01"]').click();
+  await page.locator('[data-calendar-day="2026-12-02"]').click();
+  for(const width of [360,1280]){
+   await page.setViewportSize({width,height:850});
+   assert.match(await period.innerText(),/Gewählt: 01\.12\.2026 – 02\.12\.2026/);
+   await assertDecemberIndex();
+   assert.doesNotMatch(await result.innerText(),/2026-11-30/);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await page.locator('#benchmarkPeriods [data-benchmark-range="all"]').click();
   const coverage=page.getByRole('link',{name:'Datenabdeckung im Tagesverlauf prüfen →'});
   assert.equal(await coverage.isVisible(),true);
   await coverage.click();
