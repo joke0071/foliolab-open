@@ -51,7 +51,12 @@ test('Persistent header warning describes committed data while real storage fail
  assert.equal(storagePresentation({displayError:warning,saving:true}).state,'saving');
 });
 test('Actual shared desktop and mobile status keep the saved boundary visible after a display failure',()=>{
- const src=app.slice(app.indexOf('function valuationView(){'),app.indexOf('function render(){'));
+ const start=app.indexOf('function valuationView(){'),preview=app.indexOf('function dashboardFocusTarget(){');
+ const value=app.indexOf('function showDashboardValue('),end=app.indexOf('function render(){');
+ // Keep the original mask state and status rendering, outside the module-only preview controls.
+ const stateEnd=preview<0?value:preview;
+ assert.ok(start>=0&&start<stateEnd&&stateEnd<=value&&value<end,'complete valuation and display functions');
+ const src=app.slice(start,stateEnd)+app.slice(value,end);
  const nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,{textContent:'',hidden:false,closest:()=>({hidden:false})});return nodes.get(id);};
  let refreshes=0;
  const ctx=vm.createContext({csvGeneration:0,csvPrices:null,model:candidate(),$,settlementView,observedHoldings,loadFailure:null,otherTabChangedPortfolio:false,saving:false,lastStorageError:'',lastDisplayError:'Daten gespeichert. Anzeige prüfen.',headerStatus:{refresh(){refreshes++;}},portfolioStore:{isIndexedDB:true},document:{body:{classList:{toggle(){}}},querySelectorAll:()=>[]},aggregateValuePresentation,totalEUR,money});

@@ -73,7 +73,7 @@ function accountMark(name,palette,esc){
  return '<span class="provider-mark" data-asset-kind="'+palette+'" aria-hidden="true" data-letter="'+esc(Array.from(name.trim())[0]?.toLocaleUpperCase('de')||'')+'"></span>';
 }
 
-export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new Set(),expandedPositions=new Set(),holdingsAction=()=>'') {
+export function renderProviderAccounts(model, formatMoney, valueEUR, esc, expanded=new Set(),expandedPositions=new Set(),holdingsAction=()=>'',mask=null,keys=[]) {
   if(!model.providers.length){
     const intro='Deine Konten und Depots erscheinen hier, sobald du eine Position erfasst oder Daten importierst.';
     return hasOverviewPortfolioData(model)?'<p class="empty-note provider-empty-note">'+intro+'</p>':
@@ -88,8 +88,14 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
     if(!positionsByAccount.has(position.accountId))positionsByAccount.set(position.accountId,[]);
     positionsByAccount.get(position.accountId).push(position);
   }
-  return model.providers.map(provider=>{
-    const accounts=model.accounts.filter(a=>a.providerId===provider.id).map(account=>({account,positions:positionsByAccount.get(account.id)||[]}));
+  // Only anonymous row numbers enter the masked DOM. Keep disclosure state in memory.
+  const key=id=>mask?keys.push(id)-1:esc(id);
+  const money=mask?()=>mask:formatMoney;
+  return model.providers.map((provider,index)=>{
+    const providerName=mask?'Anbieter '+(index+1):provider.name;
+    const accounts=model.accounts.filter(a=>a.providerId===provider.id).map((account,i)=>({
+      account:mask?{...account,name:'Konto '+(i+1),cashTerms:null}:account,positions:positionsByAccount.get(account.id)||[]
+    }));
     const populated=accounts.filter(row=>row.positions.length);
     const empty=accounts.filter(row=>!row.positions.length);
     const onlyAccount=populated.length===1?populated[0]:null;
@@ -100,41 +106,42 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
     const items=populated.flatMap(row=>row.positions);
     const providerTotal=items.reduce((sum,p)=>sum+valueEUR(p),0);
     const providerView=aggregateValuePresentation(items,providerTotal,money);
-    const updates=items.flatMap(p=>[p.updatedAt,p.quoteFetchedAt,p.balanceObservedAt]).filter(value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)).map(Date.parse).filter(Number.isFinite);
+    const updates=mask?[]:items.flatMap(p=>[p.updatedAt,p.quoteFetchedAt,p.balanceObservedAt]).filter(value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)).map(Date.parse).filter(Number.isFinite);
     const latest=updates.length?new Intl.DateTimeFormat('de-AT',{dateStyle:'medium',timeStyle:'short'}).format(Math.max(...updates)):'';
     const status=providerView.missing?'Bewertung offen':items.some(p=>p.priceStatus)?'Kurse prüfen':latest?'Aktualisiert':'Stand unbekannt';
     const positionCount=count=>count+(count===1?' Position':' Positionen');
-    const accountPositionsAction=account=>'<button class="link-button" type="button" data-action="view-account" data-id="'+esc(account.id)+'" aria-label="Positionen von '+esc(account.name)+' anzeigen">Positionen →</button>';
+    const accountPositionsAction=account=>'<button class="link-button" type="button" data-action="view-account" data-id="'+key(account.id)+'" aria-label="Positionen von '+esc(account.name)+' anzeigen">Positionen →</button>';
     let providerNote=accounts.length+(accounts.length===1?' Konto':' Konten');
     if(summaryAccount)providerNote=summaryAccount.name+' · '+positionCount(items.length);
     else if(items.length&&!accounts.every(({account,positions})=>simpleCashHolding(account,positions)))providerNote+=' · '+positionCount(items.length);
-    const evidence=p=>p.observation?'<small>'+esc('Stand '+calendarDateLabel(p.observation.asOf)+
+    const evidence=p=>!mask&&p.observation?'<small>'+esc('Stand '+calendarDateLabel(p.observation.asOf)+
      (p.observationConflict?' · Journalbestand prüfen':p.journalQuantity?' · Historie und Einstand offen':''))+'</small>':'';
     const rows=populated.map(({account,positions})=>{
       const cash=simpleCashHolding(account,positions);
       if(cash){
-        const id=esc(cash.id),opened=expandedPositions.has(cash.id),balance=cash.cashOpenFrom?'Kontostand offen':money(Number(cash.quantityExact??cash.quantity),cash.currency);
+        const id=key(cash.id),opened=expandedPositions.has(cash.id),balance=cash.cashOpenFrom?'Kontostand offen':money(Number(cash.quantityExact??cash.quantity),cash.currency);
         return '<details class="provider-account provider-position-accordion simple-cash-account" data-asset-kind="cash" data-position-id="'+id+'"'+(opened?' open':'')+'>'+
-          '<summary class="provider-holding" aria-label="'+esc(account.name)+': Kontodetails '+(opened?'einklappen':'aufklappen')+'"><span class="simple-cash-label"><strong>'+accountMark(account.name,accountPalette(positions),esc)+esc(account.name)+'</strong>'+
-          '<small>'+esc(cash.currency)+(cash.archived?' · Archiviert':'')+'</small>'+evidence(cash)+(cashTermsAccountHint(account,esc)||'<span class="liquidity-status liquidity-unknown">Verfügbarkeit nicht hinterlegt</span>')+'</span>'+
+          '<summary class="provider-holding" aria-label="'+esc(account.name)+': Kontodetails '+(opened?'einklappen':'aufklappen')+'"><span class="simple-cash-label"><strong>'+accountMark(account.name,mask?'other':accountPalette(positions),esc)+esc(account.name)+'</strong>'+
+          (mask?'':'<small>'+esc(cash.currency)+(cash.archived?' · Archiviert':'')+'</small>'+evidence(cash)+(cashTermsAccountHint(account,esc)||'<span class="liquidity-status liquidity-unknown">Verfügbarkeit nicht hinterlegt</span>'))+'</span>'+
           '<span class="provider-holding-right"><strong>'+esc(balance)+'</strong><span class="provider-position-chevron" aria-hidden="true"></span></span></summary>'+
           (cash.cashOpenFrom?'<p class="small-help">Journalteilbetrag '+esc(money(Number(cash.quantityExact),cash.currency))+'. Offene Geldbewegungen mit dem Kontoauszug abgleichen.</p>':'')+
           (cash.currency!=='EUR'?'<p class="small-help">Bewertung: '+esc(aggregateValuePresentation(positions,valueEUR(cash),money).value)+'</p>':'')+
           '<div class="simple-cash-actions settings-actions"><button type="button" class="btn outline" data-action="check-cash-balance" data-id="'+id+'">Kontostand prüfen</button>'+
           (account.type==='savings'?'<button type="button" class="btn outline" data-action="cash-interest" data-id="'+id+'">Zinsen buchen</button>':'')+
           (cash.currency==='EUR'?'<button type="button" class="btn outline" data-action="cash-move" data-id="'+id+'">Umbuchen</button>':'')+
-          '<button type="button" class="btn outline" data-action="edit-account" data-id="'+esc(account.id)+'">Konditionen bearbeiten</button></div>'+
+          '<button type="button" class="btn outline" data-action="edit-account" data-id="'+key(account.id)+'">Konditionen bearbeiten</button></div>'+
           '<button type="button" class="link-button asset-jump">Position ansehen</button></details>';
       }
-      const palette=accountPalette(positions);
+      const palette=mask?'other':accountPalette(positions);
       const allocation=accountAllocation(positions,valueEUR,{depot:account.type==='securities'});
-      const holdings=positions.map(p=>{
-        const share=allocation.shares.get(p);
-        const quantity=exactQuantityLabel(p.quantityExact??p.quantity)+' '+(p.symbol||(p.kind==='cash'?p.currency:'Stk.'));
+      const holdings=positions.map((p,i)=>{
+        const name=mask?'Position '+(i+1):p.name;
+        const share=mask?null:allocation.shares.get(p);
+        const quantity=mask??(exactQuantityLabel(p.quantityExact??p.quantity)+' '+(p.symbol||(p.kind==='cash'?p.currency:'Stk.')));
         const value=positionValueLabel(p,valueEUR(p),money);
-        const label=[p.name,quantity,value,share.name,'Position ansehen'].join(' · ');
-        return '<button type="button" class="provider-holding has-account-allocation asset-jump" data-position-id="'+esc(p.id)+'" data-asset-kind="'+esc(p.kind)+'" aria-label="'+esc(label)+'">'+
-         '<span class="provider-holding-name">'+esc(p.name)+'<small>'+esc(quantity)+'</small>'+evidence(p)+'</span>'+
+        const label=[name,...(mask?['Menge und Wert verdeckt']:[quantity,value,share.name]),'Position ansehen'].join(' · ');
+        return '<button type="button" class="provider-holding has-account-allocation asset-jump" data-position-id="'+key(p.id)+'" data-asset-kind="'+esc(p.kind)+'" aria-label="'+esc(label)+'">'+
+         '<span class="provider-holding-name">'+esc(name)+'<small>'+esc(quantity)+'</small>'+evidence(p)+'</span>'+
          '<span class="provider-holding-right"><strong>'+esc(value)+'</strong>'+renderAccountAllocation(share,esc)+'</span></button>';
       }).join('');
       let head='';
@@ -145,19 +152,19 @@ export function renderProviderAccounts(model, money, valueEUR, esc, expanded=new
           (accountView.note?'<p class="aggregate-account-note">'+esc(accountView.note)+'</p>':'');
       }
       const allocationNote=allocation.note?'<p class="account-allocation-note">'+esc(allocation.note)+'</p>':'';
-      return '<div class="provider-account">'+head+allocationNote+'<div class="provider-holdings" data-asset-kind="'+palette+'">'+holdings+'</div>'+holdingsAction(account)+'</div>';
+      return '<div class="provider-account">'+head+allocationNote+'<div class="provider-holdings" data-asset-kind="'+palette+'">'+holdings+'</div>'+(mask?'':holdingsAction(account))+'</div>';
     }).join('');
     const emptyRows=empty.map(({account})=>{
       const name='<strong>'+accountMark(account.name,'other',esc)+esc(account.name)+'</strong>',terms=cashTermsAccountHint(account,esc);
       if(isCashAccount(account))return '<div class="provider-account"><div class="provider-holding provider-empty-cash-card">'+
-        '<span class="simple-cash-label">'+name+'<small>'+esc(account.currency)+'</small>'+terms+'</span>'+
+        '<span class="simple-cash-label">'+name+(mask?'':'<small>'+esc(account.currency)+'</small>')+terms+'</span>'+
         '<small class="provider-empty-cash-status">Kein Bestand erfasst</small></div>'+accountPositionsAction(account)+'</div>';
-      return '<div class="provider-empty-account"><div>'+name+terms+'</div><small>Kein Bestand erfasst</small>'+accountPositionsAction(account)+holdingsAction(account)+'</div>';
+      return '<div class="provider-empty-account"><div>'+name+terms+'</div><small>Kein Bestand erfasst</small>'+accountPositionsAction(account)+(mask?'':holdingsAction(account))+'</div>';
     }).join('');
     const open=expanded.has(provider.id)?' open':'';
-    return '<details class="provider-accordion" data-provider-id="'+esc(provider.id)+'"'+open+'>'+
-      '<summary class="provider-row"><div class="provider-l">'+accountMark(provider.name,accountPalette(items),esc)+
-      '<div><div class="provider-name">'+esc(provider.name)+'</div><div class="provider-caption"><span class="provider-note">'+esc(providerNote)+'</span>'+(items.length?' · '+status:'')+'</div></div></div>'+
+    return '<details class="provider-accordion" data-provider-id="'+key(provider.id)+'"'+open+'>'+
+      '<summary class="provider-row"><div class="provider-l">'+accountMark(providerName,mask?'other':accountPalette(items),esc)+
+      '<div><div class="provider-name">'+esc(providerName)+'</div><div class="provider-caption"><span class="provider-note">'+esc(providerNote)+'</span>'+(items.length&&!mask?' · '+status:'')+'</div></div></div>'+
       '<span class="provider-total">'+esc(providerView.value)+'</span><span class="provider-chevron" aria-hidden="true"></span>'+(providerView.note?'<span class="aggregate-provider-note">'+esc(providerView.note)+'</span>':'')+'</summary>'+
       '<div class="provider-detail">'+(latest?'<p class="small-help">Letzte Aktualisierung einer Position · '+esc(latest)+'</p>':'')+((rows+emptyRows)||'<p class="small-help">Noch keine Konten angelegt.</p>')+'</div></details>';
   }).join('');

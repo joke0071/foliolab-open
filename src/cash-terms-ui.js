@@ -19,8 +19,10 @@ export function cashTermsAccountHint(account,esc,asOf=localToday()){
  return '<span class="liquidity-status liquidity-'+state.status+'">'+esc(LIQUIDITY_LABELS[state.status])+'</span>'+
   '<span class="liquidity-note">'+esc(reasonLabel[state.reason])+ (state.maturityDate?' · Fällig '+dateLabel(state.maturityDate):'')+'</span>';
 }
-export function renderCashTermsOverview(model,esc,{asOf=localToday(),open=false}={}){
+export function renderCashTermsOverview(model,esc,{asOf=localToday(),open=false,mask=null}={}){
  if(!model.accounts.some(a=>a.cashTerms))return '';
+ const start='<details id="cashTermsOverview" class="cash-terms-overview performance-details"'+(open?' open':'')+'><summary><span>Liquidität und Fälligkeiten</span>';
+ if(mask)return start+'</summary><p>'+esc(mask)+'</p></details>';
  const accounts=model.accounts.filter(a=>a.cashTerms||model.positions.some(p=>p.accountId===a.id&&p.kind==='cash'));
  const rows=accounts.map(account=>({account,state:accountLiquidity(account,asOf)}));
  const counts={free:0,bound:0,unknown:0};for(const row of rows)counts[row.state.status]++;
@@ -32,7 +34,7 @@ export function renderCashTermsOverview(model,esc,{asOf=localToday(),open=false}
    '<small>'+esc(amount==null?'Guthaben nicht eindeutig erfasst':amount.replace('.',',')+' '+account.currency+' erfasst')+'</small></div>'+
    '<button type="button" class="link-button" data-action="edit-account" data-id="'+esc(account.id)+'" aria-label="Liquidität von '+esc(account.name)+' bearbeiten">Bearbeiten</button></div>';
  });
- return '<details id="cashTermsOverview" class="cash-terms-overview performance-details"'+(open?' open':'')+'><summary><span>Liquidität und Fälligkeiten</span><small>'+accounts.length+' Konten</small></summary>'+
+ return start+'<small>'+accounts.length+' Konten</small></summary>'+
   '<p class="small-help">'+counts.free+' frei verfügbar · '+counts.bound+' gebunden · '+counts.unknown+' nicht bestätigt. Guthaben in Kontowährung; keine zusätzlichen Vermögenswerte.</p>'+
   markup.slice(0,5).join('')+(markup.length>5?'<details class="advanced-apis"><summary>Weitere '+(markup.length-5)+' Konten</summary>'+markup.slice(5).join('')+'</details>':'')+'</details>';
 }

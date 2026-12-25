@@ -11,7 +11,15 @@ function harness(settings={},values={}){
  const document={activeElement:{matches:()=>false},querySelector:()=>null,createElement:()=>({setAttribute(){},addEventListener(type,fn){listeners.push(fn);},append(){}}),body:{appendChild(n){nodes.set(n.id,n);}}};
  const context=vm.createContext({model:{settings},$:id=>nodes.get(id),validatedPublicEndpoint,document,saving:false,busy:false,editor:null,confirm:()=>false,notify(){},location:{reload(){context.reloads++;}},reloads:0});
  const start=source.includes('function apiSettingsHasDraft()')?'function apiSettingsHasDraft()':'function pwaUpdateShouldDefer()';
- vm.runInContext(source.slice(source.indexOf(start),source.indexOf("if('serviceWorker'in navigator")),context);
+ const begin=source.indexOf(start),registration=source.indexOf("if('serviceWorker'in navigator");
+ const wrapper=source.indexOf('function registerWorker(){'),end=wrapper<0?registration:wrapper;
+ assert.ok(begin>=0&&begin<end&&end<=registration,'complete update guards before worker registration');
+ if(source.includes('rpcDraftPending')){
+  const declaration=source.indexOf('let rpcDraftPending='),guard=source.indexOf('function guardDashboardActions(');
+  assert.ok(declaration>=0&&guard>declaration,'RPC draft declaration');
+  vm.runInContext(source.slice(declaration,guard),context);
+ }
+ vm.runInContext(source.slice(begin,end),context);
  return {context,elements,listeners,dirty:()=>vm.runInContext('pwaUpdateShouldDefer()',context),notice:()=>vm.runInContext('showPwaUpdateNotice()',context)};
 }
 test('unfocused unsaved credentials defer an automatic update',()=>{assert.equal(harness({alphaVantageKey:''},{alphaVantageKey:'SYNTHETIC'}).dirty(),true);});

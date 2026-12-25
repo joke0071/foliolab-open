@@ -14,7 +14,7 @@ const EXPIRED_OFFLINE='Google-Anmeldung abgelaufen. Offline sind keine neuen Dri
 const MODES=['off','start','daily','weekly','monthly'];
 const validId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{10,160}$/.test(id);
 const validClientId=id=>/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(id);
-const get=id=>document.getElementById(id);
+const get=id=>backend?.getElementById?.(id)??document.getElementById(id);
 const DEFAULT={mode:'off',clientId:'',retention:3,lastBackupAt:'',folderId:'',folderName:'',cleanupPending:false};
 let prefs={...DEFAULT},accessToken='',tokenExpires=0,tokenTimer,scriptPromise;
 let backend,busy=false,connecting=false,vaultConfigured=false,initialAutoDone=false;
