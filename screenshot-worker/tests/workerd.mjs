@@ -8,19 +8,8 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const pkg = root + 'screenshot-worker/';
 const fixture = JSON.parse(readFileSync(pkg + 'tests/screenshot-v1.json')).cases[0];
 const source = `
-import { DurableObject } from 'cloudflare:workers';
 import worker, { createWorker } from './src/index.js';
-import { Ledger } from './src/ledger.js';
-
-export class Gate extends DurableObject {
-  constructor(ctx, env) {
-    super(ctx, env);
-    this.ledger = new Ledger(ctx.storage);
-  }
-  reserve(...args) { return this.ledger.reserve(...args); }
-  finish(receipt, outcome) { return this.ledger.finish(receipt, outcome); }
-  alarm() { return this.ledger.alarm(); }
-}
+export { Gate } from './src/gate.js';
 
 export default {
   async fetch(_, env) {

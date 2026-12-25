@@ -24,8 +24,8 @@ Standardexport noch Umgebungsvariablen allein verdrahten sie. Offline prüfbar m
   Prüfungen tatsächlich durchführen und die geprüften Werte gemäß `src/auth.js` liefern.
   Beide liefern dieselbe stabile `subject`-Kennung. Nur der Platzhalter `owner` gelangt ins Ledger.
 - `gate` als gemeinsamer SQLite-Durable-Object-Namensraum dieser Instanz mit
-  `getByName('instance')`. Die Klasse muss `reserve`, `finish` und `alarm` an `Ledger` delegieren
-  (Testbeispiel in `tests/workerd.mjs`). Klasse, Binding und Migration sind produktiv offen.
+  `getByName('instance')`. `Gate` in `src/gate.js` delegiert `reserve`, `finish` und `alarm` an `Ledger`.
+  Nur `tests/workerd.mjs` bindet die Klasse ein. Produktives Binding und Migration bleiben offen.
 - `upperBound(signal)` liefert ohne Bilddaten eine aktuell abgesicherte Obergrenze für **jede**
   zulässige Eingabe nach `checkPrice`. Bei fehlender Preisgarantie muss der Aufruf scheitern.
   `apiKey` stammt ausschließlich aus einem Worker-Secret. `transport` ist ein ausdrücklich injizierter
