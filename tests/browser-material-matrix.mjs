@@ -35,9 +35,9 @@ async function checkSettings(page,width,capture){
     tab.color!=='rgb(0, 0, 0)'&&parseFloat(line.width)>0&&Math.abs(parseFloat(line.width)-block.getBoundingClientRect().width)<1&&line.bottom==='0px';
   }),name+' indicator');
   const title=await page.locator('#systemTitle').boundingBox(),tools=await page.locator('#deviceDisplay').boundingBox();
-  const subtitle=await page.locator('#systemDescription').boundingBox();
+  assert.equal(await page.locator('#systemDescription,[data-install-action]').count(),0);
   assert.ok(title.x+title.width<=tools.x&&Math.abs(title.y+title.height/2-tools.y-tools.height/2)<1&&
-   tools.y+tools.height<=subtitle.y+1&&tools.x+tools.width<=width,JSON.stringify({width,title,tools,subtitle}));
+   tools.x+tools.width<=width,JSON.stringify({width,title,tools}));
   const radios=page.locator('#systemHeader #deviceDisplay input');
   assert.deepEqual(await radios.evaluateAll(nodes=>nodes.map(e=>e.getAttribute('aria-label'))),['System','Hell','Dunkel']);
   assert.ok(await radios.evaluateAll(nodes=>nodes.every(e=>e.offsetWidth>=48&&e.offsetHeight>=48&&e.closest('label').title===e.getAttribute('aria-label'))));

@@ -49,12 +49,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const stations=page.locator('#systemBackupStrip a');
   const stationStates=()=>stations.evaluateAll(links=>links.map(link=>link.dataset.state));
   const heights=new Map();
-  const setNativeInstall=available=>page.evaluate(available=>{
-   if(available){
-    delete document.documentElement.dataset.appInstalled;
-    window.dispatchEvent(new Event('beforeinstallprompt',{cancelable:true}));
-   }else window.dispatchEvent(new Event('appinstalled'));
-  },available);
   const waitForBadge=(id,expected)=>page.waitForFunction(([id,text])=>document.getElementById(id).textContent===text,[id,expected]);
   const layout=()=>header.evaluate(el=>{
    const css=getComputedStyle(el);
@@ -144,7 +138,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    await page.keyboard.press('Shift+Tab');
    for(const action of actions){
     assert.ok(await action.evaluate(el=>el===document.activeElement&&el.matches(':focus-visible')&&getComputedStyle(el.matches('input')?el.nextElementSibling:el).outlineStyle!=='none'),
-     'visible focus follows the four rows: '+await action.innerText());
+     'visible focus follows the header controls: '+await action.innerText());
     await page.keyboard.press('Tab');
    }
   };
@@ -183,17 +177,11 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     if(width===320||width===1440)await axe();
     assert.deepEqual(await stationStates(),storage);
     assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),tone);
-    for(const native of [true,false]){
-     await setNativeInstall(native);
-     const install=page.locator('#installButtonMobile');
-     assert.equal(await install.isVisible(),!(native&&width>720));
-     assert.equal(await page.locator('#sidebarInstallHint').isVisible(),native&&width>720);
-     assert.equal(await install.getAttribute('aria-haspopup'),native?null:'dialog');
-     await assertGeometry(width);
-     await checkFocus();
-     if(process.env.UI_MORE_SCREENSHOTS&&engine==='chromium')await header.screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${stage}-${width}-${native?'install':'installed'}.png`});
-     console.log(`${engine} · ${width} px · ${stage} · Installieren ${native?'nativ':'mit Hilfe'} · 4 Zeilen`);
-    }
+    assert.equal(await page.locator('[data-install-action],#sidebarInstallHint,#systemDescription').count(),0);
+    await assertGeometry(width);
+    await checkFocus();
+    if(process.env.UI_MORE_SCREENSHOTS&&engine==='chromium')await header.screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${stage}-${width}.png`});
+    console.log(`${engine} · ${width} px · ${stage} · Konten und Speicherstatus`);
     for(const [selector,id,section] of statusLinks){
      await page.locator(selector).tap();
      assert.equal(new URL(page.url()).hash,'#'+id);
@@ -325,7 +313,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.deepEqual(await stationStates(),['ok','open','ok']);
   assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'attention');
   assert.equal(await page.locator('#systemHeader').getAttribute('data-backup'),'open','Drive alone does not prove a backup');
-  await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
   assert.equal(await page.locator('#headBackup').innerText(),'Backup offen');
   for(const width of widths){
    await page.setViewportSize({width,height:850});
@@ -349,7 +336,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   // Each scenario gets a new document so rapid synthetic navigation stays
   // within WebKit's pushState limit while using the actual persisted backup.
   await page.reload();await ready();
-  await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
   const lastBackupAt=new Date().toISOString();
   await showDrive({lastBackupAt,due:true});
   assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'attention');
@@ -357,7 +343,6 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.equal(await page.locator('#headBackup').innerText(),'Backup gesichert');
   assert.match(await page.locator('#headLocalBackup').getAttribute('aria-label'),/^Backup gesichert · /);
   assert.match(await page.locator('#headDriveStorage').getAttribute('aria-label'),/aktuell gesichert/);
-  assert.equal(await page.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');
   await page.locator('#headLocalBackup').tap();
   assert.equal(new URL(page.url()).hash,'#moreData');
   await checkWidths(configured,'lokal-drive',['ok','ok','ok'],'positive');

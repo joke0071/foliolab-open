@@ -11,14 +11,14 @@ const entryCopy={
  history:['#historyEntry .main-header-title','#historyEntryPrompt'],
  positions:['.entry-title','.entry-prompt'],
  bookings:['.booking-scope','.booking-prompt'],
- more:['#systemTitle','#systemDescription']
+ more:['#systemTitle']
 };
 const expectedCopy={
  dashboard:['Übersicht','Dein Vermögen, deine Konten und Depots auf einen Blick.'],
  history:['Verlauf','Dein Vermögensverlauf entsteht automatisch aus deinen Positionen und Buchungen.'],
  positions:['0 Positionen','Bereit für deine ersten Positionen'],
  bookings:['0 Buchungen','Bereit für CSV-Import oder Eintrag'],
- more:['System & Daten','Konten, Backups und Quellen']
+ more:['System & Daten']
 };
 
 for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
@@ -74,12 +74,17 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
      assert.equal(await header.locator('#systemHeader').isVisible(),tab==='more');
      if(filled&&tab==='dashboard')assert.ok(box.height>=120&&await header.locator('#totalValue').isVisible());
      else if(filled&&tab==='positions'&&width<=430)await assertCompactHoldingsHeader(page);
-     else if(tab==='more')assert.ok(box.height<=(filled?204:148)&&box.height>=90,JSON.stringify({width,filled,box}));
+     else if(tab==='more')assert.ok(box.height<=(filled?204:88)&&box.height>=48,JSON.stringify({width,filled,box}));
      else heights.push(box.height);
      positions.push(await y(nav));
      if(!filled){
       if(tab!=='more')assert.ok(Math.abs(box.height-120)<=1,JSON.stringify({engine,width,tab,height:box.height}));
       const [title,description]=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).boundingBox()));
+      if(tab==='more'){
+       assert.ok(title&&!description);
+       assert.equal(await header.locator(entryCopy.more[0]).innerText(),expectedCopy.more[0]);
+       continue;
+      }
       if(tab==='dashboard'&&width<=720){
        assert.ok(title&&!description);
        assert.equal(await header.locator(entryCopy.dashboard[0]).innerText(),'Übersicht');
@@ -107,7 +112,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     for(const style of copyStyles)assert.deepEqual(style,copyStyles[0]);
     if(!filled)console.log('AP07_EMPTY_HEADER '+JSON.stringify({engine,width,measurements,copyPositions}));
     assert.equal(await page.locator('#systemTitle').innerText(),'System & Daten');
-    assert.equal(await page.locator('#systemDescription').innerText(),'Konten, Backups und Quellen');
+    assert.equal(await page.locator('#systemDescription').count(),0);
     const actions=page.locator('#deviceDisplay');
     const box=await actions.boundingBox(),title=await page.locator('#systemTitle').boundingBox();
     assert.ok(box.x>=title.x+title.width-1);
@@ -115,12 +120,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
    };
    await page.goto(width===390?new URL('?page=dashboard',base).href:base);
    await page.waitForFunction(()=>!document.querySelector('.layout').inert);
-   await page.evaluate(()=>{
-    const event=new Event('beforeinstallprompt',{cancelable:true});
-    event.prompt=async()=>{};
-    event.userChoice=Promise.resolve({outcome:'dismissed'});
-    window.dispatchEvent(event);
-   });
+   assert.ok(await page.evaluate(()=>window.dispatchEvent(new Event('beforeinstallprompt',{cancelable:true}))));
    assert.ok(await page.evaluate(()=>Array.from(document.styleSheets).some(sheet=>
     sheet.href===new URL('./styles.css',document.baseURI).href&&!sheet.disabled&&sheet.cssRules.length>0)));
    await layout(false);
@@ -175,7 +175,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
      const header=page.locator('#mobileHeader');
      const box=await header.boundingBox();
      const [title,description]=await Promise.all(entryCopy[tab].map(selector=>header.locator(selector).boundingBox()));
-     if(tab==='dashboard'&&width<=720)assert.ok(title&&!description);
+     if(tab==='more'||tab==='dashboard'&&width<=720)assert.ok(title&&!description);
      else assert.ok(title&&description&&title.y+title.height<=description.y+1&&description.y+description.height<=box.y+box.height,
       JSON.stringify({engine,tab,box,title,description}));
      if(tab==='dashboard'){
@@ -183,11 +183,12 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
       assert.ok(switches&&(title.x+title.width<=switches.x||title.y+title.height<=switches.y)&&switches.y+switches.height<=(description?.y??box.y+box.height)+1);
       if(width===320)assert.ok(box.height>120);
      }
-     // More uses the actual metadata row, with no reserved space for a second status group.
+     // The empty More header only needs the title and theme selector.
      if(tab==='more'){
-      const actions=await page.locator('#systemHeader .system-heading-actions').boundingBox();
-      assert.ok(!actions||actions.y>=description.y+description.height-1&&actions.y+actions.height<=box.y+box.height+1);
-      assert.ok(box.height<=expandedHeights[0]+52,JSON.stringify({width,box,actions}));
+      const tools=await page.locator('#deviceDisplay').boundingBox();
+      assert.ok(tools&&(title.x+title.width<=tools.x+1||title.y+title.height<=tools.y+1));
+      assert.ok(tools.y+tools.height<=box.y+box.height+1);
+      assert.ok(await page.locator('#systemHeader .system-heading-actions').isHidden());
      }
      expandedHeights.push(box.height);
      expandedNav.push(await y(nav));
@@ -202,16 +203,7 @@ for(const engine of (process.env.AP07_ENGINES||process.env.UI_QUALITY_ENGINES||'
     assert.ok(compareOtherTabs(expandedNav),JSON.stringify({engine,width,expandedNav}));
     await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
    }
-   const offer=page.locator('[data-install-action]:visible');
-   assert.equal(await offer.count(),1);
-   if(width>720){
-    await shown('#sidebarInstallHint [data-install-action]');
-    assert.ok(await page.locator('#installButtonMobile').isHidden());
-    await page.locator('#dismissInstallHint').click();
-    assert.ok(await page.locator('#sidebarInstallHint').isHidden());
-   }
-   await shown('#installButtonMobile');
-   assert.equal(await offer.count(),1);
+   assert.equal(await page.locator('[data-install-action],#installHelpDialog,#sidebarInstallHint').count(),0);
    await ordered(page.locator('#accountSetupIntro'),'h2','p','#accountActions button');
    const accountButtons=page.locator('#accountActions button:visible');
    assert.deepEqual(await accountButtons.allInnerTexts(),['+ Konto oder Depot einrichten']);
