@@ -26,8 +26,8 @@ Standardexport noch Umgebungsvariablen allein verdrahten sie. Offline prüfbar m
 - `gate` als gemeinsamer SQLite-Durable-Object-Namensraum dieser Instanz mit
   `getByName('instance')`. `Gate` in `src/gate.js` delegiert `reserve`, `finish` und `alarm` an `Ledger`.
   Nur `tests/workerd.mjs` bindet die Klasse ein. Produktives Binding und Migration bleiben offen.
-- `upperBound(signal)` liefert ohne Bilddaten eine aktuell abgesicherte Obergrenze für **jede**
-  zulässige Eingabe nach `checkPrice`. Bei fehlender Preisgarantie muss der Aufruf scheitern.
+- `upperBound(signal)` muss ohne Bilddaten eine vorsichtige Kostenschätzung liefern, die **jede**
+  zulässige Eingabe abdeckt. `checkPrice` lehnt Schätzungen über 5 US-Cent ab.
   `apiKey` stammt ausschließlich aus einem Worker-Secret. `transport` ist ein ausdrücklich injizierter
   Fetch ohne Wiederholung, Weiterleitung oder Inhaltsprotokollierung. Nur der feste Responses-Aufruf
   erhält den Schlüssel. Die Tests simulieren alle externen Abhängigkeiten.
@@ -64,9 +64,11 @@ Alternativhosts nachgewiesen sein. Keine Zugriffs-Ausnahme, kein APK-Service-Sec
   Speicherbudget bei parallelen Anfragen vor Betrieb prüfen.
 - Pro Instanz muss **ein** gemeinsames [SQLite-Durable-Object](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
   die Operationen aus `src/ledger.js` einschließlich Löschalarm ausführen. Die Transaktion prüft Duplikate
-  vor den Limits und reserviert immer 50 000 Mikro-USD. Erst ein synchronisierter Beleg für Nutzer,
-  Versuch, Zeitpunkt, aktiven Platz und vollen Betrag erlaubt den simulierten Aufruf.
-  Höchstens ein laufender Versuch, 16 Starts je gleitenden 60 Sekunden und 1 USD pro UTC-Tag.
+  vor den Limits und reserviert intern immer 50 000 Mikro-USD (5 US-Cent) je Bild.
+  Erst ein synchronisierter Beleg für Nutzer, Versuch, Zeitpunkt, aktiven Platz und vollen Betrag
+  erlaubt den simulierten Aufruf. Höchstens ein laufender Versuch und 16 Starts je gleitenden 60 Sekunden.
+  Das interne Reservierungslimit beträgt 1 USD pro UTC-Tag. Weder die Reserve je Bild noch das
+  Tageslimit garantieren eine Obergrenze für die Anbieterrechnung.
   Solange der Platz belegt ist, kann kein weiterer Aufruf starten. Die Minutenfrist zählt konservativ
   ab Abschluss, auch wenn die Bestätigung der Reservierung verzögert eintrifft. Dadurch kann die
   Begrenzung länger greifen und auch vor Versand abgebrochene Versuche mitzählen.
@@ -76,9 +78,11 @@ Alternativhosts nachgewiesen sein. Keine Zugriffs-Ausnahme, kein APK-Service-Sec
   Ein unbestätigter Abschluss kann den Platz bis zum Ablauf blockieren. Bereinigung per
   [Alarm](https://developers.cloudflare.com/durable-objects/api/alarms/) und beim nächsten Versuch.
   Neue IDs können erneut Kosten auslösen. Keine Wiederholung oder Ergebnisablage.
-- Nur die Tests liefern eine **fiktive** Obergrenze in Nano-USD je Token. Sie belegt keine tatsächlichen Preise.
-  Ohne belastbare Obergrenze einschließlich Bild, Auftrag, Schema, sämtlicher Ausgabeanteile bis 4096 Tokens,
-  aktuellen Tarifen und Betreiber-Secret bleibt der Dienst gesperrt. [Modellversion](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+- Nur die Tests liefern **fiktive** Preise in Nano-USD je Token. Die simulierte Anfrage fordert den
+  Standardtarif (`service_tier: 'default'`) an. Der tatsächliche Tarif und die Kosten können abweichen.
+  Fehlt das Betreiber-Secret oder eine belastbare aktuelle Kostenschätzung, bleibt der Dienst gesperrt.
+  Die Schätzung muss Bild, Auftrag, Schema und sämtliche Ausgabeanteile bis 4096 Tokens zu aktuellen
+  Tarifen abdecken. [Modellversion](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
   und Detailstufe sind feste Parameter der Simulation. Der Zeitrahmen von 30 Sekunden umfasst den gesamten POST.
   Abbruch signalisiert den Stopp und verwirft verspätete Ergebnisse. Eine bereits gestartete Verarbeitung kann Kosten verursachen.
 - Das simulierte [Responses-Format](https://developers.openai.com/api/docs/guides/images-vision)

@@ -17,6 +17,7 @@ export const tokens = 4096;
 export function payload(png, image) {
   return {
     model, instructions, store: false, max_output_tokens: tokens,
+    service_tier: 'default',
     input: [{ role: 'user', content: [
       { type: 'input_image', detail: 'high', image_url: 'data:image/png;base64,' + png }
     ] }],

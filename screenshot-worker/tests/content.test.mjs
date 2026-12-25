@@ -77,7 +77,9 @@ test('one sanitized inline PNG, static instructions, no tools, logs, storage of 
   assert.doesNotMatch(JSON.stringify(options), /session-test|device-test|CF_Authorization/);
   assert.ok(!JSON.stringify(options).includes(id));
   const body = JSON.parse(options.body);
-  assert.deepEqual(Object.keys(body).sort(), ['input','instructions','max_output_tokens','model','store','text']);
+  assert.deepEqual(Object.keys(body).sort(), ['input','instructions','max_output_tokens','model','service_tier','store','text']);
+  assert.equal(body.service_tier, 'default');
+  assert.equal(body.model, 'gpt-5.4-mini-2026-03-17');
   assert.equal(body.store, false);
   assert.equal(body.max_output_tokens, 4096);
   assert.equal(body.text.format.strict, true);
@@ -87,6 +89,7 @@ test('one sanitized inline PNG, static instructions, no tools, logs, storage of 
   const image = body.input[0].content[0];
   assert.deepEqual(body.input, [{ role: 'user', content: [image] }]);
   assert.equal(image.type, 'input_image');
+  assert.equal(image.detail, 'high');
   assert.match(image.image_url, /^data:image\/png;base64,/);
   const bytes = Buffer.from(image.image_url.split(',')[1], 'base64');
   assert.deepEqual(inflateSync(bytes.subarray(41,-16)), Buffer.from([1,0,0,0,0]));
