@@ -18,7 +18,9 @@
 <section id="appStartup" class="app-startup" aria-label="FolioLab starten"><div class="startup-card"><span class="portfolio-loader" aria-hidden="true"><span class="portfolio-loader-orbit"></span><img class="loader-brand" src="./icons/flask-clear.svg" alt="" width="42" height="42"></span><strong class="startup-title">FolioLab</strong><p id="appStartupText" role="status" aria-live="polite">Lokale Daten werden vorbereitet …</p><div id="appStartupHelp" hidden><p>Schließe andere FolioLab-Tabs und prüfe deine Verbindung beim ersten Start. Deine gespeicherten Daten bitte nicht löschen und die App nicht deinstallieren.</p><a class="btn outline" href="./">Erneut öffnen</a></div><noscript><p>FolioLab benötigt JavaScript. Bitte im Browser aktivieren. Gespeicherte Daten bleiben erhalten.</p></noscript></div></section>
 <div class="layout" inert>
 <aside class="sidebar"><div class="brand-actions"><a class="logo" href="./" data-go="dashboard" aria-label="FolioLab – Zur Übersicht"><img class="brand-flask" src="./icons/flask.svg" alt="" width="32" height="32"><span>FolioLab<span class="logo-dot">.</span></span></a></div><nav class="nav" id="sidebarNav" aria-label="Hauptmenü"></nav><div class="sidebar-footer"><div class="sidebar-install-hint" id="sidebarInstallHint" hidden><button type="button" class="sidebar-install-action" data-install-action data-install-location="sidebar"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M3 15h6" /><path d="M6 12v6" /></svg><span>FolioLab als App nutzen</span></button><button type="button" class="install-hint-dismiss" id="dismissInstallHint" aria-label="Installationshinweis schließen"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button></div><div class="header-status-actions desktop-status-actions" role="group" aria-label="Speicher und Drive"><button type="button" class="header-status-button" data-header-status="storage" aria-label="Lokaler Speicher wird geprüft" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5V19A9 3 0 0 0 21 19V5" /><path d="M3 12A9 3 0 0 0 21 12" /></svg><span class="header-status-mark" aria-hidden="true"></span><span class="sidebar-status-label">Lokal</span></button><button type="button" class="header-status-button" data-header-status="drive" aria-label="Google-Drive-Status wird geprüft" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" /></svg><span class="header-status-mark" aria-hidden="true"></span><span class="sidebar-status-label">Drive</span></button></div><div class="sidebar-bottom" id="sidebarPortfolioStatus" hidden><div class="local-status" role="status" aria-live="polite" aria-atomic="true"><span id="localPortfolioStatus">Speicher wird geprüft</span></div></div></div></aside>
-<div class="workspace"><div class="mobile-brand"><img src="./icons/flask.svg" alt="" width="24" height="24"><span>FolioLab<span class="logo-dot">.</span></span></div><header class="mobile-header" id="mobileHeader"><span id="mobilePortfolioStatus" class="visually-hidden" role="status">Speicher wird geprüft</span><section id="systemHeader" aria-labelledby="systemTitle" data-backup="open" data-storage="checking">
+<div class="workspace"><div id="mobileBrandRow"><div class="mobile-brand"><img src="./icons/flask.svg" alt="" width="24" height="24"><span>FolioLab<span class="logo-dot">.</span></span></div>
+<a id="dataStatusLink" href="?page=more#moreAccounts" data-summary-route="moreAccounts" aria-label="Status · Datenstand unter Mehr"><span data-summary-icon="info" aria-hidden="true"></span>Status</a></div>
+<header class="mobile-header" id="mobileHeader"><span id="mobilePortfolioStatus" class="visually-hidden" role="status">Speicher wird geprüft</span><section id="systemHeader" aria-labelledby="systemTitle" data-backup="open" data-storage="checking">
  <div class="summary-line system-heading">
   <h2 class="main-header-title" id="systemTitle">System &amp; Daten</h2>
 <section id="deviceDisplay" aria-label="Darstellung auf diesem Gerät">
@@ -325,6 +327,17 @@
 </div></section>
 <section class="page" id="morePage"><div class="settings-grid"><div class="panel">
 <div class="panel-head panel-head-actions"><div class="panel-title panel-title-icon"><div><h2 id="moreAccounts" tabindex="-1">Konten</h2></div><span id="accountsIcon" aria-hidden="true"></span></div></div>
+<section id="dataStatus" aria-labelledby="dataStatusTitle">
+ <h2 id="dataStatusTitle" tabindex="-1">Datenstand</h2>
+ <p id="dataStatusHint" class="small-help"></p>
+ <dl>
+  <dt>Bestände</dt><dd id="statusHoldings"></dd>
+  <dt>Kurse</dt><dd id="statusQuotes"></dd>
+  <dt>Historie</dt><dd id="statusHistory"></dd>
+  <dt>Backup</dt><dd id="statusBackup"></dd>
+  <dt>Wallet-Salden</dt><dd id="statusWallets"></dd>
+ </dl>
+</section>
 <details id="moreDates" data-view-title="Termine" class="advanced-apis" hidden>
  <summary><span class="settings-glyph" data-summary-icon="history" aria-hidden="true"></span><span class="settings-summary"><strong>Termine</strong><small>Bestandsabgleich und Festgeld</small></span></summary>
  <div id="holdingsPreference" hidden>

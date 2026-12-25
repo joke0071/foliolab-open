@@ -20,6 +20,10 @@ const marketCacheGate = '          node tests/browser-market-cache.mjs\n';
 const cnnPreviewGate = '          node tests/browser-card30-cnn-zero.mjs\n';
 const finWizardGate = '          node tests/browser-fin-wizard.mjs\n';
 const historyCoverageGate = '          node tests/browser-history-coverage-csv.mjs\n';
+const dataStatusGates = [
+  '          node tests/browser-data-status.mjs\n',
+  '          node tests/browser-data-status-csv.mjs\n',
+];
 const screenshotHostGate = '          node tests/browser-screenshot-host.mjs\n';
 const annualReleaseGates = {
   'live-acceptance-chromium': '          ANNUAL_BASE="$ACCEPTANCE_BASE" node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-chromium.log\n',
@@ -106,6 +110,7 @@ function originalContractWithOnlyPinnedCaches(source) {
   "            UI_QUALITY_ENGINES=firefox,webkit node tests/browser-flatex-native-commit.mjs\n",
   "          node tests/browser-price-csv-tools.mjs\n",
   historyCoverageGate,
+  ...dataStatusGates,
   "            UI_ENGINES=firefox,webkit node tests/browser-price-csv-tools.mjs\n",
   "          UI_BASE=\"$ACCEPTANCE_BASE\" node tests/browser-price-csv-tools.mjs 2>&1 | tee artifacts/gates/production-price-csv-tools-chromium.log\n",
   "          UI_BASE=\"$ACCEPTANCE_BASE\" UI_ENGINES=firefox,webkit node tests/browser-price-csv-tools.mjs 2>&1 | tee artifacts/gates/production-price-csv-tools-cross.log\n",
@@ -228,6 +233,7 @@ function validate(s) {
   const sealed=originalContractWithOnlyPinnedCaches(historicalCrossEngineLayout(s));
   assert.ok(jobBody(s,'test').includes('\n          node tests/browser-setup-images.mjs\n'+screenshotHostGate), 'Screenshot host must follow setup images in checkout Chromium');
   assert.ok(jobBody(s,'test').includes('\n          node tests/browser-price-csv-tools.mjs\n'+historyCoverageGate), 'History coverage must follow price CSV tools in checkout Chromium');
+  assert.ok(jobBody(s,'test').includes(historyCoverageGate+dataStatusGates.join('')+'          node tests/browser-pwa-update.mjs\n'), 'Data status gates must precede PWA update in checkout Chromium');
   assert.ok(jobBody(s,'test').includes('          node tests/browser-fin-e2e.mjs\n'+finWizardGate), 'FIN wizard must follow FIN E2E in Chromium');
   assert.match(s, /types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft, edited\]/);
   assert.ok(jobBody(s,'test').includes("    if: needs.plan.outputs.full == 'true'\n"));
@@ -273,6 +279,16 @@ test('History coverage runs exactly once after price CSV tools in checkout Chrom
  const fast='          node tests/browser-ui07-audit.mjs 2>&1';
  const moved=source.replace(historyCoverageGate,'').replace(fast,historyCoverageGate+fast);
  assert.throws(()=>validate(moved),/History coverage must follow price CSV tools in checkout Chromium/);
+});
+test('Both data status gates run exactly once in checkout Chromium before PWA update',()=>{
+ const fast='          node tests/browser-ui07-audit.mjs 2>&1';
+ for(const gate of dataStatusGates){
+  for(const replacement of ['',gate+gate,gate.replace('node ','echo node ')]){
+   assert.throws(()=>validate(source.replace(gate,replacement)),/mandatory exactly once/);
+  }
+  const moved=source.replace(gate,'').replace(fast,gate+fast);
+  assert.throws(()=>validate(moved),/Data status gates must precede PWA update/);
+ }
 });
 test('FIN-E2E01 requires exactly one executable offline wizard gate in Chromium',()=>{
  for(const replacement of ['',finWizardGate+finWizardGate,finWizardGate.replace('node ','echo node ')]){

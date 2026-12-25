@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {annualSourceCoverageFixture} from './annual-source-coverage-fixture.mjs';
-import {accountEvidenceRows} from '../src/account-evidence.js';
+import {accountEvidenceRows,accountEvidenceSummary} from '../src/account-evidence.js';
 import {fixture,csv,preview} from './p0-import-fixture.mjs';
 import {importCSV} from '../src/csv-import.js';
 import {blankModel,backup} from '../src/model.js';
@@ -166,4 +166,45 @@ test('account-local source numbers distinguish equal periods and ignore import o
  assert.deepEqual(facts(),expected);
  m.csvSourceState.links.reverse();
  assert.deepEqual(facts(),expected);
+});
+
+test('status retains mixed dates, unknown holdings and unpriced positions without a portfolio freshness claim',()=>{
+ const m=model();
+ Object.assign(m.positions[0],{name:'PRIVATE',quoteSource:'PRIVATE',quoteAsOf:'2026-10-26',quoteQuality:'verified-listing'});
+ Object.assign(m.positions[1],{quoteAsOf:'2026-10-25',quoteQuality:'verified-listing'});
+ m.positions.push(position('missing','a','p',{priceExact:'0',quoteAsOf:'2026-10-27'}));
+ m.openingPositions=[{positionId:'x',setupObservation:true,asOf:'2025-01-01'}];
+ const before=structuredClone(m),summary=accountEvidenceSummary(accountEvidenceRows(m,now));
+ assert.equal(summary.holdings,'01.01.2025 · 2 unbekannt');
+ assert.equal(summary.quotes,'Unterschiedliche Zeitpunkte · 1 ohne Kurs · Anbieterkurs neuer als Bestandsnachweis · ⚠ Prüfung nötig');
+ assert.doesNotMatch(JSON.stringify(summary),/PRIVATE|aktuell|27\.10\.2026/i);
+ assert.deepEqual(m,before);
+});
+
+test('status keeps separate confirmed export periods and only reports evidenced history findings',()=>{
+ const m=annualSourceCoverageFixture(),[link]=m.csvSourceState.links;
+ const history=()=>accountEvidenceSummary(accountEvidenceRows(m,now)).history;
+ assert.match(history(),/CSV-Exportzeitraum · 15\.12\.2024 bis 30\.09\.2025/);
+ m.csvSourceState.links.push({...link,coverage:{from:'2025-11-01',to:'2025-11-05'}});
+ assert.equal(history(),'2 bestätigte CSV-Exportzeiträume');
+ m.walletHistory={pending:[{walletKey:m.positions[0].id,provider:'PRIVATE'}]};
+ assert.equal(history(),'2 bestätigte CSV-Exportzeiträume · ⚠ Prüfung nötig');
+});
+
+test('a fixed deposit alone does not need a quote or a blanket warning',()=>{
+ const {draft}=prepareHoldings(blankModel(),{date:'2025-01-01',rows:[{type:'fixed',account:'B',quantity:'100'}]});
+ const summary=accountEvidenceSummary(accountEvidenceRows(draft,now));
+ assert.equal(summary.holdings,'01.01.2025');
+ assert.equal(summary.quotes,'Nicht relevant');
+ assert.doesNotMatch(JSON.stringify(summary),/Prüfung nötig|aktuell/i);
+});
+
+test('a future quote keeps the existing date review alongside its date in the status',()=>{
+ const m=model();
+ m.positions=[{...m.positions[0],name:'Fonds',quoteQuality:'verified-listing',quoteAsOf:'2027-01-24'}];
+ m.openingPositions=[{positionId:'x',asOf:'2025-01-01',setupObservation:true}];
+ const before=structuredClone(m),rows=accountEvidenceRows(m,Date.parse('2026-12-25T12:00Z'));
+ assert.match(rows[0].setupFacts[0],/01\.01\.2025 · Kursstand 24\.01\.2027 · Kursdatum prüfen$/);
+ assert.equal(accountEvidenceSummary(rows).quotes,'24.01.2027 · Kursdatum prüfen');
+ assert.deepEqual(m,before);
 });
