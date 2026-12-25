@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {checkMaskedViews} from './ux06-masked-views.mjs';
 import {resolve} from 'node:path';
 import {base,localEntry,cleanupEntries,charts,monitor} from './ux06-start-fixture.mjs';
 import {blankModel,createAccount,createPosition} from '../src/model.js';
@@ -254,4 +255,5 @@ try{
  const entry=localEntry(true);
  await check(true,1440,entry,true);
  for(const width of [1440,390])for(const mixed of [true,false])await check(mixed,width,entry);
+ await checkMaskedViews(browser,entry);
 }finally{cleanupEntries();await browser.close();}

@@ -63,6 +63,7 @@ import {interestFormMarkup,interestTermsFromForm,bindInterestForm} from './inter
 import {compareCurrentCashBalance} from './cash-reconciliation.js';
 import {cashTermsFromForm,localToday} from './cash-terms.js';
 import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview,renderMaturityDates,bindMaturityDayChange,
+ HOLDINGS_REMINDER_KEY,HOLDINGS_SKIP_KEY,holdingsReminder,saveHoldingsReminder,
  MATURITY_REMINDER_KEY,readMaturityPreference,saveMaturityPreference,nextMaturityReminder} from './cash-terms-ui.js';
 import {specialChainHistory} from './special-chain-history.js';
 import {createUnifiedBitcoinUI} from './unified-bitcoin-ui.js';
@@ -236,18 +237,39 @@ function renderMarketSupply(){
 let undoNoticeEvents;
 function notify(message,error=false){const box=$('toast');undoNoticeEvents?.abort();undoNoticeEvents=undefined;box.textContent=message;box.classList.toggle('toast-error',error);box.classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>box.classList.add('hidden'),4600);}
 function bookingOperationLabel(operation){
- if(operation.kind==='import'&&operation.immediate)return 'Import übernommen';
+ if(operation.kind==='import'&&(operation.immediate||operation.count===undefined))return 'Import übernommen';
  if(operation.kind==='import-reversal')return 'Importstapel zurückgenommen';
- if(operation.kind==='edit')return 'Buchung geändert';
+ if(operation.kind==='edit')return operation.count>1?operation.count+' Buchungen geändert':'Buchung geändert';
+ if(operation.kind==='delete'&&operation.target&&operation.count>1)
+  return operation.count+' '+{position:'Positionen',account:'Konten',booking:'Buchungen'}[operation.target]+' gelöscht';
  if(operation.kind==='delete'&&operation.target)return {account:'Konto gelöscht',position:'Position gelöscht',booking:'Buchung gelöscht'}[operation.target];
  if(operation.kind==='delete')return operation.count>1?operation.count+' Buchungen gelöscht':'Buchung gelöscht';
- return operation.count?operation.count+(operation.count===1?' Buchung importiert':' Buchungen importiert'):'Importbelege ergänzt';
+ return operation.count?operation.count+(operation.count===1?' Buchung importiert':' Buchungen importiert'):'Bestand oder Belege aktualisiert';
+}
+function bookingUndoDetails({kind,id,count,immediate}){
+ // Current account assignments do not establish the provider at the time of the change.
+ if(kind==='import'){
+  const batch=model.csvSourceState?.batches?.find(b=>b.id===id);
+  if(!batch&&!immediate&&count===0)return '';
+  const members=new Set(batch?.bookings);
+  if(!count||batch?.count!==count||members.size!==count)return 'Umfang nicht belegt';
+  for(const b of model.bookings)if(b.importSource&&b.journalEntryId)members.delete(b.id);
+  if(members.size)return 'Umfang nicht belegt';
+ }else if(kind!=='import-reversal'||!count)return '';
+ return count+(count===1?' Buchung':' Buchungen');
 }
 function renderBookingUndo(){
  const operation=currentBookingUndo();
  const available=operation&&!loadFailure&&!otherTabChangedPortfolio;
  $('bookingUndo').hidden=!available;
- if(available)$('bookingUndoLabel').textContent=bookingOperationLabel(operation)+' ·';
+ if(available){
+  const {kind,createdAt}=operation,time=new Date(createdAt);
+  const details=bookingUndoDetails(operation);
+  const action=kind==='import'&&details?'Import übernommen':bookingOperationLabel(operation);
+  $('bookingUndoTime').textContent=createdAt>0&&Number.isFinite(time.getTime())?' · '+time.toLocaleString('de-AT',{dateStyle:'short',timeStyle:'medium'}):'';
+  $('bookingUndoKind').textContent=action+(details?' · ':'');
+  $('bookingUndoDetails').textContent=details;
+ }
  for(const [target,id] of [['position','positionUndo'],['account','accountUndo']]){
   const control=$(id);
   control.hidden=!available||operation.target!==target;
@@ -278,7 +300,7 @@ async function undoBookingAction(id,event){
   if(committed)bookingUndoClickAfter=performance.now()+450;
   notify(committed?'Buchungsänderung rückgängig gemacht.':'Diese Rücknahme ist abgelaufen oder bereits verbraucht.',!committed);
   (page==='more'?$('moreAccounts'):page==='positions'?$('pageTitle'):$('bookingUndo').hidden?$('openCSVImport'):$('undoBookingAction')).focus({preventScroll:true});
- }catch(error){notify(error.message,true);}
+ }catch(error){notify((otherTabChangedPortfolio?'Rücknahme gesperrt. ':'')+error.message,true);}
 }
 async function saveBookingOperation(draft,kind,count=1,message,bookingId,{trackImportBatch=false}={}){
  const operation={id:uid(),kind,count,...(bookingId?{bookingId}:{}),...(message==='Import übernommen'?{immediate:true}:{})};
@@ -536,6 +558,7 @@ window.addEventListener('popstate',()=>{
   closeModal($('editDialog'),{restoreFocus:false});
  }
  const restored=new URLSearchParams(location.search).get('page')||'dashboard';
+ const fromCoverageCSV=page==='more'&&$('returnToCoverage')&&restored==='history'&&location.hash==='#historyCoverage';
  // Returning to the list also removes a deep-linked row outside its filters.
  if(restored!==page||routeHash(restored)!==sectionHash(restored)||restored==='positions'&&renderedPositionDetail)
   go(restored,{restore:true,section:routeHash(restored)});
@@ -546,6 +569,16 @@ window.addEventListener('popstate',()=>{
   target.focus();
  }else if(!focusLinkedDetail())showRoute({focus:true});
  restoredUrl=location.href;
+ // Chromium can clear the restored summary focus just after popstate.
+ if(fromCoverageCSV){
+  const summary=document.activeElement,url=location.href;
+  if(summary.matches('#historyCoverage[open]>summary'))requestAnimationFrame(()=>{
+   if(location.href===url&&page==='history'&&document.activeElement===document.body&&
+      summary===document.querySelector('#historyCoverage[open]>summary')&&
+      !summary.closest('[hidden],[inert]')&&summary.getClientRects().length)
+    summary.focus({preventScroll:true});
+  });
+ }
 });
 window.addEventListener('hashchange',()=>{
  if(dashboardGuard)return dashboardGuard.followLocation();
@@ -819,6 +852,10 @@ function guardDashboardActions(trigger,firstView=null){
   $('pageDescription').textContent=entry.description;
   if(location.href!==entry.url||entry.state)history.replaceState(entry.state,'',entry.url);
   if(page!=='dashboard')window.scrollTo({top:entry.top,behavior:'instant'});
+  // Another tab can skip the month while the action or its dialog is parked.
+  const monthly=page==='more'&&$('holdingsActions').contains(pending?dialogOpener:focus);
+  if(monthly)syncMaturityDates($('moreDates').open);
+  const monthlyFallback=monthly&&$('holdingsActions').hidden?$('holdingsFrequency'):null;
   if(pending){
    // Detaching removes the native modal from the top layer without submitting
    // the form or triggering the discard handler. Restore the same draft.
@@ -826,10 +863,10 @@ function guardDashboardActions(trigger,firstView=null){
    pending.removeAttribute('open');
    if(action&&position&&!dialogOpener?.isConnected)dialogOpener=$('providerOverview').querySelector('[data-position-id="'+CSS.escape(position)+'"] [data-action="'+CSS.escape(action)+'"]');
    else if(action==='add-holdings'&&dialogOpener&&!dialogOpener.isConnected)dialogOpener=$('providerOverview').querySelector('[data-action="add-holdings"][data-id="'+CSS.escape(dialogOpener.dataset.id)+'"]');
-   openModal(pending,dialogOpener||dashboardFocusTarget());
+   openModal(pending,monthlyFallback||dialogOpener||dashboardFocusTarget());
    if(pending.contains(focus))focus.focus({preventScroll:true});
-  }else if(page!=='dashboard'&&focus.isConnected)focus.focus({preventScroll:true});
-  syncMaturityDates($('moreDates').open);
+  }else if(page!=='dashboard'&&focus.isConnected)(monthlyFallback||focus).focus({preventScroll:true});
+  if(!monthly)syncMaturityDates($('moreDates').open);
  }
  return {restore,cold:Boolean(firstView),followLocation:()=>navigate(new URLSearchParams(location.search).get('page')||'dashboard',false)};
 }
@@ -1537,7 +1574,7 @@ function renderHistory(){
  const hintCount=Number(priceHint)+Number(missingHoldings);
  $('coverageHintCount').textContent=' · '+countLabel(hintCount,'Hinweis','Hinweise');
  $('coverageEvidence').innerHTML=
-  (pricePosition?'<p>Im gewählten Zeitraum fehlen Schlusskurse.</p>'+
+  (pricePosition?'<p>Im gewählten Zeitraum fehlen Schlusskurse. An diesen Tagen lässt sich der Gesamtwert nicht vollständig berechnen.</p>'+
    '<a class="history-action-link" data-history-prices data-coverage-position="'+esc(pricePosition.id)+'" href="?page=more#marketSettings">Kurs-CSV für „'+esc(pricePosition.name)+'“ prüfen →</a>':
    csvPositions.length?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':
    priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse. Für den Kurs-CSV-Import ist keine Wertpapierposition verfügbar.</p>':'')+
@@ -2149,8 +2186,8 @@ function openImportBatchUndo(id){
  const heading='<p><strong>'+esc(importBatchLabel(preview.batch))+'</strong></p>';
  const balances=preview.balances?.map(row=>'<li>'+esc(row.account+' · '+row.name+' · '+row.before.replace('.',',')+' → '+row.after.replace('.',',')+' '+row.unit)+'</li>').join('');
  const revision=portfolioStore.revision;
- showDialog('Importstapel zurücknehmen','BUCHUNGEN',heading+(reason?'<p role="status">'+esc(reason)+'</p>':
-  '<p>Buchungszeitraum '+esc(preview.from===preview.to?preview.from:preview.from+' bis '+preview.to)+'</p><ul>'+balances+'</ul>'+
+ showDialog('Importstapel zurücknehmen','BUCHUNGEN',heading+(reason?'<p role="status">Rücknahme gesperrt. '+esc(reason)+'</p>':
+  '<p>Nur dieser Stapel wird zurückgenommen.</p><p>Buchungszeitraum '+esc(preview.from===preview.to?preview.from:preview.from+' bis '+preview.to)+'</p><ul>'+balances+'</ul>'+
   '<label class="selection-check"><input type="checkbox" name="confirmBatchUndo" required>Ich bestätige die Rücknahme dieses Importstapels.</label>'),
  async consent=>{
   if(reason||consent.confirmBatchUndo!=='on')throw Error(reason||'Bestätigung fehlt.');
@@ -2404,18 +2441,29 @@ function syncMaturityDates(open){
  }
  const preference=readMaturityPreference(),enabled=preference.lead!==null;
  const today=localToday(),available=!loadFailure&&!otherTabChangedPortfolio;
- watchMaturityDay(available&&(page==='dashboard'&&enabled||page==='more'&&open));
- const hint=available&&page==='dashboard'?nextMaturityReminder(model,preference,today):'';
+ const review=available?holdingsReminder(model,today):{enabled:false,due:false};
+ watchMaturityDay(available&&(page==='dashboard'&&(enabled||review.enabled)||page==='more'&&open));
+ // Keep the single dashboard slot. Contract deadlines take precedence.
+ const hint=available&&page==='dashboard'?(nextMaturityReminder(model,preference,today)||
+  (review.due?'Freiwilliger Bestandsabgleich · Termine öffnen':'')):'';
  $('maturityReminderLabel').textContent=hint;
  $('maturityReminder').hidden=!hint;
  if(page!=='more')return;
  const dates=available?renderMaturityDates(model,esc,today,preference):'';
  const showPreference=available&&(Boolean(dates)||enabled);
- $('moreDates').hidden=!showPreference&&!open;
+ const showReview=available&&(model.positions.length>0||review.enabled);
+ $('moreDates').hidden=!showPreference&&!showReview&&!open;
+ $('holdingsPreference').hidden=!showReview;
+ $('holdingsFrequency').value=review.enabled?'monthly':'';
+ $('holdingsActions').hidden=!review.due;
+ const evidence=review.latest?'Jüngster bestätigter Bestandsnachweis vom '+calendarDateLabel(review.latest)+'.':
+  'Kein datierter Bestandsnachweis. Die Frist beginnt beim Einschalten.';
+ $('holdingsStatus').textContent=review.next?evidence+' '+(review.due?'Du kannst jetzt abgleichen.':'Nächster Hinweis ab '+calendarDateLabel(review.next)+'.'):'';
+
  $('maturityHelp').hidden=$('maturityPreference').hidden=!showPreference;
  $('maturityLead').value=preference.lead??'';
  const focused=document.activeElement?.closest('[data-reminder-key]')?.dataset.reminderKey,action=document.activeElement?.dataset.remind;
- $('maturityDates').innerHTML=dates||empty(!available?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.');
+ $('maturityDates').innerHTML=dates||(showReview&&!enabled?'':empty(!available?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.'));
  if(focused){
   const group=[...$('maturityDates').querySelectorAll('[data-reminder-key]')].find(el=>el.dataset.reminderKey===focused);
   const same=action&&group?.querySelector('[data-remind="'+CSS.escape(action)+'"]');
@@ -2423,6 +2471,15 @@ function syncMaturityDates(open){
  }
 }
 $('maturityReminder').addEventListener('click',()=>go('more',{section:'#moreDates'}));
+function updateHoldingsReminder(action){
+ try{
+  if(!loadFailure&&!otherTabChangedPortfolio)saveHoldingsReminder(action);
+ }catch{notify('Erinnerung konnte in diesem Browser nicht gespeichert werden.',true);}
+ syncMaturityDates(true);
+ if(action==='skip'&&$('holdingsActions').hidden)$('holdingsFrequency').focus({preventScroll:true});
+}
+$('holdingsFrequency').addEventListener('change',event=>updateHoldingsReminder(event.target.value==='monthly'?'on':'off'));
+$('holdingsSkip').addEventListener('click',()=>updateHoldingsReminder('skip'));
 function updateMaturityPreference(button){
  const lead=$('maturityLead').value;
  try{
@@ -5804,7 +5861,7 @@ $('storageMigrationSetup').classList.toggle('hidden',portfolioStore.isIndexedDB|
 // Keep a user's draft visible, but block stale writes until an explicit reload.
 // localStorage compare-before-set alone is not an atomic multi-tab lock.
 window.addEventListener('storage',event=>{
- if(event.storageArea===localStorage&&event.key===MATURITY_REMINDER_KEY){
+ if(event.storageArea===localStorage&&[MATURITY_REMINDER_KEY,HOLDINGS_REMINDER_KEY,HOLDINGS_SKIP_KEY,null].includes(event.key)){
   syncMaturityDates($('moreDates').open);
   return;
  }
