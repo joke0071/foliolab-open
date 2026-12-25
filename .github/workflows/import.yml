@@ -160,6 +160,8 @@ jobs:
           node tests/browser-data-status.mjs
           node tests/browser-data-status-csv.mjs
           node tests/browser-pwa-update.mjs
+          node tests/browser-check-dates.mjs
+          node tests/browser-check-dates-concurrency.mjs
           node tests/browser-extended.mjs
           node tests/browser-ledger.mjs
           node tests/browser-phase2.mjs
