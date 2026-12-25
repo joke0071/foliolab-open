@@ -38,6 +38,7 @@ async function wizard(width){
   }finally{db.close();}
  });
  const calls=()=>p.evaluate(()=>probe.calls);
+ const writes=()=>p.evaluate(()=>probe.writes);
  const fit=async()=>assert.ok(await p.evaluate(()=>[document.documentElement,...document.querySelectorAll(
   'dialog[open],#setupDialog,[data-screenshot-selection],#setupComparison')].every(e=>e.scrollWidth<=e.clientWidth+1)));
  const open=async()=>{
@@ -48,18 +49,49 @@ async function wizard(width){
   p.once('dialog',d=>d.accept());await action('cancel').tap();await el('#editDialog').waitFor({state:'hidden'});
  };
  const save=async()=>{
-  const before=await read();
+  const before=await read(),initial=await writes();
   await action('review').tap();await fit();
+  assert.doesNotMatch(await el('#setupDialog').innerText(),/Neuauswahl/);
   assert.deepEqual(await read(),before);
   await el('[name=approved]').check();assert.deepEqual(await read(),before);
+  assert.equal(await writes(),initial);
   await action('depot').click();await el('#editDialog').waitFor({state:'hidden'});
+  assert.equal(await writes(),initial+1);
   return read();
  };
  try{
   await p.goto(origin+'/');await p.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length);
-  await p.evaluate(()=>{window.probe={calls:[],replies:0};});
+  await p.evaluate(()=>{
+   window.probe={calls:[],replies:0,writes:0};
+   const put=IDBObjectStore.prototype.put;
+   IDBObjectStore.prototype.put=function(value,key){
+    if(this.name==='records'&&key==='portfolio')probe.writes++;
+    return put.apply(this,arguments);
+   };
+  });
   const file={name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(cases[0].request.png,'base64')};
   const send=btn('Mit OpenAI auslesen');
+  async function cancelReselection(pattern){
+   await fit();
+   assert.match(await comparison.innerText(),pattern);
+   assert.equal(await comparison.getByText(/Neuauswahl ersetzt den Entwurf samt Korrekturen/).count(),1);
+   assert.equal(await el('#setupDialog input[type=file]').count(),1);
+   const snapshot=async()=>[await comparison.innerText(),await panel.innerText(),
+    await el('#setupDialog input,#setupDialog textarea,#setupDialog select').evaluateAll(
+     fields=>fields.map(f=>[f.name,f.value,f.checked,f.disabled])),await calls(),await writes(),await read()];
+   const before=await snapshot();
+   for(const replace of [false,true]){
+    const pick=btn('Bilder auswählen');
+    const [chooser]=await Promise.all([p.waitForEvent('filechooser'),replace?pick.press('Enter'):pick.tap()]);
+    if(replace){
+     const prompt=p.waitForEvent('dialog').then(async d=>{await d.dismiss();return d.message();});
+     await chooser.setFiles([file]);
+     assert.match(await prompt,/Eingaben verwerfen/);
+    }else await chooser.setFiles([]);
+    assert.deepEqual(await snapshot(),before);
+   }
+  }
+  const partial=/Fehlende Positionen bleiben unverändert.*„Bilder auswählen“.*bis zu 16 Screenshots vom selben Stichtag gemeinsam/;
   async function select(answers,count=answers.length){
    const before=await calls();
    await p.evaluate(a=>{probe.answers=a;},answers);
@@ -87,6 +119,9 @@ async function wizard(width){
   await total.getByText('Korrektur prüfen').click();
   assert.equal(await comparison.locator('input:checked').count(),6);
   await comparison.locator('input').last().uncheck();
+  await cancelReselection(partial);
+  assert.equal(await total.locator('[name=reported]').inputValue(),'500');
+  assert.equal(await writes(),0);
   await retry.check();
   assert.match(await panel.locator('#notice').innerText(),/1 Bild.*0,05.*erneut/);
   await p.evaluate(answer=>{probe.answers[1]=answer;},fixture('manualRetry'));
@@ -127,6 +162,9 @@ async function wizard(width){
   await account.selectOption({label:'Depot A'});
   assert.equal(await comparison.locator('input:checked').count(),0);
   await comparison.locator('input').check();
+  await cancelReselection(partial);
+  assert.equal(await account.locator('option:checked').textContent(),'Depot A');
+  assert.equal(await writes(),1);
   const priced=await save();
   assert.equal(priced.data.version,8);
   assert.equal(priced.data.positions[0].priceExact,'50');
@@ -139,6 +177,7 @@ async function wizard(width){
   assert.match(await panel.locator('#notice').innerText(),/16 Bilder.*0,80/);
   await send.tap();
   await comparison.getByText(/Bild 16 · Teilbild/).waitFor();
+  assert.match(await comparison.innerText(),partial);
   assert.deepEqual((await calls()).slice(-16).map(([n])=>n),answers.map((_,i)=>i+1));
   assert.match(await comparison.innerText(),/10 → 12.*5 unverändert/s);
   const changed=await save();
@@ -150,6 +189,14 @@ async function wizard(width){
    await select([wrong]);await send.tap();
    await comparison.locator('details').waitFor();
    assert.equal(await action('review').count(),0);
+   if(edit.date){
+    await cancelReselection(/Ältere Angaben werden übersprungen.*„Bilder auswählen“.*Stichtag nach dem bestätigten Stand/);
+    assert.match(await comparison.innerText(),/Stand 2025-02-15.*Älter als der bestätigte Stand/s);
+    assert.equal(await comparison.locator('input').count(),0);
+    assert.equal(await panel.locator('[name=date]').inputValue(),edit.date);
+    assert.equal(await writes(),3);
+    assert.deepEqual(await read(),changed);
+   }else assert.doesNotMatch(await comparison.innerText(),/Neuauswahl/);
    await discard();
   }
   await open();
@@ -175,7 +222,7 @@ async function wizard(width){
   assert.deepEqual(await calls(),pending);
   assert.deepEqual(await read(),changed);
   assert.deepEqual(errors,[]);
-  console.log('PASS',width,'setup + 3 dates, account choice, chains, equal contracts, corrected total, retry, late, image 16/17, wrong sources');
+  console.log('PASS',width,'partial + older date, cancelled reselection and discard preserve draft, calls and writes, setup + 3 dates, account choice, chains, equal contracts, corrected total, retry, late, image 16/17, wrong sources');
  }catch(error){
   console.error(width,errors,(await el('dialog[open],#toast').allInnerTexts()).join(' ').slice(0,800));
   throw error;

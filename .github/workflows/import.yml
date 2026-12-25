@@ -149,6 +149,7 @@ jobs:
           node tests/browser-ap48-onboarding.mjs
           node tests/browser-setup-holdings.mjs
           node tests/browser-setup-images.mjs
+          node tests/browser-screenshot-host.mjs
           node tests/browser-etf-source-recovery.mjs
           node tests/browser-smoke.mjs
           node tests/browser-loading-pwa.mjs
