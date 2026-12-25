@@ -306,7 +306,11 @@
   </div>
 </details>
 <div class="settings-actions" id="bookingUndoActions"><p id="bookingImportResult" role="status" aria-atomic="true"></p></div>
-<div class="settings-actions booking-undo" id="bookingUndo" hidden><span id="bookingUndoLabel"></span><button type="button" class="btn outline" id="undoBookingAction" aria-describedby="bookingUndoLabel">Rückgängig</button></div>
+<div class="settings-actions booking-undo" id="bookingUndo" hidden>
+  <span id="bookingUndoLabel"><strong>Letzte Änderung</strong><span id="bookingUndoTime"></span><br><span id="bookingUndoKind"></span><span id="bookingUndoDetails"></span></span>
+  <button type="button" class="btn outline" id="undoBookingAction" aria-describedby="bookingUndoLabel bookingUndoHint">Rückgängig</button>
+  <span class="small-help" id="bookingUndoHint">Nur dieser Schritt wird rückgängig gemacht. „Backup wiederherstellen“ ersetzt das gesamte Portfolio.</span>
+</div>
 <div id="bookingManagementTools"></div>
 <details id="importBatchManagement" class="advanced-apis" hidden>
   <summary>Importstapel zurücknehmen</summary>
@@ -322,7 +326,20 @@
 <section class="page" id="morePage"><div class="settings-grid"><div class="panel">
 <div class="panel-head panel-head-actions"><div class="panel-title panel-title-icon"><div><h2 id="moreAccounts" tabindex="-1">Konten</h2></div><span id="accountsIcon" aria-hidden="true"></span></div></div>
 <details id="moreDates" data-view-title="Termine" class="advanced-apis" hidden>
- <summary><span class="settings-glyph" data-summary-icon="history" aria-hidden="true"></span><span class="settings-summary"><strong>Termine</strong><small>Festgeld-Fälligkeiten</small></span></summary>
+ <summary><span class="settings-glyph" data-summary-icon="history" aria-hidden="true"></span><span class="settings-summary"><strong>Termine</strong><small>Bestandsabgleich und Festgeld</small></span></summary>
+ <div id="holdingsPreference" hidden>
+  <label class="field"><span>Auf der Übersicht an den Bestandsabgleich erinnern</span>
+   <select id="holdingsFrequency" autocomplete="off" aria-describedby="holdingsHelp holdingsStatus">
+    <option value="">Aus</option><option value="monthly">Monatlich</option>
+   </select>
+  </label>
+  <p id="holdingsHelp" class="small-help">Nur in diesem Browser beim Öffnen. Du entscheidest, ob du deine Positionen aktualisierst. Es werden keine Daten abgerufen oder hochgeladen.</p>
+  <p id="holdingsStatus" class="small-help" role="status"></p>
+  <div id="holdingsActions" hidden><div class="button-row">
+   <button type="button" class="btn tonal" id="holdingsReview" aria-haspopup="dialog">Jetzt abgleichen</button>
+   <button type="button" class="btn outline" id="holdingsSkip">Einen Monat auslassen</button>
+  </div></div>
+ </div>
  <label class="field" id="maturityPreference"><span>Auf der Übersicht an Festgeld erinnern</span>
   <select id="maturityLead" autocomplete="off" aria-describedby="maturityHelp">
    <option value="">Aus</option><option value="0">Am Fälligkeitstag</option><option value="7">7 Tage vorher</option><option value="14">14 Tage vorher</option><option value="30">30 Tage vorher</option>

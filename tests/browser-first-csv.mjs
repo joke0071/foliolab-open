@@ -195,6 +195,7 @@ export async function firstCSV(browser,base){
   if(browser.browserType().name()==='webkit')await webkitSelectCSP(browser,p);
  }finally{await context.close();}
  await concurrentCSVUndo(browser,base);
+ await undoLabelEvidence(browser,base);
 }
 
 // Keep the intentional violation out of every app context.
@@ -218,6 +219,82 @@ async function webkitSelectCSP(browser,app){
   assert.deepEqual(await page.evaluate(()=>window.selectCSP),[['DIV','style-src-attr','enforce',true]]);
   assert.ok(await page.locator('div').isVisible());
  }finally{await page.close();}
+}
+
+export async function undoLabelEvidence(browser,base){
+ const context=await browser.newContext({viewport:{width:360,height:844},serviceWorkers:'block'});
+ try{
+  const p=await context.newPage();
+  const open=async query=>{await p.goto(new URL(query,base).href);await ready(p);};
+  const labels=[];
+  const check=async before=>{
+   const saved=await disk(p);
+   await open('?page=bookings');
+   await p.locator('#undoBookingAction').waitFor();
+   await p.locator('#appStartup').waitFor({state:'hidden'});
+   labels.push(await p.locator('#bookingUndoLabel').innerText());
+   assert.deepEqual(await disk(p),saved);
+   await p.locator('#undoBookingAction').click();
+   await p.locator('#bookingUndo').waitFor({state:'hidden'});
+   const after=await disk(p);
+   assert.deepEqual(Object.keys(after),['portfolio']);
+   assert.equal(after.portfolio.revision,saved.portfolio.revision+1);
+   assert.equal(after.portfolio.raw,before);
+  };
+  await open('?page=bookings');
+  await p.evaluate(async()=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+   const {createProvider,createPosition}=await import('/src/model.js');
+   const {executeTransaction}=await import('/src/transactions.js');
+   const store=new PortfolioStorage(),m=await store.initialize();
+   for(const id of ['A','B']){
+    m.providers.push(createProvider({id,name:'Bank '+id,type:'bank'}));
+    m.positions.push(createPosition({id,providerId:id,name:'EUR '+id,kind:'cash',quantity:0,price:1,currency:'EUR'},m));
+   }
+   executeTransaction(m,{id:'move',positionId:'A',type:'deposit',quantity:100,date:'2025-01-01'});
+   await store.save(m);store.close();
+  });
+  const original=(await disk(p)).portfolio.raw;
+  await open('?page=bookings');
+  await p.locator('[data-booking-row-action=edit-direct][data-id=move]').click();
+  await p.locator('#editDialog [name=positionId]').selectOption('B');
+  await p.locator('#saveDialog').click();await closed(p);
+  const balances=raw=>JSON.parse(raw).positions.map(x=>x.quantityExact);
+  assert.deepEqual(balances(original),['100','0']);
+  assert.deepEqual(balances((await disk(p)).portfolio.raw),['0','100']);
+  await check(original);
+
+  await pick(p,cashB,'#openCSVImport');
+  await p.getByRole('button',{name:'Importieren',exact:true}).click();await closed(p);
+  await open('?page=more#moreData');
+  const {readFile}=await import('node:fs/promises');
+  const [file]=await Promise.all([p.waitForEvent('download'),p.locator('#exportBackup').click()]);
+  const backup=JSON.parse(await readFile(await file.path()));
+  assert.equal(backup.csvSourceState.batches[0].count,1);
+  for(const count of [7,1]){
+   const data=structuredClone(backup);
+   data.importUndo.operation.count=count;
+   if(count===1){
+    const cash=data.positions.find(x=>x.id!=='A'&&x.id!=='B');
+    cash.providerId=data.accounts.find(a=>a.id===cash.accountId).providerId='B';
+   }
+   p.once('dialog',d=>d.accept());
+   await p.locator('#backupFile').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+   await p.locator('#toast').filter({hasText:'Backup wiederhergestellt'}).waitFor();
+   await p.locator('#restoreProgress').waitFor({state:'hidden'});
+   const saved=await disk(p),entry=saved.portfolio.bookingUndo.entries[0];
+   assert.equal(entry.count,count);
+   const restored=JSON.parse(saved.portfolio.raw);
+   assert.equal(restored.bookings.length,2);
+   if(count===1)assert.equal(restored.positions.find(x=>x.id!=='A'&&x.id!=='B').providerId,'B');
+   await check(saved['booking-undo/'+entry.id].raw);
+   assert.equal(JSON.parse((await disk(p)).portfolio.raw).bookings.length,1);
+   await open('?page=more#moreData');
+  }
+  assert.deepEqual(labels.map(label=>label.split('\n').at(-1)),[
+   'Buchung geändert','Import übernommen · Umfang nicht belegt','Import übernommen · 1 Buchung'
+  ]);
+ }finally{await context.close();}
 }
 
 export async function concurrentCSVUndo(browser,base){
@@ -268,6 +345,18 @@ export async function concurrentCSVUndo(browser,base){
   await page.getByRole('button',{name:'Importieren',exact:true}).click();await closed(page);
   await page.locator('#undoBookingAction').waitFor();
  };
+ const checkUndo=async(page,operation,count)=>{
+  const label=await page.locator('#bookingUndoLabel').innerText();
+  const time=await page.evaluate(at=>new Date(at).toLocaleString('de-AT',{dateStyle:'short',timeStyle:'medium'}),operation.createdAt);
+  assert.match(label,/Letzte Änderung/);
+  assert.ok(label.includes(time));
+  assert.ok(label.includes(count));
+  assert.deepEqual(JSON.parse((await disk(page)).portfolio.raw).providers.map(p=>p.name),['Flatex AT']);
+  assert.equal(await page.locator('#bookingUndoDetails').innerText(),count);
+  assert.doesNotMatch(label,/Flatex AT/);
+  assert.match(await page.locator('#bookingUndoHint').innerText(),/Backup.*gesamte Portfolio/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+ };
  const undo=async page=>{
   await page.locator('#undoBookingAction').click();
   await page.locator('#toast:not(.toast-error)').filter({hasText:/^Buchungsänderung rückgängig gemacht\.$/}).waitFor();
@@ -277,6 +366,7 @@ export async function concurrentCSVUndo(browser,base){
   await first.setViewportSize({width:390,height:844});
   await importFile(first,cashA);
   const {portfolio:before,...receipts}=await disk(first);
+  await checkUndo(first,before.bookingUndo.entries[0],'2 Buchungen');
   assert.equal(before.revision,1);
   assert.deepEqual(JSON.parse(before.raw).bookings.map(b=>b.importSource.externalId).sort(),['A-IN','A-OUT']);
   assert.deepEqual(Object.keys(receipts),['booking-undo/'+before.bookingUndo.entries[0].id]);
@@ -286,6 +376,7 @@ export async function concurrentCSVUndo(browser,base){
   const winner=await disk(second),model=JSON.parse(winner.portfolio.raw);
   assert.equal(winner.portfolio.revision,before.revision+1);
   const entries=winner.portfolio.bookingUndo.entries;
+  await checkUndo(second,entries.at(-1),'1 Buchung');
   assert.equal(entries.length,2);
   assert.deepEqual(Object.keys(winner).sort(),['portfolio',...entries.map(e=>'booking-undo/'+e.id)].sort());
   for(const [key,value] of Object.entries(receipts))assert.deepEqual(winner[key],value);
@@ -295,6 +386,7 @@ export async function concurrentCSVUndo(browser,base){
   // The old A action must neither undo B nor consume either receipt.
   await first.locator('#undoBookingAction').click();
   await first.locator('#toast.toast-error').filter({hasText:/anderen Tab/}).waitFor();
+  assert.match(await first.locator('#toast').innerText(),/Rücknahme gesperrt/);
   assert.deepEqual(await disk(first),winner);
   await first.reload();await ready(first);
   await first.locator('#undoBookingAction').waitFor();
@@ -312,6 +404,7 @@ export async function concurrentCSVUndo(browser,base){
   assert.deepEqual(await disk(first),restored);
   await first.reload();await ready(first);
   await first.locator('#undoBookingAction').waitFor();
+  await checkUndo(first,before.bookingUndo.entries[0],'2 Buchungen');
   assert.deepEqual(await disk(first),restored);
   if(viewportReports.length){
    console.warn('CSV undo WebKit unsupported interactive-widget: '+viewportReports.length);
