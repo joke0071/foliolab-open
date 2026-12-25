@@ -114,7 +114,7 @@ test('all pinned negative JSON pointers', async t => {
 
 test('transport and mandatory attempt UUIDv4', async t => {
   const s = exercise(t);
-  for (const id of ['', 'not-a-uuid', randomUUID().replace(/-4/, '-1'), randomUUID() + ', ' + randomUUID()]) {
+  for (const id of ['', 'not-a-uuid', '00000000-4000-1000-8000-000000000000', randomUUID() + ', ' + randomUUID()]) {
     await s.run({ id }, 'invalid');
   }
   for (const headers of [{ 'content-encoding': 'gzip' }, { 'content-type': 'text/plain' },
