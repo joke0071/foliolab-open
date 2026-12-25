@@ -155,6 +155,7 @@ jobs:
           node tests/browser-ui-alltag10.mjs
           node tests/browser-ui-textscale.mjs
           node tests/browser-price-csv-tools.mjs
+          node tests/browser-history-coverage-csv.mjs
           node tests/browser-pwa-update.mjs
           node tests/browser-extended.mjs
           node tests/browser-ledger.mjs
