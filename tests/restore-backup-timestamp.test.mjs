@@ -16,8 +16,12 @@ function setup({existing=false,previous=null,fail=false,duringBackup=false}={}){
  const model=existing?data():blankModel(),storage=new Map([[counter,'7']]);if(previous)storage.set(marker,previous);
  const label={textContent:'',classList:{contains:()=>false}},system={dataset:{storage:'saved'}},link={dataset:{}},legend={},count={},install={hidden:true},stations=Object.fromEntries(['headLocalStorage','headLocalBackup','headDriveStorage'].map(id=>[id,{dataset:{},setAttribute(){}}])),messages=[];let saves=0,offers=0,revision=2,stored=backup(model,{includeHistory:true});
  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return Date.parse(now);}}
+ const list={hidden:false},dataStatusHint={},statusBackup={};
+ const dataStatus={querySelector:selector=>selector==='dl'?list:null};
  const ctx=vm.createContext({window:{},model,retainsObservations,saving:false,otherTabChangedPortfolio:false,loadFailure:null,recoveryDownloaded:false,Date:Clock,safeImport,defaultSettings,
+  navigator:{onLine:true},
   localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))},$:id=>({
+   dataStatus,dataStatusHint,statusBackup,
    systemHeader:system,headBackup:legend,systemBackupStrip:link,systemAccountCount:count,installButtonMobile:install,...stations
   })[id]??label,
   decideImportedConfiguration:()=>null,hasBackupPassword:async()=>false,confirm:()=>true,

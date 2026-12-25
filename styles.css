@@ -4602,3 +4602,11 @@ html[data-theme=dark] .liquidity-unknown{background:var(--surface-container-high
 #dataStatus dl:not([hidden]){display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:10px 0 0;font-size:.875rem;line-height:1.4}
 #dataStatus dt{font-weight:600}
 #dataStatus dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+@media(max-width:720px){
+ #morePage .panel-head:has(+ #dataStatus dl[hidden]){margin-bottom:0}
+ #dataStatus:has(dl[hidden]){
+  display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;
+  margin:0;padding:0;background:transparent
+ }
+ #dataStatus:has(dl[hidden]) :is(h2,#dataStatusHint){margin:0;font-size:.75rem}
+}
