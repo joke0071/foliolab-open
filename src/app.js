@@ -47,7 +47,7 @@ import {readCSVText} from './csv-records.js';
 import {reconcileKrakenTradesCSV,reconcileKrakenTradesResponse} from './kraken-trades-api.js';
 import {createKrakenImportUI} from './kraken-import-ui.js';
 import {confirmKrakenImport,confirmKrakenWithdrawal} from './kraken-import.js';
-import {accountEvidenceRows} from './account-evidence.js';
+import {accountEvidenceRows,accountEvidenceSummary,evidenceDates} from './account-evidence.js';
 import {updateBookingSelection,bookingSelectionSummary,previewBookingChange,prepareBookingChange,canUndoBookingChange,prepareBookingUndo,bookingChangePermissions,bookingEditRequest,tradeReplayDestinations,previewBookingArchive,prepareBookingArchive,bookingRowsActionReasons} from './booking-management.js';
 import {updatePositionSelection,positionSelectionSummary} from './position-selection.js';
 import {historicalWealthView} from './historical-portfolio-value.js';
@@ -373,6 +373,13 @@ function sectionHash(destination){
  return sectionViews.resolve(destination,location.hash.slice(1))?location.hash:'';
 }
 const phoneLayout=matchMedia('(max-width:720px)');
+function placeDataStatus(){
+ const link=$('dataStatusLink'),focused=document.activeElement===link;
+ (phoneLayout.matches?$('mobileBrandRow'):document.querySelector('.brand-actions')).append(link);
+ if(focused)link.focus({preventScroll:true});
+}
+placeDataStatus();
+phoneLayout.addEventListener('change',placeDataStatus);
 const historyMetric=$('historyValueMetric');
 // Keep the same controls, market cache and disclosures across breakpoints.
 const wideOverview=matchMedia('(min-width:1100px)');
@@ -415,13 +422,18 @@ bindInfoDialog($('historyInfoToggle'),$('historyCardInfo'));
 // Firefox can dispatch link activation by Enter with a nonzero click count.
 const isNonPointerActivation=event=>event.pointerType===''||event.detail===0;
 document.addEventListener('click',event=>{
- if(!event.target.closest('#mobileHeader,#sourceOverview'))return;
+ if(!event.target.closest('#mobileHeader,#sourceOverview,#dataStatusLink'))return;
  const button=event.target.closest('button,a[data-summary-route]');if(!button)return;
  const {kind,summaryRoute}=button.dataset;
  if(summaryRoute){
   if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
   event.preventDefault();
   go('more',{section:'#'+summaryRoute});
+  if(button===$('dataStatusLink')){
+   $('dataStatusTitle').focus({preventScroll:true});
+   $('dataStatusTitle').scrollIntoView({block:'nearest'});
+   return;
+  }
   if(isNonPointerActivation(event)){
    const destination=$('sectionNav').querySelector('[aria-current="page"]')||$('pageTitle');
    destination.tabIndex=destination.tagName==='A'?0:-1;
@@ -644,6 +656,14 @@ async function refreshCSVView({manual=false}={}){
   await portfolioStore.assertCurrent();
   if(!isCurrent())return;
   csvPrices={...result,owner,revision,enabled,online,due};
+  if(page==='more'){
+   // Refresh only display evidence. Keep open disclosures, controls and focus intact.
+   const evidence=renderDataStatus();
+   for(const entry of $('providerSettings').querySelectorAll('[data-account-evidence]')){
+    const row=evidence.get(entry.dataset.accountEvidence);
+    if(row)entry.querySelector('.account-evidence-body ul').innerHTML=accountFactsMarkup(row);
+   }
+  }
   // Rendering the booking list here would replace its one-shot accessible
   // confirmation (and could move focus away from the import button).
   if(document.querySelector('dialog[open]')||positionSelecting)return;
@@ -2216,10 +2236,13 @@ async function openLinkedObjectBookings(button){
   finally{more.disabled=false;}
  });
 }
+function accountFactsMarkup(row){
+ const facts=['Positionen: '+row.positions+' (davon '+row.archived+' archiviert)',...row.setupFacts,...row.csvFacts,'Geldpositionen: '+row.cash,'Positionen mit Kursprüfbedarf: '+row.quoteReview,'Positionen mit gemeldetem Historienprüfbedarf: '+row.historyReview,'Positionen ohne gespeicherte Eröffnung: '+row.openingAbsent,'Eröffnungen ohne eigenes Datum: '+row.openingUndated,'Käufe/Verkäufe mit unbekannten Nebenkosten: '+row.tradeCostsUnknown,'Buchungen mit Importherkunft: '+row.imported,'Ein-/Auszahlungen ohne interne Transferzuordnung: '+row.unmatchedCashMovements];
+ return facts.map(text=>'<li>'+esc(text)+'</li>').join('');
+}
 function renderAccountEvidence(row,account,expanded){
  if(!row)return '';
- const facts=['Positionen: '+row.positions+' (davon '+row.archived+' archiviert)',...row.setupFacts,...row.csvFacts,'Geldpositionen: '+row.cash,'Positionen mit Kursprüfbedarf: '+row.quoteReview,'Positionen mit gemeldetem Historienprüfbedarf: '+row.historyReview,'Positionen ohne gespeicherte Eröffnung: '+row.openingAbsent,'Eröffnungen ohne eigenes Datum: '+row.openingUndated,'Käufe/Verkäufe mit unbekannten Nebenkosten: '+row.tradeCostsUnknown,'Buchungen mit Importherkunft: '+row.imported,'Ein-/Auszahlungen ohne interne Transferzuordnung: '+row.unmatchedCashMovements];
- return '<section class="account-evidence-body"><h3>Datenstand</h3><ul>'+facts.map(text=>'<li>'+esc(text)+'</li>').join('')+'</ul><p class="small-help">Kein vollständiger Bank- oder Walletabgleich bestätigt. Eröffnungsdatum, historische Kurse, Wechselkurse und Anschaffungswerte müssen für den jeweiligen Zeitraum belegt sein. Importherkunft allein belegt keine vollständige Historie. Nicht zugeordnete Ein-/Auszahlungen können externe Geldflüsse sein.</p><div class="settings-actions"><button type="button" class="btn outline" data-action="view-account" data-id="'+esc(account.id)+'">Positionen prüfen</button>'+linkedBookingsButton('account',account.id)+(row.unmatchedCashMovements?'<button type="button" class="btn outline" data-action="account-transfer-review">Transferzuordnung prüfen</button>':'')+'</div></section>';
+ return '<section class="account-evidence-body"><h3>Datenstand</h3><ul>'+accountFactsMarkup(row)+'</ul><p class="small-help">Kein vollständiger Bank- oder Walletabgleich bestätigt. Eröffnungsdatum, historische Kurse, Wechselkurse und Anschaffungswerte müssen für den jeweiligen Zeitraum belegt sein. Importherkunft allein belegt keine vollständige Historie. Nicht zugeordnete Ein-/Auszahlungen können externe Geldflüsse sein.</p><div class="settings-actions"><button type="button" class="btn outline" data-action="view-account" data-id="'+esc(account.id)+'">Positionen prüfen</button>'+linkedBookingsButton('account',account.id)+(row.unmatchedCashMovements?'<button type="button" class="btn outline" data-action="account-transfer-review">Transferzuordnung prüfen</button>':'')+'</div></section>';
 }
 function providerTypeLabel(provider){
  const key=displayProviderKey(provider);
@@ -2330,6 +2353,31 @@ function focusWalletSource(id){
  const button=[...$('walletSourceActions').children].find(el=>el.dataset.walletPosition===id);
  if(button)button.focus({preventScroll:true});
 }
+function walletBalanceSummary(positions,now){
+ // Only a recorded balance observation dates a wallet. A quote or edit also changes updatedAt.
+ const networks=new Map();
+ const aliases={'btc-hd':'btc',spl:'sol','sol-stake':'sol','sonic-stake':'146','xrp-token':'xrp',
+  'cosmos-stake':'cosmos','cosmos-unbonding':'cosmos','near-locked':'near'};
+ for(const {wallet,balanceObservedAt} of positions){
+  if(!wallet?.enabled)continue;
+  const chain=wallet.chain;
+  const id=wallet.chainId??aliases[chain]??chain;
+  const name=NETWORKS.find(n=>n.id===String(id))?.name||'Unbekanntes Netzwerk';
+  const dates=networks.get(name)||[];
+  dates.push(Date.parse(balanceObservedAt)<=now?quoteDateLabel(balanceObservedAt):'');
+  networks.set(name,dates);
+ }
+ return [...networks].map(([name,dates])=>name+' · '+evidenceDates(dates)).join('\n')||'Nicht eingerichtet';
+}
+function renderDataStatus(){
+ const now=Date.now(),rows=accountEvidenceRows(valuationView(),now);
+ const summary=accountEvidenceSummary(rows);
+ $('statusHoldings').textContent=summary.holdings;
+ $('statusQuotes').textContent=summary.quotes;
+ $('statusHistory').textContent=summary.history+' · Verlauf → Datenabdeckung';
+ $('statusWallets').textContent=walletBalanceSummary(model.positions,now);
+ return new Map(rows.map(row=>[row.accountId,row]));
+}
 function renderSettings(){
  const focused=document.activeElement?.dataset.walletPosition;
  const coins=walletSourceChoices();
@@ -2342,7 +2390,7 @@ function renderSettings(){
  renderMarketSupply();
  if(legacyAuditPerformed)renderLegacyQuoteAudit();
  const settings=$('providerSettings');
- const evidence=new Map(accountEvidenceRows(model).map(row=>[row.accountId,row]));
+ const evidence=renderDataStatus();
  const expandedAccounts=new Set([...settings.querySelectorAll('details[open][data-account-evidence]')].map(x=>x.dataset.accountEvidence));
  const expanded=new Set([...settings.querySelectorAll('details[open][data-provider-settings]')].map(x=>x.dataset.providerSettings));
  settings.innerHTML=model.providers.length?model.providers.map(p=>{
@@ -2485,6 +2533,15 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
   station.setAttribute('aria-label',label+' · '+description);
  }
  $('headBackup').textContent=state==='empty'?'':backupLabel;
+ const hideEvidence=Boolean(loadFailure||otherTabChangedPortfolio||!hasLocalData);
+ $('dataStatusHint').textContent=hideEvidence?storageLabel:
+  (navigator.onLine?'':'Offline · ')+'Details beim jeweiligen Konto';
+ $('dataStatus').querySelector('dl').hidden=hideEvidence;
+ $('statusBackup').textContent=[
+  failedUpload?'⚠ Drive-Sicherung fehlgeschlagen':state==='due'?backupLabel:'',
+  driveBackupAt?'Letzte Drive-Sicherung '+new Date(driveBackupAt).toLocaleString('de-AT',{dateStyle:'medium',timeStyle:'short'}):'',
+  localBackupAt?localBackupLabel:''
+ ].filter(Boolean).join(' · ')||backupLabel;
  const backupStrip=$('systemBackupStrip');
  backupStrip.dataset.tone=!hasLocalData?'neutral':storageTone==='ok'&&localBackupAt&&driveSaved?'positive':'attention';
  backupStrip.hidden=$('systemAccountCount').hidden=!hasPortfolioEntries;

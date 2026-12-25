@@ -42,21 +42,44 @@ function holdingFact(p,opening,now,today,localDay){
   facts.push('Letzter bestätigter Bestand '+calendarDateLabel(day)+' · '+latest.quantityExact);
  }
  const quality=priceQuality(p,now);
- if(quality.state==='ignored')return facts.length?[p.name,...facts].join(' · '):'';
- const date=quality.state==='missing'?'':quoteDateLabel(p.quoteAsOf);
- if(!facts.length){
-  if(!date||p.wallet?.enabled)return '';
-  facts.push('Bestandsbestätigung unbekannt');
- }
- facts.push('Kursstand '+(date||'unbekannt'));
- let label=quality.label;
+ const date=quality.state==='ignored'?null:quality.state==='missing'?'':quoteDateLabel(p.quoteAsOf);
+ let newer=false;
  if(day&&date&&quality.state==='confirmed'){
   const instant=p.quoteAsOf.length===10?null:new Date(p.quoteAsOf);
-  const newer=instant?instant<=now&&localDay.format(instant)>day:p.quoteAsOf<=today&&p.quoteAsOf>day;
-  if(newer)label='Anbieterkurs neuer als Bestandsnachweis';
+  newer=instant?instant<=now&&localDay.format(instant)>day:p.quoteAsOf<=today&&p.quoteAsOf>day;
  }
- if(date||['missing','derived','review'].includes(quality.state))facts.push(label);
- return [p.name,...facts].join(' · ');
+ if(date!==null&&(facts.length||date&&!p.wallet?.enabled)){
+  if(!facts.length)facts.push('Bestandsbestätigung unbekannt');
+  facts.push('Kursstand '+(date||'unbekannt'));
+  if(date||['missing','derived','review'].includes(quality.state))facts.push(newer?'Anbieterkurs neuer als Bestandsnachweis':quality.label);
+ }
+ const review=quality.state==='review'?quality.label:'';
+ return {text:facts.length?[p.name,...facts].join(' · '):'',dates:{holding:calendarDateLabel(day),quote:date,newer,missing:quality.state==='missing',review}};
+}
+
+// Different dates belong to different positions. Never turn the newest into a portfolio date.
+export function evidenceDates(dates){
+ const known=dates.filter(Boolean),unique=new Set(known);
+ if(!known.length)return 'Unbekannt';
+ const label=unique.size===1?known[0]:'Unterschiedliche Zeitpunkte';
+ return known.length===dates.length?label:label+' · '+(dates.length-known.length)+' unbekannt';
+}
+
+export function accountEvidenceSummary(rows){
+ const dates=rows.flatMap(row=>row.dates);
+ const quotes=dates.filter(item=>item.quote!==null);
+ const missing=quotes.filter(item=>item.missing).length;
+ const dated=quotes.filter(item=>!item.missing).map(item=>item.quote);
+ const periods=rows.flatMap(row=>row.csvFacts);
+ const history=periods.length>1?periods.length+' bestätigte CSV-Exportzeiträume':periods[0]||'Abdeckung unbekannt';
+ return {
+  holdings:evidenceDates(dates.map(item=>item.holding)),
+  quotes:[dated.length?evidenceDates(dated):'',missing?missing+' ohne Kurs':'',
+   quotes.some(item=>item.newer)?'Anbieterkurs neuer als Bestandsnachweis':'',
+   ...new Set(quotes.map(item=>item.review)),
+   rows.some(row=>row.quoteReview)?'⚠ Prüfung nötig':''].filter(Boolean).join(' · ')||'Nicht relevant',
+  history:history+(rows.some(row=>row.historyReview)?' · ⚠ Prüfung nötig':'')
+ };
 }
 /** Read-only inventory of evidence, never a completeness score or a bank balance.
  * Existing quality rules remain the sole source of price/history findings.
@@ -83,8 +106,10 @@ export function accountEvidenceRows(model,now=Date.now()){
   const owned=(positions.get(account.id)||[]).filter(p=>p.providerId===account.providerId);
   const entries=owned.flatMap(p=>bookings.get(p.id)||[]);
   const findings=owned.map(p=>quality.get(p.id)).filter(Boolean);
+  const facts=owned.map(p=>holdingFact(p,openings.get(p.id),now,today,localDay));
   return {accountId:account.id,providerId:account.providerId,positions:owned.length,
-   setupFacts:owned.map(p=>holdingFact(p,openings.get(p.id),now,today,localDay)).filter(Boolean),
+   setupFacts:facts.map(f=>f.text).filter(Boolean),
+   dates:facts.map(f=>f.dates),
    csvFacts:csvFacts(csvByAccount.get(account.id)),
    archived:owned.filter(p=>p.archived===true).length,cash:owned.filter(p=>p.kind==='cash').length,
    quoteReview:findings.filter(r=>r.issues.some(i=>i.category==='quote')).length,
