@@ -218,13 +218,38 @@ async function run(name){
   ]);
   return {name:file.suggestedFilename(),mimeType:'application/json',buffer:await readFile(await file.path())};
  };
+ let restoreFailed=false;
  const restoreThroughUI=async(target,file)=>{
-  await target.goto(app('?page=more#moreData'));
-  await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
-  await target.locator('#backupFile').setInputFiles(file);
-  await target.locator('#toast').getByText(/Backup wiederhergestellt/).waitFor();
-  await target.locator('#restoreProgress').waitFor({state:'hidden'});
-  await open(target);
+  try{
+   await target.goto(app('?page=more#moreData'));
+   await target.waitForFunction(()=>document.querySelector('#portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
+   await target.locator('#backupFile').setInputFiles(file);
+   await target.locator('#toast').getByText(/Backup wiederhergestellt/).waitFor();
+   await target.locator('#restoreProgress').waitFor({state:'hidden'});
+   await open(target);
+  }catch(error){
+   restoreFailed=true;
+   try{
+    const [state,pageErrors]=await Promise.race([
+     Promise.all([
+      target.evaluate(()=>{
+       const toast=document.querySelector('#toast');
+       return {
+        toast:!toast?'missing':toast.classList.contains('toast-error')?'error':
+         toast.textContent.includes('Backup wiederhergestellt')?'expected':toast.textContent?'other':'empty',
+        toastVisible:!!toast?.getClientRects().length&&getComputedStyle(toast).visibility==='visible',
+        progressOpen:!!document.querySelector('#restoreProgress[open]'),
+        busy:!!document.querySelector('#backupStatus.lab-loading'),
+       };
+      }).catch(()=>null),
+      target.pageErrors().then(errors=>errors.length).catch(()=>null),
+     ]),
+     delay(250,[null,null],{ref:false}),
+    ]);
+    console.error(name,'CSV restore target failure',{state,pageErrors});
+   }catch{} // Diagnostics must never replace the original exception.
+   throw error;
+  }
  };
  const cleanProfile=async action=>{
   const clean=await browser.newContext({viewport:{width:390,height:844},acceptDownloads:true});
@@ -1962,6 +1987,7 @@ async function run(name){
   assert.deepEqual(jsErrors,[]);
  }catch(error){
   failed=true;
+  if(restoreFailed)throw error; // The runner page belongs to the export profile.
   try{
    // Onboarding uses separate contexts. The runner page may still be about:blank.
    const runnerPage=await Promise.race([
