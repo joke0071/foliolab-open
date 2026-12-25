@@ -64,6 +64,7 @@ import {compareCurrentCashBalance} from './cash-reconciliation.js';
 import {cashTermsFromForm,localToday} from './cash-terms.js';
 import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview,renderMaturityDates,bindMaturityDayChange,
  HOLDINGS_REMINDER_KEY,HOLDINGS_SKIP_KEY,holdingsReminder,saveHoldingsReminder,
+ CHECK_DATES_KEY,checkKinds,readCheckDates,saveCheckDate,renderCheckDates,
  MATURITY_REMINDER_KEY,readMaturityPreference,saveMaturityPreference,nextMaturityReminder} from './cash-terms-ui.js';
 import {specialChainHistory} from './special-chain-history.js';
 import {createUnifiedBitcoinUI} from './unified-bitcoin-ui.js';
@@ -2255,6 +2256,7 @@ function providerTypeLabel(provider){
  }
 }
 const watchMaturityDay=bindMaturityDayChange(()=>syncMaturityDates($('moreDates').open));
+let checkHint=false,editingCheck;
 function syncMaturityDates(open){
  if(page!=='more'&&page!=='dashboard'){
   watchMaturityDay(false);
@@ -2263,17 +2265,21 @@ function syncMaturityDates(open){
  const preference=readMaturityPreference(),enabled=preference.lead!==null;
  const today=localToday(),available=!loadFailure&&!otherTabChangedPortfolio;
  const review=available?holdingsReminder(model,today):{enabled:false,due:false};
- watchMaturityDay(available&&(page==='dashboard'&&(enabled||review.enabled)||page==='more'&&open));
+ const checks=available?readCheckDates(today):[];
+ watchMaturityDay(available&&(page==='dashboard'&&(enabled||review.enabled||checks.length>0)||page==='more'&&open));
  // Keep the single dashboard slot. Contract deadlines take precedence.
- const hint=available&&page==='dashboard'?(nextMaturityReminder(model,preference,today)||
-  (review.due?'Freiwilliger Bestandsabgleich · Termine öffnen':'')):'';
+ const dashboard=available&&page==='dashboard';
+ const contract=dashboard&&nextMaturityReminder(model,preference,today);
+ checkHint=dashboard&&!contract&&checks.some(row=>row.due&&!row.mark);
+ const hint=contract||(checkHint?'Prüftermin offen · Termine öffnen':
+  dashboard&&review.due?'Freiwilliger Bestandsabgleich · Termine öffnen':'');
  $('maturityReminderLabel').textContent=hint;
  $('maturityReminder').hidden=!hint;
  if(page!=='more')return;
  const dates=available?renderMaturityDates(model,esc,today,preference):'';
  const showPreference=available&&(Boolean(dates)||enabled);
  const showReview=available&&(model.positions.length>0||review.enabled);
- $('moreDates').hidden=!showPreference&&!showReview&&!open;
+ $('moreDates').hidden=!showPreference&&!showReview&&!checks.length&&!open;
  $('holdingsPreference').hidden=!showReview;
  $('holdingsFrequency').value=review.enabled?'monthly':'';
  $('holdingsActions').hidden=!review.due;
@@ -2284,13 +2290,68 @@ function syncMaturityDates(open){
  $('maturityHelp').hidden=$('maturityPreference').hidden=!showPreference;
  $('maturityLead').value=preference.lead??'';
  const focused=document.activeElement?.closest('[data-reminder-key]')?.dataset.reminderKey;
- $('maturityDates').innerHTML=dates||(showReview&&!enabled?'':empty(!available?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.'));
+ $('maturityDates').innerHTML=dates||(available&&!enabled?'':empty(!available?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.'));
+ $('checkPreference').hidden=!available;
+ $('checkDates').innerHTML=renderCheckDates(checks,esc,today);
  if(focused){
-  const group=[...$('maturityDates').querySelectorAll('[data-reminder-key]')].find(el=>el.dataset.reminderKey===focused);
-  (group?.querySelector('button')||$('maturityLead')).focus({preventScroll:true});
+  const group=[...$('moreDates').querySelectorAll('[data-reminder-key]')].find(el=>el.dataset.reminderKey===focused);
+  (group?.querySelector('button')||$('pageTitle')).focus({preventScroll:true});
  }
 }
-$('maturityReminder').addEventListener('click',()=>go('more',{section:'#moreDates'}));
+$('maturityReminder').addEventListener('click',()=>{
+ const focusChecks=checkHint;
+ go('more',{section:'#moreDates'});
+ if(focusChecks){
+  $('checkTitle').focus({preventScroll:true});
+  $('checkTitle').scrollIntoView({block:'center'});
+ }
+});
+$('checkKind').innerHTML=options([['','Bitte wählen'],...Object.entries(checkKinds)],'');
+function showCheckForm(row){
+ editingCheck=row;
+ $('checkForm').hidden=false;
+ $('checkAdd').hidden=true;
+ $('checkRemove').hidden=!row;
+ $('checkFormTitle').textContent=row?row.label+' ändern':'Prüftermin hinzufügen';
+ $('checkKind').value=row?.kind||'';
+ $('checkDay').value=row?.date||'';
+ $('checkKind').focus();
+}
+function closeCheckForm(){
+ editingCheck=undefined;
+ $('checkForm').reset();
+ $('checkForm').hidden=true;
+ $('checkAdd').hidden=false;
+ $('checkAdd').focus();
+}
+function updateCheckDate(action,change){
+ if(loadFailure||otherTabChangedPortfolio)return;
+ try{
+  if(!saveCheckDate(action,change)){
+   notify('Prüftermin nicht gespeichert. Bitte den Termin erneut prüfen.',true);
+   return;
+  }
+  if(['add','edit','remove'].includes(action))closeCheckForm();
+ }catch{notify('Erinnerung konnte in diesem Browser nicht gespeichert werden.',true);}
+ syncMaturityDates(true);
+}
+$('checkAdd').addEventListener('click',()=>showCheckForm());
+$('checkCancel').addEventListener('click',closeCheckForm);
+$('checkRemove').addEventListener('click',()=>updateCheckDate('remove',{key:editingCheck?.key,previous:editingCheck}));
+$('checkForm').addEventListener('submit',event=>{
+ event.preventDefault();
+ updateCheckDate(editingCheck?'edit':'add',{key:editingCheck?.key||uid(),previous:editingCheck,
+  kind:$('checkKind').value,date:$('checkDay').value});
+});
+$('checkDates').addEventListener('click',event=>{
+ const button=event.target.closest('[data-remind]');
+ if(!button||loadFailure||otherTabChangedPortfolio)return;
+ const key=button.closest('[data-reminder-key]').dataset.reminderKey;
+ if(button.dataset.remind==='edit'){
+  const row=readCheckDates().find(r=>r.key===key);
+  if(row)showCheckForm(row);
+ }else updateCheckDate(button.dataset.remind,{key});
+});
 function updateHoldingsReminder(action){
  try{
   if(!loadFailure&&!otherTabChangedPortfolio)saveHoldingsReminder(action);
@@ -5699,7 +5760,7 @@ $('storageMigrationSetup').classList.toggle('hidden',portfolioStore.isIndexedDB|
 // Keep a user's draft visible, but block stale writes until an explicit reload.
 // localStorage compare-before-set alone is not an atomic multi-tab lock.
 window.addEventListener('storage',event=>{
- if(event.storageArea===localStorage&&[MATURITY_REMINDER_KEY,HOLDINGS_REMINDER_KEY,HOLDINGS_SKIP_KEY,null].includes(event.key)){
+ if(event.storageArea===localStorage&&[MATURITY_REMINDER_KEY,HOLDINGS_REMINDER_KEY,HOLDINGS_SKIP_KEY,CHECK_DATES_KEY,null].includes(event.key)){
   syncMaturityDates($('moreDates').open);
   return;
  }

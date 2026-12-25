@@ -112,6 +112,9 @@ export function holdingsReminder(model,today=localToday()){
 }
 
 export const MATURITY_REMINDER_KEY='foliolab-open-maturity-reminder-v1';
+const reminderMark=(action,day)=>action==='done'?'done':action==='later'?day:null;
+const activeMark=(mark,day)=>mark==='done'||mark===day?mark:null;
+const reminderNote=mark=>mark==='done'?'Erinnerung erledigt':mark?'Bis morgen verschoben':'';
 export function readMaturityPreference(){
  try{
   const value=JSON.parse(localStorage.getItem(MATURITY_REMINDER_KEY));
@@ -127,8 +130,8 @@ export function saveMaturityPreference(model,lead,key,action,asOf=localToday()){
  if(key&&previous.lead!==lead)return; // A stale row cannot re-enable another tab’s disabled reminders.
  for(const row of maturityRows(model,asOf,previous)){
   if(key===row.key&&row.due){
-   if(action==='done')marks[key]='done';
-   if(action==='later')marks[key]=asOf;
+   const mark=reminderMark(action,asOf);
+   if(mark)marks[key]=mark;
   }else if(row.mark)marks[row.key]=row.mark;
  }
  localStorage.setItem(MATURITY_REMINDER_KEY,JSON.stringify({lead,marks}));
@@ -148,7 +151,7 @@ function maturityRows(model,asOf,{lead=null,marks={}}={}){
   names.set(label,number);
   const key=JSON.stringify([account.id,maturityDate]),mark=marks[key];
   rows.push({account,provider,number,date:maturityDate,past:maturityDate<asOf,key,
-   due:lead!==null&&Date.parse(maturityDate)<=limit,mark:mark==='done'||mark===asOf?mark:null});
+   due:lead!==null&&Date.parse(maturityDate)<=limit,mark:activeMark(mark,asOf)});
  }
  // Nearest active dates first, then the most recently elapsed dates.
  return rows.sort((a,b)=>a.past!==b.past?Number(a.past)-Number(b.past):
@@ -165,12 +168,12 @@ export function nextMaturityReminder(model,preference,asOf=localToday()){
  return 'Festgeld · '+row.provider+' · '+maturityName(row)+' · '+when+dateLabel(row.date)+' · Termine öffnen';
 }
 
-function reminderActions(row,esc){
- if(!row.due)return '';
+function reminderActions(row,esc,label,extra=''){
+ if(!row.due&&!extra)return '';
  const button=(action,label)=>'<button type="button" class="btn outline" data-remind="'+action+'">'+label+'</button>';
- const actions=row.mark?button('reset',row.mark==='done'?'Wieder aktivieren':'Heute anzeigen'):
+ const actions=!row.due?'':row.mark?button('reset',row.mark==='done'?'Wieder aktivieren':'Heute anzeigen'):
   button('later','Morgen erinnern')+button('done','Erledigt');
- return '<div class="button-row" role="group" aria-label="Erinnerung für '+esc(maturityName(row)+' · '+row.provider+' · '+dateLabel(row.date))+'" data-reminder-key="'+esc(row.key)+'">'+actions+'</div>';
+ return '<div class="button-row" role="group" aria-label="Erinnerung für '+esc(label+' · '+dateLabel(row.date))+'" data-reminder-key="'+esc(row.key)+'">'+actions+extra+'</div>';
 }
 
 export function renderMaturityDates(model,esc,asOf=localToday(),preference){
@@ -179,12 +182,65 @@ export function renderMaturityDates(model,esc,asOf=localToday(),preference){
  return '<h2>Festgeld-Fälligkeiten</h2><p class="small-help">Eine Fälligkeit bestätigt weder die Auszahlung noch die Verfügbarkeit des Guthabens.</p>'+
   rows.map(row=>{
    const {account,provider,date,past,mark}=row;
-   const note=mark==='done'?'Erinnerung erledigt':mark?'Bis morgen verschoben':'';
+   const note=reminderNote(mark);
    const status=past?'Verstrichen':date===asOf?'Heute fällig':'Bevorstehend';
    return '<div class="cash-term-row" data-maturity-account="'+esc(account.id)+'">'+
     '<div><strong>'+esc(maturityName(row))+'</strong><small>'+esc(provider)+'</small></div>'+
-    '<div><time datetime="'+date+'">'+dateLabel(date)+'</time><small>'+status+'</small>'+(note?'<small>'+note+'</small>':'')+'</div>'+reminderActions(row,esc)+'</div>';
+    '<div><time datetime="'+date+'">'+dateLabel(date)+'</time><small>'+status+'</small>'+(note?'<small>'+note+'</small>':'')+'</div>'+reminderActions(row,esc,maturityName(row)+' · '+provider)+'</div>';
   }).join('');
+}
+
+// One-off browser preferences. No account references, journal links or inferred dates.
+export const CHECK_DATES_KEY='foliolab-open-check-dates-v1';
+export const checkKinds={savings:'Sparplanausführung',interest:'Zinsgutschrift',staking:'Staking-Freigabe'};
+function validCheck(row){
+ return typeof row?.key==='string'&&/^[a-zA-Z0-9-]+$/.test(row.key)&&
+  typeof row.kind==='string'&&Object.hasOwn(checkKinds,row.kind)&&validCalendarDate(row.date)&&
+  (row.mark===null||row.mark==='done'||validCalendarDate(row.mark)&&row.mark>=row.date);
+}
+function storedChecks(){
+ const rows=JSON.parse(localStorage.getItem(CHECK_DATES_KEY)??'[]');
+ if(!Array.isArray(rows)||!rows.every(validCheck)||new Set(rows.map(r=>r.key)).size!==rows.length)throw Error('Ungültige Prüftermine');
+ return rows;
+}
+export function readCheckDates(today=localToday()){
+ try{
+  const counts=new Map();
+  return storedChecks().map(row=>{
+   const group=row.kind+row.date,number=(counts.get(group)||0)+1;
+   counts.set(group,number);
+   return {...row,label:checkKinds[row.kind]+(number>1?' ('+number+')':''),
+    due:row.date<=today,mark:activeMark(row.mark,today)};
+  }).sort((a,b)=>Number(!!a.mark)-Number(!!b.mark)||a.date.localeCompare(b.date));
+ }catch{return [];}
+}
+export function saveCheckDate(action,{key,kind,date,previous},today=localToday()){
+ const rows=storedChecks(),index=rows.findIndex(r=>r.key===key),row=rows[index];
+ if(action==='add'){
+  if(row)return false;
+  rows.push({key,kind,date,mark:null});
+ }else{
+  // A form left open in another tab cannot replace or remove a changed date.
+  if(!row||previous&&(previous.date!==row.date||previous.kind!==row.kind))return false;
+  if(action==='remove')rows.splice(index,1);
+  else if(action==='edit'){
+   if(row.date!==date||row.kind!==kind)rows[index]={key,kind,date,mark:null};
+  }else if(row.date<=today&&['done','later','reset'].includes(action))row.mark=reminderMark(action,today);
+  else return false;
+ }
+ if(!rows.every(validCheck))return false;
+ if(rows.length)localStorage.setItem(CHECK_DATES_KEY,JSON.stringify(rows));
+ else localStorage.removeItem(CHECK_DATES_KEY);
+ return true;
+}
+export function renderCheckDates(rows,esc,today=localToday()){
+ return rows.map(row=>{
+  const status=reminderNote(row.mark)||(row.date===today?'Heute prüfen':row.due?'Prüfung offen':'Vorgemerkt');
+  const edit='<button type="button" class="btn outline" data-remind="edit">Ändern</button>';
+  return '<div class="cash-term-row"><div><strong>'+esc(row.label)+'</strong></div>'+
+   '<div><time datetime="'+row.date+'">'+dateLabel(row.date)+'</time><small>'+status+'</small></div>'+
+   reminderActions(row,esc,row.label,edit)+'</div>';
+ }).join('');
 }
 export function cashTermsFormMarkup(terms,esc,options){
  const t=terms||{status:'unknown',fixedTerm:false,outcome:'unconfirmed'};
