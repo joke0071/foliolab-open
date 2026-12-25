@@ -13,9 +13,12 @@ try{
   await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
   const ready=()=>page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
   const record=()=>page.evaluate(async()=>{
-   const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
+   const {openPortfolioDB,readPortfolioBackupRecord}=await import('/src/atomic-storage.js');
    const db=await openPortfolioDB();
-   try{return await readPortfolioRecord(db);}finally{db.close();}
+   try{
+    return {portfolio:await readPortfolioBackupRecord(db),
+     changes:localStorage.getItem('foliolab-open-unbacked-changes'),last:localStorage.getItem('foliolab-open-last-backup-at')};
+   }finally{db.close();}
   });
   await page.goto(base);await ready();
   await page.evaluate(async()=>{
@@ -69,19 +72,30 @@ try{
    return route.abort();
   };
   await page.route('**/*',blockRequests);
+  const impact='An diesen Tagen lässt sich der Gesamtwert nicht vollständig berechnen.';
+  const hint=coverage.getByText(impact);
   for(const [from,to] of [[6,8],[2,5],[10,10],[9,10],[10,11]]){
    await period(from,to);
    assert.equal(await direct.count(),0,'outside, multiple or FX '+from+'–'+to);
+   assert.equal(await hint.count(),0);
    assert.equal(await price.innerText(),'Fehlende Kurse ergänzen →');
    assert.equal(await price.getAttribute('href'),'?page=more#marketSettings');
   }
   for(const [from,to,id] of [[5,6,'B'],[11,12,'C'],[2,4,'A']]){
    await period(from,to);
    assert.equal(await direct.getAttribute('data-coverage-position'),id);
+   assert.equal(await hint.innerText(),'Im gewählten Zeitraum fehlen Schlusskurse. '+impact);
   }
+  await page.locator('#chartPeriods .period-more>summary').click();
+  await page.locator('#historyBasis').selectOption('model');
+  assert.equal(await direct.count(),0);
+  assert.equal(await hint.count(),0);
+  await page.locator('#historyBasis').selectOption('partial');
+  await page.keyboard.press('Escape');
   const filters=await snapshot();
   assert.deepEqual(filters,['partial','points','Synthetic B','name','2026-11-02 – 2026-11-04']);
   for(const cancel of [true,false]){
+   await page.context().setOffline(cancel);
    await direct.click();
    assert.equal(new URL(page.url()).hash,'#marketSettings');
    assert.equal(await select.inputValue(),'A');
@@ -98,6 +112,26 @@ try{
    assert.equal(new URL(page.url()).hash,'#historyCoverage');
    assert.deepEqual(await snapshot(),filters);
    assert.equal(await select.inputValue(),'B');
+   assert.deepEqual(await record(),before);
+   assert.deepEqual(requests,[]);
+   assert.deepEqual(errors,[]);
+  }
+  // The first Back to a freshly loaded history page can lose focus after popstate.
+  for(const viaButton of [false,true]){
+   await page.unroute('**/*',blockRequests);
+   await page.goto(new URL('?page=history',base).href);await ready();
+   await page.route('**/*',blockRequests);
+   await period(5,6);
+   await coverage.locator('summary').first().press('Enter');
+   assert.equal(await direct.getAttribute('data-coverage-position'),'B');
+   await direct.press('Enter');
+   assert.equal(await select.inputValue(),'B');
+   if(viaButton)await page.locator('#returnToCoverage').press('Enter');
+   else await page.goBack();
+   await page.locator('#historyCoverage[open]>summary').waitFor();
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('#historyCoverage[open]>summary')),
+    true,'Stable coverage focus '+width+'px '+(viaButton?'button':'Back'));
    assert.deepEqual(await record(),before);
    assert.deepEqual(requests,[]);
    assert.deepEqual(errors,[]);

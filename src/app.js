@@ -555,6 +555,7 @@ window.addEventListener('popstate',()=>{
   closeModal($('editDialog'),{restoreFocus:false});
  }
  const restored=new URLSearchParams(location.search).get('page')||'dashboard';
+ const fromCoverageCSV=page==='more'&&$('returnToCoverage')&&restored==='history'&&location.hash==='#historyCoverage';
  // Returning to the list also removes a deep-linked row outside its filters.
  if(restored!==page||routeHash(restored)!==sectionHash(restored)||restored==='positions'&&renderedPositionDetail)
   go(restored,{restore:true,section:routeHash(restored)});
@@ -565,6 +566,16 @@ window.addEventListener('popstate',()=>{
   target.focus();
  }else if(!focusLinkedDetail())showRoute({focus:true});
  restoredUrl=location.href;
+ // Chromium can clear the restored summary focus just after popstate.
+ if(fromCoverageCSV){
+  const summary=document.activeElement,url=location.href;
+  if(summary.matches('#historyCoverage[open]>summary'))requestAnimationFrame(()=>{
+   if(location.href===url&&page==='history'&&document.activeElement===document.body&&
+      summary===document.querySelector('#historyCoverage[open]>summary')&&
+      !summary.closest('[hidden],[inert]')&&summary.getClientRects().length)
+    summary.focus({preventScroll:true});
+  });
+ }
 });
 window.addEventListener('hashchange',()=>{
  if(location.hash==='#mainContent')return;
@@ -1362,7 +1373,7 @@ function renderHistory(){
  const hintCount=Number(priceHint)+Number(missingHoldings);
  $('coverageHintCount').textContent=' · '+countLabel(hintCount,'Hinweis','Hinweise');
  $('coverageEvidence').innerHTML=
-  (pricePosition?'<p>Im gewählten Zeitraum fehlen Schlusskurse.</p>'+
+  (pricePosition?'<p>Im gewählten Zeitraum fehlen Schlusskurse. An diesen Tagen lässt sich der Gesamtwert nicht vollständig berechnen.</p>'+
    '<a class="history-action-link" data-history-prices data-coverage-position="'+esc(pricePosition.id)+'" href="?page=more#marketSettings">Kurs-CSV für „'+esc(pricePosition.name)+'“ prüfen →</a>':
    csvPositions.length?'<p>Für manche Tage fehlen Kurse oder Wechselkurse.</p><a class="history-action-link" data-history-prices href="?page=more#marketSettings">Fehlende Kurse ergänzen →</a>':
    priceHint?'<p>Für manche Tage fehlen Kurse oder Wechselkurse. Für den Kurs-CSV-Import ist keine Wertpapierposition verfügbar.</p>':'')+
