@@ -16,12 +16,12 @@ function setup({existing=false,previous=null,fail=false,duringBackup=false}={}){
  const model=existing?data():blankModel(),storage=new Map([[counter,'7']]);if(previous)storage.set(marker,previous);
  const label={textContent:'',classList:{contains:()=>false}},system={dataset:{storage:'saved'}},link={dataset:{}},legend={},count={},install={hidden:true},stations=Object.fromEntries(['headLocalStorage','headLocalBackup','headDriveStorage'].map(id=>[id,{dataset:{},setAttribute(){}}])),messages=[];let saves=0,offers=0,revision=2,stored=backup(model,{includeHistory:true});
  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return Date.parse(now);}}
- const list={hidden:false},dataStatusHint={},statusBackup={};
+ const list={hidden:false},dataStatusHint={},statusBackup={},datesBackup={},datesBackupLabel={};
  const dataStatus={querySelector:selector=>selector==='dl'?list:null};
  const ctx=vm.createContext({window:{},model,retainsObservations,saving:false,otherTabChangedPortfolio:false,loadFailure:null,recoveryDownloaded:false,Date:Clock,safeImport,defaultSettings,
   navigator:{onLine:true},
   localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))},$:id=>({
-   dataStatus,dataStatusHint,statusBackup,
+   dataStatus,dataStatusHint,statusBackup,datesBackup,datesBackupLabel,
    systemHeader:system,headBackup:legend,systemBackupStrip:link,systemAccountCount:count,installButtonMobile:install,...stations
   })[id]??label,
   decideImportedConfiguration:()=>null,hasBackupPassword:async()=>false,confirm:()=>true,
@@ -30,7 +30,7 @@ function setup({existing=false,previous=null,fail=false,duringBackup=false}={}){
   save:async()=>{if(fail)throw Error('SYNTHETIC_PRECOMMIT_FAILURE');saves++;revision++;stored=backup(ctx.model,{includeHistory:true});},notify:(text,error)=>messages.push({text,error})});
  const readCounter=app.split('\n').find(line=>line.startsWith('function backupCounter('));
  vm.runInContext(readCounter+'\n'+done+'\n'+status,ctx);const restore=vm.runInContext('({'+app.slice(begin,end)+'}).restoreData',ctx);
- return {ctx,storage,label,system,legend,link,stations,count,install,messages,restore,saves:()=>saves,offers:()=>offers,revision:()=>revision,stored:()=>stored};
+ return {ctx,storage,label,system,datesBackup,datesBackupLabel,legend,link,stations,count,install,messages,restore,saves:()=>saves,offers:()=>offers,revision:()=>revision,stored:()=>stored};
 }
 test('Drive restore warns before dropping confirmed quantities and cancellation preserves the revision',async()=>{
  const h=setup(),m=journal(),{view,bindings}=proposal(m);
@@ -73,6 +73,8 @@ test('local downloads only establish creation, while a matching or newer Drive u
   vm.runInContext('renderBackupStatus()',h.ctx);
   assert.equal(h.legend.textContent,text);
   assert.equal(h.system.dataset.backup,state);
+  assert.equal(h.datesBackup.hidden,state==='saved');
+  if(!h.datesBackup.hidden)assert.equal(h.datesBackupLabel.textContent,text);
   assert.equal(JSON.stringify(h.ctx.model),before);
  };
  check({configured:false},'Backup erstellt','saved');
@@ -99,7 +101,7 @@ test('Refreshing backup indicators leaves an active restore message in place',()
 });
 test('An empty portfolio keeps all three header stations neutral regardless of an old backup timestamp',()=>{
  const h=setup({previous:old});vm.runInContext("renderBackupStatus('saved')",h.ctx);
- assert.equal(h.system.dataset.backup,'empty');assert.equal(h.link.dataset.tone,'neutral');
+ assert.equal(h.system.dataset.backup,'empty');assert.equal(h.datesBackup.hidden,true);assert.equal(h.link.dataset.tone,'neutral');
  assert.ok(Object.values(h.stations).every(station=>station.dataset.state==='idle'));
  assert.ok([h.legend,h.link,h.count].every(element=>element.hidden));
  h.install.hidden=false;vm.runInContext('syncBackupHeaderAction()',h.ctx);

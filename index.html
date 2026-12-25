@@ -339,7 +339,8 @@
  </dl>
 </section>
 <details id="moreDates" data-view-title="Termine" class="advanced-apis" hidden>
- <summary><span class="settings-glyph" data-summary-icon="history" aria-hidden="true"></span><span class="settings-summary"><strong>Termine</strong><small>Bestandsabgleich und Festgeld</small></span></summary>
+ <summary><span class="settings-glyph" data-summary-icon="history" aria-hidden="true"></span><span class="settings-summary"><strong>Termine</strong><small>Bestandsabgleich, Festgeld und Prüftermine</small></span></summary>
+ <p class="small-help" id="datesBackup" hidden><a href="?page=more#moreData" data-summary-route="moreData"><span id="datesBackupLabel"></span> · Daten öffnen</a></p>
  <div id="holdingsPreference" hidden>
   <label class="field"><span>Auf der Übersicht an den Bestandsabgleich erinnern</span>
    <select id="holdingsFrequency" autocomplete="off" aria-describedby="holdingsHelp holdingsStatus">
@@ -360,6 +361,25 @@
  </label>
  <p id="maturityHelp" class="small-help">Nur in diesem Browser. Beim Öffnen siehst du einen Hinweis, auch nach Ablauf der Frist. „Aus“ löscht die Markierungen.</p>
  <div id="maturityDates"></div>
+ <section id="checkPreference" hidden>
+  <h2 id="checkTitle" tabindex="-1">Freiwillige Prüftermine</h2>
+  <p class="small-help">Ab dem gewählten Tag erinnert dich die Übersicht in diesem Browser. Der Termin löst keine Buchung aus und gibt kein Guthaben frei.</p>
+  <div id="checkDates"></div>
+  <button type="button" class="btn tonal" id="checkAdd" aria-controls="checkForm">Prüftermin hinzufügen</button>
+  <form id="checkForm" aria-labelledby="checkFormTitle" autocomplete="off" hidden>
+   <h3 id="checkFormTitle" class="more-subheading"></h3>
+   <div class="field-row">
+    <label class="field"><span>Was möchtest du prüfen?</span><select id="checkKind" required></select></label>
+    <label class="field"><span>Prüftag</span><input id="checkDay" type="date" required max="9999-12-31"></label>
+   </div>
+   <p class="small-help" id="checkError" role="alert" hidden></p>
+   <div class="button-row">
+    <button class="btn tonal" type="submit">Termin speichern</button>
+    <button class="btn outline" type="button" id="checkCancel">Abbrechen</button>
+    <button class="btn outline" type="button" id="checkRemove" hidden>Termin entfernen</button>
+   </div>
+  </form>
+ </section>
 </details>
 <div id="accountCommands"><div class="panel-actions" id="accountActions"><button class="btn primary" id="addAccount">+ Konto oder Depot einrichten</button><button class="btn outline" id="addProvider" hidden>+ Anbieter</button></div><button type="button" class="btn tonal" data-action="capture-cash">Guthaben erfassen</button></div><div id="accountUndo" class="settings-actions booking-undo" hidden><button type="button" class="btn outline">Kontolöschung rückgängig</button></div><div class="csv-settlements" hidden><label><input type="checkbox" id="accountSettlements" aria-describedby="settlementHelp"> CSV-Verrechnungskonten anzeigen</label><small id="settlementHelp">Aktuelle Werte, Aufteilung und historische Bestandskurve in diesem Tab. Rendite und Journal bleiben vollständig.</small></div><div id="providerSettings"></div></div><div class="panel"><div class="panel-head"><div><h2 id="moreData" tabindex="-1">Daten</h2></div><span id="securityIcon" aria-hidden="true"></span></div>
 
