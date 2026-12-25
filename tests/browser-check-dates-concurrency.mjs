@@ -151,6 +151,56 @@ try{
  const remaining=rows.slice(1);
  assert.deepEqual(await read(b),remaining);
  console.log('PASS delayed action, stale completed/deleted edits, preserved draft, due backup link');
+ const failures=[];
+ // Keep the same keyboard action across renders, even when the row moves.
+ for(const width of [390,1280]){
+  await b.setViewportSize({width,height:844});
+  await prepare(a,0);await a.locator('#checkForm [type=submit]').press('Enter');await closed(a);
+  const id=(await read(a)).at(-1).key;
+  const group='[data-reminder-key="'+id+'"]',edit=group+' [data-remind=edit]';
+  const focused=async selector=>{
+   const result=await b.evaluate(selector=>{
+    const el=document.activeElement,r=el.getBoundingClientRect(),nav=document.querySelector('#mobileNav');
+    const top=Math.max(0,document.querySelector('#mobileHeader').getBoundingClientRect().bottom);
+    return {target:el.id||el.dataset.remind||el.tagName,top:r.top,bottom:r.bottom,
+     ok:el.matches(selector)&&r.height>0&&r.top>=top&&r.bottom<=(nav.offsetHeight?nav.getBoundingClientRect().top:innerHeight)&&
+      el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))};
+   },selector);
+   console.log(width,selector,result);
+   if(!result.ok)failures.push([width,selector,result]);
+  };
+  await b.locator(group+' [data-remind=done]').focus();await b.keyboard.press('Tab');
+  assert.ok(await b.locator(edit+':focus').count());
+  await a.locator(edit).press('Enter');await a.locator('#checkDay').fill('2024-02-28');
+  await a.locator('#checkForm [type=submit]').press('Enter');await closed(a);
+  await b.locator(group+'[aria-label*="28.02.2024"]').waitFor();
+  await focused(edit);
+  await b.locator(edit).press('Enter');await b.locator('#checkDay').fill('2024-03-01');
+  await a.locator(group+' [data-remind=done]').press('Enter');
+  await b.locator(group+' [data-remind=reset]').waitFor();
+  // Hold the real write lock through a frame with the form inert.
+  for(const [button,moved] of [['#checkForm [type=submit]'],['#checkRemove'],['#checkRemove','#holdingsFrequency']]){
+   await a.evaluate(()=>new Promise(ready=>navigator.locks.request('foliolab-portfolio-write',()=>new Promise(release=>{
+    window.releaseWrite=release;ready();
+   }))));
+   try{
+    await b.locator(button).press('Enter');
+    await b.locator('#checkForm[inert]').waitFor();
+    await b.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    if(moved)await b.locator(moved).focus();
+   }finally{await a.evaluate(()=>window.releaseWrite());}
+   await settled(b);await focused(moved||button);
+   assert.match(await b.locator('#checkError').innerText(),/geändert/);
+   assert.equal(await b.locator('#checkKind').inputValue(),'savings');
+   assert.equal(await b.locator('#checkDay').inputValue(),'2024-03-01');
+  }
+  await b.locator('#checkCancel').press('Enter');
+  await b.locator(edit).focus();
+  await a.locator(edit).press('Enter');await a.locator('#checkRemove').press('Enter');await closed(a);
+  await b.locator(group).waitFor({state:'detached'});
+  await focused('#checkTitle');
+ }
+ assert.deepEqual(failures,[]);
  // Simulate an unavailable Web Locks API only after the real two-tab races.
  await b.evaluate(()=>Object.defineProperty(navigator,'locks',{value:undefined,configurable:true}));
  await prepare(b,1);
