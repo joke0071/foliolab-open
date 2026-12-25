@@ -44,8 +44,17 @@ function editRow(row,i,target){
   (row.image?actions(action('remove','Position entfernen')):'<button type="button" data-setup="remove">Position entfernen</button>')+'</fieldset>';
 }
 
+function screenshotHint(rows){
+ const older=rows.some(r=>r.reason?.startsWith('Älter als der bestätigte Stand'));
+ if(!older&&!rows.some(r=>r.partial&&!r.reason))return '';
+ const hint=older?
+  'Ältere Angaben werden übersprungen. Nutze „Bilder auswählen“ für einen Beleg mit einem Stichtag nach dem bestätigten Stand.':
+  'Fehlende Positionen bleiben unverändert. Über „Bilder auswählen“ kannst du bis zu 16 Screenshots vom selben Stichtag gemeinsam auswählen.';
+ return '<p>'+hint+' Eine bestätigte Neuauswahl ersetzt den Entwurf samt Korrekturen.</p>';
+}
+
 function openingRows(rows){
- return rows.map((row,i)=>'<label class="setup-check"><input type="checkbox" name="opening-'+i+'" '+(row.selected?'checked':'')+
+ return screenshotHint(rows)+rows.map((row,i)=>'<label class="setup-check"><input type="checkbox" name="opening-'+i+'" '+(row.selected?'checked':'')+
   '><span>'+source(row)+' · '+e([row.provider,row.account,row.name,row.symbol,row.network,row.isin].filter(Boolean).join(' · '))+
   ' · '+e(row.quantity)+(row.partial?' · Teilbild':'')+'</span></label>').join('')+
   (rows.length?actions(action('review','Auswahl prüfen',true)):'');
@@ -239,7 +248,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
   return hint+'<button type="button" data-setup="csv"'+(hint?' aria-describedby="setupCSVHint"':'')+'>Alternativ CSV importieren</button>';
  }
  function updateRows({date,rows,missing},review=false){
-  const cards=rows.map((r,i)=>{
+  const cards=(review?'':screenshotHint(rows))+rows.map((r,i)=>{
    const account=getModel().accounts.find(a=>a.id===r.accountId);
    const label=[r.provider,account?account.name+depotQualifier(getModel(),account):r.account,r.name,r.isin,r.symbol,r.network].filter(Boolean).join(' · ');
    const detail='<p>Bild '+e(r.image)+(r.partial?' · Teilbild · Nur sichtbare Positionen':'')+'</p>'+
