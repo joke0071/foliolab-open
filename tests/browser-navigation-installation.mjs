@@ -6,7 +6,6 @@ import {replayVerifiedFixtureAssets,verifiedFixtureRelease} from './verified-fx-
 const base=process.env.UI_QUALITY_BASE||'http://127.0.0.1:4173/';
 const proxy=base.startsWith('https:')&&process.env.HTTPS_PROXY;
 const published=verifiedFixtureRelease(base);
-const key='foliolab-open-install-hint-dismissed-v1';
 mkdirSync('artifacts/gates/navigation-installation',{recursive:true});
 // A queued details toggle can replace a resolved Playwright element before its
 // evaluation. Query and measure the current target in the same browser task.
@@ -26,87 +25,54 @@ function measureCsvImportTarget(positionId){
 for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const browser=await({chromium,firefox,webkit})[engine].launch({headless:true,args:engine==='chromium'?['--no-sandbox',...(proxy?['--ignore-certificate-errors']:[])]:[],...(proxy?{proxy:{server:proxy}}:{})});
  const contexts=[],checks=[],fixtureReuses=[];let csvMeasurementLifecycle=null,csvMeasurementControls=null,csvMeasurementControlObservations=null;
- const fresh=async(blocked='none',standalone=false)=>{
-  // The complete first installation scenario uses live responses in this engine.
+ const fresh=async(standalone=false)=>{
+  // The first navigation scenario uses live responses in this engine.
   // Additional worker-blocked UI fixtures can reuse only audited static bytes.
   const replay=contexts.length>0&&published;
   const c=await browser.newContext({viewport:{width:1440,height:900},serviceWorkers:'block',ignoreHTTPSErrors:Boolean(proxy)});contexts.push(c);
   if(replay)fixtureReuses.push(await replayVerifiedFixtureAssets(c,base,published));
   await c.addInitScript({content:readFileSync(new URL('../node_modules/axe-core/axe.min.js',import.meta.url),'utf8')});
-  await c.addInitScript(({key,blocked,standalone})=>{
-   const originalMedia=window.matchMedia.bind(window),listeners=new Set();let installed=standalone;
-   const media={media:'(display-mode: standalone)',get matches(){return installed;},addEventListener(type,f){if(type==='change')listeners.add(f);},removeEventListener(type,f){if(type==='change')listeners.delete(f);}};
-   window.matchMedia=query=>query===media.media?media:originalMedia(query);
-   window.__setSyntheticStandalone=value=>{installed=value;for(const f of listeners)f({matches:value,media:media.media});};
-   // Fault only this display preference; portfolio persistence remains real.
-   const get=Storage.prototype.getItem,set=Storage.prototype.setItem;
-   const fail=s=>blocked==='both'||(blocked==='local'&&s===localStorage);
-   Storage.prototype.getItem=function(k){if(k===key&&fail(this))throw new DOMException('Synthetic preference read','SecurityError');return get.call(this,k);};
-   Storage.prototype.setItem=function(k,v){if(k===key&&fail(this))throw new DOMException('Synthetic preference write','QuotaExceededError');return set.call(this,k,v);};
-  },{key,blocked,standalone});
+  if(standalone)await c.addInitScript(()=>{
+   const media=window.matchMedia.bind(window);
+   window.matchMedia=query=>{
+    const result=media(query);
+    if(query==='(display-mode: standalone)')Object.defineProperty(result,'matches',{value:true});
+    return result;
+   };
+  });
   const p=await c.newPage();await p.goto(base);await ready(p);return p;
  };
  const ready=p=>p.waitForFunction(()=>document.getElementById('appStartup').hidden&&document.getElementById('portfolioStorageState').textContent.includes('IndexedDB aktiv'));
  const record=p=>p.evaluate(async()=>{const {openPortfolioDB,readUnverifiedRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readUnverifiedRecord(db);}finally{db.close();}});
  const nav=async(p,page)=>p.locator((await p.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav')+' [data-page="'+page+'"]').click();
- const prompt=(p,outcome='dismissed')=>p.evaluate(outcome=>{
-  const e=new Event('beforeinstallprompt',{cancelable:true});window.__installCalls=0;
-  e.prompt=async()=>{window.__installCalls++;if(outcome==='error')throw Error('Synthetic prompt error');};
-  e.userChoice=outcome==='pending'?new Promise(r=>window.__installResolve=r):Promise.resolve({outcome});
-  window.dispatchEvent(e);return e.defaultPrevented;
- },outcome);
+ const browserOffer=p=>p.evaluate(()=>{
+  const event=new Event('beforeinstallprompt',{cancelable:true});
+  let calls=0;
+  event.prompt=async()=>{calls++;};
+  window.dispatchEvent(event);
+  return {prevented:event.defaultPrevented,calls};
+ });
  const scan=async p=>{
   const violations=await p.evaluate(scanPageAccessibility);
   if(violations.length){writeFileSync(`artifacts/gates/navigation-installation/${engine}-a11y-failure.json`,JSON.stringify({engine,result:'FAIL',violations},null,2));await p.screenshot({path:`artifacts/gates/navigation-installation/${engine}-a11y-failure.png`});console.error('NAVIGATION_A11Y_FAILURE',JSON.stringify(violations));}
   assert.deepEqual(violations.map(v=>v.id),[]);assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  };
  try{
-  const p=await fresh(),before=await record(p);
-  assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false,'no sidebar offer without a direct prompt');
-  await nav(p,'more');assert.equal(await p.locator('.brand-actions [data-install-action]').count(),0,'no duplicate installation button beside the brand');
-  assert.equal(await prompt(p),true);await p.locator('#sidebarInstallHint').waitFor({state:'visible'});await scan(p);await p.screenshot({path:`artifacts/gates/navigation-installation/${engine}-desktop-install-hint.png`});
-  const offer=p.getByRole('button',{name:'FolioLab als App nutzen',exact:true});
-  assert.equal(await p.locator('.sidebar [data-install-action]:visible').count(),1);
-  assert.ok(await p.locator('#installButtonMobile').isHidden());
-  await offer.focus();
-  assert.ok(await offer.evaluate(e=>document.activeElement===e&&e.closest('#sidebarInstallHint')!==null));
-  await p.setViewportSize({width:1440,height:360});
-  // A resize command acknowledgement is not the native viewport/focus-scroll result.
-  // Wait on the actual viewport and native focused-target geometry; never force scrolling.
-  await p.waitForFunction(()=>innerWidth===1440&&innerHeight===360,null,{timeout:5000});
-  await p.locator('#dismissInstallHint').focus();
-  try{await p.waitForFunction(()=>{const e=document.getElementById('dismissInstallHint'),r=e.getBoundingClientRect();return document.activeElement===e&&r.top>=0&&r.bottom<=innerHeight;},null,{timeout:5000});}
-  catch(error){
-   const geometry=await p.evaluate(()=>({viewport:{width:innerWidth,height:innerHeight,scrollY},active:document.activeElement?.id,elements:Object.fromEntries(['.sidebar','.sidebar-footer','#sidebarNav','#sidebarInstallHint','#dismissInstallHint'].map(selector=>{const e=document.querySelector(selector),r=e.getBoundingClientRect();return[selector,{top:r.top,bottom:r.bottom,height:r.height,scrollTop:e.scrollTop,scrollHeight:e.scrollHeight,clientHeight:e.clientHeight}];}))}));
-   writeFileSync(`artifacts/gates/navigation-installation/${engine}-short-sidebar-failure.json`,JSON.stringify({engine,result:'FAIL',geometry},null,2));
-   await p.screenshot({path:`artifacts/gates/navigation-installation/${engine}-short-sidebar-failure.png`});throw error;
-  }
-  assert.ok(await p.locator('#dismissInstallHint').evaluate(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;}),'short desktop sidebar scrolls the focused dismissal action into view');
-  await p.keyboard.press('Shift+Tab');assert.equal(await p.evaluate(()=>document.activeElement.dataset.installLocation),'sidebar');await p.keyboard.press('Tab');assert.equal(await p.evaluate(()=>document.activeElement.id),'dismissInstallHint');assert.ok(await p.locator('#dismissInstallHint').evaluate(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;}),'native keyboard focus also remains completely visible in the short sidebar');
-  await p.setViewportSize({width:1440,height:300});await p.waitForFunction(()=>{const e=document.getElementById('dismissInstallHint'),r=e.getBoundingClientRect();return innerHeight===300&&document.activeElement===e&&r.top>=0&&r.bottom<=innerHeight;},null,{timeout:5000});await scan(p);await p.setViewportSize({width:1440,height:900});
-  await p.locator('#dismissInstallHint').click();assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false);assert.equal(await p.evaluate(()=>document.activeElement.dataset.page),'more','dismissal leaves a visible keyboard target');
-  for(const page of ['dashboard','positions','more'])await nav(p,page);
-  assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false);await p.reload();await ready(p);await prompt(p);assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false,'persistent dismissal survives reload');
-  await nav(p,'more');await p.locator('#installButtonMobile').click();assert.equal(await p.evaluate(()=>window.__installCalls),1,'dismissal of hint leaves the More action available');
-  for(const outcome of ['accepted','error','pending']){
-   await prompt(p,outcome);await p.locator('#installButtonMobile').click();
-   if(outcome==='pending'){
-    assert.equal(await p.locator('#installButtonMobile').isDisabled(),true);await p.locator('#installButtonMobile').evaluate(e=>e.click());assert.equal(await p.evaluate(()=>window.__installCalls),1,'pending prompt cannot be consumed twice');await p.evaluate(()=>window.__installResolve({outcome:'dismissed'}));
+  for(const standalone of [false,true]){
+   const p=await fresh(standalone),before=await record(p);
+   await nav(p,'more');
+   for(const width of [1440,320,720,721]){
+    await p.setViewportSize({width,height:820});
+    assert.deepEqual(await browserOffer(p),{prevented:false,calls:0});
+    await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+    assert.equal(await p.locator('[data-install-action],#sidebarInstallHint,#installHelpDialog,#systemDescription').count(),0);
+    assert.ok(await p.locator('#deviceDisplay').isVisible());
+    await scan(p);
    }
-   await p.waitForFunction(()=>!document.getElementById('installButtonMobile').disabled);
-   assert.equal(await p.evaluate(()=>window.__installCalls),1);assert.equal(await p.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog','manual installation help becomes available after the browser prompt is consumed');
+   await p.reload();await ready(p);
+   assert.deepEqual(await record(p),before);
   }
-  await prompt(p);await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));assert.equal(await p.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');assert.equal(await p.locator('#sidebarInstallHint').isVisible(),false);assert.deepEqual(await record(p),before);
-  checks.push('late prompt; dismissal/navigation/reload; accepted/dismissed/error/pending; single consumption; delivered appinstalled handler with synthetic event; exact IDB record unchanged');
-  for(const blocked of ['local','both']){
-   const q=await fresh(blocked),stored=await record(q);await prompt(q);await q.locator('#dismissInstallHint').click();await nav(q,'more');await prompt(q);assert.equal(await q.locator('#sidebarInstallHint').isVisible(),false,'blocked preference writes retain memory');
-   if(blocked==='local'){await q.reload();await ready(q);await prompt(q);assert.equal(await q.locator('#sidebarInstallHint').isVisible(),false,'session fallback survives reload');}
-   assert.deepEqual(await record(q),stored);
-  }
-  checks.push('local preference storage failure/session fallback and both stores failing/memory; portfolio bytes unchanged');
-  const standalone=await fresh('none',true),standaloneBefore=await record(standalone);await nav(standalone,'more');await prompt(standalone);assert.equal(await standalone.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');assert.equal(await standalone.locator('#sidebarInstallHint').isVisible(),false);
-  await standalone.evaluate(()=>window.__setSyntheticStandalone(false));await standalone.locator('#sidebarInstallHint').waitFor({state:'visible'});await standalone.locator('#sidebarInstallHint [data-install-action]').focus();await standalone.evaluate(()=>window.__setSyntheticStandalone(true));assert.equal(await standalone.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');assert.equal(await standalone.evaluate(()=>document.activeElement.dataset.page),'more','focus returns to visible navigation when the offer disappears');
-  assert.deepEqual(await record(standalone),standaloneBefore);checks.push('synthetic initial standalone and media change retain manual help without a native offer; exact IDB record unchanged; no hardware claim');
+  checks.push('browser handles installation across widths and standalone mode; exact IDB record unchanged');
   const layout=await fresh();
   for(const width of [320,390,430,768,1440]){await layout.setViewportSize({width,height:900});await nav(layout,'dashboard');await scan(layout);assert.equal(await layout.locator('.summary-classes>b,.summary-classes>span').count(),0);}
   await layout.setViewportSize({width:390,height:850});

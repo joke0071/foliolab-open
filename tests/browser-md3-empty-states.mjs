@@ -69,15 +69,9 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     assert.equal(await page.locator(selector).isVisible(),filled,selector);
    }
    assert.equal(await page.locator('#headLocalBackup #headBackup').isVisible(),filled);
-   const install=header.locator('#installButtonMobile');
-   assert.equal(await install.innerText(),'Installieren');
-   await install.waitFor({state:'visible'});
-   const {width:targetWidth,height:targetHeight}=await install.boundingBox();
-   assert.ok(targetWidth>=43.99&&targetHeight>=43.99,JSON.stringify({engine,width,filled,targetWidth,targetHeight}));
-   assert.deepEqual(await install.evaluate(el=>{
-    const style=getComputedStyle(el);
-    return [style.borderTopWidth,style.borderRadius,style.backgroundColor!=='rgba(0, 0, 0, 0)',style.whiteSpace,getComputedStyle(el,'::before').content];
-   }),['8px','9999px',true,'nowrap','none']);
+   assert.equal(await page.locator('[data-install-action],#installHelpDialog,#sidebarInstallHint').count(),0);
+   assert.equal(await header.locator('.system-heading-actions').isVisible(),filled);
+   assert.deepEqual(await header.locator('#deviceDisplay input').evaluateAll(nodes=>nodes.map(el=>el.value)),['system','light','dark']);
    await visible('#deviceDisplay');
    await page.locator('#sectionNav [data-section=moreData]').click();
    await visible('#deviceDisplay');
@@ -111,8 +105,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
    }
    if(filled){
     assert.equal(await page.locator('#systemAccountCount').innerText(),'1 Anbieter · 1 Konto');
-    const count=await header.locator('#systemAccountCount').boundingBox(),action=await install.boundingBox();
-    assert.ok(Math.abs(count.y+count.height/2-action.y-action.height/2)<1&&action.x>=count.x+count.width&&action.x-count.x-count.width<=13);
+    const count=await header.locator('#systemAccountCount').boundingBox();
+    assert.ok(count.y>=line.bottom-1&&count.height>=44&&count.x+count.width<=width);
     const strip=header.locator('#systemBackupStrip');
     assert.deepEqual(await strip.locator('a').allInnerTexts(),['Lokal','Backup offen','Drive']);
     assert.ok(await strip.evaluate(el=>getComputedStyle(el).gap==='8px'&&[...el.querySelectorAll('a')].every(link=>{
@@ -120,7 +114,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
      return station.borderRadius==='9999px'&&station.backgroundColor!=='rgba(0, 0, 0, 0)'&&link.offsetHeight-2*parseFloat(station.borderTopWidth)===32;
     })));
    }
-   assert.equal(await header.locator('#systemDescription').innerText(),'Konten, Backups und Quellen');
+   assert.equal(await header.locator('#systemDescription').count(),0);
    if(process.env.UI_MORE_SCREENSHOTS){
     await page.locator('#mobileHeader').screenshot({path:`${process.env.UI_MORE_SCREENSHOTS}/${engine}-${filled?'filled':'empty'}-${width}.png`});
    }
@@ -386,7 +380,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   for(const selector of ['#systemAccountCount','#systemBackupStrip','#systemSourceStatus','#headBackup']){
    assert.ok(await installedPage.locator(selector).isHidden());
   }
-  assert.equal(await installedPage.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');
+  assert.equal(await installedPage.locator('[data-install-action],#installHelpDialog').count(),0);
   await installed.close();
   // A separate synthetic portfolio must not inherit the previous download marker.
   const fresh=await browser.newContext({reducedMotion:'reduce',serviceWorkers:'block',hasTouch:true});

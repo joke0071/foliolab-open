@@ -42,30 +42,21 @@ for(const engine of engines){
   const delayedFrames=[];for(let i=0;i<3;i++){delayedFrames.push(await p.locator('.portfolio-loader-orbit').evaluate(e=>getComputedStyle(e).transform));await p.waitForTimeout(160);}
   assert.equal(new Set(delayedFrames).size,3,'large loader keeps moving after watchdog timeout');
   await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-delayed-320.png`});
-  const install=p.locator('#installButtonMobile');
-  assert.equal(await p.evaluate(()=>!window.dispatchEvent(new Event('beforeinstallprompt',{cancelable:true}))),true);
+  const install=p.locator('[data-install-action],#installHelpDialog,#sidebarInstallHint');
+  const nativeOffer=()=>p.evaluate(()=>window.dispatchEvent(new Event('beforeinstallprompt',{cancelable:true})));
+  assert.ok(await nativeOffer(),'the startup watchdog leaves browser installation alone');
   release();await interactive(p);await p.locator('#mobileNav [data-page=more]').click();
-  assert.equal(await install.isVisible(),true,'browser offer survives slow startup');
+  assert.equal(await install.count(),0);
   const before=await record(p);await p.reload();await interactive(p);assert.deepEqual(await record(p),before);
   assert.equal(await p.title(),'FolioLab');
   assert.ok(await p.evaluate(async()=>{const {setLoading}=await import('./src/loading-ui.js');const a=document.createElement('p'),b=document.createElement('p');a.textContent='Kurse werden aktualisiert …';b.textContent='Wallet wird geprüft …';document.body.append(a,b);setLoading(a,true);setLoading(a,true);setLoading(b,true);const valid=a.querySelectorAll('.portfolio-loader').length===1&&a.getAttribute('role')==='status'&&a.querySelector('.portfolio-loader').outerHTML===b.querySelector('.portfolio-loader').outerHTML&&a.querySelector('.portfolio-loader').outerHTML===document.querySelector('#appStartup .portfolio-loader').outerHTML&&a.querySelectorAll('[id]').length===0;setLoading(a,false);const ended=!a.querySelector('.portfolio-loader')&&a.textContent==='Kurse werden aktualisiert …';a.remove();b.remove();return valid&&ended;}));
   await p.locator('#mobileNav [data-page="more"]').click();
-  assert.ok(await install.isVisible(),'mobile icon remains available without a browser offer');
-  await install.click();await p.getByRole('dialog',{name:'FolioLab installieren'}).waitFor();
-  await p.locator('#installHelpDialog').getByRole('button',{name:'Schließen',exact:true}).click();
-  assert.ok(await p.evaluate(()=>{window.__prompts=0;const e=new Event('beforeinstallprompt',{cancelable:true});e.prompt=async()=>{window.__prompts++;};e.userChoice=Promise.resolve({outcome:'dismissed'});window.dispatchEvent(e);return e.defaultPrevented;}));
-  assert.equal(await p.evaluate(()=>window.__prompts),0,'prompt must wait for a user tap');
-  assert.ok(await install.evaluate(e=>{
-   const box=e.getBoundingClientRect();
-   return e.closest('#systemHeader')!==null&&box.width>=44&&box.height>=44;
-  }));assert.equal(await install.getAttribute('aria-label'),'FolioLab als App installieren');
-  await install.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-320.png`});
-  await p.setViewportSize({width:1440,height:900});const desktopInstall=p.locator('#systemHeader #installButtonMobile');await desktopInstall.waitFor({state:'hidden'});await p.locator('#sidebarInstallHint').waitFor({state:'visible'});assert.equal(await p.locator('[data-install-action]:visible').count(),1,'desktop offers one installation action');await p.locator('#dismissInstallHint').click();await desktopInstall.waitFor();assert.ok(await desktopInstall.evaluate(e=>{const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44;}));await desktopInstall.focus();await p.screenshot({path:`artifacts/gates/loading-pwa/${engine}-install-1440.png`});await p.setViewportSize({width:320,height:740});
-  await install.click();assert.equal(await p.evaluate(()=>window.__prompts),1);assert.ok(await install.isVisible(),'mobile help remains available after dismissal');
-  await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));assert.equal(await p.locator('[data-install-action]:visible').count(),1,'appinstalled leaves only the manual help entry');
-  await p.evaluate(()=>{delete document.documentElement.dataset.appInstalled;window.dispatchEvent(new Event('visibilitychange'));});
-  await p.evaluate(()=>{Object.defineProperty(navigator,'standalone',{value:true,configurable:true});const e=new Event('beforeinstallprompt',{cancelable:true});e.prompt=async()=>{};e.userChoice=new Promise(()=>{});window.dispatchEvent(e);});assert.equal(await p.locator('[data-install-action]:visible').count(),1,'standalone leaves only the manual help entry');
-  await p.evaluate(()=>{delete navigator.standalone;});
+  assert.ok(await nativeOffer(),'the interactive app leaves browser installation alone');
+  assert.equal(await install.count(),0);
+  await p.setViewportSize({width:1440,height:900});
+  await p.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
+  assert.equal(await install.count(),0);
+  await p.setViewportSize({width:320,height:740});
   assert.deepEqual(await record(p),before,'decorative loading and installation states preserve exact portfolio bytes/revision');
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   const manifest=await p.evaluate(async()=>await(await fetch('./manifest.webmanifest')).json());
@@ -73,25 +64,10 @@ for(const engine of engines){
   for(const icon of manifest.icons.filter(i=>i.type==='image/png')){const dimensions=await p.evaluate(async src=>{const i=new Image();i.src=src;await i.decode();return [i.naturalWidth,i.naturalHeight];},icon.src);assert.equal(dimensions.join('x'),icon.sizes);}
   assert.deepEqual(manifest.related_applications,[{platform:'webapp',url:'./manifest.webmanifest'}]);
   const mobile=await fresh({userAgent:'Mozilla/5.0 (Linux; Android 16) Chrome/147.0.0.0 Mobile Safari/537.36'});
-  await mobile.addInitScript(()=>{
-   window.__related='absent';
-   Object.defineProperty(navigator,'getInstalledRelatedApps',{value:async()=>{
-    if(window.__related==='unknown')throw new Error('Status unavailable');
-    return window.__related==='installed'?[{platform:'webapp',url:new URL('./manifest.webmanifest',location.href).href}]:[];
-   }});
-  });
   await mobile.goto(base);await interactive(mobile);
   await mobile.locator('#mobileNav [data-page=more]').click();
-  const mobileIcon=mobile.locator('#installButtonMobile'),help=mobile.locator('#installHelpDialog');
-  await mobileIcon.click();assert.ok(await help.isVisible());
-  await help.getByRole('button',{name:'Schließen',exact:true}).click();
-  assert.ok(await mobileIcon.evaluate(el=>el===document.activeElement));
-  const reportState=async state=>mobile.evaluate(state=>{window.__related=state;document.dispatchEvent(new Event('visibilitychange'));},state);
-  for(const state of ['installed','absent','unknown','absent']){
-   await reportState(state);await mobileIcon.waitFor({state:'visible'});
-  }
-  await mobileIcon.click();await mobile.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
-  await help.waitFor({state:'visible'});await help.getByRole('button',{name:'Verstanden'}).click();assert.equal(await mobileIcon.isVisible(),true);
+  assert.equal(await mobile.locator('[data-install-action],#installHelpDialog').count(),0);
+  assert.ok(await mobile.locator('#deviceDisplay').isVisible());
   // A real refresh followed by failed persistence ends visibly; exact stored data survives.
   const quota=await fresh();await quota.route('https://api.coingecko.com/**',r=>r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({bitcoin:{eur:123,last_updated_at:Math.floor(Date.now()/1000)}})}));await quota.goto(base);await interactive(quota);
   await quota.evaluate(async()=>{const {blankModel,createProvider,createAccount,createPosition}=await import('./src/model.js'),{PortfolioStorage}=await import('./src/browser-portfolio-storage.js');const m=blankModel();m.providers.push(createProvider({id:'loading-p',name:'Synthetic loading provider'}));m.accounts.push(createAccount({id:'loading-a',providerId:'loading-p',name:'Synthetic loading account',type:'exchange'},m));m.positions.push(createPosition({id:'loading-btc',providerId:'loading-p',accountId:'loading-a',kind:'crypto',coinId:'bitcoin',symbol:'BTC',name:'Synthetic Bitcoin',currency:'EUR',quantity:'1',price:'100'},m));m.settings.autoRefresh=false;const store=new PortfolioStorage();await store.initialize();await store.save(m);store.close();});
@@ -128,7 +104,7 @@ for(const engine of engines){
   const storage=await fresh();await storage.addInitScript(()=>{localStorage.setItem('foliolab-open-storage-mode','idb-v1');});await storage.goto(base);await interactive(storage);assert.match(await storage.locator('#notice').innerText(),/nicht lesbar/);assert.ok(await storage.locator('#addWizard').isDisabled());
   const timed=await fresh();await timed.goto(base);await interactive(timed);const coldMs=await timed.evaluate(()=>performance.getEntriesByName('foliolab-interactive')[0].startTime);await timed.reload();await interactive(timed);const warmMs=await timed.evaluate(()=>performance.getEntriesByName('foliolab-interactive')[0].startTime);await timed.evaluate(()=>{setTimeout(()=>{const d=document.createElement('details');d.id='loadingLateDisclosure';const s=document.createElement('summary');s.textContent='Synthetic late action';const b=document.createElement('button');b.dataset.loadingLate='true';b.textContent='Synthetic action';b.onclick=()=>b.dataset.clicked='true';d.append(s,b);document.getElementById('onboarding').append(d);},100);});await clickDisclosed(timed.locator('[data-loading-late]'));assert.equal(await timed.locator('[data-loading-late]').getAttribute('data-clicked'),'true');await timed.locator('#loadingLateDisclosure').evaluate(e=>e.remove());
   const startupTiming=await verifyStartupTiming(browser,base);
-  writeFileSync(`artifacts/gates/loading-pwa/${engine}.json`,JSON.stringify({engine,result:'PASS',coldMs,warmMs,startupTiming,checks:['watchdog download failure','refresh persistence failure/exact record','delayed IndexedDB initialization','inline loader deduplication','slow module graph','300ms visibility','timeout keeps three animation frames then late completion; actual error stops','read-only module error','storage failure recovery','reduced motion','320px/axe','record-preserving reload','manifest identity/PNG dimensions','shared More installation entry and conditional dismissible desktop hint','three distinct animation frames','320–1440px and 200% text','identical ID-free startup and inline ring'],androidHardware:false}));
+  writeFileSync(`artifacts/gates/loading-pwa/${engine}.json`,JSON.stringify({engine,result:'PASS',coldMs,warmMs,startupTiming,checks:['watchdog download failure','refresh persistence failure/exact record','delayed IndexedDB initialization','inline loader deduplication','slow module graph','300ms visibility','timeout keeps three animation frames then late completion; actual error stops','read-only module error','storage failure recovery','reduced motion','320px/axe','record-preserving reload','manifest identity/PNG dimensions','native install events stay unhandled during startup and after loading','three distinct animation frames','320–1440px and 200% text','identical ID-free startup and inline ring'],androidHardware:false}));
   console.log(engine+' loading/PWA PASS');
  }finally{await Promise.all(contexts.map(c=>c.close()));await browser.close();}
 }

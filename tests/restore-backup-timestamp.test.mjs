@@ -14,7 +14,7 @@ const begin=app.indexOf('      async restoreData(data,configuration=null){'),end
 function data(){const m=blankModel();m.settings.autoRefresh='off';m.providers.push(createProvider({id:'p',name:'Synthetic'}));m.accounts.push(createAccount({id:'a',providerId:'p',name:'Synthetic cash'},m));m.positions.push(createPosition({id:'cash',providerId:'p',accountId:'a',kind:'cash',name:'Cash',quantity:123.45,price:1},m));return m;}
 function setup({existing=false,previous=null,fail=false,duringBackup=false}={}){
  const model=existing?data():blankModel(),storage=new Map([[counter,'7']]);if(previous)storage.set(marker,previous);
- const label={textContent:'',classList:{contains:()=>false}},system={dataset:{storage:'saved'}},link={dataset:{}},legend={},count={},install={hidden:true},stations=Object.fromEntries(['headLocalStorage','headLocalBackup','headDriveStorage'].map(id=>[id,{dataset:{},setAttribute(){}}])),messages=[];let saves=0,offers=0,revision=2,stored=backup(model,{includeHistory:true});
+ const label={textContent:'',classList:{contains:()=>false}},system={dataset:{storage:'saved'}},link={dataset:{}},legend={},count={},stations=Object.fromEntries(['headLocalStorage','headLocalBackup','headDriveStorage'].map(id=>[id,{dataset:{},setAttribute(){}}])),messages=[];let saves=0,offers=0,revision=2,stored=backup(model,{includeHistory:true});
  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return Date.parse(now);}}
  const list={hidden:false},dataStatusHint={},statusBackup={},datesBackup={},datesBackupLabel={};
  const dataStatus={querySelector:selector=>selector==='dl'?list:null};
@@ -22,7 +22,7 @@ function setup({existing=false,previous=null,fail=false,duringBackup=false}={}){
   navigator:{onLine:true},
   localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))},$:id=>({
    dataStatus,dataStatusHint,statusBackup,datesBackup,datesBackupLabel,
-   systemHeader:system,headBackup:legend,systemBackupStrip:link,systemAccountCount:count,installButtonMobile:install,...stations
+   systemHeader:system,headBackup:legend,systemBackupStrip:link,systemAccountCount:count,...stations
   })[id]??label,
   decideImportedConfiguration:()=>null,hasBackupPassword:async()=>false,confirm:()=>true,
   portfolioStore:{get revision(){return revision;}},
@@ -30,7 +30,7 @@ function setup({existing=false,previous=null,fail=false,duringBackup=false}={}){
   save:async()=>{if(fail)throw Error('SYNTHETIC_PRECOMMIT_FAILURE');saves++;revision++;stored=backup(ctx.model,{includeHistory:true});},notify:(text,error)=>messages.push({text,error})});
  const readCounter=app.split('\n').find(line=>line.startsWith('function backupCounter('));
  vm.runInContext(readCounter+'\n'+done+'\n'+status,ctx);const restore=vm.runInContext('({'+app.slice(begin,end)+'}).restoreData',ctx);
- return {ctx,storage,label,system,datesBackup,datesBackupLabel,legend,link,stations,count,install,messages,restore,saves:()=>saves,offers:()=>offers,revision:()=>revision,stored:()=>stored};
+ return {ctx,storage,label,system,datesBackup,datesBackupLabel,legend,link,stations,count,messages,restore,saves:()=>saves,offers:()=>offers,revision:()=>revision,stored:()=>stored};
 }
 test('Drive restore warns before dropping confirmed quantities and cancellation preserves the revision',async()=>{
  const h=setup(),m=journal(),{view,bindings}=proposal(m);
@@ -104,7 +104,7 @@ test('An empty portfolio keeps all three header stations neutral regardless of a
  assert.equal(h.system.dataset.backup,'empty');assert.equal(h.datesBackup.hidden,true);assert.equal(h.link.dataset.tone,'neutral');
  assert.ok(Object.values(h.stations).every(station=>station.dataset.state==='idle'));
  assert.ok([h.legend,h.link,h.count].every(element=>element.hidden));
- h.install.hidden=false;vm.runInContext('syncBackupHeaderAction()',h.ctx);
+ vm.runInContext('syncBackupHeaderAction()',h.ctx);
  assert.ok([h.legend,h.link,h.count].every(element=>element.hidden));
 });
 test('Any provider, account, position or booking reveals all header details',()=>{

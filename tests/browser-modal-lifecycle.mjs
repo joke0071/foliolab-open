@@ -21,16 +21,6 @@ for (const name of names) {
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const agents = {
-   android: ['Mozilla/5.0 (Linux; Android 16)', 'Linux armv8l', 5],
-   ios: ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)', 'MacIntel', 5],
-   desktop: ['Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Win32', 0]
-  };
-  await page.addInitScript(agents => {
-   for (const [index, property] of ['userAgent','platform','maxTouchPoints'].entries()) {
-    Object.defineProperty(navigator,property,{get:()=>agents[window.syntheticPlatform || 'desktop'][index]});
-   }
-  }, agents);
   const ready = () => page.waitForFunction(() => document.getElementById('portfolioStorageState').textContent.includes('IndexedDB aktiv'));
   await page.goto(base);
   await ready();
@@ -109,33 +99,16 @@ for (const name of names) {
   for (const width of [390,1280]) {
    await page.setViewportSize({width,height:820});
    await nav('more');
-   const install = page.locator('#installButtonMobile');
-   for (const platform of ['android','ios','desktop']) {
-    await page.evaluate(value=>{window.syntheticPlatform=value;},platform);
-    await install.click();
-    await check('#installHelpDialog',install,{
-     method:platform==='android'?'footer':platform==='ios'?'backdrop':'escape',
-     verify:async modal=>{
-      assert.equal(await page.evaluate(async()=>{
-       const {openModal}=await import('/src/modal.js');
-       return openModal(document.getElementById('marketSheet'));
-      }),false,'a second modal cannot open while the install help is active');
-      const rows = modal.locator('[data-install-platform]');
-      assert.equal(await rows.count(),3);
-      assert.equal(await rows.first().getAttribute('data-install-platform'),platform);
-      assert.equal(await rows.locator('svg').count(),3);
-      assert.equal(await modal.locator('#installHelpSteps').textContent(),'Nutze FolioLab wie eine eigene App – direkt auf dem Startbildschirm und offline verfügbar.');
-     }
-    });
-   }
-   await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
-   await install.click();
-   await check('#installHelpDialog',install,{method:'button'});
-
+   assert.equal(await page.locator('#installHelpDialog,[data-install-action]').count(),0);
    for (const id of ['addProvider','addAccount']) {
     const opener = page.locator('#'+id);
     await opener.click();
-    await check('#editDialog',opener,{method:'footer'});
+    await check('#editDialog',opener,{method:'footer',verify:async()=>{
+     assert.equal(await page.evaluate(async()=>{
+      const {openModal}=await import('/src/modal.js');
+      return openModal(document.getElementById('marketSheet'));
+     }),false,'a second modal cannot open while the editor is active');
+    }});
    }
    const storage = page.locator('[data-header-status=storage]');
    if(width===390)await page.locator('#sectionNav [data-section=moreData]').click();
@@ -257,7 +230,6 @@ async function checkSourcesAndBackdrop(browser,name){
  await page.route('**/*',route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort());
  await page.goto(new URL('?page=more#moreSources',base).href);
  await page.waitForFunction(()=>!document.querySelector('.layout').inert);
- await page.evaluate(()=>window.dispatchEvent(new Event('appinstalled')));
  const shot=async id=>{
   if(process.env.UI_MORE_SCREENSHOTS)await page.screenshot({path:process.env.UI_MORE_SCREENSHOTS+'/'+name+'-'+id+'.png'});
  };
@@ -296,9 +268,9 @@ async function checkSourcesAndBackdrop(browser,name){
     assert.equal(new URL(page.url()).hash,'#moreSources');
     assert.ok(await item.evaluate(el=>document.activeElement===el));
    }
-   for(const [opener,id] of [['installButtonMobile','installHelpDialog'],['openCSVImport','editDialog']]){
-    if(id==='editDialog')await nav('bookings');
-    const button=page.locator('#'+opener),dialog=page.locator('#'+id);
+   {
+    await nav('bookings');
+    const id='editDialog',button=page.locator('#openCSVImport'),dialog=page.locator('#'+id);
     await button.press('Enter');
     await dialog.waitFor();
     for(const h of [height,390,height]){

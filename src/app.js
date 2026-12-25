@@ -18,7 +18,6 @@ import {createMarketHeader} from './market-header.js';
 import {overviewChartView,historyCardSamples,historyPeriodSummary,drawdownHistory,filteredBookingNet,localBenchmarkComparison,selectedLocalBenchmark} from './tab-summaries.js';
 import {bindDialogDisclosure,bindInfoDialog,bindSecurityCatalog,createSectionViews,linkedDetailAnchor,linkedDetailPages} from './section-views.js';
 import {units,exact as exactDecimal,div,SCALE} from './decimal.js';
-import {createInstallHintPreference} from './install-hint-preference.js';
 import {createSharedImportUI,csvIntakeMarkup,nativeImportPreview,onCSVFileDrop,showCSVIdentityReview} from './shared-import-ui.js';
 import {bindNativeFlatexSourceContext} from './flatex-native.js';
 import {flatexNativeSourceContextMarkup} from './flatex-native-ui.js';
@@ -126,8 +125,6 @@ import {createCompleteBackup,unpackCompleteBackup,portableDrivePreferences,COMPL
 import {hasBackupPassword,configureBackupPassword,encryptWithBackupPassword,decryptPasswordBackup,isPasswordBackup,adoptBackupPassword} from './backup-vault.js';
 import {openingCashInput} from './account-opening.js';
 import {setPositionArchived,previewLinkedPortfolioRemoval} from './portfolio-edit-actions.js';
-const installHintPreference=createInstallHintPreference();
-let installPromptBusy=false,relatedInstallState='unknown',installCheckSequence=0;
 const positionDetailRanges=new Map();
 const portfolioStore=new PortfolioStorage();
 
@@ -152,7 +149,7 @@ let bookingDeleteClickAfter=0,bookingUndoClickAfter=0;
 let positionSelecting=false,selectedPositionIds=[],positionMatchingIds=[],positionArchiveView='active';
 let renderedPositionDetail='';
 let positionValueFilterRaw='',positionValueFilterExact='0',positionValueFilterError='';
-let legacyAuditPerformed=false;let page='dashboard',filter='all',range='all',catalog=POPULAR_COINS.slice(),fullCatalog=false,editor=null,toastTimer=null,installPrompt=null,busy=false,positionLimit=100,bookingLimit=100,listingReviewOpen=false,listingReviewLimit=50;
+let legacyAuditPerformed=false;let page='dashboard',filter='all',range='all',catalog=POPULAR_COINS.slice(),fullCatalog=false,editor=null,toastTimer=null,busy=false,positionLimit=100,bookingLimit=100,listingReviewOpen=false,listingReviewLimit=50;
 const $=id=>document.getElementById(id), esc=escapeHTML;
 const refreshPortfolioProjection=bindPortfolioProjection($('portfolioProjection'),()=>model);
 const allocationPlanUI=bindAllocationPlan($('allocationPlan'),{getModel:()=>currentHoldings(),types:TYPES,
@@ -634,7 +631,7 @@ function initNav(){const build=(mobile=false)=>PAGES.map(([key,label,ico])=>`<bu
  go(control.dataset.go,{focusTitle:control.matches('a.logo')});
 }));const initial=new URL(location.href).searchParams.get('page')||'dashboard';go(initial,{restore:true,section:routeHash(initial)});}
 function recoveryControlAllowed(control){
- if(control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||
+ if(control.matches('[data-page],[data-header-status],.header-status-dialog button,.icon-close')||
     ['reloadPortfolio','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id))return true;
  if(isNewerPortfolioVersion())return control.matches('#pwaUpdateNotice > button');
  return ['downloadRaw','recoverBackup','backupFile','driveRestoreLocal'].includes(control.id);
@@ -5611,39 +5608,6 @@ $('apiSettings').addEventListener('submit',async e=>{
   });
   renderRefreshFrequency();$('autoRefresh').addEventListener('change',async e=>{try{model.settings=refreshSettings({...model.settings,autoRefresh:e.target.value});await save();notify(e.target.value==='off'?'Automatische Aktualisierung deaktiviert.':'Aktualisierungsintervall gespeichert.');}catch{renderRefreshFrequency();}});
   syncApiSettingsForm();
-  installPrompt=window.folioInstallPrompt??null;delete window.folioInstallPrompt;
-  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;updateInstallControls();});
-  window.addEventListener('appinstalled',()=>{installPrompt=null;document.documentElement.dataset.appInstalled='1';updateInstallControls();notify('FolioLab wurde als App installiert.');});
-  document.querySelectorAll('[data-install-action]').forEach(button=>button.addEventListener('click',async()=>{
-   if(installPromptBusy)return;
-   const prompt=isAppInstalled()?null:installPrompt;
-   if(!prompt){
-    if(button.id==='installButtonMobile'&&!button.hidden){
-     const platforms=$('installHelpPlatforms');
-     const ua=navigator.userAgent;
-     const platform=/Android/i.test(ua)?'android':/iPhone|iPad|iPod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'ios':'desktop';
-     for(const name of [platform,...['android','ios','desktop'].filter(name=>name!==platform)]){
-      platforms.append(platforms.querySelector('[data-install-platform='+name+']'));
-     }
-     openModal($('installHelpDialog'),button);
-    }
-    return;
-   }
-   installPromptBusy=true;installPrompt=null;updateInstallControls();
-   try{await prompt.prompt();const choice=await prompt.userChoice;if(choice?.outcome==='dismissed')notify('Installation abgebrochen.');
-    if(choice?.outcome==='accepted'){++installCheckSequence;relatedInstallState='unknown';}}catch{notify('Installation konnte nicht gestartet werden.',true);}
-   finally{installPromptBusy=false;updateInstallControls();restoreInstallFocus(button);}
-  }));
-  // Firefox can leave a programmatically focused hint below a short sidebar.
-  // Scroll only this existing sidebar, never the portfolio page or its data.
-  const revealInstallHintFocus=()=>{
-   const sidebar=$('sidebarInstallHint').closest('.sidebar'),target=document.activeElement;
-   if(!sidebar||!$('sidebarInstallHint').contains(target)||!target?.getClientRects().length)return;
-   const box=sidebar.getBoundingClientRect(),r=target.getBoundingClientRect();
-   const top=Math.max(0,box.top)+6,bottom=Math.min(innerHeight,box.bottom)-6;
-   if(r.bottom>bottom)sidebar.scrollTop+=r.bottom-bottom;
-   else if(r.top<top)sidebar.scrollTop-=top-r.top;
-  };
   // Native focus scrolling does not consistently account for the mobile sticky bars.
   const revealMobileControlFocus=()=>{
    const target=document.activeElement;
@@ -5668,11 +5632,6 @@ $('apiSettings').addEventListener('submit',async e=>{
   window.addEventListener('resize',revealMobileControlFocus);
   // Font enlargement can resize an already focused field without another focus event.
   new ResizeObserver(revealMobileControlFocus).observe($('positionValueFilter'));
-  $('sidebarInstallHint').addEventListener('focusin',revealInstallHintFocus);
-  window.addEventListener('resize',revealInstallHintFocus);
-  $('dismissInstallHint').addEventListener('click',()=>{
-   installHintPreference.dismiss();updateInstallControls();restoreInstallFocus(null);
-  });
 }
 const securityCatalog=bindSecurityCatalog($('securityCatalog'),{notify});
 // Keep the ordinary editor available even without the optional modules
@@ -5906,52 +5865,6 @@ if('serviceWorker'in navigator&&(location.protocol==='https:'||['localhost','127
   });
  }).catch(()=>{});
 }
-const standaloneMedia=matchMedia('(display-mode: standalone)');
-const fullscreenMedia=matchMedia('(display-mode: fullscreen)');
-const installDesktopMedia=matchMedia('(min-width: 721px)');
-const launchedFullscreen=()=>fullscreenMedia.matches&&!document.fullscreenElement;
-function restoreInstallFocus(origin){
- const target=origin?.isConnected&&origin.getClientRects().length?origin:document.querySelector('#sidebarNav [data-page="more"]:not([hidden]),#mobileNav [data-page="more"]:not([hidden])');
- if(target?.getClientRects().length)target.focus({preventScroll:true});
- else document.querySelector('#mobileNav [data-page="more"]')?.focus({preventScroll:true});
-}
-async function checkMobileInstallation(){
- const sequence=++installCheckSequence;
- if(!/Android/i.test(navigator.userAgent)||typeof navigator.getInstalledRelatedApps!=='function')return;
- try{
-  const related=await navigator.getInstalledRelatedApps();
-  if(sequence!==installCheckSequence)return;
-  // The manifest declares only this PWA as a related web app.
-  relatedInstallState=related.some(app=>app.platform==='webapp')?'installed':'absent';
- }catch{
-  if(sequence!==installCheckSequence)return;
-  relatedInstallState='unknown';
- }
- updateInstallControls();
-}
-function isAppInstalled(){
- return standaloneMedia.matches||launchedFullscreen()||
-  navigator.standalone===true||document.documentElement.dataset.appInstalled==='1'||relatedInstallState==='installed';
-}
-function updateInstallControls(){
- const installed=isAppInstalled(),direct=Boolean(installPrompt)&&!installed;
- const hint=$('sidebarInstallHint'),active=document.activeElement;
- hint.hidden=installed||!direct||installPromptBusy||!installDesktopMedia.matches||installHintPreference.dismissed;
- document.querySelectorAll('[data-install-action]').forEach(button=>{
-  const manual=button.id==='installButtonMobile'&&!direct;
-  button.hidden=button.id==='installButtonMobile'?!hint.hidden:!direct;button.disabled=installPromptBusy;
-  if(manual)button.setAttribute('aria-haspopup','dialog');else button.removeAttribute('aria-haspopup');
-  const name=button.dataset.installLocation==='sidebar'?'FolioLab als App nutzen':'FolioLab als App installieren';
-  button.setAttribute('aria-label',name);button.title=name;
- });
- syncBackupHeaderAction();
- if((hint.hidden&&hint.contains(active))||(active?.matches('[data-install-action][hidden]')))restoreInstallFocus(null);
-}
-void checkMobileInstallation();
-window.addEventListener('pageshow',checkMobileInstallation);
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void checkMobileInstallation();});
-updateInstallControls();standaloneMedia.addEventListener('change',updateInstallControls);installDesktopMedia.addEventListener('change',updateInstallControls);
-fullscreenMedia.addEventListener('change',updateInstallControls);
 // The completed app owns unlocking; a missing watchdog asset must not trap it.
 const startupOverlay=$('appStartup');
 if(getComputedStyle(startupOverlay).visibility==='visible'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
