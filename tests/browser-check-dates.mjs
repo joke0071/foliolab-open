@@ -24,7 +24,10 @@ try{
   const el=id=>p.locator('#'+id),nav=name=>p.locator('[data-page='+name+']:visible').click();
   const reload=async()=>{await p.reload();await ready(p);};
   const hint=el('maturityReminder'),checks=el('checkDates'),kind=el('checkKind'),day=el('checkDay');
-  const save=()=>el('checkForm').locator('[type=submit]').click();
+  const save=async()=>{
+   await el('checkForm').locator('[type=submit]').click();
+   await p.waitForFunction(()=>!document.querySelector('#checkForm').inert);
+  };
   const stored=()=>p.evaluate(key=>JSON.parse(localStorage.getItem(key)),CHECK_DATES_KEY);
   const action=(key,verb)=>checks.locator('[data-reminder-key="'+key+'"] [data-remind='+verb+']').click();
   const add=async(type,date)=>{
@@ -69,7 +72,7 @@ try{
   await reload();assert.equal(await stored(),null);
   assert.match(await hint.innerText(),/Heute fällig/);
   await hint.click();
-  assert.equal(await checks.locator('time').count(),0);
+  assert.equal(await checks.locator('time').count(),0);assert.equal(await el('datesBackup').isVisible(),false);
   await el('checkAdd').click();assert.equal(await kind.inputValue(),'');assert.equal(await day.inputValue(),'');
   await save();assert.equal(await stored(),null);
   await kind.selectOption('savings');await day.fill('2024-02-28');await views('form');await save();
@@ -104,13 +107,15 @@ try{
   await action(b.key,'later');await other.waitForFunction(()=>document.querySelector('#maturityReminderLabel').textContent.includes('Bestandsabgleich'));
   await action(b.key,'reset');await other.waitForFunction(()=>document.querySelector('#maturityReminderLabel').textContent.includes('Prüftermin'));
   await action(d.key,'edit');
-  await other.evaluate(async row=>{
-   const {saveCheckDate}=await import('/src/cash-terms-ui.js');
-   saveCheckDate('edit',{...row,date:'2024-03-02'});
-  },d);
-  await el('checkRemove').click();assert.equal((await stored())[3].date,'2024-03-02');
+  await mirror.click();
+  await other.locator('[data-reminder-key="'+d.key+'"] [data-remind=edit]').click();
+  await other.locator('#checkDay').fill('2024-03-02');
+  await other.locator('#checkForm [type=submit]').click();
+  await other.locator('#checkForm').waitFor({state:'hidden'});
+  await el('checkRemove').click();await el('checkError').waitFor();assert.match(await el('checkError').innerText(),/geändert/);
+  assert.equal((await stored())[3].date,'2024-03-02');
   await el('checkCancel').click();
-  for(const row of [a,b,c,d]){await action(row.key,'edit');await el('checkRemove').click();}
+  for(const row of [a,b,c,d]){await action(row.key,'edit');await el('checkRemove').click();await el('checkForm').waitFor({state:'hidden'});}
   assert.equal(await stored(),null);
   await p.evaluate(key=>{
    const set=Storage.prototype.setItem;
@@ -120,7 +125,7 @@ try{
    };
   },CHECK_DATES_KEY);
   await add('staking','2024-02-29');assert.equal(await stored(),null);
-  assert.match(await el('toast').innerText(),/nicht gespeichert/);
+  assert.ok(await el('checkError').isVisible());assert.match(await el('checkError').innerText(),/nicht gespeichert/);
   assert.equal(await day.inputValue(),'2024-02-29');
   await nav('dashboard');await reload();assert.match(await hint.innerText(),/Bestandsabgleich/);
   assert.deepEqual(await snapshot(),before);assert.deepEqual(errors,[]);

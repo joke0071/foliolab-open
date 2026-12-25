@@ -214,14 +214,16 @@ export function readCheckDates(today=localToday()){
   }).sort((a,b)=>Number(!!a.mark)-Number(!!b.mark)||a.date.localeCompare(b.date));
  }catch{return [];}
 }
-export function saveCheckDate(action,{key,kind,date,previous},today=localToday()){
+// The caller holds PortfolioStorage.withLocalLock through the entire read/modify/write.
+export function saveCheckDateLocked(action,{key,kind,date,previous},today=localToday()){
  const rows=storedChecks(),index=rows.findIndex(r=>r.key===key),row=rows[index];
  if(action==='add'){
   if(row)return false;
   rows.push({key,kind,date,mark:null});
  }else{
-  // A form left open in another tab cannot replace or remove a changed date.
-  if(!row||previous&&(previous.date!==row.date||previous.kind!==row.kind))return false;
+  // Compare with what was displayed, including the decision on that specific reminder.
+  if(!row||previous?.key!==key||previous.date!==row.date||previous.kind!==row.kind||
+   previous.mark!==activeMark(row.mark,today))return false;
   if(action==='remove')rows.splice(index,1);
   else if(action==='edit'){
    if(row.date!==date||row.kind!==kind)rows[index]={key,kind,date,mark:null};

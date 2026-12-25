@@ -64,7 +64,7 @@ import {compareCurrentCashBalance} from './cash-reconciliation.js';
 import {cashTermsFromForm,localToday} from './cash-terms.js';
 import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTermsOverview,renderMaturityDates,bindMaturityDayChange,
  HOLDINGS_REMINDER_KEY,HOLDINGS_SKIP_KEY,holdingsReminder,saveHoldingsReminder,
- CHECK_DATES_KEY,checkKinds,readCheckDates,saveCheckDate,renderCheckDates,
+ CHECK_DATES_KEY,checkKinds,readCheckDates,saveCheckDateLocked,renderCheckDates,
  MATURITY_REMINDER_KEY,readMaturityPreference,saveMaturityPreference,nextMaturityReminder} from './cash-terms-ui.js';
 import {specialChainHistory} from './special-chain-history.js';
 import {createUnifiedBitcoinUI} from './unified-bitcoin-ui.js';
@@ -423,7 +423,7 @@ bindInfoDialog($('historyInfoToggle'),$('historyCardInfo'));
 // Firefox can dispatch link activation by Enter with a nonzero click count.
 const isNonPointerActivation=event=>event.pointerType===''||event.detail===0;
 document.addEventListener('click',event=>{
- if(!event.target.closest('#mobileHeader,#sourceOverview,#dataStatusLink'))return;
+ if(!event.target.closest('#mobileHeader,#sourceOverview,#dataStatusLink,#datesBackup'))return;
  const button=event.target.closest('button,a[data-summary-route]');if(!button)return;
  const {kind,summaryRoute}=button.dataset;
  if(summaryRoute){
@@ -2256,7 +2256,7 @@ function providerTypeLabel(provider){
  }
 }
 const watchMaturityDay=bindMaturityDayChange(()=>syncMaturityDates($('moreDates').open));
-let checkHint=false,editingCheck;
+let checkHint=false,editingCheck,displayedChecks=[],checkSaving=false;
 function syncMaturityDates(open){
  if(page!=='more'&&page!=='dashboard'){
   watchMaturityDay(false);
@@ -2279,7 +2279,7 @@ function syncMaturityDates(open){
  const dates=available?renderMaturityDates(model,esc,today,preference):'';
  const showPreference=available&&(Boolean(dates)||enabled);
  const showReview=available&&(model.positions.length>0||review.enabled);
- $('moreDates').hidden=!showPreference&&!showReview&&!checks.length&&!open;
+ $('moreDates').hidden=!showPreference&&!showReview&&!checks.length&&$('datesBackup').hidden&&!open;
  $('holdingsPreference').hidden=!showReview;
  $('holdingsFrequency').value=review.enabled?'monthly':'';
  $('holdingsActions').hidden=!review.due;
@@ -2292,6 +2292,7 @@ function syncMaturityDates(open){
  const focused=document.activeElement?.closest('[data-reminder-key]')?.dataset.reminderKey;
  $('maturityDates').innerHTML=dates||(available&&!enabled?'':empty(!available?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.'));
  $('checkPreference').hidden=!available;
+ displayedChecks=checks;
  $('checkDates').innerHTML=renderCheckDates(checks,esc,today);
  if(focused){
   const group=[...$('moreDates').querySelectorAll('[data-reminder-key]')].find(el=>el.dataset.reminderKey===focused);
@@ -2309,6 +2310,7 @@ $('maturityReminder').addEventListener('click',()=>{
 $('checkKind').innerHTML=options([['','Bitte wählen'],...Object.entries(checkKinds)],'');
 function showCheckForm(row){
  editingCheck=row;
+ $('checkError').hidden=true;
  $('checkForm').hidden=false;
  $('checkAdd').hidden=true;
  $('checkRemove').hidden=!row;
@@ -2324,16 +2326,36 @@ function closeCheckForm(){
  $('checkAdd').hidden=false;
  $('checkAdd').focus();
 }
-function updateCheckDate(action,change){
- if(loadFailure||otherTabChangedPortfolio)return;
+async function updateCheckDate(action,change){
+ if(loadFailure||otherTabChangedPortfolio||checkSaving)return;
+ checkSaving=true;
+ const formAction=['add','edit','remove'].includes(action);
+ const reject=message=>{
+  if(formAction){
+   $('checkError').textContent=message;
+   $('checkError').hidden=false;
+  }else notify(message,true);
+ };
+ if(formAction){
+  $('checkForm').inert=true;
+  $('checkError').hidden=true;
+ }
  try{
-  if(!saveCheckDate(action,change)){
-   notify('Prüftermin nicht gespeichert. Bitte den Termin erneut prüfen.',true);
-   return;
-  }
-  if(['add','edit','remove'].includes(action))closeCheckForm();
- }catch{notify('Erinnerung konnte in diesem Browser nicht gespeichert werden.',true);}
- syncMaturityDates(true);
+  if(!navigator.locks)return reject('Prüftermin nicht gespeichert. Sicheres Speichern benötigt Web Locks.');
+  // Never queue competing edits of the same localStorage array. A second renderer's
+  // local cache can still lag when a queued lock is handed over. Keep its draft.
+  const saved=await navigator.locks.request(CHECK_DATES_KEY,{ifAvailable:true},lock=>
+   lock&&portfolioStore.withLocalLock(()=>
+    !loadFailure&&!otherTabChangedPortfolio&&saveCheckDateLocked(action,change)));
+  if(saved===null)reject('Prüftermin nicht gespeichert. Ein anderer Tab speichert gerade. Bitte erneut versuchen.');
+  else if(!saved)reject('Prüftermin nicht gespeichert. Der Eintrag hat sich geändert. Bitte erneut prüfen.');
+  else if(formAction)closeCheckForm();
+ }catch{reject('Prüftermin konnte in diesem Browser nicht gespeichert werden.');}
+ finally{
+  checkSaving=false;
+  $('checkForm').inert=false;
+  syncMaturityDates($('moreDates').open);
+ }
 }
 $('checkAdd').addEventListener('click',()=>showCheckForm());
 $('checkCancel').addEventListener('click',closeCheckForm);
@@ -2345,12 +2367,12 @@ $('checkForm').addEventListener('submit',event=>{
 });
 $('checkDates').addEventListener('click',event=>{
  const button=event.target.closest('[data-remind]');
- if(!button||loadFailure||otherTabChangedPortfolio)return;
+ if(!button||loadFailure||otherTabChangedPortfolio||checkSaving)return;
  const key=button.closest('[data-reminder-key]').dataset.reminderKey;
+ const previous=displayedChecks.find(row=>row.key===key);
  if(button.dataset.remind==='edit'){
-  const row=readCheckDates().find(r=>r.key===key);
-  if(row)showCheckForm(row);
- }else updateCheckDate(button.dataset.remind,{key});
+  if(previous)showCheckForm(previous);
+ }else updateCheckDate(button.dataset.remind,{key,previous});
 });
 function updateHoldingsReminder(action){
  try{
@@ -2595,6 +2617,8 @@ function renderBackupStatus(storageState=$('systemHeader').dataset.storage,{summ
  }
  $('headBackup').textContent=state==='empty'?'':backupLabel;
  const hideEvidence=Boolean(loadFailure||otherTabChangedPortfolio||!hasLocalData);
+ $('datesBackup').hidden=hideEvidence||state==='saved'&&!failedUpload;
+ $('datesBackupLabel').textContent=failedUpload?'Drive-Sicherung fehlgeschlagen':backupLabel;
  $('dataStatusHint').textContent=hideEvidence?storageLabel:
   (navigator.onLine?'':'Offline · ')+'Details beim jeweiligen Konto';
  $('dataStatus').querySelector('dl').hidden=hideEvidence;

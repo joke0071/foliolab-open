@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {escapeHTML,purgeLocalAppData} from '../src/model.js';
-import {CHECK_DATES_KEY,readCheckDates,saveCheckDate,renderCheckDates,
+import {CHECK_DATES_KEY,readCheckDates,saveCheckDateLocked,renderCheckDates,
  HOLDINGS_REMINDER_KEY,MATURITY_REMINDER_KEY} from '../src/cash-terms-ui.js';
+
+// Normal UI actions start with the displayed row. Pass a prior snapshot to simulate a stale tab.
+function saveCheckDate(action,change,today){
+ const previous=readCheckDates(today).find(row=>row.key===change.key);
+ return saveCheckDateLocked(action,{previous,...change},today);
+}
 
 function local(t){
  const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
@@ -42,12 +48,17 @@ test('same kind and date stay independent after changing, skipping, removing and
  for(const row of [a,b])assert.ok(saveCheckDate('add',row,today));
  assert.equal(saveCheckDate('add',a,today),false);
  assert.match(renderCheckDates(readCheckDates(today),escapeHTML,today),/Staking-Freigabe \(2\)/);
+ const [initialA,initialB]=readCheckDates(today);
  saveCheckDate('done',a,today);saveCheckDate('later',b,today);
+ assert.equal(saveCheckDate('later',{...a,previous:initialA},today),false);
+ assert.equal(saveCheckDate('done',{...b,previous:initialB},today),false);
+ assert.equal(saveCheckDateLocked('reset',a,today),false);
  saveCheckDate('edit',a,today);
  assert.deepEqual(readCheckDates(today).map(r=>r.mark),['done',today]);
+ const previous=readCheckDates(today).find(row=>row.key===a.key);
  saveCheckDate('edit',{...a,date:'2028-03-01'},today);
- assert.equal(saveCheckDate('edit',{...a,previous:a},today),false);
- assert.equal(saveCheckDate('remove',{key:'a',previous:a},today),false);
+ assert.equal(saveCheckDate('edit',{...a,previous},today),false);
+ assert.equal(saveCheckDate('remove',{key:'a',previous},today),false);
  assert.deepEqual(readCheckDates(today).map(r=>[r.key,r.due,r.mark]),[['a',false,null],['b',true,today]]);
  saveCheckDate('remove',a,today);assert.equal(saveCheckDate('reset',a,today),false);
  assert.equal(readCheckDates(today).length,1);

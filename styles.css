@@ -944,6 +944,7 @@
 #maturityReminder{margin:0 0 12px}
 #maturityReminder[hidden],#maturityPreference[hidden],#maturityHelp[hidden]{display:none!important}
 #moreDates .cash-term-row small{color:var(--muted);font-size:var(--type-meta)}
+#datesBackup a{display:inline-flex;align-items:center;min-height:44px;color:var(--primary);column-gap:4px;flex-wrap:wrap}
 #checkPreference{margin-top:20px}
 #checkPreference [hidden],#checkPreference[hidden]{display:none!important}
 #morePage #checkPreference .btn{min-height:44px}
