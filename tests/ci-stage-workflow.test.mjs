@@ -24,6 +24,10 @@ const dataStatusGates = [
   '          node tests/browser-data-status.mjs\n',
   '          node tests/browser-data-status-csv.mjs\n',
 ];
+const checkDateGates = [
+  '          node tests/browser-check-dates.mjs\n',
+  '          node tests/browser-check-dates-concurrency.mjs\n',
+];
 const screenshotHostGate = '          node tests/browser-screenshot-host.mjs\n';
 const ux06StartGate = '            LOADING_ENGINES=firefox,webkit node tests/browser-ux06-start.mjs\n';
 const ux06IntegrationGate = '          node tests/browser-ux06-integration.mjs\n';
@@ -113,6 +117,7 @@ function originalContractWithOnlyPinnedCaches(source) {
   "          node tests/browser-price-csv-tools.mjs\n",
   historyCoverageGate,
   ...dataStatusGates,
+  ...checkDateGates,
   "            UI_ENGINES=firefox,webkit node tests/browser-price-csv-tools.mjs\n",
   "          UI_BASE=\"$ACCEPTANCE_BASE\" node tests/browser-price-csv-tools.mjs 2>&1 | tee artifacts/gates/production-price-csv-tools-chromium.log\n",
   "          UI_BASE=\"$ACCEPTANCE_BASE\" UI_ENGINES=firefox,webkit node tests/browser-price-csv-tools.mjs 2>&1 | tee artifacts/gates/production-price-csv-tools-cross.log\n",
@@ -245,6 +250,7 @@ function validate(s) {
   assert.ok(jobBody(s,'test').includes('\n          node tests/browser-setup-images.mjs\n'+screenshotHostGate), 'Screenshot host must follow setup images in checkout Chromium');
   assert.ok(jobBody(s,'test').includes('\n          node tests/browser-price-csv-tools.mjs\n'+historyCoverageGate), 'History coverage must follow price CSV tools in checkout Chromium');
   assert.ok(jobBody(s,'test').includes(historyCoverageGate+dataStatusGates.join('')+'          node tests/browser-pwa-update.mjs\n'), 'Data status gates must precede PWA update in checkout Chromium');
+  assert.ok(jobBody(s,'test').includes('          node tests/browser-pwa-update.mjs\n'+checkDateGates.join('')+'          node tests/browser-extended.mjs\n'), 'Check date gates must follow PWA update in checkout Chromium');
   assert.ok(jobBody(s,'test').includes('          node tests/browser-fin-e2e.mjs\n'+finWizardGate), 'FIN wizard must follow FIN E2E in Chromium');
   assert.match(s, /types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft, edited\]/);
   assert.ok(jobBody(s,'test').includes("    if: needs.plan.outputs.full == 'true'\n"));
@@ -310,6 +316,16 @@ test('Both data status gates run exactly once in checkout Chromium before PWA up
   }
   const moved=source.replace(gate,'').replace(fast,gate+fast);
   assert.throws(()=>validate(moved),/Data status gates must precede PWA update/);
+ }
+});
+test('Check dates and two-tab conflicts run exactly once in checkout Chromium after PWA update',()=>{
+ const fast='          node tests/browser-ui07-audit.mjs 2>&1';
+ for(const gate of checkDateGates){
+  for(const replacement of ['',gate+gate,gate.replace('node ','echo node ')]){
+   assert.throws(()=>validate(source.replace(gate,replacement)),/mandatory exactly once/);
+  }
+  const moved=source.replace(gate,'').replace(fast,gate+fast);
+  assert.throws(()=>validate(moved),/Check date gates must follow PWA update/);
  }
 });
 test('FIN-E2E01 requires exactly one executable offline wizard gate in Chromium',()=>{
