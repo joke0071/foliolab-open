@@ -2290,13 +2290,16 @@ function syncMaturityDates(open){
  $('maturityHelp').hidden=$('maturityPreference').hidden=!showPreference;
  $('maturityLead').value=preference.lead??'';
  const focused=document.activeElement?.closest('[data-reminder-key]')?.dataset.reminderKey;
+ const checkAction=$('checkDates').contains(document.activeElement)&&document.activeElement.dataset.remind;
  $('maturityDates').innerHTML=dates||(available&&!enabled?'':empty(!available?'Termine derzeit nicht verfügbar.':'Keine Festgeld-Fälligkeiten hinterlegt.'));
  $('checkPreference').hidden=!available;
  displayedChecks=checks;
  $('checkDates').innerHTML=renderCheckDates(checks,esc,today);
  if(focused){
   const group=[...$('moreDates').querySelectorAll('[data-reminder-key]')].find(el=>el.dataset.reminderKey===focused);
-  (group?.querySelector('button')||$('pageTitle')).focus({preventScroll:true});
+  if(checkAction&&available){
+   (group?.querySelector('[data-remind="'+checkAction+'"]')||group?.querySelector('button')||$('checkTitle')).focus();
+  }else (group?.querySelector('button')||$('pageTitle')).focus({preventScroll:true});
  }
 }
 $('maturityReminder').addEventListener('click',()=>{
@@ -2330,6 +2333,7 @@ async function updateCheckDate(action,change){
  if(loadFailure||otherTabChangedPortfolio||checkSaving)return;
  checkSaving=true;
  const formAction=['add','edit','remove'].includes(action);
+ const formFocus=formAction&&$('checkForm').contains(document.activeElement)?document.activeElement:null;
  const reject=message=>{
   if(formAction){
    $('checkError').textContent=message;
@@ -2355,6 +2359,7 @@ async function updateCheckDate(action,change){
   checkSaving=false;
   $('checkForm').inert=false;
   syncMaturityDates($('moreDates').open);
+  if(formFocus&&!$('checkError').hidden&&document.activeElement===document.body)formFocus.focus();
  }
 }
 $('checkAdd').addEventListener('click',()=>showCheckForm());
