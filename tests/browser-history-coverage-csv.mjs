@@ -116,6 +116,26 @@ try{
    assert.deepEqual(requests,[]);
    assert.deepEqual(errors,[]);
   }
+  // The first Back to a freshly loaded history page can lose focus after popstate.
+  for(const viaButton of [false,true]){
+   await page.unroute('**/*',blockRequests);
+   await page.goto(new URL('?page=history',base).href);await ready();
+   await page.route('**/*',blockRequests);
+   await period(5,6);
+   await coverage.locator('summary').first().press('Enter');
+   assert.equal(await direct.getAttribute('data-coverage-position'),'B');
+   await direct.press('Enter');
+   assert.equal(await select.inputValue(),'B');
+   if(viaButton)await page.locator('#returnToCoverage').press('Enter');
+   else await page.goBack();
+   await page.locator('#historyCoverage[open]>summary').waitFor();
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('#historyCoverage[open]>summary')),
+    true,'Stable coverage focus '+width+'px '+(viaButton?'button':'Back'));
+   assert.deepEqual(await record(),before);
+   assert.deepEqual(requests,[]);
+   assert.deepEqual(errors,[]);
+  }
   for(const withETF of [false,true]){
    await page.unroute('**/*',blockRequests);
    await page.evaluate(async withETF=>{
