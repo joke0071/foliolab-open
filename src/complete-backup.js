@@ -9,7 +9,7 @@ import {normalizeSavedBookingFilter} from './saved-booking-filter.js';
  * OAuth access/refresh tokens, device vault keys and transient runtime state
  * are NEVER part of this format.
  */
-import {defaultSettings,assertDataVersion,storedPortfolio} from './model.js';
+import {defaultSettings,assertDataVersion,storedPortfolio,ETF_DATA_VERSION} from './model.js';
 import {normalizePositionFX} from './fx-state.js';
 import {validateUnpricedUSDTransfers} from './transactions.js';
 import {JOURNAL_HISTORY_VERSION} from './journal-migration.js';
@@ -72,6 +72,8 @@ export function createCompleteBackup(data,configuration=null,history=null){
 export function unpackCompleteBackup(raw){
  if(!plain(raw)||raw.kind!==COMPLETE_BACKUP_KIND||raw.backupVersion!==COMPLETE_BACKUP_VERSION||!plain(raw.data))
   throw Error('Unbekanntes vollständiges Backupformat.');
+ if(raw.data.version===ETF_DATA_VERSION||raw.data.importUndo?.before?.version===ETF_DATA_VERSION)
+  assertDataVersion(raw.data);
  const configuration=raw.configuration===undefined?null:raw.configuration;
  let validated=null;
  if(configuration!==null){

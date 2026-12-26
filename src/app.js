@@ -9,7 +9,7 @@ import {cashMoveDraft} from './cash-transfer.js';
 import {krakenOrderDocument} from './kraken-trades.js';
 import {CSV_MAX_FILES,CSV_MAX_ROWS} from './csv-intake.js';
 import {previewPortfolioRemoval} from './portfolio-removal.js';
-import {bindAllocationPlan} from './allocation-plan-ui.js';
+import {bindAllocationPlan, etfRestoreHint} from './allocation-plan-ui.js';
 import {appendOnboardingAccount} from './asset-wizard-core.js';
 import {isDerivedQuoteText} from './journal-migration.js';
 import {withRetainedFlatexDepot} from './flatex-net-settlement.js';
@@ -69,7 +69,7 @@ import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTer
 import {specialChainHistory} from './special-chain-history.js';
 import {createUnifiedBitcoinUI} from './unified-bitcoin-ui.js';
 import {createWalletHistoryUI} from './wallet-history-ui.js';
-import {blankModel,load,persist,createProvider,createPosition,totalEUR,valueEUR,addBooking,gainSummary,backup,safeImport,defaultSettings,purgeLocalAppData,purgeLegacySnapshots,createAccount,suggestedAccountType,money,quant,escapeHTML,TYPES,uid,safeNumber} from './model.js';
+import {modelETFPlan,blankModel,load,persist,createProvider,createPosition,totalEUR,valueEUR,addBooking,gainSummary,backup,safeImport,defaultSettings,purgeLocalAppData,purgeLegacySnapshots,createAccount,suggestedAccountType,money,quant,escapeHTML,TYPES,uid,safeNumber} from './model.js';
 import {POPULAR_COINS,coinCatalog,searchCatalog,cryptoPrices,exchangeRateQuote,historicalExchangeRate,walletBalance,discoverWallet,PUBLIC_EVM_NETWORKS,evmContractPrices,walletBalanceExact,coinQuoteFreshness} from './market.js';
 import {euroFormatter,svg,overviewNavIcon,quoteDateLabel,calendarDateLabel,exactQuantityLabel} from './format.js';
 import {positionIconName} from './position-icons.js';
@@ -157,6 +157,8 @@ const $=id=>document.getElementById(id), esc=escapeHTML;
 const refreshPortfolioProjection=bindPortfolioProjection($('portfolioProjection'),()=>model);
 const allocationPlanUI=bindAllocationPlan($('allocationPlan'),{getModel:()=>currentHoldings(),types:TYPES,
  canSave:()=>!saving&&!loadFailure&&!otherTabChangedPortfolio,
+ getETFPlan:()=>modelETFPlan(model),getRevision:()=>portfolioStore.revision,
+ commitETF:(plan,expectedRevision)=>save(undefined,{resetFilter:false,etfChange:{plan,expectedRevision,confirmed:true}}),
  commit:plan=>save({...model,settings:{...model.settings,allocationPlan:plan}},{resetFilter:false})});
 const transferMatchingUI=createTransferMatchingUI({focusFallback:bookingTransferFocusFallback,getModel:()=>model,assertCurrent:async()=>{assertBookingWritable();await portfolioStore.assertCurrent();assertBookingWritable();},commit:async draft=>{assertBookingWritable();model=draft;await save();},onCreate:kind=>kind==='cash'?assetWizard.open({kind:'cash'}):openBooking(),canCreate:kind=>!$(kind==='cash'?'addWizard':'addBooking').disabled});
 const bookingHistoryUI=createBookingHistoryUI({getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),commit:draft=>save(draft,{resetFilter:false})});
@@ -185,7 +187,7 @@ const accountTypes={securities:'Wertpapierdepot',checking:'Giro- oder Verrechnun
 const providerPresets=providerDirectory.map(p=>p.name);
 function backupCounter(){try{return Number(localStorage.getItem('foliolab-open-unbacked-changes')||0);}catch{return 0;}}
 function backupDone({created=true}={}){try{if(created)localStorage.setItem('foliolab-open-last-backup-at',new Date().toISOString());localStorage.setItem('foliolab-open-unbacked-changes','0');}catch{}renderBackupStatus();}
-async function save(replacement,{resetFilter=true,csvImport,bookingOperation,undoBookingId,removal,importUndo,trackImportBatch,importBatchReversal}={}){
+async function save(replacement,{resetFilter=true,csvImport,bookingOperation,undoBookingId,removal,importUndo,trackImportBatch,importBatchReversal,etfChange,confirmedRestore=false}={}){
  if(saving)throw Error('Ein Speichervorgang läuft bereits.');
  let committed=false;
  const displayFailure=error=>{lastDisplayError='Daten gespeichert. Anzeige konnte nicht vollständig aktualisiert werden: '+String(error?.message||error)+'. Änderung nicht erneut ausführen.';try{notify(lastDisplayError,true);}catch{}};
@@ -198,11 +200,14 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
   if(undoBookingId){
    replacement=await portfolioStore.undoBooking(undoBookingId);
    if(!replacement){renderBookingUndo();return false;}
-  }else if(removal) replacement=await portfolioStore.removeItems(removal,bookingOperation.id);
+  }else if(etfChange)replacement=await portfolioStore.saveETFPlan(etfChange.plan,etfChange);
+  else if(removal) replacement=await portfolioStore.removeItems(removal,bookingOperation.id);
   else if(importBatchReversal)replacement=await portfolioStore.reverseImportBatch(importBatchReversal.id,importBatchReversal.revision,bookingOperation);
   else{
-   const stored=await portfolioStore.save(replacement??model,{csvImport,bookingOperation,importUndo,trackImportBatch});
-   if(trackImportBatch)replacement=stored;
+   const options={csvImport,bookingOperation,importUndo,trackImportBatch};
+   if(confirmedRestore)options.confirmedRestore=true;
+   const stored=await portfolioStore.save(replacement??model,options);
+   if(trackImportBatch||(confirmedRestore&&stored))replacement=stored;
   }
   committed=true;
   csvPrices=null;csvGeneration++;
@@ -5315,13 +5320,14 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
   const importReport={};
   const imported=safeImport(unpacked.data,{migrate:true,report:importReport});
   const loss=model?.holdingObservations&&!retainsObservations(model,imported)?' Auch bestätigte Bestandsnachweise gehen dabei verloren.':'';
-  if(!confirm('Backup mit '+imported.positions.length+' Positionen und '+imported.providers.length+' Anbietern wiederherstellen? Der aktuelle Datenbestand wird ersetzt.'+loss))return;
+  const protection=model.etfPlans||imported.etfPlans?etfRestoreHint(model,imported):'';
+  if(!confirm('Backup mit '+imported.positions.length+' Positionen und '+imported.providers.length+' Anbietern wiederherstellen? Der aktuelle Datenbestand wird ersetzt.'+loss+protection))return;
   const configuration=decideImportedConfiguration(unpacked.configuration);
   openModal($('restoreProgress'));
   if(loadFailure&&portfolioStore.isIndexedDB){
     if(!recoveryDownloaded)throw Error('Zuerst die beschädigte IndexedDB-Originaldatei herunterladen.');
     imported.settings={...(configuration?.settings??defaultSettings()),allocationPlan:imported.settings.allocationPlan};
-    await portfolioStore.recoverFromBackup(imported,recoveryOriginal,unpacked.data.importUndo);
+    await portfolioStore.recoverFromBackup(imported,recoveryOriginal,unpacked.data.importUndo,{confirmedRestore:true});
     restoreCommitted=true;
     if(v2Envelope){followUp='Backup-Passwort';await adoptBackupPassword(v2Envelope,password);}
     followUp='Einstellungen und Abschlussanzeige';
@@ -5330,7 +5336,7 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
   }
   imported.settings={...(configuration?.settings??model.settings),allocationPlan:imported.settings.allocationPlan};
   if(portfolioStore.revision!==targetRevision)throw Error('Portfolio wurde inzwischen geändert. Bitte Wiederherstellung erneut starten.');
-  await save(imported,{csvImport:null,importUndo:unpacked.data.importUndo});
+  await save(imported,{csvImport:null,importUndo:unpacked.data.importUndo,confirmedRestore:true});
   restoreCommitted=true;loadFailure=null;
   const revision=portfolioStore.revision,legacyRaw=portfolioStore.legacyRaw;
   let stepHint='Backup-Passwort unter „Mehr“ prüfen.',warning='';
@@ -5412,13 +5418,18 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
         if(saving||otherTabChangedPortfolio)throw Error('Speicherung aktiv oder Daten durch anderen Tab verändert. Bitte zuerst neu laden.');
         const targetRevision=portfolioStore.revision;
         const imported=safeImport(data,{migrate:true});
+        // Drive already confirmed replacement. Explain the permanent format change
+        // here too, before offering the local rollback copy or touching storage.
+        const protectedRestore=Boolean(model.etfPlans||imported.etfPlans);
+        if(protectedRestore&&!confirm('Drive-Backup wiederherstellen?'+etfRestoreHint(model,imported)))
+          throw Error('Wiederherstellung abgebrochen.');
         let restoreCommitted=false;
         try{
         if(loadFailure){
           if(!portfolioStore.isIndexedDB||!recoveryDownloaded)throw Error('Beschädigte Originaldaten zuerst unter „Daten retten“ exportieren, danach Wiederherstellung erneut starten.');
           const accepted=decideImportedConfiguration(configuration);
           imported.settings={...(accepted?.settings??defaultSettings()),allocationPlan:imported.settings.allocationPlan};
-          await portfolioStore.recoverFromBackup(imported,recoveryOriginal,data.importUndo);
+          await portfolioStore.recoverFromBackup(imported,recoveryOriginal,data.importUndo,{confirmedRestore:protectedRestore});
           restoreCommitted=true;
           if(accepted)applyImportedConfiguration(accepted);
           location.reload();return;
@@ -5440,7 +5451,7 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
         if(portfolioStore.revision!==targetRevision)throw Error('Portfolio wurde inzwischen geändert. Bitte Wiederherstellung erneut starten.');
         const previous=model;
         model=imported;filter='all';
-        try{await save(undefined,{csvImport:null,importUndo:data.importUndo})}catch(error){
+        try{await save(undefined,{csvImport:null,importUndo:data.importUndo,confirmedRestore:protectedRestore})}catch(error){
           if(model===imported)model=previous;
           throw error;
         }
@@ -5468,7 +5479,9 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
  if(!confirm('Alle lokalen Positionen, Bewertungen, API-Schlüssel und ältere Migrationskopien auf diesem Gerät endgültig löschen? Stelle vorher ein Backup sicher.'))return;
  try{
   await portfolioStore.removeAll();
-  loadFailure=null;model=blankModel();filter='all';render();syncApiSettingsForm();
+  // A protected empty record still owns its format, including the next CSV undo.
+  model=portfolioStore.isIndexedDB?await portfolioStore.reload():blankModel();
+  loadFailure=null;filter='all';render();syncApiSettingsForm();
   try{await clearAlphaCache();}catch{notify('Portfolio und Zugangsdaten gelöscht. Der Kurscache konnte nicht entfernt werden; bitte die Website-Daten im Browser prüfen.',true);return;}
   notify('Lokale FolioLab-Daten einschließlich alter Migrationskopien gelöscht.');
  }catch(error){notify('Lokale Daten konnten nicht vollständig gelöscht werden. Bitte die Website-Daten im Browser prüfen.',true);}
