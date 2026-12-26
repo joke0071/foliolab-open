@@ -26,10 +26,13 @@ export function createAccessVerifier({ issuer, audience, jwks }) {
     if (!keys || signal.aborted) return false;
     try {
       const { payload, protectedHeader } = await jwtVerify(token, keys, {
-        algorithms: ['RS256'], typ: 'JWT', issuer, audience,
+        algorithms: ['RS256'], issuer, audience,
         requiredClaims: ['type', 'sub', 'iat', 'exp']
       });
-      const { kid } = protectedHeader;
+      // Access may omit the JWT media type. The signed app claim below is still required.
+      const { kid, typ } = protectedHeader;
+      if (Object.hasOwn(protectedHeader, 'typ') && (typeof typ !== 'string'
+        || !['jwt', 'application/jwt'].includes(typ.toLowerCase()))) return false;
       const { type, sub, iss, aud, iat, exp, nbf } = payload;
       if (signal.aborted || typeof kid !== 'string' || !kid
         || type !== 'app' || typeof sub !== 'string' || !sub

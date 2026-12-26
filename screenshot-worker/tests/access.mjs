@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import worker, { bindServer } from 'foliolab-screenshot-worker';
 import { createAccessVerifier } from '../offline/access.js';
+import { forwardWeb } from '../offline/pages.js';
+import { analyzeWeb } from '../offline/web-entry.js';
 import { post, sandbox, web } from './support.mjs';
 
 const policy = {
@@ -64,13 +66,42 @@ test('signed app assertions use the pinned current or previous key and keep the 
   assert.deepEqual(s.rows().map(row => row.subject), ['owner', 'owner']);
 });
 
+test('Pages and the internal entry independently verify signed app assertions without typ', async t => {
+  const { s, settings } = setup(t);
+  const config = { ...policy, jwks: { keys: [current.jwk] } };
+  const token = await current.sign({}, { typ: undefined });
+  const auth = { host: policy.host, origin: web.origin, 'x-foliolab-csrf': '1', [assertion]: token };
+  const run = internal => forwardWeb(post({ auth }), config, {
+    analyze: req => analyzeWeb(req, internal, settings)
+  });
+  assert.equal((await run({ ...config, owner: 'other' })).status, 403);
+  assert.equal((await run({ ...config, audience: 'other' })).status, 401);
+  assert.equal(s.calls, 0);
+  assert.equal(s.rows().length, 0);
+  assert.equal((await run(structuredClone(config))).status, 200);
+  assert.equal(s.calls, 1);
+  assert.equal(s.rows().length, 1);
+});
+
+test('an explicit typ must still identify a JWT', async t => {
+  const { request, reject, settings } = setup(t);
+  for (const typ of ['jwt', 'application/JWT', 'Application/jWt']) {
+    const result = await settings.verifyAccess(await current.sign({}, { typ }), new AbortController().signal);
+    assert.equal(result.verified, true);
+  }
+  for (const typ of [null, '', 'JWT ', 'at+jwt', 'application/at+jwt', false, 1, [], {}]) {
+    await reject(request(await current.sign({}, { typ })), 401);
+  }
+});
+
 test('a removed, missing, unknown or mismatched key cannot authorize even with the expected claims', async t => {
   const { request, reject } = setup(t);
   const [header, payload, signature] = (await current.sign()).split('.');
   const badSignature = (signature[0] === 'A' ? 'B' : 'A') + signature.slice(1);
   const unsigned = Buffer.from(JSON.stringify({ typ: 'JWT', alg: 'none', kid: 'current' })).toString('base64url');
   for (const token of ['opaque-test', [header, payload, badSignature].join('.'), unsigned + '.' + payload + '.',
-    await previous.sign(), await current.sign({}, { kid: undefined }),
+    await previous.sign(), await previous.sign({}, { typ: undefined, kid: 'current' }),
+    await current.sign({}, { kid: undefined }),
     await current.sign({}, { kid: 'unknown' }), await previous.sign({}, { kid: 'current', jwk: previous.jwk }),
     await current.sign({}, { typ: 'other' })]) await reject(request(token), 401);
 });
@@ -99,12 +130,14 @@ for (const [reason, extra] of [
 
 test('signed but misbound, non-user or expired assertions fail before reading the body', async t => {
   const { request, reject } = setup(t);
-  for (const change of [{ iss: 'https://other.invalid' }, { aud: ['other'] },
-    { aud: [policy.audience, 'other'] }, { type: 'org' }, { sub: '' }, { sub: undefined },
-    { exp: now }, { exp: undefined }, { iat: undefined }, { iat: now + 1 }, { nbf: now + 1 }]) {
-    await reject(request(await current.sign(change)), 401);
+  for (const header of [{}, { typ: undefined }]) {
+    for (const change of [{ iss: 'https://other.invalid' }, { aud: ['other'] },
+      { aud: [policy.audience, 'other'] }, { type: 'org' }, { type: undefined }, { sub: '' }, { sub: undefined },
+      { exp: now }, { exp: undefined }, { iat: undefined }, { iat: now + 1 }, { nbf: now + 1 }]) {
+      await reject(request(await current.sign(change, header)), 401);
+    }
+    await reject(request(await current.sign({ sub: 'other-user' }, header)), 403);
   }
-  await reject(request(await current.sign({ sub: 'other-user' })), 403);
 });
 
 test('a signed assertion does not bypass host, web or separate device requirements', async t => {
