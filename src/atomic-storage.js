@@ -437,7 +437,8 @@ export function commitPortfolioRecord(db, {
         if (revision === Number.MAX_SAFE_INTEGER) {
           throw new Error('Speicherrevision kann nicht weiter erhöht werden.');
         }
-        if(baseline?.holdingObservations&&portable&&(bookingOperation||csvImport!==null)&&
+        const preserveEvidence = protectedRecord ? !confirmedRestore : bookingOperation || csvImport !== null;
+        if(baseline?.holdingObservations&&portable&&preserveEvidence&&
            !retainsObservations(baseline,JSON.parse(portable)))
           throw Error('Vorhandene Bestandsnachweise würden verloren gehen.');
         let data=portable===null?null:JSON.parse(portable);

@@ -132,5 +132,7 @@ export function previewBookingCSV(model,document){
   throw Error('Für diese Buchungs-CSV ein leeres FolioLab-Profil verwenden. Der aktuelle Datenstand bleibt erhalten.');
  }
  draft.settings=structuredClone(model.settings);
+ // Protection belongs to the empty destination, never to the CSV.
+ if(normalized.etfPlans?.size===0)draft.etfPlans=new Map();
  return {draft,bookings:draft.bookings.length};
 }

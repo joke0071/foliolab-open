@@ -438,5 +438,61 @@ try {
         'v10/8/6, schema 2, sequence', sequence, 'journal entries', entries.length, 'SW663 writes refused byte-identically');
     }
     console.log('W07 tracked CSV import and selective undo: v10/v8/v6, both plans and observations retained');
+
+    // An explicit null CSV status is not permission to replace W07 evidence.
+    const snapshot = () => reader.evaluate(async () => JSON.stringify(await store.unverifiedBackup()));
+    const beforeLoss = await snapshot();
+    await destination.evaluate(async () => {
+      const {PortfolioStorage} = await import('/next/src/browser-portfolio-storage.js');
+      const {backup, safeImport} = await import('/next/src/model.js');
+      window.store = new PortfolioStorage();
+      const current = await store.initialize();
+      delete current.holdingObservations;
+      const replacement = backup(current, {includeHistory: true});
+      window.replaceEvidence = confirmedRestore => store.save(safeImport(JSON.parse(replacement)),
+        {csvImport: null, confirmedRestore});
+    });
+    await assert.rejects(destination.evaluate(() => replaceEvidence(false)), /Bestandsnachweise würden verloren gehen/);
+    assert.equal(await snapshot(), beforeLoss);
+    assert.equal(await destination.evaluate(() => store.revision), 3);
+    await destination.evaluate(async () => { await replaceEvidence(true); });
+    const restored = await verifySW663(reader, 4);
+    const expected = JSON.parse(JSON.parse(beforeLoss).raw);
+    expected.etfBaseVersion = expected.observationBaseVersion;
+    delete expected.observationBaseVersion;
+    delete expected.holdingObservations;
+    assert.deepEqual(restored, expected);
+    console.log('W07 loss refused at unchanged revision 3, confirmed restore v10/6 at revision 4');
+
+    // Exchange CSV carries neither protection nor a plan. Only the target supplies the marker.
+    await destination.evaluate(async source => {
+      const {blankModel, safeImport, modelETFPlan} = await import('/next/src/model.js');
+      const {writeBookingCSV, previewBookingCSV} = await import('/next/src/booking-csv.js');
+      const {inspectCSVBytes} = await import('/next/src/csv-intake.js');
+      const text = writeBookingCSV(safeImport(source));
+      const file = inspectCSVBytes(new TextEncoder().encode(text));
+      await store.removeAll();
+      const empty = await store.reload();
+      const plain = previewBookingCSV(blankModel(), file.document).draft;
+      const {draft, bookings} = previewBookingCSV(empty, file.document);
+      if (modelETFPlan(plain) !== undefined || modelETFPlan(empty) !== null || modelETFPlan(draft) !== null ||
+          writeBookingCSV(plain) !== text || writeBookingCSV(draft) !== text || !bookings) throw Error('CSV target protection');
+      window.importExchange = protectedTarget => store.save(protectedTarget ? draft : plain, {csvImport: null,
+        bookingOperation: {kind: 'import', id: 'exchange-w07', count: bookings}, trackImportBatch: false});
+    }, records.imported[0]);
+    const deleted = await snapshot();
+    assert.deepEqual(JSON.parse(deleted).revision, {sequence: 5});
+    assert.equal(JSON.parse(deleted).schemaVersion, 2);
+    assert.equal(JSON.parse(deleted).raw, null);
+    await assert.rejects(destination.evaluate(() => importExchange(false)), /zurückgestuft/);
+    assert.equal(await snapshot(), deleted);
+    assert.equal(await destination.evaluate(() => store.revision), 5);
+    await destination.evaluate(() => importExchange(true));
+    const exchanged = await verifySW663(reader, 6);
+    assert.deepEqual([exchanged.etfBaseVersion, exchanged.observationBaseVersion, exchanged.etfPlan], [8, 6, null]);
+    for (const field of ['positions', 'bookings', 'journalEntries', 'holdingObservations', 'csvSourceState']) {
+      assert.deepEqual(exchanged[field], records.imported[0][field]);
+    }
+    console.log('CSV after deletion: downgrade refused at unchanged revision 5, protected v10/8/6 import at revision 6');
   }
 } finally { await browser.close(); }
