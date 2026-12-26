@@ -47,8 +47,16 @@ const tabs={
  more:[['moreAccounts','Konten'],['moreData','Daten'],['moreSources','Quellen'],['morePrivacy','Datenschutz']]
 };
 const byId=id=>document.getElementById(id);
+function bindCSVHistory(){
+ byId('catalogEntry').insertAdjacentHTML('beforebegin',`
+  <button id="csvHistory" type="button" data-view-title="CSV-Historie" aria-haspopup="dialog" aria-controls="editDialog">
+   <span class="settings-glyph" data-summary-icon="history" aria-hidden="true"></span>
+   <span class="settings-summary"><strong>CSV importieren</strong><small>Optionale Historie prüfen</small></span>
+  </button>`);
+}
 export function createSectionViews({nav,title,description}){
- const entries=[...document.querySelectorAll('[data-view-title]')];
+ bindCSVHistory();
+ const entries=[...document.querySelectorAll('[data-view-title]:not(button)')];
  const roots=new Map();
  for(const [page,items] of Object.entries(tabs)){
   for(const [id] of items)roots.set(id,page==='more'?byId(id).closest('.panel'):id==='historyDiagram'?byId('historyOverview'):byId(id));

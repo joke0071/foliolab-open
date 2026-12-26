@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import {firefox,webkit} from 'playwright';
-for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
- const browser=await engine.launch({headless:true});
+import {chromium,firefox,webkit} from 'playwright';
+for(const name of (process.env.ATOMIC_STORAGE_ENGINES||'firefox,webkit').split(',')){
+ const engine={chromium,firefox,webkit}[name];
+ const browser=await engine.launch({headless:true,executablePath:name==='chromium'?process.env.SHARED_CHROMIUM_EXECUTABLE:undefined});
  const context=await browser.newContext();
  const a=await context.newPage(),b=await context.newPage();
  const run=async(page,fn,args={})=>page.evaluate(fn,args);
@@ -45,6 +46,32 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
     request.onsuccess=()=>resolve(request.result);
     request.onerror=()=>reject(request.error);
    });
+   const records=()=>new Promise((resolve,reject)=>{
+    const tx=db.transaction('records','readonly'),store=tx.objectStore('records');
+    const ids=store.getAllKeys(),values=store.getAll();
+    tx.oncomplete=()=>resolve(Object.fromEntries(ids.result.map((id,i)=>[id,values.result[i]])));
+    tx.onabort=()=>reject(tx.error||Error('Failed to read stored Undo state'));
+   });
+   async function expectPutFailure(fault,write){
+    const originalPut=IDBObjectStore.prototype.put;
+    let injected=false,rejected=false;
+    IDBObjectStore.prototype.put=function(value,key){
+     if(this.name!=='records'||key!=='portfolio')return originalPut.call(this,value,key);
+     if(fault==='quota'){
+      injected=true;
+      throw new DOMException('Synthetic quota','QuotaExceededError');
+     }
+     const request=originalPut.call(this,value,key);
+     request.addEventListener('success',()=>{this.transaction.abort();injected=true;},{once:true});
+     return request;
+    };
+    try{await write();}
+    catch(error){
+     if(!injected||fault==='quota'&&error.name!=='QuotaExceededError')throw error;
+     rejected=true;
+    }finally{IDBObjectStore.prototype.put=originalPut;}
+    if(!rejected)throw Error('Expected rejection after '+fault+' on portfolio put');
+   }
    function change(record,id,label){
     const next=safeImport(JSON.parse(record.raw));
     next.providers[0].name=label;
@@ -57,17 +84,9 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
     const retry=await commitPortfolioRecord(db,action);
     const beforeErrors=await keys();
     const failures=[];
-    const originalPut=IDBObjectStore.prototype.put;
     for(const fault of ['quota','abort']){
-     IDBObjectStore.prototype.put=function(value,key){
-      if(key==='portfolio'&&fault==='quota')throw new DOMException('Synthetic quota','QuotaExceededError');
-      const request=originalPut.call(this,value,key);
-      if(key==='portfolio'&&fault==='abort')request.addEventListener('success',()=>this.transaction.abort(),{once:true});
-      return request;
-     };
-     try{await commitPortfolioRecord(db,change(first,'booking-fault','Uncommitted edit'));}
-     catch{failures.push(fault);}
-     finally{IDBObjectStore.prototype.put=originalPut;}
+     await expectPutFailure(fault,()=>commitPortfolioRecord(db,change(first,'booking-fault','Uncommitted edit')));
+     failures.push(fault);
     }
     const afterErrors=await readPortfolioRecord(db),afterErrorKeys=await keys();
     const second=await commitPortfolioRecord(db,change(first,'booking-second','Second edit'));
@@ -88,8 +107,24 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
      saved.push(limited);
     }
     const retainedKeys=await keys();
+    // Undo queues receipt deletion before the portfolio put. Both must roll back together.
+    const undoLatest={expectedRevision:limited.revision,operationId:'booking-retained-4'};
+    const beforeUndo=await records();
+    for(const fault of ['quota','abort']){
+     await expectPutFailure(fault,()=>undoPortfolioBooking(db,undoLatest));
+     if(JSON.stringify(await records())!==JSON.stringify(beforeUndo))
+      throw Error('Undo '+fault+' changed the stored portfolio or its receipts');
+    }
+    // Retry the exact same operation once. Only its own receipt may disappear.
+    const retried=await undoPortfolioBooking(db,undoLatest);
+    const expected={...beforeUndo,portfolio:retried};
+    delete expected['booking-undo/'+undoLatest.operationId];
+    if(retried.revision!==limited.revision+1||retried.raw!==saved[2].raw||
+       activeBookingUndo(retried)?.id!=='booking-retained-3'||JSON.stringify(await records())!==JSON.stringify(expected))
+     throw Error('Undo retry did not consume exactly one operation');
+    limited=retried;
     let threeUndos=true;
-    for(let n=4;n>=2;n--){
+    for(let n=3;n>=2;n--){
      const restored=await undoPortfolioBooking(db,{expectedRevision:limited.revision,operationId:'booking-retained-'+n});
      threeUndos&&=restored.revision===limited.revision+1&&restored.raw===saved[n-2].raw;
      limited=restored;
@@ -142,6 +177,6 @@ for(const [name,engine] of [['Firefox',firefox],['WebKit',webkit]]){
   });
   assert.deepEqual(altered,{readFailed:true,writeFailed:true});
   await third.close();
-  console.log('ATOMIC STORAGE '+name+': concurrent CAS, persistent Undo, quota and post-put rollback, corruption guards PASS');
+  console.log('ATOMIC STORAGE '+name+': concurrent CAS, commit and Undo quota/post-put rollback, single Undo retry, corruption guards PASS');
  }finally{await context.close();await browser.close();}
 }

@@ -18,7 +18,7 @@ function fixture({vault=false,clientId='',withGoogle=false,includeConfig=false,o
  const storage={getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,String(v))};
  const ids=['driveBackupStatus','driveConnect','driveSaveNow','driveRefreshList','driveRestore',
   'driveAutoMode','driveClientId','driveDisconnect','driveBackupSelect','driveRecoveryInput',
-  'driveFolderSelect','driveFolderNewName','driveFolderCreate',
+  'driveFolderStatus','driveFolderSelect','driveFolderNewName','driveFolderCreate',
   'driveConnectionBadge','driveBackupOverview','driveFolderCurrentName','driveSetup','driveReady','driveTarget',
   'driveFolderOptions','driveFolderCancel','driveFolderLink','driveFolderUseLink','driveListStatus',
   'driveRestoreLocal','openDriveFolderDialog','driveRetryFolder','driveFolderLinkForm','driveFolderCreateForm'];
@@ -61,7 +61,7 @@ function fixture({vault=false,clientId='',withGoogle=false,includeConfig=false,o
     id:'backup123456789',name:'FolioLab-2026-10-24T15-00-00-000Z.encrypted.json',createdTime:'2026-10-24T15:00:00.000Z',capabilities:{canDownload:true}}]:[]),...(oldBackups?[1,2].map(n=>({id:'oldBackup'+n,name:'FolioLab-2026-10-23T15-00-00-000Z.encrypted.json',createdTime:'2026-10-23T15:00:00.000Z',capabilities:{canDownload:true}})):[])]});
   return response({files:[]});
  }
- function response(value){return {ok:httpStatus>=200&&httpStatus<300,status:httpStatus,json:async()=>value,text:async()=>JSON.stringify(value)}}
+ function response(value,status=Array.isArray(httpStatus)?httpStatus.shift():httpStatus){return {ok:status>=200&&status<300,status,json:async()=>value,text:async()=>JSON.stringify(value)}}
  runInNewContext(source,{window,document,google:window.google,localStorage:storage,fetch,Option:class{
   constructor(text,value){this.text=text;this.value=value}},
   Date,Math,JSON,URL,URLSearchParams,Blob,Error,Number,setTimeout,clearTimeout,CustomEvent:class{constructor(type){this.type=type}},
@@ -176,6 +176,62 @@ test('Drive upload encrypts only the sanitized portfolio through the shared pass
  assert.ok(t.requests.some(x=>x.url.includes('upload/drive/v3/files')&&x.method==='POST'));
  assert.match(t.elements.driveBackupStatus.textContent,/erfolgreich/);
 });
+test('Drive client ID format feedback is separate from Google sign-in',async()=>{
+ const t=fixture({withGoogle:true});
+ await t.window.FolioDriveBackup.init(t.backend);
+ const {driveClientId:field,driveConnect,driveBackupStatus,driveConnectionBadge}=t.elements;
+ assert.equal((html.match(/id="driveClientId"/g)||[]).length,1);
+ assert.equal(field.value,'');
+ assert.equal(field.disabled,false);
+ assert.equal(driveConnect.disabled,true);
+ const id='synthetic-w05.apps.googleusercontent.com';
+ field.value='  '+id+'  ';
+ field.onchange();
+ assert.equal(field.value,id);
+ assert.equal(driveConnect.disabled,false);
+ assert.equal(driveBackupStatus.hidden,false);
+ assert.match(driveBackupStatus.textContent,/Format der Client-ID stimmt.*Anmeldung bei Google steht noch aus/);
+ assert.equal(driveConnectionBadge.textContent,'Nicht verbunden');
+ assert.equal(t.oauthRequests,0);
+ assert.equal(t.requests.length,0);
+});
+test('Drive blocks an invalid replacement before sign-in and keeps the saved client ID',async()=>{
+ const clientId='synthetic-saved.apps.googleusercontent.com';
+ const t=fixture({withGoogle:true,clientId,bound:false});
+ const drive=t.window.FolioDriveBackup;
+ await drive.init(t.backend);
+ const {driveClientId:field,driveConnect,driveBackupStatus}=t.elements;
+ assert.equal(field.value,clientId);
+ assert.equal(driveConnect.disabled,false);
+ field.value='synthetic-invalid.apps.googleusercontent.com.example';
+ field.oninput();
+ assert.equal(driveConnect.disabled,true);
+ field.onchange();
+ await drive.connect();
+ assert.equal(t.oauthRequests,0);
+ assert.equal(t.requests.length,0);
+ assert.equal(drive.getStatus().error,true);
+ assert.match(driveBackupStatus.textContent,/Ungültige Client-ID.*\.apps\.googleusercontent\.com/);
+ assert.doesNotMatch(driveBackupStatus.textContent,/synthetic/);
+ assert.equal(JSON.parse(t.storage.getItem('foliolab-open-drive-backup-settings-v1')).clientId,clientId);
+ field.value=clientId;
+ field.oninput();
+ assert.equal(drive.getStatus().error,false);
+ assert.equal(driveConnect.disabled,false);
+});
+test('Drive client ID feedback omits storage errors containing user input',async()=>{
+ const t=fixture({withGoogle:true});
+ await t.window.FolioDriveBackup.init(t.backend);
+ t.storage.setItem=(_key,value)=>{throw Error('SYNTHETIC_QUOTA '+value);};
+ const {driveClientId:field,driveConnect,driveBackupStatus}=t.elements;
+ field.value='synthetic-unsaved.apps.googleusercontent.com';
+ field.onchange();
+ assert.match(driveBackupStatus.textContent,/nicht gespeichert/);
+ assert.doesNotMatch(driveBackupStatus.textContent,/synthetic/i);
+ assert.equal(field.value,'');
+ assert.equal(driveConnect.disabled,true);
+ assert.equal(t.oauthRequests,0);
+});
 test('only the user-selected OAuth client ID is stored and no access token persists',async()=>{
  const t=fixture();
  await t.window.FolioDriveBackup.init(t.backend);
@@ -275,6 +331,73 @@ test('cancelled OAuth popup exposes an error and never claims authorization or u
  await t.window.FolioDriveBackup.init(t.backend);await t.window.FolioDriveBackup.connect();
  const state=t.window.FolioDriveBackup.getStatus();assert.equal(state.connected,false);assert.equal(state.connecting,false);assert.equal(state.error,true);assert.match(state.message,/Anmeldefenster geschlossen/);assert.equal(t.written.length,0);
 });
+test('UX03-692-DRIVE: cancelled reconnect and expired folder access give one actionable notice without a write',async()=>{
+ for(const phase of ['cancel','list','bind','saved']){
+  const t=fixture({clientId:'synthetic.apps.googleusercontent.com',withGoogle:true,popupError:phase==='cancel',httpStatus:phase==='bind'?[200,401]:401,bound:phase==='saved'});
+  const events={},drive=t.window.FolioDriveBackup,{driveConnect,driveBackupStatus,openDriveFolderDialog,driveFolderLink,driveFolderLinkForm}=t.elements;
+  t.window.addEventListener=(name,fn)=>{events[name]=fn;};
+  t.window.navigator={onLine:true};
+  const prefs=t.storage.getItem('foliolab-open-drive-backup-settings-v1');
+  await drive.init(t.backend);
+  await driveConnect.onclick();
+  if(phase==='list'||phase==='bind')await openDriveFolderDialog.onclick();
+  if(phase==='bind'){
+   driveFolderLink.value='syntheticFolder123';
+   await driveFolderLinkForm.onsubmit({preventDefault(){}});
+  }
+  const notice=()=>{
+   assert.equal(driveBackupStatus.hidden,false);
+   assert.match(driveBackupStatus.textContent,phase==='cancel'?/Anmeldefenster geschlossen/:/Google-Anmeldung abgelaufen/);
+   assert.match(driveBackupStatus.textContent,/Neue Drive-Sicherungen sind nicht möglich/);
+   assert.equal(driveBackupStatus.textContent.match(/erneut verbinden/g)?.length,1);
+   assert.equal(driveConnect.disabled,false);
+  };
+  notice();
+  if(phase!=='cancel'){
+   t.window.navigator.onLine=false;events.offline();
+   assert.match(driveBackupStatus.textContent,/Offline.*online gehen und erneut verbinden/);
+   assert.equal(driveConnect.disabled,true);
+   t.window.navigator.onLine=true;await events.online();notice();
+  }
+  assert.equal(t.oauthRequests,1);
+  assert.deepEqual(t.requests.map(r=>r.method),phase==='cancel'?[]:phase==='bind'?['GET','GET']:['GET']);
+  assert.equal(t.storage.getItem('foliolab-open-drive-backup-settings-v1'),prefs);
+  assert.equal(drive.getStatus().connected,false);
+  assert.equal(drive.getStatus().lastBackupAt,'');
+ }
+});
+for(const listStatus of [401,200]){
+ test(`UX03-692-DRIVE: confirmed automatic upload followed by list HTTP ${listStatus}`,async()=>{
+  const t=fixture({vault:true,clientId:'synthetic.apps.googleusercontent.com',withGoogle:true,httpStatus:[200,200,200,200,listStatus,200,200]});
+  const drive=t.window.FolioDriveBackup,{driveConnect,driveAutoMode,driveBackupStatus,driveReady,driveSetup}=t.elements;
+  await drive.init(t.backend);
+  await driveConnect.onclick();
+  driveAutoMode.value='start';
+  await driveAutoMode.onchange();
+  const {lastBackupAt}=drive.getStatus();
+  assert.ok(lastBackupAt);
+  assert.equal(t.backedUpCount,1);
+  assert.deepEqual(t.requests.map(r=>r.method),['GET','GET','GET','POST','GET']);
+  assert.match(t.requests[3].url,/upload\/drive\/v3\/files/);
+  assert.match(new URL(t.requests[4].url).searchParams.get('q'),/in parents/);
+  assert.equal(driveBackupStatus.hidden,false);
+  assert.match(driveBackupStatus.textContent,/^Automatische Sicherung erfolgreich/);
+  assert.equal(t.oauthRequests,1);
+  if(listStatus===401){
+   assert.equal(driveReady.hidden,true);
+   assert.equal(driveSetup.hidden,false);
+   assert.equal(driveConnect.disabled,false);
+   assert.match(driveBackupStatus.textContent,/Google-Anmeldung abgelaufen.*Neue Drive-Sicherungen sind nicht möglich.*erneut verbinden/);
+   await driveConnect.onclick();
+   assert.equal(t.oauthRequests,2);
+   assert.deepEqual(t.requests.slice(5).map(r=>r.method),['GET','GET']);
+  }
+  assert.equal(driveReady.hidden,false);
+  assert.doesNotMatch(driveBackupStatus.textContent,/abgelaufen|erneut verbinden/);
+  assert.equal(drive.getStatus().lastBackupAt,lastBackupAt);
+  assert.equal(t.backedUpCount,1);
+ });
+}
 test('invalid OAuth expiry cannot be presented as an hour of valid authorization',async()=>{
  const t=fixture({vault:true,clientId:'123456789-abc.apps.googleusercontent.com',withGoogle:true,oauthResponse:{access_token:'ephemeral-test-token',expires_in:0}});
  await t.window.FolioDriveBackup.init(t.backend);await t.window.FolioDriveBackup.connect();

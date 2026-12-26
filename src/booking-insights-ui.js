@@ -1,3 +1,4 @@
+import {confirmedCSVExportPeriods} from './account-evidence.js';
 import {annualAttribution,annualBasisDifference} from './annual-attribution.js';
 import {bookingTypeLabel} from './transactions.js';
 import {bookedAnnualOverview,incomePeriods} from './booking-insights.js';
@@ -139,13 +140,8 @@ function attributionMarkup(model,filters,report,limit,links){
 
 export function annualOverviewMarkup(model,filters={},limit=100,report=bookedAnnualOverview(model,filters)){
  const year=String(filters.year||''),account=filters.accountId||'';
- const coverage=new Map();
- for(const link of model.csvSourceState?.links??[]){
-  if(link.complete!==true||!link.coverage||!model.accounts.some(a=>a.id===link.accountId))continue;
-  const {from,to}=link.coverage;
-  coverage.set(JSON.stringify([link.accountId,link.scope,link.view,from,to]),link);
- }
- const selectedCoverage=[...coverage.values()].filter(link=>
+ const coverage=confirmedCSVExportPeriods(model);
+ const selectedCoverage=coverage.filter(link=>
   (!account||link.accountId===account)&&(!year||link.coverage.from<=year+'-12-31'&&link.coverage.to>=year+'-01-01'));
  const sourceCoverage=selectedCoverage.length?'<details class="analysis-disclosure" id="annualSourceCoverage"><summary>Bestätigte CSV-Exportzeiträume ('+selectedCoverage.length+')</summary>'+
   '<p class="small-help">Beim Import als vollständig bestätigte Exportzeiträume der jeweiligen Quellsicht. Die Bestätigung gilt für diese Quelle und ihren gespeicherten Zeitraum. Die Abdeckung des gesamten Kontos und eine steuerliche Vollständigkeit bleiben offen.</p>'+
@@ -155,7 +151,7 @@ export function annualOverviewMarkup(model,filters={},limit=100,report=bookedAnn
     '</summary><dl class="holding-facts"><div><dt>Quellsicht-ID</dt><dd>'+esc(link.view)+'</dd></div></dl></details>';
   }).join('')+'</details>':'';
  const evidenceYears=[...report.years,...model.journalEntries.map(e=>e.date?.slice(0,4)),
-  ...[...coverage.values()].flatMap(link=>[link.coverage.from.slice(0,4),link.coverage.to.slice(0,4)]),
+  ...coverage.flatMap(link=>[link.coverage.from.slice(0,4),link.coverage.to.slice(0,4)]),
   ...(model.openingPositions??[]).map(o=>o.asOf?.slice(0,4)),...model.bookings.map(b=>b.date?.slice(0,4))]
   .filter(y=>/^\d{4}$/.test(y)).sort();
  const years=new Set(evidenceYears),firstYear=Number(evidenceYears[0]),thisYear=new Date().getFullYear();

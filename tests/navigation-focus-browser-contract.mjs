@@ -41,6 +41,8 @@ export async function navigationFocusBrowserContract({p,nav,record,engine}){
    assert.equal(await menu.locator('[data-page=dashboard]').evaluate(e=>e===document.activeElement),true,'Status actions precede the primary navigation');
    const account=p.locator('#addAccount'),provider=p.locator('#addProvider');
    await p.locator('#sectionNav a').last().focus();await p.keyboard.press('Tab');
+   assert.ok(await p.locator('#moreDates > summary').evaluate(e=>e===document.activeElement&&e.matches(':focus-visible')),'Tab reaches Termine before the provider list');
+   await p.keyboard.press('Tab');
    // The account commands now follow the existing providers, in visual order.
    const controls=p.locator('#providerSettings :is(summary,button:enabled):visible');
    assert.ok(await controls.count()>0);

@@ -1,3 +1,4 @@
+import {dismissDuplicateDepotReview} from './csv-format-browser-fixture.mjs';
 import {mixedSettlementView} from './browser-first-csv.mjs';
 import {activeMinimumBrowser} from './browser-active-minimum.mjs';
 import {ledgerDebitPicker} from './browser-ledger-debit-roles.mjs';
@@ -11,6 +12,7 @@ import {ambiguousComponents,inlineFeeComponent,linkedComponents,missingEvidence,
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import {setTimeout as delay} from 'node:timers/promises';
 import {chromium,firefox,webkit} from 'playwright';
 import {backup,blankModel,createAccount,createPosition,createProvider,safeImport} from '../src/model.js';
 import {decryptPasswordBackup} from '../src/backup-vault.js';
@@ -726,15 +728,14 @@ async function run(name){
  context.on('dialog',async dialog=>{
   if(dialog.type()==='confirm')await dialog.accept();else await dialog.dismiss();
  });
+ let phase='multi-csv',failed=false;
  try{
   if(!rd6Only&&!identityOnly&&!groupsOnly){
-   await firstCSV(browser,origin.url);
-   await csvCashCoverage(browser,origin.url);
-   await mixedSettlementView(browser,origin.url);
-   await csvValuationBrowser(browser,origin.url);
-   await flatexQuantityBrowser(browser,origin.url);
-   await ledgerDebitPicker(browser,origin.url);
-   await activeMinimumBrowser(browser,origin.url);
+   for(const check of [firstCSV,csvCashCoverage,mixedSettlementView,csvValuationBrowser,flatexQuantityBrowser,ledgerDebitPicker,activeMinimumBrowser]){
+    phase=check.name;
+    await check(browser,origin.url);
+   }
+   phase='multi-csv';
    console.log(name+' · Onboarding ohne Datensatz und nach Löschung, Abbruch, Wiederimport, Undo und mobile Details');
   }
   await open(page);
@@ -924,7 +925,7 @@ async function run(name){
   assert.deepEqual([purchase.feeEUR,purchase.taxEUR,purchase.costsVerified],[null,null,false]);
   await open(page);
   const rd6Saved=await readDisk(page);
-  await picker([...difference].reverse());
+  await picker([...difference].reverse());await dismissDuplicateDepotReview(page);
   await page.locator('#bookingImportResult').getByText(labels.duplicate).waitFor();await closed();
   assert.deepEqual(await readDisk(page),rd6Saved);
   await undo(beforeRD6);
@@ -1234,7 +1235,7 @@ async function run(name){
    .map(lot=>lot.costBasisExact)).sort(),[['40'],['500','300']]);
   assert.deepEqual(portfolioExternalFlows(m).map(flow=>flow.amountExactEUR).sort(),['100','100','300','500']);
   assert.equal(m.journalEntries.filter(entry=>entry.source==='ledger-live-csv-v1'&&entry.postings.some(p=>p.role==='income')).length,1);
-  await drop(six);await closed();
+  await drop(six);await dismissDuplicateDepotReview(page);
   await page.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
   assert.deepEqual(await read(),all);
   assert.deepEqual((await writes()).slice(initialWrites.length),commitWrites);
@@ -1263,7 +1264,9 @@ async function run(name){
      assert.match(await target.locator('#csvReviewStatus').textContent(),/[1-9] ergänzte[r]? Gegenbeleg/);
      await save(labels.apply,false,target);
      const second=await read(target);assert.deepEqual(economics(second.model),together);
-     await picker(order,false,target);await closed(target);
+     await picker(order,false,target);
+     if(order.includes(depot))await dismissDuplicateDepotReview(target);
+     else await closed(target);
      await target.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
      assert.deepEqual(await read(target),second);
      await target.locator('#undoBookingAction').click();
@@ -1484,7 +1487,7 @@ async function run(name){
    assert.equal(await target.locator('meta[name=theme-color]').getAttribute('content'),'#f4f6fb');
    await rejectMalformed(target);
    const disk=await readDisk(target);
-   await picker([...six].reverse(),true,target);await closed(target);
+   await picker([...six].reverse(),true,target);await dismissDuplicateDepotReview(target);
    await target.getByRole('status').filter({hasText:labels.duplicate}).waitFor();
    assert.deepEqual(await readDisk(target),disk);
   });
@@ -1958,9 +1961,25 @@ async function run(name){
   if(['127.0.0.1','localhost'].includes(new URL(base).hostname))await runReplayStorage(browser,base);
   assert.deepEqual(jsErrors,[]);
  }catch(error){
-  console.error(name,await page.locator('#editDialog').innerText(),await page.locator('#toast').innerText(),jsErrors);
+  failed=true;
+  try{
+   // Onboarding uses separate contexts. The runner page may still be about:blank.
+   const runnerPage=await Promise.race([
+    page.evaluate(()=>({
+     blank:location.href==='about:blank',
+     dialog:document.querySelector('#editDialog')?.innerText??null,
+     toast:document.querySelector('#toast')?.innerText??null,
+    })).catch(()=>null),
+    delay(250,null,{ref:false}),
+   ]);
+   console.error(name,'CSV failure',{phase,runnerPage,jsErrors});
+  }catch{} // Diagnostics must never replace the original exception.
   throw error;
- }finally{await browser.close();await origin.stop();}
+ }finally{
+  try{
+   try{await browser.close();}finally{await origin.stop();}
+  }catch(cleanupError){if(!failed)throw cleanupError;}
+ }
 }
 
 for(const engine of (process.env.P0_CSV_ENGINES||'chromium,firefox,webkit').split(',')){

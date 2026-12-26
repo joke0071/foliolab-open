@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {previewParsedDepot,previewDepot} from '../src/flatex-depot-preview.js';
+import {depotReviewEvidence,depotOptions} from '../src/flatex-depot-ui.js';
+import {inspectNativeFlatexSourceIdentities} from '../src/import-identity.js';
+import {inspectCSVBytes} from '../src/csv-intake.js';
+import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
+import {blankModel} from '../src/model.js';
+import {planBookingFileSelection} from '../src/shared-import.js';
+
+const isin='IE00SYNTH001',start='1999-01-01',end='1999-01-03';
+const buy={5:'1',7:'Ausführung ORDER Kauf '+isin+' 123',8:'A',9:'10'};
+const bytes=Buffer.from(nativeFlatexCSV('depot',[buy]));
+const file=inspectCSVBytes(bytes),docs=[file.document];
+const sourceId=inspectNativeFlatexSourceIdentities(docs).rows[0].sourceId;
+const mark={date:start,quantity:'1',price:'10',isin,sourceId,accountId:'d'};
+const p={id:'x',accountId:'d',isin,currency:'EUR',depotStatement:mark,quantityExact:'777'};
+const history={currency:'EUR',points:[{date:'1999-01-02',total:11},{date:end,total:12}]};
+const model={...blankModel(),positions:[p],priceHistories:{x:history}};
+const read=(prices='',opening='1',closing='2')=>()=>({prices,opening,closing});
+test('same native document, sourced EUR prices and exact AP1 byte replay without journal effects',()=>{
+ const before=structuredClone(model);
+ const evidence=depotReviewEvidence(model,docs);
+ assert.equal(evidence.start,start);assert.equal(evidence.entries[0].mark.quantity,'1');
+ const config=depotOptions(start,end,evidence.entries,read());
+ const report=previewParsedDepot(docs,config);
+ assert.deepEqual(report,previewDepot([bytes],config));assert.equal(report.value,'24.00');
+ assert.deepEqual(model,before);
+ assert.throws(()=>depotOptions(start,end,evidence.entries,read(end+' 8')),/bereits vorhanden/);
+ assert.throws(()=>depotOptions(start,end,evidence.entries,read('','')),/Anfangsmenge/);
+ assert.throws(()=>depotOptions(start,end,evidence.entries,read('','1','')),/Schlussmenge/);
+});
+test('no guessing by ISIN alone or from the projected journal, no mixed depots',()=>{
+ const input=structuredClone(model);input.positions[0].depotStatement.sourceId+='X';
+ const e=depotReviewEvidence(input,docs);
+ assert.equal(e.start,'');assert.equal(e.entries[0].quotes.size,0);
+ const absent=previewParsedDepot(docs,depotOptions(start,end,e.entries,read()));
+ assert.match(absent.error,/Schlusskurs ergänzen.*1999-01-03/);assert.equal(absent.days,undefined);
+ const other=inspectCSVBytes(Buffer.from(nativeFlatexCSV('depot',[{...buy,11:'OTHER'}]))).document;
+ assert.throws(()=>depotReviewEvidence(model,[file.document,other]),/Depot oder Nummer/);
+ const plan=planBookingFileSelection(blankModel(),[file],{});
+ assert.equal(plan.count,1);assert.equal(plan.draft.positions[0].quantityExact,'1');
+ assert.equal(depotReviewEvidence(plan.draft,docs).entries[0].mark,null);
+ assert.match(previewParsedDepot(structuredClone(docs),depotOptions(start,end,e.entries,read())).error,/erneut einlesen/);
+});
+test('conflicting dates and prices fail closed, evidence cannot turn partial fills into a return',()=>{
+ const conflict=structuredClone(model);conflict.priceHistories.x.points.unshift({date:start,total:9});
+ assert.throws(()=>depotReviewEvidence(conflict,docs),/Widersprüchliche/);
+ const e=depotReviewEvidence(model,docs);
+ assert.throws(()=>depotOptions(start,start,e.entries,read()),/Stichtage/);
+ assert.throws(()=>depotOptions(start,end,e.entries,read('1998-12-31 12')),/Kurszeile/);
+ const split=inspectCSVBytes(Buffer.from(nativeFlatexCSV('depot',[buy,{...buy,8:'B'}]))).document;
+ const r=previewParsedDepot([split],depotOptions(start,end,e.entries,read('','1','3')));
+ assert.match(r.error,/Teilfüllungen/);assert.equal(r.days,undefined);
+});

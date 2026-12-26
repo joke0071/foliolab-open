@@ -1,12 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {projectHistoricalPortfolio} from '../src/historical-portfolio-value.js';
-import {portfolioTwr} from '../src/performance.js';
+import {portfolioExternalFlows,portfolioTwr} from '../src/performance.js';
 import {benchmarkStartGapFixture,benchmarkPortfolio,benchmarkDates,benchmarkOracle,benchmarkCsv,benchmarkPeriodCsv,historicalBenchmark,historicalBenchmarkFixture} from './ap46-benchmark-fixture.mjs';
 import {benchmarkTradingDays,parseLocalBenchmarkCSV,parseHistoricalPriceCSV} from '../src/historical-csv.js';
 import {localComparisonCalendar} from '../src/security-trading-calendar.js';
-import {localBenchmarkComparison,selectedLocalBenchmark} from '../src/tab-summaries.js';
-import {backup,safeImport,createPosition} from '../src/model.js';
+import {historyPeriodSummary,localBenchmarkComparison,selectedLocalBenchmark} from '../src/tab-summaries.js';
+import {backup,safeImport,createPosition,createProvider} from '../src/model.js';
 import {executeTransaction} from '../src/transactions.js';
 
 test('independent AP46 oracle proves both sides of the dated 100 EUR closing contribution',()=>{
@@ -37,6 +37,80 @@ test('local CSV uses a common base, skips weekend and proves the spread sign ind
  near(rebased.portfolio[0].total,100);near(rebased.reference[0].total,100);
  near(rebased.portfolio.at(-1).total,110);
  near(rebased.reference.at(-1).total,121/110*100);
+});
+
+// Two separate AP46 portfolios. There is no ETF scope switch in this comparison.
+function mixedBenchmarkPortfolio(){
+ const model=benchmarkPortfolio(),[start,middle,end]=benchmarkDates;
+ for(const [id,type,kind] of [['savings','bank','cash'],['wallet','wallet','crypto']]){
+  model.providers.push(createProvider({id,name:id,type}));
+  const cash=kind==='cash';
+  const position=createPosition({id,name:id,providerId:id,kind,currency:'EUR',quantity:0,price:1,
+   ...(cash?{}:{symbol:'BTC'})},model);
+  model.positions.push(position);
+  executeTransaction(model,{type:cash?'deposit':'deliver_in',positionId:id,date:start,quantity:cash?'100':'1',
+   opening:{boundary:'start',marketValueEUR:'100'}});
+  if(!cash)model.priceHistories[id]=parseHistoricalPriceCSV(
+   ['Date;Close',start+';100','2026-11-28;98','2026-11-29;95',middle+';90',end+';109'].join('\n'),position);
+ }
+ return model;
+}
+
+test('UX08: wallet and savings change the full portfolio return for identical ETF holdings',()=>{
+ const series=parseLocalBenchmarkCSV(benchmarkCsv({type:'AdjustedTotalReturn'}));
+ const etfs=compare(benchmarkPortfolio(),series);
+ const model=mixedBenchmarkPortfolio(),{days}=projectHistoricalPortfolio(model);
+ const full=localBenchmarkComparison(model,days,series);
+ // ETF 100/210/231 + savings 100 + wallet 100/90/109. The second ETF enters at the middle close.
+ assert.deepEqual(days.filter(d=>benchmarkDates.includes(d.date)).map(d=>d.totalEURExact),['300','400','440']);
+ assert.equal(etfs.spread,0); // 100 × 110/100 × 231/210 = 121
+ assert.deepEqual(full.portfolio.map(p=>p.date),benchmarkDates);
+ assert.deepEqual(full.reference,etfs.reference);
+ near(full.portfolio[1].total,100); // 100 × (400 − 100)/300
+ near(full.portfolio[2].total,110); // 100 × 440/400
+ near(full.reference[2].total,121);
+ near(full.spread,-11);
+ assert.equal(full.reason,'');
+});
+
+test('UX08: a withdrawal without a pre-flow valuation blocks the spread despite zero net flow',()=>{
+ const model=mixedBenchmarkPortfolio(),[start,middle,end]=benchmarkDates;
+ executeTransaction(model,{type:'withdraw',positionId:'savings',date:end,quantity:'100'});
+ const flows=portfolioExternalFlows(model).filter(f=>f.date>start).sort((a,b)=>a.date.localeCompare(b.date));
+ assert.deepEqual(flows.map(f=>[f.date,f.amountExactEUR]),[[middle,'100'],[end,'-100']]);
+ const {days}=projectHistoricalPortfolio(model);
+ // UX05 can prove the EUR result: 300 + 100 − 100 + 40 = 340. The withdrawal has no pre-flow valuation.
+ assert.deepEqual(historyPeriodSummary(model,days,'reconstructed').bridge,
+  {start,end,opening:'300',net:'0',result:'40',closing:'340'});
+ const result=localBenchmarkComparison(model,days,parseLocalBenchmarkCSV(benchmarkCsv({type:'AdjustedTotalReturn'})));
+ assert.deepEqual(result.portfolio.map(p=>p.date),[start,middle]);
+ assert.deepEqual(result.reference.map(p=>p.date),[start,middle]);
+ assert.equal(result.spread,null);
+ assert.match(result.reason,/2026-12-01: .*Geldflussgrenze/);
+});
+
+test('UX08: offsetting cash deposits and withdrawals still require dated valuations',()=>{
+ const [,start,depositDate]=benchmarkDates,end='2026-12-02';
+ const series=parseLocalBenchmarkCSV(benchmarkCsv({type:'AdjustedTotalReturn'})+
+  '\n2026-12-02;133.1;Synthetic World;VWCE;XETR;IE00BK5BQT80;EUR');
+ const model=mixedBenchmarkPortfolio();
+ // Flat last day. The 30 November opening is already in the first close.
+ for(const history of Object.values(model.priceHistories))history.points.push({...history.points.at(-1),date:end});
+ function comparison(intermediate){
+  const days=projectHistoricalPortfolio(model).days.filter(d=>d.date>=start);
+  assert.deepEqual(days.map(d=>d.totalEURExact),['400',intermediate,'440']);
+  assert.deepEqual(historyPeriodSummary(model,days,'reconstructed').bridge,
+   {start,end,opening:'400',net:'0',result:'40',closing:'440'});
+  return localBenchmarkComparison(model,days,series);
+ }
+ near(comparison('440').spread,-11); // 100 × (440/400 − 133.1/110)
+ executeTransaction(model,{type:'deposit',positionId:'savings',date:depositDate,quantity:'100'});
+ executeTransaction(model,{type:'withdraw',positionId:'savings',date:end,quantity:'100'});
+ const result=comparison('540');
+ assert.deepEqual(result.portfolio,[]);
+ assert.deepEqual(result.reference,[]);
+ assert.equal(result.spread,null);
+ assert.match(result.reason,/2026-12-01: .*Geldflussgrenze/);
 });
 
 test('missing reference or FX and unknown flow boundaries never fabricate a spread',()=>{

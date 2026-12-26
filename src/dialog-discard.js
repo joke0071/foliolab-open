@@ -27,5 +27,5 @@ export function createDialogDiscardGuard(dialog,{isDirty,isBusy=()=>false,onClos
   return closed;
  };
  configureModal(dialog,{beforeClose:mayClose,onClose:()=>{syncNavigationGuard();onClose();}});
- return {requestClose};
+ return {requestClose,mayClose};
 }

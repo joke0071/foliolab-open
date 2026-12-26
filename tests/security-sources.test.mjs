@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';globalThis.crypto??=webcrypto;
 import {fetchSecurityQuote,fetchSecurityHistory,marketSourceOptions,marketSourcePlan} from '../src/security-sources.js';
 import {blankModel,createProvider,createAccount,createPosition,backup,safeImport} from '../src/model.js';
+import {referenceSearch} from '../src/reference-listings.js';
+import {dbMock} from './backup-vault-db-fixture.mjs';
 const today=new Date().toISOString().slice(0,10);
 const yday=new Date(Date.now()-86400000).toISOString().slice(0,10);
 const older=new Date(Date.now()-2*86400000).toISOString().slice(0,10);
@@ -49,6 +51,54 @@ test('Optional authenticated EODHD worker is a safe first-class market source wi
  assert.match(chart.source,/eigener Worker/);
  assert.equal(visited.length,2);
 });
+test('Auto stops at the first successful Xetra source and never uses a retired direct key',async t=>{
+ const original=globalThis.indexedDB;
+ t.after(()=>{globalThis.indexedDB=original;});
+ const direct={securitySource:'auto',alphaVantageKey:'SYNTHETIC_ALPHA',marketstackKey:'SYNTHETIC_MARKETSTACK',eodhdKey:'SYNTHETIC_RETIRED'};
+ const worker={eodhdWorkerEndpoint:'https://own.workers.dev',eodhdWorkerAccessToken:'SYNTHETIC_WORKER_ACCESS_TOKEN'};
+ for(const symbol of ['VWCE','XDEM','XDEQ','5MVL']){
+  const p=referenceSearch(symbol).find(item=>item.symbol===symbol);
+  for(const [withWorker,expected,source,price] of [
+   [true,['alpha'],'Alpha Vantage · Xetra EOD',101],
+   [true,['alpha','marketstack'],'Marketstack · Xetra EOD',102],
+   [true,['alpha','marketstack','worker'],'EODHD · eigener Worker',103],
+   [false,['alpha','marketstack'],'Marketstack · Xetra EOD',102],
+   [false,['alpha','marketstack'],null]
+  ]){
+   // Isolate each cold cache and budget. Record calls outside the fallback catch.
+   globalThis.indexedDB=dbMock().indexedDB;
+   const settings=withWorker?{...direct,...worker}:direct,calls=[];
+   let leaked=false;
+   const fetcher=async(url,options)=>{
+    calls.push('unexpected');
+    const u=new URL(url);
+    leaked ||= JSON.stringify([url,[...new Headers(options.headers)],options.body]).includes(direct.eodhdKey);
+    if(u.hostname==='www.alphavantage.co'&&u.searchParams.get('symbol')===symbol+'.DEX'){
+     calls[calls.length-1]='alpha';
+     if(source?.startsWith('Alpha'))return ok({'Meta Data':{'2. Symbol':symbol+'.DEX','3. Last Refreshed':yday},
+      'Time Series (Daily)':{[yday]:{'4. close':'101'}}});
+    }else if(u.hostname==='api.marketstack.com'&&u.searchParams.get('symbols')===symbol+'.DE'){
+     calls[calls.length-1]='marketstack';
+     if(source?.startsWith('Marketstack'))return ok({data:[{symbol:symbol+'.DE',name:p.name,exchange:'XETR',price_currency:'EUR',date:yday,close:102}]});
+    }else if(url===worker.eodhdWorkerEndpoint+'/api/market/eodhd'&&JSON.parse(options.body).symbol===symbol+'.XETRA'){
+     calls[calls.length-1]='worker';
+     return ok({schemaVersion:1,status:'ok',symbol:symbol+'.XETRA',points:[{date:yday,close:103}]});
+    }
+    return {ok:false,status:503};
+   };
+   const quote=fetchSecurityQuote(p,settings,fetcher);
+   if(source){
+    const q=await quote;
+    assert.equal(q.source,source);
+    assert.equal(q.asOf,yday);
+    assert.equal(q.price,price);
+   }else await assert.rejects(quote,e=>/alpha:.*marketstack:/i.test(e.message)&&!/EODHD|Worker|SYNTHETIC/i.test(e.message));
+   assert.deepEqual(calls,expected,symbol);
+   assert.equal(leaked,false);
+  }
+ }
+});
+
 test('Worker endpoint and access key must be an explicitly configured HTTPS pair',async()=>{
  const p=position();
  const onlyUrl={eodhdWorkerEndpoint:'https://my-worker.workers.dev'};

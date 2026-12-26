@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Playwright 1.64.1 Firefox/WebKit resolve entirely from Noble main + universe.
+# Use the Noble Ubuntu repositories for the pinned Firefox/WebKit dependencies.
 # Touch only the single-source file shipped by packages-microsoft-prod.deb.
 [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || exit 0
 list=/etc/apt/sources.list.d/microsoft-prod.list

@@ -436,6 +436,17 @@ async function checkProviders(context,engine){
  const children=group.locator('[data-account-evidence]>summary');
  assert.equal(await children.count(),4);
  assert.deepEqual(await children.locator('small').allTextContents(),['Kryptobörsenkonto','Kryptobörsenkonto','Giro- oder Verrechnungskonto · EUR','Kryptobörsenkonto']);
+ const edit=page.locator('[data-action=edit-provider]').first();
+ await edit.press('Enter');await page.locator('#editDialog').waitFor();
+ assert.ok(await group.locator(':scope>summary').evaluate(async summary=>{
+  const dialog=document.getElementById('editDialog');
+  const closed=new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+  // Move focus after cancellation, before the queued native close event.
+  document.getElementById('cancelDialog').click();
+  summary.focus();
+  await closed;
+  return document.activeElement===summary;
+ }),'Provider summary keeps focus after the queued close event');
  for(const color of ['dark','light']){
   await page.locator('#deviceDisplay input[value='+color+']').click();
   for(const width of [360,412,1440]){
@@ -476,15 +487,17 @@ async function checkProviders(context,engine){
       getComputedStyle(document.querySelector('#morePage')).paddingTop==='12px'&&document.documentElement.scrollWidth<=innerWidth;
     }),tab+' theme alignment and content gutter '+width);
     if(tab==='Sources'){
+     assert.deepEqual(await page.locator('#dataSourcesPanel .data-source-groups>[data-view-title]').evaluateAll(cards=>cards.map(card=>card.id)),
+      ['csvHistory','catalogEntry','marketSettings','blockchainSettings','refreshPreference','optionalConnections'],'source card IDs '+width);
      assert.ok(await page.locator('#dataSourcesPanel').evaluate(el=>{
       const cards=[...el.querySelectorAll('.data-source-groups>[data-view-title]')];
-      return getComputedStyle(el).borderTopWidth==='0px'&&cards.length===5&&cards.every((card,i)=>{
+      return getComputedStyle(el).borderTopWidth==='0px'&&cards.length===6&&cards.every((card,i)=>{
        const s=getComputedStyle(card),box=card.getBoundingClientRect(),icon=card.querySelector(':scope>summary .settings-glyph');
        return s.borderRadius==='16px'&&s.backgroundColor!=='rgba(0, 0, 0, 0)'&&
         (!i||Math.abs(box.top-cards[i-1].getBoundingClientRect().bottom-12)<1)&&
         (!icon||getComputedStyle(icon).backgroundImage==='none');
       });
-     }),'five source cards '+width);
+     }),'six source cards '+width);
     }
     const active=page.locator('#sectionNav a[aria-current] span');
     assert.ok(await active.evaluate(el=>{
@@ -493,10 +506,10 @@ async function checkProviders(context,engine){
       Math.abs(parseFloat(line.width)-box.width)<1&&line.borderRadius==='2px 2px 0px 0px';
     }),tab+' centered indicator '+width);
    }
-   const edit=page.locator('[data-action=edit-provider]').first();
    assert.ok(await edit.evaluate(el=>el.offsetHeight>=48&&el.offsetWidth>=48&&getComputedStyle(el).borderRadius==='50%'));
    await edit.press('Enter');await page.locator('#editDialog').waitFor();await page.keyboard.press('Escape');
    await page.locator('#editDialog').waitFor({state:'hidden'});
+   assert.ok(await edit.evaluate(el=>document.activeElement===el),'Escape restores provider edit focus');
    for(const provider of await providers.all()){
     const trigger=provider.locator(':scope > summary');
     if(await provider.evaluate(el=>el.open))await trigger.press('Enter');

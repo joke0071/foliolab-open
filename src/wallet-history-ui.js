@@ -9,6 +9,7 @@ import {calculateHistoryDays} from './wallet-history-calculation.js';
 import {loadHistoryQuotes,valueHistoryRows,historyChartSeries,historyAssetKey} from './wallet-history-valuation.js';
 import {drawInteractiveChart,attachChartInteractions} from './dashboard-ui.js';
 import {fetchSolanaHistory} from './solana-history.js';
+import {solanaRpcEndpoints} from './solana-rpc.js';
 import {fetchBitcoinHistory} from './bitcoin-history.js';
 import {fetchEthereumHistory} from './ethereum-history.js';
 import {sourceDigest} from './import-identity.js';
@@ -101,8 +102,26 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
  const el=name=>dialog.querySelector('[data-history="'+name+'"]');
  const setStatus=text=>{el('status').textContent=text;setLoading(el('status'),running||calculating);};
  const model=()=>getModel();
- const source=()=>chain()==='cosmos'?'archivierter Cosmos-Hub-Beleg':selected.wallet.chain.startsWith('btc')?'blockstream.info':['sol','spl'].includes(selected.wallet.chain)?new URL(model().settings.solanaRpc).hostname:'eth.blockscout.com';
- const chain=()=>specialChainHistory(selected)||(cosmosRewardWallet(selected)?'cosmos':selected.wallet.chain.startsWith('btc')?'btc':['sol','spl'].includes(selected.wallet.chain)?'sol':'eth');
+ const source=(p=selected)=>chain(p)==='cosmos'?'archivierter Cosmos-Hub-Beleg':p.wallet.chain.startsWith('btc')?'blockstream.info':['sol','spl'].includes(p.wallet.chain)?new URL(model().settings.solanaRpc).hostname:'eth.blockscout.com';
+ const chain=(p=selected)=>specialChainHistory(p)||(cosmosRewardWallet(p)?'cosmos':p.wallet.chain.startsWith('btc')?'btc':['sol','spl'].includes(p.wallet.chain)?'sol':'eth');
+ const requestIdentity=wallet=>JSON.stringify([wallet,model().settings.solanaRpc]);
+ function pendingPosition(positionId){
+  const history=model().walletHistory,p=model().positions.find(position=>position.id===positionId);
+  if(!history?.pending.length||!p?.wallet?.enabled||!supported(p))return null;
+  const network=chain(p),key='wallet-history:'+positionId;
+  if(network!=='btc'&&network!=='sol')return null;
+  const matches=history.pending.filter(row=>row.id===key||row.walletKey===positionId);
+  const [row]=matches;
+  // The stored period/from filter only affects the dialog display, not the request.
+  if(matches.length!==1||row.id!==key||row.walletKey!==positionId||row.chain!==network||
+     !row.provider||row.scope!==sourceDigest(requestIdentity(p.wallet)))return null;
+  try{
+   if(network==='sol')solanaRpcEndpoints(model().settings.solanaRpc);
+   if(row.provider!==source(p))return null;
+  }catch{return null;}
+  if(history.sessions.some(s=>s.id===key||s.walletKey===positionId||s.streams.some(stream=>walletStreamMatches(stream,p))))return null;
+  return p;
+ }
  function busy(value){running=value;const blocked=value||calculating||checkpointRead!==null;setLoading(el('status'),blocked);for(const field of dialog.querySelectorAll('select,input'))field.disabled=blocked;el('start').disabled=blocked;el('accept').disabled=blocked||!preview;el('discard').disabled=blocked;if(el('link-read'))el('link-read').disabled=blocked;el('cancel').disabled=!blocked;
   const entry=cache.get(id()),pending=model().walletHistory?.pending.some(p=>p.id===id()),eth=chain()==='eth';
   el('resume').hidden=chain()==='cosmos';
@@ -293,7 +312,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
      setStatus('Quelle: Blockscout · '+section+' · '+(result.pagesRead||0)+' neue Seiten. '+result.issues.map(issueLabel).join(' ')+' Bitte neu abrufen.');return;
     }
    }else{
-    const identity=JSON.stringify([w,model().settings.solanaRpc]);
+    const identity=requestIdentity(w);
     const remember=state=>{cache.set(key,{state,identity});if(cache.size>3)cache.delete(cache.keys().next().value);};
     const onCheckpoint=state=>{remember(state);const count=state.transactions?.length??state.jobs?.reduce((n,j)=>n+j.items.length,0)??0;setStatus(count+' Datensätze abgerufen; Blockchain-Stand wird geprüft.');};
     const entry=cache.get(key),compatible=entry?.identity===identity;
@@ -438,7 +457,7 @@ export function createWalletHistoryUI({getModel,commit,commitBooking=commit,comm
    }finally{busy(false);}
   };
  }
- return {hasEthereumConflict,openPurchaseEvidence(target,button){
+ return {hasEthereumConflict,pendingPosition,openPurchaseEvidence(target,button){
  this.open(target.positionId,button);
  if(dialog.open)evidenceUI.reveal(target.receiptId);
  },open(positionId,button,scope){if(!dialog)mount();if(!canOpenModal(dialog))return;el('wallet').innerHTML=model().positions.filter(p=>supported(p)&&(!scope||scope.includes(p.id))).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');choose(positionId);if(!selected)return;openModal(dialog,button);},openBitcoinDocuments(documents,button){const wallets=model().positions.filter(p=>p.wallet?.enabled&&p.wallet.chain.startsWith('btc'));if(wallets.length!==1)throw Error('Genau eine Bitcoin-Wallet erforderlich. Bitte Wallet-Zuordnung zuerst klären.');this.open(wallets[0].id,button);if(dialog.open)unifiedUI.loadDocuments(documents);}};

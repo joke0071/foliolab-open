@@ -72,6 +72,20 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     if(count){await manageList(page,category.name);assert.equal(await page.locator(category.view).inputValue(),view);assert.equal(await list.locator(category.check).count(),Math.min(100,expected));assert.equal(await list.locator(category.edit).count(),Math.min(100,expected),'checkbox and edit coexist');await page.locator(category.finish).click();assert.equal(await list.locator(category.edit).count(),0);assert.equal(await list.locator(category.check).count(),0);assert.equal(await page.locator(category.view).inputValue(),view);}
     assert.deepEqual(await record(),before,'all presentation modes preserve exact record/settings/revision');
    }
+   if(count===1){
+    const positions=category.name==='positions',remove=page.locator(positions?'[data-action=preview-removal]':'[data-booking-manage=remove]');
+    await manageList(page,category.name);
+    await list.locator(category.check).check();
+    await page.locator(category.view).selectOption('archived');
+    assert.equal(await list.locator(category.check).count(),0);
+    await remove.press('Enter');
+    assert.match(await page.locator('#dialogFields').innerText(),/1 außerhalb des aktuellen Filters/);
+    assert.match(await page.locator('#positionRemovalItems li').innerText(),positions?/ausgeblendet · ID p0$/:/ausgeblendet · ID b0$/);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>document.activeElement?.matches('[data-action=preview-removal],[data-booking-manage=remove]'));
+    await page.locator(category.finish).click();
+    assert.deepEqual(await record(),before,'hidden selection, removal preview and cancellation preserve exact record');
+   }
    if(count===101){
     await page.locator(category.view).selectOption('all');await manageList(page,category.name);await page.locator(category.master).click();assert.match(await page.locator(category.status).innerText(),/100 ausgewählt/);await page.locator(category.master).click();assert.match(await page.locator(category.status).innerText(),/101 ausgewählt/);assert.ok(await page.locator({positions:'[data-action=archive-selected]',bookings:'[data-booking-manage=archive]'}[category.name]).isDisabled(),'mixed statuses require a deliberate homogeneous archive selection');await page.locator(category.view).selectOption('archived');assert.match(await page.locator(category.status).innerText(),/101 ausgewählt/);assert.match(await page.locator(category.status).innerText(),/51 ausgeblendet/);await page.locator(category.clear).click();assert.match(await page.locator(category.status).innerText(),/0 ausgewählt/);await page.locator(category.view).selectOption('all');await page.locator(category.finish).click();
     for(const width of [320,360,390,412,430,768,1440])for(const managing of [false,true]){

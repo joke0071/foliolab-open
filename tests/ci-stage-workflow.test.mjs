@@ -18,6 +18,17 @@ const hashes = {
 const releaseJobs = ['live-acceptance-chromium', 'live-acceptance-firefox', 'live-acceptance-webkit'];
 const marketCacheGate = '          node tests/browser-market-cache.mjs\n';
 const cnnPreviewGate = '          node tests/browser-card30-cnn-zero.mjs\n';
+const finWizardGate = '          node tests/browser-fin-wizard.mjs\n';
+const historyCoverageGate = '          node tests/browser-history-coverage-csv.mjs\n';
+const dataStatusGates = [
+  '          node tests/browser-data-status.mjs\n',
+  '          node tests/browser-data-status-csv.mjs\n',
+];
+const checkDateGates = [
+  '          node tests/browser-check-dates.mjs\n',
+  '          node tests/browser-check-dates-concurrency.mjs\n',
+];
+const screenshotHostGate = '          node tests/browser-screenshot-host.mjs\n';
 const annualReleaseGates = {
   'live-acceptance-chromium': '          ANNUAL_BASE="$ACCEPTANCE_BASE" node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-chromium.log\n',
   'live-acceptance-cross': '          ANNUAL_BASE="$ACCEPTANCE_BASE" ANNUAL_ENGINES=firefox,webkit node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-cross.log\n',
@@ -59,7 +70,7 @@ const pinnedCacheSteps = [
   "        uses: actions/cache@v4",
   "        with:",
   "          path: ~/.cache/ms-playwright",
-  "          key: foliolab-pw1.64.1-firefox-webkit-v1-${{ runner.os }}-${{ runner.arch }}"
+  "          key: foliolab-pw1.66.1-firefox-webkit-v1-${{ runner.os }}-${{ runner.arch }}"
  ]
 ].map(lines=>lines.join('\n')+'\n');
 
@@ -74,6 +85,10 @@ function originalContractWithOnlyPinnedCaches(source) {
   assert.equal(source.split(observed).length,2,'Exact worker observation required once in each live engine path');
   source=source.replace(observed,original);
  }
+ // WebKit 2413 includes WebKit 324283@main. Verify both pins before reconstructing the sealed jobs.
+ const install='          npm install --no-save playwright@1.66.1 axe-core@4.10.3 2>&1 | tee artifacts/gates/flh03-browser-install.log\n';
+ assert.equal(source.split(install).length,3,'Require both cross-engine installs at the exact reviewed version');
+ source=source.replaceAll(install,install.replace('1.66.1','1.64.1'));
  let reduced=normalizeUbuntuMirrorSetup(source);
  const additions=[
   '          node tests/browser-portfolio-analysis.mjs\n',
@@ -98,6 +113,9 @@ function originalContractWithOnlyPinnedCaches(source) {
   "            UI_QUALITY_ENGINES=firefox,webkit node tests/browser-flatex-native-ui.mjs\n",
   "            UI_QUALITY_ENGINES=firefox,webkit node tests/browser-flatex-native-commit.mjs\n",
   "          node tests/browser-price-csv-tools.mjs\n",
+  historyCoverageGate,
+  ...dataStatusGates,
+  ...checkDateGates,
   "            UI_ENGINES=firefox,webkit node tests/browser-price-csv-tools.mjs\n",
   "          UI_BASE=\"$ACCEPTANCE_BASE\" node tests/browser-price-csv-tools.mjs 2>&1 | tee artifacts/gates/production-price-csv-tools-chromium.log\n",
   "          UI_BASE=\"$ACCEPTANCE_BASE\" UI_ENGINES=firefox,webkit node tests/browser-price-csv-tools.mjs 2>&1 | tee artifacts/gates/production-price-csv-tools-cross.log\n",
@@ -128,6 +146,7 @@ function originalContractWithOnlyPinnedCaches(source) {
   '          node tests/browser-ap48-onboarding.mjs\n',
   '          node tests/browser-setup-holdings.mjs\n',
   '          node tests/browser-setup-images.mjs\n',
+  screenshotHostGate,
   '            AP48_ENGINES=firefox,webkit node tests/browser-ap48-onboarding.mjs\n',
   '            SETUP_ENGINES=firefox,webkit node tests/browser-setup-holdings.mjs\n',
   '            SETUP_ENGINES=firefox,webkit node tests/browser-setup-images.mjs\n',
@@ -144,6 +163,7 @@ function originalContractWithOnlyPinnedCaches(source) {
   '          ETF_SOURCE_BASE="$ACCEPTANCE_BASE" node tests/browser-etf-source-recovery.mjs 2>&1 | tee artifacts/gates/production-etf-source-chromium.log\n',
   '          ETF_SOURCE_BASE="$ACCEPTANCE_BASE" ETF_SOURCE_ENGINES=firefox,webkit node tests/browser-etf-source-recovery.mjs 2>&1 | tee artifacts/gates/production-etf-source-cross.log\n',
   '          node tests/browser-fin-e2e.mjs\n',
+  finWizardGate,
   '            FIN_E2E_ENGINES=firefox,webkit node tests/browser-fin-e2e.mjs\n',
   '          FIN_E2E_BASE="$ACCEPTANCE_BASE" node tests/browser-fin-e2e.mjs 2>&1 | tee artifacts/gates/production-fin-e2e-chromium.log\n',
   '          FIN_E2E_BASE="$ACCEPTANCE_BASE" FIN_E2E_ENGINES=firefox,webkit node tests/browser-fin-e2e.mjs 2>&1 | tee artifacts/gates/production-fin-e2e-cross.log\n',
@@ -216,6 +236,11 @@ function validate(s) {
   for(const [job,line] of Object.entries(annualReleaseGates))
     assert.ok(jobBody(s,job).includes(line),'The annual portfolio gate is required in '+job);
   const sealed=originalContractWithOnlyPinnedCaches(historicalCrossEngineLayout(s));
+  assert.ok(jobBody(s,'test').includes('\n          node tests/browser-setup-images.mjs\n'+screenshotHostGate), 'Screenshot host must follow setup images in checkout Chromium');
+  assert.ok(jobBody(s,'test').includes('\n          node tests/browser-price-csv-tools.mjs\n'+historyCoverageGate), 'History coverage must follow price CSV tools in checkout Chromium');
+  assert.ok(jobBody(s,'test').includes(historyCoverageGate+dataStatusGates.join('')+'          node tests/browser-pwa-update.mjs\n'), 'Data status gates must precede PWA update in checkout Chromium');
+  assert.ok(jobBody(s,'test').includes('          node tests/browser-pwa-update.mjs\n'+checkDateGates.join('')+'          node tests/browser-extended.mjs\n'), 'Check date gates must follow PWA update in checkout Chromium');
+  assert.ok(jobBody(s,'test').includes('          node tests/browser-fin-e2e.mjs\n'+finWizardGate), 'FIN wizard must follow FIN E2E in Chromium');
   assert.match(s, /types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft, edited\]/);
   assert.ok(jobBody(s,'test').includes("    if: needs.plan.outputs.full == 'true'\n"));
   assert.ok(jobBody(s,'cross-engine').includes("    if: needs.plan.outputs.full == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.body, '[ci:compatibility]'))\n"));
@@ -245,6 +270,47 @@ function validateReleaseGate(workflow) {
 }
 
 test('stage workflow preserves the full regression, Cloudflare and release browser bodies', () => validate(source));
+test('Screenshot host runs exactly once after setup images in checkout Chromium',()=>{
+ for(const replacement of ['',screenshotHostGate+screenshotHostGate,screenshotHostGate.replace('node ','echo node ')]){
+  assert.throws(()=>validate(source.replace(screenshotHostGate,replacement)),/mandatory exactly once/);
+ }
+ const fast='          node tests/browser-ui07-audit.mjs 2>&1';
+ const moved=source.replace(screenshotHostGate,'').replace(fast,screenshotHostGate+fast);
+ assert.throws(()=>validate(moved),/Screenshot host must follow setup images in checkout Chromium/);
+});
+test('History coverage runs exactly once after price CSV tools in checkout Chromium',()=>{
+ for(const replacement of ['',historyCoverageGate+historyCoverageGate,historyCoverageGate.replace('node ','echo node ')]){
+  assert.throws(()=>validate(source.replace(historyCoverageGate,replacement)),/mandatory exactly once/);
+ }
+ const fast='          node tests/browser-ui07-audit.mjs 2>&1';
+ const moved=source.replace(historyCoverageGate,'').replace(fast,historyCoverageGate+fast);
+ assert.throws(()=>validate(moved),/History coverage must follow price CSV tools in checkout Chromium/);
+});
+test('Both data status gates run exactly once in checkout Chromium before PWA update',()=>{
+ const fast='          node tests/browser-ui07-audit.mjs 2>&1';
+ for(const gate of dataStatusGates){
+  for(const replacement of ['',gate+gate,gate.replace('node ','echo node ')]){
+   assert.throws(()=>validate(source.replace(gate,replacement)),/mandatory exactly once/);
+  }
+  const moved=source.replace(gate,'').replace(fast,gate+fast);
+  assert.throws(()=>validate(moved),/Data status gates must precede PWA update/);
+ }
+});
+test('Check dates and two-tab conflicts run exactly once in checkout Chromium after PWA update',()=>{
+ const fast='          node tests/browser-ui07-audit.mjs 2>&1';
+ for(const gate of checkDateGates){
+  for(const replacement of ['',gate+gate,gate.replace('node ','echo node ')]){
+   assert.throws(()=>validate(source.replace(gate,replacement)),/mandatory exactly once/);
+  }
+  const moved=source.replace(gate,'').replace(fast,gate+fast);
+  assert.throws(()=>validate(moved),/Check date gates must follow PWA update/);
+ }
+});
+test('FIN-E2E01 requires exactly one executable offline wizard gate in Chromium',()=>{
+ for(const replacement of ['',finWizardGate+finWizardGate,finWizardGate.replace('node ','echo node ')]){
+  assert.throws(()=>validate(source.replace(finWizardGate,replacement)),/mandatory exactly once/);
+ }
+});
 test('Portfolioanalyse läuft im regulären Browser-Gate zusätzlich zu den versiegelten Prüfungen',()=>{
  const command='          node tests/browser-portfolio-analysis.mjs\n';
  assert.ok(jobBody(source,'test').includes(command));
@@ -326,7 +392,7 @@ test('release gate rejects failed, skipped or cancelled jobs even when the other
 });
 
 test('stage policy rejects missing review event, unsafe gate, reduced deploy dependency or dropped FAST audit', () => {
-  for (const broken of [source.replace('ready_for_review, ', ''), source.replace("if: needs.plan.outputs.full == 'true'", "if: always()"), source.replace('needs: [test, cross-engine]', 'needs: [test]'), source.replace('node tests/browser-ui07-audit.mjs 2>&1 | tee artifacts/fast/', 'echo removed '), source.replace('foliolab-pw1.64.1-firefox-webkit-v1-', 'unversioned-unsafe-'), source.replace('DEBUG=pw:install npx playwright install --with-deps firefox webkit', 'echo skipped-browser-install')]) {
+  for (const broken of [source.replace('ready_for_review, ', ''), source.replace("if: needs.plan.outputs.full == 'true'", "if: always()"), source.replace('needs: [test, cross-engine]', 'needs: [test]'), source.replace('node tests/browser-ui07-audit.mjs 2>&1 | tee artifacts/fast/', 'echo removed '), source.replace('playwright@1.66.1', 'playwright@1.64.1'), source.replace('foliolab-pw1.66.1-firefox-webkit-v1-', 'unversioned-unsafe-'), source.replace('DEBUG=pw:install npx playwright install --with-deps firefox webkit', 'echo skipped-browser-install')]) {
     assert.notEqual(broken, source); assert.throws(() => validate(broken));
   }
 });

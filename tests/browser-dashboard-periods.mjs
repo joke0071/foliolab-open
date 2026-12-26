@@ -40,21 +40,26 @@ try{
   assert.equal(await page.locator('#performanceDetails').isVisible(),false);
  }
  await page.clock.setFixedTime(new Date('2026-11-29T12:00:00Z'));
- await page.evaluate(async()=>{
+ const seedPeriod=fixture=>page.evaluate(async({prices,flows,gap})=>{
   const {blankModel,persist,createProvider,createAccount,createPosition}=await import('/src/model.js');
   const {executeTransaction}=await import('/src/transactions.js');
   const m=blankModel();m.settings.autoRefresh=false;
-  m.providers.push(createProvider({id:'synthetic',name:'Synthetic large portfolio'}));
+  const [start,opening]=prices[0];
+  m.providers.push(createProvider({id:'synthetic',name:'Synthetic portfolio'}));
   for(const [id,type] of [['depot','securities'],['bank','checking']])m.accounts.push(createAccount({id,providerId:'synthetic',name:id,type},m));
-  m.positions.push(createPosition({id:'asset',kind:'etf',name:'Synthetic large position',quantity:0,price:123457900,providerId:'synthetic',accountId:'depot'},m));
+  m.positions.push(createPosition({id:'asset',kind:'etf',name:'Synthetic position',quantity:0,price:prices.at(-1)[1],providerId:'synthetic',accountId:'depot'},m));
   m.positions.push(createPosition({id:'cash',kind:'cash',name:'Synthetic cash',quantity:0,price:1,providerId:'synthetic',accountId:'bank'},m));
-  executeTransaction(m,{type:'deliver_in',positionId:'asset',date:'2026-10-01',quantity:1,opening:{boundary:'start',marketValueEUR:'123456700'}});
-  m.openingPositions.find(opening=>opening.positionId==='cash').asOf='2026-10-01';
-  executeTransaction(m,{type:'deposit',positionId:'cash',date:'2026-11-25',quantity:1000,unitPrice:1});
-  m.priceHistories.asset={source:'CSV (selbst geprüft)',currency:'EUR',
-   points:[['2026-10-01',123456700],['2026-11-23',123456700],['2026-11-24',123456800],
-    ['2026-11-26',123457900],['2026-11-28',123457870],['2026-11-29',123457900]].map(([date,total])=>({date,total}))};
+  executeTransaction(m,{type:'deliver_in',positionId:'asset',date:start,quantity:1,opening:{boundary:'start',marketValueEUR:String(opening)}});
+  m.openingPositions.find(o=>o.positionId==='cash').asOf=start;
+  for(const [type,date,quantity] of flows)executeTransaction(m,{type,positionId:'cash',date,quantity,unitPrice:1});
+  if(gap)executeTransaction(m,{type:'deliver_in',positionId:'asset',date:'2026-11-27',quantity:1});
+  m.priceHistories.asset={source:'CSV (selbst geprüft)',currency:'EUR',points:prices.map(([date,total])=>({date,total}))};
   persist(m);
+ },fixture);
+ await seedPeriod({
+  prices:[['2026-10-01',123456700],['2026-11-23',123456700],['2026-11-24',123456800],
+   ['2026-11-26',123457900],['2026-11-28',123457870],['2026-11-29',123457900]],
+  flows:[['deposit','2026-11-25',1000]]
  });
  await page.reload();
  await page.setViewportSize({width:390,height:850});
@@ -64,14 +69,18 @@ try{
   await page.setViewportSize({width,height:850});
   await page.locator('[data-history-unit=eur]').click();
   assert.equal(await page.locator('#historyValueLabel').innerText(),'Gesamtvermögen am 29.11.2026');
-  assert.equal(await page.locator('#historyGainLabel').innerText(),'Seit 23.11.2026');
+  assert.equal(await page.locator('#historyGainLabel').innerText(),'Anlageergebnis seit 23.11.2026');
+  await page.locator('#historyInfoToggle').tap();
+  assert.match(await page.locator('#historyCardInfoBody').innerText(),/Startvermögen am 23\.11\.2026 betrug 123\.456\.700,00\s*€.+Nettozuflüsse \(\+1\.000,00\s*€\).+Anlageergebnis \(\+1\.200,00\s*€\)/);
+  await page.keyboard.press('Escape');
   assert.equal(await page.locator('#historyChart .series-observation-link').count(),0);
   const ticks=await page.locator('#historyChart .chart-y-labels span').allTextContents();
   assert.ok(ticks.length>0&&ticks.every(label=>label.endsWith('€')),'currency suffix on chart at '+width);
   assert.match(await page.locator('#historyValueAmount').innerText(),/123[.]458[.]900/);
   assert.match(await page.locator('#historyNetFlow').innerText(),/1[.]000,00\s*€ Nettozufluss/);
   assert.match(await page.locator('#historyRange').innerText(),/Tief.*Hoch/s);
-  const stable=await page.locator('#historyValueLabel,#historyValueAmount,#historyGainLabel,#historyNetFlow,#historyRange').allTextContents();
+  const stable=page.locator('#historyValueLabel,#historyValueAmount,#historyNetFlow,#historyRange');
+  const before=await stable.allTextContents();
   await page.evaluate(()=>scrollTo(0,0));
   await page.waitForFunction(()=>scrollY===0);
   for(const unit of ['eur','percent']){
@@ -86,7 +95,9 @@ try{
     const r=document.createRange();r.selectNodeContents(el);return new Set([...r.getClientRects()].map(box=>Math.round(box.y))).size===1;
    }),'main value fits on one line at '+width+' '+unit);
   }
-  assert.deepEqual(await page.locator('#historyValueLabel,#historyValueAmount,#historyGainLabel,#historyNetFlow,#historyRange').allTextContents(),stable);
+  assert.equal(await page.locator('#historyGainLabel').innerText(),'Seit 23.11.2026');
+  assert.doesNotMatch(await page.locator('#historyCardInfoBody').textContent(),/Anlageergebnis/);
+  assert.deepEqual(await stable.allTextContents(),before);
   await page.evaluate(()=>scrollTo(0,0));
   await page.waitForFunction(()=>scrollY===0);
   const [header,navigation]=await Promise.all([page.locator('#mobileHeader').boundingBox(),page.locator('#mobileNav').boundingBox()]);
@@ -108,7 +119,7 @@ try{
  await page.locator('#chartPeriods [data-open-history-calendar]').click();
  await page.locator('[data-calendar-day="2026-11-25"]').click();
  await page.locator('[data-calendar-day="2026-11-30"]').click();
- assert.equal(await page.locator('#historyGainLabel').innerText(),'Seit 24.11.2026');
+ assert.equal(await page.locator('#historyGainLabel').innerText(),'Anlageergebnis seit 24.11.2026');
  assert.match(await page.locator('#historyNetFlow').innerText(),/1[.]000,00\s*€ Nettozufluss/);
  await page.locator('#compareCapital').check();
  assert.match(await page.locator('#historyChart path[stroke="#708c9a"]').getAttribute('d'),/ H120\.00 V/);
@@ -117,6 +128,25 @@ try{
  assert.match(await page.locator('#performanceBridge').innerText(),/24\.11\.2026.+Ergebnis .1\.100,00/);
  assert.match(await page.locator('#performanceInfo').innerText(),/im Zeitraum[\s\S]*TTWROR[\s\S]*offen[\s\S]*Modified Dietz/);
  assert.doesNotMatch(await page.locator('#performanceInfo').innerText(),/pro Jahr/);
+ // #695: same closing wealth, but an unvalued second delivery leaves only the raw change.
+ for(const gap of [false,true]){
+  await seedPeriod({gap,prices:[['2026-11-23',10000],['2026-11-24',10000],['2026-11-26',10000],['2026-11-29',gap?5200:10400]],
+   flows:[['deposit','2026-11-24',1200],['withdraw','2026-11-26',200]]});
+  await page.goto('http://127.0.0.1:4173/');
+  await page.locator('#mobileNav [data-page=history]').click();
+  await page.locator('[data-range=week]').click();
+  await page.locator('[data-history-unit=eur]').click();
+  assert.match(await page.locator('#historyValueAmount').innerText(),/11\.400,00\s*€/);
+  assert.equal(await page.locator('#historyGainLabel').innerText(),gap?'Seit 23.11.2026':'Anlageergebnis seit 23.11.2026');
+  assert.match(await page.locator('#historyValueChange').innerText(),gap?/^\+1\.400,00\s*€$/:/^\+400,00\s*€$/);
+  assert.match(await page.locator('#historyNetFlow').innerText(),gap?/^Wertänderung \(Geldflüsse offen\)$/:/^\+1\.000,00\s*€ Nettozufluss$/);
+  assert.equal(await page.locator('#compareCapital').isVisible(),!gap);
+  await page.locator('#historyInfoToggle').tap();
+  const info=await page.locator('#historyCardInfoBody').innerText();
+  if(gap)assert.doesNotMatch(info,/Anlageergebnis|[Zz]uflüsse|Abflüsse/);
+  else assert.match(info,/10\.000,00\s*€.+Zuflüsse \(1\.200,00\s*€\) minus Abflüsse \(200,00\s*€\).+Nettozuflüsse \(\+1\.000,00\s*€\).+Anlageergebnis \(\+400,00\s*€\).+29\.11\.2026.+11\.400,00\s*€/);
+  await page.keyboard.press('Escape');
+ }
  await page.evaluate(async()=>{
   const {blankModel,persist,createProvider,createAccount,createPosition}=await import('/src/model.js');
   const {executeTransaction}=await import('/src/transactions.js');

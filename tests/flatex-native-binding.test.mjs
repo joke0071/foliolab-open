@@ -4,7 +4,7 @@ import {blankModel,createProvider,createAccount,createPosition} from '../src/mod
 import {executeTransaction} from '../src/transactions.js';
 import {parseFlatexNativeCSV} from '../src/flatex-native.js';
 import {inspectNativeFlatexSourceIdentities as inspect,bookingOwnership} from '../src/import-identity.js';
-import {reviewNativeFlatexBindings as review,flatexNativeBindingMarkup as markup,flatexNativeMarkup} from '../src/flatex-native-ui.js';
+import {priorFlatexBindings,reviewNativeFlatexBindings as review,flatexNativeBindingMarkup as markup,flatexNativeMarkup} from '../src/flatex-native-ui.js';
 import {nativeFlatexCSV as csv} from './flatex-native-fixture.mjs';
 const D=(rows=[{}])=>parseFlatexNativeCSV(csv('depot',rows)),C=(rows=[{}])=>parseFlatexNativeCSV(csv('account',rows));
 function fixture(){const m=blankModel();m.providers.push(createProvider({id:'p',name:'Flatex Synthetic'}),createProvider({id:'foreign',name:'Other Synthetic'}));for(const [id,type,providerId]of [['d1','securities','p'],['d2','securities','p'],['c1','checking','p'],['s1','savings','p'],['w1','wallet','p'],['x1','exchange','p'],['f1','securities','foreign']])m.accounts.push(createAccount({id,name:id,type,providerId},m));m.positions.push(createPosition({id:'asset',providerId:'p',accountId:'d1',name:'Synthetic asset',kind:'etf',quantity:0,price:1},m));return m;}
@@ -48,4 +48,16 @@ test('context paging, hostile source/account labels and existing source statuses
 test('review is deeply immutable and never freezes or changes portfolio/source/assignment inputs',()=>{
  const m=fixture(),ids=inspect([D()]),bindings=confirmed(m,ids),before=JSON.stringify([m,ids,bindings]),r=review(m,ids,bindings);assert.ok(Object.isFrozen(r.contexts[0].options[0]));assert.ok(Object.isFrozen(r.rows[0].reasons));assert.throws(()=>{r.contexts[0].confirmed=false;},TypeError);assert.equal(JSON.stringify([m,ids,bindings]),before);assert.equal(Object.isFrozen(m.accounts[0]),false);assert.equal('commit' in r,false);
  assert.throws(()=>review(m,{...ids}));assert.throws(()=>review({...m,accounts:[m.accounts[0],m.accounts[0]]},ids));
+});
+
+test('only unchanged, unique native evidence suggests an account and still needs confirmation',()=>{
+ const m=fixture(),ids=inspect([D()]),b=seed(m,ids),key=ids.rows[0].sourceId;
+ const suggested=priorFlatexBindings(m,ids);
+ assert.deepEqual(suggested,{[key]:{accountId:'d1'}});
+ assert.equal(review(m,ids,suggested).rows[0].status,'unconfirmed');
+ for(const docs of [[D(),D()],[D([{9:'12'}])],[D([{}, {8:'NEW'}])],[D([{8:'NEW'},{}])]])
+  assert.deepEqual(priorFlatexBindings(m,inspect(docs)),{});
+ const duplicate={...structuredClone(b),id:'second'};
+ m.bookings.push(duplicate);assert.deepEqual(priorFlatexBindings(m,ids),{});m.bookings.pop();
+ b.notes='Corrected';assert.deepEqual(priorFlatexBindings(m,ids),{});
 });

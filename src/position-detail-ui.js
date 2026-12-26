@@ -1,3 +1,4 @@
+import {observedHoldings} from './holding-observations.js';
 import {exact,units,div} from './decimal.js';
 import {importedPositions} from './csv-holdings.js';
 import {positionValuation,grossPositionValueExact} from './fx-state.js';
@@ -70,6 +71,7 @@ export function positionResults(p,model,{includeBasis=false}={}){
   }});
   if(!replay.ok)return result;
   if(known&&!pending.size)result.realized=exact(realized);
+  if(p.journalQuantity)return result;
   const costs=replay.costs.get(p.id),qty=units(p.quantityExact??p.quantity);
   if(!costs||qty<=0n||costs.costBasisExact==null||costs.lots.some(lot=>lot.costBasisExact==null)||
      costs.lots.reduce((sum,lot)=>sum+units(lot.quantityExact),0n)!==qty)return result;
@@ -90,8 +92,9 @@ function resultMarkup(p,model,esc,money){
   const percent=new Intl.NumberFormat('de-AT',{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2});
   const label=(amount,total)=>amount!=null&&total!=null&&units(total)>0n?
    esc(percent.format(Number(exact(div(units(amount),units(total)))))):'offen';
-  const incomplete=model.positions.some(hasMissingPositionValue)||model.journalEntries.some(e=>e.status==='unresolved-clearing');
-  const total=incomplete?null:positionValuation(model.positions).totalExactEUR;
+  const {positions}=observedHoldings(model);
+  const incomplete=positions.some(hasMissingPositionValue)||model.journalEntries.some(e=>e.status==='unresolved-clearing');
+  const total=incomplete?null:positionValuation(positions).totalExactEUR;
   ratios='<p class="position-detail-note" data-csv-ratios>'+(missingBasis?'':'Buchgewinn in % · '+label(bookGain,basisExact)+' · ')+
    'Depotgewicht · '+label(incomplete?null:grossPositionValueExact(p),total)+'</p>';
  }
@@ -145,7 +148,11 @@ export function positionDetailMarkup(p,model,{esc,money,quant,precise=false}){
   '</div></details>';
  const statement=p.depotStatement;
  const opening=statement?'<p class="position-detail-note">'+esc('Flatex · bestätigter Depotauszug vom '+calendarDateLabel(statement.date)+' · '+exactQuantityLabel(statement.quantity)+' Stück · Bewertungskurs '+exactQuantityLabel(statement.price)+' EUR')+'</p>':'';
- return meta+opening+resultMarkup(p,model,esc,money)+economic+'<p class="position-detail-source">Kursquelle: '+quote+date+'</p>'+
+ const observation=p.observation?'<p class="position-detail-note">'+
+  esc('Bestandsnachweis vom '+calendarDateLabel(p.observation.asOf)+' · '+exactQuantityLabel(p.observation.quantityExact)+
+   (p.journalQuantity?' · Journal '+exactQuantityLabel(p.journalQuantity)+' · Historie und Einstand offen.':'')+
+   (p.observationConflict?' Spätere Änderungen prüfen. Angezeigt wird der Journalbestand.':''))+'</p>':'';
+ return meta+observation+opening+resultMarkup(p,model,esc,money)+economic+'<p class="position-detail-source">Kursquelle: '+quote+date+'</p>'+
    valuationEvidenceLabels(p).map(label=>'<p class="position-detail-note">'+esc(label)+'</p>').join('')+
    quoteCredit+positionChartTools(p,model,esc)+(needsOwnChart?'<div class="position-history-plot" role="status">Historische Daten werden geprüft …</div>':noMarketChart)+bookingHistory;
 }

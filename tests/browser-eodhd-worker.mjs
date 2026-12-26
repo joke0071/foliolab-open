@@ -39,6 +39,10 @@ try{
  assert.equal(await page.locator('#marketWorkerSetup').evaluate(el=>el.open),true);
  assert.equal(await page.locator('#marketWorkerSetup').textContent().then(x=>x.includes('Eigener EODHD-Kursdienst')),true);
  await page.locator('#optionalConnections').evaluate(el=>el.open=true);await page.locator('#marketWorkerSetup').evaluate(el=>el.open=true);
+ const tokenHint=page.locator('#eodhdWorkerTokenHint');
+ assert.ok(await tokenHint.isVisible(),'Show the token format before the first input');
+ assert.match(await tokenHint.innerText(),/MARKET_ACCESS_TOKEN.*24 bis 128 Zeichen.*A–Z, a–z, 0–9, _ oder -/);
+ assert.equal(await page.locator('[name="eodhdWorkerAccessToken"]').getAttribute('aria-describedby'),'eodhdWorkerTokenHint');
  await page.locator('#marketSettings').evaluate(el=>el.open=true);
  await page.locator('[name="securitySource"]').selectOption('eodhd');
  await page.locator('[name="eodhdWorkerEndpoint"]').fill('https://my-owned-worker.workers.dev');

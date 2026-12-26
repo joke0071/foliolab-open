@@ -337,8 +337,13 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   const download=await downloadPromise;
   assert.match(download.suggestedFilename(),/^foliolab-backup-/);
   await download.delete();
-  await showDrive({connected:false});
-  assert.equal(await page.locator('#headBackup').innerText(),'Backup gesichert');
+  await page.setViewportSize({width:360,height:850});
+  for(const status of [{configured:false,connected:false},{connected:false,error:true}]){
+   await showDrive(status);
+   assert.equal(await page.locator('#headBackup').innerText(),'Backup erstellt');
+   assert.match(await page.locator('#headLocalBackup').getAttribute('aria-label'),/^Backup erstellt · Zum Download erstellt am /);
+   assert.match(await page.locator('#backupStatus').innerText(),/Prüfe, ob du die Datei sicher abgelegt hast/);
+  }
   const configured=['Kurse 4/4','Chains 2/3','Worker 2/2','30 Min.'];
   await checkWidths(configured,'lokal',['ok','ok','idle'],'attention');
   // Each scenario gets a new document so rapid synthetic navigation stays
@@ -349,6 +354,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   await showDrive({lastBackupAt,due:true});
   assert.equal(await page.locator('#systemBackupStrip').getAttribute('data-tone'),'attention');
   await showDrive({lastBackupAt});
+  assert.equal(await page.locator('#headBackup').innerText(),'Backup gesichert');
+  assert.match(await page.locator('#headLocalBackup').getAttribute('aria-label'),/^Backup gesichert · /);
   assert.match(await page.locator('#headDriveStorage').getAttribute('aria-label'),/aktuell gesichert/);
   assert.equal(await page.locator('#installButtonMobile').getAttribute('aria-haspopup'),'dialog');
   await page.locator('#headLocalBackup').tap();

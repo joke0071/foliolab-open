@@ -1,10 +1,11 @@
+import {retainsObservations} from './holding-observations.js';
 import {previewImportBatchUndo,recordImportBatch} from './import-batch-undo.js';
 import {prepareLinkedPortfolioRemoval,preparePortfolioRemoval} from './portfolio-removal.js';
 import {assertFlatexSettlementOwnershipTransition,sourceDigest} from './import-identity.js';
 import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
 import {withoutRetiredSettings,retiredSettingsPresent} from './retired-providers.js';
-import {blankModel, backup, safeImport, migratePortfolio, STORE_KEY,defaultSettings} from './model.js';
+import {blankModel, backup, safeImport, migratePortfolio, storedPortfolioError, STORE_KEY,defaultSettings} from './model.js';
 
 // Transactional canonical portfolio storage; legacy staging remains explicit.
 export const PORTFOLIO_DB = 'foliolab-open-portfolio';
@@ -207,8 +208,15 @@ function assertRecord(record) {
   // accepted or overwritten. Preserve its original IndexedDB bytes.
   if(record.settings!==undefined&&record.settings!==null)portableSettings(record.settings);
   if(record.raw !== null){
-    try{migratePortfolio(JSON.parse(record.raw));}
-    catch{throw Error('Gespeicherte Portfolio-Daten sind beschädigt. Keine Änderungen vorgenommen.');}
+    let data;
+    try{
+      data=JSON.parse(record.raw);
+      migratePortfolio(data);
+      return data;
+    }
+    catch{
+      throw storedPortfolioError(data,Error('Gespeicherte Portfolio-Daten sind beschädigt. Keine Änderungen vorgenommen.'));
+    }
   }
 }
 
@@ -339,7 +347,7 @@ export function commitPortfolioRecord(db, {
       try {
         let current = request.result ?? null;
         if(!current&&initialKeys?.result)throw Error('Unvollständiger IndexedDB-Datenstand. Keine automatische Übernahme.');
-        assertRecord(current);
+        const baseline=assertRecord(current);
         const revision = current?.revision ?? null;
         const undoEntries = bookingUndoEntries(current);
         const lastOperation=undoEntries.at(-1);
@@ -372,7 +380,7 @@ export function commitPortfolioRecord(db, {
           if (!current?.raw) throw Error('Gespeichertes Portfolio fehlt.');
           const before = safeImport(importBaseline ?? JSON.parse(current.raw));
           if (trackImportBatch) {
-            const draft = recordImportBatch(before,importDraft,{...bookingOperation,createdAt:Date.now()});
+            const draft = recordImportBatch(before,safeImport(importDraft),{...bookingOperation,createdAt:Date.now()});
             portable = backup(draft,{includeHistory:true});
           } else {
             const preview = previewImportBatchUndo(before,reverseImportBatchId);
@@ -384,6 +392,9 @@ export function commitPortfolioRecord(db, {
         if (revision === Number.MAX_SAFE_INTEGER) {
           throw new Error('Speicherrevision kann nicht weiter erhöht werden.');
         }
+        if(baseline?.holdingObservations&&portable&&(bookingOperation||csvImport!==null)&&
+           !retainsObservations(baseline,JSON.parse(portable)))
+          throw Error('Vorhandene Bestandsnachweise würden verloren gehen.');
         let result=csvImport===null?null:current?.csvImport;
         if(csvImport){
           const expected=csvImport.state==='committed'?'pending':'committed';

@@ -1,8 +1,7 @@
 import {annualFixture} from './annual-overview-fixture.mjs';
 import {readSharedImportFiles,draftSharedImportIdentity} from '../src/shared-import.js';
 
-export function annualSourceCoverageFixture(){
- const {model}=annualFixture();
+export function annualSourceCoverageFixture(model=annualFixture().model){
  model.settings.autoRefresh=false;
  const {documents}=readSharedImportFiles([{name:'synthetic-coverage.csv',text:
   'Date,Type,ISIN,Quantity,Unit Price,Currency,Order ID\n'+

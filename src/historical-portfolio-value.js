@@ -4,6 +4,34 @@ import {importedPositions} from './csv-holdings.js';
 import {historicalFxIndex,historicalJournalReplay,projectHistoricalPosition} from './historical-position-value.js';
 import {units,exact} from './decimal.js';
 import {valueSign} from './defi.js';
+import {calendarDateLabel} from './format.js';
+import {validateHoldingObservations} from './holding-observations.js';
+
+// Only W07 identities with no dated inventory or movements can be outside
+// the earlier scope. A backfilled journal takes precedence over that shortcut.
+function earlierScope(model,replay){
+ if(!model.holdingObservations||!replay?.ok)return;
+ validateHoldingObservations(model);
+ const ids=new Set();
+ let cutoff;
+ for(const {positionId,asOf} of model.holdingObservations){
+  const line=replay.timeline.get(positionId),opening=line?.opening;
+  if(!opening||opening.asOf||opening.setupObservation||opening.quantityExact!=='0'||
+     line.days.length||line.undatedOpening||line.missingBookingJournal)continue;
+  ids.add(positionId);
+  if(!cutoff||asOf<cutoff)cutoff=asOf;
+ }
+ if(ids.size)return {ids,cutoff};
+}
+
+// Opt in only for the historical chart and returns. Keep the aggregate,
+// its missing quantities and all later valuation gaps intact.
+export function evidencedClose(day){
+ if(!day.priorScope)return day;
+ return {...day,portfolioCoverage:day.coverage,coverage:'reconstructed',totalEURExact:day.priorScope.totalEURExact,
+  scopeLabel:'Belegter Teilbestand vor dem '+calendarDateLabel(day.priorScope.before)+' · Gesamtportfolio offen',missing:[]};
+}
+
 export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCurrency={},dailyThrough=null}={}){
  const sources=[...Object.values(model.priceHistories??{}),...Object.values(histories)];
  const evidenceDays=[
@@ -38,6 +66,7 @@ export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCu
  const walletDaysCache=new Map(),fxIndex=historicalFxIndex(model,{histories,fxByCurrency});
  const metrics=dailyThrough&&calendar.length?dailyJournalMetrics(model,calendar):null;
  const quantityReplay=metrics?metrics.replay:model.positions.some(p=>!p.wallet?.enabled)?historicalJournalReplay(model):null;
+ const earlier=earlierScope(model,quantityReplay);
  const projections=new Map(model.positions.map(p=>[p.id,projectHistoricalPosition(model,p.id,{
   dates:calendar,marketHistory:histories[p.id]??null,fxIndex,walletDaysCache,quantityReplay,
  }).rows]));
@@ -62,7 +91,10 @@ export function projectHistoricalPortfolio(model,{dates=null,histories={},fxByCu
   // A collection of closed positions is not a zero valuation of the
   // remaining holdings when every real exposure is unpriced.
   const known=components.length&&(!metrics||complete||components.some(c=>c.quantityExact!=='0'));
-  return {date,...metrics?.at(date,complete,components),totalEURExact:complete?exact(sum):null,
+  const scoped=earlier&&date<earlier.cutoff&&known&&missing.length===earlier.ids.size&&
+   missing.every(x=>earlier.ids.has(x.positionId)&&x.valuation?.quantityExact===null);
+  return {date,...metrics?.at(date,complete,components),
+   ...(scoped?{priorScope:{before:earlier.cutoff,totalEURExact:exact(sum)}}:{}),totalEURExact:complete?exact(sum):null,
    partialEURExact:known?exact(sum):null,coverage:complete?'reconstructed':'partial',components,missing};
  });
  return {days};
@@ -76,7 +108,7 @@ export function historicalWealthView(model,basis='auto',{today=new Date().toISOS
    dailyThrough:native?today:null});
  }
  catch(error){return {samples:[],label:'Bewertung offen',basis:'unavailable',projection:{days:[]},reason:error.message};}
- const complete=projection.days.filter(day=>day.totalEURExact!==null);
+ const complete=projection.days.map(evidencedClose).filter(day=>day.totalEURExact!==null);
  const partial=projection.days.filter(day=>day.partialEURExact!==null);
  const usePartial=basis==='partial'||!complete.length;
  const rows=usePartial?partial:complete;
@@ -88,9 +120,9 @@ export function historicalWealthView(model,basis='auto',{today=new Date().toISOS
   breakBefore:index>0&&(indexes.get(row.date)!==indexes.get(rows[index-1].date)+1||
    usePartial&&(scope(row)!==scope(rows[index-1])||row.coverage==='partial'||rows[index-1].coverage==='partial')),
   detail:usePartial?'Bekannte Teilsumme · '+row.missing.map(item=>item.reason).slice(0,3).join(' · '):
-   'Bewertet aus belegten Beständen und Kursen',
+   row.scopeLabel||'Bewertet aus belegten Beständen und Kursen',
  }));
- return {samples,label:!samples.length?'Bewertung offen':usePartial?'Bekannte Teilsumme':'Belegte Bestände und Kurse',
+ return {samples,label:!samples.length?'Bewertung offen':usePartial?'Bekannte Teilsumme':samples[0].scopeLabel||'Belegte Bestände und Kurse',
   basis:!samples.length?'unavailable':usePartial?'partial':'reconstructed',projection,
   reason:projection.days.flatMap(day=>day.missing)[0]?.reason??''};
 }

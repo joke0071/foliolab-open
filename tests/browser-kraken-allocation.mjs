@@ -1,4 +1,4 @@
-import {openCSVFromBookings,undoFromBookings,selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {openCSVFromBookings,undoFromBookings,reconcileOriginals} from './csv-format-browser-fixture.mjs';
 /** Actual five-provider UI, canonical IDB commit and independent synthetic oracles. */
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
@@ -14,8 +14,8 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const ready=()=>page.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const read=()=>page.evaluate(async()=>{const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readPortfolioRecord(db);}finally{db.close();}});
  const open=async(reverse=false,missingOpening=false)=>{
-  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await openCSVFromBookings(page);await selectCSVFormat(page,'shared');
-  await page.locator('[data-shared=files]').setInputFiles((reverse?[{name:'Synthetic reversed.csv',text:allocationSource([...allocationOracle.rows].reverse())},...f.files]:f.files).map(file=>({name:file.name,mimeType:'text/csv',buffer:Buffer.from(file.text)})));
+  await page.locator('#mobileNav [data-page=bookings]:visible,#sidebarNav [data-page=bookings]:visible').click();await openCSVFromBookings(page);
+  await reconcileOriginals(page,(reverse?[{name:'Synthetic reversed.csv',text:allocationSource([...allocationOracle.rows].reverse())},...f.files]:f.files).map(file=>({name:file.name,mimeType:'text/csv',buffer:Buffer.from(file.text)})));
   await page.locator('[data-shared=files-status]').filter({hasText:'Dateien erkannt'}).waitFor();
   await page.locator('[data-shared=kraken] details>summary').first().click();
   for(const [key,id]of Object.entries(f.assignments))await page.locator('[data-kraken-binding="'+key+'"]').selectOption(id);

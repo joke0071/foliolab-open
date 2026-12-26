@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture,economic} from './shared-import-fixture.mjs';
-import {readSharedImportFiles,previewSharedImport,confirmSharedImport,draftSharedImportIdentity,planBookingFileSelection} from '../src/shared-import.js';
+import {bitpandaCreditFile,bitpandaCreditRow,bitpandaCreditWallet} from './p0-multi-csv-fixture.mjs';
+import {initialDepositReview,previewInitialDeposits,approveInitialDeposits,sharedImportSources,sharedSourceKey,
+ mixedReviewTargets,selectedSourceConflict,readSharedImportFiles,previewSharedImport,confirmSharedImport,draftSharedImportIdentity,planBookingFileSelection} from '../src/shared-import.js';
 import {inspectCSVBytes} from "../src/csv-intake.js";
 import {ap02SmallFiles,ap02LargeFiles,ap02Defects} from "./ap02-intake-fixture.mjs";
 import {krakenCSV} from "./kraken-ledger-fixture.mjs";
@@ -12,6 +14,163 @@ import {csvUndoReceipt,undoCSV} from '../src/csv-batch.js';
 import {importCSV} from '../src/csv-import.js';
 const expected={wallet:'0.0248',p0:'100',p1:'3',p2:'0.00000083',bp0:'3.1',bp1:'99',etf:'2',cash:'78.25'};
 const perms=a=>a.length?a.flatMap((v,i)=>perms(a.filter((_,j)=>i!==j)).map(p=>[v,...p])):[[]];
+test('joint review requires distinct provider groups and matching targets, including on portable replay',()=>{
+ const {m,files,choices}=fixture(),initial=JSON.stringify(m);
+ const sources=readSharedImportFiles([0,2,4,6,8,9].map(i=>files[i]));
+ const docs=sources.documents;
+ assert.equal(planBookingFileSelection(m,docs,{}).count,2);
+ assert.equal(mixedReviewTargets(m,docs),true);
+ assert.equal(mixedReviewTargets(blankModel(),docs),false);
+ assert.equal(mixedReviewTargets({...m,walletHistory:undefined},docs),false);
+ assert.equal(mixedReviewTargets(m,docs.slice(0,2)),false); // Bittr and Ledger share a single ownership check.
+ assert.equal(mixedReviewTargets(m,docs.slice(-2)),false); // Depot and cash are one provider.
+ assert.equal(mixedReviewTargets(m,docs.slice(2,4)),true);
+ assert.equal(mixedReviewTargets({...m,positions:m.positions.filter(p=>p.kind==='etf')},docs.slice(2,4)),false);
+ const plan=previewSharedImport(m,sources,choices);
+ const draft=confirmSharedImport(m,sources,choices,plan,{confirmed:true,backupConfirmed:true});
+ const restored=safeImport(JSON.parse(backup(draft,{includeHistory:true})));
+ assert.equal(mixedReviewTargets(restored,[...docs].reverse()),true);
+ assert.equal(previewSharedImport(restored,sources,choices).changed,false);
+ assert.equal(JSON.stringify(m),initial);
+});
+test('mixed dispatch preserves the journal credit proof and requires all provider streams',async()=>{
+ const {bitpandaCreditWallet,bitpandaCreditFile,bitpandaDependentPurchase,kraken}=await import('./p0-multi-csv-fixture.mjs');
+ const docs=files=>readSharedImportFiles(files.map(({name,buffer})=>({name,bytes:buffer}))).documents;
+ const credit=docs([bitpandaCreditFile(),kraken(false)]);
+ const trade=docs([bitpandaCreditFile([bitpandaDependentPurchase]),kraken(false)]);
+ const {m,files}=fixture();
+ for(const model of [bitpandaCreditWallet(),m]){
+  const before=JSON.stringify(model);
+  assert.equal(mixedReviewTargets(model,credit),false);
+  const offer=planBookingFileSelection(model,credit,{}).findings.find(f=>f.fiatCredit).fiatCredit;
+  assert.deepEqual([offer.gross,offer.fee,offer.net],['100.75','0.25','100.5']);
+  assert.equal(JSON.stringify(model),before);
+ }
+ assert.equal(mixedReviewTargets(m,trade),true);
+ assert.equal(mixedReviewTargets(bitpandaCreditWallet(),trade),false);
+ for(const id of ['p0','p1','bp0','bp1']){
+  // The other exchange still has both ETH and EUR. Neither can fill this gap.
+  const model={...m,positions:m.positions.filter(p=>p.id!==id)};
+  assert.equal(mixedReviewTargets(model,trade),false);
+ }
+ const earn={name:'earn.csv',buffer:Buffer.from(krakenCSV([{txid:'SYN-EARN',refid:'SYN-REWARD',type:'earn',subtype:'reward',
+  asset:'ETH',wallet:'earn',amount:'1',fee:'0',balance:'1',feecurrency:'ETH'}]))};
+ const dual=docs([bitpandaCreditFile([bitpandaDependentPurchase]),kraken(false),earn]);
+ assert.equal(mixedReviewTargets(m,dual),false);
+ const conflicting=readSharedImportFiles([files[4],{name:'changed.csv',text:files[4].text.replace('spot,-100','spot,-101')}]).documents;
+ assert.equal(mixedReviewTargets(m,[credit[0],...conflicting]),true,'conflicting sources stay in the shared rejection path');
+});
+test('mixed EUR credit proof stays in the journal only with a verified Kraken FX fee leg',async()=>{
+ const {fxFile,fxFunding,fxConversion}=await import('./kraken-fiat-exchange-fixture.mjs');
+ const inspect=({name,buffer})=>inspectCSVBytes(buffer,{name});
+ const model=planBookingFileSelection(bitpandaCreditWallet(),[inspect(fxFile(fxFunding))],{}).draft;
+ const before=JSON.stringify(model),credit=inspect(bitpandaCreditFile([bitpandaCreditRow])),fx=inspect(fxFile());
+ for(const docs of [[credit,fx],[fx,credit]]){
+  assert.equal(mixedReviewTargets(model,docs),false);
+  const plan=planBookingFileSelection(model,docs,{});
+  assert.equal(plan.count,1);
+  assert.equal(plan.draft.journalEntries.find(j=>j.krakenFiatExchange).krakenFiatExchange.fee,'0.025');
+  assert.equal(plan.findings.length,1);
+  const {gross,fee,net}=plan.findings[0].fiatCredit;
+  assert.deepEqual([gross,fee,net],['100.75','0.25','100.5']);
+ }
+ const [eur,usd,fee]=fxConversion;
+ for(const rows of [[eur,usd],[eur,usd,{...fee,amount:'-0.026'}],[eur,usd,{...fee,txid:eur.txid}]]){
+  assert.equal(mixedReviewTargets(model,[credit,inspect(fxFile(rows))]),true);
+ }
+ assert.equal(mixedReviewTargets(model,[inspect(bitpandaCreditFile()),fx]),true);
+ assert.equal(mixedReviewTargets(model,[credit,inspect(fxFile([...fxFunding,...fxConversion]))]),true);
+ const changed=inspect(bitpandaCreditFile([{...bitpandaCreditRow,'Amount Fiat':'101.75','Amount Asset':'101.5'}]));
+ assert.equal(mixedReviewTargets(model,[credit,fx,changed]),true);
+ assert.equal(JSON.stringify(model),before);
+});
+test('missing targets cannot turn contradictory selected receipts into a partial journal import',async()=>{
+ const {bitpandaCreditWallet,bitpandaCreditFile,bitpandaCreditRow,kraken,depot,csvFile}=await import('./p0-multi-csv-fixture.mjs');
+ const {original,duplicate,foreign,otherBranch}=await import('./ap43-rd2-identity-fixture.mjs');
+ const docs=files=>files.map(({name,buffer})=>inspectCSVBytes(buffer,{name}));
+ const model=bitpandaCreditWallet(),before=JSON.stringify(model);
+ const credit=bitpandaCreditFile(),edit={...bitpandaCreditRow,'Amount Fiat':'101.75','Amount Asset':'101.5'};
+ const changed={...bitpandaCreditFile([edit]),name:'changed.csv'};
+ for(const [other,count] of [[[kraken(false),depot],5],[[kraken(false,'USD')],4]]){
+  const valid=docs([credit,...other]);
+  assert.equal(mixedReviewTargets(model,valid),false);
+  const journal=planBookingFileSelection(model,valid,{});
+  assert.equal(journal.count,count);
+  assert.ok(journal.findings.some(f=>f.fiatCredit));
+  for(const files of [[credit,changed,...other],[...other,changed,credit]]){
+   const inputs=docs(files);
+   assert.equal(mixedReviewTargets(model,inputs),true);
+   const conflict=selectedSourceConflict(inputs);
+   assert.equal(conflict.nativeId,bitpandaCreditRow['Transaction ID']);
+   assert.equal(conflict.line,4);
+  }
+ }
+ // Keep existing explicit partial reviews, provider namespaces and separate fills.
+ const fill=id=>csvFile(id+'.csv',nativeFlatexCSV('depot',[{5:'1',8:id}]));
+ for(const [files,count] of [[[original,otherBranch],1],[[original,duplicate,foreign],3],
+  [[fill('A'),fill('B'),kraken(false)],6],[[bitpandaCreditFile([bitpandaCreditRow,edit]),kraken(false,'USD'),depot],5]]){
+  const inputs=docs(files);
+  assert.equal(mixedReviewTargets(model,inputs),false);
+  assert.equal(planBookingFileSelection(model,inputs,{}).count,count);
+ }
+ assert.equal(JSON.stringify(model),before);
+});
+function depositDocuments(kraken={},bitpanda={}){
+ const rows=[1,2,3].map(n=>({...bitpandaCreditRow,'Transaction ID':'BP-'+n,Timestamp:'2025-01-0'+n+'T02:00:00.000Z',
+  'Amount Fiat':'50','Amount Asset':'50',Fee:'0','Fee asset':'EUR','Fee percent':'0',Spread:'0','Spread Currency':'EUR',
+  'Asset market price currency':'EUR','Tax Fiat':'0',...(n===2?bitpanda:{})}));
+ const text=krakenCSV([{txid:'K-1',refid:'deposit-1',type:'deposit',subtype:'',subclass:'fiat',asset:'EUR',wallet:'spot',
+  amount:'100',balance:'100',fee:'0',feeusd:'0',feecurrency:'EUR',...kraken}]);
+ return readSharedImportFiles([{name:'k.csv',text},{name:'bp.csv',bytes:bitpandaCreditFile(rows).buffer}]).documents;
+}
+test('first deposits require explicit zero costs and consistent currencies on every row',()=>{
+ const good=depositDocuments({feeusd:'0.00'},{'Fee percent':'0.0'});
+ for(const model of [blankModel(),bitpandaCreditWallet()]){
+  assert.equal(initialDepositReview(model,good),'first');
+  const exclude=docs=>{
+   assert.equal(initialDepositReview(model,docs),undefined);
+   assert.equal(previewInitialDeposits(model,docs),undefined);
+  };
+  for(const docs of [depositDocuments({},{'Fee percent':'1'}),depositDocuments({feeusd:'0.5'})]){
+   assert.equal(mixedReviewTargets(model,docs),false);
+   assert.equal(planBookingFileSelection(model,docs,{}).baseline,JSON.stringify(model));
+  }
+  for(const key of ['Fee percent','Fee','Spread','Tax Fiat'])for(const value of ['1','','-','?'])exclude(depositDocuments({},{[key]:value}));
+  for(const key of ['Fee asset','Spread Currency','Asset market price currency'])for(const value of ['USD','','-'])exclude(depositDocuments({},{[key]:value}));
+  for(const key of ['feeusd','fee'])for(const value of ['0.5','','-','?'])exclude(depositDocuments({[key]:value}));
+  for(const feecurrency of ['USD','','-'])exclude(depositDocuments({feecurrency}));
+  for(const type of ['buy','reward'])exclude(depositDocuments({},{'Transaction Type':type}));
+  for(const type of ['trade','earn'])exclude(depositDocuments({type}));
+ }
+});
+test('initial approval and confirmation compare the receipt with the verified journal, never display balances',()=>{
+ const m=blankModel(),docs=depositDocuments(),sources=sharedImportSources(docs);
+ const review=previewInitialDeposits(m,docs),before=JSON.stringify(m);
+ const choices={external:true,opening:true,closing:'150'},wrong={...choices,closing:'123'};
+ const consent={confirmed:true,backupConfirmed:true};
+ assert.deepEqual(review.balances,{kraken:'100',bitpanda:'150'});
+ review.balances.bitpanda='123';
+ assert.throws(()=>approveInitialDeposits(m,sources,review,wrong),/Endbestand/);
+ const plan=approveInitialDeposits(m,sources,review,choices);
+ review.balances.bitpanda='124';
+ assert.throws(()=>confirmSharedImport(m,sources,wrong,plan,consent),/erneut bestätigen/);
+ assert.throws(()=>confirmSharedImport(m,sources,wrong,{...plan,choiceKey:sharedSourceKey(wrong)},consent),/Endbestand/);
+ const modified=structuredClone(plan);
+ modified.simulated.positions.find(p=>p.quantityExact==='150').quantityExact='123';
+ assert.throws(()=>confirmSharedImport(m,sources,choices,modified,consent),/Entwurf geändert/);
+ const result=confirmSharedImport(m,sources,choices,plan,consent);
+ assert.deepEqual(result.positions.map(p=>p.quantityExact).sort(),['100','150']);
+ assert.equal(result.bookings.length,4);assert.equal(JSON.stringify(m),before);
+ const restored=safeImport(JSON.parse(backup(result,{includeHistory:true})));
+ assert.equal(previewInitialDeposits(restored,docs).journal.count,0);
+ for(const change of [{refid:'other'},{amount:'110',balance:'110'}]){
+  for(const feeusd of ['0','0.5','']){
+   const disputed=depositDocuments({...change,feeusd});
+   assert.equal(initialDepositReview(restored,disputed),'conflict');
+   assert.throws(()=>previewInitialDeposits(restored,disputed),/Ledger-ID/);
+  }
+ }
+});
 test('picker plan offers a documented Flatex occurrence without another financial event',async()=>{
  const {fixture:flatex}=await import('./flatex-net-fixture.mjs');
  const {prepareFlatexNetPreview}=await import('../src/flatex-net-settlement.js');

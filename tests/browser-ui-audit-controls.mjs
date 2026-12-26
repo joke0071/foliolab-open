@@ -11,6 +11,16 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
  const ctx=await browser.newContext({viewport:{width:390,height:900},ignoreHTTPSErrors:Boolean(proxy)});
  await ctx.addInitScript({content:readFileSync(new URL('../node_modules/axe-core/axe.min.js',import.meta.url),'utf8')});
  const p=await ctx.newPage(),errors=[],scans=[];p.on('pageerror',e=>errors.push(e.message));
+ await ctx.addInitScript(()=>{
+  window.auditWrites=0;
+  for(const key of ['put','add','delete','clear']){
+   const original=IDBObjectStore.prototype[key];
+   IDBObjectStore.prototype[key]=function(...args){window.auditWrites++;return original.apply(this,args);};
+  }
+ });
+ const transfers=[];
+ ctx.on('request',r=>{if(r.method()!=='GET'||new URL(r.url()).origin!==new URL(base).origin)transfers.push(r.method());});
+ p.on('filechooser',()=>transfers.push('filechooser'));
  const ready=()=>p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
  const nav=async page=>p.locator((await p.locator('#mobileNav').isVisible()?'#mobileNav':'#sidebarNav')+' [data-page='+page+']').click();
  const record=()=>p.evaluate(async()=>{const {openPortfolioDB,readUnverifiedRecord}=await import('/src/atomic-storage.js');const db=await openPortfolioDB();try{return await readUnverifiedRecord(db);}finally{db.close();}});
@@ -20,6 +30,50 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
   assert.ok(boxes.every(r=>r.width>=44&&r.height>=44),'real44px targets '+JSON.stringify(boxes));
   for(const [i,a]of boxes.entries())for(const b of boxes.slice(i+1))assert.ok(a.right<=b.left+.1||b.right<=a.left+.1||a.bottom<=b.top+.1||b.bottom<=a.top+.1,'distinct nonoverlapping targets '+JSON.stringify({a,b,width:p.viewportSize().width}));
   return boxes;
+ };
+ const dashboardActions=async(filled,before)=>{
+  const writes=await p.evaluate(()=>window.auditWrites);
+  const label=filled?'Positionen aktualisieren':'Portfolio einrichten';
+  const restore='Backup wiederherstellen';
+  const entry=p.locator('#dashboardAddAsset'),backup=p.locator('#dashboardRestore');
+  const ids=nodes=>nodes.map(node=>node.id);
+  assert.deepEqual(await p.locator('#onboarding .btn').evaluateAll(ids),filled?['dashboardRestore']:['dashboardAddAsset','dashboardRestore']);
+  assert.deepEqual(await p.locator('#dashboardPage .dashboard-providers>.btn').evaluateAll(ids),filled?['dashboardAddAsset']:[]);
+  assert.equal(await entry.count(),1);
+  assert.equal(await backup.count(),1);
+  assert.equal(await backup.textContent(),restore);
+  assert.equal(await backup.isVisible(),!filled);
+  assert.ok(await entry.isVisible());
+  assert.equal(await entry.innerText(),label);
+  assert.deepEqual(await p.getByRole('button',{name:/^(Portfolio einrichten|Positionen aktualisieren)$/}).evaluateAll(ids),['dashboardAddAsset']);
+  assert.deepEqual(await p.getByRole('button',{name:restore,exact:true}).evaluateAll(ids),filled?[]:['dashboardRestore']);
+  const quickActions=filled?await p.locator('#onboarding .btn:visible').all():await geometry('#onboarding .btn');
+  assert.equal(quickActions.length,filled?0:2);
+  if(filled){
+   assert.equal(await p.locator('.dashboard-providers>.compact-panel-head + #dashboardAddAsset + #dashboardReview').count(),1);
+   await geometry('#dashboardAddAsset,#dashboardReview,#dashboardPage .link-button');
+  }
+  for(const opener of filled?[entry]:[entry,backup]){
+   const restoring=opener===backup;
+   await opener.focus();await p.keyboard.press('Shift+Tab');await p.keyboard.press('Tab');
+   assert.ok(await opener.evaluate(el=>el===document.activeElement&&el.matches(':focus-visible')));
+   await p.keyboard.press('Enter');
+   assert.equal(await p.locator('dialog[open]').count(),1);
+   const setup=p.locator('#editDialog[open] #setupDialog');
+   assert.ok(await setup.isVisible());
+   assert.equal(await setup.locator('#setupTitle:focus').innerText(),restoring?restore:label);
+   assert.equal(await setup.locator(filled?'#setupAccount':'#setupType').count(),restoring?0:1);
+   assert.equal(await setup.locator('#setupManual summary').isVisible(),!restoring);
+   assert.equal(await setup.locator('[data-setup=csv]').isVisible(),!restoring);
+   assert.equal(await setup.locator('[data-setup=local]').isVisible(),restoring);
+   assert.equal(await setup.locator('[data-setup=drive]').isVisible(),restoring);
+   await setup.getByRole('button',{name:'Abbrechen',exact:true}).click();
+   assert.equal(await p.locator('dialog[open]').count(),0);
+   assert.ok(await opener.evaluate(el=>el===document.activeElement));
+   assert.deepEqual(await record(),before,'dashboard cancel preserves exact record and revision');
+   assert.equal(await p.evaluate(()=>window.auditWrites),writes,'no IndexedDB writes during open and cancel');
+   assert.deepEqual(transfers,[],'no file chooser, upload or external request');
+  }
  };
  const scan=async label=>{
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),label+' page overflow');
@@ -52,9 +106,7 @@ for(const engine of (process.env.UI_QUALITY_ENGINES||'chromium').split(',')){
     for(const page of ['dashboard','history','positions','bookings','more']){
      await nav(page);await scan((filled?'filled':'empty')+' '+page+' '+width);
      if(page==='dashboard'){
-      const quickActions=filled?await p.locator('#onboarding .btn:visible').all():await geometry('#onboarding .btn');
-      assert.equal(quickActions.length,filled?0:2);
-      assert.deepEqual(await p.locator('#onboarding .btn').evaluateAll(xs=>xs.map(x=>x.id)),['dashboardAddAsset','dashboardRestore']);
+      await dashboardActions(filled,before);
       if(!filled){
        assert.equal(await p.locator('#dashboardActionsTitle').innerText(),'Willkommen bei FolioLab');
        assert.equal(await p.locator('#dashboardPage .compact-panel-head .link-button:visible').count(),0,'Empty sections hide jump links');
