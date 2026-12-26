@@ -259,6 +259,13 @@
 <details id="allocationPlan" class="analysis-disclosure" hidden>
   <summary>Zielgewichte · Einzahlung simulieren</summary>
   <div class="allocation-plan-body">
+    <div class="allocation-plan-fields">
+      <label class="field"><span>Plan auswählen</span><select id="allocationPlanMode" autocomplete="off">
+        <option value="legacy">Bisheriger Zielplan</option>
+        <option value="etf">Separater ETF-Plan</option>
+      </select></label>
+    </div>
+    <p id="etfPlanHelp" class="small-help" hidden>Nur ETFs im gewählten Umfang zählen, auch archivierte Bestände. Grundlage sind die angezeigten Bestände und Kurse in EUR. Krypto, Cash und andere Anlagen bleiben außen vor. Der bisherige Zielplan bleibt unverändert.</p>
     <div class="settings-actions">
       <button id="openAllocationSimulation" class="btn outline" type="button" aria-controls="allocationSimulation" aria-expanded="false" hidden>Monatsbetrag verteilen</button>
       <button id="editAllocationPlan" class="btn outline" type="button" aria-controls="allocationPlanEditor" aria-expanded="false">Zielplan anlegen</button>
@@ -269,15 +276,17 @@
     </div>
     <form id="allocationPlanEditor" hidden novalidate>
       <div class="allocation-plan-fields">
-        <label class="field"><span>Zielebene</span><select name="kind"><option value="class">Anlageklassen</option><option value="instrument">Bestätigte Instrumente</option></select></label>
+        <label class="field" data-legacy-plan><span>Zielebene</span><select name="kind"><option value="class">Anlageklassen</option><option value="instrument">Bestätigte Instrumente</option></select></label>
         <label class="field"><span>Geltungsbereich</span><select name="accountId"></select></label>
       </div>
-      <div class="allocation-plan-fields">
+      <div class="allocation-plan-fields" data-legacy-plan>
         <label class="field"><span>Ziel auswählen</span><select name="target"></select></label>
         <button id="addAllocationTarget" class="btn outline" type="button">Ziel hinzufügen</button>
       </div>
+      <p class="small-help" id="etfWeightsHelp" hidden>Trage für jeden ETF ein Ziel ein, auch bei 0 %. Zusammen müssen es 100 % sein. Gespeichert werden nur Kontenumfang und Zielgewichte.</p>
       <div id="allocationTargetWeights"></div>
-      <p class="small-help">Die Zielgewichte müssen zusammen 100 % ergeben. Positionen im gewählten Umfang ohne eingetragenes Ziel haben 0 % Soll.</p>
+      <p class="small-help" id="etfProtection" hidden></p>
+      <p class="small-help" data-legacy-plan>Die Zielgewichte müssen zusammen 100 % ergeben. Positionen im gewählten Umfang ohne eingetragenes Ziel haben 0 % Soll.</p>
       <p id="allocationPlanError" class="small-help" role="alert"></p>
       <div class="settings-actions">
         <button class="btn primary" type="submit">Zielplan speichern</button>
@@ -286,8 +295,13 @@
       </div>
     </form>
     <section id="allocationSimulation" aria-label="Monatsbetrag verteilen" hidden>
-      <label class="field"><span>Monatsbetrag in EUR</span><input id="allocationMonthlyBudget" type="text" inputmode="decimal" maxlength="18" autocomplete="off"></label>
-      <p class="small-help">Einmalige Vorschau auf eine Einzahlung. Hier wird nichts gebucht.</p>
+      <div class="allocation-plan-fields" id="etfBudgetPeriod" hidden>
+        <label class="field"><span>Budget für</span><select id="allocationPeriod">
+          <option value="once">Einmalige Einzahlung</option><option value="month">Einen Monat</option>
+        </select></label>
+      </div>
+      <label class="field"><span id="allocationBudgetLabel">Monatsbetrag in EUR</span><input id="allocationMonthlyBudget" type="text" inputmode="decimal" maxlength="18" autocomplete="off"></label>
+      <p class="small-help">Einmalige Vorschau auf eine Einzahlung. Kein Sparauftrag, Verkauf oder Kauf. Hier wird nichts gebucht.</p>
       <p id="allocationSimulationStatus" class="small-help" role="status" aria-atomic="true"></p>
       <div id="allocationSimulationReport"></div>
       <button id="cancelAllocationSimulation" class="btn outline" type="button">Simulation abbrechen</button>
