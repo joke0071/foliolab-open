@@ -109,7 +109,7 @@ let phase = 'startup';
 try {
   await go('');
   phase = 'service-worker-controller';
-  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
   phase = 'synthetic-storage';
   await page.evaluate(async data => {
     const {PortfolioStorage} = await import('/src/browser-portfolio-storage.js');
@@ -118,6 +118,13 @@ try {
   }, model);
   phase = 'offline';
   await context.setOffline(true);
+  // Firefox interception can preempt the worker. Stop routing only once offline.
+  let externalRequests = 0;
+  context.on('request', request => {
+    const url = new URL(request.url());
+    if (/^https?:$/.test(url.protocol) && url.origin !== base.origin) externalRequests++;
+  });
+  await context.unrouteAll({behavior: 'wait'});
   phase = 'offline-plan-selection';
   await choose();
   phase = 'cache-and-initial-record';
@@ -334,6 +341,7 @@ try {
   assert.equal(undone.data.version, 10);
   assert.equal(undone.data.positions.length, 0);
   assert.equal(undone.revision, imported.revision + 1);
+  assert.equal(externalRequests, 0);
   assert.deepEqual(errors, []);
   console.log('Protected delete-all, regular booking CSV and undo passed');
 } catch (error) {
