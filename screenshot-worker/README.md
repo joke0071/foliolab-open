@@ -1,0 +1,123 @@
+# Screenshot-Worker v1 für FolioLab · deaktiviert
+
+Separates Offline-Paket für [#707](https://github.com/joke0071/foliolab-open/issues/707).
+Basis ist `899fa59526d3bf8386c34bc3231c1704ecc9da8b`. Aus Draft [#709](https://github.com/joke0071/foliolab-open/pull/709)
+gelten [Vertrag](https://github.com/joke0071/foliolab-open/blob/1661d4523333c36d61b34983b0bb7b10735ccc44/docs/SCREENSHOT_API_V1.md)
+und [synthetische Fixtures](https://github.com/joke0071/foliolab-open/blob/1661d4523333c36d61b34983b0bb7b10735ccc44/tests/fixtures/screenshot-v1.json)
+am Commit `1661d4523333c36d61b34983b0bb7b10735ccc44`. Die lokale Kopie hat die Git-Blob-ID
+`38b5b587d37194d52d911c9d5bbb3813b24d8ab2`.
+
+Der Standardexport prüft die Testadresse `https://folio.example.invalid/api/v1/screenshots`
+und sperrt die Verarbeitung. Er ignoriert sämtliche Bindings. Es gibt keinen Schalter zur Aktivierung,
+keine eingerichtete Route, Vorschau, Migration, Zugangsdaten oder Verbindung zur App.
+
+## Serverseitige Bindungen für denselben Handler
+
+`bindServer` in `src/index.js` setzt ausschließlich `createWorker` zusammen. Ein späterer privater
+Einstieg müsste im Request-Kontext nach Freigabe folgende Abhängigkeiten übergeben. Weder der
+Standardexport noch Umgebungsvariablen allein verdrahten sie. Offline prüfbar mit
+`node --test tests/bindings.test.mjs` im Paketverzeichnis.
+
+- `host` als einzelner DNS-Name, `issuer` als HTTPS-Origin ohne abschließenden Schrägstrich,
+  `audience` und `owner` als feste private Kennungen. Keine Ableitung aus der Anfrage.
+- `verifyAccess(token, signal)` und `verifyDevice(token, signal)` müssen die unten genannten
+  Prüfungen tatsächlich durchführen und die geprüften Werte gemäß `src/auth.js` liefern.
+  Beide liefern dieselbe stabile `subject`-Kennung. Nur der Platzhalter `owner` gelangt ins Ledger.
+- `gate` als gemeinsamer SQLite-Durable-Object-Namensraum dieser Instanz mit
+  `getByName('instance')`. `Gate` in `src/gate.js` delegiert `reserve`, `finish` und `alarm` an `Ledger`.
+  Nur `tests/workerd.mjs` bindet die Klasse ein. Produktives Binding und Migration bleiben offen.
+- `upperBound(signal)` muss ohne Bilddaten eine vorsichtige Kostenschätzung liefern, die **jede**
+  zulässige Eingabe abdeckt. `checkPrice` lehnt Schätzungen über 5 US-Cent ab.
+  `apiKey` stammt ausschließlich aus einem Worker-Secret. `transport` ist ein ausdrücklich injizierter
+  Fetch ohne Wiederholung, Weiterleitung oder Inhaltsprotokollierung. Nur der feste Responses-Aufruf
+  erhält den Schlüssel. Die Tests simulieren alle externen Abhängigkeiten.
+
+## Offene Plattformentscheidung
+
+**Welcher autorisierte Zugangsschutz kann auf dem einen HTTPS-Pfad der Web-Origin sowohl die
+Access-Sitzung als auch die separat gekoppelte APK ohne Cookie und Origin zulassen?**
+Vor einer Freigabe müssen beide Zugänge hinter diesem Schutz einschließlich Ablehnungen und gesperrter
+Alternativhosts nachgewiesen sein. Keine Zugriffs-Ausnahme, kein APK-Service-Secret, kein zweiter Host und kein CORS.
+
+- Laut [README](../README.md) liegt `foliolab.pages.dev` hinter Access. [Pages](../_site/_routes.json) bedient
+  derzeit nur den Markt über Functions. Eine [Worker Route](https://developers.cloudflare.com/workers/configuration/routing/routes/)
+  setzt eine aktive Zone und einen proxied DNS-Eintrag voraus. Diese Kontrolle über die Pages-Adresse ist nicht belegt.
+- Eine [Pages Function mit Service Binding](https://developers.cloudflare.com/pages/functions/bindings/#service-bindings)
+  könnte den separaten Worker intern erreichen. Die vorgeschaltete [Access-Policy](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/)
+  muss den Client bereits zulassen. Eine solche Berechtigung für das Gerätetoken ist nicht nachgewiesen.
+  [Service-Tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
+  benötigen ein Geheimnis. Weder ein Alias noch eine zusätzliche Domain allein löst diese Frage.
+
+## Grenzen und Voraussetzungen
+
+- Web erfordert eine verifizierte [Access-Assertion](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/),
+  die exakte Origin und den CSRF-Header. APK erfordert einen getrennt verifizierten Bearer mit Kopplung,
+  Widerrufsprüfung, Instanz, Scope und maximal 900 Sekunden Laufzeit. Beide müssen denselben freigegebenen
+  Nutzer ergeben. Nur synthetische Verifikationsantworten sind vorhanden. Vor Betrieb sind etablierte
+  Signaturprüfung mit Schlüsselrotation, festem Aussteller und Audience sowie ein autorisierter Geräteprüfdienst erforderlich.
+  Keine selbst implementierte Kryptografie und kein Vertrauen in vom Client gelieferte Claims.
+- Ein UTF-8-JSON pro POST, höchstens 2 800 000 Bytes, genau ein kanonisches PNG bis 2 MiB,
+  2048 px je Seite und 4 MP. Das unterstützte Profil ist 8 Bit Graustufen oder RGB mit oder ohne Alpha,
+  nicht verschachtelt, ausschließlich IHDR, IDAT und IEND. Andere Profile werden abgewiesen.
+  Die vollständige Dekodierung prüft Prüfsummen, Zlib-Ende und Zeilenfilter. Nach Entfernung unsichtbarer
+  RGB-Werte gilt das Größenlimit auch für die Neukodierung. Den realen Client-Encoder und das CPU- und
+  Speicherbudget bei parallelen Anfragen vor Betrieb prüfen.
+- Pro Instanz muss **ein** gemeinsames [SQLite-Durable-Object](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
+  die Operationen aus `src/ledger.js` einschließlich Löschalarm ausführen. Die Transaktion prüft Duplikate
+  vor den Limits und reserviert intern immer 50 000 Mikro-USD (5 US-Cent) je Bild.
+  Erst ein synchronisierter Beleg für Nutzer, Versuch, Zeitpunkt, aktiven Platz und vollen Betrag
+  erlaubt den simulierten Aufruf. Höchstens ein laufender Versuch und 16 Starts je gleitenden 60 Sekunden.
+  Das interne Reservierungslimit beträgt 1 USD pro UTC-Tag. Weder die Reserve je Bild noch das
+  Tageslimit garantieren eine Obergrenze für die Anbieterrechnung.
+  Solange der Platz belegt ist, kann kein weiterer Aufruf starten. Die Minutenfrist zählt konservativ
+  ab Abschluss, auch wenn die Bestätigung der Reservierung verzögert eintrifft. Dadurch kann die
+  Begrenzung länger greifen und auch vor Versand abgebrochene Versuche mitzählen.
+  Nur bei bestätigter Reservierung und nachweislichem Stopp vor Aufruf des Transports wird der Betrag
+  freigegeben. Ab dem Aufruf und bei ungewissem Ausgang bleibt er voll angerechnet, auch bei einem
+  synchronen Fehler oder Abbruch. Eine spätere Freigabe ist ausgeschlossen. Die 24-Stunden-Sperre bleibt erhalten.
+  Ein unbestätigter Abschluss kann den Platz bis zum Ablauf blockieren. Bereinigung per
+  [Alarm](https://developers.cloudflare.com/durable-objects/api/alarms/) und beim nächsten Versuch.
+  Neue IDs können erneut Kosten auslösen. Keine Wiederholung oder Ergebnisablage.
+- Nur die Tests liefern **fiktive** Preise in Nano-USD je Token. Die simulierte Anfrage fordert den
+  Standardtarif (`service_tier: 'default'`) an. Der tatsächliche Tarif und die Kosten können abweichen.
+  Fehlt das Betreiber-Secret oder eine belastbare aktuelle Kostenschätzung, bleibt der Dienst gesperrt.
+  Die Schätzung muss Bild, Auftrag, Schema und sämtliche Ausgabeanteile bis 4096 Tokens zu aktuellen
+  Tarifen abdecken. [Modellversion](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+  und Detailstufe sind feste Parameter der Simulation. Der Zeitrahmen von 30 Sekunden umfasst den gesamten POST.
+  Abbruch signalisiert den Stopp und verwirft verspätete Ergebnisse. Eine bereits gestartete Verarbeitung kann Kosten verursachen.
+- Das simulierte [Responses-Format](https://developers.openai.com/api/docs/guides/images-vision)
+  enthält nur bereinigte Pixel als Data-URL, feste Instruktion und [striktes Schema](https://developers.openai.com/api/docs/guides/structured-outputs).
+  Keine Tools, Dateien oder Weiterleitungen. Die Prüfung verwirft fehlerhafte Ausgaben vollständig.
+  Ungenutzte Antwortstreams werden bei frühen Fehlern abgebrochen.
+  Für Konten sind nur die sichtbaren Kurzbezeichnungen Depot, Wallet, Konto, Flex, Festgeld oder Vertrag
+  mit optionalem Einzelbuchstaben zugelassen. Andere Kontonamen sowie sensible oder unklare Bezeichnungen
+  soll der Anbieter als `null` liefern. Unsichere Freitexte und ISIN mit eingetragenem Wert führen zur Ablehnung.
+  Muster für Kontaktangaben, längere Nummern und vertrauliche Kennungen können legitime Texte ausschließen
+  und sensible Inhalte übersehen. Der Worker kann weder die Herkunft aus dem Bild noch die Vertraulichkeit
+  der übrigen Texte verifizieren. Sensible Angaben vorab ausschneiden und Vorschläge lokal prüfen und bestätigen.
+  Die Ein-Pixel-Fixtures belegen ausschließlich Transport und Verarbeitung.
+- Nur Sperrdaten und Zähler im Ledger. Kein Bild, Text, Inhaltsabdruck, Ergebnis oder Zugangsdaten im Speicher
+  des Durable Objects. Keine Protokollierung, alle Antworten mit `Cache-Control: no-store`.
+  [Anbieteraufbewahrung](https://developers.openai.com/api/docs/guides/your-data) ist auch bei `store: false` möglich.
+  Vor Betrieb sind Logs und Traces entlang des gesamten Pfads, CSP, Service Worker, Datenschutzhinweise,
+  Kostenfreigabe und Abschalten am Zugang separat zu prüfen. Dieses Paket ändert keine dieser Ebenen.
+
+## Lokal prüfen
+
+Im Verzeichnis `screenshot-worker` mit Node ab 22.13 das Paket über seinen Export testen.
+Die Tests verwenden flüchtiges SQLite und ausschließlich synthetische Daten.
+
+```sh
+npm test
+git hash-object tests/screenshot-v1.json
+```
+
+Der zusätzliche Laufzeittest lädt die echten ES-Module in workerd und ruft sie intern mit
+synthetischen Requests auf. Er prüft die Standardsperre, einen falschen Host und konkurrierende
+Anfragen am selben SQLite-Durable-Object. Externe Requests sind im Test gesperrt.
+Nur die optionale Installation des lokalen Testwerkzeugs benötigt die Paketregistry.
+
+```sh
+npm install --no-save --ignore-scripts --no-audit --no-fund miniflare@4.20260730.0
+node tests/workerd.mjs
+```
