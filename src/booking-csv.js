@@ -35,7 +35,9 @@ function recordsFor(model){
 }
 
 function payloadFor(model){
- const data=storedPortfolio(model);
+ // Booking exchange excludes both allocation plans. Keep its economic version.
+ const {etfPlans,...economic}=model;
+ const data=storedPortfolio(economic);
  return {
   dataVersion:data.version,
   ...(data.version===SETUP_DATA_VERSION?{setupBaseVersion:data.setupBaseVersion}:{}),

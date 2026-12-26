@@ -1,7 +1,7 @@
 import {validateHoldingObservations} from './holding-observations.js';
 import {applyRetainedCashEvidence} from './csv-holdings.js';
 import {validateCSVTemplates} from './csv-template.js';
-import {validateAllocationPlan} from './allocation-plan.js';
+import {allocationPlanBasis,validateAllocationPlan} from './allocation-plan.js';
 import {JOURNAL_HISTORY_VERSION,omitLegacyPortfolioTotals,removeLegacyPortfolioTotals,migrateOpeningBalances,skippedTotalMessage,normalizeLegacyQuoteText} from './journal-migration.js';
 import {euroFormatter} from './format.js';
 import {hasFlatexNetState,validateFlatexNetSettlements} from './flatex-net-settlement.js';
@@ -215,7 +215,75 @@ const uniqueIds=(array,label)=>{const ids=new Set();for(const x of array){if(!x.
 export const SETUP_DATA_VERSION=7;
 export const OBSERVATION_DATA_VERSION=8;
 const hasSetup=data=>Array.isArray(data?.openingPositions)&&data.openingPositions.some(o=>o?.setupObservation===true);
+export const ETF_DATA_VERSION=10;
+function invalidETF(){throw Error('Ungültiges ETF-Planformat oder widersprüchliche Datenversion.');}
+
+// Only the persisted envelope carries v10. The economic model continues to
+// use its own base version. A Map survives structuredClone and cannot be
+// supplied as an unversioned JSON property. Empty means explicitly removed.
+export function modelETFPlan(model){
+ const state=model.etfPlans;
+ if(!Object.hasOwn(model,'etfPlans'))return undefined;
+ if(!(state instanceof Map)||state.size>1)invalidETF();
+ if(!state.size)return null;
+ const [[accountId,targets]]=state;
+ return checkedETFPlan({kind:'etf',accountId,targets},model);
+}
+
+export function checkedETFPlan(plan,model,{requireCoverage=false}={}){
+ if(plan===null)return null;
+ if(plan?.kind!=='etf'||Object.keys(plan).sort().join()!=='accountId,kind,targets'||
+    !Array.isArray(plan.targets)||plan.targets.length>5000||
+    plan.targets.some(t=>!t||Object.keys(t).sort().join()!=='id,weight'))invalidETF();
+ const {accountId,targets}=validateAllocationPlan({...plan,kind:'instrument'});
+ const positions=model.positions.filter(p=>p.kind==='etf');
+ const basis=allocationPlanBasis({positions,accounts:model.accounts,providers:model.providers},'instrument',accountId);
+ if(accountId&&!model.accounts.some(a=>a.id===accountId))invalidETF();
+ if(requireCoverage&&basis.rows.size!==targets.length)throw Error('ETF-Zuordnung oder Zielgewicht fehlt.');
+ for(const {id} of targets){
+  if(!id.startsWith('security:isin:')||!basis.rows.get(id)?.selectable)invalidETF();
+ }
+ return {kind:'etf',accountId,targets};
+}
+
+// AP06 exports one import pre-state. Never allow a nested backup to
+// introduce a protected format, drop one or change the plan behind an undo.
+function assertETFUndo(data){
+ const before=data?.importUndo?.before;
+ if(data?.importUndo===undefined||!(data.version===ETF_DATA_VERSION||data.etfPlans||
+    before?.version===ETF_DATA_VERSION||before?.etfPlan!==undefined||before?.etfPlans))return;
+ if(!before||before.importUndo!==undefined||before.version!==ETF_DATA_VERSION)invalidETF();
+ const plan=data.version===ETF_DATA_VERSION?checkedETFPlan(data.etfPlan,data):modelETFPlan(data);
+ if(JSON.stringify(modelETFPlan(safeImport(before)))!==JSON.stringify(plan))invalidETF();
+}
+
+function unwrapETF(data){
+ if(data?.version!==ETF_DATA_VERSION){
+  if(data&&(Object.hasOwn(data,'etfBaseVersion')||Object.hasOwn(data,'etfPlan')))invalidETF();
+  return data;
+ }
+ const {etfBaseVersion,etfPlan,...rest}=data;
+ if(![3,4,5,6,7,8].includes(etfBaseVersion)||!Object.hasOwn(data,'etfPlan')||
+    data.settings?.etfPlan!==undefined||data.settings?.allocationPlan?.etfPlan!==undefined||
+    Object.hasOwn(data,'etfPlans')||data.journalHistoryVersion!==JOURNAL_HISTORY_VERSION||
+    (data.holdingObservations!==undefined)!==(etfBaseVersion===8)||
+    (etfBaseVersion!==8&&hasSetup(data)!==(etfBaseVersion===7)))invalidETF();
+ const plan=checkedETFPlan(etfPlan,rest);
+ return {...rest,version:etfBaseVersion,etfPlans:new Map(plan?[[plan.accountId,plan.targets]]:[])};
+}
+
 export function storedPortfolio(data){
+ assertETFUndo(data);
+ const unwrapped=unwrapETF(data);
+ const plan=modelETFPlan(unwrapped);
+ if(plan===undefined)return storedBase(data);
+ const {etfPlans,...base}=unwrapped;
+ const stored=storedBase(base);
+ if(![3,4,5,6,7,8].includes(stored.version)||stored.journalHistoryVersion!==JOURNAL_HISTORY_VERSION)invalidETF();
+ return {...stored,version:ETF_DATA_VERSION,etfBaseVersion:stored.version,etfPlan:plan};
+}
+
+function storedBase(data){
  if(data.holdingObservations!==undefined&&data.version!==OBSERVATION_DATA_VERSION){
   const base=decodedPortfolio(data);
   return {...base,version:OBSERVATION_DATA_VERSION,observationBaseVersion:base.version};
@@ -224,6 +292,9 @@ export function storedPortfolio(data){
  return {...data,version:SETUP_DATA_VERSION,setupBaseVersion:data.version};
 }
 function decodedPortfolio(data){
+ assertETFUndo(data);
+ if(data&&Object.hasOwn(data,'etfPlans'))modelETFPlan(data);
+ data=unwrapETF(data);
  if(data?.version===OBSERVATION_DATA_VERSION){
   const {observationBaseVersion,...rest}=data;
   if(![3,4,5,6].includes(observationBaseVersion)||!data.holdingObservations||
@@ -462,6 +533,7 @@ export function safeImport(raw,{migrate=false,report=null}={}){
    if(raw.version!==3)throw Error('Bestandsnachweise benötigen ein unterstütztes Datenformat.');
    m.holdingObservations=structuredClone(raw.holdingObservations);
   }
+  if(Object.hasOwn(raw,'etfPlans'))m.etfPlans=structuredClone(raw.etfPlans);
   assertDataVersion(m);
   if(raw.csvTemplates!==undefined)m.csvTemplates=validateCSVTemplates(raw.csvTemplates,m);
   if(sourceFormat)m.csvSourceState=structuredClone(m.csvSourceState);
@@ -491,7 +563,7 @@ export function migratePortfolio(raw){
 export function backup(model,{includeHistory=false,omitRetiredTotals=false}={}){assertDataVersion(model);if(model.csvTemplates!==undefined)validateCSVTemplates(model.csvTemplates,model);validateUnpricedUSDTransfers(model);validateKrakenMixedAllocations(model);validateKrakenFiatExchanges(model);validateFlatexNetSettlements(model);validateUnifiedBitcoinEconomics(model);validateKrakenWithdrawals(model);validateBitpandaWithdrawals(model);validateKrakenBitcoinBridges(model);validateKrakenEthereumBridges(model);validateKrakenSolanaBridges(model);if(model.bookingPresentation!==undefined)validateBookingArchive(model.bookingPresentation,model);const copy=structuredClone(model);for(const p of copy.positions){if(p.currency!=='EUR')Object.assign(p,normalizePositionFX(p,{legacy:true}));}if(!includeHistory)delete copy.walletHistory;else if(copy.walletHistory){copy.walletHistory=validateWalletHistory(copy.walletHistory);validateCosmosHistoryPositions(copy.walletHistory,copy.positions);}rebuildAssets(copy);copy.settings={...defaultSettings(),allocationPlan:validateAllocationPlan(model.settings?.allocationPlan)};if(omitRetiredTotals)omitLegacyPortfolioTotals(copy);return JSON.stringify(storedPortfolio(copy),null,2);}
 export function storedPortfolioError(data,cause){
  // Only classify rejected records. A newer revision alone says nothing about the format.
- if(Number.isSafeInteger(data?.version)&&data.version>OBSERVATION_DATA_VERSION){
+ if(Number.isSafeInteger(data?.version)&&data.version>OBSERVATION_DATA_VERSION&&data.version!==ETF_DATA_VERSION){
   const error=Error(`Datenversion ${data.version} benötigt eine neuere FolioLab-Version. Bitte FolioLab aktualisieren und diesen Tab neu laden.`);
   return Object.assign(error,{code:'newer-portfolio-version'});
  }
@@ -503,6 +575,7 @@ export function load(storage=globalThis.localStorage){
   const raw=storage.getItem(STORE_KEY);
   if(!raw){observedStorage.set(storage,null);return blankModel();}
   const parsed=JSON.parse(raw);
+  if(parsed?.version===ETF_DATA_VERSION)throw Error('Der geschützte ETF-Plan benötigt IndexedDB.');
   // Before a v1 -> v2 migration preserve exactly the original bytes for local recovery.
   if(parsed?.version===1||parsed?.version===2){const key=STORE_KEY+'-premigration-v'+parsed.version;if(!storage.getItem(key))storage.setItem(key,raw);}
   let result;
@@ -520,6 +593,7 @@ export function load(storage=globalThis.localStorage){
   return result;
 }
 export function persist(model,storage=globalThis.localStorage){
+ if(model.version===ETF_DATA_VERSION||Object.hasOwn(model,'etfPlans'))throw Error('Der geschützte ETF-Plan benötigt IndexedDB.');
  // A pre-existing legacy tab may not overwrite a superseded localStorage copy
  // once another tab has activated transactional IndexedDB.
  if(storage.getItem('foliolab-open-storage-mode')==='idb-v1')
