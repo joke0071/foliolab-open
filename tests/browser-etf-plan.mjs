@@ -105,20 +105,27 @@ const download = async id => {
   await page.locator('#' + id).click();
   return readFile(await (await downloaded).path());
 };
+let phase = 'startup';
 try {
   await go('');
+  phase = 'service-worker-controller';
   await page.waitForFunction(() => navigator.serviceWorker.controller);
+  phase = 'synthetic-storage';
   await page.evaluate(async data => {
     const {PortfolioStorage} = await import('/src/browser-portfolio-storage.js');
     const storage = new PortfolioStorage();
     try {await storage.initialize(); await storage.save(data);} finally {storage.close();}
   }, model);
+  phase = 'offline';
   await context.setOffline(true);
+  phase = 'offline-plan-selection';
   await choose();
+  phase = 'cache-and-initial-record';
   assert.ok(await page.evaluate(async () => Boolean(await caches.match('/src/etf-allocation.js'))));
   const initial = await current();
   assert.equal(initial.data.version, 3);
   assert.deepEqual(initial.settings.allocationPlan, legacy);
+  phase = 'draft-and-simulation';
   await enter();
   assert.ok(await page.locator('#etfProtection').isVisible());
   assert.match(await page.locator('#etfProtection').innerText(), /Ältere App-Versionen/);
@@ -152,6 +159,7 @@ try {
   }
   await page.getByLabel('Budget für').selectOption('month');
   assert.equal(await page.getByLabel('Monatsbetrag in EUR').inputValue(), '200');
+  phase = 'layout';
   for (const width of [320, 390, 1280]) for (const colorScheme of ['light', 'dark']) {
     await page.setViewportSize({width, height: 844});
     await page.emulateMedia({colorScheme});
@@ -163,6 +171,7 @@ try {
       return bad.map(n => n.id || n.outerHTML.slice(0, 100));
     }), [], width + '/' + colorScheme);
   }
+  phase = 'cancel';
   accept = false;
   await button('ETF-Plan speichern').press('Enter');
   assert.match(prompts.at(-1), /neue Datenformat.*Keine automatische Umstellung.*Ältere App-Versionen/);
@@ -173,6 +182,7 @@ try {
   await focus(button('ETF-Plan anlegen'));
   assert.deepEqual(await current(), initial);
   console.log('Offline app, scope, zero/missing, cents, 600/400 + 200, six layouts and cancellation passed');
+  phase = 'first-save';
   accept = true;
   await enter();
   await weight(aid).fill('50');
@@ -183,6 +193,7 @@ try {
   assert.equal(first.schemaVersion, 2);
   assert.deepEqual(first.data, {...initial.data, version: 10, etfBaseVersion: 3, etfPlan: plan});
   assert.deepEqual(first.settings, initial.settings);
+  phase = 'edit-and-removal-conflict';
   const stale = await context.newPage();
   await choose(stale);
   await button('ETF-Plan bearbeiten', stale).click();
@@ -215,6 +226,7 @@ try {
   assert.equal(removed.data.etfPlan, null);
   assert.deepEqual(removed.data.settings.allocationPlan, legacy);
   console.log('Explicit activation, edit, conflicting removal and retained protection passed');
+  phase = 'restore-and-missing-quote';
   await go('?page=more#moreData');
   const missing = structuredClone(model);
   Object.assign(missing.positions.find(p => p.id === 'b'), {price: 0, priceExact: '0', quoteSource: ''});
@@ -228,6 +240,7 @@ try {
   assert.match(await report.innerText(), /B · Depot 2: Kurs fehlt/);
   assert.match(await summary.innerText(), /Unverteilt .*20,00/);
   assert.deepEqual(await values(aid), []);
+  phase = 'journal-and-backups';
   const source = journal(), {view, bindings} = proposal(source);
   const observed = prepareHoldingUpdates(source, compareHoldingUpdates(source, view, bindings)).draft;
   observed.settings.allocationPlan = legacy;
@@ -265,6 +278,7 @@ try {
   const reopened = await current();
   assert.equal(reopened.revision, saved.revision + 2);
   assert.deepEqual(reopened.data, saved.data);
+  phase = 'mock-drive';
   const driveRestore = () => page.evaluate(async ({envelope, password}) => {
     const backend = window.mockDrive;
     const payload = JSON.parse(await backend.decryptPasswordBackup(envelope, password));
@@ -283,6 +297,7 @@ try {
   assert.deepEqual(driven.data, saved.data);
   console.log('Missing quote, W07 projected holdings, journal, JSON, encrypted complete restore and mock Drive passed');
 
+  phase = 'delete-import-undo';
   // Do not reload between removal and the regular import. This checks app.js's live model.
   await page.setViewportSize({width: 390, height: 844});
   await page.locator('#sectionParent').click();
@@ -322,6 +337,9 @@ try {
   assert.deepEqual(errors, []);
   console.log('Protected delete-all, regular booking CSV and undo passed');
 } catch (error) {
-  console.error(errors, await page.locator('#toast').textContent(), await page.locator('#allocationPlan').innerText());
+  console.error('ETF plan failed', {
+    engine, phase, pageClosed: page.isClosed(),
+    pageErrorCount: errors.length, dialogCount: prompts.length
+  });
   throw error;
 } finally {await browser.close();}
