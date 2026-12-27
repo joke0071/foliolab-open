@@ -2,6 +2,7 @@ import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {fixture,plan,password} from './w05-backup-fixture.mjs';
+import {event,stream,NOW} from './wallet-history-fixtures.mjs';
 import {backup} from '../src/model.js';
 
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
@@ -58,9 +59,66 @@ async function tab(){
  return page;
 }
 
+async function historicalKeys({base,before,walletLinks}){
+ const page=await tab();
+ await page.evaluate(async ({base,before,links,receipt,session})=>{
+  const {walletHoldingKey}=await import('/src/wallet-identity.js');
+  const {acceptHistory}=await import('/src/wallet-history-state.js');
+  const {confirmPurchaseEvidence,previewPurchaseEvidence}=await import('/src/purchase-evidence.js');
+  const {validateLinkedPortfolio}=await import('/src/complete-backup.js');
+  await store.save(m.safeImport(base));
+  for(const link of links)await store.saveWalletLink(link,{confirmed:true,expectedRevision:store.revision});
+  const stringify=JSON.stringify;
+  let manifests=0;
+  JSON.stringify=function(value,...args){
+   if(Array.isArray(value)&&value[0]==='foliolab-bookings')manifests++;
+   return stringify(value,...args);
+  };
+  for(const [chain,address] of [['btc','bc1'+'q'.repeat(38)],['evm','0x'+'cd'.repeat(20)],['btc-hd','xpub'+'B'.repeat(100)]]){
+   const walletKey=walletHoldingKey(m.validateWallet({enabled:true,chain,address}));
+   const history=acceptHistory(m.safeImport(base),{...session,walletKey});
+   const saved=history.walletHistory.sessions[0],accountId=saved.events[0].accountId;
+   const [match]=previewPurchaseEvidence(history,[receipt],saved,accountId);
+   same(match.status,'exact');
+   const prior=confirmPurchaseEvidence(history,{session:saved,accountId,receipts:match.receipts,
+    receiptIds:[match.receipts[0].id],eventIds:[match.events[0].id],confirmed:true});
+   same(prior.purchaseEvidence.decisions[0].walletKey,walletKey);
+   // The ordinary serializer retains the purchase even without history.
+   const purchase=m.safeImport(JSON.parse(m.backup(prior)));
+   same(purchase.walletHistory,undefined);
+   for(const scope of ['both','purchase-only','undo-only']){
+    await store.save(scope==='both'?prior:scope==='purchase-only'?m.safeImport(base):purchase);
+    const next=m.safeImport(before);
+    if(scope!=='undo-only')next.purchaseEvidence=prior.purchaseEvidence;
+    if(scope==='both')next.walletHistory=prior.walletHistory;
+    await store.save(next,{bookingOperation:{kind:'import',id:'w07',count:0}});
+    const [undo,current]=await records(),portfolio=JSON.parse(current.raw);
+    same(undo.raw.includes(address),scope!=='purchase-only');
+    same(current.raw.includes(address),scope!=='undo-only');
+    if(links.length)validateLinkedPortfolio(portfolio,links,{version:1,before:JSON.parse(undo.raw),
+     operation:current.bookingUndo.entries[0],proof:undo.proof});
+    for(const format of ['json','migration','booking-csv'])await refuse(()=>store.readPlainExport(format),/Klartext-Export/);
+    same(manifests,0);
+    await store.undoBooking('w07');
+    same((await a.readPortfolioRecord(db)).raw,undo.raw);
+   }
+  }
+  JSON.stringify=stringify;
+ },{base:JSON.parse(backup(base)),before:JSON.parse(backup(before)),links:walletLinks,
+  receipt:{provider:'bittr',currency:'EUR',timestamp:NOW,txid:'a'.repeat(64),fiatEUR:'50',serviceFeeEUR:'1',
+   grossBTC:'0.001',miningFeeBTC:'0',netBTC:'0.001'},
+  session:{id:'synthetic',chain:'btc',acceptedAt:NOW,events:[event({...bitcoin,txid:'a'.repeat(64),
+   locator:{kind:'vout',index:'0',subindex:'0'},quantityBaseUnits:'100000',finality:'confirmed'})],streams:[stream(bitcoin)]}});
+ await page.context().close();
+}
+const bitcoin={network:'bitcoin',chainId:'mainnet',assetId:'bitcoin',contract:null,decimals:8};
+
 try{
  console.log('Chromium',browser.version());
- const source=await tab(),{before,draft,walletLinks}=fixture();
+ const {base,before,draft,walletLinks}=fixture();
+ for(const links of [[],walletLinks])await historicalKeys({base,before,walletLinks:links});
+ console.log('PASS historical BTC, EVM and xpub in accepted purchases and isolated Undo, 0/2 links, no manifest or mutation');
+ const source=await tab();
  const file=await source.evaluate(async ({before,draft,walletLinks,plan,password})=>{
   const model=m.safeImport(before);
   model.settings.alphaVantageKey='synthetic-option';

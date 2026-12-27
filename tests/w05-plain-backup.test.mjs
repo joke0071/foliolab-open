@@ -134,6 +134,20 @@ test('history identities survive migration and CSV, regular JSON omits optional 
  assert.deepEqual(csv(projectPlainBackup(input,'booking-csv')).walletHistory,original.walletHistory);
  m.walletHistory.sessions[0].walletKey='0x'+'ab'.repeat(20);
  denied({raw:raw(m)},/Klartext-Export/);
+ m.walletHistory.sessions[0].walletKey=JSON.stringify(['historical','old-key']);
+ assert.equal(projectPlainBackup({raw:raw(m)},'migration').walletHistory.sessions[0].walletKey,m.walletHistory.sessions[0].walletKey);
+ for(const address of ['1'+'B'.repeat(30),'0x'+'cD'.repeat(20)]){
+  const key=JSON.stringify(address.startsWith('0x')?['evm',1,address,'']:['btc',null,address,'']);
+  denied({raw:input.raw,settings:{[key]:true}},/Klartext-Export/);
+  const nested=JSON.stringify(['historical',JSON.stringify({owner:[address]})]);
+  for(const field of ['walletKey','walletId','accountId']){
+   const session=m.walletHistory.sessions[0];
+   session.walletKey=field==='walletKey'?nested:'old-key';
+   session.events=[event(field==='walletKey'?{}:{[field]:nested})];
+   session.streams=[stream(field==='accountId'?{accountId:nested}:{})];
+   denied({raw:raw(m)},/Klartext-Export/);
+  }
+ }
  for(const depth of [129,134]){
   const extra=JSON.parse('['.repeat(depth)+'"synthetic"'+']'.repeat(depth));
   const deep=blankModel();

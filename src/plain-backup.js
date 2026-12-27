@@ -14,19 +14,23 @@ function blocked(){
 // Legacy wallets can determine ledger precision, opening rules and bridge
 // identities. Never turn one into a manual balance by deleting fields.
 function checkConnections(value,links){
- const roots=[value],pending=[value],seen=new WeakSet();
+ const roots=[value],pending=[[value,false,false]],seen=new WeakSet();
  while(pending.length){
-  const item=pending.pop();
+  const [item,identity,solana]=pending.pop();
   if(typeof item==='string'){
    if(/[xyz]pub[1-9A-HJ-NP-Za-km-z]{90,120}/.test(item))blocked();
    // Historical identities and CSV keys can themselves contain JSON,
    // including escaped member names and nested, quoted JSON.
    const text=item.startsWith('id:')?item.slice(3):item;
+   if(identity){
+    if(/^(?:0x[a-f0-9]{40}|bc1[ac-hj-np-z02-9]{11,87}|[13r][a-km-zA-HJ-NP-Z1-9]{24,47})$/i.test(text.trim()))blocked();
+    if(solana&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text.trim()))blocked();
+   }
    if(!/^\s*[\[{"]/.test(text))continue;
    try{
     const nested=parseLinkedJSON(text);
     roots.push(nested);
-    pending.push(nested);
+    pending.push([nested,identity,solana]);
    }catch(error){
     if(!(error instanceof SyntaxError))blocked();
    }
@@ -35,14 +39,16 @@ function checkConnections(value,links){
    const proto=Object.getPrototypeOf(item);
    if(seen.has(item)||!Array.isArray(item)&&proto!==Object.prototype&&proto!==null)blocked();
    seen.add(item);
+   // A walletHoldingKey tuple can itself be a JSON member name. Keep
+   // identity context through all layers, even without a current link.
+   const holding=Array.isArray(item)&&item.length===4&&['btc','btc-hd','evm','erc20'].includes(item[0])&&
+    (item[1]===null||Number.isSafeInteger(item[1]));
    for(const key of Object.keys(item)){
     if(/^(?:walletLinks?|linkCount|etfProtected|address|walletAddress|[xyz]pub|recipient|destination|accountIdentity)$/i.test(key)||
        key==='wallet'&&item[key]!=null)blocked();
-    if(key==='walletKey'||key==='walletId'||key==='accountId'){
-     if(/^(?:0x[a-f0-9]{40}|bc1[ac-hj-np-z02-9]{11,87}|[13r][a-km-zA-HJ-NP-Z1-9]{24,47})$/i.test(item[key]))blocked();
-     if((item.chain==='sol'||item.network==='solana')&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(item[key]))blocked();
-    }
-    pending.push(key,item[key]);
+    const field=key==='walletKey'||key==='walletId'||key==='accountId';
+    pending.push([key,identity,solana],[item[key],identity||field||holding&&key==='2',
+     solana||field&&(item.chain==='sol'||item.network==='solana')]);
    }
   }
  }
