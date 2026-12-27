@@ -155,7 +155,7 @@ function sameJSON(source,checked){
 
 // Check only actual new connection values. Do not edit legacy wallet or
 // bridge evidence. Check keys too, including opaque snapshot revisions.
-export function rejectConnectionCopies(value,links){
+export function rejectConnectionCopies(value,links,{nested=false}={}){
  // Index by prefix to avoid searching the whole portfolio once per link.
  const addresses=new Map(),width=12;
  for(const link of links){
@@ -164,9 +164,18 @@ export function rejectConnectionCopies(value,links){
   if(!addresses.has(prefix))addresses.set(prefix,[]);
   addresses.get(prefix).push(address);
  }
- const pending=[value];
+ const pending=[value],seen=nested?new WeakSet():null;
  while(pending.length){
   const item=pending.pop();
+  // Before retiring an address, include the embedded JSON strings also
+  // inspected by the plaintext projection (including historical ID keys).
+  if(nested&&typeof item==='string'){
+   const inner=item.startsWith('id:')?item.slice(3):item;
+   if(/^\s*[\[{"]/.test(inner)){
+    try{pending.push(parseLinkedJSON(inner));}
+    catch(error){if(!(error instanceof SyntaxError))invalidLinked();}
+   }
+  }
   if(typeof item==='string'&&item.length>=width){
    const text=item.replace(/0x[0-9a-f]{40}/gi,match=>match.toLowerCase());
    for(let i=0;i<=text.length-width;i++){
@@ -174,7 +183,8 @@ export function rejectConnectionCopies(value,links){
     if(candidates?.some(address=>text.startsWith(address,i)))invalidLinked();
    }
   }else if(item&&typeof item==='object'){
-   if(own(item,'walletLinks')||own(item,'etfProtected'))invalidLinked();
+   if(seen?.has(item)||own(item,'walletLinks')||own(item,'etfProtected'))invalidLinked();
+   seen?.add(item);
    for(const key of Object.keys(item))pending.push(key,item[key]);
   }
  }

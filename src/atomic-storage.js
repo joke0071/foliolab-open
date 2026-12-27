@@ -1,6 +1,6 @@
 import {assertLocalBackupFileSize} from './backup-limits.js';
 import {encryptWithBackupPassword,decryptPasswordBackup} from './backup-vault.js';
-import {COMPLETE_BACKUP_KIND,LINKED_BACKUP_VERSION,validateLinkedEvidence,initialSetupTransition,checkImportProof,rejectConnectionCopies,linkedFinancialDigest,parseLinkedJSON,portableDrivePreferences} from './complete-backup.js';
+import {COMPLETE_BACKUP_KIND,LINKED_BACKUP_VERSION,validateLinkedEvidence,initialSetupTransition,checkImportProof,equalJSON,rejectConnectionCopies,linkedFinancialDigest,parseLinkedJSON,portableDrivePreferences} from './complete-backup.js';
 import {normalizeSavedBookingFilter} from './saved-booking-filter.js';
 import {portableWalletHistory} from './wallet-history-state.js';
 import {retainsObservations} from './holding-observations.js';
@@ -310,7 +310,7 @@ function assertRecord(record,parse=JSON.parse) {
 
 // Check every active predecessor against its immediate successor, including
 // deltas. Only a proven initial capture may terminate the chain without links.
-function checkUndoChain(store,current,target,data,fail,done,parse){
+function checkUndoChain(store,current,target,data,fail,done,parse,editedLinks){
  const entries=bookingUndoEntries(current);
  if(current.bookingUndo&&!entries.length)throw Error('Ungültige Rücknahme vor Wallet-Verknüpfung.');
  const active=recentBookingEntries(entries,Date.now());
@@ -339,6 +339,15 @@ function checkUndoChain(store,current,target,data,fail,done,parse){
    if(operation.kind==='import'&&(typeof snapshot.raw!=='string'||
       Object.keys(snapshot).some(k=>!['raw','id','csvImport','proof','initialSetup'].includes(k))))
     throw Error('Mehrdeutige Import-Rücknahme.');
+   if(editedLinks){
+    // Removing a link must not hide an invalid predecessor or leave its
+    // address in a snapshot after it disappears from the export filter.
+    if(!initial){
+     assertProtection(current,before);
+     assertLinkedSetup(successor,before,current.walletLinks);
+    }
+    rejectConnectionCopies([operation,before],editedLinks,{nested:true});
+   }
    if(initial&&target.walletLinks?.length)rejectConnectionCopies([operation,before,successor],target.walletLinks);
    const predecessor=initial&&target.schemaVersion===3?{...target,walletLinks:[]}:target;
    assertProtection(predecessor,before);
@@ -350,36 +359,64 @@ function checkUndoChain(store,current,target,data,fail,done,parse){
  check(active.length-1,current.raw,data);
 }
 
-function withWritableRecord(store,fail,apply,{link,undo=false,parse=JSON.parse}={}){
+function walletChangeTarget(current,data,{action,link,expectedLink,expectedRevision}){
+ if(!current.settings||current.revision!==expectedRevision)
+  throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte neu laden.');
+ const walletLinks=[...(current.walletLinks??[])];
+ if(action==='add')walletLinks.push(link);
+ else{
+  const index=walletLinks.findIndex(item=>item.positionId===expectedLink.positionId);
+  const old=walletLinks[index];
+  if(!old||!equalJSON(old,expectedLink))
+   throw Error('Bisherige Wallet-Verknüpfung stimmt nicht überein. Bitte erneut prüfen.');
+  if(action==='disconnect')walletLinks.splice(index,1);
+  else{
+   if(['positionId','providerId','accountId','network','instrument','coinId'].some(k=>old[k]!==link[k]))
+    throw Error('Das Ziel der Wallet-Verknüpfung darf sich nicht ändern.');
+   if(equalJSON(old,link)||old.chain==='evm'&&typeof link.address==='string'&&
+      old.address.toLowerCase()===link.address.toLowerCase())
+    throw Error('Wallet-Verknüpfung ist unverändert.');
+   walletLinks[index]=link;
+  }
+ }
+ const target={...current,schemaVersion:3,etfProtected:hasETFProtection(current),walletLinks};
+ assertProtection(target,data);
+ return target;
+}
+
+function withWritableRecord(store,fail,apply,{change,undo=false,parse=JSON.parse}={}){
  const request=store.get(KEY);
  request.onsuccess=()=>{try{
   const current=decodeRecord(request.result)??null;
   const data=assertRecord(current,parse);
-  if(!data||(!link&&!undo&&current.schemaVersion!==3))return apply(current,data);
-  const target=link?{...current,schemaVersion:3,etfProtected:hasETFProtection(current),
-   walletLinks:[...(current.walletLinks??[]),link]}:current;
-  if(link)assertProtection(target,data);
-  checkUndoChain(store,current,target,data,fail,latest=>apply(current,data,target,latest),parse);
+  if(!data||(!change&&!undo&&current.schemaVersion!==3))return apply(current,data);
+  const target=change?walletChangeTarget(current,data,change):current;
+  const editedLinks=change?.expectedLink?[change.expectedLink,change.link].filter(Boolean):null;
+  if(editedLinks)rejectConnectionCopies([data,current.settings],editedLinks,{nested:true});
+  checkUndoChain(store,current,target,data,fail,latest=>apply(current,data,target,latest),parse,editedLinks);
  }catch(error){fail(error);}};
 }
 
 // The only entry for individual links. Neither a draft nor caller-supplied
 // metadata on an ordinary save can activate links or replace economic bytes.
-export async function commitWalletLink(db,{expectedRevision,link,confirmed}){
- if(confirmed!==true||!link||!Number.isSafeInteger(expectedRevision)||expectedRevision<1)
+// Disconnect requires both an explicit action and a null replacement. A
+// missing or incomplete replacement must never implicitly delete a link.
+export async function commitWalletLink(db,{expectedRevision,link,confirmed,action='add',expectedLink}){
+ if(confirmed!==true||!Number.isSafeInteger(expectedRevision)||expectedRevision<1||
+    !(action==='add'&&link&&expectedLink===undefined||
+      action==='replace'&&link&&expectedLink||action==='disconnect'&&link===null&&expectedLink))
   throw Error('Wallet-Verknüpfung ausdrücklich bestätigen.');
- const input=structuredClone(link);
+ const change=structuredClone({action,link,expectedLink,expectedRevision});
  return new Promise((resolve,reject)=>{
   const tx=db.transaction(STORE,'readwrite',{durability:'strict'}),store=tx.objectStore(STORE);
   let result,failure;
   withWritableRecord(store,error=>{failure=error;tx.abort();},(current,data,target)=>{
-   if(!data||!current.settings||current.revision!==expectedRevision)
-    throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte neu laden.');
+   if(!data)throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte neu laden.');
    const revision=current.revision+1;
    result={...target,revision,updatedAt:new Date().toISOString(),
     ...(current.bookingUndo?{bookingUndo:{...current.bookingUndo,revision}}:{})};
    putRecord(store,result);
-  },{link:input});
+  },{change,parse:expectedLink?parseLinkedJSON:JSON.parse});
   tx.oncomplete=()=>resolve(result);
   tx.onabort=()=>reject(failure||tx.error||Error('Wallet-Verknüpfung nicht gespeichert.'));
  });

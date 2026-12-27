@@ -203,11 +203,11 @@ export class PortfolioStorage {
   await stageCSVImport(this.db,this.revision,attempt);
   this.csvImport={...attempt,state:'pending'};
  }
- async saveWalletLink(link,{confirmed=false,expectedRevision}={}){
+ async saveWalletLink(link,{confirmed=false,expectedRevision,action='add',expectedLink}={}){
   if(!this.isIndexedDB||!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)
    throw Error('Wallet-Verknüpfungen benötigen aktiven IndexedDB-Speicher.');
   if(this.revision!==expectedRevision)throw Error('Datenstand geändert. Wallet-Verknüpfung erneut prüfen.');
-  const record=await commitWalletLink(this.db,{expectedRevision,link,confirmed});
+  const record=await commitWalletLink(this.db,{expectedRevision,link,confirmed,action,expectedLink});
   this.rememberRecord(record);
   return restored(record);
  }

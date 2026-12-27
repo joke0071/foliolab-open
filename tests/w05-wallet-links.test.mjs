@@ -4,6 +4,8 @@ import {backup, blankModel, safeImport, storedPortfolio, validateWalletLinks} fr
 import {prepareHoldings} from '../src/setup-holdings.js';
 import {createCompleteBackup} from '../src/complete-backup.js';
 import {parseUnambiguousJSON} from '../src/strict-json.js';
+import {commitWalletLink} from '../src/atomic-storage.js';
+import {dbMock} from './backup-vault-db-fixture.mjs';
 import {token} from './w07-fixture.mjs';
 
 function example(symbol = 'ETH', network = 'Ethereum') {
@@ -63,4 +65,48 @@ test('the existing strict JSON reader still rejects depth 129 and duplicate memb
   assert.doesNotThrow(() => parse(nested(128)));
   assert.throws(() => parse(nested(129)), /ambiguous/);
   assert.throws(() => parse('{"a":1,"a":2}'), /ambiguous/);
+});
+
+test('only explicit, confirmed link operations with a revision can start a write', async () => {
+  const {link} = example();
+  const db = {transaction: () => assert.fail('Unexpected transaction')};
+  const replace = {action: 'replace', confirmed: true, expectedLink: link, expectedRevision: 1, link};
+  const disconnect = {...replace, action: 'disconnect', link: null};
+  for (const request of [replace, disconnect]) {
+    for (const patch of [{confirmed: false}, {confirmed: 1}, {expectedLink: undefined}, {action: 'add'},
+      {action: undefined}, {action: 'remove'}, {expectedRevision: 0}, {expectedRevision: '1'}, {link: undefined}])
+      await assert.rejects(commitWalletLink(db, {...request, ...patch}), /bestätigen/);
+  }
+  await assert.rejects(commitWalletLink(db, {...replace, link: null}), /bestätigen/);
+  await assert.rejects(commitWalletLink(db, {...disconnect, link}), /bestätigen/);
+});
+
+test('all five native variants can be replaced and disconnected without an economic write', async () => {
+  for (const [symbol, network, chain, prefix, size, extra] of [
+    ['BTC', 'Bitcoin', 'btc', '1', 32, {}],
+    ['BTC', 'Bitcoin', 'btc-hd', 'xpub', 100, {addressType: 'auto'}],
+    ['ETH', 'Ethereum', 'evm', '0x', 40, {chainId: 1}],
+    ['SOL', 'Solana', 'sol', '', 42, {}],
+    ['XRP', 'XRP Ledger', 'xrp', 'r', 30, {}]
+  ]) {
+    const {draft, link} = example(symbol, network);
+    delete link.chainId;
+    Object.assign(link, extra, {chain, address: prefix + 'A'.repeat(size)});
+    const raw = backup(draft, {includeHistory: true});
+    const {indexedDB, map} = dbMock();
+    const db = indexedDB.open().result;
+    map.set('portfolio', {schemaVersion: 1, revision: 1, raw, settings: draft.settings, deleted: false});
+    await commitWalletLink(db, {link, confirmed: true, expectedRevision: 1});
+    const next = {...link, address: prefix + 'B'.repeat(size)};
+    const saved = await commitWalletLink(db, {action: 'replace', link: next, expectedLink: link,
+      confirmed: true, expectedRevision: 2});
+    assert.deepEqual(saved.walletLinks, [next]);
+    assert.equal(saved.raw, raw);
+    const empty = await commitWalletLink(db, {action: 'disconnect', link: null, expectedLink: next,
+      confirmed: true, expectedRevision: 3});
+    assert.deepEqual(empty.walletLinks, []);
+    assert.equal(empty.raw, raw);
+    const disk = map.get('portfolio');
+    assert.deepEqual([disk.schemaVersion, disk.walletLinks, disk.revision], [3, new Map(), {sequence: 4, linkCount: 0}]);
+  }
 });

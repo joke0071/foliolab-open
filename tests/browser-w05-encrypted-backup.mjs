@@ -387,6 +387,151 @@ async function proofRoundTrip({before,draft,walletLinks,price,quantity},id,count
  return files;
 }
 
+async function walletChangeTests(){
+ const {before,draft,walletLinks}=fixture();
+ const [eth,hd]=walletLinks,next={...eth,address:'0x'+'cd'.repeat(20)};
+ const t=await tab(true),peer=await t.otherPage();
+ await t.page.evaluate(async()=>{
+  await import('/next/src/plain-backup.js');
+  window.oldReader=await import('/sw664/src/atomic-storage.js');
+ });
+ t.disconnect();
+ const rev=await t.page.evaluate(async ({before,draft,eth,hd,next,plan})=>{
+  window.store=new s.PortfolioStorage();
+  await store.initialize();
+  window.db=store.db;
+  await v.configureBackupPassword(password,password);
+  await store.save(m.safeImport(before));
+  const options=()=>({expectedRevision:store.revision,confirmed:true});
+  await store.saveWalletLink(eth,options());
+  // A valid but as yet unlinked destination cannot be substituted.
+  window.snapshot=()=>new Promise(resolve=>{
+   const records=db.transaction('records').objectStore('records'),keys=records.getAllKeys(),rows=records.getAll();
+   rows.onsuccess=()=>resolve(JSON.stringify([keys.result,rows.result],(_,v)=>v instanceof Map?[...v]:v));
+  });
+  window.deny=async (fn,pattern)=>{
+   const state=await snapshot(),rev=store.revision;
+   let failure;
+   try{await fn();}catch(error){failure=error;}
+   if(!failure||!pattern.test(failure.message))throw Error('Unexpected result: '+failure);
+   same([await snapshot(),store.revision],[state,rev]);
+  };
+  const replace=link=>store.saveWalletLink(link,{...options(),action:'replace',expectedLink:eth});
+  await deny(()=>replace(hd),/Ziel/);
+  await deny(()=>store.saveWalletLink(null,{...options(),action:'disconnect',expectedLink:hd}),/Bisherige/);
+  await store.saveWalletLink(hd,options());
+  const model=m.safeImport(draft);
+  model.etfPlans=(await store.saveETFPlan(plan,options())).etfPlans;
+  await store.save(model,{trackImportBatch:true,bookingOperation:{kind:'import',id:'batch',count:1}});
+  const original=await a.readPortfolioRecord(db),plain=await store.readPlainExport();
+  const receipt=JSON.parse(await snapshot())[1][0];
+  same([receipt.id,receipt.proof.tracked,plain.version,plain.etfBaseVersion,plain.etfPlan],['batch',true,10,8,plan]);
+  window.check=async (revision,links)=>{
+   const r=await a.readUnverifiedRecord(db);
+   same([...r.walletLinks.values()],links);
+   same([r.schemaVersion,r.etfProtected,r.revision.sequence,r.revision.linkCount,store.revision,
+    r.bookingUndo.revision,store.bookingUndoIndex.revision],[3,true,revision,links.length,revision,revision,revision]);
+   same(r.bookingUndo.entries,original.bookingUndo.entries);
+   same([r.raw,r.settings],[original.raw,original.settings]);
+   same(JSON.parse(await snapshot())[1][0],receipt);
+   same(await store.readPlainExport(),plain);
+   const csv=await store.readPlainExport('booking-csv');
+   for(const link of [eth,hd,next])for(const data of [csv,JSON.stringify(plain),JSON.stringify(r),JSON.stringify(receipt)])
+    if(data.includes(link.address))throw Error('Private connection in public data');
+   await deny(()=>oldReader.readPortfolioRecord(db),/Speicherrevision|Speicherstand|beschädigt/);
+  };
+  for(const bad of [next,{...eth,chainId:2},{...eth,extra:true},{positionId:eth.positionId},{}]){
+   for(const [action,link] of [['replace',next],['disconnect',null]])
+    await deny(()=>store.saveWalletLink(link,{...options(),action,expectedLink:bad}),/Bisherige/);
+  }
+  await deny(()=>replace(eth),/unverändert/);
+  await deny(()=>replace({...eth,address:'0x'+'AB'.repeat(20)}),/unverändert/);
+  await deny(()=>replace({...next,chain:'erc20'}),/eindeutig/);
+  await deny(()=>replace({...next,address:''}),/Adresse/);
+  await deny(()=>replace({...next,accountId:'other'}),/Ziel/);
+  await deny(()=>store.saveWalletLink(next,{...options(),action:'replace',expectedLink:eth,confirmed:false}),/bestätigen/);
+  await deny(()=>a.commitWalletLink(db,{...options(),action:'disconnect',expectedLink:eth,link:null,
+   expectedRevision:store.revision-1}),/anderen Tab/);
+  const put=IDBObjectStore.prototype.put;
+  try{
+   IDBObjectStore.prototype.put=function(value,key){
+    const req=put.call(this,value,key);if(key==='portfolio')this.transaction.abort();return req;
+   };
+   await deny(()=>replace(next),/gespeichert|abort/i);
+  }finally{IDBObjectStore.prototype.put=put;}
+  await check(store.revision,[eth,hd]);
+  return store.revision;
+ },{before:JSON.parse(backup(before)),draft:JSON.parse(backup(draft)),eth,hd,next,plan});
+ await peer.evaluate(async rev=>{
+  window.store=new s.PortfolioStorage();await store.initialize();same(store.revision,rev);
+ },rev);
+ const winner=await t.page.evaluate(async ({eth,next,hd,rev})=>{
+  const link={...next},expectedLink={...eth};
+  const change=()=>store.saveWalletLink(link,{confirmed:true,expectedRevision:rev,action:'replace',expectedLink});
+  const writes=[change(),change()];
+  link.address='changed';expectedLink.accountId='changed';
+  const results=await Promise.allSettled(writes);
+  same(results.map(r=>r.status),['fulfilled','rejected']);
+  if(!/anderen Tab/.test(results[1].reason.message)||results[0].value.walletLinks)throw Error('Bad double tap');
+  await check(rev+1,[next,hd]);
+  return snapshot();
+ },{eth,next,hd,rev});
+ await assert.rejects(peer.evaluate(({eth,rev})=>store.saveWalletLink(null,{action:'disconnect',expectedLink:eth,
+  confirmed:true,expectedRevision:rev}),{eth,rev}),/anderen Tab/);
+ const files=await t.page.evaluate(async ({eth,hd,next,rev,winner})=>{
+  same(await snapshot(),winner);
+  const detach=expectedLink=>store.saveWalletLink(null,{action:'disconnect',expectedLink,
+   confirmed:true,expectedRevision:store.revision});
+  await deny(()=>detach(eth),/Bisherige/);
+  await detach(hd);
+  await check(rev+2,[next]);
+  const seal=async links=>{
+   const text=await a.encryptLinkedPortfolioBackup(db,{expectedRevision:store.revision});
+   const payload=await a.openLinkedPortfolioBackup(text,password);
+   same([payload.walletLinks,payload.linkCount,payload.walletLinksEmpty],[links,links.length,links.length?undefined:true]);
+   same(payload.importUndo.proof,JSON.parse(await snapshot())[1][0].proof);
+   for(const link of [eth,hd,next])if(text.includes(link.address)||
+    !links.includes(link)&&JSON.stringify(payload).includes(link.address))throw Error('Retired address in backup');
+   return text;
+  };
+  const one=await seal([next]);
+  await detach(next);
+  await check(rev+3,[]);
+  await deny(()=>detach(next),/Bisherige/);
+  const empty=await seal([]);
+  await store.undoBooking('batch');
+  const r=await a.readPortfolioRecord(db);
+  same([r.walletLinks,r.revision,JSON.parse(r.raw).positions[0].quantityExact],[[],rev+4,'10']);
+  await store.removeAll();
+  const deleted=await a.readUnverifiedRecord(db);
+  same([deleted.raw,deleted.schemaVersion,deleted.etfProtected,deleted.walletLinks.size],[null,3,true,0]);
+  await deny(()=>oldReader.readPortfolioRecord(db),/Speicherrevision|Speicherstand|beschädigt/);
+  return [one,empty];
+ },{eth,hd,next,rev,winner});
+ await t.page.context().close();
+ for(const [index,text] of files.entries()){
+  const fresh=await tab(true);
+  fresh.disconnect();
+  await fresh.page.evaluate(async ({text,links})=>{
+   let store=new s.PortfolioStorage();
+   await store.initialize({deferNew:true});
+   const payload=await a.openLinkedPortfolioBackup(text,password);
+   await a.restoreLinkedPortfolioBackup(store.db,{text,password,confirmedRestore:true,expectedRevision:null});
+   store.close();
+   store=new s.PortfolioStorage();
+   await store.initialize();
+   const current=await a.readPortfolioRecord(store.db);
+   same([current.walletLinks,store.revision,JSON.parse(current.raw)],[links,1,payload.portfolio]);
+   await store.undoBooking('batch');
+   const r=await a.readPortfolioRecord(store.db);
+   same([r.walletLinks,r.schemaVersion,r.etfProtected,r.revision,JSON.parse(r.raw)],
+    [links,3,true,2,payload.importUndo.before]);
+  },{text,links:index?[]:[next]});
+  await fresh.page.context().close();
+ }
+ console.log('PASS replacement and disconnect CAS, abort, double tap, stale peer, W07/v10 CSV and proof bytes, SW664, clear, v2 one/empty fresh restore, reopen and financial Undo');
+}
+
 async function setupProofTests(){
  const {setup,walletLinks}=fixture();
  const page=await sourcePage('setup');
@@ -397,6 +542,9 @@ async function setupProofTests(){
   const add=(expectedRevision,index=0)=>a.commitWalletLink(db,{expectedRevision,link:walletLinks[index],confirmed:true});
   const undo=(expectedRevision,confirmedLinkCount,operationId='setup')=>
    a.undoPortfolioBooking(db,{expectedRevision,operationId,confirmedLinkCount});
+  const change=(expectedRevision,link,expectedLink=walletLinks[0])=>a.commitWalletLink(db,
+   {expectedRevision,link,expectedLink,confirmed:true,action:link?'replace':'disconnect'});
+  const replacement={...walletLinks[0],address:'0x'+'dc'.repeat(20)};
   const plain=expectedRevision=>a.readPlainPortfolioExport(db,{expectedRevision,format:'json'});
   const seal=expectedRevision=>a.encryptLinkedPortfolioBackup(db,{expectedRevision});
   const open=async revision=>a.openLinkedPortfolioBackup(await seal(revision),password);
@@ -441,7 +589,8 @@ async function setupProofTests(){
    bookingOperation:{kind:'edit',id:'later'}});
   const broken=structuredClone(receipt);broken.proof.afterDigest=broken.proof.beforeDigest;
   await inject(broken,key);
-  for(const action of [()=>seal(6),()=>plain(6),()=>undo(6,0,'later')])await refuse(action);
+  for(const action of [()=>seal(6),()=>plain(6),()=>undo(6,0,'later'),()=>change(6,null),()=>change(6,replacement)])
+   await refuse(action);
   await inject(receipt,key);
   r=await undo(6,0,'later');same(r.walletLinks,walletLinks);
   same((await open(7)).importUndo.proof,receipt.proof);
@@ -488,9 +637,40 @@ async function setupProofTests(){
    await attempt();
    const restored=await readUndo();
    same([restored.initialSetup,restored.proof,restored.raw],[original.initialSetup,proof,original.raw]);
+   if(confirmed){
+    const projected=await plain(r.revision);
+    r=await add(r.revision,1);
+    r=await change(r.revision,replacement);
+    r=await change(r.revision,null,walletLinks[1]);
+    same((await a.previewBookingUndo(db)).removedLinks,1);
+    same(await readUndo(),restored);
+    const file=await seal(r.revision);
+    const current=await a.openLinkedPortfolioBackup(file,password);
+    same([current.walletLinks,current.importUndo.proof],[[replacement],proof]);
+    same(await plain(r.revision),projected);
+    r=await a.restoreLinkedPortfolioBackup(db,{text:file,password,expectedRevision:r.revision,confirmedRestore:true});
+    await refuse(()=>undo(r.revision,0),/bestätigen/);
+   }
    r=await undo(r.revision,confirmed?1:0);
    same([r.raw,r.walletLinks],[receipt.raw,[]]);
   }
+  // An ordinary edit can have a full predecessor without an import proof.
+  // Do not make an address copy exportable by removing the link protecting it.
+  const copy=JSON.parse(setup);
+  copy.positions[0].name='id:'+JSON.stringify([walletLinks[0].address]).replace('ab','\\u0061b');
+  r=await a.commitPortfolioRecord(db,{expectedRevision:r.revision,raw:JSON.stringify(copy),settings:r.settings});
+  r=await add(r.revision);
+  await refuse(()=>change(r.revision,null),/mehrdeutig/);
+  r=await a.commitPortfolioRecord(db,{expectedRevision:r.revision,raw:setup,settings:r.settings,
+   bookingOperation:{kind:'edit',id:'setup'}});
+  const edit=await readUndo();
+  await refuse(()=>change(r.revision,null),/mehrdeutig/);
+  await refuse(()=>change(r.revision,replacement),/mehrdeutig/);
+  await inject({...edit,raw:receipt.raw},key);
+  await refuse(()=>change(r.revision,null),/Wallet/);
+  await inject({...edit,raw:setup},key);
+  r=await change(r.revision,null);
+  same(r.walletLinks,[]);
   db.close();
  },{setup:backup(setup,{includeHistory:true}),walletLinks});
  await page.context().close();
@@ -529,11 +709,12 @@ async function setupProofTests(){
  },empty);
  await t.page.context().close();
  console.log('PASS protected zero-link v2 before/after restore: ordinary Undo stays ordinary, confirmed setup stays confirmed, marker and both digest mismatches refused');
- console.log('PASS proven initial setup, legacy refusal, two links, damaged proof chain, abort, v10, stale tab, protected empty');
+ console.log('PASS proven setup replace + disconnect, nested address copies and damaged predecessors refused, v2 restore + Undo, legacy refusal, abort, v10, stale tab, protected empty');
 }
 
 try{
  console.log('Chromium',browser.version());
+ await walletChangeTests();
  await setupProofTests();
  await proofRoundTrip(sharedFixture(),'shared',6,true);
  console.log('PASS shared import relabeled edit refused with identical IDB, proof active until 24h boundary, no marker');
