@@ -8,24 +8,25 @@ import {assertLocalBackupFileSize} from './backup-limits.js';
 
 export const PLAIN_BACKUP_NOTICE='Wallet-Verbindungen sind nicht enthalten. Nach der Wiederherstellung Wallets manuell neu verbinden.';
 function blocked(){
- throw Error('Klartext-Export gestoppt. Wallet-Verbindungen und Finanzbelege lassen sich nicht sicher trennen. Bitte eine verschlüsselte Komplettsicherung verwenden.');
+ throw Error('Klartext-Export gestoppt. Gespeicherte Daten und Nachweise prüfen.');
 }
 
 // Known structured material only. This is not a general free-text scrubber.
 // Legacy wallets can determine ledger precision, opening rules and bridge
 // identities. Never turn one into a manual balance by deleting fields.
 function checkConnections(value,links){
+ let evidence=false;
  const roots=[value],pending=[[value,false,false]],seen=new WeakSet();
  while(pending.length){
   const [item,identity,solana]=pending.pop();
   if(typeof item==='string'){
-   if(/[xyz]pub[1-9A-HJ-NP-Za-km-z]{90,120}/.test(item))blocked();
+   if(/[xyz]pub[1-9A-HJ-NP-Za-km-z]{90,120}/.test(item))evidence=true;
    // Historical identities and CSV keys can themselves contain JSON,
    // including escaped member names and nested, quoted JSON.
    const text=item.startsWith('id:')?item.slice(3):item;
    if(identity){
-    if(/^(?:0x[a-f0-9]{40}|bc1[ac-hj-np-z02-9]{11,87}|[13r][a-km-zA-HJ-NP-Z1-9]{24,47})$/i.test(text.trim()))blocked();
-    if(solana&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text.trim()))blocked();
+    if(/^(?:0x[a-f0-9]{40}|bc1[ac-hj-np-z02-9]{11,87}|[13r][a-km-zA-HJ-NP-Z1-9]{24,47})$/i.test(text.trim()))evidence=true;
+    if(solana&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text.trim()))evidence=true;
    }
    if(!/^\s*[\[{"]/.test(text))continue;
    try{
@@ -33,7 +34,7 @@ function checkConnections(value,links){
     roots.push(nested);
     pending.push([nested,identity,solana]);
    }catch(error){
-    if(!(error instanceof SyntaxError))blocked();
+    if(identity||!(error instanceof SyntaxError))blocked();
    }
   }else if(item&&typeof item==='object'){
    // IDB metadata may contain a structured-clone cycle or non-JSON object.
@@ -45,8 +46,15 @@ function checkConnections(value,links){
    const holding=Array.isArray(item)&&item.length===4&&['btc','btc-hd','evm','erc20'].includes(item[0])&&
     (item[1]===null||Number.isSafeInteger(item[1]));
    for(const key of Object.keys(item)){
-    if(/^(?:walletLinks?|linkCount|etfProtected|address|walletAddress|[xyz]pub|recipient|destination|accountIdentity)$/i.test(key)||
-       key==='wallet'&&item[key]!=null)blocked();
+    if(/^(?:walletLinks?|linkCount|etfProtected)$/i.test(key))blocked();
+    if(/^(?:address|walletAddress|[xyz]pub|recipient|destination|accountIdentity)$/i.test(key)){
+     if(typeof item[key]!=='string'||!item[key].trim())blocked();
+     evidence=true;
+    }
+    if(key==='wallet'&&item[key]!=null){
+     if(typeof item[key]!=='object'||Array.isArray(item[key])||!Object.hasOwn(item[key],'address'))blocked();
+     evidence=true;
+    }
     const field=key==='walletKey'||key==='walletId'||key==='accountId';
     pending.push([key,identity,solana],[item[key],identity||field||holding&&key==='2',
      solana||field&&(item.chain==='sol'||item.network==='solana')]);
@@ -54,6 +62,7 @@ function checkConnections(value,links){
   }
  }
  try{rejectConnectionCopies(roots,links);}catch{blocked();}
+ return evidence;
 }
 
 // Only the established export scope may differ. Check the original before
@@ -81,17 +90,21 @@ function proofState(data){
 // Accept committed, canonical economic JSON (including history) or its
 // local equivalent. IDB callers must use readPlainPortfolioExport so the
 // private link list and active Undo come from the same readonly transaction.
-export function projectPlainBackup({raw,settings,walletLinks,importUndo},format='json'){
+export function projectPlainBackup({raw,legacyRaw,settings,walletLinks,importUndo},format='json'){
  if(!['json','migration','booking-csv'].includes(format))throw Error('Unbekanntes Klartextformat.');
  const portfolio=parseLinkedJSON(raw),links=walletLinks??[];
  const undo=importUndo===undefined?undefined:{version:1,operation:structuredClone(importUndo.operation),
   before:parseLinkedJSON(importUndo.raw),proof:importUndo.proof};
- checkConnections({portfolio,settings,undo},links);
- if(walletLinks!==undefined){
-  validateLinkedPortfolio(proofState(portfolio),walletLinks,undo&&{...undo,before:proofState(undo.before)});
- }else if(undo?.proof!==undefined)blocked();
- const includeHistory=format!=='json';
+ // A privacy hit is provisional. Check the entire original, including
+ // history, before allowing an encrypted alternative or omitting fields.
+ const legacy=legacyRaw==null?undefined:parseLinkedJSON(legacyRaw);
+ const evidence=checkConnections({portfolio,settings,undo,legacy},links);
+ const includeHistory=evidence||format!=='json';
  const {data,model}=project(portfolio,includeHistory);
+ if(legacyRaw!=null){
+  const original=project(legacy,true).data;
+  if(!equalJSON(original,includeHistory?data:project(portfolio,true).data))blocked();
+ }
  if(undo){
   const {operation}=undo;
   if(Object.keys(operation).some(k=>!['kind','id','createdAt','count','immediate','bookingId'].includes(k))||
@@ -101,9 +114,14 @@ export function projectPlainBackup({raw,settings,walletLinks,importUndo},format=
   validateBackupImportUndo(data.importUndo);
   safeImport(data,{migrate:true});
  }
- checkConnections(data,links);
+ if(walletLinks!==undefined){
+  validateLinkedPortfolio(proofState(portfolio),walletLinks,undo&&{...undo,before:proofState(undo.before)});
+ }else if(undo?.proof!==undefined)blocked();
+ if(checkConnections(data,links)||evidence){
+  throw Object.assign(Error('Klartext-Export gestoppt. Wallet-Verbindungen und Finanzbelege lassen sich nicht sicher trennen. Bitte eine verschlüsselte Komplettsicherung verwenden.'),{code:'PLAIN_WALLET_EVIDENCE'});
+ }
  if(format==='booking-csv'){
-  return writeBookingCSV(model,{checkProjection:rows=>checkConnections(rows,links)});
+  return writeBookingCSV(model,{checkProjection:rows=>{if(checkConnections(rows,links))blocked();}});
  }
  assertLocalBackupFileSize(new TextEncoder().encode(JSON.stringify(data)).length);
  return data;

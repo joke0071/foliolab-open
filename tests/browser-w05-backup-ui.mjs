@@ -18,6 +18,7 @@ import {previewKrakenImport,confirmKrakenImport} from '../src/kraken-import.js';
 import {openCSVFromBookings,reconcileOriginals,selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import {nativeProjectionFixture} from './flatex-native-projection-fixture.mjs';
 import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
+import {fixture as shared} from './shared-import-fixture.mjs';
 import {fixture as flatex} from './flatex-net-fixture.mjs';
 
 const origin='http://127.0.0.1:4173',errors=[],requests=[];
@@ -277,10 +278,11 @@ async function rollbackCancellation(){
   for(const allowOffer of [false,true]){
    await p.evaluate(block=>window.blockSave=block,allowOffer);
    await p.fill('#driveRecoveryInput',password);
-   p.decisions.push(true,allowOffer,...(allowOffer?[false]:[]));
+   p.decisions.push(true,allowOffer);
    await click(p,'#driveRestore');
    await p.waitForFunction(()=>!FolioDriveBackup.getStatus().busy);
-   assert.match(p.prompts.at(-1),allowOffer?/sicher gespeichert/:/Rückfallsicherung/);
+   assert.match(p.prompts.at(-1),/Rückfallsicherung/);
+   assert.doesNotMatch(p.prompts.at(-1),/sicher gespeichert/);
    assert.match(await p.innerText('#driveBackupStatus'),/abgebrochen/);
    assert.deepEqual(await backupMarks(p),marks);
    assert.doesNotMatch(await p.textContent('#toast'),/erfolgreich|erstellt|gespeichert/);
@@ -288,6 +290,16 @@ async function rollbackCancellation(){
    assert.deepEqual(await p.evaluate(()=>[offers,remote.uploads.length]),[Number(allowOffer),0]);
   }
   await p.evaluate(()=>window.blockSave=false);
+  // A genuine offer still requires separate confirmation of the saved file.
+  await p.fill('#driveRecoveryInput',password);p.decisions.push(true,true,false);
+  const offered=await download(p,'#driveRestore');
+  await p.waitForFunction(()=>!FolioDriveBackup.getStatus().busy);
+  assert.match(p.prompts.at(-1),/sicher gespeichert/);
+  assert.match(await p.innerText('#driveBackupStatus'),/abgebrochen/);
+  assert.deepEqual(await backupMarks(p),marks);assert.equal(await state(p),initial);
+  assert.doesNotMatch(await p.textContent('#toast'),/erfolgreich|erstellt|gespeichert/);
+  assert.deepEqual(await p.evaluate(()=>[offers,remote.uploads.length]),[2,0]);
+  assert.ok(offered);assert.equal(p.downloads.length,1);
   await p.fill('#driveRecoveryInput',password);
   const copy=await download(p,'#driveRestore');
   await p.waitForFunction(()=>!FolioDriveBackup.getStatus().busy);
@@ -295,10 +307,10 @@ async function rollbackCancellation(){
   const saved=vault?(await decrypt(p,copy)).data:JSON.parse(copy);
   assert.deepEqual(saved.positions,JSON.parse(JSON.parse(initial).portfolio.raw).positions);
   const after=await backupMarks(p);
-  assert.equal(after[0],'0');assert.notEqual(after[1],marks[1]);assert.equal(p.downloads.length,1);
+  assert.equal(after[0],'0');assert.notEqual(after[1],marks[1]);assert.equal(p.downloads.length,2);
   await close(p);
  }
- console.log('PASS Drive plain and encrypted rollback declined before offer or after blocked download, no flags, success or file');
+ console.log('PASS Drive plain and encrypted rollback declined, blocked or unconfirmed, no premature success or flags');
 }
 async function delayedDrive(){
  for(const automatic of [false,true]){
@@ -485,6 +497,89 @@ async function legacy(){
  assert.equal(await p.evaluate(()=>localStorage.getItem('foliolab-open-storage-mode')),'idb-v1');await close(p);
  console.log('PASS legacy bridge/NEAR + nested historical keys STOP before manifest, encrypted v1, migration abort and confirmed cutover with history');
 }
+async function sharedPreview(p){
+ const text=nativeFlatexCSV('account',[{4:'Zinsgutschrift',5:'SYN-INT',6:'4,25'},{4:'Kapitalertragsteuer',5:'SYN-TAX',6:'-1,17'}]);
+ await reconcileOriginals(p,file(text,'synthetic-account.csv'));
+ await p.selectOption('#flatexBindingAccount-0','c');await p.check('#flatexBindingConfirm-0');
+ await p.selectOption('[data-shared-flatex=mode]','cash');
+ await p.fill('[data-shared-flatex=date]','1999-01-01');await p.dispatchEvent('[data-shared-flatex=date]','change');
+ await p.check('[data-shared-flatex=opening]');await click(p,'[data-shared=simulate]');
+}
+async function protectedPreImport(){
+ const key=JSON.stringify(['historical',JSON.stringify({owner:['0x'+'cd'.repeat(20)]})]);
+ const button='[data-shared=backup]',approve='[data-shared=approve]',status='[data-shared=status]';
+ for(const mode of ['raw','undo','legacy','selection','prevent','missing','url','history','linked']){
+  const p=await profile(true),linked=mode==='linked',valid=linked||mode==='history';
+  const model=valid?withHistory(flatex().model,key):shared().m;
+  if(linked)for(const field of ['providers','accounts','positions','openingPositions'])model[field].push(...sample.setup[field]);
+  await seed(p,model,{links:linked?walletLinks:[],vault:true,legacy:mode==='legacy'});
+  await p.evaluate(async mode=>{
+   localStorage.setItem('foliolab-open-backup-include-history-v1','true');
+   if(mode==='undo'){
+    const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),s=new PortfolioStorage();
+    const model=await s.initialize();model.positions[0].notes='new';
+    await s.save(model,{bookingOperation:{kind:'import',id:'batch',count:1}});s.close();
+   }
+   if(['raw','undo','legacy'].includes(mode)){
+    const id=mode==='undo'?'booking-undo/batch':'portfolio',row=JSON.parse(await readRecords())[id];
+    const raw=JSON.parse(mode==='legacy'?localStorage.getItem('foliolab-open-v1'):row.raw);
+    const btc=raw.positions.find(p=>p.id==='wallet');
+    if(btc.quantityExact!=='0.0248')throw Error('Unexpected fixture amount');
+    btc.quantity=888;
+    if(mode==='legacy')localStorage.setItem('foliolab-open-v1',JSON.stringify(raw));
+    else await put({...row,raw:JSON.stringify(raw)},id);
+   }
+  },mode);
+  await start(p,'?page=bookings');await openCSVFromBookings(p);await sharedPreview(p);
+  await p.locator(button+':enabled').waitFor();
+  const local=()=>p.evaluate(()=>localStorage.getItem('foliolab-open-v1'));
+  const before=await state(p),original=await local(),prompts=p.prompts.length;
+  await p.evaluate(mode=>{
+   window.urls=0;
+   const create=URL.createObjectURL;
+   URL.createObjectURL=function(file){urls++;if(mode==='url')throw Error('Synthetic URL refusal');return create.call(this,file);};
+   if(mode==='prevent')document.addEventListener('click',e=>{if(e.target.matches('a[download]'))e.preventDefault();});
+   if(mode==='missing')HTMLAnchorElement.prototype.click=()=>{};
+   if(mode==='selection'){
+    const encrypt=crypto.subtle.encrypt;
+    crypto.subtle.encrypt=async function(...args){
+     const cipher=await encrypt.apply(this,args);
+     await new Promise(ok=>window.release=ok);return cipher;
+    };
+   }
+  },mode);
+  if(valid){
+   assert.ok(model.positions.every(p=>!p.wallet));
+   const text=await download(p,button);
+   assert.match(p.prompts.at(-1),/Verschlüsselte Rückfallsicherung/);
+   assert.equal((await decrypt(p,text)).backupVersion,linked?2:1);
+   assert.ok(!text.includes('cd'.repeat(20)));privateFree(text);
+   assert.ok(await p.isEnabled(approve));assert.equal(p.downloads.length,1);
+   const target=await profile();await start(target);
+   assert.match(await restore(target,text),/übernommen|wiederhergestellt/);
+   const restored=(await records(target)).portfolio,source=JSON.parse(before).portfolio;
+   assert.equal(restored.raw,source.raw);assert.deepEqual(restored.walletLinks,source.walletLinks);
+   assert.equal(JSON.parse(restored.raw).walletHistory.sessions[0].walletKey,key);
+   await close(target);
+  }else{
+   await click(p,button);
+   if(mode==='selection'){
+    await p.waitForFunction(()=>!!window.release);
+    await p.uncheck('[data-shared-flatex=opening]');await p.check('[data-shared-flatex=opening]');
+    await p.evaluate(()=>window.release());
+   }
+   const refusal={selection:/Vorschau geändert/,prevent:/Download abgebrochen/,missing:/Download abgebrochen/,url:/Synthetic URL refusal/};
+   await p.locator(status).filter({hasText:refusal[mode]||/Klartext-Export gestoppt/}).waitFor();
+   assert.equal(p.prompts.length,prompts+Number(mode in refusal));
+   assert.ok(await p.isDisabled(approve));assert.deepEqual(p.downloads,[]);
+   assert.equal(await p.evaluate(()=>urls),Number(['prevent','missing','url'].includes(mode)));
+   assert.equal(await p.locator('a[download][href^="blob:"]').count(),0);
+  }
+  assert.ok(await p.isDisabled('#saveDialog'));assert.equal(await state(p),before);assert.equal(await local(),original);
+  await close(p);
+ }
+ console.log('PASS shared backup raw, Undo and legacy integrity, selection, blocked events, URL refusal, historical v1/v2 restore');
+}
 async function preImport(){
  const disclose=async(p,id)=>{
   if(!await p.locator(id).evaluate(e=>e.open))await click(p,id+' > summary');
@@ -498,12 +593,7 @@ async function preImport(){
   async function review(){
    await start(p,'?page=bookings');await openCSVFromBookings(p);
    if(kind==='shared'){
-    const text=nativeFlatexCSV('account',[{4:'Zinsgutschrift',5:'SYN-INT',6:'4,25'},{4:'Kapitalertragsteuer',5:'SYN-TAX',6:'-1,17'}]);
-    await reconcileOriginals(p,file(text,'synthetic-account.csv'));
-    await p.selectOption('#flatexBindingAccount-0','c');await p.check('#flatexBindingConfirm-0');
-    await p.selectOption('[data-shared-flatex=mode]','cash');
-    await p.fill('[data-shared-flatex=date]','1999-01-01');await p.dispatchEvent('[data-shared-flatex=date]','change');
-    await p.check('[data-shared-flatex=opening]');await click(p,'[data-shared=simulate]');
+    await sharedPreview(p);
    }else if(kind==='native'){
     await selectCSVFormat(p,'flatex-native');await p.locator('#csvFlatexDepot').setInputFiles(file(f.text,'synthetic.csv'));
     await p.locator('#flatexNativeBindings').waitFor();await disclose(p,'#flatexNativeBindings');
@@ -1085,6 +1175,7 @@ try{
  const empty=await afterReset(10);
  await conflict(empty);
  await preImport();
+ await protectedPreImport();
  const encrypted=await linkedFiles();
  await protectedCases(encrypted);
  await compatibility();

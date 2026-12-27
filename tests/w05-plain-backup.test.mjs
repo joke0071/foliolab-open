@@ -5,6 +5,7 @@ import {backup,blankModel,createPosition,safeImport} from '../src/model.js';
 import {linkedFinancialDigest} from '../src/complete-backup.js';
 import {inspectCSVBytes} from '../src/csv-intake.js';
 import {readBookingCSV,writeBookingCSV} from '../src/booking-csv.js';
+import {fixture as shared} from './shared-import-fixture.mjs';
 import {fixture,plan} from './w05-backup-fixture.mjs';
 import {portableWalletHistory} from '../src/wallet-history-state.js';
 import {event,stream,NOW} from './wallet-history-fixtures.mjs';
@@ -70,6 +71,16 @@ test('W07 count zero binds observations, scans pending metadata before using the
  assert.equal(data.importUndo.before.holdingObservations,undefined);
  assert.equal(data.importUndo.operation.count,0);
  assert.equal(data.walletHistory,undefined);
+ // The portable digest alone cannot detect a damaged local checkpoint.
+ for(const old of [false,true]){
+  const copy=structuredClone(input),side=old?copy.importUndo:copy;
+  side.raw=side.raw.replace('old-key','0x'+'cd'.repeat(20));
+  denied(copy,{code:'PLAIN_WALLET_EVIDENCE'});
+  const damaged=JSON.parse(side.raw);damaged.walletHistory.pending[0].status='invalid';
+  side.raw=JSON.stringify(damaged);
+  assert.equal(digest(side.raw),old?proof.beforeDigest:proof.afterDigest);
+  denied(copy,error=>error.code!=='PLAIN_WALLET_EVIDENCE');
+ }
  input.importUndo.raw=input.importUndo.raw.replace('old-key',walletLinks[0].address);
  denied(input,/Klartext-Export/);
 });
@@ -122,6 +133,33 @@ test('no file or CSV release for absent or mismatched proof, duplicate JSON or n
   throw Error('stop-before-manifest');
  }}),/stop-before-manifest/);
  assert.ok(checked);
+});
+
+test('only validated wallet evidence can offer encrypted backup, even with a later integrity failure',()=>{
+ const privacy={code:'PLAIN_WALLET_EVIDENCE'},hard=error=>error.code!==privacy.code;
+ const original=raw(shared().m),bad=JSON.parse(original),btc=bad.positions.find(p=>p.id==='wallet');
+ assert.equal(btc.quantityExact,'0.0248');btc.quantity=888;
+ const damaged=JSON.stringify(bad),operation={id:'old',kind:'import',createdAt:Date.now(),count:1};
+ denied({raw:original},privacy);
+ denied({raw:raw(blankModel()),importUndo:{raw:original,operation}},privacy);
+ const cycle={};cycle.value=cycle;
+ for(const input of [
+  {raw:damaged},{raw:original,legacyRaw:damaged},{raw:original,importUndo:{raw:damaged,operation}},
+  {raw:original,settings:cycle},{raw:original,settings:{walletKey:'["invalid"'}},
+  {raw:original,settings:{walletKey:'{"owner":1,"owner":2}'}},
+  {raw:original,importUndo:{raw:original,operation:{...operation,createdAt:Date.now()+60000}}},
+  {raw:original,importUndo:{raw:original,operation:{...operation,count:-1}}}
+ ])denied(input,hard);
+ const input=sample();
+ input.settings.walletKey='0x'+'cd'.repeat(20);
+ denied(input,privacy);
+ for(const change of [
+  m=>m.settings.copy=m.walletLinks[0].address,m=>m.importUndo.proof.tracked=true,
+  m=>delete m.importUndo.proof,m=>m.importUndo.raw=m.importUndo.raw.replace('{','{"version":3,'),
+  m=>m.importUndo.raw=raw(fixture().before)
+ ]){
+  const altered=structuredClone(input);change(altered);denied(altered,hard);
+ }
 });
 
 test('history identities survive migration and CSV, regular JSON omits optional history, deep v3 remains readable',()=>{

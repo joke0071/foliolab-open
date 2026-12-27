@@ -3642,7 +3642,7 @@ function bindSharedCSVReview(importEditor,onAdd){
   shared??=createSharedImportUI({host,filesStatus:$('csvAnalysisStatus'),onAdd,
    getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),isActive:current,
    onReady:ready=>{if(current()){importEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;}},
-   downloadBackup:()=>downloadBeforeImport('foliolab-vor-gemeinsamem-import.json',true,current)});
+   downloadBackup:valid=>downloadBeforeImport('foliolab-vor-gemeinsamem-import.json',true,()=>current()&&valid())});
   $('saveDialog').hidden=false;$('saveDialog').textContent='Gesamten Import übernehmen';
   $('csvAnalysisStatus').textContent+=' Noch nichts gespeichert.';
   shared.review(inputs);
@@ -5043,9 +5043,14 @@ function applyImportedConfiguration(configuration){
 }
 function offerFile(file,name){
  const link=document.createElement('a'),url=URL.createObjectURL(file);
- link.href=url;link.download=name;
- document.body.append(link);
- try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ let click;
+ try{
+  link.href=url;link.download=name;
+  link.addEventListener('click',event=>{click=event;},{capture:true,once:true});
+  document.body.append(link);
+  link.click();
+  if(!click||click.defaultPrevented)throw Error('Download abgebrochen. Bitte die Browser-Einstellungen prüfen.');
+ }finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 }
 // Capture the controller generation too. assertCurrent alone cannot detect
 // a newer successful save in this same tab during an asynchronous export.
@@ -5063,16 +5068,18 @@ async function exportGuard(){
  await verify();
  return verify;
 }
-function projectLocal(source,format){
+function projectLocal(source,format,preImport=false){
  const importUndo=portfolioStore.isIndexedDB?undefined:legacyImportUndo();
- // Check stored legacy material too, before any normalization/omissions.
+ // Pre-import must compare the persisted original with the loaded model.
+ // Ordinary legacy exports and migrations retain their existing privacy scan.
+ const stored=portfolioStore.legacyRaw??null;
  return projectPlainBackup({raw:backup(source,{includeHistory:true}),importUndo,
-  settings:{current:source.settings,stored:portfolioStore.legacyRaw??null}},format);
+  ...(preImport?{settings:source.settings,legacyRaw:stored}:{settings:{current:source.settings,stored}})},format);
 }
-async function plainExport(format,guard){
+async function plainExport(format,guard,{preImport=false}={}){
  const verify=guard??await exportGuard();
  const result=portfolioStore.isIndexedDB&&!portfolioStore.pristine?
-  await portfolioStore.readPlainExport(format):projectLocal(model,format);
+  await portfolioStore.readPlainExport(format):projectLocal(model,format,preImport);
  await verify();
  return result;
 }
@@ -5096,12 +5103,9 @@ async function downloadBeforeImport(name,history,current){
   if(!current()||busy||saving||loadFailure||otherTabChangedPortfolio)throw Error('Vorschau geändert. Erneut prüfen.');
  };
  let data;
- try{data=await plainExport(history?'migration':'json',verify);}
+ try{data=await plainExport(history?'migration':'json',verify,{preImport:true});}
  catch(error){
-  // Keep the strict source and Undo checks. Only the known privacy refusal
-  // for an embedded wallet can switch formats, never a storage/validation error.
-  if(!model.positions.some(p=>p.wallet!=null)||
-     error.message!=='Klartext-Export gestoppt. Wallet-Verbindungen und Finanzbelege lassen sich nicht sicher trennen. Bitte eine verschlüsselte Komplettsicherung verwenden.')throw error;
+  if(error.code!=='PLAIN_WALLET_EVIDENCE')throw error;
   const choice=backupChoiceRevision;
   if(!await hasBackupPassword())throw Error('Wallet-Verbindungen gehören zu den Finanzbelegen. Unter „Mehr → Daten → Backup-Passwort“ ein Passwort einrichten und den Import erneut prüfen.');
   if(hasHistory&&!$('fullBackupIncludeHistory').checked)throw Error('Unter „Mehr → Daten → Backup-Passwort“ die Option „Bestätigte Wallet-Historien einschließen“ aktivieren und den Import erneut prüfen.');
@@ -5181,7 +5185,7 @@ function linkedRestoreHint(count){
 async function downloadEncryptedBackup(){
  try{
   await exportEncryptedFile();
-  notify('Verschlüsseltes Backup heruntergeladen'+(includeBackupConfiguration()?' – inklusive Einstellungen und API-Schlüsseln.':'.'));
+  notify('Download der verschlüsselten Sicherung gestartet'+(includeBackupConfiguration()?' – inklusive Einstellungen und API-Schlüsseln.':'.'));
  }catch(e){notify(e.message,true)}
 }
 let backupPasswordEditing=false;
