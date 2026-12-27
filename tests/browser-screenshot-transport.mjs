@@ -19,7 +19,7 @@ try{
   unexpected.push(request.method());
   return route.abort();
  });
- await navigateOffline(page,'https://preview.invalid/');
+ await navigateOffline(page,'https://preview.invalid/','transport');
  const result=await page.evaluate(async([opening,current,late])=>{
   const {mountSyntheticTransport}=await import('/src/screenshot-preview/transport.js');
   const {blankModel}=await import('/src/model.js');

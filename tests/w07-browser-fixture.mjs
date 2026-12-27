@@ -115,7 +115,7 @@ export async function verifyW07(browser,{origin,types,fixture}){
   const closed=p=>p.locator('#editDialog').waitFor({state:'hidden'});
   const fit=p=>p.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],#setupDialog')].every(x=>x.scrollWidth<=x.clientWidth+1));
   try{
-   await navigateOffline(p,origin+'/seed');
+   await navigateOffline(p,origin+'/seed','seed');
    await p.evaluate(async m=>{
     const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
     const s=new PortfolioStorage();await s.initialize({deferNew:true});await s.save(m);s.close();

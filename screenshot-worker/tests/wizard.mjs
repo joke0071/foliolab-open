@@ -147,7 +147,7 @@ test('dashboard → web chooser → synthetic Pages → workerd WebEntry and SQL
     errors.push(req.method());
     return route.abort();
   });
-  await navigateOffline(page, origin);
+  await navigateOffline(page, origin, 'web');
   await page.waitForFunction(() => performance.getEntriesByName('foliolab-interactive').length);
   const panel = page.locator('[data-screenshot-selection]');
   const button = name => panel.getByRole('button', { name, exact: true });

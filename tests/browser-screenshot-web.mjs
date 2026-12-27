@@ -62,7 +62,7 @@ try{
  const panel=page.locator('[data-screenshot-selection]'),comparison=page.locator('#setupComparison');
  const button=name=>panel.getByRole('button',{name,exact:true});
  async function open(){
-  await navigateOffline(page,origin+'/');
+  await navigateOffline(page,origin+'/',simulated?'web':'wizard');
   await page.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length);
   await page.locator('#dashboardAddAsset').click();
  }

@@ -14,14 +14,39 @@ export async function launchScreenshotBrowser(){
 
 // Install the deny-by-default route first. Firefox blocks even fulfilled
 // document navigations in offline mode. Keep the route in force across reloads.
-export async function navigateOffline(page,url){
+export async function navigateOffline(page,url,fixture='wizard'){
  const context=page.context();
  await context.setOffline(false);
  try{
   if(url===undefined)await page.reload();
   else await page.goto(url);
+  // These routed documents have no service worker. Warm their module map,
+  // not the PWA cache. Firefox blocks new module requests once offline.
+  await page.evaluate(async fixture=>{
+   if(fixture==='transport'){
+    await Promise.all([import('/src/screenshot-preview/transport.js'),import('/src/model.js'),
+     import('/src/setup-holdings.js'),import('/src/screenshot-preview/contract.js')]);
+    return;
+   }
+   if(fixture==='seed'){await import('/src/browser-portfolio-storage.js');return;}
+   // app.js already imports both storage modules. Only the synthetic web
+   // service needs the extra fixture dependency outside the shipped cache.
+   await import('/src/screenshot-preview/adapter.js');
+   if(fixture==='web')await import('/offline/screenshot-web.js');
+   // Fetch without evaluating service.js or installing its simulated onLine.
+   await new Promise((resolve,reject)=>{
+    const link=document.createElement('link');
+    if(!link.relList.supports('modulepreload'))throw Error('modulepreload unavailable');
+    link.rel='modulepreload';
+    link.href='/src/screenshot-preview/service.js';
+    link.onload=()=>resolve();
+    link.onerror=()=>reject(Error('Failed to preload screenshot service'));
+    document.head.append(link);
+   });
+  },fixture);
  }finally{
   await context.setOffline(true);
  }
+ assert.equal(await page.evaluate(()=>Object.hasOwn(navigator,'onLine')),false);
  assert.equal(await page.evaluate(()=>navigator.onLine),false);
 }
