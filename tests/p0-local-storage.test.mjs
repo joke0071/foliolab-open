@@ -29,3 +29,14 @@ test('Deletion updates controller state and blocks stale resurrection',async()=>
  await assert.rejects(()=>b.save(stale),/anderen Tab|geändert/);
  await a.save(blankModel());assert.equal(JSON.parse(storage.getItem(STORE_KEY)).version,3);
 });
+test('Damaged legacy startup rejects through the Web Lock promise and preserves the rescue original',async()=>{
+ const storage=memory(),raw='\ufeff{"broken":';
+ storage.setItem(STORE_KEY,raw);
+ const controller=new PortfolioStorage(storage);
+ let pending;
+ controller.withLocalLock=action=>(pending=action());
+ await assert.rejects(controller.initialize({deferNew:true}),SyntaxError);
+ assert.ok(pending instanceof Promise,'the parse error escaped the lock callback synchronously');
+ assert.equal(storage.getItem(STORE_KEY),raw);
+ assert.equal(storage.length,1);
+});
