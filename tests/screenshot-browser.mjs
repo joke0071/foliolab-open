@@ -58,12 +58,20 @@ export async function selectLocalCSV(page,chooser,file){
  assert.equal(new URL(page.url()).origin,csvOrigin);
  assert.equal(await page.evaluate(()=>navigator.onLine),false);
  const context=page.context();
- await context.setOffline(false);
+ // WebKit can expose File.arrayBuffer() as a browser-local blob read.
+ // Permit one read for this chooser only. HTTP paths still hit the original guard.
+ const prefix='blob:'+csvOrigin+'/';
+ const csvBlob=url=>url.href.startsWith(prefix)&&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(url.href.slice(prefix.length));
+ const read=(route,request)=>request.method()==='GET'&&request.postDataBuffer()===null&&
+  !request.isNavigationRequest()&&request.frame()===page.mainFrame()?route.continue():route.fallback();
+ await context.route(csvBlob,read,{times:1});
  try{
+  await context.setOffline(false);
   await chooser.setFiles(file);
   await page.locator('[data-csv-summary]').waitFor();
  }finally{
-  await context.setOffline(true);
+  try{await context.setOffline(true);}finally{await context.unroute(csvBlob,read);}
  }
  assert.equal(await page.evaluate(()=>navigator.onLine),false);
 }
