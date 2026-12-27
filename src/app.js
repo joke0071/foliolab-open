@@ -5091,11 +5091,30 @@ $('exportBookingCSV').addEventListener('click',downloadBookingCSV);
 const flatexBackupName=()=>'FolioLab-Backup-vor-Flatex-'+new Date().toISOString().slice(0,10)+'.json';
 async function downloadBeforeImport(name,history,current){
  const verify=await exportGuard();
- const {linked}=await exportScope();
- const data=await plainExport(history?'migration':'json',verify);
+ const {linked,hasHistory}=await exportScope();
  const check=()=>{
   if(!current()||busy||saving||loadFailure||otherTabChangedPortfolio)throw Error('Vorschau geändert. Erneut prüfen.');
  };
+ let data;
+ try{data=await plainExport(history?'migration':'json',verify);}
+ catch(error){
+  // Keep the strict source and Undo checks. Only the known privacy refusal
+  // for an embedded wallet can switch formats, never a storage/validation error.
+  if(!model.positions.some(p=>p.wallet!=null)||
+     error.message!=='Klartext-Export gestoppt. Wallet-Verbindungen und Finanzbelege lassen sich nicht sicher trennen. Bitte eine verschlüsselte Komplettsicherung verwenden.')throw error;
+  const choice=backupChoiceRevision;
+  if(!await hasBackupPassword())throw Error('Wallet-Verbindungen gehören zu den Finanzbelegen. Unter „Mehr → Daten → Backup-Passwort“ ein Passwort einrichten und den Import erneut prüfen.');
+  if(hasHistory&&!$('fullBackupIncludeHistory').checked)throw Error('Unter „Mehr → Daten → Backup-Passwort“ die Option „Bestätigte Wallet-Historien einschließen“ aktivieren und den Import erneut prüfen.');
+  await verify();check();
+  const options=includeBackupConfiguration()?' Einschließlich Einstellungen und API-Zugangsdaten.':'';
+  if(!confirm('Wallet-Verbindungen und Finanzbelege lassen sich nicht sicher trennen. Verschlüsselte Rückfallsicherung vor dem Import herunterladen?'+options))
+   throw Error('Sicherung abgebrochen. Keine Importfreigabe.');
+  const json=await encryptedPortfolio({rollback:true});
+  await verify();check();
+  if(choice!==backupChoiceRevision)throw changedBackupChoice();
+  offerFile(localJSONBackupFile(json),name.replace(/\.json$/,'.encrypted.json'));
+  return;
+ }
  check();
  if(linked){
   if(!confirm(PLAIN_BACKUP_NOTICE+' Unverschlüsselte Sicherung vor dem Import herunterladen?'))
