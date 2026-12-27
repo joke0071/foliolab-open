@@ -182,6 +182,7 @@ async function linkedFiles(){
  const saved=await state(d);
  await assert.rejects(driveRestore(d,drive),/Backup-Passwort/);
  assert.equal(await state(d),saved);assert.deepEqual(d.downloads,[]);await close(d);
+ await linkedDriveAdapter(drive,JSON.parse(before));
  const unlinked=await profile();await start(unlinked);
  assert.match(await restore(unlinked,plain),/wiederhergestellt|übernommen/);
  const copy=(await records(unlinked)).portfolio;
@@ -190,6 +191,34 @@ async function linkedFiles(){
  await close(unlinked);
  console.log('PASS schema3 v10 W07, JSON, CSV manifest, encrypted ± configuration, Drive mock, fresh restore, cancel, wrong password, exact Undo');
  return encrypted;
+}
+async function linkedDriveAdapter(drive,source){
+ const p=await profile(),key='booking-undo/batch';
+ await connectMock(p,drive);
+ const attempt=async()=>{
+  await p.fill('#driveRecoveryInput',password);
+  await click(p,'#driveRestore');
+  await p.waitForFunction(()=>!FolioDriveBackup.getStatus().busy);
+  return p.innerText('#driveBackupStatus');
+ };
+ p.decisions.push(true,false);
+ assert.match(await attempt(),/abgebrochen/);
+ assert.match(p.prompts.at(-1),/2 gespeicherte Wallet-Verbindungen/);
+ assert.equal(await state(p),'{}');
+ assert.equal(await p.evaluate(async()=>(await import('/src/backup-vault.js')).hasBackupPassword()),false);
+ assert.match(await attempt(),/wiederhergestellt/);
+ const restored=await records(p);
+ assert.deepEqual(restored.portfolio.revision,{sequence:1,linkCount:2});
+ assert.deepEqual(restored.portfolio.walletLinks,source.portfolio.walletLinks);
+ assert.equal(restored.portfolio.raw,source.portfolio.raw);
+ assert.ok(restored[key].proof.tracked);assert.deepEqual(restored[key],source[key]);
+ await nav(p,'bookings');await click(p,'#undoBookingAction');
+ await p.locator('#bookingUndo').waitFor({state:'hidden'});
+ const undone=await records(p);
+ assert.equal(undone.portfolio.raw,source[key].raw);assert.equal(undone[key],undefined);
+ assert.deepEqual(undone.portfolio.walletLinks,source.portfolio.walletLinks);
+ assert.equal(await p.evaluate(()=>remote.uploads.length),0);await close(p);
+ console.log('PASS Drive adapter linked v2, cancellation without writes, fresh restore, tracked proof and exact Undo');
 }
 async function connectMock(p,backup=''){
  await p.addInitScript(backup=>{
@@ -762,7 +791,8 @@ async function walletDialogFocus(){
     const clipped=elements.filter(el=>{
      const r=el.getBoundingClientRect(),d=dialog.getBoundingClientRect();
      const f=fields.contains(el)?fields.getBoundingClientRect():d;
-     return r.top<Math.max(0,d.top,f.top)||r.bottom>Math.min(innerHeight,d.bottom,f.bottom)||
+     return !dialog.contains(el)||!r.width||!r.height||
+      r.top<Math.max(0,d.top,f.top)||r.bottom>Math.min(innerHeight,d.bottom,f.bottom)||
       r.left<Math.max(0,d.left,f.left)||r.right>Math.min(innerWidth,d.right,f.right);
     }).map(el=>el.id||el.className);
     return {focus:document.activeElement.id,clipped};
@@ -786,9 +816,20 @@ async function walletDialogFocus(){
    await p.mouse.wheel(0,150);
    await p.waitForFunction(()=>document.querySelector('#editDialog').scrollTop||document.querySelector('#dialogFields').scrollTop);
   }
-  await p.keyboard.press('Tab');await p.keyboard.press('Tab');
+  await p.keyboard.press('Tab');
+  await check('closeDialog');
+  await p.keyboard.press('Tab');
+  // A scrollable dialog body can be a native tab stop before its first control.
+  if(await p.evaluate(()=>document.activeElement===document.querySelector('#dialogFields'))){
+   await check('dialogFields');
+   assert.ok(await p.locator('#dialogFields').evaluate(el=>
+    el.scrollHeight>el.clientHeight&&['auto','scroll'].includes(getComputedStyle(el).overflowY)));
+   await p.keyboard.press('Tab');
+  }
   await check('confirmWalletLink');
-  await p.keyboard.press('Tab');await p.keyboard.press('Enter');
+  await p.keyboard.press('Tab');
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'backWalletLink');
+  await p.keyboard.press('Enter');
   await check('localWalletAddress');
   await click(p,'#cancelDialog');
   await p.waitForFunction(()=>document.activeElement.matches('[data-local-wallet]'));

@@ -286,13 +286,14 @@ try {
   assert.equal(reopened.revision, saved.revision + 2);
   assert.deepEqual(reopened.data, saved.data);
   phase = 'mock-drive';
-  const driveRestore = () => page.evaluate(async ({envelope, password}) => {
+  const driveRestore = () => page.evaluate(async ({text, password}) => {
     const backend = window.mockDrive;
+    const envelope = JSON.parse(text);
     const payload = JSON.parse(await backend.decryptPasswordBackup(envelope, password));
-    const {data, configuration} = backend.unpackCompleteBackup(payload);
+    const {data, configuration} = await backend.unpackCompleteBackup(payload, text, password);
     if (!configuration) throw Error('Expected complete backup');
     return backend.restoreData(backend.validateData(data, {strict: true}), configuration);
-  }, {envelope: JSON.parse(encrypted), password});
+  }, {text: encrypted.toString('utf8'), password});
   accept = false;
   await assert.rejects(driveRestore, /Wiederherstellung abgebrochen/);
   assert.match(prompts.at(-1), /Drive-Backup.*ETF-Plan/);
