@@ -3667,6 +3667,7 @@ body:not(.portfolio-unavailable) #mobileHeader:is(
 }
 
 .allocation-plan-body { display: grid; gap: .75rem; padding: 0 .75rem .75rem; }
+.allocation-plan-body > * { min-width: 0; overflow-wrap: anywhere; }
 .allocation-plan-body [hidden] { display: none; }
 .allocation-plan-fields { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; margin-block: .5rem; }
 .allocation-plan-fields .field { flex: 1 1 12rem; min-width: 0; }

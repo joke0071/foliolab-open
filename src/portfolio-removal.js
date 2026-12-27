@@ -1,3 +1,4 @@
+import {modelETFPlan} from './model.js';
 import {rebuildAssets} from './assets.js';
 import {setArchivePresentation} from './booking-history.js';
 import {exact,units} from './decimal.js';
@@ -84,6 +85,15 @@ const deletedKeys=b=>[
  b.importSource&&deletedImportFingerprint(b.importSource),
  b.importFingerprint&&sourceDigest(JSON.stringify(['booking-fingerprint',b.importFingerprint])),
 ].filter(Boolean);
+
+function etfConflict(model,{accounts,positions}){
+ if(!model.etfPlans?.size)return;
+ for(const id of accounts)if(model.etfPlans.has(id))return 'Der ETF-Plan verwendet dieses Konto.';
+ if(positions.size){
+  try{modelETFPlan({...model,positions:model.positions.filter(p=>!positions.has(p.id))});}
+  catch{return 'Der ETF-Plan benötigt die letzte Zuordnung eines Ziels.';}
+ }
+}
 
 function linkedRemoval(model,request){
  const scope=removalScope(model,request);
@@ -197,6 +207,8 @@ function linkedRemoval(model,request){
   const id=accounts.has(template.accountId)?template.accountId:template.cashAccountId;
   block('account',id,'Eine gespeicherte CSV-Vorlage verwendet dieses Konto.');
  }
+ const conflict=etfConflict(model,scope);
+ if(conflict)block(request.kind,request.ids[0],conflict);
  const allocationAccount=model.settings?.allocationPlan?.accountId;
  if(accounts.has(allocationAccount))block('account',allocationAccount,'Der Zielplan verwendet dieses Konto.');
  for(const key of ['sessions','pending'])for(const row of model.walletHistory?.[key]??[])if(positions.has(row.walletKey))
@@ -233,6 +245,8 @@ export function prepareLinkedPortfolioRemoval(model,request){
 
 export function preparePortfolioRemoval(model,request,scope=removalScope(model,request)){
  const {kind,accounts,positions,bookings,selectedEntries,counterparts}=scope,draft=structuredClone(model);
+ const conflict=etfConflict(model,scope);
+ if(conflict)throw Error(conflict);
  const localPositions=new Map(model.positions.map(p=>[p.id,p]));
  const livePost=post=>!positions.has(post.positionId)&&!accounts.has(post.accountId);
  const selected=model.bookings.filter(b=>bookings.has(b.id));
