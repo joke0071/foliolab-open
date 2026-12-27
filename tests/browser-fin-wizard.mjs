@@ -2,7 +2,7 @@
 // Offline FIN-E2E01. Only the image transport is synthetic. No storage seed.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {chromium} from 'playwright';
+import {launchScreenshotBrowser} from './screenshot-browser.mjs';
 import {decryptPasswordBackup} from '../src/backup-vault.js';
 import service from '../src/screenshot-preview/service.js';
 import {replayJournalQuantities} from '../src/transactions.js';
@@ -16,12 +16,12 @@ const {cases}=JSON.parse(await readFile('tests/fixtures/screenshot-v1.json'));
 const fixture=id=>structuredClone(cases.find(c=>c.id===id).response);
 const picture={name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(cases[0].request.png,'base64')};
 const history={name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(csv())};
-const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+const browser=await launchScreenshotBrowser();
 
 async function journey(width){
  const mobile=width===390,errors=[];
  async function fresh(synthetic){
-  const context=await browser.newContext({viewport:{width,height:844},hasTouch:mobile,isMobile:mobile,
+  const context=await browser.newContext({viewport:{width,height:844},hasTouch:mobile,isMobile:mobile&&browser.browserType().name()!=='firefox',
    locale:'de-AT',offline:true,serviceWorkers:'block'});
   await context.route('**/*',route=>{
    const req=route.request(),u=new URL(req.url()),path=u.pathname.slice(1)||'index.html';

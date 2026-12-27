@@ -1,7 +1,7 @@
 // SETUP_BINARY=/usr/bin/chromium node tests/browser-screenshot-web.mjs
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {chromium} from 'playwright';
+import {launchScreenshotBrowser} from './screenshot-browser.mjs';
 import {reply as workerReply} from '../screenshot-worker/src/http.js';
 import service from '../src/screenshot-preview/service.js';
 
@@ -9,7 +9,7 @@ assert.equal(service,null);
 const origin='https://folio.example.invalid',url=origin+'/api/v1/screenshots';
 const {cases}=JSON.parse(readFileSync('tests/fixtures/screenshot-v1.json'));
 const fixture=cases.find(c=>c.id==='priceOnly');
-const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking']});
+const browser=await launchScreenshotBrowser();
 try{
  const page=await browser.newPage({offline:true,serviceWorkers:'block'});
  const errors=[],calls=[],statuses=[];

@@ -2,7 +2,7 @@
 // Only the transport dependency is supplied by the offline origin. The actual
 // entry, wizard, normalization, comparison, source resolution and save run as shipped.
 import assert from 'node:assert/strict';
-import {chromium} from 'playwright';
+import {launchScreenshotBrowser} from './screenshot-browser.mjs';
 import {readFileSync} from 'node:fs';
 import {verifyW07} from './w07-browser-fixture.mjs';
 
@@ -11,7 +11,7 @@ const types={html:'text/html',js:'text/javascript',css:'text/css',woff2:'font/wo
  svg:'image/svg+xml',png:'image/png',webmanifest:'application/manifest+json'};
 const {cases}=JSON.parse(readFileSync('tests/fixtures/screenshot-v1.json'));
 const fixture=id=>structuredClone(cases.find(c=>c.id===id).response);
-const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking']});
+const browser=await launchScreenshotBrowser();
 async function wizard(width){
  const context=await browser.newContext({viewport:{width,height:820},hasTouch:true,offline:true,serviceWorkers:'block'});
  const p=await context.newPage(),errors=[];

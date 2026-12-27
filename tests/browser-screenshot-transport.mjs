@@ -1,10 +1,10 @@
 // SETUP_BINARY=/usr/bin/chromium node tests/browser-screenshot-transport.mjs
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {chromium} from 'playwright';
+import {launchScreenshotBrowser} from './screenshot-browser.mjs';
 
 const {cases}=JSON.parse(readFileSync(new URL('./fixtures/screenshot-v1.json',import.meta.url)));
-const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY});
+const browser=await launchScreenshotBrowser();
 try{
  const page=await browser.newPage({offline:true,serviceWorkers:'block'});
  const unexpected=[];
@@ -167,5 +167,5 @@ try{
   return {calls:calls.length,peak,lateRowIgnored:true};
  },[cases[0].response.rows[0],cases[5].response,cases[4].response]);
  assert.deepEqual(unexpected,[]);
- console.log('Chromium '+browser.version()+' · offline v1 transport, consent, limits, timeout and abort OK',result);
+ console.log(browser.browserType().name()+' '+browser.version()+' · offline v1 transport, consent, limits, timeout and abort OK',result);
 }finally{await browser.close();}

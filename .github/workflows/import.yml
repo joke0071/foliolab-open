@@ -150,6 +150,11 @@ jobs:
           node tests/browser-setup-holdings.mjs
           node tests/browser-setup-images.mjs
           node tests/browser-screenshot-host.mjs
+          node tests/browser-screenshot-normalize.mjs
+          node tests/browser-screenshot-transport.mjs
+          node tests/browser-screenshot-web.mjs
+          npm install --prefix screenshot-worker --no-save --ignore-scripts --no-audit --no-fund jose@6.3.1 miniflare@4.20260730.0
+          node --test screenshot-worker/tests/wizard.mjs
           node tests/browser-etf-source-recovery.mjs
           (
             source tests/ci-etf-sw663.sh
@@ -379,6 +384,15 @@ jobs:
             AP48_ENGINES=firefox,webkit node tests/browser-ap48-onboarding.mjs
             SETUP_ENGINES=firefox,webkit node tests/browser-setup-holdings.mjs
             SETUP_ENGINES=firefox,webkit node tests/browser-setup-images.mjs
+            npm install --prefix screenshot-worker --no-save --ignore-scripts --no-audit --no-fund jose@6.3.1 miniflare@4.20260730.0
+            for engine in firefox webkit; do
+              SETUP_ENGINE="$engine" node tests/browser-screenshot-normalize.mjs
+              SETUP_ENGINE="$engine" node tests/browser-screenshot-transport.mjs
+              SETUP_ENGINE="$engine" node tests/browser-screenshot-web.mjs
+              SETUP_ENGINE="$engine" node tests/browser-screenshot-host.mjs
+              SETUP_ENGINE="$engine" node tests/browser-fin-wizard.mjs
+              SETUP_ENGINE="$engine" node --test screenshot-worker/tests/wizard.mjs
+            done
             ETF_SOURCE_ENGINES=firefox,webkit node tests/browser-etf-source-recovery.mjs
             (
               source tests/ci-etf-sw663.sh

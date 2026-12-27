@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { launchScreenshotBrowser } from '../../tests/screenshot-browser.mjs';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Miniflare } from 'miniflare';
 import approval from '../platform/approval.js';
@@ -108,7 +108,7 @@ test('dashboard → web chooser → synthetic Pages → workerd WebEntry and SQL
   const db = await mf.unsafeGetDurableObjectStorage('core', 'Gate', { name: 'instance' });
   const rows = () => db.exec('SELECT attempt, cost, active FROM attempts ORDER BY attempt');
 
-  const browser = await chromium.launch({ executablePath: process.env.SETUP_BINARY, args: ['--disable-background-networking'] });
+  const browser = await launchScreenshotBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage({ offline: true, serviceWorkers: 'block' });
   page.setDefaultTimeout(7500);

@@ -1,10 +1,10 @@
 // SETUP_BINARY=/usr/bin/chromium node tests/browser-screenshot-normalize.mjs
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {chromium} from 'playwright';
+import {launchScreenshotBrowser} from './screenshot-browser.mjs';
 
 const source=readFileSync(new URL('../src/screenshot-preview/normalize.js',import.meta.url));
-const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY});
+const browser=await launchScreenshotBrowser();
 try{
  const page=await browser.newPage({serviceWorkers:'block',offline:true});
  const requests=[];
@@ -39,13 +39,15 @@ try{
    check(ctx.getImageData(0,0,1,1).data[0]>220,'missing red pixel');
    bitmap.close();
   };
-  const png=await image(5,3), jpeg=await image(5,3,'image/jpeg'), webp=await image(5,3,'image/webp');
+  const png=await image(5,3), jpeg=await image(5,3,'image/jpeg');
   // Synthetic EXIF APP1 with orientation 6 (90 degrees clockwise).
   const exif=Uint8Array.of(255,225,0,34,69,120,105,102,0,0,73,73,42,0,8,0,0,0,
    1,0,18,1,3,0,1,0,0,0,6,0,0,0,0,0,0,0);
   const rotated=new File([jpeg.slice(0,2),exif,jpeg.slice(2)],'private.jpg',{type:jpeg.type});
   // Synthetic 2x1 solid colours: lossless WebP and two-frame APNG/WebP.
   const fixture=(type,base64)=>new Blob([fromBase64(base64)],{type});
+  // A fixed red 5×3 VP8X fixture keeps the malformed-dimension check independent of canvas encoders.
+  const webp=fixture('image/webp','UklGRi4AAABXRUJQVlA4WAoAAAAAAAAABAAAAgAAVlA4TA8AAAAvBIAAAAcQ/Y/+ByKi/wEA');
   const lossless=fixture(webp.type,'UklGRhwAAABXRUJQVlA4TA8AAAAvAQAAAAcQ/Y/+ByKi/wEA');
   const animatedPng=fixture(png.type,'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAACAAAAAQAAAAAAAAAAAAEACgAA+Sm2eQAAAA9JREFUeJxj/M/AwMDAAAAGCAEBy0d2dQAAABpmY1RMAAAAAQAAAAIAAAABAAAAAAAAAAAAAQAKAABiWlytAAAAE2ZkQVQAAAACeJxjZGhgYGBgAAACjgCCESvdYQAAAABJRU5ErkJggg==');
   const animatedWebp=fixture(webp.type,'UklGRsYAAABXRUJQVlA4WAoAAAACAAAAAQAAAAAAQU5JTQYAAAAAAAAAAABBTk1GSgAAAAAAAAAAAAEAAAAAAGQAAAJWUDggMgAAADABAJ0BKgIAAQABQCYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAAQU5NRkgAAAAAAAAAAAABAAAAAABkAAAAVlA4IDAAAAA0AQCdASoCAAEAAAAmJaAAA3AA/vNpl//5sD/yD/5B9/v//00j/+mkf/00j5TQAAA=');
@@ -186,6 +188,6 @@ try{
   return {bytes:length,blocks:blocks.length,missingEncoders:missing.error};
  },source.toString('base64'));
  assert.deepEqual(requests,[]);
- console.log('Chromium '+browser.version()+' · synthetic normalization, limits, rejection, cleanup and abort OK');
+ console.log(browser.browserType().name()+' '+browser.version()+' · synthetic normalization, limits, rejection, cleanup and abort OK');
  console.log('Canonical btoa fallback OK',evidence);
 }finally{await browser.close();}

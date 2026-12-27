@@ -38,7 +38,17 @@ function validate(source){
  assert.ok(begin>=0&&end>begin);
  const body=source.slice(begin,end);
  assert.equal(body.split(etfLoop).length,2,'Require both ETF tests in both engines exactly once');
- const cross=body.replace(etfLoop,''),all=commands(cross);
+ const screenshotLoop=`            for engine in firefox webkit; do
+              SETUP_ENGINE="$engine" node tests/browser-screenshot-normalize.mjs
+              SETUP_ENGINE="$engine" node tests/browser-screenshot-transport.mjs
+              SETUP_ENGINE="$engine" node tests/browser-screenshot-web.mjs
+              SETUP_ENGINE="$engine" node tests/browser-screenshot-host.mjs
+              SETUP_ENGINE="$engine" node tests/browser-fin-wizard.mjs
+              SETUP_ENGINE="$engine" node --test screenshot-worker/tests/wizard.mjs
+            done
+`;
+ assert.equal(body.split(screenshotLoop).length,2,'Require every offline screenshot test once in both engines');
+ const cross=body.replace(etfLoop,'').replace(screenshotLoop,''),all=commands(cross);
  assert.equal(all.filter(c=>c===cashCommand).length,1,'Cash account UX mandatory exactly once in both engines');
  assert.equal(all.filter(c=>c===etfCommand).length,1,'ETF source recovery mandatory exactly once in both engines');
  assert.equal(all.filter(c=>c===recoveryCommand).length,1,'Recovery suite mandatory exactly once');
