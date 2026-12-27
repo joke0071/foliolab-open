@@ -1,4 +1,4 @@
-import {observedHoldings,retainsObservations} from './holding-observations.js';
+import {holdingInstrument,observedHoldings,retainsObservations} from './holding-observations.js';
 import {bindHoldingsSetup} from './setup-ui.js';
 import {mountDepotReview} from './flatex-depot-ui.js';
 import {assertCSVPlan} from './csv-plan-audit.js';
@@ -26,7 +26,7 @@ import {inspectFlatexNetPairs} from './flatex-net-settlement.js';
 import {setLoading} from './loading-ui.js';
 import {clearAlphaCache} from './alpha-vantage.js';
 import {assertLocalBackupFileSize,assertDriveBackupTextSize,localJSONBackupFile} from './backup-limits.js';
-import {validateBackupImportUndo,readPortfolioBackupRecord,encryptLinkedPortfolioBackup,openLinkedPortfolioBackup,restoreLinkedPortfolioBackup} from './atomic-storage.js';
+import {readPortfolioRecord,validateBackupImportUndo,readPortfolioBackupRecord,encryptLinkedPortfolioBackup,openLinkedPortfolioBackup,restoreLinkedPortfolioBackup} from './atomic-storage.js';
 import {projectPlainBackup,PLAIN_BACKUP_NOTICE} from './plain-backup.js';
 import {createOriginalRescue,ORIGINAL_RESCUE_FORMAT} from './original-rescue.js';
 import {isEncryptedBackup,decryptBackup} from './crypto-backup.js';
@@ -72,7 +72,7 @@ import {cashTermsFormMarkup,bindCashTermsForm,cashTermsAccountHint,renderCashTer
 import {specialChainHistory} from './special-chain-history.js';
 import {createUnifiedBitcoinUI} from './unified-bitcoin-ui.js';
 import {createWalletHistoryUI} from './wallet-history-ui.js';
-import {modelETFPlan,blankModel,load,persist,createProvider,createPosition,totalEUR,valueEUR,addBooking,gainSummary,backup,safeImport,defaultSettings,purgeLocalAppData,purgeLegacySnapshots,createAccount,suggestedAccountType,money,quant,escapeHTML,TYPES,uid,safeNumber} from './model.js';
+import {validateWalletLinks,modelETFPlan,blankModel,load,persist,createProvider,createPosition,totalEUR,valueEUR,addBooking,gainSummary,backup,safeImport,defaultSettings,purgeLocalAppData,purgeLegacySnapshots,createAccount,suggestedAccountType,money,quant,escapeHTML,TYPES,uid,safeNumber} from './model.js';
 import {POPULAR_COINS,coinCatalog,searchCatalog,cryptoPrices,exchangeRateQuote,historicalExchangeRate,walletBalance,discoverWallet,PUBLIC_EVM_NETWORKS,evmContractPrices,walletBalanceExact,coinQuoteFreshness} from './market.js';
 import {euroFormatter,svg,overviewNavIcon,quoteDateLabel,calendarDateLabel,exactQuantityLabel} from './format.js';
 import {positionIconName} from './position-icons.js';
@@ -90,7 +90,7 @@ import {parseHistoricalPriceCSV,parseLocalBenchmarkCSV,localBenchmarkId,validate
 import {providerDirectory,providerSuggestions,providerExact,accountSuggestions,accountExact,suggestedAccountForProvider} from './onboarding-suggestions.js';
 import {fetchSecurityQuote,marketSourceOptions} from './security-sources.js';
 import {discoverSecurityListings,rankListings,listingCompatibility} from './security-discovery.js';
-import {scanBitcoinAccount} from './bitcoin-hd.js';
+import {deriveBitcoinAddress,HD_ADDRESS_TYPES,scanBitcoinAccount} from './bitcoin-hd.js';
 import {oldProviderQuote,valuationWarnings,valuationHeadline,valuationIssues} from './valuation-status.js';
 import {formatAllocationShare,allocationBreakdown,instrumentAllocation,instrumentAllocationMarkup,instrumentValueLabel} from './allocation-ui.js';
 import {belowActiveMinimum,searchAndSortPositions,positionListScope,positionValueThreshold,filterSmallPositionValues} from './position-search.js';
@@ -107,7 +107,7 @@ import {annualOverviewMarkup,compareAnnualInput} from './booking-insights-ui.js'
 import {portfolioXirr,portfolioTwr,portfolioExternalFlows,ledgerIncomingCandidate,ledgerIncomingDayQuote,ledgerIncomingCoinId} from './performance.js';
 import {capitalReferenceSeries} from './capital-flows.js';
 import {bindPortfolioProjection} from './portfolio-projection-ui.js';
-import {NETWORKS,getAdapter} from './blockchain-adapters.js';
+import {NETWORKS,getAdapter,validateAddress} from './blockchain-adapters.js';
 import {DEFAULT_SOL_RPC,SOLANA_PUBLIC_FALLBACK,solanaRpcRead} from './solana-rpc.js';
 import {updateScannedWalletPosition} from './wallet-scan-update.js';
 import {walletHoldingKey} from './wallet-identity.js';
@@ -125,7 +125,7 @@ import {exportFlatexAuditCSV} from './flatex-review-export.js';
 import {prepareFlatexBackfillPreview,prepareNativeFlatexPreview} from './flatex-backfill.js';
 import {invalidateUnverifiedFlatexBasis} from './flatex-cost-basis.js';
 import {ECONOMIC_ROLES,VALUATION_MODES,validateEconomicPosition} from './defi.js';
-import {createCompleteBackup,unpackCompleteBackup,portableDrivePreferences,COMPLETE_BACKUP_KIND} from './complete-backup.js';
+import {rejectConnectionCopies,createCompleteBackup,unpackCompleteBackup,portableDrivePreferences,COMPLETE_BACKUP_KIND} from './complete-backup.js';
 import {hasBackupPassword,configureBackupPassword,encryptWithBackupPassword,decryptPasswordBackup,isPasswordBackup,adoptBackupPassword} from './backup-vault.js';
 import {openingCashInput} from './account-opening.js';
 import {setPositionArchived,previewLinkedPortfolioRemoval} from './portfolio-edit-actions.js';
@@ -190,7 +190,7 @@ const accountTypes={securities:'Wertpapierdepot',checking:'Giro- oder Verrechnun
 const providerPresets=providerDirectory.map(p=>p.name);
 function backupCounter(){try{return Number(localStorage.getItem('foliolab-open-unbacked-changes')||0);}catch{return 0;}}
 function backupDone({created=true}={}){try{if(created)localStorage.setItem('foliolab-open-last-backup-at',new Date().toISOString());localStorage.setItem('foliolab-open-unbacked-changes','0');}catch{}renderBackupStatus();}
-async function save(replacement,{resetFilter=true,csvImport,bookingOperation,confirmedSetup,undoBookingId,undoPreview,removal,importUndo,trackImportBatch,importBatchReversal,etfChange,confirmedRestore=false,plainRestore=false,linkedRestore}={}){
+async function save(replacement,{resetFilter=true,csvImport,bookingOperation,confirmedSetup,undoBookingId,undoPreview,removal,importUndo,trackImportBatch,importBatchReversal,etfChange,walletChange,confirmedRestore=false,plainRestore=false,linkedRestore}={}){
  if(saving)throw Error('Ein Speichervorgang läuft bereits.');
  let committed=false;
  const displayFailure=error=>{lastDisplayError='Daten gespeichert. Anzeige konnte nicht vollständig aktualisiert werden: '+String(error?.message||error)+'. Änderung nicht erneut ausführen.';try{notify(lastDisplayError,true);}catch{}};
@@ -203,6 +203,8 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,con
   if(undoBookingId){
    replacement=await portfolioStore.undoBooking(undoBookingId,undoPreview);
    if(!replacement){renderBookingUndo();return false;}
+  }else if(walletChange){
+   await portfolioStore.saveWalletLink(walletChange.link,walletChange);
   }else if(etfChange)replacement=await portfolioStore.saveETFPlan(etfChange.plan,etfChange);
   else if(removal) replacement=await portfolioStore.removeItems(removal,bookingOperation.id);
   else if(importBatchReversal)replacement=await portfolioStore.reverseImportBatch(importBatchReversal.id,importBatchReversal.revision,bookingOperation);
@@ -221,7 +223,16 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,con
    if(trackImportBatch||(confirmedRestore&&stored))replacement=stored;
   }
   committed=true;
-  csvPrices=null;csvGeneration++;
+  if(walletChange){
+   // A metadata revision leaves the economic model and its temporary
+   // valuations intact. Keep only the source-list IDs across renders.
+   if(csvPrices?.owner===model&&csvPrices.revision===walletChange.expectedRevision)csvPrices.revision=portfolioStore.revision;
+   if(walletSourceState?.revision===walletChange.expectedRevision){
+    if(walletChange.link)walletSourceState.ids.add(walletChange.link.positionId);
+    else walletSourceState.ids.delete(walletChange.expectedLink.positionId);
+    walletSourceState.revision=portfolioStore.revision;
+   }
+  }else{csvPrices=null;csvGeneration++;}
   if(csvImport===null)legacyBookingUndo=null;
   if(replacement){model=replacement;if(resetFilter)filter='all';}
   lastStorageError='';lastDisplayError='';
@@ -230,6 +241,8 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,con
   return true;
  }catch(error){
   if(committed){displayFailure(error);return;}
+  if(walletChange?.action==='add'&&portfolioStore.bookingUndo&&/Wallet-Verknüpfung passt nicht eindeutig/.test(error.message))
+   throw Error('Die aktive Rücknahme lässt diese Zuordnung nicht zu. Bei einer älteren Ersteinrichtung fehlt der Nachweis. Bitte den regulären Ablauf der Rücknahme abwarten und dann erneut öffnen.');
   if(/anderen Tab|Speichermodus/.test(String(error?.message)))otherTabChangedPortfolio=true;
   lastStorageError=error?.name==='QuotaExceededError'?'Browserspeicher voll. Letzte Änderung nicht gespeichert.':String(error?.message||error);
   if(isNewerPortfolioVersion(error))loadFailure=error;
@@ -2425,7 +2438,10 @@ $('maturityDates').addEventListener('click',event=>{
  const button=event.target.closest('[data-remind]');
  if(button)updateMaturityPreference(button);
 });
-const walletNativeCoins=new Map([['btc','bitcoin'],['sol','solana'],['xrp','ripple'],['1','ethereum']]);
+const walletNativeCoins=new Map([
+ ['btc',{coinId:'bitcoin',symbol:'BTC'}],['sol',{coinId:'solana',symbol:'SOL'}],
+ ['xrp',{coinId:'ripple',symbol:'XRP'}],['1',{coinId:'ethereum',symbol:'ETH'}]
+]);
 function walletSourceIdentity(p){
  const wallet=p.wallet;
  if(wallet?.enabled){
@@ -2436,13 +2452,11 @@ function walletSourceIdentity(p){
  // A network alone cannot distinguish native SOL from an SPL token, for example.
  const network=p.notes?.match(/^Netzwerk: ([^·]+)/)?.[1].trim()||'';
  const native=NETWORKS.find(n=>n.name.toLowerCase()===network.toLowerCase());
- const confirmed=native&&p.coinId&&walletNativeCoins.get(native.id)===p.coinId;
+ const confirmed=native&&p.coinId&&walletNativeCoins.get(native.id)?.coinId===p.coinId;
  const chain=confirmed?(native.id==='1'?'evm':native.id):'';
  return {network,chain};
 }
-function walletSourceChoices(){
- // W05 OPEN: linking immediately after first setup still needs a way to retain
- // confirmed snapshots. The current model requires these positions to stay journal-managed.
+function walletBoundPositions(){
  const bound=new Set((model.holdingObservations||[]).map(row=>row.positionId));
  for(const row of model.openingPositions)if(row.setupObservation)bound.add(row.positionId);
  for(const entry of model.journalEntries){
@@ -2450,15 +2464,195 @@ function walletSourceChoices(){
      entry.krakenBitcoinBridge||entry.krakenSolanaBridge||entry.krakenEthereumBridge||entry.krakenWithdrawal)
    for(const post of entry.postings)bound.add(post.positionId);
  }
- const unique=new Map();
+ return bound;
+}
+// Bindings stay out of the economic model. Only position IDs are needed
+// for the source list. Read the actual binding again inside the editor.
+let walletSourceState;
+async function walletIDs(){
+ const revision=portfolioStore.revision;
+ if(!portfolioStore.isIndexedDB||portfolioStore.pristine)return new Set();
+ if(walletSourceState?.revision===revision)return walletSourceState.ids;
+ const record=await readPortfolioRecord(portfolioStore.db);
+ if(record?.revision!==revision||portfolioStore.revision!==revision)throw Error('Datenstand geändert. Bitte neu laden.');
+ const ids=new Set(record.walletLinks?.map(link=>link.positionId));
+ walletSourceState={revision,ids};
+ return ids;
+}
+function walletSourceChoices(ids){
+ const bound=walletBoundPositions(),unique=new Map(),counts=new Map();
+ const accounts=new Map(model.accounts.map(a=>[a.id,a]));
+ const instruments=new Map();
+ for(const p of model.positions){
+  const instrument=holdingInstrument(p,accounts.get(p.accountId));
+  if(!instrument)continue;
+  instruments.set(p.id,instrument);
+  const key=JSON.stringify([p.accountId,instrument]);
+  counts.set(key,(counts.get(key)||0)+1);
+ }
  for(const p of model.positions){
   if(p.kind!=='crypto'||p.archived||p.quantity<0)continue;
   const {network,chain}=walletSourceIdentity(p);
-  const label=[bookingPositionLabel(p),p.symbol,network].filter(Boolean).join(' · ');
+  const local=bound.has(p.id)||ids.has(p.id);
+  const account=[model.providers.find(provider=>provider.id===p.providerId)?.name,accounts.get(p.accountId)?.name].filter(Boolean).join(' · ');
+  const asset=[local&&(p.name===network||p.name===p.symbol)?'':p.name,p.symbol].filter(Boolean).join(' · ');
+  const label=[account,asset,network].filter(Boolean).join(' · ');
   const key=label.normalize().replace(/\s+/g,' ').toLowerCase();
-  unique.set(key,unique.has(key)||bound.has(p.id)?null:{p,label,chain});
+  if(unique.has(key)){unique.set(key,null);continue;}
+  // Keep the existing position editor for its original cases. A dated
+  // position cannot be converted to balance management by that editor.
+  if(!local){
+   unique.set(key,{p,label,chain});
+   continue;
+  }
+  const instrument=instruments.get(p.id),name=network.toLowerCase();
+  const native=NETWORKS.find(n=>n.name.toLowerCase()===name);
+  const coin=walletNativeCoins.get(native?.id);
+  if(!instrument||p.wallet||!coin||coin.symbol!==p.symbol||p.coinId!==''&&p.coinId!==coin.coinId||
+     counts.get(JSON.stringify([p.accountId,instrument]))!==1){
+   unique.set(key,null);
+   continue;
+  }
+  const target={positionId:p.id,accountId:p.accountId,providerId:p.providerId,coinId:p.coinId,network:name,instrument};
+  unique.set(key,{p,label,account,asset,target,chain:native.id==='1'?'evm':native.id});
  }
- return [...unique.values()].filter(Boolean);
+ return [...unique.values()];
+}
+let walletRender=0;
+async function renderWalletSources(){
+ const generation=++walletRender,host=$('walletSourceActions'),section=$('walletSources');
+ if(!model.positions.some(p=>p.kind==='crypto'&&!p.archived)){
+  section.hidden=true;host.replaceChildren();return;
+ }
+ try{
+  const ids=await walletIDs();
+  if(generation!==walletRender)return;
+  const choices=walletSourceChoices(ids),focused=document.activeElement?.dataset.walletPosition;
+  section.hidden=!choices.length;
+  host.innerHTML=choices.filter(Boolean).map(({p,label,target})=>{
+   const status=target?(ids.has(p.id)?'Adresse hinterlegt · Verwalten':'Adresse hinterlegen'):
+    p.wallet?.enabled?'verknüpft':'nicht verknüpft';
+   return '<button type="button" class="btn outline" aria-haspopup="dialog" aria-controls="editDialog" data-wallet-position="'+esc(p.id)+'"'+
+    (target?' data-local-wallet><span>'+esc(label)+'</span><strong>'+status+'</strong>': '>'+esc(label)+' · '+status)+'</button>';
+  }).join('');
+  if(choices.includes(null))host.insertAdjacentHTML('beforeend','<p class="small-help">Nicht eindeutige oder nicht unterstützte Positionen stehen hier nicht zur Auswahl.</p>');
+  if(focused)focusWalletSource(focused);
+ }catch{
+  if(generation!==walletRender)return;
+  section.hidden=false;host.textContent='Verbindungen konnten nicht gelesen werden. Bitte neu laden.';
+ }
+}
+
+async function openWalletLink({p,account,asset,chain,target}){
+ const revision=portfolioStore.revision,owner=model;
+ const fresh=()=>bookingWritable()&&model===owner&&portfolioStore.revision===revision&&page==='more';
+ const title=chain==='evm'?'Ethereum Mainnet · Chain-ID 1':chain==='xrp'?'XRP Ledger · Classic':chain==='sol'?'Solana':'Bitcoin Mainnet';
+ const intro='<div class="wallet-target"><strong>'+esc(account)+'</strong><span>'+esc(asset)+' · '+title+'</span></div>';
+ const privacy='<p class="small-help">Nur lokal, ohne Online-Prüfung oder Abruf. Bestand und Buchungen bleiben gleich. Nur verschlüsselte Backups enthalten die Verbindung. Im Klartextexport fehlt sie.</p>';
+ const fields=$('dialogFields'),button=$('saveDialog');
+ let expectedLink,review,links,data;
+ showDialog('Wallet-Adresse','', '<p role="status">Verbindung wird gelesen …</p>',submit);
+ const session=editor;
+ session.walletLink=true;
+ session.submitBlocked=true;button.disabled=true;button.hidden=true;
+ const active=()=>editor===session&&$('editDialog').open;
+ function draw(html,action){
+  $('dialogTitle').textContent=review?(review.link?'Zuordnung bestätigen':'Verbindung trennen?'):'Wallet-Adresse';
+  fields.innerHTML='<div class="wallet-link">'+intro+html+(review?'':privacy)+'</div>';
+  fields.scrollTop=0;
+  $('dialogError').classList.add('hidden');
+  session.submitBlocked=!action;
+  button.hidden=!action;button.disabled=!action||editorSubmitting;
+  button.textContent=action||'';
+  $('dialogTitle').focus({preventScroll:true});
+ }
+ function describe(link){
+  const script=link.addressType==='auto'?'Adressart offen':HD_ADDRESS_TYPES.find(([id])=>id===link.addressType)?.[1];
+  const type=link.chain==='btc-hd'?'Account-Key · '+script:'Öffentliche Adresse';
+  return '<div class="wallet-value">'+esc(type)+'<code>'+esc(link.address)+'</code></div>';
+ }
+ function form(address=''){
+  review=null;
+  draw((expectedLink?'<div><strong>Adresse hinterlegt</strong>'+describe(expectedLink)+'</div>':'')+
+   '<label class="field"><span>'+(expectedLink?'Neue öffentliche Adresse':'Öffentliche Adresse')+
+   (chain==='btc'?' oder Account-Key':'')+'</span><input id="localWalletAddress" autocomplete="off" spellcheck="false" autocapitalize="none" required aria-describedby="localWalletHelp"></label>'+
+   '<p id="localWalletHelp" class="small-help">'+(chain==='btc'?'Einzeladresse oder öffentlicher xpub, ypub oder zpub. Ein Account-Key macht alle zugehörigen Adressen sichtbar. ':'')+
+   'Niemals private Schlüssel oder Wiederherstellungswörter eingeben.</p>'+
+   (expectedLink?'<button class="btn outline" type="button" id="disconnectWallet">Verbindung trennen</button>':''),'Zuordnung prüfen');
+  $('localWalletAddress').value=address;
+  $('localWalletAddress').focus({preventScroll:true});
+  $('disconnectWallet')?.addEventListener('click',()=>{if(!editorSubmitting)confirmLink(null);});
+ }
+ function confirmLink(link,first=''){
+  const action=!link?'disconnect':expectedLink?'replace':'add';
+  review={action,link,expectedLink,expectedRevision:revision,confirmed:true};
+  draw((expectedLink?'<div><strong>Bisher</strong>'+describe(expectedLink)+'</div>':'')+
+   (link?'<div><strong>'+ (expectedLink?'Neu':'Zuordnung')+'</strong>'+describe(link)+'</div>':
+    '<p>Nur die Verbindung wird entfernt. Bestand, Buchungen und frühere Backups bleiben unverändert.</p>')+
+   (first?'<div class="wallet-value">Erste Empfangsadresse (0/0)<code>'+esc(first)+'</code></div>':'')+
+   (link?privacy:'')+
+   '<label class="checkbox-line"><input id="confirmWalletLink" type="checkbox" required> '+(link?
+    (first?'Ich habe Konto, Anlage, Adressart und erste Empfangsadresse geprüft.':'Konto, Anlage und Adresse stimmen überein.'):
+    'Ich möchte diese Verbindung trennen.')+'</label><button type="button" class="btn light" id="backWalletLink">Zurück</button>',
+    !link?'Trennen':expectedLink?'Adresse ersetzen':'Adresse hinterlegen');
+  $('backWalletLink').onclick=()=>{if(!editorSubmitting)form(link?.address);};
+ }
+ async function submit(){
+  if(!active()||!fresh()||session.submitBlocked)throw Error('Datenstand geändert. Bitte neu laden.');
+  if(review){
+   if(!$('confirmWalletLink').checked)throw Error('Bitte die Zuordnung bestätigen.');
+   await save(undefined,{resetFilter:false,walletChange:review});
+   notify(review.link?'Adresse hinterlegt. Kein Bestand abgerufen.':'Wallet-Verbindung getrennt. Bestand unverändert.');
+   return true;
+  }
+  const input=$('localWalletAddress'),value=input.value.trim();
+  const kind=chain==='btc'&&/^[xyz]pub/.test(value)?'btc-hd':chain;
+  const address=validateAddress(kind==='evm'?'1':kind,value);
+  const link={...target,chain:kind,address,...(kind==='evm'?{chainId:1}:{})};
+  let first='';
+  if(kind==='btc-hd'){
+   // xpub does not identify a script. Require a match to the wallet's
+   // first external address. No network lookup or automatic fallback.
+   const formats=HD_ADDRESS_TYPES.slice(1).filter(([id])=>address.startsWith('xpub')||
+    id===(address.startsWith('ypub')?'p2sh-p2wpkh':'p2wpkh'));
+   const matches=await Promise.all(formats.map(async ([id,name])=>({id,name,first:await deriveBitcoinAddress(address,0,0,id)})));
+   if(!active()||!fresh()||input.value.trim()!==address)throw Error('Eingabe geändert. Bitte erneut prüfen.');
+   let match=matches[0];
+   if(matches.length>1){
+    if(!$('walletScripts')){
+     input.closest('label').insertAdjacentHTML('afterend','<fieldset id="walletScripts"><legend>Welche erste Empfangsadresse (0/0) zeigt deine Wallet?</legend>'+
+      matches.map(m=>'<label><input type="radio" required name="scriptType" value="'+m.id+'"><span>'+esc(m.name)+'<code>'+esc(m.first)+'</code></span></label>').join('')+
+      '<small>Ein xpub allein belegt keinen Adresstyp. Wenn keine Adresse passt, bitte abbrechen.</small></fieldset>');
+     input.oninput=()=>$('walletScripts')?.remove();
+     $('walletScripts').querySelector('input').focus();
+     return false;
+    }
+    match=matches.find(m=>m.id===$('walletScripts').querySelector(':checked')?.value);
+    if(!match)throw Error('Bitte die passende Empfangsadresse auswählen.');
+   }
+   link.addressType=match.id;first=match.first;
+  }
+  if(expectedLink&&expectedLink.addressType===link.addressType&&
+     (chain==='evm'?expectedLink.address.toLowerCase()===address.toLowerCase():expectedLink.address===address))
+   throw Error('Diese Adresse ist bereits hinterlegt.');
+  validateWalletLinks(owner,[...links.filter(l=>l.positionId!==p.id),link]);
+  try{rejectConnectionCopies(data,[link],{nested:true});}
+  catch{throw Error('Diese Adresse lässt sich nicht sicher von den gespeicherten Angaben trennen.');}
+  confirmLink(link,first);
+  return false;
+ }
+ try{
+  if(!portfolioStore.isIndexedDB)throw Error('Bitte zuerst unter „Mehr“ den transaktionalen Speicher aktivieren.');
+  const record=await readPortfolioRecord(portfolioStore.db);
+  if(!active())return;
+  if(!fresh()||record?.revision!==revision)throw Error('Datenstand geändert. Bitte neu laden.');
+  data=[JSON.parse(record.raw),record.settings];
+  links=record.walletLinks||[];
+  expectedLink=links.find(l=>l.positionId===p.id);
+  form();
+ }catch(error){
+  if(active())draw('<p role="alert">'+esc(error.message)+'</p>');
+ }
 }
 function focusWalletSource(id){
  const button=[...$('walletSourceActions').children].find(el=>el.dataset.walletPosition===id);
@@ -2490,12 +2684,7 @@ function renderDataStatus(){
  return new Map(rows.map(row=>[row.accountId,row]));
 }
 function renderSettings(){
- const focused=document.activeElement?.dataset.walletPosition;
- const coins=walletSourceChoices();
- $('walletSources').hidden=!coins.length;
- $('walletSourceActions').innerHTML=coins.map(({p,label})=>'<button type="button" class="btn outline" aria-haspopup="dialog" aria-controls="editDialog" data-wallet-position="'+esc(p.id)+'">'+
-  esc(label)+(p.wallet?.enabled?' · verknüpft':' · nicht verknüpft')+'</button>').join('');
- if(focused)focusWalletSource(focused);
+ void renderWalletSources();
  updateConnectionTiles();
  renderHistoricalPriceCSVTools();
  renderMarketSupply();
@@ -2716,6 +2905,7 @@ const editorDiscardGuard=createDialogDiscardGuard($('editDialog'),{
   // Setup has already restored the opener or focused the committed result.
   if(editor?.setup){releaseSetup();dialogOpener=null;return;}
   editor?.cancelCSVAnalysis?.();
+  if(editor?.walletLink)$('dialogFields').replaceChildren();
   const routeChanged=editor?.routeChanged;
   editor=null;
   const opener=dialogOpener;dialogOpener=null;
@@ -3068,6 +3258,16 @@ function polishPositionEditorLayout(position){
  wallet.before(walletMore);
  walletMore.append(walletTitle,wallet);
  if(position?.wallet?.enabled)walletMore.open=true;
+ else if(position?.kind==='crypto'){
+  if(walletBoundPositions().has(position.id))walletMore.hidden=true;
+  else if(walletSourceState?.revision===portfolioStore.revision)walletMore.hidden=walletSourceState.ids.has(position.id);
+  else if(portfolioStore.isIndexedDB){
+   walletMore.hidden=true;
+   void walletIDs().then(ids=>{
+    if(walletMore.isConnected&&!ids.has(position.id))walletMore.hidden=false;
+   }).catch(()=>{ /* A stale read must not offer a second binding. */ });
+  }
+ }
 }
 function refreshPosForm(){const kind=$('positionKind').value,crypto=kind==='crypto';$('coinGroup').classList.toggle('hidden',!crypto);$('walletGroup').classList.toggle('hidden',!crypto);$('securityGroup').classList.toggle('hidden',!['etf','stock','fund'].includes(kind));$('exchangeField').classList.toggle('hidden',!['etf','stock','fund'].includes(kind));$('marketIdentifiers').classList.toggle('hidden',!['etf','stock','fund'].includes(kind));$('positionMarketMore').classList.toggle('hidden',!['etf','stock','fund'].includes(kind));$('positionWalletMore').classList.toggle('hidden',!crypto);const coinCurrency=$('positionCurrency');if(crypto&&coinCurrency.value!=='EUR'){coinCurrency.value='EUR';} if(crypto){const currPos=$('fxWrap').querySelector('input');currPos.value=1;}$('fxWrap').classList.toggle('hidden',coinCurrency.value==='EUR'||crypto);$('walletDetails').classList.toggle('hidden',!$('walletEnabled').checked);const chain=$('walletChain').value;$('tokenFields').classList.toggle('hidden',!['erc20','spl'].includes(chain));$('chainIdField').classList.toggle('hidden',!['evm','erc20'].includes(chain));$('walletHdField').classList.toggle('hidden',chain!=='btc-hd');}
 function openPosition(p){if(!p){notify('Diese Position ist nicht mehr verfügbar.',true);return;}++lookupSequence;securityCache.clear();selectedEditorListing=null;showDialog('Position bearbeiten','DEIN PORTFOLIO',posForm(p),async (v)=>{const wallet=v.walletEnabled?{enabled:true,chain:v.walletChain,address:v.walletAddress,contract:v.walletContract,decimals:v.walletDecimals,chainId:v.walletChainId,addressType:v.walletHdType}:null;if(p?.managementSource==='transactions'){v.quantity=p.quantityExact??p.quantity;v.costBasisEUR=p.costBasisEUR;}const listingChanged=Boolean(p&&['kind','symbol','currency','exchange','mic','isin'].some(k=>String(p[k]||'').toUpperCase()!==String(v[k]||'').toUpperCase()));const pos=createPosition({...v,archived:p?.archived,id:p?.id,wallet,managementSource:p?.managementSource,updatedAt:p?.updatedAt,realizedPnLEUR:p?.realizedPnLEUR,
@@ -5103,8 +5303,11 @@ function initEvents(){
  $('walletSourceActions').addEventListener('click',event=>{
   const button=event.target.closest('[data-wallet-position]');
   if(!button)return;
-  const choice=walletSourceChoices().find(({p})=>p.id===button.dataset.walletPosition);
+  if(portfolioStore.isIndexedDB&&walletSourceState?.revision!==portfolioStore.revision)return;
+  const choice=walletSourceChoices(walletSourceState?.ids||new Set()).find(row=>row?.p.id===button.dataset.walletPosition);
+  if(Boolean(choice?.target)!==button.hasAttribute('data-local-wallet'))return;
   if(!choice||loadFailure||otherTabChangedPortfolio||$('editDialog').open||!canOpenModal($('editDialog')))return;
+  if(choice.target){void openWalletLink(choice);return;}
   openPosition(choice.p);
   if(!choice.p.wallet?.enabled){
    const select=$('walletChain');

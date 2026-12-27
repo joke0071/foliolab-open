@@ -1,5 +1,9 @@
 /** Synthetic application tests. All resources are fulfilled from this checkout. */
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {ledgerXpub} from './card26-wallet-fixture.mjs';
+import {prepareHoldings} from '../src/setup-holdings.js';
+import {token} from './w07-fixture.mjs';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {chromium} from 'playwright';
@@ -718,6 +722,153 @@ async function protectedCases(encrypted){
 }
 // The link itself still uses the private controller. Setup, downloads, fresh
 // restore, cancellation and the actual destructive Undo use the shipped UI.
+// Re-encode a deterministic public test vector with the other mainnet headers.
+function publicKey(version){
+ const abc='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+ let n=0n;
+ for(const c of ledgerXpub)n=n*58n+BigInt(abc.indexOf(c));
+ const bytes=Buffer.alloc(82);
+ for(let i=81;i>=0;i--){bytes[i]=Number(n&255n);n>>=8n;}
+ bytes.writeUInt32BE(version);
+ const sha=b=>createHash('sha256').update(b).digest();
+ sha(sha(bytes.subarray(0,78))).copy(bytes,78,0,4);
+ n=BigInt('0x'+bytes.toString('hex'));
+ let result='';
+ while(n){result=abc[Number(n%58n)]+result;n/=58n;}
+ return result;
+}
+async function localWalletUI(){
+ const route='?page=more#moreSources';
+ const open=async p=>{
+  await start(p,route);await click(p,'#walletSources > summary');
+ };
+ const source=(p,symbol)=>p.locator('[data-local-wallet]').filter({hasText:symbol});
+ async function layout(p){
+  const problems=await p.evaluate(()=>{
+   const clipped=[document.documentElement,...document.querySelectorAll('#walletSourceActions button,#editDialog[open],#editorForm,#dialogFields,.wallet-link,.wallet-link code,.wallet-link fieldset,.dialog-footer #saveDialog')]
+    .filter(e=>e.clientWidth&&e.scrollWidth>e.clientWidth+1).map(e=>e.id||e.tagName);
+   const save=document.querySelector('#saveDialog').getBoundingClientRect();
+   if(save.bottom>innerHeight||save.top<0||save.height<44)clipped.push('save');
+   return clipped;
+  });
+  assert.deepEqual(problems,[]);
+  assert.equal(await p.locator('#editDialog .btn.primary:visible').count(),1);
+ }
+ async function review(p,symbol,address){
+  await source(p,symbol).click();
+  await p.locator('#localWalletAddress').waitFor();
+  if(!address)await click(p,'#disconnectWallet');
+  else{
+   await p.fill('#localWalletAddress',address);await click(p,'#saveDialog');
+   if(address===ledgerXpub){
+    await p.locator('#walletScripts').waitFor();
+    assert.equal(await p.locator('#walletScripts input').count(),3);
+    assert.equal(await p.locator('#walletScripts input:checked').count(),0);
+    await layout(p);
+    assert.match(await p.innerText('#walletScripts'),/bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu/);
+    await p.check('#walletScripts [value=p2wpkh]');
+    await click(p,'#saveDialog');
+   }
+  }
+  await p.locator('#confirmWalletLink').waitFor();
+  assert.ok((await p.innerText('.wallet-target')).includes(symbol));
+  if(address)assert.ok((await p.innerText('.wallet-link')).includes(address));
+  await layout(p);
+ }
+ async function confirm(p){
+  await p.check('#confirmWalletLink');
+  await p.locator('#saveDialog').evaluate(button=>{button.click();button.click();});
+  await p.locator('#editDialog').waitFor({state:'hidden'});
+  await p.waitForFunction(()=>!document.querySelector('.wallet-link'));
+ }
+ const rows=[['BTC','Bitcoin'],['ETH','Ethereum'],['XRP','XRP Ledger'],['LINK','Ethereum'],['stETH','Ethereum'],
+  ['SOL','Solana'],['SOL','Solana']].map(([symbol,network],i)=>({...token,symbol,network,name:symbol,account:'Depot '+i}));
+ const {draft}=prepareHoldings(blankModel(),{date:'2025-01-01',rows});
+ draft.accounts.at(-1).name=draft.accounts.at(-2).name;
+ const p=await profile(true);
+ await seed(p,draft,{vault:true});await open(p);
+ assert.equal(await p.getAttribute('html','data-theme'),'dark');
+ assert.equal(await p.locator('[data-local-wallet]').count(),3);
+ for(const symbol of ['SOL','LINK','STETH'])assert.equal(await source(p,symbol).count(),0);
+ const initial=await state(p);
+ await source(p,'BTC').click();
+ for(const value of ['xprv'+'A'.repeat(100),'xpub'+'A'.repeat(100)]){
+  await p.fill('#localWalletAddress',value);await click(p,'#saveDialog');
+  await p.locator('#dialogError:not(.hidden)').waitFor();
+  assert.equal(await p.locator('#confirmWalletLink').count(),0);
+ }
+ await p.keyboard.press('Escape');await p.locator('#editDialog').waitFor({state:'hidden'});
+ assert.equal(await state(p),initial);
+ const btc='1'+'B'.repeat(32),eth='0x'+'cd'.repeat(20),xrp='r'+'B'.repeat(30);
+ await review(p,'BTC',btc);
+ await click(p,'#saveDialog');assert.equal(await state(p),initial);
+ await click(p,'#cancelDialog');await p.locator('#editDialog').waitFor({state:'hidden'});
+ assert.equal(await state(p),initial);
+ let sequence=JSON.parse(initial).portfolio.revision;
+ const links=new Map();
+ for(const [symbol,address,chain,type] of [
+  ['BTC',btc,'btc'],['BTC',ledgerXpub,'btc-hd','p2wpkh'],['BTC',publicKey(0x049d7cb2),'btc-hd','p2sh-p2wpkh'],
+  ['BTC',publicKey(0x04b24746),'btc-hd','p2wpkh'],['ETH',eth,'evm'],['XRP',xrp,'xrp'],
+  ['XRP'],['ETH'],['BTC']
+ ]){
+  await review(p,symbol,address);
+  await confirm(p);
+  const record=(await records(p)).portfolio;
+  const id=draft.positions.find(pos=>pos.symbol===symbol).id;
+  if(address)links.set(id,address);else links.delete(id);
+  assert.deepEqual(record.revision,{sequence:++sequence,linkCount:links.size});
+  assert.equal(record.raw,JSON.parse(initial).portfolio.raw);
+  assert.deepEqual(record.walletLinks.map(([id,l])=>[id,l.address]),[...links]);
+  if(address){
+   const link=new Map(record.walletLinks).get(id);
+   assert.deepEqual([link.chain,link.chainId,link.addressType],[chain,chain==='evm'?1:undefined,type]);
+   assert.ok(!(await p.innerText('#walletSourceActions')).includes(address));
+  }
+ }
+ await nav(p,'positions');
+ await click(p,'[data-action=select-positions]');
+ await click(p,'[data-action=edit-position][data-id="'+draft.positions[0].id+'"]');
+ assert.ok(await p.locator('#positionWalletMore').isHidden());
+ await click(p,'#cancelDialog');
+ await start(p);await panel(p);
+ await checkEmptyFile(p,await download(p,'#exportEncryptedBackup'),JSON.parse(JSON.parse(initial).portfolio.raw));
+ await close(p);
+ console.log('PASS mobile dark native links, HD x/y/z, duplicate labels and unsupported tokens, invalid key, cancel, double tap, last disconnect and protected empty');
+ const desktop=await profile();
+ await seed(desktop,sample.before,{links:walletLinks,batch:true,vault:true});await open(desktop);
+ assert.equal(await desktop.getAttribute('html','data-theme'),'light');
+ const other=await desktop.context().newPage();
+ other.setDefaultTimeout(7500);other.on('pageerror',e=>errors.push(e.message));
+ await open(other);
+ const prior=await records(desktop);
+ await review(other,'ETH',undefined);
+ await review(desktop,'ETH',eth);
+ await confirm(desktop);
+ const winner=await state(desktop);
+ await other.check('#confirmWalletLink');await click(other,'#saveDialog');
+ await other.locator('#dialogError:not(.hidden)').waitFor();
+ assert.equal(await state(desktop),winner);
+ await other.close();
+ await review(desktop,'BTC');await confirm(desktop);
+ const changed=await records(desktop);
+ assert.equal(changed.portfolio.raw,prior.portfolio.raw);
+ assert.deepEqual(changed['booking-undo/batch'],prior['booking-undo/batch']);
+ await nav(desktop,'bookings');await click(desktop,'#undoBookingAction');
+ await desktop.locator('#bookingUndo').waitFor({state:'hidden'});
+ const undone=(await records(desktop)).portfolio;
+ assert.equal(undone.raw,prior['booking-undo/batch'].raw);
+ assert.deepEqual(undone.walletLinks.map(([,l])=>l.address),[eth]);
+ await open(desktop);
+ assert.match(await source(desktop,'ETH').innerText(),/Adresse hinterlegt/);
+ await start(desktop);await click(desktop,'#deleteAll');
+ await desktop.locator('#toast').filter({hasText:'Migrationskopien gelöscht'}).waitFor();
+ assert.deepEqual((await records(desktop)).portfolio.walletLinks,[]);
+ await start(desktop,route);
+ assert.equal(await desktop.locator('[data-local-wallet]').count(),0);
+ await close(desktop);
+ console.log('PASS desktop light, competing tabs, W07/v10, genuine financial Undo, reload and clear');
+}
+
 async function initialSetupUI(){
  const p=await profile(true);
  await p.evaluate(async password=>{
@@ -745,13 +896,20 @@ async function initialSetupUI(){
  assert.deepEqual(old.data.importUndo.before,JSON.parse(backup(blankModel(),{omitRetiredTotals:true})));
  assert.deepEqual(await records(p),first);
  const address='A'.repeat(32);
- await p.evaluate(async address=>{
-  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),s=new PortfolioStorage();
-  const {positions:[{id:positionId,accountId,providerId,coinId}]}=await s.initialize();
-  await s.saveWalletLink({positionId,accountId,providerId,coinId,network:'solana',instrument:'["SOL","solana"]',
-   chain:'sol',address},{confirmed:true,expectedRevision:1});
-  s.close();
- },address);
+ await start(p,'?page=more#moreSources');
+ await click(p,'#walletSources > summary');
+ await p.locator('[data-local-wallet]').press('Enter');
+ await p.locator('#localWalletAddress').waitFor();
+ assert.equal(await p.evaluate(()=>document.activeElement.id),'localWalletAddress');
+ await p.fill('#localWalletAddress',address);
+ await p.press('#localWalletAddress','Enter');
+ await p.locator('#confirmWalletLink').waitFor();
+ assert.deepEqual(await records(p),first);
+ await p.press('#confirmWalletLink','Space');
+ await p.press('#saveDialog','Enter');
+ await p.locator('#editDialog').waitFor({state:'hidden'});
+ await p.waitForFunction(()=>document.activeElement.hasAttribute('data-local-wallet'));
+ assert.match(await p.innerText('[data-local-wallet]'),/Adresse hinterlegt/);
  await p.reload();await start(p);
  const second=await records(p);
  assert.deepEqual(second.portfolio.revision,{sequence:2,linkCount:1});
@@ -768,6 +926,11 @@ async function initialSetupUI(){
  assert.match(await restore(fresh,encrypted),/wiederhergestellt|übernommen/);
  await fresh.reload();await start(fresh);
  assert.deepEqual((await records(fresh))[key],first[key]);
+ await start(fresh,'?page=more#moreSources');await click(fresh,'#walletSources > summary');
+ assert.match(await fresh.innerText('[data-local-wallet]'),/Adresse hinterlegt/);
+ await click(fresh,'[data-local-wallet]');await fresh.locator('#disconnectWallet').waitFor();
+ assert.equal(await fresh.innerText('.wallet-value code'),address);
+ await click(fresh,'#cancelDialog');
  for(const [page,sequence] of [[p,3],[fresh,2]]){
   await nav(page,'bookings');
   const snapshot=await state(page),count=page.prompts.length;
@@ -794,6 +957,14 @@ async function initialSetupUI(){
  const ordinary=await profile();await start(ordinary);
  assert.match(await restore(ordinary,v1),/wiederhergestellt|übernommen/);
  assert.equal((await records(ordinary))[key].proof,undefined);
+ await start(ordinary,'?page=more#moreSources');
+ const untouched=await state(ordinary);
+ await click(ordinary,'#walletSources > summary');await click(ordinary,'[data-local-wallet]');
+ await ordinary.fill('#localWalletAddress',address);await click(ordinary,'#saveDialog');
+ await ordinary.check('#confirmWalletLink');await click(ordinary,'#saveDialog');
+ await ordinary.locator('#dialogError').filter({hasText:'regulären Ablauf'}).waitFor();
+ assert.equal(await state(ordinary),untouched);
+ await click(ordinary,'#cancelDialog');
  await nav(ordinary,'bookings');await click(ordinary,'#undoBookingAction');
  await ordinary.locator('#bookingUndo').waitFor({state:'hidden'});
  assert.equal((await records(ordinary)).portfolio.raw,previous);
@@ -801,6 +972,7 @@ async function initialSetupUI(){
  console.log('PASS SOL UI setup rev1, v1 and plaintext, link rev2, v2 fresh restore, cancel, Undo rev3 / rev2, protected empty and restart');
 }
 try{
+ await localWalletUI();
  await initialSetupUI();
  await rollbackCancellation();
  await delayedDrive();

@@ -33,7 +33,7 @@ async function staleClick(p,id){
  assert.ok(await p.locator('#editDialog').isHidden());
 }
 try{
- // W05 OPEN: activating a wallet immediately after setup must preserve the dated snapshot.
+ // A setup observation has only the separate address editor.
  const setupPage=await mobile();
  await setupPage.locator('#dashboardAddAsset').tap();
  await setupPage.locator('#setupManual summary').tap();
@@ -48,8 +48,11 @@ try{
  const snapshot=await read(setupPage),opening=JSON.parse(snapshot.raw).openingPositions[0];
  assert.equal(snapshot.revision,1);assert.equal(opening.setupObservation,true);
  assert.equal(await setupPage.locator('#walletSources').count(),1);
- assert.ok(await setupPage.locator('#walletSources').isHidden());
- assert.equal(await setupPage.locator('[data-wallet-position]').count(),0);
+ await setupPage.locator('#walletSources > summary').tap();
+ await setupPage.locator('[data-local-wallet]').tap();
+ await setupPage.locator('#localWalletAddress').waitFor();
+ assert.equal(await setupPage.locator('#walletEnabled').count(),0);
+ await setupPage.locator('#cancelDialog').tap();
  await staleClick(setupPage,opening.positionId);
  await setupPage.goBack();
  await setupPage.locator('#totalValue').waitFor();
@@ -147,5 +150,5 @@ try{
  assert.equal(await chain.inputValue(),'sol');assert.equal(await address.inputValue(),synthetic);
  await close('target',false);assert.deepEqual(await read(p),saved);
  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
- console.log('Wallet sources: snapshot excluded, stale clicks, journal bindings, identity, network, quota, focus, save and reload PASS');
+ console.log('Wallet sources: separate snapshot dialog, stale clicks, journal bindings, identity, network, quota, focus, save and reload PASS');
 }finally{await browser.close();}
