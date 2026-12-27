@@ -377,7 +377,8 @@ function readRecord(db, {withBackup = false, encrypted = false} = {}) {
       if(!record)unowned=store.count();
       if (!withBackup || !record?.raw) return;
       operation = activeBookingUndo(record);
-      if (operation?.kind !== 'import') return;
+      // A mislabeled index entry must not hide an active import proof.
+      if (!operation || (operation.kind !== 'import' && !(encrypted && record.schemaVersion === 3))) return;
       const before = store.get(bookingUndoKey(operation.id));
       before.onsuccess = () => { snapshot = before.result; };
     };
@@ -395,6 +396,8 @@ function readRecord(db, {withBackup = false, encrypted = false} = {}) {
           if(record.schemaVersion!==3||!record.raw||record.bookingUndo&&!bookingUndoEntries(record).length)
             throw Error('Kein vollständiger verknüpfter Speicherstand.');
           result.walletLinks=walletLinks;
+          if(operation?.kind!=='import'&&snapshot&&Object.hasOwn(snapshot,'proof'))
+            throw Error('Widersprüchlicher Konsistenznachweis der Import-Rücknahme.');
           if(operation?.kind==='import'&&snapshot&&Object.keys(snapshot).some(k=>!['raw','id','csvImport','proof'].includes(k)))
             throw Error('Mehrdeutige Import-Rücknahme.');
         }

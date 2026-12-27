@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
 import {backup} from '../src/model.js';
+import {prepareBookingChange} from '../src/booking-management.js';
 import {fixture,plan,password,sharedFixture} from './w05-backup-fixture.mjs';
 
 const origin='http://127.0.0.1:4173';
@@ -302,10 +303,22 @@ async function proofRoundTrip({before,draft,walletLinks,price,quantity},id,count
    }
    const changes=[p=>p.importUndo.operation.count=888,p=>delete p.importUndo.proof,
     p=>p.importUndo.proof.beforeDigest=p.importUndo.proof.afterDigest];
-   if(id==='shared')changes.push(p=>p.importUndo.before=price,p=>p.importUndo.before=quantity,
+   if(id==='shared')changes.unshift(p=>p.importUndo.operation.kind='edit',
+    p=>p.importUndo.before=price,p=>p.importUndo.before=quantity,
     p=>p.portfolio.csvSourceState.batches.pop(),
     p=>{p.portfolio.csvSourceState.batches.pop();p.importUndo.operation.count=888;});
    await checkDamage(inner,changes,r.revision);
+   if(id==='shared'){
+    const now=Date.now,expiry=inner.importUndo.operation.createdAt+24*60*60*1000;
+    try{
+     Date.now=()=>expiry-1;
+     same((await a.openLinkedPortfolioBackup(await seal(),password)).importUndo.proof,proof);
+     Date.now=()=>expiry;
+     same((await a.openLinkedPortfolioBackup(await seal(),password)).importUndo,undefined);
+    }finally{Date.now=now;}
+    same(await readUndo(),receipt);
+    same(localStorage.length,0);
+   }
   }
   plan.accountId=before.positions[0].accountId;
   r=await a.commitETFPlan(db,{expectedRevision:r.revision,plan,confirmed:true});
@@ -353,8 +366,30 @@ async function proofRoundTrip({before,draft,walletLinks,price,quantity},id,count
 try{
  console.log('Chromium',browser.version());
  await proofRoundTrip(sharedFixture(),'shared',6,true);
+ console.log('PASS shared import relabeled edit refused with identical IDB, proof active until 24h boundary, no marker');
  console.log('PASS six-file shared count 6: historical price/quantity, absent batch, count 888, missing/changed proof refused on export/open/restore with identical IDB; ETF rebase, fresh rev1, restart, re-export, Undo rev2');
  const {base,before,draft,walletLinks}=fixture();
+ for(const [kind,action] of [['edit','notes'],['delete','remove']]){
+  const request={ids:[base.bookings.find(b=>b.type==='sell').id],action,reason:'synthetic review',
+   ...(kind==='edit'?{changes:{notes:'synthetic edit'}}:{})};
+  const {candidate}=prepareBookingChange(base,request,{expectedModel:JSON.stringify(base),confirmed:true});
+  const page=await sourcePage(kind);
+  await page.evaluate(async ({kind,raw,changed,link})=>{
+   const start=await a.commitPortfolioRecord(db,{expectedRevision:null,raw,settings:m.defaultSettings()});
+   const prior=await a.commitWalletLink(db,{expectedRevision:start.revision,link,confirmed:true});
+   const current=await a.commitPortfolioRecord(db,{expectedRevision:prior.revision,raw:changed,
+    bookingOperation:{id:kind,kind,count:1}});
+   same(a.activeBookingUndo(current).kind,kind);
+   same((await readUndo()).proof,undefined);
+   same((await a.readPortfolioBackupRecord(db)).importUndo,undefined);
+   const text=await a.encryptLinkedPortfolioBackup(db,{expectedRevision:current.revision});
+   const inner=await a.openLinkedPortfolioBackup(text,password);
+   same(inner.importUndo,undefined);
+   same(inner.portfolio,JSON.parse(current.raw));
+   same((await a.undoPortfolioBooking(db,{expectedRevision:current.revision,operationId:kind})).raw,prior.raw);
+  },{kind,raw:backup(base),changed:backup(candidate),link:walletLinks[0]});
+ }
+ console.log('PASS genuine edit/delete without proof: ordinary and encrypted backup omit importUndo, local Undo exact');
  const portable=model=>JSON.parse(backup(model));
  await proofRoundTrip({before:portable(base),draft:portable(before),walletLinks},'w07',0,false);
  console.log('PASS W07 count 0 without batch, unchanged proof across plan save, fresh rev1, restart, re-export and Undo rev2');
