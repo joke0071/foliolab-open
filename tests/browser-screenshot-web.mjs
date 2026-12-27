@@ -11,10 +11,7 @@ const {cases}=JSON.parse(readFileSync('tests/fixtures/screenshot-v1.json'));
 const fixture=cases.find(c=>c.id==='priceOnly');
 const browser=await launchScreenshotBrowser();
 try{
- const page=await browser.newPage({serviceWorkers:'block'});
  const errors=[],calls=[],statuses=[];
- page.setDefaultTimeout(7500);
- page.on('pageerror',error=>errors.push(error.message));
  const mock=`
  import {createWebService} from '/offline/screenshot-web.js';
  const initialOnline=navigator.onLine;
@@ -38,6 +35,39 @@ try{
   if(window.reply.hold)window.lateReply=reply;
   return reply;
  });`;
+ // One service response per browser context, including module preloads.
+ async function createFixture(simulated){
+  const page=await browser.newPage({serviceWorkers:'block'});
+  page.setDefaultTimeout(7500);
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.route('**/*',route=>{
+   const req=route.request(),u=new URL(req.url()),path=u.pathname.slice(1)||'index.html';
+   if(u.origin===origin&&req.method()==='GET'&&!u.search&&!req.postData()){
+    if(simulated&&path==='src/screenshot-preview/service.js')
+     return route.fulfill({contentType:'text/javascript',body:mock});
+    if(/^(offline\/screenshot-web\.js|index\.html|styles\.css|manifest\.webmanifest|src\/(?:screenshot-preview\/)?[\w-]+\.js|src\/fonts\/[\w-]+\.woff2|icons\/[\w.-]+)$/.test(path))
+     return route.fulfill({path});
+   }
+   errors.push(req.method());
+   return route.abort();
+  });
+  async function open(){
+   await navigateOffline(page,origin+'/',simulated?'web':'wizard');
+   await page.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length);
+   await page.locator('#dashboardAddAsset').click();
+  }
+  return {page,open,panel:page.locator('[data-screenshot-selection]')};
+ }
+ const disabled=await createFixture(false);
+ await disabled.open();
+ await disabled.panel.getByText(/nicht freigeschaltet.*Manuelle Eingabe/).waitFor();
+ assert.equal(await disabled.panel.locator('input[type=file]').count(),0);
+ assert.equal(await disabled.page.evaluate(async()=>(await import('/src/screenshot-preview/service.js')).default),null);
+ await disabled.page.close();
+
+ const {page,open,panel}=await createFixture(true);
+ const comparison=page.locator('#setupComparison');
+ const button=name=>panel.getByRole('button',{name,exact:true});
  // Use the draft's own v1 HTTP serializer without binding a route or a provider.
  let answers=[fixture.response];
  await page.exposeFunction('replyFor',async(image,change)=>{
@@ -47,36 +77,15 @@ try{
   return {status:response.status,headers:[...response.headers],bytes:change.large?[...bytes,...Array(65537-bytes.length).fill(32)]:[...bytes]};
  });
  await page.exposeFunction('recordPlan',plan=>{calls.push(plan);});
- let simulated=false;
- await page.route('**/*',route=>{
-  const req=route.request(),u=new URL(req.url()),path=u.pathname.slice(1)||'index.html';
-  if(u.origin===origin&&req.method()==='GET'&&!u.search&&!req.postData()){
-   if(simulated&&path==='src/screenshot-preview/service.js')
-    return route.fulfill({contentType:'text/javascript',body:mock});
-   if(/^(offline\/screenshot-web\.js|index\.html|styles\.css|manifest\.webmanifest|src\/(?:screenshot-preview\/)?[\w-]+\.js|src\/fonts\/[\w-]+\.woff2|icons\/[\w.-]+)$/.test(path))
-    return route.fulfill({path});
-  }
-  errors.push(req.method());
-  return route.abort();
- });
- const panel=page.locator('[data-screenshot-selection]'),comparison=page.locator('#setupComparison');
- const button=name=>panel.getByRole('button',{name,exact:true});
- async function open(){
-  await navigateOffline(page,origin+'/',simulated?'web':'wizard');
-  await page.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length);
-  await page.locator('#dashboardAddAsset').click();
- }
  await open();
- await panel.getByText(/nicht freigeschaltet.*Manuelle Eingabe/).waitFor();
- assert.equal(await panel.locator('input[type=file]').count(),0);
- simulated=true;
- await open();
- assert.equal(await page.evaluate(async()=>{
+ assert.deepEqual(await page.evaluate(async()=>{
   const {default:service}=await import('/src/screenshot-preview/service.js');
   const {createWebService}=await import('/offline/screenshot-web.js');
-  return createWebService()===null && typeof service==='object' && service!==null &&
-   Object.isFrozen(service) && !Reflect.ownKeys(service).length;
- }),true);
+  return {globalOrigin:globalThis.origin,pageOrigin:location.origin,mockLoaded:Object.hasOwn(navigator,'onLine'),
+   unbound:createWebService()===null,type:typeof service,nonNull:service!==null,
+   frozen:Object.isFrozen(service),ownKeys:service===null?null:Reflect.ownKeys(service).length};
+ }),{globalOrigin:origin,pageOrigin:origin,mockLoaded:true,
+  unbound:true,type:'object',nonNull:true,frozen:true,ownKeys:0});
  const tall=Buffer.from(await page.evaluate(async()=>{
   const canvas=new OffscreenCanvas(1080,2400);
   canvas.getContext('2d').fillRect(0,0,1080,2400);
