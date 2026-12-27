@@ -2559,6 +2559,8 @@ async function openWalletLink({p,account,asset,chain,target}){
  function draw(html,action){
   $('dialogTitle').textContent=review?(review.link?'Zuordnung bestätigen':'Verbindung trennen?'):'Wallet-Adresse';
   fields.innerHTML='<div class="wallet-link">'+intro+html+(review?'':privacy)+'</div>';
+  // In short landscape layouts the dialog itself scrolls instead of its body.
+  $('editDialog').scrollTop=0;
   fields.scrollTop=0;
   $('dialogError').classList.add('hidden');
   session.submitBlocked=!action;
@@ -2580,7 +2582,7 @@ async function openWalletLink({p,account,asset,chain,target}){
    'Niemals private Schlüssel oder Wiederherstellungswörter eingeben.</p>'+
    (expectedLink?'<button class="btn outline" type="button" id="disconnectWallet">Verbindung trennen</button>':''),'Zuordnung prüfen');
   $('localWalletAddress').value=address;
-  $('localWalletAddress').focus({preventScroll:true});
+  $('localWalletAddress').focus();
   $('disconnectWallet')?.addEventListener('click',()=>{if(!editorSubmitting)confirmLink(null);});
  }
  function confirmLink(link,first=''){

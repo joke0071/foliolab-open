@@ -737,6 +737,65 @@ function publicKey(version){
  while(n){result=abc[Number(n%58n)]+result;n/=58n;}
  return result;
 }
+async function walletDialogFocus(){
+ for(const [width,height,long] of [[667,320,false],[667,320,true],[320,568,true],[390,844,true],[1366,900,true]]){
+  const p=await profile(width<720);
+  await p.setViewportSize({width,height});
+  const {setup,walletLinks:[,btc]}=fixture();
+  if(long){
+   setup.providers[0].name='P'.repeat(80);
+   setup.accounts[0].name='K'.repeat(100);
+  }
+  await seed(p,setup,{links:[{...btc,address:ledgerXpub,addressType:'p2wpkh'}]});
+  await start(p,'?page=more#moreSources');
+  assert.equal(await p.getAttribute('html','data-theme'),width<720?'dark':'light');
+  await click(p,'#walletSources > summary');
+  const source=p.locator('[data-local-wallet]').filter({hasText:'BTC'});
+  const before=await state(p);
+  async function check(id){
+   // Measure before Playwright can scroll the next control into view.
+   const geometry=await p.evaluate(id=>{
+    const dialog=document.querySelector('#editDialog'),fields=document.querySelector('#dialogFields');
+    const elements=[document.activeElement];
+    if(id==='dialogTitle')elements.push(fields.querySelector('.wallet-target'));
+    const clipped=elements.filter(el=>{
+     const r=el.getBoundingClientRect(),d=dialog.getBoundingClientRect();
+     const f=fields.contains(el)?fields.getBoundingClientRect():d;
+     return r.top<Math.max(0,d.top,f.top)||r.bottom>Math.min(innerHeight,d.bottom,f.bottom)||
+      r.left<Math.max(0,d.left,f.left)||r.right>Math.min(innerWidth,d.right,f.right);
+    }).map(el=>el.id||el.className);
+    return {focus:document.activeElement.id,clipped};
+   },id);
+   assert.deepEqual(geometry,{focus:id,clipped:[]},width+'×'+height+' '+id);
+  }
+  await source.click();await p.locator('#localWalletAddress').waitFor();
+  await check('localWalletAddress');
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(()=>document.activeElement.matches('[data-local-wallet]'));
+  await p.keyboard.press('Enter');await p.locator('#localWalletAddress').waitFor();
+  await check('localWalletAddress');
+  await p.fill('#localWalletAddress',publicKey(0x049d7cb2));
+  await click(p,'#saveDialog');
+  await p.locator('#confirmWalletLink').waitFor();
+  assert.equal(await p.innerText('#saveDialog'),'Adresse ersetzen');
+  await check('dialogTitle');
+  assert.equal(await p.textContent('.wallet-target strong'),setup.providers[0].name+' · '+setup.accounts[0].name);
+  if(height<=568){
+   await p.mouse.move(width/2,height/2);
+   await p.mouse.wheel(0,150);
+   await p.waitForFunction(()=>document.querySelector('#editDialog').scrollTop||document.querySelector('#dialogFields').scrollTop);
+  }
+  await p.keyboard.press('Tab');await p.keyboard.press('Tab');
+  await check('confirmWalletLink');
+  await p.keyboard.press('Tab');await p.keyboard.press('Enter');
+  await check('localWalletAddress');
+  await click(p,'#cancelDialog');
+  await p.waitForFunction(()=>document.activeElement.matches('[data-local-wallet]'));
+  assert.equal(await state(p),before);
+  await close(p);
+  console.log('PASS BTC-HD focus, reopen, replace preview, back and cancel',width,height,long?'long':'short');
+ }
+}
 async function localWalletUI(){
  const route='?page=more#moreSources';
  const open=async p=>{
@@ -972,6 +1031,7 @@ async function initialSetupUI(){
  console.log('PASS SOL UI setup rev1, v1 and plaintext, link rev2, v2 fresh restore, cancel, Undo rev3 / rev2, protected empty and restart');
 }
 try{
+ await walletDialogFocus();
  await localWalletUI();
  await initialSetupUI();
  await rollbackCancellation();
