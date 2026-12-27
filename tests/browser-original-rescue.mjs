@@ -14,7 +14,7 @@ function moduleURL(name){
 
 const browser=await launchWalletBrowser();
 try{
- const context=await browser.newContext({offline:true,serviceWorkers:'block'});
+ const context=await browser.newContext({serviceWorkers:'block'});
  const origin='http://127.0.0.1:4173/';
  const requests=[],logs=[];
  context.on('request',req=>requests.push(req.resourceType()));
@@ -27,7 +27,10 @@ try{
  page.on('console',message=>logs.push(message.type()));
  page.on('pageerror',()=>logs.push('error'));
  page.on('download',()=>logs.push('download'));
+ // Firefox rejects even an intercepted initial navigation when already offline.
  await page.goto(origin);
+ await context.setOffline(true);
+ assert.equal(await page.evaluate(()=>navigator.onLine),false,'Rescue must start offline');
  const password='synthetic-rescue-only';
  const raw='\ufeff{"broken":"e\u0301|é\r\n\ud801|😀|\udfff\u0000SYNTHETIC-LOCAL-ACCESS';
  const input=await (await createOriginalRescue({source:'history',original:raw,password,confirmation:password})).text();

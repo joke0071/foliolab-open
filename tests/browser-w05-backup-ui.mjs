@@ -450,7 +450,9 @@ async function legacy(){
  await panel(p);await p.locator('#fullBackupIncludeSettings').check();
  const next=p.waitForEvent('framenavigated'),text=await download(p,'#migrateToIDB');
  await next;await p.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length);
- const full=await decrypt(p,text);assert.equal(full.configuration.settings.alphaVantageKey,secret);assert.ok(full.walletHistory);
+ const full=await decrypt(p,text);assert.equal(full.configuration.settings.alphaVantageKey,secret);
+ assert.ok(full.data.walletHistory);assert.deepEqual(full.data.walletHistory,plain.walletHistory);
+ assert.equal(Object.hasOwn(full,'walletHistory'),false,'A portable history section would override the rollback history');
  assert.equal(await p.evaluate(()=>localStorage.getItem('foliolab-open-storage-mode')),'idb-v1');await close(p);
  console.log('PASS legacy bridge/NEAR + nested historical keys STOP before manifest, encrypted v1, migration abort and confirmed cutover with history');
 }

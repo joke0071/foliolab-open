@@ -5895,8 +5895,9 @@ $('checkMarketSources').addEventListener('click',async()=>{
 async function downloadMigrationBackup(draft){
  const withConfiguration=includeBackupConfiguration();
  const data=withConfiguration?(await readBackupData(true,draft)).data:projectLocal(draft,'migration');
+ // Keep the full rollback history in data. The optional export section drops pending entries.
  const payload=withConfiguration
-  ?await encryptWithBackupPassword(JSON.stringify(fullBackupPayload(data,backupConfiguration(draft.settings))))
+  ?await encryptWithBackupPassword(JSON.stringify(createCompleteBackup(data,backupConfiguration(draft.settings))))
   :JSON.stringify(data,null,2);
  await portfolioStore.assertCurrent();
  offerFile(localJSONBackupFile(payload),`foliolab-migration-${withConfiguration?'verschluesselt-':''}${new Date().toISOString().slice(0,10)}.json`);
