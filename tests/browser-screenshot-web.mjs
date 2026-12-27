@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {chromium} from 'playwright';
+import {reply as workerReply} from '../screenshot-worker/src/http.js';
 import service from '../src/screenshot-preview/service.js';
 
 assert.equal(service,null);
@@ -11,7 +12,7 @@ const fixture=cases.find(c=>c.id==='priceOnly');
 const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking']});
 try{
  const page=await browser.newPage({offline:true,serviceWorkers:'block'});
- const errors=[],calls=[];
+ const errors=[],calls=[],statuses=[];
  page.setDefaultTimeout(7500);
  page.on('pageerror',error=>errors.push(error.message));
  const mock=`
@@ -19,14 +20,26 @@ try{
  export default async function simulate(path,init){
   const {request,receive}=planWebExchange(path,init);
   const {version,image,png,...extra}=await request.json();
+  if(image===3){
+   const bytes=Uint8Array.fromBase64(png),view=new DataView(bytes.buffer);
+   if(view.getUint32(16)!==921||view.getUint32(20)!==2048)throw Error('Wrong normalized image');
+  }
   await window.recordPlan({url:request.url,method:request.method,mode:request.mode,credentials:request.credentials,
    cache:request.cache,redirect:request.redirect,referrerPolicy:request.referrerPolicy,headers:[...request.headers],
    version,image,clean:png.startsWith('iVBORw0KGgo')&&!Object.keys(extra).length});
-  const reply=Response.json({...window.answer,image:window.reply.image},{headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
-   'X-Content-Type-Options':'nosniff'}});
+  const result=await window.replyFor(image,window.reply);
+  const reply=new Response(new Uint8Array(result.bytes),{status:result.status,headers:result.headers});
   Object.defineProperties(reply,{url:{value:window.reply.url},redirected:{value:window.reply.redirected},type:{value:'basic'}});
   return receive(reply);
- }`;
+ }
+ simulate.online=()=>window.simulatedOnline??navigator.onLine;`;
+ // Use the draft's own v1 HTTP serializer without binding a route or a provider.
+ let answers=[fixture.response];
+ await page.exposeFunction('replyFor',async(image,change)=>{
+  const response=workerReply(change.error??{...answers[image-1],image:change.image??image});
+  statuses.push(response.status);
+  return {status:response.status,headers:[...response.headers],bytes:[...await response.bytes()]};
+ });
  await page.exposeFunction('recordPlan',plan=>{calls.push(plan);});
  let simulated=false;
  await page.route('**/*',route=>{
@@ -52,13 +65,37 @@ try{
  assert.equal(await panel.locator('input[type=file]').count(),0);
  simulated=true;
  await open();
- await page.evaluate(answer=>{window.answer=answer;},fixture.response);
- const [chooser]=await Promise.all([page.waitForEvent('filechooser'),button('Bilder auswählen').click()]);
- await chooser.setFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(fixture.request.png,'base64')});
- await panel.locator('#notice').waitFor();
+ const tall=await page.evaluate(async()=>{
+  const canvas=new OffscreenCanvas(1080,2400);
+  canvas.getContext('2d').fillRect(0,0,1080,2400);
+  return (await (await canvas.convertToBlob()).bytes()).toBase64();
+ });
+ async function select(count){
+  const before=calls.length;
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),button('Bilder auswählen').click()]);
+  await chooser.setFiles(cases.slice(0,count).map(({request},i)=>({
+   name:'synthetic-'+i+'-'.repeat(100)+'.png',mimeType:'image/png',buffer:Buffer.from(i===3?tall:request.png,'base64')})));
+  await panel.locator('#notice').waitFor();
+  assert.equal(calls.length,before);
+ }
+ await select(1);
+ assert.equal(await page.locator('#setupEntryFields').isVisible(),false);
  assert.match(await panel.locator('#notice').innerText(),/1 Bild.*OpenAI.*0,05/);
+ const send=button('Mit OpenAI auslesen');
+ const again=panel.getByRole('checkbox',{name:/Bild 1 erneut/});
+ await send.click();
+ await panel.getByText(/Offline.*Verbindung/).waitFor();
+ assert.equal(await again.isChecked(),false);
+ assert.equal(await send.isDisabled(),true);
+ await page.evaluate(()=>{window.simulatedOnline=true;});
+ await again.check();
+ assert.equal(calls.length,0);
  const attempts=new Set();
- for(const change of [{url:''},{url:origin+'/other'},{url:url+'?x'},{url:url.replace('folio.','alias.')},
+ const failures=[
+  ['unauthorized',401,'Anmeldung fehlt oder ist abgelaufen'],
+  ['forbidden',403,'Kein Zugriff'],['too_large',413,'Bild zu groß'],['limited',429,'Limit erreicht']
+ ];
+ for(const change of [...failures.map(([error])=>({error})),{url:''},{url:origin+'/other'},{url:url+'?x'},{url:url.replace('folio.','alias.')},
                       {redirected:true},{image:2},null]){
   await page.evaluate(reply=>{window.reply=reply;},{url,redirected:false,image:1,...change});
   assert.equal(calls.length,attempts.size);
@@ -66,6 +103,12 @@ try{
   if(change){
    const retry=panel.getByRole('checkbox',{name:/Bild 1 erneut/});
    await retry.waitFor();
+   if(change.error){
+    const [,status,message]=failures.find(([code])=>code===change.error);
+    assert.equal(statuses.at(-1),status);
+    await panel.getByText(message).waitFor();
+    assert.equal(await panel.getByText('Keine Positionen erkannt.').count(),0);
+   }
    assert.equal(await comparison.innerText(),'');
    assert.equal(await retry.isChecked(),false);
    await retry.check();
@@ -80,7 +123,106 @@ try{
    headers:[['content-type','application/json'],['x-foliolab-attempt',id],['x-foliolab-csrf','1']]});
  }
  await button('Abbrechen').click();
+ await page.locator('#setupEntryFields').waitFor();
  assert.equal(await comparison.innerText(),'');
+ const read=()=>page.evaluate(async()=>{
+  const {openPortfolioDB,readPortfolioRecord}=await import('/src/atomic-storage.js');
+  const db=await openPortfolioDB();
+  try{
+   const record=await readPortfolioRecord(db);
+   return record?{revision:record.revision,data:JSON.parse(record.raw)}:null;
+  }finally{db.close();}
+ });
+ assert.equal(await read(),null);
+ const action=key=>page.locator('#setupDialog [data-setup='+key+']');
+ async function confirm(key){
+  const before=await read();
+  await action('review').click();
+  if(before)assert.equal(await action('sources').count(),0);
+  else assert.match(await page.locator('#setupDialog').innerText(),/Stand 2025-01-31/);
+  await page.locator('#setupDialog [name=approved]').check();
+  assert.deepEqual(await read(),before);
+  await action(key).evaluate(b=>{b.click();b.click();});
+  await page.locator('#editDialog').waitFor({state:'hidden'});
+  const saved=await read();
+  assert.equal(saved.revision,(before?.revision??0)+1);
+  assert.doesNotMatch(JSON.stringify(saved),/iVBOR|synthetic-|attempt|uncertain/);
+  return saved.data;
+ }
+ const mixed=cases.find(c=>c.id==='mixed').response,partial=cases.find(c=>c.id==='partial').response;
+ answers=[{...mixed,rows:[mixed.rows[0]]},{...mixed,rows:mixed.rows.slice(2)},
+  {...partial,rows:[partial.rows[0],{...partial.rows[1],date:null,uncertain:['currency']}]}];
+ await page.evaluate(url=>{window.reply={url,redirected:false};},url);
+ await select(4);
+ await button('Bild 2 entfernen').click();
+ assert.match(await panel.locator('#selection').innerText(),/4 ausgewählt · 3 in der Vorschau · 1 verworfen/);
+ assert.match(await panel.locator('#notice').innerText(),/3 Bilder.*0,15/);
+ assert.equal(calls.length,attempts.size);
+ await send.evaluate(b=>{b.click();b.click();});
+ await panel.getByText('Ledger · 1 Position',{exact:true}).waitFor();
+ assert.deepEqual(calls.slice(attempts.size).map(c=>c.image),[1,2,3]);
+ assert.deepEqual(await panel.locator('h3').allTextContents(),['Flatex · 1 Position','Klarna · 3 Positionen','Ledger · 1 Position']);
+ await panel.getByText(/3 von 3 · 2520 EUR/).waitFor();
+ await panel.getByText('Überschneidung · nur einmal gezählt.').waitFor();
+ assert.equal(await comparison.locator('input:checked').count(),4);
+ const day=panel.getByLabel('Gemeinsamer Stichtag für fehlende Datumsangaben');
+ const viewport=page.viewportSize();
+ await page.evaluate(()=>{document.documentElement.style.fontSize='125%';});
+ for(const width of [320,360,390,412]){
+  await page.setViewportSize({width,height:600});
+  await day.focus();
+  await day.scrollIntoViewIfNeeded();
+  assert.ok(await day.evaluate(input=>input.matches(':focus')&&input.getBoundingClientRect().right<=innerWidth&&
+   input.getBoundingClientRect().left>=0&&[document.documentElement,document.querySelector('#editDialog'),
+    document.querySelector('#setupDialog'),input.getRootNode().host].every(el=>el.scrollWidth<=el.clientWidth+1)),String(width));
+ }
+ await page.evaluate(()=>{document.documentElement.style.removeProperty('font-size');});
+ await page.setViewportSize(viewport);
+ await day.fill('2025-02-28');
+ await button('Stichtag prüfen').click();
+ assert.equal(await action('review').count(),0);
+ assert.equal(await panel.locator('details').filter({hasText:'Testfonds'}).first().locator('[name=date]').inputValue(),'2025-01-31');
+ await day.fill('2025-01-31');
+ await button('Stichtag prüfen').click();
+ const wallet=panel.locator('details').filter({hasText:'Testtoken'});
+ await wallet.locator('summary').click();
+ assert.equal(await wallet.locator('[name=date]').inputValue(),'2025-01-31');
+ await wallet.locator('[name=currency]').fill('EUR');
+ await wallet.getByText('Korrektur prüfen').click();
+ await day.fill('2099-12-31');
+ await button('Stichtag prüfen').click();
+ await panel.getByRole('alert').filter({hasText:/Datum nicht übernommen.*weiterhin 2025-01-31/}).waitFor();
+ assert.equal(await day.inputValue(),'2099-12-31');
+ assert.equal(await day.getAttribute('aria-invalid'),'true');
+ assert.equal(await comparison.locator('input:checked').count(),5);
+ assert.equal(await read(),null);
+ const initial=await confirm('sources');
+ await page.locator('#sectionNav [data-section=moreSources][aria-current=page]').waitFor();
+ await page.locator('#dataSourcesPanel').waitFor();
+ assert.equal(new URL(page.url()).hash,'#moreSources');
+ assert.equal(initial.positions.length,5);
+ assert.deepEqual(initial.openingPositions.map(o=>o.asOf),Array(5).fill('2025-01-31'));
+ assert.equal(new Set(initial.positions.filter(p=>p.quantityExact==='1250').map(p=>p.accountId)).size,2);
+ for(const k of ['bookings','journalEntries','externalCashFlows'])assert.deepEqual(initial[k],[]);
+ await page.locator('#sidebarNav [data-page=dashboard]').click();
+ await page.locator('#dashboardAddAsset').click();
+ answers=[cases.find(c=>c.id==='newBalance').response];
+ await select(1);
+ await send.click();
+ await comparison.getByText(/10 → 12 · Differenz \+2/).waitFor();
+ const updated=await confirm('depot');
+ await page.locator('#dashboardPage.active').waitFor();
+ assert.deepEqual(updated.holdingObservations.map(r=>r.quantityExact),['12']);
+ for(const k of ['positions','openingPositions','bookings','journalEntries','externalCashFlows'])
+  assert.deepEqual(updated[k],initial[k]);
+ await open();
+ assert.deepEqual((await read()).data,updated);
+ await page.evaluate(url=>{window.reply={url,redirected:false};window.simulatedOnline=true;},url);
+ await select(1);
+ await send.click();
+ await comparison.getByText(/Bereits bestätigt/).waitFor();
+ assert.equal(await action('review').count(),0);
+ assert.deepEqual((await read()).data,updated);
  assert.deepEqual(errors,[]);
- console.log('PASS',browser.version(),'disabled default, offline wizard, exact web request and reply URL, manual attempts, discard');
+ console.log('PASS',browser.version(),'disabled default, offline wizard, exact web request and reply URL, manual attempts, discard, 401/403/413/429, three images, sources, update and repeat');
 }finally{await browser.close();}

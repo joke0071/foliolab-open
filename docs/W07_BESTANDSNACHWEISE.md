@@ -36,8 +36,21 @@ die gemeinsame geschützte Route, Web-Sitzung und CSRF-Prüfung, die
 Gerätekopplung mit Widerruf, ein verbindliches Kostenlimit mit atomarer
 Reservierung sowie die getrennte Betriebsfreigabe. Der Testtransport
 akzeptiert ausschließlich eine synthetische Response ohne Netzwerk-URL.
-Auch das native Teilen und die Offline-Bereitstellung der optionalen Module
-sind hier nicht aktiviert.
+Die optionalen Webmodule gehören zum Offline-Cache. Natives Teilen bleibt offen.
+
+Der Test `SETUP_BINARY=/usr/bin/chromium node tests/browser-screenshot-web.mjs`
+öffnet die App zunächst mit der Standardsperre. Danach ersetzt nur der Test
+`service.js` durch eine Simulation. Der Offline-Vertrag prüft die geplante
+Anfrage und die simulierte Antwortadresse. Die Antwortdaten erzeugt
+`screenshot-worker/src/http.js`. Die App validiert die Bytes und zeigt
+die belegten Bildwerte je Anbieter vor der Auswahl zum Speichern.
+Ein gemeinsamer Stichtag ergänzt fehlende Angaben. Abweichende Datumswerte
+bleiben zur Klärung sichtbar. Die frühere separate Testdatenbank aus #719
+und der Dialog aus #725 werden nicht benötigt.
+
+`SETUP_BINARY=/usr/bin/chromium node tests/browser-fin-wizard.mjs` prüft
+zusätzlich den späteren CSV-Import, die verschlüsselte Wiederherstellung
+in einem leeren Browserprofil, erneutes Laden und die Rücknahme.
 
 Eine Auswahl hat einen gemeinsamen Kalendertag. Pro Konto darf der Stand
 nicht zurückgehen, pro Position muss er fortschreiten. Ein am selben Tag

@@ -35,7 +35,9 @@ function recordsFor(model){
 }
 
 function payloadFor(model){
- const data=storedPortfolio(model);
+ // Booking exchange excludes both allocation plans. Keep its economic version.
+ const {etfPlans,...economic}=model;
+ const data=storedPortfolio(economic);
  return {
   dataVersion:data.version,
   ...(data.version===SETUP_DATA_VERSION?{setupBaseVersion:data.setupBaseVersion}:{}),
@@ -130,5 +132,7 @@ export function previewBookingCSV(model,document){
   throw Error('Für diese Buchungs-CSV ein leeres FolioLab-Profil verwenden. Der aktuelle Datenstand bleibt erhalten.');
  }
  draft.settings=structuredClone(model.settings);
+ // Protection belongs to the empty destination, never to the CSV.
+ if(normalized.etfPlans?.size===0)draft.etfPlans=new Map();
  return {draft,bookings:draft.bookings.length};
 }

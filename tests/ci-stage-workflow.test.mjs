@@ -29,6 +29,25 @@ const checkDateGates = [
   '          node tests/browser-check-dates-concurrency.mjs\n',
 ];
 const screenshotHostGate = '          node tests/browser-screenshot-host.mjs\n';
+// Verify the new local blocks before recovering the exact historical job hashes.
+const etfLocalGates = {
+  test: `          (
+            source tests/ci-etf-sw663.sh
+            export ETF_SOURCE_BASE=http://127.0.0.1:4173/
+            ETF_ENGINE=chromium node tests/browser-etf-plan.mjs
+            ETF_ENGINE=chromium node tests/browser-etf-storage.mjs
+          )
+`,
+  'cross-engine': `            (
+              source tests/ci-etf-sw663.sh
+              export ETF_SOURCE_BASE=http://127.0.0.1:4173/
+              for engine in firefox webkit; do
+                ETF_ENGINE="$engine" node tests/browser-etf-plan.mjs
+                ETF_ENGINE="$engine" node tests/browser-etf-storage.mjs
+              done
+            )
+`,
+};
 const annualReleaseGates = {
   'live-acceptance-chromium': '          ANNUAL_BASE="$ACCEPTANCE_BASE" node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-chromium.log\n',
   'live-acceptance-cross': '          ANNUAL_BASE="$ACCEPTANCE_BASE" ANNUAL_ENGINES=firefox,webkit node tests/browser-annual-overview.mjs 2>&1 | tee artifacts/gates/production-annual-cross.log\n',
@@ -90,6 +109,13 @@ function originalContractWithOnlyPinnedCaches(source) {
  assert.equal(source.split(install).length,3,'Require both cross-engine installs at the exact reviewed version');
  source=source.replaceAll(install,install.replace('1.66.1','1.64.1'));
  let reduced=normalizeUbuntuMirrorSetup(source);
+ for(const [job,block] of Object.entries(etfLocalGates)){
+  assert.ok(jobBody(reduced,job).includes('node tests/browser-etf-source-recovery.mjs\n'+block),
+    'Both local ETF gates required after source recovery in '+job);
+  assert.equal(reduced.split(block).length,2);
+  reduced=reduced.replace(block,'');
+ }
+ assert.doesNotMatch(reduced,/browser-etf-(plan|storage)\.mjs/,'No other ETF plan or storage invocation');
  const additions=[
   '          node tests/browser-portfolio-analysis.mjs\n',
   '          node tests/browser-card25-sonic.mjs\n',
@@ -270,6 +296,15 @@ function validateReleaseGate(workflow) {
 }
 
 test('stage workflow preserves the full regression, Cloudflare and release browser bodies', () => validate(source));
+test('ETF checkout gates reject omissions, extra invocations, remote targets and reduced engines',()=>{
+ for(const block of Object.values(etfLocalGates)){
+  for(const change of [ '',block+block,block.replace('127.0.0.1','example.invalid'),
+    block.replace('source tests/ci-etf-sw663.sh','true'),block.replace(/.*browser-etf-plan.mjs/,''),
+    block.replace(/.*browser-etf-storage.mjs/,''),block.replace(/chromium|firefox webkit/,'firefox')]){
+   assert.throws(()=>validate(source.replace(block,change)));
+  }
+ }
+});
 test('Screenshot host runs exactly once after setup images in checkout Chromium',()=>{
  for(const replacement of ['',screenshotHostGate+screenshotHostGate,screenshotHostGate.replace('node ','echo node ')]){
   assert.throws(()=>validate(source.replace(screenshotHostGate,replacement)),/mandatory exactly once/);

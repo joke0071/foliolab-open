@@ -41,7 +41,7 @@ test('dashboard → selected image → offline Pages and shared analysis → con
     aud: [config.audience], iat: now, exp: now + 120 }).setProtectedHeader({ alg: 'RS256', kid }).sign(privateKey);
   const services = { apiKey: 'synthetic', gate: { getByName: name => name === 'instance' && s.services.ledger },
     upperBound: s.services.estimate, transport: s.services.send };
-  const binding = { analyze: req => analyzeWeb(req, structuredClone(config), services) };
+  const binding = { analyze: (req, stop) => analyzeWeb(req, structuredClone(config), services, stop) };
 
   const browser = await chromium.launch({ executablePath: process.env.SETUP_BINARY, args: ['--disable-background-networking'] });
   t.after(() => browser.close());

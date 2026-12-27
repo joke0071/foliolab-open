@@ -100,8 +100,11 @@ export function createScreenshotPreview({getModel,getRevision,simulate,online=()
      body.rows.forEach((row,i)=>observations.push({
       id:image+'-'+i,image,coverage:body.coverage,original:row,row,selected:true
      }));
-    }catch{
-     if(!signal.aborted){item.status='failed';item.error='interrupted';}
+    }catch(error){
+     if(!signal.aborted){
+      item.status='failed';
+      item.error=['offline','timeout','invalid_response'].includes(error?.code)?error.code:'interrupted';
+     }
      break;
     }
    }

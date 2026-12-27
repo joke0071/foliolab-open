@@ -115,9 +115,9 @@ Die bisherige private Foliolab-App wird **nicht** eingebunden und dieses Reposit
 
 ### Screenshots bei der Einrichtung
 
-**Ausgeliefert mit SW629.** Auf der leeren Übersicht kannst du unter „Portfolio einrichten“ bis zu acht Screenshots auswählen. FolioLab lädt dafür Dateien zur Texterkennung und wertet die Bilder im Browser aus. Die Bilder bleiben auf dem Gerät und werden beim Schließen des Dialogs verworfen. Es erfolgt kein Aufruf an OpenAI. Prüfe die Vorschläge und den Stichtag vor dem Speichern. Falls die Erkennung scheitert, kannst du die Positionen von Hand erfassen.
+**Die Bilderkennung ist deaktiviert.** In „Portfolio einrichten“ und „Positionen aktualisieren“ kannst du Bestände manuell ergänzen oder eine CSV importieren. Eine Sicherung kannst du separat wiederherstellen. FolioLab führt keine lokale Texterkennung aus und sendet keine Bilder.
 
-**Geplant für Einrichtung und Aktualisierung.** Die [geplante Bildanalyse](docs/KONSOLIDIERTE_ROADMAP.md#geplante-bildanalyse) soll die lokale Texterkennung ersetzen. Erst „Mit OpenAI auslesen“ soll die ausgewählten Bilder über einen geschützten Cloudflare Worker an OpenAI senden. Vorher soll FolioLab die Bildanzahl, den Empfänger, mögliche Kosten und eine mögliche Aufbewahrung beim Anbieter erklären. Du sollst sensible Inhalte prüfen und einzelne Bilder entfernen können. Die Auswahl allein soll keinen Versand auslösen.
+**[Geplante Bildanalyse](docs/KONSOLIDIERTE_ROADMAP.md#geplante-bildanalyse).** Erst „Mit OpenAI auslesen“ soll die geprüfte Bildauswahl über einen geschützten Dienst an OpenAI senden. Vorher sollen Anzahl, Empfänger, mögliche Kosten und Aufbewahrung sichtbar sein. Sensible Angaben bitte vor der Auswahl ausschneiden. Erst eine separate Sammelbestätigung soll die ausgewählten Bestände zum geprüften Stichtag speichern.
 
 ## Nicht unterstützt / bewusst anders
 

@@ -80,8 +80,9 @@ export function mountSyntheticTransport(root,{getModel,getRevision,fetchMock,
    onStatus({image,code:answer.error??'ok'});
    return reply;
   }catch{
-   onStatus({image,code:local.signal.aborted?local.signal.reason:code});
-   throw Error('Bildversuch beendet.');
+   const failure=local.signal.aborted?local.signal.reason:code;
+   onStatus({image,code:failure});
+   throw Object.assign(Error('Bildversuch beendet.'),{code:failure});
   }finally{
    clearTimeout(timer);
    signal.removeEventListener('abort',abort);

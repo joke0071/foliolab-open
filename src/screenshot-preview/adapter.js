@@ -1,7 +1,7 @@
 import {checkISIN,holdingInstrument,observedHoldings} from '../holding-observations.js';
 import {holdingMatches,depotQualifier,setupTypes,hasHoldingsHistory} from '../setup-holdings.js';
 import {mountSyntheticTransport} from './transport.js';
-import {details} from './view.js';
+import {showEvidence} from './view.js';
 import {setupRow} from './compare.js';
 
 const norm=s=>s?.trim().toLowerCase();
@@ -52,7 +52,7 @@ export function mountPreview({root,getModel,getRevision,signal,select,discard,ca
  let issued;
  const reset=()=>{issued=null;discard();};
  const transport=mountSyntheticTransport(root,{
-  getModel,getRevision,fetchMock,beforeSelect:canSelect,onDiscard:reset,
+  getModel,getRevision,fetchMock,online:fetchMock?.online,beforeSelect:canSelect,onDiscard:reset,
   onStart:()=>select(),
   onDraft(view,session,panel){
    if(signal.aborted)return;
@@ -60,20 +60,8 @@ export function mountPreview({root,getModel,getRevision,signal,select,discard,ca
    const receive=select();
    if(!receive||view.busy||!view.locked)return;
    const model=getModel(),existing=hasHoldingsHistory(model);
-   const note=text=>{
-    if(!text)return;
-    const p=document.createElement('p');p.textContent=text;panel.append(p);
-   };
-   for(const item of [...view.items,...view.totals]){
-    if(item.row.type==='total')note('Kontrollsumme · '+(item.calculated??'offen')+' / '+
-     (item.row.reported?.exact??'offen')+' '+(item.row.reportedCurrency||'')+' '+item.issues.join(' · '));
-    else if(!existing||!view.date)note([item.status==='duplicate'?'Überschneidung · nur einmal gezählt.':'',
-     ...item.issues].filter(Boolean).join(' '));
-    details(panel,item,session,existing,existing?localAccounts(model,item,targetId):null);
-   }
-   if(!view.items.length)return;
-   if(!view.date){note('Bitte für die Bildzeilen einen gemeinsamen Stichtag klären.');return;}
-   if(!existing)for(const warning of view.warnings)note(warning);
+   showEvidence(panel,view,session,existing,item=>localAccounts(model,item,targetId));
+   if(!view.items.length||!view.date)return;
    issued={receive,view,snapshot:JSON.stringify(view),
     ...(existing?{confirmedSources:confirmedSources(model,view.items,targetId)}:{firstRows:firstRows(view)})};
    if(!receive(view))issued=null;

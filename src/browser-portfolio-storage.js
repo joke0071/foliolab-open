@@ -6,7 +6,7 @@ import {portableSettings} from './complete-backup.js';
  * Encrypted complete backups may optionally include user-approved credentials.
  */
 import {blankModel,defaultSettings,load,persist,backup,storedPortfolio,safeImport,migratePortfolio,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
-import {openPortfolioDB,readPortfolioRecord,readPortfolioBackupRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,ethereumCheckpointRecord,activeBookingUndo,undoPortfolioBooking,removePortfolioItems,validateBackupImportUndo} from './atomic-storage.js';
+import {commitETFPlan,openPortfolioDB,readPortfolioRecord,readPortfolioBackupRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,ethereumCheckpointRecord,activeBookingUndo,undoPortfolioBooking,removePortfolioItems,validateBackupImportUndo} from './atomic-storage.js';
 export const MODE_KEY='foliolab-open-storage-mode';
 export const MODE_VALUE='idb-v1';
 export const REVERT_INTENT_KEY='foliolab-open-idb-revert-intent';
@@ -19,7 +19,7 @@ function localFingerprint(raw){
 const clone = model => structuredClone(model);
 function restored(record){
  if(!record)return null;
- if(record.raw===null)return blankModel(); // revisioned deletion tombstone
+ if(record.raw===null)return record.schemaVersion===2?{...blankModel(),etfPlans:new Map()}:blankModel();
  if(!record.settings||typeof record.settings!=='object'||Array.isArray(record.settings))
   throw Error('Die gespeicherten IndexedDB-Einstellungen sind unvollständig. Nichts wird überschrieben.');
  const m=migratePortfolio(JSON.parse(record.raw)).model;
@@ -194,7 +194,15 @@ export class PortfolioStorage {
   await stageCSVImport(this.db,this.revision,attempt);
   this.csvImport={...attempt,state:'pending'};
  }
- async save(model,{csvImport,bookingOperation,importUndo,trackImportBatch}={}){
+ async saveETFPlan(plan,{confirmed=false,expectedRevision}={}){
+  if(!this.isIndexedDB||!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)
+   throw Error('Der geschützte ETF-Plan benötigt aktiven IndexedDB-Speicher.');
+  if(this.revision!==expectedRevision)throw Error('Datenstand geändert. ETF-Plan erneut prüfen.');
+  const record=await commitETFPlan(this.db,{expectedRevision,plan,confirmed});
+  this.rememberRecord(record);
+  return restored(record);
+ }
+ async save(model,{csvImport,bookingOperation,importUndo,trackImportBatch,confirmedRestore=false}={}){
   if(!this.isIndexedDB){
    if(bookingOperation)throw Error('Diese Buchungsaktion benötigt den aktiven IndexedDB-Speicher.');
    validateBackupImportUndo(importUndo);
@@ -217,13 +225,13 @@ export class PortfolioStorage {
    else if(this.storage.getItem(MODE_KEY)!==MODE_VALUE||this.revision===null)throw Error('Speichermodus wurde geändert. Bitte neu laden.');
    const current=await commitPortfolioRecord(this.db,{
     expectedRevision:this.revision,raw:backup(draft,{includeHistory:true}),settings:draft.settings,
-    confirmedActive:true,csvImport,bookingOperation,importUndo,trackImportBatch,firstImport:first&&bookingOperation?.kind==='import'
+    confirmedActive:true,csvImport,bookingOperation,importUndo,trackImportBatch,confirmedRestore,firstImport:first&&bookingOperation?.kind==='import'
    });
    this.rememberRecord(current); // only after tx.oncomplete
    // A marker interruption must never turn a completed write into a retry.
    // initializeNew recovers this exact confirmedActive record on next startup.
    if(first){try{this.storage.setItem(MODE_KEY,MODE_VALUE);}catch{/* IDB is authoritative */}}
-   if(trackImportBatch)return restored(current);
+   if(trackImportBatch||confirmedRestore)return restored(current);
   };
   return first?this.withLocalLock(commit):commit();
  }
@@ -305,14 +313,14 @@ export class PortfolioStorage {
   if(!this.db)this.db=await openPortfolioDB();
   return readUnverifiedRecord(this.db);
  }
- async recoverFromBackup(model,expected,importUndo){
+ async recoverFromBackup(model,expected,importUndo,{confirmedRestore=false}={}){
   return this.withLocalLock(async()=>{
    if(!this.isIndexedDB||!this.db)throw Error('IndexedDB ist nicht verfügbar.');
    const mode=this.storage.getItem(MODE_KEY),legacy=this.storage.getItem(STORE_KEY);
    if(mode!==MODE_VALUE&&(mode!==null||legacy!==null))
     throw Error('Speichermodus wurde geändert. Bitte neu laden.');
    const raw=backup(model,{includeHistory:true}),settings=portableSettings(model.settings);
-   const recovered=await restoreDamagedRecord(this.db,{expected,raw,settings,importUndo});
+   const recovered=await restoreDamagedRecord(this.db,{expected,raw,settings,importUndo,confirmedRestore});
    const check=await readPortfolioRecord(this.db);
    if(check?.revision!==recovered.revision||check.raw!==raw||JSON.stringify(check.settings)!==JSON.stringify(settings))
     throw Error('Wiederherstellung konnte nicht vollständig überprüft werden.');
@@ -353,6 +361,7 @@ export class PortfolioStorage {
   if(!this.isIndexedDB)throw Error('Es ist bereits lokale Speicherung aktiv.');
   const current=await readPortfolioRecord(this.db);
   if(current?.revision!==this.revision)throw Error('Ein anderer Tab hat den IndexedDB-Datensatz geändert. Zuerst neu laden.');
+  if(current?.schemaVersion===2||Object.hasOwn(model,'etfPlans'))throw Error('Geschütztes Portfolio benötigt IndexedDB.');
   const before=this.storage.getItem(STORE_KEY);
   const raw=JSON.stringify(storedPortfolio(clone(model)));
   const priorIntent=this.storage.getItem(REVERT_INTENT_KEY);

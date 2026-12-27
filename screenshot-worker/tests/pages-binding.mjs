@@ -20,10 +20,10 @@ async function fixture() {
   const config = { host, issuer: 'https://issuer.example.invalid', audience: 'pages-test',
     owner: 'synthetic-owner', jwks: { keys: [{ ...await exportJWK(publicKey), kid, alg: 'RS256' }] } };
   const now = Math.floor(Date.now() / 1000);
-  const sign = (changes = {}, key = privateKey) => new SignJWT({
+  const sign = (changes = {}, key = privateKey, header = { typ: 'JWT' }) => new SignJWT({
     iss: config.issuer, aud: [config.audience], type: 'app', sub: config.owner,
     iat: now, nbf: now, exp: now + 120, ...changes
-  }).setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid }).sign(key);
+  }).setProtectedHeader({ alg: 'RS256', kid, ...header }).sign(key);
   const auth = { host, origin: web.origin, 'x-foliolab-csrf': '1', [assertion]: await sign() };
   return { config, sign, auth, now };
 }
@@ -122,9 +122,89 @@ test('only signed input crosses RPC, one debit and one synthetic dispatch for a 
   }
 });
 
-test('local workerd named RPC rechecks the assertion and shares the SQLite Gate', async t => {
-  const { config, auth } = await fixture();
+test('device checks are independent at Pages and RPC, with no web fallback or forwarded verdict', async t => {
+  const { config, auth, services, s, reserve } = await setup(t);
+  const device = { host, authorization: 'Bearer device-test' };
+  const request = (headers, id) => post({ auth: device, headers, id });
+  const verify = async token => {
+    const verdict = await s.services.verifyDevice(token);
+    return verdict && { ...verdict, subject: config.owner };
+  };
+  const edge = { ...config, verifyDevice: t.mock.fn(verify) };
+  const core = { ...config, verifyDevice: t.mock.fn(verify) };
+  const binding = { analyze: t.mock.fn((req, stop) => analyzeWeb(req, core, services, stop)) };
+  const send = (req, cfg = edge) => forwardWeb(req, cfg, binding);
+  for (const run of [send, (req, cfg = core) => analyzeWeb(req, cfg, services)]) {
+    assert.equal((await run(request(), config)).status, 403);
+    for (const headers of [{ cookie: '' }, { origin: web.origin }, { [assertion]: auth[assertion] },
+      { 'x-foliolab-csrf': '1' }, { 'x-internal': 'verified' }, { 'cf-access-client-id': 'fake' },
+      { host: 'alias.invalid' }, { 'proxy-authorization': 'fake' }]) {
+      const req = request(headers);
+      assert.equal((await run(req)).status, 403);
+      assert.equal(req.bodyUsed, false);
+    }
+  }
+  assert.equal(edge.verifyDevice.mock.callCount() + core.verifyDevice.mock.callCount(), 0);
+  assert.equal((await send(request({ authorization: 'Bearer unknown' }))).status, 401);
+  assert.equal(binding.analyze.mock.callCount(), 0);
+  assert.equal((await forwardWeb(request(), edge, {
+    analyze: (req, stop) => analyzeWeb(req, config, services, stop)
+  })).status, 403);
   const id = randomUUID();
+  for (const [change, status] of [[{ revoked: true }, 403], [{ revoked: undefined }, 403],
+    [{ subject: 'other' }, 403], [{ pairedDevice: 'other' }, 403], [{ instance: 'other' }, 403],
+    [{ scope: 'other' }, 403], [{ exp: s.time / 1000 }, 401], [{ iat: s.time / 1000 - 1 }, 401]]) {
+    core.verifyDevice.mock.mockImplementationOnce(async token => ({ ...await verify(token), ...change }));
+    const reply = await send(request({}, id));
+    assert.equal(reply.status, status);
+    const [input] = binding.analyze.mock.calls.at(-1).arguments;
+    assert.equal(input.bodyUsed, false);
+    assert.deepEqual([...input.headers.keys()].sort(), ['authorization', 'content-type', 'host', 'x-foliolab-attempt']);
+  }
+  assert.deepEqual([services.upperBound.mock.callCount(), reserve.mock.callCount(), s.calls, s.rows().length],
+    [0, 0, 0, 0]);
+  // A lost cancellation channel may veto work, never authorize it.
+  const lost = await analyzeWeb(request({}, id), core, services, () => Promise.reject(Error('offline')));
+  assert.equal(lost.status, 504);
+  assert.equal(reserve.mock.callCount(), 0);
+  assert.equal(s.calls, 0);
+  const success = await send(request({}, id));
+  assert.equal(success.status, 200);
+  assert.deepEqual(await success.json(), cases[0].response);
+  assert.equal((await send(post({ auth, id }))).status, 409);
+  assert.equal(s.calls, 1);
+  assert.equal(s.rows().length, 1);
+  assert.ok(!JSON.stringify(services.transport.mock.calls[0].arguments).includes('device-test'));
+  assert.ok(!JSON.stringify(s.rows()).includes('device-test'));
+});
+
+test('a pending device check cannot forward after cancellation or the overall deadline', async t => {
+  const s = sandbox(t);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: s.time });
+  const { config } = await fixture();
+  const binding = { analyze: t.mock.fn() };
+  for (const cancel of [true, false]) {
+    const controller = new AbortController();
+    const pending = Promise.withResolvers();
+    const verifyDevice = t.mock.fn(() => pending.promise);
+    const req = post({ auth: { host, authorization: 'Bearer device-test' }, signal: controller.signal });
+    const result = forwardWeb(req, { ...config, verifyDevice }, binding);
+    if (cancel) controller.abort();
+    else t.mock.timers.tick(30_000);
+    assert.equal((await result).status, 504);
+    assert.equal(verifyDevice.mock.calls[0].arguments[1].aborted, true);
+    pending.resolve({ ...await s.services.verifyDevice('device-test'), subject: config.owner });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(req.bodyUsed, false);
+    assert.equal(binding.analyze.mock.callCount(), 0);
+  }
+});
+
+test('local workerd named RPC rechecks the assertion and shares the SQLite Gate', async t => {
+  const { config, auth, sign } = await fixture();
+  const id = randomUUID(), deviceId = randomUUID();
+  const noTypHeader = await sign({}, undefined, {});
+  const wrongClaim = await sign({ type: 'org' }, undefined, {});
   const estimate = await sandbox(t).services.estimate();
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const pkg = root + 'screenshot-worker/';
@@ -139,49 +219,84 @@ test('local workerd named RPC rechecks the assertion and shares the SQLite Gate'
     ...['access.js', 'pages.js', 'web-entry.js'].map(n => esm(pkg + 'offline/' + n))
   ];
   const local = { modulesRoot: root, compatibilityDate: '2026-07-01',
-    compatibilityFlags: ['nodejs_compat', 'enable_request_signal'],
+    compatibilityFlags: ['nodejs_compat', 'enable_request_signal', 'enable_abortsignal_rpc'],
     outboundService: () => { throw new Error('Offline'); } };
+  // Independent synthetic verdicts. Only the core has observed the simulated revocation.
+  const device = `
+    const verifier = (policy, internal) => (token, signal) => {
+      if (internal && token === 'waiting') return new Promise(resolve => {
+        const timer = setTimeout(() => resolve(false), 2000);
+        signal.addEventListener('abort', () => { clearTimeout(timer); resolve(false); }, { once: true });
+      });
+      const now = Math.floor(Date.now() / 1000);
+      return ['paired', 'retired', 'waiting'].includes(token) && { verified: true, subject: policy.owner,
+        iat: now, exp: now + 120, instance: policy.host, scope: 'screenshots:read',
+        device: token, pairedDevice: token, revoked: internal && token === 'retired' };
+    };`;
   const pages = `
     import { forwardWeb } from './offline/pages.js';
+    ${device}
     export default { async fetch(_, env) {
-      const request = extra => new Request(${JSON.stringify(url)}, {
-        method: 'POST', headers: { ...env.AUTH, 'x-foliolab-attempt': env.ID,
-          'content-type': 'application/json', ...extra }, body: JSON.stringify(${JSON.stringify(cases[0].request)})
+      const policy = { ...env.POLICY, verifyDevice: verifier(env.POLICY, false) };
+      const request = (headers, id = env.ID, signal) => new Request(${JSON.stringify(url)}, {
+        method: 'POST', signal, headers: { host: policy.host, 'x-foliolab-attempt': id,
+          'content-type': 'application/json', ...headers }, body: JSON.stringify(${JSON.stringify(cases[0].request)})
       });
-      const denied = await env.WEB.analyze(request({ 'cf-access-jwt-assertion': 'fake' }));
-      const run = async () => {
-        const res = await forwardWeb(request({ cookie: 'synthetic' }), env.POLICY, env.WEB);
+      const denied = await env.WEB.analyze(request({ ...env.AUTH, 'cf-access-jwt-assertion': 'fake' }));
+      const run = async (headers, id) => {
+        const res = await forwardWeb(request(headers, id), policy, env.WEB);
         await res.text();
         return res.status;
       };
-      return Response.json({ denied: denied.status, pair: (await Promise.all([run(), run()])).sort() });
+      const web = { ...env.AUTH, cookie: 'synthetic' };
+      const apk = { authorization: 'Bearer paired' };
+      const pair = (await Promise.all([run(web), run(web)])).sort();
+      const revoked = await run({ authorization: 'Bearer retired' }, env.DEVICE_ID);
+      const wrong = await run({ ...web, 'cf-access-jwt-assertion': env.WRONG }, env.DEVICE_ID);
+      // Observe the core response as well as the Pages response. Aborting just
+      // the outer promise would leave the stalled internal verifier running.
+      const stop = new AbortController();
+      let internal;
+      const cancelled = await forwardWeb(request({ authorization: 'Bearer waiting' }, env.DEVICE_ID,
+        stop.signal), policy, { analyze(input, waitForStop) {
+          internal = env.WEB.analyze(input, waitForStop);
+          stop.abort();
+          return internal;
+        } });
+      const stopped = [cancelled.status, (await internal).status];
+      const accepted = await run(apk, env.DEVICE_ID);
+      const replay = await run({ ...web, 'cf-access-jwt-assertion': env.UNTYPED }, env.DEVICE_ID);
+      return Response.json({ denied: denied.status, pair, revoked, wrong, stopped, accepted, replay });
     } };`;
   const core = `
     import { WorkerEntrypoint } from 'cloudflare:workers';
     import { analyzeWeb } from './offline/web-entry.js';
+    ${device}
     export { default } from './src/index.js';
     export { Gate } from './src/gate.js';
     export class WebEntry extends WorkerEntrypoint {
-      analyze(request) {
-        return analyzeWeb(request, this.env.POLICY, {
+      analyze(request, waitForStop) {
+        const policy = { ...this.env.POLICY, verifyDevice: verifier(this.env.POLICY, true) };
+        return analyzeWeb(request, policy, {
           gate: this.env.GATE, apiKey: 'synthetic', upperBound: () => (${JSON.stringify(estimate)}),
           transport: () => Response.json(${JSON.stringify(message(JSON.stringify(cases[0].response)))})
-        });
+        }, waitForStop);
       }
     }`;
-  const mf = new Miniflare({ host: '127.0.0.1', port: 0, unsafeInspectDurableObjects: true, workers: [
+  const mf = new Miniflare({ cf: false, host: '127.0.0.1', port: 0, unsafeInspectDurableObjects: true, workers: [
     { ...local, name: 'pages', modules: [esm(pkg + 'probe.js', pages), ...modules],
-      bindings: { POLICY: config, AUTH: auth, ID: id },
+      bindings: { POLICY: config, AUTH: auth, ID: id, DEVICE_ID: deviceId, UNTYPED: noTypHeader, WRONG: wrongClaim },
       serviceBindings: { WEB: { name: 'core', entrypoint: 'WebEntry' } } },
     { ...local, name: 'core', modules: [esm(pkg + 'probe.js', core), ...modules],
       bindings: { POLICY: config }, durableObjects: { GATE: { className: 'Gate', useSQLite: true } } }
   ] });
   try {
     const result = await mf.dispatchFetch('https://harness.invalid/');
-    assert.deepEqual(await result.json(), { denied: 401, pair: [200, 409] });
+    assert.deepEqual(await result.json(), { denied: 401, pair: [200, 409],
+      revoked: 403, wrong: 401, stopped: [504, 504], accepted: 200, replay: 409 });
     const db = await mf.unsafeGetDurableObjectStorage('core', 'Gate', { name: 'instance' });
-    assert.deepEqual(await db.exec('SELECT subject, attempt, cost, active FROM attempts'),
-      [{ subject: 'owner', attempt: id, cost: 50000, active: 0 }]);
+    assert.deepEqual(await db.exec('SELECT subject, attempt, cost, active FROM attempts ORDER BY attempt'),
+      [id, deviceId].sort().map(attempt => ({ subject: 'owner', attempt, cost: 50000, active: 0 })));
   } finally {
     await mf.dispose();
   }

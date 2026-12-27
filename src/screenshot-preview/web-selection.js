@@ -5,6 +5,19 @@ const reasons={media:'Format nicht unterstützt oder unlesbar',too_large:'Zu gro
  overflow:'Über der Grenze von 16 Bildern',removed:'Entfernt'};
 const progress={waiting:'bereit',reading:'in Prüfung',done:'ausgewertet',failed:'fehlgeschlagen'};
 
+function failureMessage(code){
+ if(code==='offline')return 'Offline. Bitte die Verbindung prüfen.';
+ if(code==='unauthorized')return 'Anmeldung fehlt oder ist abgelaufen.';
+ if(code==='forbidden')return 'Kein Zugriff auf die Bilderkennung.';
+ if(code==='unavailable')return 'Bilderkennung derzeit nicht verfügbar.';
+ if(code==='too_large')return 'Bild zu groß. Bitte einen kleineren Ausschnitt wählen.';
+ if(code==='limited')return 'Limit erreicht. Bitte später erneut versuchen.';
+ if(code==='duplicate')return 'Dieser Versuch wurde bereits erfasst.';
+ if(['invalid','media'].includes(code))return 'Bildformat oder Bilddaten prüfen.';
+ if(['timeout','interrupted','upstream'].includes(code))return 'Auswertung unterbrochen. Kosten möglich.';
+ return 'Keine verwendbare Antwort. Bitte das Bild prüfen.';
+}
+
 function add(parent,tag,text){
  const node=document.createElement(tag);
  if(text!=null)node.textContent=text;
@@ -100,11 +113,14 @@ export function mountWebSelection(root,{getModel,getRevision,simulate,onDraft,on
    send.disabled=!notice;
    send.setAttribute('aria-describedby','notice selection');
   }
+  if(state.locked&&!state.busy&&state.images.some(i=>i.status!=='done'))
+   add(rows,'p','Nur die gewünschten Bilder erneut auswählen und das Auslesen bestätigen.').role='status';
   for(const item of state.images){
    const position=item.image-1, source=images[position];
    if(item.status==='done')source.png=null;
    const label='Bild '+item.image+' (Auswahl Nr. '+source.image+')';
-   add(rows,'p',label+' · '+progress[item.status]+(item.error?' · Analysefehler':''));
+   const status=add(rows,'p',label+' · '+progress[item.status]+(item.error?' · Analysefehler · '+failureMessage(item.error):''));
+   status.role='status';
    if(!state.locked){
     button(rows,'Bild '+item.image+' entfernen',()=>{
      if(!live(batch))return;
@@ -126,7 +142,7 @@ export function mountWebSelection(root,{getModel,getRevision,simulate,onDraft,on
   if(onDraft){
    if(!state.images.length){onDiscard?.();return;}
    if(state.busy)add(rows,'p','Abbruch stoppt weitere Bilder. Bereits gestartete Aufrufe können Kosten verursachen.');
-   if(!state.busy && state.locked && !state.items.length)add(rows,'p','Keine Positionen erkannt.');
+   if(!state.busy && state.images.some(i=>i.status==='done') && !state.items.length)add(rows,'p','Keine Positionen erkannt.');
    onDraft(state,session,rows);
    return;
   }

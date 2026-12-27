@@ -30,7 +30,54 @@ function field(parent,key,value){
  return input;
 }
 
-export function details(parent,item,session,existing,accounts){
+// Render evidence from the controller. Only the host decides which rows can be saved.
+export function showEvidence(panel,view,session,existing,accountsFor){
+ const groups=new Map(),evidence=[...view.items,...view.totals];
+ const key=name=>name?.trim().toLowerCase();
+ for(const item of evidence){
+  const name=key(item.row.provider);
+  if(!groups.has(name))groups.set(name,[]);
+  groups.get(name).push(item);
+ }
+ if(evidence.some(i=>!i.original.date)){
+  const label=add(panel,'label','Gemeinsamer Stichtag für fehlende Datumsangaben');
+  const date=add(label,'input');
+  date.type='date';
+  date.max=localToday();
+  date.value=view.date||'';
+  const error=add(panel,'p');
+  error.role='alert';
+  button(panel,'Stichtag prüfen',()=>{
+   if(!date.isConnected)return;
+   try{session.setDate(date.value);}
+   catch{
+    date.setAttribute('aria-invalid','true');
+    error.textContent='Datum nicht übernommen. Bitte einen gültigen Stichtag bis heute wählen.'+
+     (view.date?' Für die Prüfung gilt weiterhin '+view.date+'.':'');
+   }
+  });
+ }
+ for(const [provider,items] of groups){
+  const section=add(panel,'section');
+  const count=items.filter(i=>i.row.type!=='total'&&i.status!=='duplicate').length;
+  add(section,'h3',(items[0].row.provider||'Anbieter offen')+' · '+count+(count===1?' Position':' Positionen'));
+  for(const sum of view.sums.filter(s=>key(s.provider)===provider))
+   add(section,'p','Bewertete Bildzeilen · '+sum.count+' von '+count+' · '+sum.value+' '+sum.currency+' · '+sum.date);
+  for(const item of items){
+   if(item.row.type==='total')add(section,'p','Kontrollsumme · '+(item.calculated??'offen')+' / '+
+    (item.row.reported?.exact??'offen')+' '+(item.row.reportedCurrency||'')+' '+item.issues.join(' · '));
+   else if(!existing||!view.date){
+    if(item.status==='duplicate')add(section,'p','Überschneidung · nur einmal gezählt.');
+    if(item.issues.length)add(section,'p',item.issues.join(' '));
+   }
+   details(section,item,session,existing,existing?accountsFor(item):null);
+  }
+ }
+ if(view.items.length&&!view.date)add(panel,'p','Bitte für die Bildzeilen einen gemeinsamen Stichtag klären.');
+ if(!existing)for(const warning of view.warnings)add(panel,'p',warning);
+}
+
+function details(parent,item,session,existing,accounts){
  const {row:r,original:o}=item;
  const line=add(parent,'details');
  add(line,'summary','Bild '+item.image+' · '+(r.provider||'Anbieter offen')+' · '+(r.account||'Konto offen')+' · '+(r.name||r.symbol||'Zuordnung prüfen'));
