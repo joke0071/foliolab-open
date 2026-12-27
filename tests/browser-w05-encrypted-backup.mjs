@@ -455,6 +455,42 @@ async function setupProofTests(){
   r=await undo(7,2);same([r.raw,r.walletLinks,r.schemaVersion,r.revision],[receipt.raw,[],3,8]);
   const empty=await open(8);
   same([empty.linkCount,empty.walletLinksEmpty,empty.importUndo],[0,true,undefined]);
+  // Same economic transition in a protected empty store, different consent.
+  // Restore must preserve both the ability and the inability to add a link.
+  for(const confirmed of [false,true]){
+   r=await commit(r.revision,confirmed);
+   const original=await readUndo(),text=await seal(r.revision);
+   const inner=await a.openLinkedPortfolioBackup(text,password);
+   same([inner.walletLinksEmpty,inner.linkCount,inner.importUndo.proof],[true,0,original.proof]);
+   const {proof,operation:op,before}=inner.importUndo;
+   same(Object.hasOwn(proof,'initialSetup'),confirmed);
+   same(proof.initialSetup,confirmed?true:undefined);
+   same(proof.beforeDigest!==c.linkedFinancialDigest(before,op,false),confirmed);
+   same(proof.afterDigest!==c.linkedFinancialDigest(inner.portfolio,op,false),confirmed);
+   await checkDamage(inner,confirmed?[
+    p=>delete p.importUndo.proof.initialSetup,
+    p=>p.importUndo.proof.initialSetup=false,
+    p=>p.importUndo.proof.beforeDigest=c.linkedFinancialDigest(before,op,false),
+    p=>p.importUndo.proof.afterDigest=c.linkedFinancialDigest(inner.portfolio,op,false)
+   ]:[p=>p.importUndo.proof.initialSetup=true],r.revision);
+   const mismatch=structuredClone(original);
+   if(confirmed)delete mismatch.initialSetup;
+   else mismatch.initialSetup=true;
+   await inject(mismatch,key);
+   await refuse(()=>seal(r.revision));
+   await inject(original,key);
+   const attempt=async()=>{
+    if(confirmed)r=await add(r.revision);
+    else await refuse(()=>add(r.revision),/Wallet/);
+   };
+   await attempt();
+   r=await a.restoreLinkedPortfolioBackup(db,{text,password,expectedRevision:r.revision,confirmedRestore:true});
+   await attempt();
+   const restored=await readUndo();
+   same([restored.initialSetup,restored.proof,restored.raw],[original.initialSetup,proof,original.raw]);
+   r=await undo(r.revision,confirmed?1:0);
+   same([r.raw,r.walletLinks],[receipt.raw,[]]);
+  }
   db.close();
  },{setup:backup(setup,{includeHistory:true}),walletLinks});
  await page.context().close();
@@ -492,6 +528,7 @@ async function setupProofTests(){
   same([payload.portfolio.version,payload.portfolio.etfBaseVersion,payload.walletLinksEmpty],[10,3,true]);
  },empty);
  await t.page.context().close();
+ console.log('PASS protected zero-link v2 before/after restore: ordinary Undo stays ordinary, confirmed setup stays confirmed, marker and both digest mismatches refused');
  console.log('PASS proven initial setup, legacy refusal, two links, damaged proof chain, abort, v10, stale tab, protected empty');
 }
 

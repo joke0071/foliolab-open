@@ -25,11 +25,11 @@ function payload(portfolio,walletLinks){
   portfolio,walletLinks,linkCount:walletLinks.length};
 }
 // Test-only authenticated inputs. Real issuance is exercised via IndexedDB.
-function proven(value,tracked=false){
+function proven(value,tracked=false,initial=false){
  const {operation,before}=value.importUndo,{id,kind,count}=operation;
- value.importUndo.proof={version:1,id,kind,count,tracked,
-  beforeDigest:linkedFinancialDigest(before,operation,tracked),
-  afterDigest:linkedFinancialDigest(value.portfolio,operation,tracked)};
+ value.importUndo.proof={version:1,id,kind,count,tracked,...(initial?{initialSetup:true}:{}),
+  beforeDigest:linkedFinancialDigest(before,operation,tracked,initial),
+  afterDigest:linkedFinancialDigest(value.portfolio,operation,tracked,initial)};
  return value;
 }
 function example(){
@@ -81,8 +81,10 @@ test('encrypted v2 envelope preserves v3–8 and v10 without economic nesting, E
 test('only a complete first setup can drop current links on Undo, even with consistent digests',async()=>{
  const {setup,walletLinks,base,before}=fixture();
  const original=proven({...payload(stored(setup),walletLinks),importUndo:{version:1,
-  operation:{kind:'import',count:0,id:'initial',createdAt:Date.now()},before:stored(blankModel())}});
+  operation:{kind:'import',count:0,id:'initial',createdAt:Date.now()},before:stored(blankModel())}},false,true);
  assert.deepEqual(await open(original),original);
+ // An ordinary, internally consistent proof cannot authorize dropping links.
+ await assert.rejects(open(proven(structuredClone(original))));
  for(const change of [
   v=>v.importUndo.before.providers=v.portfolio.providers,
   v=>v.importUndo.before.snapshots=[{date:'2025-01-01',total:1}],
@@ -95,7 +97,7 @@ test('only a complete first setup can drop current links on Undo, even with cons
   v=>v.portfolio.positions[0].notes+=' · '+walletLinks[0].address
  ]){
   const bad=structuredClone(original);change(bad);
-  await assert.rejects(open(proven(bad)));
+  await assert.rejects(open(proven(bad,false,true)));
  }
 });
 

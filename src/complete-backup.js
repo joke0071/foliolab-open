@@ -206,9 +206,11 @@ function financialState(data){
  }
  return data;
 }
-export function linkedFinancialDigest(data,operation,tracked){
- const state=financialState(data);
- return sourceDigest(JSON.stringify([1,operation,tracked,state],(_,value)=>
+export function linkedFinancialDigest(data,operation,tracked,initialSetup=false){
+ const input=[1,operation,tracked,financialState(data)];
+ // Preserve the exact digest input of ordinary imports, including old v2 backups.
+ if(initialSetup)input.push({initialSetup:true});
+ return sourceDigest(JSON.stringify(input,(_,value)=>
   plain(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value));
 }
 
@@ -233,13 +235,16 @@ export function initialSetupTransition(before,after,operation){
 
 export function checkImportProof({proof,operation,before},after){
  if(!plain(proof))throw Error('Fehlender Konsistenznachweis der aktiven Import-Rücknahme. Wallet-Backup nicht möglich.');
+ const initial=own(proof,'initialSetup');
  if(!plain(before)||before.walletHistory?.pending?.length||after.walletHistory?.pending?.length||
-    Object.keys(proof).length!==7||proof.version!==1||typeof proof.tracked!=='boolean'||
+    Object.keys(proof).length!==(initial?8:7)||proof.version!==1||typeof proof.tracked!=='boolean'||
     !Number.isSafeInteger(operation.count)||operation.count<0||operation.kind!=='import'||
     proof.id!==operation.id||proof.kind!==operation.kind||proof.count!==operation.count||
-    proof.beforeDigest!==linkedFinancialDigest(before,operation,proof.tracked)||
-    proof.afterDigest!==linkedFinancialDigest(after,operation,proof.tracked))invalidLinked();
- return !proof.tracked&&initialSetupTransition(before,after,operation);
+    proof.beforeDigest!==linkedFinancialDigest(before,operation,proof.tracked,initial)||
+    proof.afterDigest!==linkedFinancialDigest(after,operation,proof.tracked,initial))invalidLinked();
+ // The shape can disprove a claimed setup, never establish consent on its own.
+ if(initial&&(proof.initialSetup!==true||proof.tracked||!initialSetupTransition(before,after,operation)))invalidLinked();
+ return initial;
 }
 
 function importContent({version,csvSourceState,...model}){

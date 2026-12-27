@@ -332,8 +332,8 @@ function checkUndoChain(store,current,target,data,fail,done,parse){
    if(Object.hasOwn(snapshot,'initialSetup')&&!initial)throw Error('Ungültiger Einrichtungsnachweis.');
    if(initial||Object.hasOwn(snapshot,'proof')){
     const proven=checkImportProof({proof:snapshot.proof,operation,before:linkedEconomicData(previous)},linkedEconomicData(raw));
-    if(snapshot.linked||(!initial&&current.schemaVersion!==3)||
-       initial&&(!proven||index!==0||snapshot.csvImport!==null||operation.createdAt>Date.now()))
+    if(snapshot.linked||initial!==proven||(!initial&&current.schemaVersion!==3)||
+       initial&&(index!==0||snapshot.csvImport!==null||operation.createdAt>Date.now()))
      throw Error('Widersprüchlicher Konsistenznachweis der Import-Rücknahme.');
    }
    if(operation.kind==='import'&&(typeof snapshot.raw!=='string'||
@@ -799,9 +799,9 @@ export function commitPortfolioRecord(db, {
           if(initial)undo.initialSetup=true;
           if(initial||linked&&operation.kind==='import'&&operation.count!==undefined){
             const {id,kind,count}=operation,tracked=Boolean(trackImportBatch);
-            undo.proof={version:1,id,kind,count,tracked,
-              beforeDigest:linkedFinancialDigest(linkedEconomicData(current.raw),operation,tracked),
-              afterDigest:linkedFinancialDigest(linkedEconomicData(portable),operation,tracked)};
+            undo.proof={version:1,id,kind,count,tracked,...(initial?{initialSetup:true}:{}),
+              beforeDigest:linkedFinancialDigest(linkedEconomicData(current.raw),operation,tracked,initial),
+              afterDigest:linkedFinancialDigest(linkedEconomicData(portable),operation,tracked,initial)};
           }
           store.put({id:operation.id,...undo,csvImport:previousImport??null},bookingUndoKey(operation.id));
           nextRecord.bookingUndo = {revision:nextRecord.revision, entries:[...retained, operation]};
