@@ -12,7 +12,7 @@ import {normalizeSavedBookingFilter} from './saved-booking-filter.js';
  * OAuth access/refresh tokens, device vault keys and transient runtime state
  * are NEVER part of this format.
  */
-import {backup,safeImport,validateWalletLinks,defaultSettings,assertDataVersion,storedPortfolio,ETF_DATA_VERSION} from './model.js';
+import {blankModel,SETUP_DATA_VERSION,backup,safeImport,validateWalletLinks,defaultSettings,assertDataVersion,storedPortfolio,ETF_DATA_VERSION} from './model.js';
 import {normalizePositionFX} from './fx-state.js';
 import {validateUnpricedUSDTransfers} from './transactions.js';
 import {JOURNAL_HISTORY_VERSION} from './journal-migration.js';
@@ -199,17 +199,39 @@ function checkEconomicData(data,links){
 // import transaction and encrypted backup. Preserve array order and all
 // financial fields, including the underlying version. Only the independently
 // checked ETF plan and its protection wrapper can be rebased on retained Undo.
-export function linkedFinancialDigest(data,operation,tracked){
- let state=data;
+function financialState(data){
  if(data.version===ETF_DATA_VERSION){
   const {etfBaseVersion,etfPlan,...base}=data;
-  state={...base,version:etfBaseVersion};
+  return {...base,version:etfBaseVersion};
  }
+ return data;
+}
+export function linkedFinancialDigest(data,operation,tracked){
+ const state=financialState(data);
  return sourceDigest(JSON.stringify([1,operation,tracked,state],(_,value)=>
   plain(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value));
 }
 
-function checkImportProof({proof,operation,before},after){
+// Only the first dated holding capture can have a genuinely empty predecessor.
+// Compare the complete canonical state, including optional history/source fields.
+// ETF protection is independently checked and may have been rebased since capture.
+export function initialSetupTransition(before,after,operation){
+ if(operation.kind!=='import'||operation.count!==0||Object.keys(operation).length!==4||
+    !Number.isSafeInteger(operation.createdAt)||operation.createdAt<=0)return false;
+ const empty=JSON.parse(backup(blankModel(),{includeHistory:true}));
+ if(!equalJSON(financialState(before),empty)||!equalJSON(before.etfPlan,after.etfPlan))return false;
+ const {providers,accounts,positions,assets,openingPositions}=after;
+ if(!positions.length||positions.length!==openingPositions.length||
+    !openingPositions.every(row=>row.setupObservation===true))return false;
+ const opened=new Map(openingPositions.map(row=>[row.positionId,row.quantityExact]));
+ const owners=new Set(positions.map(p=>p.providerId)),used=new Set(positions.map(p=>p.accountId));
+ return providers.every(p=>owners.has(p.id))&&accounts.every(a=>used.has(a.id))&&
+  positions.every(p=>!p.wallet&&!p.archived&&p.managementSource==='transactions'&&opened.get(p.id)===p.quantityExact)&&
+  equalJSON(financialState(after),{...empty,version:SETUP_DATA_VERSION,setupBaseVersion:empty.version,
+   providers,accounts,positions,assets,openingPositions});
+}
+
+export function checkImportProof({proof,operation,before},after){
  if(!plain(proof))throw Error('Fehlender Konsistenznachweis der aktiven Import-Rücknahme. Wallet-Backup nicht möglich.');
  if(!plain(before)||before.walletHistory?.pending?.length||after.walletHistory?.pending?.length||
     Object.keys(proof).length!==7||proof.version!==1||typeof proof.tracked!=='boolean'||
@@ -217,6 +239,7 @@ function checkImportProof({proof,operation,before},after){
     proof.id!==operation.id||proof.kind!==operation.kind||proof.count!==operation.count||
     proof.beforeDigest!==linkedFinancialDigest(before,operation,proof.tracked)||
     proof.afterDigest!==linkedFinancialDigest(after,operation,proof.tracked))invalidLinked();
+ return !proof.tracked&&initialSetupTransition(before,after,operation);
 }
 
 function importContent({version,csvSourceState,...model}){
@@ -268,12 +291,13 @@ export function validateLinkedEvidence(payload){
  if(linkCount===0){
   if(!own(payload,'walletLinksEmpty')||payload.walletLinksEmpty!==true)invalidLinked();
  }else if(own(payload,'walletLinksEmpty'))invalidLinked();
- validateLinkedPortfolio(portfolio,walletLinks,importUndo);
+ const initial=validateLinkedPortfolio(portfolio,walletLinks,importUndo);
  if(configuration!==undefined){
   const {settings,drive,savedBookingFilter}=configuration;
   sameJSON(configuration,{settings:portableSettings(settings),drive:portableDrivePreferences(drive),
    ...(own(configuration,'savedBookingFilter')?{savedBookingFilter:normalizeSavedBookingFilter(savedBookingFilter)}:{})});
  }
+ return initial;
 }
 
 // The two export paths check the very same financial evidence.
@@ -283,8 +307,9 @@ export function validateLinkedPortfolio(portfolio,walletLinks,importUndo){
   if(!plain(importUndo)||Object.keys(importUndo).some(key=>!['version','operation','before','proof'].includes(key))||
      importUndo.version!==1||!plain(importUndo.operation)||Object.keys(importUndo.operation).some(key=>
       !['kind','id','createdAt','count','immediate','bookingId'].includes(key)))invalidLinked();
-  checkImportProof(importUndo,portfolio);
-  const beforeModel=checkEconomicData(importUndo.before,walletLinks);
+  const initial=checkImportProof(importUndo,portfolio);
+  const beforeModel=checkEconomicData(importUndo.before,initial?[]:walletLinks);
+  if(initial)rejectConnectionCopies(importUndo.before,walletLinks);
   const {before,operation}=importUndo;
   rejectConnectionCopies(operation,walletLinks);
   // W07 itself is an import with zero bookings and can append evidence.
@@ -293,5 +318,6 @@ export function validateLinkedPortfolio(portfolio,walletLinks,importUndo){
   if(operation.count!==0||portfolio.bookings.length!==before.bookings.length)
    sameJSON(portfolio.holdingObservations,before.holdingObservations);
   checkLinkedImport(beforeModel,afterModel,operation,importUndo.proof.tracked);
+  return initial;
  }
 }

@@ -151,7 +151,7 @@ let qualityReviewInitialIds=new Set();
 let otherTabChangedPortfolio=false;
 let bookingSelecting=false,selectedBookingIds=[],bookingMatchingIds=[],bookingChangeReceipt=null,directBookingPending=false;
 let bookingAccount='';
-let bookingDeleteClickAfter=0,bookingUndoClickAfter=0;
+let bookingDeleteClickAfter=0,bookingUndoClickAfter=0,bookingUndoPending=false;
 let positionSelecting=false,selectedPositionIds=[],positionMatchingIds=[],positionArchiveView='active';
 let renderedPositionDetail='';
 let positionValueFilterRaw='',positionValueFilterExact='0',positionValueFilterError='';
@@ -190,7 +190,7 @@ const accountTypes={securities:'Wertpapierdepot',checking:'Giro- oder Verrechnun
 const providerPresets=providerDirectory.map(p=>p.name);
 function backupCounter(){try{return Number(localStorage.getItem('foliolab-open-unbacked-changes')||0);}catch{return 0;}}
 function backupDone({created=true}={}){try{if(created)localStorage.setItem('foliolab-open-last-backup-at',new Date().toISOString());localStorage.setItem('foliolab-open-unbacked-changes','0');}catch{}renderBackupStatus();}
-async function save(replacement,{resetFilter=true,csvImport,bookingOperation,undoBookingId,removal,importUndo,trackImportBatch,importBatchReversal,etfChange,confirmedRestore=false,plainRestore=false,linkedRestore}={}){
+async function save(replacement,{resetFilter=true,csvImport,bookingOperation,confirmedSetup,undoBookingId,undoPreview,removal,importUndo,trackImportBatch,importBatchReversal,etfChange,confirmedRestore=false,plainRestore=false,linkedRestore}={}){
  if(saving)throw Error('Ein Speichervorgang läuft bereits.');
  let committed=false;
  const displayFailure=error=>{lastDisplayError='Daten gespeichert. Anzeige konnte nicht vollständig aktualisiert werden: '+String(error?.message||error)+'. Änderung nicht erneut ausführen.';try{notify(lastDisplayError,true);}catch{}};
@@ -201,7 +201,7 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
   if(loadFailure)throw Error('Der gespeicherte Datenstand konnte nicht geladen werden. Bitte eine Sicherung wiederherstellen.');
   if(otherTabChangedPortfolio)throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte diesen Tab neu laden, bevor du weitere Änderungen speicherst.');
   if(undoBookingId){
-   replacement=await portfolioStore.undoBooking(undoBookingId);
+   replacement=await portfolioStore.undoBooking(undoBookingId,undoPreview);
    if(!replacement){renderBookingUndo();return false;}
   }else if(etfChange)replacement=await portfolioStore.saveETFPlan(etfChange.plan,etfChange);
   else if(removal) replacement=await portfolioStore.removeItems(removal,bookingOperation.id);
@@ -214,7 +214,7 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
    portfolioStore.rememberRecord(record);
    replacement.settings=record.settings;
   }else{
-   const options={csvImport,bookingOperation,importUndo,trackImportBatch};
+   const options={csvImport,bookingOperation,confirmedSetup,importUndo,trackImportBatch};
    if(plainRestore)options.plainRestore=true;
    if(confirmedRestore)options.confirmedRestore=true;
    const stored=await portfolioStore.save(replacement??model,options);
@@ -297,17 +297,23 @@ function currentBookingUndo(){
   canUndoCSV(model,legacyBookingUndo?.receipt)?legacyBookingUndo:null;
 }
 async function undoBookingAction(id,event){
- if(saving||directBookingPending||event?.detail&&(event.detail>1||performance.now()<bookingUndoClickAfter))return;
+ if(saving||bookingUndoPending||directBookingPending||event?.detail&&(event.detail>1||performance.now()<bookingUndoClickAfter))return;
  if(!id||currentBookingUndo()?.id!==id){
   renderBookingUndo();
   notify('Diese Rücknahme ist abgelaufen oder bereits verbraucht.',true);
   return;
  }
+ bookingUndoPending=true;
  try{
   assertBookingWritable();
   let committed;
-  if(portfolioStore.isIndexedDB)committed=await save(undefined,{resetFilter:false,undoBookingId:id});
-  else{
+  if(portfolioStore.isIndexedDB){
+   const operation=currentBookingUndo();
+   const undoPreview=operation.kind==='import'&&operation.count===0?await portfolioStore.previewSetupUndo(id):undefined;
+   if(undoPreview?.removedLinks&&!confirm('Ersteinrichtung rückgängig machen? Alle dabei angelegten Positionen und ihre Wallet-Verbindungen ('+undoPreview.removedLinks+') werden entfernt. Das Portfolio ist danach leer.'))return;
+   assertBookingWritable();
+   committed=await save(undefined,{resetFilter:false,undoBookingId:id,undoPreview});
+  }else{
    const draft=structuredClone(model);
    undoCSV(draft,legacyBookingUndo.receipt);
    committed=await save(draft,{resetFilter:false});
@@ -317,10 +323,11 @@ async function undoBookingAction(id,event){
   notify(committed?'Buchungsänderung rückgängig gemacht.':'Diese Rücknahme ist abgelaufen oder bereits verbraucht.',!committed);
   (page==='more'?$('moreAccounts'):page==='positions'?$('pageTitle'):$('bookingUndo').hidden?$('openCSVImport'):$('undoBookingAction')).focus({preventScroll:true});
  }catch(error){notify((otherTabChangedPortfolio?'Rücknahme gesperrt. ':'')+error.message,true);}
+ finally{bookingUndoPending=false;}
 }
-async function saveBookingOperation(draft,kind,count=1,message,bookingId,{trackImportBatch=false}={}){
+async function saveBookingOperation(draft,kind,count=1,message,bookingId,{trackImportBatch=false,confirmedSetup=false}={}){
  const operation={id:uid(),kind,count,...(bookingId?{bookingId}:{}),...(message==='Import übernommen'?{immediate:true}:{})};
- if(portfolioStore.isIndexedDB)await save(draft,{resetFilter:false,bookingOperation:operation,csvImport:null,trackImportBatch});
+ if(portfolioStore.isIndexedDB)await save(draft,{resetFilter:false,bookingOperation:operation,csvImport:null,trackImportBatch,confirmedSetup});
  else{
   const before=JSON.stringify(model);
   await save(draft,{resetFilter:false});
@@ -5838,7 +5845,7 @@ const manualHoldings=bindHoldingsSetup($('setupDialog'),{
   // Reuse the existing zero-booking evidence undo, including the pristine before-image.
   if(draft.holdingObservations?.length>(model.holdingObservations?.length||0)&&!portfolioStore.isIndexedDB)
    throw Error('Für die gemeinsame Rücknahme bitte zuerst unter „Mehr“ den transaktionalen Speicher aktivieren.');
-  return saveBookingOperation(draft,'import',0,'Bestand gespeichert');
+  return saveBookingOperation(draft,'import',0,'Bestand gespeichert',undefined,{confirmedSetup:!model.positions.length});
  },
  finish(sources,undo){
   go(sources?'more':'dashboard',{section:sources?'#moreSources':''});

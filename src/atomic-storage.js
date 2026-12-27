@@ -1,6 +1,6 @@
 import {assertLocalBackupFileSize} from './backup-limits.js';
 import {encryptWithBackupPassword,decryptPasswordBackup} from './backup-vault.js';
-import {COMPLETE_BACKUP_KIND,LINKED_BACKUP_VERSION,validateLinkedEvidence,linkedFinancialDigest,parseLinkedJSON,portableDrivePreferences} from './complete-backup.js';
+import {COMPLETE_BACKUP_KIND,LINKED_BACKUP_VERSION,validateLinkedEvidence,initialSetupTransition,checkImportProof,rejectConnectionCopies,linkedFinancialDigest,parseLinkedJSON,portableDrivePreferences} from './complete-backup.js';
 import {normalizeSavedBookingFilter} from './saved-booking-filter.js';
 import {portableWalletHistory} from './wallet-history-state.js';
 import {retainsObservations} from './holding-observations.js';
@@ -308,37 +308,58 @@ function assertRecord(record,parse=JSON.parse) {
   }
 }
 
-// A retained undo can be a full snapshot or a delta against its successor.
-// Walk backwards inside the same transaction, before changing any store keys.
-function withWritableRecord(store,fail,apply,{link,parse=JSON.parse}={}){
+// Check every active predecessor against its immediate successor, including
+// deltas. Only a proven initial capture may terminate the chain without links.
+function checkUndoChain(store,current,target,data,fail,done,parse){
+ const entries=bookingUndoEntries(current);
+ if(current.bookingUndo&&!entries.length)throw Error('Ungültige Rücknahme vor Wallet-Verknüpfung.');
+ const active=recentBookingEntries(entries,Date.now());
+ let latest;
+ function check(index,raw,successor){
+  if(index<0)return done(latest);
+  const operation=active[index],read=store.get(bookingUndoKey(operation.id));
+  read.onsuccess=()=>{try{
+   const snapshot=read.result;
+   if(snapshot?.id!==operation.id||Boolean(snapshot.linked)===(typeof snapshot.raw==='string'))
+    throw Error('Die gespeicherte Rücknahme ist unvollständig.');
+   const previous=snapshot.linked?undoLinkedRemoval(raw,snapshot.linked):snapshot.raw;
+   const before=parse(previous);
+   safeImport(before);
+   samePlan(data,before);
+   // This local marker is never imported from ordinary JSON. A missing
+   // proof cannot turn a marked capture back into an ordinary import.
+   const initial=snapshot.initialSetup===true;
+   if(Object.hasOwn(snapshot,'initialSetup')&&!initial)throw Error('Ungültiger Einrichtungsnachweis.');
+   if(initial||Object.hasOwn(snapshot,'proof')){
+    const proven=checkImportProof({proof:snapshot.proof,operation,before:linkedEconomicData(previous)},linkedEconomicData(raw));
+    if(snapshot.linked||(!initial&&current.schemaVersion!==3)||
+       initial&&(!proven||index!==0||snapshot.csvImport!==null||operation.createdAt>Date.now()))
+     throw Error('Widersprüchlicher Konsistenznachweis der Import-Rücknahme.');
+   }
+   if(operation.kind==='import'&&(typeof snapshot.raw!=='string'||
+      Object.keys(snapshot).some(k=>!['raw','id','csvImport','proof','initialSetup'].includes(k))))
+    throw Error('Mehrdeutige Import-Rücknahme.');
+   if(initial&&target.walletLinks?.length)rejectConnectionCopies([operation,before,successor],target.walletLinks);
+   const predecessor=initial&&target.schemaVersion===3?{...target,walletLinks:[]}:target;
+   assertProtection(predecessor,before);
+   assertLinkedSetup(successor,before,predecessor.walletLinks);
+   if(!latest)latest={operation,snapshot,initial,before,previous};
+   check(index-1,previous,before);
+  }catch(error){fail(error);}};
+ }
+ check(active.length-1,current.raw,data);
+}
+
+function withWritableRecord(store,fail,apply,{link,undo=false,parse=JSON.parse}={}){
  const request=store.get(KEY);
  request.onsuccess=()=>{try{
   const current=decodeRecord(request.result)??null;
   const data=assertRecord(current,parse);
-  if(!data||(!link&&current.schemaVersion!==3))return apply(current,data);
+  if(!data||(!link&&!undo&&current.schemaVersion!==3))return apply(current,data);
   const target=link?{...current,schemaVersion:3,etfProtected:hasETFProtection(current),
    walletLinks:[...(current.walletLinks??[]),link]}:current;
   if(link)assertProtection(target,data);
-  const entries=bookingUndoEntries(current);
-  if(current.bookingUndo&&!entries.length)throw Error('Ungültige Rücknahme vor Wallet-Verknüpfung.');
-  const active=recentBookingEntries(entries,Date.now());
-  function check(index,raw,successor){
-   if(index<0)return apply(current,data,target);
-   const id=active[index].id,read=store.get(bookingUndoKey(id));
-   read.onsuccess=()=>{try{
-    const snapshot=read.result;
-    if(snapshot?.id!==id||Boolean(snapshot.linked)===(typeof snapshot.raw==='string'))
-     throw Error('Die gespeicherte Rücknahme ist unvollständig.');
-    const previous=snapshot.linked?undoLinkedRemoval(raw,snapshot.linked):snapshot.raw;
-    const before=parse(previous);
-    safeImport(before);
-    samePlan(data,before);
-    assertProtection(target,before);
-    assertLinkedSetup(successor,before,target.walletLinks);
-    check(index-1,previous,before);
-   }catch(error){fail(error);}};
-  }
-  check(active.length-1,current.raw,data);
+  checkUndoChain(store,current,target,data,fail,latest=>apply(current,data,target,latest),parse);
  }catch(error){fail(error);}};
 }
 
@@ -364,58 +385,53 @@ export async function commitWalletLink(db,{expectedRevision,link,confirmed}){
  });
 }
 
-function readRecord(db, {withBackup = false, encrypted = false, plain = false} = {}) {
+function readRecord(db, {withBackup = false, encrypted = false, plain = false, previewUndo = false} = {}) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly');
     const store = tx.objectStore(STORE);
     let record = null;
-    let operation, snapshot, unowned, failure;
+    let latest, unowned, failure, data;
+    const fail=error=>{failure=error;tx.abort();};
     const request = store.get(KEY);
     request.onsuccess = () => {
-      try { record = decodeRecord(request.result) ?? null; }
-      catch(error){ failure=error; tx.abort(); return; }
-      if(!record)unowned=store.count();
-      if (!withBackup || !record?.raw) return;
-      operation = activeBookingUndo(record);
-      // A mislabeled index entry must not hide an active import proof.
-      if (!operation || (operation.kind !== 'import' && !(plain || encrypted && record.schemaVersion === 3))) return;
-      const before = store.get(bookingUndoKey(operation.id));
-      before.onsuccess = () => { snapshot = before.result; };
+      try {
+        record=decodeRecord(request.result)??null;
+        if(!record)unowned=store.count();
+        data=assertRecord(record);
+        if(withBackup&&data)checkUndoChain(store,record,record,data,fail,value=>{latest=value;},JSON.parse);
+      } catch(error){ fail(error); }
     };
     tx.oncomplete = () => {
       try {
         if(unowned?.result)throw Error('Unvollständiger IndexedDB-Datenstand. Keine automatische Übernahme.');
-        assertRecord(record);
         if (!withBackup) return resolve(record);
         if (!record) throw Error('Der aktive IndexedDB-Datensatz fehlt.');
         // The private export paths check both snapshots and links together.
         const {walletLinks,...snapshotRecord}=record;
+        const {operation,snapshot,initial,before}=latest??{};
+        if(previewUndo)return resolve({revision:record.revision,id:operation?.id,
+          removedLinks:initial?walletLinks?.length??0:0});
         const result={record:snapshotRecord};
         if(encrypted||plain){
-          if((encrypted&&record.schemaVersion!==3)||!record.raw||record.bookingUndo&&!bookingUndoEntries(record).length)
+          if((encrypted&&record.schemaVersion!==3)||!record.raw)
             throw Error('Kein vollständiger verknüpfter Speicherstand.');
           result.walletLinks=walletLinks;
-          if(operation?.kind!=='import'&&snapshot&&Object.hasOwn(snapshot,'proof'))
-            throw Error('Widersprüchlicher Konsistenznachweis der Import-Rücknahme.');
-          if(operation?.kind==='import'&&snapshot&&Object.keys(snapshot).some(k=>!['raw','id','csvImport','proof'].includes(k)))
-            throw Error('Mehrdeutige Import-Rücknahme.');
         }
-        if (operation?.kind !== 'import') return resolve(result);
-        if (snapshot?.id !== operation.id || typeof snapshot.raw !== 'string')
-          throw Error('Der gespeicherte Vorzustand ist unvollständig.');
-        const before=JSON.parse(snapshot.raw);
-        if(record.schemaVersion===3)safeImport(before);
-        const data=JSON.parse(record.raw);
-        samePlan(data,before);
-        assertLinkedSetup(data,before,record.walletLinks);
-        if(plain)assertLinkedSetup(before,data,record.walletLinks);
-        assertProtection(record,before);
-        resolve({...result, importUndo:{operation, raw:snapshot.raw,...(encrypted||plain?{proof:snapshot.proof}:{})}});
+        if(operation?.kind!=='import')return resolve(result);
+        if(plain)assertLinkedSetup(before,data,walletLinks);
+        // The internal proof of an unlinked setup was checked above. Neither
+        // the v1 reader nor its public plaintext projection gets that proof.
+        resolve({...result,importUndo:{operation,raw:snapshot.raw,
+          ...(encrypted||plain&&walletLinks?{proof:snapshot.proof}:{})}});
       } catch (error) { reject(error); }
     };
     tx.onabort = () => reject(failure || tx.error || new Error('Lesetransaktion abgebrochen.'));
     tx.onerror = () => {};
   });
+}
+
+export function previewBookingUndo(db){
+ return readRecord(db,{withBackup:true,previewUndo:true});
 }
 
 export function readPortfolioRecord(db) {
@@ -443,7 +459,7 @@ export async function readPlainPortfolioExport(db,{expectedRevision,format}){
 // Inactive. The wallet-capable reader and writer never accept a plaintext
 // replacement from a caller. The ordinary backup reader remains link-free.
 function checkedLinkedRestore(payload){
- validateLinkedEvidence(payload);
+ const initial=validateLinkedEvidence(payload);
  const {portfolio,walletLinks,importUndo}=payload;
  const undo=prepareImportedUndo(importUndo,{migrate:false});
  if(undo){
@@ -451,9 +467,10 @@ function checkedLinkedRestore(payload){
   // the original operation, so reject clock skew instead of changing it.
   if(undo.operation.createdAt>Date.now())throw Error('Import-Rücknahme liegt in der Zukunft.');
   undo.snapshot.proof=importUndo.proof;
+  if(initial)undo.snapshot.initialSetup=true;
   const before=importUndo.before;
   checkUndo(portfolio,undo);
-  assertLinkedSetup(portfolio,before,walletLinks);
+  assertLinkedSetup(portfolio,before,initial?[]:walletLinks);
   assertLinkedSetup(before,portfolio,walletLinks);
  }
  return undo;
@@ -615,12 +632,13 @@ export function stageCSVImport(db,expectedRevision,attempt){
  * raw=null removes the portfolio without resetting the conflict history.
  */
 export function commitPortfolioRecord(db, {
-  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation, removal, importUndo, trackImportBatch, reverseImportBatchId, firstImport = false, confirmedRestore = false, plainRestore = false,
+  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation, removal, importUndo, trackImportBatch, reverseImportBatchId, firstImport = false, confirmedSetup = false, confirmedRestore = false, plainRestore = false,
 }) {
   if (expectedRevision !== null &&
       (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
     return Promise.reject(new TypeError('Ungültige erwartete Speicherrevision.'));
   }
+  if(bookingOperation)bookingOperation=structuredClone(bookingOperation);
   if (bookingOperation && !validBookingOperation(bookingOperation)) {
     return Promise.reject(new TypeError('Ungültige Buchungsaktion.'));
   }
@@ -773,9 +791,13 @@ export function commitPortfolioRecord(db, {
           const previousImport = current.csvImport?.state === 'pending' && csvImport?.id === current.csvImport.id
             ? current.priorCSVImport : current.csvImport;
           const undo=removal?.linked?{linked:linkedRemovalReceipt(current.raw,portable)}:{raw:current.raw};
-          // Only a new schema-3 import can issue a proof. Both inputs are
-          // the final bytes in this CAS transaction, including any new batch.
-          if(linked&&operation.kind==='import'&&operation.count!==undefined){
+          // Issue evidence only here, against the original committed bytes.
+          // A later link, plaintext restore or ordinary save cannot certify setup.
+          const initial=confirmedSetup===true&&confirmedActive===true&&csvImport===null&&
+            !trackImportBatch&&!retained.length&&!current.csvImport&&!current.priorCSVImport&&
+            initialSetupTransition(parseLinkedJSON(current.raw),data,operation);
+          if(initial)undo.initialSetup=true;
+          if(initial||linked&&operation.kind==='import'&&operation.count!==undefined){
             const {id,kind,count}=operation,tracked=Boolean(trackImportBatch);
             undo.proof={version:1,id,kind,count,tracked,
               beforeDigest:linkedFinancialDigest(linkedEconomicData(current.raw),operation,tracked),
@@ -811,13 +833,13 @@ export function removeImportedAccount(db,{expectedRevision,accountId,operationId
 }
 
 /** Undo the latest operation using the same revisioned record transaction. */
-export function undoPortfolioBooking(db, {expectedRevision, operationId}) {
+export function undoPortfolioBooking(db, {expectedRevision, operationId, confirmedLinkCount=0}) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite', {durability:'strict'});
     const store = tx.objectStore(STORE);
     let restored, failure, unavailable;
     const fail = error => { failure = error; tx.abort(); };
-    withWritableRecord(store,fail,current=>{
+    withWritableRecord(store,fail,(current,data,target,latest)=>{
         if (current?.revision === expectedRevision + 1 && current.lastBookingUndo?.id === operationId) {
           restored = current;
           return;
@@ -829,6 +851,7 @@ export function undoPortfolioBooking(db, {expectedRevision, operationId}) {
         const available = recentBookingEntries(entries, Date.now());
         const operation = available.at(-1);
         if (!operation || operation.id !== operationId || current.revision === Number.MAX_SAFE_INTEGER) {
+          if(confirmedLinkCount)throw Error('Die geprüfte Rücknahme ist nicht mehr verfügbar.');
           if(current.bookingUndo&&(!entries.length||available.length!==entries.length)){
             const {bookingUndo, ...record}=current;
             if(!available.length)clearBookingSnapshots(store);
@@ -838,32 +861,28 @@ export function undoPortfolioBooking(db, {expectedRevision, operationId}) {
           unavailable=Error('Diese Buchungsaktion kann nicht mehr rückgängig gemacht werden.');
           return;
         }
-        const snapshot = store.get(bookingUndoKey(operationId));
-        snapshot.onsuccess = () => {
-          try {
-            const before = snapshot.result;
-            if(before?.id!==operationId||(!before.linked&&typeof before.raw!=='string')){
-              throw Error('Die gespeicherte Rücknahme ist unvollständig.');
-            }
-            const revision = current.revision + 1;
-            const remaining = available.slice(0, -1);
-            const {bookingUndo, csvImport, priorCSVImport, ...record} = current;
-            restored = {
-              ...record, revision, raw:before.linked?undoLinkedRemoval(current.raw,before.linked):before.raw,
-              ...(before.csvImport ? {csvImport:before.csvImport} : {}),
-              ...(remaining.length ? {bookingUndo:{revision, entries:remaining}} : {}),
-              lastBookingUndo:{id:operationId, kind:operation.kind},
-              updatedAt:new Date().toISOString(),
-            };
-            samePlan(JSON.parse(current.raw),assertRecord(restored));
-            const keepIds = new Set(remaining.map(entry => entry.id));
-            for (const entry of entries) {
-              if (!keepIds.has(entry.id)) store.delete(bookingUndoKey(entry.id));
-            }
-            putRecord(store,restored);
-          } catch (error) { fail(error); }
+        const before=latest?.snapshot;
+        if(before?.id!==operationId)throw Error('Die gespeicherte Rücknahme ist unvollständig.');
+        const removedLinks=latest.initial?current.walletLinks?.length??0:0;
+        if(removedLinks!==confirmedLinkCount)
+          throw Error('Wegfall der Wallet-Verbindungen ausdrücklich bestätigen.');
+        const revision = current.revision + 1;
+        const remaining = available.slice(0, -1);
+        const {bookingUndo, csvImport, priorCSVImport, ...record} = current;
+        restored = {
+          ...record, revision, ...(removedLinks?{walletLinks:[]}:{}), raw:latest.previous,
+          ...(before.csvImport ? {csvImport:before.csvImport} : {}),
+          ...(remaining.length ? {bookingUndo:{revision, entries:remaining}} : {}),
+          lastBookingUndo:{id:operationId, kind:operation.kind},
+          updatedAt:new Date().toISOString(),
         };
-    });
+        samePlan(data,assertRecord(restored));
+        const keepIds = new Set(remaining.map(entry => entry.id));
+        for (const entry of entries) {
+          if (!keepIds.has(entry.id)) store.delete(bookingUndoKey(entry.id));
+        }
+        putRecord(store,restored);
+    },{undo:true});
     tx.oncomplete = () => unavailable ? reject(unavailable) : resolve(restored);
     tx.onabort = () => reject(failure || tx.error || Error('Rückgängig wurde abgebrochen.'));
     tx.onerror = () => {};

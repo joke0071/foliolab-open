@@ -211,6 +211,11 @@ async function pristineTests({text,inner,withOptions}){
 
 async function sourcePage(id){
  const source=await tab();
+ if(id==='setup')await source.page.evaluate(async()=>{
+  await import('/next/src/plain-backup.js');
+  window.oldReader=await import('/sw664/src/atomic-storage.js');
+  window.oldBackup=await import('/sw664/src/complete-backup.js');
+ });
  source.disconnect();
  await source.page.evaluate(async id=>{
   await v.configureBackupPassword(password,password);
@@ -382,8 +387,117 @@ async function proofRoundTrip({before,draft,walletLinks,price,quantity},id,count
  return files;
 }
 
+async function setupProofTests(){
+ const {setup,walletLinks}=fixture();
+ const page=await sourcePage('setup');
+ await page.evaluate(async ({setup,walletLinks})=>{
+  const key='booking-undo/setup',operation={kind:'import',count:0,id:'setup'};
+  const commit=(expectedRevision,confirmedSetup)=>a.commitPortfolioRecord(db,{expectedRevision,confirmedSetup,
+   confirmedActive:true,firstImport:true,csvImport:null,bookingOperation:operation,raw:setup,settings:m.defaultSettings()});
+  const add=(expectedRevision,index=0)=>a.commitWalletLink(db,{expectedRevision,link:walletLinks[index],confirmed:true});
+  const undo=(expectedRevision,confirmedLinkCount,operationId='setup')=>
+   a.undoPortfolioBooking(db,{expectedRevision,operationId,confirmedLinkCount});
+  const plain=expectedRevision=>a.readPlainPortfolioExport(db,{expectedRevision,format:'json'});
+  const seal=expectedRevision=>a.encryptLinkedPortfolioBackup(db,{expectedRevision});
+  const open=async revision=>a.openLinkedPortfolioBackup(await seal(revision),password);
+  // A legacy setup remains locally reversible. No link or export may attest it.
+  let r=await commit(null,false);
+  same((await readUndo()).proof,undefined);
+  await refuse(()=>add(1),/Wallet/);
+  await plain(1);same((await readUndo()).proof,undefined);
+  r=await undo(1);same(r.revision,2);
+  r=await commit(2,true);
+  const receipt=await readUndo();
+  same([r.revision,receipt.proof.id,receipt.proof.count,receipt.proof.tracked],[3,'setup',0,false]);
+  const projection=await plain(3);
+  const legacy=await oldReader.readPortfolioBackupRecord(db);
+  same(legacy.importUndo.raw,receipt.raw);same(legacy.importUndo.proof,undefined);
+  const v1=c.createCompleteBackup(projection);
+  same(oldBackup.unpackCompleteBackup(v1).data.importUndo,projection.importUndo);
+  oldReader.validateBackupImportUndo(projection.importUndo);
+  for(const damage of [u=>delete u.proof,u=>delete u.initialSetup,u=>u.proof.id='foreign',
+    u=>u.proof.beforeDigest=u.proof.afterDigest,u=>u.raw=setup]){
+   const bad=structuredClone(receipt);damage(bad);await inject(bad,key);
+   for(const action of [()=>add(3),()=>plain(3),()=>a.readPortfolioBackupRecord(db),()=>undo(3)])
+    await refuse(action);
+   await inject(receipt,key);
+  }
+  r=await add(3);
+  await refuse(()=>oldReader.readPortfolioBackupRecord(db),/Speicherrevision|Speicherstand|beschädigt/);
+  same((await a.previewBookingUndo(db)).removedLinks,1);
+  await refuse(()=>undo(4),/bestätigen/);
+  r=await add(4,1);
+  await refuse(()=>undo(4,1),/anderen Tab/);
+  await refuse(()=>undo(5,1),/bestätigen/);
+  same(await plain(5),projection);
+  const inner=await open(5);
+  same(inner.walletLinks,walletLinks);same(inner.importUndo.proof,receipt.proof);
+  await checkDamage(inner,[p=>delete p.importUndo.proof,p=>p.importUndo.proof.id='other',
+   p=>p.importUndo.before.providers=p.portfolio.providers,p=>p.importUndo.before.note=walletLinks[0].address],5);
+  // Place another operation over the setup. Validate the older proof against
+  // its own successor, even when it is not the portable top-level operation.
+  const edited=JSON.parse(setup);edited.positions[0].name='Changed';
+  r=await a.commitPortfolioRecord(db,{expectedRevision:5,raw:JSON.stringify(edited),settings:r.settings,
+   bookingOperation:{kind:'edit',id:'later'}});
+  const broken=structuredClone(receipt);broken.proof.afterDigest=broken.proof.beforeDigest;
+  await inject(broken,key);
+  for(const action of [()=>seal(6),()=>plain(6),()=>undo(6,0,'later')])await refuse(action);
+  await inject(receipt,key);
+  r=await undo(6,0,'later');same(r.walletLinks,walletLinks);
+  same((await open(7)).importUndo.proof,receipt.proof);
+  const put=IDBObjectStore.prototype.put;
+  try{
+   IDBObjectStore.prototype.put=function(value,k){
+    const req=put.call(this,value,k);if(k==='portfolio')this.transaction.abort();return req;
+   };
+   await refuse(()=>undo(7,2),/abgebrochen|abort/i);
+  }finally{IDBObjectStore.prototype.put=put;}
+  r=await undo(7,2);same([r.raw,r.walletLinks,r.schemaVersion,r.revision],[receipt.raw,[],3,8]);
+  const empty=await open(8);
+  same([empty.linkCount,empty.walletLinksEmpty,empty.importUndo],[0,true,undefined]);
+  db.close();
+ },{setup:backup(setup,{includeHistory:true}),walletLinks});
+ await page.context().close();
+
+ const t=await tab(),peer=await t.otherPage();
+ const data=JSON.parse(backup(setup));
+ const protectedData={...data,version:10,etfBaseVersion:7,etfPlan:null};
+ const empty=await t.page.evaluate(async ({protectedData,walletLinks})=>{
+  const model=m.blankModel();model.etfPlans=new Map();
+  const raw=m.backup(model,{includeHistory:true});
+  await a.commitPortfolioRecord(db,{expectedRevision:null,raw,settings:m.defaultSettings(),confirmedRestore:true,csvImport:null});
+  await a.commitPortfolioRecord(db,{expectedRevision:1,confirmedActive:true,csvImport:null,confirmedSetup:true,
+   raw:JSON.stringify(protectedData),settings:m.defaultSettings(),bookingOperation:{kind:'import',count:0,id:'v10'}});
+  await a.commitWalletLink(db,{expectedRevision:2,link:walletLinks[0],confirmed:true});
+  window.preview=await a.previewBookingUndo(db);
+  same([preview.revision,preview.removedLinks],[3,1]);
+  return raw;
+ },{protectedData,walletLinks});
+ const winner=await peer.evaluate(async link=>{
+  await a.commitWalletLink(db,{expectedRevision:3,link,confirmed:true});
+  window.snapshot=()=>new Promise(ok=>{
+   const r=db.transaction('records').objectStore('records').getAll();
+   r.onsuccess=()=>ok(JSON.stringify(r.result,(_,v)=>v instanceof Map?[...v]:v));
+  });
+  return snapshot();
+ },walletLinks[1]);
+ await assert.rejects(t.page.evaluate(()=>a.undoPortfolioBooking(db,{expectedRevision:preview.revision,
+  operationId:preview.id,confirmedLinkCount:preview.removedLinks})),/anderen Tab/);
+ assert.equal(await peer.evaluate(()=>snapshot()),winner);
+ await peer.evaluate(async empty=>{
+  const undone=await a.undoPortfolioBooking(db,{expectedRevision:4,operationId:'v10',confirmedLinkCount:2});
+  same([undone.revision,undone.schemaVersion,undone.etfProtected,undone.raw,undone.walletLinks],[5,3,true,empty,[]]);
+  await v.configureBackupPassword(password,password);
+  const payload=await a.openLinkedPortfolioBackup(await a.encryptLinkedPortfolioBackup(db,{expectedRevision:5}),password);
+  same([payload.portfolio.version,payload.portfolio.etfBaseVersion,payload.walletLinksEmpty],[10,3,true]);
+ },empty);
+ await t.page.context().close();
+ console.log('PASS proven initial setup, legacy refusal, two links, damaged proof chain, abort, v10, stale tab, protected empty');
+}
+
 try{
  console.log('Chromium',browser.version());
+ await setupProofTests();
  await proofRoundTrip(sharedFixture(),'shared',6,true);
  console.log('PASS shared import relabeled edit refused with identical IDB, proof active until 24h boundary, no marker');
  console.log('PASS six-file shared count 6: historical price/quantity, absent batch, count 888, missing/changed proof refused on export/open/restore with identical IDB; ETF rebase, fresh rev1, restart, re-export, Undo rev2');

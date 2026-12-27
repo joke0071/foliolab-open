@@ -78,6 +78,27 @@ test('encrypted v2 envelope preserves v3–8 and v10 without economic nesting, E
  }
 });
 
+test('only a complete first setup can drop current links on Undo, even with consistent digests',async()=>{
+ const {setup,walletLinks,base,before}=fixture();
+ const original=proven({...payload(stored(setup),walletLinks),importUndo:{version:1,
+  operation:{kind:'import',count:0,id:'initial',createdAt:Date.now()},before:stored(blankModel())}});
+ assert.deepEqual(await open(original),original);
+ for(const change of [
+  v=>v.importUndo.before.providers=v.portfolio.providers,
+  v=>v.importUndo.before.snapshots=[{date:'2025-01-01',total:1}],
+  v=>v.importUndo.before.note=walletLinks[0].address,
+  v=>v.importUndo.operation.immediate=true,
+  v=>delete v.portfolio.openingPositions[1].setupObservation,
+  v=>v.portfolio=stored(base),
+  v=>v.portfolio=stored(before),
+  v=>v.walletLinks[0].accountId='other',
+  v=>v.portfolio.positions[0].notes+=' · '+walletLinks[0].address
+ ]){
+  const bad=structuredClone(original);change(bad);
+  await assert.rejects(open(proven(bad)));
+ }
+});
+
 test('the zero-booking W07 operation may add dated observations to its pre-state',async()=>{
  const {before,base,walletLinks}=fixture();
  const original={...payload(wrapped(before,plan),walletLinks),importUndo:{version:1,

@@ -716,7 +716,92 @@ async function protectedCases(encrypted){
  assert.equal(await state(p),initial);await close(p);
  console.log('PASS schema3 active blank portfolio encrypted, absent Undo proof refused, protected Drive rollback downloaded and replacement cancelled');
 }
+// The link itself still uses the private controller. Setup, downloads, fresh
+// restore, cancellation and the actual destructive Undo use the shipped UI.
+async function initialSetupUI(){
+ const p=await profile(true);
+ await p.evaluate(async password=>{
+  const vault=await import('/src/backup-vault.js');
+  await vault.configureBackupPassword(password,password);
+ },password);
+ await start(p,'');
+ await click(p,'#dashboardAddAsset');await click(p,'#setupManual summary');
+ await p.selectOption('#setupType','crypto');
+ for(const [key,value] of Object.entries({date:'2025-04-10',name:'Test Token',symbol:'SOL',network:'Solana',quantity:'0,25'}))
+  await p.fill('#setupDialog [name='+key+']',value);
+ await click(p,'[data-setup=review]');await p.check('#setupDialog [name=approved]');
+ await click(p,'[data-setup=sources]');await p.waitForURL(url=>url.hash==='#moreSources');
+ const first=await records(p),{portfolio}=first;
+ assert.equal(portfolio.revision,1);assert.equal(portfolio.schemaVersion,1);
+ const [operation]=portfolio.bookingUndo.entries,key='booking-undo/'+operation.id;
+ const {proof,raw:previous}=first[key];
+ assert.equal(proof.tracked,false);assert.equal(proof.count,0);
+ assert.deepEqual(JSON.parse(previous),JSON.parse(raw(blankModel())));
+ await start(p);const plain=await download(p,'#exportBackup');privateFree(plain);
+ await panel(p);
+ const v1=await download(p,'#exportEncryptedBackup'),old=await decrypt(p,v1);
+ assert.equal(old.backupVersion,1);privateFree(JSON.stringify(old));
+ assert.deepEqual(old.data.importUndo,JSON.parse(plain).importUndo);
+ assert.deepEqual(old.data.importUndo.before,JSON.parse(backup(blankModel(),{omitRetiredTotals:true})));
+ assert.deepEqual(await records(p),first);
+ const address='A'.repeat(32);
+ await p.evaluate(async address=>{
+  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),s=new PortfolioStorage();
+  const {positions:[{id:positionId,accountId,providerId,coinId}]}=await s.initialize();
+  await s.saveWalletLink({positionId,accountId,providerId,coinId,network:'solana',instrument:'["SOL","solana"]',
+   chain:'sol',address},{confirmed:true,expectedRevision:1});
+  s.close();
+ },address);
+ await p.reload();await start(p);
+ const second=await records(p);
+ assert.deepEqual(second.portfolio.revision,{sequence:2,linkCount:1});
+ assert.equal(second.portfolio.raw,portfolio.raw);assert.deepEqual(second[key],first[key]);
+ const projected=await download(p,'#exportBackup');
+ assert.equal(projected,plain);assert.ok(!projected.includes(address));
+ await panel(p);
+ const encrypted=await download(p,'#exportEncryptedBackup'),inner=await decrypt(p,encrypted);
+ assert.equal(inner.backupVersion,2);assert.equal(inner.linkCount,1);
+ assert.equal(inner.walletLinks[0].address,address);assert.ok(!Object.hasOwn(inner,'walletLinksEmpty'));
+ assert.deepEqual(inner.importUndo,{...old.data.importUndo,before:JSON.parse(previous),proof});
+ assert.ok(!JSON.stringify(inner.importUndo).includes(address));
+ const fresh=await profile();await start(fresh);
+ assert.match(await restore(fresh,encrypted),/wiederhergestellt|übernommen/);
+ await fresh.reload();await start(fresh);
+ assert.deepEqual((await records(fresh))[key],first[key]);
+ for(const [page,sequence] of [[p,3],[fresh,2]]){
+  await nav(page,'bookings');
+  const snapshot=await state(page),count=page.prompts.length;
+  page.decisions.push(false);
+  await Promise.all([page.waitForEvent('dialog'),click(page,'#undoBookingAction')]);
+  assert.equal(page.prompts.length,count+1);
+  assert.match(page.prompts.at(-1),/Positionen.*Wallet-Verbindungen \(1\).*entfernt/);
+  assert.equal(await state(page),snapshot);
+  await Promise.all([page.waitForEvent('dialog'),click(page,'#undoBookingAction')]);
+  await page.locator('#bookingUndo').waitFor({state:'hidden'});
+  const undone=await records(page);
+  assert.deepEqual(Object.keys(undone),['portfolio']);
+  assert.equal(undone.portfolio.raw,previous);
+  assert.deepEqual(undone.portfolio.revision,{sequence,linkCount:0});
+  assert.equal(undone.portfolio.schemaVersion,3);assert.deepEqual(undone.portfolio.walletLinks,[]);
+  await page.reload();await start(page);
+  assert.deepEqual(await records(page),undone);
+  if(page===p){
+   await panel(page);
+   await checkEmptyFile(page,await download(page,'#exportEncryptedBackup'),JSON.parse(previous));
+  }
+  await close(page);
+ }
+ const ordinary=await profile();await start(ordinary);
+ assert.match(await restore(ordinary,v1),/wiederhergestellt|übernommen/);
+ assert.equal((await records(ordinary))[key].proof,undefined);
+ await nav(ordinary,'bookings');await click(ordinary,'#undoBookingAction');
+ await ordinary.locator('#bookingUndo').waitFor({state:'hidden'});
+ assert.equal((await records(ordinary)).portfolio.raw,previous);
+ await close(ordinary);
+ console.log('PASS SOL UI setup rev1, v1 and plaintext, link rev2, v2 fresh restore, cancel, Undo rev3 / rev2, protected empty and restart');
+}
 try{
+ await initialSetupUI();
  await rollbackCancellation();
  await delayedDrive();
  await afterReset(7);

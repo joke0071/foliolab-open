@@ -7,7 +7,7 @@ import {portableSettings} from './complete-backup.js';
  */
 import {blankModel,defaultSettings,load,persist,backup,storedPortfolio,safeImport,migratePortfolio,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
 import {commitWalletLink,hasETFProtection,commitETFPlan,openPortfolioDB,readPortfolioRecord,readPortfolioBackupRecord,readPlainPortfolioExport,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,ethereumCheckpointRecord,activeBookingUndo,undoPortfolioBooking,removePortfolioItems,validateBackupImportUndo} from './atomic-storage.js';
-import {rememberPristineOwner,MODE_KEY,MODE_VALUE,REVERT_INTENT_KEY} from './atomic-storage.js';
+import {previewBookingUndo,rememberPristineOwner,MODE_KEY,MODE_VALUE,REVERT_INTENT_KEY} from './atomic-storage.js';
 export {MODE_KEY,MODE_VALUE,REVERT_INTENT_KEY};
 // This non-secret checksum catches accidental local-copy changes, not attacks.
 function localFingerprint(raw){
@@ -219,7 +219,7 @@ export class PortfolioStorage {
   this.rememberRecord(record);
   return restored(record);
  }
- async save(model,{csvImport,bookingOperation,importUndo,trackImportBatch,confirmedRestore=false,plainRestore=false}={}){
+ async save(model,{csvImport,bookingOperation,confirmedSetup,importUndo,trackImportBatch,confirmedRestore=false,plainRestore=false}={}){
   if(!this.isIndexedDB){
    if(bookingOperation)throw Error('Diese Buchungsaktion benötigt den aktiven IndexedDB-Speicher.');
    validateBackupImportUndo(importUndo);
@@ -242,7 +242,7 @@ export class PortfolioStorage {
    else if(this.storage.getItem(MODE_KEY)!==MODE_VALUE||this.revision===null)throw Error('Speichermodus wurde geändert. Bitte neu laden.');
    const current=await commitPortfolioRecord(this.db,{
     expectedRevision:this.revision,raw:backup(draft,{includeHistory:true}),settings:draft.settings,
-    confirmedActive:true,csvImport,bookingOperation,importUndo,trackImportBatch,confirmedRestore,plainRestore,firstImport:first&&bookingOperation?.kind==='import'
+    confirmedActive:true,csvImport,bookingOperation,confirmedSetup,importUndo,trackImportBatch,confirmedRestore,plainRestore,firstImport:first&&bookingOperation?.kind==='import'
    });
    this.rememberRecord(current); // only after tx.oncomplete
    // A marker interruption must never turn a completed write into a retry.
@@ -269,10 +269,20 @@ export class PortfolioStorage {
   const model=restored(record);
   return model;
  }
- async undoBooking(operationId){
+ async previewSetupUndo(operationId){
+  const revision=this.revision;
+  const preview=await previewBookingUndo(this.db);
+  if(preview.id!==operationId||preview.revision!==revision||this.revision!==revision)
+   throw Error('Datenstand geändert. Rücknahme erneut prüfen.');
+  return preview;
+ }
+ async undoBooking(operationId,preview){
   if(!this.isIndexedDB||!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)
    throw Error('Buchungsrücknahme benötigt den aktiven IndexedDB-Speicher.');
-  const record=await undoPortfolioBooking(this.db,{expectedRevision:this.revision,operationId});
+  if(preview&&(preview.id!==operationId||preview.revision!==this.revision))
+   throw Error('Datenstand geändert. Rücknahme erneut prüfen.');
+  const record=await undoPortfolioBooking(this.db,{expectedRevision:this.revision,operationId,
+   confirmedLinkCount:preview?.removedLinks});
   this.rememberRecord(record);
   return restored(record);
  }
