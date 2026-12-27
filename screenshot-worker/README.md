@@ -25,12 +25,41 @@ Standardexport noch Umgebungsvariablen allein verdrahten sie. Offline prüfbar m
   Beide liefern dieselbe stabile `subject`-Kennung. Nur der Platzhalter `owner` gelangt ins Ledger.
 - `gate` als gemeinsamer SQLite-Durable-Object-Namensraum dieser Instanz mit
   `getByName('instance')`. `Gate` in `src/gate.js` delegiert `reserve`, `finish` und `alarm` an `Ledger`.
-  Nur `tests/workerd.mjs` bindet die Klasse ein. Produktives Binding und Migration bleiben offen.
+  Nur lokale Tests binden die Klasse ein. Produktives Binding und Migration bleiben offen.
 - `upperBound(signal)` muss ohne Bilddaten eine vorsichtige Kostenschätzung liefern, die **jede**
   zulässige Eingabe abdeckt. `checkPrice` lehnt Schätzungen über 5 US-Cent ab.
   `apiKey` stammt ausschließlich aus einem Worker-Secret. `transport` ist ein ausdrücklich injizierter
   Fetch ohne Wiederholung, Weiterleitung oder Inhaltsprotokollierung. Nur der feste Responses-Aufruf
   erhält den Schlüssel. Die Tests simulieren alle externen Abhängigkeiten.
+
+## Vorbereiteter Web-Einstieg ohne Registrierung
+
+`platform/pages.js` exportiert `onRequest` außerhalb des aktiven Functions-Verzeichnisses.
+Der einzige vorgesehene Pfad bleibt `POST /api/v1/screenshots` auf der geschützten Web-Origin.
+`SCREENSHOT_WEB` bezeichnet das private Service Binding auf `WebEntry.analyze` aus
+`platform/worker.js`. Dieser Einstieg verwendet `analyzeWeb` und dasselbe `bindServer`.
+Der direkte Standardexport bleibt gesperrt. Nur der interne Worker benötigt den gemeinsamen
+SQLite-Namensraum `SCREENSHOT_GATE` und das Secret `OPENAI_API_KEY`. Die Bezeichnungen sind
+Quellcode-Schnittstellen. Wrangler, Pages-Routen und Client sind unverändert.
+
+`platform/approval.js` liefert immer `null`. Auch vollständige Umgebungsvariablen reichen
+nicht zur Freigabe. Nur ein separat geprüfter privater Build dürfte beiden Diensten
+jeweils lokal die folgenden freigegebenen Werte bereitstellen. Keine privaten Werte einchecken.
+
+- `access` enthält `host`, `issuer`, `audience`, `owner` und den vertrauenswürdigen öffentlichen
+  RSA-Schlüsselsatz `jwks`. Beide Seiten prüfen die signierte Access-Assertion selbst.
+  Gerätezutritt bleibt in diesen Einstiegen gesperrt.
+- `ceiling` ist der geprüfte vollständige Kostennachweis für `checkPrice`.
+  `validUntil` begrenzt beide Nachweise in UTC-Millisekunden. Sie müssen bei Eintritt
+  jeweils noch länger als die gesamte 30-Sekunden-Frist gelten.
+- Reale Header und Identität, Schlüsselrotation, Preisaktualisierung, private Bindings,
+  Migration, Abbruch über RPC und die unten genannten Betriebsvoraussetzungen bleiben offen.
+  Die lokale Laufzeit verwendet zusätzlich `enable_abortsignal_rpc`.
+
+`node --test tests/pages-binding.mjs` lädt die Einstiege in Miniflare mit synthetischen
+Pages-Kontexten. Nur die Freigabedaten werden für den Positivfall im Speicher ersetzt.
+Der simulierte Anbieter fängt den fest adressierten POST lokal ab. Weiterleitungen werden
+mit dem workerd-Modus `manual` abgefangen und als Fehler behandelt.
 
 ## Offene Plattformentscheidung
 

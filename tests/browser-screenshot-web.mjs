@@ -16,9 +16,10 @@ try{
  page.setDefaultTimeout(7500);
  page.on('pageerror',error=>errors.push(error.message));
  const mock=`
- import {planWebExchange} from '/offline/screenshot-web.js';
- export default async function simulate(path,init){
-  const {request,receive}=planWebExchange(path,init);
+ import {createWebService} from '/offline/screenshot-web.js';
+ const initialOnline=navigator.onLine;
+ Object.defineProperty(navigator,'onLine',{get:()=>window.simulatedOnline??initialOnline});
+ export default createWebService(async request=>{
   const {version,image,png,...extra}=await request.json();
   if(image===3){
    const bytes=Uint8Array.fromBase64(png),view=new DataView(bytes.buffer);
@@ -27,18 +28,23 @@ try{
   await window.recordPlan({url:request.url,method:request.method,mode:request.mode,credentials:request.credentials,
    cache:request.cache,redirect:request.redirect,referrerPolicy:request.referrerPolicy,headers:[...request.headers],
    version,image,clean:png.startsWith('iVBORw0KGgo')&&!Object.keys(extra).length});
+  if(window.reply.hold)await new Promise(resolve=>{
+   request.signal.addEventListener('abort',()=>{window.stopped=true;resolve();},{once:true});
+   window.waiting=true;
+  });
   const result=await window.replyFor(image,window.reply);
   const reply=new Response(new Uint8Array(result.bytes),{status:result.status,headers:result.headers});
   Object.defineProperties(reply,{url:{value:window.reply.url},redirected:{value:window.reply.redirected},type:{value:'basic'}});
-  return receive(reply);
- }
- simulate.online=()=>window.simulatedOnline??navigator.onLine;`;
+  if(window.reply.hold)window.lateReply=reply;
+  return reply;
+ });`;
  // Use the draft's own v1 HTTP serializer without binding a route or a provider.
  let answers=[fixture.response];
  await page.exposeFunction('replyFor',async(image,change)=>{
   const response=workerReply(change.error??{...answers[image-1],image:change.image??image});
   statuses.push(response.status);
-  return {status:response.status,headers:[...response.headers],bytes:[...await response.bytes()]};
+  const bytes=await response.bytes();
+  return {status:response.status,headers:[...response.headers],bytes:change.large?[...bytes,...Array(65537-bytes.length).fill(32)]:[...bytes]};
  });
  await page.exposeFunction('recordPlan',plan=>{calls.push(plan);});
  let simulated=false;
@@ -65,6 +71,12 @@ try{
  assert.equal(await panel.locator('input[type=file]').count(),0);
  simulated=true;
  await open();
+ assert.equal(await page.evaluate(async()=>{
+  const {default:service}=await import('/src/screenshot-preview/service.js');
+  const {createWebService}=await import('/offline/screenshot-web.js');
+  return createWebService()===null && typeof service==='object' && service!==null &&
+   Object.isFrozen(service) && !Reflect.ownKeys(service).length;
+ }),true);
  const tall=await page.evaluate(async()=>{
   const canvas=new OffscreenCanvas(1080,2400);
   canvas.getContext('2d').fillRect(0,0,1080,2400);
@@ -80,7 +92,9 @@ try{
  }
  await select(1);
  assert.equal(await page.locator('#setupEntryFields').isVisible(),false);
- assert.match(await panel.locator('#notice').innerText(),/1 Bild.*OpenAI.*0,05/);
+ assert.match(await panel.locator('#notice').innerText(),/^Du sendest 1 Bild.*OpenAI.*0,05.*aufbewahren/);
+ assert.doesNotMatch(await panel.locator('#notice').innerText(),/Simulation|Kein Versand/);
+ await panel.getByText(/Erst „Mit OpenAI auslesen“/).waitFor();
  const send=button('Mit OpenAI auslesen');
  const again=panel.getByRole('checkbox',{name:/Bild 1 erneut/});
  await send.click();
@@ -90,13 +104,16 @@ try{
  await page.evaluate(()=>{window.simulatedOnline=true;});
  await again.check();
  assert.equal(calls.length,0);
+ await send.evaluate(b=>b.click());
+ assert.equal(await send.isEnabled(),true);
+ assert.equal(calls.length,0);
  const attempts=new Set();
  const failures=[
   ['unauthorized',401,'Anmeldung fehlt oder ist abgelaufen'],
   ['forbidden',403,'Kein Zugriff'],['too_large',413,'Bild zu groß'],['limited',429,'Limit erreicht']
  ];
  for(const change of [...failures.map(([error])=>({error})),{url:''},{url:origin+'/other'},{url:url+'?x'},{url:url.replace('folio.','alias.')},
-                      {redirected:true},{image:2},null]){
+                      {redirected:true},{image:2},{large:true},null]){
   await page.evaluate(reply=>{window.reply=reply;},{url,redirected:false,image:1,...change});
   assert.equal(calls.length,attempts.size);
   await button('Mit OpenAI auslesen').click();
@@ -134,6 +151,16 @@ try{
   }finally{db.close();}
  });
  assert.equal(await read(),null);
+ await page.evaluate(()=>{window.reply.hold=true;});
+ await select(1);
+ await send.click();
+ await page.waitForFunction(()=>window.waiting);
+ await button('Abbrechen').click();
+ await page.waitForFunction(()=>window.stopped&&window.lateReply?.bodyUsed);
+ assert.equal(calls.length,attempts.size+1);
+ attempts.add(Object.fromEntries(calls.at(-1).headers)['x-foliolab-attempt']);
+ assert.equal(await comparison.innerText(),'');
+ assert.equal(await read(),null);
  const action=key=>page.locator('#setupDialog [data-setup='+key+']');
  async function confirm(key){
   const before=await read();
@@ -158,7 +185,7 @@ try{
  assert.match(await panel.locator('#selection').innerText(),/4 ausgewählt · 3 in der Vorschau · 1 verworfen/);
  assert.match(await panel.locator('#notice').innerText(),/3 Bilder.*0,15/);
  assert.equal(calls.length,attempts.size);
- await send.evaluate(b=>{b.click();b.click();});
+ await send.dblclick();
  await panel.getByText('Ledger · 1 Position',{exact:true}).waitFor();
  assert.deepEqual(calls.slice(attempts.size).map(c=>c.image),[1,2,3]);
  assert.deepEqual(await panel.locator('h3').allTextContents(),['Flatex · 1 Position','Klarna · 3 Positionen','Ledger · 1 Position']);

@@ -1,4 +1,4 @@
-// Optional offline probe only. No deployment entrypoints or network fallback.
+// Optional local probes only. All outbound services are intercepted.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -10,6 +10,8 @@ import { Miniflare } from 'miniflare';
 import { forwardWeb } from '../offline/pages.js';
 import { analyzeWeb } from '../offline/web-entry.js';
 import worker from '../src/index.js';
+import { onRequest } from '../platform/pages.js';
+import { readAnswer } from '../../src/screenshot-preview/contract.js';
 import { cases, message, post, sandbox, url, web } from './support.mjs';
 
 const assertion = 'cf-access-jwt-assertion';
@@ -200,12 +202,7 @@ test('a pending device check cannot forward after cancellation or the overall de
   }
 });
 
-test('local workerd named RPC rechecks the assertion and shares the SQLite Gate', async t => {
-  const { config, auth, sign } = await fixture();
-  const id = randomUUID(), deviceId = randomUUID();
-  const noTypHeader = await sign({}, undefined, {});
-  const wrongClaim = await sign({ type: 'org' }, undefined, {});
-  const estimate = await sandbox(t).services.estimate();
+function runtime() {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const pkg = root + 'screenshot-worker/';
   // Present the already installed ESM package to workerd without a bundler or module fallback.
@@ -221,6 +218,16 @@ test('local workerd named RPC rechecks the assertion and shares the SQLite Gate'
   const local = { modulesRoot: root, compatibilityDate: '2026-07-01',
     compatibilityFlags: ['nodejs_compat', 'enable_request_signal', 'enable_abortsignal_rpc'],
     outboundService: () => { throw new Error('Offline'); } };
+  return { pkg, esm, modules, local };
+}
+
+test('local workerd named RPC rechecks the assertion and shares the SQLite Gate', async t => {
+  const { config, auth, sign } = await fixture();
+  const id = randomUUID(), deviceId = randomUUID();
+  const noTypHeader = await sign({}, undefined, {});
+  const wrongClaim = await sign({ type: 'org' }, undefined, {});
+  const estimate = await sandbox(t).services.estimate();
+  const { pkg, esm, modules, local } = runtime();
   // Independent synthetic verdicts. Only the core has observed the simulated revocation.
   const device = `
     const verifier = (policy, internal) => (token, signal) => {
@@ -297,6 +304,152 @@ test('local workerd named RPC rechecks the assertion and shares the SQLite Gate'
     const db = await mf.unsafeGetDurableObjectStorage('core', 'Gate', { name: 'instance' });
     assert.deepEqual(await db.exec('SELECT subject, attempt, cost, active FROM attempts ORDER BY attempt'),
       [id, deviceId].sort().map(attempt => ({ subject: 'owner', attempt, cost: 50000, active: 0 })));
+  } finally {
+    await mf.dispose();
+  }
+});
+
+test('unreleased Pages source stays unavailable even with plausible bindings', async t => {
+  const { config, auth } = await fixture();
+  const analyze = t.mock.fn();
+  const env = { ...config, SCREENSHOT_WEB: { analyze }, OPENAI_API_KEY: 'synthetic' };
+  const request = post({ auth });
+  const res = await onRequest({ request, env });
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { version: 1, error: 'unavailable' });
+  assert.equal(request.bodyUsed, false);
+  assert.equal(analyze.mock.callCount(), 0);
+});
+
+test('platform Pages → named WebEntry → SQLite Gate → synthetic Responses', async t => {
+  const { config, sign, auth } = await fixture();
+  const { pkg, esm, modules, local } = runtime();
+  const ceiling = await sandbox(t).services.estimate();
+  const approval = { validUntil: Date.now() + 120_000, access: config, ceiling };
+  const platform = pkg + 'platform/';
+  // Only the private data module is replaced. Load both entry points from disk.
+  const sources = pins => [
+    esm(platform + 'config.js'),
+    esm(platform + 'approval.js', pins ? 'export default ' + JSON.stringify(pins) : undefined),
+    ...modules
+  ];
+  // Miniflare's HTTP listener has a loopback Host. Supply synthetic Pages
+  // contexts inside workerd, without rewriting the Host in the adapter.
+  const pages = `
+    import { onRequest } from './platform/pages.js';
+    import { reply } from './src/http.js';
+    export default { async fetch(_, env) {
+      const post = headers => new Request(${JSON.stringify(url)}, {
+        method: 'POST', headers, body: JSON.stringify(${JSON.stringify(cases[0].request)})
+      });
+      const results = [];
+      const record = async res => {
+        results.push({ status: res.status, headers: [...res.headers], text: await res.text() });
+      };
+      const malformed = { analyze: () => reply({ version: 1, extra: 'unexpected' }) };
+      const redirect = { analyze: () => Response.redirect('https://redirect.invalid/', 307) };
+      const bindings = { ...env, MALFORMED: malformed, REDIRECT: redirect };
+      for (const { headers, binding } of env.REQUESTS) {
+        await record(await onRequest({ request: post(headers), env: { SCREENSHOT_WEB: bindings[binding] } }));
+      }
+      const valid = env.REQUESTS.at(-1).headers;
+      const native = { host: valid.host, authorization: 'Bearer synthetic' };
+      const stop = () => new Promise(() => {});
+      const direct = [
+        await onRequest({ request: post(native), env }),
+        await env.DIRECT.fetch(post(valid)),
+        await env.SCREENSHOT_WEB.analyze(post(valid)),
+        await env.SCREENSHOT_WEB.analyze(post(native), stop),
+        await env.SCREENSHOT_WEB.analyze(post({ ...valid, 'cf-access-jwt-assertion': 'fake' }), stop)
+      ];
+      return Response.json({ results, direct: direct.map(r => r.status) });
+    } };`;
+  const id = randomUUID(), redirected = randomUUID();
+  const checks = [
+    [{ host: 'alias.invalid' }, 403, 'forbidden'],
+    [{ origin: 'null' }, 403, 'forbidden'],
+    [{ 'x-foliolab-csrf': '0' }, 403, 'forbidden'],
+    [{ 'x-forwarded-host': host }, 403, 'forbidden'],
+    [{ [assertion]: '', cookie: web.cookie }, 401, 'unauthorized'],
+    [{ [assertion]: await sign({ type: 'org' }, undefined, {}) }, 401, 'unauthorized'],
+    [{ [assertion]: await sign({}, undefined, { typ: 'at+jwt' }) }, 401, 'unauthorized'],
+    [{ authorization: 'Bearer synthetic' }, 403, 'forbidden'],
+    [{}, 403, 'forbidden', 'OTHER_OWNER'],
+    ...['ABSENT', 'CLOSED', 'EXPIRED', 'NO_COST', 'OVER_LIMIT', 'NO_SECRET', 'NO_GATE',
+      'NO_OWNER', 'NO_KEYS', 'MALFORMED', 'REDIRECT'].map(
+      name => [{}, 503, 'unavailable', name]),
+    [{ [assertion]: await sign({}, undefined, {}), cookie: web.cookie }, 200],
+    [{}, 409, 'duplicate'],
+    [{ 'x-foliolab-attempt': redirected }, 502, 'upstream'],
+    [{ 'x-foliolab-attempt': redirected }, 409, 'duplicate']
+  ];
+  const requests = checks.map(([headers, , , binding = 'SCREENSHOT_WEB']) => ({
+    binding, headers: { ...auth, 'content-type': 'application/json', 'x-foliolab-attempt': id, ...headers }
+  }));
+  const key = randomUUID();
+  let calls = 0, redirects = 0;
+  const outboundService = async request => {
+    calls++;
+    const data = await request.json();
+    if (request.url !== 'https://api.openai.com/v1/responses' || request.method !== 'POST' ||
+        request.headers.get('authorization') !== 'Bearer ' + key ||
+        request.headers.has('cookie') || request.headers.has(assertion) ||
+        data.model !== ceiling.model || data.store !== false || data.text.format.strict !== true ||
+        data.input.length !== 1 || data.input[0].content.length !== 1 ||
+        data.input[0].content[0].type !== 'input_image') return new Response(null, { status: 400 });
+    if (calls === 2) {
+      redirects++;
+      return Response.redirect('https://redirect.invalid/', 307);
+    }
+    return Response.json(message(JSON.stringify(cases[0].response)));
+  };
+  const core = (name, pins, overrides) => ({
+    ...local, name, modules: [esm(platform + 'worker.js'), ...sources(pins)],
+    bindings: { OPENAI_API_KEY: key }, outboundService,
+    durableObjects: { SCREENSHOT_GATE: { className: 'Gate', useSQLite: true } }, ...overrides
+  });
+  const workers = [
+    core('core', approval),
+    core('closed', null),
+    core('expired', { ...approval, validUntil: Date.now() - 1 }),
+    core('no-cost', { ...approval, ceiling: null }),
+    core('over-limit', { ...approval, ceiling: { ...ceiling, inputNanoUSD: 100_000 } }),
+    core('no-secret', approval, { bindings: {} }),
+    core('no-gate', approval, { durableObjects: {} }),
+    core('no-owner', { ...approval, access: { ...config, owner: '' } }),
+    core('no-keys', { ...approval, access: { ...config, jwks: { keys: [] } } }),
+    core('other-owner', { ...approval, access: { ...config, owner: 'other' } })
+  ];
+  const serviceBindings = { DIRECT: 'core' };
+  for (const { name } of workers) {
+    const binding = name === 'core' ? 'SCREENSHOT_WEB' : name.toUpperCase().replaceAll('-', '_');
+    serviceBindings[binding] = { name, entrypoint: 'WebEntry' };
+  }
+  const mf = new Miniflare({ cf: false, host: '127.0.0.1', port: 0, unsafeInspectDurableObjects: true, workers: [
+    { ...local, name: 'pages', modules: [esm(pkg + 'pages-probe.js', pages), esm(platform + 'pages.js'), ...sources(approval)],
+      bindings: { REQUESTS: requests }, serviceBindings },
+    ...workers
+  ] });
+  try {
+    const { results: replies, direct } = await (await mf.dispatchFetch('https://harness.invalid/')).json();
+    assert.deepEqual(direct, [403, 503, 503, 403, 401]);
+    assert.deepEqual(replies.map(r => r.status), checks.map(([, status]) => status));
+    for (const [i, { headers, status, text }] of replies.entries()) {
+      const values = new Headers(headers);
+      assert.equal(values.get('cache-control'), 'no-store');
+      assert.equal(values.get('referrer-policy'), 'no-referrer');
+      assert.equal(values.get('x-content-type-options'), 'nosniff');
+      assert.equal(values.get('set-cookie'), null);
+      assert.equal(values.get('location'), null);
+      assert.equal(values.get('access-control-allow-origin'), null);
+      const error = checks[i][2];
+      assert.deepEqual(readAnswer({ status, text }, cases[0].request.image),
+        error ? { version: 1, error } : cases[0].response);
+    }
+    assert.deepEqual([calls, redirects], [2, 1]);
+    const db = await mf.unsafeGetDurableObjectStorage('core', 'Gate', { name: 'instance' });
+    assert.deepEqual(await db.exec('SELECT subject, attempt, cost, active FROM attempts ORDER BY attempt'),
+      [id, redirected].sort().map(attempt => ({ subject: 'owner', attempt, cost: 50000, active: 0 })));
   } finally {
     await mf.dispose();
   }

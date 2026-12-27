@@ -27,13 +27,13 @@ function add(parent,tag,text){
 function button(parent,label,run){
  const node=add(parent,'button',label);
  node.type='button';
- node.onclick=event=>{
-  if(node.isConnected && event.detail<2)run();
- };
+ node.addEventListener('click',event=>{
+  if(node.isConnected && event.detail<2)run(event);
+ });
  return node;
 }
 
-export function mountWebSelection(root,{getModel,getRevision,simulate,onDraft,onDiscard,onStart,beforeSelect}){
+export function mountWebSelection(root,{getModel,getRevision,simulate,web=false,onDraft,onDiscard,onStart,beforeSelect}){
  if(root.ownerDocument!==document || typeof simulate!=='function')
   throw Error('Nur für die lokale Testvorschau.');
  const panel=root.attachShadow({mode:'open'});
@@ -47,8 +47,9 @@ export function mountWebSelection(root,{getModel,getRevision,simulate,onDraft,on
  button{min-height:44px;max-width:100%;padding:.4rem .7rem;font:inherit;margin:.3rem .3rem .3rem 0}
  p{margin:.45rem 0} :focus-visible{outline:3px solid #bf5100}`);
  panel.adoptedStyleSheets=[sheet];
- add(panel,'strong','Screenshots · lokale Simulation');
- add(panel,'p','Nur Testbilder. Kein Versand. Bis zu 16 Bilder, je 12 MB und 16 Megapixel.');
+ add(panel,'strong',web?'Screenshots':'Screenshots · lokale Simulation');
+ add(panel,'p',(web?'Erst „Mit OpenAI auslesen“ sendet die ausgewählten Bilder. ':'Nur Testbilder. Kein Versand. ')+
+  'Bis zu 16 Bilder, je 12 MB und 16 Megapixel.');
  const input=add(panel,'input');
  input.type='file';
  input.multiple=true;
@@ -105,8 +106,8 @@ export function mountWebSelection(root,{getModel,getRevision,simulate,onDraft,on
   // Keep the consumed action's footprint above the retry checkboxes.
   if(notice || state.locked){
    add(controls,'p',notice?.text ?? batch.lastText).id='notice';
-   const send=button(controls,'Mit OpenAI auslesen',()=>{
-    if(!notice || !live(batch))return;
+   const send=button(controls,'Mit OpenAI auslesen',event=>{
+    if(!notice || (web&&!event.isTrusted) || !live(batch))return;
     batch.lastText=notice.text;
     session.read(notice);
    });
@@ -143,7 +144,9 @@ export function mountWebSelection(root,{getModel,getRevision,simulate,onDraft,on
    if(!state.images.length){onDiscard?.();return;}
    if(state.busy)add(rows,'p','Abbruch stoppt weitere Bilder. Bereits gestartete Aufrufe können Kosten verursachen.');
    if(!state.busy && state.images.some(i=>i.status==='done') && !state.items.length)add(rows,'p','Keine Positionen erkannt.');
-   onDraft(state,session,rows);
+   // The host can edit evidence, never submit a selection or repeat an attempt.
+   const {setDate,bindAccount,correct}=session;
+   onDraft(state,{setDate,bindAccount,correct},rows);
    return;
   }
   if(state.items.length)add(rows,'h3',state.title+' · '+state.items.length+' Vorschläge');
@@ -177,7 +180,7 @@ export function mountWebSelection(root,{getModel,getRevision,simulate,onDraft,on
    if(!live(batch))return;
    for(const result of results)(result.error?batch.rejected:batch.images).push(result);
    batch.session=createScreenshotPreview({
-    getModel,getRevision,onChange:()=>render(batch),
+    getModel,getRevision,web,onChange:()=>render(batch),
     simulate:({version,image,png},attempt)=>{
      const clean=batch.images[image-1]?.png;
      if(!live(batch) || attempt.signal.aborted || png!==clean || !clean)

@@ -1,11 +1,22 @@
-// #707 / #710. Offline contract only. Nothing here dispatches a request.
+// #707 / #710. No network default. Only the offline harness binds a dispatcher.
 // The instance is pinned independently of the page, its base URL and the caller.
+import {bindWebExchange} from '../src/screenshot-preview/transport.js';
 import {hasFields} from '../src/screenshot-preview/contract.js';
 
 const origin='https://folio.example.invalid';
 const path='/api/v1/screenshots';
 const url=origin+path;
 const attemptId=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+
+// Bind only at the pinned origin. Never expose a callable upload function to the app.
+export function createWebService(dispatch){
+ if(typeof dispatch!=='function' || globalThis.origin!==origin || location.origin!==origin)return null;
+ return bindWebExchange(async(target,init)=>{
+  const {request,receive}=planWebExchange(target,init);
+  const response=await dispatch(request);
+  return receive(response);
+ });
+}
 
 // Only accept the existing wizard transport's serialized, credential-free envelope.
 export function planWebExchange(target,init){
