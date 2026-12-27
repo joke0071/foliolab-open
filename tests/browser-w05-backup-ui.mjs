@@ -7,7 +7,7 @@ import {token} from './w07-fixture.mjs';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {launchWalletBrowser} from './w05-browser.mjs';
-import {fixture,plan,password} from './w05-backup-fixture.mjs';
+import {fixture,identityFixture,plan,password} from './w05-backup-fixture.mjs';
 import {backup,blankModel,createPosition} from '../src/model.js';
 import {readBookingCSV} from '../src/booking-csv.js';
 import {inspectCSVBytes} from '../src/csv-intake.js';
@@ -839,7 +839,7 @@ async function localWalletUI(){
   await p.locator('#editDialog').waitFor({state:'hidden'});
   await p.waitForFunction(()=>!document.querySelector('.wallet-link'));
  }
- const rows=[['BTC','Bitcoin'],['ETH','Ethereum'],['XRP','XRP Ledger'],['LINK','Ethereum'],['stETH','Ethereum'],
+ const rows=[['BTC','Bitcoin'],['ETH','Ethereum'],['XRP','XRP Ledger'],['LINK','Polygon'],['stETH','Base'],
   ['SOL','Solana'],['SOL','Solana']].map(([symbol,network],i)=>({...token,symbol,network,name:symbol,account:'Depot '+i}));
  const {draft}=prepareHoldings(blankModel(),{date:'2025-01-01',rows});
  draft.accounts.at(-1).name=draft.accounts.at(-2).name;
@@ -925,6 +925,155 @@ async function localWalletUI(){
  assert.equal(await desktop.locator('[data-local-wallet]').count(),0);
  await close(desktop);
  console.log('PASS desktop light, competing tabs, W07/v10, genuine financial Undo, reload and clear');
+}
+
+async function tokenWalletUI(){
+ const {base,draft,links}=identityFixture(),[eth,steth,link,sonic]=links;
+ const open=async p=>{
+  await start(p,'?page=more#moreSources');
+  await click(p,'#walletSources > summary');
+ };
+ const source=(p,l)=>p.locator('[data-local-wallet][data-wallet-position="'+l.positionId+'"]');
+ const focus=async(p,id)=>{
+  const visible=await p.evaluate(id=>{
+   const el=document.activeElement,dialog=document.querySelector('#editDialog'),fields=document.querySelector('#dialogFields');
+   const r=el.getBoundingClientRect(),d=dialog.getBoundingClientRect(),f=fields.contains(el)?fields.getBoundingClientRect():d;
+   return el.id===id&&r.top>=Math.max(0,d.top,f.top)&&r.bottom<=Math.min(innerHeight,d.bottom,f.bottom)&&
+    r.left>=Math.max(0,d.left,f.left)&&r.right<=Math.min(innerWidth,d.right,f.right);
+  },id);
+  assert.ok(visible,id+' focus clipped or missing at '+JSON.stringify(p.viewportSize()));
+ };
+ async function review(p,l,address=l.address){
+  const {portfolio}=await records(p),data=JSON.parse(portfolio.raw);
+  const old=new Map(portfolio.walletLinks||[]).get(l.positionId);
+  const account=data.accounts.find(a=>a.id===l.accountId),provider=data.providers.find(x=>x.id===l.providerId);
+  await source(p,l).press('Enter');await p.locator('#localWalletAddress').waitFor();
+  await focus(p,'localWalletAddress');
+  if(address){
+   await p.fill('#localWalletAddress',address);await p.press('#localWalletAddress','Enter');
+  }else await click(p,'#disconnectWallet');
+  await p.locator('#confirmWalletLink').waitFor();
+  await focus(p,'dialogTitle');
+  const text=await p.innerText('.wallet-link'),label=await p.innerText('.wallet-link .checkbox-line');
+  assert.ok(text.includes(l.freeNative?'Sonic Mainnet · Chain-ID 146':'Ethereum Mainnet · Chain-ID 1'));
+  const [symbol]=JSON.parse(l.instrument);
+  assert.ok((await p.innerText('.wallet-target')).includes(symbol==='STETH'?'stETH':symbol));
+  assert.equal(await p.textContent('.wallet-target strong'),provider.name+' · '+account.name);
+  assert.deepEqual(await p.locator('.wallet-link code:visible').allTextContents(),[l.contract,old?.address,address].filter(Boolean));
+  if(l.contract)assert.match(text,/ERC-20 · 18 Dezimalstellen/);
+  if(address){
+   assert.match(text,/ohne Online-Prüfung oder Abruf/);
+   if(l.contract)assert.match(label,/Vertragsadresse.*öffentliche Adresse heute.*Position/);
+   if(l.freeNative)assert.match(label,/öffentliche Adresse heute.*Position.*nicht delegiert/);
+  }
+  assert.ok(!await p.isChecked('#confirmWalletLink'));
+  assert.deepEqual(await p.evaluate(()=>[document.documentElement,...document.querySelectorAll(
+   '#walletSourceActions button,#editDialog,#dialogFields,.wallet-link,.wallet-link code,.wallet-link .checkbox-line')]
+   .filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.id||el.tagName)),[]);
+ }
+ async function finish(p,l,save){
+  if(save){await p.check('#confirmWalletLink');await click(p,'#saveDialog');}
+  else await click(p,'#cancelDialog');
+  await p.locator('#editDialog').waitFor({state:'hidden'});
+  await p.waitForFunction(id=>document.activeElement?.dataset.walletPosition===id,l.positionId);
+ }
+ const p=await profile(true);
+ await seed(p,base,{vault:true});await open(p);
+ assert.equal(await p.getAttribute('html','data-theme'),'dark');
+ await review(p,eth);await finish(p,eth,true);
+ const prior=(await records(p)).portfolio;
+ // Record a real W07 update while linked, retaining its proven predecessor.
+ await p.goto(origin+'/seed');
+ await p.evaluate(async text=>{
+  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+  const {safeImport}=await import('/src/model.js'),s=new PortfolioStorage();
+  const current=await s.initialize(),next=safeImport(JSON.parse(text));next.settings=current.settings;
+  await s.save(next,{csvImport:null,bookingOperation:{kind:'import',id:'w07',count:0}});s.close();
+ },raw(draft));
+ await open(p);
+ const active=await records(p),financial=active.portfolio.raw;
+ assert.deepEqual(JSON.parse(financial).holdingObservations.map(row=>row.instrument),links.map(l=>l.instrument));
+ for(const [l,width,height] of [[steth,320,568],[link,390,844],[sonic,667,320]]){
+  await p.setViewportSize({width,height});
+  const before=await state(p);
+  await review(p,l);
+  await p.keyboard.press('Tab');await p.keyboard.press('Tab');await focus(p,'confirmWalletLink');
+  await click(p,'#saveDialog');assert.equal(await state(p),before);
+  await finish(p,l,false);assert.equal(await state(p),before);
+  await review(p,l);await finish(p,l,true);
+  assert.match(await source(p,l).innerText(),/Adresse hinterlegt/);
+  assert.equal((await records(p)).portfolio.raw,financial);
+ }
+ // Landscape replacement shows both addresses as well as the contract.
+ const beforeBack=await state(p);
+ await review(p,steth,'0x'+'cD'.repeat(20));
+ await p.keyboard.press('Tab');await p.keyboard.press('Tab');await focus(p,'confirmWalletLink');
+ await p.keyboard.press('Tab');await p.keyboard.press('Enter');await focus(p,'localWalletAddress');
+ await finish(p,steth,false);assert.equal(await state(p),beforeBack);
+ await p.setViewportSize({width:390,height:844});
+ const linked=await records(p);
+ assert.deepEqual(linked.portfolio.walletLinks.map(([,l])=>l),links);
+ assert.deepEqual(linked['booking-undo/w07'],active['booking-undo/w07']);
+ assert.ok(!(await p.innerText('#walletSourceActions')).includes(link.address));
+ await start(p);
+ const plain=await download(p,'#exportBackup');privateFree(plain);
+ for(const value of [link.address,link.contract,steth.contract,'freeNative'])assert.ok(!plain.includes(value));
+ assert.deepEqual(JSON.parse(plain).holdingObservations,JSON.parse(financial).holdingObservations);
+ await panel(p);
+ const text=await download(p,'#exportEncryptedBackup'),inner=await decrypt(p,text);
+ assert.deepEqual(inner.walletLinks,links);
+ const invalid=await p.evaluate(async payload=>{
+  const {encryptWithBackupPassword}=await import('/src/backup-vault.js');
+  const [,steth,link]=payload.walletLinks;
+  steth.contract=link.contract;
+  return encryptWithBackupPassword(JSON.stringify(payload));
+ },inner);
+ await close(p);
+
+ const fresh=await profile();await start(fresh);
+ assert.match(await restore(fresh,invalid),/Wallet-Verknüpfung/);assert.equal(await state(fresh),'{}');
+ assert.match(await restore(fresh,text),/wiederhergestellt|übernommen/);
+ await open(fresh);
+ assert.equal(await fresh.getAttribute('html','data-theme'),'light');
+ const check=async expected=>{
+  const record=await records(fresh);
+  assert.equal(record.portfolio.raw,financial);
+  assert.deepEqual(record.portfolio.walletLinks.map(([,l])=>l),expected);
+  assert.deepEqual(record['booking-undo/w07'],active['booking-undo/w07']);
+ };
+ await check(links);
+ for(const l of links)assert.match(await source(fresh,l).innerText(),/Adresse hinterlegt/);
+ await source(fresh,link).click();await fresh.fill('#localWalletAddress',link.address.toLowerCase());
+ await click(fresh,'#saveDialog');await fresh.locator('#dialogError:not(.hidden)').waitFor();
+ assert.match(await fresh.innerText('#dialogError'),/bereits hinterlegt/);
+ await finish(fresh,link,false);await check(links);
+ const next={...link,address:'0x'+'cD'.repeat(20)};
+ await review(fresh,link,next.address);await finish(fresh,link,true);await check([eth,steth,next,sonic]);
+ await review(fresh,steth,null);await finish(fresh,steth,true);await check([eth,next,sonic]);
+ await nav(fresh,'bookings');await click(fresh,'#undoBookingAction');
+ await fresh.locator('#bookingUndo').waitFor({state:'hidden'});
+ const undone=(await records(fresh)).portfolio;
+ assert.equal(undone.raw,prior.raw);assert.deepEqual(undone.walletLinks.map(([,l])=>l),[eth,next,sonic]);
+ await close(fresh);
+ console.log('PASS ETH/stETH/LINK/S, mobile dark 320/390 and landscape focus, desktop light, W07, backups, replace, disconnect and Undo');
+
+ const negative=await profile(true);
+ const rows=[['S','Sonic','Sonic Mainnet'],['S','S','Sonic'],['S','Sonic delegiert · Validator 1','Sonic'],
+  ['S','Sonic','Sonic','same'],['S','Sonic','Sonic Mainnet','same'],['S','Sonic','Ethereum'],
+  ['LINK','Chainlink','Polygon'],['STETH','Wrapped Staked Ether','Ethereum'],['STS','Beets Staked Sonic','Sonic'],
+  ['AVAX','Avalanche','Avalanche'],['SAVAX','BENQI Liquid Staked AVAX','Avalanche']]
+  .map(([symbol,name,network,account],i)=>({...token,symbol,name,network,account:account||'Test '+i}));
+ const {draft:setup}=prepareHoldings(blankModel(),{date:'2025-01-02',rows});
+ setup.positions[2].coinId='sonic-3';
+ await seed(negative,setup);await open(negative);
+ const [mainnet]=setup.positions;
+ assert.deepEqual(await negative.locator('[data-wallet-position]').evaluateAll(nodes=>nodes.map(n=>n.dataset.walletPosition)),[mainnet.id]);
+ const target={...sonic,positionId:mainnet.id,accountId:mainnet.accountId,providerId:mainnet.providerId,
+  network:'sonic mainnet',instrument:'["S","sonic mainnet"]'};
+ await review(negative,target);await finish(negative,target,true);
+ assert.deepEqual((await records(negative)).portfolio.walletLinks,[[mainnet.id,target]]);
+ await close(negative);
+ console.log('PASS Sonic Mainnet, ticker alone, delegation, ambiguous S, other networks and unsupported tokens');
 }
 
 async function initialSetupUI(){
@@ -1035,6 +1184,7 @@ async function initialSetupUI(){
 try{
  await walletDialogFocus();
  await localWalletUI();
+ await tokenWalletUI();
  await initialSetupUI();
  await rollbackCancellation();
  await delayedDrive();

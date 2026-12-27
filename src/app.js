@@ -110,7 +110,9 @@ import {bindPortfolioProjection} from './portfolio-projection-ui.js';
 import {NETWORKS,getAdapter,validateAddress} from './blockchain-adapters.js';
 import {DEFAULT_SOL_RPC,SOLANA_PUBLIC_FALLBACK,solanaRpcRead} from './solana-rpc.js';
 import {updateScannedWalletPosition} from './wallet-scan-update.js';
-import {walletHoldingKey} from './wallet-identity.js';
+import {normalizeWalletIdentifier,walletHoldingKey} from './wallet-identity.js';
+import {registryCoin} from './asset-registry.js';
+import {LINK_CONTRACT} from './link-explorer-evidence.js';
 import {legacyQuoteDiscrepancies,verifiedCurrentQuote,applyVerifiedQuoteRepair} from './legacy-quote-audit.js';
 import {STAKING_ASSETS,STAKING_MODES,lookupStakingAsset} from './staking-catalog.js';
 import {partitionWalletAssets,walletTokenVisibility} from './wallet-visibility.js';
@@ -2479,11 +2481,32 @@ async function walletIDs(){
  walletSourceState={revision,ids};
  return ids;
 }
+// Only propose fixed identities for the local address dialog. The full link
+// (including the entered address) must still pass validateWalletLinks.
+function localWalletBinding(p,network,sonicCount){
+ const native=NETWORKS.find(n=>n.name.toLowerCase()===network);
+ const coin=walletNativeCoins.get(native?.id);
+ if(coin&&coin.symbol===p.symbol&&(p.coinId===''||p.coinId===coin.coinId))
+  return native.id==='1'?{chain:'evm',chainId:1}:{chain:native.id};
+ if(!['STETH','LINK','S'].includes(p.symbol))return;
+ const ref=registryCoin(p);
+ if(!ref||p.coinId&&p.name.toUpperCase()!==p.symbol&&!registryCoin({...p,coinId:''}))return;
+ if(p.symbol==='S'){
+  if(sonicCount===1&&ref.chain==='sonic'&&['sonic','sonic mainnet'].includes(network)&&p.economicRole==='standard')
+   return {chain:'evm',chainId:146,freeNative:true};
+  return;
+ }
+ if(network!=='ethereum'||ref.chain!==network||
+    p.economicRole!=='standard'&&!(p.symbol==='STETH'&&p.economicRole==='liquid-staking'))return;
+ const contract=p.symbol==='STETH'?ref.contract:LINK_CONTRACT;
+ if(contract)return {chain:'erc20',chainId:1,contract,decimals:18};
+}
 function walletSourceChoices(ids){
  const bound=walletBoundPositions(),unique=new Map(),counts=new Map();
  const accounts=new Map(model.accounts.map(a=>[a.id,a]));
- const instruments=new Map();
+ const instruments=new Map(),sonicCounts=new Map();
  for(const p of model.positions){
+  if(p.kind==='crypto'&&p.symbol==='S')sonicCounts.set(p.accountId,(sonicCounts.get(p.accountId)||0)+1);
   const instrument=holdingInstrument(p,accounts.get(p.accountId));
   if(!instrument)continue;
   instruments.set(p.id,instrument);
@@ -2495,7 +2518,8 @@ function walletSourceChoices(ids){
   const {network,chain}=walletSourceIdentity(p);
   const local=bound.has(p.id)||ids.has(p.id);
   const account=[model.providers.find(provider=>provider.id===p.providerId)?.name,accounts.get(p.accountId)?.name].filter(Boolean).join(' · ');
-  const asset=[local&&(p.name===network||p.name===p.symbol)?'':p.name,p.symbol].filter(Boolean).join(' · ');
+  const symbol=local&&p.symbol==='STETH'?'stETH':p.symbol;
+  const asset=[local&&(p.name===network||p.name===p.symbol||p.name===symbol)?'':p.name,symbol].filter(Boolean).join(' · ');
   const label=[account,asset,network].filter(Boolean).join(' · ');
   const key=label.normalize().replace(/\s+/g,' ').toLowerCase();
   if(unique.has(key)){unique.set(key,null);continue;}
@@ -2506,15 +2530,13 @@ function walletSourceChoices(ids){
    continue;
   }
   const instrument=instruments.get(p.id),name=network.toLowerCase();
-  const native=NETWORKS.find(n=>n.name.toLowerCase()===name);
-  const coin=walletNativeCoins.get(native?.id);
-  if(!instrument||p.wallet||!coin||coin.symbol!==p.symbol||p.coinId!==''&&p.coinId!==coin.coinId||
-     counts.get(JSON.stringify([p.accountId,instrument]))!==1){
+  const binding=instrument&&!p.wallet&&localWalletBinding(p,name,sonicCounts.get(p.accountId));
+  if(!binding||counts.get(JSON.stringify([p.accountId,instrument]))!==1){
    unique.set(key,null);
    continue;
   }
-  const target={positionId:p.id,accountId:p.accountId,providerId:p.providerId,coinId:p.coinId,network:name,instrument};
-  unique.set(key,{p,label,account,asset,target,chain:native.id==='1'?'evm':native.id});
+  const target={positionId:p.id,accountId:p.accountId,providerId:p.providerId,coinId:p.coinId,network:name,instrument,...binding};
+  unique.set(key,{p,label,account,asset,target});
  }
  return [...unique.values()];
 }
@@ -2543,11 +2565,18 @@ async function renderWalletSources(){
  }
 }
 
-async function openWalletLink({p,account,asset,chain,target}){
+async function openWalletLink({p,account,asset,target}){
+ const {chain,chainId,contract,decimals,freeNative}=target;
  const revision=portfolioStore.revision,owner=model;
  const fresh=()=>bookingWritable()&&model===owner&&portfolioStore.revision===revision&&page==='more';
- const title=chain==='evm'?'Ethereum Mainnet · Chain-ID 1':chain==='xrp'?'XRP Ledger · Classic':chain==='sol'?'Solana':'Bitcoin Mainnet';
- const intro='<div class="wallet-target"><strong>'+esc(account)+'</strong><span>'+esc(asset)+' · '+title+'</span></div>';
+ const title=freeNative?'Sonic Mainnet · Chain-ID 146':chainId===1?'Ethereum Mainnet · Chain-ID 1':
+  chain==='xrp'?'XRP Ledger · Classic':chain==='sol'?'Solana':'Bitcoin Mainnet';
+ const intro='<div class="wallet-target"><strong>'+esc(account)+'</strong><span>'+esc(asset)+' · '+title+'</span>'+
+  (freeNative?'<span>Nur freies, natives S ohne Delegation</span>':'')+'</div>'+
+  (contract?'<div class="wallet-value">ERC-20 · '+decimals+' Dezimalstellen<br>Vertragsadresse<code>'+esc(contract)+'</code></div>':'');
+ const addressLabel=contract?'Öffentliche Wallet-Adresse':'Öffentliche Adresse';
+ const confirmation=contract?'Ich habe die Vertragsadresse geprüft und ordne die öffentliche Adresse heute dieser Token-Position zu.':
+  freeNative?'Ich ordne die öffentliche Adresse heute dieser Position zu. Das native S ist frei verfügbar und nicht delegiert.':'';
  const privacy='<p class="small-help">Nur lokal, ohne Online-Prüfung oder Abruf. Bestand und Buchungen bleiben gleich. Nur verschlüsselte Backups enthalten die Verbindung. Im Klartextexport fehlt sie.</p>';
  const fields=$('dialogFields'),button=$('saveDialog');
  let expectedLink,review,links,data;
@@ -2570,13 +2599,13 @@ async function openWalletLink({p,account,asset,chain,target}){
  }
  function describe(link){
   const script=link.addressType==='auto'?'Adressart offen':HD_ADDRESS_TYPES.find(([id])=>id===link.addressType)?.[1];
-  const type=link.chain==='btc-hd'?'Account-Key · '+script:'Öffentliche Adresse';
+  const type=link.chain==='btc-hd'?'Account-Key · '+script:addressLabel;
   return '<div class="wallet-value">'+esc(type)+'<code>'+esc(link.address)+'</code></div>';
  }
  function form(address=''){
   review=null;
   draw((expectedLink?'<div><strong>Adresse hinterlegt</strong>'+describe(expectedLink)+'</div>':'')+
-   '<label class="field"><span>'+(expectedLink?'Neue öffentliche Adresse':'Öffentliche Adresse')+
+   '<label class="field"><span>'+(expectedLink?(contract?'Neue öffentliche Wallet-Adresse':'Neue öffentliche Adresse'):addressLabel)+
    (chain==='btc'?' oder Account-Key':'')+'</span><input id="localWalletAddress" autocomplete="off" spellcheck="false" autocapitalize="none" required aria-describedby="localWalletHelp"></label>'+
    '<p id="localWalletHelp" class="small-help">'+(chain==='btc'?'Einzeladresse oder öffentlicher xpub, ypub oder zpub. Ein Account-Key macht alle zugehörigen Adressen sichtbar. ':'')+
    'Niemals private Schlüssel oder Wiederherstellungswörter eingeben.</p>'+
@@ -2587,15 +2616,16 @@ async function openWalletLink({p,account,asset,chain,target}){
  }
  function confirmLink(link,first=''){
   const action=!link?'disconnect':expectedLink?'replace':'add';
-  review={action,link,expectedLink,expectedRevision:revision,confirmed:true};
+  const warnOlder=!links.length||confirmation&&!links.some(l=>l.contract||l.freeNative);
+  review={action,link,expectedLink,expectedRevision:revision};
   draw((expectedLink?'<div><strong>Bisher</strong>'+describe(expectedLink)+'</div>':'')+
    (link?'<div><strong>'+ (expectedLink?'Neu':'Zuordnung')+'</strong>'+describe(link)+'</div>':
     '<p>Nur die Verbindung wird entfernt. Bestand, Buchungen und frühere Backups bleiben unverändert.</p>')+
    (first?'<div class="wallet-value">Erste Empfangsadresse (0/0)<code>'+esc(first)+'</code></div>':'')+
    (link?privacy:'')+
-   (link&&!links.length?'<p class="small-help">Ältere App-Versionen können das geschützte Portfolio eventuell nicht mehr öffnen.</p>':'')+
+   (link&&warnOlder?'<p class="small-help">Ältere App-Versionen können das geschützte Portfolio eventuell nicht mehr öffnen.</p>':'')+
    '<label class="checkbox-line"><input id="confirmWalletLink" type="checkbox" required> '+(link?
-    (first?'Ich habe Konto, Anlage, Adressart und erste Empfangsadresse geprüft.':'Konto, Anlage und Adresse stimmen überein.'):
+    confirmation||(first?'Ich habe Konto, Anlage, Adressart und erste Empfangsadresse geprüft.':'Konto, Anlage und Adresse stimmen überein.'):
     'Ich möchte diese Verbindung trennen.')+'</label><button type="button" class="btn light" id="backWalletLink">Zurück</button>',
     !link?'Trennen':expectedLink?'Adresse ersetzen':'Adresse hinterlegen');
   $('backWalletLink').onclick=()=>{if(!editorSubmitting)form(link?.address);};
@@ -2604,14 +2634,14 @@ async function openWalletLink({p,account,asset,chain,target}){
   if(!active()||!fresh()||session.submitBlocked)throw Error('Datenstand geändert. Bitte neu laden.');
   if(review){
    if(!$('confirmWalletLink').checked)throw Error('Bitte die Zuordnung bestätigen.');
-   await save(undefined,{resetFilter:false,walletChange:review});
+   await save(undefined,{resetFilter:false,walletChange:{...review,confirmed:true}});
    notify(review.link?'Adresse hinterlegt. Kein Bestand abgerufen.':'Wallet-Verbindung getrennt. Bestand unverändert.');
    return true;
   }
   const input=$('localWalletAddress'),value=input.value.trim();
   const kind=chain==='btc'&&/^[xyz]pub/.test(value)?'btc-hd':chain;
-  const address=validateAddress(kind==='evm'?'1':kind,value);
-  const link={...target,chain:kind,address,...(kind==='evm'?{chainId:1}:{})};
+  const address=validateAddress(chainId??kind,value);
+  const link={...target,chain:kind,address};
   let first='';
   if(kind==='btc-hd'){
    // xpub does not identify a script. Require a match to the wallet's
@@ -2636,7 +2666,7 @@ async function openWalletLink({p,account,asset,chain,target}){
    link.addressType=match.id;first=match.first;
   }
   if(expectedLink&&expectedLink.addressType===link.addressType&&
-     (chain==='evm'?expectedLink.address.toLowerCase()===address.toLowerCase():expectedLink.address===address))
+     normalizeWalletIdentifier(expectedLink.address,chain)===normalizeWalletIdentifier(address,chain))
    throw Error('Diese Adresse ist bereits hinterlegt.');
   validateWalletLinks(owner,[...links.filter(l=>l.positionId!==p.id),link]);
   try{rejectConnectionCopies(data,[link],{nested:true});}
