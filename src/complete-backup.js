@@ -1,3 +1,4 @@
+import {normalizeWalletIdentifier} from './wallet-identity.js';
 import {parseUnambiguousJSON} from './strict-json.js';
 import {sourceDigest} from './import-identity.js';
 import {recordImportBatch,previewImportBatchUndo} from './import-batch-undo.js';
@@ -156,11 +157,11 @@ function sameJSON(source,checked){
 
 // Check only actual new connection values. Do not edit legacy wallet or
 // bridge evidence. Check keys too, including opaque snapshot revisions.
-export function rejectConnectionCopies(value,links,{nested=false}={}){
+export function rejectConnectionCopies(value,links,{nested=links.some(l=>l.chain==='erc20'||l.freeNative===true)}={}){
  // Index by prefix to avoid searching the whole portfolio once per link.
  const addresses=new Map(),width=12;
  for(const link of links){
-  const address=link.chain==='evm'?link.address.toLowerCase():link.address;
+  const address=normalizeWalletIdentifier(link.address,link.chain);
   const prefix=address.slice(0,width);
   if(!addresses.has(prefix))addresses.set(prefix,[]);
   addresses.get(prefix).push(address);

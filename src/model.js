@@ -19,7 +19,9 @@ import {validateCosmosHistoryPositions} from './cosmos-reward-evidence.js';
 import {validateWalletHistory} from './wallet-history-state.js';
 import {validatePurchaseEvidence} from './purchase-evidence.js';
 import {sourceDigest,validateImportSource,validateCSVSourceState} from './import-identity.js';
-import {rebuildAssets,listingId} from './assets.js';
+import {registryCoin} from './asset-registry.js';
+import {LINK_CONTRACT} from './link-explorer-evidence.js';
+import {assetKey,rebuildAssets,listingId} from './assets.js';
 import {validateEconomicPosition,valueSign} from './defi.js';
 import {executeTransaction,captureOpenings,validateJournalEntry,ledgerQuantityAudit,restoreJournalCosts,validateTransferMatches,validateUnpricedUSDTransfers,validateKrakenMixedAllocations,validateKrakenFiatExchanges,validCalendarDate,UNPRICED_KRAKEN_CASH} from './transactions.js';
 import {units,exact,preciseValue,quantityMath,SCALE} from './decimal.js';
@@ -103,22 +105,59 @@ export function validateWallet(wallet){if(!wallet?.enabled)return null;const cha
   if(chain==='btc-hd'&&!['auto','p2wpkh','p2sh-p2wpkh','p2pkh'].includes(addressType))throw Error('Unbekannter Bitcoin-HD-Adresstyp.');
   return {enabled:true,chain,address,contract,decimals,chainId,addressType};
 }
-// Local record metadata only. Setup has no contract/mint evidence, so only
-// explicitly confirmed native instruments with a matching network are eligible.
+// Local record metadata only. Never infer a wallet, balance or transaction.
 const nativeWalletLinks=new Map([
  ['bitcoin',{symbol:'BTC',coinId:'bitcoin',chains:['btc','btc-hd']}],
  ['ethereum',{symbol:'ETH',coinId:'ethereum',chains:['evm']}],
  ['solana',{symbol:'SOL',coinId:'solana',chains:['sol']}],
  ['xrp ledger',{symbol:'XRP',coinId:'ripple',chains:['xrp']}],
 ]);
+// Return the exact additional fields of a confirmed local binding. Keep the
+// W07 instrument and the original (possibly empty) coinId on both sides.
+function walletLinkFields(p,link){
+ const {network,chain,chainId,coinId,contract,decimals}=link;
+ const native=nativeWalletLinks.get(network);
+ if(native&&p.symbol===native.symbol&&native.chains.includes(chain)){
+  if(coinId!==''&&coinId!==native.coinId)return;
+  if(chain==='evm')return chainId===1?['chainId']:undefined;
+  return chain==='btc-hd'?['addressType']:[];
+ }
+ // A directory ID can also occur on a delegated position. Check the name
+ // independently and accept only the network and known setup annotations.
+ if(typeof coinId!=='string'||typeof p.name!=='string'||!p.name.trim()||
+    p.assetId!=='asset:'+encodeURIComponent(assetKey(p))||
+    !/^Netzwerk: [^·]+(?: · (?:Teilbestand|Gerundete Menge) am \d{4}-\d{2}-\d{2})*$/.test(p.notes)||
+    ['chain','chainId','contract','decimals','validatorId'].some(key=>Object.hasOwn(p,key)))return;
+ const coin=registryCoin(p);
+ if(!coin||coin.symbol!==p.symbol||coin.chain!==network)return;
+ if(coinId&&p.name.toUpperCase()!==p.symbol&&!registryCoin({...p,coinId:''}))return;
+ if(p.symbol==='S'){
+  if(chain==='evm'&&chainId===146&&link.freeNative===true&&p.economicRole==='standard')
+   return ['chainId','freeNative'];
+  return;
+ }
+ // STETH uses the registry's Ethereum fallback reference. LINK's full
+ // contract comes from its existing evidence reader, never from setup.
+ const token=p.symbol==='STETH'?coin.contract:p.symbol==='LINK'?LINK_CONTRACT:null;
+ if(token&&contract===token&&chain==='erc20'&&chainId===1&&decimals===18&&
+    (p.economicRole==='standard'||p.symbol==='STETH'&&p.economicRole==='liquid-staking'))
+  return ['chainId','contract','decimals'];
+}
 export function validateWalletLinks(data,links){
  const invalid=()=>{throw Error('Wallet-Verknüpfung passt nicht eindeutig zum gespeicherten Bestand.');};
  if(!Array.isArray(links)||links.length>data.positions.length||Object.keys(links).length!==links.length)invalid();
  const providers=new Set(data.providers.map(p=>p.id));
  const accounts=new Map(data.accounts.map(a=>[a.id,a]));
+ if(providers.size!==data.providers.length||accounts.size!==data.accounts.length)invalid();
  const positions=new Map(),identities=new Map(),holdings=new Set(),linked=new Set();
+ const sonicByAccount=new Map();
  for(const p of data.positions){
+  if(positions.has(p.id))invalid();
   positions.set(p.id,p);
+  // A second S may be a delegation or an unbound legacy holding with no
+  // W07 instrument. An explicit free-native flag cannot disambiguate it.
+  if(p.kind==='crypto'&&p.symbol==='S')
+   sonicByAccount.set(p.accountId,sonicByAccount.has(p.accountId)?null:p.id);
   if(p.wallet?.enabled)holdings.add(walletHoldingKey(p.wallet));
   const instrument=holdingInstrument(p,accounts.get(p.accountId));
   if(!instrument)continue;
@@ -129,17 +168,15 @@ export function validateWalletLinks(data,links){
   if(!link||Object.getPrototypeOf(link)!==Object.prototype)invalid();
   const {positionId,accountId,providerId,network,instrument,coinId,chain,address,chainId,addressType}=link;
   if(![positionId,accountId,providerId].every(id=>typeof id==='string'&&id.trim()))invalid();
-  const p=positions.get(positionId),native=nativeWalletLinks.get(network);
-  if(!native||!p||!providers.has(providerId)||p.kind!=='crypto'||p.archived||p.wallet||p.quantity<0||linked.has(positionId)||
-     p.providerId!==providerId||p.accountId!==accountId||p.coinId!==coinId||(coinId!==''&&coinId!==native.coinId)||
-     p.symbol!==native.symbol||!native.chains.includes(chain)||instrument!==JSON.stringify([p.symbol,network])||
-     identities.get(JSON.stringify([accountId,instrument]))!==positionId)invalid();
-  const fields=['accountId','address','chain','coinId','instrument','network','positionId','providerId'];
-  if(chain==='evm')fields.push('chainId');
-  if(chain==='btc-hd')fields.push('addressType');
-  if(Object.keys(link).length!==fields.length||!fields.every(key=>Object.hasOwn(link,key))||
-     chain==='evm'&&chainId!==1||typeof address!=='string')invalid();
-  const wallet=validateWallet({enabled:true,chain,address,chainId,addressType});
+  const p=positions.get(positionId);
+  if(!p||!providers.has(providerId)||p.kind!=='crypto'||p.archived||p.wallet||p.quantity<0||linked.has(positionId)||
+     p.providerId!==providerId||p.accountId!==accountId||p.coinId!==coinId||
+     instrument!==JSON.stringify([p.symbol,network])||identities.get(JSON.stringify([accountId,instrument]))!==positionId)invalid();
+  const extra=walletLinkFields(p,link);
+  if(!extra||typeof address!=='string'||p.symbol==='S'&&sonicByAccount.get(accountId)!==positionId)invalid();
+  const fields=['accountId','address','chain','coinId','instrument','network','positionId','providerId',...extra];
+  if(Object.keys(link).length!==fields.length||!fields.every(key=>Object.hasOwn(link,key)))invalid();
+  const wallet=validateWallet({enabled:true,chain,address,chainId,addressType,contract:link.contract,decimals:link.decimals});
   const key=walletHoldingKey(wallet);
   if(address!==wallet.address||addressType!==wallet.addressType||holdings.has(key))invalid();
   linked.add(positionId);

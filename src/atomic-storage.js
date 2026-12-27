@@ -1,3 +1,4 @@
+import {normalizeWalletIdentifier} from './wallet-identity.js';
 import {assertLocalBackupFileSize} from './backup-limits.js';
 import {encryptWithBackupPassword,decryptPasswordBackup} from './backup-vault.js';
 import {COMPLETE_BACKUP_KIND,LINKED_BACKUP_VERSION,validateLinkedEvidence,initialSetupTransition,checkImportProof,equalJSON,rejectConnectionCopies,linkedFinancialDigest,parseLinkedJSON,portableDrivePreferences} from './complete-backup.js';
@@ -373,8 +374,8 @@ function walletChangeTarget(current,data,{action,link,expectedLink,expectedRevis
   else{
    if(['positionId','providerId','accountId','network','instrument','coinId'].some(k=>old[k]!==link[k]))
     throw Error('Das Ziel der Wallet-Verknüpfung darf sich nicht ändern.');
-   if(equalJSON(old,link)||old.chain==='evm'&&typeof link.address==='string'&&
-      old.address.toLowerCase()===link.address.toLowerCase())
+   if(equalJSON(old,link)||['evm','erc20'].includes(old.chain)&&typeof link.address==='string'&&
+      normalizeWalletIdentifier(old.address,old.chain)===normalizeWalletIdentifier(link.address,old.chain))
     throw Error('Wallet-Verknüpfung ist unverändert.');
    walletLinks[index]=link;
   }
@@ -391,7 +392,7 @@ function withWritableRecord(store,fail,apply,{change,undo=false,parse=JSON.parse
   const data=assertRecord(current,parse);
   if(!data||(!change&&!undo&&current.schemaVersion!==3))return apply(current,data);
   const target=change?walletChangeTarget(current,data,change):current;
-  const editedLinks=change?.expectedLink?[change.expectedLink,change.link].filter(Boolean):null;
+  const editedLinks=change?.editedLinks;
   if(editedLinks)rejectConnectionCopies([data,current.settings],editedLinks,{nested:true});
   checkUndoChain(store,current,target,data,fail,latest=>apply(current,data,target,latest),parse,editedLinks);
  }catch(error){fail(error);}};
@@ -407,6 +408,10 @@ export async function commitWalletLink(db,{expectedRevision,link,confirmed,actio
       action==='replace'&&link&&expectedLink||action==='disconnect'&&link===null&&expectedLink))
   throw Error('Wallet-Verknüpfung ausdrücklich bestätigen.');
  const change=structuredClone({action,link,expectedLink,expectedRevision});
+ // These new bindings have no UI preflight. Check embedded copies on
+ // first attachment too, using the same snapshot as the revision check.
+ if(change.expectedLink||change.link.chain==='erc20'||change.link.freeNative===true)
+  change.editedLinks=[change.expectedLink,change.link].filter(Boolean);
  return new Promise((resolve,reject)=>{
   const tx=db.transaction(STORE,'readwrite',{durability:'strict'}),store=tx.objectStore(STORE);
   let result,failure;
@@ -416,7 +421,7 @@ export async function commitWalletLink(db,{expectedRevision,link,confirmed,actio
    result={...target,revision,updatedAt:new Date().toISOString(),
     ...(current.bookingUndo?{bookingUndo:{...current.bookingUndo,revision}}:{})};
    putRecord(store,result);
-  },{change,parse:expectedLink?parseLinkedJSON:JSON.parse});
+  },{change,parse:change.editedLinks?parseLinkedJSON:JSON.parse});
   tx.oncomplete=()=>resolve(result);
   tx.onabort=()=>reject(failure||tx.error||Error('Wallet-Verknüpfung nicht gespeichert.'));
  });

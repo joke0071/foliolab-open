@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {backup, blankModel, safeImport, storedPortfolio, validateWalletLinks} from '../src/model.js';
 import {prepareHoldings} from '../src/setup-holdings.js';
-import {createCompleteBackup} from '../src/complete-backup.js';
+import {identityFixture} from './w05-backup-fixture.mjs';
+import {rebuildAssets} from '../src/assets.js';
+import {projectPlainBackup} from '../src/plain-backup.js';
+import {COMPLETE_BACKUP_KIND, validateLinkedEvidence, createCompleteBackup} from '../src/complete-backup.js';
 import {parseUnambiguousJSON} from '../src/strict-json.js';
 import {commitWalletLink} from '../src/atomic-storage.js';
 import {dbMock} from './backup-vault-db-fixture.mjs';
@@ -108,5 +111,103 @@ test('all five native variants can be replaced and disconnected without an econo
     assert.equal(empty.raw, raw);
     const disk = map.get('portfolio');
     assert.deepEqual([disk.schemaVersion, disk.walletLinks, disk.revision], [3, new Map(), {sequence: 4, linkCount: 0}]);
+  }
+});
+
+test('W07 Ethereum tokens and confirmed free Sonic require one matching local position', () => {
+  const {draft, links} = identityFixture();
+  const [, steth, link, sonic] = links;
+  const raw = backup(draft);
+  for (const model of [draft, JSON.parse(raw), safeImport(JSON.parse(raw))]) validateWalletLinks(model, links);
+  assert.equal(backup(draft), raw);
+  assert.deepEqual(draft.holdingObservations.map(r => r.instrument), links.map(l => l.instrument));
+  for (const l of [steth, link, sonic]) {
+    const bad = patch => assert.throws(() => validateWalletLinks(draft, [{...l, ...patch}]), /Wallet/);
+    for (const patch of [{chainId: 10}, {chainId: String(l.chainId)}, {network: 'polygon'}, {address: '0x1234'},
+      {instrument: links[0].instrument}, {positionId: 'missing'}, {coinId: 'wrong'}, {decimals: 6}, {chain: 'sonic-stake'}])
+      bad(patch);
+    if (l === sonic) {
+      for (const patch of [{freeNative: false}, {freeNative: 1}, {contract: ''}, {chainId: 1}]) bad(patch);
+      const {freeNative, ...unconfirmed} = l;
+      assert.throws(() => validateWalletLinks(draft, [unconfirmed]));
+    } else {
+      for (const patch of [{contract: l === link ? steth.contract : link.contract}, {contract: l.contract.slice(0, -1)},
+        {contract: null}, {chain: 'evm'}, {decimals: '18'}, {chainId: 146}]) bad(patch);
+      const {contract, ...missing} = l;
+      assert.throws(() => validateWalletLinks(draft, [missing]));
+    }
+    const p = draft.positions.find(p => p.id === l.positionId);
+    for (const patch of [{name: 'Unrelated'}, {coinId: 'wrong'}, {symbol: 'STS'}, {assetId: 'wrong'},
+      {notes: 'Netzwerk: Polygon'}, {wallet: {enabled: true}}, {economicRole: 'wrapped'}, {archived: true},
+      {managementSource: 'manual'}, {contract: 'wrong'}, {chainId: 137}]) {
+      const copy = structuredClone(draft);
+      Object.assign(copy.positions.find(q => q.id === p.id), patch);
+      if (!patch.assetId) rebuildAssets(copy);
+      assert.throws(() => validateWalletLinks(copy, [{...l, coinId: patch.coinId ?? l.coinId}]));
+    }
+    const twin = {...p, id: 'peer'};
+    const peer = {...draft, positions: [...draft.positions, twin]};
+    assert.throws(() => validateWalletLinks(peer, [l]));
+    twin.wallet = {...l, enabled: true, address: l.address.toLowerCase()};
+    assert.throws(() => validateWalletLinks(peer, [l]));
+    const other = {...draft.accounts.find(a => a.id === p.accountId), id: 'other'};
+    twin.accountId = other.id;
+    twin.wallet = null;
+    peer.accounts = [...draft.accounts, other];
+    const duplicate = {...l, positionId: twin.id, accountId: other.id, address: l.address.toLowerCase()};
+    validateWalletLinks(peer, [duplicate]);
+    assert.throws(() => validateWalletLinks(peer, [l, duplicate]));
+  }
+});
+
+test('Sonic identity must agree even with a canonical coin ID and explicit free confirmation', () => {
+  const {draft, links: [,,, sonic]} = identityFixture();
+  const p = draft.positions.find(p => p.id === sonic.positionId);
+  const check = () => {
+    rebuildAssets(draft);
+    validateWalletLinks(draft, [{...sonic, coinId: p.coinId}]);
+  };
+  p.name = 'S';
+  assert.throws(check);
+  p.coinId = 'sonic-3';
+  check();
+  p.name = 'Sonic delegiert · Validator 1';
+  assert.throws(check);
+  p.name = 'Sonic';
+  p.notes += ' · gestakt';
+  assert.throws(check);
+  p.notes = 'Netzwerk: Sonic';
+  check();
+  draft.positions.push({...p, id: 'delegated', wallet: {enabled: true, chain: 'sonic-stake', address: sonic.address, contract: '1'}});
+  assert.throws(check);
+});
+
+test('staking and Avalanche instruments do not inherit a native or ERC20 binding', () => {
+  for (const [symbol, network] of [['STS', 'Sonic'], ['SAVAX', 'Avalanche'], ['AVAX', 'Avalanche']]) {
+    const {draft, link} = example(symbol, network);
+    const p = draft.positions[0];
+    p.name = symbol;
+    rebuildAssets(draft);
+    link.chainId = network === 'Sonic' ? 146 : 43114;
+    assert.throws(() => validateWalletLinks(draft, [link]));
+    assert.throws(() => validateWalletLinks(draft, [{...link, freeNative: true}]));
+    assert.throws(() => validateWalletLinks(draft, [{...link, chain: 'erc20', decimals: 18, contract: link.address}]));
+  }
+});
+
+test('a mixed-case ERC20 address is protected even without an ETH link', () => {
+  const {draft, links: [,, link]} = identityFixture();
+  const walletLinks = [link];
+  const raw = backup(draft, {includeHistory: true});
+  const payload = {kind: COMPLETE_BACKUP_KIND, backupVersion: 2, createdAt: new Date().toISOString(),
+    portfolio: JSON.parse(raw), linkCount: 1, walletLinks};
+  validateLinkedEvidence(payload);
+  projectPlainBackup({raw, walletLinks});
+  const address = link.address.toLowerCase();
+  const key = JSON.stringify({[address]: 1}).replace('0x', '\\u0030x');
+  for (const notes of [address, 'id:' + key, JSON.stringify([key])]) {
+    payload.portfolio.positions[0].notes = notes;
+    assert.throws(() => validateLinkedEvidence(payload), /mehrdeutig/);
+    assert.throws(() => projectPlainBackup({raw: JSON.stringify(payload.portfolio), walletLinks}), /Klartext/);
   }
 });

@@ -52,3 +52,23 @@ export function sharedFixture(){
  }
  return {before:original,draft:portable(draft),walletLinks,price:changed(11,40),quantity:changed(10,30)};
 }
+
+// Same public address, four distinct holdings. The W07 updates exercise
+// the exact instruments in both the current state and the import proof.
+export function identityFixture(){
+ const rows=[['ETH','Ethereum'],['STETH','Lido Staked Ether'],['LINK','Chainlink'],['S','Sonic']]
+  .map(([symbol,name])=>({...token,symbol,name,network:symbol==='S'?'Sonic':'Ethereum'}));
+ const {draft:setup}=prepareHoldings(blankModel(),{date:'2025-01-02',rows});
+ const base=journal();
+ for(const key of ['providers','accounts','positions','openingPositions'])base[key].push(...setup[key]);
+ const {view,bindings}=proposal(base,rows.map(({network},index)=>({index:index+1,quantity:'2',fields:{network}})));
+ const {draft}=prepareHoldingUpdates(base,compareHoldingUpdates(base,view,bindings));
+ const links=setup.positions.map(({id:positionId,providerId,accountId,coinId,symbol},i)=>{
+  const network=rows[i].network.toLowerCase();
+  const contract=symbol==='LINK'?'0x514910771af9ca656af840dff83e8264ecf986ca':'0xae7ab96520de3a18e5e111b5eaab095312d7fe84';
+  return {positionId,providerId,accountId,coinId,network,instrument:JSON.stringify([symbol,network]),
+   address:'0x'+'aB'.repeat(20),chain:'evm',chainId:1,...(symbol==='S'?{chainId:146,freeNative:true}:
+    symbol==='ETH'?{}:{chain:'erc20',contract,decimals:18})};
+ });
+ return {base,draft,links};
+}
