@@ -6,7 +6,7 @@ import {prepareHoldings} from '../src/setup-holdings.js';
 import {token} from './w07-fixture.mjs';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {chromium} from 'playwright';
+import {launchWalletBrowser} from './w05-browser.mjs';
 import {fixture,plan,password} from './w05-backup-fixture.mjs';
 import {backup,blankModel,createPosition} from '../src/model.js';
 import {readBookingCSV} from '../src/booking-csv.js';
@@ -21,8 +21,7 @@ import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
 import {fixture as flatex} from './flatex-net-fixture.mjs';
 
 const origin='http://127.0.0.1:4173',errors=[],requests=[];
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
- args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+const browser=await launchWalletBrowser();
 const raw=m=>backup(m,{includeHistory:true}),sample=fixture(),{walletLinks}=sample;
 const secret='synthetic-option-only';
 const file=(text,name='backup.json')=>({name,mimeType:name.endsWith('csv')?'text/csv':'application/json',buffer:Buffer.from(text)});
@@ -963,6 +962,9 @@ async function initialSetupUI(){
  await p.fill('#localWalletAddress',address);
  await p.press('#localWalletAddress','Enter');
  await p.locator('#confirmWalletLink').waitFor();
+ const notice=await p.innerText('.wallet-link');
+ assert.match(notice,/Nur verschlüsselte Backups enthalten die Verbindung\. Im Klartextexport fehlt sie\./);
+ assert.match(notice,/Ältere App-Versionen können das geschützte Portfolio eventuell nicht mehr öffnen\./);
  assert.deepEqual(await records(p),first);
  await p.press('#confirmWalletLink','Space');
  await p.press('#saveDialog','Enter');
@@ -1047,5 +1049,5 @@ try{
  await rescue();
  await legacy();
  assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
- console.log('PASS Chromium',browser.version(),'no external requests');
+ console.log('PASS',browser.browserType().name(),browser.version(),'no external requests');
 }finally{await browser.close();}

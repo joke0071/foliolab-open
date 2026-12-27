@@ -1,4 +1,4 @@
-import {chromium} from 'playwright';
+import {launchWalletBrowser} from './w05-browser.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
@@ -9,8 +9,7 @@ import {fixture,plan,password,sharedFixture} from './w05-backup-fixture.mjs';
 
 const origin='http://127.0.0.1:4173';
 const old={positive:'0c34d704e38a7d328999c62f29dbe77bac25d2fc',sw664:'9fcd74691f635ac48e7e9b9590f0a08b395be5df',kernel:'442ecec890db40caaeff093f164dd915621cc32d'};
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
- args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+const browser=await launchWalletBrowser();
 const requests=[];
 async function tab(fresh=false){
  const context=await browser.newContext({serviceWorkers:'block'});
@@ -780,7 +779,6 @@ async function setupProofTests(){
 }
 
 try{
- console.log('Chromium',browser.version());
  await bookingNoteTests();
  await walletChangeTests();
  await setupProofTests();

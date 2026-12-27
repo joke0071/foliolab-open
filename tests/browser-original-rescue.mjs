@@ -1,4 +1,4 @@
-import {chromium} from 'playwright';
+import {launchWalletBrowser} from './w05-browser.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createOriginalRescue,readOriginalRescue} from '../src/original-rescue.js';
@@ -12,8 +12,7 @@ function moduleURL(name){
  return 'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
 }
 
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
- args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+const browser=await launchWalletBrowser();
 try{
  const context=await browser.newContext({offline:true,serviceWorkers:'block'});
  const origin='http://127.0.0.1:4173/';
@@ -45,7 +44,7 @@ try{
    throw Error('expected refusal');
   };
   check(isSecureContext&&!localStorage.length&&!(await indexedDB.databases()).length,'fresh context');
-  check((await read(input,password)).original===raw,'Node to Chromium');
+  check((await read(input,password)).original===raw,'Node to browser');
   const options={source:'history',original:raw,password,confirmation:password};
   const save=patch=>create({...options,...patch});
   const text=await (await save({})).text();
@@ -145,5 +144,5 @@ try{
  assert.ok(original.more.has(original.walletLinks.get('z')));
  assert.deepEqual(requests,['document']);
  assert.deepEqual(logs,[]);
- console.log('PASS Chromium',browser.version(),'offline, IDB, vault sentinel, UTF-16, two-way Node interop, v1 boundary, refusals, 1 mocked document, 0 network requests, 0 logs/downloads');
+ console.log('PASS',browser.browserType().name(),browser.version(),'offline, IDB, vault sentinel, UTF-16, two-way Node interop, v1 boundary, refusals, 1 mocked document, 0 network requests, 0 logs/downloads');
 }finally{await browser.close()}

@@ -1,4 +1,4 @@
-import {chromium} from 'playwright';
+import {launchWalletBrowser} from './w05-browser.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
@@ -14,8 +14,7 @@ import {journal, proposal, csv, isin, token} from './w07-fixture.mjs';
 // SW664 commit, including the complete storage controller and recovery code.
 const sw664 = '9fcd74691f635ac48e7e9b9590f0a08b395be5df';
 const origin = 'http://127.0.0.1:4173';
-const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH,
-  args: ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND']});
+const browser=await launchWalletBrowser();
 try {
   const context = await browser.newContext({serviceWorkers: 'block'});
   const serve = route => {

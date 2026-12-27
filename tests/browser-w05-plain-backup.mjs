@@ -1,12 +1,11 @@
-import {chromium} from 'playwright';
+import {launchWalletBrowser} from './w05-browser.mjs';
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {fixture,plan,password} from './w05-backup-fixture.mjs';
 import {event,stream,NOW} from './wallet-history-fixtures.mjs';
 import {backup} from '../src/model.js';
 
-const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
- args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+const browser=await launchWalletBrowser();
 const origin='http://127.0.0.1:4173',requests=[];
 async function tab(){
  const context=await browser.newContext({serviceWorkers:'block'});
@@ -114,7 +113,6 @@ async function historicalKeys({base,before,walletLinks}){
 const bitcoin={network:'bitcoin',chainId:'mainnet',assetId:'bitcoin',contract:null,decimals:8};
 
 try{
- console.log('Chromium',browser.version());
  const {base,before,draft,walletLinks}=fixture();
  for(const links of [[],walletLinks])await historicalKeys({base,before,walletLinks:links});
  console.log('PASS historical BTC, EVM and xpub in accepted purchases and isolated Undo, 0/2 links, no manifest or mutation');

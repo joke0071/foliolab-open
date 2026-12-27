@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import {chromium} from 'playwright';
+import {launchWalletBrowser} from './w05-browser.mjs';
 import {openPositionFilters} from './browser-disclosures.mjs';
 
 const base=process.env.UI_BASE||'http://127.0.0.1:4173/';
-const browser=await chromium.launch({headless:true,executablePath:process.env.ETF_SOURCE_CHROMIUM});
+const browser=await launchWalletBrowser(process.env.ETF_SOURCE_CHROMIUM);
 try{
  for(const [width,chain] of [[360,'btc'],[1440,'sol']]){
   const page=await browser.newPage({viewport:{width,height:850},serviceWorkers:'block'});

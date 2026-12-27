@@ -116,6 +116,15 @@ function originalContractWithOnlyPinnedCaches(source) {
   reduced=reduced.replace(block,'');
  }
  assert.doesNotMatch(reduced,/browser-etf-(plan|storage)\.mjs/,'No other ETF plan or storage invocation');
+ for(const [job,anchor,engines,indent] of [
+  ['test','idb-corrupt-recovery','chromium',10],
+  ['cross-engine','atomic-storage-cross-engine','firefox webkit',12],
+ ]){
+  const command=' '.repeat(indent)+'bash tests/ci-w05.sh '+engines+'\n';
+  assert.ok(jobBody(reduced,job).includes('node tests/browser-'+anchor+'.mjs\n'+command),'W05 required after '+anchor);
+  assert.equal(reduced.split(command).length,2);
+  reduced=reduced.replace(command,'');
+ }
  const additions=[
   '          node tests/browser-portfolio-analysis.mjs\n',
   '          node tests/browser-card25-sonic.mjs\n',
@@ -492,4 +501,20 @@ test('local cross-browser UI omissions have dedicated mandatory Firefox/WebKit j
  const checks=[...matched[1].matchAll(/'\.\/(browser-[a-z-]+\.mjs)'/g)].map(match=>match[1]);
  assert.deepEqual(checks,['browser-flatex-native-ui.mjs','browser-flatex-native-commit.mjs']);
  for(const file of checks)assert.ok(jobBody(source,'cross-engine').includes('UI_QUALITY_ENGINES=firefox,webkit node tests/'+file+'\n'));
+});
+
+test('W05 runs each synthetic wallet suite once per integration engine',()=>{
+ const script=readFileSync(new URL('./ci-w05.sh',import.meta.url),'utf8');
+ assert.match(script,/^set -euo pipefail$/m);
+ const suites=['w05-wallet-links','w05-encrypted-backup','w05-plain-backup','original-rescue',
+  'w05-backup-ui','wallet-sources','history-coverage-wallet'];
+ const commands=suites.map(name=>'  node tests/browser-'+name+'.mjs');
+ assert.deepEqual(script.trimEnd().split('\n').slice(-10),[
+  'for engine in "${@:?Missing W05 engine}"; do','  export W05_ENGINE="$engine"',...commands,'done'
+ ]);
+ for(const engines of ['chromium','firefox webkit']){
+  const line='bash tests/ci-w05.sh '+engines;
+  for(const replacement of ['',line+'\n'+line,'echo '+line,'bash tests/ci-w05.sh firefox'])
+   assert.throws(()=>validate(source.replace(line,replacement)));
+ }
 });

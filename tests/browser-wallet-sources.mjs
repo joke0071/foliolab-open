@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import {chromium} from 'playwright';
+import {launchWalletBrowser} from './w05-browser.mjs';
 
 const base='http://127.0.0.1:4173/';
-const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY});
+const browser=await launchWalletBrowser(process.env.SETUP_BINARY);
 const errors=[],unexpected=[];
 async function mobile(){
  const p=await browser.newPage({serviceWorkers:'block',viewport:{width:390,height:850},hasTouch:true});

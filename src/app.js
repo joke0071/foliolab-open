@@ -2593,6 +2593,7 @@ async function openWalletLink({p,account,asset,chain,target}){
     '<p>Nur die Verbindung wird entfernt. Bestand, Buchungen und frühere Backups bleiben unverändert.</p>')+
    (first?'<div class="wallet-value">Erste Empfangsadresse (0/0)<code>'+esc(first)+'</code></div>':'')+
    (link?privacy:'')+
+   (link&&!links.length?'<p class="small-help">Ältere App-Versionen können das geschützte Portfolio eventuell nicht mehr öffnen.</p>':'')+
    '<label class="checkbox-line"><input id="confirmWalletLink" type="checkbox" required> '+(link?
     (first?'Ich habe Konto, Anlage, Adressart und erste Empfangsadresse geprüft.':'Konto, Anlage und Adresse stimmen überein.'):
     'Ich möchte diese Verbindung trennen.')+'</label><button type="button" class="btn light" id="backWalletLink">Zurück</button>',
