@@ -230,6 +230,21 @@ function assertProtection(record,data){
   validateWalletLinks(data,record.walletLinks);
  }
 }
+// W07 can keep the same data version even when the dated setup boundary
+// disappears. Compare the linked opening itself, independently of row order.
+function assertLinkedSetup(before,after,links,confirmedRestore=false){
+ if(!links?.length)return;
+ // safeImport already checks uniqueness, source and empty cost fields.
+ const ids=new Set(links.map(link=>link.positionId));
+ const next=new Map(after.openingPositions.map(row=>[row.positionId,row]));
+ for(const row of before.openingPositions){
+  if(!row.setupObservation||!ids.has(row.positionId))continue;
+  const candidate=next.get(row.positionId);
+  if(candidate?.setupObservation!==true||(!confirmedRestore&&
+     (candidate.asOf!==row.asOf||candidate.quantityExact!==row.quantityExact)))
+   throw Error('Einrichtungsnachweis der verknüpften Position fehlt oder wurde geändert.');
+ }
+}
 function putRecord(store,record){
  if(!Number.isSafeInteger(record.revision)||record.revision<1)
   throw Error('Ungültige Speicherrevision.');
@@ -299,7 +314,7 @@ function withWritableRecord(store,fail,apply,link){
   const entries=bookingUndoEntries(current);
   if(current.bookingUndo&&!entries.length)throw Error('Ungültige Rücknahme vor Wallet-Verknüpfung.');
   const active=recentBookingEntries(entries,Date.now());
-  function check(index,raw){
+  function check(index,raw,successor){
    if(index<0)return apply(current,data,target);
    const id=active[index].id,read=store.get(bookingUndoKey(id));
    read.onsuccess=()=>{try{
@@ -311,10 +326,11 @@ function withWritableRecord(store,fail,apply,link){
     safeImport(before);
     samePlan(data,before);
     assertProtection(target,before);
-    check(index-1,previous);
+    assertLinkedSetup(successor,before,target.walletLinks);
+    check(index-1,previous,before);
    }catch(error){fail(error);}};
   }
-  check(active.length-1,current.raw);
+  check(active.length-1,current.raw,data);
  }catch(error){fail(error);}};
 }
 
@@ -371,7 +387,9 @@ function readRecord(db, withBackup = false) {
           throw Error('Der gespeicherte Vorzustand ist unvollständig.');
         const before=JSON.parse(snapshot.raw);
         if(record.schemaVersion===3)safeImport(before);
-        samePlan(JSON.parse(record.raw),before);
+        const data=JSON.parse(record.raw);
+        samePlan(data,before);
+        assertLinkedSetup(data,before,record.walletLinks);
         assertProtection(record,before);
         resolve({record:snapshotRecord, importUndo:{operation, raw:snapshot.raw}});
       } catch (error) { reject(error); }
@@ -545,7 +563,13 @@ export function commitPortfolioRecord(db, {
           }
           if(linked){
             validateWalletLinks(data,links);
-            if(restoredUndo)validateWalletLinks(JSON.parse(restoredUndo.snapshot.raw),links);
+            assertLinkedSetup(baseline,data,links,confirmedRestore);
+            if(bookingOperation)assertLinkedSetup(data,baseline,links);
+            if(restoredUndo){
+              const before=JSON.parse(restoredUndo.snapshot.raw);
+              validateWalletLinks(before,links);
+              assertLinkedSetup(data,before,links);
+            }
           }
           checkUndo(data,restoredUndo);
         }

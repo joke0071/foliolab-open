@@ -18,7 +18,7 @@ const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH
   args: ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND']});
 try {
   const context = await browser.newContext({serviceWorkers: 'block'});
-  await context.route('**/*', route => {
+  const serve = route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: '<!doctype html><title>W05</title>'});
@@ -27,7 +27,89 @@ try {
     const source = module[1] === 'sw664' ? {body: execFileSync('git', ['show', sw664 + ':' + module[2]])}
       : {path: resolve(module[2])};
     return route.fulfill({contentType: 'text/javascript', ...source});
-  });
+  };
+  await context.route('**/*', serve);
+  // A single setup row makes a dropped marker downgrade v7 to v3.
+  // With W07 the same loss is invisible in the version number.
+  const coin = prepareHoldings(blankModel(), {date: '2025-01-02', rows: [{...token, symbol: 'ETH', name: 'Ethereum'}]}).draft;
+  const update = proposal(coin, [{quantity: '2'}]);
+  const later = prepareHoldingUpdates(coin, compareHoldingUpdates(coin, update.view, update.bindings)).draft;
+  const formats = [coin, later, {...coin, etfPlans: new Map()}, {...later, etfPlans: new Map()}];
+  for (const [index, source] of formats.entries()) {
+    const isolated = await browser.newContext({serviceWorkers: 'block'});
+    await isolated.route('**/*', serve);
+    const tab = await isolated.newPage();
+    await tab.goto(origin);
+    const version = await tab.evaluate(async data => {
+      const {PortfolioStorage} = await import('/next/src/browser-portfolio-storage.js');
+      const {readUnverifiedRecord} = await import('/next/src/atomic-storage.js');
+      const {safeImport, backup} = await import('/next/src/model.js');
+      const {openingOverlap, executeTransaction} = await import('/next/src/transactions.js');
+      let store = new PortfolioStorage();
+      await store.initialize();
+      const restore = {confirmedRestore: true, csvImport: null};
+      const model = await store.save(safeImport(data), restore);
+      const {id: positionId, accountId, providerId, coinId} = model.positions[0];
+      await store.saveWalletLink({positionId, accountId, providerId, coinId, network: 'ethereum',
+        instrument: '["ETH","ethereum"]', chain: 'evm', chainId: 1, address: '0x' + 'ab'.repeat(20)},
+        {confirmed: true, expectedRevision: store.revision});
+      const snapshot = () => new Promise(resolve => {
+        const req = store.db.transaction('records').objectStore('records').getAll();
+        req.onsuccess = () => resolve(JSON.stringify(req.result, (_, v) => v instanceof Map ? [...v] : v));
+      });
+      const reject = async (draft, options) => {
+        const before = await snapshot(), revision = store.revision;
+        let failure;
+        try { await store.save(draft, options); } catch (e) { failure = e; }
+        if (!/Einrichtungsnachweis/.test(failure?.message) || before !== await snapshot() || revision !== store.revision)
+          throw Error('Expected atomic rejection of changed setup evidence, got ' + failure);
+      };
+      const buy = {type: 'buy', positionId, date: '2025-01-02', quantity: '1', unitPrice: '2'};
+      const reopen = async (showSmall = model.settings.showSmall) => {
+        store.close();
+        store = new PortfolioStorage();
+        const current = await store.initialize();
+        const record = await readUnverifiedRecord(store.db), raw = JSON.parse(record.raw);
+        if (record.schemaVersion !== 3 || !record.walletLinks.has(positionId) || record.revision.sequence !== store.revision ||
+            current.settings.showSmall !== showSmall || raw.version !== data.version || raw.etfBaseVersion !== data.etfBaseVersion ||
+            openingOverlap(current, buy.date, [positionId]) !== 'overlap-open') throw Error('Lost setup boundary');
+        let failure;
+        try { executeTransaction(current, buy); } catch (e) { failure = e; }
+        if (!/Bestandsnachweis/.test(failure?.message) || current.positions[0].quantityExact !== '1')
+          throw Error('Same-day purchase was not blocked');
+      };
+      const missing = structuredClone(model);
+      delete missing.openingPositions[0].setupObservation;
+      await reject(missing);
+      await reject({...model, openingPositions: []});
+      const changed = structuredClone(model);
+      changed.openingPositions[0].asOf = '2025-01-01';
+      await reject(changed, {csvImport: null});
+      const amount = structuredClone(model);
+      amount.openingPositions[0].quantityExact = amount.positions[0].quantityExact = '3';
+      amount.positions[0].quantity = 3;
+      await reject(amount);
+      await reject(missing, restore);
+      await reject(model, {...restore, importUndo: {version: 1,
+        operation: {kind: 'import', id: 'missing', createdAt: Date.now()}, before: JSON.parse(backup(missing))}});
+      await reopen();
+      const valid = structuredClone(model);
+      executeTransaction(valid, {...buy, date: '2025-04-01'});
+      await store.save(valid, {bookingOperation: {id: 'buy', kind: 'edit'}});
+      await store.undoBooking('buy');
+      await reopen();
+      const settings = {...model.settings, showSmall: !model.settings.showSmall};
+      await store.save({...model, settings});
+      await reopen(settings.showSmall);
+      await store.save(model, restore);
+      await reopen();
+      store.close();
+      return [data.version, data.etfBaseVersion].filter(Boolean).join('/');
+    }, JSON.parse(backup(source)));
+    assert.equal(version, ['7', '8', '10/7', '10/8'][index]);
+    console.log('Linked setup v' + version + ': atomic evidence checks, later buy, Undo, restore and cutoff passed');
+    await isolated.close();
+  }
   const old = await context.newPage(), writer = await context.newPage();
   await Promise.all([old.goto(origin), writer.goto(origin)]);
   const model = journal();
@@ -252,6 +334,11 @@ try {
     await store.save(model, {bookingOperation: {id: 'bad', kind: 'import'}});
     await inject({id: 'bad', raw: JSON.stringify({...JSON.parse(good.raw), walletLinks: links})}, 'booking-undo/bad');
     await reject(() => store.readForBackup(), /Wallet/);
+    const unmarked = JSON.parse(good.raw);
+    delete unmarked.openingPositions.find(row => row.positionId === link.positionId).setupObservation;
+    await inject({id: 'bad', raw: JSON.stringify(unmarked)}, 'booking-undo/bad');
+    await reject(() => store.readForBackup(), /Einrichtungsnachweis/);
+    await reject(() => store.undoBooking('bad'), /Einrichtungsnachweis/);
     const incompatible = JSON.parse(good.raw);
     incompatible.positions[2].notes = 'Netzwerk: Bitcoin';
     await inject({id: 'bad', raw: JSON.stringify(incompatible)}, 'booking-undo/bad');
@@ -310,6 +397,17 @@ try {
         same(original.schemaVersion, data.version === 10 ? 2 : 1);
         const activated = await a.commitWalletLink(db, {link, expectedRevision: original.revision, confirmed: true});
         same(activated.raw, original.raw);
+        if (data.version === 3) {
+          // A new undo must not point to a pre-state without the linked setup.
+          const draft = m.safeImport(data);
+          Object.assign(draft.positions.find(p => p.id === link.positionId), {quantity: 1, quantityExact: '1'});
+          draft.openingPositions.push(initial.openingPositions.find(row => row.positionId === link.positionId));
+          let error;
+          try { await a.commitPortfolioRecord(db, {expectedRevision: activated.revision, raw: m.backup(draft),
+            bookingOperation: {kind: 'edit', id: 'add-setup'}}); } catch (e) { error = e; }
+          if (!/Einrichtungsnachweis/.test(error?.message)) throw Error('Incompatible new Undo: ' + error);
+          same((await a.readPortfolioRecord(db)).revision, activated.revision);
+        }
         const read = await a.readPortfolioRecord(db);
         same(read.walletLinks, [link]);
         same(read.raw, original.raw);
