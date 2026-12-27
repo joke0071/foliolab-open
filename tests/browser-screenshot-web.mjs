@@ -1,7 +1,7 @@
 // SETUP_BINARY=/usr/bin/chromium node tests/browser-screenshot-web.mjs
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {launchScreenshotBrowser} from './screenshot-browser.mjs';
+import {launchScreenshotBrowser,navigateOffline} from './screenshot-browser.mjs';
 import {reply as workerReply} from '../screenshot-worker/src/http.js';
 import service from '../src/screenshot-preview/service.js';
 
@@ -11,7 +11,7 @@ const {cases}=JSON.parse(readFileSync('tests/fixtures/screenshot-v1.json'));
 const fixture=cases.find(c=>c.id==='priceOnly');
 const browser=await launchScreenshotBrowser();
 try{
- const page=await browser.newPage({offline:true,serviceWorkers:'block'});
+ const page=await browser.newPage({serviceWorkers:'block'});
  const errors=[],calls=[],statuses=[];
  page.setDefaultTimeout(7500);
  page.on('pageerror',error=>errors.push(error.message));
@@ -62,7 +62,7 @@ try{
  const panel=page.locator('[data-screenshot-selection]'),comparison=page.locator('#setupComparison');
  const button=name=>panel.getByRole('button',{name,exact:true});
  async function open(){
-  await page.goto(origin+'/');
+  await navigateOffline(page,origin+'/');
   await page.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length);
   await page.locator('#dashboardAddAsset').click();
  }
@@ -77,11 +77,11 @@ try{
   return createWebService()===null && typeof service==='object' && service!==null &&
    Object.isFrozen(service) && !Reflect.ownKeys(service).length;
  }),true);
- const tall=await page.evaluate(async()=>{
+ const tall=Buffer.from(await page.evaluate(async()=>{
   const canvas=new OffscreenCanvas(1080,2400);
   canvas.getContext('2d').fillRect(0,0,1080,2400);
-  return (await (await canvas.convertToBlob()).bytes()).toBase64();
- });
+  return [...new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer())];
+ })).toString('base64');
  async function select(count){
   const before=calls.length;
   const [chooser]=await Promise.all([page.waitForEvent('filechooser'),button('Bilder auswählen').click()]);

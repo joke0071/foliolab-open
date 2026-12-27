@@ -1,12 +1,12 @@
 // SETUP_BINARY=/usr/bin/chromium node tests/browser-screenshot-transport.mjs
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {launchScreenshotBrowser} from './screenshot-browser.mjs';
+import {launchScreenshotBrowser,navigateOffline} from './screenshot-browser.mjs';
 
 const {cases}=JSON.parse(readFileSync(new URL('./fixtures/screenshot-v1.json',import.meta.url)));
 const browser=await launchScreenshotBrowser();
 try{
- const page=await browser.newPage({offline:true,serviceWorkers:'block'});
+ const page=await browser.newPage({serviceWorkers:'block'});
  const unexpected=[];
  page.on('pageerror',()=>unexpected.push('pageerror'));
  await page.route('**/*',route=>{
@@ -19,7 +19,7 @@ try{
   unexpected.push(request.method());
   return route.abort();
  });
- await page.goto('https://preview.invalid/');
+ await navigateOffline(page,'https://preview.invalid/');
  const result=await page.evaluate(async([opening,current,late])=>{
   const {mountSyntheticTransport}=await import('/src/screenshot-preview/transport.js');
   const {blankModel}=await import('/src/model.js');

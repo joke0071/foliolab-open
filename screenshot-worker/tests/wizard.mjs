@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { launchScreenshotBrowser } from '../../tests/screenshot-browser.mjs';
+import { launchScreenshotBrowser, navigateOffline } from '../../tests/screenshot-browser.mjs';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { Miniflare } from 'miniflare';
 import approval from '../platform/approval.js';
@@ -15,7 +15,7 @@ import release from '../../src/screenshot-preview/service.js';
 import { cases, message, sandbox, url } from './support.mjs';
 
 const { host, origin } = new URL(url);
-// Chromium stays offline. Only this fixture supplies an exchange to the real chooser.
+// The chooser runs offline. Only this fixture supplies an exchange to the real chooser.
 const service = `
 import { createWebService } from '/offline/screenshot-web.js';
 Object.defineProperty(navigator, 'onLine', { value: true });
@@ -110,7 +110,7 @@ test('dashboard → web chooser → synthetic Pages → workerd WebEntry and SQL
 
   const browser = await launchScreenshotBrowser();
   t.after(() => browser.close());
-  const page = await browser.newPage({ offline: true, serviceWorkers: 'block' });
+  const page = await browser.newPage({ serviceWorkers: 'block' });
   page.setDefaultTimeout(7500);
   const errors = [], statuses = [], attempts = new Set();
   let assertion;
@@ -147,7 +147,7 @@ test('dashboard → web chooser → synthetic Pages → workerd WebEntry and SQL
     errors.push(req.method());
     return route.abort();
   });
-  await page.goto(origin);
+  await navigateOffline(page, origin);
   await page.waitForFunction(() => performance.getEntriesByName('foliolab-interactive').length);
   const panel = page.locator('[data-screenshot-selection]');
   const button = name => panel.getByRole('button', { name, exact: true });

@@ -2,7 +2,7 @@
 // Only the transport dependency is supplied by the offline origin. The actual
 // entry, wizard, normalization, comparison, source resolution and save run as shipped.
 import assert from 'node:assert/strict';
-import {launchScreenshotBrowser} from './screenshot-browser.mjs';
+import {launchScreenshotBrowser,navigateOffline} from './screenshot-browser.mjs';
 import {readFileSync} from 'node:fs';
 import {verifyW07} from './w07-browser-fixture.mjs';
 
@@ -13,7 +13,7 @@ const {cases}=JSON.parse(readFileSync('tests/fixtures/screenshot-v1.json'));
 const fixture=id=>structuredClone(cases.find(c=>c.id===id).response);
 const browser=await launchScreenshotBrowser();
 async function wizard(width){
- const context=await browser.newContext({viewport:{width,height:820},hasTouch:true,offline:true,serviceWorkers:'block'});
+ const context=await browser.newContext({viewport:{width,height:820},hasTouch:true,serviceWorkers:'block'});
  const p=await context.newPage(),errors=[];
  p.setDefaultTimeout(7500);
  p.on('pageerror',error=>errors.push(error.message));
@@ -60,7 +60,7 @@ async function wizard(width){
   return read();
  };
  try{
-  await p.goto(origin+'/');await p.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length);
+  await navigateOffline(p,origin+'/');await p.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length);
   await p.evaluate(()=>{
    window.probe={calls:[],replies:0,writes:0};
    const put=IDBObjectStore.prototype.put;
