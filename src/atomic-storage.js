@@ -1,6 +1,6 @@
 import {assertLocalBackupFileSize} from './backup-limits.js';
 import {encryptWithBackupPassword,decryptPasswordBackup} from './backup-vault.js';
-import {COMPLETE_BACKUP_KIND,LINKED_BACKUP_VERSION,validateLinkedEvidence,parseLinkedJSON,portableDrivePreferences} from './complete-backup.js';
+import {COMPLETE_BACKUP_KIND,LINKED_BACKUP_VERSION,validateLinkedEvidence,linkedFinancialDigest,parseLinkedJSON,portableDrivePreferences} from './complete-backup.js';
 import {normalizeSavedBookingFilter} from './saved-booking-filter.js';
 import {portableWalletHistory} from './wallet-history-state.js';
 import {retainsObservations} from './holding-observations.js';
@@ -395,7 +395,7 @@ function readRecord(db, {withBackup = false, encrypted = false} = {}) {
           if(record.schemaVersion!==3||!record.raw||record.bookingUndo&&!bookingUndoEntries(record).length)
             throw Error('Kein vollständiger verknüpfter Speicherstand.');
           result.walletLinks=walletLinks;
-          if(operation?.kind==='import'&&snapshot&&Object.keys(snapshot).some(k=>!['raw','id','csvImport'].includes(k)))
+          if(operation?.kind==='import'&&snapshot&&Object.keys(snapshot).some(k=>!['raw','id','csvImport','proof'].includes(k)))
             throw Error('Mehrdeutige Import-Rücknahme.');
         }
         if (operation?.kind !== 'import') return resolve(result);
@@ -407,7 +407,7 @@ function readRecord(db, {withBackup = false, encrypted = false} = {}) {
         samePlan(data,before);
         assertLinkedSetup(data,before,record.walletLinks);
         assertProtection(record,before);
-        resolve({...result, importUndo:{operation, raw:snapshot.raw}});
+        resolve({...result, importUndo:{operation, raw:snapshot.raw,...(encrypted?{proof:snapshot.proof}:{})}});
       } catch (error) { reject(error); }
     };
     tx.onabort = () => reject(failure || tx.error || new Error('Lesetransaktion abgebrochen.'));
@@ -430,6 +430,10 @@ function checkedLinkedRestore(payload){
  const {portfolio,walletLinks,importUndo}=payload;
  const undo=prepareImportedUndo(importUndo,{migrate:false});
  if(undo){
+  // The ordinary attachment path clamps future timestamps. A proof binds
+  // the original operation, so reject clock skew instead of changing it.
+  if(undo.operation.createdAt>Date.now())throw Error('Import-Rücknahme liegt in der Zukunft.');
+  undo.snapshot.proof=importUndo.proof;
   const before=importUndo.before;
   checkUndo(portfolio,undo);
   assertLinkedSetup(portfolio,before,walletLinks);
@@ -438,18 +442,19 @@ function checkedLinkedRestore(payload){
  return undo;
 }
 
+function linkedEconomicData(raw){
+ const data=parseLinkedJSON(raw);
+ if(data.walletHistory)data.walletHistory=portableWalletHistory(data.walletHistory);
+ return data;
+}
+
 export async function encryptLinkedPortfolioBackup(db,{expectedRevision,preferences=null}){
  const options=structuredClone(preferences);
  const {record,walletLinks,importUndo}=await readRecord(db,{withBackup:true,encrypted:true});
  if(record.revision!==expectedRevision)throw Error('Datenstand geändert. Bitte neu laden.');
- const economic=raw=>{
-  const data=parseLinkedJSON(raw);
-  if(data.walletHistory)data.walletHistory=portableWalletHistory(data.walletHistory);
-  return data;
- };
  const payload={kind:COMPLETE_BACKUP_KIND,backupVersion:LINKED_BACKUP_VERSION,
-  createdAt:new Date().toISOString(),portfolio:economic(record.raw),linkCount:walletLinks.length,walletLinks};
- if(importUndo)payload.importUndo={version:1,operation:importUndo.operation,before:economic(importUndo.raw)};
+  createdAt:new Date().toISOString(),portfolio:linkedEconomicData(record.raw),linkCount:walletLinks.length,walletLinks};
+ if(importUndo)payload.importUndo={version:1,operation:importUndo.operation,before:linkedEconomicData(importUndo.raw),proof:importUndo.proof};
  if(options!==null){
   payload.configuration={settings:portableSettings(record.settings),drive:portableDrivePreferences(options.drive),
    ...(Object.hasOwn(options,'savedBookingFilter')?{savedBookingFilter:normalizeSavedBookingFilter(options.savedBookingFilter)}:{})};
@@ -744,6 +749,14 @@ export function commitPortfolioRecord(db, {
           const previousImport = current.csvImport?.state === 'pending' && csvImport?.id === current.csvImport.id
             ? current.priorCSVImport : current.csvImport;
           const undo=removal?.linked?{linked:linkedRemovalReceipt(current.raw,portable)}:{raw:current.raw};
+          // Only a new schema-3 import can issue a proof. Both inputs are
+          // the final bytes in this CAS transaction, including any new batch.
+          if(linked&&operation.kind==='import'&&operation.count!==undefined){
+            const {id,kind,count}=operation,tracked=Boolean(trackImportBatch);
+            undo.proof={version:1,id,kind,count,tracked,
+              beforeDigest:linkedFinancialDigest(linkedEconomicData(current.raw),operation,tracked),
+              afterDigest:linkedFinancialDigest(linkedEconomicData(portable),operation,tracked)};
+          }
           store.put({id:operation.id,...undo,csvImport:previousImport??null},bookingUndoKey(operation.id));
           nextRecord.bookingUndo = {revision:nextRecord.revision, entries:[...retained, operation]};
         } else {

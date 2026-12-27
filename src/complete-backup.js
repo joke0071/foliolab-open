@@ -1,3 +1,5 @@
+import {sourceDigest} from './import-identity.js';
+import {recordImportBatch,previewImportBatchUndo} from './import-batch-undo.js';
 import {retainsObservations} from './holding-observations.js';
 import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
@@ -133,18 +135,22 @@ export function parseLinkedJSON(text){
 
 // Compare the entire JSON state, independent of object member order. A
 // normalized, inferred or dropped field would make an exact restore unsafe.
-function sameJSON(source,checked){
+function equalJSON(source,checked){
  const pending=[[source,checked]];
  while(pending.length){
   const [a,b]=pending.pop();
   if(a===b)continue;
   if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b)||
-     Object.keys(a).length!==Object.keys(b).length)invalidLinked();
+     Object.keys(a).length!==Object.keys(b).length)return false;
   for(const key of Object.keys(a)){
-   if(!own(b,key))invalidLinked();
+   if(!own(b,key))return false;
    pending.push([a[key],b[key]]);
   }
  }
+ return true;
+}
+function sameJSON(source,checked){
+ if(!equalJSON(source,checked))invalidLinked();
 }
 
 // Check only actual new connection values. Do not edit legacy wallet or
@@ -186,6 +192,68 @@ function checkEconomicData(data,links){
  const model=safeImport(data);
  validateWalletLinks(model,links);
  sameJSON(data,JSON.parse(backup(model,{includeHistory:true})));
+ return model;
+}
+
+// Consistency only, not authentication. The same portable JSON feeds the
+// import transaction and encrypted backup. Preserve array order and all
+// financial fields, including the underlying version. Only the independently
+// checked ETF plan and its protection wrapper can be rebased on retained Undo.
+export function linkedFinancialDigest(data,operation,tracked){
+ let state=data;
+ if(data.version===ETF_DATA_VERSION){
+  const {etfBaseVersion,etfPlan,...base}=data;
+  state={...base,version:etfBaseVersion};
+ }
+ return sourceDigest(JSON.stringify([1,operation,tracked,state],(_,value)=>
+  plain(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value));
+}
+
+function checkImportProof({proof,operation,before},after){
+ if(!plain(proof))throw Error('Fehlender Konsistenznachweis der aktiven Import-Rücknahme. Wallet-Backup nicht möglich.');
+ if(!plain(before)||before.walletHistory?.pending?.length||after.walletHistory?.pending?.length||
+    Object.keys(proof).length!==7||proof.version!==1||typeof proof.tracked!=='boolean'||
+    !Number.isSafeInteger(operation.count)||operation.count<0||operation.kind!=='import'||
+    proof.id!==operation.id||proof.kind!==operation.kind||proof.count!==operation.count||
+    proof.beforeDigest!==linkedFinancialDigest(before,operation,proof.tracked)||
+    proof.afterDigest!==linkedFinancialDigest(after,operation,proof.tracked))invalidLinked();
+}
+
+function importContent({version,csvSourceState,...model}){
+ // Recording an empty batch alone must not manufacture an Undo.
+ const {batches,...sources}=csvSourceState??{version:1,bindings:[],links:[]};
+ return {...model,csvSourceState:sources};
+}
+
+// Validate only the active import. Older batches may already be non-reversible.
+// The writer timestamps the batch before it creates the Undo operation.
+function checkLinkedImport(before,after,operation,tracked){
+ const prior=before.csvSourceState?.batches??[],current=after.csvSourceState?.batches??[];
+ if(prior.some(batch=>batch.id===operation.id)||equalJSON(importContent(before),importContent(after)))invalidLinked();
+ if(!tracked){
+  // W07 and untracked imports do not append a batch.
+  if(operation.count!==after.bookings.length-before.bookings.length)invalidLinked();
+  sameJSON(before.csvSourceState?.batches,after.csvSourceState?.batches);
+  return;
+ }
+ const batch=current.at(-1);
+ if(current.length!==prior.length+1||batch.id!==operation.id||batch.count!==operation.count||
+    batch.at>operation.createdAt)invalidLinked();
+ if(operation.bookingId!==undefined&&(!after.bookings.some(b=>b.id===operation.bookingId)||
+    before.bookings.some(b=>b.id===operation.bookingId)))invalidLinked();
+ // recordImportBatch assigns version and csvSourceState on its draft only.
+ const replay=recordImportBatch(before,{...after},{id:operation.id,createdAt:batch.at});
+ sameJSON(current,replay.csvSourceState.batches);
+ // A valid blocked batch still supports full Undo. Where selective Undo is
+ // available, both paths must agree on pre-existing balances and FIFO costs.
+ const {draft}=previewImportBatchUndo(after,operation.id);
+ if(!draft)return;
+ const positions=new Map(draft.positions.map(p=>[p.id,p]));
+ for(const p of before.positions){
+  const restored=positions.get(p.id);
+  if(!restored||restored.quantityExact!==p.quantityExact||restored.costBasisExact!==p.costBasisExact||
+     restored.realizedPnLExact!==p.realizedPnLExact)invalidLinked();
+ }
 }
 
 export function validateLinkedEvidence(payload){
@@ -196,12 +264,13 @@ export function validateLinkedEvidence(payload){
     kind!==COMPLETE_BACKUP_KIND||backupVersion!==LINKED_BACKUP_VERSION||
     typeof createdAt!=='string'||!Number.isFinite(Date.parse(createdAt))||new Date(createdAt).toISOString()!==createdAt||
     !Array.isArray(walletLinks)||!walletLinks.length||walletLinks.length>5000||walletLinks.length!==linkCount)invalidLinked();
- checkEconomicData(portfolio,walletLinks);
+ const afterModel=checkEconomicData(portfolio,walletLinks);
  if(importUndo!==undefined){
-  if(!plain(importUndo)||Object.keys(importUndo).length!==3||importUndo.version!==1||
-     !plain(importUndo.operation)||Object.keys(importUndo.operation).some(key=>
+  if(!plain(importUndo)||Object.keys(importUndo).some(key=>!['version','operation','before','proof'].includes(key))||
+     importUndo.version!==1||!plain(importUndo.operation)||Object.keys(importUndo.operation).some(key=>
       !['kind','id','createdAt','count','immediate','bookingId'].includes(key)))invalidLinked();
-  checkEconomicData(importUndo.before,walletLinks);
+  checkImportProof(importUndo,portfolio);
+  const beforeModel=checkEconomicData(importUndo.before,walletLinks);
   const {before,operation}=importUndo;
   rejectConnectionCopies(operation,walletLinks);
   // W07 itself is an import with zero bookings and can append evidence.
@@ -209,10 +278,7 @@ export function validateLinkedEvidence(payload){
   if(!retainsObservations(before,portfolio))invalidLinked();
   if(operation.count!==0||portfolio.bookings.length!==before.bookings.length)
    sameJSON(portfolio.holdingObservations,before.holdingObservations);
-  const old=before.csvSourceState?.batches??[],current=portfolio.csvSourceState?.batches??[];
-  sameJSON(old,current.slice(0,old.length));
-  if(current.length!==old.length&&(current.length!==old.length+1||current.at(-1).id!==operation.id))
-   invalidLinked();
+  checkLinkedImport(beforeModel,afterModel,operation,importUndo.proof.tracked);
  }
  if(configuration!==undefined){
   const {settings,drive,savedBookingFilter}=configuration;

@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {backup,blankModel,createPosition,safeImport} from '../src/model.js';
 import {openLinkedPortfolioBackup,restoreLinkedPortfolioBackup} from '../src/atomic-storage.js';
-import {COMPLETE_BACKUP_KIND,createCompleteBackup,unpackCompleteBackup,parseLinkedJSON} from '../src/complete-backup.js';
+import {COMPLETE_BACKUP_KIND,createCompleteBackup,unpackCompleteBackup,parseLinkedJSON,linkedFinancialDigest} from '../src/complete-backup.js';
 import {configureBackupPassword,decryptPasswordBackup,encryptWithBackupPassword} from '../src/backup-vault.js';
 import {encryptBackup,decryptBackup} from '../src/crypto-backup.js';
 import {dbMock} from './backup-vault-db-fixture.mjs';
-import {fixture,password,plan} from './w05-backup-fixture.mjs';
+import {fixture,password,plan,sharedFixture} from './w05-backup-fixture.mjs';
 import {journal} from './w07-fixture.mjs';
+import {recordImportBatch} from '../src/import-batch-undo.js';
 import {setArchivePresentation} from '../src/booking-history.js';
 import {ethereumBridgeFixture} from './kraken-ethereum-bridge-fixture.mjs';
 import {prepareKrakenEthereumBridge} from '../src/kraken-ethereum-bridge.js';
@@ -23,10 +24,18 @@ function payload(portfolio,walletLinks){
  return {kind:COMPLETE_BACKUP_KIND,backupVersion:2,createdAt:new Date().toISOString(),
   portfolio,walletLinks,linkCount:walletLinks.length};
 }
+// Test-only authenticated inputs. Real issuance is exercised via IndexedDB.
+function proven(value,tracked=false){
+ const {operation,before}=value.importUndo,{id,kind,count}=operation;
+ value.importUndo.proof={version:1,id,kind,count,tracked,
+  beforeDigest:linkedFinancialDigest(before,operation,tracked),
+  afterDigest:linkedFinancialDigest(value.portfolio,operation,tracked)};
+ return value;
+}
 function example(){
  const {draft,before,walletLinks}=fixture();
- return {...payload(wrapped(draft,plan),walletLinks),importUndo:{version:1,
-  operation:{id:'synthetic',createdAt:Date.now(),kind:'import'},before:wrapped(before,plan)}};
+ return proven({...payload(wrapped(draft,plan),walletLinks),importUndo:{version:1,
+  operation:{id:'synthetic',count:1,createdAt:Date.now(),kind:'import'},before:wrapped(before,plan)}});
 }
 
 test('encrypted v2 envelope preserves v3–8 and v10 without economic nesting, ETH bridge and NEAR exact',async()=>{
@@ -73,9 +82,88 @@ test('the zero-booking W07 operation may add dated observations to its pre-state
  const {before,base,walletLinks}=fixture();
  const original={...payload(wrapped(before,plan),walletLinks),importUndo:{version:1,
   operation:{id:'observed',count:0,createdAt:Date.now(),kind:'import'},before:wrapped(base,plan)}};
- assert.deepEqual(await open(original),original);
+ assert.deepEqual(await open(proven(original)),original);
  original.importUndo.operation.count=1;
  await assert.rejects(open(original));
+});
+
+test('linked Undo replays the new receipt, including blocked imports, without rewriting earlier batches',async()=>{
+ const operation={id:'tracked',count:1,kind:'import',createdAt:Date.now()};
+ for(const blocked of [undefined,'shared','unsupported']){
+  const {before,draft,walletLinks}=fixture();
+  const old={id:'older',at:operation.createdAt-10,count:0,blocked:'unsupported'};
+  before.version=6;
+  before.csvSourceState={version:1,bindings:[],links:[],batches:[old]};
+  if(blocked==='shared')draft.bookings.at(-1).notes='synthetic change';
+  if(blocked==='unsupported')delete draft.bookings[0].importSource;
+  const after=recordImportBatch(before,safeImport(stored(draft)),{id:operation.id,createdAt:operation.createdAt-1});
+  const value={...payload(wrapped(after,plan),walletLinks),importUndo:{version:1,operation,before:wrapped(before,plan)}};
+  proven(value,true);
+  assert.equal(value.portfolio.csvSourceState.batches[1].blocked,blocked);
+  assert.deepEqual(await open(value),value);
+  for(const alter of [
+   p=>p.portfolio.csvSourceState.batches[0].count++,
+   p=>p.portfolio.csvSourceState.batches[1].at=operation.createdAt+1,
+   p=>p.portfolio.csvSourceState.batches[1]={id:operation.id,at:operation.createdAt-1,count:1,
+    blocked:blocked==='shared'?'unsupported':'shared'},
+   p=>delete p.importUndo.operation.count,
+   p=>p.importUndo.operation.bookingId='unknown',
+  ]){
+   const bad=structuredClone(value);
+   alter(bad);
+   proven(bad,true); // the canonical receipt must still agree independently
+   await assert.rejects(open(bad),/mehrdeutig/);
+  }
+ }
+});
+
+test('a receipt alone cannot justify a no-op, and an untracked import cannot undo an identical state',async()=>{
+ const value=example();
+ value.portfolio=structuredClone(value.importUndo.before);
+ value.importUndo.operation.count=0;
+ proven(value);
+ await assert.rejects(open(value),/mehrdeutig/);
+ const model=safeImport(value.portfolio);
+ const after=recordImportBatch(model,structuredClone(model),value.importUndo.operation);
+ value.portfolio=stored(after);
+ proven(value,true);
+ await assert.rejects(open(value),/mehrdeutig/);
+});
+
+test('six-file shared receipt alone cannot bind historical price or quantity',async()=>{
+ const {before,draft,walletLinks,price,quantity}=sharedFixture();
+ const operation={id:'six',count:6,kind:'import',createdAt:Date.now()};
+ const replay=prior=>JSON.parse(backup(recordImportBatch(safeImport(prior),safeImport(draft),operation),{includeHistory:true}));
+ const portfolio=replay(before);
+ const receipt=portfolio.csvSourceState.batches;
+ assert.deepEqual(receipt,[{id:'six',at:operation.createdAt,count:6,blocked:'shared'}]);
+ const value=proven({...payload(portfolio,walletLinks),importUndo:{version:1,operation,before}},true);
+ assert.deepEqual(await open(value),value);
+ for(const changed of [price,quantity]){
+  assert.deepEqual(replay(changed).csvSourceState.batches,receipt);
+  await assert.rejects(open({...value,importUndo:{...value.importUndo,before:changed}}),/mehrdeutig/);
+ }
+ const {proof}=value.importUndo;
+ const reordered=Object.fromEntries(Object.entries(before).reverse());
+ assert.equal(linkedFinancialDigest(reordered,operation,true),proof.beforeDigest);
+ for(const change of [
+  p=>delete p.importUndo.proof,p=>p.importUndo.proof.version++,
+  p=>p.importUndo.proof.extra=1,p=>p.importUndo.proof.tracked=false,
+  p=>p.importUndo.proof.afterDigest=p.importUndo.proof.beforeDigest,
+  p=>p.importUndo.operation.count=p.importUndo.proof.count=888,
+  p=>p.importUndo.operation.createdAt++,p=>p.portfolio.csvSourceState.batches.pop(),
+  p=>p.portfolio.positions[0].notes='changed',p=>p.importUndo.before.positions[0].notes='changed'
+ ]){
+  const bad=structuredClone(value);
+  change(bad);
+  await assert.rejects(open(bad),/mehrdeutig|Konsistenznachweis/);
+ }
+ const missing=structuredClone(value);
+ missing.portfolio.csvSourceState.batches.pop();
+ await assert.rejects(open(proven(missing,true)),/mehrdeutig/);
+ const untracked=example();
+ untracked.importUndo.operation.count=888;
+ await assert.rejects(open(proven(untracked)),/mehrdeutig/);
 });
 
 test('legacy complete v1 and both encrypted formats remain readable, deep regular v3 revisions preserved',async()=>{

@@ -1,3 +1,5 @@
+import {fixture as shared} from './shared-import-fixture.mjs';
+import {readSharedImportFiles,previewSharedImport,confirmSharedImport} from '../src/shared-import.js';
 import {blankModel,backup,safeImport} from '../src/model.js';
 import {prepareHoldings,compareHoldingUpdates,prepareHoldingUpdates} from '../src/setup-holdings.js';
 import {journal,proposal,token,isin,csv} from './w07-fixture.mjs';
@@ -25,4 +27,28 @@ export function fixture(){
  const {draft,count}=planBookingFileSelection(before,[file],{accounts:{},transfers:{}});
  if(count!==1)throw Error('Missing CSV booking');
  return {setup,base,before,draft,walletLinks};
+}
+
+export function sharedFixture(){
+ const {m,files,choices}=shared(),{before,walletLinks}=fixture();
+ for(const key of ['providers','accounts','positions','openingPositions'])before[key].push(...m[key]);
+ before.walletHistory=m.walletHistory;
+ const portable=model=>JSON.parse(backup(model,{includeHistory:true}));
+ const original=portable(before),model=safeImport(original);
+ const sources=readSharedImportFiles([0,2,4,6,8,9].map(i=>files[i]));
+ const review=previewSharedImport(model,sources,choices);
+ const draft=confirmSharedImport(model,sources,choices,review,{confirmed:true,backupConfirmed:true});
+ // Keep IDs and a valid journal, changing only the unrelated earlier purchase.
+ function changed(quantity,unitPrice){
+  const data=structuredClone(original),amountEUR=quantity*unitPrice;
+  const position=data.positions[0];
+  Object.assign(position,{quantity:quantity-1,quantityExact:String(quantity-1)});
+  Object.assign(data.bookings.find(b=>b.type==='buy'),{quantity,quantityExact:String(quantity),
+   unitPrice,amountEUR,amountExactEUR:String(amountEUR)});
+  const {postings}=data.journalEntries.find(j=>j.type==='buy');
+  Object.assign(postings.find(p=>p.role==='asset'),{quantityDeltaExact:String(quantity),amountBookEURExact:String(amountEUR)});
+  postings.find(p=>p.role==='clearing').amountBookEURExact=String(-amountEUR-3);
+  return portable(safeImport(data));
+ }
+ return {before:original,draft:portable(draft),walletLinks,price:changed(11,40),quantity:changed(10,30)};
 }

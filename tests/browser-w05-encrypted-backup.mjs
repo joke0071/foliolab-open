@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
 import {backup} from '../src/model.js';
-import {fixture,plan,password} from './w05-backup-fixture.mjs';
+import {fixture,plan,password,sharedFixture} from './w05-backup-fixture.mjs';
 
 const origin='http://127.0.0.1:4173';
 const old={sw664:'9fcd74691f635ac48e7e9b9590f0a08b395be5df',kernel:'442ecec890db40caaeff093f164dd915621cc32d'};
@@ -172,7 +172,12 @@ async function pristineTests({text,inner,withOptions}){
   try{await restoreFirst();}catch(e){error=e;}
   if(!error)throw Error('Marked target accepted null');
   same(await state(),previous);
+  const selective=b.previewImportBatchUndo(m.safeImport(JSON.parse(record.raw)),'batch').draft;
+  const economics=data=>[data.bookings.length,data.positions[0].quantityExact,data.positions[0].costBasisExact];
+  same(economics(selective),[2,'10','302.727272727272727273']);
   const undone=await a.undoPortfolioBooking(store.db,{operationId:'batch',expectedRevision:1});
+  same(undone.revision,2);
+  same(economics(JSON.parse(undone.raw)),economics(selective));
   same(JSON.parse(undone.raw),inner.importUndo.before);
   same(undone.walletLinks,inner.walletLinks);
  },{inner,winner});
@@ -203,13 +208,160 @@ async function pristineTests({text,inner,withOptions}){
  console.log('PASS post-commit marker quota: confirmedActive rev1 retained, marker recovered on reopen without a second write to the portfolio');
 }
 
+async function sourcePage(id){
+ const source=await tab();
+ source.disconnect();
+ await source.page.evaluate(async id=>{
+  await v.configureBackupPassword(password,password);
+  const key='booking-undo/'+id;
+  const read=()=>new Promise(resolve=>{
+   const store=db.transaction('records').objectStore('records'),keys=store.getAllKeys(),rows=store.getAll();
+   rows.onsuccess=()=>resolve(JSON.stringify([keys.result,rows.result],(_,v)=>v instanceof Map?[...v]:v));
+  });
+  window.readUndo=async()=>{
+   const [keys,rows]=JSON.parse(await read());
+   return rows[keys.indexOf(key)];
+  };
+  window.inject=(value,key='portfolio')=>new Promise((resolve,reject)=>{
+   const tx=db.transaction('records','readwrite');
+   tx.objectStore('records').put(value,key);
+   tx.oncomplete=resolve;tx.onabort=reject;
+  });
+  window.refuse=async (action,pattern=/mehrdeutig|Konsistenznachweis/)=>{
+   const previous=await read();
+   let failure;
+   try{await action();}catch(e){failure=e;}
+   if(!pattern.test(failure?.message))throw Error(id+' expected refusal, got '+failure);
+   same(await read(),previous);
+  };
+  // Damage the local source, then seal the same discrepancy separately.
+  // Each failed operation must leave every IDB key, byte and revision intact.
+  window.checkDamage=async (inner,changes,expectedRevision)=>{
+   const original=await a.readUnverifiedRecord(db),saved=await read(),receipt=await readUndo();
+   for(const change of changes){
+    const bad=structuredClone(inner);
+    change(bad);
+    const changed=structuredClone(receipt);
+    if(bad.importUndo.proof)changed.proof=bad.importUndo.proof;
+    else delete changed.proof;
+    if(JSON.stringify(bad.importUndo.before)!==JSON.stringify(inner.importUndo.before))
+     changed.raw=JSON.stringify(bad.importUndo.before,null,2);
+    if(JSON.stringify(changed)!==JSON.stringify(receipt))await inject(changed,key);
+    else{
+     const record=structuredClone(original);
+     record.bookingUndo.entries[0]=bad.importUndo.operation;
+     if(JSON.stringify(bad.portfolio)!==JSON.stringify(inner.portfolio))record.raw=JSON.stringify(bad.portfolio,null,2);
+     await inject(record,'portfolio');
+    }
+    await refuse(()=>a.encryptLinkedPortfolioBackup(db,{expectedRevision}));
+    await inject(receipt,key);await inject(original,'portfolio');
+    same(await read(),saved);
+    const text=await v.encryptWithBackupPassword(JSON.stringify(bad));
+    await refuse(()=>a.openLinkedPortfolioBackup(text,password));
+    await refuse(()=>a.restoreLinkedPortfolioBackup(db,{text,password,expectedRevision,confirmedRestore:true}));
+   }
+  };
+ },id);
+ return source.page;
+}
+
+async function proofRoundTrip({before,draft,walletLinks,price,quantity},id,count,tracked){
+ const source=await sourcePage(id);
+ const files=await source.evaluate(async ({before,draft,walletLinks,price,quantity,id,count,tracked,plan})=>{
+  let r=await a.commitPortfolioRecord(db,{expectedRevision:null,raw:JSON.stringify(before),settings:m.defaultSettings()});
+  const connect=async()=>{
+   for(const link of walletLinks)r=await a.commitWalletLink(db,{expectedRevision:r.revision,link,confirmed:true});
+  };
+  if(id!=='legacy')await connect();
+  r=await a.commitPortfolioRecord(db,{expectedRevision:r.revision,raw:JSON.stringify(draft),confirmedActive:true,
+   trackImportBatch:tracked,settings:r.settings,csvImport:null,bookingOperation:{kind:'import',id,count}});
+  const receipt=await readUndo(),seal=()=>a.encryptLinkedPortfolioBackup(db,{expectedRevision:r.revision});
+  if(id==='legacy'){
+   same(receipt.proof,undefined);
+   await connect();
+   same(await readUndo(),receipt);
+  }else{
+   const proof=receipt.proof;
+   same([proof.version,proof.kind,proof.id,proof.count,proof.tracked],[1,'import',id,count,tracked]);
+   if(proof.beforeDigest===proof.afterDigest)throw Error('Missing independent states');
+   const plain=await a.readPortfolioBackupRecord(db);
+   if(JSON.stringify(plain).includes('beforeDigest')||JSON.stringify(plain).includes('afterDigest'))throw Error('Proof leaked');
+   const inner=await a.openLinkedPortfolioBackup(await seal(),password);
+   same(inner.importUndo.proof,proof);
+   same(inner.importUndo.before,JSON.parse(receipt.raw));
+   if(id==='shared'){
+    const [batch]=inner.portfolio.csvSourceState.batches;
+    same([batch.id,batch.count,batch.blocked],[id,6,'shared']);
+    const economy=p=>[p.positions[0].quantityExact,p.positions[0].costBasisExact];
+    same(economy(inner.importUndo.before),['10','302.727272727272727273']);
+    same(economy(price),['10','402.727272727272727273']);
+    same(economy(quantity),['9','272.7']);
+   }else{
+    same(inner.portfolio.csvSourceState?.batches,undefined);
+    same(inner.portfolio.holdingObservations.length,2);
+   }
+   const changes=[p=>p.importUndo.operation.count=888,p=>delete p.importUndo.proof,
+    p=>p.importUndo.proof.beforeDigest=p.importUndo.proof.afterDigest];
+   if(id==='shared')changes.push(p=>p.importUndo.before=price,p=>p.importUndo.before=quantity,
+    p=>p.portfolio.csvSourceState.batches.pop(),
+    p=>{p.portfolio.csvSourceState.batches.pop();p.importUndo.operation.count=888;});
+   await checkDamage(inner,changes,r.revision);
+  }
+  plan.accountId=before.positions[0].accountId;
+  r=await a.commitETFPlan(db,{expectedRevision:r.revision,plan,confirmed:true});
+  const rebased=await readUndo();
+  same(rebased.proof,receipt.proof);
+  same(JSON.parse(rebased.raw).etfPlan,plan);
+  if(id==='legacy'){
+   await refuse(seal,/Konsistenznachweis/);
+   same(await readUndo(),rebased);
+   r=await a.undoPortfolioBooking(db,{expectedRevision:r.revision,operationId:id});
+   same(r.raw,rebased.raw);
+   same((await a.openLinkedPortfolioBackup(await seal(),password)).importUndo,undefined);
+   return null;
+  }
+  const text=await seal(),inner=await a.openLinkedPortfolioBackup(text,password);
+  same(inner.portfolio.etfPlan,plan);
+  same(inner.importUndo.proof,receipt.proof);
+  return {text,inner};
+ },{before,draft,walletLinks,price,quantity,id,count,tracked,plan});
+ if(!files)return;
+ const target=await tab(true);
+ target.disconnect();
+ const reopened=await target.page.evaluate(async ({text,inner})=>{
+  let store=new s.PortfolioStorage();
+  await store.initialize({deferNew:true});
+  same(store.revision,null);
+  await a.restoreLinkedPortfolioBackup(store.db,{text,password,confirmedRestore:true,expectedRevision:null});
+  store.close();
+  store=new s.PortfolioStorage();
+  await store.initialize({deferNew:true});
+  same(store.revision,1);
+  await v.configureBackupPassword(password,password);
+  const again=await a.encryptLinkedPortfolioBackup(store.db,{expectedRevision:1});
+  const result=await a.openLinkedPortfolioBackup(again,password);
+  const undone=await a.undoPortfolioBooking(store.db,{expectedRevision:1,operationId:inner.importUndo.operation.id});
+  same(undone.revision,2);
+  same(undone.walletLinks,inner.walletLinks);
+  return {result,before:JSON.parse(undone.raw)};
+ },files);
+ assert.deepEqual(reopened.result.importUndo,files.inner.importUndo);
+ assert.deepEqual(reopened.result.portfolio,files.inner.portfolio);
+ assert.deepEqual(reopened.before,files.inner.importUndo.before);
+}
+
 try{
  console.log('Chromium',browser.version());
- const {before,draft,walletLinks}=fixture();
- const source=await tab(),target=await tab();
- source.disconnect();
- const files=await source.page.evaluate(async ({before,draft,walletLinks,plan})=>{
-  await v.configureBackupPassword(password,password);
+ await proofRoundTrip(sharedFixture(),'shared',6,true);
+ console.log('PASS six-file shared count 6: historical price/quantity, absent batch, count 888, missing/changed proof refused on export/open/restore with identical IDB; ETF rebase, fresh rev1, restart, re-export, Undo rev2');
+ const {base,before,draft,walletLinks}=fixture();
+ const portable=model=>JSON.parse(backup(model));
+ await proofRoundTrip({before:portable(base),draft:portable(before),walletLinks},'w07',0,false);
+ console.log('PASS W07 count 0 without batch, unchanged proof across plan save, fresh rev1, restart, re-export and Undo rev2');
+ await proofRoundTrip({before:portable(before),draft:portable(draft),walletLinks},'legacy',1,true);
+ console.log('PASS legacy local import: link/ETF do not issue proof, export refused, local Undo exact, no-Undo export allowed');
+ const source=await sourcePage('batch'),target=await tab();
+ const files=await source.evaluate(async ({before,draft,walletLinks,plan})=>{
   let r=await a.commitPortfolioRecord(db,{expectedRevision:null,raw:before,settings:{
    ...m.defaultSettings(),showSmall:false,alphaVantageKey:'synthetic-source-option'}});
   for(const link of walletLinks)r=await a.commitWalletLink(db,{expectedRevision:r.revision,link,confirmed:true});
@@ -237,13 +389,31 @@ try{
   corrupt.importUndo.operation.id='wrong-batch';
   const mismatch=await v.encryptWithBackupPassword(JSON.stringify(corrupt));
   const duplicate=await v.encryptWithBackupPassword(JSON.stringify(inner).replace('"address":','"address":"ignored","address":'));
-  const inject=record=>new Promise((resolve,reject)=>{
-   const tx=db.transaction('records','readwrite');
-   tx.objectStore('records').put(record,'portfolio');
-   tx.oncomplete=resolve;
-   tx.onabort=reject;
-  });
   const original=await a.readUnverifiedRecord(db);
+  same((await readUndo()).proof,inner.importUndo.proof);
+  const lost=structuredClone(inner.importUndo.before);
+  lost.bookings=[];lost.journalEntries=[];
+  Object.assign(lost.positions[0],{quantity:0,quantityExact:'0',costBasisEUR:null,costBasisExact:null,
+   realizedPnLEUR:null,realizedPnLExact:null});
+  const price=structuredClone(inner.importUndo.before);
+  Object.assign(price.bookings.find(row=>row.type==='buy'),{unitPrice:40,amountEUR:440,amountExactEUR:'440'});
+  const buy=price.journalEntries.find(row=>row.type==='buy');
+  buy.postings.find(p=>p.role==='asset').amountBookEURExact='440';
+  buy.postings.find(p=>p.role==='clearing').amountBookEURExact='-443';
+  const prior=JSON.parse(m.backup(m.safeImport(price)));
+  same([prior.positions[0].quantityExact,prior.positions[0].costBasisExact],['10','402.727272727272727273']);
+  const mutations={
+   lost:p=>p.importUndo.before=lost,
+   price:p=>p.importUndo.before=prior,
+   missingCosts:p=>Object.assign(p.importUndo.before.positions[0],
+    {costBasisEUR:null,costBasisExact:null,realizedPnLEUR:null,realizedPnLExact:null}),
+   identical:p=>p.importUndo.before=p.portfolio,
+   unknown:p=>p.portfolio.csvSourceState.batches[0].bookings[0]='unknown',
+   count:p=>p.importUndo.operation.count=888,
+   proof:p=>p.portfolio.csvSourceState.batches[0].proof='0'.repeat(64),
+   bindings:p=>p.portfolio.csvSourceState.batches[0].bindings=[],
+  };
+  await checkDamage(inner,Object.values(mutations),r.revision);
   await inject({...original,raw:original.raw.replace('{','{"version":9,')});
   let error;
   try{await seal();}catch(e){error=e;}
@@ -252,6 +422,7 @@ try{
   return {text,withOptions,inner,mismatch,duplicate};
  },{before:backup(before),draft:backup(draft),walletLinks,plan});
  assert.equal(JSON.parse(files.text).format,'foliolab-open-encrypted-v2');
+ console.log('PASS lost history, changed price, missing costs, identical states, unknown booking, count, proof and bindings refused on export/open/restore with exact IDB state');
  console.log('PASS schema 3, ETH + BTC HD, v10/8/6 CSV, Undo, no connection data in economic outputs');
  await target.page.evaluate(async text=>{
   for(const version of ['sw664','kernel']){
