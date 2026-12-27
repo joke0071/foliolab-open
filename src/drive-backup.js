@@ -22,7 +22,7 @@ let checkedFolder=null,listedBackups=null,choice=null,creating=false;
 let statusMessage='',statusError=false;
 // Connection notices and list refreshes do not change the last backup outcome.
 const FAILED_BACKUP='Letzter Sicherungsversuch fehlgeschlagen.';
-let lastBackupFailed=false;
+let lastBackupFailed=false,autoPausedForChoice=false;
 const offline=()=>window.navigator?.onLine===false;
 const hasToken=()=>Boolean(accessToken)&&Date.now()<tokenExpires;
 const canConnect=()=>!busy&&!connecting&&!offline()&&Boolean(prefs.clientId)&&get('driveClientId').value.trim()===prefs.clientId;
@@ -387,7 +387,7 @@ async function backup(automatic=false){
   catch(error){checkedFolder=null;renderList(null,'Backup-Ordner muss erneut geprüft werden.');throw error;}
   await verify();
   await createFile(target.id,encrypted);confirmedUpload=true;
-  lastBackupFailed=false;
+  lastBackupFailed=false;autoPausedForChoice=false;
   if(prefs.mode==='start')initialAutoDone=true;
   prefs.lastBackupAt=new Date().toISOString();
   prefs.cleanupPending=false;
@@ -405,12 +405,15 @@ async function backup(automatic=false){
   }
   status(message);
  }catch(error){
+  // A revoked choice needs an explicit manual attempt before automatic
+  // triggers (visibility, online, checkDue) may submit another backup.
+  if(error.code==='BACKUP_CHOICE_CHANGED')autoPausedForChoice=true;
   lastBackupFailed=!confirmedUpload;
   status((confirmedUpload?'Backup hochgeladen. Abschlussprüfung fehlgeschlagen: ':'Backup fehlgeschlagen: ')+error.message,true);
  }finally{busy=false;updateUi();}
 }
 async function maybeAuto(){
- if(!backend||!due()||!listedBackups)return;
+ if(!backend||autoPausedForChoice||!due()||!listedBackups)return;
  await backup(true);
 }
 async function inspectSelectedDriveBackup(){

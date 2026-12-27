@@ -10,7 +10,7 @@ const labels=Object.freeze({
  etherscanKey:'Etherscan API-Schlüssel',binplorerKey:'Binplorer API-Schlüssel',
  solanaRpc:'Solana RPC-Adresse'
 });
-export function installCredentialVisibility(root=document){
+export function installCredentialVisibility(root=document,{maskOnReset=false}={}){
  const inputs=root.querySelectorAll('input[type="password"], input[data-secret-input], #solanaRpc');
  const doc=root.ownerDocument||root;
  let sequence=0;
@@ -36,6 +36,7 @@ export function installCredentialVisibility(root=document){
    button.innerHTML=svg(show?'eye-off':'eye',19);
   };
   update(false);
+  if(maskOnReset)input.form?.addEventListener('reset',()=>update(false));
   // Revealing an unfinished draft must not blur it and trigger an existing
   // change/autosave handler. Keyboard navigation remains native and available.
   const keepInputFocus=event=>{if(doc.activeElement===input)event.preventDefault();};

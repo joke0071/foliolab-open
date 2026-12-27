@@ -4779,6 +4779,10 @@ async function refreshSources(attempt=null){
 }
 const FULL_BACKUP_OPTION='foliolab-open-backup-include-configuration-v1';
 const HISTORY_BACKUP_OPTION='foliolab-open-backup-include-history-v1';
+let backupChoiceRevision=0;
+function changedBackupChoice(){
+ return Object.assign(Error('Backup-Auswahl geändert. Bitte die Auswahl prüfen und erneut manuell sichern.'),{code:'BACKUP_CHOICE_CHANGED'});
+}
 function includeBackupConfiguration(){return $('fullBackupIncludeSettings')?.checked===true;}
 function readDriveConfig(){
  let prefs={};try{prefs=JSON.parse(localStorage.getItem('foliolab-open-drive-backup-settings-v1')||'{}')}catch{}
@@ -4908,6 +4912,7 @@ async function downloadBackup({rollback=false}={}){
  if(rollback&&linked)throw Error('Für die Rückfallsicherung der Wallet-Verbindungen zuerst ein Backup-Passwort einrichten.');
  const data=await plainExport(rollback?'migration':'json',verify);
  offerFile(localJSONBackupFile(JSON.stringify(data,null,2)),`foliolab-backup-${new Date().toISOString().slice(0,10)}.json`);
+ if(rollback)return;
  if(!linked)backupDone();
  notify('JSON-Export erstellt. '+PLAIN_BACKUP_NOTICE);
 }
@@ -4932,13 +4937,13 @@ async function encryptedPortfolio({drive=false,rollback=false}={}){
  }
  await verify();
  if(included!==includeBackupConfiguration()||history!==$('fullBackupIncludeHistory').checked)
-  throw Error('Backup-Auswahl geändert. Bitte erneut sichern.');
+  throw changedBackupChoice();
  return json;
 }
 async function exportEncryptedFile(options){
  const json=await encryptedPortfolio(options);
  offerFile(localJSONBackupFile(json),`foliolab-verschluesselt-${new Date().toISOString().slice(0,10)}.json`);
- backupDone();
+ if(!options?.rollback)backupDone();
 }
 function linkedRestoreHint(count){
  return count===0?'Dieses Backup enthält keine Wallet-Verbindungen. Alle vorhandenen Wallet-Verbindungen auf diesem Gerät gehen verloren.':
@@ -5360,6 +5365,8 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
   });
   const fullOption=$('fullBackupIncludeSettings');
   const historyOption=$('fullBackupIncludeHistory');
+  // Even a change followed by a reversal invalidates an in-flight upload.
+  for(const option of [fullOption,historyOption])option.addEventListener('change',()=>backupChoiceRevision++);
   historyOption.checked=localStorage.getItem(HISTORY_BACKUP_OPTION)==='true';
   historyOption.addEventListener('change',()=>{
     try{
@@ -5478,7 +5485,14 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
     const driveSources=new WeakMap();
     const driveBackend={
       async backupGuard(){
+        const choice=backupChoiceRevision,settings=includeBackupConfiguration(),history=$('fullBackupIncludeHistory').checked;
+        const verifyChoice=()=>{
+          if(choice!==backupChoiceRevision||settings!==includeBackupConfiguration()||history!==$('fullBackupIncludeHistory').checked||
+             settings!==(localStorage.getItem(FULL_BACKUP_OPTION)==='true')||history!==(localStorage.getItem(HISTORY_BACKUP_OPTION)==='true'))
+            throw changedBackupChoice();
+        };
         const current=async()=>{
+          verifyChoice();
           if(isNewerPortfolioVersion())throw loadFailure;
           if(loadFailure)throw Error('Lokaler Speicher nicht lesbar. Zuerst Originaldaten sichern.');
           if(busy||saving||otherTabChangedPortfolio)throw Error('Lokaler Vorgang oder Datenkonflikt: zuerst abschließen beziehungsweise neu laden.');
@@ -5487,6 +5501,7 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
             else lastStorageError=String(error?.message||error);
             syncPortfolioState();throw error;
           }
+          verifyChoice();
           if(busy||saving||otherTabChangedPortfolio)throw Error('Lokaler Vorgang oder Datenkonflikt: zuerst abschließen beziehungsweise neu laden.');
         };
         await current();const expected=JSON.stringify(model),revision=portfolioStore.revision;
@@ -5548,9 +5563,13 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
           throw Error('Wiederherstellung abgebrochen.');
         // Before overwriting meaningful local data, offer a rollback backup.
         // On a fresh device with no holdings yet, no rollback is required.
-        if(model.providers.length||model.positions.length||model.snapshots.length||model.bookings?.length||model.walletHistory||model.etfPlans?.size){
-          if(await hasBackupPassword())await exportEncryptedFile({rollback:true});
-          else{
+        const rollback=Boolean(model.providers.length||model.positions.length||model.snapshots.length||model.bookings?.length||model.walletHistory||model.etfPlans?.size);
+        if(rollback){
+          if(await hasBackupPassword()){
+            if(!confirm('Verschlüsselte Rückfallsicherung vor dem Ersetzen herunterladen?'))
+              throw Error('Wiederherstellung abgebrochen.');
+            await exportEncryptedFile({rollback:true});
+          }else{
             if(!confirm('Auf diesem Gerät ist noch kein Backup-Passwort eingerichtet. Die unverschlüsselte Rückfallsicherung enthält Bestände, Buchungen und ggf. Historien, aber keine Wallet-Verbindungen oder Zugangsdaten. Fortfahren?'))
               throw Error('Wiederherstellung abgebrochen, bis eine lokale Rückfallsicherung möglich ist.');
             await downloadBackup({rollback:true});
@@ -5570,7 +5589,8 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
         }
         restoreCommitted=true;
         if(accepted)applyImportedConfiguration(accepted);
-        backupDone({created:false});
+        // Only a confirmed rollback followed by a committed replacement counts.
+        backupDone({created:rollback});
         if(accepted)syncApiSettingsForm();
         notify('Portfoliodaten aus Google Drive übernommen.');
         return true;
@@ -5911,6 +5931,7 @@ $('storageMigrationSetup').classList.toggle('hidden',portfolioStore.isIndexedDB|
 // Keep a user's draft visible, but block stale writes until an explicit reload.
 // localStorage compare-before-set alone is not an atomic multi-tab lock.
 window.addEventListener('storage',event=>{
+ if(event.storageArea===localStorage&&[FULL_BACKUP_OPTION,HISTORY_BACKUP_OPTION,null].includes(event.key))backupChoiceRevision++;
  if(event.storageArea===localStorage&&[MATURITY_REMINDER_KEY,HOLDINGS_REMINDER_KEY,HOLDINGS_SKIP_KEY,CHECK_DATES_KEY,null].includes(event.key)){
   syncMaturityDates($('moreDates').open);
   return;
@@ -5945,6 +5966,7 @@ function startRescue(source){
 }
 function bindOriginalRescue(){
  const dialog=$('rescueDialog'),form=$('rescueForm'),status=$('rescueStatus');
+ installCredentialVisibility(form,{maskOnReset:true});
  configureModal(dialog,{
   initialFocus:()=>$('rescuePassword'),
   beforeClose(){rescueSession?.controller.abort();form.reset();},

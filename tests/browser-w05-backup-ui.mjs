@@ -188,6 +188,127 @@ async function linkedFiles(){
  console.log('PASS schema3 v10 W07, JSON, CSV manifest, encrypted ± configuration, Drive mock, fresh restore, cancel, wrong password, exact Undo');
  return encrypted;
 }
+async function connectMock(p,backup=''){
+ await p.addInitScript(backup=>{
+  const id='syntheticFolder123';
+  localStorage.setItem('foliolab-open-drive-backup-settings-v1',JSON.stringify({
+   clientId:'synthetic-123.apps.googleusercontent.com',mode:'off',folderId:id
+  }));
+  localStorage.setItem('foliolab-open-unbacked-changes','11');
+  localStorage.setItem('foliolab-open-last-backup-at','2026-01-12T10:00:00.000Z');
+  const remote=window.remote={uploads:[],checks:0};
+  window.google={accounts:{oauth2:{initTokenClient:opts=>({
+   requestAccessToken:()=>opts.callback({access_token:'synthetic-test',expires_in:3600})
+  })}}};
+  const original=window.fetch;
+  window.fetch=async(url,opts={})=>{
+   const u=new URL(url,location.href);
+   if(u.origin!=='https://www.googleapis.com')return original(url,opts);
+   if(u.pathname==='/drive/v3/files/'+id){
+    remote.checks++;
+    if(remote.hold)await new Promise(resolve=>remote.release=resolve);
+    return Response.json({id,name:'Synthetic',mimeType:'application/vnd.google-apps.folder',
+     capabilities:{canAddChildren:true,canListChildren:true}});
+   }
+   if(u.pathname==='/drive/v3/files')return Response.json({files:backup?[{id:'syntheticBackup123',
+    name:'FolioLab-2026-12-01T12-00-00-000Z.encrypted.json',capabilities:{canDownload:true}}]:[]});
+   if(u.pathname==='/drive/v3/files/syntheticBackup123'&&u.searchParams.get('alt')==='media')return new Response(backup);
+   if(u.pathname==='/upload/drive/v3/files'&&opts.method==='POST'){
+    remote.uploads.push(await opts.body.text());
+    return Response.json({id:'syntheticUploaded123'});
+   }
+   throw Error('Unexpected mock request');
+  };
+ },backup);
+ await start(p);
+ await click(p,'#googleDriveBackupSetup > summary');await click(p,'#driveConnect');
+ await p.waitForFunction(()=>FolioDriveBackup.getStatus().ready&&!FolioDriveBackup.getStatus().connecting);
+}
+const backupMarks=p=>p.evaluate(()=>[localStorage.getItem('foliolab-open-unbacked-changes'),
+ localStorage.getItem('foliolab-open-last-backup-at'),document.getElementById('systemHeader').dataset.backup,
+ FolioDriveBackup.getStatus().lastBackupAt]);
+async function rollbackCancellation(){
+ const source=await profile();await seed(source,sample.setup,{vault:true});await start(source);await panel(source);
+ const backup=await download(source,'#exportEncryptedBackup');await close(source);
+ for(const vault of [false,true]){
+  const p=await profile();await seed(p,sample.base,{vault});await connectMock(p,backup);
+  const initial=await state(p),marks=await backupMarks(p);
+  assert.deepEqual(marks,['11','2026-01-12T10:00:00.000Z','due','']);
+  // Simulate a browser refusing to save an offered file. No filesystem or
+  // download acknowledgement can be inferred from a successful anchor click.
+  await p.evaluate(()=>{
+   window.offers=0;
+   document.addEventListener('click',e=>{
+    if(e.target.matches('a[download]')){window.offers++;if(window.blockSave)e.preventDefault();}
+   },true);
+  });
+  for(const allowOffer of [false,true]){
+   await p.evaluate(block=>window.blockSave=block,allowOffer);
+   await p.fill('#driveRecoveryInput',password);
+   p.decisions.push(true,allowOffer,...(allowOffer?[false]:[]));
+   await click(p,'#driveRestore');
+   await p.waitForFunction(()=>!FolioDriveBackup.getStatus().busy);
+   assert.match(p.prompts.at(-1),allowOffer?/sicher gespeichert/:/Rückfallsicherung/);
+   assert.match(await p.innerText('#driveBackupStatus'),/abgebrochen/);
+   assert.deepEqual(await backupMarks(p),marks);
+   assert.doesNotMatch(await p.textContent('#toast'),/erfolgreich|erstellt|gespeichert/);
+   assert.equal(await state(p),initial);assert.deepEqual(p.downloads,[]);
+   assert.deepEqual(await p.evaluate(()=>[offers,remote.uploads.length]),[Number(allowOffer),0]);
+  }
+  await p.evaluate(()=>window.blockSave=false);
+  await p.fill('#driveRecoveryInput',password);
+  const copy=await download(p,'#driveRestore');
+  await p.waitForFunction(()=>!FolioDriveBackup.getStatus().busy);
+  assert.match(await p.innerText('#driveBackupStatus'),/wiederhergestellt/);
+  const saved=vault?(await decrypt(p,copy)).data:JSON.parse(copy);
+  assert.deepEqual(saved.positions,JSON.parse(JSON.parse(initial).portfolio.raw).positions);
+  const after=await backupMarks(p);
+  assert.equal(after[0],'0');assert.notEqual(after[1],marks[1]);assert.equal(p.downloads.length,1);
+  await close(p);
+ }
+ console.log('PASS Drive plain and encrypted rollback declined before offer or after blocked download, no flags, success or file');
+}
+async function delayedDrive(){
+ for(const automatic of [false,true]){
+  const p=await profile();await seed(p,withHistory(sample.before),{vault:true});await connectMock(p);
+  const options=async()=>{await click(p,'#sectionParent');await panel(p);};
+  const drive=async()=>{await click(p,'#sectionParent');await click(p,'#googleDriveBackupSetup > summary');};
+  await options();
+  const settings=p.locator('#fullBackupIncludeSettings'),history=p.locator('#fullBackupIncludeHistory');
+  await settings.check();await history.check();await drive();
+  const initial=await backupMarks(p);
+  await p.evaluate(()=>remote.hold=true);
+  if(automatic)await p.selectOption('#driveAutoMode','start');
+  else await click(p,'#driveSaveNow');
+  await p.waitForFunction(()=>Boolean(remote.release));
+  await options();await (automatic?history:settings).uncheck();await drive();
+  await p.evaluate(()=>{remote.hold=false;remote.release();});
+  await p.waitForFunction(()=>!FolioDriveBackup.getStatus().busy);
+  assert.deepEqual(await p.evaluate(()=>remote.uploads.length),0);
+  assert.match(await p.innerText('#driveBackupStatus'),/Auswahl geändert/);
+  await p.evaluate(()=>FolioDriveBackup.checkDue());
+  assert.deepEqual(await p.evaluate(()=>[remote.uploads.length,remote.checks]),[0,2]);
+  assert.deepEqual(await backupMarks(p),initial);
+  await click(p,'#driveSaveNow');
+  await p.waitForFunction(()=>!FolioDriveBackup.getStatus().busy);
+  assert.match(await p.innerText('#driveBackupStatus'),/Backup erfolgreich/);
+  if(!automatic){
+   await p.selectOption('#driveAutoMode','start');
+   await p.waitForFunction(()=>!FolioDriveBackup.getStatus().busy);
+   assert.match(await p.innerText('#driveBackupStatus'),/Automatische Sicherung erfolgreich/);
+  }
+  const bodies=await p.evaluate(()=>remote.uploads);
+  assert.equal(bodies.length,automatic?1:2);
+  for(const body of bodies){
+   assert.ok(!body.includes(secret)&&!body.includes('old-key'));
+   const inner=await decrypt(p,body.split('\r\n').find(line=>line.includes('foliolab-open-encrypted-v2')));
+   assert.equal(inner.configuration?.settings.alphaVantageKey,automatic?secret:undefined);
+   assert.equal(Boolean(inner.walletHistory),!automatic);
+  }
+  await close(p);
+ }
+ console.log('PASS Drive delayed folder, revoked settings/manual and history/automatic, no POST or retry, stable uploads decrypted');
+}
 async function rescue(){
  const pass='synthetic-rescue-only',original='\ufeff{"broken":"e\u0301|é\r\n\ud801|😀|\udfff\u0000SYNTHETIC-LOCAL-ACCESS';
  const credentials=async(p,confirmation=pass)=>{
@@ -216,6 +337,25 @@ async function rescue(){
   assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),mobile?'dark':'light');
   assert.equal(await p.evaluate(()=>document.activeElement.id),'rescuePassword');
   assert.ok(await p.locator('#rescueDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().right<=innerWidth+1));
+  for(const escape of [true,false]){
+   await credentials(p);
+   for(const id of ['rescuePassword','rescueConfirm']){
+    await click(p,'[aria-controls="'+id+'"]');
+    assert.equal(await p.getAttribute('#'+id,'type'),'text');
+   }
+   if(escape)await p.keyboard.press('Escape');
+   else await click(p,'#rescueDialog [data-dialog-close]');
+   await p.waitForFunction(()=>document.activeElement.id==='downloadRaw');
+   await click(p,'#downloadRaw');
+   assert.equal(await p.evaluate(()=>document.activeElement.id),'rescuePassword');
+   for(const id of ['rescuePassword','rescueConfirm']){
+    assert.equal(await p.inputValue('#'+id),'');
+    assert.equal(await p.getAttribute('#'+id,'type'),'password');
+    const eye=p.locator('[aria-controls="'+id+'"]');
+    assert.equal(await eye.getAttribute('aria-pressed'),'false');
+    assert.match(await eye.getAttribute('aria-label'),/anzeigen$/);
+   }
+  }
   await credentials(p,pass+'x');await click(p,'#rescueSubmit');assert.match(await p.innerText('#rescueStatus'),/stimmen nicht/);
   await p.keyboard.press('Escape');
   await p.waitForFunction(()=>document.activeElement.id==='downloadRaw'&&!document.getElementById('rescuePassword').value);
@@ -565,16 +705,20 @@ async function protectedCases(encrypted){
  await assert.rejects(broken.evaluate(()=>mockDrive.encryptPortfolio()));
  assert.deepEqual(broken.downloads,[]);assert.equal(await state(broken),unchanged);await close(broken);
  const p=await profile();await seed(p,sample.before,{links:walletLinks,batch:true,vault:true});await start(p);
- const initial=await state(p);
+ const initial=await state(p),marks=await backupMarks(p);
  const pending=p.waitForEvent('download');
- p.decisions.push(true,true,false);
+ p.decisions.push(true,true,true,false);
  await assert.rejects(driveRestore(p,encrypted),/abgebrochen/);
+ assert.match(p.prompts.at(-1),/sicher gespeichert/);
+ assert.deepEqual(await backupMarks(p),marks);
  const copy=await decrypt(p,await readFile(await (await pending).path(),'utf8'));
  assert.deepEqual(copy.walletLinks,walletLinks);assert.ok(copy.importUndo.proof.tracked);
  assert.equal(await state(p),initial);await close(p);
  console.log('PASS schema3 active blank portfolio encrypted, absent Undo proof refused, protected Drive rollback downloaded and replacement cancelled');
 }
 try{
+ await rollbackCancellation();
+ await delayedDrive();
  await afterReset(7);
  const empty=await afterReset(10);
  await conflict(empty);
