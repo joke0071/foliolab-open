@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
 import {backup} from '../src/model.js';
+import {executeTransaction} from '../src/transactions.js';
 import {prepareBookingChange} from '../src/booking-management.js';
 import {fixture,plan,password,sharedFixture} from './w05-backup-fixture.mjs';
 
@@ -211,7 +212,7 @@ async function pristineTests({text,inner,withOptions}){
 
 async function sourcePage(id){
  const source=await tab();
- if(id==='setup')await source.page.evaluate(async()=>{
+ if(id==='setup'||id==='note-edit')await source.page.evaluate(async()=>{
   await import('/next/src/plain-backup.js');
   window.oldReader=await import('/sw664/src/atomic-storage.js');
   window.oldBackup=await import('/sw664/src/complete-backup.js');
@@ -385,6 +386,72 @@ async function proofRoundTrip({before,draft,walletLinks,price,quantity},id,count
  assert.deepEqual(reopened.result.walletLinks,files.inner.walletLinks);
  assert.equal(reopened.result.walletLinksEmpty,files.inner.walletLinksEmpty);
  return files;
+}
+
+async function bookingNoteTests(){
+ const {base,walletLinks:[link]}=fixture();
+ const hidden=link.address.replace('0x','\\u0030x');
+ for(const [notes,managed,blocked] of [
+  ['[12.50, 14.00]',false,false],['{"Kurs":12.50,"Währung":"EUR"}',true,false],['[12.5, 14]',false,false],
+  ['{"Kurs":12.50,"ref":"'+hidden+'"}',false,true],
+  ['{"Kurs":12.50,"'+hidden+'":1}',true,true],
+  ['{"Kurs":12.50,"\\u004burs":14.00}',false,true]
+ ]){
+  const original=structuredClone(base);
+  executeTransaction(original,{positionId:original.positions[0].id,type:'buy',date:'2025-01-15',
+   quantity:'1',unitPrice:'21',notes});
+  const id=original.bookings.find(b=>b.notes===notes).id;
+  // Isolate the note in the predecessor, then also exercise the real edit
+  // path which retains the original in the current management audit.
+  const next=managed?prepareBookingChange(original,{ids:[id],action:'notes',changes:{notes:'changed'},
+   reason:'synthetic edit'},{expectedModel:JSON.stringify(original),confirmed:true}).candidate:structuredClone(original);
+  if(!managed)next.bookings.find(b=>b.id===id).notes='changed';
+  const page=await sourcePage('note-edit');
+  await page.evaluate(async ({raw,changed,link,blocked,id,notes})=>{
+   const prior=await a.commitPortfolioRecord(db,{expectedRevision:null,raw,settings:m.defaultSettings()});
+   await a.commitWalletLink(db,{expectedRevision:1,link,confirmed:true});
+   const current=await a.commitPortfolioRecord(db,{expectedRevision:2,raw:changed,
+    bookingOperation:{id:'note-edit',kind:'edit',count:1}});
+   const receipt=await readUndo();
+   same(receipt.raw,prior.raw);
+   const replacement={...link,address:'0x'+'cd'.repeat(20)};
+   const change=(expectedRevision,expectedLink,link)=>a.commitWalletLink(db,{expectedRevision,expectedLink,
+    link,action:link?'replace':'disconnect',confirmed:true});
+   const undo=expectedRevision=>a.undoPortfolioBooking(db,{expectedRevision,operationId:'note-edit'});
+   const plain=expectedRevision=>a.readPlainPortfolioExport(db,{expectedRevision,format:'json'});
+   const check=async (record,links)=>{
+    const text=await a.encryptLinkedPortfolioBackup(db,{expectedRevision:record.revision});
+    const payload=await a.openLinkedPortfolioBackup(text,password);
+    same([payload.portfolio,payload.walletLinks,payload.walletLinksEmpty,payload.importUndo],
+     [JSON.parse(record.raw),links,links.length?undefined:true,undefined]);
+    const data=await plain(record.revision);
+    same(oldBackup.unpackCompleteBackup(c.createCompleteBackup(data)).data,data);
+    for(const address of [link.address,replacement.address])
+     if(JSON.stringify(data).includes(address)||text.includes(address))throw Error('Leaked link');
+    await refuse(()=>oldReader.readPortfolioRecord(db),/Speicherrevision|Speicherstand|beschädigt/);
+    return data;
+   };
+   if(blocked){
+    await refuse(()=>change(3,link,replacement),/mehrdeutig/);
+    await refuse(()=>change(3,link,null),/mehrdeutig/);
+    const restored=await undo(3);
+    same([restored.raw,restored.walletLinks],[prior.raw,[link]]);
+    await refuse(()=>plain(4),/Klartext-Export/);
+    return;
+   }
+   const replaced=await change(3,link,replacement);
+   same(replaced.raw,current.raw);
+   await check(replaced,[replacement]);
+   const removed=await change(4,replacement,null);
+   same([removed.raw,await readUndo()],[current.raw,receipt]);
+   const restored=await undo(5);
+   same([restored.raw,restored.walletLinks,restored.revision],[prior.raw,[],6]);
+   const data=await check(restored,[]);
+   same(data.bookings.find(b=>b.id===id).notes,notes);
+  },{raw:backup(original),changed:backup(next),link,blocked,id,notes});
+  await page.context().close();
+ }
+ console.log('PASS booking notes, isolated predecessor and managed edit, replacement, disconnect, exact Undo, plaintext/v1, encrypted v2, SW664, escaped address values/keys and duplicate names');
 }
 
 async function walletChangeTests(){
@@ -714,6 +781,7 @@ async function setupProofTests(){
 
 try{
  console.log('Chromium',browser.version());
+ await bookingNoteTests();
  await walletChangeTests();
  await setupProofTests();
  await proofRoundTrip(sharedFixture(),'shared',6,true);

@@ -1,3 +1,4 @@
+import {parseUnambiguousJSON} from './strict-json.js';
 import {sourceDigest} from './import-identity.js';
 import {recordImportBatch,previewImportBatchUndo} from './import-batch-undo.js';
 import {retainsObservations} from './holding-observations.js';
@@ -172,7 +173,9 @@ export function rejectConnectionCopies(value,links,{nested=false}={}){
   if(nested&&typeof item==='string'){
    const inner=item.startsWith('id:')?item.slice(3):item;
    if(/^\s*[\[{"]/.test(inner)){
-    try{pending.push(parseLinkedJSON(inner));}
+    // Embedded text is scanned for copies, never restored as financial
+    // data. Its numbers need not have the backup writer's exact spelling.
+    try{pending.push(parseUnambiguousJSON(inner,invalidLinked));}
     catch(error){if(!(error instanceof SyntaxError))invalidLinked();}
    }
   }

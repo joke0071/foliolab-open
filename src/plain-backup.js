@@ -1,3 +1,4 @@
+import {parseUnambiguousJSON} from './strict-json.js';
 import {equalJSON,parseLinkedJSON,rejectConnectionCopies,validateLinkedPortfolio} from './complete-backup.js';
 import {backup,defaultSettings,safeImport} from './model.js';
 import {validateBackupImportUndo} from './atomic-storage.js';
@@ -28,7 +29,7 @@ function checkConnections(value,links){
    }
    if(!/^\s*[\[{"]/.test(text))continue;
    try{
-    const nested=parseLinkedJSON(text);
+    const nested=parseUnambiguousJSON(text,blocked);
     roots.push(nested);
     pending.push([nested,identity,solana]);
    }catch(error){
