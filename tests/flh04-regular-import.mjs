@@ -1,3 +1,4 @@
+import {downloadOriginal} from './original-rescue-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -217,10 +218,8 @@ async function checkFailedReadback(page,state,directory,feedback){
   assert.ok(await button.isDisabled());
  }
  assert.equal(await page.locator('#morePage .settings-grid').isVisible(),false);
- const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#downloadRaw').click()]);
  const path=join(directory,'portfolio-read-abort-original.json');
- await download.saveAs(path);
- assert.deepEqual(JSON.parse(await readFile(path,'utf8')),state.portfolio,'Originaldatei samt Revision und Folgebuchung');
+ assert.deepEqual(await downloadOriginal(page,path),state.portfolio,'Originaldatei samt Revision und Folgebuchung');
  assert.deepEqual(await readAppState(page),state);
  assert.match(feedback,/Import gespeichert/i);
  assert.match(status,/neu laden/i);

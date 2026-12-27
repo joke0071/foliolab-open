@@ -1,5 +1,5 @@
+import {downloadOriginal} from './original-rescue-browser-fixture.mjs';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {chromium,firefox,webkit} from 'playwright';
 for(const engine of (process.env.IDB_ENGINES||'chromium').split(',')){
  const browser=await ({chromium,firefox,webkit}[engine]).launch({headless:true,args:engine==='chromium'?['--no-sandbox']:[]});
@@ -16,8 +16,7 @@ for(const engine of (process.env.IDB_ENGINES||'chromium').split(',')){
   await page.goto('http://127.0.0.1:4173/');await page.locator('#downloadRaw').waitFor();
   assert.match(await page.locator('#portfolioStorageState').textContent(),/nicht verfügbar/);
   assert.equal(await page.evaluate(()=>localStorage.getItem('foliolab-open-storage-mode')),null);
-  const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#downloadRaw').click()]);
-  assert.deepEqual(JSON.parse(await readFile(await download.path(),'utf8')),expected.damaged,'original bytes and settings remain downloadable');
+  assert.deepEqual(await downloadOriginal(page),expected.damaged,'original bytes and settings remain downloadable');
   // Opening a recovery connection must not make ordinary saves possible.
   assert.equal(await page.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const {blankModel}=await import('/src/model.js');const s=new PortfolioStorage();try{await s.initialize();}catch{}await s.unverifiedBackup();try{await s.save(blankModel());return false;}catch{return true;}finally{s.close();}}),true);
   page.on('dialog',d=>d.accept());

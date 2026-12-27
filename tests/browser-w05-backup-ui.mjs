@@ -1,0 +1,512 @@
+/** Synthetic application tests. All resources are fulfilled from this checkout. */
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {chromium} from 'playwright';
+import {fixture,plan,password} from './w05-backup-fixture.mjs';
+import {backup,blankModel,createPosition} from '../src/model.js';
+import {readBookingCSV} from '../src/booking-csv.js';
+import {inspectCSVBytes} from '../src/csv-intake.js';
+import {event,stream,NOW} from './wallet-history-fixtures.mjs';
+import {ethereumBridgeFixture} from './kraken-ethereum-bridge-fixture.mjs';
+import {prepareKrakenEthereumBridge} from '../src/kraken-ethereum-bridge.js';
+import {previewKrakenImport,confirmKrakenImport} from '../src/kraken-import.js';
+import {openCSVFromBookings,reconcileOriginals,selectCSVFormat} from './csv-format-browser-fixture.mjs';
+import {nativeProjectionFixture} from './flatex-native-projection-fixture.mjs';
+import {nativeFlatexCSV} from './flatex-native-fixture.mjs';
+import {fixture as flatex} from './flatex-net-fixture.mjs';
+
+const origin='http://127.0.0.1:4173',errors=[],requests=[];
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
+ args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+const raw=m=>backup(m,{includeHistory:true}),sample=fixture(),{walletLinks}=sample;
+const secret='synthetic-option-only';
+const file=(text,name='backup.json')=>({name,mimeType:name.endsWith('csv')?'text/csv':'application/json',buffer:Buffer.from(text)});
+const click=(p,id)=>p.locator(id).click();
+const nav=(p,page)=>click(p,'#mobileNav [data-page='+page+']:visible,#sidebarNav [data-page='+page+']:visible');
+async function profile(mobile=false){
+ const ctx=await browser.newContext({serviceWorkers:'block',acceptDownloads:true,colorScheme:mobile?'dark':'light',
+  viewport:mobile?{width:390,height:844}:{width:1366,height:900}});
+ await ctx.route('**/*',route=>{
+  const u=new URL(route.request().url());
+  if(u.origin===origin){
+   if(u.pathname==='/seed')return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Local fixture</title>'});
+   if(u.pathname==='/')return route.fulfill({path:resolve('index.html')});
+   if(/^\/(src\/|icons\/|styles\.css|manifest\.webmanifest)/.test(u.pathname))return route.fulfill({path:resolve(u.pathname.slice(1))});
+  }
+  requests.push(u.origin);return route.abort();
+ });
+ await ctx.addInitScript(()=>{
+  let drive;
+  Object.defineProperty(window,'FolioDriveBackup',{get:()=>drive,set(value){
+   drive=value;const init=drive.init;
+   drive.init=backend=>{window.mockDrive=backend;return init(backend);};
+  }});
+  window.readRecords=async()=>{
+   const a=await import('/src/atomic-storage.js'),db=await a.openPortfolioDB();
+   try{
+    const rows=db.transaction('records').objectStore('records'),keys=rows.getAllKeys(),values=rows.getAll();
+    return await new Promise((ok,fail)=>{
+     values.onsuccess=()=>ok(JSON.stringify(Object.fromEntries(keys.result.map((k,i)=>[k,values.result[i]])),
+      (_,v)=>v instanceof Map?[...v]:v));
+     values.onerror=()=>fail(values.error);
+    });
+   }finally{db.close();}
+  };
+  window.put=async(value,key='portfolio')=>{
+   const a=await import('/src/atomic-storage.js'),db=await a.openPortfolioDB();
+   try{await new Promise((ok,fail)=>{
+    const tx=db.transaction('records','readwrite');tx.objectStore('records').put(value,key);
+    tx.oncomplete=ok;tx.onabort=()=>fail(tx.error);
+   });}finally{db.close();}
+  };
+ });
+ const p=await ctx.newPage();
+ p.setDefaultTimeout(7500);
+ p.on('pageerror',err=>errors.push(err.message));
+ p.downloads=[];p.on('download',d=>p.downloads.push(d.suggestedFilename()));
+ p.decisions=[];p.prompts=[];
+ p.on('dialog',d=>{
+  p.prompts.push(d.message());
+  const choice=p.decisions.shift();
+  return choice===false?d.dismiss():d.accept(d.type()==='prompt'?choice||password:undefined);
+ });
+ await p.goto(origin+'/seed');
+ return p;
+}
+async function start(p,route='?page=more#moreData'){
+ await p.goto(origin+'/'+route);
+ await p.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length);
+}
+async function seed(p,m,{links=[],batch=false,vault=false,legacy=false}={}){
+ await p.evaluate(async ({text,links,batch,next,plan,password,secret,vault,legacy})=>{
+  const {safeImport,persist}=await import('/src/model.js');
+  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
+  const model=safeImport(JSON.parse(text));
+  model.settings.autoRefresh='off';model.settings.alphaVantageKey=secret;
+  if(vault){
+   const v=await import('/src/backup-vault.js');await v.configureBackupPassword(password,password);
+  }
+  if(legacy){persist(model);return;}
+  const s=new PortfolioStorage();await s.initialize();await s.save(model);
+  for(const link of links)await s.saveWalletLink(link,{confirmed:true,expectedRevision:s.revision});
+  if(batch){
+   const linked=await s.saveETFPlan(plan,{confirmed:true,expectedRevision:s.revision});
+   const after=safeImport(JSON.parse(next));after.etfPlans=linked.etfPlans;after.settings=linked.settings;
+   await s.save(after,{trackImportBatch:true,bookingOperation:{kind:'import',id:'batch',count:1}});
+  }
+  s.close();
+ },{text:raw(m),links,batch,next:raw(sample.draft),plan,password,secret,vault,legacy});
+}
+const state=p=>p.evaluate(()=>readRecords());
+const records=async p=>JSON.parse(await state(p));
+async function download(p,id){
+ const [d]=await Promise.all([p.waitForEvent('download'),click(p,id)]);
+ return readFile(await d.path(),'utf8');
+}
+async function restore(p,text){
+ await p.evaluate(()=>document.getElementById('toast').textContent='');
+ await p.locator('#backupFile').setInputFiles(file(text));
+ await p.waitForFunction(()=>!document.getElementById('backupStatus').classList.contains('lab-loading'));
+ return p.locator('#toast').textContent();
+}
+async function panel(p){
+ if(!await p.locator('#backupPasswordSetup').evaluate(e=>e.open))await click(p,'#backupPasswordSetup > summary');
+ await p.locator('#exportEncryptedBackup:enabled').waitFor();
+}
+const decrypt=(p,text)=>p.evaluate(async({text,password})=>JSON.parse(await (await import('/src/backup-vault.js')).decryptPasswordBackup(JSON.parse(text),password)),{text,password});
+const close=p=>p.context().close();
+function privateFree(text){
+ for(const value of [...walletLinks.map(l=>l.address),secret,'walletLinks','beforeDigest','afterDigest','etfProtected'])
+  assert.ok(!text.includes(value),'private data in plaintext export');
+}
+async function driveRestore(p,text){
+ return p.evaluate(async({text,password})=>{
+  const payload=JSON.parse(await mockDrive.decryptPasswordBackup(JSON.parse(text),password));
+  const result=await mockDrive.unpackCompleteBackup(payload,text,password);
+  const model=mockDrive.validateData(result.data,{strict:true});
+  return mockDrive.restoreData(model,result.configuration);
+ },{text,password});
+}
+async function linkedFiles(){
+ const p=await profile();
+ await seed(p,sample.before,{links:walletLinks,batch:true,vault:true});
+ await start(p);
+ const before=await state(p),plain=await download(p,'#exportBackup'),data=JSON.parse(plain);
+ privateFree(plain);assert.equal(await p.evaluate(()=>localStorage.getItem('foliolab-open-last-backup-at')),null);
+ assert.equal(data.version,10);assert.ok(data.holdingObservations);assert.equal(data.importUndo.operation.id,'batch');
+ await panel(p);
+ const encrypted=await download(p,'#exportEncryptedBackup'),inner=await decrypt(p,encrypted);
+ assert.equal(inner.backupVersion,2);assert.deepEqual(inner.walletLinks,walletLinks);assert.equal(inner.configuration,undefined);
+ assert.ok(inner.importUndo.proof.tracked);privateFree(encrypted);
+ const drive=await p.evaluate(()=>mockDrive.encryptPortfolio());
+ assert.deepEqual((await decrypt(p,drive)).walletLinks,walletLinks);
+ await p.locator('#fullBackupIncludeSettings').check();
+ const configured=await download(p,'#exportEncryptedBackup');
+ assert.equal((await decrypt(p,configured)).configuration.settings.alphaVantageKey,secret);
+ await nav(p,'bookings');
+ const csv=await download(p,'#exportBookingCSV');privateFree(csv);
+ assert.match(csv,/"manifest"/);readBookingCSV(inspectCSVBytes(Buffer.from(csv)).document);
+ assert.equal(await state(p),before);
+ assert.match(await restore(p,plain),/unverbundenes Ziel/);
+ assert.ok(p.prompts.at(-1).includes('manuell neu verbinden'));assert.equal(await state(p),before);
+ await close(p);
+ const fresh=await profile(true);await start(fresh);
+ assert.match(await restore(fresh,JSON.stringify(inner)),/verschlüsselter Form/);
+ fresh.decisions.push(password,false);
+ await restore(fresh,encrypted);assert.equal(await state(fresh),'{}');
+ fresh.decisions.push(password+'wrong');assert.match(await restore(fresh,encrypted),/Passwort/);assert.equal(await state(fresh),'{}');
+ assert.match(await restore(fresh,encrypted),/wiederhergestellt|übernommen/);
+ const restored=await records(fresh);
+ assert.deepEqual(restored.portfolio.revision,{sequence:1,linkCount:2});
+ assert.deepEqual(restored.portfolio.walletLinks.map(([,link])=>link),walletLinks);
+ assert.deepEqual(restored['booking-undo/batch'].proof,inner.importUndo.proof);
+ assert.equal(restored.portfolio.settings.alphaVantageKey,'');
+ assert.deepEqual(JSON.parse(restored.portfolio.raw),inner.portfolio);
+ await panel(fresh);
+ assert.deepEqual((await decrypt(fresh,await download(fresh,'#exportEncryptedBackup'))).walletLinks,walletLinks);
+ assert.match(await restore(fresh,configured),/wiederhergestellt|übernommen/);
+ assert.equal((await records(fresh)).portfolio.settings.alphaVantageKey,secret);
+ await fresh.evaluate(async()=>{
+  const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),s=new PortfolioStorage();
+  await s.initialize();await s.undoBooking('batch');s.close();
+ });
+ const undone=(await records(fresh)).portfolio;
+ assert.deepEqual(JSON.parse(undone.raw),inner.importUndo.before);assert.deepEqual(undone.walletLinks,restored.portfolio.walletLinks);
+ await close(fresh);
+ const d=await profile();await start(d);
+ assert.ok(await driveRestore(d,drive));assert.deepEqual((await records(d)).portfolio.walletLinks,restored.portfolio.walletLinks);
+ const saved=await state(d);
+ await assert.rejects(driveRestore(d,drive),/Backup-Passwort/);
+ assert.equal(await state(d),saved);assert.deepEqual(d.downloads,[]);await close(d);
+ const unlinked=await profile();await start(unlinked);
+ assert.match(await restore(unlinked,plain),/wiederhergestellt|übernommen/);
+ const copy=(await records(unlinked)).portfolio;
+ assert.equal(copy.schemaVersion,2);assert.equal(copy.walletLinks,undefined);
+ assert.deepEqual(JSON.parse(await download(unlinked,'#exportBackup')),data);
+ await close(unlinked);
+ console.log('PASS schema3 v10 W07, JSON, CSV manifest, encrypted ± configuration, Drive mock, fresh restore, cancel, wrong password, exact Undo');
+ return encrypted;
+}
+async function rescue(){
+ const pass='synthetic-rescue-only',original='\ufeff{"broken":"e\u0301|é\r\n\ud801|😀|\udfff\u0000SYNTHETIC-LOCAL-ACCESS';
+ const credentials=async(p,confirmation=pass)=>{
+  await p.fill('#rescuePassword',pass);await p.fill('#rescueConfirm',confirmation);
+ };
+ const check=async(p,text,source,original)=>{
+  assert.ok(!text.includes('SYNTHETIC-LOCAL-ACCESS'));
+  const decoded=await p.evaluate(async ({text,pass})=>{
+   const {readOriginalRescue}=await import('/src/original-rescue.js');
+   const {hasBackupPassword}=await import('/src/backup-vault.js');
+   if(await hasBackupPassword())throw Error('Unexpected vault');
+   return readOriginalRescue(text,pass);
+  },{text,pass});
+  assert.deepEqual(decoded,{source,original});
+ };
+ for(const mobile of [false,true]){
+  const p=await profile(mobile),damaged={schemaVersion:1,revision:1,raw:original,settings:{alphaVantageKey:secret},deleted:false};
+  await p.evaluate(async({original,mobile,damaged})=>{
+   if(mobile)localStorage.setItem('foliolab-open-v1',original);
+   else{localStorage.setItem('foliolab-open-storage-mode','idb-v1');await put(damaged);}
+  },{original,mobile,damaged});
+  await start(p,'');
+  const before=await state(p);
+  assert.ok(await p.isDisabled('#recoverBackup'));
+  await click(p,'#downloadRaw');
+  assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),mobile?'dark':'light');
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'rescuePassword');
+  assert.ok(await p.locator('#rescueDialog').evaluate(e=>e.scrollWidth<=e.clientWidth+1&&e.getBoundingClientRect().right<=innerWidth+1));
+  await credentials(p,pass+'x');await click(p,'#rescueSubmit');assert.match(await p.innerText('#rescueStatus'),/stimmen nicht/);
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(()=>document.activeElement.id==='downloadRaw'&&!document.getElementById('rescuePassword').value);
+  assert.ok(await p.isDisabled('#recoverBackup'));assert.deepEqual(p.downloads,[]);
+  await click(p,'#downloadRaw');await credentials(p);
+  await p.evaluate(()=>{document.getElementById('rescueSubmit').click();document.querySelector('#rescueDialog [data-dialog-close]').click();});
+  await p.waitForFunction(()=>!document.getElementById('rescuePassword').value);
+  await click(p,'#downloadRaw');await credentials(p);
+  const text=await download(p,'#rescueSubmit');
+  await check(p,text,mobile?'damaged-local':'damaged-idb',mobile?original:damaged);
+  assert.equal(p.downloads.length,1);assert.ok(await p.isDisabled('#recoverBackup'));
+  assert.equal(await state(p),before);if(mobile)assert.equal(await p.evaluate(()=>localStorage.getItem('foliolab-open-v1')),original);
+  await click(p,'#rescueSaved');assert.ok(await p.isEnabled('#recoverBackup'));
+  assert.match(await restore(p,text),/Rettungsarchiv/);assert.equal(await state(p),before);
+  if(!mobile){
+   const next=p.waitForEvent('framenavigated');
+   await p.locator('#backupFile').setInputFiles(file(raw(sample.before)));
+   await next;await p.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length);
+   assert.equal((await records(p)).portfolio.revision,2);
+  }
+  await close(p);
+ }
+ const history=await profile();await seed(history,sample.before);
+ await history.evaluate(original=>put({raw:original},'journal-history-original'),original);await start(history);
+ const before=await state(history);
+ await click(history,'#historyRecoveryOptions > summary');await click(history,'#exportHistoryOriginal');await credentials(history);
+ const text=await download(history,'#rescueSubmit');await check(history,text,'history',original);
+ assert.equal(await state(history),before);await close(history);
+ for(const variant of ['size','unsupported','protected']){
+  const p=await profile();
+  await p.evaluate(async variant=>{
+   localStorage.setItem('foliolab-open-storage-mode','idb-v1');
+   await put({raw:variant==='size'?'x'.repeat(4500000):variant==='unsupported'?new Blob(['synthetic']):'{',
+    schemaVersion:variant==='protected'?3:1,revision:1,deleted:false});
+  },variant);
+  await start(p,'');const before=await state(p);
+  await click(p,'#downloadRaw');await credentials(p);await click(p,'#rescueSubmit');
+  await p.locator('#rescueStatus').filter({hasText:'Keine Datei'}).waitFor();
+  assert.ok(await p.isDisabled('#recoverBackup'));assert.deepEqual(p.downloads,[]);assert.ok(await state(p)===before);
+  await close(p);
+ }
+ console.log('PASS history, damaged-local/IDB rescue, abort, mismatch, confirmed recovery, unsupported/size/schema3 refusal, desktop/light + mobile/dark focus');
+}
+function withHistory(model,walletKey='old-key'){
+ return {...model,walletHistory:{schema:1,pending:[],sessions:[{id:'session',chain:'eth',walletKey,acceptedAt:NOW,events:[event()],streams:[stream()]}]}};
+}
+async function legacy(){
+ const f=ethereumBridgeFixture(),options={ethereumBridge:prepareKrakenEthereumBridge(f.m,f.group,f.proofInput),openingConfirmed:true};
+ const {baseline}=previewKrakenImport(f.m,[f.text],f.assignments,options);
+ const bridge=confirmKrakenImport(f.m,[f.text],f.assignments,{...options,baseline,confirmed:true});
+ const setup=structuredClone(sample.before),{providerId,accountId}=setup.positions.at(-1);
+ const near=createPosition({providerId,accountId,name:'Synthetic',kind:'crypto',symbol:'NEAR',
+  quantityExact:'1.000000000000000000000001',price:1,wallet:{enabled:true,chain:'near',address:'synthetic.test'}},setup);
+ setup.positions.push(near);setup.openingPositions.push({positionId:near.id,source:'observed-opening',asOf:null,
+  costBasisExact:null,realizedPnLExact:null,quantityExact:near.quantityExact});
+ const historical=withHistory(sample.before,JSON.stringify(['historical',JSON.stringify({owner:['0x'+'cd'.repeat(20)]})]));
+ for(const [m,legacy] of [[bridge,false],[setup,true],[historical,false],[historical,true]]){
+  const p=await profile();await seed(p,m,{legacy,vault:true});await start(p);
+  const before=await state(p),local=await p.evaluate(()=>localStorage.getItem('foliolab-open-v1'));
+  await p.evaluate(()=>{
+   const stringify=JSON.stringify;window.manifests=0;
+   JSON.stringify=(v,...a)=>{if(Array.isArray(v)&&v[0]==='foliolab-bookings')manifests++;return stringify(v,...a);};
+  });
+  const denied=async id=>{
+   await p.evaluate(()=>document.getElementById('toast').textContent='');
+   await click(p,id);await p.waitForFunction(()=>document.getElementById('toast').textContent.includes('Klartext-Export gestoppt'));
+  };
+  await denied('#exportBackup');
+  if(legacy){
+   await click(p,'#storageMigrationSetup > summary');await denied('#migrateToIDB');
+   assert.equal(await p.evaluate(()=>localStorage.getItem('foliolab-open-storage-mode')),null);
+  }
+  await nav(p,'bookings');await denied('#exportBookingCSV');
+  assert.equal(await p.evaluate(()=>window.manifests),0);assert.deepEqual(p.downloads,[]);
+  assert.equal(await state(p),before);assert.equal(await p.evaluate(()=>localStorage.getItem('foliolab-open-v1')),local);
+  await start(p);await panel(p);
+  await p.locator('#fullBackupIncludeHistory').check();
+  const inner=await decrypt(p,await download(p,'#exportEncryptedBackup'));
+  assert.equal(inner.backupVersion,1);assert.equal(inner.configuration,undefined);
+  assert.deepEqual(inner.data.bookings,m.bookings);
+  if(legacy&&m===setup)assert.equal(inner.data.positions.at(-1).wallet.address,'synthetic.test');
+  if(m===historical)assert.equal(inner.walletHistory.sessions[0].walletKey,m.walletHistory.sessions[0].walletKey);
+  await close(p);
+ }
+ const p=await profile();await seed(p,withHistory(sample.before),{legacy:true,vault:true});await start(p);
+ await click(p,'#storageMigrationSetup > summary');p.decisions.push(true,false);
+ const plain=JSON.parse(await download(p,'#migrateToIDB'));assert.ok(plain.walletHistory);privateFree(JSON.stringify(plain));
+ assert.equal(await p.evaluate(()=>localStorage.getItem('foliolab-open-storage-mode')),null);
+ await panel(p);await p.locator('#fullBackupIncludeSettings').check();
+ const next=p.waitForEvent('framenavigated'),text=await download(p,'#migrateToIDB');
+ await next;await p.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length);
+ const full=await decrypt(p,text);assert.equal(full.configuration.settings.alphaVantageKey,secret);assert.ok(full.walletHistory);
+ assert.equal(await p.evaluate(()=>localStorage.getItem('foliolab-open-storage-mode')),'idb-v1');await close(p);
+ console.log('PASS legacy bridge/NEAR + nested historical keys STOP before manifest, encrypted v1, migration abort and confirmed cutover with history');
+}
+async function preImport(){
+ const disclose=async(p,id)=>{
+  if(!await p.locator(id).evaluate(e=>e.open))await click(p,id+' > summary');
+ };
+ for(const [kind,id,approve] of [['shared','[data-shared=backup]','[data-shared=approve]'],
+   ['native','#flatexNativeBackup','#flatexNativeAccept'],['broker','#csvBackupNow',null]]){
+  const p=await profile(true),f=kind==='shared'?flatex():nativeProjectionFixture();
+  const model=withHistory(f.model);
+  for(const key of ['providers','accounts','positions','openingPositions'])model[key].push(...sample.setup[key]);
+  await seed(p,model,{links:walletLinks});
+  async function review(){
+   await start(p,'?page=bookings');await openCSVFromBookings(p);
+   if(kind==='shared'){
+    const text=nativeFlatexCSV('account',[{4:'Zinsgutschrift',5:'SYN-INT',6:'4,25'},{4:'Kapitalertragsteuer',5:'SYN-TAX',6:'-1,17'}]);
+    await reconcileOriginals(p,file(text,'synthetic-account.csv'));
+    await p.selectOption('#flatexBindingAccount-0','c');await p.check('#flatexBindingConfirm-0');
+    await p.selectOption('[data-shared-flatex=mode]','cash');
+    await p.fill('[data-shared-flatex=date]','1999-01-01');await p.dispatchEvent('[data-shared-flatex=date]','change');
+    await p.check('[data-shared-flatex=opening]');await click(p,'[data-shared=simulate]');
+   }else if(kind==='native'){
+    await selectCSVFormat(p,'flatex-native');await p.locator('#csvFlatexDepot').setInputFiles(file(f.text,'synthetic.csv'));
+    await p.locator('#flatexNativeBindings').waitFor();await disclose(p,'#flatexNativeBindings');
+    await p.selectOption('#flatexBindingAccount-0','depot');await p.check('#flatexBindingConfirm-0');
+    await disclose(p,'#flatexNativeSimulation');await p.selectOption('#flatexSimulationMode','append');await click(p,'#flatexSimulationRun');
+   }else{
+    await selectCSVFormat(p,'flatex');
+    await p.locator('#csvFile').setInputFiles(file('Buchtag;Valuta;ISIN;Bezeichnung;Nominal;Buchungsinformationen;TA-Nr.;Kurs;Depot\n20.10.2025;21.10.2025;IE00SYNTH001;ETF;2;ORDER Kauf;4711;100,25;123','depot.csv'));
+    await p.selectOption('#csvBrokerAccount','depot');await p.check('#csvBrokerConfirm');
+   }
+   await p.locator(id+':enabled').waitFor();assert.ok(await p.isDisabled('#saveDialog'));
+  }
+  await review();const before=await state(p);
+  p.decisions.push(false);await click(p,id);
+  const status=kind==='shared'?'[data-shared=status]':kind==='native'?'#dialogError':'#csvBackupStatus';
+  await p.locator(status).filter({hasText:'Sicherung abgebrochen'}).waitFor({state:'attached'});
+  assert.deepEqual(p.downloads,[]);assert.ok(await p.isDisabled('#saveDialog'));assert.equal(await state(p),before);
+  await review();const text=await download(p,id);privateFree(text);
+  assert.equal(Boolean(JSON.parse(text).walletHistory),kind!=='broker');
+  if(approve)await p.check(approve);
+  assert.ok(await p.isEnabled('#saveDialog'));assert.equal(await state(p),before);
+  await p.evaluate(async()=>{
+   const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js'),s=new PortfolioStorage();
+   const current=await s.initialize();current.settings.showSmall=!current.settings.showSmall;await s.save(current);s.close();
+  });
+  const changed=await state(p);assert.notEqual(changed,before);
+  await click(p,id);await p.locator(status).filter({hasText:/geändert|aktuell|neu laden/}).waitFor({state:'attached'});
+  assert.equal(p.downloads.length,1);assert.ok(await p.isDisabled('#saveDialog'));assert.equal(await state(p),changed);
+  await close(p);console.log('PASS '+kind+' pre-import download, history scope, cancellation and competing revision');
+ }
+}
+async function conflict(encrypted){
+ for(const variant of ['abort','competing']){
+  const p=await profile();await start(p);
+  // Queue a real, independent IDB commit just before the restore transaction
+  // opens, or abort its successful put before tx.oncomplete.
+  await p.evaluate(async ({variant,raw})=>{
+   const a=await import('/src/atomic-storage.js'),m=await import('/src/model.js');
+   const peer=await a.openPortfolioDB(),open=IDBDatabase.prototype.transaction,put=IDBObjectStore.prototype.put;
+   if(variant==='competing'){
+    IDBDatabase.prototype.transaction=function(scope,mode,...args){
+     if(this.name===a.PORTFOLIO_DB&&mode==='readwrite'){
+      IDBDatabase.prototype.transaction=open;
+      window.competing=a.commitPortfolioRecord(peer,{expectedRevision:null,raw,settings:m.defaultSettings(),confirmedActive:true});
+     }
+     return open.call(this,scope,mode,...args);
+    };
+   }else{
+    IDBObjectStore.prototype.put=function(value,key){
+     const result=put.call(this,value,key);
+     if(this.name==='records'&&key==='portfolio'){
+      IDBObjectStore.prototype.put=put;
+      result.addEventListener('success',()=>{window.aborted=true;this.transaction.abort();});
+     }
+     return result;
+    };
+   }
+  },{variant,raw:raw(sample.before)});
+  const msg=await restore(p,encrypted);
+  if(variant==='abort'){
+   assert.ok(await p.evaluate(()=>window.aborted));assert.equal(await state(p),'{}');
+   assert.match(msg,/abgebrochen|abort/i);
+  }else{
+   assert.match(msg,/anderen Tab/);
+   assert.deepEqual((await records(p)).portfolio,await p.evaluate(()=>window.competing));
+  }
+  assert.equal(await p.evaluate(()=>localStorage.getItem('foliolab-open-storage-mode')),null);
+  assert.equal(await p.evaluate(async()=>(await import('/src/backup-vault.js')).hasBackupPassword()),false);
+  await close(p);
+ }
+ console.log('PASS linked fresh restore real post-put abort and competing IDB commit, no vault adoption');
+}
+async function compatibility(){
+ const p=await profile();await start(p);
+ const empty=JSON.parse(await download(p,'#exportBackup'));assert.deepEqual(empty.positions,[]);assert.equal(await state(p),'{}');
+ for(const depth of [129,134]){
+  const m=blankModel(),extra=JSON.parse('['.repeat(depth)+'"synthetic"'+']'.repeat(depth));
+  m.snapshots.push({id:'s',date:'2025-01-02',total:1,totalEURExact:'1',revisions:[{extra}]});
+  const msg=await restore(p,raw(m));
+  assert.match(msg,/wiederhergestellt|übersprungen/);
+  assert.equal((await records(p)).portfolio.revision,depth===129?1:2);
+ }
+ const old=await p.evaluate(async({raw,password})=>(await import('/src/crypto-backup.js')).encryptBackup(raw,password),{raw:raw(sample.before),password});
+ assert.match(await restore(p,old),/wiederhergestellt/);assert.equal((await records(p)).portfolio.revision,3);
+ await close(p);
+ const regular=await profile();await seed(regular,withHistory(sample.before),{vault:true});await start(regular);await panel(regular);
+ const encrypted=await download(regular,'#exportEncryptedBackup');
+ const inner=await decrypt(regular,encrypted);assert.equal(inner.backupVersion,1);assert.equal(inner.walletHistory,undefined);
+ await regular.check('#fullBackupIncludeHistory');await regular.check('#fullBackupIncludeSettings');
+ const configured=await download(regular,'#exportEncryptedBackup');
+ const drive=await regular.evaluate(()=>mockDrive.encryptPortfolio());
+ const payload=await decrypt(regular,drive);assert.ok(payload.walletHistory);assert.equal(payload.configuration.settings.alphaVantageKey,secret);
+ await close(regular);
+ const fresh=await profile();await start(fresh);
+ assert.match(await restore(fresh,encrypted),/wiederhergestellt/);
+ assert.match(await restore(fresh,configured),/wiederhergestellt/);
+ const rec=(await records(fresh)).portfolio;
+ assert.equal(rec.settings.alphaVantageKey,secret);assert.ok(JSON.parse(rec.raw).walletHistory);
+ await close(fresh);
+ for(const mobile of [false,true]){
+  const linked=await profile(mobile);
+  await seed(linked,withHistory(sample.before),{links:walletLinks,vault:true});
+  await start(linked);await panel(linked);
+  const initial=await state(linked),saved=JSON.parse(JSON.parse(initial).portfolio.raw);
+  const label='Bestätigte Wallet-Historien einschließen';
+  const option=linked.getByRole('checkbox',{name:label,exact:true});
+  assert.ok(!await option.isChecked());
+  await click(linked,'#exportEncryptedBackup');
+  const notice=linked.locator('#toast[role=status]').filter({hasText:'„'+label+'“ aktivieren'});
+  await notice.waitFor();
+  assert.ok(await notice.evaluate(el=>{
+   const r=el.getBoundingClientRect();
+   return r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1&&el.scrollHeight<=el.clientHeight+1;
+  }));
+  await assert.rejects(linked.evaluate(()=>mockDrive.encryptPortfolio()),/Wallet-Historien/);
+  assert.deepEqual(linked.downloads,[]);assert.equal(await state(linked),initial);
+  if(mobile)await option.check();
+  else{await option.focus();await linked.keyboard.press('Space');}
+  assert.ok(await option.isChecked());assert.ok(!await linked.isChecked('#fullBackupIncludeSettings'));
+  const text=await download(linked,'#exportEncryptedBackup');
+  const verified=await decrypt(linked,text);
+  assert.deepEqual(verified.portfolio.walletHistory,saved.walletHistory);
+  assert.deepEqual(verified.walletLinks,walletLinks);assert.equal(verified.configuration,undefined);
+  assert.equal(await state(linked),initial);
+  const target=await profile(mobile);await start(target);
+  assert.match(await restore(target,text),/wiederhergestellt/);
+  const restored=(await records(target)).portfolio;
+  assert.deepEqual(JSON.parse(restored.raw).walletHistory,saved.walletHistory);
+  assert.deepEqual(restored.walletLinks.map(([,link])=>link),walletLinks);
+  await close(target);await close(linked);
+ }
+ console.log('PASS pristine export, deep v3 129/134, legacy encryption, regular complete v1 ± history/preferences, protected history opt-in');
+}
+async function protectedCases(encrypted){
+ const empty=await profile();await seed(empty,blankModel(),{vault:true});
+ await empty.evaluate(async()=>{
+  const {portfolio}=JSON.parse(await readRecords());
+  await put({...portfolio,schemaVersion:3,etfProtected:false,walletLinks:new Map(),revision:{sequence:portfolio.revision,linkCount:0}});
+ });
+ await start(empty);const before=await state(empty);
+ const plain=await download(empty,'#exportBackup');assert.equal(JSON.parse(plain).positions.length,0);privateFree(plain);
+ await panel(empty);await empty.evaluate(()=>document.getElementById('toast').textContent='');
+ await click(empty,'#exportEncryptedBackup');
+ await empty.locator('#toast.toast-error').waitFor();
+ assert.equal(empty.downloads.length,1);assert.equal(await state(empty),before);await close(empty);
+ const broken=await profile();await seed(broken,sample.before,{links:walletLinks,batch:true,vault:true});
+ await broken.evaluate(async()=>{
+  const undo=JSON.parse(await readRecords())['booking-undo/batch'];
+  delete undo.proof;await put(undo,'booking-undo/batch');
+ });
+ await start(broken);const unchanged=await state(broken);
+ for(const id of ['#exportBackup','#exportEncryptedBackup','#exportBookingCSV']){
+  if(id==='#exportEncryptedBackup')await panel(broken);
+  if(id==='#exportBookingCSV')await nav(broken,'bookings');
+  await broken.evaluate(()=>document.getElementById('toast').textContent='');
+  await click(broken,id);await broken.waitForFunction(()=>document.querySelector('#toast.toast-error')?.textContent);
+ }
+ await assert.rejects(broken.evaluate(()=>mockDrive.encryptPortfolio()));
+ assert.deepEqual(broken.downloads,[]);assert.equal(await state(broken),unchanged);await close(broken);
+ const p=await profile();await seed(p,sample.before,{links:walletLinks,batch:true,vault:true});await start(p);
+ const initial=await state(p);
+ const pending=p.waitForEvent('download');
+ p.decisions.push(true,true,false);
+ await assert.rejects(driveRestore(p,encrypted),/abgebrochen/);
+ const copy=await decrypt(p,await readFile(await (await pending).path(),'utf8'));
+ assert.deepEqual(copy.walletLinks,walletLinks);assert.ok(copy.importUndo.proof.tracked);
+ assert.equal(await state(p),initial);await close(p);
+ console.log('PASS schema3 empty link list encrypted STOP, absent Undo proof refused, protected Drive rollback downloaded and replacement cancelled');
+}
+try{
+ await preImport();
+ const encrypted=await linkedFiles();
+ await protectedCases(encrypted);
+ await compatibility();
+ await conflict(encrypted);
+ await rescue();
+ await legacy();
+ assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
+ console.log('PASS Chromium',browser.version(),'no external requests');
+}finally{await browser.close();}

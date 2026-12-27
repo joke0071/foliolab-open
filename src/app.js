@@ -13,7 +13,7 @@ import {bindAllocationPlan, etfRestoreHint} from './allocation-plan-ui.js';
 import {appendOnboardingAccount} from './asset-wizard-core.js';
 import {isDerivedQuoteText} from './journal-migration.js';
 import {withRetainedFlatexDepot} from './flatex-net-settlement.js';
-import {previewBookingCSV,writeBookingCSV} from './booking-csv.js';
+import {previewBookingCSV} from './booking-csv.js';
 import {createMarketHeader} from './market-header.js';
 import {overviewChartView,historyCardSamples,historyPeriodSummary,drawdownHistory,filteredBookingNet,localBenchmarkComparison,selectedLocalBenchmark} from './tab-summaries.js';
 import {bindDialogDisclosure,bindInfoDialog,bindSecurityCatalog,createSectionViews,linkedDetailAnchor,linkedDetailPages} from './section-views.js';
@@ -26,7 +26,10 @@ import {inspectFlatexNetPairs} from './flatex-net-settlement.js';
 import {setLoading} from './loading-ui.js';
 import {clearAlphaCache} from './alpha-vantage.js';
 import {assertLocalBackupFileSize,assertDriveBackupTextSize,localJSONBackupFile} from './backup-limits.js';
-import {validateBackupImportUndo} from './atomic-storage.js';
+import {validateBackupImportUndo,readPortfolioBackupRecord,encryptLinkedPortfolioBackup,openLinkedPortfolioBackup,restoreLinkedPortfolioBackup} from './atomic-storage.js';
+import {projectPlainBackup,PLAIN_BACKUP_NOTICE} from './plain-backup.js';
+import {createOriginalRescue,ORIGINAL_RESCUE_FORMAT} from './original-rescue.js';
+import {isEncryptedBackup,decryptBackup} from './crypto-backup.js';
 import {portableWalletHistory} from './wallet-history-state.js';
 import {installHeaderStatus} from './header-status.js';
 import {blockedReasonsMarkup} from './blocked-reasons-ui.js';
@@ -187,7 +190,7 @@ const accountTypes={securities:'Wertpapierdepot',checking:'Giro- oder Verrechnun
 const providerPresets=providerDirectory.map(p=>p.name);
 function backupCounter(){try{return Number(localStorage.getItem('foliolab-open-unbacked-changes')||0);}catch{return 0;}}
 function backupDone({created=true}={}){try{if(created)localStorage.setItem('foliolab-open-last-backup-at',new Date().toISOString());localStorage.setItem('foliolab-open-unbacked-changes','0');}catch{}renderBackupStatus();}
-async function save(replacement,{resetFilter=true,csvImport,bookingOperation,undoBookingId,removal,importUndo,trackImportBatch,importBatchReversal,etfChange,confirmedRestore=false}={}){
+async function save(replacement,{resetFilter=true,csvImport,bookingOperation,undoBookingId,removal,importUndo,trackImportBatch,importBatchReversal,etfChange,confirmedRestore=false,plainRestore=false,linkedRestore}={}){
  if(saving)throw Error('Ein Speichervorgang läuft bereits.');
  let committed=false;
  const displayFailure=error=>{lastDisplayError='Daten gespeichert. Anzeige konnte nicht vollständig aktualisiert werden: '+String(error?.message||error)+'. Änderung nicht erneut ausführen.';try{notify(lastDisplayError,true);}catch{}};
@@ -203,8 +206,16 @@ async function save(replacement,{resetFilter=true,csvImport,bookingOperation,und
   }else if(etfChange)replacement=await portfolioStore.saveETFPlan(etfChange.plan,etfChange);
   else if(removal) replacement=await portfolioStore.removeItems(removal,bookingOperation.id);
   else if(importBatchReversal)replacement=await portfolioStore.reverseImportBatch(importBatchReversal.id,importBatchReversal.revision,bookingOperation);
-  else{
+  else if(linkedRestore){
+   if(!portfolioStore.isIndexedDB||!confirmedRestore||portfolioStore.revision!==linkedRestore.expectedRevision)
+    throw Error('Für Wallet-Verbindungen wird ein aktueller IndexedDB-Speicher benötigt.');
+   await portfolioStore.assertCurrent();
+   const record=await restoreLinkedPortfolioBackup(portfolioStore.db,{...linkedRestore,confirmedRestore:true});
+   portfolioStore.rememberRecord(record);
+   replacement.settings=record.settings;
+  }else{
    const options={csvImport,bookingOperation,importUndo,trackImportBatch};
+   if(plainRestore)options.plainRestore=true;
    if(confirmedRestore)options.confirmedRestore=true;
    const stored=await portfolioStore.save(replacement??model,options);
    if(trackImportBatch||(confirmedRestore&&stored))replacement=stored;
@@ -642,7 +653,7 @@ function recoveryControlAllowed(control){
  if(control.matches('[data-page],[data-header-status],[data-install-action],.header-status-dialog button,.icon-close')||
     ['reloadPortfolio','cancelDialog','closeDialog','wizardClose','wizardPrev'].includes(control.id))return true;
  if(isNewerPortfolioVersion())return control.matches('#pwaUpdateNotice > button');
- return ['downloadRaw','recoverBackup','backupFile','driveRestoreLocal'].includes(control.id);
+ return Boolean(control.closest('#rescueDialog'))||['downloadRaw','recoverBackup','backupFile','driveRestoreLocal'].includes(control.id);
 }
 // Only display calculations see temporary provider data. All edits, CAS,
 // backups, matching and Undo continue to use the canonical model.
@@ -3420,9 +3431,8 @@ function bindSharedCSVReview(importEditor,onAdd){
   trackImportBatch=track;toggle(true);
   shared??=createSharedImportUI({host,filesStatus:$('csvAnalysisStatus'),onAdd,
    getModel:()=>model,getRevision:()=>portfolioStore.revision,assertCurrent:()=>portfolioStore.assertCurrent(),isActive:current,
-   onReady:ready=>{if(current()){importEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;}},downloadBackup:()=>{
-    const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true,omitRetiredTotals:true}))),link=document.createElement('a');link.href=href;link.download='foliolab-vor-gemeinsamem-import.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
-   }});
+   onReady:ready=>{if(current()){importEditor.submitBlocked=!ready;$('saveDialog').disabled=!ready;}},
+   downloadBackup:()=>downloadBeforeImport('foliolab-vor-gemeinsamem-import.json',true,current)});
   $('saveDialog').hidden=false;$('saveDialog').textContent='Gesamten Import übernehmen';
   $('csvAnalysisStatus').textContent+=' Noch nichts gespeichert.';
   shared.review(inputs);
@@ -4096,20 +4106,21 @@ function openDetailedCSVImport(){
     const generation=selectionGeneration,action=++flatexBindingAction,result=flatexSimulation;
     const current=()=>generation===selectionGeneration&&action===flatexBindingAction&&editor===importEditor&&$('editDialog').open&&result===flatexSimulation;
     clearNativeApproval();flatexSimulationBusy=true;renderFlatexNative();$('flatexNativeBackup').disabled=true;
+    let failure;
     try{
      if(saving||busy||loadFailure||otherTabChangedPortfolio||flatexBindingStale)throw Error('Datenstand nicht aktuell.');
      await portfolioStore.assertCurrent();if(!current())return;
      if(saving||busy||loadFailure||otherTabChangedPortfolio||!simulationCurrent(result))throw Error('Datenstand geändert.');
-     const href=URL.createObjectURL(localJSONBackupFile(backup(model,{includeHistory:true,omitRetiredTotals:true}))),link=document.createElement('a');
-     link.href=href;link.download='FolioLab-Backup-vor-Flatex-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),500);
+     await downloadBeforeImport(flatexBackupName(),true,()=>current()&&simulationCurrent(result));
      flatexNativeBackupBaseline=result.preview.baseline;
     }catch(error){
      if(!current())return;
      clearNativeApproval();flatexSimulation=null;flatexBindings={};flatexBindingStale=true;
-     notify(String(error.message||error),true);
+     failure=String(error.message||error);
     }
     if(generation!==selectionGeneration||action!==flatexBindingAction||editor!==importEditor||!$('editDialog').open)return;
     flatexSimulationBusy=false;renderFlatexNative();$('flatexNativeSimulation').open=true;($('flatexNativeAccept')||$('flatexNativeSimulation')).focus();
+    if(failure){$('dialogError').textContent=failure;$('dialogError').classList.remove('hidden');}
    });
   }
   for(const id of opened){const e=$(id);if(e)e.open=true;}
@@ -4379,18 +4390,18 @@ function openDetailedCSVImport(){
       '<button type="button" class="btn outline" id="csvBackupNow">Backup vor Flatex-Import herunterladen</button><p id="csvBackupStatus" class="small-help">Vor der Übernahme ist eine lokale Sicherung erforderlich.</p>'+
       '<div id="csvBrokerReconcile" role="status"></div>'+
       '<p class="small-help">Wertpapiere werden nur innerhalb des ausgewählten Depots über ihre ISIN zugeordnet. Andere Broker und Depots bleiben geschützt.</p>';
-    $('csvBackupNow').addEventListener('click',()=>{
-     brokerBackupDownloaded=false;
+    $('csvBackupNow').addEventListener('click',async event=>{
+     const generation=selectionGeneration,button=event.currentTarget;
+     const current=()=>generation===selectionGeneration&&editor===importEditor&&$('editDialog').open&&button.isConnected;
+     brokerBackupDownloaded=false;button.disabled=true;review();
      try{
-     const blob=localJSONBackupFile(backup(model,{omitRetiredTotals:true}));
-     const href=URL.createObjectURL(blob),a=document.createElement('a');
-     a.href=href;a.download='FolioLab-Backup-vor-Flatex-'+new Date().toISOString().slice(0,10)+'.json';
-     document.body.append(a);a.click();a.remove();
-     setTimeout(()=>URL.revokeObjectURL(href),500);
-     brokerBackupDownloaded=true;
-     $('csvBackupStatus').textContent='Backup-Download gestartet. Die Datei lokal aufbewahren.';
-     }catch(error){$('csvBackupStatus').textContent=String(error.message||error);notify(String(error.message||error),true);}
-     review();
+      await downloadBeforeImport(flatexBackupName(),false,current);
+      brokerBackupDownloaded=true;
+      $('csvBackupStatus').textContent='Backup-Download gestartet. Die Datei lokal aufbewahren.';
+     }catch(error){
+      if(!current())return;
+      $('csvBackupStatus').textContent=String(error.message||error);notify(String(error.message||error),true);
+     }finally{if(current()){button.disabled=false;review();}}
     });
     $('csvBrokerAccount').addEventListener('change',()=>{positionOverrides={};backfillRequested=false;review();});
     $('csvBrokerAmountsEUR')?.addEventListener('change',e=>{bankEURConfirmed=e.target.checked;review();});
@@ -4773,23 +4784,18 @@ function readDriveConfig(){
  let prefs={};try{prefs=JSON.parse(localStorage.getItem('foliolab-open-drive-backup-settings-v1')||'{}')}catch{}
  return portableDrivePreferences({clientId:prefs.clientId??'',mode:prefs.mode??'off',retention:prefs.retention??3});
 }
-async function readBackupData(includeHistory=false){
- if(isNewerPortfolioVersion())throw loadFailure;
- if(loadFailure)throw Error('Lokaler Speicher beschädigt. Zuerst die Originaldaten sichern.');
- if(saving)throw Error('Ein Speichervorgang läuft bereits. Bitte Vorgang abschließen.');
+function legacyImportUndo(){
+ const active=currentBookingUndo();
+ if(active?.kind!=='import')return;
+ const {receipt,...operation}=active;
+ return {operation,raw:receipt.before};
+}
+async function readBackupData(includeHistory=false,source=model){
  const scope={includeHistory,omitRetiredTotals:true};
- let source,importUndo;
+ let importUndo;
  if(portfolioStore.isIndexedDB){
   ({model:source,importUndo}=await portfolioStore.readForBackup());
- }else{
-  await portfolioStore.assertCurrent();
-  source=model;
-  const active=currentBookingUndo();
-  if(active?.kind==='import'){
-   const {receipt,...operation}=active;
-   importUndo={operation,raw:receipt.before};
-  }
- }
+ }else importUndo=legacyImportUndo();
  const data=JSON.parse(backup(source,scope));
  if(importUndo){
   const {operation:{id,kind,createdAt,count,immediate,bookingId},raw}=importUndo;
@@ -4821,13 +4827,46 @@ function applyImportedConfiguration(configuration){
  }));
  window.FolioDriveBackup?.reloadRestoredConfiguration?.();
 }
-function downloadBookingCSV(){
+function offerFile(file,name){
+ const link=document.createElement('a'),url=URL.createObjectURL(file);
+ link.href=url;link.download=name;
+ document.body.append(link);
+ try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+}
+// Capture the controller generation too. assertCurrent alone cannot detect
+// a newer successful save in this same tab during an asynchronous export.
+async function exportGuard(){
+ const {revision,legacyRaw}=portfolioStore;
+ const check=()=>{
+  if(loadFailure)throw loadFailure;
+  // A rejected write can leave the conflict banner set after reload()
+  // has already adopted the current revision. Verify the actual snapshot
+  // for read-only downloads. Write, pre-import and Drive guards stay closed.
+  if(saving||revision!==portfolioStore.revision||legacyRaw!==portfolioStore.legacyRaw)
+   throw Error('Datenstand geändert. Bitte neu laden.');
+ };
+ const verify=async()=>{check();await portfolioStore.assertCurrent();check();};
+ await verify();
+ return verify;
+}
+function projectLocal(source,format){
+ const importUndo=portfolioStore.isIndexedDB?undefined:legacyImportUndo();
+ // Check stored legacy material too, before any normalization/omissions.
+ return projectPlainBackup({raw:backup(source,{includeHistory:true}),importUndo,
+  settings:{current:source.settings,stored:portfolioStore.legacyRaw??null}},format);
+}
+async function plainExport(format,guard){
+ const verify=guard??await exportGuard();
+ const result=portfolioStore.isIndexedDB&&!portfolioStore.pristine?
+  await portfolioStore.readPlainExport(format):projectLocal(model,format);
+ await verify();
+ return result;
+}
+async function downloadBookingCSV(){
  try{
-  const file=new Blob([writeBookingCSV(model)],{type:'text/csv;charset=utf-8'});
-  const url=URL.createObjectURL(file),link=document.createElement('a');
-  link.href=url;link.download='foliolab-buchungen.csv';
-  document.body.append(link);link.click();link.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const csv=await plainExport('booking-csv');
+  offerFile(new Blob([csv],{type:'text/csv;charset=utf-8'}),'foliolab-buchungen.csv');
+  notify(PLAIN_BACKUP_NOTICE);
  }catch(error){notify(error.message,true);}
 }
 $('readBookingCSV').onclick=()=>openCSVImport({exchange:true,openPicker:true});
@@ -4835,24 +4874,70 @@ $('csvHistory').onclick=()=>{try{openCSVImport({openPicker:true});}catch(error){
 $('detailedCSVReview').onclick=()=>openDetailedCSVImport();
 $('exportBookingCSV').addEventListener('click',downloadBookingCSV);
 
-async function downloadBackup(){
- const {data}=await readBackupData();
- const file=localJSONBackupFile(JSON.stringify(data,null,2));
- const a=document.createElement('a'),url=URL.createObjectURL(file);
- a.href=url;a.download=`foliolab-backup-${new Date().toISOString().slice(0,10)}.json`;
- document.body.append(a);
- try{a.click()}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
- backupDone();notify('Backup ohne API-Schlüssel erstellt.');
+const flatexBackupName=()=>'FolioLab-Backup-vor-Flatex-'+new Date().toISOString().slice(0,10)+'.json';
+async function downloadBeforeImport(name,history,current){
+ const verify=await exportGuard();
+ const {linked}=await exportScope();
+ const data=await plainExport(history?'migration':'json',verify);
+ const check=()=>{
+  if(!current()||busy||saving||loadFailure||otherTabChangedPortfolio)throw Error('Vorschau geändert. Erneut prüfen.');
+ };
+ check();
+ if(linked){
+  if(!confirm(PLAIN_BACKUP_NOTICE+' Unverschlüsselte Sicherung vor dem Import herunterladen?'))
+   throw Error('Sicherung abgebrochen. Keine Importfreigabe.');
+  await verify();check();
+ }
+ offerFile(localJSONBackupFile(JSON.stringify(data,null,2)),name);
 }
-async function exportEncryptedFile(){
- const included=includeBackupConfiguration();
- const {data,settings}=await readBackupData($('fullBackupIncludeHistory')?.checked);
- const configuration=included?backupConfiguration(settings):null;
- const json=await encryptWithBackupPassword(JSON.stringify(fullBackupPayload(data,configuration)));
- const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
- const a=document.createElement('a');a.href=url;a.download=`foliolab-verschluesselt-${new Date().toISOString().slice(0,10)}.json`;
- document.body.append(a);
- try{a.click()}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+// The public snapshot deliberately excludes the private link list. Never
+// derive the storage schema from the visible holdings or optional settings.
+async function exportScope(){
+ if(!portfolioStore.isIndexedDB||portfolioStore.pristine){
+  const undo=legacyImportUndo();
+  return {linked:false,hasHistory:Boolean(model.walletHistory||undo&&JSON.parse(undo.raw).walletHistory)};
+ }
+ const {record,importUndo}=await readPortfolioBackupRecord(portfolioStore.db);
+ if(record.revision!==portfolioStore.revision)throw Error('Datenstand geändert. Bitte neu laden.');
+ return {linked:record.schemaVersion===3,
+  hasHistory:Boolean(JSON.parse(record.raw)?.walletHistory||importUndo&&JSON.parse(importUndo.raw).walletHistory)};
+}
+async function downloadBackup({rollback=false}={}){
+ const verify=await exportGuard();
+ const {linked}=await exportScope();
+ if(rollback&&linked)throw Error('Für die Rückfallsicherung der Wallet-Verbindungen zuerst ein Backup-Passwort einrichten.');
+ const data=await plainExport(rollback?'migration':'json',verify);
+ offerFile(localJSONBackupFile(JSON.stringify(data,null,2)),`foliolab-backup-${new Date().toISOString().slice(0,10)}.json`);
+ if(!linked)backupDone();
+ notify('JSON-Export erstellt. '+PLAIN_BACKUP_NOTICE);
+}
+async function encryptedPortfolio({drive=false,rollback=false}={}){
+ const verify=await exportGuard(),included=includeBackupConfiguration();
+ const history=$('fullBackupIncludeHistory')?.checked===true;
+ if(drive&&!model.positions.length&&!model.providers.length&&!model.accounts.length)
+  throw Error('Portfolio ist leer. Vorhandene Drive-Backups bleiben erhalten.');
+ const {linked,hasHistory}=await exportScope();
+ // A linked proof covers portable history on BOTH sides of Undo. A rollback
+ // must also cover the previous state. Never override an unchecked option.
+ if((linked||rollback)&&hasHistory&&!history)
+  throw Error('Für diese Komplettsicherung bitte „Bestätigte Wallet-Historien einschließen“ aktivieren. Die Historie gehört zum geprüften Datenstand.');
+ let json;
+ if(linked){
+  const preferences=included?{drive:readDriveConfig(),savedBookingFilter:readSavedBookingFilter()}:null;
+  json=await encryptLinkedPortfolioBackup(portfolioStore.db,{expectedRevision:portfolioStore.revision,preferences});
+ }else{
+  const {data,settings}=await readBackupData(history);
+  const configuration=included?backupConfiguration(settings):null;
+  json=await encryptWithBackupPassword(JSON.stringify(fullBackupPayload(data,configuration)));
+ }
+ await verify();
+ if(included!==includeBackupConfiguration()||history!==$('fullBackupIncludeHistory').checked)
+  throw Error('Backup-Auswahl geändert. Bitte erneut sichern.');
+ return json;
+}
+async function exportEncryptedFile(options){
+ const json=await encryptedPortfolio(options);
+ offerFile(localJSONBackupFile(json),`foliolab-verschluesselt-${new Date().toISOString().slice(0,10)}.json`);
  backupDone();
 }
 async function downloadEncryptedBackup(){
@@ -5017,16 +5102,7 @@ function initEvents(){
  });
  window.addEventListener('online',syncPortfolioState);
  window.addEventListener('offline',syncPortfolioState);
- $('exportHistoryOriginal').addEventListener('click',async()=>{
-  try{
-   const data=await portfolioStore.historyOriginal();
-   if(!data)throw Error('Kein früherer Datenstand verfügbar.');
-   const url=URL.createObjectURL(new Blob([data],{type:'application/json'})),link=document.createElement('a');
-   link.href=url;link.download='foliolab-portfolio-vor-verlaufsumstellung.json';
-   document.body.append(link);link.click();link.remove();
-   setTimeout(()=>URL.revokeObjectURL(url),1000);
-  }catch(error){notify(error.message,true);}
- });
+ bindOriginalRescue();
  // Long press = existing Verwalten mode plus the pressed row only; short tap keeps its normal action.
  const focusSelected=(root,attr,id)=>{
   const target=[...root.querySelectorAll('['+attr+']')].find(el=>el.getAttribute(attr)===id);
@@ -5306,26 +5382,42 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
  let followUp='Abschlussanzeige';
  try{
   assertLocalBackupFileSize(file.size);
-  let parsed=JSON.parse(await file.text()),v2Envelope=null,password='';
+  const text=await file.text();
+  let parsed=JSON.parse(text),v2Envelope=null,password='',legacyEncrypted=false;
+  if(loadFailure&&!recoveryDownloaded)throw Error('Zuerst die Originaldaten sichern und die gespeicherte Datei bestätigen.');
   if(isPasswordBackup(parsed)){
     password=prompt('Backup-Passwort für diese Sicherung:');
     if(password===null)return;
     v2Envelope=parsed;
     parsed=JSON.parse(await decryptPasswordBackup(parsed,password));
+  }else if(parsed?.format&&isEncryptedBackup(parsed)){
+    password=prompt('Passwort für diese ältere Sicherung:');
+    if(password===null)return;
+    parsed=JSON.parse(await decryptBackup(parsed,password));
+    legacyEncrypted=true;
+  }else if(parsed?.format&&parsed.format===ORIGINAL_RESCUE_FORMAT){
+    throw Error('Dieses Rettungsarchiv ist nur zur separaten Prüfung bestimmt. Bitte ein Portfolio-Backup auswählen.');
   }else if(parsed?.kind===COMPLETE_BACKUP_KIND){
     throw Error('Ein vollständiges Backup darf nur in verschlüsselter Form importiert werden.');
   }
-  const unpacked=parsed?.kind===COMPLETE_BACKUP_KIND
+  const linked=v2Envelope&&parsed?.kind===COMPLETE_BACKUP_KIND&&parsed.backupVersion===2?
+   await openLinkedPortfolioBackup(text,password):null;
+  if(linked&&(loadFailure||!portfolioStore.isIndexedDB))throw Error('Diese Sicherung benötigt einen intakten IndexedDB-Speicher. Bitte ein leeres Profil verwenden.');
+  const unpacked=linked?{data:linked.portfolio,configuration:linked.configuration}:parsed?.kind===COMPLETE_BACKUP_KIND
     ?unpackCompleteBackup(parsed):{data:parsed,configuration:null};
   const importReport={};
   const imported=safeImport(unpacked.data,{migrate:true,report:importReport});
   const loss=model?.holdingObservations&&!retainsObservations(model,imported)?' Auch bestätigte Bestandsnachweise gehen dabei verloren.':'';
   const protection=model.etfPlans||imported.etfPlans?etfRestoreHint(model,imported):'';
-  if(!confirm('Backup mit '+imported.positions.length+' Positionen und '+imported.providers.length+' Anbietern wiederherstellen? Der aktuelle Datenbestand wird ersetzt.'+loss+protection))return;
+  const connectionHint=linked?' '+linked.linkCount+' gespeicherte Wallet-Verbindungen ersetzen vorhandene Verbindungen. Es erfolgt keine Wallet-Abfrage.':
+   !v2Envelope&&!legacyEncrypted?' '+(imported.positions.some(p=>p.wallet?.enabled)?
+    'Diese ältere Datei enthält Wallet-Daten. Prüfe die Verbindungen vor der nächsten Abfrage.':PLAIN_BACKUP_NOTICE):'';
+  if(!confirm('Backup mit '+imported.positions.length+' Positionen und '+imported.providers.length+' Anbietern wiederherstellen? Der aktuelle Datenbestand wird ersetzt.'+loss+protection+connectionHint))return;
   const configuration=decideImportedConfiguration(unpacked.configuration);
   openModal($('restoreProgress'));
+  if(loadFailure&&!portfolioStore.isIndexedDB)throw Error('Der beschädigte lokale Speicher bleibt gesperrt. Bitte das Portfolio-Backup in einem leeren Profil wiederherstellen.');
   if(loadFailure&&portfolioStore.isIndexedDB){
-    if(!recoveryDownloaded)throw Error('Zuerst die beschädigte IndexedDB-Originaldatei herunterladen.');
+    if(!recoveryDownloaded)throw Error('Zuerst das Rettungsarchiv sicher speichern und bestätigen.');
     imported.settings={...(configuration?.settings??defaultSettings()),allocationPlan:imported.settings.allocationPlan};
     await portfolioStore.recoverFromBackup(imported,recoveryOriginal,unpacked.data.importUndo,{confirmedRestore:true});
     restoreCommitted=true;
@@ -5336,7 +5428,8 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
   }
   imported.settings={...(configuration?.settings??model.settings),allocationPlan:imported.settings.allocationPlan};
   if(portfolioStore.revision!==targetRevision)throw Error('Portfolio wurde inzwischen geändert. Bitte Wiederherstellung erneut starten.');
-  await save(imported,{csvImport:null,importUndo:unpacked.data.importUndo,confirmedRestore:true});
+  await save(imported,{csvImport:null,importUndo:unpacked.data.importUndo,confirmedRestore:true,plainRestore:!linked,
+   linkedRestore:linked?{text,password,expectedRevision:targetRevision,restoreSettings:Boolean(configuration)}:null});
   restoreCommitted=true;loadFailure=null;
   const revision=portfolioStore.revision,legacyRaw=portfolioStore.legacyRaw;
   let stepHint='Backup-Passwort unter „Mehr“ prüfen.',warning='';
@@ -5376,6 +5469,9 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
   // Drive only receives an encrypted package. API/RPC credentials are added to
   // that package exclusively when the user has enabled full backups.
   if(window.FolioDriveBackup){
+    // Only the exact preview returned after authentication can initiate a
+    // linked restore. The storage layer reopens the original encrypted bytes.
+    const driveSources=new WeakMap();
     const driveBackend={
       async backupGuard(){
         const current=async()=>{
@@ -5392,21 +5488,24 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
         await current();const expected=JSON.stringify(model),revision=portfolioStore.revision;
         return async()=>{await current();if(portfolioStore.revision!==revision||JSON.stringify(model)!==expected)throw Error('Lokaler Datenstand seit Sicherungsbeginn geändert. Bitte erneut sichern.');};
       },
-      async readData(){
-        return (await readBackupData($('fullBackupIncludeHistory')?.checked)).data;
+      encryptPortfolio:()=>encryptedPortfolio({drive:true}),
+      async unpackCompleteBackup(payload,text,password){
+        if(payload?.kind!==COMPLETE_BACKUP_KIND||payload.backupVersion!==2)return unpackCompleteBackup(payload);
+        const checked=await openLinkedPortfolioBackup(text,password);
+        driveSources.set(checked.portfolio,{text,password,count:checked.linkCount,expectedRevision:portfolioStore.revision});
+        return {data:checked.portfolio,configuration:checked.configuration};
       },
-      readBackupConfiguration(){
-        return includeBackupConfiguration()?backupConfiguration(model.settings):null;
-      },
-      buildCompleteBackup:fullBackupPayload,
-      unpackCompleteBackup,
+      linkedSource:data=>driveSources.get(data),
       validateData(data,report){
         const imported=safeImport(data,{migrate:true,report});
         validateBackupImportUndo(data.importUndo);
+        if(driveSources.has(data)){
+          driveSources.set(imported,driveSources.get(data));
+          driveSources.delete(data);
+        }
         return data.importUndo===undefined?imported:{...imported,importUndo:data.importUndo};
       },
       hasPasswordVault:hasBackupPassword,
-      encryptPasswordBackup:encryptWithBackupPassword,
       decryptPasswordBackup,
       assertDriveBackupTextSize,
       async adoptPasswordVault(envelope,password){
@@ -5418,6 +5517,13 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
         if(saving||otherTabChangedPortfolio)throw Error('Speicherung aktiv oder Daten durch anderen Tab verändert. Bitte zuerst neu laden.');
         const targetRevision=portfolioStore.revision;
         const imported=safeImport(data,{migrate:true});
+        const linked=this?.linkedSource?.(data);
+        if(linked){
+          if(loadFailure||!portfolioStore.isIndexedDB||targetRevision!==linked.expectedRevision)
+            throw Error('Für Wallet-Verbindungen ist ein intakter, aktueller IndexedDB-Speicher erforderlich.');
+          if(!confirm(linked.count+' gespeicherte Wallet-Verbindungen ersetzen vorhandene Verbindungen. Ohne Wallet-Abfrage übernehmen?'))
+            throw Error('Wiederherstellung abgebrochen.');
+        }
         // Drive already confirmed replacement. Explain the permanent format change
         // here too, before offering the local rollback copy or touching storage.
         const protectedRestore=Boolean(model.etfPlans||imported.etfPlans);
@@ -5438,20 +5544,23 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
           throw Error('Wiederherstellung abgebrochen.');
         // Before overwriting meaningful local data, offer a rollback backup.
         // On a fresh device with no holdings yet, no rollback is required.
-        if(model.providers.length||model.positions.length||model.snapshots.length){
-          if(await hasBackupPassword())await exportEncryptedFile();
+        if(model.providers.length||model.positions.length||model.snapshots.length||model.bookings?.length||model.walletHistory||model.etfPlans?.size){
+          if(await hasBackupPassword())await exportEncryptedFile({rollback:true});
           else{
-            if(!confirm('Auf diesem Gerät ist noch kein Backup-Passwort eingerichtet. Die Rückfallsicherung wird deshalb als unverschlüsselte JSON-Datei angeboten. Fortfahren?'))
+            if(!confirm('Auf diesem Gerät ist noch kein Backup-Passwort eingerichtet. Die unverschlüsselte Rückfallsicherung enthält Bestände, Buchungen und ggf. Historien, aber keine Wallet-Verbindungen oder Zugangsdaten. Fortfahren?'))
               throw Error('Wiederherstellung abgebrochen, bis eine lokale Rückfallsicherung möglich ist.');
-            await downloadBackup();
+            await downloadBackup({rollback:true});
           }
+          if(!confirm('Ist die Rückfallsicherung sicher gespeichert? Erst dann das lokale Portfolio ersetzen.'))
+            throw Error('Wiederherstellung abgebrochen.');
         }
         const accepted=decideImportedConfiguration(configuration);
         imported.settings={...(accepted?.settings??model.settings),allocationPlan:imported.settings.allocationPlan};
         if(portfolioStore.revision!==targetRevision)throw Error('Portfolio wurde inzwischen geändert. Bitte Wiederherstellung erneut starten.');
         const previous=model;
-        model=imported;filter='all';
-        try{await save(undefined,{csvImport:null,importUndo:data.importUndo,confirmedRestore:protectedRestore})}catch(error){
+        if(!linked){model=imported;filter='all';}
+        try{await save(linked?imported:undefined,{csvImport:null,importUndo:data.importUndo,confirmedRestore:true,plainRestore:!linked,
+          linkedRestore:linked?{text:linked.text,password:linked.password,expectedRevision:targetRevision,restoreSettings:Boolean(accepted)}:null})}catch(error){
           if(model===imported)model=previous;
           throw error;
         }
@@ -5547,17 +5656,13 @@ $('checkMarketSources').addEventListener('click',async()=>{
 // Migration always includes wallet history. Credentials follow the existing,
 // explicit encrypted-full-backup opt-in; never put them in a plain export.
 async function downloadMigrationBackup(draft){
- const data=JSON.parse(backup(draft,{includeHistory:true,omitRetiredTotals:true}));
  const withConfiguration=includeBackupConfiguration();
+ const data=withConfiguration?(await readBackupData(true,draft)).data:projectLocal(draft,'migration');
  const payload=withConfiguration
-  ?await encryptWithBackupPassword(JSON.stringify(createCompleteBackup(data,backupConfiguration(draft.settings))))
+  ?await encryptWithBackupPassword(JSON.stringify(fullBackupPayload(data,backupConfiguration(draft.settings))))
   :JSON.stringify(data,null,2);
- const file=withConfiguration?new Blob([payload],{type:'application/json'}):localJSONBackupFile(payload);
- const url=URL.createObjectURL(file);
- const link=document.createElement('a');link.href=url;
- link.download=`foliolab-migration-${withConfiguration?'verschluesselt-':''}${new Date().toISOString().slice(0,10)}.json`;
- document.body.append(link);
- try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ await portfolioStore.assertCurrent();
+ offerFile(localJSONBackupFile(payload),`foliolab-migration-${withConfiguration?'verschluesselt-':''}${new Date().toISOString().slice(0,10)}.json`);
 }
 $('migrateToIDB').addEventListener('click',async()=>{
  const button=$('migrateToIDB');
@@ -5822,6 +5927,69 @@ window.addEventListener('storage',event=>{
  notice.setAttribute('role','alert');
  notice.classList.remove('hidden');
 });
+let rescueSession;
+function startRescue(source){
+ const dialog=$('rescueDialog');
+ if(dialog.open||!canOpenModal(dialog))return;
+ rescueSession={source,controller:new AbortController()};
+ $('rescueForm').reset();
+ $('rescueStatus').textContent='';
+ $('rescueSubmit').disabled=false;
+ $('rescueFields').hidden=$('rescueSubmit').hidden=false;
+ $('rescueSaved').hidden=true;
+ openModal(dialog);
+}
+function bindOriginalRescue(){
+ const dialog=$('rescueDialog'),form=$('rescueForm'),status=$('rescueStatus');
+ configureModal(dialog,{
+  initialFocus:()=>$('rescuePassword'),
+  beforeClose(){rescueSession?.controller.abort();form.reset();},
+  onClose(){
+   rescueSession?.controller.abort();
+   rescueSession=null;form.reset();
+  }
+ });
+ $('exportHistoryOriginal').addEventListener('click',()=>startRescue('history'));
+ form.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const session=rescueSession,button=$('rescueSubmit');
+  if(!session||!dialog.open||button.disabled||button.hidden)return;
+  const {source,controller:{signal}}=session;
+  const password=$('rescuePassword').value,confirmation=$('rescueConfirm').value;
+  if(password!==confirmation){
+   status.textContent='Die Rettungspasswörter stimmen nicht überein.';
+   $('rescueConfirm').select();return;
+  }
+  button.disabled=true;form.reset();
+  status.textContent='Originaldaten werden verschlüsselt und geprüft …';
+  const active=()=>session===rescueSession&&dialog.open&&!signal.aborted;
+  try{
+   const original=source==='history'?await portfolioStore.historyOriginal():
+    source==='damaged-idb'?await portfolioStore.unverifiedBackup():localStorage.getItem('foliolab-open-v1');
+   if(!active())return;
+   const file=await createOriginalRescue({source,original,password,confirmation,signal});
+   if(!active())return;
+   offerFile(file,'foliolab-rettungsarchiv-'+source+'.json');
+   if(source==='history'){
+    closeModal(dialog);notify('Geprüftes Rettungsarchiv zum Download angeboten.');return;
+   }
+   session.original=original;
+   $('rescueFields').hidden=button.hidden=true;
+   status.textContent='Prüfe, ob das Rettungsarchiv sicher gespeichert ist. Erst danach kannst du ein Portfolio-Backup auswählen.';
+   $('rescueSaved').hidden=false;$('rescueSaved').focus();
+  }catch{
+   if(!active())return;
+   status.textContent='Keine Datei erstellt. Daten fehlen, sind geschützt, zu groß oder nicht sicher darstellbar. Original bleibt unverändert.';
+   button.disabled=false;$('rescuePassword').focus();
+  }
+ });
+ $('rescueSaved').addEventListener('click',()=>{
+  if(!dialog.open||$('rescueSaved').hidden||!Object.hasOwn(rescueSession,'original'))return;
+  recoveryOriginal=rescueSession.original;recoveryDownloaded=true;
+  $('recoverBackup').disabled=false;
+  closeModal(dialog,{restoreFocus:false});$('recoverBackup').focus();
+ });
+}
 function showRecoveryNotice(){
  if($('downloadRaw')||$('reloadPortfolio'))return;
  const notice=$('notice');notice.setAttribute('role','alert');notice.classList.remove('hidden');
@@ -5839,18 +6007,12 @@ function showRecoveryNotice(){
  notice.innerHTML=help+
   (portfolioStore.isIndexedDB?'<strong>Hinweis: Die IDB-Originaldatei kann lokale API-Schlüssel enthalten!</strong> ':'')+
   '<button class="btn outline" type="button" id="downloadRaw">Originaldaten sichern</button> '+
-  '<button class="btn outline" type="button" id="recoverBackup">Backup auswählen</button>';
+  '<button class="btn outline" type="button" id="recoverBackup" disabled>Backup auswählen</button>';
  $('reloadPortfolio')?.addEventListener('click',()=>location.reload());
- $('downloadRaw').addEventListener('click',async()=>{
-  try{
-   const data=portfolioStore.isIndexedDB?await portfolioStore.unverifiedBackup():localStorage.getItem('foliolab-open-v1')||'';
-   const raw=typeof data==='string'?data:JSON.stringify(data,null,2);
-   const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
-   const a=document.createElement('a');a.href=url;a.download=portfolioStore.isIndexedDB?'foliolab-idb-original-mit-lokalen-zugaengen.json':'foliolab-original-datenschutzsicherung.json';
-   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
-   recoveryDownloaded=true;recoveryOriginal=typeof data==='string'?null:data;
-   notify('Originaldaten als Datei angeboten. Datei vor dem Fortfahren sicher speichern.');
-  }catch(error){notify('Originaldaten konnten nicht exportiert werden: '+String(error.message||error),true);}
+ $('downloadRaw').addEventListener('click',()=>{
+  recoveryDownloaded=false;recoveryOriginal=null;
+  $('recoverBackup').disabled=true;
+  startRescue(portfolioStore.isIndexedDB?'damaged-idb':'damaged-local');
  });
  $('recoverBackup').addEventListener('click',()=>{
   if(!recoveryDownloaded)return notify('Zuerst die Originaldaten als Datei sichern.',true);

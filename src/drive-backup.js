@@ -372,11 +372,16 @@ async function backup(automatic=false){
  let confirmedUpload=false;
  try{
   const verify=await snapshotGuard();
-  const data=await backend.readData();
-  if(!data||!Array.isArray(data.positions)||!Array.isArray(data.providers)||!Array.isArray(data.accounts))throw Error('Lokale Bestände sind nicht lesbar.');
-  if(!data.positions.length&&!data.providers.length&&!data.accounts.length)throw Error('Portfolio ist leer. Vorhandene Drive-Backups bleiben erhalten.');
-  const full=backend.buildCompleteBackup(data,backend.readBackupConfiguration?.()??null);
-  const encrypted=await backend.encryptPasswordBackup(JSON.stringify(full));
+  let encrypted;
+  if(backend.encryptPortfolio)encrypted=await backend.encryptPortfolio();
+  else{
+   // Compatibility with the original, link-free backend.
+   const data=await backend.readData();
+   if(!data||!Array.isArray(data.positions)||!Array.isArray(data.providers)||!Array.isArray(data.accounts))throw Error('Lokale Bestände sind nicht lesbar.');
+   if(!data.positions.length&&!data.providers.length&&!data.accounts.length)throw Error('Portfolio ist leer. Vorhandene Drive-Backups bleiben erhalten.');
+   const full=backend.buildCompleteBackup(data,backend.readBackupConfiguration?.()??null);
+   encrypted=await backend.encryptPasswordBackup(JSON.stringify(full));
+  }
   await verify();
   try{checkedFolder=await inspectFolder(target.id);}
   catch(error){checkedFolder=null;renderList(null,'Backup-Ordner muss erneut geprüft werden.');throw error;}
@@ -419,7 +424,7 @@ async function inspectSelectedDriveBackup(){
  const envelope=JSON.parse(text);
  if(envelope.format!=='foliolab-open-encrypted-v2')throw Error('Diese Sicherung verwendet ein altes Format. Bitte ein neues Passwort-Backup auswählen.');
  const payload=JSON.parse(await backend.decryptPasswordBackup(envelope,password));
- const unpacked=backend.unpackCompleteBackup(payload);
+ const unpacked=await backend.unpackCompleteBackup(payload,text,password);
  const report={strict:true};
  const data=backend.validateData(unpacked.data,report);
  return {data,message:report.message,configuration:unpacked.configuration,password,envelope};
