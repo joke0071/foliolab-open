@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {backup, blankModel, safeImport, storedPortfolio, validateWalletLinks} from '../src/model.js';
-import {prepareHoldings} from '../src/setup-holdings.js';
+import {compareHoldingUpdates, prepareHoldingUpdates, prepareHoldings} from '../src/setup-holdings.js';
 import {identityFixture} from './w05-backup-fixture.mjs';
 import {rebuildAssets} from '../src/assets.js';
 import {projectPlainBackup} from '../src/plain-backup.js';
@@ -9,7 +9,7 @@ import {COMPLETE_BACKUP_KIND, validateLinkedEvidence, createCompleteBackup} from
 import {parseUnambiguousJSON} from '../src/strict-json.js';
 import {commitWalletLink} from '../src/atomic-storage.js';
 import {dbMock} from './backup-vault-db-fixture.mjs';
-import {token} from './w07-fixture.mjs';
+import {proposal, token} from './w07-fixture.mjs';
 
 function example(symbol = 'ETH', network = 'Ethereum') {
   const {draft} = prepareHoldings(blankModel(), {date: '2025-01-02', rows: [{...token, symbol, network}]});
@@ -159,6 +159,38 @@ test('W07 Ethereum tokens and confirmed free Sonic require one matching local po
     assert.throws(() => validateWalletLinks(peer, [l, duplicate]));
   }
 });
+
+for (const network of ['Sonic', 'Sonic Mainnet']) {
+  test(`free S on ${network} keeps its exact setup and W07 identity`, async () => {
+    const {draft: setup} = prepareHoldings(blankModel(), {date: '2025-01-02',
+      rows: [{...token, symbol: 'S', name: 'Sonic', network, quantity: '0,25'}]});
+    const {id: positionId, providerId, accountId, coinId} = setup.positions[0];
+    const instrument = JSON.stringify(['S', network.toLowerCase()]);
+    const link = {positionId, providerId, accountId, coinId, network: network.toLowerCase(), instrument,
+      chain: 'evm', chainId: 146, freeNative: true, address: '0x' + 'ab'.repeat(20)};
+    const {view, bindings} = proposal(setup, [{quantity: '0.3', fields: {network, price: null}}]);
+    const {draft} = prepareHoldingUpdates(setup, compareHoldingUpdates(setup, view, bindings));
+    assert.equal(setup.openingPositions[0].quantityExact, '0.25');
+    assert.equal(draft.holdingObservations[0].instrument, instrument);
+    assert.equal(draft.holdingObservations[0].quantityExact, '0.3');
+    for (const model of [setup, draft]) {
+      const raw = backup(model, {includeHistory: true});
+      validateWalletLinks(model, [link]);
+      const {indexedDB, map} = dbMock();
+      map.set('portfolio', {schemaVersion: 1, revision: 1, raw, settings: model.settings, deleted: false});
+      const saved = await commitWalletLink(indexedDB.open().result, {link, confirmed: true, expectedRevision: 1});
+      assert.deepEqual([saved.revision, saved.raw, saved.walletLinks], [2, raw, [link]]);
+      const other = network === 'Sonic' ? 'sonic mainnet' : 'sonic';
+      for (const patch of [{chainId: 1}, {chain: 'sonic-stake', contract: '1'}, {freeNative: false},
+        {network: other, instrument: JSON.stringify(['S', other])}])
+        assert.throws(() => validateWalletLinks(model, [{...link, ...patch}]), /Wallet/);
+      const delegated = structuredClone(model);
+      Object.assign(delegated.positions[0], {name: 'Sonic delegiert · Validator 1', coinId: 'sonic-3'});
+      rebuildAssets(delegated);
+      assert.throws(() => validateWalletLinks(delegated, [{...link, coinId: 'sonic-3'}]), /Wallet/);
+    }
+  });
+}
 
 test('Sonic identity must agree even with a canonical coin ID and explicit free confirmation', () => {
   const {draft, links: [,,, sonic]} = identityFixture();

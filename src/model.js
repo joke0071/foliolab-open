@@ -129,13 +129,16 @@ function walletLinkFields(p,link){
     !/^Netzwerk: [^·]+(?: · (?:Teilbestand|Gerundete Menge) am \d{4}-\d{2}-\d{2})*$/.test(p.notes)||
     ['chain','chainId','contract','decimals','validatorId'].some(key=>Object.hasOwn(p,key)))return;
  const coin=registryCoin(p);
- if(!coin||coin.symbol!==p.symbol||coin.chain!==network)return;
+ if(!coin||coin.symbol!==p.symbol)return;
  if(coinId&&p.name.toUpperCase()!==p.symbol&&!registryCoin({...p,coinId:''}))return;
  if(p.symbol==='S'){
-  if(chain==='evm'&&chainId===146&&link.freeNative===true&&p.economicRole==='standard')
+  // Accept the registry and adapter labels without rewriting the W07 instrument.
+  if(coin.chain==='sonic'&&(network==='sonic'||network==='sonic mainnet')&&
+     chain==='evm'&&chainId===146&&link.freeNative===true&&p.economicRole==='standard')
    return ['chainId','freeNative'];
   return;
  }
+ if(coin.chain!==network)return;
  // STETH uses the registry's Ethereum fallback reference. LINK's full
  // contract comes from its existing evidence reader, never from setup.
  const token=p.symbol==='STETH'?coin.contract:p.symbol==='LINK'?LINK_CONTRACT:null;
