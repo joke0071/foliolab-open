@@ -28,7 +28,12 @@ const secret='synthetic-option-only';
 const file=(text,name='backup.json')=>({name,mimeType:name.endsWith('csv')?'text/csv':'application/json',buffer:Buffer.from(text)});
 const click=(p,id)=>p.locator(id).click();
 const nav=(p,page)=>click(p,'#mobileNav [data-page='+page+']:visible,#sidebarNav [data-page='+page+']:visible');
-async function profile(mobile=false){
+let profileNumber=0,errorNumber=0;
+async function profile(mobile=false,variant=''){
+ // Only the trusted Node test call site and synthetic case labels identify the page.
+ const site={};Error.captureStackTrace(site,profile);
+ const [,phase,line]=site.stack.split('\n')[1]?.match(/at (\w+) \(.*:(\d+):\d+\)$/)??[];
+ const id=++profileNumber;
  const ctx=await browser.newContext({serviceWorkers:'block',acceptDownloads:true,colorScheme:mobile?'dark':'light',
   viewport:mobile?{width:390,height:844}:{width:1366,height:900}});
  await ctx.route('**/*',route=>{
@@ -68,6 +73,12 @@ async function profile(mobile=false){
  const p=await ctx.newPage();
  p.setDefaultTimeout(7500);
  p.on('pageerror',err=>errors.push(err.message));
+ // Playwright emits this synchronously in Node. Never inspect the thrown value.
+ ctx.on('weberror',event=>{
+  const page=event.page();
+  console.error('W05 pageerror',JSON.stringify({sequence:++errorNumber,phase,line,variant,id,mobile,
+   tab:page===p?'primary':page?'peer':'unknown'}));
+ });
  p.downloads=[];p.on('download',d=>p.downloads.push(d.suggestedFilename()));
  p.decisions=[];p.prompts=[];
  p.on('dialog',d=>{
@@ -369,7 +380,7 @@ async function rescue(){
   assert.deepEqual(decoded,{source,original});
  };
  for(const mobile of [false,true]){
-  const p=await profile(mobile),damaged={schemaVersion:1,revision:1,raw:original,settings:{alphaVantageKey:secret},deleted:false};
+  const p=await profile(mobile,mobile?'damaged-local':'damaged-idb'),damaged={schemaVersion:1,revision:1,raw:original,settings:{alphaVantageKey:secret},deleted:false};
   await p.evaluate(async({original,mobile,damaged})=>{
    if(mobile)localStorage.setItem('foliolab-open-v1',original);
    else{localStorage.setItem('foliolab-open-storage-mode','idb-v1');await put(damaged);}
@@ -422,14 +433,14 @@ async function rescue(){
   }
   await close(p);
  }
- const history=await profile();await seed(history,sample.before);
+ const history=await profile(false,'history');await seed(history,sample.before);
  await history.evaluate(original=>put({raw:original},'journal-history-original'),original);await start(history);
  const before=await state(history);
  await click(history,'#historyRecoveryOptions > summary');await click(history,'#exportHistoryOriginal');await credentials(history);
  const text=await download(history,'#rescueSubmit');await check(history,text,'history',original);
  assert.equal(await state(history),before);await close(history);
  for(const variant of ['size','unsupported','protected']){
-  const p=await profile();
+  const p=await profile(false,variant);
   await p.evaluate(async variant=>{
    localStorage.setItem('foliolab-open-storage-mode','idb-v1');
    await put({raw:variant==='size'?'x'.repeat(4500000):variant==='unsupported'?new Blob(['synthetic']):'{',
@@ -509,7 +520,7 @@ async function protectedPreImport(){
  const key=JSON.stringify(['historical',JSON.stringify({owner:['0x'+'cd'.repeat(20)]})]);
  const button='[data-shared=backup]',approve='[data-shared=approve]',status='[data-shared=status]';
  for(const mode of ['raw','undo','legacy','selection','prevent','missing','url','history','linked']){
-  const p=await profile(true),linked=mode==='linked',valid=linked||mode==='history';
+  const p=await profile(true,mode),linked=mode==='linked',valid=linked||mode==='history';
   const model=valid?withHistory(flatex().model,key):shared().m;
   if(linked)for(const field of ['providers','accounts','positions','openingPositions'])model[field].push(...sample.setup[field]);
   await seed(p,model,{links:linked?walletLinks:[],vault:true,legacy:mode==='legacy'});
@@ -586,7 +597,7 @@ async function preImport(){
  };
  for(const [kind,id,approve] of [['shared','[data-shared=backup]','[data-shared=approve]'],
    ['native','#flatexNativeBackup','#flatexNativeAccept'],['broker','#csvBackupNow',null]]){
-  const p=await profile(true),f=kind==='shared'?flatex():nativeProjectionFixture();
+  const p=await profile(true,kind),f=kind==='shared'?flatex():nativeProjectionFixture();
   const model=withHistory(f.model);
   for(const key of ['providers','accounts','positions','openingPositions'])model[key].push(...sample.setup[key]);
   await seed(p,model,{links:walletLinks});
