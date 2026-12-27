@@ -2,7 +2,7 @@
 // Offline FIN-E2E01. Only the image transport is synthetic. No storage seed.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {launchScreenshotBrowser,navigateOffline} from './screenshot-browser.mjs';
+import {launchScreenshotBrowser,navigateOffline,csvOrigin as origin,selectLocalCSV} from './screenshot-browser.mjs';
 import {decryptPasswordBackup} from '../src/backup-vault.js';
 import service from '../src/screenshot-preview/service.js';
 import {replayJournalQuantities} from '../src/transactions.js';
@@ -11,7 +11,7 @@ import {amount,csv,isin} from './w07-fixture.mjs';
 import {undoFromBookings} from './csv-format-browser-fixture.mjs';
 
 assert.equal(service,null);
-const origin='https://preview.invalid',password='synthetic-wizard-backup';
+const password='synthetic-wizard-backup';
 const {cases}=JSON.parse(await readFile('tests/fixtures/screenshot-v1.json'));
 const fixture=id=>structuredClone(cases.find(c=>c.id===id).response);
 const picture={name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(cases[0].request.png,'base64')};
@@ -54,6 +54,7 @@ async function journey(width){
  });
  const choose=async(button,file)=>{
   const [picker]=await Promise.all([p.waitForEvent('filechooser'),press(button)]);
+  if(file===history)return selectLocalCSV(p,picker,file);
   await picker.setFiles(file);
  };
  async function images(answers,count){

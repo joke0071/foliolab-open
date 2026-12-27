@@ -50,3 +50,20 @@ export async function navigateOffline(page,url,fixture='wizard'){
  assert.equal(await page.evaluate(()=>Object.hasOwn(navigator,'onLine')),false);
  assert.equal(await page.evaluate(()=>navigator.onLine),false);
 }
+
+// The CSV module worker has its own module map. Keep the restrictive routes
+// installed, with the checkout server as the origin for worker subimports.
+export const csvOrigin='http://127.0.0.1:4173';
+export async function selectLocalCSV(page,chooser,file){
+ assert.equal(new URL(page.url()).origin,csvOrigin);
+ assert.equal(await page.evaluate(()=>navigator.onLine),false);
+ const context=page.context();
+ await context.setOffline(false);
+ try{
+  await chooser.setFiles(file);
+  await page.locator('[data-csv-summary]').waitFor();
+ }finally{
+  await context.setOffline(true);
+ }
+ assert.equal(await page.evaluate(()=>navigator.onLine),false);
+}

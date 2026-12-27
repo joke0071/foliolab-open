@@ -1,4 +1,4 @@
-import {navigateOffline} from './screenshot-browser.mjs';
+import {navigateOffline,csvOrigin,selectLocalCSV} from './screenshot-browser.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {journal,csv,isin,date,amount,start,end,next,fund,token,newIsin,withPrices} from './w07-fixture.mjs';
@@ -64,8 +64,9 @@ function checkMixedSum(before,after){
  assert.deepEqual([portfolioTwr(after,start,date),portfolioXirr(after,start,date)],[null,null]);
 }
 
-export async function verifyW07(browser,{origin,types,fixture}){
+export async function verifyW07(browser,{origin:preview,types,fixture}){
  for(const [width,entry] of [[390,'scope'],[390,'token'],[390,'sum'],[390,'mixedSum'],[768,'mixed'],[1280,'more'],[390,'positions'],[320,'dashboard']]){
+  const origin=entry==='dashboard'?csvOrigin:preview;
   const context=await browser.newContext({viewport:{width,height:840},hasTouch:true,serviceWorkers:'block'});
   const mixed=entry==='mixed',seed=journal();
   const reviewCase=['scope','token','sum','mixedSum'].includes(entry);
@@ -356,7 +357,7 @@ export async function verifyW07(browser,{origin,types,fixture}){
     }
     await nav(p,'bookings');
     const [choose]=await Promise.all([p.waitForEvent('filechooser'),el('#openCSVImport').tap()]);
-    await choose.setFiles({name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(csv())});
+    await selectLocalCSV(p,choose,{name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(csv())});
     await el('#saveDialog:enabled').click();await closed(p);
     const after=await read();
     assert.deepEqual(after.data.positions.map(x=>x.quantityExact),['12']);
