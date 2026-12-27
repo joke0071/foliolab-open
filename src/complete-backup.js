@@ -259,11 +259,15 @@ function checkLinkedImport(before,after,operation,tracked){
 export function validateLinkedEvidence(payload){
  if(!plain(payload))invalidLinked();
  const {kind,backupVersion,createdAt,portfolio,walletLinks,linkCount,configuration,importUndo}=payload;
- const allowed=['kind','backupVersion','createdAt','portfolio','walletLinks','linkCount','configuration','importUndo'];
+ const allowed=['kind','backupVersion','createdAt','portfolio','walletLinks','linkCount','walletLinksEmpty','configuration','importUndo'];
  if(Object.keys(payload).some(k=>!allowed.includes(k))||
     kind!==COMPLETE_BACKUP_KIND||backupVersion!==LINKED_BACKUP_VERSION||
     typeof createdAt!=='string'||!Number.isFinite(Date.parse(createdAt))||new Date(createdAt).toISOString()!==createdAt||
-    !Array.isArray(walletLinks)||!walletLinks.length||walletLinks.length>5000||walletLinks.length!==linkCount)invalidLinked();
+    !Array.isArray(walletLinks)||walletLinks.length>5000||walletLinks.length!==linkCount)invalidLinked();
+ // This tag distinguishes the protected empty format. It cannot attest to past links.
+ if(linkCount===0){
+  if(!own(payload,'walletLinksEmpty')||payload.walletLinksEmpty!==true)invalidLinked();
+ }else if(own(payload,'walletLinksEmpty'))invalidLinked();
  validateLinkedPortfolio(portfolio,walletLinks,importUndo);
  if(configuration!==undefined){
   const {settings,drive,savedBookingFilter}=configuration;

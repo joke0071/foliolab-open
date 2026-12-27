@@ -4940,6 +4940,10 @@ async function exportEncryptedFile(options){
  offerFile(localJSONBackupFile(json),`foliolab-verschluesselt-${new Date().toISOString().slice(0,10)}.json`);
  backupDone();
 }
+function linkedRestoreHint(count){
+ return count===0?'Dieses Backup enthält keine Wallet-Verbindungen. Alle vorhandenen Wallet-Verbindungen auf diesem Gerät gehen verloren.':
+  count+' gespeicherte Wallet-Verbindungen ersetzen vorhandene Verbindungen.';
+}
 async function downloadEncryptedBackup(){
  try{
   await exportEncryptedFile();
@@ -5409,7 +5413,7 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
   const imported=safeImport(unpacked.data,{migrate:true,report:importReport});
   const loss=model?.holdingObservations&&!retainsObservations(model,imported)?' Auch bestätigte Bestandsnachweise gehen dabei verloren.':'';
   const protection=model.etfPlans||imported.etfPlans?etfRestoreHint(model,imported):'';
-  const connectionHint=linked?' '+linked.linkCount+' gespeicherte Wallet-Verbindungen ersetzen vorhandene Verbindungen. Es erfolgt keine Wallet-Abfrage.':
+  const connectionHint=linked?' '+linkedRestoreHint(linked.linkCount)+' Es erfolgt keine Wallet-Abfrage.':
    !v2Envelope&&!legacyEncrypted?' '+(imported.positions.some(p=>p.wallet?.enabled)?
     'Diese ältere Datei enthält Wallet-Daten. Prüfe die Verbindungen vor der nächsten Abfrage.':PLAIN_BACKUP_NOTICE):'';
   if(!confirm('Backup mit '+imported.positions.length+' Positionen und '+imported.providers.length+' Anbietern wiederherstellen? Der aktuelle Datenbestand wird ersetzt.'+loss+protection+connectionHint))return;
@@ -5521,7 +5525,7 @@ $('qualityReviewKind').addEventListener('change',e=>{reviewKind=e.target.value;q
         if(linked){
           if(loadFailure||!portfolioStore.isIndexedDB||targetRevision!==linked.expectedRevision)
             throw Error('Für Wallet-Verbindungen ist ein intakter, aktueller IndexedDB-Speicher erforderlich.');
-          if(!confirm(linked.count+' gespeicherte Wallet-Verbindungen ersetzen vorhandene Verbindungen. Ohne Wallet-Abfrage übernehmen?'))
+          if(!confirm(linkedRestoreHint(linked.count)+' Ohne Wallet-Abfrage übernehmen?'))
             throw Error('Wiederherstellung abgebrochen.');
         }
         // Drive already confirmed replacement. Explain the permanent format change

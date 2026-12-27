@@ -7,7 +7,7 @@ import {prepareBookingChange} from '../src/booking-management.js';
 import {fixture,plan,password,sharedFixture} from './w05-backup-fixture.mjs';
 
 const origin='http://127.0.0.1:4173';
-const old={sw664:'9fcd74691f635ac48e7e9b9590f0a08b395be5df',kernel:'442ecec890db40caaeff093f164dd915621cc32d'};
+const old={positive:'0c34d704e38a7d328999c62f29dbe77bac25d2fc',sw664:'9fcd74691f635ac48e7e9b9590f0a08b395be5df',kernel:'442ecec890db40caaeff093f164dd915621cc32d'};
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
  args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
 const requests=[];
@@ -16,7 +16,7 @@ async function tab(fresh=false){
  let offline=false;
  await context.route('**/*',route=>{
   const url=new URL(route.request().url());
-  const module=/^\/(sw664|kernel|next)\/(src\/[a-zA-Z0-9_/-]+\.js)$/.exec(url.pathname);
+  const module=/^\/(sw664|kernel|positive|next)\/(src\/[a-zA-Z0-9_/-]+\.js)$/.exec(url.pathname);
   if(offline||url.origin!==origin||(!module&&url.pathname!=='/')){
    requests.push(url.href);
    return route.abort();
@@ -274,6 +274,21 @@ async function proofRoundTrip({before,draft,walletLinks,price,quantity},id,count
    for(const link of walletLinks)r=await a.commitWalletLink(db,{expectedRevision:r.revision,link,confirmed:true});
   };
   if(id!=='legacy')await connect();
+  if(id==='empty'){
+   const seal=()=>a.encryptLinkedPortfolioBackup(db,{expectedRevision:r.revision});
+   r=await a.commitPortfolioRecord(db,{expectedRevision:r.revision,raw:null,settings:null});
+   await refuse(seal,/vollständiger/);
+   r=await a.commitPortfolioRecord(db,{expectedRevision:r.revision,raw:JSON.stringify(before),settings:m.defaultSettings()});
+   const current=await a.readUnverifiedRecord(db);
+   same([current.walletLinks.size,current.revision.linkCount],[0,0]);
+   await refuse(()=>a.encryptLinkedPortfolioBackup(db,{expectedRevision:r.revision-1}),/Datenstand/);
+   for(const change of [{walletLinks:undefined},{walletLinks:[]},{walletLinks:new Map([['bad',walletLinks[0]]])},
+    {revision:{sequence:r.revision,linkCount:1}},{revision:{sequence:r.revision,linkCount:'0'}}]){
+    await inject({...current,...change});
+    await refuse(seal,/Speicherrevision/);
+   }
+   await inject(current);
+  }
   r=await a.commitPortfolioRecord(db,{expectedRevision:r.revision,raw:JSON.stringify(draft),confirmedActive:true,
    trackImportBatch:tracked,settings:r.settings,csvImport:null,bookingOperation:{kind:'import',id,count}});
   const receipt=await readUndo(),seal=()=>a.encryptLinkedPortfolioBackup(db,{expectedRevision:r.revision});
@@ -289,6 +304,7 @@ async function proofRoundTrip({before,draft,walletLinks,price,quantity},id,count
    if(JSON.stringify(plain).includes('beforeDigest')||JSON.stringify(plain).includes('afterDigest'))throw Error('Proof leaked');
    const inner=await a.openLinkedPortfolioBackup(await seal(),password);
    same(inner.importUndo.proof,proof);
+   if(id==='empty')same([inner.walletLinks,inner.linkCount,inner.walletLinksEmpty],[[],0,true]);
    same(inner.importUndo.before,JSON.parse(receipt.raw));
    if(id==='shared'){
     const [batch]=inner.portfolio.csvSourceState.batches;
@@ -361,6 +377,9 @@ async function proofRoundTrip({before,draft,walletLinks,price,quantity},id,count
  assert.deepEqual(reopened.result.importUndo,files.inner.importUndo);
  assert.deepEqual(reopened.result.portfolio,files.inner.portfolio);
  assert.deepEqual(reopened.before,files.inner.importUndo.before);
+ assert.deepEqual(reopened.result.walletLinks,files.inner.walletLinks);
+ assert.equal(reopened.result.walletLinksEmpty,files.inner.walletLinksEmpty);
+ return files;
 }
 
 try{
@@ -393,6 +412,8 @@ try{
  const portable=model=>JSON.parse(backup(model));
  await proofRoundTrip({before:portable(base),draft:portable(before),walletLinks},'w07',0,false);
  console.log('PASS W07 count 0 without batch, unchanged proof across plan save, fresh rev1, restart, re-export and Undo rev2');
+ const empty=await proofRoundTrip({before:portable(base),draft:portable(before),walletLinks},'empty',0,false);
+ console.log('PASS protected empty W07, ETF rebase, proof, fresh restore/re-export and exact Undo; tombstone, damaged map and stale revision refused');
  await proofRoundTrip({before:portable(before),draft:portable(draft),walletLinks},'legacy',1,true);
  console.log('PASS legacy local import: link/ETF do not issue proof, export refused, local Undo exact, no-Undo export allowed');
  const source=await sourcePage('batch'),target=await tab();
@@ -459,20 +480,27 @@ try{
  assert.equal(JSON.parse(files.text).format,'foliolab-open-encrypted-v2');
  console.log('PASS lost history, changed price, missing costs, identical states, unknown booking, count, proof and bindings refused on export/open/restore with exact IDB state');
  console.log('PASS schema 3, ETH + BTC HD, v10/8/6 CSV, Undo, no connection data in economic outputs');
- await target.page.evaluate(async text=>{
+ await target.page.evaluate(async ({positive,empty})=>{
+  const previous=await import('/positive/src/atomic-storage.js');
+  same((await previous.openLinkedPortfolioBackup(positive,password)).linkCount,2);
+  let refused=false;
+  try{await previous.openLinkedPortfolioBackup(empty,password);}catch(e){refused=/mehrdeutig/.test(e.message);}
+  if(!refused)throw Error('Previous v2 reader must reject the empty format');
   for(const version of ['sw664','kernel']){
    const vault=await import('/'+version+'/src/backup-vault.js');
    const complete=await import('/'+version+'/src/complete-backup.js');
    const model=await import('/'+version+'/src/model.js');
-   const payload=JSON.parse(await vault.decryptPasswordBackup(JSON.parse(text),password));
-   for(const read of [()=>complete.unpackCompleteBackup(payload),()=>model.safeImport(payload,{migrate:true})]){
-    let error;
-    try{read();}catch(e){error=e;}
-    if(!error)throw Error('Old reader accepted new payload');
+   for(const text of [positive,empty]){
+    const payload=JSON.parse(await vault.decryptPasswordBackup(JSON.parse(text),password));
+    for(const read of [()=>complete.unpackCompleteBackup(payload),()=>model.safeImport(payload,{migrate:true})]){
+     let error;
+     try{read();}catch(e){error=e;}
+     if(!error)throw Error('Old reader accepted new payload');
+    }
    }
   }
- },files.text);
- console.log('PASS original SW664 and 442ecec decrypt the v2 envelope and refuse the new payload');
+ },{positive:files.text,empty:empty.text});
+ console.log('PASS SW664 and 442ecec refuse both v2 payloads, 0c34d70 reads positive and rejects protected empty');
  target.disconnect();
  await target.page.evaluate(async ({text,withOptions,inner,mismatch,duplicate})=>{
   if(await v.hasBackupPassword())throw Error('Expected clean target');

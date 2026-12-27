@@ -471,6 +471,7 @@ export async function encryptLinkedPortfolioBackup(db,{expectedRevision,preferen
  if(record.revision!==expectedRevision)throw Error('Datenstand geändert. Bitte neu laden.');
  const payload={kind:COMPLETE_BACKUP_KIND,backupVersion:LINKED_BACKUP_VERSION,
   createdAt:new Date().toISOString(),portfolio:linkedEconomicData(record.raw),linkCount:walletLinks.length,walletLinks};
+ if(walletLinks.length===0)payload.walletLinksEmpty=true;
  if(importUndo)payload.importUndo={version:1,operation:importUndo.operation,before:linkedEconomicData(importUndo.raw),proof:importUndo.proof};
  if(options!==null){
   payload.configuration={settings:portableSettings(record.settings),drive:portableDrivePreferences(options.drive),

@@ -205,6 +205,29 @@ test('duplicates including escaped names and rounded numbers fail closed before 
  assert.deepEqual(parseLinkedJSON(large),JSON.parse(large));
 });
 
+test('authenticated v2 requires the empty tag exactly for [] and numeric zero',async()=>{
+ const positive=example(),empty={...positive,walletLinks:[],linkCount:0,walletLinksEmpty:true};
+ assert.deepEqual(await open(empty),empty);
+ assert.deepEqual(await open(positive),positive);
+ assert.throws(()=>unpackCompleteBackup(empty));
+ assert.throws(()=>safeImport(empty));
+ let transactions=0;
+ const db={transaction(){transactions++;throw Error('Unexpected transaction');}};
+ const unmarked=structuredClone(empty);delete unmarked.walletLinksEmpty;
+ for(const value of [
+  unmarked,{...empty,walletLinks:undefined},{...empty,walletLinks:null},{...empty,walletLinks:{}},
+  ...[undefined,null,'0',false,1,-1].map(linkCount=>({...empty,linkCount})),
+  ...[false,'true',1,null].map(walletLinksEmpty=>({...empty,walletLinksEmpty})),
+  ...[false,true,null].map(walletLinksEmpty=>({...positive,walletLinksEmpty})),
+  {...positive,linkCount:0,walletLinksEmpty:true},{...empty,portfolio:null},{...empty,backupVersion:1},
+  {...empty,importUndo:{...empty.importUndo,proof:undefined}},
+  {...empty,importUndo:{...empty.importUndo,proof:{...empty.importUndo.proof,beforeDigest:'wrong'}}}
+ ]){
+  await assert.rejects(restoreLinkedPortfolioBackup(db,{text:await seal(value),password,expectedRevision:1,confirmedRestore:true}));
+  assert.equal(transactions,0);
+ }
+});
+
 test('authenticated malformed evidence is rejected before any transaction',async()=>{
  const valid=example();
  let writes=0;

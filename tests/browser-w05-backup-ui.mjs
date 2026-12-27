@@ -463,6 +463,82 @@ async function compatibility(){
  }
  console.log('PASS pristine export, deep v3 129/134, legacy encryption, regular complete v1 ± history/preferences, protected history opt-in');
 }
+async function checkEmptyFile(p,text,portfolio){
+ privateFree(text);
+ assert.equal(JSON.parse(text).format,'foliolab-open-encrypted-v2');
+ const inner=await decrypt(p,text);
+ assert.equal(inner.backupVersion,2);
+ assert.deepEqual(inner.walletLinks,[]);assert.equal(inner.linkCount,0);assert.equal(inner.walletLinksEmpty,true);
+ assert.equal(inner.configuration,undefined);
+ assert.deepEqual(inner.portfolio,portfolio);
+ return inner;
+}
+async function afterReset(version){
+ const etf=version===10,source=await profile();
+ await seed(source,etf?sample.before:sample.setup,{links:walletLinks.slice(0,1),vault:true,batch:etf});
+ await start(source);await panel(source);
+ const prior=await download(source,'#exportEncryptedBackup'),positive=await decrypt(source,prior);
+ assert.equal(positive.portfolio.version,version);assert.equal(positive.linkCount,1);
+ assert.ok(!Object.hasOwn(positive,'walletLinksEmpty'));
+ await close(source);
+ const p=await profile();await start(p);
+ assert.match(await restore(p,prior),/wiederhergestellt/);
+ assert.deepEqual((await records(p)).portfolio.revision,{sequence:1,linkCount:1});
+ await click(p,'#deleteAll');await p.locator('#toast').filter({hasText:'Migrationskopien gelöscht'}).waitFor();
+ const deleted=(await records(p)).portfolio;
+ assert.equal(deleted.schemaVersion,3);assert.equal(deleted.raw,null);assert.deepEqual(deleted.walletLinks,[]);
+ assert.deepEqual(deleted.revision,{sequence:2,linkCount:0});
+ await start(p,'?page=more');await click(p,'#addAccount');
+ await p.fill('#providerName','After reset');
+ if(etf){await p.selectOption('#providerType','bank');await p.fill('#accountOpeningAmount','120');}
+ await click(p,'#saveDialog');await p.locator('#editDialog').waitFor({state:'hidden'});
+ await start(p);await panel(p);
+ const active=(await records(p)).portfolio,data=JSON.parse(active.raw);
+ assert.deepEqual(active.revision,{sequence:3,linkCount:0});assert.equal(active.schemaVersion,3);
+ assert.equal(data.providers[0].name,'After reset');assert.equal(data.version,etf?10:3);
+ if(etf)assert.equal(data.positions[0].quantityExact,'120');
+ const saved=await state(p),text=await download(p,'#exportEncryptedBackup');
+ const inner=await checkEmptyFile(p,text,data);
+ const drive=await p.evaluate(()=>mockDrive.encryptPortfolio());
+ await checkEmptyFile(p,drive,data);assert.equal(await state(p),saved);
+
+ const fresh=await profile();await start(fresh);
+ assert.match(await restore(fresh,JSON.stringify(inner)),/verschlüsselter Form/);
+ assert.equal(await state(fresh),'{}');
+ assert.match(await restore(fresh,text),/wiederhergestellt/);
+ const checkRecord=async(page,sequence)=>{
+  const record=(await records(page)).portfolio;
+  assert.equal(record.schemaVersion,3);assert.equal(record.etfProtected,etf);
+  assert.deepEqual(record.walletLinks,[]);assert.deepEqual(record.revision,{sequence,linkCount:0});
+  assert.deepEqual(JSON.parse(record.raw),data);
+ };
+ await checkRecord(fresh,1);await start(fresh);await panel(fresh);
+ await checkEmptyFile(fresh,await download(fresh,'#exportEncryptedBackup'),data);
+
+ // Both replacements must explicitly warn and allow cancellation with the links intact.
+ const loss=/vorhandenen Wallet-Verbindungen auf diesem Gerät gehen verloren/;
+ assert.match(await restore(fresh,prior),/wiederhergestellt/);
+ const connected=await state(fresh);
+ fresh.decisions.push(password,false);await restore(fresh,text);
+ assert.match(fresh.prompts.at(-1),loss);assert.equal(await state(fresh),connected);
+ assert.match(await restore(fresh,text),/wiederhergestellt/);
+ await checkRecord(fresh,3);await close(fresh);
+ const rollback=async replacement=>{
+  const [d,ok]=await Promise.all([p.waitForEvent('download'),driveRestore(p,replacement)]);
+  assert.ok(ok);return readFile(await d.path(),'utf8');
+ };
+ const emptyCopy=await rollback(prior);
+ await checkEmptyFile(p,emptyCopy,data);
+ const restored=await state(p);
+ assert.deepEqual(JSON.parse(restored).portfolio.walletLinks.map(([,link])=>link),positive.walletLinks);
+ p.decisions.push(false);await assert.rejects(driveRestore(p,drive),/abgebrochen/);
+ assert.match(p.prompts.at(-1),loss);assert.equal(await state(p),restored);
+ const linkedCopy=await rollback(drive);
+ assert.deepEqual((await decrypt(p,linkedCopy)).walletLinks,positive.walletLinks);
+ await checkRecord(p,5);await close(p);
+ console.log('PASS v'+version+' fresh linked restore, confirmed delete, account, protected empty download, fresh restore, re-export, local and Drive loss warning/cancel, both encrypted rollbacks');
+ return text;
+}
 async function protectedCases(encrypted){
  const empty=await profile();await seed(empty,blankModel(),{vault:true});
  await empty.evaluate(async()=>{
@@ -471,10 +547,9 @@ async function protectedCases(encrypted){
  });
  await start(empty);const before=await state(empty);
  const plain=await download(empty,'#exportBackup');assert.equal(JSON.parse(plain).positions.length,0);privateFree(plain);
- await panel(empty);await empty.evaluate(()=>document.getElementById('toast').textContent='');
- await click(empty,'#exportEncryptedBackup');
- await empty.locator('#toast.toast-error').waitFor();
- assert.equal(empty.downloads.length,1);assert.equal(await state(empty),before);await close(empty);
+ await panel(empty);
+ await checkEmptyFile(empty,await download(empty,'#exportEncryptedBackup'),JSON.parse(JSON.parse(before).portfolio.raw));
+ assert.equal(empty.downloads.length,2);assert.equal(await state(empty),before);await close(empty);
  const broken=await profile();await seed(broken,sample.before,{links:walletLinks,batch:true,vault:true});
  await broken.evaluate(async()=>{
   const undo=JSON.parse(await readRecords())['booking-undo/batch'];
@@ -497,9 +572,12 @@ async function protectedCases(encrypted){
  const copy=await decrypt(p,await readFile(await (await pending).path(),'utf8'));
  assert.deepEqual(copy.walletLinks,walletLinks);assert.ok(copy.importUndo.proof.tracked);
  assert.equal(await state(p),initial);await close(p);
- console.log('PASS schema3 empty link list encrypted STOP, absent Undo proof refused, protected Drive rollback downloaded and replacement cancelled');
+ console.log('PASS schema3 active blank portfolio encrypted, absent Undo proof refused, protected Drive rollback downloaded and replacement cancelled');
 }
 try{
+ await afterReset(7);
+ const empty=await afterReset(10);
+ await conflict(empty);
  await preImport();
  const encrypted=await linkedFiles();
  await protectedCases(encrypted);
