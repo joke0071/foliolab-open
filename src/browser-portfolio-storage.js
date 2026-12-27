@@ -7,9 +7,8 @@ import {portableSettings} from './complete-backup.js';
  */
 import {blankModel,defaultSettings,load,persist,backup,storedPortfolio,safeImport,migratePortfolio,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
 import {commitWalletLink,hasETFProtection,commitETFPlan,openPortfolioDB,readPortfolioRecord,readPortfolioBackupRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,ethereumCheckpointRecord,activeBookingUndo,undoPortfolioBooking,removePortfolioItems,validateBackupImportUndo} from './atomic-storage.js';
-export const MODE_KEY='foliolab-open-storage-mode';
-export const MODE_VALUE='idb-v1';
-export const REVERT_INTENT_KEY='foliolab-open-idb-revert-intent';
+import {rememberPristineOwner,MODE_KEY,MODE_VALUE,REVERT_INTENT_KEY} from './atomic-storage.js';
+export {MODE_KEY,MODE_VALUE,REVERT_INTENT_KEY};
 // This non-secret checksum catches accidental local-copy changes, not attacks.
 function localFingerprint(raw){
  let h=2166136261;
@@ -104,6 +103,7 @@ export class PortfolioStorage {
      if(this.storage.getItem(MODE_KEY)!==null||this.storage.getItem(STORE_KEY)!==null||
         this.storage.getItem(REVERT_INTENT_KEY)!==null)throw Error('Speichermodus wurde geändert. Bitte neu laden.');
      this.db=db;this.revision=null;this.pristine=true;
+     rememberPristineOwner(this);
      return model;
     }
     // Only a save from an already active IDB writer sets this field, in the

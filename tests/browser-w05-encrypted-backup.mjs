@@ -1,0 +1,341 @@
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {resolve} from 'node:path';
+import {backup} from '../src/model.js';
+import {fixture,plan,password} from './w05-backup-fixture.mjs';
+
+const origin='http://127.0.0.1:4173';
+const old={sw664:'9fcd74691f635ac48e7e9b9590f0a08b395be5df',kernel:'442ecec890db40caaeff093f164dd915621cc32d'};
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
+ args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+const requests=[];
+async function tab(fresh=false){
+ const context=await browser.newContext({serviceWorkers:'block'});
+ let offline=false;
+ await context.route('**/*',route=>{
+  const url=new URL(route.request().url());
+  const module=/^\/(sw664|kernel|next)\/(src\/[a-zA-Z0-9_/-]+\.js)$/.exec(url.pathname);
+  if(offline||url.origin!==origin||(!module&&url.pathname!=='/')){
+   requests.push(url.href);
+   return route.abort();
+  }
+  if(!module)return route.fulfill({contentType:'text/html',body:'<!doctype html><title>W05</title>'});
+  const source=module[1]==='next'?{path:resolve(module[2])}:
+   {body:execFileSync('git',['show',old[module[1]]+':'+module[2]],{env:{...process.env,GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:''}})};
+  return route.fulfill({contentType:'text/javascript',...source});
+ });
+ async function otherPage(){
+  const page=await context.newPage();
+  await page.goto(origin);
+  await page.evaluate(async ({password,fresh})=>{
+   window.password=password;
+   window.a=await import('/next/src/atomic-storage.js');
+   window.v=await import('/next/src/backup-vault.js');
+   window.m=await import('/next/src/model.js');
+   window.c=await import('/next/src/complete-backup.js');
+   window.b=await import('/next/src/import-batch-undo.js');
+   if(fresh){
+    window.s=await import('/next/src/browser-portfolio-storage.js');
+    if(localStorage.length||(await indexedDB.databases()).length)throw Error('Expected a fresh origin');
+   }else window.db=await a.openPortfolioDB();
+   window.same=(actual,expected)=>{
+    if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error('Different values');
+   };
+  },{password,fresh});
+  return page;
+ }
+ return {page:await otherPage(),otherPage,disconnect:()=>{offline=true;}};
+}
+
+async function pristineTests({text,inner,withOptions}){
+ const first=await tab(true);
+ const peer=await first.otherPage();
+ first.disconnect();
+ for(const page of [first.page,peer]){
+  await page.evaluate(async text=>{
+   window.store=new s.PortfolioStorage();
+   const empty=await store.initialize({deferNew:true});
+   same([empty.positions.length,empty.bookings.length,empty.assets.length,store.pristine,store.revision,localStorage.length],
+    [0,0,0,true,null,0]);
+   window.restoreFirst=(patch={})=>a.restoreLinkedPortfolioBackup(store.db,
+    {text,password,expectedRevision:null,confirmedRestore:true,...patch});
+   window.state=async()=>new Promise(resolve=>{
+    const records=store.db.transaction('records').objectStore('records'),keys=records.getAllKeys(),rows=records.getAll();
+    rows.onsuccess=()=>resolve(JSON.stringify([keys.result,rows.result,{...localStorage}],(_,v)=>v instanceof Map?[...v]:v));
+   });
+   same(await state(),'[[],[],{}]');
+  },text);
+ }
+ await first.page.evaluate(async ()=>{
+  const denied=async (patch,pattern)=>{
+   const previous=await state();
+   let error;
+   try{await restoreFirst(patch);}catch(e){error=e;}
+   if(!pattern.test(error?.message))throw Error('Expected refusal, got '+error);
+   same(await state(),previous);
+   same([store.pristine,store.revision],[true,null]);
+  };
+  await denied({confirmedRestore:false},/bestätigen/);
+  await denied({expectedRevision:0},/bestätigen/);
+  await denied({password:password+'x'},/Passwort/);
+  for(const key of [s.MODE_KEY,s.REVERT_INTENT_KEY,m.STORE_KEY,m.STORE_KEY+'-pre-journal-history',
+    m.STORE_KEY+'-premigration-v1',m.STORE_KEY+'-premigration-v2']){
+   localStorage.setItem(key,key===s.MODE_KEY?s.MODE_VALUE:'damaged');
+   await denied({},/anderen Tab|Zielspeicher/);
+   localStorage.removeItem(key);
+  }
+  const seed=(key,value)=>new Promise((resolve,reject)=>{
+   const tx=store.db.transaction('records','readwrite'),records=tx.objectStore('records');
+   if(value===undefined)records.delete(key);else records.put(value,key);
+   tx.oncomplete=resolve;tx.onabort=reject;
+  });
+  for(const [key,value] of [['portfolio',null],['portfolio',{raw:'{damaged'}],
+    ['journal-history-original',{raw:'preserve'}],['booking-undo/stale',{id:'stale'}],
+    ['ethereum-scanner-checkpoint','preserve']]){
+   await seed(key,value);
+   await denied({},/anderen Tab|Speicherrevision|beschädigt/);
+   await seed(key);
+  }
+  await seed('portfolio',{schemaVersion:1,revision:1,raw:m.backup(m.blankModel()),deleted:false,settings:m.defaultSettings()});
+  await denied({},/anderen Tab/);
+  await seed('portfolio');
+  // A marker arriving after the first check must still prevent the write.
+  const get=IDBObjectStore.prototype.get;
+  try{
+   IDBObjectStore.prototype.get=function(key){
+    const req=get.call(this,key);
+    if(key==='portfolio'&&this.transaction.mode==='readwrite')localStorage.setItem(s.MODE_KEY,s.MODE_VALUE);
+    return req;
+   };
+   let error;
+   try{await restoreFirst();}catch(e){error=e;}
+   if(!/anderen Tab/.test(error?.message)||localStorage.getItem(s.MODE_KEY)!==s.MODE_VALUE)throw Error('Late marker missed');
+  }finally{IDBObjectStore.prototype.get=get;localStorage.removeItem(s.MODE_KEY);}
+  same(await state(),'[[],[],{}]');
+  for(const quota of [false,true]){
+   const put=IDBObjectStore.prototype.put;
+   const writes=[];
+   try{
+    IDBObjectStore.prototype.put=function(value,key){
+     writes.push(key);
+     if(quota&&key==='portfolio')throw new DOMException('synthetic quota','QuotaExceededError');
+     const request=put.call(this,value,key);
+     if(key==='portfolio')this.transaction.abort();
+     return request;
+    };
+    await denied({},quota?/synthetic quota/:/abgebrochen/);
+    same(writes,['booking-undo/batch','portfolio']);
+   }finally{IDBObjectStore.prototype.put=put;}
+  }
+  same(await state(),'[[],[],{}]');
+ });
+ console.log('PASS deferred startup null: cancellation, IDB abort and injected quota preserve empty profile; marked, damaged, recovery and late-marker targets refused');
+ // Two real tabs share the origin, start pristine and race distinct settings.
+ const results=await Promise.all([first.page,peer].map((page,index)=>page.evaluate(async options=>{
+  const transaction=IDBDatabase.prototype.transaction,set=Storage.prototype.setItem;
+  const events=[];
+  try{
+   IDBDatabase.prototype.transaction=function(...args){
+    const tx=transaction.apply(this,args);
+    if(tx.mode==='readwrite')tx.addEventListener('complete',()=>events.push('complete'));
+    return tx;
+   };
+   Storage.prototype.setItem=function(key,value){
+    if(key===s.MODE_KEY)events.push('marker');
+    return set.call(this,key,value);
+   };
+   const record=await restoreFirst(options);
+   return {events,revision:record.revision,controller:store.revision,pristine:store.pristine};
+  }catch(e){return {events,error:e.message};}
+  finally{IDBDatabase.prototype.transaction=transaction;Storage.prototype.setItem=set;}
+ },index?{text:withOptions,restoreSettings:true}:{})));
+ const winner=results.findIndex(result=>result.revision===1);
+ assert.ok(winner>=0,JSON.stringify(results));
+ assert.deepEqual(results[winner],{events:['complete','marker'],revision:1,controller:1,pristine:false});
+ assert.match(results[1-winner].error,/anderen Tab/);
+ assert.deepEqual(results[1-winner].events,[]);
+ await first.page.evaluate(async ({inner,winner})=>{
+  same(localStorage.getItem(s.MODE_KEY),s.MODE_VALUE);
+  const previous=await state();
+  store.close();
+  window.store=new s.PortfolioStorage();
+  await store.initialize({deferNew:true});
+  same(store.revision,1);
+  const record=await a.readPortfolioRecord(store.db);
+  same([record.schemaVersion,record.confirmedActive,record.etfProtected],[3,true,true]);
+  same(record.walletLinks,inner.walletLinks);
+  same(record.settings.alphaVantageKey,winner?'synthetic-source-option':'');
+  same(JSON.parse(record.raw),inner.portfolio);
+  same(JSON.parse((await a.readPortfolioBackupRecord(store.db)).importUndo.raw),inner.importUndo.before);
+  let error;
+  try{await restoreFirst();}catch(e){error=e;}
+  if(!error)throw Error('Marked target accepted null');
+  same(await state(),previous);
+  const undone=await a.undoPortfolioBooking(store.db,{operationId:'batch',expectedRevision:1});
+  same(JSON.parse(undone.raw),inner.importUndo.before);
+  same(undone.walletLinks,inner.walletLinks);
+ },{inner,winner});
+ console.log('PASS two pristine tabs: exactly one rev1 commit then marker; reload v10/W07/CSV/Undo + links, stale null refused');
+ const interrupted=await tab(true);
+ interrupted.disconnect();
+ await interrupted.page.evaluate(async ({text,inner})=>{
+  const target=new s.PortfolioStorage();
+  await target.initialize({deferNew:true});
+  const set=Storage.prototype.setItem;
+  let attempts=0;
+  try{
+   Storage.prototype.setItem=function(key,value){
+    if(key===s.MODE_KEY){attempts++;throw new DOMException('synthetic marker quota','QuotaExceededError');}
+    return set.call(this,key,value);
+   };
+   await a.restoreLinkedPortfolioBackup(target.db,{text,password,expectedRevision:null,confirmedRestore:true});
+  }finally{Storage.prototype.setItem=set;}
+  same([attempts,target.revision,localStorage.length],[1,1,0]);
+  const first=await a.readUnverifiedRecord(target.db);
+  same([...first.walletLinks.values()],inner.walletLinks);
+  target.close();
+  const recovered=new s.PortfolioStorage();
+  await recovered.initialize({deferNew:true});
+  same([recovered.revision,localStorage.getItem(s.MODE_KEY)],[1,s.MODE_VALUE]);
+  same((await a.readPortfolioRecord(recovered.db)).raw,first.raw);
+ },{text,inner});
+ console.log('PASS post-commit marker quota: confirmedActive rev1 retained, marker recovered on reopen without a second write to the portfolio');
+}
+
+try{
+ console.log('Chromium',browser.version());
+ const {before,draft,walletLinks}=fixture();
+ const source=await tab(),target=await tab();
+ source.disconnect();
+ const files=await source.page.evaluate(async ({before,draft,walletLinks,plan})=>{
+  await v.configureBackupPassword(password,password);
+  let r=await a.commitPortfolioRecord(db,{expectedRevision:null,raw:before,settings:{
+   ...m.defaultSettings(),showSmall:false,alphaVantageKey:'synthetic-source-option'}});
+  for(const link of walletLinks)r=await a.commitWalletLink(db,{expectedRevision:r.revision,link,confirmed:true});
+  r=await a.commitETFPlan(db,{expectedRevision:r.revision,plan,confirmed:true});
+  const model=m.safeImport(JSON.parse(draft));
+  model.etfPlans=m.safeImport(JSON.parse(r.raw)).etfPlans;
+  await a.stageCSVImport(db,r.revision,{id:'batch'});
+  r=await a.commitPortfolioRecord(db,{expectedRevision:r.revision,raw:m.backup(model),trackImportBatch:true,
+   csvImport:{id:'batch',state:'committed'},bookingOperation:{kind:'import',id:'batch',count:1}});
+  const snap=await a.readPortfolioBackupRecord(db);
+  const seal=preferences=>a.encryptLinkedPortfolioBackup(db,{expectedRevision:r.revision,preferences});
+  const text=await seal(),withOptions=await seal({drive:{mode:'off',access_token:'synthetic-omitted'}});
+  const inner=await a.openLinkedPortfolioBackup(text,password);
+  same(inner.walletLinks,walletLinks);
+  same(inner.portfolio,JSON.parse(r.raw));
+  same(inner.importUndo.before,JSON.parse(snap.importUndo.raw));
+  same([inner.portfolio.version,inner.portfolio.etfBaseVersion,inner.portfolio.observationBaseVersion,
+   inner.portfolio.csvSourceState.batches[0].id,inner.portfolio.positions[0].quantityExact],[10,8,6,'batch','12']);
+  if(inner.configuration||JSON.stringify(inner).includes('synthetic-source-option'))throw Error('Unexpected preferences');
+  for(const data of [text,withOptions,r.raw,snap.importUndo.raw,JSON.stringify(snap),
+   JSON.stringify(c.createCompleteBackup(m.safeImport(inner.portfolio))),m.backup(m.safeImport(inner.portfolio))]){
+   if(walletLinks.some(link=>data.includes(link.address))||data.includes('walletLinks'))throw Error('Exposed wallet link');
+  }
+  const corrupt=structuredClone(inner);
+  corrupt.importUndo.operation.id='wrong-batch';
+  const mismatch=await v.encryptWithBackupPassword(JSON.stringify(corrupt));
+  const duplicate=await v.encryptWithBackupPassword(JSON.stringify(inner).replace('"address":','"address":"ignored","address":'));
+  const inject=record=>new Promise((resolve,reject)=>{
+   const tx=db.transaction('records','readwrite');
+   tx.objectStore('records').put(record,'portfolio');
+   tx.oncomplete=resolve;
+   tx.onabort=reject;
+  });
+  const original=await a.readUnverifiedRecord(db);
+  await inject({...original,raw:original.raw.replace('{','{"version":9,')});
+  let error;
+  try{await seal();}catch(e){error=e;}
+  if(!/mehrdeutig/.test(error?.message))throw Error('Ambiguous database exported');
+  await inject(original);
+  return {text,withOptions,inner,mismatch,duplicate};
+ },{before:backup(before),draft:backup(draft),walletLinks,plan});
+ assert.equal(JSON.parse(files.text).format,'foliolab-open-encrypted-v2');
+ console.log('PASS schema 3, ETH + BTC HD, v10/8/6 CSV, Undo, no connection data in economic outputs');
+ await target.page.evaluate(async text=>{
+  for(const version of ['sw664','kernel']){
+   const vault=await import('/'+version+'/src/backup-vault.js');
+   const complete=await import('/'+version+'/src/complete-backup.js');
+   const model=await import('/'+version+'/src/model.js');
+   const payload=JSON.parse(await vault.decryptPasswordBackup(JSON.parse(text),password));
+   for(const read of [()=>complete.unpackCompleteBackup(payload),()=>model.safeImport(payload,{migrate:true})]){
+    let error;
+    try{read();}catch(e){error=e;}
+    if(!error)throw Error('Old reader accepted new payload');
+   }
+  }
+ },files.text);
+ console.log('PASS original SW664 and 442ecec decrypt the v2 envelope and refuse the new payload');
+ target.disconnect();
+ await target.page.evaluate(async ({text,withOptions,inner,mismatch,duplicate})=>{
+  if(await v.hasBackupPassword())throw Error('Expected clean target');
+  const current=await a.commitPortfolioRecord(db,{expectedRevision:null,raw:m.backup(m.blankModel()),
+   settings:{...m.defaultSettings(),alphaVantageKey:'synthetic-local-option'}});
+  const options={text,password,expectedRevision:current.revision,confirmedRestore:true};
+  const restore=patch=>a.restoreLinkedPortfolioBackup(db,{...options,...patch});
+  const snapshot=()=>new Promise(resolve=>{
+   const request=db.transaction('records').objectStore('records').getAll();
+   request.onsuccess=()=>resolve(JSON.stringify(request.result,(_,v)=>v instanceof Map?[...v]:v));
+  });
+  const denied=async (patch,pattern)=>{
+   const previous=await snapshot();
+   let error;
+   try{await restore(patch);}catch(e){error=e;}
+   if(!pattern.test(error?.message))throw Error('Missing refusal: '+error);
+   same(await snapshot(),previous);
+  };
+  await denied({confirmedRestore:false},/bestätigen/);
+  await denied({confirmedRestore:1},/bestätigen/);
+  await denied({expectedRevision:2},/anderen Tab/);
+  await denied({password:password+'x'},/Passwort/);
+  await denied({text:JSON.stringify(inner)},/Backupformat/);
+  await denied({text:mismatch},/mehrdeutig/);
+  await denied({text:duplicate},/mehrdeutig/);
+  await denied({restoreSettings:true},/Einstellungen/);
+  const broken=JSON.parse(text);
+  broken.data=(broken.data[0]==='a'?'b':'a')+broken.data.slice(1);
+  await denied({text:JSON.stringify(broken)},/beschädigt/);
+  // Abort after the new Undo and primary record have both been queued.
+  const real=IDBObjectStore.prototype.put;
+  let aborted=false;
+  try{
+   IDBObjectStore.prototype.put=function(value,key){
+    const req=real.call(this,value,key);
+    if(key==='portfolio'){aborted=true;this.transaction.abort();}
+    return req;
+   };
+   await denied({},/abgebrochen/);
+  }finally{IDBObjectStore.prototype.put=real;}
+  if(!aborted)throw Error('Missed real IDB abort');
+  const preview=await a.openLinkedPortfolioBackup(text,password);
+  preview.walletLinks.length=0;
+  const restored=await restore({});
+  same(restored.revision,2);
+  same(restored.settings.alphaVantageKey,'synthetic-local-option');
+  db.close();
+  window.db=await a.openPortfolioDB();
+  const raw=await a.readUnverifiedRecord(db);
+  same(raw.revision,{sequence:2,linkCount:2});
+  same([...raw.walletLinks.values()],inner.walletLinks);
+  same(JSON.parse(raw.raw),inner.portfolio);
+  const selective=b.previewImportBatchUndo(m.safeImport(JSON.parse(raw.raw)),'batch');
+  if(!selective.draft)throw Error(selective.reason);
+  same(selective.draft.positions[0].quantityExact,'10');
+  const snap=await a.readPortfolioBackupRecord(db);
+  same(JSON.parse(snap.importUndo.raw),inner.importUndo.before);
+  for(const link of inner.walletLinks)if(JSON.stringify(snap).includes(link.address))throw Error('Connection in plain backup');
+  await denied({},/anderen Tab/);
+  const undone=await a.undoPortfolioBooking(db,{expectedRevision:2,operationId:'batch'});
+  same(JSON.parse(undone.raw),inner.importUndo.before);
+  same(undone.walletLinks,inner.walletLinks);
+  same(JSON.parse(undone.raw).positions[0].quantityExact,'10');
+  const configured=await restore({expectedRevision:3,text:withOptions,restoreSettings:true});
+  same(configured.settings.alphaVantageKey,'synthetic-source-option');
+  same(configured.walletLinks,inner.walletLinks);
+  if(await v.hasBackupPassword()||localStorage.length)throw Error('Unexpected adoption or preferences write');
+ },files);
+ await pristineTests(files);
+ assert.deepEqual(requests,[]);
+ console.log('PASS independent IDB, CAS, confirmation, authenticated malformed files, tamper, password, abort, reload, full and selective Undo, optional settings, zero requests during restore');
+}finally{await browser.close();}

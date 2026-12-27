@@ -1,3 +1,4 @@
+import {retainsObservations} from './holding-observations.js';
 import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
 import {withoutRetiredSettings} from './retired-providers.js';
@@ -9,7 +10,7 @@ import {normalizeSavedBookingFilter} from './saved-booking-filter.js';
  * OAuth access/refresh tokens, device vault keys and transient runtime state
  * are NEVER part of this format.
  */
-import {defaultSettings,assertDataVersion,storedPortfolio,ETF_DATA_VERSION} from './model.js';
+import {backup,safeImport,validateWalletLinks,defaultSettings,assertDataVersion,storedPortfolio,ETF_DATA_VERSION} from './model.js';
 import {normalizePositionFX} from './fx-state.js';
 import {validateUnpricedUSDTransfers} from './transactions.js';
 import {JOURNAL_HISTORY_VERSION} from './journal-migration.js';
@@ -90,4 +91,132 @@ export function hasPortableCredentials(config){
  return ['alphaVantageKey','marketstackKey','coinGeckoKey','etherscanKey','binplorerKey',
  'eodhdWorkerAccessToken'].some(k=>Boolean(config.settings[k]))
  || /(?:[?&](?:api[_-]?key|token|secret)=|\/api\/)/i.test(config.settings.solanaRpc||'');
+}
+
+// Inactive schema-3 portability. Only the authenticated v2 file path may
+// restore these links. Keep both the version and the field name distinct
+// from v1's "data", so even a v1 fallback cannot strip the metadata.
+export const LINKED_BACKUP_VERSION=2;
+function invalidLinked(){
+ throw Error('Unvollständiges oder mehrdeutiges Wallet-Backup.');
+}
+
+// Local to this format and its source records. JSON.parse checks the grammar
+// first. Scan member names before trusting the result (including escaped keys).
+// Skip long ciphertext strings without a recursive regexp or a depth limit on
+// historical snapshot revisions. Writers always emit JSON.stringify numbers.
+export function parseLinkedJSON(text){
+ if(typeof text!=='string')invalidLinked();
+ const value=JSON.parse(text),stack=[];
+ for(let i=0;i<text.length;i++){
+  const c=text[i];
+  if(c==='{'||c==='[')stack.push(c==='{'?new Set():null);
+  else if(c==='}'||c===']')stack.pop();
+  else if(c==='"'){
+   const start=i;
+   while(text[++i]!=='"')if(text[i]==='\\')i++;
+   let next=i+1;
+   while(/\s/.test(text[next]))next++;
+   if(text[next]!==':')continue;
+   const key=JSON.parse(text.slice(start,i+1)),keys=stack.at(-1);
+   if(keys.has(key))invalidLinked();
+   keys.add(key);
+  }else if(c==='-'||c>='0'&&c<='9'){
+   const start=i;
+   while(i+1<text.length&&/[0-9eE+.-]/.test(text[i+1]))i++;
+   const raw=text.slice(start,i+1);
+   if(String(Number(raw))!==raw)invalidLinked();
+  }
+ }
+ return value;
+}
+
+// Compare the entire JSON state, independent of object member order. A
+// normalized, inferred or dropped field would make an exact restore unsafe.
+function sameJSON(source,checked){
+ const pending=[[source,checked]];
+ while(pending.length){
+  const [a,b]=pending.pop();
+  if(a===b)continue;
+  if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b)||
+     Object.keys(a).length!==Object.keys(b).length)invalidLinked();
+  for(const key of Object.keys(a)){
+   if(!own(b,key))invalidLinked();
+   pending.push([a[key],b[key]]);
+  }
+ }
+}
+
+// Check only actual new connection values. Do not edit legacy wallet or
+// bridge evidence. Check keys too, including opaque snapshot revisions.
+function rejectConnectionCopies(value,links){
+ // Index by prefix to avoid searching the whole portfolio once per link.
+ const addresses=new Map(),width=12;
+ for(const link of links){
+  const address=link.chain==='evm'?link.address.toLowerCase():link.address;
+  const prefix=address.slice(0,width);
+  if(!addresses.has(prefix))addresses.set(prefix,[]);
+  addresses.get(prefix).push(address);
+ }
+ const pending=[value];
+ while(pending.length){
+  const item=pending.pop();
+  if(typeof item==='string'&&item.length>=width){
+   const text=item.replace(/0x[0-9a-f]{40}/gi,match=>match.toLowerCase());
+   for(let i=0;i<=text.length-width;i++){
+    const candidates=addresses.get(text.slice(i,i+width));
+    if(candidates?.some(address=>text.startsWith(address,i)))invalidLinked();
+   }
+  }else if(item&&typeof item==='object'){
+   if(own(item,'walletLinks')||own(item,'etfProtected'))invalidLinked();
+   for(const key of Object.keys(item))pending.push(key,item[key]);
+  }
+ }
+}
+
+function checkEconomicData(data,links){
+ if(!plain(data)||data.journalHistoryVersion!==JOURNAL_HISTORY_VERSION||
+    ![3,4,5,6,7,8,ETF_DATA_VERSION].includes(data.version)||own(data,'importUndo'))invalidLinked();
+ // Check original IDs before a legacy constructor can mint missing ones.
+ for(const rows of [data.providers,data.accounts,data.positions]){
+  if(!Array.isArray(rows)||rows.some(row=>typeof row?.id!=='string'||!row.id.trim()||row.id!==row.id.trim()))invalidLinked();
+ }
+ validateWalletLinks(data,links);
+ rejectConnectionCopies(data,links);
+ const model=safeImport(data);
+ validateWalletLinks(model,links);
+ sameJSON(data,JSON.parse(backup(model,{includeHistory:true})));
+}
+
+export function validateLinkedEvidence(payload){
+ if(!plain(payload))invalidLinked();
+ const {kind,backupVersion,createdAt,portfolio,walletLinks,linkCount,configuration,importUndo}=payload;
+ const allowed=['kind','backupVersion','createdAt','portfolio','walletLinks','linkCount','configuration','importUndo'];
+ if(Object.keys(payload).some(k=>!allowed.includes(k))||
+    kind!==COMPLETE_BACKUP_KIND||backupVersion!==LINKED_BACKUP_VERSION||
+    typeof createdAt!=='string'||!Number.isFinite(Date.parse(createdAt))||new Date(createdAt).toISOString()!==createdAt||
+    !Array.isArray(walletLinks)||!walletLinks.length||walletLinks.length>5000||walletLinks.length!==linkCount)invalidLinked();
+ checkEconomicData(portfolio,walletLinks);
+ if(importUndo!==undefined){
+  if(!plain(importUndo)||Object.keys(importUndo).length!==3||importUndo.version!==1||
+     !plain(importUndo.operation)||Object.keys(importUndo.operation).some(key=>
+      !['kind','id','createdAt','count','immediate','bookingId'].includes(key)))invalidLinked();
+  checkEconomicData(importUndo.before,walletLinks);
+  const {before,operation}=importUndo;
+  rejectConnectionCopies(operation,walletLinks);
+  // W07 itself is an import with zero bookings and can append evidence.
+  // A booking import cannot rewrite, remove or manufacture observations.
+  if(!retainsObservations(before,portfolio))invalidLinked();
+  if(operation.count!==0||portfolio.bookings.length!==before.bookings.length)
+   sameJSON(portfolio.holdingObservations,before.holdingObservations);
+  const old=before.csvSourceState?.batches??[],current=portfolio.csvSourceState?.batches??[];
+  sameJSON(old,current.slice(0,old.length));
+  if(current.length!==old.length&&(current.length!==old.length+1||current.at(-1).id!==operation.id))
+   invalidLinked();
+ }
+ if(configuration!==undefined){
+  const {settings,drive,savedBookingFilter}=configuration;
+  sameJSON(configuration,{settings:portableSettings(settings),drive:portableDrivePreferences(drive),
+   ...(own(configuration,'savedBookingFilter')?{savedBookingFilter:normalizeSavedBookingFilter(savedBookingFilter)}:{})});
+ }
 }
