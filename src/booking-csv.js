@@ -55,10 +55,11 @@ function quote(value){
  return '"'+String(value).replaceAll('"','""')+'"';
 }
 
-export function writeBookingCSV(model){
+export function writeBookingCSV(model,{checkProjection}={}){
  const normalized=migratePortfolio(JSON.parse(backup(model,{includeHistory:true}))).model;
  const records=recordsFor(normalized);
  const payload=payloadFor(normalized);
+ checkProjection?.({payload,records});
  const manifest=['manifest',recordDigest(payload,records),'',payload];
  const text=[FOLIOLAB_BOOKING_HEADERS.join(','),...[manifest,...records].map(([kind,id,parent,entry])=>
   [format,version,kind,id,parent,JSON.stringify(entry)].map(quote).join(','))].join('\r\n')+'\r\n';

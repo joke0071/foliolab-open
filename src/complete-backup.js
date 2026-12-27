@@ -135,7 +135,7 @@ export function parseLinkedJSON(text){
 
 // Compare the entire JSON state, independent of object member order. A
 // normalized, inferred or dropped field would make an exact restore unsafe.
-function equalJSON(source,checked){
+export function equalJSON(source,checked){
  const pending=[[source,checked]];
  while(pending.length){
   const [a,b]=pending.pop();
@@ -155,7 +155,7 @@ function sameJSON(source,checked){
 
 // Check only actual new connection values. Do not edit legacy wallet or
 // bridge evidence. Check keys too, including opaque snapshot revisions.
-function rejectConnectionCopies(value,links){
+export function rejectConnectionCopies(value,links){
  // Index by prefix to avoid searching the whole portfolio once per link.
  const addresses=new Map(),width=12;
  for(const link of links){
@@ -264,6 +264,16 @@ export function validateLinkedEvidence(payload){
     kind!==COMPLETE_BACKUP_KIND||backupVersion!==LINKED_BACKUP_VERSION||
     typeof createdAt!=='string'||!Number.isFinite(Date.parse(createdAt))||new Date(createdAt).toISOString()!==createdAt||
     !Array.isArray(walletLinks)||!walletLinks.length||walletLinks.length>5000||walletLinks.length!==linkCount)invalidLinked();
+ validateLinkedPortfolio(portfolio,walletLinks,importUndo);
+ if(configuration!==undefined){
+  const {settings,drive,savedBookingFilter}=configuration;
+  sameJSON(configuration,{settings:portableSettings(settings),drive:portableDrivePreferences(drive),
+   ...(own(configuration,'savedBookingFilter')?{savedBookingFilter:normalizeSavedBookingFilter(savedBookingFilter)}:{})});
+ }
+}
+
+// The two export paths check the very same financial evidence.
+export function validateLinkedPortfolio(portfolio,walletLinks,importUndo){
  const afterModel=checkEconomicData(portfolio,walletLinks);
  if(importUndo!==undefined){
   if(!plain(importUndo)||Object.keys(importUndo).some(key=>!['version','operation','before','proof'].includes(key))||
@@ -279,10 +289,5 @@ export function validateLinkedEvidence(payload){
   if(operation.count!==0||portfolio.bookings.length!==before.bookings.length)
    sameJSON(portfolio.holdingObservations,before.holdingObservations);
   checkLinkedImport(beforeModel,afterModel,operation,importUndo.proof.tracked);
- }
- if(configuration!==undefined){
-  const {settings,drive,savedBookingFilter}=configuration;
-  sameJSON(configuration,{settings:portableSettings(settings),drive:portableDrivePreferences(drive),
-   ...(own(configuration,'savedBookingFilter')?{savedBookingFilter:normalizeSavedBookingFilter(savedBookingFilter)}:{})});
  }
 }

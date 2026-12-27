@@ -6,7 +6,7 @@ import {portableSettings} from './complete-backup.js';
  * Encrypted complete backups may optionally include user-approved credentials.
  */
 import {blankModel,defaultSettings,load,persist,backup,storedPortfolio,safeImport,migratePortfolio,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
-import {commitWalletLink,hasETFProtection,commitETFPlan,openPortfolioDB,readPortfolioRecord,readPortfolioBackupRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,ethereumCheckpointRecord,activeBookingUndo,undoPortfolioBooking,removePortfolioItems,validateBackupImportUndo} from './atomic-storage.js';
+import {commitWalletLink,hasETFProtection,commitETFPlan,openPortfolioDB,readPortfolioRecord,readPortfolioBackupRecord,readPlainPortfolioExport,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,ethereumCheckpointRecord,activeBookingUndo,undoPortfolioBooking,removePortfolioItems,validateBackupImportUndo} from './atomic-storage.js';
 import {rememberPristineOwner,MODE_KEY,MODE_VALUE,REVERT_INTENT_KEY} from './atomic-storage.js';
 export {MODE_KEY,MODE_VALUE,REVERT_INTENT_KEY};
 // This non-secret checksum catches accidental local-copy changes, not attacks.
@@ -188,6 +188,15 @@ export class PortfolioStorage {
   const {record,importUndo}=await readPortfolioBackupRecord(this.db);
   return {model:restored(record),importUndo};
  }
+ async readPlainExport(format='json'){
+  const {db,revision}=this;
+  if(!this.isIndexedDB||!db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)
+   throw Error('Kein aktiver IndexedDB-Datenstand.');
+  const result=await readPlainPortfolioExport(db,{expectedRevision:revision,format});
+  if(this.db!==db||this.revision!==revision||this.storage.getItem(MODE_KEY)!==MODE_VALUE)
+   throw Error('Datenstand geändert. Bitte neu laden.');
+  return result;
+ }
  async stageCSVImport(attempt){
   if(!this.isIndexedDB||this.storage.getItem(MODE_KEY)!==MODE_VALUE||!this.db)
    throw Error('Schnellimport benötigt den aktiven IndexedDB-Speicher.');
@@ -210,7 +219,7 @@ export class PortfolioStorage {
   this.rememberRecord(record);
   return restored(record);
  }
- async save(model,{csvImport,bookingOperation,importUndo,trackImportBatch,confirmedRestore=false}={}){
+ async save(model,{csvImport,bookingOperation,importUndo,trackImportBatch,confirmedRestore=false,plainRestore=false}={}){
   if(!this.isIndexedDB){
    if(bookingOperation)throw Error('Diese Buchungsaktion benötigt den aktiven IndexedDB-Speicher.');
    validateBackupImportUndo(importUndo);
@@ -233,7 +242,7 @@ export class PortfolioStorage {
    else if(this.storage.getItem(MODE_KEY)!==MODE_VALUE||this.revision===null)throw Error('Speichermodus wurde geändert. Bitte neu laden.');
    const current=await commitPortfolioRecord(this.db,{
     expectedRevision:this.revision,raw:backup(draft,{includeHistory:true}),settings:draft.settings,
-    confirmedActive:true,csvImport,bookingOperation,importUndo,trackImportBatch,confirmedRestore,firstImport:first&&bookingOperation?.kind==='import'
+    confirmedActive:true,csvImport,bookingOperation,importUndo,trackImportBatch,confirmedRestore,plainRestore,firstImport:first&&bookingOperation?.kind==='import'
    });
    this.rememberRecord(current); // only after tx.oncomplete
    // A marker interruption must never turn a completed write into a retry.

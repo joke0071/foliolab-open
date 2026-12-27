@@ -364,7 +364,7 @@ export async function commitWalletLink(db,{expectedRevision,link,confirmed}){
  });
 }
 
-function readRecord(db, {withBackup = false, encrypted = false} = {}) {
+function readRecord(db, {withBackup = false, encrypted = false, plain = false} = {}) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly');
     const store = tx.objectStore(STORE);
@@ -378,7 +378,7 @@ function readRecord(db, {withBackup = false, encrypted = false} = {}) {
       if (!withBackup || !record?.raw) return;
       operation = activeBookingUndo(record);
       // A mislabeled index entry must not hide an active import proof.
-      if (!operation || (operation.kind !== 'import' && !(encrypted && record.schemaVersion === 3))) return;
+      if (!operation || (operation.kind !== 'import' && !(plain || encrypted && record.schemaVersion === 3))) return;
       const before = store.get(bookingUndoKey(operation.id));
       before.onsuccess = () => { snapshot = before.result; };
     };
@@ -388,12 +388,11 @@ function readRecord(db, {withBackup = false, encrypted = false} = {}) {
         assertRecord(record);
         if (!withBackup) return resolve(record);
         if (!record) throw Error('Der aktive IndexedDB-Datensatz fehlt.');
-        // Keep links separate from both economic snapshots. Only the private
-        // encrypted export needs to read all three in the same transaction.
+        // The private export paths check both snapshots and links together.
         const {walletLinks,...snapshotRecord}=record;
         const result={record:snapshotRecord};
-        if(encrypted){
-          if(record.schemaVersion!==3||!record.raw||record.bookingUndo&&!bookingUndoEntries(record).length)
+        if(encrypted||plain){
+          if((encrypted&&record.schemaVersion!==3)||!record.raw||record.bookingUndo&&!bookingUndoEntries(record).length)
             throw Error('Kein vollständiger verknüpfter Speicherstand.');
           result.walletLinks=walletLinks;
           if(operation?.kind!=='import'&&snapshot&&Object.hasOwn(snapshot,'proof'))
@@ -409,8 +408,9 @@ function readRecord(db, {withBackup = false, encrypted = false} = {}) {
         const data=JSON.parse(record.raw);
         samePlan(data,before);
         assertLinkedSetup(data,before,record.walletLinks);
+        if(plain)assertLinkedSetup(before,data,record.walletLinks);
         assertProtection(record,before);
-        resolve({...result, importUndo:{operation, raw:snapshot.raw,...(encrypted?{proof:snapshot.proof}:{})}});
+        resolve({...result, importUndo:{operation, raw:snapshot.raw,...(encrypted||plain?{proof:snapshot.proof}:{})}});
       } catch (error) { reject(error); }
     };
     tx.onabort = () => reject(failure || tx.error || new Error('Lesetransaktion abgebrochen.'));
@@ -424,6 +424,20 @@ export function readPortfolioRecord(db) {
 
 export function readPortfolioBackupRecord(db) {
   return readRecord(db, {withBackup:true});
+}
+
+// Inactive. No record, configuration, link or local proof crosses this boundary.
+export async function readPlainPortfolioExport(db,{expectedRevision,format}){
+ const {projectPlainBackup}=await import('./plain-backup.js');
+ try{
+  const {record,walletLinks,importUndo}=await readRecord(db,{withBackup:true,plain:true});
+  if(record.revision!==expectedRevision)throw Error('Datenstand geändert. Bitte neu laden.');
+  return projectPlainBackup({raw:record.raw,settings:record.settings,walletLinks,importUndo},format);
+ }catch(error){
+  // Native JSON errors can quote fragments of an invalid source record.
+  if(error instanceof SyntaxError)throw Error('Klartext-Export gestoppt. Ungültige gespeicherte Daten.');
+  throw error;
+ }
 }
 
 // Inactive. The wallet-capable reader and writer never accept a plaintext
@@ -600,7 +614,7 @@ export function stageCSVImport(db,expectedRevision,attempt){
  * raw=null removes the portfolio without resetting the conflict history.
  */
 export function commitPortfolioRecord(db, {
-  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation, removal, importUndo, trackImportBatch, reverseImportBatchId, firstImport = false, confirmedRestore = false,
+  expectedRevision, raw, settings, confirmedActive = false, csvImport, bookingOperation, removal, importUndo, trackImportBatch, reverseImportBatchId, firstImport = false, confirmedRestore = false, plainRestore = false,
 }) {
   if (expectedRevision !== null &&
       (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
@@ -639,6 +653,12 @@ export function commitPortfolioRecord(db, {
         const protectedRecord=hasETFProtection(current);
         const linked=current?.schemaVersion===3;
         const links=current?.walletLinks;
+        // Opt-in by the restore adapter, never by a field read from a file.
+        // Check the actual destination inside the replacement transaction.
+        if(plainRestore!==false){
+          if(plainRestore!==true||!confirmedRestore)throw Error('Klartext-Wiederherstellung ausdrücklich bestätigen.');
+          if(links?.length)throw Error('Klartext-Backup kann vorhandene Wallet-Verbindungen nicht übernehmen. Ein unverbundenes Ziel verwenden und Wallets anschließend manuell verbinden.');
+        }
         if(confirmedRestore!==false&&(confirmedRestore!==true||csvImport!==null||bookingOperation||removal||!portable))
           throw Error('Ungültige Wiederherstellung.');
         const revision = current?.revision ?? null;
