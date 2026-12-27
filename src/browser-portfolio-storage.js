@@ -49,8 +49,18 @@ export class PortfolioStorage {
   if(this.storage.getItem(MODE_KEY)!==MODE_VALUE){
    if(this.storage.getItem(MODE_KEY)!==null)throw Error('Unbekannter Speichermodus. Keine Daten automatisch übernommen.');
    if(this.storage.getItem(STORE_KEY)===null)return this.initializeNew(deferNew);
-   // Reject damaged input through the lock promise without throwing across the native callback.
-   return this.withLocalLock(async()=>{retireLegacyProviderCredentials(this.storage);const m=load(this.storage);this.legacyRaw=this.storage.getItem(STORE_KEY);return m;});
+   // The native lock gets a fulfilled result even when parsing fails immediately.
+   // Propagate the original error through initialize(), already awaited by startup.
+   const result=await this.withLocalLock(async()=>{
+    try{
+     retireLegacyProviderCredentials(this.storage);
+     const model=load(this.storage);
+     this.legacyRaw=this.storage.getItem(STORE_KEY);
+     return {model};
+    }catch(error){return {error};}
+   });
+   if(Object.hasOwn(result,'error'))throw result.error;
+   return result.model;
   }
   this.mode='idb'; // marker decides canonical store, even if opening IndexedDB fails
   this.db=await openPortfolioDB(); // never fall back to stale localStorage on error

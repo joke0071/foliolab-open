@@ -29,7 +29,7 @@ test('Deletion updates controller state and blocks stale resurrection',async()=>
  await assert.rejects(()=>b.save(stale),/anderen Tab|geändert/);
  await a.save(blankModel());assert.equal(JSON.parse(storage.getItem(STORE_KEY)).version,3);
 });
-test('Damaged legacy startup rejects through the Web Lock promise and preserves the rescue original',async()=>{
+test('Damaged legacy startup rejects outside the Web Lock and preserves the rescue original',async()=>{
  const storage=memory(),raw='\ufeff{"broken":';
  storage.setItem(STORE_KEY,raw);
  const controller=new PortfolioStorage(storage);
@@ -37,6 +37,7 @@ test('Damaged legacy startup rejects through the Web Lock promise and preserves 
  controller.withLocalLock=action=>(pending=action());
  await assert.rejects(controller.initialize({deferNew:true}),SyntaxError);
  assert.ok(pending instanceof Promise,'the parse error escaped the lock callback synchronously');
+ await assert.doesNotReject(pending,'the native lock received a rejected callback promise');
  assert.equal(storage.getItem(STORE_KEY),raw);
  assert.equal(storage.length,1);
 });
