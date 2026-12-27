@@ -5,7 +5,7 @@ import {assertFlatexSettlementOwnershipTransition,sourceDigest} from './import-i
 import {validateAllocationPlan} from './allocation-plan.js';
 import {refreshSettings} from './refresh-frequency.js';
 import {withoutRetiredSettings,retiredSettingsPresent} from './retired-providers.js';
-import {ETF_DATA_VERSION, OBSERVATION_DATA_VERSION, checkedETFPlan, blankModel, backup, safeImport, migratePortfolio, storedPortfolioError, STORE_KEY,defaultSettings} from './model.js';
+import {validateWalletLinks, ETF_DATA_VERSION, OBSERVATION_DATA_VERSION, checkedETFPlan, blankModel, backup, safeImport, migratePortfolio, storedPortfolioError, STORE_KEY,defaultSettings} from './model.js';
 
 // Transactional canonical portfolio storage; legacy staging remains explicit.
 export const PORTFOLIO_DB = 'foliolab-open-portfolio';
@@ -20,7 +20,7 @@ const BOOKING_UNDO_AGE = 24 * 60 * 60 * 1000;
 const BOOKING_OPERATIONS = new Set(['import', 'edit', 'delete', 'import-reversal']);
 
 function validBookingOperation(operation) {
-  return BOOKING_OPERATIONS.has(operation?.kind) &&
+  return BOOKING_OPERATIONS.has(operation?.kind) && !Object.hasOwn(operation,'walletLinks') &&
     typeof operation.id === 'string' && /^[a-z0-9-]{1,80}$/i.test(operation.id) &&
     (operation.count === undefined || Number.isSafeInteger(operation.count) && operation.count >= 0) &&
     (operation.immediate === undefined || typeof operation.immediate === 'boolean') &&
@@ -197,21 +197,50 @@ function undoLinkedRemoval(raw,receipt){
  return portablePortfolio(JSON.stringify(model));
 }
 
-// SW663 checks schemaVersion on regular access but disaster recovery checks
-// only the raw revision. Both barriers must be written together, even on delete.
+// Keep the app revision numeric. On disk, both the record schema and the
+// revision shape reject older writers, even through their recovery paths.
+export function hasETFProtection(record){
+ return record?.schemaVersion===2||record?.schemaVersion===3&&record.etfProtected===true;
+}
 function decodeRecord(record){
- if(record?.schemaVersion!==2)return record;
- const revision=record.revision;
- if(!Number.isSafeInteger(revision?.sequence)||revision.sequence<1||Object.keys(revision).length!==1)
+ if(!record)return record;
+ const linked=record.schemaVersion===3;
+ if(!linked&&(Object.hasOwn(record,'walletLinks')||Object.hasOwn(record,'etfProtected')))
   throw Error('Ungültige geschützte Speicherrevision.');
- return {...record,revision:revision.sequence};
+ if(!linked&&record.schemaVersion!==2)return record;
+ const revision=record.revision;
+ if(!Number.isSafeInteger(revision?.sequence)||revision.sequence<1||Object.keys(revision).length!==(linked?2:1)||
+    linked&&(!(record.walletLinks instanceof Map)||record.walletLinks.size!==revision.linkCount||
+      typeof record.etfProtected!=='boolean'||record.deleted&&revision.linkCount!==0))
+  throw Error('Ungültige geschützte Speicherrevision.');
+ if(!linked)return {...record,revision:revision.sequence};
+ const walletLinks=[];
+ for(const [id,link] of record.walletLinks){
+  if(link?.positionId!==id)throw Error('Ungültige geschützte Speicherrevision.');
+  walletLinks.push(link);
+ }
+ return {...record,revision:revision.sequence,walletLinks};
+}
+function assertProtection(record,data){
+ if((data.version===ETF_DATA_VERSION)!==hasETFProtection(record))
+  throw Error('ETF-Daten und Speicherrevision widersprechen sich.');
+ if(record.schemaVersion===3){
+  if(data.journalHistoryVersion!==1||![3,4,5,6,7,8,ETF_DATA_VERSION].includes(data.version))
+   throw Error('Ungültige Datenversion für Wallet-Verknüpfungen.');
+  validateWalletLinks(data,record.walletLinks);
+ }
 }
 function putRecord(store,record){
- const protectedRecord=record.schemaVersion===2;
- if(!Number.isSafeInteger(record.revision)||record.revision<1||
-    (record.raw!==null&&(JSON.parse(record.raw).version===ETF_DATA_VERSION)!==protectedRecord))
-  throw Error('ETF-Daten und Speicherrevision widersprechen sich.');
- store.put(protectedRecord?{...record,revision:{sequence:record.revision}}:record,KEY);
+ if(!Number.isSafeInteger(record.revision)||record.revision<1)
+  throw Error('Ungültige Speicherrevision.');
+ if(record.raw!==null)assertProtection(record,JSON.parse(record.raw));
+ const revision=record.schemaVersion===1?record.revision:{sequence:record.revision,
+  ...(record.schemaVersion===3?{linkCount:record.walletLinks.length}:{})};
+ // IndexedDB preserves Map entries. SW664's unverified recovery download
+ // uses JSON.stringify directly, which must not expose connection details.
+ // This is a serialization boundary, not encryption of the local store.
+ const metadata=record.schemaVersion===3?{walletLinks:new Map(record.walletLinks.map(link=>[link.positionId,link]))}:{};
+ store.put({...record,revision,...metadata},KEY);
 }
 function samePlan(before,after){
  if(JSON.stringify(before?.etfPlan)!==JSON.stringify(after?.etfPlan))
@@ -232,10 +261,10 @@ function checkUndo(data,undo){
 
 function assertRecord(record) {
   if (record == null) return;
-  if (![1,2].includes(record.schemaVersion) || !Number.isSafeInteger(record.revision) || record.revision < 1 ||
+  if (![1,2,3].includes(record.schemaVersion) || !Number.isSafeInteger(record.revision) || record.revision < 1 ||
       (record.raw !== null && typeof record.raw !== 'string') ||
       typeof record.deleted !== 'boolean' || record.deleted !== (record.raw === null) ||
-      (record.schemaVersion===2&&!record.deleted&&!record.settings)||
+      (record.schemaVersion!==1&&!record.deleted&&!record.settings)||
       (record.settings!==undefined && record.settings!==null && (typeof record.settings!=='object'||Array.isArray(record.settings)))) {
     throw new Error('Unbekannte oder beschädigte Speicherrevision. Keine Änderungen vorgenommen.');
   }
@@ -246,7 +275,7 @@ function assertRecord(record) {
     let data;
     try{
       data=JSON.parse(record.raw);
-      if((data.version===ETF_DATA_VERSION)!==(record.schemaVersion===2))throw Error();
+      assertProtection(record,data);
       migratePortfolio(data);
       return data;
     }
@@ -254,6 +283,61 @@ function assertRecord(record) {
       throw storedPortfolioError(data,Error('Gespeicherte Portfolio-Daten sind beschädigt. Keine Änderungen vorgenommen.'));
     }
   }
+}
+
+// A retained undo can be a full snapshot or a delta against its successor.
+// Walk backwards inside the same transaction, before changing any store keys.
+function withWritableRecord(store,fail,apply,link){
+ const request=store.get(KEY);
+ request.onsuccess=()=>{try{
+  const current=decodeRecord(request.result)??null;
+  const data=assertRecord(current);
+  if(!data||(!link&&current.schemaVersion!==3))return apply(current,data);
+  const target=link?{...current,schemaVersion:3,etfProtected:hasETFProtection(current),
+   walletLinks:[...(current.walletLinks??[]),link]}:current;
+  if(link)assertProtection(target,data);
+  const entries=bookingUndoEntries(current);
+  if(current.bookingUndo&&!entries.length)throw Error('Ungültige Rücknahme vor Wallet-Verknüpfung.');
+  const active=recentBookingEntries(entries,Date.now());
+  function check(index,raw){
+   if(index<0)return apply(current,data,target);
+   const id=active[index].id,read=store.get(bookingUndoKey(id));
+   read.onsuccess=()=>{try{
+    const snapshot=read.result;
+    if(snapshot?.id!==id||Boolean(snapshot.linked)===(typeof snapshot.raw==='string'))
+     throw Error('Die gespeicherte Rücknahme ist unvollständig.');
+    const previous=snapshot.linked?undoLinkedRemoval(raw,snapshot.linked):snapshot.raw;
+    const before=JSON.parse(previous);
+    safeImport(before);
+    samePlan(data,before);
+    assertProtection(target,before);
+    check(index-1,previous);
+   }catch(error){fail(error);}};
+  }
+  check(active.length-1,current.raw);
+ }catch(error){fail(error);}};
+}
+
+// The only entry into linked storage. Neither a draft nor caller-supplied
+// metadata on an ordinary save can activate links or replace economic bytes.
+export async function commitWalletLink(db,{expectedRevision,link,confirmed}){
+ if(confirmed!==true||!link||!Number.isSafeInteger(expectedRevision)||expectedRevision<1)
+  throw Error('Wallet-Verknüpfung ausdrücklich bestätigen.');
+ const input=structuredClone(link);
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(STORE,'readwrite',{durability:'strict'}),store=tx.objectStore(STORE);
+  let result,failure;
+  withWritableRecord(store,error=>{failure=error;tx.abort();},(current,data,target)=>{
+   if(!data||!current.settings||current.revision!==expectedRevision)
+    throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte neu laden.');
+   const revision=current.revision+1;
+   result={...target,revision,updatedAt:new Date().toISOString(),
+    ...(current.bookingUndo?{bookingUndo:{...current.bookingUndo,revision}}:{})};
+   putRecord(store,result);
+  },input);
+  tx.oncomplete=()=>resolve(result);
+  tx.onabort=()=>reject(failure||tx.error||Error('Wallet-Verknüpfung nicht gespeichert.'));
+ });
 }
 
 function readRecord(db, withBackup = false) {
@@ -279,11 +363,17 @@ function readRecord(db, withBackup = false) {
         assertRecord(record);
         if (!withBackup) return resolve(record);
         if (!record) throw Error('Der aktive IndexedDB-Datensatz fehlt.');
-        if (operation?.kind !== 'import') return resolve({record});
+        // The backup reader receives only the economic snapshot. Never hand
+        // local connection metadata to a serializer, including import undo.
+        const {walletLinks,...snapshotRecord}=record;
+        if (operation?.kind !== 'import') return resolve({record:snapshotRecord});
         if (snapshot?.id !== operation.id || typeof snapshot.raw !== 'string')
           throw Error('Der gespeicherte Vorzustand ist unvollständig.');
-        samePlan(JSON.parse(record.raw),JSON.parse(snapshot.raw));
-        resolve({record, importUndo:{operation, raw:snapshot.raw}});
+        const before=JSON.parse(snapshot.raw);
+        if(record.schemaVersion===3)safeImport(before);
+        samePlan(JSON.parse(record.raw),before);
+        assertProtection(record,before);
+        resolve({record:snapshotRecord, importUndo:{operation, raw:snapshot.raw}});
       } catch (error) { reject(error); }
     };
     tx.onabort = () => reject(failure || tx.error || new Error('Lesetransaktion abgebrochen.'));
@@ -311,9 +401,9 @@ export function ethereumCheckpointRecord(db,{revision,expected,next}={}){
    value=raw===undefined?null:typeof raw==='string'?raw:'';
    if(!write)return;
    let current;
-   try{current=decodeRecord(portfolio.result);}
+   try{current=decodeRecord(portfolio.result);if(current?.schemaVersion===3)assertRecord(current);}
    catch(error){failure=error;tx.abort();return;}
-   if(!current||![1,2].includes(current.schemaVersion)||current.deleted||current.revision!==revision)failure=Error('cursor-portfolio-changed');
+   if(!current||![1,2,3].includes(current.schemaVersion)||current.deleted||current.revision!==revision)failure=Error('cursor-portfolio-changed');
    else if(value!==expected)failure=Error('checkpoint-replaced');
    if(failure){tx.abort();return;}
    if(next===null)store.delete(ETHEREUM_CHECKPOINT_KEY);
@@ -327,20 +417,16 @@ export function ethereumCheckpointRecord(db,{revision,expected,next}={}){
 // Store only the pending action ID and counts. Selection files never enter storage.
 export function stageCSVImport(db,expectedRevision,attempt){
  return new Promise((resolve,reject)=>{
-  const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),read=store.get(KEY);
+  const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
   let failure;
-  read.onsuccess=()=>{
-   try{
-    const current=decodeRecord(read.result);
-    assertRecord(current);
+  withWritableRecord(store,error=>{failure=error;tx.abort();},current=>{
     if(!current||current.deleted||current.revision!==expectedRevision)
      throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
     const priorImport = current.csvImport?.state === 'pending'
       ? current.priorCSVImport : current.csvImport;
     putRecord(store,{...current, priorCSVImport:priorImport ?? null,
      csvImport:{...attempt,state:'pending'}});
-   }catch(error){failure=error;tx.abort();}
-  };
+  });
   tx.oncomplete=()=>resolve();
   tx.onabort=()=>reject(failure||tx.error||Error('Import konnte nicht vorgemerkt werden.'));
  });
@@ -382,13 +468,16 @@ export function commitPortfolioRecord(db, {
     const tx = db.transaction(STORE, 'readwrite', bookingOperation || restoredUndo ? {durability:'strict'} : undefined);
     const store = tx.objectStore(STORE);
     const initialKeys = expectedRevision === null ? store.count() : null;
-    const request = store.get(KEY);
-    request.onsuccess = () => {
-      try {
-        let current = decodeRecord(request.result) ?? null;
+    const fail=error=>{
+      failure=error;
+      try { tx.abort(); }
+      catch (abortError) { if (abortError.name !== 'InvalidStateError') throw abortError; }
+    };
+    withWritableRecord(store,fail,(current,baseline)=>{
         if(!current&&initialKeys?.result)throw Error('Unvollständiger IndexedDB-Datenstand. Keine automatische Übernahme.');
-        const baseline=assertRecord(current);
-        const protectedRecord=current?.schemaVersion===2;
+        const protectedRecord=hasETFProtection(current);
+        const linked=current?.schemaVersion===3;
+        const links=current?.walletLinks;
         if(confirmedRestore!==false&&(confirmedRestore!==true||csvImport!==null||bookingOperation||removal||!portable))
           throw Error('Ungültige Wiederherstellung.');
         const revision = current?.revision ?? null;
@@ -437,7 +526,7 @@ export function commitPortfolioRecord(db, {
         if (revision === Number.MAX_SAFE_INTEGER) {
           throw new Error('Speicherrevision kann nicht weiter erhöht werden.');
         }
-        const preserveEvidence = protectedRecord ? !confirmedRestore : bookingOperation || csvImport !== null;
+        const preserveEvidence = (protectedRecord || linked) ? !confirmedRestore : bookingOperation || csvImport !== null;
         if(baseline?.holdingObservations&&portable&&preserveEvidence&&
            !retainsObservations(baseline,JSON.parse(portable)))
           throw Error('Vorhandene Bestandsnachweise würden verloren gehen.');
@@ -450,9 +539,13 @@ export function commitPortfolioRecord(db, {
             if(restoredUndo)restoredUndo.snapshot.raw=keepProtection(restoredUndo.snapshot.raw);
           }
           if(!confirmedRestore)samePlan(baseline??(protectedRecord?{etfPlan:null}:null),data);
-          if(data.version===ETF_DATA_VERSION){
+          if(linked||data.version===ETF_DATA_VERSION){
             if(portablePrefs===undefined)portablePrefs=current?.settings??portableSettings(data.settings);
             if(!portablePrefs)throw Error('Geschützte Einstellungen fehlen.');
+          }
+          if(linked){
+            validateWalletLinks(data,links);
+            if(restoredUndo)validateWalletLinks(JSON.parse(restoredUndo.snapshot.raw),links);
           }
           checkUndo(data,restoredUndo);
         }
@@ -463,8 +556,10 @@ export function commitPortfolioRecord(db, {
             throw Error('Importstatus in einem anderen Tab geändert. Bitte neu laden.');
           result={...result,state:csvImport.state};
         }
+        const etfProtected=protectedRecord||data?.version===ETF_DATA_VERSION;
         nextRecord = {
-          schemaVersion: protectedRecord||data?.version===ETF_DATA_VERSION?2:1,
+          schemaVersion: linked?3:etfProtected?2:1,
+          ...(linked?{walletLinks:portable===null?[]:links,etfProtected}:{}),
           ...(portable!==null&&result?{csvImport:result}:{}),
           revision: (revision ?? 0) + 1,
           raw: portable,
@@ -497,12 +592,7 @@ export function commitPortfolioRecord(db, {
           attachImportedUndo(store, nextRecord, restoredUndo);
         }
         putRecord(store,nextRecord);
-      } catch (error) {
-        failure = error;
-        try { tx.abort(); }
-        catch (abortError) { if (abortError.name !== 'InvalidStateError') throw abortError; }
-      }
-    };
+    });
     tx.oncomplete = () => failure ? reject(failure) : resolve(nextRecord);
     tx.onabort = () => reject(failure || tx.error || new Error('Speichertransaktion abgebrochen.'));
     tx.onerror = () => {};
@@ -529,13 +619,9 @@ export function undoPortfolioBooking(db, {expectedRevision, operationId}) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite', {durability:'strict'});
     const store = tx.objectStore(STORE);
-    const request = store.get(KEY);
     let restored, failure, unavailable;
     const fail = error => { failure = error; tx.abort(); };
-    request.onsuccess = () => {
-      try {
-        const current = decodeRecord(request.result);
-        assertRecord(current);
+    withWritableRecord(store,fail,current=>{
         if (current?.revision === expectedRevision + 1 && current.lastBookingUndo?.id === operationId) {
           restored = current;
           return;
@@ -581,8 +667,7 @@ export function undoPortfolioBooking(db, {expectedRevision, operationId}) {
             putRecord(store,restored);
           } catch (error) { fail(error); }
         };
-      } catch (error) { fail(error); }
-    };
+    });
     tx.oncomplete = () => unavailable ? reject(unavailable) : resolve(restored);
     tx.onabort = () => reject(failure || tx.error || Error('Rückgängig wurde abgebrochen.'));
     tx.onerror = () => {};
@@ -637,6 +722,9 @@ export function restoreDamagedRecord(db,{expected,raw,settings,importUndo,confir
     const current=read.result??null;
     if(JSON.stringify(current)!==JSON.stringify(expected))
      throw Error('Speicher wurde zwischen Sicherung und Wiederherstellung verändert. Nichts überschrieben.');
+    // A damaged link cannot be reconstructed from a financial backup.
+    if(current&&(current.schemaVersion===3||Object.hasOwn(current,'walletLinks')||Object.hasOwn(current,'etfProtected')))
+     throw Error('Geschützte Wallet-Verknüpfungen dürfen nicht überschrieben werden.');
     const data=JSON.parse(portable);
     let existing;
     try{existing=JSON.parse(current?.raw);}catch{/* Recovery may replace unreadable bytes. */}
@@ -712,9 +800,8 @@ export function upgradePortfolioHistory(db,expectedRevision){
 
 export function retirePortfolioCredentials(db,expectedRevision){
  return new Promise((resolve,reject)=>{
-  const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),request=store.get(KEY);let result,failure;
-  request.onsuccess=()=>{try{
-   const current=decodeRecord(request.result);assertRecord(current);
+  const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);let result,failure;
+  withWritableRecord(store,error=>{failure=error;tx.abort();},current=>{
    if(!current||current.revision!==expectedRevision)throw Error('Datenstand in einem anderen Tab geändert. Bitte neu laden.');
    const data=current.raw===null?null:JSON.parse(current.raw);
    const prefsChanged=retiredSettingsPresent(current.settings),rawChanged=retiredSettingsPresent(data?.settings);
@@ -739,7 +826,7 @@ export function retirePortfolioCredentials(db,expectedRevision){
     ...(prefsChanged?{settings:withoutRetiredSettings(current.settings)}:{}),
     ...(rawChanged?{raw:JSON.stringify({...data,settings:withoutRetiredSettings(data.settings)})}:{})};
    putRecord(store,result);
-  }catch(error){failure=error;tx.abort();}};
+  });
   tx.oncomplete=()=>resolve(result);tx.onabort=()=>reject(failure||tx.error||Error('Zugangsbereinigung abgebrochen.'));tx.onerror=()=>{};
  });
 }
@@ -755,9 +842,7 @@ export async function commitETFPlan(db,{expectedRevision,plan,confirmed}){
   const tx=db.transaction(STORE,'readwrite',{durability:'strict'}),store=tx.objectStore(STORE);
   let failure,result;
   const fail=error=>{failure=error;tx.abort();};
-  const request=store.get(KEY);
-  request.onsuccess=()=>{try{
-   const current=decodeRecord(request.result),data=assertRecord(current);
+  withWritableRecord(store,fail,(current,data)=>{
    if(!data||!current.settings||current.revision!==expectedRevision)
     throw Error('Portfolio wurde in einem anderen Tab geändert. Bitte neu laden.');
    if(current.revision===Number.MAX_SAFE_INTEGER)throw Error('Speicherrevision kann nicht weiter erhöht werden.');
@@ -773,7 +858,7 @@ export async function commitETFPlan(db,{expectedRevision,plan,confirmed}){
    const revision=current.revision+1;
    const entries=bookingUndoEntries(current);
    if(current.bookingUndo&&!entries.length)throw Error('Ungültige Rücknahme vor ETF-Planänderung.');
-   result={...current,schemaVersion:2,revision,raw:update(current.raw),updatedAt:new Date().toISOString(),
+   result={...current,...(current.schemaVersion===3?{etfProtected:true}:{schemaVersion:2}),revision,raw:update(current.raw),updatedAt:new Date().toISOString(),
     ...(entries.length?{bookingUndo:{revision,entries}}:{})};
    function rebase(index,oldRaw,newRaw){
     if(index<0){putRecord(store,result);return;}
@@ -790,7 +875,7 @@ export async function commitETFPlan(db,{expectedRevision,plan,confirmed}){
     }catch(error){fail(error);}};
    }
    rebase(entries.length-1,current.raw,result.raw);
-  }catch(error){fail(error);}};
+  });
   tx.oncomplete=()=>resolve(result);
   tx.onabort=()=>reject(failure||tx.error||Error('ETF-Plan nicht gespeichert.'));
  });

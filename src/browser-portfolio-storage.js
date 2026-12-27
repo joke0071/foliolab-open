@@ -6,7 +6,7 @@ import {portableSettings} from './complete-backup.js';
  * Encrypted complete backups may optionally include user-approved credentials.
  */
 import {blankModel,defaultSettings,load,persist,backup,storedPortfolio,safeImport,migratePortfolio,STORE_KEY,purgeLocalAppData,retireLegacyProviderCredentials} from './model.js';
-import {commitETFPlan,openPortfolioDB,readPortfolioRecord,readPortfolioBackupRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,ethereumCheckpointRecord,activeBookingUndo,undoPortfolioBooking,removePortfolioItems,validateBackupImportUndo} from './atomic-storage.js';
+import {commitWalletLink,hasETFProtection,commitETFPlan,openPortfolioDB,readPortfolioRecord,readPortfolioBackupRecord,commitPortfolioRecord,readUnverifiedRecord,restoreDamagedRecord,retirePortfolioCredentials,upgradePortfolioHistory,stageCSVImport,ethereumCheckpointRecord,activeBookingUndo,undoPortfolioBooking,removePortfolioItems,validateBackupImportUndo} from './atomic-storage.js';
 export const MODE_KEY='foliolab-open-storage-mode';
 export const MODE_VALUE='idb-v1';
 export const REVERT_INTENT_KEY='foliolab-open-idb-revert-intent';
@@ -19,7 +19,7 @@ function localFingerprint(raw){
 const clone = model => structuredClone(model);
 function restored(record){
  if(!record)return null;
- if(record.raw===null)return record.schemaVersion===2?{...blankModel(),etfPlans:new Map()}:blankModel();
+ if(record.raw===null)return hasETFProtection(record)?{...blankModel(),etfPlans:new Map()}:blankModel();
  if(!record.settings||typeof record.settings!=='object'||Array.isArray(record.settings))
   throw Error('Die gespeicherten IndexedDB-Einstellungen sind unvollständig. Nichts wird überschrieben.');
  const m=migratePortfolio(JSON.parse(record.raw)).model;
@@ -194,6 +194,14 @@ export class PortfolioStorage {
   await stageCSVImport(this.db,this.revision,attempt);
   this.csvImport={...attempt,state:'pending'};
  }
+ async saveWalletLink(link,{confirmed=false,expectedRevision}={}){
+  if(!this.isIndexedDB||!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)
+   throw Error('Wallet-Verknüpfungen benötigen aktiven IndexedDB-Speicher.');
+  if(this.revision!==expectedRevision)throw Error('Datenstand geändert. Wallet-Verknüpfung erneut prüfen.');
+  const record=await commitWalletLink(this.db,{expectedRevision,link,confirmed});
+  this.rememberRecord(record);
+  return restored(record);
+ }
  async saveETFPlan(plan,{confirmed=false,expectedRevision}={}){
   if(!this.isIndexedDB||!this.db||this.storage.getItem(MODE_KEY)!==MODE_VALUE)
    throw Error('Der geschützte ETF-Plan benötigt aktiven IndexedDB-Speicher.');
@@ -311,7 +319,10 @@ export class PortfolioStorage {
   // Failed new-install verification may have closed the connection. Original
   // records must still be downloadable for the existing explicit recovery UI.
   if(!this.db)this.db=await openPortfolioDB();
-  return readUnverifiedRecord(this.db);
+  const record=await readUnverifiedRecord(this.db);
+  if(record&&(record.schemaVersion===3||Object.hasOwn(record,'walletLinks')))
+   throw Error('Geschützte Wallet-Verknüpfungen können nicht als Originaldatei ausgegeben werden.');
+  return record;
  }
  async recoverFromBackup(model,expected,importUndo,{confirmedRestore=false}={}){
   return this.withLocalLock(async()=>{
@@ -361,7 +372,7 @@ export class PortfolioStorage {
   if(!this.isIndexedDB)throw Error('Es ist bereits lokale Speicherung aktiv.');
   const current=await readPortfolioRecord(this.db);
   if(current?.revision!==this.revision)throw Error('Ein anderer Tab hat den IndexedDB-Datensatz geändert. Zuerst neu laden.');
-  if(current?.schemaVersion===2||Object.hasOwn(model,'etfPlans'))throw Error('Geschütztes Portfolio benötigt IndexedDB.');
+  if(current?.schemaVersion!==1||Object.hasOwn(model,'etfPlans'))throw Error('Geschütztes Portfolio benötigt IndexedDB.');
   const before=this.storage.getItem(STORE_KEY);
   const raw=JSON.stringify(storedPortfolio(clone(model)));
   const priorIntent=this.storage.getItem(REVERT_INTENT_KEY);
