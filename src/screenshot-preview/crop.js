@@ -1,10 +1,10 @@
 import {fitScreenshot} from './normalize.js';
 
 export const cropStyle=`
-.crop{padding:.75rem;border:1px solid #87999d;border-radius:1rem}
+.crop{contain:inline-size;padding:.75rem;border:1px solid #87999d;border-radius:1rem}
 .crop .frame{display:block;margin:.75rem auto;max-height:42svh;touch-action:none;cursor:crosshair;background:white}
 .crop .margins{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
-.crop .zoom{overflow:auto;max-height:26svh;border-radius:.5rem;background:#83959d22}
+.crop .zoom{overflow:auto;max-height:26svh;background:#83959d22}
 .crop .zoom canvas{display:block;max-width:none;margin:auto}
 .crop .primary{background:#09695e;color:white;border:0;border-radius:.6rem;font-weight:600}
 .crop .primary:disabled{opacity:.55}

@@ -106,6 +106,23 @@ try{
     await panel.getByLabel('Oben',{exact:true}).fill('660');
     await panel.getByLabel('Unten',{exact:true}).fill('660');
     await panel.getByText(/Vorschau 1:1 · 600 × 600 px/).waitFor();
+    const previous=page.viewportSize();
+    await page.setViewportSize({width:360,height:640});
+    const zoom=panel.locator('.zoom');
+    await zoom.scrollIntoViewIfNeeded();
+    assert.ok(await page.locator('#setupDialog').evaluate(d=>d.scrollWidth<=d.clientWidth+1),'crop overflows dialog');
+    assert.ok(await zoom.evaluate(z=>{
+     const canvas=z.querySelector('canvas'),box=canvas.getBoundingClientRect();
+     if(box.width!==600||box.height!==600||z.scrollWidth!==600||z.scrollHeight!==600)return false;
+     const root=z.getRootNode();
+     for(const x of [0,600])for(const y of [0,600]){
+      z.scrollLeft=x;z.scrollTop=y;
+      const r=canvas.getBoundingClientRect();
+      if(root.elementFromPoint(x?r.right-1:r.left+1,y?r.bottom-1:r.top+1)!==canvas)return false;
+     }
+     return true;
+    }),'every corner of the 1:1 preview must be reachable');
+    await page.setViewportSize(previous);
    }
    await button('Bereich übernehmen').click();
   }

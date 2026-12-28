@@ -1,6 +1,7 @@
 // Optional. Run from the combined checkout with Playwright, jose and Miniflare installed:
 // SETUP_BINARY=/usr/bin/chromium node --test screenshot-worker/tests/wizard.mjs
 import assert from 'node:assert/strict';
+import { inflateSync } from 'node:zlib';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -166,12 +167,15 @@ test('dashboard → web chooser → synthetic Pages → workerd WebEntry and SQL
     { version: 1, include: ['/api/market', new URL(url).pathname], exclude: [] });
   const service = readFileSync(join(site, 'src/screenshot-preview/service.js'), 'utf8');
   assert.ok(!service.includes(config.issuer) && !service.includes(config.jwks.keys[0].n));
+  let browserPng, providerPng;
   const mf = platform(out, active, async request => {
     assert.equal(request.url, 'https://api.openai.com/v1/responses');
     assert.equal(request.method, 'POST');
     assert.equal(request.headers.get('authorization'), 'Bearer ' + key);
     assert.ok(!request.headers.has('cookie') && !request.headers.has('cf-access-jwt-assertion'));
-    assert.equal((await request.json()).store, false);
+    const payload = await request.json();
+    assert.equal(payload.store, false);
+    providerPng = payload.input[0].content[0].image_url;
     return s.services.send(request);
   }, key);
   t.after(() => mf.dispose());
@@ -193,6 +197,7 @@ test('dashboard → web chooser → synthetic Pages → workerd WebEntry and SQL
     assert.equal(target, url);
     assert.equal(method, 'POST');
     assert.deepEqual(Object.keys(headers).sort(), ['content-type', 'x-foliolab-attempt', 'x-foliolab-csrf']);
+    browserPng = JSON.parse(body).png;
     const id = headers['x-foliolab-attempt'];
     assert.ok(!attempts.has(id));
     attempts.add(id);
@@ -231,14 +236,34 @@ test('dashboard → web chooser → synthetic Pages → workerd WebEntry and SQL
       return record ? JSON.parse(record.raw) : null;
     } finally { db.close(); }
   });
+  // Compare decoded pixels even when the Worker chooses a different zlib encoding.
+  async function pixelHash({ canvas, png }) {
+    if (png) {
+      const bytes = Uint8Array.from(atob(png), c => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      canvas.getContext('2d').drawImage(bitmap, 0, 0);
+      bitmap.close();
+    }
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    return String(new Uint8Array(await crypto.subtle.digest('SHA-256', pixels.data)));
+  }
   const file = { name: 'synthetic.png', mimeType: 'image/png', buffer: Buffer.from(cases[0].request.png, 'base64') };
-  async function selectImage() {
+  async function selectImage(crop) {
     const before = attempts.size;
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button('Bilder auswählen').click()]);
-    await chooser.setFiles(file);
+    await chooser.setFiles(crop ? { ...file, buffer: Buffer.from(crop.png, 'base64') } : file);
     await button('Bereich übernehmen').waitFor();
     assert.equal(await send.count(), 0);
     assert.equal(attempts.size, before);
+    if (crop) {
+      await panel.locator('.crop summary').click();
+      await panel.getByLabel('Links', { exact: true }).fill('2');
+      await panel.getByText(/Vorschau 1:1 · 960 × 375 px/).waitFor();
+      const canvas = await panel.locator('.zoom canvas').elementHandle();
+      assert.equal(await page.evaluate(pixelHash, { canvas }), crop.hash);
+      assert.equal(attempts.size, before);
+    }
     await button('Bereich übernehmen').click();
     await send.waitFor();
     assert.match(await panel.locator('#notice').innerText(), /^Du sendest 1 Bild.*OpenAI.*0,05/);
@@ -280,10 +305,36 @@ test('dashboard → web chooser → synthetic Pages → workerd WebEntry and SQL
   assert.doesNotMatch(JSON.stringify(saved), /iVBOR|synthetic\.png|attempt/);
 
   await page.locator('#dashboardAddAsset').click();
-  await selectImage();
-  answer('newBalance');
+  // Both geometry limits exactly. Exclude the red strip and keep fine signs at both edges.
+  const crop = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 962; canvas.height = 375;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'white'; ctx.fillRect(0, 0, 962, 375);
+    ctx.fillStyle = 'red'; ctx.fillRect(0, 0, 2, 375);
+    ctx.fillStyle = 'black'; ctx.font = '10px monospace';
+    ctx.fillText('−0,00001083  +12.345,67', 2, 10);
+    ctx.textAlign = 'right'; ctx.fillText('-1,09 %  +0,01', 962, 372);
+    const pixels = ctx.getImageData(2, 0, 960, 375);
+    const hash = String(new Uint8Array(await crypto.subtle.digest('SHA-256', pixels.data)));
+    return { png: canvas.toDataURL().split(',')[1], hash };
+  });
+  await selectImage(crop);
+  const update = cases.find(c => c.id === 'newBalance').response;
+  s.respond = () => Response.json(message(JSON.stringify({ ...update, coverage: 'complete' })));
   await send.click();
-  await page.locator('#setupComparison').filter({ hasText: /10 → 12/ }).waitFor();
+  const comparison = page.locator('#setupComparison').filter({ hasText: /10 → 12/ });
+  await comparison.waitFor();
+  assert.match(await comparison.innerText(), /Teilbild · Nur sichtbare Positionen/);
+  const input = Buffer.from(browserPng, 'base64');
+  assert.ok(input.length <= 96 * 1024);
+  assert.deepEqual([input.readUInt32BE(16), input.readUInt32BE(20)], [960, 375]);
+  assert.match(providerPng, /^data:image\/png;base64,/);
+  const png = providerPng.split(',')[1];
+  assert.equal(await page.evaluate(pixelHash, { png }), crop.hash);
+  const output = Buffer.from(png, 'base64');
+  assert.ok(output.subarray(0, 33).equals(input.subarray(0, 33)));
+  assert.ok(inflateSync(output.subarray(41, -16)).equals(inflateSync(input.subarray(41, -16))));
   assert.deepEqual(await read(), saved);
   await button('Abbrechen').click();
   await selectImage();

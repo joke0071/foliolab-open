@@ -210,9 +210,12 @@ export async function fitScreenshot(bitmap,rect,signal,show){
  const cropped=width!==bitmap.width || height!==bitmap.height;
  // Isolate exact source pixels first. A scaled draw of a subrectangle
  // from the original could blend in a neighbouring row or column.
- const source=cropped?await createImageBitmap(bitmap,x,y,width,height):bitmap;
+ // Clip the same oriented draw as the editor. Cropping an ImageBitmap
+ // directly can take pixels from the opposite corner for EXIF 6 and 8.
+ const source=cropped?new OffscreenCanvas(width,height):bitmap;
  try{
   checkAbort(signal);
+  if(cropped)source.getContext('2d').drawImage(bitmap,-x,-y);
   let scale=Math.min(1,b.edge/Math.max(width,height),Math.sqrt(b.pixels/(width*height)));
   for(let pass=0;pass<5;pass++){
    const w=Math.max(1,Math.floor(width*scale)),h=Math.max(1,Math.floor(height*scale));
@@ -236,7 +239,7 @@ export async function fitScreenshot(bitmap,rect,signal,show){
    scale*=.94*Math.sqrt(b.bytes/bytes);
   }
   throw new TooLarge();
- }finally{if(cropped)source.close();}
+ }finally{if(cropped)source.width=source.height=0;}
 }
 
 async function prepare(pending,count,results,signal,choose){
