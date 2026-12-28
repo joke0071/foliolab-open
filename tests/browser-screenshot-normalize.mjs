@@ -176,7 +176,13 @@ try{
   window.createImageBitmap=decode;
   const proto=Object.getPrototypeOf(ctx),encode=window.CompressionStream,readPixels=proto.getImageData;
   const encoding=new AbortController();
-  let canvas,count=0;
+  let canvas,count=0,encoded;
+  const readBody=Response.prototype.arrayBuffer;
+  Response.prototype.arrayBuffer=function(){
+   const body=readBody.call(this);
+   if(count===2)encoded=body;
+   return body;
+  };
   proto.getImageData=function(...args){
    canvas=this.canvas;
    return readPixels.apply(this,args);
@@ -187,8 +193,11 @@ try{
     if(++count===2)encoding.abort();
    }
   };
-  await abort(encoding);
-  await new Promise(resolve=>setTimeout(resolve,0));
+  try{await abort(encoding);}
+  finally{Response.prototype.arrayBuffer=readBody;}
+  // The selection can abort before the stream read settles and encode runs its finally.
+  check(encoded,'missing second stream read');
+  await Promise.allSettled([encoded]);
   check(count===2 && !canvas.width && !canvas.height,'late encoding or previous result retained');
   proto.getImageData=function(...args){
    const pixels=readPixels.apply(this,args);
