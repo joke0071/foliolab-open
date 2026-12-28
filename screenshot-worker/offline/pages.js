@@ -21,7 +21,11 @@ export function webChecks(request, { host, issuer, audience, owner, jwks, verify
     const name = key.toLowerCase();
     if (fields.has(name)) continue;
     // Never turn a mixed request into a valid device request by dropping headers.
-    requireThat(!native && !internal && !/^(?:x-|cf-access-|authorization$|proxy-authorization$)/.test(name), 'forbidden');
+    requireThat(!native && !internal, 'forbidden');
+    // Untrusted edge metadata stays outside webFields and never crosses RPC.
+    if (name === 'x-forwarded-for' || name === 'cf-access-authenticated-user-email') continue;
+    if (name === 'x-forwarded-proto' && request.headers.get(name) === 'https') continue;
+    requireThat(!/^(?:x-|cf-access-|authorization$|proxy-authorization$)/.test(name), 'forbidden');
   }
   return { policy, now: Date.now, verifyDevice: native ? verifyDevice : () => false,
     verifyAccess: createAccessVerifier({ issuer, audience, jwks }) };

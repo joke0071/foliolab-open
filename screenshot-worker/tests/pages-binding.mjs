@@ -16,6 +16,9 @@ import { cases, message, post, sandbox, url, web } from './support.mjs';
 
 const assertion = 'cf-access-jwt-assertion';
 const host = new URL(url).host;
+const metadata = { 'x-forwarded-proto': 'https', 'x-forwarded-for': '192.0.2.1',
+  'cf-access-authenticated-user-email': 'untrusted@example.invalid' };
+const singles = Object.entries(metadata).map(([name, value]) => ({ [name]: value }));
 async function fixture() {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const kid = 'ephemeral';
@@ -66,12 +69,18 @@ test('Pages and internal entry independently reject invalid inputs before readin
     [403, { omit: assertion, headers: { 'X-Internal': '1', cookie: web.cookie } }],
     [403, { headers: { authorization: 'Bearer fake' } }],
     [403, { headers: { 'cf-access-client-id': 'fake' } }],
+    [403, { headers: { forwarded: 'proto=https' } }], [403, { headers: { 'x-forwarded-host': host } }],
+    [403, { headers: { 'cf-access-unknown': '1' } }], [403, { headers: { 'proxy-authorization': 'fake' } }],
+    ...['http', '', 'HTTPS', 'https, https'].map(value => [403, { headers: { 'x-forwarded-proto': value } }]),
     ...Object.keys(config).map(key => [key === 'jwks' ? 401 : 503, {}, { ...config, [key]: undefined }])
   ];
-  for (const run of [(req, cfg) => forwardWeb(req, cfg, binding),
-    (req, cfg) => analyzeWeb(req, cfg, services)]) {
+  for (const [run, extra] of [
+    [(req, cfg) => forwardWeb(req, cfg, binding), {}],
+    [(req, cfg) => forwardWeb(req, cfg, binding), metadata],
+    [(req, cfg) => analyzeWeb(req, cfg, services), {}]
+  ]) {
     for (const [status, { omit, ...options }, cfg = config] of checks) {
-      const req = post({ auth, ...options });
+      const req = post({ auth: { ...auth, ...extra }, ...options });
       if (omit) req.headers.delete(omit);
       const res = await run(req, cfg);
       assert.equal(res.status, status);
@@ -82,6 +91,11 @@ test('Pages and internal entry independently reject invalid inputs before readin
     }
   }
   assert.equal(binding.analyze.mock.callCount(), 0);
+  for (const headers of singles) {
+    const req = post({ auth, headers });
+    assert.equal((await analyzeWeb(req, config, services)).status, 403);
+    assert.equal(req.bodyUsed, false);
+  }
   const request = () => post({ auth: { ...auth, cookie: web.cookie } });
   assert.equal((await analyzeWeb(request(), config, services)).status, 403);
   assert.equal((await forwardWeb(request(), config, undefined)).status, 503);
@@ -99,7 +113,7 @@ test('only signed input crosses RPC, one debit and one synthetic dispatch for a 
   const { config, auth, services, s } = await setup(t);
   const id = randomUUID();
   const binding = { analyze: t.mock.fn(req => analyzeWeb(req, structuredClone(config), services)) };
-  const run = () => forwardWeb(post({ id, auth, headers: { cookie: web.cookie,
+  const run = () => forwardWeb(post({ id, auth, headers: { ...metadata, cookie: web.cookie,
     referer: web.origin, accept: '*/*' } }), config, binding);
   const replies = await Promise.all([run(), run()]);
   assert.deepEqual(replies.map(r => r.status).sort(), [200, 409]);
@@ -114,7 +128,12 @@ test('only signed input crosses RPC, one debit and one synthetic dispatch for a 
   assert.deepEqual(s.rows().map(r => [r.subject, r.attempt, r.cost, r.active]), [['owner', id, 50000, 0]]);
   assert.equal(s.calls, 1);
   const [, options] = services.transport.mock.calls[0].arguments;
-  const clean = output => assert.ok(!output.includes(auth[assertion]) && !output.includes(web.cookie));
+  const clean = output => {
+    for (const value of [auth[assertion], web.cookie, ...Object.keys(metadata), ...Object.values(metadata)]) {
+      assert.ok(!output.includes(value));
+    }
+  };
+  clean(JSON.stringify(s.rows()));
   clean(JSON.stringify(options));
   for (const reply of replies) {
     clean(JSON.stringify([...reply.headers]));
@@ -138,7 +157,7 @@ test('device checks are independent at Pages and RPC, with no web fallback or fo
   const send = (req, cfg = edge) => forwardWeb(req, cfg, binding);
   for (const run of [send, (req, cfg = core) => analyzeWeb(req, cfg, services)]) {
     assert.equal((await run(request(), config)).status, 403);
-    for (const headers of [{ cookie: '' }, { origin: web.origin }, { [assertion]: auth[assertion] },
+    for (const headers of [...singles, { cookie: '' }, { origin: web.origin }, { [assertion]: auth[assertion] },
       { 'x-foliolab-csrf': '1' }, { 'x-internal': 'verified' }, { 'cf-access-client-id': 'fake' },
       { host: 'alias.invalid' }, { 'proxy-authorization': 'fake' }]) {
       const req = request(headers);
@@ -365,6 +384,8 @@ test('platform Pages → named WebEntry → SQLite Gate → synthetic Responses'
       return Response.json({ results, direct: direct.map(r => r.status) });
     } };`;
   const id = randomUUID(), redirected = randomUUID();
+  const app = { [assertion]: await sign({}, undefined, {}), cookie: web.cookie };
+  const extra = [...singles, metadata].map(headers => ({ ...app, ...headers, 'x-foliolab-attempt': randomUUID() }));
   const checks = [
     [{ host: 'alias.invalid' }, 403, 'forbidden'],
     [{ origin: 'null' }, 403, 'forbidden'],
@@ -378,8 +399,9 @@ test('platform Pages → named WebEntry → SQLite Gate → synthetic Responses'
     ...['ABSENT', 'CLOSED', 'EXPIRED', 'NO_COST', 'OVER_LIMIT', 'NO_SECRET', 'NO_GATE',
       'NO_OWNER', 'NO_KEYS', 'MALFORMED', 'REDIRECT'].map(
       name => [{}, 503, 'unavailable', name]),
-    [{ [assertion]: await sign({}, undefined, {}), cookie: web.cookie }, 200],
+    [app, 200],
     [{}, 409, 'duplicate'],
+    ...extra.flatMap(headers => [[headers, 200], [headers, 409, 'duplicate']]),
     [{ 'x-foliolab-attempt': redirected }, 502, 'upstream'],
     [{ 'x-foliolab-attempt': redirected }, 409, 'duplicate']
   ];
@@ -397,7 +419,7 @@ test('platform Pages → named WebEntry → SQLite Gate → synthetic Responses'
         data.model !== ceiling.model || data.store !== false || data.text.format.strict !== true ||
         data.input.length !== 1 || data.input[0].content.length !== 1 ||
         data.input[0].content[0].type !== 'input_image') return new Response(null, { status: 400 });
-    if (calls === 2) {
+    if (calls === 2 + extra.length) {
       redirects++;
       return Response.redirect('https://redirect.invalid/', 307);
     }
@@ -446,10 +468,11 @@ test('platform Pages → named WebEntry → SQLite Gate → synthetic Responses'
       assert.deepEqual(readAnswer({ status, text }, cases[0].request.image),
         error ? { version: 1, error } : cases[0].response);
     }
-    assert.deepEqual([calls, redirects], [2, 1]);
+    assert.deepEqual([calls, redirects], [2 + extra.length, 1]);
     const db = await mf.unsafeGetDurableObjectStorage('core', 'Gate', { name: 'instance' });
     assert.deepEqual(await db.exec('SELECT subject, attempt, cost, active FROM attempts ORDER BY attempt'),
-      [id, redirected].sort().map(attempt => ({ subject: 'owner', attempt, cost: 50000, active: 0 })));
+      [id, redirected, ...extra.map(h => h['x-foliolab-attempt'])].sort()
+        .map(attempt => ({ subject: 'owner', attempt, cost: 50000, active: 0 })));
   } finally {
     await mf.dispose();
   }
