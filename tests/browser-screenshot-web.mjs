@@ -20,7 +20,7 @@ try{
   const {version,image,png,...extra}=await request.json();
   if(image===3){
    const bytes=Uint8Array.fromBase64(png),view=new DataView(bytes.buffer);
-   if(view.getUint32(16)!==921||view.getUint32(20)!==2048)throw Error('Wrong normalized image');
+   if(view.getUint32(16)!==600||view.getUint32(20)!==600)throw Error('Wrong normalized image');
   }
   await window.recordPlan({url:request.url,method:request.method,mode:request.mode,credentials:request.credentials,
    cache:request.cache,redirect:request.redirect,referrerPolicy:request.referrerPolicy,headers:[...request.headers],
@@ -96,7 +96,21 @@ try{
   const [chooser]=await Promise.all([page.waitForEvent('filechooser'),button('Bilder auswählen').click()]);
   await chooser.setFiles(cases.slice(0,count).map(({request},i)=>({
    name:'synthetic-'+i+'-'.repeat(100)+'.png',mimeType:'image/png',buffer:Buffer.from(i===3?tall:request.png,'base64')})));
+  for(let i=1;i<=count;i++){
+   await panel.getByText('Bild '+i+' von '+count+' · Bereich wählen',{exact:true}).waitFor();
+   assert.equal(await panel.locator('#notice').count(),0);
+   if(i===4){
+    await panel.locator('.crop summary').click();
+    await panel.getByLabel('Oben',{exact:true}).fill('2400');
+    assert(await button('Bereich übernehmen').isDisabled());
+    await panel.getByLabel('Oben',{exact:true}).fill('660');
+    await panel.getByLabel('Unten',{exact:true}).fill('660');
+    await panel.getByText(/Vorschau 1:1 · 600 × 600 px/).waitFor();
+   }
+   await button('Bereich übernehmen').click();
+  }
   await panel.locator('#notice').waitFor();
+  if(count===4)await panel.getByText(/Teilbild · 600 × 600 px/).waitFor();
   assert.equal(calls.length,before);
  }
  await select(1);

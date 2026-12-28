@@ -1,3 +1,4 @@
+import {chooseRegion,cropStyle} from './crop.js';
 import {normalizeScreenshots} from './normalize.js';
 import {createScreenshotPreview} from './index.js';
 
@@ -40,6 +41,7 @@ export function mountWebSelection(root,{getModel,getRevision,simulate,web=false,
  // The application shell disallows inline style elements.
  const sheet=new CSSStyleSheet();
  sheet.replaceSync(`
+ ${cropStyle}
  *{box-sizing:border-box;min-width:0;max-width:100%}
  label,summary{display:block;cursor:pointer;margin-block:.4rem}
  input:not([type=checkbox]),textarea,select{display:block;width:100%;font:inherit;padding:.35rem}
@@ -119,7 +121,8 @@ export function mountWebSelection(root,{getModel,getRevision,simulate,web=false,
   for(const item of state.images){
    const position=item.image-1, source=images[position];
    if(item.status==='done')source.png=null;
-   const label='Bild '+item.image+' (Auswahl Nr. '+source.image+')';
+   const label='Bild '+item.image+' (Auswahl Nr. '+source.image+')'+
+    (source.width?' · '+(source.cropped?'Teilbild · ':'')+source.width+' × '+source.height+' px':'');
    const status=add(rows,'p',label+' · '+progress[item.status]+(item.error?' · Analysefehler · '+failureMessage(item.error):''));
    status.role='status';
    if(!state.locked){
@@ -174,13 +177,18 @@ export function mountWebSelection(root,{getModel,getRevision,simulate,web=false,
   summary.textContent=count+' ausgewählt · lokale Prüfung läuft.';
   try{
    // normalizeScreenshots snapshots the FileList before its first await.
-   const pending=normalizeScreenshots(input.files,{signal:batch.controller.signal});
+   const choose=web?async(bitmap,image,signal)=>{
+    if(!live(batch))throw Error('Auswahl verworfen.');
+    summary.textContent='Lokale Vorschau · Noch kein Versand.';
+    return chooseRegion(rows,bitmap,image,count,signal);
+   }:undefined;
+   const pending=normalizeScreenshots(input.files,{signal:batch.controller.signal,choose});
    input.value='';
    const results=await pending;
    if(!live(batch))return;
    for(const result of results)(result.error?batch.rejected:batch.images).push(result);
    batch.session=createScreenshotPreview({
-    getModel,getRevision,web,onChange:()=>render(batch),
+    getModel,getRevision,web,isCropped:i=>Boolean(batch.images[i-1]?.cropped),onChange:()=>render(batch),
     simulate:({version,image,png},attempt)=>{
      const clean=batch.images[image-1]?.png;
      if(!live(batch) || attempt.signal.aborted || png!==clean || !clean)

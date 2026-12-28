@@ -347,3 +347,16 @@ test('immediate failure consumes each selection and requires fresh consent for j
  assert.ok(final.images.every(i=>i.status==='done'));
  assert.equal(final.items.length,8);
 });
+
+test('a complete response for a cropped image remains partial after removing another image',async()=>{
+ const selected=[false,true];
+ const {session,calls,read}=start([mixed],blankModel(),{isCropped:i=>selected[i-1]});
+ session.select([mixed.request,partial.request].map((r,i)=>({...r,image:i+1})));
+ selected.shift();
+ session.remove(1);
+ const result=await read();
+ assert.equal(mixed.response.coverage,'complete');
+ assert.equal(result.images[0].coverage,'partial');
+ assert.ok(result.items.length && result.items.every(i=>i.coverage==='partial'));
+ assert.deepEqual(calls[0].request,{...partial.request,image:1});
+});

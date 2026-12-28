@@ -113,6 +113,12 @@ Alternativhosts nachgewiesen sein. Keine Zugriffs-Ausnahme, kein APK-Service-Sec
   Nutzer ergeben. Nur synthetische Verifikationsantworten sind vorhanden. Vor Betrieb sind etablierte
   Signaturprüfung mit Schlüsselrotation, festem Aussteller und Audience sowie ein autorisierter Geräteprüfdienst erforderlich.
   Keine selbst implementierte Kryptografie und kein Vertrauen in vom Client gelieferte Claims.
+- Im gebundenen Web-Import wählt der Nutzer vor dem Versand den Bereich. Die Vorschau
+  begrenzt das lokale PNG auf 360.000 Pixel, eine Kantenlänge von 960 px und 96 KiB.
+  Bei zu vielen Bytes skaliert der Browser erneut aus dem gewählten Originalbereich.
+  Nur das endgültige PNG wird zur Sichtprüfung angezeigt. Ein Zuschnitt gilt in der
+  Bestandsprüfung immer als Teilbild. Die Sammelbestätigung bleibt separat.
+  Diese Richtwerte garantieren keine bestimmte CPU-Zeit auf Workers Free.
 - Ein UTF-8-JSON pro POST, höchstens 2 800 000 Bytes, genau ein kanonisches PNG bis 2 MiB,
   2048 px je Seite und 4 MP. Der gemeinsame Webkern setzt Transparenz nach Orientierung und
   Skalierung auf Weiß und kodiert verlustfrei mit `CompressionStream('deflate')`. Fehlt diese
@@ -120,7 +126,11 @@ Alternativhosts nachgewiesen sein. Keine Zugriffs-Ausnahme, kein APK-Service-Sec
   Sub-Filter, genau IHDR, IDAT und IEND. Die ursprünglichen Ein-Pixel-Fixtures aus #709 verwenden
   Filter 0. Die Worker-Tests stellen sie bei gleichen RGB-Werten auf Sub um.
   Der Server prüft CRC, exaktes Zlib-Ende, begrenzte Entpackung und jede Zeile. Er komprimiert die
-  geprüften Zeilen neu (Stufe 1, bei Überschreitung nochmals Standardstufe), ebenfalls bis 2 MiB.
+  geprüften Zeilen verlustfrei neu. Ab 256 KiB prüft eine Stichprobe von höchstens 4096 Bytes,
+  ob viele Nullwerte vorliegen. Dann versucht der Worker zunächst Z_RLE. Diese Variante kann
+  größere Dateien erzeugen. Falls sie das Limit überschreitet oder das Bild ungeeignet ist,
+  folgen wie bisher Stufe 1 und bei Bedarf die Standardstufe. Die Grenze bleibt bei 2 MiB.
+  Die Stichprobe entscheidet ausschließlich über die Kompression. Alle Bildzeilen werden geprüft.
   CPU- und Speicherbudget bei parallelen Anfragen vor Betrieb prüfen.
 - Pro Instanz muss **ein** gemeinsames [SQLite-Durable-Object](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
   die Operationen aus `src/ledger.js` einschließlich Löschalarm ausführen. Die Transaktion prüft Duplikate

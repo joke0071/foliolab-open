@@ -236,6 +236,10 @@ test('dashboard → web chooser → synthetic Pages → workerd WebEntry and SQL
     const before = attempts.size;
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button('Bilder auswählen').click()]);
     await chooser.setFiles(file);
+    await button('Bereich übernehmen').waitFor();
+    assert.equal(await send.count(), 0);
+    assert.equal(attempts.size, before);
+    await button('Bereich übernehmen').click();
     await send.waitFor();
     assert.match(await panel.locator('#notice').innerText(), /^Du sendest 1 Bild.*OpenAI.*0,05/);
     assert.equal(attempts.size, before);
