@@ -1,12 +1,13 @@
 // Optional local runtime check. No real bindings, network or deployment.
 import { Miniflare } from 'miniflare';
-import { readFileSync, readdirSync } from 'node:fs';
+import { cases } from './support.mjs';
+import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const pkg = root + 'screenshot-worker/';
-const fixture = JSON.parse(readFileSync(pkg + 'tests/screenshot-v1.json')).cases[0];
+const [fixture] = cases;
 const source = `
 import worker, { createWorker } from './src/index.js';
 export { Gate } from './src/gate.js';

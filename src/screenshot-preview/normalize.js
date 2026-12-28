@@ -1,5 +1,5 @@
-// Local media limits from #709 (1661d452). Only inspect container headers here.
-// Browser codecs own pixel decoding, orientation and encoding.
+// Local media limits from #709 (1661d452). Browser codecs decode and orient.
+// Emit only opaque RGB8, Sub-filtered rows and one zlib stream.
 const maxBytes=12_000_000, maxPixels=16_000_000, maxPng=2_097_152;
 const inspectors=new Map([['image/png',inspectPng],['image/jpeg',inspectJpeg],['image/webp',inspectWebp]]);
 class TooLarge extends RangeError {}
@@ -19,25 +19,19 @@ function tag(data,i){
  return String.fromCharCode(...new Uint8Array(data.buffer,i,4));
 }
 
-// On the freshly encoded RGB(A) PNG retain only the essential chunks, even
-// when the browser adds resolution or colour metadata. Never edit an input.
-function inspectPng(data,strip=false){
+function inspectPng(data){
  requireMedia(data.getUint32(0)===0x89504e47 && data.getUint32(4)===0x0d0a1a0a &&
   tag(data,12)==='IHDR' && data.getUint32(8)===13);
  const size=dimensions(data.getUint32(16),data.getUint32(20));
  const bytes=new Uint8Array(data.buffer);
- let written=8, pixels=false;
+ let pixels=false;
  for(let i=8;i<bytes.length;){
   const length=data.getUint32(i), kind=tag(data,i+4), end=i+12+length;
   requireMedia(end<=bytes.length && (i===8 || kind!=='IHDR') && !['acTL','fcTL','fdAT'].includes(kind));
   if(kind==='IDAT' && length)pixels=true;
-  if(strip && ['IHDR','IDAT','IEND'].includes(kind)){
-   bytes.copyWithin(written,i,end);
-   written+=end-i;
-  }
   if(kind==='IEND'){
    requireMedia(pixels && !length && end===bytes.length);
-   return strip?bytes.subarray(0,written):size;
+   return size;
   }
   i=end;
  }
@@ -147,18 +141,60 @@ function pngBase64(bytes){
  return encoded;
 }
 
+const crcTable=Uint32Array.from({length:256},(_,n)=>{
+ for(let i=0;i<8;i++)n=(n>>>1)^((n&1)?0xedb88320:0);
+ return n;
+});
+
+function rgbPng(width,height,data){
+ withinLimit(data.length+57<=maxPng);
+ const bytes=new Uint8Array(data.length+57),view=new DataView(bytes.buffer);
+ bytes.set([137,80,78,71,13,10,26,10]);
+ function chunk(start,name,body){
+  view.setUint32(start,body.length);
+  for(let i=0;i<4;i++)bytes[start+4+i]=name.charCodeAt(i);
+  bytes.set(body,start+8);
+  let crc=0xffffffff;
+  const end=start+8+body.length;
+  for(let i=start+4;i<end;i++)crc=(crc>>>8)^crcTable[(crc^bytes[i])&255];
+  view.setUint32(end,~crc);
+ }
+ const header=new Uint8Array(13),size=new DataView(header.buffer);
+ size.setUint32(0,width);
+ size.setUint32(4,height);
+ header.set([8,2],8);
+ chunk(8,'IHDR',header);
+ chunk(33,'IDAT',data);
+ chunk(bytes.length-12,'IEND',[]);
+ return bytes;
+}
+
+function subRows(canvas){
+ const {width,height}=canvas,ctx=canvas.getContext('2d');
+ // Composite after the original orientation and scaling, before discarding alpha.
+ ctx.globalCompositeOperation='destination-over';
+ ctx.fillStyle='#fff';
+ ctx.fillRect(0,0,width,height);
+ const rgba=ctx.getImageData(0,0,width,height).data;
+ const raw=new Uint8Array((3*width+1)*height);
+ let i=0,j=0;
+ for(let y=0;y<height;y++){
+  raw[j++]=1;
+  for(let x=0;x<width;x++,i+=4){
+   requireMedia(rgba[i+3]===255);
+   for(let c=0;c<3;c++)raw[j++]=rgba[i+c]-(x?rgba[i+c-4]:0);
+  }
+ }
+ return raw;
+}
+
 async function encode(canvas,signal){
  try{
   checkAbort(signal);
-  const png=await canvas.convertToBlob({type:'image/png'});
+  const stream=new Blob([subRows(canvas)]).stream().pipeThrough(new CompressionStream('deflate'),{signal});
+  const data=new Uint8Array(await new Response(stream).arrayBuffer());
   checkAbort(signal);
-  requireMedia(png.type==='image/png' && png.size);
-  withinLimit(png.size<=maxPng);
-  const output=new DataView(await png.arrayBuffer());
-  checkAbort(signal);
-  requireMedia(output.getUint32(16)===canvas.width && output.getUint32(20)===canvas.height &&
-   [2,6].includes(output.getUint8(25)));
-  return pngBase64(inspectPng(output,true));
+  return pngBase64(rgbPng(canvas.width,canvas.height,data));
  }finally{canvas.width=canvas.height=0;}
 }
 

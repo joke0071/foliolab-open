@@ -28,10 +28,18 @@ try{
    const bytes=fromBase64(item.png);
    check(bytes.length<=2_097_152 && btoa(atob(item.png))===item.png,'PNG budget / canonical base64');
    const data=new DataView(bytes.buffer);
+   check(bytes[24]===8 && bytes[25]===2 && !bytes[26] && !bytes[27] && !bytes[28],'RGB8 only');
+   const chunks=[];
    for(let i=8;i<bytes.length;i+=12+data.getUint32(i)){
     const kind=String.fromCharCode(...bytes.slice(i+4,i+8));
-    check(['IHDR','IDAT','IEND'].includes(kind),'ancillary metadata');
+    chunks.push(kind);
    }
+   check(chunks.join()==='IHDR,IDAT,IEND','chunk profile');
+   const stream=new Blob([bytes.slice(41,-16)]).stream().pipeThrough(new DecompressionStream('deflate'));
+   const raw=new Uint8Array(await new Response(stream).arrayBuffer());
+   const stride=width*3+1;
+   check(raw.length===stride*height,'row length');
+   for(let i=0;i<raw.length;i+=stride)check(raw[i]===1,'Sub on every row');
    const bitmap=await decode(new Blob([bytes],{type:'image/png'}));
    check(bitmap.width===width && bitmap.height===height,'wrong orientation or scale');
    const ctx=new OffscreenCanvas(1,1).getContext('2d');
@@ -106,9 +114,10 @@ try{
   const noise=new OffscreenCanvas(1024,1024), ctx=noise.getContext('2d');
   const pixels=ctx.createImageData(1024,1024);
   for(let i=0;i<pixels.data.length;i+=65536)crypto.getRandomValues(pixels.data.subarray(i,i+65536));
+  for(let i=3;i<pixels.data.length;i+=4)pixels.data[i]=255;
   ctx.putImageData(pixels,0,0);
   const tooBig=await noise.convertToBlob();
-  noise.height=508;
+  noise.height=666;
   ctx.putImageData(pixels,0,0);
   const nearLimit=await noise.convertToBlob();
   const [reference]=await normalizeScreenshots([nearLimit]);
@@ -165,25 +174,51 @@ try{
   await new Promise(resolve=>setTimeout(resolve,0));
   check(calls===4 && late.width===0,'late decode retained or next image started');
   window.createImageBitmap=decode;
-  const encode=OffscreenCanvas.prototype.convertToBlob;
+  const proto=Object.getPrototypeOf(ctx),encode=window.CompressionStream,readPixels=proto.getImageData;
   const encoding=new AbortController();
-  let canvas, count=0, encoded;
-  OffscreenCanvas.prototype.convertToBlob=function(options){
-   canvas=this;
-   if(++count===2)encoding.abort();
-   encoded=encode.call(this,options);
-   return encoded;
+  let canvas,count=0;
+  proto.getImageData=function(...args){
+   canvas=this.canvas;
+   return readPixels.apply(this,args);
+  };
+  window.CompressionStream=class extends encode{
+   constructor(format){
+    super(format);
+    if(++count===2)encoding.abort();
+   }
   };
   await abort(encoding);
-  await encoded;
+  await new Promise(resolve=>setTimeout(resolve,0));
   check(count===2 && !canvas.width && !canvas.height,'late encoding or previous result retained');
-  // Simulate an encoder adding an sRGB ancillary chunk.
-  OffscreenCanvas.prototype.convertToBlob=async function(options){
-   const result=await encode.call(this,options);
-   const srgb=Uint8Array.of(0,0,0,1,115,82,71,66,0,174,206,28,233);
-   return new Blob([result.slice(0,33),srgb,result.slice(33)],{type:result.type});
+  proto.getImageData=function(...args){
+   const pixels=readPixels.apply(this,args);
+   pixels.data[3]=0;
+   return pixels;
   };
-  await verify((await normalizeScreenshots([png]))[0],1,5,3);
+  check((await normalizeScreenshots([png]))[0].error==='media','unflattened alpha must fail closed');
+  proto.getImageData=readPixels;
+  window.CompressionStream=undefined;
+  check((await normalizeScreenshots([png]))[0].error==='media','missing compression');
+  window.CompressionStream=encode;
+  const srgb=Uint8Array.of(0,0,0,1,115,82,71,66,0,174,206,28,233);
+  const tagged=new Blob([png.slice(0,33),srgb,png.slice(33)],{type:png.type});
+  await verify((await normalizeScreenshots([tagged]))[0],1,5,3);
+  const test=new OffscreenCanvas(320,32),g=test.getContext('2d');
+  g.fillStyle='rgba(22,66,134,0.4)';
+  g.fillRect(5,3,40,25);
+  g.fillStyle='#233147';
+  g.font='10px monospace';
+  g.fillText('0,00001083 × 12.345,67  −1,09 %',10,20);
+  const source=await test.convertToBlob();
+  const [result]=await normalizeScreenshots([source]);
+  const render=async blob=>{
+   const b=await decode(blob),ctx=new OffscreenCanvas(320,32).getContext('2d');
+   ctx.fillStyle='white';ctx.fillRect(0,0,320,32);
+   ctx.drawImage(b,0,0);b.close();
+   return ctx.getImageData(0,0,320,32).data;
+  };
+  const expected=await render(source),actual=await render(new Blob([fromBase64(result.png)],{type:png.type}));
+  check(actual.every((v,i)=>v===expected[i]),'white background and small digits');
   check(!document.body.children.length && !performance.getEntriesByType('resource').length,'DOM or resource use');
   return {bytes:length,blocks:blocks.length,missingEncoders:missing.error};
  },source.toString('base64'));

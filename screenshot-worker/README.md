@@ -61,6 +61,34 @@ Pages-Kontexten. Nur die Freigabedaten werden für den Positivfall im Speicher e
 Der simulierte Anbieter fängt den fest adressierten POST lokal ab. Weiterleitungen werden
 mit dem workerd-Modus `manual` abgefangen und als Fehler behandelt.
 
+## Privates Staging ohne Veröffentlichung
+
+`node screenshot-worker/platform/build.mjs /privater/pfad/freigabe.json` benötigt für
+`import.meta.main` Node >=24.2 und das lokal installierte `jose` 6.3.1.
+Die Datei muss außerhalb des Checkouts liegen. Sie enthält
+ausschließlich `worker` (Name des bestehenden Workers) und `approval` mit den oben beschriebenen
+Pins. Nur öffentliche RSA-Schlüssel mit eindeutiger `kid` verwenden. Die Freigabe und der
+Kostennachweis sind separat zu prüfen. Das Anbieter-Secret gehört ausschließlich in den Worker.
+
+Der Befehl erzeugt neben der Datei ein neues privates Verzeichnis. Nur dessen `_site` enthält
+statische Dateien. Die gleichrangigen `functions` und Servermodule enthalten die private
+Zusammensetzung. Die öffentliche Vorlage und ihr Cache bleiben unverändert. Der private
+Browserdienst enthält nur den gebundenen HTTPS-Origin und die Gültigkeitsfrist als Pins.
+Das Staging stellt die Quellen, statischen Dateien und Konfigurationen zusammen.
+Das Wrangler-Bundle und der Nachweis für das CPU-Budget auf Workers Free stehen noch aus.
+
+- `pages-settings.json` ist ein [Einstellungsfragment](https://developers.cloudflare.com/api/pages/methods/edit/)
+  für die bestehende Produktionskonfiguration. Bestehende Einstellungen bewahren, Vorschauen
+  ausschließen und das Ziel `SCREENSHOT_WEB` einschließlich `entrypoint: WebEntry` kontrollieren.
+  Eine reine Worker-Auswahl genügt nicht.
+- `screenshot-worker/wrangler.jsonc` beschreibt den internen Worker mit gesperrtem HTTP-Einstieg.
+  Die erste SQLite-Migration ist ausschließlich für eine bisher fehlende Klasse vorgesehen.
+  Vorher Bestand und Migrationshistorie prüfen. Bestehende Reservierungen müssen erhalten bleiben.
+- Vor Aktivierung bleiben insbesondere die Access-Prüfung für den exakten Host und Besitzer,
+  die Schlüsselrotation und das Free-CPU-Budget der vollständigen Bildprüfung nachzuweisen.
+  Rückweg über die zuvor freigegebene inaktive Version mit unverändertem Access-Schutz.
+  Das Staging selbst führt keine Netzwerk- oder Deployment-Schritte aus.
+
 ## Offene Plattformentscheidung
 
 **Welcher autorisierte Zugangsschutz kann auf dem einen HTTPS-Pfad der Web-Origin sowohl die
@@ -86,11 +114,14 @@ Alternativhosts nachgewiesen sein. Keine Zugriffs-Ausnahme, kein APK-Service-Sec
   Signaturprüfung mit Schlüsselrotation, festem Aussteller und Audience sowie ein autorisierter Geräteprüfdienst erforderlich.
   Keine selbst implementierte Kryptografie und kein Vertrauen in vom Client gelieferte Claims.
 - Ein UTF-8-JSON pro POST, höchstens 2 800 000 Bytes, genau ein kanonisches PNG bis 2 MiB,
-  2048 px je Seite und 4 MP. Das unterstützte Profil ist 8 Bit Graustufen oder RGB mit oder ohne Alpha,
-  nicht verschachtelt, ausschließlich IHDR, IDAT und IEND. Andere Profile werden abgewiesen.
-  Die vollständige Dekodierung prüft Prüfsummen, Zlib-Ende und Zeilenfilter. Nach Entfernung unsichtbarer
-  RGB-Werte gilt das Größenlimit auch für die Neukodierung. Den realen Client-Encoder und das CPU- und
-  Speicherbudget bei parallelen Anfragen vor Betrieb prüfen.
+  2048 px je Seite und 4 MP. Der gemeinsame Webkern setzt Transparenz nach Orientierung und
+  Skalierung auf Weiß und kodiert verlustfrei mit `CompressionStream('deflate')`. Fehlt diese
+  Funktion, bleibt das Bild lokal gesperrt. Nur RGB8 ohne Alpha oder Interlacing, jede Zeile mit
+  Sub-Filter, genau IHDR, IDAT und IEND. Die ursprünglichen Ein-Pixel-Fixtures aus #709 verwenden
+  Filter 0. Die Worker-Tests stellen sie bei gleichen RGB-Werten auf Sub um.
+  Der Server prüft CRC, exaktes Zlib-Ende, begrenzte Entpackung und jede Zeile. Er komprimiert die
+  geprüften Zeilen neu (Stufe 1, bei Überschreitung nochmals Standardstufe), ebenfalls bis 2 MiB.
+  CPU- und Speicherbudget bei parallelen Anfragen vor Betrieb prüfen.
 - Pro Instanz muss **ein** gemeinsames [SQLite-Durable-Object](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
   die Operationen aus `src/ledger.js` einschließlich Löschalarm ausführen. Die Transaktion prüft Duplikate
   vor den Limits und reserviert intern immer 50 000 Mikro-USD (5 US-Cent) je Bild.

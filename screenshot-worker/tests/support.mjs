@@ -1,9 +1,24 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
+import assert from 'node:assert/strict';
 import { Ledger } from '../src/ledger.js';
 
 export const { cases, reject } = JSON.parse(readFileSync(new URL('./screenshot-v1.json', import.meta.url)));
+// #709 pins 1×1 RGB8 with filter None. For one pixel Sub has identical RGB bytes.
+for (const { request } of cases) {
+  const b = Buffer.from(request.png, 'base64');
+  assert.deepEqual([b.readUInt32BE(16), b.readUInt32BE(20), b[24], b[25]], [1, 1, 8, 2]);
+  const row = inflateSync(b.subarray(41, -16));
+  assert.deepEqual([row.length, row[0]], [4, 0]);
+  row[0] = 1;
+  const data = deflateSync(row);
+  const png = Buffer.concat([b.subarray(0, 41), data, b.subarray(-16)]);
+  png.writeUInt32BE(data.length, 33);
+  png.writeUInt32BE(crc32(png.subarray(37, -16)), png.length - 16);
+  request.png = png.toString('base64');
+}
 export const url = 'https://folio.example.invalid/api/v1/screenshots';
 export const native = { authorization: 'Bearer device-test' };
 export const web = {

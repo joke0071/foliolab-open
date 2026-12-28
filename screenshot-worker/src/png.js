@@ -5,37 +5,6 @@ import { Failure, requireThat } from './http.js';
 const MAX = 2_097_152;
 const check = ok => requireThat(ok, 'media');
 
-function paeth(a, b, c) {
-  const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c);
-  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-}
-
-// Reconstruct the scanlines before removing hidden RGB. Encode with the Sub filter.
-function pixels(raw, stride, channels) {
-  for (let y = 0; y < raw.length; y += stride) {
-    const filter = raw[y];
-    check(filter <= 4);
-    for (let i = y + 1; i < y + stride; i++) {
-      const left = i > y + channels ? raw[i - channels] : 0;
-      const up = y ? raw[i - stride] : 0;
-      const corner = y && i > y + channels ? raw[i - stride - channels] : 0;
-      if (filter === 1) raw[i] += left;
-      if (filter === 2) raw[i] += up;
-      if (filter === 3) raw[i] += (left + up) >> 1;
-      if (filter === 4) raw[i] += paeth(left, up, corner);
-    }
-  }
-  for (let y = 0; y < raw.length; y += stride) {
-    if (channels === 4 || channels === 2) {
-      for (let i = y + channels; i < y + stride; i += channels) {
-        if (!raw[i]) raw.fill(0, i - channels + 1, i);
-      }
-    }
-    raw[y] = 1;
-    for (let i = y + stride - 1; i > y + channels; i--) raw[i] -= raw[i - channels];
-  }
-}
-
 export function sanitize(png) {
   requireThat(typeof png === 'string' && png.length >= 4, 'invalid');
   requireThat(png.length <= 2_796_204, 'too_large');
@@ -43,8 +12,7 @@ export function sanitize(png) {
   requireThat(bytes.length <= MAX, 'too_large');
   requireThat(bytes.toString('base64') === png, 'invalid');
   check(bytes.length >= 57 && bytes.toString('hex', 0, 8) === '89504e470d0a1a0a');
-  const compressed = Buffer.alloc(bytes.length);
-  let used = 0, offset = 8, stride, channels, height;
+  let compressed, offset = 8, stride, height;
   while (true) {
     check(offset + 12 <= bytes.length);
     const length = bytes.readUInt32BE(offset);
@@ -58,25 +26,29 @@ export function sanitize(png) {
       height = bytes.readUInt32BE(20);
       check(width && height);
       requireThat(width <= 2048 && height <= 2048 && width * height <= 4_000_000, 'too_large');
-      channels = ({ 0: 1, 2: 3, 4: 2, 6: 4 })[bytes[25]];
-      check(channels && bytes[24] === 8 && !bytes[26] && !bytes[27] && !bytes[28]);
-      stride = 1 + width * channels;
+      check(bytes[24] === 8 && bytes[25] === 2 && !bytes[26] && !bytes[27] && !bytes[28]);
+      stride = 1 + width * 3;
     } else if (type === 'IDAT') {
-      used += bytes.copy(compressed, used, offset + 8, end);
+      check(!compressed && length);
+      compressed = bytes.subarray(offset + 8, end);
     } else {
-      check(type === 'IEND' && !length && used && end + 4 === bytes.length);
+      check(type === 'IEND' && !length && compressed && end + 4 === bytes.length);
       break;
     }
     offset = end + 4;
   }
   try {
     const expected = stride * height;
-    const { buffer, engine } = inflateSync(compressed.subarray(0, used), {
+    const { buffer, engine } = inflateSync(compressed, {
       info: true, maxOutputLength: expected
     });
-    check(engine.bytesWritten === used && buffer.length === expected);
-    pixels(buffer, stride, channels);
-    const data = deflateSync(buffer);
+    check(engine.bytesWritten === compressed.length && buffer.length === expected);
+    // Every RGB8 Sub row is already canonical. No alpha, palette or padding
+    // can hide samples. Never pass through the supplied DEFLATE stream.
+    for (let y = 0; y < expected; y += stride) check(buffer[y] === 1);
+    let data = deflateSync(buffer, { level: 1 });
+    // Keep the previous output budget even at the compression boundary.
+    if (data.length + 57 > MAX) data = deflateSync(buffer);
     requireThat(data.length + 57 <= MAX, 'too_large');
     const chunk = Buffer.alloc(data.length + 12);
     chunk.writeUInt32BE(data.length);

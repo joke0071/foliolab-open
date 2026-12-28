@@ -5,7 +5,7 @@ import { sanitize } from './png.js';
 import { only } from './proposals.js';
 import { analyze, payload } from './provider.js';
 
-function checkPrice(bound, request) {
+export function checkPrice(bound, request) {
   // The trusted estimator must cover the entire serialized request, including
   // image, schema and instructions. No real tariff/estimator is installed.
   requireThat(bound?.model === request.model && bound.detail === request.input[0].content[0].detail
