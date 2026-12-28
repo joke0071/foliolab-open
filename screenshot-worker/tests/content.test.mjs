@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crc32, deflateSync, inflateSync } from 'node:zlib';
+import { constants, crc32, deflateSync, inflateSync } from 'node:zlib';
 import { randomUUID } from 'node:crypto';
 import { sanitize } from '../src/png.js';
+import { boundedJson } from '../src/http.js';
 import { createWorker } from 'foliolab-screenshot-worker';
 import { cases, sandbox, post, message } from './support.mjs';
 
@@ -263,4 +264,79 @@ test('reject sensitive and uncertain labels instead of echoing or repairing them
   const res = await createWorker(s.services).fetch(post());
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), value);
+});
+
+test('lossless sparse and dense rows, one IDAT with verified CRC and no trailing data', () => {
+  const width = 512, height = 512, stride = width * 3 + 1;
+  for (const step of [2, 53]) {
+    const raw = Buffer.alloc(stride * height);
+    for (let i = 0; i < raw.length; i += step) raw[i] = (i % 251) + 1;
+    for (let i = 0; i < raw.length; i += stride) raw[i] = 1;
+    const input = png({ width, height, raw });
+    const output = Buffer.from(sanitize(input.toString('base64')), 'base64');
+    assert.deepEqual(output.subarray(0, 33), input.subarray(0, 33));
+    assert.deepEqual(output.subarray(-12), input.subarray(-12));
+    assert.equal(output.readUInt32BE(33), output.length - 57);
+    assert.equal(output.toString('ascii', 37, 41), 'IDAT');
+    assert.equal(output.readUInt32BE(output.length - 16), crc32(output.subarray(37, -16)));
+    const decoded = inflateSync(output.subarray(41, -16), { info: true });
+    assert.equal(decoded.engine.bytesWritten, output.length - 57);
+    assert.ok(decoded.buffer.equals(raw));
+    assert.equal(sanitize(output.toString('base64')), output.toString('base64'));
+    raw[raw.length - stride] = 0;
+    assert.throws(() => sanitize(png({ width, height, raw }).toString('base64')), /media/);
+  }
+});
+
+test('a sparse sample cannot push the output beyond 2 MiB or exclude a valid image', () => {
+  // Repeated rows compress well with a dictionary. The sampling positions
+  // are deliberately zero, while a run-length encoding alone is too large.
+  const width = 1024, height = 1024, stride = 3 * width + 1;
+  const raw = Buffer.alloc(stride * height);
+  for (let i = 0; i < raw.length; i++) raw[i] = i % 251;
+  for (let i = 0; i < raw.length; i += Math.ceil(raw.length / 4096)) raw[i] = 0;
+  for (let i = 0; i < raw.length; i += stride) raw[i] = 1;
+  assert.ok(deflateSync(raw, { strategy: constants.Z_RLE, level: 1, memLevel: 9 }).length > 2_097_152);
+  const input = png({ width, height, raw });
+  const result = Buffer.from(sanitize(input.toString('base64')), 'base64');
+  assert.ok(result.length <= 2_097_152);
+  assert.ok(inflateSync(result.subarray(41, -16)).equals(raw));
+});
+
+test('compact screenshot envelope retains duplicate, escaped key and UTF-8 checks', async () => {
+  async function read(body, provider = false) {
+    return boundedJson(post({ body }), new AbortController().signal, provider);
+  }
+  for (const image of [1, 9, 10, 16]) {
+    const data = { version: 1, image, png: 'AA==' };
+    assert.deepEqual(await read(JSON.stringify(data)), data);
+    assert.deepEqual(await read(JSON.stringify(data, null, 2)), data);
+  }
+  const start = '{"version":1,"image":1,"png":"AA==';
+  for (const suffix of ['","png":"AA=="}', '","p\\u006eg":"AA=="}',
+    '","image":2,"other":"x"}', '\u0000"}', '","x":{"a":1,"a":2}}']) {
+    await assert.rejects(read(start + suffix), /invalid/);
+    await assert.rejects(read(start + suffix, true), /invalid_output/);
+  }
+  await assert.rejects(read(Buffer.concat([Buffer.from(start), Buffer.from([255,34,125])])), /invalid/);
+  const escaped = '{"version":1,"image":1,"png":"A\\u0041=="}';
+  assert.deepEqual(await read(escaped), JSON.parse(escaped));
+});
+
+test('chunked envelopes keep exact byte limits as the read buffer grows', async () => {
+  function read(length, provider, advertised = null) {
+    const headers = new Headers({'Content-Type':'application/json'});
+    if (advertised !== null) headers.set('Content-Length', String(advertised));
+    const data = Buffer.from('{"a":"' + 'a'.repeat(length - 8) + '"}');
+    const body = new ReadableStream({ start(c) {
+      for (let i = 0; i < data.length; i += 70123) c.enqueue(data.subarray(i, i + 70123));
+      c.close();
+    }});
+    return boundedJson({ headers, body }, new AbortController().signal, provider);
+  }
+  for (const [provider, max] of [[false, 2800000], [true, 160000]]) {
+    assert.equal((await read(max, provider)).a.length, max - 8);
+    await assert.rejects(read(max+1, provider), provider ? /invalid_output/ : /too_large/);
+    await assert.rejects(read(max, provider, max-1), /invalid/);
+  }
 });

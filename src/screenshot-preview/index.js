@@ -15,7 +15,7 @@ function check(request,index){
  return null;
 }
 
-export function createScreenshotPreview({getModel,getRevision,simulate,web=false,online=()=>true,onChange=()=>{}}){
+export function createScreenshotPreview({getModel,getRevision,simulate,web=false,isCropped=()=>false,online=()=>true,onChange=()=>{}}){
  const revision=getRevision();
  let images=[],observations=[],running=null,closed=false,locked=false,day=null,notice=null;
  const stale=()=>getRevision()!==revision;
@@ -96,9 +96,10 @@ export function createScreenshotPreview({getModel,getRevision,simulate,web=false
      }
      item.status='done';
      item.png=null;
-     item.coverage=body.coverage;
+     // A complete reading of a crop cannot establish a full account balance.
+     item.coverage=isCropped(image)?'partial':body.coverage;
      body.rows.forEach((row,i)=>observations.push({
-      id:image+'-'+i,image,coverage:body.coverage,original:row,row,selected:true
+      id:image+'-'+i,image,coverage:item.coverage,original:row,row,selected:true
      }));
     }catch(error){
      if(!signal.aborted){

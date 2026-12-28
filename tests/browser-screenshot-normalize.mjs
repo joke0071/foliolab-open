@@ -10,7 +10,7 @@ try{
  const requests=[];
  await page.route('**/*',route=>{requests.push(route.request().method());return route.abort();});
  const evidence=await page.evaluate(async code=>{
-  const {normalizeScreenshots}=await import('data:text/javascript;base64,'+code);
+  const {normalizeScreenshots,fitScreenshot,imageBudget}=await import('data:text/javascript;base64,'+code);
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const image=async(width,height,type='image/png')=>{
    const canvas=new OffscreenCanvas(width,height);
@@ -228,6 +228,48 @@ try{
   };
   const expected=await render(source),actual=await render(new Blob([fromBase64(result.png)],{type:png.type}));
   check(actual.every((v,i)=>v===expected[i]),'white background and small digits');
+  // The byte cap must shrink noisy images even after the geometry cap.
+  let previews=0;
+  const noisy=await decode(nearLimit);
+  const fitted=await fitScreenshot(noisy,{x:0,y:0,width:noisy.width,height:noisy.height},undefined,bytes=>{
+   previews++;
+   check(bytes.length<=imageBudget.bytes,'preview before final pass');
+  });
+  noisy.close();
+  check(previews===1 && fitted.bytes===atob(fitted.png).length &&
+   fitted.width*fitted.height<imageBudget.pixels/2,'byte-constrained reduction');
+  // A solid test image cannot detect a crop from the opposite corner.
+  const quadrants=new OffscreenCanvas(240,128),paint=quadrants.getContext('2d');
+  for(const [i,colour] of ['red','lime','blue','yellow'].entries()){
+   paint.fillStyle=colour;paint.fillRect(120*(i%2),64*Math.floor(i/2),120,64);
+  }
+  const jpg=await quadrants.convertToBlob({type:'image/jpeg',quality:1});
+  for(const orientation of [6,8]){
+   const tag=exif.slice();tag[28]=orientation;
+   const file=new Blob([jpg.slice(0,2),tag,jpg.slice(2)],{type:jpg.type});
+   const [item]=await normalizeScreenshots([file],{choose:bitmap=>
+    fitScreenshot(bitmap,{x:107,y:229,width:21,height:11})});
+   check(item.cropped && item.width===21 && item.height===11,'oriented bounds');
+   const corner=await decode(new Blob([fromBase64(item.png)],{type:png.type}));
+   paint.drawImage(corner,0,0);corner.close();
+   const rgb=paint.getImageData(0,0,21,11).data;
+   for(let i=0;i<rgb.length;i+=4)
+    check(rgb[i]<10 && rgb[i+(orientation===6?1:2)]>245 && rgb[i+(orientation===6?2:1)]<10,
+     'wrong bottom-right pixels for EXIF '+orientation);
+  }
+  const edge=new OffscreenCanvas(1004,1004),brush=edge.getContext('2d');
+  brush.fillStyle='red';brush.fillRect(0,0,1004,1004);
+  brush.fillStyle='lime';brush.fillRect(2,2,1000,1000);
+  const bitmap=await decode(edge);
+  const cropped=await fitScreenshot(bitmap,{x:2,y:2,width:1000,height:1000});
+  bitmap.close();
+  check(cropped.cropped && cropped.width===600 && cropped.height===600,'selected geometry');
+  const part=await decode(new Blob([fromBase64(cropped.png)],{type:'image/png'}));
+  brush.drawImage(part,0,0);
+  part.close();
+  const resultPixels=brush.getImageData(0,0,600,600).data;
+  for(let i=0;i<resultPixels.length;i+=4)
+   check(!resultPixels[i] && resultPixels[i+1]>250 && !resultPixels[i+2],'colour outside crop');
   check(!document.body.children.length && !performance.getEntriesByType('resource').length,'DOM or resource use');
   return {bytes:length,blocks:blocks.length,missingEncoders:missing.error};
  },source.toString('base64'));

@@ -102,7 +102,7 @@ function checkAbort(signal){
  if(signal?.aborted)throw abortError();
 }
 
-async function decode(file,signal){
+async function decode(file,signal,choose,image){
  requireMedia(file instanceof Blob);
  const {type,size}=file;
  const inspect=inspectors.get(type);
@@ -118,11 +118,12 @@ async function decode(file,signal){
   checkAbort(signal);
   const [width,height]=dimensions(bitmap.width,bitmap.height);
   requireMedia((width===w && height===h) || (width===h && height===w));
+  if(choose)return await choose(bitmap,image,signal);
   const scale=Math.min(1,2048/Math.max(width,height),Math.sqrt(4_000_000/(width*height)));
   const fit=n=>Math.max(1,Math.floor(n*scale));
   const canvas=new OffscreenCanvas(fit(width),fit(height));
   canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
-  return canvas;
+  return {png:pngBase64(await encode(canvas,signal))};
  }finally{bitmap.close();}
 }
 
@@ -194,17 +195,60 @@ async function encode(canvas,signal){
   const stream=new Blob([subRows(canvas)]).stream().pipeThrough(new CompressionStream('deflate'),{signal});
   const data=new Uint8Array(await new Response(stream).arrayBuffer());
   checkAbort(signal);
-  return pngBase64(rgbPng(canvas.width,canvas.height,data));
+  return rgbPng(canvas.width,canvas.height,data);
  }finally{canvas.width=canvas.height=0;}
 }
 
-async function prepare(pending,count,results,signal){
+// Local workload caps, not a prediction of remote CPU time.
+export const imageBudget=Object.freeze({pixels:360_000,edge:960,bytes:96*1024});
+export async function fitScreenshot(bitmap,rect,signal,show){
+ checkAbort(signal);
+ const {x,y,width,height}=rect, b=imageBudget;
+ requireMedia([x,y,width,height].every(Number.isSafeInteger) && x>=0 && y>=0 &&
+  width>0 && height>0 && x+width<=bitmap.width && y+height<=bitmap.height);
+ dimensions(bitmap.width,bitmap.height);
+ const cropped=width!==bitmap.width || height!==bitmap.height;
+ // Isolate exact source pixels first. A scaled draw of a subrectangle
+ // from the original could blend in a neighbouring row or column.
+ // Clip the same oriented draw as the editor. Cropping an ImageBitmap
+ // directly can take pixels from the opposite corner for EXIF 6 and 8.
+ const source=cropped?new OffscreenCanvas(width,height):bitmap;
+ try{
+  checkAbort(signal);
+  if(cropped)source.getContext('2d').drawImage(bitmap,-x,-y);
+  let scale=Math.min(1,b.edge/Math.max(width,height),Math.sqrt(b.pixels/(width*height)));
+  for(let pass=0;pass<5;pass++){
+   const w=Math.max(1,Math.floor(width*scale)),h=Math.max(1,Math.floor(height*scale));
+   const canvas=new OffscreenCanvas(w,h);
+   try{
+    const ctx=canvas.getContext('2d');
+    ctx.imageSmoothingQuality='high';
+    ctx.drawImage(source,0,0,w,h);
+   }catch(error){canvas.width=canvas.height=0;throw error;}
+   const data=await encode(canvas,signal);
+   checkAbort(signal);
+   const bytes=data.byteLength;
+   if(bytes<=b.bytes){
+    // Avoid Base64 copies on failed passes and a round trip for the preview.
+    const png=pngBase64(data);
+    if(show)await show(data);
+    checkAbort(signal);
+    return {png,width:w,height:h,bytes,cropped};
+   }
+   // Re-sample from the selected pixels, never from a previous reduction.
+   scale*=.94*Math.sqrt(b.bytes/bytes);
+  }
+  throw new TooLarge();
+ }finally{if(cropped)source.width=source.height=0;}
+}
+
+async function prepare(pending,count,results,signal,choose){
  for(let image=1;image<=count;image++){
   if(image>16){results.push({image,error:'overflow'});continue;}
   try{
-   const png=await encode(await decode(pending.shift(),signal),signal);
+   const selected=await decode(pending.shift(),signal,choose,image);
    checkAbort(signal);
-   results.push({image,png});
+   results.push(selected?{image,...selected}:{image,error:'removed'});
   }catch(error){
    checkAbort(signal);
    results.push({image,error:error instanceof TooLarge?'too_large':'media'});
@@ -214,14 +258,14 @@ async function prepare(pending,count,results,signal){
 }
 
 // Snapshot a FileList or Blob array. Return only 1-based positions and either
-// canonical PNG base64 or a local issue. Abort discards the entire selection.
-export async function normalizeScreenshots(files,{signal}={}){
+// canonical PNG with optional preview dimensions or a local issue. Abort discards the entire selection.
+export async function normalizeScreenshots(files,{signal,choose}={}){
  checkAbort(signal);
  const count=files.length;
  if(!Number.isSafeInteger(count) || count<1)throw RangeError('Mindestens ein Bild auswählen.');
  const pending=Array.prototype.slice.call(files,0,16), results=[];
  files=null;
- if(!signal)return prepare(pending,count,results);
+ if(!signal)return prepare(pending,count,results,signal,choose);
 
  // Native codec promises cannot be cancelled. Release the queue immediately;
  // a late bitmap or canvas still goes through its own cleanup above.
@@ -233,6 +277,6 @@ export async function normalizeScreenshots(files,{signal}={}){
   };
   signal.addEventListener('abort',stop,{once:true});
  });
- try{return await Promise.race([prepare(pending,count,results,signal),cancelled]);}
+ try{return await Promise.race([prepare(pending,count,results,signal,choose),cancelled]);}
  finally{signal.removeEventListener('abort',stop);}
 }
