@@ -15,7 +15,7 @@ function check(request,index){
  return null;
 }
 
-export function createScreenshotPreview({getModel,getRevision,simulate,online=()=>true,onChange=()=>{}}){
+export function createScreenshotPreview({getModel,getRevision,simulate,web=false,online=()=>true,onChange=()=>{}}){
  const revision=getRevision();
  let images=[],observations=[],running=null,closed=false,locked=false,day=null,notice=null;
  const stale=()=>getRevision()!==revision;
@@ -54,7 +54,7 @@ export function createScreenshotPreview({getModel,getRevision,simulate,online=()
   if(!hint && !running && n && !images.some(i=>i.issue)){
    const cost=(n*5/100).toFixed(2).replace('.',',');
    notice??=Object.freeze({count:n,text:
-    'Simulation ohne Versand. Im Betrieb gehen '+n+(n===1?' Bild':' Bilder')+
+    (web?'Du sendest ':'Simulation ohne Versand. Im Betrieb gehen ')+n+(n===1?' Bild':' Bilder')+
     ' über den Cloudflare Worker dieser Instanz an OpenAI. API-Kosten bis '+cost+
     ' USD möglich. OpenAI kann Inhalte aufbewahren. Sensible Angaben vorher ausschneiden.'+
     (locked?' Erneute Versuche können erneut Kosten verursachen.':'')});
@@ -100,8 +100,11 @@ export function createScreenshotPreview({getModel,getRevision,simulate,online=()
      body.rows.forEach((row,i)=>observations.push({
       id:image+'-'+i,image,coverage:body.coverage,original:row,row,selected:true
      }));
-    }catch{
-     if(!signal.aborted){item.status='failed';item.error='interrupted';}
+    }catch(error){
+     if(!signal.aborted){
+      item.status='failed';
+      item.error=['offline','timeout','invalid_response'].includes(error?.code)?error.code:'interrupted';
+     }
      break;
     }
    }

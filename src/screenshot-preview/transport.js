@@ -1,4 +1,4 @@
-// Offline v1 transport exercise only. No endpoint, credentials or network default.
+// Shared v1 reader. No endpoint, credentials or network default.
 import {mountWebSelection} from './web-selection.js';
 import {readAnswer} from './contract.js';
 
@@ -35,12 +35,23 @@ async function readReply(response,signal){
  }
 }
 
-// The only exported entry is the isolated selection UI. Its controller owns
+// Keep the exchange private. The service handle can only mount the existing chooser.
+const webExchanges=new WeakMap();
+export function bindWebExchange(exchange){
+ if(typeof exchange!=='function'||exchange===globalThis.fetch)throw TypeError('Invalid exchange');
+ const service=Object.freeze({});
+ webExchanges.set(service,exchange);
+ return service;
+}
+
+// The selection UI is the only submission path. Its controller owns
 // notice consumption, serialization, fresh manual attempts and stop/continue.
 // No caller can submit a string, supply an attempt ID or skip normalization.
 export function mountSyntheticTransport(root,{getModel,getRevision,fetchMock,
  onDraft,onDiscard,onStart,beforeSelect,online=()=>true,timeoutMs=30_000,onStatus=()=>{}}={}){
- if(typeof fetchMock!=='function' || fetchMock===globalThis.fetch){
+ const web=webExchanges.has(fetchMock);
+ const send=web?webExchanges.get(fetchMock):fetchMock;
+ if(typeof send!=='function' || send===globalThis.fetch){
   onStatus({code:'unavailable'});
   return {status:'unavailable',close(){}};
  }
@@ -55,15 +66,14 @@ export function mountSyntheticTransport(root,{getModel,getRevision,fetchMock,
   signal.addEventListener('abort',abort,{once:true});
   try{
    if(signal.aborted)abort();
-   if(!online()){code='offline';throw Error();}
+   if(!online() || (web&&!navigator.onLine)){code='offline';throw Error();}
    const stopped=new Promise((_,reject)=>{
     local.signal.addEventListener('abort',()=>reject(Error()),{once:true});
    });
    async function exchange(){
     const body=JSON.stringify({version,image,png});
     if(body.length>2_800_000 || local.signal.aborted)throw Error();
-    // A synthetic fetch receives the v1 path and returns an in-memory Response.
-    const response=await fetchMock('/api/v1/screenshots',{
+    const response=await send('/api/v1/screenshots',{
      method:'POST',mode:'same-origin',credentials:'omit',cache:'no-store',
      redirect:'error',referrerPolicy:'no-referrer',signal:local.signal,body,
      headers:{'Content-Type':'application/json','X-FolioLab-Attempt':attempt}
@@ -80,12 +90,13 @@ export function mountSyntheticTransport(root,{getModel,getRevision,fetchMock,
    onStatus({image,code:answer.error??'ok'});
    return reply;
   }catch{
-   onStatus({image,code:local.signal.aborted?local.signal.reason:code});
-   throw Error('Bildversuch beendet.');
+   const failure=local.signal.aborted?local.signal.reason:code;
+   onStatus({image,code:failure});
+   throw Object.assign(Error('Bildversuch beendet.'),{code:failure});
   }finally{
    clearTimeout(timer);
    signal.removeEventListener('abort',abort);
   }
  }
- return mountWebSelection(root,{getModel,getRevision,simulate,onDraft,onDiscard,onStart,beforeSelect});
+ return mountWebSelection(root,{getModel,getRevision,simulate,web,onDraft,onDiscard,onStart,beforeSelect});
 }

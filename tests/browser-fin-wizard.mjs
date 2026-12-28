@@ -2,7 +2,7 @@
 // Offline FIN-E2E01. Only the image transport is synthetic. No storage seed.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {chromium} from 'playwright';
+import {launchScreenshotBrowser,navigateOffline,csvOrigin as origin,selectLocalCSV} from './screenshot-browser.mjs';
 import {decryptPasswordBackup} from '../src/backup-vault.js';
 import service from '../src/screenshot-preview/service.js';
 import {replayJournalQuantities} from '../src/transactions.js';
@@ -11,18 +11,18 @@ import {amount,csv,isin} from './w07-fixture.mjs';
 import {undoFromBookings} from './csv-format-browser-fixture.mjs';
 
 assert.equal(service,null);
-const origin='https://preview.invalid',password='synthetic-wizard-backup';
+const password='synthetic-wizard-backup';
 const {cases}=JSON.parse(await readFile('tests/fixtures/screenshot-v1.json'));
 const fixture=id=>structuredClone(cases.find(c=>c.id===id).response);
 const picture={name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(cases[0].request.png,'base64')};
 const history={name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(csv())};
-const browser=await chromium.launch({executablePath:process.env.SETUP_BINARY,args:['--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+const browser=await launchScreenshotBrowser();
 
 async function journey(width){
  const mobile=width===390,errors=[];
  async function fresh(synthetic){
-  const context=await browser.newContext({viewport:{width,height:844},hasTouch:mobile,isMobile:mobile,
-   locale:'de-AT',offline:true,serviceWorkers:'block'});
+  const context=await browser.newContext({viewport:{width,height:844},hasTouch:mobile,isMobile:mobile&&browser.browserType().name()!=='firefox',
+   locale:'de-AT',serviceWorkers:'block'});
   await context.route('**/*',route=>{
    const req=route.request(),u=new URL(req.url()),path=u.pathname.slice(1)||'index.html';
    if(u.origin===origin&&req.method()==='GET'&&!req.postData()&&!u.search){
@@ -36,7 +36,7 @@ async function journey(width){
   const page=await context.newPage();
   page.setDefaultTimeout(7500);
   page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(origin+'/');await ready(page);
+  await navigateOffline(page,origin+'/');await ready(page);
   return page;
  }
  const ready=page=>page.waitForFunction(()=>performance.getEntriesByName('foliolab-interactive').length);
@@ -54,6 +54,7 @@ async function journey(width){
  });
  const choose=async(button,file)=>{
   const [picker]=await Promise.all([p.waitForEvent('filechooser'),press(button)]);
+  if(file===history)return selectLocalCSV(p,picker,file);
   await picker.setFiles(file);
  };
  async function images(answers,count){
@@ -126,7 +127,7 @@ async function journey(width){
   await p.waitForFunction(()=>document.getElementById('toast').textContent.includes('wiederhergestellt'));
   p.off('dialog',respond);assert.deepEqual(prompts,['prompt','confirm']);
   assert.deepEqual((await read()).data,expected);
-  await p.reload();await ready(p);
+  await navigateOffline(p);await ready(p);
   assert.deepEqual((await read()).data,expected);
  }
  try{

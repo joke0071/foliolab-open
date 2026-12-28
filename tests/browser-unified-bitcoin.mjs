@@ -66,7 +66,7 @@ for(const name of (process.env.HISTORY_ENGINES||'chromium').split(',')){
    await page.goto(base+'?page=positions');
    await clickDisclosed(page.locator('[data-action="wallet-history"][data-id="wallet"]'));
    await d.locator('[data-unified="files"]').locator('xpath=ancestor::details[1]/summary').click();
-   await d.locator('[data-unified="files"]').setInputFiles(files);
+   await d.locator('[data-unified="files"]:enabled').setInputFiles(files);
    await d.locator('[data-unified="status"]').filter({hasText:'lokal geprüft'}).waitFor();
   };
   await openWallet();

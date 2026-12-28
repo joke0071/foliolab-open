@@ -188,10 +188,11 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
       row.itemId=row.image+'-'+(row.line-1);
       if(choices.has(row.itemId))row.selected=choices.get(row.itemId);
      }
-     find('#setupEntryFields').hidden=true;
      find('#setupComparison').innerHTML=openingRows(s.first.rows);
      return true;
     };
+    // A pending selection owns its date, even before its first row validates.
+    find('#setupEntryFields')?.setAttribute('hidden','');
     s.pendingProposal=true;
     pending=deliver;
     return deliver;
@@ -271,7 +272,7 @@ export function bindHoldingsSetup(dialog,{getModel,getRevision,host,onLocal,onDr
    (state.update?updateRows(state.update.comparison):state.first?openingRows(state.first.rows):'')+'</div>':'';
   if(state.updating&&!state.target)return comparison+manualEntry()+csvAlternative();
   const {rows,target}=state;
-  return comparison+'<div id="setupEntryFields"'+(state.first?' hidden':'')+'>'+
+  return comparison+'<div id="setupEntryFields"'+(state.pendingProposal?' hidden':'')+'>'+
    (target?'<p>Bestand für '+e(target.provider)+' · '+e(target.account+target.qualifier)+'. Bereits erfasste Positionen bleiben unverändert.</p>':
     '<p>Erfasse den belegten Bestand ohne Käufe oder Zahlungsflüsse.</p>')+
    input('date','Stichtag des Bestands',state.date,'type="date" max="'+localToday()+'"'+(target?.date?' readonly':''))+

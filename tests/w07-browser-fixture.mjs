@@ -1,3 +1,4 @@
+import {navigateOffline,csvOrigin,selectLocalCSV} from './screenshot-browser.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {journal,csv,isin,date,amount,start,end,next,fund,token,newIsin,withPrices} from './w07-fixture.mjs';
@@ -63,9 +64,10 @@ function checkMixedSum(before,after){
  assert.deepEqual([portfolioTwr(after,start,date),portfolioXirr(after,start,date)],[null,null]);
 }
 
-export async function verifyW07(browser,{origin,types,fixture}){
+export async function verifyW07(browser,{origin:preview,types,fixture}){
  for(const [width,entry] of [[390,'scope'],[390,'token'],[390,'sum'],[390,'mixedSum'],[768,'mixed'],[1280,'more'],[390,'positions'],[320,'dashboard']]){
-  const context=await browser.newContext({viewport:{width,height:840},hasTouch:true,offline:true,serviceWorkers:'block'});
+  const origin=entry==='dashboard'?csvOrigin:preview;
+  const context=await browser.newContext({viewport:{width,height:840},hasTouch:true,serviceWorkers:'block'});
   const mixed=entry==='mixed',seed=journal();
   const reviewCase=['scope','token','sum','mixedSum'].includes(entry);
   const {model,answers}=reviewCase?reviewSelection(fixture,entry):mixed?mixedSelection(fixture):{model:seed};
@@ -109,12 +111,12 @@ export async function verifyW07(browser,{origin,types,fixture}){
     return {...record,data:JSON.parse(record.raw)};
    }finally{db.close();}
   });
-  const start=async p=>{await p.goto(origin+'/');await ready(p);};
+  const start=async p=>{await navigateOffline(p,origin+'/');await ready(p);};
   const action=(p,key)=>p.locator('[data-setup='+key+']');
   const closed=p=>p.locator('#editDialog').waitFor({state:'hidden'});
   const fit=p=>p.evaluate(()=>[document.documentElement,...document.querySelectorAll('dialog[open],#setupDialog')].every(x=>x.scrollWidth<=x.clientWidth+1));
   try{
-   await p.goto(origin+'/seed');
+   await navigateOffline(p,origin+'/seed','seed');
    await p.evaluate(async m=>{
     const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');
     const s=new PortfolioStorage();await s.initialize({deferNew:true});await s.save(m);s.close();
@@ -355,7 +357,7 @@ export async function verifyW07(browser,{origin,types,fixture}){
     }
     await nav(p,'bookings');
     const [choose]=await Promise.all([p.waitForEvent('filechooser'),el('#openCSVImport').tap()]);
-    await choose.setFiles({name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(csv())});
+    await selectLocalCSV(p,choose,{name:'synthetic.csv',mimeType:'text/csv',buffer:Buffer.from(csv())});
     await el('#saveDialog:enabled').click();await closed(p);
     const after=await read();
     assert.deepEqual(after.data.positions.map(x=>x.quantityExact),['12']);

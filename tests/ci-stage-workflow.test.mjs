@@ -30,6 +30,24 @@ const checkDateGates = [
 ];
 const screenshotHostGate = '          node tests/browser-screenshot-host.mjs\n';
 // Verify the new local blocks before recovering the exact historical job hashes.
+const screenshotGates = {
+  test: `          node tests/browser-screenshot-normalize.mjs
+          node tests/browser-screenshot-transport.mjs
+          node tests/browser-screenshot-web.mjs
+          npm install --prefix screenshot-worker --no-save --ignore-scripts --no-audit --no-fund jose@6.3.1 miniflare@4.20260730.0
+          node --test screenshot-worker/tests/wizard.mjs
+`,
+  'cross-engine': `            npm install --prefix screenshot-worker --no-save --ignore-scripts --no-audit --no-fund jose@6.3.1 miniflare@4.20260730.0
+            for engine in firefox webkit; do
+              SETUP_ENGINE="$engine" node tests/browser-screenshot-normalize.mjs
+              SETUP_ENGINE="$engine" node tests/browser-screenshot-transport.mjs
+              SETUP_ENGINE="$engine" node tests/browser-screenshot-web.mjs
+              SETUP_ENGINE="$engine" node tests/browser-screenshot-host.mjs
+              SETUP_ENGINE="$engine" node tests/browser-fin-wizard.mjs
+              SETUP_ENGINE="$engine" node --test screenshot-worker/tests/wizard.mjs
+            done
+`,
+};
 const etfLocalGates = {
   test: `          (
             source tests/ci-etf-sw663.sh
@@ -173,6 +191,7 @@ function originalContractWithOnlyPinnedCaches(source) {
   '          node tests/browser-setup-holdings.mjs\n',
   '          node tests/browser-setup-images.mjs\n',
   screenshotHostGate,
+  ...Object.values(screenshotGates),
   '            AP48_ENGINES=firefox,webkit node tests/browser-ap48-onboarding.mjs\n',
   '            SETUP_ENGINES=firefox,webkit node tests/browser-setup-holdings.mjs\n',
   '            SETUP_ENGINES=firefox,webkit node tests/browser-setup-images.mjs\n',
@@ -263,6 +282,8 @@ function validate(s) {
     assert.ok(jobBody(s,job).includes(line),'The annual portfolio gate is required in '+job);
   const sealed=originalContractWithOnlyPinnedCaches(historicalCrossEngineLayout(s));
   assert.ok(jobBody(s,'test').includes('\n          node tests/browser-setup-images.mjs\n'+screenshotHostGate), 'Screenshot host must follow setup images in checkout Chromium');
+  assert.ok(jobBody(s,'test').includes(screenshotHostGate+screenshotGates.test));
+  assert.ok(jobBody(s,'cross-engine').includes('            SETUP_ENGINES=firefox,webkit node tests/browser-setup-images.mjs\n'+screenshotGates['cross-engine']));
   assert.ok(jobBody(s,'test').includes('\n          node tests/browser-price-csv-tools.mjs\n'+historyCoverageGate), 'History coverage must follow price CSV tools in checkout Chromium');
   assert.ok(jobBody(s,'test').includes(historyCoverageGate+dataStatusGates.join('')+'          node tests/browser-pwa-update.mjs\n'), 'Data status gates must precede PWA update in checkout Chromium');
   assert.ok(jobBody(s,'test').includes('          node tests/browser-pwa-update.mjs\n'+checkDateGates.join('')+'          node tests/browser-extended.mjs\n'), 'Check date gates must follow PWA update in checkout Chromium');
