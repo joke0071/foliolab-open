@@ -882,7 +882,15 @@ async function walletDialogFocus(){
   assert.equal(await p.getAttribute('html','data-theme'),width<720?'dark':'light');
   await click(p,'#walletSources > summary');
   const source=p.locator('[data-local-wallet]').filter({hasText:'BTC'});
-  const before=await state(p);
+  const before=await state(p).catch(async error=>{
+   // Probe the same module from evaluate without opening IDB or retrying the snapshot.
+   const direct=await p.evaluate(async()=>{
+    try{await import('/src/atomic-storage.js');return 'loaded';}
+    catch{return 'failed';}
+   }).catch(()=>'unavailable');
+   console.error('W05 walletDialogFocus: init-script readRecords failed',{width,height,long,direct});
+   throw error;
+  });
   async function check(id){
    // Measure before Playwright can scroll the next control into view.
    const geometry=await p.evaluate(id=>{
