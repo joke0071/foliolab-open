@@ -63,8 +63,22 @@ for(const engine of engines){
    const restoredRecord=await record(restored);unchangedAccess(restoredRecord);assert.deepEqual(JSON.parse(restoredRecord.raw).positions,JSON.parse(original.raw).positions);assert.ok(!JSON.stringify(restoredRecord).includes('SYNTHETIC_REMOVED'));assert.equal(restoredRecord.settings.alphaVantageKey,original.settings.alphaVantageKey);
    await restored.reload();await ready(restored);assert.deepEqual(await record(restored),restoredRecord);
    await fresh.setOffline(true);await restored.evaluate(async()=>{const {PortfolioStorage}=await import('/src/browser-portfolio-storage.js');const s=new PortfolioStorage();try{const m=await s.initialize();m.settings.fmpKey='SYNTHETIC_REMOVED_OFFLINE';await s.save(m);}finally{s.close();}});await fresh.setOffline(false);assert.ok(!JSON.stringify(await record(restored)).includes('SYNTHETIC_REMOVED'));
-   await restored.locator('#mobileNav [data-page="more"]').click();await restored.locator('[data-section="moreData"]').click();await restored.locator('#backupPasswordSetup').evaluate(e=>e.open=true);await restored.locator('#fullBackupIncludeSettings').check();await restored.waitForFunction(()=>!document.getElementById('exportEncryptedBackup').disabled);
+   const offlineRecord=await record(restored);
+   assert.equal(offlineRecord.revision,restoredRecord.revision+1);unchangedAccess(offlineRecord);
+   const prepareExport=async()=>{
+    await restored.locator('#mobileNav [data-page="more"]').click();await restored.locator('[data-section="moreData"]').click();
+    await restored.locator('#backupPasswordSetup').evaluate(e=>e.open=true);await restored.locator('#fullBackupIncludeSettings').check();
+    await restored.waitForFunction(()=>!document.getElementById('exportEncryptedBackup').disabled);
+   };
+   // The offline writer advanced the revision outside the open tab.
+   let downloads=0;restored.on('download',()=>downloads++);
+   await prepareExport();await restored.locator('#exportEncryptedBackup').click();
+   await restored.waitForFunction(()=>document.getElementById('toast').textContent==='Datenstand in einem anderen Tab geändert. Bitte neu laden.');
+   assert.equal(downloads,0);assert.deepEqual(await record(restored),offlineRecord);
+   await restored.reload();await ready(restored);assert.deepEqual(await record(restored),offlineRecord);
+   await prepareExport();
    const event=restored.waitForEvent('download');await restored.locator('#exportEncryptedBackup').click();const download=await event;const stream=await download.createReadStream(),chunks=[];for await(const c of stream)chunks.push(c);const bytes=Buffer.concat(chunks).toString();
+   assert.equal(downloads,1);
    const output=await restored.evaluate(async({bytes,password})=>{const {decryptPasswordBackup}=await import('/src/backup-vault.js');return JSON.parse(await decryptPasswordBackup(JSON.parse(bytes),password));},{bytes,password});assert.ok(!JSON.stringify(output).includes('SYNTHETIC_REMOVED'));assert.equal(output.configuration.settings.alphaVantageKey,original.settings.alphaVantageKey);unchangedAccess(output.configuration);assert.deepEqual(output.data.positions,JSON.parse(original.raw).positions);
   }finally{await fresh.close();}
   assert.deepEqual(errors,[]);assert.deepEqual(requests,[],'No startup/provider probe consumes quota');results.push({engine,physicalCleanup:true,financialBytesUnchanged:true,quotaRollback:true,oldRevisionRejected:true,idempotentStartup:true,legacyEncryptedUIRestore:true,actualEncryptedUIReexport:true,offlineSave:true,widths:7,axeViolations:0,providerRequests:0});console.log(engine+': retired provider physical IDB/CAS/quota/legacy v2 UI restore+reexport/offline/7 widths/Axe PASS');

@@ -22,7 +22,7 @@ let checkedFolder=null,listedBackups=null,choice=null,creating=false;
 let statusMessage='',statusError=false;
 // Connection notices and list refreshes do not change the last backup outcome.
 const FAILED_BACKUP='Letzter Sicherungsversuch fehlgeschlagen.';
-let lastBackupFailed=false;
+let lastBackupFailed=false,autoPausedForChoice=false;
 const offline=()=>window.navigator?.onLine===false;
 const hasToken=()=>Boolean(accessToken)&&Date.now()<tokenExpires;
 const canConnect=()=>!busy&&!connecting&&!offline()&&Boolean(prefs.clientId)&&get('driveClientId').value.trim()===prefs.clientId;
@@ -372,17 +372,22 @@ async function backup(automatic=false){
  let confirmedUpload=false;
  try{
   const verify=await snapshotGuard();
-  const data=await backend.readData();
-  if(!data||!Array.isArray(data.positions)||!Array.isArray(data.providers)||!Array.isArray(data.accounts))throw Error('Lokale Bestände sind nicht lesbar.');
-  if(!data.positions.length&&!data.providers.length&&!data.accounts.length)throw Error('Portfolio ist leer. Vorhandene Drive-Backups bleiben erhalten.');
-  const full=backend.buildCompleteBackup(data,backend.readBackupConfiguration?.()??null);
-  const encrypted=await backend.encryptPasswordBackup(JSON.stringify(full));
+  let encrypted;
+  if(backend.encryptPortfolio)encrypted=await backend.encryptPortfolio();
+  else{
+   // Compatibility with the original, link-free backend.
+   const data=await backend.readData();
+   if(!data||!Array.isArray(data.positions)||!Array.isArray(data.providers)||!Array.isArray(data.accounts))throw Error('Lokale Bestände sind nicht lesbar.');
+   if(!data.positions.length&&!data.providers.length&&!data.accounts.length)throw Error('Portfolio ist leer. Vorhandene Drive-Backups bleiben erhalten.');
+   const full=backend.buildCompleteBackup(data,backend.readBackupConfiguration?.()??null);
+   encrypted=await backend.encryptPasswordBackup(JSON.stringify(full));
+  }
   await verify();
   try{checkedFolder=await inspectFolder(target.id);}
   catch(error){checkedFolder=null;renderList(null,'Backup-Ordner muss erneut geprüft werden.');throw error;}
   await verify();
   await createFile(target.id,encrypted);confirmedUpload=true;
-  lastBackupFailed=false;
+  lastBackupFailed=false;autoPausedForChoice=false;
   if(prefs.mode==='start')initialAutoDone=true;
   prefs.lastBackupAt=new Date().toISOString();
   prefs.cleanupPending=false;
@@ -400,12 +405,15 @@ async function backup(automatic=false){
   }
   status(message);
  }catch(error){
+  // A revoked choice needs an explicit manual attempt before automatic
+  // triggers (visibility, online, checkDue) may submit another backup.
+  if(error.code==='BACKUP_CHOICE_CHANGED')autoPausedForChoice=true;
   lastBackupFailed=!confirmedUpload;
   status((confirmedUpload?'Backup hochgeladen. Abschlussprüfung fehlgeschlagen: ':'Backup fehlgeschlagen: ')+error.message,true);
  }finally{busy=false;updateUi();}
 }
 async function maybeAuto(){
- if(!backend||!due()||!listedBackups)return;
+ if(!backend||autoPausedForChoice||!due()||!listedBackups)return;
  await backup(true);
 }
 async function inspectSelectedDriveBackup(){
@@ -419,7 +427,7 @@ async function inspectSelectedDriveBackup(){
  const envelope=JSON.parse(text);
  if(envelope.format!=='foliolab-open-encrypted-v2')throw Error('Diese Sicherung verwendet ein altes Format. Bitte ein neues Passwort-Backup auswählen.');
  const payload=JSON.parse(await backend.decryptPasswordBackup(envelope,password));
- const unpacked=backend.unpackCompleteBackup(payload);
+ const unpacked=await backend.unpackCompleteBackup(payload,text,password);
  const report={strict:true};
  const data=backend.validateData(unpacked.data,report);
  return {data,message:report.message,configuration:unpacked.configuration,password,envelope};

@@ -1,4 +1,4 @@
-import {validateHoldingObservations} from './holding-observations.js';
+import {holdingInstrument,validateHoldingObservations} from './holding-observations.js';
 import {applyRetainedCashEvidence} from './csv-holdings.js';
 import {validateCSVTemplates} from './csv-template.js';
 import {allocationPlanBasis,validateAllocationPlan} from './allocation-plan.js';
@@ -29,7 +29,7 @@ import {enhanceKnownReferenceListing} from './reference-listings.js';
 import {normalizeLegacyCoinId} from './coin-identity.js';
 import {validateBookingArchive} from './booking-history.js';
 import {validateNativeStakingAddress} from './native-staking-networks.js';
-import {assertWalletHoldingAvailable,duplicateWalletHoldings} from './wallet-identity.js';
+import {assertWalletHoldingAvailable,duplicateWalletHoldings,walletHoldingKey} from './wallet-identity.js';
 import {automaticValuationConfirmed} from './quote-quality.js';
 import {normalizePositionFX,grossPositionValueExact,signedPositionValueExact,positionValuation} from './fx-state.js';
 export const STORE_KEY='foliolab-open-v1';
@@ -103,6 +103,50 @@ export function validateWallet(wallet){if(!wallet?.enabled)return null;const cha
   if(chain==='btc-hd'&&!['auto','p2wpkh','p2sh-p2wpkh','p2pkh'].includes(addressType))throw Error('Unbekannter Bitcoin-HD-Adresstyp.');
   return {enabled:true,chain,address,contract,decimals,chainId,addressType};
 }
+// Local record metadata only. Setup has no contract/mint evidence, so only
+// explicitly confirmed native instruments with a matching network are eligible.
+const nativeWalletLinks=new Map([
+ ['bitcoin',{symbol:'BTC',coinId:'bitcoin',chains:['btc','btc-hd']}],
+ ['ethereum',{symbol:'ETH',coinId:'ethereum',chains:['evm']}],
+ ['solana',{symbol:'SOL',coinId:'solana',chains:['sol']}],
+ ['xrp ledger',{symbol:'XRP',coinId:'ripple',chains:['xrp']}],
+]);
+export function validateWalletLinks(data,links){
+ const invalid=()=>{throw Error('Wallet-Verknüpfung passt nicht eindeutig zum gespeicherten Bestand.');};
+ if(!Array.isArray(links)||links.length>data.positions.length||Object.keys(links).length!==links.length)invalid();
+ const providers=new Set(data.providers.map(p=>p.id));
+ const accounts=new Map(data.accounts.map(a=>[a.id,a]));
+ const positions=new Map(),identities=new Map(),holdings=new Set(),linked=new Set();
+ for(const p of data.positions){
+  positions.set(p.id,p);
+  if(p.wallet?.enabled)holdings.add(walletHoldingKey(p.wallet));
+  const instrument=holdingInstrument(p,accounts.get(p.accountId));
+  if(!instrument)continue;
+  const key=JSON.stringify([p.accountId,instrument]);
+  identities.set(key,identities.has(key)?null:p.id);
+ }
+ for(const link of links){
+  if(!link||Object.getPrototypeOf(link)!==Object.prototype)invalid();
+  const {positionId,accountId,providerId,network,instrument,coinId,chain,address,chainId,addressType}=link;
+  if(![positionId,accountId,providerId].every(id=>typeof id==='string'&&id.trim()))invalid();
+  const p=positions.get(positionId),native=nativeWalletLinks.get(network);
+  if(!native||!p||!providers.has(providerId)||p.kind!=='crypto'||p.archived||p.wallet||p.quantity<0||linked.has(positionId)||
+     p.providerId!==providerId||p.accountId!==accountId||p.coinId!==coinId||(coinId!==''&&coinId!==native.coinId)||
+     p.symbol!==native.symbol||!native.chains.includes(chain)||instrument!==JSON.stringify([p.symbol,network])||
+     identities.get(JSON.stringify([accountId,instrument]))!==positionId)invalid();
+  const fields=['accountId','address','chain','coinId','instrument','network','positionId','providerId'];
+  if(chain==='evm')fields.push('chainId');
+  if(chain==='btc-hd')fields.push('addressType');
+  if(Object.keys(link).length!==fields.length||!fields.every(key=>Object.hasOwn(link,key))||
+     chain==='evm'&&chainId!==1||typeof address!=='string')invalid();
+  const wallet=validateWallet({enabled:true,chain,address,chainId,addressType});
+  const key=walletHoldingKey(wallet);
+  if(address!==wallet.address||addressType!==wallet.addressType||holdings.has(key))invalid();
+  linked.add(positionId);
+  holdings.add(key);
+ }
+}
+
 export function createPosition(v,model,{legacyFX=false,allowUncovered=false}={}){if(v.archived!==undefined&&typeof v.archived!=='boolean')throw Error('Ungültige Archivmarkierung.');const name=cleanString(v.name,110);if(!name)throw Error('Bitte einen Positionsnamen eingeben.');if(!model.providers.some(x=>x.id===v.providerId))throw Error('Bitte einen gültigen Anbieter auswählen.');
   model.accounts??=[];const account=v.accountId?model.accounts.find(a=>a.id===v.accountId):defaultAccount(model,v.providerId);if(!account||account.providerId!==v.providerId)throw Error('Bitte ein Konto dieses Anbieters auswählen.');
   const mic=cleanString(v.mic,8).toUpperCase();
@@ -272,7 +316,17 @@ function unwrapETF(data){
  return {...rest,version:etfBaseVersion,etfPlans:new Map(plan?[[plan.accountId,plan.targets]]:[])};
 }
 
+// Reject record metadata in the economic model and the exported Undo snapshot.
+function assertNoWalletLinks(data){
+ for(const source of [data,data?.importUndo,data?.importUndo?.operation,data?.importUndo?.before]){
+  if(source&&(Object.hasOwn(source,'walletLinks')||Object.hasOwn(source,'etfProtected')||source.settings&&Object.hasOwn(source.settings,'walletLinks')||
+     Array.isArray(source.positions)&&source.positions.some(p=>p&&Object.hasOwn(p,'walletLinks'))))
+   throw Error('Wallet-Verknüpfungen gehören nicht in die Portfoliodaten.');
+ }
+}
+
 export function storedPortfolio(data){
+ assertNoWalletLinks(data);
  assertETFUndo(data);
  const unwrapped=unwrapETF(data);
  const plan=modelETFPlan(unwrapped);
@@ -292,6 +346,7 @@ function storedBase(data){
  return {...data,version:SETUP_DATA_VERSION,setupBaseVersion:data.version};
 }
 function decodedPortfolio(data){
+ assertNoWalletLinks(data);
  assertETFUndo(data);
  if(data&&Object.hasOwn(data,'etfPlans'))modelETFPlan(data);
  data=unwrapETF(data);

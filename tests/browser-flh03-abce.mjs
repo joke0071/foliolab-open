@@ -1,3 +1,4 @@
+import {downloadOriginal} from './original-rescue-browser-fixture.mjs';
 import {selectCSVFormat} from './csv-format-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdirSync,writeFileSync} from 'node:fs';
@@ -64,8 +65,8 @@ for(const engine of (process.env.FLH03_ABCE_ENGINES||'chromium').split(',')){
   await p.evaluate(()=>document.querySelector('#addProvider').dispatchEvent(new MouseEvent('click',{bubbles:true})));
   assert.equal(await p.locator('#editDialog').isVisible(),false);assert.equal(await p.locator('#wizardDialog').isVisible(),false);
   assert.deepEqual(await read(),original,'Read-only recovery does not rewrite original bytes');
-  const download=p.waitForEvent('download');await p.locator('#downloadRaw').click();const saved=await download;
-  const bytes=JSON.parse(readFileSync(await saved.path(),'utf8'));assert.equal(bytes.raw,'{damaged');
+  const bytes=await downloadOriginal(p);
+  assert.deepEqual(bytes,original);assert.equal(bytes.raw,'{damaged');
   // Preserve the full restore gate and capture only non-sensitive phase evidence.
   const probe={engine,phase:'recovery',before:original.revision,dialog:null,mainFrameCommits:0};
   report.recovery??=[];report.recovery.push(probe);
@@ -184,9 +185,8 @@ for(const engine of (process.env.FLH03_ABCE_ENGINES||'chromium').split(',')){
   console.log(engine+': A runtime failed save/read retains bytes, blocks writer and preserves modal escape/rescue PASS');
   // Runtime recovery is independent of the deferred navigation feature D.
   // Restore only through the same original-download + explicit UI restore path.
-  const runtimeDownload=p.waitForEvent('download');await p.locator('#downloadRaw').click();
-  const runtimeSaved=await runtimeDownload;
-  assert.equal(JSON.parse(readFileSync(await runtimeSaved.path(),'utf8')).raw,runtimeOriginal.raw);
+  const runtimeSaved=await downloadOriginal(p);
+  assert.deepEqual(runtimeSaved,runtimeOriginal);assert.equal(runtimeSaved.raw,runtimeOriginal.raw);
   p.once('dialog',d=>d.accept());await p.locator('#backupFile').setInputFiles({name:'synthetic-runtime-restore.json',mimeType:'application/json',buffer:Buffer.from(recovery)});
   await p.waitForFunction(()=>document.getElementById('portfolioStorageState')?.textContent.includes('IndexedDB aktiv'));
   await nav('more');assert.ok(await p.locator('#addProvider').isEnabled());

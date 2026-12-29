@@ -1,5 +1,5 @@
+import {downloadOriginal} from './original-rescue-browser-fixture.mjs';
 import {legacyContext} from './legacy-browser-fixture.mjs';
-import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
@@ -35,11 +35,7 @@ try{
  assert.ok(await page.locator('#addBooking').isDisabled());
  assert.match(await page.locator('#notice').innerText(),/beschädigt|nicht lesbar/);
  assert.match(await page.locator('#notice').innerText(),/API-Schlüssel/);
- const download=page.waitForEvent('download');
- await page.locator('#downloadRaw').click();
- const original=await download;
- assert.match(original.suggestedFilename(),/idb-original/);
- const damaged=JSON.parse(await readFile(await original.path(),'utf8'));
+ const damaged=await downloadOriginal(page);
  assert.equal(damaged.revision,1);
  assert.equal(damaged.raw,'{corrupt');
  assert.equal(damaged.settings.alphaVantageKey,'SYNTHETIC_RECOVERY_SECRET');

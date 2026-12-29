@@ -549,7 +549,14 @@ export function createSharedImportUI({host,filesStatus,onAdd,getModel,getRevisio
  };
  el('backup').onclick=async()=>{
   const shown=plan,token=generation;backupKey=null;el('approve').checked=false;el('approve').disabled=true;onReady(false);
-  try{await assertCurrent();if(!shown||shown!==plan||token!==generation||!isActive()||revision!==getRevision()||shown.baseline!==JSON.stringify(getModel()))throw Error('Vorschau geändert. Erneut prüfen.');await downloadBackup();if(shown!==plan||token!==generation||!isActive()||revision!==getRevision()||shown.baseline!==JSON.stringify(getModel()))throw Error('Auswahl oder Datenstand geändert.');backupKey=shown.draftKey;el('approve').disabled=false;el('status').textContent='Backup-Download gestartet. Sicher ablegen und gesamten Import bestätigen.';}
+  const current=()=>shown&&shown===plan&&token===generation&&isActive()&&revision===getRevision()&&shown.baseline===JSON.stringify(getModel());
+  try{
+   await assertCurrent();
+   if(!current())throw Error('Vorschau geändert. Erneut prüfen.');
+   await downloadBackup(current);
+   if(!current())throw Error('Auswahl oder Datenstand geändert.');
+   backupKey=shown.draftKey;el('approve').disabled=false;el('status').textContent='Backup-Download gestartet. Sicher ablegen und gesamten Import bestätigen.';
+  }
   catch(error){if(token===generation&&isActive()){invalidate();el('status').textContent=error.message;}}
  };
  el('approve').onchange=()=>onReady(Boolean(el('approve').checked&&plan?.changed&&backupKey===plan.draftKey&&revision===getRevision()&&plan.baseline===JSON.stringify(getModel())));
