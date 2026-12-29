@@ -191,7 +191,7 @@ export function annualAttribution(model,{year,accountId},records){
   if(baseline?.asOf>start&&baseline.asOf<=end&&units(baseline.quantityExact)!==0n){
    blocked.add(id);
    add(flows,null);
-   add(accessions,null);
+   if(assets.has(id))add(accessions,null);
    issues.add('Eröffnung im Jahr ohne zugehörigen Bewegungsbeleg: '+position.name+'.');
   }
   const values=position&&replay?.ok&&!inconsistent?valuation(position,[start,end].filter(date=>date<=today)):[];
