@@ -56,6 +56,40 @@ test('missing acquisition leaves affected FIFO and attribution open but keeps in
  assert.match(result.issues.join(' '),/Anschaffung/);
 });
 
+test('a settlement balance first observed on January 1 leaves flows open without hiding FIFO purchases',async()=>{
+ const {model,depot,asset}=annualAttributionFixture();
+ const {createAccount,createPosition}=await import('../src/model.js');
+ const {executeTransaction}=await import('../src/transactions.js');
+ const account=createAccount({providerId:depot.providerId,name:'Second settlement',type:'checking'},model);
+ model.accounts.push(account);
+ const cash=createPosition({providerId:depot.providerId,accountId:account.id,name:'Observed cash',kind:'cash',currency:'EUR',quantity:100,price:1},model);
+ model.positions.push(cash);
+ executeTransaction(model,{id:'last-buy',type:'buy',date:'2025-12-31',positionId:asset.id,cashPositionId:cash.id,
+  quantity:1,unitPrice:30,feeEUR:1});
+ model.openingPositions.find(o=>o.positionId===cash.id).asOf='2025-01-01';
+ const before=JSON.stringify(model),r=report(model,depot.id);
+ assert.deepEqual(totals(r,'opening','accessions','sales','closing','basisResidual'),['100','171','100','171','0']);
+ assert.equal(r.positionReports[0].accessions,r.accessions.total);
+ assert.deepEqual(totals(r,'openingValue','flows','bridgeResult','residual'),[null,null,null,null]);
+ assert.match(r.issues.join(' '),/Eröffnung im Jahr.*Observed cash/);
+ assert.equal(JSON.stringify(model),before);
+ assert.deepEqual(report(safeImport(JSON.parse(backup(model))),depot.id),r);
+});
+
+test('an in-year security observation still leaves FIFO additions open',async()=>{
+ const {model,depot}=annualAttributionFixture();
+ const {createPosition}=await import('../src/model.js');
+ const {captureOpenings}=await import('../src/transactions.js');
+ const holding=createPosition({providerId:depot.providerId,accountId:depot.id,name:'Observed ETF',kind:'etf',currency:'EUR',quantity:2,price:1},model);
+ model.positions.push(holding);
+ captureOpenings(model);
+ model.openingPositions.find(o=>o.positionId===holding.id).asOf='2025-01-01';
+ const r=report(model,depot.id);
+ assert.deepEqual(r.accessions,{total:null,known:'140'});
+ assert.deepEqual(totals(r,'flows','basisResidual'),[null,null]);
+ assert.equal(r.positionReports.find(p=>p.positionId===holding.id).accessions,null);
+});
+
 test('historical USD price without dated EUR exchange rate keeps valuations open, not FIFO',()=>{
  const {model,depot}=annualAttributionFixture({currency:'USD'});
  const result=report(model,depot.id);
