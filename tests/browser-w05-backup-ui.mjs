@@ -51,8 +51,9 @@ async function profile(mobile=false,variant=''){
    drive=value;const init=drive.init;
    drive.init=backend=>{window.mockDrive=backend;return init(backend);};
   }});
-  window.readRecords=async()=>{
-   const a=await import('/src/atomic-storage.js'),db=await a.openPortfolioDB();
+  // Import in the calling page.evaluate, outside WebKit's bootstrap script.
+  window.readRecords=async a=>{
+   const db=await a.openPortfolioDB();
    try{
     const rows=db.transaction('records').objectStore('records'),keys=rows.getAllKeys(),values=rows.getAll();
     return await new Promise((ok,fail)=>{
@@ -113,7 +114,7 @@ async function seed(p,m,{links=[],batch=false,vault=false,legacy=false}={}){
   s.close();
  },{text:raw(m),links,batch,next:raw(sample.draft),plan,password,secret,vault,legacy});
 }
-const state=p=>p.evaluate(()=>readRecords());
+const state=p=>p.evaluate(async()=>readRecords(await import('/src/atomic-storage.js')));
 const records=async p=>JSON.parse(await state(p));
 async function download(p,id){
  const [d]=await Promise.all([p.waitForEvent('download'),click(p,id)]);
@@ -532,7 +533,7 @@ async function protectedPreImport(){
     await s.save(model,{bookingOperation:{kind:'import',id:'batch',count:1}});s.close();
    }
    if(['raw','undo','legacy'].includes(mode)){
-    const id=mode==='undo'?'booking-undo/batch':'portfolio',row=JSON.parse(await readRecords())[id];
+    const id=mode==='undo'?'booking-undo/batch':'portfolio',row=JSON.parse(await readRecords(await import('/src/atomic-storage.js')))[id];
     const raw=JSON.parse(mode==='legacy'?localStorage.getItem('foliolab-open-v1'):row.raw);
     const btc=raw.positions.find(p=>p.id==='wallet');
     if(btc.quantityExact!=='0.0248')throw Error('Unexpected fixture amount');
@@ -817,7 +818,7 @@ async function afterReset(version){
 async function protectedCases(encrypted){
  const empty=await profile();await seed(empty,blankModel(),{vault:true});
  await empty.evaluate(async()=>{
-  const {portfolio}=JSON.parse(await readRecords());
+  const {portfolio}=JSON.parse(await readRecords(await import('/src/atomic-storage.js')));
   await put({...portfolio,schemaVersion:3,etfProtected:false,walletLinks:new Map(),revision:{sequence:portfolio.revision,linkCount:0}});
  });
  await start(empty);const before=await state(empty);
@@ -827,7 +828,7 @@ async function protectedCases(encrypted){
  assert.equal(empty.downloads.length,2);assert.equal(await state(empty),before);await close(empty);
  const broken=await profile();await seed(broken,sample.before,{links:walletLinks,batch:true,vault:true});
  await broken.evaluate(async()=>{
-  const undo=JSON.parse(await readRecords())['booking-undo/batch'];
+  const undo=JSON.parse(await readRecords(await import('/src/atomic-storage.js')))['booking-undo/batch'];
   delete undo.proof;await put(undo,'booking-undo/batch');
  });
  await start(broken);const unchanged=await state(broken);
@@ -882,15 +883,7 @@ async function walletDialogFocus(){
   assert.equal(await p.getAttribute('html','data-theme'),width<720?'dark':'light');
   await click(p,'#walletSources > summary');
   const source=p.locator('[data-local-wallet]').filter({hasText:'BTC'});
-  const before=await state(p).catch(async error=>{
-   // Probe the same module from evaluate without opening IDB or retrying the snapshot.
-   const direct=await p.evaluate(async()=>{
-    try{await import('/src/atomic-storage.js');return 'loaded';}
-    catch{return 'failed';}
-   }).catch(()=>'unavailable');
-   console.error('W05 walletDialogFocus: init-script readRecords failed',{width,height,long,direct});
-   throw error;
-  });
+  const before=await state(p);
   async function check(id){
    // Measure before Playwright can scroll the next control into view.
    const geometry=await p.evaluate(id=>{
